@@ -1,0 +1,225 @@
+// The AI's advice on plain-language rules: the line under a rule, what it opens and the row's colour.
+// Advice belongs to a rule's words, never to its place, so an answer can only land on the rule it was asked of.
+import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { api, busy } from '../api.js';
+import { toast } from '../toast.js';
+import { say } from './ui.js';
+
+const LABEL = { broken: 'Can’t work', improve: 'Could be better' };
+const TONE = { broken: 'bad', improve: 'warn' };
+const CHECKING = 'Checking this rule…';
+const GOOD = 'This rule looks good';
+const KEPT = 'You kept this rule as it is';
+const NO_AI = 'Saved, but not checked: no AI is set up.';
+const UNANSWERED = 'Saved, but not checked: the AI didn’t answer.';
+// Failures the next check would meet too.
+const FAULTS = ['key', 'billing', 'unreachable'];
+const AT_ONCE = 3;
+const BUSY_TRIES = 3;
+const BUSY_WAIT = 2000;
+// Longer than the server gives a check.
+const CHECK_LIMIT = 90_000;
+
+// Both outlive a visit: a save draws the page anew, and a check may still be running then.
+const flights = new Map();
+const justSaved = new Map();
+let ids = 0;
+
+// Told as a save succeeds, so that the page drawn next checks the rules whose words are new.
+export function noteSaved(list, before, after) {
+  const old = new Set(before.map((t) => t.trim()));
+  justSaved.set(list, new Set(after.map((t) => t.trim()).filter((t) => t && !old.has(t))));
+}
+
+async function post(list, text) {
+  for (let tries = 0; ; tries += 1) {
+    try {
+      return { a: await api.post('/api/rule-advice/check', { list, text }, { timeout: CHECK_LIMIT }) };
+    } catch (e) {
+      if (e.status !== 429 || tries === BUSY_TRIES) return { status: e.status };
+      await new Promise((done) => { setTimeout(done, BUSY_WAIT); });
+    }
+  }
+}
+
+function ask(list, text) {
+  const key = `${list}\n${text}`;
+  if (!flights.has(key)) flights.set(key, post(list, text).finally(() => flights.delete(key)));
+  return flights.get(key);
+}
+
+// One for each visit of a page. list is "filing" or "collection". The page calls attach for every
+// plain-language rule it draws, load once, and stop as it is left.
+export function advice(list) {
+  const entries = new Map();
+  const slots = new Set();
+  const queue = [];
+  let ready = true;
+  let open = null;
+  // The one rule just saved, whose advice opens by itself.
+  let solo = null;
+  let halted = false;
+  let stopped = false;
+
+  const view = (text) => {
+    const e = entries.get(text);
+    if (!e) return { kind: '' };
+    const { a } = e;
+    if (TONE[a.verdict]) return { kind: a.kept && open !== text ? 'kept' : 'verdict', open: open === text, a };
+    if (e.checking) return { kind: 'checking' };
+    if (e.good) return { kind: 'good' };
+    if (!ready) return { kind: e.wanted || a.failed ? 'noai' : '' };
+    return { kind: a.failed ? 'failed' : '' };
+  };
+
+  const paintAll = () => slots.forEach((slot) => { if (slot.el.isConnected) paint(slot); else slots.delete(slot); });
+
+  const toggle = (text) => {
+    open = open === text ? null : text;
+    paintAll();
+  };
+
+  const keep = async (text) => {
+    try {
+      const a = await api.post('/api/rule-advice/keep', { list, text });
+      Object.assign(entries.get(text), { a });
+      open = null;
+      say(KEPT);
+    } catch (err) {
+      if (err.status !== 404) toast(err.message, { kind: 'bad' });
+      else entries.delete(text);
+    }
+    paintAll();
+  };
+
+  const nodes = (slot, { kind, a, open: isOpen }) => {
+    const { id, text } = slot;
+    if (kind === 'checking') return [h('div', { class: 'adv-line' }, h('span', { class: 'spinner' }), CHECKING)];
+    if (kind === 'good') return [h('div', { class: 'adv-line good' }, icon('check', 's'), GOOD)];
+    if (kind === 'noai') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, NO_AI))];
+    if (kind === 'failed') {
+      return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, `${UNANSWERED} `,
+        h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: () => { entries.get(text).wanted = true; run(text); } }, 'Try again')))];
+    }
+    if (!kind) return [];
+    const line = (cls, ...inner) => h('button', {
+      type: 'button', class: ['adv-line', cls], 'data-k': 'line', 'aria-expanded': String(Boolean(isOpen)), 'aria-controls': id, onclick: () => toggle(text),
+    }, inner, icon(isOpen ? 'chevron-up' : 'chevron-down', 's'));
+    if (kind === 'kept') return [line('', icon('info', 's'), h('span', null, KEPT)), h('div', { id, hidden: true })];
+    return [
+      line(TONE[a.verdict], icon(a.verdict === 'broken' ? 'warning' : 'sparkle', 's'), h('b', null, LABEL[a.verdict]), !isOpen && h('span', { class: 'cut' }, a.reason)),
+      h('div', { class: 'adv', id, hidden: !isOpen },
+        h('p', null, a.reason),
+        a.rewrite && [h('div', { class: 'adv-k' }, 'Suggested rule'), h('div', { class: 'adv-fix' }, a.rewrite), a.note && h('p', { class: 'adv-more' }, a.note)],
+        h('div', { class: 'adv-acts' },
+          a.rewrite && h('button', { type: 'button', class: 'btn primary small', 'data-k': 'use', onclick: () => { open = null; slot.use(a.rewrite); } }, 'Use this rule'),
+          !a.kept && h('button', { type: 'button', class: 'btn small', 'data-k': 'keep', onclick: (ev) => busy(ev.currentTarget, () => keep(text)) }, 'Keep mine'))),
+    ];
+  };
+
+  function paint(slot) {
+    const v = view(slot.text);
+    const tone = v.a && !v.a.kept && TONE[v.a.verdict];
+    slot.row.classList.toggle('has-bad', tone === 'bad');
+    slot.row.classList.toggle('has-warn', tone === 'warn');
+    const now = JSON.stringify([slot.text, v]);
+    if (now === slot.drawn) return;
+    slot.drawn = now;
+    const at = slot.el.contains(document.activeElement) && document.activeElement;
+    slot.el.replaceChildren(...nodes(slot, v));
+    // The control pressed has been drawn anew, or has gone.
+    if (at) (slot.el.querySelector(`[data-k="${at.dataset.k}"]`) || slot.el.querySelector('[data-k]') || slot.el).focus({ preventScroll: true });
+  }
+
+  // Starts no more checks. A rule just saved says that it was not checked; the others stay quiet.
+  const halt = () => {
+    halted = true;
+    for (const text of queue.splice(0)) {
+      const e = entries.get(text);
+      if (e?.wanted) e.a = { ...e.a, failed: true };
+    }
+  };
+
+  async function run(text) {
+    const e = entries.get(text);
+    if (!e || e.checking) return;
+    e.checking = true;
+    paintAll();
+    say(CHECKING);
+    const { a, status } = await ask(list, text);
+    e.checking = false;
+    if (a) {
+      e.a = a;
+      e.good = e.wanted && a.verdict === 'works' && !a.failed;
+      if (FAULTS.includes(a.fault)) halt();
+    } else if (status === 409) {
+      ready = false;
+      halt();
+    } else if (status === 404 || status === 403) {
+      entries.delete(text);
+    } else if (status !== 429) {
+      e.a = { ...e.a, failed: true };
+      halt();
+    }
+    if (stopped) return;
+    const v = e.a.verdict;
+    if (text === solo && TONE[v] && !e.a.kept) {
+      open = text;
+      solo = null;
+    }
+    paintAll();
+    if (entries.get(text) !== e) return;
+    if (e.a.failed) say(ready ? UNANSWERED : NO_AI);
+    else if (TONE[v]) say(`${LABEL[v]}. ${e.a.reason}`);
+    else if (e.good) say(GOOD);
+  }
+
+  const pump = () => {
+    while (!stopped && !halted && queue.length) {
+      if (flights.size >= AT_ONCE && !flights.has(`${list}\n${queue[0]}`)) {
+        Promise.race(flights.values()).then(pump);
+        return;
+      }
+      run(queue.shift()).then(pump);
+    }
+  };
+
+  return {
+    // row is a .rule with a .body, text the rule's words as they stand, and use(rewrite) takes the
+    // suggestion. words() follows an edit: advice shows only while the words are those it was given on.
+    attach(row, text, use) {
+      const slot = { row, use, text: text.trim(), id: `advice-${ids += 1}`, el: h('div', { tabindex: '-1' }) };
+      slots.add(slot);
+      paint(slot);
+      row.querySelector('.body').append(slot.el);
+      return { words(now) { slot.text = now.trim(); paint(slot); } };
+    },
+    async load() {
+      const fresh = justSaved.get(list) || new Set();
+      justSaved.delete(list);
+      let body;
+      // Without advice the rules work as they did: a refusal or a failure says nothing.
+      try { body = await api.get(`/api/rule-advice?list=${list}`); } catch { return; }
+      if (stopped) return;
+      ready = body.ready;
+      if (fresh.size === 1) [solo] = fresh;
+      const due = [];
+      for (const a of body.advice) {
+        const text = a.text.trim();
+        if (entries.has(text)) continue;
+        const wanted = fresh.has(text);
+        const check = ready && (a.due || (wanted && (a.failed || !a.verdict)));
+        entries.set(text, { a, wanted, good: wanted && !check && a.verdict === 'works' });
+        if (!check) {
+          if (text === solo && TONE[a.verdict] && !a.kept) open = text;
+        } else if (wanted) queue.push(text);
+        else due.push(text);
+      }
+      queue.push(...due);
+      paintAll();
+      pump();
+    },
+    stop() { stopped = true; },
+  };
+}

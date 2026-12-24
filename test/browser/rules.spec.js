@@ -450,3 +450,123 @@ test('neither adding a rule nor putting a default back goes past the most there 
   await expect(addRule(page)).toBeDisabled();
   await expect(putBack(page)).toBeDisabled();
 });
+
+test.describe("the AI's advice", () => {
+  test.use({ ownStandin: true });
+
+  const REMIND = 'Bills: Remind me a week before a bill is due.';
+  const rows = (page) => page.locator('.rules-list .rule');
+  const line = (row, words) => row.getByRole('button', { name: words });
+  const ai = (standin, mode) => standin.control('/ai', { mode });
+
+  // The checks the page has asked for.
+  function checksOf(page) {
+    const texts = [];
+    page.on('request', (r) => { if (r.url().endsWith('/api/rule-advice/check')) texts.push(r.postDataJSON().text); });
+    return texts;
+  }
+
+  // Saves text as a rule of its own, after those already there, and gives that rule's row.
+  async function add(page, text) {
+    const n = (await rows(page).count()) + 1;
+    await addRule(page).click();
+    await field(page, n).fill(text);
+    await field(page, n).press('Enter');
+    await save(page);
+    return rows(page).nth(n - 1);
+  }
+
+  test("a rule that can't work is marked and opened after its save, and the suggestion taken needs no new check", async ({ page }) => {
+    const checks = checksOf(page);
+    await open(page);
+    const row = await add(page, REMIND);
+    await expect(line(row, 'Can’t work')).toHaveAttribute('aria-expanded', 'true');
+    await expect(row).toHaveClass(/has-bad/);
+    await expect(row.getByText('Archive can’t send reminders.', { exact: false })).toBeVisible();
+
+    await row.getByRole('button', { name: 'Use this rule' }).click();
+    await expect(row.locator('.rule-say')).toContainText('write it in the note');
+    await expect(row).not.toHaveClass(/has-bad/);
+    await expect(line(row, 'Can’t work')).toHaveCount(0);
+    await expect(row.locator('.rule-say')).toBeFocused();
+    await save(page);
+    await expect(row.getByText('This rule looks good')).toBeVisible();
+    expect(checks).toEqual([REMIND]);
+  });
+
+  test('a rule kept as it is loses its colour, also after a reload, and can still be opened', async ({ page }) => {
+    await open(page);
+    let row = await add(page, 'Identifier: Add the policy number as an identifier.');
+    await expect(row).toHaveClass(/has-warn/);
+    await row.getByRole('button', { name: 'Keep mine' }).click();
+    await expect(line(row, 'You kept this rule as it is')).toBeFocused();
+    await expect(row).not.toHaveClass(/has-warn/);
+
+    await page.reload();
+    row = rows(page).last();
+    await line(row, 'You kept this rule as it is').click();
+    await expect(line(row, 'Could be better')).toHaveAttribute('aria-expanded', 'true');
+    await expect(row.getByRole('button', { name: 'Use this rule' })).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Keep mine' })).toHaveCount(0);
+  });
+
+  test('with the AI not answering the rule is saved and not judged, and only Try again asks again', async ({ page, standin }) => {
+    const checks = checksOf(page);
+    await open(page);
+    await ai(standin, 'error500');
+    let row = await add(page, REMIND);
+    await expect(row.getByText('Saved, but not checked: the AI didn’t answer.')).toBeVisible();
+    await expect(row).not.toHaveClass(/has-/);
+
+    await ai(standin, 'ok');
+    const read = page.waitForResponse((r) => r.url().includes('/api/rule-advice?'));
+    await page.reload();
+    await read;
+    row = rows(page).last();
+    await expect(row.getByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(checks).toEqual([REMIND]);
+    await row.getByRole('button', { name: 'Try again' }).click();
+    await expect(line(row, 'Can’t work')).toBeVisible();
+  });
+
+  test('a rule never checked is checked on opening the page, and moving it asks nothing', async ({ page, standin }) => {
+    const { version, rules } = await rulesOf(page);
+    const put = await page.request.put('/api/rules', { headers: { 'X-Archive': '1', Origin: new URL(standin.url).origin }, data: { version, rules: [...rules, { text: REMIND }] } });
+    expect(put.ok()).toBe(true);
+    const checks = checksOf(page);
+    await open(page);
+    const n = rules.length + 1;
+    // Nobody saved it here, so it stays closed.
+    await expect(line(rows(page).last(), 'Can’t work')).toHaveAttribute('aria-expanded', 'false');
+
+    await edit(page, n).click();
+    await arrow(page, n, 'up').click();
+    await field(page, n - 1).press('Enter');
+    const read = page.waitForResponse((r) => r.url().includes('/api/rule-advice?'));
+    await save(page);
+    await read;
+    await expect(line(rows(page).nth(n - 2), 'Can’t work')).toBeVisible();
+    expect(checks).toEqual([REMIND]);
+  });
+
+  test('an answer that arrives after the rule was edited shows only when its words are back', async ({ page, standin }) => {
+    await open(page);
+    await ai(standin, 'hang');
+    const row = await add(page, REMIND);
+    await expect(row.getByText('Checking this rule…')).toBeVisible();
+    const n = await rows(page).count();
+    await edit(page, n).click();
+    await field(page, n).fill('Bills: Put the due date in the note.');
+    const answered = page.waitForResponse((r) => r.url().endsWith('/api/rule-advice/check'));
+    await ai(standin, 'ok');
+    await (await answered).finished();
+    // The verdict is announced once it is in.
+    await expect(page.getByRole('status').filter({ hasText: 'Can’t work' })).toHaveCount(1);
+    await expect(line(row, 'Can’t work')).toHaveCount(0);
+    await expect(row).not.toHaveClass(/has-bad/);
+
+    await field(page, n).fill(REMIND);
+    await expect(line(row, 'Can’t work')).toBeVisible();
+    await expect(row).toHaveClass(/has-bad/);
+  });
+});

@@ -29,6 +29,30 @@
   .spage .rule .acts { width: 100%; justify-content: flex-end; }
 }
 
+/* The AI's advice on a plain-language rule. Laid over the row's own colour, which a hover changes. */
+.rule.has-bad, .rule.has-warn { background-image: linear-gradient(var(--tint), var(--tint)); box-shadow: inset 3px 0 0 var(--tone); }
+.rule.has-bad { --tone: var(--colour-bad); }
+.rule.has-warn { --tone: var(--colour-accent); }
+.rule:is(.has-bad, .has-warn) { --tint: color-mix(in srgb, var(--tone) 7%, transparent); }
+.card > .rule:first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
+.card > .rule:last-child { border-end-start-radius: inherit; border-end-end-radius: inherit; }
+.adv-line { display: flex; align-items: center; gap: var(--space-6); width: 100%; min-width: 0; margin-top: var(--space-8); font-size: var(--font-size-callout); color: var(--colour-text-secondary); text-align: left; }
+.adv-line > :is(svg, .spinner, b) { flex: none; }
+.adv-line b { font-weight: var(--font-weight-semibold); }
+.adv-line .cut { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.adv-line.bad > :is(b, svg:first-child) { color: var(--colour-bad); }
+.adv-line.warn > :is(b, svg:first-child) { color: var(--colour-accent); }
+.adv-line.good { color: var(--colour-ok); }
+.adv-retry { color: var(--colour-accent); }
+@media (hover: hover) { button.adv-line:hover .cut { color: var(--colour-text-primary); } .adv-retry:hover { text-decoration: underline; } }
+@media (pointer: coarse) { button.adv-line { min-height: var(--size-touch); margin-top: 0; } .adv-retry { min-width: var(--size-touch); min-height: var(--size-touch); } }
+.adv { margin-top: var(--space-8); font-size: var(--font-size-callout); line-height: var(--line-height-body); }
+.adv p { margin: 0; }
+.adv-k { margin: var(--space-12) 0 var(--space-6); font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); }
+.adv-fix { padding: var(--space-10) var(--space-12); border-radius: var(--radius-field); background: var(--colour-field-bg); box-shadow: var(--edge-outline); }
+.adv .adv-more { margin-top: var(--space-6); font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); }
+.adv-acts { display: flex; flex-wrap: wrap; gap: var(--space-8); margin: var(--space-12) 0 var(--space-4); }
+
 /* The list of classification rules. */
 .rules-list .put-and-add { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); }
 .rules-list .rule .num { padding-top: 9px; }

@@ -62,6 +62,14 @@ const (
 	maxReasonRunes  = 200
 )
 
+// The bounds a check of a rule tells its model of.
+const (
+	MaxTags       = maxTags
+	MaxPeople     = 10 // as with tags, a longer list is noise
+	MaxTitleRunes = maxTitleRunes
+	MaxNoteRunes  = maxNoteRunes
+)
+
 // Name is an existing taxonomy name and how many documents use it.
 type Name struct {
 	Name string

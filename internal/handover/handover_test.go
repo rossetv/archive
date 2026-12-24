@@ -105,10 +105,10 @@ func TestSendTellsRefusedFromUnclearFromNotSent(t *testing.T) {
 		want error
 	}{
 		"says why":       {say(413, `{"error":"too big for `+code+`"}`), &Refused{Status: 413, Reason: "too big for [code]"}},
-		"says why, 5xx":  {say(507, `{"error":"no room for `+code+`"}`), &Unclear{"no room for [code]"}},
+		"says why, 5xx":  {say(507, `{"error":"no room for `+code+`"}`), &Unclear{Reason: "no room for [code]"}},
 		"bare 5xx":       {say(502, "bad gateway"), &Unclear{}},
 		"200 not an app": {say(200, "<html>"), &Unclear{}},
-		"200 with error": {say(200, `{"error":"x"}`), &Unclear{"x"}},
+		"200 with error": {say(200, `{"error":"x"}`), &Unclear{Reason: "x"}},
 		"hangs up": {func(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.Copy(io.Discard, r.Body)
 			panic(http.ErrAbortHandler)

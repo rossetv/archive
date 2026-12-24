@@ -30,11 +30,12 @@ const (
 )
 
 type drop struct {
-	mu     sync.Mutex
-	status int
-	silent bool // answers with no words
-	names  []string
-	bodies [][]byte
+	mu         sync.Mutex
+	status     int
+	silent     bool // answers with no words
+	retryAfter string
+	names      []string
+	bodies     [][]byte
 }
 
 func (d *drop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -42,6 +43,9 @@ func (d *drop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.names, d.bodies = append(d.names, r.Header.Get("X-Drop-Name")), append(d.bodies, body)
+	if d.retryAfter != "" {
+		w.Header().Set("Retry-After", d.retryAfter)
+	}
 	w.WriteHeader(d.status)
 	if d.status == http.StatusOK {
 		_, _ = io.WriteString(w, `{"ok":true}`)
@@ -313,5 +317,18 @@ func TestCopyTellsTheNextStepByWhyTheAppRefused(t *testing.T) {
 	d.silent = true
 	if said, _ := call(t, cs, "copy_document_to_app", copyArgs(f.SamDoc, budgetLink)); !strings.Contains(said, "gave no reason") {
 		t.Errorf("with no words: %q", said)
+	}
+}
+
+func TestAnUnclearCopySaysHowLongToWaitAndWhenToStop(t *testing.T) {
+	f, d := copyFixture(t)
+	cs := f.session(t, f.Sam)
+	d.status = http.StatusBadGateway
+	for _, want := range []string{"wait a minute", "wait 7 seconds"} {
+		said, _ := call(t, cs, "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
+		if !strings.Contains(said, want) || !strings.Contains(said, "if that is unclear too, skip this document") {
+			t.Errorf("want %q: %q", want, said)
+		}
+		d.retryAfter = "7"
 	}
 }

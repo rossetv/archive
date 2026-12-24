@@ -92,6 +92,7 @@ var ErrNotSent = errors.New("the app was not reached or not ready")
 // Unclear means the file went out and it is not known whether the app took it.
 type Unclear struct {
 	Reason string // the words that came back, empty when there were none
+	Wait   int    // seconds the answer asked to wait, 0 when it did not say
 }
 
 func (*Unclear) Error() string { return "the app may have taken the file" }
@@ -256,7 +257,7 @@ func (c *Client) Send(ctx context.Context, link Link, f File) (answer string, er
 	// A 5xx, whatever its words, may come from a proxy in front of an app that has the file.
 	if res.StatusCode/100 == 2 || res.StatusCode >= 500 {
 		if sent.Load() {
-			return "", &Unclear{Reason: reason}
+			return "", &Unclear{Reason: reason, Wait: wait}
 		}
 		return "", ErrNotSent
 	}

@@ -102,3 +102,36 @@ test('saving collection rules shows the new rule with its verdict, and leaves al
   await expect(row.getByRole('button', { name: 'Keep mine' })).toBeAttached();
   expect(await scrolled(page)).toBe(0);
 });
+
+test("after saving several rules the first that can't work is shown, unless the person has moved on", async ({ page }) => {
+  const rows = page.locator('.rules-list .rule');
+  const field = (n) => page.getByRole('textbox', { name: `Rule ${n}`, exact: true });
+  // Edits the first rule and adds one at the end, and saves from there.
+  const change = async (first, added) => {
+    const n = (await rows.count()) + 1;
+    await page.getByRole('button', { name: /^Edit rule 1: / }).click();
+    await field(1).fill(first);
+    await field(1).press('Enter');
+    await page.getByRole('button', { name: 'Add rule' }).click();
+    await field(n).fill(added);
+    await field(n).press('Enter');
+    await save(page);
+  };
+  await open(page, 'rules', 'Classification rules');
+  let release = await holdChecks(page);
+  await change(FIRST, THIRD.replace('I scanned', 'we scanned'));
+  await expect(rows.last().getByText('Checking this rule…')).toBeInViewport();
+  release();
+  await expect(rows.first().getByRole('button', { name: 'Can’t work' })).toBeInViewport();
+
+  await page.unroute('**/api/rule-advice/check');
+  release = await holdChecks(page);
+  await change('Bills: Remind me when a bill is due.', 'Boat: Tag boat papers.');
+  await expect(rows.last().getByText('Checking this rule…')).toBeInViewport();
+  await page.keyboard.press('Shift');
+  release();
+  await expect(rows.first().getByRole('button', { name: 'Can’t work' })).toBeAttached();
+  await expect(rows.last().getByText('This rule looks good')).toBeAttached();
+  await expect(rows.last()).toBeInViewport();
+  await expect(rows.first()).not.toBeInViewport();
+});

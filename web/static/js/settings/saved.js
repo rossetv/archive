@@ -29,6 +29,7 @@ export function follow(y, loaded, rows) {
   const stop = () => {
     over = true;
     watch?.disconnect();
+    document.documentElement.style.overflowAnchor = '';
     MOVES.forEach((type) => removeEventListener(type, stop, true));
   };
   MOVES.forEach((type) => addEventListener(type, stop, true));
@@ -55,19 +56,26 @@ export function follow(y, loaded, rows) {
       const r = row.getBoundingClientRect();
       return r.bottom > top && r.top < foot;
     };
-    if (fresh.length !== 1) {
-      if (fresh.length && !fresh.some(seen)) reveal(fresh[0]);
+    const several = fresh.length > 1;
+    if (several && !fresh.some(seen)) reveal(fresh[0]);
+    if (!fresh.length) {
       stop();
       return;
     }
-    const [row] = fresh;
+    const settled = (row) => row.querySelector('.adv-line') && !row.querySelector('.spinner');
     // Its verdict may still be on the way, and opens taller than the line that waits for it.
     const settle = () => {
-      reveal(row);
-      if (row.querySelector('.adv-line') && !row.querySelector('.spinner')) stop();
+      if (!several) reveal(fresh[0]);
+      if (!fresh.every(settled)) return;
+      // Of several, the worst is shown once all are judged.
+      const worst = several && (fresh.find((row) => row.matches('.has-bad')) || fresh.find((row) => row.matches('.has-warn')));
+      if (worst) reveal(worst);
+      stop();
     };
+    // Lines that grow above the screen would have the browser move the page, which reads as somebody else moving it.
+    if (several) document.documentElement.style.overflowAnchor = 'none';
     watch = new MutationObserver(settle);
-    watch.observe(row, { childList: true, subtree: true });
+    fresh.forEach((row) => watch.observe(row, { childList: true, subtree: true }));
     settle();
   });
   return stop;

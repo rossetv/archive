@@ -44,8 +44,18 @@
 .adv-line.warn > :is(b, svg:first-child) { color: var(--colour-accent); }
 .adv-line.good { color: var(--colour-ok); }
 .adv-retry { color: var(--colour-accent); }
+/* A sentence that may wrap has its icon beside the first line. */
+div.adv-line { align-items: flex-start; }
+/* The one button among them is as tall as a finger, with its words in the middle. */
+button.adv-line:not(.bad, .warn) { display: grid; grid-auto-flow: column; justify-content: start; align-content: center; align-items: start; }
+.adv-line:not(.bad, .warn) > svg { height: 1lh; }
+div.adv-line > .spinner { margin-top: calc((1lh - var(--size-spinner-small)) / 2); }
 @media (hover: hover) { button.adv-line:hover .cut { color: var(--colour-text-primary); } .adv-retry:hover { text-decoration: underline; } }
-@media (pointer: coarse) { button.adv-line { min-height: var(--size-touch); margin-top: 0; } .adv-retry { min-width: var(--size-touch); min-height: var(--size-touch); } }
+@media (pointer: coarse) { button.adv-line { min-height: var(--size-touch); margin-top: 0; } .adv-acts .adv-retry { min-width: var(--size-touch); min-height: var(--size-touch); }
+  /* In a sentence, the target grows round the words, or their line would grow with it. */
+  .adv-line .adv-retry { position: relative; }
+  .adv-line .adv-retry::after { content: ''; position: absolute; inset: calc((100% - var(--size-touch)) / 2) min(0%, calc((100% - var(--size-touch)) / 2)); }
+}
 .adv { margin-top: var(--space-8); font-size: var(--font-size-callout); line-height: var(--line-height-body); }
 .adv p { margin: 0; }
 .adv-k { margin: var(--space-12) 0 var(--space-6); font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); }

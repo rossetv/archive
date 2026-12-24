@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="368" viewBox="0 0 830 368" role="img" aria-label="A document’s History with the new line Said it is about Alex Example and Sam Example and its Undo, after which the AI can ask the question again"><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.off{opacity:0}.play{animation:0.5s linear infinite}
+
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="367" rx="14" class="page"/>
+<rect x="24" y="92" width="440" height="252" rx="14" class="tint-grey"/>
+<text x="42" y="119" textLength="46.2" class="f-bold c-ink">History</text>
+<g class="icon s-quiet" transform="translate(432 107) scale(0.62)"><path d="M7 14l5-5 5 5"/></g>
+<path d="M53 152V286" class="line"/>
+<circle cx="53" cy="153" r="10" class="card"/>
+<g class="icon s-quiet" transform="translate(47 147) scale(0.5)"><path d="M4 20l1-4.2L16.2 4.6l3.2 3.2L8.2 19z"/></g>
+<text x="74" y="154" textLength="141.7" class="f-text c-ink">Marked as looking right</text>
+<text x="74" y="171" textLength="89.5" class="f-small c-quiet">Robin · just now</text>
+<g class="icon s-ink" transform="translate(388 149) scale(0.55)"><path d="M9 5L4 10l5 5M4 10h10a5.5 5.5 0 0 1 0 11h-3"/></g>
+<text x="407" y="161" textLength="33.7" class="f-bold c-ink">Undo</text>
+<rect x="34" y="188" width="420" height="64" rx="10" class="tint-blue marked"/>
+<circle cx="53" cy="216" r="10" class="card"/>
+<g class="icon s-quiet" transform="translate(47 210) scale(0.5)"><path d="M4 20l1-4.2L16.2 4.6l3.2 3.2L8.2 19z"/></g>
+<text x="74" y="217" textLength="284.5" class="f-text c-ink">Said it is about Alex Example and Sam Example</text>
+<text x="74" y="234" textLength="89.5" class="f-small c-quiet">Robin · just now</text>
+<g class="icon s-ink" transform="translate(388 212) scale(0.55)"><path d="M9 5L4 10l5 5M4 10h10a5.5 5.5 0 0 1 0 11h-3"/></g>
+<text x="407" y="224" textLength="33.7" class="f-bold c-ink">Undo</text>
+<circle cx="53" cy="288" r="10" class="card"/>
+<g class="icon s-quiet" transform="translate(47 282) scale(0.5)"><path d="M4 20l1-4.2L16.2 4.6l3.2 3.2L8.2 19z"/></g>
+<text x="74" y="289" textLength="96.1" class="f-text c-ink">Filed by Archive</text>
+<text x="74" y="306" textLength="125.1" class="f-small c-quiet">2 May 2026 · 7 details</text>
+<g class="icon s-quiet" transform="translate(432 284) scale(0.62)"><path d="M7 10l5 5 5-5"/></g>
+<path d="M454 220L483 220Q492 220 492 211L492 151Q492 142 501 142L530 142" class="line"/>
+<path d="M525.2 138.4L530 142L525.2 145.6" class="line"/>
+<rect x="530" y="92" width="276" height="100" rx="10" class="tint-blue marked"/>
+<text x="544" y="120" xml:space="preserve" textLength="173.6" class="f-text c-ink"><tspan class="c-quiet" text-decoration="line-through">Said it is about Alex Example</tspan></text>
+<text x="544" y="138" xml:space="preserve" textLength="107.4" class="f-text c-ink"><tspan class="c-quiet" text-decoration="line-through">and Sam Example</tspan></text>
+<text x="544" y="159" textLength="146.2" class="f-small c-quiet">Undone. Both people stay</text>
+<text x="544" y="175" textLength="99.5" class="f-small c-quiet">on the document.</text>
+<path d="M668 192L668 236" class="line"/>
+<path d="M664.4 231.2L668 236L671.6 231.2" class="line"/>
+<text x="680" y="214" textLength="104.4" class="f-small c-quiet">the AI files it again</text>
+<rect x="530" y="236" width="276" height="108" rx="10" class="card marked"/>
+<circle cx="548" cy="259" r="4" class="solid-yellow"/>
+<text x="560" y="263.5" textLength="111.7" class="f-small c-quiet">It can ask you again</text>
+<text x="544" y="287" textLength="101.4" class="f-bold c-ink">Who is it about?</text>
+<rect x="544" y="299" width="248" height="30" rx="8" style="fill:var(--grey-edge);fill-opacity:.45;stroke:var(--yellow-ink);stroke-width:1.3"/>
+<text x="556" y="318.5" textLength="191.4" class="f-text c-ink">Alex Example and Sam Example</text>
+<text x="24" y="40" textLength="296.1" class="f-title c-ink">An answer you can take back</text>
+<text x="24" y="63" textLength="520.4" class="f-sub c-quiet">You answered “Who is it about?” with the two people already on the document.</text>
+<rect x="392.9" y="177" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="402.9" y="192.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="744.9" y="81" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="754.9" y="96.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="714.9" y="225" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="724.9" y="240.2" textLength="51" class="f-label c-blue">changed</text>
+</svg>

@@ -45,6 +45,8 @@
 .adv-line.warn > :is(b, svg:first-child) { color: var(--colour-accent); }
 .adv-line.good { color: var(--colour-ok); }
 .adv-retry { color: var(--colour-accent); }
+/* A link in a sentence is not told apart by its colour alone. */
+:is(.adv-line, .adv) a { text-decoration: underline; text-underline-offset: 0.2em; }
 /* Holds the keyboard only while there is nothing in it to hold it, and a ring round a line of words reads as a box to fill. */
 .rule .body > [tabindex='-1']:focus { outline: none; }
 /* A sentence that may wrap has its icon beside the first line. */

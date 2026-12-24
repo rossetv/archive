@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
 )
 
 // OffersUndo reports whether a document's history would offer p the undo of any
@@ -83,6 +85,50 @@ func (s *Store) ListAfterUndo(ctx context.Context, p authz.Principal, entry int6
 	if list, err = e.followList(l, doc, list); err != nil {
 		return out, err
 	}
+	if list, err = e.once(l.Table, list); err != nil {
+		return out, err
+	}
 	b, err := json.Marshal(list)
 	return sql.NullString{String: string(b), Valid: true}, err
+}
+
+// once is list as restore would give it, each value one time, found without
+// making the values that restore would have to make.
+func (e *editor) once(table string, list []nameRef) ([]nameRef, error) {
+	out := make([]nameRef, 0, len(list))
+	for _, t := range list {
+		r, err := e.standing(table, t)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(out, func(x nameRef) bool { return x.ID == r.ID && (r.ID != 0 || db.SameName(x.Name, r.Name)) }) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// standing is the value again would answer with, under id 0 where it would make one.
+func (e *editor) standing(table string, t nameRef) (nameRef, error) {
+	none := nameRef{Name: t.Name}
+	var name string
+	err := e.tx.QueryRowContext(e.ctx, "SELECT name FROM "+table+" WHERE id = ?", t.ID).Scan(&name) //nolint:gosec // tables come from a fixed map
+	if err == nil && name == t.Name {
+		return nameRef{ID: t.ID, Name: name}, nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return none, err
+	}
+	id, err := db.Named(e.ctx, e.tx, table, t.Name, 0)
+	if errors.Is(err, sql.ErrNoRows) {
+		return none, nil
+	}
+	if err != nil {
+		return none, err
+	}
+	r, err := e.refFor(table, sql.NullInt64{Int64: id, Valid: true})
+	if err != nil || t.ByList && !db.SameName(r.Name, t.Name) {
+		return none, err
+	}
+	return r, nil
 }

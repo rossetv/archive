@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/rossetv/archive/internal/authz"
@@ -34,5 +35,23 @@ func TestUndoIsOfferedOnlyForWhatTheReaderMayStillUndo(t *testing.T) {
 		if got, err := s.OffersUndo(context.Background(), c.p, c.entries); err != nil || got != c.want {
 			t.Errorf("%s: %v %v, want %v", name, got, err, c.want)
 		}
+	}
+}
+
+// A value taken off in Settings has lost its id, and its name typed again is the
+// one the undo gives.
+func TestTheListAfterUndoNamesAValueTypedAgainOnce(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	exec(t, s, `INSERT INTO people (id, name) VALUES (2, 'Sam Example'), (3, 'alex example')`)
+	exec(t, s, `INSERT INTO document_people VALUES (1, 2), (1, 3)`)
+	exec(t, s, `INSERT INTO history (id, document_id, at, user_id, via_claude, field, old, new) VALUES (50, 1, 2, NULL, 0, 'person',
+		'[{"id":1,"name":"Alex Example","by_list":true},{"id":2,"name":"Sam Example"}]', '[{"id":2,"name":"Sam Example"}]')`)
+	got, err := s.ListAfterUndo(ctx, boss, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"alex example", "Sam Example"}; !slices.Equal(refNames(got), want) {
+		t.Errorf("listed %q, want %q", refNames(got), want)
 	}
 }

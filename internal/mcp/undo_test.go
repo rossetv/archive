@@ -472,6 +472,15 @@ func TestAnUndoQuestionNamesThePeopleTheDocumentWillHave(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, []string{"Kim Example", "Pat Example"}},
+		"two merged into one since": {[]string{"Alex Example", "Kim Example"}, "", robin, func(t *testing.T, f *fixture, ids map[string]int64) {
+			other := f.docs(t, 1, f.AlexCol)[0]
+			for _, id := range ids {
+				f.insert(t, `INSERT INTO document_people (document_id, person_id) VALUES (?, ?)`, other, id)
+			}
+			if err := f.Deps.Taxonomy.Merge(ctx, byPerson(f.Alex), taxonomy.Person, ids["Alex Example"], ids["Kim Example"]); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"Kim Example"}},
 		"one put back in Settings since": {[]string{"Alex Example", "Sam Example"}, "Sam Example", robin, nil, []string{"Alex Example", "Sam Example"}},
 	} {
 		t.Run(name, func(t *testing.T) {

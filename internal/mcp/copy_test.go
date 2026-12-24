@@ -192,6 +192,17 @@ func TestCopySaysWhetherTheAppRefusedOrTheOutcomeIsUnclear(t *testing.T) {
 	}
 }
 
+func TestACopyToAnAppThatCannotBeReachedIsLoggedAsNotSent(t *testing.T) {
+	f, _ := copyFixture(t)
+	gone := httptest.NewServer(nil)
+	gone.Close()
+	f.Deps.Handover = handover.New([]handover.Target{{Prefix: "https://budget.example.com/drop#", Inside: gone.URL + "/drop"}})
+	said, failed := call(t, f.session(t, f.Sam), "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
+	if log := f.copyLog(t); !failed || !strings.Contains(said, "nothing was sent") || !strings.Contains(log, `"result":"not sent"`) {
+		t.Fatalf("%v %s, log %s", failed, said, log)
+	}
+}
+
 func TestAFileTheAppMayHaveKeptIsNeverToldAsNotTaken(t *testing.T) {
 	f, d := copyFixture(t)
 	d.status = http.StatusServiceUnavailable

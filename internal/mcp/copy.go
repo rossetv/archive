@@ -160,8 +160,10 @@ func (t *tools) copyDocument(ctx context.Context, in copyIn) (any, error) {
 	switch {
 	case errors.As(err, &unclear):
 		result = "unclear"
-	case err != nil:
+	case errors.As(err, &refused):
 		result = "refused"
+	case err != nil:
+		result = "not sent"
 	}
 	t.audit(ctx, seclog.DocumentCopied, map[string]any{"document_id": in.ID, "app": link.Host(), "result": result, "actor": "Claude"})
 	switch {

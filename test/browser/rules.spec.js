@@ -718,6 +718,35 @@ test.describe("the AI's advice", () => {
     await expect(finished).not.toHaveCSS('outline-style', 'none');
   });
 
+  test('Try again on a rule still waiting its turn sends its check only once', async ({ page }) => {
+    const older = (await texts(page)).slice(0, 3);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    // The three older rules are being checked, and the one saved failed before its turn came.
+    await page.route('**/api/rule-advice?*', async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      const advice = body.advice.map((a) => {
+        if (a.text === REMIND) return { text: REMIND, verdict: '', failed: true };
+        return older.includes(a.text) ? { text: a.text, verdict: '', due: true } : a;
+      });
+      await route.fulfill({ response: res, json: { ...body, advice } });
+    });
+    await page.route('**/api/rule-advice/check', async (route) => {
+      const { text } = route.request().postDataJSON();
+      if (text !== REMIND) await held;
+      await route.fulfill({ json: { text, verdict: 'works' } });
+    });
+    const checks = checksOf(page);
+    await open(page);
+    const row = await add(page, REMIND);
+    await row.getByRole('button', { name: 'Try again' }).click();
+    await expect(row.getByText('This rule looks good')).toBeVisible();
+    release();
+    await expect(page.locator('.adv-line .spinner')).toHaveCount(0);
+    expect(checks.filter((t) => t === REMIND)).toHaveLength(1);
+  });
+
   test('a rule with no verdict says Not checked yet, and one just saved waits for its turn', async ({ page, standin }) => {
     const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
     const { version, rules } = await rulesOf(page);

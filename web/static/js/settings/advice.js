@@ -126,6 +126,9 @@ export function advice(list) {
 
   const retry = (text) => {
     entries.get(text).wanted = true;
+    // One pressed while it waits its turn is checked now, and not again when the turn comes.
+    const turn = queue.indexOf(text);
+    if (turn >= 0) queue.splice(turn, 1);
     return run(text);
   };
 

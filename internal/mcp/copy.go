@@ -24,11 +24,15 @@ import (
 	"github.com/rossetv/archive/internal/store"
 )
 
-const (
-	// copyTime is what one copy has in all, a HEIC's conversion included.
+// maxAppWords is how much of another app's words an answer repeats.
+const maxAppWords = 300
+
+var (
+	// copyTime is what one copy has in all, the wait for a turn and a HEIC's
+	// conversion included: what stands in front of Archive may give up on a call.
 	copyTime = 2 * time.Minute
-	// maxAppWords is how much of another app's words an answer repeats.
-	maxAppWords = 300
+	// sendLeast is the least of it that has to be left to start sending the file.
+	sendLeast = 20 * time.Second
 )
 
 type copyIn struct {
@@ -73,6 +77,8 @@ func (t *tools) copyDocument(ctx context.Context, in copyIn) (any, error) {
 		}
 		return nil, badInput("that is not a link to an app Archive may copy to: get one from that app's link tool and give it whole. It starts with " + strings.Join(starts, " or "))
 	}
+	ctx, cancel := context.WithTimeout(ctx, copyTime)
+	defer cancel()
 	// Waited for before the document is read, which may change meanwhile.
 	release, err := t.claim(ctx)
 	if errors.Is(err, handover.ErrBusy) {
@@ -89,8 +95,6 @@ func (t *tools) copyDocument(ctx context.Context, in copyIn) (any, error) {
 	if doc.InTrash {
 		return nil, t.inTrash(ctx, in.ID, store.ErrNotFound, restoreFirst)
 	}
-	ctx, cancel := context.WithTimeout(ctx, copyTime)
-	defer cancel()
 
 	var sha, mime string
 	var added sql.NullInt64
@@ -134,6 +138,9 @@ func (t *tools) copyDocument(ctx context.Context, in copyIn) (any, error) {
 		file.Size, file.Content = int64(len(data)), bytes.NewReader(data)
 	}
 
+	if end, _ := ctx.Deadline(); time.Until(end) < sendLeast {
+		return nil, badInput("there was not enough time left to send the file, so it was not started and nothing was sent: try again, with the same link")
+	}
 	answer, err := t.Handover.Send(ctx, link, file)
 	result := "taken"
 	var refused *handover.Refused

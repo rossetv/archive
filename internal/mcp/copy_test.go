@@ -251,6 +251,22 @@ func TestASecondCopyWaitsForTheFirst(t *testing.T) {
 	}
 }
 
+func TestACopyWithTooLittleTimeLeftAfterItsTurnSendsNothing(t *testing.T) {
+	f, d := copyFixture(t)
+	was, least := copyTime, sendLeast
+	t.Cleanup(func() { copyTime, sendLeast = was, least })
+	copyTime, sendLeast = time.Hour, time.Hour-100*time.Millisecond
+	release, err := f.Deps.Handover.Claim(context.Background(), f.Sam.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(200*time.Millisecond, release)
+	text, isErr := call(t, f.session(t, f.Sam), "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
+	if !isErr || !strings.Contains(text, "nothing was sent") || !strings.Contains(text, "same link") || len(d.bodies) != 0 || f.copyLog(t) != "" {
+		t.Fatalf("%v %s, sent %q", isErr, text, d.bodies)
+	}
+}
+
 // Over HTTP, as Claude calls it: the server must see the caller go.
 func TestACopyWhoseCallIsCancelledWhileWaitingSendsNothing(t *testing.T) {
 	f, d := copyFixture(t)

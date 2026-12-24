@@ -14,6 +14,7 @@ const KEPT = 'You kept this rule as it is';
 const UNCHECKED = 'Not checked yet';
 const NO_AI = 'Saved, but not checked: no AI is set up.';
 const UNANSWERED = 'Saved, but not checked: the AI didn’t answer.';
+const BUSY = 'Saved, but not checked: Archive is busy.';
 // Failures the next check would meet too.
 const FAULTS = ['key', 'billing', 'unreachable'];
 const AT_ONCE = 3;
@@ -21,6 +22,8 @@ const BUSY_TRIES = 3;
 const BUSY_WAIT = 2000;
 // Longer than the server gives a check.
 const CHECK_LIMIT = 90_000;
+
+const failure = (a) => (a.fault === 'busy' ? BUSY : UNANSWERED);
 
 // Both outlive a visit: a save draws the page anew, and a check may still be running then.
 const flights = new Map();
@@ -76,9 +79,9 @@ export function advice(list) {
     if (e.checking) return { kind: 'checking' };
     if (e.good) return { kind: 'good' };
     // Nothing is checked unasked then, so every rule still to be judged offers it.
-    if (down) return { kind: a.failed || (!a.verdict && (a.due || e.wanted)) ? 'failed' : '' };
+    if (down) return { kind: a.failed || (!a.verdict && (a.due || e.wanted)) ? 'failed' : '', a };
     if (!ready) return { kind: e.wanted || a.failed || !a.verdict ? 'noai' : '' };
-    if (a.failed) return { kind: 'failed' };
+    if (a.failed) return { kind: 'failed', a };
     if (e.wanted && queue.includes(text)) return { kind: 'checking' };
     return { kind: a.verdict ? '' : 'unchecked' };
   };
@@ -115,7 +118,7 @@ export function advice(list) {
     if (kind === 'unchecked') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, UNCHECKED))];
     if (kind === 'noai') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, NO_AI))];
     if (kind === 'failed') {
-      return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, `${UNANSWERED} `,
+      return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, `${failure(a)} `,
         h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: () => retry(text) }, 'Try again')))];
     }
     if (!kind) return [];
@@ -181,6 +184,9 @@ export function advice(list) {
     } else if (status !== 429) {
       e.a = { ...e.a, failed: true };
       halt();
+    } else if (e.wanted) {
+      // Other rules may still get through.
+      e.a = { ...e.a, failed: true, fault: 'busy' };
     }
     if (stopped) return;
     const v = e.a.verdict;
@@ -190,7 +196,7 @@ export function advice(list) {
     }
     paintAll();
     if (entries.get(text) !== e) return;
-    if (e.a.failed) say(ready || down ? UNANSWERED : NO_AI);
+    if (e.a.failed) say(ready || down ? failure(e.a) : NO_AI);
     else if (TONE[v] && !e.a.kept) say(`${LABEL[v]}. ${e.a.reason}`);
     else if (e.good) say(GOOD);
   }

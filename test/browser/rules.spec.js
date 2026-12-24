@@ -718,4 +718,22 @@ test.describe("the AI's advice", () => {
     expect(checks.filter((t) => t === three[0])).toHaveLength(2);
     expect(checks).toHaveLength(4);
   });
+
+  test('a rule whose check stays busy says so and offers Try again', async ({ page, expectError }) => {
+    await page.clock.install();
+    let tries = 0;
+    await page.route('**/api/rule-advice/check', (route) => {
+      tries += 1;
+      return tries > 4 ? route.continue() : route.fulfill({ status: 429, json: { busy: true } });
+    });
+    for (let i = 0; i < 4; i += 1) expectError(429, '/api/rule-advice/check');
+    await open(page);
+    const row = await add(page, REMIND);
+    const busy = row.getByText('Saved, but not checked: Archive is busy.');
+    // Each try waits before the next.
+    await expect.poll(async () => { await page.clock.runFor(2000); return busy.count(); }).toBe(1);
+    expect(tries).toBe(4);
+    await row.getByRole('button', { name: 'Try again' }).click();
+    await expect(line(row, 'Can’t work')).toBeVisible();
+  });
 });

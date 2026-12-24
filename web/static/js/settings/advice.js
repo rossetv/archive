@@ -56,6 +56,8 @@ export function advice(list) {
   const slots = new Set();
   const queue = [];
   let ready = true;
+  // An AI is set up, and was last heard to refuse or has a key that cannot be used.
+  let down = false;
   let open = null;
   // The one rule just saved, whose advice opens by itself.
   let solo = null;
@@ -66,9 +68,11 @@ export function advice(list) {
     const e = entries.get(text);
     if (!e) return { kind: '' };
     const { a } = e;
-    if (TONE[a.verdict]) return { kind: a.kept && open !== text ? 'kept' : 'verdict', open: open === text, a, retry: a.failed && ready };
+    if (TONE[a.verdict]) return { kind: a.kept && open !== text ? 'kept' : 'verdict', open: open === text, a, retry: a.failed && (ready || down) };
     if (e.checking) return { kind: 'checking' };
     if (e.good) return { kind: 'good' };
+    // Nothing is checked unasked then, so every rule still to be judged offers it.
+    if (down) return { kind: a.failed || (!a.verdict && (a.due || e.wanted)) ? 'failed' : '' };
     if (!ready) return { kind: e.wanted || a.failed ? 'noai' : '' };
     return { kind: a.failed ? 'failed' : '' };
   };
@@ -160,8 +164,10 @@ export function advice(list) {
       e.a = a;
       e.good = e.wanted && a.verdict === 'works' && !a.failed;
       if (FAULTS.includes(a.fault)) halt();
+      else if (down && !a.failed) resume();
     } else if (status === 409) {
       ready = false;
+      down = false;
       halt();
     } else if (status === 404 || status === 403) {
       entries.delete(text);
@@ -177,10 +183,19 @@ export function advice(list) {
     }
     paintAll();
     if (entries.get(text) !== e) return;
-    if (e.a.failed) say(ready ? UNANSWERED : NO_AI);
+    if (e.a.failed) say(ready || down ? UNANSWERED : NO_AI);
     else if (TONE[v]) say(`${LABEL[v]}. ${e.a.reason}`);
     else if (e.good) say(GOOD);
   }
+
+  // The AI answers again: the rules still due are checked as on opening the page.
+  const resume = () => {
+    down = false;
+    ready = true;
+    halted = false;
+    for (const [text, e] of entries) if (e.a.due && !e.checking) queue.push(text);
+    pump();
+  };
 
   const pump = () => {
     while (!stopped && !halted && queue.length) {
@@ -210,6 +225,7 @@ export function advice(list) {
       try { body = await api.get(`/api/rule-advice?list=${list}`); } catch { return; }
       if (stopped) return;
       ready = body.ready;
+      down = body.not_working;
       if (fresh.size === 1) [solo] = fresh;
       const due = [];
       for (const a of body.advice) {

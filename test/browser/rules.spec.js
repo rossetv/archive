@@ -529,6 +529,33 @@ test.describe("the AI's advice", () => {
     await expect(line(row, 'Can’t work')).toBeVisible();
   });
 
+  test('with a refused key the rule says so and nothing is asked until Try again, which recovers', async ({ page, standin }) => {
+    const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
+    await ai(standin, 'badkey');
+    expect((await page.request.post('/api/settings/ai/test', { headers, data: { provider: 'openai' } })).ok()).toBe(true);
+    const { version, rules } = await rulesOf(page);
+    const OTHER = 'Identifier: Add the policy number as an identifier.';
+    expect((await page.request.put('/api/rules', { headers, data: { version, rules: [...rules, { text: OTHER }] } })).ok()).toBe(true);
+    const checks = checksOf(page);
+    await open(page);
+    let row = await add(page, REMIND);
+    await expect(row.getByText('Saved, but not checked: the AI didn’t answer.')).toBeVisible();
+
+    const read = page.waitForResponse((r) => r.url().includes('/api/rule-advice?'));
+    await page.reload();
+    await read;
+    row = rows(page).last();
+    await expect(row.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByText('no AI is set up')).toHaveCount(0);
+    expect(checks).toEqual([]);
+
+    await ai(standin, 'ok');
+    await row.getByRole('button', { name: 'Try again' }).click();
+    await expect(line(row, 'Can’t work')).toBeVisible();
+    await expect(line(rows(page).nth(rules.length), 'Could be better')).toBeVisible();
+    expect(checks).toEqual([REMIND, OTHER]);
+  });
+
   test('a rule never checked is checked on opening the page, and moving it asks nothing', async ({ page, standin }) => {
     const { version, rules } = await rulesOf(page);
     const put = await page.request.put('/api/rules', { headers: { 'X-Archive': '1', Origin: new URL(standin.url).origin }, data: { version, rules: [...rules, { text: REMIND }] } });

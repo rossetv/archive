@@ -146,12 +146,12 @@ func (s *ruleAdvice) list(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	ready, err := s.aiReady(ctx)
+	ready, notWorking, err := s.aiState(ctx)
 	if err != nil {
 		settingsFail(w, err)
 		return
 	}
-	out := api.RuleAdviceResponse{Ready: ready, Advice: []api.RuleAdvice{}}
+	out := api.RuleAdviceResponse{Ready: ready, NotWorking: notWorking, Advice: []api.RuleAdvice{}}
 	for _, a := range advice {
 		out.Advice = append(out.Advice, adviceBody(a))
 	}
@@ -159,32 +159,49 @@ func (s *ruleAdvice) list(w http.ResponseWriter, r *http.Request) {
 }
 
 // filingAI is the client and the choice of model that file documents; a nil
-// client means there is none to ask.
+// client and no error means no AI is set up. See unusableKey for the errors.
 func (s *settingsAPI) filingAI(ctx context.Context) (*ai.Client, settings.AIChoice, error) {
 	cfg, err := s.Store.AI(ctx)
 	if err != nil {
 		return nil, cfg.Classify, err
 	}
-	if _, ok := providers[cfg.Classify.Provider]; !ok || cfg.Classify.Model == "" {
+	p, ok := providers[cfg.Classify.Provider]
+	if !ok || cfg.Classify.Model == "" {
 		return nil, cfg.Classify, nil
+	}
+	// Use reports a key never saved like one that cannot be read.
+	if st, err := s.Secrets.Status(ctx, p.secret); err != nil || !st.Set {
+		return nil, cfg.Classify, err
 	}
 	c, _, err := s.client(ctx, cfg.Classify.Provider)
-	if errors.Is(err, secrets.ErrNeedsReentry) || errors.Is(err, secrets.ErrHostMismatch) {
-		return nil, cfg.Classify, nil
-	}
 	return c, cfg.Classify, err
 }
 
-// aiReady goes by what was last heard of the provider: it asks it nothing.
-func (s *settingsAPI) aiReady(ctx context.Context) (bool, error) {
+// unusableKey reports whether err means that a key is saved and cannot be used.
+func unusableKey(err error) bool {
+	return errors.Is(err, secrets.ErrNeedsReentry) || errors.Is(err, secrets.ErrHostMismatch)
+}
+
+// aiState says whether rules can be checked unasked, or whether the AI that is
+// set up does not work. It asks the provider nothing.
+func (s *settingsAPI) aiState(ctx context.Context) (ready, notWorking bool, err error) {
 	c, choice, err := s.filingAI(ctx)
-	if err != nil || c == nil || s.Health == nil {
-		return c != nil, err
+	if unusableKey(err) {
+		return false, true, nil
 	}
-	part := providers[choice.Provider].part
-	return !slices.ContainsFunc(s.Health.Snapshot(), func(st health.Status) bool {
+	if err != nil || c == nil {
+		return false, false, err
+	}
+	notWorking = s.refusing(providers[choice.Provider].part)
+	return !notWorking, notWorking, nil
+}
+
+// refusing reports whether part was last heard to refuse every call: its key,
+// or its account out of credit.
+func (s *settingsAPI) refusing(part string) bool {
+	return s.Health != nil && slices.ContainsFunc(s.Health.Snapshot(), func(st health.Status) bool {
 		return st.Part == part && !st.OK && (st.Fault == health.FaultKey || st.Fault == health.FaultBilling)
-	}), nil
+	})
 }
 
 func (s *ruleAdvice) check(w http.ResponseWriter, r *http.Request) {
@@ -230,6 +247,10 @@ func (s *ruleAdvice) check(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(f.err, rulecheck.ErrNotReady):
 		JSON(w, http.StatusConflict, api.RuleAdviceRefusal{Error: "No AI is set up, so the rule was not checked.", NotReady: true})
+	case unusableKey(f.err):
+		out := adviceBody(stored[0])
+		out.Failed, out.Fault = true, "key"
+		JSON(w, http.StatusOK, out)
 	case f.advice.Failed:
 		out := adviceBody(f.advice)
 		out.Fault = checkFault(f.err)
@@ -269,6 +290,22 @@ func (s *ruleAdvice) fly(ctx context.Context, key ruleKey, f *ruleFlight, rules 
 	f.advice, f.err = rulecheck.Check(ctx, s.DB, c, choice.Model, key.list, rules, i)
 	if f.advice.Failed && f.err != nil {
 		slog.Warn("web: check a rule", "list", key.list, "err", f.err)
+	}
+	s.note(ctx, providers[choice.Provider], f.err)
+}
+
+// note records what a check heard of the provider where that changes whether it
+// is asked unasked. An answer after a refusal also starts what had stopped, as
+// trying the saved model in Settings does.
+func (s *ruleAdvice) note(ctx context.Context, p provider, err error) {
+	var e *ai.Error
+	switch {
+	case errors.As(err, &e) && (e.Fault == health.FaultKey || e.Fault == health.FaultBilling):
+		s.heard(ctx, p, err)
+	case err == nil && s.refusing(p.part):
+		s.proved(p.part)
+		s.heard(ctx, p, nil)
+		s.restartStopped(ctx, p)
 	}
 }
 

@@ -31,6 +31,7 @@ type adviceEnv struct {
 	mu      sync.Mutex
 	sent    []string
 	down    bool
+	refuse  int // the status every call is answered with, when not 0
 	release chan struct{}
 	entered chan struct{}
 	stop    context.CancelFunc
@@ -47,7 +48,7 @@ func newAdviceEnv(t *testing.T) *adviceEnv {
 		body, _ := io.ReadAll(r.Body)
 		e.mu.Lock()
 		e.sent = append(e.sent, string(body))
-		down, release := e.down, e.release
+		down, refuse, release := e.down, e.refuse, e.release
 		e.mu.Unlock()
 		e.entered <- struct{}{}
 		if release != nil {
@@ -56,6 +57,11 @@ func newAdviceEnv(t *testing.T) *adviceEnv {
 			case <-r.Context().Done():
 				return
 			}
+		}
+		if refuse != 0 {
+			w.WriteHeader(refuse)
+			_, _ = w.Write([]byte(`{"error":{"message":"provider-raw-words"}}`))
+			return
 		}
 		if down {
 			w.WriteHeader(http.StatusInternalServerError)
@@ -326,26 +332,63 @@ func TestRuleAdviceFailureLeavesTheSaveAlone(t *testing.T) {
 	}
 }
 
-func TestRuleAdviceIsNotReadyWithoutAWorkingKey(t *testing.T) {
+func TestRuleAdviceTellsNoAIFromOneThatDoesNotWork(t *testing.T) {
 	e := newAdviceEnv(t)
 	got := e.ok(t, 409, "POST", "/api/rule-advice/check", ruleBody("filing", reminderRule))
 	if !strings.Contains(got, `"not_ready":true`) {
 		t.Errorf("refusal = %s", got)
 	}
-	if a := e.advice(t, "filing"); a.Ready || !a.Advice[0].Due {
+	if a := e.advice(t, "filing"); a.Ready || a.NotWorking || !a.Advice[0].Due {
 		t.Errorf("no key: %+v", a)
 	}
 	e.useAI(t)
-	e.health.SetFailed(health.AIAnthropic, health.FaultKey, "refused", "refused")
-	if e.advice(t, "filing").Ready {
-		t.Error("ready with a refused key")
-	}
 	e.health.SetFailed(health.AIAnthropic, "", "no connection", "no connection")
-	if !e.advice(t, "filing").Ready {
-		t.Error("an outage is not a missing key")
+	if a := e.advice(t, "filing"); !a.Ready || a.NotWorking {
+		t.Errorf("an outage: %+v", a)
+	}
+	if _, err := e.f.DB.W.Exec(`UPDATE secrets SET host = 'elsewhere.example'`); err != nil {
+		t.Fatal(err)
+	}
+	if a := e.advice(t, "filing"); a.Ready || !a.NotWorking {
+		t.Errorf("a key that cannot be used: %+v", a)
+	}
+	if a := e.check(t, "filing", reminderRule); !a.Failed || a.Fault != "key" {
+		t.Errorf("check with a key that cannot be used: %+v", a)
 	}
 	if e.calls() != 0 {
-		t.Errorf("reading the advice asked the AI %d times", e.calls())
+		t.Errorf("calls = %d", e.calls())
+	}
+}
+
+func TestRuleAdviceAsksAKnownFaultOnlyWhenToldToAndRecovers(t *testing.T) {
+	for fault, status := range map[string]int{health.FaultKey: http.StatusUnauthorized, health.FaultBilling: http.StatusPaymentRequired} {
+		t.Run(fault, func(t *testing.T) {
+			e := newAdviceEnv(t)
+			e.useAI(t)
+			restarted := 0
+			e.deps.Restart = func(context.Context, ai.Provider) { restarted++ }
+			e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+			e.refuse = status
+			if a := e.check(t, "filing", reminderRule); a.Fault != fault {
+				t.Fatalf("check = %+v", a)
+			}
+			if a := e.advice(t, "filing"); a.Ready || !a.NotWorking {
+				t.Errorf("after a refusal: %+v", a)
+			}
+			if e.calls() != 1 {
+				t.Fatalf("opening asked: calls = %d", e.calls())
+			}
+			e.refuse = 0
+			if a := e.check(t, "filing", reminderRule); a.Failed || a.Verdict != "broken" {
+				t.Errorf("tried again = %+v", a)
+			}
+			if a := e.advice(t, "filing"); !a.Ready || a.NotWorking {
+				t.Errorf("after an answer: %+v", a)
+			}
+			if e.calls() != 2 || restarted != 1 {
+				t.Errorf("calls %d, restarts %d", e.calls(), restarted)
+			}
+		})
 	}
 }
 

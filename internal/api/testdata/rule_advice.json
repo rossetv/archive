@@ -1,4 +1,4 @@
-{"ready": true, "advice": [
+{"ready": true, "not_working": false, "advice": [
   {"text": "Bills: Remind me a week before a bill is due.", "verdict": "broken", "reason": "Archive can't send reminders.", "rewrite": "Bills: Write the due date in the note.", "note": "Search for due to find them.", "kept": false, "due": false, "failed": false},
   {"text": "Titles: Give each document a short plain title.", "verdict": "", "reason": "", "rewrite": "", "note": "", "kept": false, "due": true, "failed": false}
 ]}

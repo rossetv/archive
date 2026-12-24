@@ -59,8 +59,8 @@ func TestReplacingOrClearingSeveralPeopleIsRecordedAndUndoneAsAWhole(t *testing.
 func TestABulkChangeOfPeopleIsUndoneOnEachDocument(t *testing.T) {
 	ctx := context.Background()
 	s := withPeople(t)
-	out, err := s.Bulk(ctx, boss, api.BulkRequest{IDs: []int64{1, 2, 3}, Op: "set_person", Value: &api.SetRef{ID: 2}}, 0)
-	if err != nil || out.Count != 2 || namesOf(t, s, 1)+"/"+namesOf(t, s, 3) != "Sam/Sam" {
+	out, err := s.Bulk(ctx, boss, api.BulkRequest{IDs: []int64{1, 2, 3}, Op: "add_people", Value: &api.SetRef{Name: "Robin"}}, 0)
+	if err != nil || out.Count != 3 || namesOf(t, s, 1)+"/"+namesOf(t, s, 3) != "Alex, Robin, Sam/Robin" {
 		t.Fatalf("%+v %v", out, err)
 	}
 	if _, err := s.UndoBatch(ctx, boss, out.Batch); err != nil {

@@ -49,13 +49,6 @@ func (e *editor) patchFor(req api.BulkRequest) (api.PatchRequest, error) {
 			}
 		}
 		*into = []int64{id}
-	// Replaces everyone named: only Claude's tools ask for it, the web refuses it.
-	case "set_person":
-		set := []api.SetRef{}
-		if named {
-			set = append(set, *v)
-		}
-		r.People = &set
 	case "set_type", "set_sender":
 		ref := &api.SetRef{}
 		if v != nil {

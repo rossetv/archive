@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"reflect"
+	"slices"
 	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -12,7 +13,7 @@ var choices = map[string][]any{
 	"mode":     {"", "keyword", "meaning"},
 	"sort":     {"", "newest", "oldest", "added", "title"},
 	"statuses": {"ready", "processing", "needs", "needs_look"},
-	"op":       bulkOps,
+	"op":       append(slices.Clone(bulkOps), refusedOp),
 	"what":     {"text", "classify", "retry"},
 	"kind":     {"sender", "type", "tag", "person"},
 }

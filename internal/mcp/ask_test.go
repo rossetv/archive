@@ -348,11 +348,12 @@ func TestReplacingDetailsOneDocumentAtATimeIsAskedAboutPastTenDocuments(t *testi
 	}
 	// Filling in what is empty counts for nothing, nor does saying again what is there.
 	for _, id := range ids {
-		edit(id, m{"note": "n", "date": "2024-01-02", "sender": m{"name": "Acme"}, "type": m{"name": "Bill"}, "person": m{"name": "Robin"}, "add_tags": []m{{"name": "x"}}})
+		edit(id, m{"note": "n", "date": "2024-01-02", "sender": m{"name": "Acme"}, "type": m{"name": "Bill"}, "add_people": []m{{"name": "Robin"}}, "add_tags": []m{{"name": "x"}}})
 		edit(id, m{"title": "Payslip", "date": "2024-01-02", "sender": m{"name": "Acme"}, "add_tags": []m{{"name": "x"}}})
 	}
 	x := f.count(t, `SELECT id FROM tags WHERE name = 'x'`)
-	losing := []m{{"title": "New"}, {"note": ""}, {"date": ""}, {"sender": m{}}, {"type": m{"name": "Letter"}}, {"person": m{}}, {"remove_tag_ids": []int{x}}}
+	robin := f.count(t, `SELECT id FROM people WHERE name = 'Robin'`)
+	losing := []m{{"title": "New"}, {"note": ""}, {"date": ""}, {"sender": m{}}, {"type": m{"name": "Letter"}}, {"remove_people": []int{robin}}, {"remove_tag_ids": []int{x}}}
 	for i, args := range losing {
 		edit(ids[i], args)
 		edit(ids[i], m{"title": "Tidy"}) // the same document again

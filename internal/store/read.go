@@ -49,7 +49,19 @@ func (s *Store) queryRows(ctx context.Context, p authz.Principal, sqlText string
 	if err := rs.Err(); err != nil {
 		return nil, err
 	}
-	return rows, s.fillList(ctx, rows, ListFields["tags"], func(r *docRow) *[]api.Ref { return &r.Tags })
+	if err := s.fillList(ctx, rows, ListFields["tags"], func(r *docRow) *[]api.Ref { return &r.Tags }); err != nil {
+		return nil, err
+	}
+	if err := s.fillList(ctx, rows, ListFields["person"], func(r *docRow) *[]api.Ref { return &r.people }); err != nil {
+		return nil, err
+	}
+	// The API's one person is the first of them.
+	for i := range rows {
+		if len(rows[i].people) > 0 {
+			rows[i].Person = &rows[i].people[0]
+		}
+	}
+	return rows, nil
 }
 
 // List returns one page of the live documents p may see that match f. limit
@@ -563,14 +575,14 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 	if l, ok := ListFields[field]; ok {
 		var parts []string
 		if added := without(n, o); len(added) > 0 {
-			parts = append(parts, "Added "+l.named(added))
+			parts = append(parts, "Added "+l.named(added, "to"))
 		}
 		if removed := without(o, n); len(removed) > 0 {
 			verb := "Removed "
 			if len(parts) > 0 {
 				verb = "removed "
 			}
-			parts = append(parts, verb+l.named(removed))
+			parts = append(parts, verb+l.named(removed, "from"))
 		}
 		return strings.Join(parts, ", ")
 	}
@@ -603,13 +615,18 @@ func without(names, drop []string) []string {
 	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(drop, n) })
 }
 
-// named is "tag a", or "tags a, b and c".
-func (l ListField) named(names []string) string {
+// named is "tag a", or "tags a, b and c"; for people "a to people", or "a, b
+// and c to people", with link for the "to".
+func (l ListField) named(names []string, link string) string {
 	last := len(names) - 1
-	if last == 0 {
-		return l.One + " " + names[0]
+	all, what := names[last], l.One
+	if last > 0 {
+		all, what = strings.Join(names[:last], ", ")+" and "+all, l.Many
 	}
-	return l.Many + " " + strings.Join(names[:last], ", ") + " and " + names[last]
+	if l.One == "" {
+		return all + " " + link + " " + l.Many
+	}
+	return what + " " + all
 }
 
 func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api.HistoryEntry, error) {

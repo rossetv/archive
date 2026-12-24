@@ -64,20 +64,20 @@ const statusNeeds = "needs"
 // rowSelect lists the columns scanRow reads; callers add the key column after it.
 const rowSelect = `d.id, d.title, d.doc_date, d.collection_id, c.name, d.status, d.step, d.reason,
 	d.pages, d.mime, d.filename, d.size, d.source, d.source_detail, d.created_at, d.note, d.trashed_at,
-	d.sender_id, s.name, d.type_id, t.name, d.person_id, pe.name, o.name, o.email, d.awaiting_rules,
+	d.sender_id, s.name, d.type_id, t.name, o.name, o.email, d.awaiting_rules,
 	d.ai_blocked, d.doubt, d.missed_pages <> '[]', d.text_cut`
 
 const rowFrom = ` FROM documents d
 	JOIN collections c ON c.id = d.collection_id
 	JOIN users o ON o.id = d.owner_id
 	LEFT JOIN senders s ON s.id = d.sender_id
-	LEFT JOIN types t ON t.id = d.type_id
-	LEFT JOIN people pe ON pe.id = d.person_id`
+	LEFT JOIN types t ON t.id = d.type_id`
 
 var stepNames = []string{"arrived", "text", "classifying", "filing"}
 
 type docRow struct {
 	api.DocumentRow
+	people    []api.Ref
 	note      string
 	mime      string
 	trashedAt sql.NullInt64
@@ -104,15 +104,15 @@ func scanRow(r scanner, withKey bool) (docRow, error) {
 		doc                                  sql.NullString
 		status, step, reason, source, detail string
 		created                              int64
-		sID, tID, pID                        sql.NullInt64
-		sName, tName, pName                  sql.NullString
+		sID, tID                             sql.NullInt64
+		sName, tName                         sql.NullString
 		owner, email                         string
 		blocked                              int
 		doubt, unread                        bool
 	)
 	dst := []any{&out.ID, &out.Title, &doc, &out.Collection.ID, &out.Collection.Name, &status, &step, &reason,
 		&out.Pages, &out.mime, &out.File, &out.SizeBytes, &source, &detail, &created, &out.note, &out.trashedAt,
-		&sID, &sName, &tID, &tName, &pID, &pName, &owner, &email, &out.waiting,
+		&sID, &sName, &tID, &tName, &owner, &email, &out.waiting,
 		&blocked, &doubt, &unread, &out.textCut}
 	if withKey {
 		dst = append(dst, &out.key)
@@ -121,7 +121,7 @@ func scanRow(r scanner, withKey bool) (docRow, error) {
 		return out, err
 	}
 	out.Date = doc.String
-	out.Sender, out.Type, out.Person = ref(sID, sName), ref(tID, tName), ref(pID, pName)
+	out.Sender, out.Type = ref(sID, sName), ref(tID, tName)
 	out.Photo = strings.HasPrefix(out.mime, "image/")
 	out.AddedAt = stamp(created)
 	out.Tags = []api.Ref{}

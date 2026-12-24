@@ -24,8 +24,9 @@ func filed(t *testing.T) *Store {
 	s := newStore(t)
 	for _, q := range []string{
 		`INSERT INTO types (id, name) VALUES (1,'Invoice')`,
-		`INSERT INTO people (id, name) VALUES (1,'Robin')`,
-		`UPDATE documents SET title = 'Boiler', type_id = 1, person_id = 1, doc_date = '2025-06-15' WHERE id = 1`,
+		`INSERT INTO people (id, name) VALUES (1,'Robin'), (2,'Sam Example')`,
+		`UPDATE documents SET title = 'Boiler', type_id = 1, doc_date = '2025-06-15' WHERE id = 1`,
+		`INSERT INTO document_people VALUES (1, 1), (1, 2)`,
 		`DELETE FROM fts WHERE rowid BETWEEN 100000 AND 199999`,
 		`INSERT INTO fts (rowid, title, sender, tags, notes, text) VALUES (100000,'Boiler','','','',''), (100001,'','','','','ref AB-1234')`,
 		`INSERT INTO fts_stale (document_id) VALUES (1)`,
@@ -42,7 +43,7 @@ func TestOlderDocumentsAreFoundByTypePersonDateAndSpellingAfterReindexing(t *tes
 	if err := s.ReindexStale(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{"invoices", "robin", "June 2025", "15/06/2025", "2025-06-15", "boiler ab1234"} {
+	for _, q := range []string{"invoices", "robin", "sam example", "June 2025", "15/06/2025", "2025-06-15", "boiler ab1234"} {
 		if !found(t, s, q) {
 			t.Errorf("%q does not find the document", q)
 		}

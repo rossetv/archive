@@ -320,10 +320,14 @@ func TestPersonSetFieldsSurviveReclassify(t *testing.T) {
 
 	title := "My own title"
 	st := store.New(e.db)
-	if _, err := st.Edit(ctx, e.alex, id, api.PatchRequest{Title: &title}); err != nil {
+	if _, err := st.Edit(ctx, e.alex, id, api.PatchRequest{Title: &title, Person: &api.SetRef{Name: "Sam"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.W.Exec(`INSERT INTO document_people SELECT ?, id FROM people WHERE name = 'Alex'`, id); err != nil {
 		t.Fatal(err)
 	}
 	e.fake.set("title", "Another title")
+	e.fake.set("person", "Robin")
 	e.fake.set("sender", "Beta Water")
 
 	e.rerun(t, id, "classify")
@@ -337,6 +341,9 @@ func TestPersonSetFieldsSurviveReclassify(t *testing.T) {
 	}
 	if got := e.str(t, `SELECT set_by_person & 1 FROM documents WHERE id = ?`, id); got != "1" {
 		t.Errorf("title lost its person-set mark")
+	}
+	if got := e.str(t, `SELECT group_concat(name) FROM (SELECT name FROM document_people JOIN people p ON p.id = person_id WHERE document_id = ? ORDER BY name)`, id); got != "Alex,Sam" {
+		t.Errorf("people replaced: %q", got)
 	}
 }
 

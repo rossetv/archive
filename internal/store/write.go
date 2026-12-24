@@ -71,7 +71,6 @@ var specs = map[string]spec{
 	"date":       {"doc_date", classify.FieldDate, ""},
 	"sender":     {"sender_id", classify.FieldSender, "senders"},
 	"type":       {"type_id", classify.FieldType, "types"},
-	"person":     {"person_id", classify.FieldPerson, "people"},
 	"note":       {"note", classify.FieldNote, ""},
 	"collection": {"collection_id", classify.FieldCollection, "collections"},
 }
@@ -81,16 +80,17 @@ var specs = map[string]spec{
 type ListField struct {
 	Field, Table, Join, Column string
 	Bit                        classify.Field
-	One, Many                  string // what history calls its values
+	One, Many                  string // what history calls its values; One is empty where they are names
 }
 
 // ListFields are the list fields by history field.
 var ListFields = map[string]ListField{
-	"tags": {"tags", "tags", "document_tags", "tag_id", classify.FieldTags, "tag", "tags"},
+	"tags":   {"tags", "tags", "document_tags", "tag_id", classify.FieldTags, "tag", "tags"},
+	"person": {"person", "people", "document_people", "person_id", classify.FieldPerson, "", "people"},
 }
 
 // specsByTable maps a taxonomy table to the documents column that holds it.
-var specsByTable = map[string]string{"senders": "sender_id", "types": "type_id", "people": "person_id"}
+var specsByTable = map[string]string{"senders": "sender_id", "types": "type_id"}
 
 // docState is a document as the editor reads it inside the transaction.
 type docState struct {
@@ -98,7 +98,7 @@ type docState struct {
 	collection int64
 	title      string
 	date       sql.NullString
-	ids        map[string]sql.NullInt64 // sender, type, person
+	ids        map[string]sql.NullInt64 // sender, type
 	note       string
 	bits       classify.Field
 	status     string
@@ -148,18 +148,18 @@ func (e *editor) canSeeCollection(id int64) bool {
 func (e *editor) load(id int64, which authz.Which) (*docState, error) {
 	vis, args := authz.Visible(e.p, "d", which)
 	d := &docState{id: id, ids: map[string]sql.NullInt64{}}
-	var s, t, pe sql.NullInt64
+	var s, t sql.NullInt64
 	var bits int64
-	err := e.tx.QueryRowContext(e.ctx, `SELECT d.collection_id, d.title, d.doc_date, d.sender_id, d.type_id, d.person_id, d.note, d.set_by_person, d.status, d.step, d.awaiting_rules, d.doubt, d.reason
+	err := e.tx.QueryRowContext(e.ctx, `SELECT d.collection_id, d.title, d.doc_date, d.sender_id, d.type_id, d.note, d.set_by_person, d.status, d.step, d.awaiting_rules, d.doubt, d.reason
 		FROM documents d WHERE d.id = ? AND `+vis, append([]any{id}, args...)...).
-		Scan(&d.collection, &d.title, &d.date, &s, &t, &pe, &d.note, &bits, &d.status, &d.step, &d.awaiting, &d.doubt, &d.reason)
+		Scan(&d.collection, &d.title, &d.date, &s, &t, &d.note, &bits, &d.status, &d.step, &d.awaiting, &d.doubt, &d.reason)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	d.ids["sender"], d.ids["type"], d.ids["person"] = s, t, pe
+	d.ids["sender"], d.ids["type"] = s, t
 	d.bits = classify.Field(bits)
 	return d, nil
 }
@@ -389,18 +389,20 @@ func Reindex(ctx context.Context, tx *sql.Tx, ids []int64) error {
 // reindex rewrites the search row that holds a document's fields.
 func reindex(ctx context.Context, tx *sql.Tx, id int64) error {
 	var m search.Meta
-	if err := tx.QueryRowContext(ctx, `SELECT d.title, d.note, COALESCE(s.name, ''), COALESCE(t.name, ''), COALESCE(p.name, ''), COALESCE(d.doc_date, '')
+	if err := tx.QueryRowContext(ctx, `SELECT d.title, d.note, COALESCE(s.name, ''), COALESCE(t.name, ''), COALESCE(d.doc_date, '')
 		FROM documents d LEFT JOIN senders s ON s.id = d.sender_id LEFT JOIN types t ON t.id = d.type_id
-		LEFT JOIN people p ON p.id = d.person_id WHERE d.id = ?`, id).
-		Scan(&m.Title, &m.Notes, &m.Sender, &m.Type, &m.Person, &m.Date); err != nil {
+		WHERE d.id = ?`, id).
+		Scan(&m.Title, &m.Notes, &m.Sender, &m.Type, &m.Date); err != nil {
 		return err
 	}
-	tags, err := readList(ctx, tx, ListFields["tags"], id)
-	if err != nil {
-		return err
-	}
-	for _, t := range tags {
-		m.Tags = append(m.Tags, t.Name)
+	for field, into := range map[string]*[]string{"tags": &m.Tags, "person": &m.People} {
+		list, err := readList(ctx, tx, ListFields[field], id)
+		if err != nil {
+			return err
+		}
+		for _, v := range list {
+			*into = append(*into, v.Name)
+		}
 	}
 	return search.IndexDetails(ctx, tx, id, m)
 }
@@ -521,7 +523,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	for _, f := range []struct {
 		field string
 		in    *api.SetRef
-	}{{"sender", r.Sender}, {"type", r.Type}, {"person", r.Person}} {
+	}{{"sender", r.Sender}, {"type", r.Type}} {
 		if f.in == nil {
 			continue
 		}
@@ -544,7 +546,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return false, err
 		}
 		changed = true
-		if f.field != "person" && nv.ID != 0 {
+		if nv.ID != 0 {
 			corrected = append(corrected, f.field)
 		}
 		var arg any
@@ -590,10 +592,11 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	}
 	for _, c := range []struct {
 		field  string
+		whole  bool // add replaces what is there
 		add    []api.SetRef
 		remove []int64
-	}{{"tags", r.AddTags, r.RemoveTags}} {
-		if len(c.add) == 0 && len(c.remove) == 0 {
+	}{{"person", r.Person != nil, onePerson(r.Person), nil}, {"tags", false, r.AddTags, r.RemoveTags}} {
+		if !c.whole && len(c.add) == 0 && len(c.remove) == 0 {
 			continue
 		}
 		l := ListFields[c.field]
@@ -601,7 +604,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		after := slices.DeleteFunc(slices.Clone(before), func(v nameRef) bool { return slices.Contains(c.remove, v.ID) })
+		after := slices.DeleteFunc(slices.Clone(before), func(v nameRef) bool { return c.whole || slices.Contains(c.remove, v.ID) })
 		for _, in := range c.add {
 			v, err := e.resolve(l.Table, in)
 			if err != nil {
@@ -611,7 +614,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 				after = append(after, v)
 			}
 		}
-		if len(after) != len(before) || !slices.EqualFunc(after, before, func(a, b nameRef) bool { return a.ID == b.ID }) {
+		if !sameValues(after, before) {
 			changed = true
 			if err := e.setList(d, l, after); err != nil {
 				return false, err
@@ -649,6 +652,21 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		}
 	}
 	return true, e.finish(d)
+}
+
+// sameValues reports whether two lists, neither with a value twice, hold the same ones.
+func sameValues(a, b []nameRef) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(a, func(x nameRef) bool {
+		return !slices.ContainsFunc(b, func(y nameRef) bool { return y.ID == x.ID })
+	})
+}
+
+// onePerson is the whole set of people that the API's one person stands for.
+func onePerson(p *api.SetRef) []api.SetRef {
+	if p == nil || p.ID == 0 && strings.TrimSpace(p.Name) == "" {
+		return nil
+	}
+	return []api.SetRef{*p}
 }
 
 func (e *editor) markReady(id int64) error {
@@ -747,7 +765,7 @@ func (e *editor) unchanged(id int64, seen api.Seen, answer bool) error {
 		return ErrChanged
 	}
 	now := map[*string]string{seen.Title: d.title, seen.Date: d.date.String}
-	for field, was := range map[string]*string{"sender": seen.Sender, "type": seen.Type, "person": seen.Person} {
+	for field, was := range map[string]*string{"sender": seen.Sender, "type": seen.Type} {
 		ref, err := e.refFor(specs[field].table, d.ids[field])
 		if err != nil {
 			return err
@@ -755,6 +773,18 @@ func (e *editor) unchanged(id int64, seen api.Seen, answer bool) error {
 		if was != nil {
 			now[was] = ref.Name
 		}
+	}
+	if seen.Person != nil {
+		people, err := e.list(ListFields["person"], id)
+		if err != nil {
+			return err
+		}
+		// All of them, as the answer would replace them all.
+		names := make([]string, len(people))
+		for i, v := range people {
+			names[i] = v.Name
+		}
+		now[seen.Person] = strings.Join(names, "\n")
 	}
 	for was, is := range now {
 		if was != nil && *was != is {

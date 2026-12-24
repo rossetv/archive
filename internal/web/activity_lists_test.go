@@ -56,7 +56,8 @@ func TestActivitySaysWhatEachDetailWasSetTo(t *testing.T) {
 		{api.PatchRequest{Sender: &api.SetRef{Name: "Acme"}}, "Set sender to ‘Acme’ on ‘Gas bill’"},
 		{api.PatchRequest{Sender: &api.SetRef{}}, "Cleared the sender on ‘Gas bill’"},
 		{api.PatchRequest{Type: &api.SetRef{Name: "Invoice"}}, "Set type to ‘Invoice’ on ‘Gas bill’"},
-		{api.PatchRequest{Person: &api.SetRef{Name: "Robin"}}, "Set person to ‘Robin’ on ‘Gas bill’"},
+		{api.PatchRequest{Person: &api.SetRef{Name: "Robin"}}, "Added ‘Robin’ to people on ‘Gas bill’"},
+		{api.PatchRequest{Person: &api.SetRef{}}, "Removed ‘Robin’ from people on ‘Gas bill’"},
 		{api.PatchRequest{AddTags: []api.SetRef{{Name: "tax"}}}, "Added tag ‘tax’ on ‘Gas bill’"},
 	} {
 		if _, _, err := e.D.Store.EditAsOne(context.Background(), claude, e.AlexDoc, c.edit); err != nil {

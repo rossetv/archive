@@ -23,7 +23,7 @@ func TestClaudesUndoOfAPersonsEditCanBePutBackFieldByField(t *testing.T) {
 		t.Helper()
 		var out string
 		if err := s.db.R.QueryRow(`SELECT concat_ws('|', title, note, doc_date, coalesce((SELECT name FROM senders WHERE id = sender_id), '-'),
-			(SELECT name FROM types WHERE id = type_id), (SELECT name FROM people WHERE id = person_id),
+			(SELECT name FROM types WHERE id = type_id), (SELECT group_concat(name) FROM people JOIN document_people ON person_id = id WHERE document_id = 1),
 			(SELECT group_concat(name) FROM (SELECT name FROM tags JOIN document_tags ON tag_id = id WHERE document_id = 1 ORDER BY name)))
 			FROM documents WHERE id = 1`).Scan(&out); err != nil {
 			t.Fatal(err)
@@ -92,7 +92,8 @@ func TestPuttingBackWhatClaudeUndidKeepsTheMarkOfAPersonsChoice(t *testing.T) {
 			state := func() string {
 				t.Helper()
 				var out string
-				if err := s.db.R.QueryRow(`SELECT concat_ws('|', set_by_person, title, note, doc_date, sender_id, type_id, person_id, collection_id,
+				if err := s.db.R.QueryRow(`SELECT concat_ws('|', set_by_person, title, note, doc_date, sender_id, type_id, collection_id,
+					(SELECT group_concat(person_id) FROM document_people WHERE document_id = 1),
 					(SELECT group_concat(tag_id) FROM document_tags WHERE document_id = 1)) FROM documents WHERE id = 1`).Scan(&out); err != nil {
 					t.Fatal(err)
 				}

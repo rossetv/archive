@@ -180,9 +180,12 @@ func finish(ctx context.Context, a *app.App, id int64, s sender, title, person s
 			return err
 		}
 		now := time.Now().Unix()
-		if _, err := tx.ExecContext(ctx, `UPDATE documents SET title = ?, doc_date = ?, sender_id = ?, type_id = ?, person_id = ?,
+		if _, err := tx.ExecContext(ctx, `UPDATE documents SET title = ?, doc_date = ?, sender_id = ?, type_id = ?,
 			status = 'ready', step = '', reason = '', pages = 1, updated_at = ? WHERE id = ?`,
-			title, date.Format("2006-01-02"), sid, tid, pid, now, id); err != nil {
+			title, date.Format("2006-01-02"), sid, tid, now, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO document_people (document_id, person_id) VALUES (?, ?)`, id, pid); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE document_id = ?`, id); err != nil {

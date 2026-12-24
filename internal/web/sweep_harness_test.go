@@ -168,7 +168,10 @@ func (f *sweepFixture) seedValues(t *testing.T) {
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE documents SET sender_id = 9001, type_id = 9001, person_id = 9001 WHERE id = ?`, f.AlexDoc); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE documents SET sender_id = 9001, type_id = 9001 WHERE id = ?`, f.AlexDoc); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO document_people VALUES (?, 9001)`, f.AlexDoc); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO document_tags VALUES (?, 9001)`, f.AlexDoc); err != nil {

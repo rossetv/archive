@@ -40,7 +40,8 @@ const (
 )
 
 // Filter is what the person chose. Within one facet any value matches; across
-// facets all must match; a document needs every selected tag.
+// facets all must match; a document needs every selected tag, but any one of the
+// people.
 type Filter struct {
 	Q                                         string
 	Years                                     []int
@@ -187,7 +188,9 @@ func where(p authz.Principal, f Filter, alias string, skip Facet, extra []Clause
 	}
 	col(FacetSender, "sender_id", f.Senders)
 	col(FacetType, "type_id", f.Types)
-	col(FacetPerson, "person_id", f.People)
+	if skip != FacetPerson && len(f.People) > 0 {
+		and(alias+".id IN (SELECT document_id FROM document_people WHERE person_id IN ("+marks(len(f.People))+"))", ids(f.People)...)
+	}
 	if skip != FacetCollection && len(f.Collections) > 0 {
 		// A collection p may not see matches nothing, as one that does not exist.
 		seen := slices.DeleteFunc(slices.Clone(f.Collections), func(id int64) bool { return !SeesCollection(p, id) })

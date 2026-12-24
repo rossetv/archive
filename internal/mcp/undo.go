@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/store"
 )
 
 // madeBy names who made a change, to the person asked about undoing it.
@@ -228,17 +229,18 @@ func (t *tools) comesBack(ctx context.Context, entries []undone, one bool) (stri
 			}
 		default:
 			if !one {
-				fields = append(fields, h.field)
+				fields = append(fields, detailName(h.field))
 				break
 			}
 			was, err := t.oldWords(ctx, h.field, h.old)
 			if err != nil {
 				return "", err
 			}
+			_, list := store.ListFields[h.field]
 			if was != "" {
-				parts = append(parts, "its "+h.field+pick(h.field != "tags", " goes", " go")+" back to "+was)
+				parts = append(parts, "its "+detailName(h.field)+pick(list, " go", " goes")+" back to "+was)
 			} else {
-				parts = append(parts, pick(h.field != "tags", "its "+h.field+" is cleared", "its tags are cleared"))
+				parts = append(parts, "its "+detailName(h.field)+pick(list, " are", " is")+" cleared")
 			}
 		}
 	}
@@ -246,6 +248,14 @@ func (t *tools) comesBack(ctx context.Context, entries []undone, one bool) (stri
 		parts = append(parts, "they get back their earlier "+every(fields))
 	}
 	return strings.Join(parts, ", "), nil
+}
+
+// detailName is what a question calls a history field.
+func detailName(field string) string {
+	if field == "person" {
+		return "people"
+	}
+	return field
 }
 
 func pick(one bool, singular, plural string) string {

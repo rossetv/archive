@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -418,11 +417,22 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		}
 		changes(becomes(f.name, to), f.was, to != f.was, given)
 	}
+	// The one person given replaces everyone the document names.
+	people, err := t.peopleOf(ctx, []int64{in.ID})
+	if err != nil {
+		return m, err
+	}
+	single := func(r *api.Ref) []int64 {
+		if r == nil {
+			return nil
+		}
+		return []int64{r.ID}
+	}
 	for _, f := range []struct {
 		name string
 		to   *api.SetRef
-		was  *api.Ref
-	}{{"sender", in.Sender, d.Sender}, {"type", in.Type, d.Type}, {"person", in.Person, d.Person}} {
+		was  []int64
+	}{{"sender", in.Sender, single(d.Sender)}, {"type", in.Type, single(d.Type)}, {"person", in.Person, people[0]}} {
 		if f.to == nil {
 			continue
 		}
@@ -438,7 +448,8 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 			}
 			detail = f.name + " to " + called
 		}
-		changes(detail, f.was, to != cmp.Or(f.was, &api.Ref{}).ID, f.was != nil)
+		same := len(f.was) == 0 && to == 0 || len(f.was) == 1 && f.was[0] == to
+		changes(detail, f.was, !same, len(f.was) > 0)
 	}
 	has := func(tag int64) bool { return slices.ContainsFunc(d.Tags, func(r api.Ref) bool { return r.ID == tag }) }
 	off := slices.DeleteFunc(slices.Clone(d.Tags), func(r api.Ref) bool { return !slices.Contains(in.RemoveTags, r.ID) })
@@ -474,6 +485,30 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 	return m, nil
 }
 
+// peopleOf is the ids of the people each of the documents names, in the order given.
+func (t *tools) peopleOf(ctx context.Context, docs []int64) ([][]int64, error) {
+	list, err := json.Marshal(docs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := t.DB.R.QueryContext(ctx, `SELECT j.key, dp.person_id FROM json_each(?) j JOIN document_people dp ON dp.document_id = j.value
+		ORDER BY j.key, dp.person_id`, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([][]int64, len(docs))
+	for rows.Next() {
+		var i int
+		var id int64
+		if err := rows.Scan(&i, &id); err != nil {
+			return nil, err
+		}
+		out[i] = append(out[i], id)
+	}
+	return out, rows.Err()
+}
+
 // losing is the moves of a bulk edit that takes off a tag, or clears or replaces
 // a sender, type or person already set. Filling in what was empty loses nothing.
 func (t *tools) losing(ctx context.Context, in bulkIn) (m moves, err error) {
@@ -499,6 +534,9 @@ func (t *tools) losing(ctx context.Context, in bulkIn) (m moves, err error) {
 		}
 	}
 	also := "d." + kind + "_id <> ?" // kept from none, as NULL differs from nothing
+	if kind == "person" {
+		also = "EXISTS (SELECT 1 FROM document_people dp WHERE dp.document_id = d.id AND dp.person_id <> ?)"
+	}
 	called, err := t.called(ctx, kind, id, name)
 	if err != nil {
 		return m, err
@@ -516,6 +554,11 @@ func (t *tools) losing(ctx context.Context, in bulkIn) (m moves, err error) {
 	m.lost = idsOf(docs)
 	m.changed = m.lost
 	if err != nil || in.Op == "remove_tag" || len(docs) == 0 {
+		return m, err
+	}
+	if kind == "person" {
+		was, err := t.peopleOf(ctx, m.lost)
+		m.was = []any{was}
 		return m, err
 	}
 	list, err := json.Marshal(m.lost)

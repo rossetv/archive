@@ -85,7 +85,7 @@ type kindInfo struct {
 var kinds = map[string]kindInfo{
 	Sender: {"senders", "sender_id", classify.FieldSender, store.ListField{}},
 	Type:   {"types", "type_id", classify.FieldType, store.ListField{}},
-	Person: {"people", "person_id", classify.FieldPerson, store.ListField{}},
+	Person: {"people", "", classify.FieldPerson, store.ListFields["person"]},
 	Tag:    {"tags", "", classify.FieldTags, store.ListFields["tags"]},
 }
 
@@ -466,8 +466,8 @@ func (s *Service) MergeAll(ctx context.Context, p authz.Principal, kind string, 
 	return s.removeAll(ctx, p, kind, from, into)
 }
 
-// Delete removes a value; documents lose it (a tag is taken off, a sender,
-// type or person is cleared).
+// Delete removes a value; documents lose it (a tag or person is taken off, a
+// sender or type is cleared).
 func (s *Service) Delete(ctx context.Context, p authz.Principal, kind string, id int64) error {
 	_, err := s.DeleteAll(ctx, p, kind, []int64{id})
 	return err

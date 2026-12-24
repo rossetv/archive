@@ -45,11 +45,15 @@ func manyKinds(t *testing.T) *Store {
 		if i%11 == 0 {
 			trashed = 5
 		}
-		must(`INSERT INTO documents (id, collection_id, owner_id, title, doc_date, sender_id, type_id, person_id, status, sha256, source, created_at, updated_at, trashed_at, awaiting_rules)
-			VALUES (?,?,?,?,?,?,?,?,?,?,'upload',?,1,?,?)`,
-			i, 1+i%3, 1+i%2, titles[i%len(titles)], dates[i%len(dates)], 1+i%2, 101+i%7%2, 1+i%5%2, statuses[i%len(statuses)],
+		must(`INSERT INTO documents (id, collection_id, owner_id, title, doc_date, sender_id, type_id, status, sha256, source, created_at, updated_at, trashed_at, awaiting_rules)
+			VALUES (?,?,?,?,?,?,?,?,?,'upload',?,1,?,?)`,
+			i, 1+i%3, 1+i%2, titles[i%len(titles)], dates[i%len(dates)], 1+i%2, 101+i%7%2, statuses[i%len(statuses)],
 			strings.Repeat("0", 64), 1000+i/4, trashed, i%13/12)
 		must(`INSERT INTO document_tags VALUES (?,?)`, i, 1+i%9%2)
+		must(`INSERT INTO document_people VALUES (?,?)`, i, 1+i%5%2)
+		if i%3 == 0 {
+			must(`INSERT OR IGNORE INTO document_people VALUES (?1,1),(?1,2)`, i)
+		}
 		if i%4 != 0 {
 			must(`INSERT INTO fts (rowid, text) VALUES (?, ?)`, i*100000+1, []string{"gamma note", "gamma delta"}[i%5/4])
 		}
@@ -68,6 +72,7 @@ var selections = []query.Filter{
 	{Statuses: []string{"ready"}},
 	{Senders: []int64{2}},
 	{Types: []int64{101}, People: []int64{1}},
+	{People: []int64{1, 2}},
 	{Tags: []int64{1}},
 	{Collections: []int64{2, 3}},
 	{Years: []int{2020}, NoDate: true},
@@ -271,7 +276,7 @@ func TestListsAndCountsAreAnsweredByTheirIndexes(t *testing.T) {
 				t.Errorf("user %d, %s: %s", p.UserID, sort, got)
 			}
 		}
-		for _, facet := range []query.Facet{query.FacetSender, query.FacetType, query.FacetPerson, query.FacetCollection, query.FacetStatus, query.FacetYear} {
+		for _, facet := range []query.Facet{query.FacetSender, query.FacetType, query.FacetCollection, query.FacetStatus, query.FacetYear} {
 			q, a, err := query.FacetSQL(p, query.Filter{}, facet)
 			if err != nil {
 				t.Fatal(err)
@@ -279,6 +284,17 @@ func TestListsAndCountsAreAnsweredByTheirIndexes(t *testing.T) {
 			if got := plan(q, a...); !strings.Contains(got, "COVERING INDEX documents_facets") {
 				t.Errorf("user %d, facet %d: %s", p.UserID, facet, got)
 			}
+		}
+		q, a, err := query.FacetSQL(p, query.Filter{}, query.FacetPerson)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := plan(q, a...); !strings.Contains(got, "SEARCH d USING COVERING INDEX") || !strings.Contains(got, "SEARCH dp USING PRIMARY KEY (document_id=?)") {
+			t.Errorf("user %d, people: %s", p.UserID, got)
+		}
+		where, args = query.Where(p, query.Filter{People: []int64{1, 2}}, "d", query.FacetNone)
+		if got := plan("SELECT COUNT(*) FROM documents d WHERE "+where, args...); !strings.Contains(got, "document_people_person (person_id=?)") {
+			t.Errorf("user %d, chosen people: %s", p.UserID, got)
 		}
 		// The arrivals are asked for often and are few: they must not walk the
 		// library in the order documents arrived.

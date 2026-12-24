@@ -1,6 +1,7 @@
 /* Rule rows and what explains them, on the rules and collections pages. */
 .gone { margin: 0; padding-left: var(--space-20); list-style: disc; overflow-wrap: anywhere; }
 .rule .body { overflow-wrap: anywhere; }
+.rule .body .s .badge { vertical-align: middle; }
 .seen-by { display: none; margin-top: var(--space-4); overflow-wrap: anywhere; }
 @media (width < 700px) { .seen-by { display: -webkit-box; } }
 .two-lines, .seen-by { -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

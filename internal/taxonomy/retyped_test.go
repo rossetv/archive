@@ -119,3 +119,28 @@ func TestANameTypedAgainSurvivesUndoingBothTheRemovalAndTheTyping(t *testing.T) 
 		}
 	}
 }
+
+func TestUndoingAnAdditionTakesOffThatNameThoughItsNumberWasReused(t *testing.T) {
+	for _, k := range listKinds {
+		for how, remove := range removals {
+			t.Run(k.kind+" "+how, func(t *testing.T) {
+				s, d := setupList(t, k, "Bob", "Cat", "Dan")
+				give(t, d, k, 1, 1)
+				give(t, d, k, 2, 2)
+				added := change(t, d, 1, k.add("Dan"))
+				var batches []string
+				for _, id := range []int64{1, 3} {
+					if err := remove(s, k.kind, id, 2); err != nil {
+						t.Fatal(err)
+					}
+					batches = append(batches, last(t, s))
+				}
+				change(t, d, 4, k.add("Bob")) // takes the number Dan had
+				undo(t, s, admin, batches[1])
+				undo(t, s, admin, batches[0])
+				revert(t, d, added)
+				wantNames(t, d, k, 1, "Bob")
+			})
+		}
+	}
+}

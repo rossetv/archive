@@ -144,7 +144,8 @@ func (t *tools) copyDocument(ctx context.Context, in copyIn) (any, error) {
 		case ctx.Err() != nil:
 			return nil, badInput("Archive is busy with other photos: nothing was sent. Try again in a few minutes")
 		case err != nil:
-			return nil, err
+			slog.Error("mcp: turn a photo into a JPEG", "doc", in.ID, "err", err)
+			return nil, badInput("this HEIC photo could not be turned into the JPEG " + link.Host() + " takes: nothing was sent. It can be sent as the original to an app that takes HEIC; otherwise skip it and report it")
 		}
 		file.Name = strings.TrimSuffix(file.Name, path.Ext(file.Name)) + ".jpg"
 		file.Size, file.Content = int64(len(data)), bytes.NewReader(data)

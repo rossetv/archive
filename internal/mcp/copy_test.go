@@ -20,6 +20,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/handover"
+	"github.com/rossetv/archive/internal/imaging"
 )
 
 const dropCode = "abcdefghijklmnopqrstuvwxyz012345"
@@ -265,6 +266,29 @@ func TestAHEICThatCannotBeReadIsNotSent(t *testing.T) {
 	f.exec(t, `UPDATE documents SET mime = 'image/heic' WHERE id = ?`, f.SamDoc)
 	text, isErr := call(t, f.session(t, f.Sam), "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
 	if !isErr || !strings.Contains(text, "cannot be read") || len(d.bodies) != 0 || f.copyLog(t) != "" {
+		t.Fatalf("%v %s", isErr, text)
+	}
+}
+
+func TestAHEICWhoseConversionFailsSaysWhatToDo(t *testing.T) {
+	f, d := copyFixture(t)
+	f.exec(t, `UPDATE documents SET mime = 'image/heic' WHERE id = ?`, f.SamDoc)
+	original, err := f.Deps.Files.Path(strings.Repeat("b", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Deps.Heavy = imaging.NewHeavy()
+	if err := f.Deps.Heavy.Acquire(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// Taken away while the copy waits for its turn at the photos, so that the
+	// converter cannot open the file.
+	time.AfterFunc(500*time.Millisecond, func() {
+		_ = os.Chmod(original, 0)
+		f.Deps.Heavy.Release()
+	})
+	text, isErr := call(t, f.session(t, f.Sam), "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
+	if !isErr || !strings.Contains(text, "nothing was sent") || !strings.Contains(text, "takes HEIC") || len(d.bodies) != 0 {
 		t.Fatalf("%v %s", isErr, text)
 	}
 }

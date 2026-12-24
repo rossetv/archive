@@ -10,6 +10,10 @@ const THIRD = 'Documents I scanned last week';
 const bar = (page) => page.getByRole('region', { name: 'Unsaved changes' });
 const scrolled = (page) => page.evaluate(() => Math.round(scrollY));
 
+// Browsers differ in where they scroll to a new rule's field. From the foot of the page the last row
+// stands clear of the toast, and the first is off screen.
+const toFoot = (page) => page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+
 // Saves, and waits for the advice the page drawn anew reads.
 async function save(page) {
   const read = page.waitForResponse((r) => r.url().includes('/api/rule-advice?'));
@@ -115,12 +119,14 @@ test("after saving several rules the first that can't work is shown, unless the 
     await page.getByRole('button', { name: 'Add rule' }).click();
     await field(n).fill(added);
     await field(n).press('Enter');
+    await toFoot(page);
     await save(page);
   };
   await open(page, 'rules', 'Classification rules');
   let release = await holdChecks(page);
   await change(FIRST, THIRD.replace('I scanned', 'we scanned'));
   await expect(rows.last().getByText('Checking this rule…')).toBeInViewport();
+  await expect(rows.first()).not.toBeInViewport();
   release();
   await expect(rows.first().getByRole('button', { name: 'Can’t work' })).toBeInViewport();
 
@@ -152,6 +158,7 @@ test('a rule that ends with nothing to say does not stop the one that can’t wo
   await page.getByRole('button', { name: 'Add rule' }).click();
   await field(n).fill(GONE);
   await field(n).press('Enter');
+  await toFoot(page);
   // Saved from the foot of the list, with the rule that can't work far above.
   await expect(rows.first()).not.toBeInViewport();
   await save(page);

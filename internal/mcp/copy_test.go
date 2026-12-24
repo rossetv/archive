@@ -40,7 +40,7 @@ func (d *drop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(d.status)
 	if d.status == http.StatusOK {
 		_, _ = io.WriteString(w, `{"ok":true}`)
-	} else if d.status < 500 {
+	} else if d.status != http.StatusBadGateway {
 		_, _ = io.WriteString(w, `{"error":"it’s full"}`)
 	}
 }
@@ -167,6 +167,23 @@ func TestCopySaysWhetherTheAppRefusedOrTheOutcomeIsUnclear(t *testing.T) {
 	}
 	if log := f.copyLog(t); !strings.Contains(log, `"result":"refused"`) || !strings.Contains(log, `"result":"unclear"`) {
 		t.Fatalf("log %s", log)
+	}
+}
+
+func TestAFileTheAppMayHaveKeptIsNeverToldAsNotTaken(t *testing.T) {
+	f, d := copyFixture(t)
+	d.status = http.StatusServiceUnavailable
+	said, failed := call(t, f.session(t, f.Sam), "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
+	if !failed || len(d.bodies) != 1 || !strings.Contains(said, "not known whether") || !strings.Contains(said, "Do not copy it again") || !strings.Contains(said, "‘it's full’") {
+		t.Fatalf("sent %d times: %q", len(d.bodies), said)
+	}
+	for _, never := range []string{"did not take", "nothing was", "get a new link from"} {
+		if strings.Contains(said, never) {
+			t.Errorf("says %q: %q", never, said)
+		}
+	}
+	if log := f.copyLog(t); !strings.Contains(log, `"result":"unclear"`) {
+		t.Errorf("log %s", log)
 	}
 }
 

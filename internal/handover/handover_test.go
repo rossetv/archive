@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -100,27 +101,27 @@ func TestSendTellsRefusedFromUnclearFromNotSent(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		h    http.HandlerFunc
-		want error // nil means *Refused
+		want error
 	}{
-		"says why":       {say(413, `{"error":"too big for `+code+`"}`), nil},
-		"says why, 5xx":  {say(507, `{"error":"no room"}`), nil},
-		"bare 5xx":       {say(502, "bad gateway"), ErrUnclear},
-		"200 not an app": {say(200, "<html>"), ErrUnclear},
-		"200 with error": {say(200, `{"error":"x"}`), ErrUnclear},
+		"says why":       {say(413, `{"error":"too big for `+code+`"}`), &Refused{Reason: "too big for [code]"}},
+		"says why, 5xx":  {say(507, `{"error":"no room for `+code+`"}`), &Unclear{"no room for [code]"}},
+		"bare 5xx":       {say(502, "bad gateway"), &Unclear{}},
+		"200 not an app": {say(200, "<html>"), &Unclear{}},
+		"200 with error": {say(200, `{"error":"x"}`), &Unclear{"x"}},
 		"hangs up": {func(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.Copy(io.Discard, r.Body)
 			panic(http.ErrAbortHandler)
-		}, ErrUnclear},
+		}, &Unclear{}},
+		"5xx, file unread": {func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"error":"busy"}`)
+		}, ErrNotSent},
 		"hangs up unread": {func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, ErrNotSent},
 	} {
 		c, link := receiver(t, tc.h)
 		_, err := c.Send(context.Background(), link, file("x"))
-		var refused *Refused
-		switch {
-		case tc.want != nil && !errors.Is(err, tc.want):
-			t.Errorf("%s: %v, want %v", name, err, tc.want)
-		case tc.want == nil && (!errors.As(err, &refused) || strings.Contains(refused.Reason, code) || refused.Reason == ""):
-			t.Errorf("%s: %v", name, err)
+		if !reflect.DeepEqual(err, tc.want) {
+			t.Errorf("%s: %#v, want %#v", name, err, tc.want)
 		}
 	}
 }

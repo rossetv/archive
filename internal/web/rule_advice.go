@@ -147,12 +147,12 @@ func (s *ruleAdvice) list(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	ready, notWorking, err := s.aiState(ctx)
+	ready, fault, err := s.aiState(ctx)
 	if err != nil {
 		settingsFail(w, err)
 		return
 	}
-	out := api.RuleAdviceResponse{Ready: ready, NotWorking: notWorking, Advice: []api.RuleAdvice{}}
+	out := api.RuleAdviceResponse{Ready: ready, NotWorking: fault != "", Fault: fault, Advice: []api.RuleAdvice{}}
 	for _, a := range advice {
 		out.Advice = append(out.Advice, adviceBody(a))
 	}
@@ -183,26 +183,32 @@ func unusableKey(err error) bool {
 	return errors.Is(err, secrets.ErrNeedsReentry) || errors.Is(err, secrets.ErrHostMismatch)
 }
 
-// aiState says whether rules can be checked unasked, or whether the AI that is
-// set up does not work. It asks the provider nothing.
-func (s *settingsAPI) aiState(ctx context.Context) (ready, notWorking bool, err error) {
+// aiState says whether rules can be checked unasked, and why the AI that is set
+// up does not work, if it does not. It asks the provider nothing.
+func (s *settingsAPI) aiState(ctx context.Context) (ready bool, fault string, err error) {
 	c, choice, err := s.filingAI(ctx)
 	if unusableKey(err) {
-		return false, true, nil
+		return false, health.FaultKey, nil
 	}
 	if err != nil || c == nil {
-		return false, false, err
+		return false, "", err
 	}
-	notWorking = s.refusing(providers[choice.Provider].part)
-	return !notWorking, notWorking, nil
+	fault = s.refusing(providers[choice.Provider].part)
+	return fault == "", fault, nil
 }
 
-// refusing reports whether part was last heard to refuse every call: its key,
-// or its account out of credit.
-func (s *settingsAPI) refusing(part string) bool {
-	return s.Health != nil && slices.ContainsFunc(s.Health.Snapshot(), func(st health.Status) bool {
-		return st.Part == part && !st.OK && (st.Fault == health.FaultKey || st.Fault == health.FaultBilling)
-	})
+// refusing is why part was last heard to refuse every call: its key, or its
+// account out of credit. It is "" when it was not.
+func (s *settingsAPI) refusing(part string) string {
+	if s.Health == nil {
+		return ""
+	}
+	for _, st := range s.Health.Snapshot() {
+		if st.Part == part && !st.OK && (st.Fault == health.FaultKey || st.Fault == health.FaultBilling) {
+			return st.Fault
+		}
+	}
+	return ""
 }
 
 func (s *ruleAdvice) check(w http.ResponseWriter, r *http.Request) {
@@ -318,7 +324,7 @@ func (s *ruleAdvice) note(ctx context.Context, p provider, err error) {
 	switch {
 	case errors.As(err, &e) && (e.Fault == health.FaultKey || e.Fault == health.FaultBilling):
 		s.heard(ctx, p, err)
-	case err == nil && s.refusing(p.part):
+	case err == nil && s.refusing(p.part) != "":
 		s.proved(p.part)
 		s.heard(ctx, p, nil)
 		s.restartStopped(ctx, p)

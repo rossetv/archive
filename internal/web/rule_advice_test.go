@@ -393,13 +393,13 @@ func TestRuleAdviceTellsNoAIFromOneThatDoesNotWork(t *testing.T) {
 	}
 	e.useAI(t)
 	e.health.SetFailed(health.AIAnthropic, "", "no connection", "no connection")
-	if a := e.advice(t, "filing"); !a.Ready || a.NotWorking {
+	if a := e.advice(t, "filing"); !a.Ready || a.NotWorking || a.Fault != "" {
 		t.Errorf("an outage: %+v", a)
 	}
 	if _, err := e.f.DB.W.Exec(`UPDATE secrets SET host = 'elsewhere.example'`); err != nil {
 		t.Fatal(err)
 	}
-	if a := e.advice(t, "filing"); a.Ready || !a.NotWorking {
+	if a := e.advice(t, "filing"); a.Ready || !a.NotWorking || a.Fault != "key" {
 		t.Errorf("a key that cannot be used: %+v", a)
 	}
 	if a := e.check(t, "filing", reminderRule); !a.Failed || a.Fault != "key" {
@@ -422,7 +422,7 @@ func TestRuleAdviceAsksAKnownFaultOnlyWhenToldToAndRecovers(t *testing.T) {
 			if a := e.check(t, "filing", reminderRule); a.Fault != fault {
 				t.Fatalf("check = %+v", a)
 			}
-			if a := e.advice(t, "filing"); a.Ready || !a.NotWorking {
+			if a := e.advice(t, "filing"); a.Ready || !a.NotWorking || a.Fault != fault {
 				t.Errorf("after a refusal: %+v", a)
 			}
 			if e.calls() != 1 {

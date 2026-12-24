@@ -23,10 +23,12 @@ type RuleAdvice struct {
 // RuleAdviceResponse answers GET /api/rule-advice?list=filing|collection, with
 // the plain-language rules of the list in their order. Ready means rules are
 // checked without being asked for. It is false when no AI is set up, and when
-// the one set up is known not to work, which NotWorking tells apart.
+// the one set up is known not to work, which NotWorking tells apart. Fault then
+// says why, where that is known: "key" or "billing".
 type RuleAdviceResponse struct {
 	Ready      bool         `json:"ready"`
 	NotWorking bool         `json:"not_working"`
+	Fault      string       `json:"fault,omitempty"`
 	Advice     []RuleAdvice `json:"advice"`
 }
 

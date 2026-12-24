@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/taxonomy"
@@ -127,6 +128,39 @@ func TestActivityCanBeReadToItsEndByPages(t *testing.T) {
 	// Past the end still answers, so that the reader can turn back.
 	if got := e.claudeAnswer(t, e.Alex, "?edits=999999999999").Edits; got == nil || len(got.Rows) != 0 || got.More {
 		t.Errorf("past the end: %+v", got)
+	}
+}
+
+func TestActivityPutsChangesOlderThanAWeekOnTheOlderPages(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	claude := claudeFor(e.Alex, e.AlexCol)
+	for _, name := range []string{"Acme", "Acme Ltd"} {
+		if _, _, err := e.D.Store.EditAsOne(ctx, claude, e.AlexDoc, api.PatchRequest{Sender: &api.SetRef{Name: name}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	age := func(days int, where string) {
+		e.exec(t, fmt.Sprintf(`UPDATE history SET at = %d WHERE via_claude = 1 AND %s`, time.Now().AddDate(0, 0, -days).Unix(), where))
+	}
+	oldest := `id = (SELECT MIN(id) FROM history WHERE via_claude = 1)`
+
+	age(8, oldest)
+	first, older := e.claudeAnswer(t, e.Alex, "").Edits, e.claudeAnswer(t, e.Alex, "?edits=1").Edits
+	if got := said(first); len(got) != 1 || !strings.Contains(got[0], "‘Acme Ltd’") || !first.More {
+		t.Errorf("first page: %+v", first)
+	}
+	if got := said(older); len(got) != 1 || !strings.Contains(got[0], "‘Acme’") || older.More {
+		t.Errorf("older page: %+v", older)
+	}
+
+	age(8, "1")
+	first, older = e.claudeAnswer(t, e.Alex, "").Edits, e.claudeAnswer(t, e.Alex, "?edits=1").Edits
+	if first == nil || len(first.Rows) != 0 || !first.More {
+		t.Errorf("first page with nothing recent: %+v", first)
+	}
+	if len(said(older)) != 2 || older.More {
+		t.Errorf("older page with nothing recent: %+v", older)
 	}
 }
 

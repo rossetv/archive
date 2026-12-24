@@ -214,6 +214,8 @@ type ruleVerdict struct {
 	Reason  string `json:"reason"`
 	Rewrite string `json:"rewrite"`
 	Note    string `json:"note"`
+	// AboutAnother says the verdict rests on another rule of the list.
+	AboutAnother bool `json:"about_another"`
 }
 
 var (
@@ -228,18 +230,26 @@ func checkRule(content []byte) (ruleVerdict, bool) {
 	var turns []struct{ Content []struct{ Text string } }
 	_ = json.Unmarshal(content, &turns)
 	var q struct {
-		Rule *string `json:"rule_to_check"`
-		List string  `json:"list"`
+		Rule  *string  `json:"rule_to_check"`
+		List  string   `json:"list"`
+		Rules []string `json:"rules"`
 	}
 	for _, turn := range turns {
 		for _, part := range turn.Content {
 			if json.Unmarshal([]byte(part.Text), &q) == nil && q.Rule != nil {
+				if capitals(*q.Rule, "in capitals") && slices.ContainsFunc(q.Rules, func(r string) bool { return capitals(r, "never use capitals") }) {
+					return ruleVerdict{Verdict: "improve", Reason: "Another rule says never to use capitals.", AboutAnother: true}, true
+				}
 				return judgeRule(*q.Rule, q.List == "collection"), true
 			}
 		}
 	}
 	return ruleVerdict{}, false
 }
+
+// capitals reports whether rule says words: two rules of a list, one asking for
+// capitals and one forbidding them, collide.
+func capitals(rule, words string) bool { return strings.Contains(strings.ToLower(rule), words) }
 
 func judgeRule(rule string, collection bool) ruleVerdict {
 	low := strings.ToLower(rule)

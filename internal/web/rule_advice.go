@@ -79,6 +79,7 @@ type ruleKey struct {
 
 // ruleFlight is one running check; its answer is read once done is closed.
 type ruleFlight struct {
+	list   string // the whole list it judges the rule in
 	done   chan struct{}
 	advice rulecheck.Advice
 	err    error
@@ -210,30 +211,45 @@ func (s *ruleAdvice) check(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	stored, err := rulecheck.ForRules(ctx, s.DB, list, rules[i:i+1])
+	stored, err := rulecheck.ForRules(ctx, s.DB, list, rules)
 	if err != nil {
 		settingsFail(w, err)
 		return
 	}
 	// A verdict already held needs no free slot.
-	if a := stored[0]; a.Verdict != "" && !a.Due && !a.Failed {
+	if a := stored[i]; a.Verdict != "" && !a.Due && !a.Failed {
 		JSON(w, http.StatusOK, adviceBody(a))
 		return
 	}
 
 	key := ruleKey{list, strings.TrimSpace(rules[i])}
-	s.mu.Lock()
-	f, running := s.flights[key]
-	if !running {
-		if len(s.flights) >= maxRuleChecks {
-			s.mu.Unlock()
-			ruleCheckBusy(w)
+	all := strings.Join(rules, "\x00")
+	var f *ruleFlight
+	var running bool
+	for {
+		s.mu.Lock()
+		f, running = s.flights[key]
+		if !running {
+			if len(s.flights) >= maxRuleChecks {
+				s.mu.Unlock()
+				ruleCheckBusy(w)
+				return
+			}
+			f = &ruleFlight{list: all, done: make(chan struct{}), err: errors.New("web: the rule check did not finish")}
+			s.flights[key] = f
+		}
+		s.mu.Unlock()
+		if !running || f.list == all {
+			break
+		}
+		// Its answer is for another list. Waiting for it, not flying beside it,
+		// keeps the older verdict from being recorded last.
+		select {
+		case <-f.done:
+		case <-ctx.Done():
 			return
 		}
-		f = &ruleFlight{done: make(chan struct{}), err: errors.New("web: the rule check did not finish")}
-		s.flights[key] = f
 	}
-	s.mu.Unlock()
 	if running {
 		select {
 		case <-f.done:
@@ -248,7 +264,7 @@ func (s *ruleAdvice) check(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(f.err, rulecheck.ErrNotReady):
 		JSON(w, http.StatusConflict, api.RuleAdviceRefusal{Error: "No AI is set up, so the rule was not checked.", NotReady: true})
 	case unusableKey(f.err):
-		out := adviceBody(stored[0])
+		out := adviceBody(stored[i])
 		out.Failed, out.Fault = true, "key"
 		JSON(w, http.StatusOK, out)
 	case f.advice.Failed:
@@ -335,10 +351,10 @@ func (s *ruleAdvice) keep(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	stored, err := rulecheck.ForRules(ctx, s.DB, list, rules[i:i+1])
+	stored, err := rulecheck.ForRules(ctx, s.DB, list, rules)
 	if err != nil {
 		settingsFail(w, err)
 		return
 	}
-	JSON(w, http.StatusOK, adviceBody(stored[0]))
+	JSON(w, http.StatusOK, adviceBody(stored[i]))
 }

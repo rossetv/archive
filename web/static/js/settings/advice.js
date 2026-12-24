@@ -43,8 +43,8 @@ async function post(list, text) {
   }
 }
 
-function ask(list, text) {
-  const key = `${list}\n${text}`;
+// A verdict may rest on the other rules, so a check running for the list as it was is not shared.
+function ask(key, list, text) {
   if (!flights.has(key)) flights.set(key, post(list, text).finally(() => flights.delete(key)));
   return flights.get(key);
 }
@@ -56,6 +56,9 @@ export function advice(list) {
   const slots = new Set();
   const queue = [];
   let ready = true;
+  // The list as it was read.
+  let stamp = '';
+  const keyOf = (text) => JSON.stringify([list, stamp, text]);
   // An AI is set up, and was last heard to refuse or has a key that cannot be used.
   let down = false;
   let open = null;
@@ -158,7 +161,7 @@ export function advice(list) {
     e.checking = true;
     paintAll();
     say(CHECKING);
-    const { a, status } = await ask(list, text);
+    const { a, status } = await ask(keyOf(text), list, text);
     e.checking = false;
     if (a) {
       e.a = a;
@@ -199,7 +202,7 @@ export function advice(list) {
 
   const pump = () => {
     while (!stopped && !halted && queue.length) {
-      if (flights.size >= AT_ONCE && !flights.has(`${list}\n${queue[0]}`)) {
+      if (flights.size >= AT_ONCE && !flights.has(keyOf(queue[0]))) {
         Promise.race(flights.values()).then(pump);
         return;
       }
@@ -226,6 +229,7 @@ export function advice(list) {
       if (stopped) return;
       ready = body.ready;
       down = body.not_working;
+      stamp = JSON.stringify(body.advice.map((a) => a.text));
       if (fresh.size === 1) [solo] = fresh;
       const due = [];
       for (const a of body.advice) {

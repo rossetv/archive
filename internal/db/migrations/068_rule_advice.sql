@@ -10,6 +10,10 @@ CREATE TABLE rule_advice (
     kept      INTEGER NOT NULL DEFAULT 0 CHECK (kept IN (0, 1)),
     abilities INTEGER NOT NULL DEFAULT 0, -- of the verdict
     tried     INTEGER NOT NULL DEFAULT 0, -- abilities at the last attempt
+    -- Set where the verdict rests on another rule: the hash of the whole list it
+    -- was judged in, and of the list at the last attempt.
+    judged_in BLOB,
+    tried_in  BLOB,
     at        INTEGER NOT NULL,
     PRIMARY KEY (list, words)
 ) WITHOUT ROWID;

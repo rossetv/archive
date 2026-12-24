@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -182,6 +183,62 @@ func TestAnOldVerdictStaysUntilANewOneArrives(t *testing.T) {
 	}
 }
 
+func TestAVerdictAboutAnotherRuleIsDueWhenTheListChanges(t *testing.T) {
+	clash := broken()
+	clash.AboutAnother = true
+	d, p := open(t), &provider{answer: clash}
+	c := p.client(t)
+	other := "Other: the rule it collides with."
+	was := []string{reminder[0], other}
+	changed := []string{reminder[0], "Other: put right."}
+	at := func(rules []string) Advice {
+		t.Helper()
+		a, err := ForRules(context.Background(), d, Filing, rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a[slices.Index(rules, reminder[0])]
+	}
+	check(t, d, c, was)
+	if a := at(was); a.Due || a.Failed {
+		t.Fatalf("unchanged list: %+v", a)
+	}
+	for name, rules := range map[string][]string{"edited": changed, "removed": reminder, "reordered": {other, reminder[0]}} {
+		if a := at(rules); !a.Due || a.Verdict != Broken {
+			t.Errorf("%s: %+v", name, a)
+		}
+	}
+
+	p.down = true
+	if _, err := Check(context.Background(), d, c, "m", Filing, changed, 0); err == nil {
+		t.Fatal("no failure")
+	}
+	if a := at(changed); a.Due || !a.Failed || a.Verdict != Broken {
+		t.Errorf("after a failed recheck: %+v", a)
+	}
+	if a := at(reminder); !a.Due {
+		t.Errorf("after a further change: %+v", a)
+	}
+	if a := at(was); a.Due || a.Failed {
+		t.Errorf("the list it was judged in again: %+v", a)
+	}
+
+	if _, err := Keep(context.Background(), d, Filing, reminder[0]); err != nil {
+		t.Fatal(err)
+	}
+	if a := at(reminder); a.Due || a.Failed {
+		t.Errorf("a kept rule: %+v", a)
+	}
+}
+
+func TestAVerdictOfARuleByItselfStandsWhenTheListChanges(t *testing.T) {
+	d, p := open(t), &provider{answer: broken()}
+	check(t, d, p.client(t), []string{reminder[0], "Another rule."})
+	if a := one(t, d, reminder[0]); a.Due || a.Failed {
+		t.Errorf("%+v", a)
+	}
+}
+
 func TestACancelledCheckLeavesTheRuleDue(t *testing.T) {
 	d := open(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -319,7 +376,7 @@ func TestAbilitiesFollowWhatFilingCanDo(t *testing.T) {
 		instructions, rules, document, string(classify.Schema),
 	}
 	got := fmt.Sprintf("%d %x", Abilities, sha256.Sum256([]byte(strings.Join(texts, "\x00"))))
-	const pinned = "1 b851b54835427648d95170b38b0636ce8f1d27f3900b7264cb98d48ad7b9beab"
+	const pinned = "1 5a89d103da6d09b5226919eae3baae3dd67193e960071f23b5c612773ef3db11"
 	if got != pinned {
 		t.Errorf("raise Abilities if what filing can do changed, then pin %q", got)
 	}

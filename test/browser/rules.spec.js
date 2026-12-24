@@ -556,6 +556,26 @@ test.describe("the AI's advice", () => {
     expect(checks).toEqual([REMIND, OTHER]);
   });
 
+  test("a warning about another rule goes once that rule is put right, without a reload", async ({ page, standin }) => {
+    const CLASH = 'Titles: Write titles in capitals.';
+    const { version, rules } = await rulesOf(page);
+    const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
+    expect((await page.request.put('/api/rules', { headers, data: { version, rules: [...rules, { text: CLASH }, { text: 'Never use capitals in a title.' }] } })).ok()).toBe(true);
+    const checks = checksOf(page);
+    await open(page);
+    const row = rows(page).nth(rules.length);
+    await expect(line(row, 'Could be better')).toBeVisible();
+
+    const n = rules.length + 2;
+    await edit(page, n).click();
+    await field(page, n).fill('Titles: Start each title with a capital.');
+    await field(page, n).press('Enter');
+    await save(page);
+    await expect(line(row, 'Could be better')).toHaveCount(0);
+    await expect(row).not.toHaveClass(/has-warn/);
+    expect(checks.filter((text) => text === CLASH)).toHaveLength(2);
+  });
+
   test('a rule never checked is checked on opening the page, and moving it asks nothing', async ({ page, standin }) => {
     const { version, rules } = await rulesOf(page);
     const put = await page.request.put('/api/rules', { headers: { 'X-Archive': '1', Origin: new URL(standin.url).origin }, data: { version, rules: [...rules, { text: REMIND }] } });

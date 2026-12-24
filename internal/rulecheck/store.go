@@ -1,9 +1,11 @@
 package rulecheck
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -32,6 +34,8 @@ type row struct {
 	Judgement
 	kept             bool
 	abilities, tried int
+	judgedIn         []byte // nil unless the verdict rests on another rule
+	triedIn          []byte
 }
 
 func words(text string) []byte {
@@ -39,10 +43,24 @@ func words(text string) []byte {
 	return sum[:]
 }
 
-func advice(text string, r row, found bool) Advice {
+// listHash marks a list as it stands: its rules in their order.
+func listHash(rules []string) []byte {
+	trimmed := make([]string, len(rules))
+	for i, text := range rules {
+		trimmed[i] = strings.TrimSpace(text)
+	}
+	b, _ := json.Marshal(trimmed) // strings: cannot fail
+	sum := sha256.Sum256(b)
+	return sum[:]
+}
+
+func advice(text string, r row, found bool, in []byte) Advice {
 	a := Advice{Text: text, Judgement: r.Judgement, Kept: r.kept}
-	a.Due = !found || r.tried < Abilities
-	a.Failed = !a.Due && (r.Verdict == "" || r.abilities < Abilities)
+	// Another rule has changed under a verdict that rests on one. Who kept the
+	// rule as it is has no use for a new one.
+	moved := r.judgedIn != nil && !r.kept && !bytes.Equal(r.judgedIn, in)
+	a.Due = !found || r.tried < Abilities || (moved && !bytes.Equal(r.triedIn, in))
+	a.Failed = !a.Due && (r.Verdict == "" || r.abilities < Abilities || moved)
 	return a
 }
 
@@ -50,25 +68,29 @@ func advice(text string, r row, found bool) Advice {
 // work without asking.
 func shipped(text string) bool { return slices.Contains(classify.Defaults(), text) }
 
-func stored(ctx context.Context, d *db.DB, list List, text string) (Advice, error) {
+// stored is the advice on text in the list that hashes to in.
+func stored(ctx context.Context, d *db.DB, list List, text string, in []byte) (Advice, error) {
 	if shipped(text) {
 		return Advice{Text: text, Judgement: Judgement{Verdict: Works}}, nil
 	}
 	var r row
-	err := d.R.QueryRowContext(ctx, `SELECT verdict, reason, rewrite, note, kept, abilities, tried
+	err := d.R.QueryRowContext(ctx, `SELECT verdict, reason, rewrite, note, kept, abilities, tried, judged_in, tried_in
 		FROM rule_advice WHERE list = ? AND words = ?`, list, words(text)).
-		Scan(&r.Verdict, &r.Reason, &r.Rewrite, &r.Note, &r.kept, &r.abilities, &r.tried)
+		Scan(&r.Verdict, &r.Reason, &r.Rewrite, &r.Note, &r.kept, &r.abilities, &r.tried, &r.judgedIn, &r.triedIn)
+	r.AboutAnother = r.judgedIn != nil
 	if errors.Is(err, sql.ErrNoRows) {
-		return advice(text, row{}, false), nil
+		return advice(text, row{}, false, in), nil
 	}
-	return advice(text, r, true), err
+	return advice(text, r, true, in), err
 }
 
 // ForRules lists the advice on rules, in their order, without asking the AI.
+// rules are all the current plain-language rules of the list.
 func ForRules(ctx context.Context, d *db.DB, list List, rules []string) ([]Advice, error) {
 	out := make([]Advice, 0, len(rules))
+	in := listHash(rules)
 	for _, text := range rules {
-		a, err := stored(ctx, d, list, strings.TrimSpace(text))
+		a, err := stored(ctx, d, list, strings.TrimSpace(text), in)
 		if err != nil {
 			return nil, err
 		}
@@ -82,8 +104,8 @@ func ForRules(ctx context.Context, d *db.DB, list List, rules []string) ([]Advic
 // needed, and the rule stays due. When the call fails, the advice says so and
 // comes with the provider's error. See Judge for rules.
 func Check(ctx context.Context, d *db.DB, c *ai.Client, model string, list List, rules []string, i int) (Advice, error) {
-	text := strings.TrimSpace(rules[i])
-	a, err := stored(ctx, d, list, text)
+	text, in := strings.TrimSpace(rules[i]), listHash(rules)
+	a, err := stored(ctx, d, list, text, in)
 	if err != nil || (a.Verdict != "" && !a.Due && !a.Failed) {
 		return a, err
 	}
@@ -97,27 +119,32 @@ func Check(ctx context.Context, d *db.DB, c *ai.Client, model string, list List,
 	}
 	// An attempt that ran out of time must still be recorded.
 	ctx = context.WithoutCancel(ctx)
-	if err := record(ctx, d, list, text, j, asked == nil); err != nil {
+	if err := record(ctx, d, list, text, in, j, asked == nil); err != nil {
 		return a, err
 	}
-	a, err = stored(ctx, d, list, text)
+	a, err = stored(ctx, d, list, text, in)
 	return a, errors.Join(asked, err)
 }
 
-func record(ctx context.Context, d *db.DB, list List, text string, j Judgement, judged bool) error {
+func record(ctx context.Context, d *db.DB, list List, text string, in []byte, j Judgement, judged bool) error {
 	now := time.Now().Unix()
+	var judgedIn []byte
+	if j.AboutAnother {
+		judgedIn = in
+	}
 	return d.Write(ctx, func(tx *sql.Tx) error {
 		if !judged {
-			_, err := tx.ExecContext(ctx, `INSERT INTO rule_advice (list, words, tried, at) VALUES (?, ?, ?, ?)
-				ON CONFLICT (list, words) DO UPDATE SET tried = excluded.tried`, list, words(text), Abilities, now)
+			_, err := tx.ExecContext(ctx, `INSERT INTO rule_advice (list, words, tried, tried_in, at) VALUES (?, ?, ?, ?, ?)
+				ON CONFLICT (list, words) DO UPDATE SET tried = excluded.tried, tried_in = excluded.tried_in`, list, words(text), Abilities, in, now)
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO rule_advice (list, words, verdict, reason, rewrite, note, abilities, tried, at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO rule_advice (list, words, verdict, reason, rewrite, note, abilities, tried, judged_in, tried_in, at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (list, words) DO UPDATE SET verdict = excluded.verdict, reason = excluded.reason,
 				rewrite = excluded.rewrite, note = excluded.note, kept = 0,
-				abilities = excluded.abilities, tried = excluded.tried, at = excluded.at`,
-			list, words(text), j.Verdict, j.Reason, j.Rewrite, j.Note, Abilities, Abilities, now); err != nil {
+				abilities = excluded.abilities, tried = excluded.tried, judged_in = excluded.judged_in,
+				tried_in = excluded.tried_in, at = excluded.at`,
+			list, words(text), j.Verdict, j.Reason, j.Rewrite, j.Note, Abilities, Abilities, judgedIn, judgedIn, now); err != nil {
 			return err
 		}
 		if j.Rewrite == "" {

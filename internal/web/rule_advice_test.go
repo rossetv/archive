@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -31,7 +32,8 @@ type adviceEnv struct {
 	mu      sync.Mutex
 	sent    []string
 	down    bool
-	refuse  int // the status every call is answered with, when not 0
+	refuse  int  // the status every call is answered with, when not 0
+	clash   bool // the verdict is about another rule
 	release chan struct{}
 	entered chan struct{}
 	stop    context.CancelFunc
@@ -48,7 +50,7 @@ func newAdviceEnv(t *testing.T) *adviceEnv {
 		body, _ := io.ReadAll(r.Body)
 		e.mu.Lock()
 		e.sent = append(e.sent, string(body))
-		down, refuse, release := e.down, e.refuse, e.release
+		down, refuse, clash, release := e.down, e.refuse, e.clash, e.release
 		e.mu.Unlock()
 		e.entered <- struct{}{}
 		if release != nil {
@@ -68,7 +70,7 @@ func newAdviceEnv(t *testing.T) *adviceEnv {
 			_, _ = w.Write([]byte(`{"error":{"message":"provider-raw-words"}}`))
 			return
 		}
-		text, _ := json.Marshal(`{"verdict":"broken","reason":"Archive cannot send reminders.","rewrite":"Bills: Note the due date.","note":""}`)
+		text, _ := json.Marshal(`{"verdict":"broken","reason":"Archive cannot send reminders.","rewrite":"Bills: Note the due date.","note":"","about_another":` + strconv.FormatBool(clash) + `}`)
 		_, _ = io.WriteString(w, `{"stop_reason":"end_turn","content":[{"type":"text","text":`+string(text)+`}]}`)
 	}))
 	t.Cleanup(srv.Close)
@@ -279,6 +281,54 @@ func TestRuleAdviceSharesOneCallBetweenTwoChecks(t *testing.T) {
 	first, other := <-answers, <-answers
 	if first != other || !strings.Contains(first, `"verdict":"broken"`) || e.calls() != 1 {
 		t.Errorf("calls %d, answers %s and %s", e.calls(), first, other)
+	}
+}
+
+func TestRuleAdviceAboutAnotherRuleIsAskedAgainOnceTheListChanges(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	e.clash = true
+	e.putRules(t, 200, newRules(reminderRule, "The other rule.")...)
+	e.check(t, "filing", reminderRule)
+	e.check(t, "filing", reminderRule)
+	if e.calls() != 1 {
+		t.Fatalf("calls = %d for an unchanged list", e.calls())
+	}
+	<-e.entered
+
+	// A check running for the old list does not answer for the new one.
+	e.putRules(t, 200, newRules(reminderRule, "The other rule, edited.")...)
+	release := e.hold()
+	defer release()
+	var wg sync.WaitGroup
+	req := func() *http.Request {
+		return e.f.as(e.f.Alex, "POST", "/api/rule-advice/check", strings.NewReader(ruleBody("filing", reminderRule)))
+	}
+	first := req()
+	answered := make(chan struct{})
+	wg.Go(func() {
+		defer close(answered)
+		e.h.ServeHTTP(httptest.NewRecorder(), first)
+	})
+	select {
+	case <-e.entered:
+	case <-answered:
+		t.Fatal("the changed list did not have the rule asked about again")
+	}
+	e.putRules(t, 200, newRules(reminderRule)...)
+	joined := make(chan struct{})
+	second := req()
+	wg.Go(func() {
+		e.h.ServeHTTP(httptest.NewRecorder(), second.WithContext(joining{second.Context(), &sync.Once{}, joined}))
+	})
+	<-joined
+	release()
+	wg.Wait()
+	if e.calls() != 3 {
+		t.Errorf("calls = %d, want 3", e.calls())
+	}
+	if a := e.advice(t, "filing").Advice[0]; a.Due || a.Failed {
+		t.Errorf("after both: %+v", a)
 	}
 }
 

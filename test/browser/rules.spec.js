@@ -539,12 +539,16 @@ test.describe("the AI's advice", () => {
     const checks = checksOf(page);
     await open(page);
     let row = await add(page, REMIND);
-    await expect(row.getByText('Saved, but not checked: the AI didn’t answer.')).toBeVisible();
+    const refused = 'Saved, but not checked: the AI key can’t be used. Replace it in Settings, AI providers.';
+    await expect(row.getByText(refused)).toBeVisible();
+    await expect(row.getByRole('link', { name: 'Settings, AI providers' })).toHaveAttribute('href', '#/settings/ai');
 
     const read = page.waitForResponse((r) => r.url().includes('/api/rule-advice?'));
     await page.reload();
     await read;
     row = rows(page).last();
+    // The list names the fault too.
+    await expect(row.getByText(refused)).toBeVisible();
     await expect(row.getByRole('button', { name: 'Try again' })).toBeVisible();
     await expect(page.getByText('no AI is set up')).toHaveCount(0);
     expect(checks).toEqual([]);
@@ -822,5 +826,15 @@ test.describe("the AI's advice", () => {
     await add(page, REMIND);
     await expect.poll(said).toContain(`Rule ${n}: Can’t work.`);
     expect(await said()).toContain(`Checking rule ${n}…`);
+  });
+
+  test('an account out of credit is named, with where to test it again', async ({ page }) => {
+    await page.route('**/api/rule-advice/check', (route) => route.fulfill({
+      json: { text: REMIND, verdict: '', due: true, failed: true, fault: 'billing' },
+    }));
+    await open(page);
+    const row = await add(page, REMIND);
+    await expect(row.getByText('Saved, but not checked: the AI account is out of credit. Add credit, then press Test in Settings, AI providers.')).toBeVisible();
+    await expect(row.getByRole('link', { name: 'Settings, AI providers' })).toHaveAttribute('href', '#/settings/ai');
   });
 });

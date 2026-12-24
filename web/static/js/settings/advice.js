@@ -12,9 +12,15 @@ const CHECKING = 'Checking this rule…';
 const GOOD = 'This rule looks good';
 const KEPT = 'You kept this rule as it is';
 const UNCHECKED = 'Not checked yet';
-const NO_AI = 'Saved, but not checked: no AI is set up.';
-const UNANSWERED = 'Saved, but not checked: the AI didn’t answer.';
-const BUSY = 'Saved, but not checked: Archive is busy.';
+const PROVIDERS = 'Settings, AI providers';
+// Why a rule was not checked: the words, or those on either side of the link to where it is put right.
+const NO_AI = ['Saved, but not checked: no AI is set up. Set one up in ', '.'];
+const UNANSWERED = ['Saved, but not checked: the AI didn’t answer.'];
+const FAILURES = {
+  busy: ['Saved, but not checked: Archive is busy.'],
+  key: ['Saved, but not checked: the AI key can’t be used. Replace it in ', '.'],
+  billing: ['Saved, but not checked: the AI account is out of credit. Add credit, then press Test in ', '.'],
+};
 // Failures the next check would meet too.
 const FAULTS = ['key', 'billing', 'unreachable'];
 const AT_ONCE = 3;
@@ -23,8 +29,9 @@ const BUSY_WAIT = 2000;
 // Longer than the server gives a check.
 const CHECK_LIMIT = 90_000;
 
-const providers = () => h('a', { href: '#/settings/ai' }, 'Settings, AI providers');
-const failure = (a) => (a.fault === 'busy' ? BUSY : UNANSWERED);
+const providers = () => h('a', { href: '#/settings/ai' }, PROVIDERS);
+const linked = ([words, end]) => [words, end && [providers(), end]];
+const spoken = ([words, end]) => (end ? `${words}${PROVIDERS}${end}` : words);
 
 // Both outlive a visit: a save draws the page anew, and a check may still be running then.
 const flights = new Map();
@@ -70,6 +77,8 @@ export function advice(list) {
   const keyOf = (text) => JSON.stringify([list, stamp, text]);
   // An AI is set up, and was last heard to refuse or has a key that cannot be used.
   let down = false;
+  // What it was heard to refuse with, for a rule whose own check did not say.
+  let fault;
   let open = null;
   let halted = false;
   let stopped = false;
@@ -120,14 +129,16 @@ export function advice(list) {
     return run(text);
   };
 
+  const failure = (a) => FAILURES[a.fault || fault] || UNANSWERED;
+
   const nodes = (slot, { kind, a, open: isOpen, retry: again, none }) => {
     const { id, text } = slot;
     if (kind === 'checking') return [h('div', { class: 'adv-line' }, h('span', { class: 'spinner' }), CHECKING)];
     if (kind === 'good') return [h('div', { class: 'adv-line good' }, icon('check', 's'), GOOD)];
     if (kind === 'unchecked') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, UNCHECKED))];
-    if (kind === 'noai') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, NO_AI))];
+    if (kind === 'noai') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, linked(NO_AI)))];
     if (kind === 'failed') {
-      return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, `${failure(a)} `,
+      return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, linked(failure(a)), ' ',
         h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: () => retry(text) }, 'Try again')))];
     }
     if (!kind) return [];
@@ -204,8 +215,13 @@ export function advice(list) {
     if (a) {
       e.a = a;
       e.good = e.wanted && a.verdict === 'works' && !a.failed;
-      if (FAULTS.includes(a.fault)) halt();
-      else if (down && !a.failed) resume();
+      if (FAULTS.includes(a.fault)) {
+        ({ fault } = a);
+        halt();
+      } else if (!a.failed) {
+        fault = undefined;
+        if (down) resume();
+      }
     } else if (status === 409) {
       ready = false;
       down = false;
@@ -225,7 +241,7 @@ export function advice(list) {
     unfold(text, e);
     paintAll();
     if (entries.get(text) !== e) return;
-    if (e.a.failed) { if (v !== 'works') tell(text, ready || down ? failure(e.a) : NO_AI); }
+    if (e.a.failed) { if (v !== 'works') tell(text, spoken(ready || down ? failure(e.a) : NO_AI)); }
     else if (TONE[v] && !e.a.kept) tell(text, `${LABEL[v]}. ${e.a.reason}`);
     else if (e.good) tell(text, GOOD);
   }
@@ -267,6 +283,7 @@ export function advice(list) {
       if (stopped) return;
       ready = body.ready;
       down = body.not_working;
+      ({ fault } = body);
       stamp = JSON.stringify(body.advice.map((a) => a.text));
       const due = [];
       for (const a of body.advice) {

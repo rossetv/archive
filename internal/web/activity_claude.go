@@ -203,12 +203,13 @@ func (d *Docs) claudeRows(ctx context.Context, p authz.Principal, where string, 
 func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, where string, args []any, batches []string, singles []int64) ([]claudeChange, error) {
 	//nolint:gosec // where is fixed text and authz.Visible's condition, which binds its values
 	rows, err := d.DB.R.QueryContext(ctx, `SELECT h.id, COALESCE(h.batch, ''), h.field, g.at, COALESCE(NULLIF(u.name, ''), u.email, ''),
-		h.old, h.new, g.fields, g.moved, g.was, g.titled, COALESCE(NULLIF(d.title, ''), d.filename), g.docs, g.open, g.undone
+		h.old, h.new, g.fields, g.moved, g.was, g.titled, COALESCE(NULLIF(d.title, ''), d.filename), g.docs, g.open, g.undone, g.each
 		FROM (SELECT MAX(h.id) AS id, MAX(h.at) AS at, COUNT(DISTINCT h.document_id) AS docs,
 				'[' || COALESCE(group_concat(CASE WHEN h.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND o.undone_at IS NULL) THEN h.id END), '') || ']' AS open,
 				SUM(h.undone_at IS NOT NULL) AS undone,
 				group_concat(DISTINCT h.field) AS fields, MAX(CASE WHEN h.field = 'collection' THEN h.new END) AS moved,
-				MAX(CASE WHEN h.field = 'title' THEN h.old END) AS was, MAX(CASE WHEN h.field = 'title' THEN h.new END) AS titled
+				MAX(CASE WHEN h.field = 'title' THEN h.old END) AS was, MAX(CASE WHEN h.field = 'title' THEN h.new END) AS titled,
+				'[' || group_concat(DISTINCT json_array(h.old, h.new)) || ']' AS each
 			FROM history h CROSS JOIN documents d ON d.id = h.document_id
 			WHERE h.id IN (SELECT value FROM json_each(?) UNION ALL SELECT id FROM history WHERE batch IN (SELECT value FROM json_each(?)))
 				AND `+where+`
@@ -225,9 +226,9 @@ func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, where str
 		var id, at int64
 		var batch, field, fields, who, title string
 		var old, now, moved, was, titled sql.NullString
-		var list string
+		var list, each string
 		var docs, undone int
-		if err := rows.Scan(&id, &batch, &field, &at, &who, &old, &now, &fields, &moved, &was, &titled, &title, &docs, &list, &undone); err != nil {
+		if err := rows.Scan(&id, &batch, &field, &at, &who, &old, &now, &fields, &moved, &was, &titled, &title, &docs, &list, &undone, &each); err != nil {
 			return nil, err
 		}
 		var pending []int64
@@ -235,6 +236,9 @@ func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, where str
 			return nil, err
 		}
 		what := documentWords(p, field, old.String, now.String, title, docs)
+		if docs > 1 {
+			what = wordsForAll(p, field, what, each, docs)
+		}
 		if names := strings.Split(fields, ","); len(names) > 1 {
 			what = severalWords(p, names, moved.String, was.String, titled.String, title, docs)
 		}
@@ -347,6 +351,32 @@ func documentWords(p authz.Principal, field, old, now, title string, docs int) s
 		return "Cleared the " + field + onDocument(docs, title)
 	}
 	return "Set " + field + " to " + inQuotes(value.Name) + onDocument(docs, title)
+}
+
+// wordsForAll is what, the words for one document's entry of a change to
+// several, where they are true of every one, and else words that are. each holds
+// what every entry records before and after, as JSON.
+func wordsForAll(p authz.Principal, field, what, each string, docs int) string {
+	var lists [][2]string
+	_ = json.Unmarshal([]byte(each), &lists)
+	if !slices.ContainsFunc(lists, func(l [2]string) bool { return documentWords(p, field, l[0], l[1], "", docs) != what }) {
+		return what
+	}
+	switch field {
+	case "collection":
+		return "Moved documents"
+	case "person":
+		var to []struct{ Name string }
+		_ = json.Unmarshal([]byte(lists[0][1]), &to)
+		switch same := !slices.ContainsFunc(lists, func(l [2]string) bool { return l[1] != lists[0][1] }); {
+		case same && len(to) == 0:
+			return "Cleared people"
+		case same && len(to) == 1:
+			return "Set people to " + inQuotes(to[0].Name)
+		}
+		return "Changed people"
+	}
+	return "Changed " + field
 }
 
 // readText reads a title, date or note, which history holds as plain strings

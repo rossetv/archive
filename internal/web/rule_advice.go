@@ -263,6 +263,12 @@ func (s *ruleAdvice) check(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		}
+		// A failure that came from asking answers this request too: asking again
+		// would pay twice. A request that never left was no try.
+		var e *ai.Error
+		if f.advice.Asked && f.advice.Failed && !(errors.As(f.err, &e) && e.Unsent) {
+			break
+		}
 	}
 	if running {
 		select {

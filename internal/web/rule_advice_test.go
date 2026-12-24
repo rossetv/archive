@@ -288,6 +288,75 @@ func TestRuleAdviceSharesOneCallBetweenTwoChecks(t *testing.T) {
 	}
 }
 
+func TestRuleAdviceWaiterTakesTheFailureItWaitedFor(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	e.down = true
+	release := e.hold()
+	defer release()
+	answers := make(chan string, 2)
+	req := func() *http.Request {
+		return e.f.as(e.f.Alex, "POST", "/api/rule-advice/check", strings.NewReader(ruleBody("filing", reminderRule)))
+	}
+	serve := func(r *http.Request) {
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, r)
+		answers <- rec.Body.String()
+	}
+	go serve(req())
+	<-e.entered
+	e.putRules(t, 200, newRules(reminderRule, "The other rule.")...)
+	joined := make(chan struct{})
+	second := req()
+	go serve(second.WithContext(joining{second.Context(), &sync.Once{}, joined}))
+	<-joined
+	release()
+	first, other := <-answers, <-answers
+	if first != other || !strings.Contains(first, `"failed":true`) || e.calls() != 1 {
+		t.Errorf("calls %d, answers %s and %s", e.calls(), first, other)
+	}
+	// Try again, pressed once the check has ended.
+	if e.check(t, "filing", reminderRule); e.calls() != 2 {
+		t.Errorf("calls = %d, want 2", e.calls())
+	}
+}
+
+func TestRuleAdviceWaiterAsksWhenTheCheckItWaitedForNeverLeft(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	newAI := e.deps.NewAI
+	gone := httptest.NewServer(nil)
+	gone.Close()
+	building, joined := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	// The first check builds a client that cannot connect, and not before the second waits for it.
+	e.deps.NewAI = func(p ai.Provider, k string) *ai.Client {
+		first := false
+		once.Do(func() { first = true })
+		if !first {
+			return newAI(p, k)
+		}
+		close(building)
+		<-joined
+		return ai.New(p, k, ai.WithBaseURL(gone.URL))
+	}
+	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	req := func() *http.Request {
+		return e.f.as(e.f.Alex, "POST", "/api/rule-advice/check", strings.NewReader(ruleBody("filing", reminderRule)))
+	}
+	var wg sync.WaitGroup
+	first := req()
+	wg.Go(func() { e.h.ServeHTTP(httptest.NewRecorder(), first) })
+	<-building
+	e.putRules(t, 200, newRules(reminderRule, "The other rule.")...)
+	second, rec := req(), httptest.NewRecorder()
+	wg.Go(func() { e.h.ServeHTTP(rec, second.WithContext(joining{second.Context(), &sync.Once{}, joined})) })
+	wg.Wait()
+	if e.calls() != 1 || !strings.Contains(rec.Body.String(), `"verdict":"broken"`) {
+		t.Errorf("calls %d, answer %s", e.calls(), rec.Body.String())
+	}
+}
+
 func TestRuleAdviceAboutAnotherRuleIsAskedAgainOnceTheListChanges(t *testing.T) {
 	e := newAdviceEnv(t)
 	e.useAI(t)

@@ -621,7 +621,9 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 				after = append(after, v)
 			}
 		}
-		if !sameValues(after, before) {
+		// Answering with the set already there is still a person saying who it is.
+		said := c.whole && r.Confirm && d.bits&l.Bit == 0
+		if said || !sameValues(after, before) {
 			changed = true
 			if err := e.setList(d, l, after); err != nil {
 				return false, err
@@ -633,13 +635,6 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			if err := e.log(id, l.Field, listJSON(before), listJSON(after)); err != nil {
 				return false, err
 			}
-		}
-	}
-	// Answering with the set already there is still a person saying who it is.
-	if l := ListFields["person"]; r.Confirm && r.People != nil && d.bits&l.Bit == 0 {
-		d.bits |= l.Bit
-		if !changed {
-			return false, e.finish(d)
 		}
 	}
 	if !changed {

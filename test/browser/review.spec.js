@@ -1559,7 +1559,8 @@ for (const [said, there] of [['Alex Example and Sam Example', ['Alex Example', '
     await button(bar(page), said).click();
     expect((await sent).postDataJSON()).toMatchObject({ people: there.map((n) => ({ name: n })), seen: { people: there }, confirm: true });
     await expect.poll(async () => (await read(page, id)).status).toBe('ready');
-    expect(await lines()).toBe(before);
+    // People named by hand above are marked already, so only nobody is news to the history.
+    expect(await lines()).toBe(there.length ? before : before + 1);
     await button(toast(page), 'Undo').click();
     await expect.poll(async () => (await read(page, id)).status).toBe('needs');
     await expect(button(bar(page), said)).toBeVisible();

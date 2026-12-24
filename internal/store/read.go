@@ -578,6 +578,13 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 			}
 			parts = append(parts, verb+l.named(removed, "from"))
 		}
+		// Only an answer that left the people as they were records no difference.
+		if len(parts) == 0 && field == "person" {
+			if len(n) == 0 {
+				return "Said it is about nobody"
+			}
+			return "Said it is about " + joined(n)
+		}
 		return strings.Join(parts, ", ")
 	}
 	if field == "date" {
@@ -612,15 +619,23 @@ func without(names, drop []string) []string {
 // named is "tag a", or "tags a, b and c"; for people "a to people", or "a, b
 // and c to people", with link for the "to".
 func (l ListField) named(names []string, link string) string {
-	last := len(names) - 1
-	all, what := names[last], l.One
-	if last > 0 {
-		all, what = strings.Join(names[:last], ", ")+" and "+all, l.Many
+	all, what := joined(names), l.One
+	if len(names) > 1 {
+		what = l.Many
 	}
 	if l.One == "" {
 		return all + " " + link + " " + l.Many
 	}
 	return what + " " + all
+}
+
+// joined is "a", or "a, b and c".
+func joined(names []string) string {
+	last := len(names) - 1
+	if last == 0 {
+		return names[0]
+	}
+	return strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
 func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api.HistoryEntry, error) {

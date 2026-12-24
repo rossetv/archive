@@ -187,7 +187,7 @@ export function advice(list) {
     paintAll();
     if (entries.get(text) !== e) return;
     if (e.a.failed) say(ready || down ? UNANSWERED : NO_AI);
-    else if (TONE[v]) say(`${LABEL[v]}. ${e.a.reason}`);
+    else if (TONE[v] && !e.a.kept) say(`${LABEL[v]}. ${e.a.reason}`);
     else if (e.good) say(GOOD);
   }
 

@@ -576,6 +576,38 @@ test.describe("the AI's advice", () => {
     expect(checks.filter((text) => text === CLASH)).toHaveLength(2);
   });
 
+  test('Keep mine pressed while a warning is being rechecked stands when the answer lands', async ({ page, standin }) => {
+    const CLASH = 'Titles: Write titles in capitals.';
+    const { version, rules } = await rulesOf(page);
+    const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
+    expect((await page.request.put('/api/rules', { headers, data: { version, rules: [...rules, { text: CLASH }, { text: 'Never use capitals in a title.' }] } })).ok()).toBe(true);
+    await open(page);
+    const row = rows(page).nth(rules.length);
+    await expect(line(row, 'Could be better')).toBeVisible();
+
+    await ai(standin, 'hang');
+    const n = rules.length + 2;
+    await edit(page, n).click();
+    await field(page, n).fill('Never use capitals in any title.');
+    await field(page, n).press('Enter');
+    const asked = page.waitForRequest((r) => r.url().endsWith('/api/rule-advice/check'));
+    await save(page);
+    await asked;
+    await line(row, 'Could be better').click();
+    await row.getByRole('button', { name: 'Keep mine' }).click();
+    await expect(line(row, 'You kept this rule as it is')).toBeVisible();
+
+    const answered = page.waitForResponse((r) => r.url().endsWith('/api/rule-advice/check'));
+    await ai(standin, 'ok');
+    await (await answered).finished();
+    // Opening it shows the new reason, so the answer has been taken in.
+    await line(row, 'You kept this rule as it is').click();
+    await expect(row.getByText('in any title', { exact: false }).last()).toBeVisible();
+    await expect(row).not.toHaveClass(/has-warn/);
+    await expect(row.getByRole('button', { name: 'Keep mine' })).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'Could be better' })).toHaveCount(0);
+  });
+
   test('a rule never checked is checked on opening the page, and moving it asks nothing', async ({ page, standin }) => {
     const { version, rules } = await rulesOf(page);
     const put = await page.request.put('/api/rules', { headers: { 'X-Archive': '1', Origin: new URL(standin.url).origin }, data: { version, rules: [...rules, { text: REMIND }] } });

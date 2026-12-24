@@ -237,8 +237,9 @@ func checkRule(content []byte) (ruleVerdict, bool) {
 	for _, turn := range turns {
 		for _, part := range turn.Content {
 			if json.Unmarshal([]byte(part.Text), &q) == nil && q.Rule != nil {
-				if capitals(*q.Rule, "in capitals") && slices.ContainsFunc(q.Rules, func(r string) bool { return capitals(r, "never use capitals") }) {
-					return ruleVerdict{Verdict: "improve", Reason: "Another rule says never to use capitals.", AboutAnother: true}, true
+				other := slices.IndexFunc(q.Rules, func(r string) bool { return capitals(r, "never use capitals") })
+				if capitals(*q.Rule, "in capitals") && other >= 0 {
+					return ruleVerdict{Verdict: "improve", Reason: "Another rule says the opposite: “" + q.Rules[other] + "”", AboutAnother: true}, true
 				}
 				return judgeRule(*q.Rule, q.List == "collection"), true
 			}

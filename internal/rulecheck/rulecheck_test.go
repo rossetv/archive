@@ -239,6 +239,31 @@ func TestAVerdictOfARuleByItselfStandsWhenTheListChanges(t *testing.T) {
 	}
 }
 
+func TestKeepMineSaidDuringARecheckStands(t *testing.T) {
+	clash := broken()
+	clash.AboutAnother = true
+	for name, tc := range map[string]struct {
+		answer Judgement
+		kept   bool
+	}{
+		"still a warning": {clash, true},
+		"it works now":    {Judgement{Verdict: Works}, false},
+	} {
+		d, p := open(t), &provider{answer: clash}
+		c := p.client(t)
+		check(t, d, c, []string{reminder[0], "The other rule."})
+		p.answer = tc.answer
+		p.during = func() {
+			if kept, err := Keep(context.Background(), d, Filing, reminder[0]); err != nil || !kept {
+				t.Errorf("keep = %v, %v", kept, err)
+			}
+		}
+		if a := check(t, d, c, []string{reminder[0], "The other rule, edited."}); a.Kept != tc.kept || a.Verdict != tc.answer.Verdict {
+			t.Errorf("%s: %+v", name, a)
+		}
+	}
+}
+
 func TestACancelledCheckLeavesTheRuleDue(t *testing.T) {
 	d := open(t)
 	ctx, cancel := context.WithCancel(context.Background())

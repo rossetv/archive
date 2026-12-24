@@ -66,6 +66,8 @@ type SettingsDeps struct {
 	Now     func() time.Time
 	// Verifier checks gateway tokens; nil means none is trusted.
 	Verifier Verifier
+	// Stopping is done when the program stops; nil means never.
+	Stopping context.Context
 }
 
 type settingsAPI struct{ SettingsDeps }
@@ -108,6 +110,11 @@ func SettingsArea(d SettingsDeps) Area {
 		r.Handle("PUT", "/api/collections", ms, s.putCollections)
 		r.Handle("GET", "/api/collection-rules", ms, s.getCollectionRules)
 		r.Handle("PUT", "/api/collection-rules", ms, s.putCollectionRules)
+
+		advice := &ruleAdvice{settingsAPI: s, flights: map[ruleKey]*ruleFlight{}}
+		r.Handle("GET", "/api/rule-advice", ms, advice.list)
+		r.Handle("POST", "/api/rule-advice/check", ms, advice.check)
+		r.Handle("POST", "/api/rule-advice/keep", ms, advice.keep)
 
 		r.Handle("GET", "/api/settings/mail", ms, s.getMail)
 		r.Handle("PUT", "/api/settings/mail", ms, s.putMail)

@@ -1,0 +1,420 @@
+package web
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/collections"
+	"github.com/rossetv/archive/internal/health"
+)
+
+const (
+	reminderRule = "Bills: Remind me a week before a bill is due."
+	aiRule       = "Seed catalogues"
+)
+
+// adviceEnv is a settings area whose AI judges every rule broken. It can be
+// made to fail, or to hold each call until release is closed.
+type adviceEnv struct {
+	*settingsEnv
+	mu      sync.Mutex
+	sent    []string
+	down    bool
+	release chan struct{}
+	entered chan struct{}
+	stop    context.CancelFunc
+}
+
+func newAdviceEnv(t *testing.T) *adviceEnv {
+	t.Helper()
+	e := &adviceEnv{settingsEnv: newSettingsEnv(t), entered: make(chan struct{}, 16)}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			_, _ = w.Write([]byte(`{"data":[{"id":"model-a"}]}`))
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		e.mu.Lock()
+		e.sent = append(e.sent, string(body))
+		down, release := e.down, e.release
+		e.mu.Unlock()
+		e.entered <- struct{}{}
+		if release != nil {
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		if down {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":{"message":"provider-raw-words"}}`))
+			return
+		}
+		text, _ := json.Marshal(`{"verdict":"broken","reason":"Archive cannot send reminders.","rewrite":"Bills: Note the due date.","note":""}`)
+		_, _ = io.WriteString(w, `{"stop_reason":"end_turn","content":[{"type":"text","text":`+string(text)+`}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	stopping, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	e.stop = stop
+	e.deps.Stopping = stopping
+	e.deps.NewAI = func(p ai.Provider, k string) *ai.Client { return ai.New(p, k, ai.WithBaseURL(srv.URL)) }
+	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	e.putRules(t, 200, newRules(reminderRule)...)
+	return e
+}
+
+func (e *adviceEnv) useAI(t *testing.T) {
+	t.Helper()
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"anthropic_key":"sk-one","read":{"provider":"anthropic","model":"model-a"},"classify":{"provider":"anthropic","model":"model-a"}}`)
+}
+
+func (e *adviceEnv) calls() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.sent)
+}
+
+func (e *adviceEnv) hold() (release func()) {
+	ch := make(chan struct{})
+	e.mu.Lock()
+	e.release = ch
+	e.mu.Unlock()
+	return sync.OnceFunc(func() { close(ch) })
+}
+
+func ruleBody(list, text string) string {
+	b, _ := json.Marshal(api.RuleAdviceRequest{List: list, Text: text})
+	return string(b)
+}
+
+func (e *adviceEnv) check(t *testing.T, list, text string) api.RuleAdvice {
+	t.Helper()
+	var a api.RuleAdvice
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "POST", "/api/rule-advice/check", ruleBody(list, text))), &a); err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func (e *adviceEnv) advice(t *testing.T, list string) api.RuleAdviceResponse {
+	t.Helper()
+	return readAs[api.RuleAdviceResponse](t, e.settingsEnv, "/api/rule-advice?list="+url.QueryEscape(list))
+}
+
+// collectionRules stores one plain-language rule among fixed ones.
+func (e *adviceEnv) collectionRules(t *testing.T, plain ...string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := e.f.DB.Write(ctx, func(tx *sql.Tx) error {
+		rows := [][2]string{{collections.ReceivedAt, "inbox@example.com"}, {collections.Sender, "*@school.example"}, {collections.BroughtBy, "987654"}}
+		for _, p := range plain {
+			rows = append(rows, [2]string{collections.AI, p})
+		}
+		for i, r := range rows {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO collection_rules (position, kind, value, collection_id) VALUES (?, ?, ?, ?)`, i, r[0], r[1], e.f.AlexCol); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRuleAdviceIsOnly(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	e.collectionRules(t, aiRule)
+	routes := func(list, text string) [][3]string {
+		return [][3]string{
+			{"GET", "/api/rule-advice?list=" + list, ""},
+			{"POST", "/api/rule-advice/check", ruleBody(list, text)},
+			{"POST", "/api/rule-advice/keep", ruleBody(list, text)},
+		}
+	}
+	refused := func(who string, user int64, list, stored string) {
+		t.Helper()
+		there, not := routes(list, stored), routes(list, "No such rule")
+		for i, c := range there {
+			got := e.do(user, c[0], c[1], c[2])
+			other := e.do(user, not[i][0], not[i][1], not[i][2])
+			if got.Code != http.StatusForbidden || got.Body.String() != other.Body.String() {
+				t.Errorf("%s: %s %s %s: %d %s", who, c[0], c[1], list, got.Code, got.Body)
+			}
+		}
+	}
+	refused("no manage settings", e.f.Sam, "filing", reminderRule)
+	refused("no manage settings", e.f.Sam, "collection", aiRule)
+	// Alex manages settings and may read the collection rules, but does not see every collection.
+	e.ok(t, 200, "GET", "/api/collection-rules", "")
+	refused("partial sight", e.f.Alex, "collection", aiRule)
+	if e.calls() != 0 {
+		t.Errorf("calls = %d after refusals", e.calls())
+	}
+	e.seeAll(t)
+	for _, c := range routes("collection", aiRule) {
+		e.ok(t, 200, c[0], c[1], c[2])
+	}
+	for _, c := range routes("recipes", aiRule) {
+		e.ok(t, 400, c[0], c[1], c[2])
+	}
+}
+
+func TestRuleAdviceNeverSendsFixedRules(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	e.seeAll(t)
+	e.collectionRules(t, aiRule)
+	if got := e.advice(t, "collection").Advice; len(got) != 1 || got[0].Text != aiRule {
+		t.Fatalf("advice = %+v", got)
+	}
+	for _, fixed := range []string{"inbox@example.com", "*@school.example", "987654"} {
+		e.ok(t, 404, "POST", "/api/rule-advice/check", ruleBody("collection", fixed))
+	}
+	e.check(t, "collection", aiRule)
+	if e.calls() != 1 {
+		t.Fatalf("calls = %d", e.calls())
+	}
+	for _, private := range []string{"inbox@", "school.example", "987654"} {
+		if strings.Contains(e.sent[0], private) {
+			t.Errorf("sent %q to the provider", private)
+		}
+	}
+}
+
+func TestRuleAdviceIsNotAskedForTwiceAndCanBeKept(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	if got := e.advice(t, "filing"); !got.Ready || len(got.Advice) != 1 || !got.Advice[0].Due {
+		t.Fatalf("unchecked: %+v", got)
+	}
+	want := api.RuleAdvice{Text: reminderRule, Verdict: "broken", Reason: "Archive cannot send reminders.", Rewrite: "Bills: Note the due date."}
+	for range 2 {
+		if got := e.check(t, "filing", "  "+reminderRule+" "); got != want {
+			t.Fatalf("check = %+v", got)
+		}
+	}
+	if e.calls() != 1 {
+		t.Errorf("calls = %d, want 1", e.calls())
+	}
+	e.ok(t, 200, "POST", "/api/rule-advice/keep", ruleBody("filing", reminderRule))
+	want.Kept = true
+	if got := e.advice(t, "filing").Advice; len(got) != 1 || got[0] != want {
+		t.Errorf("after keep: %+v", got)
+	}
+	e.ok(t, 404, "POST", "/api/rule-advice/keep", ruleBody("filing", "No such rule"))
+}
+
+// joining tells when a second request starts to wait for a running check.
+type joining struct {
+	context.Context
+	once   *sync.Once
+	joined chan struct{}
+}
+
+func (j joining) Done() <-chan struct{} {
+	pc := make([]uintptr, 8)
+	frames := runtime.CallersFrames(pc[:runtime.Callers(2, pc)])
+	for {
+		f, more := frames.Next()
+		if !strings.HasPrefix(f.Function, "context.") {
+			if strings.HasSuffix(f.Function, "(*ruleAdvice).check") {
+				j.once.Do(func() { close(j.joined) })
+			}
+			break
+		}
+		if !more {
+			break
+		}
+	}
+	return j.Context.Done()
+}
+
+func TestRuleAdviceSharesOneCallBetweenTwoChecks(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	release := e.hold()
+	defer release()
+	answers := make(chan string, 2)
+	req := func() *http.Request {
+		return e.f.as(e.f.Alex, "POST", "/api/rule-advice/check", strings.NewReader(ruleBody("filing", reminderRule)))
+	}
+	serve := func(r *http.Request) {
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, r)
+		answers <- rec.Body.String()
+	}
+	go serve(req())
+	<-e.entered
+	joined := make(chan struct{})
+	second := req()
+	go serve(second.WithContext(joining{second.Context(), &sync.Once{}, joined}))
+	select {
+	case <-joined:
+	case <-e.entered:
+		t.Fatal("the second request asked the AI itself")
+	case a := <-answers:
+		t.Fatalf("an answer before the AI gave one: %s", a)
+	}
+	release()
+	first, other := <-answers, <-answers
+	if first != other || !strings.Contains(first, `"verdict":"broken"`) || e.calls() != 1 {
+		t.Errorf("calls %d, answers %s and %s", e.calls(), first, other)
+	}
+}
+
+func TestRuleAdviceRefusesAFourthCheckAtOnce(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	e.putRules(t, 200, newRules("One", "Two", "Three", "Four", "Judged")...)
+	e.check(t, "filing", "Judged")
+	<-e.entered
+	release := e.hold()
+	defer release()
+	var wg sync.WaitGroup
+	for _, text := range []string{"One", "Two", "Three"} {
+		wg.Go(func() { e.do(e.f.Alex, "POST", "/api/rule-advice/check", ruleBody("filing", text)) })
+		<-e.entered
+	}
+	if got := e.ok(t, 429, "POST", "/api/rule-advice/check", ruleBody("filing", "Four")); !strings.Contains(got, `"busy":true`) {
+		t.Errorf("refusal = %s", got)
+	}
+	if got := e.check(t, "filing", "Judged"); got.Verdict != "broken" {
+		t.Errorf("a verdict already held = %+v", got)
+	}
+	if a := e.advice(t, "filing").Advice[3]; !a.Due {
+		t.Errorf("no longer due: %+v", a)
+	}
+	release()
+	wg.Wait()
+	e.check(t, "filing", "Four")
+}
+
+func TestRuleAdviceFailureLeavesTheSaveAlone(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	e.down = true
+	e.putRules(t, 200, newRules(reminderRule, "Write in British English.")...)
+	body := e.ok(t, 200, "POST", "/api/rule-advice/check", ruleBody("filing", reminderRule))
+	if !strings.Contains(body, `"failed":true`) || !strings.Contains(body, `"fault":"unreachable"`) {
+		t.Errorf("answer = %s", body)
+	}
+	for _, private := range []string{"provider-raw-words", "sk-one", "127.0.0.1"} {
+		if strings.Contains(body, private) {
+			t.Errorf("the answer holds %q: %s", private, body)
+		}
+	}
+	if a := e.advice(t, "filing").Advice[0]; !a.Failed || a.Due || a.Verdict != "" {
+		t.Errorf("stored = %+v", a)
+	}
+	e.down = false
+	if a := e.check(t, "filing", reminderRule); a.Failed || a.Verdict != "broken" {
+		t.Errorf("tried again = %+v", a)
+	}
+}
+
+func TestRuleAdviceIsNotReadyWithoutAWorkingKey(t *testing.T) {
+	e := newAdviceEnv(t)
+	got := e.ok(t, 409, "POST", "/api/rule-advice/check", ruleBody("filing", reminderRule))
+	if !strings.Contains(got, `"not_ready":true`) {
+		t.Errorf("refusal = %s", got)
+	}
+	if a := e.advice(t, "filing"); a.Ready || !a.Advice[0].Due {
+		t.Errorf("no key: %+v", a)
+	}
+	e.useAI(t)
+	e.health.SetFailed(health.AIAnthropic, health.FaultKey, "refused", "refused")
+	if e.advice(t, "filing").Ready {
+		t.Error("ready with a refused key")
+	}
+	e.health.SetFailed(health.AIAnthropic, "", "no connection", "no connection")
+	if !e.advice(t, "filing").Ready {
+		t.Error("an outage is not a missing key")
+	}
+	if e.calls() != 0 {
+		t.Errorf("reading the advice asked the AI %d times", e.calls())
+	}
+}
+
+func TestRuleAdviceCheckGoesOnWhenItsAskerLeaves(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	release := e.hold()
+	defer release()
+	ctx, leave := context.WithCancel(context.Background())
+	r := e.f.as(e.f.Alex, "POST", "/api/rule-advice/check", strings.NewReader(ruleBody("filing", reminderRule)))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.h.ServeHTTP(httptest.NewRecorder(), r.WithContext(ctx))
+	}()
+	<-e.entered
+	leave()
+	release()
+	<-done
+	if a := e.advice(t, "filing").Advice[0]; a.Verdict != "broken" {
+		t.Errorf("after the asker left: %+v", a)
+	}
+}
+
+func TestRuleAdviceCheckEndsWhenTheServerStops(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	release := e.hold()
+	defer release()
+	code := make(chan int, 1)
+	go func() {
+		code <- e.do(e.f.Alex, "POST", "/api/rule-advice/check", ruleBody("filing", reminderRule)).Code
+	}()
+	<-e.entered
+	e.stop()
+	if got := <-code; got != http.StatusTooManyRequests {
+		t.Errorf("status = %d", got)
+	}
+	if a := e.advice(t, "filing").Advice[0]; !a.Due || a.Failed {
+		t.Errorf("not left due: %+v", a)
+	}
+}
+
+func TestRuleAdviceIsForgottenWhenItsRuleIsRemoved(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	e.seeAll(t)
+	e.check(t, "filing", reminderRule)
+	e.collectionRules(t, aiRule)
+	e.check(t, "collection", aiRule)
+	rows := func(list string) (n int) {
+		t.Helper()
+		if err := e.f.DB.R.QueryRow(`SELECT count(*) FROM rule_advice WHERE list = ?`, list).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	saveCollection := func() {
+		t.Helper()
+		e.ok(t, 200, "PUT", "/api/collection-rules", `{"version":"`+filingNow(t, e.settingsEnv)+`","rules":[]}`)
+	}
+	e.putRules(t, 200)
+	saveCollection()
+	if f, c := rows("filing"), rows("collection"); f != 0 || c != 0 {
+		t.Errorf("rows left: filing %d, collection %d", f, c)
+	}
+	if _, err := e.f.DB.W.Exec(`DROP TABLE rule_advice`); err != nil {
+		t.Fatal(err)
+	}
+	e.putRules(t, 200, newRules(reminderRule)...)
+	saveCollection()
+}

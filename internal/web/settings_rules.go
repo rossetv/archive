@@ -18,6 +18,7 @@ import (
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/rulecheck"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
@@ -130,6 +131,7 @@ func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, seclog.SettingChanged, detail)
+	s.pruneAdvice(ctx, rulecheck.Filing)
 	s.getRules(w, r)
 }
 
@@ -639,6 +641,7 @@ func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.audit(r, seclog.SettingChanged, detail)
+	s.pruneAdvice(ctx, rulecheck.Collection)
 	s.getCollectionRules(w, r)
 }
 

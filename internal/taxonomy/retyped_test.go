@@ -170,3 +170,17 @@ func TestUndoingAMergeAfterTheDeletionLeavesNoNameTypedInBetween(t *testing.T) {
 		})
 	}
 }
+
+// Undoing a list change leaves no entry for what it puts back, so a document can
+// come to hold another value under the number of one an edit added to it.
+func TestUndoingAnAdditionLeavesAnotherNameUnderItsNumber(t *testing.T) {
+	for _, k := range listKinds {
+		t.Run(k.kind, func(t *testing.T) {
+			_, d := setupList(t, k, "Bob")
+			added := change(t, d, 1, k.add("Cat"))
+			run(t, d, "UPDATE "+k.table+" SET name = 'Dan' WHERE name = 'Cat'; INSERT INTO "+k.table+" (name) VALUES ('Cat')")
+			revert(t, d, added)
+			wantNames(t, d, k, 1, "Dan")
+		})
+	}
+}

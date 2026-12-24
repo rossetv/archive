@@ -220,7 +220,11 @@ func (e *editor) ownList(l ListField, doc int64, old, new sql.NullString) (sql.N
 		if t.Kept || slices.ContainsFunc(was, func(o nameRef) bool { return o.ID == t.ID }) {
 			continue
 		}
-		if i := held(list, t); i >= 0 {
+		i, err := e.indexOf(l, list, t)
+		if err != nil {
+			return old, err
+		}
+		if i >= 0 {
 			list = slices.Delete(list, i, i+1)
 		}
 	}
@@ -233,17 +237,22 @@ func (e *editor) ownList(l ListField, doc int64, old, new sql.NullString) (sql.N
 	return sql.NullString{String: string(out), Valid: true}, err
 }
 
-// held is where list has the value an entry recorded, or -1. Ids are reused, so
-// one alone counts only when the name is nowhere, as after a rename.
-func held(list []nameRef, t notedRef) int {
+// indexOf is where list has the value an entry recorded, or -1. Ids are reused, so
+// one alone counts only when no value has the name, as after a rename.
+func (e *editor) indexOf(l ListField, list []nameRef, t notedRef) (int, error) {
 	named := func(c nameRef) bool { return db.SameName(c.Name, t.Name) }
-	if i := slices.IndexFunc(list, func(c nameRef) bool { return c.ID == t.ID && named(c) }); i >= 0 {
-		return i
+	sameID := func(c nameRef) bool { return c.ID == t.ID }
+	if i := slices.IndexFunc(list, func(c nameRef) bool { return sameID(c) && named(c) }); i >= 0 {
+		return i, nil
 	}
 	if i := slices.IndexFunc(list, named); i >= 0 {
-		return i
+		return i, nil
 	}
-	return slices.IndexFunc(list, func(c nameRef) bool { return c.ID == t.ID })
+	_, err := db.Named(e.ctx, e.tx, l.Table, t.Name, 0)
+	if errors.Is(err, sql.ErrNoRows) {
+		return slices.IndexFunc(list, sameID), nil
+	}
+	return -1, err
 }
 
 // revert puts back the value a change to a field replaced, along with what

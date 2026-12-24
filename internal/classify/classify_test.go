@@ -30,7 +30,7 @@ func fake(t *testing.T, answer string, body *string) *ai.Client {
 	return ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL(s.URL))
 }
 
-const full = `{"title":" Power bill ","date":"2024-03-09","sender":"Acme Energy","type":"Invoice","tags":["Utilities","utilities"," "],"person":"Alex","note":"","matched_collection_rules":[5,77],"confidence":"low","reason":"date smudged"}`
+const full = `{"title":" Power bill ","date":"2024-03-09","sender":"Acme Energy","type":"Invoice","tags":["Utilities","utilities"," "],"people":["Alex"],"note":"","matched_collection_rules":[5,77],"confidence":"low","reason":"date smudged"}`
 
 func TestClassifyKeepsPersonSetFields(t *testing.T) {
 	var body string
@@ -201,7 +201,7 @@ func TestANewInstallListsTheDefaultsAndAnEmptiedListStaysEmpty(t *testing.T) {
 }
 
 func TestSchemaIsValidJSON(t *testing.T) {
-	if !json.Valid(schema) {
+	if !json.Valid(Schema) {
 		t.Fatal("schema")
 	}
 }
@@ -229,9 +229,9 @@ func TestAnswerIsCappedAndLongNamesAreDropped(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		tags = append(tags, fmt.Sprintf("t%d", i))
 	}
-	r := build(answer{Title: strings.Repeat("é", 500), Sender: long, Type: long, Person: long, Tags: tags,
+	r := build(answer{Title: strings.Repeat("é", 500), Sender: long, Type: long, People: []string{long}, Tags: tags,
 		Reason: strings.Repeat("é", 500)}, Input{}, ai.Usage{})
-	if r.Fields&(FieldSender|FieldType|FieldPerson) != 0 || r.Sender+r.Type+r.Person != "" {
+	if r.Fields&(FieldSender|FieldType|FieldPerson) != 0 || len(r.People) != 0 || r.Sender+r.Type != "" {
 		t.Errorf("long names kept: %+v", r)
 	}
 	if len(r.Tags) != maxTags || slices.Contains(r.Tags, long) {
@@ -244,11 +244,11 @@ func TestAnswerIsCappedAndLongNamesAreDropped(t *testing.T) {
 
 func TestAnswerTextIsKeptAsOneVisibleLine(t *testing.T) {
 	const raw, want = " Acme\r\n\u202eEnergy\u200b ", "Acme Energy"
-	r := build(answer{Title: raw, Sender: raw, Type: raw, Person: raw, Note: raw, Reason: raw, Tags: []string{raw, want},
+	r := build(answer{Title: raw, Sender: raw, Type: raw, People: []string{raw}, Note: raw, Reason: raw, Tags: []string{raw, want},
 		Confidence: "low", Doubts: []Doubt{
 			{Field: "sender", Why: raw, Others: []Alternative{{Value: raw}, {Value: strings.Repeat("s", 101)}}},
 		}}, Input{}, ai.Usage{})
-	for _, got := range []string{r.Title, r.Sender, r.Type, r.Person, r.Note, r.Reason, r.Doubts[0].Why} {
+	for _, got := range []string{r.Title, r.Sender, r.Type, strings.Join(r.People, "|"), r.Note, r.Reason, r.Doubts[0].Why} {
 		if got != want {
 			t.Errorf("got %q in %+v", got, r)
 		}
@@ -282,10 +282,10 @@ func TestAnOfferedNameComesBackAsItIsStored(t *testing.T) {
 		Senders: []Name{{Name: spaced}}, Types: []Name{{Name: long}},
 		Tags: []Name{{Name: long}, {Name: "O'Brien  & Co"}}, People: []Name{{Name: long}},
 	}}
-	r := build(answer{Sender: "acme energy", Type: long, Person: long, Tags: []string{long, "O’Brien & Co"},
+	r := build(answer{Sender: "acme energy", Type: long, People: []string{long}, Tags: []string{long, "O’Brien & Co"},
 		Confidence: "low", Doubts: []Doubt{{Field: "sender", Others: []Alternative{{Value: "Acme Energy"}}}}}, in, ai.Usage{})
-	if r.Sender != spaced || r.Type != long || r.Person != long {
-		t.Errorf("sender %q, type %q, person %q", r.Sender, r.Type, r.Person)
+	if r.Sender != spaced || r.Type != long || !slices.Equal(r.People, []string{long}) {
+		t.Errorf("sender %q, type %q, people %q", r.Sender, r.Type, r.People)
 	}
 	if !slices.Equal(r.Tags, []string{long, "O'Brien  & Co"}) {
 		t.Errorf("tags %q", r.Tags)
@@ -338,5 +338,34 @@ func TestTheSystemMessageSaysACollectionsRuleIsToBeApplied(t *testing.T) {
 	if !strings.Contains(system, "household's own rule") || !strings.Contains(system, "apply it") ||
 		!strings.Contains(system, "file name, the page text and the names already in use") {
 		t.Errorf("system = %q", system)
+	}
+}
+
+func TestClassifyNamesEveryoneOnceUpToTheLimit(t *testing.T) {
+	people := []string{"alex  example", "Alex Example", "Sam Example", " SAM EXAMPLE ", "", "Robin Example", "robin example"}
+	for i := range MaxPeople {
+		people = append(people, fmt.Sprintf("Person %d", i))
+	}
+	r := build(answer{People: people}, Input{Taxonomy: Taxonomy{People: []Name{{Name: "Alex Example"}}}}, ai.Usage{})
+	want := append([]string{"Alex Example", "Sam Example", "Robin Example"}, people[7:7+MaxPeople-3]...)
+	if r.Fields&FieldPerson == 0 || !slices.Equal(r.People, want) {
+		t.Errorf("people = %q, want %q", r.People, want)
+	}
+}
+
+func TestAnAnswerThatNamesNobodyLeavesPeopleUnsetAndAnOldShapeFails(t *testing.T) {
+	for name, people := range map[string]string{
+		"nobody": `"people":[]`, "blank names": `"people":[" "]`,
+		"one person as text": `"person":"Alex"`, "no list": `"people":null`,
+	} {
+		var body string
+		c := fake(t, strings.Replace(full, `"people":["Alex"]`, people, 1), &body)
+		r, err := Classify(context.Background(), c, "m", Input{Pages: []Page{{1, "x"}}})
+		if valid := strings.HasPrefix(people, `"people":[`); (err == nil) != valid {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		if r.Fields&FieldPerson != 0 || r.People != nil {
+			t.Errorf("%s: %+v", name, r)
+		}
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/health"
@@ -54,7 +55,7 @@ func newFakeAI(t *testing.T) (*fakeAI, *httptest.Server) {
 	t.Helper()
 	f := &fakeAI{classified: map[string]any{
 		"title": "Electricity bill", "date": "2024-03-01", "sender": "Acme Energy", "type": "Bill",
-		"tags": []string{"utilities"}, "person": "Alex", "note": "", "matched_collection_rules": []int64{},
+		"tags": []string{"utilities"}, "people": []string{"Alex"}, "note": "", "matched_collection_rules": []int64{},
 		"confidence": "high", "reason": "",
 	}}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
@@ -320,14 +321,14 @@ func TestPersonSetFieldsSurviveReclassify(t *testing.T) {
 
 	title := "My own title"
 	st := store.New(e.db)
-	if _, err := st.Edit(ctx, e.alex, id, api.PatchRequest{Title: &title, Person: &api.SetRef{Name: "Sam"}}); err != nil {
+	if _, err := st.Edit(ctx, e.alex, id, api.PatchRequest{Title: &title, People: &[]api.SetRef{{Name: "Sam"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.db.W.Exec(`INSERT INTO document_people SELECT ?, id FROM people WHERE name = 'Alex'`, id); err != nil {
 		t.Fatal(err)
 	}
 	e.fake.set("title", "Another title")
-	e.fake.set("person", "Robin")
+	e.fake.set("people", []string{"Robin", "Sam"})
 	e.fake.set("sender", "Beta Water")
 
 	e.rerun(t, id, "classify")
@@ -768,5 +769,65 @@ func TestSenderRuleStillHoldsAfterClassification(t *testing.T) {
 	e.status(t, res.DocumentID, "ready")
 	if got := e.str(t, `SELECT collection_id FROM documents WHERE id = ?`, res.DocumentID); got != strconv.FormatInt(private, 10) {
 		t.Errorf("classification moved it to collection %s, want %d", got, private)
+	}
+}
+
+const peopleOfQuery = `SELECT group_concat(name) FROM (SELECT name FROM document_people JOIN people p ON p.id = person_id WHERE document_id = ? ORDER BY name)`
+
+func TestADocumentIsFiledUnderEveryoneTheModelNames(t *testing.T) {
+	e := newEnv(t, 1)
+	e.fake.set("people", []string{"Alex Example", "Sam Example"})
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.status(t, id, "ready")
+	if got := e.str(t, peopleOfQuery, id); got != "Alex Example,Sam Example" {
+		t.Errorf("people = %q", got)
+	}
+}
+
+func TestAnAnswerThatNamesNobodyKeepsThePeopleThere(t *testing.T) {
+	for name, c := range map[string]struct {
+		key    string
+		value  any
+		status string
+	}{
+		"an empty list": {"people", []string{}, "ready"},
+		"the old shape": {"person", "Robin", "needs_look"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, 1)
+			id := e.upload(t, "bill.pdf", pdfOf(billText))
+			e.status(t, id, "ready")
+			e.jobsIdle(t)
+			e.fake.set(c.key, c.value)
+			if c.key == "person" {
+				e.fake.mu.Lock()
+				delete(e.fake.classified, "people")
+				e.fake.mu.Unlock()
+			}
+			e.rerun(t, id, "classify")
+			e.jobsIdle(t)
+			e.status(t, id, c.status)
+			if got := e.str(t, peopleOfQuery, id); got != "Alex" {
+				t.Errorf("people = %q", got)
+			}
+		})
+	}
+}
+
+func TestPeopleSetByHandWhileTheModelWorksAreLeftAlone(t *testing.T) {
+	e := newEnv(t, 1)
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.status(t, id, "ready")
+	e.jobsIdle(t)
+	e.fake.set("people", []string{"Robin", "Sam"})
+	e.fake.mu.Lock()
+	e.fake.duringClassify = func() {
+		_, _ = e.db.W.Exec(`UPDATE documents SET set_by_person = ?`, int64(classify.FieldPerson))
+	}
+	e.fake.mu.Unlock()
+	e.rerun(t, id, "classify")
+	e.jobsIdle(t)
+	if got := e.str(t, peopleOfQuery, id); got != "Alex" {
+		t.Errorf("people = %q", got)
 	}
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/db"
 )
 
@@ -306,12 +307,19 @@ func TestJudgeBoundsAndRefusesAnswers(t *testing.T) {
 
 // A change to what filing can do must have every rule checked again.
 func TestAbilitiesFollowWhatFilingCanDo(t *testing.T) {
+	instructions, rules := classify.StaticPrompt([]string{"a rule"})
+	document := classify.DocumentPrompt(classify.Input{
+		Filename: "scan.pdf", Pages: []classify.Page{{Number: 1, Text: "text"}},
+		Taxonomy:   classify.Taxonomy{People: []classify.Name{{Name: "Alex Example", Uses: 1}}},
+		Candidates: []collections.Candidate{{RuleID: 1, Text: "bills"}},
+	})
 	texts := []string{
 		system(Filing),
 		system(Collection),
+		instructions, rules, document, string(classify.Schema),
 	}
 	got := fmt.Sprintf("%d %x", Abilities, sha256.Sum256([]byte(strings.Join(texts, "\x00"))))
-	const pinned = "1 966cb7c53c2cafb1dd2e35c74759900625bb6614c065b8c0fa3d1b2e3937ec70"
+	const pinned = "1 99ddaef17edffc65a08773ff5b4f326a19b9ce734d83e789db09e272b137f2ab"
 	if got != pinned {
 		t.Errorf("raise Abilities if what filing can do changed, then pin %q", got)
 	}

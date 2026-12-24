@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/classify"
 )
 
 func TestADoubtfulAnswerLeavesTheSamplesNextAnswerAsItWas(t *testing.T) {
@@ -32,6 +33,48 @@ func TestADoubtfulAnswerLeavesTheSamplesNextAnswerAsItWas(t *testing.T) {
 	}
 	if after := ask("ok"); after != before {
 		t.Errorf("after a doubtful answer:\n%s\nbefore it:\n%s", after, before)
+	}
+}
+
+// The requests here take the server's own client: the app's would read the proxy settings
+// before the stand-in's wall has set them, and Go reads them once.
+func TestAFilingAboutSeveralPeopleIsReadAsSeveralAndCanBeDoubted(t *testing.T) {
+	t.Cleanup(func() { fake.set("ok", 0) })
+	srv := httptest.NewServer(http.HandlerFunc(fakeAI))
+	t.Cleanup(srv.Close)
+	for _, mode := range []string{"ok", "doubt"} {
+		fake.set(mode, 0)
+		several := 0
+		for _, s := range pageSamples {
+			res, err := classify.Classify(t.Context(), ai.New(ai.OpenAI, "key", ai.WithBaseURL(srv.URL), ai.WithHTTPClient(srv.Client())), "model",
+				classify.Input{Filename: s.file, Pages: []classify.Page{{Number: 1, Text: "text"}}})
+			if err != nil {
+				t.Fatalf("%s: %v", s.name, err)
+			}
+			if len(res.People) < 2 {
+				continue
+			}
+			several++
+			doubted := len(res.Doubts) == 1 && res.Doubts[0].Field == "person" && len(res.Doubts[0].Others) == 1
+			if doubted != (mode == "doubt") {
+				t.Errorf("%s, mode %s: doubts %+v", s.name, mode, res.Doubts)
+			}
+		}
+		if several != 2 {
+			t.Errorf("mode %s: %d papers about several people", mode, several)
+		}
+	}
+}
+
+// A paper about one person or nobody must still be an answer filing accepts.
+func TestAMadeUpPaperIsAnAnswerFilingAccepts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(fakeAI))
+	t.Cleanup(srv.Close)
+	for _, text := range []string{"REF-0001", "REF-0003", "nothing to go by"} {
+		if _, err := classify.Classify(t.Context(), ai.New(ai.OpenAI, "key", ai.WithBaseURL(srv.URL), ai.WithHTTPClient(srv.Client())), "model",
+			classify.Input{Filename: "x.pdf", Pages: []classify.Page{{Number: 1, Text: text}}}); err != nil {
+			t.Errorf("%s: %v", text, err)
+		}
 	}
 }
 
@@ -59,7 +102,7 @@ func TestARuleCheckIsAnsweredByWhatTheRuleSays(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			raw, _, err := ai.New(provider, "key", ai.WithBaseURL(srv.URL)).Classify(t.Context(), "model", "system", "", string(user), json.RawMessage(`{}`))
+			raw, _, err := ai.New(provider, "key", ai.WithBaseURL(srv.URL), ai.WithHTTPClient(srv.Client())).Classify(t.Context(), "model", "system", "", string(user), json.RawMessage(`{}`))
 			if err != nil {
 				t.Fatal(err)
 			}

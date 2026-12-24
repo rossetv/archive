@@ -100,7 +100,7 @@ func waterBill() []*sheet {
 		out = append(out, s)
 	}
 	s := out[0]
-	for i, l := range []string{"Odalys Verrin", "12 Larkfield Rise", "Brindlewick", "BW4 7QF"} {
+	for i, l := range []string{"Odalys and Ferran Verrin", "12 Larkfield Rise", "Brindlewick", "BW4 7QF"} {
 		s.text(50, 132+14*i, 10, sans, ink, l)
 	}
 	s.text(390, 132, 10, sans, ink, "Bill date    2 October 2026")
@@ -173,7 +173,7 @@ func waterBill() []*sheet {
 	s.text(50, y+30, 14, bold, ink, "Moving home")
 	s.para(50, y+52, 10, sans, "Give us five days' notice and we will read the meter on the day you leave. The standing charge stops that day.")
 	s.box(50, 692, 495, 84, rule)
-	s.text(66, 718, 10, sans, ink, "Payment slip: Odalys Verrin, 12 Larkfield Rise")
+	s.text(66, 718, 10, sans, ink, "Payment slip: Odalys and Ferran Verrin, 12 Larkfield Rise")
 	s.text(440, 744, 24, bold, ink, "£86.40")
 	return out
 }
@@ -200,7 +200,7 @@ func agreement() []*sheet {
 		case 1:
 			s.text(70, 220, 30, serif, ink, "Tenancy agreement")
 			s.text(70, 254, 16, serif, soft, "4 Quillon Mews, Brindlewick")
-			s.para(70, 320, 12, serif, "Made on 11 December 2026 between Quillon Lettings, acting for the landlord, and Ferran Verrin, the tenant. The plan of the home is on page 17 and the list of its contents on page 31.")
+			s.para(70, 320, 12, serif, "Made on 11 December 2026 between Quillon Lettings, acting for the landlord, and Ferran Verrin and Odalys Verrin, the tenants. The plan of the home is on page 17 and the list of its contents on page 31.")
 		case 17:
 			plan(s)
 		case 31:
@@ -375,18 +375,18 @@ type pageSample struct {
 	filing     map[string]any
 }
 
-func filing(title, date, sender, kind, person, note string, tags ...string) map[string]any {
-	return map[string]any{"title": title, "date": date, "sender": sender, "type": kind, "tags": append([]string{}, tags...), "person": person,
+func filing(title, date, sender, kind string, people []string, note string, tags ...string) map[string]any {
+	return map[string]any{"title": title, "date": date, "sender": sender, "type": kind, "tags": append([]string{}, tags...), "people": append([]string{}, people...),
 		"note": note, "matched_collection_rules": []int64{}, "confidence": "high", "reason": ""}
 }
 
 // The last one added tops the library.
 var pageSamples = []pageSample{
-	{"book", "allotment-minute-book.pdf", minuteBook, filing("Allotment society minute book", "2025-03-14", "Brindlewick Allotment Society", "Record", "", "")},
-	{"receipt", "pebble-and-thyme-receipt.pdf", receipt, filing("Pebble & Thyme receipt", "2026-12-05", "Pebble & Thyme", "Receipt", "Odalys", "The pan has a 25 year guarantee.", "guarantee")},
-	{"certificate", "scan_20261214_1902.pdf", certificate, doubtful(filing("Boiler service certificate", "2026-11-03", "Tamberline Heating", "Certificate", "", "", "home"))},
-	{"agreement", "scan_20261211_2204.pdf", agreement, filing("Tenancy agreement, 4 Quillon Mews", "2026-12-11", "Quillon Lettings", "Contract", "Ferran", "Signed copy. The plan of the home is on page 17.", "tenancy")},
-	{"bill", "brindlewick_2026_q3.pdf", waterBill, filing("Water bill, July to September", "2026-10-02", "Brindlewick Water", "Bill", "Odalys", "Paid by direct debit on the 16th. Amount due 86.40.", "utilities")},
+	{"book", "allotment-minute-book.pdf", minuteBook, filing("Allotment society minute book", "2025-03-14", "Brindlewick Allotment Society", "Record", nil, "")},
+	{"receipt", "pebble-and-thyme-receipt.pdf", receipt, filing("Pebble & Thyme receipt", "2026-12-05", "Pebble & Thyme", "Receipt", []string{"Odalys"}, "The pan has a 25 year guarantee.", "guarantee")},
+	{"certificate", "scan_20261214_1902.pdf", certificate, doubtful(filing("Boiler service certificate", "2026-11-03", "Tamberline Heating", "Certificate", nil, "", "home"))},
+	{"agreement", "scan_20261211_2204.pdf", agreement, filing("Tenancy agreement, 4 Quillon Mews", "2026-12-11", "Quillon Lettings", "Contract", []string{"Ferran", "Odalys"}, "Signed copy. The plan of the home is on page 17.", "tenancy")},
+	{"bill", "brindlewick_2026_q3.pdf", waterBill, filing("Water bill, July to September", "2026-10-02", "Brindlewick Water", "Bill", []string{"Odalys", "Ferran"}, "Paid by direct debit on the 16th. Amount due 86.40.", "utilities")},
 }
 
 func doubtful(f map[string]any) map[string]any {

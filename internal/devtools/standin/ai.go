@@ -191,9 +191,14 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if f, ok := answer.(map[string]any); ok && mode == "doubt" && len(pics) == 0 {
-		why := "Someone else may have sent it"
+		field, why, others := "sender", "Someone else may have sent it", []any{}
+		// Several people named: the doubt is about them, so that Review can offer each.
+		if people, _ := f["people"].([]string); len(people) > 1 {
+			field, why = "person", "It may be about someone else"
+			others = append(others, map[string]any{"value": "Tamsin Verrin", "printed": ""})
+		}
 		f["confidence"], f["reason"] = "low", why
-		f["doubts"] = []map[string]any{{"field": "sender", "why": why, "printed": "", "others": []any{}}}
+		f["doubts"] = []map[string]any{{"field": field, "why": why, "printed": "", "others": others}}
 	}
 	text, _ := json.Marshal(answer)
 	if anthropic {

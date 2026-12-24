@@ -290,7 +290,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 		}
 		if allowed&classify.FieldPerson != 0 {
-			if err := a.setList(taxonomy.Person, "person", []string{res.Person}); err != nil {
+			if err := a.setList(taxonomy.Person, "person", res.People); err != nil {
 				return err
 			}
 		}

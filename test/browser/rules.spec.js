@@ -736,4 +736,17 @@ test.describe("the AI's advice", () => {
     await row.getByRole('button', { name: 'Try again' }).click();
     await expect(line(row, 'Can’t work')).toBeVisible();
   });
+
+  test('a rule that worked stays quiet when its recheck fails', async ({ page }) => {
+    const [before, due] = await texts(page);
+    await page.route('**/api/rule-advice?*', (route) => route.fulfill({
+      json: { ready: true, advice: [{ text: before, verdict: 'works', failed: true }, { text: due, verdict: 'works', due: true }] },
+    }));
+    await page.route('**/api/rule-advice/check', (route) => route.fulfill({ json: { text: due, verdict: 'works', due: true, failed: true } }));
+    const answered = page.waitForResponse((r) => r.url().endsWith('/api/rule-advice/check'));
+    await open(page);
+    await (await answered).finished();
+    await expect(page.locator('.adv-line')).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'not checked' })).toHaveCount(0);
+  });
 });

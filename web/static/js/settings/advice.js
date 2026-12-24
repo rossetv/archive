@@ -78,6 +78,8 @@ export function advice(list) {
     if (TONE[a.verdict]) return { kind: a.kept && open !== text ? 'kept' : 'verdict', open: open === text, a, retry: a.failed && (ready || down) };
     if (e.checking) return { kind: 'checking' };
     if (e.good) return { kind: 'good' };
+    // Its old verdict asks nothing of anybody, even when redoing it failed.
+    if (a.verdict === 'works') return { kind: '' };
     // Nothing is checked unasked then, so every rule still to be judged offers it.
     if (down) return { kind: a.failed || (!a.verdict && (a.due || e.wanted)) ? 'failed' : '', a };
     if (!ready) return { kind: e.wanted || a.failed || !a.verdict ? 'noai' : '' };
@@ -196,7 +198,7 @@ export function advice(list) {
     }
     paintAll();
     if (entries.get(text) !== e) return;
-    if (e.a.failed) say(ready || down ? failure(e.a) : NO_AI);
+    if (e.a.failed) { if (v !== 'works') say(ready || down ? failure(e.a) : NO_AI); }
     else if (TONE[v] && !e.a.kept) say(`${LABEL[v]}. ${e.a.reason}`);
     else if (e.good) say(GOOD);
   }

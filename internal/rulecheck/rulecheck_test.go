@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/db"
@@ -405,7 +406,7 @@ func TestPruneKeepsCurrentRulesAndTheirSuggestions(t *testing.T) {
 
 func TestJudgeSendsTheRuleAndItsListAsContent(t *testing.T) {
 	p := &provider{answer: Judgement{Verdict: Works}}
-	if _, err := Judge(context.Background(), p.client(t), "m", Filing, []string{"first rule", "second rule"}, 1); err != nil {
+	if _, err := Judge(context.Background(), p.client(t), "m", attributes.Ready(), Filing, []string{"first rule", "second rule"}, 1); err != nil {
 		t.Fatal(err)
 	}
 	var req struct {
@@ -442,7 +443,7 @@ func TestJudgeOffersOnlyWhatASaveWouldTake(t *testing.T) {
 		"a rule that works needs no other": {Filing, Works, "Another", ""},
 	} {
 		p := &provider{answer: Judgement{Verdict: tc.verdict, Reason: "Why.", Rewrite: tc.rewrite, Note: "Note."}}
-		j, err := Judge(context.Background(), p.client(t), "m", tc.list, []string{"the rule"}, 0)
+		j, err := Judge(context.Background(), p.client(t), "m", nil, tc.list, []string{"the rule"}, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -455,7 +456,7 @@ func TestJudgeOffersOnlyWhatASaveWouldTake(t *testing.T) {
 func TestJudgeBoundsAndRefusesAnswers(t *testing.T) {
 	p := &provider{answer: Judgement{Verdict: Improve, Reason: "One\u202e\n" + strings.Repeat("word ", 200)}}
 	c := p.client(t)
-	j, err := Judge(context.Background(), c, "m", Filing, reminder, 0)
+	j, err := Judge(context.Background(), c, "m", nil, Filing, reminder, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +468,7 @@ func TestJudgeBoundsAndRefusesAnswers(t *testing.T) {
 		"no reason":          {Verdict: Broken, Reason: " \n "},
 	} {
 		p.answer = answer
-		if _, err := Judge(context.Background(), c, "m", Filing, reminder, 0); err == nil {
+		if _, err := Judge(context.Background(), c, "m", nil, Filing, reminder, 0); err == nil {
 			t.Errorf("%s was taken", name)
 		}
 	}
@@ -481,13 +482,18 @@ func TestAbilitiesFollowWhatFilingCanDo(t *testing.T) {
 		Taxonomy:   classify.Taxonomy{People: []classify.Name{{Name: "Alex Example", Uses: 1}}},
 		Candidates: []collections.Candidate{{RuleID: 1, Text: "bills"}},
 	})
+	all := attributes.Ready()
+	for i := range all {
+		all[i].Enabled = true
+	}
 	texts := []string{
-		system(Filing),
-		system(Collection),
-		instructions, rules, document, string(classify.Schema),
+		system(Filing, all),
+		system(Collection, all),
+		system(Attribute, all),
+		instructions, rules, document, string(classify.Schema), string(classify.Form(all)),
 	}
 	got := fmt.Sprintf("%d %x", Abilities, sha256.Sum256([]byte(strings.Join(texts, "\x00"))))
-	const pinned = "1 569540913b13fd663bae77a52382723f9e8c2b7a19d8719989266d37c4d4f067"
+	const pinned = "2 aab61c2ed76fa98cd88d2c8ce977f027ce6440f7195bac0a10622ed029c47119"
 	if got != pinned {
 		t.Errorf("raise Abilities if what filing can do changed, then pin %q", got)
 	}

@@ -16,6 +16,9 @@ async function fakeRules(page, rules) {
   return saved;
 }
 
+// The buttons of the values' table; the page's own menu is named alike.
+const rowActions = (page) => page.locator('.tax').getByRole('button', { name: /^Actions for / });
+
 async function open(page, name, heading) {
   await page.goto(`/#/settings/${name}`);
   await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
@@ -156,8 +159,8 @@ test('on a phone each collection says who sees it', async ({ page }) => {
 test('merging shows three of the titles and counts the rest', async ({ page }) => {
   const samples = ['One', 'Two', 'Three', 'Four', 'Five'];
   await page.route('**/api/taxonomy/*/*/impact', (route) => route.fulfill({ json: { id: 1, name: 'x', documents: 15, in_trash: 2, samples } }));
-  await open(page, 'taxonomy', 'Tags, types and senders');
-  await page.getByRole('button', { name: /^Actions for / }).first().click();
+  await open(page, 'attributes/sender', 'Sender');
+  await rowActions(page).first().click();
   await page.getByRole('menuitem', { name: 'Merge into…' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('listitem')).toHaveText(['One', 'Two', 'Three']);
@@ -248,8 +251,8 @@ test('a change put back leaves nothing to save', async ({ page }) => {
 
 test('a delete says how many of the documents are in Trash', async ({ page }) => {
   await page.route('**/api/taxonomy/*/*/impact', (route) => route.fulfill({ json: { id: 1, name: 'x', documents: 9, in_trash: 3, samples: [] } }));
-  await open(page, 'taxonomy', 'Tags, types and senders');
-  await page.getByRole('button', { name: /^Actions for / }).first().click();
+  await open(page, 'attributes/sender', 'Sender');
+  await rowActions(page).first().click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('12 documents, 3 of them in Trash, will lose this sender');
@@ -257,10 +260,10 @@ test('a delete says how many of the documents are in Trash', async ({ page }) =>
 });
 
 test('finding a value does not need its accents', async ({ page }) => {
-  const values = ['Müller', 'Crèche', 'Søren', 'Robin’s Bakery', 'Acme'].map((name, i) => ({ id: i + 1, name, count: 1 }));
+  const values = ['Müller', 'Crèche', 'Søren', 'Robin’s Bakery', 'Acme', 'Energy', 'Farm', 'Garage', 'Hall'].map((name, i) => ({ id: i + 1, name, count: 1 }));
   await page.route('**/api/taxonomy/sender', (route) => route.fulfill({ json: { kind: 'sender', values } }));
   await page.route('**/api/taxonomy/*/*/impact', (route) => route.fulfill({ json: { id: 4, name: 'Acme', documents: 1, samples: [] } }));
-  await open(page, 'taxonomy', 'Tags, types and senders');
+  await open(page, 'attributes/sender', 'Sender');
   const find = page.getByRole('searchbox', { name: 'Find', exact: true });
   await find.fill('creche');
   await expect(page.getByRole('cell', { name: 'Crèche', exact: true })).toBeVisible();
@@ -283,7 +286,7 @@ test('Enter in the merge picker takes the only name left and sends nothing', asy
   await page.route('**/api/taxonomy/*/*/impact', (route) => route.fulfill({ json: { id: 1, name: 'Acme', documents: 1, samples: [] } }));
   let sent = false;
   await page.route('**/api/taxonomy/*/*/merge', (route) => { sent = true; return route.fulfill({ json: values[1] }); });
-  await open(page, 'taxonomy', 'Tags, types and senders');
+  await open(page, 'attributes/sender', 'Sender');
   await page.getByRole('button', { name: 'Actions for Acme' }).click();
   await page.getByRole('menuitem', { name: 'Merge into…' }).click();
   const dialog = page.getByRole('dialog');
@@ -324,8 +327,8 @@ test('delete and merge wait until what they will do is shown, and merge picks no
   let answer;
   const held = new Promise((resolve) => { answer = resolve; });
   await page.route('**/api/taxonomy/*/*/impact', async (route) => { await held; await route.continue(); });
-  await open(page, 'taxonomy', 'Tags, types and senders');
-  const actions = page.getByRole('button', { name: /^Actions for/ });
+  await open(page, 'attributes/sender', 'Sender');
+  const actions = rowActions(page);
   const dialog = page.getByRole('dialog');
 
   await actions.first().click();
@@ -356,17 +359,15 @@ test('delete and merge wait until what they will do is shown, and merge picks no
   await expect(dialog.getByRole('radio', { checked: true })).toHaveCount(0);
 });
 
-test('a tab that fails to load says so and can be tried again', async ({ page, expectError }) => {
+test('a list that fails to load says so and can be tried again', async ({ page, expectError }) => {
   let broken = true;
   await page.route('**/api/taxonomy/tag', (route) => (broken ? route.fulfill({ status: 500, json: { error: 'the database is busy' } }) : route.continue()));
   expectError(500, '/api/taxonomy/tag');
-  await open(page, 'taxonomy', 'Tags, types and senders');
-  await page.getByRole('tab', { name: 'Tags' }).click();
+  await open(page, 'attributes/tag', 'Tags');
   await expect(page.getByText('the database is busy')).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Tags' })).toHaveAttribute('aria-selected', 'true');
   broken = false;
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByRole('button', { name: /^Actions for/ }).first()).toBeVisible();
+  await expect(rowActions(page).first()).toBeVisible();
 });
 
 async function seeingOnlySome(page) {
@@ -389,10 +390,10 @@ test('someone who does not see every collection gets the collections and rules r
 
 test('someone who does not see every collection can rename a tag or sender but not merge or delete it', async ({ page }) => {
   await seeingOnlySome(page);
-  await open(page, 'taxonomy', 'Tags, types and senders');
+  await open(page, 'attributes/sender', 'Sender');
   await expect(page.getByText('There may be files you cannot see')).toBeVisible();
   await expect(page.getByRole('cell', { name: /you can see$/ }).first()).toBeVisible();
-  await page.getByRole('button', { name: /^Actions for/ }).first().click();
+  await rowActions(page).first().click();
   await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
   await expect(page.getByRole('menuitem')).toHaveCount(1);
 });
@@ -456,17 +457,6 @@ test('rules refused after the page was left say that the collections were saved'
   await expect(page.locator('.toasts .msg')).toHaveText('Partly saved: Collections. The collections were saved, the rules were not: No room left');
 });
 
-test('the pressed tab is marked before its names arrive', async ({ page }) => {
-  let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  await page.route('**/api/taxonomy/tag', async (route) => { await gate; await route.continue(); });
-  await open(page, 'taxonomy', 'Tags, types and senders');
-  await page.getByRole('tab', { name: 'Tags' }).click();
-  await expect(page.getByRole('tab', { name: 'Tags' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tab', { name: /^Senders/ })).toHaveAttribute('aria-selected', 'false');
-  release();
-});
-
 test('collections that got no answer leave the rules typed, and say they were not sent', async ({ page, expectError }) => {
   await page.clock.install();
   await page.addInitScript(() => {
@@ -487,9 +477,9 @@ test('collections that got no answer leave the rules typed, and say they were no
   await expect(page.locator('.savebar')).toContainText(/the rules were not sent/i);
 });
 
-// Five senders made up, with what the page sends about several at once.
+// Nine senders made up, with what the page sends about several at once.
 async function severalSenders(page) {
-  let values = ['Acme', 'Acme Ltd', 'Borough', 'Council', 'Dentist'].map((name, i) => ({ id: i + 1, name, count: 1 }));
+  let values = ['Acme', 'Acme Ltd', 'Borough', 'Council', 'Dentist', 'Energy', 'Farm', 'Garage', 'Hall'].map((name, i) => ({ id: i + 1, name, count: 1 }));
   const sent = [];
   await page.route('**/api/taxonomy/sender', (route) => route.fulfill({ json: { kind: 'sender', values } }));
   await page.route(/\/api\/taxonomy\/sender\/(impact|merge|delete)$/, (route) => {
@@ -500,7 +490,7 @@ async function severalSenders(page) {
     values = values.filter((v) => !body.ids.includes(v.id));
     return op === 'merge' ? route.fulfill({ json: values[0] }) : route.fulfill({ status: 204 });
   });
-  await open(page, 'taxonomy', 'Tags, types and senders');
+  await open(page, 'attributes/sender', 'Sender');
   return sent;
 }
 
@@ -523,7 +513,7 @@ test('all the senders found are selected and deleted at once, and no others', as
   await expect(dialog).toHaveCount(0);
   await expect(bar).toHaveCount(0);
   await expect(page.getByRole('cell', { name: 'Nothing matches.' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: /^Senders/ })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Actions for Sender' })).toBeFocused();
   expect(sent).toEqual([['delete', { ids: [1, 2] }]]);
 });
 
@@ -547,20 +537,17 @@ test('several senders are merged into one of those selected', async ({ page }) =
   expect(sent).toEqual([['merge', { ids: [1, 3], into_id: 2 }]]);
 });
 
-test('a selection ends with its tab and its page', async ({ page }) => {
+test('a selection ends with its page', async ({ page }) => {
   await severalSenders(page);
   const bar = page.getByRole('region', { name: 'Selection' });
   const first = page.getByRole('checkbox', { name: 'Select Acme', exact: true });
-  await first.click();
-  await page.getByRole('tab', { name: /^Tags/ }).click();
-  await expect(bar).toHaveCount(0);
-  await page.getByRole('tab', { name: /^Senders/ }).click();
-  await expect(first).not.toBeChecked();
   await first.click();
   await expect(bar).toBeVisible();
   await page.goto('/#/settings/rules');
   await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toBeVisible();
   await expect(bar).toHaveCount(0);
+  await open(page, 'attributes/sender', 'Sender');
+  await expect(first).not.toBeChecked();
 });
 
 test.describe("the AI's advice on collection rules", () => {

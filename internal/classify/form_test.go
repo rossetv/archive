@@ -401,6 +401,45 @@ func TestSettleEmptiesWhatIsNotToBeAskedOrDoesNotApply(t *testing.T) {
 	}
 }
 
+func TestADoubtOfSeveralNamesNotAskedAboutTakesAwayOnlyTheNamesItGives(t *testing.T) {
+	set := household()
+	for _, key := range []string{"person", "tag", "a14"} {
+		set = change(set, key, func(a *attributes.Attribute) { a.Ask = false })
+	}
+	names := []string{"Sam's", "Robin", "Alex"}
+	for name, c := range map[string]struct {
+		others, want []string
+	}{
+		"one of them": {[]string{"robin"}, []string{"Sam's", "Alex"}},
+		"none":        {[]string{"Globex Water"}, names},
+		"all":         {[]string{"Sam\u2019s", "Robin", "Alex"}, nil},
+	} {
+		others := []any{}
+		for _, o := range c.others {
+			others = append(others, map[string]any{"value": o, "printed": ""})
+		}
+		var doubts []any
+		for _, f := range []string{"person", "tag", "a14"} {
+			doubts = append(doubts, map[string]any{"field": f, "why": "w", "printed": "", "others": others})
+		}
+		r := filed(t, Input{Attributes: set}, "x", map[string]any{"people": names, "tags": names, "a14": names, "doubts": doubts})
+		asks := r.Settle(func(string) bool { return true })
+		for key, got := range map[string][]string{"person": r.People, "tag": r.Tags, "a14": r.Values["a14"].Names} {
+			if !slices.Equal(got, c.want) {
+				t.Errorf("%s, %s: %v", name, key, got)
+			}
+		}
+		_, held := r.Values["a14"]
+		var fields Field
+		if c.want != nil {
+			fields = FieldPerson | FieldTags
+		}
+		if asks || len(r.Doubts) != 0 || r.Fields != fields || held != (c.want != nil) {
+			t.Errorf("%s: asks %v, fields %v, %+v", name, asks, r.Fields, r)
+		}
+	}
+}
+
 func TestWhatAPersonSetIsNeitherFilledNorDoubted(t *testing.T) {
 	r := filed(t, Input{SetByPerson: FieldSender, ByHand: []string{"about"}}, "x", map[string]any{
 		"sender": "Acme Energy", "about": "Flat",

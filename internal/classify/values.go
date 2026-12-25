@@ -294,7 +294,7 @@ func (r *Result) Settle(applies func(key string) bool) bool {
 				continue
 			}
 			if !a.Ask {
-				r.drop(a)
+				r.leaveEmpty(a, d)
 				continue
 			}
 		}
@@ -303,6 +303,36 @@ func (r *Result) Settle(applies func(key string) bool) bool {
 	r.Doubts = kept
 	r.NeedsLook = len(kept) > 0 || r.unsure
 	return r.NeedsLook
+}
+
+// leaveEmpty takes away what d doubts of a. Of several names that is only
+// those d gives: the rest the model was sure of.
+func (r *Result) leaveEmpty(a attributes.Attribute, d Doubt) {
+	if a.Kind != attributes.Several {
+		r.drop(a)
+		return
+	}
+	doubted := func(name string) bool {
+		same := func(s string) bool { return db.SameName(db.Straight(s), db.Straight(name)) }
+		return same(d.Value) || slices.ContainsFunc(d.Others, func(o Alternative) bool { return same(o.Value) })
+	}
+	var left []string
+	switch a.Builtin {
+	case "person":
+		r.People = slices.DeleteFunc(r.People, doubted)
+		left = r.People
+	case "tag":
+		r.Tags = slices.DeleteFunc(r.Tags, doubted)
+		left = r.Tags
+	default:
+		if v, ok := r.Values[a.Key]; ok {
+			v.Names = slices.DeleteFunc(v.Names, doubted)
+			r.Values[a.Key], left = v, v.Names
+		}
+	}
+	if len(left) == 0 {
+		r.drop(a)
+	}
 }
 
 func (r *Result) drop(a attributes.Attribute) {

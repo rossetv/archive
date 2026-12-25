@@ -62,9 +62,14 @@ func FacetSQL(p authz.Principal, f Filter, facet Facet, extra ...Clause) (string
 	case FacetYear:
 		return "SELECT CAST(" + value + " AS INTEGER) AS fid, " + value + " AS fname, COUNT(*) AS n" + count + " ORDER BY fid DESC", args, nil
 	}
-	sql := "SELECT x.id AS fid, x.name AS fname, g.n AS n FROM (SELECT " + value + " AS v, COUNT(*) AS n" + count +
+	return namedCounts(names, value, count), args, nil
+}
+
+// namedCounts counts the rows of count, a FROM clause grouped by value, and
+// names each value from names.
+func namedCounts(names, value, count string) string {
+	return "SELECT x.id AS fid, x.name AS fname, g.n AS n FROM (SELECT " + value + " AS v, COUNT(*) AS n" + count +
 		") g JOIN " + names + " x ON x.id = g.v ORDER BY n DESC, fname COLLATE " + db.Natural + ", fid"
-	return sql, args, nil
 }
 
 // DateRangeSQL returns a query of one row, the earliest and latest day of the

@@ -48,6 +48,7 @@ type Filter struct {
 	From, To                                  string // YYYY-MM-DD
 	NoDate                                    bool   // only documents with no date of their own
 	Senders, Types, Tags, People, Collections []int64
+	Attributes                                []AttributeFilter // read by ParseWith
 	Statuses                                  []string
 	AddedWeek                                 bool // only documents added in the last seven days
 	Which                                     authz.Which
@@ -130,7 +131,7 @@ func Parse(v url.Values) (Filter, error) {
 		return f, fmt.Errorf("bad added %q", v.Get("added"))
 	}
 	if f.From != "" && f.To != "" && f.From > f.To {
-		return f, errors.New("from is after to")
+		return f, errFromAfterTo
 	}
 	return f, nil
 }
@@ -200,6 +201,10 @@ func where(p authz.Principal, f Filter, alias string, skip Facet, extra []Clause
 		for _, t := range f.Tags {
 			and("EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = "+alias+".id AND dt.tag_id = ?)", t)
 		}
+	}
+	for _, c := range f.Attributes {
+		cond, a := c.condition(alias)
+		and(cond, a...)
 	}
 	if skip != FacetStatus && len(f.Statuses) > 0 {
 		a := make([]any, len(f.Statuses))

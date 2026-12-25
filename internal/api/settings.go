@@ -413,8 +413,9 @@ type MailSettingsRequest struct {
 	Version string `json:"version,omitempty"`
 }
 
-// TaxonomyResponse answers GET /api/taxonomy/{kind} (kind sender, type, tag
-// or person; perm manage_settings), values by use, most used first.
+// TaxonomyResponse answers GET /api/taxonomy/{kind} (kind sender, type, tag,
+// person or an attribute's key; perm manage_settings), values by use, most used
+// first.
 type TaxonomyResponse struct {
 	Kind   string  `json:"kind"`
 	Values []Value `json:"values"`
@@ -432,9 +433,18 @@ type ImpactResponse struct {
 }
 
 // RenameRequest is the body of POST /api/taxonomy/{kind}/{id}/rename. It
-// answers Value; a name that exists is a 409 telling to merge instead.
+// answers Value; a name that exists is a 409 telling to merge instead. It is
+// also the body of POST and DELETE /api/taxonomy/{kind}/{id}/names (the other
+// names of a value) and of POST .../own-name, where "" goes back to the
+// sender's name.
 type RenameRequest struct {
 	Name string `json:"name"`
+}
+
+// ValueIDRequest is the body of POST and DELETE
+// /api/taxonomy/{kind}/{id}/ids, which adds or removes an account's ID.
+type ValueIDRequest struct {
+	ID string `json:"id"`
 }
 
 // MergeRequest is the body of POST /api/taxonomy/{kind}/{id}/merge: the value

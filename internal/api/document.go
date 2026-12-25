@@ -38,6 +38,10 @@ type DocumentResponse struct {
 	TextCut bool           `json:"text_cut,omitempty"` // more text than is kept; the rest is not searchable
 	Actions []string       `json:"actions"`
 	History []HistoryEntry `json:"history"`
+	// Attributes holds the values of the added attributes. SeeAll counts, by
+	// key, the documents that share a value of one name or an account.
+	Attributes []AttributeValue `json:"attributes,omitempty"`
+	SeeAll     map[string]int   `json:"see_all,omitempty"`
 }
 
 // TextResponse answers GET /api/documents/{id}/text?page&q (perm view).
@@ -90,6 +94,8 @@ type PatchRequest struct {
 	Note         *string   `json:"note,omitempty"`
 	AddTags      []SetRef  `json:"add_tags,omitempty"`
 	RemoveTags   []int64   `json:"remove_tags,omitempty"`
+	// Attributes changes added attributes, by key.
+	Attributes map[string]AttributeChange `json:"attributes,omitempty"`
 	// Confirm also settles a document that needs a look, when the change leaves
 	// nothing else to ask; all of it is saved or none.
 	Confirm bool `json:"confirm,omitempty"`
@@ -109,6 +115,8 @@ type Seen struct {
 	Type       *string   `json:"type,omitempty"`
 	People     *[]string `json:"people,omitempty"`
 	Collection *int64    `json:"collection,omitempty"`
+	// Attributes holds, by key, the text that was shown.
+	Attributes map[string]string `json:"attributes,omitempty"`
 }
 
 // RerunRequest is the body of POST /api/documents/{id}/rerun (perm edit).

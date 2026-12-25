@@ -2,14 +2,16 @@ package api
 
 // BulkRequest is the body of POST /api/bulk (web cap 500 ids). Op is one of
 // add_tag, remove_tag, add_people, remove_people, set_type, set_sender (Value),
-// set_collection (Value.ID), rerun (What "text" or "classify"), trash. Needs
-// the perm of the operation (edit, or trash); ids outside the caller's scope
-// are skipped and not counted.
+// set_collection (Value.ID), rerun (What "text" or "classify"), trash,
+// set_value, add_value, remove_value (Value, on the attribute whose key is
+// Attribute). Needs the perm of the operation (edit, or trash); ids outside the
+// caller's scope are skipped and not counted.
 type BulkRequest struct {
-	IDs   []int64 `json:"ids"`
-	Op    string  `json:"op"`
-	Value *SetRef `json:"value,omitempty"`
-	What  string  `json:"what,omitempty"`
+	IDs       []int64 `json:"ids"`
+	Op        string  `json:"op"`
+	Value     *SetRef `json:"value,omitempty"`
+	What      string  `json:"what,omitempty"`
+	Attribute string  `json:"attribute,omitempty"`
 }
 
 // BulkResponse answers POST /api/bulk and POST /api/bulk/{batch}/undo (perm

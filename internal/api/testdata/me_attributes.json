@@ -1,0 +1,14 @@
+{
+  "user": {"id": 1, "name": "Alex", "email": "alex@example.com", "initials": "A", "groups": ["Admins"]},
+  "perms": ["view", "edit"],
+  "all_collections": true,
+  "collections": [{"id": 1, "name": "Household"}, {"id": 4, "name": "Robin"}],
+  "mode": "own",
+  "warnings": [],
+  "activity_count": 0,
+  "attributes": [
+    {"key": "sender", "builtin": "sender", "name": "Sender", "kind": "one", "line": "Who it is from, such as Acme Energy", "ask": true, "everywhere": true, "collections": [], "on_rows": false},
+    {"key": "a12", "name": "Team", "kind": "one", "line": "The team it is about", "ask": false, "everywhere": false, "collections": [4], "on_rows": false},
+    {"key": "a7", "builtin": "amount", "name": "Amount", "kind": "amount", "line": "What it comes to", "ask": false, "everywhere": true, "collections": [], "on_rows": true}
+  ]
+}

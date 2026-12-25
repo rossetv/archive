@@ -30,11 +30,17 @@ type SetRef struct {
 	Name string `json:"name,omitempty"`
 }
 
-// Value is a taxonomy value with the number of documents that use it.
+// Value is a taxonomy value with the number of documents that use it. Also
+// holds the other names it is written as. For an account, IDs are its IDs, Of
+// is the sender it is from and Own the name typed over the sender's.
 type Value struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	Count int    `json:"count"`
+	ID    int64    `json:"id"`
+	Name  string   `json:"name"`
+	Count int      `json:"count"`
+	Also  []string `json:"also,omitempty"`
+	IDs   []string `json:"ids,omitempty"`
+	Of    string   `json:"of,omitempty"`
+	Own   string   `json:"own,omitempty"`
 }
 
 // TestResult is the answer to a "test this connection" call.

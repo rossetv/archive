@@ -51,6 +51,8 @@ type DocumentRow struct {
 	Match     *Match `json:"match,omitempty"`
 	// URL is the document's web address, set only in answers to Claude.
 	URL string `json:"url,omitempty"`
+	// Own is the value of the one attribute that shows on rows.
+	Own *AttributeValue `json:"own,omitempty"`
 }
 
 // DocumentsResponse answers GET /api/documents (perm view; scoped to the
@@ -59,7 +61,9 @@ type DocumentRow struct {
 // type[], tag[], person[], collection[] (ids), status[] (ready, processing,
 // needs), sort (best, newest, oldest, added, title; best only with q and the
 // default then), cursor (the previous NextCursor), limit. Rows with q carry a
-// Match. NextCursor is empty on the last page.
+// Match. NextCursor is empty on the last page. An added attribute filters by
+// its key: a7=12 (repeatable) for a value's id, a9.from and a9.to for a date or
+// an amount.
 type DocumentsResponse struct {
 	Documents  []DocumentRow `json:"documents"`
 	Total      int           `json:"total"`
@@ -100,6 +104,8 @@ type FacetsResponse struct {
 	AddedWeek int    `json:"added_week"`
 	FirstDate string `json:"first_date,omitempty"`
 	LastDate  string `json:"last_date,omitempty"`
+	// Attributes are the filters of the added attributes.
+	Attributes []AttributeFacet `json:"attributes,omitempty"`
 }
 
 // ArrivalsResponse answers GET /api/arrivals (perm view): documents still
@@ -134,7 +140,7 @@ type UploadResponse struct {
 }
 
 // ValuesResponse answers GET /api/values/{kind}?q (perm view), kind being
-// sender, type, tag, person or collection: the values the caller can see
+// sender, type, tag, person, collection or an attribute's key: the values the caller can see
 // whose name contains q, with counts of visible documents.
 type ValuesResponse struct {
 	Kind   string  `json:"kind"`

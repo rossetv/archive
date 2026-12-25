@@ -1,0 +1,14 @@
+{
+  "attributes": {
+    "a10": {"ref": {"name": "Boiler"}},
+    "a12": {"add": [{"id": 4}], "remove": [5]},
+    "a13": {"refs": []},
+    "a11": {"text": "AE-20417"},
+    "a8": {"date": ""},
+    "a7": {"amount": {"figure": "132.08", "currency": "GBP"}},
+    "a6": {"id": "1234 5678"},
+    "a14": {"ids": ["1234 5678", "AE-20417"]},
+    "a9": {"clear": true}
+  },
+  "seen": {"attributes": {"a10": "Car", "a11": ""}}
+}

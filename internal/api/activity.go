@@ -59,6 +59,42 @@ type ActivityResponse struct {
 	Recent   []DocumentRow `json:"recent"`
 	Held     []HeldMail    `json:"held"`
 	Warnings []HealthPart  `json:"warnings"`
+	// People is one page, chosen by ?people=, of what people changed in
+	// Settings; absent when there is nothing.
+	People *ChangeList `json:"people,omitempty"`
+}
+
+// ChangeList is a page of changes, newest first; More means there are older ones.
+type ChangeList struct {
+	Rows []ChangeRow `json:"rows"`
+	More bool        `json:"more,omitempty"`
+}
+
+// ChangeRow is one change. Undo is the address that takes it back, empty where
+// the reader is offered none. Replaced means later changes stand over all of
+// it.
+type ChangeRow struct {
+	ID        string `json:"id"`
+	At        string `json:"at"`
+	What      string `json:"what"`
+	Documents int    `json:"documents"`
+	Who       string `json:"who,omitempty"`
+	Undone    bool   `json:"undone,omitempty"`
+	Undo      string `json:"undo,omitempty"`
+	Replaced  bool   `json:"replaced,omitempty"`
+}
+
+// UndoRequest is the body of POST /api/changes/{batch}/undo (perm
+// manage_settings). Confirm accepts what the undo takes with it.
+type UndoRequest struct {
+	Confirm bool `json:"confirm,omitempty"`
+}
+
+// UndoRefusal is its 409 body when Confirm is needed: the undo is of an
+// attribute that was added and has since got values.
+type UndoRefusal struct {
+	Error  string          `json:"error"`
+	Impact AttributeImpact `json:"impact"`
 }
 
 // AcceptHeldRequest is the body of POST /api/held/{id}/accept (perm

@@ -193,12 +193,19 @@ func laterFirst(c taxonomy.Change) string {
 }
 
 func changeWords(c taxonomy.Change) string {
-	what := fmt.Sprintf("the merge of %s into %s", shown(c.OldName), shown(c.NewName))
+	// Only an account is without a name here: one the person may not know.
+	named := func(name, otherwise string) string {
+		if name == "" {
+			return otherwise
+		}
+		return shown(name)
+	}
+	old := named(c.OldName, "an account")
 	switch c.Action {
 	case taxonomy.ActionRename:
-		what = fmt.Sprintf("the rename of %s to %s", shown(c.OldName), shown(c.NewName))
+		return fmt.Sprintf("the rename of %s to %s", old, named(c.NewName, "another name"))
 	case taxonomy.ActionDelete:
-		what = "the deleting of " + shown(c.OldName)
+		return "the deleting of " + old
 	}
-	return what
+	return fmt.Sprintf("the merge of %s into %s", old, named(c.NewName, "another"))
 }

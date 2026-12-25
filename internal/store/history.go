@@ -841,9 +841,11 @@ func rewriteRefs(ctx context.Context, tx *sql.Tx, side, field, key, batch string
 }
 
 // again finds a value by its stored id when that id still carries the recorded
-// name, else by the recorded name as an edit would: a reused id must not point
-// at some other value. A value a list change took off comes back spelt exactly,
-// not as a look-alike.
+// name, else by the recorded name: a reused id must not point at some other
+// value. A value a list change took off comes back spelt exactly, not as a
+// look-alike. A value's other names are not looked at: renames and merges are
+// followed by what they noted on the entry, and another name would lead where
+// none of them did, or back to the value being undone.
 func (e *editor) again(a attributes.Attribute, t nameRef) (nameRef, error) {
 	r, err := e.refFor(a.Source().Values, sql.NullInt64{Int64: t.ID, Valid: true})
 	if err == nil && r.Name == t.Name {
@@ -855,7 +857,15 @@ func (e *editor) again(a attributes.Attribute, t nameRef) (nameRef, error) {
 	if t.ByList {
 		return e.sameOrNew(a, t.Name)
 	}
-	return e.upsert(a, t.Name)
+	table := a.Source().Values
+	id, err := db.Named(e.ctx, e.tx, table, t.Name, 0)
+	if errors.Is(err, sql.ErrNoRows) {
+		return e.sameOrNew(a, t.Name)
+	}
+	if err != nil {
+		return nameRef{}, err
+	}
+	return e.refFor(table, sql.NullInt64{Int64: id, Valid: true})
 }
 
 // sameOrNew finds the value spelt so, capitals aside, or makes it.

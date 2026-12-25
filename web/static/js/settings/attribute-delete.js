@@ -1,0 +1,76 @@
+// Deleting an attribute, which first shows what its documents lose.
+import { h } from '../dom.js';
+import { api, busy } from '../api.js';
+import { dialog, submitter, notice } from './ui.js';
+
+const count = (n) => n.toLocaleString('en-GB');
+const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
+
+// attribute is {key, builtin, name, on}. after('deleted' | 'off') draws what follows.
+export function deleteAttribute(ctx, attribute, after) {
+  const { key, name } = attribute;
+  const path = `/api/attributes/${key}`;
+  const seesTrash = ctx.can('view') && ['trash', 'restore', 'empty_trash'].some((p) => ctx.can(p));
+  // Those in Trash lose it too.
+  const affected = (i) => {
+    if (!seesTrash) return i.documents ? `${docs(i.documents)}, and any in the Trash,` : 'Any in the Trash';
+    if (!i.in_trash) return docs(i.documents);
+    return i.documents ? `${docs(i.documents + i.in_trash)}, ${count(i.in_trash)} of them in Trash,` : `${docs(i.in_trash)} in Trash`;
+  };
+
+  dialog(ctx, { title: `Delete “${name}”?`, desc: 'It is cleared from its documents, which keep everything else.' }, (close) => {
+    const done = async (what, text) => {
+      close();
+      ctx.toast(text, { kind: 'ok' });
+      // What is on has changed; a failure here says nothing of what was just done.
+      await ctx.refreshMe().catch(() => {});
+      await after(what);
+      return true;
+    };
+    const { note, btn } = submitter('Delete', async () => {
+      await api.del(`${path}?confirm=1`);
+      return done('deleted', `${name} deleted. You can undo this in Activity.`);
+    }, { danger: true });
+    btn.disabled = true;
+    const impact = h('div', { class: 'impact', role: 'status' }, h('span', { class: 'spinner' }));
+    const hint = h('p', { class: 'hint' }, 'You can undo this in Activity for 30 days.');
+    const off = h('button', {
+      type: 'button', class: 'adv-retry', onclick: () => busy(off, async () => {
+        note.replaceChildren();
+        try {
+          await api.patch(path, { on: false });
+        } catch (e) {
+          note.append(notice(e.message));
+          return;
+        }
+        await done('off', `${name} is off. Its values are kept, and come back when you turn it on.`);
+      }),
+    }, 'turn it off instead');
+
+    const paint = (i, hasAccounts) => {
+      const total = i.documents + (i.in_trash || 0);
+      const shown = i.samples.slice(0, 3);
+      const some = total > 0 || !seesTrash;
+      const one = seesTrash ? total === 1 : !i.documents;
+      const noun = attribute.kind === 'id' ? 'account' : attribute.builtin === 'sender' ? 'sender' : 'name';
+      impact.replaceChildren(...[
+        h('p', null, some ? `${affected(i)} will lose ${one ? 'its' : 'their'} ${name.toLowerCase()}.` : 'No document has it filled in.'),
+        shown.length > 0 && h('ul', { class: 'samples' }, shown.map((t) => h('li', null, t))),
+        shown.length > 0 && total > shown.length && h('p', { class: 'fn t3' }, `and ${count(total - shown.length)} more`),
+        i.values > 0 && h('p', null, i.values === 1 ? `Its 1 ${noun} goes too, with its other names.` : `Its ${count(i.values)} ${noun}s go too, with their other names.`),
+        hasAccounts && h('p', null, 'Accounts named after their sender will show only their ID.'),
+      ].filter(Boolean));
+      if (attribute.on !== false && total > 0) hint.append(' To stop filling it in and keep what is there, ', off, '.');
+      btn.disabled = false;
+    };
+
+    Promise.all([
+      api.get(`${path}/impact`),
+      attribute.builtin === 'sender' ? api.get('/api/attributes').then((r) => r.attributes.some((a) => a.builtin === 'account')) : false,
+    ]).then(([i, hasAccounts]) => paint(i, hasAccounts)).catch((e) => {
+      impact.replaceChildren(notice(`Couldn’t see what would be lost, so nothing can be deleted. ${e.message}`));
+    });
+
+    return { body: [impact, hint, note], foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn] };
+  });
+}

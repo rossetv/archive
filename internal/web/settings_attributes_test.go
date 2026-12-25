@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/taxonomy"
 )
 
 const trashPerms = authz.Trash | authz.Restore | authz.EmptyTrash
@@ -296,5 +298,53 @@ func TestPlacesSaysWhereAnIDStands(t *testing.T) {
 	got := decodeInto[api.PlacesResponse](t, e.call(e.Alex, "GET", alexDocPath(e.sweepFixture, "/places"), nil))
 	if len(got.Places) != 1 || got.Places[0].Key != "account" || got.Places[0].Page != 1 || got.Places[0].Box.W <= 0 {
 		t.Errorf("places: %+v", got)
+	}
+}
+
+func TestNoChangeListedCountsDocumentsForWhoeverSeesNoTrash(t *testing.T) {
+	e := newAttrEnv(t)
+	ctx := context.Background()
+	key := e.add(t, "Colour", "text")
+	e.write(t, key, "green")
+	bill := e.addDoc(t, e.Alex, e.AlexCol, "Gas bill", "application/pdf", strings.Repeat("e", 64))
+	byHand, byClaude := e.sender(t, e.AlexDoc, "Acme Energy"), e.sender(t, bill, "Umbrella Bank")
+	e.trashDoc(t, e.AlexDoc)
+	e.trashDoc(t, bill)
+	claude := claudeFor(e.Alex, e.AlexCol, e.SamCol)
+	claude.AllCollections = true
+	person := claude
+	person.ViaClaude = false
+	if err := e.D.Taxonomy.Delete(ctx, person, taxonomy.Sender, byHand); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.D.Taxonomy.Delete(ctx, claude, taxonomy.Sender, byClaude); err != nil {
+		t.Fatal(err)
+	}
+	e.ok(t, 204, "DELETE", "/api/attributes/"+key+"?confirm=1", "")
+	act := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil))
+	deleted := slices.IndexFunc(act.People.Rows, func(r api.ChangeRow) bool { return strings.HasPrefix(r.What, "Deleted the attribute") })
+	e.ok(t, 200, "POST", act.People.Rows[deleted].Undo, "")
+
+	counts := func() (out []string) {
+		act := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil))
+		for _, r := range act.People.Rows {
+			if r.Documents != 0 {
+				out = append(out, r.What)
+			}
+		}
+		for _, r := range e.claudeRows(t, e.Alex) {
+			if r.Documents != 0 {
+				out = append(out, r.What)
+			}
+		}
+		return out
+	}
+	// The delete, its undo and a list change by a person, and one by Claude.
+	if got := counts(); len(got) != 4 {
+		t.Fatalf("with the Trash, counted: %q", got)
+	}
+	e.blindToTrash(t)
+	if got := counts(); got != nil {
+		t.Errorf("without the Trash, counted: %q", got)
 	}
 }

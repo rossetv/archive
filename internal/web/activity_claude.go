@@ -272,20 +272,23 @@ func (d *Docs) claudeRows(ctx context.Context, p authz.Principal, set attributes
 		}
 	}
 	rows := []claudeChange{}
+	// The count of a change to a list or an attribute holds documents then in the Trash.
+	seesTrash := attrchange.SeesTrash(p)
+	count := func(n int) int {
+		if !seesTrash {
+			return 0
+		}
+		return n
+	}
 	for _, c := range entries {
 		if l := c.list; l != nil {
-			row := claudeChange{ID: l.Batch, At: settingsTime(c.at), What: listWords(set, *l), Documents: l.Documents, Who: l.Who, Undone: l.Undone}
+			row := claudeChange{ID: l.Batch, At: settingsTime(c.at), What: listWords(set, *l), Documents: count(l.Documents), Who: l.Who, Undone: l.Undone}
 			if !l.Undone && l.Action != taxonomy.ActionUndo {
 				row.Undo = "/api/changes/" + l.Batch + "/undo"
 			}
 			rows = append(rows, row)
 		} else if a := c.attr; a != nil {
-			documents := a.Documents
-			// The count of a delete or merge holds the documents then in the Trash.
-			if (a.Action == "delete" || a.Action == "merge") && !attrchange.SeesTrash(p) {
-				documents = 0
-			}
-			row := claudeChange{ID: a.Batch, At: settingsTime(c.at), What: attributeWords(*a), Documents: documents, Who: a.Who, Undone: a.Undone}
+			row := claudeChange{ID: a.Batch, At: settingsTime(c.at), What: attributeWords(*a), Documents: count(a.Documents), Who: a.Who, Undone: a.Undone}
 			if a.CanUndo {
 				row.Undo = "/api/changes/" + a.Batch + "/undo"
 			}

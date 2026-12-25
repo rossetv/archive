@@ -1,0 +1,25 @@
+/* An attribute's page sits under the list, so its way back shows at every width. */
+.s-back.sub { display: inline-flex !important; }
+@media (width >= 900px) { .s-back.sub { margin-top: calc(-1 * var(--space-12)); } }
+.attr-head { flex-wrap: nowrap; align-items: flex-start; }
+@media (width < 700px) { .attr-head { align-items: flex-end; } }
+.attr-values th:nth-child(2) { width: 100%; }
+.attr-more { border-top: 1px solid var(--colour-line); }
+.attr-more summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); min-height: var(--size-touch); padding: var(--space-10) var(--space-16); font-size: var(--font-size-callout); color: var(--colour-text-secondary); cursor: pointer; list-style: none; }
+.attr-more summary::-webkit-details-marker { display: none; }
+.attr-more summary svg { flex: none; }
+.attr-more[open] summary svg { rotate: 180deg; }
+@media (hover: hover) { .attr-more summary:hover { color: var(--colour-text-primary); } }
+.chips { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.chips[hidden] { display: none; }
+/* What else a value is written as, or an account's IDs. */
+.also { display: flex; align-items: center; gap: var(--space-4); max-width: 100%; margin-top: var(--space-2); font-size: var(--font-size-footnote); line-height: var(--line-height-snug); color: var(--colour-text-tertiary); text-align: left; }
+.also svg { flex: none; }
+@media (hover: hover) { .also:hover { color: var(--colour-text-primary); } }
+@media (pointer: coarse) { .also { min-height: 32px; } }
+.tbl .chips { margin-top: var(--space-6); }
+/* A long name wraps in its chip, or it would push the row's menu off a phone. */
+.tbl .chip { height: auto; min-height: var(--size-control-small); padding-block: var(--space-4); white-space: normal; text-align: left; line-height: var(--line-height-snug); }
+.lost-rule .adv-k { margin-top: 0; }
+.lost-rule .adv-fix { display: flex; align-items: flex-start; gap: var(--space-12); font-size: var(--font-size-callout); line-height: var(--line-height-body); }
+.lost-rule .adv-fix span { flex: 1; min-width: 0; }

@@ -1,9 +1,9 @@
-// Settings: one screen, a page per topic (#/settings/:page). Everything shown is what the API sends;
-// secrets are write-only, so a stored key or password is never displayed.
+// Settings: one screen, a page per topic (#/settings/:page) and one per attribute (#/settings/attributes/:key).
+// Everything shown is what the API sends; secrets are write-only, so a stored key or password is never displayed.
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
-import { waiting as spinner } from './router.js';
+import { replace, waiting as spinner } from './router.js';
 import { addCleanup, failed, reload } from './settings/ui.js';
 import { restorePlace } from './settings/saved.js';
 
@@ -16,7 +16,7 @@ const NAV = [
     ['signin', 'Sign-in', 'key', 'manage_settings'], ['users', 'Users and groups', 'users', 'manage_users'],
     ['collections', 'Collections', 'folder', 'manage_settings'], ['ai', 'AI providers', 'sparkle', 'manage_settings'],
     ['rules', 'Classification rules', 'rules', 'manage_settings'], ['email', 'Email inbox', 'mail', 'manage_settings'],
-    ['taxonomy', 'Tags, types and senders', 'tag', 'manage_settings'], ['claude', 'Claude connector', 'plug', 'manage_settings'],
+    ['attributes', 'Attributes', 'tag', 'manage_settings'], ['claude', 'Claude connector', 'plug', 'manage_settings'],
   ]],
   ['Records', [['log', 'Security log', 'log', 'manage_settings']]],
 ];
@@ -30,7 +30,7 @@ const PAGES = {
   ai: () => import('./settings/ai.js'),
   rules: () => import('./settings/rules.js'),
   email: () => import('./settings/email.js'),
-  taxonomy: () => import('./settings/taxonomy.js'),
+  attributes: () => import('./settings/attributes.js'),
   claude: () => import('./settings/claude.js'),
   log: () => import('./settings/log.js'),
 };
@@ -44,8 +44,10 @@ function markFailing(nav, ctx) {
   }
 }
 
-// The pages with a stylesheet of their own.
-const STYLED = ['overview', 'account', 'signin', 'users', 'ai', 'email', 'taxonomy', 'claude', 'log'];
+// The pages with stylesheets of their own.
+const STYLED = ['overview', 'account', 'signin', 'users', 'ai', 'email', 'attributes', 'claude', 'log'];
+// Attributes is built of the rules' rows and the values' table too.
+const SHEETS = { attributes: ['rules', 'taxonomy', 'attributes', 'attribute'] };
 
 export async function render(root, params, ctx) {
   // A recovery session may fix sign-in and nothing else; a passkey link's session cannot even open the sign-in settings.
@@ -55,6 +57,11 @@ export async function render(root, params, ctx) {
   if (ctx.isAdmin() && !recovering) allowed.add('overview');
   let page = params.page;
   if (!page) page = ctx.isAdmin() && !recovering ? 'overview' : 'account';
+  // Links kept from before the page was renamed.
+  if (page === 'taxonomy') {
+    page = 'attributes';
+    replace('#/settings/attributes');
+  }
   if (!allowed.has(page)) page = 'account';
   // A phone has no room for the list beside the page, so the bare address shows the list alone.
   const listing = !params.page && page === 'account' && allowed.size > 1;
@@ -63,8 +70,10 @@ export async function render(root, params, ctx) {
   // Everything the page needs arrives before anything is drawn, so it never shows unstyled.
   // The router empties the root on every navigation, so this render is out of date once its placeholder is gone.
   const waiting = root.appendChild(h('div'));
-  const load = PAGES[page]().catch((e) => { console.error(e); return null; });
-  const [mod] = await Promise.all([load, loadStyles('settings'), STYLED.includes(page) && loadStyles(`settings/${page}`)]);
+  const key = page === 'attributes' && params.key;
+  const load = (key ? import('./settings/attribute.js') : PAGES[page]()).catch((e) => { console.error(e); return null; });
+  const sheets = STYLED.includes(page) ? SHEETS[page] || [page] : [];
+  const [mod] = await Promise.all([load, loadStyles('settings'), ...sheets.map((s) => loadStyles(`settings/${s}`))]);
   if (!waiting.isConnected) return;
   waiting.remove();
 
@@ -78,7 +87,8 @@ export async function render(root, params, ctx) {
   addCleanup(() => removeEventListener('archive:me', marked));
   const content = h('div', { class: 'spage' });
   root.append(h('div', { class: ['sframe', listing && 'listing'] }, nav, h('div', null,
-    !listing && page !== 'overview' && allowed.size > 1 && h('a', { class: 's-back', href: home }, icon('chevron-left', 's'), 'Settings'),
+    !listing && page !== 'overview' && allowed.size > 1 && h('a', { class: ['s-back', key && 'sub'], href: key ? '#/settings/attributes' : home },
+      icon('chevron-left', 's'), key ? 'Attributes' : 'Settings'),
     content)));
   // The list scrolls by itself on a low screen.
   const here = nav.querySelector('a.on');
@@ -91,7 +101,7 @@ export async function render(root, params, ctx) {
   // Only one over the body counts: the copy held of the page being left has its own.
   const loading = !document.querySelector('body > .wait') && content.parentNode.appendChild(spinner());
   try {
-    await mod[page](content, ctx);
+    await (key ? mod.attribute(content, ctx, key) : mod[page](content, ctx));
   } catch (e) {
     content.replaceChildren(failed(e));
   } finally {

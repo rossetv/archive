@@ -80,6 +80,20 @@ func reachAlias(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, 
 	return ErrNameUnusable
 }
 
+// takeName is dropAlias that leaves a value p may not change its other name, and
+// says whether the name is free for id now.
+func takeName(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, name string, id int64) ([]alias, bool, error) {
+	err := reachAlias(ctx, tx, p, k, name, id)
+	if errors.Is(err, ErrNameUnusable) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	was, err := dropAlias(ctx, tx, k, name)
+	return was, true, err
+}
+
 // restoreAliases gives back the names a change took away. One whose value is
 // gone, or that is a value's name by now, is passed over.
 func restoreAliases(ctx context.Context, tx *sql.Tx, k kindInfo, was []alias, oldID, id int64) error {

@@ -485,13 +485,15 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 			if ex.Dropped, err = dropAlias(ctx, tx, k, name); err != nil {
 				return err
 			}
-			was, err := dropAlias(ctx, tx, k, old)
+			was, free, err := takeName(ctx, tx, p, k, old, id)
 			if err != nil {
 				return err
 			}
 			ex.Dropped = append(ex.Dropped, was...)
-			if err := attributes.AddAlias(ctx, tx, k.Attribute, old, id, batch); err != nil {
-				return err
+			if free {
+				if err := attributes.AddAlias(ctx, tx, k.Attribute, old, id, batch); err != nil {
+					return err
+				}
 			}
 		}
 		docs, err := affected(ctx, tx, k, id)
@@ -691,7 +693,7 @@ func (s *Service) merge(ctx context.Context, tx *sql.Tx, p authz.Principal, k ki
 		if err := moveLinks(ctx, tx, k, from, into); err != nil {
 			return "", nil, err
 		}
-		if err := moveNames(ctx, tx, k, batch, from, fromName, into, intoName, &ex); err != nil {
+		if err := moveNames(ctx, tx, p, k, batch, from, fromName, into, intoName, &ex); err != nil {
 			return "", nil, err
 		}
 	} else if err := dropLinks(ctx, tx, k, from); err != nil {
@@ -759,13 +761,13 @@ func dropLinks(ctx context.Context, tx *sql.Tx, k kindInfo, from int64) error {
 
 // moveNames gives into the other names and the IDs of from, and from's name as
 // another of its own.
-func moveNames(ctx context.Context, tx *sql.Tx, k kindInfo, batch string, from int64, fromName string, into int64, intoName string, ex *extra) error {
+func moveNames(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, batch string, from int64, fromName string, into int64, intoName string, ex *extra) error {
 	if k.account() {
 		_, err := tx.ExecContext(ctx, `UPDATE attribute_ids SET value_id = ? WHERE attribute_id = ? AND value_id = ?`, into, k.ID, from)
 		return err
 	}
 	// A value's own name is not another name of it.
-	dropped, err := dropAlias(ctx, tx, k, intoName)
+	dropped, _, err := takeName(ctx, tx, p, k, intoName, into)
 	if err != nil {
 		return err
 	}
@@ -777,8 +779,8 @@ func moveNames(ctx context.Context, tx *sql.Tx, k kindInfo, batch string, from i
 	if db.SameName(fromName, intoName) {
 		return nil
 	}
-	was, err := dropAlias(ctx, tx, k, fromName)
-	if err != nil {
+	was, free, err := takeName(ctx, tx, p, k, fromName, into)
+	if err != nil || !free {
 		return err
 	}
 	ex.Dropped = append(ex.Dropped, was...)

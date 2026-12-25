@@ -23,6 +23,34 @@ func TestARenameTakesNoOtherNameFromAHiddenValue(t *testing.T) {
 	wantAlso(t, s, taxonomy.Tag, map[string][]string{"bills": {"invoices"}})
 }
 
+func TestARenameOrMergeLeavesAHiddenValueItsOtherName(t *testing.T) {
+	for name, change := range map[string]func(*taxonomy.Service) error{
+		"rename": func(s *taxonomy.Service) error {
+			_, _, err := s.Rename(ctx, limited, taxonomy.Tag, 3, "receipts")
+			return err
+		},
+		"merge from": func(s *taxonomy.Service) error { return s.Merge(ctx, limited, taxonomy.Tag, 3, 2) },
+		"merge into": func(s *taxonomy.Service) error { return s.Merge(ctx, limited, taxonomy.Tag, 2, 3) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, d := setup(t)
+			if err := s.AddName(ctx, admin, taxonomy.Tag, 1, "invoices"); err != nil {
+				t.Fatal(err)
+			}
+			// The limited one typed it, which made a value of their own.
+			run(t, d, `INSERT INTO tags (id, name) VALUES (3, 'invoices');
+				INSERT INTO document_tags VALUES (1, 3)`)
+			if err := change(s); err != nil {
+				t.Fatal(err)
+			}
+			var id int64
+			if err := d.R.QueryRow(`SELECT value_id FROM attribute_aliases WHERE name = 'invoices'`).Scan(&id); err != nil || id != 1 {
+				t.Errorf("invoices is another name of %d (%v), want 1", id, err)
+			}
+		})
+	}
+}
+
 // trashManager is admin who may also see the Trash.
 var trashManager = authz.Principal{UserID: 2, Perms: admin.Perms | authz.Trash, AllCollections: true}
 

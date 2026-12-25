@@ -22,6 +22,8 @@
 h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
 .tags-edit .chip:not(.outline) { flex: 0 1 auto; min-width: 0; }
 .chip .t { overflow: hidden; text-overflow: ellipsis; line-height: var(--line-height-body); }
+.tags-edit a.t { color: inherit; }
+.tags-edit a.t:hover { color: var(--colour-accent); text-decoration: none; }
 .chip .x { flex: none; }
 .unsaved { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-8); margin-top: var(--space-4); color: var(--colour-bad); font-size: var(--font-size-callout); }
 .awaiting { padding: var(--space-8) 0; border-bottom: 1px solid var(--colour-line); color: var(--colour-text-secondary); font-size: var(--font-size-callout); }
@@ -80,17 +82,41 @@ h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -web
 @media (pointer: coarse) { :is(.docframe.one > .doc-side, .doc-sheet) .drow :is(.edit, .v) { min-height: var(--size-touch); } }
 :is(.docframe.one > .doc-side, .doc-sheet) > :is([data-key='tags'], [data-key='note']),
 .doc-sheet .panel-body > :is([data-key='tags'], [data-key='note']) { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: start; margin-top: calc(var(--space-20) * -1); }
-:is(.docframe.one > .doc-side, .doc-sheet) [data-key='people'] { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: start; }
+:is(.docframe.one > .doc-side, .doc-sheet) :is([data-key='people'], .own-set) { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: start; }
 :is(.docframe.one > .doc-side, .doc-sheet) [data-key] > .section-h { margin: 0; padding: var(--space-8) 0; font-size: var(--font-size-callout); font-weight: var(--font-weight-regular); letter-spacing: 0; color: var(--colour-text-tertiary); }
 :is(.docframe.one > .doc-side, .doc-sheet) .past > .section-h { padding: 0; }
-:is(.docframe.one > .doc-side, .doc-sheet) :is([data-key='tags'], [data-key='people']) .tags-edit { padding: var(--space-4) 0; }
-:is(.docframe.one > .doc-side, .doc-sheet) :is([data-key='tags'], [data-key='people'], [data-key='note']) > .unsaved { grid-column: 2; }
+:is(.docframe.one > .doc-side, .doc-sheet) :is([data-key='tags'], [data-key='people'], .own-set) .tags-edit { padding: var(--space-4) 0; }
+:is(.docframe.one > .doc-side, .doc-sheet) :is([data-key='tags'], [data-key='people'], [data-key='note'], .own-set) > .unsaved { grid-column: 2; }
 :is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] > p.t2 { padding: var(--space-8) 0; overflow-wrap: anywhere; }
 :is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] textarea.field:not(:focus) { background: none; box-shadow: none; }
 :is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] textarea.field { width: calc(100% + 10px); margin-left: -10px; padding: var(--space-8) 10px; }
 .doc-sheet .panel-body { gap: var(--space-20); margin-top: 0; }
 /* A long title must not take the sheet; it is whole above the paper. */
 .doc-sheet h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+
+/* The documents that share a value: beside it where there is room and the row is pointed at; under an ID, always.
+   Hidden, it is transparent and not gone, so that Tab reaches it and nothing moves. */
+.drow .see-all { position: relative; flex: none; margin-left: auto; padding-left: var(--space-8); font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); white-space: nowrap; }
+.drow .see-all::after { content: ''; position: absolute; inset: -12px -8px; }
+.drow .see-all:hover { color: var(--colour-accent); }
+.drow:not(.has-under) .see-all { opacity: 0; transition: opacity var(--duration-quick) var(--easing-out); }
+.drow:is(:hover, :focus-within) .see-all { opacity: 1; }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow:has(.see-all) .edit { width: auto; min-width: 0; }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow.has-under { align-items: start; padding-bottom: var(--space-6); }
+.drow.has-under .k { line-height: 37px; }
+.drow.has-under .v { flex-wrap: wrap; }
+.drow.has-under .edit { flex: 0 1 auto; max-width: calc(100% - 28px + 6px); }
+/* Without the right to edit, the value stands as high as the button it replaces. */
+.drow.has-under .ro { display: flex; align-items: center; min-height: 37px; margin-right: var(--space-4); }
+@media (pointer: coarse) { .drow.has-under .ro { min-height: var(--size-touch); } }
+.drow.has-under .see-all { flex: 1 0 100%; margin: -6px 0 0; padding: 0; text-align: left; }
+.drow.has-under .see-all::after { inset: -6px -8px -10px; right: auto; width: 100px; }
+.copy-id { flex: none; color: var(--colour-text-tertiary); }
+.copy-id.copied { color: var(--colour-ok); }
+:is(.docframe.one > .doc-side, .doc-sheet) > .add-own, .doc-sheet .panel-body > .add-own { margin-top: calc(var(--space-20) * -1); padding-top: var(--space-4); }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow .v { font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { .drow.has-under .k { line-height: var(--size-touch); } .drow:not(.has-under) .see-all { opacity: 1; } }
+@media print { .add-own, .copy-id { display: none; } }
 
 /* Above the paper on a narrow window. */
 .doc-top > div { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }

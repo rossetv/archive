@@ -5,7 +5,7 @@ import { sheet } from '../sheet.js';
 import { draw, refresh } from '../document.js';
 import { callout } from './callout.js';
 import { pill } from './state.js';
-import { along, head, summary, details, tags, note, actions, historyList, fitBoxes, savepill } from './side.js';
+import { along, head, summary, details, tags, note, addAttribute, actions, historyList, fitBoxes, savepill } from './side.js';
 
 export function mountHead({ st, wide, els, onDraw }) {
   const events = new AbortController();
@@ -13,7 +13,7 @@ export function mountHead({ st, wide, els, onDraw }) {
     const panel = st.sheet?.panel;
     if (!panel) return;
     panel.querySelector('.panel-head h2').textContent = st.doc.title || st.doc.file;
-    refresh(panel.querySelector('.panel-body'), h('div', { class: 'panel-body' }, details(true), tags(), note(), actions(), historyList()));
+    refresh(panel.querySelector('.panel-body'), h('div', { class: 'panel-body' }, details(true), tags(), note(), addAttribute(), actions(), historyList()));
   };
 
   const openDetails = () => {
@@ -92,7 +92,7 @@ export function mountHead({ st, wide, els, onDraw }) {
   const print = (on) => {
     if (wide.matches) return;
     const side = st.root.querySelector('.docframe > .doc-side');
-    side.replaceChildren(...(on ? [details(), tags(), note(), historyList()] : []));
+    side.replaceChildren(...(on ? [details(), tags(), note(), historyList()].filter(Boolean) : []));
     fitBoxes(side);
   };
 

@@ -3,11 +3,11 @@
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
-import { st, setState, url, settle, SETS, SET_KEY } from './document/state.js';
+import { st, setState, url, settle, SET_KEY } from './document/state.js';
 import { LEFT_IN_DOUBT, askOn, patiently } from './review/pile.js';
 import { reader, setMode, startPages, endPages, beingRead, pageless } from './document/reader.js';
 import { callout, halfAnswered } from './document/callout.js';
-import { along, head, details, tags, note, actions, historyList, fitBoxes } from './document/side.js';
+import { along, head, details, tags, note, addAttribute, actions, historyList, fitBoxes, wordOf } from './document/side.js';
 import { drawBar, placeBar } from './document/bar.js';
 import { mountLine } from './document/line.js';
 import { mountCloseup } from './document/closeup.js';
@@ -31,7 +31,7 @@ export async function render(root, params, ctx) {
   // Where the reader stood when they left this entry of the history, or reloaded it.
   const left = history.state?.spot;
   const spot = left?.id === params.id && left.page === page ? left : null;
-  setState({ root, ctx, id: params.id, doc: null, spot, mode: spot?.mode ?? (q ? 'text' : 'page'), page, jump: q && !spot ? page : 0, q, editing: null, addingTag: false, addingPerson: false, drafts: {}, queue: Promise.resolve(), pending: 0, writes: 0, pill: null, shown: '', since: 0, timer: null });
+  setState({ root, ctx, id: params.id, doc: null, spot, mode: spot?.mode ?? (q ? 'text' : 'page'), page, jump: q && !spot ? page : 0, q, editing: null, adding: {}, drafts: {}, queue: Promise.resolve(), pending: 0, writes: 0, pill: null, shown: '', since: 0, timer: null });
   const mine = st;
   // Where the reader was is in the address: the browser is not to move them as well.
   ownScroll(true);
@@ -81,7 +81,7 @@ async function mayLeave(mine) {
   if (Object.values(mine.drafts).some((d) => !d.failed) || answering()) await patiently(mine.queue);
   const said = () => {
     const left = Object.entries(mine.drafts);
-    if (left.length) return lossOf(left);
+    if (left.length) return lossOf(mine.ctx, left);
     if (answering()) return 'Your answer is still being saved. If that fails, it is lost.';
     return st === mine && halfAnswered() ? 'What you typed is not saved. If you leave, it is lost.' : '';
   };
@@ -96,11 +96,11 @@ async function mayLeave(mine) {
 }
 
 // The question, in words that name what would be lost.
-function lossOf(drafts) {
+function lossOf(ctx, drafts) {
   if (drafts.some(([, d]) => d.doubt)) return LEFT_IN_DOUBT;
   const failed = drafts.filter(([, d]) => d.failed);
   const lost = failed.length ? failed : drafts;
-  const names = [...new Set(lost.map(([key]) => SETS[SET_KEY.exec(key)?.[2]]?.list ?? key))];
+  const names = [...new Set(lost.map(([key]) => wordOf(ctx, SET_KEY.exec(key)?.[2] ?? key)))];
   const one = lost.length === 1;
   const what = `Your ${one ? 'change' : 'changes'} to the ${new Intl.ListFormat('en-GB').format(names)}`;
   if (failed.length) return `${what} ${one ? 'was' : 'were'} not saved. If you leave, ${one ? 'it is' : 'they are'} lost.`;
@@ -168,7 +168,7 @@ function missing(problem) {
   endPages();
   // What was typed and not saved goes with the page, so the person's own words are said back.
   const unsure = Object.values(st.drafts).some((d) => d.doubt);
-  const lost = [...Object.entries(st.drafts).filter(([key]) => key !== 'collection' && !/^un(tag|person):/.test(key)).map(([, d]) => d.value), ...unsent().map((el) => el.value)]
+  const lost = [...Object.entries(st.drafts).filter(([key]) => key !== 'collection' && !SET_KEY.exec(key)?.[1]).map(([, d]) => d.value), ...unsent().map((el) => el.value)]
     .filter(Boolean);
   // Nothing is left to save to, so closing the sheet must not hand a box over.
   fields(st, ':is(input, textarea)').forEach((el) => { el.dataset.done = 'true'; });
@@ -237,7 +237,7 @@ function endParts() {
 export function draw() {
   const { root, doc } = st;
   // On a narrow window the head stands above the paper and the rest is in a sheet: nothing is built twice.
-  const side = h('aside', { class: 'doc-side', 'aria-label': 'Details' }, wide.matches && [along(), head(), callout(), details(), tags(), note(), actions(), historyList()]);
+  const side = h('aside', { class: 'doc-side', 'aria-label': 'Details' }, wide.matches && [along(), head(), callout(), details(), tags(), note(), addAttribute(), actions(), historyList()]);
   let frame = root.querySelector('.docframe');
   const fresh = !frame;
   if (fresh) {

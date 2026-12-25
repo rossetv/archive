@@ -58,6 +58,18 @@ const moved = (list, from, to) => {
   return next;
 };
 
+test('each attribute that is on shows its rule under the household’s own, to edit on its page', async ({ page }) => {
+  await open(page);
+  const group = page.locator('.attr-rules');
+  const { attributes } = await (await page.request.get('/api/attributes')).json();
+  const on = attributes.filter((a) => a.on);
+  await expect(group.locator('.rule b')).toHaveText(on.map((a) => a.name));
+  expect(attributes.length).toBeGreaterThan(on.length);
+  await expect(group.locator('.rule').first()).toContainText(on[0].rule);
+  await group.getByRole('link', { name: `Edit ${on[0].name}` }).click();
+  await expect(page).toHaveURL(new RegExp(`#/settings/attributes/${on[0].key}$`));
+});
+
 test.describe('a saved change', () => {
   test.use({ ownStandin: true });
 
@@ -65,27 +77,27 @@ test.describe('a saved change', () => {
     await open(page);
     const { defaults } = await rulesOf(page);
     const names = defaults.map(nameOf);
-    const edited = `${defaults[2]} Also for the made-up garden club.`;
-    await edit(page, 3).click();
-    await field(page, 3).fill(edited);
-    await field(page, 3).press('Enter');
-    await remove(page, 5);
+    const edited = `${defaults[1]} Also for the made-up garden club.`;
+    await edit(page, 2).click();
+    await field(page, 2).fill(edited);
+    await field(page, 2).press('Enter');
+    await remove(page, 3);
     await remove(page, 1);
     await save(page);
     await page.reload();
-    const left = [defaults[1], edited, defaults[3], ...defaults.slice(5)];
+    const left = [edited, ...defaults.slice(3)];
     await expect(shown(page)).toHaveText(left.map(nameOf));
     expect(await texts(page)).toEqual(left);
 
     await putBack(page).click();
-    await expect(page.getByRole('menuitem')).toHaveText([names[0], names[2], names[4], 'All 3']);
-    await page.getByRole('menuitem', { name: names[4] }).click();
-    await expect(shown(page)).toHaveText([names[4], ...left.map(nameOf)]);
+    await expect(page.getByRole('menuitem')).toHaveText([names[0], names[1], names[2], 'All 3']);
+    await page.getByRole('menuitem', { name: names[2] }).click();
+    await expect(shown(page)).toHaveText([names[2], ...left.map(nameOf)]);
     await putBack(page).click();
     await page.getByRole('menuitem', { name: 'All 2' }).click();
     await expect(putBack(page)).toHaveCount(0);
     await save(page);
-    expect(await texts(page)).toEqual([defaults[0], defaults[2], defaults[4], ...left]);
+    expect(await texts(page)).toEqual([defaults[0], defaults[1], defaults[2], ...left]);
   });
 
   test('a rule dragged by its handle stays where it was dropped, and Escape puts it back', async ({ page }) => {
@@ -99,7 +111,7 @@ test.describe('a saved change', () => {
     await expect(shown(page)).toHaveText(order);
     await expect(bar(page)).toHaveCount(0);
 
-    for (const [from, to] of [[0, 1], [3, 2], [0, 7]]) {
+    for (const [from, to] of [[0, 1], [3, 2], [0, 3]]) {
       await drag(page, from, to);
       order = moved(order, from, to);
       await expect(shown(page)).toHaveText(order);
@@ -154,8 +166,16 @@ for (const { device, size, off } of [{ device: 'phone', off: 0 }, { device: 'tab
 
 test('a rule held at the bottom edge scrolls the page and lands below what was in view', async ({ page }) => {
   await page.setViewportSize({ width: page.viewportSize().width, height: 500 });
+  // Eight rules, more than fit.
+  await page.route('**/api/rules', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    const more = [1, 2, 3, 4].map((i) => ({ id: `made-up-${i}`, text: `Made-up ${i}: an invented rule.` }));
+    await route.fulfill({ response: res, json: { ...body, rules: [...body.rules, ...more] } });
+  });
   await open(page);
-  const names = (await rulesOf(page)).defaults.map(nameOf);
+  await expect(shown(page)).toHaveCount(8);
+  const names = await shown(page).allTextContents();
   await expect(shown(page).last()).not.toBeInViewport();
   const grip = await middle(page.locator('.rules-list .grip').first());
   await page.mouse.move(grip.x, grip.y);
@@ -360,7 +380,7 @@ test('a rule deleted by key leaves the next delete button clear of the save bar'
   test.skip(!testInfo.project.name.endsWith('laptop'), 'a phone shows no delete button on a closed row');
   await page.setViewportSize({ width: 1440, height: 500 });
   await open(page);
-  const button = page.getByRole('button', { name: 'Delete rule 4' });
+  const button = page.getByRole('button', { name: 'Delete rule 3' });
   // Low enough that the bar, not there yet, will appear over it.
   await button.evaluate((el) => {
     scrollBy({ top: el.getBoundingClientRect().bottom - innerHeight + 30, behavior: 'instant' });
@@ -375,18 +395,18 @@ test('what can be put back follows the words as they are typed', async ({ page }
   await open(page);
   const { defaults } = await rulesOf(page);
   const names = defaults.map(nameOf);
-  await remove(page, 5);
+  await remove(page, 4);
   await edit(page, 3).click();
   await field(page, 3).press('End');
   await page.keyboard.type(' Too.');
   await expect(field(page, 3)).toBeFocused();
   await putBack(page).click();
-  await expect(page.getByRole('menuitem')).toHaveText([names[2], names[4], 'All 2']);
+  await expect(page.getByRole('menuitem')).toHaveText([names[2], names[3], 'All 2']);
   await page.keyboard.press('Escape');
 
   await field(page, 3).fill(defaults[2]);
   await putBack(page).click();
-  await expect(page.getByRole('menuitem')).toHaveText([names[4]]);
+  await expect(page.getByRole('menuitem')).toHaveText([names[3]]);
 });
 
 test('the button to put a default back comes and goes while the rule is open', async ({ page }) => {

@@ -72,6 +72,12 @@ div.adv-line > .spinner { margin-top: calc((1lh - var(--size-spinner-small)) / 2
 .adv .adv-more { margin-top: var(--space-6); font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); }
 .adv-acts { display: flex; flex-wrap: wrap; gap: var(--space-8); margin: var(--space-12) 0 var(--space-4); }
 
+/* Each attribute's rule, read in full beside the way to change it. */
+.attr-rules .body b { font-weight: var(--font-weight-semibold); }
+.attr-rules .body .s { white-space: pre-line; }
+.attr-rules .rule > .btn { flex: none; }
+@media (width < 700px) { .spage .attr-rules .rule { flex-wrap: nowrap; } }
+
 /* The list of classification rules. */
 .rules-list .put-and-add { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); }
 .rules-list .rule .num { padding-top: 9px; }

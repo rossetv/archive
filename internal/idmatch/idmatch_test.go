@@ -138,7 +138,7 @@ func FuzzNoTextOrIDMakesAnyFunctionPanic(f *testing.F) {
 		f.Add(c[0], c[1])
 	}
 	f.Fuzz(func(t *testing.T, text, id string) {
-		Norm(text)
+		_ = Norm(text)
 		Searchable(id)
 		Find(text, []string{id})
 		Printed(text, id)

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +15,29 @@ import (
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
+
+func TestAHiddenCollectionIsRefusedAsOneThatDoesNotExist(t *testing.T) {
+	e := newAttrEnv(t)
+	key := e.add(t, "Colour", "text")
+	path := "/api/attributes/" + key
+	e.ok(t, 200, "PATCH", path, fmt.Sprintf(`{"everywhere":false,"collections":[%d,%d]}`, e.AlexCol, e.SamCol))
+	other := e.add(t, "Size", "text")
+	e.exec(t, `UPDATE groups SET all_collections = 0 WHERE name = 'Alex group'`)
+	// Whether the attribute holds the hidden one already or not, and whatever else is wrong.
+	for _, path := range []string{path, "/api/attributes/" + other} {
+		for _, body := range []string{`{"everywhere":false,"collections":[%d]}`, `{"name":"","collections":[%d]}`} {
+			hidden := e.call(e.Alex, "PATCH", path, strings.NewReader(fmt.Sprintf(body, e.SamCol)))
+			none := e.call(e.Alex, "PATCH", path, strings.NewReader(fmt.Sprintf(body, 999)))
+			if hidden.Code != http.StatusBadRequest || hidden.Code != none.Code || hidden.Body.String() != none.Body.String() {
+				t.Errorf("%s %s: hidden %d %s, none %d %s", path, body, hidden.Code, hidden.Body, none.Code, none.Body)
+			}
+		}
+	}
+	got := e.ok(t, 200, "PATCH", path, fmt.Sprintf(`{"collections":[%d]}`, e.AlexCol))
+	if !strings.Contains(got, `"other_collections":1`) {
+		t.Errorf("the hidden collection was not kept: %s", got)
+	}
+}
 
 // seeAll lets Alex see every collection.
 func (e *settingsEnv) seeAll(t *testing.T) {

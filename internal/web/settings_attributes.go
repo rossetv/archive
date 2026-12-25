@@ -146,6 +146,14 @@ func (s *settingsAPI) editAttribute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := PrincipalFrom(r.Context())
+	// A collection p may not see goes on as one that does not exist, to be answered alike.
+	if req.Collections != nil {
+		for i, id := range *req.Collections {
+			if !query.SeesCollection(p, id) {
+				(*req.Collections)[i] = 0
+			}
+		}
+	}
 	a, err := s.Attributes.Edit(r.Context(), p, r.PathValue("key"), attrchange.Patch{Name: req.Name, Rule: req.Rule, On: req.On,
 		Ask: req.Ask, Everywhere: req.Everywhere, Collections: req.Collections, OnRows: req.OnRows})
 	if err != nil {

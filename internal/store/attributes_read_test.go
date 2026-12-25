@@ -1,0 +1,435 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
+	"github.com/rossetv/archive/internal/query"
+)
+
+// run is exec with values for its placeholders.
+func run(t *testing.T, s *Store, q string, args ...any) {
+	t.Helper()
+	if _, err := s.db.W.Exec(q, args...); err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+}
+
+func loadSet(t *testing.T, s *Store) attributes.Set {
+	t.Helper()
+	set, err := attributes.Load(context.Background(), s.db.R)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
+}
+
+func attributeID(t *testing.T, s *Store, key string) int64 {
+	t.Helper()
+	return one[int64](t, s, "SELECT id FROM attributes WHERE key = ?", key)
+}
+
+func document(t *testing.T, s *Store, doc int64) api.DocumentResponse {
+	t.Helper()
+	got, err := s.Get(context.Background(), filer, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// inReview puts a document in Review for these doubts, as filing does.
+func inReview(t *testing.T, s *Store, doc int64, doubts string) {
+	t.Helper()
+	run(t, s, "UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'unsure', doubts = ? WHERE id = ?", doubts, doc)
+	run(t, s, "UPDATE documents SET doubt = 1 WHERE id = ?", doc)
+}
+
+func accountValue(t *testing.T, s *Store, id string) int64 {
+	t.Helper()
+	return one[int64](t, s, "SELECT value_id FROM attribute_ids WHERE shown = ?", id)
+}
+
+func TestAReaderOfOneCollectionSeesNoSenderOrIDOfAHiddenDocument(t *testing.T) {
+	ctx := context.Background()
+	s := attrStore(t)
+	run(t, s, "UPDATE attributes SET on_rows = 0")
+	run(t, s, "UPDATE attributes SET on_rows = 1 WHERE key = 'account'")
+	// One account on a hidden document from a sender of its own, then on alex's
+	// document with no sender; another, named by hand, on a hidden one alone.
+	file(t, s, 6, set("account", api.AttributeChange{IDs: []string{"9988 7766", "AE-20417"}}))
+	do(t, s, 3, typedID("AE-20417"))
+	run(t, s, "INSERT INTO senders (id, name) VALUES (12, 'Umbrella Bank')")
+	run(t, s, "UPDATE documents SET sender_id = 12 WHERE id = 7")
+	run(t, s, "INSERT INTO attribute_values (id, attribute_id, name, own_name) VALUES (900, ?, 'GX-55501', 'Globex flat')", attributeID(t, s, "account"))
+	run(t, s, "INSERT INTO attribute_ids (attribute_id, norm, value_id, shown) VALUES (?, 'GX55501', 900, 'GX-55501')", attributeID(t, s, "account"))
+	run(t, s, "INSERT INTO document_values (document_id, attribute_id, value_id, one, printed) VALUES (7, ?, 900, 1, 'GX-55501')", attributeID(t, s, "account"))
+	run(t, s, "INSERT INTO pages (document_id, page, text, source) VALUES (9, 1, 'ref AE-20417 and GX-55501', 'layer')")
+	inReview(t, s, 9, fmt.Sprintf(`[{"field":"account","why":"two","accounts":[{"value":%d,"ids":["AE-20417"]},{"value":900,"ids":["GX-55501"]}]}]`,
+		accountValue(t, s, "AE-20417")))
+
+	seen := func(who string) string {
+		t.Helper()
+		p := alex
+		if who == "everyone" {
+			p = filer
+		}
+		var all []any
+		for _, id := range []int64{3, 9} {
+			got, err := s.Get(ctx, p, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			all = append(all, got)
+		}
+		list, err := s.List(ctx, p, query.Filter{}, query.SortNewest, "", 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		facets, err := s.Facets(ctx, p, query.Filter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, _ := loadSet(t, s).ByKey("account")
+		accounts, err := s.Accounts(ctx, p, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		review, err := s.Review(ctx, p, 9)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(append(all, list.Documents, facets.Attributes, accounts, review))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	got := seen("alex")
+	for _, hidden := range []string{"9988", "Sam Only", "Globex flat", "Umbrella"} {
+		if strings.Contains(got, hidden) {
+			t.Errorf("alex is told of %q in %s", hidden, got)
+		}
+		if hidden != "Umbrella" && !strings.Contains(seen("everyone"), hidden) {
+			t.Errorf("nobody is told of %q, so this proves nothing", hidden)
+		}
+	}
+	a, _ := loadSet(t, s).ByKey("account")
+	accounts, err := s.Accounts(ctx, alex, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Account{{ID: accountValue(t, s, "AE-20417"), IDs: []string{"AE-20417"}, Count: 1, Hidden: true}}
+	if !reflect.DeepEqual(accounts, want) {
+		t.Errorf("alex's accounts = %+v, want %+v", accounts, want)
+	}
+	review, err := s.Review(ctx, alex, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := review.Doubts[0]
+	if d.Guess == nil || d.Guess.Value != "AE-20417" || d.Guess.Page != 1 || len(d.Others) != 1 || d.Others[0].Value != "GX-55501" || d.Others[0].Page != 1 {
+		t.Errorf("alex is asked %+v %+v", d.Guess, d.Others)
+	}
+}
+
+func TestAnAccountIsNamedByTheSenderMostOfItsDocumentsHave(t *testing.T) {
+	ctx := context.Background()
+	s := attrStore(t)
+	run(t, s, "UPDATE documents SET sender_id = 11 WHERE id = 3")
+	file(t, s, 3, typedID("1234 5678"))
+	do(t, s, 1, typedID("1234 5678"))
+	file(t, s, 2, set("account", api.AttributeChange{IDs: []string{"1234 5678", "AE-20417"}}))
+	do(t, s, 4, typedID("AE-20417"))
+	do(t, s, 5, typedID("AE-20417"))
+	do(t, s, 9, typedID("AE-20417"))
+	a, _ := loadSet(t, s).ByKey("account")
+	check := func(of, own string) {
+		t.Helper()
+		got, err := s.Accounts(ctx, filer, a)
+		if err != nil || len(got) != 1 {
+			t.Fatal(got, err)
+		}
+		// Three documents each: the ID of the older ones stands for it.
+		if got[0].Of != of || got[0].Own != own || got[0].Count != 6 || !slices.Equal(got[0].IDs, []string{"1234 5678", "AE-20417"}) {
+			t.Errorf("account = %+v, want of %q, own %q", got[0], of, own)
+		}
+	}
+	check("Acme Energy", "")
+	run(t, s, "UPDATE senders SET name = 'Globex Water' WHERE id = 10")
+	check("Globex Water", "")
+	run(t, s, "UPDATE attribute_values SET own_name = 'Flat'")
+	run(t, s, "UPDATE attributes SET enabled = 0 WHERE key = 'sender'")
+	check("", "Flat")
+
+	// One more document makes the other ID the one that stands for it.
+	run(t, s, "UPDATE documents SET status = 'ready' WHERE id = 9")
+	run(t, s, "UPDATE documents SET trashed_at = 1 WHERE id = 3")
+	got, err := s.Accounts(ctx, filer, a)
+	if err != nil || got[0].IDs[0] != "AE-20417" || got[0].Count != 5 {
+		t.Errorf("account = %+v, %v", got, err)
+	}
+}
+
+func TestADocumentRowsAndFiltersCarryTheAttributesThatAreOn(t *testing.T) {
+	ctx := context.Background()
+	s := attrStore(t)
+	day, number := "2027-01-31", "INV-1"
+	do(t, s, 1, api.PatchRequest{Note: str("keep"), AddPeople: names("Alex"), Type: &api.SetRef{Name: "Bill"},
+		Attributes: map[string]api.AttributeChange{
+			"account": {ID: str("1234 5678")}, "about": {Ref: &api.SetRef{Name: "Car"}},
+			"amount": {Amount: &api.AmountValue{Figure: "£1,320.80"}}, "due": {Date: &day}, "number": {Text: &number},
+			"a100": {Add: names("Chess club", "Choir")},
+		}})
+	do(t, s, 2, typedID("1234 5678"))
+
+	got := document(t, s, 1)
+	keys := []string{}
+	for _, v := range got.Attributes {
+		keys = append(keys, v.Key)
+	}
+	if want := []string{"account", "amount", "due", "about", "number", "a100"}; !slices.Equal(keys, want) {
+		t.Fatalf("attributes %v, want %v", keys, want)
+	}
+	if a := got.Attributes[0].Account; a.Of != "Acme Energy" || a.ID != "1234 5678" {
+		t.Errorf("account %+v", a)
+	}
+	if a := got.Attributes[1].Amount; *a != (api.AmountValue{Figure: "1320.80", Currency: "GBP"}) {
+		t.Errorf("amount %+v", a)
+	}
+	if got.Attributes[2].Date != day || got.Attributes[4].Text != number || got.Attributes[5].Refs[1].Name != "Choir" {
+		t.Errorf("attributes %+v", got.Attributes)
+	}
+	// Documents 1 and 2 share Acme Energy and the account; document 8 is in the Trash.
+	if want := map[string]int{"sender": 2, "type": 1, "account": 2, "about": 1}; !reflect.DeepEqual(got.SeeAll, want) {
+		t.Errorf("see all %v, want %v", got.SeeAll, want)
+	}
+	if got.Own == nil || got.Own.Key != "amount" {
+		t.Errorf("own %+v", got.Own)
+	}
+
+	facets, err := s.Facets(ctx, filer, query.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byKey := map[string]api.AttributeFacet{}
+	for _, f := range facets.Attributes {
+		byKey[f.Key] = f
+	}
+	if v := byKey["account"].Values; len(v) != 1 || v[0].Name != "Acme Energy · 1234 5678" || v[0].Count != 2 || v[0].ID != "1234 5678" {
+		t.Errorf("account facet %+v", v)
+	}
+	if byKey["amount"].Currency != "GBP" || !byKey["due"].Any || len(byKey["a100"].Values) != 2 {
+		t.Errorf("facets %+v", byKey)
+	}
+	if _, ok := byKey["number"]; ok {
+		t.Error("free text has a filter")
+	}
+
+	run(t, s, "UPDATE attributes SET enabled = 0")
+	got = document(t, s, 1)
+	if got.Sender != nil || got.Type != nil || len(got.People) != 0 || len(got.Tags) != 0 || got.Note != "" ||
+		got.Attributes != nil || got.SeeAll != nil || got.Own != nil {
+		t.Errorf("with everything off: %+v", got)
+	}
+	facets, err = s.Facets(ctx, filer, query.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(facets.Sender)+len(facets.Type)+len(facets.Person)+len(facets.Tag) != 0 || facets.Attributes != nil {
+		t.Errorf("with everything off: %+v", facets)
+	}
+	bin, err := s.Trash(ctx, boss)
+	if err != nil || len(bin.Documents) != 1 || bin.Documents[0].Sender != nil {
+		t.Errorf("trash %+v, %v", bin.Documents, err)
+	}
+}
+
+func TestHistoryWordsEveryKindByTheAttributesName(t *testing.T) {
+	due, later := "2027-01-31", "2027-02-28"
+	for key, c := range map[string]struct {
+		changes []api.PatchRequest
+		rename  string
+		want    []string // oldest first
+	}{
+		"one name": {[]api.PatchRequest{set("about", api.AttributeChange{Ref: &api.SetRef{Name: "Car"}}),
+			set("about", api.AttributeChange{Ref: &api.SetRef{Name: "Boiler"}}), set("about", api.AttributeChange{Clear: true})}, "",
+			[]string{"Set About to Car", "Changed About from Car to Boiler", "Cleared About (was Boiler)"}},
+		"several": {[]api.PatchRequest{set("a100", api.AttributeChange{Add: names("Chess club")}),
+			set("a100", api.AttributeChange{Refs: names("Choir")}), set("a100", api.AttributeChange{Clear: true})}, "",
+			[]string{"Added Chess club to Clubs", "Added Choir to Clubs, removed Chess club from Clubs", "Removed Choir from Clubs"}},
+		"account": {[]api.PatchRequest{typedID("1234 5678"), typedID("AE-20417"), set("account", api.AttributeChange{Clear: true})}, "",
+			[]string{"Set Account to 1234 5678", "Changed Account from 1234 5678 to AE-20417", "Cleared Account (was AE-20417)"}},
+		"a second ID": {[]api.PatchRequest{typedID("1234 5678"), set("account", api.AttributeChange{IDs: []string{"1234 5678", "AE-20417"}})}, "",
+			[]string{"Set Account to 1234 5678", "Added AE-20417 to Account"}},
+		"text": {[]api.PatchRequest{set("number", api.AttributeChange{Text: str("INV-1")}),
+			set("number", api.AttributeChange{Text: str("INV-2")}), set("number", api.AttributeChange{Clear: true})}, "",
+			[]string{"Set Number to INV-1", "Changed Number from INV-1 to INV-2", "Cleared Number (was INV-2)"}},
+		"date": {[]api.PatchRequest{set("due", api.AttributeChange{Date: &due}), set("due", api.AttributeChange{Date: &later}),
+			set("due", api.AttributeChange{Clear: true})}, "",
+			[]string{"Set Due to 31 Jan 2027", "Changed Due from 31 Jan 2027 to 28 Feb 2027", "Cleared Due (was 28 Feb 2027)"}},
+		"amount": {[]api.PatchRequest{set("amount", api.AttributeChange{Amount: &api.AmountValue{Figure: "£132.08"}}),
+			set("amount", api.AttributeChange{Amount: &api.AmountValue{Figure: "20", Currency: "CHF"}}),
+			set("amount", api.AttributeChange{Clear: true})}, "",
+			[]string{"Set Amount to £132.08", "Changed Amount from £132.08 to CHF 20.00", "Cleared Amount (was CHF 20.00)"}},
+		"tags as they come": {[]api.PatchRequest{{AddTags: names("Home")}}, "", []string{"Added tag Home"}},
+		"tags renamed":      {[]api.PatchRequest{{AddTags: names("Home")}}, "Labels", []string{"Added Home to Labels"}},
+		"people renamed":    {[]api.PatchRequest{{AddPeople: names("Alex")}}, "Household", []string{"Added Alex to Household"}},
+		"sender renamed":    {[]api.PatchRequest{{Sender: &api.SetRef{Name: "Globex Water"}}}, "From", []string{"Changed From from Acme Energy to Globex Water"}},
+	} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+			s := attrStore(t)
+			run(t, s, "DELETE FROM history")
+			for _, change := range c.changes {
+				do(t, s, 1, change)
+			}
+			if c.rename != "" {
+				run(t, s, "UPDATE attributes SET name = ? WHERE key = ?", c.rename,
+					map[string]string{"tags renamed": "tag", "people renamed": "person", "sender renamed": "sender"}[key])
+			}
+			got := historyOf(t, s, filer, 1)
+			slices.Reverse(got)
+			if !slices.Equal(got, c.want) {
+				t.Errorf("history %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestAnAttributeThatIsOffLeavesHistoryAndReviewUntilItIsOnAgain(t *testing.T) {
+	ctx := context.Background()
+	s := attrStore(t)
+	do(t, s, 1, set("about", api.AttributeChange{Ref: &api.SetRef{Name: "Car"}}))
+	inReview(t, s, 2, `[{"field":"about","why":"two things","value":"Boiler","others":[{"value":"Flat"}]},{"field":"date","why":"two dates"}]`)
+	asked := func() []string {
+		t.Helper()
+		got, err := s.Review(ctx, filer, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fields := []string{}
+		for _, d := range got.Doubts {
+			fields = append(fields, d.Field)
+		}
+		return fields
+	}
+	words := len(historyOf(t, s, filer, 1))
+	run(t, s, "UPDATE attributes SET enabled = 0 WHERE key = 'about'")
+	if got := historyOf(t, s, filer, 1); len(got) != words-1 || slices.Contains(got, "Set About to Car") {
+		t.Errorf("history while off: %q", got)
+	}
+	if got := asked(); !slices.Equal(got, []string{"date"}) {
+		t.Errorf("asked while off: %v", got)
+	}
+	run(t, s, "UPDATE attributes SET enabled = 1 WHERE key = 'about'")
+	review, err := s.Review(ctx, filer, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := review.Doubts[0]; d.Guess == nil || d.Guess.Value != "Boiler" || len(d.Others) != 1 || d.Others[0].Value != "Flat" {
+		t.Errorf("asked %+v %+v", d.Guess, d.Others)
+	}
+}
+
+func TestAQuestionHeldWithItsAttributeOffShowsAgain(t *testing.T) {
+	ctx := context.Background()
+	s := attrStore(t)
+	doubts := `[{"field":"about","why":"two things","value":"Car"}]`
+	run(t, s, "INSERT INTO held_questions (document_id, step, reason, doubts, doubt, held_at) VALUES (2, 'retry', 'two things', ?, 1, 1)", doubts)
+	// Put back as turning the attribute on does, the flag on its own since the trigger clears it.
+	run(t, s, `UPDATE documents SET status = 'needs_look', step = h.step, reason = h.reason, doubts = h.doubts
+		FROM held_questions h WHERE h.document_id = documents.id`)
+	run(t, s, "UPDATE documents SET doubt = 1 WHERE id = 2")
+	got, err := s.Review(ctx, filer, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Cause != "doubt" || len(got.Doubts) != 1 || got.Doubts[0].Field != "about" || got.Doubts[0].Guess.Value != "Car" {
+		t.Errorf("review %+v", got)
+	}
+}
+
+func TestPlacesGivesThePageThatPrintsEachID(t *testing.T) {
+	ctx := context.Background()
+	s := attrStore(t)
+	do(t, s, 1, typedID("1234 5678"))
+	run(t, s, "INSERT INTO pages (document_id, page, text, source) VALUES (1, 2, 'Account 1234-5678 closed', 'layer')")
+	got, err := s.Places(ctx, alex, 1)
+	if want := []Place{{Key: "account", Page: 2, Printed: "1234-5678"}}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("places %+v, %v", got, err)
+	}
+	if _, err := s.Places(ctx, alex, 6); err == nil {
+		t.Error("places of a hidden document")
+	}
+}
+
+// prepared counts the statements sent to the database.
+type prepared struct {
+	driver.Conn
+	n *atomic.Int64
+}
+
+func (c prepared) Prepare(q string) (driver.Stmt, error) {
+	c.n.Add(1)
+	return c.Conn.Prepare(q)
+}
+
+type counter struct {
+	open func() (driver.Conn, error)
+}
+
+func (c counter) Connect(context.Context) (driver.Conn, error) { return c.open() }
+func (c counter) Driver() driver.Driver                        { return nil }
+
+func TestAListTakesAsManyQueriesForSixtyRowsAsForThree(t *testing.T) {
+	ctx := context.Background()
+	s := attrStore(t)
+	run(t, s, "UPDATE attributes SET on_rows = 0")
+	run(t, s, "UPDATE attributes SET on_rows = 1 WHERE key = 'account'")
+	account := attributeID(t, s, "account")
+	for i := range 60 {
+		doc := 100 + i
+		run(t, s, `INSERT INTO documents (id, collection_id, owner_id, title, status, sha256, source, created_at, updated_at)
+			VALUES (?, 1, 1, 'x', 'ready', ?, 'upload', ?, 1)`, doc, strings.Repeat("0", 64), 2000+i)
+		run(t, s, "INSERT INTO attribute_values (id, attribute_id, name) VALUES (?, ?, ?)", doc, account, fmt.Sprintf("AE-%d", doc))
+		run(t, s, "INSERT INTO document_values (document_id, attribute_id, value_id, one, printed) VALUES (?, ?, ?, 1, ?)",
+			doc, account, doc, fmt.Sprintf("AE-%d", doc))
+	}
+	var path string
+	var seq, name string
+	if err := s.db.R.QueryRow("PRAGMA database_list").Scan(&seq, &name, &path); err != nil {
+		t.Fatal(err)
+	}
+	var n atomic.Int64
+	drv := s.db.R.Driver()
+	real := s.db.R
+	s.db.R = sql.OpenDB(counter{func() (driver.Conn, error) {
+		c, err := drv.Open("file:" + path)
+		return prepared{c, &n}, err
+	}})
+	t.Cleanup(func() { _ = s.db.R.Close(); s.db.R = real })
+	queries := func(limit int) int64 {
+		t.Helper()
+		n.Store(0)
+		got, err := s.List(ctx, filer, query.Filter{}, query.SortAdded, "", limit)
+		if err != nil || len(got.Documents) != limit || got.Documents[1].Own == nil {
+			t.Fatal(len(got.Documents), err)
+		}
+		return n.Load()
+	}
+	if few, many := queries(3), queries(60); few != many || few == 0 {
+		t.Errorf("%d queries for 3 rows, %d for 60", few, many)
+	}
+}

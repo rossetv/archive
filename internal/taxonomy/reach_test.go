@@ -12,6 +12,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/idmatch"
+	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
 
@@ -133,7 +134,9 @@ func TestUndoingAnAccountMergeTakesLaterDocumentsBackWithTheirID(t *testing.T) {
 func TestAnIDADocumentPrintsStaysOnItsAccount(t *testing.T) {
 	for p, told := range map[*authz.Principal]bool{&admin: false, &trashManager: true} {
 		s, d := accountsSetup(t)
-		run(t, d, `UPDATE documents SET trashed_at = 5 WHERE id = 1`)
+		// The account is also on a live document, so it is in both readers' reach.
+		run(t, d, `UPDATE documents SET trashed_at = 5 WHERE id = 1;
+			UPDATE document_values SET value_id = 1, printed = 'AE-20417' WHERE document_id = 4`)
 		before := held(t, d)
 		var used *taxonomy.IDInUseError
 		if err := s.RemoveID(ctx, *p, "account", 1, "12345678"); !errors.As(err, &used) ||
@@ -185,9 +188,7 @@ func TestChangesNameNoAccountOfOnlyTrashedDocumentsToThoseWithoutTheTrash(t *tes
 	if _, err := s.Undo(ctx, admin, first); !errors.As(err, &later) || names(later.Later) != [2]string{} {
 		t.Errorf("the later change: %v %+v", err, later)
 	}
-	if got := undo(t, s, admin, last(t, s)); names(got.Change) != [2]string{} {
-		t.Errorf("undone: %+v", got.Change)
-	}
+	undo(t, s, trashManager, last(t, s))
 
 	// An account the reader knows is still named beside one that is gone.
 	if err := s.Merge(ctx, trashManager, "account", 3, 1); err != nil {
@@ -214,4 +215,97 @@ func TestValuesTellNoOtherNameOfATrashedDocumentToThoseWithoutTheTrash(t *testin
 			t.Errorf("listed %+v %v, want also %v", list, err, want)
 		}
 	}
+}
+
+// onAccounts is every way of asking about or changing account 2, which holds
+// "8841 2207" and "9999 9999", on its own or with account 1.
+var onAccounts = map[string]func(*taxonomy.Service, authz.Principal) error{
+	"impact": func(s *taxonomy.Service, p authz.Principal) error {
+		_, err := s.Impact(ctx, p, "account", 2)
+		return err
+	},
+	"impact of several": func(s *taxonomy.Service, p authz.Principal) error {
+		_, err := s.ImpactAll(ctx, p, "account", []int64{1, 2})
+		return err
+	},
+	"preview of a delete": func(s *taxonomy.Service, p authz.Principal) error {
+		_, err := s.Preview(ctx, p, "account", 2, 0)
+		return err
+	},
+	"preview of a merge into it": func(s *taxonomy.Service, p authz.Principal) error {
+		_, err := s.Preview(ctx, p, "account", 1, 2)
+		return err
+	},
+	"preview of a rename": func(s *taxonomy.Service, p authz.Principal) error {
+		_, _, err := s.PreviewRename(ctx, p, "account", 2, "Savings")
+		return err
+	},
+	"rename": func(s *taxonomy.Service, p authz.Principal) error {
+		_, _, err := s.Rename(ctx, p, "account", 2, "Savings")
+		return err
+	},
+	"merge from it": func(s *taxonomy.Service, p authz.Principal) error { return s.Merge(ctx, p, "account", 2, 1) },
+	"merge into it": func(s *taxonomy.Service, p authz.Principal) error { return s.Merge(ctx, p, "account", 1, 2) },
+	"merge of several": func(s *taxonomy.Service, p authz.Principal) error {
+		_, err := s.MergeAll(ctx, p, "account", []int64{3, 2}, 1)
+		return err
+	},
+	"delete": func(s *taxonomy.Service, p authz.Principal) error { return s.Delete(ctx, p, "account", 2) },
+	"delete of several": func(s *taxonomy.Service, p authz.Principal) error {
+		_, err := s.DeleteAll(ctx, p, "account", []int64{1, 2})
+		return err
+	},
+	"add an ID": func(s *taxonomy.Service, p authz.Principal) error {
+		return s.AddID(ctx, p, "account", 2, "7777 7777")
+	},
+	"remove an ID": func(s *taxonomy.Service, p authz.Principal) error {
+		return s.RemoveID(ctx, p, "account", 2, "9999 9999")
+	},
+}
+
+func TestAnAccountOnlyTheTrashCarriesIsNotThereForSomebodyWhoCannotSeeIt(t *testing.T) {
+	for name, call := range onAccounts {
+		t.Run(name, func(t *testing.T) {
+			s, d := accountsSetup(t)
+			run(t, d, `UPDATE documents SET trashed_at = 5 WHERE id = 2`)
+			before := held(t, d)
+			if err := call(s, admin); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("got %v, want not found", err)
+			}
+			if got := held(t, d); got != before {
+				t.Errorf("got  %s\nwant %s", got, before)
+			}
+		})
+	}
+}
+
+func TestAnAccountInTheTrashOrOnNoDocumentIsStillInReach(t *testing.T) {
+	for name, call := range onAccounts {
+		t.Run(name, func(t *testing.T) {
+			s, d := accountsSetup(t)
+			run(t, d, `UPDATE documents SET trashed_at = 5 WHERE id = 2`)
+			if err := call(s, trashManager); err != nil {
+				t.Errorf("seeing the Trash: %v", err)
+			}
+			s, d = accountsSetup(t)
+			run(t, d, `DELETE FROM document_values WHERE document_id = 2`)
+			if err := call(s, admin); err != nil {
+				t.Errorf("on no document: %v", err)
+			}
+		})
+	}
+}
+
+func TestUndoingARenameOfAnAccountNowInTheTrashNeedsTheTrash(t *testing.T) {
+	s, d := accountsSetup(t)
+	batch := rename(t, s, "account", 2, "Savings")
+	run(t, d, `UPDATE documents SET trashed_at = 5 WHERE id = 2`)
+	before := held(t, d)
+	if _, err := s.Undo(ctx, admin, batch); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("got %v, want not found", err)
+	}
+	if got := held(t, d); got != before {
+		t.Errorf("got  %s\nwant %s", got, before)
+	}
+	counted(t, undo(t, s, trashManager, batch), 1, 0, 0)
 }

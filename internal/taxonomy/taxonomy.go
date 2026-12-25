@@ -250,7 +250,16 @@ func checkReach(ctx context.Context, tx rowQuerier, p authz.Principal, k kindInf
 		return store.ErrNotFound
 	}
 	if seesEverything(p) {
-		return nil
+		if !k.account() {
+			return nil
+		}
+		// One on no document is anybody's to change; one that only the Trash
+		// holds is not there for somebody who cannot see the Trash.
+		var used bool
+		err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM ("+usage(k, "1")+") WHERE vid = ?)", id).Scan(&used) //nolint:gosec // table names come from a fixed map
+		if err != nil || !used {
+			return err
+		}
 	}
 	seen, sargs := seenScope(p, "d")
 	err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM ("+usage(k, seen)+") WHERE vid = ?", append(sargs, id)...).Scan(&n) //nolint:gosec // table names come from a fixed map

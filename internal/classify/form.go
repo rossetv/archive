@@ -114,7 +114,8 @@ func shape(a attributes.Attribute) string {
 		return object("the main one as printed, or empty, and any others that are printed", `["id","others"]`,
 			`{"id":{"type":"string"},"others":{"type":"array","items":{"type":"string"}}}`)
 	case attributes.Amount:
-		return object("the figure, and its currency sign or ISO code, each as printed, or empty", `["figure","currency"]`,
+		return object("the figure as printed, without its currency, or empty; the currency as its three-letter ISO 4217 code, from the sign or word printed and, "+
+			"for a shared sign such as $ or kr, where the sender is, or empty if unclear", `["figure","currency"]`,
 			`{"figure":{"type":"string"},"currency":{"type":"string"}}`)
 	case attributes.Date:
 		return text("YYYY-MM-DD, or empty")
@@ -154,7 +155,7 @@ func makeForm(set attributes.Set, only string) (json.RawMessage, []string) {
 		`"why":{"type":"string","description":"One short plain line"},`+
 		`"printed":{"type":"string","description":"The words of the document your value comes from, exactly as written, or empty"},`+
 		`"others":{"type":"array","description":"Other values it could be, if the document shows any. Where the detail holds several names, each is one name it does not already hold","items":{"type":"object","additionalProperties":false,`+
-		`"required":["value","printed"],"properties":{"value":{"type":"string","description":"A date is YYYY-MM-DD; an amount is its figure with its currency"},`+
+		`"required":["value","printed"],"properties":{"value":{"type":"string","description":"A date is YYYY-MM-DD; an amount is its figure then its ISO 4217 currency code"},`+
 		`"printed":{"type":"string","description":"Exactly as written in the document, or empty"}}}}}}}`)
 	return json.RawMessage(`{"type":"object","additionalProperties":false,"required":` + quoted(names) +
 		`,"properties":{` + strings.Join(properties, ",") + `}}`), names

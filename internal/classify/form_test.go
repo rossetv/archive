@@ -43,6 +43,8 @@ type formSchema struct {
 	Required   []string              `json:"required"`
 	Properties map[string]formSchema `json:"properties"`
 	Items      *formSchema           `json:"items"`
+	// Description is the hint the model reads.
+	Description string `json:"description"`
 	Additional *bool                 `json:"additionalProperties"`
 	Enum       []string              `json:"enum"`
 }
@@ -272,6 +274,28 @@ func TestEveryAttributeIsReadInItsKind(t *testing.T) {
 	}
 	if !reflect.DeepEqual(r.Values, want) {
 		t.Errorf("values %+v", r.Values)
+	}
+}
+
+// A sign such as Fr. or kr cannot be read back, so the model is asked for the code.
+func TestAnAmountIsAskedForWithItsCurrencyCode(t *testing.T) {
+	var form formSchema
+	if err := json.Unmarshal(Form(household()), &form); err != nil {
+		t.Fatal(err)
+	}
+	others := form.Properties["doubts"].Items.Properties["others"].Items
+	for at, hint := range map[string]string{
+		"amount": form.Properties["amount"].Description, "a doubt's value": others.Properties["value"].Description,
+	} {
+		if !strings.Contains(hint, "ISO 4217") {
+			t.Errorf("%s: %q", at, hint)
+		}
+	}
+	for text, code := range map[string]string{"Att betala 450,00 kr": "SEK", "Total Fr. 450.00": "CHF", "Total \u20b9 450.00": "INR"} {
+		r := filed(t, Input{}, text, map[string]any{"amount": map[string]any{"figure": "450.00", "currency": code}})
+		if got := r.Values["amount"]; got.Amount != 450000 || got.Currency != code {
+			t.Errorf("%q: %+v", text, got)
+		}
 	}
 }
 

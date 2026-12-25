@@ -74,6 +74,26 @@ test('deleting for good with no passkey leads to adding one, and back', async ({
   await expect(page.locator('.li', { hasText: title })).toBeVisible();
 });
 
+for (const [case_, on, hint] of [
+  ['as today', [['Sender', true], ['Type', true]], 'Filter by title, sender or type'],
+  ['by the names the household gave', [['From', true], ['Type', true]], 'Filter by title, From or type'],
+  ['with both off', [['Sender', false], ['Type', false]], 'Filter by title'],
+]) {
+  test(`the filter says what it goes by, ${case_}`, async ({ page, standin }) => {
+    const { id } = await addDocument(page, standin);
+    expect((await page.request.post(`/api/documents/${id}/trash`, { headers: { 'X-Archive': '1', Origin: standin.url } })).ok()).toBe(true);
+    await page.route('**/api/me', async (route) => {
+      const response = await route.fetch();
+      const me = await response.json();
+      const given = { sender: on[0], type: on[1] };
+      const attributes = me.attributes.flatMap((a) => (!given[a.key] ? [a] : given[a.key][1] ? [{ ...a, name: given[a.key][0] }] : []));
+      await route.fulfill({ response, json: { ...me, attributes } });
+    });
+    await page.goto('/#/trash');
+    await expect(page.getByRole('searchbox', { name: 'Filter the Trash' })).toHaveAttribute('placeholder', hint);
+  });
+}
+
 test('somebody who may not view documents is offered no Trash, and its address says why', async ({ page }) => {
   await page.route('**/api/me', async (route) => {
     const response = await route.fetch();

@@ -3,6 +3,9 @@ import { h } from '../dom.js';
 import { api, busy } from '../api.js';
 import { dialog, submitter, notice } from './ui.js';
 
+// The names the ready-made ones start with, by builtin.
+const DEFAULTS = { sender: 'Sender', type: 'Type', person: 'People', tag: 'Tags', note: 'Note', account: 'Account', amount: 'Amount', due: 'Due', expires: 'Expires', about: 'About', number: 'Number' };
+
 const count = (n) => n.toLocaleString('en-GB');
 const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
 
@@ -10,6 +13,8 @@ const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
 export function deleteAttribute(ctx, attribute, after) {
   const { key, name } = attribute;
   const path = `/api/attributes/${key}`;
+  // A name somebody chose may be a proper noun, so only a default one reads as a common word.
+  const word = name === DEFAULTS[attribute.builtin] ? name.toLowerCase() : name;
   const seesTrash = ctx.can('view') && ['trash', 'restore', 'empty_trash'].some((p) => ctx.can(p));
   // Those in Trash lose it too.
   const affected = (i) => {
@@ -54,7 +59,7 @@ export function deleteAttribute(ctx, attribute, after) {
       const one = seesTrash ? total === 1 : !i.documents;
       const noun = attribute.kind === 'id' ? 'account' : attribute.builtin === 'sender' ? 'sender' : 'name';
       impact.replaceChildren(...[
-        h('p', null, some ? `${affected(i)} will lose ${one ? 'its' : 'their'} ${name.toLowerCase()}.` : 'No document has it filled in.'),
+        h('p', null, some ? `${affected(i)} will lose ${one ? 'its' : 'their'} ${word}.` : 'No document has it filled in.'),
         shown.length > 0 && h('ul', { class: 'samples' }, shown.map((t) => h('li', null, t))),
         shown.length > 0 && total > shown.length && h('p', { class: 'fn t3' }, `and ${count(total - shown.length)} more`),
         i.values > 0 && h('p', null, i.values === 1 ? `Its 1 ${noun} goes too, with its other names.` : `Its ${count(i.values)} ${noun}s go too, with their other names.`),

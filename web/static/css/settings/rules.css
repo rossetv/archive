@@ -41,6 +41,10 @@
 .adv-line > :is(svg, .spinner, b) { flex: none; }
 .adv-line b { font-weight: var(--font-weight-semibold); }
 .adv-line .cut { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+/* A small icon's class is also that of a row's second line, whose space, size and colour it must not take. */
+.rule .body .adv-line > svg { margin-top: 0; font-size: inherit; }
+/* No stronger than the tones below, which colour the icon of a warning. */
+.rule .body :where(.adv-line) > svg:first-child { color: inherit; }
 .adv-line.bad > :is(b, svg:first-child) { color: var(--colour-bad); }
 .adv-line.warn > :is(b, svg:first-child) { color: var(--colour-accent); }
 .adv-line.good { color: var(--colour-ok); }

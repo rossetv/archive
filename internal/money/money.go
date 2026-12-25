@@ -150,13 +150,14 @@ func cutNoDecimals(s string) (string, byte) {
 	return s, 0
 }
 
-// cutCurrency takes one sign or code off either end.
+// cutCurrency takes one sign or code off either end. One right after a minus
+// stays on: "50-€" is more likely a round 50 than a credit.
 func cutCurrency(s string) (rest, currency string, ok bool) {
 	for sign := range signs {
 		if rest, ok := strings.CutPrefix(s, sign); ok {
 			return rest, sign, true
 		}
-		if rest, ok := strings.CutSuffix(s, sign); ok {
+		if rest, ok := strings.CutSuffix(s, sign); ok && !endsInMinus(rest) {
 			return rest, sign, true
 		}
 	}
@@ -164,11 +165,17 @@ func cutCurrency(s string) (rest, currency string, ok bool) {
 		if code := strings.ToUpper(s[:3]); isCode(code) {
 			return s[3:], code, true
 		}
-		if code := strings.ToUpper(s[len(s)-3:]); isCode(code) {
+		if code := strings.ToUpper(s[len(s)-3:]); isCode(code) && !endsInMinus(s[:len(s)-3]) {
 			return s[:len(s)-3], code, true
 		}
 	}
 	return s, "", false
+}
+
+// endsInMinus reports a closing minus, which the dash of a round amount is not.
+func endsInMinus(s string) bool {
+	_, closed := cutNoDecimals(s)
+	return closed == 0 && (strings.HasSuffix(s, "-") || strings.HasSuffix(s, "\u2212"))
 }
 
 func isCode(s string) bool { return len(s) == 3 && slices.Contains(strings.Fields(codes), s) }

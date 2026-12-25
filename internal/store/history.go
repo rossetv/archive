@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/collections"
@@ -35,6 +36,7 @@ type docLog struct {
 	status, step string
 	trashed      sql.NullInt64
 	entries      []logged
+	attrs        attributes.Set
 }
 
 type querier interface {
@@ -45,6 +47,10 @@ type querier interface {
 func readLog(ctx context.Context, q querier, doc int64) (docLog, error) {
 	var d docLog
 	if err := q.QueryRowContext(ctx, "SELECT status, step, trashed_at FROM documents WHERE id = ?", doc).Scan(&d.status, &d.step, &d.trashed); err != nil {
+		return d, err
+	}
+	var err error
+	if d.attrs, err = attributes.Load(ctx, q); err != nil {
 		return d, err
 	}
 	rs, err := q.QueryContext(ctx, `SELECT h.id, h.at, h.field, h.old, h.new, h.via_claude, h.undone_at,
@@ -80,9 +86,9 @@ func (d docLog) refuse(p authz.Principal, h logged) error {
 		perm = authz.Restore
 	}
 	_, known := specs[h.field]
-	_, list := ListFields[h.field]
+	a, attribute := d.attrs.ByKey(attributes.KeyOfHistoryField(h.field))
 	// A confirmation kept without what the document was waiting for stays.
-	if !trash && !known && !list && (h.field != "confirmed" || !h.old.Valid) {
+	if !trash && !known && !attribute && (h.field != "confirmed" || !h.old.Valid) {
 		return invalid("this entry cannot be undone")
 	}
 	if !p.Has(perm) {
@@ -90,6 +96,15 @@ func (d docLog) refuse(p authz.Principal, h logged) error {
 	}
 	if h.undone.Valid {
 		return invalid("already undone")
+	}
+	if attribute {
+		if err := usable(a); err != nil {
+			return err
+		}
+		// One put back as new does not take on what it held before.
+		if h.at < a.MadeAt {
+			return invalid("“%s” was put back since, so this change cannot be undone", a.Name)
+		}
 	}
 	// A trashing before the latest one has nothing left to take back.
 	if trash && h.at < d.trashed.Int64 || slices.ContainsFunc(d.entries, func(o logged) bool {
@@ -126,6 +141,11 @@ func (d docLog) refuseUnconfirm(h logged) error {
 	answers := []string{was.Step}
 	if was.Doubt {
 		answers = []string{"title", "date", "sender", "type"}
+		for _, a := range d.attrs {
+			if added(a) {
+				answers = append(answers, a.Key)
+			}
+		}
 	}
 	if slices.ContainsFunc(d.entries, func(o logged) bool {
 		return o.id > h.id && (o.field == "reread" || o.field == "reclassify" || !o.undone.Valid && slices.Contains(answers, o.field))
@@ -175,7 +195,11 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 		return 0, err
 	}
 	old := log.entries[i].old
-	switch l, list := ListFields[field]; {
+	l, list, err := e.listField(field)
+	if err != nil {
+		return 0, err
+	}
+	switch {
 	case field == "confirmed":
 		err = e.unconfirm(d, old.String)
 	case list:
@@ -187,6 +211,14 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	}
 	if err != nil {
 		return 0, err
+	}
+	if a, ok := log.attrs.ByKey(field); ok && a.Kind == attributes.ID {
+		if err := e.unjoin(a, joinedOf(log.entries[i].new)); err != nil {
+			return 0, err
+		}
+		if err := e.finish(d); err != nil {
+			return 0, err
+		}
 	}
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE history SET undone_at = ? WHERE id = ?", e.now, hid); err != nil {
 		return 0, err
@@ -201,6 +233,13 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 func (e *editor) ownList(l ListField, doc int64, old, new sql.NullString) (sql.NullString, error) {
 	var was []nameRef
 	var became []notedRef
+	// An added attribute records an empty list as nothing.
+	if !old.Valid {
+		old = sql.NullString{String: "[]", Valid: true}
+	}
+	if !new.Valid {
+		new = sql.NullString{String: "[]", Valid: true}
+	}
 	if json.Unmarshal([]byte(old.String), &was) != nil {
 		return old, nil
 	}
@@ -276,7 +315,7 @@ func led(ctx context.Context, tx *sql.Tx, l ListField, name string, v nameRef) (
 }
 
 // kind is what value_changes calls the field.
-func (l ListField) kind() string { return strings.TrimSuffix(l.Field, "s") }
+func (l ListField) kind() string { return attributes.KeyOfHistoryField(l.Field) }
 
 // revert puts back the value a change to a field replaced, along with what
 // that change settled.
@@ -289,7 +328,16 @@ func (e *editor) revert(d *docState, hid int64, field string, old sql.NullString
 		return err
 	}
 	if !set {
-		if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET set_by_person = set_by_person & ~? WHERE id = ?", int64(markOf(field)), d.id); err != nil {
+		a, ok, err := e.attr(field)
+		if err != nil {
+			return err
+		}
+		if ok && added(a) {
+			err = e.hand(d.id, a.ID, false)
+		} else {
+			_, err = e.tx.ExecContext(e.ctx, "UPDATE documents SET set_by_person = set_by_person & ~? WHERE id = ?", int64(markOf(field)), d.id)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -374,6 +422,8 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 		missing := specs[field].col + " IS NULL"
 		if l, ok := ListFields[field]; ok {
 			missing = "NOT EXISTS (SELECT 1 FROM " + l.Join + " WHERE document_id = documents.id)"
+		} else if specs[field].col == "" {
+			return nil // no document waits for an added attribute to be there
 		}
 		_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = ?, reason = ? WHERE id = ? AND "+missing+" AND "+reopenable, //nolint:gosec // names come from fixed maps
 			field, "The "+field+" is missing", doc)
@@ -423,29 +473,24 @@ func (e *editor) settleAgain(doc int64, field string, hid int64) error {
 
 // restore puts the old value of a history entry back.
 func (e *editor) restore(d *docState, field string, old sql.NullString) error {
-	switch l, isList := ListFields[field]; {
-	case field == fieldTrash:
+	if field == fieldTrash {
 		return e.untrash(d.id)
+	}
+	a, attribute, err := e.attr(field)
+	if err != nil {
+		return err
+	}
+	switch l, isList := ListFields[field]; {
+	case attribute && added(a):
+		if err := e.restoreAdded(d, a, old); err != nil {
+			return err
+		}
 	case isList:
 		var list []nameRef
 		if err := json.Unmarshal([]byte(old.String), &list); err != nil {
 			return invalid("bad history entry")
 		}
-		list, err := e.followList(l, d.id, list)
-		if err != nil {
-			return err
-		}
-		out := make([]nameRef, 0, len(list))
-		for _, t := range list {
-			r, err := e.again(l.Table, t)
-			if err != nil {
-				return err
-			}
-			if !slices.ContainsFunc(out, func(x nameRef) bool { return x.ID == r.ID }) {
-				out = append(out, r)
-			}
-		}
-		if err := e.setList(d, l, out); err != nil {
+		if err := e.restoreList(d, a, l, list); err != nil {
 			return err
 		}
 	case field == "title" || field == "note":
@@ -469,13 +514,13 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 				return invalid("bad history entry")
 			}
 			if field == "collection" {
-				r, err := e.resolve("collections", api.SetRef{ID: t.ID})
+				r, err := e.collection(t.ID)
 				if err != nil {
 					return err
 				}
 				arg, waiting = r.ID, t.Waiting
 			} else {
-				to, err := e.follow(specs[field].table, t)
+				to, err := e.follow(a, t)
 				if err != nil {
 					return err
 				}
@@ -483,7 +528,7 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 				if cur := d.ids[field]; cur.Valid && to.ID == cur.Int64 {
 					to = t
 				}
-				r, err := e.again(specs[field].table, to)
+				r, err := e.again(a, to)
 				if err != nil {
 					return err
 				}
@@ -549,28 +594,29 @@ func (e *editor) restoreDate(d *docState, old sql.NullString) error {
 
 // follow returns what a recorded value was renamed or merged into, if that
 // value is the caller's to choose, else the value as recorded.
-func (e *editor) follow(table string, t nameRef) (nameRef, error) {
+func (e *editor) follow(a attributes.Attribute, t nameRef) (nameRef, error) {
 	if t.Now == nil {
 		return t, nil
 	}
-	var name string
-	err := e.tx.QueryRowContext(e.ctx, "SELECT name FROM "+table+" WHERE id = ?", t.Now.ID).Scan(&name) //nolint:gosec // tables come from a fixed map
-	if errors.Is(err, sql.ErrNoRows) || err == nil && name != t.Now.Name {
+	now, err := e.refFor(a.Source().Values, sql.NullInt64{Int64: t.Now.ID, Valid: true})
+	if errors.Is(err, sql.ErrNoRows) || err == nil && now.Name != t.Now.Name {
 		return t, nil
 	}
 	if err != nil {
 		return nameRef{}, err
 	}
-	ok, err := e.pickable(table, t.Now.ID)
+	ok, err := e.pickable(a, t.Now.ID)
 	if err != nil || !ok {
 		return t, err
 	}
-	return *t.Now, nil
+	to := *t.Now
+	to.Printed = t.Printed
+	return to, nil
 }
 
 // followList follows each value of a recorded list, unless that would leave the
 // document with the values it already has.
-func (e *editor) followList(l ListField, doc int64, list []nameRef) ([]nameRef, error) {
+func (e *editor) followList(a attributes.Attribute, l ListField, doc int64, list []nameRef) ([]nameRef, error) {
 	cur, err := e.list(l, doc)
 	if err != nil {
 		return nil, err
@@ -578,7 +624,7 @@ func (e *editor) followList(l ListField, doc int64, list []nameRef) ([]nameRef, 
 	out := make([]nameRef, len(list))
 	ids := map[int64]bool{}
 	for i, t := range list {
-		if out[i], err = e.follow(l.Table, t); err != nil {
+		if out[i], err = e.follow(a, t); err != nil {
 			return nil, err
 		}
 		ids[out[i].ID] = true
@@ -594,12 +640,14 @@ func (e *editor) followList(l ListField, doc int64, list []nameRef) ([]nameRef, 
 type notedRef struct {
 	ID      int64     `json:"id"`
 	Name    string    `json:"name"`
+	Printed string    `json:"printed,omitempty"`
 	Waiting bool      `json:"waiting,omitempty"`
 	Now     *notedRef `json:"now,omitempty"`
 	ByList  bool      `json:"by_list,omitempty"`
 	Batch   string    `json:"batch,omitempty"`
 	// Only on the new side: undoing the entry leaves the value on the document.
-	Kept bool `json:"kept,omitempty"`
+	Kept   bool     `json:"kept,omitempty"`
+	Joined []string `json:"joined,omitempty"`
 }
 
 // Kept is for a removal undone on docs. A value typed again since has to
@@ -617,6 +665,10 @@ func Kept(ctx context.Context, tx *sql.Tx, batch string, docs []int64, name stri
 		return err
 	}
 	defer func() { _ = rs.Close() }()
+	set, err := attributes.Load(ctx, tx)
+	if err != nil {
+		return err
+	}
 	named := func(v notedRef) bool { return db.SameName(v.Name, name) }
 	done := map[int64]bool{}
 	// Whether a value renamed since was given, by its id and name then: many entries
@@ -632,7 +684,7 @@ func Kept(ctx context.Context, tx *sql.Tx, batch string, docs []int64, name stri
 		}
 		var was, became []notedRef
 		// An unreadable entry cannot be undone anyway.
-		if done[doc] || json.Unmarshal([]byte(old.String), &was) != nil || json.Unmarshal([]byte(new.String), &became) != nil {
+		if done[doc] || old.Valid && json.Unmarshal([]byte(old.String), &was) != nil || json.Unmarshal([]byte(new.String), &became) != nil {
 			continue
 		}
 		i := slices.IndexFunc(became, named)
@@ -642,7 +694,11 @@ func Kept(ctx context.Context, tx *sql.Tx, batch string, docs []int64, name stri
 		gave := nameRef{ID: became[i].ID, Name: became[i].Name}
 		renamed, known := since[gave]
 		if !known {
-			l, now := ListFields[field], nameRef{ID: gave.ID}
+			a, ok := set.ByKey(attributes.KeyOfHistoryField(field))
+			if !ok {
+				continue
+			}
+			l, now := listOf(a), nameRef{ID: gave.ID}
 			err := tx.QueryRowContext(ctx, "SELECT name FROM "+l.Table+" WHERE id = ?", now.ID).Scan(&now.Name) //nolint:gosec // tables come from a fixed map
 			if err == nil && !db.SameName(now.Name, name) {
 				renamed, err = led(ctx, tx, l, gave.Name, now)
@@ -750,7 +806,7 @@ func rewriteRefs(ctx context.Context, tx *sql.Tx, side, field, key, batch string
 		var v any
 		var list []notedRef
 		var one notedRef
-		if _, ok := ListFields[field]; ok {
+		if strings.HasPrefix(old, "[") {
 			if err := json.Unmarshal([]byte(old), &list); err != nil {
 				continue // an unreadable entry cannot be undone anyway
 			}
@@ -788,23 +844,23 @@ func rewriteRefs(ctx context.Context, tx *sql.Tx, side, field, key, batch string
 // name, else by the recorded name as an edit would: a reused id must not point
 // at some other value. A value a list change took off comes back spelt exactly,
 // not as a look-alike.
-func (e *editor) again(table string, t nameRef) (nameRef, error) {
-	var name string
-	err := e.tx.QueryRowContext(e.ctx, "SELECT name FROM "+table+" WHERE id = ?", t.ID).Scan(&name) //nolint:gosec // tables come from a fixed map
-	if err == nil && name == t.Name {
-		return nameRef{ID: t.ID, Name: name}, nil
+func (e *editor) again(a attributes.Attribute, t nameRef) (nameRef, error) {
+	r, err := e.refFor(a.Source().Values, sql.NullInt64{Int64: t.ID, Valid: true})
+	if err == nil && r.Name == t.Name {
+		return r, nil
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nameRef{}, err
 	}
 	if t.ByList {
-		return e.sameOrNew(table, t.Name)
+		return e.sameOrNew(a, t.Name)
 	}
-	return e.upsert(table, t.Name)
+	return e.upsert(a, t.Name)
 }
 
 // sameOrNew finds the value spelt so, capitals aside, or makes it.
-func (e *editor) sameOrNew(table, name string) (nameRef, error) {
+func (e *editor) sameOrNew(a attributes.Attribute, name string) (nameRef, error) {
+	table := a.Source().Values
 	id, err := db.Named(e.ctx, e.tx, table, name, 0)
 	if err == nil {
 		var out nameRef
@@ -814,7 +870,11 @@ func (e *editor) sameOrNew(table, name string) (nameRef, error) {
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nameRef{}, err
 	}
-	r, err := e.tx.ExecContext(e.ctx, "INSERT INTO "+table+" (name) VALUES (?)", name) //nolint:gosec // tables come from a fixed map
+	insert, args := "INSERT INTO "+table+" (name) VALUES (?)", []any{name} //nolint:gosec // table names are fixed
+	if added(a) {
+		insert, args = "INSERT INTO attribute_values (attribute_id, name) VALUES (?, ?)", []any{a.ID, name}
+	}
+	r, err := e.tx.ExecContext(e.ctx, insert, args...)
 	if err != nil {
 		return nameRef{}, err
 	}

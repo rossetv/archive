@@ -183,6 +183,12 @@ func (e *editor) undoEntry(hid int64, record bool) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	// Nothing of an attribute that cannot be written is read for the record.
+	if a, ok, err := e.attr(field); err != nil {
+		return 0, err
+	} else if ok && !a.On() {
+		return e.undoRow(hid)
+	}
 	was, err := e.held(doc, field)
 	if err != nil {
 		return 0, err
@@ -191,27 +197,45 @@ func (e *editor) undoEntry(hid int64, record bool) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	var old, new sql.NullString
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT old, new FROM history WHERE id = ?", hid).Scan(&old, &new); err != nil {
+		return 0, err
+	}
 	if _, err := e.undoRow(hid); err != nil {
 		return 0, err
 	}
-	_, list := ListFields[field]
+	_, attribute, err := e.attr(field)
+	if err != nil {
+		return 0, err
+	}
 	switch _, known := specs[field]; {
 	case field == fieldTrash:
 		e.recorded = true
 		return doc, e.log(doc, fieldRestored, nil, nil)
-	case !known && !list:
+	case !known && !attribute:
 		return doc, nil // an acceptance: the document waits for a look again
 	}
 	is, err := e.held(doc, field)
 	if err != nil {
 		return 0, err
 	}
+	// The IDs this undo took off an account, and those it put back, so that
+	// undoing it in turn does the reverse.
+	was, is = withJoined(was, joinedOf(new)), withJoined(is, joinedOf(old))
 	e.recorded = true
 	return doc, e.logMarked(doc, field, was, is, sql.NullBool{Bool: marked, Valid: true})
 }
 
 // held is what the document has in a field, as a history entry records it.
 func (e *editor) held(doc int64, field string) (any, error) {
+	a, attribute, err := e.attr(field)
+	if err != nil {
+		return nil, err
+	}
+	if attribute && added(a) {
+		v, err := e.state(doc, a)
+		return jsonArg(v), err
+	}
 	sp, known := specs[field]
 	l, isList := ListFields[field]
 	switch {

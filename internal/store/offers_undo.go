@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
 )
@@ -74,7 +75,12 @@ func (s *Store) ListAfterUndo(ctx context.Context, p authz.Principal, entry int6
 	if err := tx.QueryRowContext(ctx, "SELECT document_id, field, old, new FROM history WHERE id = ?", entry).Scan(&doc, &field, &old, &new); err != nil {
 		return out, err
 	}
-	e, l := s.newEditor(ctx, tx, p, ""), ListFields[field]
+	e := s.newEditor(ctx, tx, p, "")
+	a, ok, err := e.attr(field)
+	if err != nil || !ok {
+		return out, err
+	}
+	l := listOf(a)
 	if old, err = e.ownList(l, doc, old, new); err != nil {
 		return out, err
 	}
@@ -82,10 +88,10 @@ func (s *Store) ListAfterUndo(ctx context.Context, p authz.Principal, entry int6
 	if err := json.Unmarshal([]byte(old.String), &list); err != nil {
 		return old, nil //nolint:nilerr // shown as recorded: its undo is refused
 	}
-	if list, err = e.followList(l, doc, list); err != nil {
+	if list, err = e.followList(a, l, doc, list); err != nil {
 		return out, err
 	}
-	if list, err = e.once(l.Table, list); err != nil {
+	if list, err = e.once(a, list); err != nil {
 		return out, err
 	}
 	b, err := json.Marshal(list)
@@ -94,10 +100,10 @@ func (s *Store) ListAfterUndo(ctx context.Context, p authz.Principal, entry int6
 
 // once is list as restore would give it, each value one time, found without
 // making the values that restore would have to make.
-func (e *editor) once(table string, list []nameRef) ([]nameRef, error) {
+func (e *editor) once(a attributes.Attribute, list []nameRef) ([]nameRef, error) {
 	out := make([]nameRef, 0, len(list))
 	for _, t := range list {
-		r, err := e.standing(table, t)
+		r, err := e.standing(a, t)
 		if err != nil {
 			return nil, err
 		}
@@ -109,24 +115,30 @@ func (e *editor) once(table string, list []nameRef) ([]nameRef, error) {
 }
 
 // standing is the value again would answer with, under id 0 where it would make one.
-func (e *editor) standing(table string, t nameRef) (nameRef, error) {
+func (e *editor) standing(a attributes.Attribute, t nameRef) (nameRef, error) {
 	none := nameRef{Name: t.Name}
-	var name string
-	err := e.tx.QueryRowContext(e.ctx, "SELECT name FROM "+table+" WHERE id = ?", t.ID).Scan(&name) //nolint:gosec // tables come from a fixed map
-	if err == nil && name == t.Name {
-		return nameRef{ID: t.ID, Name: name}, nil
+	table := a.Source().Values
+	r, err := e.refFor(table, sql.NullInt64{Int64: t.ID, Valid: true})
+	if err == nil && r.Name == t.Name {
+		return r, nil
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return none, err
 	}
-	id, err := db.Named(e.ctx, e.tx, table, t.Name, 0)
+	// A value taken off by a list change comes back spelt exactly, not as another name of one.
+	var id int64
+	if t.ByList {
+		id, err = db.Named(e.ctx, e.tx, table, t.Name, 0)
+	} else {
+		id, err = attributes.Find(e.ctx, e.tx, a, t.Name)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return none, nil
 	}
 	if err != nil {
 		return none, err
 	}
-	r, err := e.refFor(table, sql.NullInt64{Int64: id, Valid: true})
+	r, err = e.refFor(table, sql.NullInt64{Int64: id, Valid: true})
 	if err != nil || t.ByList && !db.SameName(r.Name, t.Name) {
 		return none, err
 	}

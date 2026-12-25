@@ -105,6 +105,9 @@ type App struct {
 	// Handler serves the web app, the OAuth endpoints, upload links and /mcp.
 	Handler http.Handler
 
+	// life is done when the app closes; stop ends it.
+	life    context.Context
+	stop    context.CancelFunc
 	runner  *jobs.Runner
 	seclog  *seclog.Log
 	mcpAuth *mcpVerifier
@@ -178,7 +181,17 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	attrs := &attrchange.Service{DB: d, Now: a.now, Client: ruleClient(a.Settings, clients)}
 	a.Pipeline = pipeline.New(pipeline.Deps{DB: d, Settings: a.Settings, Files: a.Files, PDF: a.PDF, Heavy: a.Heavy,
 		Queue: a.Queue, Client: clients, Health: a.Health, Now: a.now})
-	a.Settings.OnChange = a.Pipeline.SettingsChanged
+	a.life, a.stop = context.WithCancel(context.WithoutCancel(ctx))
+	// The form that asks for the attributes is tried again when they change, and
+	// with another provider, model or key. It runs on its own.
+	tryForm := func() { a.Pipeline.TryForm(a.life) }
+	attrs.Wake, attrs.Changed = a.Pipeline.WakeFill, tryForm
+	a.Settings.OnChange = func(ctx context.Context, key string) {
+		a.Pipeline.SettingsChanged(ctx, key)
+		if key == settings.KeyAI {
+			tryForm()
+		}
+	}
 	a.runner = &jobs.Runner{
 		Queue:    a.Queue,
 		Handlers: a.Pipeline.Handlers(),
@@ -561,7 +574,7 @@ func (a *App) warnings(_ context.Context, p authz.Principal) []api.HealthPart {
 	}
 	var out []api.HealthPart
 	for _, s := range a.Health.Warnings() {
-		out = append(out, api.HealthPart{Key: s.Part, Title: web.WarningTitle(s.Part), State: "bad", Summary: s.Message, Explain: health.Explanation(s.Part, s.Fault), Fault: s.Fault, Link: "#/settings"})
+		out = append(out, api.HealthPart{Key: s.Part, Title: web.WarningTitle(s.Part), State: "bad", Summary: s.Message, Explain: health.Explanation(s.Part, s.Fault), Fault: s.Fault, Link: web.WarningLink(s.Part)})
 	}
 	return out
 }
@@ -573,7 +586,7 @@ func (a *App) Run(ctx context.Context) error {
 		slog.Error("could not resume processing", "err", err)
 	}
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context){a.Mail.Run, a.Maintenance.Run, a.reindexStale} {
+	for _, run := range []func(context.Context){a.Mail.Run, a.Maintenance.Run, a.reindexStale, a.Pipeline.Fill} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -600,6 +613,7 @@ const flushWait = time.Second
 // Close writes what the security log still counts, stops pdfium and closes the
 // database. Stop Run first.
 func (a *App) Close() error {
+	a.stop()
 	a.mcpAuth.writes.Wait()
 	ctx, cancel := context.WithTimeout(context.Background(), flushWait)
 	defer cancel()

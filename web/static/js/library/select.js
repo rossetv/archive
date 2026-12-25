@@ -2,7 +2,8 @@
 // that are part of the current result; the other ticks are remembered and said so.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { BULK_CAP, fmtN, pageOf, put, S, T, M, filterCount, selectionOn } from './state.js';
+import { BULK_CAP, fmtN, pageOf, put, S, T, M, filterCount, selectionOn, CORE, attr, lower, some, oneOf } from './state.js';
+import { attributes } from '../attributes.js';
 import { load } from './data.js';
 import { sameName } from '../common.js';
 import { list } from './rail.js';
@@ -56,8 +57,13 @@ function tool(cls, ic, label, fn) {
   return b;
 }
 
+// The attributes whose values can be set, added or taken off several documents, but for Tags, which has its own.
+const bulkable = () => attributes(M.ctx).filter((a) => (a.kind === 'one' || a.kind === 'several') && a.builtin !== 'tag');
+
 function build() {
   parts = { tools: [] };
+  const tag = attr('tag');
+  const details = bulkable().length > 0 || (M.ctx.me().collections || []).length > 1;
   parts.num = h('span', { class: 'num' });
   parts.word = h('span', { class: 'word' });
   parts.count = h('button', { type: 'button', class: 'tool sel-count', 'aria-haspopup': 'menu', onclick: selectMenu },
@@ -71,7 +77,7 @@ function build() {
     parts.count,
     h('button', { type: 'button', class: 'tool find-low', onclick: focusSearch }, icon('search', 's'), h('span', { class: 'lbl' }, 'Search')),
     h('span', { class: 'sep' }),
-    tool('', 'tag', 'Tag', tagMenu), tool('', 'edit', 'Details', setMenu), tool('', 'refresh', 'Read again', rerunMenu),
+    tag && tool('', 'tag', capital(oneOf(tag)), tagMenu), details && tool('', 'edit', 'Details', setMenu), tool('', 'refresh', 'Read again', rerunMenu),
     M.ctx.can('trash') && tool('bad', 'trash', 'Trash', trashSelected),
     h('span', { class: 'sep' }),
     h('button', { type: 'button', class: 'tool', 'aria-label': 'End selection', onclick: endSelecting }, icon('close', 's')));
@@ -307,43 +313,51 @@ export function markMore(el) {
   check();
 }
 
-// What a document can name several of: one is added to the ticked documents or taken off them in the same way.
-const LISTS = {
-  tag: { label: 'Tag', icon: 'tag', add: 'add_tag', remove: 'remove_tag' },
-  person: { label: 'Person', icon: 'user', add: 'add_people', remove: 'remove_people' },
-};
+const capital = (word) => word.charAt(0).toUpperCase() + word.slice(1);
 
-function listActions(kind, n) {
-  const of = LISTS[kind];
-  const add = (id, name) => bulk({ op: of.add, value: { id } }, (c) => `${of.label} “${name}” added to ${docs(c)}`);
-  const create = (name) => bulk({ op: of.add, value: { name } }, (c) => `${of.label} “${name}” added to ${docs(c)}`);
-  const remove = (id, name) => bulk({ op: of.remove, value: { id } }, (c) => `${of.label} “${name}” removed from ${docs(c)}`);
+const ICONS = { tag: 'tag', person: 'user' };
+// The ops of the two that had their own before other attributes did.
+const OPS = { tag: ['add_tag', 'remove_tag'], person: ['add_people', 'remove_people'] };
+
+// What a document can name several of: one is added to the ticked documents or taken off them in the same way.
+function listActions(a, n) {
+  const word = oneOf(a);
+  const label = capital(word);
+  const [addOp, removeOp] = OPS[a.builtin] || ['add_value', 'remove_value'];
+  const attribute = OPS[a.builtin] ? undefined : a.key;
+  const add = (id, name) => bulk({ op: addOp, attribute, value: { id } }, (c) => `${label} “${name}” added to ${docs(c)}`);
+  const create = (name) => bulk({ op: addOp, attribute, value: { name } }, (c) => `${label} “${name}” added to ${docs(c)}`);
+  const remove = (id, name) => bulk({ op: removeOp, attribute, value: { id } }, (c) => `${label} “${name}” removed from ${docs(c)}`);
   return {
     add,
-    findAdd: () => finder(kind, `Add a ${kind} to ${docs(n)}`, add, create),
-    findRemove: () => finder(kind, `Remove a ${kind} from ${docs(n)}`, remove),
+    findAdd: () => finder(a, word, `Add ${some(word)} to ${docs(n)}`, add, create),
+    findRemove: () => finder(a, word, `Remove ${some(word)} from ${docs(n)}`, remove),
   };
 }
 
 function tagMenu(e) {
-  const tags = [...list('tag')].sort((a, b) => b.count - a.count).slice(0, 8);
+  const a = attr('tag');
+  if (!a) return;
+  const word = oneOf(a);
+  const tags = [...list('tag')].sort((x, y) => y.count - x.count).slice(0, 8);
   const n = sendable().length;
-  const { add, findAdd, findRemove } = listActions('tag', n);
+  const { add, findAdd, findRemove } = listActions(a, n);
   const marker = h('span', { class: 'tag-list' });
   M.ctx.menu(e.currentTarget, [
-    { title: `Add a tag to ${docs(n)}` },
-    { label: 'Find or add a tag…', icon: 'search', fn: findAdd },
+    { title: `Add ${some(word)} to ${docs(n)}` },
+    { label: `Find or add ${some(word)}…`, icon: 'search', fn: findAdd },
     ...tags.map((t) => ({ label: t.name, icon: 'tag', fn: () => add(Number(t.value), t.name) })),
     { sep: true },
-    { label: 'Remove a tag…', icon: 'close', fn: findRemove },
+    { label: `Remove ${some(word)}…`, icon: 'close', fn: findRemove },
   ], marker);
   markMore(marker.parentElement);
 }
 
 // A search box over every value of a kind, not only the ones the current view shows.
 // create: offers the typed name as a new value. none: offers leaving the field empty.
-function finder(kind, heading, choose, create, none) {
-  const input = h('input', { class: 'field', type: 'search', autocomplete: 'off', placeholder: `Find a ${kind}`, 'aria-label': `Find a ${kind}` });
+function finder(a, word, heading, choose, create, none) {
+  const kind = a.key;
+  const input = h('input', { class: 'field', type: 'search', autocomplete: 'off', placeholder: `Find ${some(word)}`, 'aria-label': `Find ${some(word)}` });
   const results = h('div', { class: 'value-results' }, h('p', { class: 't2' }, 'Loading…'));
   let s;
   let timer;
@@ -361,10 +375,10 @@ function finder(kind, heading, choose, create, none) {
     }
     if (mine !== latest) return;
     const fresh = create && typed && !values.some((v) => sameName(v.name, typed));
-    put(results, none && !typed && hit('close', `No ${kind}`, null, none),
-      values.map((v) => hit(LISTS[kind]?.icon || 'check', v.name, v.count, () => choose(v.id, v.name))),
-      fresh && hit('plus', `New ${kind} “${typed}”`, null, () => create(typed)),
-      !values.length && !fresh && h('p', { class: 't2' }, typed ? `No ${kind} matches.` : `No ${kind} yet.`));
+    put(results, none && !typed && hit('close', `No ${word}`, null, none),
+      values.map((v) => hit(ICONS[kind] || 'check', v.name, v.count, () => choose(v.id, v.name))),
+      fresh && hit('plus', `New ${word} “${typed}”`, null, () => create(typed)),
+      !values.length && !fresh && h('p', { class: 't2' }, typed ? `No ${word} matches.` : `No ${word} yet.`));
     markMore(results);
   };
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(fill, 150); });
@@ -376,13 +390,22 @@ function finder(kind, heading, choose, create, none) {
 
 function setMenu(e) {
   const n = sendable().length;
-  const items = [['type', 'Type'], ['sender', 'Sender']].map(([kind, label]) => ({ label: label + '…', fn: () => {
-    const set = (value, name) => bulk({ op: `set_${kind}`, value }, (c) => `${label} set to “${name}” for ${docs(c)}`);
-    const clear = () => bulk({ op: `set_${kind}`, value: {} }, (c) => `${label} cleared for ${docs(c)}`);
-    finder(kind, `Set ${kind} for ${docs(n)}`, (id, name) => set({ id }, name), (name) => set({ name }, name), clear);
-  } }));
-  const person = listActions('person', n);
-  items.push({ label: 'Add person…', fn: person.findAdd }, { label: 'Remove person…', fn: person.findRemove });
+  // Type before Sender as ever, then those that hold several, then the household's own single ones.
+  const rank = (a) => (CORE.includes(a.builtin) ? ['type', 'sender', 'person'].indexOf(a.builtin) : 3);
+  const items = bulkable().sort((a, b) => rank(a) - rank(b)).flatMap((a) => {
+    if (a.kind === 'several') {
+      const { findAdd, findRemove } = listActions(a, n);
+      return [{ label: `Add ${oneOf(a)}…`, fn: findAdd }, { label: `Remove ${oneOf(a)}…`, fn: findRemove }];
+    }
+    const label = a.name;
+    const core = CORE.includes(a.builtin);
+    const send = (value) => (core ? { op: `set_${a.builtin}`, value } : { op: 'set_value', attribute: a.key, value });
+    return [{ label: label + '…', fn: () => {
+      const set = (value, name) => bulk(send(value), (c) => `${label} set to “${name}” for ${docs(c)}`);
+      const clear = () => bulk(send({}), (c) => `${label} cleared for ${docs(c)}`);
+      finder(a, lower(label), `Set ${lower(label)} for ${docs(n)}`, (id, name) => set({ id }, name), (name) => set({ name }, name), clear);
+    } }];
+  });
   const cols = M.ctx.me().collections || [];
   if (cols.length > 1) items.push({ label: 'Collection…', fn: () => collectionSheet(cols, n) });
   M.ctx.menu(e.currentTarget, items);

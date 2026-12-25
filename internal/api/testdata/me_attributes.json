@@ -9,6 +9,6 @@
   "attributes": [
     {"key": "sender", "builtin": "sender", "name": "Sender", "kind": "one", "line": "Who it is from, such as Acme Energy", "ask": true, "everywhere": true, "collections": [], "on_rows": false},
     {"key": "a12", "name": "Team", "kind": "one", "line": "The team it is about", "ask": false, "everywhere": false, "collections": [4], "on_rows": false},
-    {"key": "a7", "builtin": "amount", "name": "Amount", "kind": "amount", "line": "What it comes to", "ask": false, "everywhere": true, "collections": [], "on_rows": true}
+    {"key": "amount", "builtin": "amount", "name": "Amount", "kind": "amount", "line": "What it comes to", "ask": false, "everywhere": true, "collections": [], "on_rows": true}
   ]
 }

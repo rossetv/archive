@@ -1,8 +1,8 @@
 package api
 
-// Attribute is something the household records about its documents. Key is
-// "sender", "type", "person", "tag" or "note" for those five, else "a<id>";
-// Builtin names a ready-made one and is absent for the household's own. Kind is
+// Attribute is something the household records about its documents. Builtin
+// names a ready-made one, whose Key it then is, and is absent for the
+// household's own, keyed "a<id>". Kind is
 // "one", "several", "id", "text", "date" or "amount". Line says what it is.
 // Unless Everywhere, it applies in Collections (ids) only. Ask means an unsure
 // AI asks rather than leaves it empty. OnRows means its value shows on rows.
@@ -98,12 +98,13 @@ type AttributeFacetValue struct {
 }
 
 // SettingsAttribute is an attribute as Settings shows it, on or off. Documents
-// is how many carry it.
+// is how many carry it. Advice is absent while its rule has no verdict.
 type SettingsAttribute struct {
 	Attribute
-	Rule      string `json:"rule"`
-	On        bool   `json:"on"`
-	Documents int    `json:"documents"`
+	Rule      string      `json:"rule"`
+	On        bool        `json:"on"`
+	Documents int         `json:"documents"`
+	Advice    *RuleAdvice `json:"advice,omitempty"`
 }
 
 // AttributesResponse answers GET /api/attributes (perm manage_settings, as all
@@ -136,7 +137,8 @@ type NewAttributeRequest struct {
 
 // AttributePatchRequest is the body of PATCH /api/attributes/{key}, which
 // answers SettingsAttribute; absent fields are kept. DELETE
-// /api/attributes/{key} answers 204.
+// /api/attributes/{key}?confirm=1 answers 204; without confirm it deletes
+// nothing and answers 409 UndoRefusal.
 type AttributePatchRequest struct {
 	Name        *string  `json:"name,omitempty"`
 	Rule        *string  `json:"rule,omitempty"`

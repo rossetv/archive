@@ -90,8 +90,9 @@ type UndoRequest struct {
 	Confirm bool `json:"confirm,omitempty"`
 }
 
-// UndoRefusal is its 409 body when Confirm is needed: the undo is of an
-// attribute that was added and has since got values.
+// UndoRefusal is the 409 body when a confirmation is needed: of the undo of an
+// attribute that was added and has since got values, and of DELETE
+// /api/attributes/{key}.
 type UndoRefusal struct {
 	Error  string          `json:"error"`
 	Impact AttributeImpact `json:"impact"`

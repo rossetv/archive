@@ -62,8 +62,8 @@ type DocumentRow struct {
 // needs), sort (best, newest, oldest, added, title; best only with q and the
 // default then), cursor (the previous NextCursor), limit. Rows with q carry a
 // Match. NextCursor is empty on the last page. An added attribute filters by
-// its key: a7=12 (repeatable) for a value's id, a9.from and a9.to for a date or
-// an amount.
+// its key: account=12 or a14=3 (repeatable) for a value's id, due.from and
+// due.to for a date or an amount.
 type DocumentsResponse struct {
 	Documents  []DocumentRow `json:"documents"`
 	Total      int           `json:"total"`

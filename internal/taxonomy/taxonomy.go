@@ -885,10 +885,12 @@ func singleEntries(ctx context.Context, tx *sql.Tx, k kindInfo, from, into ref) 
 	for i, l := range links {
 		was, is := from, into
 		if k.account() {
-			name := cmp.Or(l.printed, from.name)
-			err := tx.QueryRowContext(ctx, `SELECT shown FROM attribute_ids WHERE attribute_id = ? AND norm = ?`, k.ID, idmatch.Norm(name)).Scan(&name)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return nil, err
+			name := l.printed
+			if name != "" {
+				err := tx.QueryRowContext(ctx, `SELECT shown FROM attribute_ids WHERE attribute_id = ? AND norm = ?`, k.ID, idmatch.Norm(name)).Scan(&name)
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return nil, err
+				}
 			}
 			printed := l.printed
 			if l.byHand && printed == name {

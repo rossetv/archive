@@ -3,6 +3,7 @@ package taxonomy_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/authz"
@@ -46,6 +47,29 @@ func TestARenameOrMergeLeavesAHiddenValueItsOtherName(t *testing.T) {
 			var id int64
 			if err := d.R.QueryRow(`SELECT value_id FROM attribute_aliases WHERE name = 'invoices'`).Scan(&id); err != nil || id != 1 {
 				t.Errorf("invoices is another name of %d (%v), want 1", id, err)
+			}
+		})
+	}
+}
+
+func TestADocumentWithNoPrintedIDIsGivenNoneByARemovalOrItsUndo(t *testing.T) {
+	for name, gone := range map[string]func(*testing.T, *taxonomy.Service) string{
+		"merge":  func(t *testing.T, s *taxonomy.Service) string { return merge(t, s, "account", 2, 1) },
+		"delete": func(t *testing.T, s *taxonomy.Service) string { return remove(t, s, "account", 2) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, d := accountsSetup(t)
+			run(t, d, `UPDATE document_values SET printed = '' WHERE document_id = 2`)
+			before := held(t, d)
+			batch := gone(t, s)
+			var recorded string
+			if err := d.R.QueryRow(`SELECT old || COALESCE(new, '') FROM history WHERE batch = ?`, batch).Scan(&recorded); err != nil ||
+				strings.Contains(recorded, "8841") {
+				t.Errorf("history %s %v", recorded, err)
+			}
+			counted(t, undo(t, s, admin, batch), 1, 0, 0)
+			if got := held(t, d); got != before {
+				t.Errorf("got  %s\nwant %s", got, before)
 			}
 		})
 	}

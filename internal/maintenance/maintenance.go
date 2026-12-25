@@ -577,5 +577,38 @@ func (s *Service) prune(ctx context.Context) (string, error) {
 	if s.OAuth != nil {
 		do("oauth", func() (int64, error) { return 0, s.OAuth.Prune(ctx) })
 	}
+	do("upgrade copies", func() (int64, error) { return s.pruneUpgradeCopies(now.Add(-limits.UpgradeCopyRetention)) })
 	return strings.Join(parts, ", "), errors.Join(errs...)
+}
+
+var upgradeCopyRe = regexp.MustCompile(`^archive-before-attributes-\d{8}\.db$`)
+
+// pruneUpgradeCopies removes the copies made before an upgrade that were written
+// before cutoff, and returns how many went.
+func (s *Service) pruneUpgradeCopies(cutoff time.Time) (int64, error) {
+	dir := filepath.Join(s.DataDir, "backup")
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	for _, e := range entries {
+		if !upgradeCopyRe.MatchString(e.Name()) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			return n, err
+		}
+		if info.ModTime().Before(cutoff) {
+			if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
+				return n, err
+			}
+			n++
+		}
+	}
+	return n, nil
 }

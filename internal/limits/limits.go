@@ -85,6 +85,9 @@ const (
 	// AttributeUndo is how long a deleted or merged attribute keeps its values,
 	// so that the change can be undone: as long as a document stays in the Trash.
 	AttributeUndo = TrashRetention
+	// UpgradeCopyRetention is how long the copy of the database made before an
+	// upgrade is kept. It still holds what has since been deleted for good.
+	UpgradeCopyRetention = 30 * 24 * time.Hour
 	// SecurityLogRetention is how long security log entries are kept before
 	// they are pruned, long enough to investigate a late-found incident.
 	SecurityLogRetention = 365 * 24 * time.Hour

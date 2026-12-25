@@ -470,3 +470,43 @@ func TestPicturesStayWhileAFileNeverDeletedHereIsStillOnDisk(t *testing.T) {
 		}
 	}
 }
+
+func TestNightlyRunRemovesTheCopyMadeBeforeTheUpgradeAfterThirtyDays(t *testing.T) {
+	e := newEnv(t)
+	backup := filepath.Join(e.dir, "backup")
+	if err := os.MkdirAll(backup, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	day := 24 * time.Hour
+	// The date in a name says nothing of the age: the file's own time decides.
+	ages := map[string]time.Duration{
+		"archive-before-attributes-20260515.db":     31 * day,
+		"archive-before-attributes-20260101.db":     29 * day,
+		"archive-before-attributes-20260101.db.bak": 90 * day,
+		"my-archive-before-attributes-20260101.db":  90 * day,
+		"notes.txt": 90 * day,
+	}
+	for name, age := range ages {
+		p := filepath.Join(backup, name)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mt := noon.Add(-age)
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := e.RunOnce(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg := stepErr(res, "prune"); msg != "" {
+		t.Fatalf("prune step: %s", msg)
+	}
+	for name := range ages {
+		want := name != "archive-before-attributes-20260515.db"
+		if got := exists(filepath.Join(backup, name)); got != want {
+			t.Errorf("%s exists=%v, want %v", name, got, want)
+		}
+	}
+}

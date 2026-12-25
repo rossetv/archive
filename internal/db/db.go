@@ -213,8 +213,8 @@ func migrate(ctx context.Context, w *sql.DB, files fs.FS, dir string) (err error
 }
 
 // copyBeforeAttributes writes a whole copy of a database that has documents and
-// still lacks the attributes, beside the nightly copies but under a name their
-// pruning leaves alone.
+// still lacks the attributes, beside the nightly copies but under a name of its
+// own: the nightly run removes it once it is limits.UpgradeCopyRetention old.
 func copyBeforeAttributes(ctx context.Context, conn *sql.Conn) error {
 	var due bool
 	if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'documents')

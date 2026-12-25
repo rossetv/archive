@@ -9,8 +9,15 @@ const STEPS = [
   ['embed', 'Search by meaning', 'Finds “car insurance” even when the page says “motor policy”. Changing it prepares every document again in the background; searching for words keeps working.'],
 ];
 
-// The last list each provider gave, shown on a later visit while it is asked again.
+// The last list each provider gave, shown on a later visit while it is asked again. Kept in the browser too,
+// so a reload shows a saved model by its name at once.
 const lastLists = {};
+try {
+  const kept = JSON.parse(localStorage.getItem('archive-models'));
+  const model = (m) => typeof m?.id === 'string' && typeof m.name === 'string' && Array.isArray(m.purposes);
+  for (const [p] of PROVIDERS) if (Array.isArray(kept?.[p]) && kept[p].every(model)) lastLists[p] = kept[p];
+} catch { /* private mode or not JSON: no lists yet */ }
+const keepLists = () => { try { localStorage.setItem('archive-models', JSON.stringify(lastLists)); } catch { /* lasts until reload */ } };
 
 // The save of a new key and the test after it can each start stopped documents again. No
 // number is given when the server withholds one: some are documents the person may not see.
@@ -33,7 +40,12 @@ export async function ai(c, ctx) {
     if (!usable(provider)) return [];
     // The promise is kept, so two steps asking at once share one request.
     if (!models[provider]) {
-      models[provider] = api.get('/api/ai/models?provider=' + provider).then((r) => { lastLists[provider] = r.models; return r.models; }, () => { failedLists.add(provider); return []; });
+      const asked = api.get('/api/ai/models?provider=' + provider).then((r) => {
+        // A key replaced or removed meanwhile has had its list forgotten.
+        if (models[provider] === asked) { lastLists[provider] = r.models; keepLists(); }
+        return r.models;
+      }, () => { if (models[provider] === asked) failedLists.add(provider); return []; });
+      models[provider] = asked;
     }
     return models[provider];
   };
@@ -50,7 +62,7 @@ export async function ai(c, ctx) {
   const keyRows = {};
   const redrawKeys = () => Object.values(keyRows).forEach((r) => r.draw());
   // A replaced or removed key may offer other models.
-  const forgetModels = (provider) => { delete models[provider]; delete lastLists[provider]; failedLists.delete(provider); };
+  const forgetModels = (provider) => { delete models[provider]; delete lastLists[provider]; keepLists(); failedLists.delete(provider); };
 
   const keyRow = (provider, label) => {
     const k = () => s[provider + '_key'];
@@ -164,11 +176,14 @@ export async function ai(c, ctx) {
     const fill = async () => {
       const p = steps[k].provider;
       // The provider can take seconds to list its models, so what is known already is shown first.
-      draw(lastLists[p] || [], usable(p));
+      // A kept list may outlast its key, removed from another browser.
+      draw((usable(p) && lastLists[p]) || [], usable(p));
       offer();
       const all = await modelsFor(p);
       // Another provider may have been chosen while this list was on its way.
       if (p !== steps[k].provider) return;
+      // With no fresh list, the kept one still names the chosen model.
+      if (failedLists.has(p) && steps[k].model && lastLists[p]) return;
       const shown = steps[k].model;
       draw(all, false);
       if (steps[k].model !== shown) offer();

@@ -40,6 +40,15 @@ func setupList(t *testing.T, k listKind, names ...string) (*taxonomy.Service, *d
 	return s, d
 }
 
+// under makes a value under a number another has had. Numbers are no longer given
+// out twice, but an upgraded database may hold one that was.
+func under(t *testing.T, d *db.DB, k listKind, id int64, name string) {
+	t.Helper()
+	if _, err := d.W.Exec("INSERT INTO "+k.table+" (id, name) VALUES (?, ?)", id, name); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func give(t *testing.T, d *db.DB, k listKind, doc int, ids ...int) {
 	t.Helper()
 	for _, id := range ids {
@@ -137,7 +146,8 @@ func TestUndoingAnAdditionTakesOffThatNameThoughItsNumberWasReused(t *testing.T)
 					}
 					batches = append(batches, last(t, s))
 				}
-				change(t, d, 4, k.add("Bob")) // takes the number Dan had
+				under(t, d, k, 3, "Bob") // the number Dan had
+				change(t, d, 4, k.add("Bob"))
 				undo(t, s, admin, batches[1])
 				undo(t, s, admin, batches[0])
 				revert(t, d, added)
@@ -160,6 +170,7 @@ func TestUndoingAMergeAfterTheDeletionLeavesNoNameTypedInBetween(t *testing.T) {
 				}
 				merged := last(t, s)
 				deleted := remove(t, s, k.kind, 1)
+				under(t, d, k, 1, typedAs)
 				typed := change(t, d, 1, k.add(typedAs))
 				dropped := change(t, d, 1, k.drop(numbered(t, d, k, typedAs)))
 				undo(t, s, admin, deleted)
@@ -191,10 +202,8 @@ func TestUndoingAnAdditionLeavesAnotherNameUnderItsNumber(t *testing.T) {
 				s, d := setupList(t, k, "Bob", "Dan")
 				give(t, d, k, 1, 2)
 				dan := remove(t, s, k.kind, 2)
+				under(t, d, k, 2, "Cat")
 				added := change(t, d, 1, k.add("Cat"))
-				if id := numbered(t, d, k, "Cat"); id != 2 {
-					t.Fatalf("Cat is number %d", id)
-				}
 				cat := remove(t, s, k.kind, 2)
 				undo(t, s, admin, dan)
 				undo(t, s, admin, cat)
@@ -217,8 +226,9 @@ func TestUndoingAnAdditionLeavesAnotherValueWhenTheAddedOneIsGone(t *testing.T) 
 			give(t, d, k, 1, 2)
 			dan := remove(t, s, k.kind, 2)
 			added := change(t, d, 1, k.add("Cat"))
-			taken := change(t, d, 1, k.drop(numbered(t, d, k, "Cat")))
-			merge(t, s, k.kind, 2, 1)
+			cat := numbered(t, d, k, "Cat")
+			taken := change(t, d, 1, k.drop(cat))
+			merge(t, s, k.kind, cat, 1)
 			undo(t, s, admin, dan)
 			revert(t, d, taken)
 			revert(t, d, added)
@@ -240,7 +250,7 @@ func TestUndoingAnAdditionLeavesAValueGivenItsOldName(t *testing.T) {
 			s, d := setupList(t, k, "Kit")
 			give(t, d, k, 1, 1)
 			added := change(t, d, 1, k.add("Cat"))
-			rename(t, s, k.kind, 2, "Zed")
+			rename(t, s, k.kind, numbered(t, d, k, "Cat"), "Zed")
 			rename(t, s, k.kind, 1, "Cat")
 			revert(t, d, added)
 			wantNames(t, d, k, 1, "Cat")
@@ -254,7 +264,7 @@ func TestUndoingAnAdditionTakesOffAValueSpeltAnotherWaySince(t *testing.T) {
 			s, d := setupList(t, k, "Pat")
 			give(t, d, k, 1, 1)
 			added := change(t, d, 1, k.add("O’Brien"))
-			rename(t, s, k.kind, 2, "O'Brien")
+			rename(t, s, k.kind, numbered(t, d, k, "O’Brien"), "O'Brien")
 			revert(t, d, added)
 			wantNames(t, d, k, 1, "Pat")
 		})
@@ -268,7 +278,7 @@ func TestUndoingAnAdditionTakesOffAValueWhoseRenameIsNotOnRecord(t *testing.T) {
 			_, d := setupList(t, k, "Pat")
 			give(t, d, k, 1, 1)
 			added := change(t, d, 1, k.add("Kim"))
-			run(t, d, "UPDATE "+k.table+" SET name = 'Kim Smith' WHERE id = 2")
+			run(t, d, "UPDATE "+k.table+" SET name = 'Kim Smith' WHERE name = 'Kim'")
 			change(t, d, 2, k.add("Kim"))
 			revert(t, d, added)
 			wantNames(t, d, k, 1, "Pat")
@@ -282,6 +292,7 @@ func TestANameTypedAgainAndThenRenamedGoesWithTheTyping(t *testing.T) {
 			s, d := setupList(t, k, "Bob", "Kim")
 			give(t, d, k, 1, 1, 2)
 			deleted := remove(t, s, k.kind, 2)
+			under(t, d, k, 2, "Kim")
 			typed := change(t, d, 1, k.add("Kim"))
 			rename(t, s, k.kind, numbered(t, d, k, "Kim"), "Zed")
 			undo(t, s, admin, deleted)
@@ -319,6 +330,7 @@ func TestUndoingAChangeTakesOffARenamedValueThoughAnotherHasItsOldName(t *testin
 		"renamed, deleted and made again under another number": {since: func(t *testing.T, s *taxonomy.Service, d *db.DB, k listKind) {
 			rename(t, s, k.kind, 2, "Kim Smith")
 			batch := remove(t, s, k.kind, 2)
+			under(t, d, k, 2, "Dan")
 			change(t, d, 4, k.add("Dan"))
 			undo(t, s, admin, batch)
 		}},

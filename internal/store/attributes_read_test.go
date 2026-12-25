@@ -147,6 +147,65 @@ func TestAReaderOfOneCollectionSeesNoSenderOrIDOfAHiddenDocument(t *testing.T) {
 	}
 }
 
+func TestAKnownAccountOfAHiddenDocumentIsOfferedOnlyWhereTheDocumentPrintsItsID(t *testing.T) {
+	ctx := context.Background()
+	s := attrStore(t)
+	run(t, s, "INSERT INTO senders (id, name) VALUES (12, 'Umbrella Bank')")
+	run(t, s, "UPDATE documents SET sender_id = 12 WHERE id = 6")
+	file(t, s, 6, typedID("AE-20417"))
+	known := fmt.Sprintf(`{"value":%d,"ids":["AE-20417"]}`, accountValue(t, s, "AE-20417"))
+	run(t, s, "INSERT INTO pages (document_id, page, text, source) VALUES (9, 1, 'ref AE-20418', 'ai')")
+	ask := func(accounts string) {
+		t.Helper()
+		inReview(t, s, 9, fmt.Sprintf(`[{"field":"account","why":"near","value":"AE-20417","printed":"AE-20417","accounts":[%s]}]`, accounts))
+	}
+	offered := func(p authz.Principal) (got []string, shown string) {
+		t.Helper()
+		doc, err := s.Get(ctx, p, 9)
+		if err != nil {
+			t.Fatal(err)
+		}
+		review, err := s.Review(ctx, p, 9)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(review.Doubts) != 1 {
+			t.Fatalf("user %d is asked %+v", p.UserID, review.Doubts)
+		}
+		for _, c := range review.Doubts[0].Candidates() {
+			got = append(got, c.Value)
+		}
+		b, err := json.Marshal([]any{doc, review})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got, string(b)
+	}
+
+	for _, c := range []struct {
+		accounts     string
+		alex, sighed []string
+	}{
+		{known + `,{"ids":["AE-20418"]}`, []string{"AE-20418"}, []string{"Umbrella Bank · AE-20417", "AE-20418"}},
+		{known, nil, []string{"Umbrella Bank · AE-20417"}},
+	} {
+		ask(c.accounts)
+		got, shown := offered(alex)
+		if !slices.Equal(got, c.alex) || strings.Contains(shown, "AE-20417") || strings.Contains(shown, "Umbrella") {
+			t.Errorf("alex is offered %q, want %q, in %s", got, c.alex, shown)
+		}
+		if got, _ := offered(filer); !slices.Equal(got, c.sighed) {
+			t.Errorf("who sees both is offered %q, want %q", got, c.sighed)
+		}
+	}
+
+	run(t, s, "UPDATE pages SET text = 'ref AE 20417' WHERE document_id = 9")
+	ask(known)
+	if got, shown := offered(alex); !slices.Equal(got, []string{"AE-20417"}) || strings.Contains(shown, "Umbrella") {
+		t.Errorf("alex is offered %q of a document that prints it, in %s", got, shown)
+	}
+}
+
 func TestAnAccountsChoicesCarryTheirID(t *testing.T) {
 	s := attrStore(t)
 	run(t, s, "UPDATE documents SET sender_id = 10 WHERE id = 3")

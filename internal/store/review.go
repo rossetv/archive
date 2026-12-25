@@ -14,6 +14,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/idmatch"
 	"github.com/rossetv/archive/internal/money"
 )
 
@@ -183,7 +184,8 @@ type answered struct {
 	offered        []api.Candidate // an account's answers
 }
 
-// reviewed reads, by field, what each doubt is about.
+// reviewed reads, by field, what each doubt is about. It leaves on a doubt about
+// an account no ID that the document does not print.
 func (s *Store) reviewed(ctx context.Context, p authz.Principal, set attributes.Set, r docRow, doubts []classify.Doubt) (map[string]answered, error) {
 	out := map[string]answered{"title": {value: r.Title}, "date": {value: r.Date}}
 	var want []attributes.Attribute
@@ -212,7 +214,19 @@ func (s *Store) reviewed(ctx context.Context, p authz.Principal, set attributes.
 	out["person"] = answered{several: true, names: names(r.People)}
 	out["tag"] = answered{several: true, names: names(r.Tags)}
 	out["note"] = answered{value: r.note}
-	for _, d := range doubts {
+	var text strings.Builder
+	err = s.each(ctx, "SELECT text FROM pages WHERE document_id = ? ORDER BY page", []any{r.ID}, func(scan func(...any) error) error {
+		var page string
+		err := scan(&page)
+		// No printed ID runs over a line break, so none over two pages.
+		text.WriteString(page + "\n")
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	printed := func(id string) bool { return idmatch.Printed(text.String(), id) }
+	for i, d := range doubts {
 		a, ok := set.ByKey(d.Field)
 		if !ok || !added(a) {
 			continue
@@ -236,9 +250,16 @@ func (s *Store) reviewed(ctx context.Context, p authz.Principal, set attributes.
 			now.value = cmp.Or(v.Date, v.Text)
 		}
 		if a.Kind == attributes.ID {
-			if now.offered, err = s.offeredAccounts(ctx, p, set, a, d.Accounts); err != nil {
+			if now.offered, err = s.offeredAccounts(ctx, p, set, a, d.Accounts, printed); err != nil {
 				return nil, err
 			}
+			if !printed(d.Value) {
+				doubts[i].Value = ""
+			}
+			if !printed(d.Printed) {
+				doubts[i].Printed = ""
+			}
+			doubts[i].Others = slices.DeleteFunc(d.Others, func(o classify.Alternative) bool { return !printed(o.Value) || o.Printed != "" && !printed(o.Printed) })
 		}
 		out[d.Field] = now
 	}
@@ -246,8 +267,9 @@ func (s *Store) reviewed(ctx context.Context, p authz.Principal, set attributes.
 }
 
 // offeredAccounts are the answers to a doubt about an account: a known one by its
-// provider and ID, and each new ID alone.
-func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attributes.Set, a attributes.Attribute, choices []classify.Account) ([]api.Candidate, error) {
+// provider and ID, and each new ID alone. A known ID that p's documents do not
+// show is offered alone where the document prints it, else not at all.
+func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attributes.Set, a attributes.Attribute, choices []classify.Account, printed func(string) bool) ([]api.Candidate, error) {
 	var known []int64
 	for _, c := range choices {
 		if c.Value != 0 {
@@ -264,7 +286,15 @@ func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attr
 	var out []api.Candidate
 	for _, c := range choices {
 		for _, id := range c.IDs {
-			out = append(out, api.Candidate{Value: accounts[c.Value].Written(id), ID: id, Printed: id})
+			o := api.Candidate{Value: id, ID: id, Printed: id}
+			x := accounts[c.Value]
+			switch {
+			case slices.ContainsFunc(x.IDs, func(seen string) bool { return idmatch.Norm(seen) == idmatch.Norm(id) }):
+				o.Value = x.Written(id)
+			case c.Value != 0 && !printed(id):
+				continue
+			}
+			out = append(out, o)
 			// A known account is one answer, however many of its IDs are printed.
 			if c.Value != 0 {
 				break

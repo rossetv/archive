@@ -27,6 +27,12 @@ const (
 	// fillBusy is how long it waits for the jobs that are due.
 	fillBusy  = 2 * time.Second
 	fillTries = 3
+	// fillFailures is how much a document may fail before it is left: a call that
+	// was never answered counts one, any other failure a third of the whole.
+	fillFailures = 12
+	// fillCallWait is how long a call of the fill is waited for. It must not
+	// outlast the client's wait for an answer's start, so that this one ends first.
+	fillCallWait = 5 * time.Minute
 	// A provider that is down is waited for: the pause doubles between these.
 	fillPauseFirst = time.Minute
 	fillPauseMax   = 15 * time.Minute
@@ -119,7 +125,13 @@ func (p *Pipeline) fillDocument(ctx context.Context, f filling) (wait time.Durat
 	var res classify.Result
 	// All fills count as one document towards a provider refusing several.
 	err = p.withLimit(ctx, 0, cfg, cfg.Classify.Provider, c, func() (err error) {
-		res, err = classify.Classify(ctx, c, cfg.Classify.Model, in)
+		call, cancel := context.WithTimeout(ctx, p.fillWait)
+		defer cancel()
+		res, err = classify.Classify(call, c, cfg.Classify.Model, in)
+		var e *ai.Error
+		if errors.As(err, &e) && e.Kind == ai.Temporary && !e.Unsent && errors.Is(call.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("%w: %w", errNoAnswer, err)
+		}
 		return err
 	})
 	if !providerDown(err) {
@@ -235,6 +247,10 @@ func dropFill(ctx context.Context, tx *sql.Tx, f filling) error {
 	return err
 }
 
+// errNoAnswer marks a call that was sent and not answered in time. It may be
+// billed all the same, so unlike other outages it cannot be repeated for ever.
+var errNoAnswer = errors.New("sent, and no answer in time")
+
 // providerDown reports a failure of the provider or the network that may pass.
 // ai.KindOf will not do: it counts a failure of our own as temporary too.
 func providerDown(err error) bool {
@@ -242,9 +258,9 @@ func providerDown(err error) bool {
 	return errors.As(err, &e) && e.Kind == ai.Temporary
 }
 
-// fillFailed counts a failed call. A document is left after three, or at once
-// when refused with a 400; one that the provider being down, the key, the
-// account or the model stopped waits and counts none.
+// fillFailed counts a failed call against fillFailures. A document refused with
+// a 400 is left at once; one that the provider being down, the key, the account
+// or the model stopped waits and counts none.
 func (p *Pipeline) fillFailed(ctx context.Context, f filling, failure error) (time.Duration, error) {
 	var e *ai.Error
 	switch {
@@ -256,14 +272,24 @@ func (p *Pipeline) fillFailed(ctx context.Context, f filling, failure error) (ti
 		return fillLook, nil
 	case providerDown(failure):
 		p.fillPause = min(max(2*p.fillPause, fillPauseFirst), fillPauseMax)
-		return p.fillPause, errors.Join(failure, p.putOffFill(ctx, f, p.fillPause, 0))
+		var err error
+		switch {
+		case !errors.Is(failure, errNoAnswer):
+			err = p.putOffFill(ctx, f, p.fillPause, 0)
+		case f.tries+1 >= fillFailures:
+			_, err = p.filled(ctx, f)
+		default:
+			err = p.putOffFill(ctx, f, time.Minute<<(f.tries+1), 1)
+		}
+		return p.fillPause, errors.Join(failure, err)
 	}
-	if badRequest(failure) || f.tries+1 >= fillTries {
+	const weight = fillFailures / fillTries
+	if badRequest(failure) || f.tries+weight >= fillFailures {
 		wait, err := p.filled(ctx, f)
 		return wait, errors.Join(failure, err)
 	}
-	backoff := time.Duration(f.tries*4+1) * time.Minute
-	err := p.putOffFill(ctx, f, backoff, 1)
+	backoff := time.Duration(f.tries+1) * time.Minute
+	err := p.putOffFill(ctx, f, backoff, weight)
 	// A write or a reading of our own may fail for the next document too.
 	var wait time.Duration
 	if ai.KindOf(failure) == ai.Temporary {

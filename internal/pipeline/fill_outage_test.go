@@ -2,11 +2,75 @@ package pipeline
 
 import (
 	"context"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/rossetv/archive/internal/ai"
 )
+
+// Each such call sends the document's text and may be billed.
+func TestACallThatIsNeverAnsweredIsNotPaidForWithoutEnd(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.file(t, "Passport of Alex")
+	e.on(t, "expires")
+	e.queueFill(t, "expires")
+	e.jobsIdle(t)
+
+	var sent atomic.Int32
+	silent := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body) // or the server never sees the caller leave
+		sent.Add(1)
+		<-r.Context().Done()
+	}))
+	t.Cleanup(silent.Close)
+
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	p := New(e.p.Deps)
+	p.Now = func() time.Time { return now }
+	p.Client = func(context.Context, string) (*ai.Client, error) {
+		return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(silent.URL)), nil
+	}
+	p.fillWait = 100 * time.Millisecond
+
+	var putOff []string
+	for range 30 {
+		if e.str(t, `SELECT COUNT(*) FROM attribute_fills`) == "0" {
+			break
+		}
+		if wait, _ := p.fillOne(context.Background()); wait > fillPauseMax {
+			t.Errorf("the whole fill waits %v", wait)
+		}
+		putOff = append(putOff, e.str(t, `SELECT COALESCE((SELECT (after - ?) / 60 FROM attribute_fills), '')`, now.Unix()))
+		now = now.Add(48 * time.Hour)
+		if len(putOff) == 3 {
+			// A few of these must not make the first useless answer the last.
+			p.Client, p.fillWait = e.p.Client, fillCallWait
+			e.fake.set("expires", 7)
+			_, _ = p.fillOne(context.Background())
+			if got := e.str(t, `SELECT COUNT(*) FROM attribute_fills`); got != "1" {
+				t.Fatalf("dropped at the first useless answer after 3 unanswered calls")
+			}
+			e.exec(t, `UPDATE attribute_fills SET tries = 3, after = 0`)
+			p.Client = func(context.Context, string) (*ai.Client, error) {
+				return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(silent.URL)), nil
+			}
+			p.fillWait = 100 * time.Millisecond
+		}
+	}
+	if got := sent.Load(); got != fillFailures {
+		t.Errorf("sent %d times, want %d", got, fillFailures)
+	}
+	want := []string{"2", "4", "8", "16", "32", "64", "128", "256", "512", "1024", "2048", ""}
+	if !slices.Equal(putOff, want) {
+		t.Errorf("put off %v minutes, want %v", putOff, want)
+	}
+}
 
 func TestAnOutageDropsNoDocumentOfAFillAndPausesLongerEachTime(t *testing.T) {
 	t.Parallel()

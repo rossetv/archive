@@ -135,6 +135,7 @@ type Pipeline struct {
 	// The last pause of the fill for a provider that is down, 0 when it answers.
 	// Only Fill touches it.
 	fillPause time.Duration
+	fillWait  time.Duration // fillCallWait, shorter in a test
 	// Whether a form is being tried, and what was asked for meanwhile.
 	trying, tryAgain, tryForce bool
 }
@@ -148,7 +149,7 @@ func New(d Deps) *Pipeline {
 		d.Now = time.Now
 	}
 	return &Pipeline{Deps: d, hasImage: (*pdf.Doc).HasImage, pageText: (*pdf.Doc).PageText, pageImages: (*pdf.Doc).PageJPEGs,
-		worked: (*pdf.Doc).Worked, wakeFill: make(chan struct{}, 1)}
+		worked: (*pdf.Doc).Worked, wakeFill: make(chan struct{}, 1), fillWait: fillCallWait}
 }
 
 // Handlers returns the job handlers by kind, for jobs.Runner.

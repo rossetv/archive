@@ -440,6 +440,18 @@ func TestADoubtOfSeveralNamesNotAskedAboutTakesAwayOnlyTheNamesItGives(t *testin
 	}
 }
 
+func TestWithEveryAttributeOffADoubtfulDocumentIsStillAskedAbout(t *testing.T) {
+	for name, doubts := range map[string][]any{
+		"a doubted date": {map[string]any{"field": "date", "why": "w", "printed": "", "others": []any{}}},
+		"no doubt named": {},
+	} {
+		r := filed(t, Input{Attributes: only(household())}, "x", map[string]any{"confidence": "low", "doubts": doubts})
+		if !r.Settle(func(string) bool { return true }) || !r.NeedsLook || len(r.Doubts) != len(doubts) {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+}
+
 func TestWhatAPersonSetIsNeitherFilledNorDoubted(t *testing.T) {
 	r := filed(t, Input{SetByPerson: FieldSender, ByHand: []string{"about"}}, "x", map[string]any{
 		"sender": "Acme Energy", "about": "Flat",

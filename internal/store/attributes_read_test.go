@@ -83,7 +83,9 @@ func TestAReaderOfOneCollectionSeesNoSenderOrIDOfAHiddenDocument(t *testing.T) {
 		t.Helper()
 		p := alex
 		if who == "everyone" {
+			// "Globex flat" is only on a trashed document.
 			p = filer
+			p.Perms |= authz.Trash
 		}
 		var all []any
 		for _, id := range []int64{3, 9} {

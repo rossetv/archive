@@ -114,22 +114,21 @@ func (s *Store) accounts(ctx context.Context, p authz.Principal, set attributes.
 
 	live, liveArgs := authz.Visible(p, "d", authz.Live)
 	trash, trashArgs := authz.Visible(p, "d", authz.InTrash)
-	reach := "(" + live + " OR " + trash + ")"
 	seen, seenArgs := live, liveArgs
 	if canSeeTrash(p) {
-		seen, seenArgs = reach, slices.Concat(liveArgs, trashArgs)
+		seen, seenArgs = "("+live+" OR "+trash+")", slices.Concat(liveArgs, trashArgs)
 	}
 	uses := map[int64]*accountUses{}
-	err := s.each(ctx, `SELECT j.value_id, j.printed, s.name, `+seen+`, `+live+`, `+reach+`, COUNT(*), MIN(d.id)
+	err := s.each(ctx, `SELECT j.value_id, j.printed, s.name, `+seen+`, `+live+`, COUNT(*), MIN(d.id)
 		FROM document_values j JOIN documents d ON d.id = j.document_id LEFT JOIN senders s ON s.id = d.sender_id
-		WHERE j.attribute_id = ?`+and("j.value_id")+` GROUP BY 1, 2, 3, 4, 5, 6`,
-		slices.Concat(seenArgs, liveArgs, liveArgs, trashArgs, id), func(scan func(...any) error) error {
+		WHERE j.attribute_id = ?`+and("j.value_id")+` GROUP BY 1, 2, 3, 4, 5`,
+		slices.Concat(seenArgs, liveArgs, id), func(scan func(...any) error) error {
 			var value, first int64
 			var printed string
 			var sender sql.NullString
-			var isSeen, isLive, inReach bool
+			var isSeen, isLive bool
 			var n int
-			if err := scan(&value, &printed, &sender, &isSeen, &isLive, &inReach, &n, &first); err != nil {
+			if err := scan(&value, &printed, &sender, &isSeen, &isLive, &n, &first); err != nil {
 				return err
 			}
 			u := uses[value]
@@ -137,7 +136,7 @@ func (s *Store) accounts(ctx context.Context, p authz.Principal, set attributes.
 				u = &accountUses{senders: map[string]use{}, ids: map[string]use{}, printed: map[string]string{}}
 				uses[value] = u
 			}
-			u.hidden = u.hidden || !inReach
+			u.hidden = u.hidden || !isSeen
 			if !isSeen {
 				return nil
 			}
@@ -159,7 +158,7 @@ func (s *Store) accounts(ctx context.Context, p authz.Principal, set attributes.
 		return nil, err
 	}
 
-	everything := p.AllCollections && p.Has(authz.View)
+	everything := p.AllCollections && canSeeTrash(p)
 	out := map[int64]Account{}
 	names := map[int64]string{}
 	err = s.each(ctx, "SELECT id, name, own_name FROM attribute_values WHERE attribute_id = ?"+and("id"), id, func(scan func(...any) error) error {

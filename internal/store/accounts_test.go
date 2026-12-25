@@ -2,12 +2,14 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/query"
 )
 
 func typedID(id string) api.PatchRequest { return set("account", api.AttributeChange{ID: &id}) }
@@ -76,6 +78,39 @@ func TestChangingADocumentWithoutItsAccountsIDRecordsNone(t *testing.T) {
 	}
 	if back := one[string](t, s, "SELECT value_id || ':' || printed FROM document_values WHERE document_id = 3"); back != fmt.Sprintf("%d:", account) {
 		t.Errorf("undo left %q, want the account with no ID", back)
+	}
+}
+
+func TestWhoMayNotSeeTheTrashIsToldNothingOfAnAccountThere(t *testing.T) {
+	ctx := context.Background()
+	s := attrStore(t)
+	// One account on a live and on a trashed document, another on a trashed one alone.
+	file(t, s, 3, set("account", api.AttributeChange{IDs: []string{"AE-20417", "9988 7766"}}))
+	file(t, s, 5, typedID("9988 7766"))
+	file(t, s, 4, typedID("GX-55501"))
+	run(t, s, "UPDATE attribute_values SET own_name = 'Globex flat' WHERE id = ?", accountValue(t, s, "GX-55501"))
+	run(t, s, "UPDATE documents SET trashed_at = 1 WHERE id IN (4, 5)")
+
+	a, _ := loadSet(t, s).ByKey("account")
+	accounts, err := s.Accounts(ctx, filer, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(accounts) != 1 || accounts[0].ID != accountValue(t, s, "AE-20417") || accounts[0].Count != 1 || !accounts[0].Hidden {
+		t.Errorf("accounts = %+v", accounts)
+	}
+	facets, err := s.Facets(ctx, filer, query.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal([]any{accounts, facets.Attributes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, hidden := range []string{"9988", "GX-55501", "Globex flat"} {
+		if strings.Contains(string(b), hidden) {
+			t.Errorf("told of %q in %s", hidden, b)
+		}
 	}
 }
 

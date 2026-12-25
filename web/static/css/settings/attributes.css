@@ -18,4 +18,7 @@
   .attr .acts { grid-area: acts; margin: 0 -12px 0 0; }
 }
 @media (width < 700px) and (pointer: coarse) { .spage .attr .acts { width: auto; gap: 0; } }
+/* The verdict stands one gap under the words it is about. */
+label:has(+ .make-check) textarea { display: block; }
+.make-check .adv-line { margin-top: 0; }
 .make-check .adv-acts { margin-bottom: 0; }

@@ -58,9 +58,9 @@ var (
 
 // Parse reads an amount. The figure may carry a currency sign or code before or
 // after it, a dash after the mark in place of its decimals ("120.-"), and, for a
-// negative amount, a minus before or after it or brackets around it; currency is
-// a sign or code given apart from the figure, or empty. The code returned is
-// empty when neither names one.
+// negative amount, a minus before it, brackets around it or, where decimals are
+// written, a minus after it; currency is a sign or code given apart from the
+// figure, or empty. The code returned is empty when neither names one.
 func Parse(figure, currency string) (thousandths int64, code string, err error) {
 	s := strings.TrimSpace(spellings.Replace(figure))
 	var found []string
@@ -75,14 +75,16 @@ func Parse(figure, currency string) (thousandths int64, code string, err error) 
 	}
 
 	// Signs, codes and one mark of a negative come off until the number is left.
-	negative := false
+	negative, closingMinus := false, false
 	for {
 		s = strings.TrimSpace(s)
 		if !negative {
 			if s, negative = cutMinus(s); negative {
 				continue
 			}
+			before := s
 			if s, negative = cutCredit(s); negative {
+				closingMinus = !strings.HasSuffix(before, ")")
 				continue
 			}
 		}
@@ -98,8 +100,9 @@ func Parse(figure, currency string) (thousandths int64, code string, err error) 
 		return 0, "", ErrUnreadable
 	}
 	s, closed := cutNoDecimals(s)
-	thousandths, ok = read(s, code, closed)
-	if !ok {
+	thousandths, decimals, ok := read(s, code, closed)
+	// "50-" may be a flat 50 whose sign the caller took off.
+	if !ok || closingMinus && !decimals {
 		return 0, "", ErrUnreadable
 	}
 	if negative {
@@ -205,9 +208,10 @@ func agree(found []string) (string, bool) {
 	return code, code == signs[sign] || strings.Contains(shared[sign], code)
 }
 
-// read turns digits and separators into thousandths. closed is the decimal mark
-// already taken off the end of s, or zero.
-func read(s, code string, closed byte) (int64, bool) {
+// read turns digits and separators into thousandths, and reports whether
+// decimals are written. closed is the decimal mark already taken off the end of
+// s, or zero.
+func read(s, code string, closed byte) (thousandths int64, written, ok bool) {
 	number, decimals := s, ""
 	grouped := []*regexp.Regexp{whole, spaceGrouped, aposGrouped, commaGrouped, dotGrouped}
 	comma, dot := strings.LastIndexByte(s, ','), strings.LastIndexByte(s, '.')
@@ -235,7 +239,7 @@ func read(s, code string, closed byte) (int64, bool) {
 			// the currency has three.
 			if code != "" && strings.Contains(threeDecimals, code) {
 				if mark == "," {
-					return 0, false
+					return 0, false, false
 				}
 				number, decimals = head, tail
 			}
@@ -243,18 +247,18 @@ func read(s, code string, closed byte) (int64, bool) {
 			number, decimals, grouped = head, tail, []*regexp.Regexp{whole, spaceGrouped, aposGrouped}
 		}
 		if number != s && !decimalDigits.MatchString(decimals) {
-			return 0, false
+			return 0, false, false
 		}
 	}
 	if !slices.ContainsFunc(grouped, func(r *regexp.Regexp) bool { return r.MatchString(number) }) {
-		return 0, false
+		return 0, false, false
 	}
 	digits := strings.NewReplacer(" ", "", "'", "", ",", "", ".", "").Replace(number)
 	if len(digits) > 12 {
-		return 0, false
+		return 0, false, false
 	}
 	n, err := strconv.ParseInt(digits+(decimals + "000")[:3], 10, 64)
-	return n, err == nil
+	return n, decimals != "", err == nil
 }
 
 // Format writes an amount as it is shown: "£132.08", "CHF 20.00", or the

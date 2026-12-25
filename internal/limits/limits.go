@@ -82,6 +82,9 @@ const (
 	// TrashRetention is how long a trashed document is kept before it is
 	// purged.
 	TrashRetention = 30 * 24 * time.Hour
+	// AttributeUndo is how long a deleted or merged attribute keeps its values,
+	// so that the change can be undone: as long as a document stays in the Trash.
+	AttributeUndo = TrashRetention
 	// SecurityLogRetention is how long security log entries are kept before
 	// they are pruned, long enough to investigate a late-found incident.
 	SecurityLogRetention = 365 * 24 * time.Hour

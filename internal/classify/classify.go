@@ -169,9 +169,8 @@ var Schema = json.RawMessage(`{
 // StaticPrompt is the instructions and rules: the same for every document, so
 // the provider can cache it.
 func StaticPrompt(list []string) (system, rules string) {
-	if len(list) == 0 {
-		return instructions + neverInvent + asData, ""
-	}
+	// First, so that a rule of the household's own wins where the two disagree.
+	list = append(AttributeRules(), list...)
 	var b strings.Builder
 	b.WriteString("Rules (where two disagree, the later one in the list wins):\n")
 	for i, r := range list {

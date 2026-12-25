@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,6 +38,9 @@ const (
 	pageCacheKiB = 2048
 	// walKeepBytes is what is left of the WAL file after a checkpoint.
 	walKeepBytes = 4 << 20
+	// attributesVersion is the migration that rebuilds the lists of documents' values,
+	// before which an archive with documents is copied.
+	attributesVersion = 70
 )
 
 // DB is the pair of pools over one database file.
@@ -162,6 +166,25 @@ func migrate(ctx context.Context, w *sql.DB, files fs.FS, dir string) (err error
 		names = append(names, e.Name())
 	}
 	sort.Strings(names)
+	versions := make([]int, len(names))
+	for i, name := range names {
+		if versions[i], err = strconv.Atoi(strings.SplitN(name, "_", 2)[0]); err != nil {
+			return fmt.Errorf("migration %s: name must start with a number", name)
+		}
+	}
+	var applied int
+	if err := conn.QueryRowContext(ctx, `SELECT COALESCE(max(version), 0) FROM schema_migrations`).Scan(&applied); err != nil {
+		return err
+	}
+	if len(versions) == 0 || applied > slices.Max(versions) {
+		return errors.New("This database was written by a newer Archive. Start that version, or restore an older copy.") //nolint:staticcheck // shown to a person as it stands
+	}
+	// Before anything is changed, so that the copy is the archive as it was.
+	if slices.Contains(versions, attributesVersion) {
+		if err := copyBeforeAttributes(ctx, conn); err != nil {
+			return fmt.Errorf("copy the database before upgrading it: %w", err)
+		}
+	}
 	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
 		return err
 	}
@@ -169,11 +192,8 @@ func migrate(ctx context.Context, w *sql.DB, files fs.FS, dir string) (err error
 		_, e := conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA foreign_keys = ON`)
 		err = errors.Join(err, e)
 	}()
-	for _, name := range names {
-		version, err := strconv.Atoi(strings.SplitN(name, "_", 2)[0])
-		if err != nil {
-			return fmt.Errorf("migration %s: name must start with a number", name)
-		}
+	for i, name := range names {
+		version := versions[i]
 		var n int
 		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, version).Scan(&n); err != nil {
 			return err
@@ -190,6 +210,26 @@ func migrate(ctx context.Context, w *sql.DB, files fs.FS, dir string) (err error
 		}
 	}
 	return nil
+}
+
+// copyBeforeAttributes writes a whole copy of a database that has documents and
+// still lacks the attributes, beside the nightly copies but under a name their
+// pruning leaves alone.
+func copyBeforeAttributes(ctx context.Context, conn *sql.Conn) error {
+	var due bool
+	if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'documents')
+		AND NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version = ?)`, attributesVersion).Scan(&due); err != nil || !due {
+		return err
+	}
+	var file string
+	if err := conn.QueryRowContext(ctx, `SELECT file FROM pragma_database_list WHERE name = 'main'
+		AND EXISTS (SELECT 1 FROM documents)`).Scan(&file); errors.Is(err, sql.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	name := "archive-before-attributes-" + time.Now().Format("20060102") + ".db"
+	return snapshot(ctx, conn, filepath.Join(filepath.Dir(file), "backup", name))
 }
 
 func applyMigration(ctx context.Context, conn *sql.Conn, name string, version int, body string) error {
@@ -227,6 +267,14 @@ func foreignKeyCheck(ctx context.Context, tx *sql.Tx) error {
 // Snapshot writes a consistent copy of the database to dest. It writes a
 // temporary file beside dest and renames it, so dest is never half-written.
 func (d *DB) Snapshot(ctx context.Context, dest string) error {
+	return snapshot(ctx, d.W, dest)
+}
+
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func snapshot(ctx context.Context, w execer, dest string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
 		return err
 	}
@@ -236,7 +284,7 @@ func (d *DB) Snapshot(ctx context.Context, dest string) error {
 	}
 	// VACUUM cannot run inside a transaction and query_only refuses it, so it
 	// runs on the writer connection, which also keeps writers out meanwhile.
-	if _, err := d.W.ExecContext(ctx, `VACUUM INTO ?`, tmp); err != nil {
+	if _, err := w.ExecContext(ctx, `VACUUM INTO ?`, tmp); err != nil {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("snapshot: %w", err)
 	}

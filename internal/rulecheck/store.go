@@ -73,7 +73,7 @@ const oldPeopleRule = "People: The person is the individual the document is main
 // shipped reports whether text is one of the rules Archive ships or shipped
 // with, which work without asking.
 func shipped(text string) bool {
-	return text == oldPeopleRule || slices.Contains(classify.Defaults(), text)
+	return text == oldPeopleRule || slices.Contains(classify.Defaults(), text) || slices.Contains(classify.AttributeRules(), text)
 }
 
 // stored is the advice on text in the list that hashes to in.

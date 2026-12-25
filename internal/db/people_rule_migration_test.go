@@ -53,7 +53,7 @@ func TestPeopleRuleIsRewordedOnlyWhereNobodyHasUsedTheInstallation(t *testing.T)
 			if err := w.QueryRow(people).Scan(&was); err != nil {
 				t.Fatal(err)
 			}
-			if err := migrate(ctx, w, migrationFiles, "migrations"); err != nil {
+			if err := migrate(ctx, w, migrationsBelow(t, "070"), "m"); err != nil {
 				t.Fatal(err)
 			}
 			if err := w.QueryRow(people).Scan(&is); err != nil {

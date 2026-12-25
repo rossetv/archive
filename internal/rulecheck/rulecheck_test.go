@@ -152,7 +152,7 @@ func TestAFailedCheckOfTheWordsDoesNotBlockVouching(t *testing.T) {
 func TestAShippedRuleWorksWithoutAsking(t *testing.T) {
 	d := open(t)
 	// A library seeded before the People rule was reworded still holds this.
-	rules := append(classify.Defaults(), "People: The person is the individual the document is mainly about or issued to, such as the policy holder, "+
+	rules := append(append(classify.Defaults(), classify.AttributeRules()...), "People: The person is the individual the document is mainly about or issued to, such as the policy holder, "+
 		"the patient or the employee. Reuse an existing person when the name matches. Leave it empty for documents about a household or a company, or when no one is named.")
 	for i := range rules {
 		a, err := Check(context.Background(), d, nil, "m", Filing, rules, i)
@@ -487,7 +487,7 @@ func TestAbilitiesFollowWhatFilingCanDo(t *testing.T) {
 		instructions, rules, document, string(classify.Schema),
 	}
 	got := fmt.Sprintf("%d %x", Abilities, sha256.Sum256([]byte(strings.Join(texts, "\x00"))))
-	const pinned = "1 5a89d103da6d09b5226919eae3baae3dd67193e960071f23b5c612773ef3db11"
+	const pinned = "1 569540913b13fd663bae77a52382723f9e8c2b7a19d8719989266d37c4d4f067"
 	if got != pinned {
 		t.Errorf("raise Abilities if what filing can do changed, then pin %q", got)
 	}

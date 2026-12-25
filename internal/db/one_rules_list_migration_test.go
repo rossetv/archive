@@ -7,27 +7,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 )
 
 func TestOneRulesListKeepsTheHouseholdsRulesAfterTheDefaultsThatWereOn(t *testing.T) {
 	ctx := context.Background()
-	entries, err := migrationFiles.ReadDir("migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	before, upgrade := fstest.MapFS{}, fstest.MapFS{}
-	for _, e := range entries {
-		body, err := migrationFiles.ReadFile("migrations/" + e.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		f := &fstest.MapFile{Data: body}
-		upgrade["m/"+e.Name()] = f
-		if e.Name() < "061" {
-			before["m/"+e.Name()] = f
-		}
-	}
+	// Later migrations move some of these rules elsewhere.
+	before, upgrade := migrationsBelow(t, "061"), migrationsBelow(t, "070")
 	w, err := sql.Open("sqlite", dsn(filepath.Join(t.TempDir(), "x.db"), false))
 	if err != nil {
 		t.Fatal(err)

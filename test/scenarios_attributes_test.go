@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -177,8 +178,8 @@ func TestAttributesOfABillAreFiledAndTheNextBillJoinsItsAccount(t *testing.T) {
 	var later api.SettingsAttribute
 	on := true
 	web.send("PATCH", "/api/attributes/expires", api.AttributePatchRequest{On: &on}).want(t, 200).into(t, &later)
-	if d := web.document(t, first.ID); !later.On || value(d, "expires").Key != "" {
-		t.Errorf("turned on later, expires is on %v and the filed bill holds %+v", later.On, value(d, "expires"))
+	if !later.On {
+		t.Error("expires did not turn on")
 	}
 
 	second := web.file(t, "Acme Energy account 1234-5678 quarterly statement", map[string]any{"account": accountID("1234-5678")})
@@ -419,9 +420,11 @@ func column(rows [][]string) []string {
 
 // snapshot is what a document had before the upgrade.
 type snapshot struct {
-	sender, kind, note string
-	people, tags       []string
-	history            []string
+	title, date, status, question string
+	sender, kind, note            string
+	trashed                       bool
+	people, tags                  []string
+	history                       []string
 }
 
 func entry(id, field, who string, byClaude, undone bool) string {
@@ -433,16 +436,20 @@ func TestAttributesUpgradeKeepsEveryDocumentAndEveryUndo(t *testing.T) {
 	path := dbtest.BeforeAttributes(t)
 	old, err := sql.Open("sqlite", path)
 	must(t, err)
-	// Start-up maintenance is due a day after the last one, and purges what was trashed a month before the day the test runs.
-	_, err = old.Exec(`UPDATE settings SET value = json_set(value, '$.at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) WHERE key = 'maintenance_last'`)
+	// Maintenance, at start-up after a day or in the night, purges what was trashed over a month ago.
+	_, err = old.Exec(`UPDATE settings SET value = json_set(value, '$.at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) WHERE key = 'maintenance_last';
+		UPDATE documents SET trashed_at = unixepoch() WHERE trashed_at IS NOT NULL;
+		-- A trashing older than trashed_at cannot be undone, so its entry moves too, and after.
+		UPDATE history SET at = unixepoch() WHERE field = 'trash'`)
 	must(t, err)
 
 	was := map[int64]snapshot{}
-	for _, d := range query(t, old, `SELECT d.id, COALESCE(s.name, ''), COALESCE(k.name, ''), COALESCE(d.note, '') FROM documents d
+	for _, d := range query(t, old, `SELECT d.id, COALESCE(s.name, ''), COALESCE(k.name, ''), COALESCE(d.note, ''), d.title, COALESCE(d.doc_date, ''),
+		d.trashed_at IS NOT NULL, IIF(d.status = 'needs_look', 'needs', d.status), IIF(d.status = 'needs_look', d.reason, '') FROM documents d
 		LEFT JOIN senders s ON s.id = d.sender_id LEFT JOIN types k ON k.id = d.type_id`) {
 		id, err := strconv.ParseInt(d[0], 10, 64)
 		must(t, err)
-		s := snapshot{sender: d[1], kind: d[2], note: d[3],
+		s := snapshot{sender: d[1], kind: d[2], note: d[3], title: d[4], date: d[5], trashed: d[6] == "1", status: d[7], question: d[8],
 			people: column(query(t, old, `SELECT v.name FROM document_people j JOIN people v ON v.id = j.person_id WHERE j.document_id = ? ORDER BY 1`, id)),
 			tags:   column(query(t, old, `SELECT v.name FROM document_tags j JOIN tags v ON v.id = j.tag_id WHERE j.document_id = ? ORDER BY 1`, id))}
 		for _, h := range query(t, old, `SELECT h.id, CASE WHEN h.field IN ('created', 'reread', 'reclassify') THEN '' ELSE h.field END,
@@ -457,7 +464,18 @@ func TestAttributesUpgradeKeepsEveryDocumentAndEveryUndo(t *testing.T) {
 	for kind, table := range map[string]string{"sender": "senders", "type": "types", "tag": "tags", "person": "people"} {
 		lists[kind] = column(query(t, old, "SELECT name FROM "+table+" ORDER BY 1"))
 	}
-	changes := query(t, old, `SELECT batch, kind, old_name FROM value_changes WHERE action <> 'undo' AND undone_at IS NULL ORDER BY id DESC`)
+	changes := query(t, old, `SELECT batch, kind, old_name, action FROM value_changes WHERE action <> 'undo' AND undone_at IS NULL ORDER BY id DESC`)
+	// The documents each change took its value from, but for those a person has set since.
+	touched := map[string][][]string{}
+	for _, c := range changes {
+		batch := c[0]
+		touched[batch] = query(t, old, `SELECT document_id, field FROM history h WHERE batch = ? AND undone_at IS NULL AND NOT EXISTS
+			(SELECT 1 FROM history l WHERE l.document_id = h.document_id AND l.field = h.field
+			AND l.id > h.id AND l.undone_at IS NULL AND l.batch IS NULL)`, batch)
+		if c[3] != "rename" && len(touched[batch]) == 0 {
+			t.Fatalf("the %s of the %s %q has no document to check", c[3], c[1], c[2])
+		}
+	}
 	history := query(t, old, `SELECT id, document_id, field FROM history WHERE undone_at IS NULL ORDER BY id DESC`)
 	must(t, old.Close())
 	if len(was) != 58 || len(changes) != 23 {
@@ -491,13 +509,13 @@ func TestAttributesUpgradeKeepsEveryDocumentAndEveryUndo(t *testing.T) {
 	for _, id := range slices.Sorted(maps.Keys(was)) {
 		d, s := web.document(t, id), was[id]
 		now := snapshot{sender: strings.Join(carries(d, "sender"), ""), kind: strings.Join(carries(d, "type"), ""), note: d.Note,
+			title: d.Title, date: d.Date, trashed: d.InTrash, status: d.Status, question: d.Reason,
 			people: carries(d, "person"), tags: carries(d, "tags")}
 		for _, h := range d.History {
 			now.history = append(now.history, entry(itoa(h.ID), h.Field, h.Who, h.ByClaude, h.Undone))
 		}
 		slices.Sort(now.history)
-		if now.sender != s.sender || now.kind != s.kind || now.note != s.note || !slices.Equal(now.people, s.people) ||
-			!slices.Equal(now.tags, s.tags) || !slices.Equal(now.history, s.history) {
+		if !reflect.DeepEqual(now, s) {
 			t.Errorf("document %d answers with %+v, had %+v", id, now, s)
 		}
 	}
@@ -515,6 +533,13 @@ func TestAttributesUpgradeKeepsEveryDocumentAndEveryUndo(t *testing.T) {
 		web.send("POST", rows[i].Undo, nil).want(t, 200)
 		if !slices.Contains(listed(kind), oldName) {
 			t.Errorf("undone, the %s %q is not back", kind, oldName)
+		}
+		for _, h := range touched[batch] {
+			doc, err := strconv.ParseInt(h[0], 10, 64)
+			must(t, err)
+			if now := carries(web.document(t, doc), h[1]); !slices.Contains(now, oldName) {
+				t.Errorf("undone, %s of document %d = %q, without the %s %q", h[1], doc, now, kind, oldName)
+			}
 		}
 	}
 

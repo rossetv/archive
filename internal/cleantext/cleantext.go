@@ -38,7 +38,24 @@ func Line(s string, max int) string {
 }
 
 var quotes = strings.NewReplacer("‘", "'", "’", "'", "‚", "'", "‛", "'", "ʻ", "'", "ʼ", "'", "❛", "'", "❜", "'", "＇", "'",
-	"′", "'", "‵", "'", "´", "'", "`", "'", "ʹ", "'", "ꞌ", "'")
+	"′", "'", "‵", "'", "´", "'", "`", "'", "ʹ", "'", "ꞌ", "'",
+	"\u02bd", "'", "\u02be", "'", "\u02bf", "'", "\u02c8", "'", "\u02ca", "'", "\u02cb", "'", "\u0374", "'", "\u0384", "'",
+	"\u055a", "'", "\u05f3", "'", "\u07f4", "'", "\u07f5", "'", "\u1fbd", "'", "\u1fbf", "'", "\u1fef", "'", "\u1ffd", "'",
+	"\u1ffe", "'", "\u275f", "'", "\ua78b", "'", "\uff40", "'")
+
+// Blanks writes as a space each character that draws nothing but that Line
+// keeps, so that a run of them cannot push what follows out of sight. Some are
+// used in writing, so it is not for text that is only kept.
+func Blanks(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r), r >= 0x180b && r <= 0x180f,
+			r == 0x2800, r == 0x16fe4, r == 0x1d159:
+			return ' '
+		}
+		return r
+	}, s)
+}
 
 // PlainQuotes writes every single quotation mark, and each letter that looks
 // like one, as the plain apostrophe, so that a name shown between ‘ and ’

@@ -223,7 +223,7 @@ func (t *tools) now() time.Time {
 // shown is a name as a question quotes it: one short line that cannot close its
 // own quotes and go on in Archive's voice.
 func shown(name string) string {
-	line, cut := cleantext.Cut(name, 60)
+	line, cut := cleantext.Cut(cleantext.Blanks(name), 60)
 	if cut {
 		line += "..."
 	}

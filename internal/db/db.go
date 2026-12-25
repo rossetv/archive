@@ -177,7 +177,7 @@ func migrate(ctx context.Context, w *sql.DB, files fs.FS, dir string) (err error
 		return err
 	}
 	if len(versions) == 0 || applied > slices.Max(versions) {
-		return errors.New("This database was written by a newer Archive. Start that version, or restore an older copy.") //nolint:staticcheck // shown to a person as it stands
+		return errors.New("This database was written by a newer Archive. Start that version, or restore an older copy.") //nolint:staticcheck,revive // shown to a person as it stands
 	}
 	// Before anything is changed, so that the copy is the archive as it was.
 	if slices.Contains(versions, attributesVersion) {

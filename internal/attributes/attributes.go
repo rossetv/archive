@@ -251,7 +251,7 @@ func AddAlias(ctx context.Context, tx *sql.Tx, a Attribute, name string, value i
 
 // DropAlias takes the name away from the other names of the attribute's values.
 func DropAlias(ctx context.Context, tx *sql.Tx, a Attribute, name string) error {
-	_, err := tx.ExecContext(ctx, "DELETE FROM attribute_aliases WHERE attribute_id = ? AND name = ? COLLATE "+db.SameNames,
+	_, err := tx.ExecContext(ctx, "DELETE FROM attribute_aliases WHERE attribute_id = ? AND name = ? COLLATE "+db.SameNames, //nolint:gosec // the collation is a constant
 		a.ID, strings.TrimSpace(name))
 	return err
 }

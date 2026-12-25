@@ -77,6 +77,10 @@
 .lib .entry .meta > .coll:not(.sep) { min-width: 6ch; }
 /* Several names can be longer than the row, and are cut before the sender is. */
 .lib .entry .meta > .several:not(.sep) { flex-shrink: 100; min-width: 6ch; }
+/* The attribute that shows on rows is not cut to make room; one too long for any row still is. */
+.lib .entry .meta > .own:not(.sep) { flex: none; max-width: min(100%, 24ch); font-variant-numeric: tabular-nums; }
+.lib .cards .entry .meta > .own:not(.sep) { max-width: none; }
+.lib .cards .entry .own-line { margin-top: 0; }
 
 /* A row or tile out of sight is neither laid out nor painted. Until it has been seen a row stands at the height
    of its thumbnail, which is what nearly every row has. Nothing of it may reach past its box, which clips. */

@@ -2,7 +2,7 @@
 import { parse, replace } from '../router.js';
 import { clear } from '../dom.js';
 import { drawAll } from '../library.js';
-import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters, selectionOn } from './state.js';
+import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters, selectionOn, ownFilters, isRange, valuesOf, setRange, readAmount, pruneFilters, anyBackwards } from './state.js';
 import { filterParams } from './filters.js';
 import { patchRow } from './list.js';
 import { cardRows } from './arrivals.js';
@@ -33,7 +33,15 @@ function readAddress(text) {
   resetFilters();
   S.shown = shown;
   S.q = (p.get('q') || '').trim();
-  for (const k of FACETS) for (const v of p.getAll(k)) S.f[k].add(v);
+  const own = ownFilters();
+  for (const k of [...FACETS, ...own.filter((a) => !isRange(a)).map((a) => a.key)]) for (const v of p.getAll(k)) valuesOf(k).add(v);
+  for (const a of own.filter(isRange)) {
+    for (const end of ['from', 'to']) {
+      const name = `${a.key}.${end}`;
+      const v = a.kind === 'date' ? day(name) : readAmount(p.get(name) || '');
+      if (v) setRange(a.key, end, v);
+    }
+  }
   S.from = day('from');
   S.to = day('to');
   S.noDate = p.get('date') === 'none';
@@ -54,6 +62,8 @@ export function openView() {
     // person's own: the place kept may be of an order that was only another address's.
     if (!M.known || M.back) S.sort = getSort();
   }
+  // What an earlier visit or an old link picked may be of an attribute that has since gone.
+  pruneFilters();
   M.back = false;
   M.known = true;
   return place && place.query === addressQuery() ? place : null;
@@ -223,7 +233,7 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
   if (!quiet) dim(true);
   if (!quiet && !more) setStale(!same && T.docs.length > 0);
   try {
-    if (S.from && S.to && S.from > S.to) throw new Error(BACKWARDS);
+    if (anyBackwards()) throw new Error(BACKWARDS);
     if (more) {
       const dr = await M.ctx.api.get(`/api/documents?${query}&cursor=${encodeURIComponent(T.next)}`);
       if (mine !== M.seq) return false;

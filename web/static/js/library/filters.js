@@ -1,5 +1,5 @@
 // The chosen filters: the query they make, and what a change of them does.
-import { FACETS, S, T } from './state.js';
+import { FACETS, S, T, clearPicks, isRange, ownFilters, valuesOf } from './state.js';
 import { drawBar } from './bar.js';
 import { load } from './data.js';
 import { getSort } from './context.js';
@@ -7,7 +7,11 @@ import { getSort } from './context.js';
 export function filterParams() {
   const p = new URLSearchParams();
   if (S.q) p.set('q', S.q);
-  for (const k of FACETS) for (const v of S.f[k]) p.append(k, v);
+  const own = ownFilters();
+  for (const k of [...FACETS, ...own.filter((a) => !isRange(a)).map((a) => a.key)]) for (const v of S.f[k] || []) p.append(k, v);
+  for (const { key } of own.filter(isRange)) {
+    for (const end of ['from', 'to']) if (S.r[key]?.[end]) p.set(`${key}.${end}`, S.r[key][end]);
+  }
   if (S.from) p.set('from', S.from);
   if (S.to) p.set('to', S.to);
   if (S.noDate) p.set('date', 'none');
@@ -15,12 +19,12 @@ export function filterParams() {
 }
 
 export function toggle(k, v) {
-  const s = S.f[k];
+  const s = valuesOf(k);
   if (s.has(v)) s.delete(v); else s.add(v);
   changed();
 }
-export function clearFacet(k) { S.f[k].clear(); changed(); }
-export function clearAll() { T.cleared = (T.cleared || 0) + 1; for (const k of FACETS) S.f[k].clear(); S.from = ''; S.to = ''; S.noDate = false; changed(); }
+export function clearFacet(k) { S.f[k]?.clear(); delete S.r[k]; changed(); }
+export function clearAll() { T.cleared = (T.cleared || 0) + 1; clearPicks(); changed(); }
 
 export function changed() {
   if (S.shown && !S.f.status.size) {

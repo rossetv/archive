@@ -85,6 +85,20 @@ const (
 	// AttributeUndo is how long a deleted or merged attribute keeps its values,
 	// so that the change can be undone: as long as a document stays in the Trash.
 	AttributeUndo = TrashRetention
+	// AttributeChangeRetention is how long a change to an attribute stays
+	// listed in Activity. It is far past AttributeUndo, so nothing still to be
+	// undone goes with it.
+	AttributeChangeRetention = 365 * 24 * time.Hour
+	// FormTrialsKept is how many answers about a form of attributes are kept:
+	// far more than the forms one household has in use at once.
+	FormTrialsKept = 100
+	// AttributesOn caps the attributes on at once, which all go into every
+	// filing request and every row of the screen.
+	AttributesOn = 12
+	// AttributeNameRunes and AttributeRuleRunes cap an attribute's name and
+	// rule, which go into every filing request too.
+	AttributeNameRunes = 40
+	AttributeRuleRunes = 1000
 	// UpgradeCopyRetention is how long the copy of the database made before an
 	// upgrade is kept. It still holds what has since been deleted for good.
 	UpgradeCopyRetention = 30 * 24 * time.Hour

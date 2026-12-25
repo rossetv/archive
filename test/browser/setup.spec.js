@@ -18,12 +18,51 @@ test('the setup link creates the first admin through the code step', async ({ pa
   await page.getByRole('button', { name: 'Continue' }).click();
 
   await confirmCode(page);
-  await expect(page.getByText('Step 3 of 5')).toBeVisible();
+  await expect(page.getByText('Step 3 of 6')).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(page.getByText('Step 5 of 6')).toBeVisible();
+  for (const name of ['Sender', 'Type', 'People', 'Tags', 'Note']) await expect(tick(page, name)).toBeChecked();
+  for (const name of ['Account', 'Amount', 'Due', 'Expires', 'About', 'Number']) await expect(tick(page, name)).not.toBeChecked();
+  for (const name of ['Account', 'Amount', 'Due']) await tick(page, name).click();
+  await noSidewaysScroll(page);
+  await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('heading', { name: 'Archive is ready' })).toBeVisible();
+  await expect(page.locator('.stepper i.done')).toHaveCount(6);
+  expect(await turnedOn(page)).toEqual(['sender', 'type', 'person', 'tag', 'note', 'account', 'amount', 'due']);
   await page.getByRole('link', { name: 'Open the library' }).click();
   await expect(page.getByRole('heading', { name: 'Your archive is empty' })).toBeVisible();
+});
+
+const tick = (page, name) => page.getByRole('checkbox', { name: new RegExp(`^${name}`) });
+const turnedOn = (page) => page.evaluate(() => fetch('/api/attributes').then((r) => r.json()).then((a) => a.attributes.filter((x) => x.on).map((x) => x.builtin)));
+const filling = (page) => page.getByRole('heading', { name: 'What should the AI fill in?' });
+const finishPicks = (page) => page.getByRole('button', { name: 'Continue' }).click();
+
+test('a failed save says so and loses no tick, a reload comes back, and none ticked is allowed', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  expectError(500, '/api/attributes/setup');
+  await createAdmin(page, standin);
+  await confirmCode(page);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(filling(page)).toBeFocused();
+  await page.reload();
+  await expect(filling(page)).toBeVisible();
+
+  await page.route('**/api/attributes/setup', (route) => route.fulfill({ status: 500, json: { error: 'It could not be saved.' } }), { times: 1 });
+  await tick(page, 'Account').click();
+  await tick(page, 'Sender').click();
+  await finishPicks(page);
+  await expect(page.getByRole('alert')).toHaveText('It could not be saved.');
+  await expect(tick(page, 'Account')).toBeChecked();
+  await expect(tick(page, 'Sender')).not.toBeChecked();
+
+  for (const name of ['Type', 'People', 'Tags', 'Note', 'Account']) await tick(page, name).click();
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await finishPicks(page);
+  await expect(page.getByRole('heading', { name: 'Archive is ready' })).toBeVisible();
+  expect(await turnedOn(page)).toEqual([]);
 });
 
 test('each new step of setup takes the focus', async ({ page, standin, expectError }) => {
@@ -41,6 +80,8 @@ test('each new step of setup takes the focus', async ({ page, standin, expectErr
   await expect(heading('How will everyone sign in?')).toBeFocused();
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(heading('What should the AI fill in?')).toBeFocused();
+  await finishPicks(page);
   await expect(heading('Archive is ready')).toBeFocused();
   // A notice, which has nothing to fill in.
   await page.context().clearCookies();
@@ -86,11 +127,11 @@ test('reloading in the middle of setup comes back to the same step', async ({ pa
   await page.getByRole('button', { name: 'Continue' }).click();
   // A code pasted with a space in it.
   await confirmCode(page, true);
-  await expect(page.getByText('Step 3 of 5')).toBeVisible();
+  await expect(page.getByText('Step 3 of 6')).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByText('Step 4 of 5')).toBeVisible();
+  await expect(page.getByText('Step 4 of 6')).toBeVisible();
   await page.reload();
-  await expect(page.getByText('Step 4 of 5')).toBeVisible();
+  await expect(page.getByText('Step 4 of 6')).toBeVisible();
 });
 
 test('going back keeps what was typed, and a temporary address is asked about first', async ({ page, standin, expectError }) => {
@@ -148,6 +189,7 @@ test('a refused AI key is not kept, and the last step lists what is left', async
   await expect(page.locator('#app').getByRole('status')).toContainText('unchanged');
   await expect.poll(stored).toEqual([true, false]);
   await page.getByRole('button', { name: 'Skip for now' }).click();
+  await finishPicks(page);
 
   await expect(page.getByRole('link', { name: 'Add an AI key' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /email inbox/ })).toHaveAttribute('href', '#/settings/email');
@@ -184,6 +226,7 @@ test('the used setup link, opened again by its admin, shows what is left to do',
   await confirmCode(page);
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Skip for now' }).click();
+  await finishPicks(page);
   await page.getByRole('link', { name: 'Add an AI key' }).click();
   await expect(page.getByRole('heading', { name: 'AI providers' })).toBeVisible();
   await page.goBack();
@@ -242,15 +285,28 @@ test('a slow answer keeps the button that asked for it busy', async ({ page, sta
   await held.pop().continue();
   await page.unroute('**/api/settings/ai');
 
-  await hold('**/api/health');
+  await hold('**/api/attributes');
   const skip = page.getByRole('button', { name: 'Skip for now' });
   await skip.click();
   await expect.poll(() => held.length).toBe(1);
   await expect(skip).toHaveAttribute('data-waiting', '');
   await skip.click({ force: true });
   await held.pop().continue();
-  await expect(page.getByRole('heading', { name: 'Archive is ready' })).toBeVisible();
+  await expect(filling(page)).toBeVisible();
   expect(held).toHaveLength(0);
+});
+
+test('a household with documents filed is not asked what to fill in', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await createAdmin(page, standin);
+  await confirmCode(page);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.route('**/api/attributes', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), filed: 1 } });
+  });
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(page.getByRole('heading', { name: 'Archive is ready' })).toBeVisible();
 });
 
 // An Archive that has people in it already, where the rest of the file starts from an empty one.
@@ -376,7 +432,7 @@ test('sign-in leads someone with no way to sign in again back to the unfinished 
   await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
   await page.getByRole('button', { name: 'Continue' }).click();
   await confirmCode(page);
-  await expect(page.getByText('Step 3 of 5')).toBeVisible();
+  await expect(page.getByText('Step 3 of 6')).toBeVisible();
 });
 
 const securing = (page) => page.getByRole('heading', { name: 'Set up how you sign in' });
@@ -430,6 +486,7 @@ test('leaving the last setup step forgets how far setup got', async ({ page, sta
   await confirmCode(page);
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Skip for now' }).click();
+  await finishPicks(page);
   await page.getByRole('link', { name: 'Open the library' }).click();
   await expect(page.getByRole('heading', { name: 'Your archive is empty' })).toBeVisible();
   expect(await storedStep(page)).toBeFalsy();
@@ -439,7 +496,7 @@ test('choosing the gateway in setup makes signing out end its session too', asyn
   expectError(401, '/api/me');
   await createAdmin(page, standin);
   await confirmCode(page);
-  await expect(page.getByText('Step 3 of 5')).toBeVisible();
+  await expect(page.getByText('Step 3 of 6')).toBeVisible();
   // The stand-in has no gateway: the switch is accepted, and from then on the server says it is on.
   await page.route('**/api/settings/signin', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.fallback()));
   await behindAGateway(page);
@@ -449,6 +506,7 @@ test('choosing the gateway in setup makes signing out end its session too', asyn
   await page.getByLabel('Web app AUD tag').fill('aud-web');
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Skip for now' }).click();
+  await finishPicks(page);
   await page.getByRole('link', { name: 'Open the library' }).click();
   await signOutFromMenu(page);
   await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();

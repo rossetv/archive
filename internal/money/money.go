@@ -142,7 +142,7 @@ func cutCredit(s string) (string, bool) {
 // cutNoDecimals takes off the dash that closes a round amount in place of its
 // decimals, and returns the mark before it, or zero where there is none.
 func cutNoDecimals(s string) (string, byte) {
-	for _, end := range []string{".-", ",-", ".–", ",–", ".—"} {
+	for _, end := range []string{".-", ",-", ".–", ",–", ".—", ",—"} {
 		if rest, ok := strings.CutSuffix(s, end); ok {
 			return rest, end[0]
 		}

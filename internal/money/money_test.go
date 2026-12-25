@@ -59,6 +59,7 @@ func TestParseReadsAFigureAndItsCurrency(t *testing.T) {
 		// A round amount closed by a dash in place of its decimals.
 		{"120.-", "", 120000, ""},
 		{"50,-", "", 50000, ""},
+		{"50,—", "", 50000, ""},
 		{"CHF 120.–", "", 120000, "CHF"},
 		{"120,– €", "", 120000, "EUR"},
 		{"120.— CHF", "", 120000, "CHF"},

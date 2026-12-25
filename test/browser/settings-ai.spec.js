@@ -86,6 +86,114 @@ test('the saved model shows, and can be tried, while the provider is still listi
   answer();
 });
 
+test('a saved model shows by its name at once after a reload', async ({ page }) => {
+  // The made-up provider names a model by its id, so this list names it otherwise.
+  const list = { json: { models: [{ id: 'gpt-5-mini', name: 'GPT-5 mini', purposes: ['read', 'classify'] }] } };
+  await page.route('**/api/ai/models?provider=*', (route) => route.fulfill(list));
+  await page.goto('/#/settings/ai');
+  const chosen = page.getByRole('combobox', { name: 'File documents: model' }).locator('option:checked');
+  await expect(chosen).toHaveText('GPT-5 mini');
+
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.unroute('**/api/ai/models?provider=*');
+  await page.route('**/api/ai/models?provider=*', async (route) => { await held; await route.fulfill(list); });
+  await page.reload();
+  await expect(chosen).toHaveText('GPT-5 mini');
+  answer();
+});
+
+// A response the page has had, and one more turn of its event loop to act on it.
+async function actedOn(page, response) {
+  await (await response).finished();
+  await page.evaluate(() => new Promise((r) => setTimeout(r)));
+}
+
+test('a saved model keeps its name when the list cannot be fetched again', async ({ page, expectError }) => {
+  await page.route('**/api/ai/models?provider=*', (route) => route.fulfill({ json: { models: [{ id: 'gpt-5-mini', name: 'GPT-5 mini', purposes: ['read', 'classify'] }] } }));
+  await page.goto('/#/settings/ai');
+  const model = page.getByRole('combobox', { name: 'File documents: model' });
+  await expect(model.locator('option:checked')).toHaveText('GPT-5 mini');
+
+  await page.unroute('**/api/ai/models?provider=*');
+  await page.route('**/api/ai/models?provider=*', (route) => route.fulfill({ status: 502, json: { error: 'the provider is not answering' } }));
+  expectError(502, '/api/ai/models');
+  const failed = page.waitForResponse('**/api/ai/models?provider=*');
+  await page.reload();
+  await actedOn(page, failed);
+  await expect(model.locator('option:checked')).toHaveText('GPT-5 mini');
+  await expect(model).toBeEnabled();
+});
+
+const keptLists = (page) => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('archive-models') || '{}')));
+
+// The removal is answered here, so the stand-in keeps its key for the other tests.
+async function removeOpenAIKey(page) {
+  const settings = await (await page.request.get('/api/settings/ai')).json();
+  await page.route('**/api/settings/ai', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: { ...settings, openai_key: { set: false } } }) : route.fallback()));
+  await keyRow(page, 'OpenAI').getByRole('button', { name: 'Remove' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(keyRow(page, 'OpenAI')).toContainText('No key saved');
+}
+
+test('removing a key forgets the models it listed', async ({ page }) => {
+  await page.goto('/#/settings/ai');
+  await expect.poll(() => keptLists(page)).toEqual(['openai']);
+  await removeOpenAIKey(page);
+  await expect.poll(() => keptLists(page)).toEqual([]);
+});
+
+test('a list that arrives after its key was removed is not kept', async ({ page }) => {
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route('**/api/ai/models?provider=*', async (route) => { await held; await route.fallback(); });
+  await page.goto('/#/settings/ai');
+  await removeOpenAIKey(page);
+  const late = page.waitForResponse('**/api/ai/models?provider=*');
+  answer();
+  await actedOn(page, late);
+  expect(await keptLists(page)).toEqual([]);
+});
+
+test('a list that fails after its key was replaced does not hide the list of the new key', async ({ page, expectError }) => {
+  // Each request for a list is answered only when the test says so, in the order they were made.
+  const asked = [];
+  await page.route('**/api/ai/models?provider=*', (route) => { asked.push(route); });
+  await page.goto('/#/settings/ai');
+  // The replacement and its test are answered here, so the stand-in keeps its key for the other tests.
+  const settings = await (await page.request.get('/api/settings/ai')).json();
+  await page.route('**/api/settings/ai', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: settings }) : route.fallback()));
+  await page.route('**/api/settings/ai/test', (route) => route.fulfill({ json: { ok: true, message: 'The key works.' } }));
+  await keyRow(page, 'OpenAI').getByRole('button', { name: 'Replace' }).click();
+  await page.getByRole('dialog').getByLabel('API key').fill('made-up');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save and test' }).click();
+  await expect.poll(() => asked.length).toBe(2);
+
+  expectError(502, '/api/ai/models');
+  const failed = page.waitForResponse('**/api/ai/models?provider=*');
+  await asked[0].fulfill({ status: 502, json: { error: 'the provider is not answering' } });
+  await actedOn(page, failed);
+  const listed = page.waitForResponse('**/api/ai/models?provider=*');
+  await asked[1].fulfill({ json: { models: [{ id: 'gpt-5-mini', name: 'GPT-5 mini', purposes: ['read', 'classify'] }] } });
+  await actedOn(page, listed);
+  await expect(page.getByRole('combobox', { name: 'File documents: model' }).locator('option:checked')).toHaveText('GPT-5 mini');
+});
+
+test('a kept list is not offered for a provider whose key is gone', async ({ page }) => {
+  // As left by a key removed from another browser.
+  await page.addInitScript(() => localStorage.setItem('archive-models', JSON.stringify({ anthropic: [{ id: 'claude-kept', name: 'Claude kept', purposes: ['read', 'classify'] }] })));
+  await page.route('**/api/settings/ai', async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    await route.fulfill({ response: res, json: { ...json, anthropic_key: { set: false } } });
+  });
+  await page.goto('/#/settings/ai');
+  await page.getByRole('combobox', { name: 'File documents: provider' }).selectOption('anthropic');
+  const model = page.getByRole('combobox', { name: 'File documents: model' });
+  await expect(model.getByRole('option')).toHaveText(['Add a key to choose a model']);
+  await expect(model).toBeDisabled();
+});
+
 test('a newly chosen provider says its models are loading until they are listed', async ({ page }) => {
   let answer;
   const held = new Promise((resolve) => { answer = resolve; });

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -49,6 +50,9 @@ type fakeAI struct {
 	duringOCR      func()   // runs while an OCR request is being answered
 	classifyInputs []string // the input of each classify request
 	ocrText        string   // when not empty, what every page is read as
+	bodies         []string // every classify request, whole
+	// When set, a classify request it says true of is answered with a 400.
+	refuse func(body string) bool
 }
 
 func newFakeAI(t *testing.T) (*fakeAI, *httptest.Server) {
@@ -56,7 +60,7 @@ func newFakeAI(t *testing.T) (*fakeAI, *httptest.Server) {
 	f := &fakeAI{classified: map[string]any{
 		"title": "Electricity bill", "date": "2024-03-01", "sender": "Acme Energy", "type": "Bill",
 		"tags": []string{"utilities"}, "people": []string{"Alex"}, "note": "", "matched_collection_rules": []int64{},
-		"confidence": "high", "reason": "",
+		"confidence": "high", "reason": "", "doubts": []any{},
 	}}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
@@ -80,7 +84,8 @@ func (f *fakeAI) serve(w http.ResponseWriter, r *http.Request) {
 		Model string `json:"model"`
 		Input json.RawMessage
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	raw, _ := io.ReadAll(r.Body)
+	_ = json.Unmarshal(raw, &body)
 	if r.URL.Path == "/v1/embeddings" {
 		var in []string
 		_ = json.Unmarshal(body.Input, &in)
@@ -113,6 +118,12 @@ func (f *fakeAI) serve(w http.ResponseWriter, r *http.Request) {
 	} else {
 		f.classifies++
 		f.classifyInputs = append(f.classifyInputs, string(body.Input))
+		f.bodies = append(f.bodies, string(raw))
+		if f.refuse != nil && f.refuse(string(raw)) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"Invalid schema"}}`))
+			return
+		}
 		if f.duringClassify != nil {
 			f.duringClassify()
 		}

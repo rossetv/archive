@@ -59,6 +59,9 @@ const reasonProviderDown = store.ReasonProviderDown
 
 const reasonNoKey = "Set a model and its key in Settings"
 
+// reasonUnsure is shown where the model was unsure and did not say of what.
+const reasonUnsure = "The details may be wrong"
+
 // reasonGaveUp says a job ran out of tries. One the AI had stopped was waiting
 // for the provider all along.
 const reasonGaveUp = "Processing failed after several tries"
@@ -127,6 +130,10 @@ type Pipeline struct {
 	pageText   func(doc *pdf.Doc, ctx context.Context, page int) (pdf.Text, error)
 	pageImages func(doc *pdf.Doc, ctx context.Context, page int) ([][]byte, error)
 	worked     func(doc *pdf.Doc) time.Duration
+
+	wakeFill chan struct{}
+	// Whether a form is being tried, and what was asked for meanwhile.
+	trying, tryAgain, tryForce bool
 }
 
 // New returns a pipeline over d.
@@ -138,7 +145,7 @@ func New(d Deps) *Pipeline {
 		d.Now = time.Now
 	}
 	return &Pipeline{Deps: d, hasImage: (*pdf.Doc).HasImage, pageText: (*pdf.Doc).PageText, pageImages: (*pdf.Doc).PageJPEGs,
-		worked: (*pdf.Doc).Worked}
+		worked: (*pdf.Doc).Worked, wakeFill: make(chan struct{}, 1)}
 }
 
 // Handlers returns the job handlers by kind, for jobs.Runner.
@@ -416,6 +423,10 @@ func (p *Pipeline) load(ctx context.Context, id int64) (d document, ok bool, err
 // current model. Call it once when the app starts.
 func (p *Pipeline) Resume(ctx context.Context) error {
 	if err := p.rescueStranded(ctx); err != nil {
+		return err
+	}
+	// A refused form is still refused after a restart.
+	if err := p.showForm(ctx); err != nil {
 		return err
 	}
 	p.mu.Lock()

@@ -25,6 +25,9 @@ const (
 	// fillBusy is how long it waits for the jobs that are due.
 	fillBusy  = 2 * time.Second
 	fillTries = 3
+	// A provider that is down is waited for: the pause doubles between these.
+	fillPauseFirst = time.Minute
+	fillPauseMax   = 15 * time.Minute
 )
 
 // WakeFill tells Fill there is something to do. It never blocks.
@@ -104,6 +107,9 @@ func (p *Pipeline) fillOne(ctx context.Context) (time.Duration, error) {
 		res, err = classify.Classify(ctx, c, cfg.Classify.Model, in)
 		return err
 	})
+	if !providerDown(err) {
+		p.fillPause = 0
+	}
 	// A write that fails counts as a try too, or the document would be paid for
 	// again at once, for ever.
 	if err == nil {
@@ -147,8 +153,10 @@ func (p *Pipeline) nextFill(ctx context.Context) (f filling, wait time.Duration,
 		return f, fillBusy, err
 	}
 	var attribute int64
+	// Those put off longest ago come after those never tried, so that no one
+	// document holds up the rest.
 	err = p.DB.R.QueryRowContext(ctx, `SELECT f.attribute_id, f.document_id, f.tries FROM attribute_fills f JOIN documents d ON d.id = f.document_id
-		WHERE f.after <= ? AND d.trashed_at IS NULL AND d.status <> 'processing' ORDER BY f.attribute_id, f.document_id LIMIT 1`,
+		WHERE f.after <= ? AND d.trashed_at IS NULL AND d.status <> 'processing' ORDER BY f.after, f.attribute_id, f.document_id LIMIT 1`,
 		now).Scan(&attribute, &f.document, &f.tries)
 	if errors.Is(err, sql.ErrNoRows) {
 		var at sql.NullInt64
@@ -212,8 +220,16 @@ func dropFill(ctx context.Context, tx *sql.Tx, f filling) error {
 	return err
 }
 
-// fillFailed counts a failed call. A document is left after three; one that the
-// key, the account or the model stopped waits for them to be put right.
+// providerDown reports a failure of the provider or the network that may pass.
+// ai.KindOf will not do: it counts a failure of our own as temporary too.
+func providerDown(err error) bool {
+	var e *ai.Error
+	return errors.As(err, &e) && e.Kind == ai.Temporary
+}
+
+// fillFailed counts a failed call. A document is left after three, or at once
+// when refused with a 400; one that the provider being down, the key, the
+// account or the model stopped waits and counts none.
 func (p *Pipeline) fillFailed(ctx context.Context, f filling, failure error) (time.Duration, error) {
 	var e *ai.Error
 	switch {
@@ -223,23 +239,30 @@ func (p *Pipeline) fillFailed(ctx context.Context, f filling, failure error) (ti
 		return fillBusy, nil
 	case errors.As(failure, &e) && (e.Kind == ai.Auth || e.Kind == ai.Billing || e.NoModel):
 		return fillLook, nil
+	case providerDown(failure):
+		p.fillPause = min(max(2*p.fillPause, fillPauseFirst), fillPauseMax)
+		return p.fillPause, errors.Join(failure, p.putOffFill(ctx, f, p.fillPause, 0))
 	}
-	if f.tries+1 >= fillTries {
+	if badRequest(failure) || f.tries+1 >= fillTries {
 		wait, err := p.filled(ctx, f)
 		return wait, errors.Join(failure, err)
 	}
 	backoff := time.Duration(f.tries*4+1) * time.Minute
-	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE attribute_fills SET tries = tries + 1, after = ? WHERE attribute_id = ? AND document_id = ?`,
-			p.Now().Add(backoff).Unix(), f.attribute.ID, f.document)
-		return err
-	})
-	// A provider that is down is down for the next document too.
+	err := p.putOffFill(ctx, f, backoff, 1)
+	// A write or a reading of our own may fail for the next document too.
 	var wait time.Duration
 	if ai.KindOf(failure) == ai.Temporary {
 		wait = backoff
 	}
 	return min(wait, fillLook), errors.Join(failure, err)
+}
+
+func (p *Pipeline) putOffFill(ctx context.Context, f filling, pause time.Duration, tries int) error {
+	return p.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE attribute_fills SET tries = tries + ?, after = ? WHERE attribute_id = ? AND document_id = ?`,
+			tries, p.Now().Add(pause).Unix(), f.attribute.ID, f.document)
+		return err
+	})
 }
 
 // applyFill writes the one attribute, where it is still empty and wanted, and

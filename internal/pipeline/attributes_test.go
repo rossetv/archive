@@ -582,17 +582,33 @@ func TestAFillLeavesEmptyWhatTheModelIsNotSureOf(t *testing.T) {
 
 func TestAFailedFillLeavesTheDocumentAsItWas(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, 2)
-	id := e.file(t, "Passport of Alex")
-	e.on(t, "expires")
-	e.fake.refuse = func(string) bool { return true }
-	e.queueFill(t, "expires")
-	calls := e.asked()
-	e.fillAll(t)
-	if got := e.asked() - calls; got != fillTries {
-		t.Errorf("tried %d times, want %d", got, fillTries)
+	for name, tc := range map[string]struct {
+		answer any // nil for a 400
+		calls  int
+	}{
+		// The same form would get the same answer.
+		"a 400 is not asked again":            {calls: 1},
+		"an answer of no use is tried thrice": {answer: 7, calls: fillTries},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 2)
+			id := e.file(t, "Passport of Alex")
+			e.on(t, "expires")
+			if tc.answer != nil {
+				e.fake.set("expires", tc.answer)
+			} else {
+				e.fake.refuse = func(string) bool { return true }
+			}
+			e.queueFill(t, "expires")
+			calls := e.asked()
+			e.fillAll(t)
+			if got := e.asked() - calls; got != tc.calls {
+				t.Errorf("tried %d times, want %d", got, tc.calls)
+			}
+			e.status(t, id, "ready")
+		})
 	}
-	e.status(t, id, "ready")
 }
 
 func TestAFillWaitsForAKeyAndEndsWhenTheAttributeIsTurnedOff(t *testing.T) {

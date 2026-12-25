@@ -132,6 +132,9 @@ type Pipeline struct {
 	worked     func(doc *pdf.Doc) time.Duration
 
 	wakeFill chan struct{}
+	// The last pause of the fill for a provider that is down, 0 when it answers.
+	// Only Fill touches it.
+	fillPause time.Duration
 	// Whether a form is being tried, and what was asked for meanwhile.
 	trying, tryAgain, tryForce bool
 }

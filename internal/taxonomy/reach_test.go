@@ -1,6 +1,8 @@
 package taxonomy_test
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -106,6 +108,24 @@ func TestUndoingAnAccountDeleteKeepsItsTypedName(t *testing.T) {
 		undo(t, s, admin, gone)
 		if got := held(t, d); !strings.HasSuffix(got, "| 9:"+want) || !strings.Contains(got, "2:9:8841 2207") {
 			t.Errorf("want %q: %s", want, got)
+		}
+	}
+}
+
+func TestUndoingAnAccountMergeTakesLaterDocumentsBackWithTheirID(t *testing.T) {
+	// The kept account's own ID stays on it, and so does what prints it.
+	for printed, account := range map[string]int{"9999-9999": 2, "1234 5678": 1} {
+		s, d := accountsSetup(t)
+		var reindexed []int64
+		batch := merge(t, s, "account", 2, 1)
+		letter(t, d, 1, printed)
+		s.Reindex = func(_ context.Context, _ *sql.Tx, ids []int64) error { reindexed = ids; return nil }
+		counted(t, undo(t, s, admin, batch), 1, 0, 0)
+		if got := held(t, d); !strings.Contains(got, fmt.Sprintf("5:%d:%s", account, printed)) {
+			t.Errorf("%s: %s", printed, got)
+		}
+		if slices.Contains(reindexed, 5) != (account == 2) {
+			t.Errorf("%s: reindexed %v", printed, reindexed)
 		}
 	}
 }

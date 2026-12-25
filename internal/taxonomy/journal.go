@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -621,13 +622,62 @@ func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal
 	}
 	// Only once: what a person has done to the names and IDs since a part undo
 	// is theirs.
+	var followed []int64
 	if !c.undoneAt.Valid {
 		if err := restoreNames(ctx, tx, k, c, ex, id, into); err != nil {
 			return false, err
 		}
+		if k.account() && into != 0 {
+			if followed, err = followIDs(ctx, tx, k, c.Batch, id, into, now); err != nil {
+				return false, err
+			}
+		}
 	}
 	out.Restored = len(reached)
-	return true, s.reindex(ctx, tx, reached)
+	return true, s.reindex(ctx, tx, append(reached, followed...))
+}
+
+// followIDs moves to the revived account the documents on the merge's target
+// that print an ID it has again, filed there since, and returns them. Those
+// still to be undone are left for their own record.
+func followIDs(ctx context.Context, tx *sql.Tx, k kindInfo, batch string, id, into, now int64) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT document_id, printed FROM document_values WHERE attribute_id = ? AND value_id = ? AND printed <> ''
+		AND document_id NOT IN (SELECT document_id FROM history WHERE batch = ? AND undone_at IS NULL)`, k.ID, into, batch)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	printed := map[int64]string{}
+	for rows.Next() {
+		var doc int64
+		var as string
+		if err := rows.Scan(&doc, &as); err != nil {
+			return nil, err
+		}
+		printed[doc] = as
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	var moved []int64
+	for doc, as := range printed {
+		owner, err := idOwner(ctx, tx, k, as)
+		if err != nil {
+			return nil, err
+		}
+		if owner != id {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE document_values SET value_id = ? WHERE attribute_id = ? AND document_id = ?`, id, k.ID, doc); err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE documents SET updated_at = ? WHERE id = ?`, now, doc); err != nil {
+			return nil, err
+		}
+		moved = append(moved, doc)
+	}
+	slices.Sort(moved)
+	return moved, nil
 }
 
 // restoreNames gives the revived value its other names and IDs again. What has

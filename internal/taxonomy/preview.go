@@ -66,7 +66,10 @@ func (s *Service) PreviewRename(ctx context.Context, p authz.Principal, kind str
 			other, err = db.Named(ctx, tx, k.source.Values, name, id)
 		}
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil
+			if db.SameName(out.From, name) {
+				return nil
+			}
+			return reachAlias(ctx, tx, p, k, name, id)
 		}
 		if err != nil {
 			return err

@@ -62,6 +62,24 @@ func dropAlias(ctx context.Context, tx *sql.Tx, k kindInfo, name string) ([]alia
 	return was, attributes.DropAlias(ctx, tx, k.Attribute, name)
 }
 
+// reachAlias refuses a name that is another name of a value p may not change,
+// which taking it would rewrite unseen. id is the value that is to have it.
+func reachAlias(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, name string, id int64) error {
+	var other int64
+	err := tx.QueryRowContext(ctx, "SELECT value_id FROM attribute_aliases WHERE attribute_id = ? AND name = ? COLLATE "+db.SameNames+" AND value_id <> ?", //nolint:gosec // the collation is a constant
+		k.ID, name, id).Scan(&other)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := checkReach(ctx, tx, p, k, other); !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return ErrNameUnusable
+}
+
 // restoreAliases gives back the names a change took away. One whose value is
 // gone, or that is a value's name by now, is passed over.
 func restoreAliases(ctx context.Context, tx *sql.Tx, k kindInfo, was []alias, oldID, id int64) error {

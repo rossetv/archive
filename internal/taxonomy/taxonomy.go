@@ -490,6 +490,11 @@ func (s *Service) Rename(ctx context.Context, p authz.Principal, kind string, id
 		if name == old {
 			return nil
 		}
+		if !db.SameName(old, name) {
+			if err := reachAlias(ctx, tx, p, k, name, id); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, "UPDATE "+k.table+" SET name = ? WHERE id = ?", name, id); err != nil { //nolint:gosec // table names come from a fixed map
 			return err
 		}

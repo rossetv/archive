@@ -29,6 +29,16 @@ const (
 	whySender  = "This account usually comes from someone else."
 )
 
+// StoredReason is the reason to keep on a document for a doubt's line. All who
+// see the document read it, and not all of them may see the account a near ID
+// is one character off.
+func StoredReason(why string) string {
+	if why == whyNear {
+		return whyMisread
+	}
+	return why
+}
+
 type pageText struct{ text, source string }
 
 // docText is every page of a document, not only those the model is shown.

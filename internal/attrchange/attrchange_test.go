@@ -475,6 +475,22 @@ func TestQuestionsGoWithTheirAttributeAndComeBack(t *testing.T) {
 	}
 }
 
+// The reason of a document is shown in lists, to readers who may not know of
+// the account a near ID is one character off.
+func TestARewrittenReasonDoesNotTellOfANearAccount(t *testing.T) {
+	const misread = "The ID may have been misread."
+	w := newWorld(t)
+	w.on("account", "expires")
+	w.waits(1, "retry", "Two dates are printed.", `[{"field":"expires","why":"Two dates are printed."},
+		{"field":"account","why":"It is one character off one you have."}]`, 1)
+	const reason = `SELECT reason FROM documents WHERE id = 1`
+	w.patch("expires", on(false))
+	w.want(reason, misread)
+	w.patch("account", on(false))
+	w.patch("account", on(true))
+	w.want(reason, misread)
+}
+
 func TestAHeldQuestionDoesNotReturnOnceAnswered(t *testing.T) {
 	w := newWorld(t)
 	doubts := `[{"field":"type","why":"Two types fit."},{"field":"sender","why":"Two names."}]`

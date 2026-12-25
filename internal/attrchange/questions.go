@@ -14,6 +14,7 @@ import (
 
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/pipeline"
 )
 
 const (
@@ -138,7 +139,7 @@ func reasonFor(step, stored string, left []classify.Doubt) string {
 	if len(left) == 0 {
 		return unsure
 	}
-	return cmp.Or(left[0].Why, unsure)
+	return cmp.Or(pipeline.StoredReason(left[0].Why), unsure)
 }
 
 func asks(doubts []classify.Doubt, field string) bool {
@@ -279,7 +280,7 @@ func (s *Service) bringBackOne(ctx context.Context, tx *sql.Tx, set attributes.S
 			if len(h.doubts) == 0 && !still && h.was.step == stepRetry {
 				now.reason, now.doubt = h.was.reason, h.was.doubt
 			} else {
-				now.reason = cmp.Or(back[0].Why, unsure)
+				now.reason = cmp.Or(pipeline.StoredReason(back[0].Why), unsure)
 			}
 		} else if !still && h.was.step != stepSender {
 			now.reason = h.was.reason

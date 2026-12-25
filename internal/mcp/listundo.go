@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
 
@@ -24,7 +25,7 @@ type listUndoneOut struct {
 	OK            bool   `json:"ok"`
 	Kind          string `json:"kind"`
 	Name          string `json:"name"`
-	Restored      int    `json:"restored"`
+	Restored      *int   `json:"restored,omitempty"`
 	Skipped       int    `json:"skipped"`
 	OutOfReach    int    `json:"out_of_reach"`
 	AlreadyUndone bool   `json:"already_undone"`
@@ -157,7 +158,12 @@ func (t *tools) othersLists(ctx context.Context, batches []string) ([]string, er
 		if c.ViaClaude && c.UserID == t.p.UserID || c.Undone || c.Action == taxonomy.ActionUndo {
 			continue
 		}
-		out = append(out, fmt.Sprintf("a change %s made: %s (%s)", t.madeBy(c.UserID, c.ViaClaude, c.Who), changeWords(c), counted(c.Documents)))
+		words := fmt.Sprintf("a change %s made: %s", t.madeBy(c.UserID, c.ViaClaude, c.Who), changeWords(c))
+		// The count holds documents then in the Trash.
+		if attrchange.SeesTrash(t.p) {
+			words += " (" + counted(c.Documents) + ")"
+		}
+		out = append(out, words)
 	}
 	return out, nil
 }
@@ -180,8 +186,13 @@ func (t *tools) undoList(ctx context.Context, batch string) (out listUndoneOut, 
 	if !u.AlreadyUndone {
 		t.logValueChange(ctx, c.Kind, "undo", 0, map[string]any{"name": c.OldName})
 	}
-	return listUndoneOut{Notice: untrustedNotice, OK: true, Kind: c.Kind, Name: c.OldName,
-		Restored: u.Restored, Skipped: u.Skipped, OutOfReach: u.OutOfReach, AlreadyUndone: u.AlreadyUndone}, nil
+	out = listUndoneOut{Notice: untrustedNotice, OK: true, Kind: c.Kind, Name: c.OldName,
+		Skipped: u.Skipped, OutOfReach: u.OutOfReach, AlreadyUndone: u.AlreadyUndone}
+	// Without the Trash, none seen is not none restored, so it is left unsaid.
+	if u.Restored > 0 || attrchange.SeesTrash(t.p) {
+		out.Restored = &u.Restored
+	}
+	return out, nil
 }
 
 // laterFirst names the change to undo first, without names the person may not hear.

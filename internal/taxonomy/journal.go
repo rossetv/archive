@@ -40,10 +40,42 @@ type Change struct {
 
 // Undone is what an undo did. Restored documents were put back; Skipped ones
 // had changed since or are gone; OutOfReach ones wait for someone who sees them.
+// To somebody who cannot see the Trash, none of the counts holds what is in it.
 type Undone struct {
 	Change                        Change
 	Restored, Skipped, OutOfReach int
 	AlreadyUndone                 bool
+}
+
+// touched is what an undo's counts are made of.
+type touched struct {
+	restored, skipped []int64
+	trashedOutOfReach int
+}
+
+// hideTrash takes out of out what only the Trash tells, for p who cannot see it.
+func hideTrash(ctx context.Context, tx *sql.Tx, p authz.Principal, out *Undone, t touched) error {
+	seen, args := seenScope(p, "d")
+	count := func(ids []int64) (n int, err error) {
+		list, err := json.Marshal(ids)
+		if err != nil {
+			return 0, err
+		}
+		err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE d.id IN (SELECT value FROM json_each(?)) AND "+seen, //nolint:gosec // the condition is fixed text
+			append([]any{string(list)}, args...)...).Scan(&n)
+		return n, err
+	}
+	var err error
+	if out.Restored, err = count(t.restored); err != nil {
+		return err
+	}
+	if out.Skipped, err = count(t.skipped); err != nil {
+		return err
+	}
+	out.OutOfReach -= t.trashedOutOfReach
+	// It counts the documents then in the Trash too.
+	out.Change.Documents = 0
+	return nil
 }
 
 // ErrNotUndoable is returned for the record of an undo.
@@ -232,8 +264,12 @@ func (s *Service) Undo(ctx context.Context, p authz.Principal, batch string) (Un
 	}
 	var out Undone
 	err := s.DB.Write(ctx, func(tx *sql.Tx) (err error) {
-		out, err = s.undo(ctx, tx, p, batch)
-		return err
+		var t touched
+		out, err = s.undo(ctx, tx, p, batch, &t)
+		if err != nil || SeesTrash(p) {
+			return err
+		}
+		return hideTrash(ctx, tx, p, &out, t)
 	})
 	if err != nil {
 		return Undone{}, err
@@ -241,7 +277,7 @@ func (s *Service) Undo(ctx context.Context, p authz.Principal, batch string) (Un
 	return out, nil
 }
 
-func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) (Undone, error) {
+func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string, t *touched) (Undone, error) {
 	var out Undone
 	c, err := scanChange(tx.QueryRowContext(ctx, selectChange+`WHERE c.batch = ?`, batch))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -282,10 +318,10 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, batch
 	undoBatch := store.NewBatch()
 	var changed bool
 	if c.Action == ActionRename {
-		out.Restored, err = s.undoRename(ctx, tx, p, k, c, ex, undoBatch)
-		changed = true
+		t.restored, err = s.undoRename(ctx, tx, p, k, c, ex, undoBatch)
+		out.Restored, changed = len(t.restored), true
 	} else {
-		changed, err = s.undoRemoval(ctx, tx, p, k, c, ex, &out)
+		changed, err = s.undoRemoval(ctx, tx, p, k, c, ex, &out, t)
 	}
 	if err != nil || !changed {
 		return out, err
@@ -429,20 +465,20 @@ func spelt(ctx context.Context, tx *sql.Tx, k kindInfo, name string) (int64, err
 	return id, err
 }
 
-func (s *Service) undoRename(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, c entry, ex extra, undoBatch string) (int, error) {
+func (s *Service) undoRename(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, c entry, ex extra, undoBatch string) ([]int64, error) {
 	id, err := leftBehind(ctx, tx, k, c)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	if id == 0 {
-		return 0, store.ErrNotFound
+		return nil, store.ErrNotFound
 	}
 	if err := checkReach(ctx, tx, p, k, id); err != nil {
-		return 0, err
+		return nil, err
 	}
 	if k.account() {
 		if _, err := tx.ExecContext(ctx, `UPDATE attribute_values SET own_name = ? WHERE id = ?`, ex.Own, id); err != nil {
-			return 0, err
+			return nil, err
 		}
 		return s.reindexed(ctx, tx, k, id)
 	}
@@ -450,41 +486,41 @@ func (s *Service) undoRename(ctx context.Context, tx *sql.Tx, p authz.Principal,
 	switch {
 	case err == nil:
 		if err := checkReach(ctx, tx, p, k, other); errors.Is(err, store.ErrNotFound) {
-			return 0, ErrNameUnusable
+			return nil, ErrNameUnusable
 		} else if err != nil {
-			return 0, err
+			return nil, err
 		}
-		return 0, &NameTakenError{c.OldName}
+		return nil, &NameTakenError{c.OldName}
 	case !errors.Is(err, sql.ErrNoRows):
-		return 0, err
+		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE "+k.table+" SET name = ? WHERE id = ?", c.OldName, id); err != nil { //nolint:gosec // table names come from a fixed map
-		return 0, err
+		return nil, err
 	}
 	if err := dropBatch(ctx, tx, k, c.Batch); err != nil {
-		return 0, err
+		return nil, err
 	}
 	if err := restoreAliases(ctx, tx, k, ex.Dropped, c.oldID, id); err != nil {
-		return 0, err
+		return nil, err
 	}
 	field := k.field()
 	if err := store.Unrenamed(ctx, tx, field, c.Batch); err != nil {
-		return 0, err
+		return nil, err
 	}
 	// Entries made since the rename name the value as it was then.
 	if err := store.Renamed(ctx, tx, field, undoBatch, id, c.NewName, id, c.OldName); err != nil {
-		return 0, err
+		return nil, err
 	}
 	return s.reindexed(ctx, tx, k, id)
 }
 
-// reindexed refreshes the documents of the value and says how many there are.
-func (s *Service) reindexed(ctx context.Context, tx *sql.Tx, k kindInfo, id int64) (int, error) {
+// reindexed refreshes the documents of the value and returns them.
+func (s *Service) reindexed(ctx context.Context, tx *sql.Tx, k kindInfo, id int64) ([]int64, error) {
 	docs, err := affected(ctx, tx, k, id)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return len(docs), s.reindex(ctx, tx, docs)
+	return docs, s.reindex(ctx, tx, docs)
 }
 
 // dropBatch takes back the other names a change added.
@@ -495,7 +531,7 @@ func dropBatch(ctx context.Context, tx *sql.Tx, k kindInfo, batch string) error 
 
 // undoRemoval takes back a merge or a delete on the documents p reaches, and
 // reports whether it changed anything.
-func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, c entry, ex extra, out *Undone) (bool, error) {
+func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, c entry, ex extra, out *Undone, t *touched) (bool, error) {
 	var into int64
 	var err error
 	if c.Action == ActionMerge {
@@ -506,7 +542,7 @@ func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal
 			return false, store.ErrNotFound
 		}
 	}
-	reached, skipped, err := s.sortDocuments(ctx, tx, p, k, c, into, out)
+	reached, skipped, err := s.sortDocuments(ctx, tx, p, k, c, into, out, t)
 	if err != nil {
 		return false, err
 	}
@@ -737,7 +773,7 @@ func restoreNames(ctx context.Context, tx *sql.Tx, k kindInfo, c entry, ex extra
 // sortDocuments splits the documents still to undo into those to put back and
 // those that no longer hold what the change gave them, counting in out those p
 // does not reach.
-func (s *Service) sortDocuments(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, c entry, into int64, out *Undone) (put, skipped []int64, err error) {
+func (s *Service) sortDocuments(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, c entry, into int64, out *Undone, t *touched) (put, skipped []int64, err error) {
 	hidden, hargs := hiddenScope(p, "d")
 	holds, args := "1", []any{}
 	link := "EXISTS (SELECT 1 FROM " + k.join + " j WHERE j.document_id = d.id AND " + k.joinAlso
@@ -757,7 +793,7 @@ func (s *Service) sortDocuments(ctx context.Context, tx *sql.Tx, p authz.Princip
 		holds = "NOT " + link + ")"
 	}
 	args = append(append(hargs, args...), c.Batch)
-	rows, err := tx.QueryContext(ctx, "SELECT d.id, "+hidden+", "+holds+ //nolint:gosec // columns and scopes come from fixed text
+	rows, err := tx.QueryContext(ctx, "SELECT d.id, d.trashed_at IS NOT NULL, "+hidden+", "+holds+ //nolint:gosec // columns and scopes come from fixed text
 		" FROM history h JOIN documents d ON d.id = h.document_id WHERE h.batch = ? AND h.undone_at IS NULL", args...)
 	if err != nil {
 		return nil, nil, err
@@ -766,13 +802,16 @@ func (s *Service) sortDocuments(ctx context.Context, tx *sql.Tx, p authz.Princip
 	put, skipped = []int64{}, []int64{}
 	for rows.Next() {
 		var id int64
-		var unseen, held bool
-		if err := rows.Scan(&id, &unseen, &held); err != nil {
+		var trashed, unseen, held bool
+		if err := rows.Scan(&id, &trashed, &unseen, &held); err != nil {
 			return nil, nil, err
 		}
 		switch {
 		case unseen:
 			out.OutOfReach++
+			if trashed {
+				t.trashedOutOfReach++
+			}
 		case held:
 			put = append(put, id)
 		default:
@@ -780,6 +819,7 @@ func (s *Service) sortDocuments(ctx context.Context, tx *sql.Tx, p authz.Princip
 			out.Skipped++
 		}
 	}
+	t.restored, t.skipped = put, skipped
 	return put, skipped, rows.Err()
 }
 

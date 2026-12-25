@@ -107,7 +107,7 @@ func TestUndoingAMergeSparesDocumentsChangedSinceAndCountsThePurged(t *testing.T
 	s, d := setup(t)
 	batch := merge(t, s, taxonomy.Sender, 1, 2)
 	run(t, d, `UPDATE documents SET sender_id = 3 WHERE id = 1; DELETE FROM documents WHERE id = 2`)
-	counted(t, undo(t, s, admin, batch), 1, 2, 0)
+	counted(t, undo(t, s, trashManager, batch), 1, 2, 0)
 	want(t, d, "1:Unused:bills 3:Acme: 4:Zed:bills")
 
 	// A second go changes nothing, even once the skipped document holds the target again.
@@ -122,7 +122,7 @@ func TestUndoingADeleteFillsOnlyDocumentsStillWithoutOne(t *testing.T) {
 	s, d := setup(t)
 	batch := remove(t, s, taxonomy.Sender, 1)
 	run(t, d, `UPDATE documents SET sender_id = 2 WHERE id = 2`)
-	counted(t, undo(t, s, admin, batch), 2, 1, 0)
+	counted(t, undo(t, s, trashManager, batch), 2, 1, 0)
 	want(t, d, "1:Acme:bills 2:Zed:bills,tax 3:Acme: 4:Zed:bills")
 }
 
@@ -184,7 +184,7 @@ func TestUndoingARenameBringsTheNameAndTheSearchIndexBack(t *testing.T) {
 	s, d := setup(t)
 	s.Reindex = store.Reindex
 	batch := rename(t, s, taxonomy.Sender, 1, "Globex")
-	counted(t, undo(t, s, admin, batch), 3, 0, 0)
+	counted(t, undo(t, s, trashManager, batch), 3, 0, 0)
 	want(t, d, "1:Acme:bills 2:Acme:bills,tax 3:Acme: 4:Zed:bills")
 	for word, want := range map[string]int{"Acme": 3, "Globex": 0} {
 		var n int
@@ -309,7 +309,7 @@ func TestUndoNeedsTheRightAndTouchesOnlyDocumentsInReach(t *testing.T) {
 	want(t, d, after)
 
 	// Sam made document 3 and is limited to Home: only document 1 and 3 are his.
-	sam := authz.Principal{UserID: 2, Perms: authz.View | authz.ManageSettings, Collections: []int64{1}}
+	sam := authz.Principal{UserID: 2, Perms: authz.View | authz.ManageSettings | authz.Trash, Collections: []int64{1}}
 	counted(t, undo(t, s, sam, batch), 2, 0, 1)
 	want(t, d, "1:Acme:bills 2:Zed:bills,tax 3:Acme: 4:Zed:bills")
 	got, err := s.Changes(ctx, admin, false, 0)
@@ -399,7 +399,7 @@ func TestUndoRefusesAMergeWhoseTargetCannotBeFound(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	run(t, d, `UPDATE senders SET name = 'Zed' WHERE id = 2`)
-	counted(t, undo(t, s, admin, batch), 3, 0, 0)
+	counted(t, undo(t, s, trashManager, batch), 3, 0, 0)
 	want(t, d, before)
 }
 

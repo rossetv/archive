@@ -30,6 +30,19 @@ curl -d '{}' "$CONTROL/retry"                   # run waiting retries now
 
 `bin/standin -h` lists its flags. With `-mode access` there is no sign-in page: send a person's `access_jwt` from `standin.json` as the header `Cf-Access-Jwt-Assertion`.
 
+For sample data with [attributes](documents.md#attributes), add `-attributes settings` (Team and Club, two of the household's own, beside Account) or `-attributes library` (every ready-made attribute on). Give each its own `-data` folder.
+
+## Speed
+
+The speed tests run in no GitHub job. Run them alone, on a quiet machine:
+
+```bash
+go test -tags perf -run Attribute -v ./internal/query  # the filters, with twelve attributes on 5,000 documents
+go test -tags perf -run Perf -v ./test                 # lists, counts and search
+```
+
+A list or a count has to come within 250 ms.
+
 ## Write a test
 
 - One spec file per area.

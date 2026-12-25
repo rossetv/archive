@@ -253,8 +253,15 @@ func counted(n int) string {
 	return fmt.Sprintf("%d documents", n)
 }
 
+// noneSeen is said of a count of none: the change may still touch documents the
+// person cannot see.
+const noneSeen = "no document you can see changes"
+
 func changing(n int) string {
-	if n == 1 {
+	switch n {
+	case 0:
+		return noneSeen
+	case 1:
 		return "1 document changes"
 	}
 	return fmt.Sprintf("%d documents change", n)

@@ -128,7 +128,11 @@ func (t *tools) removalWords(ctx context.Context, action string, a attributes.At
 		return words + "." + undoable, nil
 	}
 	for i, pv := range all {
-		names[i] += " (" + counted(pv.Documents) + ")"
+		count := noneSeen
+		if pv.Documents > 0 {
+			count = counted(pv.Documents)
+		}
+		names[i] += " (" + count + ")"
 	}
 	_, many := plain(a)
 	if many == "" {

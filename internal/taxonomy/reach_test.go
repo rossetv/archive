@@ -86,5 +86,9 @@ func TestValuesTellNoOtherNameOfATrashedDocumentToThoseWithoutTheTrash(t *testin
 		if err != nil || len(got) != 1 || !slices.Equal(got[0].Also, want) {
 			t.Errorf("%+v %v, want also %v", got, err, want)
 		}
+		list, err := s.List(ctx, *p, taxonomy.Tag)
+		if err != nil || !slices.Equal(list[0].Also, want) {
+			t.Errorf("listed %+v %v, want also %v", list, err, want)
+		}
 	}
 }

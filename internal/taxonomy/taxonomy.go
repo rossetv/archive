@@ -169,33 +169,11 @@ func (s *Service) namedValues(ctx context.Context, p authz.Principal, k kindInfo
 	if err != nil {
 		return nil, err
 	}
-	also, err := s.also(ctx, k)
-	if err != nil || len(also) == 0 {
-		return out, err
-	}
-	// An other name may be one that only an unseen document went by.
-	if !seesEverything(p) || !SeesTrash(p) {
-		seen, args := seenScope(p, "d")
-		rows, err := s.DB.R.QueryContext(ctx, "SELECT DISTINCT vid FROM ("+usage(k, "NOT ("+seen+")")+")", args...) //nolint:gosec // table names come from fixed text
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var id int64
-			if err := rows.Scan(&id); err != nil {
-				return nil, err
-			}
-			delete(also, id)
-		}
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-	}
+	also, err := s.also(ctx, p, k)
 	for i := range out {
 		out[i].Also = also[out[i].ID]
 	}
-	return out, nil
+	return out, err
 }
 
 // accountValues lists the accounts p knows of that keep holds true of.
@@ -312,7 +290,7 @@ func (s *Service) List(ctx context.Context, p authz.Principal, kind string) ([]V
 	if err != nil {
 		return nil, err
 	}
-	also, err := s.also(ctx, k)
+	also, err := s.also(ctx, p, k)
 	for i := range out {
 		out[i].Also = also[out[i].ID]
 	}

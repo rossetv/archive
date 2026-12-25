@@ -98,8 +98,8 @@ func restoreAliases(ctx context.Context, tx *sql.Tx, k kindInfo, was []alias, ol
 	return nil
 }
 
-// also is the other names of the kind's values, by value.
-func (s *Service) also(ctx context.Context, k kindInfo) (map[int64][]string, error) {
+// also is the other names of the kind's values as p may be told them, by value.
+func (s *Service) also(ctx context.Context, p authz.Principal, k kindInfo) (map[int64][]string, error) {
 	rows, err := s.DB.R.QueryContext(ctx, "SELECT a.value_id, a.name FROM attribute_aliases a WHERE a.attribute_id = ?"+ //nolint:gosec // tables and the collation come from fixed text
 		" AND NOT EXISTS (SELECT 1 FROM "+k.source.Values+" v WHERE v.name = a.name) ORDER BY a.name COLLATE "+db.Natural, k.ID)
 	if err != nil {
@@ -115,7 +115,27 @@ func (s *Service) also(ctx context.Context, k kindInfo) (map[int64][]string, err
 		}
 		out[id] = append(out[id], name)
 	}
-	return out, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 || seesEverything(p) && SeesTrash(p) {
+		return out, nil
+	}
+	// An other name may be one that only an unseen document went by.
+	seen, args := seenScope(p, "d")
+	hidden, err := s.DB.R.QueryContext(ctx, "SELECT DISTINCT vid FROM ("+usage(k, "NOT ("+seen+")")+")", args...) //nolint:gosec // table names come from fixed text
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = hidden.Close() }()
+	for hidden.Next() {
+		var id int64
+		if err := hidden.Scan(&id); err != nil {
+			return nil, err
+		}
+		delete(out, id)
+	}
+	return out, hidden.Err()
 }
 
 func hasNames(k kindInfo) bool { return !k.account() }

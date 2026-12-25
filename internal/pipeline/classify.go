@@ -454,7 +454,12 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				} else {
 					res.Doubts = append(res.Doubts, accountDoubt(key, why, offers))
 				}
-				res.NeedsLook, res.Reason = true, cmp.Or(res.Reason, why)
+				// The reason is read by all who see the document, not all of whom may see a near account.
+				reason := why
+				if why == whyNear {
+					reason = whyMisread
+				}
+				res.NeedsLook, res.Reason = true, cmp.Or(res.Reason, reason)
 			}
 			if err != nil {
 				return err

@@ -248,6 +248,12 @@ func TestADoubtfulAccountIDIsAskedAboutAndASoundOneIsNot(t *testing.T) {
 			if len(r.Doubts) != 1 || r.Doubts[0].Why != tc.why {
 				t.Fatalf("review = %+v, want %q", r.Doubts, tc.why)
 			}
+			// Lists show the reason to readers who may not see the known account.
+			if tc.why == whyNear {
+				if got := e.str(t, `SELECT reason FROM documents WHERE id = ?`, id); got != "The ID may have been misread." {
+					t.Errorf("reason = %q", got)
+				}
+			}
 			// The known account is the likelier reading of a near one.
 			want := tc.printed
 			if tc.why == whyNear {
@@ -276,8 +282,13 @@ func TestANearAccountIsNotOfferedFromACollectionTheReaderMayNotSee(t *testing.T)
 	id := e.upload(t, "scan.jpg", jpegPhoto())
 	e.jobsIdle(t)
 	e.status(t, id, "needs_look")
-	if got := e.str(t, `SELECT doubts FROM documents WHERE id = ?`, id); strings.Contains(got, "1234 5678") {
+	got := e.str(t, `SELECT doubts || '|' || reason FROM documents WHERE id = ?`, id)
+	if strings.Contains(got, "1234 5678") {
 		t.Errorf("the question holds an ID from another collection: %s", got)
+	}
+	// Nor may either line say that such an account exists.
+	if strings.Contains(got, "you have") || !strings.HasSuffix(got, "|The ID may have been misread.") {
+		t.Errorf("the question and reason tell of the withheld account: %s", got)
 	}
 }
 

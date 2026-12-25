@@ -24,6 +24,7 @@ const (
 	whyTwo     = "Two numbers are printed on it."
 	whySeveral = "Several numbers are printed on it."
 	whyNear    = "It is one character off one you have."
+	whyMisread = "The ID may have been misread." // whyNear without telling of the known account
 	whyDigits  = "Its check digits do not add up."
 	whySender  = "This account usually comes from someone else."
 )
@@ -176,8 +177,9 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 		otherKnown := slices.ContainsFunc(v.IDs[1:], func(id string) bool { return of(id).value != 0 })
 		switch {
 		case near.value != 0 || near.id != "":
-			why = whyNear
+			why = whyMisread
 			if near.value != 0 {
+				why = whyNear
 				add(near)
 			}
 			add(pick)
@@ -214,7 +216,7 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 	if why == "" {
 		return pick, "", nil, nil
 	}
-	if pick.id != "" && why != whyNear {
+	if pick.id != "" {
 		add(pick)
 	} else if len(c.known) > 1 && main != "" && of(main).value != 0 {
 		add(of(main))
@@ -222,7 +224,7 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 	if len(c.known) > 1 {
 		add(c.known...)
 	}
-	if main != "" && why != whyNear && len(c.known) == 0 {
+	if main != "" && len(c.known) == 0 {
 		add(of(main))
 	}
 	if doubted != nil && len(c.known) == 0 {

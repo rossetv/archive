@@ -48,8 +48,8 @@ func (e *IDInUseError) Text() string {
 // printedOn is an IDInUseError where a document on the account prints the ID.
 func printedOn(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, account int64, id string) error {
 	seen, args := seenScope(p, "d")
-	rows, err := tx.QueryContext(ctx, "SELECT j.printed, "+seen+` FROM document_values j JOIN documents d ON d.id = j.document_id
-		WHERE j.attribute_id = ? AND j.value_id = ?`, append(args, k.ID, account)...)
+	query := "SELECT j.printed, " + seen + " FROM document_values j JOIN documents d ON d.id = j.document_id WHERE j.attribute_id = ? AND j.value_id = ?" //nolint:gosec // the condition is fixed text
+	rows, err := tx.QueryContext(ctx, query, append(args, k.ID, account)...)
 	if err != nil {
 		return err
 	}

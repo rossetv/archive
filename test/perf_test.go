@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/idmatch"
 	"github.com/rossetv/archive/internal/search"
 )
 
@@ -35,9 +36,11 @@ const (
 
 var perfWords = strings.Fields("invoice energy water boiler mortgage statement insurance policy tax return receipt warranty lease school medical bank transfer payment annual summary notice")
 
-// seedLibrary fills the library with documents that look like a household's: a few
-// dozen senders, some types, people and tags, dates over eight years, two pages of text.
-func (r *rig) seedLibrary(owner person, collections []int64) {
+// seedLibrary fills the library with documents that look like a household's:
+// twelve attributes on, six of them lists or accounts holding 2,500 values between
+// them, an amount and a date on each document, dates over eight years, two pages of
+// text. It returns an account that a tenth of the documents are on.
+func (r *rig) seedLibrary(owner person, collections []int64) (busyAccount int64) {
 	r.t.Helper()
 	rng := rand.New(rand.NewSource(1))
 	names := func(table, prefix string, n int) []int64 {
@@ -47,7 +50,28 @@ func (r *rig) seedLibrary(owner person, collections []int64) {
 		}
 		return ids
 	}
-	senders, types, people, tags := names("senders", "Sender", 60), names("types", "Type", 12), names("people", "Person", 5), names("tags", "tag", 80)
+	senders, types, people, tags := names("senders", "Sender", 500), names("types", "Type", 40), names("people", "Person", 10), names("tags", "tag", 400)
+	r.exec(`UPDATE attributes SET enabled = 1`)
+	r.exec(`INSERT INTO attributes (key, name, kind, enabled, position, made_at) VALUES ('a100', 'Renewal', 'date', 1, 100, 1)`)
+	attribute := map[string]int64{}
+	for _, key := range []string{"account", "about", "amount", "due", "expires", "a100", "number"} {
+		var id int64
+		must(r.t, r.app.DB.R.QueryRow(`SELECT id FROM attributes WHERE key = ?`, key).Scan(&id))
+		attribute[key] = id
+	}
+	value := func(key, name string) int64 {
+		return r.exec(`INSERT INTO attribute_values (attribute_id, name) VALUES (?, ?)`, attribute[key], name)
+	}
+	accounts, things := make([]int64, 1000), make([]int64, 550)
+	for i := range accounts {
+		name := fmt.Sprintf("AE-%05d", i)
+		accounts[i] = value("account", name)
+		r.exec(`INSERT INTO attribute_ids (attribute_id, norm, value_id, shown) VALUES (?, ?, ?, ?)`,
+			attribute["account"], idmatch.Norm(name), accounts[i], name)
+	}
+	for i := range things {
+		things[i] = value("about", fmt.Sprintf("Thing %d", i))
+	}
 	// 150 distinct words: any of the first twenty is on about half of all pages.
 	vocabulary := slices.Clone(perfWords)
 	for i := len(vocabulary); i < 150; i++ {
@@ -83,9 +107,33 @@ func (r *rig) seedLibrary(owner person, collections []int64) {
 			sha := fmt.Sprintf("%064x", i+1)
 			title := fmt.Sprintf("%s %d", perfWords[rng.Intn(len(perfWords))], i)
 			var id int64
+			// The sender the filter names and one account are busy, so that filtering by them leaves documents to count.
+			sender, account := senders[rng.Intn(len(senders))], accounts[rng.Intn(len(accounts))]
+			if i%10 == 0 {
+				sender, account = senders[6], accounts[0]
+			}
 			err := ins.QueryRow(collections[i%len(collections)], owner.ID, title, day.Format("2006-01-02"),
-				senders[rng.Intn(len(senders))], types[rng.Intn(len(types))], sha, day.Unix(), day.Unix()).Scan(&id)
+				sender, types[rng.Intn(len(types))], sha, day.Unix(), day.Unix()).Scan(&id)
 			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO document_values (document_id, attribute_id, value_id, one, printed)
+				SELECT ?1, ?2, id, 1, name FROM attribute_values WHERE id = ?3 UNION ALL SELECT ?1, ?4, ?5, 1, ''`,
+				id, attribute["account"], account, attribute["about"], things[rng.Intn(len(things))]); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO document_details (document_id, attribute_id, amount, currency) VALUES (?, ?, ?, 'GBP')`,
+				id, attribute["amount"], rng.Intn(500_000)); err != nil {
+				return err
+			}
+			for _, key := range []string{"due", "expires", "a100"} {
+				if _, err := tx.Exec(`INSERT INTO document_details (document_id, attribute_id, text) VALUES (?, ?, ?)`,
+					id, attribute[key], start.AddDate(0, 0, rng.Intn(8*365)).Format("2006-01-02")); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(`INSERT INTO document_details (document_id, attribute_id, text) VALUES (?, ?, ?)`,
+				id, attribute["number"], fmt.Sprintf("INV-%d", i)); err != nil {
 				return err
 			}
 			if _, err := person.Exec(id, people[rng.Intn(len(people))]); err != nil {
@@ -110,6 +158,7 @@ func (r *rig) seedLibrary(owner person, collections []int64) {
 		return nil
 	})
 	must(r.t, err)
+	return accounts[0]
 }
 
 // median runs the call perfRuns times and returns the middle duration.
@@ -130,7 +179,8 @@ func TestPerfLibraryOf5000DocumentsAnswersWithinTheBudget(t *testing.T) {
 	cols := []int64{r.collection("Household"), r.collection("Work"), r.collection("Archive")}
 	jo := r.person("Jo", "jo@example.com", everyday, false, cols[0])
 	seeding := time.Now()
-	r.seedLibrary(alex, cols)
+	busy := r.seedLibrary(alex, cols)
+	underAccount := "account=" + itoa(busy) + "&amount.from=100&amount.to=4000"
 	t.Logf("seeded %d documents in %v", perfDocuments, time.Since(seeding).Round(time.Millisecond))
 
 	for _, who := range []struct {
@@ -149,10 +199,17 @@ func TestPerfLibraryOf5000DocumentsAnswersWithinTheBudget(t *testing.T) {
 		if lib.Total == 0 || lib.Total >= who.want/10 {
 			t.Fatalf("%s: year and sender filter left %d of %d documents", who.name, lib.Total, who.want)
 		}
+		var facets api.FacetsResponse
+		web.get("/api/facets?"+underAccount).want(t, 200).into(t, &facets)
+		if facets.Total == 0 || facets.Total >= who.want/5 || len(facets.Attributes) != 6 {
+			t.Fatalf("%s: the account and amount filter left %d documents and %d attribute filters", who.name, facets.Total, len(facets.Attributes))
+		}
 		for _, c := range []struct {
 			name, path string
 			budget     time.Duration
 		}{
+			{"listing by account", "/api/documents?account=" + itoa(busy), perfBudget},
+			{"facets under an account and an amount range", "/api/facets?" + underAccount, perfBudget},
 			{"listing", "/api/documents", perfBudget},
 			{"listing, newest first, filtered by year and sender", "/api/documents?year=2023&sender=7", perfBudget},
 			{"facets", "/api/facets", perfBudget},

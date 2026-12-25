@@ -205,7 +205,11 @@ func (e *editor) state(doc int64, a attributes.Attribute) (sql.NullString, error
 		if err != nil || ref.ID == 0 {
 			return none, err
 		}
-		return marshal(ref), nil
+		byHand, err := e.marked(doc, a.Key)
+		if byHand {
+			return unprinted(marshal(ref)), err
+		}
+		return marshal(ref), err
 	}
 	var text sql.NullString
 	var amount sql.NullInt64
@@ -236,10 +240,19 @@ func (e *editor) account(doc int64, a attributes.Attribute) (nameRef, error) {
 	if err != nil || r.Printed == "" {
 		return r, err
 	}
-	if r.Name, err = e.shownID(a, r.Printed); r.Printed == r.Name {
-		r.Printed = ""
-	}
+	r.Name, err = e.shownID(a, r.Printed)
 	return r, err
+}
+
+// unprinted is an account as history holds it for an ID a person gave, which
+// was not read anywhere.
+func unprinted(v sql.NullString) sql.NullString {
+	var r accountRef
+	if !v.Valid || json.Unmarshal([]byte(v.String), &r) != nil {
+		return v
+	}
+	r.Printed = ""
+	return marshal(r)
 }
 
 // shownID is how the ID is written where it is shown.
@@ -357,6 +370,9 @@ func (e *editor) change(d *docState, a attributes.Attribute, c api.AttributeChan
 			return false, false, err
 		}
 		entry = marshal(accountRef{ref, joined})
+	}
+	if a.Kind == attributes.ID {
+		entry = unprinted(entry)
 	}
 	// Logged before marking, so that the entry keeps the mark as it was.
 	if err := e.log(d.id, a.Key, jsonArg(before), jsonArg(entry)); err != nil {
@@ -788,8 +804,13 @@ func searchable(ctx context.Context, tx *sql.Tx, set attributes.Set, doc int64) 
 		if err := rows.Scan(&attribute, &name, &own, &printed, &amount, &currency); err != nil {
 			return nil, err
 		}
-		if !slices.ContainsFunc(set, func(a attributes.Attribute) bool { return a.ID == attribute && a.On() }) {
+		i := slices.IndexFunc(set, func(a attributes.Attribute) bool { return a.ID == attribute && a.On() })
+		if i < 0 {
 			continue
+		}
+		// An account's own name is one of its IDs; only the document's is its to be found by.
+		if set[i].Kind == attributes.ID {
+			name = ""
 		}
 		if amount.Valid {
 			name = money.Format(amount.Int64, currency)

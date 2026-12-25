@@ -450,3 +450,50 @@ func TestAFieldOfItsOwnIsNotChangedAsAnAddedAttribute(t *testing.T) {
 	refused(t, err, "unknown attribute")
 	holds(t, s, 1, "tag", "house")
 }
+
+// finds reports whether a search for word, or for the start of one, matches the document.
+func finds(t *testing.T, s *Store, doc int64, word string) bool {
+	t.Helper()
+	return one[int](t, s, `SELECT EXISTS (SELECT 1 FROM fts WHERE fts MATCH ?1 AND rowid = ?2 * 100000)
+		OR EXISTS (SELECT 1 FROM fts_extra WHERE fts_extra MATCH ?1 AND rowid = ?2 * 100000)`, `"`+word+`"*`, doc) == 1
+}
+
+func TestADocumentIsFoundByTheIDItCarriesAndNoOther(t *testing.T) {
+	s := attrStore(t)
+	// The account is made on a document alex cannot see, under its first ID.
+	file(t, s, 6, set("account", api.AttributeChange{IDs: []string{"9988 7766", "AE-20417"}}))
+	do(t, s, 1, typedID("ae20417"))
+	for word, want := range map[string]bool{"AE-20417": true, "ae20417": true, "99887766": false, "998": false} {
+		if got := finds(t, s, 1, word); got != want {
+			t.Errorf("searching %q finds the document: %v", word, got)
+		}
+	}
+}
+
+func TestHistoryKeepsAnIDAsReadOnlyForOneThatWasRead(t *testing.T) {
+	s := attrStore(t)
+	exec(t, s, "INSERT INTO attribute_values (id, attribute_id, name) SELECT 900, id, '1234 5678' FROM attributes WHERE key = 'account'")
+	exec(t, s, "INSERT INTO attribute_ids (attribute_id, norm, value_id, shown) SELECT id, '12345678', 900, '1234 5678' FROM attributes WHERE key = 'account'")
+	// As filing leaves it: read on the page, and set by nobody.
+	exec(t, s, "INSERT INTO document_values (document_id, attribute_id, value_id, one, printed) SELECT 1, id, 900, 1, '1234 5678' FROM attributes WHERE key = 'account'")
+	do(t, s, 1, typedID("AE-20417"))
+	got := one[string](t, s, "SELECT old FROM history WHERE document_id = 1 AND field = 'account'")
+	if !strings.Contains(got, `"printed":"1234 5678"`) {
+		t.Errorf("the read ID is recorded as %s", got)
+	}
+	got = one[string](t, s, "SELECT new FROM history WHERE document_id = 1 AND field = 'account'")
+	if strings.Contains(got, "printed") {
+		t.Errorf("the typed ID is recorded as %s", got)
+	}
+}
+
+func TestUndoingAJoinedIDKeepsItWhileAnotherDocumentCarriesIt(t *testing.T) {
+	s := attrStore(t)
+	do(t, s, 1, set("account", api.AttributeChange{IDs: []string{"1234 5678", "AE-20417"}}))
+	do(t, s, 2, typedID("AE-20417"))
+	undo(t, s, entry(t, s, 1, "account"))
+	do(t, s, 3, typedID("AE-20417"))
+	if n := one[int](t, s, "SELECT COUNT(DISTINCT value_id) FROM document_values WHERE document_id IN (2, 3)"); n != 1 {
+		t.Errorf("the ID now stands for %d accounts", n)
+	}
+}

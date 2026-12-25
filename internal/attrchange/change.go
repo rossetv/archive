@@ -157,7 +157,7 @@ func (s *Service) Add(ctx context.Context, p authz.Principal, n New) (Attribute,
 		}
 		a := attributes.Attribute{ID: id, Key: key, Name: name, Kind: n.Kind, Enabled: true, Everywhere: true}
 		if n.Fill {
-			if filled, err = fill(ctx, tx, a); err != nil {
+			if _, filled, err = fill(ctx, tx, p, a); err != nil {
 				return err
 			}
 		}
@@ -521,9 +521,9 @@ func (s *Service) Setup(ctx context.Context, p authz.Principal, on []string) err
 }
 
 // Fill queues the attribute to be filled in on the documents already filed that
-// have none, and returns how many there are.
+// have none, and returns how many of them p sees.
 func (s *Service) Fill(ctx context.Context, p authz.Principal, key string) (int, error) {
-	var n int
+	var seen, queued int
 	err := s.write(ctx, p, func(tx *sql.Tx, set attributes.Set) error {
 		a, err := find(set, key)
 		if err != nil {
@@ -532,29 +532,34 @@ func (s *Service) Fill(ctx context.Context, p authz.Principal, key string) (int,
 		if !a.On() {
 			return refuse("“%s” is off. Turn it on in Settings first.", a.Name)
 		}
-		n, err = fill(ctx, tx, a)
+		seen, queued, err = fill(ctx, tx, p, a)
 		return err
 	})
 	if err != nil {
 		return 0, err
 	}
-	if n > 0 {
+	if queued > 0 {
 		s.wake()
 	}
-	return n, nil
+	return seen, nil
 }
 
 // fill queues every filed document where a applies, holds nothing and was not
-// set by hand.
-func fill(ctx context.Context, tx *sql.Tx, a attributes.Attribute) (int, error) {
+// set by hand. It returns how many of them p sees, and how many there are.
+func fill(ctx context.Context, tx *sql.Tx, p authz.Principal, a attributes.Attribute) (seen, queued int, err error) {
 	marked, mark := handMark(a, "d.id")
-	r, err := tx.ExecContext(ctx, "INSERT INTO attribute_fills (attribute_id, document_id) SELECT ?, d.id FROM documents d"+ //nolint:gosec // conditions are fixed text
-		" WHERE d.trashed_at IS NULL AND d.status <> 'processing' AND d.id NOT IN ("+carriers(a)+") AND NOT "+marked+
-		" AND (? OR d.collection_id IN (SELECT collection_id FROM attribute_collections WHERE attribute_id = ?))"+
-		" ON CONFLICT (attribute_id, document_id) DO UPDATE SET tries = 0, after = 0", a.ID, mark, a.Everywhere, a.ID)
+	empty := " WHERE d.trashed_at IS NULL AND d.status <> 'processing' AND d.id NOT IN (" + carriers(a) + ") AND NOT " + marked +
+		" AND (? OR d.collection_id IN (SELECT collection_id FROM attribute_collections WHERE attribute_id = ?))"
+	args := []any{mark, a.Everywhere, a.ID}
+	scope, visible := authz.Visible(p, "d", authz.Live)
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d"+empty+" AND "+scope, append(slices.Clone(args), visible...)...).Scan(&seen); err != nil { //nolint:gosec // conditions are fixed text
+		return 0, 0, err
+	}
+	r, err := tx.ExecContext(ctx, "INSERT INTO attribute_fills (attribute_id, document_id) SELECT ?, d.id FROM documents d"+empty+ //nolint:gosec // conditions are fixed text
+		" ON CONFLICT (attribute_id, document_id) DO UPDATE SET tries = 0, after = 0", append([]any{a.ID}, args...)...)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	n, err := r.RowsAffected()
-	return int(n), err
+	return seen, int(n), err
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/store"
 )
 
@@ -74,6 +75,42 @@ func named(set attributes.Set, id int64, name string) (attributes.Attribute, boo
 	return set[i], true
 }
 
+// room refuses one more attribute on than may be.
+func room(set attributes.Set) error {
+	if countOn(set) >= limits.AttributesOn {
+		return refuse(full)
+	}
+	return nil
+}
+
+// rowable refuses an attribute that cannot show on rows.
+func rowable(a attributes.Attribute) error {
+	if slices.Contains([]string{"sender", "type", "person", "tag", "note"}, a.Builtin) {
+		return refuse("“%s” cannot show on rows.", a.Name)
+	}
+	return nil
+}
+
+// Check refuses what Add or Edit would refuse of p's name, of turning on and of
+// the place on rows, so that nobody is asked about a change that cannot be
+// made. a is the zero attribute for one still to be made.
+func Check(set attributes.Set, a attributes.Attribute, p Patch) error {
+	if p.Name != nil {
+		if _, err := cleanName(set, a.ID, *p.Name); err != nil {
+			return err
+		}
+	}
+	if p.On != nil && *p.On {
+		if err := room(set); err != nil {
+			return err
+		}
+	}
+	if p.OnRows != nil && *p.OnRows {
+		return rowable(a)
+	}
+	return nil
+}
+
 func cleanRule(rule string) (string, error) {
 	rule = strings.TrimSpace(rule)
 	switch {
@@ -101,8 +138,8 @@ func (s *Service) Add(ctx context.Context, p authz.Principal, n New) (Attribute,
 		if err != nil {
 			return err
 		}
-		if countOn(set) >= limits.AttributesOn {
-			return refuse(full)
+		if err := room(set); err != nil {
+			return err
 		}
 		// The key is made from the id, which the row has only once it is in.
 		r, err := tx.ExecContext(ctx, `INSERT INTO attributes (key, name, kind, rule, position, made_at)
@@ -145,7 +182,7 @@ func (s *Service) Edit(ctx context.Context, p authz.Principal, key string, patch
 		if err != nil {
 			return err
 		}
-		old, new, err := s.difference(ctx, tx, set, a, patch)
+		old, new, err := s.difference(ctx, tx, p, set, a, patch)
 		if err != nil {
 			return err
 		}
@@ -173,7 +210,7 @@ func (s *Service) Edit(ctx context.Context, p authz.Principal, key string, patch
 
 // difference checks patch against a and returns what it changes, before and
 // after, both nil when it changes nothing.
-func (s *Service) difference(ctx context.Context, tx *sql.Tx, set attributes.Set, a attributes.Attribute, patch Patch) (*Patch, *Patch, error) {
+func (s *Service) difference(ctx context.Context, tx *sql.Tx, p authz.Principal, set attributes.Set, a attributes.Attribute, patch Patch) (*Patch, *Patch, error) {
 	old, new := &Patch{}, &Patch{}
 	var any bool
 	if patch.Name != nil {
@@ -202,13 +239,10 @@ func (s *Service) difference(ctx context.Context, tx *sql.Tx, set attributes.Set
 	flag(a.Enabled, patch.On, &old.On, &new.On)
 	flag(a.Ask, patch.Ask, &old.Ask, &new.Ask)
 	flag(a.OnRows, patch.OnRows, &old.OnRows, &new.OnRows)
-	if new.On != nil && *new.On && countOn(set) >= limits.AttributesOn {
-		return nil, nil, refuse(full)
+	if err := Check(set, a, *new); err != nil {
+		return nil, nil, err
 	}
 	if new.OnRows != nil && *new.OnRows {
-		if slices.Contains([]string{"sender", "type", "person", "tag", "note"}, a.Builtin) {
-			return nil, nil, refuse("“%s” cannot show on rows.", a.Name)
-		}
 		if i := slices.IndexFunc(set, func(o attributes.Attribute) bool { return o.OnRows && o.DeletedAt == 0 }); i >= 0 {
 			old.RowsFrom = set[i].ID
 		}
@@ -224,7 +258,7 @@ func (s *Service) difference(ctx context.Context, tx *sql.Tx, set attributes.Set
 		everywhere = *patch.Everywhere
 	}
 	if patch.Collections != nil {
-		collections = slices.Compact(slices.Sorted(slices.Values(*patch.Collections)))
+		collections = Collections(p, a, *patch.Collections)
 		for _, c := range collections {
 			var there bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM collections WHERE id = ?)`, c).Scan(&there); err != nil {
@@ -248,6 +282,19 @@ func (s *Service) difference(ctx context.Context, tx *sql.Tx, set attributes.Set
 		return nil, nil, nil
 	}
 	return old, new, nil
+}
+
+// Collections is where a applies once p has chosen: the choice, and those of
+// a's that p cannot see and so cannot have chosen to leave out.
+func Collections(p authz.Principal, a attributes.Attribute, chosen []int64) []int64 {
+	out := slices.Clone(chosen)
+	for _, c := range a.Collections {
+		if !query.SeesCollection(p, c) {
+			out = append(out, c)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // apply writes a checked patch, and does what switching the attribute does.

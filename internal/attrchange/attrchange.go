@@ -72,8 +72,8 @@ type Impact struct {
 	NamesAccounts      bool
 }
 
-// MergeImpact is how many documents carry an attribute, and how many of those
-// the one it would be merged into too.
+// MergeImpact is how many documents the principal may see carry an attribute,
+// and how many of those the one it would be merged into too.
 type MergeImpact struct{ Documents, Both int }
 
 // Attribute is an attribute as Settings shows it. Documents is how many of the
@@ -121,6 +121,11 @@ func admin(p authz.Principal) error {
 }
 
 func seesEverything(p authz.Principal) bool { return p.AllCollections && p.Has(authz.View) }
+
+// SeesTrash reports whether p may be told what the Trash holds.
+func SeesTrash(p authz.Principal) bool {
+	return p.Has(authz.Trash) || p.Has(authz.Restore) || p.Has(authz.EmptyTrash)
+}
 
 const onlyWhoSeesAll = "Only somebody who sees every collection can delete or merge an attribute."
 
@@ -322,7 +327,7 @@ func impact(ctx context.Context, q querier, p authz.Principal, a attributes.Attr
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return out, err
 	}
-	if p.Has(authz.Trash) || p.Has(authz.Restore) || p.Has(authz.EmptyTrash) {
+	if SeesTrash(p) {
 		trash, targs := authz.Visible(p, "d", authz.InTrash)
 		if err := q.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+trash+held, targs...).Scan(&out.InTrash); err != nil { //nolint:gosec // conditions are fixed text
 			return out, err
@@ -362,6 +367,9 @@ func (s *Service) MergeImpact(ctx context.Context, p authz.Principal, key, into 
 		return out, err
 	}
 	query := "SELECT COUNT(*), COUNT(CASE WHEN id IN (" + carriers(to) + ") THEN 1 END) FROM documents WHERE id IN (" + carriers(from) + ")" //nolint:gosec // conditions are fixed text
+	if !SeesTrash(p) {
+		query += " AND trashed_at IS NULL"
+	}
 	err = s.DB.R.QueryRowContext(ctx, query).Scan(&out.Documents, &out.Both)
 	return out, err
 }

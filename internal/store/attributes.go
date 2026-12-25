@@ -5,6 +5,7 @@ package store
 // others, and holds what every write asks of an attribute.
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -222,15 +223,33 @@ func (e *editor) state(doc int64, a attributes.Attribute) (sql.NullString, error
 	return marshal(text.String), nil
 }
 
-// account is the account the document has, the zero ref for none.
+// account is the account the document has, the zero ref for none. Its name is
+// the ID given on this document, never another of the account's: that one may be
+// printed only on documents the reader may not see.
 func (e *editor) account(doc int64, a attributes.Attribute) (nameRef, error) {
 	var r nameRef
 	err := e.tx.QueryRowContext(e.ctx, `SELECT v.id, v.name, j.printed FROM document_values j JOIN attribute_values v ON v.id = j.value_id
 		WHERE j.document_id = ? AND j.attribute_id = ?`, doc, a.ID).Scan(&r.ID, &r.Name, &r.Printed)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
+		return r, nil
+	}
+	if err != nil || r.Printed == "" {
+		return r, err
+	}
+	if r.Name, err = e.shownID(a, r.Printed); r.Printed == r.Name {
+		r.Printed = ""
 	}
 	return r, err
+}
+
+// shownID is how the ID is written where it is shown.
+func (e *editor) shownID(a attributes.Attribute, id string) (string, error) {
+	shown := id
+	err := e.tx.QueryRowContext(e.ctx, "SELECT shown FROM attribute_ids WHERE attribute_id = ? AND norm = ?", a.ID, idmatch.Norm(id)).Scan(&shown)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return shown, err
 }
 
 // setOne gives the document this value of a one-name or ID attribute, 0 for none.
@@ -396,11 +415,18 @@ func (e *editor) changeAccount(d *docState, a attributes.Attribute, c api.Attrib
 		return nil, err
 	}
 	cur, err := e.account(d.id, a)
-	if err != nil || cur.ID == value {
-		return joined, err
+	if err != nil {
+		return nil, err
 	}
-	// Typed by hand, so nothing on the document is noted as what was read there.
-	return joined, e.setOne(d.id, a, value, "")
+	if cur.ID == value && slices.ContainsFunc(ids, func(id string) bool { return idmatch.Norm(id) == idmatch.Norm(cur.Name) }) {
+		return joined, nil
+	}
+	// Kept with the document, so that it never shows an ID from elsewhere.
+	given, err := e.shownID(a, ids[0])
+	if err != nil {
+		return nil, err
+	}
+	return joined, e.setOne(d.id, a, value, given)
 }
 
 // owner is the account that has the ID, 0 for none.
@@ -617,6 +643,19 @@ func (e *editor) restoreAdded(d *docState, a attributes.Attribute, old sql.NullS
 }
 
 func (e *editor) restoreOne(d *docState, a attributes.Attribute, t accountRef) error {
+	// The ID leads to the account that has it now, through any merge since.
+	if a.Kind == attributes.ID {
+		value, _, err := e.join(a, []string{t.Name})
+		if err != nil {
+			return err
+		}
+		for _, id := range t.Joined {
+			if err := e.addID(a, value, id); err != nil {
+				return err
+			}
+		}
+		return e.setOne(d.id, a, value, cmp.Or(t.Printed, t.Name))
+	}
 	to, err := e.follow(a, t.nameRef)
 	if err != nil {
 		return err
@@ -630,37 +669,11 @@ func (e *editor) restoreOne(d *docState, a attributes.Attribute, t accountRef) e
 	if json.Unmarshal([]byte(cur.String), &is) == nil && is.ID == to.ID {
 		to = t.nameRef
 	}
-	if a.Kind == attributes.One {
-		r, err := e.again(a, to)
-		if err != nil {
-			return err
-		}
-		return e.setOne(d.id, a, r.ID, "")
-	}
-	value, err := e.againAccount(a, to)
+	r, err := e.again(a, to)
 	if err != nil {
 		return err
 	}
-	for _, id := range t.Joined {
-		if err := e.addID(a, value, id); err != nil {
-			return err
-		}
-	}
-	return e.setOne(d.id, a, value, t.Printed)
-}
-
-// againAccount finds a recorded account by its id while that still carries the
-// recorded ID, else by that ID, making it again when nothing has it.
-func (e *editor) againAccount(a attributes.Attribute, t nameRef) (int64, error) {
-	r, err := e.refFor(a.Source().Values, sql.NullInt64{Int64: t.ID, Valid: true})
-	if err == nil && r.Name == t.Name {
-		return t.ID, nil
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return 0, err
-	}
-	value, _, err := e.join(a, []string{t.Name})
-	return value, err
+	return e.setOne(d.id, a, r.ID, "")
 }
 
 // restoreList gives the document the recorded values again, following renames

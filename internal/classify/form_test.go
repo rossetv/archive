@@ -44,9 +44,9 @@ type formSchema struct {
 	Properties map[string]formSchema `json:"properties"`
 	Items      *formSchema           `json:"items"`
 	// Description is the hint the model reads.
-	Description string `json:"description"`
-	Additional *bool                 `json:"additionalProperties"`
-	Enum       []string              `json:"enum"`
+	Description string   `json:"description"`
+	Additional  *bool    `json:"additionalProperties"`
+	Enum        []string `json:"enum"`
 }
 
 // strict checks what both providers ask of a form: every property required, no

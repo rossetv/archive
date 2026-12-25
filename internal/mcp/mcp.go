@@ -2,8 +2,9 @@
 // Every request must carry a bearer token; the principal it names, marked as
 // acting through Claude, is the only identity a tool ever uses, so each tool
 // sees exactly what that person may see. No tool empties the Trash or deletes
-// a document for good, and none touches settings, users, groups, collections,
-// rules or secrets.
+// a document for good, and none touches users, groups, collections, plain-language
+// rules or secrets. The only settings any changes are the attributes and their
+// rules, each after the person says yes.
 package mcp
 
 import (

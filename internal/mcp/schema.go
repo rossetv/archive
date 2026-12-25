@@ -15,7 +15,6 @@ var choices = map[string][]any{
 	"statuses": {"ready", "processing", "needs", "needs_look"},
 	"op":       append(slices.Clone(bulkOps), refusedOp),
 	"what":     {"text", "classify", "retry"},
-	"kind":     {"sender", "type", "tag", "person"},
 }
 
 // valueFields describes the fields of api.SetRef, which carries no tags.
@@ -38,6 +37,10 @@ func inputSchema[In any]() *jsonschema.Schema {
 		panic(err) // the input types are fixed, so every test run would hit it
 	}
 	complete(s)
+	if key == reflect.TypeFor[createAttributeIn]() {
+		// Elsewhere a kind is the list a value is in.
+		s.Properties["kind"].Enum = []any{"one", "several", "id", "text", "date", "amount"}
+	}
 	if key == reflect.TypeFor[searchIn]() {
 		// A search can be ordered by match, and not by title.
 		s.Properties["sort"].Enum = []any{"", "best", "newest", "oldest", "added"}

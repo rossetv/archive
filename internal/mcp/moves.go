@@ -1,20 +1,24 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/idmatch"
 	"github.com/rossetv/archive/internal/store"
 )
 
@@ -175,7 +179,12 @@ func (t *tools) titled(ctx context.Context, id int64) (string, error) {
 
 // called is the name of a value as a question gives it, where name is how it
 // would be written otherwise. An id of no value has no earlier name.
-func (t *tools) called(ctx context.Context, kind string, id int64, name string) (string, error) {
+func (t *tools) called(ctx context.Context, a attributes.Attribute, id int64, name string) (string, error) {
+	// An account is named for whoever asks, so the name it is kept under is not read here.
+	if a.Kind == attributes.ID {
+		return shown(name), nil
+	}
+	kind := a.Key
 	var now string
 	var was sql.NullString
 	// An undo takes its new name away. Ids are reused, and a person's rename is theirs: nothing before either counts.
@@ -185,7 +194,7 @@ func (t *tools) called(ctx context.Context, kind string, id int64, name string) 
 					AND r.action = 'rename' AND r.id < c.id AND r.undone_at IS NOT NULL AND r.old_name = c.old_name AND r.new_name = c.new_name))
 				AND c.id > COALESCE((SELECT MAX(p.id) FROM value_changes p WHERE p.kind = ?1 AND p.old_id = v.id AND p.undone_at IS NULL
 					AND (p.action IN ('merge', 'delete') OR p.action = 'rename' AND p.via_claude = 0)), 0)
-			ORDER BY c.id LIMIT 1) FROM `+valueTables[kind]+" v WHERE v.id = ?3", kind, t.now().Add(-countedFor).Unix(), id).Scan(&now, &was)
+			ORDER BY c.id LIMIT 1) FROM `+a.Source().Values+" v WHERE v.id = ?3", kind, t.now().Add(-countedFor).Unix(), id).Scan(&now, &was)
 	if errors.Is(err, sql.ErrNoRows) {
 		return shown(name), nil
 	}
@@ -323,12 +332,12 @@ func (t *tools) restoring(ctx context.Context, ids []int64) (m moves, err error)
 
 // valueID is the id of the value ref picks: 0 for none, and -1, the id of no
 // value, for a name not on the list yet.
-func (t *tools) valueID(ctx context.Context, kind string, ref api.SetRef) (int64, error) {
+func (t *tools) valueID(ctx context.Context, a attributes.Attribute, ref api.SetRef) (int64, error) {
 	name := strings.TrimSpace(ref.Name)
 	if ref.ID != 0 || name == "" {
 		return ref.ID, nil
 	}
-	id, err := db.Named(ctx, t.DB.R, valueTables[kind], name, 0)
+	id, err := db.Named(ctx, t.DB.R, a.Source().Values, name, 0)
 	if errors.Is(err, sql.ErrNoRows) {
 		return -1, nil
 	}
@@ -337,19 +346,19 @@ func (t *tools) valueID(ctx context.Context, kind string, ref api.SetRef) (int64
 
 // picked is valueID with the value's name. It refuses, as the store would, a
 // value the person may not choose, so that no question names it.
-func (t *tools) picked(ctx context.Context, kind string, ref api.SetRef) (id int64, name string, err error) {
+func (t *tools) picked(ctx context.Context, a attributes.Attribute, ref api.SetRef) (id int64, name string, err error) {
 	if ref.ID == 0 {
-		id, err = t.valueID(ctx, kind, ref)
+		id, err = t.valueID(ctx, a, ref)
 		return id, strings.TrimSpace(ref.Name), err
 	}
 	ok := t.p.AllCollections
 	if !ok {
-		if ok, err = t.Taxonomy.OnSeen(ctx, t.p, kind, ref.ID); err != nil {
+		if ok, err = t.Taxonomy.OnSeen(ctx, t.p, a.Key, ref.ID); err != nil {
 			return 0, "", err
 		}
 	}
 	if ok {
-		name = t.valueName(ctx, kind, ref.ID)
+		name = t.valueName(ctx, a, ref.ID)
 	}
 	if name == "" {
 		return 0, "", fmt.Errorf("%w: unknown value", store.ErrInvalid)
@@ -366,7 +375,7 @@ func becomes(detail, value string) string {
 }
 
 // editing is the moves of an edit of one document.
-func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
+func (t *tools) editing(ctx context.Context, set attributes.Set, in editIn) (m moves, err error) {
 	if !t.p.Has(authz.Edit) {
 		return m, nil
 	}
@@ -415,7 +424,7 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 				return m, err
 			}
 		}
-		changes(becomes(f.name, to), f.was, to != f.was, given)
+		changes(becomes(set.Word(f.name), to), f.was, to != f.was, given)
 	}
 	for _, f := range []struct {
 		name string
@@ -425,17 +434,18 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		if f.to == nil {
 			continue
 		}
-		to, name, err := t.picked(ctx, f.name, *f.to)
+		a, _ := set.ByKey(f.name)
+		to, name, err := t.picked(ctx, a, *f.to)
 		if err != nil {
 			return m, err
 		}
-		detail := becomes(f.name, name)
+		detail := becomes(set.Word(f.name), name)
 		if name != "" {
-			called, err := t.called(ctx, f.name, to, name)
+			called, err := t.called(ctx, a, to, name)
 			if err != nil {
 				return m, err
 			}
-			detail = f.name + " to " + called
+			detail = set.Word(f.name) + " to " + called
 		}
 		var was int64
 		if f.was != nil {
@@ -443,22 +453,95 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		}
 		changes(detail, was, to != was, f.was != nil)
 	}
-	for _, l := range []struct {
-		kind, many string
-		has        []api.Ref
-		add        []api.SetRef
-		remove     []int64
-	}{{"tag", "tags", d.Tags, in.AddTags, in.RemoveTags}, {"person", "people", d.People, in.AddPeople, in.RemovePeople}} {
+	type list struct {
+		a         attributes.Attribute
+		one, many string
+		has       []api.Ref
+		add       []api.SetRef
+		remove    []int64
+	}
+	tags, _ := set.ByKey("tag")
+	people, _ := set.ByKey("person")
+	lists := []list{
+		{tags, set.Word("tags"), set.Word("tags"), d.Tags, in.AddTags, in.RemoveTags},
+		{people, set.Word("person"), set.Word("person"), d.People, in.AddPeople, in.RemovePeople},
+	}
+	if one, many := plain(tags); one != "" {
+		lists[0].one, lists[0].many = one, many
+	}
+	if one, many := plain(people); one != "" {
+		lists[1].one, lists[1].many = one, many
+	}
+	for _, key := range slices.Sorted(maps.Keys(in.Attributes)) {
+		a, _ := set.ByKey(key)
+		c := in.Attributes[key]
+		var has api.AttributeValue
+		if i := slices.IndexFunc(d.Attributes, func(v api.AttributeValue) bool { return v.Key == key }); i >= 0 {
+			has = d.Attributes[i]
+		}
+		switch {
+		case a.Kind == attributes.Several:
+			l := list{a, a.Name, a.Name, has.Refs, c.Add, c.Remove}
+			if c.Refs != nil || c.Clear {
+				l.add = append(slices.Clone(l.add), c.Refs...)
+				for _, r := range has.Refs {
+					l.remove = append(slices.Clone(l.remove), r.ID)
+				}
+			}
+			lists = append(lists, l)
+		case c.Clear:
+			given := len(has.Refs) > 0 || has.Account != nil || has.Text != "" || has.Date != "" || has.Amount != nil
+			changes(a.Name+" cleared", has, given, true)
+		case c.Text != nil:
+			to := strings.TrimSpace(*c.Text)
+			changes(becomes(a.Name, to), has.Text, to != has.Text, has.Text != "")
+		case c.Date != nil:
+			to := strings.TrimSpace(*c.Date)
+			changes(becomes(a.Name, to), has.Date, to != has.Date, has.Date != "")
+		case c.Amount != nil:
+			to := api.AmountValue{Figure: strings.TrimSpace(c.Amount.Figure), Currency: strings.TrimSpace(c.Amount.Currency)}
+			changes(becomes(a.Name, strings.TrimSpace(to.Figure+" "+to.Currency)), has.Amount,
+				has.Amount == nil || *has.Amount != to, has.Amount != nil)
+		case c.ID != nil || c.IDs != nil:
+			ids := c.IDs
+			if c.ID != nil {
+				ids = append([]string{*c.ID}, ids...)
+			}
+			// An ID the account has is added to it, which takes nothing away.
+			same := has.Account != nil && slices.ContainsFunc(ids, func(id string) bool { return idmatch.Norm(id) == idmatch.Norm(has.Account.ID) })
+			differs := !same || len(ids) > 1
+			changes(becomes(a.Name, strings.Join(ids, ", ")), has.Account, differs, has.Account != nil && !same)
+		case c.Ref != nil:
+			to, name, err := t.picked(ctx, a, *c.Ref)
+			if err != nil {
+				return m, err
+			}
+			detail := becomes(a.Name, name)
+			if name != "" {
+				called, err := t.called(ctx, a, to, name)
+				if err != nil {
+					return m, err
+				}
+				detail = a.Name + " to " + called
+			}
+			var was int64
+			if len(has.Refs) > 0 {
+				was = has.Refs[0].ID
+			}
+			changes(detail, was, to != was, was != 0)
+		}
+	}
+	for _, l := range lists {
 		has := func(id int64) bool { return slices.ContainsFunc(l.has, func(r api.Ref) bool { return r.ID == id }) }
 		off := slices.DeleteFunc(slices.Clone(l.has), func(r api.Ref) bool { return !slices.Contains(l.remove, r.ID) })
 		var on, adding []string
 		for _, ref := range l.add {
-			id, name, err := t.picked(ctx, l.kind, ref)
+			id, name, err := t.picked(ctx, l.a, ref)
 			if err != nil {
 				return m, err
 			}
 			if !has(id) && !slices.ContainsFunc(adding, func(n string) bool { return db.SameName(n, name) }) {
-				called, err := t.called(ctx, l.kind, id, name)
+				called, err := t.called(ctx, l.a, id, name)
 				if err != nil {
 					return m, err
 				}
@@ -468,14 +551,14 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 		}
 		var gone []string
 		for _, r := range off {
-			called, err := t.called(ctx, l.kind, r.ID, r.Name)
+			called, err := t.called(ctx, l.a, r.ID, r.Name)
 			if err != nil {
 				return m, err
 			}
 			gone = append(gone, called)
 		}
-		changes(pick(len(on) == 1, l.kind, l.many)+" "+few(on)+" added", nil, len(on) > 0, false)
-		changes(pick(len(gone) == 1, l.kind, l.many)+" "+few(gone)+" taken off", off, len(gone) > 0, true)
+		changes(pick(len(on) == 1, l.one, l.many)+" "+few(on)+" added", nil, len(on) > 0, false)
+		changes(pick(len(gone) == 1, l.one, l.many)+" "+few(gone)+" taken off", off, len(gone) > 0, true)
 	}
 	if len(details) > 0 {
 		m.changed = []int64{in.ID}
@@ -484,52 +567,51 @@ func (t *tools) editing(ctx context.Context, in editIn) (m moves, err error) {
 	return m, nil
 }
 
-// losing is the moves of a bulk edit that takes off a tag or a person, or clears
-// or replaces a sender or type already set. Filling in what was empty loses nothing.
-func (t *tools) losing(ctx context.Context, in bulkIn) (m moves, err error) {
-	if !t.p.Has(authz.Edit) || in.Value == nil {
+// losing is the moves of a bulk edit that takes a value off a list, or clears or
+// replaces a one-name value already set. Filling in what was empty loses nothing.
+func (t *tools) losing(ctx context.Context, set attributes.Set, in bulkIn) (m moves, err error) {
+	a, ok := set.ByKey(cmp.Or(in.Attribute, opKeys[in.Op]))
+	if !ok || !t.p.Has(authz.Edit) || in.Value == nil {
 		return m, nil
-	}
-	_, kind, _ := strings.Cut(in.Op, "_")
-	if kind == "people" {
-		kind = "person"
 	}
 	id, name := in.Value.ID, strings.TrimSpace(in.Value.Name)
 	switch {
 	case id != 0:
 		// A value the person may not choose is the store's to refuse, unnamed here.
 		if !t.p.AllCollections {
-			if ok, err := t.Taxonomy.OnSeen(ctx, t.p, kind, id); err != nil || !ok {
+			if ok, err := t.Taxonomy.OnSeen(ctx, t.p, a.Key, id); err != nil || !ok {
 				return m, err
 			}
 		}
-		if name = t.valueName(ctx, kind, id); name == "" {
+		if name = t.valueName(ctx, a, id); name == "" {
 			return m, nil
 		}
 	case name != "":
-		if id, err = t.valueID(ctx, kind, *in.Value); err != nil {
+		if id, err = t.valueID(ctx, a, *in.Value); err != nil {
 			return m, err
 		}
 	}
-	also := "d." + kind + "_id <> ?" // kept from none, as NULL differs from nothing
-	called, err := t.called(ctx, kind, id, name)
+	called, err := t.called(ctx, a, id, name)
 	if err != nil {
 		return m, err
 	}
 	removes := strings.HasPrefix(in.Op, "remove_")
+	one, _ := plain(a)
+	of := cmp.Or(one, a.Name)
+	// Links are one row for each value on a document, so none means nothing to lose.
+	has := "EXISTS (SELECT 1 FROM " + a.Source().Links + " j WHERE j.document_id = d.id AND j.value_id "
+	also := has + "<> ?)"
 	switch {
+	case removes && one != "":
+		m.lose = [2]string{"take the " + one + " " + called + " off "}
+		also = has + "= ?)"
 	case removes:
-		m.lose = [2]string{"take the " + kind + " " + called + " off "}
-		field := "tags"
-		if kind == "person" {
-			field = kind
-		}
-		l := store.ListFields[field]
-		also = "EXISTS (SELECT 1 FROM " + l.Join + " j WHERE j.document_id = d.id AND j." + l.Column + " = ?)"
+		m.lose = [2]string{"take " + called + " off the " + a.Name + " of "}
+		also = has + "= ?)"
 	case name == "":
-		m.lose = [2]string{"clear the " + kind + " of "}
+		m.lose = [2]string{"clear the " + of + " of "}
 	default:
-		m.lose = [2]string{"change the " + kind + " of ", " to " + called}
+		m.lose = [2]string{"change the " + of + " of ", " to " + called}
 	}
 	docs, err := t.seen(ctx, authz.Live, in.IDs, also, id)
 	m.lost = idsOf(docs)
@@ -542,8 +624,8 @@ func (t *tools) losing(ctx context.Context, in bulkIn) (m moves, err error) {
 		return m, err
 	}
 	var was string
-	err = t.DB.R.QueryRowContext(ctx, "SELECT json_group_array(v) FROM (SELECT "+kind+"_id AS v FROM documents WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id)", //nolint:gosec // kind is one of the bulk ops'
-		string(list)).Scan(&was)
+	err = t.DB.R.QueryRowContext(ctx, "SELECT json_group_array(v) FROM (SELECT value_id AS v FROM "+a.Source().Links+ //nolint:gosec // fixed fragments, ids travel as arguments
+		" WHERE document_id IN (SELECT value FROM json_each(?)) ORDER BY document_id)", string(list)).Scan(&was)
 	m.was = []any{was}
 	return m, err
 }

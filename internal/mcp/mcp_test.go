@@ -16,6 +16,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
@@ -157,11 +158,12 @@ func newFixture(t *testing.T) *fixture {
 	f.Deps = Deps{
 		Verifier: tokenVerifier{by: map[string]authz.Principal{"alex-token": f.Alex, "sam-token": f.Sam}},
 		DB:       d, Store: s,
-		Taxonomy: &taxonomy.Service{DB: d, Now: time.Now},
-		Uploads:  &uploadlink.Service{DB: d, Now: time.Now},
-		Health:   health.New(),
-		SecLog:   seclog.New(d),
-		Rerun:    f.rerun,
+		Taxonomy:   &taxonomy.Service{DB: d, Now: time.Now},
+		Attributes: &attrchange.Service{DB: d},
+		Uploads:    &uploadlink.Service{DB: d, Now: time.Now},
+		Health:     health.New(),
+		SecLog:     seclog.New(d),
+		Rerun:      f.rerun,
 		Meaning: func(context.Context, authz.Principal, string, query.Filter, int) ([]search.Match, error) {
 			return []search.Match{{DocID: f.AlexDoc, Page: 1, Score: 1}, {DocID: f.SamDoc, Page: 2, Score: 0.5}}, nil
 		},
@@ -229,6 +231,12 @@ func sweepRows(f *fixture) map[string]m {
 		"move_to_trash":      {"id": a},
 		"restore_from_trash": {"id": a},
 		"undo":               {"history_id": 1},
+		"list_attributes":    {},
+		"list_accounts":      {},
+		"create_attribute":   {"name": "Club", "kind": "one", "rule": "The club it is from."},
+		"edit_attribute":     {"attribute": "sender", "on": false},
+		"merge_attributes":   {"attribute": "tag", "into": "person"},
+		"delete_attribute":   {"attribute": "sender"},
 		"create_value":       {"kind": "sender", "name": alexSender},
 		"rename_value":       {"kind": "sender", "id": f.AlexSender, "name": "x"},
 		"merge_values":       {"kind": "tag", "from_id": f.AlexTag, "into_id": f.AlexTag + 1},

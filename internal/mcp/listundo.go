@@ -72,6 +72,10 @@ func (t *tools) listBatches(ctx context.Context, batch string) ([]string, error)
 
 // undoLists takes back the list changes of one call, the last made first.
 func (t *tools) undoLists(ctx context.Context, in undoIn, batches []string) (any, error) {
+	// Before anything names a value of theirs.
+	if err := t.usableLists(ctx, batches); err != nil {
+		return nil, err
+	}
 	if err := t.listsCapped(ctx, len(batches)); err != nil {
 		return nil, err
 	}
@@ -102,6 +106,27 @@ func (t *tools) undoLists(ctx context.Context, in undoIn, batches []string) (any
 	}
 	out.OK = true
 	return out, nil
+}
+
+// usableLists refuses the undo of changes to a list whose attribute is off or
+// deleted.
+func (t *tools) usableLists(ctx context.Context, batches []string) error {
+	set, err := t.attrs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, batch := range batches {
+		var kind string
+		if err := t.DB.R.QueryRowContext(ctx, "SELECT kind FROM value_changes WHERE batch = ? LIMIT 1", batch).Scan(&kind); err != nil {
+			return err
+		}
+		if a, ok := set.ByKey(kind); ok {
+			if err := usable(a); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 type listsUndoneOut struct {

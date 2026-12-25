@@ -9,7 +9,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/money"
 	"github.com/rossetv/archive/internal/store"
 )
 
@@ -208,6 +210,10 @@ func oldValue(old sql.NullString) (v recorded) {
 
 // comesBack says what undoing the entries puts back, on one document or many.
 func (t *tools) comesBack(ctx context.Context, entries []undone, one bool) (string, error) {
+	set, err := t.attrs(ctx)
+	if err != nil {
+		return "", err
+	}
 	var parts, fields []string
 	seen := map[string]bool{}
 	for _, h := range entries {
@@ -236,10 +242,11 @@ func (t *tools) comesBack(ctx context.Context, entries []undone, one bool) (stri
 				break
 			}
 			if !one {
-				fields = append(fields, detailName(h.field))
+				fields = append(fields, set.Word(h.field))
 				break
 			}
-			_, list := store.ListFields[h.field]
+			a, _ := set.ByKey(attributes.KeyOfHistoryField(h.field))
+			list := a.Kind == attributes.Several
 			back := h.old
 			var err error
 			if list {
@@ -247,14 +254,16 @@ func (t *tools) comesBack(ctx context.Context, entries []undone, one bool) (stri
 					return "", err
 				}
 			}
-			was, err := t.oldWords(ctx, h.field, back)
+			was, err := t.oldWords(ctx, a, back)
 			if err != nil {
 				return "", err
 			}
+			// The first four go by a plain word, in the plural where they hold several.
+			word := set.Word(h.field)
 			if was != "" {
-				parts = append(parts, "its "+detailName(h.field)+pick(list, " go", " goes")+" back to "+was)
+				parts = append(parts, "its "+word+pick(list, " go", " goes")+" back to "+was)
 			} else {
-				parts = append(parts, "its "+detailName(h.field)+pick(list, " are", " is")+" cleared")
+				parts = append(parts, "its "+word+pick(list, " are", " is")+" cleared")
 			}
 		}
 	}
@@ -264,14 +273,6 @@ func (t *tools) comesBack(ctx context.Context, entries []undone, one bool) (stri
 	return strings.Join(parts, ", "), nil
 }
 
-// detailName is what a question calls a history field.
-func detailName(field string) string {
-	if field == "person" {
-		return "people"
-	}
-	return field
-}
-
 func pick(one bool, singular, plural string) string {
 	if one {
 		return singular
@@ -279,8 +280,19 @@ func pick(one bool, singular, plural string) string {
 	return plural
 }
 
-// oldWords shows the value a history entry of field recorded, or nothing for none.
-func (t *tools) oldWords(ctx context.Context, field string, old sql.NullString) (string, error) {
+// oldWords shows the value of a that a history entry recorded, or nothing for
+// none. a is the zero attribute where the entry is of the title or the date.
+func (t *tools) oldWords(ctx context.Context, a attributes.Attribute, old sql.NullString) (string, error) {
+	if a.Kind == attributes.Amount {
+		var v struct {
+			Amount   int64
+			Currency string
+		}
+		if !old.Valid || old.String == "null" || json.Unmarshal([]byte(old.String), &v) != nil {
+			return "", nil
+		}
+		return shown(money.Format(v.Amount, v.Currency)), nil
+	}
 	var text string
 	if json.Unmarshal([]byte(old.String), &text) == nil {
 		if text == "" {
@@ -292,16 +304,12 @@ func (t *tools) oldWords(ctx context.Context, field string, old sql.NullString) 
 	if json.Unmarshal([]byte(old.String), &list) != nil {
 		list = []recorded{oldValue(old)}
 	}
-	kind := field
-	if field == "tags" {
-		kind = "tag"
-	}
 	var names []string
 	for _, v := range list {
 		if v.Name == "" {
 			continue
 		}
-		called, err := t.called(ctx, kind, v.ID, v.Name)
+		called, err := t.called(ctx, a, v.ID, v.Name)
 		if err != nil {
 			return "", err
 		}

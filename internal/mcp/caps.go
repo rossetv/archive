@@ -31,7 +31,11 @@ func (t *tools) listsCapped(ctx context.Context, n int) error {
 	if err != nil {
 		return err
 	}
-	return overCap(used, n, listCap, "make list changes (renames, merges, deletes and their undos), at most")
+	attribute, err := t.Attributes.CountByClaude(ctx, t.p.UserID, t.now().Add(-time.Hour))
+	if err != nil {
+		return err
+	}
+	return overCap(used+attribute, n, listCap, "make list changes (attribute changes, renames, merges, deletes and their undos), at most")
 }
 
 // The index of Claude's own changes, or SQLite would read all of the person's.

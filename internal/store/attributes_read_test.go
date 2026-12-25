@@ -144,6 +144,30 @@ func TestAReaderOfOneCollectionSeesNoSenderOrIDOfAHiddenDocument(t *testing.T) {
 	}
 }
 
+func TestAnAccountsChoicesCarryTheirID(t *testing.T) {
+	s := attrStore(t)
+	run(t, s, "UPDATE documents SET sender_id = 10 WHERE id = 3")
+	file(t, s, 3, typedID("1234 5678"))
+	doubt := fmt.Sprintf(`[{"field":"account","why":"two","accounts":[{"value":%d,"ids":["1234 5678"]},{"ids":["AE-20417"]}]}]`,
+		accountValue(t, s, "1234 5678"))
+	// Document 3 has the account already and document 9 none.
+	for _, doc := range []int64{3, 9} {
+		inReview(t, s, doc, doubt)
+		review, err := s.Review(context.Background(), filer, doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got [][2]string
+		for _, c := range review.Doubts[0].Candidates() {
+			got = append(got, [2]string{c.Value, c.ID})
+		}
+		want := [][2]string{{"Acme Energy · 1234 5678", "1234 5678"}, {"AE-20417", "AE-20417"}}
+		if !slices.Equal(got, want) {
+			t.Errorf("document %d offers %q, want %q", doc, got, want)
+		}
+	}
+}
+
 func TestAnAccountIsNamedByTheSenderMostOfItsDocumentsHave(t *testing.T) {
 	ctx := context.Background()
 	s := attrStore(t)

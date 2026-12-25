@@ -130,7 +130,7 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 			doubt.Guess = &api.Candidate{Value: d.Value, Printed: d.Printed}
 		}
 		if now.value != "" {
-			doubt.Guess = &api.Candidate{Value: now.value, Printed: d.Printed}
+			doubt.Guess = &api.Candidate{Value: now.value, ID: now.id, Printed: d.Printed}
 		}
 		for _, o := range others {
 			same := func(c api.Candidate) bool { return db.SameName(db.Straight(c.Value), db.Straight(o.Value)) }
@@ -177,6 +177,7 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 // what else it could be.
 type answered struct {
 	value          string   // "" for none, and for several names
+	id             string   // an account's ID in value
 	names          []string // several names
 	several, added bool
 	offered        []api.Candidate // an account's answers
@@ -224,7 +225,7 @@ func (s *Store) reviewed(ctx context.Context, p authz.Principal, set attributes.
 		case len(v.Refs) > 0:
 			now.value = v.Refs[0].Name
 		case v.Account != nil:
-			now.value = Account{Of: v.Account.Of}.Written(v.Account.ID)
+			now.value, now.id = Account{Of: v.Account.Of}.Written(v.Account.ID), v.Account.ID
 		case v.Amount != nil:
 			thousandths, _, err := money.Parse(v.Amount.Figure, "")
 			if err != nil {
@@ -263,7 +264,7 @@ func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attr
 	var out []api.Candidate
 	for _, c := range choices {
 		for _, id := range c.IDs {
-			out = append(out, api.Candidate{Value: accounts[c.Value].Written(id), Printed: id})
+			out = append(out, api.Candidate{Value: accounts[c.Value].Written(id), ID: id, Printed: id})
 			// A known account is one answer, however many of its IDs are printed.
 			if c.Value != 0 {
 				break

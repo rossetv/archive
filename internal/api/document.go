@@ -172,8 +172,10 @@ func (d *Doubt) Candidates() []*Candidate {
 // and Box where on that page, each absent when not known.
 type Candidate struct {
 	Value string `json:"value"`
-	Page  int    `json:"page,omitempty"`
-	Box   *Box   `json:"box,omitempty"`
+	// ID is the account's ID in Value, on a choice of an account.
+	ID   string `json:"id,omitempty"`
+	Page int    `json:"page,omitempty"`
+	Box  *Box   `json:"box,omitempty"`
 	// Printed is the value as the page words it.
 	Printed string `json:"-"`
 }

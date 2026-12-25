@@ -757,7 +757,8 @@ func (e *editor) shownValues(doc int64, a attributes.Attribute) ([]string, error
 			return nil, err
 		}
 		ids, err := e.ids(a, v.ID)
-		return append(ids, v.Name, v.Printed), err
+		// Printed is empty for an ID typed by hand, and "" means "I saw none".
+		return slices.DeleteFunc(append(ids, v.Name, v.Printed), func(s string) bool { return s == "" }), err
 	case attributes.Amount:
 		var v amountRef
 		err = json.Unmarshal(raw, &v)

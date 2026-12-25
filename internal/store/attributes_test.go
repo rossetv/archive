@@ -206,6 +206,17 @@ func TestUndoingASecondIDTakesItOffAndRedoingPutsItBack(t *testing.T) {
 	}
 }
 
+func TestAnAnswerThatSawNoAccountDoesNotReplaceOneSetSince(t *testing.T) {
+	s := attrStore(t)
+	do(t, s, 1, typedID("1234 5678"))
+	late := typedID("AE-20417")
+	late.Seen = &api.Seen{Attributes: map[string]string{"account": ""}}
+	if _, err := s.Edit(context.Background(), boss, 1, late); !errors.Is(err, ErrChanged) {
+		t.Errorf("error = %v, want ErrChanged", err)
+	}
+	holds(t, s, 1, "account", "1234 5678")
+}
+
 func TestIDsOfTwoAccountsAreNotPutTogether(t *testing.T) {
 	s := attrStore(t)
 	a, b := "1234 5678", "AE-20417"

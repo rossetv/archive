@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/classify"
 )
 
@@ -74,6 +76,64 @@ func TestAMadeUpPaperIsAnAnswerFilingAccepts(t *testing.T) {
 		if _, err := classify.Classify(t.Context(), ai.New(ai.OpenAI, "key", ai.WithBaseURL(srv.URL), ai.WithHTTPClient(srv.Client())), "model",
 			classify.Input{Filename: "x.pdf", Pages: []classify.Page{{Number: 1, Text: text}}}); err != nil {
 			t.Errorf("%s: %v", text, err)
+		}
+	}
+}
+
+// Filing, a fill of one attribute and the trial of the form each send a form of
+// their own, to either provider.
+func TestAnyFormIsAnsweredFromWhatThePaperPrints(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(fakeAI))
+	t.Cleanup(srv.Close)
+	set := attributes.Ready()
+	for i := range set {
+		set[i].Enabled = true
+	}
+	set = append(set, attributes.Attribute{Key: "a20", Name: "Team", Kind: attributes.One, Enabled: true})
+	page := classify.Page{Number: 1, Text: "Account number: 1234 5678\nCustomer number: AE-20417\nAmount due: £132.08\nPlease pay by: 4 January 2027\nTeam: Under-12s"}
+	for _, provider := range []ai.Provider{ai.OpenAI, ai.Anthropic} {
+		c := ai.New(provider, "key", ai.WithBaseURL(srv.URL), ai.WithHTTPClient(srv.Client()))
+		for _, only := range []string{"", "a20", "due"} {
+			res, err := classify.Classify(t.Context(), c, "model", classify.Input{Filename: "x.pdf", Attributes: set, Only: only, Pages: []classify.Page{page}})
+			if err != nil {
+				t.Fatalf("%s, %q: %v", provider.Name(), only, err)
+			}
+			if only != "due" && !slices.Equal(res.Values["a20"].Names, []string{"Under-12s"}) {
+				t.Errorf("%s, %q: team %+v", provider.Name(), only, res.Values["a20"])
+			}
+			if only != "a20" && res.Values["due"].Text != "2027-01-04" {
+				t.Errorf("%s, %q: due %+v", provider.Name(), only, res.Values["due"])
+			}
+			if only != "" {
+				continue
+			}
+			if a := res.Values["amount"]; a.Amount != 132080 || a.Currency != "GBP" {
+				t.Errorf("%s: amount %+v", provider.Name(), a)
+			}
+			if ids := res.Values["account"].IDs; !slices.Equal(ids, []string{"1234 5678", "AE-20417"}) {
+				t.Errorf("%s: account %v", provider.Name(), ids)
+			}
+			if v, ok := res.Values["about"]; ok {
+				t.Errorf("%s: an About the paper does not print: %+v", provider.Name(), v)
+			}
+		}
+		if err := classify.Try(t.Context(), c, "model", set); err != nil {
+			t.Errorf("%s, the trial: %v", provider.Name(), err)
+		}
+	}
+}
+
+func TestAnAttributesRuleIsJudgedByWhatItSays(t *testing.T) {
+	for _, c := range []struct{ holds, rule, verdict string }{
+		{"one name", "The team.", "improve"},
+		{"one name", "The trip.", "improve"},
+		{"one name", "The team or club a document is about", "improve"},
+		{"one name", "All the teams and clubs the document names.", "broken"},
+		{"several names", "All the teams and clubs the document names.", "works"},
+		{"one name", "The club a letter or a fee comes from", "works"},
+	} {
+		if got := judgeAttribute("Team", c.holds, c.rule); got.Verdict != c.verdict || (got.Rewrite != "") != (c.verdict != "works") {
+			t.Errorf("%s, %q: %+v", c.holds, c.rule, got)
 		}
 	}
 }

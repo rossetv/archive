@@ -227,7 +227,7 @@ func (s *Store) reviewed(ctx context.Context, p authz.Principal, set attributes.
 		case v.Account != nil:
 			now.value, now.id = Account{Of: v.Account.Of}.Written(v.Account.ID), v.Account.ID
 		case v.Amount != nil:
-			thousandths, _, err := money.Parse(v.Amount.Figure, "")
+			thousandths, _, err := money.Parse(v.Amount.Figure, v.Amount.Currency)
 			if err != nil {
 				return nil, err
 			}

@@ -605,6 +605,12 @@ func (e *editor) changeAmount(d *docState, a attributes.Attribute, c api.Attribu
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		// Three digits after the mark are decimals in some currencies.
+		if code != "" {
+			if thousandths, _, err = money.Parse(c.Amount.Figure, code); err != nil {
+				return invalid("Archive cannot read that amount")
+			}
+		}
 	}
 	return e.setDetail(d.id, a, amountRef{thousandths, code})
 }

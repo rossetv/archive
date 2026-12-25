@@ -207,6 +207,32 @@ func TestAnAccountsDocumentWithoutItsIDShowsNone(t *testing.T) {
 	}
 }
 
+func TestADoubtedAmountKeepsItsThreeDecimals(t *testing.T) {
+	s := attrStore(t)
+	for figure, want := range map[string]string{"12.345": "KWD 12.345", "1.234": "KWD 1.234", "0.125": "KWD 0.125", "1234.567": "KWD 1,234.567"} {
+		run(t, s, "DELETE FROM document_details WHERE document_id = 9")
+		file(t, s, 9, set("amount", api.AttributeChange{Amount: &api.AmountValue{Figure: figure, Currency: "KWD"}}))
+		inReview(t, s, 9, `[{"field":"amount","why":"two"}]`)
+		review, err := s.Review(context.Background(), filer, 9)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := review.Doubts[0].Guess; got == nil || got.Value != want {
+			t.Errorf("%s is offered as %+v, want %q", figure, got, want)
+		}
+	}
+}
+
+func TestAnAmountTypedWithoutACurrencyIsReadInTheDocumentsOwn(t *testing.T) {
+	s := attrStore(t)
+	for _, c := range []api.AmountValue{{Figure: "5", Currency: "KWD"}, {Figure: "12.345"}} {
+		file(t, s, 9, set("amount", api.AttributeChange{Amount: &c}))
+	}
+	if got := one[int64](t, s, "SELECT amount FROM document_details WHERE document_id = 9"); got != 12345 {
+		t.Errorf("12.345 is kept as %d thousandths", got)
+	}
+}
+
 func TestAnAccountIsNamedByTheSenderMostOfItsDocumentsHave(t *testing.T) {
 	ctx := context.Background()
 	s := attrStore(t)

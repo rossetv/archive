@@ -1,4 +1,9 @@
 /* The open questions, and the words on the paper their answers are printed in. */
+/* Where an ID was read: an outline, filled while its row is pointed at or holds the keyboard. */
+.read-box { position: absolute; border-radius: 3px; outline: 1px solid var(--colour-ink-secondary); outline-offset: 3px; mix-blend-mode: multiply; pointer-events: none; transition: background-color var(--duration-quick) var(--easing-out); }
+.read-box.lit { background-color: var(--colour-mark); outline: 2px solid var(--colour-accent); }
+.reading-words .read-box { display: none; }
+@media print { .read-box { display: none; } }
 /* The ring stands off the words it is round, the tint filling up to it. */
 .asked-box { position: absolute; padding: 0; border: 0; border-radius: 4px; background: rgb(240 176 74 / 22%); box-shadow: 0 0 0 4px rgb(240 176 74 / 22%); outline: 2px solid #c07a12; outline-offset: 4px; pointer-events: auto; cursor: pointer; }
 /* Easier to hit than a line of small print is high. */

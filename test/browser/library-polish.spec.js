@@ -251,7 +251,7 @@ test('a filter that leaves nothing stays in the column, to be taken off', async 
   await (await searchBox(page)).fill('qqzzqq');
   await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
   await expect(page.getByRole('group', { name: 'View' })).toHaveCount(0);
-  await expect(rail.getByRole('heading', { name: 'Person' })).toBeVisible();
+  await expect(rail.getByRole('heading', { name: 'People' })).toBeVisible();
   await bill.click();
   await expect(rail).toHaveAttribute('inert');
 });
@@ -321,7 +321,7 @@ test('a search that found nothing still has its filters after a visit elsewhere'
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' }).click();
   await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
   const rail = page.getByRole('complementary', { name: 'Filters' });
-  await expect(rail.getByRole('heading', { name: 'Person' })).toBeVisible();
+  await expect(rail.getByRole('heading', { name: 'People' })).toBeVisible();
   await expect(rail).toHaveAttribute('inert');
 });
 

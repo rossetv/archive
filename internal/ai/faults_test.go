@@ -56,6 +56,29 @@ func TestEveryRefusalIsOneSentenceWithItsNextStep(t *testing.T) {
 	}
 }
 
+func TestOnlyA400ThatBlamesNeitherTheModelNorTheLengthIsABadRequest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		body   string
+		want   bool
+	}{
+		"a refused form":     {400, `{"error":{"param":"text.format.schema","message":"invalid schema"}}`, true},
+		"no such model":      {400, `{"error":{"code":"model_not_found"}}`, false},
+		"too long a limit":   {400, `{"error":{"param":"max_output_tokens"}}`, false},
+		"out of credit":      {400, `{"error":{"message":"Your credit balance is too low"}}`, false},
+		"another refusal":    {422, `{}`, false},
+		"a provider's fault": {500, `{}`, false},
+	} {
+		s, _ := serve(t, tc.status, tc.body, nil)
+		// Anthropic, so that the refused limit is not asked again.
+		err := New(Anthropic, fakeKey, WithBaseURL(s.URL)).CheckKey(context.Background())
+		var e *Error
+		if !errors.As(err, &e) || e.BadRequest != tc.want {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestAProviderThatCannotBeReachedPointsAtTheConnection(t *testing.T) {
 	s, _ := serve(t, 200, `{}`, nil)
 	s.Close()

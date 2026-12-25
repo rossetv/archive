@@ -160,6 +160,15 @@ func TestAChangeToOneAttributeLeavesTheOthersAlone(t *testing.T) {
 	holds(t, s, 1, "a101", "Under-12s")
 	holds(t, s, 1, "about", "Car")
 	holds(t, s, 1, "tag", "house")
+
+	day := "2026-03-01"
+	do(t, s, 1, typedID("1234 5678"))
+	do(t, s, 1, set("amount", api.AttributeChange{Amount: &api.AmountValue{Figure: "£20"}}))
+	do(t, s, 1, set("due", api.AttributeChange{Date: &day}))
+	do(t, s, 1, set("about", api.AttributeChange{Clear: true}))
+	holds(t, s, 1, "account", "1234 5678")
+	do(t, s, 1, set("due", api.AttributeChange{Clear: true}))
+	holds(t, s, 1, "amount", "20000")
 }
 
 func TestUndoingSeveralNamesKeepsOneAddedSinceWithoutAnEntry(t *testing.T) {

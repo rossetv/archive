@@ -155,9 +155,12 @@ func TestAKnownAccountOfAHiddenDocumentIsOfferedOnlyWhereTheDocumentPrintsItsID(
 	file(t, s, 6, typedID("AE-20417"))
 	known := fmt.Sprintf(`{"value":%d,"ids":["AE-20417"]}`, accountValue(t, s, "AE-20417"))
 	run(t, s, "INSERT INTO pages (document_id, page, text, source) VALUES (9, 1, 'ref AE-20418', 'ai')")
+	const near = "It is one character off one you have."
 	ask := func(accounts string) {
 		t.Helper()
-		inReview(t, s, 9, fmt.Sprintf(`[{"field":"account","why":"near","value":"AE-20417","printed":"AE-20417","accounts":[%s]}]`, accounts))
+		inReview(t, s, 9, fmt.Sprintf(`[{"field":"account","why":%q,"value":"AE-20417","printed":"AE-20417","others":[{"value":"AE-20417"}],"accounts":[%s]}]`, near, accounts))
+		run(t, s, "UPDATE documents SET reason = ? WHERE id = 9", near)
+		run(t, s, "UPDATE documents SET doubt = 1 WHERE id = 9")
 	}
 	offered := func(p authz.Principal) (got []string, shown string) {
 		t.Helper()
@@ -191,17 +194,17 @@ func TestAKnownAccountOfAHiddenDocumentIsOfferedOnlyWhereTheDocumentPrintsItsID(
 	} {
 		ask(c.accounts)
 		got, shown := offered(alex)
-		if !slices.Equal(got, c.alex) || strings.Contains(shown, "AE-20417") || strings.Contains(shown, "Umbrella") {
+		if !slices.Equal(got, c.alex) || strings.Contains(shown, "AE-20417") || strings.Contains(shown, "Umbrella") || strings.Contains(shown, near) {
 			t.Errorf("alex is offered %q, want %q, in %s", got, c.alex, shown)
 		}
-		if got, _ := offered(filer); !slices.Equal(got, c.sighed) {
-			t.Errorf("who sees both is offered %q, want %q", got, c.sighed)
+		if got, shown := offered(filer); !slices.Equal(got, c.sighed) || !strings.Contains(shown, near) {
+			t.Errorf("who sees both is offered %q, want %q, in %s", got, c.sighed, shown)
 		}
 	}
 
 	run(t, s, "UPDATE pages SET text = 'ref AE 20417' WHERE document_id = 9")
 	ask(known)
-	if got, shown := offered(alex); !slices.Equal(got, []string{"AE-20417"}) || strings.Contains(shown, "Umbrella") {
+	if got, shown := offered(alex); !slices.Equal(got, []string{"AE-20417"}) || strings.Contains(shown, "Umbrella") || !strings.Contains(shown, near) {
 		t.Errorf("alex is offered %q of a document that prints it, in %s", got, shown)
 	}
 }

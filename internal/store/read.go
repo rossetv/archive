@@ -687,6 +687,14 @@ func (s *Store) Get(ctx context.Context, p authz.Principal, id int64) (api.Docum
 	if err != nil {
 		return api.DocumentResponse{}, err
 	}
+	// Review words the reason for this reader.
+	if r.Status == statusNeeds && !inTrash {
+		review, err := s.Review(ctx, p, id)
+		if err != nil {
+			return api.DocumentResponse{}, err
+		}
+		resp.Reason = review.Reason
+	}
 	var want []attributes.Attribute
 	for _, a := range set {
 		if a.On() && added(a) {

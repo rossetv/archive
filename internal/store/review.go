@@ -105,6 +105,13 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 	}
 	add := func(field, why string, d classify.Doubt) {
 		now := held[field]
+		// The why line may tell of an account that is kept from this reader.
+		if now.withheld {
+			if out.Reason == why {
+				out.Reason = ""
+			}
+			why = ""
+		}
 		doubt := api.Doubt{Field: field, Why: why, Others: []api.Candidate{}}
 		if now.several {
 			doubt.People = []api.Candidate{}
@@ -182,6 +189,7 @@ type answered struct {
 	names          []string // several names
 	several, added bool
 	offered        []api.Candidate // an account's answers
+	withheld       bool            // a known account is not among them
 }
 
 // reviewed reads, by field, what each doubt is about. It leaves on a doubt about
@@ -250,7 +258,7 @@ func (s *Store) reviewed(ctx context.Context, p authz.Principal, set attributes.
 			now.value = cmp.Or(v.Date, v.Text)
 		}
 		if a.Kind == attributes.ID {
-			if now.offered, err = s.offeredAccounts(ctx, p, set, a, d.Accounts, printed); err != nil {
+			if now.offered, now.withheld, err = s.offeredAccounts(ctx, p, set, a, d.Accounts, printed); err != nil {
 				return nil, err
 			}
 			if !printed(d.Value) {
@@ -268,8 +276,9 @@ func (s *Store) reviewed(ctx context.Context, p authz.Principal, set attributes.
 
 // offeredAccounts are the answers to a doubt about an account: a known one by its
 // provider and ID, and each new ID alone. A known ID that p's documents do not
-// show is offered alone where the document prints it, else not at all.
-func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attributes.Set, a attributes.Attribute, choices []classify.Account, printed func(string) bool) ([]api.Candidate, error) {
+// show is offered alone where the document prints it, else not at all, and
+// withheld reports that a known account was left out so.
+func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attributes.Set, a attributes.Attribute, choices []classify.Account, printed func(string) bool) (out []api.Candidate, withheld bool, err error) {
 	var known []int64
 	for _, c := range choices {
 		if c.Value != 0 {
@@ -280,11 +289,11 @@ func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attr
 	if len(known) > 0 {
 		var err error
 		if accounts, err = s.accounts(ctx, p, set, a, known); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
-	var out []api.Candidate
 	for _, c := range choices {
+		had := len(out)
 		for _, id := range c.IDs {
 			o := api.Candidate{Value: id, ID: id, Printed: id}
 			x := accounts[c.Value]
@@ -300,8 +309,9 @@ func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attr
 				break
 			}
 		}
+		withheld = withheld || c.Value != 0 && len(out) == had
 	}
-	return out, nil
+	return out, withheld, nil
 }
 
 // locate sets the page each candidate is printed on, where one holds it.

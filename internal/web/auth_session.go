@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/settings"
+	"github.com/rossetv/archive/internal/store"
 )
 
 // SessionDeps is what the session routes need on top of AuthDeps.
@@ -183,10 +183,8 @@ func (d *SessionDeps) groupNames(ctx context.Context, ids []int64) ([]string, er
 	return out, nil
 }
 
-// collections lists the collections the principal's groups grant.
-// heardAttributes are the attributes on that p hears of: all of them with
-// Settings, else those that apply in a collection p sees or have a value on a
-// document p sees. Only the collections p sees are named.
+// heardAttributes are the attributes on that p hears of. Only the collections p
+// sees are named.
 func (d *SessionDeps) heardAttributes(ctx context.Context, p authz.Principal, sees []api.Ref) ([]api.Attribute, error) {
 	set, err := attributes.Load(ctx, d.Auth.DB.R)
 	if err != nil {
@@ -198,14 +196,9 @@ func (d *SessionDeps) heardAttributes(ctx context.Context, p authz.Principal, se
 		if !a.On() {
 			continue
 		}
-		heard := p.Admin() || a.Everywhere && len(sees) > 0 || slices.ContainsFunc(a.Collections, seen)
-		if !heard {
-			vis, args := authz.Visible(p, "d", authz.Live)
-			err := d.Auth.DB.R.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM documents d WHERE "+vis+ //nolint:gosec // conditions are fixed text
-				" AND d.id IN ("+carriers(a)+"))", args...).Scan(&heard)
-			if err != nil {
-				return nil, err
-			}
+		heard, err := store.Hears(ctx, d.Auth.DB.R, p, a)
+		if err != nil {
+			return nil, err
 		}
 		if heard {
 			shown := apiAttribute(a)
@@ -214,17 +207,6 @@ func (d *SessionDeps) heardAttributes(ctx context.Context, p authz.Principal, se
 		}
 	}
 	return out, nil
-}
-
-// carriers selects the id of every document that holds a value of a.
-func carriers(a attributes.Attribute) string {
-	if links := a.Source().Links; links != "" {
-		return "SELECT document_id FROM " + links
-	}
-	if a.Builtin == "note" {
-		return "SELECT id FROM documents WHERE note <> ''"
-	}
-	return fmt.Sprintf("SELECT document_id FROM document_details WHERE attribute_id = %d", a.ID)
 }
 
 func (d *SessionDeps) collections(ctx context.Context, p authz.Principal) ([]api.Ref, error) {

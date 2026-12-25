@@ -210,7 +210,8 @@ func oldValue(old sql.NullString) (v recorded) {
 
 // comesBack says what undoing the entries puts back, on one document or many.
 func (t *tools) comesBack(ctx context.Context, entries []undone, one bool) (string, error) {
-	set, err := t.attrs(ctx)
+	// Every one of them: the history these entries are from names them already.
+	set, err := attributes.Load(ctx, t.DB.R)
 	if err != nil {
 		return "", err
 	}

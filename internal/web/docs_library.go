@@ -30,14 +30,25 @@ func (d *Docs) library(r *Registry) {
 }
 
 // filter reads the query of a list, leaving out the filters of attributes that
-// are off or deleted. It answers itself when it cannot.
+// are off, deleted or not heard of. It answers itself when it cannot.
 func (d *Docs) filter(w http.ResponseWriter, r *http.Request) (query.Filter, bool) {
 	set, err := attributes.Load(r.Context(), d.DB.R)
 	if err != nil {
 		docsFail(w, err)
 		return query.Filter{}, false
 	}
-	f, err := query.ParseWith(r.URL.Query(), set)
+	v := r.URL.Query()
+	for i, a := range set {
+		if asked := v.Has(a.Key) || v.Has(a.Key+".from") || v.Has(a.Key+".to"); !asked || !a.On() {
+			continue
+		}
+		// Read as one that is off, which ParseWith passes over.
+		if set[i].Enabled, err = store.HearsKey(r.Context(), d.DB.R, docsPrincipal(r), a); err != nil {
+			docsFail(w, err)
+			return query.Filter{}, false
+		}
+	}
+	f, err := query.ParseWith(v, set)
 	if err != nil {
 		Error(w, http.StatusBadRequest, err.Error())
 		return f, false
@@ -158,7 +169,14 @@ func (d *Docs) valuesOf(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
-	if !set.On(kind) {
+	a, ok := set.ByKey(kind)
+	if ok && a.On() {
+		if ok, err = store.HearsKey(r.Context(), d.DB.R, p, a); err != nil {
+			docsFail(w, err)
+			return
+		}
+	}
+	if !ok || !a.On() {
 		Error(w, http.StatusNotFound, "not found")
 		return
 	}

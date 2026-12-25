@@ -14,8 +14,24 @@ import (
 	"github.com/rossetv/archive/internal/store"
 )
 
+// attrs are the attributes whose key or name the person is answered about, so
+// that any other is to every tool one that does not exist.
 func (t *tools) attrs(ctx context.Context) (attributes.Set, error) {
-	return attributes.Load(ctx, t.DB.R)
+	all, err := attributes.Load(ctx, t.DB.R)
+	if err != nil {
+		return nil, err
+	}
+	var out attributes.Set
+	for _, a := range all {
+		heard, err := store.HearsKey(ctx, t.DB.R, t.p, a)
+		if err != nil {
+			return nil, err
+		}
+		if heard {
+			out = append(out, a)
+		}
+	}
+	return out, nil
 }
 
 // find is the attribute that is not deleted and has ref as its key or name.

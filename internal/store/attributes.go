@@ -146,16 +146,21 @@ func carriers(a attributes.Attribute) string {
 	return fmt.Sprintf("SELECT document_id FROM document_details WHERE attribute_id = %d", a.ID)
 }
 
-// hears is Hears of the editor's principal for a write. One that applies
-// everywhere is no secret, and the rest are asked once, not for each document.
-func (e *editor) hears(a attributes.Attribute) (bool, error) {
+// HearsKey reports whether a key or name of a that p sends is answered as that
+// of an attribute. One that applies everywhere is no secret, so it costs no query.
+func HearsKey(ctx context.Context, q db.Queryer, p authz.Principal, a attributes.Attribute) (bool, error) {
 	if a.Everywhere {
 		return true, nil
 	}
+	return Hears(ctx, q, p, a)
+}
+
+// hears is HearsKey of the editor's principal, asked once, not for each document.
+func (e *editor) hears(a attributes.Attribute) (bool, error) {
 	if heard, ok := e.heard[a.ID]; ok {
 		return heard, nil
 	}
-	heard, err := Hears(e.ctx, e.tx, e.p, a)
+	heard, err := HearsKey(e.ctx, e.tx, e.p, a)
 	if err != nil {
 		return false, err
 	}

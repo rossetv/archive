@@ -37,6 +37,18 @@ var userWords = map[string]string{ //nolint:gosec // wording, not credentials
 	"group_deleted":    "Removed a group",
 }
 
+// attributeLogWords says what a change to the attributes did, by its action.
+var attributeLogWords = map[string]string{
+	"add":      "Added an attribute",
+	"edit":     "Changed an attribute",
+	"delete":   "Deleted an attribute",
+	"merge":    "Merged an attribute",
+	"put_back": "Put back an attribute",
+	"undo":     "Undid a change to an attribute",
+	"fill":     "Filled in an attribute",
+	"setup":    "Chose which attributes are on",
+}
+
 // refusedWords says why an upload by link was refused.
 var refusedWords = map[string]string{
 	"unknown, used or expired link":     "the link is unknown, used or expired",
@@ -81,6 +93,9 @@ func logWords(e seclog.Entry) (group, what string) {
 			what = w
 		} else if str("setting") == "taxonomy" {
 			what = fmt.Sprintf("Changed the list of %s values (%s)", str("kind"), str("action"))
+		} else if w, ok := attributeLogWords[str("action")]; ok && (str("setting") == "attribute" || str("setting") == "attributes") {
+			// Settings and Claude record the two spellings.
+			what = w
 		}
 	case seclog.UserChanged:
 		if w, ok := userWords[str("action")]; ok {
@@ -194,6 +209,9 @@ func logTarget(e seclog.Entry, seesAll bool) string {
 		return name + " → " + into
 	case name != "":
 		return name
+	// A fill records the attribute's key alone.
+	case str("action") == "fill":
+		return str("key")
 	}
 	return str("email")
 }

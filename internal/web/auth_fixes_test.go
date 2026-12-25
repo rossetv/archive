@@ -541,6 +541,27 @@ func TestLogWordsNameTheSettingAndTheCount(t *testing.T) {
 	}
 }
 
+func TestTheLogSaysWhatWasDoneToWhichAttribute(t *testing.T) {
+	for _, c := range []struct {
+		setting, action, key, name, what, subject string
+	}{
+		{"attribute", "add", "a3", "Colour", "Added an attribute", "Colour"},
+		{"attribute", "edit", "a3", "Colour", "Changed an attribute", "Colour"},
+		{"attributes", "delete", "a3", "Colour", "Deleted an attribute", "Colour"},
+		{"attributes", "merge", "a3", "Colour", "Merged an attribute", "Colour"},
+		{"attribute", "put_back", "sender", "Sender", "Put back an attribute", "Sender"},
+		{"attributes", "undo", "a3", "Colour", "Undid a change to an attribute", "Colour"},
+		{"attribute", "fill", "a3", "", "Filled in an attribute", "a3"},
+		{"attribute", "setup", "", "", "Chose which attributes are on", ""},
+	} {
+		entry := seclog.Entry{Kind: seclog.SettingChanged, Detail: map[string]any{"setting": c.setting, "action": c.action, "key": c.key, "name": c.name}}
+		_, what := logWords(entry)
+		if subject := logSubject(entry, authz.Principal{}); what != c.what || subject != c.subject {
+			t.Errorf("%s %s: %q %q, want %q %q", c.setting, c.action, what, subject, c.what, c.subject)
+		}
+	}
+}
+
 func TestTheLogSaysAnUploadsCollectionWasNotThere(t *testing.T) {
 	e := seclog.Entry{Kind: seclog.UploadRefused, Detail: map[string]any{"reason": "collection gone or not theirs"}}
 	if got, want := logSubject(e, authz.Principal{}), "the collection is gone or not theirs"; got != want {

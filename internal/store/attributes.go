@@ -679,6 +679,19 @@ func (e *editor) restoreOne(d *docState, a attributes.Attribute, t accountRef) e
 			}
 			return e.setOne(d.id, a, to.ID, "")
 		}
+		cur, err := e.account(d.id, a)
+		if err != nil {
+			return err
+		}
+		owner, err := e.owner(a, t.Name)
+		if err != nil {
+			return err
+		}
+		// A merged account's IDs stay on the one kept, which one document cannot
+		// leave by itself.
+		if cur.ID != 0 && owner == cur.ID && t.ID != cur.ID {
+			return invalid("That ID now belongs to another account. Undo the merge in Activity instead.")
+		}
 		value, _, err := e.join(a, []string{t.Name})
 		if err != nil {
 			return err

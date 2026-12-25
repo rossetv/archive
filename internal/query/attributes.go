@@ -152,7 +152,9 @@ func (f Filter) without(a attributes.Attribute) Filter {
 }
 
 // AttributeFacetSQL is FacetSQL for any list or ID attribute that is on: rows of
-// (id, name, count), an account's name being one of its IDs.
+// (id, name, count). An account's name is "": the one it is kept under may be
+// printed only on documents the reader may not see, so the caller names it from
+// those they may. Its rows go by count, then id.
 func AttributeFacetSQL(p authz.Principal, f Filter, a attributes.Attribute, extra ...Clause) (string, []any, error) {
 	if facet := builtinFacet(a); facet != FacetNone {
 		return FacetSQL(p, f, facet, extra...)
@@ -163,7 +165,11 @@ func AttributeFacetSQL(p authz.Principal, f Filter, a attributes.Attribute, extr
 	}
 	w, args := Where(p, f.without(a), "d", FacetNone, extra...)
 	count := " FROM documents d JOIN " + src.Links + " l ON l.document_id = d.id WHERE " + w + " GROUP BY +l.value_id"
-	return namedCounts(src.Values, "l.value_id", count), args, nil
+	names := src.Values
+	if a.Kind == attributes.ID {
+		names = "(SELECT id, '' AS name FROM " + names + ")"
+	}
+	return namedCounts(names, "l.value_id", count), args, nil
 }
 
 // RangeFacetSQL returns a query for a date or an amount attribute that is on. It

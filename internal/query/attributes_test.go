@@ -78,7 +78,8 @@ func attribute(t *testing.T, set attributes.Set, key string) attributes.Attribut
 	return a
 }
 
-// counts is the facet of a list attribute as "name:count", in its order.
+// counts is the facet of a list attribute as "name:count", in its order, with
+// "#id" for a row that has no name.
 func counts(t *testing.T, d *db.DB, p authz.Principal, f query.Filter, a attributes.Attribute) []string {
 	t.Helper()
 	q, args, err := query.AttributeFacetSQL(p, f, a)
@@ -97,6 +98,9 @@ func counts(t *testing.T, d *db.DB, p authz.Principal, f query.Filter, a attribu
 		var n int
 		if err := rows.Scan(&id, &name, &n); err != nil {
 			t.Fatal(err)
+		}
+		if name == "" {
+			name = fmt.Sprintf("#%d", id)
 		}
 		out = append(out, fmt.Sprintf("%s:%d", name, n))
 	}
@@ -196,14 +200,14 @@ func TestAttributeCountsLeaveOutTheirOwnChoiceOnly(t *testing.T) {
 	d, set := seedAttributes(t)
 	account, club := attribute(t, set, "account"), attribute(t, set, "a100")
 	f := parseWith(t, set, "account=2&a100=13")
-	if got, want := counts(t, d, all, f, account), []string{"8841 2207:1"}; !slices.Equal(got, want) {
+	if got, want := counts(t, d, all, f, account), []string{"#3:1"}; !slices.Equal(got, want) {
 		t.Errorf("accounts under a club: %v, want %v", got, want)
 	}
 	if got := counts(t, d, all, f, club); got != nil {
 		t.Errorf("clubs under an account with none: %v", got)
 	}
 	// Sender 1 sent documents 1 and 6, so only the first account is left.
-	if got, want := counts(t, d, all, parseWith(t, set, "sender=1&account=2"), account), []string{"1234 5678:1"}; !slices.Equal(got, want) {
+	if got, want := counts(t, d, all, parseWith(t, set, "sender=1&account=2"), account), []string{"#1:1"}; !slices.Equal(got, want) {
 		t.Errorf("accounts under a sender: %v, want %v", got, want)
 	}
 	// The other facets are counted under the attribute's choice.
@@ -215,7 +219,7 @@ func TestAttributeCountsLeaveOutTheirOwnChoiceOnly(t *testing.T) {
 
 func TestEveryListAttributeIsCounted(t *testing.T) {
 	d, set := seedAttributes(t)
-	for key, want := range map[string]string{"sender": "Sender 1:2", "type": "Type 1:2", "person": "Person 2:3", "tag": "red:3", "account": "1234 5678:3"} {
+	for key, want := range map[string]string{"sender": "Sender 1:2", "type": "Type 1:2", "person": "Person 2:3", "tag": "red:3", "account": "#1:3"} {
 		got := counts(t, d, all, query.Filter{}, attribute(t, set, key))
 		if len(got) == 0 || got[0] != want {
 			t.Errorf("%s: %v, want %s first", key, got, want)
@@ -236,7 +240,7 @@ func TestEveryListAttributeIsCounted(t *testing.T) {
 func TestNothingOfAHiddenDocumentIsCounted(t *testing.T) {
 	d, set := seedAttributes(t)
 	for key, want := range map[string][]string{
-		"account": {"1234 5678:2"},
+		"account": {"#1:2"},
 		"a100":    {"Chess:1", "Choir:1"},
 		"sender":  {"Sender 1:1", "Sender 4:1"},
 	} {
@@ -255,6 +259,19 @@ func TestNothingOfAHiddenDocumentIsCounted(t *testing.T) {
 	// USD is the currency of hidden documents alone, and as frequent as GBP among all.
 	if _, currency := hasRange(t, d, reader, query.Filter{}, attribute(t, set, "amount")); currency != "GBP" {
 		t.Errorf("currency %q", currency)
+	}
+}
+
+func TestAnAccountIsNotNamedByAnIDOfAHiddenDocument(t *testing.T) {
+	d, set := seedAttributes(t)
+	// The account is kept under an ID that only document 2, hidden, prints.
+	if _, err := d.W.Exec(`UPDATE document_values SET printed = CASE document_id WHEN 2 THEN '1234 5678' ELSE 'AE-7' END
+		WHERE value_id = 1 AND attribute_id = (SELECT id FROM attributes WHERE key = 'account')`); err != nil {
+		t.Fatal(err)
+	}
+	// "#1" is a row with an empty name.
+	if got, want := counts(t, d, reader, query.Filter{}, attribute(t, set, "account")), []string{"#1:2"}; !slices.Equal(got, want) {
+		t.Errorf("accounts: %v, want %v", got, want)
 	}
 }
 

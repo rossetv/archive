@@ -10,6 +10,9 @@
 .attr-more summary svg { flex: none; }
 .attr-more[open] summary svg { rotate: 180deg; }
 @media (hover: hover) { .attr-more summary:hover { color: var(--colour-text-primary); } }
+/* A long collection's name wraps in its chip, or it would push the page sideways on a phone. */
+.attr-more .srow .control { min-width: 0; }
+.attr-more .chip { max-width: 100%; height: auto; min-height: var(--size-control-small); padding-block: var(--space-4); white-space: normal; text-align: left; line-height: var(--line-height-snug); }
 .chips { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .chips[hidden] { display: none; }
 /* What else a value is written as, or an account's IDs. */

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/attributes"
 )
@@ -137,6 +138,70 @@ func TestARuleIsJudgedAgainstTheAttributesThatAreOn(t *testing.T) {
 	instructions, _ := sentTo(t, p)
 	if !strings.Contains(instructions, `"Account": an ID that comes back`) || strings.Contains(instructions, `"Sender":`) {
 		t.Errorf("sent %q", instructions)
+	}
+}
+
+func TestPruneAttributesForgetsOldDrafts(t *testing.T) {
+	ctx := context.Background()
+	d, p := open(t), &provider{answer: broken()}
+	c := p.client(t)
+	draft := func(name string) Draft { return Draft{Name: name, Kind: attributes.One, Rule: club.Rule} }
+	checked := func(a Draft) {
+		t.Helper()
+		if _, err := CheckAttribute(ctx, d, c, "m", a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// age makes every verdict so far that much old.
+	age := func(by time.Duration) {
+		t.Helper()
+		if _, err := d.W.Exec(`UPDATE rule_advice SET at = ?`, time.Now().Add(-by).Unix()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept := func(a Draft) bool {
+		t.Helper()
+		got, err := ForAttribute(ctx, d, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Verdict != ""
+	}
+
+	checked(draft("Kept"))
+	checked(draft("Off"))
+	checked(draft("Deleted"))
+	checked(draft("Dropped"))
+	for _, list := range []List{Filing, Collection} {
+		if _, err := Check(ctx, d, c, "m", list, reminder, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	age(25 * time.Hour)
+	checked(draft("Typing"))
+	set := attributes.Set{
+		{Name: "Kept", Kind: attributes.One, Rule: club.Rule, Enabled: true},
+		{Name: "Off", Kind: attributes.One, Rule: club.Rule},
+		{Name: "Deleted", Kind: attributes.One, Rule: club.Rule, DeletedAt: 1},
+	}
+	if err := PruneAttributes(ctx, d, set); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, want := range map[string]bool{"Kept": true, "Off": true, "Deleted": false, "Dropped": false, "Typing": true} {
+		if kept(draft(name)) != want {
+			t.Errorf("%s: kept = %v", name, !want)
+		}
+	}
+	suggestion := draft("Kept")
+	suggestion.Rule = suggested
+	if !kept(suggestion) {
+		t.Error("the suggestion for a stored attribute is forgotten")
+	}
+	for _, list := range []List{Filing, Collection} {
+		if a, err := ForRules(ctx, d, list, reminder); err != nil || a[0].Verdict == "" {
+			t.Errorf("%s: %+v, %v", list, a, err)
+		}
 	}
 }
 

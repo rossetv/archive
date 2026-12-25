@@ -210,3 +210,15 @@ func TestClaudesUndoOfSeveralSaysADocumentStaysOnTheMergedAccount(t *testing.T) 
 		})
 	}
 }
+
+func TestTheHistoryOfAnAccountMergeSaysSo(t *testing.T) {
+	m := accounts(t)
+	m.merge(firstID, secondID)
+	d, err := m.docs.Get(context.Background(), person, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := d.History[0].What; !strings.Contains(got, "Account was merged with another") {
+		t.Errorf("history reads %q", got)
+	}
+}

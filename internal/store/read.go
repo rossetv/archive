@@ -891,9 +891,22 @@ func describeAttribute(word string, a attributes.Attribute, oldV, newV sql.NullS
 			if took := joinedOf(oldV); len(took) > 0 {
 				return "Removed " + joined(took) + " from " + word
 			}
+			// A merge leaves each document the ID it had, on the other account.
+			if movedByList(oldV, newV) {
+				return "Its " + word + " was merged with another"
+			}
 		}
 	}
 	return setWords(word, o, n)
+}
+
+// movedByList reports whether a change to a list took the document from one
+// value to another.
+func movedByList(oldV, newV sql.NullString) bool {
+	var was, is nameRef
+	_ = json.Unmarshal([]byte(oldV.String), &was)
+	_ = json.Unmarshal([]byte(newV.String), &is)
+	return was.ByList && is.ID != 0 && is.ID != was.ID
 }
 
 func amountWords(v sql.NullString) []string {

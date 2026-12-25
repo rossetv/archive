@@ -31,6 +31,8 @@ const PAGES = {
   rules: () => import('./settings/rules.js'),
   email: () => import('./settings/email.js'),
   attributes: () => import('./settings/attributes.js'),
+  // Not in NAV, so its own address is no page: it is reached through an attribute's key.
+  attribute: () => import('./settings/attribute.js'),
   claude: () => import('./settings/claude.js'),
   log: () => import('./settings/log.js'),
 };
@@ -71,7 +73,7 @@ export async function render(root, params, ctx) {
   // The router empties the root on every navigation, so this render is out of date once its placeholder is gone.
   const waiting = root.appendChild(h('div'));
   const key = page === 'attributes' && params.key;
-  const load = (key ? import('./settings/attribute.js') : PAGES[page]()).catch((e) => { console.error(e); return null; });
+  const load = (key ? PAGES.attribute() : PAGES[page]()).catch((e) => { console.error(e); return null; });
   const sheets = STYLED.includes(page) ? SHEETS[page] || [page] : [];
   const [mod] = await Promise.all([load, loadStyles('settings'), ...sheets.map((s) => loadStyles(`settings/${s}`))]);
   if (!waiting.isConnected) return;

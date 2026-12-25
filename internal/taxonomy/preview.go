@@ -36,8 +36,7 @@ func (s *Service) Preview(ctx context.Context, p authz.Principal, kind string, f
 		if err := checkReach(ctx, tx, p, k, from); err != nil {
 			return err
 		}
-		docs, err := affected(ctx, tx, k, from)
-		out.Documents = len(docs)
+		out.Documents, err = countSeen(ctx, tx, p, k, from)
 		return err
 	})
 	return out, err
@@ -89,11 +88,18 @@ func (s *Service) PreviewRename(ctx context.Context, p authz.Principal, kind str
 				return err
 			}
 		}
-		docs, err := affected(ctx, tx, k, id)
-		out.Documents = len(docs)
+		out.Documents, err = countSeen(ctx, tx, p, k, id)
 		return err
 	})
 	return out, merges, err
+}
+
+// countSeen is how many documents p can see use the value. A change may touch
+// others, in a Trash p cannot see, which p is not to be told of.
+func countSeen(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, id int64) (n int, err error) {
+	seen, args := seenScope(p, "d")
+	err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM ("+usage(k, seen)+") WHERE vid = ?", append(args, id)...).Scan(&n) //nolint:gosec // table names come from a fixed map
+	return n, err
 }
 
 func (s *Service) preview(ctx context.Context, p authz.Principal, kind string, read func(*sql.Tx, kindInfo, map[int64]store.Account) error) error {

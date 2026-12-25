@@ -228,12 +228,12 @@ func (e *editor) state(doc int64, a attributes.Attribute) (sql.NullString, error
 }
 
 // account is the account the document has, the zero ref for none. Its name is
-// the ID given on this document, never another of the account's: that one may be
-// printed only on documents the reader may not see.
+// the ID given on this document, "" where none was, never another of the
+// account's: that one may be printed only on documents the reader may not see.
 func (e *editor) account(doc int64, a attributes.Attribute) (nameRef, error) {
 	var r nameRef
-	err := e.tx.QueryRowContext(e.ctx, `SELECT v.id, v.name, j.printed FROM document_values j JOIN attribute_values v ON v.id = j.value_id
-		WHERE j.document_id = ? AND j.attribute_id = ?`, doc, a.ID).Scan(&r.ID, &r.Name, &r.Printed)
+	err := e.tx.QueryRowContext(e.ctx, `SELECT value_id, printed FROM document_values
+		WHERE document_id = ? AND attribute_id = ?`, doc, a.ID).Scan(&r.ID, &r.Printed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, nil
 	}
@@ -661,6 +661,18 @@ func (e *editor) restoreAdded(d *docState, a attributes.Attribute, old sql.NullS
 func (e *editor) restoreOne(d *docState, a attributes.Attribute, t accountRef) error {
 	// The ID leads to the account that has it now, through any merge since.
 	if a.Kind == attributes.ID {
+		if t.Name == "" {
+			to, err := e.follow(a, t.nameRef)
+			if err != nil {
+				return err
+			}
+			if _, err := e.refFor(a.Source().Values, sql.NullInt64{Int64: to.ID, Valid: true}); errors.Is(err, sql.ErrNoRows) {
+				return invalid("that account is gone, so this change cannot be undone")
+			} else if err != nil {
+				return err
+			}
+			return e.setOne(d.id, a, to.ID, "")
+		}
 		value, _, err := e.join(a, []string{t.Name})
 		if err != nil {
 			return err
@@ -755,6 +767,9 @@ func (e *editor) shownValues(doc int64, a attributes.Attribute) ([]string, error
 		var v nameRef
 		if err := json.Unmarshal(raw, &v); err != nil {
 			return nil, err
+		}
+		if v.Name == "" {
+			return []string{""}, nil
 		}
 		ids, err := e.ids(a, v.ID)
 		// Printed is empty for an ID typed by hand, and "" means "I saw none".

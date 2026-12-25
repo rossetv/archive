@@ -199,15 +199,11 @@ func (s *Store) values(ctx context.Context, p authz.Principal, set attributes.Se
 		v := out[h.doc][h.attribute].Account
 		x := accounts[h.attribute][v.ValueID]
 		v.Of = x.Name()
-		// The ID given on this document, else the one that stands for the account.
+		// Only the ID given on this document: another may be of one the reader may not see.
+		v.ID = h.printed
 		same := func(id string) bool { return idmatch.Norm(id) == idmatch.Norm(h.printed) }
-		switch i := slices.IndexFunc(x.IDs, same); {
-		case i >= 0:
+		if i := slices.IndexFunc(x.IDs, same); i >= 0 {
 			v.ID = x.IDs[i]
-		case h.printed != "":
-			v.ID = h.printed
-		case len(x.IDs) > 0:
-			v.ID = x.IDs[0]
 		}
 	}
 	return out, nil
@@ -1002,7 +998,7 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 		if attribute && !a.On() {
 			continue
 		}
-		e :=api.HistoryEntry{ID: h.id, Kind: "edit", Who: h.who, ByClaude: h.via, At: stamp(h.at), Undone: h.undone.Valid,
+		e := api.HistoryEntry{ID: h.id, Kind: "edit", Who: h.who, ByClaude: h.via, At: stamp(h.at), Undone: h.undone.Valid,
 			CanUndo: log.refuse(p, h) == nil}
 		if h.field == "created" || h.field == "reread" || h.field == "reclassify" {
 			e.Kind = h.field

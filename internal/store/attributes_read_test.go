@@ -14,6 +14,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attributes"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/query"
 )
 
@@ -164,6 +165,42 @@ func TestAnAccountsChoicesCarryTheirID(t *testing.T) {
 		want := [][2]string{{"Acme Energy · 1234 5678", "1234 5678"}, {"AE-20417", "AE-20417"}}
 		if !slices.Equal(got, want) {
 			t.Errorf("document %d offers %q, want %q", doc, got, want)
+		}
+	}
+}
+
+func TestAnAccountsDocumentWithoutItsIDShowsNone(t *testing.T) {
+	ctx := context.Background()
+	s := attrStore(t)
+	// The account's own name is an ID of a hidden document; alex sees another on 9.
+	file(t, s, 6, set("account", api.AttributeChange{IDs: []string{"9988 7766", "AE-20417"}}))
+	do(t, s, 9, typedID("AE-20417"))
+	run(t, s, "INSERT INTO document_values (document_id, attribute_id, value_id, one, printed) VALUES (3, ?, ?, 1, '')",
+		attributeID(t, s, "account"), accountValue(t, s, "AE-20417"))
+	inReview(t, s, 3, `[{"field":"account","why":"two"}]`)
+
+	for _, p := range []authz.Principal{alex, filer} {
+		got, err := s.Get(ctx, p, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range got.Attributes {
+			if v.Account != nil && v.Account.ID != "" {
+				t.Errorf("user %d is shown %q on the document", p.UserID, v.Account.ID)
+			}
+		}
+		review, err := s.Review(ctx, p, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal([]any{got.History, review})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, hidden := range []string{"9988", "AE-20417"} {
+			if strings.Contains(string(b), hidden) {
+				t.Errorf("user %d is shown %q in %s", p.UserID, hidden, b)
+			}
 		}
 	}
 }

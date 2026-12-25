@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
@@ -49,7 +50,9 @@ type SettingsDeps struct {
 	Store    *settings.Store
 	Secrets  *secrets.Store
 	Taxonomy *taxonomy.Service
-	Mail     MailAdmin
+	// Attributes changes the attributes themselves.
+	Attributes *attrchange.Service
+	Mail       MailAdmin
 	// Maintenance reports the last nightly run; nil means none is known.
 	Maintenance interface {
 		Last(ctx context.Context) (maintenance.Result, bool, error)

@@ -21,6 +21,7 @@ import (
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
@@ -174,6 +175,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	}
 
 	clients := pipeline.SecretClients(a.Secrets, cfg.AIOptions...)
+	attrs := &attrchange.Service{DB: d, Now: a.now, Client: ruleClient(a.Settings, clients)}
 	a.Pipeline = pipeline.New(pipeline.Deps{DB: d, Settings: a.Settings, Files: a.Files, PDF: a.PDF, Heavy: a.Heavy,
 		Queue: a.Queue, Client: clients, Health: a.Health, Now: a.now})
 	a.Settings.OnChange = a.Pipeline.SettingsChanged
@@ -195,7 +197,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		ClientIP:   a.clientIP,
 	}
 	a.Maintenance = &maintenance.Service{DB: d, Files: a.Files, Settings: a.Settings, Auth: a.Auth, Mail: a.Mail, OAuth: a.OAuth,
-		Jobs: a.Queue, SecLog: seclogs, DataDir: cfg.Data, Now: a.now}
+		Jobs: a.Queue, SecLog: seclogs, Attributes: attrs, DataDir: cfg.Data, Now: a.now}
 	a.Files.InUse = a.Maintenance.KeepsPictures
 	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, PublicURL: a.Settings.PublicURL, Now: a.now, Log: seclogs}
 	stopping, stopUploads := context.WithCancel(context.Background()) //nolint:gosec // called as the program stops
@@ -206,12 +208,12 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	authDeps := web.AuthDeps{Auth: a.Auth, Settings: a.Settings, SecLog: seclogs, Passkeys: passkeys, Now: a.now,
 		Verifier:  verifier,
 		RateLimit: newLimiter(publicRatePerMinute, a.now).limited}
-	docs := &web.Docs{Store: a.Store, DB: d, Files: a.Files, PDF: a.PDF, Heavy: a.Heavy, Ingest: a.Ingest, Taxonomy: a.Taxonomy,
+	docs := &web.Docs{Store: a.Store, DB: d, Files: a.Files, PDF: a.PDF, Heavy: a.Heavy, Ingest: a.Ingest, Taxonomy: a.Taxonomy, Attributes: attrs,
 		StepUp: passkeys, Rerun: rerunner{a.Pipeline}, Mail: a.Mail, SecLog: seclogs, Warnings: a.warnings}
 	areas := docs.Areas()
 	areas.Session = web.SessionArea(web.SessionDeps{AuthDeps: authDeps, Health: a.Health, ActivityCount: a.activityCount})
 	areas.Auth = web.AuthArea(authDeps)
-	areas.Settings = web.SettingsArea(web.SettingsDeps{DB: d, Auth: a.Auth, Store: a.Settings, Secrets: a.Secrets, Taxonomy: a.Taxonomy,
+	areas.Settings = web.SettingsArea(web.SettingsDeps{DB: d, Auth: a.Auth, Store: a.Settings, Secrets: a.Secrets, Taxonomy: a.Taxonomy, Attributes: attrs,
 		Mail: a.Mail, Maintenance: a.Maintenance, OAuth: a.OAuth, Log: seclogs, Health: a.Health, Now: a.now,
 		Verifier: verifier,
 		Stopping: stopping,
@@ -242,7 +244,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		hand = handover.New(cfg.Handover)
 	}
 	mcpHandler := mcp.New(mcp.Deps{Handover: hand, Files: a.Files, Heavy: a.Heavy,
-		Verifier: a.mcpAuth, DB: d, Store: a.Store, Taxonomy: a.Taxonomy,
+		Verifier: a.mcpAuth, DB: d, Store: a.Store, Taxonomy: a.Taxonomy, Attributes: attrs,
 		Uploads: a.Uploads, Health: a.Health, SecLog: seclogs, Rerun: rerunner{a.Pipeline}, Meaning: a.meaning(clients), Pages: docs.PageJPEG, PublicURL: a.Settings.PublicURL, ClientIP: a.clientIP})
 	mux := http.NewServeMux()
 	mcpHandler = a.accessTokenFirst(mcpHandler)
@@ -691,6 +693,22 @@ func snippetFunc(d *db.DB) store.SnippetFunc {
 			out = append(out, store.Hit{DocumentID: h.DocID, Page: h.Page, Text: h.Text, Ranges: h.Ranges})
 		}
 		return out, nil
+	}
+}
+
+// ruleClient is what an attribute's rule is checked with: the model that files,
+// and no client while none is set up.
+func ruleClient(st *settings.Store, clients func(context.Context, string) (*ai.Client, error)) func(context.Context) (*ai.Client, string, error) {
+	return func(ctx context.Context) (*ai.Client, string, error) {
+		cfg, err := st.AI(ctx)
+		if err != nil || cfg.Classify.Provider == "" || cfg.Classify.Model == "" {
+			return nil, "", err
+		}
+		c, err := clients(ctx, cfg.Classify.Provider)
+		if errors.Is(err, pipeline.ErrNoKey) {
+			return nil, "", nil
+		}
+		return c, cfg.Classify.Model, err
 	}
 }
 

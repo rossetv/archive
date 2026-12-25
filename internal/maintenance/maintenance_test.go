@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
@@ -354,6 +355,23 @@ func TestPruneCallsOAuthPrune(t *testing.T) {
 	}
 	if o.n != 1 {
 		t.Fatalf("oauth pruned %d times, want 1", o.n)
+	}
+}
+
+func TestTheNightlyRunClearsAttributesPastTheirUndo(t *testing.T) {
+	e := newEnv(t)
+	e.Attributes = &attrchange.Service{DB: e.DB, Now: e.Now}
+	exec(t, e.DB, `UPDATE attributes SET deleted_at = ? WHERE key = 'due'`, noon.Add(-limits.AttributeUndo-time.Hour).Unix())
+	exec(t, e.DB, `UPDATE attributes SET deleted_at = ? WHERE key = 'about'`, noon.Add(-limits.AttributeUndo+time.Hour).Unix())
+	r, err := e.RunOnce(context.Background())
+	if err != nil || !r.OK {
+		t.Fatalf("run: %+v %v", r, err)
+	}
+	if n := count(t, e.DB, `SELECT count(*) FROM attributes WHERE cleared_at IS NOT NULL AND key = 'due'`); n != 1 {
+		t.Error("the attribute deleted over 30 days ago was not cleared")
+	}
+	if n := count(t, e.DB, `SELECT count(*) FROM attributes WHERE cleared_at IS NOT NULL`); n != 1 {
+		t.Errorf("%d attributes cleared, want 1", n)
 	}
 }
 

@@ -59,8 +59,13 @@ type OAuth interface {
 	Prune(ctx context.Context) error
 }
 
+// Attributes is what maintenance needs from the service that changes attributes.
+type Attributes interface {
+	Prune(ctx context.Context) (int64, error)
+}
+
 // Service runs maintenance. DB, Files and DataDir are required; a nil Auth,
-// Mail, OAuth, Jobs or SecLog skips the steps that need it.
+// Mail, OAuth, Jobs, SecLog or Attributes skips the steps that need it.
 type Service struct {
 	DB       *db.DB
 	Files    *files.Store
@@ -70,9 +75,11 @@ type Service struct {
 	OAuth    OAuth
 	Jobs     *jobs.Queue
 	SecLog   *seclog.Log
-	DataDir  string
-	Log      *slog.Logger
-	Now      func() time.Time
+	// Attributes clears what was deleted too long ago to be undone.
+	Attributes Attributes
+	DataDir    string
+	Log        *slog.Logger
+	Now        func() time.Time
 
 	mu sync.Mutex
 	// What the run under mu found: files no document knows, and whether it could look.
@@ -576,6 +583,9 @@ func (s *Service) prune(ctx context.Context) (string, error) {
 	do("abandoned re-reads", func() (int64, error) { return s.pruneRereads(ctx, now.Add(-rereadRetention)) })
 	if s.OAuth != nil {
 		do("oauth", func() (int64, error) { return 0, s.OAuth.Prune(ctx) })
+	}
+	if s.Attributes != nil {
+		do("attributes cleared", func() (int64, error) { return s.Attributes.Prune(ctx) })
 	}
 	do("upgrade copies", func() (int64, error) { return s.pruneUpgradeCopies(now.Add(-limits.UpgradeCopyRetention)) })
 	return strings.Join(parts, ", "), errors.Join(errs...)

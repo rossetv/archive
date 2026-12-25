@@ -16,6 +16,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/db"
@@ -59,11 +60,13 @@ type Deps struct {
 	DB       *db.DB
 	Store    *store.Store
 	Taxonomy *taxonomy.Service
-	Uploads  *uploadlink.Service
-	Health   *health.Registry
-	SecLog   *seclog.Log
-	Rerun    Rerunner
-	Meaning  MeaningFunc
+	// Attributes changes the attributes themselves.
+	Attributes *attrchange.Service
+	Uploads    *uploadlink.Service
+	Health     *health.Registry
+	SecLog     *seclog.Log
+	Rerun      Rerunner
+	Meaning    MeaningFunc
 	// Pages returns a page of a document p may see as a JPEG, and
 	// store.ErrNotFound for any other.
 	Pages     func(ctx context.Context, p authz.Principal, id int64, page int) ([]byte, error)

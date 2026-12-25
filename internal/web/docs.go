@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
@@ -61,8 +62,10 @@ type Docs struct {
 	Heavy    imaging.Heavy
 	Ingest   *ingest.Service
 	Taxonomy *taxonomy.Service
-	StepUp   DocsStepUp
-	Rerun    DocsRerunner
+	// Attributes changes the attributes themselves.
+	Attributes *attrchange.Service
+	StepUp     DocsStepUp
+	Rerun      DocsRerunner
 	// SecLog may be nil; Trash emptied and held mail decisions are then not recorded.
 	SecLog *seclog.Log
 	// Mail may be nil; the Activity screen then shows no held mail.

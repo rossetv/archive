@@ -2,7 +2,9 @@
 
 ![Ask: Claude searches Archive and answers with a link to the document. Send a file: Claude asks for a one-time link that takes one file for about 15 minutes, and Archive files it as yours.](images/claude.svg)
 
-Claude can search, read, look at pages, edit, tag, trash, restore and undo, and [copy a document to another app](#copy-to-another-app) that the server lists. It cannot change settings or users, empty the Trash or delete a document for good. A document can name several people: Claude sees them all, and can add or remove them.
+Claude can search, read, look at pages, edit, trash, restore and undo, and [copy a document to another app](#copy-to-another-app) that the server lists. It can search by and edit every [attribute](documents.md#attributes), list your accounts with their IDs and senders, and add, change, merge and delete attributes. It sees no values of an attribute that is off.
+
+It cannot change users or other settings, fill an attribute in on older documents, empty the Trash or delete a document for good.
 
 ## Connect
 
@@ -38,17 +40,20 @@ In Claude's app you may set **Copy a document to another app** to always allow f
 
 In Claude's app you are asked first:
 
-- before Claude merges or deletes a sender, type, tag or person, or renames one in a way that merges it;
+- before Claude adds, changes (turning on or off included), merges or deletes an attribute, or undoes such a change. You see the whole rule it wrote, or what your documents would lose;
+- before it merges or deletes a name in a list, such as a sender, a tag or an account, or renames one in a way that merges it;
 - before it undoes a change it did not make for you;
-- past 10 documents in a day since your last yes, counted apart for each of these: trashing, moving or restoring into a collection others read, and clearing or replacing a title, date, note, tag, sender, type or person.
+- past 10 documents in a day since your last yes, counted apart for each of these: trashing, moving or restoring into a collection others read, and clearing or replacing a title, date or attribute value.
 
 Where Claude renamed a value or retitled a document in the last day, or a change to a title was undone then, the question gives the earlier name too, unless a person has named it since.
 
-Say no and nothing changes. If your app cannot ask, Claude goes ahead with what can be undone. Undoing what it did not do for you, and moves and restores past those 10, you do in Archive.
+Say no and nothing changes. If your app cannot ask, Claude goes ahead with what can be undone, except on attributes: there it is refused, and you make the change in Archive's **Settings, Attributes**. Undoing what it did not do for you, and moves and restores past those 10, you also do in Archive.
 
-**Activity** lists what Claude changed, with Undo except on restores from the Trash. Accepting a document as right and reading it again are not listed. Edits of one document’s details have their own list. Each list opens with up to five changes from the last 7 days; the rest stay under **Older**. Claude can undo its own changes, but bringing documents back where others read counts as a move, unless Claude trashed them within the last day and no user or group has changed since. If a list value was changed again later, undo that change first. The undo of a rename, merge or delete is final, like reading a document again.
+A rule that Claude adds or changes is checked by the AI like one of yours, and Claude is told the verdict.
 
-In an hour, for each person, Claude can make 60 renames, merges, deletes and undos of them, trash 200 documents, move or restore 200 and have 300 read again. Archive itself has no such limits.
+**Activity** lists what Claude changed, attributes included, with Undo except on restores from the Trash. Accepting a document as right and reading it again are not listed. Edits of one document’s details have their own list. Each list opens with up to five changes from the last 7 days; the rest stay under **Older**. Claude can undo its own changes, but bringing documents back where others read counts as a move, unless Claude trashed them within the last day and no user or group has changed since. If a name in a list or an attribute was changed again later, undo that change first. Changes to an attribute can be undone for 30 days. The undo of a rename, merge or delete of a name in a list is final, like reading a document again.
+
+In an hour, for each person, Claude can make 60 changes to attributes and renames, merges, deletes and undos in their lists, trash 200 documents, move or restore 200 and have 300 read again. Archive itself has no such limits.
 
 Text from your documents reaches Claude marked as not to be trusted. That helps, but is no promise.
 

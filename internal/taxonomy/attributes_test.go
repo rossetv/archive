@@ -393,6 +393,9 @@ func TestRenamingAnAccountSetsItsOwnNameAndLeavesTheSenderOut(t *testing.T) {
 		t.Errorf("undo of the earlier: %v", err)
 	}
 	undo(t, s, admin, second)
+	if list, err := s.List(ctx, admin, "account"); err != nil || list[0].Own != "House" {
+		t.Errorf("the name typed before: %+v %v", list, err)
+	}
 	undo(t, s, admin, first)
 	if list, err := s.List(ctx, admin, "account"); err != nil || list[0].Own != "" {
 		t.Errorf("%+v %v", list, err)

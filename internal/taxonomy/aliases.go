@@ -29,7 +29,6 @@ type idShown struct {
 type extra struct {
 	Name    string    `json:"name,omitempty"`    // the removed account's
 	Own     string    `json:"own,omitempty"`     // the removed or renamed account's own name before
-	Renamed string    `json:"renamed,omitempty"` // the own name a rename gave
 	IDs     []idShown `json:"ids,omitempty"`     // of the removed account
 	Aliases []alias   `json:"aliases,omitempty"` // of the removed value
 	Dropped []alias   `json:"dropped,omitempty"` // other names this change took away

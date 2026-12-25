@@ -549,7 +549,7 @@ func (s *Service) renameAccount(ctx context.Context, p authz.Principal, k kindIn
 		}
 		c := Change{Batch: store.NewBatch(), Kind: k.Key, Action: ActionRename, OldName: cmp.Or(own, firstID(known[id])),
 			NewName: cmp.Or(name, firstID(known[id])), Documents: len(docs)}
-		if err := s.record(ctx, tx, p, c, id, id, extra{Own: own, Renamed: name}); err != nil {
+		if err := s.record(ctx, tx, p, c, id, id, extra{Own: own}); err != nil {
 			return err
 		}
 		return s.reindex(ctx, tx, docs)

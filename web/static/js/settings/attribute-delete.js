@@ -9,19 +9,38 @@ const DEFAULTS = { sender: 'Sender', type: 'Type', person: 'People', tag: 'Tags'
 const count = (n) => n.toLocaleString('en-GB');
 const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
 
+// Whether the reader may be told what the Trash holds.
+export const seesTrash = (ctx) => ctx.can('view') && ['trash', 'restore', 'empty_trash'].some((p) => ctx.can(p));
+
+// What the documents lose with an attribute, from the server's impact. word(one) names what goes from each
+// document, noun one value of its list, and names says that accounts lose their senders' names.
+export function lossLines(ctx, i, { word, noun, names }) {
+  const sees = seesTrash(ctx);
+  // Those in Trash lose it too.
+  const affected = () => {
+    if (!sees) return i.documents ? `${docs(i.documents)}, and any in the Trash,` : 'Any in the Trash';
+    if (!i.in_trash) return docs(i.documents);
+    return i.documents ? `${docs(i.documents + i.in_trash)}, ${count(i.in_trash)} of them in Trash,` : `${docs(i.in_trash)} in Trash`;
+  };
+  const total = i.documents + (i.in_trash || 0);
+  const shown = i.samples.slice(0, 3);
+  const some = total > 0 || !sees;
+  const one = sees ? total === 1 : !i.documents;
+  return [
+    h('p', null, some ? `${affected()} will lose ${one ? 'its' : 'their'} ${word(one)}.` : 'No document has it filled in.'),
+    shown.length > 0 && h('ul', { class: 'samples' }, shown.map((t) => h('li', null, t))),
+    shown.length > 0 && total > shown.length && h('p', { class: 'fn t3' }, `and ${count(total - shown.length)} more`),
+    i.values > 0 && h('p', null, i.values === 1 ? `Its 1 ${noun} goes too, with its other names.` : `Its ${count(i.values)} ${noun}s go too, with their other names.`),
+    names && h('p', null, 'Accounts named after their sender will show only their ID.'),
+  ].filter(Boolean);
+}
+
 // attribute is {key, builtin, name, on}. after('deleted' | 'off') draws what follows.
 export function deleteAttribute(ctx, attribute, after) {
   const { key, name } = attribute;
   const path = `/api/attributes/${key}`;
   // A name somebody chose may be a proper noun, so only a default one reads as a common word.
   const word = name === DEFAULTS[attribute.builtin] ? name.toLowerCase() : name;
-  const seesTrash = ctx.can('view') && ['trash', 'restore', 'empty_trash'].some((p) => ctx.can(p));
-  // Those in Trash lose it too.
-  const affected = (i) => {
-    if (!seesTrash) return i.documents ? `${docs(i.documents)}, and any in the Trash,` : 'Any in the Trash';
-    if (!i.in_trash) return docs(i.documents);
-    return i.documents ? `${docs(i.documents + i.in_trash)}, ${count(i.in_trash)} of them in Trash,` : `${docs(i.in_trash)} in Trash`;
-  };
 
   dialog(ctx, { title: `Delete “${name}”?`, desc: 'It is cleared from its documents, which keep everything else.' }, (close) => {
     const done = async (what, text) => {
@@ -54,17 +73,8 @@ export function deleteAttribute(ctx, attribute, after) {
 
     const paint = (i, hasAccounts) => {
       const total = i.documents + (i.in_trash || 0);
-      const shown = i.samples.slice(0, 3);
-      const some = total > 0 || !seesTrash;
-      const one = seesTrash ? total === 1 : !i.documents;
       const noun = attribute.kind === 'id' ? 'account' : attribute.builtin === 'sender' ? 'sender' : 'name';
-      impact.replaceChildren(...[
-        h('p', null, some ? `${affected(i)} will lose ${one ? 'its' : 'their'} ${word}.` : 'No document has it filled in.'),
-        shown.length > 0 && h('ul', { class: 'samples' }, shown.map((t) => h('li', null, t))),
-        shown.length > 0 && total > shown.length && h('p', { class: 'fn t3' }, `and ${count(total - shown.length)} more`),
-        i.values > 0 && h('p', null, i.values === 1 ? `Its 1 ${noun} goes too, with its other names.` : `Its ${count(i.values)} ${noun}s go too, with their other names.`),
-        hasAccounts && h('p', null, 'Accounts named after their sender will show only their ID.'),
-      ].filter(Boolean));
+      impact.replaceChildren(...lossLines(ctx, i, { word: () => word, noun, names: hasAccounts }));
       if (attribute.on !== false && total > 0) hint.append(' To stop filling it in and keep what is there, ', off, '.');
       btn.disabled = false;
     };

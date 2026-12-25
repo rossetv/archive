@@ -1,16 +1,20 @@
-// What Claude changed, each with Undo. Names in it come from documents, so they are only ever set as text.
+// What was changed, by Claude and by people in Settings, each with Undo. Names in it come from documents, so
+// they are only ever set as text.
 import { busy } from '../api.js';
 import { h } from '../dom.js';
 import { when } from '../common.js';
 import { act, load } from '../activity.js';
+import { lossLines, seesTrash } from '../settings/attribute-delete.js';
+import { dialog, submitter } from '../settings/ui.js';
 import { A } from './ui.js';
 
 const plural = (n) => (n === 1 ? '1 document' : `${n} documents`);
 
-// The two lists, each read a page at a time: what to ask the server for, what it answers with and the heading.
+// The lists, each read a page at a time: what to ask the server for, what it answers with and the heading.
 export const LISTS = [
   { asks: 'claude', answers: 'claude', heading: 'Changed by Claude' },
   { asks: 'edits', answers: 'claude_edits', heading: 'Details edited by Claude' },
+  { asks: 'people', answers: 'people', heading: 'Changed in Settings' },
 ];
 
 export function changedByClaude({ asks, answers, heading }) {
@@ -33,7 +37,8 @@ function pages(asks, more) {
 }
 
 function row(r) {
-  const about = [r.documents ? plural(r.documents) : 'No documents', when(r.at), r.who,
+  // A count of none may stand for one that is only in the Trash, which not every reader is told.
+  const about = [r.documents ? plural(r.documents) : seesTrash(A.st.ctx) && 'No documents', when(r.at), r.who,
     r.replaced && 'Changed since',
     r.undo && A.st.reach.has(r.id) && 'Some documents are not yours to change'].filter(Boolean).join(' · ');
   const what = `changed-${r.id}`;
@@ -48,11 +53,42 @@ function row(r) {
 }
 
 function undo(r) {
-  const { ctx, reach } = A.st;
-  return act(ctx.api.post(r.undo).then((out) => {
-    if (out?.out_of_reach) reach.add(r.id);
-    ctx.toast(said(r, out), { kind: 'ok' });
+  const { ctx } = A.st;
+  return act(ctx.api.post(r.undo).then((out) => undone(r, out), (e) => {
+    // It deletes something documents carry: nothing is sent again until that has been shown.
+    if (!e.impact) throw e;
+    if (A.st) ask(r, e.impact);
   }));
+}
+
+async function undone(r, out) {
+  const mine = A.st;
+  if (!mine) return;
+  if (out?.out_of_reach) mine.reach.add(r.id);
+  mine.ctx.toast(said(r, out), { kind: 'ok' });
+  // Names, filters and menus come from the attributes, which may have changed; a failure here says nothing of the undo.
+  await mine.ctx.refreshMe().catch(() => {});
+  // That redraws the frame, so its count has to be said again.
+  mine.waiting = null;
+}
+
+function ask(r, impact) {
+  const { ctx } = A.st;
+  const lines = lossLines(ctx, impact, { word: (one) => (one ? 'value in it' : 'values in it'), noun: 'value', names: impact.names_accounts });
+  const desc = `${r.what}. Undoing that deletes it, and clears it from its documents, which keep everything else.`;
+  dialog(ctx, { title: 'Undo and delete?', desc }, (close) => {
+    const { note, btn } = submitter('Delete', async () => {
+      const out = await ctx.api.post(r.undo, { confirm: true });
+      close();
+      await undone(r, out);
+      await load();
+      return true;
+    }, { danger: true });
+    return {
+      body: [h('div', { class: 'impact' }, lines), h('p', { class: 'hint' }, 'You can undo this in Activity for 30 days.'), note],
+      foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), btn],
+    };
+  });
 }
 
 // A list change says for itself what came back; an edit to documents answers with counts.

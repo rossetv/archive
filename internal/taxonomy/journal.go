@@ -535,10 +535,20 @@ func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal
 		return false, err
 	}
 	field := k.field()
-	if id != c.oldID && !k.account() {
+	if id != c.oldID {
+		// History names an account by the ID each document has.
+		names := []string{c.OldName}
+		if k.account() {
+			names = names[:0]
+			for _, x := range ex.IDs {
+				names = append(names, x.Shown)
+			}
+		}
 		// While the change's own entries still carry its batch.
-		if err := store.Revived(ctx, tx, field, c.Batch, c.oldID, c.OldName, id); err != nil {
-			return false, err
+		for _, name := range names {
+			if err := store.Revived(ctx, tx, field, c.Batch, c.oldID, name, id); err != nil {
+				return false, err
+			}
 		}
 	}
 	list, err := json.Marshal(reached)

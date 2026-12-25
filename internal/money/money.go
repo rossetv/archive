@@ -18,7 +18,8 @@ var signs = map[string]string{"£": "GBP", "€": "EUR", "$": "USD", "¥": "JPY"
 
 // A sign that several currencies share gives way to a code that is one of them.
 var shared = map[string]string{
-	"$": "ARS AUD BBD BMD BND BSD BZD CAD CLP COP FJD GYD HKD JMD KYD LRD MXN NAD NZD SBD SGD SRD TTD TWD USD XCD",
+	"$": "ARS AUD BBD BMD BND BSD BZD CAD CLP COP FJD GYD HKD JMD KYD LRD MXN NAD NZD SBD SGD SRD TTD TWD USD XCD " +
+		"ARP MXP RHD UYN UYP ZWD ZWL ZWN ZWR",
 	"¥": "CNY JPY",
 }
 
@@ -27,10 +28,18 @@ const codes = "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD B
 	"HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD " +
 	"MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG " +
 	"QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS " +
-	"UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG"
+	"UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG " +
+	withdrawn
+
+// Currencies no longer in use, which an old bill still names.
+const withdrawn = "ADP AFA ALK ANG AOK AON AOR ARA ARP ARY ATS AZM BAD BEF BGJ BGK BGL BOP BRB BRC BRE BRN BRR BUK BYB BYR " +
+	"CSD CSJ CSK CUC CYP DDM DEM EEK ESP FIM FRF GEK GHC GHP GNE GNS GQE GRD GWE GWP HRD HRK IEP ILP ILR ISJ ITL " +
+	"LAJ LSM LTL LTT LUF LVL LVR MGF MLF MTL MTP MVQ MXP MZE MZM NIC NLG PEH PEI PES PLZ PTE RHD ROK ROL RUR " +
+	"SDD SDP SIT SKK SLL SRG STD SUR TJR TMM TPE TRL UAK UGS UGW UYN UYP VEB VEF VNC YDD YUD YUM YUN " +
+	"ZMK ZRN ZRZ ZWC ZWD ZWL ZWN ZWR"
 
 // Currencies with three decimals, where "1,234" may well not be a thousand.
-const threeDecimals = "BHD IQD JOD KWD LYD OMR TND"
+const threeDecimals = "BHD IQD JOD KWD LYD OMR TND YDD"
 
 var (
 	// Groups are of three digits after a first of one to three, so that
@@ -39,16 +48,18 @@ var (
 	commaGrouped  = regexp.MustCompile(`^[1-9][0-9]{0,2}(,[0-9]{3}){1,3}$`)
 	dotGrouped    = regexp.MustCompile(`^[1-9][0-9]{0,2}(\.[0-9]{3}){1,3}$`)
 	spaceGrouped  = regexp.MustCompile(`^[1-9][0-9]{0,2}( [0-9]{3}){1,3}$`)
+	aposGrouped   = regexp.MustCompile(`^[1-9][0-9]{0,2}('[0-9]{3}){1,3}$`) // as in Switzerland
 	decimalDigits = regexp.MustCompile(`^[0-9]{1,3}$`)
 
-	spaces = strings.NewReplacer("\u00a0", " ", "\u202f", " ", "\u2009", " ")
+	// One spelling for each kind of space, and for the apostrophe.
+	spellings = strings.NewReplacer("\u00a0", " ", "\u202f", " ", "\u2009", " ", "\u2019", "'")
 )
 
 // Parse reads an amount. The figure may carry a minus, and a currency sign or
 // code before or after it; currency is a sign or code given apart from the
 // figure, or empty. The code returned is empty when neither names one.
 func Parse(figure, currency string) (thousandths int64, code string, err error) {
-	s := strings.TrimSpace(spaces.Replace(figure))
+	s := strings.TrimSpace(spellings.Replace(figure))
 	var found []string
 	if c := strings.TrimSpace(currency); c != "" {
 		if signs[c] == "" {
@@ -109,11 +120,13 @@ func cutCurrency(s string) (rest, currency string, ok bool) {
 			return rest, sign, true
 		}
 	}
-	if len(s) >= 3 && isCode(s[:3]) {
-		return s[3:], s[:3], true
-	}
-	if len(s) >= 3 && isCode(s[len(s)-3:]) {
-		return s[:len(s)-3], s[len(s)-3:], true
+	if len(s) >= 3 {
+		if code := strings.ToUpper(s[:3]); isCode(code) {
+			return s[3:], code, true
+		}
+		if code := strings.ToUpper(s[len(s)-3:]); isCode(code) {
+			return s[:len(s)-3], code, true
+		}
 	}
 	return s, "", false
 }
@@ -148,7 +161,7 @@ func agree(found []string) (string, bool) {
 // read turns digits and separators into thousandths.
 func read(s, code string) (int64, bool) {
 	number, decimals := s, ""
-	grouped := []*regexp.Regexp{whole, spaceGrouped, commaGrouped, dotGrouped}
+	grouped := []*regexp.Regexp{whole, spaceGrouped, aposGrouped, commaGrouped, dotGrouped}
 	comma, dot := strings.LastIndexByte(s, ','), strings.LastIndexByte(s, '.')
 	if last := max(comma, dot); last >= 0 {
 		mark := s[last : last+1]
@@ -172,7 +185,7 @@ func read(s, code string) (int64, bool) {
 				number, decimals = head, tail
 			}
 		default:
-			number, decimals, grouped = head, tail, []*regexp.Regexp{whole, spaceGrouped}
+			number, decimals, grouped = head, tail, []*regexp.Regexp{whole, spaceGrouped, aposGrouped}
 		}
 		if number != s && !decimalDigits.MatchString(decimals) {
 			return 0, false
@@ -181,7 +194,7 @@ func read(s, code string) (int64, bool) {
 	if !slices.ContainsFunc(grouped, func(r *regexp.Regexp) bool { return r.MatchString(number) }) {
 		return 0, false
 	}
-	digits := strings.NewReplacer(" ", "", ",", "", ".", "").Replace(number)
+	digits := strings.NewReplacer(" ", "", "'", "", ",", "", ".", "").Replace(number)
 	if len(digits) > 12 {
 		return 0, false
 	}

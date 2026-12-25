@@ -35,9 +35,27 @@ func TestParseReadsAFigureAndItsCurrency(t *testing.T) {
 		{" 7.50 ", "£", 7500, "GBP"},
 		{"7.50", "chf", 7500, "CHF"},
 		{"$7.50", "AUD", 7500, "AUD"},
+		{"$7.50", "MXP", 7500, "MXP"},
 		{"¥750", "CNY", 750000, "CNY"},
 		{"1.234", "KWD", 1234, "KWD"},
 		{"1,234.500", "KWD", 1234500, "KWD"},
+		// Swiss grouping, with either apostrophe.
+		{"1'234.50", "CHF", 1234500, "CHF"},
+		{"CHF 1\u2019234.50", "", 1234500, "CHF"},
+		{"-1'234'567,8", "", -1234567800, ""},
+		{"12\u2019000", "", 12000000, ""},
+		// Currencies withdrawn from use.
+		{"20,00 DEM", "", 20000, "DEM"},
+		{"ANG 7.50", "", 7500, "ANG"},
+		{"99", "HRK", 99000, "HRK"},
+		{"12.50 LTL", "", 12500, "LTL"},
+		{"ITL 1.500", "", 1500000, "ITL"},
+		{"1 234,56 FRF", "", 1234560, "FRF"},
+		{"1.234", "YDD", 1234, "YDD"},
+		// A code beside the figure in small letters.
+		{"84.20 eur", "", 84200, "EUR"},
+		{"chf84.20", "", 84200, "CHF"},
+		{"84.20 Eur", "EUR", 84200, "EUR"},
 	} {
 		got, code, err := Parse(c.figure, c.currency)
 		if err != nil || got != c.want || code != c.code {
@@ -83,6 +101,20 @@ func TestParseRefusesWhatItCannotRead(t *testing.T) {
 		{"1234567890123", ""},
 		// Three decimals are usual in dinars, so this could be either figure.
 		{"1,234", "KWD"},
+		{"1,234", "YDD"},
+		// An apostrophe groups three digits and does nothing else.
+		{"12'34", ""},
+		{"1'2345", ""},
+		{"1234'567", ""},
+		{"1''234", ""},
+		{"'234", ""},
+		{"1'", ""},
+		{"0'234", ""},
+		{"12.3'4", ""},
+		{"1'234 567", ""},
+		{"1'234,567.00", ""},
+		{"1.234'567", ""},
+		{"84.20 eur", "CHF"},
 	} {
 		if got, code, err := Parse(c.figure, c.currency); err == nil {
 			t.Errorf("Parse(%q, %q) = %d %q, want an error", c.figure, c.currency, got, code)

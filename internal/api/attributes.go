@@ -101,10 +101,13 @@ type AttributeFacetValue struct {
 // is how many carry it. Advice is absent while its rule has no verdict.
 type SettingsAttribute struct {
 	Attribute
-	Rule      string      `json:"rule"`
-	On        bool        `json:"on"`
-	Documents int         `json:"documents"`
-	Advice    *RuleAdvice `json:"advice,omitempty"`
+	// OtherCollections is how many collections it applies in that the caller
+	// cannot see; Collections leaves them out, and a PATCH keeps them.
+	OtherCollections int         `json:"other_collections,omitempty"`
+	Rule             string      `json:"rule"`
+	On               bool        `json:"on"`
+	Documents        int         `json:"documents"`
+	Advice           *RuleAdvice `json:"advice,omitempty"`
 }
 
 // AttributesResponse answers GET /api/attributes (perm manage_settings, as all
@@ -157,6 +160,9 @@ type AttributeImpact struct {
 	InTrash   int      `json:"in_trash,omitempty"`
 	Samples   []string `json:"samples"`
 	Values    int      `json:"values"`
+	// NamesAccounts is set for Sender while an account is named after its
+	// sender, and would show only its ID.
+	NamesAccounts bool `json:"names_accounts,omitempty"`
 }
 
 // AttributeMergeImpact answers GET /api/attributes/{key}/merge-impact?into=:
@@ -182,6 +188,8 @@ type FillResponse struct {
 // /api/attributes/keep, for an attribute stored or not. They answer
 // RuleAdvice, or RuleAdviceRefusal when no check was made.
 type AttributeRuleRequest struct {
+	// Key is that of the attribute being edited, empty for a new one.
+	Key  string `json:"key,omitempty"`
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	Rule string `json:"rule"`

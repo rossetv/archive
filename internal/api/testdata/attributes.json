@@ -1,7 +1,7 @@
 {
   "attributes": [
     {"key": "sender", "builtin": "sender", "name": "Sender", "kind": "one", "line": "Who it is from, such as Acme Energy", "ask": true, "everywhere": true, "collections": [], "on_rows": false, "rule": "Who sent the document.", "on": true, "documents": 154, "advice": {"text": "Who sent the document.", "verdict": "works", "reason": "", "rewrite": "", "note": "", "kept": false, "due": false, "failed": false}},
-    {"key": "a12", "name": "Team", "kind": "one", "line": "The team.", "ask": false, "everywhere": false, "collections": [4], "on_rows": false, "rule": "The team.", "on": false, "documents": 0}
+    {"key": "a12", "name": "Team", "kind": "one", "line": "The team.", "ask": false, "everywhere": false, "collections": [4], "on_rows": false, "other_collections": 1, "rule": "The team.", "on": false, "documents": 0}
   ],
   "on": 8, "most": 12, "filed": 152,
   "put_back": [{"builtin": "due", "name": "Due"}]

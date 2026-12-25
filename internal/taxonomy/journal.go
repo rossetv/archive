@@ -539,7 +539,8 @@ func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal
 		// History names an account by the ID each document has.
 		names := []string{c.OldName}
 		if k.account() {
-			names = names[:0]
+			// Empty for a document with no printed ID.
+			names = []string{""}
 			for _, x := range ex.IDs {
 				names = append(names, x.Shown)
 			}

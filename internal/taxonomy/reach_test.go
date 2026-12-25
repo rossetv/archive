@@ -2,11 +2,14 @@ package taxonomy_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/idmatch"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
 
@@ -72,6 +75,38 @@ func TestADocumentWithNoPrintedIDIsGivenNoneByARemovalOrItsUndo(t *testing.T) {
 				t.Errorf("got  %s\nwant %s", got, before)
 			}
 		})
+	}
+}
+
+// letter files a new document under the account, printing the ID, as reading one
+// that arrives does. An account of 0 makes a new one for the ID.
+func letter(t *testing.T, d *db.DB, account int64, printed string) {
+	t.Helper()
+	if account == 0 {
+		account = 9
+		run(t, d, fmt.Sprintf(`INSERT INTO attribute_values (id, attribute_id, name) SELECT 9, id, '%[1]s' FROM attributes WHERE key = 'account';
+			INSERT INTO attribute_ids (attribute_id, norm, value_id, shown) SELECT id, '%[2]s', 9, '%[1]s' FROM attributes WHERE key = 'account'`,
+			printed, idmatch.Norm(printed)))
+	}
+	run(t, d, fmt.Sprintf(`INSERT INTO documents (id, collection_id, owner_id, title, sha256, source, created_at, updated_at)
+			SELECT 5, collection_id, owner_id, 'New', sha256, source, 1, 1 FROM documents WHERE id = 1;
+		INSERT INTO document_values (document_id, attribute_id, value_id, one, printed)
+			SELECT 5, id, %d, 1, '%s' FROM attributes WHERE key = 'account'`, account, printed))
+}
+
+func TestUndoingAnAccountDeleteKeepsItsTypedName(t *testing.T) {
+	for typed, want := range map[string]string{"": "Savings", "Joint account": "Joint account"} {
+		s, d := accountsSetup(t)
+		rename(t, s, "account", 2, "Savings")
+		gone := remove(t, s, "account", 2)
+		letter(t, d, 0, "8841 2207")
+		if typed != "" {
+			rename(t, s, "account", 9, typed)
+		}
+		undo(t, s, admin, gone)
+		if got := held(t, d); !strings.HasSuffix(got, "| 9:"+want) || !strings.Contains(got, "2:9:8841 2207") {
+			t.Errorf("want %q: %s", want, got)
+		}
 	}
 }
 

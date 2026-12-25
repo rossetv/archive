@@ -800,7 +800,14 @@ func revive(ctx context.Context, tx *sql.Tx, k kindInfo, c entry, into int64) (i
 // the ID the removed one was named by, never into.
 func reviveAccount(ctx context.Context, tx *sql.Tx, k kindInfo, c entry, ex extra, into int64) (int64, error) {
 	owner, err := idOwner(ctx, tx, k, ex.Name)
-	if err != nil || owner != 0 && owner != into {
+	if err != nil {
+		return 0, err
+	}
+	if owner != 0 && owner != into {
+		// A name cleared since a part undo stays cleared.
+		if !c.undoneAt.Valid {
+			_, err = tx.ExecContext(ctx, `UPDATE attribute_values SET own_name = ? WHERE id = ? AND own_name = ''`, ex.Own, owner)
+		}
 		return owner, err
 	}
 	// The target may have come to be named by that ID, which is leaving it.

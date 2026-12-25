@@ -209,21 +209,41 @@ func (e *editor) resolve(a attributes.Attribute, r api.SetRef) (nameRef, error) 
 	return out, nil
 }
 
+// goesBy is attributes.Find for a person: another name leads only to a value
+// they may pick, else typing it would tell them that value's name.
+func (e *editor) goesBy(a attributes.Attribute, name string) (int64, error) {
+	id, err := db.Named(e.ctx, e.tx, a.Source().Values, name, 0)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return id, err
+	}
+	if id, err = attributes.Find(e.ctx, e.tx, a, name); err != nil {
+		return 0, err
+	}
+	ok, err := e.pickable(a, id)
+	if err == nil && !ok {
+		err = sql.ErrNoRows
+	}
+	return id, err
+}
+
 // upsert finds the value that goes by the name, or by it as one of its other
-// names, and makes one when none does.
+// names (see goesBy), and makes one when none does.
 func (e *editor) upsert(a attributes.Attribute, name string) (nameRef, error) {
 	name = strings.TrimSpace(name)
 	id, err := int64(0), sql.ErrNoRows
 	// As written first: a value stored before names were cleaned must still be found.
 	if utf8.RuneCountInString(name) <= maxNameRunes {
-		id, err = attributes.Find(e.ctx, e.tx, a, name)
+		id, err = e.goesBy(a, name)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		var cut bool
 		if name, cut = cleantext.Cut(name, maxNameRunes); name == "" || cut {
 			return nameRef{}, invalid("bad name")
 		}
-		id, err = attributes.Upsert(e.ctx, e.tx, a, name)
+		if id, err = e.goesBy(a, name); errors.Is(err, sql.ErrNoRows) {
+			// Not attributes.Upsert, which would follow the other name goesBy passed over.
+			return e.sameOrNew(a, name)
+		}
 	}
 	if err != nil {
 		return nameRef{}, err

@@ -26,6 +26,56 @@ func TestARenameTakesNoOtherNameFromAHiddenValue(t *testing.T) {
 // trashManager is admin who may also see the Trash.
 var trashManager = authz.Principal{UserID: 2, Perms: admin.Perms | authz.Trash, AllCollections: true}
 
+func TestChangesNameNoAccountOfOnlyTrashedDocumentsToThoseWithoutTheTrash(t *testing.T) {
+	s, d := accountsSetup(t)
+	run(t, d, `UPDATE documents SET trashed_at = 5 WHERE id = 4`)
+	names := func(c taxonomy.Change) [2]string { return [2]string{c.OldName, c.NewName} }
+	list := func(p authz.Principal, want ...[2]string) {
+		t.Helper()
+		for _, read := range []func() ([]taxonomy.Change, error){
+			func() ([]taxonomy.Change, error) { return s.Changes(ctx, p, false, 0) },
+			func() ([]taxonomy.Change, error) { return s.PeopleChanges(ctx, p, 0) },
+		} {
+			changes, err := read()
+			got := [][2]string{}
+			for _, c := range changes {
+				got = append(got, names(c))
+			}
+			if err != nil || !slices.Equal(got, want) {
+				t.Errorf("user %d is told %q %v, want %q", p.UserID, got, err, want)
+			}
+		}
+	}
+	as := func(p authz.Principal, id int64, name string) string {
+		t.Helper()
+		if _, _, err := s.Rename(ctx, p, "account", id, name); err != nil {
+			t.Fatal(err)
+		}
+		return last(t, s)
+	}
+
+	first := as(trashManager, 3, "Roof")
+	as(trashManager, 3, "Shed")
+	list(admin, [2]string{}, [2]string{})
+	list(trashManager, [2]string{"Roof", "Shed"}, [2]string{"5555 5555", "Roof"})
+	var later *taxonomy.LaterChangeError
+	if _, err := s.Undo(ctx, admin, first); !errors.As(err, &later) || names(later.Later) != [2]string{} {
+		t.Errorf("the later change: %v %+v", err, later)
+	}
+	if got := undo(t, s, admin, last(t, s)); names(got.Change) != [2]string{} {
+		t.Errorf("undone: %+v", got.Change)
+	}
+
+	// An account the reader knows is still named beside one that is gone.
+	if err := s.Merge(ctx, trashManager, "account", 3, 1); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := s.Changes(ctx, admin, false, 1)
+	if err != nil || names(changes[0]) != [2]string{"", "1234 5678"} {
+		t.Errorf("the merge: %+v %v", changes, err)
+	}
+}
+
 func TestValuesTellNoOtherNameOfATrashedDocumentToThoseWithoutTheTrash(t *testing.T) {
 	s, d := setup(t)
 	run(t, d, `INSERT INTO tags (id, name) VALUES (3, 'Umbrella');

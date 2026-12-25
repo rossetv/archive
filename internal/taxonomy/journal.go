@@ -115,15 +115,59 @@ func (s *Service) changes(ctx context.Context, p authz.Principal, which string, 
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	out := []Change{}
+	var entries []entry
 	for rows.Next() {
 		e, err := scanChange(rows)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, e.Change)
+		entries = append(entries, e)
 	}
-	return out, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	tell := s.teller(ctx, p)
+	out := []Change{}
+	for _, e := range entries {
+		c, err := tell(e)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// teller gives a change as p is to be told of it: somebody else's names no
+// account that p does not know.
+func (s *Service) teller(ctx context.Context, p authz.Principal) func(entry) (Change, error) {
+	known := map[string]map[int64]store.Account{}
+	return func(e entry) (Change, error) {
+		c := e.Change
+		if c.UserID == p.UserID || seesEverything(p) && SeesTrash(p) {
+			return c, nil
+		}
+		k, err := find(ctx, s.DB.R, c.Kind)
+		if err != nil || !k.account() {
+			return c, err
+		}
+		// Somebody who does not view every collection is listed no change of
+		// another's, so is told no name by undoing one.
+		accounts, ok := known[c.Kind]
+		if !ok && seesEverything(p) {
+			if accounts, err = s.accounts(ctx, p, k); err != nil {
+				return c, err
+			}
+			known[c.Kind] = accounts
+		}
+		if _, ok := accounts[e.oldID]; !ok {
+			c.OldName = ""
+		}
+		if _, ok := accounts[e.newID]; !ok {
+			c.NewName = ""
+		}
+		return c, nil
+	}
 }
 
 // CountByClaude counts the changes, undos included, that Claude has made for
@@ -216,7 +260,10 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, batch
 	if c.Action == ActionUndo {
 		return out, ErrNotUndoable
 	}
-	out.Change = c.Change
+	tell := s.teller(ctx, p)
+	if out.Change, err = tell(c); err != nil {
+		return out, err
+	}
 	if c.Undone {
 		out.AlreadyUndone = true
 		return out, nil
@@ -224,7 +271,7 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, batch
 	if k.DeletedAt != 0 {
 		return out, &DeletedError{k.Name}
 	}
-	if err := blocked(ctx, tx, p, k, c); err != nil {
+	if err := blocked(ctx, tx, p, k, c, tell); err != nil {
 		return out, err
 	}
 	ex, err := readExtra(ctx, tx, c.id)
@@ -262,7 +309,7 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, batch
 // or deleted what c left behind, merged another value into what c renamed, or
 // given the name c would bring back to another value. It names the newest of
 // that chain.
-func blocked(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, c entry) error {
+func blocked(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, c entry, tell func(entry) (Change, error)) error {
 	// after is the change to look past, for changes to the value id. The value
 	// is followed by id: another made under a freed name is none of c's concern.
 	type chain struct {
@@ -310,7 +357,11 @@ func blocked(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, c e
 		if !seesEverything(p) && at.later.UserID != p.UserID {
 			return &LaterChangeError{}
 		}
-		return &LaterChangeError{at.later.Change}
+		later, err := tell(*at.later)
+		if err != nil {
+			return err
+		}
+		return &LaterChangeError{later}
 	}
 	return nil
 }

@@ -55,6 +55,7 @@ func TestFindReturnsKnownIDsAsTheTextPrintsThem(t *testing.T) {
 		{"two separators together", "1234  5678 and 1234 - 5678", []string{"12345678"}, nil},
 		{"across lines", "Total 1234\n5678 units", []string{"12345678"}, nil},
 		{"a short or word-like ID", "HOME 12345", []string{"HOME", "12345"}, nil},
+		{"a bad byte read as the ID's U+FFFD", "ID 123456\xff", []string{"123456\ufffd"}, []string{"123456\xff"}},
 	} {
 		if got := Find(c.text, c.known); !slices.Equal(got, c.want) {
 			t.Errorf("%s: Find(%q, %q) = %q, want %q", c.name, c.text, c.known, got, c.want)
@@ -118,6 +119,32 @@ func TestBadIBANIsAnIBANWhoseCheckDigitsFail(t *testing.T) {
 			t.Errorf("BadIBAN(%q) = %v", id, got)
 		}
 	}
+}
+
+// Text comes from PDFs and scans, so it may be any bytes at all.
+func FuzzNoTextOrIDMakesAnyFunctionPanic(f *testing.F) {
+	for _, c := range [][2]string{
+		{"", ""},
+		{"", "123456"},
+		{"123456", ""},
+		{"123456\xff", "123456\ufffd"},
+		{"123456\ufffd", "123456\xff"},
+		{"AB 12345\xe2\x82", "AB12345\u20ac"},
+		{"AB12345\xf0\x9f", "AB12345"},
+		{"\xff\xfe123456", "\x80123456"},
+		{"GB65\xff", "GB65 ACME 0000 0012 3456 7\xff"},
+		{"123456 - \xc3", "123456\xc3"},
+	} {
+		f.Add(c[0], c[1])
+	}
+	f.Fuzz(func(t *testing.T, text, id string) {
+		Norm(text)
+		Searchable(id)
+		Find(text, []string{id})
+		Printed(text, id)
+		Near(text, id)
+		BadIBAN(id)
+	})
 }
 
 func TestFindScansALongTextOnceForThousandsOfIDs(t *testing.T) {

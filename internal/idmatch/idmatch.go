@@ -175,7 +175,9 @@ func (t *trie) scan(text string) []string {
 			if node = node.next[unicode.ToUpper(r)]; node == nil {
 				break
 			}
-			end := start + i + utf8.RuneLen(r)
+			// A bad byte reads as U+FFFD but is one byte wide, not three.
+			_, width := utf8.DecodeRuneInString(text[start+i:])
+			end := start + i + width
 			after, _ := utf8.DecodeRuneInString(text[end:])
 			if node.end && !seen[node] && (!wordRune(r) || !wordRune(after)) {
 				seen[node] = true

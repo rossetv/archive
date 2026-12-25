@@ -180,7 +180,7 @@ func TestPerfLibraryOf5000DocumentsAnswersWithinTheBudget(t *testing.T) {
 	jo := r.person("Jo", "jo@example.com", everyday, false, cols[0])
 	seeding := time.Now()
 	busy := r.seedLibrary(alex, cols)
-	underAccount := "account=" + itoa(busy) + "&amount.from=100&amount.to=4000"
+	underAccount := "account=" + itoa(busy) + "&amount.from=100&amount.to=400"
 	t.Logf("seeded %d documents in %v", perfDocuments, time.Since(seeding).Round(time.Millisecond))
 
 	for _, who := range []struct {
@@ -199,10 +199,22 @@ func TestPerfLibraryOf5000DocumentsAnswersWithinTheBudget(t *testing.T) {
 		if lib.Total == 0 || lib.Total >= who.want/10 {
 			t.Fatalf("%s: year and sender filter left %d of %d documents", who.name, lib.Total, who.want)
 		}
-		var facets api.FacetsResponse
-		web.get("/api/facets?"+underAccount).want(t, 200).into(t, &facets)
-		if facets.Total == 0 || facets.Total >= who.want/5 || len(facets.Attributes) != 6 {
-			t.Fatalf("%s: the account and amount filter left %d documents and %d attribute filters", who.name, facets.Total, len(facets.Attributes))
+		web.get("/api/documents?account="+itoa(busy)).want(t, 200).into(t, &lib)
+		if lib.Total == 0 || lib.Total >= who.want/5 {
+			t.Fatalf("%s: the account filter left %d of %d documents", who.name, lib.Total, who.want)
+		}
+		facets := func(filter string) (out api.FacetsResponse) {
+			web.get("/api/facets?"+filter).want(t, 200).into(t, &out)
+			return out
+		}
+		// Each end of the range has to leave some of the account's documents out.
+		from, to := facets("account="+itoa(busy)+"&amount.from=100"), facets("account="+itoa(busy)+"&amount.to=400")
+		both := facets(underAccount)
+		if both.Total == 0 || from.Total >= lib.Total || to.Total >= lib.Total || both.Total >= from.Total || both.Total >= to.Total {
+			t.Fatalf("%s: of the account's %d documents the amounts left %d from, %d to and %d between", who.name, lib.Total, from.Total, to.Total, both.Total)
+		}
+		if len(both.Attributes) != 6 {
+			t.Fatalf("%s: %d attribute filters", who.name, len(both.Attributes))
 		}
 		for _, c := range []struct {
 			name, path string

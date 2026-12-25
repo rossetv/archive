@@ -26,7 +26,7 @@ type Account struct {
 	Own    string   // the name typed over the sender's
 	IDs    []string // the first stands for it
 	Count  int      // live documents the reader may see
-	Hidden bool     // also on a document the reader may not see
+	Hidden bool     // also on a document out of reach, which the Trash of their own collections is not
 }
 
 // Name is who the account is with, "" where only an ID can be shown.
@@ -43,9 +43,9 @@ func (a Account) Written(id string) string {
 	return a.Name() + " · " + id
 }
 
-// Accounts lists the accounts of the attribute, the most used first: all of
-// them for somebody who views every collection, else those on a document p can
-// see, in the Trash too for who may see that.
+// Accounts lists the accounts of the attribute, the most used first: those on a
+// document p can see, in the Trash too for who may see that, and for somebody
+// who views every collection those on no document as well.
 func (s *Store) Accounts(ctx context.Context, p authz.Principal, a attributes.Attribute) ([]Account, error) {
 	if !p.Has(authz.View) {
 		return nil, ErrForbidden
@@ -118,17 +118,19 @@ func (s *Store) accounts(ctx context.Context, p authz.Principal, set attributes.
 	if canSeeTrash(p) {
 		seen, seenArgs = "("+live+" OR "+trash+")", slices.Concat(liveArgs, trashArgs)
 	}
+	// As for a list of names: their own Trash is within reach, seen or not.
+	reach, reachArgs := "("+live+" OR "+trash+")", slices.Concat(liveArgs, trashArgs)
 	uses := map[int64]*accountUses{}
-	err := s.each(ctx, `SELECT j.value_id, j.printed, s.name, `+seen+`, `+live+`, COUNT(*), MIN(d.id)
+	err := s.each(ctx, `SELECT j.value_id, j.printed, s.name, `+reach+`, `+seen+`, `+live+`, COUNT(*), MIN(d.id)
 		FROM document_values j JOIN documents d ON d.id = j.document_id LEFT JOIN senders s ON s.id = d.sender_id
-		WHERE j.attribute_id = ?`+and("j.value_id")+` GROUP BY 1, 2, 3, 4, 5`,
-		slices.Concat(seenArgs, liveArgs, id), func(scan func(...any) error) error {
+		WHERE j.attribute_id = ?`+and("j.value_id")+` GROUP BY 1, 2, 3, 4, 5, 6`,
+		slices.Concat(reachArgs, seenArgs, liveArgs, id), func(scan func(...any) error) error {
 			var value, first int64
 			var printed string
 			var sender sql.NullString
-			var isSeen, isLive bool
+			var inReach, isSeen, isLive bool
 			var n int
-			if err := scan(&value, &printed, &sender, &isSeen, &isLive, &n, &first); err != nil {
+			if err := scan(&value, &printed, &sender, &inReach, &isSeen, &isLive, &n, &first); err != nil {
 				return err
 			}
 			u := uses[value]
@@ -136,7 +138,7 @@ func (s *Store) accounts(ctx context.Context, p authz.Principal, set attributes.
 				u = &accountUses{senders: map[string]use{}, ids: map[string]use{}, printed: map[string]string{}}
 				uses[value] = u
 			}
-			u.hidden = u.hidden || !isSeen
+			u.hidden = u.hidden || !inReach
 			if !isSeen {
 				return nil
 			}
@@ -168,7 +170,7 @@ func (s *Store) accounts(ctx context.Context, p authz.Principal, set attributes.
 			return err
 		}
 		u := uses[x.ID]
-		if !everything && (u == nil || !u.seen) {
+		if !everything && (u == nil && !p.AllCollections || u != nil && !u.seen) {
 			return nil
 		}
 		if u != nil {
@@ -202,13 +204,14 @@ func (s *Store) accounts(ctx context.Context, p authz.Principal, set attributes.
 	}
 	for value, x := range out {
 		u := uses[value]
+		// Somebody who does not view everything is told only of the IDs their
+		// documents have, unless no document has the account at all.
+		all := everything || u == nil
 		if u == nil {
 			u = &accountUses{}
 		}
-		// Somebody who does not view everything is told only of the IDs their
-		// documents have.
 		norms := maps.Clone(u.printed)
-		if everything {
+		if all {
 			if norms == nil {
 				norms = map[string]string{}
 			}

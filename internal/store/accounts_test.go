@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -96,7 +97,7 @@ func TestWhoMayNotSeeTheTrashIsToldNothingOfAnAccountThere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(accounts) != 1 || accounts[0].ID != accountValue(t, s, "AE-20417") || accounts[0].Count != 1 || !accounts[0].Hidden {
+	if len(accounts) != 1 || accounts[0].ID != accountValue(t, s, "AE-20417") || accounts[0].Count != 1 || accounts[0].Hidden {
 		t.Errorf("accounts = %+v", accounts)
 	}
 	facets, err := s.Facets(ctx, filer, query.Filter{})
@@ -122,4 +123,52 @@ func TestTypingAnAccountsOtherIDChangesWhatTheDocumentShows(t *testing.T) {
 	holds(t, s, 1, "account", "AE-20417")
 	undo(t, s, entry(t, s, 1, "account"))
 	holds(t, s, 1, "account", "1234 5678")
+}
+
+func TestAManagerWithoutTheTrashStillListsAccountsWithinReach(t *testing.T) {
+	ctx := context.Background()
+	s := attrStore(t)
+	// One on a live and a trashed document of alex's collection, one on a
+	// trashed document alone, one on another collection too, one on none.
+	file(t, s, 1, set("account", api.AttributeChange{IDs: []string{"1234 5678", "AE-20417"}}))
+	run(t, s, "INSERT INTO document_values (document_id, attribute_id, value_id, one, printed) VALUES (8, ?, ?, 1, 'AE-20417')",
+		attributeID(t, s, "account"), accountValue(t, s, "AE-20417"))
+	file(t, s, 5, typedID("GX-55501"))
+	file(t, s, 2, typedID("5555 5555"))
+	file(t, s, 6, typedID("5555 5555"))
+	file(t, s, 3, typedID("9988 7766"))
+	file(t, s, 3, set("account", api.AttributeChange{Clear: true}))
+	run(t, s, "UPDATE documents SET trashed_at = 1 WHERE id = 5")
+	a, _ := loadSet(t, s).ByKey("account")
+	listed := func(p authz.Principal) map[int64]Account {
+		t.Helper()
+		all, err := s.Accounts(ctx, p, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[int64]Account{}
+		for _, x := range all {
+			out[x.ID] = x
+		}
+		return out
+	}
+	kept, trashed := accountValue(t, s, "1234 5678"), accountValue(t, s, "GX-55501")
+	elsewhere, unused := accountValue(t, s, "5555 5555"), accountValue(t, s, "9988 7766")
+
+	got := listed(authz.Principal{UserID: 1, Collections: []int64{1}, Perms: authz.View | authz.Edit | authz.ManageSettings})
+	want := map[int64]Account{
+		kept:      {ID: kept, Of: "Acme Energy", IDs: []string{"1234 5678"}, Count: 1},
+		elsewhere: {ID: elsewhere, Of: "Acme Energy", IDs: []string{"5555 5555"}, Count: 1, Hidden: true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("a manager of one collection lists %+v, want %+v", got, want)
+	}
+
+	all := listed(filer)
+	if x := all[unused]; !reflect.DeepEqual(x.IDs, []string{"9988 7766"}) {
+		t.Errorf("the account on no document = %+v", x)
+	}
+	if x, ok := all[trashed]; ok {
+		t.Errorf("told of an account only in the Trash: %+v", x)
+	}
 }

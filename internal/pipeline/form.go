@@ -7,7 +7,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
+	"runtime/debug"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/attributes"
@@ -96,7 +98,18 @@ func (p *Pipeline) tryForm(ctx context.Context, force bool) {
 	}()
 }
 
-func (p *Pipeline) trial(ctx context.Context, force bool) error {
+// trial runs outside the job runner, so a panic ends here and not the program.
+func (p *Pipeline) trial(ctx context.Context, force bool) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			slog.Error("trial of the form panicked", "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
+			err = fmt.Errorf("trial panicked: %v", v)
+		}
+	}()
+	return p.tryOnce(ctx, force)
+}
+
+func (p *Pipeline) tryOnce(ctx context.Context, force bool) error {
 	cfg, err := p.Settings.AI(ctx)
 	if err != nil {
 		return err
@@ -119,8 +132,10 @@ func (p *Pipeline) trial(ctx context.Context, force bool) error {
 	if err := p.Limiter.Acquire(ctx); err != nil {
 		return err
 	}
-	answer := classify.Try(ctx, c, cfg.Classify.Model, set)
-	p.Limiter.Release()
+	answer := func() error {
+		defer p.Limiter.Release()
+		return classify.Try(ctx, c, cfg.Classify.Model, set)
+	}()
 	message := ""
 	switch {
 	case badRequest(answer):

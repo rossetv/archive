@@ -8,7 +8,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
@@ -72,6 +74,19 @@ func (p *Pipeline) fillOne(ctx context.Context) (time.Duration, error) {
 	if err != nil || wait > 0 {
 		return max(wait, fillBusy), err
 	}
+	return p.fillDocument(ctx, f)
+}
+
+// fillDocument does one document's fill. The fill runs outside the job runner,
+// so a panic is turned into a failed try here, or it would end the program and
+// meet the same document after the restart.
+func (p *Pipeline) fillDocument(ctx context.Context, f filling) (wait time.Duration, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			slog.Error("fill panicked", "document", f.document, "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
+			wait, err = p.fillFailed(ctx, f, fmt.Errorf("fill panicked: %v", v))
+		}
+	}()
 	d, ok, err := p.load(ctx, f.document)
 	if err != nil {
 		return fillLook, err

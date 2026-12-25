@@ -47,6 +47,7 @@ type Meta struct {
 	Type          string
 	People        []string
 	Date          string
+	Others        []string // what the household's other attributes hold
 }
 
 // IndexMeta writes (or replaces) the page-0 row of a document that has no
@@ -69,7 +70,7 @@ func IndexDetails(ctx context.Context, tx *sql.Tx, docID int64, m Meta) error {
 		return err
 	}
 	// One field a line: words are only ever joined within a line.
-	extra := []string{spellings(strings.Join([]string{m.Title, m.Sender, strings.Join(m.Tags, "\n"), m.Notes, m.Type, strings.Join(m.People, "\n"), name, subject}, "\n")), m.Type, strings.Join(m.People, " "), name, subject}
+	extra := []string{spellings(strings.Join([]string{m.Title, m.Sender, strings.Join(m.Tags, "\n"), m.Notes, m.Type, strings.Join(m.People, "\n"), strings.Join(m.Others, "\n"), name, subject}, "\n")), m.Type, strings.Join(m.People, " "), strings.Join(m.Others, " "), name, subject}
 	if d, err := time.Parse(time.DateOnly, m.Date); err == nil {
 		// The last four are the date typed in numbers, joined.
 		extra = append(extra, d.Format("2006 01 1 January 02 2 02012006 020106 212006 2106"))

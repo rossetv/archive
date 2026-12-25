@@ -517,3 +517,19 @@ func TestUndoingAJoinedIDKeepsItWhileAnotherDocumentCarriesIt(t *testing.T) {
 		t.Errorf("the ID now stands for %d accounts", n)
 	}
 }
+
+func TestAChangeIsNotUndoneToAnAccountThatIsGone(t *testing.T) {
+	s := attrStore(t)
+	file(t, s, 6, typedID("9988 7766"))
+	gone := accountValue(t, s, "9988 7766")
+	run(t, s, "INSERT INTO document_values (document_id, attribute_id, value_id, one, printed) VALUES (3, ?, ?, 1, '')",
+		attributeID(t, s, "account"), gone)
+	do(t, s, 3, typedID("1234 5678"))
+	run(t, s, "DELETE FROM document_values WHERE value_id = ?", gone)
+	run(t, s, "DELETE FROM attribute_ids WHERE value_id = ?", gone)
+	run(t, s, "DELETE FROM attribute_values WHERE id = ?", gone)
+
+	_, err := s.Undo(context.Background(), boss, entry(t, s, 3, "account"))
+	refused(t, err, "account is gone")
+	holds(t, s, 3, "account", "1234 5678")
+}

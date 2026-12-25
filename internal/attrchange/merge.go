@@ -342,6 +342,20 @@ func (m *merger) account(from int64, name, own string) (int64, error) {
 	return target, nil
 }
 
+// landing is the kept attribute's value one document gets. A document stands on
+// the account that has the ID printed on it, which need not be where the merged
+// account's other IDs went.
+func (m *merger) landing(c carried, values map[int64]int64) (int64, error) {
+	if m.to.Kind == attributes.ID && c.printed != "" {
+		var owner int64
+		err := m.tx.QueryRowContext(m.ctx, `SELECT value_id FROM attribute_ids WHERE attribute_id = ? AND norm = ?`, m.to.ID, idmatch.Norm(c.printed)).Scan(&owner)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return owner, err
+		}
+	}
+	return values[c.value], nil
+}
+
 // copy puts what a document held of the merged attribute on the kept one, where
 // there is room for it, and records it for both kinds of undo.
 func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, error) {
@@ -363,14 +377,18 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 	got := false
 	for _, c := range held {
 		if m.to.Source() != (attributes.Source{}) {
-			added, err := link(m.ctx, m.tx, m.to, doc, values[c.value], c.printed)
+			value, err := m.landing(c, values)
+			if err != nil {
+				return false, err
+			}
+			added, err := link(m.ctx, m.tx, m.to, doc, value, c.printed)
 			if err != nil {
 				return false, err
 			}
 			if !added {
 				continue
 			}
-			err = m.move(moveValue, doc, values[c.value], &moved{Mark: mark})
+			err = m.move(moveValue, doc, value, &moved{Mark: mark})
 			if err != nil {
 				return false, err
 			}

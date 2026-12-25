@@ -157,15 +157,17 @@ func TestAnUndoThatLeadsElsewhereStillWorksAfterAMerge(t *testing.T) {
 	ctx := context.Background()
 	m := accounts(t)
 	m.merge(firstID, secondID)
-	// Taken off the account it was merged into, the ID leads to one of its own.
-	if err := m.values.RemoveID(ctx, person, "account", m.account(secondID), firstID); err != nil {
+	// Taken off the account it was merged into, which needs no document printing
+	// it there, the ID leads to one of its own.
+	m.file(1, "ZZ-30303")
+	kept := m.account(secondID)
+	if err := m.values.RemoveID(ctx, person, "account", kept, firstID); err != nil {
 		t.Fatal(err)
 	}
-	kept, _ := m.on()
 	if _, err := m.docs.Undo(ctx, person, m.entry()); err != nil {
 		t.Fatal(err)
 	}
-	if a, p := m.on(); a == kept || p != firstID {
+	if a, p := m.on(); p != firstID || a == kept || a != m.account(firstID) {
 		t.Errorf("document on %d %q", a, p)
 	}
 }

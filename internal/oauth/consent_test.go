@@ -189,7 +189,7 @@ func TestTheConsentPageSaysWhatClaudeCanDoForThisPerson(t *testing.T) {
 		edit   = "Edit and tag your documents"
 		trash  = "Move documents to the Trash"
 		back   = "Restore documents from the Trash"
-		lists  = "Add, rename, merge and delete senders, types, tags and people"
+		lists  = "Add, change, merge and delete attributes and what is in them"
 	)
 	for name, tc := range map[string]struct {
 		perms     authz.Perm

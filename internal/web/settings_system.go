@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -13,11 +14,13 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/maintenance"
 	"github.com/rossetv/archive/internal/oauth"
@@ -489,8 +492,13 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 	if !id.Principal.Has(authz.View) {
 		vis, args = "0", nil
 	}
-	query := "SELECT h.at, h.field, COALESCE(d.title, ''), COALESCE(u.name, ''), h.old, h.new, h.was_set IS 1 FROM history h JOIN documents d ON d.id = h.document_id LEFT JOIN users u ON u.id = h.user_id WHERE h.via_claude = 1 AND " + vis + " ORDER BY h.at DESC, h.id DESC LIMIT 20" //nolint:gosec // vis comes from authz.Visible and binds its values
-	rows, err := s.DB.R.QueryContext(ctx, query, args...)
+	set, err := attributes.Load(ctx, s.DB.R)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	query := "SELECT h.at, h.field, COALESCE(d.title, ''), COALESCE(u.name, ''), h.old, h.new, h.was_set IS 1 FROM history h JOIN documents d ON d.id = h.document_id LEFT JOIN users u ON u.id = h.user_id WHERE h.via_claude = 1 AND h.field NOT IN (SELECT value FROM json_each(?)) AND " + vis + " ORDER BY h.at DESC, h.id DESC LIMIT 20" //nolint:gosec // vis comes from authz.Visible and binds its values
+	rows, err := s.DB.R.QueryContext(ctx, query, append([]any{jsonList(offFields(set))}, args...)...)
 	if err != nil {
 		settingsFail(w, err)
 		return
@@ -505,7 +513,7 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 			settingsFail(w, err)
 			return
 		}
-		what := claudeDid(field, title)
+		what := claudeDid(set, field, title)
 		if chosen && store.SamePeople(field, old, now) {
 			what = store.TookBackAnswer + " on " + title
 		}
@@ -531,10 +539,11 @@ var claudeWords = map[string][2]string{
 }
 
 // claudeDid says in the past tense what one of Claude's history entries did.
-func claudeDid(field, title string) string {
+func claudeDid(set attributes.Set, field, title string) string {
 	w, ok := claudeWords[field]
-	if !ok {
-		w = [2]string{"Changed the " + field + " of ", ""}
+	// People renamed reads by its new name.
+	if word := set.Word(field); !ok || field == "person" && word != "people" {
+		w = [2]string{"Changed the " + word + " of ", ""}
 	}
 	return w[0] + title + w[1]
 }
@@ -934,18 +943,18 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	if n := s.count(ctx, `SELECT count(*) FROM classification_rules`); n > 0 {
 		rules = plural(n, "rule", "rules")
 	}
-	var lists []string
-	for _, kind := range []string{"sender", "tag"} {
-		if vs, err := s.Taxonomy.List(ctx, me, kind); err == nil && len(vs) > 0 {
-			lists = append(lists, plural(len(vs), kind, kind+"s"))
+	attributesCard := card("attributes", "Attributes", "info", "")
+	if set, err := attributes.Load(ctx, s.DB.R); err == nil {
+		on := 0
+		for _, a := range set {
+			if a.On() {
+				on++
+			}
 		}
+		attributesCard.Summary = fmt.Sprintf("%d of up to %d on", on, limits.AttributesOn)
 	}
-	taxonomy := "No senders or tags yet"
-	if !seesEverything(me) {
-		taxonomy = "No names you can change here"
-	}
-	if len(lists) > 0 {
-		taxonomy = strings.Join(lists, " · ")
+	if msg := failed(health.Attributes); msg != "" {
+		attributesCard.State, attributesCard.Summary = "bad", msg
 	}
 
 	logSummary, logAt := "Nothing yet", ""
@@ -979,7 +988,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		card("collections", "Collections", "info", collections),
 		card("signin", "Sign-in", "info", signinSummary),
 		card("rules", "Classification rules", "info", rules),
-		card("taxonomy", "Tags, types and senders", "info", taxonomy),
+		attributesCard,
 		logCard,
 		filesCard,
 	}, Todo: todo})

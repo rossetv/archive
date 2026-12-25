@@ -338,7 +338,7 @@ func TestActivityNamesEveryFieldOfAnEditCollectionFirst(t *testing.T) {
 	}
 	p := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.SamCol}}
 	got, err := e.changed(context.Background(), p)
-	want := "Moved ‘" + alexTitle + "’, now ‘Gas bill’, to ‘Sam household’, and changed its title, sender, note and tags"
+	want := "Moved ‘" + alexTitle + "’, now ‘Gas bill’, to ‘Sam household’, and changed its title, sender, tags and note"
 	if err != nil || got == nil || len(got.Rows) != 1 || got.Rows[0].What != want {
 		t.Fatalf("%+v %v, want %q", got, err, want)
 	}

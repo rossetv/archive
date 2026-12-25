@@ -1,12 +1,14 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/seclog"
@@ -28,9 +30,101 @@ func (s *settingsAPI) listTaxonomy(w http.ResponseWriter, r *http.Request) {
 	}
 	out := api.TaxonomyResponse{Kind: r.PathValue("kind"), Values: []api.Value{}}
 	for _, v := range vs {
-		out.Values = append(out.Values, api.Value{ID: v.ID, Name: v.Name, Count: v.Count})
+		out.Values = append(out.Values, apiValue(v))
 	}
 	JSON(w, http.StatusOK, out)
+}
+
+func apiValue(v taxonomy.Value) api.Value {
+	return api.Value{ID: v.ID, Name: v.Name, Count: v.Count, Also: v.Also, IDs: v.IDs, Of: v.Of, Own: v.Own}
+}
+
+// isAccounts reports whether the kind is an attribute that holds accounts.
+func (s *settingsAPI) isAccounts(ctx context.Context, kind string) (bool, error) {
+	set, err := attributes.Load(ctx, s.DB.R)
+	a, ok := set.ByKey(kind)
+	return ok && a.Kind == attributes.ID, err
+}
+
+// changeValue runs do on the value the request names, and answers with the value as it then is.
+func (s *settingsAPI) changeValue(w http.ResponseWriter, r *http.Request, action string, req any, do func(authz.Principal, string, int64) error) {
+	p, _ := PrincipalFrom(r.Context())
+	if !seesEverything(p) {
+		settingsFail(w, sightRefusal(p, errPartialSight))
+		return
+	}
+	id, err := settingsID(r, "id")
+	if err == nil && !settingsDecode(w, r, req) {
+		return
+	}
+	var v api.Value
+	if err == nil {
+		err = do(p, r.PathValue("kind"), id)
+	}
+	if err == nil {
+		v, err = s.valueByID(r, id)
+	}
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.SettingChanged, s.listDetail(r, action, map[string]any{"id": id, "name": v.Name}))
+	JSON(w, http.StatusOK, v)
+}
+
+// listDetail is the security log detail of a change to a list; an attribute
+// that is not one of the four is logged under its name, never its key.
+func (s *settingsAPI) listDetail(r *http.Request, action string, detail map[string]any) map[string]any {
+	kind := r.PathValue("kind")
+	detail["setting"], detail["kind"], detail["action"] = "taxonomy", kind, action
+	if set, err := attributes.Load(context.WithoutCancel(r.Context()), s.DB.R); err == nil {
+		detail["kind"] = kindWord(set, kind)
+	}
+	return detail
+}
+
+func (s *settingsAPI) addName(w http.ResponseWriter, r *http.Request) {
+	var req api.RenameRequest
+	s.changeValue(w, r, "add name", &req, func(p authz.Principal, kind string, id int64) error {
+		return s.Taxonomy.AddName(r.Context(), p, kind, id, strings.TrimSpace(req.Name))
+	})
+}
+
+func (s *settingsAPI) removeName(w http.ResponseWriter, r *http.Request) {
+	var req api.RenameRequest
+	s.changeValue(w, r, "remove name", &req, func(p authz.Principal, kind string, id int64) error {
+		return s.Taxonomy.RemoveName(r.Context(), p, kind, id, req.Name)
+	})
+}
+
+func (s *settingsAPI) addID(w http.ResponseWriter, r *http.Request) {
+	var req api.ValueIDRequest
+	s.changeValue(w, r, "add ID", &req, func(p authz.Principal, kind string, id int64) error {
+		return s.Taxonomy.AddID(r.Context(), p, kind, id, strings.TrimSpace(req.ID))
+	})
+}
+
+func (s *settingsAPI) removeID(w http.ResponseWriter, r *http.Request) {
+	var req api.ValueIDRequest
+	s.changeValue(w, r, "remove ID", &req, func(p authz.Principal, kind string, id int64) error {
+		return s.Taxonomy.RemoveID(r.Context(), p, kind, id, req.ID)
+	})
+}
+
+// ownName types a name over an account's, or with an empty one goes back to the sender's.
+func (s *settingsAPI) ownName(w http.ResponseWriter, r *http.Request) {
+	var req api.RenameRequest
+	s.changeValue(w, r, "rename", &req, func(p authz.Principal, kind string, id int64) error {
+		accounts, err := s.isAccounts(r.Context(), kind)
+		if err != nil {
+			return err
+		}
+		if !accounts {
+			return taxonomy.ErrBadKind
+		}
+		_, _, err = s.Taxonomy.Rename(r.Context(), p, kind, id, strings.TrimSpace(req.Name))
+		return err
+	})
 }
 
 func (s *settingsAPI) impact(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +166,7 @@ func (s *settingsAPI) valueByID(r *http.Request, id int64) (api.Value, error) {
 	}
 	for _, v := range vs {
 		if v.ID == id {
-			return api.Value{ID: v.ID, Name: v.Name, Count: v.Count}, nil
+			return apiValue(v), nil
 		}
 	}
 	return api.Value{}, store.ErrNotFound
@@ -95,8 +189,14 @@ func (s *settingsAPI) rename(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimSpace(req.Name)
 	old := valueName(vs, id)
+	accounts, err := s.isAccounts(r.Context(), r.PathValue("kind"))
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
 	for _, v := range vs {
-		if v.ID != id && db.Clash(v.Name, old, name) {
+		// Two accounts may share a name of their own.
+		if !accounts && v.ID != id && db.Clash(v.Name, old, name) {
 			settingsFail(w, settingsConflict("that name exists; merge the two instead"))
 			return
 		}
@@ -113,7 +213,7 @@ func (s *settingsAPI) rename(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": r.PathValue("kind"), "action": "rename", "id": id, "from": old, "name": v.Name})
+	s.audit(r, seclog.SettingChanged, s.listDetail(r, "rename", map[string]any{"id": id, "from": old, "name": v.Name}))
 	JSON(w, http.StatusOK, v)
 }
 
@@ -146,7 +246,7 @@ func (s *settingsAPI) merge(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": r.PathValue("kind"), "action": "merge", "id": id, "name": valueName(vs, id), "into": v.Name})
+	s.audit(r, seclog.SettingChanged, s.listDetail(r, "merge", map[string]any{"id": id, "name": valueName(vs, id), "into": v.Name}))
 	JSON(w, http.StatusOK, v)
 }
 
@@ -168,7 +268,7 @@ func (s *settingsAPI) deleteValue(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": r.PathValue("kind"), "action": "delete", "id": id, "name": valueName(vs, id)})
+	s.audit(r, seclog.SettingChanged, s.listDetail(r, "delete", map[string]any{"id": id, "name": valueName(vs, id)}))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -225,7 +325,7 @@ func (s *settingsAPI) mergeAll(w http.ResponseWriter, r *http.Request) {
 	}
 	into, err := s.valueByID(r, req.IntoID)
 	for i, name := range names {
-		s.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": r.PathValue("kind"), "action": "merge", "id": ids[i], "name": name, "into": into.Name})
+		s.audit(r, seclog.SettingChanged, s.listDetail(r, "merge", map[string]any{"id": ids[i], "name": name, "into": into.Name}))
 	}
 	if err != nil {
 		settingsFail(w, err)
@@ -249,7 +349,7 @@ func (s *settingsAPI) deleteAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i, name := range names {
-		s.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": r.PathValue("kind"), "action": "delete", "id": ids[i], "name": name})
+		s.audit(r, seclog.SettingChanged, s.listDetail(r, "delete", map[string]any{"id": ids[i], "name": name}))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

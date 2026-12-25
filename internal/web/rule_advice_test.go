@@ -243,7 +243,7 @@ func (j joining) Done() <-chan struct{} {
 	for {
 		f, more := frames.Next()
 		if !strings.HasPrefix(f.Function, "context.") {
-			if strings.HasSuffix(f.Function, "(*ruleAdvice).check") {
+			if strings.HasSuffix(f.Function, "(*ruleAdvice).run") {
 				j.once.Do(func() { close(j.joined) })
 			}
 			break

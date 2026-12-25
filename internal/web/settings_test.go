@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/health"
@@ -89,7 +90,7 @@ func newSettingsEnv(t *testing.T) *settingsEnv {
 	t.Cleanup(provider.Close)
 	e := &settingsEnv{f: f, mail: &fakeMail{}, claude: &fakeClaude{}, health: health.New()}
 	e.deps = SettingsDeps{
-		DB: f.DB, Auth: f.Auth, Store: f.Settings, Secrets: sec, Taxonomy: &taxonomy.Service{DB: f.DB},
+		DB: f.DB, Auth: f.Auth, Store: f.Settings, Secrets: sec, Taxonomy: &taxonomy.Service{DB: f.DB}, Attributes: &attrchange.Service{DB: f.DB},
 		Mail: e.mail, OAuth: e.claude, Log: seclog.New(f.DB), Health: e.health,
 		NewAI:   func(p ai.Provider, k string) *ai.Client { return ai.New(p, k, ai.WithBaseURL(provider.URL)) },
 		Restart: func(context.Context, ai.Provider) { e.restarts++ },

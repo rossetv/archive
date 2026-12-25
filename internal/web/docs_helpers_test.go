@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
@@ -142,9 +143,10 @@ func newTestDocs(f *sweepFixture, dir string) (*Docs, *fakeStepUp, *fakeRerun, *
 	su, rr, held := newFakeStepUp(), &fakeRerun{}, &fakeHeld{}
 	return &Docs{
 		Store: store.New(f.DB), DB: f.DB, Files: fs, PDF: pdf.New(pdf.WithHeavy(heavy)), Heavy: heavy,
-		Ingest:   &ingest.Service{DB: f.DB, Files: fs, Queue: jobs.NewQueue(f.DB), Now: time.Now, IndexMeta: search.IndexMeta},
-		Taxonomy: &taxonomy.Service{DB: f.DB, Now: time.Now},
-		StepUp:   su, Rerun: rr, Mail: held,
+		Ingest:     &ingest.Service{DB: f.DB, Files: fs, Queue: jobs.NewQueue(f.DB), Now: time.Now, IndexMeta: search.IndexMeta},
+		Taxonomy:   &taxonomy.Service{DB: f.DB, Now: time.Now},
+		Attributes: &attrchange.Service{DB: f.DB, Now: time.Now},
+		StepUp:     su, Rerun: rr, Mail: held,
 	}, su, rr, held
 }
 

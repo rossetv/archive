@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/query"
@@ -28,11 +29,26 @@ func (d *Docs) library(r *Registry) {
 	r.Handle("GET", "/api/arrivals", authz.View, d.arrivals)
 }
 
-func (d *Docs) list(w http.ResponseWriter, r *http.Request) {
-	v := r.URL.Query()
-	f, err := query.Parse(v)
+// filter reads the query of a list, leaving out the filters of attributes that
+// are off or deleted. It answers itself when it cannot.
+func (d *Docs) filter(w http.ResponseWriter, r *http.Request) (query.Filter, bool) {
+	set, err := attributes.Load(r.Context(), d.DB.R)
+	if err != nil {
+		docsFail(w, err)
+		return query.Filter{}, false
+	}
+	f, err := query.ParseWith(r.URL.Query(), set)
 	if err != nil {
 		Error(w, http.StatusBadRequest, err.Error())
+		return f, false
+	}
+	return f, true
+}
+
+func (d *Docs) list(w http.ResponseWriter, r *http.Request) {
+	v := r.URL.Query()
+	f, ok := d.filter(w, r)
+	if !ok {
 		return
 	}
 	srt, err := query.ParseSort(v.Get("sort"), f.Q != "")
@@ -58,9 +74,8 @@ func (d *Docs) list(w http.ResponseWriter, r *http.Request) {
 
 func (d *Docs) ids(w http.ResponseWriter, r *http.Request) {
 	v := r.URL.Query()
-	f, err := query.Parse(v)
-	if err != nil {
-		Error(w, http.StatusBadRequest, err.Error())
+	f, ok := d.filter(w, r)
+	if !ok {
 		return
 	}
 	srt, err := query.ParseSort(v.Get("sort"), f.Q != "")
@@ -77,9 +92,8 @@ func (d *Docs) ids(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Docs) facets(w http.ResponseWriter, r *http.Request) {
-	f, err := query.Parse(r.URL.Query())
-	if err != nil {
-		Error(w, http.StatusBadRequest, err.Error())
+	f, ok := d.filter(w, r)
+	if !ok {
 		return
 	}
 	f.Which = authz.Live
@@ -139,6 +153,15 @@ func (d *Docs) valuesOf(w http.ResponseWriter, r *http.Request) {
 		JSON(w, http.StatusOK, out)
 		return
 	}
+	set, err := attributes.Load(r.Context(), d.DB.R)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	if !set.On(kind) {
+		Error(w, http.StatusNotFound, "not found")
+		return
+	}
 	vals, err := d.Taxonomy.Values(r.Context(), p, kind, q, docsValuesLimit)
 	if errors.Is(err, taxonomy.ErrBadKind) {
 		Error(w, http.StatusNotFound, "not found")
@@ -149,7 +172,7 @@ func (d *Docs) valuesOf(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, v := range vals {
-		out.Values = append(out.Values, api.Value{ID: v.ID, Name: v.Name, Count: v.Count})
+		out.Values = append(out.Values, apiValue(v))
 	}
 	JSON(w, http.StatusOK, out)
 }

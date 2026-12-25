@@ -3,11 +3,14 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
@@ -46,6 +49,15 @@ var healthPartInfo = map[string][3]string{
 	health.AIOpenAI:    {"ai", "AI provider", "#/settings/ai"},
 	health.Connector:   {"claude", "Claude connection", "#/settings/claude"},
 	health.SignIn:      {"signin", "Sign-in", "#/settings/signin"},
+	health.Attributes:  {"attributes", "Attributes", "#/settings/attributes"},
+}
+
+// WarningLink is the settings page of a health part, or Settings when it has none of its own.
+func WarningLink(part string) string {
+	if part == health.Attributes {
+		return healthPartInfo[part][2]
+	}
+	return "#/settings"
 }
 
 // WarningTitle is the human title of a health part, or the part name when it has none.
@@ -114,6 +126,10 @@ func (d *SessionDeps) me(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if out.Attributes, err = d.heardAttributes(ctx, p, cols); err != nil {
+		Fail(w, err)
+		return
+	}
 	if d.Health != nil && p.Admin() {
 		for _, s := range d.Health.Warnings() {
 			info, ok := healthPartInfo[s.Part]
@@ -168,6 +184,49 @@ func (d *SessionDeps) groupNames(ctx context.Context, ids []int64) ([]string, er
 }
 
 // collections lists the collections the principal's groups grant.
+// heardAttributes are the attributes on that p hears of: all of them with
+// Settings, else those that apply in a collection p sees or have a value on a
+// document p sees. Only the collections p sees are named.
+func (d *SessionDeps) heardAttributes(ctx context.Context, p authz.Principal, sees []api.Ref) ([]api.Attribute, error) {
+	set, err := attributes.Load(ctx, d.Auth.DB.R)
+	if err != nil {
+		return nil, err
+	}
+	seen := func(id int64) bool { return slices.ContainsFunc(sees, func(c api.Ref) bool { return c.ID == id }) }
+	var out []api.Attribute
+	for _, a := range set {
+		if !a.On() {
+			continue
+		}
+		heard := p.Admin() || a.Everywhere && len(sees) > 0 || slices.ContainsFunc(a.Collections, seen)
+		if !heard {
+			vis, args := authz.Visible(p, "d", authz.Live)
+			err := d.Auth.DB.R.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM documents d WHERE "+vis+ //nolint:gosec // conditions are fixed text
+				" AND d.id IN ("+carriers(a)+"))", args...).Scan(&heard)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if heard {
+			shown := apiAttribute(a)
+			shown.Collections = slices.DeleteFunc(shown.Collections, func(id int64) bool { return !seen(id) })
+			out = append(out, shown)
+		}
+	}
+	return out, nil
+}
+
+// carriers selects the id of every document that holds a value of a.
+func carriers(a attributes.Attribute) string {
+	if links := a.Source().Links; links != "" {
+		return "SELECT document_id FROM " + links
+	}
+	if a.Builtin == "note" {
+		return "SELECT id FROM documents WHERE note <> ''"
+	}
+	return fmt.Sprintf("SELECT document_id FROM document_details WHERE attribute_id = %d", a.ID)
+}
+
 func (d *SessionDeps) collections(ctx context.Context, p authz.Principal) ([]api.Ref, error) {
 	rows, err := d.Auth.DB.R.QueryContext(ctx, `SELECT id, name FROM collections ORDER BY name COLLATE `+db.Natural)
 	if err != nil {

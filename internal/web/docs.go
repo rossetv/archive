@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attrchange"
@@ -147,9 +149,22 @@ func docsFail(w http.ResponseWriter, err error) {
 		Error(w, http.StatusBadRequest, "this sender cannot be allowed; the mail can be filed once")
 	case errors.Is(err, mail.ErrNoUser):
 		Error(w, http.StatusBadRequest, "choose a user who can sign in")
+	case errors.Is(err, store.ErrInvalid) && written(err) != "":
+		Error(w, http.StatusBadRequest, written(err))
 	default:
 		Fail(w, err)
 	}
+}
+
+// written is the sentence a refusal of the store carries for the reader, such as
+// that an attribute is off, or "" where its words are only for a log.
+func written(err error) string {
+	msg, ok := strings.CutPrefix(err.Error(), store.ErrInvalid.Error()+": ")
+	first, _ := utf8.DecodeRuneInString(msg)
+	if !ok || first != '“' && !unicode.IsUpper(first) {
+		return ""
+	}
+	return msg
 }
 
 // consumeStepUp spends the caller's grant for action; it answers 403 itself

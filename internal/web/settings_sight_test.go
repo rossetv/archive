@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
 
@@ -119,13 +121,24 @@ func TestASettingsManagerWithoutViewGetsCollectionsButNoCountsOrTitles(t *testin
 	}
 }
 
-func TestTheListsCardSaysThereAreNoneOnlyToWhoeverSeesEveryFile(t *testing.T) {
+func TestTheAttributesCardCountsThoseOnAndCarriesTheirFault(t *testing.T) {
 	e := newSettingsEnv(t)
-	if card := e.ok(t, 200, "GET", "/api/health", ""); !strings.Contains(card, "No names you can change here") {
-		t.Errorf("seeing some collections: %s", card)
+	card := func() api.HealthPart {
+		var got api.HealthResponse
+		if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/health", "")), &got); err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(got.Parts, func(p api.HealthPart) bool { return p.Key == "attributes" })
+		if i < 0 {
+			t.Fatalf("no attributes card: %+v", got.Parts)
+		}
+		return got.Parts[i]
 	}
-	e.seeAll(t)
-	if card := e.ok(t, 200, "GET", "/api/health", ""); !strings.Contains(card, "No senders or tags yet") {
-		t.Errorf("seeing every file: %s", card)
+	if c := card(); c.Summary != "5 of up to 12 on" || c.Link != "#/settings/attributes" {
+		t.Errorf("card %+v", c)
+	}
+	e.health.SetFailed(health.Attributes, "", "OpenAI refused your attributes", "")
+	if c := card(); c.State != "bad" || c.Summary != "OpenAI refused your attributes" {
+		t.Errorf("refused: %+v", c)
 	}
 }

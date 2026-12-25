@@ -180,15 +180,17 @@ func (t *tools) titled(ctx context.Context, id int64) (string, error) {
 // called is the name of a value as a question gives it, where name is how it
 // would be written otherwise. An id of no value has no earlier name.
 func (t *tools) called(ctx context.Context, a attributes.Attribute, id int64, name string) (string, error) {
-	// An account is named for whoever asks, so the name it is kept under is not read here.
-	if a.Kind == attributes.ID {
-		return shown(name), nil
-	}
 	kind := a.Key
 	var now string
 	var was sql.NullString
+	// An account is named for whoever asks, so of its history only the name
+	// somebody typed over it is read: an ID there may be one they cannot see.
+	before := "c.old_name"
+	if a.Kind == attributes.ID {
+		before = "COALESCE(json_extract(c.extra, '$.own'), '')"
+	}
 	// An undo takes its new name away. Ids are reused, and a person's rename is theirs: nothing before either counts.
-	err := t.DB.R.QueryRowContext(ctx, "SELECT v.name, (SELECT IIF(c.action = 'rename', c.old_name, c.new_name) FROM value_changes c "+ //nolint:gosec // table names come from a fixed map
+	err := t.DB.R.QueryRowContext(ctx, "SELECT v.name, (SELECT IIF(c.action = 'rename', "+before+", c.new_name) FROM value_changes c "+ //nolint:gosec // table names come from a fixed map
 		`WHERE c.kind = ?1 AND c.old_id = v.id AND c.via_claude = 1 AND c.at >= ?2
 				AND (c.action = 'rename' OR c.action = 'undo' AND EXISTS (SELECT 1 FROM value_changes r WHERE r.kind = ?1 AND r.old_id = v.id
 					AND r.action = 'rename' AND r.id < c.id AND r.undone_at IS NOT NULL AND r.old_name = c.old_name AND r.new_name = c.new_name))
@@ -198,10 +200,32 @@ func (t *tools) called(ctx context.Context, a attributes.Attribute, id int64, na
 	if errors.Is(err, sql.ErrNoRows) {
 		return shown(name), nil
 	}
-	if was.Valid && shown(was.String) == shown(now) {
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case a.Kind == attributes.ID && was.Valid:
+		was.String, err = t.accountWas(ctx, a, id, was.String)
+	case was.Valid && shown(was.String) == shown(now):
 		was.Valid = false
 	}
 	return earlier(shown(name), was, true), err
+}
+
+// accountWas is how this person would have read an account while own was typed
+// over it. One of its IDs, or nothing, stands for no typed name.
+func (t *tools) accountWas(ctx context.Context, a attributes.Attribute, id int64, own string) (string, error) {
+	var isID bool
+	if err := t.DB.R.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM attribute_ids WHERE value_id = ? AND norm = ?)",
+		id, idmatch.Norm(own)).Scan(&isID); err != nil {
+		return "", err
+	}
+	x, _, err := t.account(ctx, a, id)
+	if isID {
+		own = ""
+	}
+	x.Own = own
+	return written(x), err
 }
 
 // earlier adds to a quoted name the one it had before, saying who changed it
@@ -424,7 +448,7 @@ func (t *tools) editing(ctx context.Context, set attributes.Set, in editIn) (m m
 				return m, err
 			}
 		}
-		changes(becomes(set.Word(f.name), to), f.was, to != f.was, given)
+		changes(becomes(noun(set, f.name), to), f.was, to != f.was, given)
 	}
 	for _, f := range []struct {
 		name string
@@ -439,13 +463,13 @@ func (t *tools) editing(ctx context.Context, set attributes.Set, in editIn) (m m
 		if err != nil {
 			return m, err
 		}
-		detail := becomes(set.Word(f.name), name)
+		detail := becomes(noun(set, f.name), name)
 		if name != "" {
 			called, err := t.called(ctx, a, to, name)
 			if err != nil {
 				return m, err
 			}
-			detail = set.Word(f.name) + " to " + called
+			detail = noun(set, f.name) + " to " + called
 		}
 		var was int64
 		if f.was != nil {
@@ -463,8 +487,8 @@ func (t *tools) editing(ctx context.Context, set attributes.Set, in editIn) (m m
 	tags, _ := set.ByKey("tag")
 	people, _ := set.ByKey("person")
 	lists := []list{
-		{tags, set.Word("tags"), set.Word("tags"), d.Tags, in.AddTags, in.RemoveTags},
-		{people, set.Word("person"), set.Word("person"), d.People, in.AddPeople, in.RemovePeople},
+		{tags, noun(set, "tags"), noun(set, "tags"), d.Tags, in.AddTags, in.RemoveTags},
+		{people, noun(set, "person"), noun(set, "person"), d.People, in.AddPeople, in.RemovePeople},
 	}
 	if one, many := plain(tags); one != "" {
 		lists[0].one, lists[0].many = one, many
@@ -481,7 +505,7 @@ func (t *tools) editing(ctx context.Context, set attributes.Set, in editIn) (m m
 		}
 		switch {
 		case a.Kind == attributes.Several:
-			l := list{a, a.Name, a.Name, has.Refs, c.Add, c.Remove}
+			l := list{a, label(a), label(a), has.Refs, c.Add, c.Remove}
 			if c.Refs != nil || c.Clear {
 				l.add = append(slices.Clone(l.add), c.Refs...)
 				for _, r := range has.Refs {
@@ -491,16 +515,16 @@ func (t *tools) editing(ctx context.Context, set attributes.Set, in editIn) (m m
 			lists = append(lists, l)
 		case c.Clear:
 			given := len(has.Refs) > 0 || has.Account != nil || has.Text != "" || has.Date != "" || has.Amount != nil
-			changes(a.Name+" cleared", has, given, true)
+			changes(label(a)+" cleared", has, given, true)
 		case c.Text != nil:
 			to := strings.TrimSpace(*c.Text)
-			changes(becomes(a.Name, to), has.Text, to != has.Text, has.Text != "")
+			changes(becomes(label(a), to), has.Text, to != has.Text, has.Text != "")
 		case c.Date != nil:
 			to := strings.TrimSpace(*c.Date)
-			changes(becomes(a.Name, to), has.Date, to != has.Date, has.Date != "")
+			changes(becomes(label(a), to), has.Date, to != has.Date, has.Date != "")
 		case c.Amount != nil:
 			to := api.AmountValue{Figure: strings.TrimSpace(c.Amount.Figure), Currency: strings.TrimSpace(c.Amount.Currency)}
-			changes(becomes(a.Name, strings.TrimSpace(to.Figure+" "+to.Currency)), has.Amount,
+			changes(becomes(label(a), strings.TrimSpace(to.Figure+" "+to.Currency)), has.Amount,
 				has.Amount == nil || *has.Amount != to, has.Amount != nil)
 		case c.ID != nil || c.IDs != nil:
 			ids := c.IDs
@@ -510,19 +534,19 @@ func (t *tools) editing(ctx context.Context, set attributes.Set, in editIn) (m m
 			// An ID the account has is added to it, which takes nothing away.
 			same := has.Account != nil && slices.ContainsFunc(ids, func(id string) bool { return idmatch.Norm(id) == idmatch.Norm(has.Account.ID) })
 			differs := !same || len(ids) > 1
-			changes(becomes(a.Name, strings.Join(ids, ", ")), has.Account, differs, has.Account != nil && !same)
+			changes(becomes(label(a), strings.Join(ids, ", ")), has.Account, differs, has.Account != nil && !same)
 		case c.Ref != nil:
 			to, name, err := t.picked(ctx, a, *c.Ref)
 			if err != nil {
 				return m, err
 			}
-			detail := becomes(a.Name, name)
+			detail := becomes(label(a), name)
 			if name != "" {
 				called, err := t.called(ctx, a, to, name)
 				if err != nil {
 					return m, err
 				}
-				detail = a.Name + " to " + called
+				detail = label(a) + " to " + called
 			}
 			var was int64
 			if len(has.Refs) > 0 {
@@ -597,7 +621,7 @@ func (t *tools) losing(ctx context.Context, set attributes.Set, in bulkIn) (m mo
 	}
 	removes := strings.HasPrefix(in.Op, "remove_")
 	one, _ := plain(a)
-	of := cmp.Or(one, a.Name)
+	of := cmp.Or(one, label(a))
 	// Links are one row for each value on a document, so none means nothing to lose.
 	has := "EXISTS (SELECT 1 FROM " + a.Source().Links + " j WHERE j.document_id = d.id AND j.value_id "
 	also := has + "<> ?)"
@@ -606,7 +630,7 @@ func (t *tools) losing(ctx context.Context, set attributes.Set, in bulkIn) (m mo
 		m.lose = [2]string{"take the " + one + " " + called + " off "}
 		also = has + "= ?)"
 	case removes:
-		m.lose = [2]string{"take " + called + " off the " + a.Name + " of "}
+		m.lose = [2]string{"take " + called + " off the " + label(a) + " of "}
 		also = has + "= ?)"
 	case name == "":
 		m.lose = [2]string{"clear the " + of + " of "}

@@ -266,7 +266,7 @@ func TestClearingAnotherAttributeOfManyDocumentsIsAskedAboutAndUndoneInItsWords(
 	if _, isErr := call(t, cs, "bulk_edit", args); !isErr || held() != len(ids) {
 		t.Fatal("cleared after a no")
 	}
-	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "clear the Club of 11 documents") {
+	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "clear the ‘Club’ of 11 documents") {
 		t.Fatalf("asked %q", who.asked)
 	}
 	who.action = "accept"
@@ -285,7 +285,7 @@ func TestClearingAnotherAttributeOfManyDocumentsIsAskedAboutAndUndoneInItsWords(
 		t.Fatal(err)
 	}
 	ok[documentOut](t, cs, "undo", m{"history_id": entry})
-	if last := who.asked[len(who.asked)-1]; !strings.Contains(last, "its Club goes back to ‘Chess’") {
+	if last := who.asked[len(who.asked)-1]; !strings.Contains(last, "its ‘Club’ goes back to ‘Chess’") {
 		t.Errorf("asked %q", last)
 	}
 }

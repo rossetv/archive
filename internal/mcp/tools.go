@@ -54,7 +54,7 @@ const (
 )
 
 // capsText tells Claude the caps before it meets one.
-const capsText = "In an hour you may make 60 list changes (attribute changes and undos included),move 200 documents to the Trash, move or restore 200 and have 300 read or classified again. At a cap, tell the person: the Archive app has none. "
+const capsText = "In an hour you may make 60 list changes (attribute changes and undos included), move 200 documents to the Trash, move or restore 200 and have 300 read or classified again. At a cap, tell the person: the Archive app has none. "
 
 // instructions are what a Claude that has never seen Archive works from.
 const instructions = "Archive is a household document archive: letters, bills, payslips and the like, each with a title, date and collection, kept in collections, and whatever else the household records about it: attributes such as sender, type, people, tags, note, account or amount. A document may name several people. You see only what the signed-in person may see. " +
@@ -62,7 +62,7 @@ const instructions = "Archive is a household document archive: letters, bills, p
 	"To find documents, use search_documents for words or a description, and list_documents to browse. Filters take ids, so get them from list_filter_values first and then filter: for \"the payslips of 2025\", look up the id of the type, then list or search with type_ids and years [2025]. Other attributes are filtered with attributes. " +
 	"Read a document with get_documents, or look at a page with get_page_image. Each document's url opens it in Archive; give it to the person. " +
 	"create_attribute, edit_attribute, merge_attributes and delete_attribute change the attributes themselves, for administrators: the person is asked every time, and in an app that cannot ask them it is done in Archive's Settings. None of them fills anything in on documents already filed. " +
-	"Change documents with edit_document, or bulk_edit for many.Changes answer with a batch: to undo one, pass it to undo, or read the history (get_documents with include_history) and pass a history_id. " +
+	"Change documents with edit_document, or bulk_edit for many. Changes answer with a batch: to undo one, pass it to undo, or read the history (get_documents with include_history) and pass a history_id. " +
 	"The person may be asked to confirm a merge, a delete, a rename that merges, undoing a change you did not make for them, and changing many documents: trashing them, moving or restoring them where other people read, or clearing or replacing their details. " +
 	"Put changes of one kind in one call: bulk_edit takes many documents, merge_values and delete_value several values. Calls sent side by side each ask the person. If they say no, nothing changes: do not try again unless they tell you to. " +
 	capsText +
@@ -174,15 +174,10 @@ func toolError(tool string, err error) *sdk.CallToolResult {
 func errorText(tool string, err error) string {
 	var bad badInput
 	var deleted *taxonomy.DeletedError
-	var takenID *taxonomy.IDTakenError
 	var msg string
 	switch {
 	case errors.As(err, &deleted):
 		msg = deleted.Text()
-	case errors.As(err, &takenID):
-		msg = takenID.Text()
-	case errors.Is(err, taxonomy.ErrLastID):
-		msg = taxonomy.LastIDText
 	case errors.Is(err, store.ErrNotFound):
 		msg = "not found"
 	case errors.Is(err, store.ErrForbidden), errors.Is(err, taxonomy.ErrForbidden):
@@ -1429,6 +1424,41 @@ func (t *tools) restore(ctx context.Context, in idIn) (any, error) {
 	return okOut{true}, nil
 }
 
+// account is the account with the id as this person knows it, and whether they
+// may know it at all.
+func (t *tools) account(ctx context.Context, a attributes.Attribute, id int64) (store.Account, bool, error) {
+	all, err := t.Store.Accounts(ctx, t.p, a)
+	i := slices.IndexFunc(all, func(x store.Account) bool { return x.ID == id })
+	if i < 0 {
+		return store.Account{}, false, err
+	}
+	return all[i], true, err
+}
+
+func written(x store.Account) string {
+	var first string
+	if len(x.IDs) > 0 {
+		first = x.IDs[0]
+	}
+	return x.Written(first)
+}
+
+// knownAccounts answers an account the person may not know as one that is not
+// there, before anything of it is read or changed.
+func (t *tools) knownAccounts(ctx context.Context, a attributes.Attribute, ids ...int64) error {
+	if a.Kind != attributes.ID || !t.p.Admin() {
+		return nil // the change itself refuses who may not make it
+	}
+	for _, id := range ids {
+		if _, ok, err := t.account(ctx, a, id); err != nil {
+			return err
+		} else if !ok {
+			return store.ErrNotFound
+		}
+	}
+	return nil
+}
+
 // valueName reads a value's name, empty when there is none. An account's is how
 // this person knows it, as the one it is kept under may be printed only on
 // documents they cannot see.
@@ -1436,14 +1466,10 @@ func (t *tools) valueName(ctx context.Context, a attributes.Attribute, id int64)
 	var name string
 	var err error
 	if a.Kind == attributes.ID {
-		var all []store.Account
-		all, err = t.Store.Accounts(ctx, t.p, a)
-		if i := slices.IndexFunc(all, func(x store.Account) bool { return x.ID == id }); i >= 0 {
-			var first string
-			if len(all[i].IDs) > 0 {
-				first = all[i].IDs[0]
-			}
-			name = all[i].Written(first)
+		var x store.Account
+		var ok bool
+		if x, ok, err = t.account(ctx, a, id); ok {
+			name = written(x)
 		}
 	} else {
 		err = t.DB.R.QueryRowContext(ctx, "SELECT name FROM "+a.Source().Values+" WHERE id = ?", id).Scan(&name) //nolint:gosec // table names are fixed
@@ -1542,6 +1568,9 @@ func (t *tools) renameValue(ctx context.Context, in renameIn) (any, error) {
 	t.g.mu.Lock()
 	defer t.g.mu.Unlock()
 	if err := t.listsCapped(ctx, 1); err != nil {
+		return nil, err
+	}
+	if err := t.knownAccounts(ctx, a, in.ID); err != nil {
 		return nil, err
 	}
 	if canAsk(ctx) {

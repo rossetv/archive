@@ -242,7 +242,7 @@ func (t *tools) comesBack(ctx context.Context, entries []undone, one bool) (stri
 				break
 			}
 			if !one {
-				fields = append(fields, set.Word(h.field))
+				fields = append(fields, noun(set, h.field))
 				break
 			}
 			a, _ := set.ByKey(attributes.KeyOfHistoryField(h.field))
@@ -259,7 +259,7 @@ func (t *tools) comesBack(ctx context.Context, entries []undone, one bool) (stri
 				return "", err
 			}
 			// The first four go by a plain word, in the plural where they hold several.
-			word := set.Word(h.field)
+			word := noun(set, h.field)
 			if was != "" {
 				parts = append(parts, "its "+word+pick(list, " go", " goes")+" back to "+was)
 			} else {
@@ -307,6 +307,11 @@ func (t *tools) oldWords(ctx context.Context, a attributes.Attribute, old sql.Nu
 	var names []string
 	for _, v := range list {
 		if v.Name == "" {
+			continue
+		}
+		// An account's entry holds the document's own ID, not its name.
+		if a.Kind == attributes.ID {
+			names = append(names, shown(v.Name))
 			continue
 		}
 		called, err := t.called(ctx, a, v.ID, v.Name)

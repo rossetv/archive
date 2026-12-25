@@ -57,13 +57,16 @@ func (t *tools) mayChange(ctx context.Context) error {
 func (t *tools) agreed(ctx context.Context, tool string, args, what any, words string) (*sdk.CallToolResult, error) {
 	t.g.mu.Lock()
 	defer t.g.mu.Unlock()
-	return t.consent(ctx, tool, args, what, words+undoable)
+	// The words too: a yes is to what was read, not to what has changed since.
+	return t.consent(ctx, tool, args, []any{what, words}, words+undoable)
 }
 
-// ruleLine is a rule as it is shown and kept: one line, holding nothing the
-// person cannot see.
+// oneLine is text as it is shown and kept: one line, holding nothing the person
+// cannot see.
+func oneLine(s string) string { return cleantext.Line(cleantext.Blanks(s), math.MaxInt) }
+
 func ruleLine(rule string) (string, error) {
-	rule = cleantext.Line(rule, math.MaxInt)
+	rule = oneLine(rule)
 	switch {
 	case rule == "":
 		return "", badInput("Say what goes in it: write a rule.")
@@ -73,7 +76,25 @@ func ruleLine(rule string) (string, error) {
 	return rule, nil
 }
 
-func wholeRule(rule string) string { return "‘" + cleantext.PlainQuotes(rule) + "’" }
+func wholeRule(rule string) string { return "‘" + cleantext.PlainQuotes(oneLine(rule)) + "’" }
+
+// label is how a question about documents names an attribute: bare while a
+// ready-made one has its own name, else quoted, as a person chose the words.
+func label(a attributes.Attribute) string {
+	if slices.ContainsFunc(attributes.Ready(), func(r attributes.Attribute) bool { return r.Builtin == a.Builtin && r.Name == a.Name }) {
+		return a.Name
+	}
+	return shown(a.Name)
+}
+
+// noun is label for a history field, with the plain word of the first few.
+func noun(set attributes.Set, field string) string {
+	word := set.Word(field)
+	if a, ok := set.ByKey(attributes.KeyOfHistoryField(field)); ok && word == a.Name {
+		return label(a)
+	}
+	return word
+}
 
 type changedAttribute struct {
 	Attribute attributeOut `json:"attribute"`
@@ -113,13 +134,21 @@ func (t *tools) createAttribute(ctx context.Context, in createAttributeIn) (any,
 	if err != nil {
 		return nil, err
 	}
-	n := attrchange.New{Name: cleantext.Line(in.Name, math.MaxInt), Kind: attributes.Kind(in.Kind), Rule: rule}
+	n := attrchange.New{Name: oneLine(in.Name), Kind: attributes.Kind(in.Kind), Rule: rule}
 	if n.Name == "" || utf8.RuneCountInString(n.Name) > limits.AttributeNameRunes {
 		return nil, badInput(fmt.Sprintf("Give it a name of at most %d characters.", limits.AttributeNameRunes))
 	}
 	what, ok := kindWords[n.Kind]
 	if !ok {
 		return nil, badInput("kind must be one, several, id, text, date or amount")
+	}
+	set, err := t.attrs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	on := true
+	if err := attrchange.Check(set, attributes.Attribute{}, attrchange.Patch{Name: &n.Name, On: &on}); err != nil {
+		return nil, err
 	}
 	words := fmt.Sprintf("Claude wants to add the attribute %s. It holds %s, which cannot be changed later. Its rule, in full: %s. "+
 		"The AI follows it on every document filed from now on, in every collection.", shown(n.Name), what, wholeRule(rule))
@@ -174,8 +203,46 @@ func differs(a attributes.Attribute, p attrchange.Patch) attrchange.Patch {
 	return p
 }
 
-// patchWords says what a patch does to an attribute, one clause a member.
-func (t *tools) patchWords(ctx context.Context, p attrchange.Patch) ([]string, error) {
+// places says which collections these are, naming only those the person sees.
+func (t *tools) places(ctx context.Context, ids []int64) (string, error) {
+	var names []string
+	var others bool
+	for _, id := range ids {
+		name, err := t.collectionName(ctx, id)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+		case err != nil:
+			return "", err
+		case query.SeesCollection(t.p, id):
+			names = append(names, shown(name))
+		default:
+			others = true
+		}
+	}
+	if others {
+		names = append(names, "another collection")
+	}
+	return cmp.Or(every(names), "no collection"), nil
+}
+
+// onRows is the attribute other than id that shows on the Library's rows.
+func onRows(set attributes.Set, id int64) (attributes.Attribute, bool) {
+	i := slices.IndexFunc(set, func(o attributes.Attribute) bool { return o.OnRows && o.DeletedAt == 0 && o.ID != id })
+	if i < 0 {
+		return attributes.Attribute{}, false
+	}
+	return set[i], true
+}
+
+// full reports whether no further attribute can be on.
+func full(set attributes.Set) bool {
+	on := true
+	return attrchange.Check(set, attributes.Attribute{}, attrchange.Patch{On: &on}) != nil
+}
+
+// patchWords says what a patch does to a, one clause a member. An undo gives
+// way where an edit is refused or takes a place from another.
+func (t *tools) patchWords(ctx context.Context, set attributes.Set, a attributes.Attribute, p attrchange.Patch, undo bool) ([]string, error) {
 	var out []string
 	if p.Name != nil {
 		out = append(out, "call it "+shown(*p.Name))
@@ -183,36 +250,77 @@ func (t *tools) patchWords(ctx context.Context, p attrchange.Patch) ([]string, e
 	if p.Rule != nil {
 		out = append(out, "change its rule, which in full becomes "+wholeRule(*p.Rule)+", followed on documents filed from now on")
 	}
-	flag := func(v *bool, yes, no string) {
-		if v != nil {
-			out = append(out, pick(*v, yes, no))
+	if p.On != nil {
+		switch {
+		case !*p.On:
+			out = append(out, "turn it off, which hides what it holds until it is on again")
+		case undo && full(set):
+			out = append(out, "leave it off, as twelve are on already")
+		case p.Rule != nil:
+			out = append(out, "turn it on")
+		default:
+			out = append(out, "turn it on, so that the AI follows its rule again, which in full is "+wholeRule(a.Rule))
 		}
 	}
-	flag(p.On, "turn it on", "turn it off, which hides what it holds until it is on again")
-	flag(p.Ask, "have an unsure AI ask in Review", "have an unsure AI leave it empty rather than ask")
-	flag(p.OnRows, "show it on each row of the Library", "take it off the Library's rows")
-	flag(p.Everywhere, "use it in every collection", "use it only in chosen collections")
-	if p.Collections != nil && (p.Everywhere == nil || !*p.Everywhere) {
-		var names []string
-		for _, id := range *p.Collections {
-			// An undo may speak of one this person cannot see.
-			if !query.SeesCollection(t.p, id) {
-				continue
+	if p.Ask != nil {
+		out = append(out, pick(*p.Ask, "have an unsure AI ask in Review", "have an unsure AI leave it empty rather than ask"))
+	}
+	if p.OnRows != nil {
+		other, taken := onRows(set, a.ID)
+		switch {
+		case *p.OnRows && !taken:
+			out = append(out, "show it on each row of the Library")
+		case *p.OnRows && undo:
+			out = append(out, "leave the Library's rows to "+label(other))
+		case *p.OnRows:
+			out = append(out, "show it on each row of the Library, in place of "+label(other))
+		default:
+			words := "take it off the Library's rows"
+			i := slices.IndexFunc(set, func(o attributes.Attribute) bool { return o.ID == p.RowsFrom && o.DeletedAt == 0 })
+			if undo && !taken && i >= 0 {
+				words += ", and show " + label(set[i]) + " there again"
 			}
-			name, err := t.collectionName(ctx, id)
-			if errors.Is(err, sql.ErrNoRows) {
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			names = append(names, shown(name))
+			out = append(out, words)
 		}
-		if len(names) > 0 {
-			out = append(out, "choose the collections "+every(names))
+	}
+	if p.Everywhere == nil && p.Collections == nil {
+		return out, nil
+	}
+	everywhere, collections := a.Everywhere, a.Collections
+	if p.Everywhere != nil {
+		everywhere = *p.Everywhere
+	}
+	if p.Collections != nil {
+		collections = *p.Collections
+	}
+	switch {
+	case !everywhere:
+		places, err := t.places(ctx, collections)
+		if err != nil {
+			return nil, err
 		}
+		out = append(out, "use it only in "+places)
+	case p.Everywhere != nil:
+		out = append(out, "use it in every collection")
+	default:
+		out = append(out, "put back which collections it would keep to if it were limited")
 	}
 	return out, nil
+}
+
+// followed says what bringing back a deleted attribute has the AI do again.
+func (t *tools) followed(ctx context.Context, set attributes.Set, a attributes.Attribute) (string, error) {
+	if !a.Enabled || full(set) {
+		return "; it comes back turned off, with its rule, in full: " + wholeRule(a.Rule), nil
+	}
+	where := "every collection"
+	if !a.Everywhere {
+		var err error
+		if where, err = t.places(ctx, a.Collections); err != nil {
+			return "", err
+		}
+	}
+	return "; the AI follows its rule again on documents filed from now on in " + where + ", in full: " + wholeRule(a.Rule), nil
 }
 
 func (t *tools) editAttribute(ctx context.Context, in editAttributeIn) (any, error) {
@@ -229,7 +337,7 @@ func (t *tools) editAttribute(ctx context.Context, in editAttributeIn) (any, err
 	}
 	patch := attrchange.Patch{On: in.On, Ask: in.Ask, OnRows: in.OnRows, Everywhere: in.Everywhere}
 	if in.Name != nil {
-		name := cleantext.Line(*in.Name, math.MaxInt)
+		name := oneLine(*in.Name)
 		if name == "" || utf8.RuneCountInString(name) > limits.AttributeNameRunes {
 			return nil, badInput(fmt.Sprintf("Give it a name of at most %d characters.", limits.AttributeNameRunes))
 		}
@@ -249,10 +357,27 @@ func (t *tools) editAttribute(ctx context.Context, in editAttributeIn) (any, err
 				return nil, err
 			}
 		}
-		patch.Collections = &ids
 		if patch.Everywhere == nil && len(ids) > 0 {
 			everywhere := false
 			patch.Everywhere = &everywhere
+		}
+		ids = attrchange.Collections(t.p, a, ids)
+		patch.Collections = &ids
+	}
+	if patch.Everywhere != nil || patch.Collections != nil {
+		everywhere, collections := a.Everywhere, a.Collections
+		if patch.Everywhere != nil {
+			everywhere = *patch.Everywhere
+		}
+		if patch.Collections != nil {
+			collections = *patch.Collections
+		}
+		switch {
+		case everywhere:
+			// A choice of collections changes nothing while it applies in all.
+			patch.Collections = nil
+		case len(collections) == 0:
+			return nil, badInput("Choose at least one collection, or choose all of them.")
 		}
 	}
 	patch = differs(a, patch)
@@ -263,11 +388,18 @@ func (t *tools) editAttribute(ctx context.Context, in editAttributeIn) (any, err
 		}
 		return t.changed(got, "nothing changed"), nil
 	}
-	clauses, err := t.patchWords(ctx, patch)
+	if err := attrchange.Check(set, a, patch); err != nil {
+		return nil, err
+	}
+	clauses, err := t.patchWords(ctx, set, a, patch, false)
 	if err != nil {
 		return nil, err
 	}
 	words := "Claude wants to change the attribute " + shown(a.Name) + ": " + strings.Join(clauses, "; ") + "."
+	// Where the clauses leave the place unsaid, a change still reaches unseen ones.
+	if patch.Everywhere == nil && patch.Collections == nil && !a.Everywhere && len(attrchange.Collections(t.p, a, nil)) > 0 {
+		words += " It also applies in another collection."
+	}
 	if res, err := t.agreed(ctx, "edit_attribute", in, []any{a.Key, a.Name, patch}, words); res != nil || err != nil {
 		return res, err
 	}
@@ -330,7 +462,7 @@ func (t *tools) mergeAttributes(ctx context.Context, in mergeAttributesIn) (any,
 	if err != nil {
 		return nil, err
 	}
-	words := fmt.Sprintf("Claude wants to merge the attribute %s into %s: %s %s %s filled in.%s What it holds moves to %s, and %s is deleted. Its rule is not kept.",
+	words := fmt.Sprintf("Claude wants to merge the attribute %s into %s: %s %s %s filled in.%s What it holds, in the Trash too, moves to %s, and %s is deleted. Its rule is not kept.",
 		shown(from.Name), shown(into.Name), counted(m.Documents), pick(m.Documents == 1, "has", "have"), shown(from.Name),
 		kept(from, into, m), shown(into.Name), shown(from.Name))
 	if lost.NamesAccounts {
@@ -351,10 +483,12 @@ type deleteAttributeIn struct {
 	Attribute string `json:"attribute" jsonschema:"the attribute's key or name, from list_attributes"`
 }
 
-// lost says what the documents lose with an attribute.
-func lost(a attributes.Attribute, im attrchange.Impact) string {
+// lost says what the documents lose with an attribute. Who may not see the Trash
+// is told the same whatever it holds.
+func lost(a attributes.Attribute, im attrchange.Impact, seesTrash bool) string {
 	var out string
-	if im.Documents > 0 || im.InTrash > 0 {
+	switch {
+	case im.Documents > 0 || im.InTrash > 0:
 		out = fmt.Sprintf(" %s %s what it holds", counted(im.Documents), pick(im.Documents == 1, "loses", "lose"))
 		if im.InTrash > 0 {
 			out += fmt.Sprintf(", and %d more in the Trash", im.InTrash)
@@ -369,8 +503,13 @@ func lost(a attributes.Attribute, im attrchange.Impact) string {
 			}
 			out += " (" + every(titles) + ")"
 		}
+		if !seesTrash {
+			out += ", and any in the Trash " + pick(im.Documents == 1, "does", "do") + " too"
+		}
 		out += "."
-	} else {
+	case !seesTrash:
+		out = " No document outside the Trash loses anything, and any in the Trash loses what it holds."
+	default:
 		out = " No document loses anything."
 	}
 	if n := im.Values; n > 0 {
@@ -404,7 +543,7 @@ func (t *tools) deleteAttribute(ctx context.Context, in deleteAttributeIn) (any,
 	if !errors.As(err, &impact) {
 		return nil, cmp.Or(err, errors.New("the delete did not say what it takes"))
 	}
-	words := "Claude wants to delete the attribute " + shown(impact.Name) + "." + lost(a, impact.Impact) +
+	words := "Claude wants to delete the attribute " + shown(impact.Name) + "." + lost(a, impact.Impact, attrchange.SeesTrash(t.p)) +
 		" Turning it off instead keeps what it holds."
 	if res, err := t.agreed(ctx, "delete_attribute", in, []any{impact.Key, impact.Name, impact.Impact}, words); res != nil || err != nil {
 		return res, err
@@ -490,26 +629,36 @@ func (t *tools) undoAttribute(ctx context.Context, in undoIn) (any, error) {
 			if impact, err = t.Attributes.Impact(ctx, t.p, c.Key); err != nil {
 				return nil, err
 			}
-			loss = lost(a, impact)
+			loss = lost(a, impact, attrchange.SeesTrash(t.p))
 		}
 	case "edit":
-		clauses, err := t.patchWords(ctx, c.Old)
+		clauses, err := t.patchWords(ctx, set, a, c.Old, true)
 		if err != nil {
 			return nil, err
 		}
 		what = "the change to " + shown(a.Name) + ", which would " + strings.Join(clauses, "; ")
-	case "delete":
+	case "delete", "merge":
 		what = "the deleting of " + shown(c.Name) + ", which brings it back with what it held"
-	case "merge":
-		what = fmt.Sprintf("the merge of %s into %s, which brings %s back and takes off %s what the merge put there",
-			shown(c.Name), shown(c.Into), shown(c.Name), shown(c.Into))
+		if c.Action == "merge" {
+			what = fmt.Sprintf("the merge of %s into %s, which brings %s back and takes off %s what the merge put there",
+				shown(c.Name), shown(c.Into), shown(c.Name), shown(c.Into))
+		}
+		rule, err := t.followed(ctx, set, a)
+		if err != nil {
+			return nil, err
+		}
+		what += rule
+		if _, taken := onRows(set, a.ID); c.Old.OnRows != nil && !taken {
+			what += "; it shows on each row of the Library again"
+		}
 	}
 	words := fmt.Sprintf("Claude wants to undo a change %s made: %s.%s", t.madeBy(c.UserID, c.ViaClaude, c.Who), what, loss)
-	if res, err := t.consent(ctx, "undo", in, []any{c.Batch, what, impact}, words); res != nil || err != nil {
+	if res, err := t.consent(ctx, "undo", in, []any{c.Batch, words, impact}, words); res != nil || err != nil {
 		return res, err
 	}
-	// Only a loss the person has read is confirmed.
-	_, err = t.Attributes.Undo(ctx, t.p, c.Batch, impact.Documents+impact.InTrash > 0)
+	// Only a loss the person has read is confirmed, the Trash's unseen included.
+	confirm := loss != "" && (impact.Documents+impact.InTrash > 0 || !attrchange.SeesTrash(t.p))
+	_, err = t.Attributes.Undo(ctx, t.p, c.Batch, confirm)
 	var unseen *attrchange.ImpactError
 	if errors.As(err, &unseen) {
 		return nil, badInput("Documents you were not told of hold values of “" + unseen.Name + "”, so nothing was changed. " + inSettings)

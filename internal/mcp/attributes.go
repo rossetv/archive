@@ -234,10 +234,12 @@ type attributeOut struct {
 	On          bool    `json:"on"`
 	Everywhere  bool    `json:"everywhere"`
 	Collections []int64 `json:"collection_ids,omitempty"`
-	Ask         bool    `json:"ask"`
-	OnRows      bool    `json:"on_rows"`
-	Rule        string  `json:"rule,omitempty"`
-	Documents   *int    `json:"documents,omitempty"`
+	// Also stands for the collections of it that the person cannot see.
+	Also      string `json:"also_in,omitempty"`
+	Ask       bool   `json:"ask"`
+	OnRows    bool   `json:"on_rows"`
+	Rule      string `json:"rule,omitempty"`
+	Documents *int   `json:"documents,omitempty"`
 }
 
 func (t *tools) attributeOut(a attributes.Attribute) attributeOut {
@@ -247,6 +249,8 @@ func (t *tools) attributeOut(a attributes.Attribute) attributeOut {
 		for _, c := range a.Collections {
 			if query.SeesCollection(t.p, c) {
 				out.Collections = append(out.Collections, c)
+			} else {
+				out.Also = "another collection"
 			}
 		}
 	}

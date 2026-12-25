@@ -38,6 +38,13 @@ func (t *tools) removeValues(ctx context.Context, action string, a attributes.At
 	if err := t.listsCapped(ctx, len(ids)); err != nil {
 		return nil, err
 	}
+	named := ids
+	if into != 0 {
+		named = append(slices.Clone(ids), into)
+	}
+	if err := t.knownAccounts(ctx, a, named...); err != nil {
+		return nil, err
+	}
 	// Read for all before any is changed, so that a call naming a wrong one changes nothing.
 	var all []taxonomy.Preview
 	for _, id := range ids {

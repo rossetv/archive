@@ -191,6 +191,15 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	if i < 0 {
 		return 0, invalid("this entry cannot be undone")
 	}
+	// History hides the entry of an attribute that is off, so the refusal would
+	// be the one thing to name it.
+	if a, ok := log.attrs.ByKey(attributes.KeyOfHistoryField(field)); ok && !a.On() {
+		if heard, err := e.hears(a); err != nil {
+			return 0, err
+		} else if !heard {
+			return 0, ErrNotFound
+		}
+	}
 	if err := log.refuse(e.p, log.entries[i]); err != nil {
 		return 0, err
 	}

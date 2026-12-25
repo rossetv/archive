@@ -121,6 +121,7 @@ type editor struct {
 	// recorded is set once an undo wrote an entry of its own.
 	recorded bool
 	set      attributes.Set // loaded by attrs on first use
+	heard    map[int64]bool // filled by hears
 }
 
 func (s *Store) newEditor(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) *editor {

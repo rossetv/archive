@@ -19,7 +19,9 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attributes"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cleantext"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/idmatch"
 	"github.com/rossetv/archive/internal/money"
 )
@@ -119,18 +121,74 @@ func named(r api.PatchRequest) []string {
 	return keys
 }
 
-// usableKeys refuses the whole request when one of the keys cannot be written.
-func (e *editor) usableKeys(keys []string) error {
+// Hears reports whether p is told of a: with Settings always, else when a
+// applies in a collection p sees or has a value on a document p sees.
+func Hears(ctx context.Context, q db.Queryer, p authz.Principal, a attributes.Attribute) (bool, error) {
+	sees := func(c int64) bool { return p.AllCollections || slices.Contains(p.Collections, c) }
+	if p.Admin() || a.Everywhere && (p.AllCollections || len(p.Collections) > 0) || slices.ContainsFunc(a.Collections, sees) {
+		return true, nil
+	}
+	vis, args := authz.Visible(p, "d", authz.Live)
+	var heard bool
+	err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM documents d WHERE "+vis+ //nolint:gosec // conditions are fixed text
+		" AND d.id IN ("+carriers(a)+"))", args...).Scan(&heard)
+	return heard, err
+}
+
+// carriers selects the id of every document that holds a value of a.
+func carriers(a attributes.Attribute) string {
+	if links := a.Source().Links; links != "" {
+		return "SELECT document_id FROM " + links
+	}
+	if a.Builtin == "note" {
+		return "SELECT id FROM documents WHERE note <> ''"
+	}
+	return fmt.Sprintf("SELECT document_id FROM document_details WHERE attribute_id = %d", a.ID)
+}
+
+// hears is Hears of the editor's principal for a write. One that applies
+// everywhere is no secret, and the rest are asked once, not for each document.
+func (e *editor) hears(a attributes.Attribute) (bool, error) {
+	if a.Everywhere {
+		return true, nil
+	}
+	if heard, ok := e.heard[a.ID]; ok {
+		return heard, nil
+	}
+	heard, err := Hears(e.ctx, e.tx, e.p, a)
+	if err != nil {
+		return false, err
+	}
+	if e.heard == nil {
+		e.heard = map[int64]bool{}
+	}
+	e.heard[a.ID] = heard
+	return heard, nil
+}
+
+// usableKey is the attribute of a key that may be written. One the principal
+// does not hear of is answered like a key that does not exist.
+func (e *editor) usableKey(key string) (attributes.Attribute, error) {
 	set, err := e.attrs()
 	if err != nil {
-		return err
+		return attributes.Attribute{}, err
 	}
-	for _, key := range keys {
-		a, ok := set.ByKey(key)
-		if !ok {
-			return invalid("unknown attribute")
+	a, ok := set.ByKey(key)
+	if ok {
+		if ok, err = e.hears(a); err != nil {
+			return a, err
 		}
-		if err := usable(a); err != nil {
+	}
+	if !ok {
+		return a, invalid("unknown attribute")
+	}
+	return a, usable(a)
+}
+
+// usableKeys refuses the whole request when one of the keys cannot be written.
+func (e *editor) usableKeys(keys []string) error {
+	for _, key := range keys {
+		if _, err := e.usableKey(key); err != nil {
 			return err
 		}
 	}

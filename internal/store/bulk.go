@@ -87,15 +87,8 @@ func (e *editor) idOf(a attributes.Attribute, ref api.SetRef) (int64, error) {
 // patchValue is patchFor of the ops that name their attribute.
 func (e *editor) patchValue(req api.BulkRequest) (api.PatchRequest, error) {
 	var r api.PatchRequest
-	set, err := e.attrs()
+	a, err := e.usableKey(req.Attribute)
 	if err != nil {
-		return r, err
-	}
-	a, ok := set.ByKey(req.Attribute)
-	if !ok {
-		return r, invalid("unknown attribute")
-	}
-	if err := usable(a); err != nil {
 		return r, err
 	}
 	// What can be done to several documents is what can be done with today's
@@ -286,10 +279,15 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 			if err != nil {
 				return err
 			}
-			if ok {
-				if err := usable(a); err != nil {
-					return err
-				}
+			if !ok || a.On() {
+				continue
+			}
+			// The entry of one p does not hear of is left to undoRow, which
+			// finds nothing there.
+			if heard, err := e.hears(a); err != nil {
+				return err
+			} else if heard {
+				return usable(a)
 			}
 		}
 		record, err := e.records(open)

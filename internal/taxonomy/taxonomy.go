@@ -173,10 +173,10 @@ func (s *Service) namedValues(ctx context.Context, p authz.Principal, k kindInfo
 	if err != nil || len(also) == 0 {
 		return out, err
 	}
-	// An other name may be one that only a hidden document went by.
-	if !seesEverything(p) {
-		scope, args := hiddenScope(p, "d")
-		rows, err := s.DB.R.QueryContext(ctx, "SELECT DISTINCT vid FROM ("+usage(k, scope)+")", args...) //nolint:gosec // table names come from fixed text
+	// An other name may be one that only an unseen document went by.
+	if !seesEverything(p) || !SeesTrash(p) {
+		seen, args := seenScope(p, "d")
+		rows, err := s.DB.R.QueryContext(ctx, "SELECT DISTINCT vid FROM ("+usage(k, "NOT ("+seen+")")+")", args...) //nolint:gosec // table names come from fixed text
 		if err != nil {
 			return nil, err
 		}

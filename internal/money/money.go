@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // ErrUnreadable is returned for any figure or currency that cannot be read
@@ -55,9 +56,11 @@ var (
 	spellings = strings.NewReplacer("\u00a0", " ", "\u202f", " ", "\u2009", " ", "\u2019", "'")
 )
 
-// Parse reads an amount. The figure may carry a minus, and a currency sign or
-// code before or after it; currency is a sign or code given apart from the
-// figure, or empty. The code returned is empty when neither names one.
+// Parse reads an amount. The figure may carry a currency sign or code before or
+// after it, a dash after the mark in place of its decimals ("120.-"), and, for a
+// negative amount, a minus before or after it or brackets around it; currency is
+// a sign or code given apart from the figure, or empty. The code returned is
+// empty when neither names one.
 func Parse(figure, currency string) (thousandths int64, code string, err error) {
 	s := strings.TrimSpace(spellings.Replace(figure))
 	var found []string
@@ -71,12 +74,15 @@ func Parse(figure, currency string) (thousandths int64, code string, err error) 
 		found = append(found, c)
 	}
 
-	// Signs, codes and one minus come off both ends until the number is left.
+	// Signs, codes and one mark of a negative come off until the number is left.
 	negative := false
 	for {
 		s = strings.TrimSpace(s)
 		if !negative {
 			if s, negative = cutMinus(s); negative {
+				continue
+			}
+			if s, negative = cutCredit(s); negative {
 				continue
 			}
 		}
@@ -91,7 +97,8 @@ func Parse(figure, currency string) (thousandths int64, code string, err error) 
 	if !ok {
 		return 0, "", ErrUnreadable
 	}
-	thousandths, ok = read(s, code)
+	s, closed := cutNoDecimals(s)
+	thousandths, ok = read(s, code, closed)
 	if !ok {
 		return 0, "", ErrUnreadable
 	}
@@ -108,6 +115,39 @@ func cutMinus(s string) (string, bool) {
 		}
 	}
 	return s, false
+}
+
+// cutCredit takes off the brackets or the closing minus of a negative amount.
+func cutCredit(s string) (string, bool) {
+	if inner, ok := strings.CutPrefix(s, "("); ok {
+		if inner, ok = strings.CutSuffix(inner, ")"); ok {
+			return inner, true
+		}
+	}
+	if _, closed := cutNoDecimals(s); closed != 0 {
+		return s, false
+	}
+	for _, minus := range []string{"-", "\u2212"} {
+		if rest, ok := strings.CutSuffix(s, minus); ok {
+			// A second dash leaves it unclear what either one means.
+			last, _ := utf8.DecodeLastRuneInString(strings.TrimSpace(rest))
+			if !strings.ContainsRune("-–—\u2212", last) {
+				return rest, true
+			}
+		}
+	}
+	return s, false
+}
+
+// cutNoDecimals takes off the dash that closes a round amount in place of its
+// decimals, and returns the mark before it, or zero where there is none.
+func cutNoDecimals(s string) (string, byte) {
+	for _, end := range []string{".-", ",-", ".–", ",–", ".—"} {
+		if rest, ok := strings.CutSuffix(s, end); ok {
+			return rest, end[0]
+		}
+	}
+	return s, 0
 }
 
 // cutCurrency takes one sign or code off either end.
@@ -158,12 +198,20 @@ func agree(found []string) (string, bool) {
 	return code, code == signs[sign] || strings.Contains(shared[sign], code)
 }
 
-// read turns digits and separators into thousandths.
-func read(s, code string) (int64, bool) {
+// read turns digits and separators into thousandths. closed is the decimal mark
+// already taken off the end of s, or zero.
+func read(s, code string, closed byte) (int64, bool) {
 	number, decimals := s, ""
 	grouped := []*regexp.Regexp{whole, spaceGrouped, aposGrouped, commaGrouped, dotGrouped}
 	comma, dot := strings.LastIndexByte(s, ','), strings.LastIndexByte(s, '.')
-	if last := max(comma, dot); last >= 0 {
+	if closed != 0 {
+		// The decimal mark is spent, so only the other one can group.
+		other := commaGrouped
+		if closed == ',' {
+			other = dotGrouped
+		}
+		grouped = []*regexp.Regexp{whole, spaceGrouped, aposGrouped, other}
+	} else if last := max(comma, dot); last >= 0 {
 		mark := s[last : last+1]
 		head, tail := s[:last], s[last+1:]
 		other := commaGrouped

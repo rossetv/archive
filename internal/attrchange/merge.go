@@ -608,9 +608,49 @@ func removeDetail(ctx context.Context, tx *sql.Tx, a attributes.Attribute, doc i
 	return n > 0, err
 }
 
+// unmark gives a document the mark it had before the merge under batch, unless
+// the mark has since become somebody's own.
+func unmark(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, batch string, doc int64, was bool) error {
+	if !was {
+		// The merge marked only what was marked on the merged attribute, so any
+		// other mark is from somebody confirming the value since.
+		merged, err := marked(ctx, tx, from, doc)
+		if err != nil || !merged {
+			return err
+		}
+	}
+	var edited bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ?1 AND field = ?2 AND undone_at IS NULL
+		AND id > (SELECT MAX(id) FROM history WHERE batch = ?3 AND document_id = ?1)
+		AND (user_id IS NOT NULL OR via_claude = 1) AND instr(COALESCE(old, ''), '"by_list":true') = 0)`,
+		doc, attributes.HistoryField(to.Key), batch).Scan(&edited)
+	if err != nil || edited {
+		return err
+	}
+	return setMark(ctx, tx, to, doc, was)
+}
+
+// mergedAway is the attribute the merge under batch copied from.
+func mergedAway(ctx context.Context, tx *sql.Tx, batch string) (attributes.Attribute, error) {
+	var key string
+	if err := tx.QueryRowContext(ctx, `SELECT a.key FROM attribute_changes c JOIN attributes a ON a.id = c.attribute_id WHERE c.batch = ?`, batch).Scan(&key); err != nil {
+		return attributes.Attribute{}, err
+	}
+	set, err := attributes.Load(ctx, tx)
+	if err != nil {
+		return attributes.Attribute{}, err
+	}
+	from, _ := set.ByKey(key)
+	return from, nil
+}
+
 // unmerge takes back what the merge under batch added to the kept attribute,
 // where it still stands.
 func unmerge(ctx context.Context, tx *sql.Tx, to attributes.Attribute, batch string) ([]int64, error) {
+	from, err := mergedAway(ctx, tx, batch)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT what, COALESCE(document_id, 0), COALESCE(value_id, 0), COALESCE(was, '{}') FROM attribute_moves WHERE batch = ?
 		ORDER BY CASE what WHEN 'value' THEN 0 WHEN 'detail' THEN 0 WHEN 'id' THEN 1 WHEN 'alias' THEN 1 ELSE 2 END`, batch)
 	if err != nil {
@@ -655,7 +695,7 @@ func unmerge(ctx context.Context, tx *sql.Tx, to attributes.Attribute, batch str
 		}
 		if err == nil && taken {
 			docs = append(docs, m.doc)
-			err = setMark(ctx, tx, to, m.doc, m.was.Mark)
+			err = unmark(ctx, tx, from, to, batch, m.doc, m.was.Mark)
 		}
 		if err != nil {
 			return nil, err

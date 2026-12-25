@@ -377,7 +377,7 @@ type pageSample struct {
 
 func filing(title, date, sender, kind string, people []string, note string, tags ...string) map[string]any {
 	return map[string]any{"title": title, "date": date, "sender": sender, "type": kind, "tags": append([]string{}, tags...), "people": append([]string{}, people...),
-		"note": note, "matched_collection_rules": []int64{}, "confidence": "high", "reason": ""}
+		"note": note, "matched_collection_rules": []int64{}, "confidence": "high", "reason": "", "doubts": []any{}}
 }
 
 // The last one added tops the library.

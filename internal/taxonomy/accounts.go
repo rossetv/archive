@@ -31,6 +31,50 @@ func (e *IDTakenError) Text() string {
 	return cmp.Or(e.Account, "Another one") + " already has this ID"
 }
 
+// IDInUseError refuses taking off an account an ID that a document on it prints.
+// Seen says that the caller sees such a document.
+type IDInUseError struct{ Seen bool }
+
+func (e *IDInUseError) Error() string { return "a document of the account prints this ID" }
+
+// Text is what a person is told.
+func (e *IDInUseError) Text() string {
+	if !e.Seen {
+		return "This ID can't be removed."
+	}
+	return "Documents with this ID are on this account, so move them to another account first."
+}
+
+// printedOn is an IDInUseError where a document on the account prints the ID.
+func printedOn(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, account int64, id string) error {
+	seen, args := seenScope(p, "d")
+	rows, err := tx.QueryContext(ctx, "SELECT j.printed, "+seen+` FROM document_values j JOIN documents d ON d.id = j.document_id
+		WHERE j.attribute_id = ? AND j.value_id = ?`, append(args, k.ID, account)...)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	var used *IDInUseError
+	for rows.Next() {
+		var printed string
+		var visible bool
+		if err := rows.Scan(&printed, &visible); err != nil {
+			return err
+		}
+		if idmatch.Norm(printed) != idmatch.Norm(id) {
+			continue
+		}
+		if used == nil {
+			used = &IDInUseError{}
+		}
+		used.Seen = used.Seen || visible
+	}
+	if err := rows.Err(); err != nil || used == nil {
+		return err
+	}
+	return used
+}
+
 // accounts are the accounts p knows of, by id; nil for a kind that has names.
 func (s *Service) accounts(ctx context.Context, p authz.Principal, k kindInfo) (map[int64]store.Account, error) {
 	if !k.account() {
@@ -163,7 +207,8 @@ func (s *Service) AddID(ctx context.Context, p authz.Principal, kind string, id 
 	return &IDTakenError{a.Written(firstID(a))}
 }
 
-// RemoveID takes an ID off an account. The last one is ErrLastID.
+// RemoveID takes an ID off an account. The last one is ErrLastID, and one that a
+// document on the account prints is an IDInUseError.
 func (s *Service) RemoveID(ctx context.Context, p authz.Principal, kind string, id int64, removed string) error {
 	return s.change(ctx, p, kind, id, kindInfo.account, func(tx *sql.Tx, k kindInfo) error {
 		owner, err := idOwner(ctx, tx, k, removed)
@@ -179,6 +224,9 @@ func (s *Service) RemoveID(ctx context.Context, p authz.Principal, kind string, 
 		}
 		if held < 2 {
 			return ErrLastID
+		}
+		if err := printedOn(ctx, tx, p, k, id, removed); err != nil {
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM attribute_ids WHERE attribute_id = ? AND norm = ?`, k.ID, idmatch.Norm(removed)); err != nil {
 			return err

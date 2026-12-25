@@ -353,6 +353,7 @@ func TestAnAccountKeepsAnIDAndANameAmongThem(t *testing.T) {
 	if err := s.AddID(ctx, admin, "account", 1, "ae 20417"); err != nil {
 		t.Errorf("one it has: %v", err)
 	}
+	run(t, d, `UPDATE document_values SET printed = 'AE-20417' WHERE document_id = 1`)
 	if err := s.RemoveID(ctx, admin, "account", 1, "12345678"); err != nil {
 		t.Fatal(err)
 	}

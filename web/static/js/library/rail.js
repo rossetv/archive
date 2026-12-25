@@ -4,10 +4,9 @@ import { ENTRY } from '../api.js';
 import { icon } from '../icons.js';
 import { fold, thisCentury } from '../common.js';
 import { amountText, dateText } from '../attributes.js';
-import { FACETS, CORE, fmtN, fmtDate, pageOf, put, S, T, M, filterCount, foundNothing, attr, ownFilters, isRange, setRange, readAmount, lower, plural, some, oneOf } from './state.js';
+import { FACETS, CORE, fmtN, fmtDate, pageOf, put, S, T, M, filterCount, foundNothing, attr, ownFilters, isRange, setRange, readAmount, lower, plural, some, oneOf, backwards, isBackwards } from './state.js';
 import { toggle, clearFacet, clearAll, changed } from './filters.js';
 import { markMore } from './select.js';
-import { BACKWARDS } from './data.js';
 import { clearSearch } from './search.js';
 
 const picked = (k, v) => Boolean(S.f[k]?.has(v));
@@ -205,10 +204,11 @@ function facetGroups(root, inSheet) {
   // In the sheet the foot is below its buttons, far from the two boxes at fault.
   const backwardsHint = (range) => {
     if (!inSheet) return () => {};
-    const hint = h('p', { class: 'hint', role: 'alert', hidden: true }, BACKWARDS);
+    const hint = h('p', { class: 'hint', role: 'alert', hidden: true });
     range.append(hint);
     return (wrong) => {
       const was = hint.hidden;
+      hint.textContent = wrong;
       hint.hidden = !wrong;
       if (was && wrong) requestAnimationFrame(() => hint.scrollIntoView({ block: 'nearest' }));
     };
@@ -279,8 +279,7 @@ function facetGroups(root, inSheet) {
       const facet = ownFacet(k);
       fill(Boolean(facet?.any || S.r[k]));
       boxes.sync(signOf(facet?.currency));
-      const { from, to } = S.r[k] || {};
-      wrong(Boolean(from && to && (a.kind === 'amount' ? Number(from) > Number(to) : from > to)));
+      wrong(backwards(S.r[k]?.from, S.r[k]?.to));
     };
     return { el, draw };
   };
@@ -319,7 +318,7 @@ function facetGroups(root, inSheet) {
     }
     year.fill(years, true);
     dates.sync();
-    datesBackwards(Boolean(S.from && S.to && S.from > S.to));
+    datesBackwards(backwards(S.from, S.to));
 
     type.fill(attr('type') ? values('type').map((v) => item('type', v)) : []);
     person.fill(attr('person') ? values('person').map((v) => item('person', v)) : []);
@@ -481,7 +480,7 @@ export function openFilters() {
     }
     put(foot,
       // The page's own message is behind the sheet.
-      T.error && T.error !== BACKWARDS && h('p', { class: 'fn', role: 'alert' }, T.error),
+      T.error && !isBackwards(T.error) &&h('p', { class: 'fn', role: 'alert' }, T.error),
       filterCount() > 0 && h('button', { type: 'button', class: 'btn ghost', 'data-key': 'clear-all', onclick: clearAll }, 'Clear all'),
       h('button', { type: 'button', class: 'btn primary', 'data-key': 'show', onclick: () => s.close() }, T.stale ? 'Show documents' : `Show ${fmtN(T.matches)} ${T.matches === 1 ? 'document' : 'documents'}`));
     // Once on the page, where it can be measured.

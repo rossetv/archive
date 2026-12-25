@@ -82,7 +82,7 @@ test('an amount and a date asked for are chips, are in the address and are all c
   await expect(amount.getByRole('textbox', { name: 'Amount from' })).toHaveValue('1000');
   await amount.getByRole('textbox', { name: 'Amount to' }).fill('10');
   await amount.getByRole('textbox', { name: 'Amount to' }).press('Enter');
-  await expect(page.getByText('The From date is after the To date.', { exact: false }).first()).toBeVisible();
+  await expect(page.getByText('The From amount is more than the To amount.', { exact: false }).first()).toBeVisible();
   await amount.getByRole('textbox', { name: 'Amount from' }).fill('5');
   await amount.getByRole('textbox', { name: 'Amount from' }).press('Enter');
   await amount.getByRole('textbox', { name: 'Amount to' }).fill('5000');

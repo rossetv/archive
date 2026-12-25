@@ -2,7 +2,7 @@
 import { parse, replace } from '../router.js';
 import { clear } from '../dom.js';
 import { drawAll } from '../library.js';
-import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters, selectionOn, ownFilters, isRange, valuesOf, setRange, readAmount, pruneFilters, anyBackwards } from './state.js';
+import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters, selectionOn, ownFilters, isRange, valuesOf, setRange, readAmount, pruneFilters, anyBackwards, isBackwards } from './state.js';
 import { filterParams } from './filters.js';
 import { patchRow } from './list.js';
 import { cardRows } from './arrivals.js';
@@ -12,7 +12,6 @@ import { setList, getPlace, setPlace, setAnswer, getAnswer, getSort } from './co
 import { matchTicked, awaitingIds, endSelecting } from './select.js';
 
 const NO_ACCESS = 'You haven’t been given access to any documents yet. Ask an admin to add you to a group.';
-export const BACKWARDS = 'The From date is after the To date. Change one of them to see results.';
 // The most documents the server gives in one request.
 const MOST = 200;
 
@@ -233,7 +232,8 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
   if (!quiet) dim(true);
   if (!quiet && !more) setStale(!same && T.docs.length > 0);
   try {
-    if (anyBackwards()) throw new Error(BACKWARDS);
+    const wrong = anyBackwards();
+    if (wrong) throw new Error(wrong);
     if (more) {
       const dr = await M.ctx.api.get(`/api/documents?${query}&cursor=${encodeURIComponent(T.next)}`);
       if (mine !== M.seq) return false;
@@ -301,7 +301,7 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
     }
     // After a failed "Show more" the rows still answer what was asked.
     setStale(!more && T.docs.length > 0);
-    T.retry = e.message === BACKWARDS ? null : () => load({ more });
+    T.retry = isBackwards(e.message) ? null : () => load({ more });
   }
   dim(false);
   T.loaded = true;

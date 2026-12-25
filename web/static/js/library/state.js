@@ -76,7 +76,17 @@ export function setRange(key, end, v) {
 }
 
 const over = (a, b) => (/^\d{4}-/.test(a) ? a > b : Number(a) > Number(b));
-export const anyBackwards = () => Boolean(S.from && S.to && S.from > S.to) || Object.values(S.r).some((r) => r.from && r.to && over(r.from, r.to));
+const BACKWARDS = {
+  date: 'The From date is after the To date. Change one of them to see results.',
+  amount: 'The From amount is more than the To amount. Change one of them to see results.',
+};
+export const isBackwards = (message) => Object.values(BACKWARDS).includes(message);
+// What is wrong with a range that ends before it starts, or '' for none.
+export function backwards(from, to) {
+  if (!from || !to || !over(from, to)) return '';
+  return /^\d{4}-/.test(from) ? BACKWARDS.date : BACKWARDS.amount;
+}
+export const anyBackwards = () => [S, ...Object.values(S.r)].map((r) => backwards(r.from, r.to)).find(Boolean) || '';
 
 // An amount as typed, as the plain figure the address carries; null where it cannot be read.
 export function readAmount(text) {

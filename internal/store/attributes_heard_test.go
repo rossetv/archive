@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 )
 
 // secretStore has a200, "Secret thing", that applies only in Sam's collection,
@@ -95,6 +96,42 @@ func TestSomebodyWhoSeesTheCollectionHearsOfItsAttribute(t *testing.T) {
 	exec(t, s, "UPDATE attributes SET enabled = 0 WHERE id = 200")
 	_, err := s.Edit(ctx, both, 3, addTo("a200"))
 	refused(t, err, "is off. Turn it on in Settings first.")
+}
+
+// A rule can file somebody's own upload into a collection they do not see.
+func TestTheOwnerOfADocumentFiledWhereTheyCannotSeeAnswersForItsAttributes(t *testing.T) {
+	ctx := context.Background()
+	s := secretStore(t)
+	exec(t, s, "UPDATE documents SET owner_id = 1 WHERE id = 6")
+	inReview(t, s, 6, `[{"field":"a200","why":"two clubs are named"}]`)
+	var secret attributes.Attribute
+	for _, a := range loadSet(t, s) {
+		if a.Key == "a200" {
+			secret = a
+		}
+	}
+
+	asked, err := s.Review(ctx, alex, 6)
+	if err != nil || len(asked.Doubts) != 1 || asked.Doubts[0].Field != "a200" {
+		t.Fatalf("review = %+v, %v", asked.Doubts, err)
+	}
+	if heard, err := Hears(ctx, s.db.R, alex, secret); err != nil || !heard {
+		t.Errorf("owner hears = %v, %v", heard, err)
+	}
+	robin := alex
+	robin.UserID = 3
+	if heard, err := Hears(ctx, s.db.R, robin, secret); err != nil || heard {
+		t.Errorf("somebody else hears = %v, %v", heard, err)
+	}
+	_, err = s.Edit(ctx, robin, 3, addTo("a200"))
+	refused(t, err, "unknown attribute")
+
+	answer := addTo("a200")
+	answer.Confirm = true
+	if _, err := s.Edit(ctx, alex, 6, answer); err != nil {
+		t.Fatal(err)
+	}
+	holds(t, s, 6, "a200", "Chess club")
 }
 
 func TestUndoNamesNoAttributeThatIsOffAndUnheardOf(t *testing.T) {

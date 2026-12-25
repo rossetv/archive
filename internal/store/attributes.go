@@ -122,17 +122,31 @@ func named(r api.PatchRequest) []string {
 }
 
 // Hears reports whether p is told of a: with Settings always, else when a
-// applies in a collection p sees or has a value on a document p sees.
+// applies in a collection p sees or in that of a document p sees, or has a value
+// on a document p sees.
 func Hears(ctx context.Context, q db.Queryer, p authz.Principal, a attributes.Attribute) (bool, error) {
 	sees := func(c int64) bool { return p.AllCollections || slices.Contains(p.Collections, c) }
 	if p.Admin() || a.Everywhere && (p.AllCollections || len(p.Collections) > 0) || slices.ContainsFunc(a.Collections, sees) {
 		return true, nil
 	}
-	vis, args := authz.Visible(p, "d", authz.Live)
+	query, args := heardByDocument(p, a)
 	var heard bool
-	err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM documents d WHERE "+vis+ //nolint:gosec // conditions are fixed text
-		" AND d.id IN ("+carriers(a)+"))", args...).Scan(&heard)
+	err := q.QueryRowContext(ctx, query, args...).Scan(&heard)
 	return heard, err
+}
+
+// heardByDocument is the query for what Hears finds on the documents p sees.
+func heardByDocument(p authz.Principal, a attributes.Attribute) (string, []any) {
+	vis, args := authz.Visible(p, "d", authz.Live)
+	// Of a collection p does not see, only p's own documents are in sight. Left
+	// to choose, SQLite reads every live document for them.
+	applies := "SELECT 1 FROM documents d INDEXED BY documents_owner WHERE " + vis + " AND d.owner_id = ?"
+	all := append(slices.Clone(args), p.UserID)
+	if !a.Everywhere {
+		applies += " AND d.collection_id IN (SELECT collection_id FROM attribute_collections WHERE attribute_id = ?)"
+		all = append(all, a.ID)
+	}
+	return "SELECT EXISTS (" + applies + ") OR EXISTS (SELECT 1 FROM documents d WHERE " + vis + " AND d.id IN (" + carriers(a) + "))", append(all, args...)
 }
 
 // carriers selects the id of every document that holds a value of a.

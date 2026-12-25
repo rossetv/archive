@@ -1,0 +1,120 @@
+package money
+
+import "testing"
+
+func TestParseReadsAFigureAndItsCurrency(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		figure, currency string
+		want             int64
+		code             string
+	}{
+		{"1,234.56", "", 1234560, ""},
+		{"1.234,56", "", 1234560, ""},
+		{"1 234,56", "", 1234560, ""},
+		{"1\u00a0234\u202f567.8", "", 1234567800, ""},
+		{"132.08", "", 132080, ""},
+		{"20,5", "", 20500, ""},
+		{"1234", "", 1234000, ""},
+		{"1,234", "", 1234000, ""},
+		{"1.234", "", 1234000, ""},
+		{"1,234,567", "", 1234567000, ""},
+		{"1.234.567", "", 1234567000, ""},
+		{"0,125", "", 125, ""},
+		{"1234.567", "", 1234567, ""},
+		{"£132.08", "", 132080, "GBP"},
+		{"132,08 €", "", 132080, "EUR"},
+		{"$ 5", "", 5000, "USD"},
+		{"5¥", "", 5000, "JPY"},
+		{"CHF 20.00", "", 20000, "CHF"},
+		{"20.00CHF", "", 20000, "CHF"},
+		{"£132.08 GBP", "", 132080, "GBP"},
+		{"-£81.15", "", -81150, "GBP"},
+		{"£-81.15", "", -81150, "GBP"},
+		{"\u221281,15 EUR", "", -81150, "EUR"},
+		{" 7.50 ", "£", 7500, "GBP"},
+		{"7.50", "chf", 7500, "CHF"},
+		{"$7.50", "AUD", 7500, "AUD"},
+		{"¥750", "CNY", 750000, "CNY"},
+		{"1.234", "KWD", 1234, "KWD"},
+		{"1,234.500", "KWD", 1234500, "KWD"},
+	} {
+		got, code, err := Parse(c.figure, c.currency)
+		if err != nil || got != c.want || code != c.code {
+			t.Errorf("Parse(%q, %q) = %d %q %v, want %d %q", c.figure, c.currency, got, code, err, c.want, c.code)
+		}
+	}
+}
+
+func TestParseRefusesWhatItCannotRead(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ figure, currency string }{
+		{"", ""},
+		{"  ", "GBP"},
+		{"£", ""},
+		{"abc", ""},
+		{"12a4", ""},
+		{"12 pounds", ""},
+		{"ABC 12", ""},
+		{"12", "pounds"},
+		{"A$12", ""},
+		{"1,234,56", ""},
+		{"1.234.56", ""},
+		{"1,234.567,8", ""},
+		{"1.234,567.8", ""},
+		{"12,34.56", ""},
+		{"1,23,456", ""},
+		{"1 234.567,8", ""},
+		{"12 34", ""},
+		{"1  234", ""},
+		{"0.234.567", ""},
+		{"1.2345", ""},
+		{"12.", ""},
+		{".50", ""},
+		{"--5", ""},
+		{"-£-5", ""},
+		{"5-", ""},
+		{"(5.00)", ""},
+		{"10-20", ""},
+		{"12.00 13.00", ""},
+		{"£12", "EUR"},
+		{"€12 GBP", ""},
+		{"$12", "GBP"},
+		{"1234567890123", ""},
+		// Three decimals are usual in dinars, so this could be either figure.
+		{"1,234", "KWD"},
+	} {
+		if got, code, err := Parse(c.figure, c.currency); err == nil {
+			t.Errorf("Parse(%q, %q) = %d %q, want an error", c.figure, c.currency, got, code)
+		}
+	}
+}
+
+func TestFormatWritesWhatParseReadsBack(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		figure int64
+		code   string
+		want   string
+	}{
+		{132080, "GBP", "£132.08"},
+		{1234567890, "EUR", "€1,234,567.89"},
+		{5000, "USD", "$5.00"},
+		{1000000, "JPY", "¥1,000.00"},
+		{20000, "CHF", "CHF 20.00"},
+		{-81150, "GBP", "-£81.15"},
+		{-500, "CHF", "-CHF 0.50"},
+		{1234, "KWD", "KWD 1.234"},
+		{125, "", "0.125"},
+		{100000, "", "100.00"},
+		{0, "", "0.00"},
+	} {
+		if got := Format(c.figure, c.code); got != c.want {
+			t.Errorf("Format(%d, %q) = %q, want %q", c.figure, c.code, got, c.want)
+		}
+		figure, code, err := Parse(c.want, "")
+		if err != nil || figure != c.figure || code != c.code {
+			t.Errorf("Parse(%q) = %d %q %v, want %d %q", c.want, figure, code, err, c.figure, c.code)
+		}
+	}
+}

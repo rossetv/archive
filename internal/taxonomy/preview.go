@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
@@ -20,12 +21,12 @@ type Preview struct {
 // for a delete) would do, and refuses what the change itself would refuse.
 func (s *Service) Preview(ctx context.Context, p authz.Principal, kind string, from, into int64) (Preview, error) {
 	var out Preview
-	err := s.preview(ctx, p, kind, func(tx *sql.Tx, k kindInfo) (err error) {
-		if out.From, err = valueName(ctx, tx, k, from); err != nil {
+	err := s.preview(ctx, p, kind, func(tx *sql.Tx, k kindInfo, known map[int64]store.Account) (err error) {
+		if out.From, err = s.shown(ctx, tx, k, known, from); err != nil {
 			return err
 		}
 		if into != 0 {
-			if out.Into, err = valueName(ctx, tx, k, into); err != nil {
+			if out.Into, err = s.shown(ctx, tx, k, known, into); err != nil {
 				return err
 			}
 			if err := checkReach(ctx, tx, p, k, into); err != nil {
@@ -45,23 +46,24 @@ func (s *Service) Preview(ctx context.Context, p authz.Principal, kind string, f
 // PreviewRename is Preview for a rename, and reports whether it merges: the
 // name is then another value's, given as Into.
 func (s *Service) PreviewRename(ctx context.Context, p authz.Principal, kind string, id int64, written string) (out Preview, merges bool, err error) {
-	name, err := cleanName(written)
-	if err != nil {
-		return out, false, err
-	}
-	err = s.preview(ctx, p, kind, func(tx *sql.Tx, k kindInfo) (err error) {
-		if out.From, err = valueName(ctx, tx, k, id); err != nil {
+	name, nameErr := cleanName(written)
+	err = s.preview(ctx, p, kind, func(tx *sql.Tx, k kindInfo, known map[int64]store.Account) (err error) {
+		// Only an account may be left without a name of its own.
+		if nameErr != nil && (!k.account() || strings.TrimSpace(written) != "") {
+			return nameErr
+		}
+		if out.From, err = s.shown(ctx, tx, k, known, id); err != nil {
 			return err
 		}
 		if err := checkReach(ctx, tx, p, k, id); err != nil {
 			return err
 		}
-		if written == out.From {
+		if k.account() || written == out.From {
 			return nil
 		}
 		other, err := asWritten(ctx, tx, k, written, id)
 		if errors.Is(err, sql.ErrNoRows) {
-			other, err = db.Named(ctx, tx, k.table, name, id)
+			other, err = db.Named(ctx, tx, k.source.Values, name, id)
 		}
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -91,13 +93,17 @@ func (s *Service) PreviewRename(ctx context.Context, p authz.Principal, kind str
 	return out, merges, err
 }
 
-func (s *Service) preview(ctx context.Context, p authz.Principal, kind string, read func(*sql.Tx, kindInfo) error) error {
-	k, err := lookup(kind)
+func (s *Service) preview(ctx context.Context, p authz.Principal, kind string, read func(*sql.Tx, kindInfo, map[int64]store.Account) error) error {
+	k, err := lookup(ctx, s.DB.R, kind)
 	if err != nil {
 		return err
 	}
 	if !p.Admin() {
 		return ErrForbidden
 	}
-	return s.DB.Write(ctx, func(tx *sql.Tx) error { return read(tx, k) })
+	known, err := s.accounts(ctx, p, k)
+	if err != nil {
+		return err
+	}
+	return s.DB.Write(ctx, func(tx *sql.Tx) error { return read(tx, k, known) })
 }

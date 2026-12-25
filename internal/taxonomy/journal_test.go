@@ -94,6 +94,15 @@ func remove(t *testing.T, s *taxonomy.Service, kind string, id int64) string {
 	return last(t, s)
 }
 
+// forget removes the other name a merge or rename left, so that the name can be
+// made a value of its own again.
+func forget(t *testing.T, s *taxonomy.Service, kind string, id int64, name string) {
+	t.Helper()
+	if err := s.RemoveName(ctx, admin, kind, id, name); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUndoingAMergeSparesDocumentsChangedSinceAndCountsThePurged(t *testing.T) {
 	s, d := setup(t)
 	batch := merge(t, s, taxonomy.Sender, 1, 2)
@@ -870,6 +879,9 @@ func TestUndoingADeleteOrAMergeWaitsForALaterMergeIntoTheNameMadeAgain(t *testin
 			run(t, d, `INSERT INTO tags (id, name) VALUES (3, 'paid')`)
 			before := docs(t, d)
 			first := gone(t, s)
+			if name == "merge" {
+				forget(t, s, taxonomy.Tag, 3, "bills")
+			}
 			var made int64
 			if err := d.Write(ctx, func(tx *sql.Tx) (err error) {
 				made, err = taxonomy.Upsert(ctx, tx, taxonomy.Tag, "bills")
@@ -897,6 +909,7 @@ func TestARenameCanBeUndoneOnceTheNewValueOfItsOldNameIsOutOfTheWay(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			s, d := setup(t)
 			batch := rename(t, s, taxonomy.Sender, 2, "Zed Ltd")
+			forget(t, s, taxonomy.Sender, 2, "Zed")
 			var id int64
 			if err := d.Write(ctx, func(tx *sql.Tx) (err error) {
 				id, err = taxonomy.Upsert(ctx, tx, taxonomy.Sender, "Zed")

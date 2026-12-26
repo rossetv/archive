@@ -83,6 +83,12 @@
 .lib .cards .entry .own-line { margin-top: 0; }
 /* Before a date, its attribute's name: cut short before the date is. */
 .lib .entry .meta .own-name { display: inline-block; max-width: 10ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+/* On a phone the people and a long value give way before the sender, the value only down to a few words. */
+@media (width < 700px) {
+  .lib .entry .meta > .who:not(.sep) { flex-shrink: 1000; }
+  .lib .entry .meta > .who:not(.several, .sep) { min-width: 4ch; }
+  .lib .entry .meta > .own.long:not(.sep) { flex: 0 100 auto; min-width: 10ch; }
+}
 
 /* A row or tile out of sight is neither laid out nor painted. Until it has been seen a row stands at the height
    of its thumbnail, which is what nearly every row has. Nothing of it may reach past its box, which clips. */

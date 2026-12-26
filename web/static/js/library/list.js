@@ -125,7 +125,9 @@ export function entry(d, tile = false, inMonth = false) {
   // A date alone does not say which one it is.
   const ownName = ownValue && d.own.date ? attr(d.own.key)?.name : '';
   const ownText = ownName ? `${ownName} ${ownValue}` : ownValue;
-  const own = ownText ? [h('span', { class: 'own' }, ownName && h('bdi', { class: 'own-name' }, ownName), ownName && ' ', h('bdi', null, ownValue))] : [];
+  // A long value of words gives way on a narrow row; a date or an amount stays whole.
+  const long = ownValue.length > 10 && !d.own.date && !d.own.amount;
+  const own = ownText ? [h('span', { class: ['own', long && 'long'] }, ownName && h('bdi', { class: 'own-name' }, ownName), ownName && ' ', h('bdi', null, ownValue))] : [];
   const ready = !busy && d.status !== 'needs';
   const date = () => (d.date ? (inMonth ? fmtDate(d.date).slice(0, -5) : fmtDate(d.date)) : 'No date');
   let side;

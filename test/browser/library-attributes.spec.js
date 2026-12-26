@@ -243,3 +243,16 @@ test('a date shown on rows says which date it is, on a row that still fits', asy
   await expect(row).toHaveAccessibleDescription(/Due \d/);
   expect(await row.locator('.text > .meta').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true);
 });
+
+test('on a phone a long value on a row gives way before the sender does', async ({ page, standin, isMobile }) => {
+  test.skip(!isMobile, 'a wide row has room for both');
+  await change(page, standin, 'PATCH', '/api/attributes/about', { on: true, on_rows: true });
+  const doc = (await get(page, '/api/documents?limit=60')).documents.find((d) => d.status === 'ready' && d.sender?.name === 'Example School');
+  await change(page, standin, 'PATCH', `/api/documents/${doc.id}`, { attributes: { about: { ref: { name: 'Flat 2, 14 Harbour Street' } } } });
+  await open(page);
+  const meta = page.locator(`#results .entry[data-id="${doc.id}"] .text > .meta`);
+  const whole = (span) => span.evaluate((el) => el.scrollWidth <= el.clientWidth);
+  const sender = meta.locator('> span').filter({ hasText: 'Example School' });
+  expect(await whole(sender)).toBe(true);
+  expect(await whole(meta.locator('.own:not(.sep)'))).toBe(false);
+});

@@ -433,10 +433,19 @@ async function tagsAsked(page, standin, where, more) {
     await readIt(page, button(asked, name));
     await button(asked, name).click();
   };
-  const file = async (name) => {
-    await box.fill(name);
+  const send = async () => {
     await readIt(page, button(asked, 'File it'));
     await button(asked, 'File it').click();
+  };
+  const file = async (name) => {
+    await box.fill(name);
+    await send();
+  };
+  // Sent as it was put back: typed again just as the box is redrawn, the name would be in it twice.
+  const fileAgain = async (name) => {
+    await expect(page.locator('.toasts')).toContainText(/changed/i);
+    await expect(box).toHaveValue(name);
+    await send();
   };
   const takeOff = async (name) => {
     const tag = (await read(page, id)).tags.find((t) => t.name === name);
@@ -446,7 +455,7 @@ async function tagsAsked(page, standin, where, more) {
     await expect.poll(async () => (await read(page, id)).status).toBe('ready');
     expect(await tagsOf(page, id)).toEqual([...names].sort());
   };
-  return { id, asked, box, press, file, takeOff, ends };
+  return { id, asked, box, press, file, fileAgain, takeOff, ends };
 }
 
 for (const where of ['Review', 'the document\'s own page']) {
@@ -459,27 +468,24 @@ for (const where of ['Review', 'the document\'s own page']) {
   });
 
   test(`an added name survives a name taken off meanwhile, on ${where}`, async ({ page, standin, expectError }) => {
-    const { id, box, press, file, takeOff, ends } = await tagsAsked(page, standin, where, ['boiler']);
+    const { id, box, press, file, fileAgain, takeOff, ends } = await tagsAsked(page, standin, where, ['boiler']);
     await press('Add another…');
     await box.fill('shed');
     await takeOff('car');
     expectError(409, `/api/documents/${id}`);
     await file('shed');
-    await expect(page.locator('.toasts')).toContainText(/changed|Changed/);
-    await expect(box).toHaveValue('shed');
-    await file('shed');
+    await fileAgain('shed');
     await ends(['boiler', 'shed']);
   });
 
   test(`a replacing name keeps what was added meanwhile, on ${where}`, async ({ page, standin, expectError }) => {
-    const { id, box, press, file, ends } = await tagsAsked(page, standin, where, []);
+    const { id, box, press, file, fileAgain, ends } = await tagsAsked(page, standin, where, []);
     await press('Something else…');
     await box.fill('bike');
     await elsewhere(page, standin, id, { add_tags: [{ name: 'attic' }] });
     expectError(409, `/api/documents/${id}`);
     await file('bike');
-    await expect(box).toHaveValue('bike');
-    await file('bike');
+    await fileAgain('bike');
     await ends(['attic', 'bike']);
   });
 }

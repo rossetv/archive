@@ -12,7 +12,7 @@ import { clearSearch } from './search.js';
 const picked = (k, v) => Boolean(S.f[k]?.has(v));
 
 // An account cut short loses the end of the provider's name, never of its ID.
-const nameParts = (v) => (v.of
+export const nameParts = (v) => (v.of
   ? [h('span', { class: 'of' }, v.of), h('span', { class: 'id' }, ` · ${v.id}`)]
   : h('span', { class: 'id' }, v.name));
 

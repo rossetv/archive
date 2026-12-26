@@ -456,7 +456,7 @@ func TestSeveralDocumentsTakeOneNameOrSeveralAsTheKindDoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	holds(t, s, 2, "a100", "")
-	for _, c := range [][2]string{{"add_value", "about"}, {"set_value", "a100"}, {"set_value", "account"}, {"set_value", "due"}, {"set_value", "note"}} {
+	for _, c := range [][2]string{{"add_value", "about"}, {"set_value", "a100"}, {"set_value", "note"}} {
 		_, err := bulk(c[0], c[1], "x")
 		refused(t, err, "cannot be used")
 	}

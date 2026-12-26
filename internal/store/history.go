@@ -222,7 +222,11 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 		return 0, err
 	}
 	if a, ok := log.attrs.ByKey(field); ok && a.Kind == attributes.ID {
-		if err := e.unjoin(a, joinedOf(log.entries[i].new)); err != nil {
+		joined, err := e.letGo(hid)
+		if err != nil {
+			return 0, err
+		}
+		if err := e.unjoin(a, joined); err != nil {
 			return 0, err
 		}
 		if err := e.finish(d); err != nil {

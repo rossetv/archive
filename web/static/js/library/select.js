@@ -2,11 +2,11 @@
 // that are part of the current result; the other ticks are remembered and said so.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { BULK_CAP, fmtN, pageOf, put, S, T, M, filterCount, selectionOn, CORE, attr, lower, some, oneOf, takesArticle, findWords } from './state.js';
-import { attributes } from '../attributes.js';
+import { BULK_CAP, fmtN, pageOf, put, S, T, M, filterCount, selectionOn, CORE, attr, lower, some, oneOf, takesArticle, findWords, readAmount } from './state.js';
+import { attributes, accountText, dateText } from '../attributes.js';
 import { load } from './data.js';
-import { sameName } from '../common.js';
-import { list } from './rail.js';
+import { sameName, thisCentury } from '../common.js';
+import { list, nameParts } from './rail.js';
 import { filterParams, clearAll } from './filters.js';
 import { drawMain } from './main-view.js';
 import { drawBar, placeBar } from './bar.js';
@@ -57,8 +57,9 @@ function tool(cls, ic, label, fn) {
   return b;
 }
 
-// The attributes whose values can be set, added or taken off several documents, but for Tags, which has its own.
-const bulkable = () => attributes(M.ctx).filter((a) => (a.kind === 'one' || a.kind === 'several') && a.builtin !== 'tag');
+// The attributes whose values can be set, added or taken off several documents, but for Tags, which has its own,
+// and the note, which each document has for itself.
+const bulkable = () => attributes(M.ctx).filter((a) => a.builtin !== 'tag' && a.builtin !== 'note');
 
 function build() {
   parts = { tools: [] };
@@ -259,9 +260,10 @@ async function selectMenu(e) {
 }
 
 // undo: whether the toast offers Undo (a re-run cannot be taken back; a trash only by someone who may restore).
-async function bulk(body, message, undo = true) {
+// refused takes the words of a change the server turns down, which answers false; else they are a toast.
+async function bulk(body, message, undo = true, refused) {
   const ids = sendable();
-  if (waiting() || !ids.length) return;
+  if (waiting() || !ids.length) return false;
   const lib = T.lib;
   // Where the keyboard goes back to, should the bar go with what it acted on.
   const held = el.contains(document.activeElement);
@@ -269,7 +271,14 @@ async function bulk(body, message, undo = true) {
   busy = true;
   drawBar();
   try {
-    const r = await M.ctx.api.post('/api/bulk', { ids, ...body });
+    let r;
+    try {
+      r = await M.ctx.api.post('/api/bulk', { ids, ...body });
+    } catch (e) {
+      if (!refused || e.status !== 400) throw e;
+      refused(e.message);
+      return false;
+    }
     const reasons = {};
     for (const s of r.skipped || []) reasons[s.why] = (reasons[s.why] || 0) + 1;
     const why = Object.entries(reasons).map(([w, n]) => `${fmtN(n)} ${n === 1 ? 'is' : 'are'} ${w}`).join(', ');
@@ -353,8 +362,13 @@ function tagMenu(e) {
   markMore(marker.parentElement);
 }
 
+// An ID as it is matched: spaces, dashes, dots and capitals make no difference.
+const bare = (id) => id.replace(/[\s.\p{Pd}]/gu, '').toUpperCase();
+
 // A search box over every value of a kind, not only the ones the current view shows.
 // create: offers the typed name as a new value. none: offers leaving the field empty.
+// An account is picked and made by an ID, which choose gets in place of the value's own id, and after it
+// whether the account was only picked: the ID not typed.
 function finder(a, word, heading, choose, create, none) {
   const kind = a.key;
   const input = h('input', { class: 'field', type: 'search', autocomplete: 'off', placeholder: findWords(a), 'aria-label': findWords(a) });
@@ -374,9 +388,19 @@ function finder(a, word, heading, choose, create, none) {
       return put(results, h('p', { class: 't2' }, err.message));
     }
     if (mine !== latest) return;
-    const fresh = create && typed && !values.some((v) => sameName(v.name, typed));
+    const account = a.kind === 'id';
+    if (account) values = values.filter((v) => v.ids?.length);
+    const fresh = create && (account ? bare(typed) : typed) && !values.some((v) => (account ? v.ids.some((id) => bare(id) === bare(typed)) : sameName(v.name, typed)));
+    const row = (v) => {
+      if (!account) return hit(ICONS[kind] || 'check', v.name, v.count, () => choose(v.id, v.name));
+      const of = v.own || v.of;
+      // The ID that was typed, else the one that was searched for.
+      const want = bare(typed);
+      const id = v.ids.find((x) => bare(x) === want) || (want && v.ids.find((x) => bare(x).includes(want))) || v.ids[0];
+      return hit('check', nameParts({ of, id, name: id }), v.count, () => choose(id, accountText({ of, id }), bare(id) !== want));
+    };
     put(results, none && !typed && hit('close', `No ${word}`, null, none),
-      values.map((v) => hit(ICONS[kind] || 'check', v.name, v.count, () => choose(v.id, v.name))),
+      values.map(row),
       fresh && hit('plus', `New ${word} “${typed}”`, null, () => create(typed)),
       !values.length && !fresh && h('p', { class: 't2' }, !takesArticle(a) ? (typed ? 'Nothing matches.' : 'Nothing yet.') : typed ? `No ${word} matches.` : `No ${word} yet.`));
     markMore(results);
@@ -398,32 +422,81 @@ function setMenu(e) {
       return [{ label: `Add ${oneOf(a)}…`, fn: findAdd }, { label: `Remove ${oneOf(a)}…`, fn: findRemove }];
     }
     const label = a.name;
+    const word = lower(label);
+    const heading = `Set ${word} for ${docs(n)}`;
     const core = CORE.includes(a.builtin);
-    const send = (value) => (core ? { op: `set_${a.builtin}`, value } : { op: 'set_value', attribute: a.key, value });
+    // A name from a list goes by value; an account, date, amount or text by the change an edit of one document sends.
+    const named = a.kind === 'one';
+    const send = (v) => (core ? { op: `set_${a.builtin}`, value: v } : { op: 'set_value', attribute: a.key, [named ? 'value' : 'change']: v });
+    const set = (v, name, refused, keep) => bulk({ ...send(v), keep }, (c) => `${label} set to “${name}” for ${docs(c)}`, true, refused);
+    const clear = () => bulk(send(named ? {} : { clear: true }), (c) => `${label} cleared for ${docs(c)}`);
     return [{ label: label + '…', fn: () => {
-      const set = (value, name) => bulk(send(value), (c) => `${label} set to “${name}” for ${docs(c)}`);
-      const clear = () => bulk(send({}), (c) => `${label} cleared for ${docs(c)}`);
-      finder(a, lower(label), `Set ${lower(label)} for ${docs(n)}`, (id, name) => set({ id }, name), (name) => set({ name }, name), clear);
+      if (a.kind === 'id') finder(a, word, heading, (id, name, keep) => set({ id }, name, undefined, keep), (id) => set({ id }, id), clear);
+      else if (named) finder(a, word, heading, (id, name) => set({ id }, name), (name) => set({ name }, name), clear);
+      else detailSheet(a, word, heading, set, clear);
     } }];
   });
   const cols = M.ctx.me().collections || [];
   if (cols.length > 1) items.push({ label: 'Collection…', fn: () => collectionSheet(cols, n) });
-  M.ctx.menu(e.currentTarget, items);
+  const marker = h('span', { class: 'tag-list' });
+  M.ctx.menu(e.currentTarget, items, marker);
+  markMore(marker.parentElement);
+}
+
+// The box the document page has for the kind, and what it says of what it cannot take.
+function detailSheet(a, word, heading, set, clear) {
+  const { kind } = a;
+  const amount = kind === 'amount';
+  const input = h('input', { class: 'field', autocomplete: 'off', 'aria-label': a.name,
+    ...(kind === 'date' ? { type: 'date' } : { maxlength: amount ? '40' : '2000' }) });
+  const error = h('p', { class: 'step-error', role: 'alert', hidden: true });
+  const say = (said) => {
+    error.textContent = said;
+    error.hidden = !said;
+  };
+  const problem = () => {
+    if (input.validity.badInput) return 'Not a real date';
+    if (amount) return readAmount(input.value.trim()) === null ? 'Archive cannot read that amount' : '';
+    if (kind !== 'date') return '';
+    const year = Number(thisCentury(input.value).split('-')[0]);
+    return year < 1900 || year > 2199 ? 'Use a date from 1900 to 2199' : '';
+  };
+  const none = h('button', { type: 'button', class: 'btn ghost small', onclick: () => { sheet.close(); clear(); } }, `Clear ${word}`);
+  const sheet = sheetShell(heading, [input, error, h('div', null, none)], `Set ${word}`, () => {
+    const said = problem();
+    say(said);
+    if (said) return false;
+    const typed = kind === 'date' ? thisCentury(input.value) : input.value.trim();
+    if (!typed) return false;
+    const change = amount ? { amount: { figure: typed, currency: '' } } : { [kind]: typed };
+    // Held open until the server has taken it: only it knows what every selected document holds.
+    return set(change, kind === 'date' ? dateText(typed) : typed, (words) => (error.isConnected ? say(words) : M.ctx.toast(words, { kind: 'bad' })));
+  });
+  const filled = () => Boolean(input.value.trim() || input.validity.badInput);
+  const check = () => { sheet.go.disabled = !filled(); error.hidden = true; };
+  check();
+  // A date box says what is half typed only by its keys; elsewhere leaving the box must not take the words away.
+  for (const type of kind === 'date' ? ['input', 'change', 'keyup'] : ['input']) input.addEventListener(type, (e) => { if (e.key !== 'Enter') check(); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sheet.go.click(); } });
 }
 
 function sheetShell(heading, fields, goLabel, go) {
   let s;
-  const btn = h('button', { type: 'button', class: 'btn primary', onclick: () => { const ok = go(); if (ok !== false) s.close(); } }, goLabel);
+  const btn = h('button', { type: 'button', class: 'btn primary', onclick: async () => {
+    btn.disabled = true;
+    if (await go() === false) btn.disabled = false;
+    else s.close();
+  } }, goLabel);
   s = M.ctx.sheet(h('div', null, h('div', { class: 'panel-head' }, h('h2', null, heading)), h('div', { class: 'panel-body' }, fields),
     h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => s.close() }, 'Cancel'), btn)), { label: heading });
-  return btn;
+  return { go: btn, close: s.close };
 }
 
 function collectionSheet(cols, n) {
   const select = h('select', { class: 'field', 'aria-label': 'Collection' },
     h('option', { value: '', disabled: true, selected: true }, 'Choose a collection'),
     cols.map((c) => h('option', { value: String(c.id) }, c.name)));
-  const go = sheetShell(`Set collection for ${docs(n)}`, [select], 'Set collection', () => {
+  const { go } = sheetShell(`Set collection for ${docs(n)}`, [select], 'Set collection', () => {
     if (!select.value) return false;
     const name = select.selectedOptions[0].textContent;
     bulk({ op: 'set_collection', value: { id: Number(select.value) } }, (c) => `${docs(c)} moved to “${name}”`);

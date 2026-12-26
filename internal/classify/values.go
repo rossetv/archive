@@ -303,8 +303,8 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 			continue
 		}
 		// The title and the date have no setting of their own, so a slight doubt
-		// about one is let go.
-		if !r.Low && (d.Field == "title" || d.Field == "date") {
+		// about one is let go, but not what may be the date of a document without one.
+		if !r.Low && (d.Field == "title" || d.Field == "date" && !r.Undated) {
 			continue
 		}
 		a, ok := r.asked.ByKey(d.Field)

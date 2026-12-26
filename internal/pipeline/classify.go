@@ -358,6 +358,10 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			// The one known account a document prints is its account, whatever the model doubted.
 			return slices.ContainsFunc(cases, func(c accountCase) bool { return c.x.Key == q.Field && len(c.known) == 1 })
 		})
+		// An odd answer only matters when no date that can be true is stored.
+		kept := cur.date.Valid && classify.PlausibleDate(cur.date.String, p.Now())
+		noDate := res.Date == "" && mask&classify.FieldDate == 0 && !kept
+		res.Undated = noDate
 		res.Settle(applies, func(key string) bool { return byHand[key] || mask&fieldOf[key] != 0 })
 		allowed := res.Fields &^ mask
 
@@ -380,9 +384,6 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				return err
 			}
 		}
-		// An odd answer only matters when no date that can be true is stored.
-		kept := cur.date.Valid && classify.PlausibleDate(cur.date.String, p.Now())
-		noDate := res.Date == "" && mask&classify.FieldDate == 0 && !kept
 		badDate := res.BadDate && noDate
 		// A date stored by an earlier reading that cannot be true goes.
 		if mask&classify.FieldDate == 0 && res.Date == "" && cur.date.Valid && !classify.PlausibleDate(cur.date.String, p.Now()) {

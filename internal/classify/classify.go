@@ -156,6 +156,8 @@ type Result struct {
 	Values       map[string]Value // by key
 	Usage        ai.Usage
 
+	Undated bool // the document has no date but one that a doubt may offer; set before Settle
+
 	asked attributes.Set
 	named []string // the fields the model doubted, also those not asked about
 }

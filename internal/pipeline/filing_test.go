@@ -63,6 +63,31 @@ func TestADocumentWithNoDateWaitsUntilAPersonSaysItHasNone(t *testing.T) {
 	}
 }
 
+func TestADocumentWithNoDateOffersTheDatesItMayHaveHoweverSureTheAIIsOfTheRest(t *testing.T) {
+	e := newEnv(t, 1)
+	e.fake.set("confidence", "medium")
+	e.fake.set("date", "")
+	e.fake.set("doubts", []any{anID{"field": "date", "why": "Two dates are printed", "printed": "", "others": []any{
+		map[string]any{"value": "2024-03-01", "printed": "1 March 2024"}, map[string]any{"value": "2024-04-01", "printed": "1 April 2024"},
+	}}})
+	r := e.review(t, e.file(t, "Printed 1 March 2024, posted 1 April 2024"))
+	if r.Cause != "no_date" || r.Reason != "Two dates are printed" || len(r.Doubts) != 1 || len(r.Doubts[0].Others) != 2 {
+		t.Errorf("review = %+v", r)
+	}
+
+	// With a date from before there is nothing to ask.
+	e.fake.set("date", "2024-03-01")
+	e.fake.set("doubts", []any{})
+	id := e.file(t, "A letter of 1 March 2024")
+	e.fake.set("date", "")
+	e.fake.set("doubts", []any{anID{"field": "date", "why": "Two dates are printed", "printed": "", "others": []any{}}})
+	e.rerun(t, id, "classify")
+	e.jobsIdle(t)
+	if got := e.str(t, `SELECT status FROM documents WHERE id = ?`, id); got != "ready" {
+		t.Errorf("with a date from before it is %q", got)
+	}
+}
+
 func TestACollectionHandedBackToTheRulesWhileFilingIsFiledAgainAtOnce(t *testing.T) {
 	// One attempt only, so that waiting for another try would fail the document.
 	e := newEnv(t, 1)

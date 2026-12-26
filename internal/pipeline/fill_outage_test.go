@@ -146,3 +146,28 @@ func TestAnAnswerOfNoUseDoesNotRestTheFill(t *testing.T) {
 		t.Errorf("fills and fills put off = %s, want 2 2", got)
 	}
 }
+
+// A proxy or a dropped line may cut a long call that was already billed.
+func TestACallCutOffWithoutAnAnswerCountsAsATry(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.file(t, "Passport of Alex")
+	e.on(t, "expires")
+	e.queueFill(t, "expires")
+	e.jobsIdle(t)
+
+	cut := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		panic(http.ErrAbortHandler)
+	}))
+	t.Cleanup(cut.Close)
+	p := New(e.p.Deps)
+	p.Client = func(context.Context, string) (*ai.Client, error) {
+		return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(cut.URL)), nil
+	}
+
+	_, _ = p.fillOne(context.Background())
+	if got := e.str(t, `SELECT tries FROM attribute_fills`); got != "1" {
+		t.Errorf("tries = %s, want 1", got)
+	}
+}

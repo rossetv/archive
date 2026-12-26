@@ -1,10 +1,11 @@
-// Package mail reads one IMAP mailbox and files the attachments of accepted
-// messages as documents. Messages from senders that fail the checks are held
-// for an admin.
+// Package mail reads one inbox, an IMAP mailbox or a bucket Amazon SES saves
+// mail to, and files the attachments of accepted messages as documents.
+// Messages from senders that fail the checks are held for an admin.
 //
 // Each message goes pending, then its work is done (its outcome is recorded),
-// then it is moved to the processed folder, then done. A crash at any point
-// resumes the message; document ingest keys make a repeat harmless.
+// then it is put away (moved to the processed folder, or deleted from the
+// bucket), then done. A crash at any point resumes the message; document ingest
+// keys make a repeat harmless.
 package mail
 
 import (
@@ -41,10 +42,13 @@ import (
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/ingest"
+	"github.com/rossetv/archive/internal/letter"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
+	"github.com/rossetv/archive/internal/ses"
 	"github.com/rossetv/archive/internal/settings"
+	"github.com/rossetv/archive/internal/tunnel"
 )
 
 const (
@@ -63,7 +67,7 @@ const (
 	maxBackoff = time.Hour
 )
 
-// Service polls the mailbox. All fields except Health and SecLog are required.
+// Service polls the inbox. All fields except Health and SecLog are required.
 type Service struct {
 	DB       *db.DB
 	Files    *files.Store
@@ -84,6 +88,8 @@ type Service struct {
 	// proxy stands in for http.ProxyFromEnvironment and roots for the system's certificates, when set.
 	proxy func(*http.Request) (*url.URL, error)
 	roots *x509.CertPool
+	// sesBase replaces Amazon's address, when set.
+	sesBase string
 	// stored wraps a stored message as it is read, when set.
 	stored func(io.Reader) io.Reader
 
@@ -94,6 +100,8 @@ type Service struct {
 	stateMu sync.Mutex
 	checked time.Time
 	lastErr string
+	// checkedSES is the kind of inbox checked and lastErr are about.
+	checkedSES bool
 	// progress says how far a backlog has got, while one is being read.
 	progress string
 	// filing holds the held messages being filed now.
@@ -109,7 +117,7 @@ type Service struct {
 	begun, done, came int
 }
 
-// Status is the mailbox state shown in settings. State is "ok", "error" or
+// Status is the inbox's state shown in settings. State is "ok", "error" or
 // "unconfigured".
 type Status struct {
 	State     string
@@ -168,30 +176,34 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-func (s *Service) record(err error) {
+// record keeps what a check of cfg's inbox came to.
+func (s *Service) record(cfg settings.Mail, err error) {
 	s.stateMu.Lock()
-	s.checked = s.Now()
+	s.checked, s.checkedSES = s.Now(), cfg.IsSES()
 	s.lastErr, s.progress = "", ""
 	if err != nil {
-		s.lastErr = friendly(err)
+		s.lastErr = friendly(cfg, err)
 	}
 	s.stateMu.Unlock()
 	if s.Health != nil {
-		var pe *proxyError
+		var pe *tunnel.Error
 		switch {
 		case err == nil:
 			s.Health.Set(health.Mail, true, "checked")
-		case errors.Is(err, secrets.ErrNeedsReentry), errors.Is(err, secrets.ErrHostMismatch):
-			s.Health.SetFailed(health.Mail, health.FaultPassword, friendly(err), err.Error())
 		case errors.As(err, &pe):
-			s.Health.SetFailed(health.Mail, health.FaultProxy, pe.msg, err.Error())
+			s.Health.SetFailed(health.Mail, health.FaultProxy, pe.Msg, err.Error())
+		case cfg.IsSES():
+			// Every other fault's sentence speaks of a mailbox.
+			s.Health.SetFailed(health.Mail, health.FaultAmazon, friendly(cfg, err), err.Error())
+		case errors.Is(err, secrets.ErrNeedsReentry), errors.Is(err, secrets.ErrHostMismatch):
+			s.Health.SetFailed(health.Mail, health.FaultPassword, friendly(cfg, err), err.Error())
 		default:
 			s.Health.Set(health.Mail, false, err.Error())
 		}
 	}
 }
 
-// Status reports the mailbox state and today's message count.
+// Status reports the inbox's state and today's message count.
 func (s *Service) Status(ctx context.Context) (Status, error) {
 	cfg, err := s.Settings.Mail(ctx)
 	if err != nil {
@@ -202,10 +214,14 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	st.CheckedAt, st.Message = s.checked, s.lastErr
 	progress := s.progress
 	st.ChecksBegun, st.ChecksDone, st.Read = s.begun, s.done, s.came
+	// What was found about the other kind of inbox says nothing of this one.
+	if s.checkedSES != cfg.IsSES() {
+		st.CheckedAt, st.Message, progress = time.Time{}, "", ""
+	}
 	s.stateMu.Unlock()
 	st.Fault = st.Message
 	switch {
-	case cfg.Host == "":
+	case !cfg.SetUp():
 		st.State = "unconfigured"
 	case st.Message != "":
 		st.State = "error"
@@ -242,7 +258,7 @@ func retryingMessage(n int) string {
 }
 
 // filingError is a poll that connected fine but could not file some messages;
-// it is not a fault of the mailbox connection.
+// it is not a fault of the connection to the inbox.
 type filingError struct{ error }
 
 func (e filingError) Unwrap() error { return e.error }
@@ -262,20 +278,15 @@ func (s *Service) dial(ctx context.Context, security, addr string) (c *imapclien
 	// dialTimeout covers the TCP connection, the proxy's answer and an implicit TLS handshake.
 	opening, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
-	conn, proxied, err := s.open(opening, addr, security == "none")
+	var conn net.Conn
+	var proxied bool
+	if security != "none" && security != "starttls" {
+		conn, err = s.dialer().DialTLS(opening, addr, "imap")
+	} else {
+		conn, proxied, err = s.dialer().Open(opening, addr, security == "none")
+	}
 	if err != nil {
 		return nil, nil, err
-	}
-	if security != "none" && security != "starttls" {
-		tc := tls.Client(conn, &tls.Config{ServerName: host, NextProtos: []string{"imap"}, RootCAs: s.roots})
-		if err := tc.HandshakeContext(opening); err != nil {
-			_ = conn.Close()
-			if proxied {
-				err = cut(err, fmt.Sprintf("The proxy at HTTPS_PROXY opened a connection to %s and then closed it. It may only allow some servers or ports, so allow that address in the proxy.", addr))
-			}
-			return nil, nil, err
-		}
-		conn = tc
 	}
 	stop = context.AfterFunc(ctx, func() { _ = conn.Close() })
 	if security != "starttls" {
@@ -285,26 +296,35 @@ func (s *Service) dial(ctx context.Context, security, addr string) (c *imapclien
 	if err != nil {
 		stop()
 		if proxied {
-			err = cut(err, fmt.Sprintf("The proxy at HTTPS_PROXY closed the connection during STARTTLS. It may only allow port 993: use port 993 with TLS, or allow %s in the proxy.", addr))
+			err = tunnel.Cut(err, fmt.Sprintf("The proxy at HTTPS_PROXY closed the connection during STARTTLS. It may only allow port 993: use port 993 with TLS, or allow %s in the proxy.", addr))
 		}
 		return nil, nil, err
 	}
 	return c, stop, nil
 }
 
-// connect dials, logs in and selects the read folder. The caller closes the
+func (s *Service) dialer() *tunnel.Dialer {
+	return &tunnel.Dialer{Proxy: s.proxy, Roots: s.roots}
+}
+
+// connect opens the saved inbox: for a mailbox it dials, logs in and selects the
+// read folder, and for a bucket it asks Amazon nothing yet. The caller closes the
 // inbox it returns.
 func (s *Service) connect(ctx context.Context) (in *inbox, cfg settings.Mail, err error) {
 	cfg, err = s.Settings.Mail(ctx)
 	if err != nil {
 		return nil, cfg, err
 	}
-	if cfg.Host == "" || len(cfg.AcceptAddresses) == 0 {
+	if !cfg.SetUp() || len(cfg.AcceptAddresses) == 0 {
 		return nil, cfg, errNotConfigured
 	}
-	pw, err := s.Secrets.Use(ctx, secrets.MailPassword, cfg.Host)
+	name, host := cfg.Secret()
+	pw, err := s.Secrets.Use(ctx, name, host)
 	if err != nil {
-		return nil, cfg, fmt.Errorf("mail password: %w", err)
+		return nil, cfg, fmt.Errorf("%s: %w", name, err)
+	}
+	if cfg.IsSES() {
+		return s.sesInbox(cfg, pw), cfg, nil
 	}
 	if cfg.Security == "" {
 		cfg.Security = "tls"
@@ -372,13 +392,16 @@ type testError struct {
 func (e *testError) Error() string { return e.msg }
 func (e *testError) Unwrap() error { return e.cause }
 
-// friendly turns a connection error into a sentence for the settings page.
-func friendly(err error) string {
+// friendly turns a connection error on cfg's inbox into a sentence for the
+// settings page.
+func friendly(cfg settings.Mail, err error) string {
 	var se *stepError
-	var pe *proxyError
+	var pe *tunnel.Error
 	switch {
 	case errors.As(err, &pe):
-		return pe.msg
+		return pe.Msg
+	case cfg.IsSES():
+		return sesFriendly(cfg, err)
 	case errors.Is(err, errNotConfigured):
 		return "Enter the server and the address to accept mail for, then save."
 	case errors.Is(err, secrets.ErrNeedsReentry), errors.Is(err, secrets.ErrHostMismatch):
@@ -397,22 +420,27 @@ func friendly(err error) string {
 	return "The mailbox could not be checked. Try again."
 }
 
-// Test checks that the mailbox can be reached and the read folder opened. A
-// failure comes back as a short sentence; the cause is behind it. Either way it
-// counts as a check of the mailbox.
+// Test checks that the saved inbox can be reached: the read folder of a mailbox
+// opened, or one object of a bucket listed. A failure comes back as a short
+// sentence; the cause is behind it. Either way it counts as a check of the inbox.
 func (s *Service) Test(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, testTimeout)
 	defer cancel()
 	in, cfg, err := s.connect(ctx)
 	if err == nil {
-		in.logout()
-		err = in.close()
+		if bucket, ok := in.source.(*sesSource); ok {
+			err = bucket.client.Reach(ctx)
+			_ = in.close()
+		} else {
+			in.logout()
+			err = in.close()
+		}
 	}
-	if cfg.Host != "" {
-		s.record(err)
+	if cfg.SetUp() {
+		s.record(cfg, err)
 	}
 	if err != nil {
-		return &testError{friendly(err), err}
+		return &testError{friendly(cfg, err), err}
 	}
 	return nil
 }
@@ -427,6 +455,7 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 	s.stateMu.Unlock()
 	// read and total count the messages the search returned; fresh, those this poll handled.
 	var read, total, fresh int
+	var cfg settings.Mail
 	// Deferred first so that it runs last, over what the others recorded on the way out.
 	defer func() {
 		// The check is over only once what it found has been recorded.
@@ -438,7 +467,7 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 		if v := recover(); v != nil {
 			logPanic("mail check caused a panic", v)
 			err = errPanic
-			s.record(err)
+			s.record(cfg, err)
 		}
 	}()
 	parent := ctx
@@ -452,20 +481,20 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 	defer cancel()
 	in, cfg, err := s.connect(ctx)
 	if errors.Is(err, errNotConfigured) {
-		if cfg.Host != "" {
-			s.record(err)
+		if cfg.SetUp() {
+			s.record(cfg, err)
 		}
 		return nil
 	}
 	if err != nil {
-		s.record(err)
+		s.record(cfg, err)
 		return err
 	}
 	defer func() { _ = in.close() }()
 	defer func() {
 		// The poll's own time running out, with mail getting through, is a backlog and no fault.
 		if fresh > 0 && ctx.Err() != nil && parent.Err() == nil {
-			s.record(nil)
+			s.record(cfg, nil)
 			s.stateMu.Lock()
 			s.progress = fmt.Sprintf("%d of %d read", read, total)
 			s.stateMu.Unlock()
@@ -474,10 +503,10 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 			return
 		}
 		if errors.As(err, new(filingError)) {
-			s.record(nil)
+			s.record(cfg, nil)
 			return
 		}
-		s.record(err)
+		s.record(cfg, err)
 	}()
 
 	box, uv := in.box, in.uv
@@ -492,6 +521,11 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 		return err
 	}
 	if err := s.pruneGone(ctx, box, uv, uids); err != nil {
+		return err
+	}
+	// Mail left for its address is looked at again once the addresses are others.
+	if _, err := s.DB.W.ExecContext(ctx, `DELETE FROM mail_seen WHERE mailbox = ? AND outcome LIKE 'skipped: not addressed%' AND outcome <> ?`,
+		box, notAddressed(cfg.AcceptAddresses)); err != nil {
 		return err
 	}
 	if err := s.leastFailedFirst(ctx, box, uv, uids); err != nil {
@@ -715,12 +749,14 @@ func (s *Service) giveUp(ctx context.Context, in *inbox, uid msgUID, h message.H
 }
 
 // Claim gives the records kept without a mailbox to the one the saved settings
-// name, or to none when they name no server. Call it at start-up, before the settings can be changed.
+// name, or to none when they name no server, whichever kind of inbox is in use.
+// Call it at start-up, before the settings can be changed.
 func (s *Service) Claim(ctx context.Context) error {
 	cfg, err := s.Settings.Mail(ctx)
 	if err != nil {
 		return err
 	}
+	cfg.Kind = settings.KindIMAP
 	box := mailboxKey(cfg)
 	if cfg.Host == "" {
 		box = "none" // no mailbox's name lacks line breaks, so these are never matched
@@ -814,6 +850,17 @@ func (s *Service) handle(ctx context.Context, in *inbox, uid msgUID) error {
 	return err
 }
 
+// notAddressed is the outcome of mail left alone for its address. It names the
+// addresses accepted then.
+func notAddressed(accepted []string) string {
+	list := make([]string, len(accepted))
+	for i, a := range accepted {
+		list[i] = strings.ToLower(strings.TrimSpace(a))
+	}
+	slices.Sort(list)
+	return "skipped: not addressed to " + strings.Join(list, ",")
+}
+
 // work does a message's work and returns its outcome; "" means the message is
 // not addressed to the accepted addresses and was left alone.
 func (s *Service) work(ctx context.Context, in *inbox, uid msgUID) (string, error) {
@@ -828,64 +875,73 @@ func (s *Service) work(ctx context.Context, in *inbox, uid msgUID) (string, erro
 	if err == nil {
 		h = he.Header
 	}
-	if err == nil && deliveredTo(h, cfg.AcceptAddresses) == "" {
-		// Recorded so the search that matched it is not answered by a download every poll.
-		_, err := s.DB.W.ExecContext(ctx, `INSERT INTO mail_seen (mailbox, uidvalidity, uid, state, outcome, at) VALUES (?, ?, ?, 'done', 'skipped: not addressed to the mailbox', ?)
+	if err == nil && deliveredTo(h, cfg) == "" {
+		// Recorded so that it is not downloaded again at every poll.
+		_, err := s.DB.W.ExecContext(ctx, `INSERT INTO mail_seen (mailbox, uidvalidity, uid, state, outcome, at) VALUES (?, ?, ?, 'done', ?, ?)
 			ON CONFLICT (mailbox, uidvalidity, uid) DO UPDATE SET state = 'done', outcome = excluded.outcome, at = excluded.at
 			WHERE mail_seen.state = 'pending' AND mail_seen.outcome = ''`,
-			box, uv, uid, s.Now().Unix())
+			box, uv, uid, notAddressed(cfg.AcceptAddresses), s.Now().Unix())
 		return "", err
 	}
-	if _, err := s.DB.W.ExecContext(ctx, `INSERT OR IGNORE INTO mail_seen (mailbox, uidvalidity, uid, message_id, state, at) VALUES (?, ?, ?, ?, 'pending', ?)`,
+	// A record made by a failure to read the message names no Message-ID yet.
+	if _, err := s.DB.W.ExecContext(ctx, `INSERT INTO mail_seen (mailbox, uidvalidity, uid, message_id, state, at) VALUES (?, ?, ?, ?, 'pending', ?)
+		ON CONFLICT (mailbox, uidvalidity, uid) DO UPDATE SET message_id = excluded.message_id`,
 		box, uv, uid, messageID(h), s.Now().Unix()); err != nil {
 		return "", err
 	}
-	outcome, err := s.decide(ctx, in, size, uid)
+	outcome, told, err := s.decide(ctx, in, size, uid)
 	if err != nil {
 		return "", &headedError{h, err}
 	}
 	s.noteOutcome(ctx, messageRef(box, uv, uid), h, outcome)
-	if _, err := s.DB.W.ExecContext(ctx, `UPDATE mail_seen SET outcome = ? WHERE mailbox = ? AND uidvalidity = ? AND uid = ? AND outcome = ''`, outcome, box, uv, uid); err != nil {
+	if err := s.recordOutcome(ctx, box, uv, uid, outcome, told); err != nil {
 		return "", err
 	}
 	return outcome, nil
 }
 
-func (s *Service) decide(ctx context.Context, in *inbox, size int64, uid msgUID) (string, error) {
+// decide files or holds a message. It gives a confirmation only for one it filed
+// for its sender and that a person sent.
+func (s *Service) decide(ctx context.Context, in *inbox, size int64, uid msgUID) (string, *confirmation, error) {
 	if size > limits.MaxUploadBytes {
-		return "skipped: message too large", nil
+		return "skipped: message too large", nil, nil
 	}
 	cfg := in.cfg
 	raw, found, err := in.whole(ctx, uid)
 	if err != nil || !found {
-		return "", err
+		return "", nil, err
 	}
 	e, err := readEntity(raw)
 	if err != nil {
-		return "skipped: unreadable message", nil
+		return "skipped: unreadable message", nil, nil
 	}
 	from := fromAddress(e.Header)
 	owner, known, err := s.owner(ctx, from)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	reason := holdReason(cfg, e.Header, reasonUnknown)
 	if known && reason != reasonAuth {
 		p, err := s.principal(ctx, owner)
 		switch {
 		case err != nil && !errors.Is(err, ErrNoUser):
-			return "", err
+			return "", nil, err
 		case err == nil && p.Has(authz.Upload):
-			n, err := s.file(ctx, p, e, cfg, messageRef(in.box, in.uv, uid), nil)
+			n, listed, err := s.file(ctx, p, e, cfg, messageRef(in.box, in.uv, uid), nil)
 			if err != nil {
-				return "", err
+				return "", nil, err
 			}
-			return fmt.Sprintf("imported %d", n), nil
+			var told *confirmation
+			if !automatic(e.Header) {
+				told = &confirmation{user: owner, subject: subjectOf(e.Header), inbox: deliveredTo(e.Header, cfg), messageID: messageID(e.Header), files: listed}
+			}
+			return fmt.Sprintf("imported %d", n), told, nil
 		}
 		// A user who cannot upload does not get documents filed for them.
 		reason = reasonNoUpload
 	}
-	return s.hold(ctx, raw, from, e, reason, in, uid)
+	outcome, err := s.hold(ctx, raw, from, e, reason, in, uid)
+	return outcome, nil, err
 }
 
 func readFolder(cfg settings.Mail) string {
@@ -895,10 +951,14 @@ func readFolder(cfg settings.Mail) string {
 	return cfg.ReadFolder
 }
 
-// mailboxKey names the mailbox UIDs belong to: the server, its port, the login
-// and the folder. The standard ports are one mailbox, so changing how the
-// connection is secured does not read it all again.
+// mailboxKey names the inbox UIDs belong to: for a mailbox the server, its port,
+// the login and the folder, and for a bucket its region, name and folder. The
+// standard ports are one mailbox, so changing how the connection is secured does
+// not read it all again.
 func mailboxKey(cfg settings.Mail) string {
+	if cfg.IsSES() {
+		return "ses\n" + cfg.SESRegion + "\n" + cfg.SESBucket + "\n" + ses.Folder(cfg.SESFolder)
+	}
 	port := mailPort(cfg)
 	if port == 143 || port == 993 {
 		port = 0
@@ -951,16 +1011,29 @@ func (s *Service) principal(ctx context.Context, userID int64) (authz.Principal,
 
 // file ingests each attachment of e as a document filed as p. ref names this
 // message in the skipped list, and its ingest key when it has no Message-ID.
-// held is set when the message is a held one.
-func (s *Service) file(ctx context.Context, p authz.Principal, e *message.Entity, cfg settings.Mail, ref string, held *heldFiling) (int, error) {
+// held is set when the message is a held one. cfg's kind is the one the message
+// came through. It returns the number of documents and what became of each file.
+func (s *Service) file(ctx context.Context, p authz.Principal, e *message.Entity, cfg settings.Mail, ref string, held *heldFiling) (int, []letter.File, error) {
 	base := messageID(e.Header)
 	if base == "" {
 		base = ref
 	}
 	detail := fromAddress(e.Header) + "\n" + subjectOf(e.Header)
-	to := deliveredTo(e.Header, cfg.AcceptAddresses)
-	proven := provenSender(e.Header, trustedAuthserv(cfg))
+	to := deliveredTo(e.Header, cfg)
+	proven := senderProven(cfg, e.Header)
 	n, unread := 0, 0
+	listed := []letter.File{}
+	made := map[int64]bool{}
+	// list keeps one entry for each document.
+	list := func(name string, document int64, was string) {
+		if document != 0 {
+			if made[document] {
+				return
+			}
+			made[document] = true
+		}
+		listed = append(listed, letter.File{Name: name, Document: document, Was: was})
+	}
 	w, err := eachAttachment(e, func(a attachment, r io.Reader) error {
 		name := a.Name
 		if name == "" {
@@ -990,7 +1063,7 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *message.Entity
 			}
 			src = bytes.NewReader(data)
 		}
-		_, err := s.Ingest.Ingest(ctx, p, ingest.Input{
+		res, err := s.Ingest.Ingest(ctx, p, ingest.Input{
 			Reader: src, Filename: name, Source: "email", SourceDetail: detail,
 			ReceivedAtAddress: to, VerifiedFrom: proven, IngestKey: "mail:" + base + ":" + strconv.Itoa(a.Index),
 		})
@@ -999,17 +1072,27 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *message.Entity
 			return held.read.err
 		case errors.Is(err, ingest.ErrUnsupported):
 			s.noteSkipped(ctx, ref+":"+strconv.Itoa(a.Index), e.Header, "Unsupported file type: "+shorten(name))
+			list(name, 0, letter.Kind)
 			return nil
 		case errors.Is(err, ingest.ErrTooLarge):
 			s.noteSkipped(ctx, ref+":"+strconv.Itoa(a.Index), e.Header, "Attachment too large: "+shorten(name))
+			list(name, 0, letter.Size)
 			return nil
 		case err != nil && tr.err != nil:
 			unread++ // the part cannot be decoded; the rest of the message is still filed
+			list(name, 0, letter.Damaged)
 			return nil
 		case err != nil:
 			return err
 		}
 		n++
+		// A repeat is this message's own document, made by an earlier try.
+		was := letter.Filed
+		if res.Duplicate && !res.Repeat {
+			was = letter.Already
+		}
+		list(name, res.DocumentID, was)
+
 		if held != nil {
 			s.noteFiled(ctx, held.id, n)
 		}
@@ -1021,7 +1104,7 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *message.Entity
 	if err == nil {
 		s.noteParts(ctx, ref, e.Header, w, w.unread+unread)
 	}
-	return n, err
+	return n, listed, err
 }
 
 // trackReader remembers a read error, which tells a part that cannot be

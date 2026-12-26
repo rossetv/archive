@@ -241,7 +241,7 @@ func TestSkippedOutcomesAreListedForAnAdmin(t *testing.T) {
 	run := func(e *env, raw []byte, size int64) {
 		e.deliver(raw)
 		cl, uv := c(e)
-		out, err := e.svc.decide(ctx, imapInbox(cl, cfg(e), uv, nil), size, 1)
+		out, _, err := e.svc.decide(ctx, imapInbox(cl, cfg(e), uv, nil), size, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -296,7 +296,7 @@ func TestAnAttachmentOverTheFileLimitIsListedAndTheRestIsFiled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.file(ctx, p, entity, settings.Mail{AcceptAddresses: []string{acceptAddr}}, "1/1", nil); err != nil {
+	if _, _, err := e.svc.file(ctx, p, entity, settings.Mail{AcceptAddresses: []string{acceptAddr}}, "1/1", nil); err != nil {
 		t.Fatal(err)
 	}
 	got := e.skipped()

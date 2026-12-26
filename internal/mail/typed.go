@@ -10,13 +10,17 @@ import (
 	"github.com/rossetv/archive/internal/settings"
 )
 
-// TestConfig tries cfg without saving it: the login, the read folder and the
-// folder processed mail is moved to. A nil password means the saved one, which
-// is only ever sent to the server it was saved for. The note says what is worth
-// knowing about settings that work. It is not a check of the saved mailbox.
+// TestConfig tries cfg without saving it: for a mailbox the login, the read
+// folder and the folder processed mail is moved to, for a bucket the listing of
+// one object. A nil password means the saved secret of cfg's kind, which is only
+// ever sent where it was saved for. The note says what is worth knowing about
+// settings that work. It is not a check of the saved inbox.
 func (s *Service) TestConfig(ctx context.Context, cfg settings.Mail, password *string) (note string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, testTimeout)
 	defer cancel()
+	if cfg.IsSES() {
+		return "", s.testSES(ctx, cfg, password)
+	}
 	var pw string
 	if password != nil {
 		pw = *password
@@ -27,7 +31,7 @@ func (s *Service) TestConfig(ctx context.Context, cfg settings.Mail, password *s
 	}
 	note, err = s.tryMailbox(ctx, cfg, pw)
 	if err != nil {
-		return "", &testError{friendly(err), err}
+		return "", &testError{friendly(cfg, err), err}
 	}
 	return note, nil
 }

@@ -15,7 +15,7 @@ import (
 	gomail "github.com/emersion/go-message/mail"
 
 	"github.com/rossetv/archive/internal/limits"
-
+	"github.com/rossetv/archive/internal/ses"
 	"github.com/rossetv/archive/internal/settings"
 )
 
@@ -64,10 +64,15 @@ func addresses(h message.Header, keys ...string) []string {
 }
 
 // deliveredTo returns the first accepted address found in the delivery
-// headers, or "" when the message is not addressed to any of them.
-func deliveredTo(h message.Header, accepted []string) string {
-	for _, a := range addresses(h, addressKeys...) {
-		for _, want := range accepted {
+// headers, or "" when the message is not addressed to any of them. Mail through
+// Amazon SES may also name it only in Amazon's block, as a blind copy does.
+func deliveredTo(h message.Header, cfg settings.Mail) string {
+	found := addresses(h, addressKeys...)
+	if cfg.IsSES() {
+		found = append(found, ses.SentFor(h))
+	}
+	for _, a := range found {
+		for _, want := range cfg.AcceptAddresses {
 			if strings.EqualFold(a, strings.TrimSpace(want)) {
 				return a
 			}
@@ -394,8 +399,28 @@ type errReader struct{ err error }
 
 func (r errReader) Read([]byte) (int, error) { return 0, r.err }
 
-// provenSender is the From address collection rules may act on: the header
+// vouched is the sender check of the kind of inbox a message came through.
+func vouched(cfg settings.Mail, h message.Header, from string) bool {
+	if cfg.IsSES() {
+		return sesVouches(h, from)
+	}
+	return authenticated(h, trustedAuthserv(cfg), from)
+}
+
+// senderProven is the From address collection rules may act on: the header
 // names one mailbox and the receiving server vouches for its domain.
+func senderProven(cfg settings.Mail, h message.Header) string {
+	if cfg.IsSES() {
+		from := fromAddress(h)
+		if len(addresses(h, "From")) != 1 || !sesVouches(h, from) {
+			return ""
+		}
+		return from
+	}
+	return provenSender(h, trustedAuthserv(cfg))
+}
+
+// provenSender is senderProven for a mailbox.
 func provenSender(h message.Header, trusted string) string {
 	from := fromAddress(h)
 	if len(addresses(h, "From")) != 1 || !authenticated(h, trusted, from) {

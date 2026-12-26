@@ -81,7 +81,7 @@ Each attribute's rule is on its own page. Rules that span several are plain-lang
 
 When you save a plain-language rule, an attribute's included, the AI checks whether filing can follow it. **Can't work** (red) or **Could be better** (amber) opens to the reason and, where it can, a suggested rule: press **Use this rule** and save, or **Keep mine**. A rule the AI has yet to judge says **Not checked yet**, or why its check failed, with **Try again**. Fixed collection rules, such as "email from this address", are not checked.
 
-The check never blocks a save. It uses your own AI key and the model you chose for filing, and also runs on unchecked rules when you first open their page, and again after an update that changes what filing can do. It is an AI's judgement and can be wrong.
+The check never blocks a save. It uses your own AI key and the model you chose for filing, and also runs on unchecked rules when you first open their page, again after an update that changes what filing can do, and, for classification rules that did not pass, after you turn an attribute on or off or add one. It is an AI's judgement and can be wrong.
 
 ## Find
 

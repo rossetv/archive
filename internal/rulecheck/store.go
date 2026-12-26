@@ -228,6 +228,13 @@ func (v verdict) record(ctx context.Context, d *db.DB, j Judgement, judged bool)
 	})
 }
 
+// Recheck makes due again the classification rules that were not found to work:
+// their verdicts depend on which attributes are on.
+func Recheck(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `UPDATE rule_advice SET tried = 0 WHERE list = ? AND verdict <> ?`, Filing, Works)
+	return err
+}
+
 // Keep remembers that the advice on text is not wanted, until the rule is
 // judged again. It reports whether there was advice to set aside.
 func Keep(ctx context.Context, d *db.DB, list List, text string) (bool, error) {

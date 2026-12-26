@@ -20,11 +20,9 @@ export function emptyArchive() {
   const upload = M.ctx.can('upload');
   // A phone cannot be dropped on.
   const touch = matchMedia('(pointer: coarse)').matches;
-  // What the household records of what Archive reads.
-  const read = ['title', 'date', ...['sender', 'type', 'tag'].flatMap((k) => (attr(k) ? [lower(attr(k).name)] : []))];
   return h('div', { class: 'column wide' },
     h('div', { class: 'empty', style: 'max-width:560px' }, icon('library', 'xl'), h('h2', null, 'Your archive is empty'),
-      h('p', null, upload ? `Add your first documents. Archive reads each one, gives it a ${read.slice(0, -1).join(', ')} and ${read.at(-1)}, and files it. Nobody has to sort anything by hand.`
+      h('p', null, upload ? 'Add your first documents. Archive reads each one, gives it a title, a date and what you asked it to fill in, and files it. Nobody has to sort anything by hand.'
         : 'Nothing has been filed yet.')),
     upload && h('div', { class: 'dropzone', role: 'button', tabindex: '0', onclick: () => input.click(),
       onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } } },

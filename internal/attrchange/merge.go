@@ -374,6 +374,10 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 	if err != nil {
 		return false, err
 	}
+	// A person emptied it, and only a value a person set may fill it again.
+	if list, ok := before.([]ref); mark && !source && (before == nil || ok && len(list) == 0) {
+		return false, nil
+	}
 	got := false
 	for _, c := range held {
 		if m.to.Source() != (attributes.Source{}) {

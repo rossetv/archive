@@ -23,6 +23,13 @@ import (
 // document's reason.
 const ReasonOtherSender = "This account usually comes from someone else."
 
+// The lines a document keeps in place of an account question's own, which may
+// tell of an account.
+const (
+	ReasonCheckAccount = "Check which account this is."
+	ReasonMisread      = "The ID may have been misread."
+)
+
 // blockedByAI is ai_blocked for a document whose AI call could not be made or
 // was refused.
 const blockedByAI = 1
@@ -169,7 +176,11 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 				d = x
 			}
 		}
-		add(missing, r.Reason, d)
+		why := d.Why
+		if why == "" && !ReasonOfAnother(r.Reason, missing, ai) {
+			why = r.Reason
+		}
+		add(missing, why, d)
 	}
 	for _, d := range ai {
 		if d.Field != missing {
@@ -184,6 +195,15 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 		out.Doubts = append(out.Doubts, api.Doubt{Field: "read", Why: r.Reason, Page: pages[0], Others: []api.Candidate{}})
 	}
 	return out, s.locate(ctx, id, &out)
+}
+
+// ReasonOfAnother reports whether a document's reason is that of a question
+// about something other than field.
+func ReasonOfAnother(reason, field string, doubts []classify.Doubt) bool {
+	return slices.ContainsFunc(doubts, func(d classify.Doubt) bool {
+		return d.Field != field && (reason == d.Why ||
+			len(d.Accounts) > 0 && (reason == ReasonCheckAccount || reason == ReasonMisread))
+	})
 }
 
 // answered is what the document holds for one doubted field, to offer beside

@@ -15,6 +15,7 @@ import (
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/pipeline"
+	"github.com/rossetv/archive/internal/store"
 )
 
 const (
@@ -88,7 +89,11 @@ func (s *Service) hold(ctx context.Context, tx *sql.Tx, set attributes.Set) erro
 		noSender := w.step == stepSender && !set.On("sender")
 		asked := w.doubts
 		if noSender && !asks(asked, "sender") {
-			asked = append(slices.Clone(asked), classify.Doubt{Field: "sender", Why: w.reason})
+			why := w.reason
+			if store.ReasonOfAnother(why, "sender", w.doubts) {
+				why = ""
+			}
+			asked = append(slices.Clone(asked), classify.Doubt{Field: "sender", Why: why})
 			hidden = append(hidden, asked[len(asked)-1])
 		}
 		if len(hidden) == 0 {

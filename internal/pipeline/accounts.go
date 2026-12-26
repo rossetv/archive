@@ -25,10 +25,10 @@ const (
 	whyTwo     = "Two numbers are printed on it."
 	whySeveral = "Several numbers are printed on it."
 	whyNear    = "It is one character off one you have."
-	whyMisread = "The ID may have been misread." // whyNear without telling of the known account
+	whyMisread = store.ReasonMisread // whyNear without telling of the known account
 	whyDigits  = "Its check digits do not add up."
 	whySender  = store.ReasonOtherSender
-	whyCheck   = "Check which account this is." // whySender without telling of the known account
+	whyCheck   = store.ReasonCheckAccount // whySender without telling of the known account
 )
 
 // StoredReason is the reason to keep on a document for a doubt's line. All who

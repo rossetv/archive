@@ -25,7 +25,12 @@ import (
 // pageStride makes the FTS rowid document_id*pageStride+page; page 0 holds
 // the title, sender, tags and notes, pages 1 and up hold the text. fts_extra
 // holds, under the same rowid, other spellings to be found by; never shown.
-const pageStride = 100000
+// Under ownRow it holds the names typed over the document's accounts, apart
+// because not everybody is found them by.
+const (
+	pageStride = 100000
+	ownRow     = pageStride - 1
+)
 
 // DBTX is what reads need; both *sql.DB and *sql.Tx satisfy it.
 type DBTX interface {
@@ -48,6 +53,7 @@ type Meta struct {
 	People        []string
 	Date          string
 	Others        []string // what the household's other attributes hold
+	Typed         []string // the names typed over its accounts
 }
 
 // IndexMeta writes (or replaces) the page-0 row of a document that has no
@@ -59,8 +65,8 @@ func IndexMeta(ctx context.Context, tx *sql.Tx, docID int64, title, sender strin
 // IndexDetails writes (or replaces) the page-0 row of a document.
 func IndexDetails(ctx context.Context, tx *sql.Tx, docID int64, m Meta) error {
 	rid := docID * pageStride
-	for _, q := range []string{`DELETE FROM fts WHERE rowid = ?`, `DELETE FROM fts_extra WHERE rowid = ?`} {
-		if _, err := tx.ExecContext(ctx, q, rid); err != nil {
+	for _, q := range []string{`DELETE FROM fts WHERE rowid IN (?, ?)`, `DELETE FROM fts_extra WHERE rowid IN (?, ?)`} {
+		if _, err := tx.ExecContext(ctx, q, rid, rid+ownRow); err != nil {
 			return fmt.Errorf("search: clear meta: %w", err)
 		}
 	}
@@ -78,6 +84,10 @@ func IndexDetails(ctx context.Context, tx *sql.Tx, docID int64, m Meta) error {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO fts (rowid, title, sender, tags, notes, text) VALUES (?,?,?,?,?,'')`,
 		rid, m.Title, m.Sender, tags, m.Notes); err != nil {
 		return fmt.Errorf("search: write meta: %w", err)
+	}
+	typed := strings.Join(m.Typed, "\n")
+	if err := writeExtra(ctx, tx, rid+ownRow, strings.TrimSpace(spellings(typed)+" "+strings.Join(m.Typed, " "))); err != nil {
+		return err
 	}
 	return writeExtra(ctx, tx, rid, strings.Join(extra, " "))
 }
@@ -120,7 +130,7 @@ func IndexPages(ctx context.Context, tx *sql.Tx, docID int64, pages []PageText) 
 func IndexEach(ctx context.Context, tx *sql.Tx, docID int64, pages iter.Seq2[PageText, error]) error {
 	base := docID * pageStride
 	for _, q := range []string{`DELETE FROM fts WHERE rowid BETWEEN ? AND ?`, `DELETE FROM fts_extra WHERE rowid BETWEEN ? AND ?`} {
-		if _, err := tx.ExecContext(ctx, q, base+1, base+pageStride-1); err != nil {
+		if _, err := tx.ExecContext(ctx, q, base+1, base+ownRow-1); err != nil {
 			return fmt.Errorf("search: clear pages: %w", err)
 		}
 	}
@@ -128,7 +138,7 @@ func IndexEach(ctx context.Context, tx *sql.Tx, docID int64, pages iter.Seq2[Pag
 		if err != nil {
 			return err
 		}
-		if p.Page < 1 || p.Page >= pageStride {
+		if p.Page < 1 || p.Page >= ownRow {
 			return fmt.Errorf("search: page %d out of range", p.Page)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO fts (rowid, title, sender, tags, notes, text) VALUES (?,'','','','',?)`,
@@ -155,7 +165,7 @@ func CountPages(ctx context.Context, tx *sql.Tx, docID int64) (n int, err error)
 // their text.
 func RespellPages(ctx context.Context, tx *sql.Tx, docID int64) error {
 	base := docID * pageStride
-	if _, err := tx.ExecContext(ctx, `DELETE FROM fts_extra WHERE rowid BETWEEN ? AND ?`, base+1, base+pageStride-1); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM fts_extra WHERE rowid BETWEEN ? AND ?`, base+1, base+ownRow-1); err != nil {
 		return fmt.Errorf("search: respell pages: %w", err)
 	}
 	// One page at a time, so that the text of a long document is never held whole.

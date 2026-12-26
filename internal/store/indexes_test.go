@@ -86,7 +86,7 @@ var selections = []query.Filter{
 func unindexed(t *testing.T, s *Store, p authz.Principal, f query.Filter, sort query.Sort) []int64 {
 	t.Helper()
 	var match []query.Clause
-	if c, ok := search.MatchClause(f.Q); ok {
+	if c, ok := search.MatchClause(p, f.Q); ok {
 		match = append(match, c)
 	}
 	where, args := query.Where(p, f, "d", query.FacetNone, match...)
@@ -108,7 +108,7 @@ func TestEveryOrderIsTheSameWhicheverIndexAnswersIt(t *testing.T) {
 			for _, sort := range []query.Sort{query.SortNewest, query.SortOldest, query.SortAdded, query.SortTitle} {
 				name := fmt.Sprintf("user %d, %+v, %s", p.UserID, f, sort)
 				want := unindexed(t, s, p, f, sort)
-				where, args := query.Where(p, f, "d", query.FacetNone, searchClause(f)...)
+				where, args := query.Where(p, f, "d", query.FacetNone, searchClause(p, f)...)
 				for _, total := range []int{0, fewMatches + 1} {
 					var got []int64
 					var cur *query.Cursor

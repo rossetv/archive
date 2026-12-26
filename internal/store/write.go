@@ -439,11 +439,11 @@ func reindex(ctx context.Context, tx *sql.Tx, set attributes.Set, id int64) erro
 			*into = append(*into, v.Name)
 		}
 	}
-	others, err := searchable(ctx, tx, set, id)
+	others, typed, err := searchable(ctx, tx, set, id)
 	if err != nil {
 		return err
 	}
-	m.Others = others
+	m.Others, m.Typed = others, typed
 	return search.IndexDetails(ctx, tx, id, m)
 }
 

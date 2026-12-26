@@ -898,23 +898,22 @@ func (e *editor) ids(a attributes.Attribute, value int64) ([]string, error) {
 }
 
 // searchable is what the added attributes that are on add to a document's
-// search details.
-func searchable(ctx context.Context, tx *sql.Tx, set attributes.Set, doc int64) ([]string, error) {
+// search details, the names typed over its accounts apart.
+func searchable(ctx context.Context, tx *sql.Tx, set attributes.Set, doc int64) (others, typed []string, err error) {
 	rows, err := tx.QueryContext(ctx, `SELECT j.attribute_id, v.name, v.own_name, j.printed, NULL, ''
 		FROM document_values j JOIN attribute_values v ON v.id = j.value_id WHERE j.document_id = ?1
 		UNION ALL SELECT attribute_id, COALESCE(text, ''), '', '', amount, currency FROM document_details WHERE document_id = ?1
 		ORDER BY 1, 2`, doc)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []string
 	for rows.Next() {
 		var attribute int64
 		var name, own, printed, currency string
 		var amount sql.NullInt64
 		if err := rows.Scan(&attribute, &name, &own, &printed, &amount, &currency); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		i := slices.IndexFunc(set, func(a attributes.Attribute) bool { return a.ID == attribute && a.On() })
 		if i < 0 {
@@ -927,13 +926,16 @@ func searchable(ctx context.Context, tx *sql.Tx, set attributes.Set, doc int64) 
 		if amount.Valid {
 			name = money.Format(amount.Int64, currency)
 		}
-		for _, s := range []string{name, own, printed} {
-			if s != "" && !slices.Contains(out, s) {
-				out = append(out, s)
+		for _, s := range []string{name, printed} {
+			if s != "" && !slices.Contains(others, s) {
+				others = append(others, s)
 			}
 		}
+		if own != "" {
+			typed = append(typed, own)
+		}
 	}
-	return out, rows.Err()
+	return others, typed, rows.Err()
 }
 
 // collection is the collection with the id, as history records it.

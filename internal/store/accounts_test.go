@@ -172,3 +172,85 @@ func TestAManagerWithoutTheTrashStillListsAccountsWithinReach(t *testing.T) {
 		t.Errorf("told of an account only in the Trash: %+v", x)
 	}
 }
+
+// typedOver puts one account on the documents and types "Private clinic" over it.
+func typedOver(t *testing.T, s *Store, docs ...int64) int64 {
+	t.Helper()
+	for _, doc := range docs {
+		file(t, s, doc, typedID("1234 5678"))
+	}
+	id := accountValue(t, s, "1234 5678")
+	run(t, s, "UPDATE attribute_values SET own_name = 'Private clinic' WHERE id = ?", id)
+	for _, doc := range docs {
+		file(t, s, doc, api.PatchRequest{Title: new("Letter")})
+	}
+	return id
+}
+
+func TestATypedNameIsNotToldWhereTheAccountIsAlsoOutOfReach(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name  string
+		docs  []int64
+		trash []int64
+		p     authz.Principal
+		told  bool
+	}{
+		{"also on another collection", []int64{1, 6}, nil, alex, false},
+		{"who sees every collection", []int64{1, 6}, nil, filer, true},
+		{"all within reach", []int64{1, 3}, nil, alex, true},
+		{"the rest in their own Trash", []int64{1, 3}, []int64{3}, alex, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := attrStore(t)
+			id := typedOver(t, s, c.docs...)
+			for _, doc := range c.trash {
+				run(t, s, "UPDATE documents SET trashed_at = 1 WHERE id = ?", doc)
+			}
+			a, _ := loadSet(t, s).ByKey("account")
+			accounts, err := s.Accounts(ctx, c.p, a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := ""
+			if c.told {
+				want = "Private clinic"
+			}
+			if len(accounts) != 1 || accounts[0].ID != id || accounts[0].Own != want {
+				t.Fatalf("accounts = %+v, want own name %q", accounts, want)
+			}
+			if !c.told && accounts[0].Name() != "Acme Energy" {
+				t.Errorf("named %q, want the sender of the documents seen", accounts[0].Name())
+			}
+			got, err := s.Get(ctx, c.p, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := json.Marshal(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(b), "Private clinic") != c.told {
+				t.Errorf("the document reads %s", b)
+			}
+			list, err := s.List(ctx, c.p, query.Filter{Q: "clinic"}, query.SortNewest, "", 50)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (len(list.Documents) > 0) != c.told {
+				t.Errorf("a search for the name finds %d documents", len(list.Documents))
+			}
+			facets, err := s.Facets(ctx, c.p, query.Filter{Q: "clinic"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b, err = json.Marshal(facets.Attributes); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(b), "1234") != c.told {
+				t.Errorf("the filters of a search for the name read %s", b)
+			}
+		})
+	}
+}

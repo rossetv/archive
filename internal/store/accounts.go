@@ -23,7 +23,7 @@ import (
 type Account struct {
 	ID     int64
 	Of     string   // the sender its documents share, "" when none is known
-	Own    string   // the name typed over the sender's
+	Own    string   // the name typed over the sender's, "" where this reader is not told it
 	IDs    []string // the first stands for it
 	Count  int      // live documents the reader may see
 	Hidden bool     // also on a document out of reach, which the Trash of their own collections is not
@@ -175,6 +175,10 @@ func (s *Store) accounts(ctx context.Context, p authz.Principal, set attributes.
 		}
 		if u != nil {
 			x.Count, x.Hidden = u.count, u.hidden
+			// A typed name may have been given for what is out of this reader's reach.
+			if u.hidden && !p.AllCollections {
+				x.Own = ""
+			}
 			if set.On("sender") && len(u.senders) > 0 {
 				x.Of = slices.MinFunc(slices.Sorted(maps.Keys(u.senders)), func(i, j string) int { return u.senders[i].before(u.senders[j]) })
 			}

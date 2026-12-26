@@ -234,7 +234,7 @@ func (s *Store) List(ctx context.Context, p authz.Principal, f query.Filter, sor
 	limit = min(limit, maxLimit)
 	empty.Sort = string(srt)
 
-	extra := searchClause(f)
+	extra := searchClause(p, f)
 	where, args := query.Where(p, f, "d", query.FacetNone, extra...)
 
 	resp := empty
@@ -296,11 +296,11 @@ func (s *Store) addMatches(ctx context.Context, q string, rows []docRow) error {
 
 // searchClause returns the clause that restricts a query to the documents that
 // match f.Q, which lists, counts and facets share.
-func searchClause(f query.Filter) []query.Clause {
+func searchClause(p authz.Principal, f query.Filter) []query.Clause {
 	if f.Q == "" {
 		return nil
 	}
-	c, ok := search.MatchClause(f.Q)
+	c, ok := search.MatchClause(p, f.Q)
 	if !ok {
 		c = query.Clause{SQL: "0 = 1"}
 	}
@@ -312,9 +312,9 @@ func searchClause(f query.Filter) []query.Clause {
 // narrows, each query still applies scope. One rare word stays as it is, being
 // as quick to look up as a list.
 func (s *Store) countClause(ctx context.Context, p authz.Principal, f query.Filter) ([]query.Clause, error) {
-	match, ok := search.MatchClause(f.Q)
+	match, ok := search.MatchClause(p, f.Q)
 	if f.Q == "" || !ok {
-		return searchClause(f), nil
+		return searchClause(p, f), nil
 	}
 	scope, scopeArgs := query.Where(p, query.Filter{Which: f.Which}, "d", query.FacetNone)
 	where, args := query.Where(p, query.Filter{Which: f.Which}, "d", query.FacetNone, match)

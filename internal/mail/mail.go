@@ -102,8 +102,6 @@ type Service struct {
 	lastErr string
 	// checkedSES is the kind of inbox checked and lastErr are about.
 	checkedSES bool
-	// denied names the bucket whose key was last refused every message it tried.
-	denied string
 	// progress says how far a backlog has got, while one is being read.
 	progress string
 	// filing holds the held messages being filed now.
@@ -227,7 +225,6 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 		st.CheckedAt, st.Message, progress = time.Time{}, "", ""
 	}
 	s.stateMu.Unlock()
-	denied := s.denied
 	st.Fault = st.Message
 	switch {
 	case !cfg.SetUp():
@@ -246,9 +243,6 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	if st.Failing > 0 && st.State == "ok" {
 		st.State = "error"
 		st.Message = retryingMessage(st.Failing)
-		if denied == mailboxKey(cfg) {
-			st.Message, st.Fault = sesDenied, sesDenied
-		}
 	}
 	day := s.Now().UTC().Truncate(24 * time.Hour).Unix()
 	// Mail for another address is left alone, so it was not read.
@@ -605,15 +599,6 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 	}
 	s.lost = 0
 	in.logout()
-	// Kept from check to check: a message that is waiting its turn is not tried again.
-	if len(failed) > 0 || fresh > 0 {
-		s.stateMu.Lock()
-		s.denied = ""
-		if cfg.IsSES() && len(failed) > 0 && !slices.ContainsFunc(failed, func(err error) bool { return !accessDenied(err) }) {
-			s.denied = box
-		}
-		s.stateMu.Unlock()
-	}
 	if len(failed) > 0 {
 		return filingError{errors.Join(failed...)}
 	}

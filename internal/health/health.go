@@ -89,7 +89,7 @@ var faultExplanations = map[string]string{
 
 const proxyExplanation = "Nothing is lost; mail will be read once it gets past the proxy."
 
-const amazonExplanation = "Amazon refused the access key or can't be reached. Nothing is lost; mail will be read once it connects."
+const amazonExplanation = "Archive can't collect mail from the bucket. Amazon keeps it for 30 days, and Archive reads it once this is put right."
 
 // Explanation returns the second fixed sentence for a failing part: what it
 // means and what happens meanwhile. fault is the part's Status.Fault.

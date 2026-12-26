@@ -293,9 +293,10 @@ function facetGroups(root, inSheet) {
 
   function drawSenders() {
     const a = attr('sender');
-    const all = a ? values('sender') : [];
-    if (a) nameFind(senderFind, a);
-    sender.fill(choices('sender', all, a, a && takesArticle(a) ? plural(lower(a.name)) : '', (v) => item('sender', v), drawSenders), all.length > 0);
+    if (!a) return sender.fill([], false);
+    const all = values('sender');
+    nameFind(senderFind, a);
+    sender.fill(choices('sender', all, a, takesArticle(a) ? plural(lower(a.name)) : '', (v) => item('sender', v), drawSenders), all.length > 0);
   }
 
   return function draw(from = facets) {

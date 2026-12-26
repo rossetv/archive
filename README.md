@@ -28,7 +28,8 @@ Setup makes you the admin, then asks how people sign in, for an Anthropic or Ope
 
 | I want to | Read |
 |---|---|
-| add, check, find and delete documents, or set up email | [Documents](docs/documents.md) |
+| add, check, find and delete documents | [Documents](docs/documents.md) |
+| send documents in by email, and be told when they are filed | [Email](docs/email.md) |
 | ask Claude about my documents | [Claude](docs/claude.md) |
 | set up HTTPS, update, or change how it runs | [Running](docs/running.md) |
 | back up, restore or move to another machine | [Backup](docs/backup.md) |
@@ -39,6 +40,6 @@ Setup makes you the admin, then asks how people sign in, for an Anthropic or Ope
 
 ## What leaves your server
 
-Scanned pages and the text of your documents go to the AI provider whose key you add, and to Claude if you connect it. A document's file goes to another app only if you [list that app](docs/running.md#copy-to-another-app) and Claude is asked to copy it there.
+Scanned pages and the text of your documents go to the AI provider whose key you add, and to Claude if you connect it. A document's file goes to another app only if you [list that app](docs/running.md#copy-to-another-app) and Claude is asked to copy it there. If you turn on [confirmation emails](docs/email.md#confirmation-emails), document titles and file names go through your sending provider.
 
 Licence: [GPL-3.0](LICENSE).

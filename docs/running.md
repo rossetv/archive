@@ -1,6 +1,6 @@
 # Running Archive
 
-![People and Claude reach Archive through your HTTPS proxy. Archive is one container on port 8080, keeps everything in the /data volume, and calls out to your AI provider and mailbox.](images/setup.svg)
+![People and Claude reach Archive through your HTTPS proxy. Archive is one container on port 8080, keeps everything in the /data volume, and calls out to your AI provider and, if you use email, to your mailbox or Amazon SES, which can also send confirmations.](images/setup.svg)
 
 `/data` must be writable by user 65532. A named volume is; for a folder of your own, run `chown 65532:65532` on it. Reading a large photo or PDF briefly takes up to about 650 MB of memory.
 
@@ -64,9 +64,9 @@ Everything else is set in the web app.
 | `ARCHIVE_PUBLIC_DOOR` | none | [socket for Claude's uploads](#separate-doors-for-uploads) |
 | `ARCHIVE_APPS_DOOR` | none | [address for other apps' uploads](#separate-doors-for-uploads) |
 | `ARCHIVE_UPLOAD_URL` | the public address's `/drop` | [where Claude's upload links point](#separate-doors-for-uploads) |
-| `HTTPS_PROXY`, `NO_PROXY` | none | outgoing proxy for the AI and the mailbox |
+| `HTTPS_PROXY`, `NO_PROXY` | none | outgoing proxy for the AI and [email](email.md) |
 
-For mail, the outgoing proxy must allow `CONNECT` to port 993 (143 for STARTTLS). If it does not, name the mail server in `NO_PROXY`.
+For email, the outgoing proxy must allow `CONNECT` to your mailbox on port 993 (143 for STARTTLS) or, for Amazon SES, to `s3.<region>.amazonaws.com` on 443, and for confirmations to your sending server, usually on 465 or 587. If it does not, name that server in `NO_PROXY`.
 
 ## Separate doors for uploads
 

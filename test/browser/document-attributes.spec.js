@@ -207,3 +207,16 @@ test('the keyboard stays on a row whose value is saved another way than typed', 
   await expect(panel.getByRole('button', { name: 'Sender: Umbrella Bank. Change' })).toBeVisible();
   await expect(panel.getByRole('button', { name: /^Sender:/ })).toBeFocused();
 });
+
+test('the accounts suggested are asked for by the document\'s sender', async ({ page }) => {
+  const { id } = await bill(page);
+  const panel = await open(page, id);
+  const answered = page.waitForResponse((r) => r.url().includes('/api/values/account'));
+  await panel.getByRole('button', { name: /^Account:/ }).click();
+  const res = await answered;
+  expect(new URL(res.url()).searchParams.get('of')).toBe('Acme Energy');
+  const { values } = await res.json();
+  expect(values.length).toBeGreaterThan(0);
+  await expect(panel.locator('#values-account option')).toHaveCount(values.length);
+  expect(values.every((v) => v.of === 'Acme Energy')).toBe(true);
+});

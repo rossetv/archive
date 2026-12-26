@@ -400,8 +400,9 @@ function attributeEditor(a) {
   if (kind === 'one') return namePicker(key, current, a.name, { ...hooks, pick: (name, ref) => take(name, { ref }) });
   if (kind === 'id') {
     // The sender's accounts, or every one while the document names no sender.
-    const offer = (values) => values.filter((v) => !st.doc.sender || v.of === st.doc.sender.name).flatMap((v) => v.ids?.[0] ?? []);
-    return namePicker(key, current, a.name, { ...hooks, offer, pick: (name) => take(name, { id: name }) });
+    const offer = (values) => values.flatMap((v) => v.ids?.[0] ?? []);
+    const of = () => st.doc.sender?.name || '';
+    return namePicker(key, current, a.name, { ...hooks, offer, of, pick: (name) => take(name, { id: name }) });
   }
   const amount = kind === 'amount';
   const input = h('input', { class: 'field compact', value: current, maxlength: amount ? '40' : '2000', inputmode: amount && 'decimal', autocomplete: 'off', 'data-field': key, 'aria-label': a.name });
@@ -428,8 +429,9 @@ function box(input, { take, cancel, entered }) {
 }
 
 // A text field that offers existing values of one kind as you type. pick gets the name and {id}, {name},
-// or {} to clear. offer, for an ID, says which of them are suggested, and then by their IDs.
-function namePicker(kind, current, label, { pick, cancel, entered, offer }) {
+// or {} to clear. offer, for an ID, says which of them are suggested, and then by their IDs; of, the sender
+// whose values alone are asked for.
+function namePicker(kind, current, label, { pick, cancel, entered, offer, of }) {
   const mine = st;
   const listId = 'values-' + kind;
   const list = h('datalist', { id: listId });
@@ -439,7 +441,7 @@ function namePicker(kind, current, label, { pick, cancel, entered, offer }) {
   const fill = async () => {
     if (st !== mine) return;
     try {
-      const r = await mine.ctx.api.get(`/api/values/${kind}?q=${offer ? '' : encodeURIComponent(input.value.trim())}`);
+      const r = await mine.ctx.api.get(`/api/values/${kind}?q=${offer ? '' : encodeURIComponent(input.value.trim())}${of ? `&of=${encodeURIComponent(of())}` : ''}`);
       known = r.values || [];
       // The redraw may keep this field and swap the list beside it.
       clear(input.nextSibling).append(...(offer ? offer(known) : known.map((v) => v.name)).map((name) => h('option', { value: name })));

@@ -246,6 +246,15 @@ test('the steps say to enter the address under Addresses to accept', async ({ pa
   await expect(page.locator('details.how').getByText('Fill in the fields below')).toContainText('Addresses to accept');
 });
 
+test('an Amazon inbox saved half way through the steps is not set up yet', async ({ page }) => {
+  await page.route('**/api/settings/mail', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), kind: 'ses', bucket: 'example-inbox', region: '', access_key_id: '' } });
+  });
+  await open(page);
+  await expect(stateRow(page)).toContainText('Not set up yet.');
+});
+
 test('the template downloads from the steps', async ({ page }) => {
   await open(page);
   await choose(page, 'Amazon SES');

@@ -69,7 +69,7 @@ export async function email(c, ctx) {
     const checked = now.last_check_at ? ` · last checked ${midSentence(now.last_check_at)}` : '';
     const ses = now.kind === 'ses';
     if ((ses ? now.secret_key : now.password).needs_reentry) return status('bad', `The saved ${ses ? 'secret access key' : 'password'} can’t be read any more. Enter it again to start checking.`);
-    if (!(ses ? now.bucket : now.server)) return status('', 'Not set up yet.');
+    if (!(ses ? now.bucket && now.region && now.access_key_id : now.server)) return status('', 'Not set up yet.');
     if (s.state === 'error') return status('bad', `${s.message || 'Can’t connect.'}${checked}`);
     if (s.state === 'ok' && now.last_check_at) return status('ok', ['Connected' + checked, s.message || (seesAll && `${plural(s.messages_today, 'message', 'messages')} read today`)].filter(Boolean).join(' · '));
     return status('', 'Not checked yet.');

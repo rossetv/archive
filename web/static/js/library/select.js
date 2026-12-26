@@ -260,9 +260,10 @@ async function selectMenu(e) {
 }
 
 // undo: whether the toast offers Undo (a re-run cannot be taken back; a trash only by someone who may restore).
-async function bulk(body, message, undo = true) {
+// refused takes the words of a change the server turns down, which answers false; else they are a toast.
+async function bulk(body, message, undo = true, refused) {
   const ids = sendable();
-  if (waiting() || !ids.length) return;
+  if (waiting() || !ids.length) return false;
   const lib = T.lib;
   // Where the keyboard goes back to, should the bar go with what it acted on.
   const held = el.contains(document.activeElement);
@@ -270,7 +271,14 @@ async function bulk(body, message, undo = true) {
   busy = true;
   drawBar();
   try {
-    const r = await M.ctx.api.post('/api/bulk', { ids, ...body });
+    let r;
+    try {
+      r = await M.ctx.api.post('/api/bulk', { ids, ...body });
+    } catch (e) {
+      if (!refused || e.status !== 400) throw e;
+      refused(e.message);
+      return false;
+    }
     const reasons = {};
     for (const s of r.skipped || []) reasons[s.why] = (reasons[s.why] || 0) + 1;
     const why = Object.entries(reasons).map(([w, n]) => `${fmtN(n)} ${n === 1 ? 'is' : 'are'} ${w}`).join(', ');
@@ -417,7 +425,7 @@ function setMenu(e) {
     // A name from a list goes by value; an account, date, amount or text by the change an edit of one document sends.
     const named = a.kind === 'one';
     const send = (v) => (core ? { op: `set_${a.builtin}`, value: v } : { op: 'set_value', attribute: a.key, [named ? 'value' : 'change']: v });
-    const set = (v, name) => bulk(send(v), (c) => `${label} set to “${name}” for ${docs(c)}`);
+    const set = (v, name, refused) => bulk(send(v), (c) => `${label} set to “${name}” for ${docs(c)}`, true, refused);
     const clear = () => bulk(send(named ? {} : { clear: true }), (c) => `${label} cleared for ${docs(c)}`);
     return [{ label: label + '…', fn: () => {
       if (a.kind === 'id') finder(a, word, heading, (id, name) => set({ id }, name), (id) => set({ id }, id), clear);
@@ -439,6 +447,10 @@ function detailSheet(a, word, heading, set, clear) {
   const input = h('input', { class: 'field', autocomplete: 'off', 'aria-label': a.name,
     ...(kind === 'date' ? { type: 'date' } : { maxlength: amount ? '40' : '2000', inputmode: amount && 'decimal' }) });
   const error = h('p', { class: 'step-error', role: 'alert', hidden: true });
+  const say = (said) => {
+    error.textContent = said;
+    error.hidden = !said;
+  };
   const problem = () => {
     if (input.validity.badInput) return 'Not a real date';
     if (amount) return readAmount(input.value.trim()) === null ? 'Archive cannot read that amount' : '';
@@ -449,13 +461,13 @@ function detailSheet(a, word, heading, set, clear) {
   const none = h('button', { type: 'button', class: 'btn ghost small', onclick: () => { sheet.close(); clear(); } }, `Clear ${word}`);
   const sheet = sheetShell(heading, [input, error, h('div', null, none)], `Set ${word}`, () => {
     const said = problem();
-    error.textContent = said;
-    error.hidden = !said;
+    say(said);
     if (said) return false;
     const typed = kind === 'date' ? thisCentury(input.value) : input.value.trim();
     if (!typed) return false;
     const change = amount ? { amount: { figure: typed, currency: '' } } : { [kind]: typed };
-    set(change, kind === 'date' ? dateText(typed) : typed);
+    // Held open until the server has taken it: only it knows what every selected document holds.
+    return set(change, kind === 'date' ? dateText(typed) : typed, (words) => (error.isConnected ? say(words) : M.ctx.toast(words, { kind: 'bad' })));
   });
   const filled = () => Boolean(input.value.trim() || input.validity.badInput);
   const check = () => { sheet.go.disabled = !filled(); error.hidden = true; };
@@ -466,7 +478,11 @@ function detailSheet(a, word, heading, set, clear) {
 
 function sheetShell(heading, fields, goLabel, go) {
   let s;
-  const btn = h('button', { type: 'button', class: 'btn primary', onclick: () => { const ok = go(); if (ok !== false) s.close(); } }, goLabel);
+  const btn = h('button', { type: 'button', class: 'btn primary', onclick: async () => {
+    btn.disabled = true;
+    if (await go() === false) btn.disabled = false;
+    else s.close();
+  } }, goLabel);
   s = M.ctx.sheet(h('div', null, h('div', { class: 'panel-head' }, h('h2', null, heading)), h('div', { class: 'panel-body' }, fields),
     h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => s.close() }, 'Cancel'), btn)), { label: heading });
   return { go: btn, close: s.close };

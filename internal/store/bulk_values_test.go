@@ -106,9 +106,17 @@ func TestOneAmountGoesToAllTheDocumentsInOneCurrency(t *testing.T) {
 	out := bulkSet(t, s, boss, "amount", money12("5"), 1, 2)
 	all(`{"amount":5000,"currency":"EUR"}`, 1, 2)
 	unbulk(t, s, out)
-	// Where they differ, the one most used.
-	bulkSet(t, s, boss, "amount", money12("6"), 1, 2, 3)
-	all(`{"amount":6000,"currency":"GBP"}`, 1, 2, 3)
+	// Where they differ, one that names none is refused and changes nothing.
+	c := money12("6")
+	_, err := s.Bulk(context.Background(), boss, api.BulkRequest{IDs: []int64{1, 2, 3}, Op: "set_value", Attribute: "amount", Change: &c}, 0)
+	refused(t, err, "different currencies")
+	all(`{"amount":1000,"currency":"EUR"}`, 1)
+	holds(t, s, 2, "amount", "")
+	bulkSet(t, s, boss, "amount", money12("$6"), 1, 2, 3)
+	all(`{"amount":6000,"currency":"USD"}`, 1, 2, 3)
+	// Where none has a value, the one most used elsewhere.
+	bulkSet(t, s, boss, "amount", money12("7"), 9)
+	all(`{"amount":7000,"currency":"USD"}`, 9)
 }
 
 func TestABadValueOfManyDocumentsChangesNone(t *testing.T) {

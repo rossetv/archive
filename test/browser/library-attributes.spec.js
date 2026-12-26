@@ -306,3 +306,26 @@ test('several documents are given an account, a date and an amount, and have the
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(() => held('amount')).not.toContain('42.50');
 });
+
+test('an amount with no currency is refused in the sheet where the documents use different ones', async ({ page, standin, expectError }) => {
+  expectError(400, '/api/bulk');
+  const name = (await get(page, '/api/me')).attributes.find((a) => a.key === 'amount').name;
+  const two = (await get(page, '/api/documents?limit=60')).documents.slice(0, 2);
+  for (const [i, currency] of ['EUR', 'GBP'].entries()) {
+    await change(page, standin, 'PATCH', `/api/documents/${two[i].id}`, { attributes: { amount: { amount: { figure: '1', currency } } } });
+  }
+  await open(page);
+  await page.getByRole('button', { name: 'Select', exact: true }).first().click();
+  for (const d of two) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
+  await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Details' }).click();
+  await page.getByRole('menuitem', { name: `${name}…`, exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const box = dialog.getByLabel(name, { exact: true });
+  await box.fill('5');
+  await box.press('Enter');
+  await expect(dialog.getByRole('alert')).toHaveText('These documents use different currencies. Add one, like £42.50.');
+  await box.fill('£42.50');
+  await box.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => (await get(page, `/api/documents/${two[0].id}`)).attributes.find((a) => a.key === 'amount').amount.currency).toBe('GBP');
+});

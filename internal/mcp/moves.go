@@ -662,6 +662,9 @@ func (t *tools) losing(ctx context.Context, set attributes.Set, in bulkIn) (m mo
 // write it.
 func (t *tools) overwriting(ctx context.Context, a attributes.Attribute, in bulkIn) (m moves, err error) {
 	r, err := t.Store.TryBulk(ctx, t.p, in.request(), limits.MCPBulkCap)
+	if errors.Is(err, store.ErrCurrencies) {
+		return m, badInput("These documents use different currencies, so nothing was changed. Give amount.currency, such as GBP.")
+	}
 	if err != nil || len(r.IDs) == 0 {
 		return m, err
 	}

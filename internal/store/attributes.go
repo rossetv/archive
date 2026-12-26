@@ -494,7 +494,8 @@ func (e *editor) usedCurrency(a attributes.Attribute, docs ...int64) (code strin
 }
 
 // sharedCurrency is the currency one amount has on all of docs: the one those
-// that have an amount agree on, else the one most used on amounts. A document
+// that have an amount agree on, else, where none has one, the one most used on
+// amounts. Where they differ there is none, and it is refused. A document
 // the caller may not see has no say.
 func (e *editor) sharedCurrency(a attributes.Attribute, docs []int64) (string, error) {
 	list, err := json.Marshal(docs)
@@ -508,8 +509,11 @@ func (e *editor) sharedCurrency(a attributes.Attribute, docs []int64) (string, e
 		`SELECT COUNT(DISTINCT x.currency), COALESCE(MIN(x.currency), '') FROM document_details x JOIN documents d ON d.id = x.document_id
 		WHERE x.attribute_id = ? AND x.currency <> '' AND d.id IN (SELECT value FROM json_each(?)) AND `+vis,
 		append([]any{a.ID, string(list)}, args...)...).Scan(&n, &code)
-	if err != nil || n == 1 {
+	switch {
+	case err != nil || n == 1:
 		return code, err
+	case n > 1:
+		return "", ErrCurrencies
 	}
 	return e.usedCurrency(a)
 }

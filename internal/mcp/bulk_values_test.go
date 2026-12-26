@@ -85,3 +85,23 @@ func TestClaudeIsToldWhichDocumentsTheAttributeDoesNotCover(t *testing.T) {
 	}
 	has(t, out.Skipped[0].Why, "does not cover")
 }
+
+func TestClaudeIsToldToNameTheCurrencyWhereTheDocumentsUseDifferentOnes(t *testing.T) {
+	f := owner(t)
+	on := true
+	if _, err := f.Deps.Attributes.Edit(context.Background(), byPerson(f.Alex), "amount", attrchange.Patch{On: &on}); err != nil {
+		t.Fatal(err)
+	}
+	ids := f.docs(t, 2, f.AlexCol)
+	cs, who := f.talking(t, "accept")
+	set := func(figure, currency string, docs ...int64) m {
+		return m{"ids": docs, "op": "set_value", "attribute": "amount", "change": m{"amount": m{"figure": figure, "currency": currency}}}
+	}
+	ok[bulkOut](t, cs, "bulk_edit", set("1", "EUR", ids[0]))
+	ok[bulkOut](t, cs, "bulk_edit", set("1", "GBP", ids[1]))
+	words, isErr := call(t, cs, "bulk_edit", set("5", "", ids...))
+	if !isErr || len(who.asked) != 0 || f.count(t, `SELECT COUNT(*) FROM document_details WHERE amount = 1000`) != 2 {
+		t.Fatalf("%v %q, asked %q", isErr, words, who.asked)
+	}
+	has(t, words, "different currencies", "amount.currency")
+}

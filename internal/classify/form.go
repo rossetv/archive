@@ -1,6 +1,7 @@
 package classify
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -93,49 +94,92 @@ func Try(ctx context.Context, c *ai.Client, model string, set attributes.Set) er
 	return err
 }
 
-func quoted(v any) string {
-	b, _ := json.Marshal(v) // strings into memory: cannot fail
-	return string(b)
+// object is a JSON object that keeps the order of its members: providers fill
+// properties in the order the form gives them.
+type object []member
+
+type member struct {
+	name  string
+	value any
 }
 
-// shape is the schema of one attribute's value, and what it says of it.
-func shape(a attributes.Attribute) string {
-	name := cleantext.Line(a.Name, maxNewNameRunes)
-	text := func(hint string) string { return `{"type":"string","description":` + quoted(name+": "+hint) + `}` }
-	object := func(hint, required, properties string) string {
-		return `{"type":"object","additionalProperties":false,"required":` + required + `,"properties":` + properties +
-			`,"description":` + quoted(name+": "+hint) + `}`
+func (o object) MarshalJSON() ([]byte, error) {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, m := range o {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		name, err := json.Marshal(m.name)
+		if err != nil {
+			return nil, err
+		}
+		value, err := json.Marshal(m.value)
+		if err != nil {
+			return nil, err
+		}
+		b.Write(name)
+		b.WriteByte(':')
+		b.Write(value)
 	}
+	b.WriteByte('}')
+	return b.Bytes(), nil
+}
+
+func (o object) names() []string {
+	names := make([]string, len(o))
+	for i, m := range o {
+		names[i] = m.name
+	}
+	return names
+}
+
+// typed is the schema of one type, with what else it says.
+func typed(kind string, more ...member) object {
+	return append(object{{"type", kind}}, more...)
+}
+
+// closed is the schema of an object that holds all these properties and no other.
+func closed(properties object, more ...member) object {
+	return append(typed("object", member{"additionalProperties", false},
+		member{"required", properties.names()}, member{"properties", properties}), more...)
+}
+
+func described(s string) member { return member{"description", s} }
+
+// shape is the schema of one attribute's value, and what it says of it.
+func shape(a attributes.Attribute) object {
+	name := cleantext.Line(a.Name, maxNewNameRunes)
+	hint := func(s string) member { return described(name + ": " + s) }
+	str := typed("string")
+	list := typed("array", member{"items", str})
 	switch a.Kind {
 	case attributes.Several:
-		return `{"type":"array","items":{"type":"string"},"description":` +
-			quoted(name+": as many as the rules say, one name each; empty when none") + `}`
+		return append(list, hint("as many as the rules say, one name each; empty when none"))
 	case attributes.ID:
-		return object("the main one as printed, or empty, and any others that are printed", `["id","others"]`,
-			`{"id":{"type":"string"},"others":{"type":"array","items":{"type":"string"}}}`)
+		return closed(object{{"id", str}, {"others", list}},
+			hint("the main one as printed, or empty, and any others that are printed"))
 	case attributes.Amount:
-		return object("the figure as printed, without its currency, or empty; the currency as its three-letter ISO 4217 code, from the sign or word printed and, "+
-			"for a shared sign such as $ or kr, where the sender is, or empty if unclear", `["figure","currency"]`,
-			`{"figure":{"type":"string"},"currency":{"type":"string"}}`)
+		return closed(object{{"figure", str}, {"currency", str}},
+			hint("the figure as printed, without its currency, or empty; the currency as its three-letter ISO 4217 code, from the sign or word printed and, "+
+				"for a shared sign such as $ or kr, where the sender is, or empty if unclear"))
 	case attributes.Date:
-		return text("YYYY-MM-DD, or empty")
+		return typed("string", hint("YYYY-MM-DD, or empty"))
 	case attributes.Text:
-		return text("one short line, or empty")
+		return typed("string", hint("one short line, or empty"))
 	}
-	return text("one name, or empty")
+	return typed("string", hint("one name, or empty"))
 }
 
 // makeForm builds the form, and lists the properties an answer must have.
 func makeForm(set attributes.Set, only string) (json.RawMessage, []string) {
-	var names, properties []string
-	add := func(name, schema string) {
-		names = append(names, name)
-		properties = append(properties, quoted(name)+":"+schema)
-	}
+	var properties object
+	add := func(name string, schema object) { properties = append(properties, member{name, schema}) }
+	str := typed("string")
 	var fields []string
 	if only == "" {
-		add("title", `{"type":"string"}`)
-		add("date", `{"type":"string","description":"YYYY-MM-DD or empty"}`)
+		add("title", str)
+		add("date", typed("string", described("YYYY-MM-DD or empty")))
 		fields = []string{"title", "date"}
 	}
 	for _, a := range asked(set, only) {
@@ -143,22 +187,28 @@ func makeForm(set attributes.Set, only string) (json.RawMessage, []string) {
 		fields = append(fields, a.Key)
 	}
 	if only == "" {
-		add("matched_collection_rules", `{"type":"array","items":{"type":"integer"},"description":"Ids of the collection rules this document matches"}`)
+		add("matched_collection_rules", typed("array", member{"items", typed("integer")},
+			described("Ids of the collection rules this document matches")))
 	}
-	add("confidence", `{"type":"string","enum":["high","medium","low"]}`)
+	add("confidence", typed("string", member{"enum", []string{"high", "medium", "low"}}))
 	if only == "" {
-		add("reason", `{"type":"string","description":"When confidence is low, one short sentence saying what is unclear, else empty"}`)
+		add("reason", typed("string", described("When confidence is low, one short sentence saying what is unclear, else empty")))
 	}
-	add("doubts", `{"type":"array","description":"Each detail you are unsure of, the least sure first; else empty","items":{"type":"object","additionalProperties":false,`+
-		`"required":["field","why","printed","others"],"properties":{`+
-		`"field":{"type":"string","enum":`+quoted(fields)+`},`+
-		`"why":{"type":"string","description":"One short plain line"},`+
-		`"printed":{"type":"string","description":"The words of the document your value comes from, exactly as written, or empty"},`+
-		`"others":{"type":"array","description":"Other values it could be, if the document shows any. Where the detail holds several names, each is one name it does not already hold","items":{"type":"object","additionalProperties":false,`+
-		`"required":["value","printed"],"properties":{"value":{"type":"string","description":"A date is YYYY-MM-DD; an amount is its figure then its ISO 4217 currency code"},`+
-		`"printed":{"type":"string","description":"Exactly as written in the document, or empty"}}}}}}}`)
-	return json.RawMessage(`{"type":"object","additionalProperties":false,"required":` + quoted(names) +
-		`,"properties":{` + strings.Join(properties, ",") + `}}`), names
+	other := closed(object{
+		{"value", typed("string", described("A date is YYYY-MM-DD; an amount is its figure then its ISO 4217 currency code"))},
+		{"printed", typed("string", described("Exactly as written in the document, or empty"))},
+	})
+	doubt := closed(object{
+		{"field", typed("string", member{"enum", fields})},
+		{"why", typed("string", described("One short plain line"))},
+		{"printed", typed("string", described("The words of the document your value comes from, exactly as written, or empty"))},
+		{"others", typed("array",
+			described("Other values it could be, if the document shows any. Where the detail holds several names, each is one name it does not already hold"),
+			member{"items", other})},
+	})
+	add("doubts", typed("array", described("Each detail you are unsure of, the least sure first; else empty"), member{"items", doubt}))
+	form, _ := json.Marshal(closed(properties)) // strings and lists into memory: cannot fail
+	return form, properties.names()
 }
 
 var kindWords = map[attributes.Kind]string{

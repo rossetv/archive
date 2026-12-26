@@ -16,6 +16,7 @@ import (
 
 	"github.com/rossetv/archive/internal/app"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/maintenance"
 )
 
 func TestReadLimit(t *testing.T) {
@@ -62,6 +63,17 @@ func TestServeAnswersHealthzThenStopsOnCancel(t *testing.T) {
 	addr := ln.Addr().String()
 	_ = ln.Close()
 	data := filepath.Join(t.TempDir(), "data")
+	// With maintenance just run, the start runs none: its snapshot would make
+	// the data folder again while the test has it moved away.
+	a, err := app.New(context.Background(), app.Config{Data: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = a.Maintenance.Settings.Put(context.Background(), maintenance.KeyLast, maintenance.Result{At: time.Now()})
+	_ = a.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)

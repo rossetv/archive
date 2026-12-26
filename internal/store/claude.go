@@ -201,7 +201,10 @@ func (e *editor) undoEntry(hid int64, record bool) (int64, error) {
 	if err := e.tx.QueryRowContext(e.ctx, "SELECT old, new FROM history WHERE id = ?", hid).Scan(&old, &new); err != nil {
 		return 0, err
 	}
-	if _, err := e.undoRow(hid); err != nil {
+	e.recording = true
+	_, err = e.undoRow(hid)
+	e.recording = false
+	if err != nil {
 		return 0, err
 	}
 	_, attribute, err := e.attr(field)

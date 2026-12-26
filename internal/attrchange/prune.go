@@ -91,6 +91,7 @@ func (s *Service) clear(ctx context.Context, tx *sql.Tx, a attributes.Attribute)
 		`DELETE FROM document_details WHERE attribute_id = ?1`,
 		`DELETE FROM document_by_hand WHERE attribute_id = ?1`,
 		`DELETE FROM attribute_fills WHERE attribute_id = ?1`,
+		`DELETE FROM attribute_filled WHERE attribute_id = ?1`,
 		`DELETE FROM attribute_ids WHERE attribute_id = ?1`,
 		`DELETE FROM attribute_aliases WHERE attribute_id = ?1`,
 		`DELETE FROM attribute_values WHERE attribute_id = ?1`,

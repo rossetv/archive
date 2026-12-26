@@ -380,3 +380,30 @@ func TestNoChangeListedCountsDocumentsForWhoeverSeesNoTrash(t *testing.T) {
 		t.Errorf("without the Trash, counted: %q", got)
 	}
 }
+
+func TestASaveOfARuleMadeFromAnOlderOneIsRefused(t *testing.T) {
+	e := newAttrEnv(t)
+	path := "/api/attributes/" + e.add(t, "Trip", "text")
+	stale := func(body string) {
+		t.Helper()
+		if got := e.ok(t, 409, "PATCH", path, body); !strings.Contains(got, `"stale":true`) {
+			t.Errorf("refusal: %s", got)
+		}
+	}
+	e.ok(t, 200, "PATCH", path, `{"rule":"Theirs.","rule_was":"The Trip of it."}`)
+	stale(`{"rule":"Mine.","rule_was":"The Trip of it."}`)
+	stale(`{"rule":"Mine.","rule_was":"The Trip of it."}`)
+	if body := e.ok(t, 200, "GET", "/api/attributes", ""); !strings.Contains(body, `"rule":"Theirs."`) {
+		t.Errorf("the other's rule is gone: %s", body)
+	}
+	// Another setting or the name changing is no reason, nor is sending the rule that stands, or a request
+	// that does not say what it was made from.
+	e.ok(t, 200, "PATCH", path, `{"ask":true,"name":"Journey"}`)
+	e.ok(t, 200, "PATCH", path, `{"rule":" Theirs. ","rule_was":"The Trip of it."}`)
+	e.ok(t, 200, "PATCH", path, `{"rule":"Ours.","rule_was":"Theirs."}`)
+	e.ok(t, 200, "PATCH", path, `{"rule":"Anyone's."}`)
+	e.ok(t, 200, "PATCH", path, `{"on":false}`)
+	stale(`{"rule":"Mine.","rule_was":"Ours."}`)
+	e.ok(t, 204, "DELETE", path+"?confirm=1", "")
+	stale(`{"rule":"Mine.","rule_was":"Anyone's."}`)
+}

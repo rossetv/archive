@@ -198,15 +198,20 @@ func makeForm(set attributes.Set, only string) (json.RawMessage, []string) {
 		{"value", typed("string", described("A date is YYYY-MM-DD; an amount is its figure then its ISO 4217 currency code"))},
 		{"printed", typed("string", described("Exactly as written in the document, or empty"))},
 	})
-	doubt := closed(object{
-		{"field", typed("string", member{"enum", fields})},
+	doubt := object{{"field", typed("string", member{"enum", fields})}}
+	// Whoever asks for one attribute alone leaves it empty at any doubt.
+	if only == "" && slices.ContainsFunc(asked(set, only), func(a attributes.Attribute) bool { return a.Kind == attributes.Several }) {
+		doubt = append(doubt, member{"names", typed("array", member{"items", str},
+			described("Where the detail holds several names, those of them you are unsure of, written the same; else empty"))})
+	}
+	doubt = append(doubt, object{
 		{"why", typed("string", described("One short plain line"))},
 		{"printed", typed("string", described("The words of the document your value comes from, exactly as written, or empty"))},
 		{"others", typed("array",
 			described("Other values it could be, if the document shows any. Where the detail holds several names, each is one name it does not already hold"),
 			member{"items", other})},
-	})
-	add("doubts", typed("array", described("Each detail you are unsure of, the least sure first; else empty"), member{"items", doubt}))
+	}...)
+	add("doubts", typed("array", described("Each detail you are unsure of, whatever the confidence, the least sure first; else empty. Not one that the document settles"), member{"items", closed(doubt)}))
 	form, _ := json.Marshal(closed(properties)) // strings and lists into memory: cannot fail
 	return form, properties.names()
 }

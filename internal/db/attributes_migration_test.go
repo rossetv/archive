@@ -115,6 +115,9 @@ func TestUpgradeKeepsEveryRow(t *testing.T) {
 			was.rows = slices.DeleteFunc(was.rows, func(r string) bool {
 				return strings.Contains(r, `"Document types: `) || strings.Contains(r, `"People: `)
 			})
+			// Its default wording has changed since.
+			reworded := func(r string) bool { return strings.Contains(r, `"Needs a look: `) }
+			was.rows, is.rows = slices.DeleteFunc(was.rows, reworded), slices.DeleteFunc(is.rows, reworded)
 		}
 		if !slices.Equal(was.rows, is.rows) {
 			t.Errorf("%s: %d rows before, %d after, and they differ", name, len(was.rows), len(is.rows))

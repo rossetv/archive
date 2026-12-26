@@ -120,8 +120,14 @@ type editor struct {
 	bulk  bool // one change applied to many documents
 	// recorded is set once an undo wrote an entry of its own.
 	recorded bool
-	set      attributes.Set // loaded by attrs on first use
-	heard    map[int64]bool // filled by hears
+	// recording is set while an undo that gets an entry of its own runs.
+	recording bool
+	// made is the account the undo at hand had to make again, as history holds it.
+	made  sql.NullString
+	set   attributes.Set // loaded by attrs on first use
+	heard map[int64]bool // filled by hears
+	// kept are the added attributes the last edit marked without changing them.
+	kept []int64
 }
 
 func (s *Store) newEditor(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) *editor {
@@ -335,7 +341,8 @@ func (e *editor) logMarked(doc int64, field string, oldJSON, newJSON any, was sq
 }
 
 // fieldSettled marks, in the history, that the latest entry of a field settled a
-// needs-a-look; it is bookkeeping and never shown.
+// needs-a-look, or, with no new side, what an answer left as it was (keptMarks);
+// it is bookkeeping and never shown.
 const fieldSettled = "settled"
 
 // logSettled records that the newest history entry of field settled the document.
@@ -349,8 +356,15 @@ func (e *editor) logSettled(doc int64, field string, doubt any) error {
 	if !hid.Valid {
 		return nil
 	}
+	if err := e.logBookkeeping(doc, doubt, hid.Int64); err != nil {
+		return err
+	}
+	return e.logKept(doc, hid.Int64)
+}
+
+func (e *editor) logBookkeeping(doc int64, old, new any) error {
 	_, err := e.tx.ExecContext(e.ctx, "INSERT INTO history (document_id, at, user_id, via_claude, field, old, new) VALUES (?, ?, NULL, 0, ?, ?, ?)",
-		doc, e.now, fieldSettled, doubt, hid.Int64)
+		doc, e.now, fieldSettled, old, new)
 	return err
 }
 
@@ -514,6 +528,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		return false, err
 	}
 	changed := false
+	e.kept = nil
 	var gaveDate, gaveSender, gaveCollection bool
 	var corrected []string // changed fields that can answer the AI's doubt
 	text := func(field string, in *string, cur string, max int, nonEmpty bool) error {

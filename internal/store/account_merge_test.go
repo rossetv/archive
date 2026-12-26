@@ -224,3 +224,47 @@ func TestTheHistoryOfAnAccountMergeSaysSo(t *testing.T) {
 		t.Errorf("history reads %q", got)
 	}
 }
+
+func TestAnEditMadeWhileTwoAccountsWereMergedIsUndoneOnceTheMergeIs(t *testing.T) {
+	ctx := context.Background()
+	m := accounts(t)
+	was := m.account(firstID)
+	batch := m.merge(firstID, secondID)
+	added := api.PatchRequest{Attributes: map[string]api.AttributeChange{"account": {IDs: []string{firstID, "ZZ-30303"}}}}
+	if _, err := m.docs.Edit(ctx, person, 1, added); err != nil {
+		t.Fatal(err)
+	}
+	edit := m.entry()
+	if _, err := m.values.Undo(ctx, person, batch); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.docs.Undo(ctx, person, edit); err != nil {
+		t.Fatal(err)
+	}
+	if a, p := m.on(); a != was || p != firstID {
+		t.Errorf("document on %d %q, want %d %q", a, p, was, firstID)
+	}
+}
+
+func TestUndoingAnAnswerKeepsAnIDTypedInSettingsInPlaceOfItsOwn(t *testing.T) {
+	ctx := context.Background()
+	m := accounts(t)
+	const typedSince = "2222 2222"
+	account, made := m.account(firstID), m.entry()
+	if err := m.values.AddID(ctx, person, "account", account, typedSince); err != nil {
+		t.Fatal(err)
+	}
+	m.file(1, secondID)
+	moved := m.entry()
+	if err := m.values.RemoveID(ctx, person, "account", account, firstID); err != nil {
+		t.Fatal(err)
+	}
+	for _, hid := range []int64{moved, made} {
+		if _, err := m.docs.Undo(ctx, person, hid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := m.account(typedSince); got != account {
+		t.Errorf("the ID typed in Settings is on account %d, was on %d", got, account)
+	}
+}

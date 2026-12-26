@@ -281,9 +281,8 @@ func (r reading) printsFigure(thousandths int64, code string) bool {
 }
 
 // Settle is told which attributes apply in the collection chosen. It drops what
-// does not apply, a doubt too slight to count, and what the model doubted of an
-// attribute that is not to be asked about, and reports whether a person has to
-// look.
+// does not apply, and what the model doubted of an attribute that is not to be
+// asked about, and reports whether a person has to look.
 func (r *Result) Settle(applies func(key string) bool) bool {
 	if r.asked == nil {
 		return r.NeedsLook
@@ -293,15 +292,18 @@ func (r *Result) Settle(applies func(key string) bool) bool {
 			r.drop(a)
 		}
 	}
+	// What it says of the document as a whole is no reason to ask about one detail.
+	if !r.Low {
+		r.Reason = ""
+	}
 	var kept []Doubt
 	for _, d := range r.Doubts {
-		// A doubt about the title, the date or the five a household always had
-		// counts only when the model calls its reading low, so a slight one
-		// neither asks nor empties.
-		a, ok := r.asked.ByKey(d.Field)
-		if !r.low && (d.Field == "title" || d.Field == "date" || ok && isFive(a)) {
+		// The title and the date have no setting of their own, so a slight doubt
+		// about one is let go.
+		if !r.Low && (d.Field == "title" || d.Field == "date") {
 			continue
 		}
+		a, ok := r.asked.ByKey(d.Field)
 		if ok {
 			if !applies(a.Key) {
 				continue
@@ -311,6 +313,11 @@ func (r *Result) Settle(applies func(key string) bool) bool {
 				continue
 			}
 		}
+		why := r.naming(a, d)
+		if r.Reason == d.Why {
+			r.Reason = why
+		}
+		d.Why, d.Names = why, nil
 		kept = append(kept, d)
 	}
 	r.Doubts = kept
@@ -318,16 +325,39 @@ func (r *Result) Settle(applies func(key string) bool) bool {
 	return r.NeedsLook
 }
 
+// naming is why d is asked, saying which names it is about where that is only
+// some of those a holds.
+func (r *Result) naming(a attributes.Attribute, d Doubt) string {
+	held := r.Values[a.Key].Names
+	switch a.Builtin {
+	case "person":
+		held = r.People
+	case "tag":
+		held = r.Tags
+	}
+	if len(d.Names) == 0 || len(d.Names) >= len(held) {
+		return d.Why
+	}
+	return sentence("Not sure about " + strings.Join(d.Names, ", ") + ". " + d.Why)
+}
+
+// sameName reports whether two names of one attribute are the same one.
+func sameName(a, b string) bool { return db.SameName(db.Straight(a), db.Straight(b)) }
+
 // leaveEmpty takes away what d doubts of a. Of several names that is only
-// those d gives: the rest the model was sure of.
+// those d gives: the rest the model was sure of. Where it gives none, a slight
+// doubt about the people or the tags does not take a lone name away.
 func (r *Result) leaveEmpty(a attributes.Attribute, d Doubt) {
 	if a.Kind != attributes.Several {
 		r.drop(a)
 		return
 	}
 	doubted := func(name string) bool {
-		same := func(s string) bool { return db.SameName(db.Straight(s), db.Straight(name)) }
-		return same(d.Value) || slices.ContainsFunc(d.Others, func(o Alternative) bool { return same(o.Value) })
+		same := func(s string) bool { return sameName(s, name) }
+		if len(d.Names) > 0 {
+			return slices.ContainsFunc(d.Names, same)
+		}
+		return (r.Low || !isFive(a)) && same(d.Value) || slices.ContainsFunc(d.Others, func(o Alternative) bool { return same(o.Value) })
 	}
 	var left []string
 	switch a.Builtin {
@@ -411,6 +441,9 @@ func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) []Doubt {
 		}
 		if isAttribute && in.Attributes != nil {
 			v, ok := r.value(x, g)
+			if x.Kind == attributes.Several {
+				clipped.Names = r.doubtedNames(a.Doubts, x, v.Names)
+			}
 			if ok {
 				clipped.Value = v.word()
 			} else if unprintedIsSilent(x) && len(clipped.Others) == 0 {
@@ -418,6 +451,19 @@ func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) []Doubt {
 			}
 		}
 		out = append(out, clipped)
+	}
+	return out
+}
+
+// doubtedNames are those of the names held for x that any of its doubts gives.
+func (r reading) doubtedNames(doubts []Doubt, x attributes.Attribute, held []string) (out []string) {
+	for _, name := range held {
+		if slices.ContainsFunc(doubts, func(d Doubt) bool {
+			return strings.EqualFold(d.Field, x.Key) &&
+				slices.ContainsFunc(d.Names, func(n string) bool { return sameName(newName(n, r.offered[x.Key]), name) })
+		}) {
+			out = append(out, name)
+		}
 	}
 	return out
 }

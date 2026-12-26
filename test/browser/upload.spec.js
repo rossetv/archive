@@ -257,13 +257,20 @@ const drag = (page, type) => page.evaluate((kind) => {
 }, type);
 const veil = (page) => page.getByRole('heading', { name: 'Drop to add to Archive' });
 
+// Changing pages takes the sign away, and goto may return before the page has heard of the change.
+const turnTo = (page, where) => page.evaluate((hash) => new Promise((done) => {
+  if (location.hash === hash) { done(); return; }
+  addEventListener('hashchange', () => done(), { once: true });
+  location.hash = hash;
+}), `#/${where}`);
+
 test('the drop sign shows on every page and goes with the drag', async ({ page }) => {
   await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
     ? route.fulfill({ json: { results: [{ name: 'dragged.pdf', error: 'refused' }] } }) : route.fallback()));
   await page.goto('/#/library');
   await expect(account(page)).toBeVisible();
   for (const where of ['library', 'activity', 'trash']) {
-    await page.goto(`/#/${where}`);
+    await turnTo(page, where);
     await drag(page, 'dragenter');
     await expect(veil(page)).toHaveCount(1);
     await drag(page, 'dragleave');

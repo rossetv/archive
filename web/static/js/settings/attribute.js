@@ -3,11 +3,11 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { kindWords } from '../attributes.js';
-import { head, sgroup, srow, seg, toggle, savebar, addCleanup, notice, dialog, submitter } from './ui.js';
-import { keptPlace } from './saved.js';
+import { head, sgroup, srow, seg, toggle, savebar, addCleanup, notice, dialog, submitter, reload } from './ui.js';
+import { keepPlace, keptPlace } from './saved.js';
 import { advice, attributeRule, noteSaved } from './advice.js';
 import { deleteAttribute, docs, seesTrash, senderWord, unnamed } from './attribute-delete.js';
-import { offerFill } from './attributes.js';
+import { offerFill, offers, forget as closeOffer } from './attributes.js';
 import { values, affected } from './values.js';
 
 const LISTED = ['one', 'several', 'id'];
@@ -44,7 +44,8 @@ export async function attribute(c, ctx, key) {
   const bar = savebar(ctx, async () => {
     const next = state();
     const patch = {};
-    if (next.rule !== a.rule) patch.rule = next.rule;
+    // The rule it was made from goes with it, so that another's newer one is not written over.
+    if (next.rule !== a.rule) Object.assign(patch, { rule: next.rule, rule_was: a.rule });
     if (next.everywhere !== a.everywhere || (!next.everywhere && String(next.collections) !== String([...a.collections].sort((x, y) => x - y)))) {
       patch.everywhere = next.everywhere;
       if (!next.everywhere) patch.collections = next.collections;
@@ -56,7 +57,7 @@ export async function attribute(c, ctx, key) {
     await ctx.refreshMe().catch(() => {});
     // A save that lands after the page was left is not news at the next visit.
     if (c.isConnected) noteSaved(attributeRule(after), [was], [after.rule]);
-  }, () => { now = read(); editing = false; paintRule(); }, state);
+  }, () => { now = read(); editing = false; paintRule(); }, state, () => { keepPlace(); reload(ctx); });
   // The bar shows itself at any mark, and what was put back is no change.
   const mark = () => { if (document.querySelector('.savebar:not(.leaving, .tax-bar)') || dirty()) bar.mark(); };
   // What is typed is dropped with the attribute, so that leaving for the list asks nothing.
@@ -76,13 +77,11 @@ export async function attribute(c, ctx, key) {
     const { note, btn } = submitter('Fill in', async () => {
       await run();
       close();
+      await follow();
       return true;
     });
     return { body: [note], foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn] };
   }));
-
-  // The offer to fill in, which goes once the attribute is turned off.
-  let offer;
 
   const turn = async (on) => {
     try {
@@ -92,12 +91,14 @@ export async function attribute(c, ctx, key) {
       return;
     }
     a.on = on;
+    // Turning it off ends its fill.
+    if (!on) a.filling = null;
     paintHead();
-    offer?.close();
+    closeOffer(key);
     await ctx.refreshMe().catch(() => {});
     if (!on) ctx.toast(`${a.name} is off. Its values are kept, and come back when you turn it on.`, { kind: 'ok' });
     else if (full && !all.filed) ctx.toast(`${a.name} is on for new documents`, { kind: 'ok' });
-    else offer = ctx.toast(`${a.name} is on for new documents`, { sticky: true, dismiss: () => {}, action: { label: 'Fill in older ones', fn: fill } });
+    else offers.set(key, ctx.toast(`${a.name} is on for new documents`, { sticky: true, dismiss: () => {}, action: { label: 'Fill in older ones', fn: fill } }));
   };
 
   const rename = () => dialog(ctx, { title: `Rename “${a.name}”` }, (close) => {
@@ -131,29 +132,70 @@ export async function attribute(c, ctx, key) {
   const remove = () => deleteAttribute(ctx, { key, builtin: a.builtin, name: a.name, kind: a.kind, on: a.on }, (what) => {
     if (what === 'deleted') { gone(); return; }
     a.on = false;
-    offer?.close();
+    closeOffer(key);
     paintHead();
   });
 
   const menu = (anchor) => ctx.menu(anchor, [
     { label: 'Rename', icon: 'edit', fn: rename },
     // Somebody who sees only some collections may see nothing filed while others hold documents.
-    ...(a.on && (all.filed || !full) ?[{ label: 'Fill in older documents', icon: 'sparkle', fn: fill }] : []),
+    ...(a.on && !a.filling && (all.filed || !full) ?[{ label: 'Fill in older documents', icon: 'sparkle', fn: fill }] : []),
     ...(full && targets().length ? [{ label: 'Merge into…', icon: 'link', fn: () => mergeDialog(ctx, a, targets(), cols, gone, senderWord(all.attributes)) }] : []),
     { label: a.on ? 'Turn off' : 'Turn on', icon: a.on ? 'close' : 'check', fn: () => turn(!a.on) },
     ...(full ? [{ sep: true }, { label: 'Delete', icon: 'trash', danger: true, fn: remove }] : []),
   ]);
 
+  // Built once and then written into: what has the keyboard stays.
+  let more;
   const paintHead = () => {
     const where = !a.on ? 'off' : a.documents ? `on ${docs(a.documents)}` : 'on, for new documents';
-    const more = h('button', {
-      type: 'button', class: 'icon-btn', 'aria-label': `Actions for ${a.name}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false',
-      onclick: (e) => menu(e.currentTarget),
-    }, icon('more'));
-    const title = head(a.name, `${kindWords(a.kind).name} · ${where}`, more);
-    title.classList.add('attr-head');
-    headBox.replaceChildren(title);
+    const sub = `${kindWords(a.kind).name} · ${where}`;
+    if (!more) {
+      more = h('button', { type: 'button', class: 'icon-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => menu(e.currentTarget) }, icon('more'));
+      const title = head(a.name, sub, more);
+      title.classList.add('attr-head');
+      title.firstChild.append(progress);
+      headBox.replaceChildren(title);
+    }
+    headBox.querySelector('h1').textContent = a.name;
+    headBox.querySelector('.sub').textContent = sub;
+    more.setAttribute('aria-label', `Actions for ${a.name}`);
+    paintProgress();
   };
+
+  // How far a fill of older documents is, looked at again while one runs and the page is in sight.
+  const progress = h('p', { class: 'hint', role: 'status' });
+  const paintProgress = () => {
+    const f = a.on ? a.filling : null;
+    progress.hidden = !f;
+    if (!f) return;
+    const so = f.total ? `Filling in: ${count(f.done)} of ${count(f.total)}` : 'Filling in older documents';
+    const words = f.resting ? `${so}. Waiting for the AI provider, and carries on by itself.` : so;
+    if (progress.textContent !== words) progress.textContent = words;
+  };
+  let next;
+  const wait = () => {
+    clearTimeout(next);
+    if (a.filling && c.isConnected && !document.hidden) next = setTimeout(follow, 4000);
+  };
+  const follow = async () => {
+    const was = a.filling;
+    try {
+      const found = (await api.get('/api/attributes')).attributes.find((x) => x.key === key);
+      if (!found || !c.isConnected) return;
+      a.filling = found.filling;
+      a.documents = found.documents;
+      paintHead();
+      // The values it brought, and on how many documents each is.
+      if (was && !a.filling) await list.reread?.();
+    } catch {
+      // What was read stays, and the next look tries again.
+    }
+    wait();
+  };
+  const seen = () => { if (a.filling && !document.hidden) follow(); else clearTimeout(next); };
+  document.addEventListener('visibilitychange', seen);
+  addCleanup(() => { clearTimeout(next); document.removeEventListener('visibilitychange', seen); });
 
   /* ---------- the rule and the settings beneath it ---------- */
 
@@ -287,6 +329,7 @@ export async function attribute(c, ctx, key) {
   c.replaceChildren(headBox, ruleBox, list);
   paintHead();
   paintRule();
+  wait();
 }
 
 // Folds the attribute a into one of targets; done() leaves the page once it has gone.

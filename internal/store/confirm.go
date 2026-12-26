@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"slices"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -100,5 +102,104 @@ func (s *Store) confirm(e *editor, d *docState) error {
 	if err := e.log(id, "confirmed", string(was), nil); err != nil {
 		return err
 	}
+	var hid int64
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT MAX(id) FROM history WHERE document_id = ? AND field = 'confirmed'", id).Scan(&hid); err != nil {
+		return err
+	}
+	if err := e.logKept(id, hid); err != nil {
+		return err
+	}
 	return e.finish(d)
+}
+
+// keptMarks notes the added attributes that the answer of the entry By marked as
+// set by a person, without changing them.
+type keptMarks struct {
+	By         int64   `json:"by"`
+	Attributes []int64 `json:"attributes"`
+}
+
+// logKept notes under the entry hid the attributes the last edit kept as they were.
+func (e *editor) logKept(doc, hid int64) error {
+	if len(e.kept) == 0 {
+		return nil
+	}
+	return e.logBookkeeping(doc, marshal(keptMarks{hid, e.kept}).String, nil)
+}
+
+// remark takes off the marks that logKept noted under the entry hid, or with on
+// puts them back. An attribute set by a person since stays marked, and its
+// entries since then recall the mark as it is without the answer.
+func (e *editor) remark(doc, hid int64, on bool) error {
+	var raw string
+	err := e.tx.QueryRowContext(e.ctx, "SELECT old FROM history WHERE document_id = ? AND field = ? AND new IS NULL AND old ->> 'by' = ?", doc, fieldSettled, hid).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var kept keptMarks
+	if err := json.Unmarshal([]byte(raw), &kept); err != nil {
+		return err
+	}
+	set, err := e.attrs()
+	if err != nil {
+		return err
+	}
+	for _, a := range set {
+		if !slices.Contains(kept.Attributes, a.ID) {
+			continue
+		}
+		marked, err := e.markSince(doc, a.Key, hid, on)
+		if err != nil {
+			return err
+		}
+		if err := e.hand(doc, a.ID, marked); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// markSince is the mark a field has now if it was as marked says right after the
+// entry hid. It goes through the entries since, and corrects what each recalls
+// of the mark before it.
+func (e *editor) markSince(doc int64, field string, hid int64, marked bool) (bool, error) {
+	// Claude's undo is an entry too, made as the one it took back was undone. That
+	// one still counts: undoing the undo brings its value back.
+	const undid = "o.document_id = u.document_id AND o.field = u.field AND o.id < u.id AND u.via_claude = 1 AND o.undone_at = u.at"
+	rows, err := e.tx.QueryContext(e.ctx, `SELECT u.id, instr(COALESCE(u.old, ''), '"by_list":true') > 0,
+		COALESCE((SELECT MAX(o.id) FROM history o WHERE `+undid+`), 0)
+		FROM history u WHERE u.document_id = ? AND u.field = ? AND u.id > ? AND (u.undone_at IS NULL OR EXISTS (
+			SELECT 1 FROM history c WHERE c.document_id = u.document_id AND c.field = u.field AND c.id > u.id AND c.via_claude = 1 AND c.at = u.undone_at))
+		ORDER BY u.id`, doc, field, hid)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+	before := map[int64]bool{}
+	var ids []int64
+	for rows.Next() {
+		var id, tookBack int64
+		var settings bool
+		if err := rows.Scan(&id, &settings, &tookBack); err != nil {
+			return false, err
+		}
+		ids, before[id] = append(ids, id), marked
+		if was, ok := before[tookBack]; ok {
+			marked = was
+		} else if !settings { // a change in Settings chose nothing for the document
+			marked = true
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return false, err
+	}
+	for _, id := range ids {
+		if _, err := e.tx.ExecContext(e.ctx, "UPDATE history SET was_set = ?1 WHERE id = ?2 AND COALESCE(was_set, 0) <> ?1", before[id], id); err != nil {
+			return false, err
+		}
+	}
+	return marked, nil
 }

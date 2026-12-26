@@ -85,9 +85,8 @@ func TestANewIDForSeveralDocumentsIsOneAccountAndUndoPutsEachBack(t *testing.T) 
 	holds(t, s, 3, "account", "")
 	holds(t, s, 2, "account", "1111 2222")
 	holds(t, s, 6, "account", "3333 4444")
-	// The IDs stay with their accounts, the new one with its own.
-	if n := one[int](t, s, "SELECT COUNT(*) FROM attribute_ids"); n != 3 {
-		t.Errorf("%d IDs after the undo", n)
+	if n := accounts(); n != before {
+		t.Errorf("%d accounts after the undo, %d before the change", n, before)
 	}
 }
 
@@ -172,11 +171,21 @@ func TestAnAmountForDocumentsWithNoneTakesTheCurrencyOfItsOwnAttributeFirst(t *t
 	s := attrStore(t)
 	exec(t, s, `INSERT INTO attributes (id, key, name, kind, position, made_at, enabled) VALUES (102, 'a102', 'Deposit', 'amount', 102, 0, 1)`)
 	for _, doc := range []int64{1, 2, 3} {
-		do(t, s, doc, set("amount", money12("£1")))
+		do(t, s, doc, set("a102", money12("€1")))
 	}
-	do(t, s, 4, set("a102", money12("€1")))
+	do(t, s, 4, set("amount", money12("£1")))
 	bulkSet(t, s, boss, "amount", money12("7"), 9)
 	holds(t, s, 9, "amount", `{"amount":7000,"currency":"GBP"}`)
+}
+
+func TestAnAmountForSeveralTellsNothingOfOneTheWriterCannotSee(t *testing.T) {
+	s := attrStore(t)
+	all := boss
+	all.Collections = []int64{1, 2}
+	bulkSet(t, s, all, "amount", money12("CHF 1"), 6) // in a collection the others do not see
+	bulkSet(t, s, boss, "amount", money12("7"), 1, 9)
+	holds(t, s, 1, "amount", `{"amount":7000,"currency":""}`)
+	holds(t, s, 9, "amount", `{"amount":7000,"currency":""}`)
 }
 
 func TestNoNameIsPutOnADocumentTheAttributeDoesNotCover(t *testing.T) {
@@ -230,9 +239,7 @@ func TestAnAccountPickedAndNotTypedLeavesTheDocumentsOnItAsTheyAre(t *testing.T)
 func TestAnIDGivenToSeveralStaysWhileAnotherOfThemStillHasTheChange(t *testing.T) {
 	s := attrStore(t)
 	docs := []int64{1, 2, 3}
-	for _, order := range [][]int{{0, 1, 2}, {2, 1, 0}} {
-		exec(t, s, "DELETE FROM attribute_values")
-		exec(t, s, "DELETE FROM attribute_ids")
+	for _, order := range [][]int{{0, 1, 2}, {1, 0, 2}, {2, 1, 0}} {
 		bulkSet(t, s, boss, "account", api.AttributeChange{IDs: []string{"A-1", "B-2"}}, docs...)
 		var entries []int64
 		for _, doc := range docs {
@@ -242,7 +249,7 @@ func TestAnIDGivenToSeveralStaysWhileAnotherOfThemStillHasTheChange(t *testing.T
 			undo(t, s, entries[i])
 			want := 2
 			if n == len(order)-1 {
-				want = 1
+				want = 0 // the account goes too, which the change made
 			}
 			if got := idsOf(t, s); got != want {
 				t.Errorf("order %v: %d IDs after %d undos, want %d", order, got, n+1, want)

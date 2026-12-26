@@ -3,6 +3,7 @@ package attrchange
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -41,7 +42,12 @@ type Patch struct {
 	RowsFrom int64 `json:"rows_from,omitempty"`
 	// Undid is, in the record of an undo, the action it took back.
 	Undid string `json:"undid,omitempty"`
+	// RuleWas, where given, is the rule that Rule was made from.
+	RuleWas *string `json:"-"`
 }
+
+// ErrRuleChanged refuses a rule made from one that is no longer the attribute's.
+var ErrRuleChanged = errors.New("the rule was changed meanwhile")
 
 const full = "Twelve attributes are on, the most at once. Turn one off or delete one first."
 
@@ -190,6 +196,10 @@ func (s *Service) Edit(ctx context.Context, p authz.Principal, key string, patch
 		}
 		if old == nil {
 			return nil
+		}
+		// Sending the rule that stands undoes nobody's change.
+		if new.Rule != nil && patch.RuleWas != nil && *patch.RuleWas != a.Rule {
+			return ErrRuleChanged
 		}
 		words = new.Name != nil || new.Rule != nil
 		outward = words || new.On != nil
@@ -372,6 +382,9 @@ func (s *Service) switched(ctx context.Context, tx *sql.Tx, a attributes.Attribu
 	}
 	if !set.On(a.Key) {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM attribute_fills WHERE attribute_id = ?`, a.ID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM attribute_filled WHERE attribute_id = ?`, a.ID); err != nil {
 			return err
 		}
 	}
@@ -584,14 +597,56 @@ func seenUnfilled(ctx context.Context, q querier, p authz.Principal, a attribute
 	return n, err
 }
 
+// filling reports whether a fill of a has a document left that it can do.
+func filling(ctx context.Context, q querier, a attributes.Attribute) (yes bool, err error) {
+	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM attribute_fills f JOIN documents d ON d.id = f.document_id
+		WHERE f.attribute_id = ? AND d.trashed_at IS NULL)`, a.ID).Scan(&yes)
+	return yes, err
+}
+
+// progress is how far the fill of a is, over the documents p sees, nil when none runs.
+func (s *Service) progress(ctx context.Context, p authz.Principal, a attributes.Attribute) (*Progress, error) {
+	if !a.On() {
+		return nil, nil
+	}
+	running, err := filling(ctx, s.DB.R, a)
+	if err != nil || !running {
+		return nil, err
+	}
+	scope, args := authz.Visible(p, "d", authz.Live)
+	var left, done int
+	err = s.DB.R.QueryRowContext(ctx, `SELECT
+		(SELECT COUNT(*) FROM attribute_fills f JOIN documents d ON d.id = f.document_id WHERE f.attribute_id = ? AND `+scope+`),
+		(SELECT COUNT(*) FROM attribute_filled f JOIN documents d ON d.id = f.document_id WHERE f.attribute_id = ? AND `+scope+`
+			AND NOT EXISTS (SELECT 1 FROM attribute_fills x WHERE x.attribute_id = f.attribute_id AND x.document_id = f.document_id))`, //nolint:gosec // the condition is authz's
+		slices.Concat([]any{a.ID}, args, []any{a.ID}, args)...).Scan(&left, &done)
+	if err != nil {
+		return nil, err
+	}
+	out := &Progress{Resting: s.Resting != nil && s.Resting()}
+	// With all that p sees done, the numbers would read as a fill that is over.
+	if left > 0 {
+		out.Done, out.Total = done, done+left
+	}
+	return out, nil
+}
+
 // fill queues what unfilled chooses. It returns how many of them p sees, and how
 // many there are.
 func fill(ctx context.Context, tx *sql.Tx, p authz.Principal, a attributes.Attribute) (seen, queued int, err error) {
 	if seen, err = seenUnfilled(ctx, tx, p, a); err != nil {
 		return 0, 0, err
 	}
+	// A fill that ended with its last documents trashed has left its count behind.
+	if running, err := filling(ctx, tx, a); err != nil {
+		return 0, 0, err
+	} else if !running {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM attribute_filled WHERE attribute_id = ?`, a.ID); err != nil {
+			return 0, 0, err
+		}
+	}
 	empty, args := unfilled(a)
-	r, err := tx.ExecContext(ctx, "INSERT INTO attribute_fills (attribute_id, document_id) SELECT ?, d.id FROM documents d"+empty+ //nolint:gosec // conditions are fixed text
+	r, err := tx.ExecContext(ctx, "INSERT INTO attribute_fills(attribute_id, document_id) SELECT ?, d.id FROM documents d"+empty+ //nolint:gosec // conditions are fixed text
 		" ON CONFLICT (attribute_id, document_id) DO UPDATE SET tries = 0, after = 0", append([]any{a.ID}, args...)...)
 	if err != nil {
 		return 0, 0, err

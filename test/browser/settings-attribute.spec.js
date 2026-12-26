@@ -197,7 +197,7 @@ test.describe('changing', () => {
     await expect(field).toHaveCount(0);
     const sent = page.waitForRequest((r) => r.method() === 'PATCH');
     await unsaved(page).getByRole('button', { name: 'Save' }).click();
-    expect((await sent).postDataJSON()).toEqual({ rule: 'The sports team or school club the document is about. Leave it empty for anything else.' });
+    expect((await sent).postDataJSON()).toMatchObject({ rule: 'The sports team or school club the document is about. Leave it empty for anything else.' });
     // Exact: a screen reader is told of it too, as "Your rule: …".
     await expect(page.getByText('This rule looks good', { exact: true })).toBeVisible();
     expect((await byName(page, 'Team')).key).toBe(key);
@@ -218,6 +218,52 @@ test.describe('changing', () => {
     await expect(page.locator('.adv-line')).toHaveText('Checking this rule…');
     expect(checks).toBe(1);
   });
+
+  test('a rule someone else changed meanwhile is not written over, and Reload shows theirs to work from', async ({ page, standin, expectError }) => {
+    const key = await open(page, 'Team');
+    const elsewhere = async (data) => {
+      const saved = await page.request.patch(`/api/attributes/${key}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data });
+      expect(saved.ok(), await saved.text()).toBe(true);
+    };
+    const field = page.getByRole('textbox', { name: 'Rule' });
+    const type = async (text) => {
+      await page.locator('.rule-say').click();
+      await field.fill(text);
+    };
+    const save = page.locator('.savebar:not(.leaving)').getByRole('button', { name: 'Save' });
+    const reload = page.locator('.savebar:not(.leaving)').getByRole('button', { name: 'Reload' });
+    await type('Mine.');
+    await elsewhere({ rule: 'Theirs.', name: 'Squad' });
+    expectError(409, `/api/attributes/${key}`);
+    await save.click();
+    await expect(reload).toBeVisible();
+    // What was typed stays until the person chooses, and a second try is refused too.
+    await unsaved(page).getByRole('button', { name: 'Not yet' }).click();
+    await expect(field).toHaveValue('Mine.');
+    expectError(409, `/api/attributes/${key}`);
+    await save.click();
+    await reload.click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Squad' })).toBeVisible();
+    await expect(page.locator('.rule-say')).toContainText('Theirs.');
+
+    await type('Mine again.');
+    await save.click();
+    await expect(said(page, 'Saved. Recorded in the security log.')).toBeVisible();
+    await expect(page.locator('.rule-say')).toContainText('Mine again.');
+    // And once more over one's own save.
+    await type('And once more.');
+    await save.click();
+    await expect(page.locator('.rule-say')).toContainText('And once more.');
+    await expect.poll(async () => (await byName(page, 'Squad')).rule).toBe('And once more.');
+
+    await type('Too late.');
+    await page.request.delete(`/api/attributes/${key}?confirm=1`, { headers: { 'X-Archive': '1', Origin: standin.url } });
+    expectError(409, `/api/attributes/${key}`);
+    await save.click();
+    await reload.click();
+    await expect(page.locator('.spage')).toContainText('It may have been deleted.');
+  });
+
   test('merging into another attribute says what moves and takes the merged one away', async ({ page }) => {
     await open(page, 'Club');
     const before = await byName(page, 'Team');
@@ -268,6 +314,7 @@ test.describe('changing', () => {
   test('an attribute that is off offers no fill, in its menu or in an offer left standing', async ({ page }) => {
     await open(page, 'Team');
     await fromMenu(page, 'Team', 'Turn off');
+    await expect(said(page, /^Team is off/)).toBeVisible();
     await fromMenu(page, 'Team', 'Turn on');
     const offer = page.getByRole('button', { name: 'Fill in older ones' });
     await expect(offer).toBeVisible();
@@ -276,6 +323,64 @@ test.describe('changing', () => {
     await page.getByRole('button', { name: 'Actions for Team', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Fill in older documents' })).toHaveCount(0);
+  });
+
+  for (const from of ['its own page', 'the list']) {
+    test(`an offer to fill in made on ${from} goes once the fill is started from the menu`, async ({ page }) => {
+      const key = await open(page, 'Team');
+      if (from === 'the list') {
+        await fromMenu(page, 'Team', 'Turn off');
+        // Saved first, or the list would still show it on.
+        await expect(said(page, /^Team is off/)).toBeVisible();
+        await page.goto('/#/settings/attributes');
+        await page.getByRole('switch', { name: 'Use Team' }).click();
+        await expect(page.getByRole('button', { name: 'Fill in older ones' })).toBeVisible();
+        await page.goto(`/#/settings/attributes/${key}`);
+      } else {
+        await fromMenu(page, 'Team', 'Turn off');
+        await expect(said(page, /^Team is off/)).toBeVisible();
+        await fromMenu(page, 'Team', 'Turn on');
+      }
+      const offer = page.getByRole('button', { name: 'Fill in older ones' });
+      await expect(offer).toBeVisible();
+      await fromMenu(page, 'Team', 'Fill in older documents');
+      await page.getByRole('dialog').getByRole('button', { name: 'Fill in' }).click();
+      await expect(offer).toHaveCount(0);
+    });
+  }
+
+  test('a running fill is told under the name, over a reload, until it ends', async ({ page }) => {
+    let filling = { done: 40, total: 218 };
+    await page.route('**/api/attributes', async (route) => {
+      const res = await route.fetch();
+      const json = await res.json();
+      for (const a of json.attributes) if (a.name === 'Team') a.filling = filling;
+      await route.fulfill({ response: res, json });
+    });
+    await open(page, 'Team');
+    const line = page.locator('.attr-head .hint[role="status"]');
+    await expect(line).toHaveText('Filling in: 40 of 218');
+    await page.reload();
+    await expect(line).toHaveText('Filling in: 40 of 218');
+    await page.getByRole('button', { name: 'Actions for Team', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Fill in older documents' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    // A later look writes into the line and leaves the keyboard where it was.
+    const more = page.getByRole('button', { name: 'Actions for Team', exact: true });
+    await more.focus();
+    filling = { done: 41, total: 218 };
+    await expect(line).toHaveText('Filling in: 41 of 218', { timeout: 15000 });
+    await expect(more).toBeFocused();
+
+    filling = { done: 0, total: 0, resting: true };
+    await expect(line).toHaveText('Filling in older documents. Waiting for the AI provider, and carries on by itself.', { timeout: 15000 });
+    const reread = page.waitForResponse((r) => r.url().includes('/api/taxonomy/'), { timeout: 15000 });
+    filling = undefined;
+    await reread;
+    await expect(line).toBeHidden();
+    await page.getByRole('button', { name: 'Actions for Team', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'Fill in older documents' })).toBeVisible();
   });
 
   test('an account takes and loses IDs, keeps its last and goes back to its sender’s name', async ({ page, expectError }) => {

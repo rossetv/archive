@@ -136,6 +136,30 @@ func TestABillIsFiledWithItsAccountAmountAndDueDateAndTheNextBillJoinsIt(t *test
 	}
 }
 
+func TestACardNumberHoldingAnAccountsDigitsNeitherFilesNorAsks(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.account(t, "4111 1111")
+	e.fake.set("account", idAnswer("4111 1111"))
+	for _, card := range []string{"4111 1111 1111 1111", "**** 4111 1111 ****"} {
+		id := e.file(t, "Umbrella Bank statement of card "+card)
+		e.status(t, id, "ready")
+		if got := e.held(t, id, "account"); got != "" {
+			t.Errorf("%s: filed under %q", card, got)
+		}
+		if strings.Contains(e.lastBody(), "known_ids\\\"") {
+			t.Errorf("%s: the model was told of a known ID", card)
+		}
+	}
+	for _, beside := range []string{"01/12/2026", "8841 2207"} {
+		id := e.file(t, "Umbrella Bank account 4111 1111 "+beside)
+		if got := e.held(t, id, "account"); got != "4111 1111" {
+			t.Errorf("an account beside %s: %q", beside, got)
+		}
+	}
+}
+
 func TestAnAccountIDTheDocumentDoesNotPrintIsNeverSent(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)
@@ -445,6 +469,42 @@ func TestADoubtAsksOnlyWhereTheAttributeIsSetToAsk(t *testing.T) {
 	e.status(t, asked, "needs_look")
 	if r := e.review(t, asked); len(r.Doubts) != 1 || r.Doubts[0].Field != asking {
 		t.Errorf("review = %+v", r.Doubts)
+	}
+}
+
+func TestASureDocumentWithOneDoubtedTagWaitsWithThatQuestionOnly(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.exec(t, `UPDATE attributes SET ask = 1 WHERE key = 'tag'`)
+	// Left out without a doubt: a sure document is filed without them.
+	e.fake.set("sender", "")
+	e.fake.set("date", "")
+	e.fake.set("tags", []string{"Home", "Water", "Travel"})
+	e.fake.set("doubts", []any{anID{"field": "tag", "names": []string{"Travel"}, "why": "It names a trip once", "printed": "", "others": []any{}}})
+	id := e.file(t, "A letter about the house")
+	e.status(t, id, "needs_look")
+	r := e.review(t, id)
+	if r.Cause != "doubt" || r.Reason != "Not sure about Travel. It names a trip once" || len(r.Doubts) != 1 || r.Doubts[0].Field != "tag" || len(r.Doubts[0].People) != 3 {
+		t.Errorf("review = %+v", r)
+	}
+
+	e.exec(t, `UPDATE attributes SET ask = 0 WHERE key = 'tag'`)
+	left := e.file(t, "Another letter about the house")
+	e.status(t, left, "ready")
+	if got := e.str(t, `SELECT group_concat(t.name, ',') FROM document_tags d JOIN tags t ON t.id = d.tag_id WHERE d.document_id = ?`, left); got != "Home,Water" {
+		t.Errorf("tags = %q", got)
+	}
+}
+
+func TestASureDocumentWhoseMissingSenderIsDoubtedAsksForIt(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.fake.set("sender", "")
+	e.fake.set("doubts", []any{anID{"field": "sender", "names": []string{}, "why": "No name is printed", "printed": "", "others": []any{}}})
+	id := e.file(t, "An unsigned note")
+	e.status(t, id, "needs_look")
+	if r := e.review(t, id); r.Cause != "no_sender" || r.Reason != "No name is printed" || len(r.Doubts) != 1 || r.Doubts[0].Field != "sender" {
+		t.Errorf("review = %+v", r)
 	}
 }
 

@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/store"
@@ -152,5 +154,52 @@ func TestUndoingAMergeLeavesNoEmptyAccountBehind(t *testing.T) {
 				t.Errorf("accounts %s, want %s", left, c.want)
 			}
 		})
+	}
+}
+
+func TestASplitIsRecordedWithWhoDidItAndBlocksNoUndo(t *testing.T) {
+	s, d := printedSetup(t)
+	rename(t, s, "account", 1, "Household")
+	other := "ZZ-30303"
+	edit := change(t, d, 1, api.PatchRequest{Attributes: map[string]api.AttributeChange{"account": {ID: &other}}})
+	revert(t, d, edit)
+	again := "1234 5678"
+	edit = change(t, d, 4, api.PatchRequest{Attributes: map[string]api.AttributeChange{"account": {ID: &again}}})
+	if err := s.SplitID(ctx, admin, "account", 1, "1234 5678"); err != nil {
+		t.Fatal(err)
+	}
+	newest := func(p authz.Principal) taxonomy.Change {
+		t.Helper()
+		got, err := s.PeopleChanges(ctx, p, 1)
+		if err != nil || len(got) != 1 {
+			t.Fatal(got, err)
+		}
+		return got[0]
+	}
+	c := newest(admin)
+	if c.Action != taxonomy.ActionSplit || c.OldName != "Household" || c.NewName != "1234 5678" || c.Documents != 3 || c.UserID != admin.UserID || c.Undone {
+		t.Errorf("recorded %+v", c)
+	}
+	if _, err := s.Undo(ctx, admin, c.Batch); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("undoing it: %v", err)
+	}
+	partial := limited
+	partial.UserID = 2
+	if got, err := s.PeopleChanges(ctx, partial, 0); err != nil || len(got) != 0 {
+		t.Errorf("somebody who does not see every collection is told %v, %v", got, err)
+	}
+	// The edit made before it is still undone.
+	revert(t, d, edit)
+	if got := held(t, d); !strings.Contains(got, " 4:3:5555 5555") {
+		t.Errorf("after undoing the earlier edit: %s", got)
+	}
+
+	// Once only the Trash and a hidden document have the new account, somebody
+	// who cannot see those is not told its ID.
+	run(t, d, `UPDATE documents SET trashed_at = 1 WHERE id = 1; DELETE FROM document_values WHERE document_id = 4`)
+	reader := admin
+	reader.UserID = 2
+	if c := newest(reader); c.NewName != "" {
+		t.Errorf("named %q to a reader who may not see it", c.NewName)
 	}
 }

@@ -32,6 +32,7 @@ type extra struct {
 	IDs     []idShown `json:"ids,omitempty"`     // of the removed account
 	Aliases []alias   `json:"aliases,omitempty"` // of the removed value
 	Dropped []alias   `json:"dropped,omitempty"` // other names this change took away
+	Split   bool      `json:"split,omitempty"`   // the change is an ActionSplit
 }
 
 func queryAliases(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]alias, error) {

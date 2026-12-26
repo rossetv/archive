@@ -204,13 +204,22 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 		return 0, err
 	}
 	old := log.entries[i].old
+	a, attribute := log.attrs.ByKey(attributes.KeyOfHistoryField(field))
+	account := attribute && a.Kind == attributes.ID
+	var left nameRef // the account the document leaves
+	e.made = sql.NullString{}
+	if account {
+		if left, err = e.account(doc, a); err != nil {
+			return 0, err
+		}
+	}
 	l, list, err := e.listField(field)
 	if err != nil {
 		return 0, err
 	}
 	switch {
 	case field == "confirmed":
-		err = e.unconfirm(d, old.String)
+		err = e.unconfirm(d, hid, old.String)
 	case list:
 		if old, err = e.ownList(l, doc, old, log.entries[i].new); err == nil {
 			err = e.revert(d, hid, field, old)
@@ -221,20 +230,26 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if a, ok := log.attrs.ByKey(field); ok && a.Kind == attributes.ID {
-		joined, err := e.letGo(hid)
-		if err != nil {
-			return 0, err
-		}
-		if err := e.unjoin(a, joined); err != nil {
+	if account {
+		if err := e.unjoin(a, hid); err != nil {
 			return 0, err
 		}
 		if err := e.finish(d); err != nil {
 			return 0, err
 		}
 	}
-	if _, err := e.tx.ExecContext(e.ctx, "UPDATE history SET undone_at = ? WHERE id = ?", e.now, hid); err != nil {
+	// The entry says of an account made again that it was made, for dropMade.
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE history SET undone_at = ?, old = COALESCE(?, old) WHERE id = ?", e.now, e.made, hid); err != nil {
 		return 0, err
+	}
+	// An undo that is itself recorded leads back to the account.
+	if account && !e.recording {
+		// Usually one and the same.
+		for _, id := range []int64{left.ID, accountOf(log.entries[i].new).ID} {
+			if err := e.dropMade(a, id); err != nil {
+				return 0, err
+			}
+		}
 	}
 	return doc, nil
 }
@@ -362,7 +377,7 @@ func (e *editor) revert(d *docState, hid int64, field string, old sql.NullString
 const ReasonProviderDown = "AI provider unavailable, will retry"
 
 // unconfirm puts back to needs-a-look a document a person accepted as it was.
-func (e *editor) unconfirm(d *docState, old string) error {
+func (e *editor) unconfirm(d *docState, hid int64, old string) error {
 	var was confirmation
 	if err := json.Unmarshal([]byte(old), &was); err != nil {
 		return invalid("bad history entry")
@@ -382,6 +397,9 @@ func (e *editor) unconfirm(d *docState, old string) error {
 	}
 	// Set on its own: the change of status above would clear it.
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET doubt = ? WHERE id = ?", was.Doubt, d.id); err != nil {
+		return err
+	}
+	if err := e.remark(d.id, hid, false); err != nil {
 		return err
 	}
 	return e.finish(d)
@@ -418,7 +436,7 @@ func canReopen(status, step string) bool {
 
 // reopen puts a document back to needs-a-look when undoing the very entry that
 // settled it brings back what was wrong: a missing date or sender, or the value
-// the AI doubted.
+// the AI doubted. The question asks again about what its answer left as it was.
 func (e *editor) reopen(doc int64, field string, hid int64) error {
 	var (
 		doubt sql.NullString
@@ -438,9 +456,15 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 		} else if specs[field].col == "" {
 			return nil // no document waits for an added attribute to be there
 		}
-		_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = ?, reason = ? WHERE id = ? AND "+missing+" AND "+reopenable, //nolint:gosec // names come from fixed maps
+		res, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = ?, reason = ? WHERE id = ? AND "+missing+" AND "+reopenable, //nolint:gosec // names come from fixed maps
 			field, "The "+field+" is missing", doc)
-		return err
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+		return e.remark(doc, hid, false)
 	}
 	var reason string
 	if err := json.Unmarshal([]byte(doubt.String), &reason); err != nil {
@@ -460,8 +484,10 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 		return err
 	}
 	// Set on its own: the change of status above would clear it.
-	_, err = e.tx.ExecContext(e.ctx, "UPDATE documents SET doubt = 1 WHERE id = ?", doc)
-	return err
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET doubt = 1 WHERE id = ?", doc); err != nil {
+		return err
+	}
+	return e.remark(doc, hid, false)
 }
 
 // settleAgain ends the needs-a-look that Claude's undo, the entry hid, brought
@@ -481,7 +507,15 @@ func (e *editor) settleAgain(doc int64, field string, hid int64) error {
 		doc, field, fieldSettled, hid).Scan(&yes); err != nil || !yes {
 		return err
 	}
-	return e.markReady(doc)
+	if err := e.markReady(doc); err != nil {
+		return err
+	}
+	var answer sql.NullInt64
+	if err := e.tx.QueryRowContext(e.ctx, `SELECT MAX(o.id) FROM history h JOIN history o ON o.document_id = h.document_id
+		AND o.field = h.field AND o.id < h.id AND o.undone_at = h.at WHERE h.id = ? AND h.via_claude = 1`, hid).Scan(&answer); err != nil || !answer.Valid {
+		return err
+	}
+	return e.remark(doc, answer.Int64, true)
 }
 
 // restore puts the old value of a history entry back.
@@ -661,6 +695,7 @@ type notedRef struct {
 	// Only on the new side: undoing the entry leaves the value on the document.
 	Kept   bool     `json:"kept,omitempty"`
 	Joined []string `json:"joined,omitempty"`
+	Made   bool     `json:"made,omitempty"`
 }
 
 // Kept is for a removal undone on docs. A value typed again since has to

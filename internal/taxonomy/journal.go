@@ -21,10 +21,12 @@ const (
 	ActionMerge  = "merge"
 	ActionDelete = "delete"
 	ActionUndo   = "undo"
+	ActionSplit  = "split" // an ID went to an account of its own; merging the two is the way back
 )
 
 // Change is one recorded change to a list. Kind is the attribute's key. NewName
-// is empty for a delete; an undo carries the names of the change it took back.
+// is empty for a delete; an undo carries the names of the change it took back, a
+// split that of the account made of it.
 // An account is named by its own name, else an ID.
 type Change struct {
 	Batch            string
@@ -111,7 +113,7 @@ type entry struct {
 }
 
 const selectChange = `SELECT c.id, c.batch, c.at, COALESCE(c.user_id, 0), COALESCE(NULLIF(u.name, ''), u.email, ''), c.via_claude,
-	c.kind, c.action, c.old_id, c.old_name, COALESCE(c.new_id, 0), COALESCE(c.new_name, ''), c.documents, c.undone_at,
+	c.kind, IIF(c.extra ->> 'split', 'split', c.action), c.old_id, c.old_name, COALESCE(c.new_id, 0), COALESCE(c.new_name, ''), c.documents, c.undone_at,
 	c.undone_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM history h WHERE h.batch = c.batch AND h.undone_at IS NULL)
 	FROM value_changes c LEFT JOIN users u ON u.id = c.user_id `
 
@@ -244,8 +246,13 @@ func (s *Service) record(ctx context.Context, tx *sql.Tx, p authz.Principal, c C
 	if string(b) != "{}" {
 		more = string(b)
 	}
+	action := c.Action
+	if ex.Split {
+		// The table knows no split. Like an undo, it is nothing to undo and no undo waits for it.
+		action = ActionUndo
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO value_changes (batch, at, user_id, via_claude, kind, action, old_id, old_name, new_id, new_name, documents, extra)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, c.Batch, s.now().Unix(), user, p.ViaClaude, c.Kind, c.Action, oldID, c.OldName, to, toName, c.Documents, more)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, c.Batch, s.now().Unix(), user, p.ViaClaude, c.Kind, action, oldID, c.OldName, to, toName, c.Documents, more)
 	return err
 }
 
@@ -299,11 +306,14 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, batch
 		return out, err
 	}
 	own := p.UserID != 0 && c.UserID == p.UserID
-	if (c.Action == ActionUndo || c.Undone) && !seesEverything(p) && !own {
+	if (c.Action == ActionUndo || c.Action == ActionSplit || c.Undone) && !seesEverything(p) && !own {
 		return out, store.ErrNotFound
 	}
 	if c.Action == ActionUndo {
 		return out, ErrNotUndoable
+	}
+	if c.Action == ActionSplit {
+		return out, fmt.Errorf("%w: merge the two accounts to go back", store.ErrInvalid)
 	}
 	tell := s.teller(ctx, p)
 	if out.Change, err = tell(c); err != nil {

@@ -325,8 +325,9 @@ export function askLeave(ctx, desc, onClose) {
 // A floating bar that appears when something changes. onSave resolves when saved, or with false when the
 // person changed their mind; the page is then drawn afresh. It is handed asking(question), to wait through
 // for an answer from the person, during which nothing is being saved. state() is what a save would send, by which a
-// change that has been put back is told from one that would be lost.
-export function savebar(ctx, onSave, onDiscard, state) {
+// change that has been put back is told from one that would be lost. Where what onDiscard draws is what the
+// page was opened with, onReload reads theirs after a refusal.
+export function savebar(ctx, onSave, onDiscard, state, onReload = onDiscard) {
   let bar = null;
   let gone = false;
   const now = () => JSON.stringify(state());
@@ -401,7 +402,7 @@ export function savebar(ctx, onSave, onDiscard, state) {
       theirs.addEventListener('click', (e) => {
         const back = e.detail === 0 && changed && placeOf(changed.el);
         remove();
-        onDiscard();
+        onReload();
         hold(back);
       });
       later.addEventListener('click', () => { refused(false); save.focus(); });

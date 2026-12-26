@@ -7,9 +7,9 @@ import { st, url, can, value, patch, SET_KEY } from './state.js';
 import { draw } from '../document.js';
 import { takeDate, unsaved, keepPlace } from './side.js';
 import { answer, chooseCollection, rerun, restore, deleteForever, noDate, looksRight } from './actions.js';
-import { answerButtons, askOf, valueOf } from '../review/answers.js';
+import { answerButtons, askOf, composed, joinable, pressed, valueOf } from '../review/answers.js';
 import { needsKey, openReview } from '../review/pile.js';
-import { alike, attributeOf, changes, current, isAdded, isOn, namesIn, onScreen, read, shown, wire } from '../review/step.js';
+import { alike, attributeOf, changes, current, isAdded, isMany, isOn, namesIn, onScreen, read, shown, wire } from '../review/step.js';
 import { setQuestions } from './marks.js';
 import { setMode } from './reader.js';
 import { closeSheet } from '../sheet.js';
@@ -72,7 +72,7 @@ const CHANGED = 'Not saved: this document was changed meanwhile.';
 function asked(d) {
   const mine = st;
   const about = JSON.stringify([onScreen(d), d.reason, d.fix, d.waiting, d.tags, d.note, attributes(mine.ctx).map((a) => [a.key, a.name])]);
-  const ask = mine.ask ??= { at: 0, picks: {}, hand: new Set(), open: new Set(), typed: {} };
+  const ask = mine.ask ??= { at: 0, picks: {}, hand: new Set(), how: {}, open: new Set(), typed: {} };
   ask.filed = false;
   // What was typed stays with its question; a save over a change made meanwhile is refused.
   if (ask.about === about || (ask.about && (ask.hand.size || typed(ask)))) return ask;
@@ -90,7 +90,10 @@ function asked(d) {
 }
 
 // What is answered and not saved yet: what is typed in an open box goes before what was picked.
-const typedIn = (ask) => Object.fromEntries([...ask.open].map((field) => [field, ask.typed[field]?.trim()]).filter(([, text]) => text));
+const typedIn = (ask) => Object.fromEntries([...ask.open].map((field) => [field, ask.typed[field]?.trim()]).filter(([, text]) => text)
+  .map(([field, text]) => [field, withTyped(ask, field, text)]));
+const questionOf = (ask, field) => ask.data.doubts.find((q) => q.field === field) ?? { field, others: [] };
+const withTyped = (ask, field, text) => (ask.how[field] ? composed(ask.data.doc, questionOf(ask, field), ask.how[field], text) : text);
 export const answers = (ask) => ({ ...ask.picks, ...typedIn(ask) });
 
 // Whether the document says what was answered. A title in other capitals is another title.
@@ -105,6 +108,7 @@ function drop(ask, field) {
   delete ask.typed[field];
   ask.open.delete(field);
   ask.hand.delete(field);
+  delete ask.how[field];
 }
 
 // Whether this name was on the document and is no longer: renamed, merged, deleted or taken off, so that sending it
@@ -129,17 +133,22 @@ function renew(mine, ask, data) {
   for (const [field, answer] of Object.entries(answers(ask))) {
     const still = data?.doubts.some((q) => q.field === field);
     if (still && current(ask.data.doc, field) === current(data.doc, field)) continue;
+    // Of names typed to join others, only the typed one is the person's to give again.
+    const own = isMany(field) && (ask.hand.has(field) || ask.open.has(field)) ? namesIn(answer).at(-1) ?? answer : answer;
+    const how = ask.how[field];
     drop(ask, field);
     // Turned off or deleted since: the question is gone, and there is nothing to say of the answer.
     if (!isOn(field) || data && says(data.doc, field, answer)) continue;
-    const again = still && answer && field !== 'collection' && namesIn(answer).length < 2;
-    if (again && gone(ask.data.doc, data.doc, field, answer)) left.push(`“${answer}”`);
+    const again = still && own && field !== 'collection' && namesIn(own).length < 2;
+    if (again && gone(ask.data.doc, data.doc, field, own)) left.push(`“${own}”`);
     else if (again) {
       ask.open.add(field);
-      ask.typed[field] = answer;
+      ask.typed[field] = own;
+      // Given again, it still does what its button said, over what the document holds now.
+      if (how) ask.how[field] = { ...how, base: undefined, pressed: false };
       back ??= field;
       ask.failed = CHANGED;
-    } else lost.push(field === 'collection' ? 'the collection' : `“${shown(field, answer)}”`);
+    } else lost.push(field === 'collection' ? 'the collection' : `“${shown(field, own)}”`);
   }
   for (const field of ask.open) if (!data?.doubts.some((q) => q.field === field)) drop(ask, field);
   // Nothing is left of which to say that it is still here.
@@ -163,7 +172,12 @@ export function landed(ask, doc, was, open = ask.open) {
   if (!ask.data) return;
   for (const field of Object.keys(was)) {
     const since = ask.open.has(field) && !open.has(field);
-    if (answers(ask)[field] === was[field]) drop(ask, field);
+    const how = ask.how[field];
+    if (answers(ask)[field] === was[field]) {
+      drop(ask, field);
+      // The box still does what its button said, over what the save has brought.
+      if (since && how) ask.how[field] = { ...how, base: undefined, under: undefined };
+    }
     if (since) ask.open.add(field);
     const at = { person: 'people', tag: 'tags' }[field] || (isAdded(field) ? 'attributes' : field);
     // Of the added attributes only this one: a change to another, made elsewhere, has not been seen.
@@ -296,6 +310,8 @@ function take(field, value, byHand) {
   // Chosen alone it is only the collection that is answered: confirming would settle doubts never asked.
   if (field === 'collection' && doubts.length === 1) return chooseCollection(value);
   ask.hand[byHand ? 'add' : 'delete'](field);
+  if (!byHand) delete ask.how[field];
+  else if (ask.how[field]) ask.how[field].pressed = false;
   ask.picks[field] = value;
   ask.failed = false;
   const left = doubts.filter((q) => !(q.field in ask.picks));
@@ -330,7 +346,7 @@ function typedAnswer(field) {
   const kind = isAdded(field) ? attributeOf(field).kind : null;
   const date = field === 'date' || kind === 'date';
   const listed = !date && !['title', 'note'].includes(field) && !['text', 'amount'].includes(kind);
-  const placeholder = ({ title: 'Title', note: 'Note' }[field] ?? { id: 'ID', amount: 'Amount', text: '' }[kind]) ?? 'Name';
+  const placeholder = ({ title: 'Title', note: 'Note' }[field] ?? { id: 'ID', amount: 'Amount', text: '' }[kind]) ?? (ask.how[field]?.adds ? 'Add a name' : 'Name');
   const input = h('input', { class: 'field compact auto', 'aria-label': askOf(field), 'data-field': `answer-${field}`, maxlength: '300', autocomplete: 'off',
     ...(date ? { type: 'date', ...(kind && { min: '1900-01-01', max: '2199-12-31' }) } : { type: 'text', list: listed && list.id, placeholder, inputmode: kind === 'amount' && 'decimal' }) });
   input.value = ask.typed[field] || '';
@@ -348,13 +364,19 @@ function typedAnswer(field) {
     const value = box.value.trim();
     if (!value || !box.validity.valid) { box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
     box.dataset.done = 'true';
-    after(() => take(field, value, true));
+    after(() => take(field, withTyped(st.ask, field, value), true));
   };
   const cancel = () => after(() => {
     input.dataset.done = 'true';
     st.ask.open.delete(field);
     delete st.ask.typed[field];
-    if (st.ask.hand.delete(field)) delete st.ask.picks[field];
+    const how = st.ask.how[field];
+    // Opened by a button and not filed: the answer under it stands, with what was asked for then.
+    if (how?.pressed) st.ask.how[field] = how.under;
+    else if (st.ask.hand.delete(field)) {
+      delete st.ask.picks[field];
+      delete st.ask.how[field];
+    }
     if (!Object.keys(answers(st.ask)).length) st.ask.failed = false;
     draw();
   });
@@ -421,8 +443,13 @@ function question(q, i, number) {
   const picked = field in picks;
   const open = ask.open.has(field);
   const places = printed(q);
-  const type = (e) => {
+  const type = (e, replace) => {
     if (early(e)) return;
+    if (joinable(field)) {
+      const under = st.ask.how[field];
+      const typed = st.ask.hand.has(field) ? under : undefined;
+      st.ask.how[field] = { ...pressed(data.doc, q, st.ask.picks[field], typed, replace), under, pressed: true };
+    }
     st.ask.open.add(field);
     draw();
     st.root.querySelector(`.callout [data-q="${i}"] input`)?.focus();

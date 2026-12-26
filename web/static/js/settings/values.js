@@ -247,7 +247,7 @@ export async function values(ctx, attribute, changed, sender) {
   };
   search.addEventListener('input', () => { find = search.value; paint(); });
   await load();
-  return Object.assign(section, { renamed });
+  return Object.assign(section, { renamed, reread: redraw });
 }
 
 // vs: the values to change, more than one only for a merge or a delete. taken: the ID to remove that documents

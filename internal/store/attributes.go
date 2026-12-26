@@ -245,10 +245,12 @@ type amountRef struct {
 }
 
 // accountRef is how history holds an account. Joined are the IDs put on it by
-// the change on this side of the entry, so that undoing that takes them off.
+// the change on this side of the entry, so that undoing that takes them off, and
+// Made says that the change made the account.
 type accountRef struct {
 	nameRef
 	Joined []string `json:"joined,omitempty"`
+	Made   bool     `json:"made,omitempty"`
 }
 
 func marshal(v any) sql.NullString {
@@ -481,17 +483,16 @@ func readAmount(figure, currency string) (int64, string, error) {
 	return thousandths, code, nil
 }
 
-// usedCurrency is the currency most used on the documents' amounts of a, else on
-// any amount when none of them has one, "" where no amount has one.
-func (e *editor) usedCurrency(a attributes.Attribute, docs ...int64) (code string, err error) {
-	// An empty list, not null, so that no document counts as one of them.
-	list, err := json.Marshal(append([]int64{}, docs...))
-	if err != nil {
-		return "", err
-	}
-	err = e.tx.QueryRowContext(e.ctx, `SELECT currency FROM document_details WHERE currency <> ''
-		GROUP BY currency ORDER BY MAX(attribute_id = ? AND document_id IN (SELECT value FROM json_each(?))) DESC,
-		COUNT(*) DESC, currency LIMIT 1`, a.ID, string(list)).Scan(&code)
+// usedCurrency is the currency the document's amount of a has, 0 for no document,
+// else the one most used on amounts of a, else on any amount, "" where none has
+// one. Only what the writer sees has a say, or it would tell of the rest.
+func (e *editor) usedCurrency(a attributes.Attribute, doc int64) (code string, err error) {
+	scope, args := authz.Visible(e.p, "d", authz.Live)
+	err = e.tx.QueryRowContext(e.ctx, `SELECT v.currency FROM document_details v
+		JOIN documents d ON d.id = v.document_id JOIN attributes x ON x.id = v.attribute_id
+		WHERE v.currency <> '' AND x.enabled = 1 AND x.deleted_at IS NULL AND `+scope+`
+		GROUP BY v.currency ORDER BY MAX(v.document_id = ? AND v.attribute_id = ?) DESC, SUM(v.attribute_id = ?) DESC, COUNT(*) DESC, v.currency LIMIT 1`, //nolint:gosec // the condition is authz's
+		append(args, doc, a.ID, a.ID)...).Scan(&code)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
@@ -520,7 +521,7 @@ func (e *editor) sharedCurrency(a attributes.Attribute, docs []int64) (string, e
 	case n > 1:
 		return "", ErrCurrencies
 	}
-	return e.usedCurrency(a)
+	return e.usedCurrency(a, 0)
 }
 
 // change writes one added attribute of a document and reports whether that
@@ -534,14 +535,14 @@ func (e *editor) change(d *docState, a attributes.Attribute, c api.AttributeChan
 	if err != nil {
 		return false, false, err
 	}
-	var joined []string
+	var put accountRef
 	switch a.Kind {
 	case attributes.One:
 		err = e.changeOne(d, a, c)
 	case attributes.Several:
 		err = e.changeSeveral(d, a, c)
 	case attributes.ID:
-		joined, err = e.changeAccount(d, a, c)
+		put, err = e.changeAccount(d, a, c)
 	case attributes.Text:
 		err = e.changeText(d, a, c)
 	case attributes.Date:
@@ -556,19 +557,23 @@ func (e *editor) change(d *docState, a attributes.Attribute, c api.AttributeChan
 	if err != nil {
 		return false, false, err
 	}
-	if before == after && len(joined) == 0 {
-		if answered {
-			err = e.hand(d.id, a.ID, true)
+	if before == after && len(put.Joined) == 0 {
+		if !answered {
+			return false, after.Valid, nil
 		}
-		return false, after.Valid, err
+		was, err := e.marked(d.id, a.Key)
+		if err != nil || was {
+			return false, after.Valid, err
+		}
+		e.kept = append(e.kept, a.ID)
+		return false, after.Valid, e.hand(d.id, a.ID, true)
 	}
 	entry := after
-	if len(joined) > 0 {
-		ref, err := e.account(d.id, a)
-		if err != nil {
+	if len(put.Joined) > 0 || put.Made {
+		if put.nameRef, err = e.account(d.id, a); err != nil {
 			return false, false, err
 		}
-		entry = marshal(accountRef{ref, joined})
+		entry = marshal(put)
 	}
 	if a.Kind == attributes.ID {
 		entry = unprinted(entry)
@@ -616,29 +621,30 @@ func (e *editor) changeSeveral(d *docState, a attributes.Attribute, c api.Attrib
 }
 
 // changeAccount puts the document on the account that has the ID or IDs, making
-// one when none has, and returns the IDs it added to it.
-func (e *editor) changeAccount(d *docState, a attributes.Attribute, c api.AttributeChange) ([]string, error) {
+// one when none has, and returns what join did.
+func (e *editor) changeAccount(d *docState, a attributes.Attribute, c api.AttributeChange) (accountRef, error) {
+	var none accountRef
 	ids := idsOfChange(c)
 	if len(ids) == 0 {
-		return nil, e.setOne(d.id, a, 0, "")
+		return none, e.setOne(d.id, a, 0, "")
 	}
-	value, joined, err := e.join(a, ids)
+	to, err := e.join(a, ids)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	cur, err := e.account(d.id, a)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
-	if cur.ID == value && slices.ContainsFunc(ids, func(id string) bool { return idmatch.Norm(id) == idmatch.Norm(cur.Name) }) {
-		return joined, nil
+	if cur.ID == to.ID && slices.ContainsFunc(ids, func(id string) bool { return idmatch.Norm(id) == idmatch.Norm(cur.Name) }) {
+		return to, nil
 	}
 	// Kept with the document, so that it never shows an ID from elsewhere.
 	given, err := e.shownID(a, ids[0])
 	if err != nil {
-		return nil, err
+		return none, err
 	}
-	return joined, e.setOne(d.id, a, value, given)
+	return to, e.setOne(d.id, a, to.ID, given)
 }
 
 // owner is the account that has the ID, 0 for none.
@@ -650,16 +656,16 @@ func (e *editor) owner(a attributes.Attribute, id string) (value int64, err erro
 	return value, err
 }
 
-// join is the one account for all of the IDs, and those it did not have yet
-// beside the one it is named by.
-func (e *editor) join(a attributes.Attribute, ids []string) (int64, []string, error) {
+// join is the one account for all of the IDs, whether it had to be made, and
+// those it did not have yet beside the one it is named by.
+func (e *editor) join(a attributes.Attribute, ids []string) (accountRef, error) {
 	var shown, fresh []string
-	var value int64
+	var none, out accountRef
 	seen := map[string]bool{}
 	for _, raw := range ids {
 		id, norm, err := cleanID(raw)
 		if err != nil {
-			return 0, nil, err
+			return none, err
 		}
 		if seen[norm] {
 			continue
@@ -669,35 +675,37 @@ func (e *editor) join(a attributes.Attribute, ids []string) (int64, []string, er
 		owner, err := e.owner(a, id)
 		switch {
 		case err != nil:
-			return 0, nil, err
+			return none, err
 		case owner == 0:
 			fresh = append(fresh, id)
-		case value != 0 && owner != value:
-			return 0, nil, invalid("those IDs belong to different accounts")
+		case out.ID != 0 && owner != out.ID:
+			return none, invalid("those IDs belong to different accounts")
 		default:
-			value = owner
+			out.ID = owner
 		}
 	}
-	if value == 0 {
-		var err error
-		if value, err = attributes.Upsert(e.ctx, e.tx, a, shown[0]); err != nil {
-			return 0, nil, err
+	if out.ID == 0 {
+		_, err := attributes.Find(e.ctx, e.tx, a, shown[0])
+		if out.Made = errors.Is(err, sql.ErrNoRows); err != nil && !out.Made {
+			return none, err
+		}
+		if out.ID, err = attributes.Upsert(e.ctx, e.tx, a, shown[0]); err != nil {
+			return none, err
 		}
 	}
-	name, err := e.refFor(a.Source().Values, sql.NullInt64{Int64: value, Valid: true})
+	name, err := e.refFor(a.Source().Values, sql.NullInt64{Int64: out.ID, Valid: true})
 	if err != nil {
-		return 0, nil, err
+		return none, err
 	}
-	var joined []string
 	for _, id := range fresh {
-		if err := e.addID(a, value, id); err != nil {
-			return 0, nil, err
+		if err := e.addID(a, out.ID, id); err != nil {
+			return none, err
 		}
 		if idmatch.Norm(id) != idmatch.Norm(name.Name) {
-			joined = append(joined, id)
+			out.Joined = append(out.Joined, id)
 		}
 	}
-	return value, joined, nil
+	return out, nil
 }
 
 func (e *editor) addID(a attributes.Attribute, value int64, id string) error {
@@ -706,9 +714,14 @@ func (e *editor) addID(a attributes.Attribute, value int64, id string) error {
 	return err
 }
 
-// unjoin takes off their account the IDs a change put there, keeping one that a
-// document prints, the one the account is named by and its last.
-func (e *editor) unjoin(a attributes.Attribute, ids []string) error {
+// unjoin takes off their account the IDs that the change of the entry hid put
+// there, keeping one that a document prints or a person typed in Settings, the
+// one the account is named by, its last, and all while the change holds elsewhere.
+func (e *editor) unjoin(a attributes.Attribute, hid int64) error {
+	ids, err := e.letGo(hid)
+	if err != nil {
+		return err
+	}
 	for _, id := range ids {
 		value, err := e.owner(a, id)
 		if err != nil {
@@ -719,11 +732,18 @@ func (e *editor) unjoin(a attributes.Attribute, ids []string) error {
 		}
 		var name string
 		var held int
-		if err := e.tx.QueryRowContext(e.ctx, `SELECT name, (SELECT COUNT(*) FROM attribute_ids i WHERE i.attribute_id = v.attribute_id AND i.value_id = v.id)
-			FROM attribute_values v WHERE v.id = ?`, value).Scan(&name, &held); err != nil {
+		var byHand bool
+		if err := e.tx.QueryRowContext(e.ctx, `SELECT v.name, i.by_hand, (SELECT COUNT(*) FROM attribute_ids o WHERE o.attribute_id = v.attribute_id AND o.value_id = v.id)
+			FROM attribute_values v JOIN attribute_ids i ON i.attribute_id = v.attribute_id AND i.norm = ? WHERE v.id = ?`,
+			idmatch.Norm(id), value).Scan(&name, &byHand, &held); err != nil {
 			return err
 		}
-		if held <= 1 || idmatch.Norm(name) == idmatch.Norm(id) {
+		if held <= 1 || byHand || idmatch.Norm(name) == idmatch.Norm(id) {
+			continue
+		}
+		if shared, err := e.shared(a, hid, value); err != nil {
+			return err
+		} else if shared {
 			continue
 		}
 		printed, err := e.printedOn(a, value)
@@ -738,6 +758,28 @@ func (e *editor) unjoin(a attributes.Attribute, ids []string) error {
 		}
 	}
 	return nil
+}
+
+// dropMade deletes an account that a change since undone made, or its undo, and
+// that is nothing but the ID it was made for: no document carries it, trashed
+// and hidden ones counted, nobody named it, and no other undo leads back to it.
+// Left behind, it would keep its ID from joining another account.
+func (e *editor) dropMade(a attributes.Attribute, account int64) error {
+	// How history begins a reference to it.
+	key := fmt.Sprintf(`"id":%d,`, account)
+	_, err := e.tx.ExecContext(e.ctx, `DELETE FROM attribute_values WHERE id = ?1 AND attribute_id = ?2 AND own_name = ''
+		AND (SELECT COUNT(*) FROM attribute_ids WHERE attribute_id = ?2 AND value_id = ?1) = 1
+		AND EXISTS (SELECT 1 FROM attribute_ids i WHERE i.attribute_id = ?2 AND i.value_id = ?1 AND i.shown = attribute_values.name AND i.by_hand = 0)
+		AND NOT EXISTS (SELECT 1 FROM attribute_aliases WHERE attribute_id = ?2 AND value_id = ?1)
+		AND NOT EXISTS (SELECT 1 FROM document_values WHERE attribute_id = ?2 AND value_id = ?1)
+		AND NOT EXISTS (SELECT 1 FROM value_changes WHERE kind = ?3 AND ?1 IN (old_id, new_id))
+		AND NOT EXISTS (SELECT 1 FROM attribute_moves WHERE value_id = ?1)
+		AND NOT EXISTS (SELECT 1 FROM history WHERE field = ?3 AND undone_at IS NULL AND (instr(old, ?4) > 0 OR instr(new, ?4) > 0))
+		AND EXISTS (SELECT 1 FROM history WHERE field = ?3 AND undone_at IS NOT NULL
+			AND (instr(new, ?4) > 0 AND instr(new, '"made":true') > 0 AND new ->> 'name' = attribute_values.name
+				OR instr(old, ?4) > 0 AND instr(old, '"made":true') > 0 AND old ->> 'name' = attribute_values.name))`,
+		account, a.ID, a.Key, key)
+	return err
 }
 
 // printedOn is the account's IDs as its documents print them.
@@ -789,7 +831,6 @@ func (e *editor) changeAmount(d *docState, a attributes.Attribute, c api.Attribu
 		return err
 	}
 	if code == "" {
-		// The currency the document had, else the one most used on amounts.
 		if code, err = e.usedCurrency(a, d.id); err != nil {
 			return err
 		}
@@ -876,20 +917,30 @@ func (e *editor) restoreOne(d *docState, a attributes.Attribute, t accountRef) e
 			return err
 		}
 		// A merged account's IDs stay on the one kept, which one document cannot
-		// leave by itself.
+		// leave by itself. With the merge undone since, it is on the right one already.
 		if cur.ID != 0 && owner == cur.ID && t.ID != cur.ID {
-			return invalid("That ID now belongs to another account. Undo the merge in Activity instead.")
+			_, err := e.refFor(a.Source().Values, sql.NullInt64{Int64: t.ID, Valid: true})
+			if errors.Is(err, sql.ErrNoRows) {
+				return invalid("That ID now belongs to another account. Undo the merge in Activity instead.")
+			}
+			if err != nil {
+				return err
+			}
 		}
-		value, _, err := e.join(a, []string{t.Name})
+		to, err := e.join(a, []string{t.Name})
 		if err != nil {
 			return err
 		}
 		for _, id := range t.Joined {
-			if err := e.addID(a, value, id); err != nil {
+			if err := e.addID(a, to.ID, id); err != nil {
 				return err
 			}
 		}
-		return e.setOne(d.id, a, value, cmp.Or(t.Printed, t.Name))
+		if to.Made {
+			t.ID, t.Made = to.ID, true
+			e.made = marshal(t)
+		}
+		return e.setOne(d.id, a, to.ID, cmp.Or(t.Printed, t.Name))
 	}
 	to, err := e.follow(a, t.nameRef)
 	if err != nil {
@@ -931,13 +982,10 @@ func (e *editor) restoreList(d *docState, a attributes.Attribute, l ListField, l
 	return e.setList(d, l, out)
 }
 
-// letGo is the IDs that undoing the entry hid takes back: none while another
-// entry of its batch stands, not replaced since, else all that the batch added, which
-// only one of its entries may name.
+// letGo is the IDs that the batch of the entry hid added, which only one of its
+// entries may name.
 func (e *editor) letGo(hid int64) ([]string, error) {
-	rows, err := e.tx.QueryContext(e.ctx, `SELECT o.new, o.id <> h.id AND o.undone_at IS NULL
-		AND NOT EXISTS (SELECT 1 FROM history l WHERE l.document_id = o.document_id AND l.field = o.field AND l.id > o.id AND l.undone_at IS NULL)
-		FROM history h
+	rows, err := e.tx.QueryContext(e.ctx, `SELECT o.new FROM history h
 		JOIN history o ON o.id = h.id OR o.batch = h.batch AND o.field = h.field WHERE h.id = ?`, hid)
 	if err != nil {
 		return nil, err
@@ -946,23 +994,32 @@ func (e *editor) letGo(hid int64) ([]string, error) {
 	var out []string
 	for rows.Next() {
 		var new sql.NullString
-		var stands bool
-		if err := rows.Scan(&new, &stands); err != nil {
+		if err := rows.Scan(&new); err != nil {
 			return nil, err
-		}
-		if stands {
-			return nil, nil
 		}
 		out = append(out, joinedOf(new)...)
 	}
 	return out, rows.Err()
 }
 
+// shared reports whether another document of hid's batch is on the account by
+// that change: its entry stands, or Claude undid it and that was undone in turn.
+func (e *editor) shared(a attributes.Attribute, hid, account int64) (yes bool, err error) {
+	err = e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history h
+		JOIN history o ON o.batch = h.batch AND o.field = h.field AND o.id <> h.id
+		JOIN document_values v ON v.document_id = o.document_id AND v.attribute_id = ? AND v.value_id = ?
+		WHERE h.id = ? AND (o.undone_at IS NULL OR EXISTS (SELECT 1 FROM history c WHERE c.document_id = o.document_id AND c.field = o.field
+			AND c.id > o.id AND c.at = o.undone_at AND c.via_claude = 1 AND c.undone_at IS NOT NULL)))`, a.ID, account, hid).Scan(&yes)
+	return yes, err
+}
+
 // joinedOf is the IDs one side of an account's history entry says were added.
-func joinedOf(v sql.NullString) []string {
-	var t accountRef
+func joinedOf(v sql.NullString) []string { return accountOf(v).Joined }
+
+// accountOf is the account one side of a history entry holds.
+func accountOf(v sql.NullString) (t accountRef) {
 	_ = json.Unmarshal([]byte(v.String), &t)
-	return t.Joined
+	return t
 }
 
 // withJoined is the recorded account v carrying these as the IDs added.

@@ -155,7 +155,7 @@ func (t *tools) othersLists(ctx context.Context, batches []string) ([]string, er
 			continue
 		}
 		c := known[i]
-		if c.ViaClaude && c.UserID == t.p.UserID || c.Undone || c.Action == taxonomy.ActionUndo {
+		if c.ViaClaude && c.UserID == t.p.UserID || c.Undone || c.Action == taxonomy.ActionUndo || c.Action == taxonomy.ActionSplit {
 			continue
 		}
 		words := fmt.Sprintf("a change %s made: %s", t.madeBy(c.UserID, c.ViaClaude, c.Who), changeWords(c))

@@ -111,7 +111,10 @@ type Input struct {
 // Doubt is a detail the model was not sure of, with what else it could be.
 type Doubt struct {
 	Field string `json:"field"` // "title", "date" or an attribute's key
-	Why   string `json:"why"`
+	// Names are those doubted of an attribute that holds several. Settle turns
+	// them into the why, so none are stored.
+	Names []string `json:"names,omitempty"`
+	Why   string   `json:"why"`
 	// Value is the likeliest answer, where the attribute may have been left
 	// without it.
 	Value string `json:"value,omitempty"`
@@ -146,6 +149,7 @@ type Result struct {
 	Note         string
 	MatchedRules []int64 // plain-language collection rule ids that apply
 	NeedsLook    bool
+	Low          bool // the model called its reading as a whole low
 	Reason       string
 	BadDate      bool             // the model gave a date that was not taken
 	Doubts       []Doubt          // set with NeedsLook, in the order to ask about
@@ -153,8 +157,7 @@ type Result struct {
 	Usage        ai.Usage
 
 	asked  attributes.Set
-	low    bool // the model said "low"
-	unsure bool // and named no doubt
+	unsure bool // Low, and no doubt named
 }
 
 const (
@@ -526,9 +529,10 @@ func build(a answer, in Input, usage ai.Usage) Result {
 		}
 		return r
 	}
+	r.Low = a.Confidence == "low"
 	r.Reason = sentence(a.Reason)
 	if in.Attributes == nil {
-		r.NeedsLook = a.Confidence == "low"
+		r.NeedsLook = r.Low
 		if r.NeedsLook {
 			r.Doubts = read.cleanDoubts(a, in, list)
 		}
@@ -536,8 +540,7 @@ func build(a answer, in Input, usage ai.Usage) Result {
 	}
 	// Which doubts count depends on the collection, so Settle decides.
 	r.asked = list
-	r.low = a.Confidence == "low"
-	r.unsure = r.low && len(a.Doubts) == 0
+	r.unsure = r.Low && len(a.Doubts) == 0
 	r.Doubts = read.cleanDoubts(a, in, list)
 	return r
 }

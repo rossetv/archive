@@ -84,7 +84,19 @@ func (e *env) save(change func(*settings.Mail)) {
 	}
 }
 
-func (e *env) kind(kind string) { e.save(func(c *settings.Mail) { c.Kind = kind }) }
+// kind switches the inbox in use, leaving both lists of addresses as saved.
+func (e *env) kind(kind string) {
+	e.t.Helper()
+	ctx := context.Background()
+	cfg, err := e.svc.Settings.SavedMail(ctx)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	cfg.Kind = kind
+	if err := e.svc.Settings.Put(ctx, settings.KeyMail, cfg); err != nil {
+		e.t.Fatal(err)
+	}
+}
 
 // newSESEnv is newEnv reading a fake bucket; the mailbox's settings stay saved.
 func newSESEnv(t *testing.T) (*env, *amazon) {

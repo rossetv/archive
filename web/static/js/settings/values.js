@@ -36,6 +36,8 @@ function wordsFor({ builtin, kind, name }) {
 
 // An account is called by its own name, else its sender's, else its ID.
 const nameOf = (v) => (v.ids ? v.own || v.of || v.ids[0] : v.name);
+// Where one account is asked about, its ID tells it from another of the same name.
+const called = (v) => (v.ids && nameOf(v) !== v.ids[0] ? `${nameOf(v)} · ${v.ids[0]}` : nameOf(v));
 const searched = (v) => fold([nameOf(v), v.of, ...(v.also || []), ...(v.ids || [])].filter(Boolean).join('\n'));
 
 // attribute is {key, builtin, kind, name}; changed() is called after each change, as the counts above may have moved.
@@ -257,7 +259,7 @@ function valueDialog(ctx, { key, isId, words, sender }, op, vs, all, draw, taken
   const base = `${list}/${v.id}`;
   const count = `${vs.length.toLocaleString('en-GB')} ${words.many}`;
   const NAMED = 10;
-  const names = many && h('p', { class: 't2 names' }, vs.slice(0, NAMED).map(nameOf).join(', '),
+  const names = many && h('p', { class: 't2 names' }, vs.slice(0, NAMED).map(called).join(', '),
     vs.length > NAMED && ` and ${(vs.length - NAMED).toLocaleString('en-GB')} more`);
   const impactBox = h('div', { class: 'impact', role: 'status' }, h('span', { class: 'spinner' }));
   let asked = 0;
@@ -281,7 +283,7 @@ function valueDialog(ctx, { key, isId, words, sender }, op, vs, all, draw, taken
   if (op === 'rename') {
     const was = isId ? v.own || v.of || '' : v.name;
     const desc = isId && !v.own && v.of ? `It is named after its ${sender}. Your own name takes over from that.` : undefined;
-    dialog(ctx, { title: `Rename “${nameOf(v)}”`, desc }, (close) => {
+    dialog(ctx, { title: `Rename “${called(v)}”`, desc }, (close) => {
       const name = h('input', { class: 'field', value: was, 'aria-label': 'New name' });
       // What is typed takes the old name's place.
       name.addEventListener('focus', () => name.select(), { once: true });
@@ -298,7 +300,7 @@ function valueDialog(ctx, { key, isId, words, sender }, op, vs, all, draw, taken
       return { body: [name, impactBox, note], foot: [cancel(close, 'dlg-cancel'), btn] };
     });
   } else if (op === 'addId') {
-    dialog(ctx, { title: 'Add an ID', desc: `Documents that carry it are filed under ${nameOf(v)} too.` }, (close) => {
+    dialog(ctx, { title: 'Add an ID', desc: `Documents that carry it are filed under ${called(v)} too.` }, (close) => {
       const id = h('input', { class: 'field', 'aria-label': 'ID' });
       const { note, btn } = submitter('Add', async () => {
         if (!id.value.trim()) throw new Error('Enter an ID.');
@@ -308,7 +310,7 @@ function valueDialog(ctx, { key, isId, words, sender }, op, vs, all, draw, taken
       return { body: [id, h('p', { class: 'hint' }, 'Numbers, letters or both. Spaces and dashes make no difference.'), note], foot: [cancel(close, 'dlg-cancel'), btn] };
     });
   } else if (op === 'removeId') {
-    dialog(ctx, { title: `Remove ${taken.id}?`, desc: `It comes off ${nameOf(v)}.` }, (close) => {
+    dialog(ctx, { title: `Remove ${taken.id}?`, desc: `It comes off ${called(v)}.` }, (close) => {
       const { note, btn } = submitter('Remove', async () => {
         await api.del(`${base}/ids?confirm=1`, { id: taken.id });
         holdHere();
@@ -323,7 +325,7 @@ function valueDialog(ctx, { key, isId, words, sender }, op, vs, all, draw, taken
     });
   } else if (op === 'merge') {
     const kept = isId ? 'takes the IDs of the others' : 'remembers the other names';
-    dialog(ctx, { title: many ? `Merge ${count}` : `Merge “${nameOf(v)}”`, desc: `Every document moves to the one you keep, which ${kept}.` }, (close) => {
+    dialog(ctx, { title: many ? `Merge ${count}` : `Merge “${called(v)}”`, desc: `Every document moves to the one you keep, which ${kept}.` }, (close) => {
       let into = null;
       let seen = false;
       const { note, btn } = submitter('Merge', async () => {
@@ -335,7 +337,7 @@ function valueDialog(ctx, { key, isId, words, sender }, op, vs, all, draw, taken
       btn.classList.add('merge-go');
       const ready = () => {
         btn.disabled = !(seen && into);
-        btn.textContent = into ? `Merge into “${nameOf(into)}”` : 'Merge';
+        btn.textContent = into ? `Merge into “${called(into)}”` : 'Merge';
       };
       // One of those selected may be the one to keep.
       const moving = () => vs.map((x) => x.id).filter((id) => id !== into?.id);
@@ -385,7 +387,7 @@ function valueDialog(ctx, { key, isId, words, sender }, op, vs, all, draw, taken
       return { body: [names, search, h('div', { class: 'picks', role: 'radiogroup', 'aria-label': 'Merge into' }, choices, none), impactBox, note], foot: [cancel(close, 'dlg-cancel'), btn] };
     });
   } else {
-    dialog(ctx, { title: many ? `Delete ${count}?` : `Delete “${nameOf(v)}”?`, desc: `${many ? 'They are cleared from their' : 'It is cleared from its'} documents, which keep everything else.` }, (close) => {
+    dialog(ctx, { title: many ? `Delete ${count}?` : `Delete “${called(v)}”?`, desc: `${many ? 'They are cleared from their' : 'It is cleared from its'} documents, which keep everything else.` }, (close) => {
       const { note, btn } = submitter('Delete', async () => {
         if (!many) await api.del(base);
         else await api.post(`${list}/delete`, { ids: vs.map((x) => x.id) });

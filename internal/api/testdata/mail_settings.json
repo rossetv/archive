@@ -1,4 +1,8 @@
 {
+  "kind": "ses", "region": "eu-west-1", "bucket": "example-archive-inbox", "folder": "inbox/",
+  "access_key_id": "AKIAIOSFODNN7EXAMPLE",
+  "secret_key": {"set": true, "set_at": "2026-02-02T10:00:00Z", "needs_reentry": false, "last_status": ""},
+  "confirmations": true,
   "status": {"state": "error", "message": "Couldn't connect at 09:44: the server refused the login.", "checked_at": "2026-12-21T09:44:00Z", "messages_today": 3},
   "server": "mail.example.net", "port": 993, "login": "archive@example.net",
   "password": {"set": true, "set_at": "2026-02-02T10:00:00Z", "needs_reentry": true, "last_status": "Login refused"},

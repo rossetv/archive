@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { head, midSentence, sgroup } from './ui.js';
 
-const PART_ICONS = { email: 'mail', ai: 'sparkle', claude: 'plug', users: 'users', collections: 'folder', signin: 'key', rules: 'rules', attributes: 'tag', log: 'log', files: 'shield' };
+const PART_ICONS = { email: 'mail', confirmations: 'send', ai: 'sparkle', claude: 'plug', users: 'users', collections: 'folder', signin: 'key', rules: 'rules', attributes: 'tag', log: 'log', files: 'shield' };
 const STATES = { ok: 'Working', warn: 'Warning', bad: 'Needs attention' };
 
 export async function overview(c, ctx) {

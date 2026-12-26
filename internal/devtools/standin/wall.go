@@ -4,7 +4,7 @@ package main
 
 // The stand-in must reach nothing outside this machine. All its outgoing HTTP
 // goes through a proxy of its own, trusted through a made-up certificate, where
-// only the fakes answer. A request that goes round the proxy is refused at the
+// only the fakes answer, those of Amazon S3 and of a sending server included. A request that goes round the proxy is refused at the
 // dial or at the name lookup, and said in the log. The mail client dials by itself,
 // so a mail server elsewhere is refused when set or tried, and taken out of the
 // settings before the program starts. macOS's sandbox
@@ -37,10 +37,29 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/rossetv/archive/internal/devtools/fakes"
 	"github.com/rossetv/archive/internal/settings"
 )
 
-var fakeHosts = []string{"api.openai.com", "api.anthropic.com", team}
+// The Amazon inbox and the sending server of the stand-in, as they are typed in Settings.
+const (
+	sesRegion = "eu-west-1"
+	sesBucket = "example-archive-inbox"
+	sesKeyID  = "AKIAIOSFODNN7EXAMPLE"
+	sesSecret = "made-up-secret-access-key"
+	sesTo     = "docs@inbox.example.com"
+	s3Host    = "s3." + sesRegion + ".amazonaws.com"
+	smtpHost  = "smtp.example.com"
+	smtpFrom  = "archive@example.com"
+	smtpPass  = "made-up-app-password"
+)
+
+var fakeHosts = []string{"api.openai.com", "api.anthropic.com", team, s3Host}
+
+var (
+	bucket = fakes.NewS3(sesBucket, sesRegion, sesKeyID)
+	sender *fakes.SMTP // made by wallOff, which holds the certificate it answers with
+)
 
 // sandbox re-runs the process (same pid) under macOS's sandbox-exec.
 func sandbox() {
@@ -64,7 +83,7 @@ func wallOff() (sign func(email string) string) {
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "standin"},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(1, 0, 0), IsCA: true, BasicConstraintsValid: true,
 		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		DNSNames: fakeHosts}
+		DNSNames: append([]string{smtpHost}, fakeHosts...)}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	must(err)
 	cert, err := x509.ParseCertificate(der)
@@ -73,16 +92,25 @@ func wallOff() (sign func(email string) string) {
 	pool.AddCert(cert)
 	x509.SetFallbackRoots(pool)
 
-	fakes := serveLocal(&http.Server{ReadHeaderTimeout: 10 * time.Second,
-		TLSConfig: &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12},
+	tlsConfig := &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12}
+	web := serveLocal(&http.Server{ReadHeaderTimeout: 10 * time.Second, TLSConfig: tlsConfig,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Host == team {
+			switch r.Host {
+			case team:
 				keys(w)
-				return
+			case s3Host:
+				bucket.ServeHTTP(w, r)
+			default:
+				fakeAI(w, r)
 			}
-			fakeAI(w, r)
 		})}, true)
-	proxy := serveLocal(&http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: proxyTo(fakes)}, false)
+	sender, err = fakes.NewSMTP("tls", tlsConfig)
+	must(err)
+	allowed := map[string]string{smtpHost + ":465": sender.Addr()}
+	for _, h := range fakeHosts {
+		allowed[h+":443"] = web
+	}
+	proxy := serveLocal(&http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: proxyTo(allowed)}, false)
 	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
 		must(os.Setenv(k, "http://"+proxy))
 	}
@@ -98,20 +126,16 @@ func wallOff() (sign func(email string) string) {
 	return sign
 }
 
-// proxyTo tunnels the faked hosts to the fakes and refuses everything else.
-func proxyTo(fakes string) http.HandlerFunc {
-	allowed := map[string]bool{}
-	for _, h := range fakeHosts {
-		allowed[h+":443"] = true
-	}
+// proxyTo tunnels each faked host and port to its fake and refuses everything else.
+func proxyTo(allowed map[string]string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodConnect || !allowed[r.Host] {
+		if r.Method != http.MethodConnect || allowed[r.Host] == "" {
 			log.Printf("outgoing REFUSED %s %s", r.Method, r.Host)
 			http.Error(w, "stand-in: no internet", http.StatusForbidden)
 			return
 		}
 		log.Printf("outgoing %s -> fake", r.Host)
-		up, err := net.Dial("tcp", fakes)
+		up, err := net.Dial("tcp", allowed[r.Host])
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
@@ -202,16 +226,21 @@ func guardMail(next http.Handler, saved func(context.Context) (settings.Mail, er
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(body))
-			var q struct{ Server string }
+			var q struct{ Server, Kind string }
 			_ = json.NewDecoder(bytes.NewReader(body)).Decode(&q) // the program refuses what does not parse
-			server = q.Server
+			// An Amazon inbox dials no mail server, whatever the mailbox fields still hold.
+			if q.Kind != settings.KindSES {
+				server = q.Server
+			}
 		case "POST /api/settings/mail/test", "POST /api/settings/mail/poll":
 			m, err := saved(r.Context())
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			server = m.Host
+			if !m.IsSES() {
+				server = m.Host
+			}
 			if strings.HasSuffix(r.URL.Path, "/test") {
 				status, answer = http.StatusOK, map[string]any{"ok": false, "message": message}
 			}

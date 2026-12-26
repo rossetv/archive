@@ -1,5 +1,6 @@
 // Package settings stores the app's settings as JSON values in the database.
-// Secrets (API keys, the mail password) never go here; see internal/secrets.
+// Secrets (API keys, passwords, the SES secret key) never go here; see
+// internal/secrets.
 package settings
 
 import (
@@ -13,6 +14,7 @@ import (
 
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/secrets"
 )
 
 // Setting keys.
@@ -22,6 +24,7 @@ const (
 	KeyTrustedProxies = "trusted_proxies"
 	KeyAI             = "ai"
 	KeyMail           = "mail"
+	KeyConfirmations  = "confirmations"
 )
 
 // Store reads and writes settings.
@@ -148,7 +151,14 @@ type AI struct {
 	Embed    AIChoice `json:"embed"`
 }
 
-// Mail holds the non-secret mail settings.
+// The kinds of inbox. An empty Kind means KindIMAP.
+const (
+	KindIMAP = "imap"
+	KindSES  = "ses"
+)
+
+// Mail holds the non-secret mail settings, of both kinds of inbox: saving one
+// kind keeps the fields of the other.
 type Mail struct {
 	Host                 string   `json:"host"`
 	Port                 int      `json:"port"`
@@ -160,6 +170,11 @@ type Mail struct {
 	IntervalMinutes      int      `json:"interval_minutes"`
 	RequireAuthenticated bool     `json:"require_authenticated"`
 	TrustedAuthservID    string   `json:"trusted_authserv_id"`
+	Kind                 string   `json:"kind"`
+	SESRegion            string   `json:"ses_region"`
+	SESBucket            string   `json:"ses_bucket"`
+	SESFolder            string   `json:"ses_folder"`
+	SESAccessKeyID       string   `json:"ses_access_key_id"`
 }
 
 // PublicURL returns the public URL, or "" when unset.
@@ -226,4 +241,54 @@ func NormalizePublicURL(raw string) (string, error) {
 		return "", ErrBadPublicURL
 	}
 	return u.Scheme + "://" + u.Host, nil
+}
+
+// IsSES reports whether mail is read from an Amazon SES bucket.
+func (m Mail) IsSES() bool { return m.Kind == KindSES }
+
+// SetUp reports whether enough is filled in to name an inbox of m's kind.
+func (m Mail) SetUp() bool {
+	if m.IsSES() {
+		return m.SESRegion != "" && m.SESBucket != "" && m.SESAccessKeyID != ""
+	}
+	return m.Host != ""
+}
+
+// Secret names the secret m's kind of inbox uses and the host it is saved for,
+// so that another server, region or bucket is never sent it.
+func (m Mail) Secret() (name, host string) {
+	if m.IsSES() {
+		return secrets.SESSecretKey, m.SESRegion + "/" + m.SESBucket
+	}
+	return secrets.MailPassword, m.Host
+}
+
+// Confirmations says whether Archive emails what became of a message, and
+// through which sending server.
+type Confirmations struct {
+	On       bool   `json:"on"`
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Security string `json:"security"` // "tls", "starttls" or "none"
+	Username string `json:"username"`
+	From     string `json:"from"`
+}
+
+// Confirmations returns the confirmation settings; unset means off.
+func (s *Store) Confirmations(ctx context.Context) (Confirmations, error) {
+	var v Confirmations
+	_, err := s.Get(ctx, KeyConfirmations, &v)
+	return v, err
+}
+
+// ConfirmationsReady also returns the public address the emails link to. ok is
+// true when confirmations are on and have a server, a sender and that address.
+func (s *Store) ConfirmationsReady(ctx context.Context) (cfg Confirmations, public string, ok bool, err error) {
+	if cfg, err = s.Confirmations(ctx); err != nil {
+		return cfg, "", false, err
+	}
+	if public, err = s.PublicURL(ctx); err != nil {
+		return cfg, "", false, err
+	}
+	return cfg, public, cfg.On && cfg.Host != "" && cfg.From != "" && public != "", nil
 }

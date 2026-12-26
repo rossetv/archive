@@ -149,7 +149,7 @@ func TestDuplicateScope(t *testing.T) {
 	}
 	// Same user, same scope: the existing document comes back.
 	again, err := s.Ingest(ctx, principal(1, 1), up("b.pdf", pdf("same")))
-	if err != nil || !again.Duplicate || again.DocumentID != first.DocumentID {
+	if err != nil || !again.Duplicate || again.Repeat || again.DocumentID != first.DocumentID {
 		t.Fatalf("again=%+v err=%v", again, err)
 	}
 	// Another user who cannot see collection 1 gets a new document on the same blob.
@@ -205,7 +205,7 @@ func TestIngestKeyIdempotentUnderConcurrency(t *testing.T) {
 	in := up("m.pdf", pdf("mail"))
 	in.IngestKey = "mail:<id@example.com>:0"
 	again, err := s.Ingest(context.Background(), principal(1, 1), in)
-	if err != nil || !again.Duplicate || again.DocumentID != res[0].DocumentID {
+	if err != nil || !again.Duplicate || !again.Repeat || again.DocumentID != res[0].DocumentID {
 		t.Fatalf("again=%+v err=%v", again, err)
 	}
 }

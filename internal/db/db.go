@@ -59,12 +59,15 @@ func dsn(path string, readOnly bool) string {
 	q.Add("_pragma", "busy_timeout(5000)")
 	q.Add("_pragma", "foreign_keys(1)")
 	q.Add("_pragma", "journal_mode(WAL)")
-	q.Add("_pragma", "synchronous(NORMAL)")
 	q.Add("_pragma", "cache_size("+strconv.Itoa(-pageCacheKiB)+")")
 	q.Add("_pragma", "journal_size_limit("+strconv.Itoa(walKeepBytes)+")")
 	if readOnly {
+		q.Add("_pragma", "synchronous(NORMAL)")
 		q.Add("_pragma", "query_only(1)")
 	} else {
+		// Mail is deleted from where it came on the strength of a commit, so a
+		// power cut must not undo one.
+		q.Add("_pragma", "synchronous(FULL)")
 		q.Set("_txlock", "immediate")
 	}
 	return "file:" + esc + "?" + q.Encode()

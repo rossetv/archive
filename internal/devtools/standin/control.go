@@ -3,11 +3,14 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/mail"
@@ -20,6 +23,7 @@ import (
 
 	"github.com/rossetv/archive/internal/app"
 	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/devtools/fakes"
 )
 
 type control struct {
@@ -30,6 +34,7 @@ type control struct {
 	totp   map[string]string // authenticator secret by first name
 	mu     sync.Mutex
 	seq    int
+	last   []attachment // of the latest message, to send again
 }
 
 var linkPath = map[string]string{auth.LinkSetup: "setup/", auth.LinkInvite: "invite/", auth.LinkRecovery: "recover/", auth.LinkPasskey: "setup/link/"}
@@ -108,15 +113,62 @@ func (c *control) links(ctx context.Context, ids map[string]int64) map[string]st
 
 type mailRequest struct {
 	From, To, Subject, Attachment string
-	Authenticated                 *bool
+	// Files are several attachments, each of a kind Attachment names.
+	Files []string
+	// Again attaches what the message before this one did.
+	Again         bool
+	Authenticated *bool
 }
 
-// message builds one mail with a fresh made-up paper attached.
-func (c *control) message(ctx context.Context, q mailRequest) ([]byte, int, error) {
+type attachment struct {
+	kind, name string
+	data       []byte
+}
+
+// attach makes one attachment out of a fresh made-up paper.
+func (c *control) attach(ctx context.Context, kind string) (attachment, int, error) {
 	c.mu.Lock()
 	c.seq++
 	n := 9200 + int(time.Now().Unix()%700) + c.seq
 	c.mu.Unlock()
+	p := makePaper(n, 1)
+	stamp := "Sent " + time.Now().Format("15:04:05.000000")
+	p.Pages[0] = append(p.Pages[0], "", stamp)
+	a := attachment{kind: "application/pdf", name: fmt.Sprintf("mail-%d.pdf", n)}
+	switch kind {
+	case "", "text-pdf":
+		a.data = pagesPDF(p.Pages, nil, "")
+	case "scan":
+		a.data = c.r.scanPDF(ctx, p)
+	case "photo":
+		a.data, a.kind, a.name = toJPEG(c.r.scanImage(ctx, p, 1, true)), "image/jpeg", fmt.Sprintf("photo-%d.jpg", n)
+	case "big":
+		a.data = append([]byte("%PDF-1.4\n"), make([]byte, 101<<20)...)
+	case "locked":
+		a.data, a.name = lockedPDF(p), fmt.Sprintf("locked-%d.pdf", n)
+	case "word":
+		a.data, a.name = wordFile(stamp), fmt.Sprintf("agreement-%d.docx", n)
+		a.kind = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	default:
+		return a, 0, errors.New("attachment must be text-pdf, scan, photo, big, locked or word")
+	}
+	return a, n, nil
+}
+
+// wordFile is enough of a .docx to be taken for one.
+func wordFile(text string) []byte {
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	w, err := z.Create("word/document.xml")
+	must(err)
+	_, err = io.WriteString(w, text)
+	must(err)
+	must(z.Close())
+	return b.Bytes()
+}
+
+// message builds one mail and says the number of its first paper.
+func (c *control) message(ctx context.Context, q mailRequest) ([]byte, int, error) {
 	def := func(s *string, v string) {
 		if *s == "" {
 			*s = v
@@ -125,44 +177,98 @@ func (c *control) message(ctx context.Context, q mailRequest) ([]byte, int, erro
 	def(&q.From, "alex@example.net")
 	def(&q.To, mailTo)
 	def(&q.Subject, "Your document")
-	def(&q.Attachment, "text-pdf")
-	p := makePaper(n, 1)
-	stamp := "Sent " + time.Now().Format("15:04:05.000000")
-	p.Pages[0] = append(p.Pages[0], "", stamp)
-	var data []byte
-	ctype, name := "application/pdf", fmt.Sprintf("mail-%d.pdf", n)
-	switch q.Attachment {
-	case "text-pdf":
-		data = pagesPDF(p.Pages, nil, "")
-	case "scan":
-		data = c.r.scanPDF(ctx, p)
-	case "photo":
-		data, ctype, name = toJPEG(c.r.scanImage(ctx, p, 1, true)), "image/jpeg", fmt.Sprintf("photo-%d.jpg", n)
-	case "big":
-		data = append([]byte("%PDF-1.4\n"), make([]byte, 101<<20)...)
-	default:
-		return nil, 0, errors.New("attachment must be text-pdf, scan, photo or big")
+	var files []attachment
+	var n int
+	if q.Again {
+		c.mu.Lock()
+		files = c.last
+		c.seq++
+		n = 9200 + int(time.Now().Unix()%700) + c.seq
+		c.mu.Unlock()
+		if files == nil {
+			return nil, 0, errors.New("no message was sent before")
+		}
+	} else {
+		kinds := q.Files
+		if len(kinds) == 0 {
+			kinds = []string{q.Attachment}
+		}
+		for i, kind := range kinds {
+			a, number, err := c.attach(ctx, kind)
+			if err != nil {
+				return nil, 0, err
+			}
+			if i == 0 {
+				n = number
+			}
+			files = append(files, a)
+		}
+		c.mu.Lock()
+		c.last = files
+		c.mu.Unlock()
 	}
 	verdict := "pass"
 	if q.Authenticated != nil && !*q.Authenticated {
 		verdict = "fail"
 	}
-	domain := q.From
-	if a, err := mail.ParseAddress(q.From); err == nil {
-		domain = a.Address
-	}
+	domain := address(q.From)
 	domain = domain[strings.LastIndex(domain, "@")+1:]
 	clean := textproto.TrimString
-	enc := base64.StdEncoding.EncodeToString(data)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Authentication-Results: mx.example.com; dmarc=%s header.from=%s\r\nFrom: %s\r\nTo: %s\r\nSubject: %s\r\nMessage-ID: <standin-%d-%d@example.net>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=XX\r\n\r\n--XX\r\nContent-Type: %s\r\nContent-Disposition: attachment; filename=\"%s\"\r\nContent-Transfer-Encoding: base64\r\n\r\n",
-		verdict, domain, clean(q.From), clean(q.To), clean(q.Subject), n, time.Now().UnixNano(), ctype, name)
-	for len(enc) > 76 {
-		b.WriteString(enc[:76] + "\r\n")
-		enc = enc[76:]
+	fmt.Fprintf(&b, "Authentication-Results: mx.example.com; dmarc=%s header.from=%s\r\nFrom: %s\r\nTo: %s\r\nSubject: %s\r\nMessage-ID: <standin-%d-%d@example.net>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=XX\r\n\r\n",
+		verdict, domain, clean(q.From), clean(q.To), clean(q.Subject), n, time.Now().UnixNano())
+	for _, f := range files {
+		fmt.Fprintf(&b, "--XX\r\nContent-Type: %s\r\nContent-Disposition: attachment; filename=\"%s\"\r\nContent-Transfer-Encoding: base64\r\n\r\n", f.kind, f.name)
+		enc := base64.StdEncoding.EncodeToString(f.data)
+		for len(enc) > 76 {
+			b.WriteString(enc[:76] + "\r\n")
+			enc = enc[76:]
+		}
+		b.WriteString(enc + "\r\n")
 	}
-	b.WriteString(enc + "\r\n--XX--\r\n")
+	b.WriteString("--XX--\r\n")
 	return []byte(b.String()), n, nil
+}
+
+// address is the address alone of "Name <address>".
+func address(s string) string {
+	if a, err := mail.ParseAddress(s); err == nil {
+		return a.Address
+	}
+	return s
+}
+
+// arrive puts a new message where the saved inbox is read from: the mailbox, or
+// the bucket with what Amazon writes on top.
+func (c *control) arrive(ctx context.Context, q mailRequest) (int, error) {
+	cfg, err := c.a.Settings.Mail(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if cfg.IsSES() && q.To == "" && len(cfg.AcceptAddresses) > 0 {
+		q.To = cfg.AcceptAddresses[0]
+	}
+	if q.From == "" {
+		q.From = "alex@example.net"
+	}
+	if q.To == "" {
+		q.To = mailTo
+	}
+	msg, n, err := c.message(ctx, q)
+	if err != nil {
+		return 0, err
+	}
+	if cfg.IsSES() {
+		v := fakes.Verdict{Result: fakes.Pass}
+		if q.Authenticated != nil && !*q.Authenticated {
+			v.Result = fakes.Fail
+		}
+		bucket.Put(fmt.Sprintf("%sstandin-%d-%d", cfg.SESFolder, n, time.Now().UnixNano()), fakes.AmazonMail(address(q.From), address(q.To), v, msg))
+	} else {
+		c.mail.append(msg)
+	}
+	c.a.Mail.Trigger()
+	return n, nil
 }
 
 // serve starts the control endpoint and returns its address.
@@ -206,6 +312,9 @@ func (c *control) serve(port int) string {
 		}
 		n, _ := res.RowsAffected()
 		c.a.Queue.Wake()
+		if err := c.a.Confirm.Retry(r.Context()); err != nil {
+			return nil, err
+		}
 		return map[string]int64{"woken": n}, nil
 	})
 	// /age makes a person's sessions two hours old, for what only a young one may do.
@@ -225,12 +334,10 @@ func (c *control) serve(port int) string {
 		if err := decode(r, &q); err != nil {
 			return nil, err
 		}
-		msg, n, err := c.message(r.Context(), q)
+		n, err := c.arrive(r.Context(), q)
 		if err != nil {
 			return nil, err
 		}
-		c.mail.append(msg)
-		c.a.Mail.Trigger()
 		return map[string]string{"reference": fmt.Sprintf("REF-%04d", n)}, nil
 	})
 	handle("POST /mailserver", func(r *http.Request) (any, error) {
@@ -244,6 +351,38 @@ func (c *control) serve(port int) string {
 		c.mail.set(q.Mode)
 		c.a.Mail.Trigger()
 		return ok, nil
+	})
+	handle("POST /amazon", func(r *http.Request) (any, error) {
+		var q struct{ Mode fakes.S3Mode }
+		if err := decode(r, &q); err != nil {
+			return nil, err
+		}
+		if err := bucket.SetMode(q.Mode); err != nil {
+			return nil, err
+		}
+		c.a.Mail.Trigger()
+		return ok, nil
+	})
+	handle("POST /smtp", func(r *http.Request) (any, error) {
+		var q struct{ Mode fakes.SMTPMode }
+		if err := decode(r, &q); err != nil {
+			return nil, err
+		}
+		return ok, sender.SetMode(q.Mode)
+	})
+	handle("GET /sent", func(*http.Request) (any, error) {
+		type email struct {
+			From    string   `json:"from"`
+			To      []string `json:"to"`
+			Subject string   `json:"subject"`
+			Text    string   `json:"text"`
+			HTML    string   `json:"html"`
+		}
+		out := []email{}
+		for _, m := range sender.Sent() {
+			out = append(out, email{From: m.From, To: m.To, Subject: m.Subject, Text: m.Text, HTML: m.HTML})
+		}
+		return out, nil
 	})
 	handle("POST /totp", func(r *http.Request) (any, error) {
 		var q struct{ User string }

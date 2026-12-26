@@ -13,6 +13,7 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/emersion/go-message"
 
+	"github.com/rossetv/archive/internal/letter"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
@@ -241,7 +242,7 @@ func TestSkippedOutcomesAreListedForAnAdmin(t *testing.T) {
 	run := func(e *env, raw []byte, size int64) {
 		e.deliver(raw)
 		cl, uv := c(e)
-		out, err := e.svc.decide(ctx, cl, cfg(e), size, uv, 1)
+		out, _, err := e.svc.decide(ctx, imapInbox(cl, cfg(e), uv, nil), size, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -296,8 +297,12 @@ func TestAnAttachmentOverTheFileLimitIsListedAndTheRestIsFiled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.file(ctx, p, entity, settings.Mail{AcceptAddresses: []string{acceptAddr}}, "1/1", nil); err != nil {
+	_, listed, err := e.svc.file(ctx, p, entity, settings.Mail{AcceptAddresses: []string{acceptAddr}}, "1/1", nil)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(listed) != 2 || listed[0] != (letter.File{Name: "big.pdf", Was: letter.Size}) {
+		t.Errorf("files = %+v", listed)
 	}
 	got := e.skipped()
 	if len(got) != 1 || !strings.Contains(got[0].Outcome, "Attachment too large") || !strings.Contains(got[0].Outcome, "big.pdf") {
@@ -305,5 +310,16 @@ func TestAnAttachmentOverTheFileLimitIsListedAndTheRestIsFiled(t *testing.T) {
 	}
 	if e.n(`SELECT count(*) FROM documents WHERE filename = 'ok.pdf'`) != 1 {
 		t.Fatal("the other attachment was not filed")
+	}
+}
+
+func TestMailForAnotherAddressIsNotCountedAsReadToday(t *testing.T) {
+	e := newEnv(t)
+	// A substring match for the server's search, but not the accepted address.
+	e.deliver(msg("alex@example.org", "x"+acceptAddr, "c1@example.org", goodAuth, pdfAtt("a.pdf", "a")))
+	e.deliver(msg("alex@example.org", acceptAddr, "c2@example.org", goodAuth, pdfAtt("b.pdf", "b")))
+	e.poll()
+	if st, err := e.svc.Status(context.Background()); err != nil || st.MessagesToday != 1 {
+		t.Fatalf("read today = %d, %v", st.MessagesToday, err)
 	}
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/jobs"
+	"github.com/rossetv/archive/internal/letter"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/seclog"
@@ -357,7 +358,7 @@ func TestResumeAfterCrashMakesNoDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.file(context.Background(), p, entity, settings.Mail{AcceptAddresses: []string{acceptAddr}}, "x", nil); err != nil {
+	if _, _, err := e.svc.file(context.Background(), p, entity, settings.Mail{AcceptAddresses: []string{acceptAddr}}, "x", nil); err != nil {
 		t.Fatal(err)
 	}
 	c := e.client()
@@ -368,9 +369,14 @@ func TestResumeAfterCrashMakesNoDuplicates(t *testing.T) {
 	if _, err := e.d.W.Exec(`INSERT INTO mail_seen (uidvalidity, uid, message_id, state, at) VALUES (?, 1, 'm5@example.org', 'pending', ?)`, sel.UIDValidity, e.svc.Now().Unix()); err != nil {
 		t.Fatal(err)
 	}
+	e.confirmations()
 	e.claim()
 	e.poll()
 	e.poll()
+	// The earlier try's own document is filed by this message, not already there.
+	if was := e.text(`SELECT files ->> '$[0].was' FROM confirmations`); was != string(letter.Filed) {
+		t.Errorf("the confirmation says %q", was)
+	}
 	if e.n(`SELECT count(*) FROM documents`) != 1 {
 		t.Fatalf("documents = %d, want 1", e.n(`SELECT count(*) FROM documents`))
 	}

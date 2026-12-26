@@ -62,13 +62,17 @@ func TestOpenTwiceKeepsMigrationsApplied(t *testing.T) {
 
 func TestPragmasAndReaderIsReadOnly(t *testing.T) {
 	d := open(t)
-	var fk, bt int
+	var fk, bt, synced int
 	var jm string
 	_ = d.W.QueryRow(`PRAGMA foreign_keys`).Scan(&fk)
 	_ = d.W.QueryRow(`PRAGMA busy_timeout`).Scan(&bt)
 	_ = d.W.QueryRow(`PRAGMA journal_mode`).Scan(&jm)
 	if fk != 1 || bt != 5000 || jm != "wal" {
 		t.Fatalf("fk=%d busy=%d journal=%s", fk, bt, jm)
+	}
+	// 2 is FULL: a commit is on disk when it returns.
+	if err := d.W.QueryRow(`PRAGMA synchronous`).Scan(&synced); err != nil || synced != 2 {
+		t.Fatalf("writer synchronous=%d, %v", synced, err)
 	}
 	for name, pool := range map[string]*sql.DB{"writer": d.W, "reader": d.R} {
 		var cache, walLimit int

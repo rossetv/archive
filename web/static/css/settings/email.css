@@ -16,3 +16,5 @@
 }
 .tech summary { min-height: var(--size-touch); line-height: var(--size-touch); margin: 0 var(--space-16); border-top: 1px solid var(--colour-line); cursor: pointer; color: var(--colour-accent); }
 @media (width < 700px) { .srow .control > .secret { flex-basis: 100%; } }
+.how + .srow, .kind { border-top: 1px solid var(--colour-line); }
+.rule .body a.btn { text-decoration: none; }

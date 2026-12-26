@@ -18,6 +18,8 @@ const (
 	// Attributes fails while the AI provider refuses the form that asks for the
 	// household's attributes.
 	Attributes = "attributes"
+	// Confirmations fails while the emails about filed mail cannot be sent.
+	Confirmations = "confirmations"
 )
 
 // Status is the last report of one part. Message is a short fixed sentence,
@@ -34,12 +36,13 @@ type Status struct {
 }
 
 var failMessages = map[string]string{
-	Mail:        "Email inbox can't connect",
-	AIAnthropic: "The Anthropic key or service isn't working",
-	AIOpenAI:    "The OpenAI key or service isn't working",
-	Connector:   "The Claude connector isn't working",
-	SignIn:      "Sign-in needs attention",
-	Attributes:  "The AI provider refused your attributes",
+	Mail:          "Email inbox can't connect",
+	AIAnthropic:   "The Anthropic key or service isn't working",
+	AIOpenAI:      "The OpenAI key or service isn't working",
+	Connector:     "The Claude connector isn't working",
+	SignIn:        "Sign-in needs attention",
+	Attributes:    "The AI provider refused your attributes",
+	Confirmations: "Confirmation emails can't be sent",
 }
 
 // FaultPassword marks a mailbox that needs its password entered.
@@ -47,6 +50,9 @@ const FaultPassword = "needs_password"
 
 // FaultProxy marks a mailbox that the outgoing proxy stands in the way of.
 const FaultProxy = "proxy"
+
+// FaultAmazon marks a failing Amazon SES inbox.
+const FaultAmazon = "amazon"
 
 // The faults of an AI provider whose fix is known: an account out of credit, a
 // refused key, and a model that will not take the request.
@@ -72,6 +78,7 @@ var explanations = map[string]string{
 	SignIn:      "Something about signing in is not working. People already signed in are not affected.",
 	Attributes: "Documents are still filed, with the added ones filled in one by one. " +
 		"Turn off or change the one you added last.",
+	Confirmations: "Your documents are filed all the same.",
 }
 
 var faultExplanations = map[string]string{
@@ -82,6 +89,8 @@ var faultExplanations = map[string]string{
 
 const proxyExplanation = "Nothing is lost; mail will be read once it gets past the proxy."
 
+const amazonExplanation = "Amazon refused the access key or can't be reached. Nothing is lost; mail will be read once it connects."
+
 // Explanation returns the second fixed sentence for a failing part: what it
 // means and what happens meanwhile. fault is the part's Status.Fault.
 func Explanation(part, fault string) string {
@@ -90,6 +99,9 @@ func Explanation(part, fault string) string {
 	}
 	if part == Mail && fault == FaultProxy {
 		return proxyExplanation
+	}
+	if part == Mail && fault == FaultAmazon {
+		return amazonExplanation
 	}
 	if m, ok := explanations[part]; ok {
 		return m

@@ -34,6 +34,13 @@ type MailAdmin interface {
 	Trigger()
 }
 
+// ConfirmAdmin is the part of the confirmation service the settings routes use.
+type ConfirmAdmin interface {
+	Test(ctx context.Context, cfg settings.Confirmations, password *string, to string) error
+	Problem(ctx context.Context) (message string, at time.Time, err error)
+	Retry(ctx context.Context) error
+}
+
 // ClaudeClients is the part of the OAuth server the settings routes use.
 type ClaudeClients interface {
 	Clients(ctx context.Context) ([]oauth.Client, error)
@@ -53,6 +60,7 @@ type SettingsDeps struct {
 	// Attributes changes the attributes themselves.
 	Attributes *attrchange.Service
 	Mail       MailAdmin
+	Confirm    ConfirmAdmin
 	// Maintenance reports the last nightly run; nil means none is known.
 	Maintenance interface {
 		Last(ctx context.Context) (maintenance.Result, bool, error)
@@ -124,6 +132,10 @@ func SettingsArea(d SettingsDeps) Area {
 		r.Handle("PUT", "/api/settings/mail", ms, s.putMail)
 		r.Handle("POST", "/api/settings/mail/test", ms, s.testMail)
 		r.Handle("POST", "/api/settings/mail/poll", ms, s.pollMail)
+
+		r.Handle("GET", "/api/settings/confirmations", ms, s.getConfirmations)
+		r.Handle("PUT", "/api/settings/confirmations", ms, s.putConfirmations)
+		r.Handle("POST", "/api/settings/confirmations/test", ms, s.testConfirmations)
 
 		r.Handle("GET", "/api/taxonomy/{kind}", ms, s.listTaxonomy)
 		r.Handle("GET", "/api/taxonomy/{kind}/{id}/impact", ms, s.impact)

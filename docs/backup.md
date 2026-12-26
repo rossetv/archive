@@ -90,6 +90,6 @@ docker run --rm -v archive-data:/data -v "$PWD":/in alpine sh -c \
 
 ## The key file
 
-`archive.key` unlocks the AI keys, mailbox password and authenticator codes in the database. It protects a leaked database, not a leaked `/data` folder, which holds both. To keep them apart, point `ARCHIVE_KEY` at a file on another volume, and back that up too.
+`archive.key` unlocks the AI keys, email passwords (the Amazon secret access key among them) and authenticator codes in the database. It protects a leaked database, not a leaked `/data` folder, which holds both. To keep them apart, point `ARCHIVE_KEY` at a file on another volume, and back that up too.
 
-**Lost it?** Archive starts with a new one. Enter the AI keys and mailbox password again. People who used an authenticator code need a [recovery link](locked-out.md).
+**Lost it?** Archive starts with a new one. Enter the AI keys and email passwords again. People who used an authenticator code need a [recovery link](locked-out.md).

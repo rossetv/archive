@@ -78,8 +78,8 @@ async function settingsModulesLoad() {
     try {
       const mod = await import(pathToFileURL(f).href);
       // A page module exports a function of its own name, which settings.js calls.
-      // ui, connect and saved hold what pages share; they are no page of their own.
-      if (!['ui', 'connect', 'saved', 'attribute-delete', 'settings'].includes(name) && typeof mod[name] !== 'function') problems.push(`${relative(root, f)}: no exported function ${name}`);
+      // ui, connect, saved and secret hold what pages share; they are no page of their own.
+      if (!['ui', 'connect', 'saved', 'secret', 'attribute-delete', 'settings'].includes(name) && typeof mod[name] !== 'function') problems.push(`${relative(root, f)}: no exported function ${name}`);
     } catch (e) {
       problems.push(`${relative(root, f)}: ${e.message}`);
     }

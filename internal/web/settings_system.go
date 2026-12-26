@@ -26,7 +26,6 @@ import (
 	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/sandbox"
 	"github.com/rossetv/archive/internal/seclog"
-	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
 	"github.com/rossetv/archive/internal/store"
 )
@@ -727,26 +726,37 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	if s.Mail != nil {
 		mailState, _ = s.Mail.Status(ctx)
 	}
-	pw, _ := s.statusOf(ctx, secrets.MailPassword, "mail")
+	secretName, _ := mailCfg.Secret()
+	pw, _ := s.statusOf(ctx, secretName, "mail")
+	reenter := "Enter the mail password again."
+	if mailCfg.IsSES() {
+		reenter = "Enter the secret access key again."
+	}
 	switch {
-	case mailCfg.Host != "" && !pw.Set:
-		email = card("email", "Email inbox", "bad", "Enter the mail password again.")
-	case mailCfg.Host != "" && pw.NeedsReentry:
-		email = card("email", "Email inbox", "bad", "Enter the mail password again.")
+	case mailCfg.SetUp() && (!pw.Set || pw.NeedsReentry):
+		email = card("email", "Email inbox", "bad", reenter)
 	case failed(health.Mail) != "":
 		email = card("email", "Email inbox", "bad", failed(health.Mail))
 	case mailState.Failing > 0 && mailState.State == "error":
 		me, _ := PrincipalFrom(ctx)
 		email = card("email", "Email inbox", "warn", mailMessage(me, mailState))
-	case mailCfg.Host != "" && seen(health.Mail):
+	case mailCfg.SetUp() && seen(health.Mail):
 		email = card("email", "Email inbox", "ok", "Connected")
-	case mailCfg.Host != "":
+	case mailCfg.SetUp():
 		email = card("email", "Email inbox", "info", "Not checked yet")
+	}
+
+	confirmations := card("confirmations", "Confirmation emails", "info", "Off")
+	if conf, _ := s.Store.Confirmations(ctx); conf.On {
+		confirmations.State, confirmations.Summary = "ok", "On"
+		if msg := failed(health.Confirmations); msg != "" {
+			confirmations.State, confirmations.Summary = "bad", msg
+		}
 	}
 
 	aiCfg, _ := s.Store.AI(ctx)
 	var keyed, untried []string
-	reenter := ""
+	reentry := ""
 	labels := map[string]string{"anthropic": "Anthropic", "openai": "OpenAI"}
 	for _, name := range []string{"anthropic", "openai"} {
 		if st, err := s.Secrets.Status(ctx, providers[name].secret); err == nil && st.Set {
@@ -755,7 +765,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 				untried = append(untried, labels[name])
 			}
 			if st.NeedsReentry {
-				reenter = labels[name]
+				reentry = labels[name]
 			}
 		}
 	}
@@ -778,8 +788,8 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	switch {
-	case reenter != "":
-		aiCard = card("ai", "AI providers", "bad", "Enter the "+reenter+" key again.")
+	case reentry != "":
+		aiCard = card("ai", "AI providers", "bad", "Enter the "+reentry+" key again.")
 	case failed(health.AIAnthropic, health.AIOpenAI) != "":
 		aiCard = card("ai", "AI providers", "bad", failed(health.AIAnthropic, health.AIOpenAI))
 	case missing != "":
@@ -877,7 +887,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		add("public_url", "Set the public address, so that passkeys and Claude work from anywhere", "signin")
 	}
 	switch {
-	case mailCfg.Host == "":
+	case !mailCfg.SetUp():
 		add("mail", "Set up the email inbox, to send documents in by email", "email")
 	// Adding a sender takes the list of people, and sight of every collection.
 	case s.count(ctx, `SELECT count(*) FROM mail_senders`) == 0 && mayAddSenders(ctx):
@@ -983,7 +993,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		filesCard.State, filesCard.Summary = "warn", strings.Join(missing, " ")
 	}
 	JSON(w, http.StatusOK, api.HealthResponse{Parts: []api.HealthPart{
-		email, aiCard, claudeCard,
+		email, confirmations, aiCard, claudeCard,
 		card("users", "Users and groups", "info", usersSummary),
 		card("collections", "Collections", "info", collections),
 		card("signin", "Sign-in", "info", signinSummary),

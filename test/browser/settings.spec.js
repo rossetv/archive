@@ -4,7 +4,7 @@ const { addDocument } = require('./support/documents');
 
 const PAGES = {
   overview: 'Settings', account: 'Your account', signin: 'Sign-in', users: 'Users and groups',
-  collections: 'Collections', ai: 'AI providers', rules: 'Classification rules', email: 'Email inbox',
+  collections: 'Collections', ai: 'AI providers', rules: 'Classification rules', email: 'Email inbox', confirmations: 'Confirmation emails',
   attributes: 'Attributes', 'attributes/sender': 'Sender', 'attributes/tag': 'Tags', claude: 'Claude connector', log: 'Security log',
 };
 

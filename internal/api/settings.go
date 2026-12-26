@@ -321,7 +321,7 @@ type CollectionRulesRequest struct {
 	Version string `json:"version,omitempty"`
 }
 
-// MailStatus is the mailbox connection state. State is "ok", "error" or
+// MailStatus is the inbox's connection state. State is "ok", "error" or
 // "unconfigured".
 type MailStatus struct {
 	State         string `json:"state"`
@@ -353,6 +353,16 @@ type AllowedSender struct {
 // MailSettingsResponse answers GET /api/settings/mail and PUT
 // /api/settings/mail.
 type MailSettingsResponse struct {
+	// Kind is "imap" or "ses". Region, Bucket, Folder, AccessKeyID and
+	// SecretKey are those of an Amazon SES inbox.
+	Kind        string       `json:"kind"`
+	Region      string       `json:"region"`
+	Bucket      string       `json:"bucket"`
+	Folder      string       `json:"folder"`
+	AccessKeyID string       `json:"access_key_id"`
+	SecretKey   SecretStatus `json:"secret_key"`
+	// Confirmations is true while confirmation emails are on and can be sent.
+	Confirmations              bool            `json:"confirmations"`
 	Status                     MailStatus      `json:"status"`
 	Server                     string          `json:"server"`
 	Port                       int             `json:"port"`
@@ -391,6 +401,14 @@ type AllowedSenderInput struct {
 // are saved, and answers TestResult. POST /api/settings/mail/poll (no body) asks for a check of the
 // mailbox now and answers 204 without waiting for it.
 type MailSettingsRequest struct {
+	// Kind is "imap" or "ses"; left out means "imap". A PUT saves the fields of
+	// that kind and keeps the other's as they are.
+	Kind                       string               `json:"kind,omitempty"`
+	Region                     string               `json:"region,omitempty"`
+	Bucket                     string               `json:"bucket,omitempty"`
+	Folder                     string               `json:"folder,omitempty"`
+	AccessKeyID                string               `json:"access_key_id,omitempty"`
+	SecretKey                  SecretUpdate         `json:"secret_key,omitzero"`
 	Server                     string               `json:"server"`
 	Port                       int                  `json:"port"`
 	Login                      string               `json:"login"`
@@ -410,6 +428,45 @@ type MailSettingsRequest struct {
 	IntervalMinutes int `json:"interval_minutes"`
 	// Version is the one the page was read with: a PUT naming another is
 	// refused. Without it every saved sender must still be in Senders.
+	Version string `json:"version,omitempty"`
+}
+
+// ConfirmationSettingsResponse answers GET and PUT /api/settings/confirmations.
+// Security is "tls", "starttls" or "none".
+type ConfirmationSettingsResponse struct {
+	On       bool         `json:"on"`
+	Server   string       `json:"server"`
+	Port     int          `json:"port"`
+	Security string       `json:"security"`
+	Login    string       `json:"login"`
+	From     string       `json:"from"`
+	Password SecretStatus `json:"password"`
+	// PublicAddress says Archive's public address is set; without it nothing is sent.
+	PublicAddress bool `json:"public_address"`
+	// Problem is what last kept an email from being sent, until one gets through.
+	Problem *ConfirmationProblem `json:"problem,omitempty"`
+	Version string               `json:"version"`
+}
+
+// ConfirmationProblem is why and when a confirmation email could not be sent.
+type ConfirmationProblem struct {
+	At      string `json:"at"`
+	Message string `json:"message"`
+}
+
+// ConfirmationSettingsRequest is the body of PUT /api/settings/confirmations.
+// POST /api/settings/confirmations/test sends a test email to whoever is signed
+// in, with the saved settings (no body) or those in such a body, and answers
+// TestResult.
+type ConfirmationSettingsRequest struct {
+	On       bool         `json:"on"`
+	Server   string       `json:"server"`
+	Port     int          `json:"port"`
+	Security string       `json:"security"`
+	Login    string       `json:"login"`
+	From     string       `json:"from"`
+	Password SecretUpdate `json:"password,omitzero"`
+	// Version is the one the page was read with: a PUT naming another is refused.
 	Version string `json:"version,omitempty"`
 }
 

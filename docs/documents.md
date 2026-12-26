@@ -2,7 +2,7 @@
 
 ## Add
 
-Press **Upload** (**Add** on a phone), drop files on the page, [send them from Claude](claude.md#send-files), or forward them by email. PDF, JPEG, PNG and HEIC, up to 100 MB each. Uploads stop while the disk is nearly full (about 1 GB left). A PDF of more than 500 pages is kept but not read. One document gets at most 1,000 page pictures sent to the AI and 30 minutes of work on its pages; at either limit it names the pages it could not read, and **Retry now** on the document carries on with a new allowance.
+Press **Upload** (**Add** on a phone), drop files on the page, [send them from Claude](claude.md#send-files), or [forward them by email](email.md). PDF, JPEG, PNG and HEIC, up to 100 MB each. Uploads stop while the disk is nearly full (about 1 GB left). A PDF of more than 500 pages is kept but not read. One document gets at most 1,000 page pictures sent to the AI and 30 minutes of work on its pages; at either limit it names the pages it could not read, and **Retry now** on the document carries on with a new allowance.
 
 On a phone, **Trash** and **Settings** are under your initials.
 
@@ -91,9 +91,7 @@ People see only the collections their group may see. Set that in **Settings, Use
 
 ## Email
 
-![An email is filed when your mail provider confirms the sender and the sender is on your list. Otherwise it is held under Activity for up to 30 days, where an admin files it once, allows the sender or discards it.](images/email.svg)
-
-Set it up in **Settings, Email inbox**, with an IMAP mailbox and an app password. Gmail offers app passwords only once 2-Step Verification is on. Outlook.com and Microsoft 365 do not work: they need a sign-in Archive does not support.
+Archive files what people you list send or forward to an address of its own, through an ordinary mailbox or Amazon SES, and can email you once it is filed. [Set up email](email.md).
 
 ## Delete
 

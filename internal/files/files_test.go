@@ -726,6 +726,11 @@ func TestATemporaryFileGrownTooOldIsLoggedOnceWithoutItsName(t *testing.T) {
 	if err := os.Chtimes(p, written, written); err != nil {
 		t.Fatal(err)
 	}
+	// Uploads are not written in the folders of originals, so those are not read.
+	deeper := write(t, filepath.Join(s.root, "files", "ab", tmpPrefix+"moved"))
+	if err := os.Chtimes(deeper, written, written); err != nil {
+		t.Fatal(err)
+	}
 	seen := s.logTooOld(written.Add(16*time.Minute), nil)
 	if out.Len() != 0 {
 		t.Fatalf("logged early: %s", out.String())

@@ -222,3 +222,14 @@ test('a find box takes no article for a name that may not be a noun', async ({ p
   await page.getByRole('menuitem', { name: 'From…', exact: true }).click();
   await expect(page.getByRole('dialog').getByRole('searchbox', { name: 'Find in From' })).toBeVisible();
 });
+
+test('a chip goes when its attribute is turned off elsewhere', async ({ page, standin }) => {
+  const sender = (await get(page, '/api/facets')).sender.find((v) => v.name === 'Acme Energy').value;
+  await open(page, `?sender=${sender}&amount.from=1`);
+  await expect(chip(page, 'Acme Energy')).toBeVisible();
+  for (const key of ['sender', 'amount']) await change(page, standin, 'PATCH', `/api/attributes/${key}`, { on: false });
+  // Whatever asks for the list again, here news of an upload.
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('archive:uploaded')));
+  await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(0);
+  await expect(page).not.toHaveURL(/sender|amount/);
+});

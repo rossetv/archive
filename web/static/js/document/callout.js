@@ -166,7 +166,9 @@ export function landed(ask, doc, was, open = ask.open) {
     if (answers(ask)[field] === was[field]) drop(ask, field);
     if (since) ask.open.add(field);
     const at = { person: 'people', tag: 'tags' }[field] || (isAdded(field) ? 'attributes' : field);
-    ask.data.doc = { ...ask.data.doc, [at]: doc[at] };
+    // Of the added attributes only this one: a change to another, made elsewhere, has not been seen.
+    const now = isAdded(field) ? [...(ask.data.doc.attributes || []).filter((v) => v.key !== field), ...(doc.attributes || []).filter((v) => v.key === field)] : doc[at];
+    ask.data.doc = { ...ask.data.doc, [at]: now };
   }
   ask.filed = doc.status !== 'needs';
 }

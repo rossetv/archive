@@ -1,5 +1,6 @@
 // What Review, and a document's own page, ask about the household's attributes.
 const { test, expect } = require('./support/fixtures');
+const { openDetails } = require('./support/helpers');
 
 // Each test settles the document that waits, or changes what the household records.
 test.use({ ownStandin: true, standinFlags: ['-attributes', 'library'] });
@@ -104,4 +105,51 @@ test('the document\'s own page asks the same, and takes the answer', async ({ pa
   await button(card, 'SM-44019').click();
   await expect.poll(async () => (await read(page, id)).status).toBe('ready');
   expect((await read(page, id)).attributes.find((v) => v.key === 'account').account.id).toBe('SM-44019');
+});
+
+// Two questions about one letter, and two attributes of several names that the household added.
+async function twoAsked(page, standin, doubts) {
+  const id = await plan(page);
+  const keys = [];
+  // Room for two more: only twelve can be on.
+  for (const key of ['type', 'note']) await page.request.patch(`/api/attributes/${key}`, { headers: headers(standin), data: { on: false } });
+  for (const name of ['Guests', 'Helpers']) {
+    const made = await page.request.post('/api/attributes', { headers: headers(standin), data: { name, kind: 'several', rule: 'Who else is on it' } });
+    expect(made.ok(), await made.text()).toBe(true);
+    keys.push((await made.json()).key);
+  }
+  await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+    json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: doubts(keys).map((field) => ({ field, why: '', guess: null, others: [] })) },
+  }));
+  return { id, guests: keys[0], helpers: keys[1] };
+}
+const namesOf = async (page, id, key) => ((await read(page, id)).attributes?.find((v) => v.key === key)?.refs || []).map((r) => r.name);
+const elsewhere = async (page, standin, id, data) => {
+  const saved = await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data });
+  expect(saved.ok(), await saved.text()).toBe(true);
+};
+
+test('a held answer does not go over a value that changed before another attribute was saved', async ({ page, standin, expectError }) => {
+  const { id, guests, helpers } = await twoAsked(page, standin, ([first]) => [first, 'amount']);
+  await page.goto(`/#/doc/${id}`);
+  const card = page.locator(`.callout [data-key="q-${guests}"]`);
+  await readIt(page, card);
+  await button(card, 'Type a name…').click();
+  await card.getByRole('combobox').fill('Robin');
+  await button(card, 'File it').click();
+  await elsewhere(page, standin, id, { attributes: { [guests]: { add: [{ name: 'Alex' }] } } });
+
+  // Another attribute, saved in the details, brings the document as it now is.
+  const details = await openDetails(page);
+  const panel = details.locator(`[data-key="${helpers}"]`);
+  await button(details, 'Add attribute').click();
+  await page.getByRole('menuitem', { name: /^Helpers/ }).click();
+  await panel.getByRole('combobox').fill('Sam');
+  await panel.getByRole('combobox').press('Enter');
+  await expect.poll(() => namesOf(page, id, helpers)).toEqual(['Sam']);
+
+  expectError(409, `/api/documents/${id}`);
+  // The document is filed by now, so the held answer is sent by itself.
+  await expect(page.locator('.toasts')).toContainText('already sorted out');
+  expect(await namesOf(page, id, guests)).toEqual(['Alex']);
 });

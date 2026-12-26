@@ -47,7 +47,7 @@ export async function confirmations(c, ctx) {
     },
   }), 'Use what your provider says, usually TLS.');
 
-  const problem = m.on && m.problem && srow('Last problem', status('bad', `Not sent ${midSentence(m.problem.at)} · ${m.problem.message}`), 'This goes once an email or a test gets through.', 'mail-status');
+  const problem = m.on && m.problem && srow('Last problem', status('bad', `Not sent ${midSentence(m.problem.at)} · ${m.problem.message}`), 'This goes once an email, or a test of the saved settings, gets through.', 'mail-status');
   const result = h('span', { role: 'status' });
   const saved = JSON.stringify(values());
   const test = (button) => busy(button, async () => {
@@ -67,7 +67,7 @@ export async function confirmations(c, ctx) {
       step(1, 'In AWS, open Amazon SES, then SMTP settings, and choose Create SMTP credentials.',
         note('The user name and password it shows are the login and password below. They are not the access key of your inbox.')),
       step(2, 'Copy the SMTP endpoint from the same page into Server.'),
-      step(3, `New AWS accounts can only send to addresses they have verified. Under Identities, add ${me}.`,
+      step(3, `New AWS accounts can only send to addresses they have verified. Under Identities, add the address of everyone who is to get these emails.`,
         note('Or ask AWS for production access, and Archive can write to everyone.'),
         note('The address you send from has to be verified too. If your inbox is with Amazon SES in the same region, every address at its domain already is.'))),
     serverRow,

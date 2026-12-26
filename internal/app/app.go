@@ -274,6 +274,8 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		}
 		limited.ServeHTTP(w, r)
 	})
+	// Here, as no port is open yet, so no upload is writing one.
+	a.Files.MindTemporaries(a.life)
 	return a, nil
 }
 

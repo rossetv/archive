@@ -177,6 +177,10 @@ export const plural = (word) => (/s$|^people$/i.test(word) ? word : `${word}s`);
 export const some = (word) => (plural(word) === word ? word : `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`);
 // One of its values: what the two that are named for many call one of theirs.
 export const oneOf = (a) => (a.builtin === 'person' && a.name === 'People' ? 'person' : a.builtin === 'tag' && a.name === 'Tags' ? 'tag' : lower(a.name));
+// The ready-made names, which are nouns. Any other may take no article: "From".
+export const takesArticle = (a) => ['sender', 'type', 'person', 'tag', 'account'].includes(a.builtin) && oneOf(a) === a.builtin;
+// What a find box asks for.
+export const findWords = (a) => (takesArticle(a) ? `Find ${some(oneOf(a))}` : `Find in ${a.name}`);
 
 // The address carries the plain figure already read, whose dot is the decimal mark.
 export const addressAmount = (text) => (/^-?\d{1,12}(\.\d{1,3})?$/.test(text) ? text : readAmount(text));

@@ -2,7 +2,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { uploadFiles } from '../shell.js';
-import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, selectionOn, attr, lower, plural, some } from './state.js';
+import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, selectionOn, attr, lower, plural, some, takesArticle } from './state.js';
 import { load, writeAddress } from './data.js';
 import { setSort, getSort } from './context.js';
 import { clearFacet, clearAll, changed } from './filters.js';
@@ -49,7 +49,7 @@ function noAccess() {
 function noMatch() {
   const filtered = filterCount() > 0;
   const sender = attr('sender');
-  const byName = sender ? `${some(lower(sender.name))}’s name or ` : '';
+  const byName = !sender ? '' : takesArticle(sender) ? `${some(lower(sender.name))}’s name or ` : `a name in ${sender.name} or `;
   return h('div', { class: 'empty' }, icon('search', 'xl'),
     h('h2', null, S.q ? `Nothing matches “${S.q}”` : 'No documents match'),
     h('p', null, filtered ? 'Some filters are on. Take one off, or clear them all.' : `Check the spelling, or try ${byName}a single word from the document.`),

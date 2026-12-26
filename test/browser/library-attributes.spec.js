@@ -207,3 +207,18 @@ test('a household whose money has three decimals types them', async ({ page, isM
   panel = await filters(page);
   await expect(group(panel, 'amount').getByRole('textbox', { name: 'Amount from' })).toHaveValue('12.345');
 });
+
+test('a find box takes no article for a name that may not be a noun', async ({ page, standin }) => {
+  await change(page, standin, 'PATCH', '/api/attributes/sender', { name: 'From' });
+  await open(page);
+  const sender = group(await filters(page), 'sender');
+  const find = sender.getByRole('searchbox', { name: 'Find in From' });
+  await find.fill('qqzz');
+  await expect(sender.getByText('Nothing matches')).toBeVisible();
+  await closeFilters(page);
+  await page.getByRole('button', { name: 'Select', exact: true }).first().click();
+  await page.locator('#results .entry').first().getByRole('checkbox').click();
+  await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Details' }).click();
+  await page.getByRole('menuitem', { name: 'From…', exact: true }).click();
+  await expect(page.getByRole('dialog').getByRole('searchbox', { name: 'Find in From' })).toBeVisible();
+});

@@ -4,7 +4,7 @@ import { ENTRY } from '../api.js';
 import { icon } from '../icons.js';
 import { fold, thisCentury } from '../common.js';
 import { amountText, dateText } from '../attributes.js';
-import { FACETS, CORE, fmtN, fmtDate, pageOf, put, S, T, M, filterCount, foundNothing, attr, ownFilters, isRange, setRange, readAmount, lower, plural, some, oneOf, backwards, isBackwards } from './state.js';
+import { FACETS, CORE, fmtN, fmtDate, pageOf, put, S, T, M, filterCount, foundNothing, attr, ownFilters, isRange, setRange, readAmount, lower, plural, oneOf, takesArticle, findWords, backwards, isBackwards } from './state.js';
 import { toggle, clearFacet, clearAll, changed } from './filters.js';
 import { markMore } from './select.js';
 import { clearSearch } from './search.js';
@@ -185,19 +185,19 @@ function facetGroups(root, inSheet) {
     oninput: (e) => { S.finds[k] = e.target.value; redraw(); },
     onkeydown: (e) => { if (e.key === 'Enter') e.preventDefault(); },
   });
-  const nameFind = (input, word) => {
-    input.placeholder = `Find ${some(word)}`;
+  const nameFind = (input, a) => {
+    input.placeholder = findWords(a);
     input.setAttribute('aria-label', input.placeholder);
   };
   // The first few choices, or those a typed word finds, then the way to the rest.
-  const choices = (k, all, word, many, make, redraw) => {
+  const choices = (k, all, a, many, make, redraw) => {
     const wanted = fold(S.finds[k] || '');
     const found = wanted ? all.filter((v) => [v.name, v.of, ...(v.ids || [])].some((x) => x && fold(x).includes(wanted))) : all;
     const cap = inSheet ? 16 : 7;
     const shown = wanted || S.more.has(k) ? found : found.slice(0, cap);
     return [
       ...shown.map(make),
-      !found.length && h('p', { class: 'hint no-match' }, `No ${word} matches`),
+      !found.length && h('p', { class: 'hint no-match' }, takesArticle(a) ? `No ${lower(a.name)} matches` : 'Nothing matches'),
       !wanted && found.length > cap && more(k, many, found.length, redraw),
     ].filter(Boolean);
   };
@@ -253,17 +253,16 @@ function facetGroups(root, inSheet) {
   const listGroup = (a) => {
     const k = a.key;
     const account = a.kind === 'id';
-    const word = lower(a.name);
     const find = account && findBox(k, () => drawList());
     const findRow = find && h('div', { class: 'find' }, find);
-    if (find) nameFind(find, word);
+    if (find) nameFind(find, a);
     const items = h('div', { class: inSheet && 'row-flex' });
     const { el, fill } = folded(a, [findRow, items], () => S.f[k]?.size > 0);
     const make = (v) => (inSheet ? chipFor(k, v) : facetItem(k, v, null, account));
     function drawList() {
       const all = ownFacet(k)?.values || [];
       if (findRow) findRow.hidden = !(all.length > 5 || S.finds[k]);
-      put(items, choices(k, all, word, account ? plural(word) : '', make, drawList));
+      put(items, choices(k, all, a, account && takesArticle(a) ? plural(lower(a.name)) : '', make, drawList));
       fill(all.length > 0 || S.f[k]?.size > 0);
     }
     return { el, draw: drawList, id: account };
@@ -295,9 +294,8 @@ function facetGroups(root, inSheet) {
   function drawSenders() {
     const a = attr('sender');
     const all = a ? values('sender') : [];
-    const word = a ? lower(a.name) : '';
-    if (a) nameFind(senderFind, word);
-    sender.fill(choices('sender', all, word, plural(word), (v) => item('sender', v), drawSenders), all.length > 0);
+    if (a) nameFind(senderFind, a);
+    sender.fill(choices('sender', all, a, a && takesArticle(a) ? plural(lower(a.name)) : '', (v) => item('sender', v), drawSenders), all.length > 0);
   }
 
   return function draw(from = facets) {

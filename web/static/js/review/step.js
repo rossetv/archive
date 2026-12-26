@@ -121,8 +121,8 @@ export function current(doc, field) {
 // Everything about a document that was on screen, which a save that only accepts it must still find.
 export function onScreen(doc) {
   const fields = new Set(['title', 'date', 'sender', 'type', 'person', 'collection', ...(doc.attributes || []).map((v) => v.key), ...(doc.asked || [])]);
-  // What has been turned off or deleted since cannot be seen, and naming it refuses the save.
-  return Object.fromEntries([...fields].filter((f) => !isAdded(f) || isOn(f)).map((f) => [f, current(doc, f) ?? '']));
+  // What is off or deleted cannot be seen, and naming it refuses the save. Before read(), nothing is known to be.
+  return Object.fromEntries([...fields].filter((f) => !ctx || isOn(f)).map((f) => [f, current(doc, f) ?? '']));
 }
 
 // What a step asks and shows: the same for two readings that look no different.

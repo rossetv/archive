@@ -122,8 +122,6 @@ type editor struct {
 	recorded bool
 	set      attributes.Set // loaded by attrs on first use
 	heard    map[int64]bool // filled by hears
-	// kept are the added attributes the last edit marked without changing them.
-	kept []int64
 }
 
 func (s *Store) newEditor(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) *editor {
@@ -516,7 +514,6 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		return false, err
 	}
 	changed := false
-	e.kept = nil
 	var gaveDate, gaveSender, gaveCollection bool
 	var corrected []string // changed fields that can answer the AI's doubt
 	text := func(field string, in *string, cur string, max int, nonEmpty bool) error {

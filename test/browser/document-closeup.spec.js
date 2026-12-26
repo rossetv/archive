@@ -369,6 +369,8 @@ test('the answers to open questions are framed close up, and a press on one goes
   await page.goto(`/#/doc/${samples.certificate}`);
   const box = view(page).locator('.asked-box').first();
   await expect(picture(page, 1, 2)).toBeVisible();
+  // The questions push the page down as they arrive, and a press aimed before that misses it.
+  await expect(page.locator('.callout .answers').first()).toBeVisible();
   await press(page, leaf(page, 1, 2), 0.5, 0.1);
   await expect(box).toBeAttached();
   const at = await box.getAttribute('data-at');

@@ -46,4 +46,7 @@ func TestPlainQuotesLeavesNothingThatLooksLikeASingleQuote(t *testing.T) {
 	if got := PlainQuotes("‘a’ ‚b‛ ʻc ʼd ❛e❜ ＇f “g” \u2032h \u2035i \u00b4j `k \u02b9l \ua78cm"); got != "'a' 'b' 'c 'd 'e' 'f “g” 'h 'i 'j 'k 'l 'm" {
 		t.Errorf("got %q", got)
 	}
+	if got := PlainQuotes("\u055aa \uff40b \u02c8c \u02cbd \u05f3e \u1ffef"); got != "'a 'b 'c 'd 'e 'f" {
+		t.Errorf("got %q", got)
+	}
 }

@@ -1,0 +1,772 @@
+package attrchange
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/rossetv/archive/internal/attributes"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/idmatch"
+	"github.com/rossetv/archive/internal/store"
+)
+
+// The kinds of attribute_moves: what the undo of a merge has to take back.
+const (
+	moveValue  = "value"  // a document got a value of a list
+	moveDetail = "detail" // a document got a text, date or amount
+	moveMade   = "made"   // the merge made a name or account
+	moveID     = "id"     // an ID was added to an account that existed
+	moveAlias  = "alias"  // another name was added to a value that existed
+)
+
+// moved is attribute_moves.was.
+type moved struct {
+	Mark     bool    `json:"mark,omitempty"` // set by hand before the merge
+	Text     *string `json:"text,omitempty"`
+	Amount   *int64  `json:"amount,omitempty"`
+	Currency string  `json:"currency,omitempty"`
+	Name     string  `json:"name,omitempty"`
+	Norm     string  `json:"norm,omitempty"`
+}
+
+// mergeable is the pair of a merge, or why it cannot be made.
+func mergeable(p authz.Principal, set attributes.Set, key, into string) (from, to attributes.Attribute, err error) {
+	if !seesEverything(p) {
+		return from, to, refuse(onlyWhoSeesAll)
+	}
+	if from, err = find(set, key); err != nil {
+		return from, to, err
+	}
+	if to, err = find(set, into); err != nil {
+		return from, to, err
+	}
+	switch {
+	case from.ID == to.ID:
+		err = refuse("Choose another attribute to merge into.")
+	case !to.On():
+		err = refuse("“%s” is off. Turn it on in Settings first.", to.Name)
+	case from.Kind != to.Kind && (from.Kind != attributes.One || to.Kind != attributes.Several):
+		err = refuse("“%s” and “%s” hold different things, so they cannot be merged.", from.Name, to.Name)
+	}
+	return from, to, err
+}
+
+// Merge copies the values of the attribute key into the attribute into and
+// deletes the first, and returns the batch that undoes it. Where the kept one
+// holds a single value already, that one stays.
+func (s *Service) Merge(ctx context.Context, p authz.Principal, key, into string) (string, error) {
+	batch := store.NewBatch()
+	err := s.write(ctx, p, func(tx *sql.Tx, set attributes.Set) error {
+		from, to, err := mergeable(p, set, key, into)
+		if err != nil {
+			return err
+		}
+		m := merger{s: s, ctx: ctx, tx: tx, p: p, from: from, to: to, batch: batch}
+		docs, err := m.run()
+		if err != nil {
+			return err
+		}
+		old, err := hide(ctx, tx, from, s.now().Unix(), to.ID)
+		if err != nil {
+			return err
+		}
+		if err := s.switched(ctx, tx, from); err != nil {
+			return err
+		}
+		if err := store.Reindex(ctx, tx, docs); err != nil {
+			return err
+		}
+		return s.record(ctx, tx, p, batch, actionMerge, from, &to, len(docs), old, nil)
+	})
+	if err != nil {
+		return "", err
+	}
+	s.changed()
+	return batch, nil
+}
+
+type merger struct {
+	s        *Service
+	ctx      context.Context
+	tx       *sql.Tx
+	p        authz.Principal
+	from, to attributes.Attribute
+	batch    string
+}
+
+// carried is what one document holds of the merged attribute.
+type carried struct {
+	doc, value int64
+	printed    string
+	text       sql.NullString
+	amount     sql.NullInt64
+	currency   string
+}
+
+// run copies and returns the documents that got something.
+func (m *merger) run() ([]int64, error) {
+	var values map[int64]int64
+	if m.from.Source() != (attributes.Source{}) {
+		var err error
+		if values, err = m.values(); err != nil {
+			return nil, err
+		}
+	}
+	all, err := m.carried()
+	if err != nil {
+		return nil, err
+	}
+	var docs []int64
+	for len(all) > 0 {
+		doc := all[0].doc
+		n := slices.IndexFunc(all, func(c carried) bool { return c.doc != doc })
+		if n < 0 {
+			n = len(all)
+		}
+		got, err := m.copy(doc, all[:n], values)
+		if err != nil {
+			return nil, fmt.Errorf("attrchange: merge document %d: %w", doc, err)
+		}
+		if got {
+			docs = append(docs, doc)
+		}
+		all = all[n:]
+	}
+	return docs, nil
+}
+
+func (m *merger) carried() ([]carried, error) {
+	query := fmt.Sprintf("SELECT document_id, 0, '', text, amount, currency FROM document_details WHERE attribute_id = %d", m.from.ID)
+	switch source := m.from.Source(); {
+	case source.Links != "":
+		printed := "''"
+		if m.from.Builtin == "" || m.from.Kind == attributes.ID {
+			printed = "printed"
+		}
+		query = "SELECT document_id, value_id, " + printed + ", NULL, NULL, '' FROM " + source.Links
+	case m.from.Builtin == "note":
+		query = "SELECT id, 0, '', note, NULL, '' FROM documents WHERE note <> ''"
+	}
+	rows, err := m.tx.QueryContext(m.ctx, query+" ORDER BY 1, 2") //nolint:gosec // conditions are fixed text
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []carried
+	for rows.Next() {
+		var c carried
+		if err := rows.Scan(&c.doc, &c.value, &c.printed, &c.text, &c.amount, &c.currency); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, errors.Join(rows.Err(), rows.Close())
+}
+
+func (m *merger) move(what string, doc, value int64, was *moved) error {
+	var d, v, w any
+	if doc != 0 {
+		d = doc
+	}
+	if value != 0 {
+		v = value
+	}
+	if was != nil {
+		b, err := json.Marshal(was)
+		if err != nil {
+			return err
+		}
+		w = string(b)
+	}
+	_, err := m.tx.ExecContext(m.ctx, `INSERT INTO attribute_moves (batch, what, document_id, value_id, was) VALUES (?, ?, ?, ?, ?)`, m.batch, what, d, v, w)
+	return err
+}
+
+// values gives every value of the merged attribute its counterpart in the kept
+// one, by id.
+func (m *merger) values() (map[int64]int64, error) {
+	type value struct {
+		id        int64
+		name, own string
+	}
+	own := "''"
+	if m.from.Builtin == "" || m.from.Kind == attributes.ID {
+		own = "own_name"
+	}
+	rows, err := m.tx.QueryContext(m.ctx, "SELECT id, name, "+own+" FROM "+m.from.Source().Values+" ORDER BY id") //nolint:gosec // tables are fixed
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var all []value
+	for rows.Next() {
+		var v value
+		if err := rows.Scan(&v.id, &v.name, &v.own); err != nil {
+			return nil, err
+		}
+		all = append(all, v)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	out := map[int64]int64{}
+	for _, v := range all {
+		if m.to.Kind == attributes.ID {
+			out[v.id], err = m.account(v.id, v.name, v.own)
+		} else {
+			out[v.id], err = m.named(v.id, v.name)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// named is the kept attribute's value of the name, found as a typed name is.
+func (m *merger) named(from int64, name string) (int64, error) {
+	id, err := attributes.Find(m.ctx, m.tx, m.to, name)
+	made := errors.Is(err, sql.ErrNoRows)
+	if made {
+		if id, err = attributes.Upsert(m.ctx, m.tx, m.to, name); err == nil {
+			err = m.move(moveMade, 0, id, nil)
+		}
+	}
+	if err != nil {
+		return 0, err
+	}
+	rows, err := m.tx.QueryContext(m.ctx, `SELECT name FROM attribute_aliases WHERE attribute_id = ? AND value_id = ? ORDER BY name`, m.from.ID, from)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	var others []string
+	for rows.Next() {
+		var other string
+		if err := rows.Scan(&other); err != nil {
+			return 0, err
+		}
+		others = append(others, other)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return 0, err
+	}
+	for _, other := range others {
+		// A name the kept attribute already knows stays what it means there.
+		if _, err := attributes.Find(m.ctx, m.tx, m.to, other); !errors.Is(err, sql.ErrNoRows) {
+			if err != nil {
+				return 0, err
+			}
+			continue
+		}
+		if err := attributes.AddAlias(m.ctx, m.tx, m.to, other, id, m.batch); err != nil {
+			return 0, err
+		}
+		if !made {
+			if err := m.move(moveAlias, 0, id, &moved{Name: other}); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return id, nil
+}
+
+// account is the kept attribute's account that shares an ID with the merged one,
+// else one made like it, holding the IDs of both.
+func (m *merger) account(from int64, name, own string) (int64, error) {
+	rows, err := m.tx.QueryContext(m.ctx, `SELECT norm, shown FROM attribute_ids WHERE attribute_id = ? AND value_id = ? ORDER BY norm`, m.from.ID, from)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	var all [][2]string
+	for rows.Next() {
+		var id [2]string
+		if err := rows.Scan(&id[0], &id[1]); err != nil {
+			return 0, err
+		}
+		all = append(all, id)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return 0, err
+	}
+	var target int64
+	missing := all[:0:0]
+	for _, id := range all {
+		var owner int64
+		err := m.tx.QueryRowContext(m.ctx, `SELECT value_id FROM attribute_ids WHERE attribute_id = ? AND norm = ?`, m.to.ID, id[0]).Scan(&owner)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			missing = append(missing, id)
+		case err != nil:
+			return 0, err
+		case target == 0:
+			target = owner
+		}
+	}
+	made := target == 0
+	if made {
+		var taken bool
+		if err := m.tx.QueryRowContext(m.ctx, `SELECT EXISTS (SELECT 1 FROM attribute_values WHERE attribute_id = ? AND name = ?)`, m.to.ID, name).Scan(&taken); err != nil {
+			return 0, err
+		}
+		if taken {
+			name = fmt.Sprintf("%s (%d)", name, from)
+		}
+		r, err := m.tx.ExecContext(m.ctx, `INSERT INTO attribute_values (attribute_id, name, own_name) VALUES (?, ?, ?)`, m.to.ID, name, own)
+		if err != nil {
+			return 0, err
+		}
+		if target, err = r.LastInsertId(); err != nil {
+			return 0, err
+		}
+		if err := m.move(moveMade, 0, target, nil); err != nil {
+			return 0, err
+		}
+	}
+	for _, id := range missing {
+		if _, err := m.tx.ExecContext(m.ctx, `INSERT INTO attribute_ids (attribute_id, norm, value_id, shown) VALUES (?, ?, ?, ?)`, m.to.ID, id[0], target, id[1]); err != nil {
+			return 0, err
+		}
+		if !made {
+			if err := m.move(moveID, 0, target, &moved{Norm: id[0]}); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return target, nil
+}
+
+// landing is the kept attribute's value one document gets. A document stands on
+// the account that has the ID printed on it, which need not be where the merged
+// account's other IDs went.
+func (m *merger) landing(c carried, values map[int64]int64) (int64, error) {
+	if m.to.Kind == attributes.ID && c.printed != "" {
+		var owner int64
+		err := m.tx.QueryRowContext(m.ctx, `SELECT value_id FROM attribute_ids WHERE attribute_id = ? AND norm = ?`, m.to.ID, idmatch.Norm(c.printed)).Scan(&owner)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return owner, err
+		}
+	}
+	return values[c.value], nil
+}
+
+// copy puts what a document held of the merged attribute on the kept one, where
+// there is room for it, and records it for both kinds of undo.
+func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, error) {
+	before, err := state(m.ctx, m.tx, m.to, doc)
+	if err != nil {
+		return false, err
+	}
+	if m.to.Kind != attributes.Several && before != nil {
+		return false, nil
+	}
+	mark, err := marked(m.ctx, m.tx, m.to, doc)
+	if err != nil {
+		return false, err
+	}
+	source, err := marked(m.ctx, m.tx, m.from, doc)
+	if err != nil {
+		return false, err
+	}
+	got := false
+	for _, c := range held {
+		if m.to.Source() != (attributes.Source{}) {
+			value, err := m.landing(c, values)
+			if err != nil {
+				return false, err
+			}
+			added, err := link(m.ctx, m.tx, m.to, doc, value, c.printed)
+			if err != nil {
+				return false, err
+			}
+			if !added {
+				continue
+			}
+			err = m.move(moveValue, doc, value, &moved{Mark: mark})
+			if err != nil {
+				return false, err
+			}
+		} else {
+			if err := setDetail(m.ctx, m.tx, m.to, c); err != nil {
+				return false, err
+			}
+			was := &moved{Mark: mark, Currency: c.currency}
+			if c.text.Valid {
+				was.Text = &c.text.String
+			}
+			if c.amount.Valid {
+				was.Amount = &c.amount.Int64
+			}
+			if err := m.move(moveDetail, doc, 0, was); err != nil {
+				return false, err
+			}
+		}
+		got = true
+	}
+	if !got {
+		return false, nil
+	}
+	if source && !mark {
+		if err := setMark(m.ctx, m.tx, m.to, doc, true); err != nil {
+			return false, err
+		}
+	}
+	after, err := state(m.ctx, m.tx, m.to, doc)
+	if err != nil {
+		return false, err
+	}
+	return true, m.log(doc, mark, before, after)
+}
+
+// log writes the history entry of the kept attribute on a document, so that the
+// undo of an earlier entry cannot pass over the merged value unseen.
+func (m *merger) log(doc int64, wasSet bool, before, after any) error {
+	var user, old, new any
+	if m.p.UserID != 0 {
+		user = m.p.UserID
+	}
+	for _, v := range []struct {
+		from any
+		to   *any
+	}{{before, &old}, {after, &new}} {
+		if v.from == nil {
+			continue
+		}
+		b, err := json.Marshal(v.from)
+		if err != nil {
+			return err
+		}
+		*v.to = string(b)
+	}
+	_, err := m.tx.ExecContext(m.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch, was_set)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, doc, m.s.now().Unix(), user, m.p.ViaClaude, attributes.HistoryField(m.to.Key), old, new, m.batch, wasSet)
+	return err
+}
+
+type ref struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Printed string `json:"printed,omitempty"`
+}
+
+type money struct {
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
+}
+
+// state is what a document holds for a, as history records it, nil for nothing.
+func state(ctx context.Context, tx *sql.Tx, a attributes.Attribute, doc int64) (any, error) {
+	if source := a.Source(); source != (attributes.Source{}) {
+		printed := "''"
+		if a.Kind == attributes.ID {
+			printed = "u.printed"
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT v.id, v.name, "+printed+" FROM "+source.Links+" u JOIN "+source.Values+ //nolint:gosec // tables are fixed
+			" v ON v.id = u.value_id WHERE u.document_id = ? ORDER BY v.name COLLATE "+db.Natural, doc)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = rows.Close() }()
+		list := []ref{}
+		for rows.Next() {
+			var r ref
+			if err := rows.Scan(&r.ID, &r.Name, &r.Printed); err != nil {
+				return nil, err
+			}
+			list = append(list, r)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, err
+		}
+		switch {
+		// The lists a document had from the start record an empty one as such.
+		case a.Kind == attributes.Several && (len(list) > 0 || a.Builtin == "person" || a.Builtin == "tag"):
+			return list, nil
+		case len(list) == 0:
+			return nil, nil
+		case a.Kind != attributes.ID:
+			return list[0], nil
+		}
+		// An account is named by the ID of this document, never by another of its own.
+		r := list[0]
+		r.Name = r.Printed
+		if r.Printed != "" {
+			err := tx.QueryRowContext(ctx, `SELECT shown FROM attribute_ids WHERE attribute_id = ? AND norm = ?`, a.ID, idmatch.Norm(r.Printed)).Scan(&r.Name)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+		}
+		return r, nil
+	}
+	if a.Builtin == "note" {
+		var note string
+		if err := tx.QueryRowContext(ctx, `SELECT note FROM documents WHERE id = ?`, doc).Scan(&note); err != nil || note == "" {
+			return nil, err
+		}
+		return note, nil
+	}
+	var text sql.NullString
+	var amount sql.NullInt64
+	var currency string
+	err := tx.QueryRowContext(ctx, `SELECT text, amount, currency FROM document_details WHERE document_id = ? AND attribute_id = ?`, doc, a.ID).
+		Scan(&text, &amount, &currency)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	case a.Kind == attributes.Amount:
+		return money{amount.Int64, currency}, nil
+	}
+	return text.String, nil
+}
+
+func marked(ctx context.Context, tx *sql.Tx, a attributes.Attribute, doc int64) (bool, error) {
+	cond, arg := handMark(a, "?")
+	var yes bool
+	err := tx.QueryRowContext(ctx, "SELECT "+cond, doc, arg).Scan(&yes) //nolint:gosec // conditions are fixed text
+	return yes, err
+}
+
+func setMark(ctx context.Context, tx *sql.Tx, a attributes.Attribute, doc int64, on bool) error {
+	var err error
+	switch bit := bitOf(a); {
+	case bit != 0 && on:
+		_, err = tx.ExecContext(ctx, `UPDATE documents SET set_by_person = set_by_person | ? WHERE id = ?`, int64(bit), doc)
+	case bit != 0:
+		_, err = tx.ExecContext(ctx, `UPDATE documents SET set_by_person = set_by_person & ~? WHERE id = ?`, int64(bit), doc)
+	case on:
+		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO document_by_hand (document_id, attribute_id) VALUES (?, ?)`, doc, a.ID)
+	default:
+		_, err = tx.ExecContext(ctx, `DELETE FROM document_by_hand WHERE document_id = ? AND attribute_id = ?`, doc, a.ID)
+	}
+	return err
+}
+
+// link gives a document a value of a list attribute, and reports whether it did
+// not have it already.
+func link(ctx context.Context, tx *sql.Tx, a attributes.Attribute, doc, value int64, printed string) (bool, error) {
+	var query string
+	args := []any{value, doc}
+	switch a.Builtin {
+	case "sender":
+		query = `UPDATE documents SET sender_id = ? WHERE id = ?`
+	case "type":
+		query = `UPDATE documents SET type_id = ? WHERE id = ?`
+	case "person":
+		query = `INSERT OR IGNORE INTO document_people (person_id, document_id) VALUES (?, ?)`
+	case "tag":
+		query = `INSERT OR IGNORE INTO document_tags (tag_id, document_id) VALUES (?, ?)`
+	default:
+		query = `INSERT OR IGNORE INTO document_values (value_id, document_id, attribute_id, one, printed) VALUES (?, ?, ?, ?, ?)`
+		args = append(args, a.ID, a.Kind != attributes.Several, printed)
+	}
+	r, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	return n > 0, err
+}
+
+// unlink takes the value off the document, where the document still has it.
+func unlink(ctx context.Context, tx *sql.Tx, a attributes.Attribute, doc, value int64) (bool, error) {
+	var query string
+	args := []any{doc, value}
+	switch a.Builtin {
+	case "sender":
+		query = `UPDATE documents SET sender_id = NULL WHERE id = ? AND sender_id = ?`
+	case "type":
+		query = `UPDATE documents SET type_id = NULL WHERE id = ? AND type_id = ?`
+	case "person":
+		query = `DELETE FROM document_people WHERE document_id = ? AND person_id = ?`
+	case "tag":
+		query = `DELETE FROM document_tags WHERE document_id = ? AND tag_id = ?`
+	default:
+		query = `DELETE FROM document_values WHERE document_id = ? AND value_id = ? AND attribute_id = ?`
+		args = append(args, a.ID)
+	}
+	r, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	return n > 0, err
+}
+
+func setDetail(ctx context.Context, tx *sql.Tx, a attributes.Attribute, c carried) error {
+	if a.Builtin == "note" {
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET note = ? WHERE id = ?`, c.text.String, c.doc)
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO document_details (document_id, attribute_id, text, amount, currency) VALUES (?, ?, ?, ?, ?)`,
+		c.doc, a.ID, c.text, c.amount, c.currency)
+	return err
+}
+
+// removeDetail takes a copied text, date or amount off again, where it still
+// reads as it was copied.
+func removeDetail(ctx context.Context, tx *sql.Tx, a attributes.Attribute, doc int64, was moved) (bool, error) {
+	query := `DELETE FROM document_details WHERE document_id = ? AND attribute_id = ? AND text IS ? AND amount IS ? AND currency = ?`
+	args := []any{doc, a.ID, was.Text, was.Amount, was.Currency}
+	if a.Builtin == "note" {
+		query, args = `UPDATE documents SET note = '' WHERE id = ? AND note = ?`, []any{doc, was.Text}
+	}
+	r, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	return n > 0, err
+}
+
+// unmark gives a document the mark it had before the merge under batch, unless
+// the mark has since become somebody's own.
+func unmark(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, batch string, doc int64, was bool) error {
+	if !was {
+		// The merge marked only what was marked on the merged attribute, so any
+		// other mark is from somebody confirming the value since.
+		merged, err := marked(ctx, tx, from, doc)
+		if err != nil || !merged {
+			return err
+		}
+	}
+	var edited bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ?1 AND field = ?2 AND undone_at IS NULL
+		AND id > (SELECT MAX(id) FROM history WHERE batch = ?3 AND document_id = ?1)
+		AND (user_id IS NOT NULL OR via_claude = 1) AND instr(COALESCE(old, ''), '"by_list":true') = 0)`,
+		doc, attributes.HistoryField(to.Key), batch).Scan(&edited)
+	if err != nil || edited {
+		return err
+	}
+	return setMark(ctx, tx, to, doc, was)
+}
+
+// mergedAway is the attribute the merge under batch copied from.
+func mergedAway(ctx context.Context, tx *sql.Tx, batch string) (attributes.Attribute, error) {
+	var key string
+	if err := tx.QueryRowContext(ctx, `SELECT a.key FROM attribute_changes c JOIN attributes a ON a.id = c.attribute_id WHERE c.batch = ?`, batch).Scan(&key); err != nil {
+		return attributes.Attribute{}, err
+	}
+	set, err := attributes.Load(ctx, tx)
+	if err != nil {
+		return attributes.Attribute{}, err
+	}
+	from, _ := set.ByKey(key)
+	return from, nil
+}
+
+// unmerge takes back what the merge under batch added to the kept attribute,
+// where it still stands.
+func unmerge(ctx context.Context, tx *sql.Tx, to attributes.Attribute, batch string) ([]int64, error) {
+	from, err := mergedAway(ctx, tx, batch)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT what, COALESCE(document_id, 0), COALESCE(value_id, 0), COALESCE(was, '{}') FROM attribute_moves WHERE batch = ?
+		ORDER BY CASE what WHEN 'value' THEN 0 WHEN 'detail' THEN 0 WHEN 'id' THEN 1 WHEN 'alias' THEN 1 ELSE 2 END`, batch)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	type move struct {
+		what       string
+		doc, value int64
+		was        moved
+	}
+	var moves []move
+	for rows.Next() {
+		var m move
+		var was string
+		if err := rows.Scan(&m.what, &m.doc, &m.value, &was); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(was), &m.was); err != nil {
+			return nil, err
+		}
+		moves = append(moves, m)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	var docs []int64
+	for _, m := range moves {
+		var taken bool
+		switch m.what {
+		case moveValue:
+			taken, err = unlink(ctx, tx, to, m.doc, m.value)
+		case moveDetail:
+			taken, err = removeDetail(ctx, tx, to, m.doc, m.was)
+		case moveID:
+			err = dropID(ctx, tx, to, m.value, m.was.Norm)
+		case moveAlias:
+			_, err = tx.ExecContext(ctx, `DELETE FROM attribute_aliases WHERE attribute_id = ? AND value_id = ? AND name = ? AND batch = ?`,
+				to.ID, m.value, m.was.Name, batch)
+		case moveMade:
+			err = dropValue(ctx, tx, to, m.value)
+		}
+		if err == nil && taken {
+			docs = append(docs, m.doc)
+			err = unmark(ctx, tx, from, to, batch, m.doc, m.was.Mark)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM attribute_moves WHERE batch = ?`, batch); err != nil {
+		return nil, err
+	}
+	return docs, nil
+}
+
+// dropID takes an added ID off the account, unless a document filed since
+// prints it.
+func dropID(ctx context.Context, tx *sql.Tx, a attributes.Attribute, value int64, norm string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT printed FROM document_values WHERE attribute_id = ? AND value_id = ?`, a.ID, value)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var printed string
+		if err := rows.Scan(&printed); err != nil {
+			return err
+		}
+		if idmatch.Norm(printed) == norm {
+			return nil
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM attribute_ids WHERE attribute_id = ? AND value_id = ? AND norm = ?`, a.ID, value, norm)
+	return err
+}
+
+// dropValue removes a name or account the merge made, unless a document carries it.
+func dropValue(ctx context.Context, tx *sql.Tx, a attributes.Attribute, value int64) error {
+	source := a.Source()
+	var carried bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM "+source.Links+" WHERE value_id = ?)", value).Scan(&carried); err != nil || carried { //nolint:gosec // tables are fixed
+		return err
+	}
+	table := "attribute_values"
+	switch a.Builtin {
+	case "sender":
+		table = "senders"
+	case "type":
+		table = "types"
+	case "person":
+		table = "people"
+	case "tag":
+		table = "tags"
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE id = ?", value) //nolint:gosec // tables are fixed
+	return err
+}

@@ -179,6 +179,8 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 	} else {
 		if i := slices.IndexFunc(pageSamples, func(s pageSample) bool { return bytes.Contains(content, []byte(`\"file_name\":\"`+s.file+`\"`)) }); i >= 0 {
 			answer = maps.Clone(pageSamples[i].filing)
+		} else if i := slices.IndexFunc(householdPapers, func(k kept) bool { return bytes.Contains(content, []byte(`\"file_name\":\"`+k.file+`\"`)) }); i >= 0 {
+			answer = maps.Clone(householdPapers[i].answer)
 		} else if m := refRe.FindSubmatch(bytes.TrimSpace(content)); m != nil {
 			n, _ := strconv.Atoi(string(m[1]))
 			if n >= 100 && n < 9000 && n%19 == 0 {
@@ -189,6 +191,9 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 		} else {
 			answer = paper{Title: "Uploaded letter", Sender: "Unknown sender", Kind: "Letter", Tags: []string{}}.filing()
 		}
+	}
+	if f, ok := answer.(map[string]any); ok && len(pics) == 0 {
+		fillForm(f, formOf(raw), printedLines(content))
 	}
 	if f, ok := answer.(map[string]any); ok && mode == "doubt" && len(pics) == 0 {
 		field, why, others := "sender", "Someone else may have sent it", []any{}
@@ -233,10 +238,15 @@ func checkRule(content []byte) (ruleVerdict, bool) {
 		Rule  *string  `json:"rule_to_check"`
 		List  string   `json:"list"`
 		Rules []string `json:"rules"`
+		Name  string   `json:"name"`
+		Holds string   `json:"what_goes_in_it"`
 	}
 	for _, turn := range turns {
 		for _, part := range turn.Content {
 			if json.Unmarshal([]byte(part.Text), &q) == nil && q.Rule != nil {
+				if q.List == "attribute" {
+					return judgeAttribute(q.Name, q.Holds, *q.Rule), true
+				}
 				other := slices.IndexFunc(q.Rules, func(r string) bool { return capitals(r, "never use capitals") })
 				if capitals(*q.Rule, "in capitals") && other >= 0 {
 					return ruleVerdict{Verdict: "improve", Reason: "Another rule says the opposite: “" + q.Rules[other] + "”", AboutAnother: true}, true
@@ -246,6 +256,34 @@ func checkRule(content []byte) (ruleVerdict, bool) {
 		}
 	}
 	return ruleVerdict{}, false
+}
+
+var allOfRe = regexp.MustCompile(`(?i)\ball (of )?the\b`)
+
+// vagueRules are the attribute rules that "Could be better", by why and what for.
+var vagueRules = map[string][2]string{
+	"the team.": {"It doesn’t say which team, so the AI may also pick a company’s support team or a football club in the news.",
+		"The sports team or school club the document is about, such as Under-12s or Chess club. Leave it empty for anything else."},
+	"the trip.": {"It doesn’t say what counts as a trip, so the AI may also pick a bus fare or a drive to work.",
+		"The holiday or journey the document is for, such as Lisbon in May or Ski week. Leave it empty for anything else."},
+}
+
+// judgeAttribute answers a request to judge the rule of an attribute that holds
+// what holds says.
+func judgeAttribute(name, holds, rule string) ruleVerdict {
+	low := strings.ToLower(strings.TrimSpace(rule))
+	if low == "the team or club a document is about" {
+		low = "the team."
+	}
+	if v, ok := vagueRules[low]; ok {
+		return ruleVerdict{Verdict: "improve", Reason: v[0], Rewrite: v[1]}
+	}
+	if strings.HasPrefix(holds, "one name") && allOfRe.MatchString(rule) {
+		return ruleVerdict{Verdict: "broken",
+			Reason:  "It asks for several names, but this attribute holds one name from a list. Ask for the main one. To hold several, make a new attribute for them.",
+			Rewrite: "The one " + strings.ToLower(name) + " the document is mainly about. Leave it empty for anything else."}
+	}
+	return ruleVerdict{Verdict: "works"}
 }
 
 // capitals reports whether rule says words: two rules of a list, one asking for

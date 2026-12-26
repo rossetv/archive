@@ -2,11 +2,14 @@ package taxonomy_test
 
 import (
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/idmatch"
 	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
@@ -16,21 +19,87 @@ type listKind struct {
 	kind, table, join, column string
 	add                       func(name string) api.PatchRequest
 	drop                      func(id int64) api.PatchRequest
+	// attribute is the id of an added one, 0 for the two of the start.
+	attribute int64
+	holds     attributes.Kind
+}
+
+// addedKinds are attributes of one's own, one of each kind that keeps a list.
+var addedKinds = []listKind{
+	addedKind(100, "team", attributes.Several),
+	addedKind(101, "club", attributes.One),
+	addedKind(102, "member", attributes.ID),
+}
+
+func addedKind(attribute int64, key string, kind attributes.Kind) listKind {
+	id := strconv.FormatInt(attribute, 10)
+	one := func(c api.AttributeChange) api.PatchRequest {
+		return api.PatchRequest{Attributes: map[string]api.AttributeChange{key: c}}
+	}
+	return listKind{kind: key, attribute: attribute, holds: kind, column: "value_id",
+		table: "(SELECT id, name FROM attribute_values WHERE attribute_id = " + id + ")",
+		join:  "(SELECT document_id, value_id, printed FROM document_values WHERE attribute_id = " + id + ")",
+		add: func(name string) api.PatchRequest {
+			switch kind {
+			case attributes.Several:
+				return one(api.AttributeChange{Add: []api.SetRef{{Name: name}}})
+			case attributes.One:
+				return one(api.AttributeChange{Ref: &api.SetRef{Name: name}})
+			}
+			return one(api.AttributeChange{ID: &name})
+		},
+		drop: func(value int64) api.PatchRequest {
+			if kind == attributes.Several {
+				return one(api.AttributeChange{Remove: []int64{value}})
+			}
+			return one(api.AttributeChange{Clear: true})
+		}}
+}
+
+// attribute adds one of one's own to the database.
+func attribute(t *testing.T, d *db.DB, id int64, key string, kind attributes.Kind) {
+	t.Helper()
+	if _, err := d.W.Exec(`INSERT INTO attributes (id, key, name, kind, position, made_at) VALUES (?, ?, ?, ?, ?, 1)`,
+		id, key, key, kind, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// value gives an added attribute a value; an account has its name as its ID.
+func value(t *testing.T, d *db.DB, k listKind, id int64, name string) {
+	t.Helper()
+	if _, err := d.W.Exec(`INSERT INTO attribute_values (id, attribute_id, name) VALUES (?, ?, ?)`, id, k.attribute, name); err != nil {
+		t.Fatal(err)
+	}
+	if k.holds != attributes.ID {
+		return
+	}
+	if _, err := d.W.Exec(`INSERT INTO attribute_ids (attribute_id, norm, value_id, shown) VALUES (?, ?, ?, ?)`,
+		k.attribute, idmatch.Norm(name), id, name); err != nil {
+		t.Fatal(err)
+	}
 }
 
 var listKinds = []listKind{
-	{taxonomy.Tag, "tags", "document_tags", "tag_id",
-		func(name string) api.PatchRequest { return api.PatchRequest{AddTags: []api.SetRef{{Name: name}}} },
-		func(id int64) api.PatchRequest { return api.PatchRequest{RemoveTags: []int64{id}} }},
-	{taxonomy.Person, "people", "document_people", "person_id",
-		func(name string) api.PatchRequest { return api.PatchRequest{AddPeople: []api.SetRef{{Name: name}}} },
-		func(id int64) api.PatchRequest { return api.PatchRequest{RemovePeople: []int64{id}} }},
+	{kind: taxonomy.Tag, table: "tags", join: "document_tags", column: "tag_id",
+		add:  func(name string) api.PatchRequest { return api.PatchRequest{AddTags: []api.SetRef{{Name: name}}} },
+		drop: func(id int64) api.PatchRequest { return api.PatchRequest{RemoveTags: []int64{id}} }},
+	{kind: taxonomy.Person, table: "people", join: "document_people", column: "person_id",
+		add:  func(name string) api.PatchRequest { return api.PatchRequest{AddPeople: []api.SetRef{{Name: name}}} },
+		drop: func(id int64) api.PatchRequest { return api.PatchRequest{RemovePeople: []int64{id}} }},
 }
 
 // setupList is setup with the values named, numbered from 1, and none on a document.
 func setupList(t *testing.T, k listKind, names ...string) (*taxonomy.Service, *db.DB) {
 	t.Helper()
 	s, d := setup(t)
+	if k.attribute != 0 {
+		attribute(t, d, k.attribute, k.kind, k.holds)
+		for i, name := range names {
+			value(t, d, k, int64(i+1), name)
+		}
+		return s, d
+	}
 	run(t, d, "DELETE FROM document_tags; DELETE FROM "+k.table)
 	for i, name := range names {
 		if _, err := d.W.Exec("INSERT INTO "+k.table+" (id, name) VALUES (?, ?)", i+1, name); err != nil {
@@ -40,10 +109,25 @@ func setupList(t *testing.T, k listKind, names ...string) (*taxonomy.Service, *d
 	return s, d
 }
 
+// under makes a value under a number another has had. Numbers are no longer given
+// out twice, but an upgraded database may hold one that was.
+func under(t *testing.T, d *db.DB, k listKind, id int64, name string) {
+	t.Helper()
+	if _, err := d.W.Exec("INSERT INTO "+k.table+" (id, name) VALUES (?, ?)", id, name); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func give(t *testing.T, d *db.DB, k listKind, doc int, ids ...int) {
 	t.Helper()
 	for _, id := range ids {
-		if _, err := d.W.Exec("INSERT INTO "+k.join+" (document_id, "+k.column+") VALUES (?, ?)", doc, id); err != nil {
+		query, args := "INSERT INTO "+k.join+" (document_id, "+k.column+") VALUES (?, ?)", []any{doc, id}
+		if k.attribute != 0 {
+			query = `INSERT INTO document_values (document_id, attribute_id, value_id, one, printed)
+				SELECT ?, attribute_id, id, ?, IIF(?, name, '') FROM attribute_values WHERE id = ?`
+			args = []any{doc, k.holds != attributes.Several, k.holds == attributes.ID, id}
+		}
+		if _, err := d.W.Exec(query, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -103,6 +187,9 @@ func TestANameTypedAgainSurvivesUndoingBothTheRemovalAndTheTyping(t *testing.T) 
 						t.Fatal(err)
 					}
 					batch := last(t, s)
+					if how == "merge" {
+						forget(t, s, k.kind, 3, "Cat")
+					}
 					typed := []int64{change(t, d, 1, k.add("Cat"))}
 					if takenOffBetween {
 						var cat int64
@@ -137,7 +224,8 @@ func TestUndoingAnAdditionTakesOffThatNameThoughItsNumberWasReused(t *testing.T)
 					}
 					batches = append(batches, last(t, s))
 				}
-				change(t, d, 4, k.add("Bob")) // takes the number Dan had
+				under(t, d, k, 3, "Bob") // the number Dan had
+				change(t, d, 4, k.add("Bob"))
 				undo(t, s, admin, batches[1])
 				undo(t, s, admin, batches[0])
 				revert(t, d, added)
@@ -160,6 +248,7 @@ func TestUndoingAMergeAfterTheDeletionLeavesNoNameTypedInBetween(t *testing.T) {
 				}
 				merged := last(t, s)
 				deleted := remove(t, s, k.kind, 1)
+				under(t, d, k, 1, typedAs)
 				typed := change(t, d, 1, k.add(typedAs))
 				dropped := change(t, d, 1, k.drop(numbered(t, d, k, typedAs)))
 				undo(t, s, admin, deleted)
@@ -191,10 +280,8 @@ func TestUndoingAnAdditionLeavesAnotherNameUnderItsNumber(t *testing.T) {
 				s, d := setupList(t, k, "Bob", "Dan")
 				give(t, d, k, 1, 2)
 				dan := remove(t, s, k.kind, 2)
+				under(t, d, k, 2, "Cat")
 				added := change(t, d, 1, k.add("Cat"))
-				if id := numbered(t, d, k, "Cat"); id != 2 {
-					t.Fatalf("Cat is number %d", id)
-				}
 				cat := remove(t, s, k.kind, 2)
 				undo(t, s, admin, dan)
 				undo(t, s, admin, cat)
@@ -217,8 +304,9 @@ func TestUndoingAnAdditionLeavesAnotherValueWhenTheAddedOneIsGone(t *testing.T) 
 			give(t, d, k, 1, 2)
 			dan := remove(t, s, k.kind, 2)
 			added := change(t, d, 1, k.add("Cat"))
-			taken := change(t, d, 1, k.drop(numbered(t, d, k, "Cat")))
-			merge(t, s, k.kind, 2, 1)
+			cat := numbered(t, d, k, "Cat")
+			taken := change(t, d, 1, k.drop(cat))
+			merge(t, s, k.kind, cat, 1)
 			undo(t, s, admin, dan)
 			revert(t, d, taken)
 			revert(t, d, added)
@@ -240,7 +328,7 @@ func TestUndoingAnAdditionLeavesAValueGivenItsOldName(t *testing.T) {
 			s, d := setupList(t, k, "Kit")
 			give(t, d, k, 1, 1)
 			added := change(t, d, 1, k.add("Cat"))
-			rename(t, s, k.kind, 2, "Zed")
+			rename(t, s, k.kind, numbered(t, d, k, "Cat"), "Zed")
 			rename(t, s, k.kind, 1, "Cat")
 			revert(t, d, added)
 			wantNames(t, d, k, 1, "Cat")
@@ -254,7 +342,7 @@ func TestUndoingAnAdditionTakesOffAValueSpeltAnotherWaySince(t *testing.T) {
 			s, d := setupList(t, k, "Pat")
 			give(t, d, k, 1, 1)
 			added := change(t, d, 1, k.add("O’Brien"))
-			rename(t, s, k.kind, 2, "O'Brien")
+			rename(t, s, k.kind, numbered(t, d, k, "O’Brien"), "O'Brien")
 			revert(t, d, added)
 			wantNames(t, d, k, 1, "Pat")
 		})
@@ -268,7 +356,7 @@ func TestUndoingAnAdditionTakesOffAValueWhoseRenameIsNotOnRecord(t *testing.T) {
 			_, d := setupList(t, k, "Pat")
 			give(t, d, k, 1, 1)
 			added := change(t, d, 1, k.add("Kim"))
-			run(t, d, "UPDATE "+k.table+" SET name = 'Kim Smith' WHERE id = 2")
+			run(t, d, "UPDATE "+k.table+" SET name = 'Kim Smith' WHERE name = 'Kim'")
 			change(t, d, 2, k.add("Kim"))
 			revert(t, d, added)
 			wantNames(t, d, k, 1, "Pat")
@@ -282,6 +370,7 @@ func TestANameTypedAgainAndThenRenamedGoesWithTheTyping(t *testing.T) {
 			s, d := setupList(t, k, "Bob", "Kim")
 			give(t, d, k, 1, 1, 2)
 			deleted := remove(t, s, k.kind, 2)
+			under(t, d, k, 2, "Kim")
 			typed := change(t, d, 1, k.add("Kim"))
 			rename(t, s, k.kind, numbered(t, d, k, "Kim"), "Zed")
 			undo(t, s, admin, deleted)
@@ -319,6 +408,7 @@ func TestUndoingAChangeTakesOffARenamedValueThoughAnotherHasItsOldName(t *testin
 		"renamed, deleted and made again under another number": {since: func(t *testing.T, s *taxonomy.Service, d *db.DB, k listKind) {
 			rename(t, s, k.kind, 2, "Kim Smith")
 			batch := remove(t, s, k.kind, 2)
+			under(t, d, k, 2, "Dan")
 			change(t, d, 4, k.add("Dan"))
 			undo(t, s, admin, batch)
 		}},

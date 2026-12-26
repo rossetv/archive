@@ -9,7 +9,7 @@ import (
 
 func found(t *testing.T, s *Store, q string) bool {
 	t.Helper()
-	c, _ := search.MatchClause(q)
+	c, _ := search.MatchClause(filer, q)
 	var n int
 	if err := s.db.R.QueryRow("SELECT COUNT(*) FROM documents d WHERE d.id = 1 AND "+c.SQL, c.Args...).Scan(&n); err != nil {
 		t.Fatal(err)

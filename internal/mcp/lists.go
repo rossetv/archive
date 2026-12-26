@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
 
@@ -14,10 +15,7 @@ import (
 const listMost = 20
 
 // listed is the values a merge or delete is about: one, or several.
-func listed(kind string, one int64, several []int64) ([]int64, error) {
-	if err := validKind(kind); err != nil {
-		return nil, err
-	}
+func listed(one int64, several []int64) ([]int64, error) {
 	if (one == 0) == (len(several) == 0) {
 		return nil, badInput("give either one id or a list of ids")
 	}
@@ -33,10 +31,18 @@ func listed(kind string, one int64, several []int64) ([]int64, error) {
 
 // removeValues merges the values into one, or deletes them where into is 0, once
 // the person said yes. args is the call as it came.
-func (t *tools) removeValues(ctx context.Context, action, kind string, ids []int64, into int64, args any) (any, error) {
+func (t *tools) removeValues(ctx context.Context, action string, a attributes.Attribute, ids []int64, into int64, args any) (any, error) {
+	kind := a.Key
 	t.g.mu.Lock()
 	defer t.g.mu.Unlock()
 	if err := t.listsCapped(ctx, len(ids)); err != nil {
+		return nil, err
+	}
+	named := ids
+	if into != 0 {
+		named = append(slices.Clone(ids), into)
+	}
+	if err := t.knownAccounts(ctx, a, named...); err != nil {
 		return nil, err
 	}
 	// Read for all before any is changed, so that a call naming a wrong one changes nothing.
@@ -49,7 +55,7 @@ func (t *tools) removeValues(ctx context.Context, action, kind string, ids []int
 		all = append(all, pv)
 	}
 	if canAsk(ctx) {
-		words, err := t.removalWords(ctx, action, kind, ids, into, all)
+		words, err := t.removalWords(ctx, action, a, ids, into, all)
 		if err != nil {
 			return nil, err
 		}
@@ -95,11 +101,11 @@ func (t *tools) removeValue(ctx context.Context, action, kind string, id, into i
 	return t.madeSince(ctx, before), nil
 }
 
-func (t *tools) removalWords(ctx context.Context, action, kind string, ids []int64, into int64, all []taxonomy.Preview) (string, error) {
+func (t *tools) removalWords(ctx context.Context, action string, a attributes.Attribute, ids []int64, into int64, all []taxonomy.Preview) (string, error) {
 	const undoable = " You can undo this in Activity."
 	target := ""
 	if all[0].Into != "" {
-		called, err := t.called(ctx, kind, into, all[0].Into)
+		called, err := t.called(ctx, a, into, all[0].Into)
 		if err != nil {
 			return "", err
 		}
@@ -107,7 +113,7 @@ func (t *tools) removalWords(ctx context.Context, action, kind string, ids []int
 	}
 	var names []string
 	for i, pv := range all {
-		called, err := t.called(ctx, kind, ids[i], pv.From)
+		called, err := t.called(ctx, a, ids[i], pv.From)
 		if err != nil {
 			return "", err
 		}
@@ -115,14 +121,22 @@ func (t *tools) removalWords(ctx context.Context, action, kind string, ids []int
 	}
 	if len(all) == 1 {
 		pv := all[0]
-		words := "Claude wants to " + action + " the " + kind + " " + names[0] + target + ": " + changing(pv.Documents)
+		words := "Claude wants to " + action + " " + thing(a, names[0]) + target + ": " + changing(pv.Documents)
 		if target != "" {
 			words += ", and " + shown(pv.From) + " leaves the list"
 		}
 		return words + "." + undoable, nil
 	}
 	for i, pv := range all {
-		names[i] += " (" + counted(pv.Documents) + ")"
+		count := noneSeen
+		if pv.Documents > 0 {
+			count = counted(pv.Documents)
+		}
+		names[i] += " (" + count + ")"
 	}
-	return fmt.Sprintf("Claude wants to %s %d %s%s: %s. They leave the list.", action, len(all), valueTables[kind], target, strings.Join(names, ", ")) + undoable, nil
+	_, many := plain(a)
+	if many == "" {
+		many = "values of " + shown(a.Name)
+	}
+	return fmt.Sprintf("Claude wants to %s %d %s%s: %s. They leave the list.", action, len(all), many, target, strings.Join(names, ", ")) + undoable, nil
 }

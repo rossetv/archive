@@ -1,5 +1,6 @@
 // Documents moved to the Trash: find and restore them, delete one for good, or empty the lot (both deletes need a passkey).
 import { h, clear } from './dom.js';
+import { label as attributeName } from './attributes.js';
 import { icon } from './icons.js';
 import { addStylesheet, fmtDate, fold, showFirstPage, thumb } from './common.js';
 import { confirmStepUp } from './stepup.js';
@@ -381,7 +382,7 @@ function draw() {
     ui.empty = h('button', { type: 'button', class: 'btn danger', onclick: () => emptyTrash() }, icon('trash', 's'), h('span', null, 'Empty Trash…'));
   }
   ui.restore = h('button', { type: 'button', class: 'btn small', onclick: restoreSelected }, icon('restore', 's'), label);
-  const filter = h('input', { class: 'field compact', type: 'search', value: kept.query, 'aria-label': 'Filter the Trash', placeholder: 'Filter by title, sender or type' });
+  const filter = h('input', { class: 'field compact', type: 'search', value: kept.query, 'aria-label': 'Filter the Trash', placeholder: filterHint(ctx) });
   filter.addEventListener('input', () => { kept.query = filter.value; update(); });
   clear(st.root).append(h('div', { class: 'column wide' },
     h('div', { class: 'page-head' },
@@ -391,6 +392,14 @@ function draw() {
     ctx.can('restore') && h('div', { class: 'trash-bar' }, h('label', { class: 'trash-all' }, ui.all, h('span', { 'aria-hidden': 'true' }, 'Select all')), ui.restore),
     ui.list, ui.none));
   update();
+}
+
+// Names what the filter goes by that the household still has, as the household calls it.
+function filterHint(ctx) {
+  // A name somebody chose may be a proper noun, so only a default one reads as a common word.
+  const by = ['title', ...['sender', 'type'].map((key) => attributeName(ctx, key)).filter(Boolean)
+    .map((name) => (name === 'Sender' || name === 'Type' ? name.toLowerCase() : name))];
+  return `Filter by ${by.length > 1 ? `${by.slice(0, -1).join(', ')} or ${by.at(-1)}` : by[0]}`;
 }
 
 function row(r, picture) {

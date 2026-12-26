@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -182,7 +183,26 @@ func (f *sweepFixture) seedValues(t *testing.T) {
 		}
 		return search.IndexPages(ctx, tx, f.AlexDoc, []search.PageText{{Page: 1, Text: "energy bill"}})
 	}))
-	f.Secrets = append(f.Secrets, "Acme Energy", "Alex Statement", "alex-only", "Alex Person")
+	// The same for an added attribute: an account on Alex's document, and an
+	// attribute limited to Alex's collection.
+	must(f.DB.Write(ctx, func(tx *sql.Tx) error {
+		for _, q := range []string{
+			// Sender's ready-made line names the stand-in that is secret here.
+			`UPDATE attributes SET line = 'Who it is from' WHERE key = 'sender'`,
+			`UPDATE attributes SET enabled = 1 WHERE key = 'account'`,
+			`INSERT INTO attribute_values (id, attribute_id, name) SELECT 9001, id, 'Alex Holdings' FROM attributes WHERE key = 'account'`,
+			`INSERT INTO attribute_ids (attribute_id, value_id, shown, norm) SELECT id, 9001, '9999 8888', '99998888' FROM attributes WHERE key = 'account'`,
+			`INSERT INTO document_values (document_id, attribute_id, value_id, one, printed) SELECT ` + strconv.FormatInt(f.AlexDoc, 10) + `, id, 9001, 1, '9999 8888' FROM attributes WHERE key = 'account'`,
+			`INSERT INTO attributes (key, name, kind, rule, everywhere, position, made_at) VALUES ('a901', 'Alex Secret Thing', 'text', 'Hidden.', 0, 99, 1)`,
+			`INSERT INTO attribute_collections SELECT id, ` + strconv.FormatInt(f.AlexCol, 10) + ` FROM attributes WHERE key = 'a901'`,
+		} {
+			if _, err := tx.ExecContext(ctx, q); err != nil {
+				return fmt.Errorf("%s: %w", q, err)
+			}
+		}
+		return nil
+	}))
+	f.Secrets = append(f.Secrets, "Acme Energy", "Alex Statement", "alex-only", "Alex Person", "Alex Holdings", "9999 8888", "Alex Secret Thing")
 }
 
 // as builds a same-origin request signed in as the user with that cookie

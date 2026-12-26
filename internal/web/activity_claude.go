@@ -7,14 +7,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attrchange"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cleantext"
+	"github.com/rossetv/archive/internal/money"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
@@ -59,6 +64,7 @@ type claudeEntry struct {
 	batch    string
 	id       int64 // of a change to documents without a batch
 	list     *taxonomy.Change
+	attr     *attrchange.Change
 }
 
 func (c claudeEntry) row() string {
@@ -74,18 +80,19 @@ const claudeMatters = `(h.field IN ('trash', 'restored', 'collection') OR EXISTS
 	WHERE o.batch = h.batch AND (o.field IN ('trash', 'restored', 'collection') OR o.document_id <> h.document_id)))`
 
 // claudeChanged answers with one page of each list of what Claude changed that
-// p may hear of, newest first: the changes to lists and to many documents or
-// where they are, and the edits of one document's details. A list with nothing
-// is nil.
+// p may hear of, newest first: the changes to lists, attributes and many
+// documents or where they are, and the edits of one document's details. A list
+// with nothing is nil.
 func (d *Docs) claudeChanged(ctx context.Context, p authz.Principal, page, editsPage int) (matter, edits *claudeChanges, err error) {
-	where, args := claudeScope(p)
+	set, err := attributes.Load(ctx, d.DB.R)
+	if err != nil {
+		return nil, nil, err
+	}
+	where, args := claudeScope(p, set)
 	var read [2][]claudeEntry
 	var pages, need [2]int
 	for i, asked := range []int{page, editsPage} {
-		// Bounded so that the arithmetic cannot overflow.
-		pages[i] = min(max(asked, 0), 1<<20)
-		// One past the page tells whether there is an older one.
-		need[i] = claudeFirst + pages[i]*claudeStep + 1
+		pages[i], need[i] = pageNeed(asked)
 		keep := claudeMatters
 		if i == 1 {
 			keep = "NOT " + keep
@@ -101,29 +108,22 @@ func (d *Docs) claudeChanged(ctx context.Context, p authz.Principal, page, edits
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, c := range lists {
-			read[0] = append(read[0], claudeEntry{at: c.At.Unix(), user: c.UserID, batch: c.Batch, list: &c})
+		attrs, err := d.Attributes.Changes(ctx, p, true, need[0])
+		if err != nil {
+			return nil, nil, err
 		}
-		slices.SortStableFunc(read[0], func(a, b claudeEntry) int { return cmp.Compare(b.at, a.at) })
+		read[0] = mergeChanges(read[0], lists, attrs)
 	}
 	// Names tell people apart, so they show only where there is more than one.
 	all := slices.Concat(read[0], read[1])
 	several := slices.ContainsFunc(all, func(c claudeEntry) bool { return c.user != all[0].user })
 	var out [2]*claudeChanges
-	since := time.Now().Add(-claudeRecent).Unix()
 	for i, entries := range read {
-		if len(entries) == 0 && pages[i] == 0 {
+		shown, more, ok := pageOf(entries, pages[i])
+		if !ok {
 			continue
 		}
-		from, to := 0, 0
-		for to < min(claudeFirst, len(entries)) && entries[to].at >= since {
-			to++
-		}
-		if pages[i] > 0 {
-			from = to + (pages[i]-1)*claudeStep
-			to = from + claudeStep
-		}
-		rows, err := d.claudeRows(ctx, p, where, args, entries[min(from, len(entries)):min(to, len(entries))])
+		rows, err := d.claudeRows(ctx, p, set, where, args, shown)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -132,16 +132,88 @@ func (d *Docs) claudeChanged(ctx context.Context, p authz.Principal, page, edits
 				rows[j].Who = ""
 			}
 		}
-		out[i] = &claudeChanges{Rows: rows, More: len(entries) > to}
+		out[i] = &claudeChanges{Rows: rows, More: more}
 	}
 	return out[0], out[1], nil
+}
+
+// peopleChanged is one page of what people changed in attributes and their
+// values, newest first, each with who did it; nil with nothing.
+func (d *Docs) peopleChanged(ctx context.Context, p authz.Principal, asked int) (*api.ChangeList, error) {
+	if !p.Admin() {
+		return nil, nil
+	}
+	set, err := attributes.Load(ctx, d.DB.R)
+	if err != nil {
+		return nil, err
+	}
+	page, need := pageNeed(asked)
+	lists, err := d.Taxonomy.PeopleChanges(ctx, p, need)
+	if err != nil {
+		return nil, err
+	}
+	attrs, err := d.Attributes.Changes(ctx, p, false, need)
+	if err != nil {
+		return nil, err
+	}
+	shown, more, ok := pageOf(mergeChanges(nil, lists, attrs), page)
+	if !ok {
+		return nil, nil
+	}
+	rows, err := d.claudeRows(ctx, p, set, "", nil, shown)
+	if err != nil {
+		return nil, err
+	}
+	out := &api.ChangeList{Rows: []api.ChangeRow{}, More: more}
+	for _, r := range rows {
+		out.Rows = append(out.Rows, api.ChangeRow{ID: r.ID, At: r.At, What: r.What, Documents: r.Documents, Who: r.Who, Undone: r.Undone, Undo: r.Undo})
+	}
+	return out, nil
+}
+
+// pageNeed is the page asked for and how many of the newest changes it takes to
+// cut it, one past it telling whether there is an older one.
+func pageNeed(asked int) (page, need int) {
+	// Bounded so that the arithmetic cannot overflow.
+	page = min(max(asked, 0), 1<<20)
+	return page, claudeFirst + page*claudeStep + 1
+}
+
+// pageOf cuts one page from entries, newest first; ok is false for a first page
+// with nothing at all.
+func pageOf(entries []claudeEntry, page int) (shown []claudeEntry, more, ok bool) {
+	if len(entries) == 0 && page == 0 {
+		return nil, false, false
+	}
+	since := time.Now().Add(-claudeRecent).Unix()
+	from, to := 0, 0
+	for to < min(claudeFirst, len(entries)) && entries[to].at >= since {
+		to++
+	}
+	if page > 0 {
+		from = to + (page-1)*claudeStep
+		to = from + claudeStep
+	}
+	return entries[min(from, len(entries)):min(to, len(entries))], len(entries) > to, true
+}
+
+// mergeChanges puts the changes to lists and to attributes among entries, newest first.
+func mergeChanges(entries []claudeEntry, lists []taxonomy.Change, attrs []attrchange.Change) []claudeEntry {
+	for _, c := range lists {
+		entries = append(entries, claudeEntry{at: c.At.Unix(), user: c.UserID, batch: c.Batch, list: &c})
+	}
+	for _, c := range attrs {
+		entries = append(entries, claudeEntry{at: c.At.Unix(), user: c.UserID, batch: c.Batch, attr: &c})
+	}
+	slices.SortStableFunc(entries, func(a, b claudeEntry) int { return cmp.Compare(b.at, a.at) })
+	return entries
 }
 
 // claudeScope is the condition on the entries of Claude's changes to documents
 // that p may hear of, empty where p may hear of none. Claude's changes are its
 // edits under a batch, and its single moves to or from the Trash or to another
 // collection.
-func claudeScope(p authz.Principal) (string, []any) {
+func claudeScope(p authz.Principal, set attributes.Set) (string, []any) {
 	var may []string
 	if p.Has(authz.Edit) {
 		may = append(may, "h.field NOT IN ('trash', 'restored')")
@@ -157,18 +229,32 @@ func claudeScope(p authz.Principal) (string, []any) {
 		trash, trashArgs := authz.Visible(p, "d", authz.InTrash)
 		vis, args = "("+vis+" OR "+trash+")", append(args, trashArgs...)
 	}
-	return `h.via_claude = 1 AND (h.batch IS NOT NULL OR h.field IN ('trash', 'restored', 'collection'))
+	// The entries of an attribute that is off or deleted are left out.
+	return `h.via_claude = 1 AND h.field NOT IN (SELECT value FROM json_each(?))
+		AND (h.batch IS NOT NULL OR h.field IN ('trash', 'restored', 'collection'))
 		AND NOT EXISTS (SELECT 1 FROM value_changes v WHERE v.batch = h.batch)
-		AND (` + strings.Join(may, " OR ") + `) AND ` + vis, args
+		AND NOT EXISTS (SELECT 1 FROM attribute_changes c WHERE c.batch = h.batch)
+		AND (` + strings.Join(may, " OR ") + `) AND ` + vis, append([]any{jsonList(offFields(set))}, args...)
+}
+
+// offFields are the history fields of the attributes that are off or deleted.
+func offFields(set attributes.Set) []string {
+	var out []string
+	for _, a := range set {
+		if !a.On() {
+			out = append(out, attributes.HistoryField(a.Key))
+		}
+	}
+	return out
 }
 
 // claudeRows words the entries of one page, in their order.
-func (d *Docs) claudeRows(ctx context.Context, p authz.Principal, where string, args []any, entries []claudeEntry) ([]claudeChange, error) {
+func (d *Docs) claudeRows(ctx context.Context, p authz.Principal, set attributes.Set, where string, args []any, entries []claudeEntry) ([]claudeChange, error) {
 	var batches []string
 	var singles []int64
 	for _, c := range entries {
 		switch {
-		case c.list != nil:
+		case c.list != nil || c.attr != nil:
 		case c.batch == "":
 			singles = append(singles, c.id)
 		default:
@@ -177,7 +263,7 @@ func (d *Docs) claudeRows(ctx context.Context, p authz.Principal, where string, 
 	}
 	documents := map[string]claudeChange{}
 	if len(batches)+len(singles) > 0 {
-		found, err := d.claudeDocuments(ctx, p, where, args, batches, singles)
+		found, err := d.claudeDocuments(ctx, p, set, where, args, batches, singles)
 		if err != nil {
 			return nil, err
 		}
@@ -186,11 +272,25 @@ func (d *Docs) claudeRows(ctx context.Context, p authz.Principal, where string, 
 		}
 	}
 	rows := []claudeChange{}
+	// The count of a change to a list or an attribute holds documents then in the Trash.
+	seesTrash := attrchange.SeesTrash(p)
+	count := func(n int) int {
+		if !seesTrash {
+			return 0
+		}
+		return n
+	}
 	for _, c := range entries {
 		if l := c.list; l != nil {
-			row := claudeChange{ID: l.Batch, At: settingsTime(c.at), What: listWords(*l), Documents: l.Documents, Who: l.Who, Undone: l.Undone}
+			row := claudeChange{ID: l.Batch, At: settingsTime(c.at), What: listWords(set, *l), Documents: count(l.Documents), Who: l.Who, Undone: l.Undone}
 			if !l.Undone && l.Action != taxonomy.ActionUndo {
 				row.Undo = "/api/changes/" + l.Batch + "/undo"
+			}
+			rows = append(rows, row)
+		} else if a := c.attr; a != nil {
+			row := claudeChange{ID: a.Batch, At: settingsTime(c.at), What: attributeWords(*a), Documents: count(a.Documents), Who: a.Who, Undone: a.Undone}
+			if a.CanUndo {
+				row.Undo = "/api/changes/" + a.Batch + "/undo"
 			}
 			rows = append(rows, row)
 		} else if row, ok := documents[c.row()]; ok {
@@ -201,7 +301,7 @@ func (d *Docs) claudeRows(ctx context.Context, p authz.Principal, where string, 
 }
 
 // claudeDocuments reads the changes to documents under these batches and entries.
-func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, where string, args []any, batches []string, singles []int64) ([]claudeChange, error) {
+func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, set attributes.Set, where string, args []any, batches []string, singles []int64) ([]claudeChange, error) {
 	//nolint:gosec // where is fixed text and authz.Visible's condition, which binds its values
 	rows, err := d.DB.R.QueryContext(ctx, `SELECT h.id, COALESCE(h.batch, ''), h.field, g.at, COALESCE(NULLIF(u.name, ''), u.email, ''),
 		h.old, h.new, g.fields, g.moved, g.was, g.titled, COALESCE(NULLIF(d.title, ''), d.filename), g.docs, g.open, g.undone, g.each, h.was_set IS 1
@@ -237,12 +337,12 @@ func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, where str
 		if err := json.Unmarshal([]byte(list), &pending); err != nil {
 			return nil, err
 		}
-		what := documentWords(p, field, old.String, now.String, title, docs)
+		what := documentWords(p, set, field, old.String, now.String, title, docs)
 		if docs > 1 {
-			what = wordsForAll(p, field, what, each, docs)
+			what = wordsForAll(p, set, field, what, each, docs)
 		}
 		if names := strings.Split(fields, ","); len(names) > 1 {
-			what = severalWords(p, names, moved.String, was.String, titled.String, title, docs)
+			what = severalWords(p, set, names, moved.String, was.String, titled.String, title, docs)
 		} else if docs == 1 && chosen && store.SamePeople(field, old, now) {
 			what = store.TookBackAnswer + onDocument(docs, title)
 		}
@@ -309,78 +409,102 @@ func inQuotes(name string) string {
 }
 
 // documentWords says what a change to documents did, from one of its history entries.
-func documentWords(p authz.Principal, field, old, now, title string, docs int) string {
+func documentWords(p authz.Principal, set attributes.Set, field, old, now, title string, docs int) string {
 	them := "documents"
 	if docs == 1 {
 		them = inQuotes(title)
 	}
-	value := readValue(now)
 	switch field {
 	case "trash":
 		return "Moved " + them + " to Trash"
 	case "restored":
 		return "Took " + them + " out of the Trash"
 	case "collection":
-		return "Moved " + them + " to " + collectionWords(p, value)
-	case "tags", "person":
-		var before, after []struct{ Name string }
-		_ = json.Unmarshal([]byte(old), &before)
-		_ = json.Unmarshal([]byte(now), &after)
-		missing := func(from, in []struct{ Name string }) []struct{ Name string } {
-			return slices.DeleteFunc(slices.Clone(from), func(t struct{ Name string }) bool { return slices.Contains(in, t) })
-		}
-		added, removed := missing(after, before), missing(before, after)
-		switch {
-		case field == "person" && len(added) == 1 && len(removed) == 0:
-			return "Added " + inQuotes(added[0].Name) + " to people" + onDocument(docs, title)
-		case field == "person" && len(removed) == 1 && len(added) == 0:
-			return "Removed " + inQuotes(removed[0].Name) + " from people" + onDocument(docs, title)
-		case field == "person":
-			return "Changed people" + onDocument(docs, title)
-		case len(added) == 1 && len(removed) == 0:
-			return "Added tag " + inQuotes(added[0].Name) + onDocument(docs, title)
-		case len(removed) == 1 && len(added) == 0:
-			return "Removed tag " + inQuotes(removed[0].Name) + onDocument(docs, title)
-		}
-		return "Changed tags" + onDocument(docs, title)
+		return "Moved " + them + " to " + collectionWords(p, readValue(now))
 	case "title":
 		if before := readText(old); before != "" {
 			return "Changed the title of " + inQuotes(before) + " to " + inQuotes(readText(now))
 		}
 		return "Set title to " + inQuotes(readText(now))
-	case "date", "note":
-		value.Name = readText(now)
 	}
-	if value.Name == "" {
-		return "Cleared the " + field + onDocument(docs, title)
+	a, _ := set.ByKey(attributes.KeyOfHistoryField(field))
+	word := set.Word(field)
+	var written string // what the entry set, as a sentence shows it
+	switch {
+	case field == "date" || a.Kind == attributes.Text || a.Kind == attributes.Date:
+		if s := readText(now); s != "" {
+			written = inQuotes(s)
+		}
+	case a.Kind == attributes.Several:
+		return severalNamesWords(word, old, now, title, docs)
+	case a.Kind == attributes.Amount:
+		var m struct {
+			Amount   *int64
+			Currency string
+		}
+		if _ = json.Unmarshal([]byte(now), &m); m.Amount != nil {
+			written = money.Format(*m.Amount, m.Currency)
+		}
+	default:
+		v := readValue(now)
+		if name := cmp.Or(v.Printed, v.Name); name != "" {
+			written = inQuotes(name)
+		}
 	}
-	return "Set " + field + " to " + inQuotes(value.Name) + onDocument(docs, title)
+	if written == "" {
+		return "Cleared the " + word + onDocument(docs, title)
+	}
+	return "Set " + word + " to " + written + onDocument(docs, title)
+}
+
+// severalNamesWords says what a change to an attribute of several names did.
+func severalNamesWords(word, old, now, title string, docs int) string {
+	var before, after []struct{ Name string }
+	_ = json.Unmarshal([]byte(old), &before)
+	_ = json.Unmarshal([]byte(now), &after)
+	missing := func(from, in []struct{ Name string }) []struct{ Name string } {
+		return slices.DeleteFunc(slices.Clone(from), func(t struct{ Name string }) bool { return slices.Contains(in, t) })
+	}
+	added, removed := missing(after, before), missing(before, after)
+	switch {
+	case len(added) == 1 && len(removed) == 0:
+		if word == "tags" {
+			return "Added tag " + inQuotes(added[0].Name) + onDocument(docs, title)
+		}
+		return "Added " + inQuotes(added[0].Name) + " to " + word + onDocument(docs, title)
+	case len(removed) == 1 && len(added) == 0:
+		if word == "tags" {
+			return "Removed tag " + inQuotes(removed[0].Name) + onDocument(docs, title)
+		}
+		return "Removed " + inQuotes(removed[0].Name) + " from " + word + onDocument(docs, title)
+	}
+	return "Changed " + word + onDocument(docs, title)
 }
 
 // wordsForAll is what, the words for one document's entry of a change to
 // several, where they are true of every one, and else words that are. each holds
 // what every entry records before and after, as JSON.
-func wordsForAll(p authz.Principal, field, what, each string, docs int) string {
+func wordsForAll(p authz.Principal, set attributes.Set, field, what, each string, docs int) string {
 	var lists [][2]string
 	_ = json.Unmarshal([]byte(each), &lists)
-	if !slices.ContainsFunc(lists, func(l [2]string) bool { return documentWords(p, field, l[0], l[1], "", docs) != what }) {
+	if !slices.ContainsFunc(lists, func(l [2]string) bool { return documentWords(p, set, field, l[0], l[1], "", docs) != what }) {
 		return what
 	}
-	switch field {
-	case "collection":
+	if field == "collection" {
 		return "Moved documents"
-	case "person":
+	}
+	word := set.Word(field)
+	if a, _ := set.ByKey(attributes.KeyOfHistoryField(field)); a.Kind == attributes.Several && word != "tags" {
 		var to []struct{ Name string }
 		_ = json.Unmarshal([]byte(lists[0][1]), &to)
 		switch same := !slices.ContainsFunc(lists, func(l [2]string) bool { return l[1] != lists[0][1] }); {
 		case same && len(to) == 0:
-			return "Cleared people"
+			return "Cleared " + word
 		case same && len(to) == 1:
-			return "Set people to " + inQuotes(to[0].Name)
+			return "Set " + word + " to " + inQuotes(to[0].Name)
 		}
-		return "Changed people"
 	}
-	return "Changed " + field
+	return "Changed " + word
 }
 
 // readText reads a title, date or note, which history holds as plain strings
@@ -391,8 +515,9 @@ func readText(recorded string) (s string) {
 }
 
 type historyValue struct {
-	ID   int64
-	Name string
+	ID      int64
+	Name    string
+	Printed string // of an ID, as the document prints it
 }
 
 func readValue(recorded string) (v historyValue) {
@@ -410,20 +535,23 @@ func collectionWords(p authz.Principal, to historyValue) string {
 
 // severalWords names every detail a change to documents touched, a move first
 // as it decides who can read them.
-func severalWords(p authz.Principal, fields []string, moved, was, titled, title string, docs int) string {
+func severalWords(p authz.Principal, set attributes.Set, fields []string, moved, was, titled, title string, docs int) string {
 	var names []string
-	for _, f := range []string{"title", "date", "sender", "type", "person", "note", "tags"} {
-		if !slices.Contains(fields, f) {
-			continue
+	for _, f := range []string{"title", "date"} {
+		if slices.Contains(fields, f) {
+			names = append(names, f)
 		}
-		if f == "person" {
-			f = "people"
-		}
-		names = append(names, f)
 	}
-	list := names[len(names)-1]
-	if len(names) > 1 {
-		list = strings.Join(names[:len(names)-1], ", ") + " and " + list
+	for _, a := range set {
+		if f := attributes.HistoryField(a.Key); a.On() && slices.Contains(fields, f) {
+			names = append(names, set.Word(f))
+		}
+	}
+	list := ""
+	if n := len(names); n > 1 {
+		list = strings.Join(names[:n-1], ", ") + " and " + names[n-1]
+	} else if n == 1 {
+		list = names[0]
 	}
 	them, their := inQuotes(title), "its"
 	// A retitled document is named by what it was called too.
@@ -437,7 +565,11 @@ func severalWords(p authz.Principal, fields []string, moved, was, titled, title 
 	if !slices.Contains(fields, "collection") {
 		return "Changed the " + list + " of " + them
 	}
-	return "Moved " + them + comma + " to " + collectionWords(p, readValue(moved)) + ", and changed " + their + " " + list
+	to := "Moved " + them + comma + " to " + collectionWords(p, readValue(moved))
+	if list == "" {
+		return to
+	}
+	return to + ", and changed " + their + " " + list
 }
 
 // onDocument names the document where there is only one.
@@ -448,40 +580,89 @@ func onDocument(docs int, title string) string {
 	return " on " + inQuotes(title)
 }
 
-func listWords(c taxonomy.Change) string {
-	value := c.Kind + " " + inQuotes(c.OldName)
+// kindWord is what a sentence calls one value of the list: sender, type, tag and
+// person while they have their own names, else the attribute's name.
+func kindWord(set attributes.Set, kind string) string {
+	if word := set.Word(kind); word != kind && word != "tags" && word != "people" {
+		return word
+	}
+	return kind
+}
+
+// nameless stands for a value whose name the reader may not know, as an
+// account's can be.
+func nameless(set attributes.Set, kind string) string {
+	word := kindWord(set, kind)
+	if word == "Account" {
+		word = "account"
+	}
+	if strings.ContainsRune("aeiouAEIOU", []rune(word)[0]) {
+		return "an " + word
+	}
+	return "a " + word
+}
+
+func listWords(set attributes.Set, c taxonomy.Change) string {
+	one := func(name string) string {
+		if name == "" {
+			return nameless(set, c.Kind)
+		}
+		return kindWord(set, c.Kind) + " " + inQuotes(name)
+	}
+	to := func(word, name string) string {
+		if name == "" {
+			return ""
+		}
+		return word + inQuotes(name)
+	}
 	switch c.Action {
 	case taxonomy.ActionRename:
-		return "Renamed " + value + " to " + inQuotes(c.NewName)
+		return "Renamed " + one(c.OldName) + to(" to ", c.NewName)
 	case taxonomy.ActionMerge:
-		return "Merged " + value + " into " + inQuotes(c.NewName)
+		return "Merged " + one(c.OldName) + " into " + cmp.Or(to("", c.NewName), "another")
 	case taxonomy.ActionDelete:
-		return "Deleted " + value
+		return "Deleted " + one(c.OldName)
 	}
-	if c.NewName == "" {
-		return "Undid the deleting of " + value
+	a, _ := set.ByKey(c.Kind)
+	switch {
+	// An account's new name can be hidden, so nothing says it was a delete.
+	case c.OldName == "" || c.NewName == "" && a.Kind == attributes.ID:
+		return "Undid a change to " + one(c.OldName)
+	case c.NewName == "":
+		return "Undid the deleting of " + one(c.OldName)
 	}
-	return "Undid the change of " + value + " to " + inQuotes(c.NewName)
+	return "Undid the change of " + one(c.OldName) + " to " + inQuotes(c.NewName)
 }
 
 // laterWords names the change to take back first, leaving out names the reader may not hear.
-func laterWords(c taxonomy.Change) string {
-	switch {
-	case c.OldName == "":
-		return "A later change has to be undone first"
-	case c.Action == taxonomy.ActionDelete:
-		return "Undo the deleting of " + inQuotes(c.OldName) + " first"
-	case c.Action == taxonomy.ActionMerge:
-		return "Undo " + inQuotes(c.OldName) + " merged into " + inQuotes(c.NewName) + " first"
+func laterWords(set attributes.Set, c taxonomy.Change) string {
+	name := nameless(set, c.Kind)
+	if c.OldName != "" {
+		name = inQuotes(c.OldName)
 	}
-	return "Undo " + inQuotes(c.OldName) + " renamed to " + inQuotes(c.NewName) + " first"
+	switch {
+	case c.Action == taxonomy.ActionDelete:
+		return "Undo the deleting of " + name + " first"
+	case c.Action == taxonomy.ActionMerge && c.OldName == "":
+		return "Undo the merge of " + name + " first"
+	case c.Action == taxonomy.ActionMerge && c.NewName == "":
+		return "Undo " + name + " merged into another first"
+	case c.Action == taxonomy.ActionMerge:
+		return "Undo " + name + " merged into " + inQuotes(c.NewName) + " first"
+	case c.OldName == "" || c.NewName == "":
+		return "Undo the renaming of " + name + " first"
+	}
+	return "Undo " + name + " renamed to " + inQuotes(c.NewName) + " first"
 }
 
-func undoneWords(u taxonomy.Undone) string {
+func undoneWords(set attributes.Set, u taxonomy.Undone) string {
 	if u.AlreadyUndone {
 		return "Already undone"
 	}
-	out := "Brought back " + inQuotes(u.Change.OldName)
+	out := "Brought back " + nameless(set, u.Change.Kind)
+	if u.Change.OldName != "" {
+		out = "Brought back " + inQuotes(u.Change.OldName)
+	}
 	switch {
 	case u.Restored == 1:
 		out += " on 1 document"
@@ -501,25 +682,114 @@ func undoneWords(u taxonomy.Undone) string {
 	return out
 }
 
+// attributeWords says what a change to the attributes did.
+func attributeWords(c attrchange.Change) string {
+	name := "the attribute " + inQuotes(c.Name)
+	switch c.Action {
+	case "add":
+		return "Added " + name
+	case "delete":
+		return "Deleted " + name
+	case "merge":
+		return "Merged " + name + " into " + inQuotes(c.Into)
+	case "put_back":
+		return "Put back " + name
+	case "undo":
+		return "Undid a change to " + name
+	}
+	switch p := c.New; {
+	case p.Name != nil && c.Old.Name != nil:
+		return "Renamed the attribute " + inQuotes(*c.Old.Name) + " to " + inQuotes(*p.Name)
+	case p.On != nil && *p.On:
+		return "Turned on " + inQuotes(c.Name)
+	case p.On != nil:
+		return "Turned off " + inQuotes(c.Name)
+	case p.Rule != nil:
+		return "Changed the rule of " + name
+	}
+	return "Changed " + name
+}
+
+// attributeUndoneWords says what taking c back did.
+func attributeUndoneWords(c attrchange.Change) string {
+	name := "the attribute " + inQuotes(c.Name)
+	switch c.Action {
+	case "delete":
+		return "Brought back " + name
+	case "add", "put_back":
+		return "Deleted " + name
+	case "merge":
+		return "Took " + name + " out of " + inQuotes(c.Into) + " again"
+	}
+	return "Undid the change to " + name
+}
+
 func (d *Docs) changeUndo(w http.ResponseWriter, r *http.Request) {
+	var req api.UndoRequest
+	// A change that needs no confirmation is undone with no body.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, docsMaxJSON))
+	if err != nil || len(body) > 0 && json.Unmarshal(body, &req) != nil {
+		Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	p, batch := docsPrincipal(r), r.PathValue("batch")
+	// Undo answers a change that was undone before as it does one it undoes now.
+	var already bool
+	if err := d.DB.R.QueryRowContext(r.Context(), `SELECT EXISTS (SELECT 1 FROM attribute_changes WHERE batch = ? AND undone_at IS NOT NULL)`, batch).Scan(&already); err != nil {
+		docsFail(w, err)
+		return
+	}
+	c, err := d.Attributes.Undo(r.Context(), p, batch, req.Confirm)
+	var impact *attrchange.ImpactError
+	var refusal *attrchange.Refusal
+	switch {
+	case errors.As(err, &impact):
+		impactRefusal(w, p, impact)
+	case errors.As(err, &refusal):
+		Error(w, http.StatusConflict, refusal.Text())
+	case errors.Is(err, store.ErrNotFound):
+		d.listUndo(w, r)
+	case err != nil:
+		docsFail(w, err)
+	default:
+		if already {
+			JSON(w, http.StatusOK, undoneChange{Message: "Already undone"})
+			return
+		}
+		d.audit(r, seclog.SettingChanged, map[string]any{"setting": "attribute", "action": "undo", "name": c.Name, "key": c.Key})
+		JSON(w, http.StatusOK, undoneChange{Message: attributeUndoneWords(c)})
+	}
+}
+
+// listUndo takes back a change to the values of a list.
+func (d *Docs) listUndo(w http.ResponseWriter, r *http.Request) {
 	u, err := d.Taxonomy.Undo(r.Context(), docsPrincipal(r), r.PathValue("batch"))
 	var later *taxonomy.LaterChangeError
 	var taken *taxonomy.NameTakenError
+	var worded interface{ Text() string }
+	// Only the words of an answer need the attributes' names.
+	set, loadErr := attributes.Load(context.WithoutCancel(r.Context()), d.DB.R)
+	if loadErr != nil {
+		docsFail(w, loadErr)
+		return
+	}
 	switch {
 	case errors.As(err, &later):
-		Error(w, http.StatusConflict, laterWords(later.Later))
+		Error(w, http.StatusConflict, laterWords(set, later.Later))
 	case errors.As(err, &taken):
 		Error(w, http.StatusConflict, "Another value is now called "+inQuotes(taken.Name)+", so this can’t be undone")
 	case errors.Is(err, taxonomy.ErrNotUndoable):
 		Error(w, http.StatusBadRequest, "An undo can’t be undone")
 	case errors.Is(err, taxonomy.ErrNameUnusable):
 		Error(w, http.StatusConflict, taxonomy.NameUnusableText)
+	case errors.As(err, &worded):
+		Error(w, http.StatusConflict, worded.Text())
 	case err != nil:
 		docsFail(w, err)
 	default:
 		if !u.AlreadyUndone {
-			d.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": u.Change.Kind, "action": "undo", "name": u.Change.OldName})
+			d.audit(r, seclog.SettingChanged, map[string]any{"setting": "taxonomy", "kind": kindWord(set, u.Change.Kind), "action": "undo", "name": u.Change.OldName})
 		}
-		JSON(w, http.StatusOK, undoneChange{Message: undoneWords(u), OutOfReach: u.OutOfReach})
+		JSON(w, http.StatusOK, undoneChange{Message: undoneWords(set, u), OutOfReach: u.OutOfReach})
 	}
 }

@@ -23,6 +23,7 @@ func (d *Docs) document(r *Registry) {
 	r.Handle("GET", "/api/documents/{id}/sizes", authz.View, d.pageSizes)
 	r.Handle("GET", "/api/documents/{id}/matches", authz.View, d.pageMatches)
 	r.Handle("GET", "/api/documents/{id}/review", authz.View, d.review)
+	r.Handle("GET", "/api/documents/{id}/places", authz.View, d.places)
 	r.Handle("GET", "/api/documents/{id}/download", authz.Download, d.download)
 	r.Handle("GET", "/api/documents/{id}/thumb", authz.View, d.thumbImage)
 	r.Handle("PATCH", "/api/documents/{id}", authz.Edit, d.edit)

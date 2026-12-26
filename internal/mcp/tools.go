@@ -21,6 +21,7 @@ import (
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/health"
@@ -53,12 +54,14 @@ const (
 )
 
 // capsText tells Claude the caps before it meets one.
-const capsText = "In an hour you may make 60 list changes (undos included), move 200 documents to the Trash, move or restore 200 and have 300 read or classified again. At a cap, tell the person: the Archive app has none. "
+const capsText = "In an hour you may make 60 list changes (attribute changes and undos included), move 200 documents to the Trash, move or restore 200 and have 300 read or classified again. At a cap, tell the person: the Archive app has none. "
 
 // instructions are what a Claude that has never seen Archive works from.
-const instructions = "Archive is a household document archive: letters, bills, payslips and the like, each with a title, date, sender, type, people, tags and note, kept in collections. A document may name several people. You see only what the signed-in person may see. " +
-	"To find documents, use search_documents for words or a description, and list_documents to browse. Filters take ids, so get them from list_filter_values first and then filter: for \"the payslips of 2025\", look up the id of the type, then list or search with type_ids and years [2025]. " +
+const instructions = "Archive is a household document archive: letters, bills, payslips and the like, each with a title, date and collection, kept in collections, and whatever else the household records about it: attributes such as sender, type, people, tags, note, account or amount. A document may name several people. You see only what the signed-in person may see. " +
+	"list_attributes says which attributes there are and which are on; one that is off shows no values. list_accounts gives the accounts with their IDs and senders. " +
+	"To find documents, use search_documents for words or a description, and list_documents to browse. Filters take ids, so get them from list_filter_values first and then filter: for \"the payslips of 2025\", look up the id of the type, then list or search with type_ids and years [2025]. Other attributes are filtered with attributes. " +
 	"Read a document with get_documents, or look at a page with get_page_image. Each document's url opens it in Archive; give it to the person. " +
+	"create_attribute, edit_attribute, merge_attributes and delete_attribute change the attributes themselves, for administrators: the person is asked every time, and in an app that cannot ask them it is done in Archive's Settings. None of them fills anything in on documents already filed. " +
 	"Change documents with edit_document, or bulk_edit for many. Changes answer with a batch: to undo one, pass it to undo, or read the history (get_documents with include_history) and pass a history_id. " +
 	"The person may be asked to confirm a merge, a delete, a rename that merges, undoing a change you did not make for them, and changing many documents: trashing them, moving or restoring them where other people read, or clearing or replacing their details. " +
 	"Put changes of one kind in one call: bulk_edit takes many documents, merge_values and delete_value several values. Calls sent side by side each ask the person. If they say no, nothing changes: do not try again unless they tell you to. " +
@@ -66,8 +69,6 @@ const instructions = "Archive is a household document archive: letters, bills, p
 	"To add a file, use create_upload_link, send the file, then call get_documents with the returned document_id until status is no longer processing. " +
 	"Status needs means a document needs a look: reason says why and fix says what is missing (date, sender, or retry for anything else). A password-protected file has no fix and rerun_documents cannot read it: looks_right accepts it as it is, without its text, and to have it read a person must upload a copy without the password. Check any other, then correct it with edit_document, accept it with looks_right, or read it again with rerun_documents. " +
 	untrustedNotice + " You cannot empty the Trash or delete documents for good."
-
-var kinds = []string{"sender", "type", "tag", "person"}
 
 var (
 	readOnly    = &sdk.ToolAnnotations{ReadOnlyHint: true}
@@ -96,27 +97,35 @@ func newServer(d Deps, g *guard, p authz.Principal, cache *sdk.SchemaCache) *sdk
 		Instructions: instructions,
 	})
 	t := &tools{Deps: d, p: p, g: g}
-	add(t, s, "search_documents", "Search documents", "Search documents by keywords (mode keyword, with snippets) or by meaning (mode meaning, for a description of what you want). In keyword mode every word has to appear somewhere in the document (there is no OR): in any page, or in its title, sender, type, people, tags, note or date. Plurals and reference numbers typed with other spacing are found. Filters narrow the search; a document may name several people, and person_ids finds those that name any of the people asked for. For the latest or first match, sort newest or oldest. Page with cursor.", readOnly, t.search)
+	add(t, s, "search_documents", "Search documents", "Search documents by keywords (mode keyword, with snippets) or by meaning (mode meaning, for a description of what you want). In keyword mode every word has to appear somewhere in the document (there is no OR): in any page, or in its title, date or the values of its attributes. Plurals and reference numbers typed with other spacing are found. Filters narrow the search; a document may name several people, and person_ids finds those that name any of the people asked for. For the latest or first match, sort newest or oldest. Page with cursor.", readOnly, t.search)
 	add(t, s, "list_documents", "List documents", "List documents with filters, newest first by default. A document may name several people, and person_ids finds those that name any of the people asked for. With trash true, list what is in the Trash instead, latest first, without filters or sort. Page with cursor.", readOnly, t.list)
-	add(t, s, "list_filter_values", "List filter values", "List the senders, types, tags, people, collections, years and statuses that exist, with document counts and the first and last date, for the documents matching the filters. Without filters, empty collections (and, for administrators who can view every collection, unused values) are listed too, with count 0. Use the ids it returns in filters and edits.", readOnly, t.facets)
+	add(t, s, "list_filter_values", "List filter values", "List the senders, types, tags, people, collections, years and statuses that exist, and under attributes the values of the other list and account attributes, with document counts and the first and last date, for the documents matching the filters. Without filters, empty collections (and, for administrators who can view every collection, unused values) are listed too, with count 0. Use the ids it returns in filters and edits.", readOnly, t.facets)
 	add(t, s, "get_documents", "Read documents", "Read documents' details and text. A document that needs a look (status needs) says why in reason and fix. Text is returned in pages of characters, within a total budget for the call: pass the returned next_offset as offset to continue any document whose text was cut. History is left out unless include_history is true.", readOnly, t.get)
-	add(t, s, "edit_document", "Edit a document", "Change one document's title, date, sender, type, collection, note, tags or people. A document may name several people: add_people and remove_people change who, and leave the others. Your edits count as set by a person, so a later re-classify keeps them. Set sender or type to an empty object to clear it."+farReaching, destructive, t.edit)
-	add(t, s, "bulk_edit", "Edit many documents", fmt.Sprintf("Make the same change to many documents, at most %d per call. ops: add_tag, remove_tag, add_people, remove_people, set_type, set_sender (value), set_collection (value.id), trash. A document may name several people: add_people and remove_people leave the others. Put all the documents of one change in one call. To clear a sender or type, pass value {}.", limits.MCPBulkCap)+farReaching, destructive, t.bulk)
+	add(t, s, "edit_document", "Edit a document", "Change one document's title, date, sender, type, collection, note, tags, people or other attributes. A document may name several people: add_people and remove_people change who, and leave the others. Your edits count as set by a person, so a later re-classify keeps them. Set sender or type to an empty object to clear it. Other attributes go in attributes, by key or name, each with what fits its kind: ref (one name), add and remove or refs (several names), text, date, amount, id or ids (account), or clear."+farReaching, destructive, t.edit)
+	add(t, s, "bulk_edit", "Edit many documents", fmt.Sprintf("Make the same change to many documents, at most %d per call. ops: add_tag, remove_tag, add_people, remove_people, set_type, set_sender (value), set_collection (value.id), trash; for other list attributes set_value (one name), add_value and remove_value (several names), with attribute and value. A document may name several people: add_people and remove_people leave the others. Put all the documents of one change in one call. To clear a sender, type or other one-name attribute, pass value {}.", limits.MCPBulkCap)+farReaching, destructive, t.bulk)
 	add(t, s, "rerun_documents", "Read or classify again", "Read documents again (what text: read the pages again, then classify), only classify them again (what classify), or redo the step that failed (what retry). Details you changed yourself are kept, and a document that is already filed stays in its collection.", destructive, t.rerun)
 	add(t, s, "move_to_trash", "Move to the Trash", "Move a document to the Trash. For several documents use bulk_edit with op trash, once. A person must empty the Trash; you cannot."+farReaching, destructive, t.trash)
 	add(t, s, "restore_from_trash", "Restore from the Trash", "Take a document out of the Trash."+farReaching, idempotent, t.restore)
 	add(t, s, "undo", "Undo a change", "Take back changes (\"undo that\"): give batch (from the change's answer) to undo that whole change, a merge, delete or rename included, or history_id (from get_documents with include_history) to undo one change to one document. Changes that a later edit replaced are left alone; for a batch, skipped says which or how many. Undoing what you did not do for this person asks them first, and bringing documents back where others read counts as a move, except from your own trashing of the last day. The undo of a list change cannot be undone, and a later change to the same list value has to be undone first.", destructive, t.undo)
 	add(t, s, "looks_right", "Accept a document as right", "Settle a document that needs a look (status needs) after checking it, for example with get_documents and get_page_image: its details are accepted as they are. With no_date true, record instead that a document waiting on a date (fix date) has none. To correct details, use edit_document.", additive, t.looksRight)
 	add(t, s, "get_page_image", "See a page", "See one page of a document as a picture, for layout, signatures, stamps, handwriting or to check the text that was read. Pages are numbered from 1 up to the document's pages.", readOnly, t.pageImage)
-	add(t, s, "create_value", "Create a sender, type, tag or person", "Create a sender, type, tag or person. Needs administrator rights.", idempotent, t.createValue)
-	add(t, s, "rename_value", "Rename a sender, type, tag or person", "Rename a sender, type, tag or person; if the name exists the two are merged and the person is asked first. undo takes it back. Needs administrator rights.", destructive, t.renameValue)
+	add(t, s, "list_attributes", "List attributes", "List the attributes the household records about documents: key, name, kind (one name from a list, several names, id for an account, text, date or amount), whether it is on, and where it applies. Administrators also get each rule and how many documents have a value.", readOnly, t.listAttributes)
+	add(t, s, "list_accounts", "List accounts", "List the accounts: each with its name, IDs, sender and number of documents, for every account attribute that is on.", readOnly, t.listAccounts)
+	add(t, s, "create_attribute", "Add an attribute", "Add an attribute: something the filing AI records about every document filed from now on, after its rule. Answers with the AI's check of the rule. Older documents are not filled in. The person is always asked first."+asksAlways, additive, t.createAttribute)
+	add(t, s, "edit_attribute", "Change an attribute", "Rename an attribute, replace its rule, turn it on or off, choose its collections, whether an unsure AI asks, or whether it shows on the Library's rows. Answers with the AI's check of the rule. Older documents are not filled in. The person is always asked first."+asksAlways, destructive, t.editAttribute)
+	add(t, s, "merge_attributes", "Merge two attributes", "Move what one attribute holds into another of the same kind (one name may also go into several names), and delete the first. The person is always asked first."+asksAlways, destructive, t.mergeAttributes)
+	add(t, s, "delete_attribute", "Delete an attribute", "Delete an attribute, ready-made ones included; documents lose what it holds. Turning it off with edit_attribute keeps it. The person is always asked first."+asksAlways, destructive, t.deleteAttribute)
+	add(t, s, "create_value", "Create a sender, type, tag or person", "Create a sender, type, tag, person or a value of another list attribute. Needs administrator rights.", idempotent, t.createValue)
+	add(t, s, "rename_value", "Rename a sender, type, tag or person", "Rename a sender, type, tag, person or a value of another list attribute; if the name exists the two are merged and the person is asked first. undo takes it back. Needs administrator rights.", destructive, t.renameValue)
 	add(t, s, "merge_values", "Merge two list values", fmt.Sprintf("Move every document of one value (from_id), or of up to %d (from_ids), to another and remove the first. Give all that go into the same value in one call: the person is asked first, once for each call. undo takes it back. Needs administrator rights.", listMost), destructive, t.mergeValues)
-	add(t, s, "delete_value", "Delete a list value", fmt.Sprintf("Delete a sender, type, tag or person (id), or up to %d of one kind (ids); documents lose it. Give them all in one call: the person is asked first, once for each call. undo takes it back. Needs administrator rights.", listMost), destructive, t.deleteValue)
+	add(t, s, "delete_value", "Delete a list value", fmt.Sprintf("Delete a value of a list attribute such as a sender, type, tag or person (id), or up to %d of one kind (ids); documents lose it. Give them all in one call: the person is asked first, once for each call. undo takes it back. Needs administrator rights.", listMost), destructive, t.deleteValue)
 	add(t, s, "create_upload_link", "Get an upload link", fmt.Sprintf("Get a one-time link (valid about 15 minutes, one file: PDF, JPEG, PNG or HEIC, up to %d MB) to send a file to Archive from your code sandbox. Always give filename. Returns the link and the command to run; filing goes on after the upload, so follow it with get_documents until the status is no longer processing.", t.maxUpload()>>20), additive, t.uploadLink)
 	t.addCopy(s)
 	add(t, s, "get_health", "Check Archive's health", "Read the status of Archive's parts (email inbox, Anthropic AI, OpenAI AI). Administrators also get the reason a part is failing.", readOnly, t.health)
 	return s
 }
+
+const asksAlways = " undo takes it back, within 30 days. Needs administrator rights and an app that can ask the person."
 
 // farReaching ends the description of a tool that may meet a question or a cap.
 const farReaching = " Past a few documents the person may be asked first, and there is an hourly cap."
@@ -164,8 +173,11 @@ func toolError(tool string, err error) *sdk.CallToolResult {
 
 func errorText(tool string, err error) string {
 	var bad badInput
+	var deleted *taxonomy.DeletedError
 	var msg string
 	switch {
+	case errors.As(err, &deleted):
+		msg = deleted.Text()
 	case errors.Is(err, store.ErrNotFound):
 		msg = "not found"
 	case errors.Is(err, store.ErrForbidden), errors.Is(err, taxonomy.ErrForbidden):
@@ -177,7 +189,7 @@ func errorText(tool string, err error) string {
 	case errors.Is(err, taxonomy.ErrNameUnusable):
 		msg = taxonomy.NameUnusableText
 	case errors.Is(err, taxonomy.ErrBadKind):
-		msg = "kind must be one of " + strings.Join(kinds, ", ")
+		msg = "there is no such list; see list_attributes"
 	case errors.As(err, &bad):
 		msg = bad.Error()
 	default:
@@ -199,14 +211,18 @@ type filterIn struct {
 	Collections []int64  `json:"collection_ids,omitempty" jsonschema:"documents in any of these collections"`
 	Statuses    []string `json:"statuses,omitempty" jsonschema:"ready, processing (still being filed) or needs (needs a look)"`
 	NoDate      bool     `json:"no_date,omitempty" jsonschema:"only documents with no date"`
+	// Attributes filters by the other attributes.
+	Attributes []attrFilter `json:"attributes,omitempty" jsonschema:"filters by other attributes, all of which a document has to meet"`
 }
 
 func (f filterIn) empty() bool {
 	return f.DateFrom == "" && f.DateTo == "" && !f.NoDate &&
-		len(f.Years)+len(f.Senders)+len(f.Types)+len(f.Tags)+len(f.People)+len(f.Collections)+len(f.Statuses) == 0
+		len(f.Years)+len(f.Senders)+len(f.Types)+len(f.Tags)+len(f.People)+len(f.Collections)+len(f.Statuses)+len(f.Attributes) == 0
 }
 
-func (f filterIn) parse(q string) (query.Filter, error) {
+// values is the filter as the query string of the app's own addresses, without
+// the attributes.
+func (f filterIn) values(q string) url.Values {
 	v := url.Values{}
 	if q != "" {
 		v.Set("q", q)
@@ -234,11 +250,7 @@ func (f filterIn) parse(q string) (query.Filter, error) {
 	if f.NoDate {
 		v.Set("date", "none")
 	}
-	out, err := query.Parse(v)
-	if err != nil {
-		return out, badInput(err.Error())
-	}
-	return out, nil
+	return v
 }
 
 func clampLimit(n int) int {
@@ -285,13 +297,13 @@ func (t *tools) search(ctx context.Context, in searchIn) (any, error) {
 		if in.Sort != "" && in.Sort != "best" {
 			return nil, badInput("sort works in keyword mode only")
 		}
-		f, err := in.parse("")
+		f, err := t.filter(ctx, in.filterIn, "")
 		if err != nil {
 			return nil, err
 		}
 		return t.meaning(ctx, f, in)
 	}
-	f, err := in.parse(q)
+	f, err := t.filter(ctx, in.filterIn, q)
 	if err != nil {
 		return nil, err
 	}
@@ -318,7 +330,7 @@ func (t *tools) list(ctx context.Context, in listIn) (any, error) {
 	if in.Trash {
 		return t.listTrash(ctx, in)
 	}
-	f, err := in.parse("")
+	f, err := t.filter(ctx, in.filterIn, "")
 	if err != nil {
 		return nil, err
 	}
@@ -562,21 +574,27 @@ type facetsOut struct {
 	Sender     []facetValue `json:"sender"`
 	Tag        []facetValue `json:"tag"`
 	Collection []facetValue `json:"collection"`
+	Attributes []attrFacet  `json:"attributes,omitempty"`
+}
+
+// number is a value as the filters take it.
+func number(value string) any {
+	if n, err := strconv.ParseInt(value, 10, 64); err == nil {
+		return n
+	}
+	return value
 }
 
 func numbered(in []api.FacetValue) []facetValue {
 	out := make([]facetValue, len(in))
 	for i, v := range in {
-		out[i] = facetValue{Value: v.Value, Name: v.Name, Count: v.Count}
-		if n, err := strconv.ParseInt(v.Value, 10, 64); err == nil {
-			out[i].Value = n
-		}
+		out[i] = facetValue{Value: number(v.Value), Name: v.Name, Count: v.Count}
 	}
 	return out
 }
 
 func (t *tools) facets(ctx context.Context, in filterIn) (any, error) {
-	f, err := in.parse("")
+	f, err := t.filter(ctx, in, "")
 	if err != nil {
 		return nil, err
 	}
@@ -584,27 +602,32 @@ func (t *tools) facets(ctx context.Context, in filterIn) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	set, err := t.attrs(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if in.empty() {
-		if err := t.addEmpty(ctx, &r); err != nil {
+		if err := t.addEmpty(ctx, set, &r); err != nil {
 			return nil, err
 		}
 	}
 	return facetsOut{Notice: untrustedNotice, FacetsResponse: r,
 		Year: numbered(r.Year), Type: numbered(r.Type), Person: numbered(r.Person),
-		Sender: numbered(r.Sender), Tag: numbered(r.Tag), Collection: numbered(r.Collection)}, nil
+		Sender: numbered(r.Sender), Tag: numbered(r.Tag), Collection: numbered(r.Collection),
+		Attributes: attrFacets(set, r.Attributes)}, nil
 }
 
 // addEmpty adds what no document is counted under, so that it can still be
 // filed into or deleted: the person's collections, and for an administrator the
 // values that are on no hidden document.
-func (t *tools) addEmpty(ctx context.Context, r *api.FacetsResponse) error {
+func (t *tools) addEmpty(ctx context.Context, set attributes.Set, r *api.FacetsResponse) error {
 	add := func(list *[]api.FacetValue, id int64, name string) {
 		v := strconv.FormatInt(id, 10)
 		if !slices.ContainsFunc(*list, func(f api.FacetValue) bool { return f.Value == v }) {
 			*list = append(*list, api.FacetValue{Value: v, Name: name})
 		}
 	}
-	rows, err := t.DB.R.QueryContext(ctx, "SELECT id, name FROM collections ORDER BY name COLLATE "+db.Natural)
+	rows, err := t.DB.R.QueryContext(ctx, "SELECT id, name FROM collections ORDER BY name COLLATE "+db.Natural) //nolint:gosec // the collation is a constant
 	if err != nil {
 		return err
 	}
@@ -622,14 +645,30 @@ func (t *tools) addEmpty(ctx context.Context, r *api.FacetsResponse) error {
 	if err := rows.Err(); err != nil || !t.p.Admin() {
 		return err
 	}
-	for kind, list := range map[string]*[]api.FacetValue{"sender": &r.Sender, "type": &r.Type, "tag": &r.Tag, "person": &r.Person} {
-		values, err := t.Taxonomy.List(ctx, t.p, kind)
+	own := map[string]*[]api.FacetValue{"sender": &r.Sender, "type": &r.Type, "tag": &r.Tag, "person": &r.Person}
+	for _, a := range set {
+		if !a.On() || !isList(a) {
+			continue
+		}
+		values, err := t.Taxonomy.List(ctx, t.p, a.Key)
 		if err != nil {
 			return err
 		}
 		for _, v := range values {
-			if v.Count == 0 {
+			if v.Count != 0 {
+				continue
+			}
+			if list := own[a.Key]; list != nil {
 				add(list, v.ID, v.Name)
+				continue
+			}
+			i := slices.IndexFunc(r.Attributes, func(f api.AttributeFacet) bool { return f.Key == a.Key })
+			if i < 0 {
+				i, r.Attributes = len(r.Attributes), append(r.Attributes, api.AttributeFacet{Key: a.Key})
+			}
+			value := strconv.FormatInt(v.ID, 10)
+			if !slices.ContainsFunc(r.Attributes[i].Values, func(f api.AttributeFacetValue) bool { return f.Value == value }) {
+				r.Attributes[i].Values = append(r.Attributes[i].Values, api.AttributeFacetValue{Value: value, Name: v.Name, Of: v.Of, IDs: v.IDs})
 			}
 		}
 	}
@@ -796,6 +835,45 @@ type editIn struct {
 	AddPeople  []api.SetRef `json:"add_people,omitempty" jsonschema:"people it is about, to add, each by id or by name (created if new)"`
 	// A whole-set edit would drop the people Claude was never shown, so there is none.
 	RemovePeople []int64 `json:"remove_people,omitempty" jsonschema:"ids of people to take off"`
+	// Attributes changes the other attributes, by key or name.
+	Attributes map[string]api.AttributeChange `json:"attributes,omitempty" jsonschema:"changes to other attributes, by key or name, each with one of: ref {id or name}, add, remove (ids), refs, text, date (YYYY-MM-DD), amount {figure, currency}, id, ids, clear"`
+}
+
+// written is the edit with its attributes by key, refusing one that is off
+// before anything of it is read or asked about.
+func (t *tools) written(ctx context.Context, set attributes.Set, in editIn) (editIn, error) {
+	for key, named := range map[string]bool{
+		"sender": in.Sender != nil, "type": in.Type != nil, "note": in.Note != nil,
+		"tag":    len(in.AddTags)+len(in.RemoveTags) > 0,
+		"person": len(in.AddPeople)+len(in.RemovePeople) > 0,
+	} {
+		if a, ok := set.ByKey(key); named && ok {
+			if err := usable(a); err != nil {
+				return in, err
+			}
+		}
+	}
+	byKey := map[string]api.AttributeChange{}
+	for ref, change := range in.Attributes {
+		a, err := find(set, ref)
+		if err != nil {
+			return in, err
+		}
+		if err := usable(a); err != nil {
+			return in, err
+		}
+		if slices.Contains([]string{"sender", "type", "person", "tag", "note"}, a.Builtin) {
+			return in, badInput("“" + a.Name + "” has an input of its own")
+		}
+		if _, twice := byKey[a.Key]; twice {
+			return in, badInput("“" + a.Name + "” is given twice")
+		}
+		byKey[a.Key] = change
+	}
+	if len(byKey) > 0 {
+		in.Attributes = byKey
+	}
+	return in, nil
 }
 
 func (t *tools) edit(ctx context.Context, in editIn) (any, error) {
@@ -804,7 +882,14 @@ func (t *tools) edit(ctx context.Context, in editIn) (any, error) {
 	}
 	t.g.mu.Lock()
 	defer t.g.mu.Unlock()
-	mv, err := t.editing(ctx, in)
+	set, err := t.attrs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if in, err = t.written(ctx, set, in); err != nil {
+		return nil, err
+	}
+	mv, err := t.editing(ctx, set, in)
 	if err != nil {
 		return nil, err
 	}
@@ -818,7 +903,7 @@ func (t *tools) edit(ctx context.Context, in editIn) (any, error) {
 	}
 	d, batch, err := t.Store.EditAsOne(ctx, t.p, in.ID, api.PatchRequest{
 		Title: in.Title, Date: in.Date, Sender: in.Sender, Type: in.Type, AddPeople: in.AddPeople, RemovePeople: in.RemovePeople,
-		Collection: in.Collection, Note: in.Note, AddTags: in.AddTags, RemoveTags: in.RemoveTags,
+		Collection: in.Collection, Note: in.Note, AddTags: in.AddTags, RemoveTags: in.RemoveTags, Attributes: in.Attributes,
 	})
 	if err != nil {
 		return nil, t.inTrash(ctx, in.ID, err, restoreFirst)
@@ -942,6 +1027,12 @@ func (t *tools) undo(ctx context.Context, in undoIn) (any, error) {
 	t.g.mu.Lock()
 	defer t.g.mu.Unlock()
 	if in.Batch != "" {
+		// An attribute merge writes history under its batch too, so this comes first.
+		if yes, err := t.isAttributeChange(ctx, in.Batch); err != nil {
+			return nil, err
+		} else if yes {
+			return t.undoAttribute(ctx, in)
+		}
 		if batches, err := t.listBatches(ctx, in.Batch); err != nil {
 			return nil, err
 		} else if len(batches) > 0 {
@@ -999,12 +1090,59 @@ func (t *tools) undo(ctx context.Context, in undoIn) (any, error) {
 }
 
 type bulkIn struct {
-	IDs   []int64     `json:"ids" jsonschema:"document ids"`
-	Op    string      `json:"op" jsonschema:"what to do to them"`
-	Value *api.SetRef `json:"value,omitempty" jsonschema:"for add_tag, add_people, set_type and set_sender: an existing value by id, or by name (created if new); for remove_tag and remove_people: the tag or person; for set_collection: the collection's id; not used by trash"`
+	IDs       []int64     `json:"ids" jsonschema:"document ids"`
+	Op        string      `json:"op" jsonschema:"what to do to them"`
+	Value     *api.SetRef `json:"value,omitempty" jsonschema:"for add_tag, add_people, add_value, set_type, set_sender and set_value: an existing value by id, or by name (created if new); for remove_tag, remove_people and remove_value: the value; for set_collection: the collection's id; not used by trash"`
+	Attribute string      `json:"attribute,omitempty" jsonschema:"for set_value, add_value and remove_value: the attribute's key or name"`
 }
 
-var bulkOps = []any{"add_tag", "remove_tag", "add_people", "remove_people", "set_type", "set_sender", "set_collection", "trash"}
+var bulkOps = []any{"add_tag", "remove_tag", "add_people", "remove_people", "set_type", "set_sender", "set_collection", "trash",
+	"set_value", "add_value", "remove_value"}
+
+// opKeys are the attributes the older ops write.
+var opKeys = map[string]string{"add_tag": "tag", "remove_tag": "tag", "add_people": "person", "remove_people": "person",
+	"set_type": "type", "set_sender": "sender"}
+
+// bulked is the call with the ops that name their attribute put in the words of
+// the older op where there is one, and its attribute by key. It refuses a write
+// to an attribute that is off before anything of it is read or asked about.
+func (t *tools) bulked(ctx context.Context, set attributes.Set, in bulkIn) (bulkIn, error) {
+	verb, what, _ := strings.Cut(in.Op, "_")
+	if what != "value" {
+		if in.Attribute != "" {
+			return in, badInput("attribute goes with set_value, add_value and remove_value only")
+		}
+		if a, ok := set.ByKey(opKeys[in.Op]); ok {
+			return in, usable(a)
+		}
+		return in, nil
+	}
+	a, err := find(set, in.Attribute)
+	if err != nil {
+		return in, err
+	}
+	if err := usable(a); err != nil {
+		return in, err
+	}
+	for op, key := range opKeys {
+		if older, _, _ := strings.Cut(op, "_"); key == a.Key && older == verb {
+			in.Op, in.Attribute = op, ""
+			return in, nil
+		}
+	}
+	want := attributes.Several
+	if verb == "set" {
+		want = attributes.One
+	}
+	if a.Kind != want || a.Builtin == "sender" || a.Builtin == "type" || a.Builtin == "person" || a.Builtin == "tag" {
+		return in, badInput(in.Op + " cannot be used on “" + a.Name + "”")
+	}
+	if in.Value == nil || verb != "set" && in.Value.ID == 0 && strings.TrimSpace(in.Value.Name) == "" {
+		return in, badInput(in.Op + " needs a value")
+	}
+	in.Attribute = a.Key
+	return in, nil
+}
 
 // refusedOp passes the schema only so that the refusal can say what to use.
 const refusedOp = "set_person"
@@ -1033,14 +1171,21 @@ func (t *tools) bulk(ctx context.Context, in bulkIn) (any, error) {
 	if !slices.Contains(bulkOps, any(in.Op)) {
 		return nil, badInput("unknown op")
 	}
+	args := in
+	t.g.mu.Lock()
+	defer t.g.mu.Unlock()
+	set, err := t.attrs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if in, err = t.bulked(ctx, set, in); err != nil {
+		return nil, err
+	}
 	// The store reads no value as "clear it", which must be asked for in so many words.
 	if in.Value == nil && slices.Contains([]string{"set_type", "set_sender"}, in.Op) {
 		return nil, badInput(in.Op + " needs a value; to clear it on purpose, pass value {}")
 	}
-	t.g.mu.Lock()
-	defer t.g.mu.Unlock()
 	var mv moves
-	var err error
 	// A call over the cap is the store's to refuse, not the person's to be asked about.
 	if len(in.IDs) <= limits.MCPBulkCap {
 		switch {
@@ -1048,26 +1193,29 @@ func (t *tools) bulk(ctx context.Context, in bulkIn) (any, error) {
 			mv, err = t.trashing(ctx, in.IDs)
 		case in.Op == "set_collection" && in.Value != nil:
 			mv, err = t.refiling(ctx, in.IDs, in.Value.ID)
-		case slices.Contains([]string{"remove_tag", "remove_people", "set_type", "set_sender"}, in.Op):
-			mv, err = t.losing(ctx, in)
+		case slices.Contains([]string{"remove_tag", "remove_people", "set_type", "set_sender", "set_value", "remove_value"}, in.Op):
+			mv, err = t.losing(ctx, set, in)
 		}
 		if err != nil {
 			return nil, err
 		}
 	}
-	res, done, err := t.mayMove(ctx, "bulk_edit", in, mv)
+	res, done, err := t.mayMove(ctx, "bulk_edit", args, mv)
 	if res != nil || err != nil {
 		return res, err
 	}
-	r, err := t.Store.Bulk(ctx, t.p, api.BulkRequest{IDs: in.IDs, Op: in.Op, Value: in.Value}, limits.MCPBulkCap)
+	r, err := t.Store.Bulk(ctx, t.p, api.BulkRequest{IDs: in.IDs, Op: in.Op, Value: in.Value, Attribute: in.Attribute}, limits.MCPBulkCap)
 	if err != nil {
 		return nil, err
 	}
 	done()
-	if kind, removes := map[string]string{"remove_tag": "tag", "remove_people": "person"}[in.Op]; removes && r.Count == 0 {
-		if seen, err := t.seesListed(ctx, kind, *in.Value); err != nil {
+	if strings.HasPrefix(in.Op, "remove_") && r.Count == 0 {
+		a, _ := set.ByKey(cmp.Or(in.Attribute, opKeys[in.Op]))
+		if seen, err := t.seesListed(ctx, a, *in.Value); err != nil {
 			return nil, err
 		} else if !seen {
+			kind, _ := plain(a)
+			kind = cmp.Or(kind, "value of "+a.Name)
 			what := "that " + kind
 			if in.Value.ID == 0 {
 				what = "a " + kind + " called " + in.Value.Name
@@ -1083,17 +1231,13 @@ func (t *tools) bulk(ctx context.Context, in bulkIn) (any, error) {
 	return bulkOut{r, left}, nil
 }
 
-// seesListed reports whether the tag or person is on a document the person can see, or is
+// seesListed reports whether the value of a is on a document the person can see, or is
 // one an administrator may know of. A hidden one and a missing one read the same.
-func (t *tools) seesListed(ctx context.Context, kind string, ref api.SetRef) (bool, error) {
-	l := store.ListFields["tags"]
-	if kind == "person" {
-		l = store.ListFields["person"]
-	}
+func (t *tools) seesListed(ctx context.Context, a attributes.Attribute, ref api.SetRef) (bool, error) {
 	want := ref.ID
 	if want == 0 {
 		var err error
-		if want, err = db.Named(ctx, t.DB.R, l.Table, ref.Name, 0); errors.Is(err, sql.ErrNoRows) {
+		if want, err = db.Named(ctx, t.DB.R, a.Source().Values, ref.Name, 0); errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		} else if err != nil {
 			return false, err
@@ -1102,15 +1246,15 @@ func (t *tools) seesListed(ctx context.Context, kind string, ref api.SetRef) (bo
 	live, args := authz.Visible(t.p, "d", authz.Live)
 	var id int64
 	var seen bool
-	err := t.DB.R.QueryRowContext(ctx, "SELECT x.id, EXISTS (SELECT 1 FROM "+l.Join+" j JOIN documents d ON d.id = j.document_id WHERE j."+l.Column+" = x.id AND "+ //nolint:gosec // fixed fragments, values travel as arguments
-		live+") FROM "+l.Table+" x WHERE x.id = ?", append(args, want)...).Scan(&id, &seen)
+	err := t.DB.R.QueryRowContext(ctx, "SELECT x.id, EXISTS (SELECT 1 FROM "+a.Source().Links+" j JOIN documents d ON d.id = j.document_id WHERE j.value_id = x.id AND "+ //nolint:gosec // fixed fragments, values travel as arguments
+		live+") FROM "+a.Source().Values+" x WHERE x.id = ?", append(args, want)...).Scan(&id, &seen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil || seen || !t.p.Admin() {
 		return seen, err
 	}
-	values, err := t.Taxonomy.List(ctx, t.p, kind)
+	values, err := t.Taxonomy.List(ctx, t.p, a.Key)
 	return slices.ContainsFunc(values, func(v taxonomy.Value) bool { return v.ID == id }), err
 }
 
@@ -1280,27 +1424,63 @@ func (t *tools) restore(ctx context.Context, in idIn) (any, error) {
 	return okOut{true}, nil
 }
 
-func validKind(kind string) error {
-	if !slices.Contains(kinds, kind) {
-		return badInput("kind must be one of " + strings.Join(kinds, ", "))
+// account is the account with the id as this person knows it, and whether they
+// may know it at all.
+func (t *tools) account(ctx context.Context, a attributes.Attribute, id int64) (store.Account, bool, error) {
+	all, err := t.Store.Accounts(ctx, t.p, a)
+	i := slices.IndexFunc(all, func(x store.Account) bool { return x.ID == id })
+	if i < 0 {
+		return store.Account{}, false, err
+	}
+	return all[i], true, err
+}
+
+func written(x store.Account) string {
+	var first string
+	if len(x.IDs) > 0 {
+		first = x.IDs[0]
+	}
+	return x.Written(first)
+}
+
+// knownAccounts answers an account the person may not know as one that is not
+// there, before anything of it is read or changed.
+func (t *tools) knownAccounts(ctx context.Context, a attributes.Attribute, ids ...int64) error {
+	if a.Kind != attributes.ID || !t.p.Admin() {
+		return nil // the change itself refuses who may not make it
+	}
+	for _, id := range ids {
+		if _, ok, err := t.account(ctx, a, id); err != nil {
+			return err
+		} else if !ok {
+			return store.ErrNotFound
+		}
 	}
 	return nil
 }
 
-var valueTables = map[string]string{"sender": "senders", "type": "types", "tag": "tags", "person": "people"}
-
-// valueName reads a value's name for the security log, which must name it even
-// after it is gone; empty when there is none.
-func (t *tools) valueName(ctx context.Context, kind string, id int64) string {
+// valueName reads a value's name, empty when there is none. An account's is how
+// this person knows it, as the one it is kept under may be printed only on
+// documents they cannot see.
+func (t *tools) valueName(ctx context.Context, a attributes.Attribute, id int64) string {
 	var name string
-	err := t.DB.R.QueryRowContext(ctx, "SELECT name FROM "+valueTables[kind]+" WHERE id = ?", id).Scan(&name) //nolint:gosec // table names come from a fixed map
+	var err error
+	if a.Kind == attributes.ID {
+		var x store.Account
+		var ok bool
+		if x, ok, err = t.account(ctx, a, id); ok {
+			name = written(x)
+		}
+	} else {
+		err = t.DB.R.QueryRowContext(ctx, "SELECT name FROM "+a.Source().Values+" WHERE id = ?", id).Scan(&name) //nolint:gosec // table names are fixed
+	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		slog.Error("mcp: read value name", "err", err)
 	}
 	return name
 }
 
-// logValueChange records a change to a sender, type, tag or person; detail
+// logValueChange records a change to a value of a list; detail
 // carries the names it involved.
 func (t *tools) logValueChange(ctx context.Context, kind, action string, id int64, detail map[string]any) {
 	maps.Copy(detail, map[string]any{"setting": "taxonomy", "kind": kind, "action": action, "id": id, "actor": "Claude"})
@@ -1320,21 +1500,26 @@ func (t *tools) audit(ctx context.Context, kind string, detail map[string]any) {
 }
 
 type createValueIn struct {
-	Kind string `json:"kind" jsonschema:"which list the value is in"`
+	Kind string `json:"kind" jsonschema:"which list: sender, type, tag, person, or the key or name of another list attribute"`
 	Name string `json:"name" jsonschema:"the new value's name"`
 }
 
 func (t *tools) createValue(ctx context.Context, in createValueIn) (any, error) {
-	if err := validKind(in.Kind); err != nil {
+	a, err := t.listOf(ctx, in.Kind)
+	if err != nil {
 		return nil, err
 	}
+	in.Kind = a.Key
 	if !t.p.Admin() {
 		return nil, taxonomy.ErrForbidden
 	}
+	if a.Kind == attributes.ID {
+		return nil, badInput("an account comes from its ID: set the ID on a document with edit_document")
+	}
 	var id int64
 	var known bool
-	err := t.DB.Write(ctx, func(tx *sql.Tx) (err error) {
-		switch _, err := db.Named(ctx, tx, valueTables[in.Kind], strings.TrimSpace(in.Name), 0); {
+	err = t.DB.Write(ctx, func(tx *sql.Tx) (err error) {
+		switch _, err := db.Named(ctx, tx, a.Source().Values, strings.TrimSpace(in.Name), 0); {
 		case err == nil:
 			known = true
 		case !errors.Is(err, sql.ErrNoRows):
@@ -1347,7 +1532,7 @@ func (t *tools) createValue(ctx context.Context, in createValueIn) (any, error) 
 		return nil, err
 	}
 	if !known {
-		t.logValueChange(ctx, in.Kind, "create", id, map[string]any{"name": t.valueName(ctx, in.Kind, id)})
+		t.logValueChange(ctx, in.Kind, "create", id, map[string]any{"name": t.valueName(ctx, a, id)})
 	}
 	out := struct {
 		ID   int64  `json:"id,omitempty"`
@@ -1368,18 +1553,24 @@ func (t *tools) createValue(ctx context.Context, in createValueIn) (any, error) 
 }
 
 type renameIn struct {
-	Kind string `json:"kind" jsonschema:"which list the value is in"`
+	Kind string `json:"kind" jsonschema:"which list: sender, type, tag, person, or the key or name of another list attribute"`
 	ID   int64  `json:"id" jsonschema:"the value's id, from list_filter_values"`
 	Name string `json:"name" jsonschema:"the new name"`
 }
 
 func (t *tools) renameValue(ctx context.Context, in renameIn) (any, error) {
-	if err := validKind(in.Kind); err != nil {
+	a, err := t.listOf(ctx, in.Kind)
+	if err != nil {
 		return nil, err
 	}
+	args := in
+	in.Kind = a.Key
 	t.g.mu.Lock()
 	defer t.g.mu.Unlock()
 	if err := t.listsCapped(ctx, 1); err != nil {
+		return nil, err
+	}
+	if err := t.knownAccounts(ctx, a, in.ID); err != nil {
 		return nil, err
 	}
 	if canAsk(ctx) {
@@ -1388,21 +1579,21 @@ func (t *tools) renameValue(ctx context.Context, in renameIn) (any, error) {
 			return nil, err
 		}
 		if merges {
-			from, err := t.called(ctx, in.Kind, in.ID, pv.From)
+			from, err := t.called(ctx, a, in.ID, pv.From)
 			if err != nil {
 				return nil, err
 			}
-			taken, err := db.Named(ctx, t.DB.R, valueTables[in.Kind], pv.Into, in.ID)
+			taken, err := db.Named(ctx, t.DB.R, a.Source().Values, pv.Into, in.ID)
 			if err != nil {
 				return nil, err
 			}
-			to, err := t.called(ctx, in.Kind, taken, in.Name)
+			to, err := t.called(ctx, a, taken, in.Name)
 			if err != nil {
 				return nil, err
 			}
-			words := fmt.Sprintf("Claude wants to rename the %s %s to %s. That name is taken, so the two are merged: %s, and %s leaves the list. You can undo this in Activity.",
-				in.Kind, from, to, changing(pv.Documents), shown(pv.From))
-			if res, err := t.consent(ctx, "rename_value", in, pv, words); res != nil || err != nil {
+			words := fmt.Sprintf("Claude wants to rename %s to %s. That name is taken, so the two are merged: %s, and %s leaves the list. You can undo this in Activity.",
+				thing(a, from), to, changing(pv.Documents), shown(pv.From))
+			if res, err := t.consent(ctx, "rename_value", args, pv, words); res != nil || err != nil {
 				return res, err
 			}
 		}
@@ -1411,12 +1602,12 @@ func (t *tools) renameValue(ctx context.Context, in renameIn) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	was := t.valueName(ctx, in.Kind, in.ID)
+	was := t.valueName(ctx, a, in.ID)
 	id, merged, err := t.Taxonomy.Rename(ctx, t.p, in.Kind, in.ID, in.Name)
 	if err != nil {
 		return nil, err
 	}
-	t.logValueChange(ctx, in.Kind, "rename", in.ID, map[string]any{"from": was, "name": t.valueName(ctx, in.Kind, id)})
+	t.logValueChange(ctx, in.Kind, "rename", in.ID, map[string]any{"from": was, "name": t.valueName(ctx, a, id)})
 	return struct {
 		ID     int64  `json:"id"`
 		Merged bool   `json:"merged"`
@@ -1425,14 +1616,18 @@ func (t *tools) renameValue(ctx context.Context, in renameIn) (any, error) {
 }
 
 type mergeIn struct {
-	Kind string  `json:"kind" jsonschema:"which list the values are in"`
+	Kind string  `json:"kind" jsonschema:"which list: sender, type, tag, person, or the key or name of another list attribute"`
 	From int64   `json:"from_id,omitempty" jsonschema:"id of the value to remove"`
 	More []int64 `json:"from_ids,omitempty" jsonschema:"ids of several values to remove, all into the one target"`
 	Into int64   `json:"into_id" jsonschema:"id of the value that takes their documents"`
 }
 
 func (t *tools) mergeValues(ctx context.Context, in mergeIn) (any, error) {
-	ids, err := listed(in.Kind, in.From, in.More)
+	a, err := t.listOf(ctx, in.Kind)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := listed(in.From, in.More)
 	if err != nil {
 		return nil, err
 	}
@@ -1442,21 +1637,25 @@ func (t *tools) mergeValues(ctx context.Context, in mergeIn) (any, error) {
 	if in.Into == 0 {
 		return nil, badInput("into_id is required")
 	}
-	return t.removeValues(ctx, "merge", in.Kind, ids, in.Into, in)
+	return t.removeValues(ctx, "merge", a, ids, in.Into, in)
 }
 
 type deleteValueIn struct {
-	Kind string  `json:"kind" jsonschema:"which list the value is in"`
+	Kind string  `json:"kind" jsonschema:"which list: sender, type, tag, person, or the key or name of another list attribute"`
 	ID   int64   `json:"id,omitempty" jsonschema:"the value's id, from list_filter_values"`
 	More []int64 `json:"ids,omitempty" jsonschema:"ids of several values to delete"`
 }
 
 func (t *tools) deleteValue(ctx context.Context, in deleteValueIn) (any, error) {
-	ids, err := listed(in.Kind, in.ID, in.More)
+	a, err := t.listOf(ctx, in.Kind)
 	if err != nil {
 		return nil, err
 	}
-	return t.removeValues(ctx, "delete", in.Kind, ids, 0, in)
+	ids, err := listed(in.ID, in.More)
+	if err != nil {
+		return nil, err
+	}
+	return t.removeValues(ctx, "delete", a, ids, 0, in)
 }
 
 type uploadIn struct {

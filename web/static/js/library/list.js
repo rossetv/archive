@@ -1,6 +1,7 @@
 // One document as a row or card, and the rows grouped by month.
 import { h, svg, mark } from '../dom.js';
 import { fold, reasonText, showFirstPage } from '../common.js';
+import { valueText } from '../attributes.js';
 import { icon } from '../icons.js';
 import { WIDE, stepLabel, MONTHS, PAPER, fmtN, fmtDate, viaText, title, S, T, M, effectiveSort, selectionOn } from './state.js';
 import { drawMain } from './main-view.js';
@@ -25,7 +26,10 @@ export function tilePictures(within = T.main) {
   const boxes = [...within?.querySelectorAll('.cards .thumb') ?? []];
   if (!boxes.length) return;
   const width = boxes[0].offsetWidth;
-  boxes[0].closest('.cards').style.setProperty('--tile-height', `${Math.round(width * 1.4142) + 80}px`);
+  const cards = boxes[0].closest('.cards');
+  // A line more where an attribute shows.
+  const words = cards.querySelector('.own-line') ? 100 : 80;
+  cards.style.setProperty('--tile-height', `${Math.round(width * 1.4142) + words}px`);
   if (width * devicePixelRatio > 240) tileWidth = 480;
   for (const box of boxes) {
     if (!box.dataset.width) showFirstPage(box, box.doc, tileWidth);
@@ -116,6 +120,9 @@ export function entry(d, tile = false, inMonth = false) {
     people.length > 0 && h('span', { class: ['who', people.length > 1 && 'several'] }, people.flatMap((p, i) => [i ? ', ' : null, h('bdi', null, p.name)])),
     M.ctx.me().collections.length > 1 && d.collection.name !== 'Household' && named(d.collection.name, 'coll'),
   ].filter(Boolean);
+  // The one attribute marked to show here. An account shows its ID alone: the sender is beside it.
+  const ownText = !busy && d.own ? (d.own.account ? d.own.account.id : valueText(d.own)) : '';
+  const own = ownText ? [named(ownText, 'own')] : [];
   const ready = !busy && d.status !== 'needs';
   const date = () => (d.date ? (inMonth ? fmtDate(d.date).slice(0, -5) : fmtDate(d.date)) : 'No date');
   let side;
@@ -128,14 +135,16 @@ export function entry(d, tile = false, inMonth = false) {
   }
   side = !(tile && ready) && h('span', { class: ['side', ready && 'plain'] }, side);
   const lead = ready && h('span', { class: 'day' }, date());
-  const meta = metaLine((tile ? (ready ? [lead, from] : []) : [lead, from, ...who]).filter(Boolean), tile);
+  const meta = metaLine((tile ? (ready ? [lead, from] : []) : [lead, from, ...own, ...who]).filter(Boolean), tile);
+  const ownLine = tile && ready && own.length > 0 && h('span', { class: 'meta own-line', title: ownText }, own);
   const words = m && (tile ? fromMatch(m) : m);
   const match = m && h('p', { class: 'match' }, mark(words.text, words.ranges));
   const page = m && m.page > 1 && h('span', { class: 'match-page' }, `Page ${m.page}`);
   // The row is named by its title. What describes it is written out apart from what is drawn, which changes
   // with the window's width.
   const about = h('span', { class: 'vh' }, [
-    ...[from, ...who].filter(Boolean).map((x) => x.textContent),
+    // Built apart: a tile draws the attribute on a line of its own, which takes the element with it.
+    ...[from?.textContent, ownText, ...who.map((x) => x.textContent)].filter(Boolean),
     ready ? (d.date ? fmtDate(d.date) : 'No date') : busy ? stepLabel(d) : 'Needs a look',
     ready && d.type?.name,
     m && m.text,
@@ -157,7 +166,7 @@ export function entry(d, tile = false, inMonth = false) {
   h('span', { class: 'thumbwrap' }, box, canEdit && checkBox(picked, 'Select ' + title(d), () => pick(d.id))),
   h('span', { class: 'text' },
     h('span', { class: ['ttl', !d.title && 'untitled'], title: title(d) }, marked(title(d))),
-    meta, tile && side, match, page, about, said),
+    meta, ownLine, tile && side, match, page, about, said),
   !tile && side);
   return el;
 }

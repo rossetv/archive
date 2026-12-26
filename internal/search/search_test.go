@@ -342,3 +342,28 @@ func TestPerformanceOn5kDocuments(t *testing.T) {
 		t.Fatalf("too slow: keyword %v meaning %v", kw, mean)
 	}
 }
+
+func TestANameTypedOverAnAccountIsFoundByButIsNoPage(t *testing.T) {
+	d := open(t)
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "Clinic letter", "nothing here")
+		if err := search.IndexDetails(ctx, tx, 1, search.Meta{Title: "Clinic letter", Typed: []string{"Private clinic"}}); err != nil {
+			t.Fatal(err)
+		}
+		// The pages are read again after the details are written.
+		if err := search.IndexPages(ctx, tx, 1, []search.PageText{{Page: 1, Text: "nothing here"}}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	everything := authz.Principal{UserID: 1, Perms: authz.View, AllCollections: true}
+	if n, err := search.Count(ctx, d.R, everything, query.Filter{Q: "private"}); err != nil || n != 1 {
+		t.Errorf("found by the typed name %d times, %v", n, err)
+	}
+	hits, err := find(ctx, d.R, everything, query.Filter{Q: "clinic"}, 10, 0)
+	if err != nil || len(hits) != 1 || hits[0].Page != 0 || hits[0].Text == "" {
+		t.Errorf("hits = %+v, %v, want the line of the title", hits, err)
+	}
+	if pages, err := search.MatchingPages(ctx, d.R, 1, "private"); err != nil || len(pages) != 0 {
+		t.Errorf("pages = %v, %v", pages, err)
+	}
+}

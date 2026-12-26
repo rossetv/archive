@@ -299,14 +299,33 @@ func mayBreak(text string) bool {
 	return strings.ContainsAny(text, "\x02\u00ad") || slices.ContainsFunc([]string{"-\n", "-\r", "‐\n", "‐\r"}, func(s string) bool { return strings.Contains(text, s) })
 }
 
+// ownNames leaves out of fts_extra the names typed over accounts, for a
+// document on an account that is also on one out of p's reach: the name may
+// have been given for what p may not see. It follows "fts_extra MATCH ?".
+func ownNames(p authz.Principal) (cond string, args []any) {
+	if p.AllCollections {
+		return "", nil
+	}
+	live, la := authz.Visible(p, "h", authz.Live)
+	trash, ta := authz.Visible(p, "h", authz.InTrash)
+	// The hidden accounts are found first: joining an account's documents to
+	// each other costs the square of their number.
+	return fmt.Sprintf(` AND NOT (rowid %% %[1]d = %[2]d AND rowid / %[1]d IN (
+		SELECT document_id FROM document_values WHERE value_id IN (
+			SELECT o.value_id FROM attribute_values v
+			JOIN document_values o ON o.value_id = v.id JOIN documents h ON h.id = o.document_id
+			WHERE v.own_name <> '' AND NOT (%[3]s OR %[4]s))))`, pageStride, ownRow, live, trash), append(la, ta...)
+}
+
 // MatchClause is the filter clause "the document matches q", for the library
 // list and facet counts to share with search. Each word may be on any page or
 // in the details. ok is false when q has no words.
-func MatchClause(q string) (c query.Clause, ok bool) {
+func MatchClause(p authz.Principal, q string) (c query.Clause, ok bool) {
+	cond, scope := ownNames(p)
 	holds := func(term string) string {
-		c.Args = append(c.Args, term, term)
+		c.Args = append(append(c.Args, term, term), scope...)
 		return fmt.Sprintf(`d.id IN (SELECT rowid / %[1]d FROM fts WHERE fts MATCH ?
-			UNION ALL SELECT rowid / %[1]d FROM fts_extra WHERE fts_extra MATCH ?)`, pageStride)
+			UNION ALL SELECT rowid / %[1]d FROM fts_extra WHERE fts_extra MATCH ?%[2]s)`, pageStride, cond)
 	}
 	var all []string
 	for _, a := range parse(q) {
@@ -329,24 +348,26 @@ func MatchClause(q string) (c query.Clause, ok bool) {
 // whole than in parts, a word as typed more than split in two, and of equal
 // matches the newest comes first.
 func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int64, error) {
-	c, ok := MatchClause(f.Q)
+	c, ok := MatchClause(p, f.Q)
 	if !ok {
 		return nil, nil
 	}
 	where, args := query.Where(p, f, "d", query.FacetNone, c)
 	expr := anyTerm(f.Q)
-	all := []any{expr, expr}
+	cond, scope := ownNames(p)
+	twice := func(term string) []any { return append([]any{term, term}, scope...) }
+	all := twice(expr)
 	whole, first := "", ""
 	if n := joinedNumbers(f.Q); n != "" {
 		whole = fmt.Sprintf(`, w AS MATERIALIZED (SELECT rowid / %[1]d AS did FROM fts WHERE fts MATCH ?
-			UNION SELECT rowid / %[1]d FROM fts_extra WHERE fts_extra MATCH ?)`, pageStride)
+			UNION SELECT rowid / %[1]d FROM fts_extra WHERE fts_extra MATCH ?%[2]s)`, pageStride, cond)
 		first = "d.id IN (SELECT did FROM w) DESC,"
-		all = append(all, n, n)
+		all = append(all, twice(n)...)
 	}
 	holding := func(name, terms string) {
 		whole += fmt.Sprintf(`, %s AS MATERIALIZED (SELECT rowid / %[2]d AS did FROM fts WHERE fts MATCH ?
-			UNION SELECT rowid / %[2]d FROM fts_extra WHERE fts_extra MATCH ?)`, name, pageStride)
-		all = append(all, terms, terms)
+			UNION SELECT rowid / %[2]d FROM fts_extra WHERE fts_extra MATCH ?%[3]s)`, name, pageStride, cond)
+		all = append(all, twice(terms)...)
 	}
 	n := 0
 	for _, a := range parse(f.Q) {
@@ -365,7 +386,7 @@ func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int
 		SELECT d.id
 		FROM g CROSS JOIN documents d ON d.id = g.did
 		WHERE %s
-		ORDER BY COALESCE(d.doc_date = ?, 0) DESC, %s g.score, d.doc_date DESC, d.id DESC`, matches, pageStride, whole, where, first),
+		ORDER BY COALESCE(d.doc_date = ?, 0) DESC, %s g.score, d.doc_date DESC, d.id DESC`, matches+cond, pageStride, whole, where, first),
 		append(append(all, args...), typedDate(f.Q))...)
 	if err != nil {
 		return nil, fmt.Errorf("search: rank: %w", err)
@@ -398,8 +419,9 @@ func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	rows, err := r.QueryContext(ctx, fmt.Sprintf(`SELECT rid, score FROM (%s) WHERE rid / %d IN (%s)`,
-		matches, pageStride, marks(len(ids))), args...)
+	// The row of typed names is no page and has nothing to show.
+	rows, err := r.QueryContext(ctx, fmt.Sprintf(`SELECT rid, score FROM (%s) WHERE rid / %d IN (%s) AND rid %% %d <> %d`,
+		matches, pageStride, marks(len(ids)), pageStride, ownRow), args...)
 	if err != nil {
 		return nil, fmt.Errorf("search: best row: %w", err)
 	}
@@ -550,7 +572,7 @@ func marks(n int) string {
 
 // Count is how many documents p may see match f (including f.Q).
 func Count(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) (int, error) {
-	c, ok := MatchClause(f.Q)
+	c, ok := MatchClause(p, f.Q)
 	if !ok {
 		return 0, nil
 	}
@@ -600,7 +622,7 @@ func MatchingPages(ctx context.Context, r DBTX, docID int64, q string) ([]int, e
 	if expr == "" {
 		return pages, nil
 	}
-	first, last := docID*pageStride+1, (docID+1)*pageStride-1
+	first, last := docID*pageStride+1, docID*pageStride+ownRow-1
 	rows, err := r.QueryContext(ctx, `SELECT rowid % ? FROM fts WHERE fts MATCH ? AND rowid BETWEEN ? AND ?
 		UNION SELECT rowid % ? FROM fts_extra WHERE fts_extra MATCH ? AND rowid BETWEEN ? AND ?
 		ORDER BY 1`, pageStride, expr, first, last, pageStride, expr, first, last)

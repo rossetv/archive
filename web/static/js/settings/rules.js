@@ -13,11 +13,22 @@ const NAMED = /^([^.!?:\n]{1,40}):\s+(.+)$/s;
 // The words a save made new, for the page drawn after it.
 let fresh = [];
 
+// The rule of each attribute that is on, to read here and change on the attribute's page.
+function ofAttributes(list) {
+  if (!list.length) return '';
+  const group = sgroup('Attributes', 'Each is kept with its attribute.', list.map((a) => h('div', { class: 'rule', 'data-row': a.key },
+    h('div', { class: 'body' }, h('b', null, a.name), h('div', { class: 's' }, a.rule)),
+    h('a', { class: 'btn small', href: `#/settings/attributes/${a.key}`, 'aria-label': `Edit ${a.name}` }, 'Edit'))));
+  group.classList.add('attr-rules');
+  return group;
+}
+
 export async function rules(c, ctx) {
   const y = keptPlace();
   const saved = y === null ? [] : fresh;
   fresh = [];
-  const [r] = await Promise.all([api.get('/api/rules'), loadStyles('settings/rules')]);
+  const [r, { attributes }] = await Promise.all([api.get('/api/rules'), api.get('/api/attributes'), loadStyles('settings/rules')]);
+  const attributeRules = ofAttributes(attributes.filter((a) => a.on));
   const list = r.rules.map((x) => ({ ...x }));
   const was = new Map(r.rules.map((x) => [x.id, x.text]));
   let open = null;
@@ -168,7 +179,8 @@ export async function rules(c, ctx) {
     group.classList.add('rules-list');
     c.replaceChildren(head('Classification rules', 'What the AI is told when it files a document. When you save a rule, the AI also checks that it can work.'),
       group,
-      h('p', { class: 'hint after' }, 'To apply changed rules to older documents, select them in the Library and choose Read again → File again with AI.'));
+      attributeRules,
+      h('p', { class: 'hint after' },'To apply changed rules to older documents, select them in the Library and choose Read again → File again with AI.'));
     fitAll();
     if (list.length) reorder(group.querySelector('.card'), { onMove: (from, to) => { shift(from, to); mark(); } });
   };

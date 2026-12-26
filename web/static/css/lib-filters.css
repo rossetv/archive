@@ -25,3 +25,24 @@
   .facet-item, .years button { height: var(--size-touch); }
 }
 .active-chips .chip { max-width: 100%; min-width: 0; }
+
+/* What the household added: a line each until opened. */
+.own-slot { display: contents; }
+.own-slot > .facet:not([hidden]) ~ .facet:not([hidden]) { margin-top: calc(var(--space-12) * -1); }
+.own h3 { padding: 0; }
+.own .own-h { display: flex; align-items: center; justify-content: space-between; flex: 1; min-width: 0; min-height: var(--size-control-small); padding: 0 var(--space-12); border-radius: var(--radius-field); font-size: var(--font-size-caption); font-weight: var(--font-weight-medium); color: var(--colour-text-tertiary); text-align: left; }
+.own h3 button:not(.own-h) { padding-right: var(--space-12); }
+.own .own-h:hover { background-color: var(--colour-fill-hover); color: var(--colour-text-primary); }
+.own .own-h > .i { transition: rotate var(--duration-standard) var(--easing-spring); }
+.own .own-h[aria-expanded='true'] > .i { rotate: 180deg; }
+.own:has(.own-h[aria-expanded='false']) > .own-body { display: none; }
+.own .own-body > .range { padding-top: var(--space-4); }
+.facet-item .lbl:has(.id) { display: flex; }
+.facet-item .lbl .of { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
+.facet-item .lbl .id { flex: none; white-space: pre; font-variant-numeric: tabular-nums; }
+.facet-group.own .own-h { min-height: var(--size-touch); margin: calc(var(--space-8) * -1) 0; padding: 0; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); }
+.facet-group.own h3 button:not(.own-h) { padding: 0; font-size: var(--font-size-footnote); font-weight: var(--font-weight-regular); }
+.facet-group.own .own-body:has(> .row-flex) { padding-top: var(--space-4); }
+.facet-group.own .own-h:hover { background: none; }
+.facet-group.own .range { grid-template-columns: 1fr 1fr; }
+@media (prefers-reduced-motion: reduce) { .own .own-h > .i { transition: none; } }

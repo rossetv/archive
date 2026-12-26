@@ -189,7 +189,7 @@ func TestTheConsentPageSaysWhatClaudeCanDoForThisPerson(t *testing.T) {
 		edit   = "Edit and tag your documents"
 		trash  = "Move documents to the Trash"
 		back   = "Restore documents from the Trash"
-		lists  = "Add, rename, merge and delete senders, types, tags and people"
+		lists  = "Add, change, merge and delete attributes and what is in them"
 	)
 	for name, tc := range map[string]struct {
 		perms     authz.Perm
@@ -231,6 +231,14 @@ func TestTheConsentPageSaysWhatClaudeCanDoForThisPerson(t *testing.T) {
 			}
 			if !strings.Contains(cannot, tc.cannot) || strings.Contains(cannot, tc.notCannot) {
 				t.Errorf("cannot = %s", cannot)
+			}
+			// Who may change attributes is not told that no setting can be changed.
+			settings := "Change settings, users or sign-in"
+			if slices.Contains(tc.can, lists) {
+				settings = "Change other settings, users or sign-in"
+			}
+			if !strings.Contains(cannot, settings) {
+				t.Errorf("cannot lacks %q: %s", settings, cannot)
 			}
 		})
 	}

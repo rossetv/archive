@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/cleantext"
@@ -29,6 +31,8 @@ const (
 type nameRef struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+	// Set on an account: its ID as read on the document.
+	Printed string `json:"printed,omitempty"`
 	// Set on the old value of a collection entry when the document was still waiting for the rules.
 	Waiting bool `json:"waiting,omitempty"`
 	// What the value was renamed or merged into since. Only undo reads it.
@@ -81,16 +85,14 @@ type ListField struct {
 	Field, Table, Join, Column string
 	Bit                        classify.Field
 	One, Many                  string // what history calls its values; One is empty where they are names
+	added                      int64  // the attribute, for one that keeps its values with the added ones
 }
 
-// ListFields are the list fields by history field.
+// ListFields are the list fields of the ready-made attributes, by history field.
 var ListFields = map[string]ListField{
-	"tags":   {"tags", "tags", "document_tags", "tag_id", classify.FieldTags, "tag", "tags"},
-	"person": {"person", "people", "document_people", "person_id", classify.FieldPerson, "", "people"},
+	"tags":   {"tags", "tags", "document_tags", "tag_id", classify.FieldTags, "tag", "tags", 0},
+	"person": {"person", "people", "document_people", "person_id", classify.FieldPerson, "", "people", 0},
 }
-
-// specsByTable maps a taxonomy table to the documents column that holds it.
-var specsByTable = map[string]string{"senders": "sender_id", "types": "type_id"}
 
 // docState is a document as the editor reads it inside the transaction.
 type docState struct {
@@ -118,6 +120,8 @@ type editor struct {
 	bulk  bool // one change applied to many documents
 	// recorded is set once an undo wrote an entry of its own.
 	recorded bool
+	set      attributes.Set // loaded by attrs on first use
+	heard    map[int64]bool // filled by hears
 }
 
 func (s *Store) newEditor(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) *editor {
@@ -164,25 +168,10 @@ func (e *editor) load(id int64, which authz.Which) (*docState, error) {
 	return d, nil
 }
 
-// usageOf is a SELECT of the documents that use one value of table, or "" for a
-// table whose values are not listed by use.
-func usageOf(table string) string {
-	for _, l := range ListFields {
-		if l.Table == table {
-			return "SELECT j.document_id AS did FROM " + l.Join + " j WHERE j." + l.Column + " = ?" //nolint:gosec // names come from a fixed map
-		}
-	}
-	if col := specsByTable[table]; col != "" {
-		return "SELECT d.id AS did FROM documents d WHERE d." + col + " = ?" //nolint:gosec // columns come from a fixed map
-	}
-	return ""
-}
-
-// pickable reports whether the value id of table is the caller's to choose: any
-// for one who views every collection, else one on a document they can see.
-func (e *editor) pickable(table string, id int64) (bool, error) {
-	usage := usageOf(table)
-	if usage == "" || e.p.AllCollections && e.p.Has(authz.View) {
+// pickable reports whether the value id of a is the caller's to choose: any for
+// one who views every collection, else one on a document they can see.
+func (e *editor) pickable(a attributes.Attribute, id int64) (bool, error) {
+	if e.p.AllCollections && e.p.Has(authz.View) {
 		return true, nil
 	}
 	seen, args := authz.Visible(e.p, "v", authz.Live)
@@ -191,63 +180,76 @@ func (e *editor) pickable(table string, id int64) (bool, error) {
 		seen, args = "("+seen+" OR "+trash+")", append(args, ta...)
 	}
 	var ok bool
-	err := e.tx.QueryRowContext(e.ctx, //nolint:gosec // usage and scope come from fixed text
-		"SELECT EXISTS (SELECT 1 FROM ("+usage+") u JOIN documents v ON v.id = u.did WHERE "+seen+")",
+	err := e.tx.QueryRowContext(e.ctx, //nolint:gosec // the links and the scope come from fixed text
+		"SELECT EXISTS (SELECT 1 FROM "+a.Source().Links+" u JOIN documents v ON v.id = u.document_id WHERE u.value_id = ? AND "+seen+")",
 		append([]any{id}, args...)...).Scan(&ok)
 	return ok, err
 }
 
-// resolve finds the value r names in table. A value passed by id must exist
-// and be pickable (see pickable), else it is refused like a missing one. A value
-// passed by name is reused when it exists and created when not.
-func (e *editor) resolve(table string, r api.SetRef) (nameRef, error) {
-	if r.ID != 0 {
-		out := nameRef{ID: r.ID}
-		err := e.tx.QueryRowContext(e.ctx, "SELECT name FROM "+table+" WHERE id = ?", r.ID).Scan(&out.Name) //nolint:gosec // tables come from a fixed map
-		if errors.Is(err, sql.ErrNoRows) {
-			return nameRef{}, invalid("unknown value")
-		}
-		if err != nil {
-			return nameRef{}, err
-		}
-		ok, err := e.pickable(table, r.ID)
-		if err != nil {
-			return nameRef{}, err
-		}
-		if !ok {
-			return nameRef{}, invalid("unknown value")
-		}
-		return out, nil
+// resolve finds the value r names in a. A value passed by id must exist and be
+// pickable (see pickable), else it is refused like a missing one. A value passed
+// by name is reused when it exists and created when not.
+func (e *editor) resolve(a attributes.Attribute, r api.SetRef) (nameRef, error) {
+	if r.ID == 0 {
+		return e.upsert(a, r.Name)
 	}
-	return e.upsert(table, r.Name)
+	out, err := e.refFor(a.Source().Values, sql.NullInt64{Int64: r.ID, Valid: true})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nameRef{}, invalid("unknown value")
+	}
+	if err != nil {
+		return nameRef{}, err
+	}
+	ok, err := e.pickable(a, r.ID)
+	if err != nil {
+		return nameRef{}, err
+	}
+	if !ok {
+		return nameRef{}, invalid("unknown value")
+	}
+	return out, nil
 }
 
-func (e *editor) upsert(table, name string) (nameRef, error) {
+// goesBy is attributes.Find for a person: another name leads only to a value
+// they may pick, else typing it would tell them that value's name.
+func (e *editor) goesBy(a attributes.Attribute, name string) (int64, error) {
+	id, err := db.Named(e.ctx, e.tx, a.Source().Values, name, 0)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return id, err
+	}
+	if id, err = attributes.Find(e.ctx, e.tx, a, name); err != nil {
+		return 0, err
+	}
+	ok, err := e.pickable(a, id)
+	if err == nil && !ok {
+		err = sql.ErrNoRows
+	}
+	return id, err
+}
+
+// upsert finds the value that goes by the name, or by it as one of its other
+// names (see goesBy), and makes one when none does.
+func (e *editor) upsert(a attributes.Attribute, name string) (nameRef, error) {
 	name = strings.TrimSpace(name)
 	id, err := int64(0), sql.ErrNoRows
 	// As written first: a value stored before names were cleaned must still be found.
 	if utf8.RuneCountInString(name) <= maxNameRunes {
-		id, err = db.Named(e.ctx, e.tx, table, name, 0)
+		id, err = e.goesBy(a, name)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		var cut bool
 		if name, cut = cleantext.Cut(name, maxNameRunes); name == "" || cut {
 			return nameRef{}, invalid("bad name")
 		}
-		id, err = db.Named(e.ctx, e.tx, table, name, 0)
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		r, err := e.tx.ExecContext(e.ctx, "INSERT INTO "+table+" (name) VALUES (?)", name) //nolint:gosec // tables come from a fixed map
-		if err != nil {
-			return nameRef{}, err
+		if id, err = e.goesBy(a, name); errors.Is(err, sql.ErrNoRows) {
+			// Not attributes.Upsert, which would follow the other name goesBy passed over.
+			return e.sameOrNew(a, name)
 		}
-		id, err = r.LastInsertId()
-		return nameRef{ID: id, Name: name}, err
 	}
 	if err != nil {
 		return nameRef{}, err
 	}
-	return e.refFor(table, sql.NullInt64{Int64: id, Valid: true})
+	return e.refFor(a.Source().Values, sql.NullInt64{Int64: id, Valid: true})
 }
 
 // refFor returns the value with this id, or the zero ref for none.
@@ -293,8 +295,16 @@ func markOf(field string) classify.Field {
 	return specs[field].bit
 }
 
-// marked reports whether the saved mask has the field as set by a person.
+// marked reports whether the field is saved as set by a person.
 func (e *editor) marked(doc int64, field string) (yes bool, err error) {
+	a, ok, err := e.attr(field)
+	if err != nil {
+		return false, err
+	}
+	if ok && added(a) {
+		err = e.tx.QueryRowContext(e.ctx, "SELECT EXISTS (SELECT 1 FROM document_by_hand WHERE document_id = ? AND attribute_id = ?)", doc, a.ID).Scan(&yes)
+		return yes, err
+	}
 	err = e.tx.QueryRowContext(e.ctx, "SELECT set_by_person & ? <> 0 FROM documents WHERE id = ?", int64(markOf(field)), doc).Scan(&yes)
 	return yes, err
 }
@@ -355,14 +365,22 @@ func (e *editor) setColumn(d *docState, field string, val any) error {
 }
 
 func (e *editor) setList(d *docState, l ListField, list []nameRef) error {
-	if _, err := e.tx.ExecContext(e.ctx, "DELETE FROM "+l.Join+" WHERE document_id = ?", d.id); err != nil { //nolint:gosec // names come from a fixed map
+	remove, of := "DELETE FROM "+l.Join+" WHERE document_id = ?", []any{d.id}                       //nolint:gosec // names come from a fixed map
+	insert, with := "INSERT INTO "+l.Join+" (document_id, "+l.Column+") VALUES (?, ?)", []any{d.id} //nolint:gosec // names come from a fixed map
+	if l.added != 0 {
+		remove, of = "DELETE FROM document_values WHERE document_id = ? AND attribute_id = ?", []any{d.id, l.added}
+		insert = "INSERT INTO document_values (document_id, attribute_id, value_id, one) VALUES (?, ?, ?, 0)"
+		with = []any{d.id, l.added}
+	}
+	if _, err := e.tx.ExecContext(e.ctx, remove, of...); err != nil {
 		return err
 	}
 	for _, v := range list {
-		if _, err := e.tx.ExecContext(e.ctx, "INSERT INTO "+l.Join+" (document_id, "+l.Column+") VALUES (?, ?)", d.id, v.ID); err != nil { //nolint:gosec // names come from a fixed map
+		if _, err := e.tx.ExecContext(e.ctx, insert, append(with, v.ID)...); err != nil {
 			return err
 		}
 	}
+	// An added attribute has no bit: its caller marks it, once its entry is written.
 	d.bits |= l.Bit
 	return nil
 }
@@ -372,22 +390,31 @@ func (e *editor) finish(d *docState) error {
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET set_by_person = ?, updated_at = ? WHERE id = ?", int64(d.bits), e.now, d.id); err != nil {
 		return err
 	}
-	return reindex(e.ctx, e.tx, d.id)
+	set, err := e.attrs()
+	if err != nil {
+		return err
+	}
+	return reindex(e.ctx, e.tx, set, d.id)
 }
 
 // Reindex rewrites the search row of each document from its current fields,
 // inside the caller's transaction. Documents that no longer exist are skipped.
 func Reindex(ctx context.Context, tx *sql.Tx, ids []int64) error {
+	set, err := attributes.Load(ctx, tx)
+	if err != nil {
+		return err
+	}
 	for _, id := range ids {
-		if err := reindex(ctx, tx, id); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if err := reindex(ctx, tx, set, id); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 	}
 	return nil
 }
 
-// reindex rewrites the search row that holds a document's fields.
-func reindex(ctx context.Context, tx *sql.Tx, id int64) error {
+// reindex rewrites the search row that holds a document's fields, leaving out
+// those of attributes that are off or deleted.
+func reindex(ctx context.Context, tx *sql.Tx, set attributes.Set, id int64) error {
 	var m search.Meta
 	if err := tx.QueryRowContext(ctx, `SELECT d.title, d.note, COALESCE(s.name, ''), COALESCE(t.name, ''), COALESCE(d.doc_date, '')
 		FROM documents d LEFT JOIN senders s ON s.id = d.sender_id LEFT JOIN types t ON t.id = d.type_id
@@ -395,7 +422,15 @@ func reindex(ctx context.Context, tx *sql.Tx, id int64) error {
 		Scan(&m.Title, &m.Notes, &m.Sender, &m.Type, &m.Date); err != nil {
 		return err
 	}
+	for key, text := range map[string]*string{"sender": &m.Sender, "type": &m.Type, "note": &m.Notes} {
+		if !set.On(key) {
+			*text = ""
+		}
+	}
 	for field, into := range map[string]*[]string{"tags": &m.Tags, "person": &m.People} {
+		if !set.On(attributes.KeyOfHistoryField(field)) {
+			continue
+		}
 		list, err := readList(ctx, tx, ListFields[field], id)
 		if err != nil {
 			return err
@@ -404,6 +439,11 @@ func reindex(ctx context.Context, tx *sql.Tx, id int64) error {
 			*into = append(*into, v.Name)
 		}
 	}
+	others, typed, err := searchable(ctx, tx, set, id)
+	if err != nil {
+		return err
+	}
+	m.Others, m.Typed = others, typed
 	return search.IndexDetails(ctx, tx, id, m)
 }
 
@@ -432,6 +472,10 @@ func (s *Store) ReindexStale(ctx context.Context) error {
 			if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 				return err
 			}
+			set, err := attributes.Load(ctx, tx)
+			if err != nil {
+				return err
+			}
 			pages := 0
 			for i, id := range ids {
 				n, err := search.CountPages(ctx, tx, id)
@@ -441,7 +485,7 @@ func (s *Store) ReindexStale(ctx context.Context) error {
 				if pages += n; i > 0 && pages > stalePages {
 					break
 				}
-				if err := reindex(ctx, tx, id); err != nil {
+				if err := reindex(ctx, tx, set, id); err != nil {
 					return err
 				}
 				if err := search.RespellPages(ctx, tx, id); err != nil {
@@ -464,6 +508,9 @@ func (s *Store) ReindexStale(ctx context.Context) error {
 func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	d, err := e.load(id, authz.Live)
 	if err != nil {
+		return false, err
+	}
+	if err := e.usablePatch(r); err != nil {
 		return false, err
 	}
 	changed := false
@@ -528,9 +575,13 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			continue
 		}
 		table := specs[f.field].table
+		a, err := e.builtin(f.field)
+		if err != nil {
+			return false, err
+		}
 		var nv nameRef
 		if f.in.ID != 0 || strings.TrimSpace(f.in.Name) != "" {
-			if nv, err = e.resolve(table, *f.in); err != nil {
+			if nv, err = e.resolve(a, *f.in); err != nil {
 				return false, err
 			}
 		}
@@ -569,7 +620,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		return false, invalid("unknown collection")
 	}
 	if r.Collection != nil && (*r.Collection != d.collection || d.awaiting) {
-		nv, err := e.resolve("collections", api.SetRef{ID: *r.Collection})
+		nv, err := e.collection(*r.Collection)
 		if err != nil {
 			return false, err
 		}
@@ -607,13 +658,17 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			continue
 		}
 		l := ListFields[c.field]
+		a, err := e.builtin(c.field)
+		if err != nil {
+			return false, err
+		}
 		before, err := e.list(l, id)
 		if err != nil {
 			return false, err
 		}
 		after := slices.DeleteFunc(slices.Clone(before), func(v nameRef) bool { return c.whole || slices.Contains(c.remove, v.ID) })
 		for _, in := range c.add {
-			v, err := e.resolve(l.Table, in)
+			v, err := e.resolve(a, in)
 			if err != nil {
 				return false, err
 			}
@@ -635,6 +690,24 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			if err := e.log(id, l.Field, listJSON(before), listJSON(after)); err != nil {
 				return false, err
 			}
+		}
+	}
+	set, err := e.attrs()
+	if err != nil {
+		return false, err
+	}
+	for _, a := range set {
+		c, ok := r.Attributes[a.Key]
+		if !ok {
+			continue
+		}
+		did, holds, err := e.change(d, a, c, r.Confirm)
+		if err != nil {
+			return false, err
+		}
+		changed = changed || did
+		if did && holds {
+			corrected = append(corrected, a.Key)
 		}
 	}
 	if !changed {
@@ -762,8 +835,21 @@ func (e *editor) unchanged(id int64, seen api.Seen, answer bool) error {
 	if err != nil {
 		return err
 	}
+	if err := e.usableSeen(seen); err != nil {
+		return err
+	}
 	if answer && d.status != "needs_look" {
 		return ErrChanged
+	}
+	for _, key := range slices.Sorted(maps.Keys(seen.Attributes)) {
+		a, _ := e.set.ByKey(key)
+		shown, err := e.shownValues(id, a)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(shown, seen.Attributes[key]) {
+			return ErrChanged
+		}
 	}
 	now := map[*string]string{seen.Title: d.title, seen.Date: d.date.String}
 	for field, was := range map[string]*string{"sender": seen.Sender, "type": seen.Type} {
@@ -804,4 +890,22 @@ func (e *editor) unchanged(id int64, seen api.Seen, answer bool) error {
 		return ErrChanged
 	}
 	return nil
+}
+
+// usableSeen refuses values seen of an attribute that cannot be written.
+func (e *editor) usableSeen(seen api.Seen) error {
+	r := api.PatchRequest{Attributes: map[string]api.AttributeChange{}}
+	if seen.Sender != nil {
+		r.Sender = &api.SetRef{}
+	}
+	if seen.Type != nil {
+		r.Type = &api.SetRef{}
+	}
+	if seen.People != nil {
+		r.People = &[]api.SetRef{}
+	}
+	for key := range seen.Attributes {
+		r.Attributes[key] = api.AttributeChange{}
+	}
+	return e.usablePatch(r)
 }

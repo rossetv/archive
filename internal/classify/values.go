@@ -1,0 +1,424 @@
+package classify
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/rossetv/archive/internal/attributes"
+	"github.com/rossetv/archive/internal/cleantext"
+	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/idmatch"
+	"github.com/rossetv/archive/internal/money"
+)
+
+// Value is what the model gave for one attribute. Which parts are set follows
+// the attribute's kind.
+type Value struct {
+	Names []string // one name, or several
+	// IDs holds an ID as the document prints it, then any others it prints.
+	IDs      []string
+	Text     string // free text, or a date as YYYY-MM-DD
+	Amount   int64  // thousandths
+	Currency string // ISO 4217 code, empty when the document names none
+}
+
+// Account is one of the accounts a doubt about an ID attribute offers.
+type Account struct {
+	Value int64    `json:"value,omitempty"` // 0 for a new one
+	IDs   []string `json:"ids"`             // as the document prints them
+}
+
+// maxIDs bounds what one answer can put on an account.
+const maxIDs = 10
+
+// given is an attribute's property as the model wrote it.
+type given struct {
+	s        string
+	list     []string
+	ID       string   `json:"id"`
+	Others   []string `json:"others"`
+	Figure   string   `json:"figure"`
+	Currency string   `json:"currency"`
+}
+
+// readAdded checks that the answer has every property the form asked for, and
+// reads those of the attributes that answer has no field for.
+func (a *answer) readAdded(raw []byte, in Input) error {
+	var props map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &props); err != nil {
+		return err
+	}
+	_, required := makeForm(in.Attributes, in.Only)
+	for _, name := range required {
+		if v, ok := props[name]; !ok || string(v) == "null" {
+			return fmt.Errorf("no %s", name)
+		}
+	}
+	a.added = map[string]given{}
+	for _, x := range asked(in.Attributes, in.Only) {
+		if isFive(x) {
+			continue
+		}
+		var g given
+		var into any = &g.s
+		switch x.Kind {
+		case attributes.Several:
+			into = &g.list
+		case attributes.ID, attributes.Amount:
+			into = &g
+		}
+		if err := json.Unmarshal(props[property(x)], into); err != nil {
+			return fmt.Errorf("%s: %w", property(x), err)
+		}
+		a.added[x.Key] = g
+	}
+	return nil
+}
+
+func (a answer) given(x attributes.Attribute) given {
+	switch x.Builtin {
+	case "sender":
+		return given{s: a.Sender}
+	case "type":
+		return given{s: a.Type}
+	case "person":
+		return given{list: a.People}
+	case "tag":
+		return given{list: a.Tags}
+	case "note":
+		return given{s: a.Note}
+	}
+	return a.added[x.Key]
+}
+
+// reading judges an answer against the document it was read from.
+type reading struct {
+	offered map[string][]offer // by key
+	text    string
+}
+
+func newReading(in Input, list attributes.Set) reading {
+	r := reading{offered: map[string][]offer{}}
+	var pages []string
+	for _, p := range pickPages(in.Pages) {
+		pages = append(pages, pageText(p.Text))
+	}
+	r.text = strings.Join(pages, "\n")
+	if in.Attributes == nil {
+		t := in.Taxonomy
+		for key, names := range map[string][]Name{"sender": t.Senders, "type": t.Types, "person": t.People, "tag": t.Tags} {
+			r.offered[key] = mostUsed(names)
+		}
+		return r
+	}
+	lists := 0
+	for _, a := range list {
+		if a.Kind == attributes.One || a.Kind == attributes.Several {
+			lists++
+		}
+	}
+	for _, a := range list {
+		if a.Kind == attributes.One || a.Kind == attributes.Several {
+			r.offered[a.Key] = mostUsedWithin(in.Names[a.Key], min(maxNamesPerKind, maxNamesInAll/lists), min(maxCharsPerKind, maxCharsInAll/lists))
+		}
+	}
+	return r
+}
+
+// value judges what the model gave for a, and reports whether anything is left.
+func (r reading) value(a attributes.Attribute, g given) (Value, bool) {
+	var v Value
+	switch a.Kind {
+	case attributes.One:
+		if n := newName(g.s, r.offered[a.Key]); n != "" {
+			v.Names = []string{n}
+		}
+		return v, v.Names != nil
+	case attributes.Several:
+		most := MaxPeople
+		if a.Builtin == "tag" {
+			most = maxTags
+		}
+		for _, n := range g.list {
+			n = newName(n, r.offered[a.Key])
+			if n != "" && len(v.Names) < most && !slices.ContainsFunc(v.Names, func(m string) bool { return db.SameName(m, n) }) {
+				v.Names = append(v.Names, n)
+			}
+		}
+		return v, v.Names != nil
+	case attributes.ID:
+		main := r.printedID(g.ID)
+		if main == "" {
+			return v, false
+		}
+		v.IDs = []string{main}
+		for _, o := range g.Others {
+			o = r.printedID(o)
+			if o != "" && len(v.IDs) < maxIDs && !slices.ContainsFunc(v.IDs, func(m string) bool { return idmatch.Norm(m) == idmatch.Norm(o) }) {
+				v.IDs = append(v.IDs, o)
+			}
+		}
+		return v, true
+	case attributes.Date:
+		d := strings.TrimSpace(g.s)
+		if !aDate(d) {
+			return v, false
+		}
+		v.Text = d
+		return v, true
+	case attributes.Amount:
+		n, code, err := money.Parse(g.Figure, g.Currency)
+		if err != nil || !r.printsFigure(n, code) {
+			return v, false
+		}
+		v.Amount, v.Currency = n, code
+		return v, true
+	}
+	v.Text = cleantext.Line(g.s, maxNoteRunes)
+	if a.Builtin == "number" && !idmatch.Printed(r.text, v.Text) {
+		return Value{}, false
+	}
+	return v, v.Text != ""
+}
+
+// other judges one of a doubt's alternatives, returning "" for one to drop.
+func (r reading) other(a attributes.Attribute, s, currency string) string {
+	g := given{s: s, ID: s}
+	switch a.Kind {
+	case attributes.Several:
+		g.list = []string{s}
+	case attributes.Amount:
+		// The alternative may leave the currency to the answer's.
+		if _, code, err := money.Parse(s, ""); err != nil || code == "" {
+			g.Currency = currency
+		}
+		g.Figure = s
+	}
+	v, ok := r.value(a, g)
+	if !ok {
+		return ""
+	}
+	return v.word()
+}
+
+// word is a value written as a doubt holds it; several names have none.
+func (v Value) word() string {
+	switch {
+	case len(v.IDs) > 0:
+		return v.IDs[0]
+	case len(v.Names) == 1:
+		return v.Names[0]
+	case v.Text != "":
+		return v.Text
+	case len(v.Names) == 0:
+		return money.Format(v.Amount, v.Currency)
+	}
+	return ""
+}
+
+// printedID is id as the document prints it, or "" where it does not.
+func (r reading) printedID(id string) string {
+	id, cut := cleantext.Cut(id, maxNewNameRunes)
+	if cut || !idmatch.Printed(r.text, id) {
+		return ""
+	}
+	if found := idmatch.Find(r.text, []string{id}); len(found) > 0 {
+		return found[0]
+	}
+	return id
+}
+
+// aDate takes a wider window than a document's own date: what falls due or
+// runs out may be years ahead.
+func aDate(s string) bool {
+	t, err := time.Parse("2006-01-02", s)
+	return err == nil && t.Year() >= 1900 && t.Year() <= 2199
+}
+
+var (
+	figures = regexp.MustCompile(`[0-9]+(?:[.,][0-9]+)*`)
+	// Thousands parted by spaces.
+	spacedFigures = regexp.MustCompile(`[0-9]{1,3}(?: [0-9]{3})+(?:[.,][0-9]{1,3})?`)
+	// Thousands parted by apostrophes, as in Switzerland.
+	apostrophe = regexp.MustCompile(`([0-9])['’]([0-9]{3})`)
+	spaces     = strings.NewReplacer("\u00a0", " ", "\u202f", " ", "\u2009", " ")
+)
+
+// printsFigure reports whether the text prints the figure, however it is written.
+func (r reading) printsFigure(thousandths int64, code string) bool {
+	if thousandths < 0 {
+		thousandths = -thousandths
+	}
+	text := spaces.Replace(r.text)
+	for range 3 { // one group of thousands at a time
+		text = apostrophe.ReplaceAllString(text, "$1$2")
+	}
+	found := figures.FindAllString(text, -1)
+	for _, s := range spacedFigures.FindAllString(text, -1) {
+		// A count before the figure reads as its thousands, so try without it too.
+		for {
+			found = append(found, s)
+			_, rest, ok := strings.Cut(s, " ")
+			if !ok {
+				break
+			}
+			s = rest
+		}
+	}
+	return slices.ContainsFunc(found, func(s string) bool {
+		n, _, err := money.Parse(s, code)
+		return err == nil && n == thousandths
+	})
+}
+
+// Settle is told which attributes apply in the collection chosen. It drops what
+// does not apply, a doubt too slight to count, and what the model doubted of an
+// attribute that is not to be asked about, and reports whether a person has to
+// look.
+func (r *Result) Settle(applies func(key string) bool) bool {
+	if r.asked == nil {
+		return r.NeedsLook
+	}
+	for _, a := range r.asked {
+		if !applies(a.Key) {
+			r.drop(a)
+		}
+	}
+	var kept []Doubt
+	for _, d := range r.Doubts {
+		// A doubt about the title, the date or the five a household always had
+		// counts only when the model calls its reading low, so a slight one
+		// neither asks nor empties.
+		a, ok := r.asked.ByKey(d.Field)
+		if !r.low && (d.Field == "title" || d.Field == "date" || ok && isFive(a)) {
+			continue
+		}
+		if ok {
+			if !applies(a.Key) {
+				continue
+			}
+			if !a.Ask {
+				r.leaveEmpty(a, d)
+				continue
+			}
+		}
+		kept = append(kept, d)
+	}
+	r.Doubts = kept
+	r.NeedsLook = len(kept) > 0 || r.unsure
+	return r.NeedsLook
+}
+
+// leaveEmpty takes away what d doubts of a. Of several names that is only
+// those d gives: the rest the model was sure of.
+func (r *Result) leaveEmpty(a attributes.Attribute, d Doubt) {
+	if a.Kind != attributes.Several {
+		r.drop(a)
+		return
+	}
+	doubted := func(name string) bool {
+		same := func(s string) bool { return db.SameName(db.Straight(s), db.Straight(name)) }
+		return same(d.Value) || slices.ContainsFunc(d.Others, func(o Alternative) bool { return same(o.Value) })
+	}
+	var left []string
+	switch a.Builtin {
+	case "person":
+		r.People = slices.DeleteFunc(r.People, doubted)
+		left = r.People
+	case "tag":
+		r.Tags = slices.DeleteFunc(r.Tags, doubted)
+		left = r.Tags
+	default:
+		if v, ok := r.Values[a.Key]; ok {
+			v.Names = slices.DeleteFunc(v.Names, doubted)
+			r.Values[a.Key], left = v, v.Names
+		}
+	}
+	if len(left) == 0 {
+		r.drop(a)
+	}
+}
+
+func (r *Result) drop(a attributes.Attribute) {
+	switch a.Builtin {
+	case "sender":
+		r.Sender, r.Fields = "", r.Fields&^FieldSender
+	case "type":
+		r.Type, r.Fields = "", r.Fields&^FieldType
+	case "person":
+		r.People, r.Fields = nil, r.Fields&^FieldPerson
+	case "tag":
+		r.Tags, r.Fields = nil, r.Fields&^FieldTags
+	case "note":
+		r.Note, r.Fields = "", r.Fields&^FieldNote
+	default:
+		delete(r.Values, a.Key)
+	}
+}
+
+var fieldOf = map[string]Field{
+	"title": FieldTitle, "date": FieldDate, "sender": FieldSender, "type": FieldType,
+	"person": FieldPerson, "tag": FieldTags, "note": FieldNote,
+}
+
+// cleanDoubts keeps one doubt for each field that is still open, bounded like
+// the values themselves.
+func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) []Doubt {
+	open := map[string]bool{"title": true, "date": true}
+	for _, x := range list {
+		open[x.Key] = !slices.Contains(in.ByHand, x.Key)
+	}
+	// Without the household's attributes, tags and notes are never asked about.
+	if in.Attributes == nil {
+		delete(open, "tag")
+		delete(open, "note")
+	}
+	var out []Doubt
+	for _, d := range a.Doubts {
+		field := strings.ToLower(d.Field)
+		if !open[field] || in.SetByPerson&fieldOf[field] != 0 {
+			continue
+		}
+		open[field] = false
+		clipped := Doubt{Field: field, Why: sentence(d.Why), Printed: clean(d.Printed, maxNameRunes)}
+		x, isAttribute := list.ByKey(field)
+		g := a.given(x)
+		for _, o := range d.Others {
+			var v string
+			switch {
+			case field == "title":
+				v = cleantext.Line(o.Value, maxTitleRunes)
+			case field == "date":
+				if v = strings.TrimSpace(o.Value); !PlausibleDate(v, time.Now()) {
+					v = ""
+				}
+			case isAttribute:
+				v = r.other(x, o.Value, g.Currency)
+			}
+			if v == "" || len(clipped.Others) == maxAlternatives {
+				continue
+			}
+			clipped.Others = append(clipped.Others, Alternative{Value: v, Printed: clean(o.Printed, maxNameRunes)})
+		}
+		if isAttribute && in.Attributes != nil {
+			v, ok := r.value(x, g)
+			if ok {
+				clipped.Value = v.word()
+			} else if unprintedIsSilent(x) && len(clipped.Others) == 0 {
+				continue
+			}
+		}
+		out = append(out, clipped)
+	}
+	return out
+}
+
+// unprintedIsSilent reports whether x holds only what the document prints, so
+// that with nothing printed there is no question to put.
+func unprintedIsSilent(a attributes.Attribute) bool {
+	return a.Kind == attributes.ID || a.Kind == attributes.Amount || a.Builtin == "number"
+}

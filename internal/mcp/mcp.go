@@ -2,8 +2,9 @@
 // Every request must carry a bearer token; the principal it names, marked as
 // acting through Claude, is the only identity a tool ever uses, so each tool
 // sees exactly what that person may see. No tool empties the Trash or deletes
-// a document for good, and none touches settings, users, groups, collections,
-// rules or secrets.
+// a document for good, and none touches users, groups, collections, plain-language
+// rules or secrets. The only settings any changes are the attributes and their
+// rules, each after the person says yes.
 package mcp
 
 import (
@@ -16,6 +17,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/db"
@@ -59,11 +61,13 @@ type Deps struct {
 	DB       *db.DB
 	Store    *store.Store
 	Taxonomy *taxonomy.Service
-	Uploads  *uploadlink.Service
-	Health   *health.Registry
-	SecLog   *seclog.Log
-	Rerun    Rerunner
-	Meaning  MeaningFunc
+	// Attributes changes the attributes themselves.
+	Attributes *attrchange.Service
+	Uploads    *uploadlink.Service
+	Health     *health.Registry
+	SecLog     *seclog.Log
+	Rerun      Rerunner
+	Meaning    MeaningFunc
 	// Pages returns a page of a document p may see as a JPEG, and
 	// store.ErrNotFound for any other.
 	Pages     func(ctx context.Context, p authz.Principal, id int64, page int) ([]byte, error)

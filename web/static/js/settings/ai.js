@@ -5,7 +5,7 @@ import { date, plural, sgroup, head, status, select, dialog, submitter, confirmD
 const PROVIDERS = [['anthropic', 'Anthropic'], ['openai', 'OpenAI']];
 const STEPS = [
   ['read', 'Read scans', 'Turns photos and scanned PDFs into text.'],
-  ['classify', 'File documents', 'Writes the title, date, sender, type, tags, person and collection.'],
+  ['classify', 'File documents', 'Writes the title, date, collection and the attributes that are on.'],
   ['embed', 'Search by meaning', 'Finds “car insurance” even when the page says “motor policy”. Changing it prepares every document again in the background; searching for words keeps working.'],
 ];
 

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
 
@@ -24,7 +25,7 @@ type listUndoneOut struct {
 	OK            bool   `json:"ok"`
 	Kind          string `json:"kind"`
 	Name          string `json:"name"`
-	Restored      int    `json:"restored"`
+	Restored      *int   `json:"restored,omitempty"`
 	Skipped       int    `json:"skipped"`
 	OutOfReach    int    `json:"out_of_reach"`
 	AlreadyUndone bool   `json:"already_undone"`
@@ -72,6 +73,10 @@ func (t *tools) listBatches(ctx context.Context, batch string) ([]string, error)
 
 // undoLists takes back the list changes of one call, the last made first.
 func (t *tools) undoLists(ctx context.Context, in undoIn, batches []string) (any, error) {
+	// Before anything names a value of theirs.
+	if err := t.usableLists(ctx, batches); err != nil {
+		return nil, err
+	}
 	if err := t.listsCapped(ctx, len(batches)); err != nil {
 		return nil, err
 	}
@@ -104,6 +109,27 @@ func (t *tools) undoLists(ctx context.Context, in undoIn, batches []string) (any
 	return out, nil
 }
 
+// usableLists refuses the undo of changes to a list whose attribute is off or
+// deleted.
+func (t *tools) usableLists(ctx context.Context, batches []string) error {
+	set, err := t.attrs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, batch := range batches {
+		var kind string
+		if err := t.DB.R.QueryRowContext(ctx, "SELECT kind FROM value_changes WHERE batch = ? LIMIT 1", batch).Scan(&kind); err != nil {
+			return err
+		}
+		if a, ok := set.ByKey(kind); ok {
+			if err := usable(a); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 type listsUndoneOut struct {
 	Notice  string          `json:"notice"`
 	OK      bool            `json:"ok"`
@@ -132,7 +158,12 @@ func (t *tools) othersLists(ctx context.Context, batches []string) ([]string, er
 		if c.ViaClaude && c.UserID == t.p.UserID || c.Undone || c.Action == taxonomy.ActionUndo {
 			continue
 		}
-		out = append(out, fmt.Sprintf("a change %s made: %s (%s)", t.madeBy(c.UserID, c.ViaClaude, c.Who), changeWords(c), counted(c.Documents)))
+		words := fmt.Sprintf("a change %s made: %s", t.madeBy(c.UserID, c.ViaClaude, c.Who), changeWords(c))
+		// The count holds documents then in the Trash.
+		if attrchange.SeesTrash(t.p) {
+			words += " (" + counted(c.Documents) + ")"
+		}
+		out = append(out, words)
 	}
 	return out, nil
 }
@@ -155,8 +186,13 @@ func (t *tools) undoList(ctx context.Context, batch string) (out listUndoneOut, 
 	if !u.AlreadyUndone {
 		t.logValueChange(ctx, c.Kind, "undo", 0, map[string]any{"name": c.OldName})
 	}
-	return listUndoneOut{Notice: untrustedNotice, OK: true, Kind: c.Kind, Name: c.OldName,
-		Restored: u.Restored, Skipped: u.Skipped, OutOfReach: u.OutOfReach, AlreadyUndone: u.AlreadyUndone}, nil
+	out = listUndoneOut{Notice: untrustedNotice, OK: true, Kind: c.Kind, Name: c.OldName,
+		Skipped: u.Skipped, OutOfReach: u.OutOfReach, AlreadyUndone: u.AlreadyUndone}
+	// Without the Trash, none seen is not none restored, so it is left unsaid.
+	if u.Restored > 0 || attrchange.SeesTrash(t.p) {
+		out.Restored = &u.Restored
+	}
+	return out, nil
 }
 
 // laterFirst names the change to undo first, without names the person may not hear.
@@ -168,12 +204,19 @@ func laterFirst(c taxonomy.Change) string {
 }
 
 func changeWords(c taxonomy.Change) string {
-	what := fmt.Sprintf("the merge of %s into %s", shown(c.OldName), shown(c.NewName))
+	// Only an account is without a name here: one the person may not know.
+	named := func(name, otherwise string) string {
+		if name == "" {
+			return otherwise
+		}
+		return shown(name)
+	}
+	old := named(c.OldName, "an account")
 	switch c.Action {
 	case taxonomy.ActionRename:
-		what = fmt.Sprintf("the rename of %s to %s", shown(c.OldName), shown(c.NewName))
+		return fmt.Sprintf("the rename of %s to %s", old, named(c.NewName, "another name"))
 	case taxonomy.ActionDelete:
-		what = "the deleting of " + shown(c.OldName)
+		return "the deleting of " + old
 	}
-	return what
+	return fmt.Sprintf("the merge of %s into %s", old, named(c.NewName, "another"))
 }

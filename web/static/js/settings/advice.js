@@ -38,8 +38,66 @@ const flights = new Map();
 const justSaved = new Map();
 let ids = 0;
 
-// Told as a save succeeds, so that the page drawn next checks the rules whose words are new.
-export function noteSaved(list, before, after) {
+const listSource = (list) => ({
+  key: list,
+  load: () => api.get(`/api/rule-advice?list=${list}`),
+  check: (text) => api.post('/api/rule-advice/check', { list, text }, { timeout: CHECK_LIMIT }),
+  keep: (text) => api.post('/api/rule-advice/keep', { list, text }),
+});
+
+// An attribute's rule is judged with its name and kind, stored or not, so words() is read at each request.
+const attributeChecks = (words) => ({
+  check: (text) => api.post('/api/attributes/check', { ...words(), rule: text }, { timeout: CHECK_LIMIT }),
+  keep: (text) => api.post('/api/attributes/keep', { ...words(), rule: text }),
+});
+
+// The one rule of a stored attribute, as GET /api/attributes gives it, to hand to advice().
+export function attributeRule({ key, name, kind, rule, advice: held }) {
+  return {
+    key: `attribute:${key}`,
+    ...attributeChecks(() => ({ name, kind })),
+    // With no verdict held, only a rule just saved is checked unasked.
+    load: async () => ({ ready: true, advice: [{ verdict: '', ...held, text: rule }] }),
+  };
+}
+
+// The verdict on a rule that is not stored yet, drawn into el. words() gives {name, kind, rule} as they
+// stand, and use(rewrite) puts the suggestion where the rule is typed.
+export function draftAdvice(el, words, use) {
+  const typed = () => {
+    const { name, kind, rule } = words();
+    return { name: name.trim(), kind, rule: rule.trim() };
+  };
+  const about = () => JSON.stringify(typed());
+  const advised = advice({ key: 'attribute draft', ...attributeChecks(typed) });
+  let judged = '';
+  const line = advised.attach(el, '', (rewrite) => {
+    use(rewrite);
+    line.words(rewrite);
+    judged = about();
+    advised.accept(rewrite.trim(), judged);
+  });
+  return {
+    // Resolves to whether the attribute may be saved now.
+    check() {
+      const { rule } = typed();
+      line.words(rule);
+      judged = about();
+      return advised.judge(rule, judged);
+    },
+    // Called at each input: a verdict goes once the words it was given on have changed.
+    changed() {
+      if (judged && about() !== judged) {
+        judged = '';
+        advised.forget();
+      }
+    },
+  };
+}
+
+// Told as a save succeeds, so that the page drawn next checks the rules whose words are new. list is as advice() takes it.
+export function noteSaved(of, before, after) {
+  const list = of.key || of;
   const old = new Set(before.map((t) => t.trim()));
   const now = new Set(after.map((t) => t.trim()).filter(Boolean));
   const fresh = [...now].filter((t) => !old.has(t));
@@ -48,10 +106,10 @@ export function noteSaved(list, before, after) {
   justSaved.set(list, new Map([...waiting, ...fresh.map((t) => [t, { solo: fresh.length === 1 }])]));
 }
 
-async function post(list, text) {
+async function post(source, text) {
   for (let tries = 0; ; tries += 1) {
     try {
-      return { a: await api.post('/api/rule-advice/check', { list, text }, { timeout: CHECK_LIMIT }) };
+      return { a: await source.check(text) };
     } catch (e) {
       if (e.status !== 429 || tries === BUSY_TRIES) return { status: e.status };
       await new Promise((done) => { setTimeout(done, BUSY_WAIT); });
@@ -60,14 +118,16 @@ async function post(list, text) {
 }
 
 // A verdict may rest on the other rules, so a check running for the list as it was is not shared.
-function ask(key, list, text) {
-  if (!flights.has(key)) flights.set(key, post(list, text).finally(() => flights.delete(key)));
+function ask(key, source, text) {
+  if (!flights.has(key)) flights.set(key, post(source, text).finally(() => flights.delete(key)));
   return flights.get(key);
 }
 
-// One for each visit of a page. list is "filing" or "collection". The page calls attach for every
-// plain-language rule it draws, load once, and stop as it is left.
-export function advice(list) {
+// One for each visit of a page. of is "filing", "collection" or an attributeRule(). The page calls attach
+// for every plain-language rule it draws, load once, and stop as it is left.
+export function advice(of) {
+  const source = typeof of === 'string' ? listSource(of) : of;
+  const list = source.key;
   const entries = new Map();
   const slots = new Set();
   const queue = [];
@@ -113,7 +173,7 @@ export function advice(list) {
 
   const keep = async (text) => {
     try {
-      const a = await api.post('/api/rule-advice/keep', { list, text });
+      const a = await source.keep(text);
       Object.assign(entries.get(text), { a });
       open = null;
       say(KEPT);
@@ -199,7 +259,7 @@ export function advice(list) {
   };
 
   // The one name a rule has on both pages is its number. One edited away meanwhile has none.
-  const numberOf = (text) => [...slots].find((s) => s.text === text && s.el.isConnected)?.row.querySelector('.num').textContent;
+  const numberOf = (text) => [...slots].find((s) => s.text === text && s.el.isConnected)?.row.querySelector('.num')?.textContent;
   // Only what was saved or tried again is announced, not what a page checks as it opens.
   const tell = (text, words) => {
     if (!entries.get(text)?.wanted) return;
@@ -216,7 +276,7 @@ export function advice(list) {
     if (saved) saved.sent = true;
     paintAll();
     if (e.wanted) say(`Checking ${numberOf(text) ? `rule ${numberOf(text)}` : 'your rule'}…`);
-    const { a, status } = await ask(keyOf(text), list, text);
+    const { a, status } = await ask(keyOf(text), source, text);
     e.checking = false;
     if (a) {
       e.a = a;
@@ -247,7 +307,7 @@ export function advice(list) {
     unfold(text, e);
     paintAll();
     if (entries.get(text) !== e) return;
-    if (e.a.failed) { if (v !== 'works') tell(text, spoken(ready || down ? failure(e.a) : NO_AI)); }
+    if (e.a.failed) { if (v !== 'works' && !e.draft) tell(text, spoken(ready || down ? failure(e.a) : NO_AI)); }
     else if (TONE[v] && !e.a.kept) tell(text, `${LABEL[v]}. ${e.a.reason}`);
     else if (e.good) tell(text, GOOD);
   }
@@ -271,21 +331,55 @@ export function advice(list) {
     }
   };
 
+  const forget = () => {
+    entries.clear();
+    open = null;
+    stamp = '';
+    paintAll();
+  };
+
   return {
-    // row is a .rule with a .body, text the rule's words as they stand, and use(rewrite) takes the
-    // suggestion. words() follows an edit: advice shows only while the words are those it was given on.
+    forget,
+    // Judges words that are not stored yet. about tells them apart from any judged before. Resolves to
+    // whether they may be saved: not while a verdict waits for the person's choice, nor once forgotten.
+    async judge(text, about) {
+      const had = entries.get(text);
+      if (stamp === about && (had?.good || had?.a.kept)) return true;
+      forget();
+      stamp = about;
+      ready = true;
+      const e = { a: { verdict: '' }, wanted: true, solo: true, draft: true };
+      entries.set(text, e);
+      await run(text);
+      if (stamp !== about) return false;
+      if (TONE[e.a.verdict] && !e.a.kept) return false;
+      if (!e.good && !e.a.kept) {
+        entries.delete(text);
+        paintAll();
+      }
+      return true;
+    },
+    // Says that the words now standing are the suggestion that was taken, which is not checked again.
+    accept(text, about) {
+      stamp = about;
+      entries.set(text, { a: { verdict: 'works' }, good: true });
+      paintAll();
+    },
+    // row is a .rule with a .body, or any element to add the advice to; text is the rule's words as they
+    // stand, and use(rewrite) takes the suggestion. words() follows an edit: advice shows only while the
+    // words are those it was given on.
     attach(row, text, use) {
       const slot = { row, use, text: text.trim(), id: `advice-${ids += 1}`, el: h('div', { tabindex: '-1' }) };
       slots.add(slot);
       paint(slot);
-      row.querySelector('.body').append(slot.el);
+      (row.querySelector('.body') || row).append(slot.el);
       return { words(now) { slot.text = now.trim(); paint(slot); } };
     },
     async load() {
       const fresh = justSaved.get(list) || new Map();
       let body;
       // Without advice the rules work as they did: a refusal or a failure says nothing.
-      try { body = await api.get(`/api/rule-advice?list=${list}`); } catch { return; }
+      try { body = await source.load(); } catch { return; }
       if (stopped) return;
       ready = body.ready;
       down = body.not_working;

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/db"
@@ -152,7 +153,7 @@ func TestAFailedCheckOfTheWordsDoesNotBlockVouching(t *testing.T) {
 func TestAShippedRuleWorksWithoutAsking(t *testing.T) {
 	d := open(t)
 	// A library seeded before the People rule was reworded still holds this.
-	rules := append(classify.Defaults(), "People: The person is the individual the document is mainly about or issued to, such as the policy holder, "+
+	rules := append(append(classify.Defaults(), classify.AttributeRules()...), "People: The person is the individual the document is mainly about or issued to, such as the policy holder, "+
 		"the patient or the employee. Reuse an existing person when the name matches. Leave it empty for documents about a household or a company, or when no one is named.")
 	for i := range rules {
 		a, err := Check(context.Background(), d, nil, "m", Filing, rules, i)
@@ -405,7 +406,7 @@ func TestPruneKeepsCurrentRulesAndTheirSuggestions(t *testing.T) {
 
 func TestJudgeSendsTheRuleAndItsListAsContent(t *testing.T) {
 	p := &provider{answer: Judgement{Verdict: Works}}
-	if _, err := Judge(context.Background(), p.client(t), "m", Filing, []string{"first rule", "second rule"}, 1); err != nil {
+	if _, err := Judge(context.Background(), p.client(t), "m", attributes.Ready(), Filing, []string{"first rule", "second rule"}, 1); err != nil {
 		t.Fatal(err)
 	}
 	var req struct {
@@ -442,7 +443,7 @@ func TestJudgeOffersOnlyWhatASaveWouldTake(t *testing.T) {
 		"a rule that works needs no other": {Filing, Works, "Another", ""},
 	} {
 		p := &provider{answer: Judgement{Verdict: tc.verdict, Reason: "Why.", Rewrite: tc.rewrite, Note: "Note."}}
-		j, err := Judge(context.Background(), p.client(t), "m", tc.list, []string{"the rule"}, 0)
+		j, err := Judge(context.Background(), p.client(t), "m", nil, tc.list, []string{"the rule"}, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -455,7 +456,7 @@ func TestJudgeOffersOnlyWhatASaveWouldTake(t *testing.T) {
 func TestJudgeBoundsAndRefusesAnswers(t *testing.T) {
 	p := &provider{answer: Judgement{Verdict: Improve, Reason: "One\u202e\n" + strings.Repeat("word ", 200)}}
 	c := p.client(t)
-	j, err := Judge(context.Background(), c, "m", Filing, reminder, 0)
+	j, err := Judge(context.Background(), c, "m", nil, Filing, reminder, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +468,7 @@ func TestJudgeBoundsAndRefusesAnswers(t *testing.T) {
 		"no reason":          {Verdict: Broken, Reason: " \n "},
 	} {
 		p.answer = answer
-		if _, err := Judge(context.Background(), c, "m", Filing, reminder, 0); err == nil {
+		if _, err := Judge(context.Background(), c, "m", nil, Filing, reminder, 0); err == nil {
 			t.Errorf("%s was taken", name)
 		}
 	}
@@ -481,13 +482,18 @@ func TestAbilitiesFollowWhatFilingCanDo(t *testing.T) {
 		Taxonomy:   classify.Taxonomy{People: []classify.Name{{Name: "Alex Example", Uses: 1}}},
 		Candidates: []collections.Candidate{{RuleID: 1, Text: "bills"}},
 	})
+	all := attributes.Ready()
+	for i := range all {
+		all[i].Enabled = true
+	}
 	texts := []string{
-		system(Filing),
-		system(Collection),
-		instructions, rules, document, string(classify.Schema),
+		system(Filing, all),
+		system(Collection, all),
+		system(Attribute, all),
+		instructions, rules, document, string(classify.Schema), string(classify.Form(all)),
 	}
 	got := fmt.Sprintf("%d %x", Abilities, sha256.Sum256([]byte(strings.Join(texts, "\x00"))))
-	const pinned = "1 5a89d103da6d09b5226919eae3baae3dd67193e960071f23b5c612773ef3db11"
+	const pinned = "2 e8eb3ac9fbd3923352e74b0f76e9414d5b5091e63a3d776368771bdb0c6868aa"
 	if got != pinned {
 		t.Errorf("raise Abilities if what filing can do changed, then pin %q", got)
 	}

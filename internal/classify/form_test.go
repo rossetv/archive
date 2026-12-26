@@ -1,0 +1,590 @@
+package classify
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/attributes"
+)
+
+// household is the ready-made attributes, all on, and one the household added.
+func household() attributes.Set {
+	set := attributes.Ready()
+	for i := range set {
+		set[i].Enabled = true
+	}
+	return append(set, attributes.Attribute{Key: "a14", Name: `The "club"`, Kind: attributes.Several, Rule: "Which clubs.", Enabled: true, Everywhere: true})
+}
+
+func only(set attributes.Set, on ...string) attributes.Set {
+	out := slices.Clone(set)
+	for i := range out {
+		out[i].Enabled = slices.Contains(on, out[i].Key)
+	}
+	return out
+}
+
+func change(set attributes.Set, key string, f func(*attributes.Attribute)) attributes.Set {
+	out := slices.Clone(set)
+	f(&out[slices.IndexFunc(out, func(a attributes.Attribute) bool { return a.Key == key })])
+	return out
+}
+
+type formSchema struct {
+	Type       string                `json:"type"`
+	Required   []string              `json:"required"`
+	Properties map[string]formSchema `json:"properties"`
+	Items      *formSchema           `json:"items"`
+	// Description is the hint the model reads.
+	Description string   `json:"description"`
+	Additional  *bool    `json:"additionalProperties"`
+	Enum        []string `json:"enum"`
+}
+
+// strict checks what both providers ask of a form: every property required, no
+// other allowed and no union.
+func strict(t *testing.T, at string, s formSchema) {
+	t.Helper()
+	switch s.Type {
+	case "object":
+		var names []string
+		for name, p := range s.Properties {
+			names = append(names, name)
+			strict(t, at+"."+name, p)
+		}
+		slices.Sort(names)
+		required := slices.Sorted(slices.Values(s.Required))
+		if !slices.Equal(names, required) || s.Additional == nil || *s.Additional {
+			t.Errorf("%s: properties %v, required %v", at, names, required)
+		}
+	case "array":
+		strict(t, at+"[]", *s.Items)
+	case "string", "integer":
+	default:
+		t.Errorf("%s: type %q", at, s.Type)
+	}
+}
+
+func TestTheFormRequiresEveryPropertyAndNamesNoneByTheHouseholdsWords(t *testing.T) {
+	set := change(household(), "sender", func(a *attributes.Attribute) { a.Name = "Zebra crossing" })
+	var form formSchema
+	if err := json.Unmarshal(Form(set), &form); err != nil {
+		t.Fatal(err)
+	}
+	strict(t, "form", form)
+	for _, name := range []string{"sender", "type", "people", "tags", "note", "account", "amount", "a14"} {
+		if _, ok := form.Properties[name]; !ok {
+			t.Errorf("no property %q", name)
+		}
+	}
+	if len(form.Properties) != 2+12+4 {
+		t.Errorf("%d properties: %v", len(form.Properties), form.Required)
+	}
+	if got := form.Properties["doubts"].Items.Properties["field"].Enum; !slices.Contains(got, "person") || !slices.Contains(got, "a14") || got[0] != "title" {
+		t.Errorf("doubt fields %v", got)
+	}
+}
+
+// Providers fill properties in the order they come.
+func TestTheFormsPropertiesComeInTheOrderItRequiresThem(t *testing.T) {
+	var form struct {
+		Required   []string        `json:"required"`
+		Properties json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(Form(household()), &form); err != nil {
+		t.Fatal(err)
+	}
+	last := 0
+	for _, name := range form.Required {
+		at := strings.Index(string(form.Properties), `"`+name+`":{`)
+		if at < last {
+			t.Fatalf("%s is out of order: %s", name, form.Properties)
+		}
+		last = at
+	}
+}
+
+func TestBaseKeepsOnlyTheFiveThatAreOn(t *testing.T) {
+	set := change(household(), "tag", func(a *attributes.Attribute) { a.Enabled = false })
+	var form formSchema
+	if err := json.Unmarshal(Form(Base(set)), &form); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"title", "date", "sender", "type", "people", "note", "matched_collection_rules", "confidence", "reason", "doubts"}
+	if !slices.Equal(form.Required, want) {
+		t.Errorf("required %v", form.Required)
+	}
+	if !set.On("account") || FormHash(set) == FormHash(Base(set)) || FormHash(set) != FormHash(slices.Clone(set)) {
+		t.Error("Base changed the set it was given, or the hashes do not tell the forms apart")
+	}
+	// With nothing left on, the form must not fall back to today's five.
+	if strings.Contains(string(Form(Base(only(set, "account")))), `"sender"`) {
+		t.Error("a sender that is off was asked for")
+	}
+}
+
+// request is what Classify sent an Anthropic-shaped provider.
+type request struct {
+	system, rules, user, form string
+}
+
+func send(t *testing.T, in Input, answer string) (request, Result, error) {
+	t.Helper()
+	var got request
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			System   []struct{ Text string }
+			Messages []struct{ Content []struct{ Text string } }
+			Output   struct {
+				Format struct{ Schema json.RawMessage }
+			} `json:"output_config"`
+		}
+		b, _ := io.ReadAll(r.Body)
+		if err := json.Unmarshal(b, &body); err != nil {
+			t.Error(err)
+		}
+		got = request{body.System[0].Text, body.System[1].Text, body.Messages[0].Content[0].Text, string(body.Output.Format.Schema)}
+		text, _ := json.Marshal(answer)
+		_, _ = io.WriteString(w, `{"stop_reason":"end_turn","content":[{"type":"text","text":`+string(text)+`}]}`)
+	}))
+	t.Cleanup(s.Close)
+	res, err := Classify(context.Background(), ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL(s.URL)), "m", in)
+	return got, res, err
+}
+
+// empty is an answer in the form's shape with nothing in it, changed by set.
+func empty(t *testing.T, form json.RawMessage, set map[string]any) string {
+	t.Helper()
+	var s formSchema
+	if err := json.Unmarshal(form, &s); err != nil {
+		t.Fatal(err)
+	}
+	var zero func(formSchema) any
+	zero = func(s formSchema) any {
+		switch s.Type {
+		case "array":
+			return []any{}
+		case "object":
+			out := map[string]any{}
+			for name, p := range s.Properties {
+				out[name] = zero(p)
+			}
+			return out
+		}
+		return ""
+	}
+	answer := zero(s).(map[string]any)
+	answer["confidence"] = "high"
+	for k, v := range set {
+		answer[k] = v
+	}
+	b, _ := json.Marshal(answer)
+	return string(b)
+}
+
+// filed judges an answer to the household's form on a document with this text.
+func filed(t *testing.T, in Input, text string, answer map[string]any) Result {
+	t.Helper()
+	in.Pages = []Page{{1, text}}
+	if in.Attributes == nil {
+		in.Attributes = household()
+	}
+	form, _ := makeForm(in.Attributes, in.Only)
+	_, res, err := send(t, in, empty(t, form, answer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func TestTheFormAndRulesAreTheSameForEveryDocumentAndCarryEachAttributesOwnRule(t *testing.T) {
+	set := change(household(), "sender", func(a *attributes.Attribute) { a.Rule = "Who it is from, such as Acme Energy." })
+	in := Input{Attributes: set, Rules: []string{"A rule of the household."}, Pages: []Page{{1, "one"}}}
+	first, _, err := send(t, in, empty(t, Form(set), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Pages, in.Filename = []Page{{1, "another"}}, "b.pdf"
+	second, _, err := send(t, in, empty(t, Form(set), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.form != second.form || first.rules != second.rules || first.system != second.system || first.form != string(Form(set)) {
+		t.Error("what the provider could cache differs between two documents")
+	}
+	sender, _ := attributes.Ready().ByKey("sender")
+	if strings.Contains(first.rules, sender.Rule) || !strings.Contains(first.rules, "Who it is from, such as Acme Energy.") {
+		t.Errorf("the default came back in place of the attribute's rule: %s", first.rules)
+	}
+	if strings.Index(first.rules, "A rule of the household.") > strings.Index(first.rules, "Who it is from") {
+		t.Error("the attributes' rules come before the classification rules")
+	}
+}
+
+func TestOnlyTheKnownIDsPassedInAreSentAndNoNamesForIDs(t *testing.T) {
+	set := household()
+	in := Input{Attributes: set, Pages: []Page{{1, "Policy 1234 5678"}},
+		Names:    map[string][]Name{"account": {{"AE-20417", 3}}, "about": {{"Flat", 1}}, "a14": {{"Chess", 1}}},
+		KnownIDs: map[string][]string{"account": {"1234 5678"}, "sender": {"9999 9999"}},
+	}
+	got, _, err := send(t, in, empty(t, Form(set), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Names map[string][]string `json:"existing_names"`
+		Known map[string][]string `json:"known_ids"`
+	}
+	if err := json.Unmarshal([]byte(got.user), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string][]string{"account": {"1234 5678"}}; !reflect.DeepEqual(doc.Known, want) {
+		t.Errorf("known_ids %v", doc.Known)
+	}
+	if want := map[string][]string{"about": {"Flat"}, "a14": {"Chess"}}; !reflect.DeepEqual(doc.Names, want) {
+		t.Errorf("existing_names %v", doc.Names)
+	}
+	if whole := got.system + got.rules + got.user + got.form; strings.Contains(whole, "AE-20417") || strings.Contains(whole, "9999") {
+		t.Error("an ID the document was not said to print was sent")
+	}
+}
+
+func TestSixListsShareTheNamesOffered(t *testing.T) {
+	set := only(household(), "sender", "type", "person", "tag", "about", "a14")
+	in := Input{Attributes: set, Names: map[string][]Name{}}
+	for _, a := range asked(set, "") {
+		for range 300 {
+			in.Names[a.Key] = append(in.Names[a.Key], Name{Name: "x"})
+		}
+	}
+	doc := decode(t, DocumentPrompt(in))
+	if len(doc.Names) != 6 || len(doc.Names["a14"]) != 800/6 {
+		t.Errorf("%d lists, %d names in one", len(doc.Names), len(doc.Names["a14"]))
+	}
+}
+
+func TestEveryAttributeIsReadInItsKind(t *testing.T) {
+	r := filed(t, Input{Names: map[string][]Name{"about": {{"Flat", 1}}}},
+		"Acme Energy, account 1234-5678 and AE-20417. Total £132.08 due 2031-04-05. Invoice INV-77.",
+		map[string]any{
+			"sender": "Acme Energy", "people": []string{"Alex"}, "note": "Keep",
+			"account": map[string]any{"id": "12345678", "others": []string{"ae 20417", "0000 0000", "1234 5678"}},
+			"amount":  map[string]any{"figure": "132.08", "currency": "£"},
+			"due":     "2031-04-05", "expires": "2200-01-01", "about": "flat", "number": "INV-77", "a14": []string{"Chess", "chess"},
+		})
+	if r.Sender != "Acme Energy" || r.Note != "Keep" || !slices.Equal(r.People, []string{"Alex"}) || r.Fields != FieldSender|FieldPerson|FieldNote {
+		t.Errorf("the five: %+v", r)
+	}
+	want := map[string]Value{
+		"account": {IDs: []string{"1234-5678", "AE-20417"}},
+		"amount":  {Amount: 132080, Currency: "GBP"},
+		"due":     {Text: "2031-04-05"},
+		"about":   {Names: []string{"Flat"}},
+		"number":  {Text: "INV-77"},
+		"a14":     {Names: []string{"Chess"}},
+	}
+	if !reflect.DeepEqual(r.Values, want) {
+		t.Errorf("values %+v", r.Values)
+	}
+}
+
+// A sign such as Fr. or kr cannot be read back, so the model is asked for the code.
+func TestAnAmountIsAskedForWithItsCurrencyCode(t *testing.T) {
+	var form formSchema
+	if err := json.Unmarshal(Form(household()), &form); err != nil {
+		t.Fatal(err)
+	}
+	others := form.Properties["doubts"].Items.Properties["others"].Items
+	for at, hint := range map[string]string{
+		"amount": form.Properties["amount"].Description, "a doubt's value": others.Properties["value"].Description,
+	} {
+		if !strings.Contains(hint, "ISO 4217") {
+			t.Errorf("%s: %q", at, hint)
+		}
+	}
+	for text, code := range map[string]string{"Att betala 450,00 kr": "SEK", "Total Fr. 450.00": "CHF", "Total \u20b9 450.00": "INR"} {
+		r := filed(t, Input{}, text, map[string]any{"amount": map[string]any{"figure": "450.00", "currency": code}})
+		if got := r.Values["amount"]; got.Amount != 450000 || got.Currency != code {
+			t.Errorf("%q: %+v", text, got)
+		}
+	}
+}
+
+func TestAnAmountOrNumberTheTextDoesNotPrintIsDroppedWithoutAQuestion(t *testing.T) {
+	for text, kept := range map[string]bool{
+		"Summe 1.234,56 EUR": true,
+		"Total 1 234.56":     true,
+		"CHF 1'234.56":       true,
+		"2 items 1 234,56":   true,
+		"Total 1,234.57":     false,
+		"Ref 11234.560":      false,
+		"no figures":         false,
+	} {
+		r := filed(t, Input{}, text, map[string]any{
+			"amount": map[string]any{"figure": "1234.56", "currency": ""}, "number": "INV-9",
+			"doubts": []any{
+				map[string]any{"field": "number", "why": "w", "printed": "", "others": []any{}},
+				map[string]any{"field": "amount", "why": "w", "printed": "", "others": []any{}},
+			},
+		})
+		if _, ok := r.Values["amount"]; ok != kept {
+			t.Errorf("%q: kept %v", text, ok)
+		}
+		if _, ok := r.Values["number"]; ok {
+			t.Errorf("%q: an unprinted number was kept", text)
+		}
+		asks := 0
+		if kept {
+			asks = 1
+		}
+		if len(r.Doubts) != asks {
+			t.Errorf("%q: doubts %+v", text, r.Doubts)
+		}
+	}
+}
+
+func TestADoubtHoldsTheAnswerAndOnlyPrintedAlternatives(t *testing.T) {
+	r := filed(t, Input{}, "Account 1234 5678 or AE-20417. £20.00 or £25.00", map[string]any{
+		"account": map[string]any{"id": "1234 5678", "others": []string{}},
+		"amount":  map[string]any{"figure": "20.00", "currency": "£"},
+		"doubts": []any{
+			map[string]any{"field": "ACCOUNT", "why": "two", "printed": "", "others": []any{
+				map[string]any{"value": "AE20417", "printed": ""}, map[string]any{"value": "7777 7777", "printed": ""},
+			}},
+			map[string]any{"field": "Amount", "why": "two", "printed": "", "others": []any{
+				map[string]any{"value": "25.00", "printed": ""}, map[string]any{"value": "99.00", "printed": ""},
+			}},
+		},
+	})
+	want := []Doubt{
+		{Field: "account", Why: "two", Value: "1234 5678", Others: []Alternative{{Value: "AE-20417"}}},
+		{Field: "amount", Why: "two", Value: "£20.00", Others: []Alternative{{Value: "£25.00"}}},
+	}
+	if !reflect.DeepEqual(r.Doubts, want) {
+		t.Errorf("doubts %+v", r.Doubts)
+	}
+}
+
+func TestSettleAsksOnlyWhereTheAttributeAsksAndApplies(t *testing.T) {
+	doubt := func(fields ...string) []any {
+		out := []any{}
+		for _, f := range fields {
+			out = append(out, map[string]any{"field": f, "why": "w", "printed": "", "others": []any{}})
+		}
+		return out
+	}
+	set := change(household(), "person", func(a *attributes.Attribute) { a.Ask = false })
+	set = change(set, "a14", func(a *attributes.Attribute) { a.Ask = true })
+	all := func(string) bool { return true }
+	for name, c := range map[string]struct {
+		confidence string
+		doubts     []any
+		applies    func(string) bool
+		asks       bool
+	}{
+		"sure of everything":             {"high", doubt(), all, false},
+		"low naming no doubt":            {"low", doubt(), all, true},
+		"low on one that never asks":     {"low", doubt("tag", "person"), all, false},
+		"high on one of the five":        {"high", doubt("sender", "type", "tag", "note"), all, false},
+		"medium on the title and date":   {"medium", doubt("title", "date"), all, false},
+		"high on an ID":                  {"high", doubt("account"), all, true},
+		"medium on one of the home's":    {"medium", doubt("a14"), all, true},
+		"low on one of the five":         {"low", doubt("sender"), all, true},
+		"low on the title":               {"low", doubt("title"), all, true},
+		"low on one that does not apply": {"low", doubt("sender"), func(k string) bool { return k != "sender" }, false},
+		"the date":                       {"low", doubt("date"), func(string) bool { return false }, true},
+	} {
+		r := filed(t, Input{Attributes: set}, "Account 1234 5678", map[string]any{"confidence": c.confidence, "doubts": c.doubts, "sender": "Acme Energy",
+			"account": map[string]any{"id": "1234 5678", "others": []string{}}})
+		if got := r.Settle(c.applies); got != c.asks || got != r.NeedsLook || !got && len(r.Doubts) != 0 {
+			t.Errorf("%s: asks %v, doubts %+v", name, got, r.Doubts)
+		}
+	}
+}
+
+func TestASmallDoubtKeepsTheValueAndAsksOnlyAboutTheRest(t *testing.T) {
+	set := change(household(), "a14", func(a *attributes.Attribute) { a.Ask = true })
+	r := filed(t, Input{Attributes: set}, "x", map[string]any{
+		"confidence": "medium", "sender": "Acme Energy", "a14": []string{"Chess"},
+		"doubts": []any{
+			map[string]any{"field": "sender", "why": "w", "printed": "", "others": []any{}},
+			map[string]any{"field": "a14", "why": "w", "printed": "", "others": []any{}},
+		},
+	})
+	if !r.Settle(func(string) bool { return true }) || r.Sender != "Acme Energy" || r.Fields&FieldSender == 0 ||
+		len(r.Doubts) != 1 || r.Doubts[0].Field != "a14" {
+		t.Errorf("%+v", r)
+	}
+}
+
+func TestASmallDoubtKeepsWhatIsSetToLeaveItEmpty(t *testing.T) {
+	// Tags and the note start out not asked about.
+	r := filed(t, Input{}, "x", map[string]any{
+		"confidence": "medium", "tags": []string{"Utilities"}, "note": "n",
+		"doubts": []any{
+			map[string]any{"field": "tag", "why": "w", "printed": "", "others": []any{}},
+			map[string]any{"field": "note", "why": "w", "printed": "", "others": []any{}},
+		},
+	})
+	if r.Settle(func(string) bool { return true }) || len(r.Doubts) != 0 ||
+		!slices.Equal(r.Tags, []string{"Utilities"}) || r.Note != "n" || r.Fields&(FieldTags|FieldNote) != FieldTags|FieldNote {
+		t.Errorf("%+v", r)
+	}
+}
+
+func TestSettleEmptiesWhatIsNotToBeAskedOrDoesNotApply(t *testing.T) {
+	r := filed(t, Input{}, "x", map[string]any{
+		"confidence": "low",
+		"sender":     "Acme Energy", "tags": []string{"Utilities"}, "note": "n", "due": "2031-04-05", "about": "Flat", "a14": []string{"Chess"},
+		"doubts": []any{
+			map[string]any{"field": "tag", "why": "w", "printed": "", "others": []any{}},
+			map[string]any{"field": "due", "why": "w", "printed": "", "others": []any{}},
+		},
+	})
+	r.Settle(func(k string) bool { return k != "note" && k != "a14" })
+	if r.Fields != FieldSender || r.Tags != nil || r.Note != "" || r.Sender != "Acme Energy" {
+		t.Errorf("the five: %+v", r)
+	}
+	if want := map[string]Value{"about": {Names: []string{"Flat"}}}; !reflect.DeepEqual(r.Values, want) {
+		t.Errorf("values %+v", r.Values)
+	}
+}
+
+func TestADoubtOfSeveralNamesNotAskedAboutTakesAwayOnlyTheNamesItGives(t *testing.T) {
+	set := household()
+	for _, key := range []string{"person", "tag", "a14"} {
+		set = change(set, key, func(a *attributes.Attribute) { a.Ask = false })
+	}
+	names := []string{"Sam's", "Robin", "Alex"}
+	for name, c := range map[string]struct {
+		others, want []string
+	}{
+		"one of them": {[]string{"robin"}, []string{"Sam's", "Alex"}},
+		"none":        {[]string{"Globex Water"}, names},
+		"all":         {[]string{"Sam\u2019s", "Robin", "Alex"}, nil},
+	} {
+		others := []any{}
+		for _, o := range c.others {
+			others = append(others, map[string]any{"value": o, "printed": ""})
+		}
+		var doubts []any
+		for _, f := range []string{"person", "tag", "a14"} {
+			doubts = append(doubts, map[string]any{"field": f, "why": "w", "printed": "", "others": others})
+		}
+		r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": "low", "people": names, "tags": names, "a14": names, "doubts": doubts})
+		asks := r.Settle(func(string) bool { return true })
+		for key, got := range map[string][]string{"person": r.People, "tag": r.Tags, "a14": r.Values["a14"].Names} {
+			if !slices.Equal(got, c.want) {
+				t.Errorf("%s, %s: %v", name, key, got)
+			}
+		}
+		_, held := r.Values["a14"]
+		var fields Field
+		if c.want != nil {
+			fields = FieldPerson | FieldTags
+		}
+		if asks || len(r.Doubts) != 0 || r.Fields != fields || held != (c.want != nil) {
+			t.Errorf("%s: asks %v, fields %v, %+v", name, asks, r.Fields, r)
+		}
+	}
+}
+
+func TestWithEveryAttributeOffADoubtfulDocumentIsStillAskedAbout(t *testing.T) {
+	for name, doubts := range map[string][]any{
+		"a doubted date": {map[string]any{"field": "date", "why": "w", "printed": "", "others": []any{}}},
+		"no doubt named": {},
+	} {
+		r := filed(t, Input{Attributes: only(household())}, "x", map[string]any{"confidence": "low", "doubts": doubts})
+		if !r.Settle(func(string) bool { return true }) || !r.NeedsLook || len(r.Doubts) != len(doubts) {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+}
+
+func TestWhatAPersonSetIsNeitherFilledNorDoubted(t *testing.T) {
+	r := filed(t, Input{SetByPerson: FieldSender, ByHand: []string{"about"}}, "x", map[string]any{
+		"sender": "Acme Energy", "about": "Flat",
+		"doubts": []any{
+			map[string]any{"field": "sender", "why": "w", "printed": "", "others": []any{}},
+			map[string]any{"field": "about", "why": "w", "printed": "", "others": []any{}},
+		},
+	})
+	if r.Sender != "" || len(r.Values) != 0 || len(r.Doubts) != 0 {
+		t.Errorf("%+v", r)
+	}
+}
+
+func TestAFillAsksForOneAttributeAndLeavesEmptyWhatItIsNotSureOf(t *testing.T) {
+	set := household()
+	in := Input{Attributes: set, Only: "about", Pages: []Page{{1, "x"}}}
+	form, _ := makeForm(set, "about")
+	var s formSchema
+	if err := json.Unmarshal(form, &s); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"about", "confidence", "doubts"}; !slices.Equal(s.Required, want) {
+		t.Fatalf("required %v", s.Required)
+	}
+	for name, c := range map[string]struct {
+		answer map[string]any
+		filled bool
+	}{
+		"sure":    {map[string]any{"about": "Flat"}, true},
+		"low":     {map[string]any{"about": "Flat", "confidence": "low"}, false},
+		"doubted": {map[string]any{"about": "Flat", "doubts": []any{map[string]any{"field": "about", "why": "w", "printed": "", "others": []any{}}}}, false},
+	} {
+		_, r, err := send(t, in, empty(t, form, c.answer))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := r.Values["about"]; ok != c.filled || r.Settle(func(string) bool { return true }) || len(r.Doubts) != 0 || r.Fields != 0 {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+	in.Only = "gone"
+	if _, _, err := send(t, in, "{}"); err == nil {
+		t.Error("an attribute that is not on was asked for")
+	}
+}
+
+func TestAnAnswerMustHaveWhatTheFormAskedForAndNothingMore(t *testing.T) {
+	all := household()
+	five := []string{"sender", "type", "person", "tag", "note"}
+	sets := map[string]attributes.Set{"none on": only(all)}
+	for _, off := range five {
+		sets[off+" off"] = only(all, slices.DeleteFunc(slices.Clone(five), func(k string) bool { return k == off })...)
+	}
+	for name, set := range sets {
+		answer := empty(t, Form(set), nil)
+		if _, _, err := send(t, Input{Attributes: set, Pages: []Page{{1, "x"}}}, answer); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, answer := range map[string]map[string]any{
+		"no people": {"people": nil}, "no amount": {"amount": nil}, "text for an ID": {"account": "1234"},
+	} {
+		if _, _, err := send(t, Input{Attributes: all, Pages: []Page{{1, "x"}}}, empty(t, Form(all), answer)); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
+func TestTheTrialSendsTheFormWithMadeUpText(t *testing.T) {
+	set := household()
+	var body string
+	c := fake(t, `{}`, &body)
+	if err := Try(context.Background(), c, "m", set); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body, "Water bill") || !strings.Contains(body, `"a14"`) {
+		t.Errorf("sent %s", body)
+	}
+}

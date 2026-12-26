@@ -47,6 +47,8 @@ type MeResponse struct {
 	// LinkSession is true when an admin's passkey link started the session.
 	LinkSession bool `json:"link_session,omitempty"`
 	NeedsMethod bool `json:"needs_method,omitempty"`
+	// Attributes are those on that the caller hears of, in order.
+	Attributes []Attribute `json:"attributes,omitempty"`
 }
 
 // SessionInfo is one sign-in of the caller.

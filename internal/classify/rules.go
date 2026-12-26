@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"strings"
 
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/db"
 )
 
@@ -26,6 +27,20 @@ func Defaults() []string {
 		}
 		title, text, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
 		out = append(out, strings.TrimSpace(strings.TrimLeft(title, "# "))+": "+strings.TrimSpace(text))
+	}
+	return out
+}
+
+// AttributeRules lists the rules of the ready-made Sender, Type, People and Tags,
+// written as rules of the list are.
+func AttributeRules() []string {
+	ready := attributes.Ready()
+	out := make([]string, 0, 4)
+	for _, r := range []struct{ key, title string }{
+		{"type", "Document types"}, {"person", "People"}, {"sender", "Senders"}, {"tag", "Tags"},
+	} {
+		a, _ := ready.ByKey(r.key)
+		out = append(out, r.title+": "+a.Rule)
 	}
 	return out
 }

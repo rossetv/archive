@@ -7,9 +7,10 @@ import { place, walk } from './bar.js';
 import { beingRead, pageless } from './reader.js';
 import { halfAnswered } from './callout.js';
 import { confirmDialog } from '../settings/ui.js';
-import { st, url, can, patch, save, value, discard, pill, canEdit, SETS, SET_KEY } from './state.js';
+import { st, url, can, patch, save, value, discard, pill, canEdit, textOf, setOf, SET_KEY } from './state.js';
 import { undo, rerun, moveToTrash, restore, deleteForever } from './actions.js';
 import { DOUBT } from '../review/pile.js';
+import { attributes, byKey, dateText, accountText, valueText } from '../attributes.js';
 
 // On a narrow window the details are in a sheet, which stands outside the page: it is looked in first.
 const find = (selector) => st.sheet?.panel.querySelector(selector) ?? st.root.querySelector(selector);
@@ -20,7 +21,26 @@ const failed = (key) => st.drafts[key]?.failed && !st.drafts[key].doubt;
 // A second click of a double click lands on whatever has moved up under the pointer since the first.
 const single = (fn) => (e) => { if (e.detail < 2) fn(e); };
 
-const FIELD_LABEL = { date: 'Date', sender: 'Sender', type: 'Type', collection: 'Collection' };
+// Every document has these two. The rest are the household's attributes, under the names it gave them.
+const FIXED = { date: 'Date', collection: 'Collection' };
+// Those that have a place of their own on the page, and the name each comes with.
+const OWN_PLACE = { sender: 'Sender', type: 'Type', person: 'People', tag: 'Tags', note: 'Note' };
+// What the menu says of an attribute that comes ready-made, where its own line is too long for one.
+const HINT = { about: 'What it concerns, such as the car', expires: 'A date', number: 'The document’s own number' };
+
+const attr = (key) => byKey(st.ctx, key);
+const labelOf = (key) => FIXED[key] || attr(key)?.name;
+// The household's added attributes, in its order.
+const added = () => attributes(st.ctx).filter((a) => !(a.key in OWN_PLACE));
+
+// What a sentence about unsaved changes calls a value: the attribute's name, in lower case while it has the one it
+// came with.
+export function wordOf(ctx, key) {
+  const name = byKey(ctx, key)?.name;
+  if (!name) return key;
+  return name === OWN_PLACE[key] ? name.toLowerCase() : name;
+}
+
 const KIND_ICON = { created: 'mail', reread: 'paragraph', reclassify: 'sparkle', edit: 'edit' };
 
 // What was pressed may go with what it did, leaving the keyboard on nothing: next is what it is given then.
@@ -148,22 +168,37 @@ function shown(f) {
   return value(f, d[f]?.name) || '';
 }
 
+// The way to the Library on the documents that share a value.
+function seeAll(key, id, what) {
+  const n = st.doc.see_all?.[key];
+  return n > 0 && id && h('a', { class: 'see-all', href: `#/library?${key}=${id}`, 'aria-label': `See all ${n} from ${what}` }, `See all ${n}`);
+}
+
+// The button that opens a row's editor. text is what it shows, "" for nothing yet.
+const editButton = (key, label, text) => h('button', { type: 'button', class: 'edit', 'aria-label': text ? `${label}: ${text}. Change` : `${label}: not set. Add`, onclick: single(() => { st.editing = key; draw(); focusEditor(key); }) },
+  text || h('span', { class: 'none' }, `Add ${label.toLowerCase()}`));
+
+const readOnly = (text) => h('span', { class: !canEdit() && 'ro' }, text || h('span', { class: 'none' }, 'Not set'));
+
 function drow(f) {
+  const label = labelOf(f);
+  if (!label) return null;
   const editable = canEdit() && (f !== 'collection' || collections().length > 1);
   const v = shown(f);
-  const label = FIELD_LABEL[f];
   // A box holding something that is no date stays open: nothing else can show what was typed.
   const open = st.editing === f || (f === 'date' && st.drafts.date?.inRow);
   let slot;
   if (editable && open) slot = editor(f);
-  else if (editable) {
-    slot = h('button', { type: 'button', class: 'edit', 'aria-label': v ? `${label}: ${v}. Change` : `${label}: not set. Add`, onclick: single(() => { st.editing = f; draw(); focusEditor(f); }) },
-      v || h('span', { class: 'none' }, `Add ${label.toLowerCase()}`));
-  } else slot = h('span', { class: !canEdit() && 'ro' }, v || h('span', { class: 'none' }, 'Not set'));
-  return h('div', { class: 'drow', 'data-key': f }, h('span', { class: 'k' }, label), h('span', { class: 'v', 'data-key': 'v' }, slot));
+  else if (editable) slot = editButton(f, label, v);
+  else slot = readOnly(v);
+  const all = !(f in FIXED) && !open && !st.drafts[f] && seeAll(f, st.doc[f]?.id, v);
+  return h('div', { class: 'drow', 'data-key': f }, h('span', { class: 'k' }, label), h('span', { class: 'v', 'data-key': 'v' }, slot, all));
 }
 
 const row = (f) => find(`.drow[data-key="${f}"]`);
+const addAttributeButton = () => find('.add-own button');
+// Where the keyboard goes once a row's editor is closed: the row, or what adds it again where it has gone.
+const rowButton = (f) => row(f)?.querySelector('.edit') || addAttributeButton();
 
 function focusEditor(f) {
   const el = row(f)?.querySelector('input, select');
@@ -184,7 +219,12 @@ function close(f) {
 // After Enter or Escape the keyboard stays on the row it was in.
 function backTo(f) {
   close(f);
-  row(f)?.querySelector('.edit')?.focus();
+  rowButton(f)?.focus();
+}
+
+// A box left without a value takes its row with it, and the keyboard stays wherever the person has put it.
+function catchFocus(f) {
+  if (!find(`[data-key="${setOf(f).list}"]`) && [document.body, st.sheet?.panel].includes(document.activeElement)) addAttributeButton()?.focus({ preventScroll: true });
 }
 
 // The server takes a day from 1900 to a year from now.
@@ -231,31 +271,56 @@ export function takeDate(input, inRow) {
   return setDate(v);
 }
 
-function dateEditor() {
+// The date box of an added attribute's row, which takes any day, past or to come, from 1900 to 2199.
+function takeAttributeDate(input, key, seen) {
+  const saved = textOf(st.doc, key);
+  if (input.validity.badInput) {
+    input.dataset.held = 'true';
+    st.drafts[key] = { value: saved, failed: 'not a real date', inRow: true };
+    return;
+  }
+  delete input.dataset.held;
+  input.dataset.done = 'true';
+  const v = thisCentury(input.value);
+  input.value = v;
+  if (failed(key) && v === saved) delete st.drafts[key];
+  if (v === value(key, saved)) return;
+  const year = Number(v.split('-')[0]);
+  if (v && (year < 1900 || year > 2199)) st.drafts[key] = { value: v, failed: 'use a date from 1900 to 2199' };
+  else patch({ attributes: { [key]: v ? { date: v } : { clear: true } } }, key, v, seen);
+}
+
+// The box for the document's date, or for an added attribute's.
+function dateEditor(f) {
   const mine = st;
-  const input = h('input', { class: 'field compact', type: 'date', value: value('date', st.doc.date || ''), 'data-field': 'date', 'aria-label': 'Date' });
+  const own = f !== 'date';
+  const saved = own ? textOf(st.doc, f) : st.doc.date || '';
+  const seen = own && st.drafts[f] && !st.drafts[f].failed ? null : saved;
+  const input = h('input', { class: 'field compact', type: 'date', value: value(f, saved), 'data-field': f, 'aria-label': labelOf(f) });
+  const take = () => (own ? takeAttributeDate(input, f, seen) : takeDate(input, true));
   // A date being typed passes through years such as 0002, so only one picked from the calendar saves at once.
   let typed = false;
   const commit = () => {
     if (st !== mine || input.dataset.done) return;
-    takeDate(input, true);
-    close('date');
+    take();
+    close(f);
+    catchFocus(f);
   };
   input.commit = commit;
   input.addEventListener('change', () => {
     if (typed || Number(input.value.split('-')[0]) < 1000) return;
     st.editing = null;
-    takeDate(input, true);
-    if (st.drafts.date?.failed) draw();
+    take();
+    if (own || st.drafts.date?.failed) draw();
   });
   input.addEventListener('blur', () => setTimeout(commit, 200));
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); commit(); row('date')?.querySelector('.edit')?.focus(); }
+    if (e.key === 'Enter') { e.preventDefault(); commit(); rowButton(f)?.focus(); }
     else if (e.key === 'Escape') {
       input.dataset.done = 'true';
       delete input.dataset.held;
-      if (st.drafts.date?.failed) delete st.drafts.date;
-      backTo('date');
+      if (st.drafts[f]?.failed) delete st.drafts[f];
+      backTo(f);
     } else if (e.key !== 'Tab') typed = true;
   });
   return input;
@@ -286,9 +351,9 @@ function collectionEditor() {
 }
 
 function editor(f) {
-  if (f === 'date') return dateEditor();
+  if (f === 'date') return dateEditor(f);
   if (f === 'collection') return collectionEditor();
-  return namePicker(f, value(f, st.doc[f]?.name || ''), FIELD_LABEL[f], {
+  return namePicker(f, value(f, st.doc[f]?.name || ''), labelOf(f), {
     pick: (name, ref) => {
       const saved = st.doc[f]?.name || '';
       if (st.editing === f) st.editing = null;
@@ -300,13 +365,68 @@ function editor(f) {
       if (st.drafts[f]?.failed) delete st.drafts[f];
       backTo(f);
     },
-    entered: () => { draw(); row(f)?.querySelector('.edit')?.focus(); },
+    entered: () => { draw(); rowButton(f)?.focus(); },
   });
 }
 
+// The editor of an added attribute's row. A box emptied takes the value off.
+function attributeEditor(a) {
+  const { key, kind } = a;
+  if (kind === 'date') return dateEditor(key);
+  const saved = textOf(st.doc, key);
+  // What the box opened on, which is what the person saw.
+  const seen = st.drafts[key] && !st.drafts[key].failed ? null : saved;
+  const current = value(key, saved);
+  const take = (typed, change) => {
+    if (st.editing === key) st.editing = null;
+    if (failed(key) && typed === saved) discard(key);
+    else if (typed === value(key, saved)) draw();
+    else {
+      patch({ attributes: { [key]: typed ? change : { clear: true } } }, key, typed, seen);
+      draw();
+    }
+    catchFocus(key);
+  };
+  const hooks = {
+    cancel: () => {
+      if (st.drafts[key]?.failed) delete st.drafts[key];
+      backTo(key);
+    },
+    entered: () => { draw(); rowButton(key)?.focus(); },
+  };
+  if (kind === 'one') return namePicker(key, current, a.name, { ...hooks, pick: (name, ref) => take(name, { ref }) });
+  if (kind === 'id') {
+    // The sender's accounts, or every one while the document names no sender.
+    const offer = (values) => values.filter((v) => !st.doc.sender || v.of === st.doc.sender.name).flatMap((v) => v.ids?.[0] ?? []);
+    return namePicker(key, current, a.name, { ...hooks, offer, pick: (name) => take(name, { id: name }) });
+  }
+  const amount = kind === 'amount';
+  const input = h('input', { class: 'field compact', value: current, maxlength: amount ? '40' : '2000', inputmode: amount && 'decimal', autocomplete: 'off', 'data-field': key, 'aria-label': a.name });
+  return box(input, { ...hooks, take: (typed) => take(typed, amount ? { amount: { figure: typed, currency: '' } } : { text: typed }) });
+}
+
+// What every box of a row does: take gets what it holds, on Enter and on being left, and Escape puts it back.
+function box(input, { take, cancel, entered }) {
+  const mine = st;
+  input.addEventListener('input', () => { delete input.dataset.done; });
+  const commit = () => {
+    if (st !== mine || input.dataset.done) return;
+    input.dataset.done = 'true';
+    take(input.value.trim());
+  };
+  input.commit = commit;
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); commit(); entered(); }
+    if (e.key === 'Escape') { input.dataset.done = 'true'; cancel(); }
+  });
+  input.addEventListener('change', commit);
+  input.addEventListener('blur', () => setTimeout(commit, 200));
+  return input;
+}
+
 // A text field that offers existing values of one kind as you type. pick gets the name and {id}, {name},
-// or {} to clear.
-function namePicker(kind, current, label, { pick, cancel, entered }) {
+// or {} to clear. offer, for an ID, says which of them are suggested, and then by their IDs.
+function namePicker(kind, current, label, { pick, cancel, entered, offer }) {
   const mine = st;
   const listId = 'values-' + kind;
   const list = h('datalist', { id: listId });
@@ -316,30 +436,109 @@ function namePicker(kind, current, label, { pick, cancel, entered }) {
   const fill = async () => {
     if (st !== mine) return;
     try {
-      const r = await mine.ctx.api.get(`/api/values/${kind}?q=${encodeURIComponent(input.value.trim())}`);
+      const r = await mine.ctx.api.get(`/api/values/${kind}?q=${offer ? '' : encodeURIComponent(input.value.trim())}`);
       known = r.values || [];
       // The redraw may keep this field and swap the list beside it.
-      clear(input.nextSibling).append(...known.map((v) => h('option', { value: v.name })));
+      clear(input.nextSibling).append(...(offer ? offer(known) : known.map((v) => v.name)).map((name) => h('option', { value: name })));
     } catch { /* suggestions are optional */ }
   };
   fill();
-  input.addEventListener('input', () => { delete input.dataset.done; clearTimeout(timer); timer = setTimeout(fill, 150); });
-  const commit = () => {
-    if (st !== mine || input.dataset.done) return;
-    input.dataset.done = 'true';
-    const name = input.value.trim();
-    // Only the very spelling goes by its id. The server, which knows every stored name, matches any other.
-    const hit = known.find((v) => spelled(v.name, name));
-    pick(name, !name ? {} : hit ? { id: hit.id } : { name });
-  };
-  input.commit = commit;
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); commit(); entered(); }
-    if (e.key === 'Escape') { input.dataset.done = 'true'; cancel(); }
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(fill, 150); });
+  box(input, {
+    cancel,
+    entered,
+    take: (name) => {
+      // Only the very spelling goes by its id. The server, which knows every stored name, matches any other.
+      const hit = known.find((v) => spelled(v.name, name));
+      pick(name, !name ? {} : hit ? { id: hit.id } : { name });
+    },
   });
-  input.addEventListener('change', commit);
-  input.addEventListener('blur', () => setTimeout(commit, 200));
   return h('span', { class: 'picker' }, input, list);
+}
+
+// The ID alone, ready to paste into the provider's own page.
+function copyButton(id) {
+  let back;
+  const show = (btn, done) => {
+    btn.classList.toggle('copied', done);
+    btn.replaceChildren(icon(done ? 'check' : 'copy', 's'));
+    // Found beside the button as it stands: a redraw may have kept one and not the other.
+    btn.nextSibling.textContent = done ? 'Copied' : '';
+  };
+  const copy = async (e) => {
+    const btn = e.currentTarget;
+    try {
+      await navigator.clipboard.writeText(id);
+    } catch {
+      st.ctx.toast('Couldn’t copy. Select the text and copy it yourself.', { kind: 'bad' });
+      return;
+    }
+    clearTimeout(back);
+    show(btn, true);
+    back = setTimeout(show, 1800, btn, false);
+  };
+  return [h('button', { type: 'button', class: 'icon-btn small copy-id', 'aria-label': `Copy ${id}`, title: 'Copy the ID', onclick: copy }, icon('copy', 's')),
+    h('span', { class: 'vh', role: 'status' })];
+}
+
+// Whether an added attribute has a row: it holds something, or something is being put in it.
+function has(a) {
+  const { key, kind } = a;
+  if (kind === 'several') return Boolean(st.adding[key] || setOf(key).values(st.doc).length || Object.keys(st.drafts).some((k) => SET_KEY.exec(k)?.[2] === key));
+  const draft = st.drafts[key];
+  // One being taken off has no row, unless that failed.
+  return st.editing === key || (draft ? Boolean(draft.failed) || draft.value !== '' : textOf(st.doc, key) !== '');
+}
+
+// What an added attribute's row reads: what was typed, until the server has it.
+function attributeText({ key, kind }) {
+  const draft = st.drafts[key];
+  if (draft) return kind === 'date' ? dateText(draft.value) : draft.value;
+  return valueText(st.doc.attributes?.find((v) => v.key === key));
+}
+
+function attributeRow(a) {
+  const { key, kind, name } = a;
+  if (kind === 'several') return valueSet(key);
+  const editable = canEdit();
+  const open = editable && (st.editing === key || st.drafts[key]?.inRow);
+  const text = attributeText(a);
+  // What is saved, which what is still on its way has no count or ID to go with.
+  const held = !st.drafts[key] && st.doc.attributes?.find((v) => v.key === key);
+  const account = !open && held?.account;
+  let slot;
+  if (open) slot = attributeEditor(a);
+  else if (editable) slot = editButton(key, name, text);
+  else slot = readOnly(text);
+  const id = held?.account?.value_id ?? held?.refs?.[0]?.id;
+  return [h('div', { class: ['drow', kind === 'id' && 'id-row', account && 'has-under'], 'data-key': key }, h('span', { class: 'k' }, name),
+    h('span', { class: 'v', 'data-key': 'v' }, slot, account && copyButton(account.id), !open && seeAll(key, id, account ? accountText(account) : text))),
+  unsaved(key)];
+}
+
+// Whether the attribute is used in the document's collection.
+const applies = (a) => a.everywhere || a.collections.includes(st.doc.collection?.id);
+
+// Chosen from the menu, its row comes with the editor open.
+function start({ key, kind }) {
+  if (kind === 'several') {
+    st.adding[key] = true;
+    draw();
+    find(`[data-key="${key}"] .tag-add input`)?.focus();
+  } else {
+    st.editing = key;
+    draw();
+    focusEditor(key);
+  }
+}
+
+export function addAttribute() {
+  const left = () => added().filter((a) => applies(a) && !has(a));
+  if (!canEdit() || !left().length) return null;
+  // Worked out as it opens: the button outlives the draw that made it.
+  const offer = (e) => st.ctx.menu(e.currentTarget, left().map((a) => ({ label: a.name, hint: HINT[a.builtin] ?? a.line, fn: () => start(a) })));
+  return h('div', { class: 'drow add-own', 'data-key': 'add-own' }, h('span', { class: 'k' }), h('span', { class: 'v' },
+    h('button', { type: 'button', class: 'chip outline', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: offer }, icon('plus', 's'), 'Add attribute')));
 }
 
 export function details(inSheet) {
@@ -347,67 +546,86 @@ export function details(inSheet) {
   // Where the date is asked for above, what is wrong with it is said there; the sheet hides that, so says it again.
   const asked = d.status === 'needs' && d.fix === 'date' && canEdit() && !d.in_trash;
   return h('section', { 'aria-label': 'Details', 'data-key': 'details' }, h('div', null,
-    drow('date'), (inSheet || !asked) && unsaved('date'), drow('sender'), unsaved('sender'), drow('type'), unsaved('type'), valueSet('person'),
+    drow('date'), (inSheet || !asked) && unsaved('date'), drow('sender'), unsaved('sender'), drow('type'), unsaved('type'), attr('person') && valueSet('person'),
     drow('collection'), unsaved('collection'),
-    d.waiting && h('p', { class: 'awaiting', 'data-key': 'awaiting' }, 'Only people who see every collection can see this until it is filed.')));
+    d.waiting && h('p', { class: 'awaiting', 'data-key': 'awaiting' }, 'Only people who see every collection can see this until it is filed.'),
+    added().filter(has).map(attributeRow)));
 }
 
-// What the details say of each set of values, and where it keeps that one is being added.
-const SET = {
-  tag: { title: 'Tags', add: 'Add tag', adding: 'addingTag' },
-  person: { title: 'People', add: 'Add person', adding: 'addingPerson' },
+// What a set of values says of itself. People and tags have words of their own while they keep their names.
+const SET_WORDS = {
+  person: { add: 'Add person', one: 'person', none: 'No people' },
+  tag: { add: 'Add tag', one: 'tag', none: 'No tags' },
 };
+function setWords(kind) {
+  const { name } = attr(kind);
+  const own = name === OWN_PLACE[kind] && SET_WORDS[kind];
+  return {
+    title: name,
+    add: own ? own.add : `Add to ${name}`,
+    adding: own ? `New ${own.one}` : `New in ${name}`,
+    remove: (value) => (own ? `Remove ${own.one} ${value}` : `Remove ${value} from ${name}`),
+    none: own ? own.none : 'None',
+  };
+}
 
-const addButton = (kind) => find(`[data-key="${SETS[kind].list}"] .tags-edit .chip.outline`);
+const addButton = (kind) => find(`[data-key="${setOf(kind).list}"] .tags-edit .chip.outline`);
 
 function setPicker(kind) {
-  const { list, add } = SETS[kind];
+  const set = setOf(kind);
   const stop = () => {
-    st[SET[kind].adding] = false;
+    st.adding[kind] = false;
     draw();
   };
-  const picker = namePicker(kind, '', `New ${kind}`, {
+  // Where the whole row went with the box, what brings it back takes the keyboard.
+  const back = () => (addButton(kind) || addAttributeButton())?.focus();
+  const picker = namePicker(kind, '', setWords(kind).adding, {
     pick: (name, ref) => {
-      const dup = st.doc[list].some((t) => (ref.id ? t.id === ref.id : sameName(t.name, name)));
-      if (!name || dup) { stop(); return; }
-      st[SET[kind].adding] = false;
-      keepPlace(() => patch({ [add]: [ref] }, `${kind}:${name.toLowerCase()}`, name), () => addButton(kind));
+      const dup = set.values(st.doc).some((t) => (ref.id ? t.id === ref.id : sameName(t.name, name)));
+      if (!name || dup) { stop(); catchFocus(kind); return; }
+      st.adding[kind] = false;
+      keepPlace(() => patch(set.add(ref), `${kind}:${name.toLowerCase()}`, name), () => addButton(kind));
     },
-    cancel: () => { stop(); addButton(kind)?.focus(); },
-    entered: () => { draw(); addButton(kind)?.focus(); },
+    cancel: () => { stop(); back(); },
+    entered: () => { draw(); back(); },
   });
   return h('span', { class: 'tag-add', 'data-key': 'add' }, picker);
 }
 
-// Tags or people: each with a button that removes it, and one that adds another.
+// People, tags, or an added attribute's several names: each with a button that removes it, and one that adds another.
 function valueSet(kind) {
-  const { list, remove: removal } = SETS[kind];
-  const { title, add: addLabel, adding } = SET[kind];
-  const values = st.doc[list];
+  const set = setOf(kind);
+  const { list } = set;
+  const words = setWords(kind);
+  const values = set.values(st.doc);
   const edit = canEdit();
-  const remove = (t, i) => keepPlace(() => patch({ [removal]: [t.id] }, `un${kind}:${t.id}`, t.name),
-    () => (st.sheet?.panel ?? st.root).querySelectorAll(`[data-key="${list}"] .tags-edit .x`)[i] || addButton(kind));
-  const chips = values.map((t, i) => h('span', { class: ['chip', edit && 'has-x'], title: t.name, 'data-key': t.id }, h('span', { class: 't' }, t.name),
-    edit && h('button', { type: 'button', class: 'x', 'aria-label': `Remove ${kind} ${t.name}`, onclick: () => remove(t, i) }, icon('close', 's'))));
+  const remove = (t, i) => keepPlace(() => patch(set.remove(t.id), `un${kind}:${t.id}`, t.name),
+    () => (st.sheet?.panel ?? st.root).querySelectorAll(`[data-key="${list}"] .tags-edit .x`)[i] || addButton(kind) || addAttributeButton());
+  // A name opens the Library on it.
+  const chips = values.map((t, i) => h('span', { class: ['chip', edit && 'has-x'], title: t.name, 'data-key': t.id }, h('a', { class: 't', href: `#/library?${kind}=${t.id}` }, t.name),
+    edit && h('button', { type: 'button', class: 'x', 'aria-label': words.remove(t.name), onclick: () => remove(t, i) }, icon('close', 's'))));
   let add = null;
-  if (edit && st[adding]) add = setPicker(kind);
+  if (edit && st.adding[kind]) add = setPicker(kind);
   else if (edit) {
-    add = h('button', { type: 'button', class: 'chip outline', onclick: single(() => { st[adding] = true; draw(); find(`[data-key="${list}"] .tag-add input`).focus(); }) }, icon('plus', 's'), addLabel);
+    add = h('button', { type: 'button', class: 'chip outline', onclick: single(() => { st.adding[kind] = true; draw(); find(`[data-key="${list}"] .tag-add input`).focus(); }) }, icon('plus', 's'), words.add);
   }
   // Each value on its way has a draft of its own, so that one never takes another's place.
   const failed = Object.entries(st.drafts).filter(([k]) => SET_KEY.exec(k)?.[2] === kind)
     .map(([k, draft]) => unsaved(k, `“${draft.value}” not ${k.startsWith('un') ? 'removed' : 'saved'}`));
-  return h('section', { 'data-key': list }, h('h2', { class: 'section-h' }, title),
-    h('div', { class: 'tags-edit' }, chips, add, !edit && !values.length && h('span', { class: 't3' }, `No ${list}`)), failed);
+  return h('section', { class: !(kind in OWN_PLACE) && 'own-set', 'data-key': list }, h('h2', { class: 'section-h' }, words.title),
+    h('div', { class: 'tags-edit' }, chips, add, !edit && !values.length && h('span', { class: 't3' }, words.none)), failed);
 }
 
-export const tags = () => valueSet('tag');
+export const tags = () => (attr('tag') ? valueSet('tag') : null);
 
 export function note() {
   const d = st.doc;
-  if (!canEdit()) return h('section', { 'data-key': 'note' }, h('h2', { class: 'section-h' }, 'Note'), h('p', { class: 't2' }, d.note || 'No note'));
-  const area = grow(textField('note', h('textarea', { class: 'field', rows: '1', maxlength: '2000', placeholder: 'Add a note for the household', 'data-field': 'note', 'aria-label': 'Note' })));
-  return h('section', { 'data-key': 'note' }, h('h2', { class: 'section-h' }, 'Note'), area, unsaved('note'));
+  const name = attr('note')?.name;
+  if (!name) return null;
+  const section = (...body) => h('section', { 'data-key': 'note' }, h('h2', { class: 'section-h' }, name), body);
+  if (!canEdit()) return section(h('p', { class: 't2' }, d.note || `No ${name.toLowerCase()}`));
+  const area = grow(textField('note', h('textarea', { class: 'field', rows: '1', maxlength: '2000', placeholder: 'Add a note for the household', 'data-field': 'note', 'aria-label': name })));
+  return section(area, unsaved('note'));
 }
 
 const byArchive = (e) => e.who === 'Archive' && !e.by_claude;

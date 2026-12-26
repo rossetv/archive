@@ -2,6 +2,7 @@
 import { clear } from '../dom.js';
 import { ENTRY } from '../api.js';
 import { getSort } from './context.js';
+import { attributes, byKey } from '../attributes.js';
 
 export const PAGE = 60;
 export const BULK_CAP = 500;
@@ -29,9 +30,12 @@ export const title = (d) => d.title || d.file;
 
 // Kept between visits so coming back from a document finds the same search and filters.
 export const S = {
-  q: '', sort: null, view: 'list', from: '', to: '', noDate: false, senderFind: '',
+  q: '', sort: null, view: 'list', from: '', to: '', noDate: false,
+  // The values picked, by facet or by the key of an attribute, and the dates and amounts asked for, by key.
   f: Object.fromEntries(FACETS.map((k) => [k, new Set()])),
-  moreSenders: false, moreTags: false,
+  r: {},
+  // Where the person typed in a find box, opened a list in full, or folded a group by hand.
+  finds: {}, more: new Set(), fold: new Map(),
   shown: false, // the order is the one the arrivals card's Show gave
 };
 export const T = {}; // what the current visit holds
@@ -45,9 +49,69 @@ export function leaveBest() {
 export function resetFilters() {
   leaveBest();
   S.shown = false;
-  S.q = ''; S.from = ''; S.to = ''; S.noDate = false;
-  for (const k of FACETS) S.f[k].clear();
+  S.q = '';
+  clearPicks();
 }
+
+export function clearPicks() {
+  S.from = ''; S.to = ''; S.noDate = false;
+  for (const set of Object.values(S.f)) set.clear();
+  S.r = {};
+}
+
+/* ---------- attributes ---------- */
+
+// The four that have facets of their own, whose keys are the facets' names.
+export const CORE = ['sender', 'type', 'person', 'tag'];
+export const attr = (key) => byKey(M.ctx, key);
+// The other attributes that can be filtered by: free text has no filter.
+export const ownFilters = () => attributes(M.ctx).filter((a) => !CORE.includes(a.builtin) && a.kind !== 'text');
+export const isRange = (a) => a.kind === 'date' || a.kind === 'amount';
+export const valuesOf = (k) => (S.f[k] ||= new Set());
+
+export function setRange(key, end, v) {
+  const r = { from: '', to: '', ...S.r[key], [end]: v };
+  if (r.from || r.to) S.r[key] = r;
+  else delete S.r[key];
+}
+
+const over = (a, b) => (/^\d{4}-/.test(a) ? a > b : Number(a) > Number(b));
+const BACKWARDS = {
+  date: 'The From date is after the To date. Change one of them to see results.',
+  amount: 'The From amount is more than the To amount. Change one of them to see results.',
+};
+export const isBackwards = (message) => Object.values(BACKWARDS).includes(message);
+// What is wrong with a range that ends before it starts, or '' for none.
+export function backwards(from, to) {
+  if (!from || !to || !over(from, to)) return '';
+  return /^\d{4}-/.test(from) ? BACKWARDS.date : BACKWARDS.amount;
+}
+export const anyBackwards = () => [S, ...Object.values(S.r)].map((r) => backwards(r.from, r.to)).find(Boolean) || '';
+
+// An amount as typed, as the plain figure the address carries; null where it cannot be read.
+export function readAmount(text) {
+  let s = text.replace(/\s/g, '').replace(/^([£€$¥]|[a-z]{3})|([£€$¥]|[a-z]{3})$/gi, '');
+  if (/^-?\d{1,3}(,\d{3})+(\.\d{1,3})?$/.test(s)) s = s.replaceAll(',', '');
+  else if (/^-?\d+,\d{1,2}$/.test(s)) s = s.replace(',', '.');
+  return /^-?\d{1,12}(\.\d{1,3})?$/.test(s) ? s : null;
+}
+
+// Drops what names an attribute that is off or deleted.
+export function pruneFilters() {
+  const own = ownFilters();
+  for (const [k, set] of Object.entries(S.f)) {
+    const known = CORE.includes(k) ? attr(k) : FACETS.includes(k) || own.some((a) => a.key === k && !isRange(a));
+    if (!known) set.clear();
+  }
+  for (const k of Object.keys(S.r)) if (!own.some((a) => a.key === k && isRange(a))) delete S.r[k];
+}
+
+// A household's name for an attribute, as it stands within a sentence.
+export const lower = (name) => (/^\p{Lu}{2}/u.test(name) ? name : name.charAt(0).toLowerCase() + name.slice(1));
+export const plural = (word) => (/s$|^people$/i.test(word) ? word : `${word}s`);
+export const some = (word) => (plural(word) === word ? word : `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`);
+// One of its values: what the two that are named for many call one of theirs.
+export const oneOf = (a) => (a.builtin === 'person' && a.name === 'People' ? 'person' : a.builtin === 'tag' && a.name === 'Tags' ? 'tag' : lower(a.name));
 
 // An entry gone back to has a state; one a link has just made has none yet.
 addEventListener('popstate', () => { M.back = history.state !== null; });
@@ -58,11 +122,13 @@ addEventListener('hashchange', () => {
   if (!/^#\/(library|doc|review)\b/.test(location.hash)) S.sort = getSort();
   if (!ENTRY.test(location.hash)) return;
   resetFilters();
-  Object.assign(S, { sort: null, view: 'list', senderFind: '', moreSenders: false, moreTags: false });
+  Object.assign(S, { sort: null, view: 'list', finds: {}, more: new Set(), fold: new Map() });
   M.known = false;
 });
 
-export const filterCount = () => FACETS.reduce((n, k) => n + S.f[k].size, 0) + (S.from ? 1 : 0) + (S.to ? 1 : 0) + (S.noDate ? 1 : 0);
+export const filterCount = () => Object.values(S.f).reduce((n, set) => n + set.size, 0)
+  + Object.values(S.r).reduce((n, r) => n + Boolean(r.from) + Boolean(r.to), 0)
+  + (S.from ? 1 : 0) + (S.to ? 1 : 0) + (S.noDate ? 1 : 0);
 export const plain = () => !S.q && !filterCount();
 export const effectiveSort = () => S.sort || (S.q ? 'best' : 'newest');
 

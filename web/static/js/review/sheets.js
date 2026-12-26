@@ -2,7 +2,8 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtDate, viaText } from '../common.js';
-import { current, longDate, plural, shown } from './step.js';
+import { current, isAdded, longDate, plural, shown } from './step.js';
+import { attributes, valueText } from '../attributes.js';
 import { DOUBT } from './pile.js';
 
 const sheetHead = (title, close) => h('div', { class: 'panel-head' }, h('h2', null, title),
@@ -80,14 +81,26 @@ export function details(ctx, doc, field) {
   const title = doc.title || doc.file;
   // Named only from the collections this person sees.
   const collection = ctx.me().collections.find((c) => c.id === doc.collection.id);
+  // Only what is on, by the names the household has; an added one has a row when it holds something or is asked about.
+  const on = attributes(ctx);
+  const named = (key, fallback) => (on.find((a) => a.key === key)?.name === fallback ? fallback : on.find((a) => a.key === key)?.name);
+  const people = named('person', 'People');
+  const added = on.filter((a) => isAdded(a.key)).map((a) => {
+    const value = valueText(doc.attributes?.find((v) => v.key === a.key));
+    return (value || a.key === field) && row(a.key, a.name, value);
+  });
   let box;
   const content = document.createDocumentFragment();
   content.append(
     sheetHead(title, () => box.close()),
     h('div', { class: 'panel-body' }, h('div', null,
-      row('date', 'Date', doc.date && longDate(doc.date)), row('sender', 'Sender', doc.sender?.name), row('type', 'Type', doc.type?.name),
-      row('person', doc.people.length > 1 ? 'People' : 'Person', doc.people.length && shown('person', current(doc, 'person'))), collection && row('collection', 'Collection', collection.name),
-      row('tags', 'Tags', doc.tags.map((t) => t.name).join(', ')),
+      row('date', 'Date', doc.date && longDate(doc.date)),
+      named('sender', 'Sender') && row('sender', named('sender', 'Sender'), doc.sender?.name),
+      named('type', 'Type') && row('type', named('type', 'Type'), doc.type?.name),
+      people && row('person', people === 'People' && doc.people.length < 2 ? 'Person' : people, doc.people.length && shown('person', current(doc, 'person'))),
+      collection && row('collection', 'Collection', collection.name),
+      added,
+      named('tag', 'Tags') && row('tag', named('tag', 'Tags'), doc.tags.map((t) => t.name).join(', ')),
       row('', 'File', `${doc.file} · ${plural(doc.pages, 'page')}`), row('', 'Came in', `${viaText(doc.via)}, ${fmtDate(doc.added_at)}`))),
     h('div', { class: 'panel-foot' }, h('a', { class: 'btn', href: '#/doc/' + doc.id }, 'Open the document')));
   box = ctx.sheet(content, { label: title });

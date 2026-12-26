@@ -1,5 +1,5 @@
 .row-flex.nowrap { flex-wrap: nowrap; }
-.grow { min-width: 0; flex: 1; }
+.people-tbl .grow, .invite-row .grow { min-width: 0; flex: 1; }
 .push { margin-right: auto; }
 .perm-badges { display: flex; flex-wrap: wrap; gap: var(--space-8); padding: var(--space-16); }
 .perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); column-gap: var(--space-12); }

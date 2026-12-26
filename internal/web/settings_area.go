@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
@@ -49,7 +50,9 @@ type SettingsDeps struct {
 	Store    *settings.Store
 	Secrets  *secrets.Store
 	Taxonomy *taxonomy.Service
-	Mail     MailAdmin
+	// Attributes changes the attributes themselves.
+	Attributes *attrchange.Service
+	Mail       MailAdmin
 	// Maintenance reports the last nightly run; nil means none is known.
 	Maintenance interface {
 		Last(ctx context.Context) (maintenance.Result, bool, error)
@@ -115,6 +118,7 @@ func SettingsArea(d SettingsDeps) Area {
 		r.Handle("GET", "/api/rule-advice", ms, advice.list)
 		r.Handle("POST", "/api/rule-advice/check", ms, advice.check)
 		r.Handle("POST", "/api/rule-advice/keep", ms, advice.keep)
+		s.attributeRoutes(r, advice)
 
 		r.Handle("GET", "/api/settings/mail", ms, s.getMail)
 		r.Handle("PUT", "/api/settings/mail", ms, s.putMail)
@@ -129,6 +133,11 @@ func SettingsArea(d SettingsDeps) Area {
 		r.Handle("POST", "/api/taxonomy/{kind}/impact", ms, s.impactAll)
 		r.Handle("POST", "/api/taxonomy/{kind}/merge", ms, s.mergeAll)
 		r.Handle("POST", "/api/taxonomy/{kind}/delete", ms, s.deleteAll)
+		r.Handle("POST", "/api/taxonomy/{kind}/{id}/names", ms, s.addName)
+		r.Handle("DELETE", "/api/taxonomy/{kind}/{id}/names", ms, s.removeName)
+		r.Handle("POST", "/api/taxonomy/{kind}/{id}/ids", ms, s.addID)
+		r.Handle("DELETE", "/api/taxonomy/{kind}/{id}/ids", ms, s.removeID)
+		r.Handle("POST", "/api/taxonomy/{kind}/{id}/own-name", ms, s.ownName)
 
 		r.Handle("GET", "/api/settings/proxies", ms, s.getProxies)
 		r.Handle("PUT", "/api/settings/proxies", ms, s.putProxies)
@@ -160,7 +169,14 @@ func settingsConflict(msg string) error { return &apiErr{http.StatusConflict, ms
 func settingsFail(w http.ResponseWriter, err error) {
 	var ae *apiErr
 	var ends errNewSignIn
+	var worded interface{ Text() string } // a refusal that carries its own sentence
 	switch {
+	case errors.As(err, &worded):
+		Error(w, http.StatusConflict, worded.Text())
+	case errors.Is(err, taxonomy.ErrLastID):
+		Error(w, http.StatusConflict, taxonomy.LastIDText)
+	case errors.Is(err, taxonomy.ErrNameUnusable):
+		Error(w, http.StatusBadRequest, taxonomy.NameUnusableText)
 	case errors.As(err, &ends):
 		JSON(w, http.StatusConflict, map[string]any{"error": ends.msg, "new_sign_in": true})
 	case errors.Is(err, errStale):

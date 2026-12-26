@@ -77,7 +77,10 @@ type Error struct {
 	NoModel bool
 	// Unsent says no connection was made, so nothing reached the provider.
 	Unsent bool
-	asked  string
+	// BadRequest marks a 400 that blamed neither the model nor the answer's
+	// length, so what was sent may be what the provider would not take.
+	BadRequest bool
+	asked      string
 	// overCap says the request was refused for the answer length it allowed.
 	overCap bool
 }
@@ -282,6 +285,7 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 	}
 	e := said(Permanent, "", c.name()+" refused this document.")
 	e.overCap = code == 400 && (r.Error.Param == "max_output_tokens" || strings.Contains(r.Error.Message, "max_output_tokens"))
+	e.BadRequest = code == 400 && !e.overCap
 	return e
 }
 

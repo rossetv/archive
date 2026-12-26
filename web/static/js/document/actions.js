@@ -1,5 +1,6 @@
 // What can be done to the open document.
 import { confirmStepUp } from '../stepup.js';
+import { byKey } from '../attributes.js';
 import { load, draw } from '../document.js';
 import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, deletedWords } from '../trash.js';
 import { st, url, save, doubt, patch, setPill } from './state.js';
@@ -153,9 +154,12 @@ export async function noDate() {
 // Takes back the "Saved" of a send that wrote nothing.
 const wroteNothing = (mine) => { if (st === mine) setPill(mine.pending ? 'saving' : null); };
 
-// The values of a document as its page shows them.
-const seenIn = (d) => ({
-  title: d.title || '', date: d.date || '', sender: d.sender?.name || '', type: d.type?.name || '', people: d.people.map((p) => p.name),
+// The values of a document as its page shows them. Naming one that is off refuses the save.
+const seenIn = (ctx, d) => ({
+  title: d.title || '', date: d.date || '',
+  ...(byKey(ctx, 'sender') && { sender: d.sender?.name || '' }),
+  ...(byKey(ctx, 'type') && { type: d.type?.name || '' }),
+  ...(byKey(ctx, 'person') && { people: d.people.map((p) => p.name) }),
   collection: d.collection.id,
 });
 
@@ -178,7 +182,7 @@ export async function looksRight() {
   const ok = await save(null, null, async (opts) => {
     try {
       // Read when sent, after the person's own saves before it.
-      return await api.patch(path, { confirm: true, seen: seenIn(mine.doc) }, opts);
+      return await api.patch(path, { confirm: true, seen: seenIn(mine.ctx, mine.doc) }, opts);
     } catch (e) {
       if (e.status !== 409) throw e;
       changed = true;

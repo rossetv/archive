@@ -119,7 +119,7 @@ func defaultFiling() map[string]any {
 	return map[string]any{
 		"title": "Electricity bill", "date": "2026-03-01", "sender": "Acme Energy", "type": "Bill",
 		"tags": []string{"utilities"}, "people": []string{"Alex"}, "note": "", "matched_collection_rules": []int64{},
-		"confidence": "high", "reason": "",
+		"confidence": "high", "reason": "", "doubts": []any{},
 	}
 }
 

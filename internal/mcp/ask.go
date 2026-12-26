@@ -223,7 +223,7 @@ func (t *tools) now() time.Time {
 // shown is a name as a question quotes it: one short line that cannot close its
 // own quotes and go on in Archive's voice.
 func shown(name string) string {
-	line, cut := cleantext.Cut(name, 60)
+	line, cut := cleantext.Cut(cleantext.Blanks(name), 60)
 	if cut {
 		line += "..."
 	}
@@ -253,8 +253,15 @@ func counted(n int) string {
 	return fmt.Sprintf("%d documents", n)
 }
 
+// noneSeen is said of a count of none: the change may still touch documents the
+// person cannot see.
+const noneSeen = "no document you can see changes"
+
 func changing(n int) string {
-	if n == 1 {
+	switch n {
+	case 0:
+		return noneSeen
+	case 1:
 		return "1 document changes"
 	}
 	return fmt.Sprintf("%d documents change", n)

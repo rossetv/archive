@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/limits"
@@ -217,6 +218,10 @@ func (s *Store) TrashPage(ctx context.Context, p authz.Principal, cursor string,
 		FROM documents d LEFT JOIN senders s ON s.id = d.sender_id LEFT JOIN types t ON t.id = d.type_id
 		LEFT JOIN users u ON u.id = d.trashed_by
 		WHERE ` + where + ` ORDER BY d.trashed_at DESC, d.id DESC LIMIT ?`
+	set, err := attributes.Load(ctx, s.db.R)
+	if err != nil {
+		return out, "", err
+	}
 	rs, err := s.db.R.QueryContext(ctx, q, append(args, limit+1)...)
 	if err != nil {
 		return out, "", err
@@ -244,7 +249,13 @@ func (s *Store) TrashPage(ctx context.Context, p authz.Principal, cursor string,
 		if r.MovedBy == "" && !viaClaude {
 			r.MovedBy = "a removed user"
 		}
-		r.Date, r.Sender, r.Type = date.String, ref(sID, sName), ref(tID, tName)
+		r.Date = date.String
+		if set.On("sender") {
+			r.Sender = ref(sID, sName)
+		}
+		if set.On("type") {
+			r.Type = ref(tID, tName)
+		}
 		r.Photo, r.ByClaude, r.MovedAt = strings.HasPrefix(mime, "image/"), viaClaude, stamp(trashed)
 		if !viaClaude {
 			left := time.Unix(trashed, 0).Add(limits.TrashRetention).Sub(now)

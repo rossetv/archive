@@ -7,11 +7,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 )
@@ -73,7 +75,7 @@ const oldPeopleRule = "People: The person is the individual the document is main
 // shipped reports whether text is one of the rules Archive ships or shipped
 // with, which work without asking.
 func shipped(text string) bool {
-	return text == oldPeopleRule || slices.Contains(classify.Defaults(), text)
+	return text == oldPeopleRule || slices.Contains(classify.Defaults(), text) || slices.Contains(classify.AttributeRules(), text)
 }
 
 // stored is the advice on text in the list that hashes to in.
@@ -81,9 +83,14 @@ func stored(ctx context.Context, d *db.DB, list List, text string, in []byte) (A
 	if shipped(text) {
 		return Advice{Text: text, Judgement: Judgement{Verdict: Works}}, nil
 	}
+	return lookup(ctx, d, list, text, words(text), in)
+}
+
+// lookup is the advice kept by the words w, which text is shown for.
+func lookup(ctx context.Context, d *db.DB, list List, text string, w, in []byte) (Advice, error) {
 	var r row
 	err := d.R.QueryRowContext(ctx, `SELECT verdict, reason, rewrite, note, kept, abilities, tried, judged_in, tried_in
-		FROM rule_advice WHERE list = ? AND words = ?`, list, words(text)).
+		FROM rule_advice WHERE list = ? AND words = ?`, list, w).
 		Scan(&r.Verdict, &r.Reason, &r.Rewrite, &r.Note, &r.kept, &r.abilities, &r.tried, &r.judgedIn, &r.triedIn)
 	r.AboutAnother = r.judgedIn != nil
 	if errors.Is(err, sql.ErrNoRows) {
@@ -114,14 +121,49 @@ func ForRules(ctx context.Context, d *db.DB, list List, rules []string) ([]Advic
 // due as well. See Judge for rules.
 func Check(ctx context.Context, d *db.DB, c *ai.Client, model string, list List, rules []string, i int) (Advice, error) {
 	text, in := strings.TrimSpace(rules[i]), listHash(rules)
-	a, err := stored(ctx, d, list, text, in)
+	return verdict{
+		read: func(ctx context.Context) (Advice, error) { return stored(ctx, d, list, text, in) },
+		judge: func(ctx context.Context) (Judgement, error) {
+			set, err := attributes.Load(ctx, d.R)
+			if err != nil {
+				return Judgement{}, fmt.Errorf("rulecheck: %w", err)
+			}
+			return Judge(ctx, c, model, set, list, rules, i)
+		},
+		list:  list,
+		words: words(text),
+		in:    in,
+		// Words that are already a rule of the list get a verdict of their own.
+		vouch: func(rewrite string) []byte {
+			if slices.ContainsFunc(rules, func(rule string) bool { return strings.TrimSpace(rule) == rewrite }) {
+				return nil
+			}
+			return words(rewrite)
+		},
+	}.check(ctx, d, c)
+}
+
+// verdict is one thing to have judged: how it is read and asked about, and what
+// it is kept by.
+type verdict struct {
+	read  func(context.Context) (Advice, error)
+	judge func(context.Context) (Judgement, error)
+	list  List
+	words []byte
+	in    []byte // the hash of the list it is judged in
+	// vouch is what a suggestion is kept by, nil for one not to vouch for.
+	vouch func(rewrite string) []byte
+}
+
+func (v verdict) check(ctx context.Context, d *db.DB, c *ai.Client) (Advice, error) {
+	a, err := v.read(ctx)
 	if err != nil || (a.Verdict != "" && !a.Due && !a.Failed) {
 		return a, err
 	}
 	if c == nil {
 		return a, ErrNotReady
 	}
-	j, asked := Judge(ctx, c, model, list, rules, i)
+	j, asked := v.judge(ctx)
 	// Stopped from outside, the attempt says nothing of the provider.
 	if asked != nil && errors.Is(ctx.Err(), context.Canceled) {
 		return a, ctx.Err()
@@ -131,26 +173,26 @@ func Check(ctx context.Context, d *db.DB, c *ai.Client, model string, list List,
 	// A request that never left was no try: the rule stays as due as it was.
 	var e *ai.Error
 	if !errors.As(asked, &e) || !e.Unsent {
-		if err := record(ctx, d, list, rules, text, in, j, asked == nil); err != nil {
+		if err := v.record(ctx, d, j, asked == nil); err != nil {
 			return a, err
 		}
 	}
-	a, err = stored(ctx, d, list, text, in)
+	a, err = v.read(ctx)
 	a.Asked = true
 	a.Failed = a.Failed || asked != nil
 	return a, errors.Join(asked, err)
 }
 
-func record(ctx context.Context, d *db.DB, list List, rules []string, text string, in []byte, j Judgement, judged bool) error {
+func (v verdict) record(ctx context.Context, d *db.DB, j Judgement, judged bool) error {
 	now := time.Now().Unix()
 	var judgedIn []byte
 	if j.AboutAnother {
-		judgedIn = in
+		judgedIn = v.in
 	}
 	return d.Write(ctx, func(tx *sql.Tx) error {
 		if !judged {
 			_, err := tx.ExecContext(ctx, `INSERT INTO rule_advice (list, words, tried, tried_in, at) VALUES (?, ?, ?, ?, ?)
-				ON CONFLICT (list, words) DO UPDATE SET tried = excluded.tried, tried_in = excluded.tried_in`, list, words(text), Abilities, in, now)
+				ON CONFLICT (list, words) DO UPDATE SET tried = excluded.tried, tried_in = excluded.tried_in`, v.list, v.words, Abilities, v.in, now)
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO rule_advice (list, words, verdict, reason, rewrite, note, abilities, tried, judged_in, tried_in, at)
@@ -164,11 +206,14 @@ func record(ctx context.Context, d *db.DB, list List, rules []string, text strin
 					OR (excluded.verdict = 'broken' AND rule_advice.verdict = 'improve') THEN 0 ELSE rule_advice.kept END,
 				abilities = excluded.abilities, tried = excluded.tried, judged_in = excluded.judged_in,
 				tried_in = excluded.tried_in, at = excluded.at`,
-			list, words(text), j.Verdict, j.Reason, j.Rewrite, j.Note, Abilities, Abilities, judgedIn, judgedIn, now); err != nil {
+			v.list, v.words, j.Verdict, j.Reason, j.Rewrite, j.Note, Abilities, Abilities, judgedIn, judgedIn, now); err != nil {
 			return err
 		}
-		// Words that are already a rule of the list get a verdict of their own.
-		if j.Rewrite == "" || slices.ContainsFunc(rules, func(rule string) bool { return strings.TrimSpace(rule) == j.Rewrite }) {
+		if j.Rewrite == "" {
+			return nil
+		}
+		suggestion := v.vouch(j.Rewrite)
+		if suggestion == nil {
 			return nil
 		}
 		// The check that wrote a suggestion vouches for it, so taking it costs no
@@ -178,7 +223,7 @@ func record(ctx context.Context, d *db.DB, list List, rules []string, text strin
 			ON CONFLICT (list, words) DO UPDATE SET verdict = excluded.verdict, abilities = excluded.abilities,
 				tried = excluded.tried, tried_in = NULL, at = excluded.at
 			WHERE rule_advice.verdict = ''`,
-			list, words(j.Rewrite), Works, Abilities, Abilities, now)
+			v.list, suggestion, Works, Abilities, Abilities, now)
 		return err
 	})
 }
@@ -186,10 +231,14 @@ func record(ctx context.Context, d *db.DB, list List, rules []string, text strin
 // Keep remembers that the advice on text is not wanted, until the rule is
 // judged again. It reports whether there was advice to set aside.
 func Keep(ctx context.Context, d *db.DB, list List, text string) (bool, error) {
+	return keep(ctx, d, list, words(text))
+}
+
+func keep(ctx context.Context, d *db.DB, list List, w []byte) (bool, error) {
 	var n int64
 	err := d.Write(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE rule_advice SET kept = 1
-			WHERE list = ? AND words = ? AND verdict IN (?, ?)`, list, words(text), Improve, Broken)
+			WHERE list = ? AND words = ? AND verdict IN (?, ?)`, list, w, Improve, Broken)
 		if err != nil {
 			return err
 		}

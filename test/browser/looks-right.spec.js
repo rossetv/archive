@@ -108,6 +108,39 @@ test.describe('settling', () => {
   });
 });
 
+test.describe('with sender, type and people turned off', () => {
+  test.use({ ownStandin: true });
+
+  async function off(page, standin) {
+    for (const key of ['sender', 'type', 'person']) {
+      const res = await page.request.patch(`/api/attributes/${key}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { on: false } });
+      expect(res.ok(), await res.text()).toBe(true);
+    }
+    return doubted(page);
+  }
+  const status = (page, id) => async () => (await (await page.request.get(`/api/documents/${id}`)).json()).status;
+
+  test('"Looks right" on the document still settles it, and Undo takes it back', async ({ page, standin }) => {
+    const { id } = await off(page, standin);
+    await page.goto(`/#/doc/${id}`);
+    await parts(page).button.click();
+    await expect.poll(status(page, id)).toBe('ready');
+    await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(status(page, id)).toBe('needs');
+  });
+
+  test('"Looks right" in Review still settles it', async ({ page, standin }) => {
+    const { id } = await off(page, standin);
+    await page.goto(`/#/review/${id}`);
+    const button = page.getByRole('region', { name: 'What needs a look' }).getByRole('button', { name: 'Looks right' });
+    await expect(button).toBeVisible();
+    // Past the moment in which a press on a question just shown is ignored.
+    await page.waitForTimeout(400);
+    await button.click();
+    await expect.poll(status(page, id)).toBe('ready');
+  });
+});
+
 test.describe('answering on the document’s page', () => {
   test.use({ ownStandin: true });
 
@@ -142,7 +175,7 @@ test.describe('answering on the document’s page', () => {
   test('a half-typed answer is asked about before leaving, and not once given up', async ({ page }) => {
     const { id, callout } = await asked(page, [{ field: 'title', why: 'The top is cut off', others: [] }]);
     await callout.getByRole('button', { name: 'Something else…' }).click();
-    const box = callout.getByRole('combobox', { name: 'What should it be called?' });
+    const box = callout.getByRole('textbox', { name: 'What should it be called?' });
     await box.fill('Half a ti');
     await page.evaluate(() => { location.hash = '#/library'; });
     const question = page.getByRole('dialog', { name: 'Leave without saving?' });
@@ -168,7 +201,7 @@ test.describe('answering on the document’s page', () => {
     });
     expectError(500, `/api/documents/${id}`);
     await callout.getByRole('button', { name: 'Something else…' }).click();
-    const box = callout.getByRole('combobox');
+    const box = callout.getByRole('textbox');
     await box.fill('Typed answer');
     await box.press('Enter');
     return { id, callout, box };

@@ -1,0 +1,1 @@
+The number or ID the household has with whoever sent the document, which comes back on their later letters, such as an account, customer, policy, contract or membership number. Give the main one, and any other of these that is printed. Not the number of this one document, such as an invoice number, and not a phone or tax number or a bank account to pay into.

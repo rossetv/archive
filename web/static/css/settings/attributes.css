@@ -1,0 +1,26 @@
+.attr { align-items: center; padding-block: 0; }
+.attr-go { display: flex; flex: 1; flex-direction: column; align-items: flex-start; justify-content: center; min-width: 0; padding: var(--space-12) 0; color: inherit; }
+.attr-go:hover { text-decoration: none; }
+.attr .t { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-8); font-weight: var(--font-weight-medium); }
+.attr .n { flex: none; font-size: var(--font-size-callout); color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
+@media (hover: hover) { .attr:has(.attr-go:hover) { background-color: var(--colour-fill-hover); } }
+@media (width < 700px) { .attr .n { display: none; } }
+.kind-field .hint { margin-top: var(--space-6); }
+/* One list: the words open the attribute, and its switch, edit and delete stand beside them. */
+.attr-go .s { margin-top: var(--space-4); font-size: var(--font-size-footnote); line-height: var(--line-height-snug); color: var(--colour-text-tertiary); }
+.attr.off .t { color: var(--colour-text-secondary); }
+.attr .icon-btn { color: var(--colour-text-secondary); }
+/* "Only in" names any number of collections. */
+.attr .badge { height: auto; padding-block: var(--space-2); white-space: normal; overflow-wrap: anywhere; }
+.attr .acts { margin-inline: var(--space-8); }
+@media (width < 700px) {
+  .attr { display: grid; grid-template: 'words switch' auto 'words acts' 1fr / minmax(0, 1fr) auto; gap: 0 var(--space-8); padding-top: var(--space-12); }
+  .attr .attr-go { grid-area: words; align-self: center; padding: 0 0 var(--space-12); }
+  .attr .toggle { grid-area: switch; justify-self: end; }
+  .attr .acts { grid-area: acts; margin: 0 -12px 0 0; }
+}
+@media (width < 700px) and (pointer: coarse) { .spage .attr .acts { width: auto; gap: 0; } }
+/* The verdict stands one gap under the words it is about. */
+label:has(+ .make-check) textarea { display: block; }
+.make-check .adv-line { margin-top: 0; }
+.make-check .adv-acts { margin-bottom: 0; }

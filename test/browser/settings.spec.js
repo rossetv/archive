@@ -5,21 +5,21 @@ const { addDocument } = require('./support/documents');
 const PAGES = {
   overview: 'Settings', account: 'Your account', signin: 'Sign-in', users: 'Users and groups',
   collections: 'Collections', ai: 'AI providers', rules: 'Classification rules', email: 'Email inbox',
-  taxonomy: 'Tags, types and senders', claude: 'Claude connector', log: 'Security log',
+  attributes: 'Attributes', 'attributes/sender': 'Sender', 'attributes/tag': 'Tags', claude: 'Claude connector', log: 'Security log',
 };
 
-// The stand-in starts with eight rules, so one added to them is the ninth. Only the open rule is a field.
+// The stand-in starts with four rules, so one added to them is the fifth. Only the open rule is a field.
 const closedRule = (page, n) => page.getByRole('button', { name: new RegExp(`^Edit rule ${n}: `) });
 const ruleField = (page, n) => page.getByRole('textbox', { name: `Rule ${n}`, exact: true });
-const addRule = async (page, text, n = 9) => {
+const addRule = async (page, text, n = 5) => {
   await page.getByRole('button', { name: 'Add rule' }).click();
   await ruleField(page, n).fill(text);
 };
 const showsRule = (page, n, text) => expect(page.getByRole('button', { name: `Edit rule ${n}: ${text}`, exact: true })).toBeVisible();
-const onlyTheEight = async (page) => {
-  await expect(closedRule(page, 8)).toBeVisible();
-  await expect(closedRule(page, 9)).toHaveCount(0);
-  await expect(ruleField(page, 9)).toHaveCount(0);
+const onlyTheFour = async (page) => {
+  await expect(closedRule(page, 4)).toBeVisible();
+  await expect(closedRule(page, 5)).toHaveCount(0);
+  await expect(ruleField(page, 5)).toHaveCount(0);
 };
 // A phone's closed row has no arrows and no delete.
 const isPhone = (page) => page.viewportSize().width < 700;
@@ -68,12 +68,7 @@ test.describe('saving', () => {
       await test.step(path, async () => {
         await page.goto(`/#/settings/${path}`);
         await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
-        if (path === 'taxonomy') {
-          await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
-          await noSidewaysScroll(page);
-          await page.getByRole('tab', { name: /^Tags/ }).click();
-          await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
-        }
+        if (path === 'attributes/sender' || path === 'attributes/tag') await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
         await noSidewaysScroll(page);
       });
     }
@@ -85,7 +80,7 @@ test.describe('saving', () => {
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
     await page.reload();
-    await showsRule(page, 9, 'File anything about the boiler under Home');
+    await showsRule(page, 5, 'File anything about the boiler under Home');
   });
 });
 
@@ -115,7 +110,7 @@ async function fromActions(page, name, item) {
 
 test('renaming starts with the old name selected', async ({ page }) => {
   await madeUpSenders(page);
-  await page.goto('/#/settings/taxonomy');
+  await page.goto('/#/settings/attributes/sender');
   await fromActions(page, 'Boiler', 'Rename');
   const name = page.getByRole('textbox', { name: 'New name' });
   await expect(name).toBeFocused();
@@ -125,7 +120,7 @@ test('renaming starts with the old name selected', async ({ page }) => {
 
 test('after a dialog is saved the keyboard is back on that row, or the next where the row has gone', async ({ page }) => {
   await madeUpSenders(page);
-  await page.goto('/#/settings/taxonomy');
+  await page.goto('/#/settings/attributes/sender');
   await fromActions(page, 'Boiler', 'Rename');
   await page.getByRole('textbox', { name: 'New name' }).fill('Water heater');
   await page.keyboard.press('Enter');
@@ -168,7 +163,7 @@ test('closing a dialog whose request is on the way does not leave its outcome un
     const answer = await new Promise((resolve) => { release = resolve; });
     return answer ? route.fulfill(answer) : route.fallback();
   });
-  await page.goto('/#/settings/taxonomy');
+  await page.goto('/#/settings/attributes/sender');
   const sendAndCancel = async (name) => {
     release = null;
     await fromActions(page, name, 'Delete');
@@ -198,7 +193,7 @@ test('the save bar leaves as it came, and at once with reduced motion', async ({
   await addRule(page, 'File boiler papers under Home');
   expect(await leavingBar(page)).toMatchObject({ leaving: true, animation: expect.stringContaining('fade-out') });
   await expect(page.locator('.savebar')).toHaveCount(0);
-  await expect(ruleField(page, 9)).toHaveCount(0);
+  await expect(ruleField(page, 5)).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await addRule(page, 'File boiler papers under Home');
   expect(await leavingBar(page)).toMatchObject({ display: 'none' });
@@ -270,7 +265,7 @@ test('leaving while a save is under way asks, and a failed save keeps what was t
   await page.getByRole('dialog').getByRole('button', { name: 'Keep editing' }).click();
   release({ status: 500, json: { error: 'no room left' } });
   await expect(page.getByText('no room left').first()).toBeVisible();
-  await expect(ruleField(page, 9)).toHaveValue('File boiler papers under Home');
+  await expect(ruleField(page, 5)).toHaveValue('File boiler papers under Home');
 });
 
 test('a save that succeeds answers the question about leaving', async ({ page }) => {
@@ -315,11 +310,11 @@ test.describe('removing what a page read', () => {
     await page.goto('/#/settings/rules');
     await addRule(page, 'File boiler papers under Home');
     await save(page);
-    await closedRule(page, 9).click();
-    await page.getByRole('button', { name: 'Delete rule 9' }).click();
+    await closedRule(page, 5).click();
+    await page.getByRole('button', { name: 'Delete rule 5' }).click();
     await save(page);
     await page.reload();
-    await onlyTheEight(page);
+    await onlyTheFour(page);
 
     await page.goto('/#/settings/email');
     const senders = page.getByRole('textbox', { name: 'Sender address' });
@@ -361,7 +356,7 @@ test.describe('while a save runs', () => {
     await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: 'Saving' })).toHaveCount(1);
     release({ status: 500, json: { error: 'no room left' } });
-    await expect(ruleField(page, 9)).toBeFocused();
+    await expect(ruleField(page, 5)).toBeFocused();
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Discard' })).toBeEnabled();
   });
@@ -371,9 +366,9 @@ test.describe('while a save runs', () => {
     await elsewhere(page);
     await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
     await arrive(page, 'Classification rules');
-    await onlyTheEight(page);
+    await onlyTheFour(page);
     release();
-    await showsRule(page, 9, 'File boiler papers under Home');
+    await showsRule(page, 5, 'File boiler papers under Home');
   });
 
   test('a page come back to takes no typing until the save lands, and the next save is accepted', async ({ page }) => {
@@ -386,17 +381,17 @@ test.describe('while a save runs', () => {
     await page.getByRole('button', { name: 'Add rule' }).click({ force: true });
     await page.keyboard.type('Too soon');
     release();
-    await showsRule(page, 9, 'File boiler papers under Home');
-    await expect(closedRule(page, 10)).toHaveCount(0);
-    await expect(ruleField(page, 10)).toHaveCount(0);
+    await showsRule(page, 5, 'File boiler papers under Home');
+    await expect(closedRule(page, 6)).toHaveCount(0);
+    await expect(ruleField(page, 6)).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     // The bar of the page that was left may still be on its way out.
     await expect(page.locator('.savebar')).toHaveCount(0);
-    await addRule(page, 'File car papers under Home', 10);
+    await addRule(page, 'File car papers under Home', 6);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
     await page.reload();
-    await showsRule(page, 10, 'File car papers under Home');
+    await showsRule(page, 6, 'File car papers under Home');
   });
 });
 
@@ -466,10 +461,10 @@ test.describe('a save that is never answered', () => {
       await expect(page.locator('.spage')).toHaveCSS('opacity', '1');
       if (leaves) {
         // What was typed was left behind: the page is what the server holds, which never had the rule.
-        await onlyTheEight(page);
+        await onlyTheFour(page);
         await expect(page.locator('.savebar')).toHaveCount(0);
       } else {
-        await expect(ruleField(page, 9)).toHaveValue('File boiler papers under Home');
+        await expect(ruleField(page, 5)).toHaveValue('File boiler papers under Home');
         await expect(page.locator('.savebar')).toContainText('may or may not have been saved');
         await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
       }
@@ -582,7 +577,7 @@ test('a page whose reading is slow says it is loading', async ({ page }) => {
   await expect(page.locator('.wait')).toHaveCount(0);
 });
 
-test('a slow tab or filter puts the rows it leaves out of reach and says it is loading', async ({ page }) => {
+test('a slow filter puts the rows it leaves out of reach and says it is loading', async ({ page }) => {
   let release;
   let held;
   const hold = async (route) => { await held; await route.fallback(); };
@@ -598,9 +593,6 @@ test('a slow tab or filter puts the rows it leaves out of reach and says it is l
     await expect(page.locator('.spage > [inert]')).toHaveCount(0);
   };
   const card = page.locator('.spage > .card');
-  await page.goto('/#/settings/taxonomy');
-  await expect(card).toBeVisible();
-  await slow('**/api/taxonomy/type', page.getByRole('tab', { name: /^Types/ }), card);
   await page.goto('/#/settings/log');
   await expect(card).toBeVisible();
   await slow('**/api/security-log?*kind=*', page.locator('.kinds button').nth(1), card);

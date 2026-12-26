@@ -187,3 +187,19 @@ test.describe('the preview', () => {
     await expect(img).toHaveAttribute('data-untouched', '1');
   });
 });
+
+test('a row keeps its names after a visit to Settings', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone’s rows leave the collection out');
+  const [first] = docs;
+  const named = { ...first, status: 'ready', sender: { id: 1, name: 'Acme Energy' }, collection: { id: 9, name: 'Medical' } };
+  // Settings' styles stay loaded once its pages have been seen.
+  for (const settingsPage of ['attributes', 'collections', 'rules']) {
+    await page.goto(`/#/settings/${settingsPage}`);
+    await expect(page.locator('.spage h1')).toBeVisible();
+    await page.goto('/#/library');
+    await patch(page, named);
+    const meta = row(page, first.id).locator('.meta');
+    await expect(meta.locator('> span', { hasText: 'Acme Energy' }), `after ${settingsPage}`).toBeVisible();
+    await expect(meta.locator('> .coll:not(.sep)'), `after ${settingsPage}`).toBeVisible();
+  }
+});

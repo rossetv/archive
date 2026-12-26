@@ -15,6 +15,9 @@ const (
 	AIOpenAI    = "ai_openai"
 	Connector   = "connector"
 	SignIn      = "signin"
+	// Attributes fails while the AI provider refuses the form that asks for the
+	// household's attributes.
+	Attributes = "attributes"
 )
 
 // Status is the last report of one part. Message is a short fixed sentence,
@@ -36,6 +39,7 @@ var failMessages = map[string]string{
 	AIOpenAI:    "The OpenAI key or service isn't working",
 	Connector:   "The Claude connector isn't working",
 	SignIn:      "Sign-in needs attention",
+	Attributes:  "The AI provider refused your attributes",
 }
 
 // FaultPassword marks a mailbox that needs its password entered.
@@ -66,6 +70,8 @@ var explanations = map[string]string{
 	AIOpenAI:    "Nothing is lost; documents waiting for OpenAI are tried again.",
 	Connector:   "Claude could not use the connection. Nothing is lost; ask the person to connect Claude again.",
 	SignIn:      "Something about signing in is not working. People already signed in are not affected.",
+	Attributes: "Documents are still filed, with the added ones filled in one by one. " +
+		"Turn off or change the one you added last.",
 }
 
 var faultExplanations = map[string]string{

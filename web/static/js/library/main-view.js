@@ -2,7 +2,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { uploadFiles } from '../shell.js';
-import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, selectionOn } from './state.js';
+import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, selectionOn, attr, lower, plural, some } from './state.js';
 import { load, writeAddress } from './data.js';
 import { setSort, getSort } from './context.js';
 import { clearFacet, clearAll, changed } from './filters.js';
@@ -20,9 +20,11 @@ export function emptyArchive() {
   const upload = M.ctx.can('upload');
   // A phone cannot be dropped on.
   const touch = matchMedia('(pointer: coarse)').matches;
+  // What the household records of what Archive reads.
+  const read = ['title', 'date', ...['sender', 'type', 'tag'].flatMap((k) => (attr(k) ? [lower(attr(k).name)] : []))];
   return h('div', { class: 'column wide' },
     h('div', { class: 'empty', style: 'max-width:560px' }, icon('library', 'xl'), h('h2', null, 'Your archive is empty'),
-      h('p', null, upload ? 'Add your first documents. Archive reads each one, gives it a title, date, sender, type and tags, and files it. Nobody has to sort anything by hand.'
+      h('p', null, upload ? `Add your first documents. Archive reads each one, gives it a ${read.slice(0, -1).join(', ')} and ${read.at(-1)}, and files it. Nobody has to sort anything by hand.`
         : 'Nothing has been filed yet.')),
     upload && h('div', { class: 'dropzone', role: 'button', tabindex: '0', onclick: () => input.click(),
       onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } } },
@@ -48,9 +50,11 @@ function noAccess() {
 
 function noMatch() {
   const filtered = filterCount() > 0;
+  const sender = attr('sender');
+  const byName = sender ? `${some(lower(sender.name))}’s name or ` : '';
   return h('div', { class: 'empty' }, icon('search', 'xl'),
     h('h2', null, S.q ? `Nothing matches “${S.q}”` : 'No documents match'),
-    h('p', null, filtered ? 'Some filters are on. Take one off, or clear them all.' : 'Check the spelling, or try a sender’s name or a single word from the document.'),
+    h('p', null, filtered ? 'Some filters are on. Take one off, or clear them all.' : `Check the spelling, or try ${byName}a single word from the document.`),
     h('div', { class: 'actions' },
       filtered && h('button', { type: 'button', class: 'btn', onclick: clearAll }, 'Clear filters'),
       S.q && h('button', { type: 'button', class: 'btn', onclick: clearSearch }, 'Clear search')));
@@ -118,12 +122,13 @@ function paint(main) {
   }
   const arrivals = plain() ? arrivalsCard() : null;
   const shown = arrivals ? T.docs.filter((d) => !T.carded.has(d.id)) : T.docs;
-  const types = list('type');
+  const type = attr('type');
+  const types = type ? list('type') : [];
   const nothing = foundNothing();
   // With a type chosen the row stays: it is where the choice is taken off.
-  const kinds = !(nothing && !filterCount()) && h('div', { class: 'kinds only-narrow', role: 'group', 'aria-label': 'Type' },
+  const kinds = !(nothing && !filterCount()) && h('div', { class: 'kinds only-narrow', role: 'group', 'aria-label': type?.name || 'Filters' },
     filtersChip(),
-    h('button', { type: 'button', class: ['chip', !S.f.type.size && 'on'], onclick: () => clearFacet('type') }, 'All types'),
+    type && h('button', { type: 'button', class: ['chip', !S.f.type.size && 'on'], onclick: () => clearFacet('type') }, `All ${plural(lower(type.name))}`),
     types.map((v) => chipFor('type', v)));
   const sort = effectiveSort();
   const scope = M.ctx.me().all_collections === false && T.base != null && `${M.ctx.me().collections.map((c) => c.name).join(', ')} only`;

@@ -2,8 +2,8 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { looksRightButton } from '../document/callout.js';
-import { answerButtons, ASK, labelOf } from './answers.js';
-import { current, LABEL, plural, shown } from './step.js';
+import { answerButtons, askOf, labelOf, valueOf } from './answers.js';
+import { attributeOf, current, isAdded, labelFor, plural, shown } from './step.js';
 
 // Why nothing could be asked about one field.
 const HEADLINE = {
@@ -31,7 +31,11 @@ export function endScreen({ rest, did, where, again, leave }) {
 export const chips = (values, pick, now) => values.map((v) => chip(v, (e) => pick(v, e), { value: v, now: v === now }));
 
 // The other values the document itself suggests for the field in doubt.
-export const others = (q, pick) => q.others.map((c) => chip(shown(q.field, c.value), (e) => pick(c.value, e), { value: c.value }));
+export const others = (q, pick) => q.others.map((c) => {
+  // An account is written with its provider, and answered by its ID.
+  const text = c.id ? c.value : shown(q.field, c.value);
+  return chip(text, (e) => pick(valueOf(c), e), { value: valueOf(c) });
+});
 
 // Which document is being asked about, with what has been answered for it.
 function nameLine({ step, data }) {
@@ -88,19 +92,22 @@ function answers({ step, data, edit, previous, on, me }) {
     };
   }
   if (edit) {
-    const named = field === 'sender' || field === 'person';
+    const kind = isAdded(field) ? attributeOf(field).kind : null;
+    const named = ['sender', 'person', 'tag'].includes(field) || ['one', 'several', 'id'].includes(kind);
+    const date = field === 'date' || kind === 'date';
     let value = '';
     if (field !== 'type') {
       value = h('input', {
-        class: 'field', id: 'rv-input', 'aria-label': LABEL[field],
-        ...(field === 'date' ? { type: 'date' } : { type: 'text', autocomplete: 'off', enterkeyhint: 'done' }),
+        class: 'field', id: 'rv-input', 'aria-label': labelFor(field),
+        ...(date ? { type: 'date' } : { type: 'text', autocomplete: 'off', enterkeyhint: 'done', inputmode: kind === 'amount' && 'decimal' }),
+        ...(kind === 'date' && { min: '1900-01-01', max: '2199-12-31' }),
         value: named ? '' : step.picks[field] ?? current(doc, field) ?? '',
-        placeholder: named ? 'Type a name' : null,
+        placeholder: named ? (kind === 'id' ? 'Type an ID' : 'Type a name') : null,
         oninput: named ? on.suggest : null,
       });
     }
     return {
-      why: why(LABEL[field], ASK[field]),
+      why: why(labelFor(field), askOf(field)),
       value: step.kept[field] === undefined ? value : [value, h('div', { class: 'rv-why' }, `Saved now: ${shown(field, current(doc, field))}`)],
       chips: named && step.kept[field] === undefined ? others(q, on.pick) : [],
       actions: [button('Cancel', on.cancel, 'ghost'), field !== 'type' && primary('File it', on.save)],
@@ -108,7 +115,7 @@ function answers({ step, data, edit, previous, on, me }) {
   }
   return {
     why: why(labelOf(q, step.at, data.doubts.length), q.why),
-    value: ASK[field],
+    value: askOf(field),
     chips: answerButtons(data, q, { collections: me.collections || [], pick: on.pick, other: on.edit }),
     actions: [back, skip],
   };

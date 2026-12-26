@@ -11,8 +11,8 @@ import (
 	"strings"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
-	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/limits"
 )
 
@@ -40,13 +40,13 @@ func (e *editor) patchFor(req api.BulkRequest) (api.PatchRequest, error) {
 		if req.Op == "remove_people" {
 			list, into = "person", &r.RemovePeople
 		}
-		id := v.ID
-		if id == 0 {
-			var err error
-			id, err = db.Named(e.ctx, e.tx, ListFields[list].Table, v.Name, 0)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return r, err
-			}
+		a, err := e.builtin(list)
+		if err != nil {
+			return r, err
+		}
+		id, err := e.idOf(a, *v)
+		if err != nil {
+			return r, err
 		}
 		*into = []int64{id}
 	case "set_type", "set_sender":
@@ -64,8 +64,78 @@ func (e *editor) patchFor(req api.BulkRequest) (api.PatchRequest, error) {
 			return r, invalid("set_collection needs a collection id")
 		}
 		r.Collection = &v.ID
+	case "set_value", "add_value", "remove_value":
+		return e.patchValue(req)
 	default:
 		return r, invalid("unknown bulk op %q", req.Op)
+	}
+	return r, nil
+}
+
+// idOf is the id of the value ref means, 0 for a name that no value goes by.
+func (e *editor) idOf(a attributes.Attribute, ref api.SetRef) (int64, error) {
+	if ref.ID != 0 {
+		return ref.ID, nil
+	}
+	id, err := attributes.Find(e.ctx, e.tx, a, ref.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return id, err
+}
+
+// patchValue is patchFor of the ops that name their attribute.
+func (e *editor) patchValue(req api.BulkRequest) (api.PatchRequest, error) {
+	var r api.PatchRequest
+	a, err := e.usableKey(req.Attribute)
+	if err != nil {
+		return r, err
+	}
+	// What can be done to several documents is what can be done with today's
+	// sender, type, people and tags.
+	want := attributes.Several
+	if req.Op == "set_value" {
+		want = attributes.One
+	}
+	if a.Kind != want {
+		return r, invalid("%s cannot be used on “%s”", req.Op, a.Name)
+	}
+	ref := api.SetRef{}
+	if req.Value != nil {
+		ref = *req.Value
+	}
+	if req.Op != "set_value" && ref.ID == 0 && ref.Name == "" {
+		return r, invalid("%s needs a value", req.Op)
+	}
+	var remove []int64
+	if req.Op == "remove_value" {
+		id, err := e.idOf(a, ref)
+		if err != nil {
+			return r, err
+		}
+		remove = []int64{id}
+	}
+	switch {
+	case a.Builtin == "sender":
+		r.Sender = &ref
+	case a.Builtin == "type":
+		r.Type = &ref
+	case a.Builtin == "person" && remove != nil:
+		r.RemovePeople = remove
+	case a.Builtin == "person":
+		r.AddPeople = []api.SetRef{ref}
+	case a.Builtin == "tag" && remove != nil:
+		r.RemoveTags = remove
+	case a.Builtin == "tag":
+		r.AddTags = []api.SetRef{ref}
+	default:
+		c := api.AttributeChange{Remove: remove}
+		if req.Op == "set_value" {
+			c.Ref = &ref
+		} else if remove == nil {
+			c.Add = []api.SetRef{ref}
+		}
+		r.Attributes = map[string]api.AttributeChange{a.Key: c}
 	}
 	return r, nil
 }
@@ -107,6 +177,10 @@ func (s *Store) Bulk(ctx context.Context, p authz.Principal, req api.BulkRequest
 		if req.Op != "trash" {
 			var err error
 			if patch, err = e.patchFor(req); err != nil {
+				return err
+			}
+			// Refused even when none of the documents is one to change.
+			if err := e.usablePatch(patch); err != nil {
 				return err
 			}
 		}
@@ -162,7 +236,8 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 		put := map[int64]bool{} // a document has one entry for each detail changed
 		// A change to a list is undone as a whole, with the right to manage settings.
 		var list bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM value_changes WHERE batch = ?)", batch).Scan(&list); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM value_changes WHERE batch = ?1)
+			OR EXISTS (SELECT 1 FROM attribute_changes WHERE batch = ?1)`, batch).Scan(&list); err != nil {
 			return err
 		}
 		if list {
@@ -195,6 +270,26 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 			return err
 		}
 		e := s.newEditor(ctx, tx, p, NewBatch())
+		// One that writes what cannot be written is refused whole.
+		for _, h := range entries {
+			if h.restored {
+				continue
+			}
+			a, ok, err := e.attr(h.field)
+			if err != nil {
+				return err
+			}
+			if !ok || a.On() {
+				continue
+			}
+			// The entry of one p does not hear of is left to undoRow, which
+			// finds nothing there.
+			if heard, err := e.hears(a); err != nil {
+				return err
+			} else if heard {
+				return usable(a)
+			}
+		}
 		record, err := e.records(open)
 		if err != nil {
 			return err

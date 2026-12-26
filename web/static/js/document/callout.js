@@ -2,13 +2,14 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { reasonText, sameName, stepLabel, steps } from '../common.js';
-import { st, url, can, value, patch } from './state.js';
+import { attributes } from '../attributes.js';
+import { st, url, can, value, patch, SET_KEY } from './state.js';
 import { draw } from '../document.js';
 import { takeDate, unsaved, keepPlace } from './side.js';
 import { answer, chooseCollection, rerun, restore, deleteForever, noDate, looksRight } from './actions.js';
-import { answerButtons, ASK } from '../review/answers.js';
+import { answerButtons, askOf, valueOf } from '../review/answers.js';
 import { needsKey, openReview } from '../review/pile.js';
-import { changes, current, namesIn, onScreen, read, shown, wire } from '../review/step.js';
+import { alike, attributeOf, changes, current, isAdded, isOn, namesIn, onScreen, read, shown, wire } from '../review/step.js';
 import { setQuestions } from './marks.js';
 import { setMode } from './reader.js';
 import { closeSheet } from '../sheet.js';
@@ -70,17 +71,17 @@ const CHANGED = 'Not saved: this document was changed meanwhile.';
 // moved on by this page's own saves alone, so that a save checked against it is refused over a change of someone else's.
 function asked(d) {
   const mine = st;
-  const about = JSON.stringify([onScreen(d), d.reason, d.fix, d.waiting]);
+  const about = JSON.stringify([onScreen(d), d.reason, d.fix, d.waiting, d.tags, d.note, attributes(mine.ctx).map((a) => [a.key, a.name])]);
   const ask = mine.ask ??= { at: 0, picks: {}, hand: new Set(), open: new Set(), typed: {} };
   ask.filed = false;
   // What was typed stays with its question; a save over a change made meanwhile is refused.
   if (ask.about === about || (ask.about && (ask.hand.size || typed(ask)))) return ask;
   ask.about = about;
-  read(d.id).catch(() => null).then((data) => {
+  read(d.id, mine.ctx).catch(() => null).then((data) => {
     // Without an answer, what was asked before stands.
     if (mine.ask !== ask || ask.about !== about || (!data && ask.data)) return;
     // A page nobody could read is no question about a field; the notice then offers what it can by itself.
-    const next = data && data.doubts.every((q) => ASK[q.field]) ? data : null;
+    const next = data && data.doubts.every((q) => q.field !== 'none' && q.field !== 'read') ? data : null;
     if (JSON.stringify(next?.doubts) !== JSON.stringify(ask.data?.doubts)) ask.since = performance.now();
     renew(mine, ask, next);
     if (st === mine) draw();
@@ -94,6 +95,7 @@ export const answers = (ask) => ({ ...ask.picks, ...typedIn(ask) });
 
 // Whether the document says what was answered. A title in other capitals is another title.
 const says = (doc, field, answer) => {
+  if (isAdded(field) || field === 'tag') return alike(field, current(doc, field), answer);
   const [is, wanted] = [current(doc, field), answer].map((v) => String(v ?? ''));
   return field === 'title' ? is === wanted : sameName(is, wanted);
 };
@@ -108,7 +110,12 @@ function drop(ask, field) {
 // Whether this name was on the document and is no longer: renamed, merged, deleted or taken off, so that sending it
 // could make it anew.
 function gone(old, now, field, name) {
-  const on = (doc) => (field === 'person' ? doc.people : ['sender', 'type'].includes(field) && doc[field] ? [doc[field]] : []);
+  const on = (doc) => {
+    if (field === 'person') return doc.people;
+    if (field === 'tag') return doc.tags;
+    if (isAdded(field)) return doc.attributes?.find((v) => v.key === field)?.refs || [];
+    return ['sender', 'type'].includes(field) && doc[field] ? [doc[field]] : [];
+  };
   const was = on(old).find((ref) => sameName(ref.name, name));
   return !!was && !on(now).some((ref) => ref.id === was.id && sameName(ref.name, was.name));
 }
@@ -123,8 +130,9 @@ function renew(mine, ask, data) {
     const still = data?.doubts.some((q) => q.field === field);
     if (still && current(ask.data.doc, field) === current(data.doc, field)) continue;
     drop(ask, field);
-    if (data && says(data.doc, field, answer)) continue;
-    const again = still && answer && field !== 'collection' && !(field === 'person' && namesIn(answer).length > 1);
+    // Turned off or deleted since: the question is gone, and there is nothing to say of the answer.
+    if (!isOn(field) || data && says(data.doc, field, answer)) continue;
+    const again = still && answer && field !== 'collection' && namesIn(answer).length < 2;
     if (again && gone(ask.data.doc, data.doc, field, answer)) left.push(`“${answer}”`);
     else if (again) {
       ask.open.add(field);
@@ -157,7 +165,7 @@ export function landed(ask, doc, was, open = ask.open) {
     const since = ask.open.has(field) && !open.has(field);
     if (answers(ask)[field] === was[field]) drop(ask, field);
     if (since) ask.open.add(field);
-    const at = field === 'person' ? 'people' : field;
+    const at = { person: 'people', tag: 'tags' }[field] || (isAdded(field) ? 'attributes' : field);
     ask.data.doc = { ...ask.data.doc, [at]: doc[at] };
   }
   ask.filed = doc.status !== 'needs';
@@ -178,7 +186,10 @@ export function land({ ask, doc, drafts, writes }) {
 function files(d, key, typed) {
   if (d.status !== 'needs' || d.in_trash || !typed) return false;
   if (d.fix === key && ['date', 'sender', 'collection'].includes(key)) return true;
-  if (d.cause !== 'doubt' || !['title', 'date', 'sender', 'type'].includes(key)) return false;
+  if (d.cause !== 'doubt') return false;
+  // Correcting any added attribute settles it too.
+  if (isAdded(key) && !SET_KEY.test(key)) return !alike(key, current(d, key), typed);
+  if (!['title', 'date', 'sender', 'type'].includes(key)) return false;
   // A title or date in other capitals is a change to the server; a sender or type is the same name.
   return key === 'title' || key === 'date' ? typed.trim() !== (d[key] || '') : !sameName(typed, d[key]?.name || '');
 }
@@ -191,8 +202,10 @@ const half = (mine) => [...mine.root.querySelectorAll('.callout .answers input')
 export function withPicks(mine, body, key, typed) {
   const { ask, doc } = mine;
   if (!ask?.data) return body;
-  // Someone added or removed there answers who it is about.
-  const set = body.add_people || body.remove_people ? 'person' : key;
+  // Someone added or removed there answers who it is about, or which tags or names it has.
+  let set = SET_KEY.exec(key)?.[2] ?? key;
+  if (body.add_people || body.remove_people) set = 'person';
+  else if (body.add_tags || body.remove_tags) set = 'tag';
   const { [set]: own, ...rest } = answers(ask);
   // Still being typed: its box stays open for the rest of it.
   delete rest[mine.root.querySelector('.callout .answers input:focus')?.dataset.field.replace('answer-', '')];
@@ -200,13 +213,20 @@ export function withPicks(mine, body, key, typed) {
   if (files(doc, key, typed) && half(mine)) throw new Error('The date typed as an answer is not a real date');
   ask.sent = { key, after: mine.writes + 1, was: { [set]: own, ...(fields.length && rest) }, open: new Set(ask.open) };
   if (!fields.length) return body;
-  return { ...changes(doc, rest), ...body, seen: known(ask, fields), confirm: true };
+  const theirs = changes(doc, rest);
+  const seen = wire(known(ask, fields));
+  // Both may change an attribute, and both say what was seen of theirs.
+  const attributeChanges = { ...theirs.attributes, ...body.attributes };
+  const seenAttributes = { ...seen.attributes, ...body.seen?.attributes };
+  return {
+    ...theirs, ...body, ...(Object.keys(attributeChanges).length && { attributes: attributeChanges }),
+    seen: { ...seen, ...(Object.keys(seenAttributes).length && { attributes: seenAttributes }) }, confirm: true,
+  };
 }
 
 // What the person knows these fields to say.
 export function known(ask, fields) {
-  const all = onScreen(ask.data.doc);
-  return wire(Object.fromEntries(fields.map((field) => [field, all[field]])));
+  return Object.fromEntries(fields.map((field) => [field, current(ask.data.doc, field) ?? '']));
 }
 
 const typed = (ask) => [...ask.open].some((field) => ask.typed[field]);
@@ -225,6 +245,9 @@ function unfinished(d) {
   const { ask } = mine;
   if (!ask?.data) return false;
   if (mine.confirming) return true;
+  Object.keys(answers(ask)).filter((field) => !isOn(field)).forEach((field) => drop(ask, field));
+  ask.data = { ...ask.data, doubts: ask.data.doubts.filter((q) => isOn(q.field)) };
+  if (!ask.data.doubts.length) return false;
   const waits = Object.entries(answers(ask)).some(([field, answer]) => !says(d, field, answer));
   if (!waits && !ask.open.size) return false;
   if (!ask.filed) {
@@ -291,21 +314,28 @@ async function send(ask, keep) {
   if (await answer(ask, keep) || st !== mine || mine.ask !== ask) return;
   ask.failed ||= 'Not saved.';
   draw();
+  // Refused because what was asked about has been turned off or deleted: the question then goes.
+  mine.ctx.refreshMe().then(() => { if (st === mine) draw(); });
 }
 
 function typedAnswer(field) {
   const mine = st;
   const { ask } = mine;
   const list = h('datalist', { id: `answers-${field}` });
-  const input = h('input', { class: 'field compact auto', 'aria-label': ASK[field], 'data-field': `answer-${field}`, maxlength: '300', autocomplete: 'off',
-    ...(field === 'date' ? { type: 'date' } : { type: 'text', list: list.id, placeholder: field === 'title' ? 'Title' : 'Name' }) });
+  const kind = isAdded(field) ? attributeOf(field).kind : null;
+  const date = field === 'date' || kind === 'date';
+  const listed = !date && !['title', 'note'].includes(field) && !['text', 'amount'].includes(kind);
+  const placeholder = ({ title: 'Title', note: 'Note' }[field] ?? { id: 'ID', amount: 'Amount', text: '' }[kind]) ?? 'Name';
+  const input = h('input', { class: 'field compact auto', 'aria-label': askOf(field), 'data-field': `answer-${field}`, maxlength: '300', autocomplete: 'off',
+    ...(date ? { type: 'date', ...(kind && { min: '1900-01-01', max: '2199-12-31' }) } : { type: 'text', list: listed && list.id, placeholder, inputmode: kind === 'amount' && 'decimal' }) });
   input.value = ask.typed[field] || '';
   // On its way: a redraw need not keep the box for the typing in it.
   if (mine.confirming) input.dataset.done = 'true';
   const suggest = () => {
-    if (field === 'date' || field === 'title') return;
+    if (!listed) return;
     mine.ctx.api.get(`/api/values/${field}?q=${encodeURIComponent(input.value.trim())}`)
-      .then(({ values }) => document.getElementById(list.id)?.replaceChildren(...values.map((v) => h('option', { value: v.name }))), () => {});
+      // An account is answered by one of its IDs, not by its name.
+      .then(({ values }) => document.getElementById(list.id)?.replaceChildren(...values.flatMap((v) => (kind === 'id' ? v.ids?.[0] ?? [] : [v.name])).map((value) => h('option', { value }))), () => {});
   };
   const file = (e) => {
     if (early(e)) return;
@@ -399,13 +429,13 @@ function question(q, i, number) {
       // What the button answers: a collection to keep and "No …" carry no value of their own.
       let answers = button.dataset.value;
       if (answers === undefined && field === 'collection' && button.dataset.main) answers = current(data.doc, field);
-      if (answers === undefined && button.textContent === `No ${field}`) answers = null;
+      if (answers === undefined && 'none' in button.dataset) answers = null;
       if (answers === undefined) return button;
       const on = picked && String(picks[field]) === String(answers);
       chosen ||= on;
       button.setAttribute('aria-pressed', String(on));
       if (on) button.prepend(icon('check', 's'));
-      const j = places.findIndex((c) => answers !== null && sameName(String(c.value), String(answers)));
+      const j = places.findIndex((c) => answers !== null && sameName(String(valueOf(c)), String(answers)));
       const place = places[j];
       return h('div', { class: ['ask-c', on && 'on'], 'data-answer': j >= 0 && `${i}-${j}` }, button,
         place?.page > 0 && st.doc.pages > 0 && h('button', {
@@ -420,10 +450,12 @@ function question(q, i, number) {
     }
     return list;
   };
-  return h('div', { class: 'ask-q', role: 'group', 'aria-label': ASK[field], 'data-q': i, 'data-key': `q-${field}` },
+  const asks = askOf(field);
+  return h('div', { class: 'ask-q', role: 'group', 'aria-label': asks, 'data-q': i, 'data-key': `q-${field}` },
     h('div', { class: 'ask-t' },
-      h('p', { class: 'c-ask' }, number > 0 && h('span', { class: 'asked-n', 'aria-hidden': 'true' }, String(number)), ASK[field]),
-      h('p', { class: 'ask-why' }, q.why.replace(/[.!?…]?$/, (end) => end || '.'))),
+      h('p', { class: 'c-ask' }, number > 0 && h('span', { class: 'asked-n', 'aria-hidden': 'true' }, String(number)), asks),
+      // The server leaves the reason out where it would tell of what this reader may not see.
+      q.why && h('p', { class: 'ask-why' }, q.why.replace(/[.!?…]?$/, (end) => end || '.'))),
     h('div', { class: 'answers', 'data-key': `ask-${field}-${open}`, 'aria-busy': st.confirming && 'true',
       // A key held down would answer the next question too.
       onkeydown: (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); } }, open ? typedAnswer(field) : rows()));
@@ -476,7 +508,7 @@ function questions(d, marked) {
   else if (left < of) heading = left ? `${left} left` : 'Not saved yet';
   if (one) heading = `Question ${at + 1} of ${of}`;
   doubts.forEach((q, i) => marked.push({
-    at: i, number: of > 1 ? i + 1 : 0, ask: ASK[q.field],
+    at: i, number: of > 1 ? i + 1 : 0, ask: askOf(q.field),
     answers: printed(q).map((c, j) => ({ at: j, page: c.page, box: c.box, value: shown(q.field, c.value) })),
   }));
   // As the server takes "Looks right": a collection still to be chosen is not kept by saying so.

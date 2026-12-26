@@ -245,7 +245,7 @@ func notReady(app string, r *handover.NotReady) string {
 
 // appWords is another app's answer as Claude is shown it: one short, quoted line.
 func appWords(s string) string {
-	line, cut := cleantext.Cut(s, maxAppWords)
+	line, cut := cleantext.Cut(cleantext.Blanks(s), maxAppWords)
 	if cut {
 		line += "..."
 	}

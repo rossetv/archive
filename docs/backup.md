@@ -26,6 +26,24 @@ Documents added after the snapshot are no longer listed, but their files are sti
 
 Archive refuses to start when its documents are there and `archive.db` is not. That is the time to restore.
 
+## Going back past the attributes upgrade
+
+The version that brought [attributes](documents.md#attributes) changes the database when it first starts. If there are documents, it first copies the database to `/data/backup/archive-before-attributes-YYYYMMDD.db`, and does not upgrade if it cannot write the copy. The nightly run removes the copy once it is 30 days old.
+
+**Never start an older version on the upgraded database.** It would open it and write to it. (From this version on, Archive refuses to start on a database that a newer one wrote.)
+
+To go back, restore the copy and run an older image. What was added or changed since the upgrade is lost. If something updates the image for you, stop it first.
+
+```sh
+docker stop archive
+docker rm archive
+docker run --rm -v archive-data:/data alpine sh -c \
+  'cp /data/backup/archive-before-attributes-YYYYMMDD.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm &&
+   chown 65532:65532 /data/archive.db'
+```
+
+Then run the [install command](../README.md#install) with the dated tag of the version you had, such as `ghcr.io/rossetv/archive:YYYY.MM.DD`, in place of `latest`.
+
 ## Files no document knows
 
 After a restore, Settings may say that some files belong to no document. Archive never deletes these (they sit in `files/files/<ab>/<sha>`). **Many of them usually means the wrong snapshot**: restore the right one and they sort themselves out at the next nightly clean-up.

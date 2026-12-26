@@ -152,7 +152,7 @@ func TestTheSystemMessageCallsTheUserMessageContent(t *testing.T) {
 
 func TestStaticPromptNumbersTheRulesInOrderAndSaysTheLaterWins(t *testing.T) {
 	system, rules := StaticPrompt([]string{"Zebra first", "Apple second"})
-	if !strings.Contains(rules, "1. Zebra first\n\n2. Apple second\n") || !strings.Contains(rules, "later one in the list wins") {
+	if !strings.Contains(rules, "5. Zebra first\n\n6. Apple second\n") || !strings.Contains(rules, "later one in the list wins") {
 		t.Errorf("rules = %q", rules)
 	}
 	if !strings.Contains(system, "Follow the rules below") {
@@ -160,10 +160,12 @@ func TestStaticPromptNumbersTheRulesInOrderAndSaysTheLaterWins(t *testing.T) {
 	}
 }
 
-func TestStaticPromptWithoutRulesPointsAtNone(t *testing.T) {
-	system, rules := StaticPrompt(nil)
-	if rules != "" || strings.Contains(system, "rules") || !strings.Contains(system, "never invent one") {
-		t.Errorf("system = %q, rules = %q", system, rules)
+func TestAnEmptyListStillCarriesTheRulesOfSenderTypePeopleAndTags(t *testing.T) {
+	_, rules := StaticPrompt(nil)
+	for i, name := range []string{"Document types: ", "People: ", "Senders: ", "Tags: "} {
+		if !strings.Contains(rules, fmt.Sprintf("\n%d. %s", i+1, name)) {
+			t.Errorf("no %q in %q", name, rules)
+		}
 	}
 }
 
@@ -186,7 +188,7 @@ func TestANewInstallListsTheDefaultsAndAnEmptiedListStaysEmpty(t *testing.T) {
 	}
 	d := open()
 	// The migration's wording is fixed: should a file in rules/ be reworded, expect the old words here.
-	if got := load(d); len(got) != 8 || !slices.Equal(got, Defaults()) {
+	if got := load(d); len(got) != 4 || !slices.Equal(got, Defaults()) {
 		t.Errorf("new install = %q, want %q", got, Defaults())
 	}
 	if _, err := d.W.Exec(`DELETE FROM classification_rules`); err != nil {

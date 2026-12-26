@@ -1,0 +1,1 @@
+{"error": "9 documents have values in Club", "impact": {"documents": 9, "samples": ["Acme Energy bill"], "values": 3}}

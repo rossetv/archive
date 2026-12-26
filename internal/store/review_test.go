@@ -29,7 +29,7 @@ func TestReviewAsksForTheMissingFieldFirstAndPlacesEachValueOnItsPage(t *testing
 	}
 	got, _ := json.Marshal(r)
 	want := `{"cause":"no_date","can_retry":false,"reason":"why","doubts":[` +
-		`{"field":"date","why":"why","guess":{"value":"2026-01-10"},"others":[{"value":"2026-02-02","page":2}]},` +
+		`{"field":"date","why":"two dates","guess":{"value":"2026-01-10"},"others":[{"value":"2026-02-02","page":2}]},` +
 		`{"field":"title","why":"cut off","guess":{"value":"alpha","page":2},"others":[{"value":"gamma","page":2}]}]}`
 	if string(got) != want {
 		t.Errorf("review = %s\nwant     %s", got, want)
@@ -154,6 +154,32 @@ func TestReviewFindsANameThePagePrintsWithAnotherApostrophe(t *testing.T) {
 	for i, c := range r.Doubts[1].Others {
 		if c.Page != i+1 || c.Printed != want[i] {
 			t.Errorf("%q: page %d, printed %q, want page %d, %q", c.Value, c.Page, c.Printed, i+1, want[i])
+		}
+	}
+}
+
+func TestAMissingDateIsNotAskedWithAnotherQuestionsReason(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	if _, err := s.db.W.Exec(`UPDATE attributes SET enabled = 1 WHERE key = 'account'`); err != nil {
+		t.Fatal(err)
+	}
+	const account = `{"field":"account","why":"Two numbers are printed on it.","accounts":[{"value":0,"ids":["1234 5678"]}]}`
+	for name, tc := range map[string]struct{ reason, doubts, want string }{
+		"the reason of an account":           {"Two numbers are printed on it.", account, ""},
+		"an account's line kept from others": {ReasonCheckAccount, account, ""},
+		"a date with a doubt of its own":     {"Two numbers are printed on it.", account + `,{"field":"date","why":"two dates"}`, "two dates"},
+		"a reason about no one question":     {"The scan is faint", account, "The scan is faint"},
+	} {
+		if _, err := s.db.W.Exec(`UPDATE documents SET reason = ?, doubts = ? WHERE id = 9`, tc.reason, "["+tc.doubts+"]"); err != nil {
+			t.Fatal(err)
+		}
+		r, err := s.Review(ctx, alex, 9)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Doubts) == 0 || r.Doubts[0].Field != "date" || r.Doubts[0].Why != tc.want {
+			t.Errorf("%s: %+v, want the date asked with %q", name, r.Doubts, tc.want)
 		}
 	}
 }

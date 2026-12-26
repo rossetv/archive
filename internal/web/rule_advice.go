@@ -237,7 +237,25 @@ func (s *ruleAdvice) check(w http.ResponseWriter, r *http.Request) {
 	}
 
 	key := ruleKey{list, strings.TrimSpace(rules[i])}
-	all := strings.Join(rules, "\x00")
+	f, ok := s.run(ctx, w, key, strings.Join(rules, "\x00"), func(ctx context.Context, c *ai.Client, model string) (rulecheck.Advice, error) {
+		return rulecheck.Check(ctx, s.DB, c, model, key.list, rules, i)
+	}, func(ctx context.Context) {
+		// The rule may have been removed while the AI was thinking.
+		s.pruneAdvice(ctx, key.list, key.text)
+	})
+	if ok {
+		s.answer(w, f, stored[i])
+	}
+}
+
+// checkFunc asks the AI about one rule; keep what it says in the database.
+type checkFunc func(ctx context.Context, c *ai.Client, model string) (rulecheck.Advice, error)
+
+// run waits for the check of key, starting it unless one is already in flight
+// for the same words; all is what the flight judges it among. Once the AI was
+// asked, asked runs, where given. It answers w and returns false when no flight
+// finished.
+func (s *ruleAdvice) run(ctx context.Context, w http.ResponseWriter, key ruleKey, all string, check checkFunc, asked func(context.Context)) (*ruleFlight, bool) {
 	var f *ruleFlight
 	var running bool
 	for {
@@ -247,7 +265,7 @@ func (s *ruleAdvice) check(w http.ResponseWriter, r *http.Request) {
 			if len(s.flights) >= maxRuleChecks {
 				s.mu.Unlock()
 				ruleCheckBusy(w)
-				return
+				return nil, false
 			}
 			f = &ruleFlight{list: all, done: make(chan struct{}), err: errors.New("web: the rule check did not finish")}
 			s.flights[key] = f
@@ -261,7 +279,7 @@ func (s *ruleAdvice) check(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-f.done:
 		case <-ctx.Done():
-			return
+			return nil, false
 		}
 		// A failure that came from asking answers this request too: asking again
 		// would pay twice. A request that never left was no try.
@@ -274,17 +292,21 @@ func (s *ruleAdvice) check(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-f.done:
 		case <-ctx.Done():
-			return
+			return nil, false
 		}
 	} else {
-		s.fly(ctx, key, f, rules, i)
+		s.fly(ctx, key, f, check, asked)
 	}
+	return f, true
+}
 
+// answer words the outcome of the flight f; stored is what was held before it.
+func (s *ruleAdvice) answer(w http.ResponseWriter, f *ruleFlight, stored rulecheck.Advice) {
 	switch {
 	case errors.Is(f.err, rulecheck.ErrNotReady):
 		JSON(w, http.StatusConflict, api.RuleAdviceRefusal{Error: "No AI is set up, so the rule was not checked.", NotReady: true})
 	case unusableKey(f.err):
-		out := adviceBody(stored[i])
+		out := adviceBody(stored)
 		out.Failed, out.Fault = true, "key"
 		JSON(w, http.StatusOK, out)
 	case f.advice.Failed:
@@ -306,7 +328,7 @@ func ruleCheckBusy(w http.ResponseWriter) {
 
 // fly runs the check of f. It goes on if its asker leaves, and ends with the
 // program.
-func (s *ruleAdvice) fly(ctx context.Context, key ruleKey, f *ruleFlight, rules []string, i int) {
+func (s *ruleAdvice) fly(ctx context.Context, key ruleKey, f *ruleFlight, check checkFunc, asked func(context.Context)) {
 	defer func() {
 		s.mu.Lock()
 		delete(s.flights, key)
@@ -323,14 +345,15 @@ func (s *ruleAdvice) fly(ctx context.Context, key ruleKey, f *ruleFlight, rules 
 		f.err = err
 		return
 	}
-	f.advice, f.err = rulecheck.Check(ctx, s.DB, c, choice.Model, key.list, rules, i)
+	f.advice, f.err = check(ctx, c, choice.Model)
 	if f.advice.Failed && f.err != nil {
 		slog.Warn("web: check a rule", "list", key.list, "err", f.err)
 	}
 	// A verdict already stored says nothing of the provider today.
 	if f.advice.Asked {
-		// The rule may have been removed while the AI was thinking.
-		s.pruneAdvice(ctx, key.list, key.text)
+		if asked != nil {
+			asked(ctx)
+		}
 		s.note(ctx, providers[choice.Provider], f.err)
 	}
 }

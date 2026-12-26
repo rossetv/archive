@@ -72,6 +72,7 @@ type options struct {
 	port, docs, ctl int
 	tls, empty      bool
 	pages           bool
+	attributes      string
 }
 
 func main() {
@@ -83,11 +84,15 @@ func main() {
 	flag.IntVar(&o.docs, "docs", 120, "documents added on top of the 36 of the dev seed")
 	flag.BoolVar(&o.empty, "empty", false, "seed nothing; standin.json gets the one-time setup link")
 	flag.BoolVar(&o.pages, "pages", false, "add long, mixed and tall documents, named in standin.json")
+	flag.StringVar(&o.attributes, "attributes", "", "add the household with attributes: settings (Account, Team and Club on) or library (every ready-made one on)")
 	flag.IntVar(&o.ctl, "control", 0, "control endpoint port (0 picks a free one)")
 	flag.StringVar(&o.ai, "ai", "ok", "fake AI mode after seeding; not ok leaves one document processing or failing")
 	flag.Parse()
 	if o.data == "" {
 		log.Fatal("-data is required")
+	}
+	if o.attributes != "" && o.attributes != settingsSet && o.attributes != librarySet {
+		log.Fatalf("-attributes takes %s or %s", settingsSet, librarySet)
 	}
 	sandbox()
 	run(o)
@@ -174,7 +179,11 @@ func run(o options) {
 	}
 	go func() { done <- a.Run(ctx) }()
 	if fresh {
-		lib.fill(ctx, o.docs, ids["alex"])
+		if o.attributes != "" {
+			lib.household(ctx, o.attributes, o.docs, ids["alex"], cfg.AIOptions)
+		} else {
+			lib.fill(ctx, o.docs, ids["alex"])
+		}
 		if o.pages {
 			lib.addPageSamples(ctx, ids["alex"])
 		}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/store"
 )
 
@@ -16,7 +17,7 @@ import (
 // fail nothing whatever is broken; these each fail without some safeguard.
 func TestUndoingEverythingGivesEachDocumentWhatItBeganWith(t *testing.T) {
 	for _, seed := range []uint64{36, 72, 94, 109, 134, 223, 494, 855, 1147, 1578} {
-		for _, k := range listKinds {
+		for _, k := range slices.Concat(listKinds, addedKinds) {
 			t.Run(fmt.Sprintf("%s %d", k.kind, seed), func(t *testing.T) {
 				t.Parallel()
 				playAndUndo(t, k, rand.New(rand.NewPCG(seed, 0)))
@@ -27,12 +28,20 @@ func TestUndoingEverythingGivesEachDocumentWhatItBeganWith(t *testing.T) {
 
 func playAndUndo(t *testing.T, k listKind, r *rand.Rand) {
 	names := []string{"Bob", "Cat", "Dan", "Eve"}
+	// An account is told by the ID on each document, whichever account has it.
+	held := "v.name"
+	if k.holds == attributes.ID {
+		names, held = []string{"1111-11", "2222-22", "3333-33", "4444-44"}, "j.printed"
+	}
 	docs := []int64{1, 2, 4}
 	s, d := setupList(t, k, names...)
 	for _, doc := range docs {
 		for i := range names {
 			if r.IntN(3) == 0 {
 				give(t, d, k, int(doc), i+1)
+				if k.holds == attributes.One || k.holds == attributes.ID {
+					break
+				}
 			}
 		}
 	}
@@ -54,8 +63,8 @@ func playAndUndo(t *testing.T, k listKind, r *rand.Rand) {
 		return out
 	}
 	holds := func() string {
-		return strings.Join(column("SELECT j.document_id || ':' || v.name FROM "+k.join+" j JOIN "+k.table+
-			" v ON v.id = j."+k.column+" ORDER BY j.document_id, v.name"), " ")
+		return strings.Join(column("SELECT j.document_id || ':' || "+held+" FROM "+k.join+" j JOIN "+k.table+
+			" v ON v.id = j."+k.column+" ORDER BY j.document_id, 1"), " ")
 	}
 	began := holds()
 	var log []string
@@ -166,6 +175,10 @@ func playAndUndo(t *testing.T, k listKind, r *rand.Rand) {
 	}
 	if got := holds(); got != began {
 		t.Errorf("documents hold\n %s\nbegan with\n %s", got, began)
+	}
+	// Only merges and renames leave other names, and all of them are undone.
+	if left := column("SELECT name FROM attribute_aliases"); len(left) > 0 {
+		t.Errorf("other names left: %v", left)
 	}
 	if t.Failed() {
 		t.Log("\n" + strings.Join(log, "\n"))

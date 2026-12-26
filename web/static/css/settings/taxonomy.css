@@ -16,4 +16,6 @@
 .tax .empty { padding-inline: var(--space-16); }
 .tax .tick { width: 1px; padding-right: 0; line-height: 0; }
 .tax-bar .msg { font-variant-numeric: tabular-nums; }
+/* With changes to save as well, the selection stands above them. */
+:has(> .savebar:not(.tax-bar, .leaving)) > .tax-bar { margin-bottom: calc(var(--size-bar) + var(--space-8)); }
 .names { margin: 0; font-size: var(--font-size-callout); overflow-wrap: anywhere; }

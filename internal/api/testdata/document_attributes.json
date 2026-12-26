@@ -1,0 +1,21 @@
+{
+  "id": 1842, "title": "Acme Energy bill", "date": "2026-12-12",
+  "people": [], "collection": {"id": 1, "name": "Household"}, "tags": [],
+  "pages": 2, "status": "ready", "photo": false, "file": "bill.pdf", "size_bytes": 421888,
+  "via": {"how": "upload", "by": "Alex"},
+  "added_at": "2026-12-12T09:15:00Z",
+  "own": {"key": "amount", "kind": "amount", "amount": {"figure": "132.08", "currency": "GBP"}},
+  "note": "",
+  "file_info": {"name": "bill.pdf", "mime": "application/pdf", "size_bytes": 421888},
+  "in_trash": false,
+  "actions": ["view", "edit"],
+  "history": [],
+  "attributes": [
+    {"key": "account", "kind": "id", "account": {"value_id": 3, "of": "Acme Energy", "id": "1234 5678"}},
+    {"key": "amount", "kind": "amount", "amount": {"figure": "132.08", "currency": "GBP"}},
+    {"key": "due", "kind": "date", "date": "2027-01-04"},
+    {"key": "about", "kind": "one", "refs": [{"id": 9, "name": "Boiler"}]},
+    {"key": "number", "kind": "text", "text": "AE-20417"}
+  ],
+  "see_all": {"account": 14, "about": 3}
+}

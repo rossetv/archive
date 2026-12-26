@@ -12,7 +12,11 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/idmatch"
+	"github.com/rossetv/archive/internal/money"
 	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/search"
 )
@@ -46,16 +50,163 @@ func (s *Store) queryRows(ctx context.Context, p authz.Principal, sqlText string
 		}
 		rows = append(rows, r)
 	}
-	if err := rs.Err(); err != nil {
+	if err := errors.Join(rs.Err(), rs.Close()); err != nil {
 		return nil, err
 	}
-	if err := s.fillList(ctx, rows, ListFields["tags"], func(r *docRow) *[]api.Ref { return &r.Tags }); err != nil {
+	set, err := attributes.Load(ctx, s.db.R)
+	if err != nil {
 		return nil, err
 	}
-	if err := s.fillList(ctx, rows, ListFields["person"], func(r *docRow) *[]api.Ref { return &r.People }); err != nil {
+	for i := range rows {
+		if !set.On("sender") {
+			rows[i].Sender = nil
+		}
+		if !set.On("type") {
+			rows[i].Type = nil
+		}
+		if !set.On("note") {
+			rows[i].note = ""
+		}
+	}
+	if set.On("tag") {
+		if err := s.fillList(ctx, rows, ListFields["tags"], func(r *docRow) *[]api.Ref { return &r.Tags }); err != nil {
+			return nil, err
+		}
+	}
+	if set.On("person") {
+		if err := s.fillList(ctx, rows, ListFields["person"], func(r *docRow) *[]api.Ref { return &r.People }); err != nil {
+			return nil, err
+		}
+	}
+	return rows, s.fillOwn(ctx, p, set, rows)
+}
+
+// fillOwn sets on rows the value of the one attribute that shows on them.
+func (s *Store) fillOwn(ctx context.Context, p authz.Principal, set attributes.Set, rows []docRow) error {
+	i := slices.IndexFunc(set, func(a attributes.Attribute) bool { return a.OnRows && a.On() && added(a) })
+	if i < 0 || len(rows) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(rows))
+	for j, r := range rows {
+		ids[j] = r.ID
+	}
+	values, err := s.values(ctx, p, set, set[i:i+1], ids)
+	if err != nil {
+		return err
+	}
+	for j := range rows {
+		if v, ok := values[rows[j].ID][set[i].ID]; ok {
+			rows[j].Own = &v
+		}
+	}
+	return nil
+}
+
+// values reads what each of the documents holds for the added attributes of
+// want, by document and then attribute, in a number of queries that does not
+// grow with the documents.
+func (s *Store) values(ctx context.Context, p authz.Principal, set attributes.Set, want []attributes.Attribute, docs []int64) (map[int64]map[int64]api.AttributeValue, error) {
+	out := map[int64]map[int64]api.AttributeValue{}
+	if len(want) == 0 {
+		return out, nil
+	}
+	byID := map[int64]attributes.Attribute{}
+	var attrIDs []int64
+	for _, a := range want {
+		byID[a.ID], attrIDs = a, append(attrIDs, a.ID)
+	}
+	docList, err := json.Marshal(docs)
+	if err != nil {
 		return nil, err
 	}
-	return rows, nil
+	attrList, err := json.Marshal(attrIDs)
+	if err != nil {
+		return nil, err
+	}
+	among := " WHERE document_id IN (SELECT value FROM json_each(?)) AND attribute_id IN (SELECT value FROM json_each(?))"
+	args := []any{string(docList), string(attrList)}
+	value := func(doc int64, a attributes.Attribute) api.AttributeValue {
+		if out[doc] == nil {
+			out[doc] = map[int64]api.AttributeValue{}
+		}
+		v, ok := out[doc][a.ID]
+		if !ok {
+			v = api.AttributeValue{Key: a.Key, Kind: string(a.Kind)}
+		}
+		return v
+	}
+
+	type held struct {
+		doc, attribute int64
+		printed        string
+	}
+	var onAccounts []held
+	accountIDs := map[int64][]int64{} // by attribute
+	err = s.each(ctx, "SELECT j.document_id, j.attribute_id, v.id, v.name, j.printed FROM (SELECT * FROM document_values"+among+
+		") j JOIN attribute_values v ON v.id = j.value_id ORDER BY v.name COLLATE "+db.Natural+", v.id", args, func(scan func(...any) error) error {
+		var h held
+		var ref api.Ref
+		if err := scan(&h.doc, &h.attribute, &ref.ID, &ref.Name, &h.printed); err != nil {
+			return err
+		}
+		a := byID[h.attribute]
+		v := value(h.doc, a)
+		if a.Kind == attributes.ID {
+			// The value's own name is one of its IDs, which may not be the reader's to see.
+			v.Account = &api.AccountValue{ValueID: ref.ID}
+			onAccounts, accountIDs[a.ID] = append(onAccounts, h), append(accountIDs[a.ID], ref.ID)
+		} else {
+			v.Refs = append(v.Refs, ref)
+		}
+		out[h.doc][a.ID] = v
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = s.each(ctx, "SELECT document_id, attribute_id, COALESCE(text, ''), COALESCE(amount, 0), currency FROM document_details"+among, args,
+		func(scan func(...any) error) error {
+			var doc, attribute, amount int64
+			var text, currency string
+			if err := scan(&doc, &attribute, &text, &amount, &currency); err != nil {
+				return err
+			}
+			a := byID[attribute]
+			v := value(doc, a)
+			switch a.Kind {
+			case attributes.Date:
+				v.Date = text
+			case attributes.Amount:
+				v.Amount = &api.AmountValue{Figure: strings.ReplaceAll(money.Format(amount, ""), ",", ""), Currency: currency}
+			default:
+				v.Text = text
+			}
+			out[doc][a.ID] = v
+			return nil
+		})
+	if err != nil {
+		return nil, err
+	}
+
+	accounts := map[int64]map[int64]Account{}
+	for attribute, ids := range accountIDs {
+		if accounts[attribute], err = s.accounts(ctx, p, set, byID[attribute], ids); err != nil {
+			return nil, err
+		}
+	}
+	for _, h := range onAccounts {
+		v := out[h.doc][h.attribute].Account
+		x := accounts[h.attribute][v.ValueID]
+		v.Of = x.Name()
+		// Only the ID given on this document: another may be of one the reader may not see.
+		v.ID = h.printed
+		same := func(id string) bool { return idmatch.Norm(id) == idmatch.Norm(h.printed) }
+		if i := slices.IndexFunc(x.IDs, same); i >= 0 {
+			v.ID = x.IDs[i]
+		}
+	}
+	return out, nil
 }
 
 // List returns one page of the live documents p may see that match f. limit
@@ -83,7 +234,7 @@ func (s *Store) List(ctx context.Context, p authz.Principal, f query.Filter, sor
 	limit = min(limit, maxLimit)
 	empty.Sort = string(srt)
 
-	extra := searchClause(f)
+	extra := searchClause(p, f)
 	where, args := query.Where(p, f, "d", query.FacetNone, extra...)
 
 	resp := empty
@@ -145,11 +296,11 @@ func (s *Store) addMatches(ctx context.Context, q string, rows []docRow) error {
 
 // searchClause returns the clause that restricts a query to the documents that
 // match f.Q, which lists, counts and facets share.
-func searchClause(f query.Filter) []query.Clause {
+func searchClause(p authz.Principal, f query.Filter) []query.Clause {
 	if f.Q == "" {
 		return nil
 	}
-	c, ok := search.MatchClause(f.Q)
+	c, ok := search.MatchClause(p, f.Q)
 	if !ok {
 		c = query.Clause{SQL: "0 = 1"}
 	}
@@ -161,9 +312,9 @@ func searchClause(f query.Filter) []query.Clause {
 // narrows, each query still applies scope. One rare word stays as it is, being
 // as quick to look up as a list.
 func (s *Store) countClause(ctx context.Context, p authz.Principal, f query.Filter) ([]query.Clause, error) {
-	match, ok := search.MatchClause(f.Q)
+	match, ok := search.MatchClause(p, f.Q)
 	if f.Q == "" || !ok {
-		return searchClause(f), nil
+		return searchClause(p, f), nil
 	}
 	scope, scopeArgs := query.Where(p, query.Filter{Which: f.Which}, "d", query.FacetNone)
 	where, args := query.Where(p, query.Filter{Which: f.Which}, "d", query.FacetNone, match)
@@ -344,11 +495,20 @@ func (s *Store) Facets(ctx context.Context, p authz.Principal, f query.Filter) (
 	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where, args...).Scan(&out.Total); err != nil {
 		return out, err
 	}
+	set, err := attributes.Load(ctx, s.db.R)
+	if err != nil {
+		return out, err
+	}
+	keys := map[query.Facet]string{query.FacetSender: "sender", query.FacetType: "type", query.FacetPerson: "person", query.FacetTag: "tag"}
 	for facet, dst := range map[query.Facet]*[]api.FacetValue{
 		query.FacetStatus: &out.Status, query.FacetYear: &out.Year, query.FacetType: &out.Type,
 		query.FacetPerson: &out.Person, query.FacetSender: &out.Sender, query.FacetTag: &out.Tag,
 		query.FacetCollection: &out.Collection,
 	} {
+		if key, ok := keys[facet]; ok && !set.On(key) {
+			*dst = []api.FacetValue{}
+			continue
+		}
 		q, a, err := query.FacetSQL(p, f, facet, extra...)
 		if err != nil {
 			return out, err
@@ -377,6 +537,77 @@ func (s *Store) Facets(ctx context.Context, p authz.Principal, f query.Filter) (
 		return out, err
 	}
 	out.FirstDate, out.LastDate = first.String, last.String
+	out.Attributes, err = s.attributeFacets(ctx, p, f, set, extra)
+	return out, err
+}
+
+// attributeFacets are the filters of the added attributes that are on, leaving
+// out those with nothing to choose from.
+func (s *Store) attributeFacets(ctx context.Context, p authz.Principal, f query.Filter, set attributes.Set, extra []query.Clause) ([]api.AttributeFacet, error) {
+	var out []api.AttributeFacet
+	for _, a := range set {
+		if !a.On() || !added(a) {
+			continue
+		}
+		switch a.Kind {
+		case attributes.One, attributes.Several, attributes.ID:
+			values, err := s.attributeValues(ctx, p, f, set, a, extra)
+			if err != nil {
+				return nil, err
+			}
+			if len(values) > 0 {
+				out = append(out, api.AttributeFacet{Key: a.Key, Values: values})
+			}
+		case attributes.Date, attributes.Amount:
+			q, args, err := query.RangeFacetSQL(p, f, a, extra...)
+			if err != nil {
+				return nil, err
+			}
+			var currency string
+			err = s.db.R.QueryRowContext(ctx, q, args...).Scan(&currency)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, api.AttributeFacet{Key: a.Key, Any: true, Currency: currency})
+		}
+	}
+	return out, nil
+}
+
+// attributeValues are the choices of a list or ID attribute with their counts.
+func (s *Store) attributeValues(ctx context.Context, p authz.Principal, f query.Filter, set attributes.Set, a attributes.Attribute, extra []query.Clause) ([]api.AttributeFacetValue, error) {
+	q, args, err := query.AttributeFacetSQL(p, f, a, extra...)
+	if err != nil {
+		return nil, err
+	}
+	counted, err := s.facetValues(ctx, q, args, query.FacetNone)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.AttributeFacetValue, len(counted))
+	ids := make([]int64, len(counted))
+	for i, v := range counted {
+		out[i] = api.AttributeFacetValue{Value: v.Value, Name: v.Name, Count: v.Count}
+		ids[i], _ = strconv.ParseInt(v.Value, 10, 64)
+	}
+	if a.Kind != attributes.ID || len(out) == 0 {
+		return out, nil
+	}
+	accounts, err := s.accounts(ctx, p, set, a, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i, id := range ids {
+		x := accounts[id]
+		out[i].Of, out[i].IDs = x.Name(), x.IDs
+		if len(x.IDs) > 0 {
+			out[i].ID = x.IDs[0]
+		}
+		out[i].Name = x.Written(out[i].ID)
+	}
 	return out, nil
 }
 
@@ -452,10 +683,78 @@ func (s *Store) Get(ctx context.Context, p authz.Principal, id int64) (api.Docum
 		TextCut:     r.textCut,
 		Actions:     actions(p, inTrash, r.Status),
 	}
+	set, err := attributes.Load(ctx, s.db.R)
+	if err != nil {
+		return api.DocumentResponse{}, err
+	}
+	// Review words the reason for this reader.
+	if r.Status == statusNeeds && !inTrash {
+		review, err := s.Review(ctx, p, id)
+		if err != nil {
+			return api.DocumentResponse{}, err
+		}
+		resp.Reason = review.Reason
+	}
+	var want []attributes.Attribute
+	for _, a := range set {
+		if a.On() && added(a) {
+			want = append(want, a)
+		}
+	}
+	values, err := s.values(ctx, p, set, want, []int64{id})
+	if err != nil {
+		return api.DocumentResponse{}, err
+	}
+	for _, a := range want {
+		if v, ok := values[id][a.ID]; ok {
+			resp.Attributes = append(resp.Attributes, v)
+		}
+	}
+	if resp.SeeAll, err = s.seeAll(ctx, p, set, r, values[id]); err != nil {
+		return api.DocumentResponse{}, err
+	}
 	if resp.History, err = s.history(ctx, p, id); err != nil {
 		return api.DocumentResponse{}, err
 	}
 	return resp, nil
+}
+
+// seeAll counts, by key, the live documents p may see that share the document's
+// value of each attribute holding one name or an account.
+func (s *Store) seeAll(ctx context.Context, p authz.Principal, set attributes.Set, r docRow, values map[int64]api.AttributeValue) (map[string]int, error) {
+	out := map[string]int{}
+	where, args := query.Where(p, query.Filter{Which: authz.Live}, "d", query.FacetNone)
+	for _, a := range set {
+		if !a.On() || a.Kind != attributes.One && a.Kind != attributes.ID {
+			continue
+		}
+		var value int64
+		switch v := values[a.ID]; {
+		case a.Builtin == "sender" && r.Sender != nil:
+			value = r.Sender.ID
+		case a.Builtin == "type" && r.Type != nil:
+			value = r.Type.ID
+		case v.Account != nil:
+			value = v.Account.ValueID
+		case len(v.Refs) > 0:
+			value = v.Refs[0].ID
+		default:
+			continue
+		}
+		var n int
+		err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where+
+			" AND d.id IN (SELECT document_id FROM "+a.Source().Links+" WHERE value_id = ?)", append(slices.Clone(args), value)...).Scan(&n)
+		if err != nil {
+			return nil, err
+		}
+		if n > 0 {
+			out[a.Key] = n
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
 }
 
 func actions(p authz.Principal, inTrash bool, status string) []string {
@@ -567,29 +866,90 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 		return "Marked as having no date"
 	}
 	if l, ok := ListFields[field]; ok {
-		var parts []string
-		if added := without(n, o); len(added) > 0 {
-			parts = append(parts, "Added "+l.named(added, "to"))
-		}
-		if removed := without(o, n); len(removed) > 0 {
-			verb := "Removed "
-			if len(parts) > 0 {
-				verb = "removed "
-			}
-			parts = append(parts, verb+l.named(removed, "from"))
-		}
-		// An answer that left the people as they were records no difference.
-		if len(parts) == 0 && field == "person" {
-			if len(n) == 0 {
-				return "Said it is about nobody"
-			}
-			return "Said it is about " + joined(n)
-		}
-		return strings.Join(parts, ", ")
+		return listWords(field, l, o, n)
 	}
 	if field == "date" {
 		o, n = longDates(o), longDates(n)
 	}
+	return setWords(field, o, n)
+}
+
+// describeAttribute is describe for an entry of an attribute, which word calls
+// by the name it has now.
+func describeAttribute(word string, a attributes.Attribute, oldV, newV sql.NullString) string {
+	o, n := refNames(oldV), refNames(newV)
+	switch a.Kind {
+	case attributes.Several:
+		field := attributes.HistoryField(a.Key)
+		l, ok := ListFields[field]
+		if !ok || l.Many != word {
+			l = ListField{Many: word}
+		}
+		return listWords(field, l, o, n)
+	case attributes.Date:
+		o, n = longDates(o), longDates(n)
+	case attributes.Amount:
+		o, n = amountWords(oldV), amountWords(newV)
+	case attributes.ID:
+		// Where only further IDs went on or came off the account, name those.
+		if slices.Equal(o, n) {
+			if put := joinedOf(newV); len(put) > 0 {
+				return "Added " + joined(put) + " to " + word
+			}
+			if took := joinedOf(oldV); len(took) > 0 {
+				return "Removed " + joined(took) + " from " + word
+			}
+			// A merge leaves each document the ID it had, on the other account.
+			if movedByList(oldV, newV) {
+				return "Its " + word + " was merged with another"
+			}
+		}
+	}
+	return setWords(word, o, n)
+}
+
+// movedByList reports whether a change to a list took the document from one
+// value to another.
+func movedByList(oldV, newV sql.NullString) bool {
+	var was, is nameRef
+	_ = json.Unmarshal([]byte(oldV.String), &was)
+	_ = json.Unmarshal([]byte(newV.String), &is)
+	return was.ByList && is.ID != 0 && is.ID != was.ID
+}
+
+func amountWords(v sql.NullString) []string {
+	var a amountRef
+	if !v.Valid || json.Unmarshal([]byte(v.String), &a) != nil {
+		return nil
+	}
+	return []string{money.Format(a.Amount, a.Currency)}
+}
+
+// listWords says which names a change of a list added and removed.
+func listWords(field string, l ListField, o, n []string) string {
+	var parts []string
+	if added := without(n, o); len(added) > 0 {
+		parts = append(parts, "Added "+l.named(added, "to"))
+	}
+	if removed := without(o, n); len(removed) > 0 {
+		verb := "Removed "
+		if len(parts) > 0 {
+			verb = "removed "
+		}
+		parts = append(parts, verb+l.named(removed, "from"))
+	}
+	// An answer that left the people as they were records no difference.
+	if len(parts) == 0 && field == "person" {
+		if len(n) == 0 {
+			return "Said it is about nobody"
+		}
+		return "Said it is about " + joined(n)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// setWords says how a single value changed.
+func setWords(field string, o, n []string) string {
 	on, nn := strings.Join(o, ", "), strings.Join(n, ", ")
 	switch {
 	case on == "" && nn == "":
@@ -655,6 +1015,10 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 	}
 	out := []api.HistoryEntry{}
 	for _, h := range log.entries {
+		a, attribute := log.attrs.ByKey(attributes.KeyOfHistoryField(h.field))
+		if attribute && !a.On() {
+			continue
+		}
 		e := api.HistoryEntry{ID: h.id, Kind: "edit", Who: h.who, ByClaude: h.via, At: stamp(h.at), Undone: h.undone.Valid,
 			CanUndo: log.refuse(p, h) == nil}
 		if h.field == "created" || h.field == "reread" || h.field == "reclassify" {
@@ -665,7 +1029,11 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 		if !h.uid.Valid && !h.via {
 			e.Who = "Archive"
 		}
-		e.What = describe(e.Kind, h.field, h.old, h.new)
+		if attribute {
+			e.What = describeAttribute(log.attrs.Word(h.field), a, h.old, h.new)
+		} else {
+			e.What = describe(e.Kind, h.field, h.old, h.new)
+		}
 		// Claude gives no answer of its own: with the mark there before, it took one back.
 		if h.via && SamePeople(h.field, h.old, h.new) {
 			var chosen bool
@@ -673,7 +1041,7 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 				return nil, err
 			}
 			if chosen {
-				e.What = TookBackAnswer
+				e.What = strings.TrimSuffix(TookBackAnswer, "people") + log.attrs.Word(h.field)
 			}
 		}
 		hideCollections(p, h.field, h.old, h.new, &e)

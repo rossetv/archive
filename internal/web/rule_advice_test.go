@@ -243,7 +243,7 @@ func (j joining) Done() <-chan struct{} {
 	for {
 		f, more := frames.Next()
 		if !strings.HasPrefix(f.Function, "context.") {
-			if strings.HasSuffix(f.Function, "(*ruleAdvice).check") {
+			if strings.HasSuffix(f.Function, "(*ruleAdvice).run") {
 				j.once.Do(func() { close(j.joined) })
 			}
 			break
@@ -691,4 +691,20 @@ func TestRuleAdviceIsForgottenWhenItsRuleIsRemoved(t *testing.T) {
 	}
 	e.putRules(t, 200, newRules(reminderRule)...)
 	saveCollection()
+}
+
+// The key is what keeps the attribute's stored name out of the other names the
+// AI is told of while it is being renamed.
+func TestCheckingARenamedAttributeDoesNotCountItAsAnother(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	e.ok(t, 200, "POST", "/api/attributes/check", `{"key":"sender","name":"Supplier","kind":"one","rule":"Who sent it."}`)
+	e.mu.Lock()
+	sent := e.sent[len(e.sent)-1]
+	e.mu.Unlock()
+	_, others, found := strings.Cut(sent, "other_attributes")
+	others, _, _ = strings.Cut(others, "]")
+	if !found || strings.Contains(others, "Sender") {
+		t.Errorf("sent: %s", sent)
+	}
 }

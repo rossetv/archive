@@ -4,13 +4,40 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
+
+func TestAHiddenCollectionIsRefusedAsOneThatDoesNotExist(t *testing.T) {
+	e := newAttrEnv(t)
+	key := e.add(t, "Colour", "text")
+	path := "/api/attributes/" + key
+	e.ok(t, 200, "PATCH", path, fmt.Sprintf(`{"everywhere":false,"collections":[%d,%d]}`, e.AlexCol, e.SamCol))
+	other := e.add(t, "Size", "text")
+	e.exec(t, `UPDATE groups SET all_collections = 0 WHERE name = 'Alex group'`)
+	// Whether the attribute holds the hidden one already or not, and whatever else is wrong.
+	for _, path := range []string{path, "/api/attributes/" + other} {
+		for _, body := range []string{`{"everywhere":false,"collections":[%d]}`, `{"name":"","collections":[%d]}`} {
+			hidden := e.call(e.Alex, "PATCH", path, strings.NewReader(fmt.Sprintf(body, e.SamCol)))
+			none := e.call(e.Alex, "PATCH", path, strings.NewReader(fmt.Sprintf(body, 999)))
+			if hidden.Code != http.StatusBadRequest || hidden.Code != none.Code || hidden.Body.String() != none.Body.String() {
+				t.Errorf("%s %s: hidden %d %s, none %d %s", path, body, hidden.Code, hidden.Body, none.Code, none.Body)
+			}
+		}
+	}
+	got := e.ok(t, 200, "PATCH", path, fmt.Sprintf(`{"collections":[%d]}`, e.AlexCol))
+	if !strings.Contains(got, `"other_collections":1`) {
+		t.Errorf("the hidden collection was not kept: %s", got)
+	}
+}
 
 // seeAll lets Alex see every collection.
 func (e *settingsEnv) seeAll(t *testing.T) {
@@ -119,13 +146,24 @@ func TestASettingsManagerWithoutViewGetsCollectionsButNoCountsOrTitles(t *testin
 	}
 }
 
-func TestTheListsCardSaysThereAreNoneOnlyToWhoeverSeesEveryFile(t *testing.T) {
+func TestTheAttributesCardCountsThoseOnAndCarriesTheirFault(t *testing.T) {
 	e := newSettingsEnv(t)
-	if card := e.ok(t, 200, "GET", "/api/health", ""); !strings.Contains(card, "No names you can change here") {
-		t.Errorf("seeing some collections: %s", card)
+	card := func() api.HealthPart {
+		var got api.HealthResponse
+		if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/health", "")), &got); err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(got.Parts, func(p api.HealthPart) bool { return p.Key == "attributes" })
+		if i < 0 {
+			t.Fatalf("no attributes card: %+v", got.Parts)
+		}
+		return got.Parts[i]
 	}
-	e.seeAll(t)
-	if card := e.ok(t, 200, "GET", "/api/health", ""); !strings.Contains(card, "No senders or tags yet") {
-		t.Errorf("seeing every file: %s", card)
+	if c := card(); c.Summary != "5 of up to 12 on" || c.Link != "#/settings/attributes" {
+		t.Errorf("card %+v", c)
+	}
+	e.health.SetFailed(health.Attributes, "", "OpenAI refused your attributes", "")
+	if c := card(); c.State != "bad" || c.Summary != "OpenAI refused your attributes" {
+		t.Errorf("refused: %+v", c)
 	}
 }

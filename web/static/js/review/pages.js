@@ -74,7 +74,7 @@ function boxes(doubts, page) {
   return doubts.flatMap((q) => [q.guess, ...(q.people || []), ...(q.others || [])]
     .filter((c) => c?.box && c.page === page)
     .map((c) => h('span', {
-      class: 'rv-mark', 'data-field': q.field, 'data-value': c.value,
+      class: 'rv-mark', 'data-field': q.field, 'data-value': c.id ?? c.value,
       style: { left: percent(c.box.x), top: percent(c.box.y), width: percent(c.box.w), height: percent(c.box.h) },
     })));
 }

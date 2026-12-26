@@ -1,7 +1,7 @@
-// What is arriving, what needs a person, mail held for an admin, what Claude changed and what came in lately.
+// What is arriving, what needs a person, mail held for an admin, what was changed and what came in lately.
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
-import { showFirstPage } from './common.js';
+import { addStylesheet, showFirstPage } from './common.js';
 import { changedByClaude, LISTS } from './activity/claude.js';
 import { health } from './activity/health.js';
 import { held } from './activity/held.js';
@@ -29,6 +29,8 @@ export async function render(root, params, ctx) {
       h('h2', null, 'Activity isn’t available to you'), h('p', null, 'Your groups don’t let you view documents. Ask an admin if you need to.'))));
     return;
   }
+  // The question before an undo that deletes is drawn as Settings draws it.
+  addStylesheet('/css/settings/taxonomy.css');
   A.st = { root, ctx, data: null, timer: null, asked: 0, loading: false, stale: false, pause: 0, warned: warned(ctx.me()?.warnings), waiting: null, pages: {}, reach: new Set(), mail: params.mail && { id: params.mail } };
   addEventListener('archive:uploaded', reload);
   addEventListener('focus', back);

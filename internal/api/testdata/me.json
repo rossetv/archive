@@ -8,5 +8,8 @@
     {"key": "email", "title": "Email inbox", "state": "bad", "summary": "Can't connect since 09:14", "link": "#/settings/email"}
   ],
   "activity_count": 4,
-  "needs_method": true
+  "needs_method": true,
+  "attributes": [
+    {"key": "sender", "builtin": "sender", "name": "Sender", "kind": "one", "line": "Who it is from, such as Acme Energy", "ask": true, "everywhere": true, "collections": [], "on_rows": false}
+  ]
 }

@@ -127,15 +127,17 @@ async function failure(res) {
   let stale = false;
   let newSignIn = false;
   let ours = false;
+  let impact;
   try {
     const body = await res.json();
     ours = typeof body?.error === 'string';
     if (ours) message = asSentence(body.error);
     stale = body?.stale === true;
     newSignIn = body?.new_sign_in === true;
+    impact = body?.impact;
   } catch { /* not JSON: keep the status text */ }
   // Set on a save refused because what it was made from has changed.
-  return Object.assign(new ApiError(res.status, message), { stale, newSignIn, ours });
+  return Object.assign(new ApiError(res.status, message), { stale, newSignIn, ours, impact });
 }
 
 async function request(method, path, body, opts, again) {

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
@@ -357,6 +358,23 @@ func TestPruneCallsOAuthPrune(t *testing.T) {
 	}
 }
 
+func TestTheNightlyRunClearsAttributesPastTheirUndo(t *testing.T) {
+	e := newEnv(t)
+	e.Attributes = &attrchange.Service{DB: e.DB, Now: e.Now}
+	exec(t, e.DB, `UPDATE attributes SET deleted_at = ? WHERE key = 'due'`, noon.Add(-limits.AttributeUndo-time.Hour).Unix())
+	exec(t, e.DB, `UPDATE attributes SET deleted_at = ? WHERE key = 'about'`, noon.Add(-limits.AttributeUndo+time.Hour).Unix())
+	r, err := e.RunOnce(context.Background())
+	if err != nil || !r.OK {
+		t.Fatalf("run: %+v %v", r, err)
+	}
+	if n := count(t, e.DB, `SELECT count(*) FROM attributes WHERE cleared_at IS NOT NULL AND key = 'due'`); n != 1 {
+		t.Error("the attribute deleted over 30 days ago was not cleared")
+	}
+	if n := count(t, e.DB, `SELECT count(*) FROM attributes WHERE cleared_at IS NOT NULL`); n != 1 {
+		t.Errorf("%d attributes cleared, want 1", n)
+	}
+}
+
 func TestRunOnceDoesNotOverlap(t *testing.T) {
 	e := newEnv(t)
 	e.mu.Lock()
@@ -467,6 +485,46 @@ func TestPicturesStayWhileAFileNeverDeletedHereIsStillOnDisk(t *testing.T) {
 	for s, want := range map[string]bool{inPlace: true, sha('a'): true, sha('b'): false} {
 		if got := exists(filepath.Join(e.dir, "files", "cache", s, "1-view.jpg")); got != want {
 			t.Errorf("%s: pictures kept=%v, want %v", s[:8], got, want)
+		}
+	}
+}
+
+func TestNightlyRunRemovesTheCopyMadeBeforeTheUpgradeAfterThirtyDays(t *testing.T) {
+	e := newEnv(t)
+	backup := filepath.Join(e.dir, "backup")
+	if err := os.MkdirAll(backup, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	day := 24 * time.Hour
+	// The date in a name says nothing of the age: the file's own time decides.
+	ages := map[string]time.Duration{
+		"archive-before-attributes-20260515.db":     31 * day,
+		"archive-before-attributes-20260101.db":     29 * day,
+		"archive-before-attributes-20260101.db.bak": 90 * day,
+		"my-archive-before-attributes-20260101.db":  90 * day,
+		"notes.txt": 90 * day,
+	}
+	for name, age := range ages {
+		p := filepath.Join(backup, name)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mt := noon.Add(-age)
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := e.RunOnce(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg := stepErr(res, "prune"); msg != "" {
+		t.Fatalf("prune step: %s", msg)
+	}
+	for name := range ages {
+		want := name != "archive-before-attributes-20260515.db"
+		if got := exists(filepath.Join(backup, name)); got != want {
+			t.Errorf("%s exists=%v, want %v", name, got, want)
 		}
 	}
 }

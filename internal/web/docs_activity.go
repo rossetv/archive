@@ -68,6 +68,11 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
+	peoplePage, _ := strconv.Atoi(r.URL.Query().Get("people"))
+	if out.People, err = d.peopleChanged(ctx, p, peoplePage); err != nil {
+		docsFail(w, err)
+		return
+	}
 	JSON(w, http.StatusOK, struct {
 		api.ActivityResponse
 		Claude      *claudeChanges `json:"claude,omitempty"`

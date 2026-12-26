@@ -93,7 +93,7 @@ func TestAPersonPutBackInSettingsStaysBesideThoseChosenSince(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantPeople(t, d, "1:Robin 2:Sam 3:Robin 4:Robin")
-	counted(t, undo(t, s, admin, batch), 2, 0, 0)
+	counted(t, undo(t, s, trashManager, batch), 2, 0, 0)
 	wantPeople(t, d, "1:Alex,Robin 2:Sam 3:Alex,Robin 4:Robin")
 	if _, err := st.Undo(ctx, editor, doc.History[0].ID); err != nil {
 		t.Fatal(err)

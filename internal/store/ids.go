@@ -24,7 +24,7 @@ func (s *Store) MatchingIDs(ctx context.Context, p authz.Principal, f query.Filt
 	if err != nil {
 		return out, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	where, args := query.Where(p, f, "d", query.FacetNone, searchClause(f)...)
+	where, args := query.Where(p, f, "d", query.FacetNone, searchClause(p, f)...)
 	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where, args...).Scan(&out.Total); err != nil {
 		return out, err
 	}

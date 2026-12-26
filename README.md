@@ -2,7 +2,7 @@
 
 A self-hosted home for your letters, bills and receipts. It reads each one, files it, and finds it again for you, in the web app or through Claude.
 
-![One electricity bill arrives by email, upload or Claude. Archive reads it, with AI if it is a scan, files it with a title, date, sender, type, person, tags and collection, and asks you when it is not sure. Then you search for it or ask Claude.](docs/images/how-it-works.svg)
+![One electricity bill arrives by email, upload or Claude. Archive reads it, with AI if it is a scan, files it with a title, date, collection and the attributes you choose, such as an account and an amount, and asks you when it is not sure. Then you search for it or ask Claude.](docs/images/how-it-works.svg)
 
 ## Install
 
@@ -17,11 +17,11 @@ A self-hosted home for your letters, bills and receipts. It reads each one, file
 2. Put HTTPS in front of it, at a hostname of your own. [Caddy and nginx examples](docs/running.md#https).
 3. Run `docker logs archive` and find the one-time setup link. Swap its `http://localhost:8080` for your HTTPS address and open it.
 
-Setup makes you the admin, then asks how people sign in and for an Anthropic or OpenAI key.
+Setup makes you the admin, then asks how people sign in, for an Anthropic or OpenAI key, and which [attributes](docs/documents.md#attributes) the AI should fill in.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.webp">
-  <img alt="The Library: documents by month, with filters by year, type and person" src="docs/images/library-light.webp">
+  <img alt="The Library: documents by month, with filters by year and by attribute" src="docs/images/library-light.webp">
 </picture>
 
 ## Guides

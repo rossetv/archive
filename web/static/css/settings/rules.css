@@ -7,14 +7,14 @@
 .two-lines, .seen-by { -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .two-lines { display: -webkit-box; }
 /* The names keep their share however long a group's name is. */
-.coll { width: 100%; table-layout: fixed; }
-.coll th:first-child { width: 40%; }
-.coll th.num { width: 112px; }
-.coll th.end { width: 68px; }
+.tbl.coll { width: 100%; table-layout: fixed; }
+.tbl.coll th:first-child { width: 40%; }
+.tbl.coll th.num { width: 112px; }
+.tbl.coll th.end { width: 68px; }
 /* Where the count ends the row it is a phrase ("44 you can see"), which wraps and never leaves the card. */
-.coll td.num { white-space: normal; }
-@media (width >= 700px) { .coll th.num:last-child { width: 168px; } }
-@media (width < 700px) { .coll th:first-child { width: auto; } .coll th.num { width: 96px; } }
+.tbl.coll td.num { white-space: normal; }
+@media (width >= 700px) { .tbl.coll th.num:last-child { width: 168px; } }
+@media (width < 700px) { .tbl.coll th:first-child { width: auto; } .tbl.coll th.num { width: 96px; } }
 /* The dash, the word and the choice share one line's height. */
 .rule.otherwise :is(.num, .body) { padding-top: 0; line-height: var(--size-control); }
 .rule.otherwise select { vertical-align: middle; }
@@ -41,6 +41,10 @@
 .adv-line > :is(svg, .spinner, b) { flex: none; }
 .adv-line b { font-weight: var(--font-weight-semibold); }
 .adv-line .cut { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+/* A small icon's class is also that of a row's second line, whose space, size and colour it must not take. */
+.rule .body .adv-line > svg { margin-top: 0; font-size: inherit; }
+/* No stronger than the tones below, which colour the icon of a warning. */
+.rule .body :where(.adv-line) > svg:first-child { color: inherit; }
 .adv-line.bad > :is(b, svg:first-child) { color: var(--colour-bad); }
 .adv-line.warn > :is(b, svg:first-child) { color: var(--colour-accent); }
 .adv-line.good { color: var(--colour-ok); }
@@ -67,6 +71,12 @@ div.adv-line > .spinner { margin-top: calc((1lh - var(--size-spinner-small)) / 2
 .adv-fix { padding: var(--space-10) var(--space-12); border-radius: var(--radius-field); background: var(--colour-field-bg); box-shadow: var(--edge-outline); }
 .adv .adv-more { margin-top: var(--space-6); font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); }
 .adv-acts { display: flex; flex-wrap: wrap; gap: var(--space-8); margin: var(--space-12) 0 var(--space-4); }
+
+/* Each attribute's rule, read in full beside the way to change it. */
+.attr-rules .body b { font-weight: var(--font-weight-semibold); }
+.attr-rules .body .s { white-space: pre-line; }
+.attr-rules .rule > .btn { flex: none; }
+@media (width < 700px) { .spage .attr-rules .rule { flex-wrap: nowrap; } }
 
 /* The list of classification rules. */
 .rules-list .put-and-add { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); }

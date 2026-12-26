@@ -1,6 +1,7 @@
 // The open document, shared by the modules of this screen.
 import { h, clear } from '../dom.js';
 import { sameName } from '../common.js';
+import { amountText } from '../attributes.js';
 import { draw, load } from '../document.js';
 import { DOUBT, whenBack, late } from '../review/pile.js';
 import { withPicks } from './callout.js';
@@ -41,24 +42,53 @@ export function discard(key) {
 // A save that is not answered in this time counts as failed, and lets the ones behind it go.
 const SAVE_TIMEOUT = 30_000;
 
-// The values a document holds any number of, under the names the server has for them. What is being added or removed
-// is kept under tag:name and untag:id, person:name and unperson:id.
-export const SETS = {
-  tag: { list: 'tags', add: 'add_tags', remove: 'remove_tags' },
-  person: { list: 'people', add: 'add_people', remove: 'remove_people' },
+const SETS = {
+  tag: { list: 'tags', values: (doc) => doc.tags, add: (ref) => ({ add_tags: [ref] }), remove: (id) => ({ remove_tags: [id] }) },
+  person: { list: 'people', values: (doc) => doc.people, add: (ref) => ({ add_people: [ref] }), remove: (id) => ({ remove_people: [id] }) },
 };
-export const SET_KEY = /^(un)?(tag|person):(.*)/;
+
+// The values a document holds any number of: people and tags, or those of an attribute the household added, under
+// its key. What is being added or removed is kept under kind:name and unkind:id.
+export const setOf = (kind) => SETS[kind] || {
+  list: kind,
+  values: (doc) => doc.attributes?.find((v) => v.key === kind)?.refs || [],
+  add: (ref) => ({ attributes: { [kind]: { add: [ref] } } }),
+  remove: (id) => ({ attributes: { [kind]: { remove: [id] } } }),
+};
+export const SET_KEY = /^(un)?(tag|person|a\d+):(.*)/;
+
+// The words the server compares what was seen with: "" for none.
+export function textOf(doc, key) {
+  const v = doc.attributes?.find((x) => x.key === key);
+  if (!v) return '';
+  if (v.refs) return v.refs.map((r) => r.name).join(', ');
+  if (v.amount) return amountText(v.amount);
+  return v.account?.id || v.date || v.text || '';
+}
+
+const figures = (text) => Number(text.replace(/[^\d.-]/g, ''));
+const bare = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+function holdsAdded(doc, key, typed) {
+  const v = doc.attributes?.find((x) => x.key === key);
+  const now = textOf(doc, key);
+  if (!typed || !now) return !typed && !now;
+  if (v.amount) return figures(now) === figures(typed);
+  if (v.account) return bare(now) === bare(typed);
+  return now === typed.trim() || sameName(now, typed);
+}
 
 // Whether the document holds what was typed for key. id is that of a stored name picked: two of those may
 // differ by an apostrophe alone, so only a name sent without one is matched as the server would match it.
 function holds(doc, key, typed, id) {
   const [, un, kind, rest] = SET_KEY.exec(key) || [];
-  if (un) return !doc[SETS[kind].list].some((t) => String(t.id) === rest);
+  if (un) return !setOf(kind).values(doc).some((t) => String(t.id) === rest);
   const is = (ref) => (id ? ref?.id === id : sameName(ref?.name || '', typed));
-  if (kind) return doc[SETS[kind].list].some(is);
+  if (kind) return setOf(kind).values(doc).some(is);
   if (key === 'collection') return String(doc.collection.id) === typed;
   if (['title', 'date', 'note'].includes(key)) return (doc[key] || '') === typed.trim();
-  return is(doc[key]);
+  if (key === 'sender' || key === 'type') return is(doc[key]);
+  return holdsAdded(doc, key, typed);
 }
 
 // Sorts what was left in doubt by what the server now holds.
@@ -164,13 +194,24 @@ export function save(key, typed, send, held = key && ((doc) => holds(doc, key, t
   return mine.queue;
 }
 
-export function patch(body, key, typed) {
+// seen, for an added attribute, is what its value read when the person changed it, so that a change made elsewhere
+// meanwhile is refused rather than overwritten. null stands for what it reads when the save is sent.
+export function patch(body, key, typed, seen) {
   const mine = st;
   const { api } = mine.ctx;
   const path = url();
   const kind = SET_KEY.exec(key)?.[2];
-  const id = (kind ? body[SETS[kind].add] : [body[key]])?.[0]?.id;
-  return save(key, typed, (opts) => api.patch(path, withPicks(mine, body, key, typed), opts), (doc) => holds(doc, key, typed, id));
+  const id = (kind ? body.add_people || body.add_tags || body.attributes?.[kind]?.add : [body[key]])?.[0]?.id;
+  let was = seen;
+  const send = (opts) => {
+    const all = seen === undefined ? body : { ...body, seen: { attributes: { [key]: was ?? textOf(mine.doc, key) } } };
+    return api.patch(path, withPicks(mine, all, key, typed), opts).catch((e) => {
+      // By the time of a Retry the person has been shown what it reads now.
+      if (e.status === 409) was = null;
+      throw e;
+    });
+  };
+  return save(key, typed, send, (doc) => holds(doc, key, typed, id));
 }
 
 export function pill() {

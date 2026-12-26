@@ -6,6 +6,7 @@ import { api, busy, passkey, recoverCommand, session, CHANGED, SAVE_LIMIT } from
 import { loadStyles, signOut } from './shell.js';
 import { keyRow, methods, onward } from './signin.js';
 import { qrSvg } from './qr.js';
+import { checkbox } from './settings/ui.js';
 
 // qrSvg throws when the text is too long for a code (a very long email); the key and link still work.
 const qrBox = (uri) => {
@@ -13,7 +14,7 @@ const qrBox = (uri) => {
   catch { return h('p', { class: 't2 cl' }, 'Too long for a QR code; type the key into your app.'); }
 };
 
-const STEPS = 5;
+const STEPS = 6;
 
 // One stepper for every step, so that its bars fill where they are instead of being drawn anew.
 const stepper = h('div', { class: 'stepper' }, Array.from({ length: STEPS }, () => h('i')));
@@ -409,7 +410,7 @@ async function setup(root, token, ctx) {
         enrol(root, reply, { n: 2, done: afterSignIn, email: body.email, other: () => secureIt(root, ctx, { n: 2, done: afterSignIn }) });
       },
     });
-    root.append(h('p', { class: 'eyebrow' }, 'Step 2 of 5'), h('h1', { class: 'entry-title' }, 'Create the admin'), form);
+    root.append(h('p', { class: 'eyebrow' }, 'Step 2 of 6'), h('h1', { class: 'entry-title' }, 'Create the admin'), form);
     name.focus();
   }, 2);
 
@@ -454,7 +455,7 @@ async function setup(root, token, ctx) {
           note.append(alertBox(e.stale ? CHANGED : e.message));
         }
       }));
-      root.append(h('p', { class: 'eyebrow' }, 'Step 3 of 5'), h('h1', { class: 'entry-title' }, 'How will everyone sign in?'),
+      root.append(h('p', { class: 'eyebrow' }, 'Step 3 of 6'), h('h1', { class: 'entry-title' }, 'How will everyone sign in?'),
         h('div', { class: 'entry-form' }, options, gateway, h('p', { class: 'hint' }, 'You can change this later in Settings → Sign-in.'), note,
           h('div', { class: 'actions' }, next)));
     }, 3);
@@ -515,7 +516,7 @@ async function setup(root, token, ctx) {
         }, label)));
       const say = (ok, message) => status.replaceChildren(h('span', { class: ['status', !ok && 'err'] }, h('span', { class: ['dot', ok ? 'ok' : 'bad'] }), h('span', null, message)));
       save.addEventListener('click', () => busy(save, async () => {
-        if (tested) return done();
+        if (tested) return attributes();
         status.replaceChildren();
         if (!key.value.trim()) return say(false, 'Paste a key first, or skip for now.');
         const picked = provider;
@@ -539,13 +540,49 @@ async function setup(root, token, ctx) {
           say(false, e.message);
         }
       }));
-      root.append(h('p', { class: 'eyebrow' }, 'Step 4 of 5'), h('h1', { class: 'entry-title' }, 'Connect an AI provider'),
+      root.append(h('p', { class: 'eyebrow' }, 'Step 4 of 6'), h('h1', { class: 'entry-title' }, 'Connect an AI provider'),
         h('p', { class: 'lede' }, 'It reads scans and files documents. The key is stored encrypted and never shown again.'),
         h('div', { class: 'entry-form' },
           h('div', { class: 'entry-group' }, seg, h('label', null, h('span', { class: 'label' }, 'API key'), key), status, hint),
-          h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn ghost', onclick: (e) => busy(e.currentTarget, done) }, 'Skip for now'), save)));
+          h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn ghost', onclick: (e) => busy(e.currentTarget, attributes) }, 'Skip for now'), save)));
       key.focus();
     }, 4);
+  };
+
+  const attributes = async () => {
+    reached.set('attributes');
+    let all, filed;
+    try {
+      ({ attributes: all, filed } = await api.get('/api/attributes'));
+    } catch (e) {
+      return view(() => notice(root, 'Couldn’t load the attributes', e.message));
+    }
+    // With documents filed the household is past setting up, and the server refuses the choice.
+    if (filed > 0) return done();
+    view(() => {
+      const ready = all.filter((a) => a.builtin).map((a) => ({ builtin: a.builtin, on: a.on, box: checkbox(a.name, a.line, a.on) }));
+      const card = (on, title) => {
+        const lines = ready.filter((r) => r.on === on);
+        return lines.length > 0 && h('div', { class: 'entry-group attr-picks' }, title && h('h3', null, title), lines.map((r) => r.box.el));
+      };
+      const note = h('div', { class: 'form-note' });
+      const next = h('button', { type: 'button', class: 'btn primary end' }, 'Continue');
+      next.addEventListener('click', () => busy(next, async () => {
+        note.replaceChildren();
+        try {
+          await api.put('/api/attributes/setup', { on: ready.filter((r) => r.box.get()).map((r) => r.builtin) });
+          await ctx.refreshMe().catch(() => {});
+          await done();
+        } catch (e) {
+          note.append(alertBox(e.message));
+        }
+      }));
+      root.append(h('p', { class: 'eyebrow' }, 'Step 5 of 6'), h('h1', { class: 'entry-title' }, 'What should the AI fill in?'),
+        h('p', { class: 'lede' }, 'Every document gets a title, a date and a collection. Tick the other attributes you want on yours.'),
+        h('div', { class: 'entry-form' }, card(true), card(false, 'Handy for some homes'),
+          h('p', { class: 'hint' }, 'You can change this later in Settings → Attributes, and make attributes of your own.'),
+          note, h('div', { class: 'actions' }, next)));
+    }, 5);
   };
 
   // What is left to do, each with its link.
@@ -581,7 +618,7 @@ async function setup(root, token, ctx) {
       h('div', { class: 'entry-form' },
         h('ul', { class: 'entry-group todo' }, todo.map(([name, text, href, ticked]) => h('li', { class: ticked && 'ticked' },
           h('a', { href }, icon(name, 's'), ticked && h('span', { class: 'vh' }, 'Done: '), h('span', null, text))))),
-        h('div', { class: 'actions' }, h('a', { class: 'btn primary end', href: '#/library' }, 'Open the library')))), 5);
+        h('div', { class: 'actions' }, h('a', { class: 'btn primary end', href: '#/library' }, 'Open the library')))), 6);
   };
 
   if (info.valid) {
@@ -591,7 +628,7 @@ async function setup(root, token, ctx) {
   const me = ctx.me();
   const isAdmin = me && ctx.can('manage_settings');
   if (me?.needs_method) return secureIt(root, ctx, isAdmin && !me.recovery && reached.get() ? { n: 2, done: afterSignIn } : { done: () => goOn(ctx) });
-  const step = isAdmin && { mode, ai, done }[reached.get()];
+  const step = isAdmin && { mode, ai, attributes, done }[reached.get()];
   if (step) return step();
   // Setup is over for someone signed in; replaced, so that Back does not come round again.
   if (me) return isAdmin && !me.recovery ? done() : location.replace('#/library');

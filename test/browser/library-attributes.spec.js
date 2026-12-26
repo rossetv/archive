@@ -1,0 +1,167 @@
+const { test, expect } = require('./support/fixtures');
+
+test.use({ standinFlags: ['-attributes', 'library', '-docs', '40'], ownStandin: true });
+
+const rows = (page) => page.locator('#results .entry');
+
+async function open(page, query = '') {
+  await page.goto(`/#/library${query}`);
+  await expect(rows(page).first()).toBeVisible();
+}
+
+// The rail on a wide window, the sheet on a phone.
+async function filters(page) {
+  if (page.viewportSize().width >= 1100) return page.getByRole('complementary', { name: 'Filters' });
+  await page.getByRole('button', { name: /^Filters/ }).click();
+  return page.getByRole('dialog', { name: 'Filters' });
+}
+
+// The sheet covers the list and its chips.
+async function closeFilters(page) {
+  if (page.viewportSize().width < 1100) await page.getByRole('dialog', { name: 'Filters' }).getByRole('button', { name: /^Show/ }).click();
+}
+
+const group = (within, key) => within.locator(`[data-group="${key}"]`);
+const chip = (page, name) => page.getByRole('button', { name: `Remove ${name}`, exact: true });
+const get = async (page, path) => (await page.request.get(path)).json();
+
+async function change(page, standin, method, path, data) {
+  const res = await page.request.fetch(path, { method, data, headers: { 'X-Archive': '1', Origin: standin.url } });
+  expect(res.ok(), `${method} ${path}: ${res.status()} ${res.ok() ? '' : await res.text()}`).toBe(true);
+  return res.status() === 204 ? null : res.json();
+}
+
+test('a picked sender opens the accounts on its own, and a picked account stays through a reload and Back', async ({ page }) => {
+  const sender = (await get(page, '/api/facets')).sender.find((v) => v.name === 'Acme Energy').value;
+  await open(page);
+  await expect(group(await filters(page), 'account').getByRole('button', { name: 'Account' })).toHaveAttribute('aria-expanded', 'false');
+  await open(page, `?sender=${sender}`);
+  let panel = await filters(page);
+  const account = group(panel, 'account');
+  await expect(account.getByRole('button', { name: 'Account' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(account.getByRole('button', { name: /Acme Energy/ }).first()).toBeVisible();
+  await expect(account.getByRole('button', { name: /Umbrella Bank/ })).toHaveCount(0);
+
+  await account.getByRole('button', { name: /1234 5678/ }).click();
+  await closeFilters(page);
+  // Written once the sheet is gone.
+  await expect(page).toHaveURL(/account=\d+/);
+  await page.reload();
+  await expect(chip(page, 'Acme Energy · 1234 5678')).toBeVisible();
+  await rows(page).first().press('Enter');
+  await expect(page).toHaveURL(/#\/doc\//);
+  await page.goBack();
+  await expect(chip(page, 'Acme Energy · 1234 5678')).toBeVisible();
+
+  panel = await filters(page);
+  await group(panel, 'account').getByRole('button', { name: 'Clear' }).click();
+  await closeFilters(page);
+  await expect(page).not.toHaveURL(/account=/);
+});
+
+test('an account is found by the digits of its ID', async ({ page }) => {
+  await open(page);
+  const panel = await filters(page);
+  const account = group(panel, 'account');
+  await account.getByRole('button', { name: 'Account' }).click();
+  await account.getByRole('searchbox', { name: 'Find an account' }).fill('1234 56');
+  await expect(account.getByRole('button', { name: /·/ })).toHaveCount(1);
+  await expect(account.getByRole('button', { name: /1234 5678/ })).toBeVisible();
+});
+
+test('an amount and a date asked for are chips, are in the address and are all cleared together', async ({ page, isMobile }) => {
+  await open(page);
+  let panel = await filters(page);
+  const amount = group(panel, 'amount');
+  await amount.getByRole('button', { name: 'Amount' }).click();
+  await amount.getByRole('textbox', { name: 'Amount from' }).fill('lots');
+  await amount.getByRole('textbox', { name: 'Amount from' }).press('Enter');
+  await expect(amount.getByRole('alert')).toHaveText('There is no such amount.');
+  await amount.getByRole('textbox', { name: 'Amount from' }).fill('£1,000');
+  await amount.getByRole('textbox', { name: 'Amount from' }).press('Enter');
+  await expect(amount.getByRole('textbox', { name: 'Amount from' })).toHaveValue('1000');
+  await amount.getByRole('textbox', { name: 'Amount to' }).fill('10');
+  await amount.getByRole('textbox', { name: 'Amount to' }).press('Enter');
+  await expect(page.getByText('The From amount is more than the To amount.', { exact: false }).first()).toBeVisible();
+  await amount.getByRole('textbox', { name: 'Amount from' }).fill('5');
+  await amount.getByRole('textbox', { name: 'Amount from' }).press('Enter');
+  await amount.getByRole('textbox', { name: 'Amount to' }).fill('5000');
+  await amount.getByRole('textbox', { name: 'Amount to' }).press('Enter');
+  const due = group(panel, 'due');
+  await due.getByRole('button', { name: 'Due' }).click();
+  await due.getByLabel('Due from').fill('2026-01-01');
+  await due.getByLabel('Due from').press('Tab');
+  await closeFilters(page);
+  await expect(page).toHaveURL(/amount\.from=5&amount\.to=5000&due\.from=2026-01-01/);
+
+  await page.reload();
+  await expect(chip(page, 'Amount from £5')).toBeVisible();
+  await expect(chip(page, 'Amount to £5,000')).toBeVisible();
+  await expect(chip(page, 'Due from 1 Jan 2026')).toBeVisible();
+  if (isMobile) await expect(page.getByRole('button', { name: 'Filters, 3 on' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  await expect(page).not.toHaveURL(/amount|due/);
+});
+
+test('the marked attribute shows on rows and on tiles', async ({ page }) => {
+  const doc = (await get(page, '/api/documents?limit=60')).documents.find((d) => d.own?.amount && d.status === 'ready');
+  await open(page);
+  const shown = /£[\d,]+\.\d\d/;
+  const row = page.locator(`#results .entry[data-id="${doc.id}"]`);
+  await expect(row.locator('.meta > .own:not(.sep)')).toHaveText(shown);
+  await expect(row).toHaveAccessibleDescription(shown);
+  await page.getByRole('button', { name: 'Grid' }).click();
+  await expect(row.locator('.own-line')).toHaveText(shown);
+});
+
+test('what an old link names of an attribute that is off is ignored, and nothing shows it', async ({ page, standin }) => {
+  const before = await get(page, '/api/facets');
+  const sender = before.sender[0].value;
+  for (const key of ['sender', 'amount']) await change(page, standin, 'PATCH', `/api/attributes/${key}`, { on: false });
+  await open(page, `?sender=${sender}&amount.from=50`);
+  await expect(page).not.toHaveURL(/sender|amount/);
+  await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(0);
+  await expect(page.locator('#results .meta > .own')).toHaveCount(0);
+  const panel = await filters(page);
+  await expect(panel.getByRole('button', { name: 'Due' })).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Sender' }).or(panel.getByText('Sender', { exact: true }))).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Amount' })).toHaveCount(0);
+  await closeFilters(page);
+  await open(page, '?q=qqzzqq').catch(() => {});
+  await expect(page.getByText('try a single word from the document', { exact: false })).toBeVisible();
+});
+
+test('several documents are given and relieved of the household’s own attributes, by the names it has now', async ({ page, standin, hasTouch }) => {
+  await change(page, standin, 'PATCH', '/api/attributes/person', { name: 'Members' });
+  const trip = await change(page, standin, 'POST', '/api/attributes', { name: 'Trip', kind: 'several', rule: 'The holiday the document is part of.' });
+  const two = (await get(page, '/api/documents?limit=60')).documents.slice(0, 2);
+  const held = async (key) => Promise.all(two.map(async (d) => {
+    const value = (await get(page, `/api/documents/${d.id}`)).attributes?.find((a) => a.key === key);
+    return (value?.refs || []).map((r) => r.name).join(', ');
+  }));
+  await open(page);
+  await page.getByRole('button', { name: 'Select', exact: true }).first().click();
+  if (hasTouch) await expect(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible();
+  for (const d of two) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
+  const details = async (item) => {
+    await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Details' }).click();
+    await page.getByRole('menuitem', { name: item, exact: true }).click();
+    return page.getByRole('dialog');
+  };
+
+  let dialog = await details('Add trip…');
+  await dialog.getByRole('searchbox').fill('Lisbon');
+  await dialog.getByRole('button', { name: 'New trip “Lisbon”' }).click();
+  await expect.poll(() => held(trip.key)).toEqual(['Lisbon', 'Lisbon']);
+  dialog = await details('Remove trip…');
+  await dialog.getByRole('button', { name: 'Lisbon' }).click();
+  await expect.poll(() => held(trip.key)).toEqual(['', '']);
+
+  dialog = await details('About…');
+  await dialog.getByRole('searchbox').fill('Boiler');
+  await dialog.getByRole('button', { name: /Boiler/ }).first().click();
+  await expect.poll(() => held('about')).toEqual(['Boiler', 'Boiler']);
+  await expect(page.getByRole('menuitem', { name: 'Add person…' })).toHaveCount(0);
+  await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Details' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Add members…' })).toBeVisible();
+});

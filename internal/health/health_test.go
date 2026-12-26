@@ -41,7 +41,7 @@ func TestConcurrentUse(t *testing.T) {
 
 func TestEveryPartHasItsOwnExplanation(t *testing.T) {
 	seen := map[string]bool{}
-	for _, p := range []string{Mail, AIAnthropic, AIOpenAI, Connector, SignIn} {
+	for _, p := range []string{Mail, AIAnthropic, AIOpenAI, Connector, SignIn, Attributes} {
 		e := Explanation(p, "")
 		if e == Explanation("nothing", "") || seen[e] {
 			t.Errorf("%s has no sentence of its own: %q", p, e)

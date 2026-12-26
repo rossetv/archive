@@ -259,6 +259,11 @@ func (r reading) printsFigure(thousandths int64, code string) bool {
 	}
 	found := figures.FindAllString(text, -1)
 	for _, s := range spacedFigures.FindAllString(text, -1) {
+		// No amount that is read has more than four groups, and trying every
+		// tail of a long run takes its length squared.
+		if groups := strings.Split(s, " "); len(groups) > 4 {
+			s = strings.Join(groups[len(groups)-4:], " ")
+		}
 		// A count before the figure reads as its thousands, so try without it too.
 		for {
 			found = append(found, s)

@@ -216,8 +216,8 @@ var ibanBefore = regexp.MustCompile(`(?i)(?:^|[^\pL\pN])([A-Z]{2})[0-9]{2}(?:.[A
 type group struct{ start, end int }
 
 // partOfCard reports whether text[start:end] is some of the digits of a payment
-// card's number. Only a card's own groups, all parted alike, say so: an account's
-// number too has a date, a sort code, an amount or a page number beside it.
+// card's number. An account's number too has others beside it, so the whole run
+// must have a card's groups, all parted alike, and pass as a card's number.
 func partOfCard(text string, start, end int) bool {
 	digits := 0
 	for _, r := range text[start:end] {
@@ -254,7 +254,7 @@ func inCardParted(text string, start, end int, gap string) bool {
 		}
 		run = append(run, g)
 	}
-	if isCard(text, run) && run[0].start == start && run[len(run)-1].end == end {
+	if cardShaped(text, run) && run[0].start == start && run[len(run)-1].end == end {
 		return false // the ID is the whole number
 	}
 	first, last := 0, len(run)
@@ -281,18 +281,21 @@ func inCardParted(text string, start, end int, gap string) bool {
 	if loc := ibanBefore.FindStringSubmatch(text[max(0, run[0].start-maxIBANPrint):run[0].start]); loc != nil && ibanLength[strings.ToUpper(loc[1])] > 0 {
 		return false
 	}
-	if isCard(text, run) {
-		return true
-	}
 	// What stands beside a card's number may be parted from it as its groups are.
-	from, to := 0, len(run)
-	for from < first && (runes(text, run[from]) < 4 || year(text, run[from])) {
-		from++
+	beside := func(g group) bool { return runes(text, g) < 4 || year(text, g) }
+	for from := 0; ; from++ {
+		for to := len(run); ; to-- {
+			if isCard(text, run[from:to]) {
+				return true
+			}
+			if to == last || !beside(run[to-1]) {
+				break
+			}
+		}
+		if from == first || !beside(run[from]) {
+			return false
+		}
 	}
-	for to > last && (runes(text, run[to-1]) < 3 || year(text, run[to-1])) {
-		to--
-	}
-	return isCard(text, run[from:to])
 }
 
 // maxIBANPrint is how many bytes before a number an IBAN that it ends can start.
@@ -302,7 +305,36 @@ func cardRune(r rune) bool { return unicode.IsDigit(r) || strings.ContainsRune("
 
 func runes(text string, g group) int { return utf8.RuneCountInString(text[g.start:g.end]) }
 
+// isCard reports whether run is a payment card's number. Two numbers side by side
+// may have a card's groups, so what is not masked must start as cards do, with 2
+// to 6, and have a right check digit, by ISO/IEC 7812.
 func isCard(text string, run []group) bool {
+	if !cardShaped(text, run) {
+		return false
+	}
+	var digits []byte
+	for _, g := range run {
+		for _, r := range text[g.start:g.end] {
+			if !unicode.IsDigit(r) {
+				return true
+			}
+			if r > '9' {
+				return false
+			}
+			digits = append(digits, byte(r-'0'))
+		}
+	}
+	sum := 0
+	for i, d := range digits {
+		if (len(digits)-i)%2 == 0 {
+			d = d*2/10 + d*2%10
+		}
+		sum += int(d)
+	}
+	return digits[0] >= 2 && digits[0] <= 6 && sum%10 == 0
+}
+
+func cardShaped(text string, run []group) bool {
 	return slices.ContainsFunc(cards, func(card []int) bool {
 		return slices.EqualFunc(card, run, func(n int, g group) bool { return n == runes(text, g) })
 	})

@@ -140,9 +140,9 @@ func TestACardNumberHoldingAnAccountsDigitsNeitherFilesNorAsks(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)
 	e.on(t, "account")
-	e.account(t, "1234 5678")
-	e.fake.set("account", idAnswer("1234 5678"))
-	for _, card := range []string{"4929 1234 5678 0017", "**** 1234 5678 ****"} {
+	e.account(t, "4111 1111")
+	e.fake.set("account", idAnswer("4111 1111"))
+	for _, card := range []string{"4111 1111 1111 1111", "**** 4111 1111 ****"} {
 		id := e.file(t, "Umbrella Bank statement of card "+card)
 		e.status(t, id, "ready")
 		if got := e.held(t, id, "account"); got != "" {
@@ -152,9 +152,11 @@ func TestACardNumberHoldingAnAccountsDigitsNeitherFilesNorAsks(t *testing.T) {
 			t.Errorf("%s: the model was told of a known ID", card)
 		}
 	}
-	id := e.file(t, "Umbrella Bank account 1234 5678 01/12/2026")
-	if got := e.held(t, id, "account"); got != "1234 5678" {
-		t.Errorf("an account beside a date: %q", got)
+	for _, beside := range []string{"01/12/2026", "8841 2207"} {
+		id := e.file(t, "Umbrella Bank account 4111 1111 "+beside)
+		if got := e.held(t, id, "account"); got != "4111 1111" {
+			t.Errorf("an account beside %s: %q", beside, got)
+		}
 	}
 }
 

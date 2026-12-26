@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -195,16 +194,15 @@ func (s *S3) get(w http.ResponseWriter, r *http.Request, key string) {
 func etag(raw []byte) string { return fmt.Sprintf(`"%.16x"`, sha256.Sum256(raw)) }
 
 type listResult struct {
-	XMLName      xml.Name `xml:"http://s3.amazonaws.com/doc/2006-03-01/ ListBucketResult"`
-	Name         string
-	Prefix       string
-	Token        string `xml:"ContinuationToken,omitempty"`
-	Next         string `xml:"NextContinuationToken,omitempty"`
-	KeyCount     int
-	MaxKeys      int
-	EncodingType string `xml:",omitempty"`
-	IsTruncated  bool
-	Contents     []listed
+	XMLName     xml.Name `xml:"http://s3.amazonaws.com/doc/2006-03-01/ ListBucketResult"`
+	Name        string
+	Prefix      string
+	Token       string `xml:"ContinuationToken,omitempty"`
+	Next        string `xml:"NextContinuationToken,omitempty"`
+	KeyCount    int
+	MaxKeys     int
+	IsTruncated bool
+	Contents    []listed
 }
 
 type listed struct {
@@ -219,7 +217,7 @@ type listed struct {
 func (s *S3) list(w http.ResponseWriter, r *http.Request, mode S3Mode, size int) {
 	q := r.URL.Query()
 	res := listResult{Name: s.bucket, Prefix: q.Get("prefix"), Token: q.Get("continuation-token"),
-		MaxKeys: 1000, EncodingType: q.Get("encoding-type")}
+		MaxKeys: 1000}
 	invalid := func(message string) {
 		refuse(w, http.StatusBadRequest, s3Error{Code: "InvalidArgument", Message: message})
 	}
@@ -240,12 +238,6 @@ func (s *S3) list(w http.ResponseWriter, r *http.Request, mode S3Mode, size int)
 		refuse(w, http.StatusInternalServerError, s3Error{Code: "InternalError", Message: "We encountered an internal error. Please try again."})
 		return
 	}
-	encode := func(v string) string {
-		if res.EncodingType != "url" {
-			return v
-		}
-		return strings.ReplaceAll(url.QueryEscape(v), "%2F", "/")
-	}
 	limit := min(res.MaxKeys, size, 1000)
 	s.mu.Lock()
 	for _, key := range slices.Sorted(maps.Keys(s.objects)) {
@@ -260,11 +252,11 @@ func (s *S3) list(w http.ResponseWriter, r *http.Request, mode S3Mode, size int)
 			break
 		}
 		o := s.objects[key]
-		res.Contents = append(res.Contents, listed{Key: encode(key), LastModified: o.modified.Format("2006-01-02T15:04:05.000Z"),
+		res.Contents = append(res.Contents, listed{Key: key, LastModified: o.modified.Format("2006-01-02T15:04:05.000Z"),
 			ETag: etag(o.raw), Size: len(o.raw), StorageClass: "STANDARD"})
 		after = []byte(key)
 	}
 	s.mu.Unlock()
-	res.KeyCount, res.Prefix = len(res.Contents), encode(res.Prefix)
+	res.KeyCount = len(res.Contents)
 	writeXML(w, http.StatusOK, res)
 }

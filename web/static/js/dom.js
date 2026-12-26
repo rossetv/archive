@@ -74,6 +74,23 @@ export function codeField(attrs) {
   return el;
 }
 
+// Gives a group of role=radio buttons the keys of radio buttons: only the chosen one is a tab stop, and the arrows
+// move the choice. Call what it returns after changing which one is checked.
+export function radios(group) {
+  const paint = () => { for (const el of group.children) el.tabIndex = el.getAttribute('aria-checked') === 'true' ? 0 : -1; };
+  group.addEventListener('keydown', (e) => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const all = [...group.children];
+    const next = all[(all.indexOf(e.target.closest('[role=radio]')) + step + all.length) % all.length];
+    next.focus();
+    next.click();
+  });
+  paint();
+  return paint;
+}
+
 export function clear(el) {
   el.replaceChildren();
   return el;

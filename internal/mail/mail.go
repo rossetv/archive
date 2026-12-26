@@ -491,6 +491,9 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 	if errors.Is(err, errNotConfigured) {
 		if cfg.SetUp() {
 			s.record(cfg, err)
+		} else if s.Health != nil {
+			// Whatever was last found wrong was found with other settings.
+			s.Health.Forget(health.Mail)
 		}
 		return nil
 	}
@@ -796,10 +799,8 @@ func (s *Service) pruneGone(ctx context.Context, in *inbox, found []msgUID) erro
 	if in.cfg.IsSES() {
 		other.Kind = settings.KindIMAP
 	}
-	otherBox := box
-	if other.SetUp() {
-		otherBox = mailboxKey(other)
-	}
+	// Whether or not it is filled in enough to check: a name never read has no records.
+	otherBox := mailboxKey(other)
 	cutoff := s.Now().Add(-limits.MailSeenRetention).Unix()
 	if _, err := s.DB.W.ExecContext(ctx, `DELETE FROM mail_seen WHERE mailbox NOT IN (?, ?) AND at < ?`, box, otherBox, cutoff); err != nil {
 		return err
@@ -1062,7 +1063,7 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *message.Entity
 	w, err := eachAttachment(e, func(a attachment, r io.Reader) error {
 		name := a.Name
 		if name == "" {
-			name = "attachment-" + strconv.Itoa(a.Index+1)
+			name = unnamed(a.Index)
 		}
 		tr := &trackReader{r: r}
 		var src io.Reader = tr
@@ -1127,7 +1128,10 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *message.Entity
 		err = held.read.err
 	}
 	if err == nil {
-		s.noteParts(ctx, ref, e.Header, w, w.unread+unread)
+		s.noteParts(ctx, ref, e.Header, w, len(w.unopened)+unread)
+		for _, name := range w.unopened {
+			list(name, 0, letter.Damaged)
+		}
 	}
 	return n, listed, err
 }

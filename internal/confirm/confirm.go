@@ -53,7 +53,7 @@ type Service struct {
 	mu     sync.Mutex // guards wake
 	wake   chan struct{}
 	// gone holds the refs of rows whose email went but which could not be
-	// removed. Only pass touches it.
+	// removed, each with whether the server said it took it. Only pass touches it.
 	gone map[string]bool
 }
 
@@ -194,7 +194,11 @@ func (s *Service) pass(ctx context.Context) (stopped bool) {
 		switch {
 		case err == nil:
 		case errors.As(err, &f):
-			slog.Warn("confirmation email not sent", "why", f.Message, "step", f.step, "code", f.code, "try", r.attempts+1)
+			why := f.Message
+			if f.oneRecipient {
+				why = "The server refused this recipient." // the sentence may hold the address
+			}
+			slog.Warn("confirmation email not sent", "why", why, "step", f.step, "code", f.code, "try", r.attempts+1)
 			if err := s.failed(ctx, r, f); err != nil {
 				slog.Warn("recording a failed confirmation failed", "err", err)
 				return true
@@ -264,8 +268,8 @@ func (s *Service) failed(ctx context.Context, r row, f *Failure) error {
 // deliver sends the email of one row, or drops the row when none is to be sent,
 // or leaves it while a document is still being read.
 func (s *Service) deliver(ctx context.Context, r row) error {
-	if s.gone[r.ref] {
-		return s.remove(ctx, r)
+	if answered, ok := s.gone[r.ref]; ok {
+		return s.remove(ctx, r, answered)
 	}
 	// Every try was made, yet the row stayed.
 	if r.attempts > len(delays) {
@@ -325,6 +329,7 @@ func (s *Service) deliver(ctx context.Context, r row) error {
 	if err := s.setTry(ctx, r.id, r.attempts+1, s.nextTry(r.attempts+1)); err != nil {
 		return err
 	}
+	answered := true
 	if err := s.send(ctx, cfg, pw, m); err != nil {
 		var f *Failure
 		if !errors.As(err, &f) || !f.unanswered {
@@ -334,17 +339,22 @@ func (s *Service) deliver(ctx context.Context, r row) error {
 			}
 			return err
 		}
+		answered = false
 		slog.Warn("confirmation email taken as sent: the server gave no answer", "try", r.attempts+1)
 	}
 	// It has gone: an app stopping now must not send it again.
-	return s.remove(context.WithoutCancel(ctx), r)
+	return s.remove(context.WithoutCancel(ctx), r, answered)
 }
 
-// remove takes away the row of an email that went, and the problem with it.
-func (s *Service) remove(ctx context.Context, r row) error {
+// remove takes away the row of an email that went, and, where the server said it
+// took it, the problem too.
+func (s *Service) remove(ctx context.Context, r row, answered bool) error {
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM confirmations WHERE id = ?`, r.id); err != nil {
 			return err
+		}
+		if !answered {
+			return nil
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM confirmation_problem`)
 		return err
@@ -353,7 +363,7 @@ func (s *Service) remove(ctx context.Context, r row) error {
 		if s.gone == nil {
 			s.gone = map[string]bool{}
 		}
-		s.gone[r.ref] = true
+		s.gone[r.ref] = answered
 		return err
 	}
 	delete(s.gone, r.ref)
@@ -421,9 +431,14 @@ func (s *Service) updateHealth(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	problem, _, err := s.Problem(ctx)
+	problem, at, err := s.Problem(ctx)
 	if err != nil {
 		return
+	}
+	// Once every waiting email is given up nothing is tried again, and the
+	// problem stays: the date tells an old one from a fault of today.
+	if problem != "" {
+		problem += " Last failed on " + at.Format("2 January 2006") + "."
 	}
 	if public == "" {
 		problem = noPublicAddress

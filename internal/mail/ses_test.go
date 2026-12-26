@@ -84,7 +84,19 @@ func (e *env) save(change func(*settings.Mail)) {
 	}
 }
 
-func (e *env) kind(kind string) { e.save(func(c *settings.Mail) { c.Kind = kind }) }
+// kind switches the inbox in use, leaving both lists of addresses as saved.
+func (e *env) kind(kind string) {
+	e.t.Helper()
+	ctx := context.Background()
+	cfg, err := e.svc.Settings.SavedMail(ctx)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	cfg.Kind = kind
+	if err := e.svc.Settings.Put(ctx, settings.KeyMail, cfg); err != nil {
+		e.t.Fatal(err)
+	}
+}
 
 // newSESEnv is newEnv reading a fake bucket; the mailbox's settings stay saved.
 func newSESEnv(t *testing.T) (*env, *amazon) {
@@ -776,5 +788,55 @@ func TestAmazonIsReachedThroughTheProxy(t *testing.T) {
 	e.poll()
 	if target, _ := p.got(); target != "s3.example.com:443" || e.n(`SELECT count(*) FROM documents`) != 1 {
 		t.Errorf("CONNECT to %q", target)
+	}
+}
+
+func TestABucketSavedWithoutItsKeyIDIsStillRemembered(t *testing.T) {
+	e, s3 := newSESEnv(t)
+	// Held, so it stays in the bucket: forgotten, it would be read again.
+	s3.Put("inbox/s", passes("sam@example.net", plain("sam@example.net", "r1@example.net", pdfAtt("a.pdf", "a"))))
+	e.poll()
+	box := mailboxKey(e.config())
+	e.save(func(c *settings.Mail) { c.SESAccessKeyID = "" })
+	e.kind(settings.KindIMAP)
+	e.later(limits.MailSeenRetention + 24*time.Hour)
+	e.poll()
+	if n := e.n(`SELECT count(*) FROM mail_seen WHERE mailbox = ?`, box); n != 1 {
+		t.Errorf("records of the bucket = %d, want 1", n)
+	}
+}
+
+func TestAnInboxNotSetUpLosesTheFaultOfTheOneBefore(t *testing.T) {
+	ctx := context.Background()
+	e, _ := newSESEnv(t)
+	e.svc.Health = health.New()
+	e.svc.Health.Set(health.Mail, false, "login: refused")
+	e.save(func(c *settings.Mail) { c.SESRegion = "" })
+	if err := e.svc.Poll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.svc.Health.Snapshot(); len(got) != 0 {
+		t.Errorf("health = %+v", got)
+	}
+}
+
+func TestAConfirmationNamesAPartThatCouldNotBeOpened(t *testing.T) {
+	e, s3 := newSESEnv(t)
+	e.confirmations()
+	deep := "Content-Type: text/plain\r\n\r\nhello"
+	for range maxForwardDepth + 1 {
+		deep = "Content-Type: message/rfc822\r\n\r\n" + deep
+	}
+	m := strings.TrimSuffix(plain("alex@example.org", "u1@example.org", pdfAtt("a.pdf", "u")), "--XX--\r\n") +
+		"--XX\r\nContent-Type: message/rfc822\r\nContent-Disposition: attachment; filename=old.eml\r\n\r\nno header\r\n--XX\r\n" + deep + "\r\n--XX--\r\n"
+	s3.Put("inbox/u", passes("alex@example.org", m))
+	e.poll()
+
+	var files []letter.File
+	if err := json.Unmarshal([]byte(e.text(`SELECT files FROM confirmations`)), &files); err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 3 || files[1] != (letter.File{Name: "old.eml", Was: letter.Damaged}) || files[2].Name == "" || files[2].Was != letter.Damaged {
+		t.Errorf("files = %+v", files)
 	}
 }

@@ -31,7 +31,8 @@ export async function collections(c, ctx) {
     return;
   }
   // Mail arrives at these addresses only, so no other can match a rule.
-  const accepted = (await api.get('/api/settings/mail')).accept_for.split(',').map((a) => a.trim()).filter(Boolean);
+  const mail = await api.get('/api/settings/mail');
+  const accepted = (mail.kind === 'ses' ? mail.ses_accept_for : mail.accept_for).split(',').map((a) => a.trim()).filter(Boolean);
   const neverMatches = (r) => r.kind === 'recipient' && !accepted.includes(r.value.toLowerCase())
     && (accepted.length ? `Never matches: mail arrives only at ${accepted.join(', ')}. Addresses are listed under Email inbox, “Addresses to accept”.`
       : 'Never matches yet: list the address under Email inbox, “Addresses to accept”.');

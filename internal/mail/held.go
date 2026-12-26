@@ -382,10 +382,15 @@ func kindOf(cfg settings.Mail) string {
 	return settings.KindIMAP
 }
 
-// asHeld is cfg as a held message of this kind is judged by, whatever kind of
-// inbox is in use now.
+// asHeld is cfg as a held message of this kind is judged and filed by, whatever
+// kind of inbox is in use now. cfg is the settings as saved, so that both lists
+// of addresses are there to pick from.
 func asHeld(cfg settings.Mail, kind string) settings.Mail {
-	cfg.Kind = kind
+	mailbox, amazon := cfg.ByKind()
+	cfg.Kind, cfg.AcceptAddresses = kind, mailbox
+	if cfg.IsSES() {
+		cfg.AcceptAddresses = amazon
+	}
 	return cfg
 }
 
@@ -454,7 +459,7 @@ func (s *Service) PruneHeld(ctx context.Context) error {
 
 // ListHeld returns the held messages, newest first.
 func (s *Service) ListHeld(ctx context.Context) ([]Held, error) {
-	cfg, err := s.Settings.Mail(ctx)
+	cfg, err := s.Settings.SavedMail(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -644,7 +649,7 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 	if !unreadable {
 		defer done()
 	}
-	cfg, err := s.Settings.Mail(ctx)
+	cfg, err := s.Settings.SavedMail(ctx)
 	if err != nil {
 		return a, err
 	}

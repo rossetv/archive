@@ -13,11 +13,15 @@ test('long addresses, names and subjects fit the window', async ({ page }) => {
     const body = await res.json();
     body.senders = [{ address: `${long}@example.com`, user: { id: 1, name: long } }];
     body.recent_skipped = [{ at: '2026-03-01T12:00:00Z', from: `${long}@example.com`, subject: long, outcome: 'held' }];
+    Object.assign(body, { server: `${long}.example.com`, password: { ...body.password, set: true } });
     await route.fulfill({ response: res, json: body });
   });
   await open(page);
   await expect(page.getByRole('textbox', { name: 'Sender address' })).toHaveValue(`${long}@example.com`);
   await expect(page.getByRole('combobox', { name: 'Files as' })).toBeVisible();
+  // The warning names the server the saved password is for.
+  await page.getByRole('textbox', { name: 'Server', exact: true }).fill('imap.example.com');
+  await expect(page.getByRole('alert')).toContainText(long);
   await noSidewaysScroll(page);
 });
 
@@ -84,6 +88,22 @@ test('rarely changed fields are folded away unless one of them is not the usual'
     await page.reload();
     await expect(folder, JSON.stringify(odd)).toBeVisible();
   }
+});
+
+test('a password that can no longer be read is asked for only until a new one is typed', async ({ page }) => {
+  await page.route('**/api/settings/mail', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, password: { ...body.password, needs_reentry: true } } });
+  });
+  await open(page);
+  const asked = page.getByText('It needs to be entered again.');
+  await expect(asked).toBeVisible();
+  await page.getByRole('button', { name: 'Replace', exact: true }).click();
+  await page.getByRole('dialog').getByLabel('New password').fill('made-up');
+  await page.getByRole('button', { name: 'Use this password' }).click();
+  await expect(page.getByText('Will be replaced when you save')).toBeVisible();
+  await expect(asked).toHaveCount(0);
 });
 
 test('a save is done although who is signed in is never answered', async ({ page }) => {
@@ -160,14 +180,33 @@ async function noMailbox(page, when, allow) {
 test('changing the kind and back keeps what was typed, and leaves nothing to save', async ({ page }) => {
   await open(page);
   await expect(page.getByRole('radio', { name: 'Mailbox (IMAP)' })).toBeChecked();
+  const accept = field(page, 'Addresses to accept');
+  const mailbox = await accept.inputValue();
   await choose(page, 'Amazon SES');
   await expect(field(page, 'Server')).toHaveCount(0);
+  await expect(accept).toHaveValue('');
   await field(page, 'Bucket').fill('example-archive-inbox');
+  await accept.fill('docs@inbox.example.com');
   await choose(page, 'Mailbox (IMAP)');
   await expect(field(page, 'Server')).not.toHaveValue('');
+  await expect(accept).toHaveValue(mailbox);
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
   await choose(page, 'Amazon SES');
   await expect(field(page, 'Bucket')).toHaveValue('example-archive-inbox');
+  await expect(accept).toHaveValue('docs@inbox.example.com');
+});
+
+test('the two kinds of inbox work from the keyboard as radio buttons do', async ({ page }) => {
+  await open(page);
+  const mailbox = page.getByRole('radio', { name: 'Mailbox (IMAP)' });
+  const amazon = page.getByRole('radio', { name: 'Amazon SES' });
+  await expect(amazon).toHaveAttribute('tabindex', '-1');
+  await mailbox.press('ArrowDown');
+  await expect(amazon).toBeChecked();
+  await expect(amazon).toBeFocused();
+  await expect(mailbox).toHaveAttribute('tabindex', '-1');
+  await amazon.press('ArrowDown');
+  await expect(mailbox).toBeChecked();
 });
 
 test('a test of the mailbox is not left beside the Amazon choice', async ({ page }) => {
@@ -175,6 +214,19 @@ test('a test of the mailbox is not left beside the Amazon choice', async ({ page
   await testConnection(page);
   await expect(result(page)).toContainText('Connected to the mailbox.');
   await choose(page, 'Amazon SES');
+  await expect(result(page)).toHaveText('');
+});
+
+test('an answer about the mailbox that comes after Amazon SES is picked is not shown', async ({ page }) => {
+  await open(page);
+  let answer;
+  const held = new Promise((r) => { answer = r; });
+  await page.route('**/api/settings/mail/test', async (route) => { await held; await route.continue(); });
+  const button = page.getByRole('button', { name: 'Test connection' });
+  await button.click();
+  await choose(page, 'Amazon SES');
+  answer();
+  await expect(button).toBeEnabled();
   await expect(result(page)).toHaveText('');
 });
 
@@ -201,10 +253,13 @@ test('before an inbox is set up, the status row is named for the kind picked', a
   await expect(stateRow(page)).toContainText('Not set up yet.');
 });
 
-test('the steps say to enter the address under Addresses to accept', async ({ page }) => {
+test('an Amazon inbox saved half way through the steps is not set up yet', async ({ page }) => {
+  await page.route('**/api/settings/mail', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), kind: 'ses', bucket: 'example-inbox', region: '', access_key_id: '' } });
+  });
   await open(page);
-  await choose(page, 'Amazon SES');
-  await expect(page.locator('details.how').getByText('Fill in the fields below')).toContainText('Addresses to accept');
+  await expect(stateRow(page)).toContainText('Not set up yet.');
 });
 
 test('the template downloads from the steps', async ({ page }) => {
@@ -273,6 +328,7 @@ test.describe('with Amazon SES', () => {
     await noMailbox(page, 'saved');
     await choose(page, 'Mailbox (IMAP)');
     await expect(stateLabel(page)).toHaveText('Inbox');
+    await expect(field(page, 'Addresses to accept')).toHaveValue(mail.accept_for);
     await choose(page, 'Amazon SES');
 
     const before = await count();

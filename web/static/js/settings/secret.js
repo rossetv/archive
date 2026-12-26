@@ -25,7 +25,7 @@ export function secretRow(ctx, { label, noun, dialogTitle, field, button, saved,
         h('button', { type: 'button', class: 'btn small', onclick: ask }, saved.set || value !== undefined ? 'Replace' : 'Set'),
         // One typed where none is saved is dropped again; a saved one is removed by the save.
         (value === undefined ? saved.set : value !== null) && h('button', { type: 'button', class: 'btn ghost small', onclick: () => set(saved.set ? null : undefined) }, 'Remove')),
-      h('p', { class: 'hint', role: warning ? 'alert' : null }, warning || (saved.needs_reentry ? 'It needs to be entered again.' : hint)));
+      h('p', { class: 'hint', role: warning ? 'alert' : null }, warning || (saved.needs_reentry && value === undefined ? 'It needs to be entered again.' : hint)));
   };
   draw();
   return { row, value: () => value, draw };

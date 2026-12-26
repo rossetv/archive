@@ -369,6 +369,7 @@ type MailSettingsResponse struct {
 	Login                      string          `json:"login"`
 	Password                   SecretStatus    `json:"password"`
 	AcceptFor                  string          `json:"accept_for"`
+	SESAcceptFor               string          `json:"ses_accept_for"`
 	ReadFolder                 string          `json:"read_folder"`
 	ProcessedFolder            string          `json:"processed_folder"`
 	RequireAuthenticatedSender bool            `json:"require_authenticated_sender"`

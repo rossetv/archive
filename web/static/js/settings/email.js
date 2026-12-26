@@ -1,4 +1,4 @@
-import { h } from '../dom.js';
+import { h, radios } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
 import { midSentence, when, plural, say, holdHere, srow, sgroup, head, status, input, select, toggle, savebar, reload } from './ui.js';
@@ -17,7 +17,7 @@ export async function email(c, ctx) {
   if (ctx.can('manage_users')) people = (await api.get('/api/users')).users.filter((p) => !p.invited);
   const f = {
     kind: m.kind, region: m.region, bucket: m.bucket, folder: m.folder, access_key_id: m.access_key_id,
-    server: m.server, port: m.port || PORTS[m.security || 'tls'], security: m.security || 'tls', interval_minutes: m.interval_minutes || 10, login: m.login, accept_for: m.accept_for, read_folder: m.read_folder, processed_folder: m.processed_folder,
+    server: m.server, port: m.port || PORTS[m.security || 'tls'], security: m.security || 'tls', interval_minutes: m.interval_minutes || 10, login: m.login, accept_for: m.accept_for, ses_accept_for: m.ses_accept_for, read_folder: m.read_folder, processed_folder: m.processed_folder,
     require_authenticated_sender: m.require_authenticated_sender, trusted_authserv_id: m.trusted_authserv_id,
   };
   const senders = m.senders.map((x) => ({ address: x.address, user_id: x.user.id, name: x.user.name }));
@@ -43,7 +43,8 @@ export async function email(c, ctx) {
     const ses = f.kind === 'ses';
     const own = ses ? ['region', 'bucket', 'folder', 'access_key_id'] : ['server', 'security', 'login', 'read_folder', 'processed_folder', 'trusted_authserv_id'];
     const body = {
-      ...Object.fromEntries(['kind', 'accept_for', 'require_authenticated_sender', ...own].map((k) => [k, f[k]])),
+      ...Object.fromEntries(['kind', 'require_authenticated_sender', ...own].map((k) => [k, f[k]])),
+      accept_for: ses ? f.ses_accept_for : f.accept_for,
       version: m.version, interval_minutes: Number(f.interval_minutes) || 10,
       senders: senders.filter((x) => x.address.trim()).map((x) => ({ address: x.address.trim(), user_id: x.user_id })),
     };
@@ -68,7 +69,7 @@ export async function email(c, ctx) {
     const checked = now.last_check_at ? ` · last checked ${midSentence(now.last_check_at)}` : '';
     const ses = now.kind === 'ses';
     if ((ses ? now.secret_key : now.password).needs_reentry) return status('bad', `The saved ${ses ? 'secret access key' : 'password'} can’t be read any more. Enter it again to start checking.`);
-    if (!(ses ? now.bucket : now.server)) return status('', 'Not set up yet.');
+    if (!(ses ? now.bucket && now.region && now.access_key_id : now.server)) return status('', 'Not set up yet.');
     if (s.state === 'error') return status('bad', `${s.message || 'Can’t connect.'}${checked}`);
     if (s.state === 'ok' && now.last_check_at) return status('ok', ['Connected' + checked, s.message || (seesAll && `${plural(s.messages_today, 'message', 'messages')} read today`)].filter(Boolean).join(' · '));
     return status('', 'Not checked yet.');
@@ -125,14 +126,14 @@ export async function email(c, ctx) {
     },
   }), 'Use what your provider says, usually TLS.');
   const intervalRow = text('interval_minutes', 'Check every (minutes)', 'Between 5 and 1440.', { type: 'number', inputmode: 'numeric', min: '5', max: '1440', class: 'field compact narrow' });
-  const acceptRow = text('accept_for', 'Addresses to accept', 'The address people send documents to. Separate several with commas.');
+  const acceptRow = (key, placeholder) => text(key, 'Addresses to accept', 'The address people send documents to. Separate several with commas.', { placeholder });
   const mailboxRows = [
     serverRow,
     securityRow,
     intervalRow,
     text('login', 'Email address or login', 'Usually the full email address of the mailbox.'),
     password.row,
-    acceptRow,
+    acceptRow('accept_for', 'docs@example.com'),
     text('processed_folder', 'Move processed mail to', 'Leave empty to keep it in “Folder to read”. Archive remembers what it has read either way.'),
     h('details', { class: 'tech', open: unusual }, h('summary', null, 'Technical details'),
       portRow,
@@ -152,7 +153,7 @@ export async function email(c, ctx) {
         note('A private bucket for the messages, a mail rule that saves them there, and a user that can reach nothing else.'),
         h('div', { class: 'value' }, h('div', null, h('a', { class: 'btn small', href: '/archive-inbox.yaml', download: true }, icon('download', 's'), 'Download the template')))),
       step(2, 'In AWS, pick a region where Amazon SES can receive mail, such as Ireland. Open CloudFormation, choose Create stack and upload the template. Before you create it, tick that it may create IAM resources.',
-        note('Address: where people will send documents, such as docs@inbox.example.com. Use a new subdomain, so the mail you have at example.com is not touched. The stack fails if Amazon SES already has that domain in this region.'),
+        note('Address: where people will send documents, such as docs@inbox.example.com. Use a new subdomain, so the mail you have at example.com is not touched. The stack fails if Amazon SES in this region already has the domain of that address (here inbox.example.com).'),
         note('ExistingRuleSet: leave it empty. Only if Amazon SES already receives mail for you, give the name of its active rule set.')),
       step(3, 'When the stack is ready, open its Outputs. Add Dns1 to Dns4 as records where you manage your domain.',
         note('Dns1 brings the mail to Amazon, the others prove the domain is yours. AWS often sees them within minutes, but it can take a few hours.')),
@@ -168,7 +169,7 @@ export async function email(c, ctx) {
     text('access_key_id', 'Access key ID', 'Of the access key you made for the user in the Outputs. Not your own AWS sign-in.', { ...typed, class: 'field compact mono', placeholder: 'AKIA…' }),
     secretKey.row,
     intervalRow,
-    acceptRow,
+    acceptRow('ses_accept_for', 'docs@inbox.example.com'),
   ];
 
   const page = head('Email inbox', ' ');
@@ -188,6 +189,7 @@ export async function email(c, ctx) {
   const choices = h('div', { class: 'choices pad', role: 'radiogroup', 'aria-label': 'Kind of inbox' },
     choice('imap', 'Mailbox (IMAP)', 'An ordinary mailbox, such as iCloud, Gmail or Fastmail. The quickest to set up.'),
     choice('ses', 'Amazon SES', 'An address at your own domain, received by your own AWS account. You need both.'));
+  const paintChoices = radios(choices);
   // Everything that reads differently for the kind chosen, saved or not.
   const drawKind = () => {
     const ses = f.kind === 'ses';
@@ -197,8 +199,8 @@ export async function email(c, ctx) {
     stateRow.querySelector('.head span').textContent = stated === 'ses' ? 'Inbox' : 'Mailbox';
     forgedRow.querySelector('.hint').textContent = ses ? 'Files a message only when Amazon confirms who sent it (SPF, DKIM or DMARC).'
       : 'Files a message only when your mail provider confirms who sent it (SPF, DKIM or DMARC). Turn off only if it adds no such results.';
-    acceptRow.querySelector('input').placeholder = ses ? 'docs@inbox.example.com' : 'docs@example.com';
     for (const b of choices.children) b.setAttribute('aria-checked', String(b.dataset.kind === f.kind));
+    paintChoices();
     kindRows.replaceChildren(...(ses ? amazonRows : mailboxRows));
   };
   drawKind();
@@ -211,7 +213,9 @@ export async function email(c, ctx) {
       srow('', [h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, async () => {
         result.replaceChildren();
         const typed = values();
-        try { const r = await api.post('/api/settings/mail/test', JSON.stringify(typed) === saved ? undefined : typed); result.append(status(r.ok ? 'ok' : 'bad', r.message)); } catch (err) { result.append(status('bad', err.message)); }
+        // Picking the other kind meanwhile makes the answer one about the inbox no longer shown.
+        const show = (tone, message) => { if (f.kind === typed.kind) result.append(status(tone, message)); };
+        try { const r = await api.post('/api/settings/mail/test', JSON.stringify(typed) === saved ? undefined : typed); show(r.ok ? 'ok' : 'bad', r.message); } catch (err) { show('bad', err.message); }
         refresh();
       }) }, icon('refresh', 's'), 'Test connection'),
       h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, async () => {

@@ -164,7 +164,7 @@ type Mail struct {
 	Port                 int      `json:"port"`
 	Security             string   `json:"security"` // "tls", "starttls" or "none"
 	Username             string   `json:"username"`
-	AcceptAddresses      []string `json:"accept_addresses"`
+	AcceptAddresses      []string `json:"accept_addresses"` // the mailbox's as saved; from Store.Mail, those of the kind in use
 	ReadFolder           string   `json:"read_folder"`
 	ProcessedFolder      string   `json:"processed_folder"`
 	IntervalMinutes      int      `json:"interval_minutes"`
@@ -175,6 +175,20 @@ type Mail struct {
 	SESBucket            string   `json:"ses_bucket"`
 	SESFolder            string   `json:"ses_folder"`
 	SESAccessKeyID       string   `json:"ses_access_key_id"`
+	// SESAcceptAddresses is nil while never saved.
+	SESAcceptAddresses []string `json:"ses_accept_addresses"`
+}
+
+// ByKind returns the addresses each kind of inbox accepts, of settings as saved.
+func (m Mail) ByKind() (mailbox, amazon []string) {
+	switch {
+	case m.SESAcceptAddresses != nil || !m.IsSES():
+		return m.AcceptAddresses, m.SESAcceptAddresses
+	// Saved when both kinds shared one list: with no server named, it was Amazon's alone.
+	case m.Host == "":
+		return nil, m.AcceptAddresses
+	}
+	return m.AcceptAddresses, m.AcceptAddresses
 }
 
 // PublicURL returns the public URL, or "" when unset.
@@ -206,9 +220,20 @@ func (s *Store) AI(ctx context.Context) (AI, error) {
 	return v, err
 }
 
-// Mail returns the mail settings with the defaults filled in. Defaults apply
-// only when the key is unset, so an admin can turn the sender check off.
+// Mail returns the mail settings as the inbox in use goes by them. Settings
+// that are to be saved again start from SavedMail instead.
 func (s *Store) Mail(ctx context.Context) (Mail, error) {
+	v, err := s.SavedMail(ctx)
+	if _, amazon := v.ByKind(); v.IsSES() {
+		v.AcceptAddresses = amazon
+	}
+	return v, err
+}
+
+// SavedMail returns the mail settings as saved, with the defaults filled in.
+// Defaults apply only when the key is unset, so an admin can turn the sender
+// check off.
+func (s *Store) SavedMail(ctx context.Context) (Mail, error) {
 	v := Mail{RequireAuthenticated: true}
 	if _, err := s.Get(ctx, KeyMail, &v); err != nil {
 		return v, err

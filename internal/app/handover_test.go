@@ -38,7 +38,7 @@ func TestAListedAppIsSentAStoredDocumentOverMCP(t *testing.T) {
 	}
 	doc, _ := res.LastInsertId()
 	token, h := auth.NewToken()
-	if _, err = f.app.DB.W.ExecContext(ctx, `INSERT INTO oauth_clients (client_id, name, created_at) VALUES ('c1', 'Claude', 1)`); err != nil {
+	if _, err = f.app.DB.W.ExecContext(ctx, `INSERT INTO oauth_clients (client_id, name, created_at) VALUES ('c1', 'Claude', ?)`, time.Now().Unix()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = f.app.DB.W.ExecContext(ctx, `INSERT INTO oauth_tokens (kind, token_hash, family_id, client_id, user_id, expires_at) VALUES ('access', ?, 'f1', 'c1', ?, ?)`,

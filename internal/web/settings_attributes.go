@@ -19,6 +19,7 @@ import (
 	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/rulecheck"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/store"
 )
 
 // attributeRoutes registers the attribute settings. advice is shared with the
@@ -159,7 +160,11 @@ func (s *settingsAPI) editAttribute(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a, err := s.Attributes.Edit(r.Context(), p, r.PathValue("key"), attrchange.Patch{Name: req.Name, Rule: req.Rule, On: req.On,
-		Ask: req.Ask, Everywhere: req.Everywhere, Collections: req.Collections, OnRows: req.OnRows})
+		Ask: req.Ask, Everywhere: req.Everywhere, Collections: req.Collections, OnRows: req.OnRows, RuleWas: req.RuleWas})
+	// Gone meanwhile is changed meanwhile: reading the page again says so.
+	if errors.Is(err, attrchange.ErrRuleChanged) || errors.Is(err, store.ErrNotFound) && req.RuleWas != nil {
+		err = errStale
+	}
 	if err != nil {
 		attributesFail(w, r, err)
 		return

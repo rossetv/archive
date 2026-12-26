@@ -3,8 +3,8 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { kindWords } from '../attributes.js';
-import { head, sgroup, srow, seg, toggle, savebar, addCleanup, notice, dialog, submitter } from './ui.js';
-import { keptPlace } from './saved.js';
+import { head, sgroup, srow, seg, toggle, savebar, addCleanup, notice, dialog, submitter, reload } from './ui.js';
+import { keepPlace, keptPlace } from './saved.js';
 import { advice, attributeRule, noteSaved } from './advice.js';
 import { deleteAttribute, docs, seesTrash, senderWord, unnamed } from './attribute-delete.js';
 import { offerFill, offers, forget as closeOffer } from './attributes.js';
@@ -44,7 +44,8 @@ export async function attribute(c, ctx, key) {
   const bar = savebar(ctx, async () => {
     const next = state();
     const patch = {};
-    if (next.rule !== a.rule) patch.rule = next.rule;
+    // The rule it was made from goes with it, so that another's newer one is not written over.
+    if (next.rule !== a.rule) Object.assign(patch, { rule: next.rule, rule_was: a.rule });
     if (next.everywhere !== a.everywhere || (!next.everywhere && String(next.collections) !== String([...a.collections].sort((x, y) => x - y)))) {
       patch.everywhere = next.everywhere;
       if (!next.everywhere) patch.collections = next.collections;
@@ -56,7 +57,7 @@ export async function attribute(c, ctx, key) {
     await ctx.refreshMe().catch(() => {});
     // A save that lands after the page was left is not news at the next visit.
     if (c.isConnected) noteSaved(attributeRule(after), [was], [after.rule]);
-  }, () => { now = read(); editing = false; paintRule(); }, state);
+  }, () => { now = read(); editing = false; paintRule(); }, state, () => { keepPlace(); reload(ctx); });
   // The bar shows itself at any mark, and what was put back is no change.
   const mark = () => { if (document.querySelector('.savebar:not(.leaving, .tax-bar)') || dirty()) bar.mark(); };
   // What is typed is dropped with the attribute, so that leaving for the list asks nothing.

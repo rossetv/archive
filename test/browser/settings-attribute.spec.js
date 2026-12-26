@@ -197,7 +197,7 @@ test.describe('changing', () => {
     await expect(field).toHaveCount(0);
     const sent = page.waitForRequest((r) => r.method() === 'PATCH');
     await unsaved(page).getByRole('button', { name: 'Save' }).click();
-    expect((await sent).postDataJSON()).toEqual({ rule: 'The sports team or school club the document is about. Leave it empty for anything else.' });
+    expect((await sent).postDataJSON()).toMatchObject({ rule: 'The sports team or school club the document is about. Leave it empty for anything else.' });
     // Exact: a screen reader is told of it too, as "Your rule: …".
     await expect(page.getByText('This rule looks good', { exact: true })).toBeVisible();
     expect((await byName(page, 'Team')).key).toBe(key);
@@ -218,6 +218,52 @@ test.describe('changing', () => {
     await expect(page.locator('.adv-line')).toHaveText('Checking this rule…');
     expect(checks).toBe(1);
   });
+
+  test('a rule someone else changed meanwhile is not written over, and Reload shows theirs to work from', async ({ page, standin, expectError }) => {
+    const key = await open(page, 'Team');
+    const elsewhere = async (data) => {
+      const saved = await page.request.patch(`/api/attributes/${key}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data });
+      expect(saved.ok(), await saved.text()).toBe(true);
+    };
+    const field = page.getByRole('textbox', { name: 'Rule' });
+    const type = async (text) => {
+      await page.locator('.rule-say').click();
+      await field.fill(text);
+    };
+    const save = page.locator('.savebar:not(.leaving)').getByRole('button', { name: 'Save' });
+    const reload = page.locator('.savebar:not(.leaving)').getByRole('button', { name: 'Reload' });
+    await type('Mine.');
+    await elsewhere({ rule: 'Theirs.', name: 'Squad' });
+    expectError(409, `/api/attributes/${key}`);
+    await save.click();
+    await expect(reload).toBeVisible();
+    // What was typed stays until the person chooses, and a second try is refused too.
+    await unsaved(page).getByRole('button', { name: 'Not yet' }).click();
+    await expect(field).toHaveValue('Mine.');
+    expectError(409, `/api/attributes/${key}`);
+    await save.click();
+    await reload.click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Squad' })).toBeVisible();
+    await expect(page.locator('.rule-say')).toContainText('Theirs.');
+
+    await type('Mine again.');
+    await save.click();
+    await expect(said(page, 'Saved. Recorded in the security log.')).toBeVisible();
+    await expect(page.locator('.rule-say')).toContainText('Mine again.');
+    // And once more over one's own save.
+    await type('And once more.');
+    await save.click();
+    await expect(page.locator('.rule-say')).toContainText('And once more.');
+    await expect.poll(async () => (await byName(page, 'Squad')).rule).toBe('And once more.');
+
+    await type('Too late.');
+    await page.request.delete(`/api/attributes/${key}?confirm=1`, { headers: { 'X-Archive': '1', Origin: standin.url } });
+    expectError(409, `/api/attributes/${key}`);
+    await save.click();
+    await reload.click();
+    await expect(page.locator('.spage')).toContainText('It may have been deleted.');
+  });
+
   test('merging into another attribute says what moves and takes the merged one away', async ({ page }) => {
     await open(page, 'Club');
     const before = await byName(page, 'Team');

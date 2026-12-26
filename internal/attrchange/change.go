@@ -3,6 +3,7 @@ package attrchange
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -41,7 +42,12 @@ type Patch struct {
 	RowsFrom int64 `json:"rows_from,omitempty"`
 	// Undid is, in the record of an undo, the action it took back.
 	Undid string `json:"undid,omitempty"`
+	// RuleWas, where given, is the rule that Rule was made from.
+	RuleWas *string `json:"-"`
 }
+
+// ErrRuleChanged refuses a rule made from one that is no longer the attribute's.
+var ErrRuleChanged = errors.New("the rule was changed meanwhile")
 
 const full = "Twelve attributes are on, the most at once. Turn one off or delete one first."
 
@@ -190,6 +196,10 @@ func (s *Service) Edit(ctx context.Context, p authz.Principal, key string, patch
 		}
 		if old == nil {
 			return nil
+		}
+		// Sending the rule that stands undoes nobody's change.
+		if new.Rule != nil && patch.RuleWas != nil && *patch.RuleWas != a.Rule {
+			return ErrRuleChanged
 		}
 		words = new.Name != nil || new.Rule != nil
 		outward = words || new.On != nil

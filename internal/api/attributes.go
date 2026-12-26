@@ -152,10 +152,13 @@ type NewAttributeRequest struct {
 // AttributePatchRequest is the body of PATCH /api/attributes/{key}, which
 // answers SettingsAttribute; absent fields are kept. DELETE
 // /api/attributes/{key}?confirm=1 answers 204; without confirm it deletes
-// nothing and answers 409 UndoRefusal.
+// nothing and answers 409 UndoRefusal. A new Rule sent with RuleWas, the rule
+// it was made from, is refused 409 with "stale": true once that is another, or
+// the attribute is gone.
 type AttributePatchRequest struct {
 	Name        *string  `json:"name,omitempty"`
 	Rule        *string  `json:"rule,omitempty"`
+	RuleWas     *string  `json:"rule_was,omitempty"`
 	On          *bool    `json:"on,omitempty"`
 	Ask         *bool    `json:"ask,omitempty"`
 	Everywhere  *bool    `json:"everywhere,omitempty"`

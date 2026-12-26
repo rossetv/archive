@@ -281,9 +281,8 @@ func (r reading) printsFigure(thousandths int64, code string) bool {
 }
 
 // Settle is told which attributes apply in the collection chosen. It drops what
-// does not apply, a doubt too slight to count, and what the model doubted of an
-// attribute that is not to be asked about, and reports whether a person has to
-// look.
+// does not apply, and what the model doubted of an attribute that is not to be
+// asked about, and reports whether a person has to look.
 func (r *Result) Settle(applies func(key string) bool) bool {
 	if r.asked == nil {
 		return r.NeedsLook
@@ -293,15 +292,18 @@ func (r *Result) Settle(applies func(key string) bool) bool {
 			r.drop(a)
 		}
 	}
+	// What it says of the document as a whole is no reason to ask about one detail.
+	if !r.Low {
+		r.Reason = ""
+	}
 	var kept []Doubt
 	for _, d := range r.Doubts {
-		// A doubt about the title, the date or the five a household always had
-		// counts only when the model calls its reading low, so a slight one
-		// neither asks nor empties.
-		a, ok := r.asked.ByKey(d.Field)
-		if !r.low && (d.Field == "title" || d.Field == "date" || ok && isFive(a)) {
+		// The title and the date have no setting of their own, so a slight doubt
+		// about one is let go.
+		if !r.Low && (d.Field == "title" || d.Field == "date") {
 			continue
 		}
+		a, ok := r.asked.ByKey(d.Field)
 		if ok {
 			if !applies(a.Key) {
 				continue
@@ -343,7 +345,8 @@ func (r *Result) naming(a attributes.Attribute, d Doubt) string {
 func sameName(a, b string) bool { return db.SameName(db.Straight(a), db.Straight(b)) }
 
 // leaveEmpty takes away what d doubts of a. Of several names that is only
-// those d gives: the rest the model was sure of.
+// those d gives: the rest the model was sure of. Where it gives none, a slight
+// doubt about the people or the tags does not take a lone name away.
 func (r *Result) leaveEmpty(a attributes.Attribute, d Doubt) {
 	if a.Kind != attributes.Several {
 		r.drop(a)
@@ -354,7 +357,7 @@ func (r *Result) leaveEmpty(a attributes.Attribute, d Doubt) {
 		if len(d.Names) > 0 {
 			return slices.ContainsFunc(d.Names, same)
 		}
-		return same(d.Value) || slices.ContainsFunc(d.Others, func(o Alternative) bool { return same(o.Value) })
+		return (r.Low || !isFive(a)) && same(d.Value) || slices.ContainsFunc(d.Others, func(o Alternative) bool { return same(o.Value) })
 	}
 	var left []string
 	switch a.Builtin {

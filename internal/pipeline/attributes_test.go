@@ -472,6 +472,42 @@ func TestADoubtAsksOnlyWhereTheAttributeIsSetToAsk(t *testing.T) {
 	}
 }
 
+func TestASureDocumentWithOneDoubtedTagWaitsWithThatQuestionOnly(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.exec(t, `UPDATE attributes SET ask = 1 WHERE key = 'tag'`)
+	// Left out without a doubt: a sure document is filed without them.
+	e.fake.set("sender", "")
+	e.fake.set("date", "")
+	e.fake.set("tags", []string{"Home", "Water", "Travel"})
+	e.fake.set("doubts", []any{anID{"field": "tag", "names": []string{"Travel"}, "why": "It names a trip once", "printed": "", "others": []any{}}})
+	id := e.file(t, "A letter about the house")
+	e.status(t, id, "needs_look")
+	r := e.review(t, id)
+	if r.Cause != "doubt" || r.Reason != "Not sure about Travel. It names a trip once" || len(r.Doubts) != 1 || r.Doubts[0].Field != "tag" || len(r.Doubts[0].People) != 3 {
+		t.Errorf("review = %+v", r)
+	}
+
+	e.exec(t, `UPDATE attributes SET ask = 0 WHERE key = 'tag'`)
+	left := e.file(t, "Another letter about the house")
+	e.status(t, left, "ready")
+	if got := e.str(t, `SELECT group_concat(t.name, ',') FROM document_tags d JOIN tags t ON t.id = d.tag_id WHERE d.document_id = ?`, left); got != "Home,Water" {
+		t.Errorf("tags = %q", got)
+	}
+}
+
+func TestASureDocumentWhoseMissingSenderIsDoubtedAsksForIt(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.fake.set("sender", "")
+	e.fake.set("doubts", []any{anID{"field": "sender", "names": []string{}, "why": "No name is printed", "printed": "", "others": []any{}}})
+	id := e.file(t, "An unsigned note")
+	e.status(t, id, "needs_look")
+	if r := e.review(t, id); r.Cause != "no_sender" || r.Reason != "No name is printed" || len(r.Doubts) != 1 || r.Doubts[0].Field != "sender" {
+		t.Errorf("review = %+v", r)
+	}
+}
+
 func TestAMissingSenderHoldsADocumentOnlyWhereSenderIsAsked(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

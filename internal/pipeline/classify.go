@@ -454,7 +454,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				} else {
 					res.Doubts = append(res.Doubts, accountDoubt(key, why, offers))
 				}
-				res.NeedsLook, res.Reason = true, cmp.Or(res.Reason, StoredReason(why))
+				res.NeedsLook = true
 			}
 			if err != nil {
 				return err
@@ -478,9 +478,10 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		if res.NeedsLook {
 			status, step = "needs_look", fixRetry
 			reason = res.Reason
-			if reason == "" {
-				reason = reasonUnsure
+			if reason == "" && len(res.Doubts) > 0 {
+				reason = StoredReason(res.Doubts[0].Why)
 			}
+			reason = cmp.Or(reason, reasonUnsure)
 			has := mask
 			if kept {
 				has |= classify.FieldDate
@@ -488,6 +489,13 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			// A missing sender holds a document only where it would be asked about.
 			if x, ok := have.ByKey("sender"); !ok || !applies("sender") || !x.Ask {
 				has |= classify.FieldSender
+			}
+			// Of a document the model is sure of only what it doubts is asked.
+			if !res.Low {
+				has |= classify.FieldDate
+				if !slices.ContainsFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == "sender" }) {
+					has |= classify.FieldSender
+				}
 			}
 			if a.missing(res, has) {
 				step = a.fix

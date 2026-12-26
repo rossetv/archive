@@ -390,17 +390,19 @@ func TestSettleAsksOnlyWhereTheAttributeAsksAndApplies(t *testing.T) {
 		applies    func(string) bool
 		asks       bool
 	}{
-		"sure of everything":             {"high", doubt(), all, false},
-		"low naming no doubt":            {"low", doubt(), all, true},
-		"low on one that never asks":     {"low", doubt("tag", "person"), all, false},
-		"high on one of the five":        {"high", doubt("sender", "type", "tag", "note"), all, false},
-		"medium on the title and date":   {"medium", doubt("title", "date"), all, false},
-		"high on an ID":                  {"high", doubt("account"), all, true},
-		"medium on one of the home's":    {"medium", doubt("a14"), all, true},
-		"low on one of the five":         {"low", doubt("sender"), all, true},
-		"low on the title":               {"low", doubt("title"), all, true},
-		"low on one that does not apply": {"low", doubt("sender"), func(k string) bool { return k != "sender" }, false},
-		"the date":                       {"low", doubt("date"), func(string) bool { return false }, true},
+		"sure of everything":              {"high", doubt(), all, false},
+		"low naming no doubt":             {"low", doubt(), all, true},
+		"low on one that never asks":      {"low", doubt("tag", "person"), all, false},
+		"high on one of the five":         {"high", doubt("type"), all, true},
+		"medium on the title and date":    {"medium", doubt("title", "date"), all, false},
+		"high on an ID":                   {"high", doubt("account"), all, true},
+		"medium on one of the home's":     {"medium", doubt("a14"), all, true},
+		"low on one of the five":          {"low", doubt("sender"), all, true},
+		"low on the title":                {"low", doubt("title"), all, true},
+		"high on one that does not apply": {"high", doubt("sender"), func(k string) bool { return k != "sender" }, false},
+		"high on ones that never ask":     {"high", doubt("tag", "note", "person"), all, false},
+		"low on one that does not apply":  {"low", doubt("sender"), func(k string) bool { return k != "sender" }, false},
+		"the date":                        {"low", doubt("date"), func(string) bool { return false }, true},
 	} {
 		r := filed(t, Input{Attributes: set}, "Account 1234 5678", map[string]any{"confidence": c.confidence, "doubts": c.doubts, "sender": "Acme Energy",
 			"account": map[string]any{"id": "1234 5678", "others": []string{}}})
@@ -410,33 +412,51 @@ func TestSettleAsksOnlyWhereTheAttributeAsksAndApplies(t *testing.T) {
 	}
 }
 
-func TestASmallDoubtKeepsTheValueAndAsksOnlyAboutTheRest(t *testing.T) {
-	set := change(household(), "a14", func(a *attributes.Attribute) { a.Ask = true })
-	r := filed(t, Input{Attributes: set}, "x", map[string]any{
-		"confidence": "medium", "sender": "Acme Energy", "a14": []string{"Chess"},
-		"doubts": []any{
-			map[string]any{"field": "sender", "why": "w", "printed": "", "others": []any{}},
-			map[string]any{"field": "a14", "why": "w", "printed": "", "others": []any{}},
-		},
-	})
-	if !r.Settle(func(string) bool { return true }) || r.Sender != "Acme Energy" || r.Fields&FieldSender == 0 ||
-		len(r.Doubts) != 1 || r.Doubts[0].Field != "a14" {
-		t.Errorf("%+v", r)
+func TestADoubtIsAskedAloneHoweverSureTheAIIsOfTheRest(t *testing.T) {
+	for _, confidence := range []string{"high", "medium"} {
+		r := filed(t, Input{}, "x", map[string]any{
+			"confidence": confidence, "reason": "Nothing much", "sender": "Acme Energy", "type": "Bill",
+			"doubts": []any{
+				map[string]any{"field": "date", "why": "It is faint", "printed": "", "others": []any{}},
+				map[string]any{"field": "sender", "why": "Two names are printed", "printed": "", "others": []any{}},
+			},
+		})
+		if !r.Settle(func(string) bool { return true }) || r.Sender != "Acme Energy" || r.Type != "Bill" || r.Fields != FieldSender|FieldType ||
+			len(r.Doubts) != 1 || r.Doubts[0].Field != "sender" || r.Reason != "" {
+			t.Errorf("%s: %+v", confidence, r)
+		}
 	}
 }
 
-func TestASmallDoubtKeepsWhatIsSetToLeaveItEmpty(t *testing.T) {
-	// Tags and the note start out not asked about.
-	r := filed(t, Input{}, "x", map[string]any{
-		"confidence": "medium", "tags": []string{"Utilities"}, "note": "n",
-		"doubts": []any{
-			map[string]any{"field": "tag", "why": "w", "printed": "", "others": []any{}},
-			map[string]any{"field": "note", "why": "w", "printed": "", "others": []any{}},
-		},
-	})
-	if r.Settle(func(string) bool { return true }) || len(r.Doubts) != 0 ||
-		!slices.Equal(r.Tags, []string{"Utilities"}) || r.Note != "n" || r.Fields&(FieldTags|FieldNote) != FieldTags|FieldNote {
-		t.Errorf("%+v", r)
+func TestADoubtSetToLeaveItEmptyDoesSoHoweverSureTheAIIsOfTheRest(t *testing.T) {
+	set := household()
+	for _, key := range []string{"sender", "type", "person", "tag", "note"} {
+		set = change(set, key, func(a *attributes.Attribute) { a.Ask = false })
+	}
+	for _, confidence := range []string{"high", "medium"} {
+		doubt := func(field string, names ...string) any {
+			return map[string]any{"field": field, "names": append([]string{}, names...), "why": "w", "printed": "", "others": []any{}}
+		}
+		settled := func(doubts ...any) Result {
+			r := filed(t, Input{Attributes: set}, "x", map[string]any{
+				"confidence": confidence, "sender": "Acme Energy", "type": "Bill", "note": "n",
+				"people": []string{"Alex", "Sam"}, "tags": []string{"Utilities"}, "doubts": doubts,
+			})
+			if r.Settle(func(string) bool { return true }) || len(r.Doubts) != 0 {
+				t.Errorf("%s: asks %+v", confidence, r.Doubts)
+			}
+			return r
+		}
+		if r := settled(doubt("sender"), doubt("type"), doubt("note"), doubt("person", "Sam"), doubt("tag")); r.Sender != "" || r.Type != "" || r.Note != "" ||
+			!slices.Equal(r.People, []string{"Alex"}) || !slices.Equal(r.Tags, []string{"Utilities"}) || r.Fields != FieldPerson|FieldTags {
+			t.Errorf("%s: %+v", confidence, r)
+		}
+		if r := settled(doubt("tag", "Travel")); !slices.Equal(r.Tags, []string{"Utilities"}) {
+			t.Errorf("%s: a name it does not hold emptied the tags: %+v", confidence, r)
+		}
+		if r := settled(doubt("tag", "Utilities")); r.Tags != nil || r.Fields&FieldTags != 0 {
+			t.Errorf("%s: the only tag, doubted by name, was kept: %+v", confidence, r)
+		}
 	}
 }
 

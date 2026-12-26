@@ -244,6 +244,12 @@ func TestAnAmazonMailInboxIsTriedAndCheckedInItsOwnWords(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.ok(t, 204, "POST", "/api/settings/mail/poll", "")
+	noAddress := strings.Replace(sesBody("example-archive-inbox", ""), "docs@inbox.example.com", "", 1)
+	e.ok(t, 200, "PUT", "/api/settings/mail", noAddress)
+	if out := e.ok(t, 409, "POST", "/api/settings/mail/poll", ""); !strings.Contains(out, "Enter the address to accept mail for, then save.") {
+		t.Errorf("no address: %s", out)
+	}
+	e.ok(t, 200, "PUT", "/api/settings/mail", sesBody("example-archive-inbox", ""))
 	todo := e.ok(t, 200, "GET", "/api/health", "")
 	if strings.Contains(todo, "Set up the email inbox") {
 		t.Errorf("a set-up bucket is still to do: %s", todo)

@@ -410,6 +410,9 @@ func (s *settingsAPI) pollMail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !cfg.SetUp() || len(cfg.AcceptAddresses) == 0 || !secret.Set {
+		if cfg.IsSES() && cfg.SetUp() && secret.Set {
+			fill = "Enter the address to accept mail for, then save."
+		}
 		settingsFail(w, settingsConflict(fill))
 		return
 	}

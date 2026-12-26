@@ -80,7 +80,8 @@ test.describe('changing attributes', () => {
     expect(asked).toEqual([]);
 
     await flip(page, 'Due').click();
-    await expect(flip(page, 'Due')).toHaveAttribute('aria-checked', 'false');
+    // Said once the change is saved; a press before then is not taken.
+    await expect(page.getByText('Due is off. Its values are kept').first()).toBeVisible();
     await flip(page, 'Due').click();
     await offer.click();
     await sure.getByRole('button', { name: 'Fill in' }).click();

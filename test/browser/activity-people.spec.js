@@ -1,7 +1,7 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll } = require('./support/helpers');
 
-test.use({ standinFlags: ['-docs', '120', '-attributes', 'settings'], ownStandin: true });
+test.use({ standinFlags: ['-attributes', 'settings'], ownStandin: true });
 
 async function send(page, standin, method, path, data) {
   const res = await page.request.fetch(path, { method, data, headers: { 'X-Archive': '1', Origin: standin.url } });

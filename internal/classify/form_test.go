@@ -93,6 +93,25 @@ func TestTheFormRequiresEveryPropertyAndNamesNoneByTheHouseholdsWords(t *testing
 	}
 }
 
+// Providers fill properties in the order they come.
+func TestTheFormsPropertiesComeInTheOrderItRequiresThem(t *testing.T) {
+	var form struct {
+		Required   []string        `json:"required"`
+		Properties json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(Form(household()), &form); err != nil {
+		t.Fatal(err)
+	}
+	last := 0
+	for _, name := range form.Required {
+		at := strings.Index(string(form.Properties), `"`+name+`":{`)
+		if at < last {
+			t.Fatalf("%s is out of order: %s", name, form.Properties)
+		}
+		last = at
+	}
+}
+
 func TestBaseKeepsOnlyTheFiveThatAreOn(t *testing.T) {
 	set := change(household(), "tag", func(a *attributes.Attribute) { a.Enabled = false })
 	var form formSchema

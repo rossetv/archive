@@ -10,9 +10,9 @@ const THIRD = 'Documents I scanned last week';
 const bar = (page) => page.getByRole('region', { name: 'Unsaved changes' });
 const scrolled = (page) => page.evaluate(() => Math.round(scrollY));
 
-// Browsers differ in where they scroll to a new rule's field. From the foot of the page the last row
-// stands clear of the toast, and the first is off screen.
-const toFoot = (page) => page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+// Browsers differ in where they scroll to a new rule's field. In the middle of the window the last row
+// stands clear of the toast.
+const toLast = (page) => page.locator('.rules-list .rule').last().evaluate((row) => row.scrollIntoView({ block: 'center', behavior: 'instant' }));
 
 // Saves, and waits for the advice the page drawn anew reads.
 async function save(page) {
@@ -107,7 +107,15 @@ test('saving collection rules shows the new rule with its verdict, and leaves al
   expect(await scrolled(page)).toBe(0);
 });
 
-test("after saving several rules the first that can't work is shown, unless the person has moved on", async ({ page }) => {
+// Enough more rules that the first and the last cannot both be in the window.
+async function lengthen(page, standin) {
+  const { rules, version } = await (await page.request.get('/api/rules')).json();
+  const more = Array.from({ length: 8 }, (_, i) => ({ text: `Made-up rule ${i + 1}.` }));
+  const put = await page.request.put('/api/rules', { headers: { 'X-Archive': '1', Origin: new URL(standin.url).origin }, data: { version, rules: [...rules, ...more] } });
+  expect(put.ok()).toBe(true);
+}
+
+test("after saving several rules the first that can't work is shown, unless the person has moved on", async ({ page, standin }) => {
   const rows = page.locator('.rules-list .rule');
   const field = (n) => page.getByRole('textbox', { name: `Rule ${n}`, exact: true });
   // Edits the first rule and adds one at the end, and saves from there.
@@ -119,9 +127,10 @@ test("after saving several rules the first that can't work is shown, unless the 
     await page.getByRole('button', { name: 'Add rule' }).click();
     await field(n).fill(added);
     await field(n).press('Enter');
-    await toFoot(page);
+    await toLast(page);
     await save(page);
   };
+  await lengthen(page, standin);
   await open(page, 'rules', 'Classification rules');
   let release = await holdChecks(page);
   await change(FIRST, THIRD.replace('I scanned', 'we scanned'));
@@ -142,7 +151,7 @@ test("after saving several rules the first that can't work is shown, unless the 
   await expect(rows.first()).not.toBeInViewport();
 });
 
-test('a rule that ends with nothing to say does not stop the one that can’t work being shown', async ({ page, expectError }) => {
+test('a rule that ends with nothing to say does not stop the one that can’t work being shown', async ({ page, standin, expectError }) => {
   const rows = page.locator('.rules-list .rule');
   const field = (n) => page.getByRole('textbox', { name: `Rule ${n}`, exact: true });
   const GONE = 'Boat: Tag boat papers.';
@@ -150,6 +159,7 @@ test('a rule that ends with nothing to say does not stop the one that can’t wo
     ? route.fulfill({ status: 404, json: {} })
     : route.continue()));
   expectError(404, '/api/rule-advice/check');
+  await lengthen(page, standin);
   await open(page, 'rules', 'Classification rules');
   const n = (await rows.count()) + 1;
   await page.getByRole('button', { name: /^Edit rule 1: / }).click();
@@ -158,7 +168,7 @@ test('a rule that ends with nothing to say does not stop the one that can’t wo
   await page.getByRole('button', { name: 'Add rule' }).click();
   await field(n).fill(GONE);
   await field(n).press('Enter');
-  await toFoot(page);
+  await toLast(page);
   // Saved from the foot of the list, with the rule that can't work far above.
   await expect(rows.first()).not.toBeInViewport();
   await save(page);

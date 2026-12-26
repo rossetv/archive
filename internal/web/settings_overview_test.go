@@ -63,8 +63,8 @@ func TestHealthShowsFixedSentencesAndKeepsDetailOnTheAIPage(t *testing.T) {
 	if err := json.Unmarshal([]byte(overview), &h); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.Parts) != 10 {
-		t.Fatalf("%d cards, want 10", len(h.Parts))
+	if len(h.Parts) != 11 {
+		t.Fatalf("%d cards, want 11", len(h.Parts))
 	}
 	for _, p := range h.Parts {
 		if p.Key == "email" && (p.State != "bad" || p.Summary != "Email inbox can't connect") {

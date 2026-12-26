@@ -1,0 +1,5 @@
+{
+  "on": true, "server": "smtp.example.com", "port": 465, "security": "tls",
+  "login": "archive@example.com", "from": "archive@example.com", "password": "example-app-password",
+  "version": "7a3f10c9d6e2b845"
+}

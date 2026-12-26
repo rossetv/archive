@@ -28,6 +28,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/confirm"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/handover"
@@ -102,6 +103,7 @@ type App struct {
 	PDF         *pdf.Engine
 	Pipeline    *pipeline.Pipeline
 	Mail        *mail.Service
+	Confirm     *confirm.Service
 	Maintenance *maintenance.Service
 	OAuth       *oauth.Server
 	Uploads     *uploadlink.Service
@@ -211,6 +213,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	if err := a.Mail.Claim(ctx); err != nil {
 		return nil, err
 	}
+	a.Confirm = &confirm.Service{DB: d, Settings: a.Settings, Secrets: a.Secrets, Auth: a.Auth, Health: a.Health, Now: a.now}
 	a.OAuth = &oauth.Server{DB: d, Auth: a.Auth, Settings: a.Settings, Log: seclogs, Now: a.now,
 		Session:    a.webSession,
 		SignInPath: "/#/login",
@@ -234,7 +237,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	areas.Session = web.SessionArea(web.SessionDeps{AuthDeps: authDeps, Health: a.Health, ActivityCount: a.activityCount})
 	areas.Auth = web.AuthArea(authDeps)
 	areas.Settings = web.SettingsArea(web.SettingsDeps{DB: d, Auth: a.Auth, Store: a.Settings, Secrets: a.Secrets, Taxonomy: a.Taxonomy, Attributes: attrs,
-		Mail: a.Mail, Maintenance: a.Maintenance, OAuth: a.OAuth, Log: seclogs, Health: a.Health, Now: a.now,
+		Mail: a.Mail, Confirm: a.Confirm, Maintenance: a.Maintenance, OAuth: a.OAuth, Log: seclogs, Health: a.Health, Now: a.now,
 		Verifier: verifier,
 		Stopping: stopping,
 		NewAI:    func(p ai.Provider, key string) *ai.Client { return ai.New(p, key, cfg.AIOptions...) },
@@ -611,14 +614,14 @@ func (a *App) warnings(_ context.Context, p authz.Principal) []api.HealthPart {
 	return out
 }
 
-// Run starts the job workers, the mailbox poller and the nightly maintenance,
+// Run starts the job workers, the inbox poller, the confirmation sender and the nightly maintenance,
 // and returns when ctx ends and running jobs have returned.
 func (a *App) Run(ctx context.Context) error {
 	if err := a.Pipeline.Resume(ctx); err != nil {
 		slog.Error("could not resume processing", "err", err)
 	}
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context){a.Mail.Run, a.Maintenance.Run, a.reindexStale, a.Pipeline.Fill} {
+	for _, run := range []func(context.Context){a.Mail.Run, a.Confirm.Run, a.Maintenance.Run, a.reindexStale, a.Pipeline.Fill} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

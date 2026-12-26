@@ -14,12 +14,12 @@ import (
 	"github.com/rossetv/archive/internal/store"
 )
 
-// Answers in Review, edits, renames, merges and undos in any order: a value a
+// Answers in Review, edits, renames, merges, IDs in Settings and undos in any order: a value a
 // person gave is always marked as theirs, and once all is undone every document
 // has the account and the mark it began with, and no account is left over. These
 // seeds each fail without some safeguard.
 func TestUndoingEveryAnswerLeavesAccountsAndMarksAsTheyBegan(t *testing.T) {
-	for _, seed := range []uint64{2, 3, 22, 109, 232, 277, 962} {
+	for _, seed := range []uint64{2, 6, 11, 17, 29, 34, 78, 125, 147} {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
 			answerAndUndo(t, rand.New(rand.NewPCG(seed, 0)))
@@ -57,11 +57,12 @@ func answerAndUndo(t *testing.T, r *rand.Rand) {
 		}
 		return out
 	}
+	taken := false // an ID off its account in Settings, which can leave one that is not an answer's
 	holds := func() string {
 		return strings.Join(column(`SELECT document_id || ':' || printed FROM document_values ORDER BY 1`), " ") + " by hand " +
 			strings.Join(column(`SELECT document_id FROM document_by_hand ORDER BY 1`), " ") + " accounts " +
-			strings.Join(column(`SELECT name FROM attribute_values v WHERE id > 2 AND (SELECT COUNT(*) FROM attribute_ids WHERE value_id = v.id) = 1
-				AND NOT EXISTS (SELECT 1 FROM value_changes c WHERE v.id IN (c.old_id, c.new_id)) ORDER BY 1`), " ")
+			strings.Join(column(`SELECT name FROM attribute_values v WHERE NOT ? AND id > 2 AND name NOT IN ('1111-11', '2222-22') AND (SELECT COUNT(*) FROM attribute_ids WHERE value_id = v.id) = 1
+				AND NOT EXISTS (SELECT 1 FROM value_changes c WHERE v.id IN (c.old_id, c.new_id)) ORDER BY 1`, taken), " ")
 	}
 	began := holds()
 	var log []string
@@ -92,10 +93,11 @@ func answerAndUndo(t *testing.T, r *rand.Rand) {
 	}
 
 	titles := 0
+	inSettings := map[string]bool{} // the IDs a person typed there
 	for range 20 {
 		doc := docs[r.IntN(len(docs))]
 		req := api.PatchRequest{}
-		switch op := r.IntN(10); op {
+		switch op := r.IntN(11); op {
 		case 0, 1: // the document asks, unless an answer it had still stands
 			if len(column(`SELECT h.id FROM history h JOIN history s ON s.document_id = h.document_id AND s.field = 'settled'
 				AND h.id IN (s.new, CASE WHEN s.new IS NULL THEN s.old ->> 'by' END) WHERE h.document_id = ? AND h.undone_at IS NULL
@@ -148,6 +150,26 @@ func answerAndUndo(t *testing.T, r *rand.Rand) {
 				note("rename %d: %v", from, err)
 			}
 			continue
+		case 10: // the account's page in Settings
+			var account int64
+			_, _ = fmt.Sscan(pick(column(`SELECT id FROM attribute_values ORDER BY id`)), &account)
+			id, of := pick(ids), `SELECT value_id FROM attribute_ids WHERE shown = ?`
+			if had := column(of, id); len(had) == 0 {
+				err := s.AddID(ctx, admin, k.kind, account, id)
+				note("add %s to account %d: %v", id, account, err)
+				// The undo of an edit that had put the same ID on an account takes it off.
+				joined := column(`SELECT h.id FROM history h, json_each(h.new, '$.joined') j WHERE h.field = ? AND h.undone_at IS NULL AND j.value = ?`, k.kind, id)
+				inSettings[id] = err == nil && len(joined) == 0
+			} else {
+				_, _ = fmt.Sscan(had[0], &account)
+				err := s.RemoveID(ctx, admin, k.kind, account, id)
+				note("take %s off account %d: %v", id, account, err)
+				if err == nil {
+					taken = true
+					delete(inSettings, id)
+				}
+			}
+			continue
 		}
 		// Only a document that asks takes an answer.
 		req.Confirm = r.IntN(4) > 0 && len(column(`SELECT id FROM documents WHERE id = ? AND status = 'needs_look'`, doc)) > 0
@@ -180,6 +202,11 @@ func answerAndUndo(t *testing.T, r *rand.Rand) {
 	}
 	if left := append(entries(), batches()...); len(left) > 0 {
 		t.Errorf("never accepted: %v", left)
+	}
+	for id, typed := range inSettings {
+		if typed && len(column(`SELECT value_id FROM attribute_ids WHERE shown = ?`, id)) == 0 {
+			t.Errorf("%s, typed in Settings, is gone", id)
+		}
 	}
 	if got := holds(); got != began {
 		t.Errorf("documents hold\n %s\nbegan with\n %s", got, began)

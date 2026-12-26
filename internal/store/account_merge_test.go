@@ -245,3 +245,26 @@ func TestAnEditMadeWhileTwoAccountsWereMergedIsUndoneOnceTheMergeIs(t *testing.T
 		t.Errorf("document on %d %q, want %d %q", a, p, was, firstID)
 	}
 }
+
+func TestUndoingAnAnswerKeepsAnIDTypedInSettingsInPlaceOfItsOwn(t *testing.T) {
+	ctx := context.Background()
+	m := accounts(t)
+	const typedSince = "2222 2222"
+	account, made := m.account(firstID), m.entry()
+	if err := m.values.AddID(ctx, person, "account", account, typedSince); err != nil {
+		t.Fatal(err)
+	}
+	m.file(1, secondID)
+	moved := m.entry()
+	if err := m.values.RemoveID(ctx, person, "account", account, firstID); err != nil {
+		t.Fatal(err)
+	}
+	for _, hid := range []int64{moved, made} {
+		if _, err := m.docs.Undo(ctx, person, hid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := m.account(typedSince); got != account {
+		t.Errorf("the ID typed in Settings is on account %d, was on %d", got, account)
+	}
+}

@@ -764,7 +764,8 @@ func (e *editor) dropMade(a attributes.Attribute, account int64) error {
 		AND NOT EXISTS (SELECT 1 FROM attribute_moves WHERE value_id = ?1)
 		AND NOT EXISTS (SELECT 1 FROM history WHERE field = ?3 AND undone_at IS NULL AND (instr(old, ?4) > 0 OR instr(new, ?4) > 0))
 		AND EXISTS (SELECT 1 FROM history WHERE field = ?3 AND undone_at IS NOT NULL
-			AND (instr(new, ?4) > 0 AND instr(new, '"made":true') > 0 OR instr(old, ?4) > 0 AND instr(old, '"made":true') > 0))`,
+			AND (instr(new, ?4) > 0 AND instr(new, '"made":true') > 0 AND new ->> 'name' = attribute_values.name
+				OR instr(old, ?4) > 0 AND instr(old, '"made":true') > 0 AND old ->> 'name' = attribute_values.name))`,
 		account, a.ID, a.Key, key)
 	return err
 }

@@ -34,3 +34,13 @@ func TestAnAttributeBroughtBackWhileTwelveAreOnIsSaidToBeOff(t *testing.T) {
 		})
 	}
 }
+
+func TestTheLogNamesTheAttributeThatWasFilledIn(t *testing.T) {
+	e := newAttrEnv(t)
+	key := e.add(t, "Colour", "text")
+	e.ok(t, 200, "POST", "/api/attributes/"+key+"/fill", "")
+	log := decodeInto[api.SecurityLogResponse](t, e.call(e.Alex, "GET", "/api/security-log?limit=1", nil))
+	if got := log.Entries[0]; got.What != "Filled in an attribute" || got.Subject != "Colour" {
+		t.Errorf("logged %q %q", got.What, got.Subject)
+	}
+}

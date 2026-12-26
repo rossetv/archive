@@ -247,12 +247,17 @@ func (s *settingsAPI) waitingToFill(w http.ResponseWriter, r *http.Request) {
 
 func (s *settingsAPI) fillAttribute(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
-	n, err := s.Attributes.Fill(r.Context(), p, r.PathValue("key"))
+	key := r.PathValue("key")
+	a, err := s.Attributes.Get(r.Context(), p, key)
+	var n int
+	if err == nil {
+		n, err = s.Attributes.Fill(r.Context(), p, key)
+	}
 	if err != nil {
 		attributesFail(w, r, err)
 		return
 	}
-	s.auditAttribute(r, "fill", map[string]any{"key": r.PathValue("key"), "documents": n})
+	s.auditAttribute(r, "fill", map[string]any{"name": a.Name, "key": key, "documents": n})
 	JSON(w, http.StatusOK, api.FillResponse{Documents: n})
 }
 

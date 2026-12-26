@@ -551,7 +551,7 @@ func TestTheLogSaysWhatWasDoneToWhichAttribute(t *testing.T) {
 		{"attributes", "merge", "a3", "Colour", "Merged an attribute", "Colour"},
 		{"attribute", "put_back", "sender", "Sender", "Put back an attribute", "Sender"},
 		{"attributes", "undo", "a3", "Colour", "Undid a change to an attribute", "Colour"},
-		{"attribute", "fill", "a3", "", "Filled in an attribute", "a3"},
+		{"attribute", "fill", "a3", "Colour", "Filled in an attribute", "Colour"},
 		{"attribute", "setup", "", "", "Chose which attributes are on", ""},
 	} {
 		entry := seclog.Entry{Kind: seclog.SettingChanged, Detail: map[string]any{"setting": c.setting, "action": c.action, "key": c.key, "name": c.name}}

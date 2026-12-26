@@ -140,6 +140,7 @@ test('with twelve on, nothing further is turned on or made', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'New attribute' })).toBeDisabled();
   await expect(flip(page, 'Due')).toBeDisabled();
   await expect(flip(page, 'Type')).toBeEnabled();
+  await expect(page.getByText('Turn one off to add another')).toBeVisible();
 });
 
 test('a deleted ready-made one is put back from the menu, and unseen or missing collections are not named', async ({ page }) => {

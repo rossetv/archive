@@ -238,7 +238,8 @@ export async function attributes(c, ctx) {
     const add = h('button', { type: 'button', class: 'btn primary', disabled: data.on >= data.most, onclick: create }, icon('plus', 's'), 'New attribute');
     c.replaceChildren(
       head('Attributes', 'What the AI fills in on each document, beside its title, date and collection.', add),
-      sgroup('Your attributes', `${data.on} of up to ${data.most} on`, data.attributes.map(row), deleted));
+      sgroup('Your attributes', [`${data.on} of up to ${data.most} on`, data.on >= data.most && h('div', null, 'Turn one off to add another')],
+        data.attributes.map(row), deleted));
   };
   draw();
 }

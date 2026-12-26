@@ -3,6 +3,8 @@
 package idmatch
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -164,8 +166,8 @@ func (t *trie) add(id string) {
 }
 
 // scan returns how text prints each ID in the trie. A printed ID starts and ends
-// at a word's edge. It holds several joiners together only where it was written
-// with one.
+// at a word's edge, and is no mere part of a payment card's number. It holds
+// several joiners together only where it was written with one.
 func (t *trie) scan(text string) []string {
 	var found []string
 	seen := map[*trie]bool{}
@@ -194,11 +196,175 @@ func (t *trie) scan(text string) []string {
 			_, width := utf8.DecodeRuneInString(text[start+i:])
 			end := start + i + width
 			after, _ := utf8.DecodeRuneInString(text[end:])
-			if node.end && !seen[node] && (!wordRune(r) || !wordRune(after)) {
+			if node.end && !seen[node] && (!wordRune(r) || !wordRune(after)) && !partOfCard(text, start, end) {
 				seen[node] = true
 				found = append(found, text[start:end])
 			}
 		}
 	}
 	return found
+}
+
+// cards are the groups a payment card's number is printed in, the last two with
+// no gap: an ID stands in one of those only where the rest is masked.
+var cards = [][]int{{4, 4, 4, 4}, {4, 4, 4, 4, 3}, {4, 6, 5}, {4, 6, 4}, {16}, {15}}
+
+// ibanBefore finds, right before a number, the start of the IBAN it ends.
+var ibanBefore = regexp.MustCompile(`(?i)(?:^|[^\pL\pN])([A-Z]{2})[0-9]{2}(?:.[A-Z0-9]{4})*.$`)
+
+// group is a run of digits, some of them masked, in a text.
+type group struct{ start, end int }
+
+// partOfCard reports whether text[start:end] is some of the digits of a payment
+// card's number. Only a card's own groups, all parted alike, say so: an account's
+// number too has a date, a sort code, an amount or a page number beside it.
+func partOfCard(text string, start, end int) bool {
+	digits := 0
+	for _, r := range text[start:end] {
+		if !cardRune(r) && !joiner(r) {
+			return false
+		}
+		if unicode.IsDigit(r) {
+			digits++
+		}
+	}
+	// The few digits that a masked card shows are what it is known by.
+	if digits < 6 {
+		return false
+	}
+	before, _ := previousGroup(text, start)
+	after, _ := nextGroup(text, end)
+	for _, gap := range []string{before, after, ""} {
+		if inCardParted(text, start, end, gap) {
+			return true
+		}
+	}
+	return false
+}
+
+// inCardParted is partOfCard for a number whose groups have this gap.
+func inCardParted(text string, start, end int, gap string) bool {
+	own := group{len(strings.TrimRightFunc(text[:start], cardRune)), start}
+	own.end = own.start + groupLength(text[own.start:])
+	run := []group{own}
+	for run[len(run)-1].end < end {
+		between, g := nextGroup(text, run[len(run)-1].end)
+		if between != gap {
+			return false
+		}
+		run = append(run, g)
+	}
+	if isCard(text, run) && run[0].start == start && run[len(run)-1].end == end {
+		return false // the ID is the whole number
+	}
+	first, last := 0, len(run)
+	// A few more than a card has are enough to see that it is none.
+	for range 6 {
+		between, g := nextGroup(text, run[len(run)-1].end)
+		if gap == "" || between != gap || g.start == g.end || carriesOn(text, g, gap) {
+			break
+		}
+		run = append(run, g)
+	}
+	for range 6 {
+		between, g := previousGroup(text, run[0].start)
+		if gap == "" || between != gap || g.start == g.end || carriesOn(text, g, gap) {
+			break
+		}
+		run = slices.Insert(run, 0, g)
+		first, last = first+1, last+1
+	}
+	// A year may stand beside a number of twelve digits.
+	if len(run) == last-first+1 && (first == 1 && year(text, run[0]) || first == 0 && year(text, run[last])) {
+		return false
+	}
+	if loc := ibanBefore.FindStringSubmatch(text[max(0, run[0].start-maxIBANPrint):run[0].start]); loc != nil && ibanLength[strings.ToUpper(loc[1])] > 0 {
+		return false
+	}
+	if isCard(text, run) {
+		return true
+	}
+	// What stands beside a card's number may be parted from it as its groups are.
+	from, to := 0, len(run)
+	for from < first && (runes(text, run[from]) < 4 || year(text, run[from])) {
+		from++
+	}
+	for to > last && (runes(text, run[to-1]) < 3 || year(text, run[to-1])) {
+		to--
+	}
+	return isCard(text, run[from:to])
+}
+
+// maxIBANPrint is how many bytes before a number an IBAN that it ends can start.
+const maxIBANPrint = 40
+
+func cardRune(r rune) bool { return unicode.IsDigit(r) || strings.ContainsRune("*•●xX", r) }
+
+func runes(text string, g group) int { return utf8.RuneCountInString(text[g.start:g.end]) }
+
+func isCard(text string, run []group) bool {
+	return slices.ContainsFunc(cards, func(card []int) bool {
+		return slices.EqualFunc(card, run, func(n int, g group) bool { return n == runes(text, g) })
+	})
+}
+
+func year(text string, g group) bool {
+	s := text[g.start:g.end]
+	return len(s) == 4 && (s[:2] == "19" || s[:2] == "20")
+}
+
+func groupLength(text string) int { return len(text) - len(strings.TrimLeftFunc(text, cardRune)) }
+
+// nextGroup returns the group after text[:at] and the gap before it.
+func nextGroup(text string, at int) (gap string, g group) {
+	for i, r := range text[at:] {
+		if !joiner(r) || utf8.RuneCountInString(gap) == maxRun {
+			start := at + i
+			return gap, group{start, start + groupLength(text[start:])}
+		}
+		gap += plainJoiner(r)
+	}
+	return gap, group{len(text), len(text)}
+}
+
+// previousGroup returns the group before text[at:] and the gap after it.
+func previousGroup(text string, at int) (gap string, g group) {
+	for at > 0 && utf8.RuneCountInString(gap) < maxRun {
+		r, width := utf8.DecodeLastRuneInString(text[:at])
+		if !joiner(r) {
+			break
+		}
+		gap, at = plainJoiner(r)+gap, at-width
+	}
+	return gap, group{len(strings.TrimRightFunc(text[:at], cardRune)), at}
+}
+
+// plainJoiner writes every space and every dash in one way.
+func plainJoiner(r rune) string {
+	switch {
+	case r == '.' || r == '\t':
+		return string(r)
+	case dashOrDot(r):
+		return "-"
+	}
+	return " "
+}
+
+// carriesOn reports whether g is only part of a word, an amount, a date or a
+// time. The gap between a number's groups does not make it so.
+func carriesOn(text string, g group, gap string) bool {
+	mark := func(r rune) bool {
+		return strings.ContainsRune(".,/:'’", r) || dashOrDot(r)
+	}
+	joined := func(near, far rune) bool {
+		return wordRune(near) || unicode.Is(unicode.Sc, near) || mark(near) && unicode.IsDigit(far) && (!joiner(near) || plainJoiner(near) != gap)
+	}
+	near, width := utf8.DecodeRuneInString(text[g.end:])
+	far, _ := utf8.DecodeRuneInString(text[g.end+width:])
+	if joined(near, far) {
+		return true
+	}
+	near, width = utf8.DecodeLastRuneInString(text[:g.start])
+	far, _ = utf8.DecodeLastRuneInString(text[:g.start-width])
+	return joined(near, far)
 }

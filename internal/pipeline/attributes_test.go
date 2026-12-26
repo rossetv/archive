@@ -136,6 +136,28 @@ func TestABillIsFiledWithItsAccountAmountAndDueDateAndTheNextBillJoinsIt(t *test
 	}
 }
 
+func TestACardNumberHoldingAnAccountsDigitsNeitherFilesNorAsks(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.account(t, "1234 5678")
+	e.fake.set("account", idAnswer("1234 5678"))
+	for _, card := range []string{"4929 1234 5678 0017", "**** 1234 5678 ****"} {
+		id := e.file(t, "Umbrella Bank statement of card "+card)
+		e.status(t, id, "ready")
+		if got := e.held(t, id, "account"); got != "" {
+			t.Errorf("%s: filed under %q", card, got)
+		}
+		if strings.Contains(e.lastBody(), "known_ids\\\"") {
+			t.Errorf("%s: the model was told of a known ID", card)
+		}
+	}
+	id := e.file(t, "Umbrella Bank account 1234 5678 01/12/2026")
+	if got := e.held(t, id, "account"); got != "1234 5678" {
+		t.Errorf("an account beside a date: %q", got)
+	}
+}
+
 func TestAnAccountIDTheDocumentDoesNotPrintIsNeverSent(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)

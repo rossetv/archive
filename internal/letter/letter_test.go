@@ -264,3 +264,27 @@ func TestAnInvisibleTitleStillLeavesSomethingToClick(t *testing.T) {
 		t.Errorf("subject %q, HTML %q", got.Subject, shown(got.HTML))
 	}
 }
+
+func TestEverySubjectIsKnownAgainWhenForwarded(t *testing.T) {
+	for _, what := range [][]string{
+		{Filed},
+		append(slices.Repeat([]string{Filed}, 10), Damaged),
+		{Already},
+		{Damaged},
+		nil,
+	} {
+		var entries []Entry
+		for _, w := range what {
+			entries = append(entries, Entry{What: w, Name: "A"})
+		}
+		subject := "Fwd: " + Compose(entries, "Post", inbox, base).Subject
+		if !OwnSubject(subject) {
+			t.Errorf("%q is not recognised", subject)
+		}
+	}
+	for _, subject := range []string{"", "Water bill", "Fwd: Filed accounts for May", "Filed 2 of the forms: here"} {
+		if OwnSubject(subject) {
+			t.Errorf("%q is taken for a confirmation", subject)
+		}
+	}
+}

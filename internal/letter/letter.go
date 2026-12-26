@@ -4,6 +4,7 @@ package letter
 
 import (
 	"html/template"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -183,6 +184,19 @@ func itemOf(e Entry, base string) item {
 	return it
 }
 
+// How the subjects subjectFor makes begin.
+const (
+	filedSubject   = "Filed: "
+	alreadySubject = "Already in Archive: "
+	nothingSubject = "Nothing filed: "
+)
+
+var ownSubject = regexp.MustCompile(`Filed \d+ of \d+: |` + filedSubject + `|` + alreadySubject + `|` + nothingSubject)
+
+// OwnSubject reports a subject that holds one Compose made, such as a
+// confirmation's own when it is forwarded.
+func OwnSubject(subject string) bool { return ownSubject.MatchString(subject) }
+
 func subjectFor(entries []Entry, filed, already, unread, kinds int, subject string) string {
 	switch failed := unread + kinds; {
 	case filed > 0 && failed > 0:
@@ -192,14 +206,14 @@ func subjectFor(entries []Entry, filed, already, unread, kinds int, subject stri
 		}
 		return "Filed " + strconv.Itoa(filed) + " of " + strconv.Itoa(len(entries)) + ": " + strings.ToLower(why[:1]) + why[1:]
 	case filed > 0:
-		return "Filed: " + oneOrMany(entries, Filed, filed)
+		return filedSubject + oneOrMany(entries, Filed, filed)
 	case already > 0 && failed == 0:
-		return "Already in Archive: " + oneOrMany(entries, Already, already)
+		return alreadySubject + oneOrMany(entries, Already, already)
 	}
 	if subject == "" {
 		subject = "a message with no subject"
 	}
-	return "Nothing filed: " + subject
+	return nothingSubject + subject
 }
 
 // oneOrMany names the only document of its sort, or says how many there are.

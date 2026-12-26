@@ -19,6 +19,7 @@ import (
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/idmatch"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/store"
 )
 
@@ -592,9 +593,12 @@ func (t *tools) editing(ctx context.Context, set attributes.Set, in editIn) (m m
 }
 
 // losing is the moves of a bulk edit that takes a value off a list, or clears or
-// replaces a one-name value already set. Filling in what was empty loses nothing.
+// replaces a value already set. Filling in what was empty loses nothing.
 func (t *tools) losing(ctx context.Context, set attributes.Set, in bulkIn) (m moves, err error) {
 	a, ok := set.ByKey(cmp.Or(in.Attribute, opKeys[in.Op]))
+	if ok && t.p.Has(authz.Edit) && in.Change != nil {
+		return t.overwriting(ctx, a, in)
+	}
 	if !ok || !t.p.Has(authz.Edit) || in.Value == nil {
 		return m, nil
 	}
@@ -652,4 +656,31 @@ func (t *tools) losing(ctx context.Context, set attributes.Set, in bulkIn) (m mo
 		" WHERE document_id IN (SELECT value FROM json_each(?)) ORDER BY document_id)", string(list)).Scan(&was)
 	m.was = []any{was}
 	return m, err
+}
+
+// overwriting is losing of an account, date, amount or text, as the store would
+// write it.
+func (t *tools) overwriting(ctx context.Context, a attributes.Attribute, in bulkIn) (m moves, err error) {
+	r, err := t.Store.TryBulk(ctx, t.p, in.request(), limits.MCPBulkCap)
+	if err != nil || len(r.IDs) == 0 {
+		return m, err
+	}
+	c, to := *in.Change, r.Amount
+	switch {
+	case c.ID != nil:
+		to = *c.ID
+	case c.IDs != nil:
+		to = strings.Join(c.IDs, ", ")
+	case c.Date != nil:
+		to = *c.Date
+	case c.Text != nil:
+		to = *c.Text
+	}
+	if to = strings.TrimSpace(to); to == "" {
+		m.lose = [2]string{"clear the " + label(a) + " of "}
+	} else {
+		m.lose = [2]string{"change the " + label(a) + " of ", " to " + shown(to)}
+	}
+	m.lost, m.changed, m.was = r.IDs, r.IDs, []any{r.Was}
+	return m, nil
 }

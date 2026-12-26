@@ -408,3 +408,11 @@ func TestRenamingAnAccountSetsItsOwnNameAndLeavesTheSenderOut(t *testing.T) {
 		t.Errorf("%+v %v %v", pv, merges, err)
 	}
 }
+
+func TestAnAccountIsFoundByItsIDHoweverThatIsSpaced(t *testing.T) {
+	s, _ := accountsSetup(t)
+	got, err := s.Values(ctx, admin, "account", "1234-56", 0)
+	if err != nil || len(got) != 1 {
+		t.Errorf("%+v %v", got, err)
+	}
+}

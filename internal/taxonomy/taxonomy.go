@@ -154,7 +154,10 @@ func (s *Service) Values(ctx context.Context, p authz.Principal, kind, q string,
 	// Matched here because SQL's LIKE cannot ignore accents.
 	want := db.Fold(db.Straight(strings.TrimSpace(q)))
 	has := func(s string) bool { return strings.Contains(db.Fold(db.Straight(s)), want) }
-	out := slices.DeleteFunc(all, func(v Value) bool { return !has(v.Name) && !slices.ContainsFunc(v.IDs, has) })
+	// An ID is the same however it is spaced.
+	norm := idmatch.Norm(q)
+	hasID := func(s string) bool { return has(s) || norm != "" && strings.Contains(idmatch.Norm(s), norm) }
+	out := slices.DeleteFunc(all, func(v Value) bool { return !has(v.Name) && !slices.ContainsFunc(v.IDs, hasID) })
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}

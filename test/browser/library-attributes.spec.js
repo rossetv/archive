@@ -256,3 +256,120 @@ test('on a phone a long value on a row gives way before the sender does', async 
   expect(await whole(sender)).toBe(true);
   expect(await whole(meta.locator('.own:not(.sep)'))).toBe(false);
 });
+
+test('several documents are given an account, a date and an amount, and have them cleared', async ({ page }) => {
+  const names = Object.fromEntries((await get(page, '/api/me')).attributes.map((a) => [a.key, a.name]));
+  const two = (await get(page, '/api/documents?limit=60')).documents.slice(0, 2);
+  const held = async (key) => Promise.all(two.map(async (d) => {
+    const v = (await get(page, `/api/documents/${d.id}`)).attributes?.find((a) => a.key === key);
+    return v?.account?.id || v?.date || v?.amount?.figure || '';
+  }));
+  await open(page);
+  await page.getByRole('button', { name: 'Select', exact: true }).first().click();
+  for (const d of two) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
+  const details = async (key) => {
+    await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Details' }).click();
+    await page.getByRole('menuitem', { name: `${names[key]}…`, exact: true }).click();
+    return page.getByRole('dialog');
+  };
+
+  // Found however its ID is spaced, so that no second one is offered.
+  let dialog = await details('account');
+  await dialog.getByRole('searchbox').fill('12345678');
+  await expect(dialog.getByRole('button', { name: /^New account/ })).toHaveCount(0);
+  await dialog.getByRole('button', { name: /Acme Energy · 1234 5678/ }).click();
+  await expect.poll(() => held('account')).toEqual(['1234 5678', '1234 5678']);
+  dialog = await details('account');
+  await dialog.getByRole('searchbox').fill('NEW-77');
+  await dialog.getByRole('button', { name: 'New account “NEW-77”' }).click();
+  await expect.poll(() => held('account')).toEqual(['NEW-77', 'NEW-77']);
+  dialog = await details('account');
+  await dialog.getByRole('button', { name: 'No account' }).click();
+  await expect.poll(() => held('account')).toEqual(['', '']);
+
+  dialog = await details('due');
+  await dialog.getByLabel(names.due, { exact: true }).fill('2027-03-12');
+  await dialog.getByRole('button', { name: `Set ${names.due.toLowerCase()}` }).click();
+  await expect.poll(() => held('due')).toEqual(['2027-03-12', '2027-03-12']);
+  dialog = await details('due');
+  await dialog.getByRole('button', { name: `Clear ${names.due.toLowerCase()}` }).click();
+  await expect.poll(() => held('due')).toEqual(['', '']);
+
+  dialog = await details('amount');
+  const box = dialog.getByLabel(names.amount, { exact: true });
+  await box.fill('lots');
+  await box.press('Enter');
+  await expect(dialog.getByRole('alert')).toHaveText('Archive cannot read that amount');
+  await box.fill('£42.50');
+  await box.press('Enter');
+  await expect.poll(() => held('amount')).toEqual(['42.50', '42.50']);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => held('amount')).not.toContain('42.50');
+});
+
+test('an amount with no currency is refused in the sheet where the documents use different ones', async ({ page, standin, expectError }) => {
+  expectError(400, '/api/bulk');
+  const name = (await get(page, '/api/me')).attributes.find((a) => a.key === 'amount').name;
+  const two = (await get(page, '/api/documents?limit=60')).documents.slice(0, 2);
+  for (const [i, currency] of ['EUR', 'GBP'].entries()) {
+    await change(page, standin, 'PATCH', `/api/documents/${two[i].id}`, { attributes: { amount: { amount: { figure: '1', currency } } } });
+  }
+  await open(page);
+  await page.getByRole('button', { name: 'Select', exact: true }).first().click();
+  for (const d of two) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
+  await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Details' }).click();
+  await page.getByRole('menuitem', { name: `${name}…`, exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const box = dialog.getByLabel(name, { exact: true });
+  await box.fill('5');
+  await box.press('Enter');
+  await expect(dialog.getByRole('alert')).toHaveText('These documents use different currencies. Add one, like £42.50.');
+  // A keyboard with letters and currency signs, and words that stay once the box is left.
+  await expect(box).not.toHaveAttribute('inputmode');
+  await box.blur();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await box.fill('£42.50');
+  await box.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => (await get(page, `/api/documents/${two[0].id}`)).attributes.find((a) => a.key === 'amount').amount.currency).toBe('GBP');
+});
+
+test('an account is saved by the ID that was typed, and one only picked leaves its documents as they are', async ({ page, standin }) => {
+  const name = (await get(page, '/api/me')).attributes.find((a) => a.key === 'account').name;
+  const two = (await get(page, '/api/documents?limit=60')).documents.slice(0, 2);
+  await change(page, standin, 'PATCH', `/api/documents/${two[0].id}`, { attributes: { account: { ids: ['CARD-1111', 'IBAN-2222'] } } });
+  await change(page, standin, 'PATCH', `/api/documents/${two[1].id}`, { attributes: { account: { clear: true } } });
+  const held = () => Promise.all(two.map(async (d) => (await get(page, `/api/documents/${d.id}`)).attributes?.find((a) => a.key === 'account')?.account.id || ''));
+  await open(page);
+  await page.getByRole('button', { name: 'Select', exact: true }).first().click();
+  for (const d of two) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
+  const pick = async (typed, row) => {
+    await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Details' }).click();
+    await page.getByRole('menuitem', { name: `${name}…`, exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('searchbox').fill(typed);
+    await dialog.getByRole('button', { name: row }).click();
+  };
+
+  await pick('iban 2222', /IBAN-2222/);
+  await expect.poll(held).toEqual(['IBAN-2222', 'IBAN-2222']);
+  await change(page, standin, 'PATCH', `/api/documents/${two[1].id}`, { attributes: { account: { clear: true } } });
+  // Found by part of an ID: the one already on it keeps the ID it shows.
+  await pick('card', /CARD-1111/);
+  await expect.poll(held).toEqual(['IBAN-2222', 'CARD-1111']);
+});
+
+test('an account picked from the list without typing is written there with its ID and saved', async ({ page }) => {
+  const name = (await get(page, '/api/me')).attributes.find((a) => a.key === 'account').name;
+  const two = (await get(page, '/api/documents?limit=60')).documents.slice(0, 2);
+  const held = () => Promise.all(two.map(async (d) => (await get(page, `/api/documents/${d.id}`)).attributes?.find((a) => a.key === 'account')?.account.id || ''));
+  await open(page);
+  await page.getByRole('button', { name: 'Select', exact: true }).first().click();
+  for (const d of two) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
+  await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Details' }).click();
+  await page.getByRole('menuitem', { name: `${name}…`, exact: true }).click();
+  const row = page.getByRole('dialog').getByRole('button', { name: /^Umbrella Bank/ });
+  await expect(row).toContainText('Umbrella Bank · 4471 0093');
+  await row.click();
+  await expect.poll(held).toEqual(['4471 0093', '4471 0093']);
+});

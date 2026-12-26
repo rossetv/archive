@@ -37,9 +37,9 @@
 .own .own-h[aria-expanded='true'] > .i { rotate: 180deg; }
 .own:has(.own-h[aria-expanded='false']) > .own-body { display: none; }
 .own .own-body > .range { padding-top: var(--space-4); }
-.facet-item .lbl:has(.id) { display: flex; }
-.facet-item .lbl .of { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
-.facet-item .lbl .id { flex: none; white-space: pre; font-variant-numeric: tabular-nums; }
+:is(.facet-item .lbl, .value-hit .name):has(.id) { display: flex; }
+:is(.facet-item .lbl, .value-hit .name) .of { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
+:is(.facet-item .lbl, .value-hit .name) .id { flex: none; white-space: pre; font-variant-numeric: tabular-nums; }
 .facet-group.own .own-h { min-height: var(--size-touch); margin: calc(var(--space-8) * -1) 0; padding: 0; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); }
 .facet-group.own h3 button:not(.own-h) { padding: 0; font-size: var(--font-size-footnote); font-weight: var(--font-weight-regular); }
 .facet-group.own .own-body:has(> .row-flex) { padding-top: var(--space-4); }

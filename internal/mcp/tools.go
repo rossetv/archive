@@ -102,7 +102,7 @@ func newServer(d Deps, g *guard, p authz.Principal, cache *sdk.SchemaCache) *sdk
 	add(t, s, "list_filter_values", "List filter values", "List the senders, types, tags, people, collections, years and statuses that exist, and under attributes the values of the other list and account attributes, with document counts and the first and last date, for the documents matching the filters. Without filters, empty collections (and, for administrators who can view every collection, unused values) are listed too, with count 0. Use the ids it returns in filters and edits.", readOnly, t.facets)
 	add(t, s, "get_documents", "Read documents", "Read documents' details and text. A document that needs a look (status needs) says why in reason and fix. Text is returned in pages of characters, within a total budget for the call: pass the returned next_offset as offset to continue any document whose text was cut. History is left out unless include_history is true.", readOnly, t.get)
 	add(t, s, "edit_document", "Edit a document", "Change one document's title, date, sender, type, collection, note, tags, people or other attributes. A document may name several people: add_people and remove_people change who, and leave the others. Your edits count as set by a person, so a later re-classify keeps them. Set sender or type to an empty object to clear it. Other attributes go in attributes, by key or name, each with what fits its kind: ref (one name), add and remove or refs (several names), text, date, amount, id or ids (account), or clear."+farReaching, destructive, t.edit)
-	add(t, s, "bulk_edit", "Edit many documents", fmt.Sprintf("Make the same change to many documents, at most %d per call. ops: add_tag, remove_tag, add_people, remove_people, set_type, set_sender (value), set_collection (value.id), trash; for other list attributes set_value (one name), add_value and remove_value (several names), with attribute and value. A document may name several people: add_people and remove_people leave the others. Put all the documents of one change in one call. To clear a sender, type or other one-name attribute, pass value {}.", limits.MCPBulkCap)+farReaching, destructive, t.bulk)
+	add(t, s, "bulk_edit", "Edit many documents", fmt.Sprintf("Make the same change to many documents, at most %d per call. ops: add_tag, remove_tag, add_people, remove_people, set_type, set_sender (value), set_collection (value.id), trash; for other attributes set_value (one name, with attribute and value; an account, date, amount or text, with attribute and change) and add_value and remove_value (several names, with attribute and value). A document may name several people: add_people and remove_people leave the others. Put all the documents of one change in one call. To clear a sender, type or other one-name attribute, pass value {}; an account, date, amount or text, change {clear: true}. Every document gets the same account, date or amount; an amount without a currency takes the one those documents share, else, where none has an amount, the one most used; where they use different currencies it is refused, so give the currency.", limits.MCPBulkCap)+farReaching, destructive, t.bulk)
 	add(t, s, "rerun_documents", "Read or classify again", "Read documents again (what text: read the pages again, then classify), only classify them again (what classify), or redo the step that failed (what retry). Details you changed yourself are kept, and a document that is already filed stays in its collection.", destructive, t.rerun)
 	add(t, s, "move_to_trash", "Move to the Trash", "Move a document to the Trash. For several documents use bulk_edit with op trash, once. A person must empty the Trash; you cannot."+farReaching, destructive, t.trash)
 	add(t, s, "restore_from_trash", "Restore from the Trash", "Take a document out of the Trash."+farReaching, idempotent, t.restore)
@@ -1093,8 +1093,32 @@ func (t *tools) undo(ctx context.Context, in undoIn) (any, error) {
 type bulkIn struct {
 	IDs       []int64     `json:"ids" jsonschema:"document ids"`
 	Op        string      `json:"op" jsonschema:"what to do to them"`
-	Value     *api.SetRef `json:"value,omitempty" jsonschema:"for add_tag, add_people, add_value, set_type, set_sender and set_value: an existing value by id, or by name (created if new); for remove_tag, remove_people and remove_value: the value; for set_collection: the collection's id; not used by trash"`
+	Value     *api.SetRef `json:"value,omitempty" jsonschema:"for add_tag, add_people, add_value, set_type, set_sender and set_value of a one-name attribute: an existing value by id, or by name (created if new); for remove_tag, remove_people and remove_value: the value; for set_collection: the collection's id; not used by trash"`
+	Change    *bulkChange `json:"change,omitempty" jsonschema:"for set_value of an account, date, amount or text, instead of value: one of the following"`
 	Attribute string      `json:"attribute,omitempty" jsonschema:"for set_value, add_value and remove_value: the attribute's key or name"`
+}
+
+// bulkChange is the forms of api.AttributeChange that set_value takes.
+type bulkChange struct {
+	ID     *string     `json:"id,omitempty" jsonschema:"an account's ID, a new one or one it has"`
+	IDs    []string    `json:"ids,omitempty" jsonschema:"several IDs to put on one account"`
+	Date   *string     `json:"date,omitempty" jsonschema:"a day, YYYY-MM-DD"`
+	Amount *bulkAmount `json:"amount,omitempty" jsonschema:"an amount of money"`
+	Text   *string     `json:"text,omitempty" jsonschema:"the text"`
+	Clear  bool        `json:"clear,omitempty" jsonschema:"true to empty the attribute"`
+}
+
+type bulkAmount struct {
+	Figure   string `json:"figure" jsonschema:"the figure, such as 12.50"`
+	Currency string `json:"currency,omitempty" jsonschema:"its currency code, such as GBP; needed where the documents use different ones"`
+}
+
+func (c bulkChange) asChange() api.AttributeChange {
+	out := api.AttributeChange{ID: c.ID, IDs: c.IDs, Date: c.Date, Text: c.Text, Clear: c.Clear}
+	if c.Amount != nil {
+		out.Amount = &api.AmountValue{Figure: c.Amount.Figure, Currency: c.Amount.Currency}
+	}
+	return out
 }
 
 var bulkOps = []any{"add_tag", "remove_tag", "add_people", "remove_people", "set_type", "set_sender", "set_collection", "trash",
@@ -1109,6 +1133,9 @@ var opKeys = map[string]string{"add_tag": "tag", "remove_tag": "tag", "add_peopl
 // to an attribute that is off before anything of it is read or asked about.
 func (t *tools) bulked(ctx context.Context, set attributes.Set, in bulkIn) (bulkIn, error) {
 	verb, what, _ := strings.Cut(in.Op, "_")
+	if in.Change != nil && in.Op != "set_value" {
+		return in, badInput(in.Op + " takes no change")
+	}
 	if what != "value" {
 		if in.Attribute != "" {
 			return in, badInput("attribute goes with set_value, add_value and remove_value only")
@@ -1124,6 +1151,16 @@ func (t *tools) bulked(ctx context.Context, set attributes.Set, in bulkIn) (bulk
 	}
 	if err := usable(a); err != nil {
 		return in, err
+	}
+	if verb == "set" && store.HoldsDetail(a) {
+		if in.Change == nil || in.Value != nil {
+			return in, badInput("set_value on “" + a.Name + "” takes a change, not a value")
+		}
+		in.Attribute = a.Key
+		return in, store.CheckChange(a, in.Change.asChange())
+	}
+	if in.Change != nil {
+		return in, badInput("set_value on “" + a.Name + "” takes a value, not a change")
 	}
 	for op, key := range opKeys {
 		if older, _, _ := strings.Cut(op, "_"); key == a.Key && older == verb {
@@ -1205,7 +1242,7 @@ func (t *tools) bulk(ctx context.Context, in bulkIn) (any, error) {
 	if res != nil || err != nil {
 		return res, err
 	}
-	r, err := t.Store.Bulk(ctx, t.p, api.BulkRequest{IDs: in.IDs, Op: in.Op, Value: in.Value, Attribute: in.Attribute}, limits.MCPBulkCap)
+	r, err := t.Store.Bulk(ctx, t.p, in.request(), limits.MCPBulkCap)
 	if err != nil {
 		return nil, err
 	}
@@ -1229,7 +1266,22 @@ func (t *tools) bulk(ctx context.Context, in bulkIn) (any, error) {
 	if err != nil {
 		slog.Error("mcp: list skipped documents", "err", err)
 	}
+	// Why the store left one says more than that it did not change.
+	for _, s := range r.Skipped {
+		if i := slices.IndexFunc(left, func(l skipped) bool { return l.ID == s.ID }); i >= 0 {
+			left[i].Why = s.Why
+		}
+	}
 	return bulkOut{r, left}, nil
+}
+
+func (in bulkIn) request() api.BulkRequest {
+	out := api.BulkRequest{IDs: in.IDs, Op: in.Op, Value: in.Value, Attribute: in.Attribute}
+	if in.Change != nil {
+		c := in.Change.asChange()
+		out.Change = &c
+	}
+	return out
 }
 
 // seesListed reports whether the value of a is on a document the person can see, or is

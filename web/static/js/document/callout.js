@@ -166,7 +166,9 @@ export function landed(ask, doc, was, open = ask.open) {
     if (answers(ask)[field] === was[field]) drop(ask, field);
     if (since) ask.open.add(field);
     const at = { person: 'people', tag: 'tags' }[field] || (isAdded(field) ? 'attributes' : field);
-    ask.data.doc = { ...ask.data.doc, [at]: doc[at] };
+    // Of the added attributes only this one: a change to another, made elsewhere, has not been seen.
+    const now = isAdded(field) ? [...(ask.data.doc.attributes || []).filter((v) => v.key !== field), ...(doc.attributes || []).filter((v) => v.key === field)] : doc[at];
+    ask.data.doc = { ...ask.data.doc, [at]: now };
   }
   ask.filed = doc.status !== 'needs';
 }
@@ -198,8 +200,9 @@ function files(d, key, typed) {
 const half = (mine) => [...mine.root.querySelectorAll('.callout .answers input')].find((el) => el.validity.badInput);
 
 // A save in the details, with the answers held where it files the document, all or none. What was set by hand wins
-// over what was answered for the same field.
-export function withPicks(mine, body, key, typed) {
+// over what was answered for the same field. unseen is given what the person knows the held tags and note to say,
+// which the server does not compare.
+export function withPicks(mine, body, key, typed, unseen) {
   const { ask, doc } = mine;
   if (!ask?.data) return body;
   // Someone added or removed there answers who it is about, or which tags or names it has.
@@ -214,7 +217,9 @@ export function withPicks(mine, body, key, typed) {
   ask.sent = { key, after: mine.writes + 1, was: { [set]: own, ...(fields.length && rest) }, open: new Set(ask.open) };
   if (!fields.length) return body;
   const theirs = changes(doc, rest);
-  const seen = wire(known(ask, fields));
+  const knew = known(ask, fields);
+  for (const field of ['tag', 'note']) if (field in knew) unseen[field] = knew[field];
+  const seen = wire(knew);
   // Both may change an attribute, and both say what was seen of theirs.
   const attributeChanges = { ...theirs.attributes, ...body.attributes };
   const seenAttributes = { ...seen.attributes, ...body.seen?.attributes };

@@ -129,7 +129,8 @@ func (p *Pipeline) fillDocument(ctx context.Context, f filling) (wait time.Durat
 		defer cancel()
 		res, err = classify.Classify(call, c, cfg.Classify.Model, in)
 		var e *ai.Error
-		if errors.As(err, &e) && e.Kind == ai.Temporary && !e.Unsent && errors.Is(call.Err(), context.DeadlineExceeded) {
+		// Only a status the provider did send is worded differently for who asked.
+		if errors.As(err, &e) && e.Kind == ai.Temporary && !e.Unsent && e.ToAsker() == e.Message {
 			return fmt.Errorf("%w: %w", errNoAnswer, err)
 		}
 		return err
@@ -247,9 +248,9 @@ func dropFill(ctx context.Context, tx *sql.Tx, f filling) error {
 	return err
 }
 
-// errNoAnswer marks a call that was sent and not answered in time. It may be
-// billed all the same, so unlike other outages it cannot be repeated for ever.
-var errNoAnswer = errors.New("sent, and no answer in time")
+// errNoAnswer marks a call that was sent and got no answer. It may be billed
+// all the same, so unlike other outages it cannot be repeated for ever.
+var errNoAnswer = errors.New("sent, and not answered")
 
 // providerDown reports a failure of the provider or the network that may pass.
 // ai.KindOf will not do: it counts a failure of our own as temporary too.
@@ -292,7 +293,7 @@ func (p *Pipeline) fillFailed(ctx context.Context, f filling, failure error) (ti
 	err := p.putOffFill(ctx, f, backoff, weight)
 	// A write or a reading of our own may fail for the next document too.
 	var wait time.Duration
-	if ai.KindOf(failure) == ai.Temporary {
+	if ai.KindOf(failure) == ai.Temporary && !errors.Is(failure, classify.ErrBadAnswer) {
 		wait = backoff
 	}
 	return min(wait, fillLook), errors.Join(failure, err)

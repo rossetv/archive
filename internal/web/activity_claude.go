@@ -19,6 +19,7 @@ import (
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cleantext"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/money"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
@@ -695,6 +696,11 @@ func attributeWords(c attrchange.Change) string {
 	case "put_back":
 		return "Put back " + name
 	case "undo":
+		// Bringing back reads as the message of the undo did.
+		if was := c.New.Undid; was == "delete" || was == "merge" {
+			c.Action = was
+			return attributeUndoneWords(c)
+		}
 		return "Undid a change to " + name
 	}
 	switch p := c.New; {
@@ -704,10 +710,30 @@ func attributeWords(c attrchange.Change) string {
 		return "Turned on " + inQuotes(c.Name)
 	case p.On != nil:
 		return "Turned off " + inQuotes(c.Name)
-	case p.Rule != nil:
-		return "Changed the rule of " + name
 	}
-	return "Changed " + name
+	var settings []string
+	for _, s := range []struct {
+		changed bool
+		word    string
+	}{
+		{c.New.Rule != nil, "rule"},
+		{c.New.Everywhere != nil || c.New.Collections != nil, "collections"},
+		{c.New.Ask != nil, "answer when unsure"},
+		{c.New.OnRows != nil, "place on rows"},
+	} {
+		if s.changed {
+			settings = append(settings, s.word)
+		}
+	}
+	n := len(settings)
+	if n == 0 {
+		return "Changed " + name
+	}
+	list := settings[n-1]
+	if n > 1 {
+		list = strings.Join(settings[:n-1], ", ") + " and " + list
+	}
+	return "Changed the " + list + " of " + name
 }
 
 // attributeUndoneWords says what taking c back did.
@@ -757,8 +783,31 @@ func (d *Docs) changeUndo(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.audit(r, seclog.SettingChanged, map[string]any{"setting": "attribute", "action": "undo", "name": c.Name, "key": c.Key})
-		JSON(w, http.StatusOK, undoneChange{Message: attributeUndoneWords(c)})
+		words := attributeUndoneWords(c)
+		if c.Action == "delete" || c.Action == "merge" {
+			// The undo is done: what cannot be read now only leaves this unsaid.
+			if set, err := attributes.Load(context.WithoutCancel(r.Context()), d.DB.R); err == nil {
+				words += leftOff(set, c)
+			}
+		}
+		JSON(w, http.StatusOK, undoneChange{Message: words})
 	}
+}
+
+// leftOff says that what an undo brought back had no room among those on.
+func leftOff(set attributes.Set, c attrchange.Change) string {
+	on, off := 0, false
+	for _, a := range set {
+		if a.On() {
+			on++
+		} else if a.Key == c.Key {
+			off = true
+		}
+	}
+	if !off || on < limits.AttributesOn {
+		return ""
+	}
+	return fmt.Sprintf(". %s is turned off: %d attributes are on already", inQuotes(c.Name), limits.AttributesOn)
 }
 
 // listUndo takes back a change to the values of a list.

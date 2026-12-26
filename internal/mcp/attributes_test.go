@@ -102,13 +102,14 @@ func TestNoAttributeIsChangedInAnAppThatCannotAsk(t *testing.T) {
 		"turn on":  {"edit_attribute", m{"attribute": "account", "on": true}},
 		"merge":    {"merge_attributes", m{"attribute": "Club", "into": "type"}},
 		"delete":   {"delete_attribute", m{"attribute": "Club"}},
+		"fill":     {"fill_attribute", m{"attribute": "Club"}},
 		"undo":     {"undo", m{"batch": made.Batch}},
 	} {
 		if text, isErr := call(t, silent, c.tool, c.args); !isErr || text != "Do this in Archive, Settings, Attributes." {
 			t.Errorf("%s: %v %q", name, isErr, text)
 		}
 	}
-	if after := f.attributesNow(t); after != before {
+	if after := f.attributesNow(t); after != before || f.queued(t) != 0 {
 		t.Errorf("written:\n%s\n%s", before, after)
 	}
 }
@@ -316,4 +317,17 @@ func TestFiltersValuesAndAccountsReachEveryAttribute(t *testing.T) {
 	if text, _ := call(t, f.session(t, f.Sam), "list_accounts", m{}); strings.Contains(text, "1234") {
 		t.Errorf("Sam is told of a hidden account: %s", text)
 	}
+}
+
+func TestTurningSenderOffSaysThatAccountsLoseTheirNames(t *testing.T) {
+	f := owner(t)
+	cs, who := f.talking(t, "decline")
+	call(t, cs, "edit_attribute", m{"attribute": "Sender", "on": false})
+	f.account(t, f.AlexDoc, "1234 5678")
+	call(t, cs, "edit_attribute", m{"attribute": "Sender", "on": false})
+	const clause = "accounts named after their sender show only their ID"
+	if len(who.asked) != 2 || strings.Contains(who.asked[0], clause) {
+		t.Fatalf("asked %q", who.asked)
+	}
+	has(t, who.asked[1], clause)
 }

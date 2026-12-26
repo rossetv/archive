@@ -159,7 +159,8 @@ func TestAKnownAccountOfAHiddenDocumentIsOfferedOnlyWhereTheDocumentPrintsItsID(
 	ask := func(accounts string) {
 		t.Helper()
 		inReview(t, s, 9, fmt.Sprintf(`[{"field":"account","why":%q,"value":"AE-20417","printed":"AE-20417","others":[{"value":"AE-20417"}],"accounts":[%s]}]`, near, accounts))
-		run(t, s, "UPDATE documents SET reason = ? WHERE id = 9", near)
+		// The reason kept on a document never tells of a near account.
+		run(t, s, "UPDATE documents SET reason = ? WHERE id = 9", ReasonMisread)
 		run(t, s, "UPDATE documents SET doubt = 1 WHERE id = 9")
 	}
 	offered := func(p authz.Principal) (got []string, shown string) {
@@ -229,6 +230,55 @@ func TestAnAccountsChoicesCarryTheirID(t *testing.T) {
 		want := [][2]string{{"Acme Energy · 1234 5678", "1234 5678"}, {"AE-20417", "AE-20417"}}
 		if !slices.Equal(got, want) {
 			t.Errorf("document %d offers %q, want %q", doc, got, want)
+		}
+	}
+}
+
+func TestTheIDADocumentAlreadyHoldsIsOfferedOnce(t *testing.T) {
+	s := attrStore(t)
+	run(t, s, "UPDATE documents SET sender_id = 10 WHERE id = 9")
+	file(t, s, 9, typedID("5555 6666"))
+	run(t, s, "INSERT INTO pages (document_id, page, text, source) VALUES (9, 1, '1111 2222 or 5555 6666', 'ai')")
+	inReview(t, s, 9, `[{"field":"account","why":"two","value":"1111 2222","printed":"1111 2222","accounts":[{"ids":["1111 2222"]},{"ids":["5555 6666"]}]}]`)
+	review, err := s.Review(context.Background(), filer, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got [][2]string
+	for _, c := range review.Doubts[0].Candidates() {
+		got = append(got, [2]string{c.Value, c.Printed})
+	}
+	want := [][2]string{{"Acme Energy · 5555 6666", "5555 6666"}, {"1111 2222", "1111 2222"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("offered %q, want %q", got, want)
+	}
+}
+
+func TestAnIDThatBecameKnownSinceFilingIsOfferedAsItsAccount(t *testing.T) {
+	s := attrStore(t)
+	run(t, s, "INSERT INTO senders (id, name) VALUES (12, 'Umbrella Bank')")
+	run(t, s, "UPDATE documents SET sender_id = 12 WHERE id = 6")
+	run(t, s, "INSERT INTO pages (document_id, page, text, source) VALUES (9, 1, '1111 2222 or AE-20417', 'ai')")
+	inReview(t, s, 9, `[{"field":"account","why":"two","accounts":[{"ids":["1111 2222"]},{"ids":["AE-20417"]}]}]`)
+	// Document 6 is out of alex's reach.
+	file(t, s, 6, typedID("AE-20417"))
+	for _, tc := range []struct {
+		p    authz.Principal
+		want []string
+	}{
+		{filer, []string{"1111 2222", "Umbrella Bank · AE-20417"}},
+		{alex, []string{"1111 2222", "AE-20417"}},
+	} {
+		review, err := s.Review(context.Background(), tc.p, 9)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, c := range review.Doubts[0].Candidates() {
+			got = append(got, c.Value)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("collections %v are offered %q, want %q", tc.p.Collections, got, tc.want)
 		}
 	}
 }

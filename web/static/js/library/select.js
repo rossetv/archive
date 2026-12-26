@@ -2,7 +2,7 @@
 // that are part of the current result; the other ticks are remembered and said so.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { BULK_CAP, fmtN, pageOf, put, S, T, M, filterCount, selectionOn, CORE, attr, lower, some, oneOf } from './state.js';
+import { BULK_CAP, fmtN, pageOf, put, S, T, M, filterCount, selectionOn, CORE, attr, lower, some, oneOf, takesArticle, findWords } from './state.js';
 import { attributes } from '../attributes.js';
 import { load } from './data.js';
 import { sameName } from '../common.js';
@@ -357,7 +357,7 @@ function tagMenu(e) {
 // create: offers the typed name as a new value. none: offers leaving the field empty.
 function finder(a, word, heading, choose, create, none) {
   const kind = a.key;
-  const input = h('input', { class: 'field', type: 'search', autocomplete: 'off', placeholder: `Find ${some(word)}`, 'aria-label': `Find ${some(word)}` });
+  const input = h('input', { class: 'field', type: 'search', autocomplete: 'off', placeholder: findWords(a), 'aria-label': findWords(a) });
   const results = h('div', { class: 'value-results' }, h('p', { class: 't2' }, 'Loading…'));
   let s;
   let timer;
@@ -378,7 +378,7 @@ function finder(a, word, heading, choose, create, none) {
     put(results, none && !typed && hit('close', `No ${word}`, null, none),
       values.map((v) => hit(ICONS[kind] || 'check', v.name, v.count, () => choose(v.id, v.name))),
       fresh && hit('plus', `New ${word} “${typed}”`, null, () => create(typed)),
-      !values.length && !fresh && h('p', { class: 't2' }, typed ? `No ${word} matches.` : `No ${word} yet.`));
+      !values.length && !fresh && h('p', { class: 't2' }, !takesArticle(a) ? (typed ? 'Nothing matches.' : 'Nothing yet.') : typed ? `No ${word} matches.` : `No ${word} yet.`));
     markMore(results);
   };
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(fill, 150); });

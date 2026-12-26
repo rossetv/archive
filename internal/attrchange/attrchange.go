@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
@@ -514,6 +515,18 @@ func (s *Service) record(ctx context.Context, tx *sql.Tx, p authz.Principal, bat
 	return err
 }
 
+// onKeys lists the attributes that are on.
+func onKeys(set attributes.Set) []string {
+	var keys []string
+	for _, a := range set {
+		if a.On() {
+			keys = append(keys, a.Key)
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
 // write runs one operation in a transaction, with the attributes as they stand
 // at its start.
 func (s *Service) write(ctx context.Context, p authz.Principal, do func(*sql.Tx, attributes.Set) error) error {
@@ -525,6 +538,14 @@ func (s *Service) write(ctx context.Context, p authz.Principal, do func(*sql.Tx,
 		if err != nil {
 			return err
 		}
-		return do(tx, set)
+		on := onKeys(set) // do may change set
+		if err := do(tx, set); err != nil {
+			return err
+		}
+		after, err := attributes.Load(ctx, tx)
+		if err != nil || slices.Equal(on, onKeys(after)) {
+			return err
+		}
+		return rulecheck.Recheck(ctx, tx)
 	})
 }

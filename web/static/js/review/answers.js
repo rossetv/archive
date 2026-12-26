@@ -20,7 +20,8 @@ export function askOf(field) {
   if (ASK[field]) return ASK[field];
   if (field === 'tag') return `What are the ${labelFor(field)}?`;
   if (isAdded(field) && attributeOf(field).kind === 'id') return `Which ${wordFor(field)} is it for?`;
-  return `What is the ${labelFor(field)}?`;
+  // The household may call it anything, several things included, so no word here agrees with the name.
+  return `What goes under “${labelFor(field)}”?`;
 }
 
 // The field in a word, and which question this is where there are several.

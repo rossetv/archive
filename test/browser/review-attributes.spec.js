@@ -1,5 +1,6 @@
 // What Review, and a document's own page, ask about the household's attributes.
 const { test, expect } = require('./support/fixtures');
+const { openDetails } = require('./support/helpers');
 
 // Each test settles the document that waits, or changes what the household records.
 test.use({ ownStandin: true, standinFlags: ['-attributes', 'library'] });
@@ -71,7 +72,7 @@ test('a question with no reason and nothing to offer is answered by typing', asy
   const id = await plan(page);
   await asks(page, id, { field: 'amount' });
   await page.goto(`/#/review/${id}`);
-  await expect(bar(page)).toContainText('What is the Amount?');
+  await expect(bar(page)).toContainText('What goes under “Amount”?');
   await expect(bar(page).locator('.rv-why')).toHaveText('Amount');
   await readIt(page, button(bar(page), 'No Amount'));
   await button(bar(page), 'Type an amount…').click();
@@ -104,4 +105,112 @@ test('the document\'s own page asks the same, and takes the answer', async ({ pa
   await button(card, 'SM-44019').click();
   await expect.poll(async () => (await read(page, id)).status).toBe('ready');
   expect((await read(page, id)).attributes.find((v) => v.key === 'account').account.id).toBe('SM-44019');
+});
+
+// Two questions about one letter, and two attributes of several names that the household added.
+async function twoAsked(page, standin, doubts) {
+  const id = await plan(page);
+  const keys = [];
+  // Room for two more: only twelve can be on.
+  for (const key of ['type', 'note']) await page.request.patch(`/api/attributes/${key}`, { headers: headers(standin), data: { on: false } });
+  for (const name of ['Guests', 'Helpers']) {
+    const made = await page.request.post('/api/attributes', { headers: headers(standin), data: { name, kind: 'several', rule: 'Who else is on it' } });
+    expect(made.ok(), await made.text()).toBe(true);
+    keys.push((await made.json()).key);
+  }
+  await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+    json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: doubts(keys).map((field) => ({ field, why: '', guess: null, others: [] })) },
+  }));
+  return { id, guests: keys[0], helpers: keys[1] };
+}
+const namesOf = async (page, id, key) => ((await read(page, id)).attributes?.find((v) => v.key === key)?.refs || []).map((r) => r.name);
+const elsewhere = async (page, standin, id, data) => {
+  const saved = await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data });
+  expect(saved.ok(), await saved.text()).toBe(true);
+};
+
+test('a held answer does not go over a value that changed before another attribute was saved', async ({ page, standin, expectError }) => {
+  const { id, guests, helpers } = await twoAsked(page, standin, ([first]) => [first, 'amount']);
+  await page.goto(`/#/doc/${id}`);
+  const card = page.locator(`.callout [data-key="q-${guests}"]`);
+  await readIt(page, card);
+  await button(card, 'Type a name…').click();
+  await card.getByRole('combobox').fill('Robin');
+  await button(card, 'File it').click();
+  await elsewhere(page, standin, id, { attributes: { [guests]: { add: [{ name: 'Alex' }] } } });
+
+  // Another attribute, saved in the details, brings the document as it now is.
+  const details = await openDetails(page);
+  const panel = details.locator(`[data-key="${helpers}"]`);
+  await button(details, 'Add attribute').click();
+  await page.getByRole('menuitem', { name: /^Helpers/ }).click();
+  await panel.getByRole('combobox').fill('Sam');
+  await panel.getByRole('combobox').press('Enter');
+  await expect.poll(() => namesOf(page, id, helpers)).toEqual(['Sam']);
+
+  expectError(409, `/api/documents/${id}`);
+  // The document is filed by now, so the held answer is sent by itself.
+  await expect(page.locator('.toasts')).toContainText('already sorted out');
+  expect(await namesOf(page, id, guests)).toEqual(['Alex']);
+});
+
+const tagsOf = async (page, id) => (await read(page, id)).tags.map((t) => t.name).sort();
+
+test('an answer about Tags does not take off a tag added while the question stood', async ({ page, standin, expectError }) => {
+  const id = await plan(page);
+  await asks(page, id, { field: 'tag' });
+  await page.goto(`/#/review/${id}`);
+  await readIt(page, button(bar(page), 'No tags'));
+  const had = await tagsOf(page, id);
+  await elsewhere(page, standin, id, { add_tags: [{ name: 'spare' }] });
+  await button(bar(page), 'No tags').click();
+  await expect(page.locator('.toasts')).toContainText('changed meanwhile, so nothing was saved');
+  expect(await tagsOf(page, id)).toEqual([...had, 'spare'].sort());
+  expectError(409, `/api/documents/${id}`);
+});
+
+test('a note held as an answer does not replace one written meanwhile, when a save in the details files the document', async ({ page, standin }) => {
+  const id = await plan(page);
+  await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+    json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: ['note', 'amount'].map((field) => ({ field, why: '', guess: null, others: [] })) },
+  }));
+  await page.goto(`/#/doc/${id}`);
+  const card = page.locator('.callout [data-key="q-note"]');
+  await readIt(page, card);
+  await button(card, 'Something else…').or(button(card, 'Type a name…')).click();
+  await card.getByRole('textbox').fill('Mine');
+  await button(card, 'File it').click();
+  await elsewhere(page, standin, id, { note: 'Theirs' });
+
+  const details = await openDetails(page);
+  await details.getByRole('button', { name: /^Date:/ }).click();
+  await details.getByLabel('Date', { exact: true }).fill('2026-11-20');
+  await expect(page.locator('[data-key="date-unsaved"]')).toBeVisible();
+  expect((await read(page, id)).note).toBe('Theirs');
+});
+
+test('leaving while a document found settled is being looked into says what was not sent', async ({ page, standin }) => {
+  const id = await plan(page);
+  await page.goto(`/#/review/${id}`);
+  await readIt(page, bar(page));
+  await elsewhere(page, standin, id, { attributes: { account: { id: 'SM-44019' } }, confirm: true });
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/me', async (route) => { await held; await route.fallback(); });
+  const asked = page.waitForRequest('**/api/me');
+  await button(bar(page), '5530 1188').click();
+  await asked;
+  await page.getByRole('button', { name: 'Leave review' }).click();
+  await expect(page).not.toHaveURL(/#\/review/);
+  release();
+  await expect(page.locator('.toasts')).toContainText('was sorted out meanwhile. What you changed was not sent.');
+  await expect(page.locator('.toasts')).not.toContainText('Not saved');
+});
+
+test('both numbers the paper prints stay on offer beside the box for another ID', async ({ page }) => {
+  const id = await plan(page);
+  await page.goto(`/#/review/${id}`);
+  await readIt(page, bar(page));
+  await button(bar(page), 'Another ID…').click();
+  for (const number of ['5530 1188', 'SM-44019']) await expect(button(bar(page), number)).toBeVisible();
 });

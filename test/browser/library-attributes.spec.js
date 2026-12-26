@@ -165,3 +165,94 @@ test('several documents are given and relieved of the household’s own attribut
   await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Details' }).click();
   await expect(page.getByRole('menuitem', { name: 'Add members…' })).toBeVisible();
 });
+
+// What a document's own amount box takes, read the same way; null is what it refuses.
+const AMOUNTS = {
+  '12.34': '12.34', '1,234.56': '1234.56', '140': '140', '12,50': '12.50', '-5': '-5',
+  '1.234,56': '1234.56', '1.234': '1234', '1,234': '1234', '1 234,50': '1234.50', "1’234.50": '1234.50',
+  '£1,000': '1000', '1.234,56 €': '1234.56', 'CHF 120.-': '120', '(12.50)': '-12.50', '12.50-': '-12.50',
+  '1.000.000': '1000000', '1234.567': '1234.567',
+  'lots': null, '50-': null, '1.23.4': null, '12,3456': null, '': null,
+};
+
+test('a typed amount is read as the document’s own box reads it', async ({ page }) => {
+  await open(page);
+  const read = await page.evaluate(async (typed) => {
+    const { readAmount } = await window.appModule('library/state.js');
+    return Object.fromEntries(typed.map((t) => [t, readAmount(t)]));
+  }, Object.keys(AMOUNTS));
+  expect(read).toEqual(AMOUNTS);
+});
+
+test('a household whose money has three decimals types them', async ({ page, isMobile }) => {
+  await page.route('**/api/facets**', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const a of json.attributes || []) if (a.key === 'amount') a.currency = 'KWD';
+    await route.fulfill({ response, json });
+  });
+  await open(page);
+  let panel = await filters(page);
+  const amount = group(panel, 'amount');
+  await amount.getByRole('button', { name: 'Amount' }).click();
+  const from = amount.getByRole('textbox', { name: 'Amount from' });
+  await from.fill('12.345');
+  await from.press('Enter');
+  await expect(from).toHaveValue('12.345');
+  await closeFilters(page);
+  await expect(page).toHaveURL(/amount\.from=12\.345/);
+  await page.reload();
+  await expect(chip(page, 'Amount from KWD 12.345')).toBeVisible();
+  if (!isMobile) return;
+  panel = await filters(page);
+  await expect(group(panel, 'amount').getByRole('textbox', { name: 'Amount from' })).toHaveValue('12.345');
+});
+
+test('a find box takes no article for a name that may not be a noun', async ({ page, standin }) => {
+  await change(page, standin, 'PATCH', '/api/attributes/sender', { name: 'From' });
+  await open(page);
+  const sender = group(await filters(page), 'sender');
+  const find = sender.getByRole('searchbox', { name: 'Find in From' });
+  await find.fill('qqzz');
+  await expect(sender.getByText('Nothing matches')).toBeVisible();
+  await closeFilters(page);
+  await page.getByRole('button', { name: 'Select', exact: true }).first().click();
+  await page.locator('#results .entry').first().getByRole('checkbox').click();
+  await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Details' }).click();
+  await page.getByRole('menuitem', { name: 'From…', exact: true }).click();
+  await expect(page.getByRole('dialog').getByRole('searchbox', { name: 'Find in From' })).toBeVisible();
+});
+
+test('a chip goes when its attribute is turned off elsewhere', async ({ page, standin }) => {
+  const sender = (await get(page, '/api/facets')).sender.find((v) => v.name === 'Acme Energy').value;
+  await open(page, `?sender=${sender}&amount.from=1`);
+  await expect(chip(page, 'Acme Energy')).toBeVisible();
+  for (const key of ['sender', 'amount']) await change(page, standin, 'PATCH', `/api/attributes/${key}`, { on: false });
+  // Whatever asks for the list again, here news of an upload.
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('archive:uploaded')));
+  await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(0);
+  await expect(page).not.toHaveURL(/sender|amount/);
+});
+
+test('a date shown on rows says which date it is, on a row that still fits', async ({ page, standin }) => {
+  await change(page, standin, 'PATCH', '/api/attributes/due', { on_rows: true });
+  const doc = (await get(page, '/api/documents?limit=60')).documents.find((d) => d.own?.date && d.status === 'ready');
+  await open(page);
+  const row = page.locator(`#results .entry[data-id="${doc.id}"]`);
+  await expect(row.locator('.meta > .own:not(.sep)')).toHaveText(/^Due \d{1,2} \w{3} \d{4}$/);
+  await expect(row).toHaveAccessibleDescription(/Due \d/);
+  expect(await row.locator('.text > .meta').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true);
+});
+
+test('on a phone a long value on a row gives way before the sender does', async ({ page, standin, isMobile }) => {
+  test.skip(!isMobile, 'a wide row has room for both');
+  await change(page, standin, 'PATCH', '/api/attributes/about', { on: true, on_rows: true });
+  const doc = (await get(page, '/api/documents?limit=60')).documents.find((d) => d.status === 'ready' && d.sender?.name === 'Example School');
+  await change(page, standin, 'PATCH', `/api/documents/${doc.id}`, { attributes: { about: { ref: { name: 'Flat 2, 14 Harbour Street' } } } });
+  await open(page);
+  const meta = page.locator(`#results .entry[data-id="${doc.id}"] .text > .meta`);
+  const whole = (span) => span.evaluate((el) => el.scrollWidth <= el.clientWidth);
+  const sender = meta.locator('> span').filter({ hasText: 'Example School' });
+  expect(await whole(sender)).toBe(true);
+  expect(await whole(meta.locator('.own:not(.sep)'))).toBe(false);
+});

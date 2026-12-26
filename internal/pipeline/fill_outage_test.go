@@ -125,3 +125,49 @@ func TestAnOutageDropsNoDocumentOfAFillAndPausesLongerEachTime(t *testing.T) {
 		t.Errorf("the next outage waits %v first", got)
 	}
 }
+
+func TestAnAnswerOfNoUseDoesNotRestTheFill(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.file(t, "Passport of Alex")
+	e.file(t, "Passport of Sam")
+	e.on(t, "expires")
+	e.fake.set("expires", 7) // another form than the one asked for
+	e.queueFill(t, "expires")
+	e.jobsIdle(t)
+
+	for range 2 {
+		if wait, _ := e.p.fillOne(context.Background()); wait != 0 {
+			t.Errorf("the fill rests %v", wait)
+		}
+	}
+	// Each document had its turn, and waits before it is tried again.
+	if got := e.str(t, `SELECT COUNT(*) || ' ' || SUM(tries > 0 AND after > 0) FROM attribute_fills`); got != "2 2" {
+		t.Errorf("fills and fills put off = %s, want 2 2", got)
+	}
+}
+
+// A proxy or a dropped line may cut a long call that was already billed.
+func TestACallCutOffWithoutAnAnswerCountsAsATry(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.file(t, "Passport of Alex")
+	e.on(t, "expires")
+	e.queueFill(t, "expires")
+	e.jobsIdle(t)
+
+	cut := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		panic(http.ErrAbortHandler)
+	}))
+	t.Cleanup(cut.Close)
+	p := New(e.p.Deps)
+	p.Client = func(context.Context, string) (*ai.Client, error) {
+		return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(cut.URL)), nil
+	}
+
+	_, _ = p.fillOne(context.Background())
+	if got := e.str(t, `SELECT tries FROM attribute_fills`); got != "1" {
+		t.Errorf("tries = %s, want 1", got)
+	}
+}

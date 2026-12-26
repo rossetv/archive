@@ -183,7 +183,7 @@ func TestTheUndoOfAMergeWaitsForLaterChangesToTheKeptOne(t *testing.T) {
 				w.t.Fatal(err)
 			}
 		},
-		"the kept one renamed": func(w *world, into string) { w.patch(into, attrchange.Patch{Name: ptr("Side")}) },
+		"the kept one deleted": func(w *world, into string) { w.delete(into) },
 	}
 	for name, change := range later {
 		t.Run(name, func(t *testing.T) {
@@ -194,9 +194,23 @@ func TestTheUndoOfAMergeWaitsForLaterChangesToTheKeptOne(t *testing.T) {
 			change(w, into)
 			_, err := w.s.Undo(ctx, admin, batch, false)
 			refused(t, err)
-			w.want(`SELECT COUNT(*) FROM attributes WHERE deleted_at IS NOT NULL`, "1")
+			w.want(`SELECT COUNT(*) FROM attributes WHERE key = '`+from+`' AND deleted_at IS NOT NULL`, "1")
 		})
 	}
+}
+
+func TestTheUndoOfAMergeKeepsAnEditOfTheKeptOneMadeSince(t *testing.T) {
+	w := newWorld(t)
+	from, into := w.add("Club", attributes.One), w.add("Team", attributes.One)
+	w.set(1, from, one("Chess"))
+	before := w.held()
+	batch := w.merge(from, into)
+	w.patch(into, attrchange.Patch{Name: ptr("Side"), Rule: ptr("The side played for.")})
+	w.undo(batch)
+	if got := w.held(); got != before {
+		t.Errorf("after the undo\n%s\nwant\n%s", got, before)
+	}
+	w.want(`SELECT name, rule FROM attributes WHERE key = '`+into+`'`, "Side|The side played for.")
 }
 
 func TestADocumentsEarlierEntryIsReplacedByTheMerge(t *testing.T) {
@@ -216,5 +230,52 @@ func TestADocumentsEarlierEntryIsReplacedByTheMerge(t *testing.T) {
 	}
 	if got := w.onDocument(into); got != "1|Chess|1" {
 		t.Errorf("team holds %q", got)
+	}
+}
+
+func TestAMergeLeavesEmptyWhatAPersonEmptied(t *testing.T) {
+	for _, kind := range []attributes.Kind{attributes.One, attributes.Text} {
+		t.Run(string(kind), func(t *testing.T) {
+			w := newWorld(t)
+			from, into := w.add("Club", kind), w.add("Team", kind)
+			value := one
+			if kind == attributes.Text {
+				value = text
+			}
+			w.set(1, into, value("Rowing"))
+			w.set(1, into, api.AttributeChange{Clear: true})
+			// The merged value is the AI's on 1 and a person's on 2, who emptied both.
+			w.set(1, from, value("Chess"))
+			w.exec(`DELETE FROM document_by_hand WHERE document_id = 1 AND attribute_id = (SELECT id FROM attributes WHERE key = ?)`, from)
+			w.set(2, into, value("Rowing"))
+			w.set(2, into, api.AttributeChange{Clear: true})
+			w.set(2, from, value("Golf"))
+			before := w.held()
+			batch := w.merge(from, into)
+			if got := w.onDocument(into); got != "2|Golf|1" {
+				t.Errorf("kept holds %q", got)
+			}
+			w.undo(batch)
+			if got := w.held(); got != before {
+				t.Errorf("after the undo\n%s\nwant\n%s", got, before)
+			}
+		})
+	}
+}
+
+func TestAMergeLeavesTheTagsAPersonTookOffGone(t *testing.T) {
+	w := newWorld(t)
+	side := w.add("Side", attributes.Several)
+	w.edit(1, api.PatchRequest{AddTags: []api.SetRef{{Name: "bills"}}})
+	var tag int64
+	if err := w.d.R.QueryRowContext(ctx, `SELECT id FROM tags WHERE name = 'bills'`).Scan(&tag); err != nil {
+		t.Fatal(err)
+	}
+	w.edit(1, api.PatchRequest{RemoveTags: []int64{tag}})
+	w.set(1, side, api.AttributeChange{Refs: named("Chess")})
+	w.exec(`DELETE FROM document_by_hand WHERE document_id = 1`)
+	w.merge(side, "tag")
+	if got := w.onDocument("tag"); got != "" {
+		t.Errorf("tags hold %q", got)
 	}
 }

@@ -29,7 +29,7 @@ import (
 const (
 	inSettings = "Do this in Archive, Settings, Attributes."
 	undoable   = " You can undo this in Activity for 30 days."
-	noFill     = "Nothing is filled in on documents already filed: the person can ask for that in Settings, Attributes."
+	noFill     = "Nothing is filled in on documents already filed: fill_attribute does that, if the person asks for it."
 )
 
 var kindWords = map[attributes.Kind]string{
@@ -52,13 +52,18 @@ func (t *tools) mayChange(ctx context.Context) error {
 	return t.listsCapped(ctx, 1)
 }
 
-// agreed is consent under the guard's lock, which is let go before the change:
-// the check of a rule asks the AI, and nobody else's calls wait for that.
-func (t *tools) agreed(ctx context.Context, tool string, args, what any, words string) (*sdk.CallToolResult, error) {
+// consentAlone is consent under the guard's lock, which is let go before the
+// change: a change may ask the AI, and nobody else's calls wait for that.
+func (t *tools) consentAlone(ctx context.Context, tool string, args, what any, words string) (*sdk.CallToolResult, error) {
 	t.g.mu.Lock()
 	defer t.g.mu.Unlock()
+	return t.consent(ctx, tool, args, what, words)
+}
+
+// agreed asks about a change that can be undone.
+func (t *tools) agreed(ctx context.Context, tool string, args, what any, words string) (*sdk.CallToolResult, error) {
 	// The words too: a yes is to what was read, not to what has changed since.
-	return t.consent(ctx, tool, args, []any{what, words}, words+undoable)
+	return t.consentAlone(ctx, tool, args, []any{what, words}, words+undoable)
 }
 
 // oneLine is text as it is shown and kept: one line, holding nothing the person
@@ -253,7 +258,15 @@ func (t *tools) patchWords(ctx context.Context, set attributes.Set, a attributes
 	if p.On != nil {
 		switch {
 		case !*p.On:
-			out = append(out, "turn it off, which hides what it holds until it is on again")
+			words := "turn it off, which hides what it holds until it is on again"
+			impact, err := t.Attributes.Impact(ctx, t.p, a.Key)
+			if err != nil {
+				return nil, err
+			}
+			if impact.NamesAccounts {
+				words += ", and has accounts named after their sender show only their ID"
+			}
+			out = append(out, words)
 		case undo && full(set):
 			out = append(out, "leave it off, as twelve are on already")
 		case p.Rule != nil:
@@ -415,6 +428,78 @@ func (t *tools) editAttribute(ctx context.Context, in editAttributeIn) (any, err
 	out := t.changed(got, "")
 	out.Batch = t.changeSince(ctx, before)
 	return out, nil
+}
+
+type fillAttributeIn struct {
+	Attribute string `json:"attribute" jsonschema:"the attribute's key or name, from list_attributes"`
+}
+
+type filledOut struct {
+	// Documents is how many of those being filled in the person can see.
+	Documents int    `json:"documents"`
+	Message   string `json:"message"`
+}
+
+// unseenToo stands for the documents of a fill that the person cannot see:
+// Settings never says how many there are, or whether there are any.
+const unseenToo = "any in collections you can’t see"
+
+// fillAttribute asks about, then starts, what Settings calls "Fill in older
+// documents".
+func (t *tools) fillAttribute(ctx context.Context, in fillAttributeIn) (any, error) {
+	if err := t.mayChange(ctx); err != nil {
+		return nil, err
+	}
+	set, err := t.attrs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	a, err := find(set, in.Attribute)
+	if err != nil {
+		return nil, err
+	}
+	// Refuses what the fill itself would.
+	n, err := t.Attributes.Waiting(ctx, t.p, a.Key)
+	if err != nil {
+		return nil, err
+	}
+	all := t.p.AllCollections
+	none := filledOut{Message: "No document is waiting for " + shown(a.Name) + "."}
+	if all && n == 0 {
+		return none, nil
+	}
+	var read string
+	switch {
+	case all && n == 1:
+		read = "The AI goes through the 1 document without it that is already filed"
+	case all:
+		read = fmt.Sprintf("The AI goes through the %d documents without it that are already filed", n)
+	case n > 0:
+		read = "The AI goes through the " + counted(n) + " you can see without it, and " + unseenToo
+	default:
+		read = "You can see no document without it. The AI goes through " + unseenToo
+	}
+	words := "Claude wants to fill in the attribute " + shown(a.Name) + " on older documents. " + read +
+		", in the background and with your AI key. Nothing else on them changes."
+	if res, err := t.consentAlone(ctx, "fill_attribute", in, []any{a.Key, words}, words); res != nil || err != nil {
+		return res, err
+	}
+	n, err = t.Attributes.Fill(ctx, t.p, a.Key)
+	if err != nil {
+		return nil, err
+	}
+	t.audit(ctx, seclog.SettingChanged, map[string]any{"setting": "attributes", "action": "fill", "key": a.Key, "name": a.Name, "documents": n, "actor": "Claude"})
+	if all && n == 0 {
+		return none, nil
+	}
+	on := counted(n)
+	switch {
+	case !all && n > 0:
+		on += " you can see, and " + unseenToo
+	case !all:
+		on = unseenToo
+	}
+	return filledOut{n, "Filling in " + shown(a.Name) + " on " + on + ". It goes on by itself in the background."}, nil
 }
 
 type mergeAttributesIn struct {

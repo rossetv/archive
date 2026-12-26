@@ -125,3 +125,32 @@ func TestAnEarlierMergeIsUndoneAfterOneOfItsIDsIsSplitOff(t *testing.T) {
 		})
 	}
 }
+
+func TestUndoingAMergeLeavesNoEmptyAccountBehind(t *testing.T) {
+	for _, c := range []struct{ name, given, want string }{
+		{"nothing left of it", "", "2,3"},
+		{"a person named it", "Household", "1,2,3"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, d := accountsSetup(t)
+			if c.given != "" {
+				rename(t, s, "account", 1, c.given)
+			}
+			batch := merge(t, s, "account", 2, 1)
+			// The kept account's own IDs leave it, its document with them.
+			for _, id := range []string{"1234 5678", "AE-20417"} {
+				if err := s.SplitID(ctx, admin, "account", 1, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			undo(t, s, admin, batch)
+			var left string
+			if err := d.R.QueryRow(`SELECT group_concat(id, ',') FROM (SELECT id FROM attribute_values WHERE id IN (1, 2, 3) ORDER BY id)`).Scan(&left); err != nil {
+				t.Fatal(err)
+			}
+			if left != c.want {
+				t.Errorf("accounts %s, want %s", left, c.want)
+			}
+		})
+	}
+}

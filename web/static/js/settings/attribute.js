@@ -6,7 +6,7 @@ import { kindWords } from '../attributes.js';
 import { head, sgroup, srow, seg, toggle, savebar, addCleanup, notice, dialog, submitter } from './ui.js';
 import { keptPlace } from './saved.js';
 import { advice, attributeRule, noteSaved } from './advice.js';
-import { deleteAttribute, docs, senderWord, unnamed } from './attribute-delete.js';
+import { deleteAttribute, docs, seesTrash, senderWord, unnamed } from './attribute-delete.js';
 import { offerFill } from './attributes.js';
 import { values, affected } from './values.js';
 
@@ -81,6 +81,9 @@ export async function attribute(c, ctx, key) {
     return { body: [note], foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn] };
   }));
 
+  // The offer to fill in, which goes once the attribute is turned off.
+  let offer;
+
   const turn = async (on) => {
     try {
       await api.patch(`/api/attributes/${key}`, { on });
@@ -90,10 +93,11 @@ export async function attribute(c, ctx, key) {
     }
     a.on = on;
     paintHead();
+    offer?.close();
     await ctx.refreshMe().catch(() => {});
     if (!on) ctx.toast(`${a.name} is off. Its values are kept, and come back when you turn it on.`, { kind: 'ok' });
     else if (full && !all.filed) ctx.toast(`${a.name} is on for new documents`, { kind: 'ok' });
-    else ctx.toast(`${a.name} is on for new documents`, { sticky: true, dismiss: () => {}, action: { label: 'Fill in older ones', fn: fill } });
+    else offer = ctx.toast(`${a.name} is on for new documents`, { sticky: true, dismiss: () => {}, action: { label: 'Fill in older ones', fn: fill } });
   };
 
   const rename = () => dialog(ctx, { title: `Rename “${a.name}”` }, (close) => {
@@ -127,13 +131,14 @@ export async function attribute(c, ctx, key) {
   const remove = () => deleteAttribute(ctx, { key, builtin: a.builtin, name: a.name, kind: a.kind, on: a.on }, (what) => {
     if (what === 'deleted') { gone(); return; }
     a.on = false;
+    offer?.close();
     paintHead();
   });
 
   const menu = (anchor) => ctx.menu(anchor, [
     { label: 'Rename', icon: 'edit', fn: rename },
     // Somebody who sees only some collections may see nothing filed while others hold documents.
-    ...(all.filed || !full ? [{ label: 'Fill in older documents', icon: 'sparkle', fn: fill }] : []),
+    ...(a.on && (all.filed || !full) ?[{ label: 'Fill in older documents', icon: 'sparkle', fn: fill }] : []),
     ...(full && targets().length ? [{ label: 'Merge into…', icon: 'link', fn: () => mergeDialog(ctx, a, targets(), cols, gone, senderWord(all.attributes)) }] : []),
     { label: a.on ? 'Turn off' : 'Turn on', icon: a.on ? 'close' : 'check', fn: () => turn(!a.on) },
     ...(full ? [{ sep: true }, { label: 'Delete', icon: 'trash', danger: true, fn: remove }] : []),
@@ -313,7 +318,11 @@ function mergeDialog(ctx, a, targets, cols, done, sender) {
     };
     const paint = (x, i) => {
       const has = (n) => (n === 1 ? 'has' : 'have');
-      const lines = [i.documents ? `${docs(i.documents)} ${has(i.documents)} ${a.name} filled in.` : `No document has ${a.name} filled in.`];
+      // Whoever may not see the Trash cannot be told that it holds none.
+      const sees = seesTrash(ctx);
+      const lines = [i.documents
+        ? `${docs(i.documents)} ${has(i.documents)} ${a.name} filled in${sees ? '' : ', and there may be more in the Trash'}.`
+        : `No document has ${a.name} filled in${sees ? '' : ', though some in the Trash may'}.`];
       if (i.both) lines.push(`${count(i.both)} of them also ${has(i.both)} ${x.name}: ${x.kind === 'several' ? 'they keep both.' : `there, ${x.name} stays as it is.`}`);
       else if (i.documents) lines.push(`None of them has ${x.name} yet.`);
       lines.push(narrower(x), i.names_accounts && unnamed(sender));

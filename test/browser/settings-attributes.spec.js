@@ -125,10 +125,8 @@ test.describe('changing attributes', () => {
     await make(page).getByRole('checkbox').click();
     await add(page);
     await expect(make(page).getByText('Can’t work')).toBeVisible();
-    await make(page).getByRole('button', { name: 'Keep mine' }).click();
-    await expect(make(page).getByText('You kept this rule as it is')).toBeVisible();
     const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/attributes'));
-    await add(page);
+    await make(page).getByRole('button', { name: 'Keep mine' }).click();
     expect((await sent).postDataJSON()).toMatchObject({ name: 'Teams', kind: 'one', rule, fill: true });
     await expect(page.getByText(/^Filling in Teams on \d+ documents?$/).first()).toBeVisible();
   });
@@ -143,6 +141,7 @@ test('with twelve on, nothing further is turned on or made', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'New attribute' })).toBeDisabled();
   await expect(flip(page, 'Due')).toBeDisabled();
   await expect(flip(page, 'Type')).toBeEnabled();
+  await expect(page.getByText('Turn one off to add another')).toBeVisible();
 });
 
 test('a deleted ready-made one is put back from the menu, and unseen or missing collections are not named', async ({ page }) => {
@@ -166,6 +165,16 @@ test('a deleted ready-made one is put back from the menu, and unseen or missing 
   await page.getByRole('menuitem', { name: /^Due/ }).click();
   await expect(page.getByRole('button', { name: 'Fill in older ones' })).toBeVisible();
   expect(sent).toEqual({ builtin: 'due' });
+});
+
+test('a name of Archive’s own is refused before the AI is asked about the rule', async ({ page }) => {
+  const checks = [];
+  page.on('request', (r) => { if (r.url().endsWith('/api/attributes/check')) checks.push(r); });
+  await open(page);
+  await typed(page, 'title', 'The title.');
+  await add(page);
+  await expect(make(page).getByRole('alert')).toContainText('one of Archive’s own');
+  expect(checks).toEqual([]);
 });
 
 test('an attribute can be added while the AI has not answered about its rule', async ({ page }) => {

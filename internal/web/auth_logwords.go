@@ -209,9 +209,6 @@ func logTarget(e seclog.Entry, seesAll bool) string {
 		return name + " → " + into
 	case name != "":
 		return name
-	// A fill records the attribute's key alone.
-	case str("action") == "fill":
-		return str("key")
 	}
 	return str("email")
 }

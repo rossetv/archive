@@ -141,7 +141,8 @@ type UploadResponse struct {
 
 // ValuesResponse answers GET /api/values/{kind}?q (perm view), kind being
 // sender, type, tag, person, collection or an attribute's key: the values the caller can see
-// whose name contains q, with counts of visible documents.
+// whose name contains q, with counts of visible documents. of, a sender's name, keeps only
+// the accounts from that sender.
 type ValuesResponse struct {
 	Kind   string  `json:"kind"`
 	Values []Value `json:"values"`

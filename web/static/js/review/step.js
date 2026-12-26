@@ -245,6 +245,14 @@ export const undoable = (had, earlier, doc) => [...new Set([...(earlier || []), 
 // Which try, among those whose answers were lost, has reached the document.
 export const arrived = (doc, lost) => lost?.tries.findLast((picks) => made(doc, picks, lost.had, lost.strict));
 
+// The server compares neither tags nor the note, so a change to one of them made since it was seen is refused here,
+// as the server refuses the others.
+export function refuseMoved(doc, seen) {
+  const moved = (seen.tag !== undefined && !alike('tag', current(doc, 'tag'), seen.tag))
+    || (seen.note !== undefined && (current(doc, 'note') ?? '') !== seen.note);
+  if (moved) throw Object.assign(new Error('This document was changed meanwhile'), { status: 409 });
+}
+
 // Saves the answers, all or none. seen holds the values that were on screen: the server refuses with 409
 // when one has changed. done says whether the document is filed, or has one more thing to ask; undo names
 // the history entries that take it all back. null when somebody else settled it first. A save whose answer was
@@ -271,6 +279,7 @@ export async function file(id, picks, seen, lost, filed) {
     // A correction is made from what went through.
     seen = { ...seen, ...Object.fromEntries(Object.entries(sent).map(([field, value]) => [field, value ?? ''])) };
   }
+  refuseMoved(before, seen);
   const names = [onScreen(before), ...(lost?.tries || [])];
   const strict = await twins(picks, names, lost?.strict);
   try {

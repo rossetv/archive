@@ -894,3 +894,48 @@ func TestDocsBulkRerunSaysWhatItSkipped(t *testing.T) {
 		t.Errorf("rerun: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// A household may have more accounts than one list carries, so those of one sender are asked for by name.
+func TestTheAccountsOfOneSenderAreListedHoweverManyThereAre(t *testing.T) {
+	e := newAttrEnv(t)
+	e.exec(t, `UPDATE attributes SET enabled = 1 WHERE key = 'account'`)
+	e.exec(t, `INSERT INTO senders (id, name) VALUES (1, 'Acme Energy'), (2, 'Globex Water')`)
+	for i := range docsValuesLimit + 1 {
+		doc := e.addDoc(t, e.Alex, e.AlexCol, "Bill", "application/pdf", fmt.Sprintf("%064d", i))
+		sender := 1
+		if i == docsValuesLimit {
+			sender = 2
+		}
+		e.exec(t, `UPDATE documents SET sender_id = ? WHERE id = ?`, sender, doc)
+		e.exec(t, `INSERT INTO attribute_values (id, attribute_id, name) SELECT ?, id, ? FROM attributes WHERE key = 'account'`, 9000+i, fmt.Sprintf("Flat %d", i))
+		e.exec(t, `INSERT INTO attribute_ids (attribute_id, value_id, shown, norm) SELECT id, ?, ?, ? FROM attributes WHERE key = 'account'`,
+			9000+i, fmt.Sprintf("ID%03d", i), fmt.Sprintf("ID%03d", i))
+		e.exec(t, `INSERT INTO document_values (document_id, attribute_id, value_id, one, printed) SELECT ?, id, ?, 1, ? FROM attributes WHERE key = 'account'`,
+			doc, 9000+i, fmt.Sprintf("ID%03d", i))
+	}
+	ids := func(who int64, query string) (out []string) {
+		t.Helper()
+		rec := e.call(who, "GET", "/api/values/account"+query, nil)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", query, rec.Code, rec.Body)
+		}
+		for _, v := range decodeInto[api.ValuesResponse](t, rec).Values {
+			out = append(out, v.IDs...)
+		}
+		return out
+	}
+	last := fmt.Sprintf("ID%03d", docsValuesLimit)
+	if got := ids(e.Alex, "?of=Globex+Water"); !slices.Equal(got, []string{last}) {
+		t.Errorf("of the second sender: %v", got)
+	}
+	if got := ids(e.Alex, "?of=Acme+Energy"); len(got) != docsValuesLimit {
+		t.Errorf("of the first sender: %d", len(got))
+	}
+	if got := ids(e.Alex, ""); len(got) != docsValuesLimit {
+		t.Errorf("with no sender named: %d", len(got))
+	}
+	// Somebody who sees none of those documents is told of none.
+	if got := ids(e.Sam, "?of=Globex+Water"); len(got) != 0 {
+		t.Errorf("Sam: %v", got)
+	}
+}

@@ -2,7 +2,7 @@
 import { parse, replace } from '../router.js';
 import { clear } from '../dom.js';
 import { drawAll } from '../library.js';
-import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters, selectionOn, ownFilters, isRange, valuesOf, setRange, readAmount, pruneFilters, anyBackwards, isBackwards } from './state.js';
+import { PAGE, SORTS, FACETS, CORE, S, T, M, plain, filterCount, resetFilters, selectionOn, ownFilters, isRange, valuesOf, setRange, addressAmount, pruneFilters, anyBackwards, isBackwards } from './state.js';
 import { filterParams } from './filters.js';
 import { patchRow } from './list.js';
 import { cardRows } from './arrivals.js';
@@ -37,7 +37,7 @@ function readAddress(text) {
   for (const a of own.filter(isRange)) {
     for (const end of ['from', 'to']) {
       const name = `${a.key}.${end}`;
-      const v = a.kind === 'date' ? day(name) : readAmount(p.get(name) || '');
+      const v = a.kind === 'date' ? day(name) : addressAmount(p.get(name) || '');
       if (v) setRange(a.key, end, v);
     }
   }
@@ -187,6 +187,14 @@ async function fetchDocs(get, params, count, marks = []) {
   return out;
 }
 
+// Whether the choices lack one that is picked, as when its attribute has been turned off since this page heard of
+// it. A list that matches nothing lacks them too.
+function leftOut(facets) {
+  const lacks = (key) => !facets.attributes?.some((a) => a.key === key);
+  return Object.keys(S.r).some(lacks) || Object.entries(S.f).some(([k, set]) => set.size > 0
+    && (CORE.includes(k) ? !facets[k]?.length : !FACETS.includes(k) && lacks(k)));
+}
+
 const rows = () => T.docs.concat(T.arrivals ? T.arrivals.processing.concat(T.arrivals.needs_look) : []);
 const snapshot = () => new Map(rows().map((d) => [d.id, JSON.stringify(d)]));
 const unchanged = (before) => new Set(rows().filter((d) => before.get(d.id) === JSON.stringify(d)).map((d) => d.id));
@@ -252,6 +260,14 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
         !isPlain && (T.base == null || T.unchecked) ? get('/api/facets') : null,
       ]);
       if (mine !== M.seq) return false;
+      if (leftOut(fr)) {
+        await M.ctx.refreshMe();
+        if (mine !== M.seq) return false;
+        const had = filterCount();
+        pruneFilters();
+        // The server passed over what has gone: the list is asked for again without it.
+        if (filterCount() < had) return load({ count, marks, quiet });
+      }
       const matched = await matchTicked(dr.documents);
       if (mine !== M.seq) return false;
       T.matched = matched;

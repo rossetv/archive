@@ -60,11 +60,33 @@ test.describe('reading', () => {
     await expect(page.locator('.attr-values')).toHaveCount(0);
   });
 
+  test('a merge does not tell whoever may not see the Trash that nothing has the attribute', async ({ page }) => {
+    await page.route('**/api/me', async (route) => {
+      const res = await route.fetch();
+      const me = await res.json();
+      await route.fulfill({ response: res, json: { ...me, perms: me.perms.filter((p) => !['trash', 'restore', 'empty_trash'].includes(p)) } });
+    });
+    await page.route('**/merge-impact*', (route) => route.fulfill({ json: { documents: 0, both: 0 } }));
+    await open(page, 'Club');
+    await fromMenu(page, 'Club', 'Merge into…');
+    const dialog = page.getByRole('dialog', { name: 'Merge “Club”' });
+    await dialog.getByRole('radio', { name: /^Team/ }).check();
+    await expect(dialog).toContainText('though some in the Trash may');
+  });
+
   test('somebody who does not see every collection is offered no merge, delete or removal', async ({ page }) => {
     await page.route('**/api/me', async (route) => {
       const res = await route.fetch();
       await route.fulfill({ response: res, json: { ...(await res.json()), all_collections: false } });
     });
+    await open(page, 'Team');
+    // With no column of ticks, the names still take the room: one is not broken over lines.
+    const name = page.getByRole('cell', { name: 'Under-12s', exact: true });
+    expect(await name.evaluate((td) => {
+      const words = document.createRange();
+      words.selectNodeContents(td);
+      return words.getClientRects().length;
+    })).toBe(1);
     await open(page, 'Account');
     await account(page, '1234 5678').locator('.also').click();
     await expect(page.locator('.tax .chip').first()).toBeVisible();
@@ -95,6 +117,13 @@ test.describe('changing', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Attributes' })).toBeVisible();
     await expect(said(page, 'Club deleted. You can undo this in Activity.')).toBeVisible();
     expect((await all(page)).map((a) => a.key)).not.toContain(key);
+  });
+
+  test('the warning for a date says that what it holds is lost', async ({ page }) => {
+    await page.route('**/impact', (route) => route.fulfill({ json: { documents: 1, samples: [], values: 0 } }));
+    await open(page, 'Expires');
+    await fromMenu(page, 'Expires', 'Delete');
+    await expect(page.getByRole('dialog')).toContainText('1 document will lose what Expires holds.');
   });
 
   // Leaves the household one attribute of IDs, its own, with an account named after its sender.
@@ -173,7 +202,22 @@ test.describe('changing', () => {
     await expect(page.getByText('This rule looks good', { exact: true })).toBeVisible();
     expect((await byName(page, 'Team')).key).toBe(key);
   });
-
+  test('a check still running is shown again when the page is come back to', async ({ page }) => {
+    let checks = 0;
+    // Held for good.
+    await page.route('**/api/attributes/check', () => { checks += 1; });
+    await open(page, 'Team');
+    await page.locator('.rule-say').click();
+    await page.getByRole('textbox', { name: 'Rule' }).fill('The sports team the document is about.');
+    await unsaved(page).getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('.adv-line')).toHaveText('Checking this rule…');
+    const at = page.url();
+    await page.goto('/#/settings/attributes');
+    await expect(page.getByRole('heading', { level: 1, name: 'Attributes' })).toBeVisible();
+    await page.goto(at);
+    await expect(page.locator('.adv-line')).toHaveText('Checking this rule…');
+    expect(checks).toBe(1);
+  });
   test('merging into another attribute says what moves and takes the merged one away', async ({ page }) => {
     await open(page, 'Club');
     const before = await byName(page, 'Team');
@@ -219,6 +263,19 @@ test.describe('changing', () => {
     await dialog.getByRole('button', { name: 'Fill in' }).click();
     expect((await filled).ok()).toBe(true);
     await expect(said(page, /^Filling in Squad on \d+ documents?$/)).toBeVisible();
+  });
+
+  test('an attribute that is off offers no fill, in its menu or in an offer left standing', async ({ page }) => {
+    await open(page, 'Team');
+    await fromMenu(page, 'Team', 'Turn off');
+    await fromMenu(page, 'Team', 'Turn on');
+    const offer = page.getByRole('button', { name: 'Fill in older ones' });
+    await expect(offer).toBeVisible();
+    await fromMenu(page, 'Team', 'Turn off');
+    await expect(offer).toHaveCount(0);
+    await page.getByRole('button', { name: 'Actions for Team', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Fill in older documents' })).toHaveCount(0);
   });
 
   test('an account takes and loses IDs, keeps its last and goes back to its sender’s name', async ({ page, expectError }) => {

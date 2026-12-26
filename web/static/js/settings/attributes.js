@@ -172,7 +172,8 @@ export async function attributes(c, ctx) {
       if (!ctx.me().all_collections) offered = filed ? `${offered} that you can see, and ${UNSEEN}` : `Also fill it in on ${UNSEEN}`;
       const older = (filed > 0 || !ctx.me().all_collections) && checkbox(offered, 'In the background, with your AI key.', false);
       const words = () => ({ name: name.value, kind: kind.value, rule: rule.value });
-      const advised = draftAdvice(check, words, (rewrite) => { rule.value = rewrite; });
+      // Keeping the rule is the choice the save waited for, so it is added at once.
+      const advised = draftAdvice(check, words, (rewrite) => { rule.value = rewrite; }, () => { if (!closed) btn.click(); });
       const changed = (e) => {
         e.target.removeAttribute('aria-invalid');
         advised.changed();
@@ -200,6 +201,9 @@ export async function attributes(c, ctx) {
       const { note, btn } = submitter('Add attribute', async () => {
         const wanted = name.value.trim();
         if (!wanted) throw wrong(name, 'Enter a name.');
+        // Refused here as by the server, before a check is paid for.
+        const own = ['Title', 'Date', 'Collection'].find((n) => n.toLowerCase() === wanted.toLowerCase());
+        if (own) throw wrong(name, `“${own}” is one of Archive’s own. Choose another name.`);
         if (data.attributes.some((a) => a.name.toLowerCase() === wanted.toLowerCase())) throw wrong(name, 'There is already an attribute with this name.');
         if (!rule.value.trim()) throw wrong(rule, 'Say what it is, so that the AI knows what to fill in.');
         // Nothing is added while a verdict waits for a choice, or once the dialog was dismissed.
@@ -234,7 +238,8 @@ export async function attributes(c, ctx) {
     const add = h('button', { type: 'button', class: 'btn primary', disabled: data.on >= data.most, onclick: create }, icon('plus', 's'), 'New attribute');
     c.replaceChildren(
       head('Attributes', 'What the AI fills in on each document, beside its title, date and collection.', add),
-      sgroup('Your attributes', `${data.on} of up to ${data.most} on`, data.attributes.map(row), deleted));
+      sgroup('Your attributes', [`${data.on} of up to ${data.most} on`, data.on >= data.most && h('div', null, 'Turn one off to add another')],
+        data.attributes.map(row), deleted));
   };
   draw();
 }

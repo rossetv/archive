@@ -144,6 +144,8 @@ test.describe('changing', () => {
     await expect(page.locator('#savepill')).toHaveAttribute('aria-hidden', 'true');
     release();
     await expect(status).toHaveText('Saved');
+    // A field focused while the sheet is still sliding up scrolls the page to reach it, which no finger could do.
+    await sheet(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const note = sheet(page).getByRole('textbox', { name: 'Note' });
     await note.fill('Paid');
     await note.blur();

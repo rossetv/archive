@@ -183,3 +183,12 @@ func TestAMissingDateIsNotAskedWithAnotherQuestionsReason(t *testing.T) {
 		}
 	}
 }
+
+func TestOpeningADocumentInReviewReadsNoneOfItsPagesText(t *testing.T) {
+	s := attrStore(t)
+	inReview(t, s, 9, `[{"field":"account","why":"two","accounts":[{"ids":["AE-20417"]}]}]`)
+	exec(t, s, "ALTER TABLE pages RENAME COLUMN text TO unread")
+	if got := document(t, s, 9); got.Reason != "unsure" {
+		t.Errorf("reason = %q", got.Reason)
+	}
+}

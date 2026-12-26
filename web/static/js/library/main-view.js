@@ -2,7 +2,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { uploadFiles } from '../shell.js';
-import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, selectionOn, attr, lower, plural, some } from './state.js';
+import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, selectionOn, attr, lower, plural, some, takesArticle } from './state.js';
 import { load, writeAddress } from './data.js';
 import { setSort, getSort } from './context.js';
 import { clearFacet, clearAll, changed } from './filters.js';
@@ -20,11 +20,9 @@ export function emptyArchive() {
   const upload = M.ctx.can('upload');
   // A phone cannot be dropped on.
   const touch = matchMedia('(pointer: coarse)').matches;
-  // What the household records of what Archive reads.
-  const read = ['title', 'date', ...['sender', 'type', 'tag'].flatMap((k) => (attr(k) ? [lower(attr(k).name)] : []))];
   return h('div', { class: 'column wide' },
     h('div', { class: 'empty', style: 'max-width:560px' }, icon('library', 'xl'), h('h2', null, 'Your archive is empty'),
-      h('p', null, upload ? `Add your first documents. Archive reads each one, gives it a ${read.slice(0, -1).join(', ')} and ${read.at(-1)}, and files it. Nobody has to sort anything by hand.`
+      h('p', null, upload ? 'Add your first documents. Archive reads each one, gives it a title, a date and what you asked it to fill in, and files it. Nobody has to sort anything by hand.'
         : 'Nothing has been filed yet.')),
     upload && h('div', { class: 'dropzone', role: 'button', tabindex: '0', onclick: () => input.click(),
       onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } } },
@@ -51,7 +49,7 @@ function noAccess() {
 function noMatch() {
   const filtered = filterCount() > 0;
   const sender = attr('sender');
-  const byName = sender ? `${some(lower(sender.name))}’s name or ` : '';
+  const byName = !sender ? '' : takesArticle(sender) ? `${some(lower(sender.name))}’s name or ` : `a name in ${sender.name} or `;
   return h('div', { class: 'empty' }, icon('search', 'xl'),
     h('h2', null, S.q ? `Nothing matches “${S.q}”` : 'No documents match'),
     h('p', null, filtered ? 'Some filters are on. Take one off, or clear them all.' : `Check the spelling, or try ${byName}a single word from the document.`),

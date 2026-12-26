@@ -39,6 +39,8 @@ type Patch struct {
 	// RowsFrom is, in the record of an edit, the id of the attribute that lost
 	// its place on rows.
 	RowsFrom int64 `json:"rows_from,omitempty"`
+	// Undid is, in the record of an undo, the action it took back.
+	Undid string `json:"undid,omitempty"`
 }
 
 const full = "Twelve attributes are on, the most at once. Turn one off or delete one first."

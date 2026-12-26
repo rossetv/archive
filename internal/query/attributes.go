@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"regexp"
 	"slices"
 	"time"
 
@@ -78,13 +79,21 @@ func dateRange(v url.Values, key string) (from, to string, err error) {
 	return from, to, nil
 }
 
+var plainFigure = regexp.MustCompile(`^-?[0-9]{1,12}(\.[0-9]{1,3})?$`)
+
 func amountRange(v url.Values, key string) (from, to *int64, err error) {
 	read := func(end string) (*int64, error) {
 		s := v.Get(key + end)
 		if s == "" {
 			return nil, nil
 		}
-		n, _, err := money.Parse(s, "")
+		// The Library and Claude give a plain figure, whose dot is the decimal mark whatever the currency:
+		// read as dinars, it is never taken for a thousands separator.
+		currency := ""
+		if plainFigure.MatchString(s) {
+			currency = "KWD"
+		}
+		n, _, err := money.Parse(s, currency)
 		if err != nil {
 			return nil, fmt.Errorf("bad %s amount %q", key, s)
 		}

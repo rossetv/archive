@@ -121,3 +121,24 @@ for (const [who, perms, shown] of [['who sees the Trash', [], 1], ['who may not 
     }
   });
 }
+
+test('an undo answered after leaving Activity is still said, and the attributes are read again', async ({ page }) => {
+  await page.route('**/api/activity*', (route) => route.fulfill({ json: { processing: [], needs_look: [], recent: [], held: [], warnings: [], processing_total: 0, needs_look_total: 0,
+    people: { rows: [{ id: 'p1', at: '2026-01-05T12:00:00Z', what: 'Deleted the attribute ‘Sender’', documents: 0, undo: '/api/changes/p1/undo' }] } } }));
+  let answer;
+  const held = new Promise((done) => { answer = done; });
+  await page.route('**/api/changes/p1/undo', async (route) => {
+    await held;
+    await route.fulfill({ json: { message: 'Brought back the attribute ‘Sender’' } });
+  });
+  await page.goto('/#/activity');
+  const asked = page.waitForRequest('**/api/changes/p1/undo');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await asked;
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(page.locator('.list-card')).toHaveCount(0);
+  const read = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/me');
+  answer();
+  await read;
+  await expect(said(page, 'Brought back the attribute ‘Sender’')).toBeVisible();
+});

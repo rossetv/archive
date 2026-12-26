@@ -234,7 +234,7 @@ export async function values(ctx, attribute, changed, sender) {
     for (const id of picked) if (!here.has(id)) picked.delete(id);
     allBox = full && shown.length ? box('Select all shown', { onclick: tickAll }) : null;
     table.replaceChildren(h('table', { class: 'tbl' },
-      h('thead', null, h('tr', null, full && h('th', { class: 'tick' }, allBox), h('th', null, 'Name'), h('th', { class: 'num' }, 'Documents'), h('th'))),
+      h('thead', null, h('tr', null, full && h('th', { class: 'tick' }, allBox), h('th', { class: 'of' }, 'Name'), h('th', { class: 'num' }, 'Documents'), h('th'))),
       h('tbody', null, shown.length ? shown.map((v) => h('tr', { 'data-row': v.id },
         full && h('td', { class: 'tick' }, box(`Select ${nameOf(v)}`, { 'data-pick': v.id, onclick: (e) => tick(v.id, e.shiftKey) })),
         h('td', null, nameOf(v), under(v)),

@@ -180,7 +180,12 @@ func (d *Docs) valuesOf(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusNotFound, "not found")
 		return
 	}
-	vals, err := d.Taxonomy.Values(r.Context(), p, kind, q, docsValuesLimit)
+	// One sender's accounts are picked before the list is cut, or those of a later sender would never come.
+	of, limit := r.URL.Query().Get("of"), docsValuesLimit
+	if of != "" {
+		limit = 0
+	}
+	vals, err := d.Taxonomy.Values(r.Context(), p, kind, q, limit)
 	if errors.Is(err, taxonomy.ErrBadKind) {
 		Error(w, http.StatusNotFound, "not found")
 		return
@@ -190,7 +195,9 @@ func (d *Docs) valuesOf(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, v := range vals {
-		out.Values = append(out.Values, apiValue(v))
+		if (of == "" || v.Of == of) && len(out.Values) < docsValuesLimit {
+			out.Values = append(out.Values, apiValue(v))
+		}
 	}
 	JSON(w, http.StatusOK, out)
 }

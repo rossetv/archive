@@ -3,7 +3,7 @@
 @media (width >= 900px) { .s-back.sub { margin-top: calc(-1 * var(--space-12)); } }
 .attr-head { flex-wrap: nowrap; align-items: flex-start; }
 @media (width < 700px) { .attr-head { align-items: flex-end; } }
-.attr-values th:nth-child(2) { width: 100%; }
+.attr-values th.of { width: 100%; }
 .attr-more { border-top: 1px solid var(--colour-line); }
 .attr-more summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); min-height: var(--size-touch); padding: var(--space-10) var(--space-16); font-size: var(--font-size-callout); color: var(--colour-text-secondary); cursor: pointer; list-style: none; }
 .attr-more summary::-webkit-details-marker { display: none; }

@@ -88,12 +88,77 @@ export function backwards(from, to) {
 }
 export const anyBackwards = () => [S, ...Object.values(S.r)].map((r) => backwards(r.from, r.to)).find(Boolean) || '';
 
+// Amounts are read by the rules of the server's money.Parse, so that both take the same text for the same figure.
+const GROUPED = {
+  whole: /^\d{1,12}$/,
+  ' ': /^[1-9]\d{0,2}( \d{3}){1,3}$/,
+  "'": /^[1-9]\d{0,2}('\d{3}){1,3}$/,
+  ',': /^[1-9]\d{0,2}(,\d{3}){1,3}$/,
+  '.': /^[1-9]\d{0,2}(\.\d{3}){1,3}$/,
+};
+// A round amount's dash in place of its decimals, as in "120.-".
+const DASHED = /[.,][-–—]$/;
+const openMinus = (s) => !DASHED.test(s) && /[-−]$/.test(s);
+const CUTS = [/^(?<money>[£€$¥]|[a-z]{3})(?<rest>.*)$/i, /^(?<rest>.*?)(?<money>[£€$¥]|[a-z]{3})$/i];
+// Currencies with three decimals, where "1,234" may well not be a thousand.
+const THREE_DECIMALS = ['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND', 'YDD'];
+
+// The digits and the decimals of a number with its separators, or null. three: its currency has three decimals.
+function separated(s, three) {
+  let number = s;
+  let decimals = '';
+  let groups = ['whole', ' ', "'", ',', '.'];
+  const closed = DASHED.test(s) ? s.at(-2) : '';
+  const at = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'));
+  if (closed) {
+    number = s.slice(0, -2);
+    groups = ['whole', ' ', "'", closed === ',' ? '.' : ','];
+  } else if (at >= 0) {
+    const mark = s[at];
+    const other = mark === ',' ? '.' : ',';
+    const [head, tail] = [s.slice(0, at), s.slice(at + 1)];
+    // Money has two decimals, so three digits after the only mark are thousands.
+    const thousands = tail.length === 3 && !head.includes(' ') && (GROUPED[','].test(s) || GROUPED['.'].test(s));
+    if (s.includes(',') && s.includes('.')) [number, decimals, groups] = [head, tail, [other]];
+    else if (thousands && three && s.split(mark).length === 2) {
+      if (mark === ',') return null;
+      [number, decimals] = [head, tail];
+    } else if (s.split(mark).length === 2 && !thousands) [number, decimals, groups] = [head, tail, ['whole', ' ', "'"]];
+    if (number !== s && !/^\d{1,3}$/.test(decimals)) return null;
+  }
+  const digits = number.replace(/[ ',.]/g, '');
+  return groups.some((g) => GROUPED[g].test(number)) && digits.length <= 12 ? { digits, decimals } : null;
+}
+
 // An amount as typed, as the plain figure the address carries; null where it cannot be read.
-export function readAmount(text) {
-  let s = text.replace(/\s/g, '').replace(/^([£€$¥]|[a-z]{3})|([£€$¥]|[a-z]{3})$/gi, '');
-  if (/^-?\d{1,3}(,\d{3})+(\.\d{1,3})?$/.test(s)) s = s.replaceAll(',', '');
-  else if (/^-?\d+,\d{1,2}$/.test(s)) s = s.replace(',', '.');
-  return /^-?\d{1,12}(\.\d{1,3})?$/.test(s) ? s : null;
+// currency: the household's, for a figure that names none.
+export function readAmount(text, currency = '') {
+  let named = '';
+  let s = text.replace(/[\u00a0\u202f\u2009]/g, ' ').replace(/\u2019/g, "'").trim();
+  let negative = '';
+  let closingMinus = false;
+  for (;;) {
+    s = s.trim();
+    let cut = !negative && (/^[-−](.*)$/.exec(s) || /^\((.*)\)$/.exec(s));
+    if (!cut && !negative && openMinus(s) && !/[-–—−]\s*[-−]$/.test(s)) {
+      cut = /^(.*).$/.exec(s);
+      closingMinus = true;
+    }
+    if (cut) {
+      negative = '-';
+      s = cut[1];
+      continue;
+    }
+    // A sign or code right after a minus stays on: "50-€" is more likely a round 50 than a credit.
+    cut = CUTS[0].exec(s) || [CUTS[1].exec(s)].find((m) => m && !openMinus(m.groups.rest.trim()));
+    if (!cut) break;
+    named = cut.groups.money.toUpperCase();
+    s = cut.groups.rest;
+  }
+  const read = separated(s, THREE_DECIMALS.includes(named || currency));
+  // "50-" may be a flat 50 whose sign somebody took off.
+  if (!read || (closingMinus && !read.decimals)) return null;
+  return negative + read.digits + (read.decimals && `.${read.decimals}`);
 }
 
 // Drops what names an attribute that is off or deleted.
@@ -112,6 +177,13 @@ export const plural = (word) => (/s$|^people$/i.test(word) ? word : `${word}s`);
 export const some = (word) => (plural(word) === word ? word : `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`);
 // One of its values: what the two that are named for many call one of theirs.
 export const oneOf = (a) => (a.builtin === 'person' && a.name === 'People' ? 'person' : a.builtin === 'tag' && a.name === 'Tags' ? 'tag' : lower(a.name));
+// The ready-made names, which are nouns. Any other may take no article: "From".
+export const takesArticle = (a) => ['sender', 'type', 'person', 'tag', 'account'].includes(a.builtin) && oneOf(a) === a.builtin;
+// What a find box asks for.
+export const findWords = (a) => (takesArticle(a) ? `Find ${some(oneOf(a))}` : `Find in ${a.name}`);
+
+// The address carries the plain figure already read, whose dot is the decimal mark.
+export const addressAmount = (text) => (/^-?\d{1,12}(\.\d{1,3})?$/.test(text) ? text : readAmount(text));
 
 // An entry gone back to has a state; one a link has just made has none yet.
 addEventListener('popstate', () => { M.back = history.state !== null; });

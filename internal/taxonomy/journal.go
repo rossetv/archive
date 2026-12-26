@@ -175,14 +175,22 @@ func (s *Service) changes(ctx context.Context, p authz.Principal, which string, 
 // account that p does not know.
 func (s *Service) teller(ctx context.Context, p authz.Principal) func(entry) (Change, error) {
 	known := map[string]map[int64]store.Account{}
+	kinds := map[string]kindInfo{}
 	return func(e entry) (Change, error) {
 		c := e.Change
 		if c.UserID == p.UserID || seesEverything(p) && SeesTrash(p) {
 			return c, nil
 		}
-		k, err := find(ctx, s.DB.R, c.Kind)
-		if err != nil || !k.account() {
-			return c, err
+		var err error
+		k, ok := kinds[c.Kind]
+		if !ok {
+			if k, err = find(ctx, s.DB.R, c.Kind); err != nil {
+				return c, err
+			}
+			kinds[c.Kind] = k
+		}
+		if !k.account() {
+			return c, nil
 		}
 		// Somebody who does not view every collection is listed no change of
 		// another's, so is told no name by undoing one.
@@ -680,8 +688,26 @@ func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal
 			}
 		}
 	}
+	if k.account() && into != 0 {
+		if err := dropEmptied(ctx, tx, k, c, into); err != nil {
+			return false, err
+		}
+	}
 	out.Restored = len(reached)
 	return true, s.reindex(ctx, tx, append(reached, followed...))
+}
+
+// dropEmptied deletes the account c merged into where taking the merge back
+// leaves it no ID, document or name, and no other undo still needs it.
+func dropEmptied(ctx context.Context, tx *sql.Tx, k kindInfo, c entry, into int64) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM attribute_values WHERE id = ?1 AND attribute_id = ?2 AND own_name = ''
+		AND NOT EXISTS (SELECT 1 FROM attribute_ids WHERE attribute_id = ?2 AND value_id = ?1)
+		AND NOT EXISTS (SELECT 1 FROM attribute_aliases WHERE attribute_id = ?2 AND value_id = ?1)
+		AND NOT EXISTS (SELECT 1 FROM document_values WHERE attribute_id = ?2 AND value_id = ?1)
+		AND NOT EXISTS (SELECT 1 FROM history WHERE batch = ?3 AND undone_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM value_changes WHERE kind = ?4 AND action = 'merge' AND new_id = ?1 AND id <> ?5 AND undone_at IS NULL)`,
+		into, k.ID, c.Batch, c.Kind, c.id)
+	return err
 }
 
 // followIDs moves to the revived account the documents on the merge's target

@@ -129,6 +129,27 @@ test.describe('with sender, type and people turned off', () => {
     await expect.poll(status(page, id)).toBe('needs');
   });
 
+  test('"Looks right" works at the next press when they are turned off while the document is open', async ({ page, standin, expectError }) => {
+    const { id } = await doubted(page);
+    await page.goto(`/#/doc/${id}`);
+    const { button } = parts(page);
+    await expect(button).toBeVisible();
+    await off(page, standin);
+    // The household's attributes are slow to come back.
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route('**/api/me', async (route) => { await held; await route.fallback(); });
+    expectError(400, `/api/documents/${id}`);
+    const asked = page.waitForRequest('**/api/me');
+    await button.click();
+    await asked;
+    const answered = page.waitForResponse('**/api/me');
+    release();
+    await answered;
+    await button.click();
+    await expect.poll(status(page, id)).toBe('ready');
+  });
+
   test('"Looks right" in Review still settles it', async ({ page, standin }) => {
     const { id } = await off(page, standin);
     await page.goto(`/#/review/${id}`);

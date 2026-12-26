@@ -26,7 +26,7 @@ const FIXED = { date: 'Date', collection: 'Collection' };
 // Those that have a place of their own on the page, and the name each comes with.
 const OWN_PLACE = { sender: 'Sender', type: 'Type', person: 'People', tag: 'Tags', note: 'Note' };
 // What the menu says of an attribute that comes ready-made, where its own line is too long for one.
-const HINT = { about: 'What it concerns, such as the car', expires: 'A date', number: 'The document’s own number' };
+const HINT = { account: 'Your number or ID with a provider', about: 'What it concerns, such as the car',expires: 'When it runs out',number: 'The document’s own number' };
 
 const attr = (key) => byKey(st.ctx, key);
 const labelOf = (key) => FIXED[key] || attr(key)?.name;
@@ -200,6 +200,9 @@ const addAttributeButton = () => find('.add-own button');
 // Where the keyboard goes once a row's editor is closed: the row, or what adds it again where it has gone.
 const rowButton = (f) => row(f)?.querySelector('.edit') || addAttributeButton();
 
+// The server may write a value another way than typed, which draws the row's button anew under the keyboard.
+const saveRow = (f, send) => keepPlace(send, () => rowButton(f));
+
 function focusEditor(f) {
   const el = row(f)?.querySelector('input, select');
   if (!el) return;
@@ -359,7 +362,7 @@ function editor(f) {
       if (st.editing === f) st.editing = null;
       if (failed(f) && name === saved) discard(f);
       else if (name === value(f, saved)) draw();
-      else patch({ [f]: ref }, f, name);
+      else saveRow(f, () => patch({ [f]: ref }, f, name));
     },
     cancel: () => {
       if (st.drafts[f]?.failed) delete st.drafts[f];
@@ -382,7 +385,7 @@ function attributeEditor(a) {
     if (failed(key) && typed === saved) discard(key);
     else if (typed === value(key, saved)) draw();
     else {
-      patch({ attributes: { [key]: typed ? change : { clear: true } } }, key, typed, seen);
+      saveRow(key, () => patch({ attributes: { [key]: typed ? change : { clear: true } } }, key, typed, seen));
       draw();
     }
     catchFocus(key);
@@ -397,8 +400,9 @@ function attributeEditor(a) {
   if (kind === 'one') return namePicker(key, current, a.name, { ...hooks, pick: (name, ref) => take(name, { ref }) });
   if (kind === 'id') {
     // The sender's accounts, or every one while the document names no sender.
-    const offer = (values) => values.filter((v) => !st.doc.sender || v.of === st.doc.sender.name).flatMap((v) => v.ids?.[0] ?? []);
-    return namePicker(key, current, a.name, { ...hooks, offer, pick: (name) => take(name, { id: name }) });
+    const offer = (values) => values.flatMap((v) => v.ids?.[0] ?? []);
+    const of = () => st.doc.sender?.name || '';
+    return namePicker(key, current, a.name, { ...hooks, offer, of, pick: (name) => take(name, { id: name }) });
   }
   const amount = kind === 'amount';
   const input = h('input', { class: 'field compact', value: current, maxlength: amount ? '40' : '2000', inputmode: amount && 'decimal', autocomplete: 'off', 'data-field': key, 'aria-label': a.name });
@@ -425,8 +429,9 @@ function box(input, { take, cancel, entered }) {
 }
 
 // A text field that offers existing values of one kind as you type. pick gets the name and {id}, {name},
-// or {} to clear. offer, for an ID, says which of them are suggested, and then by their IDs.
-function namePicker(kind, current, label, { pick, cancel, entered, offer }) {
+// or {} to clear. offer, for an ID, says which of them are suggested, and then by their IDs; of, the sender
+// whose values alone are asked for.
+function namePicker(kind, current, label, { pick, cancel, entered, offer, of }) {
   const mine = st;
   const listId = 'values-' + kind;
   const list = h('datalist', { id: listId });
@@ -436,7 +441,7 @@ function namePicker(kind, current, label, { pick, cancel, entered, offer }) {
   const fill = async () => {
     if (st !== mine) return;
     try {
-      const r = await mine.ctx.api.get(`/api/values/${kind}?q=${offer ? '' : encodeURIComponent(input.value.trim())}`);
+      const r = await mine.ctx.api.get(`/api/values/${kind}?q=${offer ? '' : encodeURIComponent(input.value.trim())}${of ? `&of=${encodeURIComponent(of())}` : ''}`);
       known = r.values || [];
       // The redraw may keep this field and swap the list beside it.
       clear(input.nextSibling).append(...(offer ? offer(known) : known.map((v) => v.name)).map((name) => h('option', { value: name })));

@@ -373,10 +373,25 @@ func (s *Store) seenElsewhere(ctx context.Context, p authz.Principal, a attribut
 // show is offered alone where the document prints it, else not at all, and
 // withheld reports that a known account was left out so.
 func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attributes.Set, a attributes.Attribute, choices []classify.Account, printed func(string) bool) (out []api.Candidate, withheld bool, err error) {
+	// An ID may have got its account, or another one, since the filing.
 	var known []int64
+	owners := map[string]int64{}
 	for _, c := range choices {
 		if c.Value != 0 {
 			known = append(known, c.Value)
+		}
+		for _, id := range c.IDs {
+			var owner int64
+			err := s.db.R.QueryRowContext(ctx, "SELECT value_id FROM attribute_ids WHERE attribute_id = ? AND norm = ?",
+				a.ID, idmatch.Norm(id)).Scan(&owner)
+			switch {
+			case errors.Is(err, sql.ErrNoRows):
+				continue
+			case err != nil:
+				return nil, false, err
+			}
+			owners[idmatch.Norm(id)] = owner
+			known = append(known, owner)
 		}
 	}
 	var accounts map[int64]Account
@@ -390,7 +405,7 @@ func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attr
 		had := len(out)
 		for _, id := range c.IDs {
 			o := api.Candidate{Value: id, ID: id, Printed: id}
-			x := accounts[c.Value]
+			x := accounts[cmp.Or(owners[idmatch.Norm(id)], c.Value)]
 			switch {
 			case slices.ContainsFunc(x.IDs, func(seen string) bool { return idmatch.Norm(seen) == idmatch.Norm(id) }):
 				o.Value = x.Written(id)

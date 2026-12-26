@@ -254,6 +254,35 @@ func TestTheIDADocumentAlreadyHoldsIsOfferedOnce(t *testing.T) {
 	}
 }
 
+func TestAnIDThatBecameKnownSinceFilingIsOfferedAsItsAccount(t *testing.T) {
+	s := attrStore(t)
+	run(t, s, "INSERT INTO senders (id, name) VALUES (12, 'Umbrella Bank')")
+	run(t, s, "UPDATE documents SET sender_id = 12 WHERE id = 6")
+	run(t, s, "INSERT INTO pages (document_id, page, text, source) VALUES (9, 1, '1111 2222 or AE-20417', 'ai')")
+	inReview(t, s, 9, `[{"field":"account","why":"two","accounts":[{"ids":["1111 2222"]},{"ids":["AE-20417"]}]}]`)
+	// Document 6 is out of alex's reach.
+	file(t, s, 6, typedID("AE-20417"))
+	for _, tc := range []struct {
+		p    authz.Principal
+		want []string
+	}{
+		{filer, []string{"1111 2222", "Umbrella Bank · AE-20417"}},
+		{alex, []string{"1111 2222", "AE-20417"}},
+	} {
+		review, err := s.Review(context.Background(), tc.p, 9)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, c := range review.Doubts[0].Candidates() {
+			got = append(got, c.Value)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("collections %v are offered %q, want %q", tc.p.Collections, got, tc.want)
+		}
+	}
+}
+
 func TestAnAccountsDocumentWithoutItsIDShowsNone(t *testing.T) {
 	ctx := context.Background()
 	s := attrStore(t)

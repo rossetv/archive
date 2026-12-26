@@ -175,14 +175,22 @@ func (s *Service) changes(ctx context.Context, p authz.Principal, which string, 
 // account that p does not know.
 func (s *Service) teller(ctx context.Context, p authz.Principal) func(entry) (Change, error) {
 	known := map[string]map[int64]store.Account{}
+	kinds := map[string]kindInfo{}
 	return func(e entry) (Change, error) {
 		c := e.Change
 		if c.UserID == p.UserID || seesEverything(p) && SeesTrash(p) {
 			return c, nil
 		}
-		k, err := find(ctx, s.DB.R, c.Kind)
-		if err != nil || !k.account() {
-			return c, err
+		var err error
+		k, ok := kinds[c.Kind]
+		if !ok {
+			if k, err = find(ctx, s.DB.R, c.Kind); err != nil {
+				return c, err
+			}
+			kinds[c.Kind] = k
+		}
+		if !k.account() {
+			return c, nil
 		}
 		// Somebody who does not view every collection is listed no change of
 		// another's, so is told no name by undoing one.

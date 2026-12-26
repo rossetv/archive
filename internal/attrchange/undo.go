@@ -212,7 +212,7 @@ func (s *Service) revive(ctx context.Context, tx *sql.Tx, set attributes.Set, a 
 
 func (s *Service) unmergeAll(ctx context.Context, tx *sql.Tx, set attributes.Set, from attributes.Attribute, c entry) error {
 	i := slices.IndexFunc(set, func(a attributes.Attribute) bool { return a.ID == c.into })
-	docs, err := unmerge(ctx, tx, set[i], c.Batch)
+	docs, err := unmerge(ctx, tx, from, set[i], c.Batch)
 	if err != nil {
 		return err
 	}

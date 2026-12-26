@@ -652,27 +652,9 @@ func unmark(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, batc
 	return setMark(ctx, tx, to, doc, was)
 }
 
-// mergedAway is the attribute the merge under batch copied from.
-func mergedAway(ctx context.Context, tx *sql.Tx, batch string) (attributes.Attribute, error) {
-	var key string
-	if err := tx.QueryRowContext(ctx, `SELECT a.key FROM attribute_changes c JOIN attributes a ON a.id = c.attribute_id WHERE c.batch = ?`, batch).Scan(&key); err != nil {
-		return attributes.Attribute{}, err
-	}
-	set, err := attributes.Load(ctx, tx)
-	if err != nil {
-		return attributes.Attribute{}, err
-	}
-	from, _ := set.ByKey(key)
-	return from, nil
-}
-
-// unmerge takes back what the merge under batch added to the kept attribute,
-// where it still stands.
-func unmerge(ctx context.Context, tx *sql.Tx, to attributes.Attribute, batch string) ([]int64, error) {
-	from, err := mergedAway(ctx, tx, batch)
-	if err != nil {
-		return nil, err
-	}
+// unmerge takes back what the merge of from under batch added to the kept
+// attribute, where it still stands.
+func unmerge(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, batch string) ([]int64, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT what, COALESCE(document_id, 0), COALESCE(value_id, 0), COALESCE(was, '{}') FROM attribute_moves WHERE batch = ?
 		ORDER BY CASE what WHEN 'value' THEN 0 WHEN 'detail' THEN 0 WHEN 'id' THEN 1 WHEN 'alias' THEN 1 ELSE 2 END`, batch)
 	if err != nil {

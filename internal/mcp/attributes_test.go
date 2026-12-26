@@ -317,3 +317,16 @@ func TestFiltersValuesAndAccountsReachEveryAttribute(t *testing.T) {
 		t.Errorf("Sam is told of a hidden account: %s", text)
 	}
 }
+
+func TestTurningSenderOffSaysThatAccountsLoseTheirNames(t *testing.T) {
+	f := owner(t)
+	cs, who := f.talking(t, "decline")
+	call(t, cs, "edit_attribute", m{"attribute": "Sender", "on": false})
+	f.account(t, f.AlexDoc, "1234 5678")
+	call(t, cs, "edit_attribute", m{"attribute": "Sender", "on": false})
+	const clause = "accounts named after their sender show only their ID"
+	if len(who.asked) != 2 || strings.Contains(who.asked[0], clause) {
+		t.Fatalf("asked %q", who.asked)
+	}
+	has(t, who.asked[1], clause)
+}

@@ -253,7 +253,15 @@ func (t *tools) patchWords(ctx context.Context, set attributes.Set, a attributes
 	if p.On != nil {
 		switch {
 		case !*p.On:
-			out = append(out, "turn it off, which hides what it holds until it is on again")
+			words := "turn it off, which hides what it holds until it is on again"
+			impact, err := t.Attributes.Impact(ctx, t.p, a.Key)
+			if err != nil {
+				return nil, err
+			}
+			if impact.NamesAccounts {
+				words += ", and has accounts named after their sender show only their ID"
+			}
+			out = append(out, words)
 		case undo && full(set):
 			out = append(out, "leave it off, as twelve are on already")
 		case p.Rule != nil:

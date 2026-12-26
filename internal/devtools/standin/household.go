@@ -15,6 +15,7 @@ import (
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/idmatch"
+	"github.com/rossetv/archive/internal/rulecheck"
 )
 
 // The sets the flag takes: which attributes are on once the data is made.
@@ -157,9 +158,8 @@ func schoolPapers() (out []kept) {
 func (l *library) household(ctx context.Context, set string, docs int, alex int64, opts []ai.Option) {
 	p, err := l.a.Auth.PrincipalFor(ctx, alex)
 	must(err)
-	attrs := &attrchange.Service{DB: l.a.DB, Client: func(context.Context) (*ai.Client, string, error) {
-		return ai.New(ai.OpenAI, l.creds.AIKey, opts...), "gpt-5-mini", nil
-	}}
+	attrs := &attrchange.Service{DB: l.a.DB}
+	checker := ai.New(ai.OpenAI, l.creds.AIKey, opts...)
 	_, err = l.a.DB.W.ExecContext(ctx, `UPDATE collections SET name = 'Sam’s school' WHERE id = ?`, l.cols[schoolSlot])
 	must(err)
 
@@ -170,6 +170,9 @@ func (l *library) household(ctx context.Context, set string, docs int, alex int6
 		{Name: "Club", Kind: attributes.One, Rule: "The club a letter or a fee comes from"},
 	} {
 		a, err := attrs.Add(ctx, p, n)
+		must(err)
+		// As the page does when it adds one, so that a verdict is held.
+		_, err = rulecheck.CheckAttribute(ctx, l.a.DB, checker, "gpt-5-mini", rulecheck.Draft{Name: a.Name, Kind: a.Kind, Rule: a.Rule})
 		must(err)
 		everywhere, in := false, []int64{l.cols[schoolSlot]}
 		_, err = attrs.Edit(ctx, p, a.Key, attrchange.Patch{Everywhere: &everywhere, Collections: &in})

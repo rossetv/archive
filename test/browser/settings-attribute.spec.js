@@ -169,7 +169,8 @@ test.describe('changing', () => {
     const sent = page.waitForRequest((r) => r.method() === 'PATCH');
     await unsaved(page).getByRole('button', { name: 'Save' }).click();
     expect((await sent).postDataJSON()).toEqual({ rule: 'The sports team or school club the document is about. Leave it empty for anything else.' });
-    await expect(page.getByText('This rule looks good')).toBeVisible();
+    // Exact: a screen reader is told of it too, as "Your rule: …".
+    await expect(page.getByText('This rule looks good', { exact: true })).toBeVisible();
     expect((await byName(page, 'Team')).key).toBe(key);
   });
 

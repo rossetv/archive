@@ -307,3 +307,14 @@ func TestAnAttachmentOverTheFileLimitIsListedAndTheRestIsFiled(t *testing.T) {
 		t.Fatal("the other attachment was not filed")
 	}
 }
+
+func TestMailForAnotherAddressIsNotCountedAsReadToday(t *testing.T) {
+	e := newEnv(t)
+	// A substring match for the server's search, but not the accepted address.
+	e.deliver(msg("alex@example.org", "x"+acceptAddr, "c1@example.org", goodAuth, pdfAtt("a.pdf", "a")))
+	e.deliver(msg("alex@example.org", acceptAddr, "c2@example.org", goodAuth, pdfAtt("b.pdf", "b")))
+	e.poll()
+	if st, err := e.svc.Status(context.Background()); err != nil || st.MessagesToday != 1 {
+		t.Fatalf("read today = %d, %v", st.MessagesToday, err)
+	}
+}

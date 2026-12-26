@@ -223,7 +223,8 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 		st.Message = retryingMessage(st.Failing)
 	}
 	day := s.Now().UTC().Truncate(24 * time.Hour).Unix()
-	if err = s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM mail_seen WHERE at >= ?`, day).Scan(&st.MessagesToday); err != nil {
+	// Mail for another address is left alone, so it was not read.
+	if err = s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM mail_seen WHERE at >= ? AND outcome NOT LIKE 'skipped: not addressed%'`, day).Scan(&st.MessagesToday); err != nil {
 		return st, err
 	}
 	if st.RecentSkipped, err = s.RecentSkipped(ctx); err != nil {

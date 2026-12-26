@@ -1,6 +1,6 @@
 # Testing in a browser
 
-`test/browser` drives the pages in Chromium and WebKit, at laptop and phone size. It runs against a **stand-in**: a real Archive with made-up documents and people, and a fake AI, mailbox and Cloudflare Access. Nothing leaves your machine.
+`test/browser` drives the pages in Chromium and WebKit, at laptop and phone size. It runs against a **stand-in**: a real Archive with made-up documents and people, and a fake AI, mailbox, Amazon S3, sending server and Cloudflare Access. Nothing leaves your machine.
 
 ```bash
 make browser                                   # everything; needs Node
@@ -26,7 +26,14 @@ curl -d '{"mode":"doubt"}' "$CONTROL/ai"        # ok, slow, doubt, error400, err
 curl -d '{"mode":"down"}' "$CONTROL/mailserver" # ok, down, badpassword
 curl -d '{"kind":"invite"}' "$CONTROL/link"     # invite, recovery, passkey, setup
 curl -d '{}' "$CONTROL/retry"                   # run waiting retries now
+curl -d '{"files":["text-pdf","locked"]}' "$CONTROL/mail" # text-pdf, scan, photo, big, locked, word
+curl -d '{"again":true}' "$CONTROL/mail"        # the last attachments again, in a new message
+curl -d '{"mode":"denied"}' "$CONTROL/amazon"   # ok, badkey, badsecret, denied, nobucket, region, down, nodelete, page2
+curl -d '{"mode":"badlogin"}' "$CONTROL/smtp"   # ok, badlogin, badsender, badrecipient, notverified, down
+curl "$CONTROL/sent"                            # the confirmation emails sent
 ```
+
+It starts with the mailbox saved and confirmation emails off. To try the Amazon inbox or the emails, type the `ses` or `smtp` values of `standin.json` in Settings. Once the Amazon inbox is saved, `/mail` puts the message in its bucket.
 
 `bin/standin -h` lists its flags. With `-mode access` there is no sign-in page: send a person's `access_jwt` from `standin.json` as the header `Cf-Access-Jwt-Assertion`.
 

@@ -1,7 +1,7 @@
 //go:build dev
 
-// Command standin runs one Archive full of made-up documents, with a fake AI, a
-// fake mailbox and a fake Cloudflare Access, for browser tests and for trying
+// Command standin runs one Archive full of made-up documents, with a fake AI,
+// mailbox, Amazon S3, sending server and Cloudflare Access, for browser tests and for trying
 // changes by hand. It reaches nothing outside this machine. Never ship it.
 //
 //	go build -tags dev,nodynamic,wasm2go -o standin ./internal/devtools/standin
@@ -223,6 +223,8 @@ func run(o options) {
 		info["page_samples"] = lib.pageSampleIDs(ctx)
 	}
 	info["mail"] = map[string]any{"server": "127.0.0.1", "port": ms.port, "security": "none", "login": mailLogin, "password": creds.Mail, "accept_for": mailTo}
+	info["ses"] = map[string]any{"region": sesRegion, "bucket": sesBucket, "folder": "inbox/", "access_key_id": sesKeyID, "secret_key": sesSecret, "accept_for": sesTo}
+	info["smtp"] = map[string]any{"server": smtpHost, "port": 465, "security": "tls", "login": smtpFrom, "password": smtpPass, "from": smtpFrom}
 	info["control"] = ctl.serve(o.ctl)
 	if o.empty {
 		tok, created, err := a.Auth.EnsureSetupLink(ctx)

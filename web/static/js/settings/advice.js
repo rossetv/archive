@@ -394,7 +394,8 @@ export function advice(of) {
         if (entries.has(text)) continue;
         const saved = fresh.get(text);
         const wanted = Boolean(saved);
-        const check = ready && (a.due || (wanted && !saved.sent && (a.failed || !a.verdict)));
+        // One still under way from before is joined, at no further cost.
+        const check = ready && (a.due || flights.has(keyOf(text)) || (wanted && !saved.sent && (a.failed || !a.verdict)));
         const e = { a, wanted, solo: saved?.solo, good: wanted && !check && a.verdict === 'works' };
         entries.set(text, e);
         if (!check) {

@@ -195,6 +195,23 @@ test.describe('changing', () => {
     expect((await byName(page, 'Team')).key).toBe(key);
   });
 
+  test('a check still running is shown again when the page is come back to', async ({ page }) => {
+    let checks = 0;
+    // Held for good.
+    await page.route('**/api/attributes/check', () => { checks += 1; });
+    await open(page, 'Team');
+    await page.locator('.rule-say').click();
+    await page.getByRole('textbox', { name: 'Rule' }).fill('The sports team the document is about.');
+    await unsaved(page).getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('.adv-line')).toHaveText('Checking this rule…');
+    const at = page.url();
+    await page.goto('/#/settings/attributes');
+    await expect(page.getByRole('heading', { level: 1, name: 'Attributes' })).toBeVisible();
+    await page.goto(at);
+    await expect(page.locator('.adv-line')).toHaveText('Checking this rule…');
+    expect(checks).toBe(1);
+  });
+
   test('a rule someone else changed meanwhile is not written over, and what was typed stays', async ({ page, standin, expectError }) => {
     const key = await open(page, 'Team');
     await page.locator('.rule-say').click();

@@ -115,6 +115,10 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("ARCHIVE_HANDOVER: %w", err)
 	}
+	set, err := doorsFromEnv()
+	if err != nil {
+		return err
+	}
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(memoryLimit(cgroupMemoryLimit()))
 	}
@@ -127,7 +131,7 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 	for _, missing := range sandbox.Status() {
 		slog.Warn(missing)
 	}
-	cfg := app.Config{Data: c.data, KeyFile: c.key, Addr: c.addr, Handover: targets}
+	cfg := app.Config{Data: c.data, KeyFile: c.key, Addr: c.addr, Handover: targets, AppsDoor: set.apps != "", UploadURL: set.url}
 	a, err := app.New(ctx, cfg)
 	if err != nil {
 		return err
@@ -150,13 +154,22 @@ func serve(ctx context.Context, c config, stdout io.Writer) error {
 		_ = a.Close()
 		return err
 	}
+	open, err := set.listen(a.PublicDoor, a.AppsDoor)
+	if err != nil {
+		_ = ln.Close()
+		_ = a.Close()
+		return err
+	}
 	jobsCtx, stopJobs := context.WithCancel(context.WithoutCancel(ctx))
 	jobsDone := make(chan error, 1)
 	go func() { jobsDone <- a.Run(jobsCtx) }()
 
 	fmt.Fprintln(stdout, "archive: listening on", ln.Addr())
+	for _, l := range open {
+		fmt.Fprintln(stdout, "archive: taking uploads on", l.Addr())
+	}
 	h := healthz(a.Handler, a.DB.R, filepath.Join(c.data, "archive.db"), time.Now)
-	serr := serveUntilDone(ctx, ln, h, limits.DropReadDeadline, a.StopUploads)
+	serr := serveAll(ctx, append(open, listener{ln, h}), limits.DropReadDeadline, a.StopUploads)
 	// Requests have drained; now let running jobs finish and go back to the queue.
 	stopJobs()
 	return errors.Join(serr, <-jobsDone, a.Close())

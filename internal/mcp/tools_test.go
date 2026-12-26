@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -554,5 +555,81 @@ func TestUploadLinkSaysHowManyUnusedLinksArePossible(t *testing.T) {
 	text, isErr := call(t, cs, "create_upload_link", m{"filename": "a.pdf"})
 	if !isErr || !strings.Contains(text, strconv.Itoa(limits.MaxLiveUploadLinks)+" unused") || !strings.Contains(text, "15 minutes") {
 		t.Errorf("isErr %v, answer %q", isErr, text)
+	}
+}
+
+func TestUploadLinkForOneFileGivesTheFinishedCommand(t *testing.T) {
+	f := newFixture(t)
+	f.Deps.Uploads.PublicLinkBase = "https://drop.example.test/archive"
+	sum := strings.Repeat("ab", 32)
+	before := time.Now()
+	out := ok[uploadOut](t, f.session(t, f.Sam), "create_upload_link", m{"filename": "scan.pdf", "size_bytes": 12, "sha256": strings.ToUpper(sum)})
+	token, found := strings.CutPrefix(out.URL, "https://drop.example.test/archive#")
+	if !found || len(token) != 43 {
+		t.Fatalf("link %q", out.URL)
+	}
+	for _, want := range []string{
+		`-H 'X-Upload-Token: ` + token + `' --data-binary @FILE 'https://drop.example.test/archive'.`,
+		"add drop.example.test under",
+		"exactly the file it was made for",
+	} {
+		if !strings.Contains(out.Instructions, want) {
+			t.Errorf("the instructions lack %q: %s", want, out.Instructions)
+		}
+	}
+	var size int64
+	var kept string
+	if err := f.DB.R.QueryRow(`SELECT size_bytes, sha256 FROM upload_links`).Scan(&size, &kept); err != nil || size != 12 || kept != sum {
+		t.Errorf("kept %d %q (%v)", size, kept, err)
+	}
+	if at, err := time.Parse(time.RFC3339, out.ExpiresAt); err != nil || at.Before(before.Add(5*time.Minute-time.Second)) || at.After(time.Now().Add(5*time.Minute)) {
+		t.Errorf("expires %s", out.ExpiresAt)
+	}
+	entries, _, err := seclog.New(f.DB).List(context.Background(), 0, 10)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("entries %+v %v", entries, err)
+	}
+	d := entries[0].Detail
+	if d["kind"] != "public" || d["outcome"] != "made" || d["bytes"] != float64(12) || len(fmt.Sprint(d["link"])) != 12 {
+		t.Errorf("logged %v", d)
+	}
+}
+
+func TestUploadLinkForAnotherAppSaysSo(t *testing.T) {
+	f := newFixture(t)
+	f.Deps.Uploads.PublicLinkBase = "https://drop.example.test/archive"
+	for _, switched := range []bool{false, true} {
+		f.Deps.Uploads.AppsDoorSet = switched
+		out := ok[uploadOut](t, f.session(t, f.Sam), "create_upload_link", m{"filename": "scan.pdf"})
+		if !strings.HasPrefix(out.URL, "https://archive.example.com/drop#") ||
+			!strings.Contains(out.Instructions, "link for another app") || !strings.Contains(out.Instructions, "call create_upload_link again with filename, size_bytes") {
+			t.Errorf("switched %v: %s %s", switched, out.URL, out.Instructions)
+		}
+		// A command is given only while /drop still takes such a link.
+		if got := strings.Contains(out.Instructions, "curl "); got == switched {
+			t.Errorf("switched %v, command given %v: %s", switched, got, out.Instructions)
+		}
+	}
+}
+
+func TestUploadLinkRefusesHalfAFingerprint(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	sum := strings.Repeat("a", 64)
+	for says, args := range map[string]m{
+		"together, or neither": {"filename": "a.pdf", "size_bytes": 3},
+		"or neither":           {"filename": "a.pdf", "sha256": sum},
+		"64 hex digits":        {"filename": "a.pdf", "size_bytes": 3, "sha256": "abc"},
+		"give size_bytes":      {"filename": "a.pdf", "size_bytes": -1, "sha256": sum},
+		"too large":            {"filename": "a.pdf", "size_bytes": limits.MaxUploadBytes + 1, "sha256": sum},
+		"give filename":        {"size_bytes": 3, "sha256": sum},
+	} {
+		if text, isErr := call(t, cs, "create_upload_link", args); !isErr || !strings.Contains(text, says) {
+			t.Errorf("%v: %v %s", args, isErr, text)
+		}
+	}
+	var n int
+	if err := f.DB.R.QueryRow(`SELECT count(*) FROM upload_links`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d links made (%v)", n, err)
 	}
 }

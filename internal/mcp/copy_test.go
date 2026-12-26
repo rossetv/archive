@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"image/jpeg"
 	"io"
@@ -117,6 +118,10 @@ func TestCopySendsTheOriginalAndLogsItWithoutTheCodeOrName(t *testing.T) {
 	}
 	if len(d.bodies) != 1 || string(d.bodies[0]) != "sam's file" || d.names[0] != "bill.pdf" {
 		t.Fatalf("sent %q as %q", d.bodies, d.names)
+	}
+	// The hash of an original is the document's own, which the fixture writes by hand.
+	if !strings.Contains(text, `"sha256":"`+strings.Repeat("b", 64)+`"`) {
+		t.Errorf("no hash of the file sent: %s", text)
 	}
 	log := f.copyLog(t)
 	if !strings.Contains(log, `"app":"budget.example.com"`) || !strings.Contains(log, `"result":"taken"`) || strings.Contains(log, dropCode) || strings.Contains(log, "bill.pdf") {
@@ -247,10 +252,16 @@ func TestAHEICIsSentAsAJPEGOnlyToAnAppThatWantsOne(t *testing.T) {
 	blob(t, f, "c", heic)
 	f.exec(t, `UPDATE documents SET sha256 = ?, mime = 'image/heic', filename = 'IMG 1.HEIC' WHERE id = ?`, strings.Repeat("c", 64), f.SamDoc)
 	cs := f.session(t, f.Sam)
+	var answers []string
 	for _, link := range []string{budgetLink, mailLink} {
-		if text, isErr := call(t, cs, "copy_document_to_app", copyArgs(f.SamDoc, link)); isErr {
+		text, isErr := call(t, cs, "copy_document_to_app", copyArgs(f.SamDoc, link))
+		if isErr {
 			t.Fatal(text)
 		}
+		answers = append(answers, text)
+	}
+	if sent := fmt.Sprintf(`"sha256":"%x"`, sha256.Sum256(d.bodies[0])); !strings.Contains(answers[0], sent) {
+		t.Errorf("the JPEG's answer has no %s: %s", sent, answers[0])
 	}
 	img, err := jpeg.Decode(bytes.NewReader(d.bodies[0]))
 	if err != nil || img.Bounds().Dx() != 32 || d.names[0] != "IMG%201.jpg" {

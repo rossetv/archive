@@ -81,6 +81,8 @@
 .lib .entry .meta > .own:not(.sep) { flex: none; max-width: min(100%, 24ch); font-variant-numeric: tabular-nums; }
 .lib .cards .entry .meta > .own:not(.sep) { max-width: none; }
 .lib .cards .entry .own-line { margin-top: 0; }
+/* Before a date, its attribute's name: cut short before the date is. */
+.lib .entry .meta .own-name { display: inline-block; max-width: 10ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 
 /* A row or tile out of sight is neither laid out nor painted. Until it has been seen a row stands at the height
    of its thumbnail, which is what nearly every row has. Nothing of it may reach past its box, which clips. */

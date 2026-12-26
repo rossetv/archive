@@ -233,3 +233,13 @@ test('a chip goes when its attribute is turned off elsewhere', async ({ page, st
   await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(0);
   await expect(page).not.toHaveURL(/sender|amount/);
 });
+
+test('a date shown on rows says which date it is, on a row that still fits', async ({ page, standin }) => {
+  await change(page, standin, 'PATCH', '/api/attributes/due', { on_rows: true });
+  const doc = (await get(page, '/api/documents?limit=60')).documents.find((d) => d.own?.date && d.status === 'ready');
+  await open(page);
+  const row = page.locator(`#results .entry[data-id="${doc.id}"]`);
+  await expect(row.locator('.meta > .own:not(.sep)')).toHaveText(/^Due \d{1,2} \w{3} \d{4}$/);
+  await expect(row).toHaveAccessibleDescription(/Due \d/);
+  expect(await row.locator('.text > .meta').evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true);
+});

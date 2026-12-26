@@ -3,7 +3,7 @@ import { h, svg, mark } from '../dom.js';
 import { fold, reasonText, showFirstPage } from '../common.js';
 import { valueText } from '../attributes.js';
 import { icon } from '../icons.js';
-import { WIDE, stepLabel, MONTHS, PAPER, fmtN, fmtDate, viaText, title, S, T, M, effectiveSort, selectionOn } from './state.js';
+import { WIDE, stepLabel, MONTHS, PAPER, fmtN, fmtDate, viaText, title, S, T, M, effectiveSort, selectionOn, attr } from './state.js';
 import { drawMain } from './main-view.js';
 import { drawPreview, markShown } from './preview.js';
 import { pick } from './select.js';
@@ -121,8 +121,11 @@ export function entry(d, tile = false, inMonth = false) {
     M.ctx.me().collections.length > 1 && d.collection.name !== 'Household' && named(d.collection.name, 'coll'),
   ].filter(Boolean);
   // The one attribute marked to show here. An account shows its ID alone: the sender is beside it.
-  const ownText = !busy && d.own ? (d.own.account ? d.own.account.id : valueText(d.own)) : '';
-  const own = ownText ? [named(ownText, 'own')] : [];
+  const ownValue = !busy && d.own ? (d.own.account ? d.own.account.id : valueText(d.own)) : '';
+  // A date alone does not say which one it is.
+  const ownName = ownValue && d.own.date ? attr(d.own.key)?.name : '';
+  const ownText = ownName ? `${ownName} ${ownValue}` : ownValue;
+  const own = ownText ? [h('span', { class: 'own' }, ownName && h('bdi', { class: 'own-name' }, ownName), ownName && ' ', h('bdi', null, ownValue))] : [];
   const ready = !busy && d.status !== 'needs';
   const date = () => (d.date ? (inMonth ? fmtDate(d.date).slice(0, -5) : fmtDate(d.date)) : 'No date');
   let side;

@@ -435,9 +435,14 @@ func (s *Service) updateHealth(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	problem, _, err := s.Problem(ctx)
+	problem, at, err := s.Problem(ctx)
 	if err != nil {
 		return
+	}
+	// Once every waiting email is given up nothing is tried again, and the
+	// problem stays: the date tells an old one from a fault of today.
+	if problem != "" {
+		problem += " Last failed on " + at.Format("2 January 2006") + "."
 	}
 	if public == "" {
 		problem = noPublicAddress

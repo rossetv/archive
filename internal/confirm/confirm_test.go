@@ -370,6 +370,22 @@ func TestProblemStaysOverARestartUntilAnEmailGetsThrough(t *testing.T) {
 	}
 }
 
+func TestTheHealthReportSaysWhenSendingFailed(t *testing.T) {
+	e := newEnv(t, "tls")
+	e.mode(fakes.SMTPBadLogin)
+	e.row("m1")
+	e.sql(`UPDATE confirmations SET attempts = ?`, len(delays))
+	e.pass()
+	e.now = e.now.AddDate(0, 0, 3)
+	e.pass()
+	for _, s := range e.svc.Health.Snapshot() {
+		if s.Part == health.Confirmations && strings.Contains(s.Detail, sayLogin) && strings.Contains(s.Detail, "1 March 2026") {
+			return
+		}
+	}
+	t.Fatalf("health %+v", e.svc.Health.Snapshot())
+}
+
 func TestHealthWithoutAPublicAddressAndWhileOff(t *testing.T) {
 	e := newEnv(t, "tls")
 	e.put(settings.KeyPublicURL, "")

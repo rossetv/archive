@@ -18,6 +18,11 @@ import (
 	"github.com/rossetv/archive/internal/money"
 )
 
+// ReasonOtherSender asks which account a document is on where the one it prints
+// has other senders. It tells of that account, so it is not stored as the
+// document's reason.
+const ReasonOtherSender = "This account usually comes from someone else."
+
 // blockedByAI is ai_blocked for a document whose AI call could not be made or
 // was refused.
 const blockedByAI = 1
@@ -261,6 +266,15 @@ func (s *Store) reviewed(ctx context.Context, p authz.Principal, set attributes.
 			if now.offered, now.withheld, err = s.offeredAccounts(ctx, p, set, a, d.Accounts, printed); err != nil {
 				return nil, err
 			}
+			if d.Why == ReasonOtherSender {
+				seen, err := s.seenElsewhere(ctx, p, a, d.Accounts, r.ID)
+				if err != nil {
+					return nil, err
+				}
+				if !seen {
+					doubts[i].Why = ""
+				}
+			}
 			if !printed(d.Value) {
 				doubts[i].Value = ""
 			}
@@ -272,6 +286,26 @@ func (s *Store) reviewed(ctx context.Context, p authz.Principal, set attributes.
 		out[d.Field] = now
 	}
 	return out, nil
+}
+
+// seenElsewhere reports whether p sees each known account among choices on a
+// document other than doc.
+func (s *Store) seenElsewhere(ctx context.Context, p authz.Principal, a attributes.Attribute, choices []classify.Account, doc int64) (bool, error) {
+	vis, args := authz.Visible(p, "d", authz.Live)
+	for _, c := range choices {
+		if c.Value == 0 {
+			continue
+		}
+		var seen bool
+		//nolint:gosec // vis is a condition with placeholders
+		err := s.db.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM document_values v JOIN documents d ON d.id = v.document_id
+			WHERE v.attribute_id = ? AND v.value_id = ? AND d.id <> ? AND d.awaiting_rules = 0 AND `+vis+`)`,
+			append([]any{a.ID, c.Value, doc}, args...)...).Scan(&seen)
+		if err != nil || !seen {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // offeredAccounts are the answers to a doubt about an account: a known one by its

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/idmatch"
@@ -728,5 +729,38 @@ func TestARefusalOfOneDocumentLeavesTheFormInUse(t *testing.T) {
 	next := e.file(t, "An ordinary one")
 	if got := e.held(t, next, "about"); got != "Car" || e.asked() != calls+1 || e.fault() != "" {
 		t.Errorf("about %q after %d calls, health %q", got, e.asked()-calls, e.fault())
+	}
+}
+
+func TestAnAccountKeptFromTheReaderIsNotToldOfByWhyTheyAreAsked(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.fake.set("account", idAnswer("1234 5678"))
+	e.file(t, "Account 1234 5678")
+	e.fake.set("sender", "Umbrella Bank")
+	id := e.file(t, "Umbrella Bank quoting 1234 5678")
+	e.exec(t, `INSERT INTO collections (name) VALUES ('School')`)
+	e.exec(t, `UPDATE documents SET collection_id = (SELECT id FROM collections WHERE name = 'School') WHERE id = ?`, id)
+	var school int64
+	if err := e.db.R.QueryRow(`SELECT collection_id FROM documents WHERE id = ?`, id).Scan(&school); err != nil {
+		t.Fatal(err)
+	}
+	const neutral = "Check which account this is."
+	if got := e.str(t, `SELECT reason FROM documents WHERE id = ?`, id); got != neutral {
+		t.Errorf("stored reason = %q", got)
+	}
+	sam := authz.Principal{UserID: e.alex.UserID + 1, Collections: []int64{school}, Perms: authz.View}
+	for name, tc := range map[string]struct {
+		reader authz.Principal
+		why    string
+	}{"sees only School": {sam, ""}, "sees everything": {e.alex, whySender}} {
+		r, err := store.New(e.db).Review(context.Background(), tc.reader, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Reason != neutral || len(r.Doubts) != 1 || r.Doubts[0].Why != tc.why {
+			t.Errorf("%s: reason %q, doubts %+v, want why %q", name, r.Reason, r.Doubts, tc.why)
+		}
 	}
 }

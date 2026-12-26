@@ -17,6 +17,7 @@ import (
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/idmatch"
+	"github.com/rossetv/archive/internal/store"
 )
 
 // Why a person is asked which account a document is on.
@@ -26,15 +27,19 @@ const (
 	whyNear    = "It is one character off one you have."
 	whyMisread = "The ID may have been misread." // whyNear without telling of the known account
 	whyDigits  = "Its check digits do not add up."
-	whySender  = "This account usually comes from someone else."
+	whySender  = store.ReasonOtherSender
+	whyCheck   = "Check which account this is." // whySender without telling of the known account
 )
 
 // StoredReason is the reason to keep on a document for a doubt's line. All who
-// see the document read it, and not all of them may see the account a near ID
-// is one character off.
+// see the document read it, and not all of them may see the known account that
+// some lines tell of.
 func StoredReason(why string) string {
-	if why == whyNear {
+	switch why {
+	case whyNear:
 		return whyMisread
+	case whySender:
+		return whyCheck
 	}
 	return why
 }

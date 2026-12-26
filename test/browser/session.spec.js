@@ -372,11 +372,14 @@ test('signing in with a password goes where sign-in was asked from', async ({ pa
   await expect(page).toHaveURL(/#\/trash$/);
 });
 
+// Only the open rule is a field, whatever its number.
+const openRule = (page) => page.getByRole('textbox', { name: /^Rule \d+$/ });
+
 // A settings page with something typed and not saved.
 async function unsavedRule(page) {
   await page.goto('/#/settings/rules');
   await page.getByRole('button', { name: 'Add rule' }).click();
-  await page.getByRole('textbox', { name: 'Rule 9' }).fill('Not saved yet');
+  await openRule(page).fill('Not saved yet');
 }
 
 const leaveQuestion = (page) => page.getByRole('dialog', { name: 'Leave without saving?' });
@@ -392,7 +395,7 @@ test('signing out with unsaved settings asks first, and staying keeps the sessio
   await signOutFromMenu(page);
   await leaveQuestion(page).getByRole('button', { name: 'Keep editing' }).click();
   await expect(leaveQuestion(page)).toHaveCount(0);
-  await expect(page.getByRole('textbox', { name: 'Rule 9' })).toHaveValue('Not saved yet');
+  await expect(openRule(page)).toHaveValue('Not saved yet');
   expect(sent).toEqual([]);
   await signOutFromMenu(page);
   await leaveQuestion(page).getByRole('button', { name: 'Leave' }).click();
@@ -425,7 +428,7 @@ test('someone else signing in over unsaved settings never sees them, and is not 
   await ask(page, '/api/trash');
   await signIn(reauth(page), standin, 'sam');
   await expect(account(page)).toHaveAccessibleName(/Sam/);
-  await expect(page.getByRole('textbox', { name: 'Rule 9' })).toHaveCount(0);
+  await expect(openRule(page)).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
   expect(native).toEqual([]);
 });

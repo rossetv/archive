@@ -2,7 +2,7 @@
 import { parse, replace } from '../router.js';
 import { clear } from '../dom.js';
 import { drawAll } from '../library.js';
-import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters, selectionOn, ownFilters, isRange, valuesOf, setRange, readAmount, pruneFilters, anyBackwards, isBackwards } from './state.js';
+import { PAGE, SORTS, FACETS, S, T, M, plain, resetFilters, selectionOn, ownFilters, isRange, valuesOf, setRange, addressAmount, pruneFilters, anyBackwards, isBackwards } from './state.js';
 import { filterParams } from './filters.js';
 import { patchRow } from './list.js';
 import { cardRows } from './arrivals.js';
@@ -37,7 +37,7 @@ function readAddress(text) {
   for (const a of own.filter(isRange)) {
     for (const end of ['from', 'to']) {
       const name = `${a.key}.${end}`;
-      const v = a.kind === 'date' ? day(name) : readAmount(p.get(name) || '');
+      const v = a.kind === 'date' ? day(name) : addressAmount(p.get(name) || '');
       if (v) setRange(a.key, end, v);
     }
   }

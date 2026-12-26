@@ -51,7 +51,7 @@ for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => 
 
 // A From and a To box. The inputs live as long as the filters do: taking one out of the page would drop what is
 // being typed. read and write take 'from' or 'to'; key names the attribute, and is left out for the document's date.
-function fromTo({ read, write, names, amount, key }) {
+function fromTo({ read, write, names, amount, key, currency }) {
   const inputs = [['from', 'From'], ['to', 'To']].map(([end, label], i) => {
     // Every digit of a typed year is a whole date to the browser, so typing waits for Enter or leaving.
     let typing = false;
@@ -69,7 +69,9 @@ function fromTo({ read, write, names, amount, key }) {
       if (!T.lib) return;
       let v;
       if (amount) {
-        v = input.value.trim() && readAmount(input.value);
+        // What is in force is a figure already read: read again, "12.345" could turn into thousands.
+        if (input.value === read(end)) return say('');
+        v = input.value.trim() && readAmount(input.value, currency());
         if (v === null) return say('There is no such amount.');
         if (v !== input.value) input.value = v;
       } else {
@@ -272,6 +274,7 @@ function facetGroups(root, inSheet) {
     const boxes = fromTo({
       read: (end) => S.r[k]?.[end] || '', write: (end, v) => setRange(k, end, v),
       names: [`${a.name} from`, `${a.name} to`], amount: a.kind === 'amount', key: k,
+      currency: () => ownFacet(k)?.currency || currencies.get(k),
     });
     const wrong = backwardsHint(boxes.el);
     const { el, fill } = folded(a, boxes.el, () => Boolean(S.r[k]));

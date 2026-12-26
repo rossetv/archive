@@ -293,3 +293,15 @@ func TestARangeIsOfferedWhenADocumentHasAValue(t *testing.T) {
 		t.Errorf("amount without a currency: %v %q", found, currency)
 	}
 }
+
+// The page sends what it read as a plain figure, whose dot is the decimal mark
+// whatever the currency; what somebody typed with separators is still read.
+func TestAPlainAmountIsReadAsWritten(t *testing.T) {
+	_, set := seedAttributes(t)
+	for figure, want := range map[string]int64{"12.345": 12345, "-1.234": -1234, "12345": 12345000, "1,234": 1234000, "1.234,50": 1234500} {
+		f := parseWith(t, set, url.Values{"amount.from": {figure}}.Encode())
+		if got := *f.Attributes[0].Min; got != want {
+			t.Errorf("%s: %d, want %d", figure, got, want)
+		}
+	}
+}

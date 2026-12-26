@@ -99,10 +99,12 @@ const GROUPED = {
 // A round amount's dash in place of its decimals, as in "120.-".
 const DASHED = /[.,][-–—]$/;
 const openMinus = (s) => !DASHED.test(s) && /[-−]$/.test(s);
-const CUTS = [/^(?:[£€$¥]|[a-z]{3})(.*)$/i, /^(.*?)(?:[£€$¥]|[a-z]{3})$/i];
+const CUTS = [/^(?<money>[£€$¥]|[a-z]{3})(?<rest>.*)$/i, /^(?<rest>.*?)(?<money>[£€$¥]|[a-z]{3})$/i];
+// Currencies with three decimals, where "1,234" may well not be a thousand.
+const THREE_DECIMALS = ['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND', 'YDD'];
 
-// The digits and the decimals of a number with its separators, or null.
-function separated(s) {
+// The digits and the decimals of a number with its separators, or null. three: its currency has three decimals.
+function separated(s, three) {
   let number = s;
   let decimals = '';
   let groups = ['whole', ' ', "'", ',', '.'];
@@ -118,7 +120,10 @@ function separated(s) {
     // Money has two decimals, so three digits after the only mark are thousands.
     const thousands = tail.length === 3 && !head.includes(' ') && (GROUPED[','].test(s) || GROUPED['.'].test(s));
     if (s.includes(',') && s.includes('.')) [number, decimals, groups] = [head, tail, [other]];
-    else if (s.split(mark).length === 2 && !thousands) [number, decimals, groups] = [head, tail, ['whole', ' ', "'"]];
+    else if (thousands && three && s.split(mark).length === 2) {
+      if (mark === ',') return null;
+      [number, decimals] = [head, tail];
+    } else if (s.split(mark).length === 2 && !thousands) [number, decimals, groups] = [head, tail, ['whole', ' ', "'"]];
     if (number !== s && !/^\d{1,3}$/.test(decimals)) return null;
   }
   const digits = number.replace(/[ ',.]/g, '');
@@ -126,7 +131,9 @@ function separated(s) {
 }
 
 // An amount as typed, as the plain figure the address carries; null where it cannot be read.
-export function readAmount(text) {
+// currency: the household's, for a figure that names none.
+export function readAmount(text, currency = '') {
+  let named = '';
   let s = text.replace(/[\u00a0\u202f\u2009]/g, ' ').replace(/\u2019/g, "'").trim();
   let negative = '';
   let closingMinus = false;
@@ -137,13 +144,18 @@ export function readAmount(text) {
       cut = /^(.*).$/.exec(s);
       closingMinus = true;
     }
-    if (cut) negative = '-';
+    if (cut) {
+      negative = '-';
+      s = cut[1];
+      continue;
+    }
     // A sign or code right after a minus stays on: "50-€" is more likely a round 50 than a credit.
-    else cut = CUTS[0].exec(s) || [CUTS[1].exec(s)].find((m) => m && !openMinus(m[1].trim()));
+    cut = CUTS[0].exec(s) || [CUTS[1].exec(s)].find((m) => m && !openMinus(m.groups.rest.trim()));
     if (!cut) break;
-    s = cut[1];
+    named = cut.groups.money.toUpperCase();
+    s = cut.groups.rest;
   }
-  const read = separated(s);
+  const read = separated(s, THREE_DECIMALS.includes(named || currency));
   // "50-" may be a flat 50 whose sign somebody took off.
   if (!read || (closingMinus && !read.decimals)) return null;
   return negative + read.digits + (read.decimals && `.${read.decimals}`);
@@ -165,6 +177,9 @@ export const plural = (word) => (/s$|^people$/i.test(word) ? word : `${word}s`);
 export const some = (word) => (plural(word) === word ? word : `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`);
 // One of its values: what the two that are named for many call one of theirs.
 export const oneOf = (a) => (a.builtin === 'person' && a.name === 'People' ? 'person' : a.builtin === 'tag' && a.name === 'Tags' ? 'tag' : lower(a.name));
+
+// The address carries the plain figure already read, whose dot is the decimal mark.
+export const addressAmount = (text) => (/^-?\d{1,12}(\.\d{1,3})?$/.test(text) ? text : readAmount(text));
 
 // An entry gone back to has a state; one a link has just made has none yet.
 addEventListener('popstate', () => { M.back = history.state !== null; });

@@ -183,3 +183,27 @@ test('a typed amount is read as the document’s own box reads it', async ({ pag
   }, Object.keys(AMOUNTS));
   expect(read).toEqual(AMOUNTS);
 });
+
+test('a household whose money has three decimals types them', async ({ page, isMobile }) => {
+  await page.route('**/api/facets**', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const a of json.attributes || []) if (a.key === 'amount') a.currency = 'KWD';
+    await route.fulfill({ response, json });
+  });
+  await open(page);
+  let panel = await filters(page);
+  const amount = group(panel, 'amount');
+  await amount.getByRole('button', { name: 'Amount' }).click();
+  const from = amount.getByRole('textbox', { name: 'Amount from' });
+  await from.fill('12.345');
+  await from.press('Enter');
+  await expect(from).toHaveValue('12.345');
+  await closeFilters(page);
+  await expect(page).toHaveURL(/amount\.from=12\.345/);
+  await page.reload();
+  await expect(chip(page, 'Amount from KWD 12.345')).toBeVisible();
+  if (!isMobile) return;
+  panel = await filters(page);
+  await expect(group(panel, 'amount').getByRole('textbox', { name: 'Amount from' })).toHaveValue('12.345');
+});

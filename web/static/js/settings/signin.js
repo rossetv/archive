@@ -1,4 +1,4 @@
-import { h } from '../dom.js';
+import { h, radios } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy, SAVE_LIMIT } from '../api.js';
 import { plural, holdHere, srow, sgroup, head, status, input, select, toggle, dialog, savebar, reload } from './ui.js';
@@ -147,9 +147,11 @@ export async function signin(c, ctx) {
     const address = text(s.public_url, 'Public address', (v) => { s.public_url = v; mark(); }, { type: 'url', placeholder: 'https://archive.example.com' });
     c.append(sgroup('Public address', '', srow('Address', address,
       'Where people reach Archive. Passkeys and the Claude connector need it. Passkeys only work at the address they were made on.')));
-    c.append(sgroup('Mode', '', h('div', { class: 'choices pad', role: 'radiogroup' },
+    const modes = h('div', { class: 'choices pad', role: 'radiogroup' },
       choice('own', 'Archive’s own sign-in', 'A passkey, or a password with a 6-digit code from an authenticator app.'),
-      choice('sso', 'A gateway in front of Archive', 'Cloudflare Access lets people in, with an account they already have. It must be set up first.'))));
+      choice('sso', 'A gateway in front of Archive', 'Cloudflare Access lets people in, with an account they already have. It must be set up first.'));
+    radios(modes);
+    c.append(sgroup('Mode', '', modes));
     if (s.mode === 'sso') {
       c.append(gatewayGroup());
     } else {

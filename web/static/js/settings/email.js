@@ -1,4 +1,4 @@
-import { h } from '../dom.js';
+import { h, radios } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
 import { midSentence, when, plural, say, holdHere, srow, sgroup, head, status, input, select, toggle, savebar, reload } from './ui.js';
@@ -189,6 +189,7 @@ export async function email(c, ctx) {
   const choices = h('div', { class: 'choices pad', role: 'radiogroup', 'aria-label': 'Kind of inbox' },
     choice('imap', 'Mailbox (IMAP)', 'An ordinary mailbox, such as iCloud, Gmail or Fastmail. The quickest to set up.'),
     choice('ses', 'Amazon SES', 'An address at your own domain, received by your own AWS account. You need both.'));
+  const paintChoices = radios(choices);
   // Everything that reads differently for the kind chosen, saved or not.
   const drawKind = () => {
     const ses = f.kind === 'ses';
@@ -199,6 +200,7 @@ export async function email(c, ctx) {
     forgedRow.querySelector('.hint').textContent = ses ? 'Files a message only when Amazon confirms who sent it (SPF, DKIM or DMARC).'
       : 'Files a message only when your mail provider confirms who sent it (SPF, DKIM or DMARC). Turn off only if it adds no such results.';
     for (const b of choices.children) b.setAttribute('aria-checked', String(b.dataset.kind === f.kind));
+    paintChoices();
     kindRows.replaceChildren(...(ses ? amazonRows : mailboxRows));
   };
   drawKind();

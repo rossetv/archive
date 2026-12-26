@@ -196,6 +196,19 @@ test('changing the kind and back keeps what was typed, and leaves nothing to sav
   await expect(accept).toHaveValue('docs@inbox.example.com');
 });
 
+test('the two kinds of inbox work from the keyboard as radio buttons do', async ({ page }) => {
+  await open(page);
+  const mailbox = page.getByRole('radio', { name: 'Mailbox (IMAP)' });
+  const amazon = page.getByRole('radio', { name: 'Amazon SES' });
+  await expect(amazon).toHaveAttribute('tabindex', '-1');
+  await mailbox.press('ArrowDown');
+  await expect(amazon).toBeChecked();
+  await expect(amazon).toBeFocused();
+  await expect(mailbox).toHaveAttribute('tabindex', '-1');
+  await amazon.press('ArrowDown');
+  await expect(mailbox).toBeChecked();
+});
+
 test('a test of the mailbox is not left beside the Amazon choice', async ({ page }) => {
   await open(page);
   await testConnection(page);

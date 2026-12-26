@@ -406,9 +406,25 @@ func TestASmallDoubtKeepsTheValueAndAsksOnlyAboutTheRest(t *testing.T) {
 	}
 }
 
+func TestASmallDoubtKeepsWhatIsSetToLeaveItEmpty(t *testing.T) {
+	// Tags and the note start out not asked about.
+	r := filed(t, Input{}, "x", map[string]any{
+		"confidence": "medium", "tags": []string{"Utilities"}, "note": "n",
+		"doubts": []any{
+			map[string]any{"field": "tag", "why": "w", "printed": "", "others": []any{}},
+			map[string]any{"field": "note", "why": "w", "printed": "", "others": []any{}},
+		},
+	})
+	if r.Settle(func(string) bool { return true }) || len(r.Doubts) != 0 ||
+		!slices.Equal(r.Tags, []string{"Utilities"}) || r.Note != "n" || r.Fields&(FieldTags|FieldNote) != FieldTags|FieldNote {
+		t.Errorf("%+v", r)
+	}
+}
+
 func TestSettleEmptiesWhatIsNotToBeAskedOrDoesNotApply(t *testing.T) {
 	r := filed(t, Input{}, "x", map[string]any{
-		"sender": "Acme Energy", "tags": []string{"Utilities"}, "note": "n", "due": "2031-04-05", "about": "Flat", "a14": []string{"Chess"},
+		"confidence": "low",
+		"sender":     "Acme Energy", "tags": []string{"Utilities"}, "note": "n", "due": "2031-04-05", "about": "Flat", "a14": []string{"Chess"},
 		"doubts": []any{
 			map[string]any{"field": "tag", "why": "w", "printed": "", "others": []any{}},
 			map[string]any{"field": "due", "why": "w", "printed": "", "others": []any{}},
@@ -444,7 +460,7 @@ func TestADoubtOfSeveralNamesNotAskedAboutTakesAwayOnlyTheNamesItGives(t *testin
 		for _, f := range []string{"person", "tag", "a14"} {
 			doubts = append(doubts, map[string]any{"field": f, "why": "w", "printed": "", "others": others})
 		}
-		r := filed(t, Input{Attributes: set}, "x", map[string]any{"people": names, "tags": names, "a14": names, "doubts": doubts})
+		r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": "low", "people": names, "tags": names, "a14": names, "doubts": doubts})
 		asks := r.Settle(func(string) bool { return true })
 		for key, got := range map[string][]string{"person": r.People, "tag": r.Tags, "a14": r.Values["a14"].Names} {
 			if !slices.Equal(got, c.want) {

@@ -276,8 +276,8 @@ func (r reading) printsFigure(thousandths int64, code string) bool {
 }
 
 // Settle is told which attributes apply in the collection chosen. It drops what
-// does not apply, what the model doubted of an attribute that is not to be asked
-// about, and a doubt too slight to ask about, and reports whether a person has to
+// does not apply, a doubt too slight to count, and what the model doubted of an
+// attribute that is not to be asked about, and reports whether a person has to
 // look.
 func (r *Result) Settle(applies func(key string) bool) bool {
 	if r.asked == nil {
@@ -290,10 +290,11 @@ func (r *Result) Settle(applies func(key string) bool) bool {
 	}
 	var kept []Doubt
 	for _, d := range r.Doubts {
-		// Of the title, the date and the five a household always had, only a
-		// reading the model calls low is put to a person.
+		// A doubt about the title, the date or the five a household always had
+		// counts only when the model calls its reading low, so a slight one
+		// neither asks nor empties.
 		a, ok := r.asked.ByKey(d.Field)
-		if !r.low && (d.Field == "title" || d.Field == "date" || ok && isFive(a) && a.Ask) {
+		if !r.low && (d.Field == "title" || d.Field == "date" || ok && isFive(a)) {
 			continue
 		}
 		if ok {

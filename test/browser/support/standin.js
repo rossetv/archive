@@ -1,4 +1,5 @@
 const { spawn } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
@@ -19,9 +20,45 @@ async function freePort() {
   }
 }
 
+// Filing the household takes too long to do for each test, so it is done once in a run for each set of flags
+// and every stand-in gets a copy of that folder. For a copy it is a second start: the mailbox is empty though
+// the strangers' mail is still listed as held, the links are made again, and the AI key reads as not tested.
+const seeds = new Map();
+
+function seeded(flags) {
+  const name = `seed-${createHash('sha1').update(JSON.stringify(flags)).digest('hex')}`;
+  if (!seeds.has(name)) seeds.set(name, seed(path.join(path.dirname(process.env.STANDIN_BIN), name), flags));
+  return seeds.get(name);
+}
+
+async function seed(dir, flags) {
+  if (fs.existsSync(dir)) return dir;
+  const data = fs.mkdtempSync(`${dir}-`);
+  const standin = await serve(data, flags);
+  const code = await standin.quit();
+  if (code !== 0) throw new Error(`the stand-in did not stop cleanly after seeding: ${code}`);
+  // Another worker may have got there first: its folder is as good.
+  try {
+    fs.renameSync(data, dir);
+  } catch (error) {
+    if (!fs.existsSync(dir)) throw error;
+    fs.rmSync(data, { recursive: true, force: true });
+  }
+  return dir;
+}
+
 // Starts one Archive with made-up data in its own folder and resolves once it serves.
 async function startStandin(flags) {
+  const from = flags.includes('-attributes') && await seeded(flags);
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-standin-'));
+  if (from) fs.cpSync(from, data, { recursive: true, mode: fs.constants.COPYFILE_FICLONE });
+  return serve(data, flags);
+}
+
+async function serve(data, flags) {
+  // A copied folder says it is ready before its stand-in is.
+  const ready = path.join(data, 'standin.json');
+  fs.rmSync(ready, { force: true });
   const port = await freePort();
   const log = path.join(data, 'standin.log');
   const out = fs.openSync(log, 'w');
@@ -32,16 +69,19 @@ async function startStandin(flags) {
   const kill = () => child.kill('SIGKILL');
   process.once('exit', kill);
 
-  const stop = async () => {
+  const quit = async () => {
     child.kill('SIGTERM');
     const timer = setTimeout(kill, 10_000);
-    await exited;
+    const code = await exited;
     clearTimeout(timer);
     process.off('exit', kill);
+    return code;
+  };
+  const stop = async () => {
+    await quit();
     fs.rmSync(data, { recursive: true, force: true });
   };
 
-  const ready = path.join(data, 'standin.json');
   for (;;) {
     try {
       // The file may be caught half written; the next look reads it whole.
@@ -52,7 +92,7 @@ async function startStandin(flags) {
         if (!res.ok) throw new Error(`${to}: ${res.status} ${await res.text()}`);
         return res.json();
       };
-      return { info, url: info.url, control, stop };
+      return { info, url: info.url, control, quit, stop };
     } catch {
       if (child.exitCode !== null || child.signalCode !== null) {
         const tail = fs.readFileSync(log, 'utf8').split('\n').slice(-20).join('\n');

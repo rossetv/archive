@@ -67,7 +67,7 @@ test('"Both" is not offered where the two printed numbers are of different accou
   await expect(bar(page).getByRole('button', { name: /^Both/ })).toHaveCount(0);
 });
 
-test('a question with no reason and nothing to offer is answered by typing',async ({ page }) => {
+test('a question with no reason and nothing to offer is answered by typing', async ({ page }) => {
   const id = await plan(page);
   await asks(page, id, { field: 'amount' });
   await page.goto(`/#/review/${id}`);

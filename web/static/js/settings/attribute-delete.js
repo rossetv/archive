@@ -4,20 +4,26 @@ import { api, busy } from '../api.js';
 import { dialog, submitter, notice } from './ui.js';
 
 // The names the ready-made ones start with, by builtin.
-const DEFAULTS = { sender: 'Sender', type: 'Type', person: 'People', tag: 'Tags', note: 'Note', account: 'Account', amount: 'Amount', due: 'Due', expires: 'Expires', about: 'About', number: 'Number' };
+export const DEFAULTS = { sender: 'Sender', type: 'Type', person: 'People', tag: 'Tags', note: 'Note', account: 'Account', amount: 'Amount', due: 'Due', expires: 'Expires', about: 'About', number: 'Number' };
 
 const count = (n) => n.toLocaleString('en-GB');
-const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
+export const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
 
 // Whether the reader may be told what the Trash holds.
 export const seesTrash = (ctx) => ctx.can('view') && ['trash', 'restore', 'empty_trash'].some((p) => ctx.can(p));
 
+// What a sender is called on these pages: the household's own name for Sender once it has given one.
+export const senderWord = (attributes) => {
+  const a = attributes.find((x) => x.builtin === 'sender');
+  return a && a.name !== DEFAULTS.sender ? a.name : 'sender';
+};
+
 // What the server's names_accounts means, to whoever is about to lose Sender.
-export const UNNAMED = 'Accounts named after their sender will show only their ID.';
+export const unnamed = (sender) => `Accounts named after their ${sender} will show only their ID.`;
 
 // What the documents lose with an attribute, from the server's impact. word(one) names what goes from each
 // document and noun one value of its list.
-export function lossLines(ctx, i, { word, noun }) {
+export function lossLines(ctx, i, { word, noun, sender = 'sender' }) {
   const sees = seesTrash(ctx);
   // Those in Trash lose it too.
   const affected = () => {
@@ -34,7 +40,7 @@ export function lossLines(ctx, i, { word, noun }) {
     shown.length > 0 && h('ul', { class: 'samples' }, shown.map((t) => h('li', null, t))),
     shown.length > 0 && total > shown.length && h('p', { class: 'fn t3' }, `and ${count(total - shown.length)} more`),
     i.values > 0 && h('p', null, i.values === 1 ? `Its 1 ${noun} goes too, with its other names.` : `Its ${count(i.values)} ${noun}s go too, with their other names.`),
-    i.names_accounts && h('p', null, UNNAMED),
+    i.names_accounts && h('p', null, unnamed(sender)),
   ].filter(Boolean);
 }
 
@@ -76,8 +82,8 @@ export function deleteAttribute(ctx, attribute, after) {
 
     api.get(`${path}/impact`).then((i) => {
       const total = i.documents + (i.in_trash || 0);
-      const noun = attribute.kind === 'id' ? 'account' : attribute.builtin === 'sender' ? 'sender' : 'name';
-      impact.replaceChildren(...lossLines(ctx, i, { word: () => word, noun }));
+      const noun = attribute.kind === 'id' ? 'account' : attribute.builtin === 'sender' && name === DEFAULTS.sender ? 'sender' : 'name';
+      impact.replaceChildren(...lossLines(ctx, i, { word: () => word, noun, sender: senderWord([attribute]) }));
       if (attribute.on !== false && total > 0) hint.append(' To stop filling it in and keep what is there, ', off, '.');
       btn.disabled = false;
     }).catch((e) => {

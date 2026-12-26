@@ -3,8 +3,8 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
 import { fold } from '../common.js';
-import { addCleanup, plural, holdHere, notice, failed, dialog, submitter } from './ui.js';
-import { seesTrash } from './attribute-delete.js';
+import { addCleanup, holdHere, notice, failed, dialog, submitter } from './ui.js';
+import { seesTrash, docs, DEFAULTS } from './attribute-delete.js';
 
 // What the ready-made lists are called, and one and several of what they hold.
 const WORDS = {
@@ -19,7 +19,6 @@ const SHORT = 8;
 
 // The documents a change reaches, in words. Those in Trash are counted only for who may see it.
 export function affected(ctx, i) {
-  const docs = (n) => plural(n.toLocaleString('en-GB'), 'document', 'documents');
   if (!seesTrash(ctx)) return i.documents ? `${docs(i.documents)}, and any in the Trash,` : 'Any in the Trash';
   if (!i.in_trash) return docs(i.documents);
   return i.documents ? `${docs(i.documents + i.in_trash)}, ${i.in_trash} of them in Trash,` : `${docs(i.in_trash)} in Trash`;
@@ -27,9 +26,11 @@ export function affected(ctx, i) {
 
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
-// The words of one list: what it is headed, and what one and several of its values are.
-function wordsFor({ builtin, kind }) {
-  const [title, one, many] = WORDS[builtin] || (kind === 'id' ? ['IDs', 'account', 'accounts'] : ['Names', 'name', 'names']);
+// The words of one list: what it is headed, and what one and several of its values are. A renamed
+// ready-made one has the words of the household's own.
+function wordsFor({ builtin, kind, name }) {
+  const ready = name === DEFAULTS[builtin] && WORDS[builtin];
+  const [title, one, many] = ready || (kind === 'id' ? ['IDs', 'account', 'accounts'] : ['Names', 'name', 'names']);
   return { title, one, many };
 }
 
@@ -37,19 +38,25 @@ function wordsFor({ builtin, kind }) {
 const nameOf = (v) => (v.ids ? v.own || v.of || v.ids[0] : v.name);
 const searched = (v) => fold([nameOf(v), v.of, ...(v.also || []), ...(v.ids || [])].filter(Boolean).join('\n'));
 
-// attribute is {key, builtin, kind}; changed() is called after each change, as the counts above may have moved.
-export async function values(ctx, attribute, changed) {
+// attribute is {key, builtin, kind, name}; changed() is called after each change, as the counts above may have moved.
+// sender is what a sender is called. The section's renamed() is for when the attribute has a new name.
+export async function values(ctx, attribute, changed, sender) {
   const { key, kind } = attribute;
   const list = `/api/taxonomy/${key}`;
   const isId = kind === 'id';
-  const words = wordsFor(attribute);
+  let words = wordsFor(attribute);
+  const title = h('div', { class: 'ttl' }, words.title);
+  const renamed = () => {
+    words = wordsFor(attribute);
+    title.textContent = words.title;
+  };
   // Deleting or merging could reach files somebody who sees only some collections does not know of.
   const full = ctx.me().all_collections;
-  const head = (sub) => h('div', { class: 'sgroup-h' }, h('div', null, h('div', { class: 'ttl' }, words.title), h('div', { class: 'subt' }, sub)));
+  const head = (sub) => h('div', { class: 'sgroup-h' }, h('div', null, title, h('div', { class: 'subt' }, sub)));
   // Without View no name is ever listed.
   if (!ctx.can('view')) {
-    return h('section', { class: 'sgroup attr-values' },
-      head('Your groups don’t let you view files, so no names are listed here. Someone who can view every collection sees all of them.'));
+    return Object.assign(h('section', { class: 'sgroup attr-values' },
+      head('Your groups don’t let you view files, so no names are listed here. Someone who can view every collection sees all of them.')), { renamed });
   }
 
   let all = [];
@@ -71,7 +78,7 @@ export async function values(ctx, attribute, changed) {
   const toolbar = h('div', { class: 'row-flex toolbar' }, search);
   const section = h('section', { class: 'sgroup attr-values' },
     head(!full ? 'There may be files you cannot see, so only someone who sees every collection can merge or delete.'
-      : isId ? 'Each is named after the sender its documents share, until you give it a name of your own.'
+      : isId ? `Each is named after the ${sender} its documents share, until you give it a name of your own.`
         : 'New ones join as documents are filed. Merge two that are the same, and Archive remembers both names.'),
     toolbar, table);
 
@@ -100,7 +107,7 @@ export async function values(ctx, attribute, changed) {
     // With no row left, it is the page's own menu.
     if ([document.body, document.getElementById('page')].includes(document.activeElement)) (table.querySelector('.check') || document.querySelector('.attr-head button'))?.focus({ preventScroll: true });
   };
-  const act = (op, vs, taken) => valueDialog(ctx, { key, isId, words }, op, vs, all, after, taken);
+  const act = (op, vs, taken) => valueDialog(ctx, { key, isId, words, sender }, op, vs, all, after, taken);
 
   // Ticks change on the rows as they are: drawing them again would lose the focus.
   const mark = () => {
@@ -238,12 +245,12 @@ export async function values(ctx, attribute, changed) {
   };
   search.addEventListener('input', () => { find = search.value; paint(); });
   await load();
-  return section;
+  return Object.assign(section, { renamed });
 }
 
 // vs: the values to change, more than one only for a merge or a delete. taken: the ID to remove that documents
 // print, with what the server said of them.
-function valueDialog(ctx, { key, isId, words }, op, vs, all, draw, taken) {
+function valueDialog(ctx, { key, isId, words, sender }, op, vs, all, draw, taken) {
   const [v] = vs;
   const many = vs.length > 1;
   const list = `/api/taxonomy/${key}`;
@@ -273,7 +280,7 @@ function valueDialog(ctx, { key, isId, words }, op, vs, all, draw, taken) {
 
   if (op === 'rename') {
     const was = isId ? v.own || v.of || '' : v.name;
-    const desc = isId && !v.own && v.of ? 'It is named after its sender. Your own name takes over from that.' : undefined;
+    const desc = isId && !v.own && v.of ? `It is named after its ${sender}. Your own name takes over from that.` : undefined;
     dialog(ctx, { title: `Rename “${nameOf(v)}”`, desc }, (close) => {
       const name = h('input', { class: 'field', value: was, 'aria-label': 'New name' });
       // What is typed takes the old name's place.

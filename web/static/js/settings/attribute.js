@@ -3,10 +3,10 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { kindWords } from '../attributes.js';
-import { head, sgroup, srow, seg, toggle, savebar, addCleanup, plural, notice, dialog, submitter } from './ui.js';
+import { head, sgroup, srow, seg, toggle, savebar, addCleanup, notice, dialog, submitter } from './ui.js';
 import { keptPlace } from './saved.js';
 import { advice, attributeRule, noteSaved } from './advice.js';
-import { deleteAttribute, UNNAMED } from './attribute-delete.js';
+import { deleteAttribute, docs, senderWord, unnamed } from './attribute-delete.js';
 import { offerFill } from './attributes.js';
 import { values, affected } from './values.js';
 
@@ -16,7 +16,6 @@ const NO_ROWS = ['sender', 'type', 'person', 'tag', 'note'];
 const LIST = '#/settings/attributes';
 
 const count = (n) => n.toLocaleString('en-GB');
-const docs = (n) => plural(count(n), 'document', 'documents');
 
 // Whether the settings' panel stood open, kept over the redraw that follows a save.
 let unfolded = { key: null, open: false };
@@ -112,6 +111,7 @@ export async function attribute(c, ctx, key) {
       if (typed === a.name) { close(); return true; }
       const renamed = await api.patch(`/api/attributes/${key}`, { name: typed });
       Object.assign(a, { name: renamed.name, advice: renamed.advice });
+      list.renamed?.();
       // Its name is part of what the AI checks, so the rule is checked again.
       noteSaved(attributeRule(a), [], [a.rule]);
       close();
@@ -133,7 +133,7 @@ export async function attribute(c, ctx, key) {
   const menu = (anchor) => ctx.menu(anchor, [
     { label: 'Rename', icon: 'edit', fn: rename },
     ...(all.filed ? [{ label: 'Fill in older documents', icon: 'sparkle', fn: fill }] : []),
-    ...(full && targets().length ? [{ label: 'Merge into…', icon: 'link', fn: () => mergeDialog(ctx, a, targets(), cols, gone) }] : []),
+    ...(full && targets().length ? [{ label: 'Merge into…', icon: 'link', fn: () => mergeDialog(ctx, a, targets(), cols, gone, senderWord(all.attributes)) }] : []),
     { label: a.on ? 'Turn off' : 'Turn on', icon: a.on ? 'close' : 'check', fn: () => turn(!a.on) },
     ...(full ? [{ sep: true }, { label: 'Delete', icon: 'trash', danger: true, fn: remove }] : []),
   ]);
@@ -199,7 +199,7 @@ export async function attribute(c, ctx, key) {
         mark();
       }), unsure),
       !NO_ROWS.includes(a.builtin) && srow('Show on rows', toggle(now.onRows, 'Show on rows', (on) => { now.onRows = on; mark(); }),
-        'Show it in the Library, beside the sender. Only one attribute can.'));
+        `Show it in the Library, beside the ${senderWord(all.attributes)}. Only one attribute can.`));
     fold.addEventListener('toggle', () => { unfolded.open = fold.open; });
     return fold;
   };
@@ -276,7 +276,7 @@ export async function attribute(c, ctx, key) {
     }
   };
 
-  const list = LISTED.includes(a.kind) ? await values(ctx, a, recount) : '';
+  const list = LISTED.includes(a.kind) ? await values(ctx, a, recount, senderWord(all.attributes)) : '';
   // In the page before the rule is drawn: its advice is kept only for rows that are there.
   c.replaceChildren(headBox, ruleBox, list);
   paintHead();
@@ -284,7 +284,7 @@ export async function attribute(c, ctx, key) {
 }
 
 // Folds the attribute a into one of targets; done() leaves the page once it has gone.
-function mergeDialog(ctx, a, targets, cols, done) {
+function mergeDialog(ctx, a, targets, cols, done, sender) {
   dialog(ctx, { title: `Merge “${a.name}”`, desc: `What it holds moves to the attribute you keep. ${a.name} is deleted.` }, (close) => {
     let into = null;
     let asked = 0;
@@ -315,7 +315,7 @@ function mergeDialog(ctx, a, targets, cols, done) {
       const lines = [i.documents ? `${docs(i.documents)} ${has(i.documents)} ${a.name} filled in.` : `No document has ${a.name} filled in.`];
       if (i.both) lines.push(`${count(i.both)} of them also ${has(i.both)} ${x.name}: ${x.kind === 'several' ? 'they keep both.' : `there, ${x.name} stays as it is.`}`);
       else if (i.documents) lines.push(`None of them has ${x.name} yet.`);
-      lines.push(narrower(x), i.names_accounts && UNNAMED);
+      lines.push(narrower(x), i.names_accounts && unnamed(sender));
       impact.replaceChildren(...lines.filter(Boolean).map((t) => h('p', null, t)));
     };
     const choose = (x) => {

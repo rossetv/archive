@@ -172,6 +172,21 @@ func TestTheTestConfirmationGoesOnlyToTheSignedInPerson(t *testing.T) {
 	}
 }
 
+func TestARemovedConfirmationPasswordIsAskedForOnlyWithALogin(t *testing.T) {
+	e := newSettingsEnv(t)
+	smtp := sendingServer(t)
+	e.ok(t, 200, "PUT", "/api/settings/confirmations", sendingBody(smtp.Port(), `,"password":"`+smtpPass+`"`))
+	removed := sendingBody(smtp.Port(), `,"password":null`)
+	out := e.ok(t, 400, "POST", "/api/settings/confirmations/test", removed)
+	if !strings.Contains(out, "enter the password") || len(smtp.Sent()) != 0 {
+		t.Errorf("with a login: %s, %d sent", out, len(smtp.Sent()))
+	}
+	out = e.ok(t, 200, "POST", "/api/settings/confirmations/test", strings.Replace(removed, `"login":"archive@example.com"`, `"login":""`, 1))
+	if got := decoded[api.TestResult](t, out); !got.OK || len(smtp.Sent()) != 1 || smtp.Sent()[0].Password != "" {
+		t.Errorf("without a login: %+v, %d sent", got, len(smtp.Sent()))
+	}
+}
+
 func TestSavingConfirmationsNeedsAServerAndMakesWaitingEmailsDue(t *testing.T) {
 	e := newSettingsEnv(t)
 	out := e.ok(t, 400, "PUT", "/api/settings/confirmations", `{"on":true,"from":"archive@example.com"}`)

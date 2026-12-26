@@ -2,7 +2,7 @@
 
 Send or forward a document to an address of its own and Archive files it. Archive can also email you once it is filed.
 
-![An email with an attachment reaches your inbox. It is filed when your mail provider or Amazon confirms the sender and the sender is on your list, and then an email tells that user, if you switch it on. Otherwise it is held under Activity for up to 30 days, where an admin files it once, allows the sender or discards it, and no email is sent.](images/email.svg)
+![An email arrives. If your mail provider or Amazon SES confirms the sender, and the sender is on your list, it is filed, and an email tells the Archive user it is filed as, if you switch that on. If not, it is held under Activity for up to 30 days, where an admin files it once, allows the sender or discards it. Mail an admin files gives no email.](images/email.svg)
 
 Archive takes email in one of two ways, chosen in **Settings, Email inbox**:
 

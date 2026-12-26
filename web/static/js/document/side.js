@@ -200,6 +200,9 @@ const addAttributeButton = () => find('.add-own button');
 // Where the keyboard goes once a row's editor is closed: the row, or what adds it again where it has gone.
 const rowButton = (f) => row(f)?.querySelector('.edit') || addAttributeButton();
 
+// The server may write a value another way than typed, which draws the row's button anew under the keyboard.
+const saveRow = (f, send) => keepPlace(send, () => rowButton(f));
+
 function focusEditor(f) {
   const el = row(f)?.querySelector('input, select');
   if (!el) return;
@@ -359,7 +362,7 @@ function editor(f) {
       if (st.editing === f) st.editing = null;
       if (failed(f) && name === saved) discard(f);
       else if (name === value(f, saved)) draw();
-      else patch({ [f]: ref }, f, name);
+      else saveRow(f, () => patch({ [f]: ref }, f, name));
     },
     cancel: () => {
       if (st.drafts[f]?.failed) delete st.drafts[f];
@@ -382,7 +385,7 @@ function attributeEditor(a) {
     if (failed(key) && typed === saved) discard(key);
     else if (typed === value(key, saved)) draw();
     else {
-      patch({ attributes: { [key]: typed ? change : { clear: true } } }, key, typed, seen);
+      saveRow(key, () => patch({ attributes: { [key]: typed ? change : { clear: true } } }, key, typed, seen));
       draw();
     }
     catchFocus(key);

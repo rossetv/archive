@@ -190,3 +190,20 @@ test.describe('after the household changes its attributes', () => {
     await expect(printed.getByRole('button', { name: 'Add attribute' })).toBeHidden();
   });
 });
+
+test('the keyboard stays on a row whose value is saved another way than typed', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const panel = await open(page, id);
+  await choose(panel, /^Amount/);
+  const box = panel.getByRole('textbox', { name: 'Amount' });
+  await box.fill('140');
+  await box.press('Enter');
+  await expect(await saveSaid(page, 'Saved')).toBeVisible();
+  await expect(panel.getByRole('button', { name: /^Amount: .*140\.00\. Change$/ })).toBeFocused();
+  await panel.getByRole('button', { name: /^Sender:/ }).click();
+  const sender = panel.getByRole('combobox', { name: 'Sender' });
+  await sender.fill('umbrella bank');
+  await sender.press('Enter');
+  await expect(panel.getByRole('button', { name: 'Sender: Umbrella Bank. Change' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: /^Sender:/ })).toBeFocused();
+});

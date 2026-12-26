@@ -45,7 +45,7 @@ func TestAnUploadStillArrivingWhenArchiveStopsIsAnsweredAndItsLinkKept(t *testin
 	if res.StatusCode != http.StatusServiceUnavailable || free != 1 || e.documents(t) != 0 {
 		t.Fatalf("status=%d free=%d", res.StatusCode, free)
 	}
-	want := `upload_refused 1 {"reason":"Archive stopped during the upload"}`
+	want := `upload_refused 1 {"bytes":16,"kind":"app","link":"*","outcome":"failed","reason":"Archive stopped during the upload"}`
 	if got := e.logged(t); len(got) != 1 || got[0] != want {
 		t.Fatalf("log: %q", got)
 	}

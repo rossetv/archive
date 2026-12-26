@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -70,6 +71,10 @@ type Config struct {
 	DropReadDeadline time.Duration
 	// Handover lists the apps Claude may have documents copied to.
 	Handover []handover.Target
+	// AppsDoor says links for other apps are taken at AppsDoor alone, and no longer at /drop.
+	AppsDoor bool
+	// UploadURL is the address public links are made at; empty means /drop of the public URL.
+	UploadURL string
 }
 
 const (
@@ -104,6 +109,8 @@ type App struct {
 	StopUploads context.CancelFunc
 	// Handler serves the web app, the OAuth endpoints, upload links and /mcp.
 	Handler http.Handler
+	// PublicDoor and AppsDoor each serve POST /drop for one kind of link, for a listener of its own.
+	PublicDoor, AppsDoor http.Handler
 
 	// life is done when the app closes; stop ends it.
 	life    context.Context
@@ -249,6 +256,21 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 			slog.Error("app: write security log", "err", err)
 		}
 	}
+	a.Uploads.AppsDoorSet, a.Uploads.PublicLinkBase = cfg.AppsDoor, cfg.UploadURL
+	a.Uploads.Free = func() (uint64, error) { return a.Files.FreeSpace(filepath.Join(cfg.Data, "files")) }
+	wait := cmp.Or(cfg.DropReadDeadline, limits.DropReadDeadline)
+	// The public door's caller is a proxy on a socket, which names the address it speaks for.
+	a.PublicDoor = door(drops.limited(a.Uploads.Door(true)), wait, func(r *http.Request) string {
+		ip, err := netip.ParseAddr(r.Header.Get("X-Real-IP"))
+		if err != nil {
+			return ""
+		}
+		return ip.String()
+	})
+	a.AppsDoor = door(drops.limited(a.Uploads.Door(false)), wait, func(r *http.Request) string {
+		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+		return ip
+	})
 	shell := web.New(web.Deps{Auth: a.Auth, Settings: a.Settings, Verifier: verifier, SecLog: seclogs, Static: staticFS(), Now: a.now, DropLimit: drops.limited, DropReadDeadline: cfg.DropReadDeadline}, reg)
 
 	a.mcpAuth = &mcpVerifier{a: a, cf: verifier, log: seclogs}
@@ -277,6 +299,14 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	// Here, as no port is open yet, so no upload is writing one.
 	a.Files.MindTemporaries(a.life)
 	return a, nil
+}
+
+// door gives h what a listener of its own lacks: a short time for a body to
+// arrive, and the caller's address as from reads it.
+func door(h http.Handler, wait time.Duration, from func(*http.Request) string) http.Handler {
+	return web.ReadWithin(wait, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r.WithContext(web.WithClientIP(r.Context(), from(r))))
+	}))
 }
 
 // mountPublic adds the routes that need no web sign-in: upload links and the

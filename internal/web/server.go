@@ -92,7 +92,7 @@ func New(d Deps, reg *Registry) http.Handler {
 // takes no file.
 const (
 	AskAnew  = "ask once for a new link; if that fails too, skip this file and report it"
-	DeadLink = "this upload link is unknown, used or expired; " + AskAnew
+	DeadLink = "this upload link is unknown, used or expired; look in Archive whether the file is there, and if it is not, " + AskAnew
 )
 
 // UnderDrop says whether a request is for /drop, anything below it or a whole

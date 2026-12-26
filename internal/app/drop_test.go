@@ -3,12 +3,16 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -96,7 +100,7 @@ func TestALinkSentToManyTimesAtOnceTakesOneFile(t *testing.T) {
 	token := f.link(t)
 	var wg sync.WaitGroup
 	var filed atomic.Int32
-	for i := range limits.MaxUploadsAtOnce {
+	for i := range limits.MaxUploadsPerPerson {
 		wg.Go(func() {
 			switch c := f.byHeader(token, "file "+strconv.Itoa(i)); c {
 			case http.StatusOK:
@@ -305,4 +309,237 @@ func TestNoLogHoldsATokenFromTheHeaderOrAnAddress(t *testing.T) {
 			t.Errorf("a token was logged:\n%s\n%s", log, kept)
 		}
 	}
+}
+
+// linkFor makes a public link for exactly the file, or with none a link for another app.
+func (f *fixture) linkFor(t *testing.T, file []byte) string {
+	t.Helper()
+	o := uploadlink.Options{Filename: "a.pdf"}
+	if file != nil {
+		sum := sha256.Sum256(file)
+		o.Size, o.SHA256 = int64(len(file)), hex.EncodeToString(sum[:])
+	}
+	l, err := f.app.Uploads.Create(context.Background(), f.alex.UserID, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l.Token
+}
+
+func send(h http.Handler, token string, body io.Reader) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/drop", body)
+	req.Header.Set("X-Upload-Token", token)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+// timed keeps the first read deadline a handler sets.
+type timed struct {
+	*httptest.ResponseRecorder
+	set []time.Time
+}
+
+func (d *timed) SetReadDeadline(t time.Time) error { d.set = append(d.set, t); return nil }
+
+func TestUploadDoors(t *testing.T) {
+	file, other := textPDF("promised"), textPDF("swapped!")
+	text := []byte("just text")
+	switched := func(c *Config) { c.AppsDoor = true }
+	expect := func(t *testing.T, rec *httptest.ResponseRecorder, code int, says string) {
+		t.Helper()
+		if rec.Code != code || !strings.Contains(rec.Body.String(), says) {
+			t.Errorf("%d %s, want %d with %q", rec.Code, rec.Body, code, says)
+		}
+	}
+
+	t.Run("bound size", func(t *testing.T) {
+		f := newFixture(t)
+		token := f.linkFor(t, file)
+		expect(t, send(f.app.PublicDoor, token, bytes.NewReader(append([]byte{' '}, file...))), 422, "size")
+		expect(t, send(f.app.PublicDoor, token, bytes.NewReader(file)), 200, "document_id")
+	})
+	t.Run("bound file", func(t *testing.T) {
+		f := newFixture(t)
+		token := f.linkFor(t, file)
+		expect(t, send(f.app.PublicDoor, token, bytes.NewReader(other)), 422, "not the file")
+		if got := f.ids(t, f.alex, ""); len(got) != 0 {
+			t.Errorf("filed %v", got)
+		}
+		expect(t, send(f.app.PublicDoor, token, bytes.NewReader(file)), 200, "document_id")
+	})
+	t.Run("given back", func(t *testing.T) {
+		f := newFixture(t, switched)
+		token := f.linkFor(t, nil)
+		expect(t, send(f.app.AppsDoor, token, bytes.NewReader(text)), 415, "same link")
+		expect(t, send(f.app.AppsDoor, token, bytes.NewReader(file)), 200, "document_id")
+	})
+	t.Run("five tries", func(t *testing.T) {
+		f := newFixture(t)
+		token := f.linkFor(t, text)
+		for range limits.UploadLinkTries {
+			expect(t, send(f.app.PublicDoor, token, bytes.NewReader(text)), 415, "")
+		}
+		expect(t, send(f.app.PublicDoor, token, bytes.NewReader(text)), 404, "")
+	})
+	t.Run("stored once", func(t *testing.T) {
+		f := newFixture(t)
+		token := f.linkFor(t, file)
+		expect(t, send(f.app.PublicDoor, token, bytes.NewReader(file)), 200, "document_id")
+		expect(t, send(f.app.PublicDoor, token, bytes.NewReader(file)), 404, "look in Archive whether the file is there")
+	})
+	t.Run("late", func(t *testing.T) {
+		f := newFixture(t)
+		public, app := f.linkFor(t, file), f.linkFor(t, nil)
+		after := func(d time.Duration) { f.app.Uploads.Now = func() time.Time { return time.Now().Add(d) } }
+		after(5*time.Minute + time.Second)
+		expect(t, send(f.app.PublicDoor, public, bytes.NewReader(file)), 404, "")
+		after(15*time.Minute + time.Second)
+		expect(t, send(f.app.AppsDoor, app, bytes.NewReader(file)), 404, "")
+		after(14 * time.Minute)
+		expect(t, send(f.app.AppsDoor, app, bytes.NewReader(file)), 200, "document_id")
+	})
+	t.Run("wrong door", func(t *testing.T) {
+		f := newFixture(t, switched)
+		public, app := f.linkFor(t, file), f.linkFor(t, nil)
+		unknown := send(f.app.PublicDoor, strings.Repeat("A", len(app)), unread{t})
+		for name, got := range map[string]*httptest.ResponseRecorder{
+			"app link at the public door":  send(f.app.PublicDoor, app, unread{t}),
+			"app link at /drop":            send(f.app.Handler, app, unread{t}),
+			"public link at the apps door": send(f.app.AppsDoor, public, unread{t}),
+		} {
+			if got.Code != 404 || got.Body.String() != unknown.Body.String() {
+				t.Errorf("%s: %d %s", name, got.Code, got.Body)
+			}
+		}
+		req := httptest.NewRequest(http.MethodPost, "/api/documents", unread{t})
+		req.Header.Set("X-Upload-Token", public)
+		rec := httptest.NewRecorder()
+		f.app.PublicDoor.ServeHTTP(rec, req)
+		expect(t, rec, 404, "")
+		expect(t, send(f.app.Handler, public, bytes.NewReader(file)), 200, "document_id")
+		expect(t, send(f.app.AppsDoor, app, bytes.NewReader(other)), 200, "document_id")
+
+		// With no apps door set, /drop takes both kinds.
+		g := newFixture(t)
+		expect(t, send(g.app.Handler, g.linkFor(t, file), bytes.NewReader(file)), 200, "document_id")
+		expect(t, send(g.app.Handler, g.linkFor(t, nil), bytes.NewReader(other)), 200, "document_id")
+	})
+	t.Run("busy", func(t *testing.T) {
+		f := newFixture(t)
+		var wg sync.WaitGroup
+		var bodies []*io.PipeWriter
+		for range limits.MaxUploadsPerPerson {
+			token := f.linkFor(t, nil)
+			r, w := io.Pipe()
+			bodies = append(bodies, w)
+			wg.Go(func() { send(f.app.Handler, token, r) })
+			// Returns once the upload is being read.
+			if _, err := w.Write([]byte("%")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		token := f.linkFor(t, file)
+		rec := send(f.app.PublicDoor, token, unread{t})
+		expect(t, rec, 503, "same link")
+		if rec.Header().Get("Retry-After") != "10" {
+			t.Errorf("headers %v", rec.Header())
+		}
+		for _, w := range bodies {
+			_ = w.Close()
+		}
+		wg.Wait()
+		expect(t, send(f.app.PublicDoor, token, bytes.NewReader(file)), 200, "document_id")
+	})
+	t.Run("no room", func(t *testing.T) {
+		f := newFixture(t)
+		token := f.linkFor(t, file)
+		if err := os.MkdirAll(filepath.Join(f.data, "files"), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		free := f.app.Uploads.Free
+		if n, err := free(); err != nil || n == 0 {
+			t.Fatalf("free space %d (%v)", n, err)
+		}
+		f.app.Uploads.Free = func() (uint64, error) { return 0, nil }
+		rec := send(f.app.PublicDoor, token, unread{t})
+		expect(t, rec, 503, "wait and send to the same link")
+		if rec.Header().Get("Retry-After") != "30" {
+			t.Errorf("headers %v", rec.Header())
+		}
+		f.app.Uploads.Free = free
+		expect(t, send(f.app.PublicDoor, token, bytes.NewReader(file)), 200, "document_id")
+	})
+	t.Run("slow", func(t *testing.T) {
+		f := newFixture(t, switched)
+		for name, c := range map[string]struct {
+			h     http.Handler
+			token string
+		}{"public": {f.app.PublicDoor, f.linkFor(t, file)}, "app": {f.app.AppsDoor, f.linkFor(t, nil)}} {
+			req := httptest.NewRequest(http.MethodPost, "/drop", bytes.NewReader(file))
+			req.Header.Set("X-Upload-Token", c.token)
+			w := &timed{ResponseRecorder: httptest.NewRecorder()}
+			before := time.Now()
+			c.h.ServeHTTP(w, req)
+			// The door's own short time first, then the upload's: 30 seconds and next to nothing for this size.
+			if len(w.set) < 2 || w.set[0].After(time.Now().Add(limits.DropReadDeadline)) ||
+				w.set[1].Before(before.Add(30*time.Second)) || w.set[1].After(time.Now().Add(31*time.Second)) {
+				t.Errorf("%s: deadlines %v from %v", name, w.set, before)
+			}
+		}
+	})
+	t.Run("cleared", func(t *testing.T) {
+		var left string
+		newFixture(t, func(c *Config) {
+			left = filepath.Join(c.Data, "files", "files", ".tmp-cut-off")
+			if err := os.MkdirAll(filepath.Dir(left), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(left, []byte("half"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the temporary file is still there: %v", err)
+		}
+	})
+	t.Run("log", func(t *testing.T) {
+		f := newFixture(t, switched)
+		token := f.linkFor(t, file)
+		from := func(h http.Handler, ip, token string) int {
+			req := httptest.NewRequest(http.MethodPost, "/drop", bytes.NewReader(file))
+			req.Header.Set("X-Upload-Token", token)
+			req.Header.Set("X-Real-IP", ip)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			return rec.Code
+		}
+		logged := func(token string) (ip, detail string) {
+			sum := sha256.Sum256([]byte(token))
+			err := f.app.DB.R.QueryRow(`SELECT ip, detail FROM security_log WHERE detail ->> 'link' = ?`, hex.EncodeToString(sum[:])[:12]).Scan(&ip, &detail)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return ip, detail
+		}
+		from(f.app.PublicDoor, "203.0.113.7", token)
+		if ip, detail := logged(token); ip != "203.0.113.7" || !strings.Contains(detail, `"kind":"public"`) || !strings.Contains(detail, `"outcome":"stored"`) {
+			t.Errorf("%s %s", ip, detail)
+		}
+		// The header is believed on the socket alone.
+		app := f.linkFor(t, nil)
+		from(f.app.AppsDoor, "203.0.113.8", app)
+		if ip, detail := logged(app); ip != "192.0.2.1" || !strings.Contains(detail, `"kind":"app"`) {
+			t.Errorf("%s %s", ip, detail)
+		}
+		for range publicRatePerMinute {
+			from(f.app.PublicDoor, "203.0.113.9", "none")
+		}
+		if c := from(f.app.PublicDoor, "203.0.113.9", "none"); c != http.StatusTooManyRequests {
+			t.Errorf("past the limit = %d", c)
+		}
+		if c := from(f.app.PublicDoor, "203.0.113.10", "none"); c != http.StatusNotFound {
+			t.Errorf("another caller = %d", c)
+		}
+	})
 }

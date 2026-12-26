@@ -1,5 +1,9 @@
 // Package uploadlink issues one-time upload links and serves POST /drop.
 //
+// A public link is made for one file, named by its size and SHA-256; a link for
+// another app takes any file. Which of the two a request may use depends on the
+// door it arrives at, never on what it says.
+//
 // The token in the X-Upload-Token header is the only credential: the route takes
 // no cookie and no bearer token. Tokens are random, stored only as a SHA-256
 // hash, and never logged.
@@ -11,6 +15,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +25,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -48,8 +54,22 @@ type Service struct {
 	Log *seclog.Log
 	// Stopping ends when the program is about to stop, cutting off what is still being sent; nil never does.
 	Stopping context.Context
+	// AppsDoorSet says links for other apps have a door of their own, so that Handler takes public links only.
+	AppsDoorSet bool
+	// PublicLinkBase is the address public links are made at, empty for PublicURL's /drop.
+	PublicLinkBase string
+	// Free gives the bytes the stored files' disk has left; nil never runs out.
+	Free func() (uint64, error)
 
-	running atomic.Int32 // uploads under way
+	mu       sync.Mutex
+	underWay map[*upload]struct{}
+}
+
+// upload is one upload under way.
+type upload struct {
+	userID int64
+	size   int64 // what it has to bring
+	read   atomic.Int64
 }
 
 // TokenHeader carries the token of a file sent to /drop.
@@ -67,18 +87,24 @@ const endWait = 2 * time.Minute
 // ErrTooManyLinks means the person already has as many live links as one may have.
 var ErrTooManyLinks = errors.New("uploadlink: too many live upload links")
 
-// Options are the optional hints given with a new link.
+// Options are what is given with a new link.
 type Options struct {
 	// Filename names the document when the upload carries no name of its own.
 	Filename string
 	// CollectionID of 0 means the default collection.
 	CollectionID int64
+	// Size and SHA256 (lower-case hex) make a public link, which takes that
+	// file alone. Give both or neither.
+	Size   int64
+	SHA256 string
 }
 
 // Link is a freshly issued link. Token is shown once and cannot be recovered.
 type Link struct {
 	Token     string
 	ExpiresAt time.Time
+	// ID names the link in the security log.
+	ID string
 }
 
 // tokenBytes is how many random bytes a token is made of.
@@ -89,7 +115,10 @@ func hash(token string) []byte {
 	return h[:]
 }
 
-// Create issues a link for userID that works once until limits.UploadLinkTTL passes.
+func linkID(token string) string { return hex.EncodeToString(hash(token))[:12] }
+
+// Create issues a link for userID that stores one file, over which an upload may
+// begin until its time passes.
 func (s *Service) Create(ctx context.Context, userID int64, o Options) (Link, error) {
 	raw := make([]byte, tokenBytes)
 	if _, err := rand.Read(raw); err != nil {
@@ -98,9 +127,13 @@ func (s *Service) Create(ctx context.Context, userID int64, o Options) (Link, er
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	now := s.Now()
 	exp := now.Add(limits.UploadLinkTTL)
-	var coll any
+	var coll, size, sha any
 	if o.CollectionID != 0 {
 		coll = o.CollectionID
+	}
+	if o.SHA256 != "" {
+		exp = now.Add(limits.PublicLinkTTL)
+		size, sha = o.Size, o.SHA256
 	}
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
 		// Used links expire within the TTL too, so one cutoff clears both.
@@ -115,18 +148,27 @@ func (s *Service) Create(ctx context.Context, userID int64, o Options) (Link, er
 		if live >= limits.MaxLiveUploadLinks {
 			return ErrTooManyLinks
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO upload_links (token_hash, user_id, expires_at, created_at, filename, collection_id)
-			VALUES (?, ?, ?, ?, ?, ?)`, hash(token), userID, exp.Unix(), now.Unix(), o.Filename, coll)
+		_, err := tx.ExecContext(ctx, `INSERT INTO upload_links (token_hash, user_id, expires_at, created_at, filename, collection_id, size_bytes, sha256)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, hash(token), userID, exp.Unix(), now.Unix(), o.Filename, coll, size, sha)
 		return err
 	})
 	if err != nil {
 		return Link{}, err
 	}
-	return Link{Token: token, ExpiresAt: exp}, nil
+	return Link{Token: token, ExpiresAt: exp, ID: linkID(token)}, nil
 }
 
+// bound is what a link is for: a public link's file, or nothing.
+type bound struct {
+	userID int64
+	size   int64
+	sha    string
+}
+
+func (b bound) public() bool { return b.sha != "" }
+
 type claim struct {
-	userID       int64
+	bound
 	filename     string
 	collectionID int64
 	tries        int
@@ -143,6 +185,9 @@ const (
 	deadLink  = web.DeadLink
 	tooLarge  = "file is too large"
 	wrongKind = "only PDF, JPEG, PNG and HEIC files are accepted"
+	otherSize = "the file's size is not the one the link was made for"
+	otherSum  = "this is not the file the link was made for"
+	full      = "Archive has no room just now; wait and send to the same link"
 	slow      = "the upload took too long"
 	failed    = "something went wrong"
 	diskFull  = "Archive's disk is nearly full"
@@ -158,6 +203,11 @@ const (
 	sendAsBody  = "send its bytes as the request body to the same link"
 	sameLink    = "try the same link again"
 	tryAgain    = failed + "; " + sameLink
+
+	// A public link takes its own file only, so another file needs another link.
+	newLink       = "ask create_upload_link for a new link with its size and SHA-256"
+	publicSmaller = "make a smaller copy and " + newLink
+	publicRight   = "send the file the link was made for to the same link, or for another file " + newLink
 )
 
 // say adds what to do next; a spent link cannot be sent to again.
@@ -186,17 +236,61 @@ const (
 	notChecked   = "link could not be checked"
 	senderGone   = "the sender hung up"
 	stoppedMid   = "Archive stopped during the upload"
+	wrongSize    = "wrong size"
+	wrongFile    = "not the file the link was made for"
 )
 
-// live tells, without taking the writer, whether token names a link that can be claimed.
-func (s *Service) live(ctx context.Context, token string) (bool, error) {
-	var one int
-	err := s.DB.R.QueryRowContext(ctx, `SELECT 1 FROM upload_links WHERE token_hash = ? AND `+liveLink,
-		hash(token), s.Now().Unix(), limits.UploadLinkTries).Scan(&one)
+// outcomes names, for the security log, how the upload a reason is given for ended; any other failed.
+var outcomes = map[string]string{
+	overSize: "too large", wrongType: "wrong kind", asForm: "wrong kind", wrongSize: "wrong size", wrongFile: "wrong file",
+	tooSlow: "too slow", senderGone: "broken off", busy: "busy", noRoom: "no room",
+}
+
+// live finds, without taking the writer, a link that can be claimed.
+func (s *Service) live(ctx context.Context, token string) (b bound, ok bool, err error) {
+	var size sql.NullInt64
+	var sha sql.NullString
+	err = s.DB.R.QueryRowContext(ctx, `SELECT user_id, size_bytes, sha256 FROM upload_links WHERE token_hash = ? AND `+liveLink,
+		hash(token), s.Now().Unix(), limits.UploadLinkTries).Scan(&b.userID, &size, &sha)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return b, false, nil
 	}
-	return err == nil, err
+	b.size, b.sha = size.Int64, sha.String
+	return b, err == nil, err
+}
+
+// place takes one of the places uploads run in, or says why there is none. max
+// is the largest file, which storing any one of them needs room for.
+func (s *Service) place(u *upload, max int64) (refused string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	mine, coming := 0, int64(0)
+	for o := range s.underWay {
+		if o.userID == u.userID {
+			mine++
+		}
+		coming += o.size - min(o.read.Load(), o.size)
+	}
+	if len(s.underWay) >= limits.MaxUploadsAtOnce || mine >= limits.MaxUploadsPerPerson {
+		return busy
+	}
+	if s.Free != nil {
+		// Free space that cannot be read does not stop an upload.
+		if free, err := s.Free(); err == nil && free < uint64(coming+limits.MinFreeDiskBytes+max) { //nolint:gosec // all are positive
+			return noRoom
+		}
+	}
+	if s.underWay == nil {
+		s.underWay = map[*upload]struct{}{}
+	}
+	s.underWay[u] = struct{}{}
+	return ""
+}
+
+func (s *Service) leave(u *upload) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.underWay, u)
 }
 
 // claimLink marks the link used and counts the try in one statement, so of
@@ -206,11 +300,13 @@ func (s *Service) claimLink(ctx context.Context, token string) (c claim, err err
 	ctx, cancel := context.WithTimeout(ctx, claimWait)
 	defer cancel()
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
-		var coll sql.NullInt64
+		var coll, size sql.NullInt64
+		var sha sql.NullString
 		e := tx.QueryRowContext(ctx, `UPDATE upload_links SET used_at = ?, tries = tries + 1
 			WHERE token_hash = ? AND `+liveLink+`
-			RETURNING user_id, filename, collection_id, tries`, now, hash(token), now, limits.UploadLinkTries).Scan(&c.userID, &c.filename, &coll, &c.tries)
-		c.collectionID = coll.Int64
+			RETURNING user_id, filename, collection_id, tries, size_bytes, sha256`, now, hash(token), now, limits.UploadLinkTries).
+			Scan(&c.userID, &c.filename, &coll, &c.tries, &size, &sha)
+		c.collectionID, c.size, c.sha = coll.Int64, size.Int64, sha.String
 		return e
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -253,9 +349,23 @@ func (s *Service) release(token string, ours bool) bool {
 	return err == nil
 }
 
-// Handler serves POST /drop. Mount it at that pattern.
+// Handler serves POST /drop on the main port. Mount it at that pattern.
 func (s *Service) Handler() http.Handler {
-	return http.HandlerFunc(s.serve)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.serve(w, r, func(public bool) bool { return public || !s.AppsDoorSet })
+	})
+}
+
+// Door serves POST /drop, and nothing else, at a door of one kind of link's
+// own: the public door, or the one for other apps.
+func (s *Service) Door(public bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.EscapedPath() != "/drop" {
+			fail(w, http.StatusNotFound, deadLink)
+			return
+		}
+		s.serve(w, r, func(kind bool) bool { return kind == public })
+	})
 }
 
 func reply(w http.ResponseWriter, status int, v any) {
@@ -280,7 +390,8 @@ func tokenFrom(r *http.Request) (string, bool) {
 	return sent[0], err == nil
 }
 
-func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
+// serve takes a file over a link of a kind that takes allows.
+func (s *Service) serve(w http.ResponseWriter, r *http.Request, takes func(public bool) bool) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		fail(w, http.StatusMethodNotAllowed, "use POST")
@@ -296,24 +407,39 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		max = limits.MaxUploadBytes
 	}
 
-	live, err := s.live(r.Context(), token)
+	b, live, err := s.live(r.Context(), token)
 	if err != nil {
 		slog.Error("upload link lookup failed", "err", err)
 		s.logSampled(r, notChecked)
 		fail(w, http.StatusInternalServerError, tryAgain)
 		return
 	}
-	if !live {
+	if !live || !takes(b.public()) {
 		s.dead(w, r)
 		return
 	}
-	defer s.running.Add(-1)
-	if s.running.Add(1) > limits.MaxUploadsAtOnce {
+	// What the sender says it sends, and the most it may send where it says nothing that can be.
+	size := r.ContentLength
+	if b.public() {
+		size = b.size
+	} else if size < 0 || size > max {
+		size = max
+	}
+	u := &upload{userID: b.userID, size: size}
+	l := line{link: linkID(token), public: b.public(), bytes: r.ContentLength, read: &u.read}
+	switch s.place(u, max) {
+	case busy:
 		w.Header().Set("Retry-After", "10")
-		s.logSampled(r, busy)
+		s.logRefused(r, b.userID, l, busy)
 		fail(w, http.StatusServiceUnavailable, "too many uploads at once; try the same link again shortly")
 		return
+	case noRoom:
+		w.Header().Set("Retry-After", "30")
+		s.logRefused(r, b.userID, l, noRoom)
+		fail(w, http.StatusServiceUnavailable, full)
+		return
 	}
+	defer s.leave(u)
 
 	c, err := s.claimLink(r.Context(), token)
 	if errors.Is(err, errNoLink) {
@@ -322,36 +448,45 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		slog.Error("upload link claim failed", "err", err)
-		s.logSampled(r, notChecked)
+		s.logRefused(r, b.userID, l, notChecked)
 		fail(w, http.StatusInternalServerError, tryAgain)
 		return
 	}
-	if r.ContentLength > max {
+	// Before the body is read.
+	status, problem, again, reason := 0, "", "", ""
+	switch {
+	case c.public() && r.ContentLength != c.size:
+		status, problem, again, reason = http.StatusUnprocessableEntity, otherSize, publicRight, wrongSize
+	case r.ContentLength > max:
+		status, problem, again, reason = http.StatusRequestEntityTooLarge, tooLarge, sendSmaller, overSize
+	}
+	if status != 0 {
 		freed := s.release(token, false)
-		s.logRefused(r, c.userID, overSize)
-		fail(w, http.StatusRequestEntityTooLarge, say(tooLarge, sendSmaller, c.spent() || !freed))
+		s.logRefused(r, c.userID, l, reason)
+		fail(w, status, say(problem, again, c.spent() || !freed))
 		return
 	}
-	readWithin(w, limits.UploadDeadline)
+	within := limits.UploadGrace + time.Duration(size)*time.Second/limits.UploadBytesPerSecond
+	readWithin(w, within)
 	if s.Stopping != nil {
 		// After the line above, so that a stop already under way is not undone by it.
 		unhook := context.AfterFunc(s.Stopping, func() { readWithin(w, 0) })
 		defer unhook()
 	}
 
-	res, p, err := s.ingest(w, r, token, c, max)
+	res, p, err := s.ingest(w, r, token, c, u, max)
 	if err != nil && !s.stopped() {
 		// The server reads on through what is left of the body before it answers.
 		readWithin(w, limits.DropReadDeadline)
 	}
 	if errors.Is(err, auth.ErrDisabled) || errors.Is(err, auth.ErrNotFound) {
 		// The creator can no longer upload: the link is dead, as if unknown.
-		s.logRefused(r, c.userID, accountGone)
+		s.logRefused(r, c.userID, l, accountGone)
 		fail(w, http.StatusNotFound, deadLink)
 		return
 	}
 	if errors.Is(err, errNoLink) {
-		s.logRefused(r, c.userID, noLink)
+		s.logRefused(r, c.userID, l, noLink)
 		fail(w, http.StatusNotFound, deadLink)
 		return
 	}
@@ -365,6 +500,14 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		if reason == wrongType && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
 			problem, again, reason = asForm, sendAsBody, asForm
 		}
+		if c.public() {
+			switch again {
+			case sendSmaller:
+				again = publicSmaller
+			case sendRight:
+				again = publicRight
+			}
+		}
 		// Not a timeout or a hang-up: those are for the sender to cause, as often as it likes.
 		ours := reason == noRoom || reason == uploadFailed || reason == stoppedMid
 		// A refused file does not burn the link, so Claude can send the right one.
@@ -375,11 +518,11 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		if reason == uploadFailed {
 			slog.Error("upload link ingest failed", "err", err)
 		}
-		s.logRefused(r, c.userID, reason)
+		s.logRefused(r, c.userID, l, reason)
 		fail(w, status, say(problem, again, stored || held || c.spent() && !ours))
 		return
 	}
-	s.logUsed(r, c.userID, res)
+	s.logUsed(r, c.userID, l, res)
 	out := map[string]any{"document_id": res.DocumentID, "duplicate": res.Duplicate}
 	// A stop or a sender gone cancels the request's context, and the file is in all the same.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), answerWait)
@@ -428,15 +571,40 @@ func (s *Service) logSampled(r *http.Request, reason string) {
 	warnLog(s.Log.WriteSampled(r.Context(), seclog.UploadRefused, reason, web.ClientIP(r.Context()), nil), seclog.UploadRefused, nil)
 }
 
-func (s *Service) logRefused(r *http.Request, userID int64, reason string) {
-	s.log(r, seclog.UploadRefused, userID, map[string]any{"reason": reason})
+// line is what the security log says of an upload over a live link.
+type line struct {
+	link   string
+	public bool
+	bytes  int64 // as the sender declared, -1 where it did not
+	read   *atomic.Int64
 }
 
-func (s *Service) logUsed(r *http.Request, userID int64, res ingest.Result) {
-	s.log(r, seclog.UploadLinkUsed, userID, map[string]any{"document_id": res.DocumentID, "duplicate": res.Duplicate})
+func (s *Service) logRefused(r *http.Request, userID int64, l line, reason string) {
+	outcome, ok := outcomes[reason]
+	if !ok {
+		outcome = "failed"
+	}
+	s.log(r, seclog.UploadRefused, userID, l, outcome, map[string]any{"reason": reason})
 }
 
-func (s *Service) log(r *http.Request, kind string, userID int64, detail map[string]any) {
+func (s *Service) logUsed(r *http.Request, userID int64, l line, res ingest.Result) {
+	s.log(r, seclog.UploadLinkUsed, userID, l, "stored", map[string]any{"document_id": res.DocumentID, "duplicate": res.Duplicate})
+}
+
+// Kind names a link's kind in the security log.
+func Kind(public bool) string {
+	if public {
+		return "public"
+	}
+	return "app"
+}
+
+func (s *Service) log(r *http.Request, kind string, userID int64, l line, outcome string, detail map[string]any) {
+	bytes := l.bytes
+	if bytes < 0 {
+		bytes = l.read.Load()
+	}
+	detail["link"], detail["kind"], detail["bytes"], detail["outcome"] = l.link, Kind(l.public), bytes, outcome
 	if s.Log == nil {
 		return
 	}
@@ -465,7 +633,7 @@ func (s *Service) filed(ctx context.Context, p authz.Principal, id int64) (title
 	return title, status, err
 }
 
-func (s *Service) ingest(w http.ResponseWriter, r *http.Request, token string, c claim, max int64) (ingest.Result, authz.Principal, error) {
+func (s *Service) ingest(w http.ResponseWriter, r *http.Request, token string, c claim, u *upload, max int64) (ingest.Result, authz.Principal, error) {
 	principal := func(ctx context.Context) (authz.Principal, error) {
 		p, err := s.PrincipalFor(ctx, c.userID)
 		p.ViaClaude = true
@@ -482,7 +650,7 @@ func (s *Service) ingest(w http.ResponseWriter, r *http.Request, token string, c
 	if name == "" {
 		name = "upload"
 	}
-	body := &sent{r: http.MaxBytesReader(w, r.Body, max)}
+	body := &sent{r: http.MaxBytesReader(w, r.Body, max), n: &u.read}
 	// Kept here too, so that an account gone is known however the refusal comes back.
 	var gone error
 	res, err := s.Ingest.Ingest(r.Context(), p, ingest.Input{
@@ -490,6 +658,8 @@ func (s *Service) ingest(w http.ResponseWriter, r *http.Request, token string, c
 		Filename:     name,
 		Source:       "claude",
 		CollectionID: c.collectionID,
+		Size:         c.size,
+		SHA256:       c.sha,
 		Recheck: func(ctx context.Context) (authz.Principal, error) {
 			now, err := principal(ctx)
 			if errors.Is(err, auth.ErrDisabled) || errors.Is(err, auth.ErrNotFound) {
@@ -526,11 +696,13 @@ func (s *Service) stopped() bool { return s.Stopping != nil && s.Stopping.Err() 
 // sent keeps a failure to read what was sent, to tell it from a failure to store it.
 type sent struct {
 	r   io.Reader
+	n   *atomic.Int64 // bytes read
 	err error
 }
 
 func (s *sent) Read(b []byte) (int, error) {
 	n, err := s.r.Read(b)
+	s.n.Add(int64(n))
 	if err != nil && err != io.EOF {
 		s.err = err
 	}
@@ -547,6 +719,8 @@ func refusal(err error) (status int, problem, again, reason string) {
 		return http.StatusServiceUnavailable, stopping, sameLink, stoppedMid
 	case errors.Is(err, ingest.ErrTooLarge), errors.As(err, &tooBig):
 		return http.StatusRequestEntityTooLarge, tooLarge, sendSmaller, overSize
+	case errors.Is(err, ingest.ErrOtherFile):
+		return http.StatusUnprocessableEntity, otherSum, sendRight, wrongFile
 	case errors.Is(err, ingest.ErrUnsupported):
 		return http.StatusUnsupportedMediaType, wrongKind, sendRight, wrongType
 	case errors.Is(err, ingest.ErrForbidden):

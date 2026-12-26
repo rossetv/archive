@@ -65,4 +65,21 @@ async function saveSaid(page, word) {
   return where.getByText(word, { exact: true });
 }
 
-module.exports = { noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };
+// The bodies of every answer the page gets from a matching address. Each is read before the page has it, as the
+// browser throws one away when the page is left.
+async function keepAnswers(page, url) {
+  const answers = [];
+  await page.route(url, (route) => {
+    const answer = (async () => {
+      const response = await route.fetch();
+      const body = await response.text();
+      await route.fulfill({ response });
+      return body;
+    })();
+    answers.push(answer);
+    return answer;
+  });
+  return answers;
+}
+
+module.exports = { keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };

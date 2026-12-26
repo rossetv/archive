@@ -6,7 +6,9 @@ package ingest
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -126,6 +128,12 @@ func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Resu
 	}
 	mime, ok := Sniff(head)
 	if !ok {
+		// Where a file was promised, another one is that before it is of a wrong kind.
+		if in.SHA256 != "" {
+			if err := compare(head, in); err != nil {
+				return Result{}, err
+			}
+		}
 		return Result{}, ErrUnsupported
 	}
 
@@ -150,6 +158,22 @@ func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Resu
 		s.Queue.Wake()
 	}
 	return res, nil
+}
+
+// compare reads the rest of a file that will not be kept, and answers
+// ErrOtherFile when it is not the one promised.
+func compare(head []byte, in Input) error {
+	h := sha256.New()
+	_, _ = h.Write(head)
+	// One byte past the promised size is enough to tell that it is longer.
+	n, err := io.Copy(h, io.LimitReader(in.Reader, in.Size+1-int64(len(head))))
+	if err != nil {
+		return err
+	}
+	if int64(len(head))+n != in.Size || hex.EncodeToString(h.Sum(nil)) != in.SHA256 {
+		return ErrOtherFile
+	}
+	return nil
 }
 
 // record makes the document of a stored file.

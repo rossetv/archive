@@ -64,7 +64,7 @@ func (t *tools) addCopy(s *sdk.Server) {
 		apps = append(apps, a.Host())
 	}
 	add(t, s, "copy_document_to_app", "Copy a document to another app",
-		"Copy a document's original file from Archive straight to another app ("+strings.Join(apps, ", ")+"), without you seeing the file. First get a one-time link from that app's own link tool (Budget's, for example, or the tool of a mail or chat app that makes a link for a file to send), then give it here with the document's id. The file goes as it is, under its own file name; only a HEIC photo may be turned into a JPEG, for an app that needs that. The answer has the sha256 of the bytes sent: when the file is to go out by WhatsApp, give it to send_handed_file as sha256. If the result is unclear, never repeat the copy without first looking in that app.",
+		"Copy a document's original file from Archive straight to another app ("+strings.Join(apps, ", ")+"), without you seeing the file. First get a one-time link from that app's own link tool (Budget's, for example, or the tool of a mail or chat app that makes a link for a file to send), then give it here with the document's id. The file goes as it is, under its own file name; only a HEIC photo may be turned into a JPEG, for an app that needs that. The answer has the sha256 of the bytes sent: give it to that app's own tool where it asks for a sha256. If the result is unclear, never repeat the copy without first looking in that app.",
 		&sdk.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(true)}, t.copyDocument)
 }
 

@@ -528,6 +528,35 @@ func TestWhenNoConfirmationIsRecorded(t *testing.T) {
 	}
 }
 
+// A mail rule that forwards everything to the inbox sends a confirmation back without its Auto-Submitted.
+func TestAConfirmationForwardedBackSetsOffNoOtherUnlessItFilesSomething(t *testing.T) {
+	told := letter.Compose(nil, "Water bill", acceptAddr, "https://archive.example.com")
+	for name, tc := range map[string]struct {
+		atts []att
+		want int
+	}{
+		"with no file":                    {nil, 0},
+		"with a file Archive cannot take": {[]att{{name: "logo.gif", mime: "image/gif", body: []byte("GIF89a")}}, 0},
+		"with a new document":             {[]att{pdfAtt("a.pdf", "a")}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.confirmations()
+			raw := msg("alex@example.org", acceptAddr, "f1@example.org", goodAuth, tc.atts...)
+			raw = bytes.Replace(raw, []byte("Subject: Water bill"), []byte("Subject: Fwd: "+told.Subject), 1)
+			e.deliver(bytes.Replace(raw, []byte("hello"), []byte(told.Text), 1))
+			e.poll()
+			if n := e.n(`SELECT count(*) FROM mail_seen WHERE outcome = ?`, fmt.Sprintf("imported %d", tc.want)); n != 1 {
+				t.Fatal("the message was not dealt with as the sender's")
+			}
+			if n := e.n(`SELECT count(*) FROM confirmations`); n != tc.want {
+				t.Errorf("confirmations = %d, want %d", n, tc.want)
+			}
+		})
+	}
+}
+
 func TestChangingTheKindAndBackFilesNothingAgain(t *testing.T) {
 	e, s3 := newSESEnv(t)
 	e.confirmations()

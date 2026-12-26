@@ -373,6 +373,27 @@ func TestOnlyThePromisedFileBecomesADocument(t *testing.T) {
 	}
 }
 
+func TestAPromisedFileIsComparedBeforeItsKindIsLookedAt(t *testing.T) {
+	s, _ := setup(t)
+	// Longer than what the kind is told from, so that the rest is compared too.
+	want := bytes.Repeat([]byte("text "), sniffLen)
+	sum := sha256.Sum256(want)
+	promised := func(body []byte) Input {
+		in := up("bill.pdf", body)
+		in.Size, in.SHA256 = int64(len(want)), hex.EncodeToString(sum[:])
+		return in
+	}
+	other := append(bytes.Clone(want[:len(want)-1]), '!')
+	for _, c := range []struct {
+		body []byte
+		want error
+	}{{other, ErrOtherFile}, {append(bytes.Clone(want), '!'), ErrOtherFile}, {want, ErrUnsupported}} {
+		if _, err := s.Ingest(context.Background(), principal(1, 1), promised(c.body)); !errors.Is(err, c.want) {
+			t.Errorf("%d bytes: got %v, want %v", len(c.body), err, c.want)
+		}
+	}
+}
+
 // A stop between the file taking its place and its document must not leave a file the clean-up cannot place.
 func TestAFileIsKnownToTheCleanUpBeforeItTakesItsPlace(t *testing.T) {
 	s, d := setup(t)

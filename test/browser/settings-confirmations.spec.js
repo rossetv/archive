@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, keepAnswers } = require('./support/helpers');
 
 // Each test saves the settings, which every other one would see.
 test.use({ ownStandin: true });
@@ -47,10 +47,7 @@ async function saveByApi(page, standin) {
 
 test('off until set up: the server appears with the switch, a test reaches me and the password is never shown', async ({ page, standin }) => {
   const { smtp } = standin.info;
-  const answers = [];
-  page.on('response', (r) => {
-    if (r.url().includes('/api/settings/confirmations')) answers.push(r.text());
-  });
+  const answers = await keepAnswers(page, '**/api/settings/confirmations**');
   await page.goto(PAGE);
   await expect(onSwitch(page)).toHaveAttribute('aria-checked', 'false');
   await expect(field(page, 'Server')).toBeHidden();

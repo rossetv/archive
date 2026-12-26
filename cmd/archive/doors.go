@@ -95,10 +95,12 @@ func listenSocket(path string) (net.Listener, error) {
 			return nil, err
 		}
 	}
-	ln, err := net.Listen("unix", path)
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		return nil, err
 	}
+	// By then the path may be a newer run's socket; a start removes what is left.
+	ln.SetUnlinkOnClose(false)
 	if err := os.Chmod(path, 0o666); err != nil { //nolint:gosec // the door's caller is another user
 		_ = ln.Close()
 		return nil, err

@@ -97,6 +97,31 @@ func TestUploadDoorsListenWhereSet(t *testing.T) {
 	}
 }
 
+func TestAStoppingCopyLeavesTheNewCopysSocket(t *testing.T) {
+	// A socket's path may only be short, shorter than t.TempDir gives.
+	dir, err := os.MkdirTemp("", "d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "public.sock")
+	old, err := listenSocket(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := listenSocket(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = next.Close() }()
+	_ = old.Close()
+	c, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatalf("the new socket is gone: %v", err)
+	}
+	_ = c.Close()
+}
+
 func TestUploadDoorTakesNoFileForItsSocket(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s")
 	if err := os.WriteFile(path, []byte("kept"), 0o600); err != nil {

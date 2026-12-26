@@ -79,6 +79,14 @@ test.describe('reading', () => {
       const res = await route.fetch();
       await route.fulfill({ response: res, json: { ...(await res.json()), all_collections: false } });
     });
+    await open(page, 'Team');
+    // With no column of ticks, the names still take the room: one is not broken over lines.
+    const name = page.getByRole('cell', { name: 'Under-12s', exact: true });
+    expect(await name.evaluate((td) => {
+      const words = document.createRange();
+      words.selectNodeContents(td);
+      return words.getClientRects().length;
+    })).toBe(1);
     await open(page, 'Account');
     await account(page, '1234 5678').locator('.also').click();
     await expect(page.locator('.tax .chip').first()).toBeVisible();

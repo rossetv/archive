@@ -4,6 +4,7 @@ import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
 import { fold } from '../common.js';
 import { addCleanup, plural, holdHere, notice, failed, dialog, submitter } from './ui.js';
+import { seesTrash } from './attribute-delete.js';
 
 // What the ready-made lists are called, and one and several of what they hold.
 const WORDS = {
@@ -19,8 +20,7 @@ const SHORT = 8;
 // The documents a change reaches, in words. Those in Trash are counted only for who may see it.
 export function affected(ctx, i) {
   const docs = (n) => plural(n.toLocaleString('en-GB'), 'document', 'documents');
-  const seesTrash = ctx.can('view') && ['trash', 'restore', 'empty_trash'].some((p) => ctx.can(p));
-  if (!seesTrash) return i.documents ? `${docs(i.documents)}, and any in the Trash,` : 'Any in the Trash';
+  if (!seesTrash(ctx)) return i.documents ? `${docs(i.documents)}, and any in the Trash,` : 'Any in the Trash';
   if (!i.in_trash) return docs(i.documents);
   return i.documents ? `${docs(i.documents + i.in_trash)}, ${i.in_trash} of them in Trash,` : `${docs(i.in_trash)} in Trash`;
 }
@@ -100,7 +100,7 @@ export async function values(ctx, attribute, changed) {
     // With no row left, it is the page's own menu.
     if ([document.body, document.getElementById('page')].includes(document.activeElement)) (table.querySelector('.check') || document.querySelector('.attr-head button'))?.focus({ preventScroll: true });
   };
-  const act = (op, vs) => valueDialog(ctx, { key, isId, words }, op, vs, all, after);
+  const act = (op, vs, taken) => valueDialog(ctx, { key, isId, words }, op, vs, all, after, taken);
 
   // Ticks change on the rows as they are: drawing them again would lose the focus.
   const mark = () => {
@@ -150,7 +150,9 @@ export async function values(ctx, attribute, changed) {
     try {
       await api.del(path, body);
     } catch (e) {
-      ctx.toast(capital(e.message), { kind: 'bad' });
+      // Documents print the ID, so what happens to them is shown first.
+      if (e.impact) act('removeId', [v], { id: text, impact: e.impact });
+      else ctx.toast(capital(e.message), { kind: 'bad' });
       return;
     }
     ctx.toast(isId ? `${text} is no longer part of ${nameOf(v)}` : `“${text}” is no longer another name for ${nameOf(v)}`, {
@@ -239,8 +241,9 @@ export async function values(ctx, attribute, changed) {
   return section;
 }
 
-// vs: the values to change, more than one only for a merge or a delete.
-function valueDialog(ctx, { key, isId, words }, op, vs, all, draw) {
+// vs: the values to change, more than one only for a merge or a delete. taken: the ID to remove that documents
+// print, with what the server said of them.
+function valueDialog(ctx, { key, isId, words }, op, vs, all, draw, taken) {
   const [v] = vs;
   const many = vs.length > 1;
   const list = `/api/taxonomy/${key}`;
@@ -296,6 +299,20 @@ function valueDialog(ctx, { key, isId, words }, op, vs, all, draw) {
         return done(close, 'Added');
       });
       return { body: [id, h('p', { class: 'hint' }, 'Numbers, letters or both. Spaces and dashes make no difference.'), note], foot: [cancel(close, 'dlg-cancel'), btn] };
+    });
+  } else if (op === 'removeId') {
+    dialog(ctx, { title: `Remove ${taken.id}?`, desc: `It comes off ${nameOf(v)}.` }, (close) => {
+      const { note, btn } = submitter('Remove', async () => {
+        await api.del(`${base}/ids?confirm=1`, { id: taken.id });
+        holdHere();
+        return done(close, `${taken.id} is on an account of its own now`);
+      }, { danger: true });
+      paintImpact(taken.impact, (i) => {
+        const one = seesTrash(ctx) && i.documents + (i.in_trash || 0) === 1;
+        return `${affected(ctx, i)} ${one ? 'prints it. It moves to an account of its own.' : 'print it. They move to an account of their own.'}`;
+      });
+      const back = h('p', { class: 'hint' }, 'To go back, merge the two accounts.');
+      return { body: [impactBox, back, note], foot: [cancel(close), btn] };
     });
   } else if (op === 'merge') {
     const kept = isId ? 'takes the IDs of the others' : 'remembers the other names';

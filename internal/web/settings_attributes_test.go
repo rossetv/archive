@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -217,17 +218,48 @@ func (e *attrEnv) account(t *testing.T) (other int64) {
 	return other
 }
 
-func TestAnIDThatDocumentsPrintStaysWithAWordForWhoMaySeeThem(t *testing.T) {
+func TestAnIDThatDocumentsPrintComesOffOnlyAfterAYes(t *testing.T) {
 	e := newAttrEnv(t)
 	other := e.account(t)
 	const path = "/api/taxonomy/account/9001/ids"
-	if body := e.ok(t, 409, "DELETE", path, `{"id":"AE-20417"}`); !strings.Contains(body, "Documents with this ID are on this account") {
-		t.Errorf("seen: %s", body)
+	const body = `{"id":"AE-20417"}`
+	on := func(doc int64) (account int64) {
+		t.Helper()
+		if err := e.D.DB.R.QueryRow(`SELECT value_id FROM document_values WHERE document_id = ? AND value_id >= 9001`, doc).Scan(&account); err != nil {
+			t.Fatal(err)
+		}
+		return account
 	}
+	asked := func() api.IDRefusal {
+		t.Helper()
+		var out api.IDRefusal
+		if err := json.Unmarshal([]byte(e.ok(t, 409, "DELETE", path, body)), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got := asked().Impact; got.Documents != 1 || !slices.Equal(got.Samples, []string{"Gas bill"}) {
+		t.Errorf("asked %+v", got)
+	}
+	// Whoever may not see the Trash is told no number of it, nor a title.
 	e.trashDoc(t, other)
 	e.exec(t, `UPDATE groups SET perms = perms & ~? WHERE name = 'Alex group'`, int(trashPerms))
-	if body := e.ok(t, 409, "DELETE", path, `{"id":"AE-20417"}`); !strings.Contains(body, "This ID can't be removed.") {
-		t.Errorf("unseen: %s", body)
+	if got := asked().Impact; got.Documents != 0 || got.InTrash != 0 || len(got.Samples) != 0 {
+		t.Errorf("told of the Trash: %+v", got)
+	}
+	if on(other) != 9001 {
+		t.Fatal("moved without a yes")
+	}
+
+	e.ok(t, 200, "DELETE", path+"?confirm=1", body)
+	moved := on(other)
+	if moved == 9001 {
+		t.Fatal("the document stayed")
+	}
+	// A document that carries the ID from now on is on the new account.
+	e.ok(t, 200, "PATCH", docPath(e.AlexDoc, ""), `{"attributes":{"account":{"id":"AE-20417"}}}`)
+	if got := on(e.AlexDoc); got != moved {
+		t.Errorf("filed on %d, want %d", got, moved)
 	}
 }
 

@@ -61,6 +61,12 @@ func (s *settingsAPI) changeValue(w http.ResponseWriter, r *http.Request, action
 	if err == nil {
 		err = do(p, r.PathValue("kind"), id)
 	}
+	var printed *taxonomy.PrintedIDError
+	if errors.As(err, &printed) {
+		im := printed.Impact
+		JSON(w, http.StatusConflict, api.IDRefusal{Error: printed.Error(), Impact: api.ImpactResponse{Documents: im.Documents, InTrash: im.InTrash, Samples: im.Samples}})
+		return
+	}
 	if err == nil {
 		v, err = s.valueByID(r, id)
 	}
@@ -107,6 +113,9 @@ func (s *settingsAPI) addID(w http.ResponseWriter, r *http.Request) {
 func (s *settingsAPI) removeID(w http.ResponseWriter, r *http.Request) {
 	var req api.ValueIDRequest
 	s.changeValue(w, r, "remove ID", &req, func(p authz.Principal, kind string, id int64) error {
+		if r.URL.Query().Get("confirm") == "1" {
+			return s.Taxonomy.SplitID(r.Context(), p, kind, id, req.ID)
+		}
 		return s.Taxonomy.RemoveID(r.Context(), p, kind, id, req.ID)
 	})
 }

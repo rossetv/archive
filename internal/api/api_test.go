@@ -124,6 +124,7 @@ var golden = map[string]func() any{
 	"attribute_setup_request.json":           func() any { return new(AttributeSetupRequest) },
 	"places.json":                            func() any { return new(PlacesResponse) },
 	"value_id_request.json":                  func() any { return new(ValueIDRequest) },
+	"value_id_refusal.json":                  func() any { return new(IDRefusal) },
 	"changes_undo_request.json":              func() any { return new(UndoRequest) },
 	"changes_undo_refusal.json":              func() any { return new(UndoRefusal) },
 	"me_attributes.json":                     func() any { return new(MeResponse) },

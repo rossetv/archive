@@ -447,6 +447,14 @@ type ValueIDRequest struct {
 	ID string `json:"id"`
 }
 
+// IDRefusal is the 409 body of DELETE /api/taxonomy/{kind}/{id}/ids for an ID
+// that documents on the account print: Impact is those the reader may be told
+// of. With ?confirm=1 they move to a new account that has this ID alone.
+type IDRefusal struct {
+	Error  string         `json:"error"`
+	Impact ImpactResponse `json:"impact"`
+}
+
 // MergeRequest is the body of POST /api/taxonomy/{kind}/{id}/merge: the value
 // is folded into IntoID. It answers Value (the survivor).
 // DELETE /api/taxonomy/{kind}/{id} answers 204 and clears the value from

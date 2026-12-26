@@ -131,24 +131,6 @@ func TestUndoingAnAccountMergeTakesLaterDocumentsBackWithTheirID(t *testing.T) {
 	}
 }
 
-func TestAnIDADocumentPrintsStaysOnItsAccount(t *testing.T) {
-	for p, told := range map[*authz.Principal]bool{&admin: false, &trashManager: true} {
-		s, d := accountsSetup(t)
-		// The account is also on a live document, so it is in both readers' reach.
-		run(t, d, `UPDATE documents SET trashed_at = 5 WHERE id = 1;
-			UPDATE document_values SET value_id = 1, printed = 'AE-20417' WHERE document_id = 4`)
-		before := held(t, d)
-		var used *taxonomy.IDInUseError
-		if err := s.RemoveID(ctx, *p, "account", 1, "12345678"); !errors.As(err, &used) ||
-			strings.Contains(used.Text(), "ocument") != told {
-			t.Errorf("user %d: %v", p.UserID, err)
-		}
-		if got := held(t, d); got != before {
-			t.Errorf("got %s", got)
-		}
-	}
-}
-
 // trashManager is admin who may also see the Trash.
 var trashManager = authz.Principal{UserID: 2, Perms: admin.Perms | authz.Trash, AllCollections: true}
 

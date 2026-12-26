@@ -7,8 +7,10 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/idmatch"
 	"github.com/rossetv/archive/internal/store"
@@ -31,48 +33,50 @@ func (e *IDTakenError) Text() string {
 	return cmp.Or(e.Account, "Another one") + " already has this ID"
 }
 
-// IDInUseError refuses taking off an account an ID that a document on it prints.
-// Seen says that the caller sees such a document.
-type IDInUseError struct{ Seen bool }
+// PrintedIDError asks for a yes before an ID that documents print is taken off
+// their account. Impact is those the caller may be told of, none of which may be.
+type PrintedIDError struct{ Impact Impact }
 
-func (e *IDInUseError) Error() string { return "a document of the account prints this ID" }
-
-// Text is what a person is told.
-func (e *IDInUseError) Text() string {
-	if !e.Seen {
-		return "This ID can't be removed."
-	}
-	return "Documents with this ID are on this account, so move them to another account first."
+func (e *PrintedIDError) Error() string {
+	return "documents print this ID; confirm to move them to an account of their own"
 }
 
-// printedOn is an IDInUseError where a document on the account prints the ID.
-func printedOn(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, account int64, id string) error {
+// printing is the documents on the account that print the ID, trashed ones too,
+// and what p may be told of them.
+func printing(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, account int64, id string) ([]int64, Impact, error) {
+	im := Impact{Samples: []string{}}
 	seen, args := seenScope(p, "d")
-	query := "SELECT j.printed, " + seen + " FROM document_values j JOIN documents d ON d.id = j.document_id WHERE j.attribute_id = ? AND j.value_id = ?" //nolint:gosec // the condition is fixed text
+	query := "SELECT d.id, d.title, d.filename, d.trashed_at IS NOT NULL, j.printed, " + seen + //nolint:gosec // the condition is fixed text
+		" FROM document_values j JOIN documents d ON d.id = j.document_id WHERE j.attribute_id = ? AND j.value_id = ? ORDER BY d.updated_at DESC, d.id DESC"
 	rows, err := tx.QueryContext(ctx, query, append(args, k.ID, account)...)
 	if err != nil {
-		return err
+		return nil, im, err
 	}
 	defer func() { _ = rows.Close() }()
-	var used *IDInUseError
+	var docs []int64
 	for rows.Next() {
-		var printed string
-		var visible bool
-		if err := rows.Scan(&printed, &visible); err != nil {
-			return err
+		var doc int64
+		var title, filename, printed string
+		var trashed, visible bool
+		if err := rows.Scan(&doc, &title, &filename, &trashed, &printed, &visible); err != nil {
+			return nil, im, err
 		}
 		if idmatch.Norm(printed) != idmatch.Norm(id) {
 			continue
 		}
-		if used == nil {
-			used = &IDInUseError{}
+		docs = append(docs, doc)
+		switch {
+		case !visible:
+		case trashed:
+			im.InTrash++
+		default:
+			im.Documents++
+			if len(im.Samples) < impactSamples {
+				im.Samples = append(im.Samples, cmp.Or(title, filename))
+			}
 		}
-		used.Seen = used.Seen || visible
 	}
-	if err := rows.Err(); err != nil || used == nil {
-		return err
-	}
-	return used
+	return docs, im, rows.Err()
 }
 
 // accounts are the accounts p knows of, by id; nil for a kind that has names.
@@ -207,16 +211,27 @@ func (s *Service) AddID(ctx context.Context, p authz.Principal, kind string, id 
 	return &IDTakenError{a.Written(firstID(a))}
 }
 
-// RemoveID takes an ID off an account. The last one is ErrLastID, and one that a
-// document on the account prints is an IDInUseError.
+// RemoveID takes an ID off an account. The last one is ErrLastID, and one that
+// documents on the account print is a PrintedIDError, with nothing done.
 func (s *Service) RemoveID(ctx context.Context, p authz.Principal, kind string, id int64, removed string) error {
+	return s.removeID(ctx, p, kind, id, removed, false)
+}
+
+// SplitID is RemoveID after the yes: the documents that print the ID move to a
+// new account that has it alone. Merging the two accounts takes it back.
+func (s *Service) SplitID(ctx context.Context, p authz.Principal, kind string, id int64, removed string) error {
+	return s.removeID(ctx, p, kind, id, removed, true)
+}
+
+func (s *Service) removeID(ctx context.Context, p authz.Principal, kind string, id int64, removed string, split bool) error {
 	return s.change(ctx, p, kind, id, kindInfo.account, func(tx *sql.Tx, k kindInfo) error {
-		owner, err := idOwner(ctx, tx, k, removed)
+		var shown string
+		err := tx.QueryRowContext(ctx, `SELECT shown FROM attribute_ids WHERE attribute_id = ? AND norm = ? AND value_id = ?`, k.ID, idmatch.Norm(removed), id).Scan(&shown)
+		if errors.Is(err, sql.ErrNoRows) {
+			return store.ErrNotFound
+		}
 		if err != nil {
 			return err
-		}
-		if owner != id {
-			return store.ErrNotFound
 		}
 		var held int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM attribute_ids WHERE attribute_id = ? AND value_id = ?`, k.ID, id).Scan(&held); err != nil {
@@ -225,12 +240,56 @@ func (s *Service) RemoveID(ctx context.Context, p authz.Principal, kind string, 
 		if held < 2 {
 			return ErrLastID
 		}
-		if err := printedOn(ctx, tx, p, k, id, removed); err != nil {
+		docs, im, err := printing(ctx, tx, p, k, id, removed)
+		if err != nil {
 			return err
+		}
+		if len(docs) > 0 && !split {
+			return &PrintedIDError{im}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM attribute_ids WHERE attribute_id = ? AND norm = ?`, k.ID, idmatch.Norm(removed)); err != nil {
 			return err
 		}
-		return keepNamed(ctx, tx, k, id)
+		if err := keepNamed(ctx, tx, k, id); err != nil || len(docs) == 0 {
+			return err
+		}
+		return s.moveToOwn(ctx, tx, k, shown, docs)
 	})
+}
+
+// moveToOwn makes the account of an ID that has just come off another, and moves
+// the documents to it.
+func (s *Service) moveToOwn(ctx context.Context, tx *sql.Tx, k kindInfo, id string, docs []int64) error {
+	// Upsert finds by name, and would give back the account the ID has just left.
+	if err := freeName(ctx, tx, k, id, []idShown{}); err != nil {
+		return err
+	}
+	account, err := attributes.Upsert(ctx, tx, k.Attribute, id)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO attribute_ids (attribute_id, norm, value_id, shown) VALUES (?, ?, ?, ?)`, k.ID, idmatch.Norm(id), account, id); err != nil {
+		return err
+	}
+	list, err := json.Marshal(docs)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE document_values SET value_id = ? WHERE attribute_id = ? AND document_id IN (SELECT value FROM json_each(?))`, account, k.ID, string(list)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE documents SET updated_at = ? WHERE id IN (SELECT value FROM json_each(?))`, s.now().Unix(), string(list)); err != nil {
+		return err
+	}
+	return s.reindex(ctx, tx, docs)
+}
+
+// freeName renames the account that goes by name, so that another may: to the
+// first of its IDs that is not leaving it, else to the name and its number.
+func freeName(ctx context.Context, tx *sql.Tx, k kindInfo, name string, leaving []idShown) error {
+	_, err := tx.ExecContext(ctx, `UPDATE attribute_values SET name = COALESCE(
+		(SELECT shown FROM attribute_ids i WHERE i.attribute_id = attribute_values.attribute_id AND i.value_id = attribute_values.id
+			AND i.norm NOT IN (SELECT value ->> 'norm' FROM json_each(?)) ORDER BY norm LIMIT 1), name || ' ' || id)
+		WHERE attribute_id = ? AND name = ?`, jsonOf(leaving), k.ID, name)
+	return err
 }

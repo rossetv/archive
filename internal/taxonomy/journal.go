@@ -912,10 +912,7 @@ func reviveAccount(ctx context.Context, tx *sql.Tx, k kindInfo, c entry, ex extr
 		return owner, err
 	}
 	// The target may have come to be named by that ID, which is leaving it.
-	if _, err := tx.ExecContext(ctx, `UPDATE attribute_values SET name = COALESCE(
-		(SELECT shown FROM attribute_ids i WHERE i.attribute_id = attribute_values.attribute_id AND i.value_id = attribute_values.id
-			AND i.norm NOT IN (SELECT value ->> 'norm' FROM json_each(?)) ORDER BY norm LIMIT 1), name || ' ' || id)
-		WHERE attribute_id = ? AND name = ?`, jsonOf(ex.IDs), k.ID, ex.Name); err != nil {
+	if err := freeName(ctx, tx, k, ex.Name, ex.IDs); err != nil {
 		return 0, err
 	}
 	r, err := tx.ExecContext(ctx, `INSERT INTO attribute_values (id, attribute_id, name, own_name)

@@ -41,7 +41,7 @@ func TestConcurrentUse(t *testing.T) {
 
 func TestEveryPartHasItsOwnExplanation(t *testing.T) {
 	seen := map[string]bool{}
-	for _, p := range []string{Mail, AIAnthropic, AIOpenAI, Connector, SignIn, Attributes} {
+	for _, p := range []string{Mail, AIAnthropic, AIOpenAI, Connector, SignIn, Attributes, Confirmations} {
 		e := Explanation(p, "")
 		if e == Explanation("nothing", "") || seen[e] {
 			t.Errorf("%s has no sentence of its own: %q", p, e)
@@ -57,5 +57,11 @@ func TestAnAIExplanationSaysWhatStartsTheWaitingDocumentsAgain(t *testing.T) {
 				t.Errorf("%s with fault %q: %q does not mention %q", part, fault, e, want)
 			}
 		}
+	}
+}
+
+func TestAnAmazonInboxIsNotCalledAMailbox(t *testing.T) {
+	if e := Explanation(Mail, FaultAmazon); !strings.Contains(e, "Amazon") || strings.Contains(e, "mailbox") {
+		t.Errorf("explanation = %q", e)
 	}
 }

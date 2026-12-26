@@ -152,7 +152,8 @@ type Result struct {
 	Usage        ai.Usage
 
 	asked  attributes.Set
-	unsure bool // the model said "low" and named no doubt
+	low    bool // the model said "low"
+	unsure bool // and named no doubt
 }
 
 const (
@@ -530,7 +531,8 @@ func build(a answer, in Input, usage ai.Usage) Result {
 	}
 	// Which doubts count depends on the collection, so Settle decides.
 	r.asked = list
-	r.unsure = a.Confidence == "low" && len(a.Doubts) == 0
+	r.low = a.Confidence == "low"
+	r.unsure = r.low && len(a.Doubts) == 0
 	r.Doubts = read.cleanDoubts(a, in, list)
 	return r
 }

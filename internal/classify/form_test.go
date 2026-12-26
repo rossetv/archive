@@ -363,6 +363,7 @@ func TestSettleAsksOnlyWhereTheAttributeAsksAndApplies(t *testing.T) {
 		return out
 	}
 	set := change(household(), "person", func(a *attributes.Attribute) { a.Ask = false })
+	set = change(set, "a14", func(a *attributes.Attribute) { a.Ask = true })
 	all := func(string) bool { return true }
 	for name, c := range map[string]struct {
 		confidence string
@@ -373,14 +374,35 @@ func TestSettleAsksOnlyWhereTheAttributeAsksAndApplies(t *testing.T) {
 		"sure of everything":             {"high", doubt(), all, false},
 		"low naming no doubt":            {"low", doubt(), all, true},
 		"low on one that never asks":     {"low", doubt("tag", "person"), all, false},
-		"high with a doubt that asks":    {"high", doubt("sender"), all, true},
+		"high on one of the five":        {"high", doubt("sender", "type", "tag", "note"), all, false},
+		"medium on the title and date":   {"medium", doubt("title", "date"), all, false},
+		"high on an ID":                  {"high", doubt("account"), all, true},
+		"medium on one of the home's":    {"medium", doubt("a14"), all, true},
+		"low on one of the five":         {"low", doubt("sender"), all, true},
+		"low on the title":               {"low", doubt("title"), all, true},
 		"low on one that does not apply": {"low", doubt("sender"), func(k string) bool { return k != "sender" }, false},
 		"the date":                       {"low", doubt("date"), func(string) bool { return false }, true},
 	} {
-		r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": c.confidence, "doubts": c.doubts, "sender": "Acme Energy"})
+		r := filed(t, Input{Attributes: set}, "Account 1234 5678", map[string]any{"confidence": c.confidence, "doubts": c.doubts, "sender": "Acme Energy",
+			"account": map[string]any{"id": "1234 5678", "others": []string{}}})
 		if got := r.Settle(c.applies); got != c.asks || got != r.NeedsLook || !got && len(r.Doubts) != 0 {
 			t.Errorf("%s: asks %v, doubts %+v", name, got, r.Doubts)
 		}
+	}
+}
+
+func TestASmallDoubtKeepsTheValueAndAsksOnlyAboutTheRest(t *testing.T) {
+	set := change(household(), "a14", func(a *attributes.Attribute) { a.Ask = true })
+	r := filed(t, Input{Attributes: set}, "x", map[string]any{
+		"confidence": "medium", "sender": "Acme Energy", "a14": []string{"Chess"},
+		"doubts": []any{
+			map[string]any{"field": "sender", "why": "w", "printed": "", "others": []any{}},
+			map[string]any{"field": "a14", "why": "w", "printed": "", "others": []any{}},
+		},
+	})
+	if !r.Settle(func(string) bool { return true }) || r.Sender != "Acme Energy" || r.Fields&FieldSender == 0 ||
+		len(r.Doubts) != 1 || r.Doubts[0].Field != "a14" {
+		t.Errorf("%+v", r)
 	}
 }
 

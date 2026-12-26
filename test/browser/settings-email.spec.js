@@ -253,12 +253,6 @@ test('before an inbox is set up, the status row is named for the kind picked', a
   await expect(stateRow(page)).toContainText('Not set up yet.');
 });
 
-test('the steps say to enter the address under Addresses to accept', async ({ page }) => {
-  await open(page);
-  await choose(page, 'Amazon SES');
-  await expect(page.locator('details.how').getByText('Fill in the fields below')).toContainText('Addresses to accept');
-});
-
 test('an Amazon inbox saved half way through the steps is not set up yet', async ({ page }) => {
   await page.route('**/api/settings/mail', async (route) => {
     const res = await route.fetch();

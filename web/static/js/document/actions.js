@@ -192,7 +192,11 @@ export async function looksRight() {
   if (ok && changed) wroteNothing(mine);
   mine.confirming = false;
   redraw();
-  if (!ok) return;
+  if (!ok) {
+    // Refused, it may be, over an attribute turned off since: the next press leaves it out.
+    refreshMe().then(() => { if (st === mine) draw(); });
+    return;
+  }
   refreshMe();
   if (changed) {
     const settled = mine.doc.status !== 'needs';

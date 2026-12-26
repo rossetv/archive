@@ -156,8 +156,10 @@ type Result struct {
 	Values       map[string]Value // by key
 	Usage        ai.Usage
 
-	asked  attributes.Set
-	unsure bool // Low, and no doubt named
+	Undated bool // the document has no date but one that a doubt may offer; set before Settle
+
+	asked attributes.Set
+	named []string // the fields the model doubted, also those not asked about
 }
 
 const (
@@ -540,7 +542,9 @@ func build(a answer, in Input, usage ai.Usage) Result {
 	}
 	// Which doubts count depends on the collection, so Settle decides.
 	r.asked = list
-	r.unsure = r.Low && len(a.Doubts) == 0
+	for _, d := range a.Doubts {
+		r.named = append(r.named, strings.ToLower(d.Field))
+	}
 	r.Doubts = read.cleanDoubts(a, in, list)
 	return r
 }

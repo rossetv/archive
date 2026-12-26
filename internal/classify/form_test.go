@@ -373,6 +373,9 @@ func TestADoubtHoldsTheAnswerAndOnlyPrintedAlternatives(t *testing.T) {
 	}
 }
 
+func everywhere(string) bool { return true }
+func nobody(string) bool     { return false }
+
 func TestSettleAsksOnlyWhereTheAttributeAsksAndApplies(t *testing.T) {
 	doubt := func(fields ...string) []any {
 		out := []any{}
@@ -383,7 +386,7 @@ func TestSettleAsksOnlyWhereTheAttributeAsksAndApplies(t *testing.T) {
 	}
 	set := change(household(), "person", func(a *attributes.Attribute) { a.Ask = false })
 	set = change(set, "a14", func(a *attributes.Attribute) { a.Ask = true })
-	all := func(string) bool { return true }
+	all := everywhere
 	for name, c := range map[string]struct {
 		confidence string
 		doubts     []any
@@ -392,7 +395,6 @@ func TestSettleAsksOnlyWhereTheAttributeAsksAndApplies(t *testing.T) {
 	}{
 		"sure of everything":              {"high", doubt(), all, false},
 		"low naming no doubt":             {"low", doubt(), all, true},
-		"low on one that never asks":      {"low", doubt("tag", "person"), all, false},
 		"high on one of the five":         {"high", doubt("type"), all, true},
 		"medium on the title and date":    {"medium", doubt("title", "date"), all, false},
 		"high on an ID":                   {"high", doubt("account"), all, true},
@@ -401,13 +403,38 @@ func TestSettleAsksOnlyWhereTheAttributeAsksAndApplies(t *testing.T) {
 		"low on the title":                {"low", doubt("title"), all, true},
 		"high on one that does not apply": {"high", doubt("sender"), func(k string) bool { return k != "sender" }, false},
 		"high on ones that never ask":     {"high", doubt("tag", "note", "person"), all, false},
-		"low on one that does not apply":  {"low", doubt("sender"), func(k string) bool { return k != "sender" }, false},
 		"the date":                        {"low", doubt("date"), func(string) bool { return false }, true},
 	} {
 		r := filed(t, Input{Attributes: set}, "Account 1234 5678", map[string]any{"confidence": c.confidence, "doubts": c.doubts, "sender": "Acme Energy",
 			"account": map[string]any{"id": "1234 5678", "others": []string{}}})
-		if got := r.Settle(c.applies); got != c.asks || got != r.NeedsLook || !got && len(r.Doubts) != 0 {
+		if got := r.Settle(c.applies, nobody); got != c.asks || got != r.NeedsLook || !got && len(r.Doubts) != 0 {
 			t.Errorf("%s: asks %v, doubts %+v", name, got, r.Doubts)
+		}
+	}
+}
+
+func TestALowReadingWaitsUntilAPersonHasSettledAllItDoubts(t *testing.T) {
+	set := change(household(), "person", func(a *attributes.Attribute) { a.Ask = false })
+	settled := func(keys ...string) func(string) bool { return func(k string) bool { return slices.Contains(keys, k) } }
+	for name, c := range map[string]struct {
+		fields   []string
+		byPerson func(string) bool
+		waits    bool
+	}{
+		"only what is left empty":            {[]string{"tag", "person"}, nobody, true},
+		"only what does not apply":           {[]string{"sender"}, nobody, true},
+		"an account the text does not print": {[]string{"account"}, nobody, true},
+		"one of two settled by a person":     {[]string{"title", "tag"}, settled("title"), true},
+		"all settled by a person":            {[]string{"title", "date", "tag"}, settled("title", "date", "tag"), false},
+	} {
+		doubts := []any{}
+		for _, f := range c.fields {
+			doubts = append(doubts, map[string]any{"field": f, "why": "w", "printed": "", "others": []any{}})
+		}
+		r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": "low", "reason": "Most of it is unreadable", "tags": []string{"Travel"}, "doubts": doubts})
+		got := r.Settle(func(k string) bool { return k != "sender" }, c.byPerson)
+		if got != c.waits || got != r.NeedsLook || len(r.Doubts) != 0 || r.Reason != "Most of it is unreadable" {
+			t.Errorf("%s: waits %v, %+v", name, got, r)
 		}
 	}
 }
@@ -421,7 +448,7 @@ func TestADoubtIsAskedAloneHoweverSureTheAIIsOfTheRest(t *testing.T) {
 				map[string]any{"field": "sender", "why": "Two names are printed", "printed": "", "others": []any{}},
 			},
 		})
-		if !r.Settle(func(string) bool { return true }) || r.Sender != "Acme Energy" || r.Type != "Bill" || r.Fields != FieldSender|FieldType ||
+		if !r.Settle(everywhere, nobody) || r.Sender != "Acme Energy" || r.Type != "Bill" || r.Fields != FieldSender|FieldType ||
 			len(r.Doubts) != 1 || r.Doubts[0].Field != "sender" || r.Reason != "" {
 			t.Errorf("%s: %+v", confidence, r)
 		}
@@ -442,7 +469,7 @@ func TestADoubtSetToLeaveItEmptyDoesSoHoweverSureTheAIIsOfTheRest(t *testing.T) 
 				"confidence": confidence, "sender": "Acme Energy", "type": "Bill", "note": "n",
 				"people": []string{"Alex", "Sam"}, "tags": []string{"Utilities"}, "doubts": doubts,
 			})
-			if r.Settle(func(string) bool { return true }) || len(r.Doubts) != 0 {
+			if r.Settle(everywhere, nobody) || len(r.Doubts) != 0 {
 				t.Errorf("%s: asks %+v", confidence, r.Doubts)
 			}
 			return r
@@ -469,7 +496,7 @@ func TestSettleEmptiesWhatIsNotToBeAskedOrDoesNotApply(t *testing.T) {
 			map[string]any{"field": "due", "why": "w", "printed": "", "others": []any{}},
 		},
 	})
-	r.Settle(func(k string) bool { return k != "note" && k != "a14" })
+	r.Settle(func(k string) bool { return k != "note" && k != "a14" }, nobody)
 	if r.Fields != FieldSender || r.Tags != nil || r.Note != "" || r.Sender != "Acme Energy" {
 		t.Errorf("the five: %+v", r)
 	}
@@ -500,7 +527,7 @@ func TestADoubtOfSeveralNamesNotAskedAboutTakesAwayOnlyTheNamesItGives(t *testin
 			doubts = append(doubts, map[string]any{"field": f, "why": "w", "printed": "", "others": others})
 		}
 		r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": "low", "people": names, "tags": names, "a14": names, "doubts": doubts})
-		asks := r.Settle(func(string) bool { return true })
+		asks := r.Settle(everywhere, nobody)
 		for key, got := range map[string][]string{"person": r.People, "tag": r.Tags, "a14": r.Values["a14"].Names} {
 			if !slices.Equal(got, c.want) {
 				t.Errorf("%s, %s: %v", name, key, got)
@@ -511,7 +538,7 @@ func TestADoubtOfSeveralNamesNotAskedAboutTakesAwayOnlyTheNamesItGives(t *testin
 		if c.want != nil {
 			fields = FieldPerson | FieldTags
 		}
-		if asks || len(r.Doubts) != 0 || r.Fields != fields || held != (c.want != nil) {
+		if !asks || len(r.Doubts) != 0 || r.Fields != fields || held != (c.want != nil) {
 			t.Errorf("%s: asks %v, fields %v, %+v", name, asks, r.Fields, r)
 		}
 	}
@@ -544,7 +571,7 @@ func TestADoubtThatNamesSomeOfSeveralNamesIsAboutThoseAlone(t *testing.T) {
 				doubts = append(doubts, d)
 			}
 			r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": "low", "reason": why, "people": held, "tags": held, "a14": held, "doubts": doubts})
-			asks := r.Settle(func(string) bool { return true })
+			asks := r.Settle(everywhere, nobody)
 			want := c.left
 			if ask {
 				want = held
@@ -554,7 +581,7 @@ func TestADoubtThatNamesSomeOfSeveralNamesIsAboutThoseAlone(t *testing.T) {
 					t.Errorf("%s, asks %v, %s: %v", name, ask, key, got)
 				}
 			}
-			if asks != ask || ask && len(r.Doubts) != len(keys) || !ask && len(r.Doubts) != 0 {
+			if !asks || ask && len(r.Doubts) != len(keys) || !ask && len(r.Doubts) != 0 {
 				t.Errorf("%s, asks %v: %v, %+v", name, ask, asks, r.Doubts)
 			}
 			for _, d := range r.Doubts {
@@ -574,7 +601,7 @@ func TestTwoDoubtsOfOneAttributeTakeAwayTheNamesOfBoth(t *testing.T) {
 		return map[string]any{"field": "tag", "names": []string{name}, "why": "w", "printed": "", "others": []any{}}
 	}
 	r := filed(t, Input{}, "x", map[string]any{"confidence": "low", "tags": []string{"Home", "Water", "Tax"}, "doubts": []any{doubt("Home"), doubt("Tax")}})
-	if r.Settle(func(string) bool { return true }) || !slices.Equal(r.Tags, []string{"Water"}) {
+	if !r.Settle(everywhere, nobody) || len(r.Doubts) != 0 || !slices.Equal(r.Tags, []string{"Water"}) {
 		t.Errorf("%+v", r)
 	}
 }
@@ -597,7 +624,7 @@ func TestWithEveryAttributeOffADoubtfulDocumentIsStillAskedAbout(t *testing.T) {
 		"no doubt named": {},
 	} {
 		r := filed(t, Input{Attributes: only(household())}, "x", map[string]any{"confidence": "low", "doubts": doubts})
-		if !r.Settle(func(string) bool { return true }) || !r.NeedsLook || len(r.Doubts) != len(doubts) {
+		if !r.Settle(everywhere, nobody) || !r.NeedsLook || len(r.Doubts) != len(doubts) {
 			t.Errorf("%s: %+v", name, r)
 		}
 	}
@@ -639,7 +666,7 @@ func TestAFillAsksForOneAttributeAndLeavesEmptyWhatItIsNotSureOf(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := r.Values["about"]; ok != c.filled || r.Settle(func(string) bool { return true }) || len(r.Doubts) != 0 || r.Fields != 0 {
+		if _, ok := r.Values["about"]; ok != c.filled || r.Settle(everywhere, nobody) || len(r.Doubts) != 0 || r.Fields != 0 {
 			t.Errorf("%s: %+v", name, r)
 		}
 	}

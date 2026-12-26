@@ -472,13 +472,33 @@ func TestADoubtAsksOnlyWhereTheAttributeIsSetToAsk(t *testing.T) {
 	}
 }
 
+func TestAnUnreadableDocumentWaitsThoughAllItDoubtsIsLeftEmpty(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	quiet := e.own(t, "Room", "text", false)
+	e.account(t, "1234 5678")
+	e.fake.set(quiet, "Kitchen")
+	e.fake.set("confidence", "low")
+	e.fake.set("reason", "Most of the page is unreadable")
+	for field, text := range map[string]string{quiet: "A faint letter", "account": "A faint bill for account 1234 5678"} {
+		e.fake.set("doubts", []any{anID{"field": field, "why": "Unclear", "printed": "", "others": []any{}}})
+		id := e.file(t, text)
+		e.status(t, id, "needs_look")
+		if r := e.review(t, id); r.Cause != "doubt" || r.Reason != "Most of the page is unreadable" || len(r.Doubts) != 0 {
+			t.Errorf("%s: review = %+v", field, r)
+		}
+		if got := e.held(t, id, quiet); field == quiet && got != "" {
+			t.Errorf("doubted and set to leave it = %q", got)
+		}
+	}
+}
+
 func TestASureDocumentWithOneDoubtedTagWaitsWithThatQuestionOnly(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)
 	e.exec(t, `UPDATE attributes SET ask = 1 WHERE key = 'tag'`)
-	// Left out without a doubt: a sure document is filed without them.
+	// Left out without a doubt: a sure document is filed without it.
 	e.fake.set("sender", "")
-	e.fake.set("date", "")
 	e.fake.set("tags", []string{"Home", "Water", "Travel"})
 	e.fake.set("doubts", []any{anID{"field": "tag", "names": []string{"Travel"}, "why": "It names a trip once", "printed": "", "others": []any{}}})
 	id := e.file(t, "A letter about the house")

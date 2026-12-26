@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/rossetv/archive/internal/auth"
@@ -56,8 +55,6 @@ type Service struct {
 	// gone holds the refs of rows whose email went but which could not be
 	// removed, each with whether the server said it took it. Only pass touches it.
 	gone map[string]bool
-	// saves counts Retry, so that a failure from before a save holds nothing.
-	saves atomic.Uint64
 }
 
 func (s *Service) wakeCh() chan struct{} {
@@ -104,7 +101,6 @@ func (s *Service) Problem(ctx context.Context) (message string, at time.Time, er
 
 // Retry makes every waiting row due now, as after the settings were saved.
 func (s *Service) Retry(ctx context.Context) error {
-	s.saves.Add(1)
 	err := s.exec(ctx, `UPDATE confirmations SET next_at = 0`)
 	s.updateHealth(ctx)
 	select {
@@ -189,7 +185,6 @@ func (s *Service) pass(ctx context.Context) (stopped bool) {
 		return false
 	}
 	for _, r := range due {
-		saves := s.saves.Load()
 		err := s.deliver(ctx, r)
 		if ctx.Err() != nil {
 			// An app that stops is no failed try.
@@ -204,7 +199,7 @@ func (s *Service) pass(ctx context.Context) (stopped bool) {
 				why = "The server refused this recipient." // the sentence may hold the address
 			}
 			slog.Warn("confirmation email not sent", "why", why, "step", f.step, "code", f.code, "try", r.attempts+1)
-			if err := s.failed(ctx, r, f, saves); err != nil {
+			if err := s.failed(ctx, r, f); err != nil {
 				slog.Warn("recording a failed confirmation failed", "err", err)
 				return true
 			}
@@ -247,7 +242,7 @@ func (s *Service) setTry(ctx context.Context, id int64, tries int, next int64) e
 	return s.exec(ctx, `UPDATE confirmations SET attempts = ?, next_at = ? WHERE id = ?`, tries, next, id)
 }
 
-func (s *Service) failed(ctx context.Context, r row, f *Failure, saves uint64) error {
+func (s *Service) failed(ctx context.Context, r row, f *Failure) error {
 	now := s.Now()
 	tries := r.attempts + 1
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
@@ -260,15 +255,6 @@ func (s *Service) failed(ctx context.Context, r row, f *Failure, saves uint64) e
 		}
 		if err != nil {
 			return err
-		}
-		// A refused text may be this message's own fault, but Amazon refuses an
-		// unverified sender only there.
-		server := !f.oneRecipient && (f.step != "data" || f.Message == sayVerify)
-		if server && s.saves.Load() == saves {
-			if _, err := tx.ExecContext(ctx, `UPDATE confirmations SET next_at = ? WHERE next_at < ?`,
-				s.nextTry(tries), s.nextTry(tries)); err != nil {
-				return err
-			}
 		}
 		// Shown from a second failure on; once shown, the latest one is what is said.
 		_, err = tx.ExecContext(ctx, `INSERT INTO confirmation_problem (id, at, message)

@@ -33,14 +33,14 @@ Amazon saves each message in a private bucket in your AWS account, and Archive c
 6. In Archive, choose **Amazon SES** and fill in the fields: **AWS region**, **Bucket** and **Folder in the bucket** from the Outputs, **Access key ID** and **Secret access key** from step 5, and the address from step 2 under **Addresses to accept**. Then **Test connection** and save.
 7. Try it: send a PDF to your new address from one listed under **Who may send in**, wait a minute and press **Check now**.
 
-Archive deletes a message from the bucket once it has filed or held it. Anything it leaves, such as mail for another address, mail too large or unreadable, or mail there is no room to hold, stays there, as does mail it never collected. The bucket deletes it after 30 days. Messages over about 30 MB may not get through at all, because of Amazon's limit.
+Archive deletes a message from the bucket once it has held it, or dealt with a listed sender's attachments. Those it could not file, such as a Word file or a damaged PDF, are deleted too, so the sender has to send them again in a form Archive can file. Anything it leaves, such as mail for another address, mail too large or unreadable, or mail there is no room to hold, stays there, as does mail it never collected. The bucket deletes it after 30 days. Messages over about 30 MB may not get through at all, because of Amazon's limit.
 
 ## What is held
 
 A message is held, and nothing is filed, when:
 
-- its sender is not under **Who may send in**;
-- your mail provider, or Amazon, does not confirm who sent it (SPF, DKIM or DMARC). **Turn away forged senders**, under **Trust**, switches this check off; do that only if your provider adds no such results;
+- its sender is not under **Who may send in**, or that sender's Archive user is disabled or may not add documents;
+- your mail provider, or Amazon, does not confirm who sent it (SPF, DKIM or DMARC). **Turn away forged senders**, under **Trust**, switches this check off; do that only if your provider adds no such results. It is one setting for both kinds of inbox, so keep it on with Amazon SES and look at it when you change the kind;
 - it has still failed to file after a day.
 
 Held mail waits under **Activity** for up to 30 days, where an admin files it once, allows the sender or discards it.

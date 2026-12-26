@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-message"
 
 	"github.com/rossetv/archive/internal/authz"
@@ -180,8 +179,8 @@ const leftUnfiled = "skipped: left unfiled"
 // An allowed sender's mail that fails the sender check, or cannot be filed, is
 // held up to the size filing takes. All of held mail stays within HeldMailMaxCount messages of
 // HeldMailMaxBytes.
-func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.Entity, reason string, cfg settings.Mail, uv uint32, uid imap.UID) (string, error) {
-	box := mailboxKey(cfg)
+func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.Entity, reason string, in *inbox, uid msgUID) (string, error) {
+	cfg, box, uv := in.cfg, in.box, in.uv
 	// The sender is looked up only for mail that may be left out, so that holding
 	// the rest does not hang on it.
 	var listed bool
@@ -346,7 +345,7 @@ type querier interface {
 
 // filedBefore counts the attachments a message that failed while being filed
 // has given already.
-func filedBefore(ctx context.Context, q querier, hashes, box string, uv uint32, uid imap.UID, detail string) (n int, err error) {
+func filedBefore(ctx context.Context, q querier, hashes, box string, uv uint32, uid msgUID, detail string) (n int, err error) {
 	err = q.QueryRowContext(ctx, `SELECT count(*) FROM json_each(?) j
 		WHERE EXISTS (SELECT 1 FROM mail_seen WHERE mailbox = ? AND uidvalidity = ? AND uid = ? AND attempts > 0)
 		AND EXISTS (SELECT 1 FROM documents WHERE sha256 = j.value AND source = 'email' AND source_detail = ?)`,

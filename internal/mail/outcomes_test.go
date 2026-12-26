@@ -241,7 +241,7 @@ func TestSkippedOutcomesAreListedForAnAdmin(t *testing.T) {
 	run := func(e *env, raw []byte, size int64) {
 		e.deliver(raw)
 		cl, uv := c(e)
-		out, err := e.svc.decide(ctx, cl, cfg(e), size, uv, 1)
+		out, err := e.svc.decide(ctx, imapInbox(cl, cfg(e), uv, nil), size, 1)
 		if err != nil {
 			t.Fatal(err)
 		}

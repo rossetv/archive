@@ -1,0 +1,206 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="964" viewBox="0 0 830 964" role="img" aria-label="How a document gets its attributes. You choose attributes in Settings; an AI check gives a verdict on each rule; Claude may change them after your yes; Activity lists each change, with Undo for 30 days. A new document’s text is searched on your server for account IDs Archive knows. The text, the IDs it prints and your attributes with their rules go to your AI provider, which gives each a value or a doubt. Archive files the document with the attributes that apply in its collection. Where the AI is unsure, Review asks you, and Archive remembers a new account ID."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.play{opacity:0;animation:8.9s linear infinite}
+@keyframes k0{0%,5.59%{opacity:0}7.83%,10.74%{opacity:1}12.98%,100%{opacity:0}}@keyframes k1{0%,9.62%{opacity:0;stroke-dashoffset:48}9.84%{opacity:1;stroke-dashoffset:48}13.2%,16.55%{opacity:1;stroke-dashoffset:0}19.91%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,9.62%{transform:translate(190px,550px);opacity:0}9.96%{transform:translate(190px,550px);opacity:1}13.2%{transform:translate(190px,598px);opacity:1}15.44%,100%{transform:translate(190px,598px);opacity:0}}@keyframes k3{0%,13.2%{opacity:0}15.44%,18.34%{opacity:1}20.58%,100%{opacity:0}}@keyframes k4{0%,17.23%{opacity:0;stroke-dashoffset:150}17.45%{opacity:1;stroke-dashoffset:150}20.81%,24.16%{opacity:1;stroke-dashoffset:0}27.52%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k5{0%,17.23%{transform:translate(340px,655px);opacity:0}17.56%{transform:translate(340px,655px);opacity:1}20.81%{transform:translate(490px,655px);opacity:1}23.04%,100%{transform:translate(490px,655px);opacity:0}}@keyframes k6{0%,20.81%{opacity:0}23.04%,25.95%{opacity:1}28.19%,100%{opacity:0}}@keyframes k7{0%,24.83%{opacity:0;stroke-dashoffset:64}25.06%{opacity:1;stroke-dashoffset:64}28.41%,31.77%{opacity:1;stroke-dashoffset:0}35.12%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k8{0%,24.83%{transform:translate(600px,712px);opacity:0}25.17%{transform:translate(600px,712px);opacity:1}28.41%{transform:translate(600px,776px);opacity:1}30.65%,100%{transform:translate(600px,776px);opacity:0}}@keyframes k9{0%,28.41%{opacity:0}30.65%,33.56%{opacity:1}35.79%,100%{opacity:0}}@keyframes k10{0%,36.91%{opacity:0}39.15%,42.06%{opacity:1}44.3%,100%{opacity:0}}@keyframes k11{0%,40.94%{opacity:0;stroke-dashoffset:150}41.16%{opacity:1;stroke-dashoffset:150}44.52%,47.87%{opacity:1;stroke-dashoffset:0}51.23%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k12{0%,40.94%{transform:translate(340px,655px);opacity:0}41.28%{transform:translate(340px,655px);opacity:1}44.52%{transform:translate(490px,655px);opacity:1}46.76%,100%{transform:translate(490px,655px);opacity:0}}@keyframes k13{0%,44.52%{opacity:0}46.76%,49.66%{opacity:1}51.9%,100%{opacity:0}}@keyframes k14{0%,48.55%{opacity:0;stroke-dashoffset:64}48.77%{opacity:1;stroke-dashoffset:64}52.13%,55.48%{opacity:1;stroke-dashoffset:0}58.84%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k15{0%,48.55%{transform:translate(600px,712px);opacity:0}48.88%{transform:translate(600px,712px);opacity:1}52.13%{transform:translate(600px,776px);opacity:1}54.36%,100%{transform:translate(600px,776px);opacity:0}}@keyframes k16{0%,52.13%{opacity:0}54.36%,57.27%{opacity:1}59.51%,100%{opacity:0}}@keyframes k17{0%,60.63%{opacity:0}62.86%,65.77%{opacity:1}68.01%,100%{opacity:0}}@keyframes k18{0%,64.65%{opacity:0;stroke-dashoffset:64}64.88%{opacity:1;stroke-dashoffset:64}68.23%,71.59%{opacity:1;stroke-dashoffset:0}74.94%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k19{0%,64.65%{transform:translate(600px,712px);opacity:0}64.99%{transform:translate(600px,712px);opacity:1}68.23%{transform:translate(600px,776px);opacity:1}70.47%,100%{transform:translate(600px,776px);opacity:0}}@keyframes k20{0%,68.23%{opacity:0}70.47%,73.38%{opacity:1}75.62%,100%{opacity:0}}@keyframes k21{0%,72.26%{opacity:0;stroke-dashoffset:150}72.48%{opacity:1;stroke-dashoffset:150}75.84%,79.19%{opacity:1;stroke-dashoffset:0}82.55%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k22{0%,72.26%{transform:translate(490px,816px);opacity:0}72.6%{transform:translate(490px,816px);opacity:1}75.84%{transform:translate(340px,816px);opacity:1}78.08%,100%{transform:translate(340px,816px);opacity:0}}@keyframes k23{0%,75.84%{opacity:0}78.08%,80.98%{opacity:1}83.22%,100%{opacity:0}}@keyframes k24{0%,79.87%{opacity:0;stroke-dashoffset:150}80.09%{opacity:1;stroke-dashoffset:150}83.45%,86.8%{opacity:1;stroke-dashoffset:0}90.16%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k25{0%,79.87%{transform:translate(340px,850px);opacity:0}80.2%{transform:translate(340px,850px);opacity:1}83.45%{transform:translate(490px,850px);opacity:1}85.68%,100%{transform:translate(490px,850px);opacity:0}}@keyframes k26{0%,83.45%{opacity:0;stroke-dashoffset:64}83.67%{opacity:1;stroke-dashoffset:64}87.02%,90.38%{opacity:1;stroke-dashoffset:0}93.74%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k27{0%,83.45%{transform:translate(190px,776px);opacity:0}83.78%{transform:translate(190px,776px);opacity:1}87.02%{transform:translate(190px,712px);opacity:1}89.26%,100%{transform:translate(190px,712px);opacity:0}}@keyframes k28{0%,87.02%{opacity:0}89.26%,92.17%{opacity:1}94.41%,100%{opacity:0}}@keyframes k29{0%,5.59%{opacity:0}7.83%,33.56%{opacity:1}35.79%,100%{opacity:0}}@keyframes k30{0%,36.91%{opacity:0}39.15%,57.27%{opacity:1}59.51%,100%{opacity:0}}@keyframes k31{0%,60.63%{opacity:0}62.86%,92.17%{opacity:1}94.41%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="963" rx="14" class="page"/>
+<text x="24" y="40" textLength="358.5" class="f-title c-ink">How a document gets its attributes</text>
+<text x="24" y="63" textLength="541.8" class="f-sub c-quiet">You say what to keep. Your AI fills it in, and Archive asks you when that is in doubt.</text>
+<circle cx="29" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k29">
+<circle cx="29" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="43" y="90" textLength="75.8" class="f-label c-grey">A bill is filed.</text>
+<circle cx="149.8" cy="85.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k30">
+<circle cx="149.8" cy="85.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="163.8" y="90" textLength="180.9" class="f-label c-blue">It names an account you know.</text>
+<circle cx="375.7" cy="85.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k31">
+<circle cx="375.7" cy="85.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="389.7" y="90" textLength="327" class="f-label c-blue">The AI is not sure: you answer, and Archive remembers.</text>
+<g transform="translate(0 28)">
+<rect x="24" y="104" width="782" height="306" rx="14" class="tint-grey"/>
+<rect x="40" y="131.5" width="300" height="98" rx="10" class="shade"/>
+<rect x="40" y="130" width="300" height="98" rx="10" class="card"/>
+<rect x="52" y="164" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(57.4 169.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="7.8" r="4"/><path d="M4.4 20.4a7.6 7.6 0 0 1 15.2 0"/></g>
+<text x="92" y="158.8" textLength="23.5" class="f-bold c-ink">You</text>
+<text x="92" y="175.3" textLength="196.9" class="f-small c-quiet">choose attributes in Settings: what</text>
+<text x="92" y="191.8" textLength="194.7" class="f-small c-quiet">goes in each, a rule in plain words,</text>
+<text x="92" y="208.3" textLength="116.9" class="f-small c-quiet">and where it applies.</text>
+<rect x="490" y="131.5" width="300" height="98" rx="10" class="shade"/>
+<rect x="490" y="130" width="300" height="98" rx="10" class="card marked"/>
+<rect x="502" y="164" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(507.4 169.4) scale(0.8)" class="icon s-white"><path d="M12 3l7.6 2.8v5.6c0 4.5-3.1 7.8-7.6 9.6-4.5-1.8-7.6-5.1-7.6-9.6V5.8zM8.6 12l2.5 2.5 4.4-4.7"/></g>
+<text x="542" y="158.8" textLength="81.7" class="f-bold c-ink">The AI check</text>
+<text x="542" y="175.3" textLength="196.6" class="f-small c-quiet">says “This rule looks good”, “Could</text>
+<text x="542" y="191.8" textLength="200.2" class="f-small c-quiet">be better” or “Can’t work”. You may</text>
+<text x="542" y="208.3" textLength="107.7" class="f-small c-quiet">keep your wording.</text>
+<rect x="40" y="291.5" width="300" height="98" rx="10" class="shade"/>
+<rect x="40" y="290" width="300" height="98" rx="10" class="card marked"/>
+<rect x="52" y="324" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(57.4 329.4) scale(0.8)" class="icon s-white"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M5.8 5.8l3.5 3.5M14.7 14.7l3.5 3.5M18.2 5.8l-3.5 3.5M9.3 14.7l-3.5 3.5"/></g>
+<text x="92" y="327" textLength="44.2" class="f-bold c-ink">Claude</text>
+<text x="92" y="343.5" textLength="182.4" class="f-small c-quiet">may add, edit, delete and merge</text>
+<text x="92" y="360" textLength="200.6" class="f-small c-quiet">attributes, each only after your yes.</text>
+<rect x="490" y="291.5" width="300" height="98" rx="10" class="shade"/>
+<rect x="490" y="290" width="300" height="98" rx="10" class="card marked"/>
+<rect x="502" y="324" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(507.4 329.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="12" r="8.6"/><path d="M12 7v5.2l3.4 2"/></g>
+<text x="542" y="318.8" textLength="48.2" class="f-bold c-ink">Activity</text>
+<text x="542" y="335.3" textLength="203.9" class="f-small c-quiet">lists every change, with Undo for 30</text>
+<text x="542" y="351.8" textLength="195.2" class="f-small c-quiet">days. Deleting or merging one first</text>
+<text x="542" y="368.3" textLength="179.7" class="f-small c-quiet">shows what its documents lose.</text>
+<path d="M340 166L490 166" class="line"/>
+<path d="M485.2 162.4L490 166L485.2 169.6" class="line"/>
+<text x="415" y="142" text-anchor="middle" textLength="100.6" class="f-small c-quiet">its name, rule and</text>
+<text x="415" y="157" text-anchor="middle" textLength="82.3" class="f-small c-quiet">what goes in it</text>
+<path d="M490 194L340 194" class="line"/>
+<path d="M344.8 190.4L340 194L344.8 197.6" class="line"/>
+<text x="415" y="212" text-anchor="middle" textLength="49" class="f-small c-quiet">a verdict</text>
+<path d="M80 290L80 228" class="line"/>
+<path d="M76.4 232.8L80 228L83.6 232.8" class="line"/>
+<text x="92" y="263" textLength="95.7" class="f-small c-quiet">asks for your yes</text>
+<path d="M300 228L300 249Q300 258 309 258L551 258Q560 258 560 267L560 290" class="line"/>
+<path d="M556.4 285.2L560 290L563.6 285.2" class="line"/>
+<text x="430" y="250" text-anchor="middle" textLength="177.2" class="f-small c-quiet">each change, yours or Claude’s</text>
+<rect x="24" y="442" width="782" height="470" rx="14" class="tint-grey"/>
+<rect x="40" y="469.5" width="300" height="82" rx="10" class="shade"/>
+<rect x="40" y="468" width="300" height="82" rx="10" class="card"/>
+<rect x="52" y="494" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(57.4 499.4) scale(0.8)" class="icon s-white"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="92" y="497" textLength="105.7" class="f-bold c-ink">A new document</text>
+<text x="92" y="513.5" textLength="166" class="f-small c-quiet">arrives by upload, by email or</text>
+<text x="92" y="530" textLength="72.7" class="f-small c-quiet">from Claude.</text>
+<rect x="40" y="599.5" width="300" height="114" rx="10" class="shade"/>
+<rect x="40" y="598" width="300" height="114" rx="10" class="tint-blue marked"/>
+<rect x="52" y="640" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(57.4 645.4) scale(0.8)" class="icon s-white"><circle cx="10.6" cy="10.6" r="6.4"/><path d="M15.4 15.4l5 5"/></g>
+<text x="92" y="626.5" textLength="174.9" class="f-bold c-ink">Archive looks for known IDs</text>
+<text x="92" y="643" textLength="188.6" class="f-small c-quiet">on your server, in the document’s</text>
+<text x="92" y="659.5" textLength="171.4" class="f-small c-quiet">own text. Of the account IDs it</text>
+<text x="92" y="676" textLength="210.5" class="f-small c-quiet">knows, only those printed there go to</text>
+<text x="92" y="692.5" textLength="36.5" class="f-small c-quiet">the AI.</text>
+<rect x="490" y="599.5" width="300" height="114" rx="10" class="shade"/>
+<rect x="490" y="598" width="300" height="114" rx="10" class="card marked"/>
+<rect x="502" y="640" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(507.4 645.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6M12 3.2c5 5 5 12.6 0 17.6M12 3.2c-5 5-5 12.6 0 17.6"/></g>
+<text x="542" y="634.8" textLength="101.5" class="f-bold c-ink">Your AI provider</text>
+<text x="542" y="651.3" textLength="208.3" class="f-small c-quiet">reads the text and follows your rules.</text>
+<text x="542" y="667.8" textLength="184.8" class="f-small c-quiet">It gives each attribute a value, or</text>
+<text x="542" y="684.3" textLength="113" class="f-small c-quiet">says what it doubts.</text>
+<rect x="490" y="777.5" width="300" height="114" rx="10" class="shade"/>
+<rect x="490" y="776" width="300" height="114" rx="10" class="card marked"/>
+<rect x="502" y="818" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(507.4 823.4) scale(0.8)" class="icon s-white"><path d="M3.4 6h6l2 2.4h9.2v10.8H3.4z"/></g>
+<text x="542" y="812.8" textLength="90" class="f-bold c-ink">Archive files it</text>
+<text x="542" y="829.3" textLength="197" class="f-small c-quiet">with a title, a date, a collection and</text>
+<text x="542" y="845.8" textLength="191.2" class="f-small c-quiet">the attributes that apply there. An</text>
+<text x="542" y="862.3" textLength="191.8" class="f-small c-quiet">account is named after its sender.</text>
+<rect x="40" y="777.5" width="300" height="114" rx="10" class="shade"/>
+<rect x="40" y="776" width="300" height="114" rx="10" class="card marked"/>
+<rect x="52" y="818" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(57.4 823.4) scale(0.8)" class="icon s-white"><path d="M8.6 9a3.5 3.5 0 1 1 5 3.2c-1 .5-1.6 1.2-1.6 2.5M12 18.4h.01"/></g>
+<text x="92" y="812.8" textLength="44.9" class="f-bold c-ink">Review</text>
+<text x="92" y="829.3" textLength="212.2" class="f-small c-quiet">asks you, where the attribute is set to</text>
+<text x="92" y="845.8" textLength="198.4" class="f-small c-quiet">“Ask me”. Set to “Leave it empty”, it</text>
+<text x="92" y="862.3" textLength="71.1" class="f-small c-quiet">stays empty.</text>
+<path d="M190 550L190 598" class="line"/>
+<path d="M186.4 593.2L190 598L193.6 593.2" class="line"/>
+<text x="202" y="578" textLength="38.4" class="f-small c-quiet">its text</text>
+<path d="M600 410L600 598" class="line"/>
+<path d="M596.4 593.2L600 598L603.6 593.2" class="line"/>
+<text x="612" y="498" textLength="151" class="f-small c-quiet">your attributes that are on,</text>
+<text x="612" y="514" textLength="96" class="f-small c-quiet">each with its rule</text>
+<path d="M340 655L490 655" class="line"/>
+<path d="M485.2 651.4L490 655L485.2 658.6" class="line"/>
+<text x="415" y="631" text-anchor="middle" textLength="94.4" class="f-small c-quiet">the text, and any</text>
+<text x="415" y="646" text-anchor="middle" textLength="98.4" class="f-small c-quiet">known ID it prints</text>
+<path d="M600 712L600 776" class="line"/>
+<path d="M596.4 771.2L600 776L603.6 771.2" class="line"/>
+<text x="612" y="748" textLength="101.4" class="f-small c-quiet">a value or a doubt</text>
+<path d="M490 816L340 816" class="line"/>
+<path d="M344.8 812.4L340 816L344.8 819.6" class="line"/>
+<text x="415" y="807" text-anchor="middle" textLength="89.9" class="f-small c-quiet">what is in doubt</text>
+<path d="M340 850L490 850" class="line"/>
+<path d="M485.2 846.4L490 850L485.2 853.6" class="line"/>
+<text x="415" y="868" text-anchor="middle" textLength="68.5" class="f-small c-quiet">your answer</text>
+<path d="M190 776L190 712" class="line"/>
+<path d="M186.4 716.8L190 712L193.6 716.8" class="line"/>
+<text x="202" y="748" textLength="97.3" class="f-small c-quiet">a new account ID</text>
+<g class="play" style="animation-name:k0">
+<rect x="39" y="467" width="302" height="84" rx="11" class="ring l-grey"/>
+</g>
+<path d="M190 550L190 598" stroke-dasharray="48" class="play hot l-grey" style="animation-name:k1"/>
+<g class="play" style="animation-name:k2"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k3">
+<rect x="39" y="597" width="302" height="116" rx="11" class="ring l-blue"/>
+</g>
+<path d="M340 655L490 655" stroke-dasharray="150" class="play hot l-blue" style="animation-name:k4"/>
+<g class="play" style="animation-name:k5"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k6">
+<rect x="489" y="597" width="302" height="116" rx="11" class="ring l-blue"/>
+</g>
+<path d="M600 712L600 776" stroke-dasharray="64" class="play hot l-blue" style="animation-name:k7"/>
+<g class="play" style="animation-name:k8"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k9">
+<rect x="489" y="775" width="302" height="116" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k10">
+<rect x="39" y="597" width="302" height="116" rx="11" class="ring l-blue"/>
+</g>
+<path d="M340 655L490 655" stroke-dasharray="150" class="play hot l-blue" style="animation-name:k11"/>
+<g class="play" style="animation-name:k12"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k13">
+<rect x="489" y="597" width="302" height="116" rx="11" class="ring l-blue"/>
+</g>
+<path d="M600 712L600 776" stroke-dasharray="64" class="play hot l-blue" style="animation-name:k14"/>
+<g class="play" style="animation-name:k15"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k16">
+<rect x="489" y="775" width="302" height="116" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k17">
+<rect x="489" y="597" width="302" height="116" rx="11" class="ring l-blue"/>
+</g>
+<path d="M600 712L600 776" stroke-dasharray="64" class="play hot l-blue" style="animation-name:k18"/>
+<g class="play" style="animation-name:k19"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k20">
+<rect x="489" y="775" width="302" height="116" rx="11" class="ring l-blue"/>
+</g>
+<path d="M490 816L340 816" stroke-dasharray="150" class="play hot l-blue" style="animation-name:k21"/>
+<g class="play" style="animation-name:k22"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k23">
+<rect x="39" y="775" width="302" height="116" rx="11" class="ring l-blue"/>
+</g>
+<path d="M340 850L490 850" stroke-dasharray="150" class="play hot l-blue" style="animation-name:k24"/>
+<g class="play" style="animation-name:k25"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<path d="M190 776L190 712" stroke-dasharray="64" class="play hot l-blue" style="animation-name:k26"/>
+<g class="play" style="animation-name:k27"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k28">
+<rect x="39" y="597" width="302" height="116" rx="11" class="ring l-blue"/>
+</g>
+<rect x="40" y="93" width="151.1" height="22" rx="11" class="on-page"/>
+<text x="50" y="108.2" textLength="117.1" class="f-label c-grey">Choosing attributes</text>
+<rect x="698.9" y="119" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="708.9" y="134.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="248.9" y="279" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="258.9" y="294.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="698.9" y="279" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="708.9" y="294.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="40" y="431" width="137.2" height="22" rx="11" class="on-page"/>
+<text x="50" y="446.2" textLength="104.7" class="f-label c-grey">Filing a document</text>
+<rect x="278.9" y="587" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="288.9" y="602.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="698.9" y="587" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="708.9" y="602.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="698.9" y="765" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="708.9" y="780.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="248.9" y="765" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="258.9" y="780.2" textLength="51" class="f-label c-blue">changed</text>
+</g>
+</svg>

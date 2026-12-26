@@ -1007,7 +1007,13 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 	}
 	out := []api.HistoryEntry{}
 	for _, h := range log.entries {
-		a, attribute := log.attrs.ByKey(attributes.KeyOfHistoryField(h.field))
+		of := h.field
+		if of == fieldSplit {
+			var s splitRef
+			_ = json.Unmarshal([]byte(h.new.String), &s)
+			of = s.Attribute
+		}
+		a, attribute := log.attrs.ByKey(attributes.KeyOfHistoryField(of))
 		if attribute && !a.On() {
 			continue
 		}
@@ -1021,7 +1027,9 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 		if !h.uid.Valid && !h.via {
 			e.Who = "Archive"
 		}
-		if attribute {
+		if h.field == fieldSplit {
+			e.What = "Its " + log.attrs.Word(of) + " was split off another"
+		} else if attribute {
 			e.What = describeAttribute(log.attrs.Word(h.field), a, h.old, h.new)
 		} else {
 			e.What = describe(e.Kind, h.field, h.old, h.new)

@@ -284,7 +284,7 @@ func (d *Docs) claudeRows(ctx context.Context, p authz.Principal, set attributes
 	for _, c := range entries {
 		if l := c.list; l != nil {
 			row := claudeChange{ID: l.Batch, At: settingsTime(c.at), What: listWords(set, *l), Documents: count(l.Documents), Who: l.Who, Undone: l.Undone}
-			if !l.Undone && l.Action != taxonomy.ActionUndo {
+			if !l.Undone && l.Action != taxonomy.ActionUndo && l.Action != taxonomy.ActionSplit {
 				row.Undo = "/api/changes/" + l.Batch + "/undo"
 			}
 			rows = append(rows, row)
@@ -623,6 +623,8 @@ func listWords(set attributes.Set, c taxonomy.Change) string {
 		return "Merged " + one(c.OldName) + " into " + cmp.Or(to("", c.NewName), "another")
 	case taxonomy.ActionDelete:
 		return "Deleted " + one(c.OldName)
+	case taxonomy.ActionSplit:
+		return "Split " + one(c.NewName) + " off " + cmp.Or(to("", c.OldName), "another")
 	}
 	a, _ := set.ByKey(c.Kind)
 	switch {

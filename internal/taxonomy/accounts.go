@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
@@ -224,6 +225,16 @@ func (s *Service) SplitID(ctx context.Context, p authz.Principal, kind string, i
 }
 
 func (s *Service) removeID(ctx context.Context, p authz.Principal, kind string, id int64, removed string, split bool) error {
+	known := map[int64]store.Account{}
+	if split {
+		k, err := lookup(ctx, s.DB.R, kind)
+		if err != nil {
+			return err
+		}
+		if known, err = s.accounts(ctx, p, k); err != nil {
+			return err
+		}
+	}
 	return s.change(ctx, p, kind, id, kindInfo.account, func(tx *sql.Tx, k kindInfo) error {
 		var shown string
 		err := tx.QueryRowContext(ctx, `SELECT shown FROM attribute_ids WHERE attribute_id = ? AND norm = ? AND value_id = ?`, k.ID, idmatch.Norm(removed), id).Scan(&shown)
@@ -253,35 +264,45 @@ func (s *Service) removeID(ctx context.Context, p authz.Principal, kind string, 
 		if err := keepNamed(ctx, tx, k, id); err != nil || len(docs) == 0 {
 			return err
 		}
-		return s.moveToOwn(ctx, tx, k, shown, docs)
+		account, err := s.moveToOwn(ctx, tx, k, shown, docs)
+		if err != nil {
+			return err
+		}
+		left := known[id]
+		left.IDs = slices.DeleteFunc(left.IDs, func(x string) bool { return idmatch.Norm(x) == idmatch.Norm(shown) })
+		c := Change{Batch: store.NewBatch(), Kind: k.Key, Action: ActionSplit, OldName: cmp.Or(left.Own, firstID(left)), NewName: shown, Documents: len(docs)}
+		if err := store.LogSplit(ctx, tx, p, k.Key, c.Batch, s.now().Unix(), docs); err != nil {
+			return err
+		}
+		return s.record(ctx, tx, p, c, id, account, extra{Split: true})
 	})
 }
 
 // moveToOwn makes the account of an ID that has just come off another, and moves
-// the documents to it.
-func (s *Service) moveToOwn(ctx context.Context, tx *sql.Tx, k kindInfo, id string, docs []int64) error {
+// the documents to it. It returns that account.
+func (s *Service) moveToOwn(ctx context.Context, tx *sql.Tx, k kindInfo, id string, docs []int64) (int64, error) {
 	// Upsert finds by name, and would give back the account the ID has just left.
 	if err := freeName(ctx, tx, k, id, []idShown{}); err != nil {
-		return err
+		return 0, err
 	}
 	account, err := attributes.Upsert(ctx, tx, k.Attribute, id)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO attribute_ids (attribute_id, norm, value_id, shown) VALUES (?, ?, ?, ?)`, k.ID, idmatch.Norm(id), account, id); err != nil {
-		return err
+		return 0, err
 	}
 	list, err := json.Marshal(docs)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE document_values SET value_id = ? WHERE attribute_id = ? AND document_id IN (SELECT value FROM json_each(?))`, account, k.ID, string(list)); err != nil {
-		return err
+		return 0, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE documents SET updated_at = ? WHERE id IN (SELECT value FROM json_each(?))`, s.now().Unix(), string(list)); err != nil {
-		return err
+		return 0, err
 	}
-	return s.reindex(ctx, tx, docs)
+	return account, s.reindex(ctx, tx, docs)
 }
 
 // freeName renames the account that goes by name, so that another may: to the

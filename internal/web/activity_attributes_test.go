@@ -70,3 +70,31 @@ func TestActivityNamesTheSettingThatChangedAndWhatWasBroughtBack(t *testing.T) {
 	e.ok(t, 204, "DELETE", at+"?confirm=1", "")
 	says("POST", newest().Undo, "", 200, "Brought back the attribute ‘Colour’")
 }
+
+func TestActivityAndHistorySayThatAnIDWasSplitOffItsAccount(t *testing.T) {
+	e := newAttrEnv(t)
+	e.exec(t, `UPDATE attributes SET enabled = 1 WHERE key = 'account'`)
+	e.ok(t, 200, "PATCH", fmt.Sprintf("/api/documents/%d", e.AlexDoc), `{"attributes":{"account":{"ids":["1234 5678","AE-20417"]}}}`)
+	var account int64
+	if err := e.DB.R.QueryRow(`SELECT id FROM attribute_values WHERE name = '1234 5678'`).Scan(&account); err != nil {
+		t.Fatal(err)
+	}
+	e.ok(t, 200, "DELETE", fmt.Sprintf("/api/taxonomy/account/%d/ids?confirm=1", account), `{"id":"1234 5678"}`)
+
+	row := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil)).People.Rows[0]
+	if row.What != "Split Account ‘1234 5678’ off ‘AE-20417’" || row.Documents != 1 || row.Who == "" || row.Undo != "" {
+		t.Errorf("Activity says %+v", row)
+	}
+	e.ok(t, 400, "POST", "/api/changes/"+row.ID+"/undo", "")
+
+	history := func() []api.HistoryEntry {
+		return decodeInto[api.DocumentResponse](t, e.call(e.Alex, "GET", fmt.Sprintf("/api/documents/%d", e.AlexDoc), nil)).History
+	}
+	if h := history()[0]; h.What != "Its Account was split off another" || h.CanUndo {
+		t.Errorf("history says %+v", h)
+	}
+	e.exec(t, `UPDATE attributes SET enabled = 0 WHERE key = 'account'`)
+	if h := history(); len(h) != 0 {
+		t.Errorf("with the attribute off, history says %+v", h)
+	}
+}

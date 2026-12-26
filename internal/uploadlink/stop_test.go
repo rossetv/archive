@@ -7,10 +7,26 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/seclog"
 )
+
+// thenStop calls stop once the server has read left bytes of a body.
+type thenStop struct {
+	io.ReadCloser
+	left int
+	stop func()
+}
+
+func (b *thenStop) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if b.left -= n; b.left <= 0 {
+		b.stop()
+	}
+	return n, err
+}
 
 func TestAnUploadStillArrivingWhenArchiveStopsIsAnsweredAndItsLinkKept(t *testing.T) {
 	e := setup(t)
@@ -18,22 +34,23 @@ func TestAnUploadStillArrivingWhenArchiveStopsIsAnsweredAndItsLinkKept(t *testin
 	stopping, stop := context.WithCancel(context.Background())
 	defer stop()
 	e.s.Stopping, e.s.Log = stopping, seclog.New(e.d)
-	srv := httptest.NewServer(e.mux)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = &thenStop{ReadCloser: r.Body, left: pdf("a").Len(), stop: stop}
+		e.mux.ServeHTTP(w, r)
+	}))
 	defer srv.Close()
 
 	body, send := io.Pipe()
 	defer func() { _ = send.Close() }()
-	go func() {
-		_, _ = io.Copy(send, pdf("a"))
-		// The rest never comes.
-		stop()
-	}()
+	// The pipe stays open: the rest never comes.
+	go func() { _, _ = io.Copy(send, pdf("a")) }()
 	req, err := http.NewRequest(http.MethodPost, srv.URL+"/drop", body)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Header.Set(TokenHeader, token)
-	res, err := http.DefaultClient.Do(req)
+	// Bounded, for a server that never reads it all.
+	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -125,6 +125,18 @@ test('what stops a test or a save is said in words', async ({ page, standin, exp
   await expect(answer(page)).toHaveText('Enter the password again.');
 });
 
+test('switching off keeps the server in sight only while its fields hold changes', async ({ page, standin }) => {
+  await page.goto(PAGE);
+  await saveByApi(page, standin);
+  await page.reload();
+  await onSwitch(page).click();
+  await expect(field(page, 'Server')).toBeHidden();
+  await onSwitch(page).click();
+  await field(page, 'Server').fill('smtp.example.org');
+  await onSwitch(page).click();
+  await expect(page.getByRole('alert')).toContainText('is removed when you save');
+});
+
 test('the last problem stays until a test of the saved settings gets through', async ({ page, standin }) => {
   await page.goto(PAGE);
   await saveByApi(page, standin);

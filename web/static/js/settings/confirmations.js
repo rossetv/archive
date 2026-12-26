@@ -89,7 +89,12 @@ export async function confirmations(c, ctx) {
         h('strong', null, 'Set Archive’s public address first'),
         h('p', { class: 'fn t2' }, 'The emails link to your documents, so Archive has to know where people reach it.'),
         h('div', { class: 'c-actions' }, h('a', { class: 'btn small', href: '#/settings/signin' }, 'Open Sign-in')))),
-      srow('Send confirmation emails', address ? toggle(f.on, 'Send confirmation emails', (v) => { f.on = v; server.hidden = !v; bar.mark(); })
+      srow('Send confirmation emails', address ? toggle(f.on, 'Send confirmation emails', (v) => {
+        f.on = v;
+        // Changes to the server stay in sight, since saving applies them although the switch is off.
+        server.hidden = !v && JSON.stringify({ ...values(), on: m.on }) === saved;
+        bar.mark();
+      })
         : h('span', { class: 't2' }, m.on ? 'Paused' : 'Off'), 'One email for each message, once its documents are filed, or to say that it held nothing Archive can file.', 'inline'),
       problem,
     ]),

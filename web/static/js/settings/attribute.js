@@ -44,8 +44,7 @@ export async function attribute(c, ctx, key) {
   const bar = savebar(ctx, async () => {
     const next = state();
     const patch = {};
-    // The rule it was made from goes with it, so that another's newer one is not written over.
-    if (next.rule !== a.rule) Object.assign(patch, { rule: next.rule, rule_was: a.rule });
+    if (next.rule !== a.rule) patch.rule = next.rule;
     if (next.everywhere !== a.everywhere || (!next.everywhere && String(next.collections) !== String([...a.collections].sort((x, y) => x - y)))) {
       patch.everywhere = next.everywhere;
       if (!next.everywhere) patch.collections = next.collections;

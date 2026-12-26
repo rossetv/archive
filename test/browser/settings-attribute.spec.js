@@ -197,12 +197,11 @@ test.describe('changing', () => {
     await expect(field).toHaveCount(0);
     const sent = page.waitForRequest((r) => r.method() === 'PATCH');
     await unsaved(page).getByRole('button', { name: 'Save' }).click();
-    expect((await sent).postDataJSON()).toMatchObject({ rule: 'The sports team or school club the document is about. Leave it empty for anything else.' });
+    expect((await sent).postDataJSON()).toEqual({ rule: 'The sports team or school club the document is about. Leave it empty for anything else.' });
     // Exact: a screen reader is told of it too, as "Your rule: …".
     await expect(page.getByText('This rule looks good', { exact: true })).toBeVisible();
     expect((await byName(page, 'Team')).key).toBe(key);
   });
-
   test('a check still running is shown again when the page is come back to', async ({ page }) => {
     let checks = 0;
     // Held for good.
@@ -219,21 +218,6 @@ test.describe('changing', () => {
     await expect(page.locator('.adv-line')).toHaveText('Checking this rule…');
     expect(checks).toBe(1);
   });
-
-  test('a rule someone else changed meanwhile is not written over, and what was typed stays', async ({ page, standin, expectError }) => {
-    const key = await open(page, 'Team');
-    await page.locator('.rule-say').click();
-    const field = page.getByRole('textbox', { name: 'Rule' });
-    await field.fill('Mine.');
-    const theirs = await page.request.patch(`/api/attributes/${key}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { rule: 'Theirs.' } });
-    expect(theirs.ok()).toBe(true);
-    expectError(409, `/api/attributes/${key}`);
-    await unsaved(page).getByRole('button', { name: 'Save' }).click();
-    await expect(unsaved(page).getByRole('button', { name: 'Reload' })).toBeVisible();
-    await expect(field).toHaveValue('Mine.');
-    expect((await byName(page, 'Team')).rule).toBe('Theirs.');
-  });
-
   test('merging into another attribute says what moves and takes the merged one away', async ({ page }) => {
     await open(page, 'Club');
     const before = await byName(page, 'Team');

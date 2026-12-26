@@ -155,18 +155,6 @@ func (s *settingsAPI) editAttribute(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if req.Rule != nil && req.RuleWas != nil {
-		now, err := s.Attributes.Get(r.Context(), p, r.PathValue("key"))
-		if err != nil {
-			attributesFail(w, r, err)
-			return
-		}
-		// Sending the rule that stands undoes nobody's change.
-		if *req.RuleWas != now.Rule && strings.TrimSpace(*req.Rule) != now.Rule {
-			settingsFail(w, errStale)
-			return
-		}
-	}
 	a, err := s.Attributes.Edit(r.Context(), p, r.PathValue("key"), attrchange.Patch{Name: req.Name, Rule: req.Rule, On: req.On,
 		Ask: req.Ask, Everywhere: req.Everywhere, Collections: req.Collections, OnRows: req.OnRows})
 	if err != nil {

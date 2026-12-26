@@ -175,6 +175,12 @@ test('a test of the mailbox is not left beside the Amazon choice', async ({ page
   await expect(result(page)).toHaveText('');
 });
 
+test('the steps say to enter the address under Addresses to accept', async ({ page }) => {
+  await open(page);
+  await choose(page, 'Amazon SES');
+  await expect(page.locator('details.how').getByText('Fill in the fields below')).toContainText('Addresses to accept');
+});
+
 test('the template downloads from the steps', async ({ page }) => {
   await open(page);
   await choose(page, 'Amazon SES');

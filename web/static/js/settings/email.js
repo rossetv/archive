@@ -160,7 +160,7 @@ export async function email(c, ctx) {
         note('Skip this if you filled in ExistingRuleSet.')),
       step(5, 'Open IAM, then Users, and choose the user named in the Outputs. Under Security credentials, create an access key.',
         note('AWS shows the secret access key only once. Keep that page open until you have entered it here.')),
-      step(6, 'Fill in the fields below: Region, Bucket and Folder from the Outputs, and the access key you just made. Then test and save.'),
+      step(6, 'Fill in the fields below: Region, Bucket and Folder from the Outputs, and the access key you just made. Under Addresses to accept, put the Address you gave in step 2. Then test and save.'),
       step(7, 'Try it: send a PDF to your new address from one listed under Who may send in, wait a minute and press Check now.')),
     regionRow,
     bucketRow,

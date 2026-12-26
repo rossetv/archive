@@ -256,3 +256,53 @@ test('on a phone a long value on a row gives way before the sender does', async 
   expect(await whole(sender)).toBe(true);
   expect(await whole(meta.locator('.own:not(.sep)'))).toBe(false);
 });
+
+test('several documents are given an account, a date and an amount, and have them cleared', async ({ page }) => {
+  const names = Object.fromEntries((await get(page, '/api/me')).attributes.map((a) => [a.key, a.name]));
+  const two = (await get(page, '/api/documents?limit=60')).documents.slice(0, 2);
+  const held = async (key) => Promise.all(two.map(async (d) => {
+    const v = (await get(page, `/api/documents/${d.id}`)).attributes?.find((a) => a.key === key);
+    return v?.account?.id || v?.date || v?.amount?.figure || '';
+  }));
+  await open(page);
+  await page.getByRole('button', { name: 'Select', exact: true }).first().click();
+  for (const d of two) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
+  const details = async (key) => {
+    await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Details' }).click();
+    await page.getByRole('menuitem', { name: `${names[key]}…`, exact: true }).click();
+    return page.getByRole('dialog');
+  };
+
+  // Found however its ID is spaced, so that no second one is offered.
+  let dialog = await details('account');
+  await dialog.getByRole('searchbox').fill('12345678');
+  await expect(dialog.getByRole('button', { name: /^New account/ })).toHaveCount(0);
+  await dialog.getByRole('button', { name: /Acme Energy · 1234 5678/ }).click();
+  await expect.poll(() => held('account')).toEqual(['1234 5678', '1234 5678']);
+  dialog = await details('account');
+  await dialog.getByRole('searchbox').fill('NEW-77');
+  await dialog.getByRole('button', { name: 'New account “NEW-77”' }).click();
+  await expect.poll(() => held('account')).toEqual(['NEW-77', 'NEW-77']);
+  dialog = await details('account');
+  await dialog.getByRole('button', { name: 'No account' }).click();
+  await expect.poll(() => held('account')).toEqual(['', '']);
+
+  dialog = await details('due');
+  await dialog.getByLabel(names.due, { exact: true }).fill('2027-03-12');
+  await dialog.getByRole('button', { name: `Set ${names.due.toLowerCase()}` }).click();
+  await expect.poll(() => held('due')).toEqual(['2027-03-12', '2027-03-12']);
+  dialog = await details('due');
+  await dialog.getByRole('button', { name: `Clear ${names.due.toLowerCase()}` }).click();
+  await expect.poll(() => held('due')).toEqual(['', '']);
+
+  dialog = await details('amount');
+  const box = dialog.getByLabel(names.amount, { exact: true });
+  await box.fill('lots');
+  await box.press('Enter');
+  await expect(dialog.getByRole('alert')).toHaveText('Archive cannot read that amount');
+  await box.fill('£42.50');
+  await box.press('Enter');
+  await expect.poll(() => held('amount')).toEqual(['42.50', '42.50']);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => held('amount')).not.toContain('42.50');
+});

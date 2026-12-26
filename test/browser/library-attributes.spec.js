@@ -358,3 +358,18 @@ test('an account is saved by the ID that was typed, and one only picked leaves i
   await pick('card', /CARD-1111/);
   await expect.poll(held).toEqual(['IBAN-2222', 'CARD-1111']);
 });
+
+test('an account picked from the list without typing is written there with its ID and saved', async ({ page }) => {
+  const name = (await get(page, '/api/me')).attributes.find((a) => a.key === 'account').name;
+  const two = (await get(page, '/api/documents?limit=60')).documents.slice(0, 2);
+  const held = () => Promise.all(two.map(async (d) => (await get(page, `/api/documents/${d.id}`)).attributes?.find((a) => a.key === 'account')?.account.id || ''));
+  await open(page);
+  await page.getByRole('button', { name: 'Select', exact: true }).first().click();
+  for (const d of two) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
+  await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Details' }).click();
+  await page.getByRole('menuitem', { name: `${name}…`, exact: true }).click();
+  const row = page.getByRole('dialog').getByRole('button', { name: /^Umbrella Bank/ });
+  await expect(row).toContainText('Umbrella Bank · 4471 0093');
+  await row.click();
+  await expect.poll(held).toEqual(['4471 0093', '4471 0093']);
+});

@@ -415,6 +415,10 @@ func CheckChange(a attributes.Attribute, c api.AttributeChange) error {
 	case c.Amount != nil && strings.TrimSpace(c.Amount.Figure) != "":
 		_, _, err = readAmount(c.Amount.Figure, c.Amount.Currency)
 	}
+	// A blank ID empties the account of one document, too easily to do that to many.
+	if c.ID != nil && strings.TrimSpace(*c.ID) == "" {
+		err = invalid("bad ID")
+	}
 	for _, raw := range idsOfChange(c) {
 		if _, _, bad := cleanID(raw); bad != nil {
 			err = bad
@@ -426,7 +430,7 @@ func CheckChange(a attributes.Attribute, c api.AttributeChange) error {
 // clears reports whether c leaves a document with nothing for the attribute.
 func clears(c api.AttributeChange) bool {
 	blank := func(s *string) bool { return s != nil && strings.TrimSpace(*s) == "" }
-	return c.Clear || blank(c.Text) || blank(c.Date) || blank(c.ID) || c.Amount != nil && strings.TrimSpace(c.Amount.Figure) == ""
+	return c.Clear || blank(c.Text) || blank(c.Date) || c.Amount != nil && strings.TrimSpace(c.Amount.Figure) == ""
 }
 
 // idsOfChange is the account IDs c gives.
@@ -928,10 +932,12 @@ func (e *editor) restoreList(d *docState, a attributes.Attribute, l ListField, l
 }
 
 // letGo is the IDs that undoing the entry hid takes back: none while another
-// entry of its batch stands, else all that the batch added, which only one of
-// its entries may name.
+// entry of its batch stands, not replaced since, else all that the batch added, which
+// only one of its entries may name.
 func (e *editor) letGo(hid int64) ([]string, error) {
-	rows, err := e.tx.QueryContext(e.ctx, `SELECT o.new, o.id <> h.id AND o.undone_at IS NULL FROM history h
+	rows, err := e.tx.QueryContext(e.ctx, `SELECT o.new, o.id <> h.id AND o.undone_at IS NULL
+		AND NOT EXISTS (SELECT 1 FROM history l WHERE l.document_id = o.document_id AND l.field = o.field AND l.id > o.id AND l.undone_at IS NULL)
+		FROM history h
 		JOIN history o ON o.id = h.id OR o.batch = h.batch AND o.field = h.field WHERE h.id = ?`, hid)
 	if err != nil {
 		return nil, err

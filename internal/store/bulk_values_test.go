@@ -250,3 +250,27 @@ func TestAnIDGivenToSeveralStaysWhileAnotherOfThemStillHasTheChange(t *testing.T
 		}
 	}
 }
+
+func TestOnlyAClearEmptiesTheAccountOfSeveralDocuments(t *testing.T) {
+	s := attrStore(t)
+	do(t, s, 1, typedID("1234 5678"))
+	_, err := s.Bulk(context.Background(), boss, api.BulkRequest{IDs: []int64{1}, Op: "set_value", Attribute: "account",
+		Change: &api.AttributeChange{ID: text(" ")}}, 0)
+	refused(t, err, "bad ID")
+	holds(t, s, 1, "account", "1234 5678")
+}
+
+func TestAnIDIsTakenBackThoughOneOfItsDocumentsMovedOnSince(t *testing.T) {
+	s := attrStore(t)
+	docs := []int64{1, 2, 3}
+	for _, moved := range docs {
+		exec(t, s, "DELETE FROM attribute_values")
+		exec(t, s, "DELETE FROM attribute_ids")
+		out := bulkSet(t, s, boss, "account", api.AttributeChange{IDs: []string{"A-1", "B-2"}}, docs...)
+		do(t, s, moved, typedID("C-3"))
+		unbulk(t, s, out)
+		if n := one[int](t, s, "SELECT COUNT(*) FROM attribute_ids WHERE norm = 'B2'"); n != 0 {
+			t.Errorf("document %d moved: B-2 stays", moved)
+		}
+	}
+}

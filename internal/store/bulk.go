@@ -181,7 +181,8 @@ func (e *editor) uncovered(id int64, a attributes.Attribute) (bool, error) {
 		return false, err
 	}
 	var held bool
-	err = e.tx.QueryRowContext(e.ctx, "SELECT ? IN ("+carriers(a)+")", id).Scan(&held) //nolint:gosec // carriers is fixed text and an id of ours
+	// The condition outside, so that it reaches the index of the one document.
+	err = e.tx.QueryRowContext(e.ctx, "SELECT EXISTS (SELECT 1 FROM ("+carriers(a)+") WHERE document_id = ?)", id).Scan(&held) //nolint:gosec // carriers is fixed text and an id of ours
 	return !held, err
 }
 

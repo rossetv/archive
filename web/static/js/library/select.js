@@ -396,7 +396,7 @@ function finder(a, word, heading, choose, create, none) {
       const of = v.own || v.of;
       // The ID that was typed, else the one that was searched for.
       const want = bare(typed);
-      const id = v.ids.find((x) => bare(x) === want) ?? (want && v.ids.find((x) => bare(x).includes(want))) ?? v.ids[0];
+      const id = v.ids.find((x) => bare(x) === want) || (want && v.ids.find((x) => bare(x).includes(want))) || v.ids[0];
       return hit('check', nameParts({ of, id, name: id }), v.count, () => choose(id, accountText({ of, id }), bare(id) !== want));
     };
     put(results, none && !typed && hit('close', `No ${word}`, null, none),

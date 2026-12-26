@@ -155,6 +155,11 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 			same := func(c api.Candidate) bool { return db.SameName(db.Straight(c.Value), db.Straight(o.Value)) }
 			i, j := slices.IndexFunc(doubt.People, same), slices.IndexFunc(doubt.Others, same)
 			switch {
+			case o.ID != "" && doubt.Guess != nil && idmatch.Norm(o.ID) == idmatch.Norm(doubt.Guess.ID):
+				// The guess is marked where the page prints its own ID, not the doubt's first.
+				if idmatch.Norm(doubt.Guess.Printed) != idmatch.Norm(o.ID) {
+					doubt.Guess.Printed = o.Printed
+				}
 			case i >= 0:
 				doubt.People[i].Printed = cmp.Or(doubt.People[i].Printed, o.Printed)
 			case j >= 0:

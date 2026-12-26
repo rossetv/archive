@@ -234,6 +234,26 @@ func TestAnAccountsChoicesCarryTheirID(t *testing.T) {
 	}
 }
 
+func TestTheIDADocumentAlreadyHoldsIsOfferedOnce(t *testing.T) {
+	s := attrStore(t)
+	run(t, s, "UPDATE documents SET sender_id = 10 WHERE id = 9")
+	file(t, s, 9, typedID("5555 6666"))
+	run(t, s, "INSERT INTO pages (document_id, page, text, source) VALUES (9, 1, '1111 2222 or 5555 6666', 'ai')")
+	inReview(t, s, 9, `[{"field":"account","why":"two","value":"1111 2222","printed":"1111 2222","accounts":[{"ids":["1111 2222"]},{"ids":["5555 6666"]}]}]`)
+	review, err := s.Review(context.Background(), filer, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got [][2]string
+	for _, c := range review.Doubts[0].Candidates() {
+		got = append(got, [2]string{c.Value, c.Printed})
+	}
+	want := [][2]string{{"Acme Energy · 5555 6666", "5555 6666"}, {"1111 2222", "1111 2222"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("offered %q, want %q", got, want)
+	}
+}
+
 func TestAnAccountsDocumentWithoutItsIDShowsNone(t *testing.T) {
 	ctx := context.Background()
 	s := attrStore(t)

@@ -13,11 +13,15 @@ test('long addresses, names and subjects fit the window', async ({ page }) => {
     const body = await res.json();
     body.senders = [{ address: `${long}@example.com`, user: { id: 1, name: long } }];
     body.recent_skipped = [{ at: '2026-03-01T12:00:00Z', from: `${long}@example.com`, subject: long, outcome: 'held' }];
+    Object.assign(body, { server: `${long}.example.com`, password: { ...body.password, set: true } });
     await route.fulfill({ response: res, json: body });
   });
   await open(page);
   await expect(page.getByRole('textbox', { name: 'Sender address' })).toHaveValue(`${long}@example.com`);
   await expect(page.getByRole('combobox', { name: 'Files as' })).toBeVisible();
+  // The warning names the server the saved password is for.
+  await page.getByRole('textbox', { name: 'Server', exact: true }).fill('imap.example.com');
+  await expect(page.getByRole('alert')).toContainText(long);
   await noSidewaysScroll(page);
 });
 

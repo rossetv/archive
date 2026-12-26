@@ -367,7 +367,8 @@ const bare = (id) => id.replace(/[\s.\p{Pd}]/gu, '').toUpperCase();
 
 // A search box over every value of a kind, not only the ones the current view shows.
 // create: offers the typed name as a new value. none: offers leaving the field empty.
-// An account is picked and made by an ID, which choose gets in place of the value's own id.
+// An account is picked and made by an ID, which choose gets in place of the value's own id, and after it
+// whether the account was only picked: the ID not typed.
 function finder(a, word, heading, choose, create, none) {
   const kind = a.key;
   const input = h('input', { class: 'field', type: 'search', autocomplete: 'off', placeholder: findWords(a), 'aria-label': findWords(a) });
@@ -393,8 +394,10 @@ function finder(a, word, heading, choose, create, none) {
     const row = (v) => {
       if (!account) return hit(ICONS[kind] || 'check', v.name, v.count, () => choose(v.id, v.name));
       const of = v.own || v.of;
-      const id = v.ids[0];
-      return hit('check', nameParts({ of, id, name: id }), v.count, () => choose(id, accountText({ of, id })));
+      // The ID that was typed, else the one that was searched for.
+      const want = bare(typed);
+      const id = v.ids.find((x) => bare(x) === want) ?? (want && v.ids.find((x) => bare(x).includes(want))) ?? v.ids[0];
+      return hit('check', nameParts({ of, id, name: id }), v.count, () => choose(id, accountText({ of, id }), bare(id) !== want));
     };
     put(results, none && !typed && hit('close', `No ${word}`, null, none),
       values.map(row),
@@ -425,10 +428,10 @@ function setMenu(e) {
     // A name from a list goes by value; an account, date, amount or text by the change an edit of one document sends.
     const named = a.kind === 'one';
     const send = (v) => (core ? { op: `set_${a.builtin}`, value: v } : { op: 'set_value', attribute: a.key, [named ? 'value' : 'change']: v });
-    const set = (v, name, refused) => bulk(send(v), (c) => `${label} set to “${name}” for ${docs(c)}`, true, refused);
+    const set = (v, name, refused, keep) => bulk({ ...send(v), keep }, (c) => `${label} set to “${name}” for ${docs(c)}`, true, refused);
     const clear = () => bulk(send(named ? {} : { clear: true }), (c) => `${label} cleared for ${docs(c)}`);
     return [{ label: label + '…', fn: () => {
-      if (a.kind === 'id') finder(a, word, heading, (id, name) => set({ id }, name), (id) => set({ id }, id), clear);
+      if (a.kind === 'id') finder(a, word, heading, (id, name, keep) => set({ id }, name, undefined, keep), (id) => set({ id }, id), clear);
       else if (named) finder(a, word, heading, (id, name) => set({ id }, name), (name) => set({ name }, name), clear);
       else detailSheet(a, word, heading, set, clear);
     } }];
@@ -445,7 +448,7 @@ function detailSheet(a, word, heading, set, clear) {
   const { kind } = a;
   const amount = kind === 'amount';
   const input = h('input', { class: 'field', autocomplete: 'off', 'aria-label': a.name,
-    ...(kind === 'date' ? { type: 'date' } : { maxlength: amount ? '40' : '2000', inputmode: amount && 'decimal' }) });
+    ...(kind === 'date' ? { type: 'date' } : { maxlength: amount ? '40' : '2000' }) });
   const error = h('p', { class: 'step-error', role: 'alert', hidden: true });
   const say = (said) => {
     error.textContent = said;
@@ -472,7 +475,8 @@ function detailSheet(a, word, heading, set, clear) {
   const filled = () => Boolean(input.value.trim() || input.validity.badInput);
   const check = () => { sheet.go.disabled = !filled(); error.hidden = true; };
   check();
-  for (const type of ['input', 'change', 'keyup']) input.addEventListener(type, (e) => { if (e.key !== 'Enter') check(); });
+  // A date box says what is half typed only by its keys; elsewhere leaving the box must not take the words away.
+  for (const type of kind === 'date' ? ['input', 'change', 'keyup'] : ['input']) input.addEventListener(type, (e) => { if (e.key !== 'Enter') check(); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sheet.go.click(); } });
 }
 

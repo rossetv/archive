@@ -52,7 +52,7 @@ Deleting or merging an attribute shows first what your documents lose. You can u
 
 The Library filters by lists, accounts, dates and amounts; search finds free text. Beside Sender, Type and People, one more attribute can show on each row (**Show on rows**; Amount does at first).
 
-To change several documents at once, select them in the Library and press **Details** (Tags has its own button). Every attribute but Note can be set or cleared this way. All the documents get the same value; an amount typed without a currency takes the one those documents already share, else, where none has an amount, the one you use most. Where they use different currencies, type one with the amount. Where an attribute does not apply to a document's collection and the document has no value for it, it is left as it is.
+To change several documents at once, select them in the Library and press **Details** (Tags has its own button). Every attribute but Note can be changed this way: one that holds a single value is set or cleared, and one that holds several names has a name added or removed. All the documents get the same value; an amount typed without a currency takes the one those documents already share, else, where none has an amount, the one you use most. Where they use different currencies, type one with the amount. Where an attribute does not apply to a document’s collection and the document has no value for it, nothing is put on that document.
 
 ### Older documents
 

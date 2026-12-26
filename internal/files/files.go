@@ -533,9 +533,9 @@ func (s *Store) Sweep(ctx context.Context, referenced func(sha string) bool, min
 
 // MindTemporaries removes the temporary files a stopped run left under files/, so
 // it must be called before any upload can arrive. Then, until ctx ends, it logs
-// once each temporary file there that has grown too old.
+// once each temporary file directly in files/ that has grown too old.
 func (s *Store) MindTemporaries(ctx context.Context) {
-	s.temporaries(func(p string, _ fs.FileInfo) {
+	s.temporaries(true, func(p string, _ fs.FileInfo) {
 		if err := os.Remove(p); err != nil {
 			slog.Warn("files: a temporary file could not be removed", "err", err)
 		}
@@ -559,7 +559,8 @@ func (s *Store) MindTemporaries(ctx context.Context) {
 // returns those that are too old now.
 func (s *Store) logTooOld(now time.Time, seen map[string]bool) map[string]bool {
 	old := map[string]bool{}
-	s.temporaries(func(p string, info fs.FileInfo) {
+	// Uploads are written in files/ itself: the whole library need not be read each time.
+	s.temporaries(false, func(p string, info fs.FileInfo) {
 		if now.Sub(info.ModTime()) < tooOld {
 			return
 		}
@@ -571,9 +572,14 @@ func (s *Store) logTooOld(now time.Time, seen map[string]bool) map[string]bool {
 	return old
 }
 
-// temporaries calls fn for each temporary file under files/. What cannot be read is passed over.
-func (s *Store) temporaries(fn func(path string, info fs.FileInfo)) {
-	_ = filepath.WalkDir(filepath.Join(s.root, "files"), func(p string, d fs.DirEntry, err error) error {
+// temporaries calls fn for each temporary file in files/, and with deep in its
+// folders too. What cannot be read is passed over.
+func (s *Store) temporaries(deep bool, fn func(path string, info fs.FileInfo)) {
+	top := filepath.Join(s.root, "files")
+	_ = filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
+		if !deep && d != nil && d.IsDir() && p != top {
+			return fs.SkipDir
+		}
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
 				slog.Warn("files: temporary files could not be looked for", "err", err)

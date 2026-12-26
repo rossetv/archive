@@ -562,6 +562,18 @@ func TestTheLogSaysWhatWasDoneToWhichAttribute(t *testing.T) {
 	}
 }
 
+func TestTheLogSaysAnUploadedFileWasNotTheOnePromised(t *testing.T) {
+	for reason, want := range map[string]string{
+		"wrong size":                         "the file is not the size the link was made for",
+		"not the file the link was made for": "not the file the link was made for",
+	} {
+		e := seclog.Entry{Kind: seclog.UploadRefused, Detail: map[string]any{"reason": reason}}
+		if got := logSubject(e, authz.Principal{}); got != want {
+			t.Errorf("%s: subject %q, want %q", reason, got, want)
+		}
+	}
+}
+
 func TestTheLogSaysAnUploadsCollectionWasNotThere(t *testing.T) {
 	e := seclog.Entry{Kind: seclog.UploadRefused, Detail: map[string]any{"reason": "collection gone or not theirs"}}
 	if got, want := logSubject(e, authz.Principal{}), "the collection is gone or not theirs"; got != want {

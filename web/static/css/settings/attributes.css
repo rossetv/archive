@@ -10,6 +10,8 @@
 .attr-go .s { margin-top: var(--space-4); font-size: var(--font-size-footnote); line-height: var(--line-height-snug); color: var(--colour-text-tertiary); }
 .attr.off .t { color: var(--colour-text-secondary); }
 .attr .icon-btn { color: var(--colour-text-secondary); }
+/* "Only in" names any number of collections. */
+.attr .badge { height: auto; padding-block: var(--space-2); white-space: normal; overflow-wrap: anywhere; }
 .attr .acts { margin-inline: var(--space-8); }
 @media (width < 700px) {
   .attr { display: grid; grid-template: 'words switch' auto 'words acts' 1fr / minmax(0, 1fr) auto; gap: 0 var(--space-8); padding-top: var(--space-12); }

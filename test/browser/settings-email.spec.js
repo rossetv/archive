@@ -86,6 +86,22 @@ test('rarely changed fields are folded away unless one of them is not the usual'
   }
 });
 
+test('a password that can no longer be read is asked for only until a new one is typed', async ({ page }) => {
+  await page.route('**/api/settings/mail', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, password: { ...body.password, needs_reentry: true } } });
+  });
+  await open(page);
+  const asked = page.getByText('It needs to be entered again.');
+  await expect(asked).toBeVisible();
+  await page.getByRole('button', { name: 'Replace', exact: true }).click();
+  await page.getByRole('dialog').getByLabel('New password').fill('made-up');
+  await page.getByRole('button', { name: 'Use this password' }).click();
+  await expect(page.getByText('Will be replaced when you save')).toBeVisible();
+  await expect(asked).toHaveCount(0);
+});
+
 test('a save is done although who is signed in is never answered', async ({ page }) => {
   await page.goto('/#/settings/email');
   const login = page.getByRole('textbox', { name: 'Email address or login' });

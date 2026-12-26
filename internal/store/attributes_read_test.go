@@ -159,7 +159,8 @@ func TestAKnownAccountOfAHiddenDocumentIsOfferedOnlyWhereTheDocumentPrintsItsID(
 	ask := func(accounts string) {
 		t.Helper()
 		inReview(t, s, 9, fmt.Sprintf(`[{"field":"account","why":%q,"value":"AE-20417","printed":"AE-20417","others":[{"value":"AE-20417"}],"accounts":[%s]}]`, near, accounts))
-		run(t, s, "UPDATE documents SET reason = ? WHERE id = 9", near)
+		// The reason kept on a document never tells of a near account.
+		run(t, s, "UPDATE documents SET reason = ? WHERE id = 9", ReasonMisread)
 		run(t, s, "UPDATE documents SET doubt = 1 WHERE id = 9")
 	}
 	offered := func(p authz.Principal) (got []string, shown string) {

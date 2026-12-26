@@ -121,9 +121,6 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 		now := held[field]
 		// The why line may tell of an account that is kept from this reader.
 		if now.withheld {
-			if out.Reason == why {
-				out.Reason = ""
-			}
 			why = ""
 		}
 		doubt := api.Doubt{Field: field, Why: why, Others: []api.Candidate{}}

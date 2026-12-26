@@ -74,7 +74,7 @@ async function undone(r, out) {
 
 function ask(r, impact) {
   const { ctx } = A.st;
-  const lines = lossLines(ctx, impact, { word: (one) => (one ? 'value in it' : 'values in it'), noun: 'value', names: impact.names_accounts });
+  const lines = lossLines(ctx, impact, { word: (one) => (one ? 'value in it' : 'values in it'), noun: 'value' });
   const desc = `${r.what}. Undoing that deletes it, and clears it from its documents, which keep everything else.`;
   dialog(ctx, { title: 'Undo and delete?', desc }, (close) => {
     const { note, btn } = submitter('Delete', async () => {

@@ -73,8 +73,12 @@ type Impact struct {
 }
 
 // MergeImpact is how many documents the principal may see carry an attribute,
-// and how many of those the one it would be merged into too.
-type MergeImpact struct{ Documents, Both int }
+// and how many of those the one it would be merged into too. NamesAccounts is
+// as in Impact.
+type MergeImpact struct {
+	Documents, Both int
+	NamesAccounts   bool
+}
 
 // Attribute is an attribute as Settings shows it. Documents is how many of the
 // principal's live documents carry it, and Advice the verdict on its rule, nil
@@ -333,13 +337,8 @@ func impact(ctx context.Context, q querier, p authz.Principal, a attributes.Attr
 			return out, err
 		}
 	}
-	if a.Builtin == "sender" {
-		err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM document_values j JOIN documents d ON d.id = j.document_id
-			JOIN attribute_values v ON v.id = j.value_id JOIN attributes a ON a.id = j.attribute_id
-			WHERE a.kind = 'id' AND a.deleted_at IS NULL AND v.own_name = '' AND d.sender_id IS NOT NULL AND `+scope+`)`, args...).Scan(&out.NamesAccounts) //nolint:gosec // conditions are fixed text
-		if err != nil {
-			return out, err
-		}
+	if out.NamesAccounts, err = namesAccounts(ctx, q, p, a); err != nil {
+		return out, err
 	}
 	source := a.Source()
 	if source.Values == "" {
@@ -350,6 +349,19 @@ func impact(ctx context.Context, q querier, p authz.Principal, a attributes.Attr
 	}
 	err = q.QueryRowContext(ctx, "SELECT COUNT(DISTINCT u.value_id) FROM "+source.Links+" u JOIN documents d ON d.id = u.document_id WHERE "+scope, args...).Scan(&out.Values) //nolint:gosec // conditions are fixed text
 	return out, err
+}
+
+// namesAccounts reports whether a is Sender and an account is named after it.
+func namesAccounts(ctx context.Context, q querier, p authz.Principal, a attributes.Attribute) (bool, error) {
+	if a.Builtin != "sender" {
+		return false, nil
+	}
+	var named bool
+	scope, args := authz.Visible(p, "d", authz.Live)
+	err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM document_values j JOIN documents d ON d.id = j.document_id
+		JOIN attribute_values v ON v.id = j.value_id JOIN attributes a ON a.id = j.attribute_id
+		WHERE a.kind = 'id' AND a.deleted_at IS NULL AND v.own_name = '' AND d.sender_id IS NOT NULL AND `+scope+`)`, args...).Scan(&named) //nolint:gosec // conditions are fixed text
+	return named, err
 }
 
 // MergeImpact is what merging the attribute into another would meet.
@@ -370,7 +382,10 @@ func (s *Service) MergeImpact(ctx context.Context, p authz.Principal, key, into 
 	if !SeesTrash(p) {
 		query += " AND trashed_at IS NULL"
 	}
-	err = s.DB.R.QueryRowContext(ctx, query).Scan(&out.Documents, &out.Both)
+	if err := s.DB.R.QueryRowContext(ctx, query).Scan(&out.Documents, &out.Both); err != nil {
+		return out, err
+	}
+	out.NamesAccounts, err = namesAccounts(ctx, s.DB.R, p, from)
 	return out, err
 }
 

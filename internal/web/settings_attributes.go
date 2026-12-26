@@ -196,7 +196,7 @@ func (s *settingsAPI) attributeMergeImpact(w http.ResponseWriter, r *http.Reques
 		attributesFail(w, r, err)
 		return
 	}
-	JSON(w, http.StatusOK, api.AttributeMergeImpact{Documents: i.Documents, Both: i.Both})
+	JSON(w, http.StatusOK, api.AttributeMergeImpact{Documents: i.Documents, Both: i.Both, NamesAccounts: i.NamesAccounts})
 }
 
 func (s *settingsAPI) mergeAttribute(w http.ResponseWriter, r *http.Request) {

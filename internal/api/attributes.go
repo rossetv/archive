@@ -167,9 +167,11 @@ type AttributeImpact struct {
 
 // AttributeMergeImpact answers GET /api/attributes/{key}/merge-impact?into=:
 // how many documents carry the attribute, and how many of those the other too.
+// NamesAccounts is as in AttributeImpact.
 type AttributeMergeImpact struct {
-	Documents int `json:"documents"`
-	Both      int `json:"both"`
+	Documents     int  `json:"documents"`
+	Both          int  `json:"both"`
+	NamesAccounts bool `json:"names_accounts,omitempty"`
 }
 
 // AttributeMergeRequest is the body of POST /api/attributes/{key}/merge: the

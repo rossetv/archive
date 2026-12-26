@@ -6,7 +6,7 @@ import { kindWords } from '../attributes.js';
 import { head, sgroup, srow, seg, toggle, savebar, addCleanup, plural, notice, dialog, submitter } from './ui.js';
 import { keptPlace } from './saved.js';
 import { advice, attributeRule, noteSaved } from './advice.js';
-import { deleteAttribute } from './attribute-delete.js';
+import { deleteAttribute, UNNAMED } from './attribute-delete.js';
 import { values, affected } from './values.js';
 
 const LISTED = ['one', 'several', 'id'];
@@ -318,7 +318,7 @@ function mergeDialog(ctx, a, targets, cols, done) {
       const lines = [i.documents ? `${docs(i.documents)} ${has(i.documents)} ${a.name} filled in.` : `No document has ${a.name} filled in.`];
       if (i.both) lines.push(`${count(i.both)} of them also ${has(i.both)} ${x.name}: ${x.kind === 'several' ? 'they keep both.' : `there, ${x.name} stays as it is.`}`);
       else if (i.documents) lines.push(`None of them has ${x.name} yet.`);
-      lines.push(narrower(x));
+      lines.push(narrower(x), i.names_accounts && UNNAMED);
       impact.replaceChildren(...lines.filter(Boolean).map((t) => h('p', null, t)));
     };
     const choose = (x) => {

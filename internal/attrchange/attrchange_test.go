@@ -409,6 +409,26 @@ func TestDeletingSenderSaysThatAccountsLoseTheirNames(t *testing.T) {
 	}
 }
 
+func TestMergingSenderSaysThatAccountsLoseTheirNames(t *testing.T) {
+	w := newWorld(t)
+	policy := w.add("Policy", attributes.ID)
+	w.edit(1, api.PatchRequest{Sender: &api.SetRef{Name: "Acme Energy"}})
+	names := func() bool {
+		im, err := w.s.MergeImpact(ctx, admin, "sender", "type")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return im.NamesAccounts
+	}
+	if names() {
+		t.Error("no account is in use")
+	}
+	w.set(1, policy, id("AE-20417"))
+	if !names() {
+		t.Error("an account of the household's own attribute is named after its sender")
+	}
+}
+
 func TestOffHidesFromSearchAndOnBringsItBack(t *testing.T) {
 	w := newWorld(t)
 	w.edit(1, api.PatchRequest{Type: &api.SetRef{Name: "Warranty"}})

@@ -36,6 +36,7 @@ func (s *settingsAPI) attributeRoutes(r *Registry, advice *ruleAdvice) {
 	r.Handle("GET", "/api/attributes/{key}/impact", ms, s.attributeImpact)
 	r.Handle("GET", "/api/attributes/{key}/merge-impact", ms, s.attributeMergeImpact)
 	r.Handle("POST", "/api/attributes/{key}/merge", ms, s.mergeAttribute)
+	r.Handle("GET", "/api/attributes/{key}/fill", ms, s.waitingToFill)
 	r.Handle("POST", "/api/attributes/{key}/fill", ms, s.fillAttribute)
 }
 
@@ -220,6 +221,16 @@ func (s *settingsAPI) mergeAttribute(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditAttribute(r, "merge", map[string]any{"name": from.Name, "key": key, "into": into.Name})
 	JSON(w, http.StatusOK, settingsAttribute(p, into))
+}
+
+func (s *settingsAPI) waitingToFill(w http.ResponseWriter, r *http.Request) {
+	p, _ := PrincipalFrom(r.Context())
+	n, err := s.Attributes.Waiting(r.Context(), p, r.PathValue("key"))
+	if err != nil {
+		attributesFail(w, r, err)
+		return
+	}
+	JSON(w, http.StatusOK, api.FillResponse{Documents: n})
 }
 
 func (s *settingsAPI) fillAttribute(w http.ResponseWriter, r *http.Request) {

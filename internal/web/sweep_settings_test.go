@@ -80,6 +80,7 @@ var sweepSettings = []sweepCase{
 	settingsRow("GET /api/attributes/{key}/impact", "GET", "/api/attributes/account/impact"),
 	settingsRow("GET /api/attributes/{key}/merge-impact", "GET", "/api/attributes/sender/merge-impact?into=type"),
 	settingsRow("POST /api/attributes/{key}/merge", "POST", "/api/attributes/sender/merge"),
+	settingsRow("GET /api/attributes/{key}/fill", "GET", "/api/attributes/account/fill"),
 	settingsRow("POST /api/attributes/{key}/fill", "POST", "/api/attributes/account/fill"),
 	settingsRow("GET /api/settings/proxies", "GET", "/api/settings/proxies"),
 	settingsRow("PUT /api/settings/proxies", "PUT", "/api/settings/proxies"),

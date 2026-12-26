@@ -18,7 +18,8 @@ const flip = (page, name) => page.getByRole('switch', { name: `Use ${name}`, exa
 const make = (page) => page.getByRole('dialog', { name: 'New attribute' });
 const fills = (page) => {
   const asked = [];
-  page.on('request', (r) => { if (r.url().endsWith('/fill')) asked.push(r.url()); });
+  // A GET only counts the documents.
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/fill')) asked.push(r.url()); });
   return asked;
 };
 

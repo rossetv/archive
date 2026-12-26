@@ -180,8 +180,8 @@ type AttributeMergeRequest struct {
 	Into string `json:"into"`
 }
 
-// FillResponse answers POST /api/attributes/{key}/fill: how many documents are
-// to be filled in.
+// FillResponse answers /api/attributes/{key}/fill: how many documents a fill
+// would take (GET) or has queued (POST).
 type FillResponse struct {
 	Documents int `json:"documents"`
 }

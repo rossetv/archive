@@ -7,6 +7,7 @@ import { head, sgroup, srow, seg, toggle, savebar, addCleanup, plural, notice, d
 import { keptPlace } from './saved.js';
 import { advice, attributeRule, noteSaved } from './advice.js';
 import { deleteAttribute, UNNAMED } from './attribute-delete.js';
+import { offerFill } from './attributes.js';
 import { values, affected } from './values.js';
 
 const LISTED = ['one', 'several', 'id'];
@@ -72,18 +73,14 @@ export async function attribute(c, ctx, key) {
   const targets = () => all.attributes.filter((x) => x.key !== key && x.on && (x.kind === a.kind || (a.kind === 'one' && x.kind === 'several')))
     .sort((x, y) => Boolean(x.builtin) - Boolean(y.builtin));
 
-  const fill = () => dialog(ctx, {
-    title: `Fill in ${a.name} on older documents?`,
-    desc: `The AI goes through the ${docs(all.filed)} already filed, in the background and with your AI key. Nothing else on them changes.`,
-  }, (close) => {
+  const fill = () => offerFill(ctx, a, (desc, run) => dialog(ctx, { title: `Fill in ${a.name} on older documents?`, desc }, (close) => {
     const { note, btn } = submitter('Fill in', async () => {
-      const { documents } = await api.post(`/api/attributes/${key}/fill`);
+      await run();
       close();
-      ctx.toast(`Filling in ${a.name} on ${docs(documents)}`, { kind: 'ok' });
       return true;
     });
     return { body: [note], foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn] };
-  });
+  }));
 
   const turn = async (on) => {
     try {

@@ -12,6 +12,29 @@ const count = (n) => n.toLocaleString('en-GB');
 const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
 const pageOf = (key) => `#/settings/attributes/${key}`;
 
+// Asks before a fill, which the household's AI key pays for, with the number of documents the server would
+// read. ask(desc, run) puts the question, and run() starts the fill.
+export async function offerFill(ctx, { key, name }, ask) {
+  const path = `/api/attributes/${key}/fill`;
+  let waiting;
+  try {
+    ({ documents: waiting } = await api.get(path));
+  } catch (e) {
+    ctx.toast(e.message, { kind: 'bad' });
+    return;
+  }
+  const none = `No document is waiting for ${name}.`;
+  if (!waiting) {
+    ctx.toast(none, { kind: 'ok' });
+    return;
+  }
+  const which = waiting === 1 ? 'the 1 document without it that is' : `the ${count(waiting)} documents without it that are`;
+  ask(`The AI goes through ${which} already filed, in the background and with your AI key. Nothing else on them changes.`, async () => {
+    const { documents } = await api.post(path);
+    ctx.toast(documents ? `Filling in ${name} on ${docs(documents)}` : none, { kind: 'ok' });
+  });
+}
+
 export async function attributes(c, ctx) {
   let data = await api.get('/api/attributes');
   // The switches with a change on its way, and the offers to fill in still standing.
@@ -33,18 +56,14 @@ export async function attributes(c, ctx) {
     offers.delete(key);
   };
 
-  const fill = ({ key, name }) => {
-    const n = data.filed;
-    confirmDialog(ctx, {
-      title: `Fill in ${name} on older documents?`,
-      desc: `The AI goes through the ${n === 1 ? 'document' : `${count(n)} documents`} already filed, in the background and with your AI key. Nothing else on them changes.`,
-      label: 'Fill in', danger: false,
-    }, async () => {
-      const { documents } = await api.post(`/api/attributes/${key}/fill`);
-      ctx.toast(documents ? `Filling in ${name} on ${docs(documents)}` : `No document is waiting for ${name}.`, { kind: 'ok' });
-      return true;
-    });
-  };
+  const fill = (a) => offerFill(ctx, a, (desc, run) => confirmDialog(ctx, {
+    title: `Fill in ${a.name} on older documents?`,
+    desc,
+    label: 'Fill in', danger: false,
+  }, async () => {
+    await run();
+    return true;
+  }));
 
   const switchedOn = (a) => {
     const text = `${a.name} is on for new documents`;

@@ -1,11 +1,13 @@
 package mail
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -648,6 +650,45 @@ func TestWhatIsSaidOfAnAmazonInbox(t *testing.T) {
 			e.kind(settings.KindIMAP)
 			if st, err := e.svc.Status(ctx); err != nil || st.Message != "Not checked yet." {
 				t.Errorf("status of the mailbox = %+v, %v", st, err)
+			}
+		})
+	}
+}
+
+// The health report is read by the Claude connector, which may not see the
+// inbox's settings, and the URL in a raw error holds them. Not parallel: it
+// takes over the default logger.
+func TestAFailedAmazonCheckKeepsTheBucketToTheLog(t *testing.T) {
+	ctx := context.Background()
+	const folder = "letterbox-q7"
+	for name, fail := range map[string]func(*env, *amazon){
+		"no answer": func(_ *env, s3 *amazon) { _ = s3.SetMode(fakes.S3Down) },
+		"proxy refuses": func(e *env, _ *amazon) {
+			e.svc.sesBase = "https://s3.example.com"
+			e.through(startProxy(e.t, &fakeProxy{status: "403 Forbidden"}, nil))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, s3 := newSESEnv(t)
+			e.svc.Health = health.New()
+			e.save(func(c *settings.Mail) { c.SESFolder = folder + "/" })
+			fail(e, s3)
+			var logged bytes.Buffer
+			before := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+			t.Cleanup(func() { slog.SetDefault(before) })
+			for how, check := range map[string]func(context.Context) error{"check now": e.svc.Test, "poll": e.svc.Poll} {
+				e.svc.Health.Forget(health.Mail)
+				if err := check(ctx); err == nil {
+					t.Fatalf("%s: no error", how)
+				}
+				card := e.svc.Health.Snapshot()[0]
+				if said := card.Message + " " + card.Detail; card.OK || strings.Contains(said, sesBucket) || strings.Contains(said, folder) {
+					t.Errorf("%s: health says %q", how, said)
+				}
+			}
+			if !strings.Contains(logged.String(), sesBucket) || !strings.Contains(logged.String(), folder) {
+				t.Errorf("the cause is not in the log: %s", logged.String())
 			}
 		})
 	}

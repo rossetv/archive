@@ -187,18 +187,24 @@ func (s *Service) record(cfg settings.Mail, err error) {
 	s.stateMu.Unlock()
 	if s.Health != nil {
 		var pe *tunnel.Error
+		// The Claude connector reads the detail and may not see an Amazon inbox's
+		// settings, which the URL in a raw error holds.
+		detail := ""
+		if err != nil && !cfg.IsSES() {
+			detail = err.Error()
+		}
 		switch {
 		case err == nil:
 			s.Health.Set(health.Mail, true, "checked")
 		case errors.As(err, &pe):
-			s.Health.SetFailed(health.Mail, health.FaultProxy, pe.Msg, err.Error())
+			s.Health.SetFailed(health.Mail, health.FaultProxy, pe.Msg, detail)
 		case cfg.IsSES():
 			// Every other fault's sentence speaks of a mailbox.
-			s.Health.SetFailed(health.Mail, health.FaultAmazon, friendly(cfg, err), err.Error())
+			s.Health.SetFailed(health.Mail, health.FaultAmazon, friendly(cfg, err), detail)
 		case errors.Is(err, secrets.ErrNeedsReentry), errors.Is(err, secrets.ErrHostMismatch):
-			s.Health.SetFailed(health.Mail, health.FaultPassword, friendly(cfg, err), err.Error())
+			s.Health.SetFailed(health.Mail, health.FaultPassword, friendly(cfg, err), detail)
 		default:
-			s.Health.Set(health.Mail, false, err.Error())
+			s.Health.Set(health.Mail, false, detail)
 		}
 	}
 }
@@ -440,6 +446,8 @@ func (s *Service) Test(ctx context.Context) error {
 		s.record(cfg, err)
 	}
 	if err != nil {
+		// Run logs what a poll meets; this is the only place for what Check now meets.
+		slog.Warn("mail check failed", "err", err)
 		return &testError{friendly(cfg, err), err}
 	}
 	return nil

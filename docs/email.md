@@ -21,7 +21,7 @@ Press **Test connection**, then save. Outlook.com and Microsoft 365 do not work:
 
 ## Amazon SES
 
-Amazon saves each message in a private bucket in your AWS account, and Archive collects it from there. You need no mailbox and no mail server.
+Amazon saves each message in a private bucket in your AWS account, and Archive collects it from there. You need no mailbox and no mail server. Amazon takes only mail that is sent to it over an encrypted connection, as almost every provider does; the rest goes back to its sender.
 
 1. In **Settings, Email inbox**, choose **Amazon SES**, then download the template under **Set up the inbox in AWS** (it is also [here](../web/static/archive-inbox.yaml)). It makes a private bucket for the messages, a mail rule that saves them there, and a user that can reach nothing else.
 2. In AWS, pick a region [where Amazon SES can receive mail](https://docs.aws.amazon.com/general/latest/gr/ses.html#ses_inbound_endpoints), such as Ireland: not all can. Open CloudFormation, choose **Create stack** and upload the template. Before you create it, tick that it may create IAM resources.

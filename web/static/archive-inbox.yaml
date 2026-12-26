@@ -52,6 +52,13 @@ Resources:
                 AWS:SourceAccount: !Ref AWS::AccountId
               ArnLike:
                 AWS:SourceArn: !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:receipt-rule-set/*"
+          - Sid: EncryptedConnectionsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt Bucket.Arn, !Sub "${Bucket.Arn}/*"]
+            Condition:
+              Bool: { "aws:SecureTransport": "false" }
 
   RuleSet:
     Type: AWS::SES::ReceiptRuleSet
@@ -67,6 +74,7 @@ Resources:
       Rule:
         Enabled: true
         ScanEnabled: true
+        TlsPolicy: Require
         Recipients: [!Ref Address]
         Actions:
           - S3Action:

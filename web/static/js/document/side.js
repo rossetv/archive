@@ -26,7 +26,7 @@ const FIXED = { date: 'Date', collection: 'Collection' };
 // Those that have a place of their own on the page, and the name each comes with.
 const OWN_PLACE = { sender: 'Sender', type: 'Type', person: 'People', tag: 'Tags', note: 'Note' };
 // What the menu says of an attribute that comes ready-made, where its own line is too long for one.
-const HINT = { about: 'What it concerns, such as the car', expires: 'When it runs out',number: 'The document’s own number' };
+const HINT = { account: 'Your number or ID with a provider', about: 'What it concerns, such as the car',expires: 'When it runs out',number: 'The document’s own number' };
 
 const attr = (key) => byKey(st.ctx, key);
 const labelOf = (key) => FIXED[key] || attr(key)?.name;

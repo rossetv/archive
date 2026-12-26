@@ -124,3 +124,7 @@ h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -web
 .summary > .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .summary > .flag { flex: none; color: var(--colour-bad); }
 .summary > .i { flex: none; color: var(--colour-text-tertiary); }
+
+/* A household's rule can be long: "Add attribute" gives each choice one line of it. */
+.on-doc .drop .m-item > span { min-width: 0; }
+.on-doc .drop .m-item small { max-width: 56ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

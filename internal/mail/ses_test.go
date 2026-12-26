@@ -764,3 +764,17 @@ func TestABucketSavedWithoutItsKeyIDIsStillRemembered(t *testing.T) {
 		t.Errorf("records of the bucket = %d, want 1", n)
 	}
 }
+
+func TestAnInboxNotSetUpLosesTheFaultOfTheOneBefore(t *testing.T) {
+	ctx := context.Background()
+	e, _ := newSESEnv(t)
+	e.svc.Health = health.New()
+	e.svc.Health.Set(health.Mail, false, "login: refused")
+	e.save(func(c *settings.Mail) { c.SESRegion = "" })
+	if err := e.svc.Poll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.svc.Health.Snapshot(); len(got) != 0 {
+		t.Errorf("health = %+v", got)
+	}
+}

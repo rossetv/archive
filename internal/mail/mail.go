@@ -491,6 +491,9 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 	if errors.Is(err, errNotConfigured) {
 		if cfg.SetUp() {
 			s.record(cfg, err)
+		} else if s.Health != nil {
+			// Whatever was last found wrong was found with other settings.
+			s.Health.Forget(health.Mail)
 		}
 		return nil
 	}

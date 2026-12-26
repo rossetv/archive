@@ -493,6 +493,14 @@ func TestWhenNoConfirmationIsRecorded(t *testing.T) {
 		"an automatic reply": {nil, "alex@example.org", []string{mine("8@example.org", "Auto-Submitted: auto-replied\r\n")}, 0},
 		"said not automatic": {nil, "alex@example.org", []string{mine("9@example.org", "Auto-Submitted: No\r\n")}, 1},
 		"a bounce":           {nil, "", []string{mine("10@example.org")}, 0},
+		"a machine's own":    {nil, "alex@example.org", []string{mine("11@example.org", "Auto-Submitted: auto-generated\r\n")}, 1},
+		"a delivery report": {nil, "alex@example.org", []string{strings.Replace(mine("12@example.org", "Auto-Submitted: auto-generated\r\n"),
+			"multipart/mixed", "multipart/report; report-type=delivery-status", 1)}, 0},
+		"a mail server's": {func(e *env) {
+			if _, err := e.d.W.Exec(`INSERT INTO mail_senders (address, user_id) VALUES ('*@example.org', 1)`); err != nil {
+				t.Fatal(err)
+			}
+		}, "alex@example.org", []string{strings.Replace(mine("13@example.org"), "alex@example.org", "MAILER-DAEMON@example.org", 1)}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -821,5 +829,16 @@ func TestAKeyThatMayNotReadOrDeleteIsSaidToBeRefused(t *testing.T) {
 			e.poll()
 			said("put right", "", "")
 		})
+	}
+}
+
+// What Archive sends is marked as a machine's and holds no file: answered, it would be answered for ever.
+func TestAMachinesMessageWithNothingAttachedIsNotConfirmed(t *testing.T) {
+	e, s3 := newSESEnv(t)
+	e.confirmations()
+	s3.Put("inbox/a", passes("alex@example.org", "Auto-Submitted: auto-generated\r\n"+plain("alex@example.org", "g1@example.org")))
+	e.poll()
+	if e.n(`SELECT count(*) FROM mail_seen WHERE outcome = 'imported 0'`) != 1 || e.n(`SELECT count(*) FROM confirmations`) != 0 {
+		t.Errorf("confirmations = %d", e.n(`SELECT count(*) FROM confirmations`))
 	}
 }

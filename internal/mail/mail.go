@@ -937,7 +937,7 @@ func (s *Service) work(ctx context.Context, in *inbox, uid msgUID) (string, erro
 }
 
 // decide files or holds a message. It gives a confirmation only for one it filed
-// for its sender and that a person sent.
+// for its sender and that may be answered.
 func (s *Service) decide(ctx context.Context, in *inbox, size int64, uid msgUID) (string, *confirmation, error) {
 	if size > limits.MaxUploadBytes {
 		return "skipped: message too large", nil, nil
@@ -968,7 +968,7 @@ func (s *Service) decide(ctx context.Context, in *inbox, size int64, uid msgUID)
 				return "", nil, err
 			}
 			var told *confirmation
-			if !automatic(e.Header) {
+			if confirmable(e.Header, len(listed)) {
 				told = &confirmation{user: owner, subject: subjectOf(e.Header), inbox: deliveredTo(e.Header, cfg), messageID: messageID(e.Header), files: listed}
 			}
 			return fmt.Sprintf("imported %d", n), told, nil

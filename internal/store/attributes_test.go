@@ -188,6 +188,61 @@ func idsOf(t *testing.T, s *Store) int {
 	return one[int](t, s, "SELECT COUNT(*) FROM attribute_ids")
 }
 
+func TestOnlyAnAccountThatNothingCarriesCanTakeAnotherID(t *testing.T) {
+	both := set("account", api.AttributeChange{IDs: []string{"1111 2222", "AE-20417"}})
+	for name, tc := range map[string]struct {
+		filed bool     // each account is on a document again, 1 and 3
+		keep  []string // and then this
+		apart bool
+	}{
+		"two tried and undone": {},
+		"both on hidden documents": {filed: true, apart: true,
+			keep: []string{"UPDATE documents SET collection_id = 2 WHERE id IN (1, 3)"}},
+		"both on trashed documents": {filed: true, apart: true,
+			keep: []string{"UPDATE documents SET trashed_at = 1 WHERE id IN (1, 3)"}},
+		"both named by a person": {apart: true, keep: []string{"UPDATE attribute_values SET own_name = 'Flat ' || id"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := attrStore(t)
+			for _, id := range []string{"1111 2222", "AE-20417"} {
+				do(t, s, 9, typedID(id))
+				undo(t, s, entry(t, s, 9, "account"))
+			}
+			if tc.filed {
+				file(t, s, 1, typedID("1111 2222"))
+				file(t, s, 3, typedID("AE-20417"))
+			}
+			for _, q := range tc.keep {
+				exec(t, s, q)
+			}
+			run(t, s, "INSERT INTO pages (document_id, page, text, source) VALUES (9, 1, '1111 2222 or AE-20417', 'ai')")
+			inReview(t, s, 9, `[{"field":"account","why":"two","accounts":[{"ids":["1111 2222"]},{"ids":["AE-20417"]}]}]`)
+			review, err := s.Review(context.Background(), filer, 9)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := review.Doubts[0].Apart; got != tc.apart {
+				t.Errorf("apart = %v, want %v", got, tc.apart)
+			}
+			_, err = s.Edit(context.Background(), filer, 9, both)
+			if tc.apart {
+				refused(t, err, "different accounts")
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := one[int](t, s, "SELECT COUNT(DISTINCT value_id) FROM attribute_ids"); n != 1 {
+				t.Errorf("the two IDs are on %d accounts", n)
+			}
+			if n := one[int](t, s, "SELECT COUNT(*) FROM attribute_values WHERE attribute_id = ?", attributeID(t, s, "account")); n != 1 {
+				t.Errorf("%d accounts are left, want the one", n)
+			}
+		})
+	}
+}
+
 func TestUndoingASecondIDTakesItOffAndRedoingPutsItBack(t *testing.T) {
 	ctx := context.Background()
 	s := attrStore(t)

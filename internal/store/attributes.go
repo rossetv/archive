@@ -539,8 +539,9 @@ func (e *editor) owner(a attributes.Attribute, id string) (value int64, err erro
 // join is the one account for all of the IDs, and those it did not have yet
 // beside the one it is named by.
 func (e *editor) join(a attributes.Attribute, ids []string) (int64, []string, error) {
-	var shown, fresh []string
+	var shown, fresh, moved []string
 	var value int64
+	var empty []int64 // bare accounts, one for each of moved
 	seen := map[string]bool{}
 	for _, raw := range ids {
 		id, cut := cleantext.Cut(raw, maxNameRunes)
@@ -554,16 +555,27 @@ func (e *editor) join(a attributes.Attribute, ids []string) (int64, []string, er
 		seen[norm] = true
 		shown = append(shown, id)
 		owner, err := e.owner(a, id)
+		if err != nil {
+			return 0, nil, err
+		}
+		if owner == 0 {
+			fresh = append(fresh, id)
+			continue
+		}
+		spare, err := bare(e.ctx, e.tx, owner)
 		switch {
 		case err != nil:
 			return 0, nil, err
-		case owner == 0:
-			fresh = append(fresh, id)
+		case spare:
+			empty, moved = append(empty, owner), append(moved, id)
 		case value != 0 && owner != value:
 			return 0, nil, invalid("those IDs belong to different accounts")
 		default:
 			value = owner
 		}
+	}
+	if value == 0 && len(empty) > 0 {
+		value = empty[0]
 	}
 	if value == 0 {
 		var err error
@@ -575,6 +587,18 @@ func (e *editor) join(a attributes.Attribute, ids []string) (int64, []string, er
 	if err != nil {
 		return 0, nil, err
 	}
+	for i, owner := range empty {
+		if owner == value {
+			continue
+		}
+		if _, err := e.tx.ExecContext(e.ctx, "UPDATE attribute_ids SET value_id = ? WHERE attribute_id = ? AND value_id = ?", value, a.ID, owner); err != nil {
+			return 0, nil, err
+		}
+		if _, err := e.tx.ExecContext(e.ctx, "DELETE FROM attribute_values WHERE id = ?", owner); err != nil {
+			return 0, nil, err
+		}
+		fresh = append(fresh, moved[i])
+	}
 	var joined []string
 	for _, id := range fresh {
 		if err := e.addID(a, value, id); err != nil {
@@ -585,6 +609,17 @@ func (e *editor) join(a attributes.Attribute, ids []string) (int64, []string, er
 		}
 	}
 	return value, joined, nil
+}
+
+// bare reports whether an account is nothing but its one ID, as an undone
+// answer leaves it: no name a person gave it, and on no document, hidden and
+// trashed ones counted. It is not another account than the one an ID joins.
+func bare(ctx context.Context, q db.Queryer, value int64) (yes bool, err error) {
+	err = q.QueryRowContext(ctx, `SELECT v.own_name = ''
+		AND (SELECT COUNT(*) FROM attribute_ids i WHERE i.attribute_id = v.attribute_id AND i.value_id = v.id) = 1
+		AND NOT EXISTS (SELECT 1 FROM document_values d WHERE d.attribute_id = v.attribute_id AND d.value_id = v.id)
+		FROM attribute_values v WHERE v.id = ?`, value).Scan(&yes)
+	return yes, err
 }
 
 func (e *editor) addID(a attributes.Attribute, value int64, id string) error {

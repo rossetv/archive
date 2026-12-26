@@ -124,10 +124,8 @@ test.describe('changing attributes', () => {
     await make(page).getByRole('checkbox').click();
     await add(page);
     await expect(make(page).getByText('Can’t work')).toBeVisible();
-    await make(page).getByRole('button', { name: 'Keep mine' }).click();
-    await expect(make(page).getByText('You kept this rule as it is')).toBeVisible();
     const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/attributes'));
-    await add(page);
+    await make(page).getByRole('button', { name: 'Keep mine' }).click();
     expect((await sent).postDataJSON()).toMatchObject({ name: 'Teams', kind: 'one', rule, fill: true });
     await expect(page.getByText(/^Filling in Teams on \d+ documents?$/).first()).toBeVisible();
   });

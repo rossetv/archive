@@ -62,14 +62,14 @@ export function attributeRule({ key, name, kind, rule, advice: held }) {
 }
 
 // The verdict on a rule that is not stored yet, drawn into el. words() gives {name, kind, rule} as they
-// stand, and use(rewrite) puts the suggestion where the rule is typed.
-export function draftAdvice(el, words, use) {
+// stand, use(rewrite) puts the suggestion where the rule is typed, and kept() follows a rule kept as it is.
+export function draftAdvice(el, words, use, kept) {
   const typed = () => {
     const { name, kind, rule } = words();
     return { name: name.trim(), kind, rule: rule.trim() };
   };
   const about = () => JSON.stringify(typed());
-  const advised = advice({ key: 'attribute draft', ...attributeChecks(typed) });
+  const advised = advice({ key: 'attribute draft', ...attributeChecks(typed), kept });
   let judged = '';
   const line = advised.attach(el, '', (rewrite) => {
     use(rewrite);
@@ -177,6 +177,9 @@ export function advice(of) {
       Object.assign(entries.get(text), { a });
       open = null;
       say(KEPT);
+      paintAll();
+      source.kept?.();
+      return;
     } catch (err) {
       if (err.status !== 404) toast(err.message, { kind: 'bad' });
       else entries.delete(text);

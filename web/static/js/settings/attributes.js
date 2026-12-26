@@ -172,7 +172,8 @@ export async function attributes(c, ctx) {
       if (!ctx.me().all_collections) offered = filed ? `${offered} that you can see, and ${UNSEEN}` : `Also fill it in on ${UNSEEN}`;
       const older = (filed > 0 || !ctx.me().all_collections) && checkbox(offered, 'In the background, with your AI key.', false);
       const words = () => ({ name: name.value, kind: kind.value, rule: rule.value });
-      const advised = draftAdvice(check, words, (rewrite) => { rule.value = rewrite; });
+      // Keeping the rule is the choice the save waited for, so it is added at once.
+      const advised = draftAdvice(check, words, (rewrite) => { rule.value = rewrite; }, () => { if (!closed) btn.click(); });
       const changed = (e) => {
         e.target.removeAttribute('aria-invalid');
         advised.changed();

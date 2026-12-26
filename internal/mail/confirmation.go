@@ -21,27 +21,13 @@ type confirmation struct {
 	files          []letter.File
 }
 
-// confirmable reports whether a message of which files were listed is to be
-// confirmed. A bounce or an automatic reply never is.
-func confirmable(h message.Header, files int) bool {
-	kind, _, _ := h.ContentType()
-	sender, _, _ := strings.Cut(fromAddress(h), "@")
-	if strings.EqualFold(kind, "multipart/report") || sender == "mailer-daemon" ||
-		h.Has("Return-Path") && strings.TrimSpace(h.Get("Return-Path")) == "<>" {
-		return false
-	}
-	if !h.Has("Auto-Submitted") {
+// automatic reports mail no person is behind, such as a bounce or an
+// out-of-office reply, which gets no answer.
+func automatic(h message.Header) bool {
+	if h.Has("Auto-Submitted") && firstWord(h.Get("Auto-Submitted")) != "no" {
 		return true
 	}
-	switch firstWord(h.Get("Auto-Submitted")) {
-	case "no":
-		return true
-	case "auto-generated":
-		// Archive's own emails are marked so and hold no file: answered, they
-		// would be answered for ever. So are some out-of-office replies.
-		return files > 0
-	}
-	return false
+	return h.Has("Return-Path") && strings.TrimSpace(h.Get("Return-Path")) == "<>"
 }
 
 // recordOutcome writes what became of a message, unless that is written already,

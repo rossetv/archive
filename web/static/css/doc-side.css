@@ -120,7 +120,7 @@ h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -web
 @media (pointer: coarse) {
   .drow:not(.has-under) .see-all::after { inset: calc((100% - var(--size-touch)) / 2) -8px; }
   /* Under an ID it grows downwards only, into room the row makes, to stay off the value above. */
-  :is(.docframe.one > .doc-side, .doc-sheet) .drow.has-under { padding-bottom: var(--space-20); }
+  :is(.docframe.one > .doc-side, .doc-sheet) .drow.has-under { padding-bottom: calc(var(--space-24) + var(--space-2)); }
   .drow.has-under .see-all { margin-top: 0; }
   .drow.has-under .see-all::after { top: 0; bottom: calc(100% - var(--size-touch)); }
   /* A name in a tag takes the tag's left edge with it and reaches past it above and below, clear of the cross. */

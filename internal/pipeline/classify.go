@@ -263,8 +263,9 @@ func addedByHand(ctx context.Context, q db.Queryer, id int64) (map[string]bool, 
 	return keys, rows.Err()
 }
 
-// fieldOf is the bit of the person-set mask for each of the five.
+// fieldOf is the bit of the person-set mask for the title, the date and each of the five.
 var fieldOf = map[string]classify.Field{
+	"title": classify.FieldTitle, "date": classify.FieldDate,
 	"sender": classify.FieldSender, "type": classify.FieldType, "person": classify.FieldPerson,
 	"tag": classify.FieldTags, "note": classify.FieldNote,
 }
@@ -354,11 +355,14 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			return err
 		}
 		res.Doubts = slices.DeleteFunc(res.Doubts, func(q classify.Doubt) bool {
-			return byHand[q.Field] || mask&fieldOf[q.Field] != 0 ||
-				// The one known account a document prints is its account, whatever the model doubted.
-				slices.ContainsFunc(cases, func(c accountCase) bool { return c.x.Key == q.Field && len(c.known) == 1 })
+			// The one known account a document prints is its account, whatever the model doubted.
+			return slices.ContainsFunc(cases, func(c accountCase) bool { return c.x.Key == q.Field && len(c.known) == 1 })
 		})
-		res.Settle(applies)
+		// An odd answer only matters when no date that can be true is stored.
+		kept := cur.date.Valid && classify.PlausibleDate(cur.date.String, p.Now())
+		noDate := res.Date == "" && mask&classify.FieldDate == 0 && !kept
+		res.Undated = noDate
+		res.Settle(applies, func(key string) bool { return byHand[key] || mask&fieldOf[key] != 0 })
 		allowed := res.Fields &^ mask
 
 		if allowed&classify.FieldTitle != 0 && res.Title != cur.title {
@@ -380,9 +384,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				return err
 			}
 		}
-		// An odd answer only matters when no date that can be true is stored.
-		kept := cur.date.Valid && classify.PlausibleDate(cur.date.String, p.Now())
-		badDate := res.BadDate && mask&classify.FieldDate == 0 && !kept
+		badDate := res.BadDate && noDate
 		// A date stored by an earlier reading that cannot be true goes.
 		if mask&classify.FieldDate == 0 && res.Date == "" && cur.date.Valid && !classify.PlausibleDate(cur.date.String, p.Now()) {
 			badDate = true
@@ -475,9 +477,12 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			return err
 		}
 		status, step, reason := "processing", stepFiling, ""
-		if res.NeedsLook {
+		if res.NeedsLook || noDate {
 			status, step = "needs_look", fixRetry
 			reason = res.Reason
+			if reason == "" && noDate && !slices.ContainsFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == "date" }) {
+				reason = reasonNoDate
+			}
 			if reason == "" && len(res.Doubts) > 0 {
 				reason = StoredReason(res.Doubts[0].Why)
 			}
@@ -490,12 +495,9 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			if x, ok := have.ByKey("sender"); !ok || !applies("sender") || !x.Ask {
 				has |= classify.FieldSender
 			}
-			// Of a document the model is sure of only what it doubts is asked.
-			if !res.Low {
-				has |= classify.FieldDate
-				if !slices.ContainsFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == "sender" }) {
-					has |= classify.FieldSender
-				}
+			// A document the model is sure of does without a sender it does not doubt.
+			if !res.Low && !slices.ContainsFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == "sender" }) {
+				has |= classify.FieldSender
 			}
 			if a.missing(res, has) {
 				step = a.fix

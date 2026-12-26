@@ -1,0 +1,121 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: An email inbox for Archive. Amazon SES saves each message in a private bucket, and Archive collects it from there. Create it in a region where Amazon SES can receive mail.
+
+Parameters:
+  Address:
+    Type: String
+    Description: Where people will send documents, such as docs@inbox.example.com. With a new subdomain, the mail you have at example.com is not touched.
+    AllowedPattern: "[^@ ]+@[^@ ]+[.][^@ ]+"
+  Domain:
+    Type: String
+    Description: The part of that address after the @, such as inbox.example.com.
+    AllowedPattern: "[^@ ]+[.][^@ ]+"
+  ExistingRuleSet:
+    Type: String
+    Default: ""
+    Description: Leave this empty. Only if Amazon SES already receives mail for you, give the name of its active rule set.
+
+Conditions:
+  MakeRuleSet: !Equals [!Ref ExistingRuleSet, ""]
+
+Resources:
+  Identity:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: !Ref Domain
+
+  Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: forget-uncollected-mail
+            Status: Enabled
+            Prefix: inbox/
+            ExpirationInDays: 30
+
+  BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Bucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: SaveMail
+            Effect: Allow
+            Principal: { Service: ses.amazonaws.com }
+            Action: s3:PutObject
+            Resource: !Sub "${Bucket.Arn}/inbox/*"
+            Condition:
+              StringEquals:
+                AWS:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                AWS:SourceArn: !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:receipt-rule-set/*"
+
+  RuleSet:
+    Type: AWS::SES::ReceiptRuleSet
+    Condition: MakeRuleSet
+    Properties:
+      RuleSetName: !Ref AWS::StackName
+
+  Rule:
+    Type: AWS::SES::ReceiptRule
+    DependsOn: BucketPolicy
+    Properties:
+      RuleSetName: !If [MakeRuleSet, !Ref RuleSet, !Ref ExistingRuleSet]
+      Rule:
+        Enabled: true
+        ScanEnabled: true
+        Recipients: [!Ref Address]
+        Actions:
+          - S3Action:
+              BucketName: !Ref Bucket
+              ObjectKeyPrefix: inbox/
+
+  Reader:
+    Type: AWS::IAM::User
+    Properties:
+      Policies:
+        - PolicyName: collect-mail
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Bucket.Arn
+                Condition:
+                  StringLike: { "s3:prefix": "inbox/*" }
+              - Effect: Allow
+                Action: ["s3:GetObject", "s3:DeleteObject"]
+                Resource: !Sub "${Bucket.Arn}/inbox/*"
+
+Outputs:
+  Region:
+    Description: For the field AWS region in Archive
+    Value: !Ref "AWS::Region"
+  Bucket:
+    Description: For the field Bucket in Archive
+    Value: !Ref Bucket
+  Folder:
+    Description: For the field Folder in the bucket in Archive
+    Value: inbox/
+  User:
+    Description: In IAM, open this user and create an access key under Security credentials
+    Value: !Ref Reader
+  Dns1:
+    Description: Add this record where you manage your domain. It brings the mail to Amazon.
+    Value: !Sub "${Domain} MX 10 inbound-smtp.${AWS::Region}.amazonaws.com"
+  Dns2:
+    Description: Add this record too. It proves the domain is yours.
+    Value: !Sub "${Identity.DkimDNSTokenName1} CNAME ${Identity.DkimDNSTokenValue1}"
+  Dns3:
+    Description: Add this record too. It proves the domain is yours.
+    Value: !Sub "${Identity.DkimDNSTokenName2} CNAME ${Identity.DkimDNSTokenValue2}"
+  Dns4:
+    Description: Add this record too. It proves the domain is yours.
+    Value: !Sub "${Identity.DkimDNSTokenName3} CNAME ${Identity.DkimDNSTokenValue3}"

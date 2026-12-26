@@ -60,6 +60,20 @@ test.describe('reading', () => {
     await expect(page.locator('.attr-values')).toHaveCount(0);
   });
 
+  test('a merge does not tell whoever may not see the Trash that nothing has the attribute', async ({ page }) => {
+    await page.route('**/api/me', async (route) => {
+      const res = await route.fetch();
+      const me = await res.json();
+      await route.fulfill({ response: res, json: { ...me, perms: me.perms.filter((p) => !['trash', 'restore', 'empty_trash'].includes(p)) } });
+    });
+    await page.route('**/merge-impact*', (route) => route.fulfill({ json: { documents: 0, both: 0 } }));
+    await open(page, 'Club');
+    await fromMenu(page, 'Club', 'Merge into…');
+    const dialog = page.getByRole('dialog', { name: 'Merge “Club”' });
+    await dialog.getByRole('radio', { name: /^Team/ }).check();
+    await expect(dialog).toContainText('though some in the Trash may');
+  });
+
   test('somebody who does not see every collection is offered no merge, delete or removal', async ({ page }) => {
     await page.route('**/api/me', async (route) => {
       const res = await route.fetch();

@@ -167,6 +167,16 @@ test('a deleted ready-made one is put back from the menu, and unseen or missing 
   expect(sent).toEqual({ builtin: 'due' });
 });
 
+test('a name of Archive’s own is refused before the AI is asked about the rule', async ({ page }) => {
+  const checks = [];
+  page.on('request', (r) => { if (r.url().endsWith('/api/attributes/check')) checks.push(r); });
+  await open(page);
+  await typed(page, 'title', 'The title.');
+  await add(page);
+  await expect(make(page).getByRole('alert')).toContainText('one of Archive’s own');
+  expect(checks).toEqual([]);
+});
+
 test('an attribute can be added while the AI has not answered about its rule', async ({ page }) => {
   // Held for good.
   await page.route('**/api/attributes/check', () => {});

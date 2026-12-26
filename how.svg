@@ -1,0 +1,228 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="866" viewBox="0 0 830 866" role="img" aria-label="A sender emails a PDF. Amazon SES, or an ordinary mailbox as before, receives it. Archive collects it every 10 minutes and checks the sender. Mail from a stranger is held and no email is sent. An allowed sender’s PDF is filed, the message is deleted from the bucket, and one email goes to the Archive user. If the sending server refuses, Archive tries again, seven times in all over about 20 hours, and the document stays filed."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.play{opacity:0;animation:7.8s linear infinite}
+@keyframes k0{0%,6.41%{opacity:0}8.97%,10.26%{opacity:1}12.82%,100%{opacity:0}}@keyframes k1{0%,8.97%{opacity:0;stroke-dashoffset:134}9.23%{opacity:1;stroke-dashoffset:134}11.54%,15.38%{opacity:1;stroke-dashoffset:0}19.23%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,8.97%{transform:translate(194px,176px);opacity:0}9.36%{transform:translate(194px,176px);opacity:1}11.54%{transform:translate(328px,176px);opacity:1}14.1%,100%{transform:translate(328px,176px);opacity:0}}@keyframes k3{0%,11.54%{opacity:0}14.1%,15.38%{opacity:1}17.95%,100%{opacity:0}}@keyframes k4{0%,14.1%{opacity:0;stroke-dashoffset:84}14.36%{opacity:1;stroke-dashoffset:84}16.67%,20.51%{opacity:1;stroke-dashoffset:0}24.36%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k5{0%,14.1%{transform:translate(542px,176px);opacity:0}14.49%{transform:translate(542px,176px);opacity:1}16.67%{transform:translate(626px,176px);opacity:1}19.23%,100%{transform:translate(626px,176px);opacity:0}}@keyframes k6{0%,16.67%{opacity:0}19.23%,20.51%{opacity:1}23.08%,100%{opacity:0}}@keyframes k7{0%,19.23%{opacity:0;stroke-dashoffset:184}19.49%{opacity:1;stroke-dashoffset:184}21.79%,25.64%{opacity:1;stroke-dashoffset:0}29.49%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k8{0%,19.23%{transform:translate(646px,234px);opacity:0}19.62%{transform:translate(646px,234px);opacity:1}21.79%{transform:translate(646px,418px);opacity:1}24.36%,100%{transform:translate(646px,418px);opacity:0}}@keyframes k9{0%,21.79%{opacity:0}24.36%,25.64%{opacity:1}28.21%,100%{opacity:0}}@keyframes k10{0%,24.36%{opacity:0;stroke-dashoffset:352.5}24.62%{opacity:1;stroke-dashoffset:352.5}28.21%,32.05%{opacity:1;stroke-dashoffset:0}35.9%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k11{0%,24.36%{transform:translate(400px,534px);opacity:0}24.74%{transform:translate(400px,534px);opacity:1}25.01%{transform:translate(400px,561px);opacity:1}25.08%{transform:translate(397.8px,567.8px);opacity:1}25.15%{transform:translate(391px,570px);opacity:1}27.79%{transform:translate(121px,570px);opacity:1}27.87%{transform:translate(114.3px,572.3px);opacity:1}27.94%{transform:translate(112px,579px);opacity:1}28.21%{transform:translate(112px,606px);opacity:1}30.77%,100%{transform:translate(112px,606px);opacity:0}}@keyframes k12{0%,28.21%{opacity:0}30.77%,32.05%{opacity:1}34.62%,100%{opacity:0}}@keyframes k13{0%,30.77%{opacity:0;stroke-dashoffset:184}31.03%{opacity:1;stroke-dashoffset:184}33.33%,37.18%{opacity:1;stroke-dashoffset:0}41.03%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k14{0%,30.77%{transform:translate(694px,418px);opacity:0}31.15%{transform:translate(694px,418px);opacity:1}33.33%{transform:translate(694px,234px);opacity:1}35.9%,100%{transform:translate(694px,234px);opacity:0}}@keyframes k15{0%,33.33%{opacity:0;stroke-dashoffset:106}33.59%{opacity:1;stroke-dashoffset:106}35.9%,39.74%{opacity:1;stroke-dashoffset:0}43.59%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k16{0%,33.33%{transform:translate(200px,664px);opacity:0}33.72%{transform:translate(200px,664px);opacity:1}35.9%{transform:translate(306px,664px);opacity:1}38.46%,100%{transform:translate(306px,664px);opacity:0}}@keyframes k17{0%,35.9%{opacity:0}38.46%,39.74%{opacity:1}42.31%,100%{opacity:0}}@keyframes k18{0%,38.46%{opacity:0;stroke-dashoffset:86}38.72%{opacity:1;stroke-dashoffset:86}41.03%,44.87%{opacity:1;stroke-dashoffset:0}48.72%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k19{0%,38.46%{transform:translate(540px,664px);opacity:0}38.85%{transform:translate(540px,664px);opacity:1}41.03%{transform:translate(626px,664px);opacity:1}43.59%,100%{transform:translate(626px,664px);opacity:0}}@keyframes k20{0%,41.03%{opacity:0}43.59%,44.87%{opacity:1}47.44%,100%{opacity:0}}@keyframes k21{0%,48.72%{opacity:0}51.28%,51.92%{opacity:1}54.49%,100%{opacity:0}}@keyframes k22{0%,50.64%{opacity:0;stroke-dashoffset:134}50.9%{opacity:1;stroke-dashoffset:134}52.56%,56.41%{opacity:1;stroke-dashoffset:0}60.26%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k23{0%,50.64%{transform:translate(194px,176px);opacity:0}51.03%{transform:translate(194px,176px);opacity:1}52.56%{transform:translate(328px,176px);opacity:1}55.13%,100%{transform:translate(328px,176px);opacity:0}}@keyframes k24{0%,52.56%{opacity:0}55.13%,55.77%{opacity:1}58.33%,100%{opacity:0}}@keyframes k25{0%,54.49%{opacity:0;stroke-dashoffset:84}54.74%{opacity:1;stroke-dashoffset:84}56.41%,60.26%{opacity:1;stroke-dashoffset:0}64.1%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k26{0%,54.49%{transform:translate(542px,176px);opacity:0}54.87%{transform:translate(542px,176px);opacity:1}56.41%{transform:translate(626px,176px);opacity:1}58.97%,100%{transform:translate(626px,176px);opacity:0}}@keyframes k27{0%,56.41%{opacity:0}58.97%,59.62%{opacity:1}62.18%,100%{opacity:0}}@keyframes k28{0%,58.33%{opacity:0;stroke-dashoffset:184}58.59%{opacity:1;stroke-dashoffset:184}60.26%,64.1%{opacity:1;stroke-dashoffset:0}67.95%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k29{0%,58.33%{transform:translate(646px,234px);opacity:0}58.72%{transform:translate(646px,234px);opacity:1}60.26%{transform:translate(646px,418px);opacity:1}62.82%,100%{transform:translate(646px,418px);opacity:0}}@keyframes k30{0%,60.26%{opacity:0}62.82%,64.1%{opacity:1}66.67%,100%{opacity:0}}@keyframes k31{0%,62.82%{opacity:0;stroke-dashoffset:88}63.08%{opacity:1;stroke-dashoffset:88}65.38%,69.23%{opacity:1;stroke-dashoffset:0}73.08%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k32{0%,62.82%{transform:translate(328px,476px);opacity:0}63.21%{transform:translate(328px,476px);opacity:1}65.38%{transform:translate(240px,476px);opacity:1}67.95%,100%{transform:translate(240px,476px);opacity:0}}@keyframes k33{0%,65.38%{opacity:0}67.95%,71.79%{opacity:1}74.36%,100%{opacity:0}}@keyframes k34{0%,75.64%{opacity:0}78.21%,79.49%{opacity:1}82.05%,100%{opacity:0}}@keyframes k35{0%,78.21%{opacity:0;stroke-dashoffset:274.5}78.46%{opacity:1;stroke-dashoffset:274.5}85.9%,89.74%{opacity:1;stroke-dashoffset:0}93.59%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k36{0%,78.21%{transform:translate(510px,722px);opacity:0}78.59%{transform:translate(510px,722px);opacity:1}79.78%{transform:translate(510px,767px);opacity:1}79.97%{transform:translate(507.8px,773.8px);opacity:1}80.17%{transform:translate(501px,776px);opacity:1}84.32%{transform:translate(345px,776px);opacity:1}84.51%{transform:translate(338.3px,773.8px);opacity:1}84.71%{transform:translate(336px,767px);opacity:1}85.9%{transform:translate(336px,722px);opacity:1}88.46%,100%{transform:translate(336px,722px);opacity:0}}@keyframes k37{0%,85.9%{opacity:0}88.46%,89.74%{opacity:1}92.31%,100%{opacity:0}}@keyframes k38{0%,6.41%{opacity:0}8.97%,44.87%{opacity:1}47.44%,100%{opacity:0}}@keyframes k39{0%,48.72%{opacity:0}51.28%,71.79%{opacity:1}74.36%,100%{opacity:0}}@keyframes k40{0%,75.64%{opacity:0}78.21%,89.74%{opacity:1}92.31%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="865" rx="14" class="page"/>
+<text x="24" y="40" textLength="575.7" class="f-title c-ink">How an emailed document gets filed, and who hears of it</text>
+<text x="24" y="63" textLength="568.9" class="f-sub c-quiet">Mail comes through Amazon SES or an ordinary mailbox. The same rules hold for both.</text>
+<circle cx="29" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k38">
+<circle cx="29" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="43" y="90" textLength="268.9" class="f-label c-grey">Usual: the PDF is filed, and one email says so.</text>
+<circle cx="342.9" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k39">
+<circle cx="342.9" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="356.9" y="90" textLength="257.2" class="f-label c-grey">A stranger’s mail is held: no email goes out.</text>
+<circle cx="29" cy="105.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k40">
+<circle cx="29" cy="105.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="43" y="110" textLength="262.1" class="f-label c-blue">The sending server fails: Archive tries again.</text>
+<g transform="translate(0 48)">
+<rect x="312" y="96" width="494" height="154" rx="14" class="tint-grey"/>
+<rect x="24" y="119.5" width="170" height="116" rx="10" class="shade"/>
+<rect x="24" y="118" width="170" height="116" rx="10" class="card"/>
+<rect x="36" y="161" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 166.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="7.8" r="4"/><path d="M4.4 20.4a7.6 7.6 0 0 1 15.2 0"/></g>
+<text x="76" y="155.8" textLength="71.1" class="f-bold c-ink">The sender</text>
+<text x="76" y="172.3" textLength="87.5" class="f-small c-quiet">emails a PDF to</text>
+<text x="76" y="188.8" textLength="86" class="f-small c-quiet">an address just</text>
+<text x="76" y="205.3" textLength="82.1" class="f-small c-quiet">for documents</text>
+<rect x="328" y="119.5" width="214" height="116" rx="10" class="shade"/>
+<rect x="328" y="118" width="214" height="116" rx="10" class="tint-blue marked"/>
+<rect x="340" y="161" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(345.4 166.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6M12 3.2c5 5 5 12.6 0 17.6M12 3.2c-5 5-5 12.6 0 17.6"/></g>
+<text x="380" y="147.5" textLength="79.5" class="f-bold c-ink">Amazon SES</text>
+<text x="380" y="164" textLength="133.7" class="f-small c-quiet">receives the mail, notes</text>
+<text x="380" y="180.5" textLength="122.6" class="f-small c-quiet">whether the sender is</text>
+<text x="380" y="197" textLength="108.4" class="f-small c-quiet">genuine, and saves</text>
+<text x="380" y="213.5" textLength="72.2" class="f-small c-quiet">the message</text>
+<rect x="626" y="119.5" width="164" height="116" rx="10" class="shade"/>
+<rect x="626" y="118" width="164" height="116" rx="10" class="tint-blue marked"/>
+<rect x="638" y="161" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(643.4 166.4) scale(0.8)" class="icon s-white"><ellipse cx="12" cy="6.4" rx="7.6" ry="2.9"/><path d="M4.4 6.4v11.2c0 1.6 3.4 2.9 7.6 2.9s7.6-1.3 7.6-2.9V6.4M4.4 12c0 1.6 3.4 2.9 7.6 2.9s7.6-1.3 7.6-2.9"/></g>
+<text x="678" y="147.5" textLength="70.7" class="f-bold c-ink">The bucket</text>
+<text x="678" y="164" textLength="89.3" class="f-small c-quiet">private; keeps a</text>
+<text x="678" y="180.5" textLength="78.3" class="f-small c-quiet">message until</text>
+<text x="678" y="197" textLength="74.1" class="f-small c-quiet">collected, 30</text>
+<text x="678" y="213.5" textLength="72.2" class="f-small c-quiet">days at most</text>
+<rect x="328" y="273.5" width="214" height="84" rx="10" class="shade"/>
+<rect x="328" y="272" width="214" height="84" rx="10" class="card"/>
+<rect x="340" y="299" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(345.4 304.4) scale(0.8)" class="icon s-white"><path d="M4 5.4h16v10.8h-8.6L7 20v-3.8H4zM8 9.2h8M8 12.4h5"/></g>
+<text x="380" y="293.8" textLength="108.9" class="f-bold c-ink">A mailbox (IMAP)</text>
+<text x="380" y="310.3" textLength="112.2" class="f-small c-quiet">the other choice, as</text>
+<text x="380" y="326.8" textLength="117.7" class="f-small c-quiet">before; one kind is in</text>
+<text x="380" y="343.3" textLength="72.5" class="f-small c-quiet">use at a time</text>
+<rect x="328" y="419.5" width="478" height="116" rx="10" class="shade"/>
+<rect x="328" y="418" width="478" height="116" rx="10" class="card marked"/>
+<rect x="340" y="461" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(345.4 466.4) scale(0.8)" class="icon s-white"><path d="M12 3l7.6 2.8v5.6c0 4.5-3.1 7.8-7.6 9.6-4.5-1.8-7.6-5.1-7.6-9.6V5.8zM8.6 12l2.5 2.5 4.4-4.7"/></g>
+<text x="380" y="455.8" textLength="129.4" class="f-bold c-ink">Archive’s mail check</text>
+<text x="380" y="472.3" textLength="361.3" class="f-small c-quiet">asks the same of both kinds: may this sender send in, and is the</text>
+<text x="380" y="488.8" textLength="366.7" class="f-small c-quiet">sender genuine? For Amazon SES, only what Amazon itself wrote</text>
+<text x="380" y="505.3" textLength="312.8" class="f-small c-quiet">about the sender counts, not what the message claims.</text>
+<rect x="24" y="419.5" width="216" height="116" rx="10" class="shade"/>
+<rect x="24" y="418" width="216" height="116" rx="10" class="card"/>
+<rect x="36" y="461" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 466.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="12" r="8.6"/><path d="M12 7v5.2l3.4 2"/></g>
+<text x="76" y="439.3" textLength="77" class="f-bold c-ink">Held for you</text>
+<text x="76" y="455.8" textLength="122.4" class="f-small c-quiet">a stranger’s mail, or a</text>
+<text x="76" y="472.3" textLength="101.5" class="f-small c-quiet">sender not clearly</text>
+<text x="76" y="488.8" textLength="94.5" class="f-small c-quiet">genuine, waits in</text>
+<text x="76" y="505.3" textLength="97.6" class="f-small c-quiet">Activity. No email</text>
+<text x="76" y="521.8" textLength="40.7" class="f-small c-quiet">is sent.</text>
+<rect x="24" y="607.5" width="176" height="116" rx="10" class="shade"/>
+<rect x="24" y="606" width="176" height="116" rx="10" class="card"/>
+<rect x="36" y="649" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 654.4) scale(0.8)" class="icon s-white"><path d="M3.4 6h6l2 2.4h9.2v10.8H3.4z"/></g>
+<text x="76" y="635.5" textLength="68.2" class="f-bold c-ink">The library</text>
+<text x="76" y="652" textLength="84.3" class="f-small c-quiet">keeps the PDF,</text>
+<text x="76" y="668.5" textLength="90.6" class="f-small c-quiet">filed as the user</text>
+<text x="76" y="685" textLength="60.4" class="f-small c-quiet">you set for</text>
+<text x="76" y="701.5" textLength="64.7" class="f-small c-quiet">that sender</text>
+<rect x="306" y="607.5" width="234" height="116" rx="10" class="shade"/>
+<rect x="306" y="606" width="234" height="116" rx="10" class="tint-blue marked"/>
+<rect x="318" y="649" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(323.4 654.4) scale(0.8)" class="icon s-white"><path d="M20.6 3.4L3.4 10.2l6.8 3.6 3.6 6.8zM10.2 13.8l4.4-4.4"/></g>
+<text x="358" y="627.3" textLength="82.6" class="f-bold c-ink">Confirmation</text>
+<text x="358" y="643.8" textLength="144.3" class="f-small c-quiet">if switched on, writes one</text>
+<text x="358" y="660.3" textLength="137" class="f-small c-quiet">email per message once</text>
+<text x="358" y="676.8" textLength="112.9" class="f-small c-quiet">all its files are done,</text>
+<text x="358" y="693.3" textLength="115.7" class="f-small c-quiet">through any sending</text>
+<text x="358" y="709.8" textLength="81.4" class="f-small c-quiet">server (SMTP)</text>
+<rect x="626" y="607.5" width="180" height="116" rx="10" class="shade"/>
+<rect x="626" y="606" width="180" height="116" rx="10" class="card"/>
+<rect x="638" y="649" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(643.4 654.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="7.8" r="4"/><path d="M4.4 20.4a7.6 7.6 0 0 1 15.2 0"/></g>
+<text x="678" y="627.3" textLength="106.5" class="f-bold c-ink">The Archive user</text>
+<text x="678" y="643.8" textLength="78.9" class="f-small c-quiet">gets it at their</text>
+<text x="678" y="660.3" textLength="54.8" class="f-small c-quiet">account’s</text>
+<text x="678" y="676.8" textLength="83.4" class="f-small c-quiet">address, never</text>
+<text x="678" y="693.3" textLength="50.6" class="f-small c-quiet">one from</text>
+<text x="678" y="709.8" textLength="72.2" class="f-small c-quiet">the message</text>
+<path d="M194 176L328 176" class="line"/>
+<path d="M323.2 172.4L328 176L323.2 179.6" class="line"/>
+<text x="253" y="167" text-anchor="middle" textLength="83.5" class="f-small c-quiet">a PDF by email</text>
+<text x="121" y="254" textLength="161.7" class="f-small c-quiet">to docs@inbox.example.com</text>
+<path d="M109 234L109 305Q109 314 118 314L328 314" class="line dash"/>
+<path d="M323.2 310.4L328 314L323.2 317.6" class="line"/>
+<text x="210" y="305" text-anchor="middle" textLength="102.1" class="f-small c-quiet">or: a PDF by email</text>
+<path d="M542 176L626 176" class="line"/>
+<path d="M621.2 172.4L626 176L621.2 179.6" class="line"/>
+<text x="584" y="167" text-anchor="middle" textLength="72.2" class="f-small c-quiet">the message</text>
+<path d="M435 356L435 418" class="line dash"/>
+<path d="M431.4 413.2L435 418L438.6 413.2" class="line"/>
+<text x="423" y="384" text-anchor="end" textLength="186" class="f-small c-quiet">new messages, every 10 minutes</text>
+<path d="M646 234L646 418" class="line"/>
+<path d="M642.4 413.2L646 418L649.6 413.2" class="line"/>
+<text x="634" y="384" text-anchor="end" textLength="186" class="f-small c-quiet">new messages, every 10 minutes</text>
+<path d="M694 418L694 234" class="line"/>
+<path d="M690.4 238.8L694 234L697.6 238.8" class="line"/>
+<text x="706" y="320" textLength="73.7" class="f-small c-quiet">deleted once</text>
+<text x="706" y="336.5" textLength="67.3" class="f-small c-quiet">filed or held</text>
+<path d="M328 476L240 476" class="line"/>
+<path d="M244.8 472.4L240 476L244.8 479.6" class="line"/>
+<text x="284" y="467" text-anchor="middle" textLength="24.3" class="f-small c-quiet">held</text>
+<path d="M400 534L400 561Q400 570 391 570L121 570Q112 570 112 579L112 606" class="line"/>
+<path d="M108.4 601.2L112 606L115.6 601.2" class="line"/>
+<text x="256" y="561" text-anchor="middle" textLength="24.6" class="f-small c-quiet">filed</text>
+<path d="M200 664L306 664" class="line"/>
+<path d="M301.2 660.4L306 664L301.2 667.6" class="line"/>
+<text x="253" y="655" text-anchor="middle" textLength="80.7" class="f-small c-quiet">what was filed</text>
+<path d="M540 664L626 664" class="line"/>
+<path d="M621.2 660.4L626 664L621.2 667.6" class="line"/>
+<text x="583" y="655" text-anchor="middle" textLength="54.2" class="f-small c-quiet">one email</text>
+<path d="M510 722L510 767Q510 776 501 776L345 776Q336 776 336 767L336 722" class="line dash"/>
+<path d="M332.4 726.8L336 722L339.6 726.8" class="line"/>
+<text x="423" y="750" text-anchor="middle" textLength="113.2" class="f-small c-quiet">the server refuses it</text>
+<text x="423" y="794" text-anchor="middle" textLength="104.6" class="f-small c-quiet">Archive tries again</text>
+<text x="24" y="750" textLength="201.3" class="f-small c-quiet">The document stays filed, whatever</text>
+<text x="24" y="766.5" textLength="121.7" class="f-small c-quiet">happens to the email.</text>
+<text x="540" y="750" textLength="216.6" class="f-small c-quiet">Seven tries in all, over about 20 hours.</text>
+<text x="540" y="766.5" textLength="229.1" class="f-small c-quiet">From the second failure on, Settings and</text>
+<text x="540" y="783" textLength="222.5" class="f-small c-quiet">Activity show the problem until sending</text>
+<text x="540" y="799.5" textLength="70.7" class="f-small c-quiet">works again.</text>
+<g class="play" style="animation-name:k0">
+<rect x="23" y="117" width="172" height="118" rx="11" class="ring l-grey"/>
+</g>
+<path d="M194 176L328 176" stroke-dasharray="134" class="play hot l-blue" style="animation-name:k1"/>
+<g class="play" style="animation-name:k2"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k3">
+<rect x="327" y="117" width="216" height="118" rx="11" class="ring l-blue"/>
+</g>
+<path d="M542 176L626 176" stroke-dasharray="84" class="play hot l-blue" style="animation-name:k4"/>
+<g class="play" style="animation-name:k5"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k6">
+<rect x="625" y="117" width="166" height="118" rx="11" class="ring l-blue"/>
+</g>
+<path d="M646 234L646 418" stroke-dasharray="184" class="play hot l-blue" style="animation-name:k7"/>
+<g class="play" style="animation-name:k8"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k9">
+<rect x="327" y="417" width="480" height="118" rx="11" class="ring l-blue"/>
+</g>
+<path d="M400 534L400 561Q400 570 391 570L121 570Q112 570 112 579L112 606" stroke-dasharray="352.5" class="play hot l-grey" style="animation-name:k10"/>
+<g class="play" style="animation-name:k11"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k12">
+<rect x="23" y="605" width="178" height="118" rx="11" class="ring l-grey"/>
+</g>
+<path d="M694 418L694 234" stroke-dasharray="184" class="play hot l-blue" style="animation-name:k13"/>
+<g class="play" style="animation-name:k14"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<path d="M200 664L306 664" stroke-dasharray="106" class="play hot l-blue" style="animation-name:k15"/>
+<g class="play" style="animation-name:k16"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k17">
+<rect x="305" y="605" width="236" height="118" rx="11" class="ring l-blue"/>
+</g>
+<path d="M540 664L626 664" stroke-dasharray="86" class="play hot l-blue" style="animation-name:k18"/>
+<g class="play" style="animation-name:k19"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k20">
+<rect x="625" y="605" width="182" height="118" rx="11" class="ring l-grey"/>
+</g>
+<g class="play" style="animation-name:k21">
+<rect x="23" y="117" width="172" height="118" rx="11" class="ring l-grey"/>
+</g>
+<path d="M194 176L328 176" stroke-dasharray="134" class="play hot l-blue" style="animation-name:k22"/>
+<g class="play" style="animation-name:k23"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k24">
+<rect x="327" y="117" width="216" height="118" rx="11" class="ring l-blue"/>
+</g>
+<path d="M542 176L626 176" stroke-dasharray="84" class="play hot l-blue" style="animation-name:k25"/>
+<g class="play" style="animation-name:k26"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k27">
+<rect x="625" y="117" width="166" height="118" rx="11" class="ring l-blue"/>
+</g>
+<path d="M646 234L646 418" stroke-dasharray="184" class="play hot l-blue" style="animation-name:k28"/>
+<g class="play" style="animation-name:k29"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k30">
+<rect x="327" y="417" width="480" height="118" rx="11" class="ring l-blue"/>
+</g>
+<path d="M328 476L240 476" stroke-dasharray="88" class="play hot l-grey" style="animation-name:k31"/>
+<g class="play" style="animation-name:k32"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k33">
+<rect x="23" y="417" width="218" height="118" rx="11" class="ring l-grey"/>
+</g>
+<g class="play" style="animation-name:k34">
+<rect x="305" y="605" width="236" height="118" rx="11" class="ring l-blue"/>
+</g>
+<path d="M510 722L510 767Q510 776 501 776L345 776Q336 776 336 767L336 722" stroke-dasharray="274.5" class="play hot l-blue" style="animation-name:k35"/>
+<g class="play" style="animation-name:k36"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k37">
+<rect x="305" y="605" width="236" height="118" rx="11" class="ring l-blue"/>
+</g>
+<rect x="328" y="85" width="444.5" height="22" rx="11" class="on-page"/>
+<text x="338" y="100.2" textLength="379" class="f-label c-blue">The owner’s AWS account, set up by a CloudFormation template</text>
+<rect x="480.9" y="107" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="490.9" y="122.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="728.9" y="107" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="738.9" y="122.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="714.9" y="407" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="724.9" y="422.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="478.9" y="595" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="488.9" y="610.2" textLength="24.2" class="f-label c-blue">new</text>
+</g>
+</svg>

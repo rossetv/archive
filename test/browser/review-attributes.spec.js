@@ -1,0 +1,93 @@
+// What Review, and a document's own page, ask about the household's attributes.
+const { test, expect } = require('./support/fixtures');
+
+// Each test settles the document that waits, or changes what the household records.
+test.use({ ownStandin: true, standinFlags: ['-attributes', 'library'] });
+
+const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
+const read = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
+const bar = (page) => page.getByRole('region', { name: 'What needs a look' });
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const filled = (page) => page.locator('.rv-sheet:not(.leaving) .rv-mark.cur');
+
+// The letter that prints two numbers, neither of which is known yet.
+async function plan(page) {
+  const { documents } = await (await page.request.get('/api/documents?status=needs&limit=50')).json();
+  return documents.find((d) => d.title === 'Your service plan').id;
+}
+
+// A press this soon after a question appears was meant for the one before it, and is ignored; a person reading takes
+// longer.
+const readIt = async (page, question) => {
+  await expect(question).toBeVisible();
+  await page.waitForTimeout(500);
+};
+
+// Stands in for the server's question, on the same document, which a save then answers for real.
+const asks = (page, id, doubt) => page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+  json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [{ why: '', guess: null, others: [], ...doubt }] },
+}));
+
+test('two printed numbers are framed, and "Both" puts them on one account', async ({ page }) => {
+  const id = await plan(page);
+  await page.goto(`/#/review/${id}`);
+  await expect(bar(page)).toContainText('Which account is it for?');
+  await expect(bar(page)).toContainText('Two numbers are printed on it.');
+  await expect(bar(page).locator('[data-main]')).toHaveText('5530 1188');
+  for (const name of ['SM-44019', 'Another ID…', 'No account', 'Skip']) await expect(button(bar(page), name)).toBeVisible();
+  await expect(page.locator('.rv-sheet:not(.leaving) .rv-mark.shown')).toHaveCount(2);
+  await expect(filled(page)).toHaveCount(1);
+  await readIt(page, bar(page));
+  const both = button(bar(page), 'Both, it is one account');
+  await both.focus();
+  await expect(filled(page)).toHaveCount(2);
+
+  const save = page.waitForRequest((r) => r.method() === 'PATCH');
+  await both.click();
+  const sent = (await save).postDataJSON();
+  expect(sent.attributes.account).toEqual({ ids: ['5530 1188', 'SM-44019'] });
+  // What was seen goes with it, so that a change made elsewhere meanwhile is not written over.
+  expect(sent.seen.attributes).toEqual({ account: '' });
+  await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  const { values } = await (await page.request.get('/api/taxonomy/account')).json();
+  expect(values.find((v) => v.ids.includes('SM-44019')).ids).toContain('5530 1188');
+});
+
+test('a question with no reason and nothing to offer is answered by typing', async ({ page }) => {
+  const id = await plan(page);
+  await asks(page, id, { field: 'amount' });
+  await page.goto(`/#/review/${id}`);
+  await expect(bar(page)).toContainText('What is the Amount?');
+  await expect(bar(page).locator('.rv-why')).toHaveText('Amount');
+  await readIt(page, button(bar(page), 'No Amount'));
+  await button(bar(page), 'Type an amount…').click();
+  await bar(page).getByRole('textbox', { name: 'Amount' }).fill('£12.50');
+  await button(bar(page), 'File it').click();
+  await expect.poll(async () => (await read(page, id)).attributes?.find((v) => v.key === 'amount')?.amount).toEqual({ figure: '12.50', currency: 'GBP' });
+  expect((await read(page, id)).status).toBe('ready');
+});
+
+test('a question about an attribute turned off meanwhile goes, with no error left', async ({ page, standin, expectError }) => {
+  const id = await plan(page);
+  await page.goto(`/#/review/${id}`);
+  await readIt(page, bar(page).getByText('Which account is it for?'));
+  const off = await page.request.patch('/api/attributes/account', { headers: headers(standin), data: { on: false } });
+  expect(off.ok(), await off.text()).toBe(true);
+  // Whether the save is refused or never sent, nothing is said of it being off.
+  expectError(400, `/api/documents/${id}`);
+  await button(bar(page), '5530 1188').click();
+  await expect(bar(page)).not.toContainText('Which account is it for?');
+  await expect(page.locator('.toasts')).not.toContainText('is off');
+});
+
+test('the document\'s own page asks the same, and takes the answer', async ({ page }) => {
+  const id = await plan(page);
+  await page.goto(`/#/doc/${id}`);
+  const card = page.getByRole('group', { name: 'Which account is it for?' });
+  for (const name of ['5530 1188', 'SM-44019', 'Both, it is one account', 'Another ID…', 'No account']) await expect(button(card, name)).toBeVisible();
+  await expect(page.locator('.asked-box')).toHaveCount(2);
+  await readIt(page, card);
+  await button(card, 'SM-44019').click();
+  await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  expect((await read(page, id)).attributes.find((v) => v.key === 'account').account.id).toBe('SM-44019');
+});

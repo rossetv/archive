@@ -7,7 +7,8 @@ import { barParts, chips, endScreen, others } from './review/bar.js';
 import { addKey, details } from './review/sheets.js';
 import { beside, calm, doubtPage, fan, fetchAhead, frame, gestures, goTo, mark, pagesOf, placeOf, swap } from './review/pages.js';
 import { cameFrom, needsKey, whenBack, late, ran, askOn, patiently, DOUBT, LEFT_IN_DOUBT } from './review/pile.js';
-import { arrived, asAsked, current, file, onScreen, plural, read, said, settled, shown, takeBack, undoable } from './review/step.js';
+import { likeliest } from './review/answers.js';
+import { arrived, asAsked, attributeOf, current, file, isOn, onScreen, plural, read, said, settled, shown, takeBack, undoable } from './review/step.js';
 import { askLeave } from './settings/ui.js';
 import { uncovered } from './steps.js';
 
@@ -214,7 +215,7 @@ async function visit(step, how) {
     $('#rv-input')?.setAttribute('readonly', '');
     const slow = setTimeout(() => { if (current()) $('.rv-stage').append(waiting()); }, 400);
     let data, problem;
-    try { data = await read(step.docs[0].id); } catch (e) { problem = e; }
+    try { data = await read(step.docs[0].id, mine.ctx); } catch (e) { problem = e; }
     clearTimeout(slow);
     if (!current()) return;
     $('.rv-stage > .wait')?.remove();
@@ -236,7 +237,7 @@ const take = (step, data) => Object.assign(step, { data, accepts: settles(data.d
 function readAhead(step) {
   fetchAhead(step.docs[0].id);
   // A failure is left for the visit, which reads it then.
-  if (!step.data) read(step.docs[0].id).then((data) => { if (data && !step.data && !step.done) take(step, data); }, () => {});
+  if (!step.data) read(step.docs[0].id, R.ctx).then((data) => { if (data && !step.data && !step.done) take(step, data); }, () => {});
 }
 
 // What is on show may have changed or gone since it was read.
@@ -244,7 +245,7 @@ async function check(step, stillHere) {
   const before = step.data;
   let data;
   // With no answer from the server, what is shown stays; saving it says what is wrong.
-  try { data = await read(step.docs[0].id); } catch { return; }
+  try { data = await read(step.docs[0].id, R.ctx); } catch { return; }
   // A save on its way finds out for itself.
   if (!stillHere() || R.saving || step.data !== before) return;
   if (!data) {
@@ -465,13 +466,20 @@ function submit(step) {
       // With nothing picked, what the person accepts is all they were shown.
       result = await file(step.docs[0].id, step.picks, Object.keys(step.picks).length ? step.seen : onScreen(step.data.doc), step.lost);
     } catch (e) {
+      // Turned off or deleted while it was asked about: the question goes with it, and nothing was saved.
+      if (e.status === 400 && await gone(step)) {
+        fresh(step, Object.fromEntries([...step.typed].filter(isOn).map((f) => [f, step.picks[f] ?? step.kept[f]])));
+        step.data = null;
+        if (stillHere()) await visit(step);
+        return;
+      }
       if (e.status !== 409) {
         if ('lost' in e) step.lost = e.lost;
         if (e.unanswered && R?.steps.includes(step)) settleLater(step);
         throw e;
       }
       // Unless it has been settled altogether, which is met below.
-      if (await read(step.docs[0].id).catch(() => {}) !== null) {
+      if (await read(step.docs[0].id, ctx).catch(() => {}) !== null) {
         fresh(step, Object.fromEntries([...step.typed].map((f) => [f, step.picks[f] ?? step.kept[f]])));
         step.data = null;
         if (stillHere()) await visit(step);
@@ -482,7 +490,8 @@ function submit(step) {
     const here = stillHere();
     if (!result) {
       step.lost = null;
-      if (here) passSettled(step);
+      // Settled because what was asked about went: there is no answer of theirs to hold the screen for.
+      if (here) await (await gone(step) ? passOver(step) : passSettled(step));
       else if (theirs(step)) notSent(step, undefined, ctx);
       return;
     }
@@ -503,6 +512,12 @@ function submit(step) {
     if (here) forward('filed');
     toastFiled(step, ctx, said(title, picks));
   }).finally(() => { mine.answering = null; });
+}
+
+// Whether something the save named is no longer an attribute that is on.
+async function gone(step) {
+  await R?.ctx.refreshMe();
+  return [...Object.keys(step.picks), ...step.data.doc.asked, ...(step.data.doc.attributes || []).map((v) => v.key)].some((f) => !isOn(f));
 }
 
 // An answer lost with the line down is looked for once it is back. Only reads: nothing is sent without a press.
@@ -776,7 +791,8 @@ async function offer(field, typed) {
     try { ({ values } = await mine.ctx.api.get(`/api/values/${field}?q=${encodeURIComponent(typed)}`)); } catch { return; }
   }
   if (R !== mine || mine.asked !== seq || !mine.edit) return;
-  const names = values.map((v) => v.name);
+  // An account is answered by one of its IDs, not by its name.
+  const names = values.flatMap((v) => (attributeOf(field).kind === 'id' ? v.ids?.[0] ?? [] : [v.name]));
   const pick = (v, e) => once(() => answer(v))(e);
   $('.rv-chips').replaceChildren(...(field === 'type' ? chips(names, pick, current(cur().data.doc, field))
     : typed ? chips(names.slice(0, 3), pick) : others(doubt(), pick)));
@@ -846,7 +862,7 @@ function show(value) {
   const step = cur();
   if (step.key || !step.data) return;
   const q = doubt();
-  const meant = step.done ? step.picks[q.field] : value ?? current(step.data.doc, q.field);
+  const meant = step.done ? step.picks[q.field] : value ?? likeliest(step.data.doc, q);
   mark(sheet(), step.done ? '' : q.field, meant == null ? undefined : String(meant));
   if (value === undefined) settle();
 }
@@ -855,7 +871,7 @@ function peek(e, on) {
   const chip = R && !R.ended && !R.edit && !R.loading && !R.saving && e.target.closest?.('.rv-chips [data-value]');
   if (!chip) return;
   if (on) show(chip.dataset.value);
-  else mark(sheet(), doubt().field, String(current(cur().data.doc, doubt().field)));
+  else mark(sheet(), doubt().field, String(likeliest(cur().data.doc, doubt())));
 }
 
 function drawBar() {

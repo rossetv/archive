@@ -2,12 +2,50 @@
 import { api } from '../api.js';
 import { late } from './pile.js';
 import { reasonText, sameName, spelled } from '../common.js';
+import { amountText, attributes } from '../attributes.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const longDate = (iso) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export const LABEL = { date: 'Date', sender: 'Sender', title: 'Title', type: 'Type', person: 'Person', collection: 'Collection' };
+export const LABEL = { date: 'Date', sender: 'Sender', title: 'Title', type: 'Type', person: 'Person', collection: 'Collection', tag: 'Tags', note: 'Note' };
+
+// The fields a question can be about that are no attribute the household added.
+const BUILT_IN = new Set([...Object.keys(LABEL), 'none', 'read']);
+export const isAdded = (field) => !BUILT_IN.has(field);
+// The names the attributes of the five fixed places come with.
+const DEFAULTS = { sender: 'Sender', type: 'Type', person: 'People', tag: 'Tags', note: 'Note' };
+
+// Set by read(). The last word on one that has since gone is kept, so that what is on screen can still name it.
+let ctx;
+const remembered = new Map();
+const household = () => (ctx ? attributes(ctx) : []);
+export const isOn = (field) => ['title', 'date', 'collection', 'none', 'read'].includes(field) || household().some((a) => a.key === field);
+
+export function attributeOf(field) {
+  const live = household().find((a) => a.key === field);
+  if (live) remembered.set(field, live);
+  return live || remembered.get(field) || { key: field, name: 'Attribute', kind: 'text' };
+}
+
+// The name the household gave it, where that is not the one it came with.
+const renamed = (field) => {
+  const name = household().find((a) => a.key === field)?.name;
+  return name && name !== DEFAULTS[field] ? name : '';
+};
+export const labelFor = (field) => (isAdded(field) ? attributeOf(field).name : renamed(field) || LABEL[field]);
+
+// The name as a sentence about one value has it.
+export function wordFor(field) {
+  if (isAdded(field)) {
+    const a = attributeOf(field);
+    return a.builtin === 'account' && a.name === 'Account' ? 'account' : a.name;
+  }
+  return renamed(field) || (field === 'tag' ? 'tags' : field);
+}
+
+const kindOf = (field) => (isAdded(field) ? attributeOf(field).kind : null);
+export const isMany = (field) => field === 'person' || field === 'tag' || kindOf(field) === 'several';
 
 const url = (id, suffix = '') => `/api/documents/${id}${suffix}`;
 const ids = (doc) => new Set(doc.history.map((e) => e.id));
@@ -17,7 +55,8 @@ export const settled = (doc) => doc.status !== 'needs' || doc.in_trash || !doc.a
 
 // The document and its doubts as they are now; null when there is nothing left to settle, false when it is
 // gone or out of this person's sight.
-export async function read(id) {
+export async function read(id, context) {
+  ctx = context;
   let doc, review;
   try {
     [doc, review] = await Promise.all([api.get(url(id)), api.get(url(id, '/review'))]);
@@ -30,6 +69,10 @@ export async function read(id) {
   const first = doc.waiting || doc.fix === 'collection' ? [{ field: 'collection', why: reasonText(doc.reason) }] : [];
   const doubts = first.concat(review.doubts.filter((q) => q.field !== 'collection'));
   if (!doubts.length) doubts.push({ field: 'none', why: reasonText(review.reason) });
+  // Asked about one this page has not heard of, such as one turned on since: the names are read again.
+  if (doubts.some((q) => isAdded(q.field) && !isOn(q.field))) await ctx.refreshMe();
+  // What a save that answers these has to have seen, though it holds nothing yet.
+  doc.asked = doubts.map((q) => q.field).filter((f) => isAdded(f) || f === 'tag' || f === 'note');
   return { doc, review, doubts, known: await usual(doubts) };
 }
 
@@ -44,13 +87,30 @@ async function usual(doubts) {
 // Who a document names is one value like any other: the names, a line each, which no name can hold.
 export const namesIn = (value) => (value ? value.split('\n') : []);
 
-// What was seen, as the server takes it.
-export function wire({ person, ...seen }) {
-  return person === undefined ? seen : { ...seen, people: namesIn(person) };
+// What was seen, as the server takes it. Tags and the note are not compared there.
+export function wire({ person, tag, note, ...seen }) {
+  const out = {};
+  for (const [field, value] of Object.entries(seen)) {
+    if (isAdded(field)) (out.attributes ??= {})[field] = namesIn(value).join(', ');
+    else out[field] = value;
+  }
+  if (person !== undefined) out.people = namesIn(person);
+  return out;
+}
+
+// An added attribute's value: names a line each, the ID alone, a date, or the words.
+function held(doc, key) {
+  const v = doc.attributes?.find((x) => x.key === key);
+  if (!v) return null;
+  if (v.refs) return v.refs.map((r) => r.name).join('\n') || null;
+  return v.account?.id || v.date || (v.amount && amountText(v.amount)) || v.text || null;
 }
 
 // The value a document has now, in the shape an answer takes.
 export function current(doc, field) {
+  if (isAdded(field)) return held(doc, field);
+  if (field === 'tag') return doc.tags.map((t) => t.name).join('\n') || null;
+  if (field === 'note') return doc.note || null;
   if (field === 'title') return doc.title || null;
   if (field === 'date') return doc.date || null;
   if (field === 'collection') return doc.collection.id;
@@ -59,20 +119,23 @@ export function current(doc, field) {
 }
 
 // Everything about a document that was on screen, which a save that only accepts it must still find.
-export const onScreen = (doc) => Object.fromEntries(['title', 'date', 'sender', 'type', 'person', 'collection'].map((f) => [f, current(doc, f) ?? '']));
+export function onScreen(doc) {
+  const fields = new Set(['title', 'date', 'sender', 'type', 'person', 'collection', ...(doc.attributes || []).map((v) => v.key), ...(doc.asked || [])]);
+  // What has been turned off or deleted since cannot be seen, and naming it refuses the save.
+  return Object.fromEntries([...fields].filter((f) => !isAdded(f) || isOn(f)).map((f) => [f, current(doc, f) ?? '']));
+}
 
 // What a step asks and shows: the same for two readings that look no different.
 export const asAsked = ({ doc, review, doubts }) => JSON.stringify([onScreen(doc), doc.waiting, doc.fix, doc.pages, review, doubts]);
 
 export function shown(field, value) {
-  if (field === 'date') return value ? longDate(value) : 'No date';
-  if (field === 'person' && value) {
+  if (field === 'date' || kindOf(field) === 'date') return value ? longDate(value) : field === 'date' ? 'No date' : `No ${wordFor(field)}`;
+  if (value) {
     const names = namesIn(value);
     const last = names.pop();
     return names.length ? `${names.join(', ')} and ${last}` : last;
   }
-  if (value) return value;
-  return field === 'title' ? 'Untitled' : `No ${field}`;
+  return field === 'title' ? 'Untitled' : `No ${wordFor(field)}`;
 }
 
 export function said(title, picks) {
@@ -87,9 +150,36 @@ export function said(title, picks) {
   return named;
 }
 
+// An answer about an added attribute, as a change of it.
+function change(kind, value) {
+  if (!value) return { clear: true };
+  const lines = namesIn(value);
+  if (kind === 'one') return { ref: { name: value } };
+  if (kind === 'several') return { refs: lines.map((name) => ({ name })) };
+  if (kind === 'id') return lines.length > 1 ? { ids: lines } : { id: value };
+  if (kind === 'date') return { date: value };
+  if (kind === 'amount') return { amount: { figure: value, currency: '' } };
+  return { text: value };
+}
+
+// The answer as whole sets of tags, which the server takes one at a time.
+function tagChanges(doc, value) {
+  const names = namesIn(value);
+  const add = names.filter((name) => !doc.tags.some((t) => sameName(t.name, name))).map((name) => ({ name }));
+  const remove = doc.tags.filter((t) => !names.some((name) => sameName(t.name, name))).map((t) => t.id);
+  return { ...(add.length && { add_tags: add }), ...(remove.length && { remove_tags: remove }) };
+}
+
 export function changes(doc, picks) {
   const body = {};
   for (const [field, value] of Object.entries(picks)) {
+    // Sent though unchanged, so that filing it again leaves it be.
+    if (isAdded(field)) {
+      (body.attributes ??= {})[field] = change(attributeOf(field).kind, value);
+      continue;
+    }
+    if (field === 'tag') { Object.assign(body, tagChanges(doc, value)); continue; }
+    if (field === 'note') { if (value !== current(doc, field)) body.note = value || ''; continue; }
     // Who it is about, once answered, is sent though unchanged: filing it again then leaves them be. Naming the
     // collection it is already in likewise answers a rule that may still claim it.
     if (value === current(doc, field) && field !== 'person' && !(field === 'collection' && (doc.waiting || doc.fix === 'collection'))) continue;
@@ -101,8 +191,22 @@ export function changes(doc, picks) {
   return body;
 }
 
-const alike = (field, a, b, strict) => (field === 'title' || typeof a !== 'string' || typeof b !== 'string' ? a === b
-  : (strict?.has(field) ? spelled : sameName)(a, b));
+const bare = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const figure = (text) => Number(text.replace(/[^\d.-]/g, ''));
+
+// Whether a value the document has is the one an answer gave.
+export function alike(field, is, wanted, strict) {
+  const kind = kindOf(field);
+  // Of two IDs the document shows one.
+  if (kind === 'id' && is && wanted) return namesIn(wanted).some((id) => bare(id) === bare(is));
+  if (kind === 'amount' && is && wanted) return figure(is) === figure(wanted);
+  if (field === 'tag' || kind === 'several') {
+    const [a, b] = [is, wanted].map((v) => namesIn(v).map((n) => n.toLowerCase()).sort().join('\n'));
+    return a === b;
+  }
+  if (field === 'title' || typeof is !== 'string' || typeof wanted !== 'string') return (is ?? null) === (wanted || null);
+  return (strict?.has(field) ? spelled : sameName)(is, wanted);
+}
 
 // The fields in which these answers change only the apostrophe of a name that is stored both ways: there, only the
 // very spelling shows that a save has arrived. names holds what each field said before.
@@ -159,6 +263,10 @@ export async function file(id, picks, seen, lost, filed) {
   if (sent) {
     // Sent whether changed or not, so what went through is taken out here.
     if ('person' in sent && picks.person === current(before, 'person')) delete body.people;
+    for (const field of Object.keys(sent).filter(isAdded)) {
+      if (picks[field] === sent[field] && alike(field, current(before, field), picks[field])) delete body.attributes?.[field];
+    }
+    if (body.attributes && !Object.keys(body.attributes).length) delete body.attributes;
     if (!Object.keys(body).length) return result(before);
     // A correction is made from what went through.
     seen = { ...seen, ...Object.fromEntries(Object.entries(sent).map(([field, value]) => [field, value ?? ''])) };

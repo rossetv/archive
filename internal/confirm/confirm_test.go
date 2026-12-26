@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/textproto"
 	"net/url"
 	"path/filepath"
@@ -197,6 +198,9 @@ func TestOneEmailOnceEveryDocumentIsDone(t *testing.T) {
 	}
 	if strings.Contains(m.Text, "Binned") || strings.Contains(m.Text, "old.pdf") {
 		t.Errorf("a trashed document is listed:\n%s", m.Text)
+	}
+	if from, err := mail.ParseAddress(m.Header.Get("From")); err != nil || from.Name != "Archive" || from.Address != "archive@example.com" {
+		t.Errorf("From header %q", m.Header.Get("From"))
 	}
 	if m.Header.Get("Auto-Submitted") != "auto-generated" || !strings.HasSuffix(m.Header.Get("Message-Id"), "@example.com>") {
 		t.Errorf("headers %v", m.Header)

@@ -216,7 +216,7 @@ func (m email) bytes(from string) []byte {
 	_, domain, _ := strings.Cut(from, "@")
 	var b bytes.Buffer
 	header := func(name, value string) { fmt.Fprintf(&b, "%s: %s\r\n", name, value) }
-	header("From", (&mail.Address{Address: from}).String())
+	header("From", (&mail.Address{Name: "Archive", Address: from}).String())
 	header("To", (&mail.Address{Address: m.to}).String())
 	// A long subject becomes several encoded words, each on a line of its own.
 	header("Subject", strings.ReplaceAll(mime.QEncoding.Encode("utf-8", m.letter.Subject), "?= =?", "?=\r\n =?"))

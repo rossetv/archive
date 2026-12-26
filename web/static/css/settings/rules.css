@@ -7,14 +7,14 @@
 .two-lines, .seen-by { -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .two-lines { display: -webkit-box; }
 /* The names keep their share however long a group's name is. */
-.coll { width: 100%; table-layout: fixed; }
-.coll th:first-child { width: 40%; }
-.coll th.num { width: 112px; }
-.coll th.end { width: 68px; }
+.tbl.coll { width: 100%; table-layout: fixed; }
+.tbl.coll th:first-child { width: 40%; }
+.tbl.coll th.num { width: 112px; }
+.tbl.coll th.end { width: 68px; }
 /* Where the count ends the row it is a phrase ("44 you can see"), which wraps and never leaves the card. */
-.coll td.num { white-space: normal; }
-@media (width >= 700px) { .coll th.num:last-child { width: 168px; } }
-@media (width < 700px) { .coll th:first-child { width: auto; } .coll th.num { width: 96px; } }
+.tbl.coll td.num { white-space: normal; }
+@media (width >= 700px) { .tbl.coll th.num:last-child { width: 168px; } }
+@media (width < 700px) { .tbl.coll th:first-child { width: auto; } .tbl.coll th.num { width: 96px; } }
 /* The dash, the word and the choice share one line's height. */
 .rule.otherwise :is(.num, .body) { padding-top: 0; line-height: var(--size-control); }
 .rule.otherwise select { vertical-align: middle; }

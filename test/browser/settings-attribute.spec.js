@@ -97,6 +97,42 @@ test.describe('changing', () => {
     expect((await all(page)).map((a) => a.key)).not.toContain(key);
   });
 
+  // Leaves the household one attribute of IDs, its own, with an account named after its sender.
+  async function ownAccountsOnly(page, standin) {
+    const headers = { 'X-Archive': '1', Origin: standin.url };
+    const sent = async (res) => {
+      expect(res.ok()).toBe(true);
+      return res;
+    };
+    const added = await sent(await page.request.post('/api/attributes', { headers, data: { name: 'Policy', kind: 'id', rule: 'The policy number.' } }));
+    const { key } = await added.json();
+    const { documents } = await (await page.request.get('/api/documents')).json();
+    const { id } = documents.find((d) => d.sender);
+    await sent(await page.request.patch(`/api/documents/${id}`, { headers, data: { attributes: { [key]: { id: 'AE-20417' } } } }));
+    await sent(await page.request.delete('/api/attributes/account?confirm=1', { headers }));
+  }
+
+  const UNNAMED = 'Accounts named after their sender will show only their ID.';
+
+  test('deleting Sender warns of unnamed accounts when only the household’s own attribute holds them', async ({ page, standin }) => {
+    await page.goto('/#/library');
+    await ownAccountsOnly(page, standin);
+    await open(page, 'Sender');
+    await fromMenu(page, 'Sender', 'Delete');
+    await expect(page.getByRole('dialog', { name: 'Delete “Sender”?' })).toContainText(UNNAMED);
+  });
+
+  test('merging Sender away warns of unnamed accounts', async ({ page, standin }) => {
+    await page.goto('/#/library');
+    await ownAccountsOnly(page, standin);
+    await open(page, 'Sender');
+    await fromMenu(page, 'Sender', 'Merge into…');
+    const dialog = page.getByRole('dialog', { name: 'Merge “Sender”' });
+    await dialog.getByRole('radio', { name: /^Type/ }).check();
+    await expect(dialog).toContainText(UNNAMED);
+    await noSidewaysScroll(page);
+  });
+
   test('where it applies, what an unsure AI does and the row are saved from the bar', async ({ page, expectError }) => {
     const key = await open(page, 'Team');
     await summary(page).click();
@@ -192,7 +228,8 @@ test.describe('changing', () => {
 
     const values = (await (await page.request.get(`/api/taxonomy/${key}`)).json()).values;
     const { id } = values.find((v) => v.ids.includes('INS 778 201'));
-    expectError(409, `/api/taxonomy/${key}/${id}/ids`);
+    // The last ID, then the question about a printed one, asked twice.
+    for (let i = 0; i < 3; i++) expectError(409, `/api/taxonomy/${key}/${id}/ids`);
     await opened.getByRole('button', { name: 'Remove INS 778 201' }).click();
     await expect(page.locator('.toast.bad .msg')).toContainText(/ID/);
     await expect(opened.getByRole('button', { name: 'Remove INS 778 201' })).toBeVisible();
@@ -218,6 +255,25 @@ test.describe('changing', () => {
     await page.getByRole('menuitem', { name: 'Name it after Initech Insurance' }).click();
     await expect(opened).not.toContainText('Home cover');
     await expect(opened.locator('.also')).not.toContainText('from');
+
+    // With a second ID this one can go, but documents print it, so what happens to them is asked first.
+    const printed = page.getByRole('dialog', { name: 'Remove INS 778 201?' });
+    await opened.getByRole('button', { name: 'Remove INS 778 201' }).click();
+    await expect(printed).toContainText(/ prints? it\. (It moves|They move) to an account of (its|their) own\./);
+    await expect(printed).toContainText('To go back, merge the two accounts.');
+    await noSidewaysScroll(page);
+    await printed.getByRole('button', { name: 'Cancel' }).click();
+    await expect(opened.getByRole('button', { name: 'Remove INS 778 201' })).toBeVisible();
+
+    await opened.getByRole('button', { name: 'Remove INS 778 201' }).click();
+    await printed.getByRole('button', { name: 'Remove' }).click();
+    await expect(said(page, 'INS 778 201 is on an account of its own now')).toBeVisible();
+    await expect(opened).not.toContainText('INS 778 201');
+    await expect(account(page, 'INS 778 201')).toHaveCount(1);
+    const after = (await (await page.request.get(`/api/taxonomy/${key}`)).json()).values;
+    const own = after.find((v) => v.ids.includes('INS 778 201'));
+    expect(own.ids).toEqual(['INS 778 201']);
+    expect(own.count).toBeGreaterThan(0);
   });
 
   test('another name a sender is written as is taken off and put back', async ({ page }) => {

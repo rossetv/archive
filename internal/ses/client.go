@@ -114,7 +114,7 @@ func (c *Client) List(ctx context.Context) ([]Object, error) {
 		}
 		token = page.NextContinuationToken
 		if token == "" || seen[token] {
-			return nil, errors.New("Amazon's list says there is more but does not say where")
+			return nil, errors.New("the list from Amazon says there is more but does not say where")
 		}
 		seen[token] = true
 	}
@@ -150,7 +150,7 @@ func (c *Client) page(ctx context.Context, token string, max int) (listing, erro
 		return page, err
 	}
 	if err := xml.Unmarshal(body, &page); err != nil {
-		return page, fmt.Errorf("Amazon's list cannot be read: %w", err)
+		return page, fmt.Errorf("the list from Amazon cannot be read: %w", err)
 	}
 	return page, nil
 }

@@ -188,3 +188,21 @@ test('a note held as an answer does not replace one written meanwhile, when a sa
   await expect(page.locator('[data-key="date-unsaved"]')).toBeVisible();
   expect((await read(page, id)).note).toBe('Theirs');
 });
+
+test('leaving while a document found settled is being looked into says what was not sent', async ({ page, standin }) => {
+  const id = await plan(page);
+  await page.goto(`/#/review/${id}`);
+  await readIt(page, bar(page));
+  await elsewhere(page, standin, id, { attributes: { account: { id: 'SM-44019' } }, confirm: true });
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/me', async (route) => { await held; await route.fallback(); });
+  const asked = page.waitForRequest('**/api/me');
+  await button(bar(page), '5530 1188').click();
+  await asked;
+  await page.getByRole('button', { name: 'Leave review' }).click();
+  await expect(page).not.toHaveURL(/#\/review/);
+  release();
+  await expect(page.locator('.toasts')).toContainText('was sorted out meanwhile. What you changed was not sent.');
+  await expect(page.locator('.toasts')).not.toContainText('Not saved');
+});

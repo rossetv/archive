@@ -249,7 +249,7 @@ async function check(step, stillHere) {
   // A save on its way finds out for itself.
   if (!stillHere() || R.saving || step.data !== before) return;
   if (!data) {
-    if (data === null && await recognised(step, stillHere)) return;
+    if (data === null && (await recognised(step, stillHere) || !stillHere())) return;
     if (data === null && (unsent() || theirs(step))) return hold(step);
     return passOver(step, data === false, unsent() || theirs(step));
   }
@@ -491,7 +491,9 @@ function submit(step) {
     if (!result) {
       step.lost = null;
       // Settled because what was asked about went: there is no answer of theirs to hold the screen for.
-      if (here) await (await gone(step) ? passOver(step) : passSettled(step));
+      const dropped = here && await gone(step);
+      // Asked again: the screen was free while that was looked up.
+      if (here && stillHere()) await (dropped ? passOver(step) : passSettled(step));
       else if (theirs(step)) notSent(step, undefined, ctx);
       return;
     }

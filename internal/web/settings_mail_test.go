@@ -173,3 +173,59 @@ func TestAWeakerTestIsLoggedAsATest(t *testing.T) {
 		t.Errorf("logged as %q", newest)
 	}
 }
+
+func TestEachKindOfInboxKeepsItsOwnMailAddresses(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.seeAll(t)
+	// As saved when both kinds shared one list, on an install already on Amazon SES.
+	if err := e.f.Settings.Put(t.Context(), settings.KeyMail, settings.Mail{
+		Kind: settings.KindSES, SESRegion: "eu-west-1", SESBucket: "example-inbox", SESAccessKeyID: "AKIAEXAMPLE", AcceptAddresses: []string{"docs@inbox.example.com"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// check reads what the page shows for each kind, and what mail is read for.
+	check := func(when, mailbox, amazon, inUse string) {
+		t.Helper()
+		var got struct {
+			Mailbox string `json:"accept_for"`
+			Amazon  string `json:"ses_accept_for"`
+		}
+		if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/settings/mail", "")), &got); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := e.f.Settings.Mail(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Mailbox != mailbox || got.Amazon != amazon || strings.Join(cfg.AcceptAddresses, ", ") != inUse {
+			t.Errorf("%s: shown %+v, read for %q", when, got, cfg.AcceptAddresses)
+		}
+	}
+	save := func(kind, accept string) {
+		t.Helper()
+		e.ok(t, 200, "PUT", "/api/settings/mail", mailBody(t, func(r *api.MailSettingsRequest) {
+			r.Kind, r.AcceptFor = kind, accept
+			r.Region, r.Bucket, r.AccessKeyID = "eu-west-1", "example-inbox", "AKIAEXAMPLE"
+		}, e))
+	}
+	check("after the update", "", "docs@inbox.example.com", "docs@inbox.example.com")
+	save(settings.KindIMAP, "docs@example.com")
+	check("the mailbox chosen", "docs@example.com", "docs@inbox.example.com", "docs@example.com")
+	// Send from may be on the list of the kind not in use; switching to that kind is then refused.
+	if err := e.f.Settings.Put(t.Context(), settings.KeyConfirmations, settings.Confirmations{On: true, Host: "smtp.example.com", From: "docs@inbox.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	out := e.ok(t, 400, "PUT", "/api/settings/mail", mailBody(t, func(r *api.MailSettingsRequest) {
+		r.Kind, r.AcceptFor = settings.KindSES, "docs@inbox.example.com"
+		r.Region, r.Bucket, r.AccessKeyID = "eu-west-1", "example-inbox", "AKIAEXAMPLE"
+	}, e))
+	if !strings.Contains(out, "docs@inbox.example.com") || !strings.Contains(out, "Change Send from") {
+		t.Errorf("the refusal does not say what to change: %s", out)
+	}
+	check("after the refusal", "docs@example.com", "docs@inbox.example.com", "docs@example.com")
+	if err := e.f.Settings.Put(t.Context(), settings.KeyConfirmations, settings.Confirmations{}); err != nil {
+		t.Fatal(err)
+	}
+	save(settings.KindSES, "bills@inbox.example.com")
+	check("Amazon SES again", "docs@example.com", "bills@inbox.example.com", "bills@inbox.example.com")
+}

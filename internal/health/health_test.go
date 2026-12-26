@@ -61,7 +61,12 @@ func TestAnAIExplanationSaysWhatStartsTheWaitingDocumentsAgain(t *testing.T) {
 }
 
 func TestAnAmazonInboxIsNotCalledAMailbox(t *testing.T) {
-	if e := Explanation(Mail, FaultAmazon); !strings.Contains(e, "Amazon") || strings.Contains(e, "mailbox") {
+	e := Explanation(Mail, FaultAmazon)
+	if !strings.Contains(e, "Amazon") || strings.Contains(e, "mailbox") {
 		t.Errorf("explanation = %q", e)
+	}
+	// Shown under every fault, so it names no cause, and the bucket deletes mail in time.
+	if !strings.Contains(e, "30 days") || strings.Contains(e, "access key") || strings.Contains(e, "Nothing is lost") {
+		t.Errorf("explanation is not true under every fault: %q", e)
 	}
 }

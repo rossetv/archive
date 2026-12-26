@@ -2,11 +2,13 @@ package confirm
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/mail"
@@ -368,6 +370,22 @@ func TestProblemStaysOverARestartUntilAnEmailGetsThrough(t *testing.T) {
 	}
 }
 
+func TestTheHealthReportSaysWhenSendingFailed(t *testing.T) {
+	e := newEnv(t, "tls")
+	e.mode(fakes.SMTPBadLogin)
+	e.row("m1")
+	e.sql(`UPDATE confirmations SET attempts = ?`, len(delays))
+	e.pass()
+	e.now = e.now.AddDate(0, 0, 3)
+	e.pass()
+	for _, s := range e.svc.Health.Snapshot() {
+		if s.Part == health.Confirmations && strings.Contains(s.Detail, sayLogin) && strings.Contains(s.Detail, "1 March 2026") {
+			return
+		}
+	}
+	t.Fatalf("health %+v", e.svc.Health.Snapshot())
+}
+
 func TestHealthWithoutAPublicAddressAndWhileOff(t *testing.T) {
 	e := newEnv(t, "tls")
 	e.put(settings.KeyPublicURL, "")
@@ -408,6 +426,20 @@ func TestARefusedRecipientDoesNotHoldTheOthers(t *testing.T) {
 	e.row("m2")
 	if e.pass() || e.smtp.Connections() != 2 {
 		t.Fatalf("%d tries", e.smtp.Connections())
+	}
+}
+
+func TestTheLogDoesNotNameARefusedRecipient(t *testing.T) {
+	var log bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	e := newEnv(t, "tls")
+	e.mode(fakes.SMTPBadRecipient)
+	e.row("m1")
+	e.pass()
+	if got := log.String(); !strings.Contains(got, "step=rcpt") || !strings.Contains(got, "code=550") || strings.Contains(got, "alex@example.org") {
+		t.Fatalf("log: %s", got)
 	}
 }
 
@@ -733,6 +765,27 @@ func TestAnEmailTheServerMayHaveTakenIsNotRepeated(t *testing.T) {
 			e.pass()
 			if n := taken.Load(); n != 1 || e.count() != 0 {
 				t.Fatalf("taken %d times, rows left %d", n, e.count())
+			}
+		})
+	}
+}
+
+func TestAnUnansweredEmailLeavesTheProblem(t *testing.T) {
+	for _, stuck := range []bool{false, true} {
+		t.Run("row stuck "+strconv.FormatBool(stuck), func(t *testing.T) {
+			e := newEnv(t, "none")
+			e.mute(".", func() {})
+			e.sql(`INSERT INTO confirmation_problem (id, at, message) VALUES (1, 1, 'old')`)
+			e.row("m1")
+			if stuck {
+				e.refuse("DELETE")
+				e.pass()
+				e.sql(`DROP TRIGGER full_disk`)
+				e.now = e.now.Add(24 * time.Hour)
+			}
+			e.pass()
+			if e.count() != 0 || e.problem() != "old" {
+				t.Fatalf("rows left %d, problem %q", e.count(), e.problem())
 			}
 		})
 	}

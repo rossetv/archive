@@ -1,6 +1,6 @@
 // First-run setup (a one-time link creates the first admin) and invite acceptance. Both end with
 // the person enrolling a passkey or an authenticator code.
-import { h, codeField } from './dom.js';
+import { h, codeField, radios } from './dom.js';
 import { icon } from './icons.js';
 import { api, busy, passkey, recoverCommand, session, CHANGED, SAVE_LIMIT } from './api.js';
 import { loadStyles, signOut } from './shell.js';
@@ -54,22 +54,13 @@ function choice(title, sub, checked, onpick, badge) {
 // A radio group of choices; pick(i) is told which one was chosen.
 function choices(items, selected, pick) {
   const group = h('div', { class: 'choices', role: 'radiogroup' });
-  // Only the chosen one is in the tab order; the arrows move the choice, as they do between radio buttons.
-  const paint = (at) => [...group.children].forEach((el, i) => {
-    el.setAttribute('aria-checked', String(i === at));
-    el.tabIndex = i === at ? 0 : -1;
-  });
-  items.forEach((it, i) => group.append(choice(it.title, it.sub, i === selected, () => { paint(i); pick(i); }, it.badge)));
-  paint(selected);
-  group.addEventListener('keydown', (e) => {
-    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
-    if (!step) return;
-    e.preventDefault();
-    const all = [...group.children];
-    const next = all[(all.indexOf(e.target.closest('[role=radio]')) + step + all.length) % all.length];
-    next.focus();
-    next.click();
-  });
+  let repaint;
+  const check = (at) => {
+    [...group.children].forEach((el, i) => el.setAttribute('aria-checked', String(i === at)));
+    repaint();
+  };
+  items.forEach((it, i) => group.append(choice(it.title, it.sub, i === selected, () => { check(i); pick(i); }, it.badge)));
+  repaint = radios(group);
   return group;
 }
 

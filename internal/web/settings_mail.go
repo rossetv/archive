@@ -31,14 +31,15 @@ const (
 )
 
 func (s *settingsAPI) mailResponse(ctx context.Context) (api.MailSettingsResponse, error) {
-	cfg, err := s.Store.Mail(ctx)
+	cfg, err := s.Store.SavedMail(ctx)
 	if err != nil {
 		return api.MailSettingsResponse{}, err
 	}
+	mailbox, amazon := cfg.ByKind()
 	out := api.MailSettingsResponse{
 		Kind: settings.KindIMAP, Region: cfg.SESRegion, Bucket: cfg.SESBucket, Folder: cfg.SESFolder, AccessKeyID: cfg.SESAccessKeyID,
 		Server: cfg.Host, Port: cfg.Port, Login: cfg.Username,
-		AcceptFor: strings.Join(cfg.AcceptAddresses, ", "), ReadFolder: cfg.ReadFolder, ProcessedFolder: cfg.ProcessedFolder,
+		AcceptFor: strings.Join(mailbox, ", "), SESAcceptFor: strings.Join(amazon, ", "), ReadFolder: cfg.ReadFolder, ProcessedFolder: cfg.ProcessedFolder,
 		RequireAuthenticatedSender: cfg.RequireAuthenticated, TrustedAuthservID: cfg.TrustedAuthservID,
 		Senders:  []api.AllowedSender{},
 		Status:   api.MailStatus{State: "unconfigured"},
@@ -223,7 +224,7 @@ func (s *settingsAPI) putMail(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		was, err := s.Store.Mail(ctx)
+		was, err := s.Store.SavedMail(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -326,7 +327,13 @@ func checkBucket(region, bucket string) error {
 // they were.
 func nextMail(was settings.Mail, req api.MailSettingsRequest, kind string) (settings.Mail, error) {
 	next := was
-	next.Kind, next.AcceptAddresses, next.RequireAuthenticated = kind, splitAddresses(req.AcceptFor), req.RequireAuthenticatedSender
+	next.Kind, next.RequireAuthenticated = kind, req.RequireAuthenticatedSender
+	next.AcceptAddresses, next.SESAcceptAddresses = was.ByKind()
+	if kind == settings.KindSES {
+		next.SESAcceptAddresses = splitAddresses(req.AcceptFor)
+	} else {
+		next.AcceptAddresses = splitAddresses(req.AcceptFor)
+	}
 	if req.IntervalMinutes != 0 {
 		next.IntervalMinutes = req.IntervalMinutes
 	}

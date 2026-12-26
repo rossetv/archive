@@ -7,6 +7,7 @@ import (
 	"mime"
 	netmail "net/mail"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -280,10 +281,11 @@ type attachment struct {
 
 // walked is what a pass over a message's parts found.
 type walked struct {
-	leaves int  // leaf parts, which number the ingest keys
-	files  int  // parts handed to the caller
-	unread int  // parts that could not be opened
-	broken bool // the message ends early or is malformed: some of it may be missing
+	leaves int // leaf parts, which number the ingest keys
+	files  int // parts handed to the caller
+	// unopened names the parts that could not be opened.
+	unopened []string
+	broken   bool // the message ends early or is malformed: some of it may be missing
 }
 
 // eachAttachment calls fn for every document-like part of the message: not
@@ -334,25 +336,29 @@ func (w *walked) walk(e *message.Entity, depth, nesting int, fn func(a attachmen
 		disp = firstWord(disp)
 	}
 	body := io.Reader(&cutReader{r: e.Body, cut: &w.broken})
+	name := dparams["filename"]
+	if name == "" {
+		name = params["name"]
+	}
+	shown := name
+	if shown == "" {
+		shown = unnamed(idx)
+	}
 	if mt == "message/rfc822" {
 		// A forwarded message: its attachments count as this message's.
 		if depth >= maxForwardDepth {
-			w.unread++
+			w.unopened = append(w.unopened, shown)
 			return nil
 		}
 		inner, err := message.Read(body)
 		if err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err) {
-			w.unread++
+			w.unopened = append(w.unopened, shown)
 			return nil
 		}
 		return w.walk(inner, depth+1, nesting, fn)
 	}
 	if strings.HasPrefix(mt, "message/") || (strings.HasPrefix(mt, "text/") && disp != "attachment") {
 		return nil
-	}
-	name := dparams["filename"]
-	if name == "" {
-		name = params["name"]
 	}
 	if strings.HasPrefix(mt, "image/") {
 		head, err := io.ReadAll(io.LimitReader(body, limits.InlineImageSkipBytes))
@@ -369,6 +375,9 @@ func (w *walked) walk(e *message.Entity, depth, nesting int, fn func(a attachmen
 	w.files++
 	return fn(attachment{Index: idx, Name: name}, body)
 }
+
+// unnamed is what a part without a name is called.
+func unnamed(index int) string { return "attachment-" + strconv.Itoa(index+1) }
 
 // firstWord is what a header that does not parse says first.
 func firstWord(v string) string {

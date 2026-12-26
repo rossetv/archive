@@ -155,8 +155,9 @@ func (s *settingsAPI) testConfirmations(w http.ResponseWriter, r *http.Request) 
 			settingsFail(w, err)
 			return
 		}
+		// A removed password is nothing to a server that is given no login.
 		if req.Password.Present {
-			if req.Password.Value == nil {
+			if req.Password.Value == nil && cfg.Username != "" {
 				settingsFail(w, settingsBad("enter the password"))
 				return
 			}

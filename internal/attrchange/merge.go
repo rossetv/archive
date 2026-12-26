@@ -32,8 +32,6 @@ type moved struct {
 	Currency string  `json:"currency,omitempty"`
 	Name     string  `json:"name,omitempty"`
 	Norm     string  `json:"norm,omitempty"`
-	// IDs are the ones the merge gave an account it made.
-	IDs []string `json:"ids,omitempty"`
 }
 
 // mergeable is the pair of a merge, or why it cannot be made.
@@ -327,11 +325,7 @@ func (m *merger) account(from int64, name, own string) (int64, error) {
 		if target, err = r.LastInsertId(); err != nil {
 			return 0, err
 		}
-		given := make([]string, len(missing))
-		for i, id := range missing {
-			given[i] = id[0]
-		}
-		if err := m.move(moveMade, 0, target, &moved{IDs: given}); err != nil {
+		if err := m.move(moveMade, 0, target, nil); err != nil {
 			return 0, err
 		}
 	}
@@ -701,7 +695,7 @@ func unmerge(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, bat
 			_, err = tx.ExecContext(ctx, `DELETE FROM attribute_aliases WHERE attribute_id = ? AND value_id = ? AND name = ? AND batch = ?`,
 				to.ID, m.value, m.was.Name, batch)
 		case moveMade:
-			err = dropValue(ctx, tx, to, batch, m.value, m.was.IDs)
+			err = dropValue(ctx, tx, from, to, batch, m.value)
 		}
 		if err == nil && taken {
 			docs = append(docs, m.doc)
@@ -743,19 +737,15 @@ func dropID(ctx context.Context, tx *sql.Tx, a attributes.Attribute, value int64
 
 // dropValue removes a name or account the merge made, unless a document carries
 // it or somebody has since named it or given it an ID or another name.
-func dropValue(ctx context.Context, tx *sql.Tx, a attributes.Attribute, batch string, value int64, given []string) error {
-	ids, err := json.Marshal(given)
-	if err != nil {
-		return err
-	}
+func dropValue(ctx context.Context, tx *sql.Tx, from, a attributes.Attribute, batch string, value int64) error {
 	source := a.Source()
 	var kept bool
 	// A rename that was undone is nobody's wish for the value any more.
-	err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM "+source.Links+" WHERE value_id = ?1)"+ //nolint:gosec // tables are fixed
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM "+source.Links+" WHERE value_id = ?1)"+ //nolint:gosec // tables are fixed
 		` OR EXISTS (SELECT 1 FROM value_changes WHERE kind = ?2 AND old_id = ?1 AND action = 'rename' AND undone_at IS NULL)
 		OR EXISTS (SELECT 1 FROM attribute_aliases WHERE attribute_id = ?3 AND value_id = ?1 AND batch <> ?4)
-		OR EXISTS (SELECT 1 FROM attribute_ids WHERE attribute_id = ?3 AND value_id = ?1 AND norm NOT IN (SELECT value FROM json_each(?5)))`,
-		value, a.Key, a.ID, batch, string(ids)).Scan(&kept)
+		OR EXISTS (SELECT 1 FROM attribute_ids WHERE attribute_id = ?3 AND value_id = ?1 AND norm NOT IN (SELECT norm FROM attribute_ids WHERE attribute_id = ?5))`,
+		value, a.Key, a.ID, batch, from.ID).Scan(&kept)
 	if err != nil || kept {
 		return err
 	}

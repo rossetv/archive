@@ -3,93 +3,57 @@
 .page{fill:var(--page);stroke:var(--edge)}.card{fill:var(--card);stroke:var(--edge)}.t-net{fill:var(--net-t);stroke:var(--net-e)}.c-net{fill:var(--net-i)}.s-net{stroke:var(--net-i)}.b-net{fill:var(--net-s)}.l-net{stroke:var(--net-s)}.t-you{fill:var(--you-t);stroke:var(--you-e)}.c-you{fill:var(--you-i)}.s-you{stroke:var(--you-i)}.b-you{fill:var(--you-s)}.l-you{stroke:var(--you-s)}.t-cl{fill:var(--cl-t);stroke:var(--cl-e)}.c-cl{fill:var(--cl-i)}.s-cl{stroke:var(--cl-i)}.b-cl{fill:var(--cl-s)}.l-cl{stroke:var(--cl-s)}.t-ar{fill:var(--ar-t);stroke:var(--ar-e)}.c-ar{fill:var(--ar-i)}.s-ar{stroke:var(--ar-i)}.b-ar{fill:var(--ar-s)}.l-ar{stroke:var(--ar-s)}.t-ok{fill:var(--ok-t);stroke:var(--ok-e)}.c-ok{fill:var(--ok-i)}.s-ok{stroke:var(--ok-i)}.b-ok{fill:var(--ok-s)}.l-ok{stroke:var(--ok-s)}.t-bad{fill:var(--bad-t);stroke:var(--bad-e)}.c-bad{fill:var(--bad-i)}.s-bad{stroke:var(--bad-i)}.b-bad{fill:var(--bad-s)}.l-bad{stroke:var(--bad-s)}.t-ai{fill:var(--ai-t);stroke:var(--ai-e)}.c-ai{fill:var(--ai-i)}.s-ai{stroke:var(--ai-i)}.b-ai{fill:var(--ai-s)}.l-ai{stroke:var(--ai-s)}.shade{fill:var(--shade)}.soft{fill:var(--soft)}.on-page{fill:var(--page)}.paper{fill:#fffdf7;stroke:#d9d0bb}.fold{fill:#ece4d0;stroke:#d9d0bb;stroke-linejoin:round}.mark{fill:#ffe08a}.track{stroke:var(--edge);fill:none}
 .i{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.s-white{stroke:#fff}.s-line{stroke:var(--line)}.rule{stroke:var(--edge);fill:none}
 .ln{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.ln.l-net{stroke:var(--net-s)}.ln.l-you{stroke:var(--you-s)}.ln.l-cl{stroke:var(--cl-s)}.ln.l-ar{stroke:var(--ar-s)}.ln.l-ok{stroke:var(--ok-s)}.ln.l-bad{stroke:var(--bad-s)}.ln.l-ai{stroke:var(--ai-s)}.dash{stroke-dasharray:5 4}
-.a{animation-duration:20s;animation-iteration-count:infinite;animation-timing-function:linear}.off{opacity:0}.hot{fill:none;stroke-width:2.4;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}
-@keyframes k0{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:translateY(-16px)}12%{opacity:0;transform:translateY(-16px)}14.25%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k1{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:none}12%{opacity:0;transform:none}14.25%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k2{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:translateY(7px)}15%{opacity:0;transform:translateY(7px)}17.25%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k3{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:translateY(7px)}16.5%{opacity:0;transform:translateY(7px)}18.75%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k4{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:translateY(7px)}18%{opacity:0;transform:translateY(7px)}20.25%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k5{0%{opacity:0}20%{opacity:0}21.5%{opacity:1}25.5%{opacity:1}27%{opacity:0}100%{opacity:0}}@keyframes k6{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:translateX(-20px)}26%{opacity:0;transform:translateX(-20px)}28.25%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k7{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:none}31.5%{opacity:0;transform:none}33%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k8{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:translateX(-20px)}26%{opacity:0;transform:translateX(-20px)}28.25%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k9{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:none}33.5%{opacity:0;transform:none}35%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k10{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:translateX(-20px)}26%{opacity:0;transform:translateX(-20px)}28.25%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k11{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:none}35.5%{opacity:0;transform:none}37%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k12{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:translateX(-20px)}26%{opacity:0;transform:translateX(-20px)}28.25%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k13{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:translateX(-20px)}26%{opacity:0;transform:translateX(-20px)}28.25%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k14{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:none}40%{opacity:0;transform:none}41.5%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k15{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:translateX(-20px)}26%{opacity:0;transform:translateX(-20px)}28.25%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k16{0%{opacity:0;transform:translate(296px,120px)}28.25%{opacity:0;transform:translate(296px,120px)}29.5%{opacity:1;transform:translate(296px,120px)}43%{opacity:1;transform:translate(296px,350px)}44.25%{opacity:0;transform:translate(296px,350px)}100%{opacity:0;transform:translate(296px,350px)}}@keyframes k17{0%{opacity:0}32%{opacity:0}32.5%{opacity:1}34%{opacity:1}34.5%{opacity:0}100%{opacity:0}}@keyframes k18{0%{opacity:0}34%{opacity:0}34.5%{opacity:1}36%{opacity:1}36.5%{opacity:0}100%{opacity:0}}@keyframes k19{0%{opacity:0}44.5%{opacity:0}46%{opacity:1}60%{opacity:1}61.5%{opacity:0}100%{opacity:0}}@keyframes k20{0%{opacity:0}36%{opacity:0}36.5%{opacity:1}38%{opacity:1}38.5%{opacity:0}100%{opacity:0}}@keyframes k21{0%{opacity:0}38%{opacity:0}38.5%{opacity:1}40%{opacity:1}40.5%{opacity:0}100%{opacity:0}}@keyframes k22{0%{opacity:0}40%{opacity:0}40.5%{opacity:1}43%{opacity:1}43.5%{opacity:0}100%{opacity:0}}@keyframes k25{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:translateY(7px)}48%{opacity:0;transform:translateY(7px)}50.25%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k26{0%{opacity:0}57.5%{opacity:0}59%{opacity:1}61.5%{opacity:1}63%{opacity:0}100%{opacity:0}}@keyframes k27{0%{opacity:0;transform:translate(156px,556px)}51.75%{opacity:0;transform:translate(156px,556px)}53%{opacity:1;transform:translate(156px,556px)}57.5%{opacity:1;transform:translate(122px,526px)}61%{opacity:1;transform:translate(122px,526px)}62.25%{opacity:0;transform:translate(122px,526px)}100%{opacity:0;transform:translate(122px,526px)}}@keyframes k28{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:translateY(7px)}66%{opacity:0;transform:translateY(7px)}68.25%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k29{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:translateY(7px)}74%{opacity:0;transform:translateY(7px)}76.25%{opacity:1;transform:none}100%{opacity:1;transform:none}}@keyframes k30{0%{opacity:1;transform:none}8%{opacity:1;transform:none}10%{opacity:0;transform:none}10.25%{opacity:0;transform:translateY(7px)}77.5%{opacity:0;transform:translateY(7px)}79.75%{opacity:1;transform:none}100%{opacity:1;transform:none}}
+.a{animation-duration:10s;animation-iteration-count:infinite;animation-timing-function:linear}.off{opacity:0}.hot{fill:none;stroke-width:2.4;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}
+@keyframes k1{0%{opacity:0}2%{opacity:0}3.6%{opacity:1}8.4%{opacity:1}10%{opacity:0}100%{opacity:0}}@keyframes k2{0%,9%{opacity:0;stroke-dashoffset:1}9.2%{opacity:1;stroke-dashoffset:1}12%,14.5%{opacity:1;stroke-dashoffset:0}17%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k3{0%,7.8%{opacity:0;transform:translate(254px,236px)}9%{opacity:1;transform:translate(254px,236px)}12%{opacity:1;transform:translate(278px,236px)}13.6%,100%{opacity:0;transform:translate(278px,236px)}}@keyframes k4{0%{opacity:0}12.5%{opacity:0}14.1%{opacity:1}16.9%{opacity:1}18.5%{opacity:0}100%{opacity:0}}@keyframes k5{0%{opacity:0}13.5%{opacity:0}15.1%{opacity:1}17.4%{opacity:1}19%{opacity:0}100%{opacity:0}}@keyframes k6{0%{opacity:0}17.7%{opacity:0}19.3%{opacity:1}22.1%{opacity:1}23.7%{opacity:0}100%{opacity:0}}@keyframes k7{0%{opacity:0}18.7%{opacity:0}20.3%{opacity:1}22.6%{opacity:1}24.2%{opacity:0}100%{opacity:0}}@keyframes k8{0%{opacity:0}22.9%{opacity:0}24.5%{opacity:1}27.3%{opacity:1}28.9%{opacity:0}100%{opacity:0}}@keyframes k9{0%{opacity:0}23.9%{opacity:0}25.5%{opacity:1}27.8%{opacity:1}29.4%{opacity:0}100%{opacity:0}}@keyframes k10{0%{opacity:0}28.1%{opacity:0}29.7%{opacity:1}32.5%{opacity:1}34.1%{opacity:0}100%{opacity:0}}@keyframes k11{0%{opacity:0}29.1%{opacity:0}30.7%{opacity:1}33%{opacity:1}34.6%{opacity:0}100%{opacity:0}}@keyframes k12{0%,33.5%{opacity:0;stroke-dashoffset:1}33.7%{opacity:1;stroke-dashoffset:1}37%,39.5%{opacity:1;stroke-dashoffset:0}42%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k13{0%,32.3%{opacity:0;transform:translate(700px,390px)}33.5%{opacity:1;transform:translate(700px,390px)}37%{opacity:1;transform:translate(700px,426px)}38.6%,100%{opacity:0;transform:translate(700px,426px)}}@keyframes k14{0%{opacity:0}36.5%{opacity:0}38.1%{opacity:1}43.9%{opacity:1}45.5%{opacity:0}100%{opacity:0}}@keyframes k15{0%{opacity:0}44%{opacity:0}45.6%{opacity:1}52.4%{opacity:1}54%{opacity:0}100%{opacity:0}}@keyframes k16{0%{opacity:0}50.5%{opacity:0}52.1%{opacity:1}56.4%{opacity:1}58%{opacity:0}100%{opacity:0}}@keyframes k17{0%{opacity:0}60%{opacity:0}61.6%{opacity:1}66.4%{opacity:1}68%{opacity:0}100%{opacity:0}}@keyframes k18{0%,67%{opacity:0;stroke-dashoffset:1}67.2%{opacity:1;stroke-dashoffset:1}70.5%,73%{opacity:1;stroke-dashoffset:0}75.5%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k19{0%,65.8%{opacity:0;transform:translate(309px,390px)}67%{opacity:1;transform:translate(309px,390px)}70.5%{opacity:1;transform:translate(309px,426px)}72.1%,100%{opacity:0;transform:translate(309px,426px)}}@keyframes k20{0%{opacity:0}70%{opacity:0}71.6%{opacity:1}76.9%{opacity:1}78.5%{opacity:0}100%{opacity:0}}@keyframes k21{0%{opacity:0}77.5%{opacity:0}79.1%{opacity:1}84.4%{opacity:1}86%{opacity:0}100%{opacity:0}}@keyframes k22{0%,75%{opacity:0;transform:translate(166px,550px)}76.2%{opacity:1;transform:translate(166px,550px)}79.5%,84.8%{opacity:1;transform:translate(153px,529px)}86%,100%{opacity:0;transform:translate(153px,529px)}}@keyframes k23{0%{opacity:0}85%{opacity:0}86.6%{opacity:1}91.4%{opacity:1}93%{opacity:0}100%{opacity:0}}@keyframes k24{0%,91.5%{opacity:0;stroke-dashoffset:1}91.7%{opacity:1;stroke-dashoffset:1}95%,97.5%{opacity:1;stroke-dashoffset:0}100%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k25{0%,90.3%{opacity:0;transform:translate(340px,498px)}91.5%{opacity:1;transform:translate(340px,498px)}95%{opacity:1;transform:translate(364px,498px)}96.6%,100%{opacity:0;transform:translate(364px,498px)}}
 @media (prefers-reduced-motion:reduce){.a{animation:none}}</style>
 <rect x=".5" y=".5" width="829" height="593" rx="14" class="page"/>
 <text x="24" y="40" textLength="509.62" class="f-title c-ink">One electricity bill, from the doormat to an answer</text>
 <text x="24" y="63" textLength="388.02" class="f-sub c-quiet">You send it once. Archive reads it, files it and finds it again.</text>
 <rect x="24" y="92" width="230" height="298" rx="14" class="t-you" />
-<g class="a" style="animation-name:k0" >
 <path d="M102 112H166L180 126V188a4 4 0 0 1-4 4H102a4 4 0 0 1-4-4V116a4 4 0 0 1 4-4z" class="paper"/><path d="M166 112v11a3 3 0 0 0 3 3h11z" class="fold"/>
 <path d="M116 122l-6 9h5l-2 8 7-10h-5l3-7z" fill="#f0a020"/>
 <rect x="126" y="127" width="30" height="4" rx="2" fill="#8b8371"/>
 <rect x="110" y="144" width="58" height="4" rx="2" fill="#ddd6c6"/>
 <rect x="110" y="153" width="46" height="4" rx="2" fill="#ddd6c6"/>
-</g>
-<g class="a" style="animation-name:k1" >
 <path d="M84 156l55 30 55-30v38a5 5 0 0 1-5 5H89a5 5 0 0 1-5-5z" fill="#fbf3e0" stroke="#d8c294" stroke-linejoin="round"/><path d="M86 197.500l40-19M192 197.500l-40-19" stroke="#d8c294" fill="none"/>
-</g>
-<g class="a" style="animation-name:k2" >
 <rect x="36" y="215.5" width="206" height="48" rx="10" class="shade" />
 <rect x="36" y="214" width="206" height="48" rx="10" class="card" />
 <rect x="48" y="224" width="28" height="28" rx="7.84" class="b-you" />
 <g transform="translate(53.04 229.04) scale(0.75)" class="i s-white"><rect x="3" y="5" width="18" height="14" rx="2.4"/><path d="M3.6 7.2l8.4 6.2 8.4-6.2"/></g>
 <text x="86" y="234.5" textLength="53.47" class="f-b c-ink">By email</text>
 <text x="86" y="251" textLength="114.4" class="f-s c-quiet">forward it to Archive</text>
-</g>
-<g class="a" style="animation-name:k3" >
 <rect x="36" y="271.5" width="206" height="48" rx="10" class="shade" />
 <rect x="36" y="270" width="206" height="48" rx="10" class="card" />
 <rect x="48" y="280" width="28" height="28" rx="7.84" class="b-you" />
 <g transform="translate(53.04 285.04) scale(0.75)" class="i s-white"><path d="M12 15.5V4M7.6 8.2L12 3.8l4.4 4.4M4 14.5V20h16v-5.5"/></g>
 <text x="86" y="290.5" textLength="92.45" class="f-b c-ink">In the web app</text>
 <text x="86" y="307" textLength="113.95" class="f-s c-quiet">upload it, or a photo</text>
-</g>
-<g class="a" style="animation-name:k4" >
 <rect x="36" y="327.5" width="206" height="48" rx="10" class="shade" />
 <rect x="36" y="326" width="206" height="48" rx="10" class="card" />
 <rect x="48" y="336" width="28" height="28" rx="7.84" class="b-cl" />
 <g transform="translate(53.04 341.04) scale(0.75)" class="i s-white"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M5.8 5.8l3.5 3.5M14.7 14.7l3.5 3.5M18.2 5.8l-3.5 3.5M9.3 14.7l-3.5 3.5"/></g>
 <text x="86" y="346.5" textLength="79.94" class="f-b c-ink">From Claude</text>
 <text x="86" y="363" textLength="117.62" class="f-s c-quiet">attach it to your chat</text>
-</g>
-<g class="a off" style="animation-name:k5" >
-<rect x="35" y="213" width="208" height="50" rx="11" class="ring l-you" />
-</g>
-<path d="M254,241L278,241" class="ln"/>
-<path d="M273.2 244.6L278 241L273.2 237.4" class="ln"/>
+<path d="M254,236L278,236" class="ln"/>
+<path d="M273.2 239.6L278 236L273.2 232.4" class="ln"/>
 <rect x="278" y="92" width="528" height="298" rx="14" class="t-ar" />
 <path d="M482,236L510,236" class="ln"/>
 <path d="M505.2 239.6L510 236L505.2 232.4" class="ln"/>
-<g class="a" style="animation-name:k6" >
 <path d="M300 118H468L482 132V350a4 4 0 0 1-4 4H300a4 4 0 0 1-4-4V122a4 4 0 0 1 4-4z" class="paper"/><path d="M468 118v11a3 3 0 0 0 3 3h11z" class="fold"/>
 <path d="M325 134l-10 15h8l-3 12 11-16h-8l5-11z" fill="#f0a020"/>
 <text x="340" y="152" textLength="95.38" class="f-h c-pink">Acme Energy</text>
-</g>
-<g class="a" style="animation-name:k7" >
 <rect x="308" y="174" width="108" height="20" rx="4" class="mark" />
-</g>
-<g class="a" style="animation-name:k8" >
 <text x="314" y="188" textLength="91.1" class="f-p c-pquiet">14 March 2026</text>
-</g>
-<g class="a" style="animation-name:k9" >
 <rect x="308" y="198" width="108" height="20" rx="4" class="mark" />
-</g>
-<g class="a" style="animation-name:k10" >
 <text x="314" y="212" textLength="86.19" class="f-b c-pink">Electricity bill</text>
-</g>
-<g class="a" style="animation-name:k11" >
-<rect x="308" y="224" width="80" height="20" rx="4" class="mark" />
-</g>
-<g class="a" style="animation-name:k12" >
-<text x="314" y="238" textLength="61.79" class="f-p c-pquiet">Dear Alex,</text>
-</g>
-<g class="a" style="animation-name:k13" >
+<rect x="308" y="224" width="136" height="20" rx="4" class="mark" />
+<text x="314" y="238" textLength="118.74" class="f-p c-pquiet">Account 1234 5678</text>
 <rect x="314" y="256" width="146" height="4" rx="2" fill="#ddd6c6"/>
 <rect x="314" y="267" width="130" height="4" rx="2" fill="#ddd6c6"/>
 <rect x="314" y="278" width="140" height="4" rx="2" fill="#ddd6c6"/>
 <rect x="314" y="328" width="92" height="4" rx="2" fill="#ddd6c6"/>
-</g>
-<g class="a" style="animation-name:k14" >
 <rect x="308" y="294" width="112" height="20" rx="4" class="mark" />
-</g>
-<g class="a" style="animation-name:k15" >
 <text x="314" y="308" textLength="90.91" class="f-b c-pink">To pay £84.20</text>
-</g>
-<g class="a off" style="animation-name:k16" >
-<rect x="1" y="-22" width="184" height="22" fill="#f0b04a" opacity=".18"/><rect x="0" y="-1.500" width="186" height="3" rx="1.500" fill="#e08a00"/>
-</g>
 <text x="389" y="375" text-anchor="middle" textLength="147.43" class="f-s c-ar">AI reads a scan or a photo</text>
 <rect x="510" y="119.5" width="280" height="236" rx="10" class="shade" />
 <rect x="510" y="118" width="280" height="236" rx="10" class="card" />
@@ -120,12 +84,6 @@
 <path d="M526 322.500H774" class="rule"/>
 <path d="M526.500 333.500h9M531 329v9" class="i s-ar"/>
 <text x="544" y="338" textLength="119.95" class="f-p c-ar">People, or your own</text>
-<rect x="518" y="165.500" width="264" height="18" rx="5" class="ring l-ar a off" style="animation-name:k17"/>
-<rect x="518" y="143.500" width="264" height="18" rx="5" class="ring l-ar a off" style="animation-name:k18"/>
-<rect x="518" y="258.500" width="264" height="18" rx="5" class="ring l-ar a off" style="animation-name:k20"/>
-<rect x="518" y="302.500" width="264" height="18" rx="5" class="ring l-ar a off" style="animation-name:k21"/>
-<rect x="518" y="280.500" width="264" height="18" rx="5" class="ring l-ar a off" style="animation-name:k22"/>
-<rect x="518" y="236.500" width="264" height="18" rx="5" class="ring l-ar a off" style="animation-name:k19"/>
 <path d="M309,390L309,426" class="ln dash"/>
 <path d="M305.4 421.2L309 426L312.6 421.2" class="ln"/>
 <path d="M700,390L700,426" class="ln"/>
@@ -133,7 +91,6 @@
 <path d="M340,498L364,498" class="ln"/>
 <path d="M359.2 501.6L364 498L359.2 494.4" class="ln"/>
 <rect x="24" y="426" width="316" height="144" rx="14" class="t-you dash" />
-<g class="a" style="animation-name:k25" >
 <rect x="40" y="449.5" width="284" height="108" rx="10" class="shade" />
 <rect x="40" y="448" width="284" height="108" rx="10" class="card" />
 <text x="56" y="470" textLength="42.16" class="f-sb c-ar">Sender</text>
@@ -143,28 +100,82 @@
 <text x="110" y="528.5" text-anchor="middle" textLength="83.18" class="f-b c-white">Acme Energy</text>
 <rect x="174" y="508" width="124" height="32" rx="16" class="card" />
 <text x="236" y="528.5" text-anchor="middle" textLength="95.47" class="f-p c-quiet">Someone else…</text>
-</g>
-<g class="a off" style="animation-name:k26" >
-<rect x="55" y="507" width="110" height="34" rx="17" class="ring l-you" />
-</g>
-<g class="a off" style="animation-name:k27" >
-<path d="M0 0l0 17 4.3-3.9 2.9 6.5 3.1-1.4-2.9-6.3 5.8-.5z" fill="#1f2328" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/>
-</g>
 <rect x="364" y="426" width="442" height="144" rx="14" class="t-ok" />
-<g class="a" style="animation-name:k28" >
 <rect x="509.96" y="446" width="280.04" height="34" rx="17" class="b-you" />
 <text x="649.98" y="467.6" text-anchor="middle" textLength="240.04" class="f-p c-white">How much was the electricity in March?</text>
-</g>
-<g class="a" style="animation-name:k29" >
 <rect x="380" y="494" width="24" height="24" rx="6.72" class="b-cl" />
 <g transform="translate(384.32 498.32) scale(0.64)" class="i s-white"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M5.8 5.8l3.5 3.5M14.7 14.7l3.5 3.5M18.2 5.8l-3.5 3.5M9.3 14.7l-3.5 3.5"/></g>
 <text x="416" y="511" textLength="156.01" class="f-b c-ink">£84.20, to Acme Energy.</text>
-</g>
-<g class="a" style="animation-name:k30" >
 <rect x="416" y="526" width="168.74" height="24" rx="12" class="t-ar" />
 <g transform="translate(426 531) scale(0.58)" class="i s-ar"><path d="M6 3h8l4.4 4.4V21H6zM13.6 3v5h4.8M9 12.4h6.4M9 16.2h4.4"/></g>
 <text x="446" y="542.2" textLength="120.74" class="f-sb c-ar">Electricity bill March</text>
 <text x="596.74" y="542" textLength="106.8" class="f-s c-quiet">or type it in Search</text>
+<g class="a off" style="animation-name:k1" >
+<rect x="35" y="213" width="208" height="50" rx="12" class="ring l-you" />
+</g>
+<path d="M254,236L278,236" pathLength="1" stroke-dasharray="1 1" class="a off hot l-you" style="animation-name:k2"/>
+<g class="a off" style="animation-name:k3" >
+<circle r="9" class="b-you halo"/><circle r="4.5" class="b-you"/>
+</g>
+<g class="a off" style="animation-name:k4" >
+<rect x="307" y="173" width="110" height="22" rx="5" class="ring l-ar" />
+</g>
+<g class="a off" style="animation-name:k5" >
+<rect x="518" y="165.5" width="264" height="18" rx="6" class="ring l-ar" />
+</g>
+<g class="a off" style="animation-name:k6" >
+<rect x="307" y="197" width="110" height="22" rx="5" class="ring l-ar" />
+</g>
+<g class="a off" style="animation-name:k7" >
+<rect x="518" y="143.5" width="264" height="18" rx="6" class="ring l-ar" />
+</g>
+<g class="a off" style="animation-name:k8" >
+<rect x="307" y="223" width="138" height="22" rx="5" class="ring l-ar" />
+</g>
+<g class="a off" style="animation-name:k9" >
+<rect x="518" y="258.5" width="264" height="18" rx="6" class="ring l-ar" />
+</g>
+<g class="a off" style="animation-name:k10" >
+<rect x="307" y="293" width="114" height="22" rx="5" class="ring l-ar" />
+</g>
+<g class="a off" style="animation-name:k11" >
+<rect x="518" y="280.5" width="264" height="18" rx="6" class="ring l-ar" />
+</g>
+<path d="M700,390L700,426" pathLength="1" stroke-dasharray="1 1" class="a off hot l-ar" style="animation-name:k12"/>
+<g class="a off" style="animation-name:k13" >
+<circle r="9" class="b-ar halo"/><circle r="4.5" class="b-ar"/>
+</g>
+<g class="a off" style="animation-name:k14" >
+<rect x="508.96" y="445" width="282.04" height="36" rx="18" class="ring l-ok" />
+</g>
+<g class="a off" style="animation-name:k15" >
+<rect x="373" y="491" width="234" height="30" rx="12" class="ring l-ok" />
+</g>
+<g class="a off" style="animation-name:k16" >
+<rect x="415" y="525" width="170.74" height="26" rx="13" class="ring l-ok" />
+</g>
+<g class="a off" style="animation-name:k17" >
+<rect x="307" y="129" width="158" height="34" rx="7" class="ring l-ar" />
+</g>
+<path d="M309,390L309,426" pathLength="1" stroke-dasharray="1 1" class="a off hot l-ar" style="animation-name:k18"/>
+<g class="a off" style="animation-name:k19" >
+<circle r="9" class="b-ar halo"/><circle r="4.5" class="b-ar"/>
+</g>
+<g class="a off" style="animation-name:k20" >
+<rect x="39" y="447" width="286" height="110" rx="12" class="ring l-you" />
+</g>
+<g class="a off" style="animation-name:k21" >
+<rect x="55" y="507" width="110" height="34" rx="17" class="ring l-you" />
+</g>
+<g class="a off" style="animation-name:k22" >
+<path d="M0 0l0 17 4.3-3.9 2.9 6.5 3.1-1.4-2.9-6.3 5.8-.5z" fill="#1f2328" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/>
+</g>
+<g class="a off" style="animation-name:k23" >
+<rect x="518" y="236.5" width="264" height="18" rx="6" class="ring l-ar" />
+</g>
+<path d="M340,498L364,498" pathLength="1" stroke-dasharray="1 1" class="a off hot l-you" style="animation-name:k24"/>
+<g class="a off" style="animation-name:k25" >
+<circle r="9" class="b-you halo"/><circle r="4.5" class="b-you"/>
 </g>
 <rect x="40" y="81" width="115.02" height="22" rx="11" class="on-page" />
 <circle cx="58" cy="92" r="9" class="b-you"/>

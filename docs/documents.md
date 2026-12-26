@@ -95,6 +95,6 @@ Archive files what people you list send or forward to an address of its own, thr
 
 ## Delete
 
-![A deleted document stays in the Trash for 30 days, then its file is set aside for 30 more, then it is gone. Delete for good and Empty Trash skip the first 30 days.](images/deleted.svg)
+![A deleted document stays in the Trash for 30 days, then its file is set aside for 30 more, then it is gone. Delete for good and Empty Trash skip the first 30 days. What Claude moved to the Trash stays there until a person deletes it.](images/deleted.svg)
 
 Deleting for good needs a passkey.

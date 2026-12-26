@@ -198,7 +198,11 @@ func access(p authz.Principal) (can, cannot []string) {
 	default:
 		never = "Add, change or delete anything"
 	}
-	return can, []string{never, "Change settings, users or sign-in"}
+	settings := "Change settings, users or sign-in"
+	if p.Admin() {
+		settings = "Change other settings, users or sign-in"
+	}
+	return can, []string{never, settings}
 }
 
 func (s *Server) authorizeGet(w http.ResponseWriter, r *http.Request) {

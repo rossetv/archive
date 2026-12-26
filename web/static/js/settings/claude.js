@@ -58,7 +58,7 @@ export async function claude(c, ctx) {
     sgroup('Connect Claude', '', connectSteps(ctx, k)),
     sgroup('Who is connected', '', [
       connected,
-      srow('Claude can', h('span', { class: 't2' }, 'Search, read, upload, edit details, and move to Trash.'), 'Claude can never change settings or users, and never empties the Trash.'),
+      srow('Claude can', h('span', { class: 't2' }, 'Search, read, upload, edit details, move to Trash and restore, and change attributes and the names in them.'), 'Claude asks before changing an attribute itself. It can never change other settings or users, or empty the Trash.'),
     ]),
     sgroup('Recent changes by Claude', '', k.activity.length ? k.activity.map((a) => h('div', { class: 'rule' },
       h('span', { class: 'avatar small claude' }, icon('sparkle', 's')),

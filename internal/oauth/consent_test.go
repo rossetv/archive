@@ -232,6 +232,14 @@ func TestTheConsentPageSaysWhatClaudeCanDoForThisPerson(t *testing.T) {
 			if !strings.Contains(cannot, tc.cannot) || strings.Contains(cannot, tc.notCannot) {
 				t.Errorf("cannot = %s", cannot)
 			}
+			// Who may change attributes is not told that no setting can be changed.
+			settings := "Change settings, users or sign-in"
+			if slices.Contains(tc.can, lists) {
+				settings = "Change other settings, users or sign-in"
+			}
+			if !strings.Contains(cannot, settings) {
+				t.Errorf("cannot lacks %q: %s", settings, cannot)
+			}
 		})
 	}
 }

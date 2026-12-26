@@ -165,6 +165,17 @@ export async function attributes(c, ctx) {
       name.addEventListener('input', changed);
       rule.addEventListener('input', changed);
       kind.addEventListener('change', () => { sayKind(); advised.changed(); });
+      // A provider may take minutes to answer, and the attribute does not wait for it.
+      let skip;
+      const skipper = h('button', { type: 'button', class: 'btn ghost small', hidden: true, onclick: () => skip(true) }, 'Add without checking');
+      check.append(skipper);
+      // Resolves to whether to add it: the verdict allows it, or the person will not wait for one.
+      const checked = () => {
+        const skipped = new Promise((done) => { skip = done; });
+        const judged = advised.check();
+        skipper.hidden = false;
+        return Promise.race([judged, skipped]).finally(() => { skipper.hidden = true; });
+      };
 
       const wrong = (field, text) => {
         field.setAttribute('aria-invalid', 'true');
@@ -177,7 +188,7 @@ export async function attributes(c, ctx) {
         if (data.attributes.some((a) => a.name.toLowerCase() === wanted.toLowerCase())) throw wrong(name, 'There is already an attribute with this name.');
         if (!rule.value.trim()) throw wrong(rule, 'Say what it is, so that the AI knows what to fill in.');
         // Nothing is added while a verdict waits for a choice, or once the dialog was dismissed.
-        if (!await advised.check() || closed) return true;
+        if (!await checked() || closed) return true;
         const fillIn = older ? older.get() : false;
         const made = await api.post('/api/attributes', { name: wanted, kind: kind.value, rule: rule.value.trim(), fill: fillIn });
         noteSaved(attributeRule(made), [], [made.rule]);

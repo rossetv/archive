@@ -222,12 +222,18 @@ func draft(a attributes.Attribute) rulecheck.Draft {
 	return rulecheck.Draft{Key: a.Key, Name: a.Name, Kind: a.Kind, Rule: a.Rule}
 }
 
-// check asks the AI about the attribute's rule. The attribute is saved already,
-// so nothing that goes wrong here undoes it.
-func (s *Service) check(ctx context.Context, key string) {
-	if s.Client == nil {
+// checkWait is how long Claude is kept waiting for a verdict.
+const checkWait = time.Minute
+
+// check asks the AI about the attribute's rule for a change made through Claude,
+// who is given the verdict; a page asks for its own. The attribute is saved
+// already, so nothing that goes wrong here undoes it.
+func (s *Service) check(ctx context.Context, p authz.Principal, key string) {
+	if !p.ViaClaude || s.Client == nil {
 		return
 	}
+	ctx, cancel := context.WithTimeout(ctx, checkWait)
+	defer cancel()
 	err := func() error {
 		set, err := attributes.Load(ctx, s.DB.R)
 		if err != nil {

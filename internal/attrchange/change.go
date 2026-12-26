@@ -170,7 +170,7 @@ func (s *Service) Add(ctx context.Context, p authz.Principal, n New) (Attribute,
 		s.wake()
 	}
 	s.changed()
-	s.check(ctx, key)
+	s.check(ctx, p, key)
 	return s.Get(ctx, p, key)
 }
 
@@ -203,7 +203,7 @@ func (s *Service) Edit(ctx context.Context, p authz.Principal, key string, patch
 		s.changed()
 	}
 	if words {
-		s.check(ctx, key)
+		s.check(ctx, p, key)
 	}
 	return s.Get(ctx, p, key)
 }

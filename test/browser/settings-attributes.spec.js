@@ -166,3 +166,14 @@ test('a deleted ready-made one is put back from the menu, and unseen or missing 
   await expect(page.getByRole('button', { name: 'Fill in older ones' })).toBeVisible();
   expect(sent).toEqual({ builtin: 'due' });
 });
+
+test('an attribute can be added while the AI has not answered about its rule', async ({ page }) => {
+  // Held for good.
+  await page.route('**/api/attributes/check', () => {});
+  await open(page);
+  await typed(page, 'Voyage', 'The voyage.');
+  await add(page);
+  await make(page).getByRole('button', { name: 'Add without checking' }).click();
+  await expect(page).toHaveURL(/#\/settings\/attributes\/a\d+$/);
+  expect((await named(page, 'Voyage')).rule).toBe('The voyage.');
+});

@@ -177,3 +177,57 @@ test('an attribute can be added while the AI has not answered about its rule', a
   await expect(page).toHaveURL(/#\/settings\/attributes\/a\d+$/);
   expect((await named(page, 'Voyage')).rule).toBe('The voyage.');
 });
+
+test.describe('somebody who does not see every collection', () => {
+  const HIDDEN = /collections you can’t see/;
+
+  // They see `waiting` of the documents a fill would read, and as many filed ones.
+  async function limited(page, waiting) {
+    await page.route('**/api/me', async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...(await res.json()), all_collections: false } });
+    });
+    await page.route('**/api/attributes', async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...(await res.json()), filed: waiting } });
+    });
+    await page.route('**/api/attributes/*/fill', (route) => route.fulfill({ json: { documents: waiting } }));
+  }
+
+  for (const [waiting, said] of [[0, 'no document'], [12, '12 documents']]) {
+    test(`is asked about a fill, and told of the unseen ones, when they see ${waiting} waiting`, async ({ page }) => {
+      const asked = fills(page);
+      await limited(page, waiting);
+      const team = await named(page, 'Team');
+      await page.goto(`${PATH}/${team.key}`);
+      await page.getByRole('button', { name: 'Actions for Team', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Fill in older documents' }).click();
+      const sure = page.getByRole('dialog', { name: 'Fill in Team on older documents?' });
+      await expect(sure).toContainText(said);
+      await expect(sure).toContainText(HIDDEN);
+      await noSidewaysScroll(page);
+      expect(asked).toEqual([]);
+      await sure.getByRole('button', { name: 'Fill in' }).click();
+      await expect(page.getByText(/^Filling in Team on .*collections you can’t see/).first()).toBeVisible();
+      expect(asked).toHaveLength(1);
+    });
+  }
+
+  test.describe('adding an attribute', () => {
+    test.use({ ownStandin: true });
+
+    test('can fill it in though they see nothing filed, and is told of the unseen ones', async ({ page }) => {
+      await limited(page, 0);
+      await page.route('**/api/attributes/check', () => {});
+      await open(page);
+      await typed(page, 'Voyage', 'The voyage.');
+      await make(page).getByRole('checkbox', { name: HIDDEN }).click();
+      const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/attributes'));
+      await add(page);
+      await make(page).getByRole('button', { name: 'Add without checking' }).click();
+      expect((await sent).postDataJSON()).toMatchObject({ name: 'Voyage', fill: true });
+      await expect(page.getByText(/^Filling in Voyage on .*collections you can’t see/).first()).toBeVisible();
+    });
+  });
+});

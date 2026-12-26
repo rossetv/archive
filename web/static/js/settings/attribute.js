@@ -92,7 +92,7 @@ export async function attribute(c, ctx, key) {
     paintHead();
     await ctx.refreshMe().catch(() => {});
     if (!on) ctx.toast(`${a.name} is off. Its values are kept, and come back when you turn it on.`, { kind: 'ok' });
-    else if (!all.filed) ctx.toast(`${a.name} is on for new documents`, { kind: 'ok' });
+    else if (full && !all.filed) ctx.toast(`${a.name} is on for new documents`, { kind: 'ok' });
     else ctx.toast(`${a.name} is on for new documents`, { sticky: true, dismiss: () => {}, action: { label: 'Fill in older ones', fn: fill } });
   };
 
@@ -132,7 +132,8 @@ export async function attribute(c, ctx, key) {
 
   const menu = (anchor) => ctx.menu(anchor, [
     { label: 'Rename', icon: 'edit', fn: rename },
-    ...(all.filed ? [{ label: 'Fill in older documents', icon: 'sparkle', fn: fill }] : []),
+    // Somebody who sees only some collections may see nothing filed while others hold documents.
+    ...(all.filed || !full ? [{ label: 'Fill in older documents', icon: 'sparkle', fn: fill }] : []),
     ...(full && targets().length ? [{ label: 'Merge into…', icon: 'link', fn: () => mergeDialog(ctx, a, targets(), cols, gone, senderWord(all.attributes)) }] : []),
     { label: a.on ? 'Turn off' : 'Turn on', icon: a.on ? 'close' : 'check', fn: () => turn(!a.on) },
     ...(full ? [{ sep: true }, { label: 'Delete', icon: 'trash', danger: true, fn: remove }] : []),

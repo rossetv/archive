@@ -11,9 +11,16 @@ import { draftAdvice, noteSaved, attributeRule } from './advice.js';
 const count = (n) => n.toLocaleString('en-GB');
 const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
 const pageOf = (key) => `#/settings/attributes/${key}`;
+// A fill reads every collection. Somebody who sees only some is told so, never how many documents are in the others.
+const UNSEEN = 'any in collections you can’t see';
 
-// Asks before a fill, which the household's AI key pays for, with the number of documents the server would
-// read. ask(desc, run) puts the question, and run() starts the fill.
+const filling = (ctx, name, n) => {
+  if (ctx.me().all_collections) return `Filling in ${name} on ${docs(n)}`;
+  return n ? `Filling in ${name} on ${docs(n)} you can see, and ${UNSEEN}` : `Filling in ${name} on ${UNSEEN}`;
+};
+
+// Asks before a fill, which the household's AI key pays for, with the number of documents it would read that
+// this person sees. ask(desc, run) puts the question, and run() starts the fill.
 export async function offerFill(ctx, { key, name }, ask) {
   const path = `/api/attributes/${key}/fill`;
   let waiting;
@@ -23,15 +30,20 @@ export async function offerFill(ctx, { key, name }, ask) {
     ctx.toast(e.message, { kind: 'bad' });
     return;
   }
+  const full = ctx.me().all_collections;
   const none = `No document is waiting for ${name}.`;
-  if (!waiting) {
+  if (full && !waiting) {
     ctx.toast(none, { kind: 'ok' });
     return;
   }
-  const which = waiting === 1 ? 'the 1 document without it that is' : `the ${count(waiting)} documents without it that are`;
-  ask(`The AI goes through ${which} already filed, in the background and with your AI key. Nothing else on them changes.`, async () => {
+  const paid = 'in the background and with your AI key. Nothing else on them changes.';
+  let desc;
+  if (full) desc = `The AI goes through ${waiting === 1 ? 'the 1 document without it that is' : `the ${count(waiting)} documents without it that are`} already filed, ${paid}`;
+  else if (waiting) desc = `The AI goes through the ${docs(waiting)} you can see without it, and ${UNSEEN}, ${paid}`;
+  else desc = `You can see no document without it. The AI goes through ${UNSEEN}, ${paid}`;
+  ask(desc, async () => {
     const { documents } = await api.post(path);
-    ctx.toast(documents ? `Filling in ${name} on ${docs(documents)}` : none, { kind: 'ok' });
+    ctx.toast(full && !documents ? none : filling(ctx, name, documents), { kind: 'ok' });
   });
 }
 
@@ -68,7 +80,7 @@ export async function attributes(c, ctx) {
   const switchedOn = (a) => {
     const text = `${a.name} is on for new documents`;
     forget(a.key);
-    if (!data.filed) ctx.toast(text, { kind: 'ok' });
+    if (ctx.me().all_collections && !data.filed) ctx.toast(text, { kind: 'ok' });
     else offers.set(a.key, ctx.toast(text, { kind: 'ok', sticky: true, dismiss: () => {}, action: { label: 'Fill in older ones', fn: () => fill(a) } }));
   };
 
@@ -155,7 +167,10 @@ export async function attributes(c, ctx) {
       sayKind();
       const rule = h('textarea', { class: 'field', rows: '3' });
       const check = h('div', { class: 'make-check' });
-      const older = filed > 0 && checkbox(`Also fill it in on the ${filed === 1 ? 'document' : `${count(filed)} documents`} already filed`, 'In the background, with your AI key.', false);
+      const those = filed === 1 ? 'document' : `${count(filed)} documents`;
+      let offered = `Also fill it in on the ${those} already filed`;
+      if (!ctx.me().all_collections) offered = filed ? `${offered} that you can see, and ${UNSEEN}` : `Also fill it in on ${UNSEEN}`;
+      const older = (filed > 0 || !ctx.me().all_collections) && checkbox(offered, 'In the background, with your AI key.', false);
       const words = () => ({ name: name.value, kind: kind.value, rule: rule.value });
       const advised = draftAdvice(check, words, (rewrite) => { rule.value = rewrite; });
       const changed = (e) => {
@@ -198,7 +213,7 @@ export async function attributes(c, ctx) {
           return false;
         }
         close();
-        ctx.toast(fillIn ? `Filling in ${made.name} on ${docs(filed)}` : `${made.name} added`, { kind: 'ok' });
+        ctx.toast(fillIn ? filling(ctx, made.name, filed) : `${made.name} added`, { kind: 'ok' });
         ctx.navigate(pageOf(made.key));
         return true;
       }, { creates: () => name.value.trim() });

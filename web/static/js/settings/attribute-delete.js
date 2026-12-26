@@ -22,8 +22,8 @@ export const senderWord = (attributes) => {
 export const unnamed = (sender) => `Accounts named after their ${sender} will show only their ID.`;
 
 // What the documents lose with an attribute, from the server's impact. word(one) names what goes from each
-// document and noun one value of its list.
-export function lossLines(ctx, i, { word, noun, sender = 'sender' }) {
+// document and noun one value of its list. holds is the name of one that is no thing a document has, such as Expires.
+export function lossLines(ctx, i, { word, holds, noun, sender = 'sender' }) {
   const sees = seesTrash(ctx);
   // Those in Trash lose it too.
   const affected = () => {
@@ -35,8 +35,9 @@ export function lossLines(ctx, i, { word, noun, sender = 'sender' }) {
   const shown = i.samples.slice(0, 3);
   const some = total > 0 || !sees;
   const one = sees ? total === 1 : !i.documents;
+  const lost = () => (holds ? `what ${holds} holds` : `${one ? 'its' : 'their'} ${word(one)}`);
   return [
-    h('p', null, some ? `${affected()} will lose ${one ? 'its' : 'their'} ${word(one)}.` : 'No document has it filled in.'),
+    h('p', null, some ? `${affected()} will lose ${lost()}.` : 'No document has it filled in.'),
     shown.length > 0 && h('ul', { class: 'samples' }, shown.map((t) => h('li', null, t))),
     shown.length > 0 && total > shown.length && h('p', { class: 'fn t3' }, `and ${count(total - shown.length)} more`),
     i.values > 0 && h('p', null, i.values === 1 ? `Its 1 ${noun} goes too, with its other names.` : `Its ${count(i.values)} ${noun}s go too, with their other names.`),
@@ -83,7 +84,8 @@ export function deleteAttribute(ctx, attribute, after) {
     api.get(`${path}/impact`).then((i) => {
       const total = i.documents + (i.in_trash || 0);
       const noun = attribute.kind === 'id' ? 'account' : attribute.builtin === 'sender' && name === DEFAULTS.sender ? 'sender' : 'name';
-      impact.replaceChildren(...lossLines(ctx, i, { word: () => word, noun, sender: senderWord([attribute]) }));
+      const holds = ['date', 'amount', 'text'].includes(attribute.kind) && name;
+      impact.replaceChildren(...lossLines(ctx, i, { word: () => word, holds, noun, sender: senderWord([attribute]) }));
       if (attribute.on !== false && total > 0) hint.append(' To stop filling it in and keep what is there, ', off, '.');
       btn.disabled = false;
     }).catch((e) => {

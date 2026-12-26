@@ -111,6 +111,13 @@ test.describe('changing', () => {
     expect((await all(page)).map((a) => a.key)).not.toContain(key);
   });
 
+  test('the warning for a date says that what it holds is lost', async ({ page }) => {
+    await page.route('**/impact', (route) => route.fulfill({ json: { documents: 1, samples: [], values: 0 } }));
+    await open(page, 'Expires');
+    await fromMenu(page, 'Expires', 'Delete');
+    await expect(page.getByRole('dialog')).toContainText('1 document will lose what Expires holds.');
+  });
+
   // Leaves the household one attribute of IDs, its own, with an account named after its sender.
   async function ownAccountsOnly(page, standin) {
     const headers = { 'X-Archive': '1', Origin: standin.url };

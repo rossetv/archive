@@ -256,6 +256,19 @@ test.describe('changing', () => {
     await expect(said(page, /^Filling in Squad on \d+ documents?$/)).toBeVisible();
   });
 
+  test('an attribute that is off offers no fill, in its menu or in an offer left standing', async ({ page }) => {
+    await open(page, 'Team');
+    await fromMenu(page, 'Team', 'Turn off');
+    await fromMenu(page, 'Team', 'Turn on');
+    const offer = page.getByRole('button', { name: 'Fill in older ones' });
+    await expect(offer).toBeVisible();
+    await fromMenu(page, 'Team', 'Turn off');
+    await expect(offer).toHaveCount(0);
+    await page.getByRole('button', { name: 'Actions for Team', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Fill in older documents' })).toHaveCount(0);
+  });
+
   test('an account takes and loses IDs, keeps its last and goes back to its sender’s name', async ({ page, expectError }) => {
     const key = await open(page, 'Account');
     const first = account(page, 'INS 778 201');

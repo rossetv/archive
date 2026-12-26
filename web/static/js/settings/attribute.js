@@ -82,6 +82,9 @@ export async function attribute(c, ctx, key) {
     return { body: [note], foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn] };
   }));
 
+  // The offer to fill in, which goes once the attribute is turned off.
+  let offer;
+
   const turn = async (on) => {
     try {
       await api.patch(`/api/attributes/${key}`, { on });
@@ -91,10 +94,11 @@ export async function attribute(c, ctx, key) {
     }
     a.on = on;
     paintHead();
+    offer?.close();
     await ctx.refreshMe().catch(() => {});
     if (!on) ctx.toast(`${a.name} is off. Its values are kept, and come back when you turn it on.`, { kind: 'ok' });
     else if (full && !all.filed) ctx.toast(`${a.name} is on for new documents`, { kind: 'ok' });
-    else ctx.toast(`${a.name} is on for new documents`, { sticky: true, dismiss: () => {}, action: { label: 'Fill in older ones', fn: fill } });
+    else offer = ctx.toast(`${a.name} is on for new documents`, { sticky: true, dismiss: () => {}, action: { label: 'Fill in older ones', fn: fill } });
   };
 
   const rename = () => dialog(ctx, { title: `Rename “${a.name}”` }, (close) => {
@@ -128,13 +132,14 @@ export async function attribute(c, ctx, key) {
   const remove = () => deleteAttribute(ctx, { key, builtin: a.builtin, name: a.name, kind: a.kind, on: a.on }, (what) => {
     if (what === 'deleted') { gone(); return; }
     a.on = false;
+    offer?.close();
     paintHead();
   });
 
   const menu = (anchor) => ctx.menu(anchor, [
     { label: 'Rename', icon: 'edit', fn: rename },
     // Somebody who sees only some collections may see nothing filed while others hold documents.
-    ...(all.filed || !full ? [{ label: 'Fill in older documents', icon: 'sparkle', fn: fill }] : []),
+    ...(a.on && (all.filed || !full) ?[{ label: 'Fill in older documents', icon: 'sparkle', fn: fill }] : []),
     ...(full && targets().length ? [{ label: 'Merge into…', icon: 'link', fn: () => mergeDialog(ctx, a, targets(), cols, gone, senderWord(all.attributes)) }] : []),
     { label: a.on ? 'Turn off' : 'Turn on', icon: a.on ? 'close' : 'check', fn: () => turn(!a.on) },
     ...(full ? [{ sep: true }, { label: 'Delete', icon: 'trash', danger: true, fn: remove }] : []),

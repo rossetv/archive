@@ -54,22 +54,21 @@ function row(r) {
 
 function undo(r) {
   const { ctx } = A.st;
-  return act(ctx.api.post(r.undo).then((out) => undone(r, out), (e) => {
+  return act(ctx.api.post(r.undo).then((out) => undone(ctx, r, out), (e) => {
     // It deletes something documents carry: nothing is sent again until that has been shown.
     if (!e.impact) throw e;
     if (A.st) ask(r, e.impact);
   }));
 }
 
-async function undone(r, out) {
-  const mine = A.st;
-  if (!mine) return;
-  if (out?.out_of_reach) mine.reach.add(r.id);
-  mine.ctx.toast(said(r, out), { kind: 'ok' });
+// Said and read again even where the person has left Activity, whose own state is then gone.
+async function undone(ctx, r, out) {
+  if (out?.out_of_reach) A.st?.reach.add(r.id);
+  ctx.toast(said(r, out), { kind: 'ok' });
   // Names, filters and menus come from the attributes, which may have changed; a failure here says nothing of the undo.
-  await mine.ctx.refreshMe().catch(() => {});
+  await ctx.refreshMe().catch(() => {});
   // That redraws the frame, so its count has to be said again.
-  mine.waiting = null;
+  if (A.st) A.st.waiting = null;
 }
 
 function ask(r, impact) {
@@ -80,7 +79,7 @@ function ask(r, impact) {
     const { note, btn } = submitter('Delete', async () => {
       const out = await ctx.api.post(r.undo, { confirm: true });
       close();
-      await undone(r, out);
+      await undone(ctx, r, out);
       await load();
       return true;
     }, { danger: true });

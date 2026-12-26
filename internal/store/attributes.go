@@ -401,6 +401,119 @@ var forms = map[attributes.Kind][]string{
 	attributes.Amount:  {"amount", "clear"},
 }
 
+// CheckChange refuses a change that no document could take, before any is read.
+func CheckChange(a attributes.Attribute, c api.AttributeChange) error {
+	if !slices.Contains(forms[a.Kind], form(c)) {
+		return invalid("bad change of %s", a.Name)
+	}
+	var err error
+	switch {
+	case c.Text != nil:
+		_, err = textValue(a, *c.Text)
+	case c.Date != nil:
+		_, err = dateValue(*c.Date)
+	case c.Amount != nil && strings.TrimSpace(c.Amount.Figure) != "":
+		_, _, err = readAmount(c.Amount.Figure, c.Amount.Currency)
+	}
+	for _, raw := range idsOfChange(c) {
+		if _, _, bad := cleanID(raw); bad != nil {
+			err = bad
+		}
+	}
+	return err
+}
+
+// clears reports whether c leaves a document with nothing for the attribute.
+func clears(c api.AttributeChange) bool {
+	blank := func(s *string) bool { return s != nil && strings.TrimSpace(*s) == "" }
+	return c.Clear || blank(c.Text) || blank(c.Date) || blank(c.ID) || c.Amount != nil && strings.TrimSpace(c.Amount.Figure) == ""
+}
+
+// idsOfChange is the account IDs c gives.
+func idsOfChange(c api.AttributeChange) []string {
+	if c.ID != nil && strings.TrimSpace(*c.ID) != "" {
+		return []string{*c.ID}
+	}
+	return c.IDs
+}
+
+// cleanID is the ID as it is kept and as it is matched.
+func cleanID(raw string) (id, norm string, err error) {
+	id, cut := cleantext.Cut(raw, maxNameRunes)
+	if norm = idmatch.Norm(id); cut || norm == "" {
+		return "", "", invalid("bad ID")
+	}
+	return id, norm, nil
+}
+
+// textValue is what a text attribute keeps of s, nil for nothing.
+func textValue(a attributes.Attribute, s string) (any, error) {
+	s = strings.TrimSpace(s)
+	switch {
+	case utf8.RuneCountInString(s) > maxNoteRunes:
+		return nil, invalid("bad %s", a.Name)
+	case s == "":
+		return nil, nil
+	}
+	return s, nil
+}
+
+// dateValue is textValue of a date attribute.
+func dateValue(s string) (any, error) {
+	if s = strings.TrimSpace(s); s == "" {
+		return nil, nil
+	}
+	if _, err := time.Parse(time.DateOnly, s); err != nil || s < firstDate || s > lastDate {
+		return nil, invalid("bad date: use a day from 1900 to 2199")
+	}
+	return s, nil
+}
+
+func readAmount(figure, currency string) (int64, string, error) {
+	thousandths, code, err := money.Parse(figure, currency)
+	if err != nil {
+		return 0, "", invalid("Archive cannot read that amount")
+	}
+	return thousandths, code, nil
+}
+
+// usedCurrency is the currency most used on the documents' amounts of a, else on
+// any amount when none of them has one, "" where no amount has one.
+func (e *editor) usedCurrency(a attributes.Attribute, docs ...int64) (code string, err error) {
+	list, err := json.Marshal(docs)
+	if err != nil {
+		return "", err
+	}
+	err = e.tx.QueryRowContext(e.ctx, `SELECT currency FROM document_details WHERE currency <> ''
+		GROUP BY currency ORDER BY MAX(attribute_id = ? AND document_id IN (SELECT value FROM json_each(?))) DESC,
+		COUNT(*) DESC, currency LIMIT 1`, a.ID, string(list)).Scan(&code)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return code, err
+}
+
+// sharedCurrency is the currency one amount has on all of docs: the one those
+// that have an amount agree on, else the one most used on amounts. A document
+// the caller may not see has no say.
+func (e *editor) sharedCurrency(a attributes.Attribute, docs []int64) (string, error) {
+	list, err := json.Marshal(docs)
+	if err != nil {
+		return "", err
+	}
+	vis, args := authz.Visible(e.p, "d", authz.Live)
+	var code string
+	var n int
+	err = e.tx.QueryRowContext(e.ctx, //nolint:gosec // vis is built by authz.Visible and binds its values
+		`SELECT COUNT(DISTINCT x.currency), COALESCE(MIN(x.currency), '') FROM document_details x JOIN documents d ON d.id = x.document_id
+		WHERE x.attribute_id = ? AND x.currency <> '' AND d.id IN (SELECT value FROM json_each(?)) AND `+vis,
+		append([]any{a.ID, string(list)}, args...)...).Scan(&n, &code)
+	if err != nil || n == 1 {
+		return code, err
+	}
+	return e.usedCurrency(a)
+}
+
 // change writes one added attribute of a document and reports whether that
 // altered anything, and whether the document now holds something for it. With
 // answered, leaving it as it was still marks it: the person said so.
@@ -496,10 +609,7 @@ func (e *editor) changeSeveral(d *docState, a attributes.Attribute, c api.Attrib
 // changeAccount puts the document on the account that has the ID or IDs, making
 // one when none has, and returns the IDs it added to it.
 func (e *editor) changeAccount(d *docState, a attributes.Attribute, c api.AttributeChange) ([]string, error) {
-	ids := c.IDs
-	if c.ID != nil && strings.TrimSpace(*c.ID) != "" {
-		ids = []string{*c.ID}
-	}
+	ids := idsOfChange(c)
 	if len(ids) == 0 {
 		return nil, e.setOne(d.id, a, 0, "")
 	}
@@ -538,10 +648,9 @@ func (e *editor) join(a attributes.Attribute, ids []string) (int64, []string, er
 	var value int64
 	seen := map[string]bool{}
 	for _, raw := range ids {
-		id, cut := cleantext.Cut(raw, maxNameRunes)
-		norm := idmatch.Norm(id)
-		if cut || norm == "" {
-			return 0, nil, invalid("bad ID")
+		id, norm, err := cleanID(raw)
+		if err != nil {
+			return 0, nil, err
 		}
 		if seen[norm] {
 			continue
@@ -643,12 +752,9 @@ func (e *editor) printedOn(a attributes.Attribute, value int64) ([]string, error
 func (e *editor) changeText(d *docState, a attributes.Attribute, c api.AttributeChange) error {
 	var v any
 	if c.Text != nil {
-		s := strings.TrimSpace(*c.Text)
-		if utf8.RuneCountInString(s) > maxNoteRunes {
-			return invalid("bad %s", a.Name)
-		}
-		if s != "" {
-			v = s
+		var err error
+		if v, err = textValue(a, *c.Text); err != nil {
+			return err
 		}
 	}
 	return e.setDetail(d.id, a, v)
@@ -657,11 +763,9 @@ func (e *editor) changeText(d *docState, a attributes.Attribute, c api.Attribute
 func (e *editor) changeDate(d *docState, a attributes.Attribute, c api.AttributeChange) error {
 	var v any
 	if c.Date != nil {
-		if s := strings.TrimSpace(*c.Date); s != "" {
-			if _, err := time.Parse(time.DateOnly, s); err != nil || s < firstDate || s > lastDate {
-				return invalid("bad date: use a day from 1900 to 2199")
-			}
-			v = s
+		var err error
+		if v, err = dateValue(*c.Date); err != nil {
+			return err
 		}
 	}
 	return e.setDetail(d.id, a, v)
@@ -671,21 +775,19 @@ func (e *editor) changeAmount(d *docState, a attributes.Attribute, c api.Attribu
 	if c.Amount == nil || strings.TrimSpace(c.Amount.Figure) == "" {
 		return e.setDetail(d.id, a, nil)
 	}
-	thousandths, code, err := money.Parse(c.Amount.Figure, c.Amount.Currency)
+	thousandths, code, err := readAmount(c.Amount.Figure, c.Amount.Currency)
 	if err != nil {
-		return invalid("Archive cannot read that amount")
+		return err
 	}
 	if code == "" {
 		// The currency the document had, else the one most used on amounts.
-		err = e.tx.QueryRowContext(e.ctx, `SELECT currency FROM document_details WHERE currency <> ''
-			GROUP BY currency ORDER BY MAX(document_id = ? AND attribute_id = ?) DESC, COUNT(*) DESC, currency LIMIT 1`, d.id, a.ID).Scan(&code)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if code, err = e.usedCurrency(a, d.id); err != nil {
 			return err
 		}
 		// Three digits after the mark are decimals in some currencies.
 		if code != "" {
-			if thousandths, _, err = money.Parse(c.Amount.Figure, code); err != nil {
-				return invalid("Archive cannot read that amount")
+			if thousandths, _, err = readAmount(c.Amount.Figure, code); err != nil {
+				return err
 			}
 		}
 	}

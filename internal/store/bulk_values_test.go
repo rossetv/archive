@@ -1,0 +1,161 @@
+package store
+
+import (
+	"context"
+	"testing"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
+)
+
+func bulkSet(t *testing.T, s *Store, p authz.Principal, key string, c api.AttributeChange, ids ...int64) api.BulkResponse {
+	t.Helper()
+	out, err := s.Bulk(context.Background(), p, api.BulkRequest{IDs: ids, Op: "set_value", Attribute: key, Change: &c}, 0)
+	if err != nil {
+		t.Fatalf("set %s: %v", key, err)
+	}
+	return out
+}
+
+func unbulk(t *testing.T, s *Store, out api.BulkResponse) {
+	t.Helper()
+	if _, err := s.UndoBatch(context.Background(), boss, out.Batch); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func text(v string) *string { return &v }
+
+func money12(figure string) api.AttributeChange {
+	return api.AttributeChange{Amount: &api.AmountValue{Figure: figure}}
+}
+
+func TestSeveralDocumentsTakeADateAnAmountOrTextAndGiveThemBack(t *testing.T) {
+	s := attrStore(t)
+	for key, c := range map[string]struct {
+		change api.AttributeChange
+		want   string
+	}{
+		"due":    {api.AttributeChange{Date: text("2027-01-31")}, "2027-01-31"},
+		"amount": {money12("£12.50"), `{"amount":12500,"currency":"GBP"}`},
+		"number": {api.AttributeChange{Text: text("INV-7")}, "INV-7"},
+	} {
+		out := bulkSet(t, s, boss, key, c.change, 1, 2)
+		if out.Count != 2 {
+			t.Errorf("%s: count %d", key, out.Count)
+		}
+		for _, doc := range []int64{1, 2} {
+			holds(t, s, doc, key, c.want)
+			if _, byHand := value(t, s, doc, key); !byHand {
+				t.Errorf("%s of %d is not marked as set by hand", key, doc)
+			}
+		}
+		cleared := bulkSet(t, s, boss, key, api.AttributeChange{Clear: true}, 1, 2)
+		holds(t, s, 2, key, "")
+		unbulk(t, s, cleared)
+		holds(t, s, 2, key, c.want)
+		unbulk(t, s, out)
+		holds(t, s, 1, key, "")
+		holds(t, s, 2, key, "")
+	}
+}
+
+func TestANewIDForSeveralDocumentsIsOneAccountAndUndoPutsEachBack(t *testing.T) {
+	s := attrStore(t)
+	// 1 and 2 are from one sender, 6 from another, 3 from none; 2 and 6 hold accounts already.
+	all := boss
+	all.Collections = []int64{1, 2}
+	do(t, s, 2, typedID("1111 2222"))
+	if _, err := s.Edit(context.Background(), all, 6, typedID("3333 4444")); err != nil {
+		t.Fatal(err)
+	}
+	accounts := func() int { return one[int](t, s, "SELECT COUNT(*) FROM attribute_values") }
+	before := accounts()
+	out := bulkSet(t, s, all, "account", api.AttributeChange{ID: text("AE-9000")}, 1, 2, 3, 6)
+	if out.Count != 4 || accounts() != before+1 {
+		t.Fatalf("count %d, accounts %d from %d", out.Count, accounts(), before)
+	}
+	if n := one[int](t, s, "SELECT COUNT(DISTINCT value_id) FROM document_values WHERE document_id IN (1, 2, 3, 6)"); n != 1 {
+		t.Errorf("%d accounts among the documents", n)
+	}
+	if _, err := s.UndoBatch(context.Background(), all, out.Batch); err != nil {
+		t.Fatal(err)
+	}
+	holds(t, s, 1, "account", "")
+	holds(t, s, 3, "account", "")
+	holds(t, s, 2, "account", "1111 2222")
+	holds(t, s, 6, "account", "3333 4444")
+	// The IDs stay with their accounts, the new one with its own.
+	if n := one[int](t, s, "SELECT COUNT(*) FROM attribute_ids"); n != 3 {
+		t.Errorf("%d IDs after the undo", n)
+	}
+}
+
+func TestOneAmountGoesToAllTheDocumentsInOneCurrency(t *testing.T) {
+	s := attrStore(t)
+	for doc, figure := range map[int64]string{1: "€1", 3: "£1", 4: "£2"} {
+		do(t, s, doc, set("amount", money12(figure)))
+	}
+	all := func(want string, docs ...int64) {
+		t.Helper()
+		for _, doc := range docs {
+			holds(t, s, doc, "amount", want)
+		}
+	}
+	// What the one that has a currency keeps, the others get too.
+	out := bulkSet(t, s, boss, "amount", money12("5"), 1, 2)
+	all(`{"amount":5000,"currency":"EUR"}`, 1, 2)
+	unbulk(t, s, out)
+	// Where they differ, the one most used.
+	bulkSet(t, s, boss, "amount", money12("6"), 1, 2, 3)
+	all(`{"amount":6000,"currency":"GBP"}`, 1, 2, 3)
+}
+
+func TestABadValueOfManyDocumentsChangesNone(t *testing.T) {
+	s := attrStore(t)
+	for key, c := range map[string]api.AttributeChange{
+		"due":     {Date: text("31/01/2027")},
+		"amount":  money12("lots"),
+		"account": {ID: text("- -")},
+		"number":  {Date: text("2027-01-31")},
+	} {
+		// Refused too where no document is one to change.
+		for _, ids := range [][]int64{{1, 2}, {999}} {
+			_, err := s.Bulk(context.Background(), boss, api.BulkRequest{IDs: ids, Op: "set_value", Attribute: key, Change: &c}, 0)
+			if err == nil {
+				t.Errorf("%s %+v on %v was taken", key, c, ids)
+			}
+		}
+	}
+	for what, r := range map[string]api.BulkRequest{
+		"a value for a date":      {Op: "set_value", Attribute: "due", Value: &api.SetRef{Name: "2027-01-31"}},
+		"a change for a name":     {Op: "set_value", Attribute: "about", Value: &api.SetRef{Name: "Car"}, Change: &api.AttributeChange{Clear: true}},
+		"a change for another op": {Op: "add_tag", Value: &api.SetRef{Name: "x"}, Change: &api.AttributeChange{Clear: true}},
+		"a note":                  {Op: "set_value", Attribute: "note", Change: &api.AttributeChange{Text: text("x")}},
+	} {
+		r.IDs = []int64{1}
+		if _, err := s.Bulk(context.Background(), boss, r, 0); err == nil {
+			t.Errorf("%s was taken", what)
+		}
+	}
+	if n := one[int](t, s, "SELECT (SELECT COUNT(*) FROM document_details) + (SELECT COUNT(*) FROM document_values) + (SELECT COUNT(*) FROM attribute_values)"); n != 0 {
+		t.Errorf("%d rows written", n)
+	}
+}
+
+func TestADocumentTheAttributeDoesNotCoverIsSkippedAndSaidSo(t *testing.T) {
+	s := attrStore(t)
+	all := boss
+	all.Collections = []int64{1, 2}
+	bulkSet(t, s, all, "due", api.AttributeChange{Date: text("2027-01-31")}, 6)
+	exec(t, s, "UPDATE attributes SET everywhere = 0 WHERE key = 'due'")
+	exec(t, s, "INSERT INTO attribute_collections (attribute_id, collection_id) SELECT id, 1 FROM attributes WHERE key = 'due'")
+	exec(t, s, "UPDATE documents SET collection_id = 2 WHERE id = 3")
+	out := bulkSet(t, s, all, "due", api.AttributeChange{Date: text("2028-01-31")}, 1, 3, 6)
+	// 6 holds a date already, which the page lets a person change.
+	if out.Count != 2 || len(out.Skipped) != 1 || out.Skipped[0].ID != 3 || out.Skipped[0].Why == "" {
+		t.Errorf("count %d, skipped %+v", out.Count, out.Skipped)
+	}
+	holds(t, s, 3, "due", "")
+	holds(t, s, 6, "due", "2028-01-31")
+}

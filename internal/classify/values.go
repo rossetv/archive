@@ -311,12 +311,36 @@ func (r *Result) Settle(applies func(key string) bool) bool {
 				continue
 			}
 		}
+		why := r.naming(a, d)
+		if r.Reason == d.Why {
+			r.Reason = why
+		}
+		d.Why, d.Names = why, nil
 		kept = append(kept, d)
 	}
 	r.Doubts = kept
 	r.NeedsLook = len(kept) > 0 || r.unsure
 	return r.NeedsLook
 }
+
+// naming is why d is asked, saying which names it is about where that is only
+// some of those a holds.
+func (r *Result) naming(a attributes.Attribute, d Doubt) string {
+	held := r.Values[a.Key].Names
+	switch a.Builtin {
+	case "person":
+		held = r.People
+	case "tag":
+		held = r.Tags
+	}
+	if len(d.Names) == 0 || len(d.Names) >= len(held) {
+		return d.Why
+	}
+	return sentence("Not sure about " + strings.Join(d.Names, ", ") + ". " + d.Why)
+}
+
+// sameName reports whether two names of one attribute are the same one.
+func sameName(a, b string) bool { return db.SameName(db.Straight(a), db.Straight(b)) }
 
 // leaveEmpty takes away what d doubts of a. Of several names that is only
 // those d gives: the rest the model was sure of.
@@ -326,7 +350,10 @@ func (r *Result) leaveEmpty(a attributes.Attribute, d Doubt) {
 		return
 	}
 	doubted := func(name string) bool {
-		same := func(s string) bool { return db.SameName(db.Straight(s), db.Straight(name)) }
+		same := func(s string) bool { return sameName(s, name) }
+		if len(d.Names) > 0 {
+			return slices.ContainsFunc(d.Names, same)
+		}
 		return same(d.Value) || slices.ContainsFunc(d.Others, func(o Alternative) bool { return same(o.Value) })
 	}
 	var left []string
@@ -411,6 +438,9 @@ func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) []Doubt {
 		}
 		if isAttribute && in.Attributes != nil {
 			v, ok := r.value(x, g)
+			if x.Kind == attributes.Several {
+				clipped.Names = r.doubtedNames(a.Doubts, x, v.Names)
+			}
 			if ok {
 				clipped.Value = v.word()
 			} else if unprintedIsSilent(x) && len(clipped.Others) == 0 {
@@ -418,6 +448,19 @@ func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) []Doubt {
 			}
 		}
 		out = append(out, clipped)
+	}
+	return out
+}
+
+// doubtedNames are those of the names held for x that any of its doubts gives.
+func (r reading) doubtedNames(doubts []Doubt, x attributes.Attribute, held []string) (out []string) {
+	for _, name := range held {
+		if slices.ContainsFunc(doubts, func(d Doubt) bool {
+			return strings.EqualFold(d.Field, x.Key) &&
+				slices.ContainsFunc(d.Names, func(n string) bool { return sameName(newName(n, r.offered[x.Key]), name) })
+		}) {
+			out = append(out, name)
+		}
 	}
 	return out
 }

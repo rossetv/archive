@@ -111,7 +111,10 @@ type Input struct {
 // Doubt is a detail the model was not sure of, with what else it could be.
 type Doubt struct {
 	Field string `json:"field"` // "title", "date" or an attribute's key
-	Why   string `json:"why"`
+	// Names are those doubted of an attribute that holds several. Settle turns
+	// them into the why, so none are stored.
+	Names []string `json:"names,omitempty"`
+	Why   string   `json:"why"`
 	// Value is the likeliest answer, where the attribute may have been left
 	// without it.
 	Value string `json:"value,omitempty"`

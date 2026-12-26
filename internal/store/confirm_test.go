@@ -160,3 +160,30 @@ func TestLooksRightIsRefusedWhileTheProviderIsBeingRetried(t *testing.T) {
 		t.Errorf("refused, but now %s", got)
 	}
 }
+
+func TestUndoingAnAnswerTakesOffTheMarkItPutOnAValueLeftAsItWas(t *testing.T) {
+	none := set("account", api.AttributeChange{Clear: true})
+	answer := none
+	answer.Confirm = true
+	for name, tc := range map[string]struct {
+		before []api.PatchRequest
+		marked bool
+	}{
+		"the answer's own mark":         {},
+		"a mark from before the answer": {before: []api.PatchRequest{typedID("1234 5678"), none}, marked: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := attrStore(t)
+			for _, r := range tc.before {
+				do(t, s, 9, r)
+			}
+			inReview(t, s, 9, `[{"field":"account","why":"two","accounts":[{"ids":["AE-20417"]}]}]`)
+			do(t, s, 9, answer)
+			undo(t, s, one[int64](t, s, "SELECT MAX(id) FROM history WHERE field = 'confirmed'"))
+			if _, byHand := value(t, s, 9, "account"); byHand != tc.marked {
+				t.Errorf("marked = %v, want %v", byHand, tc.marked)
+			}
+		})
+	}
+}

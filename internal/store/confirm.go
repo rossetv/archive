@@ -14,12 +14,14 @@ import (
 const embedKind = "embed"
 
 // confirmation is what a confirmation's history entry keeps: why the document
-// was waiting.
+// was waiting, and the added attributes the answer marked as set by a person
+// without changing them.
 type confirmation struct {
-	Step    string `json:"step"`
-	Reason  string `json:"reason"`
-	Doubt   bool   `json:"doubt"`
-	Blocked int    `json:"blocked"` // ai_blocked
+	Step    string  `json:"step"`
+	Reason  string  `json:"reason"`
+	Doubt   bool    `json:"doubt"`
+	Blocked int     `json:"blocked"` // ai_blocked
+	Marked  []int64 `json:"marked,omitempty"`
 }
 
 // Confirm settles a document waiting for a person by accepting it as it is,
@@ -93,7 +95,7 @@ func (s *Store) confirm(e *editor, d *docState) error {
 			return err
 		}
 	}
-	was, err := json.Marshal(confirmation{Step: d.step, Reason: d.reason, Doubt: d.doubt, Blocked: blocked})
+	was, err := json.Marshal(confirmation{Step: d.step, Reason: d.reason, Doubt: d.doubt, Blocked: blocked, Marked: e.kept})
 	if err != nil {
 		return err
 	}

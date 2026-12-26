@@ -380,6 +380,11 @@ func (e *editor) unconfirm(d *docState, old string) error {
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET doubt = ? WHERE id = ?", was.Doubt, d.id); err != nil {
 		return err
 	}
+	for _, attribute := range was.Marked {
+		if err := e.hand(d.id, attribute, false); err != nil {
+			return err
+		}
+	}
 	return e.finish(d)
 }
 

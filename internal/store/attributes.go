@@ -435,10 +435,15 @@ func (e *editor) change(d *docState, a attributes.Attribute, c api.AttributeChan
 		return false, false, err
 	}
 	if before == after && len(joined) == 0 {
-		if answered {
-			err = e.hand(d.id, a.ID, true)
+		if !answered {
+			return false, after.Valid, nil
 		}
-		return false, after.Valid, err
+		was, err := e.marked(d.id, a.Key)
+		if err != nil || was {
+			return false, after.Valid, err
+		}
+		e.kept = append(e.kept, a.ID)
+		return false, after.Valid, e.hand(d.id, a.ID, true)
 	}
 	entry := after
 	if len(joined) > 0 {

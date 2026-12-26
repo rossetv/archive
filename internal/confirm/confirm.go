@@ -390,7 +390,7 @@ func (s *Service) entries(ctx context.Context, p authz.Principal, files []letter
 		}
 		if status == "needs_look" {
 			e.NeedsLook = true
-			if fault := letter.Fault(reason); fault != "" && f.Was == letter.Filed {
+			if fault := letter.Fault(reason); fault != "" {
 				e.What = fault
 			}
 		}

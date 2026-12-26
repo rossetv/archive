@@ -253,6 +253,29 @@ func TestWhatTheRecipientMayNotSeeIsNotShown(t *testing.T) {
 	}
 }
 
+func TestAFileSentAgainSaysWhetherItCouldBeRead(t *testing.T) {
+	e := newEnv(t, "tls")
+	e.doc(1, "", "needs_look", "Password protected", 1, 1)
+	e.doc(2, "Water bill", "ready", "", 1, 1)
+	e.row("m1", letter.File{Name: "locked.pdf", Document: 1, Was: letter.Already})
+	e.pass()
+	e.row("m2", letter.File{Name: "water.pdf", Document: 2, Was: letter.Already})
+	e.pass()
+
+	sent := e.smtp.Sent()
+	if len(sent) != 2 {
+		t.Fatalf("sent %d", len(sent))
+	}
+	locked, read := sent[0], sent[1]
+	if locked.Subject != "Nothing filed: Papers" || !strings.Contains(locked.Text, "Your file could not be read.") ||
+		!strings.Contains(locked.Text, "locked with a password") || strings.Contains(locked.Text+locked.HTML, "#/doc/") {
+		t.Errorf("locked file: %q\n%s", locked.Subject, locked.Text)
+	}
+	if read.Subject != "Already in Archive: Water bill" || !strings.Contains(read.Text, "https://archive.example.com/#/doc/2") {
+		t.Errorf("readable file: %q\n%s", read.Subject, read.Text)
+	}
+}
+
 func TestSomeMessagesGetNoEmail(t *testing.T) {
 	for _, c := range []struct {
 		name  string

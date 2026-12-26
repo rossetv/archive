@@ -199,7 +199,11 @@ func (s *Service) pass(ctx context.Context) (stopped bool) {
 		switch {
 		case err == nil:
 		case errors.As(err, &f):
-			slog.Warn("confirmation email not sent", "why", f.Message, "step", f.step, "code", f.code, "try", r.attempts+1)
+			why := f.Message
+			if f.oneRecipient {
+				why = "The server refused this recipient." // the sentence may hold the address
+			}
+			slog.Warn("confirmation email not sent", "why", why, "step", f.step, "code", f.code, "try", r.attempts+1)
 			if err := s.failed(ctx, r, f, saves); err != nil {
 				slog.Warn("recording a failed confirmation failed", "err", err)
 				return true

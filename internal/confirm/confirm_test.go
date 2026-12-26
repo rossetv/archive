@@ -2,11 +2,13 @@ package confirm
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/mail"
@@ -476,6 +478,20 @@ func TestARefusedRecipientDoesNotHoldTheOthers(t *testing.T) {
 	e.row("m2")
 	if e.pass() || e.smtp.Connections() != 2 {
 		t.Fatalf("%d tries", e.smtp.Connections())
+	}
+}
+
+func TestTheLogDoesNotNameARefusedRecipient(t *testing.T) {
+	var log bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	e := newEnv(t, "tls")
+	e.mode(fakes.SMTPBadRecipient)
+	e.row("m1")
+	e.pass()
+	if got := log.String(); !strings.Contains(got, "step=rcpt") || !strings.Contains(got, "code=550") || strings.Contains(got, "alex@example.org") {
+		t.Fatalf("log: %s", got)
 	}
 }
 

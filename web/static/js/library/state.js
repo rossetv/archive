@@ -88,12 +88,65 @@ export function backwards(from, to) {
 }
 export const anyBackwards = () => [S, ...Object.values(S.r)].map((r) => backwards(r.from, r.to)).find(Boolean) || '';
 
+// Amounts are read by the rules of the server's money.Parse, so that both take the same text for the same figure.
+const GROUPED = {
+  whole: /^\d{1,12}$/,
+  ' ': /^[1-9]\d{0,2}( \d{3}){1,3}$/,
+  "'": /^[1-9]\d{0,2}('\d{3}){1,3}$/,
+  ',': /^[1-9]\d{0,2}(,\d{3}){1,3}$/,
+  '.': /^[1-9]\d{0,2}(\.\d{3}){1,3}$/,
+};
+// A round amount's dash in place of its decimals, as in "120.-".
+const DASHED = /[.,][-–—]$/;
+const openMinus = (s) => !DASHED.test(s) && /[-−]$/.test(s);
+const CUTS = [/^(?:[£€$¥]|[a-z]{3})(.*)$/i, /^(.*?)(?:[£€$¥]|[a-z]{3})$/i];
+
+// The digits and the decimals of a number with its separators, or null.
+function separated(s) {
+  let number = s;
+  let decimals = '';
+  let groups = ['whole', ' ', "'", ',', '.'];
+  const closed = DASHED.test(s) ? s.at(-2) : '';
+  const at = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'));
+  if (closed) {
+    number = s.slice(0, -2);
+    groups = ['whole', ' ', "'", closed === ',' ? '.' : ','];
+  } else if (at >= 0) {
+    const mark = s[at];
+    const other = mark === ',' ? '.' : ',';
+    const [head, tail] = [s.slice(0, at), s.slice(at + 1)];
+    // Money has two decimals, so three digits after the only mark are thousands.
+    const thousands = tail.length === 3 && !head.includes(' ') && (GROUPED[','].test(s) || GROUPED['.'].test(s));
+    if (s.includes(',') && s.includes('.')) [number, decimals, groups] = [head, tail, [other]];
+    else if (s.split(mark).length === 2 && !thousands) [number, decimals, groups] = [head, tail, ['whole', ' ', "'"]];
+    if (number !== s && !/^\d{1,3}$/.test(decimals)) return null;
+  }
+  const digits = number.replace(/[ ',.]/g, '');
+  return groups.some((g) => GROUPED[g].test(number)) && digits.length <= 12 ? { digits, decimals } : null;
+}
+
 // An amount as typed, as the plain figure the address carries; null where it cannot be read.
 export function readAmount(text) {
-  let s = text.replace(/\s/g, '').replace(/^([£€$¥]|[a-z]{3})|([£€$¥]|[a-z]{3})$/gi, '');
-  if (/^-?\d{1,3}(,\d{3})+(\.\d{1,3})?$/.test(s)) s = s.replaceAll(',', '');
-  else if (/^-?\d+,\d{1,2}$/.test(s)) s = s.replace(',', '.');
-  return /^-?\d{1,12}(\.\d{1,3})?$/.test(s) ? s : null;
+  let s = text.replace(/[\u00a0\u202f\u2009]/g, ' ').replace(/\u2019/g, "'").trim();
+  let negative = '';
+  let closingMinus = false;
+  for (;;) {
+    s = s.trim();
+    let cut = !negative && (/^[-−](.*)$/.exec(s) || /^\((.*)\)$/.exec(s));
+    if (!cut && !negative && openMinus(s) && !/[-–—−]\s*[-−]$/.test(s)) {
+      cut = /^(.*).$/.exec(s);
+      closingMinus = true;
+    }
+    if (cut) negative = '-';
+    // A sign or code right after a minus stays on: "50-€" is more likely a round 50 than a credit.
+    else cut = CUTS[0].exec(s) || [CUTS[1].exec(s)].find((m) => m && !openMinus(m[1].trim()));
+    if (!cut) break;
+    s = cut[1];
+  }
+  const read = separated(s);
+  // "50-" may be a flat 50 whose sign somebody took off.
+  if (!read || (closingMinus && !read.decimals)) return null;
+  return negative + read.digits + (read.decimals && `.${read.decimals}`);
 }
 
 // Drops what names an attribute that is off or deleted.

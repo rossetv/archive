@@ -165,3 +165,21 @@ test('several documents are given and relieved of the household’s own attribut
   await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Details' }).click();
   await expect(page.getByRole('menuitem', { name: 'Add members…' })).toBeVisible();
 });
+
+// What a document's own amount box takes, read the same way; null is what it refuses.
+const AMOUNTS = {
+  '12.34': '12.34', '1,234.56': '1234.56', '140': '140', '12,50': '12.50', '-5': '-5',
+  '1.234,56': '1234.56', '1.234': '1234', '1,234': '1234', '1 234,50': '1234.50', "1’234.50": '1234.50',
+  '£1,000': '1000', '1.234,56 €': '1234.56', 'CHF 120.-': '120', '(12.50)': '-12.50', '12.50-': '-12.50',
+  '1.000.000': '1000000', '1234.567': '1234.567',
+  'lots': null, '50-': null, '1.23.4': null, '12,3456': null, '': null,
+};
+
+test('a typed amount is read as the document’s own box reads it', async ({ page }) => {
+  await open(page);
+  const read = await page.evaluate(async (typed) => {
+    const { readAmount } = await window.appModule('library/state.js');
+    return Object.fromEntries(typed.map((t) => [t, readAmount(t)]));
+  }, Object.keys(AMOUNTS));
+  expect(read).toEqual(AMOUNTS);
+});

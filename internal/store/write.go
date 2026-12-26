@@ -120,8 +120,12 @@ type editor struct {
 	bulk  bool // one change applied to many documents
 	// recorded is set once an undo wrote an entry of its own.
 	recorded bool
-	set      attributes.Set // loaded by attrs on first use
-	heard    map[int64]bool // filled by hears
+	// recording is set while an undo that gets an entry of its own runs.
+	recording bool
+	// made is the account the undo at hand had to make again, as history holds it.
+	made  sql.NullString
+	set   attributes.Set // loaded by attrs on first use
+	heard map[int64]bool // filled by hears
 	// kept are the added attributes the last edit marked without changing them.
 	kept []int64
 }

@@ -94,3 +94,127 @@ func TestUndoingAnAnswerTakesOffOnlyTheMarkItPutOnAValueLeftAsItWas(t *testing.T
 		})
 	}
 }
+
+// Two new IDs on document 9, the way a person tries each answer in turn.
+func TestBothNewIDsAreOneAccountAfterEachWasTriedAndUndone(t *testing.T) {
+	both := set("account", api.AttributeChange{IDs: []string{"1111 2222", "AE-20417"}})
+	for name, tc := range map[string]struct {
+		hide  string // of document 3, which has the first ID too, as 2 has the second
+		apart bool
+	}{
+		"tried and undone":             {},
+		"one is on a hidden document":  {hide: "UPDATE documents SET collection_id = 2 WHERE id = 3", apart: true},
+		"one is on a trashed document": {hide: "UPDATE documents SET trashed_at = 1 WHERE id = 3", apart: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := attrStore(t)
+			ticking(s)
+			run(t, s, "INSERT INTO pages (document_id, page, text, source) VALUES (9, 1, '1111 2222 or AE-20417', 'ai')")
+			for i, id := range []string{"1111 2222", "AE-20417"} {
+				do(t, s, 9, typedID(id))
+				if tc.apart {
+					file(t, s, int64(3-i), typedID(id))
+				}
+				undo(t, s, entry(t, s, 9, "account"))
+			}
+			if tc.hide != "" {
+				run(t, s, tc.hide)
+			}
+			inReview(t, s, 9, `[{"field":"account","why":"two","accounts":[{"ids":["1111 2222"]},{"ids":["AE-20417"]}]}]`)
+			review, err := s.Review(context.Background(), filer, 9)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := review.Doubts[0].Apart; got != tc.apart {
+				t.Errorf("apart = %v, want %v", got, tc.apart)
+			}
+			_, err = s.Edit(context.Background(), filer, 9, both)
+			if tc.apart {
+				refused(t, err, "different accounts")
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := one[int](t, s, "SELECT COUNT(DISTINCT value_id) * 10 + COUNT(*) FROM attribute_ids"); n != 12 {
+				t.Errorf("accounts and IDs %d, want 1 and 2", n)
+			}
+			undo(t, s, entry(t, s, 9, "account"))
+			if n := one[int](t, s, "SELECT COUNT(*) FROM attribute_values WHERE name IN ('1111 2222', 'AE-20417')"); n != 0 {
+				t.Errorf("%d accounts are left by answers that were all undone", n)
+			}
+		})
+	}
+}
+
+func TestUndoingAnAnswerKeepsAnAccountThatSomethingElseNeeds(t *testing.T) {
+	ctx := context.Background()
+	const id = "1111 2222"
+	claude := boss
+	claude.ViaClaude = true
+	for name, tc := range map[string]struct {
+		between func(*testing.T, *Store)
+		after   func(*testing.T, *Store) // what still has to work
+	}{
+		"a name a person gave it": {between: func(t *testing.T, s *Store) {
+			run(t, s, "UPDATE attribute_values SET own_name = 'Flat' WHERE name = ?", id)
+		}},
+		"an ID a person gave it": {between: func(t *testing.T, s *Store) {
+			run(t, s, "INSERT INTO attribute_ids (attribute_id, norm, value_id, shown) SELECT attribute_id, '99', id, '99' FROM attribute_values WHERE name = ?", id)
+		}},
+		"an edit of another document leads back to it": {
+			between: func(t *testing.T, s *Store) {
+				file(t, s, 3, typedID(id))
+				file(t, s, 3, typedID("AE-20417"))
+			},
+			after: func(t *testing.T, s *Store) {
+				undo := func(hid int64) {
+					if _, err := s.Undo(ctx, filer, hid); err != nil {
+						t.Fatal(err)
+					}
+				}
+				last := entry(t, s, 3, "account")
+				undo(last)
+				holds(t, s, 3, "account", id)
+				undo(one[int64](t, s, "SELECT MAX(id) FROM history WHERE document_id = 3 AND field = 'account' AND undone_at IS NULL"))
+				if n := idsOf(t, s); n != 0 {
+					t.Errorf("%d IDs are left once every edit was undone", n)
+				}
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := attrStore(t)
+			ticking(s)
+			do(t, s, 9, typedID(id))
+			answer, account := entry(t, s, 9, "account"), accountValue(t, s, id)
+			tc.between(t, s)
+			undo(t, s, answer)
+			if got := accountValue(t, s, id); got != account {
+				t.Errorf("the ID is on account %d, was on %d", got, account)
+			}
+			if tc.after != nil {
+				tc.after(t, s)
+			}
+		})
+	}
+
+	t.Run("Claude's undo of the answer", func(t *testing.T) {
+		t.Parallel()
+		s := attrStore(t)
+		ticking(s)
+		do(t, s, 9, typedID("AE-20417"))
+		do(t, s, 9, typedID(id))
+		account := accountValue(t, s, id)
+		if _, _, err := s.UndoAsOne(ctx, claude, entry(t, s, 9, "account")); err != nil {
+			t.Fatal(err)
+		}
+		if got := accountValue(t, s, id); got != account {
+			t.Errorf("the ID is on account %d, was on %d", got, account)
+		}
+		undo(t, s, entry(t, s, 9, "account"))
+		holds(t, s, 9, "account", id)
+	})
+}

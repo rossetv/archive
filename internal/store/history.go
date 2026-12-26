@@ -204,6 +204,15 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 		return 0, err
 	}
 	old := log.entries[i].old
+	a, attribute := log.attrs.ByKey(attributes.KeyOfHistoryField(field))
+	account := attribute && a.Kind == attributes.ID
+	var left nameRef // the account the document leaves
+	e.made = sql.NullString{}
+	if account {
+		if left, err = e.account(doc, a); err != nil {
+			return 0, err
+		}
+	}
 	l, list, err := e.listField(field)
 	if err != nil {
 		return 0, err
@@ -221,7 +230,7 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if a, ok := log.attrs.ByKey(field); ok && a.Kind == attributes.ID {
+	if account {
 		joined, err := e.letGo(hid)
 		if err != nil {
 			return 0, err
@@ -233,8 +242,18 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 			return 0, err
 		}
 	}
-	if _, err := e.tx.ExecContext(e.ctx, "UPDATE history SET undone_at = ? WHERE id = ?", e.now, hid); err != nil {
+	// The entry says of an account made again that it was made, for dropMade.
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE history SET undone_at = ?, old = COALESCE(?, old) WHERE id = ?", e.now, e.made, hid); err != nil {
 		return 0, err
+	}
+	// An undo that is itself recorded leads back to the account.
+	if account && !e.recording {
+		// Usually one and the same.
+		for _, id := range []int64{left.ID, accountOf(log.entries[i].new).ID} {
+			if err := e.dropMade(a, id); err != nil {
+				return 0, err
+			}
+		}
 	}
 	return doc, nil
 }
@@ -680,6 +699,7 @@ type notedRef struct {
 	// Only on the new side: undoing the entry leaves the value on the document.
 	Kept   bool     `json:"kept,omitempty"`
 	Joined []string `json:"joined,omitempty"`
+	Made   bool     `json:"made,omitempty"`
 }
 
 // Kept is for a removal undone on docs. A value typed again since has to

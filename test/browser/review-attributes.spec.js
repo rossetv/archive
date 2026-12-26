@@ -53,7 +53,21 @@ test('two printed numbers are framed, and "Both" puts them on one account', asyn
   expect(values.find((v) => v.ids.includes('SM-44019')).ids).toContain('5530 1188');
 });
 
-test('a question with no reason and nothing to offer is answered by typing', async ({ page }) => {
+test('"Both" is not offered where the two printed numbers are of different accounts', async ({ page, standin }) => {
+  const id = await plan(page);
+  const { documents } = await (await page.request.get('/api/documents?status=ready&limit=2')).json();
+  for (const [at, account] of ['5530 1188', 'SM-44019'].entries()) {
+    const saved = await page.request.patch(`/api/documents/${documents[at].id}`, { headers: headers(standin), data: { attributes: { account: { id: account } } } });
+    expect(saved.ok(), await saved.text()).toBe(true);
+  }
+  await page.goto(`/#/review/${id}`);
+  await expect(bar(page)).toContainText('Which account is it for?');
+  await expect(button(bar(page), 'Another ID…')).toBeVisible();
+  for (const number of ['5530 1188', 'SM-44019']) await expect(bar(page).getByRole('button', { name: number })).toBeVisible();
+  await expect(bar(page).getByRole('button', { name: /^Both/ })).toHaveCount(0);
+});
+
+test('a question with no reason and nothing to offer is answered by typing',async ({ page }) => {
   const id = await plan(page);
   await asks(page, id, { field: 'amount' });
   await page.goto(`/#/review/${id}`);

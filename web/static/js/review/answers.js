@@ -53,9 +53,9 @@ export function choices({ doc, known }, q) {
   return all;
 }
 
-// The two IDs a document prints, which may be of one account.
+// The two IDs a document prints, which may be of one account unless each already has its own.
 function printedIds(q) {
-  if (!isAdded(q.field) || attributeOf(q.field).kind !== 'id') return [];
+  if (q.apart || !isAdded(q.field) || attributeOf(q.field).kind !== 'id') return [];
   const printed = [...new Set(candidates(q).filter((c) => c.page).map(valueOf))];
   return printed.length === 2 ? printed : [];
 }

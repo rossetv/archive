@@ -3,7 +3,9 @@ package store
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -194,7 +196,43 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 	if out.Cause == "unread_pages" && len(pages) > 0 {
 		out.Doubts = append(out.Doubts, api.Doubt{Field: "read", Why: r.Reason, Page: pages[0], Others: []api.Candidate{}})
 	}
-	return out, s.locate(ctx, id, &out)
+	if err := s.locate(ctx, id, &out); err != nil {
+		return out, err
+	}
+	return out, s.apart(ctx, p, set, &out)
+}
+
+// apart marks a doubt whose printed IDs are of different accounts. It tells no
+// more than a refused save would, so only someone who could save is told.
+func (s *Store) apart(ctx context.Context, p authz.Principal, set attributes.Set, out *api.ReviewResponse) error {
+	if !p.Has(authz.Edit) {
+		return nil
+	}
+	for i := range out.Doubts {
+		d := &out.Doubts[i]
+		a, ok := set.ByKey(d.Field)
+		if !ok || a.Kind != attributes.ID {
+			continue
+		}
+		var first int64
+		for _, c := range d.Candidates() {
+			if c.Page == 0 {
+				continue
+			}
+			var account int64
+			err := s.db.R.QueryRowContext(ctx, "SELECT value_id FROM attribute_ids WHERE attribute_id = ? AND norm = ?",
+				a.ID, idmatch.Norm(cmp.Or(c.ID, c.Value))).Scan(&account)
+			switch {
+			case errors.Is(err, sql.ErrNoRows):
+				continue
+			case err != nil:
+				return err
+			}
+			d.Apart = d.Apart || first != 0 && account != first
+			first = account
+		}
+	}
+	return nil
 }
 
 // ReasonOfAnother reports whether a document's reason is that of a question

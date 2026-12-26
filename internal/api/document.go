@@ -152,6 +152,9 @@ type Doubt struct {
 	People []Candidate `json:"people,omitzero"`
 	Others []Candidate `json:"others"`
 	Page   int         `json:"page,omitempty"`
+	// Apart is set for an editor where IDs printed on the document belong to
+	// different accounts, so that no save puts them on one.
+	Apart bool `json:"apart,omitempty"`
 }
 
 // Candidates are all the values the doubt holds, to be changed in place.

@@ -584,3 +584,31 @@ func TestAListTakesAsManyQueriesForSixtyRowsAsForThree(t *testing.T) {
 		t.Errorf("%d queries for 3 rows, %d for 60", few, many)
 	}
 }
+
+func TestTwoPrintedIDsOfDifferentAccountsAreSaidToBeApart(t *testing.T) {
+	ctx := context.Background()
+	s := attrStore(t)
+	file(t, s, 6, typedID("AE-20417"))
+	file(t, s, 1, typedID("GX-55501"))
+	run(t, s, "INSERT INTO pages (document_id, page, text, source) VALUES (9, 1, 'AE-20417 GX-55501 AE-30001 GX-30002', 'ai')")
+	// The filing knew none of them: what is known now is what a save would meet.
+	for _, tc := range []struct {
+		name, first, second string
+		p                   authz.Principal
+		apart               bool
+	}{
+		{"two known accounts", "AE-20417", "GX-55501", filer, true},
+		{"one known and one new", "AE-20417", "GX-30002", filer, false},
+		{"two new", "AE-30001", "GX-30002", filer, false},
+		{"a reader who could not save", "AE-20417", "GX-55501", authz.Principal{UserID: 1, AllCollections: true, Perms: authz.View}, false},
+	} {
+		inReview(t, s, 9, fmt.Sprintf(`[{"field":"account","why":"unsure","value":%q,"printed":%[1]q,"others":[{"value":%q}],"accounts":[{"ids":[%[1]q]},{"ids":[%[2]q]}]}]`, tc.first, tc.second))
+		review, err := s.Review(ctx, tc.p, 9)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := review.Doubts[0].Apart; got != tc.apart {
+			t.Errorf("%s: apart = %v", tc.name, got)
+		}
+	}
+}

@@ -23,14 +23,14 @@ Press **Test connection**, then save. Outlook.com and Microsoft 365 do not work:
 
 Amazon saves each message in a private bucket in your AWS account, and Archive collects it from there. You need no mailbox and no mail server.
 
-1. Download the template from **Settings, Email inbox**, under **Set up the inbox in AWS** (it is also [here](../web/static/archive-inbox.yaml)). It makes a private bucket for the messages, a mail rule that saves them there, and a user that can reach nothing else.
+1. In **Settings, Email inbox**, choose **Amazon SES**, then download the template under **Set up the inbox in AWS** (it is also [here](../web/static/archive-inbox.yaml)). It makes a private bucket for the messages, a mail rule that saves them there, and a user that can reach nothing else.
 2. In AWS, pick a region [where Amazon SES can receive mail](https://docs.aws.amazon.com/general/latest/gr/ses.html#ses_inbound_endpoints), such as Ireland: not all can. Open CloudFormation, choose **Create stack** and upload the template. Before you create it, tick that it may create IAM resources.
 
-   For **Address**, give the one people will send documents to, such as `docs@inbox.example.com`. Use a new subdomain, so that the mail you have at `example.com` is not touched. Leave **ExistingRuleSet** empty: only if Amazon SES already receives mail for you, give the name of its active rule set.
+   For **Address**, give the one people will send documents to, such as `docs@inbox.example.com`. Use a new subdomain, so that the mail you have at `example.com` is not touched. The stack fails if Amazon SES already has that domain in this region. Leave **ExistingRuleSet** empty: only if Amazon SES already receives mail for you, give the name of its active rule set.
 3. When the stack is ready, open its **Outputs**. Add **Dns1** to **Dns4** as records where you manage your domain. **Dns1** brings all mail sent to that domain to Amazon, the others prove the domain is yours. AWS often sees them within minutes, but it can take a few hours.
 4. Open Amazon SES, then **Email receiving**, and set the rule set named after your stack as active. Skip this if you filled in **ExistingRuleSet**.
 5. Open IAM, then **Users**, and choose the user named in the Outputs. Under **Security credentials**, create an access key. AWS shows the secret access key only once, so keep that page open until you have entered it.
-6. In Archive, choose **Amazon SES** and fill in the fields: **AWS region**, **Bucket** and **Folder in the bucket** from the Outputs, **Access key ID** and **Secret access key** from step 5, and the address from step 2 under **Addresses to accept**. Then **Test connection** and save.
+6. In Archive, fill in the fields: **AWS region**, **Bucket** and **Folder in the bucket** from the Outputs, **Access key ID** and **Secret access key** from step 5, and the address from step 2 under **Addresses to accept**. Then **Test connection** and save.
 7. Try it: send a PDF to your new address from one listed under **Who may send in**, wait a minute and press **Check now**.
 
 Archive deletes a message from the bucket once it has held it, or dealt with a listed sender's attachments. Those it could not file, such as a Word file or a damaged PDF, are deleted too, so the sender has to send them again in a form Archive can file. Anything it leaves, such as mail for another address, mail too large or unreadable, or mail there is no room to hold, stays there, as does mail it never collected. The bucket deletes it after 30 days. Messages over about 30 MB may not get through at all, because of Amazon's limit.
@@ -69,4 +69,4 @@ Set the **Public address** under **Settings, Sign-in** first ([why HTTPS](runnin
 
 **Send from** must be verified in the same region too. Any address at the inbox's domain is, once AWS has seen the inbox's DNS records.
 
-No email is sent for held mail, also when an admin files it later, for an automatic reply or a bounce, to an account address that the inbox accepts, or to a disabled user. Mail dealt with while confirmations were off gets none later. If sending fails, Archive tries again for about a day, shows the problem in Settings and then gives that email up. Your documents are filed either way.
+No email is sent for held mail, also when an admin files it later, for an automatic reply or a bounce, to an account address that the inbox accepts, or to a disabled user. Mail dealt with while confirmations were off gets none later. If sending fails, Archive tries again for about a day, shows the problem in Settings and then gives that email up. One handed to your provider that gets no answer back counts as sent, and is not tried again. Your documents are filed either way.

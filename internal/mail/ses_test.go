@@ -778,3 +778,48 @@ func TestAnInboxNotSetUpLosesTheFaultOfTheOneBefore(t *testing.T) {
 		t.Errorf("health = %+v", got)
 	}
 }
+
+func TestAKeyThatMayNotReadOrDeleteIsSaidToBeRefused(t *testing.T) {
+	ctx := context.Background()
+	const refused = "Amazon doesn’t let this access key read or delete the mail in the bucket."
+	for name, deny := range map[string]func(*amazon, bool){
+		"no delete": func(a *amazon, on bool) {
+			mode := fakes.S3OK
+			if on {
+				mode = fakes.S3NoDelete
+			}
+			_ = a.SetMode(mode)
+		},
+		"no read": func(a *amazon, on bool) {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			a.denied = ""
+			if on {
+				a.denied = "inbox/1"
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, s3 := newSESEnv(t)
+			deny(s3, true)
+			s3.Put("inbox/1", passes("alex@example.org", plain("alex@example.org", "d1@example.org", pdfAtt("a.pdf", "a"))))
+			said := func(when string, want, fault string) {
+				t.Helper()
+				st, err := e.svc.Status(ctx)
+				if err != nil || st.Message != want || st.Fault != fault {
+					t.Errorf("%s: status = %q, fault %q, %v", when, st.Message, st.Fault, err)
+				}
+			}
+			_ = e.svc.Poll(ctx)
+			said("refused", refused, refused)
+			// The message waits its turn, and the key is no better for it.
+			e.poll()
+			said("backing off", refused, refused)
+			deny(s3, false)
+			e.later(time.Hour)
+			e.poll()
+			said("put right", "", "")
+		})
+	}
+}

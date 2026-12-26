@@ -190,6 +190,7 @@ func sesVouches(h message.Header, from string) bool {
 const (
 	sesFields = "Fill in the region, the bucket and the key first."
 	sesSecret = "Enter the secret access key again."
+	sesDenied = "Amazon doesn’t let this access key read or delete the mail in the bucket."
 )
 
 // testSES tries the bucket and key of cfg without saving them. A nil secret
@@ -220,6 +221,11 @@ func (s *Service) testSES(ctx context.Context, cfg settings.Mail, secret *string
 		return &testError{friendly(cfg, err), err}
 	}
 	return nil
+}
+
+func accessDenied(err error) bool {
+	var refused *ses.Error
+	return errors.As(err, &refused) && refused.Code == "AccessDenied"
 }
 
 // sesFriendly is friendly for an Amazon SES inbox.

@@ -15,12 +15,14 @@ import (
 	"github.com/rossetv/archive/internal/db"
 )
 
-// Secret names and the hosts they may be sent to. The mail password's host is
-// the configured mail server.
+// Secret names and the hosts they may be sent to. A password's host is the
+// configured server, the SES secret key's is "region/bucket".
 const (
 	AnthropicKey = "anthropic_key"
 	OpenAIKey    = "openai_key"
 	MailPassword = "mail_password"
+	SESSecretKey = "ses_secret_key"
+	SMTPPassword = "smtp_password"
 
 	AnthropicHost = "api.anthropic.com"
 	OpenAIHost    = "api.openai.com"

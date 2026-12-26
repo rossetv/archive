@@ -592,3 +592,154 @@ func TestSendingGoesThroughTheProxy(t *testing.T) {
 		}
 	}
 }
+
+// refuse makes the database turn down one kind of change to the waiting rows, as a full disk would.
+func (e *env) refuse(change string) {
+	e.sql(`CREATE TRIGGER full_disk BEFORE ` + change + ` ON confirmations BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+}
+
+func TestAnEmailIsNotRepeatedWhileItsRowCannotBeRemoved(t *testing.T) {
+	e := newEnv(t, "tls")
+	e.refuse("DELETE")
+	e.row("m1")
+	for range 5 {
+		e.pass()
+		e.now = e.now.Add(24 * time.Hour)
+	}
+	e.sql(`DROP TRIGGER full_disk`)
+	e.pass()
+	if n := len(e.smtp.Sent()); n != 1 || e.count() != 0 {
+		t.Fatalf("sent %d, rows left %d", n, e.count())
+	}
+}
+
+func TestNothingIsSentWhereTheTryCannotBeWrittenDown(t *testing.T) {
+	e := newEnv(t, "tls")
+	e.refuse("UPDATE")
+	e.row("m1")
+	e.pass()
+	if n := e.smtp.Connections(); n != 0 {
+		t.Fatalf("%d tries", n)
+	}
+}
+
+func TestTheLastTryIsNotRepeatedAfterARestart(t *testing.T) {
+	e := newEnv(t, "tls")
+	e.refuse("DELETE")
+	e.row("m1")
+	e.sql(`UPDATE confirmations SET attempts = ?`, len(delays))
+	e.pass()
+	old := e.svc
+	e.svc = &Service{DB: old.DB, Settings: old.Settings, Secrets: old.Secrets, Auth: old.Auth, Health: old.Health, Now: old.Now, dialer: old.dialer}
+	e.now = e.now.Add(24 * time.Hour)
+	e.pass()
+	if n := len(e.smtp.Sent()); n != 1 {
+		t.Fatalf("sent %d", n)
+	}
+}
+
+// mute is a plain sending server that runs then on reading the command at, and
+// says nothing more: it hangs up once then returns. "." stands for the end of
+// the message's text.
+func (e *env) mute(at string, then func()) settings.Confirmations {
+	e.t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				tp := textproto.NewConn(conn)
+				_ = tp.PrintfLine("220 smtp.example.com ESMTP")
+				for {
+					line, err := tp.ReadLine()
+					if err != nil {
+						break
+					}
+					verb, _, _ := strings.Cut(line, " ")
+					if verb == "DATA" {
+						_ = tp.PrintfLine("354 Go on")
+						if _, err := tp.ReadDotBytes(); err != nil {
+							break
+						}
+						verb = "."
+					}
+					if verb == at {
+						then()
+						break
+					}
+					_ = tp.PrintfLine("250 Ok")
+				}
+				_ = conn.Close()
+			}()
+		}
+	}()
+	cfg := e.config("none")
+	cfg.Port, cfg.Username = ln.Addr().(*net.TCPAddr).Port, ""
+	e.configure(cfg)
+	return cfg
+}
+
+func TestAnEmailTheServerMayHaveTakenIsNotRepeated(t *testing.T) {
+	for _, stopping := range []bool{false, true} {
+		t.Run("stopping "+strconv.FormatBool(stopping), func(t *testing.T) {
+			e := newEnv(t, "none")
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			var taken atomic.Int32
+			e.mute(".", func() {
+				taken.Add(1)
+				if stopping {
+					cancel()
+					<-t.Context().Done() // no answer: the app gives up first
+				}
+			})
+			e.row("m1")
+			e.svc.pass(ctx)
+			e.now = e.now.Add(24 * time.Hour)
+			e.pass()
+			if n := taken.Load(); n != 1 || e.count() != 0 {
+				t.Fatalf("taken %d times, rows left %d", n, e.count())
+			}
+		})
+	}
+}
+
+func TestATestEmailWithoutAnAnswerIsReported(t *testing.T) {
+	e := newEnv(t, "none")
+	cfg := e.mute(".", func() {})
+	if got := say(t, e.svc.Test(context.Background(), cfg, nil, "alex@example.org")); got != sayNoAnswer {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestAMessageTheServerRefusesWaitsForAnotherTry(t *testing.T) {
+	e := newEnv(t, "tls")
+	e.mode(fakes.SMTPNotVerified)
+	e.row("m1")
+	e.pass()
+	if at, tries := e.next("m1"); tries != 1 || at != e.now.Add(time.Minute).Unix() {
+		t.Fatalf("%d tries, next in %v", tries, time.Unix(at, 0).Sub(e.now))
+	}
+}
+
+func TestStoppingBeforeTheMessageIsGivenIsNoTry(t *testing.T) {
+	e := newEnv(t, "none")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e.mute("MAIL", func() {
+		cancel()
+		<-t.Context().Done()
+	})
+	e.row("m1")
+	e.svc.pass(ctx)
+	if at, tries := e.next("m1"); tries != 0 || at != 0 {
+		t.Fatalf("%d tries, next %d", tries, at)
+	}
+}

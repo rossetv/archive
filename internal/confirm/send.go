@@ -31,8 +31,11 @@ type Failure struct {
 	Message string
 	// oneRecipient says the fault is with this recipient only.
 	oneRecipient bool
-	step         string
-	code         int
+	// unanswered says the whole message was handed over and no answer came, so
+	// the server may have taken it.
+	unanswered bool
+	step       string
+	code       int
 }
 
 func (f *Failure) Error() string { return f.Message }
@@ -117,7 +120,10 @@ func (s *Service) send(ctx context.Context, cfg settings.Confirmations, password
 		return fail("data", err)
 	}
 	if err := w.Close(); err != nil {
-		return fail("data", err)
+		f := classify("data", err, cfg, m.to)
+		var reply *textproto.Error
+		f.unanswered = !errors.As(err, &reply)
+		return f
 	}
 	// Accepted; what the server says to the goodbye changes nothing.
 	_ = c.Quit()

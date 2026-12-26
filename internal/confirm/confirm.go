@@ -52,6 +52,9 @@ type Service struct {
 	dialer tunnel.Dialer
 	mu     sync.Mutex // guards wake
 	wake   chan struct{}
+	// gone holds the refs of rows whose email went but which could not be
+	// removed. Only pass touches it.
+	gone map[string]bool
 }
 
 func (s *Service) wakeCh() chan struct{} {
@@ -224,6 +227,17 @@ func (s *Service) due(ctx context.Context) ([]row, error) {
 	return out, rows.Err()
 }
 
+// nextTry is when the row is due again if its try numbered tries comes to
+// nothing. The last try has no successor, but its row must not be due at once.
+func (s *Service) nextTry(tries int) int64 {
+	return s.Now().Add(delays[min(tries, len(delays))-1]).Unix()
+}
+
+// setTry writes how often the row has been tried and when it is due.
+func (s *Service) setTry(ctx context.Context, id int64, tries int, next int64) error {
+	return s.exec(ctx, `UPDATE confirmations SET attempts = ?, next_at = ? WHERE id = ?`, tries, next, id)
+}
+
 func (s *Service) failed(ctx context.Context, r row, f *Failure) error {
 	now := s.Now()
 	tries := r.attempts + 1
@@ -233,7 +247,7 @@ func (s *Service) failed(ctx context.Context, r row, f *Failure) error {
 			_, err = tx.ExecContext(ctx, `DELETE FROM confirmations WHERE id = ?`, r.id)
 		} else {
 			_, err = tx.ExecContext(ctx, `UPDATE confirmations SET attempts = ?, next_at = ? WHERE id = ?`,
-				tries, now.Add(delays[tries-1]).Unix(), r.id)
+				tries, s.nextTry(tries), r.id)
 		}
 		if err != nil {
 			return err
@@ -250,6 +264,13 @@ func (s *Service) failed(ctx context.Context, r row, f *Failure) error {
 // deliver sends the email of one row, or drops the row when none is to be sent,
 // or leaves it while a document is still being read.
 func (s *Service) deliver(ctx context.Context, r row) error {
+	if s.gone[r.ref] {
+		return s.remove(ctx, r)
+	}
+	// Every try was made, yet the row stayed.
+	if r.attempts > len(delays) {
+		return s.drop(ctx, r.id)
+	}
 	p, err := s.Auth.PrincipalFor(ctx, r.user)
 	if errors.Is(err, auth.ErrDisabled) || errors.Is(err, auth.ErrNotFound) {
 		return s.drop(ctx, r.id)
@@ -299,18 +320,44 @@ func (s *Service) deliver(ctx context.Context, r row) error {
 		to: to, ref: r.ref + " " + time.Unix(r.at, 0).UTC().Format(time.RFC3339), date: s.Now(),
 		letter: letter.Compose(entries, r.subject, r.inbox, public),
 	}
-	if err := s.send(ctx, cfg, pw, m); err != nil {
+	// Written down before it goes, so that a database that takes no writes
+	// cannot have it sent again and again.
+	if err := s.setTry(ctx, r.id, r.attempts+1, s.nextTry(r.attempts+1)); err != nil {
 		return err
 	}
+	if err := s.send(ctx, cfg, pw, m); err != nil {
+		var f *Failure
+		if !errors.As(err, &f) || !f.unanswered {
+			// An app that stops is no failed try.
+			if ctx.Err() != nil {
+				return s.setTry(context.WithoutCancel(ctx), r.id, r.attempts, 0)
+			}
+			return err
+		}
+		slog.Warn("confirmation email taken as sent: the server gave no answer", "try", r.attempts+1)
+	}
 	// It has gone: an app stopping now must not send it again.
-	ctx = context.WithoutCancel(ctx)
-	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+	return s.remove(context.WithoutCancel(ctx), r)
+}
+
+// remove takes away the row of an email that went, and the problem with it.
+func (s *Service) remove(ctx context.Context, r row) error {
+	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM confirmations WHERE id = ?`, r.id); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM confirmation_problem`)
 		return err
 	})
+	if err != nil {
+		if s.gone == nil {
+			s.gone = map[string]bool{}
+		}
+		s.gone[r.ref] = true
+		return err
+	}
+	delete(s.gone, r.ref)
+	return nil
 }
 
 func (s *Service) drop(ctx context.Context, id int64) error {

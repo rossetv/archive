@@ -72,7 +72,7 @@ test('a question with no reason and nothing to offer is answered by typing', asy
   const id = await plan(page);
   await asks(page, id, { field: 'amount' });
   await page.goto(`/#/review/${id}`);
-  await expect(bar(page)).toContainText('What is the Amount?');
+  await expect(bar(page)).toContainText('What goes under “Amount”?');
   await expect(bar(page).locator('.rv-why')).toHaveText('Amount');
   await readIt(page, button(bar(page), 'No Amount'));
   await button(bar(page), 'Type an amount…').click();

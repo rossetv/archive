@@ -35,10 +35,14 @@ func TestTemplateMakesNoKeyAndGivesTheUserThreeActions(t *testing.T) {
 	if !slices.Equal(actions, []string{"s3:DeleteObject", "s3:GetObject", "s3:ListBucket"}) {
 		t.Errorf("the user may %v", actions)
 	}
-	for _, want := range []string{"ExpirationInDays: 30", "BlockPublicAcls: true", "BlockPublicPolicy: true", "IgnorePublicAcls: true", "RestrictPublicBuckets: true"} {
+	for _, want := range []string{"ExpirationInDays: 30", "BlockPublicAcls: true", "BlockPublicPolicy: true", "IgnorePublicAcls: true", "RestrictPublicBuckets: true", "TlsPolicy: Require"} {
 		if !regexp.MustCompile(`(?m)\b` + want + `$`).MatchString(text) {
 			t.Errorf("lacks %s", want)
 		}
+	}
+	unencrypted := regexp.MustCompile(`Effect: Deny\n +Principal: "\*"\n +Action: s3:\*\n +Resource: \[!GetAtt Bucket\.Arn, !Sub "\$\{Bucket\.Arn\}/\*"\]\n +Condition:\n +Bool: \{ "aws:SecureTransport": "false" \}\n`)
+	if !unencrypted.MatchString(text) {
+		t.Error("does not refuse unencrypted requests to the bucket")
 	}
 	_, params, _ := strings.Cut(text, "\nParameters:\n")
 	params, _, _ = strings.Cut(params, "\nConditions:")

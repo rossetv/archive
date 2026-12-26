@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, keepAnswers } = require('./support/helpers');
 
 const open = async (page) => {
   await page.goto('/#/settings/email');
@@ -237,11 +237,9 @@ test.describe('with Amazon SES', () => {
   test('is set up, checked and put right, and never shows a secret or calls the inbox a mailbox', async ({ page, standin }) => {
     test.slow();
     const { ses, mail } = standin.info;
-    const answers = [];
-    page.on('response', (r) => {
-      if (new URL(r.url()).pathname.includes('/api/')) answers.push(r.text().catch(() => ''));
-    });
+    const answers = await keepAnswers(page, '**/api/**');
     const noSecret = async (when) => {
+      expect(answers.length, when).toBeGreaterThan(0);
       for (const secret of [ses.secret_key, mail.password]) {
         expect(await words(page), when).not.toContain(secret);
         expect((await Promise.all(answers)).join('\n'), when).not.toContain(secret);

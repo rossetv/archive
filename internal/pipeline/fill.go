@@ -292,7 +292,7 @@ func (p *Pipeline) fillFailed(ctx context.Context, f filling, failure error) (ti
 	err := p.putOffFill(ctx, f, backoff, weight)
 	// A write or a reading of our own may fail for the next document too.
 	var wait time.Duration
-	if ai.KindOf(failure) == ai.Temporary {
+	if ai.KindOf(failure) == ai.Temporary && !errors.Is(failure, classify.ErrBadAnswer) {
 		wait = backoff
 	}
 	return min(wait, fillLook), errors.Join(failure, err)

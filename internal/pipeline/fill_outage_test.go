@@ -125,3 +125,24 @@ func TestAnOutageDropsNoDocumentOfAFillAndPausesLongerEachTime(t *testing.T) {
 		t.Errorf("the next outage waits %v first", got)
 	}
 }
+
+func TestAnAnswerOfNoUseDoesNotRestTheFill(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.file(t, "Passport of Alex")
+	e.file(t, "Passport of Sam")
+	e.on(t, "expires")
+	e.fake.set("expires", 7) // another form than the one asked for
+	e.queueFill(t, "expires")
+	e.jobsIdle(t)
+
+	for range 2 {
+		if wait, _ := e.p.fillOne(context.Background()); wait != 0 {
+			t.Errorf("the fill rests %v", wait)
+		}
+	}
+	// Each document had its turn, and waits before it is tried again.
+	if got := e.str(t, `SELECT COUNT(*) || ' ' || SUM(tries > 0 AND after > 0) FROM attribute_fills`); got != "2 2" {
+		t.Errorf("fills and fills put off = %s, want 2 2", got)
+	}
+}

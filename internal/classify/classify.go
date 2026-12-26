@@ -6,6 +6,7 @@ package classify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -411,6 +412,10 @@ func PlausibleDate(date string, now time.Time) bool {
 	return err == nil && t.Year() >= 1900 && !t.After(now.AddDate(1, 0, 0))
 }
 
+// ErrBadAnswer marks an answer that is not in the form asked for. The fault is
+// that one call's: the next may well be answered.
+var ErrBadAnswer = errors.New("classify: bad answer")
+
 // Classify asks the model and returns only the fields a person has not set.
 func Classify(ctx context.Context, c *ai.Client, model string, in Input) (Result, error) {
 	if len(pickPages(in.Pages)) == 0 {
@@ -430,15 +435,15 @@ func Classify(ctx context.Context, c *ai.Client, model string, in Input) (Result
 	}
 	var a answer
 	if err := json.Unmarshal(raw, &a); err != nil {
-		return Result{Usage: usage}, fmt.Errorf("classify: bad answer: %w", err)
+		return Result{Usage: usage}, fmt.Errorf("%w: %w", ErrBadAnswer, err)
 	}
 	// An answer in another shape must not pass for one that names nobody.
 	if in.Attributes != nil {
 		if err := a.readAdded(raw, in); err != nil {
-			return Result{Usage: usage}, fmt.Errorf("classify: bad answer: %w", err)
+			return Result{Usage: usage}, fmt.Errorf("%w: %w", ErrBadAnswer, err)
 		}
 	} else if a.People == nil {
-		return Result{Usage: usage}, fmt.Errorf("classify: bad answer: no people")
+		return Result{Usage: usage}, fmt.Errorf("%w: no people", ErrBadAnswer)
 	}
 	return build(a, in, usage), nil
 }

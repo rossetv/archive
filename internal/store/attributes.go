@@ -480,7 +480,8 @@ func readAmount(figure, currency string) (int64, string, error) {
 // usedCurrency is the currency most used on the documents' amounts of a, else on
 // any amount when none of them has one, "" where no amount has one.
 func (e *editor) usedCurrency(a attributes.Attribute, docs ...int64) (code string, err error) {
-	list, err := json.Marshal(docs)
+	// An empty list, not null, so that no document counts as one of them.
+	list, err := json.Marshal(append([]int64{}, docs...))
 	if err != nil {
 		return "", err
 	}
@@ -924,6 +925,31 @@ func (e *editor) restoreList(d *docState, a attributes.Attribute, l ListField, l
 		}
 	}
 	return e.setList(d, l, out)
+}
+
+// letGo is the IDs that undoing the entry hid takes back: none while another
+// entry of its batch stands, else all that the batch added, which only one of
+// its entries may name.
+func (e *editor) letGo(hid int64) ([]string, error) {
+	rows, err := e.tx.QueryContext(e.ctx, `SELECT o.new, o.id <> h.id AND o.undone_at IS NULL FROM history h
+		JOIN history o ON o.id = h.id OR o.batch = h.batch AND o.field = h.field WHERE h.id = ?`, hid)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var new sql.NullString
+		var stands bool
+		if err := rows.Scan(&new, &stands); err != nil {
+			return nil, err
+		}
+		if stands {
+			return nil, nil
+		}
+		out = append(out, joinedOf(new)...)
+	}
+	return out, rows.Err()
 }
 
 // joinedOf is the IDs one side of an account's history entry says were added.

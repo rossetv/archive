@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -179,8 +180,30 @@ func (e *editor) uncovered(id int64, a attributes.Attribute) (bool, error) {
 	if err != nil || a.Applies(d.collection) {
 		return false, err
 	}
-	held, err := e.state(id, a)
-	return !held.Valid, err
+	var held bool
+	err = e.tx.QueryRowContext(e.ctx, "SELECT ? IN ("+carriers(a)+")", id).Scan(&held) //nolint:gosec // carriers is fixed text and an id of ours
+	return !held, err
+}
+
+// filling is the attribute that the op puts something into, none when it only
+// takes off or clears.
+func (e *editor) filling(req api.BulkRequest, patch api.PatchRequest) (a attributes.Attribute) {
+	switch req.Op {
+	case "set_value", "add_value", "add_tag", "add_people", "set_type", "set_sender":
+	default:
+		return a
+	}
+	if c := req.Change; c != nil {
+		if clears(*c) {
+			return a
+		}
+	} else if v := req.Value; v == nil || v.ID == 0 && strings.TrimSpace(v.Name) == "" {
+		return a
+	}
+	for _, key := range append(named(patch), slices.Collect(maps.Keys(patch.Attributes))...) {
+		a, _ = e.set.ByKey(key)
+	}
+	return a
 }
 
 // Bulk applies one operation to many documents in a single transaction and
@@ -283,16 +306,22 @@ func (s *Store) bulk(ctx context.Context, p authz.Principal, req api.BulkRequest
 				return err
 			}
 		}
-		// The one change given to each, when there is one that fills something in.
-		var detail attributes.Attribute
-		if req.Change != nil && !clears(*req.Change) {
-			detail, _ = e.set.ByKey(req.Attribute)
+		filled := e.filling(req, patch)
+		// An account picked, not typed: the documents on it stay as they are.
+		var kept int64
+		if req.Keep && filled.Kind == attributes.ID {
+			for _, id := range idsOfChange(*req.Change) {
+				var err error
+				if kept, err = e.owner(filled, id); err != nil {
+					return err
+				}
+			}
 		}
-		if c := req.Change; detail.Kind == attributes.Amount {
+		if c := req.Change; filled.Kind == attributes.Amount {
 			_, code, err := readAmount(c.Amount.Figure, c.Amount.Currency)
 			if err == nil && code == "" {
-				code, err = e.sharedCurrency(detail, ids)
-				patch.Attributes[detail.Key] = api.AttributeChange{Amount: &api.AmountValue{Figure: c.Amount.Figure, Currency: code}}
+				code, err = e.sharedCurrency(filled, ids)
+				patch.Attributes[filled.Key] = api.AttributeChange{Amount: &api.AmountValue{Figure: c.Amount.Figure, Currency: code}}
 			}
 			if err != nil {
 				return err
@@ -301,8 +330,8 @@ func (s *Store) bulk(ctx context.Context, p authz.Principal, req api.BulkRequest
 		for _, id := range ids {
 			var changed bool
 			var err error
-			if detail.ID != 0 {
-				left, err := e.uncovered(id, detail)
+			if filled.ID != 0 {
+				left, err := e.uncovered(id, filled)
 				if errors.Is(err, ErrNotFound) {
 					continue
 				}
@@ -310,7 +339,16 @@ func (s *Store) bulk(ctx context.Context, p authz.Principal, req api.BulkRequest
 					return err
 				}
 				if left {
-					out.Skipped = append(out.Skipped, api.SkippedDocument{ID: id, Why: "in a collection “" + detail.Name + "” does not cover"})
+					out.Skipped = append(out.Skipped, api.SkippedDocument{ID: id, Why: "in a collection “" + filled.Name + "” does not cover"})
+					continue
+				}
+			}
+			if kept != 0 {
+				cur, err := e.account(id, filled)
+				if err != nil {
+					return err
+				}
+				if cur.ID == kept {
 					continue
 				}
 			}

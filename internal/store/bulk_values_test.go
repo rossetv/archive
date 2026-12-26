@@ -167,3 +167,86 @@ func TestADocumentTheAttributeDoesNotCoverIsSkippedAndSaidSo(t *testing.T) {
 	holds(t, s, 3, "due", "")
 	holds(t, s, 6, "due", "2028-01-31")
 }
+
+func TestAnAmountForDocumentsWithNoneTakesTheCurrencyOfItsOwnAttributeFirst(t *testing.T) {
+	s := attrStore(t)
+	exec(t, s, `INSERT INTO attributes (id, key, name, kind, position, made_at, enabled) VALUES (102, 'a102', 'Deposit', 'amount', 102, 0, 1)`)
+	for _, doc := range []int64{1, 2, 3} {
+		do(t, s, doc, set("amount", money12("£1")))
+	}
+	do(t, s, 4, set("a102", money12("€1")))
+	bulkSet(t, s, boss, "amount", money12("7"), 9)
+	holds(t, s, 9, "amount", `{"amount":7000,"currency":"GBP"}`)
+}
+
+func TestNoNameIsPutOnADocumentTheAttributeDoesNotCover(t *testing.T) {
+	ctx := context.Background()
+	s := attrStore(t)
+	exec(t, s, "UPDATE attributes SET everywhere = 0 WHERE key IN ('about', 'a100', 'tag', 'sender')")
+	exec(t, s, "INSERT INTO attribute_collections (attribute_id, collection_id) SELECT id, 2 FROM attributes WHERE everywhere = 0")
+	all := boss
+	all.Collections = []int64{1, 2}
+	// Document 1 holds two tags and a sender from before, document 3 neither.
+	bulk := func(op, key, name string) api.BulkResponse {
+		t.Helper()
+		out, err := s.Bulk(ctx, all, api.BulkRequest{IDs: []int64{1, 3}, Op: op, Attribute: key, Value: &api.SetRef{Name: name}}, 0)
+		if err != nil {
+			t.Fatalf("%s %s: %v", op, key, err)
+		}
+		return out
+	}
+	for _, c := range [][2]string{{"set_value", "about"}, {"add_value", "a100"}} {
+		if out := bulk(c[0], c[1], "Car"); out.Count != 0 || len(out.Skipped) != 2 {
+			t.Errorf("%s %s: %+v", c[0], c[1], out)
+		}
+	}
+	for _, c := range [][2]string{{"add_tag", ""}, {"set_sender", ""}} {
+		if out := bulk(c[0], c[1], "Car"); out.Count != 1 || len(out.Skipped) != 1 || out.Skipped[0].ID != 3 {
+			t.Errorf("%s: %+v", c[0], out)
+		}
+	}
+	// Taking off and clearing go everywhere.
+	if out := bulk("remove_tag", "", "Car"); out.Count != 1 || len(out.Skipped) != 0 {
+		t.Errorf("remove_tag: %+v", out)
+	}
+	if out := bulk("set_sender", "", ""); out.Count != 1 || len(out.Skipped) != 0 {
+		t.Errorf("clear: %+v", out)
+	}
+}
+
+func TestAnAccountPickedAndNotTypedLeavesTheDocumentsOnItAsTheyAre(t *testing.T) {
+	s := attrStore(t)
+	do(t, s, 1, set("account", api.AttributeChange{IDs: []string{"CARD-1111", "IBAN-2222"}}))
+	do(t, s, 1, typedID("IBAN-2222"))
+	out, err := s.Bulk(context.Background(), boss, api.BulkRequest{IDs: []int64{1, 2}, Op: "set_value", Attribute: "account",
+		Change: &api.AttributeChange{ID: text("CARD-1111")}, Keep: true}, 0)
+	if err != nil || out.Count != 1 {
+		t.Fatalf("%+v %v", out, err)
+	}
+	holds(t, s, 1, "account", "IBAN-2222")
+	holds(t, s, 2, "account", "CARD-1111")
+}
+
+func TestAnIDGivenToSeveralStaysWhileAnotherOfThemStillHasTheChange(t *testing.T) {
+	s := attrStore(t)
+	docs := []int64{1, 2, 3}
+	for _, order := range [][]int{{0, 1, 2}, {2, 1, 0}} {
+		exec(t, s, "DELETE FROM attribute_values")
+		exec(t, s, "DELETE FROM attribute_ids")
+		bulkSet(t, s, boss, "account", api.AttributeChange{IDs: []string{"A-1", "B-2"}}, docs...)
+		var entries []int64
+		for _, doc := range docs {
+			entries = append(entries, entry(t, s, doc, "account"))
+		}
+		for n, i := range order {
+			undo(t, s, entries[i])
+			want := 2
+			if n == len(order)-1 {
+				want = 1
+			}
+			if got := idsOf(t, s); got != want {
+				t.Errorf("order %v: %d IDs after %d undos, want %d", order, got, n+1, want)
+			}
+		}
+	}
+}

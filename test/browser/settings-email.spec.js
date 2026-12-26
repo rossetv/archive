@@ -133,6 +133,7 @@ const choose = (page, name) => page.getByRole('radio', { name }).click();
 const field = (page, name) => page.getByRole('textbox', { name, exact: true });
 const result = (page) => page.locator('.mail-status [role="status"]');
 const stateRow = (page) => page.locator('.mail-status').first();
+const stateLabel = (page) => stateRow(page).locator('.head span');
 const testConnection = (page) => page.getByRole('button', { name: 'Test connection' }).click();
 
 async function typeSecret(page, button, label, secret, use) {
@@ -144,14 +145,16 @@ async function typeSecret(page, button, label, secret, use) {
 }
 
 // Everything the page holds, what is folded or typed too, but for the other choice's own card.
-const words = (page) => page.evaluate(() => {
+const words = (page, { savedMailbox } = {}) => page.evaluate((savedMailbox) => {
   const body = document.body.cloneNode(true);
   body.querySelector('[data-kind="imap"]').remove();
+  // Until the change is saved, the status row is named for what is still saved.
+  if (savedMailbox) body.querySelector('.mail-status .head').remove();
   return [body.textContent, ...[...document.querySelectorAll('input, textarea')].flatMap((x) => [x.value, x.placeholder])].join('\n');
-});
+}, savedMailbox);
 
-async function noMailbox(page, when) {
-  expect(await words(page), when).not.toMatch(/mailbox/i);
+async function noMailbox(page, when, allow) {
+  expect(await words(page, allow), when).not.toMatch(/mailbox/i);
 }
 
 test('changing the kind and back keeps what was typed, and leaves nothing to save', async ({ page }) => {
@@ -173,6 +176,29 @@ test('a test of the mailbox is not left beside the Amazon choice', async ({ page
   await expect(result(page)).toContainText('Connected to the mailbox.');
   await choose(page, 'Amazon SES');
   await expect(result(page)).toHaveText('');
+});
+
+test('the status row and Check now speak of the saved mailbox while Amazon SES is only picked', async ({ page }) => {
+  await open(page);
+  await choose(page, 'Amazon SES');
+  await expect(stateLabel(page)).toHaveText('Mailbox');
+  // The reads that would end the check are never answered, so what it says meanwhile stays.
+  let begun = false;
+  await page.route('**/api/settings/mail/poll', (route) => { begun = true; return route.continue(); });
+  await page.route('**/api/settings/mail', (route) => (begun ? undefined : route.continue()));
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(result(page)).toHaveText('Checking the mailbox…');
+});
+
+test('before an inbox is set up, the status row is named for the kind picked', async ({ page }) => {
+  await page.route('**/api/settings/mail', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), server: '', bucket: '' } });
+  });
+  await open(page);
+  await choose(page, 'Amazon SES');
+  await expect(stateLabel(page)).toHaveText('Inbox');
+  await expect(stateRow(page)).toContainText('Not set up yet.');
 });
 
 test('the steps say to enter the address under Addresses to accept', async ({ page }) => {
@@ -228,10 +254,11 @@ test.describe('with Amazon SES', () => {
     const steps = page.locator('details.how');
     await expect(steps).toHaveAttribute('open', '');
     await expect(page.locator('.sub').first()).toContainText('from this inbox');
-    await noMailbox(page, 'just chosen');
+    await expect(stateLabel(page)).toHaveText('Mailbox');
+    await noMailbox(page, 'just chosen', { savedMailbox: true });
     await testConnection(page);
     await expect(result(page)).toContainText('Fill in the region, the bucket and the key first.');
-    await noMailbox(page, 'a test with nothing filled in');
+    await noMailbox(page, 'a test with nothing filled in', { savedMailbox: true });
 
     for (const [name, value] of [['AWS region', ses.region], ['Bucket', ses.bucket], ['Folder in the bucket', ses.folder], ['Access key ID', ses.access_key_id], ['Addresses to accept', ses.accept_for]]) await field(page, name).fill(value);
     await typeSecret(page, 'Set', 'Secret access key', ses.secret_key, 'Use this key');
@@ -243,9 +270,12 @@ test.describe('with Amazon SES', () => {
 
     await expect(page.getByText(/^Saved \d/)).toBeVisible();
     await expect(steps).not.toHaveAttribute('open', '');
-    await expect(stateRow(page)).toContainText('Inbox');
+    await expect(stateLabel(page)).toHaveText('Inbox');
     await noSecret('saved');
     await noMailbox(page, 'saved');
+    await choose(page, 'Mailbox (IMAP)');
+    await expect(stateLabel(page)).toHaveText('Inbox');
+    await choose(page, 'Amazon SES');
 
     const before = await count();
     await standin.control('/mail');

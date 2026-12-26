@@ -80,7 +80,7 @@ export async function email(c, ctx) {
     const read = () => api.get('/api/settings/mail');
     const before = (await read()).status.checks_begun || 0;
     await api.post('/api/settings/mail/poll');
-    result.replaceChildren(status('busy', `Checking the ${f.kind === 'ses' ? 'inbox' : 'mailbox'}…`));
+    result.replaceChildren(status('busy', `Checking the ${m.kind === 'ses' ? 'inbox' : 'mailbox'}…`));
     for (let tries = 0; tries < 90 && result.isConnected; tries++) {
       await new Promise((r) => setTimeout(r, 1000));
       const now = await read();
@@ -192,7 +192,9 @@ export async function email(c, ctx) {
   const drawKind = () => {
     const ses = f.kind === 'ses';
     page.querySelector('.sub').textContent = `Archive reads attachments from this ${ses ? 'inbox' : 'mailbox'}. Mail from anyone not listed under Who may send in is held for you.`;
-    stateRow.querySelector('.head span').textContent = ses ? 'Inbox' : 'Mailbox';
+    // The status is the saved inbox's. With none saved there is nothing to credit, so the pick names the row.
+    const stated = (m.kind === 'ses' ? m.bucket : m.server) ? m.kind : f.kind;
+    stateRow.querySelector('.head span').textContent = stated === 'ses' ? 'Inbox' : 'Mailbox';
     forgedRow.querySelector('.hint').textContent = ses ? 'Files a message only when Amazon confirms who sent it (SPF, DKIM or DMARC).'
       : 'Files a message only when your mail provider confirms who sent it (SPF, DKIM or DMARC). Turn off only if it adds no such results.';
     acceptRow.querySelector('input').placeholder = ses ? 'docs@inbox.example.com' : 'docs@example.com';

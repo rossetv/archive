@@ -1,6 +1,6 @@
 // What Review, and a document's own page, ask about the household's attributes.
 const { test, expect } = require('./support/fixtures');
-const { openDetails } = require('./support/helpers');
+const { openDetails, closeDetails } = require('./support/helpers');
 
 // Each test settles the document that waits, or changes what the household records.
 test.use({ ownStandin: true, standinFlags: ['-attributes', 'library'] });
@@ -213,4 +213,289 @@ test('both numbers the paper prints stay on offer beside the box for another ID'
   await readIt(page, bar(page));
   await button(bar(page), 'Another ID…').click();
   for (const number of ['5530 1188', 'SM-44019']) await expect(button(bar(page), number)).toBeVisible();
+});
+
+test('a name typed into a question about Tags joins those the document holds, as the document\'s own box takes it', async ({ page, standin }) => {
+  const id = await plan(page);
+  await elsewhere(page, standin, id, { add_tags: [{ name: 'boiler' }] });
+  const had = await tagsOf(page, id);
+  await asks(page, id, { field: 'tag' });
+  await page.goto(`/#/review/${id}`);
+  await readIt(page, button(bar(page), 'Add another…'));
+  await button(bar(page), 'Add another…').click();
+  await expect(bar(page).getByRole('textbox')).toHaveAttribute('placeholder', 'Add a name');
+  await bar(page).getByRole('textbox').fill('car, plan');
+  await button(bar(page), 'File it').click();
+  await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  // One name, which is what the box for Tags on the document's page makes of the same words.
+  expect(await tagsOf(page, id)).toEqual([...had, 'car, plan'].sort());
+});
+
+test('a name typed beside an answer of several joins it, on the document\'s own page', async ({ page, standin }) => {
+  const { id, guests, helpers } = await twoAsked(page, standin, (keys) => keys);
+  // Two names were read for Guests, and none for Helpers.
+  await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+    json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [{ field: guests, why: '', guess: { value: 'Alex\nRobin' }, others: [] }, { field: helpers, why: '', guess: null, others: [] }] },
+  }));
+  await page.goto(`/#/doc/${id}`);
+  const card = page.locator(`.callout [data-key="q-${guests}"]`);
+  const next = page.locator(`.callout [data-key="q-${helpers}"]`);
+  // A phone shows one question at a time.
+  await readIt(page, card);
+  await button(card, 'Add another…').click();
+  await card.getByRole('combobox').fill('Sam');
+  await button(card, 'File it').click();
+  await readIt(page, next);
+  await button(next, 'No Helpers').click();
+  await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  expect(await namesOf(page, id, guests)).toEqual(['Alex', 'Robin', 'Sam']);
+});
+
+test('a name typed to add to Tags does not go over a change made meanwhile', async ({ page, standin, expectError }) => {
+  const id = await plan(page);
+  await elsewhere(page, standin, id, { add_tags: [{ name: 'garage' }] });
+  await asks(page, id, { field: 'tag' });
+  await page.goto(`/#/review/${id}`);
+  await readIt(page, button(bar(page), 'Add another…'));
+  await button(bar(page), 'Add another…').click();
+  await bar(page).getByRole('textbox').fill('shed');
+  const had = await tagsOf(page, id);
+  await elsewhere(page, standin, id, { add_tags: [{ name: 'attic' }] });
+  await button(bar(page), 'File it').click();
+  await expect(page.locator('.toasts')).toContainText('changed meanwhile, so nothing was saved');
+  expect(await tagsOf(page, id)).toEqual([...had, 'attic'].sort());
+  // The box keeps what was typed, and nothing else, to send again.
+  await expect(bar(page).getByRole('textbox')).toHaveValue('shed');
+  await readIt(page, button(bar(page), 'File it'));
+  await button(bar(page), 'File it').click();
+  await expect.poll(async () => tagsOf(page, id)).toEqual([...had, 'attic', 'shed'].sort());
+  expectError(409, `/api/documents/${id}`);
+});
+
+for (const where of ['Review', 'the document\'s own page']) {
+  test(`a name typed into "Who is it about?" takes the place of the one there, on ${where}`, async ({ page, standin }) => {
+    const id = await plan(page);
+    const was = (await read(page, id)).people.map((p) => p.name);
+  await elsewhere(page, standin, id, { people: [{ name: 'Alex' }], seen: { people: was } });
+    await asks(page, id, { field: 'person' });
+    const own = where !== 'Review';
+    await page.goto(own ? `/#/doc/${id}` : `/#/review/${id}`);
+    const asked = own ? page.locator('.callout [data-key="q-person"]') : bar(page);
+    await readIt(page, button(asked, 'Someone else…'));
+    await button(asked, 'Someone else…').click();
+    await asked.getByRole(own ? 'combobox' : 'textbox').fill('Sam');
+    await button(asked, 'File it').click();
+    await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+    expect((await read(page, id)).people.map((p) => p.name)).toEqual(['Sam']);
+  });
+}
+
+for (const where of ['Review', 'the document\'s own page']) {
+  test(`a name typed where Tags holds only one takes its place, on ${where}`, async ({ page }) => {
+    const id = await plan(page);
+    await asks(page, id, { field: 'tag' });
+    const own = where !== 'Review';
+    await page.goto(own ? `/#/doc/${id}` : `/#/review/${id}`);
+    const asked = own ? page.locator('.callout [data-key="q-tag"]') : bar(page);
+    await readIt(page, button(asked, 'Something else…'));
+    await button(asked, 'Something else…').click();
+    await asked.getByRole(own ? 'combobox' : 'textbox').fill('bike');
+    await button(asked, 'File it').click();
+    await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+    expect(await tagsOf(page, id)).toEqual(['bike']);
+  });
+}
+
+test('a name typed over one that held a failed save does not take a held tag off', async ({ page, standin, expectError }) => {
+  const id = await plan(page);
+  await elsewhere(page, standin, id, { add_tags: [{ name: 'boiler' }, { name: 'gas' }] });
+  const had = await tagsOf(page, id);
+  await asks(page, id, { field: 'tag' });
+  let fail = true;
+  await page.route(`**/api/documents/${id}`, (route) => {
+    if (route.request().method() !== 'PATCH' || !fail) return route.fallback();
+    fail = false;
+    return route.fulfill({ status: 500, json: { error: 'something went wrong' } });
+  });
+  expectError(500, `/api/documents/${id}`);
+  await page.goto(`/#/review/${id}`);
+  await readIt(page, button(bar(page), 'Add another…'));
+  await button(bar(page), 'Add another…').click();
+  await bar(page).getByRole('textbox').fill('GAS');
+  await button(bar(page), 'File it').click();
+  await expect(page.locator('.toasts')).toContainText('Not saved');
+  await bar(page).getByRole('textbox').fill('shed');
+  await button(bar(page), 'File it').click();
+  await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  expect(await tagsOf(page, id)).toEqual([...had, 'shed'].sort());
+});
+
+// Two questions on a document of two tags, so that the first answer waits for the second.
+async function tagAndAmount(page, standin) {
+  const id = await plan(page);
+  await elsewhere(page, standin, id, { add_tags: [{ name: 'boiler' }] });
+  await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+    json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: ['tag', 'amount'].map((field) => ({ field, why: '', guess: null, others: [] })) },
+  }));
+  await page.goto(`/#/doc/${id}`);
+  const tag = page.locator('.callout [data-key="q-tag"]');
+  const type = async (name) => {
+    await readIt(page, tag);
+    await button(tag, 'Add another…').click();
+    await tag.getByRole('combobox').fill(name);
+    await button(tag, 'File it').click();
+  };
+  // A phone shows one question at a time, and turns to the next once one is answered.
+  const turn = async (to) => {
+    const arrow = page.locator('.callout').getByRole('button', { name: `${to} question` });
+    if (await arrow.isVisible()) await arrow.click();
+  };
+  const answerAmount = async () => {
+    const card = page.locator('.callout [data-key="q-amount"]');
+    await readIt(page, card);
+    await button(card, 'No Amount').click();
+  };
+  return { id, tag, type, turn, answerAmount };
+}
+
+test('each press of "Add another…" on the document\'s own page adds a name', async ({ page, standin }) => {
+  const { id, type, turn, answerAmount } = await tagAndAmount(page, standin);
+  const had = await tagsOf(page, id);
+  await type('shed');
+  await turn('Previous');
+  await type('attic');
+  await answerAmount();
+  await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  expect(await tagsOf(page, id)).toEqual([...had, 'shed', 'attic'].sort());
+});
+
+test('"Add another…" pressed while a save in the details is on its way still adds', async ({ page, standin }) => {
+  const { id, tag, type, turn } = await tagAndAmount(page, standin);
+  const had = await tagsOf(page, id);
+  await type('shed');
+  const details = await openDetails(page);
+  let release;
+  const held = new Promise((done) => { release = done; });
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (route.request().method() === 'PATCH') await held;
+    await route.fallback();
+  });
+  const sent = page.waitForRequest((r) => r.method() === 'PATCH');
+  await details.getByRole('button', { name: /^Date:/ }).click();
+  await details.getByLabel('Date', { exact: true }).fill('2026-11-20');
+  await details.getByLabel('Date', { exact: true }).press('Enter');
+  await sent;
+  await closeDetails(page);
+  await turn('Previous');
+  await readIt(page, tag);
+  await button(tag, 'Add another…').click();
+  release();
+  await expect.poll(() => tagsOf(page, id)).toEqual([...had, 'shed'].sort());
+  await expect(tag.getByRole('combobox')).toHaveAttribute('placeholder', 'Add a name');
+  await tag.getByRole('combobox').fill('attic');
+  await button(tag, 'File it').click();
+  await expect.poll(() => tagsOf(page, id)).toEqual([...had, 'shed', 'attic'].sort());
+});
+
+test('a box opened again and cancelled leaves the name typed before', async ({ page, standin }) => {
+  const { id, tag, type, turn, answerAmount } = await tagAndAmount(page, standin);
+  const had = await tagsOf(page, id);
+  await type('shed');
+  await turn('Previous');
+  await readIt(page, tag);
+  await button(tag, 'Add another…').click();
+  await button(tag, 'Cancel').click();
+  await turn('Next');
+  await answerAmount();
+  await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  expect(await tagsOf(page, id)).toEqual([...had, 'shed'].sort());
+});
+
+test('after a conflict on the document\'s own page, the box holds the typed tag alone', async ({ page, standin, expectError }) => {
+  const { id, tag, type, answerAmount } = await tagAndAmount(page, standin);
+  await type('shed');
+  await elsewhere(page, standin, id, { add_tags: [{ name: 'attic' }] });
+  await answerAmount();
+  await expect(tag.getByRole('combobox')).toHaveValue('shed');
+  await expect(page.locator('.toasts')).not.toContainText('and shed');
+});
+
+// A question about Tags alone, on a document that holds these, asked on Review or on the document's own page.
+async function tagsAsked(page, standin, where, more) {
+  const id = await plan(page);
+  if (more.length) await elsewhere(page, standin, id, { add_tags: more.map((name) => ({ name })) });
+  await asks(page, id, { field: 'tag' });
+  const own = where !== 'Review';
+  await page.goto(own ? `/#/doc/${id}` : `/#/review/${id}`);
+  const asked = own ? page.locator('.callout [data-key="q-tag"]') : bar(page);
+  const box = asked.getByRole(own ? 'combobox' : 'textbox');
+  const press = async (name) => {
+    await readIt(page, button(asked, name));
+    await button(asked, name).click();
+  };
+  const file = async (name) => {
+    await box.fill(name);
+    await readIt(page, button(asked, 'File it'));
+    await button(asked, 'File it').click();
+  };
+  const takeOff = async (name) => {
+    const tag = (await read(page, id)).tags.find((t) => t.name === name);
+    await elsewhere(page, standin, id, { remove_tags: [tag.id] });
+  };
+  const ends = async (names) => {
+    await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+    expect(await tagsOf(page, id)).toEqual([...names].sort());
+  };
+  return { id, asked, box, press, file, takeOff, ends };
+}
+
+for (const where of ['Review', 'the document\'s own page']) {
+  test(`where Tags holds one, "Add another…" adds beside "Something else…", on ${where}`, async ({ page, standin }) => {
+    const { asked, press, file, ends } = await tagsAsked(page, standin, where, []);
+    await expect(button(asked, 'Something else…')).toBeVisible();
+    await press('Add another…');
+    await file('bike');
+    await ends(['car', 'bike']);
+  });
+
+  test(`an added name survives a name taken off meanwhile, on ${where}`, async ({ page, standin, expectError }) => {
+    const { id, box, press, file, takeOff, ends } = await tagsAsked(page, standin, where, ['boiler']);
+    await press('Add another…');
+    await box.fill('shed');
+    await takeOff('car');
+    expectError(409, `/api/documents/${id}`);
+    await file('shed');
+    await expect(page.locator('.toasts')).toContainText(/changed|Changed/);
+    await expect(box).toHaveValue('shed');
+    await file('shed');
+    await ends(['boiler', 'shed']);
+  });
+
+  test(`a replacing name keeps what was added meanwhile, on ${where}`, async ({ page, standin, expectError }) => {
+    const { id, box, press, file, ends } = await tagsAsked(page, standin, where, []);
+    await press('Something else…');
+    await box.fill('bike');
+    await elsewhere(page, standin, id, { add_tags: [{ name: 'attic' }] });
+    expectError(409, `/api/documents/${id}`);
+    await file('bike');
+    await expect(box).toHaveValue('bike');
+    await file('bike');
+    await ends(['attic', 'bike']);
+  });
+}
+
+test('a box left open by a failed save corrects the name typed in it', async ({ page, standin, expectError }) => {
+  const { id, press, file, ends } = await tagsAsked(page, standin, 'the document\'s own page', ['boiler']);
+  let fail = true;
+  await page.route(`**/api/documents/${id}`, (route) => {
+    if (route.request().method() !== 'PATCH' || !fail) return route.fallback();
+    fail = false;
+    return route.fulfill({ status: 500, json: { error: 'something went wrong' } });
+  });
+  expectError(500, `/api/documents/${id}`);
+  await press('Add another…');
+  await file('shde');
+  await expect(page.locator('.callout')).toContainText('Not saved.');
+  await file('shed');
+  await ends(['car', 'boiler', 'shed']);
 });

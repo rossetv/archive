@@ -7,8 +7,8 @@ import { barParts, chips, endScreen, others } from './review/bar.js';
 import { addKey, details } from './review/sheets.js';
 import { beside, calm, doubtPage, fan, fetchAhead, frame, gestures, goTo, mark, pagesOf, placeOf, swap } from './review/pages.js';
 import { cameFrom, needsKey, whenBack, late, ran, askOn, patiently, DOUBT, LEFT_IN_DOUBT } from './review/pile.js';
-import { likeliest } from './review/answers.js';
-import { arrived, asAsked, attributeOf, current, file, isOn, onScreen, plural, read, said, settled, shown, takeBack, undoable } from './review/step.js';
+import { composed, joinable, likeliest, pressed } from './review/answers.js';
+import { arrived, asAsked, attributeOf, current, file, isMany, isOn, namesIn, onScreen, plural, read, said, settled, shown, takeBack, undoable } from './review/step.js';
 import { askLeave } from './settings/ui.js';
 import { uncovered } from './steps.js';
 
@@ -106,11 +106,14 @@ const unsent = () => {
     || (input === document.activeElement && 'changed' in input.dataset));
 };
 
+// What the field's box holds for an answer: of several names the typed one, which is last.
+const typedPart = (field, value) => String((isMany(field) ? namesIn(value).pop() : value) ?? '');
+
 // Whether moving on by itself would lose or leave behind something of the person's on the step on show. sent
 // holds the answers of theirs that have reached the server, if any have.
 function holding(sent) {
   const input = $('#rv-input');
-  const typedSince = unsent() && (input.validity.badInput || !sent || input.value.trim() !== String(sent[doubt().field] ?? ''));
+  const typedSince = unsent() && (input.validity.badInput || !sent || input.value.trim() !== typedPart(doubt().field, sent[doubt().field]));
   return typedSince || Object.entries(cur().picks).some(([field, value]) => sent?.[field] !== value);
 }
 
@@ -186,7 +189,7 @@ async function start(mine, wanted) {
   if (R !== mine) return;
   // Someone who cannot change settings cannot give the AI its key, so those documents are not theirs to review.
   const admin = mine.ctx.can('manage_settings');
-  const step = (docs, key) => ({ docs, key, at: 0, picks: {}, seen: {}, kept: {}, typed: new Set(), skips: 0, done: null, undo: [] });
+  const step = (docs, key) => ({ docs, key, at: 0, picks: {}, seen: {}, kept: {}, how: {}, typed: new Set(), skips: 0, done: null, undo: [] });
   R.steps = rows.filter((d) => !needsKey(d)).map((d) => step([d], false));
   const held = admin ? rows.filter(needsKey) : [];
   if (held.length) R.steps.push(step(held, true));
@@ -433,6 +436,9 @@ function answer(value, byHand) {
   const step = cur();
   const q = doubt();
   if (q.field !== 'none' && q.field !== 'read') {
+    // Given with the box open, a name does what the button that opened it said.
+    if (!R.edit) delete step.how[q.field];
+    else if (value && step.how[q.field]) value = composed(step.data.doc, q, step.how[q.field], value);
     step.picks[q.field] = value;
     step.seen[q.field] = current(step.data.doc, q.field) ?? '';
     step.typed[byHand ? 'add' : 'delete'](q.field);
@@ -440,7 +446,7 @@ function answer(value, byHand) {
     const input = $('#rv-input');
     // A suggestion taken with the field open is what the field says from here on, and is not something typed.
     if (input && !byHand) {
-      input.value = input.defaultValue = value ?? '';
+      input.value = input.defaultValue = typedPart(q.field, value);
       delete input.dataset.changed;
     }
   }
@@ -893,12 +899,14 @@ function drawBar() {
       key: once(() => { R.note?.close(); addKey(R.ctx, step.docs, () => keyed(step)); }),
       open: () => R.ctx.navigate('#/doc/' + step.docs[0].id),
       // A second press meant for the question before would open this one to type in.
-      edit: once(() => {
+      edit: (e, replace) => once(() => {
+        const q = doubt();
+        if (joinable(q.field)) cur().how[q.field] = pressed(cur().data.doc, q, cur().picks[q.field], undefined, replace);
         R.edit = true;
         drawBar();
-        if (doubt().field === 'type') offer('type', '');
-        R.zoomed = frame(sheet(), doubt(), barHeight());
-      }),
+        if (q.field === 'type') offer('type', '');
+        R.zoomed = frame(sheet(), q, barHeight());
+      })(e),
       cancel,
       save: once(save),
       suggest: (e) => offer(doubt().field, e.target.value.trim()),
@@ -912,7 +920,7 @@ function drawBar() {
   const input = $('#rv-input');
   if (!input) { q.focus({ preventScroll: true }); return; }
   input.addEventListener('input', () => { input.dataset.changed = ''; });
-  if (kept !== undefined) input.value = kept;
+  if (kept !== undefined) input.value = typedPart(doubt().field, kept);
   input.focus();
   if (input.type === 'text') input.select();
   // With a mouse the calendar would open over the question; the field takes typing and has its own icon.
@@ -934,6 +942,7 @@ function cancel() {
   delete cur().kept[field];
   delete cur().picks[field];
   delete cur().seen[field];
+  delete cur().how[field];
   R.edit = false;
   drawBar();
 }

@@ -103,7 +103,7 @@ function answers({ step, data, edit, previous, on, me }) {
         ...(date ? { type: 'date' } : { type: 'text', autocomplete: 'off', enterkeyhint: 'done', inputmode: kind === 'amount' && 'decimal' }),
         ...(kind === 'date' && { min: '1900-01-01', max: '2199-12-31' }),
         value: named ? '' : step.picks[field] ?? current(doc, field) ?? '',
-        placeholder: named ? (kind === 'id' ? 'Type an ID' : 'Type a name') : null,
+        placeholder: named ? (kind === 'id' ? 'Type an ID' : step.how[field]?.adds ? 'Add a name' : 'Type a name') : null,
         oninput: named ? on.suggest : null,
       });
     }

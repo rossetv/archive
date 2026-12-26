@@ -122,8 +122,9 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, set a
 	return s.record(ctx, tx, p, store.NewBatch(), actionUndo, a, into, c.Documents, nil, nil)
 }
 
-// later refuses c while a later change to the same attribute still stands: for
-// a merge, to either of the two.
+// later refuses c while a later change to the same attribute still stands. A
+// merge moved values alone, so it waits only for a later merge or delete of
+// either of the two, and leaves an edit as it is.
 func later(ctx context.Context, tx *sql.Tx, set attributes.Set, c entry) error {
 	other := c.into
 	if other == 0 {
@@ -131,7 +132,8 @@ func later(ctx context.Context, tx *sql.Tx, set attributes.Set, c entry) error {
 	}
 	var id int64
 	err := tx.QueryRowContext(ctx, `SELECT attribute_id FROM attribute_changes WHERE id > ?1 AND undone_at IS NULL AND action <> 'undo'
-		AND (attribute_id IN (?2, ?3) OR into_id IN (?2, ?3)) ORDER BY id DESC LIMIT 1`, c.id, c.attribute, other).Scan(&id)
+		AND (?4 <> ?5 OR action IN (?5, ?6))
+		AND (attribute_id IN (?2, ?3) OR into_id IN (?2, ?3)) ORDER BY id DESC LIMIT 1`, c.id, c.attribute, other, c.Action, actionMerge, actionDelete).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) && c.Action == actionMerge {
 		// A value of the kept one renamed away or removed since would leave the
 		// merge's moves pointing at nothing.

@@ -183,7 +183,7 @@ func TestTheUndoOfAMergeWaitsForLaterChangesToTheKeptOne(t *testing.T) {
 				w.t.Fatal(err)
 			}
 		},
-		"the kept one renamed": func(w *world, into string) { w.patch(into, attrchange.Patch{Name: ptr("Side")}) },
+		"the kept one deleted": func(w *world, into string) { w.delete(into) },
 	}
 	for name, change := range later {
 		t.Run(name, func(t *testing.T) {
@@ -194,9 +194,23 @@ func TestTheUndoOfAMergeWaitsForLaterChangesToTheKeptOne(t *testing.T) {
 			change(w, into)
 			_, err := w.s.Undo(ctx, admin, batch, false)
 			refused(t, err)
-			w.want(`SELECT COUNT(*) FROM attributes WHERE deleted_at IS NOT NULL`, "1")
+			w.want(`SELECT COUNT(*) FROM attributes WHERE key = '`+from+`' AND deleted_at IS NOT NULL`, "1")
 		})
 	}
+}
+
+func TestTheUndoOfAMergeKeepsAnEditOfTheKeptOneMadeSince(t *testing.T) {
+	w := newWorld(t)
+	from, into := w.add("Club", attributes.One), w.add("Team", attributes.One)
+	w.set(1, from, one("Chess"))
+	before := w.held()
+	batch := w.merge(from, into)
+	w.patch(into, attrchange.Patch{Name: ptr("Side"), Rule: ptr("The side played for.")})
+	w.undo(batch)
+	if got := w.held(); got != before {
+		t.Errorf("after the undo\n%s\nwant\n%s", got, before)
+	}
+	w.want(`SELECT name, rule FROM attributes WHERE key = '`+into+`'`, "Side|The side played for.")
 }
 
 func TestADocumentsEarlierEntryIsReplacedByTheMerge(t *testing.T) {

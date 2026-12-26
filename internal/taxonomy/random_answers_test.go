@@ -157,9 +157,7 @@ func answerAndUndo(t *testing.T, r *rand.Rand) {
 			if had := column(of, id); len(had) == 0 {
 				err := s.AddID(ctx, admin, k.kind, account, id)
 				note("add %s to account %d: %v", id, account, err)
-				// The undo of an edit that had put the same ID on an account takes it off.
-				joined := column(`SELECT h.id FROM history h, json_each(h.new, '$.joined') j WHERE h.field = ? AND h.undone_at IS NULL AND j.value = ?`, k.kind, id)
-				inSettings[id] = err == nil && len(joined) == 0
+				inSettings[id] = err == nil
 			} else {
 				_, _ = fmt.Sscan(had[0], &account)
 				err := s.RemoveID(ctx, admin, k.kind, account, id)

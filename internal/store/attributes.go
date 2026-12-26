@@ -714,9 +714,14 @@ func (e *editor) addID(a attributes.Attribute, value int64, id string) error {
 	return err
 }
 
-// unjoin takes off their account the IDs a change put there, keeping one that a
-// document prints, the one the account is named by and its last.
-func (e *editor) unjoin(a attributes.Attribute, ids []string) error {
+// unjoin takes off their account the IDs that the change of the entry hid put
+// there, keeping one that a document prints or a person typed in Settings, the
+// one the account is named by, its last, and all while the change holds elsewhere.
+func (e *editor) unjoin(a attributes.Attribute, hid int64) error {
+	ids, err := e.letGo(hid)
+	if err != nil {
+		return err
+	}
 	for _, id := range ids {
 		value, err := e.owner(a, id)
 		if err != nil {
@@ -727,11 +732,18 @@ func (e *editor) unjoin(a attributes.Attribute, ids []string) error {
 		}
 		var name string
 		var held int
-		if err := e.tx.QueryRowContext(e.ctx, `SELECT name, (SELECT COUNT(*) FROM attribute_ids i WHERE i.attribute_id = v.attribute_id AND i.value_id = v.id)
-			FROM attribute_values v WHERE v.id = ?`, value).Scan(&name, &held); err != nil {
+		var byHand bool
+		if err := e.tx.QueryRowContext(e.ctx, `SELECT v.name, i.by_hand, (SELECT COUNT(*) FROM attribute_ids o WHERE o.attribute_id = v.attribute_id AND o.value_id = v.id)
+			FROM attribute_values v JOIN attribute_ids i ON i.attribute_id = v.attribute_id AND i.norm = ? WHERE v.id = ?`,
+			idmatch.Norm(id), value).Scan(&name, &byHand, &held); err != nil {
 			return err
 		}
-		if held <= 1 || idmatch.Norm(name) == idmatch.Norm(id) {
+		if held <= 1 || byHand || idmatch.Norm(name) == idmatch.Norm(id) {
+			continue
+		}
+		if shared, err := e.shared(a, hid, value); err != nil {
+			return err
+		} else if shared {
 			continue
 		}
 		printed, err := e.printedOn(a, value)
@@ -757,7 +769,7 @@ func (e *editor) dropMade(a attributes.Attribute, account int64) error {
 	key := fmt.Sprintf(`"id":%d,`, account)
 	_, err := e.tx.ExecContext(e.ctx, `DELETE FROM attribute_values WHERE id = ?1 AND attribute_id = ?2 AND own_name = ''
 		AND (SELECT COUNT(*) FROM attribute_ids WHERE attribute_id = ?2 AND value_id = ?1) = 1
-		AND EXISTS (SELECT 1 FROM attribute_ids i WHERE i.attribute_id = ?2 AND i.value_id = ?1 AND i.shown = attribute_values.name)
+		AND EXISTS (SELECT 1 FROM attribute_ids i WHERE i.attribute_id = ?2 AND i.value_id = ?1 AND i.shown = attribute_values.name AND i.by_hand = 0)
 		AND NOT EXISTS (SELECT 1 FROM attribute_aliases WHERE attribute_id = ?2 AND value_id = ?1)
 		AND NOT EXISTS (SELECT 1 FROM document_values WHERE attribute_id = ?2 AND value_id = ?1)
 		AND NOT EXISTS (SELECT 1 FROM value_changes WHERE kind = ?3 AND ?1 IN (old_id, new_id))
@@ -970,13 +982,10 @@ func (e *editor) restoreList(d *docState, a attributes.Attribute, l ListField, l
 	return e.setList(d, l, out)
 }
 
-// letGo is the IDs that undoing the entry hid takes back: none while another
-// entry of its batch stands, not replaced since, else all that the batch added, which
-// only one of its entries may name.
+// letGo is the IDs that the batch of the entry hid added, which only one of its
+// entries may name.
 func (e *editor) letGo(hid int64) ([]string, error) {
-	rows, err := e.tx.QueryContext(e.ctx, `SELECT o.new, o.id <> h.id AND o.undone_at IS NULL
-		AND NOT EXISTS (SELECT 1 FROM history l WHERE l.document_id = o.document_id AND l.field = o.field AND l.id > o.id AND l.undone_at IS NULL)
-		FROM history h
+	rows, err := e.tx.QueryContext(e.ctx, `SELECT o.new FROM history h
 		JOIN history o ON o.id = h.id OR o.batch = h.batch AND o.field = h.field WHERE h.id = ?`, hid)
 	if err != nil {
 		return nil, err
@@ -985,16 +994,23 @@ func (e *editor) letGo(hid int64) ([]string, error) {
 	var out []string
 	for rows.Next() {
 		var new sql.NullString
-		var stands bool
-		if err := rows.Scan(&new, &stands); err != nil {
+		if err := rows.Scan(&new); err != nil {
 			return nil, err
-		}
-		if stands {
-			return nil, nil
 		}
 		out = append(out, joinedOf(new)...)
 	}
 	return out, rows.Err()
+}
+
+// shared reports whether another document of hid's batch is on the account by
+// that change: its entry stands, or Claude undid it and that was undone in turn.
+func (e *editor) shared(a attributes.Attribute, hid, account int64) (yes bool, err error) {
+	err = e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history h
+		JOIN history o ON o.batch = h.batch AND o.field = h.field AND o.id <> h.id
+		JOIN document_values v ON v.document_id = o.document_id AND v.attribute_id = ? AND v.value_id = ?
+		WHERE h.id = ? AND (o.undone_at IS NULL OR EXISTS (SELECT 1 FROM history c WHERE c.document_id = o.document_id AND c.field = o.field
+			AND c.id > o.id AND c.at = o.undone_at AND c.via_claude = 1 AND c.undone_at IS NOT NULL)))`, a.ID, account, hid).Scan(&yes)
+	return yes, err
 }
 
 // joinedOf is the IDs one side of an account's history entry says were added.

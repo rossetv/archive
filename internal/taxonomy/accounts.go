@@ -176,8 +176,8 @@ func (s *Service) change(ctx context.Context, p authz.Principal, kind string, id
 	})
 }
 
-// AddID puts an ID on an account. One the account has changes nothing; one that
-// another has is an IDTakenError.
+// AddID puts an ID on an account, or marks one it has as typed by a person, whom
+// no undo of a document's change overrules. One that another has is an IDTakenError.
 func (s *Service) AddID(ctx context.Context, p authz.Principal, kind string, id int64, added string) error {
 	added, err := cleanName(added)
 	if err != nil || idmatch.Norm(added) == "" {
@@ -188,14 +188,14 @@ func (s *Service) AddID(ctx context.Context, p authz.Principal, kind string, id 
 	err = s.change(ctx, p, kind, id, kindInfo.account, func(tx *sql.Tx, k kindInfo) error {
 		owner, err := idOwner(ctx, tx, k, added)
 		switch {
-		case err != nil || owner == id:
+		case err != nil:
 			return err
-		case owner != 0:
+		case owner != 0 && owner != id:
 			taken, of = owner, k
 			return nil
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO attribute_ids (attribute_id, norm, value_id, shown) VALUES (?, ?, ?, ?)`,
-			k.ID, idmatch.Norm(added), id, added)
+		_, err = tx.ExecContext(ctx, `INSERT INTO attribute_ids (attribute_id, norm, value_id, shown, by_hand) VALUES (?, ?, ?, ?, 1)
+			ON CONFLICT DO UPDATE SET by_hand = 1`, k.ID, idmatch.Norm(added), id, added)
 		return err
 	})
 	if err != nil || taken == 0 {

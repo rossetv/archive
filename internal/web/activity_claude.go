@@ -19,6 +19,7 @@ import (
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cleantext"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/money"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
@@ -757,8 +758,31 @@ func (d *Docs) changeUndo(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.audit(r, seclog.SettingChanged, map[string]any{"setting": "attribute", "action": "undo", "name": c.Name, "key": c.Key})
-		JSON(w, http.StatusOK, undoneChange{Message: attributeUndoneWords(c)})
+		words := attributeUndoneWords(c)
+		if c.Action == "delete" || c.Action == "merge" {
+			// The undo is done: what cannot be read now only leaves this unsaid.
+			if set, err := attributes.Load(context.WithoutCancel(r.Context()), d.DB.R); err == nil {
+				words += leftOff(set, c)
+			}
+		}
+		JSON(w, http.StatusOK, undoneChange{Message: words})
 	}
+}
+
+// leftOff says that what an undo brought back had no room among those on.
+func leftOff(set attributes.Set, c attrchange.Change) string {
+	on, off := 0, false
+	for _, a := range set {
+		if a.On() {
+			on++
+		} else if a.Key == c.Key {
+			off = true
+		}
+	}
+	if !off || on < limits.AttributesOn {
+		return ""
+	}
+	return fmt.Sprintf(". %s is turned off: %d attributes are on already", inQuotes(c.Name), limits.AttributesOn)
 }
 
 // listUndo takes back a change to the values of a list.

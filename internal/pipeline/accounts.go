@@ -225,6 +225,10 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 			return choice{}, "", nil, err
 		}
 		if strange {
+			// The model's own ID, printed too, is likelier than one quoted from another sender.
+			if main != "" && of(main).value != pick.value && idmatch.Printed(text.all, main) {
+				return choice{}, whyTwo, []choice{of(main), pick}, nil
+			}
 			return choice{}, whySender, []choice{pick}, nil
 		}
 	}

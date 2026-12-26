@@ -764,3 +764,22 @@ func TestAnAccountKeptFromTheReaderIsNotToldOfByWhyTheyAreAsked(t *testing.T) {
 		}
 	}
 }
+
+func TestAnIDTheModelGivesIsOfferedBeforeTheKnownAccountOfAnotherSender(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.fake.set("account", idAnswer("1234 5678"))
+	e.file(t, "Account 1234 5678")
+	e.fake.set("sender", "Umbrella Bank")
+	e.fake.set("account", idAnswer("8765 4321"))
+	id := e.file(t, "Umbrella Bank account 8765 4321, direct debit to 1234 5678")
+	e.status(t, id, "needs_look")
+	r := e.review(t, id)
+	if len(r.Doubts) != 1 || r.Doubts[0].Why != whyTwo || r.Doubts[0].Guess == nil || len(r.Doubts[0].Others) != 1 {
+		t.Fatalf("review = %+v", r.Doubts)
+	}
+	if got := []string{r.Doubts[0].Guess.ID, r.Doubts[0].Others[0].ID}; !slices.Equal(got, []string{"8765 4321", "1234 5678"}) {
+		t.Errorf("offered %v", got)
+	}
+}

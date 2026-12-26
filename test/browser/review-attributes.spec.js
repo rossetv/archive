@@ -206,3 +206,11 @@ test('leaving while a document found settled is being looked into says what was 
   await expect(page.locator('.toasts')).toContainText('was sorted out meanwhile. What you changed was not sent.');
   await expect(page.locator('.toasts')).not.toContainText('Not saved');
 });
+
+test('both numbers the paper prints stay on offer beside the box for another ID', async ({ page }) => {
+  const id = await plan(page);
+  await page.goto(`/#/review/${id}`);
+  await readIt(page, bar(page));
+  await button(bar(page), 'Another ID…').click();
+  for (const number of ['5530 1188', 'SM-44019']) await expect(button(bar(page), number)).toBeVisible();
+});

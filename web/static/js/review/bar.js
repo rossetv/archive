@@ -30,8 +30,9 @@ export function endScreen({ rest, did, where, again, leave }) {
 
 export const chips = (values, pick, now) => values.map((v) => chip(v, (e) => pick(v, e), { value: v, now: v === now }));
 
-// The other values the document itself suggests for the field in doubt.
-export const others = (q, pick) => q.others.map((c) => {
+// The other values the document itself suggests for the field in doubt. Of IDs the likeliest is one of them: a paper
+// prints it as much as the rest, and it is not yet the document's.
+export const others = (q, pick) => [isAdded(q.field) && attributeOf(q.field).kind === 'id' && q.guess, ...q.others].filter(Boolean).map((c) => {
   // An account is written with its provider, and answered by its ID.
   const text = c.id ? c.value : shown(q.field, c.value);
   return chip(text, (e) => pick(valueOf(c), e), { value: valueOf(c) });

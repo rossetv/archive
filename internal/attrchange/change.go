@@ -571,7 +571,7 @@ func fillable(set attributes.Set, key string) (attributes.Attribute, error) {
 func unfilled(a attributes.Attribute) (string, []any) {
 	marked, mark := handMark(a, "d.id")
 	return " WHERE d.trashed_at IS NULL AND d.status <> 'processing' AND d.id NOT IN (" + carriers(a) + ") AND NOT " + marked +
-		" AND (? OR d.collection_id IN (SELECT collection_id FROM attribute_collections WHERE attribute_id = ?))",
+			" AND (? OR d.collection_id IN (SELECT collection_id FROM attribute_collections WHERE attribute_id = ?))",
 		[]any{mark, a.Everywhere, a.ID}
 }
 

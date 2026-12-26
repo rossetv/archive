@@ -241,7 +241,10 @@ func TestOnlyTheReasonsForAFileNotReadAreFaults(t *testing.T) {
 	for reason, want := range map[string]string{
 		"Password protected": Locked,
 		"Too many pages":     Large,
-		"This picture is too large. Take or save it under 25 megapixels and add it again.": Large,
+		"This picture is too large. Take or save it under 25 megapixels and add it again.":                                    Large,
+		"This picture takes too much memory to open. Save it as an ordinary JPEG (not progressive or CMYK) and add it again.": Large,
+		"Reading this picture took too long. Try again, or add a smaller copy of it.":                                         Large,
+		"This picture could not be read. Save it as a JPEG and add it again.":                                                 Damaged,
 		"Could not be read as a PDF":                                   Damaged,
 		"This kind of image is not supported":                          Damaged,
 		"This file could not be read":                                  Damaged,

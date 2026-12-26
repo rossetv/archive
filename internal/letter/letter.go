@@ -52,9 +52,13 @@ func Fault(reason string) string {
 	switch {
 	case reason == "Password protected":
 		return Locked
-	case reason == "Too many pages", strings.HasPrefix(reason, "This picture is too large"):
+	case reason == "Too many pages",
+		strings.HasPrefix(reason, "This picture is too large"),
+		strings.HasPrefix(reason, "This picture takes too much memory to open"),
+		strings.HasPrefix(reason, "Reading this picture took too long"):
 		return Large
 	case reason == "Could not be read as a PDF",
+		strings.HasPrefix(reason, "This picture could not be read"),
 		reason == "This kind of image is not supported",
 		reason == "This file could not be read",
 		reason == "This file stopped Archive while processing; it was set aside":

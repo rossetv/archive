@@ -3,7 +3,9 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -47,6 +49,7 @@ type copyOut struct {
 	Result      string `json:"result"`
 	Name        string `json:"file_name"`
 	SizeBytes   int64  `json:"size_bytes"`
+	SHA256      string `json:"sha256"`
 	AsJPEG      bool   `json:"turned_into_jpeg,omitempty"`
 	TheirAnswer string `json:"their_answer"`
 }
@@ -61,7 +64,7 @@ func (t *tools) addCopy(s *sdk.Server) {
 		apps = append(apps, a.Host())
 	}
 	add(t, s, "copy_document_to_app", "Copy a document to another app",
-		"Copy a document's original file from Archive straight to another app ("+strings.Join(apps, ", ")+"), without you seeing the file. First get a one-time link from that app's own link tool (Budget's, for example, or the tool of a mail or chat app that makes a link for a file to send), then give it here with the document's id. The file goes as it is, under its own file name; only a HEIC photo may be turned into a JPEG, for an app that needs that. If the result is unclear, never repeat the copy without first looking in that app.",
+		"Copy a document's original file from Archive straight to another app ("+strings.Join(apps, ", ")+"), without you seeing the file. First get a one-time link from that app's own link tool (Budget's, for example, or the tool of a mail or chat app that makes a link for a file to send), then give it here with the document's id. The file goes as it is, under its own file name; only a HEIC photo may be turned into a JPEG, for an app that needs that. The answer has the sha256 of the bytes sent: when the file is to go out by WhatsApp, give it to send_handed_file as sha256. If the result is unclear, never repeat the copy without first looking in that app.",
 		&sdk.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(true)}, t.copyDocument)
 }
 
@@ -149,6 +152,8 @@ func (t *tools) copyDocument(ctx context.Context, in copyIn) (any, error) {
 		}
 		file.Name = strings.TrimSuffix(file.Name, path.Ext(file.Name)) + ".jpg"
 		file.Size, file.Content = int64(len(data)), bytes.NewReader(data)
+		sum := sha256.Sum256(data)
+		sha = hex.EncodeToString(sum[:])
 	}
 
 	if end, _ := ctx.Deadline(); time.Until(end) < sendLeast {
@@ -170,7 +175,7 @@ func (t *tools) copyDocument(ctx context.Context, in copyIn) (any, error) {
 	t.audit(ctx, seclog.DocumentCopied, map[string]any{"document_id": in.ID, "app": link.Host(), "result": result, "actor": "Claude"})
 	switch {
 	case err == nil:
-		return copyOut{DocumentID: in.ID, App: link.Host(), Result: result, Name: file.Name, SizeBytes: file.Size, AsJPEG: asJPEG, TheirAnswer: appWords(answer)}, nil
+		return copyOut{DocumentID: in.ID, App: link.Host(), Result: result, Name: file.Name, SizeBytes: file.Size, SHA256: sha, AsJPEG: asJPEG, TheirAnswer: appWords(answer)}, nil
 	case errors.As(err, &refused):
 		return nil, badInput(refusal(link.Host(), refused))
 	case unclear != nil:

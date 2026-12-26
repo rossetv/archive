@@ -35,6 +35,8 @@ Then fill in two things under **Settings, Sign-in**:
 
 Claude's upload links need no sign-in: the one-time link is the key. If your proxy asks for one, let only `POST /drop` through without it, and rate-limit that path there as well. The link's code comes in the `X-Upload-Token` header: keep it out of the proxy's logs.
 
+What an upload cut off by a crash leaves behind is cleared when Archive next starts. If `docker logs` says `waiting copy too old`, restart Archive to clear it.
+
 No HTTPS yet? Set up through a tunnel, `ssh -L 8080:localhost:8080 <host>`, at `http://localhost:8080`.
 
 ## Update
@@ -59,9 +61,27 @@ Everything else is set in the web app.
 | `ARCHIVE_ADDR` | `:8080` | listen address |
 | `ARCHIVE_KEY` | `/data/archive.key` | [key file](backup.md#the-key-file) |
 | `ARCHIVE_HANDOVER` | none | [apps Claude may copy documents to](#copy-to-another-app) |
+| `ARCHIVE_PUBLIC_DOOR` | none | [socket for Claude's uploads](#separate-doors-for-uploads) |
+| `ARCHIVE_APPS_DOOR` | none | [address for other apps' uploads](#separate-doors-for-uploads) |
+| `ARCHIVE_UPLOAD_URL` | the public address's `/drop` | [where Claude's upload links point](#separate-doors-for-uploads) |
 | `HTTPS_PROXY`, `NO_PROXY` | none | outgoing proxy for the AI and the mailbox |
 
 For mail, the outgoing proxy must allow `CONNECT` to port 993 (143 for STARTTLS). If it does not, name the mail server in `NO_PROXY`.
+
+## Separate doors for uploads
+
+Without these settings, every upload by link arrives at `/drop` on the main port. Each one is optional.
+
+```
+ARCHIVE_PUBLIC_DOOR=unix:/door/public.sock
+ARCHIVE_UPLOAD_URL=https://drop.example.test/archive
+ARCHIVE_APPS_DOOR=192.0.2.10:8082
+```
+
+- `ARCHIVE_PUBLIC_DOOR` opens a unix socket that takes Claude's uploads and nothing else. Anyone who reaches the socket may connect, so let only Archive and your proxy into its folder.
+- `ARCHIVE_UPLOAD_URL` is the HTTPS address Claude's links are made at. Your proxy passes it on as `POST /drop`, and on the socket names the sender's address in `X-Real-IP`.
+- `ARCHIVE_APPS_DOOR` takes other apps' uploads, as `POST /drop` on one IP address of Archive's. The main port's `/drop` then takes Claude's links only, so have those apps send to this address.
+- With a malformed value Archive does not start.
 
 ## Copy to another app
 

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -608,5 +609,130 @@ func TestPutDoesNotMakeAFolderThatMustExist(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "files")); err == nil {
 		t.Error("made the folder again")
+	}
+}
+
+func TestPutCheckedStoresOnlyThePromisedFile(t *testing.T) {
+	t.Parallel()
+	s := New(t.TempDir())
+	data := []byte("the promised file")
+	n, sum := int64(len(data)), sumOf(data)
+	for name, c := range map[string]struct {
+		body string
+		size int64
+		sum  string
+		want error
+	}{
+		"other bytes":     {"another file here", n, sum, ErrOtherFile},
+		"shorter":         {"the promised", n, sum, ErrOtherFile},
+		"other size":      {string(data), n + 1, sum, ErrOtherFile},
+		"over the cap":    {strings.Repeat("x", 101), n, sum, ErrTooLarge},
+		"size alone":      {string(data), n, "", ErrInvalid},
+		"sum alone":       {string(data), 0, sum, ErrInvalid},
+		"not a sum":       {string(data), n, "abc", ErrInvalid},
+		"a negative size": {string(data), -1, sum, ErrInvalid},
+	} {
+		if _, _, err := s.PutChecked(bg, strings.NewReader(c.body), 100, c.size, c.sum, nil); !errors.Is(err, c.want) {
+			t.Errorf("%s: got %v, want %v", name, err, c.want)
+		}
+	}
+	if got := leftovers(t, s.root); len(got) != 0 {
+		t.Fatalf("left %v", got)
+	}
+
+	dst, _ := s.Path(sum)
+	told := ""
+	sha, size, err := s.PutChecked(bg, bytes.NewReader(data), 100, n, sum, func(sha string) error {
+		if _, err := os.Lstat(dst); err == nil {
+			t.Error("told after the file took its place")
+		}
+		told = sha
+		return nil
+	})
+	if err != nil || sha != sum || size != n || told != sum {
+		t.Fatalf("%q %d %v, told %q", sha, size, err, told)
+	}
+
+	age(t, dst, time.Hour)
+	before, err := os.Stat(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.PutChecked(bg, strings.NewReader("another file here"), 100, n, sum, nil); !errors.Is(err, ErrOtherFile) {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(dst)
+	if err != nil || !after.ModTime().Equal(before.ModTime()) || len(leftovers(t, s.root)) != 1 {
+		t.Fatalf("the stored file was touched: %v %v", err, leftovers(t, s.root))
+	}
+}
+
+func TestPutCheckedStoresNothingWhenItCannotTellFirst(t *testing.T) {
+	t.Parallel()
+	s := New(t.TempDir())
+	boom := errors.New("boom")
+	if _, _, err := s.PutChecked(bg, strings.NewReader("x"), 100, 0, "", func(string) error { return boom }); !errors.Is(err, boom) {
+		t.Fatal(err)
+	}
+	if got := leftovers(t, s.root); len(got) != 0 {
+		t.Fatalf("left %v", got)
+	}
+}
+
+func write(t *testing.T, p string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestMindTemporariesRemovesThoseUnderFilesAndNothingElse(t *testing.T) {
+	t.Parallel()
+	s := New(t.TempDir())
+	sha, _, err := s.Put(bg, strings.NewReader("an original"), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, _ := s.Path(sha)
+	write(t, filepath.Join(s.root, "files", tmpPrefix+"cut-off"))
+	write(t, filepath.Join(filepath.Dir(original), tmpPrefix+"half-moved"))
+	derived := write(t, filepath.Join(s.root, "derived", tmpPrefix+"d"))
+	cached := write(t, filepath.Join(s.root, "cache", tmpPrefix+"c"))
+
+	ctx, stop := context.WithCancel(bg)
+	stop()
+	s.MindTemporaries(ctx)
+
+	want := []string{cached, derived, original}
+	if got := leftovers(t, s.root); !slices.Equal(got, want) {
+		t.Errorf("left %v, want %v", got, want)
+	}
+}
+
+// Not parallel: it reads the default logger.
+func TestATemporaryFileGrownTooOldIsLoggedOnceWithoutItsName(t *testing.T) {
+	var out bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	s := New(t.TempDir())
+	p := write(t, filepath.Join(s.root, "files", tmpPrefix+"secretname"))
+	written := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(p, written, written); err != nil {
+		t.Fatal(err)
+	}
+	seen := s.logTooOld(written.Add(16*time.Minute), nil)
+	if out.Len() != 0 {
+		t.Fatalf("logged early: %s", out.String())
+	}
+	seen = s.logTooOld(written.Add(17*time.Minute), seen)
+	s.logTooOld(written.Add(22*time.Minute), seen)
+	if log := out.String(); strings.Count(log, "waiting copy too old") != 1 || strings.Contains(log, "secretname") {
+		t.Errorf("log: %s", log)
 	}
 }

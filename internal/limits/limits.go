@@ -14,12 +14,15 @@ const (
 	// MaxUploadsAtOnce caps uploads by link running together, each of which holds
 	// disk and memory until it ends.
 	MaxUploadsAtOnce = 8
+	// MaxUploadsPerPerson is one person's share of them.
+	MaxUploadsPerPerson = 4
 	// MaxFileNameBytes caps the file name a caller may send; the stored name is
 	// cut shorter.
 	MaxFileNameBytes = 1024
-	// UploadDeadline is the time one upload has in all: MaxUploadBytes in that
-	// time needs under 1.5 Mbit/s.
-	UploadDeadline = 10 * time.Minute
+	// UploadGrace and UploadBytesPerSecond give one upload its time: the grace,
+	// and then what its size needs at that speed.
+	UploadGrace          = 30 * time.Second
+	UploadBytesPerSecond = 256 << 10
 	// DropReadDeadline is how long an upload link request may take to send before
 	// it has claimed a link, so that an unknown sender cannot hold a connection.
 	DropReadDeadline = 10 * time.Second
@@ -136,8 +139,11 @@ const (
 	// PdfiumSlowPages is how many slow pages rest their whole file.
 	PdfiumSlowPages = 3
 
-	// UploadLinkTTL is how long a one-time upload link works.
+	// UploadLinkTTL is how long after a link for another app is made an upload
+	// over it may begin, and PublicLinkTTL the same for a link made for one file,
+	// which its holder sends at once.
 	UploadLinkTTL = 15 * time.Minute
+	PublicLinkTTL = 5 * time.Minute
 	// MaxLiveUploadLinks caps the links one person has waiting at once.
 	MaxLiveUploadLinks = 50
 	// UploadLinkTries is how often one link may be tried: room to send the right

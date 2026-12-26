@@ -66,6 +66,11 @@ func ClientIP(ctx context.Context) string {
 	return s
 }
 
+// WithClientIP names the caller's address for a listener that New does not serve.
+func WithClientIP(ctx context.Context, ip string) context.Context {
+	return context.WithValue(ctx, clientIPKey, ip)
+}
+
 // trusts says whether an address is in one of the prefixes.
 func trusts(cidrs []string) func(string) bool {
 	var nets []netip.Prefix

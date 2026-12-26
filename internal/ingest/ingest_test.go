@@ -3,9 +3,12 @@ package ingest
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -347,5 +350,49 @@ func TestAnUploaderWhoCannotViewIsToldOnlyOfTheirOwnCopies(t *testing.T) {
 	again, err := s.Ingest(ctx, blind, up("c.pdf", pdf("same")))
 	if err != nil || !again.Duplicate || again.DocumentID != own.DocumentID {
 		t.Fatalf("own copy: %+v err=%v", again, err)
+	}
+}
+
+func TestOnlyThePromisedFileBecomesADocument(t *testing.T) {
+	s, d := setup(t)
+	want := pdf("promised")
+	sum := sha256.Sum256(want)
+	promised := func(body []byte) Input {
+		in := up("bill.pdf", body)
+		in.Size, in.SHA256 = int64(len(want)), hex.EncodeToString(sum[:])
+		return in
+	}
+	if _, err := s.Ingest(context.Background(), principal(1, 1), promised(pdf("somebody"))); !errors.Is(err, ErrOtherFile) {
+		t.Fatalf("got %v", err)
+	}
+	if n := count(t, d, `SELECT (SELECT count(*) FROM documents) + (SELECT count(*) FROM cleanable_files)`); n != 0 {
+		t.Fatalf("%d rows for a refused file", n)
+	}
+	if res, err := s.Ingest(context.Background(), principal(1, 1), promised(want)); err != nil || res.DocumentID == 0 {
+		t.Fatalf("%+v %v", res, err)
+	}
+}
+
+// A stop between the file taking its place and its document must not leave a file the clean-up cannot place.
+func TestAFileIsKnownToTheCleanUpBeforeItTakesItsPlace(t *testing.T) {
+	s, d := setup(t)
+	body := pdf("a")
+	sum := sha256.Sum256(body)
+	dst, err := s.Files.Path(hex.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A file where the blob's folder goes stops the move.
+	if err := os.MkdirAll(filepath.Dir(filepath.Dir(dst)), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Dir(dst), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Ingest(context.Background(), principal(1, 1), up("bill.pdf", body)); err == nil {
+		t.Fatal("stored")
+	}
+	if n := count(t, d, `SELECT count(*) FROM cleanable_files`); n != 1 {
+		t.Errorf("%d files recorded, want 1", n)
 	}
 }

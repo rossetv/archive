@@ -31,12 +31,20 @@ var (
 	ErrTooLarge = errors.New("files: file too large")
 	// ErrNoSpace is returned by Put when the disk is too full to take a file.
 	ErrNoSpace = errors.New("files: not enough disk space")
+	// ErrOtherFile is returned by PutChecked when the input is not the file that was promised.
+	ErrOtherFile = errors.New("files: not the promised file")
 	// ErrInvalid is returned for a malformed sha, variant or page.
 	ErrInvalid = errors.New("files: invalid name")
 
 	shaRe     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	variantRe = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
 	tmpPrefix = ".tmp-"
+)
+
+const (
+	// tooOld is well past the longest an upload's temporary file is wanted.
+	tooOld      = 17 * time.Minute
+	tooOldEvery = 5 * time.Minute
 )
 
 // Store keeps files below root. The zero value is not usable; use New.
@@ -106,6 +114,18 @@ func (s *Store) Path(sha string) (string, error) {
 // A disk without room for max bytes, or one that fills while writing, fails with ErrNoSpace.
 // A blob that already exists is kept, and touched so a sweep does not take it before its row exists.
 func (s *Store) Put(ctx context.Context, r io.Reader, max int64) (sha string, size int64, err error) {
+	return s.PutChecked(ctx, r, max, 0, "", nil)
+}
+
+// PutChecked is Put for a file promised beforehand. With a wantSize or a wantSHA,
+// both must be given, and input of another size or SHA-256 fails with ErrOtherFile,
+// leaving nothing behind. beforeRename, when set, is told the SHA-256 of a new file
+// before it takes its place; an error from it stops that.
+func (s *Store) PutChecked(ctx context.Context, r io.Reader, max, wantSize int64, wantSHA string, beforeRename func(sha string) error) (sha string, size int64, err error) {
+	promised := wantSize != 0 || wantSHA != ""
+	if promised && (wantSize <= 0 || !shaRe.MatchString(wantSHA)) {
+		return "", 0, fmt.Errorf("%w: promise", ErrInvalid)
+	}
 	dir := filepath.Join(s.root, "files")
 	if !s.FolderMustExist {
 		if err := os.MkdirAll(dir, 0o750); err != nil {
@@ -136,14 +156,25 @@ func (s *Store) Put(ctx context.Context, r io.Reader, max int64) (sha string, si
 	if size > max {
 		return "", 0, ErrTooLarge
 	}
+	sha = hex.EncodeToString(h.Sum(nil))
+	if promised && (size != wantSize || sha != wantSHA) {
+		return "", 0, ErrOtherFile
+	}
 	if err = tmp.Sync(); err != nil {
 		return "", 0, err
 	}
 	if err = tmp.Close(); err != nil {
 		return "", 0, err
 	}
-	sha = hex.EncodeToString(h.Sum(nil))
 	dst, _ := s.Path(sha)
+	// Outside blobMu, which it could hold for long. A blob already here is left to the caller.
+	if beforeRename != nil {
+		if _, statErr := os.Lstat(dst); statErr != nil {
+			if err = beforeRename(sha); err != nil {
+				return "", 0, err
+			}
+		}
+	}
 	s.blobMu.Lock()
 	if _, statErr := os.Lstat(dst); statErr == nil {
 		now := time.Now()
@@ -498,6 +529,64 @@ func (s *Store) Sweep(ctx context.Context, referenced func(sha string) bool, min
 		}
 	}
 	return removed, nil
+}
+
+// MindTemporaries removes the temporary files a stopped run left under files/, so
+// it must be called before any upload can arrive. Then, until ctx ends, it logs
+// once each temporary file there that has grown too old.
+func (s *Store) MindTemporaries(ctx context.Context) {
+	s.temporaries(func(p string, _ fs.FileInfo) {
+		if err := os.Remove(p); err != nil {
+			slog.Warn("files: a temporary file could not be removed", "err", err)
+		}
+	})
+	go func() {
+		tick := time.NewTicker(tooOldEvery)
+		defer tick.Stop()
+		var seen map[string]bool
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-tick.C:
+				seen = s.logTooOld(now, seen)
+			}
+		}
+	}()
+}
+
+// logTooOld logs each temporary file grown too old that is not in seen, and
+// returns those that are too old now.
+func (s *Store) logTooOld(now time.Time, seen map[string]bool) map[string]bool {
+	old := map[string]bool{}
+	s.temporaries(func(p string, info fs.FileInfo) {
+		if now.Sub(info.ModTime()) < tooOld {
+			return
+		}
+		if !seen[p] {
+			slog.Warn("waiting copy too old")
+		}
+		old[p] = true
+	})
+	return old
+}
+
+// temporaries calls fn for each temporary file under files/. What cannot be read is passed over.
+func (s *Store) temporaries(fn func(path string, info fs.FileInfo)) {
+	_ = filepath.WalkDir(filepath.Join(s.root, "files"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				slog.Warn("files: temporary files could not be looked for", "err", err)
+			}
+			return nil
+		}
+		if d.Type().IsRegular() && strings.HasPrefix(d.Name(), tmpPrefix) {
+			if info, err := d.Info(); err == nil {
+				fn(p, info)
+			}
+		}
+		return nil
+	})
 }
 
 // Quarantine moves blobs that referenced reports false for, and that were last

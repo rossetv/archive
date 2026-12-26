@@ -38,6 +38,8 @@ var (
 	ErrForbidden = errors.New("ingest: not allowed to upload")
 	// ErrNoSpace means the disk is too full to take the file.
 	ErrNoSpace = files.ErrNoSpace
+	// ErrOtherFile means the file is not the one the sender promised.
+	ErrOtherFile = files.ErrOtherFile
 	// ErrNotRecorded means the file was stored, but no document was made.
 	ErrNotRecorded = errors.New("ingest: stored, but no document was made")
 )
@@ -65,6 +67,10 @@ type Input struct {
 	// returns the document the first call made. A different file under a used
 	// key is another document.
 	IngestKey string
+	// Size and SHA256 (lower-case hex), when given, are what the file must be:
+	// any other is refused with ErrOtherFile and not kept. Give both or neither.
+	Size   int64
+	SHA256 string
 	// CollectionID of 0 leaves the choice to the collection rules; otherwise it
 	// must be one the principal may see, and the rules do not move it.
 	CollectionID int64
@@ -120,7 +126,9 @@ func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Resu
 		return Result{}, ErrUnsupported
 	}
 
-	sha, size, err := s.Files.Put(ctx, io.MultiReader(bytes.NewReader(head), in.Reader), limits.MaxUploadBytes)
+	// Marked before the file takes its place too, so that a stop in between leaves none unknown.
+	sha, size, err := s.Files.PutChecked(ctx, io.MultiReader(bytes.NewReader(head), in.Reader), limits.MaxUploadBytes, in.Size, in.SHA256,
+		func(sha string) error { return MarkCleanable(ctx, s.DB, sha) })
 	if errors.Is(err, files.ErrTooLarge) {
 		return Result{}, ErrTooLarge
 	}

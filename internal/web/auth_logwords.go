@@ -51,21 +51,23 @@ var attributeLogWords = map[string]string{
 
 // refusedWords says why an upload by link was refused.
 var refusedWords = map[string]string{
-	"unknown, used or expired link":     "the link is unknown, used or expired",
-	"file too large":                    "the file is too large",
-	"not a PDF, JPEG, PNG or HEIC file": "not a PDF, JPEG, PNG or HEIC file",
-	"no upload right":                   "the account may not upload there",
-	"collection gone or not theirs":     "the collection is gone or not theirs",
-	"disk nearly full":                  "the disk is nearly full",
-	"upload took too long":              "the upload took too long",
-	"account off or gone":               "the account is off or gone",
-	"upload failed":                     "something went wrong",
-	"rate limit":                        "too many tries from one address",
-	"too many uploads at once":          "too many uploads were running",
-	"link could not be checked":         "something went wrong while checking the link",
-	"the sender hung up":                "the sender hung up before the file was in",
-	"Archive stopped during the upload": "Archive stopped during the upload",
-	"the file was sent as a form":       "the file was sent as a form",
+	"unknown, used or expired link":      "the link is unknown, used or expired",
+	"file too large":                     "the file is too large",
+	"not a PDF, JPEG, PNG or HEIC file":  "not a PDF, JPEG, PNG or HEIC file",
+	"no upload right":                    "the account may not upload there",
+	"collection gone or not theirs":      "the collection is gone or not theirs",
+	"disk nearly full":                   "the disk is nearly full",
+	"wrong size":                         "the file is not the size the link was made for",
+	"not the file the link was made for": "not the file the link was made for",
+	"upload took too long":               "the upload took too long",
+	"account off or gone":                "the account is off or gone",
+	"upload failed":                      "something went wrong",
+	"rate limit":                         "too many tries from one address",
+	"too many uploads at once":           "too many uploads were running",
+	"link could not be checked":          "something went wrong while checking the link",
+	"the sender hung up":                 "the sender hung up before the file was in",
+	"Archive stopped during the upload":  "Archive stopped during the upload",
+	"the file was sent as a form":        "the file was sent as a form",
 }
 
 // countedWords words a line that counts several refusals for one reason.

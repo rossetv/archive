@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -15,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -452,18 +454,38 @@ func TestARefusedSendGivesTheLinkBack(t *testing.T) {
 
 type deadlined struct {
 	*httptest.ResponseRecorder
-	at time.Time
+	first, at time.Time
 }
 
-func (d *deadlined) SetReadDeadline(t time.Time) error { d.at = t; return nil }
+func (d *deadlined) SetReadDeadline(t time.Time) error {
+	if d.first.IsZero() {
+		d.first = t
+	}
+	d.at = t
+	return nil
+}
 
-func TestAClaimedLinkGetsTheUploadDeadline(t *testing.T) {
+func TestAClaimedLinkGetsTheTimeItsSizeNeeds(t *testing.T) {
 	e := setup(t)
-	w := &deadlined{ResponseRecorder: httptest.NewRecorder()}
-	before := time.Now()
-	e.mux.ServeHTTP(w, request(context.Background(), e.link(t), pdf("a")))
-	if w.at.Before(before.Add(limits.UploadDeadline)) || w.at.After(time.Now().Add(limits.UploadDeadline)) {
-		t.Fatalf("deadline %v", w.at)
+	for _, c := range []struct {
+		length int64
+		want   time.Duration
+	}{
+		// Where no length is declared, the largest file's: 100 MB.
+		{-1, 7*time.Minute + 10*time.Second},
+		{100 << 20, 7*time.Minute + 10*time.Second},
+		{32 << 20, 2*time.Minute + 38*time.Second},
+		{3 << 20, 42 * time.Second},
+	} {
+		w := &deadlined{ResponseRecorder: httptest.NewRecorder()}
+		req := request(context.Background(), e.link(t), strings.NewReader("just text"))
+		req.ContentLength = c.length
+		// The refusal of the text shortens the deadline again, so the first one set is what counts.
+		before := time.Now()
+		e.mux.ServeHTTP(w, req)
+		if w.first.Before(before.Add(c.want)) || w.first.After(time.Now().Add(c.want)) {
+			t.Errorf("length %d: %v, want %v", c.length, w.first.Sub(before), c.want)
+		}
 	}
 }
 
@@ -539,30 +561,44 @@ func TestOnlySoManyUploadsRunAtOnce(t *testing.T) {
 		<-finish
 		return allow(ctx, id)
 	}
-	var wg sync.WaitGroup
-	for i := range limits.MaxUploadsAtOnce {
-		token := e.link(t)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			e.post(token, pdf(strconv.Itoa(i)))
-		}()
-	}
-	for range limits.MaxUploadsAtOnce {
-		<-entered
-	}
-	token := e.link(t)
-	over := make(chan *httptest.ResponseRecorder)
-	go func() { over <- e.post(token, pdf("over")) }()
-	select {
-	case rec := <-over:
-		if rec.Code != 503 || rec.Header().Get("Retry-After") == "" {
-			t.Errorf("one too many: %d %v", rec.Code, rec.Header())
+	e.exec(t, `INSERT INTO users (id, email, created_at) VALUES (2, 'sam@example.com', 1), (3, 'kim@example.com', 1)`)
+	linkOf := func(user int64) string {
+		l, err := e.s.Create(context.Background(), user, Options{})
+		if err != nil {
+			t.Fatal(err)
 		}
-	case <-entered:
-		t.Error("one too many was taken in")
-		defer func() { <-over }()
+		return l.Token
 	}
+	var wg sync.WaitGroup
+	start := func(user int64) {
+		for i := range limits.MaxUploadsPerPerson {
+			token := linkOf(user)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				e.post(token, pdf(fmt.Sprint(user, i)))
+			}()
+			<-entered
+		}
+	}
+	var token string
+	refused := func(user int64) {
+		token = linkOf(user)
+		over := make(chan *httptest.ResponseRecorder)
+		go func() { over <- e.post(token, pdf("over")) }()
+		select {
+		case rec := <-over:
+			if rec.Code != 503 || rec.Header().Get("Retry-After") != "10" {
+				t.Errorf("one too many of user %d: %d %v", user, rec.Code, rec.Header())
+			}
+		case <-entered:
+			t.Fatalf("one too many of user %d was taken in", user)
+		}
+	}
+	start(1)
+	refused(1)
+	start(2)
+	refused(3)
 	if c := e.post(unknown, pdf("a")).Code; c != 404 {
 		t.Errorf("unknown link while busy: %d", c)
 	}
@@ -599,6 +635,8 @@ func TestAnUnknownLinkIsAnsweredWhileTheDatabaseIsBeingWritten(t *testing.T) {
 	}
 }
 
+var anyLink = regexp.MustCompile(`"link":"[0-9a-f]{12}"`)
+
 // logged gives the security log as "kind user ip detail" lines.
 func (e *env) logged(t *testing.T) []string {
 	t.Helper()
@@ -613,7 +651,7 @@ func (e *env) logged(t *testing.T) []string {
 		if err := rows.Scan(&line); err != nil {
 			t.Fatal(err)
 		}
-		out = append(out, line)
+		out = append(out, anyLink.ReplaceAllString(line, `"link":"*"`))
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
@@ -631,9 +669,9 @@ func TestTheSecurityLogRecordsUploadsAndRefusals(t *testing.T) {
 	e.post(unknown, pdf("a"))
 	e.post(unknown, pdf("a"))
 	want := []string{
-		`upload_refused 1 {"reason":"not a PDF, JPEG, PNG or HEIC file"}`,
-		`upload_link_used 1 {"document_id":1,"duplicate":false}`,
-		`upload_link_used 1 {"document_id":1,"duplicate":true}`,
+		`upload_refused 1 {"bytes":13,"kind":"app","link":"*","outcome":"wrong kind","reason":"not a PDF, JPEG, PNG or HEIC file"}`,
+		`upload_link_used 1 {"bytes":16,"document_id":1,"duplicate":false,"kind":"app","link":"*","outcome":"stored"}`,
+		`upload_link_used 1 {"bytes":16,"document_id":1,"duplicate":true,"kind":"app","link":"*","outcome":"stored"}`,
 		`upload_refused - {"reason":"unknown, used or expired link"}`,
 	}
 	if got := e.logged(t); !slices.Equal(got, want) {
@@ -706,13 +744,17 @@ func TestTheSecurityLogRecordsAnUploadTurnedAwayBeforeItsLinkIsTaken(t *testing.
 		code  int
 		want  string
 	}{
-		{"too many at once", func(e *env) { e.s.running.Store(limits.MaxUploadsAtOnce) }, 503,
-			`upload_refused - {"reason":"too many uploads at once"}`},
+		{"too many at once", func(e *env) {
+			for i := range limits.MaxUploadsAtOnce {
+				e.s.place(&upload{userID: int64(100 + i)}, 0)
+			}
+		}, 503,
+			`upload_refused 1 {"bytes":16,"kind":"app","link":"*","outcome":"busy","reason":"too many uploads at once"}`},
 		{"the link cannot be read", func(e *env) { e.exec(t, `ALTER TABLE upload_links RENAME TO elsewhere`) }, 500,
 			`upload_refused - {"reason":"link could not be checked"}`},
 		{"the link cannot be taken", func(e *env) {
 			e.exec(t, `CREATE TRIGGER refuse BEFORE UPDATE ON upload_links BEGIN SELECT RAISE(ABORT, 'no'); END`)
-		}, 500, `upload_refused - {"reason":"link could not be checked"}`},
+		}, 500, `upload_refused 1 {"bytes":16,"kind":"app","link":"*","outcome":"failed","reason":"link could not be checked"}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := setup(t)
@@ -782,7 +824,7 @@ func TestASenderThatHangsUpIsLoggedAsSuch(t *testing.T) {
 	e := setup(t)
 	e.s.Log = seclog.New(e.d)
 	e.post(e.link(t), failing(io.ErrUnexpectedEOF))
-	want := []string{`upload_refused 1 {"reason":"the sender hung up"}`}
+	want := []string{`upload_refused 1 {"bytes":9,"kind":"app","link":"*","outcome":"broken off","reason":"the sender hung up"}`}
 	if got := e.logged(t); !slices.Equal(got, want) || strings.Contains(buf.String(), "level=ERROR") {
 		t.Fatalf("log: %v\n%s", got, &buf)
 	}
@@ -842,7 +884,7 @@ func TestAFormUploadIsToldToSendTheFileItself(t *testing.T) {
 	if rec.Code != 415 || !strings.Contains(rec.Body.String(), "request body") {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
-	want := `upload_refused 1 {"reason":"the file was sent as a form"}`
+	want := `upload_refused 1 {"bytes":256,"kind":"app","link":"*","outcome":"wrong kind","reason":"the file was sent as a form"}`
 	if got := e.logged(t); len(got) != 1 || got[0] != want {
 		t.Fatalf("log: %q", got)
 	}

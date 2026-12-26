@@ -1,6 +1,6 @@
 # Claude
 
-![Ask: Claude searches Archive and answers with a link to the document. Send a file: Claude asks for a one-time link that takes one file for about 15 minutes, and Archive files it as yours.](images/claude.svg)
+![Ask: Claude searches Archive and answers with a link to the document. Send a file: Claude asks for a one-time link that takes that exact file, the upload beginning within 5 minutes, and Archive files it as yours.](images/claude.svg)
 
 Claude can search, read, look at pages, edit, trash, restore and undo, and [copy a document to another app](#copy-to-another-app) that the server lists. It can search by and edit every [attribute](documents.md#attributes), list your accounts with their IDs and senders, and add, change, merge and delete attributes, and [fill one in on older documents](documents.md#older-documents). It sees no values of an attribute that is off.
 
@@ -26,13 +26,15 @@ Claude sends files from a sandbox that reaches only the hosts you allow. In Clau
 
 1. Turn on **Code execution and file creation**.
 2. Turn on **Allow network egress**.
-3. Add `archive.example.com` under **Additional allowed domains**.
+3. Add `archive.example.com` under **Additional allowed domains**. If the server has an [address of its own for uploads](running.md#separate-doors-for-uploads), add that host instead.
 
-Each link takes one file and has to be used within about 15 minutes. An upload must finish within 10 minutes, and a link allows 5 tries. Archive takes 8 uploads by link at once (when busy, the same link works again shortly) and each person can have 50 unused links. **Settings, Security log** shows links made and used, and uploads refused.
+Claude's link takes one exact file, once: Claude names its size and SHA-256 when it asks. The upload must begin within 5 minutes, and then has 30 seconds plus one for each 256 KiB (about 7 minutes for 100 MB). A link for another app to send with takes any one file, and its upload must begin within 15 minutes.
+
+A link allows 5 tries. Archive takes 8 uploads by link at once, 4 of them for one person. When it is busy or has no room, no try is used up and the same link works again shortly. Each person can have 50 unused links. **Settings, Security log** shows links made and used, and uploads refused.
 
 ## Copy to another app
 
-If the server [lists other apps](running.md#copy-to-another-app), Claude can copy a document's file straight to one of them without seeing it: you ask, Claude gets a one-time link from that app, and Archive sends the file there. You need the right to download the document. The file goes as it is, under the name it came in with (a HEIC photo may arrive as a JPEG).
+If the server [lists other apps](running.md#copy-to-another-app), Claude can copy a document's file straight to one of them without seeing it: you ask, Claude gets a one-time link from that app, and Archive sends the file there. You need the right to download the document. The file goes as it is, under the name it came in with (a HEIC photo may arrive as a JPEG). Claude is told the SHA-256 of the bytes sent, which an app that passes the file on may ask for.
 
 Archive asks nothing. An app that would send the file on to a person asks you itself.
 

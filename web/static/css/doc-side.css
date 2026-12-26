@@ -116,6 +116,17 @@ h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -web
 :is(.docframe.one > .doc-side, .doc-sheet) > .add-own, .doc-sheet .panel-body > .add-own { margin-top: calc(var(--space-20) * -1); padding-top: var(--space-4); }
 :is(.docframe.one > .doc-side, .doc-sheet) .drow .v { font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) { .drow.has-under .k { line-height: var(--size-touch); } .drow:not(.has-under) .see-all { opacity: 1; } }
+/* Under a finger each way to the rest of the documents is as big as a control. */
+@media (pointer: coarse) {
+  .drow:not(.has-under) .see-all::after { inset: calc((100% - var(--size-touch)) / 2) -8px; }
+  /* Under an ID it grows downwards only, into room the row makes, to stay off the value above. */
+  :is(.docframe.one > .doc-side, .doc-sheet) .drow.has-under { padding-bottom: var(--space-20); }
+  .drow.has-under .see-all::after { bottom: calc(100% + 6px - var(--size-touch)); }
+  /* A name in a tag takes the tag's left edge with it and reaches past it above and below, clear of the cross. */
+  .tags-edit a.t { min-width: var(--size-touch); margin: calc(var(--space-12) * -1) 0 calc(var(--space-12) * -1) calc(var(--space-14) * -1); padding: var(--space-12) 0 var(--space-12) var(--space-14); }
+  .tags-edit .chip:not(.has-x) a.t { margin-right: calc(var(--space-14) * -1); padding-right: var(--space-14); }
+  .tags-edit a.t + .x { margin-left: var(--space-8); }
+}
 @media print { .add-own, .copy-id { display: none; } }
 
 /* Above the paper on a narrow window. */

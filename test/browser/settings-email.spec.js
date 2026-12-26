@@ -160,14 +160,20 @@ async function noMailbox(page, when, allow) {
 test('changing the kind and back keeps what was typed, and leaves nothing to save', async ({ page }) => {
   await open(page);
   await expect(page.getByRole('radio', { name: 'Mailbox (IMAP)' })).toBeChecked();
+  const accept = field(page, 'Addresses to accept');
+  const mailbox = await accept.inputValue();
   await choose(page, 'Amazon SES');
   await expect(field(page, 'Server')).toHaveCount(0);
+  await expect(accept).toHaveValue('');
   await field(page, 'Bucket').fill('example-archive-inbox');
+  await accept.fill('docs@inbox.example.com');
   await choose(page, 'Mailbox (IMAP)');
   await expect(field(page, 'Server')).not.toHaveValue('');
+  await expect(accept).toHaveValue(mailbox);
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
   await choose(page, 'Amazon SES');
   await expect(field(page, 'Bucket')).toHaveValue('example-archive-inbox');
+  await expect(accept).toHaveValue('docs@inbox.example.com');
 });
 
 test('a test of the mailbox is not left beside the Amazon choice', async ({ page }) => {
@@ -275,6 +281,7 @@ test.describe('with Amazon SES', () => {
     await noMailbox(page, 'saved');
     await choose(page, 'Mailbox (IMAP)');
     await expect(stateLabel(page)).toHaveText('Inbox');
+    await expect(field(page, 'Addresses to accept')).toHaveValue(mail.accept_for);
     await choose(page, 'Amazon SES');
 
     const before = await count();

@@ -17,7 +17,7 @@ export async function email(c, ctx) {
   if (ctx.can('manage_users')) people = (await api.get('/api/users')).users.filter((p) => !p.invited);
   const f = {
     kind: m.kind, region: m.region, bucket: m.bucket, folder: m.folder, access_key_id: m.access_key_id,
-    server: m.server, port: m.port || PORTS[m.security || 'tls'], security: m.security || 'tls', interval_minutes: m.interval_minutes || 10, login: m.login, accept_for: m.accept_for, read_folder: m.read_folder, processed_folder: m.processed_folder,
+    server: m.server, port: m.port || PORTS[m.security || 'tls'], security: m.security || 'tls', interval_minutes: m.interval_minutes || 10, login: m.login, accept_for: m.accept_for, ses_accept_for: m.ses_accept_for, read_folder: m.read_folder, processed_folder: m.processed_folder,
     require_authenticated_sender: m.require_authenticated_sender, trusted_authserv_id: m.trusted_authserv_id,
   };
   const senders = m.senders.map((x) => ({ address: x.address, user_id: x.user.id, name: x.user.name }));
@@ -43,7 +43,8 @@ export async function email(c, ctx) {
     const ses = f.kind === 'ses';
     const own = ses ? ['region', 'bucket', 'folder', 'access_key_id'] : ['server', 'security', 'login', 'read_folder', 'processed_folder', 'trusted_authserv_id'];
     const body = {
-      ...Object.fromEntries(['kind', 'accept_for', 'require_authenticated_sender', ...own].map((k) => [k, f[k]])),
+      ...Object.fromEntries(['kind', 'require_authenticated_sender', ...own].map((k) => [k, f[k]])),
+      accept_for: ses ? f.ses_accept_for : f.accept_for,
       version: m.version, interval_minutes: Number(f.interval_minutes) || 10,
       senders: senders.filter((x) => x.address.trim()).map((x) => ({ address: x.address.trim(), user_id: x.user_id })),
     };
@@ -125,14 +126,14 @@ export async function email(c, ctx) {
     },
   }), 'Use what your provider says, usually TLS.');
   const intervalRow = text('interval_minutes', 'Check every (minutes)', 'Between 5 and 1440.', { type: 'number', inputmode: 'numeric', min: '5', max: '1440', class: 'field compact narrow' });
-  const acceptRow = text('accept_for', 'Addresses to accept', 'The address people send documents to. Separate several with commas.');
+  const acceptRow = (key, placeholder) => text(key, 'Addresses to accept', 'The address people send documents to. Separate several with commas.', { placeholder });
   const mailboxRows = [
     serverRow,
     securityRow,
     intervalRow,
     text('login', 'Email address or login', 'Usually the full email address of the mailbox.'),
     password.row,
-    acceptRow,
+    acceptRow('accept_for', 'docs@example.com'),
     text('processed_folder', 'Move processed mail to', 'Leave empty to keep it in “Folder to read”. Archive remembers what it has read either way.'),
     h('details', { class: 'tech', open: unusual }, h('summary', null, 'Technical details'),
       portRow,
@@ -168,7 +169,7 @@ export async function email(c, ctx) {
     text('access_key_id', 'Access key ID', 'Of the access key you made for the user in the Outputs. Not your own AWS sign-in.', { ...typed, class: 'field compact mono', placeholder: 'AKIA…' }),
     secretKey.row,
     intervalRow,
-    acceptRow,
+    acceptRow('ses_accept_for', 'docs@inbox.example.com'),
   ];
 
   const page = head('Email inbox', ' ');
@@ -197,7 +198,6 @@ export async function email(c, ctx) {
     stateRow.querySelector('.head span').textContent = stated === 'ses' ? 'Inbox' : 'Mailbox';
     forgedRow.querySelector('.hint').textContent = ses ? 'Files a message only when Amazon confirms who sent it (SPF, DKIM or DMARC).'
       : 'Files a message only when your mail provider confirms who sent it (SPF, DKIM or DMARC). Turn off only if it adds no such results.';
-    acceptRow.querySelector('input').placeholder = ses ? 'docs@inbox.example.com' : 'docs@example.com';
     for (const b of choices.children) b.setAttribute('aria-checked', String(b.dataset.kind === f.kind));
     kindRows.replaceChildren(...(ses ? amazonRows : mailboxRows));
   };

@@ -380,3 +380,19 @@ func TestNoChangeListedCountsDocumentsForWhoeverSeesNoTrash(t *testing.T) {
 		t.Errorf("without the Trash, counted: %q", got)
 	}
 }
+
+func TestASaveOfARuleMadeFromAnOlderOneIsRefused(t *testing.T) {
+	e := newAttrEnv(t)
+	path := "/api/attributes/" + e.add(t, "Trip", "text")
+	e.ok(t, 200, "PATCH", path, `{"rule":"Theirs.","rule_was":"The Trip of it."}`)
+	if body := e.ok(t, 409, "PATCH", path, `{"rule":"Mine.","rule_was":"The Trip of it."}`); !strings.Contains(body, `"stale":true`) {
+		t.Errorf("refusal: %s", body)
+	}
+	if body := e.ok(t, 200, "GET", "/api/attributes", ""); !strings.Contains(body, `"rule":"Theirs."`) {
+		t.Errorf("the other's rule is gone: %s", body)
+	}
+	// Another setting changing is no reason, nor is a request that does not say what it was made from.
+	e.ok(t, 200, "PATCH", path, `{"ask":true}`)
+	e.ok(t, 200, "PATCH", path, `{"rule":"Ours.","rule_was":"Theirs."}`)
+	e.ok(t, 200, "PATCH", path, `{"rule":"Anyone's."}`)
+}

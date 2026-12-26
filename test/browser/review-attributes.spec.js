@@ -153,3 +153,38 @@ test('a held answer does not go over a value that changed before another attribu
   await expect(page.locator('.toasts')).toContainText('already sorted out');
   expect(await namesOf(page, id, guests)).toEqual(['Alex']);
 });
+
+const tagsOf = async (page, id) => (await read(page, id)).tags.map((t) => t.name).sort();
+
+test('an answer about Tags does not take off a tag added while the question stood', async ({ page, standin, expectError }) => {
+  const id = await plan(page);
+  await asks(page, id, { field: 'tag' });
+  await page.goto(`/#/review/${id}`);
+  await readIt(page, button(bar(page), 'No tags'));
+  const had = await tagsOf(page, id);
+  await elsewhere(page, standin, id, { add_tags: [{ name: 'spare' }] });
+  await button(bar(page), 'No tags').click();
+  await expect(page.locator('.toasts')).toContainText('changed meanwhile, so nothing was saved');
+  expect(await tagsOf(page, id)).toEqual([...had, 'spare'].sort());
+  expectError(409, `/api/documents/${id}`);
+});
+
+test('a note held as an answer does not replace one written meanwhile, when a save in the details files the document', async ({ page, standin }) => {
+  const id = await plan(page);
+  await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+    json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: ['note', 'amount'].map((field) => ({ field, why: '', guess: null, others: [] })) },
+  }));
+  await page.goto(`/#/doc/${id}`);
+  const card = page.locator('.callout [data-key="q-note"]');
+  await readIt(page, card);
+  await button(card, 'Something else…').or(button(card, 'Type a name…')).click();
+  await card.getByRole('textbox').fill('Mine');
+  await button(card, 'File it').click();
+  await elsewhere(page, standin, id, { note: 'Theirs' });
+
+  const details = await openDetails(page);
+  await details.getByRole('button', { name: /^Date:/ }).click();
+  await details.getByLabel('Date', { exact: true }).fill('2026-11-20');
+  await expect(page.locator('[data-key="date-unsaved"]')).toBeVisible();
+  expect((await read(page, id)).note).toBe('Theirs');
+});

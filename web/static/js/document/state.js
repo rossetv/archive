@@ -5,6 +5,7 @@ import { amountText } from '../attributes.js';
 import { draw, load } from '../document.js';
 import { DOUBT, whenBack, late } from '../review/pile.js';
 import { withPicks } from './callout.js';
+import { refuseMoved } from '../review/step.js';
 
 export let st = null;
 export const setState = (next) => { st = next; };
@@ -205,7 +206,12 @@ export function patch(body, key, typed, seen) {
   let was = seen;
   const send = (opts) => {
     const all = seen === undefined ? body : { ...body, seen: { attributes: { [key]: was ?? textOf(mine.doc, key) } } };
-    return api.patch(path, withPicks(mine, all, key, typed), opts).catch((e) => {
+    const unseen = {};
+    const full = withPicks(mine, all, key, typed, unseen);
+    const sending = Object.keys(unseen).length
+      ? api.get(path, opts).then((now) => { refuseMoved(now, unseen); return api.patch(path, full, opts); })
+      : api.patch(path, full, opts);
+    return sending.catch((e) => {
       // By the time of a Retry the person has been shown what it reads now.
       if (e.status === 409) was = null;
       throw e;

@@ -282,8 +282,9 @@ func (r reading) printsFigure(thousandths int64, code string) bool {
 
 // Settle is told which attributes apply in the collection chosen. It drops what
 // does not apply, and what the model doubted of an attribute that is not to be
-// asked about, and reports whether a person has to look.
-func (r *Result) Settle(applies func(key string) bool) bool {
+// asked about, and reports whether a person has to look. byPerson says which
+// fields a person has set, so that a doubt about one is answered.
+func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 	if r.asked == nil {
 		return r.NeedsLook
 	}
@@ -298,6 +299,9 @@ func (r *Result) Settle(applies func(key string) bool) bool {
 	}
 	var kept []Doubt
 	for _, d := range r.Doubts {
+		if byPerson(d.Field) {
+			continue
+		}
 		// The title and the date have no setting of their own, so a slight doubt
 		// about one is let go.
 		if !r.Low && (d.Field == "title" || d.Field == "date") {
@@ -321,7 +325,10 @@ func (r *Result) Settle(applies func(key string) bool) bool {
 		kept = append(kept, d)
 	}
 	r.Doubts = kept
-	r.NeedsLook = len(kept) > 0 || r.unsure
+	// A low reading waits even where nothing of it is asked about, unless a
+	// person has answered every doubt it named.
+	answered := len(r.named) > 0 && !slices.ContainsFunc(r.named, func(key string) bool { return !byPerson(key) })
+	r.NeedsLook = len(kept) > 0 || r.Low && !answered
 	return r.NeedsLook
 }
 

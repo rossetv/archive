@@ -390,7 +390,7 @@ function finder(a, word, heading, choose, create, none) {
     if (mine !== latest) return;
     const account = a.kind === 'id';
     if (account) values = values.filter((v) => v.ids?.length);
-    const fresh = create && typed && !values.some((v) => (account ? v.ids.some((id) => bare(id) === bare(typed)) : sameName(v.name, typed)));
+    const fresh = create && (account ? bare(typed) : typed) && !values.some((v) => (account ? v.ids.some((id) => bare(id) === bare(typed)) : sameName(v.name, typed)));
     const row = (v) => {
       if (!account) return hit(ICONS[kind] || 'check', v.name, v.count, () => choose(v.id, v.name));
       const of = v.own || v.of;

@@ -4,7 +4,7 @@
 
 ## Set up
 
-1. In Cloudflare Zero Trust, create the three applications above, with your own hostname. Without the Bypass one, Claude cannot send files. Its path is `/drop`: `/drop/*` would leave out `/drop` itself.
+1. In Cloudflare Zero Trust, create the three applications above, with your own hostname. Without the Bypass one, Claude cannot send files. Its path is `/drop`: `/drop/*` would leave out `/drop` itself. If you set [`ARCHIVE_UPLOAD_URL`](running.md#separate-doors-for-uploads), Claude sends to that address instead, so it too must need no sign-in.
 2. Add a WAF rule that blocks `/drop` and everything under it except `POST /drop`, and a rate limiting rule for that path.
 3. Open Archive through Access, as a user with every permission and every collection. Archive tests the new settings with your own sign-in and refuses them if they are wrong.
 4. In **Settings, Sign-in**, choose **A gateway in front of Archive**. Enter your team domain (`<team>.cloudflareaccess.com`) and the AUD tags of the Web app and MCP applications.

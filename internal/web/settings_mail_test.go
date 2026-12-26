@@ -211,6 +211,21 @@ func TestEachKindOfInboxKeepsItsOwnMailAddresses(t *testing.T) {
 	check("after the update", "", "docs@inbox.example.com", "docs@inbox.example.com")
 	save(settings.KindIMAP, "docs@example.com")
 	check("the mailbox chosen", "docs@example.com", "docs@inbox.example.com", "docs@example.com")
+	// Send from may be on the list of the kind not in use; switching to that kind is then refused.
+	if err := e.f.Settings.Put(t.Context(), settings.KeyConfirmations, settings.Confirmations{On: true, Host: "smtp.example.com", From: "docs@inbox.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	out := e.ok(t, 400, "PUT", "/api/settings/mail", mailBody(t, func(r *api.MailSettingsRequest) {
+		r.Kind, r.AcceptFor = settings.KindSES, "docs@inbox.example.com"
+		r.Region, r.Bucket, r.AccessKeyID = "eu-west-1", "example-inbox", "AKIAEXAMPLE"
+	}, e))
+	if !strings.Contains(out, "docs@inbox.example.com") || !strings.Contains(out, "Change Send from") {
+		t.Errorf("the refusal does not say what to change: %s", out)
+	}
+	check("after the refusal", "docs@example.com", "docs@inbox.example.com", "docs@example.com")
+	if err := e.f.Settings.Put(t.Context(), settings.KeyConfirmations, settings.Confirmations{}); err != nil {
+		t.Fatal(err)
+	}
 	save(settings.KindSES, "bills@inbox.example.com")
 	check("Amazon SES again", "docs@example.com", "bills@inbox.example.com", "bills@inbox.example.com")
 }

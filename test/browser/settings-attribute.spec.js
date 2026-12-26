@@ -314,6 +314,7 @@ test.describe('changing', () => {
   test('an attribute that is off offers no fill, in its menu or in an offer left standing', async ({ page }) => {
     await open(page, 'Team');
     await fromMenu(page, 'Team', 'Turn off');
+    await expect(said(page, /^Team is off/)).toBeVisible();
     await fromMenu(page, 'Team', 'Turn on');
     const offer = page.getByRole('button', { name: 'Fill in older ones' });
     await expect(offer).toBeVisible();
@@ -329,12 +330,15 @@ test.describe('changing', () => {
       const key = await open(page, 'Team');
       if (from === 'the list') {
         await fromMenu(page, 'Team', 'Turn off');
+        // Saved first, or the list would still show it on.
+        await expect(said(page, /^Team is off/)).toBeVisible();
         await page.goto('/#/settings/attributes');
         await page.getByRole('switch', { name: 'Use Team' }).click();
         await expect(page.getByRole('button', { name: 'Fill in older ones' })).toBeVisible();
         await page.goto(`/#/settings/attributes/${key}`);
       } else {
         await fromMenu(page, 'Team', 'Turn off');
+        await expect(said(page, /^Team is off/)).toBeVisible();
         await fromMenu(page, 'Team', 'Turn on');
       }
       const offer = page.getByRole('button', { name: 'Fill in older ones' });

@@ -54,7 +54,7 @@ type Service struct {
 	mu     sync.Mutex // guards wake
 	wake   chan struct{}
 	// gone holds the refs of rows whose email went but which could not be
-	// removed. Only pass touches it.
+	// removed, each with whether the server said it took it. Only pass touches it.
 	gone map[string]bool
 	// saves counts Retry, so that a failure from before a save holds nothing.
 	saves atomic.Uint64
@@ -282,8 +282,8 @@ func (s *Service) failed(ctx context.Context, r row, f *Failure, saves uint64) e
 // deliver sends the email of one row, or drops the row when none is to be sent,
 // or leaves it while a document is still being read.
 func (s *Service) deliver(ctx context.Context, r row) error {
-	if s.gone[r.ref] {
-		return s.remove(ctx, r)
+	if answered, ok := s.gone[r.ref]; ok {
+		return s.remove(ctx, r, answered)
 	}
 	// Every try was made, yet the row stayed.
 	if r.attempts > len(delays) {
@@ -343,6 +343,7 @@ func (s *Service) deliver(ctx context.Context, r row) error {
 	if err := s.setTry(ctx, r.id, r.attempts+1, s.nextTry(r.attempts+1)); err != nil {
 		return err
 	}
+	answered := true
 	if err := s.send(ctx, cfg, pw, m); err != nil {
 		var f *Failure
 		if !errors.As(err, &f) || !f.unanswered {
@@ -352,17 +353,22 @@ func (s *Service) deliver(ctx context.Context, r row) error {
 			}
 			return err
 		}
+		answered = false
 		slog.Warn("confirmation email taken as sent: the server gave no answer", "try", r.attempts+1)
 	}
 	// It has gone: an app stopping now must not send it again.
-	return s.remove(context.WithoutCancel(ctx), r)
+	return s.remove(context.WithoutCancel(ctx), r, answered)
 }
 
-// remove takes away the row of an email that went, and the problem with it.
-func (s *Service) remove(ctx context.Context, r row) error {
+// remove takes away the row of an email that went, and, where the server said it
+// took it, the problem too.
+func (s *Service) remove(ctx context.Context, r row, answered bool) error {
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM confirmations WHERE id = ?`, r.id); err != nil {
 			return err
+		}
+		if !answered {
+			return nil
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM confirmation_problem`)
 		return err
@@ -371,7 +377,7 @@ func (s *Service) remove(ctx context.Context, r row) error {
 		if s.gone == nil {
 			s.gone = map[string]bool{}
 		}
-		s.gone[r.ref] = true
+		s.gone[r.ref] = answered
 		return err
 	}
 	delete(s.gone, r.ref)

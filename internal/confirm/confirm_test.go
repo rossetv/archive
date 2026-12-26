@@ -826,6 +826,27 @@ func TestAnEmailTheServerMayHaveTakenIsNotRepeated(t *testing.T) {
 	}
 }
 
+func TestAnUnansweredEmailLeavesTheProblem(t *testing.T) {
+	for _, stuck := range []bool{false, true} {
+		t.Run("row stuck "+strconv.FormatBool(stuck), func(t *testing.T) {
+			e := newEnv(t, "none")
+			e.mute(".", func() {})
+			e.sql(`INSERT INTO confirmation_problem (id, at, message) VALUES (1, 1, 'old')`)
+			e.row("m1")
+			if stuck {
+				e.refuse("DELETE")
+				e.pass()
+				e.sql(`DROP TRIGGER full_disk`)
+				e.now = e.now.Add(24 * time.Hour)
+			}
+			e.pass()
+			if e.count() != 0 || e.problem() != "old" {
+				t.Fatalf("rows left %d, problem %q", e.count(), e.problem())
+			}
+		})
+	}
+}
+
 func TestATestEmailWithoutAnAnswerIsReported(t *testing.T) {
 	e := newEnv(t, "none")
 	cfg := e.mute(".", func() {})

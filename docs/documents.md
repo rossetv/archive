@@ -44,13 +44,13 @@ On an attribute's own page you can:
 - rename, merge and delete the names in its list. Archive remembers a merged or renamed name, so you do not merge it twice;
 - merge it into another attribute of the same kind that is on (one name can also go into several names).
 
-Deleting and merging, names included, need you to see every collection.
+On these pages, deleting and merging, names included, need you to see every collection.
 
 Turning an attribute off hides its values and keeps them for when you turn it on again. At most twelve can be on, since each one costs AI tokens on every document.
 
 Deleting or merging an attribute shows first what your documents lose. You can undo it in **Activity** for 30 days. After that, a deleted ready-made attribute can be brought back, empty, with **Put back a default**.
 
-The Library filters by lists, accounts, dates and amounts; search finds free text. Beside Sender, Type, People and Tags, one more attribute can show on each row (**Show on rows**; Amount does at first).
+The Library filters by lists, accounts, dates and amounts; search finds free text. Beside Sender, Type and People, one more attribute can show on each row (**Show on rows**; Amount does at first).
 
 To change several documents at once, select them in the Library and press **Details** (Tags has its own button). Only attributes that hold names can be set this way, not an account, date, amount or free text.
 
@@ -66,7 +66,7 @@ Turn on **Account**, and the letters a provider sends about one account come tog
 - An account is named after its sender until you give it a name of your own.
 - When the AI cannot tell which account a letter is for, say because it prints two numbers, you are asked. Answer **Both, it is one account** and either number finds it from then on.
 - A new ID is kept only if the document prints it. A known ID goes to the AI provider only with a document that prints it, unless you also wrote it into a rule or kept it as a name in another list.
-- An account has a wrong ID? On **Account**'s page, press the line of its IDs and remove it (you need to see every collection). Documents that print it move to an account of their own; merge the two to go back.
+- An account has a wrong ID? On **Account**'s page, press the line of its IDs and remove it, after adding the right one if it is the only one (you need to see every collection). Documents that print it move to an account of their own; merge the two to go back.
 
 ### Limits
 

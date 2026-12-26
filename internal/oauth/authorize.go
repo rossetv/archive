@@ -181,7 +181,7 @@ func access(p authz.Principal) (can, cannot []string) {
 		{authz.Edit, "Edit and tag your documents"},
 		{authz.Trash, "Move documents to the Trash"},
 		{authz.Restore, "Restore documents from the Trash"},
-		{authz.ManageSettings, "Add, change, merge and delete attributes and what is in them"},
+		{authz.ManageSettings, "Add, change, fill in, merge and delete attributes and what is in them"},
 	} {
 		if p.Has(a.perm) {
 			can = append(can, a.line)

@@ -102,13 +102,14 @@ func TestNoAttributeIsChangedInAnAppThatCannotAsk(t *testing.T) {
 		"turn on":  {"edit_attribute", m{"attribute": "account", "on": true}},
 		"merge":    {"merge_attributes", m{"attribute": "Club", "into": "type"}},
 		"delete":   {"delete_attribute", m{"attribute": "Club"}},
+		"fill":     {"fill_attribute", m{"attribute": "Club"}},
 		"undo":     {"undo", m{"batch": made.Batch}},
 	} {
 		if text, isErr := call(t, silent, c.tool, c.args); !isErr || text != "Do this in Archive, Settings, Attributes." {
 			t.Errorf("%s: %v %q", name, isErr, text)
 		}
 	}
-	if after := f.attributesNow(t); after != before {
+	if after := f.attributesNow(t); after != before || f.queued(t) != 0 {
 		t.Errorf("written:\n%s\n%s", before, after)
 	}
 }

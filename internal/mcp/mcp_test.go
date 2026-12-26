@@ -237,6 +237,7 @@ func sweepRows(f *fixture) map[string]m {
 		"edit_attribute":     {"attribute": "sender", "on": false},
 		"merge_attributes":   {"attribute": "tag", "into": "person"},
 		"delete_attribute":   {"attribute": "sender"},
+		"fill_attribute":     {"attribute": "sender"},
 		"create_value":       {"kind": "sender", "name": alexSender},
 		"rename_value":       {"kind": "sender", "id": f.AlexSender, "name": "x"},
 		"merge_values":       {"kind": "tag", "from_id": f.AlexTag, "into_id": f.AlexTag + 1},

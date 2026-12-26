@@ -211,7 +211,9 @@ export async function email(c, ctx) {
       srow('', [h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, async () => {
         result.replaceChildren();
         const typed = values();
-        try { const r = await api.post('/api/settings/mail/test', JSON.stringify(typed) === saved ? undefined : typed); result.append(status(r.ok ? 'ok' : 'bad', r.message)); } catch (err) { result.append(status('bad', err.message)); }
+        // Picking the other kind meanwhile makes the answer one about the inbox no longer shown.
+        const show = (tone, message) => { if (f.kind === typed.kind) result.append(status(tone, message)); };
+        try { const r = await api.post('/api/settings/mail/test', JSON.stringify(typed) === saved ? undefined : typed); show(r.ok ? 'ok' : 'bad', r.message); } catch (err) { show('bad', err.message); }
         refresh();
       }) }, icon('refresh', 's'), 'Test connection'),
       h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, async () => {

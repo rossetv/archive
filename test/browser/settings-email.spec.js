@@ -200,6 +200,19 @@ test('a test of the mailbox is not left beside the Amazon choice', async ({ page
   await expect(result(page)).toHaveText('');
 });
 
+test('an answer about the mailbox that comes after Amazon SES is picked is not shown', async ({ page }) => {
+  await open(page);
+  let answer;
+  const held = new Promise((r) => { answer = r; });
+  await page.route('**/api/settings/mail/test', async (route) => { await held; await route.continue(); });
+  const button = page.getByRole('button', { name: 'Test connection' });
+  await button.click();
+  await choose(page, 'Amazon SES');
+  answer();
+  await expect(button).toBeEnabled();
+  await expect(result(page)).toHaveText('');
+});
+
 test('the status row and Check now speak of the saved mailbox while Amazon SES is only picked', async ({ page }) => {
   await open(page);
   await choose(page, 'Amazon SES');

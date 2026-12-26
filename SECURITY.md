@@ -8,4 +8,4 @@ Only the latest image, `ghcr.io/rossetv/archive:latest`, is supported. Fixes lan
 
 ## Known limit
 
-Someone allowed to add or rename a sender, type, person or tag can find out whether a name they guess already exists, even on documents they cannot see. They cannot find out where it is used.
+Someone allowed to add or rename a value of an attribute (a sender, a tag, any name in a list), or to give a document an account by its ID, can find out whether a name or ID they guess already exists, even on documents they cannot see. They cannot find out where it is used.

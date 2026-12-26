@@ -4,6 +4,8 @@
 
 Claude can search, read, look at pages, edit, trash, restore and undo, and [copy a document to another app](#copy-to-another-app) that the server lists. It can search by and edit every [attribute](documents.md#attributes), list your accounts with their IDs and senders, and add, change, merge and delete attributes. It sees no values of an attribute that is off.
 
+Changing an attribute needs the right to change settings, and deleting or merging one also needs you to see every collection. An app that cannot ask you is refused.
+
 It cannot change users or other settings, fill an attribute in on older documents, empty the Trash or delete a document for good.
 
 ## Connect

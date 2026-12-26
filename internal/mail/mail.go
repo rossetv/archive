@@ -1073,7 +1073,7 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *message.Entity
 	w, err := eachAttachment(e, func(a attachment, r io.Reader) error {
 		name := a.Name
 		if name == "" {
-			name = "attachment-" + strconv.Itoa(a.Index+1)
+			name = unnamed(a.Index)
 		}
 		tr := &trackReader{r: r}
 		var src io.Reader = tr
@@ -1138,7 +1138,10 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *message.Entity
 		err = held.read.err
 	}
 	if err == nil {
-		s.noteParts(ctx, ref, e.Header, w, w.unread+unread)
+		s.noteParts(ctx, ref, e.Header, w, len(w.unopened)+unread)
+		for _, name := range w.unopened {
+			list(name, 0, letter.Damaged)
+		}
 	}
 	return n, listed, err
 }

@@ -842,3 +842,24 @@ func TestAMachinesMessageWithNothingAttachedIsNotConfirmed(t *testing.T) {
 		t.Errorf("confirmations = %d", e.n(`SELECT count(*) FROM confirmations`))
 	}
 }
+
+func TestAConfirmationNamesAPartThatCouldNotBeOpened(t *testing.T) {
+	e, s3 := newSESEnv(t)
+	e.confirmations()
+	deep := "Content-Type: text/plain\r\n\r\nhello"
+	for range maxForwardDepth + 1 {
+		deep = "Content-Type: message/rfc822\r\n\r\n" + deep
+	}
+	m := strings.TrimSuffix(plain("alex@example.org", "u1@example.org", pdfAtt("a.pdf", "u")), "--XX--\r\n") +
+		"--XX\r\nContent-Type: message/rfc822\r\nContent-Disposition: attachment; filename=old.eml\r\n\r\nno header\r\n--XX\r\n" + deep + "\r\n--XX--\r\n"
+	s3.Put("inbox/u", passes("alex@example.org", m))
+	e.poll()
+
+	var files []letter.File
+	if err := json.Unmarshal([]byte(e.text(`SELECT files FROM confirmations`)), &files); err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 3 || files[1] != (letter.File{Name: "old.eml", Was: letter.Damaged}) || files[2].Name == "" || files[2].Was != letter.Damaged {
+		t.Errorf("files = %+v", files)
+	}
+}

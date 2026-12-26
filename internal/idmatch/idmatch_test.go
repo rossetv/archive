@@ -63,6 +63,23 @@ func TestFindReturnsKnownIDsAsTheTextPrintsThem(t *testing.T) {
 	}
 }
 
+func TestAnIDPartedMoreWidelyThanItWasWrittenIsFound(t *testing.T) {
+	for _, c := range []struct{ text, known, want string }{
+		{"Account 1234  5678.", "1234 5678", "1234  5678"},
+		{"Account 1234 - 5678.", "1234 5678", "1234 - 5678"},
+		{"Account 1234\u00a0\u00a0\u00a05678.", "1234-5678", "1234\u00a0\u00a0\u00a05678"},
+		{"1234    5678", "1234 5678", ""},
+		{"1234\t\t5678", "1234 5678", ""},
+		{"Order 1234. 5678 units", "1234 5678", ""},
+		{"1234 -\n5678", "1234 5678", ""},
+		{"12  345678", "1234 5678", ""},
+	} {
+		if got := strings.Join(Find(c.text, []string{c.known}), "|"); got != c.want {
+			t.Errorf("Find(%q, %q) = %q, want %q", c.text, c.known, got, c.want)
+		}
+	}
+}
+
 func TestPrintedLooksForAnyIDHoweverShort(t *testing.T) {
 	if !Printed("Your home policy", "HOME") {
 		t.Error("HOME is printed")

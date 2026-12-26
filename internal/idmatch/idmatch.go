@@ -39,7 +39,7 @@ func Find(text string, known []string) []string {
 	var t trie
 	for _, id := range known {
 		if Searchable(id) {
-			t.add(Norm(id))
+			t.add(id)
 		}
 	}
 	return t.scan(text)
@@ -48,7 +48,7 @@ func Find(text string, known []string) []string {
 // Printed reports whether text prints id, however short it is.
 func Printed(text, id string) bool {
 	var t trie
-	t.add(Norm(id))
+	t.add(id)
 	return len(t.scan(text)) > 0
 }
 
@@ -126,17 +126,30 @@ func joiner(r rune) bool { return dashOrDot(r) || r == '\t' || unicode.Is(unicod
 
 func wordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) }
 
+// wide reports whether r may stand with others between two parts of an ID. A tab
+// or a dot may only stand alone: it ends a column or a sentence.
+func wide(r rune) bool { return r != '.' && r != '\t' && joiner(r) }
+
+// maxRun is how many joiners may stand together inside a printed ID.
+const maxRun = 3
+
 // trie holds normalised IDs, so that the text is read once however many there are.
 type trie struct {
 	next map[rune]*trie
 	end  bool
+	// parted says an ID was written with a joiner after this character, so it
+	// may be printed with several there.
+	parted bool
 }
 
-func (t *trie) add(norm string) {
-	if norm == "" {
-		return
-	}
-	for _, r := range norm {
+func (t *trie) add(id string) {
+	root := t
+	for _, r := range id {
+		if unicode.IsSpace(r) || dashOrDot(r) {
+			t.parted = t != root
+			continue
+		}
+		r = unicode.ToUpper(r)
 		if t.next == nil {
 			t.next = map[rune]*trie{}
 		}
@@ -147,11 +160,12 @@ func (t *trie) add(norm string) {
 		}
 		t = child
 	}
-	t.end = true
+	t.end = t != root
 }
 
 // scan returns how text prints each ID in the trie. A printed ID starts and ends
-// at a word's edge and holds no two joiners together.
+// at a word's edge. It holds several joiners together only where it was written
+// with one.
 func (t *trie) scan(text string) []string {
 	var found []string
 	seen := map[*trie]bool{}
@@ -162,16 +176,17 @@ func (t *trie) scan(text string) []string {
 		if inWord || joiner(first) {
 			continue
 		}
-		node, joined := t, false
+		node, run, narrow := t, 0, false
 		for i, r := range text[start:] {
 			if joiner(r) {
-				if joined {
+				run++
+				narrow = narrow || !wide(r)
+				if run > 1 && (run > maxRun || narrow || !node.parted) {
 					break
 				}
-				joined = true
 				continue
 			}
-			joined = false
+			run, narrow = 0, false
 			if node = node.next[unicode.ToUpper(r)]; node == nil {
 				break
 			}

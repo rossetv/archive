@@ -230,11 +230,6 @@ func (s *Store) apart(ctx context.Context, p authz.Principal, set attributes.Set
 			case err != nil:
 				return err
 			}
-			if spare, err := bare(ctx, s.db.R, account); err != nil {
-				return err
-			} else if spare {
-				continue
-			}
 			d.Apart = d.Apart || first != 0 && account != first
 			first = account
 		}

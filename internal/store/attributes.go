@@ -483,17 +483,16 @@ func readAmount(figure, currency string) (int64, string, error) {
 	return thousandths, code, nil
 }
 
-// usedCurrency is the currency most used on the documents' amounts of a, else on
-// any amount when none of them has one, "" where no amount has one.
-func (e *editor) usedCurrency(a attributes.Attribute, docs ...int64) (code string, err error) {
-	// An empty list, not null, so that no document counts as one of them.
-	list, err := json.Marshal(append([]int64{}, docs...))
-	if err != nil {
-		return "", err
-	}
-	err = e.tx.QueryRowContext(e.ctx, `SELECT currency FROM document_details WHERE currency <> ''
-		GROUP BY currency ORDER BY MAX(attribute_id = ? AND document_id IN (SELECT value FROM json_each(?))) DESC,
-		COUNT(*) DESC, currency LIMIT 1`, a.ID, string(list)).Scan(&code)
+// usedCurrency is the currency the document's amount of a has, 0 for no document,
+// else the one most used on amounts of a, else on any amount, "" where none has
+// one. Only what the writer sees has a say, or it would tell of the rest.
+func (e *editor) usedCurrency(a attributes.Attribute, doc int64) (code string, err error) {
+	scope, args := authz.Visible(e.p, "d", authz.Live)
+	err = e.tx.QueryRowContext(e.ctx, `SELECT v.currency FROM document_details v
+		JOIN documents d ON d.id = v.document_id JOIN attributes x ON x.id = v.attribute_id
+		WHERE v.currency <> '' AND x.enabled = 1 AND x.deleted_at IS NULL AND `+scope+`
+		GROUP BY v.currency ORDER BY MAX(v.document_id = ? AND v.attribute_id = ?) DESC, SUM(v.attribute_id = ?) DESC, COUNT(*) DESC, v.currency LIMIT 1`, //nolint:gosec // the condition is authz's
+		append(args, doc, a.ID, a.ID)...).Scan(&code)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
@@ -522,7 +521,7 @@ func (e *editor) sharedCurrency(a attributes.Attribute, docs []int64) (string, e
 	case n > 1:
 		return "", ErrCurrencies
 	}
-	return e.usedCurrency(a)
+	return e.usedCurrency(a, 0)
 }
 
 // change writes one added attribute of a document and reports whether that
@@ -819,7 +818,6 @@ func (e *editor) changeAmount(d *docState, a attributes.Attribute, c api.Attribu
 		return err
 	}
 	if code == "" {
-		// The currency the document had, else the one most used on amounts.
 		if code, err = e.usedCurrency(a, d.id); err != nil {
 			return err
 		}

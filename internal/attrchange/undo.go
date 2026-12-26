@@ -119,7 +119,7 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, set a
 		into = &attributes.Attribute{ID: c.into, Name: c.Into}
 	}
 	a.Name = c.Name
-	return s.record(ctx, tx, p, store.NewBatch(), actionUndo, a, into, c.Documents, nil, nil)
+	return s.record(ctx, tx, p, store.NewBatch(), actionUndo, a, into, c.Documents, nil, &Patch{Undid: c.Action})
 }
 
 // later refuses c while a later change to the same attribute still stands. A

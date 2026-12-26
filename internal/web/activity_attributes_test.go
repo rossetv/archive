@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -43,4 +44,29 @@ func TestTheLogNamesTheAttributeThatWasFilledIn(t *testing.T) {
 	if got := log.Entries[0]; got.What != "Filled in an attribute" || got.Subject != "Colour" {
 		t.Errorf("logged %q %q", got.What, got.Subject)
 	}
+}
+
+func TestActivityNamesTheSettingThatChangedAndWhatWasBroughtBack(t *testing.T) {
+	e := newAttrEnv(t)
+	colour, size := e.add(t, "Colour", "text"), e.add(t, "Size", "text")
+	newest := func() api.ChangeRow {
+		t.Helper()
+		return decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil)).People.Rows[0]
+	}
+	says := func(method, path, body string, status int, want string) {
+		t.Helper()
+		e.ok(t, status, method, path, body)
+		if got := newest().What; got != want {
+			t.Errorf("%s %s: %q, want %q", method, body, got, want)
+		}
+	}
+	at := "/api/attributes/" + colour
+	says("PATCH", at, `{"on_rows":true}`, 200, "Changed the place on rows of the attribute ‘Colour’")
+	says("PATCH", at, `{"ask":true}`, 200, "Changed the answer when unsure of the attribute ‘Colour’")
+	says("PATCH", at, fmt.Sprintf(`{"everywhere":false,"collections":[%d]}`, e.AlexCol), 200, "Changed the collections of the attribute ‘Colour’")
+	says("PATCH", at, `{"rule":"Its colour.","ask":false,"everywhere":true}`, 200, "Changed the rule, collections and answer when unsure of the attribute ‘Colour’")
+	e.ok(t, 200, "POST", at+"/merge", `{"into":"`+size+`"}`)
+	says("POST", newest().Undo, "", 200, "Took the attribute ‘Colour’ out of ‘Size’ again")
+	e.ok(t, 204, "DELETE", at+"?confirm=1", "")
+	says("POST", newest().Undo, "", 200, "Brought back the attribute ‘Colour’")
 }

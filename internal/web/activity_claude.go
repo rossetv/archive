@@ -696,6 +696,11 @@ func attributeWords(c attrchange.Change) string {
 	case "put_back":
 		return "Put back " + name
 	case "undo":
+		// Bringing back reads as the message of the undo did.
+		if was := c.New.Undid; was == "delete" || was == "merge" {
+			c.Action = was
+			return attributeUndoneWords(c)
+		}
 		return "Undid a change to " + name
 	}
 	switch p := c.New; {
@@ -705,10 +710,30 @@ func attributeWords(c attrchange.Change) string {
 		return "Turned on " + inQuotes(c.Name)
 	case p.On != nil:
 		return "Turned off " + inQuotes(c.Name)
-	case p.Rule != nil:
-		return "Changed the rule of " + name
 	}
-	return "Changed " + name
+	var settings []string
+	for _, s := range []struct {
+		changed bool
+		word    string
+	}{
+		{c.New.Rule != nil, "rule"},
+		{c.New.Everywhere != nil || c.New.Collections != nil, "collections"},
+		{c.New.Ask != nil, "answer when unsure"},
+		{c.New.OnRows != nil, "place on rows"},
+	} {
+		if s.changed {
+			settings = append(settings, s.word)
+		}
+	}
+	n := len(settings)
+	if n == 0 {
+		return "Changed " + name
+	}
+	list := settings[n-1]
+	if n > 1 {
+		list = strings.Join(settings[:n-1], ", ") + " and " + list
+	}
+	return "Changed the " + list + " of " + name
 }
 
 // attributeUndoneWords says what taking c back did.

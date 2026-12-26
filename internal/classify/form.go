@@ -211,7 +211,7 @@ func makeForm(set attributes.Set, only string) (json.RawMessage, []string) {
 			described("Other values it could be, if the document shows any. Where the detail holds several names, each is one name it does not already hold"),
 			member{"items", other})},
 	}...)
-	add("doubts", typed("array", described("Each detail you are unsure of, the least sure first; else empty"), member{"items", closed(doubt)}))
+	add("doubts", typed("array", described("Each detail you are unsure of, whatever the confidence, the least sure first; else empty. Not one that the document settles"), member{"items", closed(doubt)}))
 	form, _ := json.Marshal(closed(properties)) // strings and lists into memory: cannot fail
 	return form, properties.names()
 }

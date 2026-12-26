@@ -749,3 +749,18 @@ func TestAmazonIsReachedThroughTheProxy(t *testing.T) {
 		t.Errorf("CONNECT to %q", target)
 	}
 }
+
+func TestABucketSavedWithoutItsKeyIDIsStillRemembered(t *testing.T) {
+	e, s3 := newSESEnv(t)
+	// Held, so it stays in the bucket: forgotten, it would be read again.
+	s3.Put("inbox/s", passes("sam@example.net", plain("sam@example.net", "r1@example.net", pdfAtt("a.pdf", "a"))))
+	e.poll()
+	box := mailboxKey(e.config())
+	e.save(func(c *settings.Mail) { c.SESAccessKeyID = "" })
+	e.kind(settings.KindIMAP)
+	e.later(limits.MailSeenRetention + 24*time.Hour)
+	e.poll()
+	if n := e.n(`SELECT count(*) FROM mail_seen WHERE mailbox = ?`, box); n != 1 {
+		t.Errorf("records of the bucket = %d, want 1", n)
+	}
+}

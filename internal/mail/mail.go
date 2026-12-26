@@ -796,10 +796,8 @@ func (s *Service) pruneGone(ctx context.Context, in *inbox, found []msgUID) erro
 	if in.cfg.IsSES() {
 		other.Kind = settings.KindIMAP
 	}
-	otherBox := box
-	if other.SetUp() {
-		otherBox = mailboxKey(other)
-	}
+	// Whether or not it is filled in enough to check: a name never read has no records.
+	otherBox := mailboxKey(other)
 	cutoff := s.Now().Add(-limits.MailSeenRetention).Unix()
 	if _, err := s.DB.W.ExecContext(ctx, `DELETE FROM mail_seen WHERE mailbox NOT IN (?, ?) AND at < ?`, box, otherBox, cutoff); err != nil {
 		return err

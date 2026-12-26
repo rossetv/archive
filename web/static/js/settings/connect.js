@@ -4,9 +4,9 @@ import { copyline } from './ui.js';
 
 const GUIDE = 'https://github.com/rossetv/archive/blob/main/docs/cloudflare.md';
 
-const step = (n, ...body) => h('div', { class: 'rule' }, h('span', { class: 'num' }, n), h('div', { class: 'body' }, body));
-const value = (ctx, label, text) => h('div', { class: 'value' }, h('span', { class: 't2' }, label), copyline(ctx, text, label.toLowerCase()));
-const note = (...text) => h('div', { class: 's' }, text);
+export const step = (n, ...body) => h('div', { class: 'rule' }, h('span', { class: 'num' }, n), h('div', { class: 'body' }, body));
+export const value = (ctx, label, text) => h('div', { class: 'value' }, h('span', { class: 't2' }, label), copyline(ctx, text, label.toLowerCase()));
+export const note = (...text) => h('div', { class: 's' }, text);
 
 // url is the public address of the connector, empty while none is set; mode is 'sso' behind a gateway.
 export function connectSteps(ctx, { url, mode }) {

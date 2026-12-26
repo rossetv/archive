@@ -152,7 +152,7 @@ export async function email(c, ctx) {
         note('A private bucket for the messages, a mail rule that saves them there, and a user that can reach nothing else.'),
         h('div', { class: 'value' }, h('div', null, h('a', { class: 'btn small', href: '/archive-inbox.yaml', download: true }, icon('download', 's'), 'Download the template')))),
       step(2, 'In AWS, pick a region where Amazon SES can receive mail, such as Ireland. Open CloudFormation, choose Create stack and upload the template. Before you create it, tick that it may create IAM resources.',
-        note('Address: where people will send documents, such as docs@inbox.example.com. With a new subdomain, the mail you have at example.com is not touched.'),
+        note('Address: where people will send documents, such as docs@inbox.example.com. Use a new subdomain, so the mail you have at example.com is not touched. The stack fails if Amazon SES already has that domain in this region.'),
         note('ExistingRuleSet: leave it empty. Only if Amazon SES already receives mail for you, give the name of its active rule set.')),
       step(3, 'When the stack is ready, open its Outputs. Add Dns1 to Dns4 as records where you manage your domain.',
         note('Dns1 brings the mail to Amazon, the others prove the domain is yours. AWS often sees them within minutes, but it can take a few hours.')),

@@ -4,7 +4,7 @@ Description: An email inbox for Archive. Amazon SES saves each message in a priv
 Parameters:
   Address:
     Type: String
-    Description: Where people will send documents, such as docs@inbox.example.com. With a new subdomain, the mail you have at example.com is not touched.
+    Description: Where people will send documents, such as docs@inbox.example.com. Use a new subdomain, so the mail you have at example.com is not touched. The stack fails if Amazon SES already has that domain in this region.
     AllowedPattern: "[^@ ]+@[^@ ]+[.][^@ ]+"
   ExistingRuleSet:
     Type: String

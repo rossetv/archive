@@ -240,4 +240,32 @@ func TestPerfLibraryOf5000DocumentsAnswersWithinTheBudget(t *testing.T) {
 			}
 		}
 	}
+
+	// Whether a reader of one collection may search by an account's typed name
+	// depends on every document of that account, so give one half the library.
+	r.exec(`UPDATE document_values SET value_id = ?1 WHERE document_id % 2 = 0
+		AND attribute_id = (SELECT attribute_id FROM attribute_values WHERE id = ?1)`, busy)
+	r.exec(`UPDATE attribute_values SET own_name = 'Narrowboat' WHERE id = ?`, busy)
+	must(t, r.app.DB.Write(t.Context(), func(tx *sql.Tx) error {
+		for id := 2; id <= perfDocuments; id += 2 {
+			if err := search.IndexDetails(t.Context(), tx, int64(id), search.Meta{Typed: []string{"Narrowboat"}}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	// The account is on other collections too, so only the owner is found the name.
+	var all, some api.DocumentsResponse
+	r.signedIn(alex).get("/api/documents?q=narrowboat&sort=best").want(t, 200).into(t, &all)
+	web := r.signedIn(jo)
+	var res *resp
+	took := median(func() { res = web.get("/api/documents?q=narrowboat&sort=best") })
+	res.want(t, 200).into(t, &some)
+	if all.Total != perfDocuments/2 || some.Total != 0 {
+		t.Fatalf("the typed name found %d documents for the owner and %d for a reader of one collection", all.Total, some.Total)
+	}
+	t.Logf("%-22s %-52s median of %d: %v", "one collection", "keyword search, a named account on many documents", perfRuns, took.Round(time.Millisecond))
+	if took > perfBudget {
+		t.Errorf("the search with a named account took %v, budget %v", took, perfBudget)
+	}
 }

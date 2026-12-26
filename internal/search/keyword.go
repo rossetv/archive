@@ -308,10 +308,13 @@ func ownNames(p authz.Principal) (cond string, args []any) {
 	}
 	live, la := authz.Visible(p, "h", authz.Live)
 	trash, ta := authz.Visible(p, "h", authz.InTrash)
+	// The hidden accounts are found first: joining an account's documents to
+	// each other costs the square of their number.
 	return fmt.Sprintf(` AND NOT (rowid %% %[1]d = %[2]d AND rowid / %[1]d IN (
-		SELECT j.document_id FROM document_values j JOIN attribute_values v ON v.id = j.value_id AND v.own_name <> ''
-		JOIN document_values o ON o.value_id = j.value_id JOIN documents h ON h.id = o.document_id
-		WHERE NOT (%[3]s OR %[4]s)))`, pageStride, ownRow, live, trash), append(la, ta...)
+		SELECT document_id FROM document_values WHERE value_id IN (
+			SELECT o.value_id FROM attribute_values v
+			JOIN document_values o ON o.value_id = v.id JOIN documents h ON h.id = o.document_id
+			WHERE v.own_name <> '' AND NOT (%[3]s OR %[4]s))))`, pageStride, ownRow, live, trash), append(la, ta...)
 }
 
 // MatchClause is the filter clause "the document matches q", for the library

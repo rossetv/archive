@@ -85,6 +85,9 @@ type Result struct {
 	// Duplicate is true when an existing document was returned and nothing new
 	// was created: an exact copy the uploader may view or owns, or a repeated ingest key.
 	Duplicate bool
+	// Repeat is true when an earlier call with the same ingest key made the
+	// document, as opposed to an exact copy being found.
+	Repeat bool
 }
 
 // Service ingests files. All fields are required.
@@ -223,7 +226,7 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 			id, _, err = byKey(ctx, tx, p.UserID, key)
 		}
 		if err != nil || id != 0 {
-			return Result{DocumentID: id, Duplicate: id != 0}, err
+			return Result{DocumentID: id, Duplicate: id != 0, Repeat: id != 0}, err
 		}
 	}
 

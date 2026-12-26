@@ -13,6 +13,7 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/emersion/go-message"
 
+	"github.com/rossetv/archive/internal/letter"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
@@ -296,8 +297,12 @@ func TestAnAttachmentOverTheFileLimitIsListedAndTheRestIsFiled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := e.svc.file(ctx, p, entity, settings.Mail{AcceptAddresses: []string{acceptAddr}}, "1/1", nil); err != nil {
+	_, listed, err := e.svc.file(ctx, p, entity, settings.Mail{AcceptAddresses: []string{acceptAddr}}, "1/1", nil)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(listed) != 2 || listed[0] != (letter.File{Name: "big.pdf", Was: letter.Size}) {
+		t.Errorf("files = %+v", listed)
 	}
 	got := e.skipped()
 	if len(got) != 1 || !strings.Contains(got[0].Outcome, "Attachment too large") || !strings.Contains(got[0].Outcome, "big.pdf") {

@@ -520,7 +520,7 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	if err := s.pruneGone(ctx, box, uv, uids); err != nil {
+	if err := s.pruneGone(ctx, in, uids); err != nil {
 		return err
 	}
 	// Mail left for its address is looked at again once the addresses are others.
@@ -779,9 +779,21 @@ func (s *Service) Claim(ctx context.Context) error {
 // pruneGone forgets messages of this mailbox the search no longer returns: pending ones and
 // not-addressed skips at once, finished ones after the retention. A finished
 // message still in the read folder is never forgotten, or it would be read again.
-func (s *Service) pruneGone(ctx context.Context, box string, uv uint32, found []msgUID) error {
+// Other inboxes' records go after the retention too, but not those of the other
+// kind's saved inbox, which may be changed back to.
+func (s *Service) pruneGone(ctx context.Context, in *inbox, found []msgUID) error {
+	box, uv := in.box, in.uv
+	other := in.cfg
+	other.Kind = settings.KindSES
+	if in.cfg.IsSES() {
+		other.Kind = settings.KindIMAP
+	}
+	otherBox := box
+	if other.SetUp() {
+		otherBox = mailboxKey(other)
+	}
 	cutoff := s.Now().Add(-limits.MailSeenRetention).Unix()
-	if _, err := s.DB.W.ExecContext(ctx, `DELETE FROM mail_seen WHERE mailbox <> ? AND at < ?`, box, cutoff); err != nil {
+	if _, err := s.DB.W.ExecContext(ctx, `DELETE FROM mail_seen WHERE mailbox NOT IN (?, ?) AND at < ?`, box, otherBox, cutoff); err != nil {
 		return err
 	}
 	have := make(map[msgUID]bool, len(found))

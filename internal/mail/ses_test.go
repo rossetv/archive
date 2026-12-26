@@ -539,6 +539,43 @@ func TestChangingTheKindAndBackFilesNothingAgain(t *testing.T) {
 	}
 }
 
+func TestChangingTheKindAndBackAfterTheRetentionReadsNothingAgain(t *testing.T) {
+	long := limits.MailSeenRetention + 24*time.Hour
+	t.Run("a mailbox that keeps its mail", func(t *testing.T) {
+		t.Parallel()
+		e, _ := newSESEnv(t)
+		e.confirmations()
+		e.save(func(c *settings.Mail) { c.ProcessedFolder = "" })
+		e.kind(settings.KindIMAP)
+		e.deliver(msg("alex@example.org", acceptAddr, "o1@example.org", goodAuth, pdfAtt("a.pdf", "a")))
+		e.deliver(msg("sam@example.net", acceptAddr, "o2@example.net", goodAuth, pdfAtt("b.pdf", "b")))
+		e.poll()
+		e.later(long)
+		e.kind(settings.KindSES)
+		e.poll()
+		e.kind(settings.KindIMAP)
+		e.poll()
+		// The stranger's message has expired by now; read again, it would be held again.
+		if told, held := e.n(`SELECT count(*) FROM confirmations`), e.n(`SELECT count(*) FROM held_mail`); told != 1 || held != 0 {
+			t.Errorf("%d confirmations, %d held", told, held)
+		}
+	})
+	t.Run("a bucket with mail left in it", func(t *testing.T) {
+		t.Parallel()
+		e, s3 := newSESEnv(t)
+		s3.Put("inbox/o", fakes.AmazonMail("alex@example.org", "x"+acceptAddr, fakes.Verdict{Result: fakes.Pass}, msg("alex@example.org", "x"+acceptAddr, "o3@example.org", "")))
+		e.poll()
+		e.later(long)
+		e.kind(settings.KindIMAP)
+		e.poll()
+		e.kind(settings.KindSES)
+		e.poll()
+		if n := s3.downloads("inbox/o"); n != 1 {
+			t.Errorf("downloaded %d times", n)
+		}
+	})
+}
+
 func TestAnObjectGoneBetweenTheListAndTheReadHasNoOutcome(t *testing.T) {
 	e, s3 := newSESEnv(t)
 	s3.Put("inbox/g", passes("alex@example.org", plain("alex@example.org", "g@example.org", pdfAtt("a.pdf", "a"))))

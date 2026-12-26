@@ -881,9 +881,15 @@ func (e *editor) restoreOne(d *docState, a attributes.Attribute, t accountRef) e
 			return err
 		}
 		// A merged account's IDs stay on the one kept, which one document cannot
-		// leave by itself.
+		// leave by itself. With the merge undone since, it is on the right one already.
 		if cur.ID != 0 && owner == cur.ID && t.ID != cur.ID {
-			return invalid("That ID now belongs to another account. Undo the merge in Activity instead.")
+			_, err := e.refFor(a.Source().Values, sql.NullInt64{Int64: t.ID, Valid: true})
+			if errors.Is(err, sql.ErrNoRows) {
+				return invalid("That ID now belongs to another account. Undo the merge in Activity instead.")
+			}
+			if err != nil {
+				return err
+			}
 		}
 		value, _, err := e.join(a, []string{t.Name})
 		if err != nil {

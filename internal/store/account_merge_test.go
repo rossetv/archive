@@ -224,3 +224,24 @@ func TestTheHistoryOfAnAccountMergeSaysSo(t *testing.T) {
 		t.Errorf("history reads %q", got)
 	}
 }
+
+func TestAnEditMadeWhileTwoAccountsWereMergedIsUndoneOnceTheMergeIs(t *testing.T) {
+	ctx := context.Background()
+	m := accounts(t)
+	was := m.account(firstID)
+	batch := m.merge(firstID, secondID)
+	added := api.PatchRequest{Attributes: map[string]api.AttributeChange{"account": {IDs: []string{firstID, "ZZ-30303"}}}}
+	if _, err := m.docs.Edit(ctx, person, 1, added); err != nil {
+		t.Fatal(err)
+	}
+	edit := m.entry()
+	if _, err := m.values.Undo(ctx, person, batch); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.docs.Undo(ctx, person, edit); err != nil {
+		t.Fatal(err)
+	}
+	if a, p := m.on(); a != was || p != firstID {
+		t.Errorf("document on %d %q, want %d %q", a, p, was, firstID)
+	}
+}

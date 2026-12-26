@@ -183,35 +183,58 @@ test.describe('on a narrow window', () => {
 
   const scrollBy = (page, y) => page.evaluate((by) => window.scrollBy({ top: by, behavior: 'instant' }), y);
 
+  // A scroll the page hears of in the same task. The browser's own event waits for a frame, and on a busy machine the
+  // handle may be gone again before anything has looked at it.
+  const nudger = (page) => page.evaluateHandle(() => (by) => {
+    window.scrollBy({ top: by, behavior: 'instant' });
+    window.dispatchEvent(new Event('scroll'));
+  });
+
   test('scrolling within one page writes nothing to the handle but where it stands', async ({ page, samples }) => {
     await open(page, samples.agreement, '?page=3');
-    const scrolled = () => page.evaluate(() => new Promise((done) => {
-      addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(done)), { once: true });
-      window.scrollBy({ top: 12, behavior: 'instant' });
-    }));
-    await scrolled();
-    await expect(handle(page)).toHaveClass(/\bon\b/);
-    await handle(page).evaluate((el) => {
-      window.written = 0;
-      new MutationObserver((list) => { window.written += list.filter((m) => m.attributeName !== 'style').length; })
-        .observe(el, { subtree: true, childList: true, characterData: true, attributes: true });
-    });
-    for (let i = 0; i < 3; i += 1) await scrolled();
-    expect(await page.evaluate(() => window.written)).toBe(0);
+    await landed(page, 3, 48);
+    // All in one task, so that the handle cannot rest between the scrolls.
+    const seen = await handle(page).evaluate((el, nudge) => {
+      nudge(12);
+      const on = el.classList.contains('on');
+      const writes = new MutationObserver(() => {});
+      writes.observe(el, { subtree: true, childList: true, characterData: true, attributes: true });
+      for (let i = 0; i < 3; i += 1) nudge(12);
+      return { on, written: writes.takeRecords().filter((m) => m.attributeName !== 'style').length };
+    }, await nudger(page));
+    expect(seen).toEqual({ on: true, written: 0 });
   });
 
   test('a handle with the page number comes as the page scrolls, and goes once it rests', async ({ page, samples }) => {
+    // Or it may still be fading in, and not yet count as visible.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await open(page, samples.agreement);
     await expect(leaf(page, 1)).toBeVisible();
     await barRisen(page);
     await expect(handle(page)).toBeHidden();
-    await scrollBy(page, 1500);
-    await expect(handle(page)).toBeVisible();
-    await expect(handle(page)).toHaveText((await counter(page).textContent()).split(' ')[0]);
+    // The browser's own event, looked at as it arrives: the app's listener, added before this one, has had it.
+    const came = await page.evaluate(() => new Promise((done) => {
+      addEventListener('scroll', () => done(document.querySelector('.line-handle').classList.contains('on')), { once: true });
+      window.scrollBy({ top: 1500, behavior: 'instant' });
+    }));
+    expect(came).toBe(true);
+    await expect(counter(page)).not.toHaveText('1 of 48');
+    const seen = await handle(page).evaluate((el, nudge) => {
+      nudge(2);
+      const r = el.getBoundingClientRect();
+      return {
+        visibility: getComputedStyle(el).visibility,
+        number: el.textContent,
+        counter: document.querySelector('.bar.doc .at .count').textContent,
+        side: Math.min(r.width, r.height),
+        above: document.querySelector('.bar.doc').getBoundingClientRect().top - r.bottom,
+      };
+    }, await nudger(page));
+    expect(seen.visibility).toBe('visible');
+    expect(seen.number).toBe(seen.counter.split(' ')[0]);
+    expect(seen.side).toBeGreaterThanOrEqual(44);
+    expect(seen.above).toBeGreaterThan(0);
     await expect(handle(page)).toHaveAttribute('aria-hidden', 'true');
-    const box = await handle(page).boundingBox();
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
-    expect(box.y + box.height).toBeLessThan((await page.locator('.bar.doc').boundingBox()).y);
     await expect(handle(page)).toBeHidden();
     await expect(line(page)).toHaveCount(0);
   });
@@ -221,11 +244,18 @@ test.describe('on a narrow window', () => {
     await expect(leaf(page, 1)).toBeVisible();
     await barRisen(page);
     await scrollBy(page, 300);
+    // Kept out until it is held, however long the steps to it take.
+    const keeping = await page.evaluateHandle((nudge) => {
+      let by = 2;
+      nudge(by);
+      return setInterval(() => nudge(by = -by), 200);
+    }, await nudger(page));
     await expect(handle(page)).toBeVisible();
     const r = await handle(page).boundingBox();
     const room = (await page.locator('.bar.doc').boundingBox()).y - (r.y + r.height);
     await page.mouse.move(r.x + r.width - 20, r.y + r.height / 2);
     await page.mouse.down();
+    await keeping.evaluate((timer) => clearInterval(timer));
     await page.mouse.move(r.x + r.width - 20, r.y + r.height / 2 + room * 0.62, { steps: 4 });
     await expect.poll(async () => Number((await counter(page).textContent()).split(' ')[0])).toBeGreaterThan(25);
     const now = Number((await counter(page).textContent()).split(' ')[0]);

@@ -108,6 +108,17 @@ type SettingsAttribute struct {
 	On               bool        `json:"on"`
 	Documents        int         `json:"documents"`
 	Advice           *RuleAdvice `json:"advice,omitempty"`
+	// Filling is absent unless a fill of older documents runs.
+	Filling *AttributeFilling `json:"filling,omitempty"`
+}
+
+// AttributeFilling is how far a fill is, over the documents the caller sees:
+// Done of Total, both 0 when none of theirs is left. Resting means it waits for
+// the AI provider.
+type AttributeFilling struct {
+	Done    int  `json:"done"`
+	Total   int  `json:"total"`
+	Resting bool `json:"resting,omitempty"`
 }
 
 // AttributesResponse answers GET /api/attributes (perm manage_settings, as all

@@ -31,6 +31,8 @@ type Service struct {
 	Client func(ctx context.Context) (client *ai.Client, model string, err error)
 	// Wake is called once documents to fill are committed.
 	Wake func()
+	// Resting reports whether the fill waits for the AI provider.
+	Resting func() bool
 	// Changed is called once a change to what is on, a name or a rule is
 	// committed.
 	Changed func()
@@ -82,12 +84,21 @@ type MergeImpact struct {
 }
 
 // Attribute is an attribute as Settings shows it. Documents is how many of the
-// principal's live documents carry it, and Advice the verdict on its rule, nil
-// while there is none.
+// principal's live documents carry it, Advice the verdict on its rule, nil
+// while there is none, and Filling its fill while one runs.
 type Attribute struct {
 	attributes.Attribute
 	Documents int
 	Advice    *rulecheck.Advice
+	Filling   *Progress
+}
+
+// Progress is how far a fill is: Done of Total of the principal's documents,
+// both 0 when it has none of theirs left. Resting means it waits for the AI
+// provider.
+type Progress struct {
+	Done, Total int
+	Resting     bool
 }
 
 // Overview is every attribute that is not deleted, in order. On of at most Most
@@ -210,6 +221,9 @@ func (s *Service) shown(ctx context.Context, p authz.Principal, a attributes.Att
 	scope, args := authz.Visible(p, "d", authz.Live)
 	err := s.DB.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+scope+" AND d.id IN ("+carriers(a)+")", args...).Scan(&out.Documents) //nolint:gosec // conditions are fixed text
 	if err != nil {
+		return out, err
+	}
+	if out.Filling, err = s.progress(ctx, p, a); err != nil {
 		return out, err
 	}
 	advice, err := rulecheck.ForAttribute(ctx, s.DB, draft(a))

@@ -61,6 +61,9 @@ func settingsAttribute(p authz.Principal, a attrchange.Attribute) api.SettingsAt
 		body := adviceBody(*a.Advice)
 		out.Advice = &body
 	}
+	if f := a.Filling; f != nil {
+		out.Filling = &api.AttributeFilling{Done: f.Done, Total: f.Total, Resting: f.Resting}
+	}
 	return out
 }
 

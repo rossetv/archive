@@ -185,7 +185,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	// The form that asks for the attributes is tried again when they change, and
 	// with another provider, model or key. It runs on its own.
 	tryForm := func() { a.Pipeline.TryForm(a.life) }
-	attrs.Wake, attrs.Changed = a.Pipeline.WakeFill, tryForm
+	attrs.Wake, attrs.Changed, attrs.Resting = a.Pipeline.WakeFill, tryForm, a.Pipeline.FillResting
 	a.Settings.OnChange = func(ctx context.Context, key string) {
 		a.Pipeline.SettingsChanged(ctx, key)
 		if key == settings.KeyAI {

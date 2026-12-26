@@ -19,6 +19,13 @@ const filling = (ctx, name, n) => {
   return n ? `Filling in ${name} on ${docs(n)} you can see, and ${UNSEEN}` : `Filling in ${name} on ${UNSEEN}`;
 };
 
+// The offers to fill in still standing, by key, on whichever page made them.
+export const offers = new Map();
+export const forget = (key) => {
+  offers.get(key)?.close();
+  offers.delete(key);
+};
+
 // Asks before a fill, which the household's AI key pays for, with the number of documents it would read that
 // this person sees. ask(desc, run) puts the question, and run() starts the fill.
 export async function offerFill(ctx, { key, name }, ask) {
@@ -43,15 +50,15 @@ export async function offerFill(ctx, { key, name }, ask) {
   else desc = `You can see no document without it. The AI goes through ${UNSEEN}, ${paid}`;
   ask(desc, async () => {
     const { documents } = await api.post(path);
+    forget(key);
     ctx.toast(full && !documents ? none : filling(ctx, name, documents), { kind: 'ok' });
   });
 }
 
 export async function attributes(c, ctx) {
   let data = await api.get('/api/attributes');
-  // The switches with a change on its way, and the offers to fill in still standing.
+  // The switches with a change on its way.
   const pending = new Set();
-  const offers = new Map();
   let asked = 0;
 
   const refresh = async () => {
@@ -61,11 +68,6 @@ export async function attributes(c, ctx) {
     data = next;
     holdHere();
     draw();
-  };
-
-  const forget = (key) => {
-    offers.get(key)?.close();
-    offers.delete(key);
   };
 
   const fill = (a) => offerFill(ctx, a, (desc, run) => confirmDialog(ctx, {

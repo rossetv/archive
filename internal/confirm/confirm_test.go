@@ -38,6 +38,8 @@ type env struct {
 	svc  *Service
 	smtp *fakes.SMTP
 	now  time.Time
+	// dataReply is what mute answers to a message's text, "250 Ok" where empty.
+	dataReply string
 }
 
 func newEnv(t *testing.T, security string) *env {
@@ -382,7 +384,7 @@ func TestHealthWithoutAPublicAddressAndWhileOff(t *testing.T) {
 	}
 }
 
-func TestARefusedLoginIsTriedOnceAPass(t *testing.T) {
+func TestARefusedLoginHoldsEveryWaitingEmail(t *testing.T) {
 	e := newEnv(t, "tls")
 	e.mode(fakes.SMTPBadLogin)
 	e.row("m1")
@@ -394,10 +396,60 @@ func TestARefusedLoginIsTriedOnceAPass(t *testing.T) {
 	if n := e.smtp.Connections(); n != 1 {
 		t.Fatalf("%d tries in one pass", n)
 	}
+	held, _ := e.next("m1")
 	for _, ref := range []string{"m2", "m3"} {
-		if at, tries := e.next(ref); at != 0 || tries != 0 {
-			t.Errorf("%s: next %d after %d tries", ref, at, tries)
+		if at, tries := e.next(ref); at != held || tries != 0 {
+			t.Errorf("%s: next %d after %d tries, want %d after none", ref, at, tries, held)
 		}
+	}
+	e.now = e.now.Add(time.Minute)
+	e.pass()
+	if n := e.smtp.Connections(); n != 2 {
+		t.Fatalf("%d tries after the wait", n)
+	}
+	if _, tries := e.next("m2"); tries != 0 {
+		t.Errorf("m2 used %d tries without being tried", tries)
+	}
+}
+
+func TestARefusedMessageHoldsNoOther(t *testing.T) {
+	e := newEnv(t, "none")
+	e.dataReply = "554 5.7.1 Message refused"
+	e.mute("", nil)
+	e.row("m1")
+	e.row("m2")
+	e.pass()
+	if at, _ := e.next("m2"); at != 0 {
+		t.Fatalf("m2 held until %d", at)
+	}
+}
+
+func TestASenderAmazonHasNotVerifiedHoldsTheOthers(t *testing.T) {
+	e := newEnv(t, "tls")
+	e.mode(fakes.SMTPNotVerified)
+	cfg := e.config("tls")
+	cfg.From = "alex@example.org" // the refusal names it
+	e.configure(cfg)
+	e.row("m1")
+	e.row("m2")
+	e.pass()
+	if at, tries := e.next("m2"); at == 0 || tries != 0 {
+		t.Fatalf("m2 next %d after %d tries", at, tries)
+	}
+}
+
+func TestSavingWhileAnEmailIsBeingTriedHoldsNothing(t *testing.T) {
+	e := newEnv(t, "none")
+	e.mute("MAIL", func() {
+		if err := e.svc.Retry(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	e.row("m1")
+	e.row("m2")
+	e.pass()
+	if at, _ := e.next("m2"); at != 0 {
+		t.Fatalf("m2 held until %d, although the settings were saved", at)
 	}
 }
 
@@ -700,6 +752,10 @@ func (e *env) mute(at string, then func()) settings.Confirmations {
 					if verb == at {
 						then()
 						break
+					}
+					if verb == "." && e.dataReply != "" {
+						_ = tp.PrintfLine("%s", e.dataReply)
+						continue
 					}
 					_ = tp.PrintfLine("250 Ok")
 				}

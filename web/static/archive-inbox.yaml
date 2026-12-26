@@ -6,10 +6,6 @@ Parameters:
     Type: String
     Description: Where people will send documents, such as docs@inbox.example.com. With a new subdomain, the mail you have at example.com is not touched.
     AllowedPattern: "[^@ ]+@[^@ ]+[.][^@ ]+"
-  Domain:
-    Type: String
-    Description: The part of that address after the @, such as inbox.example.com.
-    AllowedPattern: "[^@ ]+[.][^@ ]+"
   ExistingRuleSet:
     Type: String
     Default: ""
@@ -22,7 +18,7 @@ Resources:
   Identity:
     Type: AWS::SES::EmailIdentity
     Properties:
-      EmailIdentity: !Ref Domain
+      EmailIdentity: !Select [1, !Split ["@", !Ref Address]]
 
   Bucket:
     Type: AWS::S3::Bucket
@@ -108,8 +104,10 @@ Outputs:
     Description: In IAM, open this user and create an access key under Security credentials
     Value: !Ref Reader
   Dns1:
-    Description: Add this record where you manage your domain. It brings the mail to Amazon.
-    Value: !Sub "${Domain} MX 10 inbound-smtp.${AWS::Region}.amazonaws.com"
+    Description: Add this record where you manage your domain. It brings all mail sent to that domain to Amazon.
+    Value: !Sub
+      - "${Domain} MX 10 inbound-smtp.${AWS::Region}.amazonaws.com"
+      - Domain: !Select [1, !Split ["@", !Ref Address]]
   Dns2:
     Description: Add this record too. It proves the domain is yours.
     Value: !Sub "${Identity.DkimDNSTokenName1} CNAME ${Identity.DkimDNSTokenValue1}"

@@ -40,6 +40,15 @@ func TestTemplateMakesNoKeyAndGivesTheUserThreeActions(t *testing.T) {
 			t.Errorf("lacks %s", want)
 		}
 	}
+	_, params, _ := strings.Cut(text, "\nParameters:\n")
+	params, _, _ = strings.Cut(params, "\nConditions:")
+	var names []string
+	for _, m := range regexp.MustCompile(`(?m)^  (\w+):$`).FindAllStringSubmatch(params, -1) {
+		names = append(names, m[1])
+	}
+	if !slices.Equal(names, []string{"Address", "ExistingRuleSet"}) {
+		t.Errorf("the template asks for %v", names)
+	}
 	for _, a := range regexp.MustCompile(`[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[A-Za-z0-9.-]*[A-Za-z]|\b[0-9]{1,3}(\.[0-9]{1,3}){3}\b`).FindAllString(text, -1) {
 		if !strings.HasSuffix(a, "example.com") {
 			t.Errorf("holds the address %s", a)

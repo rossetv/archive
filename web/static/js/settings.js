@@ -16,6 +16,7 @@ const NAV = [
     ['signin', 'Sign-in', 'key', 'manage_settings'], ['users', 'Users and groups', 'users', 'manage_users'],
     ['collections', 'Collections', 'folder', 'manage_settings'], ['ai', 'AI providers', 'sparkle', 'manage_settings'],
     ['rules', 'Classification rules', 'rules', 'manage_settings'], ['email', 'Email inbox', 'mail', 'manage_settings'],
+    ['confirmations', 'Confirmation emails', 'send', 'manage_settings'],
     ['attributes', 'Attributes', 'tag', 'manage_settings'], ['claude', 'Claude connector', 'plug', 'manage_settings'],
   ]],
   ['Records', [['log', 'Security log', 'log', 'manage_settings']]],
@@ -30,6 +31,7 @@ const PAGES = {
   ai: () => import('./settings/ai.js'),
   rules: () => import('./settings/rules.js'),
   email: () => import('./settings/email.js'),
+  confirmations: () => import('./settings/confirmations.js'),
   attributes: () => import('./settings/attributes.js'),
   // Not in NAV, so its own address is no page: it is reached through an attribute's key.
   attribute: () => import('./settings/attribute.js'),
@@ -47,9 +49,14 @@ function markFailing(nav, ctx) {
 }
 
 // The pages with stylesheets of their own.
-const STYLED = ['overview', 'account', 'signin', 'users', 'ai', 'email', 'attributes', 'claude', 'log'];
+const STYLED = ['overview', 'account', 'signin', 'users', 'ai', 'email', 'confirmations', 'attributes', 'claude', 'log'];
 // Attributes is built of the rules' rows and the values' table too.
-const SHEETS = { attributes: ['rules', 'taxonomy', 'attributes', 'attribute'] };
+const SHEETS = {
+  attributes: ['rules', 'taxonomy', 'attributes', 'attribute'],
+  // The email pages borrow the choice of a kind and the values set under a step.
+  email: ['email', 'signin', 'claude'],
+  confirmations: ['email', 'claude'],
+};
 
 export async function render(root, params, ctx) {
   // A recovery session may fix sign-in and nothing else; a passkey link's session cannot even open the sign-in settings.

@@ -5,7 +5,7 @@ import { act, load } from '../activity.js';
 import { A } from './ui.js';
 
 // Where each part's own page is, and what the person can do from here.
-const PART_PAGE = { mail: ['#/settings/email', 'Open Email inbox'], ai_anthropic: ['#/settings/ai', 'Open AI providers'], ai_openai: ['#/settings/ai', 'Open AI providers'], connector: ['#/settings/claude', 'Open Claude connector'], signin: ['#/settings/signin', 'Open sign-in settings'] };
+const PART_PAGE = { mail: ['#/settings/email', 'Open Email inbox'], ai_anthropic: ['#/settings/ai', 'Open AI providers'], ai_openai: ['#/settings/ai', 'Open AI providers'], connector: ['#/settings/claude', 'Open Claude connector'], signin: ['#/settings/signin', 'Open sign-in settings'], confirmations: ['#/settings/confirmations', 'Open Confirmation emails'] };
 
 export function health() {
   const bad = A.st.data.warnings.filter((w) => w.state === 'bad');

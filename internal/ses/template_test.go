@@ -36,7 +36,7 @@ func TestTemplateMakesNoKeyAndGivesTheUserThreeActions(t *testing.T) {
 		t.Errorf("the user may %v", actions)
 	}
 	for _, want := range []string{"ExpirationInDays: 30", "BlockPublicAcls: true", "BlockPublicPolicy: true", "IgnorePublicAcls: true", "RestrictPublicBuckets: true"} {
-		if !strings.Contains(text, want) {
+		if !regexp.MustCompile(`(?m)\b` + want + `$`).MatchString(text) {
 			t.Errorf("lacks %s", want)
 		}
 	}

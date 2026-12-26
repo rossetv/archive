@@ -80,6 +80,37 @@ func TestAnIDPartedMoreWidelyThanItWasWrittenIsFound(t *testing.T) {
 	}
 }
 
+func TestAKnownIDIsNotReadOutOfALongerNumber(t *testing.T) {
+	for _, c := range []struct {
+		text  string
+		known string
+		found bool
+	}{
+		{"Card 1234 5678 9012 3456", "1234 5678", false},
+		{"Card 1234-5678-9012-3456", "1234 5678", false},
+		{"Card 1234 5678 9012 3456", "9012 3456", false},
+		{"Card 1234 5678 9012 3456", "5678 9012", false},
+		{"Card 1234 5678 9012 3456 and account 1234 5678.", "1234 5678", true},
+		{"1234 5678  45.00", "1234 5678", true},
+		{"1234 5678\t2026", "1234 5678", true},
+		{"1234 5678\n9012", "1234 5678", true},
+		{"1234 5678 45.00", "1234 5678", true},
+		{"1234 5678 01/02/2026", "1234 5678", true},
+		{"45.00 1234 5678", "1234 5678", true},
+		{"Sort code 12-34-56 12345678", "12345678", true},
+		{"Page 2 12345678", "12345678", true},
+		{"AE123456 2026", "AE123456", false},
+		{"1234 5678 2nd reminder", "1234 5678", true},
+	} {
+		if got := Find(c.text, []string{c.known}); (len(got) > 0) != c.found {
+			t.Errorf("Find(%q, %q) = %q", c.text, c.known, got)
+		}
+		if got := Printed(c.text, c.known); got != c.found {
+			t.Errorf("Printed(%q, %q) = %v", c.text, c.known, got)
+		}
+	}
+}
+
 func TestPrintedLooksForAnyIDHoweverShort(t *testing.T) {
 	if !Printed("Your home policy", "HOME") {
 		t.Error("HOME is printed")

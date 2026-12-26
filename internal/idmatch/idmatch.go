@@ -133,6 +133,35 @@ func wide(r rune) bool { return r != '.' && r != '\t' && joiner(r) }
 // maxRun is how many joiners may stand together inside a printed ID.
 const maxRun = 3
 
+// partOfLonger reports whether one space or dash joins text[start:end] to more
+// digits of the same number, such as a card's. An amount or a date beside it is
+// not more of it. Before it only a group of four or more counts: a sort code or
+// a page number often stands there.
+func partOfLonger(text string, start, end int) bool {
+	first, _ := utf8.DecodeRuneInString(text[start:end])
+	last, _ := utf8.DecodeLastRuneInString(text[start:end])
+	if r, width := utf8.DecodeRuneInString(text[end:]); unicode.IsDigit(last) && wide(r) {
+		rest := text[end+width:]
+		beyond := strings.TrimLeftFunc(rest, unicode.IsDigit)
+		next, width := utf8.DecodeRuneInString(beyond)
+		after, _ := utf8.DecodeRuneInString(beyond[min(width, len(beyond)):])
+		if len(beyond) < len(rest) && !wordRune(next) && (!figureMark(next) || !unicode.IsDigit(after)) {
+			return true
+		}
+	}
+	if r, width := utf8.DecodeLastRuneInString(text[:start]); unicode.IsDigit(first) && wide(r) {
+		rest := text[:start-width]
+		beyond := strings.TrimRightFunc(rest, unicode.IsDigit)
+		prev, width := utf8.DecodeLastRuneInString(beyond)
+		before, _ := utf8.DecodeLastRuneInString(beyond[:max(len(beyond)-width, 0)])
+		return utf8.RuneCountInString(rest[len(beyond):]) >= 4 && !wordRune(prev) && (!figureMark(prev) || !unicode.IsDigit(before))
+	}
+	return false
+}
+
+// figureMark reports whether r holds the parts of an amount or a date together.
+func figureMark(r rune) bool { return strings.ContainsRune(".,/:", r) }
+
 // trie holds normalised IDs, so that the text is read once however many there are.
 type trie struct {
 	next map[rune]*trie
@@ -194,7 +223,8 @@ func (t *trie) scan(text string) []string {
 			_, width := utf8.DecodeRuneInString(text[start+i:])
 			end := start + i + width
 			after, _ := utf8.DecodeRuneInString(text[end:])
-			if node.end && !seen[node] && (!wordRune(r) || !wordRune(after)) {
+			if node.end && !seen[node] && (!wordRune(r) || !wordRune(after)) &&
+				(!Searchable(text[start:end]) || !partOfLonger(text, start, end)) {
 				seen[node] = true
 				found = append(found, text[start:end])
 			}

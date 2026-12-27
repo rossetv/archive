@@ -226,6 +226,9 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
   }
 
   const lead = (title) => h('div', { class: 'adv-line warn' }, icon('sparkle', 's'), title);
+  // Whether an answer may take the keyboard: not from somebody who has gone on to something else, whose next
+  // space would press a button. Nothing focused is what a pressed button that has gone leaves.
+  const waitedFor = () => document.activeElement === document.body || el.firstElementChild.contains(document.activeElement);
 
   function question({ question: words, answers }) {
     const own = h('input', { class: 'field', 'aria-label': 'Your own answer', placeholder: 'In your own words', maxlength: 1000 });
@@ -241,11 +244,12 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       if (own.value.trim()) reply(own.value.trim());
     });
     const head = h('h2', { class: 'ask-q-ttl', tabindex: '-1' }, words);
+    const take = waitedFor();
     show('question', h('section', { class: 'card ask-card', 'aria-label': 'A question' }, lead(h('b', null, 'One question first')), head,
       h('div', { class: 'ask-options' }, answers.map((a) => h('button', { type: 'button', class: 'chip', onclick: () => reply(a) }, a))),
       h('div', { class: 'ask-own' }, own, send),
       h('div', { class: 'suggest-foot' }, h('button', { type: 'button', class: 'btn ghost small', onclick: back }, 'Never mind'))));
-    head.focus({ preventScroll: true });
+    if (take) head.focus({ preventScroll: true });
     say(words);
   }
 
@@ -497,13 +501,16 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     }
     btn.addEventListener('click', () => busy(btn, press));
 
+    const take = waitedFor();
     show('card', ...(cannot ? [cantLine(cannot)] : []), card);
     tellFull();
     relabel();
     card.querySelectorAll('textarea').forEach(fit);
     // A plain instruction is two presses of Enter: the choice that stands costs nothing.
-    (btn.disabled ? card.querySelector('.suggest-foot .btn:not(.primary)') : btn).focus({ preventScroll: true });
-    card.scrollIntoView({ block: 'nearest' });
+    if (take) {
+      (btn.disabled ? card.querySelector('.suggest-foot .btn:not(.primary)') : btn).focus({ preventScroll: true });
+      card.scrollIntoView({ block: 'nearest' });
+    }
     say(`${cannot ? `${cannot} ` : ''}${title()}${parts.attribute?.do === 'add' ? `: ${parts.attribute.name}` : ''}. Change it, or press ${verb()}.`);
   }
 

@@ -353,3 +353,24 @@ test('Enter in the box leaves a suggestion and what was edited in it', async ({ 
   await expect(card(page).getByLabel('Instruction')).toHaveValue('Words edited in the card.');
   expect(requests).toHaveLength(1);
 });
+
+test('an answer that arrives while something else is typed takes neither the keyboard nor the next key', async ({ page }) => {
+  await home(page);
+  const before = await rules(page);
+  const adds = sent(page, '/api/rules/add');
+  for (const [words, arrived] of [[BRITISH, card(page)], ['sort out the car stuff', page.getByRole('region', { name: 'A question' })]]) {
+    const free = await hold(page, '**/api/rule-request');
+    await request(page, words);
+    await page.getByRole('button', { name: /^Edit instruction 1:/ }).click();
+    const typing = page.getByRole('textbox', { name: 'Instruction 1', exact: true });
+    await typing.fill('One');
+    free();
+    await expect(arrived).toBeVisible();
+    await page.keyboard.type(' and two');
+    await expect(typing).toHaveValue('One and two');
+    await typing.press('Escape');
+    await page.unroute('**/api/rule-request');
+  }
+  expect(adds).toEqual([]);
+  expect(await rules(page)).toEqual(before);
+});

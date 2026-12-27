@@ -19,6 +19,8 @@ async function addAttribute(page, name = 'Invoice number') {
 }
 
 async function openAttribute(page, key, name) {
+  // A dialog just closed takes a step back in history, which would cut the next address off.
+  await expect.poll(() => page.evaluate(() => !!history.state?.overlay)).toBe(false);
   await page.goto('about:blank');
   await page.goto(`/#/settings/attributes/${key}`);
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();

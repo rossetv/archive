@@ -259,9 +259,14 @@ test('a rule held at an edge scrolls the page as fast on a slow screen as on a q
     };
   });
   const scrolled = async (count, ms) => {
-    await page.mouse.move(grip.x, grip.y);
-    await page.mouse.down();
-    await page.mouse.move(grip.x, 470, { steps: 3 });
+    // A press straight after the page has been scrolled back can be lost on a busy machine.
+    await expect(async () => {
+      await page.mouse.up();
+      await page.mouse.move(grip.x, grip.y);
+      await page.mouse.down();
+      await page.mouse.move(grip.x, 470, { steps: 3 });
+      await expect(page.locator('.sorting .dragged')).toHaveCount(1, { timeout: 200 });
+    }).toPass();
     const by = await page.evaluate(([n, each]) => {
       window.draw(2, each);
       const start = scrollY;

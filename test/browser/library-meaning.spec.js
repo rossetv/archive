@@ -190,7 +190,8 @@ const bulkSent = async (page) => {
 
 const trash = (page) => page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Trash' });
 
-test('a row ticked under what is close in meaning is what a bulk action reaches, also once it is asked again', async ({ page }) => {
+test('a row ticked under what is close in meaning is what a bulk action reaches, also once it is asked again', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone shows no tick box until selecting, and has no filter rail');
   const sentIds = await bulkSent(page);
   await both(page);
   const row = close(page).first();
@@ -206,7 +207,8 @@ test('a row ticked under what is close in meaning is what a bulk action reaches,
   await expect.poll(() => sentIds).toEqual([[id]]);
 });
 
-test('"Select all matching" takes the documents with the words, and no other', async ({ page }) => {
+test('"Select all matching" takes the documents with the words, and no other', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone shows no tick box until selecting');
   const sentIds = await bulkSent(page);
   await both(page);
   const total = Number((await (await page.request.get('/api/documents?limit=1&q=pay')).json()).total);
@@ -270,7 +272,8 @@ test('a search reloaded has what is close in meaning again, asked for once', asy
   expect(await sent(standin)).toEqual(['salary']);
 });
 
-test('Enter ahead of the answer leaves the keyboard on the first result once it comes', async ({ page, standin }) => {
+test('Enter ahead of the answer leaves the keyboard on the first result once it comes', async ({ page, standin, isMobile }) => {
+  test.skip(isMobile, 'a touch keyboard goes away at Enter, and nothing takes the focus');
   let release;
   let held = new Promise((resolve) => { release = resolve; });
   await page.route('**/api/search/close*', async (route) => { await held; await route.continue(); });

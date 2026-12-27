@@ -400,8 +400,9 @@ func TestARuleChangedCancelsAndDeletesWhatIsOutAndSendsNoMore(t *testing.T) {
 	}
 }
 
-func TestAFirstSendCostingFarMoreThanAgreedStopsTheRun(t *testing.T) {
+func TestARunAfterACheaperOneStillTriesAFewAndStops(t *testing.T) {
 	w := newWorld(t, 40)
+	w.exec(`INSERT INTO ai_use VALUES ('anthropic', ?, 'redo', 25, 25 * 330000, 25 * 100000, 25 * 600)`, model)
 	w.p.input = 500_000
 	id := w.begin()
 	w.until("stopped", func() bool { return w.run(id).State == "stopped" })

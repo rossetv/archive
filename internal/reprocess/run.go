@@ -15,7 +15,7 @@ import (
 
 const (
 	keptFor    = 30 * 24 * time.Hour
-	firstAlone = 25 // documents sent before the rest, while real usage is not known
+	firstAlone = 25 // documents a paid run has answered before the rest goes
 	mostASend  = 500
 )
 
@@ -138,17 +138,13 @@ func (s *Service) Spend(ctx context.Context, run Run) (Spending, error) {
 		out.Within = withinTokens(run.InputTokens+out.RestTokens, run.Tokens)
 	}
 	out.Most = mostASend
-	if run.Rate == free || run.InputTokens > 0 {
+	// Earlier runs do not count: this one's documents may cost far more than theirs.
+	if run.Rate == free || run.Billed >= firstAlone {
 		return out, nil
 	}
-	var calls, sent int
-	err = s.DB.R.QueryRowContext(ctx, `SELECT
-		(SELECT COALESCE(sum(calls), 0) FROM ai_use WHERE provider = ? AND model = ? AND way = ?),
-		(SELECT count(*) FROM reprocess_documents WHERE run_id = ? AND state = 'sent')`,
-		run.Provider, run.Model, run.Way, run.ID).Scan(&calls, &sent)
-	if calls < firstAlone {
-		out.Most = max(0, firstAlone-sent)
-	}
+	var sent int
+	err = s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM reprocess_documents WHERE run_id = ? AND state = 'sent'`, run.ID).Scan(&sent)
+	out.Most = max(0, firstAlone-int(run.Billed)-sent)
 	return out, err
 }
 

@@ -315,7 +315,7 @@ func TestSpendKeepsWithinAQuarterAndACent(t *testing.T) {
 	}
 }
 
-func TestTheFirstDocumentsGoAloneWhileRealUsageIsNotKnown(t *testing.T) {
+func TestARunSendsAFewFirstWhateverEarlierOnesUsed(t *testing.T) {
 	w := newWorld(t)
 	id := w.start(fillCountry)[0].ID
 	most := func() int {
@@ -334,13 +334,16 @@ func TestTheFirstDocumentsGoAloneWhileRealUsageIsNotKnown(t *testing.T) {
 		t.Errorf("with two out %d", got)
 	}
 	w.exec(`INSERT INTO ai_use VALUES ('openai', 'gpt-6-luna', 'fill', 25, 100, 10, 10)`)
-	if got := most(); got != 500 {
-		t.Errorf("with usage known %d", got)
+	if got := most(); got != 23 {
+		t.Errorf("after earlier runs %d", got)
 	}
-	w.exec(`DELETE FROM ai_use`)
 	w.answered(id, 100, 3)
+	if got := most(); got != 22 {
+		t.Errorf("with one answer of its own %d", got)
+	}
+	w.exec(`UPDATE reprocess_runs SET billed = 25`)
 	if got := most(); got != 500 {
-		t.Errorf("once this run has answers %d", got)
+		t.Errorf("with its own answers %d", got)
 	}
 }
 

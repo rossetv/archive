@@ -203,3 +203,15 @@ func TestAFillUnderACentIsNotLoggedAsAboutLessThan(t *testing.T) {
 		t.Errorf("%d rows say less than a cent", n)
 	}
 }
+
+func TestAFillDoesNotStartOnceItWouldCostFarMoreThanTheYes(t *testing.T) {
+	f := owner(t)
+	f.flat(t)
+	// The third sizing is the start's own, after the yes was checked.
+	f.Deps.Reprocess.Filer.(*fakeFiler).dearerFrom = 3
+	cs := dial(t, f.serve(t), "alex-token", (&person{action: "accept"}).options())
+	text, isErr := call(t, cs, "fill_attribute", m{"attribute": "Flat"})
+	if !isErr || !strings.Contains(text, "would cost changed") || f.queued(t) != 0 {
+		t.Errorf("queued %d: %v %q", f.queued(t), isErr, text)
+	}
+}

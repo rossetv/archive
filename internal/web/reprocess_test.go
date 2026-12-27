@@ -345,3 +345,16 @@ func TestReprocessLogsASumUnderACentAsThat(t *testing.T) {
 		t.Errorf("logged %q", got)
 	}
 }
+
+func TestReprocessRefusesAnAgreementThatNoLongerHolds(t *testing.T) {
+	e := newReprocessEnv(t)
+	rules := decodeInto[api.RulesResponse](t, e.call(e.Alex, "GET", "/api/rules", nil))
+	e.ok(t, 200, "POST", "/api/rules/add", `{"text":"Money: amounts in words","version":"`+rules.Version+`"}`)
+	const subjects = `"subjects":[{"rules":["Money: amounts in words"]}]`
+	agreed := e.estimate(t, "{"+subjects+"}").Agreed
+	e.perDocument *= 10
+	body := e.ok(t, 409, "POST", "/api/reprocess", "{"+subjects+`,"agreed":"`+agreed+`"}`)
+	if !strings.Contains(body, "estimate_changed") || e.count(t, `SELECT COUNT(*) FROM reprocess_runs`) != 0 {
+		t.Errorf("started on an old agreement: %s", body)
+	}
+}

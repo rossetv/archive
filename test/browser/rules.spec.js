@@ -14,22 +14,33 @@ const nameOf = (text) => text.split(':')[0];
 // Every default is named, so the names on screen are the order on screen.
 const shown = (page) => page.locator('.rules-list .rule-say b');
 const bar = (page) => page.getByRole('region', { name: 'Unsaved changes' });
-const edit = (page, n) => page.getByRole('button', { name: new RegExp(`^Edit rule ${n}: `) });
-const field = (page, n) => page.getByRole('textbox', { name: `Rule ${n}`, exact: true });
-const arrow = (page, n, way) => page.getByRole('button', { name: `Move rule ${n} ${way}` });
+const edit = (page, n) => page.getByRole('button', { name: new RegExp(`^Edit instruction ${n}: `) });
+const field = (page, n) => page.getByRole('textbox', { name: `Instruction ${n}`, exact: true });
+const arrow = (page, n, way) => page.getByRole('button', { name: `Move instruction ${n} ${way}` });
 const putBack = (page) => page.getByRole('button', { name: 'Put back a default' });
-const addRule = (page) => page.getByRole('button', { name: 'Add rule' });
+const box = (page) => page.getByRole('textbox', { name: 'What should the AI do with your documents?' });
+
+// Stored at once, at the top of the list.
+async function addAsWritten(page, text) {
+  await box(page).fill(text);
+  await page.getByRole('button', { name: 'Add as written' }).click();
+  await expect(page.locator('.rules-list .rule').first()).toHaveAttribute('data-row', text);
+}
 
 // A phone shows a rule's buttons only once it is open.
 async function remove(page, n) {
   await edit(page, n).click();
-  await page.getByRole('button', { name: `Delete rule ${n}` }).click();
+  await page.getByRole('button', { name: `Delete instruction ${n}` }).click();
 }
 
 async function save(page) {
   await bar(page).getByRole('button', { name: 'Save' }).click();
   await expect(bar(page)).toHaveCount(0);
 }
+
+// The box stands above the list, which a low window leaves below its foot.
+const toList = (page) => page.locator('.rules-list').evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+const scrolledTo = (page) => page.evaluate(() => scrollY);
 
 const middle = async (locator) => {
   const box = await locator.boundingBox();
@@ -57,18 +68,6 @@ const moved = (list, from, to) => {
   next.splice(to, 0, ...next.splice(from, 1));
   return next;
 };
-
-test('each attribute that is on shows its rule under the household’s own, to edit on its page', async ({ page }) => {
-  await open(page);
-  const group = page.locator('.attr-rules');
-  const { attributes } = await (await page.request.get('/api/attributes')).json();
-  const on = attributes.filter((a) => a.on);
-  await expect(group.locator('.rule b')).toHaveText(on.map((a) => a.name));
-  expect(attributes.length).toBeGreaterThan(on.length);
-  await expect(group.locator('.rule').first()).toContainText(on[0].rule);
-  await group.getByRole('link', { name: `Edit ${on[0].name}` }).click();
-  await expect(page).toHaveURL(new RegExp(`#/settings/attributes/${on[0].key}$`));
-});
 
 test.describe('a saved change', () => {
   test.use({ ownStandin: true });
@@ -125,7 +124,7 @@ test.describe('a saved change', () => {
     await open(page);
     const { defaults } = await rulesOf(page);
     for (let i = 0; i < defaults.length; i += 1) await remove(page, 1);
-    const none = page.getByText('No rules. The AI files documents by its own judgement.');
+    const none = page.getByText('None yet. The AI files documents by its own judgement.');
     await expect(none).toBeVisible();
     await save(page);
     await page.reload();
@@ -148,6 +147,8 @@ for (const { device, size, off } of [{ device: 'phone', off: 0 }, { device: 'tab
     // Room to scroll, or a page that followed the finger could not show it.
     expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeGreaterThan(100);
     const rows = page.locator('.rules-list .rule');
+    await toList(page);
+    const start = await scrolledTo(page);
     const handle = await middle(rows.nth(3).locator('.grip'));
     const grip = { x: handle.x + off, y: handle.y + off };
     const words = await rows.nth(3).locator('.rule-say').boundingBox();
@@ -160,13 +161,13 @@ for (const { device, size, off } of [{ device: 'phone', off: 0 }, { device: 'tab
     for (let i = 1; i <= 8; i += 1) await touch('touchMove', grip.y + (by * i) / 8);
     await touch('touchEnd');
     await expect(shown(page)).toHaveText(moved(names, 3, 1));
-    expect(await page.evaluate(() => scrollY)).toBe(0);
+    expect(await scrolledTo(page)).toBe(start);
   });
 }
 
 test('a rule held at the bottom edge scrolls the page and lands below what was in view', async ({ page }) => {
   await page.setViewportSize({ width: page.viewportSize().width, height: 500 });
-  // Eight rules, more than fit.
+  // More instructions than fit.
   await page.route('**/api/rules', async (route) => {
     const res = await route.fetch();
     const body = await res.json();
@@ -174,8 +175,9 @@ test('a rule held at the bottom edge scrolls the page and lands below what was i
     await route.fulfill({ response: res, json: { ...body, rules: [...body.rules, ...more] } });
   });
   await open(page);
-  await expect(shown(page)).toHaveCount(8);
+  await expect(shown(page)).toHaveCount((await rulesOf(page)).defaults.length + 4);
   const names = await shown(page).allTextContents();
+  await toList(page);
   await expect(shown(page).last()).not.toBeInViewport();
   const grip = await middle(page.locator('.rules-list .grip').first());
   await page.mouse.move(grip.x, grip.y);
@@ -235,6 +237,8 @@ for (const { edge, way } of [{ edge: 'bottom', way: 1 }, { edge: 'top', way: -1 
 test('a rule held at an edge scrolls the page as fast on a slow screen as on a quick one', async ({ page }) => {
   await page.setViewportSize({ width: page.viewportSize().width, height: 500 });
   await open(page);
+  await toList(page);
+  const from = await scrolledTo(page);
   const grip = await middle(page.locator('.rules-list .grip').first());
   // Frames are drawn only when asked for, each as long after the last as the test says.
   await page.evaluate(() => {
@@ -264,7 +268,7 @@ test('a rule held at an edge scrolls the page as fast on a slow screen as on a q
     }, [count, ms]);
     await page.keyboard.press('Escape');
     await page.mouse.up();
-    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), from);
     return by;
   };
   const slow = await scrolled(6, 50);
@@ -315,13 +319,15 @@ test('the arrows move a rule by keyboard, and the keyboard goes with it', async 
 test('each arrow is the one a click in its middle reaches', async ({ page }) => {
   await open(page);
   const { defaults } = await rulesOf(page);
+  await toList(page);
   await edit(page, 2).click();
+  const start = await scrolledTo(page);
   await arrow(page, 2, 'down').click();
   await expect(field(page, 3)).toHaveValue(defaults[1]);
   await arrow(page, 3, 'up').click();
   await expect(field(page, 2)).toHaveValue(defaults[1]);
   // Arrows that were already clear do not move the page.
-  expect(await page.evaluate(() => scrollY)).toBe(0);
+  expect(await scrolledTo(page)).toBe(start);
 });
 
 // The right edge is the one that faces the button beside it.
@@ -380,7 +386,7 @@ test('a rule deleted by key leaves the next delete button clear of the save bar'
   test.skip(!testInfo.project.name.endsWith('laptop'), 'a phone shows no delete button on a closed row');
   await page.setViewportSize({ width: 1440, height: 500 });
   await open(page);
-  const button = page.getByRole('button', { name: 'Delete rule 3' });
+  const button = page.getByRole('button', { name: 'Delete instruction 3' });
   // Low enough that the bar, not there yet, will appear over it.
   await button.evaluate((el) => {
     scrollBy({ top: el.getBoundingClientRect().bottom - innerHeight + 30, behavior: 'instant' });
@@ -435,7 +441,7 @@ test('a closed rule shows two lines with its name in bold, and the open one the 
   });
   await open(page);
   const closed = edit(page, 1);
-  await expect(closed).toHaveAccessibleName(`Edit rule 1: Allotment ${rest}`);
+  await expect(closed).toHaveAccessibleName(`Edit instruction 1: Allotment ${rest}`);
   await expect(closed.locator('b')).toHaveText('Allotment');
   await expect(closed.locator('b')).toHaveCSS('font-weight', '600');
   const lines = await closed.locator('.two-lines').evaluate((el) => ({
@@ -447,7 +453,7 @@ test('a closed rule shows two lines with its name in bold, and the open one the 
   await expect(field(page, 1)).toHaveValue(long);
 });
 
-test('neither adding a rule nor putting a default back goes past the most there can be', async ({ page }) => {
+test('putting a default back does not go past the most there can be', async ({ page }) => {
   await page.route('**/api/rules', async (route) => {
     const res = await route.fetch();
     const body = await res.json();
@@ -461,13 +467,6 @@ test('neither adding a rule nor putting a default back goes past the most there 
   await expect(page.getByRole('menuitem')).toHaveText(defaults.map(nameOf));
   await page.getByRole('menuitem', { name: nameOf(defaults[0]) }).click();
   await expect(page.locator('.rules-list .rule-say')).toHaveCount(max);
-  await expect(addRule(page)).toBeDisabled();
-  await expect(putBack(page)).toBeDisabled();
-
-  await remove(page, max);
-  await addRule(page).click();
-  await expect(field(page, 1)).toBeFocused();
-  await expect(addRule(page)).toBeDisabled();
   await expect(putBack(page)).toBeDisabled();
 });
 
@@ -488,12 +487,9 @@ test.describe("the AI's advice", () => {
 
   const rowOf = (page, text) => page.locator(`.rules-list .rule[data-row="${text}"]`);
 
-  // Saves text as a rule of its own, at the top of the list, and gives that rule's row.
+  // Adds text as an instruction of its own, at the top of the list, and gives its row.
   async function add(page, text) {
-    await addRule(page).click();
-    await field(page, 1).fill(text);
-    await field(page, 1).press('Enter');
-    await save(page);
+    await addAsWritten(page, text);
     return rows(page).first();
   }
 
@@ -505,13 +501,13 @@ test.describe("the AI's advice", () => {
     await expect(row).toHaveClass(/has-bad/);
     await expect(row.getByText('Archive can’t send reminders.', { exact: false })).toBeVisible();
 
-    await row.getByRole('button', { name: 'Use this rule' }).click();
+    await row.getByRole('button', { name: 'Use this instruction' }).click();
     await expect(row.locator('.rule-say')).toContainText('write it in the note');
     await expect(row).not.toHaveClass(/has-bad/);
     await expect(line(row, 'Can’t work')).toHaveCount(0);
     await expect(row.locator('.rule-say')).toBeFocused();
     await save(page);
-    await expect(row.getByText('This rule looks good')).toBeVisible();
+    await expect(row.getByText('This instruction looks good')).toBeVisible();
     expect(checks).toEqual([REMIND]);
   });
 
@@ -520,14 +516,14 @@ test.describe("the AI's advice", () => {
     let row = await add(page, 'Identifier: Add the policy number as an identifier.');
     await expect(row).toHaveClass(/has-warn/);
     await row.getByRole('button', { name: 'Keep mine' }).click();
-    await expect(line(row, 'You kept this rule as it is')).toBeFocused();
+    await expect(line(row, 'You kept this instruction as it is')).toBeFocused();
     await expect(row).not.toHaveClass(/has-warn/);
 
     await page.reload();
     row = rows(page).first();
-    await line(row, 'You kept this rule as it is').click();
+    await line(row, 'You kept this instruction as it is').click();
     await expect(line(row, 'Could be better')).toHaveAttribute('aria-expanded', 'true');
-    await expect(row.getByRole('button', { name: 'Use this rule' })).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Use this instruction' })).toBeVisible();
     await expect(row.getByRole('button', { name: 'Keep mine' })).toHaveCount(0);
   });
 
@@ -555,7 +551,7 @@ test.describe("the AI's advice", () => {
     await open(page);
     await ai(standin, 'hang');
     const row = await add(page, REMIND);
-    await expect(row.getByText('Checking this rule…')).toBeVisible();
+    await expect(row.getByText('Checking this instruction…')).toBeVisible();
     await page.evaluate(() => { location.hash = '#/settings'; });
     await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toHaveCount(0);
     const answered = page.waitForResponse((r) => r.url().endsWith('/api/rule-advice/check'));
@@ -611,14 +607,14 @@ test.describe("the AI's advice", () => {
     expect((await page.request.put('/api/rules', { headers, data: { version, rules: [...rules, { text: CLASH }, { text: 'Never use capitals in a title.' }] } })).ok()).toBe(true);
     await open(page);
     const row = rows(page).nth(rules.length);
-    await expect(line(row, /Clashes with rule/)).toBeVisible();
+    await expect(line(row, /Clashes with instruction/)).toBeVisible();
 
     const n = rules.length + 2;
     await edit(page, n).click();
     await field(page, n).fill('Titles: Start each title with a capital.');
     await field(page, n).press('Enter');
     await save(page);
-    await expect(line(row, /Clashes with rule/)).toHaveCount(0);
+    await expect(line(row, /Clashes with instruction/)).toHaveCount(0);
     await expect(row).not.toHaveClass(/has-clash/);
   });
 
@@ -649,13 +645,13 @@ test.describe("the AI's advice", () => {
     const row = rows(page).nth(rules.length);
     await line(row, 'Could be better').click();
     await row.getByRole('button', { name: 'Keep mine' }).click();
-    await expect(line(row, 'You kept this rule as it is')).toBeVisible();
+    await expect(line(row, 'You kept this instruction as it is')).toBeVisible();
 
     const answered = page.waitForResponse((r) => r.url().endsWith('/api/rule-advice/check'));
     release();
     await (await answered).finished();
     // Opening it shows the new reason, so the answer has been taken in.
-    await line(row, 'You kept this rule as it is').click();
+    await line(row, 'You kept this instruction as it is').click();
     await expect(row.getByText('A newer reason.').last()).toBeVisible();
     await expect(row).not.toHaveClass(/has-warn/);
     await expect(row.getByRole('button', { name: 'Keep mine' })).toHaveCount(0);
@@ -694,7 +690,7 @@ test.describe("the AI's advice", () => {
     await expect(row.getByText('An old reason.')).toBeVisible();
     expect(checks).toEqual([]);
     await row.getByRole('button', { name: 'Try again' }).click();
-    await expect(row.getByText('This rule looks good')).toBeVisible();
+    await expect(row.getByText('This instruction looks good')).toBeVisible();
     await expect(row).not.toHaveClass(/has-bad/);
     expect(checks).toEqual([text]);
   });
@@ -703,7 +699,7 @@ test.describe("the AI's advice", () => {
     await open(page);
     await ai(standin, 'hang');
     const row = await add(page, REMIND);
-    await expect(row.getByText('Checking this rule…')).toBeVisible();
+    await expect(row.getByText('Checking this instruction…')).toBeVisible();
     const n = 1;
     await edit(page, n).click();
     await field(page, n).fill('Bills: Put the due date in the note.');
@@ -726,7 +722,7 @@ test.describe("the AI's advice", () => {
     const row = await add(page, REMIND);
     await ai(standin, 'hang');
     await row.getByRole('button', { name: 'Try again' }).press('Enter');
-    await expect(row.getByText('Checking this rule…')).toBeVisible();
+    await expect(row.getByText('Checking this instruction…')).toBeVisible();
     const waiting = row.locator('.body > [tabindex="-1"]').first();
     await expect(waiting).toBeFocused();
     await expect(waiting).toHaveCSS('outline-style', 'none');
@@ -739,7 +735,7 @@ test.describe("the AI's advice", () => {
     await expect(row.getByRole('button', { name: 'Try again' })).toBeVisible();
     await ai(standin, 'ok');
     await row.getByRole('button', { name: 'Try again' }).press('Enter');
-    await expect(row.getByText('This rule looks good')).toBeVisible();
+    await expect(row.getByText('This instruction looks good')).toBeVisible();
     const finished = row.locator('.body > [tabindex="-1"]').first();
     await expect(finished).toBeFocused();
     await expect(finished).not.toHaveCSS('outline-style', 'none');
@@ -768,7 +764,7 @@ test.describe("the AI's advice", () => {
     await open(page);
     const row = await add(page, REMIND);
     await row.getByRole('button', { name: 'Try again' }).click();
-    await expect(row.getByText('This rule looks good')).toBeVisible();
+    await expect(row.getByText('This instruction looks good')).toBeVisible();
     release();
     await expect(page.locator('.adv-line .spinner')).toHaveCount(0);
     expect(checks.filter((t) => t === REMIND)).toHaveLength(1);
@@ -782,13 +778,13 @@ test.describe("the AI's advice", () => {
     await ai(standin, 'hang');
     await open(page);
     const at = (i) => rows(page).nth(rules.length + i);
-    for (const i of [0, 1, 2]) await expect(at(i).getByText('Checking this rule…')).toBeVisible();
+    for (const i of [0, 1, 2]) await expect(at(i).getByText('Checking this instruction…')).toBeVisible();
     for (const i of [3, 4]) await expect(at(i).getByText('Not checked yet')).toBeVisible();
     // A shipped rule comes with its verdict.
     await expect(rows(page).first().locator('.adv-line')).toHaveCount(0);
     // Three checks still run, so this one is queued.
     const added = await add(page, REMIND);
-    await expect(added.getByText('Checking this rule…')).toBeVisible();
+    await expect(added.getByText('Checking this instruction…')).toBeVisible();
     await ai(standin, 'ok');
     await expect(line(added, 'Can’t work')).toBeVisible();
   });
@@ -899,11 +895,11 @@ test.describe("the AI's advice", () => {
     await ai(standin, 'hang');
     await add(page, 'Garden: Tag garden club papers.');
     const first = rowOf(page, 'Garden: Tag garden club papers.');
-    await expect(first.getByText('Checking this rule…')).toBeVisible();
+    await expect(first.getByText('Checking this instruction…')).toBeVisible();
     await add(page, 'Boat: Tag boat papers.');
     const second = rowOf(page, 'Boat: Tag boat papers.');
     await ai(standin, 'ok');
-    for (const row of [first, second]) await expect(row.getByText('This rule looks good')).toBeVisible();
+    for (const row of [first, second]) await expect(row.getByText('This instruction looks good')).toBeVisible();
   });
 
   test('a verdict that lands late opens nothing over advice already open', async ({ page, standin }) => {
@@ -937,8 +933,8 @@ test.describe("the AI's advice", () => {
     expect(await said()).toBe('');
 
     await add(page, REMIND);
-    await expect.poll(said).toContain('Rule 1: Can’t work.');
-    expect(await said()).toContain('Checking rule 1…');
+    await expect.poll(said).toContain('Instruction 1: Can’t work.');
+    expect(await said()).toContain('Checking instruction 1…');
   });
 
   test('an account out of credit is named, with where to test it again', async ({ page }) => {
@@ -949,5 +945,115 @@ test.describe("the AI's advice", () => {
     const row = await add(page, REMIND);
     await expect(row.getByText('Saved, but not checked: the AI account is out of credit. Add credit, then press Test in Settings, AI providers.')).toBeVisible();
     await expect(row.getByRole('link', { name: 'Settings, AI providers' })).toHaveAttribute('href', '#/settings/ai');
+  });
+});
+
+for (const address of ['attributes', 'taxonomy']) {
+  test(`the old address ${address} opens the page at its attributes`, async ({ page }) => {
+    await page.goto(`/#/settings/${address}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toBeVisible();
+    await expect(page.locator('.rules-list .rule').first()).toBeAttached();
+    await expect(page.locator('#attributes .sgroup-h')).toBeInViewport();
+    await expect(page).toHaveURL(/#\/settings\/attributes$/);
+  });
+}
+
+test('the two entries of the settings list only move the view, and typed words stay', async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.endsWith('laptop'), 'a phone shows no list beside the page');
+  await open(page);
+  await edit(page, 1).click();
+  await field(page, 1).fill('Words not saved yet.');
+  const list = page.getByRole('navigation', { name: 'Settings' });
+  await list.getByRole('link', { name: 'Attributes' }).click();
+  await expect(list.getByRole('link', { name: 'Attributes' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#attributes .sgroup-h')).toBeInViewport();
+  await expect(page).toHaveURL(/#\/settings\/attributes$/);
+  await list.getByRole('link', { name: 'Classification rules' }).click();
+  await expect(page).toHaveURL(/#\/settings\/rules$/);
+  await expect(field(page, 1)).toHaveValue('Words not saved yet.');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test.describe('on a household of its own', () => {
+  test.use({ ownStandin: true });
+
+  const offerFiled = (page) => page.getByRole('button', { name: /filed ones? too$/ });
+
+  test('an attribute switched on leaves words typed and not saved as they are', async ({ page }) => {
+    await open(page);
+    await edit(page, 1).click();
+    await field(page, 1).fill('Words not saved yet.');
+    const toggle = page.getByRole('switch', { name: 'Use Account' });
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('status').filter({ hasText: 'Account is on for new documents' })).toBeVisible();
+    await expect(field(page, 1)).toHaveValue('Words not saved yet.');
+    await expect(bar(page)).toBeVisible();
+  });
+
+  test('an instruction added at once leaves an edit, a move and a deletion unsaved, and the next save keeps all', async ({ page }) => {
+    await open(page);
+    const { defaults } = await rulesOf(page);
+    await edit(page, 1).click();
+    await field(page, 1).fill('Changed: and not saved.');
+    await arrow(page, 1, 'down').click();
+    await remove(page, 3);
+    const unsaved = [defaults[1], 'Changed: and not saved.', ...defaults.slice(3)];
+    await addAsWritten(page, 'Added: at once.');
+    expect(await texts(page)).toEqual(['Added: at once.', ...defaults]);
+    await expect(shown(page)).toHaveText(['Added', ...unsaved.map(nameOf)]);
+    await save(page);
+    expect(await texts(page)).toEqual(['Added: at once.', ...unsaved]);
+  });
+
+  test('one offer for the filed documents follows a save with new words, none a save of a move, and nothing is asked before the press', async ({ page }) => {
+    const estimates = [];
+    page.on('request', (r) => { if (r.url().endsWith('/api/reprocess/estimate')) estimates.push(r.postDataJSON().subjects); });
+    await open(page);
+    await edit(page, 1).click();
+    await arrow(page, 1, 'down').click();
+    await save(page);
+    await expect(offerFiled(page)).toHaveCount(0);
+
+    for (const n of [1, 3]) {
+      await edit(page, n).click();
+      await field(page, n).fill(`Made up ${n}: new words.`);
+      await field(page, n).press('Enter');
+    }
+    await save(page);
+    await expect(offerFiled(page)).toHaveCount(1);
+    expect(estimates).toEqual([]);
+    await offerFiled(page).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect.poll(() => estimates).toEqual([[{ rules: ['Made up 1: new words.', 'Made up 3: new words.'] }]]);
+  });
+
+  test('a suggestion with words edited in it stands through a save of the list, and is then added', async ({ page }) => {
+    await open(page);
+    await box(page).fill('Always write in British English');
+    await box(page).press('Enter');
+    const card = page.getByRole('region', { name: 'What the AI suggests' });
+    const words = card.getByRole('textbox', { name: 'Instruction', exact: true });
+    await words.fill('Words edited in the card.');
+    await edit(page, 1).click();
+    await field(page, 1).fill('Changed: and saved.');
+    await save(page);
+    await expect(shown(page).first()).toHaveText('Changed');
+    await expect(words).toHaveValue('Words edited in the card.');
+    await card.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect.poll(async () => (await texts(page)).slice(0, 2)).toEqual(['Words edited in the card.', 'Changed: and saved.']);
+  });
+
+  test('an open instruction with saved words offers the filed ones, and not once it is edited', async ({ page }) => {
+    await open(page);
+    const [first] = await texts(page);
+    await edit(page, 1).click();
+    const check = page.getByRole('button', { name: 'Check the filed ones too' });
+    await expect(check).toBeVisible();
+    await field(page, 1).fill(`${first} And more.`);
+    await expect(check).toBeHidden();
+    await field(page, 1).fill(first);
+    await check.click();
+    await expect(page.getByRole('dialog', { name: /already filed\?$/ })).toBeVisible();
   });
 });

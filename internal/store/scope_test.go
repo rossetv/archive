@@ -321,3 +321,34 @@ func TestUndoingAnOrdinaryEditOnADocumentFiledReadyWithoutADateOrSenderStaysRead
 		}
 	}
 }
+
+func TestTypesAreTheTypesFacetsCounts(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	indexNote(t, s, 1, 2, 3, 6, 8)
+	exec(t, s, "INSERT INTO types (id, name) VALUES (700, 'Bill'), (701, 'Letter')")
+	exec(t, s, "UPDATE documents SET type_id = CASE id WHEN 6 THEN 701 ELSE 700 END WHERE id IN (1, 3, 6, 8)")
+	for name, p := range map[string]authz.Principal{"alex": alex, "sam": sam} {
+		for _, f := range []query.Filter{{}, {Q: "x"}, {Q: "x", Types: []int64{999}}, {Q: "nowhere"}, {Collections: []int64{1}}} {
+			all, err := s.Facets(ctx, p, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.Types(ctx, p, f)
+			if err != nil || !slices.Equal(got, all.Type) {
+				t.Errorf("%s, %+v: types %v, facets %v, %v", name, f, got, all.Type, err)
+			}
+		}
+	}
+	// Else the lists above could all be empty.
+	if got, err := s.Types(ctx, alex, query.Filter{Q: "x"}); err != nil || len(got) != 1 {
+		t.Errorf("types %v, %v", got, err)
+	}
+	exec(t, s, "UPDATE attributes SET enabled = 0 WHERE key = 'type'")
+	if got, err := s.Types(ctx, alex, query.Filter{}); err != nil || len(got) != 0 {
+		t.Errorf("types of an attribute that is off: %v, %v", got, err)
+	}
+	if _, err := s.Types(ctx, authz.Principal{UserID: 1, Collections: []int64{1}}, query.Filter{}); !errors.Is(err, ErrForbidden) {
+		t.Errorf("without View: %v", err)
+	}
+}

@@ -538,13 +538,47 @@ func (s *Store) FacetsAmong(ctx context.Context, p authz.Principal, f query.Filt
 	return s.facets(ctx, p, f, among...)
 }
 
+// Types is the types Facets counts under f, without the other counts.
+func (s *Store) Types(ctx context.Context, p authz.Principal, f query.Filter) ([]api.FacetValue, error) {
+	if !p.Has(authz.View) {
+		return nil, ErrForbidden
+	}
+	f = counted(f)
+	set, err := attributes.Load(ctx, s.db.R)
+	if err != nil {
+		return nil, err
+	}
+	// The match is run once here, so there is nothing to gain by running it first.
+	return s.countFacet(ctx, p, f, set, query.FacetType, searchClause(p, f))
+}
+
+// counted is f as the counts read it.
+func counted(f query.Filter) query.Filter {
+	f.Which = authz.Live
+	f.Statuses = dbStatuses(f.Statuses)
+	return f
+}
+
+// countFacet is the choices of one facet with their counts, none where its
+// attribute is off.
+func (s *Store) countFacet(ctx context.Context, p authz.Principal, f query.Filter, set attributes.Set, facet query.Facet, extra []query.Clause) ([]api.FacetValue, error) {
+	keys := map[query.Facet]string{query.FacetSender: "sender", query.FacetType: "type", query.FacetPerson: "person", query.FacetTag: "tag"}
+	if key, ok := keys[facet]; ok && !set.On(key) {
+		return []api.FacetValue{}, nil
+	}
+	q, args, err := query.FacetSQL(p, f, facet, extra...)
+	if err != nil {
+		return nil, err
+	}
+	return s.facetValues(ctx, q, args, facet)
+}
+
 func (s *Store) facets(ctx context.Context, p authz.Principal, f query.Filter, among ...query.Clause) (api.FacetsResponse, error) {
 	var out api.FacetsResponse
 	if !p.Has(authz.View) {
 		return out, ErrForbidden
 	}
-	f.Which = authz.Live
-	f.Statuses = dbStatuses(f.Statuses)
+	f = counted(f)
 	extra, err := s.countClause(ctx, p, f)
 	if err != nil {
 		return out, err
@@ -558,25 +592,14 @@ func (s *Store) facets(ctx context.Context, p authz.Principal, f query.Filter, a
 	if err != nil {
 		return out, err
 	}
-	keys := map[query.Facet]string{query.FacetSender: "sender", query.FacetType: "type", query.FacetPerson: "person", query.FacetTag: "tag"}
 	for facet, dst := range map[query.Facet]*[]api.FacetValue{
 		query.FacetStatus: &out.Status, query.FacetYear: &out.Year, query.FacetType: &out.Type,
 		query.FacetPerson: &out.Person, query.FacetSender: &out.Sender, query.FacetTag: &out.Tag,
 		query.FacetCollection: &out.Collection,
 	} {
-		if key, ok := keys[facet]; ok && !set.On(key) {
-			*dst = []api.FacetValue{}
-			continue
-		}
-		q, a, err := query.FacetSQL(p, f, facet, extra...)
-		if err != nil {
+		if *dst, err = s.countFacet(ctx, p, f, set, facet, extra); err != nil {
 			return out, err
 		}
-		vals, err := s.facetValues(ctx, q, a, facet)
-		if err != nil {
-			return out, err
-		}
-		*dst = vals
 	}
 	nd := f
 	nd.NoDate, nd.Years = false, nil

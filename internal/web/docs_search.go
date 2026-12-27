@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -63,7 +64,7 @@ func (d *Docs) searchRead(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
-	got, err := understand.Read(ctx, searchArchive{d, p, hand}, typed, time.Now(), meaning)
+	got, err := understand.Read(ctx, searchArchive{d, p, hand, map[string]api.IDsResponse{}}, typed, time.Now(), meaning)
 	if err != nil {
 		docsFail(w, err)
 		return
@@ -115,6 +116,8 @@ type searchArchive struct {
 	d    *Docs
 	p    authz.Principal
 	hand query.Filter
+	// The same words are often looked for twice in one reading.
+	found map[string]api.IDsResponse
 }
 
 func (a searchArchive) Names(ctx context.Context) ([]understand.Name, error) {
@@ -161,9 +164,17 @@ func (a searchArchive) Names(ctx context.Context) ([]understand.Name, error) {
 }
 
 func (a searchArchive) Find(ctx context.Context, words string, filters []understand.Name) ([]int64, int, error) {
-	// A plain sort: ranking by best match would cost much for nothing here.
-	out, err := a.d.Store.MatchingIDs(ctx, a.p, searchFilter(a.hand, words, filters), query.SortNewest)
-	return out.IDs, out.Total, err
+	key := fmt.Sprintf("%q %v", words, filters)
+	out, ok := a.found[key]
+	if !ok {
+		var err error
+		// A plain sort: ranking by best match would cost much for nothing here.
+		if out, err = a.d.Store.MatchingIDs(ctx, a.p, searchFilter(a.hand, words, filters), query.SortNewest); err != nil {
+			return nil, 0, err
+		}
+		a.found[key] = out
+	}
+	return out.IDs, out.Total, nil
 }
 
 func (a searchArchive) Nearest(ctx context.Context, word string) (string, bool, error) {
@@ -171,12 +182,12 @@ func (a searchArchive) Nearest(ctx context.Context, word string) (string, bool, 
 }
 
 func (a searchArchive) Types(ctx context.Context, words string, filters []understand.Name) ([]understand.Name, error) {
-	facets, err := a.d.Store.Facets(ctx, a.p, searchFilter(a.hand, words, filters))
+	types, err := a.d.Store.Types(ctx, a.p, searchFilter(a.hand, words, filters))
 	if err != nil {
 		return nil, err
 	}
 	var out []understand.Name
-	for _, t := range facets.Type {
+	for _, t := range types {
 		out = append(out, understand.Name{Key: "type", Value: t.Value, Name: t.Name})
 	}
 	return out, nil

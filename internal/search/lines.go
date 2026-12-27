@@ -143,7 +143,8 @@ func (m marker) lines(out []pageLine, page int, text string, named map[string]bo
 			continue
 		}
 		spans := m.mark(s, grouped)
-		if score := 3*m.searched(s, spans) + worth(s); score > 0 {
+		// 4 is more than worth can give, so a searched word beats any sum.
+		if score := 4*m.searched(s, spans) + worth(s); score > 0 {
 			out = append(out, pageLine{page: page, at: len(out), score: score, text: s, spans: spans})
 		}
 	}
@@ -175,14 +176,15 @@ func namesOf(ctx context.Context, r DBTX, docID int64) (map[string]bool, error) 
 }
 
 // HelpfulLine is the line of a document that says an amount or a day to act by,
-// with nothing marked. ok is false when none does. It does not check scope: the
-// id must come from a scoped read.
+// with nothing marked. ok is false when none on its first five pages does. It
+// does not check scope: the id must come from a scoped read.
 func HelpfulLine(ctx context.Context, r DBTX, id int64) (Hit, bool, error) {
 	named, err := namesOf(ctx, r, id)
 	if err != nil {
 		return Hit{}, false, err
 	}
-	rows, err := r.QueryContext(ctx, `SELECT rowid, text FROM fts WHERE rowid > ? AND rowid < ? ORDER BY rowid`,
+	// A list asks this of every document on it, so a long one is not read through.
+	rows, err := r.QueryContext(ctx, `SELECT rowid, text FROM fts WHERE rowid > ? AND rowid < ? ORDER BY rowid LIMIT 5`,
 		id*pageStride, id*pageStride+ownRow)
 	if err != nil {
 		return Hit{}, false, fmt.Errorf("search: pages: %w", err)

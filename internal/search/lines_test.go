@@ -77,3 +77,33 @@ func TestHelpfulLineIsTheAmountOrTheDay(t *testing.T) {
 		t.Errorf("%+v %v %v", h, ok, err)
 	}
 }
+
+func TestLinesNeverLoseTheSearchedWordToSums(t *testing.T) {
+	d := open(t)
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "Bill", "Total due £84.20\nAmount due £84.20 by 3 March\nThe meter reading was estimated this time")
+	})
+	got, err := search.Lines(ctx, d.R, "meter", []int64{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Total due £84.20", "The meter reading was estimated this time"}
+	if h := got[1]; !slices.Equal(shown(h), want) {
+		t.Errorf("got %q, want %q", shown(h), want)
+	}
+}
+
+func TestHelpfulLineReadsOnlyTheFirstFivePages(t *testing.T) {
+	d := open(t)
+	const sum = "Amount due £84.20"
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "Policy", "One.", "Two.", "Three.", "Four.", sum)
+		addDoc(t, tx, 2, 1, 1, false, "Policy", "One.", "Two.", "Three.", "Four.", "Five.", sum)
+	})
+	if h, ok, err := search.HelpfulLine(ctx, d.R, 1); err != nil || !ok || h.Page != 5 {
+		t.Errorf("page five: %+v %v %v", h, ok, err)
+	}
+	if h, ok, err := search.HelpfulLine(ctx, d.R, 2); err != nil || ok {
+		t.Errorf("page six: %+v %v %v", h, ok, err)
+	}
+}

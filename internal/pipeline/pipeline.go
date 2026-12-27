@@ -142,6 +142,9 @@ type Pipeline struct {
 	// Only Fill touches it.
 	fillPause time.Duration
 	fillWait  time.Duration // fillCallWait, shorter in a test
+	// The attribute and document Fill is on, under mu: a run does not ask for
+	// them meanwhile, or the answer would be paid for twice.
+	filling [2]int64
 	// Whether a form is being tried, and what was asked for meanwhile.
 	trying, tryAgain, tryForce bool
 }

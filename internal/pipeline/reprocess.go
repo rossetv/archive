@@ -156,6 +156,12 @@ func (p *Pipeline) Choose(ctx context.Context, tx *sql.Tx, run reprocess.Run) (i
 		return 0, err
 	}
 	n, err := res.RowsAffected()
+	if err != nil || run.Way != wayFill {
+		return int(n), err
+	}
+	// The run takes over what Fill still had to do, or both would pay for it.
+	_, err = tx.ExecContext(ctx, `DELETE FROM attribute_fills WHERE attribute_id = ?
+		AND document_id IN (SELECT document_id FROM reprocess_documents WHERE run_id = ?)`, run.AttributeID, run.ID)
 	return int(n), err
 }
 
@@ -381,6 +387,9 @@ func isEmpty(v any) bool {
 // Ask is the request for one document of a run, and a hash of what it sends.
 func (p *Pipeline) Ask(ctx context.Context, run reprocess.Run, doc int64) (ai.Ask, []byte, reprocess.Need, error) {
 	var none ai.Ask
+	if run.Way == wayFill && p.isFilling(run.AttributeID, doc) {
+		return none, nil, reprocess.Later, nil
+	}
 	f, err := p.lookAt(ctx, p.DB.R, run, doc)
 	switch {
 	case err != nil:

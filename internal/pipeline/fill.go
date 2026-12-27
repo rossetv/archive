@@ -94,6 +94,17 @@ func (p *Pipeline) fillDocument(ctx context.Context, f filling) (wait time.Durat
 			wait, err = p.fillFailed(ctx, f, fmt.Errorf("fill panicked: %v", v))
 		}
 	}()
+	p.setFilling(f.attribute.ID, f.document)
+	defer p.setFilling(0, 0)
+	// Looked at only now it is marked: a run that started since took it over.
+	var queued bool
+	if err := p.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM attribute_fills WHERE attribute_id = ? AND document_id = ?)`,
+		f.attribute.ID, f.document).Scan(&queued); err != nil {
+		return fillLook, err
+	}
+	if !queued {
+		return 0, nil
+	}
 	d, ok, err := p.load(ctx, f.document)
 	if err != nil {
 		return fillLook, err
@@ -206,6 +217,18 @@ func (p *Pipeline) nextFill(ctx context.Context) (f filling, wait time.Duration,
 		}
 	}
 	return f, 0, nil
+}
+
+func (p *Pipeline) setFilling(attribute, document int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.filling = [2]int64{attribute, document}
+}
+
+func (p *Pipeline) isFilling(attribute, document int64) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.filling == [2]int64{attribute, document}
 }
 
 // wants reports whether the attribute is empty on the document and nobody set

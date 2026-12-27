@@ -11,7 +11,9 @@ import (
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/reprocess"
 	"github.com/rossetv/archive/internal/store"
@@ -513,5 +515,99 @@ func TestNoKeyWorksForReprocessingOnceTheProviderRefusesIt(t *testing.T) {
 	e.noKey.Store(true)
 	if ready() {
 		t.Error("ready with no key")
+	}
+}
+
+// stored is run with the id of its row, as Choose and Ask find it.
+func (e *env) stored(t *testing.T, r reprocess.Run) reprocess.Run {
+	t.Helper()
+	if _, err := fmt.Sscan(e.str(t, `SELECT id FROM reprocess_runs WHERE batch = ?`, r.Batch), &r.ID); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestAFillRunTakesOverWhatWasStillQueuedToFill(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.file(t, "Passport of Alex")
+	e.on(t, "expires", "due")
+	e.queueFill(t, "expires")
+	e.queueFill(t, "due")
+	r := e.stored(t, e.run(t, "fill", "expires", true, "expires"))
+	if err := e.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := e.p.Choose(context.Background(), tx, r)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.str(t, `SELECT group_concat(a.key) FROM attribute_fills f JOIN attributes a ON a.id = f.attribute_id`); got != "due" {
+		t.Errorf("still queued for %q, want only due", got)
+	}
+}
+
+func TestAReprocessRunWaitsForTheFillThatIsAskingForTheDocument(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	doc := e.file(t, "Passport of Alex")
+	e.on(t, "expires")
+	e.fake.set("expires", "2031-05-05")
+	e.queueFill(t, "expires")
+	e.jobsIdle(t)
+	r := e.run(t, "fill", "expires", true, "expires")
+	need := func() reprocess.Need {
+		_, _, n, err := e.p.Ask(context.Background(), r, doc)
+		if err != nil {
+			t.Error(err)
+		}
+		return n
+	}
+	during := reprocess.Need(-1)
+	e.fake.mu.Lock()
+	e.fake.duringClassify = func() { during = need() }
+	e.fake.mu.Unlock()
+	e.fillAll(t)
+	if during != reprocess.Later {
+		t.Errorf("while it was out: need %v, want later", during)
+	}
+	if after := need(); after != reprocess.Gone {
+		t.Errorf("once it was filled: need %v, want gone", after)
+	}
+}
+
+func TestADocumentAFillRunStillHoldsIsNotQueuedToFillAgain(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		run, document, queued string
+	}{
+		"waiting":             {"running", "waiting", "0"},
+		"out, though stopped": {"stopped", "sent", "0"},
+		"not sent, stopped":   {"stopped", "waiting", "1"},
+		"done with":           {"running", "done", "1"},
+		"of an ended run":     {"ended", "sent", "1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 2)
+			doc := e.file(t, "Passport of Alex")
+			e.on(t, "expires")
+			r := e.stored(t, e.run(t, "fill", "expires", true, "expires"))
+			e.exec(t, `UPDATE reprocess_runs SET way = 'fill', attribute_id = ?, state = ? WHERE id = ?`, r.AttributeID, c.run, r.ID)
+			e.exec(t, `INSERT INTO reprocess_documents (run_id, document_id, state) VALUES (?, ?, ?)`, r.ID, doc, c.document)
+			d, ok, err := e.p.load(context.Background(), doc)
+			if err != nil || !ok {
+				t.Fatal(ok, err)
+			}
+			set, err := attributes.Load(context.Background(), e.db.R)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := e.p.applyClassification(context.Background(), d, collections.Set{}, set, classify.Result{Title: "Passport"}, false, true); err != nil {
+				t.Fatal(err)
+			}
+			if got := e.str(t, `SELECT COUNT(*) FROM attribute_fills WHERE attribute_id = ?`, r.AttributeID); got != c.queued {
+				t.Errorf("%s queued, want %s", got, c.queued)
+			}
+		})
 	}
 }

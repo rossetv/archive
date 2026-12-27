@@ -5,7 +5,7 @@ import { h } from '../dom.js';
 import { when } from '../common.js';
 import { act, load } from '../activity.js';
 import { lossLines, seesTrash } from '../settings/attribute-delete.js';
-import { changes } from '../settings/reprocess.js';
+import { changes, restPress, takeUp } from '../settings/reprocess.js';
 import { dialog, submitter } from '../settings/ui.js';
 import { A } from './ui.js';
 
@@ -39,20 +39,32 @@ function pages(asks, more) {
 
 function row(r) {
   // A count of none may stand for one that is only in the Trash, which not every reader is told.
+  const again = r.again || [];
+  // Where no price is known, the tokens it would still send stand in for one.
+  const tokens = again.filter((a) => !a.known && a.rest).map((a) => `${a.do === 'retry' ? 'Trying again' : 'Carrying on'} would send about ${a.rest} more`);
   const about = [r.documents ? plural(r.documents) : seesTrash(A.st.ctx) && 'No documents', when(r.at), r.who,
+    again.some((a) => a.do === 'carry_on') && 'Stopped', again.some((a) => a.do === 'retry') && 'Some got no answer', ...tokens,
     r.replaced && 'Changed since',
     r.undo && A.st.reach.has(r.id) && 'Some documents are not yours to change'].filter(Boolean).join(' · ');
   const what = `changed-${r.id}`;
   const el = h('div', { class: 'li col changed' },
     h('div', { class: 'grow' }, h('div', { class: 't', id: what }, h('bdi', null, r.what)), h('div', { class: 's' }, about)),
     (r.run || r.undo || r.undone) && h('div', { class: 'acts' },
-      r.run && h('button', { type: 'button', class: 'btn small ghost', 'data-act': 'see', 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => see(r)) }, 'See what changed'),
+      again.map((a) => h('button', { type: 'button', class: 'btn small', 'data-act': `${a.do}-${a.id}`, 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => carry(a)) },
+        restPress(`${a.do === 'retry' ? 'Try those again' : 'Carry on'}${again.length > 1 ? `: ${a.name}` : ''}`, a))),
+      r.run && (r.documents || !again.length) && h('button', { type: 'button', class: 'btn small ghost', 'data-act': 'see', 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => see(r)) }, 'See what changed'),
       r.undo
         ? h('button', { type: 'button', class: 'btn small', 'data-act': 'undo', 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => undo(r)) }, 'Undo')
         // Takes the keyboard from the button it replaces.
         : r.undone && h('span', { class: 'fn t2', 'data-act': 'undo', tabindex: '-1' }, 'Undone')));
-  el.dataset.as = JSON.stringify([r.what, about, r.undo, r.undone]);
+  el.dataset.as = JSON.stringify([r.what, about, r.undo, r.undone, again]);
   return el;
+}
+
+async function carry(a) {
+  const { ctx } = A.st;
+  await takeUp(ctx, a.id, a.do === 'retry' ? 'retry' : 'carry-on', { rest: a.rest });
+  await load();
 }
 
 // Every document of the run, where the page that started it shows the first few. Its own Undo says what came back.

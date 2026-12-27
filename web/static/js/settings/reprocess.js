@@ -300,8 +300,8 @@ export async function offer(ctx, { subject, documents, text = 'Saved for new doc
 function closed(who) {
   try { return new Set(JSON.parse(localStorage.getItem(`${CLOSED}-${who}`)) || []); } catch { return new Set(); }
 }
-function hide(who, id) {
-  try { localStorage.setItem(`${CLOSED}-${who}`, JSON.stringify([...closed(who), id].slice(-200))); } catch { /* shown again after a reload */ }
+function keep(who, ids) {
+  try { localStorage.setItem(`${CLOSED}-${who}`, JSON.stringify([...ids].slice(-200))); } catch { /* shown again after a reload */ }
 }
 
 // An instruction is called by its heading, or else by its first words.
@@ -315,7 +315,17 @@ function nameOf(run) {
 const join = (...parts) => parts.filter(Boolean).join(' ');
 // What Carry on or Try those again would send, where it can't be said in money.
 const restTokens = (run, verb) => (!run.known && run.rest ? `${verb} would send about ${run.rest} more.` : '');
-const press = (label, run) => (run.known && run.rest ? `${label} · ${amount(run.rest)}` : label);
+export const restPress = (label, run) => (run.known && run.rest ? `${label} · ${amount(run.rest)}` : label);
+const takeable = (run) => !run.undone && (run.can.includes('carry_on') || run.can.includes('retry'));
+
+// Stop, carry on or try again: path is the run's own, and a refusal is said.
+export async function takeUp(ctx, id, path, body) {
+  try {
+    await api.post(`/api/reprocess/${id}/${path}`, body);
+  } catch (e) {
+    ctx.toast(e.status === 409 && !REFUSED[code(e)] ? 'This has changed since. Look at it again.' : refusal(e), { kind: 'bad' });
+  }
+}
 
 // The words of one row: its title, its line, its icon and which buttons it has.
 function words(run, extra) {
@@ -434,11 +444,7 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
   const undone = new Map();
 
   const act = async (run, path, body) => {
-    try {
-      await api.post(`/api/reprocess/${run.id}/${path}`, body);
-    } catch (e) {
-      ctx.toast(e.status === 409 && !REFUSED[code(e)] ? 'This has changed since. Look at it again.' : refusal(e), { kind: 'bad' });
-    }
+    await takeUp(ctx, run.id, path, body);
     await load();
   };
 
@@ -456,12 +462,14 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
       if (run.can.includes('stop')) acts.push(button('stop', 'Stop', () => act(run, 'stop')));
     } else {
       if (run.changed > 0 && !run.undone) acts.push(button('see', 'See what changed', () => changes(ctx, run.id)));
-      if (!run.undone && run.can.includes('carry_on')) acts.push(button('on', press('Carry on', run), () => act(run, 'carry-on', { rest: run.rest })));
-      if (!run.undone && run.can.includes('retry')) acts.push(button('again', press('Try those again', run), () => act(run, 'retry', { rest: run.rest })));
+      if (!run.undone && run.can.includes('carry_on')) acts.push(button('on', restPress('Carry on', run), () => act(run, 'carry-on', { rest: run.rest })));
+      if (!run.undone && run.can.includes('retry')) acts.push(button('again', restPress('Try those again', run), () => act(run, 'retry', { rest: run.rest })));
       // On the attribute's page only the newest run speaks for how things stand now.
       const subject = w.check && !run.undone && (!key || newest) && subjectOf(run);
       if (subject) acts.push(button('check', ctx.me().all_collections ? `Check the ${count(run.documents)} filed ones too` : 'Check filed ones too', () => { ask(ctx, subject, { name: run.name }); }));
-      acts.push(h('button', { type: 'button', class: 'icon-btn small', 'data-k': `${run.id}-close`, 'aria-label': `Close: ${w.title}`, onclick: () => { hide(ctx.me().user.id, run.id); draw(); onChange?.(runs); } }, icon('close', 's')));
+      // The attribute's page goes on offering what can still be taken up, so its row has nothing to close.
+      const who = ctx.me().user.id;
+      if (!key || !takeable(run)) acts.push(h('button', { type: 'button', class: 'icon-btn small', 'data-k': `${run.id}-close`, 'aria-label': `Close: ${w.title}`, onclick: () => { keep(who, closed(who).add(run.id)); draw(); onChange?.(runs); } }, icon('close', 's')));
     }
     const bar = !run.undone && run.state !== 'ended';
     // More than the two buttons and the close that fit beside the words.
@@ -478,8 +486,11 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
   };
 
   function draw() {
-    const hidden = closed(ctx.me().user.id);
-    const shown = runs.filter((r) => !hidden.has(r.id) && r.why !== 'replaced');
+    const who = ctx.me().user.id;
+    const hidden = closed(who);
+    // One that goes again, carried on from elsewhere, is news again.
+    if (runs.filter((r) => r.state === 'running').map((r) => hidden.delete(r.id)).includes(true)) keep(who, hidden);
+    const shown = runs.filter((r) => r.why !== 'replaced' && (!hidden.has(r.id) || (key && takeable(r))));
     const next = JSON.stringify([shown, [...undone]]);
     if (next === drawn) return;
     drawn = next;

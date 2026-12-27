@@ -48,7 +48,8 @@ type claudeChange struct {
 	// Replaced: later changes stand over all of it, so there is nothing to undo yet.
 	Replaced bool `json:"replaced,omitempty"`
 	// Run is the reprocessing the row is about, one of those of its press.
-	Run int64 `json:"run,omitempty"`
+	Run   int64          `json:"run,omitempty"`
+	Again []api.RunAgain `json:"again,omitempty"`
 }
 
 type claudeChanges struct {
@@ -177,7 +178,7 @@ func (d *Docs) peopleChanged(ctx context.Context, p authz.Principal, asked int) 
 	}
 	out := &api.ChangeList{Rows: []api.ChangeRow{}, More: more}
 	for _, r := range rows {
-		out.Rows = append(out.Rows, api.ChangeRow{ID: r.ID, At: r.At, What: r.What, Documents: r.Documents, Who: r.Who, Undone: r.Undone, Undo: r.Undo, Run: r.Run})
+		out.Rows = append(out.Rows, api.ChangeRow{ID: r.ID, At: r.At, What: r.What, Documents: r.Documents, Who: r.Who, Undone: r.Undone, Undo: r.Undo, Run: r.Run, Again: r.Again})
 	}
 	return out, nil
 }
@@ -215,9 +216,19 @@ func (d *Docs) runChanges(ctx context.Context, p authz.Principal) ([]claudeEntry
 			if slices.Contains(m.Can, "undo") {
 				row.Undo = "/api/reprocess/" + strconv.FormatInt(m.ID, 10) + "/undo"
 			}
+			for _, do := range []string{"carry_on", "retry"} {
+				if !m.Undone && slices.Contains(m.Can, do) {
+					name := m.Name
+					// An instruction's run is named by all its words.
+					if m.Key == "" && len(m.Rules) == 1 {
+						name = instructionName(m.Rules[0])
+					}
+					row.Again = append(row.Again, api.RunAgain{ID: m.ID, Do: do, Name: name, Rest: m.Rest, Known: m.Known})
+				}
+			}
 		}
-		// A press that changed nothing p sees says nothing to p.
-		if r.Changed == 0 {
+		// A press that changed nothing p sees says nothing to p, unless it can still be taken up.
+		if r.Changed == 0 && len(row.Again) == 0 {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339, members[0].StartedAt)

@@ -121,3 +121,34 @@ test('somebody with limited sight is told only of what they see, and nothing unt
     expect(await filled(call, keys)).toEqual([seen.length, seen.length]);
   });
 });
+
+test('a closed row leaves the rules page only: the attribute and Activity still offer to carry on', async ({ page, standin, playwright }) => {
+  await asAdmin(playwright, standin, async (call) => {
+    const { key } = await call('POST', '/api/attributes', { name: NAMES[0], kind: 'id', rule: `The ${NAMES[0]} the document prints.` });
+    const subjects = [{ key, way: 'fill' }];
+    const { agreed } = await call('POST', '/api/reprocess/estimate', { subjects });
+    await standin.control('/ai', { batch: 'hold' });
+    const { runs: [run] } = await call('POST', '/api/reprocess', { subjects, agreed });
+    await call('POST', `/api/reprocess/${run.id}/stop`);
+    const stopped = page.locator('.job').filter({ hasText: `Stopped: ${NAMES[0]}` });
+
+    await page.goto('/#/settings/rules');
+    await stopped.getByRole('button', { name: /^Close/ }).click();
+    await expect(stopped).toHaveCount(0);
+    await page.goto(`/#/settings/attributes/${key}`);
+    await expect(stopped.getByRole('button', { name: /^Carry on · / })).toBeVisible();
+    await expect(stopped.getByRole('button', { name: /^Close/ })).toHaveCount(0);
+
+    // It changed nothing, and is still in Activity, where it can be taken up.
+    await page.goto('/#/activity');
+    const line = list(page).locator('.li', { hasText: `Filled in ${NAMES[0]}` });
+    await expect(line).toContainText('Stopped');
+    await expect(line.getByRole('button', { name: 'See what changed' })).toHaveCount(0);
+    await noSidewaysScroll(page);
+    await standin.control('/ai', { batch: 'go' });
+    await line.getByRole('button', { name: /^Carry on · (about|less than) / }).click();
+    await expect.poll(async () => (await call('GET', '/api/reprocess')).runs[0].state, { timeout: 30_000 }).toBe('ended');
+    await expect.poll(() => filled(call, [key])).not.toEqual([0]);
+
+  });
+});

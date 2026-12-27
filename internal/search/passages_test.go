@@ -101,3 +101,17 @@ func TestPassagesAreNotRepeatedNorTooLongNorTooMany(t *testing.T) {
 		t.Errorf("%d passages of 400 lines", len(got))
 	}
 }
+
+func TestPassagesKeepRowsAndAddressesOffTheLineBefore(t *testing.T) {
+	for page, want := range map[string][]string{
+		"Opening balance brought forward\n01 Jan Globex Water 12.00\n02 Jan Initech Energy 13.00\nmonthly direct debit": {
+			"Opening balance brought forward", "monthly direct debit",
+		},
+		"Your policy documents\n1 Example Street": {"Your policy documents"},
+		"Your premium is payable by\n15 May 2025": {"Your premium is payable by 15 May 2025"},
+	} {
+		if got := texts(t, page); !slices.Equal(got, want) {
+			t.Errorf("%q gives %q", page, got)
+		}
+	}
+}

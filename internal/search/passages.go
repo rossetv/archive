@@ -72,7 +72,9 @@ func sentences(page string) []string {
 	for l := range strings.SplitSeq(page, "\n") {
 		l = strings.Join(strings.Fields(l), " ")
 		first, _ := utf8.DecodeRuneInString(l)
-		if held != "" && l != "" && !strings.ContainsRune(".!?:", lastRune(held)) && (unicode.IsLower(first) || unicode.IsDigit(first)) {
+		// Rows and addresses are left out as whole lines, so must stay whole.
+		alone := statementRow.MatchString(held) || statementRow.MatchString(l) || unicode.IsDigit(first) && stock(l)
+		if !alone && held != "" && l != "" && !strings.ContainsRune(".!?:", lastRune(held)) && (unicode.IsLower(first) || unicode.IsDigit(first)) {
 			held += " " + l
 			continue
 		}

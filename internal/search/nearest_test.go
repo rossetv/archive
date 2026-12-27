@@ -28,7 +28,7 @@ func TestNearestWordIsTheOneASlipAway(t *testing.T) {
 		addDoc(t, tx, 4, 1, 1, true, "Binned", "a kettle")
 	})
 	for word, want := range map[string]string{
-		"insurence": "insurance",
+		"insurence": "insurance", //nolint:misspell // a slip to mend
 		"insuarnce": "insurance", // two letters swapped are one slip
 		"Boielr":    "boiler",
 		"boilex":    "boiled", // of equals, the one in most documents
@@ -67,8 +67,8 @@ func TestAWordFromADocumentOutOfReachIsNeverOffered(t *testing.T) {
 		p          authz.Principal
 		word, want string
 	}{
-		{alex, "insurence", "insurance"},
-		{sam, "insurence", ""},
+		{alex, "insurence", "insurance"}, //nolint:misspell // a slip to mend
+		{sam, "insurence", ""},           //nolint:misspell // a slip to mend
 		{alex, "mortgaeg", "mortgage"},
 		{sam, "mortgaeg", "mortgages"},
 		{alex, "tenamt", "tenant"},

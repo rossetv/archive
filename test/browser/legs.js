@@ -12,7 +12,7 @@ const specFiles = () => fs.readdirSync(__dirname, { recursive: true })
 // The kinds of stand-in a file starts, as written in it.
 const kinds = (file) => {
   const flags = [...fs.readFileSync(path.join(__dirname, file), 'utf8').matchAll(/standinFlags: (\[[^\]]*\])/g)];
-  return flags.length ? flags.map((found) => found[1]) : ['[]'];
+  return flags.length ? flags.map((found) => found[1].replaceAll("'", '"')) : ['[]'];
 };
 // About how long a job takes to build a kind, which it does once: files of one kind are cheaper together.
 const BUILD = 20;
@@ -36,14 +36,16 @@ function share(project, of) {
   return jobs;
 }
 
-// The testMatch of job "2/6" of a project.
-function testMatch(project, shard) {
+// Job "2/6" of a project.
+function job(project, shard) {
   const [, at, of] = /^(\d+)\/(\d+)$/.exec(shard) || [];
   if (!(+at >= 1 && +at <= +of)) throw new Error(`SHARD is "${shard}", not a job such as 2/6`);
-  return share(project, +of)[at - 1].files.map((file) => `**/${file}`);
+  return share(project, +of)[at - 1];
 }
 
-module.exports = { share, testMatch };
+const testMatch = (project, shard) => job(project, shard).files.map((file) => `**/${file}`);
+
+module.exports = { job, share, testMatch };
 
 // Asks the config what Playwright will be given for each job, rather than trusting the sums above.
 function check() {

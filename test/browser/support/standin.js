@@ -7,6 +7,9 @@ const path = require('node:path');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const tail = (data) => fs.readFileSync(path.join(data, 'standin.log'), 'utf8').split('\n').slice(-20).join('\n');
 
+// The flags every test's stand-in starts with, and a file's own.
+const kind = (flags) => ['-docs', '12', ...flags];
+
 // Building a made-up Archive takes too long to do for each test, so each kind is built once in a run, by one
 // worker while the others wait, and every stand-in gets a copy of that folder.
 async function made(flags) {
@@ -118,4 +121,4 @@ async function serve(data, flags) {
   }
 }
 
-module.exports = { startStandin, startFromNothing };
+module.exports = { kind, made, startStandin, startFromNothing };

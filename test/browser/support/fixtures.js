@@ -1,12 +1,12 @@
 // Every spec imports test and expect from here: a signed-in page on its own made-up Archive, and a
 // failure for any page error, console error, CSP violation or request that leaves the machine.
 const base = require('@playwright/test');
-const { startStandin } = require('./standin');
+const { kind, startStandin } = require('./standin');
 
 // The first to ask for a kind of stand-in waits while it is built, the largest for a minute on a busy machine.
 const BUILT = 120_000;
 
-const start = (flags) => startStandin(['-docs', '12', ...flags]);
+const start = (flags) => startStandin(kind(flags));
 
 // On CI, WebKit can draw no frame for seconds on the first document of a run, and a page's picture is asked for only
 // once it does. This draws one, by looking only, so that no test is the one that waits.
@@ -95,8 +95,8 @@ const test = base.test.extend({
   }, { scope: 'worker' }],
 
   // Once in each worker's browser, before its first test. An empty Archive has nothing to draw.
-  warmed: [async ({ browser, standinFlags, sharedStandin }, use) => {
-    if (!standinFlags.includes('-empty')) await drawOne(browser, await sharedStandin());
+  warmed: [async ({ browser, browserName, standinFlags, sharedStandin }, use) => {
+    if (browserName === 'webkit' && !standinFlags.includes('-empty')) await drawOne(browser, await sharedStandin());
     await use();
   }, { scope: 'worker', auto: true, timeout: BUILT }],
 

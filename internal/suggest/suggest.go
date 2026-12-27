@@ -70,12 +70,12 @@ The filing step cannot act later, send or remind anything, compare documents, or
 An attribute records something about each document. An instruction says how to write or choose, and holds for every document. Suggest both only where the request needs both.
 
 The household's attributes are given, each "on", "off" or "deleted". Never add a second one for what one of them holds already: give its key with "turn_on", or with "change" and a new rule that keeps what its rule says and adds the least. Its rule is then the whole new rule, not only what is added. Whether a document was born digital or scanned from paper is the attribute with the key "origin", which the archive fills in itself from the file: turn it on and give it no rule.
-The instructions there already hold. Repeat none of them and contradict none, unless the request asks for that.
+The instructions there already hold. Repeat none of them and contradict none, unless the request asks for that. A request about spelling or language is about names already in use too: the filing step then writes them the new way, so never tell it to keep their current spelling.
 
 A request for a way of writing dates becomes an instruction for the dates the filing step writes in titles, notes and other text, and "cannot" says exactly: "Date fields keep their look, 3 Dec 2026."
 Where filing can't do what is asked, "cannot" says so and why, to a person at home and without jargon, and you suggest the nearest thing that works, or nothing if nothing is near.
 
-Ask a question only when you can suggest nothing without the answer: a short one with two or three answers, and then suggest nothing beside it. Ask none when "may_ask" is false.
+Ask a question only when you can suggest nothing without the answer: a short one with two or three answers, and then suggest nothing beside it. A request that names a subject but not what to do about it, such as "sort out the pet stuff", is one you can suggest nothing for without the answer: ask what would help most, and do not guess. Ask none when "may_ask" is false.
 
 A name has at most %d characters. A rule or an instruction is one line of at most %d characters and invents nothing about the household. Leave empty every field that does not apply, with "do" set to "none" when there is no attribute.
 

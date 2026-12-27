@@ -14,6 +14,8 @@ import { matches } from './words.js';
 // The step button last pressed, for the next document to give the focus back to.
 let pressed = null;
 
+const phone = matchMedia('(width < 700px)');
+
 // The most matches the server names at once.
 const WHOLE = 500;
 
@@ -114,7 +116,7 @@ async function restoreHere() {
   if (document.activeElement === document.body) document.getElementById('page')?.focus({ preventScroll: true });
 }
 
-const numbered = () => [h('b', null, String(st.page)), ` of ${st.doc.pages}`];
+const numbered = () => [h('b', null, String(st.page)), h('span', { class: 'of' }, ` of ${st.doc.pages}`)];
 
 // The page being read; pressed, it takes a number to go to.
 function counter() {
@@ -130,6 +132,7 @@ function typingPage(form, on) {
   form.querySelector('.goto').hidden = !on;
   form.querySelector('.go').hidden = !on;
   form.querySelector('.count').hidden = on;
+  placeBar();
 }
 
 function askPage(form) {
@@ -174,21 +177,29 @@ const found = () => h('span', { class: 'found row-flex', role: 'group', 'aria-la
 export function drawBar() {
   const { ctx, doc: d } = st;
   st.said ??= st.page;
-  const next = h('div', { class: 'bar glass dense fit doc', role: 'toolbar', 'aria-label': 'Document' },
-    // Seen however far the pages are read, where no details stand beside them.
-    d.in_trash && h('span', { class: 'trashed row-flex' },
+  const narrow = phone.matches;
+  const seg = readable() && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
+    ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), title: `${m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Pages'} (T)`, onclick: () => view(m) },
+      m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Pages')));
+  const at = paged() && counter();
+  // Matches are marked, and stepped through, in the text alone.
+  const sought = st.mode === 'text' && st.scroll?.find && found();
+  const enlarge = readable() && st.mode !== 'text' && st.scroll && tool('Enlarge', '+', 'expand', () => openCloseup());
+  // At the top of a phone the tools and the place read are two pills; elsewhere one bar holds everything.
+  const next = h('div', { class: narrow ? 'bar doc' : 'bar glass dense fit doc', role: 'toolbar', 'aria-label': 'Document' },
+    // Seen however far the pages are read, where no details stand beside them. A phone's page says it above the paper.
+    !narrow && d.in_trash && h('span', { class: 'trashed row-flex' },
       h('span', { class: 'in-trash row-flex' }, icon('trash', 's'), 'In Trash'),
       can('restore') && h('button', { type: 'button', class: 'btn primary small in-trash-restore', 'aria-busy': st.restoring && 'true', 'aria-disabled': st.restoring && 'true', onclick: restoreHere },
         st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore')),
-    readable() && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
-      ['page', 'text'].map((m) => h('button', { type: 'button', 'aria-pressed': String(st.mode === m), title: `${m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Pages'} (T)`, onclick: () => view(m) },
-        m === 'text' ? 'Text' : d.photo ? 'Photo' : 'Pages'))),
-    paged() && counter(),
-    // Matches are marked, and stepped through, in the text alone.
-    st.mode === 'text' && st.scroll?.find && found(),
-    readable() && st.mode !== 'text' && st.scroll && tool('Enlarge', '+', 'expand', () => openCloseup()));
+    narrow ? [
+      (seg || enlarge) && h('div', { class: 'doc-tools glass dense' }, seg, enlarge),
+      (at || sought) && h('div', { class: 'doc-where glass dense' }, at, sought),
+    ] : [seg, at, sought, enlarge]);
   // The bar on screen is changed, not replaced, so that it neither blinks nor drops the focus.
-  const bar = ctx.barHost.querySelector('.bar.doc');
+  let bar = ctx.barHost.querySelector('.bar.doc');
+  // Across the phone's width the bar takes another shape, and is made anew.
+  if (bar && bar.classList.contains('glass') === narrow) bar = null;
   if (bar) {
     const held = bar.contains(document.activeElement) && document.activeElement.ariaLabel;
     update(bar, next);
@@ -207,7 +218,11 @@ export function drawBar() {
 export function showPage() {
   const at = st.ctx.barHost.querySelector('.at');
   if (!at) return;
-  at.querySelector('.count').replaceChildren(...numbered());
+  const count = at.querySelector('.count');
+  const was = count.textContent.length;
+  count.replaceChildren(...numbered());
+  // One figure more may be one too many for a phone.
+  if (count.textContent.length !== was) placeBar();
 }
 export function sayPage() {
   const status = st.ctx.barHost.querySelector('.at [role="status"]');
@@ -261,6 +276,9 @@ function attend(bar) {
   listen(window, 'scroll', () => { frame ||= requestAnimationFrame(look); });
   listen(document, 'focusin', (e) => { if (e.target.closest?.('.top, .nav, .bar')) away(false); });
   listen(tight, 'change', () => away(false));
+  listen(phone, 'change', () => { if (st) drawBar(); });
+  // A warning that comes or goes beside the account button changes the room left of it.
+  listen(window, 'archive:me', () => placeBar());
   // The details keep an overrun of a wheel or a finger from the paper only while they scroll: set on a panel with
   // nothing to scroll, it would hold the paper still under it.
   // Said on the frame: a panel unlike the one drawn next is replaced whole, with whatever is being pressed in it.
@@ -343,21 +361,33 @@ function update(old, next) {
   while (old.childNodes.length > wanted.length) old.lastChild.remove();
 }
 
-// The bar stays inside the reader's column on wide screens, where its controls fit there.
+// What a phone's top row gives up, in turn, where it does not fit: how many pages, Enlarge, the words sought,
+// while a page number is typed the tools, and at last the single row.
+const GIVE_WAY = ['short', 'bare', 'wordless', 'typing', 'wrapped'];
+
+// On a wide screen the bar stays inside the reader's column, where its controls fit there.
 export function placeBar() {
   if (!st) return;
   const bar = st.ctx.barHost.querySelector('.bar');
   const col = st.root.querySelector('.reader');
   if (!bar) return;
-  bar.classList.remove('tight');
+  bar.classList.remove('tight', ...GIVE_WAY);
   bar.style.removeProperty('left');
   bar.style.removeProperty('max-width');
-  if (col && innerWidth >= 700) {
+  // A phone's two pills are added up, not read off the row: the count's way to the corner would count as overflow.
+  const needs = () => [...bar.children].reduce((sum, c, i) => sum + Math.max(c.offsetWidth, c.scrollWidth) + (i && parseFloat(getComputedStyle(bar).columnGap)), 0);
+  const spills = () => (phone.matches ? needs() : bar.scrollWidth) > bar.clientWidth + 1;
+  if (phone.matches) {
+    for (const step of GIVE_WAY) {
+      if (!spills()) break;
+      bar.classList.add(step);
+    }
+  } else if (col) {
     const r = col.getBoundingClientRect();
     bar.style.left = r.left + r.width / 2 + 'px';
     bar.style.maxWidth = Math.max(0, r.width - 16) + 'px';
-    if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.add('tight');
+    if (spills()) bar.classList.add('tight');
     // A column too narrow for its controls even so: the bar takes what width the window allows.
-    if (bar.scrollWidth > bar.clientWidth + 1) bar.style.removeProperty('max-width');
+    if (spills()) bar.style.removeProperty('max-width');
   }
 }

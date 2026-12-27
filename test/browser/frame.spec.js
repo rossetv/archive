@@ -307,6 +307,15 @@ test('without View there is no Activity tab, its address says why, and nothing o
   await expect(open).toHaveCount(0);
 });
 
+test('the count of Activity stands clear of its icon', async ({ page }) => {
+  await page.goto('/#/library');
+  const tab = page.locator('.nav a[data-tab="activity"]');
+  await expect(tab.locator('.n')).toBeVisible();
+  const [icon, count] = await Promise.all([tab.locator('.i').boundingBox(), tab.locator('.n').boundingBox()]);
+  const apart = count.x >= icon.x + icon.width || count.x + count.width <= icon.x || count.y >= icon.y + icon.height || count.y + count.height <= icon.y;
+  expect(apart).toBe(true);
+});
+
 test.describe('the one bar at the foot of a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -331,6 +340,16 @@ test.describe('the one bar at the foot of a phone', () => {
     await expect(account).toHaveAttribute('aria-current', 'page');
     await openPage(page, 'Settings');
     await expect(page).toHaveURL(/#\/settings/);
+  });
+
+  test('a document has its tools at the top and this as its only bar at the foot', async ({ page, standin }) => {
+    const { id } = await addDocument(page, standin);
+    await page.goto(`/#/doc/${id}`);
+    const tools = page.getByRole('toolbar', { name: 'Document' });
+    await expect(tools.getByRole('button', { name: 'Enlarge' })).toBeVisible();
+    expect((await tools.boundingBox()).y).toBeLessThan(100);
+    expect((await bar(page).boundingBox()).y).toBeGreaterThan(700);
+    await expect(page.locator('.brand:visible, .top-tool.add:visible')).toHaveCount(0);
   });
 
   test('Add opens the file picker', async ({ page }) => {

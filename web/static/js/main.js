@@ -96,6 +96,8 @@ const ctx = {
   setTheme: shell.setTheme,
   setActivityCount: shell.setActivityCount,
   barHost: frame.barHost,
+  // The line over a phone's tabs, for the page that has something to put there.
+  navLine: frame.navLine,
   // Screens that change who is signed in (sign-in, setup) or what is flagged call this.
   refreshMe: loadMe,
 };

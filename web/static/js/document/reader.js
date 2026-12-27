@@ -76,7 +76,13 @@ function scrolled() {
   const bar = () => mine.ctx.barHost.querySelector('.bar');
   const width = () => box.clientWidth;
   // Where the bars stand at rest: they slide away and back as the reader scrolls, and the line read from is not to go with them.
-  const inset = () => ({ top: parseFloat(getComputedStyle(column()).scrollMarginTop) || 0, bottom: bar() ? innerHeight - bar().offsetTop + 8 : 0 });
+  // On a phone the tools are at the top, and the foot is the tabs'. Not their line, which comes and goes with a question.
+  const foot = () => {
+    if (!matchMedia('(width < 700px)').matches) return bar() ? innerHeight - bar().offsetTop + 8 : 0;
+    const tabs = document.querySelector('.tabs-row');
+    return tabs ? innerHeight - tabs.offsetParent.offsetTop - tabs.offsetTop + 8 : 0;
+  };
+  const inset = () => ({ top: parseFloat(getComputedStyle(column()).scrollMarginTop) || 0, bottom: foot() });
   const line = () => {
     const { top, bottom } = inset();
     return top + (innerHeight - bottom - top) * 0.35;

@@ -250,12 +250,14 @@ function renderChrome() {
 // On a phone the buttons take the place of the pages seldom opened, which the account menu then holds.
 // The tabs stay the same elements from page to page, so that the lit piece can slide and the focus stays.
 function drawNav(nav, tabs, on) {
-  if (nav.dataset.tabs !== tabs.join()) {
-    nav.dataset.tabs = tabs.join();
+  const names = tabs.map(([k]) => k).join();
+  if (nav.dataset.tabs !== names) {
+    nav.dataset.tabs = names;
     const rare = tabs.length > 1 ? ['trash', 'settings'] : [];
     const links = tabs.map(([k, label, fn]) => (fn ? h('button', { type: 'button', class: 'phone-only', onclick: fn }, icon(k), h('span', null, label))
       : h('a', { href: '#/' + k, 'data-tab': k, class: rare.includes(k) && 'wide-only' }, icon(k), h('span', null, label))));
-    clear(nav).append(parts.lit, ...links);
+    // Only the row is emptied: the line above it is a page's to fill.
+    clear(parts.row).append(parts.lit, ...links);
     // Their sizes change with the window's width and the arrival of a font.
     for (const a of links) parts.sizes.observe(a);
   }
@@ -358,6 +360,9 @@ export function mount(app) {
   parts.top = h('header', { class: 'top' });
   parts.nav = h('nav', { class: 'nav glass', 'aria-label': 'Main' });
   parts.lit = h('span', { class: 'lit', 'aria-hidden': 'true', hidden: true });
+  parts.navLine = h('div', { class: 'nav-line' });
+  parts.row = h('div', { class: 'tabs-row' });
+  parts.nav.append(parts.navLine, parts.row);
   parts.sizes = new ResizeObserver(light);
   parts.page = h('main', { class: 'page', id: 'page', tabindex: '-1' });
   parts.barHost = h('div', { id: 'barhost' });
@@ -377,7 +382,7 @@ export function mount(app) {
   phone.addEventListener('change', renderChrome);
   listenForUploads();
   loadStyles('shell');
-  return { page: parts.page, entryRoot: parts.entryMain, barHost: parts.barHost };
+  return { page: parts.page, entryRoot: parts.entryMain, barHost: parts.barHost, navLine: parts.navLine };
 }
 
 // Login and setup screens render into the centred column; the rest into the page.

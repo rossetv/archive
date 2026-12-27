@@ -227,7 +227,7 @@ test.describe('on a narrow window', () => {
         number: el.textContent,
         counter: document.querySelector('.bar.doc .at .count').textContent,
         side: Math.min(r.width, r.height),
-        above: document.querySelector('.bar.doc').getBoundingClientRect().top - r.bottom,
+        above: document.querySelector(innerWidth < 700 ? '.nav' : '.bar.doc').getBoundingClientRect().top - r.bottom,
       };
     }, await nudger(page));
     expect(seen.visibility).toBe('visible');
@@ -252,7 +252,7 @@ test.describe('on a narrow window', () => {
     }, await nudger(page));
     await expect(handle(page)).toBeVisible();
     const r = await handle(page).boundingBox();
-    const room = (await page.locator('.bar.doc').boundingBox()).y - (r.y + r.height);
+    const room = (await page.locator(page.viewportSize().width < 700 ? '.nav' : '.bar.doc').boundingBox()).y - (r.y + r.height);
     await page.mouse.move(r.x + r.width - 20, r.y + r.height / 2);
     await page.mouse.down();
     await keeping.evaluate((timer) => clearInterval(timer));

@@ -1,4 +1,4 @@
-/* The bar at the foot of a document, and the bars that make way for the paper on a phone. */
+/* A document's bar, at the foot or at the top of a phone, and the bars that make way for the paper. */
 .bar.doc.fit { gap: var(--space-6); padding: 0 var(--space-10); }
 .bar.doc.fit > .seg { display: inline-flex; flex: none; background: none; box-shadow: none; }
 .bar.doc:empty { display: none; }
@@ -11,14 +11,13 @@
 .bar.doc .found .tool { color: inherit; padding: 0; }
 .bar.doc .words-sought { min-width: 3ch; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar.doc.tight .count, .bar.doc.tight .at .count { min-width: 0; padding: 0 var(--space-4); }
-@media (width < 360px) { .bar.doc:has(.goto:not([hidden])) > .tool { display: none; } }
 /* Or the bar's own input rule leaves it as high as its text. */
 @media (pointer: coarse) { .bar.doc .goto { height: var(--size-touch); } }
 /* A number pad has no Enter: a finger gets a button for it. */
 @media (pointer: fine) { .bar.doc .go { display: none; } }
 
 /* Where there is no column of details, what says a document is in the Trash stands over the bar. */
-@media (width < 1060px), (height < 500px) {
+@media (700px <= width < 1060px), (width >= 700px) and (height < 500px) {
   .bar.doc .trashed { display: flex; position: absolute; bottom: calc(100% + var(--space-8)); left: 50%; translate: -50% 0; width: max-content; height: var(--size-bar-phone); align-items: center; padding: 0 var(--space-6); border-radius: var(--radius-pill); background: var(--glass-tint-solid); box-shadow: var(--glass-edge), var(--elevation-float); }
   .bar.doc:has(> .trashed:only-child) { background: none; box-shadow: none; }
   body.on-doc:has(.bar.doc .trashed) .page { padding-bottom: calc(var(--safe-bottom) + 180px); }
@@ -26,33 +25,34 @@
   body.on-doc:has(.bar.doc .trashed) .toasts { margin-bottom: calc(var(--size-bar-phone) + var(--space-8)); }
 }
 @media (width >= 1060px) and (height >= 500px) { .bar.doc .trashed { display: none; } }
-@media (width < 360px) {
-  .bar.doc .in-trash > .i { display: none; }
-  .bar.doc .in-trash { padding: 0 var(--space-4); }
-}
 
-
+/* On a phone the tools stand at the top left and the place read beside the account button, each a pill. */
 @media (width < 700px) {
-  .bar.doc.fit { max-width: calc(100% - var(--space-24)); gap: var(--space-2); padding: 0 var(--space-6); }
+  /* What the account button, and a warning beside it, take of the top right. */
+  body { --top-used: calc(var(--size-touch) + var(--space-8)); }
+  body:has(.top .health) { --top-used: calc(var(--size-touch) + var(--size-control-large) + var(--space-16)); }
+  .bar.doc { top: calc(var(--safe-top) + var(--space-10)); right: calc(var(--space-16) + var(--top-used)); bottom: auto; left: var(--space-16); z-index: var(--z-nav); justify-content: space-between; gap: var(--space-8); width: auto; max-width: none; height: var(--size-touch); padding: 0; translate: none; box-shadow: none; pointer-events: none; animation: fade-in var(--duration-standard) var(--easing-out) both; }
+  .doc-tools, .doc-where { display: flex; flex: none; align-items: center; gap: var(--space-2); height: var(--size-touch); padding: 0 var(--space-4); border-radius: var(--radius-pill); pointer-events: auto; }
+  .doc-where { margin-left: auto; }
+  .bar.doc.wrapped { flex-wrap: wrap; height: auto; }
+  .doc-where:has(.found) { flex: 0 1 auto; min-width: 0; padding: 0; }
+  .doc-tools > .seg { display: inline-flex; flex: none; background: none; box-shadow: none; }
   .bar.doc .seg button { padding: 0 var(--space-12); }
-  .bar.doc .at .count { min-width: 0; }
-  .bar.doc .found { padding-left: var(--space-10); }
+  .bar.doc .at .count { min-width: var(--size-touch); }
+  .bar.doc .goto { width: 3.4em; }
+  .bar.doc .found { height: var(--size-touch); padding-left: var(--space-10); }
+  .bar.doc .found .tool { min-width: var(--size-touch); }
   /* With words searched for, the counter gives them its room, and is still said. */
   .bar.doc:has(.found) .at > :not(.vh) { display: none; }
-  .bar.doc .found .tool { min-width: var(--size-touch); }
-  /* The tabs are back on this page, and the bar stands on them. */
-  html:not(.typing) body.on-doc .nav { opacity: 1; visibility: visible; transform: none; }
-  html:not(.typing) body .bar.doc { bottom: calc(var(--safe-bottom) + var(--space-10) + var(--size-touch) + var(--space-24)); }
-  body.on-doc .page { padding-bottom: calc(var(--safe-bottom) + 200px); }
-  body.on-doc:has(.bar.doc .trashed) .page { padding-bottom: calc(var(--safe-bottom) + 250px); }
-  /* Not while a sheet or menu is up, which moves the messages to the top. */
-  html:not(:has(.overlay, .menu)) body.on-doc .toasts { bottom: calc(var(--safe-bottom) + var(--space-10) + var(--size-touch) + var(--space-24) + var(--size-bar-phone) + var(--space-12)); }
+  .bar.doc.short .count .of, .bar.doc.bare [aria-label='Enlarge'], .bar.doc.wordless:not(.wrapped) .words-sought, .bar.doc.typing:has(.goto:not([hidden])) .doc-tools { display: none; }
 }
-/* A number being typed rides on the keyboard. */
-html body .bar.doc:has(.goto:focus) { translate: -50% 0; }
-/* Only while the keyboard is up, which puts the tabs away: else the bar would drop behind them. */
-html.typing body .bar.doc:has(.goto:focus) { bottom: calc(max(var(--safe-bottom), var(--keyboard, 0px)) + var(--space-10)); }
-html.typing body .bar.doc:has(.goto:focus) .trashed { display: none; }
+/* A number being typed rides on the keyboard, where the bar is at the foot. */
+@media (width >= 700px) {
+  html body .bar.doc:has(.goto:focus) { translate: -50% 0; }
+  /* Only while the keyboard is up, which puts the tabs away: else the bar would drop behind them. */
+  html.typing body .bar.doc:has(.goto:focus) { bottom: calc(max(var(--safe-bottom), var(--keyboard, 0px)) + var(--space-10)); }
+  html.typing body .bar.doc:has(.goto:focus) .trashed { display: none; }
+}
 
 /* A phone on its side keeps its header and tabs, and gives them up as they are read past. */
 @media screen and (orientation: landscape) and (height < 500px) {
@@ -70,7 +70,9 @@ html.typing body .bar.doc:has(.goto:focus) .trashed { display: none; }
 }
 @media (width < 700px) {
   html body.on-doc.bars-away .nav { translate: 0 100px; opacity: 0; }
-  body.on-doc.bars-away .bar.doc { translate: -50% calc(var(--size-touch) + var(--space-24)); }
+  body.on-doc.bars-away .doc-tools { translate: 0 -90px; opacity: 0; pointer-events: none; }
+  /* The count alone stays, and takes the corner. */
+  body.on-doc.bars-away .doc-where { translate: var(--top-used); }
 }
 @media (width >= 700px) and (height < 500px) {
   body.on-doc.bars-away .nav { translate: -50% -90px; opacity: 0; }
@@ -78,4 +80,5 @@ html.typing body .bar.doc:has(.goto:focus) .trashed { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   body.on-doc :is(.top, .fade-top, .fade-bottom, .nav) { transition: translate var(--duration-standard) var(--easing-spring), opacity var(--duration-quick) var(--easing-out); }
   .bar.doc { transition: translate var(--duration-standard) var(--easing-spring), box-shadow var(--duration-standard) var(--easing-out); }
+  .doc-tools, .doc-where { transition: translate var(--duration-standard) var(--easing-spring), opacity var(--duration-quick) var(--easing-out); }
 }

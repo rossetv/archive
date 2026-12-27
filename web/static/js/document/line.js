@@ -212,8 +212,10 @@ function handle({ scroll, total, box }) {
   // The room between the bars the handle runs in.
   function lane() {
     const top = (parseFloat(getComputedStyle(scroll.el.closest('.reader')).scrollMarginTop) || 0) + 8;
-    const bar = document.querySelector('.bar.doc')?.getBoundingClientRect().top ?? innerHeight;
-    return { top, size: Math.max(1, bar - 8 - el.offsetHeight - top) };
+    // On a phone the foot is the navigation's, which slides out of the window as one reads down.
+    const under = document.querySelector(matchMedia('(width < 700px)').matches ? '.nav' : '.bar.doc');
+    const foot = Math.min(innerHeight, under?.getBoundingClientRect().top ?? innerHeight);
+    return { top, size: Math.max(1, foot - 8 - el.offsetHeight - top) };
   }
   const put = ({ top, size }, part) => { el.style.transform = `translateY(${top + part * size}px)`; };
 

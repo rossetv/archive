@@ -177,7 +177,7 @@ test('the Search key of a touch keyboard shows the results and puts the keyboard
   await search.press('Enter');
   // A phone puts the box itself away with the keyboard.
   await expect(page.locator('#q')).not.toBeFocused();
-  await expect(page.locator('#results .match').first()).toBeVisible();
+  await expect(page.getByText('With your words')).toBeVisible();
   await expect(page).toHaveURL(/#\/library\?q=invoice/);
 });
 
@@ -200,7 +200,7 @@ test('Enter in the search box asks for its results once', async ({ page, isMobil
   const search = await searchBox(page);
   await search.fill('invoice');
   await search.press('Enter');
-  if (isMobile) await expect(page.locator('#results .match').first()).toBeVisible();
+  if (isMobile) await expect(page.getByText('With your words')).toBeVisible();
   else await expect(page).toHaveURL(/#\/doc\//);
   expect(asked).toHaveLength(1);
 });
@@ -350,10 +350,10 @@ test('on a low screen the search can still be changed while choosing', async ({ 
   await expect(box).toBeFocused();
   await expect(bar(page)).toBeHidden();
   await box.fill(documents[0].title);
-  await expect(page.getByText('Best matches')).toBeVisible();
+  await expect(page.getByText('With your words')).toBeVisible();
   // Its own buttons are pressed without the bar going from under them.
   await page.getByRole('button', { name: 'Clear search' }).click();
-  await expect(page.getByText('Best matches')).toHaveCount(0);
+  await expect(page.getByText('With your words')).toHaveCount(0);
   await expect(box).toBeFocused();
   // A sheet opened from the search gives the keyboard back to it.
   await page.getByRole('button', { name: /^Filters/ }).click();
@@ -378,7 +378,7 @@ test('ticks made under Best match are still counted once the search is cleared',
   await page.getByRole('button', { name: /^Sort: / }).click();
   await page.getByRole('menuitemradio', { name: 'Title A–Z' }).click();
   await (await searchBox(page)).fill(documents.at(-1).title);
-  await expect(page.getByText('Best matches')).toBeVisible();
+  await expect(page.getByText('With your words')).toBeVisible();
   await page.getByRole('button', { name: 'Sort: Title' }).click();
   await page.getByRole('menuitemradio', { name: 'Best match' }).click();
   await expect(page).toHaveURL(/sort=best/);

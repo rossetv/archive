@@ -163,6 +163,8 @@ const mayTrash = () => can('view') && (can('restore') || can('empty_trash'));
 // The Library with the keyboard in its search box, from any page.
 function openSearch() {
   const there = state.route.name === 'library';
+  // Pressed again while it is held already.
+  if (there && state.searching) return;
   // Nobody takes it up while the Library is still on its way.
   if (there && !dispatchEvent(new CustomEvent('archive:search', { cancelable: true }))) return;
   // A phone raises its keyboard only for a box focused by the press itself: this one holds it until the Library's is there.

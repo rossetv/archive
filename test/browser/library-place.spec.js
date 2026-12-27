@@ -229,8 +229,12 @@ for (const [how, width] of [['the Search button', 390], ['the / key', 1280]]) {
     await page.route('**/js/library.js', async (route) => { await arrived; await route.continue(); });
     // WebKit counts the held script as part of the page's loading.
     await page.goto('/#/library?type=1', { waitUntil: 'commit' });
-    if (width < 700) await page.getByRole('button', { name: 'Search', exact: true }).click();
-    else {
+    if (width < 700) {
+      const search = page.getByRole('button', { name: 'Search', exact: true });
+      await search.click();
+      // And again, as where a press on a button leaves the focus alone.
+      await search.evaluate((el) => el.click());
+    } else {
       await expect(page.getByRole('button', { name: /^Account:/ })).toBeVisible();
       await page.keyboard.press('/');
     }

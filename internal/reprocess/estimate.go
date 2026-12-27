@@ -278,8 +278,8 @@ func (s *Service) used(ctx context.Context, provider ai.Provider, model, way str
 		perToken = float64(bytes) / float64(input)
 	}
 	var output int64
-	err = s.DB.R.QueryRowContext(ctx, `SELECT calls, output_tokens FROM ai_use WHERE provider = ? AND model = ? AND way IN (?, 'filing') AND calls > 0
-		ORDER BY way = 'filing' LIMIT 1`, provider, model, way).Scan(&calls, &output)
+	err = s.DB.R.QueryRowContext(ctx, `SELECT calls, output_tokens FROM ai_use WHERE provider = ? AND model = ? AND way IN (?, 'filing') AND calls >= ?
+		ORDER BY way = 'filing' LIMIT 1`, provider, model, way, knownCalls).Scan(&calls, &output)
 	if errors.Is(err, sql.ErrNoRows) {
 		return perToken, float64(price.Thinks), nil
 	}

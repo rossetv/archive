@@ -67,10 +67,18 @@ func TestEstimateSaysWhatItWouldTake(t *testing.T) {
 		},
 		"with only filings known for the output": {
 			setup: func(w *world) {
-				w.exec(`INSERT INTO ai_use VALUES ('openai', 'gpt-6-luna', 'filing', 2, 2000, 1000, 2000000)`)
+				w.exec(`INSERT INTO ai_use VALUES ('openai', 'gpt-6-luna', 'filing', 5, 5000, 2500, 5000000)`)
 			},
 			subjects: []Subject{fillCountry},
-			want:     with(func(w *want) { w.cost = "$1.20" }),
+			want:     with(func(w *want) { w.tokens, w.cost = 6_600_000, "$1.40" }),
+		},
+		"with too few calls to go by": {
+			setup: func(w *world) {
+				w.exec(`INSERT INTO ai_use VALUES ('openai', 'gpt-6-luna', 'fill', 1, 1, 1, 9000000)`)
+				w.exec(`INSERT INTO ai_use VALUES ('openai', 'gpt-6-luna', 'filing', 1, 1, 1, 9000000)`)
+			},
+			subjects: []Subject{fillCountry},
+			want:     priced,
 		},
 		"two subjects as one sum": {
 			subjects: []Subject{fillCountry, redoBritish},

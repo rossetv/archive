@@ -334,7 +334,7 @@ test('somebody who sees only some collections gets no count of the others, and t
   await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [made({ state: 'running', unseen: true, documents: 120, done: 70, cost: '$0.10', can: ['stop'] })] } }));
   await home(page);
   await mount(page, { full: false });
-  await expect(job(page, 'Filling in')).toContainText('70 of the 120 documents you can see · about $0.10 so far.');
+  await expect(job(page, 'Filling in')).toContainText('70 of the 120 documents you can see, and any in collections you can’t see · about $0.10 so far.');
   await page.evaluate(() => {
     const { m, ctx, d } = window.rp;
     const w = m.which(ctx, { subjects: { key: 'amount', way: 'fill' }, touched: 'Only Amount is filled in.' });

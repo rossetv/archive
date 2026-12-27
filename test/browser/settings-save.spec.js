@@ -114,6 +114,12 @@ async function lengthen(page, standin) {
   expect(put.ok()).toBe(true);
 }
 
+// The page checks the new rules as it opens. A check still to come for one that a save replaces would be answered 404.
+async function allChecked(page) {
+  const due = async () => (await (await page.request.get('/api/rule-advice?list=filing')).json()).advice.filter((a) => a.due).length;
+  await expect.poll(due).toBe(0);
+}
+
 test("after saving several rules the first that can't work is shown, unless the person has moved on", async ({ page, standin }) => {
   const rows = page.locator('.rules-list .rule');
   const field = (n) => page.getByRole('textbox', { name: `Instruction ${n}`, exact: true });
@@ -131,6 +137,7 @@ test("after saving several rules the first that can't work is shown, unless the 
   };
   await lengthen(page, standin);
   await open(page, 'rules', 'Classification rules');
+  await allChecked(page);
   let release = await holdChecks(page);
   await change(FIRST, THIRD.replace('I scanned', 'we scanned'));
   await expect(rows.first().getByText('Checking this instruction…')).toBeInViewport();
@@ -160,6 +167,7 @@ test('a rule that ends with nothing to say does not stop the one that can’t wo
   expectError(404, '/api/rule-advice/check');
   await lengthen(page, standin);
   await open(page, 'rules', 'Classification rules');
+  await allChecked(page);
   const n = await rows.count();
   await page.getByRole('button', { name: new RegExp(`^Edit instruction ${n}: `) }).click();
   await field(n).fill(FIRST);

@@ -584,7 +584,7 @@ function said(out) {
   const since = skipped.filter((s) => s.why === 'a later change replaced this one').length;
   const other = skipped.length - since;
   return [
-    out.count ? `Put back ${docs(out.count)}` : `Nothing ${out.unseen ? 'you can see ' : ''}was put back`,
+    out.count ? `Put back ${docs(out.count)}${out.unseen ? `, and ${UNSEEN}` : ''}` : `Nothing ${out.unseen ? 'you can see ' : ''}was put back`,
     since && (since === 1 ? '1 has a later change, which stays' : `${since} have later changes, which stay`),
     other && `${other} could not be put back in full`,
   ].filter(Boolean).join('. ');

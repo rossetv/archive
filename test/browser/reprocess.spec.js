@@ -603,3 +603,14 @@ test('a run that changed only what is out of sight still lists and undoes', asyn
   await expect(dialog).toContainText('There may be more in collections you can’t see.');
   await expect(dialog.getByRole('button', { name: 'Undo all' })).toBeVisible();
 });
+
+test('an undo by somebody with limited sight says that more may be back than they see', async ({ page }) => {
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [made({ way: 'redo', name: 'Team', unseen: true, changed: 46, can: ['undo'] })] } }));
+  await page.route('**/api/reprocess/7/changes*', (r) => r.fulfill({ json: { changed: 46, unseen: true, next: '', documents: [] } }));
+  await page.route('**/api/reprocess/7/undo', (r) => r.fulfill({ json: { count: 46, unseen: true, skipped: [] } }));
+  await home(page);
+  await mount(page, { full: false });
+  await job(page, 'Team:').getByRole('button', { name: 'See what changed' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Undo all' }).click();
+  await expect(page.locator('.toasts .msg').filter({ hasText: 'Put back 46 documents, and any in collections you can’t see' })).toBeVisible();
+});

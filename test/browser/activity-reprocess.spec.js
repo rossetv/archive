@@ -214,3 +214,13 @@ for (const [what, answer] of [['takes the press', null], ['refuses it', { status
     });
   });
 }
+
+test('an undo from Activity by somebody with limited sight says that more may be back than they see', async ({ page, standin, playwright }) => {
+  await asAdmin(playwright, standin, async (call) => {
+    await press(call);
+    await page.route('**/api/reprocess/*/undo', (r) => r.fulfill({ json: { count: 46, unseen: true, skipped: [] } }));
+    await page.goto('/#/activity');
+    await row(page).getByRole('button', { name: 'Undo' }).click();
+    await expect(toast(page, 'Put back 46 documents, and any in collections you can’t see')).toBeVisible();
+  });
+});

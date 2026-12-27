@@ -240,6 +240,8 @@ test('the tokens are said before a start and before carrying on, and no money', 
 });
 
 test('with no AI key nothing with AI can start, and Origin still can, for nothing', async ({ page }) => {
+  // Every sample document is gone through, which a slow machine needs longer for.
+  test.slow();
   await home(page);
   await api(page, 'patch', '/api/attributes/origin', { on: true });
   await api(page, 'put', '/api/settings/ai', { openai_key: null });

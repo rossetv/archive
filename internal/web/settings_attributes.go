@@ -41,8 +41,8 @@ func (s *settingsAPI) attributeRoutes(r *Registry, advice *ruleAdvice) {
 	r.Handle("POST", "/api/attributes/{key}/fill", ms, s.fillAttribute)
 }
 
-// apiAttribute is a as every reader hears of it. One made by the household has
-// no line of its own, so the start of its rule stands for it.
+// apiAttribute is a as a reader who may manage settings hears of it. One made by
+// the household has no line of its own, so the start of its rule stands for it.
 func apiAttribute(a attributes.Attribute) api.Attribute {
 	line := a.Line
 	if line == "" {

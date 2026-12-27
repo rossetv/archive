@@ -388,7 +388,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
 
     const attributePiece = () => {
       const a = parts.attribute;
-      const name = () => h('input', { class: 'field', value: a.name, maxlength: 60, 'data-f': 'name', oninput: (e) => { a.name = e.target.value; if (a.by_archive) return; edited(); } });
+      const name = () => h('input', { class: 'field', value: a.name, maxlength: 40, 'data-f': 'name', oninput: (e) => { a.name = e.target.value; if (a.by_archive) return; edited(); } });
       const rule = () => grow(a.rule, { 'data-f': 'rule', maxlength: 1000, oninput: (e) => { a.rule = e.target.value; fit(e.target); drawDiff(); edited(); } });
       if (!existing) {
         const kind = h('select', { class: 'field', onchange: (e) => { a.kind = e.target.value; edited(); } }, KINDS.map((k) => h('option', { value: k, selected: k === a.kind }, kindWords(k).name)));

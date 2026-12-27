@@ -434,3 +434,12 @@ test('a suggestion nobody edited goes as the box is typed in', async ({ page }) 
   await box(page).pressSequentially('!');
   await expect(card(page)).toHaveCount(0);
 });
+
+test('a name in a suggestion is no longer than the server takes', async ({ page }) => {
+  await home(page);
+  await request(page, COUNTRY);
+  const name = card(page).getByLabel('Name', { exact: true });
+  await name.fill('');
+  await name.pressSequentially('n'.repeat(45));
+  await expect(name).toHaveValue('n'.repeat(40));
+});

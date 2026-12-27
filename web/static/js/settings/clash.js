@@ -45,6 +45,11 @@ export function diff(from, to) {
 
 let parts = 0;
 
+// An answer as cleantext.Line on the server stores it, for the two to be compared.
+const stored = (s) => s.replace(/[^\P{Cc}\t\n\v\f\r\u0085]|[\p{Cf}\p{Cs}\p{Variation_Selector}\uFFFD]/gu, '').replace(/[\s\u0085]+/g, ' ').trim();
+// Where the two cannot both be on screen, the line wins over what follows it.
+const inView = (el) => el?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+
 // Answers on their way, by the two rules' words: the page may be left and drawn anew before one lands.
 // One that failed stays until a page has shown that.
 const underWay = new Map();
@@ -100,7 +105,9 @@ export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
     const was = pressed().getBoundingClientRect().top;
     paint();
     scrollBy({ top: pressed().getBoundingClientRect().top - was, behavior: 'instant' });
-    if (open) slots.get(key).el.querySelector('.adv-acts')?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    if (!open) return;
+    inView(slots.get(key).el.querySelector('.adv-acts'));
+    inView(pressed());
   };
 
   // Both rules change where they are shown; nothing is stored until the page saves them.
@@ -126,7 +133,10 @@ export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
       paint();
       // Where the clash is not shown again, the place under the rule takes the keyboard.
       const el = slots.get(from)?.el;
-      (el?.querySelector(`[data-k="${p.id}"]`) || el)?.focus({ preventScroll: true });
+      const to = el?.querySelector(`[data-k="${p.id}"]`) || el;
+      to?.focus({ preventScroll: true });
+      // change() showed the upper rule, which may have left this one off screen.
+      inView(to);
       say(merged ? `Both ${noun}s are back` : 'Your wording is back');
     };
     paint();
@@ -151,7 +161,7 @@ export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
       p.failed = null;
       p.again = false;
       paint();
-      say('Shown as it now stands');
+      toast('That was not taken. The clash is shown as it now stands.');
     } else {
       pairs = pairs.filter((x) => x !== p);
       open = null;
@@ -217,8 +227,7 @@ export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
         // The server holds it now, so a page drawn from here on reads it there.
         underWay.delete(name);
         // A question that no longer waited was answered with the pair as it stands, under what was said then.
-        const plain = (s) => s.replace(/\s+/g, ' ').trim();
-        const taken = plain(got.pair.said) === plain(text);
+        const taken = stored(got.pair.said) === stored(text);
         if (taken) drafts.delete(name);
         return { pair: got.pair, taken };
       } catch (e) {
@@ -396,7 +405,7 @@ export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
     },
     // What to put under a rule. It draws itself again whenever something it says has changed.
     element(key) {
-      const el = h('div', { tabindex: '-1' });
+      const el = h('div', { class: 'clash-slot', tabindex: '-1' });
       slots.set(key, { el });
       return el;
     },

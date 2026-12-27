@@ -143,6 +143,33 @@ test.describe('a clash with a suggestion', () => {
     await expect(page.getByText('Not saved yet')).toHaveCount(0);
   });
 
+  test('the line pressed stays on screen when what it opens cannot fit below it', async ({ page }) => {
+    await open(page);
+    for (const [n, other] of [[3, 5], [5, 3]]) {
+      const line = clash(page, n, other);
+      await line.evaluate((el) => scrollBy(0, el.getBoundingClientRect().top - innerHeight * 0.75));
+      await line.click();
+      await expect(line).toHaveAttribute('aria-expanded', 'true');
+      await expect(line).toBeInViewport({ ratio: 1 });
+    }
+  });
+
+  test('undo shows the line of the rule it was pressed under, far below the other', async ({ page }) => {
+    await open(page);
+    await page.evaluate(async () => {
+      const { api } = await window.appModule('api.js');
+      const { version, rules } = await api.get('/api/rules');
+      rules.splice(3, 0, ...Array.from({ length: 20 }, (_, i) => ({ text: `Keep the made-up receipt ${i + 1}.` })));
+      await api.put('/api/rules', { version, rules });
+    });
+    await page.reload();
+    await clash(page, 3, 25).click();
+    await press(page, 'Change both instructions');
+    await row(page, 25).getByRole('button', { name: 'Undo' }).click();
+    await expect(clash(page, 25, 3)).toBeFocused();
+    await expect(clash(page, 25, 3)).toBeInViewport({ ratio: 1 });
+  });
+
   test('undo keeps the words typed over the other suggestion', async ({ page }) => {
     await open(page);
     const before = await texts(page);
@@ -165,6 +192,7 @@ test.describe('a clash with a suggestion', () => {
     await press(page, 'Keep both as they are');
     await (await read).finished();
     await expect(clash(page, 3, 5)).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('.toasts').getByText('That was not taken.')).toBeVisible();
     await expect(page.getByText('has changed since')).toHaveCount(0);
   });
 
@@ -274,6 +302,12 @@ test.describe('a clash the AI asks about', () => {
     await page.goBack();
     await clash(page, 3, 5).click();
     await expect(page.getByRole('textbox', { name: 'Your answer' })).toHaveValue('As the made-up paper has it');
+
+    // Characters the server leaves out, as pasted text carries them.
+    await page.getByRole('textbox', { name: 'Your answer' }).fill('As the pa\u00adper has it\u200b');
+    await press(page, 'Answer');
+    await expect(page.getByText('Suggested changes')).toBeVisible();
+    await expect(page.getByText('answered elsewhere')).toHaveCount(0);
   });
 
   test('an answer not taken is said to be, and the typed words stay', async ({ page }) => {

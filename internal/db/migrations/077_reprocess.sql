@@ -144,3 +144,6 @@ CREATE TABLE no_half_price (
     at       INTEGER NOT NULL,
     PRIMARY KEY (provider, model)
 ) WITHOUT ROWID;
+
+-- A fill no longer shows how far it is.
+DROP TABLE attribute_filled;

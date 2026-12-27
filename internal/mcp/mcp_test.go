@@ -25,6 +25,7 @@ import (
 	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/pipeline"
 	"github.com/rossetv/archive/internal/query"
+	"github.com/rossetv/archive/internal/reprocess"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
@@ -160,6 +161,7 @@ func newFixture(t *testing.T) *fixture {
 		DB:       d, Store: s,
 		Taxonomy:   &taxonomy.Service{DB: d, Now: time.Now},
 		Attributes: &attrchange.Service{DB: d},
+		Reprocess:  &reprocess.Service{DB: d, Filer: &fakeFiler{db: d, model: pricedModel}, RunCounts: s.RunCounts},
 		Uploads:    &uploadlink.Service{DB: d, Now: time.Now},
 		Health:     health.New(),
 		SecLog:     seclog.New(d),

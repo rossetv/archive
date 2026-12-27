@@ -19,6 +19,7 @@ import (
 	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/maintenance"
 	"github.com/rossetv/archive/internal/oauth"
+	"github.com/rossetv/archive/internal/reprocess"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
@@ -59,8 +60,10 @@ type SettingsDeps struct {
 	Taxonomy *taxonomy.Service
 	// Attributes changes the attributes themselves.
 	Attributes *attrchange.Service
-	Mail       MailAdmin
-	Confirm    ConfirmAdmin
+	// Reprocess goes through filed documents again.
+	Reprocess *reprocess.Service
+	Mail      MailAdmin
+	Confirm   ConfirmAdmin
 	// Maintenance reports the last nightly run; nil means none is known.
 	Maintenance interface {
 		Last(ctx context.Context) (maintenance.Result, bool, error)
@@ -127,6 +130,10 @@ func SettingsArea(d SettingsDeps) Area {
 		r.Handle("POST", "/api/rule-advice/check", ms, advice.check)
 		r.Handle("POST", "/api/rule-advice/keep", ms, advice.keep)
 		s.attributeRoutes(r, advice)
+		s.reprocessRoutes(r)
+		r.Handle("POST", "/api/rules/add", ms, s.addRule)
+		asks := &ruleRequests{settingsAPI: s, advice: advice, flights: map[string]*requestFlight{}}
+		r.Handle("POST", "/api/rule-request", ms, asks.request)
 
 		r.Handle("GET", "/api/settings/mail", ms, s.getMail)
 		r.Handle("PUT", "/api/settings/mail", ms, s.putMail)

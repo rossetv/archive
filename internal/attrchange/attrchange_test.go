@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -531,23 +533,70 @@ func TestAHeldQuestionDoesNotReturnOnceAnswered(t *testing.T) {
 	w.want(`SELECT COUNT(*) FROM held_questions`, "0")
 }
 
-func TestAFillQueuesOnlyEmptyDocumentsAndWakesOnce(t *testing.T) {
+func TestTurningAnAttributeOffDropsWhatWasQueuedForIt(t *testing.T) {
 	w := newWorld(t)
-	woken := 0
-	w.s.Wake = func() { woken++ }
 	w.on("due")
-	w.set(1, "due", api.AttributeChange{Date: ptr("2027-01-04")})
-	w.set(2, "due", api.AttributeChange{Date: ptr("2027-01-04")})
-	w.set(2, "due", api.AttributeChange{Clear: true}) // emptied by hand
-	w.doc(4)
-	n, err := w.s.Fill(ctx, admin, "due")
-	if err != nil || n != 1 || woken != 1 {
-		t.Fatalf("filled %d, woken %d, %v", n, woken, err)
-	}
-	w.want(`SELECT document_id FROM attribute_fills`, "4")
+	w.exec(`INSERT INTO attribute_fills (attribute_id, document_id) SELECT id, 1 FROM attributes WHERE key = 'due'`)
 	w.patch("due", on(false))
 	w.want(`SELECT COUNT(*) FROM attribute_fills`, "0")
-	_, err = w.s.Fill(ctx, admin, "due")
+}
+
+func TestOriginHasNoRuleIsNotMergedAndIsNeverSentToTheAI(t *testing.T) {
+	w := newWorld(t)
+	var asked atomic.Int32
+	w.provider(func(rw http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		http.Error(rw, "no", http.StatusInternalServerError)
+	})
+	claude := admin
+	claude.ViaClaude = true
+	edited := func(p attrchange.Patch) (attrchange.Attribute, error) { return w.s.Edit(ctx, claude, "origin", p) }
+
+	_, err := edited(attrchange.Patch{Rule: ptr("Say which.")})
+	refused(t, err)
+	got, err := edited(attrchange.Patch{On: ptr(true), Name: ptr("Born")})
+	if err != nil || got.Name != "Born" || !got.Enabled {
+		t.Fatalf("turned on and renamed: %+v, %v", got, err)
+	}
+	if len(got.Values) != 2 || got.Values[0].Name != "Digital-born" || got.Values[1].Name != "Scanned" {
+		t.Errorf("values %+v", got.Values)
+	}
+	about := w.add("Club", attributes.One)
+	_, err = w.s.Merge(ctx, admin, "origin", about)
+	refused(t, err)
+	_, err = w.s.Merge(ctx, admin, about, "origin")
+	refused(t, err)
+	if n := asked.Load(); n != 0 {
+		t.Errorf("the AI was asked %d times", n)
+	}
+}
+
+func TestADeletedAttributeIsBroughtBackByItsKey(t *testing.T) {
+	w := newWorld(t)
+	club := w.add("Club", attributes.One)
+	w.set(1, club, one("Rowing"))
+	_, err := w.s.Restore(ctx, admin, club)
+	if !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("one not deleted: %v", err)
+	}
+	w.delete(club)
+
+	got, err := w.s.Restore(ctx, admin, club)
+
+	if err != nil || got.Name != "Club" || got.Documents != 1 {
+		t.Fatalf("brought back %+v, %v", got, err)
+	}
+	// A ready-made one too old to undo comes back as it came.
+	w.on("amount")
+	w.delete("amount")
+	w.clock = noon.Add(31 * 24 * time.Hour)
+	if got, err = w.s.Restore(ctx, admin, "amount"); err != nil || got.DeletedAt != 0 {
+		t.Errorf("put back %+v, %v", got, err)
+	}
+	// One of the household's own is past bringing back by then.
+	w.delete(club)
+	w.clock = w.clock.Add(31 * 24 * time.Hour)
+	_, err = w.s.Restore(ctx, admin, club)
 	refused(t, err)
 }
 

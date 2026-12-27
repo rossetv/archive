@@ -148,7 +148,7 @@ func TestAttributesSetupTurnsOnWhatAFreshInstallTicks(t *testing.T) {
 	t.Parallel()
 	_, web := newAlex(t)
 	got := web.attributes(t)
-	if want := slices.Sorted(slices.Values(five)); !slices.Equal(switchedOn(got), want) || len(got.Attributes) != 11 {
+	if want := slices.Sorted(slices.Values(five)); !slices.Equal(switchedOn(got), want) || len(got.Attributes) != 12 {
 		t.Fatalf("a fresh install lists %d, on %v", len(got.Attributes), switchedOn(got))
 	}
 	ticked := append(slices.Clone(five), "account", "amount", "due")
@@ -487,7 +487,7 @@ func TestAttributesUpgradeKeepsEveryDocumentAndEveryUndo(t *testing.T) {
 	web := r.signedIn(person{ID: 1})
 
 	got := web.attributes(t)
-	if want := slices.Sorted(slices.Values(five)); !slices.Equal(switchedOn(got), want) || len(got.Attributes) != 11 {
+	if want := slices.Sorted(slices.Values(five)); !slices.Equal(switchedOn(got), want) || len(got.Attributes) != 12 {
 		t.Errorf("after the upgrade %d are listed, on %v", len(got.Attributes), switchedOn(got))
 	}
 	listed := func(kind string) []string {

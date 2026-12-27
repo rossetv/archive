@@ -19,13 +19,11 @@ import (
 	"github.com/rossetv/archive/internal/store"
 )
 
-// New is an attribute to make. Fill asks for it to be filled in on the
-// documents already filed.
+// New is an attribute to make.
 type New struct {
 	Name string
 	Kind attributes.Kind
 	Rule string
-	Fill bool
 }
 
 // Patch is a change to an attribute; nil members are kept.
@@ -113,6 +111,9 @@ func Check(set attributes.Set, a attributes.Attribute, p Patch) error {
 			return err
 		}
 	}
+	if p.Rule != nil && a.ByArchive() && strings.TrimSpace(*p.Rule) != a.Rule {
+		return refuse("Archive fills “%s” in itself, so it has no rule to change.", a.Name)
+	}
 	if p.OnRows != nil && *p.OnRows {
 		return rowable(a)
 	}
@@ -133,7 +134,6 @@ func cleanRule(rule string) (string, error) {
 // Add makes an attribute, on and in every collection.
 func (s *Service) Add(ctx context.Context, p authz.Principal, n New) (Attribute, error) {
 	var key string
-	var filled int
 	err := s.write(ctx, p, func(tx *sql.Tx, set attributes.Set) error {
 		name, err := cleanName(set, 0, n.Name)
 		if err != nil {
@@ -164,18 +164,10 @@ func (s *Service) Add(ctx context.Context, p authz.Principal, n New) (Attribute,
 			return err
 		}
 		a := attributes.Attribute{ID: id, Key: key, Name: name, Kind: n.Kind, Enabled: true, Everywhere: true}
-		if n.Fill {
-			if _, filled, err = fill(ctx, tx, p, a); err != nil {
-				return err
-			}
-		}
 		return s.record(ctx, tx, p, store.NewBatch(), actionAdd, a, nil, 0, nil, nil)
 	})
 	if err != nil {
 		return Attribute{}, err
-	}
-	if filled > 0 {
-		s.wake()
 	}
 	s.changed()
 	s.check(ctx, p, key)
@@ -384,9 +376,6 @@ func (s *Service) switched(ctx context.Context, tx *sql.Tx, a attributes.Attribu
 		if _, err := tx.ExecContext(ctx, `DELETE FROM attribute_fills WHERE attribute_id = ?`, a.ID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM attribute_filled WHERE attribute_id = ?`, a.ID); err != nil {
-			return err
-		}
 	}
 	if err := s.questions(ctx, tx, set); err != nil {
 		return err
@@ -448,6 +437,39 @@ func hide(ctx context.Context, tx *sql.Tx, a attributes.Attribute, at, into int6
 		return nil, err
 	}
 	return &Patch{OnRows: &a.OnRows}, nil
+}
+
+// Restore brings back the deleted attribute with the key, whoever made it: a
+// ready-made one too old to undo as PutBack does, and any other as the undo of
+// its deletion does.
+func (s *Service) Restore(ctx context.Context, p authz.Principal, key string) (Attribute, error) {
+	if err := admin(p); err != nil {
+		return Attribute{}, err
+	}
+	set, err := attributes.Load(ctx, s.DB.R)
+	if err != nil {
+		return Attribute{}, err
+	}
+	a, ok := set.ByKey(key)
+	if !ok || a.DeletedAt == 0 {
+		return Attribute{}, store.ErrNotFound
+	}
+	if s.puttable(a) {
+		return s.PutBack(ctx, p, a.Builtin)
+	}
+	var batch string
+	err = s.DB.R.QueryRowContext(ctx, `SELECT batch FROM attribute_changes WHERE attribute_id = ? AND action = ? AND undone_at IS NULL
+		ORDER BY id DESC LIMIT 1`, a.ID, actionDelete).Scan(&batch)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Attribute{}, store.ErrNotFound
+	}
+	if err != nil {
+		return Attribute{}, err
+	}
+	if _, err := s.Undo(ctx, p, batch, false); err != nil {
+		return Attribute{}, err
+	}
+	return s.Get(ctx, p, key)
 }
 
 // PutBack brings back, empty and as it came, a ready-made attribute that was
@@ -533,124 +555,4 @@ func (s *Service) Setup(ctx context.Context, p authz.Principal, on []string) err
 	}
 	s.changed()
 	return nil
-}
-
-// Fill queues the attribute to be filled in on the documents already filed that
-// have none, and returns how many of them p sees.
-func (s *Service) Fill(ctx context.Context, p authz.Principal, key string) (int, error) {
-	var seen, queued int
-	err := s.write(ctx, p, func(tx *sql.Tx, set attributes.Set) error {
-		a, err := fillable(set, key)
-		if err != nil {
-			return err
-		}
-		seen, queued, err = fill(ctx, tx, p, a)
-		return err
-	})
-	if err != nil {
-		return 0, err
-	}
-	if queued > 0 {
-		s.wake()
-	}
-	return seen, nil
-}
-
-// Waiting is how many documents p sees that Fill would take now.
-func (s *Service) Waiting(ctx context.Context, p authz.Principal, key string) (int, error) {
-	if err := admin(p); err != nil {
-		return 0, err
-	}
-	set, err := attributes.Load(ctx, s.DB.R)
-	if err != nil {
-		return 0, err
-	}
-	a, err := fillable(set, key)
-	if err != nil {
-		return 0, err
-	}
-	return seenUnfilled(ctx, s.DB.R, p, a)
-}
-
-// fillable is the attribute with the key, which must be on.
-func fillable(set attributes.Set, key string) (attributes.Attribute, error) {
-	a, err := find(set, key)
-	if err == nil && !a.On() {
-		err = refuse("“%s” is off. Turn it on in Settings first.", a.Name)
-	}
-	return a, err
-}
-
-// unfilled is what follows "FROM documents d" to choose every filed document
-// where a applies, holds nothing and was not set by hand.
-func unfilled(a attributes.Attribute) (string, []any) {
-	marked, mark := handMark(a, "d.id")
-	return " WHERE d.trashed_at IS NULL AND d.status <> 'processing' AND d.id NOT IN (" + carriers(a) + ") AND NOT " + marked +
-			" AND (? OR d.collection_id IN (SELECT collection_id FROM attribute_collections WHERE attribute_id = ?))",
-		[]any{mark, a.Everywhere, a.ID}
-}
-
-func seenUnfilled(ctx context.Context, q querier, p authz.Principal, a attributes.Attribute) (n int, err error) {
-	empty, args := unfilled(a)
-	scope, visible := authz.Visible(p, "d", authz.Live)
-	err = q.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d"+empty+" AND "+scope, append(args, visible...)...).Scan(&n) //nolint:gosec // conditions are fixed text
-	return n, err
-}
-
-// filling reports whether a fill of a has a document left that it can do.
-func filling(ctx context.Context, q querier, a attributes.Attribute) (yes bool, err error) {
-	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM attribute_fills f JOIN documents d ON d.id = f.document_id
-		WHERE f.attribute_id = ? AND d.trashed_at IS NULL)`, a.ID).Scan(&yes)
-	return yes, err
-}
-
-// progress is how far the fill of a is, over the documents p sees, nil when none runs.
-func (s *Service) progress(ctx context.Context, p authz.Principal, a attributes.Attribute) (*Progress, error) {
-	if !a.On() {
-		return nil, nil
-	}
-	running, err := filling(ctx, s.DB.R, a)
-	if err != nil || !running {
-		return nil, err
-	}
-	scope, args := authz.Visible(p, "d", authz.Live)
-	var left, done int
-	err = s.DB.R.QueryRowContext(ctx, `SELECT
-		(SELECT COUNT(*) FROM attribute_fills f JOIN documents d ON d.id = f.document_id WHERE f.attribute_id = ? AND `+scope+`),
-		(SELECT COUNT(*) FROM attribute_filled f JOIN documents d ON d.id = f.document_id WHERE f.attribute_id = ? AND `+scope+`
-			AND NOT EXISTS (SELECT 1 FROM attribute_fills x WHERE x.attribute_id = f.attribute_id AND x.document_id = f.document_id))`, //nolint:gosec // the condition is authz's
-		slices.Concat([]any{a.ID}, args, []any{a.ID}, args)...).Scan(&left, &done)
-	if err != nil {
-		return nil, err
-	}
-	out := &Progress{Resting: s.Resting != nil && s.Resting()}
-	// With all that p sees done, the numbers would read as a fill that is over.
-	if left > 0 {
-		out.Done, out.Total = done, done+left
-	}
-	return out, nil
-}
-
-// fill queues what unfilled chooses. It returns how many of them p sees, and how
-// many there are.
-func fill(ctx context.Context, tx *sql.Tx, p authz.Principal, a attributes.Attribute) (seen, queued int, err error) {
-	if seen, err = seenUnfilled(ctx, tx, p, a); err != nil {
-		return 0, 0, err
-	}
-	// A fill that ended with its last documents trashed has left its count behind.
-	if running, err := filling(ctx, tx, a); err != nil {
-		return 0, 0, err
-	} else if !running {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM attribute_filled WHERE attribute_id = ?`, a.ID); err != nil {
-			return 0, 0, err
-		}
-	}
-	empty, args := unfilled(a)
-	r, err := tx.ExecContext(ctx, "INSERT INTO attribute_fills(attribute_id, document_id) SELECT ?, d.id FROM documents d"+empty+ //nolint:gosec // conditions are fixed text
-		" ON CONFLICT (attribute_id, document_id) DO UPDATE SET tries = 0, after = 0", append([]any{a.ID}, args...)...)
-	if err != nil {
-		return 0, 0, err
-	}
-	n, err := r.RowsAffected()
-	return seen, int(n), err
 }

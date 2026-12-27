@@ -51,13 +51,67 @@ func storedRules(ctx context.Context, q querier) ([]api.FilingRule, error) {
 }
 
 func (s *settingsAPI) getRules(w http.ResponseWriter, r *http.Request) {
+	s.answerRules(w, r, 0)
+}
+
+// answerRules writes the rules as they stand, and the id of the one just added.
+func (s *settingsAPI) answerRules(w http.ResponseWriter, r *http.Request, added int64) {
 	rules, err := storedRules(r.Context(), s.DB.R)
 	if err != nil {
 		settingsFail(w, err)
 		return
 	}
 	JSON(w, http.StatusOK, api.RulesResponse{Rules: rules, Defaults: classify.Defaults(),
-		Max: maxRules, MaxLength: maxRuleText, Version: versionOf(rules)})
+		Max: maxRules, MaxLength: maxRuleText, Version: versionOf(rules), Added: added})
+}
+
+// addRule puts one instruction at the top of the list, where it wins over those
+// below it.
+func (s *settingsAPI) addRule(w http.ResponseWriter, r *http.Request) {
+	var req api.AddRuleRequest
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	text := strings.TrimSpace(req.Text)
+	switch {
+	case text == "":
+		settingsFail(w, settingsBad("invalid request"))
+		return
+	case utf8.RuneCountInString(text) > maxRuleText:
+		settingsFail(w, settingsBad("a rule is too long"))
+		return
+	}
+	ctx := r.Context()
+	var id int64
+	detail := map[string]any{"setting": "rules"}
+	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+		old, err := storedRules(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if req.Version != versionOf(old) {
+			return errStale
+		}
+		if len(old) >= maxRules {
+			return settingsConflict("full")
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO classification_rules (position, text)
+			SELECT COALESCE(MIN(position), 1) - 1, ? FROM classification_rules`, text)
+		if err != nil {
+			return err
+		}
+		id, err = res.LastInsertId()
+		filingChanges(detail, old, append([]api.FilingRule{{Text: text}}, old...))
+		return err
+	})
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	s.audit(r, seclog.SettingChanged, detail)
+	s.pruneAdvice(ctx, rulecheck.Filing)
+	s.wakeRuns()
+	s.answerRules(w, r, id)
 }
 
 func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
@@ -132,6 +186,7 @@ func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, seclog.SettingChanged, detail)
 	s.pruneAdvice(ctx, rulecheck.Filing)
+	s.wakeRuns()
 	s.getRules(w, r)
 }
 

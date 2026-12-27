@@ -1,9 +1,8 @@
 package pipeline
 
-// Filling one attribute on documents already filed. What is still to be done is
-// in attribute_fills, so a restart carries on, and what is done in
-// attribute_filled while any is left. It has no rows in jobs: arrivals
-// go first, and a failure here never sends a document to Review.
+// Filling an added attribute on documents it was left out of. What is still to
+// be done is in attribute_fills, so a restart carries on. It has no rows in
+// jobs: arrivals go first, and a failure here never sends a document to Review.
 
 import (
 	"context"
@@ -48,7 +47,7 @@ func (p *Pipeline) WakeFill() {
 	}
 }
 
-// Fill fills in the attributes asked for on older documents, one document at a
+// Fill fills in the attributes queued in attribute_fills, one document at a
 // time, until ctx ends. It looks when it starts, when woken and every five
 // minutes.
 func (p *Pipeline) Fill(ctx context.Context) {
@@ -171,18 +170,14 @@ func (p *Pipeline) nextFill(ctx context.Context) (f filling, wait time.Duration,
 			continue
 		}
 		var left bool
-		if err := p.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM attribute_fills WHERE attribute_id = ?1)
-			OR EXISTS (SELECT 1 FROM attribute_filled WHERE attribute_id = ?1)`, a.ID).Scan(&left); err != nil {
+		if err := p.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM attribute_fills WHERE attribute_id = ?)`, a.ID).Scan(&left); err != nil {
 			return f, fillLook, err
 		}
 		if !left {
 			continue
 		}
 		if err := p.DB.Write(ctx, func(tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM attribute_fills WHERE attribute_id = ?`, a.ID); err != nil {
-				return err
-			}
-			_, err := tx.ExecContext(ctx, `DELETE FROM attribute_filled WHERE attribute_id = ?`, a.ID)
+			_, err := tx.ExecContext(ctx, `DELETE FROM attribute_fills WHERE attribute_id = ?`, a.ID)
 			return err
 		}); err != nil {
 			return f, fillLook, err
@@ -261,18 +256,8 @@ func (p *Pipeline) filled(ctx context.Context, f filling) (time.Duration, error)
 }
 
 func dropFill(ctx context.Context, tx *sql.Tx, f filling) error {
-	for _, q := range []string{
-		`INSERT OR IGNORE INTO attribute_filled (attribute_id, document_id) SELECT ?1, id FROM documents WHERE id = ?2`,
-		`DELETE FROM attribute_fills WHERE attribute_id = ?1 AND document_id = ?2`,
-		// The count of what is done goes with the last one a fill can still do.
-		`DELETE FROM attribute_filled WHERE attribute_id = ?1 AND NOT EXISTS (SELECT 1 FROM attribute_fills x
-			JOIN documents d ON d.id = x.document_id WHERE x.attribute_id = ?1 AND d.trashed_at IS NULL)`,
-	} {
-		if _, err := tx.ExecContext(ctx, q, f.attribute.ID, f.document); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := tx.ExecContext(ctx, `DELETE FROM attribute_fills WHERE attribute_id = ? AND document_id = ?`, f.attribute.ID, f.document)
+	return err
 }
 
 // providerRefuses reports a key, an account or a model the provider does not take.

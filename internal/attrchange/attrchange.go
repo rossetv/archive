@@ -29,10 +29,6 @@ type Service struct {
 	// Client is what a rule is checked with: a nil client and no error means
 	// there is none, and the attribute is saved without a verdict.
 	Client func(ctx context.Context) (client *ai.Client, model string, err error)
-	// Wake is called once documents to fill are committed.
-	Wake func()
-	// Resting reports whether the fill waits for the AI provider.
-	Resting func() bool
 	// Changed is called once a change to what is on, a name or a rule is
 	// committed.
 	Changed func()
@@ -84,21 +80,19 @@ type MergeImpact struct {
 }
 
 // Attribute is an attribute as Settings shows it. Documents is how many of the
-// principal's live documents carry it, Advice the verdict on its rule, nil
-// while there is none, and Filling its fill while one runs.
+// principal's live documents carry it and Advice the verdict on its rule, nil
+// while there is none. Values are Origin's two, digital first.
 type Attribute struct {
 	attributes.Attribute
 	Documents int
 	Advice    *rulecheck.Advice
-	Filling   *Progress
+	Values    []Value
 }
 
-// Progress is how far a fill is: Done of Total of the principal's documents,
-// both 0 when it has none of theirs left. Resting means it waits for the AI
-// provider.
-type Progress struct {
-	Done, Total int
-	Resting     bool
+// Value is one name of an attribute's list.
+type Value struct {
+	ID   int64
+	Name string
 }
 
 // Overview is every attribute that is not deleted, in order. On of at most Most
@@ -115,12 +109,6 @@ func (s *Service) now() time.Time {
 		return s.Now()
 	}
 	return time.Now()
-}
-
-func (s *Service) wake() {
-	if s.Wake != nil {
-		s.Wake()
-	}
 }
 
 func (s *Service) changed() {
@@ -223,7 +211,8 @@ func (s *Service) shown(ctx context.Context, p authz.Principal, a attributes.Att
 	if err != nil {
 		return out, err
 	}
-	if out.Filling, err = s.progress(ctx, p, a); err != nil {
+	if a.ByArchive() {
+		out.Values, err = originValues(ctx, s.DB.R, a.ID)
 		return out, err
 	}
 	advice, err := rulecheck.ForAttribute(ctx, s.DB, draft(a))
@@ -231,6 +220,26 @@ func (s *Service) shown(ctx context.Context, p authz.Principal, a attributes.Att
 		out.Advice = &advice
 	}
 	return out, err
+}
+
+// originValues are the values that stand for born digital and for scanned, as
+// the household calls them.
+func originValues(ctx context.Context, q db.Queryer, attribute int64) ([]Value, error) {
+	rows, err := q.QueryContext(ctx, `SELECT v.id, v.name FROM origin_values o JOIN attribute_values v ON v.id = o.value_id AND v.attribute_id = ?
+		ORDER BY o.which`, attribute)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Value
+	for rows.Next() {
+		var v Value
+		if err := rows.Scan(&v.ID, &v.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, errors.Join(rows.Err(), rows.Close())
 }
 
 func draft(a attributes.Attribute) rulecheck.Draft {
@@ -244,7 +253,7 @@ const checkWait = time.Minute
 // who is given the verdict; a page asks for its own. The attribute is saved
 // already, so nothing that goes wrong here undoes it.
 func (s *Service) check(ctx context.Context, p authz.Principal, key string) {
-	if !p.ViaClaude || s.Client == nil {
+	if !p.ViaClaude || s.Client == nil || key == "origin" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, checkWait)

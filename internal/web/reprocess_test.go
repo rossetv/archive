@@ -1,0 +1,300 @@
+package web
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/reprocess"
+	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/store"
+)
+
+// routeFiler sizes and chooses every filed document and asks no AI. Every other
+// method is left unimplemented.
+type routeFiler struct {
+	reprocess.Filer
+	e *reprocessEnv
+}
+
+func (routeFiler) Ready(context.Context) (ai.Provider, string, bool, error) {
+	return ai.Anthropic, "claude-haiku-5-5", true, nil
+}
+
+func (routeFiler) Scope(context.Context, []string) (reprocess.Scope, error) {
+	return reprocess.Scope{Details: []string{"note"}, Text: true}, nil
+}
+
+func (f routeFiler) Size(ctx context.Context, p authz.Principal, _ reprocess.Subject, _ reprocess.Scope) (reprocess.Size, error) {
+	var out reprocess.Size
+	seen, args := authz.Visible(p, "d", authz.Live)
+	err := f.e.DB.R.QueryRowContext(ctx, "SELECT count(*), count(*) FILTER (WHERE "+seen+") FROM documents d WHERE d.trashed_at IS NULL", args...). //nolint:gosec // the scope
+																			Scan(&out.Documents, &out.Seen)
+	out.Bytes = int64(out.Documents) * 330_000
+	return out, err
+}
+
+func (routeFiler) Choose(ctx context.Context, tx *sql.Tx, run reprocess.Run) (int, error) {
+	res, err := tx.ExecContext(ctx, `INSERT INTO reprocess_documents (run_id, document_id) SELECT ?, id FROM documents WHERE trashed_at IS NULL`, run.ID)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
+type reprocessEnv struct{ *attrEnv }
+
+func newReprocessEnv(t *testing.T) *reprocessEnv {
+	t.Helper()
+	e := &reprocessEnv{newAttrEnv(t)}
+	st := store.New(e.DB)
+	svc := &reprocess.Service{DB: e.DB, Filer: routeFiler{e: e}, RunChanges: st.RunChanges, RunCounts: st.RunCounts,
+		UndoRun: func(ctx context.Context, p authz.Principal, batch string) ([]api.SkippedDocument, error) {
+			_, left, err := st.UndoRun(ctx, p, batch)
+			var out []api.SkippedDocument
+			for _, l := range left {
+				out = append(out, api.SkippedDocument{ID: l.ID, Why: l.Why})
+			}
+			return out, err
+		}}
+	e.D.Reprocess = svc
+	areas := e.D.Areas()
+	areas.Settings = SettingsArea(SettingsDeps{DB: e.DB, Auth: e.Auth, Store: e.Settings, Taxonomy: e.D.Taxonomy,
+		Attributes: e.D.Attributes, Health: health.New(), Log: seclog.New(e.DB), Reprocess: svc})
+	areas.Session = SessionArea(SessionDeps{AuthDeps: AuthDeps{Auth: e.Auth, Settings: e.Settings}})
+	e.H = newSweepServer(e.sweepFixture, Routes(areas))
+	return e
+}
+
+// limit takes from Alex the sight of Sam's collection.
+func (e *reprocessEnv) limit(t *testing.T) {
+	t.Helper()
+	e.exec(t, `UPDATE groups SET all_collections = 0 WHERE name = 'Alex group'`)
+}
+
+// press estimates and starts the instruction, adding it first.
+func (e *reprocessEnv) press(t *testing.T, rule string) api.Run {
+	t.Helper()
+	rules := decodeInto[api.RulesResponse](t, e.call(e.Alex, "GET", "/api/rules", nil))
+	e.ok(t, 200, "POST", "/api/rules/add", fmt.Sprintf(`{"text":%q,"version":%q}`, rule, rules.Version))
+	subjects := fmt.Sprintf(`"subjects":[{"rules":[%q]}]`, rule)
+	estimate := e.estimate(t, "{"+subjects+"}")
+	body := e.ok(t, 200, "POST", "/api/reprocess", "{"+subjects+`,"agreed":"`+estimate.Agreed+`"}`)
+	var out api.RunsResponse
+	if err := json.Unmarshal([]byte(body), &out); err != nil || len(out.Runs) != 1 {
+		t.Fatalf("started %s: %v", body, err)
+	}
+	return out.Runs[0]
+}
+
+func (e *reprocessEnv) estimate(t *testing.T, body string) api.Estimate {
+	t.Helper()
+	var out api.Estimate
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "POST", "/api/reprocess/estimate", body)), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// wrote makes the run's change to each document, as a run writes it.
+func (e *reprocessEnv) wrote(t *testing.T, run int64, docs ...int64) {
+	t.Helper()
+	for _, doc := range docs {
+		e.exec(t, `INSERT INTO history (document_id, at, field, old, new, batch) SELECT ?, 2, 'note', '""', '"x"', batch FROM reprocess_runs WHERE id = ?`, doc, run)
+		e.exec(t, `UPDATE documents SET note = 'x' WHERE id = ?`, doc)
+		e.exec(t, `UPDATE reprocess_documents SET state = 'done' WHERE run_id = ? AND document_id = ?`, run, doc)
+	}
+}
+
+func (e *reprocessEnv) activity(t *testing.T) []api.ChangeRow {
+	t.Helper()
+	got := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil))
+	if got.People == nil {
+		return nil
+	}
+	var out []api.ChangeRow
+	for _, r := range got.People.Rows {
+		if r.Run != 0 {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func TestReprocessIsStartedOnlyAtTheAgreedEstimateAndOnce(t *testing.T) {
+	e := newReprocessEnv(t)
+	e.ok(t, 200, "POST", "/api/rules/add", `{"text":"Money: amounts in words","version":"`+
+		decodeInto[api.RulesResponse](t, e.call(e.Alex, "GET", "/api/rules", nil)).Version+`"}`)
+	const subjects = `"subjects":[{"rules":["Money: amounts in words"]}]`
+	got := e.estimate(t, "{"+subjects+"}")
+	if got.Documents != 2 || got.Rate != "half" || !got.Known || got.Cost == "" {
+		t.Fatalf("estimate %+v", got)
+	}
+	for body, want := range map[string]string{
+		"{" + subjects + `,"agreed":""}`:                                 `"error":"estimate_changed"`,
+		`{"subjects":[{"rules":["Not stored"]}],"agreed":"x"}`:           `"estimate_changed"`,
+		`{"subjects":[{"rules":["a"],"key":"note"}],"agreed":"x"}`:       `invalid request`,
+		`{"subjects":[{"rules":["` + strings.Repeat("y", 1001) + `"]}]}`: `invalid request`,
+		`{"subjects":[]}`: `invalid request`,
+	} {
+		rec := e.call(e.Alex, "POST", "/api/reprocess", strings.NewReader(body))
+		if rec.Code < 400 || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%.80s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	if n := e.count(t, `SELECT COUNT(*) FROM reprocess_runs`); n != 0 {
+		t.Fatalf("%d runs before anything was agreed", n)
+	}
+	start := "{" + subjects + `,"agreed":"` + got.Agreed + `"}`
+	e.ok(t, 200, "POST", "/api/reprocess", start)
+	if body := e.ok(t, 409, "POST", "/api/reprocess", start); !strings.Contains(body, "already_running") {
+		t.Errorf("twice: %s", body)
+	}
+	log := decodeInto[api.SecurityLogResponse](t, e.call(e.Alex, "GET", "/api/security-log?limit=1", nil)).Entries[0]
+	if log.What != "Started reprocessing documents" || !strings.HasPrefix(log.Subject, "instructions, about $") || strings.Contains(log.Subject, "words") {
+		t.Errorf("logged %q %q", log.What, log.Subject)
+	}
+}
+
+func TestReprocessStopsCarriesOnAtTheShownFigureAndUndoes(t *testing.T) {
+	e := newReprocessEnv(t)
+	run := e.press(t, "Money: amounts in words")
+	at := fmt.Sprintf("/api/reprocess/%d", run.ID)
+	e.wrote(t, run.ID, e.AlexDoc)
+	if body := e.ok(t, 409, "POST", at+"/undo", ""); !strings.Contains(body, `"running"`) {
+		t.Errorf("undo while running: %s", body)
+	}
+	stopped := decodeInto[api.Run](t, e.call(e.Alex, "POST", at+"/stop", nil))
+	if stopped.State != "stopped" || stopped.Done != 1 || stopped.Changed != 1 || stopped.Rest == "" {
+		t.Fatalf("stopped %+v", stopped)
+	}
+	if body := e.ok(t, 409, "POST", at+"/carry-on", `{"rest":"$9.00"}`); !strings.Contains(body, `"state":"stopped"`) {
+		t.Errorf("another figure: %s", body)
+	}
+	e.ok(t, 200, "POST", at+"/carry-on", `{"rest":"`+stopped.Rest+`"}`)
+	e.ok(t, 200, "POST", at+"/stop", "")
+	var changes api.ReprocessChanges
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", at+"/changes?limit=1", "")), &changes); err != nil || changes.Changed != 1 || len(changes.Documents) != 1 {
+		t.Errorf("changes %+v %v", changes, err)
+	}
+	rows := e.activity(t)
+	if len(rows) != 1 || rows[0].What != "Filed again by the instruction “Money”" || rows[0].Documents != 1 || rows[0].Who != "Alex" || rows[0].Undo != at+"/undo" {
+		t.Fatalf("activity %+v", rows)
+	}
+	var undone api.UndoRunResponse
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "POST", at+"/undo", "")), &undone); err != nil || undone.Count != 1 || len(undone.Skipped) != 0 || undone.Skipped == nil {
+		t.Errorf("undo %+v %v", undone, err)
+	}
+	if n := e.count(t, `SELECT COUNT(*) FROM documents WHERE note <> ''`); n != 0 {
+		t.Errorf("%d documents still changed", n)
+	}
+	if rows := e.activity(t); len(rows) != 1 || !rows[0].Undone || rows[0].Undo != "" {
+		t.Errorf("after undo %+v", rows)
+	}
+	e.ok(t, 409, "POST", at+"/undo", "")
+	e.ok(t, 404, "POST", "/api/reprocess/999/stop", "")
+}
+
+func TestReprocessShowsSomeoneWithLimitedSightOnlyTheirOwn(t *testing.T) {
+	e := newReprocessEnv(t)
+	e.limit(t)
+	run := e.press(t, "Money: amounts in words")
+	if run.Documents != 1 || !run.Unseen {
+		t.Errorf("started %+v", run)
+	}
+	whole := e.estimate(t, `{"subjects":[{"rules":["Money: amounts in words"]}]}`)
+	if whole.Documents != 1 || !whole.Unseen {
+		t.Errorf("estimate %+v", whole)
+	}
+	e.wrote(t, run.ID, e.AlexDoc, e.SamDoc)
+	at := fmt.Sprintf("/api/reprocess/%d", run.ID)
+	for _, path := range []string{"/api/reprocess", at + "/changes", "/api/activity"} {
+		body := e.ok(t, 200, "GET", path, "")
+		if strings.Contains(body, "Sam water bill") || strings.Contains(body, fmt.Sprintf(`"id":%d,"title"`, e.SamDoc)) {
+			t.Errorf("%s tells of Sam's document: %s", path, body)
+		}
+	}
+	for _, path := range []string{at + "/stop", at + "/carry-on", at + "/retry"} {
+		rec := e.call(e.Alex, "POST", path, strings.NewReader(`{"rest":""}`))
+		if strings.Contains(rec.Body.String(), `"changed":2`) || strings.Contains(rec.Body.String(), `"documents":2`) {
+			t.Errorf("%s counts Sam's document: %s", path, rec.Body)
+		}
+	}
+	if rows := e.activity(t); len(rows) != 1 || rows[0].Documents != 1 {
+		t.Errorf("activity %+v", rows)
+	}
+	e.ok(t, 200, "POST", at+"/stop", "")
+	var undone api.UndoRunResponse
+	if err := json.Unmarshal([]byte(e.ok(t, 200, "POST", at+"/undo", "")), &undone); err != nil || undone.Count != 1 || !undone.Unseen {
+		t.Errorf("undo %+v %v", undone, err)
+	}
+	// All of it is taken back, also what Alex cannot see.
+	if n := e.count(t, `SELECT COUNT(*) FROM documents WHERE note <> ''`); n != 0 {
+		t.Errorf("%d documents still changed", n)
+	}
+}
+
+func TestReprocessActivityNamesWhatOnePressDidAndHidesAPressThatChangedNothing(t *testing.T) {
+	e := newReprocessEnv(t)
+	run := e.press(t, "Money: amounts in words")
+	if rows := e.activity(t); len(rows) != 0 {
+		t.Errorf("a press that changed nothing: %+v", rows)
+	}
+	got := runWords([]api.Run{
+		{Key: "a1", Way: "fill", Name: "Country of issue"},
+		{Way: "redo", Rules: []string{"Always write dates and places the long way, whatever the letter"}},
+	})
+	if want := "Filled in Country of issue and filed again by the instruction “Always write dates and places the long w”"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+	e.wrote(t, run.ID, e.AlexDoc)
+	if rows := e.activity(t); len(rows) != 1 || rows[0].Undo != "" {
+		t.Errorf("a running one offers no undo: %+v", rows)
+	}
+}
+
+func (e *reprocessEnv) count(t *testing.T, q string) int {
+	t.Helper()
+	var n int
+	if err := e.DB.R.QueryRow(q).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestAddingAnInstructionPutsItAtTheTop(t *testing.T) {
+	e := newSettingsEnv(t)
+	e.putRules(t, 200, newRules("Second")...)
+	version := e.rules(t).Version
+	add := func(status int, text, version string) string {
+		t.Helper()
+		return e.ok(t, status, "POST", "/api/rules/add", fmt.Sprintf(`{"text":%q,"version":%q}`, text, version))
+	}
+	var out api.RulesResponse
+	if err := json.Unmarshal([]byte(add(200, " First ", version)), &out); err != nil || out.Added == 0 {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if got := e.rules(t).Rules; len(got) != 2 || got[0].Text != "First" || got[0].ID != out.Added {
+		t.Errorf("rules %+v", got)
+	}
+	add(http.StatusConflict, "Third", version) // read before the first was added
+	add(400, "  ", e.rules(t).Version)
+	add(400, strings.Repeat("y", 1001), e.rules(t).Version)
+	many := make([]string, maxRules)
+	for i := range many {
+		many[i] = fmt.Sprintf("Rule %d", i)
+	}
+	e.putRules(t, 200, newRules(many...)...)
+	if body := add(http.StatusConflict, "One too many", e.rules(t).Version); !strings.Contains(body, `"full"`) {
+		t.Errorf("full: %s", body)
+	}
+}

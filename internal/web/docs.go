@@ -21,6 +21,7 @@ import (
 	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/pdf"
+	"github.com/rossetv/archive/internal/reprocess"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
@@ -66,8 +67,10 @@ type Docs struct {
 	Taxonomy *taxonomy.Service
 	// Attributes changes the attributes themselves.
 	Attributes *attrchange.Service
-	StepUp     DocsStepUp
-	Rerun      DocsRerunner
+	// Reprocess is read for the rows of its runs; nil means none are listed.
+	Reprocess *reprocess.Service
+	StepUp    DocsStepUp
+	Rerun     DocsRerunner
 	// SecLog may be nil; Trash emptied and held mail decisions are then not recorded.
 	SecLog *seclog.Log
 	// Mail may be nil; the Activity screen then shows no held mail.

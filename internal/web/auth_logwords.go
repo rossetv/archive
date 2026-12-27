@@ -50,6 +50,15 @@ var attributeLogWords = map[string]string{
 	"setup":    "Chose which attributes are on",
 }
 
+// reprocessLogWords says what was done with a reprocessing, by its action.
+var reprocessLogWords = map[string]string{
+	"started":    "Started reprocessing documents",
+	"stopped":    "Stopped a reprocessing",
+	"carried_on": "Carried a reprocessing on",
+	"retried":    "Tried documents without an answer again",
+	"undone":     "Undid a reprocessing",
+}
+
 // refusedWords says why an upload by link was refused.
 var refusedWords = map[string]string{
 	"unknown, used or expired link":      "the link is unknown, used or expired",
@@ -93,6 +102,8 @@ func logWords(e seclog.Entry) (group, what string) {
 		if tested, _ := e.Detail["tested"].(bool); tested {
 			what = "Tried the mail connection with weaker security"
 		} else if w, ok := settingWords[str("setting")]; ok {
+			what = w
+		} else if w, ok := reprocessLogWords[str("action")]; ok && str("setting") == "reprocess" {
 			what = w
 		} else if str("setting") == "taxonomy" {
 			what = fmt.Sprintf("Changed the list of %s values (%s)", str("kind"), str("action"))
@@ -195,6 +206,9 @@ func logTarget(e seclog.Entry, seesAll bool) string {
 			return plural(num("count"), "document", "documents")
 		}
 	case seclog.SettingChanged:
+		if str("setting") == "reprocess" && str("figure") != "" {
+			return str("name") + ", " + str("figure")
+		}
 		if str("setting") == "signin" {
 			switch str("mode") {
 			case settings.ModeCloudflare:

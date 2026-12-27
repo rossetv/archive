@@ -120,7 +120,6 @@ var golden = map[string]func() any{
 	"attribute_impact.json":                  func() any { return new(AttributeImpact) },
 	"attribute_merge_impact.json":            func() any { return new(AttributeMergeImpact) },
 	"attribute_merge_request.json":           func() any { return new(AttributeMergeRequest) },
-	"attribute_fill.json":                    func() any { return new(FillResponse) },
 	"attribute_rule_request.json":            func() any { return new(AttributeRuleRequest) },
 	"attribute_put_back_request.json":        func() any { return new(PutBackRequest) },
 	"attribute_setup_request.json":           func() any { return new(AttributeSetupRequest) },

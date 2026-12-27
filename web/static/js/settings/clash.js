@@ -98,7 +98,12 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun
 
   const toggle = (p, key) => {
     open = open?.pair === p && open.key === key ? null : { pair: p, key };
+    // The line pressed stays where it is, though a proposal closing above it would move it.
+    const pressed = () => slots.get(key).el.querySelector(`[data-k="${p.id}"]`);
+    const was = pressed().getBoundingClientRect().top;
     paint();
+    scrollBy({ top: pressed().getBoundingClientRect().top - was, behavior: 'instant' });
+    if (open) slots.get(key).el.querySelector('.adv-acts')?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   };
 
   // Both rules change where they are shown; nothing is stored until the page saves them.
@@ -224,6 +229,10 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun
   // What changes is always read in full. A long run of words that stay is cut, and one press shows it.
   const reworded = (p, key) => {
     const runs = diff(textOf(key), newText(p, key));
+    const text = `text-${p.keys.indexOf(key)}`;
+    // With most words changed, old and new mixed could not be read.
+    const stay = runs.filter((r) => !r.tag).reduce((n, r) => n + words(r.text).length, 0);
+    if (stay * 2 < words(textOf(key)).length) return h('div', { tabindex: '-1', 'data-k': text }, h('del', null, textOf(key)), h('br'), h('ins', null, newText(p, key)));
     const last = runs.at(-1);
     const count = words(last.text).length;
     const cut = !last.tag && count > LONG && !p.whole?.has(key);
@@ -271,10 +280,10 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun
     const wins = `${Noun} ${number(inOrder(p)[0])} wins`;
     const id = `clash-${part}-${p.id}-${p.keys.indexOf(key)}`;
     const quiet = p.kept && !mine;
-    let more = p.same ? `One ${noun} would do` : `${wins}, unless you change them`;
+    let more = p.same ? `One ${noun} would do` : `${wins}, unless changed`;
     if (p.working) more = working;
     else if (p.failed) more = 'No suggestion yet';
-    return [h('button', { type: 'button', class: ['adv-line', !quiet && 'warn'], 'data-k': p.id, 'aria-expanded': String(mine), 'aria-controls': id, onclick: () => toggle(p, key) },
+    return [h('button', { type: 'button', class: ['adv-line', !quiet && 'warn clash-line'], 'data-k': p.id, 'aria-expanded': String(mine), 'aria-controls': id, onclick: () => toggle(p, key) },
       quiet ? [icon('info', 's'), h('span', null, `You kept this and ${noun} ${n} as they are.${p.same ? '' : ` ${wins}.`}`)]
         : [icon('sparkle', 's'), h('b', null, p.same ? `Says the same as ${noun} ${n}` : `Clashes with ${noun} ${n}`), !mine && h('span', { class: 'cut' }, more)],
       icon(mine ? 'chevron-up' : 'chevron-down', 's')),

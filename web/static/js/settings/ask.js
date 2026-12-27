@@ -558,7 +558,8 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
 
     const take = waitedFor();
     requested = field.value.trim();
-    card.addEventListener('input', () => { touchedCard = true; });
+    // Which documents is a choice, not a change to what was suggested.
+    card.addEventListener('input', (e) => { if (e.target.type !== 'radio') touchedCard = true; });
     show('card', ...(cannot ? [cantLine(cannot)] : []), card);
     tellFull();
     relabel();

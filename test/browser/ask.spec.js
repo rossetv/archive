@@ -588,3 +588,12 @@ test('an attribute the box turned on is offered on a document without a reload',
   await panel.getByRole('button', { name: 'Add attribute' }).click();
   await expect(page.getByRole('menuitem', { name: 'Due' })).toBeVisible();
 });
+
+test('choosing which documents is no edit, so the card still goes as the box is typed in', async ({ page }) => {
+  await home(page);
+  await request(page, COUNTRY);
+  await filed(page).check();
+  await card(page).getByRole('radio', { name: 'New ones from now on' }).check();
+  await box(page).pressSequentially('!');
+  await expect(card(page)).toHaveCount(0);
+});

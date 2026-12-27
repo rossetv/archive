@@ -358,6 +358,7 @@ func outOfCredit(code int, body []byte) bool {
 	var r providerError
 	_ = json.Unmarshal(body, &r)
 	return code == 402 || r.Error.Type == "billing_error" || r.Error.Type == "insufficient_quota" ||
+		r.Error.Code == "billing_hard_limit_reached" ||
 		code == 400 && strings.Contains(r.Error.Message, "credit balance is too low")
 }
 

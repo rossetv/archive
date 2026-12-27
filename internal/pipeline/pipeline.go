@@ -434,7 +434,7 @@ func (p *Pipeline) load(ctx context.Context, id int64) (d document, ok bool, err
 
 // Resume sends documents left processing with no job to needs-a-look so they
 // can be rerun, and queues embedding for documents that have none under the
-// current model. Call it once when the app starts.
+// current model, or only vectors of an older kind. Call it once when the app starts.
 func (p *Pipeline) Resume(ctx context.Context) error {
 	if err := p.rescueStranded(ctx); err != nil {
 		return err

@@ -27,6 +27,7 @@ import (
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/pdf"
 	"github.com/rossetv/archive/internal/reprocess"
+	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
 	"github.com/rossetv/archive/internal/store"
@@ -778,8 +779,8 @@ func (p *Pipeline) rerunPlan(ctx context.Context, tx *sql.Tx, id int64, what str
 		}
 		if model := embedModel(cfg); model != "" {
 			var embedded bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM embeddings WHERE document_id = ? AND model = ?)`,
-				id, model).Scan(&embedded); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM embeddings WHERE document_id = ? AND model = ? AND prep = ?)`,
+				id, model, search.Prep).Scan(&embedded); err != nil {
 				return "", "", "", nil, err
 			}
 			if !embedded {

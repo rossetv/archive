@@ -107,7 +107,7 @@ func TestDeletingDocumentCascades(t *testing.T) {
 	exec(t, d, `INSERT INTO tags (id, name) VALUES (1, 'tax')`)
 	exec(t, d, `INSERT INTO document_tags VALUES (?, 1)`, id)
 	exec(t, d, `INSERT INTO pages VALUES (?, 1, 't', 'layer')`, id)
-	exec(t, d, `INSERT INTO embeddings VALUES (?, 0, 1, 'm', 1.0, x'00')`, id)
+	exec(t, d, `INSERT INTO embeddings (document_id, chunk, page, model, scale, vec) VALUES (?, 0, 1, 'm', 1.0, x'00')`, id)
 	exec(t, d, `INSERT INTO history (document_id, at, field) VALUES (?, 1, 'title')`, id)
 	exec(t, d, `INSERT INTO jobs (document_id, kind, created_at, updated_at) VALUES (?, 'extract', 1, 1)`, id)
 	exec(t, d, `INSERT INTO fts (rowid, title) VALUES (?, 'a'), (?, 'b'), (?, 'other doc')`, id*100000, id*100000+99999, 2*100000)

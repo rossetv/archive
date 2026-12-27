@@ -1,0 +1,103 @@
+package search_test
+
+import (
+	"fmt"
+	"iter"
+	"slices"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/rossetv/archive/internal/search"
+)
+
+func pagesOf(texts ...string) iter.Seq2[search.PageText, error] {
+	return func(yield func(search.PageText, error) bool) {
+		for i, s := range texts {
+			if !yield(search.PageText{Page: i + 1, Text: s}, nil) {
+				return
+			}
+		}
+	}
+}
+
+func texts(t *testing.T, pages ...string) []string {
+	t.Helper()
+	got, err := search.Passages(pagesOf(pages...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, p := range got {
+		out = append(out, p.Text)
+	}
+	return out
+}
+
+func TestPassagesAreSentencesPutBackTogether(t *testing.T) {
+	got := texts(t, "Home emergency cover includes the boiler,\nplumbing and drains, up to\n1,000 pounds per claim.\n"+
+		"Claims are paid quickly. Tell us within a week:\nby post or online\nWarranty\n\nholder is Alex")
+	want := []string{
+		"Home emergency cover includes the boiler, plumbing and drains, up to 1,000 pounds per claim.",
+		"Claims are paid quickly.",
+		"Tell us within a week:",
+		"by post or online",
+		"holder is Alex",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestPassagesLeaveOutWhatIsNotWorthQuoting(t *testing.T) {
+	for _, line := range []string{
+		"Warranty",
+		"21 July 2026",
+		"12 Mar Globex Water direct debit 48.20 1,203.50",
+		"Reference REF-0171 Page 1 of 4",
+		"Account number: 12345678",
+		"Invoice number: IN-20927",
+		"Customer number 5531",
+		"Dear Householder,",
+		"1 Example Street",
+		"About: 1 Example Street",
+		"Lines are open Monday to Friday, eight until six.",
+		"Keep this document for your records.",
+		"You can manage your account online at any time.",
+		"Calls may be recorded for training.",
+		"We will never ask for your password by telephone.",
+		"If you are finding it hard to pay, please talk to us.",
+		"If anything here looks wrong, write to us within thirty days.",
+	} {
+		if got := texts(t, line); got != nil {
+			t.Errorf("kept %q", got)
+		}
+	}
+	for _, line := range []string{
+		"Basic pay 2,750.00",
+		"Amount due: £371.50",
+		"Капли глазные 10 мл, 1 шт.",
+		"Your heating will be serviced in May.",
+	} {
+		if got := texts(t, line); !slices.Equal(got, []string{line}) {
+			t.Errorf("%q gives %q", line, got)
+		}
+	}
+}
+
+func TestPassagesAreNotRepeatedNorTooLongNorTooMany(t *testing.T) {
+	if got := texts(t, "Total for March is 12 pounds.", "Total for March is 14 pounds."); len(got) != 1 {
+		t.Errorf("the same line twice: %q", got)
+	}
+	long := texts(t, strings.Repeat("cover ", 40))
+	if len(long) != 1 || utf8.RuneCountInString(long[0]) > 160 || !strings.HasSuffix(long[0], "cover…") {
+		t.Errorf("long line gives %q", long)
+	}
+	var many strings.Builder
+	for i := range 400 {
+		fmt.Fprintf(&many, "Item %c%c is kept.\n", 'a'+i/26, 'a'+i%26)
+	}
+	if got := texts(t, many.String()); len(got) != 300 {
+		t.Errorf("%d passages of 400 lines", len(got))
+	}
+}

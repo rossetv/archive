@@ -5,6 +5,18 @@ package limits
 import "time"
 
 const (
+	// How close a document has to be to a search, as a cosine, to count as
+	// close in meaning, by the model that made the vectors. Measured on short
+	// made-up papers; longer papers score lower, so these may have to come down.
+	MeaningFloorSmall = 0.30 // text-embedding-3-small
+	MeaningFloorLarge = 0.30 // text-embedding-3-large
+	// MeaningQuoteFloor is how close a sentence has to be, by itself, to be
+	// quoted.
+	MeaningQuoteFloor = 0.35
+	// PassageLetters caps a quoted sentence, and MaxPassages the sentences kept
+	// of one document.
+	PassageLetters = 160
+	MaxPassages    = 300
 	// MaxUploadBytes caps one uploaded file; it bounds disk use and the memory
 	// a request can pin.
 	MaxUploadBytes = 100 << 20

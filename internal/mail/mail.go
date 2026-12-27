@@ -819,7 +819,7 @@ func (s *Service) giveUp(ctx context.Context, in *inbox, uid msgUID, h message.H
 		}
 		return s.handle(ctx, in, uid)
 	}
-	outcome, err := s.hold(ctx, raw, fromAddress(e.Header), e, holdReason(cfg, e.Header, reasonFailed), in, uid)
+	outcome, err := s.hold(ctx, raw, fromAddress(e.Header), e, holdReason(cfg, e, reasonFailed), in, uid)
 	if err != nil {
 		return err
 	}
@@ -1014,7 +1014,7 @@ func (s *Service) decide(ctx context.Context, in *inbox, size int64, uid msgUID)
 	if err != nil {
 		return "", nil, err
 	}
-	reason := holdReason(cfg, e.Header, reasonUnknown)
+	reason := holdReason(cfg, e, reasonUnknown)
 	if known && reason != reasonAuth {
 		p, err := s.principal(ctx, owner)
 		switch {
@@ -1111,14 +1111,14 @@ func (s *Service) principal(ctx context.Context, userID int64) (authz.Principal,
 // message in the skipped list, and its ingest key when it has no Message-ID.
 // held is set when the message is a held one. cfg's kind is the one the message
 // came through. It returns the number of documents and what became of each file.
-func (s *Service) file(ctx context.Context, p authz.Principal, e *message.Entity, cfg settings.Mail, ref string, held *heldFiling) (int, []letter.File, error) {
+func (s *Service) file(ctx context.Context, p authz.Principal, e *entity, cfg settings.Mail, ref string, held *heldFiling) (int, []letter.File, error) {
 	base := messageID(e.Header)
 	if base == "" {
 		base = ref
 	}
 	detail := fromAddress(e.Header) + "\n" + subjectOf(e.Header)
 	to := deliveredTo(e.Header, cfg)
-	proven := senderProven(cfg, e.Header)
+	proven := senderProven(cfg, e)
 	n, unread := 0, 0
 	listed := []letter.File{}
 	made := map[int64]bool{}

@@ -40,7 +40,7 @@ Archive deletes a message from the bucket once it has held it, or dealt with a l
 A message is held, and nothing is filed, when:
 
 - its sender is not under **Who may send in**, or that sender's Archive user is disabled or may not add documents;
-- your mail provider, or Amazon, does not confirm who sent it (SPF, DKIM or DMARC). **Turn away forged senders**, under **Trust**, switches this check off; do that only if your provider adds no such results. It is one setting for both kinds of inbox, so keep it on with Amazon SES and look at it when you change the kind;
+- your mail provider, or Amazon, does not confirm who sent it (SPF, DKIM or DMARC), or the lines of its header end in different ways, so that this cannot be relied on. **Turn away forged senders**, under **Trust**, switches this check off; do that only if your provider adds no such results. It is one setting for both kinds of inbox, so keep it on with Amazon SES and look at it when you change the kind;
 - it has still failed to file after a day.
 
 Held mail waits under **Activity** for up to 30 days, where an admin files it once, allows the sender or discards it.

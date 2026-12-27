@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/rossetv/archive/internal/settings"
 )
 
 func TestOnlyAProvenSingleFromIsKeptForRules(t *testing.T) {
@@ -22,7 +24,7 @@ func TestOnlyAProvenSingleFromIsKeptForRules(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := provenSender(e.Header, "example.com"); got != c.want {
+		if got := senderProven(settings.Mail{TrustedAuthservID: "example.com"}, e); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}

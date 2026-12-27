@@ -43,7 +43,7 @@ func (s *Service) HeldText(ctx context.Context, id int64) (text string, cut bool
 	}
 	defer done()
 	words := &wordReader{plainRoom: maxTextSource, markupRoom: maxTextSource}
-	text, _, cut = words.of(e, 0, 0)
+	text, _, cut = words.of(e.Entity, 0, 0)
 	if read.err != nil {
 		return "", false, read.err
 	}

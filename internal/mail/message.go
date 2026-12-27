@@ -23,12 +23,66 @@ import (
 // addressKeys are the headers a delivery address can appear in.
 var addressKeys = []string{"To", "Cc", "Delivered-To", "X-Original-To"}
 
-func readEntity(raw []byte) (*message.Entity, error) {
-	e, err := message.Read(bytes.NewReader(raw))
+// entity is a message as it was read, with what its parsed header no longer shows.
+type entity struct {
+	*message.Entity
+	lines *headerLines
+}
+
+func readEntity(raw []byte) (*entity, error) { return readFrom(bytes.NewReader(raw)) }
+
+func readFrom(r io.Reader) (*entity, error) {
+	lines := &headerLines{r: r}
+	e, err := readMessage(lines)
+	if err != nil {
+		return nil, err
+	}
+	return &entity{e, lines}, nil
+}
+
+// readMessage reads a message as far as its body.
+func readMessage(r io.Reader) (*message.Entity, error) {
+	e, err := message.Read(r)
 	if err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err) {
 		return nil, err
 	}
 	return e, nil
+}
+
+// headerLines passes a message through and notes how the lines of its header end,
+// up to the first empty one.
+type headerLines struct {
+	r io.Reader
+	// crlf, lf and cr: a line ends in CRLF, or in LF alone, or holds a CR of its own.
+	crlf, lf, cr bool
+	line         int // bytes in this line so far, its CR included
+	last         byte
+	body         bool // the header is over
+}
+
+func (l *headerLines) Read(p []byte) (int, error) {
+	n, err := l.r.Read(p)
+	for i := 0; i < n && !l.body; i++ {
+		b := p[i]
+		afterCR := l.last == '\r'
+		l.last = b
+		if b != '\n' {
+			l.cr = l.cr || afterCR
+			l.line++
+			continue
+		}
+		l.crlf, l.lf = l.crlf || afterCR, l.lf || !afterCR
+		l.body = l.line == 0 || l.line == 1 && afterCR
+		l.line = 0
+	}
+	return n, err
+}
+
+// readOneWay reports whether every mail program finds the same lines in the
+// header, without which no sender check counts. A mailbox may hand over mail with
+// LF throughout; what Amazon saves has CRLF.
+func (e *entity) readOneWay(cfg settings.Mail) bool {
+	return !e.lines.cr && (!e.lines.lf || !e.lines.crlf && !cfg.IsSES())
 }
 
 var addressParser = netmail.AddressParser{WordDecoder: &mime.WordDecoder{CharsetReader: charset.Reader}}
@@ -292,9 +346,9 @@ type walked struct {
 // text, and not a logo or signature (an inline image under the size
 // threshold). A forwarded message is opened and its parts are walked too.
 // Damage to the message is reported in the result, never as an error.
-func eachAttachment(e *message.Entity, fn func(a attachment, r io.Reader) error) (walked, error) {
+func eachAttachment(e *entity, fn func(a attachment, r io.Reader) error) (walked, error) {
 	var w walked
-	err := w.walk(e, 0, 0, fn)
+	err := w.walk(e.Entity, 0, 0, fn)
 	return w, err
 }
 
@@ -409,30 +463,21 @@ type errReader struct{ err error }
 func (r errReader) Read([]byte) (int, error) { return 0, r.err }
 
 // vouched is the sender check of the kind of inbox a message came through.
-func vouched(cfg settings.Mail, h message.Header, from string) bool {
-	if cfg.IsSES() {
-		return sesVouches(h, from)
+func vouched(cfg settings.Mail, e *entity, from string) bool {
+	if !e.readOneWay(cfg) {
+		return false
 	}
-	return authenticated(h, trustedAuthserv(cfg), from)
+	if cfg.IsSES() {
+		return sesVouches(e.Header, from)
+	}
+	return authenticated(e.Header, trustedAuthserv(cfg), from)
 }
 
 // senderProven is the From address collection rules may act on: the header
 // names one mailbox and the receiving server vouches for its domain.
-func senderProven(cfg settings.Mail, h message.Header) string {
-	if cfg.IsSES() {
-		from := fromAddress(h)
-		if len(addresses(h, "From")) != 1 || !sesVouches(h, from) {
-			return ""
-		}
-		return from
-	}
-	return provenSender(h, trustedAuthserv(cfg))
-}
-
-// provenSender is senderProven for a mailbox.
-func provenSender(h message.Header, trusted string) string {
-	from := fromAddress(h)
-	if len(addresses(h, "From")) != 1 || !authenticated(h, trusted, from) {
+func senderProven(cfg settings.Mail, e *entity) string {
+	from := fromAddress(e.Header)
+	if len(addresses(e.Header, "From")) != 1 || !vouched(cfg, e, from) {
 		return ""
 	}
 	return from

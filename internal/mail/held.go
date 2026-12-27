@@ -15,8 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/emersion/go-message"
-
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/limits"
@@ -179,7 +177,7 @@ const leftUnfiled = "skipped: left unfiled"
 // An allowed sender's mail that fails the sender check, or cannot be filed, is
 // held up to the size filing takes. All of held mail stays within HeldMailMaxCount messages of
 // HeldMailMaxBytes.
-func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.Entity, reason string, in *inbox, uid msgUID) (string, error) {
+func (s *Service) hold(ctx context.Context, raw []byte, from string, e *entity, reason string, in *inbox, uid msgUID) (string, error) {
 	cfg, box, uv := in.cfg, in.box, in.uv
 	// The sender is looked up only for mail that may be left out, so that holding
 	// the rest does not hang on it.
@@ -520,8 +518,8 @@ func mayAllow(reason, from string) bool {
 
 // holdReason is why a message is held: a failed sender check comes before
 // whatever else holds it.
-func holdReason(cfg settings.Mail, h message.Header, otherwise string) string {
-	if cfg.RequireAuthenticated && !vouched(cfg, h, fromAddress(h)) {
+func holdReason(cfg settings.Mail, e *entity, otherwise string) string {
+	if cfg.RequireAuthenticated && !vouched(cfg, e, fromAddress(e.Header)) {
 		return reasonAuth
 	}
 	return otherwise
@@ -545,7 +543,7 @@ func (s *Service) checkStored(cfg settings.Mail, sha string) (passed, read bool)
 		return false, false
 	}
 	defer done()
-	return holdReason(cfg, e.Header, "") == "", true
+	return holdReason(cfg, e, "") == "", true
 }
 
 // HeldFiles lists the attachments of a held message.
@@ -778,14 +776,14 @@ func (s *Service) fileAllowed(ctx context.Context, p authz.Principal, cfg settin
 	cfg = asHeld(cfg, kind)
 	n := 0
 	if err == nil {
-		var e *message.Entity
+		var e *entity
 		var done func()
 		if e, held.read, done, err = s.openHeld(sha); err == nil {
 			defer done()
 			if !strings.EqualFold(fromAddress(e.Header), from) {
 				return
 			}
-			if holdReason(cfg, e.Header, reason) == reasonAuth {
+			if holdReason(cfg, e, reason) == reasonAuth {
 				a.Unverified++
 				return
 			}
@@ -820,7 +818,7 @@ var ErrUnreadable = errors.New("mail: stored message cannot be read")
 // openHeld reads a stored message part by part from its file, so that a large
 // one is never whole in memory. done closes it. read.err is set once the file
 // cannot be read, whatever the parts then look like.
-func (s *Service) openHeld(sha string) (e *message.Entity, read *trackReader, done func(), err error) {
+func (s *Service) openHeld(sha string) (e *entity, read *trackReader, done func(), err error) {
 	f, err := s.Files.Open(sha)
 	if err != nil {
 		return nil, nil, nil, err
@@ -829,8 +827,8 @@ func (s *Service) openHeld(sha string) (e *message.Entity, read *trackReader, do
 	if s.stored != nil {
 		read.r = s.stored(f)
 	}
-	e, err = message.Read(read)
-	if read.err != nil || e == nil || (err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err)) {
+	e, err = readFrom(read)
+	if read.err != nil || err != nil {
 		_ = f.Close()
 		if read.err != nil {
 			return nil, nil, nil, read.err

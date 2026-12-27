@@ -445,7 +445,7 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
     return run.key ? { key: run.key, way: run.way === 'redo' ? 'redo' : 'fill' } : { rules: run.rules };
   };
 
-  const row = (run) => {
+  const row = (run, newest) => {
     const w = words(run, { undone: undone.get(run.id) });
     const button = (k, label, fn, cls = 'btn small') => h('button', { type: 'button', class: cls, 'data-k': `${run.id}-${k}`, onclick: (e) => busy(e.currentTarget, fn) }, label);
     const running = run.state === 'running' && !run.undone;
@@ -456,9 +456,10 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
       if (run.changed > 0 && !run.undone) acts.push(button('see', 'See what changed', () => changes(ctx, run.id)));
       if (!run.undone && run.can.includes('carry_on')) acts.push(button('on', press('Carry on', run), () => act(run, 'carry-on', { rest: run.rest })));
       if (!run.undone && run.can.includes('retry')) acts.push(button('again', press('Try those again', run), () => act(run, 'retry', { rest: run.rest })));
-      const subject = w.check && !run.undone && subjectOf(run);
+      // On the attribute's page only the newest run speaks for how things stand now.
+      const subject = w.check && !run.undone && (!key || newest) && subjectOf(run);
       if (subject) acts.push(button('check', ctx.me().all_collections ? `Check the ${count(run.documents)} filed ones too` : 'Check filed ones too', () => { ask(ctx, subject, { name: run.name }); }));
-      acts.push(h('button', { type: 'button', class: 'icon-btn small', 'data-k': `${run.id}-close`, 'aria-label': `Close: ${w.title}`, onclick: () => { hide(ctx.me().user.id, run.id); draw(); } }, icon('close', 's')));
+      acts.push(h('button', { type: 'button', class: 'icon-btn small', 'data-k': `${run.id}-close`, 'aria-label': `Close: ${w.title}`, onclick: () => { hide(ctx.me().user.id, run.id); draw(); onChange?.(runs); } }, icon('close', 's')));
     }
     const bar = !run.undone && run.state !== 'ended';
     // More than the two buttons and the close that fit beside the words.
@@ -481,7 +482,7 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
     if (next === drawn) return;
     drawn = next;
     const at = el.contains(document.activeElement) ? document.activeElement.dataset.k : null;
-    const rows = shown.map((r) => [r, row(r)]);
+    const rows = shown.map((r, i) => [r, row(r, i === 0)]);
     el.hidden = !rows.length;
     el.replaceChildren(...rows.map(([, x]) => x.el));
     // A change of state is told; the counts moving under it are not.

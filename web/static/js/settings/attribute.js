@@ -60,6 +60,8 @@ export async function attribute(c, ctx, key) {
     // A save that lands after the page was left is not news at the next visit.
     if (c.isConnected) noteSaved(attributeRule(after), [was], [after.rule]);
     if (!c.isConnected || !after.on || a.by_archive || after.rule === was) return undefined;
+    // A run over this attribute stops with the save, and its row makes the offer.
+    if (running) { dismiss(key); return undefined; }
     offer(ctx, { subject: { key, way: 'redo' }, documents: all.filed, name: a.name });
     return 'told';
   }, () => { now = read(); editing = false; paintRule(); }, state, () => { keepPlace(); reload(ctx); });
@@ -88,6 +90,7 @@ export async function attribute(c, ctx, key) {
       return;
     }
     a.on = on;
+    if (on) a.rule_edited = false;
     paintHead();
     paintCheck();
     dismiss(key);
@@ -161,10 +164,15 @@ export async function attribute(c, ctx, key) {
 
   let running = false;
   let ran = null;
-  // Where the offer was passed over, it is had from the Rule's heading.
-  const check = h('button', { type: 'button', class: 'btn small', onclick: () => ask(ctx, { key, way: 'redo' }, { name: a.name }) },
-    !full ? 'Check filed ones too' : `Check the ${count(all.filed)} filed ${all.filed === 1 ? 'one' : 'ones'} too`);
-  const paintCheck = () => { check.hidden = !a.on || running || (full && !all.filed) || now.rule.trim() !== a.rule; };
+  // Where the offer was passed over, it is had from the Rule's heading. Until the rule is edited nothing
+  // filed holds an older one's answers, so what is offered is to fill the documents that have none.
+  const check = h('button', { type: 'button', class: 'btn small', onclick: () => (a.rule_edited ? ask(ctx, { key, way: 'redo' }, { name: a.name }) : fill()) });
+  const paintCheck = () => {
+    check.textContent = !a.rule_edited ? 'Fill in older documents'
+      : !full ? 'Check filed ones too' : `Check the ${count(all.filed)} filed ${all.filed === 1 ? 'one' : 'ones'} too`;
+    // A stopped run's row may offer the same, and one such button is enough.
+    check.hidden = !a.on || running || (full && !all.filed) || now.rule.trim() !== a.rule || Boolean(jobs.querySelector('[data-k$="-check"]'));
+  };
   const jobs = strips(ctx, {
     key,
     onChange: async (runs) => {

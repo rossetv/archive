@@ -87,6 +87,9 @@ type Attribute struct {
 	Documents int
 	Advice    *rulecheck.Advice
 	Values    []Value
+	// RuleEdited: the rule was changed since the attribute was added or last
+	// turned on, so filed documents may hold what an older rule said.
+	RuleEdited bool
 }
 
 // Value is one name of an attribute's list.
@@ -213,6 +216,13 @@ func (s *Service) shown(ctx context.Context, p authz.Principal, a attributes.Att
 	}
 	if a.ByArchive() {
 		out.Values, err = originValues(ctx, s.DB.R, a.ID)
+		return out, err
+	}
+	// A change older than the history kept is forgotten, and with it that the rule was edited.
+	if err := s.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM attribute_changes c
+		WHERE c.attribute_id = ?1 AND c.action = 'edit' AND c.undone_at IS NULL AND json_extract(c.new, '$.rule') IS NOT NULL
+		AND c.id > COALESCE((SELECT MAX(f.id) FROM attribute_changes f WHERE f.attribute_id = ?1 AND f.undone_at IS NULL
+			AND (f.action IN ('add', 'put_back') OR f.action = 'edit' AND json_extract(f.new, '$.on'))), 0))`, a.ID).Scan(&out.RuleEdited); err != nil {
 		return out, err
 	}
 	advice, err := rulecheck.ForAttribute(ctx, s.DB, draft(a))

@@ -53,7 +53,7 @@ func apiAttribute(a attributes.Attribute) api.Attribute {
 // settingsAttribute is a as p is shown it in Settings, with no word of which
 // are the collections p cannot see.
 func settingsAttribute(p authz.Principal, a attrchange.Attribute) api.SettingsAttribute {
-	out := api.SettingsAttribute{Attribute: apiAttribute(a.Attribute), Rule: a.Rule, On: a.Enabled, Documents: a.Documents}
+	out := api.SettingsAttribute{Attribute: apiAttribute(a.Attribute), Rule: a.Rule, On: a.Enabled, Documents: a.Documents, RuleEdited: a.RuleEdited}
 	out.Collections = slices.DeleteFunc(out.Collections, func(id int64) bool { return !query.SeesCollection(p, id) })
 	out.OtherCollections = len(a.Collections) - len(out.Collections)
 	if a.Advice != nil {

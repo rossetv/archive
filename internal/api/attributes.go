@@ -108,6 +108,9 @@ type SettingsAttribute struct {
 	On               bool        `json:"on"`
 	Documents        int         `json:"documents"`
 	Advice           *RuleAdvice `json:"advice,omitempty"`
+	// RuleEdited means the rule changed since the attribute was added or last
+	// turned on.
+	RuleEdited bool `json:"rule_edited,omitempty"`
 	// ByArchive means Archive fills it in itself, from the file and without AI.
 	ByArchive bool `json:"by_archive,omitempty"`
 	// Values are Origin's two, digital first.

@@ -706,3 +706,33 @@ func TestLimitedSightIsToldWhyAnothersDeletedAttributeStaysDeleted(t *testing.T)
 		t.Errorf("told %q", got)
 	}
 }
+
+// Filed documents hold an older rule's answers only after the rule was edited, so only then are they checked again.
+func TestARuleCountsAsEditedOnlySinceTheAttributeWasAddedOrTurnedOn(t *testing.T) {
+	w := newWorld(t)
+	edited := func() bool {
+		a, err := w.s.Get(ctx, admin, "due")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.RuleEdited
+	}
+	is := func(want bool, after string) {
+		t.Helper()
+		if got := edited(); got != want {
+			t.Errorf("edited %v after %s", got, after)
+		}
+	}
+	is(false, "nothing")
+	w.patch("due", attrchange.Patch{On: ptr(true)})
+	w.patch("due", attrchange.Patch{Ask: ptr(true)})
+	is(false, "a change of something else")
+	w.patch("due", attrchange.Patch{Rule: ptr("The day it must be paid.")})
+	is(true, "an edit of the rule")
+	w.undo(w.last())
+	is(false, "its undo")
+	w.patch("due", attrchange.Patch{Rule: ptr("The day it must be paid.")})
+	w.patch("due", attrchange.Patch{On: ptr(false)})
+	w.patch("due", attrchange.Patch{On: ptr(true)})
+	is(false, "turning it on again")
+}

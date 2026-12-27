@@ -177,6 +177,36 @@ test('a saved rule offers the filed ones, which say the cost first, and a change
   await expect(page.locator('.toasts .msg').filter({ hasText: 'Nothing you can see was put back. 1 could not be put back in full' })).toBeVisible();
 });
 
+test('until its rule is edited an attribute’s page offers to fill the older documents, and after that to check them', async ({ page }) => {
+  await home(page);
+  const a = await addAttribute(page);
+  await openAttribute(page, a.key, a.name);
+  const fill = page.getByRole('button', { name: 'Fill in older documents' });
+  await fill.click();
+  await expect(page.getByRole('dialog', { name: `Fill in ${a.name} on older documents?` })).toContainText('on your own AI key');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await api(page, 'patch', `/api/attributes/${a.key}`, { rule: 'The number of the invoice.' });
+  await openAttribute(page, a.key, a.name);
+  await expect(page.getByRole('button', { name: /filed ones? too$/ })).toBeVisible();
+  await expect(fill).toHaveCount(0);
+});
+
+test('a rule saved while its run goes leaves one offer to check the filed ones', async ({ page, standin }) => {
+  await home(page);
+  const a = await addAttribute(page);
+  await openAttribute(page, a.key, a.name);
+  await standin.control('/ai', { batch: 'hold' });
+  await page.getByRole('button', { name: 'Fill in older documents' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Fill in · / }).click();
+  await expect(job(page, `Filling in ${a.name}`)).toBeVisible();
+  await page.locator('.rule-say').click();
+  await page.getByRole('textbox', { name: 'Rule' }).fill('The number of the invoice.');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await standin.control('/ai', { batch: 'go' });
+  await expect(job(page, `The rule of ${a.name} was changed`)).toBeVisible({ timeout: LONG });
+  await expect(page.getByRole('button', { name: /filed ones? too$/ })).toHaveCount(1);
+});
+
 async function openAttributeByName(page, name) {
   await home(page);
   await openAttribute(page, (await byName(page, name)).key, name);

@@ -341,6 +341,10 @@ func TestARunSendsAFewFirstWhateverEarlierOnesUsed(t *testing.T) {
 	if got := most(); got != 22 {
 		t.Errorf("with one answer of its own %d", got)
 	}
+	w.exec(`UPDATE reprocess_runs SET billed = 13`)
+	if got := most(); got != 10 {
+		t.Errorf("with most billed and two still out %d", got)
+	}
 	w.exec(`UPDATE reprocess_runs SET billed = 25`)
 	if got := most(); got != 500 {
 		t.Errorf("with its own answers %d", got)

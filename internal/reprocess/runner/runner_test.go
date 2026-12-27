@@ -415,6 +415,16 @@ func TestARunAfterACheaperOneStillTriesAFewAndStops(t *testing.T) {
 	w.clean()
 }
 
+func TestOneOfTheFirstRefusedUnbilledStillLeavesTwoBatches(t *testing.T) {
+	w := newWorld(t, 40)
+	w.p.errs[1] = "invalid_request_error"
+	id := w.begin()
+	w.finish(id)
+	if w.p.made() != 2 {
+		t.Errorf("%d batches: %s", w.p.made(), w.state())
+	}
+}
+
 func TestHalfPriceRefusedEndsTheRunWithoutSingleCalls(t *testing.T) {
 	for why, models := range map[string][]string{"no_half_price": {model}, "model_gone": {"claude-other"}} {
 		t.Run(why, func(t *testing.T) {

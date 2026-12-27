@@ -218,3 +218,19 @@ test('on a phone a reading keeps every filter, and a long name stays clear of it
   });
   expect(clear).toBe(true);
 });
+
+test('a card leaves its amount to the line under it only where that line says it', async ({ page }) => {
+  await page.route('**/api/documents?*', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    const own = { key: 'amount', amount: { figure: '412.00', currency: 'GBP' } };
+    const line = (text) => ({ text, ranges: [], page: 1 });
+    Object.assign(body.documents[0], { status: 'ready', own, match: line('Please pay by 28 December') });
+    Object.assign(body.documents[1], { status: 'ready', own, match: line('Amount due: £412.00') });
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto('/#/library?q=insurance&view=grid');
+  await expect(rows(page).nth(0).locator('.own-line')).toHaveText('£412.00');
+  await expect(rows(page).nth(1).locator('.match')).toBeVisible();
+  await expect(rows(page).nth(1).locator('.own-line')).toHaveCount(0);
+});

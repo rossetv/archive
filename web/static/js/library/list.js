@@ -107,13 +107,15 @@ function fromMatch(m) {
 const SUM = /((?:[£€$¥] ?|\b(?:EUR|GBP|USD|PLN|CHF) )\d(?:[\d.,']*\d)?|\d(?:[\d.,']*\d)? ?(?:€|zł|(?:EUR|GBP|USD|PLN|CHF)\b))/;
 const withSums = (nodes) => nodes.flatMap((n) => (typeof n === 'string' ? n.split(SUM).map((part, i) => (i % 2 ? h('strong', { class: 'sum' }, part) : part)) : [n]));
 
+// An amount's figure as a page writes it, and not as part of a longer one.
+const figureIn = (amount) => new RegExp(`(?<![\\d.,])${amountText(amount).replace(/^\D*/, '').replaceAll('.', '\\.')}(?![\\d]|[.,]\\d)`, 'g');
+
 // The lines shown under a row. Beside an amount there is room for one, and a line that says only that sum again
 // is left out.
 function helpfulLines(m, amount) {
   const lines = [m, m.more].filter(Boolean);
   if (!amount) return lines;
-  const figure = amountText(amount).replace(/^\D*/, '').replaceAll('.', '\\.');
-  const says = new RegExp(`(?<![\\d.,])${figure}(?![\\d]|[.,]\\d)`, 'g');
+  const says = figureIn(amount);
   // A day to pay by beside the sum is still worth reading.
   const kept = lines.filter((l) => l.ranges?.length || l.text.search(says) < 0 || /\d/.test(l.text.replace(says, '')));
   return [kept.find((l) => l.ranges?.length) || kept[0]].filter(Boolean);
@@ -143,8 +145,10 @@ export function entry(d, tile = false, inMonth = false, near = false) {
   // A row of the list, which has its side for the amount and the date.
   const listed = !tile && !carded && !busy;
   // The one attribute marked to show here. An account shows its ID alone: the sender is beside it. A row's amount
-  // is at its side already, and a tile has none of its own while searching.
-  const shownOwn = d.own && !((listed || (tile && S.q)) && d.own.key === 'amount');
+  // is at its side already, and a tile leaves it to a line under it that says it.
+  const below = !tile || !m ? [] : [m, !m.quote && m.more].filter(Boolean);
+  const saidBelow = d.own?.amount && below.some((l) => fromMatch(l).text.search(figureIn(d.own.amount)) >= 0);
+  const shownOwn = d.own && !((listed || saidBelow) && d.own.key === 'amount');
   const ownValue = !busy && shownOwn ? (d.own.account ? d.own.account.id : valueText(d.own)) : '';
   // A date alone does not say which one it is.
   const ownName = ownValue && d.own.date ? attr(d.own.key)?.name : '';

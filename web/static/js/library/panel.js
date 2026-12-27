@@ -115,6 +115,14 @@ async function ask(params, signal) {
   return { readings: [], documents: [], mended: [], whole: true };
 }
 
+// The filters a corrected word may have become, as [key, value]: those named by it, or any where none is. The
+// correction is said only while the word or one of them is part of the search.
+function became(word, filters) {
+  const to = word.toLowerCase();
+  const named = filters.filter((f) => f.name.toLowerCase().split(/\s+/).some((w) => w.length > 2 && (w.startsWith(to) || to.startsWith(w))));
+  return (named.length ? named : filters).map((f) => [f.key, f.value]);
+}
+
 // The list, its filters and the chips show this reading; with none, what was typed. unheard: it stands in for a
 // reading by meaning that got no answer.
 function apply(choice, unheard = false) {
@@ -136,7 +144,7 @@ function apply(choice, unheard = false) {
   ];
   S.q = choice ? choice.words : q;
   const mended = choice && choice.kind !== 'meaning' ? data.mended : null;
-  S.note = mended?.length ? { mended } : choice?.kind === 'words' && !data.whole ? { only: S.q } : null;
+  S.note = mended?.length ? { mended: mended.map((m) => ({ ...m, as: became(m.to, filters) })) } : choice?.kind === 'words' && !data.whole ? { only: S.q } : null;
   if (!S.q) leaveBest();
   drawBar();
   if (filterParams().toString() === before) {

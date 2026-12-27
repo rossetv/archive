@@ -583,6 +583,51 @@ test('with filters on, no page and no answer, the empty list still says meaning 
   await expect(page.locator('.empty')).toContainText('isn’t answering just now');
 });
 
+test('what was put right is no longer said once its filter has been taken off', async ({ page }) => {
+  const box = await open(page);
+  await box.fill('alex insurence');
+  await expect(page.getByRole('button', { name: 'Remove Insurance' })).toBeVisible();
+  await expect(page.locator('.search-note')).toContainText('insurance');
+  await box.press('Enter');
+  // The other filter of the same words stays.
+  await page.getByRole('button', { name: 'Remove Insurance' }).click();
+  await expect(page.getByRole('button', { name: 'Remove Alex' })).toBeVisible();
+  await expect(page.locator('.search-note')).toHaveCount(0);
+});
+
+// To Activity and back to the bare Library, as its links do.
+const elsewhereAndBack = async (page) => {
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await gone(page);
+  await page.evaluate(() => { location.hash = '#/library'; });
+};
+
+test('a correction is still said after a reload and on the way back, while its filter stands', async ({ page }) => {
+  const box = await open(page);
+  await box.fill('the insurence');
+  await expect(page.getByRole('button', { name: 'Remove Insurance' })).toBeVisible();
+  await box.press('Enter');
+  const note = page.locator('.search-note');
+  await page.reload();
+  await expect(note).toContainText('insurance');
+  await elsewhereAndBack(page);
+  await expect(note).toContainText('insurance');
+});
+
+test('a correction does not come back over what was picked by hand', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has no filter rail');
+  const box = await open(page);
+  await box.fill('the insurence');
+  await expect(page.locator('.search-note')).toContainText('insurance');
+  await box.press('Enter');
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  await elsewhereAndBack(page);
+  await page.getByRole('complementary', { name: 'Filters' }).getByRole('button', { name: /^Sam\s*\d+$/ }).click();
+  await expect(page.getByRole('button', { name: 'Remove Sam' })).toBeVisible();
+  await expect(rows(page).first()).toBeVisible();
+  await expect(page.locator('.search-note')).toHaveCount(0);
+});
+
 test('an answer asked for earlier that comes after a later one is dropped', async ({ page }) => {
   const box = await open(page);
   await box.fill(HEATING);

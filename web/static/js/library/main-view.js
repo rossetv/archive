@@ -147,13 +147,16 @@ const joined = (parts, word) => parts.flatMap((part, i) => (i ? [i === parts.len
 function searchNote() {
   const n = S.note;
   const near = S.near && alone();
-  // Words that became filters have left the search: what was changed of them is still said while filters stand.
-  if (!(S.q || filterCount()) || !(n || near)) return null;
+  const words = S.q.toLowerCase();
+  const stands = ([k, v]) => S.made.some(([key, value]) => key === k && value === v);
+  const mended = n?.mended?.filter((m) => words.includes(m.to.toLowerCase()) || m.as.some(stands)) || [];
+  const only = S.q && n?.only;
+  if (!(only || mended.length || near)) return null;
   let said;
-  if (n?.only) said = ['No page has all of these words. Showing ', h('strong', null, `“${n.only}”`), '.'];
-  else if (n) {
-    const from = n.mended.map((m) => `“${m.from}”`);
-    said = ['No page says ', ...joined(from, 'or'), '. Showing ', ...joined(n.mended.map((m) => h('strong', null, `“${m.to}”`)), 'and'), '.'];
+  if (only) said = ['No page has all of these words. Showing ', h('strong', null, `“${only}”`), '.'];
+  else if (mended.length) {
+    const from = mended.map((m) => `“${m.from}”`);
+    said = ['No page says ', ...joined(from, 'or'), '. Showing ', ...joined(mended.map((m) => h('strong', null, `“${m.to}”`)), 'and'), '.'];
   }
   else if (near.waiting) said = 'No page has all of these words. Looking for what comes close in meaning…';
   else {

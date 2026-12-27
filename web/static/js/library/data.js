@@ -59,7 +59,9 @@ function readAddress(text) {
   S.near = Boolean(S.q) && p.get('close') === '1';
   // Words that came with a link have never been read for what to ask by meaning; '' would say there is nothing.
   const asked = history.state?.asked;
-  if (S.q) S.ask = asked?.q === S.q && asked.person === M.ctx.me()?.user.id ? asked.ask : null;
+  const ours = asked?.q === S.q && asked.person === M.ctx.me()?.user.id;
+  if (ours) S.note = asked.note;
+  if (S.q) S.ask = ours ? asked.ask : null;
   if (same) Object.assign(S, { left, ask, note, unheard });
 }
 
@@ -88,9 +90,9 @@ export function writeAddress() {
   if (T.unwritten) return;
   const q = addressQuery();
   const hash = q ? '#/library?' + q : '#/library';
-  // The text to ask by meaning stays with the history entry: worked out again from the words left in the box it could
-  // differ, and be sent a second time.
-  const asked = S.q && S.ask !== null ? { person: M.ctx.me()?.user.id, q: S.q, ask: S.ask } : null;
+  // The text to ask by meaning and what was said of the words stay with the history entry: the address holds only the
+  // words left in the box, and the text worked out from those again could differ and be sent a second time.
+  const asked = (S.q && S.ask !== null) || S.note ? { person: M.ctx.me()?.user.id, q: S.q, ask: S.ask, note: S.note } : null;
   if (location.hash !== hash || JSON.stringify(history.state?.asked ?? null) !== JSON.stringify(asked)) replace(hash, { asked });
 }
 

@@ -58,6 +58,7 @@ type provider struct {
 	lose    bool // the next create is made and its reply lost
 	tooMany int  // how many creates to refuse with 429
 	most    int  // the most items a create takes, 0 for any
+	room    int  // the most documents it takes on at once, 0 for any
 	refuse  string
 	failDel int
 	models  []string
@@ -189,8 +190,14 @@ func (s *provider) create(w http.ResponseWriter, body []byte) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	waiting := len(in.Requests)
+	for _, b := range s.batches {
+		if !b.ended {
+			waiting += len(b.docs)
+		}
+	}
 	switch {
-	case s.tooMany > 0 || s.most > 0 && len(in.Requests) > s.most:
+	case s.tooMany > 0 || s.most > 0 && len(in.Requests) > s.most || s.room > 0 && waiting > s.room:
 		s.tooMany--
 		refusal(w, 429, "rate_limit_error", "too much waiting")
 		return

@@ -402,17 +402,20 @@ func (r *Runner) out(ctx context.Context, run reprocess.Run) (n int) {
 	return n
 }
 
-// tooMany makes the next batches of the model smaller, and holds them back
-// until one before them ends.
+// tooMany holds the model's next batch back until one before it ends. With none
+// out, the batch alone is too much, and the next ones are made smaller.
 func (r *Runner) tooMany(p *pass, run reprocess.Run, documents, out int) {
 	l := r.caps[key(run)]
 	if l == nil {
 		l = &limit{}
 		r.caps[key(run)] = l
 	}
+	if out > 0 {
+		l.ended = true
+		return
+	}
 	if run.Provider != ai.Anthropic || l.refused {
-		l.most = max(1, documents/2)
-		l.ended = out > 0
+		l.most, l.ended = max(1, documents/2), false
 	}
 	l.refused = true
 	if !l.ended {

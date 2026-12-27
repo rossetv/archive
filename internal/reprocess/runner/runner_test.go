@@ -496,6 +496,21 @@ func TestARateLimitIsWaitedOutBeforeABatchIsHalved(t *testing.T) {
 	}
 }
 
+func TestABatchRefusedBehindOthersWaitsForThemAndIsNotHalved(t *testing.T) {
+	w := newWorld(t, 4)
+	w.p.room, w.p.hold = 6, true
+	runs := w.start(reprocess.Subject{Rules: []string{british}}, reprocess.Subject{Rules: []string{short}})
+	for range 40 {
+		w.step(context.Background())
+	}
+	w.p.end()
+	w.finish(runs[0].ID)
+	w.finish(runs[1].ID)
+	if w.p.made() != 2 {
+		t.Errorf("%d batches", w.p.made())
+	}
+}
+
 func TestABatchTheProviderForgotIsNeverSentAgain(t *testing.T) {
 	w := newWorld(t, 2)
 	w.p.hold = true

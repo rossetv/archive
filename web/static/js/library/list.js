@@ -143,8 +143,8 @@ export function entry(d, tile = false, inMonth = false, near = false) {
   // A row of the list, which has its side for the amount and the date.
   const listed = !tile && !carded && !busy;
   // The one attribute marked to show here. An account shows its ID alone: the sender is beside it. A row's amount
-  // is at its side already.
-  const shownOwn = d.own && !(listed && d.own.key === 'amount');
+  // is at its side already, and a tile has none of its own while searching.
+  const shownOwn = d.own && !((listed || (tile && S.q)) && d.own.key === 'amount');
   const ownValue = !busy && shownOwn ? (d.own.account ? d.own.account.id : valueText(d.own)) : '';
   // A date alone does not say which one it is.
   const ownName = ownValue && d.own.date ? attr(d.own.key)?.name : '';

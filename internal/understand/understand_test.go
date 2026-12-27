@@ -1,0 +1,194 @@
+package understand
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+var now = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+
+type doc struct{ sender, kind, person, year, text, collection string }
+
+// shelf is an archive of a few made-up papers. near holds the word it would
+// offer for one that is on no page.
+type shelf struct {
+	docs  []doc
+	names []Name
+	near  map[string]string
+}
+
+func (s shelf) Names(context.Context) ([]Name, error) {
+	names := slices.Clone(s.names)
+	seen := map[Name]bool{}
+	for _, d := range s.docs {
+		for _, n := range []Name{{"sender", d.sender, d.sender}, {"type", d.kind, d.kind}, {"person", d.person, d.person}} {
+			if n.Name != "" && !seen[n] {
+				seen[n] = true
+				names = append(names, n)
+			}
+		}
+	}
+	return names, nil
+}
+
+func (s shelf) Find(_ context.Context, words string, filters []Name) ([]int64, int, error) {
+	var ids []int64
+	for id, d := range s.docs {
+		have := map[string]string{"sender": d.sender, "type": d.kind, "person": d.person, "year": d.year, "collection": d.collection}
+		page := split(d.sender + " " + d.kind + " " + d.text)
+		if !slices.ContainsFunc(filters, func(f Name) bool { return have[f.Key] != f.Value }) &&
+			!slices.ContainsFunc(split(words), func(w word) bool {
+				return !slices.ContainsFunc(page, func(p word) bool { return strings.HasPrefix(p.text, w.text) })
+			}) {
+			ids = append(ids, int64(id))
+		}
+	}
+	return ids, len(ids), nil
+}
+
+func (s shelf) Nearest(_ context.Context, w string) (string, bool, error) {
+	to, ok := s.near[w]
+	return to, ok, nil
+}
+
+func (s shelf) Types(ctx context.Context, words string, filters []Name) ([]Name, error) {
+	ids, _, err := s.Find(ctx, words, filters)
+	count := map[string]int{}
+	var out []Name
+	for _, id := range ids {
+		k := s.docs[id].kind
+		if count[k] == 0 {
+			out = append(out, Name{"type", k, k})
+		}
+		count[k]++
+	}
+	slices.SortStableFunc(out, func(a, b Name) int { return count[b.Value] - count[a.Value] })
+	return out, err
+}
+
+var home = shelf{
+	docs: []doc{
+		{"Globex Water", "Bill", "Sam", "2025", "Water bill. Amount due. How much water was used", ""},
+		{"Globex Water", "Bill", "Sam", "2024", "Water bill. Amount due", ""},
+		{"Initech Insurance", "Insurance", "Alex", "2026", "Home insurance. The boiler and heating cover", ""},
+		{"O'Example Plumbing", "Certificate", "", "2025", "Boiler service record, heating system", ""},
+		{"Umbrella Bank", "Statement", "Alex", "2025", "Salary credit", ""},
+		{"Umbrella Bank", "Statement", "Alex", "2024", "Salary credit", ""},
+		{"Soylent Foods Ltd", "Payslip", "Alex", "2025", "Net pay", ""},
+		{"Soylent Foods Ltd", "Letter", "Alex", "2025", "Your payslip is online", ""},
+		{"Beispiel & Söhne Büro", "Contract", "", "2025", "Dishwasher appliance warranty, a guarantee of five years", ""},
+	},
+	near: map[string]string{"insurence": "insurance", "garantie": "guarantee", "boilers": "boiler"}, //nolint:misspell // a slip to mend
+}
+
+// show writes a choice as its kind, words and filters on one line.
+func show(c Choice) string {
+	s := c.Kind + " " + fmt.Sprintf("%q", c.Words)
+	for _, f := range c.Filters {
+		s += " " + f.Key + "=" + f.Value
+	}
+	return s
+}
+
+func TestRead(t *testing.T) {
+	for _, tt := range []struct {
+		typed   string
+		noKey   bool
+		want    []string
+		ask     string
+		mended  []Mend
+		apart   bool // no document has all the words
+		archive *shelf
+	}{
+		{typed: "boiler", want: []string{`words "boiler"`, `filters "boiler" type=Insurance`, `filters "boiler" type=Certificate`}, ask: "boiler"},
+		{typed: "how much did I pay for water last year", want: []string{
+			`filters "" sender=Globex Water year=2025`, `filters "" sender=Globex Water`}},
+		{typed: "cover if the heating breaks", apart: true, ask: "cover if the heating breaks", want: []string{
+			`meaning "cover if the heating breaks"`, `words "cover"`, `words "heating"`}},
+		{typed: "cover if the heating breaks", noKey: true, apart: true, want: []string{`words "cover"`, `words "heating"`}},
+		{typed: "insurence", want: []string{ //nolint:misspell // a slip to mend
+			`words "insurance"`, `filters "" type=Insurance`}, ask: "insurence", mended: []Mend{{"insurence", "insurance"}}, //nolint:misspell // a slip to mend
+			archive: &shelf{docs: append(slices.Clone(home.docs), doc{"Hooli Mobile", "Invoice", "", "2025", "Phone insurance", ""}), near: home.near}},
+		{typed: "payslip", want: []string{`words "payslip"`, `filters "" type=Payslip`}, ask: "payslip"},
+		{typed: "Garantie Spülmaschine", apart: true, ask: "Garantie Spülmaschine", want: []string{`meaning "Garantie Spülmaschine"`}},
+		{typed: "salary 2025", want: []string{`words "salary" year=2025`}, ask: "salary"},
+
+		// A plural is not a slip, so nothing says that it was changed.
+		{typed: "boilers service", want: []string{`words "boiler service"`}, ask: "boilers service"},
+		// A word is left alone where mending it would still find nothing.
+		{typed: "insurence pizza", apart: true, ask: "insurence pizza", want: []string{`meaning "insurence pizza"`}}, //nolint:misspell // a slip to mend
+		// What became a filter is cut from the question, and the rest is left letter for letter.
+		{typed: "Alex’s  Salary, from LAST year?", want: []string{
+			`filters "Salary" person=Alex year=2025`, `filters "Salary" person=Alex`}, ask: "Salary, from?"},
+		{typed: "Alex pizza in 2025", apart: true, ask: "pizza in", want: []string{
+			`meaning "Alex pizza in 2025" person=Alex year=2025`, `filters "" person=Alex year=2025`}},
+		// Two letters and some figures are too few to ask about.
+		{typed: "zz 4471 2025", apart: true, want: []string{}},
+		{typed: "Alex ok", want: []string{}, apart: true, noKey: true, archive: &shelf{names: []Name{{"person", "Alex", "Alex"}}}},
+		// A year inside a reference is no year.
+		{typed: "GW-2025-K", apart: true, ask: "GW-2025-K", want: []string{`meaning "GW-2025-K"`}},
+	} {
+		t.Run(tt.typed, func(t *testing.T) {
+			a := home
+			if tt.archive != nil {
+				a = *tt.archive
+			}
+			got, err := Read(context.Background(), a, tt.typed, now, !tt.noKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			shown := []string{}
+			for _, c := range got.Choices {
+				shown = append(shown, show(c))
+			}
+			if !slices.Equal(shown, tt.want) {
+				t.Errorf("choices:\n got %q\nwant %q", shown, tt.want)
+			}
+			if got.Ask != tt.ask {
+				t.Errorf("ask %q, want %q", got.Ask, tt.ask)
+			}
+			if !slices.Equal(got.Mended, tt.mended) {
+				t.Errorf("mended %v, want %v", got.Mended, tt.mended)
+			}
+			if got.Whole == tt.apart {
+				t.Errorf("whole %v, want %v", got.Whole, !tt.apart)
+			}
+		})
+	}
+}
+
+func TestNames(t *testing.T) {
+	s := shelf{
+		docs: []doc{
+			{sender: "Acme Office", text: "Acme Office", collection: "2"},
+			{sender: "Acme Energy", text: "Hoover repair"},
+			{sender: "Globex Office", text: "Globex Office"},
+			{sender: "Hooli Office", text: "Hooli Office, the car"},
+		},
+		names: []Name{{"collection", "2", "Car"}},
+	}
+	for typed, want := range map[string][]string{
+		// A word in three senders' names names none of them.
+		"office": {`words "office"`},
+		"hoo":    {`words "hoo"`, `filters "" sender=Hooli Office`},
+		"car":    {`words "car"`, `filters "" collection=2`},
+		// A collection is offered beside a single word only.
+		"hooli car": {`words "hooli car"`},
+	} {
+		got, err := Read(context.Background(), s, typed, now, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var shown []string
+		for _, c := range got.Choices {
+			shown = append(shown, show(c))
+		}
+		if !slices.Equal(shown, want) {
+			t.Errorf("%s: got %q, want %q", typed, shown, want)
+		}
+	}
+}

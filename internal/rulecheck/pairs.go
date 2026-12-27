@@ -250,8 +250,13 @@ func newWording(text string) string {
 	return line
 }
 
+// readyQuotes offers the two quotes as answers, or none where they read the same.
 func readyQuotes(quotes [2]string) []string {
-	return []string{shortTo(quotes[0], maxReadyRunes), shortTo(quotes[1], maxReadyRunes)}
+	a, b := shortTo(quotes[0], maxReadyRunes), shortTo(quotes[1], maxReadyRunes)
+	if strings.EqualFold(a, b) {
+		return nil
+	}
+	return []string{a, b}
 }
 
 // quote is given as rule spells it, and whether rule holds it. One it does not

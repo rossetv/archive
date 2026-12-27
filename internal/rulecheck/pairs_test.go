@@ -196,6 +196,8 @@ func TestAnAnswerIsCleanedOfWhatCannotBeShown(t *testing.T) {
 			p.Offer, p.Question, p.Answers = offerQuestion, "Which?", []string{"a", " ", "b", "c", "d"}
 		}), Found{With: 1, Quotes: [2]string{rules[0], sign}, Reason: cannotBoth,
 			Offer: Offer{Question: "Which?", Answers: []string{"a", "b", "c"}}}},
+		"the same words quoted from both": {with(func(p *rawPair) { p.Offer, p.QuoteHere, p.QuoteThere = "", "the symbol", "The symbol" }),
+			Found{With: 1, Quotes: [2]string{"the symbol", "The symbol"}, Reason: cannotBoth, Offer: Offer{Question: whichOfTheTwo}}},
 		"a question with one answer": {with(func(p *rawPair) { p.Offer, p.Question, p.Answers = offerQuestion, "Which?", []string{"a"} }),
 			Found{With: 1, Quotes: [2]string{rules[0], sign}, Reason: cannotBoth, Offer: Offer{Question: "Which?", Answers: []string{oneSpaced, sign}}}},
 		"new wording with its note": {with(func(*rawPair) {}), Found{With: 1, Quotes: [2]string{rules[0], sign}, Reason: cannotBoth, Offer: noted}},

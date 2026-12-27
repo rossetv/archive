@@ -57,10 +57,15 @@ async function make(dir, flags) {
 // Starts one Archive with made-up data in its own folder and resolves once it serves.
 async function startStandin(flags) {
   const from = await made(flags);
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-standin-'));
+  const data = emptyFolder();
   fs.cpSync(from, data, { recursive: true, mode: fs.constants.COPYFILE_FICLONE });
   return serve(data, flags);
 }
+
+const emptyFolder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'archive-standin-'));
+
+// Starts one from nothing, so that it has never been restarted.
+const startFromNothing = (flags) => serve(emptyFolder(), flags);
 
 async function serve(data, flags) {
   // A copied folder says it is ready before its stand-in is.
@@ -109,4 +114,4 @@ async function serve(data, flags) {
   }
 }
 
-module.exports = { startStandin };
+module.exports = { startStandin, startFromNothing };

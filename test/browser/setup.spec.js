@@ -1,7 +1,8 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll } = require('./support/helpers');
 const { totp } = require('./support/totp');
-const { startStandin } = require('./support/standin');
+const { startStandin, startFromNothing } = require('./support/standin');
+const { newPDF } = require('./support/documents');
 const { behindAGateway, signOutFromMenu } = require('./support/session');
 
 test.use({ standinFlags: ['-empty'], ownStandin: true, user: null });
@@ -765,4 +766,33 @@ test('reloading after a lost answer on the first admin still says how to get in'
   await page.reload();
   await expect(page.getByRole('heading', { name: 'This link has expired or was already used' })).toBeVisible();
   await expect(page.getByText('archive recover')).toBeVisible();
+});
+
+const firstStart = test.extend({
+  standin: async ({}, use) => {
+    const standin = await startFromNothing(['-empty']);
+    await use(standin);
+    await standin.stop();
+  },
+});
+
+// Started from nothing, not from a copy: what an Archive gets wrong before its first restart shows only here.
+firstStart('a new Archive takes its first admin and first document before any restart', async ({ page, standin, expectError }) => {
+  expectError(401, '/api/me');
+  await createAdmin(page, standin);
+  await confirmCode(page);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await finishPicks(page);
+  await page.getByRole('link', { name: 'Open the library' }).click();
+  await expect(page.getByRole('heading', { name: 'Your archive is empty' })).toBeVisible();
+
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: /^(Upload|Add)$/ }).first().click();
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/documents'),
+    (await chooser).setFiles(newPDF(standin)),
+  ]);
+  const [{ document_id: id }] = (await response.json()).results;
+  await expect(page.locator(`#results .entry[data-id="${id}"]`).first()).toBeVisible();
 });

@@ -16,7 +16,7 @@ const showText = (page) => page.getByRole('toolbar', { name: 'Document' }).getBy
 
 // A phone keeps its search box out of sight until a Search is pressed.
 async function searchBox(page) {
-  const box = page.getByRole('searchbox', { name: 'Search' });
+  const box = page.getByRole('combobox', { name: 'Search' });
   // The foot bar's, or the selection bar's while choosing.
   const press = page.getByRole('button', { name: 'Search', exact: true });
   await box.or(press).first().waitFor();

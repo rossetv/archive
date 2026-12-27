@@ -24,7 +24,7 @@ test('the filters on a low screen open at their title', async ({ page }) => {
 test('a search that finds nothing says so above the search bar on a low screen', async ({ page }) => {
   await page.setViewportSize({ width: 740, height: 360 });
   await page.goto('/#/library');
-  await page.getByRole('searchbox').first().fill('zzzqqq');
+  await page.getByRole('combobox').first().fill('zzzqqq');
   const heading = page.getByRole('heading', { name: /Nothing matches/ });
   const help = page.getByText('No page says it');
   const bar = page.getByRole('search');

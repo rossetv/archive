@@ -286,7 +286,7 @@ test('"/" opens the search from the page, but not from a box or over what is ope
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await page.keyboard.press('/');
-  const box = page.getByRole('searchbox', { name: 'Search' });
+  const box = page.getByRole('combobox', { name: 'Search' });
   await expect(page).toHaveURL(/#\/library/);
   await expect(box).toHaveCount(1);
   await expect(box).toBeFocused();
@@ -318,7 +318,7 @@ test('"/" after a search takes its words as a whole, so what is typed replaces t
   await page.evaluate((to) => { location.hash = `#/doc/${to}`; }, id);
   await expect(bar(page)).toBeVisible();
   await page.keyboard.press('/');
-  const box = page.getByRole('searchbox', { name: 'Search' });
+  const box = page.getByRole('combobox', { name: 'Search' });
   await expect(box).toBeFocused();
   await expect(box).toHaveValue('tax notice');
   await page.keyboard.type('rent');

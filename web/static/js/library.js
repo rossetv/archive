@@ -14,6 +14,7 @@ import { longPress } from './library/select.js';
 import { listen, dropEvents } from './library/drop.js';
 import { setPlace, getSort } from './library/context.js';
 import { onKey } from './library/keys.js';
+import { searchPanel, outside } from './library/panel.js';
 
 // keep: the ids of the documents that have not changed, when the same list is drawn again.
 export function drawAll(keep) {
@@ -39,6 +40,8 @@ export async function render(root, params, c) {
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,
     marks: [], picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
+    // The search panel: the search being typed, its last answer, what is lit and what is on its way.
+    read: null, answer: null, lit: 0, doc: -1, aborter: null, reading: null, listing: null, shut: false,
     query: null, seen: '', busy: false, news: 0, covered: 0, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(), told: '', all: null, unchecked: false, card: null, late: false,
   });
   const place = openView();
@@ -51,9 +54,13 @@ export async function render(root, params, c) {
   // Lasts as long as the screen does: a screen reader hears only what changes in an element already there.
   T.said = h('p', { class: 'vh', role: 'status' });
   put(root, T.lib);
-  put(T.barHost, T.searchEl, T.said);
+  T.panel = searchPanel();
+  put(T.barHost, T.searchEl, T.panel, T.said);
   drawBarCount();
 
+  listen(document, 'pointerdown', outside, true);
+  listen(window, 'wheel', outside, { passive: true });
+  listen(window, 'touchmove', outside, { passive: true });
   listen(window, 'archive:search', focusSearch);
   if (searchAsked()) focusSearch();
   listen(window, 'resize', placeBar);
@@ -104,6 +111,7 @@ export function destroy() {
   keepPlace();
   keepAnswer();
   M.seq++;
+  T.aborter?.abort();
   Object.values(M.timers).forEach(clearTimeout);
   M.timers = {};
   M.stops.forEach((f) => f());
@@ -111,6 +119,7 @@ export function destroy() {
   if (T.barHost) clear(T.barHost);
   document.getElementById('app').classList.remove('choosing');
   document.documentElement.style.removeProperty('--bar-shift');
-  T.lib = T.main = T.rail = T.preview = T.barHost = T.input = null;
+  T.lib = T.main = T.rail = T.preview = T.barHost = T.input = T.panel = null;
+  T.read = T.answer = T.aborter = null;
   T.onFilters = null;
 }

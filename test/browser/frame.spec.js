@@ -320,7 +320,7 @@ test.describe('the one bar at the foot of a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   const bar = (page) => page.getByRole('navigation', { name: 'Main' });
-  const box = (page) => page.getByRole('searchbox', { name: 'Search' });
+  const box = (page) => page.getByRole('combobox', { name: 'Search' });
 
   test('Search on another page opens the Library with the keyboard in its box', async ({ page }) => {
     await page.goto('/#/activity');

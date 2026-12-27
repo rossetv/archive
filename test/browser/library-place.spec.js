@@ -90,7 +90,7 @@ async function leftLibrary(page) {
 }
 const KEPT = ['archive-list', 'archive-place', 'archive-person'];
 const stored = (page) => page.evaluate((keys) => keys.filter((k) => sessionStorage.getItem(k) !== null), KEPT);
-const search = (page) => page.getByRole('searchbox', { name: 'Search' });
+const search = (page) => page.getByRole('combobox', { name: 'Search' });
 async function searched(page) {
   await answerFirstPages(page);
   await page.goto('/#/library');

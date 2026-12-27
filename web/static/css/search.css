@@ -24,3 +24,28 @@
 
 /* Types to start from, side by side on every width. */
 .empty .types { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-12); }
+
+.search-note { margin-bottom: var(--space-16); color: var(--colour-text-secondary); }
+.search-note strong { font-weight: var(--font-weight-medium); color: var(--colour-text-primary); }
+/* A row moved to stands clear of the bars. */
+.lib .entry[data-id] { scroll-margin-block: calc(var(--space-96) + var(--space-20)) calc(var(--size-bar) + var(--space-40)); }
+
+/* The panel over the search box, which stands at the foot. Named twice, so that the order of the sheets does not
+   matter against the menu's own rules. It appears and goes at once. */
+.drop.search-panel { --glass-tint: var(--glass-tint-solid); z-index: var(--z-bar); bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-8)); min-width: 0; max-width: none; animation: none; transition: none; }
+@media (width < 700px) {
+  .drop.search-panel { bottom: calc(max(var(--safe-bottom), var(--keyboard, 0px)) + var(--space-10) + var(--size-bar-phone) + var(--space-8)); }
+}
+/* One row is lit: the pointer lights by moving, so a row under a still one is not. */
+.drop.search-panel .m-item:hover { background-color: transparent; }
+.drop.search-panel .m-item[aria-selected='true'] { background-color: var(--colour-fill-strong); }
+.drop.search-panel .m-item > .i { color: var(--colour-text-tertiary); }
+.drop.search-panel .m-item[aria-selected='true'] > .i { color: var(--colour-accent); }
+.drop.search-panel .m-item .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drop.search-panel .m-item .c { flex: none; font-variant-numeric: tabular-nums; }
+.search-panel .lead { color: var(--colour-text-secondary); }
+.search-panel .what b { font-weight: var(--font-weight-medium); }
+.search-panel .what .chip { display: inline-flex; height: var(--size-control-small); min-width: 0; margin-right: var(--space-6); vertical-align: middle; }
+.search-panel .thumb.tiny { flex: none; width: var(--space-20); }
+.drop.search-panel .m-item .amount { flex: none; font-size: var(--font-size-callout); font-variant-numeric: tabular-nums; }
+.drop.search-panel .m-item.doc .c { min-width: calc(var(--space-64) + var(--space-20)); margin-left: 0; text-align: right; }

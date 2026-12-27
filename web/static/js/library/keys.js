@@ -2,8 +2,7 @@
 import { WIDE, S, T, M, selectionOn } from './state.js';
 import { drawPreview } from './preview.js';
 import { pick, endSelecting } from './select.js';
-import { load } from './data.js';
-import { docQuery } from './list.js';
+import { take, panelOpen, unread } from './panel.js';
 
 export function onKey(e) {
   if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
@@ -57,26 +56,20 @@ function neighbour(rows, at, key, focused) {
   return best;
 }
 
-// Where Enter is a keyboard's Search key, it shows the results and puts the keyboard away. With a mouse or
-// trackpad it opens the best match of what is typed, which the list may not show yet.
-async function enter(box) {
-  const open = matchMedia('(hover: hover) and (pointer: fine)').matches;
-  const q = box.value.trim();
-  if (!open) box.blur();
-  if (!q) return;
-  clearTimeout(M.timers.search);
-  const lib = T.lib;
-  if (q !== S.q) { S.q = q; T.current = null; }
-  if (!await load()) return;
-  if (!open || T.lib !== lib || S.q !== q || !T.docs.length) return;
-  if (selectionOn()) moveTo(T.main.querySelector('.entry'));
-  else M.ctx.navigate(`#/doc/${T.docs[0].id}${docQuery(T.docs[0])}`);
+// With the panel up, or the words still unread, Enter takes what is lit. Else a touch keyboard is put away, and a
+// mouse or trackpad's goes on to the current result, where Enter again opens it.
+function enter(box) {
+  if (panelOpen() || unread()) return take();
+  if (!matchMedia('(hover: hover) and (pointer: fine)').matches) return box.blur();
+  const row = T.main.querySelector(`.entry[data-id="${T.current}"]`) || T.main.querySelector('.entry');
+  if (row) moveTo(row);
 }
 
-function moveTo(row) {
+export function moveTo(row) {
   T.current = Number(row.dataset.id);
   T.main.querySelectorAll('.entry').forEach((r) => r.classList.toggle('current', r === row));
-  row.focus();
+  // Scrolled only as far as its margins ask, clear of the bars.
+  row.focus({ preventScroll: true });
   row.scrollIntoView({ block: 'nearest' });
   if (innerWidth >= WIDE) drawPreview();
 }

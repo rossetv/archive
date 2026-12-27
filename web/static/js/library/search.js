@@ -1,14 +1,15 @@
 // The search box in the floating bar.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { fmtN, S, T, M, filterCount, leaveBest } from './state.js';
-import { load } from './data.js';
+import { fmtN, S, T, M, filterCount } from './state.js';
 import { changed } from './filters.js';
+import { typed, shut, end, step, panelOpen } from './panel.js';
 import { openFilters } from './rail.js';
 import { startSelecting } from './select.js';
 
 export function searchBar() {
-  const input = h('input', { id: 'q', type: 'search', autocomplete: 'off', maxlength: '200', value: S.q, oninput: onSearchInput, onkeydown: onEscape });
+  const input = h('input', { id: 'q', type: 'search', autocomplete: 'off', maxlength: '200', value: S.q, oninput: onSearchInput, onkeydown: onSearchKey,
+    role: 'combobox', 'aria-autocomplete': 'list', 'aria-controls': 'search-panel', 'aria-expanded': 'false' });
   T.input = input;
   T.clearQ = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Clear search', onclick: clearSearch }, icon('close', 's'));
   T.hint = h('span', { class: 'kbd-hint', 'aria-hidden': 'true' }, '/');
@@ -42,17 +43,37 @@ export function nothingToSearch() {
 }
 
 function leaveSearch(e) {
+  if (e.currentTarget.contains(e.relatedTarget)) return;
+  shut();
   // A sheet opened from the search gives the keyboard back to it.
-  if (!e.currentTarget.contains(e.relatedTarget) && !e.relatedTarget?.closest('.overlay')) e.currentTarget.classList.remove('finding');
+  if (!e.relatedTarget?.closest('.overlay')) e.currentTarget.classList.remove('finding');
 }
 
-// Where the selection's bar is waiting, Escape empties the search, and once more goes back to it.
+// Enter is the list's to answer (keys.js).
+function onSearchKey(e) {
+  if (e.isComposing) return;
+  if (e.key === 'Tab') return shut();
+  if (panelOpen() && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    e.preventDefault();
+    return step(e.key === 'ArrowDown' ? 1 : -1);
+  }
+  if (e.key === 'Escape') onEscape(e);
+}
+
+// Escape shuts the panel, then empties the search. Where the selection's bar is waiting, once more goes back to it.
 function onEscape(e) {
-  const bar = e.key === 'Escape' && T.barHost.querySelector('.selection:not(.leaving)');
+  // Not every browser empties a search box on Escape, and none while the panel is up.
+  if (panelOpen()) {
+    e.preventDefault();
+    return shut();
+  }
+  if (e.target.value || S.q || S.made.length) {
+    e.preventDefault();
+    return clearSearch();
+  }
+  const bar = T.barHost.querySelector('.selection:not(.leaving)');
   if (!bar || getComputedStyle(bar).visibility !== 'hidden') return;
-  // Not every browser empties a search box on Escape.
   e.preventDefault();
-  if (e.target.value) return clearSearch();
   T.searchEl.classList.remove('finding');
   bar.querySelector('.sel-count').focus();
 }
@@ -66,31 +87,22 @@ export function drawBarCount() {
   if (!T.input) return;
   // A narrow phone would cut the count off mid-word.
   T.input.placeholder = T.base == null || innerWidth < 700 ? 'Search' : `Search ${fmtN(T.base)} ${T.base === 1 ? 'document' : 'documents'}`;
-  T.clearQ.hidden = !S.q;
-  T.hint.hidden = !!S.q;
+  T.clearQ.hidden = !T.input.value;
+  T.hint.hidden = !!T.input.value;
   const n = filterCount();
   T.filterN.hidden = !n;
   T.filterN.textContent = String(n);
 }
 
 function onSearchInput(e) {
-  clearTimeout(M.timers.search);
   const v = e.target.value;
-  M.timers.search = setTimeout(() => {
-    S.q = v.trim();
-    if (!S.q) leaveBest();
-    T.current = null;
-    drawBarCount();
-    load();
-  }, 250);
-  T.clearQ.hidden = !v;
-  T.hint.hidden = !!v;
+  if (!typed(v)) return clearSearch();
+  T.clearQ.hidden = false;
+  T.hint.hidden = true;
 }
 
 export function clearSearch() {
-  clearTimeout(M.timers.search);
-  S.q = '';
-  leaveBest();
+  end();
   if (T.input) { T.input.value = ''; T.input.focus(); }
   changed();
 }

@@ -2,7 +2,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { uploadFiles } from '../shell.js';
-import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, leaveBest, selectionOn, attr, lower, plural } from './state.js';
+import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, dropSearch, selectionOn, attr, lower, plural } from './state.js';
 import { load, writeAddress } from './data.js';
 import { setSort, getSort } from './context.js';
 import { clearFacet, clearAll, changed } from './filters.js';
@@ -48,8 +48,7 @@ function noAccess() {
 
 // Turns one type on, over the whole library.
 function startFrom(value) {
-  S.q = '';
-  leaveBest();
+  dropSearch();
   if (T.input) T.input.value = '';
   S.f.type.add(value);
   changed();
@@ -104,7 +103,7 @@ function holdFocus(main) {
   const entryId = at.closest('.entry')?.dataset.id;
   const onCheck = at.matches('.check');
   const onMore = at.closest('.more-row');
-  const chip = all('.active-chips button').indexOf(at);
+  const chip = all('.active-chips .x').indexOf(at);
   const count = all('.entry').length;
   return () => {
     // A control kept from before loses the focus too as it moves.
@@ -113,7 +112,9 @@ function holdFocus(main) {
     if (entryId) next = main.querySelector(`.entry[data-id="${entryId}"]${onCheck ? ' .check' : ''}`);
     // With nothing more to show, on to the first of the rows that came.
     else if (onMore) next = main.querySelector('.more-row button') || all('.entry')[count];
-    else next = all(at.tagName).find((el) => name(el) === name(at)) || (chip >= 0 && all('.active-chips button')[chip]);
+    // A chip taken off hands on to the next one's cross, and the last to the current row.
+    else next = all(at.tagName).find((el) => name(el) === name(at))
+      || (chip >= 0 && (all('.active-chips .x')[chip] || main.querySelector('.entry.current') || main.querySelector('.entry')));
     (next || main.querySelector('.lib-tools > .sort') || main.querySelector('button'))?.focus({ preventScroll: true });
   };
 }
@@ -123,6 +124,14 @@ function filtersChip() {
   return h('button', {
     type: 'button', class: ['chip phone-only filters-chip', filterCount() && 'on'], 'data-key': 'filters', 'aria-haspopup': 'dialog', 'aria-label': filterCount() ? `Filters, ${filterCount()} on` : 'Filters', onclick: openFilters,
   }, icon('filter', 's'), filterCount() > 0 && filterCount());
+}
+
+// What was done to the words: one put right, or one looked for where no page has them all.
+function searchNote() {
+  const n = S.note;
+  if (!n || !S.q) return null;
+  return h('p', { class: 'search-note' }, n.only ? ['No page has all of these words. Showing ', h('strong', null, `“${n.only}”`), '.']
+    : [`No page says “${n.from}”. Showing `, h('strong', null, `“${n.to}”`), '.']);
 }
 
 function paint(main) {
@@ -164,7 +173,7 @@ function paint(main) {
         h('button', { type: 'button', 'aria-pressed': String(S.view === 'list'), 'aria-label': 'List', onclick: () => setView('list') }, icon('list-lines', 's')),
         h('button', { type: 'button', 'aria-pressed': String(S.view === 'grid'), 'aria-label': 'Grid', onclick: () => setView('grid') }, icon('grid', 's')))));
   T.lib.classList.toggle('selecting', selectionOn());
-  put(main, head, kinds, activeChips(), T.stale && failed, listing);
+  put(main, head, kinds, activeChips(), searchNote(), T.stale && failed, listing);
   // Before anything is measured: a mark put on a row that has been styled would fade in.
   markShown();
   tilePictures(main);

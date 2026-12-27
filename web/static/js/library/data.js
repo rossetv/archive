@@ -29,6 +29,9 @@ function readAddress(text) {
   const day = (key) => (/^\d{4}-\d{2}-\d{2}$/.test(p.get(key)) ? p.get(key) : '');
   // Read again, as on the way back from a document, the order Show gave is still its.
   const shown = S.shown && p.get('sort') === 'added';
+  // So is what the search made, on the way back to the same list.
+  const { made, left, ask, note } = S;
+  const same = text === addressQuery();
   resetFilters();
   S.shown = shown;
   S.q = (p.get('q') || '').trim();
@@ -48,6 +51,7 @@ function readAddress(text) {
   const best = S.q && p.get('sort') === 'best';
   S.sort = best || SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : getSort();
   S.view = p.get('view') === 'grid' ? 'grid' : 'list';
+  if (same) Object.assign(S, { made, left, ask, note });
 }
 
 // An address with a query wins; the bare one brings back what was last chosen. Returns the place to go back to.

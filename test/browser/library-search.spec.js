@@ -1,0 +1,140 @@
+const { test, expect } = require('./support/fixtures');
+const { searchBox } = require('./support/helpers');
+
+test.use({ standinFlags: ['-attributes', 'library'] });
+
+const rows = (page) => page.locator('#results .entry');
+const panel = (page) => page.locator('#search-panel');
+const chip = (page, name) => page.getByRole('button', { name: `Remove ${name}` });
+const QUESTION = 'how much did I pay for water in 2025';
+
+const touch = (page) => page.evaluate(() => !matchMedia('(hover: hover) and (pointer: fine)').matches);
+
+const open = async (page) => {
+  await page.goto('/#/library');
+  await expect(rows(page).first()).toBeVisible();
+  return searchBox(page);
+};
+
+test('a question is read as filters, and Enter shuts the panel without moving the list', async ({ page }) => {
+  const box = await open(page);
+  await box.fill(QUESTION);
+  await expect(panel(page).getByRole('option').first()).toContainText(/Sender\s*Globex Water\s*Year\s*2025/);
+  await expect(chip(page, 'Globex Water')).toBeVisible();
+  await expect(chip(page, '2025')).toBeVisible();
+  const counted = (n) => new RegExp(`^${n} of `);
+  const narrow = (await panel(page).getByRole('option').first().locator('.c').textContent()).split(' ')[0];
+  const wide = (await panel(page).getByRole('option').nth(1).locator('.c').textContent()).split(' ')[0];
+  await expect(page.locator('#results .sub')).toHaveText(counted(narrow));
+  await expect(page.locator('#results')).not.toHaveAttribute('aria-busy');
+
+  const before = await rows(page).first().boundingBox();
+  await box.press('Enter');
+  await expect(panel(page)).toBeHidden();
+  await expect(page.locator('#q')).toHaveValue('');
+  if (!await touch(page)) await expect(rows(page).first()).toBeFocused();
+  expect(await rows(page).first().boundingBox()).toEqual(before);
+
+  await chip(page, '2025').click();
+  await expect(page.locator('#results .sub')).toHaveText(counted(wide));
+});
+
+test('a misspelt word is put right and said', async ({ page }) => {
+  const box = await open(page);
+  await box.fill('insurence');
+  await expect(page.locator('.search-note')).toHaveText('No page says “insurence”. Showing “insurance”.');
+  await expect(rows(page).first()).toBeVisible();
+});
+
+test('a filter picked by hand stays when the search and its filters are cleared', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
+  await expect(chip(page, 'Bill')).toBeVisible();
+  const box = await searchBox(page);
+  await box.fill('water 2025');
+  await expect(chip(page, '2025')).toBeVisible();
+  await expect(chip(page, 'Bill')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear search' }).first().click();
+  await expect(chip(page, '2025')).toHaveCount(0);
+  await expect(chip(page, 'Bill')).toBeVisible();
+});
+
+test('Escape shuts the panel, and again clears the search', async ({ page }) => {
+  const box = await open(page);
+  await box.fill('water');
+  await expect(panel(page)).toBeVisible();
+  await box.press('Escape');
+  await expect(panel(page)).toBeHidden();
+  await expect(box).toHaveValue('water');
+  await box.press('Escape');
+  await expect(box).toHaveValue('');
+  await expect(page.getByText('With your words')).toHaveCount(0);
+});
+
+test('a press on a row shuts the panel and does what it was meant to', async ({ page }) => {
+  const box = await open(page);
+  await box.fill('water');
+  await expect(panel(page)).toBeVisible();
+  await expect(page.getByText('With your words')).toBeVisible();
+  const row = rows(page).nth(1);
+  const id = await row.getAttribute('data-id');
+  await row.click();
+  if (page.viewportSize().width >= 1400) {
+    await expect(panel(page)).toBeHidden();
+    await expect(row).toHaveClass(/current/);
+  } else await expect(page).toHaveURL(new RegExp(`#/doc/${id}\\b`));
+});
+
+test('Enter pressed before the words are read takes what they turn out to say', async ({ page }) => {
+  const box = await open(page);
+  await box.fill(QUESTION);
+  await box.press('Enter');
+  await expect(chip(page, 'Globex Water')).toBeVisible();
+  await expect(panel(page)).toBeHidden();
+  if (await touch(page)) return expect(page.locator('#q')).not.toBeFocused();
+  await expect(rows(page).first()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/doc\//);
+});
+
+test('arrows move in the panel, then in the list, and / goes back to the box', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has no arrows');
+  const box = await open(page);
+  await box.fill(QUESTION);
+  const options = panel(page).getByRole('option');
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+  await box.press('ArrowDown');
+  await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(box).toBeFocused();
+  await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(1);
+  await box.press('Enter');
+  await expect(rows(page).first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(rows(page).nth(1)).toBeFocused();
+  await page.keyboard.press('/');
+  await expect(box).toBeFocused();
+});
+
+test.describe('for somebody who sees one collection', () => {
+  test.use({ user: 'sam' });
+
+  // Chess club fixtures are all in a collection Sam has no access to.
+  test('a word only other documents hold is neither offered nor mended to', async ({ page }) => {
+    const box = await open(page);
+    const read = async (word) => {
+      const reply = page.waitForResponse((r) => r.url().includes('/api/search/read?') && r.url().includes(`q=${word}`));
+      await box.fill(word);
+      return (await reply).json();
+    };
+    const chess = await read('chess');
+    // What may be offered is only to look by meaning, for the word as typed.
+    expect(chess.readings.map((r) => [r.kind, r.words])).toEqual([['meaning', 'chess']]);
+    expect(chess.documents).toEqual([]);
+    await expect(page.getByRole('heading', { name: 'Nothing matches “chess”' })).toBeVisible();
+    await expect(panel(page).getByRole('option')).toHaveText(['Close in meaning to “chess”']);
+    await expect(rows(page)).toHaveCount(0);
+    expect(JSON.stringify(await read('fixtres'))).not.toContain('fixtures');
+    await expect(page.locator('#results')).not.toContainText('fixtures');
+    await expect(panel(page)).not.toContainText('fixtures');
+  });
+});

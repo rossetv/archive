@@ -717,12 +717,18 @@ func (e *editor) addID(a attributes.Attribute, value int64, id string) error {
 // unjoin takes off their account the IDs that the change of the entry hid put
 // there, keeping one that a document prints or a person typed in Settings, the
 // one the account is named by, its last, and all while the change holds elsewhere.
-func (e *editor) unjoin(a attributes.Attribute, hid int64) error {
+// left is the account the document of the entry has just left.
+func (e *editor) unjoin(a attributes.Attribute, hid, left int64) error {
 	ids, err := e.letGo(hid)
 	if err != nil {
 		return err
 	}
 	for _, id := range ids {
+		key := idKey{a.ID, idmatch.Norm(id)}
+		if account, ok := e.stays[key]; ok && account != left {
+			continue
+		}
+		delete(e.stays, key)
 		value, err := e.owner(a, id)
 		if err != nil {
 			return err
@@ -744,6 +750,9 @@ func (e *editor) unjoin(a attributes.Attribute, hid int64) error {
 		if shared, err := e.shared(a, hid, value); err != nil {
 			return err
 		} else if shared {
+			if e.stays != nil {
+				e.stays[key] = value
+			}
 			continue
 		}
 		printed, err := e.printedOn(a, value)
@@ -986,7 +995,8 @@ func (e *editor) restoreList(d *docState, a attributes.Attribute, l ListField, l
 // entries may name.
 func (e *editor) letGo(hid int64) ([]string, error) {
 	rows, err := e.tx.QueryContext(e.ctx, `SELECT o.new FROM history h
-		JOIN history o ON o.id = h.id OR o.batch = h.batch AND o.field = h.field WHERE h.id = ?`, hid)
+		JOIN history o ON o.id = h.id OR o.batch = h.batch AND o.field = h.field
+		WHERE h.id = ? AND instr(o.new, '"joined":') > 0`, hid)
 	if err != nil {
 		return nil, err
 	}

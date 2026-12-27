@@ -110,6 +110,12 @@ type docState struct {
 	reason     string
 }
 
+// idKey is an ID of an attribute, normalised.
+type idKey struct {
+	attribute int64
+	norm      string
+}
+
 // editor does the writes of one transaction.
 type editor struct {
 	ctx   context.Context
@@ -126,6 +132,9 @@ type editor struct {
 	made  sql.NullString
 	set   attributes.Set // loaded by attrs on first use
 	heard map[int64]bool // filled by hears
+	// stays, where not nil, is the account of each ID that unjoin found another
+	// document still on, which stays true until a document leaves that account.
+	stays map[idKey]int64
 	// kept are the added attributes the last edit marked without changing them.
 	kept []int64
 }

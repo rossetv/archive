@@ -69,6 +69,8 @@ func (s *Store) UndoRun(ctx context.Context, p authz.Principal, batch string) (c
 			if err := e.runUsable(batch); err != nil {
 				return err
 			}
+			// Set here only: nothing but the undo of one batch moves documents meanwhile.
+			e.stays = map[idKey]int64{}
 			for _, doc := range chunk {
 				put, why, err := e.undoRunDocument(doc, batch)
 				if err != nil {

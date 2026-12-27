@@ -2,8 +2,12 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"fmt"
 	"slices"
+	"sync/atomic"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
@@ -231,4 +235,81 @@ func TestWhatARunChangedIsListedInWordsForWhatTheReaderSees(t *testing.T) {
 	if _, err := s.RunChanges(ctx, admin, "nothing", 0, 0); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a batch of no run: %v", err)
 	}
+}
+
+func TestUndoingARunTakesAnAddedIDOffAnAccountItsDocumentHasSinceLeft(t *testing.T) {
+	s := attrStore(t)
+	aRun(t, s, "r", "ended")
+	ids := func(v ...string) api.PatchRequest { return set("account", api.AttributeChange{IDs: v}) }
+	wrote(t, s, "r", 1, ids("AA-1000", "AA-2000"))
+	wrote(t, s, "r", 2, ids("BB-1000", "BB-2000"))
+	do(t, s, 2, ids("CC-1000"))
+	undoRun(t, s, "r")
+	if got := one[string](t, s, "SELECT group_concat(shown, ',' ORDER BY norm) FROM attribute_ids WHERE shown LIKE 'BB%'"); got != "BB-1000" {
+		t.Errorf("the account left behind has the IDs %q", got)
+	}
+}
+
+func TestUndoingARunDoesNotGoThroughEveryAccountForEachDocument(t *testing.T) {
+	const docs = 40
+	queries := func(accounts int) int64 {
+		s := attrStore(t)
+		aRun(t, s, "r", "ended")
+		exec(t, s, `WITH RECURSIVE n(i) AS (SELECT 1001 UNION ALL SELECT i + 1 FROM n WHERE i < 1040)
+			INSERT INTO documents (id, collection_id, owner_id, title, sha256, source, status, created_at, updated_at)
+			SELECT i, 1, 1, 'x', printf('%064d', i), 'upload', 'ready', 1, 1 FROM n`)
+		for i := range docs {
+			n := i % accounts
+			wrote(t, s, "r", int64(1001+i), set("account", api.AttributeChange{IDs: []string{fmt.Sprintf("AA-%04d", n), fmt.Sprintf("BB-%04d", n)}}))
+		}
+		n := countQueries(t, s)
+		if count, left := undoRun(t, s, "r"); count != docs || len(left) != 0 {
+			t.Fatalf("restored %d, left %v", count, left)
+		}
+		if got := one[int](t, s, "SELECT count(*) FROM attribute_ids"); got != 0 {
+			t.Errorf("%d IDs are left", got)
+		}
+		return n.Load()
+	}
+	// Ten times the accounts must cost nowhere near ten times the queries.
+	if few, many := queries(2), queries(20); many > few*3/2 {
+		t.Errorf("%d queries over 2 accounts, %d over 20", few, many)
+	}
+}
+
+// countQueries counts the statements the store's writer prepares from here on.
+func countQueries(t *testing.T, s *Store) *atomic.Int64 {
+	t.Helper()
+	var file string
+	if err := s.db.W.QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&file); err != nil {
+		t.Fatal(err)
+	}
+	c := &counting{driver: s.db.W.Driver(), dsn: "file:" + file + "?_txlock=immediate&_pragma=foreign_keys(1)"}
+	_ = s.db.W.Close()
+	s.db.W = sql.OpenDB(c)
+	return &c.n
+}
+
+type counting struct {
+	driver driver.Driver
+	dsn    string
+	n      atomic.Int64
+}
+
+func (c *counting) Driver() driver.Driver { return c.driver }
+
+func (c *counting) Connect(context.Context) (driver.Conn, error) {
+	conn, err := c.driver.Open(c.dsn)
+	// Only the plain methods, so that every statement goes through Prepare.
+	return countedConn{conn, &c.n}, err
+}
+
+type countedConn struct {
+	driver.Conn
+	n *atomic.Int64
+}
+
+func (c countedConn) Prepare(q string) (driver.Stmt, error) {
+	c.n.Add(1)
+	return c.Conn.Prepare(q)
 }

@@ -14,9 +14,14 @@ import (
 // settingsRow calls route as Sam, who holds no settings or user permissions;
 // every route answers 403 (the collection list answers 200 with Sam's own).
 func settingsRow(route, method, path string, allow ...int) sweepCase {
+	return settingsBodyRow(route, method, path, `{}`, allow...)
+}
+
+// settingsBodyRow is settingsRow for a route that is sent a body of its own.
+func settingsBodyRow(route, method, path, body string, allow ...int) sweepCase {
 	return sweepCase{Route: route, Allow: append([]int{http.StatusForbidden}, allow...), Call: func(f *sweepFixture) *http.Request {
 		path = strings.ReplaceAll(path, "{alex}", fmt.Sprint(f.Alex))
-		return f.as(f.Sam, method, path, strings.NewReader(`{}`))
+		return f.as(f.Sam, method, path, strings.NewReader(body))
 	}}
 }
 
@@ -52,6 +57,10 @@ var sweepSettings = []sweepCase{
 	settingsRow("GET /api/rule-advice", "GET", "/api/rule-advice?list=filing"),
 	settingsRow("POST /api/rule-advice/check", "POST", "/api/rule-advice/check"),
 	settingsRow("POST /api/rule-advice/keep", "POST", "/api/rule-advice/keep"),
+	settingsBodyRow("POST /api/rule-advice/keep-both", "POST", "/api/rule-advice/keep-both",
+		`{"texts":["File bills under Utilities","File water bills under Home"]}`),
+	settingsBodyRow("POST /api/rule-advice/answer", "POST", "/api/rule-advice/answer",
+		`{"texts":["File bills under Utilities","File water bills under Home"],"answer":"Home"}`),
 	settingsRow("GET /api/settings/mail", "GET", "/api/settings/mail"),
 	settingsRow("PUT /api/settings/mail", "PUT", "/api/settings/mail"),
 	settingsRow("POST /api/settings/mail/test", "POST", "/api/settings/mail/test"),

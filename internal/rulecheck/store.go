@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -20,6 +22,10 @@ import (
 
 // ErrNotReady means a check needs the AI and there is no client for it.
 var ErrNotReady = errors.New("rulecheck: no AI to ask")
+
+// ErrUnstored means a check was made and nothing of it could be stored, not even
+// that it was tried: asking again would pay again.
+var ErrUnstored = errors.New("rulecheck: the check could not be stored")
 
 // Advice is what is known of one rule.
 type Advice struct {
@@ -229,7 +235,7 @@ func (v verdict) check(ctx context.Context, d *db.DB, c *ai.Client) (Advice, err
 	if c == nil {
 		return a, ErrNotReady
 	}
-	j, pairs, asked := v.judge(ctx)
+	j, pairs, asked := v.tryJudge(ctx)
 	// Stopped from outside, the attempt says nothing of the provider.
 	if asked != nil && errors.Is(ctx.Err(), context.Canceled) {
 		return a, ctx.Err()
@@ -244,13 +250,33 @@ func (v verdict) check(ctx context.Context, d *db.DB, c *ai.Client) (Advice, err
 	var e *ai.Error
 	if !errors.As(asked, &e) || !e.Unsent {
 		if err := v.record(ctx, d, j, pairs, asked, a.pairsOnly); err != nil {
-			return a, err
+			if ProviderTrouble(asked) {
+				return a, err
+			}
+			// A write that fails counts as a try too, or the rule would be paid
+			// for again at every look.
+			if v.record(ctx, d, j, nil, err, false) != nil {
+				return a, fmt.Errorf("%w: %w", ErrUnstored, err)
+			}
+			asked = errors.Join(asked, err)
 		}
 	}
 	a, err = v.read(ctx)
 	a.Asked = true
 	a.Failed = a.Failed || asked != nil
 	return a, errors.Join(asked, err)
+}
+
+// tryJudge is judge with a panic returned as a failure, so that it is counted
+// against the rule like any other.
+func (v verdict) tryJudge(ctx context.Context) (j Judgement, pairs []pairRow, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			slog.Error("rule check panicked", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			err = errors.New("rulecheck: the check panicked")
+		}
+	}()
+	return v.judge(ctx)
 }
 
 // record stores what a check brought: the verdict and the pairs, or, after a

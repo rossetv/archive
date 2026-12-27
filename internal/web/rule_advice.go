@@ -94,7 +94,10 @@ type ruleAdvice struct {
 	*settingsAPI
 	mu      sync.Mutex
 	flights map[ruleKey]*ruleFlight
-	timeout time.Duration // of one call to the AI
+	// unstored is what was asked and could not be stored: the background leaves
+	// it until a restart.
+	unstored map[ruleKey]bool
+	timeout  time.Duration // of one call to the AI
 }
 
 type ruleKey struct {
@@ -417,8 +420,17 @@ func (s *ruleAdvice) fly(asker context.Context, job ruleJob, f *ruleFlight) {
 		return
 	}
 	f.advice, f.err = job.check(ctx, c, choice.Model)
-	if f.advice.Failed && f.err != nil {
+	unstored := errors.Is(f.err, rulecheck.ErrUnstored)
+	if unstored || f.advice.Failed && f.err != nil {
 		slog.Warn("web: check a rule", "list", job.key.list, "err", f.err)
+	}
+	if unstored {
+		s.mu.Lock()
+		if s.unstored == nil {
+			s.unstored = map[ruleKey]bool{}
+		}
+		s.unstored[job.key] = true
+		s.mu.Unlock()
 	}
 	// A verdict already stored says nothing of the provider today.
 	if f.advice.Asked {

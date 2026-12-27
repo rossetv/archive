@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -79,7 +80,10 @@ func (s *ruleAdvice) lookThrough(ctx context.Context) {
 		}
 	}()
 	// Once each: a rule that stayed due must not be paid for again and again.
+	s.mu.Lock()
 	seen := map[ruleKey]bool{}
+	maps.Copy(seen, s.unstored)
+	s.mu.Unlock()
 	for ctx.Err() == nil {
 		ready, _, err := s.aiState(ctx)
 		if err == nil && !ready {

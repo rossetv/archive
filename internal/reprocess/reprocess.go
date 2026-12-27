@@ -149,8 +149,8 @@ func (*RunChanged) Error() string { return "reprocess: the run changed" }
 type Service struct {
 	DB    *db.DB
 	Filer Filer
-	// UndoRun takes back what the runs of a batch changed, and returns those it
-	// left. Its principal must see every document.
+	// UndoRun takes back what the runs of a batch changed, marks them undone and
+	// returns the documents it left. Its principal must see every document.
 	UndoRun    func(ctx context.Context, p authz.Principal, batch string) ([]api.SkippedDocument, error)
 	RunChanges func(ctx context.Context, p authz.Principal, batch string, after int64, limit int) (api.ReprocessChanges, error)
 	RunCounts  func(ctx context.Context, p authz.Principal, batch string) (changed int, err error)

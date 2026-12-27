@@ -102,6 +102,11 @@ func newWorld(t *testing.T) *world {
 			w.undoer = p
 			_, err := d.W.ExecContext(ctx, `UPDATE history SET undone_at = 1 WHERE batch = ? AND document_id NOT IN (SELECT value FROM json_each(?))`,
 				batch, w.skippedIDs())
+			if err != nil {
+				return nil, err
+			}
+			_, err = d.W.ExecContext(ctx, `UPDATE reprocess_runs SET state = 'ended', why = 'undone', ended_at = COALESCE(ended_at, 1), undone_at = 1
+				WHERE batch = ?`, batch)
 			return w.skipped, err
 		},
 	}

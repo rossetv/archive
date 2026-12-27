@@ -209,13 +209,6 @@ func (s *Service) Undo(ctx context.Context, p authz.Principal, id int64) (api.Un
 	if err != nil {
 		return out, err
 	}
-	if err := s.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE reprocess_runs SET state = 'ended', why = 'undone', resting = '',
-			ended_at = COALESCE(ended_at, ?), undone_at = COALESCE(undone_at, ?) WHERE batch = ?`, s.now().Unix(), s.now().Unix(), r.Batch)
-		return err
-	}); err != nil {
-		return out, err
-	}
 
 	list, err := json.Marshal(mine)
 	if err != nil {

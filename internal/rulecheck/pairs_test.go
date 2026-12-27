@@ -188,12 +188,16 @@ func TestAnAnswerIsCleanedOfWhatCannotBeShown(t *testing.T) {
 			Found{With: 1, Quotes: [2]string{rules[0], sign}, Reason: cannotBoth, Offer: quotesAsked}},
 		"new wording too long": {with(func(p *rawPair) { p.NewHere = strings.Repeat("a", maxRule+1) }),
 			Found{With: 1, Quotes: [2]string{rules[0], sign}, Reason: cannotBoth, Offer: quotesAsked}},
+		"new wording for both, one too long": {with(func(p *rawPair) { p.NewHere, p.NewThere = strings.Repeat("a", maxRule+1), signTitle }),
+			Found{With: 1, Quotes: [2]string{rules[0], sign}, Reason: cannotBoth, Offer: quotesAsked}},
 		"a question naming a rule": {with(func(p *rawPair) { p.Offer, p.Question = offerQuestion, "Should rule 2 win?" }),
 			Found{With: 1, Quotes: [2]string{rules[0], sign}, Reason: cannotBoth, Offer: quotesAsked}},
 		"a question with too many answers": {with(func(p *rawPair) {
 			p.Offer, p.Question, p.Answers = offerQuestion, "Which?", []string{"a", " ", "b", "c", "d"}
 		}), Found{With: 1, Quotes: [2]string{rules[0], sign}, Reason: cannotBoth,
 			Offer: Offer{Question: "Which?", Answers: []string{"a", "b", "c"}}}},
+		"the same words quoted from both": {with(func(p *rawPair) { p.Offer, p.QuoteHere, p.QuoteThere = "", "the symbol", "The symbol" }),
+			Found{With: 1, Quotes: [2]string{"the symbol", "The symbol"}, Reason: cannotBoth, Offer: Offer{Question: whichOfTheTwo}}},
 		"a question with one answer": {with(func(p *rawPair) { p.Offer, p.Question, p.Answers = offerQuestion, "Which?", []string{"a"} }),
 			Found{With: 1, Quotes: [2]string{rules[0], sign}, Reason: cannotBoth, Offer: Offer{Question: "Which?", Answers: []string{oneSpaced, sign}}}},
 		"new wording with its note": {with(func(*rawPair) {}), Found{With: 1, Quotes: [2]string{rules[0], sign}, Reason: cannotBoth, Offer: noted}},
@@ -213,12 +217,14 @@ func TestAnAnswerIsCleanedOfWhatCannotBeShown(t *testing.T) {
 
 	many := []string{spell}
 	var raw []rawPair
-	for i := range maxPairs + 2 {
+	// Every other rule of a full list, each named twice: the last is a clash that
+	// must not be lost behind the others.
+	for i := range 39 {
 		many = append(many, strings.Repeat("x", i+1))
 		raw = append(raw, clashing(i+2, spellTitle, ""), clashing(i+2, signTitle, ""))
 	}
-	if got := cleanPairs(raw, many, 0); len(got) != maxPairs || got[1].With != 2 {
-		t.Errorf("of many: %+v", got)
+	if got := cleanPairs(raw, many, 0); len(got) != 39 || got[38].With != 39 || got[38].Rewrite[0] != spellTitle {
+		t.Errorf("of many: %d pairs", len(got))
 	}
 }
 
@@ -284,6 +290,58 @@ func TestAnOfferTakenNeedsNoCheckUnlessAThirdRuleClashed(t *testing.T) {
 		}
 		if p.calls != tc.calls || len(pairsOf(t, d, tc.after)) != tc.calls {
 			t.Errorf("%s: %d calls, pairs %+v", name, p.calls, pairsOf(t, d, tc.after))
+		}
+	}
+}
+
+// Each rule's own suggestion was written without the other's in view.
+func TestTwoClashingRulesEachRewordedByItsOwnSuggestionAreComparedAgain(t *testing.T) {
+	for name, offered := range map[string]rawPair{
+		"a question was offered":       asking(2),
+		"one side was offered wording": clashing(2, spellTitle, ""),
+	} {
+		d, p := open(t), &provider{answer: Judgement{Verdict: Improve, Reason: "Vague.", Rewrite: spellTitle}, pairs: []rawPair{offered}}
+		c := p.client(t)
+		before, after := []string{spell, sign}, []string{spellTitle, signTitle}
+		checkAt(t, d, c, before, 0)
+		p.answer.Rewrite, p.pairs = signTitle, nil
+		checkAt(t, d, c, before, 1)
+		save(t, d, before, after)
+
+		p.pairs = []rawPair{asking(2)}
+		if a := advised(t, d, after)[0]; !a.Wanted(time.Now()) {
+			t.Fatalf("%s: not looked at again: %+v", name, a)
+		}
+		checkAt(t, d, c, after, 0)
+		if got := pairsOf(t, d, after); len(got) != 1 {
+			t.Errorf("%s: pairs = %+v", name, got)
+		}
+	}
+}
+
+func TestARuleAddedInTheWordsOfOneInTheListIsComparedWithIt(t *testing.T) {
+	for name, rule := range map[string]string{
+		"a rule that works":      spell,
+		"a shipped rule, itself": classify.Defaults()[0],
+	} {
+		d, p := open(t), &provider{answer: Judgement{Verdict: Works}}
+		c := p.client(t)
+		before, after := []string{rule}, []string{rule, rule}
+		checkAt(t, d, c, before, 0)
+		save(t, d, before, after)
+
+		p.pairs = []rawPair{{With: 2, Kind: kindSame, Merged: oneRule}}
+		if a := advised(t, d, after)[0]; !a.Wanted(time.Now()) {
+			t.Fatalf("%s: not looked at: %+v", name, a)
+		}
+		checkAt(t, d, c, after, 0)
+		if got := pairsOf(t, d, after); len(got) != 1 || !got[0].Same {
+			t.Errorf("%s: pairs = %+v", name, got)
+		}
+		// A further save with both still there asks nothing.
+		save(t, d, after, append(after, bare))
+		if a := advised(t, d, after)[0]; a.Wanted(time.Now()) {
+			t.Errorf("%s: asked again: %+v", name, a)
 		}
 	}
 }
@@ -578,6 +636,53 @@ func TestAnExceptionClashesOnlyWhileItStandsBelowTheBroaderRule(t *testing.T) {
 		}
 		if p.calls != 1 {
 			t.Errorf("%s: %d requests", name, p.calls)
+		}
+	}
+}
+
+func TestALaterExceptionReplacesAPlainClashAndKeepsWhatWasSaid(t *testing.T) {
+	const (
+		titles    = "Write titles in English."
+		school    = "Letters from the school keep their own language in the title."
+		excepting = "Write titles in English, except letters from the school."
+	)
+	above, below := []string{school, titles}, []string{titles, school}
+	texts := [2]string{titles, school}
+	for name, said := range map[string]string{"nothing": "", "kept": "kept", "answered": "answered"} {
+		d, p := open(t), &provider{answer: Judgement{Verdict: Works}, pairs: []rawPair{asking(1)}}
+		c := p.client(t)
+		ctx := context.Background()
+		checkAt(t, d, c, below, 1) // a plain clash, from the particular rule
+		switch said {
+		case "kept":
+			if _, ok, err := KeepPair(ctx, d, below, texts); !ok || err != nil {
+				t.Fatalf("keep = %v, %v", ok, err)
+			}
+		case "answered":
+			p.reply = reply(offerChange, "", "Letters from the school keep their title.", "")
+			if _, err := Answer(ctx, d, c, "m", below, texts, "As printed", false); err != nil {
+				t.Fatal(err)
+			}
+			p.reply = ""
+		}
+		p.pairs = []rawPair{{With: 1, Kind: "exception_here", Offer: offerChange, NewThere: excepting}}
+		outdate(t, d)
+		checkAt(t, d, c, below, 1)
+
+		if got := pairsOf(t, d, above); len(got) != 0 {
+			t.Errorf("%s: shown with the particular rule above: %+v", name, got)
+		}
+		got := pairsOf(t, d, below)
+		if len(got) != 1 || got[0].Kept != (said == "kept") {
+			t.Fatalf("%s: below = %+v", name, got)
+		}
+		vouched := advised(t, d, []string{excepting})[0].Verdict == Works
+		if said == "answered" {
+			if got[0].Said != "As printed" || got[0].Rewrite[1] == "" || got[0].Rewrite[0] != "" || vouched {
+				t.Errorf("%s: %+v, vouched %v", name, got[0], vouched)
+			}
+		} else if got[0].Question != "" || got[0].Rewrite != [2]string{excepting, ""} || !vouched {
+			t.Errorf("%s: %+v, vouched %v", name, got[0], vouched)
 		}
 	}
 }

@@ -135,7 +135,7 @@ func (s *ruleRequests) fly(ctx context.Context, words string, f *requestFlight, 
 		return
 	}
 	out, _, err := suggest.Suggest(ctx, c, choice.Model, suggest.Request{Text: req.Text, Asked: req.Asked, Attributes: set, Instructions: rules})
-	s.advice.note(ctx, providers[choice.Provider], err)
+	s.advice.note(ctx, askedAI{choice, c}, err)
 	if err != nil {
 		slog.Warn("web: suggest a rule", "err", err)
 		fault := checkFault(err)

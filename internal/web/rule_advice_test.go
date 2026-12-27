@@ -549,6 +549,26 @@ func TestRuleAdviceAsksAKnownFaultOnlyWhenToldToAndRecovers(t *testing.T) {
 	}
 }
 
+func TestRuleAdviceRefusalOfAKeyReplacedMeanwhileIsNotHeldAgainstTheNewOne(t *testing.T) {
+	e := newAdviceEnv(t)
+	e.useAI(t)
+	release := e.hold()
+	defer release()
+	e.refuse = http.StatusUnauthorized
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.do(e.f.Alex, "POST", "/api/rule-advice/check", ruleBody("filing", reminderRule))
+	}()
+	<-e.entered
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"anthropic_key":"sk-two","read":{"provider":"anthropic","model":"model-a"},"classify":{"provider":"anthropic","model":"model-a"}}`)
+	release()
+	<-done
+	if a := e.advice(t, "filing"); !a.Ready || a.NotWorking {
+		t.Errorf("not working %v, fault %q", a.NotWorking, a.Fault)
+	}
+}
+
 func TestRuleAdviceStoredVerdictProvesNothing(t *testing.T) {
 	e := newAdviceEnv(t)
 	e.useAI(t)

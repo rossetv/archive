@@ -144,8 +144,7 @@ test('a closed row leaves the rules page only: the attribute and Activity still 
 
     // It changed nothing, and is still in Activity, where it can be taken up.
     await page.goto('/#/activity');
-    const line = list(page).locator('.li', { hasText: `Filled in ${NAMES[0]}` });
-    await expect(line).toContainText('Stopped');
+    const line = list(page).locator('.li', { hasText: `Stopped filling in ${NAMES[0]}` });
     await expect(line.getByRole('button', { name: 'See what changed' })).toHaveCount(0);
     await noSidewaysScroll(page);
     await standin.control('/ai', { batch: 'go' });

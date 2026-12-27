@@ -34,14 +34,14 @@ async function fromMenu(page, name, item) {
 }
 
 // The rows and the rows' questions of the module, on a settings page that has no screen for them.
-async function mount(page, { full = true, parts = 'strips' } = {}) {
-  await page.evaluate(async ([all, what]) => {
+async function mount(page, { full = true, view = true, parts = 'strips' } = {}) {
+  await page.evaluate(async ([all, what, sees]) => {
     const [m, t, s, d] = await Promise.all(['settings/reprocess.js', 'toast.js', 'sheet.js', 'dom.js'].map(window.appModule));
     const me = { all_collections: all, user: { id: 1 } };
-    const ctx = { me: () => me, toast: t.toast, sheet: s.sheet };
+    const ctx = { me: () => me, can: (perm) => sees || perm !== 'view', toast: t.toast, sheet: s.sheet };
     window.rp = { m, ctx, d };
     if (what === 'strips') document.querySelector('.spage').replaceChildren(m.strips(ctx, {}));
-  }, [full, parts]);
+  }, [full, parts, view]);
 }
 
 // Every start the page asks for, as it was sent.
@@ -482,7 +482,7 @@ test('a row closed by one person still shows the next its way to carry on', asyn
   await home(page);
   const draw = (id) => page.evaluate(async (who) => {
     const [m, t, d] = await Promise.all(['settings/reprocess.js', 'toast.js', 'dom.js'].map(window.appModule));
-    const ctx = { me: () => ({ all_collections: true, user: { id: who } }), toast: t.toast };
+    const ctx = { me: () => ({ all_collections: true, user: { id: who } }), can: () => true, toast: t.toast };
     document.querySelector('.spage').replaceChildren(m.strips(ctx, {}), d.h('p', null, `Drawn for ${who}`));
   }, id);
   await draw(1);
@@ -560,4 +560,24 @@ test('the rules page keeps every run that can be carried on, and of the ended on
   // Closing the newest does not bring an older one up in its place.
   for (const id of [9, 8]) await job(page, `Run ${id}`).getByRole('button', { name: /^Close/ }).click();
   await expect(page.locator('.job b')).toHaveText([/Run 6/, /Run 5/]);
+});
+
+test('a manager of every collection who may not view documents is not told that none is filed', async ({ page }) => {
+  const estimate = { documents: 0, unseen: true, nothing: false, rate: 'half', cost: '$0.40', known: true, tokens: 330000, within: 'day', no_key: false, agreed: 'x' };
+  await page.route('**/api/reprocess/estimate', (r) => r.fulfill({ json: estimate }));
+  await home(page);
+  await mount(page, { view: false, parts: 'none' });
+  await page.evaluate(() => {
+    const { m, ctx, d } = window.rp;
+    const w = m.which(ctx, { subjects: { key: 'amount', way: 'fill' }, touched: '', filed: 0 });
+    document.querySelector('.spage').prepend(d.h('div', { class: 'card pad' }, w.el));
+  });
+  const old = page.getByRole('radio', { name: 'Also those already filed' });
+  await old.check();
+  await expect(old).toHaveAccessibleDescription(/Any in collections you can’t see\. About \$0\.40/);
+  await page.evaluate(() => { window.rp.m.ask(window.rp.ctx, { key: 'amount', way: 'fill' }, { name: 'Amount' }); });
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Any in collections you can’t see');
+  await expect(dialog).not.toContainText('No document');
+  await expect(dialog.getByRole('button', { name: /^Fill in · / })).toBeVisible();
 });

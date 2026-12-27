@@ -29,6 +29,8 @@ export async function attribute(c, ctx, key) {
   if (unfolded.key !== key || untold) unfolded = { key, open: false };
   // Deleting or merging could reach files somebody who sees only some collections does not know of.
   const full = ctx.me().all_collections;
+  // Without the right to view, the count of filed documents is none whatever is filed.
+  const counted = full && ctx.can('view');
   const others = a.other_collections || 0;
   const showCollections = cols.length > 1 || !a.everywhere || !full;
 
@@ -138,7 +140,7 @@ export async function attribute(c, ctx, key) {
   const menu = (anchor) => ctx.menu(anchor, [
     { label: 'Rename', icon: 'edit', fn: rename },
     // Somebody who sees only some collections may see nothing filed while others hold documents.
-    ...(a.on && !running && (all.filed || !full) ? [{ label: 'Fill in older documents', icon: 'sparkle', fn: fill }] : []),
+    ...(a.on && !running && (all.filed || !counted) ? [{ label: 'Fill in older documents', icon: 'sparkle', fn: fill }] : []),
     ...(full && !a.by_archive && targets().length ? [{ label: 'Merge into…', icon: 'link', fn: () => mergeDialog(ctx, a, targets(), cols, gone, senderWord(all.attributes)) }] : []),
     { label: a.on ? 'Turn off' : 'Turn on', icon: a.on ? 'close' : 'check', fn: () => turn(!a.on) },
     ...(full ? [{ sep: true }, { label: 'Delete', icon: 'trash', danger: true, fn: remove }] : []),
@@ -169,9 +171,9 @@ export async function attribute(c, ctx, key) {
   const check = h('button', { type: 'button', class: 'btn small', onclick: () => (a.rule_edited ? ask(ctx, { key, way: 'redo' }, { name: a.name }) : fill()) });
   const paintCheck = () => {
     check.textContent = !a.rule_edited ? 'Fill in older documents'
-      : !full ? 'Check filed ones too' : `Check the ${count(all.filed)} filed ${all.filed === 1 ? 'one' : 'ones'} too`;
+      : !counted ? 'Check filed ones too' : `Check the ${count(all.filed)} filed ${all.filed === 1 ? 'one' : 'ones'} too`;
     // A stopped run's row may offer the same, and one such button is enough.
-    check.hidden = !a.on || running || (full && !all.filed) || now.rule.trim() !== a.rule || Boolean(jobs.querySelector('[data-k$="-check"]'));
+    check.hidden = !a.on || running || (counted && !all.filed) || now.rule.trim() !== a.rule || Boolean(jobs.querySelector('[data-k$="-check"]'));
   };
   const jobs = strips(ctx, {
     key,

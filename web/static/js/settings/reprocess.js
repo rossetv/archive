@@ -29,6 +29,8 @@ const filed = () => api.get('/api/attributes').then((r) => r.filed);
 const amount = (cost) => (cost.startsWith('less') ? cost : `about ${cost}`);
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const seenWords = (n) => (n ? `The ${count(n)} you can see, and ${UNSEEN}.` : `${capital(UNSEEN)}.`);
+// Every collection is no sight of its documents without the right to view them.
+const seesAll = (ctx) => ctx.me().all_collections && ctx.can('view');
 const changed = (detail) => dispatchEvent(new CustomEvent(EVENT, { detail }));
 
 // A refusal comes as a code, which the error words as a sentence.
@@ -87,7 +89,7 @@ let groups = 0;
 export function which(ctx, { subjects, touched, onchange, filed: known }) {
   styles();
   const id = `whens-${++groups}`;
-  const full = ctx.me().all_collections;
+  const full = seesAll(ctx);
   let subs = [subjects].flat();
   let total = known;
   let est = null;
@@ -135,6 +137,16 @@ export function which(ctx, { subjects, touched, onchange, filed: known }) {
     fresh.input.checked = !chosen();
     again.hidden = !error;
     onchange?.();
+    if (picked === 'old') bring();
+  }
+
+  // What is agreed to has to be read: the words of the choice are brought clear of buttons that stick over
+  // them. Not for somebody who types elsewhere, or has scrolled away.
+  function bring() {
+    const at = document.activeElement;
+    if (!el.contains(at) && at.matches('input, textarea, select')) return;
+    const box = old.el.getBoundingClientRect();
+    if (box.top < innerHeight && box.bottom > 0) old.el.scrollIntoView({ block: 'nearest' });
   }
 
   async function look() {
@@ -190,7 +202,7 @@ function question(ctx, subjects, { title, desc, verb = 'Start', keep = 'Only new
     let agreed = '';
     let turn = 0;
     let est = null;
-    const full = ctx.me().all_collections;
+    const full = seesAll(ctx);
     const said = byInstruction(subjects) ? `${desc} ${PUT}` : desc;
     dialog(ctx, { title, desc: said, onClose: () => { turn += 1; resolve(agreed); } }, (close) => {
       const impact = h('div', { class: 'impact run-impact', role: 'status' });
@@ -230,7 +242,7 @@ function question(ctx, subjects, { title, desc, verb = 'Start', keep = 'Only new
 export async function ask(ctx, subject, { name } = {}) {
   const subjects = [subject].flat();
   const fill = subjects.every((s) => s.way === 'fill') && name;
-  const full = ctx.me().all_collections;
+  const full = seesAll(ctx);
   const n = full ? await filed().catch(() => undefined) : undefined;
   const who = subjects.every((s) => s.key === 'origin') ? 'Archive' : 'The AI';
   const agreed = await question(ctx, subjects, fill ? {
@@ -279,7 +291,7 @@ export function dismiss(key) {
 export async function offer(ctx, { subject, documents, text = 'Saved for new documents', label, name }) {
   styles();
   const subjects = [subject].flat();
-  const full = ctx.me().all_collections;
+  const full = seesAll(ctx);
   const n = documents ?? await filed().catch(() => undefined);
   if (full && n === 0) { ctx.toast(text, { kind: 'ok' }); return; }
   const key = subjects[0].key || 'rules';
@@ -466,7 +478,7 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
       if (!run.undone && run.can.includes('retry')) acts.push(button('again', restPress('Try those again', run), () => act(run, 'retry', { rest: run.rest })));
       // On the attribute's page only the newest run speaks for how things stand now.
       const subject = w.check && !run.undone && (!key || newest) && subjectOf(run);
-      if (subject) acts.push(button('check', ctx.me().all_collections ? `Check the ${count(run.documents)} filed ones too` : 'Check filed ones too', () => { ask(ctx, subject, { name: run.name }); }));
+      if (subject) acts.push(button('check', seesAll(ctx) ? `Check the ${count(run.documents)} filed ones too` : 'Check filed ones too', () => { ask(ctx, subject, { name: run.name }); }));
       // The attribute's page goes on offering what can still be taken up, so its row has nothing to close.
       const who = ctx.me().user.id;
       if (!key || !takeable(run)) acts.push(h('button', { type: 'button', class: 'icon-btn small', 'data-k': `${run.id}-close`, 'aria-label': `Close: ${w.title}`, onclick: () => { keep(who, closed(who).add(run.id)); draw(); onChange?.(runs); } }, icon('close', 's')));

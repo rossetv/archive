@@ -302,10 +302,9 @@ func (v verdict) record(ctx context.Context, d *db.DB, j Judgement, pairs []pair
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (list, words) DO UPDATE SET verdict = excluded.verdict, reason = excluded.reason,
 				rewrite = excluded.rewrite, note = excluded.note,
-				-- A kept rule is not asked about again for its list, so a keep found
-				-- with the same abilities was said while this check ran. Said of a warning,
-				-- it does not cover finding that the rule cannot work.
-				kept = CASE WHEN excluded.verdict = 'works' OR rule_advice.abilities < excluded.abilities
+				-- A keep is about the rule's words, so it outlasts a new verdict on them.
+				-- Said of a warning, it does not cover finding that the rule cannot work.
+				kept = CASE WHEN excluded.verdict = 'works'
 					OR (excluded.verdict = 'broken' AND rule_advice.verdict = 'improve') THEN 0 ELSE rule_advice.kept END,
 				abilities = excluded.abilities, tried = excluded.tried, judged_in = excluded.judged_in,
 				tried_in = excluded.tried_in, at = excluded.at, pairs_due = 0, attempts = 0, retry_at = 0`,
@@ -361,7 +360,8 @@ func Recheck(ctx context.Context, tx *sql.Tx) error {
 }
 
 // Keep remembers that the advice on text is not wanted, until the rule is
-// judged again. It reports whether there was advice to set aside.
+// reworded, or found to work, or a warning turns into "cannot work". It reports
+// whether there was advice to set aside.
 func Keep(ctx context.Context, d *db.DB, list List, text string) (bool, error) {
 	return keep(ctx, d, list, words(text))
 }

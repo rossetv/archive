@@ -238,8 +238,38 @@ func TestAnOldVerdictStaysUntilANewOneArrives(t *testing.T) {
 		t.Fatalf("after a failed check: %+v, %v", a, err)
 	}
 	p.down = false
-	if a := check(t, d, c, reminder); a.Kept || a.Failed {
-		t.Errorf("a new verdict: %+v", a)
+	if a := check(t, d, c, reminder); !a.Kept || a.Failed {
+		t.Errorf("the same verdict again: %+v", a)
+	}
+}
+
+func TestANewReleaseDropsAKeepOnlyWhereTheVerdictCallsForIt(t *testing.T) {
+	works := Judgement{Verdict: Works}
+	warning := Judgement{Verdict: Improve, Reason: "Vague."}
+	for name, tc := range map[string]struct {
+		was   Judgement
+		then  []Judgement // one for each release that follows
+		keeps bool
+	}{
+		"a warning that now cannot work":     {warning, []Judgement{broken()}, false},
+		"a rule that works and later cannot": {broken(), []Judgement{works, broken()}, false},
+		"a can't work that is now a warning": {broken(), []Judgement{warning}, true},
+	} {
+		d, p := open(t), &provider{answer: tc.was}
+		c := p.client(t)
+		check(t, d, c, reminder)
+		if kept, err := Keep(context.Background(), d, Filing, reminder[0]); err != nil || !kept {
+			t.Fatalf("%s: keep = %v, %v", name, kept, err)
+		}
+		var a Advice
+		for _, j := range tc.then {
+			outdate(t, d)
+			p.answer = j
+			a = check(t, d, c, reminder)
+		}
+		if a.Kept != tc.keeps || a.Verdict != tc.then[len(tc.then)-1].Verdict {
+			t.Errorf("%s: %+v", name, a)
+		}
 	}
 }
 

@@ -478,10 +478,10 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				if isFive(x) || x.ByArchive() || !applies(x.Key) || byHand[x.Key] {
 					continue
 				}
-				// Not where a fill run has it still to do, or has it out.
+				// Not where a run of it has the document still to do, or has it out.
 				if _, err := tx.ExecContext(ctx, `INSERT INTO attribute_fills (attribute_id, document_id) SELECT ?1, ?2
 					WHERE NOT EXISTS (SELECT 1 FROM reprocess_documents x JOIN reprocess_runs r ON r.id = x.run_id
-						WHERE x.document_id = ?2 AND r.attribute_id = ?1 AND r.way = 'fill' AND r.state <> 'ended'
+						WHERE x.document_id = ?2 AND r.attribute_id = ?1 AND r.state <> 'ended'
 						AND (x.state IN ('sent', 'answered') OR x.state = 'waiting' AND r.state = 'running'))
 					ON CONFLICT DO UPDATE SET tries = 0, after = 0`, x.ID, d.id); err != nil {
 					return err

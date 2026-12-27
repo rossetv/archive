@@ -1,5 +1,6 @@
 // The theme from the first paint on, and stylesheets that fail to arrive.
 const { test, expect } = require('./support/fixtures');
+const { themed } = require('./support/helpers');
 
 const theme = (page) => page.locator('html');
 
@@ -16,7 +17,7 @@ test('dark is the default, and System follows the system and is remembered', asy
   await expect(theme(page)).toHaveAttribute('data-theme', 'dark');
   await page.getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('menuitemradio', { name: 'System' }).click();
-  await expect(theme(page)).toHaveAttribute('data-theme', 'light');
+  await themed(page, 'light');
   await page.reload();
   await expect(theme(page)).toHaveAttribute('data-theme', 'light');
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -40,6 +41,7 @@ test('the theme choice is told to the server, which renders pages that run no sc
   await page.goto('/#/library');
   await expect.poll(cookie).toBe('dark');
   await page.evaluate(() => window.archiveTheme.set('system'));
+  await themed(page, 'light');
   await expect.poll(cookie).toBe('system');
 });
 

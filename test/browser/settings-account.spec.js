@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { account, quiet, slowPasskey, touch } = require('./support/session');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, themed } = require('./support/helpers');
 const { startStandin } = require('./support/standin');
 
 test.describe.configure({ mode: 'parallel' });
@@ -112,11 +112,12 @@ test('the theme control shows a choice made in the account menu', async ({ page 
   await expect(themes.getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true');
   await account(page).click();
   await page.getByRole('menuitemradio', { name: 'System' }).or(page.getByRole('menuitem', { name: 'System' })).click();
+  await themed(page, 'light');
   await expect(themes.getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'true');
   // The menu stays open on a choice, over the page's own control.
   await page.keyboard.press('Escape');
   await themes.getByRole('button', { name: 'Light' }).click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await themed(page, 'light');
 });
 
 test('a sign-in code pasted with a space keeps all six digits', async ({ page }) => {

@@ -549,6 +549,33 @@ func TestBackgroundRuleChecksDoNotInsist(t *testing.T) {
 	})
 }
 
+func TestFindingTheAIWorkingAgainWakesTheRuleChecks(t *testing.T) {
+	e := judging(t, spellRule)
+	woken := func() bool {
+		select {
+		case <-e.set.advice.rules.wake:
+			return true
+		default:
+			return false
+		}
+	}
+	for path, body := range map[string]string{
+		"/api/settings/ai/test": `{"provider":"anthropic"}`,
+		"/api/settings/ai/try":  `{"step":"classify","provider":"anthropic","model":"model-a"}`,
+	} {
+		woken() // what the saves before this left
+		e.refuse = http.StatusUnauthorized
+		e.ok(t, 200, "POST", path, body)
+		if woken() {
+			t.Errorf("%s: woken by a failure", path)
+		}
+		e.refuse = 0
+		if got := e.ok(t, 200, "POST", path, body); !strings.Contains(got, `"ok":true`) || !woken() {
+			t.Errorf("%s: not woken: %s", path, got)
+		}
+	}
+}
+
 func TestAnotherModelStartsTheCountOfFailedRuleChecksAnew(t *testing.T) {
 	e := judging(t, spellRule)
 	e.reply = func(string) string { return "nonsense" }

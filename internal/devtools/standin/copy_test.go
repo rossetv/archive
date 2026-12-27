@@ -264,6 +264,7 @@ func TestAStartOnACopyIsLikeTheFirstStart(t *testing.T) {
 		"failing":    {"-ai", "error400"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			first := start(t, t.TempDir(), args...)
 			want := first.look()
 			first.stop()

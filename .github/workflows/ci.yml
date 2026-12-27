@@ -56,7 +56,7 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           # The slowest packages. The other part takes whatever is not named here.
-          PIPELINE: ./internal/pipeline ./internal/app ./internal/mail ./internal/store ./internal/taxonomy
+          PIPELINE: ./internal/pipeline ./internal/app ./internal/mail ./internal/store ./internal/taxonomy ./internal/mcp
         run: |
           if [ "$PART" = pipeline ]; then
             packages="$PIPELINE"
@@ -103,22 +103,24 @@ jobs:
       matrix:
         # One line each: legs.js reads them to see that together they run everything.
         include:
-          - { project: chromium-laptop, shard: 1/4 }
-          - { project: chromium-laptop, shard: 2/4 }
-          - { project: chromium-laptop, shard: 3/4 }
-          - { project: chromium-laptop, shard: 4/4 }
+          - { project: chromium-laptop, shard: 1/5 }
+          - { project: chromium-laptop, shard: 2/5 }
+          - { project: chromium-laptop, shard: 3/5 }
+          - { project: chromium-laptop, shard: 4/5 }
+          - { project: chromium-laptop, shard: 5/5 }
           - { project: chromium-phone, shard: 1/5 }
           - { project: chromium-phone, shard: 2/5 }
           - { project: chromium-phone, shard: 3/5 }
           - { project: chromium-phone, shard: 4/5 }
           - { project: chromium-phone, shard: 5/5 }
-          - { project: webkit-laptop, shard: 1/7 }
-          - { project: webkit-laptop, shard: 2/7 }
-          - { project: webkit-laptop, shard: 3/7 }
-          - { project: webkit-laptop, shard: 4/7 }
-          - { project: webkit-laptop, shard: 5/7 }
-          - { project: webkit-laptop, shard: 6/7 }
-          - { project: webkit-laptop, shard: 7/7 }
+          - { project: webkit-laptop, shard: 1/8 }
+          - { project: webkit-laptop, shard: 2/8 }
+          - { project: webkit-laptop, shard: 3/8 }
+          - { project: webkit-laptop, shard: 4/8 }
+          - { project: webkit-laptop, shard: 5/8 }
+          - { project: webkit-laptop, shard: 6/8 }
+          - { project: webkit-laptop, shard: 7/8 }
+          - { project: webkit-laptop, shard: 8/8 }
           - { project: webkit-phone, shard: 1/6 }
           - { project: webkit-phone, shard: 2/6 }
           - { project: webkit-phone, shard: 3/6 }

@@ -142,7 +142,7 @@ func TestChangesNameNoAccountOfOnlyTrashedDocumentsToThoseWithoutTheTrash(t *tes
 		t.Helper()
 		for _, read := range []func() ([]taxonomy.Change, error){
 			func() ([]taxonomy.Change, error) { return s.Changes(ctx, p, false, 0) },
-			func() ([]taxonomy.Change, error) { return s.PeopleChanges(ctx, p, 0) },
+			func() ([]taxonomy.Change, error) { return s.ListedChanges(ctx, p, false, 0) },
 		} {
 			changes, err := read()
 			got := [][2]string{}

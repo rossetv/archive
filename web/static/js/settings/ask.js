@@ -1,7 +1,7 @@
 // The box that takes a request in plain words, and what the AI suggests for it.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { api, busy, session, PERSON } from '../api.js';
+import { api, busy, session, PERSON, SAVE_LIMIT } from '../api.js';
 import { loadStyles } from '../shell.js';
 import { KINDS, kindWords } from '../attributes.js';
 import { say, addCleanup } from './ui.js';
@@ -16,6 +16,8 @@ const IDEAS = [
 const MOST_INSTRUCTIONS = 40;
 // Longer than the server gives the AI.
 const ANSWER_LIMIT = 90_000;
+// An add is given as long as any save: the box is dead while one is on its way.
+const LIMIT = { timeout: SAVE_LIMIT };
 // What was typed outlives the page, for the person who typed it.
 const KEPT = 'archive-ask';
 const WORKING = 'Working out what to add…';
@@ -156,14 +158,18 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
         !noAI && !state && h('button', { type: 'button', class: 'btn primary small', onclick: () => request() }, 'Suggest')));
   }
 
+  // Whether an answer may take the keyboard: not from somebody who has gone on to something else, whose next
+  // space would press a button. Nothing focused is what a pressed button that has gone leaves.
+  const waitedFor = () => document.activeElement === document.body || el.firstElementChild.contains(document.activeElement);
+
   // Nothing here can be pressed or typed while what was pressed is stored. Returns what lifts that again.
   function hold() {
     const section = el.firstElementChild;
     const at = document.activeElement;
     section.inert = true;
-    return () => {
+    return (ours = true) => {
       section.inert = false;
-      if (at?.isConnected && !el.contains(document.activeElement)) at.focus({ preventScroll: true });
+      if (ours && at?.isConnected && document.activeElement === document.body) at.focus({ preventScroll: true });
     };
   }
 
@@ -182,8 +188,12 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     if (noRoom()) { refused(noRoom()); return; }
     writing = true;
     const release = hold();
+    let ours;
     try {
-      added(await api.post('/api/rules/add', { text, version: instructions().version }));
+      const now = await api.post('/api/rules/add', { text, version: instructions().version }, LIMIT);
+      // Asked before the list is drawn anew, which drops the keyboard of somebody typing in it.
+      ours = waitedFor();
+      added(now);
     } catch (e) {
       release();
       refused(wording(e));
@@ -191,9 +201,9 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     } finally {
       writing = false;
     }
-    release();
+    release(ours);
     clear();
-    field.focus({ preventScroll: true });
+    if (ours) field.focus({ preventScroll: true });
     offer(ctx, { subject: { rules: [text] }, text: 'Added for new documents' });
   }
 
@@ -250,9 +260,6 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
   }
 
   const lead = (title) => h('div', { class: 'adv-line warn' }, icon('sparkle', 's'), title);
-  // Whether an answer may take the keyboard: not from somebody who has gone on to something else, whose next
-  // space would press a button. Nothing focused is what a pressed button that has gone leaves.
-  const waitedFor = () => document.activeElement === document.body || el.firstElementChild.contains(document.activeElement);
 
   function question({ question: words, answers }) {
     const own = h('input', { class: 'field', 'aria-label': 'Your own answer', placeholder: 'In your own words', maxlength: 1000 });
@@ -437,10 +444,10 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       if (a) {
         const verbed = a.do;
         if (a.do === 'add') {
-          made.attribute = { ...a, key: (await api.post('/api/attributes', draftOf(a))).key };
+          made.attribute = { ...a, key: (await api.post('/api/attributes', draftOf(a), LIMIT)).key };
         } else {
           if (a.do === 'put_back') {
-            await api.post('/api/attributes/put-back', { key: a.key });
+            await api.post('/api/attributes/put-back', { key: a.key }, LIMIT);
             // Put back for good: should the rest fail, the next press must not put it back again.
             a.do = 'turn_on';
           }
@@ -448,12 +455,12 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
           if (a.do !== 'change') patch.on = true;
           if (a.by_archive && a.name.trim() !== attribute.name) patch.name = a.name.trim();
           if (ruleChanged(a)) Object.assign(patch, { rule: oneLine(a.rule), rule_was: a.was });
-          if (Object.keys(patch).length) await api.patch(`/api/attributes/${a.key}`, patch);
+          if (Object.keys(patch).length) await api.patch(`/api/attributes/${a.key}`, patch, LIMIT);
           made.attribute = { ...a };
           for (const [i, v] of a.values.entries()) {
             const typed = a.names[i].trim();
             if (typed === v.name) continue;
-            try { await api.post(`/api/taxonomy/${a.key}/${v.id}/rename`, { name: typed }); } catch (e) { ctx.toast(`${a.name} is on, but ${quoted(v.name)} was not renamed. ${e.message}`, { kind: 'bad' }); }
+            try { await api.post(`/api/taxonomy/${a.key}/${v.id}/rename`, { name: typed }, LIMIT); } catch (e) { ctx.toast(`${a.name} is on, but ${quoted(v.name)} was not renamed. ${e.message}`, { kind: 'bad' }); }
           }
         }
         made.way = way(a);
@@ -463,26 +470,32 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       }
       if (parts.instruction) {
         const text = oneLine(parts.instruction.text);
-        added(await api.post('/api/rules/add', { text, version: instructions().version }));
+        const now = await api.post('/api/rules/add', { text, version: instructions().version }, LIMIT);
+        made.ours = waitedFor();
+        added(now);
         made.instruction = text;
       }
     }
 
+    // What became of an attribute that is stored, where the rest was not.
+    const stands = (a) => `${a.name.trim()}${{ add: ' is added', turn_on: ' is on', put_back: ' is back', change: '’s rule is changed' }[a.do]}`;
+
     async function problem(e, made) {
       const a = parts.attribute;
       if (a && e.stale) {
-        const now = (await api.get('/api/attributes').catch(() => null))?.attributes.find((x) => x.key === a.key);
+        const now = (await api.get('/api/attributes', LIMIT).catch(() => null))?.attributes.find((x) => x.key === a.key);
         if (now) a.was = now.rule;
         stale.hidden = false;
         stale.replaceChildren('This rule has changed since. Look at it again.', now ? h('p', null, `It now says: ${quoted(now.rule)}`) : '');
         drawDiff();
         choice.refresh(subjects());
         // A phone's buttons stick over the foot of the card, where this would be hidden.
-        stale.scrollIntoView({ block: 'center' });
+        if (waitedFor()) stale.scrollIntoView({ block: 'center' });
         return;
       }
       note.hidden = false;
-      note.textContent = made.attribute ? `${made.attribute.name} is added, but the instruction isn’t. ${wording(e)}` : wording(e);
+      const rest = made.attribute?.do === 'add' ? 'the instruction isn’t.' : 'the instruction isn’t added.';
+      note.textContent = made.attribute ? `${stands(made.attribute)}, but ${rest} ${wording(e)}` : wording(e);
     }
 
     async function press() {
@@ -491,6 +504,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       // What was on the button as it was pressed is what is agreed.
       const filed = choice.chosen();
       const agreed = choice.agreed();
+      const onButton = document.activeElement === btn;
       const made = {};
       adding = true;
       stale.hidden = true;
@@ -508,18 +522,21 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
         relabel();
         await problem(e, made);
         release();
+        // The button waits for its cost again, which would drop the keyboard to the page.
+        if (onButton && btn.disabled && [btn, document.body].includes(document.activeElement)) card.querySelector('.suggest-foot .btn:not(.primary)').focus({ preventScroll: true });
         // The attribute is stored, and a next press would add the instruction only: its filling is offered.
         if (filed && made.attribute) {
           const a = made.attribute;
-          offer(ctx, { subject: { key: a.key, way: made.way }, text: `${a.name.trim()} is added, but nothing was started on the filed documents`, name: a.name.trim() });
+          offer(ctx, { subject: { key: a.key, way: made.way }, text: `${stands(a)}, but nothing was started on the filed documents`, name: a.name.trim() });
         }
         return;
       }
-      release();
+      const ours = made.ours ?? waitedFor();
+      release(ours);
       // Words typed since this was asked are not part of what was added.
       if (field.value.trim() === requested) clear();
       else { drop(); paint(); }
-      field.focus({ preventScroll: true });
+      if (ours) field.focus({ preventScroll: true });
       const a = made.attribute;
       let what = 'Instruction added';
       if (a) {

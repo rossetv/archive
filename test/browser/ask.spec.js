@@ -400,10 +400,13 @@ test('a card that says a list is full comes right when room is made, with its ed
   await expect(filed(page)).toBeChecked();
   expect(requests).toHaveLength(1);
 
+  await press(page, 'Not now');
   await request(page, BRITISH);
   const why = card(page).getByRole('alert');
   await expect(why).toContainText('Delete one');
-  await page.getByRole('button', { name: /^Delete instruction 40/ }).click();
+  // A phone's closed row shows no buttons.
+  await page.getByRole('button', { name: /^Edit instruction 40:/ }).click();
+  await press(page, 'Delete instruction 40');
   // Not stored yet: the server would still refuse.
   await expect(why).toContainText('Press Save first');
   await expect(main(page)).toBeDisabled();
@@ -442,4 +445,93 @@ test('a name in a suggestion is no longer than the server takes', async ({ page 
   await name.fill('');
   await name.pressSequentially('n'.repeat(45));
   await expect(name).toHaveValue('n'.repeat(40));
+});
+
+test('an add that ends while something else is typed leaves the keyboard there', async ({ page, expectError }) => {
+  await home(page);
+  expectError(500, '/api/rules/add');
+  for (const fails of [true, false]) {
+    let free;
+    const held = new Promise((resolve) => { free = resolve; });
+    await page.route('**/api/rules/add', async (route) => {
+      await held;
+      if (fails) await route.fulfill({ status: 500, json: { error: 'no room left' } });
+      else await route.fallback();
+    });
+    await box(page).fill('Keep titles short');
+    await press(page, 'Add as written');
+    await page.getByRole('button', { name: /^Edit instruction 1:/ }).click();
+    const typing = page.getByRole('textbox', { name: 'Instruction 1', exact: true });
+    await typing.fill('One');
+    free();
+    if (fails) {
+      await expect(page.getByRole('alert').filter({ hasText: 'o room left' })).toBeVisible();
+      await page.keyboard.type(' and two');
+      await expect(page.locator(':focus')).toHaveValue('One and two');
+      await page.keyboard.press('Escape');
+    } else {
+      await expect(toast(page, 'Added for new documents')).toBeVisible();
+      await expect(box(page)).not.toBeFocused();
+    }
+    await page.unroute('**/api/rules/add');
+  }
+});
+
+test('an add that is never answered gives the box back', async ({ page, expectError }) => {
+  await page.clock.install();
+  // The browser's own time limit does not follow the test's clock.
+  await page.addInitScript(() => {
+    AbortSignal.timeout = (ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+      return c.signal;
+    };
+  });
+  await home(page);
+  const hang = (route) => (route.request().method() === 'POST' ? null : route.fallback());
+  await page.route('**/api/rules/add', hang);
+  await page.route('**/api/attributes', hang);
+  expectError(0, '/api/rules/add');
+  expectError(0, '/api/attributes');
+  const lost = page.getByRole('alert').filter({ hasText: 'it may or may not have been added' });
+  await box(page).fill('Keep titles short');
+  await press(page, 'Add as written');
+  await page.clock.runFor(61_000);
+  await expect(lost).toBeVisible();
+  await request(page, COUNTRY);
+  await main(page).click();
+  await page.clock.runFor(61_000);
+  await expect(lost).toBeVisible();
+  await expect(main(page)).toBeEnabled();
+});
+
+test('after an add and start that failed, the keyboard is on the card, and what was done is said', async ({ page, expectError }) => {
+  await home(page);
+  await request(page, 'remind me by email');
+  await filed(page).check();
+  await expect(main(page)).toHaveText(/and start/);
+  await page.route('**/api/attributes/*', (r) => r.fulfill({ status: 500, json: { error: 'no room left' } }));
+  expectError(500, '/api/attributes/due');
+  let free;
+  const held = new Promise((resolve) => { free = resolve; });
+  await page.route('**/api/reprocess/estimate', async (route) => { await held; await route.fallback(); });
+  await main(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(card(page).getByRole('alert')).toContainText('room left');
+  await expect(card(page).getByRole('button', { name: 'Not now' })).toBeFocused();
+  free();
+});
+
+test('an attribute turned on without its instruction is said to be on', async ({ page, expectError }) => {
+  await home(page);
+  await page.route('**/api/rule-request', (r) => r.fulfill({ json: { cannot: '', question: '', answers: [], attribute: { do: 'turn_on', key: 'due', name: 'Due', kind: 'date', rule: 'When it has to be paid.', was: 'When it has to be paid.' }, instruction: 'Be brief.' } }));
+  await page.route('**/api/attributes/*', (r) => r.fulfill({ json: {} }));
+  await page.route('**/api/rules/add', (r) => r.fulfill({ status: 500, json: { error: 'no room left' } }));
+  expectError(500, '/api/rules/add');
+  await request(page, 'remind me');
+  await filed(page).check();
+  await expect(main(page)).toHaveText(/and start/);
+  await main(page).click();
+  await expect(card(page).getByRole('alert')).toContainText('Due is on, but the instruction isn’t added.');
+  await expect(toast(page, 'Due is on, but nothing was started on the filed documents')).toBeVisible();
 });

@@ -2,6 +2,8 @@ const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
 const { noSidewaysScroll, besidePaper, openDetails, closeDetails, saveSaid } = require('./support/helpers');
 
+test.describe.configure({ mode: 'parallel' });
+
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 const saved = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
 

@@ -4,6 +4,7 @@ const { openDetails, closeDetails } = require('./support/helpers');
 
 // Each test settles the document that waits, or changes what the household records.
 test.use({ ownStandin: true, standinFlags: ['-attributes', 'library'] });
+test.describe.configure({ mode: 'parallel' });
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 const read = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();

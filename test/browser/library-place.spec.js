@@ -2,6 +2,8 @@ const { test, expect } = require('./support/fixtures');
 const { searchBox } = require('./support/helpers');
 const { answerFirstPages, endsSession, signIn, signOutFromMenu, ask } = require('./support/session');
 
+test.describe.configure({ mode: 'parallel' });
+
 const rows = (page) => page.locator('#results .entry');
 const row = (page, title) => page.locator('#results').getByRole('link', { name: title, exact: true });
 const billChip = (page) => page.getByRole('button', { name: /^Bill\s*\d+$/ });

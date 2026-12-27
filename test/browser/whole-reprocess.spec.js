@@ -5,6 +5,7 @@ const { noSidewaysScroll } = require('./support/helpers');
 
 // gpt-6-luna has a known price; -american adds spellings for an instruction to change.
 test.use({ standinFlags: ['-attributes', 'settings', '-american', '-model', 'gpt-6-luna'], ownStandin: true });
+test.describe.configure({ mode: 'parallel' });
 
 const LONG = 60_000;
 

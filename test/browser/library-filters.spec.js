@@ -1,6 +1,8 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll } = require('./support/helpers');
 
+test.describe.configure({ mode: 'parallel' });
+
 // The server's counts, with extra senders and whatever else a test needs.
 async function facets(page, change) {
   await page.route(/\/api\/facets\b/, async (route) => {

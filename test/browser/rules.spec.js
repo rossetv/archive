@@ -1,5 +1,7 @@
 const { test, expect } = require('./support/fixtures');
 
+test.describe.configure({ mode: 'parallel' });
+
 const PATH = '/#/settings/rules';
 
 async function open(page) {

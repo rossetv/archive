@@ -2,6 +2,8 @@ const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll } = require('./support/helpers');
 const { addDocument } = require('./support/documents');
 
+test.describe.configure({ mode: 'parallel' });
+
 const PAGES = {
   overview: 'Settings', account: 'Your account', signin: 'Sign-in', users: 'Users and groups',
   collections: 'Collections', ai: 'AI providers', rules: 'Classification rules', email: 'Email inbox', confirmations: 'Confirmation emails',

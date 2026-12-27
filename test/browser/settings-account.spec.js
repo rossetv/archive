@@ -3,6 +3,8 @@ const { account, quiet, slowPasskey, touch } = require('./support/session');
 const { noSidewaysScroll } = require('./support/helpers');
 const { startStandin } = require('./support/standin');
 
+test.describe.configure({ mode: 'parallel' });
+
 const open = async (page) => {
   await page.goto('/#/settings/account');
   await expect(page.getByText('Where you’re signed in')).toBeVisible();

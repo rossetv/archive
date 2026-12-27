@@ -2,6 +2,8 @@ const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
 const { account, endsSession, signOutFromMenu } = require('./support/session');
 
+test.describe.configure({ mode: 'parallel' });
+
 // The message on screen; the status role also reads each one out and marks loading.
 const message = (page) => page.locator('.toast:not(.leaving) .msg');
 const tray = (page) => page.getByRole('region', { name: 'Files being added' });

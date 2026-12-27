@@ -5,6 +5,8 @@ const { addDocument } = require('./support/documents');
 const { openDetails } = require('./support/helpers');
 const { account, answerFirstPages, endsSession, signOutFromMenu } = require('./support/session');
 
+test.describe.configure({ mode: 'parallel' });
+
 const message = (page) => page.locator('.toast:not(.leaving) .msg');
 const tray = (page) => page.getByRole('region', { name: 'Files being added' });
 

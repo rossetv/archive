@@ -1,6 +1,8 @@
 const { test, expect } = require('./support/fixtures');
 const { openDetails, closeDetails } = require('./support/helpers');
 
+test.describe.configure({ mode: 'parallel' });
+
 const along = (page) => page.locator('.along');
 const next = (page) => along(page).getByRole('button', { name: 'Next document' });
 const onDocument = (page, id) => expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));

@@ -2,6 +2,8 @@ const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
 const { noSidewaysScroll, openPage, openDetails } = require('./support/helpers');
 
+test.describe.configure({ mode: 'parallel' });
+
 async function addTrashed(page, standin, count) {
   const docs = [];
   for (let i = 0; i < count; i++) {

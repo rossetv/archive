@@ -3,6 +3,7 @@ const { noSidewaysScroll } = require('./support/helpers');
 
 // Five ready-made attributes on, with Account, Team and Club: eight in all. gpt-6-luna has a price, so the estimates carry one.
 test.use({ standinFlags: ['-attributes', 'settings', '-model', 'gpt-6-luna'] });
+test.describe.configure({ mode: 'parallel' });
 
 const PATH = '/#/settings/attributes';
 

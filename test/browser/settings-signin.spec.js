@@ -3,6 +3,7 @@ const { noSidewaysScroll } = require('./support/helpers');
 
 // Flags no other file asks for give this one a stand-in of its own, which it may change.
 test.use({ standinFlags: ['-docs', '2'] });
+test.describe.configure({ mode: 'parallel' });
 
 const bar = (page) => page.getByRole('region', { name: 'Unsaved changes' });
 const openProxies = (page) => page.getByRole('button', { name: 'Set up trusted proxies' }).click();

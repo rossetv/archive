@@ -3,6 +3,7 @@ const { noSidewaysScroll } = require('./support/helpers');
 
 // A flag value of its own keeps the collections and rules changed here from other files' pages.
 test.use({ standinFlags: ['-docs', '13'] });
+test.describe.configure({ mode: 'parallel' });
 
 const UPLOADER = { kind: 'uploader', user: { id: 2, name: 'Sam' }, collection: { id: 1, name: 'Household' } };
 

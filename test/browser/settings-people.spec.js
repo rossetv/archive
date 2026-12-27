@@ -4,6 +4,7 @@ const { noSidewaysScroll } = require('./support/helpers');
 
 // These tests change people and groups, so this file gets a stand-in nothing else uses.
 test.use({ standinFlags: ['-docs', '11'] });
+test.describe.configure({ mode: 'parallel' });
 
 // Calls the API as the administrator, whoever the page is signed in as.
 async function asAdmin(playwright, standin, fn) {

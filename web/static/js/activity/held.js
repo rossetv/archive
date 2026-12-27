@@ -1,6 +1,6 @@
 // Mail held back from filing, and what an admin does with it.
 import { busy as whileBusy } from '../api.js';
-import { h } from '../dom.js';
+import { h, radios } from '../dom.js';
 import { icon } from '../icons.js';
 import { when } from '../common.js';
 import { act, load } from '../activity.js';
@@ -39,8 +39,7 @@ const button = (m, act, label, onclick, kind) => h('button', { type: 'button', c
 
 // What can be done with a message, in its row and on its own page.
 export const decisions = (m) => [
-  mayAllow(m) && button(m, 'allow', 'Allow sender…', (e) => whileBusy(e.currentTarget, () => holdSheet(m, true))),
-  button(m, 'file', 'File once', (e) => whileBusy(e.currentTarget, () => holdSheet(m, false))),
+  button(m, 'file', 'File…', (e) => whileBusy(e.currentTarget, () => holdSheet(m))),
   button(m, 'drop', 'Discard', () => drop(m), 'ghost')];
 
 function row(m) {
@@ -52,7 +51,7 @@ function row(m) {
       WHY[m.reason] && h('div', { class: ['s held-why', m.reason] },
         h('span', { 'aria-hidden': 'true' }, WHY[m.reason][0]), h('span', { class: 'vh' }, WHY[m.reason][1])),
       m.filed > 0 && h('div', { class: 's held-why' }, partly(m))),
-    h('div', { class: 'acts' }, button(m, 'open', 'Open', () => A.st.ctx.navigate(page)), decisions(m)));
+    h('div', { class: 'acts' }, decisions(m)));
 }
 
 const buttonsOf = (id) => A.st?.root.querySelectorAll(`:is(.held-row, .letter .c-actions)[data-id="${id}"] button`) ?? [];
@@ -171,8 +170,22 @@ function allowed(m, r) {
   ].filter(Boolean).join('. ') + '.';
 }
 
-// allow: add the sender to the allow-list as well as filing the message; otherwise file it just this once.
-async function holdSheet(m, allow) {
+// The two ways to file, for a sender who may be allowed. picked hears whether it is from now on.
+function ways(picked) {
+  const way = (always, title, words) => h('button', { type: 'button', class: 'choice', role: 'radio', 'aria-checked': String(!always), onclick: (e) => {
+    for (const el of group.children) el.setAttribute('aria-checked', String(el === e.currentTarget));
+    paint();
+    picked(always);
+  } }, h('span', { class: 'radio' }), h('span', null, h('span', { class: 't' }, title), h('span', { class: 's' }, words)));
+  const group = h('div', { class: 'held-ways', role: 'radiogroup', 'aria-label': 'What to file' },
+    way(false, 'Only this email', 'The sender is not added to Who may send in.'),
+    way(true, 'This sender from now on', 'Also files their other held mail and what they send later. Mail that fails the sender check, or has nothing to file, stays held.'));
+  const paint = radios(group);
+  return group;
+}
+
+// Files the message just this once, or also adds its sender to the allow-list.
+async function holdSheet(m) {
   const { ctx } = A.st;
   let users;
   try {
@@ -182,8 +195,8 @@ async function holdSheet(m, allow) {
     return;
   }
   if (!A.st) return;
-  const select = h('select', { class: 'field', 'aria-label': 'File as' }, users.map((u) => h('option', { value: u.id }, u.name)));
-  const mail = m.from ? `Mail from ${m.from}` : 'This mail';
+  const select = h('select', { class: 'field', 'aria-label': 'File as', 'aria-describedby': 'held-as-hint' }, users.map((u) => h('option', { value: u.id }, u.name)));
+  let allow = false;
   let sheet;
   const go = h('button', { type: 'button', class: 'btn primary', disabled: !users.length, onclick: () => {
     sheet.close();
@@ -193,19 +206,25 @@ async function holdSheet(m, allow) {
       const filed = r?.documents_filed;
       ctx.toast(allow ? allowed(m, r) : filed ? sent(filed) : 'The message gave no document to file, so it stays held', { kind: 'ok' });
     });
-  } }, allow ? 'Allow and file' : 'File once');
-  const heading = allow ? 'Allow this sender?' : 'File this mail once?';
+  } }, 'File once');
+  const choices = mayAllow(m) && ways((always) => {
+    allow = always;
+    go.textContent = always ? 'Allow and file' : 'File once';
+  });
+  const why = WHY[m.reason]?.[1];
+  const heading = 'File this email?';
   const content = document.createDocumentFragment();
   content.append(
     sheetHead(heading, () => sheet.close()),
     h('p', { class: 'strong held-text' }, h('bdi', null, m.subject || '(no subject)')),
-    ...(WHY[m.reason] ? [h('p', { class: 'desc held-text' }, WHY[m.reason][1])] : []),
-    h('p', { class: 'desc held-text' }, allow
-      ? `${mail} is filed with the permissions of the person you choose, and so is their other held mail and what they send later. Mail that fails the sender check stays held, as does held mail with nothing to file.`
-      : `${mail} is filed with the permissions of the person you choose.${m.from ? ' The sender is not added to Who may send in.' : ''}`),
-    h('div', { class: 'panel-body' }, users.length
-      ? h('label', null, h('span', { class: 'label' }, 'File as'), select)
+    ...(m.from || why ? [h('p', { class: 'desc held-text' }, m.from && [h('bdi', null, m.from), '. '], why)] : []),
+    h('div', { class: 'panel-body' }, choices, users.length
+      ? h('div', null, h('label', null, h('span', { class: 'label' }, 'File as'), select),
+        h('p', { class: 'hint held-as', id: 'held-as-hint' }, 'It is filed with this person’s permissions.',
+          !choices && m.from && ' The sender is not added to Who may send in.'))
       : h('p', { class: 'hint' }, 'Nobody you can choose may add documents.')),
-    h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => sheet.close() }, 'Cancel'), go));
+    h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn dlg-cancel', onclick: () => sheet.close() }, 'Cancel'), go));
   sheet = ctx.sheet(content, { label: heading });
+  // The keyboard would otherwise start on "File as", past the choice to be made first.
+  if (choices) choices.firstChild.focus();
 }

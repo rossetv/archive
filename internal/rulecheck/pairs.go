@@ -199,7 +199,12 @@ func cleanOffer(kind string, o Offer, texts, quotes [2]string) (Offer, bool) {
 	switch kind {
 	case offerChange:
 		for i, text := range o.Rewrite {
-			if line := newWording(text); line != cleantext.Line(texts[i], math.MaxInt) {
+			line := newWording(text)
+			// Half of a change may not settle the clash.
+			if line == "" && cleantext.Line(text, math.MaxInt) != "" {
+				return Offer{}, false
+			}
+			if line != cleantext.Line(texts[i], math.MaxInt) {
 				out.Rewrite[i] = line
 			}
 		}

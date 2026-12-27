@@ -188,6 +188,8 @@ func TestAnAnswerIsCleanedOfWhatCannotBeShown(t *testing.T) {
 			Found{With: 1, Quotes: [2]string{rules[0], sign}, Reason: cannotBoth, Offer: quotesAsked}},
 		"new wording too long": {with(func(p *rawPair) { p.NewHere = strings.Repeat("a", maxRule+1) }),
 			Found{With: 1, Quotes: [2]string{rules[0], sign}, Reason: cannotBoth, Offer: quotesAsked}},
+		"new wording for both, one too long": {with(func(p *rawPair) { p.NewHere, p.NewThere = strings.Repeat("a", maxRule+1), signTitle }),
+			Found{With: 1, Quotes: [2]string{rules[0], sign}, Reason: cannotBoth, Offer: quotesAsked}},
 		"a question naming a rule": {with(func(p *rawPair) { p.Offer, p.Question = offerQuestion, "Should rule 2 win?" }),
 			Found{With: 1, Quotes: [2]string{rules[0], sign}, Reason: cannotBoth, Offer: quotesAsked}},
 		"a question with too many answers": {with(func(p *rawPair) {

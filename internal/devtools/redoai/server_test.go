@@ -224,6 +224,21 @@ func TestAnAnthropicBatchShowsResultsAndCanBeDeletedOnlyOnceEnded(t *testing.T) 
 	}
 }
 
+func TestARefusedModelsAnthropicBatchIsTakenAndEachItemErrs(t *testing.T) {
+	t.Parallel()
+	c := serve(t)
+	set(t, c.s, "refuse", 0)
+	id := c.object(200, "POST", "/v1/messages/batches", `{"requests":[{"custom_id":"t-1","params":{"model":"m-1"}}]}`)["id"].(string)
+	got := c.object(200, "GET", "/v1/messages/batches/"+id, "")
+	if got["processing_status"] != "ended" {
+		t.Fatalf("%v", got)
+	}
+	res := c.lines("/v1/messages/batches/" + id + "/results")["t-1"]
+	if !strings.Contains(res, `"type":"not_found_error"`) || !strings.Contains(res, `"message":"model: m-1"`) || strings.Contains(res, "usage") {
+		t.Errorf("result: %s", res)
+	}
+}
+
 func TestAnAnthropicBatchThatIsAnsweredCarriesEachMessage(t *testing.T) {
 	t.Parallel()
 	c := serve(t)

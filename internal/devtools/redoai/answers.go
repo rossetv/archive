@@ -180,8 +180,8 @@ func redo(q question, form map[string]property, asked string) any {
 // shaped puts a current value into the form filing answers with.
 func shaped(p property, was any) any {
 	s, _ := was.(string)
-	switch {
-	case p.Type == "array":
+	switch p.Type {
+	case "array":
 		if l, ok := was.([]any); ok {
 			return l
 		}
@@ -189,7 +189,7 @@ func shaped(p property, was any) any {
 			return []any{s}
 		}
 		return []any{}
-	case p.Type == "object":
+	case "object":
 		if m, ok := was.(map[string]any); ok {
 			return m
 		}

@@ -333,8 +333,6 @@ func (s *Server) createAnthropic(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !valid(items):
 		refuse(w, 400, "invalid_request_error", "stand-in: each request needs its own custom_id")
-	case s.mode == "refuse":
-		refuse(w, 404, "not_found_error", "stand-in: this model takes no batches")
 	case s.mode == "toomany":
 		refuse(w, 429, "rate_limit_error", "stand-in: too many requests are waiting")
 	default:
@@ -358,7 +356,8 @@ func (s *Server) advance(b *batch) {
 		return
 	}
 	b.ended = true
-	if b.fate != "" {
+	// Anthropic takes a batch for a model it does not know and fails each item.
+	if b.fate != "" && !b.anthropic {
 		return
 	}
 	var out, errs bytes.Buffer
@@ -371,6 +370,13 @@ func (s *Server) advance(b *batch) {
 		status, answer := 0, []byte(nil)
 		switch {
 		case b.cancelled:
+		case b.fate == "refuse":
+			var p struct {
+				Model string `json:"model"`
+			}
+			_ = json.Unmarshal(it.body, &p)
+			status = http.StatusNotFound
+			answer, _ = json.Marshal(map[string]any{"error": map[string]string{"type": "not_found_error", "message": "model: " + p.Model}})
 		case s.fail > 0 && s.fail >= b.position(it.id):
 			status, answer = 500, []byte(`{"error":{"type":"api_error","message":"stand-in: no answer"}}`)
 		case b.anthropic:
@@ -419,7 +425,7 @@ func (s *Server) advance(b *batch) {
 			line(&errs, v)
 		}
 	}
-	if !b.cancelled {
+	if !b.cancelled && b.fate == "" {
 		s.fail = max(0, s.fail-len(b.items))
 	}
 	if b.anthropic {

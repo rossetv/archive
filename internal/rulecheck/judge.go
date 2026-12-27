@@ -219,7 +219,7 @@ const pairsAsked = `pairs: how the rule checked stands to the other rules of the
 // answering is the instructions for settling a clash from what the household
 // answered.
 func answering(set attributes.Set) string {
-	return fmt.Sprintf(`You settle two classification rules of a household's document archive that clash, using what the household answered when asked. A separate AI, the filing step, follows the numbered rules each time it files one document; where two disagree, the one nearer the top wins.
+	return fmt.Sprintf(`You settle two classification rules of a household document archive that clash, using what the household answered when asked. A separate AI, the filing step, follows the numbered rules each time it files one document; where two disagree, the one nearer the top wins.
 
 %s
 

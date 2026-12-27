@@ -64,16 +64,16 @@ function row(r) {
 // The message said last, which the next one takes the place of.
 let told;
 
-// The row it was pressed in may be gone, so this says where the run is followed.
+// It stays until dismissed: the row it was pressed in may be gone, and this says where the run is followed.
 function goesOn(ctx, words) {
   told?.close();
   const may = ctx.can('manage_settings');
   const lead = may ? `${words}. Follow it in ` : `${words}.`;
-  const mine = ctx.toast(may ? `${lead}Classification rules` : lead, { kind: 'ok', linked: may, dismiss: () => {} });
+  const mine = ctx.toast(may ? `${lead}Classification rules` : lead, { kind: 'ok', sticky: true, dismiss: () => {} });
   told = mine;
   if (!may) return;
   // A message takes only words, so the link is put into the newest box.
-  const msg = [...document.querySelectorAll('.toasts > .toast.note:not(.leaving)')].at(-1)?.querySelector('.msg');
+  const msg = [...document.querySelectorAll('.toasts > .toast.running:not(.tray, .leaving)')].at(-1)?.querySelector('.msg');
   msg?.replaceChildren(lead, h('a', { href: '#/settings/rules', onclick: () => mine.close() }, 'Classification rules'));
 }
 

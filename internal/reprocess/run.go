@@ -263,6 +263,13 @@ func (s *Service) resume(ctx context.Context, p authz.Principal, id int64, seen 
 			_, err = tx.ExecContext(ctx, `UPDATE reprocess_documents SET state = IIF(answer IS NULL, 'waiting', 'answered'),
 				tries = 0, after = 0, batch_id = NULL WHERE run_id = ? AND state = 'unanswered'`, id)
 		}
+		if err != nil || run.AttributeID == 0 {
+			return err
+		}
+		// What was queued to be filled since is asked for by the run again.
+		_, err = tx.ExecContext(ctx, `DELETE FROM attribute_fills WHERE attribute_id = ? AND document_id IN
+			(SELECT document_id FROM reprocess_documents WHERE run_id = ? AND state IN ('waiting', 'sent', 'answered'))`,
+			run.AttributeID, id)
 		return err
 	})
 	if err != nil {

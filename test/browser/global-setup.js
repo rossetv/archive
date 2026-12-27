@@ -22,7 +22,8 @@ module.exports = async () => {
   if (PROJECT && SHARD) {
     const kinds = [...job(PROJECT, SHARD).kinds].map((flags) => JSON.parse(flags));
     const drawn = PROJECT.startsWith('webkit') && kinds.find((flags) => !flags.includes('-empty'));
-    await Promise.all([...kinds.map((flags) => made(kind(flags))), drawn && drawFirst(drawn)]);
+    // Each worker draws one too, so a failure here is left for a test to show.
+    await Promise.all([...kinds.map((flags) => made(kind(flags))), drawn && drawFirst(drawn).catch(() => {})]);
   }
   return () => fs.rmSync(dir, { recursive: true, force: true });
 };

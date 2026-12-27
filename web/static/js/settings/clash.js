@@ -31,7 +31,7 @@ const KEPT_WORDS = 7;
 
 const words = (s) => s.match(/\S+\s*/g) || [];
 // What a new wording changes, word by word: runs of words that stay (''), go ('del') or come ('ins').
-function diff(from, to) {
+export function diff(from, to) {
   const a = words(from);
   const b = words(to);
   const same = (i, j) => a[i].trim() === b[j].trim();

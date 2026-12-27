@@ -336,3 +336,12 @@ func TestReprocessIsLoggedOnlyWhenARunChanges(t *testing.T) {
 		t.Errorf("logged %q", got)
 	}
 }
+
+func TestReprocessLogsASumUnderACentAsThat(t *testing.T) {
+	e := newReprocessEnv(t)
+	e.perDocument = 1
+	e.press(t, "Money: amounts in words")
+	if got := e.logged(t); len(got) != 1 || got[0] != "started less than $0.01" {
+		t.Errorf("logged %q", got)
+	}
+}

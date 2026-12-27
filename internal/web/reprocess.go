@@ -147,6 +147,8 @@ func agreedFigure(ctx context.Context, s *settingsAPI, id int64) string {
 	switch {
 	case err != nil || run.Rate == "free":
 		return ""
+	case run.Priced && run.Estimate < 10_000: // a cent
+		return "less than $0.01"
 	case run.Priced:
 		return fmt.Sprintf("about $%.2f", float64(run.Estimate)/1e6)
 	}

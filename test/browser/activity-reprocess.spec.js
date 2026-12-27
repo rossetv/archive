@@ -224,3 +224,32 @@ test('an undo from Activity by somebody with limited sight says that more may be
     await expect(toast(page, 'Put back 46 documents, and any in collections you can’t see')).toBeVisible();
   });
 });
+
+test('where to follow a run that goes on is said for long enough to reach it, and then no more', async ({ page, standin, playwright }) => {
+  await asAdmin(playwright, standin, async (call) => {
+    await press(call);
+    await page.clock.install();
+    // The stand-in leaves no run to be taken up without waiting, so the row is given the button.
+    await page.route('**/api/activity', async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.people.rows.find((r) => r.run).again = [{ id: 1, do: 'carry_on', name: NAMES[0], rest: '', known: true }];
+      await route.fulfill({ response: res, json: body });
+    });
+    await page.route('**/api/reprocess/1/carry-on', (r) => r.fulfill({ json: {} }));
+    await page.goto('/#/activity');
+    await row(page).getByRole('button', { name: 'Carry on' }).click();
+    const told = page.locator('.toasts .toast').filter({ hasText: 'Carrying on. Follow it in' });
+    const link = told.getByRole('link', { name: 'Classification rules' });
+    await expect(link).toBeVisible();
+    // Longer than a message with nothing to reach stays.
+    await page.clock.fastForward('00:05');
+    await link.focus();
+    await page.clock.fastForward('00:30');
+    await expect(link).toBeFocused();
+    await link.blur();
+    await page.mouse.move(0, 0);
+    await page.clock.fastForward('00:08');
+    await expect(told).toHaveCount(0);
+  });
+});

@@ -69,7 +69,7 @@ function arm(item) {
   clearTimeout(item.timer);
   // A message still waiting its turn has not been seen.
   if (item.sticky || item.hover || item.focus || item.busy || !item.el.getClientRects().length) return;
-  item.timer = setTimeout(() => close(item), item.button ? 7000 : 3500);
+  item.timer = setTimeout(() => close(item), item.button || item.linked ? 7000 : 3500);
 }
 
 function close(item) {
@@ -170,8 +170,9 @@ export function clearToasts() {
 }
 
 // Shows a message. undo and action.fn may return a promise; dismiss adds a close button and is told when it is used.
+// linked says that the caller puts a link into the words, which stay as long as a button does.
 // The handle changes or closes this message only, not a later one that took its place.
-export function toast(text, { kind = '', undo, action, sticky = false, dismiss } = {}) {
+export function toast(text, { kind = '', undo, action, sticky = false, dismiss, linked = false } = {}) {
   host();
   if (kind === 'bad') failures++;
   // A plain failure has a place of its own, or the success that follows would wipe it.
@@ -186,7 +187,7 @@ export function toast(text, { kind = '', undo, action, sticky = false, dismiss }
   }
   item ||= create(slot);
   const version = ++item.version;
-  Object.assign(item, { sticky, dismiss, said: ++spoken });
+  Object.assign(item, { sticky, dismiss, linked, said: ++spoken });
   const look = (k) => item.el.setAttribute('class', ['toast glass solid', typeof slot === 'symbol' ? 'running' : slot, k].filter(Boolean).join(' '));
   // When it turned into a failure, by which it is ranked against what came before.
   item.badAt = kind === 'bad' ? item.said : 0;

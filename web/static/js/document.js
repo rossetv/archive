@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
 import { st, setState, url, settle, SET_KEY } from './document/state.js';
 import { LEFT_IN_DOUBT, askOn, patiently } from './review/pile.js';
-import { reader, setMode, startPages, endPages, takeSpot, beingRead, pageless } from './document/reader.js';
+import { reader, setMode, startPages, endPages, beingRead, pageless } from './document/reader.js';
 import { callout, halfAnswered } from './document/callout.js';
 import { along, head, details, tags, note, addAttribute, actions, historyList, fitBoxes, wordOf } from './document/side.js';
 import { drawBar, placeBar } from './document/bar.js';
@@ -14,6 +14,7 @@ import { mountCloseup } from './document/closeup.js';
 import { mountMarks } from './document/marks.js';
 import { mountHead } from './document/head.js';
 import { ownScroll } from './steps.js';
+import { takeSpot } from './library/context.js';
 import { askLeave } from './settings/ui.js';
 
 // Where the details stand beside the paper. The style sheet says the same.

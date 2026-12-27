@@ -12,6 +12,7 @@ import { me } from '../shell.js';
 const LIST = 'archive-list';
 const PLACE = 'archive-place';
 const SORT = 'archive-sort';
+const SPOT = 'archive-spot';
 
 function keep(key, value) {
   if (me()) session.set(key, JSON.stringify({ person: me().user.id, value }));
@@ -38,6 +39,17 @@ export const getPlace = () => kept(PLACE);
 export const setSort = (sort) => keep(SORT, sort);
 export const getSort = () => kept(SORT) ?? null;
 
+// Where a document is being read, as its history entry also keeps it. What is put in an entry only as its page goes is
+// lost, by Chromium on a reload and by WebKit often, so it is noted here at every move, for a reload to take once.
+export const setSpot = (spot) => (spot ? keep(SPOT, spot) : session.drop(SPOT));
+export function takeSpot(id) {
+  const spot = kept(SPOT);
+  session.drop(SPOT);
+  return spot?.id === id ? spot : null;
+}
+// Anything but a reload of that document is on its way elsewhere.
+if (performance.getEntriesByType('navigation')[0]?.type !== 'reload' || !location.hash.startsWith('#/doc/')) session.drop(SPOT);
+
 // The last answer the Library showed, for coming back without a wait. In memory only, for one person with the
 // access they had then. A recovery session has no list.
 let answer = null;
@@ -54,6 +66,7 @@ export function forget() {
   clearList();
   session.drop(PLACE);
   session.drop(SORT);
+  session.drop(SPOT);
   session.drop(PERSON);
   // What one recovery finished says nothing of the next.
   session.drop('archive-secured');

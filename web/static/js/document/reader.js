@@ -1,8 +1,8 @@
 // The pages or the text of the document.
-import { session } from '../api.js';
 import { h } from '../dom.js';
 import { stepLabel } from '../common.js';
 import { draw } from '../document.js';
+import { setSpot } from '../library/context.js';
 import { replace } from '../router.js';
 import { sayPage, showPage } from './bar.js';
 import { layer } from './keys.js';
@@ -89,7 +89,7 @@ function scrolled() {
     mine.scroll.place = scroll.place;
     const turned = scroll.now !== mine.page;
     mine.page = scroll.now;
-    if (mine.scroll.started) session.set(LEFT, JSON.stringify(spotNow()));
+    if (mine.scroll.started) setSpot(spotNow());
     if (!turned) return;
     showPage();
     keepSoon();
@@ -132,7 +132,7 @@ export function endPages() {
   st.scroll.pages.end();
   st.pages?.end();
   st.scroll = null;
-  session.drop(LEFT);
+  setSpot(null);
 }
 
 addEventListener('resize', () => st?.scroll?.pages.resize());
@@ -144,17 +144,6 @@ let keeping = 0;
 function keepSoon() {
   clearTimeout(keeping);
   keeping = setTimeout(keepPage, KEEP_MS);
-}
-
-// What is put in an entry only as its page goes is lost: by Chromium on a reload, by WebKit often. So the spot is also
-// noted in the tab at every move, which nothing limits, for a reload to take once. A link opened anew has no part in it.
-const LEFT = 'archive-spot';
-const anew = performance.getEntriesByType('navigation')[0]?.type === 'navigate';
-let left = anew ? null : JSON.parse(session.get(LEFT) || 'null');
-export function takeSpot(id) {
-  const spot = left?.id === id ? left : null;
-  left = null;
-  return spot;
 }
 
 // Whether the address is this document's. It is not while a way Back waits for an answer.

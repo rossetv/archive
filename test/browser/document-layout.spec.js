@@ -178,12 +178,14 @@ test('a reload while still scrolling comes back to the page and the spot scrolle
     await expect(counter(page)).toHaveText(was.said);
     expect(Math.abs(await topOf(page, 17) - was.spot)).toBeLessThanOrEqual(3);
   }).toPass();
-  // Taken once: the same address followed afresh is the top of its page.
-  await page.evaluate(() => { location.hash = '#/library'; });
+  // For that reload alone: once the tab has been elsewhere, a link to a page opens that page.
+  await page.goto('about:blank');
+  await page.goto('/#/library');
   await expect(page.locator('#results .entry').first()).toBeVisible();
-  await page.evaluate((id) => { location.hash = `#/doc/${id}?page=17`; }, samples.agreement);
-  await expect(counter(page)).toHaveText('17 of 48');
-  await expect.poll(() => topOf(page, 17)).toBeGreaterThan(0);
+  await page.reload();
+  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await page.evaluate((id) => { location.hash = `#/doc/${id}?page=3`; }, samples.agreement);
+  await expect(counter(page)).toHaveText('3 of 48');
 });
 
 test('a reload comes back to the same spot of the text', async ({ page, samples }) => {

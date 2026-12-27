@@ -65,7 +65,7 @@ type Attributes interface {
 }
 
 // Service runs maintenance. DB, Files and DataDir are required; a nil Auth,
-// Mail, OAuth, Jobs, SecLog or Attributes skips the steps that need it.
+// Mail, OAuth, Jobs, SecLog, Attributes or Reprocess skips the steps that need it.
 type Service struct {
 	DB       *db.DB
 	Files    *files.Store
@@ -77,9 +77,13 @@ type Service struct {
 	SecLog   *seclog.Log
 	// Attributes clears what was deleted too long ago to be undone.
 	Attributes Attributes
-	DataDir    string
-	Log        *slog.Logger
-	Now        func() time.Time
+	// Reprocess ends and forgets the reprocessings left too long.
+	Reprocess interface {
+		Prune(ctx context.Context) error
+	}
+	DataDir string
+	Log     *slog.Logger
+	Now     func() time.Time
 
 	mu sync.Mutex
 	// What the run under mu found: files no document knows, and whether it could look.
@@ -586,6 +590,9 @@ func (s *Service) prune(ctx context.Context) (string, error) {
 	}
 	if s.Attributes != nil {
 		do("attributes cleared", func() (int64, error) { return s.Attributes.Prune(ctx) })
+	}
+	if s.Reprocess != nil {
+		do("reprocessings", func() (int64, error) { return 0, s.Reprocess.Prune(ctx) })
 	}
 	do("upgrade copies", func() (int64, error) { return s.pruneUpgradeCopies(now.Add(-limits.UpgradeCopyRetention)) })
 	return strings.Join(parts, ", "), errors.Join(errs...)

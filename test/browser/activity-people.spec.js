@@ -112,7 +112,7 @@ for (const [who, perms, shown] of [['who sees the Trash', [], 1], ['who may not 
       await route.fulfill({ response, json: { ...me, perms: me.perms.filter((p) => !perms.includes(p)) } });
     });
     const rows = (id, what) => ({ rows: [{ id, at: '2026-01-05T12:00:00Z', what, documents: 0, who: 'Sam' }] });
-    await page.route('**/api/activity*', (route) => route.fulfill({ json: { processing: [], needs_look: [], recent: [], held: [], warnings: [], processing_total: 0, needs_look_total: 0,
+    await page.route('**/api/activity*', (route) => route.fulfill({ json: { processing: [], needs_look: [], recent: [], held: [], warnings: [], rules_need: [], processing_total: 0, needs_look_total: 0,
       claude: rows('c1', 'Turned on ‘Due’'), people: rows('p1', 'Turned off ‘Due’') } }));
     await page.goto('/#/activity');
     for (const heading of ['Changed by Claude', 'Changed in Settings']) {
@@ -123,7 +123,7 @@ for (const [who, perms, shown] of [['who sees the Trash', [], 1], ['who may not 
 }
 
 test('an undo answered after leaving Activity is still said, and the attributes are read again', async ({ page }) => {
-  await page.route('**/api/activity*', (route) => route.fulfill({ json: { processing: [], needs_look: [], recent: [], held: [], warnings: [], processing_total: 0, needs_look_total: 0,
+  await page.route('**/api/activity*', (route) => route.fulfill({ json: { processing: [], needs_look: [], recent: [], held: [], warnings: [], rules_need: [], processing_total: 0, needs_look_total: 0,
     people: { rows: [{ id: 'p1', at: '2026-01-05T12:00:00Z', what: 'Deleted the attribute ‘Sender’', documents: 0, undo: '/api/changes/p1/undo' }] } } }));
   let answer;
   const held = new Promise((done) => { answer = done; });

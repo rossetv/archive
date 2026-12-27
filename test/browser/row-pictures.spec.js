@@ -12,7 +12,7 @@ test('Activity shows each first page, and a refresh keeps them without asking ag
   const doc = (id, more) => ({ id, title: `Letter ${id}`, file: `letter-${id}.pdf`, status: 'ready', pages: 1, added_at: '2026-01-05T12:00:00Z', ...more });
   const data = {
     processing: [doc(1, { status: 'processing', step: 1 })], processing_total: 1, needs_look: [], needs_look_total: 0,
-    recent: [doc(2), doc(3, { status: 'needs', cause: 'locked' })], held: [], warnings: [],
+    recent: [doc(2), doc(3, { status: 'needs', cause: 'locked' })], held: [], warnings: [], rules_need: [],
   };
   await page.route('**/api/activity', (route) => route.fulfill({ json: data }));
   await page.goto('/#/activity');
@@ -31,7 +31,7 @@ test('Activity shows each first page, and a refresh keeps them without asking ag
 test('a refresh keeps the keyboard on the same document, and on no other once it has gone', async ({ page }) => {
   await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
   const doc = (id, added = '2026-01-05T12:00:00Z') => ({ id, title: `Letter ${id}`, file: `letter-${id}.pdf`, status: 'ready', pages: 1, added_at: added });
-  const data = { processing: [], processing_total: 0, needs_look: [], needs_look_total: 0, recent: [doc(1), doc(2), doc(3)], held: [], warnings: [] };
+  const data = { processing: [], processing_total: 0, needs_look: [], needs_look_total: 0, recent: [doc(1), doc(2), doc(3)], held: [], warnings: [], rules_need: [] };
   await page.route('**/api/activity', (route) => route.fulfill({ json: data }));
   await page.goto('/#/activity');
   const row = (title) => page.getByRole('link', { name: title });

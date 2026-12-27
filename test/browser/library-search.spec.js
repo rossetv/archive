@@ -179,3 +179,19 @@ test('on a phone a long reading wraps, so that what was understood can be read',
   const reading = panel(page).getByRole('option').first();
   await expect(reading.locator('.what .chip', { hasText: 'Globex Water' })).toBeInViewport({ ratio: 1 });
 });
+
+test('a long sender gives way before the warning on a row', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone’s rows leave the collection out');
+  await page.route('**/api/documents?*', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    Object.assign(body.documents[0], {
+      status: 'needs', sender: { id: 1, name: 'Northwind Mutual Friendly Society '.repeat(3).trim() },
+      people: [{ id: 1, name: 'Alex Example' }, { id: 2, name: 'Sam Example' }], collection: { id: 9, name: 'Medical' },
+    });
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto('/#/library?q=insurance');
+  const meta = rows(page).first().locator('.meta');
+  await expect(meta.locator('.look .st-l')).toBeInViewport({ ratio: 1 });
+});

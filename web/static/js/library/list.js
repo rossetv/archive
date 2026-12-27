@@ -132,7 +132,7 @@ export function entry(d, tile = false, inMonth = false, near = false) {
   const carded = !tile && Boolean(T.carded?.has(d.id));
   // Each name on its own, so that a right-to-left one does not reorder what stands beside it.
   const named = (name, cls) => h('span', { class: cls }, h('bdi', null, name));
-  const from = busy ? named(viaText(d.via)) : d.sender && named(d.sender.name);
+  const from = busy ? named(viaText(d.via)) : d.sender && named(d.sender.name, 'from');
   // The Household alone says nothing; beside somebody else it is one of the names.
   const people = d.people.length === 1 && d.people[0].name === 'Household' ? [] : d.people;
   const who = busy ? [] : [

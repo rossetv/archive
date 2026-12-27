@@ -40,8 +40,8 @@ export function days(entries, now = new Date()) {
       continue;
     }
     const c = e.change;
-    // Where who made it is not told, two changes cannot be said to be one person's.
-    const maker = c.who ? JSON.stringify([c.claude, c.who]) : null;
+    // Claude's come with no name where one person alone uses it. Any other two with no name may not be one person's.
+    const maker = c.claude || c.who ? JSON.stringify([c.claude, c.who]) : null;
     if (maker && last && last.maker === maker && last.date === date && last.at - at <= TOGETHER_MS) {
       last.line.changes.push(c);
       last.at = at;

@@ -8,5 +8,6 @@
       {"id": "b3", "at": "2026-12-18T09:30:00Z", "what": "Reprocessed for “Country of issue”", "documents": 171, "who": "Alex", "undo": "/api/reprocess/7/undo", "run": 7}
     ],
     "more": true
-  }
+  },
+  "lately": {"entries": [], "more": false, "changes": false}
 }

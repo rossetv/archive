@@ -231,9 +231,9 @@ func TestActivityListsFiveChangesUntilAskedForOlderOnes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	first := e.call(e.Alex, "GET", "/api/activity", nil).Body.String()
-	if strings.Contains(first, "‘Bill 0’") || !strings.Contains(first, "‘Bill 1’") || !strings.Contains(first, `"more":true`) {
-		t.Errorf("at first: %s", first)
+	first := e.claudeAnswer(t, e.Alex, "").Claude
+	if got := strings.Join(said(first), "; "); strings.Contains(got, "‘Bill 0’") || !strings.Contains(got, "‘Bill 1’") || !first.More {
+		t.Errorf("at first: %s", got)
 	}
 	older := e.claudeAnswer(t, e.Alex, "?claude=1").Claude
 	if older == nil || older.More || len(older.Rows) != 1 || !strings.Contains(older.Rows[0].What, "‘Bill 0’") {

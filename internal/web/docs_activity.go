@@ -1,13 +1,25 @@
 package web
 
 import (
+	"cmp"
+	"context"
 	"net/http"
+	"slices"
 	"strconv"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attrchange"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/seclog"
+)
+
+// How many entries lately has where none are asked for, and at most.
+const (
+	latelyCount = 30
+	latelyMost  = 1000
 )
 
 func (d *Docs) activity(r *Registry) {
@@ -72,6 +84,11 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
+	count, _ := strconv.Atoi(r.URL.Query().Get("count"))
+	if out.Lately, err = d.lately(ctx, p, r.URL.Query().Get("show"), count); err != nil {
+		docsFail(w, err)
+		return
+	}
 	peoplePage, _ := strconv.Atoi(r.URL.Query().Get("people"))
 	if out.People, err = d.peopleChanged(ctx, p, peoplePage); err != nil {
 		docsFail(w, err)
@@ -82,6 +99,145 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 		Claude      *claudeChanges `json:"claude,omitempty"`
 		ClaudeEdits *claudeChanges `json:"claude_edits,omitempty"`
 	}{out, changed, edits})
+}
+
+// lately merges the newest documents and the newest changes p may see, count
+// of them. show keeps one kind where it is "documents" or "changes".
+func (d *Docs) lately(ctx context.Context, p authz.Principal, show string, count int) (api.Lately, error) {
+	if count <= 0 {
+		count = latelyCount
+	}
+	count = min(count, latelyMost)
+	out := api.Lately{Entries: []api.LatelyEntry{}}
+	set, err := attributes.Load(ctx, d.DB.R)
+	if err != nil {
+		return out, err
+	}
+	where, args := claudeScope(p, set)
+	out.Changes = where != "" || p.Admin()
+	// One past the count, of each kind, tells whether there is an older one.
+	var documents []api.DocumentRow
+	if show != "changes" {
+		if documents, err = d.newestDocuments(ctx, p, count+1); err != nil {
+			return out, err
+		}
+	}
+	var changes []claudeEntry
+	if show != "documents" {
+		if changes, err = d.newestChanges(ctx, p, where, args, count+1); err != nil {
+			return out, err
+		}
+	}
+	out.More = len(documents)+len(changes) > count
+
+	// A change holds its place empty until the words for it are read.
+	var shown []claudeEntry
+	var at []int64
+	for len(out.Entries) < count && len(documents)+len(changes) > 0 {
+		var added time.Time
+		if len(documents) > 0 {
+			if added, err = time.Parse(time.RFC3339, documents[0].AddedAt); err != nil {
+				return out, err
+			}
+		}
+		if len(changes) > 0 && (len(documents) == 0 || changes[0].at >= added.Unix()) {
+			shown, at, changes = append(shown, changes[0]), append(at, int64(len(out.Entries))), changes[1:]
+			out.Entries = append(out.Entries, api.LatelyEntry{})
+			continue
+		}
+		out.Entries = append(out.Entries, api.LatelyEntry{At: documents[0].AddedAt, Document: &documents[0]})
+		documents = documents[1:]
+	}
+	rows, err := d.claudeRows(ctx, p, set, where, args, shown)
+	if err != nil {
+		return out, err
+	}
+	worded := map[string]claudeChange{}
+	for _, row := range rows {
+		worded[row.ID] = row
+	}
+	for i, c := range shown {
+		row, ok := worded[c.row()]
+		if !ok {
+			continue
+		}
+		if c.nameless {
+			row.Who = ""
+		}
+		change := &api.LatelyChange{ChangeRow: changeRow(row), Trash: row.Trash, Claude: c.claude}
+		if a := c.attr; a != nil && a.Action == "edit" && a.New.Rule != nil && a.New == (attrchange.Patch{Rule: a.New.Rule}) {
+			change.Rule = a.Key
+		}
+		out.Entries[at[i]] = api.LatelyEntry{At: row.At, Change: change}
+	}
+	// A change that went while it was being read leaves no gap.
+	out.Entries = slices.DeleteFunc(out.Entries, func(e api.LatelyEntry) bool { return e.Document == nil && e.Change == nil })
+	return out, nil
+}
+
+// newestDocuments are the last limit documents added that are ready to read.
+func (d *Docs) newestDocuments(ctx context.Context, p authz.Principal, limit int) ([]api.DocumentRow, error) {
+	var out []api.DocumentRow
+	cursor := ""
+	for len(out) < limit {
+		page, err := d.Store.List(ctx, p, query.Filter{Which: authz.Live, Statuses: []string{"ready"}}, query.SortAdded, cursor, limit-len(out))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page.Documents...)
+		if cursor = page.NextCursor; cursor == "" {
+			break
+		}
+	}
+	return out, nil
+}
+
+// newestChanges are every change p may hear of, newest first, at least limit of
+// them where there are that many. where and args are claudeScope's.
+func (d *Docs) newestChanges(ctx context.Context, p authz.Principal, where string, args []any, limit int) ([]claudeEntry, error) {
+	var claude []claudeEntry
+	var err error
+	if where != "" {
+		if claude, err = d.claudeNewest(ctx, where, args, limit); err != nil {
+			return nil, err
+		}
+	}
+	var runs, people []claudeEntry
+	if p.Admin() {
+		lists, err := d.Taxonomy.Changes(ctx, p, true, limit)
+		if err != nil {
+			return nil, err
+		}
+		attrs, err := d.Attributes.Changes(ctx, p, true, limit)
+		if err != nil {
+			return nil, err
+		}
+		claude = mergeChanges(claude, lists, attrs)
+		if lists, err = d.Taxonomy.PeopleChanges(ctx, p, limit); err != nil {
+			return nil, err
+		}
+		if attrs, err = d.Attributes.Changes(ctx, p, false, limit); err != nil {
+			return nil, err
+		}
+		people = mergeChanges(nil, lists, attrs)
+		if runs, err = d.runChanges(ctx, p); err != nil {
+			return nil, err
+		}
+	}
+	// Names tell the people who use Claude apart, so they show only where there
+	// is more than one.
+	several := slices.ContainsFunc(claude, func(c claudeEntry) bool { return c.user != claude[0].user })
+	for i := range claude {
+		c := &claude[i]
+		c.claude = true
+		if !several {
+			c.nameless = true
+		}
+	}
+	// First among those of one second: a run is started after what it is about.
+	out := slices.Concat(runs, claude, people)
+	slices.SortStableFunc(out, func(a, b claudeEntry) int { return cmp.Compare(b.at, a.at) })
+	return out, nil
 }
 
 // mayDecideHeld answers for a person who may not decide where held mail goes.

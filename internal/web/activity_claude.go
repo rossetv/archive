@@ -70,6 +70,8 @@ type claudeEntry struct {
 	list     *taxonomy.Change
 	attr     *attrchange.Change
 	run      *claudeChange // the row of a reprocessing, already worded
+	claude   bool          // set for a run, and for what lately merges
+	nameless bool          // lately leaves out who made it
 }
 
 func (c claudeEntry) row() string {
@@ -178,9 +180,14 @@ func (d *Docs) peopleChanged(ctx context.Context, p authz.Principal, asked int) 
 	}
 	out := &api.ChangeList{Rows: []api.ChangeRow{}, More: more}
 	for _, r := range rows {
-		out.Rows = append(out.Rows, api.ChangeRow{ID: r.ID, At: r.At, What: r.What, Documents: r.Documents, Who: r.Who, Undone: r.Undone, Undo: r.Undo, Run: r.Run, Again: r.Again})
+		out.Rows = append(out.Rows, changeRow(r))
 	}
 	return out, nil
+}
+
+// changeRow is r as the API gives it.
+func changeRow(r claudeChange) api.ChangeRow {
+	return api.ChangeRow{ID: r.ID, At: r.At, What: r.What, Documents: r.Documents, Who: r.Who, Undone: r.Undone, Undo: r.Undo, Replaced: r.Replaced, Run: r.Run, Again: r.Again}
 }
 
 // runChanges is a row for each press that reprocessed something p sees.
@@ -236,11 +243,12 @@ func (d *Docs) runChanges(ctx context.Context, p authz.Principal) ([]claudeEntry
 			return nil, err
 		}
 		var user int64
-		if err := d.DB.R.QueryRowContext(ctx, `SELECT COALESCE(r.user_id, 0), COALESCE(NULLIF(u.name, ''), u.email, '')
-			FROM reprocess_runs r LEFT JOIN users u ON u.id = r.user_id WHERE r.id = ?`, members[0].ID).Scan(&user, &row.Who); err != nil {
+		var claude bool
+		if err := d.DB.R.QueryRowContext(ctx, `SELECT COALESCE(r.user_id, 0), COALESCE(NULLIF(u.name, ''), u.email, ''), r.via_claude
+			FROM reprocess_runs r LEFT JOIN users u ON u.id = r.user_id WHERE r.id = ?`, members[0].ID).Scan(&user, &row.Who, &claude); err != nil {
 			return nil, err
 		}
-		out = append(out, claudeEntry{at: at.Unix(), user: user, batch: row.ID, run: &row})
+		out = append(out, claudeEntry{at: at.Unix(), user: user, batch: row.ID, run: &row, claude: claude})
 	}
 	return out, nil
 }

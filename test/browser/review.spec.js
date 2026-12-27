@@ -1156,6 +1156,37 @@ test('an Undo whose answer was lost is read again once the line is back, and pre
   expect((await read(page, first)).status).toBe('needs');
 });
 
+for (const moment of ['popstate', 'hashchange']) {
+  test(`Review is left for good although what was filed is answered right after (${moment})`, async ({ page, standin }) => {
+    const [id] = await waiting(page, standin, 1);
+    await doubts(page, id, ONE_FIELD);
+    await page.goto(`/#/doc/${id}`);
+    const title = page.getByRole('textbox', { name: 'Title' });
+    await expect(title).toBeVisible();
+    await page.evaluate(async (wanted) => {
+      const [{ openReview }, { navigate }] = await Promise.all([window.appModule('review/pile.js'), window.appModule('router.js')]);
+      openReview(navigate, wanted);
+    }, id);
+    await read_it(page);
+    // The answer is let in at that very moment of going back.
+    await page.evaluate((type) => {
+      const fetched = window.fetch;
+      window.fetch = async (...args) => {
+        const answer = await fetched(...args);
+        if ((args[1]?.method ?? args[0].method) !== 'PATCH') return answer;
+        window.answered = true;
+        await new Promise((resolve) => { addEventListener(type, resolve, { once: true, capture: true }); });
+        return answer;
+      };
+    }, moment);
+    await (await typeTitle(page, 'Filed in Review')).press('Enter');
+    await expect.poll(() => page.evaluate(() => window.answered)).toBe(true);
+    await button(page, 'Leave review').click();
+    await expect(title).toHaveValue('Filed in Review');
+    await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+  });
+}
+
 test('an Undo whose answer was lost after Review was left still shows on the document page', async ({ page, standin, expectError }) => {
   const [id] = await waiting(page, standin, 1);
   await doubts(page, id, ONE_FIELD);

@@ -18,6 +18,7 @@ import (
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/rulecheck"
@@ -41,6 +42,9 @@ type adviceEnv struct {
 	release chan struct{}
 	entered chan struct{}
 	stop    context.CancelFunc
+	set     *Settings
+	// reply, where set, answers for the model: to what it was sent, with what.
+	reply func(sent string) string
 }
 
 func newAdviceEnv(t *testing.T) *adviceEnv {
@@ -55,6 +59,7 @@ func newAdviceEnv(t *testing.T) *adviceEnv {
 		e.mu.Lock()
 		e.sent = append(e.sent, string(body))
 		down, refuse, clash, release, rewrite := e.down, e.refuse, e.clash, e.release, e.rewrite
+		reply := e.reply
 		e.mu.Unlock()
 		e.entered <- struct{}{}
 		if release != nil {
@@ -74,7 +79,11 @@ func newAdviceEnv(t *testing.T) *adviceEnv {
 			_, _ = w.Write([]byte(`{"error":{"message":"provider-raw-words"}}`))
 			return
 		}
-		text, _ := json.Marshal(`{"verdict":"broken","reason":"Archive cannot send reminders.","rewrite":` + strconv.Quote(rewrite) + `,"note":"","about_another":` + strconv.FormatBool(clash) + `}`)
+		said := `{"verdict":"broken","reason":"Archive cannot send reminders.","rewrite":` + strconv.Quote(rewrite) + `,"note":"","about_another":` + strconv.FormatBool(clash) + `}`
+		if reply != nil {
+			said = reply(userMessage(body))
+		}
+		text, _ := json.Marshal(said)
 		_, _ = io.WriteString(w, `{"stop_reason":"end_turn","content":[{"type":"text","text":`+string(text)+`}]}`)
 	}))
 	t.Cleanup(srv.Close)
@@ -83,9 +92,22 @@ func newAdviceEnv(t *testing.T) *adviceEnv {
 	e.stop = stop
 	e.deps.Stopping = stopping
 	e.deps.NewAI = func(p ai.Provider, k string) *ai.Client { return ai.New(p, k, ai.WithBaseURL(srv.URL)) }
-	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	e.serve(t)
 	e.putRules(t, 200, newRules(reminderRule)...)
 	return e
+}
+
+// serve builds the settings anew, as a start does, beside the pages that count
+// what waits for a person.
+func (e *adviceEnv) serve(t *testing.T) {
+	t.Helper()
+	d, _, _, _ := newTestDocs(e.f, t.TempDir())
+	areas := d.Areas()
+	areas.Session = SessionArea(SessionDeps{AuthDeps: AuthDeps{Auth: e.f.Auth, Settings: e.f.Settings},
+		ActivityCount: func(context.Context, authz.Principal) (int, error) { return 0, nil }})
+	e.set = NewSettings(e.deps)
+	areas.Settings = e.set.Area()
+	e.h = newSweepServer(e.f, Routes(areas))
 }
 
 func (e *adviceEnv) useAI(t *testing.T) {
@@ -215,7 +237,11 @@ func TestRuleAdviceIsNotAskedForTwiceAndCanBeKept(t *testing.T) {
 	}
 	want := api.RuleAdvice{Text: reminderRule, Verdict: "broken", Reason: "Archive cannot send reminders.", Rewrite: "Bills: Note the due date."}
 	for range 2 {
-		if got := e.check(t, "filing", "  "+reminderRule+" "); got != want {
+		got := e.check(t, "filing", "  "+reminderRule+" ")
+		if got.Pairs == nil || len(*got.Pairs) != 0 {
+			t.Errorf("pairs = %v, want an empty list", got.Pairs)
+		}
+		if got.Pairs = nil; got != want {
 			t.Fatalf("check = %+v", got)
 		}
 	}
@@ -243,7 +269,7 @@ func (j joining) Done() <-chan struct{} {
 	for {
 		f, more := frames.Next()
 		if !strings.HasPrefix(f.Function, "context.") {
-			if strings.HasSuffix(f.Function, "(*ruleAdvice).run") {
+			if strings.HasSuffix(f.Function, "(*ruleAdvice).join") {
 				j.once.Do(func() { close(j.joined) })
 			}
 			break
@@ -361,21 +387,29 @@ func TestRuleAdviceAboutAnotherRuleIsAskedAgainOnceTheListChanges(t *testing.T) 
 	e := newAdviceEnv(t)
 	e.useAI(t)
 	e.clash = true
-	e.putRules(t, 200, newRules(reminderRule, "The other rule.")...)
-	e.check(t, "filing", reminderRule)
-	e.check(t, "filing", reminderRule)
+	e.seeAll(t)
+	list := func(plain ...string) {
+		t.Helper()
+		if _, err := e.f.DB.W.Exec(`DELETE FROM collection_rules`); err != nil {
+			t.Fatal(err)
+		}
+		e.collectionRules(t, plain...)
+	}
+	list(reminderRule, "The other rule.")
+	e.check(t, "collection", reminderRule)
+	e.check(t, "collection", reminderRule)
 	if e.calls() != 1 {
 		t.Fatalf("calls = %d for an unchanged list", e.calls())
 	}
 	<-e.entered
 
 	// A check running for the old list does not answer for the new one.
-	e.putRules(t, 200, newRules(reminderRule, "The other rule, edited.")...)
+	list(reminderRule, "The other rule, edited.")
 	release := e.hold()
 	defer release()
 	var wg sync.WaitGroup
 	req := func() *http.Request {
-		return e.f.as(e.f.Alex, "POST", "/api/rule-advice/check", strings.NewReader(ruleBody("filing", reminderRule)))
+		return e.f.as(e.f.Alex, "POST", "/api/rule-advice/check", strings.NewReader(ruleBody("collection", reminderRule)))
 	}
 	first := req()
 	answered := make(chan struct{})
@@ -388,7 +422,7 @@ func TestRuleAdviceAboutAnotherRuleIsAskedAgainOnceTheListChanges(t *testing.T) 
 	case <-answered:
 		t.Fatal("the changed list did not have the rule asked about again")
 	}
-	e.putRules(t, 200, newRules(reminderRule)...)
+	list(reminderRule)
 	joined := make(chan struct{})
 	second := req()
 	wg.Go(func() {
@@ -400,7 +434,7 @@ func TestRuleAdviceAboutAnotherRuleIsAskedAgainOnceTheListChanges(t *testing.T) 
 	if e.calls() != 3 {
 		t.Errorf("calls = %d, want 3", e.calls())
 	}
-	if a := e.advice(t, "filing").Advice[0]; a.Due || a.Failed {
+	if a := e.advice(t, "collection").Advice[0]; a.Due || a.Failed {
 		t.Errorf("after both: %+v", a)
 	}
 }

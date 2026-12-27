@@ -10,9 +10,8 @@ const THIRD = 'Documents I scanned last week';
 const bar = (page) => page.getByRole('region', { name: 'Unsaved changes' });
 const scrolled = (page) => page.evaluate(() => Math.round(scrollY));
 
-// Browsers differ in where they scroll to a new rule's field. In the middle of the window the last row
-// stands clear of the toast.
-const toLast = (page) => page.locator('.rules-list .rule').last().evaluate((row) => row.scrollIntoView({ block: 'center', behavior: 'instant' }));
+// Browsers differ in where they scroll to a new rule's field.
+const toFirst = (page) => page.locator('.rules-list .rule').first().evaluate((row) => row.scrollIntoView({ block: 'center', behavior: 'instant' }));
 
 // Saves, and waits for the advice the page drawn anew reads.
 async function save(page) {
@@ -46,23 +45,22 @@ async function open(page, at, title) {
 test('saving classification rules keeps the place, shows the new rule with its verdict, and leaves alone someone who moved on', async ({ page }) => {
   const rows = page.locator('.rules-list .rule');
   const add = async (text) => {
-    const n = (await rows.count()) + 1;
     await page.getByRole('button', { name: 'Add rule' }).click();
-    const field = page.getByRole('textbox', { name: `Rule ${n}`, exact: true });
+    const field = page.getByRole('textbox', { name: 'Rule 1', exact: true });
     await field.fill(text);
     await field.press('Enter');
     await save(page);
-    return rows.nth(n - 1);
+    return rows.first();
   };
   await open(page, 'rules', 'Classification rules');
   await shownWithVerdict(await add(FIRST));
 
   // No rule's words change.
-  await page.getByRole('button', { name: /^Edit rule 1: / }).click();
-  await page.getByRole('button', { name: 'Delete rule 1', exact: true }).click();
+  await page.getByRole('button', { name: /^Edit rule 2: / }).click();
+  await page.getByRole('button', { name: 'Delete rule 2', exact: true }).click();
   await page.evaluate(() => scrollTo(0, 150));
   await save(page);
-  await expect(rows.last().locator('.adv-line')).toBeAttached();
+  await expect(rows.first().locator('.adv-line')).toBeAttached();
   await expect.poll(() => scrolled(page)).toBe(150);
 
   const release = await holdChecks(page);
@@ -107,48 +105,49 @@ test('saving collection rules shows the new rule with its verdict, and leaves al
   expect(await scrolled(page)).toBe(0);
 });
 
-// Enough more rules that the first and the last cannot both be in the window.
+// Enough more rules that the first and the last cannot both be in the window. They go above, so that the last is
+// one the page has no check of its own to make.
 async function lengthen(page, standin) {
   const { rules, version } = await (await page.request.get('/api/rules')).json();
   const more = Array.from({ length: 8 }, (_, i) => ({ text: `Made-up rule ${i + 1}.` }));
-  const put = await page.request.put('/api/rules', { headers: { 'X-Archive': '1', Origin: new URL(standin.url).origin }, data: { version, rules: [...rules, ...more] } });
+  const put = await page.request.put('/api/rules', { headers: { 'X-Archive': '1', Origin: new URL(standin.url).origin }, data: { version, rules: [...more, ...rules] } });
   expect(put.ok()).toBe(true);
 }
 
 test("after saving several rules the first that can't work is shown, unless the person has moved on", async ({ page, standin }) => {
   const rows = page.locator('.rules-list .rule');
   const field = (n) => page.getByRole('textbox', { name: `Rule ${n}`, exact: true });
-  // Edits the first rule and adds one at the end, and saves from there.
-  const change = async (first, added) => {
-    const n = (await rows.count()) + 1;
-    await page.getByRole('button', { name: /^Edit rule 1: / }).click();
-    await field(1).fill(first);
-    await field(1).press('Enter');
-    await page.getByRole('button', { name: 'Add rule' }).click();
-    await field(n).fill(added);
+  // Edits the last rule and adds one at the top, and saves from there.
+  const change = async (last, added) => {
+    const n = await rows.count();
+    await page.getByRole('button', { name: new RegExp(`^Edit rule ${n}: `) }).click();
+    await field(n).fill(last);
     await field(n).press('Enter');
-    await toLast(page);
+    await page.getByRole('button', { name: 'Add rule' }).click();
+    await field(1).fill(added);
+    await field(1).press('Enter');
+    await toFirst(page);
     await save(page);
   };
   await lengthen(page, standin);
   await open(page, 'rules', 'Classification rules');
   let release = await holdChecks(page);
   await change(FIRST, THIRD.replace('I scanned', 'we scanned'));
-  await expect(rows.last().getByText('Checking this rule…')).toBeInViewport();
-  await expect(rows.first()).not.toBeInViewport();
+  await expect(rows.first().getByText('Checking this rule…')).toBeInViewport();
+  await expect(rows.last()).not.toBeInViewport();
   release();
-  await expect(rows.first().getByRole('button', { name: 'Can’t work' })).toBeInViewport();
+  await expect(rows.last().getByRole('button', { name: 'Can’t work' })).toBeInViewport();
 
   await page.unroute('**/api/rule-advice/check');
   release = await holdChecks(page);
   await change('Bills: Remind me when a bill is due.', 'Boat: Tag boat papers.');
-  await expect(rows.last().getByText('Checking this rule…')).toBeInViewport();
+  await expect(rows.first().getByText('Checking this rule…')).toBeInViewport();
   await page.keyboard.press('Shift');
   release();
-  await expect(rows.first().getByRole('button', { name: 'Can’t work' })).toBeAttached();
-  await expect(rows.last().getByText('This rule looks good')).toBeAttached();
-  await expect(rows.last()).toBeInViewport();
-  await expect(rows.first()).not.toBeInViewport();
+  await expect(rows.last().getByRole('button', { name: 'Can’t work' })).toBeAttached();
+  await expect(rows.first().getByText('This rule looks good')).toBeAttached();
+  await expect(rows.first()).toBeInViewport();
+  await expect(rows.last()).not.toBeInViewport();
 });
 
 test('a rule that ends with nothing to say does not stop the one that can’t work being shown', async ({ page, standin, expectError }) => {
@@ -161,16 +160,16 @@ test('a rule that ends with nothing to say does not stop the one that can’t wo
   expectError(404, '/api/rule-advice/check');
   await lengthen(page, standin);
   await open(page, 'rules', 'Classification rules');
-  const n = (await rows.count()) + 1;
-  await page.getByRole('button', { name: /^Edit rule 1: / }).click();
-  await field(1).fill(FIRST);
-  await field(1).press('Enter');
-  await page.getByRole('button', { name: 'Add rule' }).click();
-  await field(n).fill(GONE);
+  const n = await rows.count();
+  await page.getByRole('button', { name: new RegExp(`^Edit rule ${n}: `) }).click();
+  await field(n).fill(FIRST);
   await field(n).press('Enter');
-  await toLast(page);
-  // Saved from the foot of the list, with the rule that can't work far above.
-  await expect(rows.first()).not.toBeInViewport();
+  await page.getByRole('button', { name: 'Add rule' }).click();
+  await field(1).fill(GONE);
+  await field(1).press('Enter');
+  await toFirst(page);
+  // Saved from the head of the list, with the rule that can't work far below.
+  await expect(rows.last()).not.toBeInViewport();
   await save(page);
-  await expect(rows.first().getByRole('button', { name: 'Can’t work' })).toBeInViewport();
+  await expect(rows.last().getByRole('button', { name: 'Can’t work' })).toBeInViewport();
 });

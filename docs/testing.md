@@ -23,6 +23,7 @@ CONTROL=$(jq -r .control data/standin/standin.json)
 curl -d '{"user":"alex"}' "$CONTROL/totp"       # a sign-in code
 curl -d '{}' "$CONTROL/mail"                    # an email with a document arrives
 curl -d '{"mode":"doubt"}' "$CONTROL/ai"        # ok, slow, doubt, error400, error500, badkey, hang
+curl -d '{"offer":"ask"}' "$CONTROL/ai"         # change, merge, ask: how later checks settle the sample clash
 curl -d '{"mode":"down"}' "$CONTROL/mailserver" # ok, down, badpassword
 curl -d '{"kind":"invite"}' "$CONTROL/link"     # invite, recovery, passkey, setup
 curl -d '{}' "$CONTROL/retry"                   # run waiting retries now
@@ -38,6 +39,8 @@ It starts with the mailbox saved and confirmation emails off. To try the Amazon 
 `bin/standin -h` lists its flags. With `-mode access` there is no sign-in page: send a person's `access_jwt` from `standin.json` as the header `Cf-Access-Jwt-Assertion`.
 
 For sample data with [attributes](documents.md#attributes), add `-attributes settings` (Team and Club, two of the household's own, beside Account) or `-attributes library` (every ready-made attribute on). Give each its own `-data` folder.
+
+For rules that clash, add `-rules` (not with `-attributes`): `change`, `merge` or `ask` (how the sample clash is settled), `same` (two rules that say the same), `three` (three rules in one clash) or `cantwork` (a clash with a rule that can't work).
 
 ## Speed
 

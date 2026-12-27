@@ -70,6 +70,8 @@ type Config struct {
 	// DropReadDeadline is the time a body without a sign-in has to arrive; zero,
 	// as outside tests, means limits.DropReadDeadline.
 	DropReadDeadline time.Duration
+	// RuleLookDelay is web.SettingsDeps' own; zero, as outside tests, is its default.
+	RuleLookDelay time.Duration
 	// Handover lists the apps Claude may have documents copied to.
 	Handover []handover.Target
 	// AppsDoor says links for other apps are taken at AppsDoor alone, and no longer at /drop.
@@ -121,6 +123,8 @@ type App struct {
 	seclog  *seclog.Log
 	mcpAuth *mcpVerifier
 	now     func() time.Time
+	// checkRules has the AI look through the rules unasked until its context ends.
+	checkRules func(context.Context)
 }
 
 // New opens the data folder and wires everything. Close it when done.
@@ -194,7 +198,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	// The form that asks for the attributes is tried again when they change, and
 	// with another provider, model or key. It runs on its own.
 	tryForm := func() { a.Pipeline.TryForm(a.life) }
-	attrs.Wake, attrs.Changed, attrs.Resting = a.Pipeline.WakeFill, tryForm, a.Pipeline.FillResting
+	attrs.Wake, attrs.Resting = a.Pipeline.WakeFill, a.Pipeline.FillResting
 	a.Settings.OnChange = func(ctx context.Context, key string) {
 		a.Pipeline.SettingsChanged(ctx, key)
 		if key == settings.KeyAI {
@@ -236,7 +240,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	areas := docs.Areas()
 	areas.Session = web.SessionArea(web.SessionDeps{AuthDeps: authDeps, Health: a.Health, ActivityCount: a.activityCount})
 	areas.Auth = web.AuthArea(authDeps)
-	areas.Settings = web.SettingsArea(web.SettingsDeps{DB: d, Auth: a.Auth, Store: a.Settings, Secrets: a.Secrets, Taxonomy: a.Taxonomy, Attributes: attrs,
+	own := web.NewSettings(web.SettingsDeps{DB: d, Auth: a.Auth, Store: a.Settings, Secrets: a.Secrets, Taxonomy: a.Taxonomy, Attributes: attrs,
 		Mail: a.Mail, Confirm: a.Confirm, Maintenance: a.Maintenance, OAuth: a.OAuth, Log: seclogs, Health: a.Health, Now: a.now,
 		Verifier: verifier,
 		Stopping: stopping,
@@ -248,7 +252,15 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 				return false, 0
 			}
 			return r.Running, r.Percent
-		}})
+		},
+		RuleLookDelay: cfg.RuleLookDelay})
+	areas.Settings = own.Area()
+	a.checkRules = own.CheckRules
+	// An attribute turned on or off changes what a rule may ask for.
+	attrs.Changed = func() {
+		tryForm()
+		own.WakeRules()
+	}
 
 	reg := web.Routes(areas)
 	a.mountPublic(reg)
@@ -621,7 +633,7 @@ func (a *App) Run(ctx context.Context) error {
 		slog.Error("could not resume processing", "err", err)
 	}
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context){a.Mail.Run, a.Confirm.Run, a.Maintenance.Run, a.reindexStale, a.Pipeline.Fill} {
+	for _, run := range []func(context.Context){a.Mail.Run, a.Confirm.Run, a.Maintenance.Run, a.reindexStale, a.Pipeline.Fill, a.checkRules} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

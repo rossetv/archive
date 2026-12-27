@@ -18,6 +18,10 @@ type RuleAdvice struct {
 	// Fault is set on the answer to a check that failed in a way the next one
 	// would too: "key", "billing" or "unreachable".
 	Fault string `json:"fault,omitempty"`
+	// Pairs is set on the answer to a check in the filing list: all of that
+	// list's pairs, possibly none. It is a pointer so that RuleAdvice stays
+	// comparable.
+	Pairs *[]RulePair `json:"pairs,omitempty"`
 }
 
 // RuleAdviceResponse answers GET /api/rule-advice?list=filing|collection, with
@@ -30,6 +34,8 @@ type RuleAdviceResponse struct {
 	NotWorking bool         `json:"not_working"`
 	Fault      string       `json:"fault,omitempty"`
 	Advice     []RuleAdvice `json:"advice"`
+	// Pairs are all those of the filing list, and empty for collection.
+	Pairs []RulePair `json:"pairs"`
 }
 
 // RuleAdviceRequest is the body of POST /api/rule-advice/check and
@@ -39,11 +45,72 @@ type RuleAdviceRequest struct {
 	Text string `json:"text"`
 }
 
-// RuleAdviceRefusal is the body of a check that was not made: 409 with NotReady
-// when there is no AI to ask, 429 with Busy when too many checks are running.
-// The rule stays due.
+// RuleAdviceRefusal is the body of a check or an answer to a pair's question
+// that was not made: 409 with NotReady when there is no AI to ask, 429 with
+// Busy when too many are running. A rule not checked stays due.
 type RuleAdviceRefusal struct {
 	Error    string `json:"error"`
 	NotReady bool   `json:"not_ready,omitempty"`
 	Busy     bool   `json:"busy,omitempty"`
+}
+
+// RulePair is two filing rules that clash or say the same. Texts, Quotes and
+// Rewrite hold one entry for each rule, in the same order. Who wins and the
+// rules' numbers follow from where the rules now stand, so neither is here.
+type RulePair struct {
+	// ID is the two rules' ids, the smaller first, as "11-13".
+	ID     string    `json:"id"`
+	Texts  [2]string `json:"texts"`
+	Quotes [2]string `json:"quotes"`
+	// Same means near-duplicates rather than a clash.
+	Same   bool   `json:"same"`
+	Reason string `json:"reason"`
+	// Note says what the offer leads to, or is empty.
+	Note string `json:"note"`
+	// Rewrite is empty for a rule that stays as it is.
+	Rewrite [2]string `json:"rewrite"`
+	// Merged is one rule in place of both, or empty.
+	Merged string `json:"merged"`
+	// Question and Answers are what now waits for an answer, or empty.
+	Question string   `json:"question"`
+	Answers  []string `json:"answers"`
+	// Said is the last answer given, which led to the offer or to the second
+	// question; empty when none was.
+	Said string `json:"said"`
+	// First is the first question, kept for as long as the pair so that it can
+	// be answered again; absent when none was asked.
+	First *RuleQuestion `json:"first,omitempty"`
+	Kept  bool          `json:"kept"`
+}
+
+// RuleQuestion is a question about what a pair's rules mean, with ready answers.
+type RuleQuestion struct {
+	Question string   `json:"question"`
+	Answers  []string `json:"answers"`
+}
+
+// RuleKeepBothRequest is the body of POST /api/rule-advice/keep-both, which
+// answers the RulePair. The pair is named by the two rules' words, so that
+// nobody keeps words they have not seen: 404 when they are no longer stored, or
+// are no pair.
+type RuleKeepBothRequest struct {
+	Texts [2]string `json:"texts"`
+}
+
+// RuleAnswerRequest is the body of POST /api/rule-advice/answer, naming the
+// pair as RuleKeepBothRequest does, with the same 404. Answer is to the question
+// that waits, or with Again to the first one, clearing what was asked and
+// answered before.
+type RuleAnswerRequest struct {
+	Texts  [2]string `json:"texts"`
+	Answer string    `json:"answer"`
+	Again  bool      `json:"again"`
+}
+
+// RuleAnswerResponse answers it with the Pair as it now stands, or with Failed,
+// where Fault is "key", "billing", "unreachable" or empty.
+type RuleAnswerResponse struct {
+	Pair   *RulePair `json:"pair,omitempty"`
+	Failed bool      `json:"failed,omitempty"`
+	Fault  string    `json:"fault,omitempty"`
 }

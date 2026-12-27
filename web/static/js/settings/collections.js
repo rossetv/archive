@@ -3,8 +3,9 @@ import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { loadStyles } from '../shell.js';
 import { sgroup, head, input, select, dialog, confirmDialog, submitter, savebar, addCleanup, reload } from './ui.js';
-import { advice, noteSaved } from './advice.js';
+import { advice, noteSaved, tellCount } from './advice.js';
 import { keptPlace, follow } from './saved.js';
+import { replace } from '../router.js';
 
 const RULE_KINDS = [['recipient', 'Received at an address'], ['sender', 'From an email address'], ['uploader', 'Added by'], ['ai', 'The AI checks a plain-language rule']];
 
@@ -25,7 +26,10 @@ export async function collections(c, ctx) {
   const y = keptPlace();
   const saved = y === null ? [] : fresh;
   fresh = [];
-  const [cols, rulesReply] = await Promise.all([api.get('/api/collections'), api.get('/api/collection-rules'), loadStyles('settings/rules')]);
+  // From Activity: the rule with this number, opened once.
+  const wanted = y === null && location.hash.split('/')[3];
+  if (wanted) replace('#/settings/collections');
+  const [cols, rulesReply] = await Promise.all([api.get('/api/collections'), api.get('/api/collection-rules'), loadStyles('settings/rules'), loadStyles('settings/advice')]);
   if (!(ctx.can('view') && ctx.me().all_collections)) {
     readOnly(c, ctx, cols, rulesReply.rules);
     return;
@@ -75,6 +79,7 @@ export async function collections(c, ctx) {
           kind: r.kind, ...(r.kind === 'uploader' ? { user_id: r.user.id } : { value: r.value }), collection_id: r.collection,
         })) });
       } catch (e) { throw Object.assign(e, part); }
+      tellCount();
       // A save that lands after the page was left is not news at the next visit.
       if (c.isConnected) {
         noteSaved('collection', plain(rulesReply.rules), plain(sent));
@@ -178,7 +183,10 @@ export async function collections(c, ctx) {
       h('p', { class: 'hint after' }, 'The AI checks plain-language rules while it classifies. Changing rules does not move documents already filed: to apply them, select those in the Library and choose Read again → File again with AI.'));
   };
   draw();
-  const loaded = advised.load();
+  const loaded = advised.load().then(() => {
+    const i = Number(wanted) - 1;
+    if (rules[i]?.kind === 'ai' && advised.show(rules[i].value.trim())) c.querySelectorAll('.rule')[i].scrollIntoView({ block: 'center', behavior: 'instant' });
+  });
   const isNew = (i) => rules[i]?.kind === 'ai' && saved.includes(rules[i].value.trim());
   if (y !== null) addCleanup(follow(y, loaded, () => [...c.querySelectorAll('.rule:not(.otherwise)')].filter((_, i) => isNew(i))));
 }

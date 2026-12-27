@@ -65,12 +65,13 @@ func CheckAttribute(ctx context.Context, d *db.DB, c *ai.Client, model string, d
 	draft = draft.clean()
 	return verdict{
 		read: func(ctx context.Context) (Advice, error) { return storedAttribute(ctx, d, draft) },
-		judge: func(ctx context.Context) (Judgement, error) {
+		judge: func(ctx context.Context) (Judgement, []pairRow, error) {
 			set, err := attributes.Load(ctx, d.R)
 			if err != nil {
-				return Judgement{}, fmt.Errorf("rulecheck: %w", err)
+				return Judgement{}, nil, fmt.Errorf("rulecheck: %w", err)
 			}
-			return judgeAttribute(ctx, c, model, set, draft)
+			j, err := judgeAttribute(ctx, c, model, set, draft)
+			return j, nil, err
 		},
 		list:  Attribute,
 		words: draft.words(),
@@ -146,13 +147,14 @@ func judgeAttribute(ctx context.Context, c *ai.Client, model string, set attribu
 			others = append(others, a.Name)
 		}
 	}
-	j, err := ask(ctx, c, model, system(Attribute, set), struct {
+	var j Judgement
+	err := ask(ctx, c, model, system(Attribute, set), schema, struct {
 		List   List     `json:"list"`
 		Name   string   `json:"name"`
 		Holds  string   `json:"what_goes_in_it"`
 		Rule   string   `json:"rule_to_check"`
 		Others []string `json:"other_attributes"`
-	}{Attribute, draft.Name, kindWords[draft.Kind], draft.Rule, others})
+	}{Attribute, draft.Name, kindWords[draft.Kind], draft.Rule, others}, &j)
 	if err != nil {
 		return Judgement{}, err
 	}

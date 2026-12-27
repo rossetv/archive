@@ -24,6 +24,7 @@ import (
 	"github.com/rossetv/archive/internal/app"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/devtools/fakes"
+	"github.com/rossetv/archive/internal/devtools/ruleai"
 )
 
 type control struct {
@@ -288,8 +289,9 @@ func (c *control) serve(port int) string {
 	decode := func(r *http.Request, v any) error { return json.NewDecoder(r.Body).Decode(v) }
 	handle("POST /ai", func(r *http.Request) (any, error) {
 		var q struct {
-			Mode    string `json:"mode"`
-			DelayMs int    `json:"delayMs"`
+			Mode    string       `json:"mode"`
+			DelayMs int          `json:"delayMs"`
+			Offer   ruleai.Offer `json:"offer"`
 		}
 		if err := decode(r, &q); err != nil {
 			return nil, err
@@ -297,10 +299,23 @@ func (c *control) serve(port int) string {
 		if q.Mode == "slow" && q.DelayMs == 0 {
 			q.DelayMs = 20000
 		}
+		switch q.Offer {
+		case "", ruleai.Change, ruleai.Merge, ruleai.Ask:
+		default:
+			return nil, errors.New("offer must be change, merge or ask")
+		}
+		// An offer alone leaves the mode as it is.
+		if q.Mode == "" && q.Offer != "" {
+			fake.setOffer(q.Offer)
+			return ok, nil
+		}
 		switch q.Mode {
 		case "ok", "slow", "doubt", "error500", "error400", "badkey", "hang":
 		default:
 			return nil, errors.New("mode must be ok, slow, doubt, error500, error400, badkey or hang")
+		}
+		if q.Offer != "" {
+			fake.setOffer(q.Offer)
 		}
 		fake.set(q.Mode, time.Duration(q.DelayMs)*time.Millisecond)
 		return ok, nil

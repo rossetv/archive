@@ -8,12 +8,12 @@ const PAGES = {
   attributes: 'Attributes', 'attributes/sender': 'Sender', 'attributes/tag': 'Tags', claude: 'Claude connector', log: 'Security log',
 };
 
-// The stand-in starts with four rules, so one added to them is the fifth. Only the open rule is a field.
+// The stand-in starts with four rules, and one added goes above them. Only the open rule is a field.
 const closedRule = (page, n) => page.getByRole('button', { name: new RegExp(`^Edit rule ${n}: `) });
 const ruleField = (page, n) => page.getByRole('textbox', { name: `Rule ${n}`, exact: true });
-const addRule = async (page, text, n = 5) => {
+const addRule = async (page, text) => {
   await page.getByRole('button', { name: 'Add rule' }).click();
-  await ruleField(page, n).fill(text);
+  await ruleField(page, 1).fill(text);
 };
 const showsRule = (page, n, text) => expect(page.getByRole('button', { name: `Edit rule ${n}: ${text}`, exact: true })).toBeVisible();
 const onlyTheFour = async (page) => {
@@ -80,7 +80,7 @@ test.describe('saving', () => {
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
     await page.reload();
-    await showsRule(page, 5, 'File anything about the boiler under Home');
+    await showsRule(page, 1, 'File anything about the boiler under Home');
   });
 });
 
@@ -193,7 +193,7 @@ test('the save bar leaves as it came, and at once with reduced motion', async ({
   await addRule(page, 'File boiler papers under Home');
   expect(await leavingBar(page)).toMatchObject({ leaving: true, animation: expect.stringContaining('fade-out') });
   await expect(page.locator('.savebar')).toHaveCount(0);
-  await expect(ruleField(page, 5)).toHaveCount(0);
+  await expect(ruleField(page, 1)).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await addRule(page, 'File boiler papers under Home');
   expect(await leavingBar(page)).toMatchObject({ display: 'none' });
@@ -265,7 +265,7 @@ test('leaving while a save is under way asks, and a failed save keeps what was t
   await page.getByRole('dialog').getByRole('button', { name: 'Keep editing' }).click();
   release({ status: 500, json: { error: 'no room left' } });
   await expect(page.getByText('no room left').first()).toBeVisible();
-  await expect(ruleField(page, 5)).toHaveValue('File boiler papers under Home');
+  await expect(ruleField(page, 1)).toHaveValue('File boiler papers under Home');
 });
 
 test('a save that succeeds answers the question about leaving', async ({ page }) => {
@@ -310,8 +310,8 @@ test.describe('removing what a page read', () => {
     await page.goto('/#/settings/rules');
     await addRule(page, 'File boiler papers under Home');
     await save(page);
-    await closedRule(page, 5).click();
-    await page.getByRole('button', { name: 'Delete rule 5' }).click();
+    await closedRule(page, 1).click();
+    await page.getByRole('button', { name: 'Delete rule 1' }).click();
     await save(page);
     await page.reload();
     await onlyTheFour(page);
@@ -356,7 +356,7 @@ test.describe('while a save runs', () => {
     await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: 'Saving' })).toHaveCount(1);
     release({ status: 500, json: { error: 'no room left' } });
-    await expect(ruleField(page, 5)).toBeFocused();
+    await expect(ruleField(page, 1)).toBeFocused();
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Discard' })).toBeEnabled();
   });
@@ -368,7 +368,7 @@ test.describe('while a save runs', () => {
     await arrive(page, 'Classification rules');
     await onlyTheFour(page);
     release();
-    await showsRule(page, 5, 'File boiler papers under Home');
+    await showsRule(page, 1, 'File boiler papers under Home');
   });
 
   test('a page come back to takes no typing until the save lands, and the next save is accepted', async ({ page }) => {
@@ -381,17 +381,17 @@ test.describe('while a save runs', () => {
     await page.getByRole('button', { name: 'Add rule' }).click({ force: true });
     await page.keyboard.type('Too soon');
     release();
-    await showsRule(page, 5, 'File boiler papers under Home');
+    await showsRule(page, 1, 'File boiler papers under Home');
     await expect(closedRule(page, 6)).toHaveCount(0);
     await expect(ruleField(page, 6)).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     // The bar of the page that was left may still be on its way out.
     await expect(page.locator('.savebar')).toHaveCount(0);
-    await addRule(page, 'File car papers under Home', 6);
+    await addRule(page, 'File car papers under Home');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
     await page.reload();
-    await showsRule(page, 6, 'File car papers under Home');
+    await showsRule(page, 1, 'File car papers under Home');
   });
 });
 
@@ -464,7 +464,7 @@ test.describe('a save that is never answered', () => {
         await onlyTheFour(page);
         await expect(page.locator('.savebar')).toHaveCount(0);
       } else {
-        await expect(ruleField(page, 5)).toHaveValue('File boiler papers under Home');
+        await expect(ruleField(page, 1)).toHaveValue('File boiler papers under Home');
         await expect(page.locator('.savebar')).toContainText('may or may not have been saved');
         await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
       }

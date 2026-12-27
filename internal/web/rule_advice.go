@@ -4,15 +4,19 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/rulecheck"
@@ -24,7 +28,13 @@ const (
 	// maxRuleChecks is how many rules may be with the AI at once.
 	maxRuleChecks    = 3
 	ruleCheckTimeout = time.Minute
+	maxAnswerText    = 300
 )
+
+// answerFlights is the list of the flights that answer a pair's question.
+const answerFlights rulecheck.List = "answer"
+
+var errRuleBusy = errors.New("web: too many rule checks at once")
 
 // plainRules reads the plain-language rules of list. The other collection rules
 // hold addresses and names, which never go to a provider.
@@ -60,6 +70,12 @@ var errStillStored = errors.New("web: the rule is still stored")
 // unless, given trimmed, is stored: a suggestion an earlier check of it made may
 // still be on screen.
 func (s *settingsAPI) pruneAdvice(ctx context.Context, list rulecheck.List, unless ...string) {
+	defer s.rules.hold()()
+	s.prune(ctx, list, unless...)
+}
+
+// prune is pruneAdvice for a caller that already holds the signals' lock.
+func (s *settingsAPI) prune(ctx context.Context, list rulecheck.List, unless ...string) {
 	ctx = context.WithoutCancel(ctx)
 	err := rulecheck.Prune(ctx, s.DB, list, func(tx *sql.Tx) ([]string, error) {
 		rules, err := plainRules(ctx, tx, list)
@@ -78,6 +94,10 @@ type ruleAdvice struct {
 	*settingsAPI
 	mu      sync.Mutex
 	flights map[ruleKey]*ruleFlight
+	// unstored is what was asked and could not be stored: nothing asks about it
+	// by itself until a check of it is stored, or a restart.
+	unstored map[ruleKey]bool
+	timeout  time.Duration // of one call to the AI
 }
 
 type ruleKey struct {
@@ -87,10 +107,19 @@ type ruleKey struct {
 
 // ruleFlight is one running check; its answer is read once done is closed.
 type ruleFlight struct {
-	list   string // the whole list it judges the rule in
-	done   chan struct{}
-	advice rulecheck.Advice
-	err    error
+	list       string // the whole list it judges the rule in
+	background bool   // flown unasked: it takes none of the requests' slots
+	done       chan struct{}
+	advice     rulecheck.Advice
+	err        error
+}
+
+// ruleJob is one thing to ask the AI.
+type ruleJob struct {
+	key   ruleKey
+	all   string // what it is judged among: a flight for anything else is not joined
+	check checkFunc
+	asked func(context.Context) // runs once the AI was asked, where given
 }
 
 // mayAdvise answers the request with a refusal unless its sender may change
@@ -139,6 +168,16 @@ func adviceBody(a rulecheck.Advice) api.RuleAdvice {
 		Kept: a.Kept, Due: a.Due, Failed: a.Failed}
 }
 
+// holdBack gives the advice on what could not be stored as failed and not due: a
+// page checks by itself what is due, which would pay at every visit.
+func (s *ruleAdvice) holdBack(body *api.RuleAdvice, key ruleKey) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unstored[key] {
+		body.Due, body.Failed = false, true
+	}
+}
+
 func (s *ruleAdvice) list(w http.ResponseWriter, r *http.Request) {
 	list := rulecheck.List(r.URL.Query().Get("list"))
 	if !mayAdvise(w, r, list) {
@@ -160,9 +199,17 @@ func (s *ruleAdvice) list(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	out := api.RuleAdviceResponse{Ready: ready, NotWorking: fault != "", Fault: fault, Advice: []api.RuleAdvice{}}
+	out := api.RuleAdviceResponse{Ready: ready, NotWorking: fault != "", Fault: fault, Advice: []api.RuleAdvice{}, Pairs: []api.RulePair{}}
 	for _, a := range advice {
-		out.Advice = append(out.Advice, adviceBody(a))
+		body := adviceBody(a)
+		s.holdBack(&body, ruleKey{list, strings.TrimSpace(a.Text)})
+		out.Advice = append(out.Advice, body)
+	}
+	if list == rulecheck.Filing {
+		if _, out.Pairs, err = s.filingPairs(ctx); err != nil {
+			settingsFail(w, err)
+			return
+		}
 	}
 	JSON(w, http.StatusOK, out)
 }
@@ -232,46 +279,64 @@ func (s *ruleAdvice) check(w http.ResponseWriter, r *http.Request) {
 	}
 	// A verdict already held needs no free slot.
 	if a := stored[i]; a.Verdict != "" && !a.Due && !a.Failed {
-		JSON(w, http.StatusOK, adviceBody(a))
+		s.send(ctx, w, list, adviceBody(a))
 		return
 	}
+	if f, ok := s.run(ctx, w, s.listJob(list, rules, i)); ok {
+		s.answer(ctx, w, list, f, stored[i])
+	}
+}
 
+// listJob checks rules[i] of list.
+func (s *ruleAdvice) listJob(list rulecheck.List, rules []string, i int) ruleJob {
 	key := ruleKey{list, strings.TrimSpace(rules[i])}
-	f, ok := s.run(ctx, w, key, strings.Join(rules, "\x00"), func(ctx context.Context, c *ai.Client, model string) (rulecheck.Advice, error) {
-		return rulecheck.Check(ctx, s.DB, c, model, key.list, rules, i)
-	}, func(ctx context.Context) {
+	return ruleJob{key: key, all: strings.Join(rules, "\x00"),
+		check: func(ctx context.Context, c *ai.Client, model string) (rulecheck.Advice, error) {
+			return rulecheck.Check(ctx, s.DB, c, model, key.list, rules, i)
+		},
 		// The rule may have been removed while the AI was thinking.
-		s.pruneAdvice(ctx, key.list, key.text)
-	})
-	if ok {
-		s.answer(w, f, stored[i])
+		asked: func(ctx context.Context) { s.pruneAdvice(ctx, key.list, key.text) },
 	}
 }
 
 // checkFunc asks the AI about one rule; keep what it says in the database.
 type checkFunc func(ctx context.Context, c *ai.Client, model string) (rulecheck.Advice, error)
 
-// run waits for the check of key, starting it unless one is already in flight
-// for the same words; all is what the flight judges it among. Once the AI was
-// asked, asked runs, where given. It answers w and returns false when no flight
+// run is join for a request: it answers w and returns false when no flight
 // finished.
-func (s *ruleAdvice) run(ctx context.Context, w http.ResponseWriter, key ruleKey, all string, check checkFunc, asked func(context.Context)) (*ruleFlight, bool) {
+func (s *ruleAdvice) run(ctx context.Context, w http.ResponseWriter, job ruleJob) (*ruleFlight, bool) {
+	f, err := s.join(ctx, job, false)
+	if errors.Is(err, errRuleBusy) {
+		ruleCheckBusy(w)
+	}
+	return f, err == nil
+}
+
+// join waits for the check of the job's words, starting it unless one is already
+// in flight for them. Requests share maxRuleChecks slots; the background, which
+// runs one check at a time, is never refused one.
+func (s *ruleAdvice) join(ctx context.Context, job ruleJob, background bool) (*ruleFlight, error) {
 	var f *ruleFlight
 	var running bool
 	for {
 		s.mu.Lock()
-		f, running = s.flights[key]
+		f, running = s.flights[job.key]
 		if !running {
-			if len(s.flights) >= maxRuleChecks {
-				s.mu.Unlock()
-				ruleCheckBusy(w)
-				return nil, false
+			requests := 0
+			for _, other := range s.flights {
+				if !other.background {
+					requests++
+				}
 			}
-			f = &ruleFlight{list: all, done: make(chan struct{}), err: errors.New("web: the rule check did not finish")}
-			s.flights[key] = f
+			if !background && requests >= maxRuleChecks {
+				s.mu.Unlock()
+				return nil, errRuleBusy
+			}
+			f = &ruleFlight{list: job.all, background: background, done: make(chan struct{}), err: errors.New("web: the rule check did not finish")}
+			s.flights[job.key] = f
 		}
 		s.mu.Unlock()
-		if !running || f.list == all {
+		if !running || f.list == job.all {
 			break
 		}
 		// Its answer is for another list. Waiting for it, not flying beside it,
@@ -279,7 +344,7 @@ func (s *ruleAdvice) run(ctx context.Context, w http.ResponseWriter, key ruleKey
 		select {
 		case <-f.done:
 		case <-ctx.Done():
-			return nil, false
+			return nil, ctx.Err()
 		}
 		// A failure that came from asking answers this request too: asking again
 		// would pay twice. A request that never left was no try.
@@ -292,34 +357,51 @@ func (s *ruleAdvice) run(ctx context.Context, w http.ResponseWriter, key ruleKey
 		select {
 		case <-f.done:
 		case <-ctx.Done():
-			return nil, false
+			return nil, ctx.Err()
 		}
 	} else {
-		s.fly(ctx, key, f, check, asked)
+		s.fly(ctx, job, f)
 	}
-	return f, true
+	return f, nil
+}
+
+// send writes the answer to a check, with the pairs where the list has them.
+func (s *ruleAdvice) send(ctx context.Context, w http.ResponseWriter, list rulecheck.List, out api.RuleAdvice) {
+	if list == rulecheck.Filing {
+		_, pairs, err := s.filingPairs(ctx)
+		if err != nil {
+			settingsFail(w, err)
+			return
+		}
+		out.Pairs = &pairs
+	}
+	JSON(w, http.StatusOK, out)
 }
 
 // answer words the outcome of the flight f; stored is what was held before it.
-func (s *ruleAdvice) answer(w http.ResponseWriter, f *ruleFlight, stored rulecheck.Advice) {
+func (s *ruleAdvice) answer(ctx context.Context, w http.ResponseWriter, list rulecheck.List, f *ruleFlight, stored rulecheck.Advice) {
 	switch {
 	case errors.Is(f.err, rulecheck.ErrNotReady):
-		JSON(w, http.StatusConflict, api.RuleAdviceRefusal{Error: "No AI is set up, so the rule was not checked.", NotReady: true})
+		ruleCheckNotReady(w)
 	case unusableKey(f.err):
 		out := adviceBody(stored)
 		out.Failed, out.Fault = true, "key"
-		JSON(w, http.StatusOK, out)
+		s.send(ctx, w, list, out)
 	case f.advice.Failed:
 		out := adviceBody(f.advice)
 		out.Fault = checkFault(f.err)
-		JSON(w, http.StatusOK, out)
+		s.send(ctx, w, list, out)
 	case errors.Is(f.err, context.Canceled):
 		ruleCheckBusy(w)
 	case f.err != nil:
 		settingsFail(w, f.err)
 	default:
-		JSON(w, http.StatusOK, adviceBody(f.advice))
+		s.send(ctx, w, list, adviceBody(f.advice))
 	}
+}
+
+func ruleCheckNotReady(w http.ResponseWriter) {
+	JSON(w, http.StatusConflict, api.RuleAdviceRefusal{Error: "No AI is set up, so the rule was not checked.", NotReady: true})
 }
 
 func ruleCheckBusy(w http.ResponseWriter) {
@@ -328,15 +410,19 @@ func ruleCheckBusy(w http.ResponseWriter) {
 
 // fly runs the check of f. It goes on if its asker leaves, and ends with the
 // program.
-func (s *ruleAdvice) fly(ctx context.Context, key ruleKey, f *ruleFlight, check checkFunc, asked func(context.Context)) {
+func (s *ruleAdvice) fly(asker context.Context, job ruleJob, f *ruleFlight) {
 	defer func() {
 		s.mu.Lock()
-		delete(s.flights, key)
+		delete(s.flights, job.key)
 		s.mu.Unlock()
 		close(f.done)
 	}()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ruleCheckTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(asker), s.timeout)
 	defer cancel()
+	// The background's asker is the program: when it leaves, the check does too.
+	if f.background {
+		defer context.AfterFunc(asker, cancel)()
+	}
 	if s.Stopping != nil {
 		defer context.AfterFunc(s.Stopping, cancel)()
 	}
@@ -345,14 +431,27 @@ func (s *ruleAdvice) fly(ctx context.Context, key ruleKey, f *ruleFlight, check 
 		f.err = err
 		return
 	}
-	f.advice, f.err = check(ctx, c, choice.Model)
-	if f.advice.Failed && f.err != nil {
-		slog.Warn("web: check a rule", "list", key.list, "err", f.err)
+	f.advice, f.err = job.check(ctx, c, choice.Model)
+	unstored := errors.Is(f.err, rulecheck.ErrUnstored)
+	if unstored || f.advice.Failed && f.err != nil {
+		slog.Warn("web: check a rule", "list", job.key.list, "err", f.err)
+	}
+	if unstored {
+		s.mu.Lock()
+		if s.unstored == nil {
+			s.unstored = map[ruleKey]bool{}
+		}
+		s.unstored[job.key] = true
+		s.mu.Unlock()
+	} else if f.err == nil {
+		s.mu.Lock()
+		delete(s.unstored, job.key)
+		s.mu.Unlock()
 	}
 	// A verdict already stored says nothing of the provider today.
 	if f.advice.Asked {
-		if asked != nil {
-			asked(ctx)
+		if job.asked != nil {
+			job.asked(ctx)
 		}
 		s.note(ctx, providers[choice.Provider], f.err)
 	}
@@ -405,4 +504,146 @@ func (s *ruleAdvice) keep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSON(w, http.StatusOK, adviceBody(stored[i]))
+}
+
+// filingPairs reads the numbered rules as stored, and the pairs among them as
+// the page is given them.
+func (s *ruleAdvice) filingPairs(ctx context.Context) ([]string, []api.RulePair, error) {
+	stored, err := storedRules(ctx, s.DB.R)
+	if err != nil {
+		return nil, nil, err
+	}
+	rules := ruleTexts(stored)
+	pairs, err := rulecheck.Pairs(ctx, s.DB, rules)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := []api.RulePair{}
+	for _, p := range pairs {
+		out = append(out, pairBody(p, stored))
+	}
+	return rules, out, nil
+}
+
+func ruleTexts(stored []api.FilingRule) []string {
+	out := make([]string, len(stored))
+	for i, r := range stored {
+		out[i] = r.Text
+	}
+	return out
+}
+
+// pairID names a pair by the ids of its rules, the smaller first.
+func pairID(p rulecheck.Pair, stored []api.FilingRule) string {
+	a, b := stored[p.Upper].ID, stored[p.Lower].ID
+	return fmt.Sprintf("%d-%d", min(a, b), max(a, b))
+}
+
+// pairBody is p, found among the stored rules, as the page is given it.
+func pairBody(p rulecheck.Pair, stored []api.FilingRule) api.RulePair {
+	out := api.RulePair{ID: pairID(p, stored), Texts: p.Texts, Quotes: p.Quotes, Same: p.Same, Reason: p.Reason, Note: p.Note,
+		Rewrite: p.Rewrite, Merged: p.Merged, Question: p.Question, Answers: append([]string{}, p.Answers...), Said: p.Said, Kept: p.Kept}
+	if p.First != nil {
+		out.First = &api.RuleQuestion{Question: p.First.Question, Answers: append([]string{}, p.First.Answers...)}
+	}
+	return out
+}
+
+// pairOf finds the pair of the two rules that read texts, in either order.
+func pairOf(pairs []api.RulePair, texts [2]string) (api.RulePair, bool) {
+	x, y := strings.TrimSpace(texts[0]), strings.TrimSpace(texts[1])
+	i := slices.IndexFunc(pairs, func(p api.RulePair) bool {
+		return p.Texts == [2]string{x, y} || p.Texts == [2]string{y, x}
+	})
+	if i < 0 {
+		return api.RulePair{}, false
+	}
+	return pairs[i], true
+}
+
+func pairGone(w http.ResponseWriter) { settingsFail(w, &apiErr{http.StatusNotFound, "not found"}) }
+
+func (s *ruleAdvice) keepBoth(w http.ResponseWriter, r *http.Request) {
+	var req api.RuleKeepBothRequest
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	stored, err := storedRules(ctx, s.DB.R)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	p, ok, err := rulecheck.KeepPair(ctx, s.DB, ruleTexts(stored), req.Texts)
+	switch {
+	case err != nil:
+		settingsFail(w, err)
+	case !ok:
+		pairGone(w)
+	default:
+		JSON(w, http.StatusOK, pairBody(p, stored))
+	}
+}
+
+func (s *ruleAdvice) answerPair(w http.ResponseWriter, r *http.Request) {
+	var req api.RuleAnswerRequest
+	if !settingsDecode(w, r, &req) {
+		return
+	}
+	if cleantext.Line(req.Answer, math.MaxInt) == "" || utf8.RuneCountInString(strings.TrimSpace(req.Answer)) > maxAnswerText {
+		settingsFail(w, settingsBad(fmt.Sprintf("Give an answer of at most %d characters.", maxAnswerText)))
+		return
+	}
+	ctx := r.Context()
+	rules, pairs, err := s.filingPairs(ctx)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	pair, ok := pairOf(pairs, req.Texts)
+	if !ok {
+		pairGone(w)
+		return
+	}
+	job := ruleJob{
+		key: ruleKey{answerFlights, strings.Join(pair.Texts[:], "\x00")},
+		all: fmt.Sprintf("%q %q %t", rules, req.Answer, req.Again),
+		check: func(ctx context.Context, c *ai.Client, model string) (rulecheck.Advice, error) {
+			_, err := rulecheck.Answer(ctx, s.DB, c, model, rules, pair.Texts, req.Answer, req.Again)
+			if err != nil {
+				slog.Warn("web: answer a question about rules", "err", err)
+			}
+			var e *ai.Error
+			return rulecheck.Advice{Asked: err == nil || errors.As(err, &e) && !e.Unsent}, err
+		},
+	}
+	f, ok := s.run(ctx, w, job)
+	if !ok {
+		return
+	}
+	switch {
+	case errors.Is(f.err, rulecheck.ErrNoPair):
+		pairGone(w)
+	case errors.Is(f.err, rulecheck.ErrNotReady):
+		ruleCheckNotReady(w)
+	case unusableKey(f.err):
+		JSON(w, http.StatusOK, api.RuleAnswerResponse{Failed: true, Fault: "key"})
+	case errors.Is(f.err, context.Canceled):
+		ruleCheckBusy(w)
+	case f.err != nil && !errors.Is(f.err, rulecheck.ErrNotAsked):
+		JSON(w, http.StatusOK, api.RuleAnswerResponse{Failed: true, Fault: checkFault(f.err)})
+	default:
+		// Whoever joined the flight reads what it stored. Where nothing was asked,
+		// an earlier answer led on and its response may never have arrived.
+		_, now, err := s.filingPairs(ctx)
+		if err != nil {
+			settingsFail(w, err)
+			return
+		}
+		if pair, ok = pairOf(now, pair.Texts); !ok {
+			pairGone(w)
+			return
+		}
+		JSON(w, http.StatusOK, api.RuleAnswerResponse{Pair: &pair})
+	}
 }

@@ -45,7 +45,10 @@ type DropHeldResponse struct {
 }
 
 // ActivityResponse answers GET /api/activity (perm view). Held is filled for
-// callers with manage_settings only; Warnings as in MeResponse.
+// callers with manage_settings only; Warnings as in MeResponse. RulesNeed is
+// filled for callers with manage_settings, collection rules only for those of
+// them who see every collection: clashes first, then filing, collection and
+// attribute rules that can't work, each by place.
 type ActivityResponse struct {
 	Processing []DocumentRow `json:"processing"`
 	NeedsLook  []DocumentRow `json:"needs_look"`
@@ -61,7 +64,22 @@ type ActivityResponse struct {
 	Warnings []HealthPart  `json:"warnings"`
 	// People is one page, chosen by ?people=, of what people changed in
 	// Settings; absent when there is nothing.
-	People *ChangeList `json:"people,omitempty"`
+	People    *ChangeList `json:"people,omitempty"`
+	RulesNeed []RuleNeed  `json:"rules_need"`
+}
+
+// RuleNeed is a rule, or two that clash, waiting for a person. List is
+// "filing", "collection" or "attribute". Two Numbers, ascending, are a clash,
+// and ID is its RulePair's. One number is a rule that can't work: ID is the
+// rule's in filing and empty in collection. An attribute's rule has no number,
+// ID is its key and Name its name.
+type RuleNeed struct {
+	List    string `json:"list"`
+	ID      string `json:"id"`
+	Numbers []int  `json:"numbers"`
+	Name    string `json:"name"`
+	// Reason is the AI's.
+	Reason string `json:"reason"`
 }
 
 // ChangeList is a page of changes, newest first; More means there are older ones.

@@ -1,4 +1,17 @@
 {"ready": true, "not_working": false, "advice": [
   {"text": "Bills: Remind me a week before a bill is due.", "verdict": "broken", "reason": "Archive can't send reminders.", "rewrite": "Bills: Write the due date in the note.", "note": "Search for due to find them.", "kept": false, "due": false, "failed": false},
   {"text": "Titles: Give each document a short plain title.", "verdict": "", "reason": "", "rewrite": "", "note": "", "kept": false, "due": true, "failed": false}
+], "pairs": [
+  {"id": "4-7", "same": false, "kept": false,
+    "texts": ["Write company names in capitals.", "Titles: never use capitals for a name."],
+    "quotes": ["in capitals", "never use capitals"],
+    "reason": "A company name can't follow both.", "note": "Names keep their usual spelling.",
+    "rewrite": ["Write company names as they spell them.", "Titles: keep a name's own spelling."], "merged": "",
+    "question": "", "answers": [], "said": ""},
+  {"id": "11-13", "same": false, "kept": false,
+    "texts": ["Spell out the currency in a note, such as 40 euros, and never use the sign there.", "Money: When a title or note mentions an amount, keep the currency symbol or code the document uses."],
+    "quotes": ["Spell out the currency in a note", "keep the currency symbol or code the document uses"],
+    "reason": "An amount in a note can't follow both.", "note": "", "rewrite": ["", ""], "merged": "",
+    "question": "How should a note give an amount?", "answers": ["With the currency spelled out", "The way the document writes it"], "said": "",
+    "first": {"question": "How should a note give an amount?", "answers": ["With the currency spelled out", "The way the document writes it"]}}
 ]}

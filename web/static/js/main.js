@@ -100,6 +100,9 @@ const ctx = {
   refreshMe: loadMe,
 };
 
+// The count in the navigation follows what a rules page finds and settles.
+addEventListener('archive:rules', () => { loadMe().catch(() => {}); });
+
 let pause = 2000;
 let failedAt = 0;
 

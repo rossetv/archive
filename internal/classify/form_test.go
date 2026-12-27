@@ -227,6 +227,9 @@ func TestTheFormAndRulesAreTheSameForEveryDocumentAndCarryEachAttributesOwnRule(
 	if strings.Index(first.rules, "A rule of the household.") > strings.Index(first.rules, "Who it is from") {
 		t.Error("the attributes' rules come before the classification rules")
 	}
+	if !strings.Contains(first.rules, "A rule in the numbered list wins over an attribute's own rule") {
+		t.Errorf("nothing says which wins: %s", first.rules)
+	}
 }
 
 func TestOnlyTheKnownIDsPassedInAreSentAndNoNamesForIDs(t *testing.T) {

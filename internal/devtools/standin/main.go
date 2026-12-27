@@ -25,12 +25,15 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/app"
 	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/devtools/ruleai"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
 )
@@ -73,6 +76,7 @@ type options struct {
 	tls, empty      bool
 	pages           bool
 	attributes      string
+	rules           string
 }
 
 func main() {
@@ -85,6 +89,7 @@ func main() {
 	flag.BoolVar(&o.empty, "empty", false, "seed nothing; standin.json gets the one-time setup link")
 	flag.BoolVar(&o.pages, "pages", false, "add long, mixed and tall documents, named in standin.json")
 	flag.StringVar(&o.attributes, "attributes", "", "add the household with attributes: settings (Account, Team and Club on) or library (every ready-made one on)")
+	flag.StringVar(&o.rules, "rules", "", "add numbered rules, two collection rules and an attribute, checked: change, merge or ask (how the clash about amounts is settled), same (two near-duplicates), three (three rules in one clash) or cantwork (a clash and a rule that can't work)")
 	flag.IntVar(&o.ctl, "control", 0, "control endpoint port (0 picks a free one)")
 	flag.StringVar(&o.ai, "ai", "ok", "fake AI mode after seeding; not ok leaves one document processing or failing")
 	flag.Parse()
@@ -93,6 +98,12 @@ func main() {
 	}
 	if o.attributes != "" && o.attributes != settingsSet && o.attributes != librarySet {
 		log.Fatalf("-attributes takes %s or %s", settingsSet, librarySet)
+	}
+	if o.rules != "" && !slices.Contains(ruleSets, o.rules) {
+		log.Fatalf("-rules takes %s", strings.Join(ruleSets, ", "))
+	}
+	if o.rules != "" && o.attributes != "" {
+		log.Fatal("-rules and -attributes do not go together")
 	}
 	sandbox()
 	run(o)
@@ -139,6 +150,9 @@ func run(o options) {
 		public = fmt.Sprintf("https://localhost:%d", o.port+1)
 	}
 
+	if offer := ruleai.Offer(o.rules); offer == ruleai.Merge || offer == ruleai.Ask {
+		fake.setOffer(offer)
+	}
 	sign := wallOff()
 	creds := loadCredentials(o.data)
 	aiSrv := httptest.NewServer(http.HandlerFunc(fakeAI))
@@ -183,6 +197,9 @@ func run(o options) {
 			lib.household(ctx, o.attributes, o.docs, ids["alex"], cfg.AIOptions)
 		} else {
 			lib.fill(ctx, o.docs, ids["alex"])
+		}
+		if o.rules != "" {
+			lib.rules(ctx, o.rules, ids["alex"], cfg.AIOptions)
 		}
 		if o.pages {
 			lib.addPageSamples(ctx, ids["alex"])

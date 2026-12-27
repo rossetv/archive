@@ -1,0 +1,382 @@
+// Two numbered rules that clash or say the same, on the rules page. Every rule here is made up.
+const fixtures = require('./support/fixtures');
+const { startStandin } = require('./support/standin');
+
+const { expect } = fixtures;
+// A stand-in of its own for each test, with the sample rules of one kind.
+const test = fixtures.test.extend({
+  kind: ['change', { option: true }],
+  standin: [async ({ kind }, use) => {
+    const standin = await startStandin(['-docs', '12', '-rules', kind]);
+    await use(standin);
+    await standin.stop();
+  }, { timeout: 60_000 }],
+});
+// Nothing is shared between these tests, not even to warm the browser.
+test.use({ standinFlags: ['-empty'] });
+
+const PATH = '/#/settings/rules';
+const rows = (page) => page.locator('.rules-list .rule');
+const row = (page, n) => rows(page).nth(n - 1);
+const bar = (page) => page.locator('.savebar:not(.leaving)');
+const edit = (page, n) => page.getByRole('button', { name: new RegExp(`^Edit rule ${n}: `) });
+const field = (page, n) => page.getByRole('textbox', { name: `Rule ${n}`, exact: true });
+const clash = (page, n, other) => row(page, n).getByRole('button', { name: `Clashes with rule ${other}` });
+const press = (page, name) => page.getByRole('button', { name, exact: true }).click();
+const held = async (page) => (await page.request.get('/api/rules')).json();
+const texts = async (page) => (await held(page)).rules.map((r) => r.text);
+const pairsOf = async (page) => (await (await page.request.get('/api/rule-advice?list=filing')).json()).pairs;
+const count = async (page) => (await (await page.request.get('/api/me')).json()).activity_count;
+
+async function open(page, hash = '') {
+  await page.goto(PATH + hash);
+  await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toBeVisible();
+}
+
+// Stores the list as somebody else would, in another window.
+const store = (page, { top = [], end = [], third } = {}) => page.evaluate(async (change) => {
+  const { api } = await window.appModule('api.js');
+  const { version, rules } = await api.get('/api/rules');
+  if (change.third) rules[2].text = change.third;
+  await api.put('/api/rules', { version, rules: [...change.top.map((text) => ({ text })), ...rules, ...change.end.map((text) => ({ text }))] });
+}, { top, end, third });
+
+async function save(page) {
+  await bar(page).getByRole('button', { name: 'Save' }).click();
+  await expect(bar(page)).toHaveCount(0);
+}
+
+test.describe('a clash with a suggestion', () => {
+  test.use({ kind: 'change' });
+
+  test('both rows are named and their words marked, and opening by address leaves a plain address', async ({ page }) => {
+    await open(page, '/3-5');
+    await expect(clash(page, 3, 5)).toHaveAttribute('aria-expanded', 'true');
+    await expect(clash(page, 5, 3)).toHaveAttribute('aria-expanded', 'false');
+    await expect(row(page, 3).locator('.rule-say mark')).toHaveText('Spell out the currency in a note');
+    await expect(row(page, 5).locator('.rule-say mark')).toHaveText('keep the currency symbol or code the document uses and its own number format');
+    await expect(row(page, 3)).toContainText('If you do nothing, rule 3 wins, because it is nearer the top.');
+    await expect(page).toHaveURL(/#\/settings\/rules$/);
+
+    const rest = row(page, 3).getByRole('button', { name: 'Show the rest of rule 5' });
+    await expect(row(page, 3)).not.toContainText('never guess a missing amount');
+    await rest.click();
+    await expect(rest).toHaveCount(0);
+    await expect(row(page, 3).locator('.clash-fix').nth(1)).toContainText('never guess a missing amount');
+  });
+
+  test('accepting, undoing and keeping store no rule; only Save does', async ({ page }) => {
+    const writes = [];
+    page.on('request', (r) => { if (r.method() === 'PUT') writes.push(new URL(r.url()).pathname); });
+    await open(page);
+    const before = await texts(page);
+    const start = await count(page);
+    await clash(page, 3, 5).click();
+    await press(page, 'Change both rules');
+    await expect(row(page, 3)).toContainText('Changed together with rule 5. Not saved yet.');
+    await expect(row(page, 5)).toContainText('Changed together with rule 3. Not saved yet.');
+    await row(page, 5).getByRole('button', { name: 'Undo' }).click();
+    await expect(row(page, 3).locator('.rule-say')).toContainText(before[2]);
+    await clash(page, 3, 5).click();
+    await press(page, 'Keep both as they are');
+    await expect(row(page, 3)).toContainText('You kept this and rule 5 as they are. Rule 3 wins.');
+    await expect(row(page, 5)).toContainText('You kept this and rule 3 as they are. Rule 3 wins.');
+    await expect.poll(() => count(page)).toBe(start - 1);
+    await page.getByRole('link', { name: /^Activity/ }).first().click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
+    expect(writes).toEqual([]);
+    expect(await texts(page)).toEqual(before);
+
+    await open(page);
+    await row(page, 3).getByRole('button', { name: /You kept this/ }).click();
+    await press(page, 'Change both rules');
+    expect(writes).toEqual([]);
+    await save(page);
+    expect(writes).toEqual(['/api/rules']);
+    const after = await texts(page);
+    expect(after[2]).not.toBe(before[2]);
+    expect(after[4]).not.toBe(before[4]);
+    await expect.poll(async () => (await pairsOf(page)).length).toBe(0);
+    await expect(row(page, 3).getByText('This rule looks good')).toBeVisible();
+    await expect(page.locator('.rules-list .rule.has-clash')).toHaveCount(0);
+  });
+
+  test('an edited rule waits for a save, its words put back are the clash again, and a deleted one takes it along', async ({ page }) => {
+    await open(page);
+    const [was] = (await texts(page)).slice(2);
+    await clash(page, 3, 5).click();
+    await edit(page, 3).click();
+    await field(page, 3).fill(`${was} Also for the made-up garden club.`);
+    await field(page, 3).press('Enter');
+    await expect(row(page, 3)).toContainText('The clash with rule 5 is checked again when you save.');
+    await expect(row(page, 5)).toContainText('The clash with rule 3 is checked again when you save.');
+    await expect(page.locator('.clash-says')).toHaveCount(0);
+    await edit(page, 3).click();
+    await field(page, 3).fill(was);
+    await field(page, 3).press('Enter');
+    await expect(clash(page, 5, 3)).toBeVisible();
+
+    await edit(page, 3).click();
+    await page.getByRole('button', { name: 'Delete rule 3' }).click();
+    await expect(page.getByRole('button', { name: /Clashes with rule/ })).toHaveCount(0);
+    await bar(page).getByRole('button', { name: 'Discard' }).click();
+    await expect(clash(page, 5, 3)).toBeVisible();
+  });
+
+  test('deleting one of two changed rules leaves the other to be undone, with no number for the one gone', async ({ page }) => {
+    await open(page);
+    const before = await texts(page);
+    await clash(page, 3, 5).click();
+    await press(page, 'Change both rules');
+    await edit(page, 5).click();
+    await page.getByRole('button', { name: 'Delete rule 5' }).click();
+    await expect(row(page, 3)).toContainText('Changed. Not saved yet.');
+    await row(page, 3).getByRole('button', { name: 'Undo' }).click();
+    await expect(row(page, 3).locator('.rule-say')).toContainText(before[2]);
+    await expect(rows(page)).toHaveCount(before.length - 1);
+    await expect(page.getByText('Not saved yet')).toHaveCount(0);
+  });
+
+  test('a rule someone else changed takes the suggestion with it', async ({ page, expectError }) => {
+    expectError(404, '/api/rule-advice/keep-both');
+    await open(page);
+    await clash(page, 3, 5).click();
+    await store(page, { third: 'Write the made-up club in full.' });
+    await press(page, 'Keep both as they are');
+    await expect(page.getByText('One of these rules has changed since, so the suggestion is gone.').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /Clashes with rule/ })).toHaveCount(0);
+  });
+
+  test('a new rule is added at the top, and a default put back at the bottom', async ({ page }) => {
+    await open(page);
+    await edit(page, 5).click();
+    await page.getByRole('button', { name: 'Delete rule 5' }).click();
+    await press(page, 'Put back a default');
+    await page.getByRole('menuitem').first().click();
+    await expect(rows(page).last().locator('.rule-say')).toBeFocused();
+    await expect(rows(page).last().locator('.rule-say')).toBeInViewport();
+    await expect(rows(page).last().locator('b')).toHaveText('Money');
+    await press(page, 'Add rule');
+    await expect(field(page, 1)).toBeFocused();
+    await expect(field(page, 1)).toBeInViewport();
+  });
+
+  test('a clash found with the page closed is on both rows at the next visit', async ({ page }) => {
+    await page.goto('/#/library');
+    const before = await count(page);
+    await store(page, { end: ['Write titles in capitals.', 'Never use capitals.'] });
+    await expect.poll(() => count(page), { timeout: 30_000 }).toBe(before + 1);
+    await open(page);
+    await expect(clash(page, 10, 11)).toHaveAttribute('aria-expanded', 'false');
+    await expect(clash(page, 11, 10)).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('a rule saved on its own has its clash opened under it', async ({ page }) => {
+    await page.goto('/#/library');
+    await store(page, { end: ['Write titles in capitals.'] });
+    await open(page);
+    await press(page, 'Add rule');
+    await field(page, 1).fill('Never use capitals.');
+    await field(page, 1).press('Enter');
+    await save(page);
+    await expect(clash(page, 1, 11)).toHaveAttribute('aria-expanded', 'true');
+    await expect(clash(page, 11, 1)).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+test.describe('a clash the AI asks about', () => {
+  test.use({ kind: 'ask' });
+
+  test('an answer under way, failed, tried again and given again after a reload', async ({ page, standin }) => {
+    const sent = [];
+    const writes = [];
+    page.on('request', (r) => {
+      if (r.url().endsWith('/api/rule-advice/answer')) sent.push(r.postDataJSON());
+      if (r.method() === 'PUT') writes.push(r.url());
+    });
+    await open(page, '/3-5');
+    const before = await texts(page);
+    const own = page.getByRole('textbox', { name: 'Your answer' });
+    await expect(page.getByRole('button', { name: 'Answer', exact: true })).toBeDisabled();
+
+    await standin.control('/ai', { mode: 'hang' });
+    await own.fill('As the paper has it');
+    await own.press('Enter');
+    await expect(row(page, 3)).toContainText('You said “As the paper has it”.');
+    await expect(row(page, 5)).toContainText('Working out new rules…');
+    await expect(page.getByRole('button', { name: 'Keep both as they are' })).toBeDisabled();
+    await standin.control('/ai', { mode: 'error500' });
+    await expect(row(page, 3)).toContainText('but the AI didn’t answer.', { timeout: 30_000 });
+    await expect(own).toHaveValue('As the paper has it');
+    await expect(row(page, 5)).toContainText('No suggestion yet');
+    const again = page.getByRole('button', { name: 'Try again' });
+    await expect(again).toBeFocused();
+
+    await standin.control('/ai', { mode: 'ok' });
+    await again.press('Enter');
+    await expect(page.getByText('Suggested changes')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Change (both rules|rule \d)$/ })).toBeFocused();
+
+    await page.reload();
+    await clash(page, 3, 5).click();
+    await expect(row(page, 3)).toContainText('You said “As the paper has it”.');
+    await press(page, 'Answer again');
+    await press(page, 'The way the document writes it');
+    await expect(row(page, 3)).toContainText('You said “The way the document writes it”.');
+    await expect(page.getByRole('button', { name: 'Change rule 3' })).toBeVisible();
+    expect(sent.map((s) => s.again)).toEqual([false, false, true]);
+    expect(writes).toEqual([]);
+    expect(await texts(page)).toEqual(before);
+    await press(page, 'Change rule 3');
+    await expect(row(page, 3)).toContainText('Changed. Not saved yet.');
+    await expect(row(page, 5)).not.toContainText('Not saved yet');
+  });
+
+  test('an answer under way is still under way when the page is left and opened again', async ({ page, expectError }) => {
+    expectError(500, '/api/rule-advice/answer');
+    // Each answer waits here until it is let through, or made to fail.
+    const waiting = [];
+    await page.route('**/api/rule-advice/answer', (route) => { waiting.push(route); });
+    const land = async (how) => {
+      await expect.poll(() => waiting.length).toBe(1);
+      const route = waiting.pop();
+      const landed = page.waitForResponse('**/api/rule-advice/answer');
+      await how(route);
+      await (await landed).finished();
+      await page.evaluate(() => new Promise((done) => { setTimeout(done); }));
+    };
+    const leave = async () => {
+      await page.getByRole('link', { name: /^Activity/ }).first().click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
+    };
+    const back = async () => {
+      await page.goBack();
+      await clash(page, 3, 5).click();
+    };
+    const use = page.getByRole('button', { name: /^Change (both rules|rule \d)$/ });
+    const working = async (said) => {
+      await expect(row(page, 3)).toContainText(`You said “${said}”.`);
+      await expect(row(page, 3)).toContainText('Working out new rules…');
+      await expect(use).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Keep both as they are' })).toBeDisabled();
+    };
+
+    await open(page, '/3-5');
+    await press(page, 'The way the document writes it');
+    await leave();
+    await back();
+    await working('The way the document writes it');
+    await land((route) => route.continue());
+    await expect(use).toBeVisible();
+
+    await press(page, 'Answer again');
+    await page.getByRole('textbox', { name: 'Your answer' }).fill('As the paper has it');
+    await press(page, 'Answer');
+    await leave();
+    await land((route) => route.fulfill({ status: 500, json: { error: 'made to fail' } }));
+    await expect(page.getByText('No suggestion yet')).toHaveCount(0);
+    await back();
+    await expect(row(page, 3)).toContainText('You said “As the paper has it”, but the AI didn’t answer.');
+    await expect(use).toHaveCount(0);
+
+    await press(page, 'Try again');
+    await leave();
+    await land((route) => route.continue());
+    await expect(page.getByText('A suggestion is ready')).toHaveCount(0);
+    await back();
+    await expect(row(page, 3)).toContainText('You said “As the paper has it”.');
+    await expect(use).toBeVisible();
+  });
+});
+
+test.describe('two rules to be made one', () => {
+  test.use({ kind: 'merge' });
+
+  test('merging leaves one rule in the upper place, and undo puts both back where they stood', async ({ page }) => {
+    await open(page, '/3-5');
+    const before = await rows(page).count();
+    const was = await page.locator('.rules-list .two-lines').allTextContents();
+    await press(page, 'Merge into one rule');
+    await expect(rows(page)).toHaveCount(before - 1);
+    await expect(row(page, 3)).toContainText('Rules 3 and 5 are now this one rule. Not saved yet.');
+    // A rule added above since moves every place down by one.
+    await press(page, 'Add rule');
+    await press(page, 'Undo');
+    await expect(page.locator('.rules-list .two-lines')).toHaveText(was);
+  });
+});
+
+test.describe('two rules that say the same', () => {
+  test.use({ kind: 'same' });
+
+  test('the line offers one rule, stays out of Activity, and stands beside what is wrong with a rule', async ({ page }) => {
+    await open(page);
+    const line = row(page, 2).getByRole('button', { name: 'Says the same as rule 7' });
+    await line.click();
+    await expect(row(page, 2)).toContainText('If you do nothing, both stay and nothing goes wrong.');
+    await expect(page.getByRole('button', { name: 'Merge into one rule' })).toBeVisible();
+    const { rules_need: need } = await (await page.request.get('/api/activity')).json();
+    expect(need.some((n) => n.numbers?.includes(7))).toBe(false);
+
+    await store(page, { top: ['Keep titles short and in plain words. Remind me a week before a bill is due.'] });
+    await page.reload();
+    await expect(row(page, 1).getByRole('button', { name: /Can’t work/ })).toBeVisible();
+    await expect(row(page, 1).getByRole('button', { name: /Says the same as rule/ })).toBeVisible();
+    await expect(row(page, 1)).toHaveClass(/has-bad/);
+  });
+});
+
+test.describe('three rules in one clash', () => {
+  test.use({ kind: 'three' });
+
+  test('once one pair is settled the others wait for the save', async ({ page }) => {
+    await open(page, '/3-5');
+    await expect(row(page, 9).getByRole('button', { name: /Clashes with rule/ })).toHaveCount(2);
+    await press(page, 'Change both rules');
+    await expect(row(page, 9)).toContainText('The clash with rules 3 and 5 is checked again when you save.');
+    await expect(row(page, 3)).toContainText('The clash with rule 9 is checked again when you save.');
+    await save(page);
+    await expect(page.getByText('is checked again when you save')).toHaveCount(0);
+    await expect(page.getByText('Not saved yet')).toHaveCount(0);
+  });
+});
+
+test.describe('a clash whose rule cannot work', () => {
+  test.use({ kind: 'cantwork' });
+
+  test('only the clash is said of it until the two are kept', async ({ page }) => {
+    await open(page);
+    await expect(clash(page, 8, 9)).toBeVisible();
+    await expect(row(page, 8).getByRole('button', { name: /Can’t work/ })).toHaveCount(0);
+    await expect(row(page, 8)).not.toHaveClass(/has-bad/);
+    await clash(page, 8, 9).click();
+    await press(page, 'Keep both as they are');
+    await expect(row(page, 8).getByRole('button', { name: /Can’t work/ })).toBeVisible();
+    await expect(row(page, 8)).toHaveClass(/has-bad/);
+    await expect(row(page, 8)).toContainText('You kept this and rule 9 as they are. Rule 8 wins.');
+  });
+});
+
+test.describe('what an address names', () => {
+  test.use({ kind: 'change' });
+
+  test('a rule, a collection rule and an attribute are opened on what is wrong with them', async ({ page }) => {
+    const { rules_need: need } = await (await page.request.get('/api/activity')).json();
+    const of = (list) => need.find((n) => n.list === list && n.numbers.length < 2);
+    await open(page, `/${of('filing').id}`);
+    await expect(row(page, 8).getByRole('button', { name: /Can’t work/ })).toHaveAttribute('aria-expanded', 'true');
+    await expect(row(page, 8)).toBeInViewport();
+
+    await page.goto(`/#/settings/collections/${of('collection').numbers[0]}`);
+    const opened = page.getByRole('button', { name: /Can’t work/ });
+    await expect(opened).toHaveAttribute('aria-expanded', 'true');
+    await expect(opened).toBeInViewport();
+
+    await page.goto(`/#/settings/attributes/${of('attribute').id}`);
+    await expect(page.getByRole('button', { name: /Can’t work/ })).toHaveAttribute('aria-expanded', 'true');
+
+    await open(page, '/99999-4');
+    await expect(clash(page, 3, 5)).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('.clash-says')).toHaveCount(0);
+  });
+});

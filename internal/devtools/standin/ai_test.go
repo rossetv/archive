@@ -123,21 +123,6 @@ func TestAnyFormIsAnsweredFromWhatThePaperPrints(t *testing.T) {
 	}
 }
 
-func TestAnAttributesRuleIsJudgedByWhatItSays(t *testing.T) {
-	for _, c := range []struct{ holds, rule, verdict string }{
-		{"one name", "The team.", "improve"},
-		{"one name", "The trip.", "improve"},
-		{"one name", "The team or club a document is about", "improve"},
-		{"one name", "All the teams and clubs the document names.", "broken"},
-		{"several names", "All the teams and clubs the document names.", "works"},
-		{"one name", "The club a letter or a fee comes from", "works"},
-	} {
-		if got := judgeAttribute("Team", c.holds, c.rule); got.Verdict != c.verdict || (got.Rewrite != "") != (c.verdict != "works") {
-			t.Errorf("%s, %q: %+v", c.holds, c.rule, got)
-		}
-	}
-}
-
 func TestARuleCheckIsAnsweredByWhatTheRuleSays(t *testing.T) {
 	t.Cleanup(func() { fake.set("ok", 0) })
 	fake.set("doubt", 0) // which is about filings only

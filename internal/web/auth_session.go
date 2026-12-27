@@ -150,7 +150,12 @@ func (d *SessionDeps) me(w http.ResponseWriter, r *http.Request) {
 			Fail(w, err)
 			return
 		}
-		out.ActivityCount += held
+		needs, err := rulesNeeding(ctx, d.Auth.DB, p)
+		if err != nil {
+			Fail(w, err)
+			return
+		}
+		out.ActivityCount += held + len(needs)
 	}
 	JSON(w, http.StatusOK, out)
 }
@@ -203,6 +208,10 @@ func (d *SessionDeps) heardAttributes(ctx context.Context, p authz.Principal, se
 		}
 		if heard {
 			shown := apiAttribute(a)
+			// The start of a rule can stand for a line, and a rule is for whoever may change it.
+			if !p.Admin() {
+				shown.Line = a.Line
+			}
 			shown.Collections = slices.DeleteFunc(shown.Collections, func(id int64) bool { return !seen(id) })
 			out = append(out, shown)
 		}

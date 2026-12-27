@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rossetv/archive/internal/devtools/ruleai"
 	"github.com/rossetv/archive/internal/limits"
 )
 
@@ -28,10 +29,11 @@ type aiState struct {
 	mu      sync.Mutex
 	mode    string
 	delay   time.Duration
+	offer   ruleai.Offer  // how the fake AI settles the clash about amounts
 	changed chan struct{} // closed on every change, releasing waiting requests
 }
 
-var fake = &aiState{mode: "ok", changed: make(chan struct{})}
+var fake = &aiState{mode: "ok", offer: ruleai.Change, changed: make(chan struct{})}
 
 func (s *aiState) set(mode string, delay time.Duration) {
 	s.mu.Lock()
@@ -45,6 +47,18 @@ func (s *aiState) get() (string, time.Duration, chan struct{}) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.mode, s.delay, s.changed
+}
+
+func (s *aiState) setOffer(offer ruleai.Offer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.offer = offer
+}
+
+func (s *aiState) offered() ruleai.Offer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.offer
 }
 
 // wait holds a request as the mode says and returns the mode to answer in.
@@ -161,7 +175,7 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 	var pics []string
 	images(parsed, &pics)
 	var answer any
-	if check, ok := checkRule(content); ok {
+	if check, ok := ruleAnswer(content); ok {
 		answer = check
 	} else if len(pics) > 0 {
 		pages := []map[string]any{}
@@ -214,105 +228,18 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 		"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(text)}}}}})
 }
 
-type ruleVerdict struct {
-	Verdict string `json:"verdict"`
-	Reason  string `json:"reason"`
-	Rewrite string `json:"rewrite"`
-	Note    string `json:"note"`
-	// AboutAnother says the verdict rests on another rule of the list.
-	AboutAnother bool `json:"about_another"`
-}
-
-var (
-	remindRe    = regexp.MustCompile(`(?i)remind|e-?mail me|notify`)
-	deleteRe    = regexp.MustCompile(`(?i)delete|duplicate`)
-	addedRe     = regexp.MustCompile(`(?i)scanned|last week`)
-	importantRe = regexp.MustCompile(`(?i)important|stuff`)
-)
-
-// checkRule answers a request to judge a rule, by the words the rule holds.
-func checkRule(content []byte) (ruleVerdict, bool) {
+// ruleAnswer answers a request about rules, and reports false for any other.
+func ruleAnswer(content []byte) (json.RawMessage, bool) {
 	var turns []struct{ Content []struct{ Text string } }
 	_ = json.Unmarshal(content, &turns)
-	var q struct {
-		Rule  *string  `json:"rule_to_check"`
-		List  string   `json:"list"`
-		Rules []string `json:"rules"`
-		Name  string   `json:"name"`
-		Holds string   `json:"what_goes_in_it"`
-	}
 	for _, turn := range turns {
 		for _, part := range turn.Content {
-			if json.Unmarshal([]byte(part.Text), &q) == nil && q.Rule != nil {
-				if q.List == "attribute" {
-					return judgeAttribute(q.Name, q.Holds, *q.Rule), true
-				}
-				other := slices.IndexFunc(q.Rules, func(r string) bool { return capitals(r, "never use capitals") })
-				if capitals(*q.Rule, "in capitals") && other >= 0 {
-					return ruleVerdict{Verdict: "improve", Reason: "Another rule says the opposite: “" + q.Rules[other] + "”", AboutAnother: true}, true
-				}
-				return judgeRule(*q.Rule, q.List == "collection"), true
+			if answer, ok := ruleai.Answer([]byte(part.Text), fake.offered()); ok {
+				return answer, true
 			}
 		}
 	}
-	return ruleVerdict{}, false
-}
-
-var allOfRe = regexp.MustCompile(`(?i)\ball (of )?the\b`)
-
-// vagueRules are the attribute rules that "Could be better", by why and what for.
-var vagueRules = map[string][2]string{
-	"the team.": {"It doesn’t say which team, so the AI may also pick a company’s support team or a football club in the news.",
-		"The sports team or school club the document is about, such as Under-12s or Chess club. Leave it empty for anything else."},
-	"the trip.": {"It doesn’t say what counts as a trip, so the AI may also pick a bus fare or a drive to work.",
-		"The holiday or journey the document is for, such as Lisbon in May or Ski week. Leave it empty for anything else."},
-}
-
-// judgeAttribute answers a request to judge the rule of an attribute that holds
-// what holds says.
-func judgeAttribute(name, holds, rule string) ruleVerdict {
-	low := strings.ToLower(strings.TrimSpace(rule))
-	if low == "the team or club a document is about" {
-		low = "the team."
-	}
-	if v, ok := vagueRules[low]; ok {
-		return ruleVerdict{Verdict: "improve", Reason: v[0], Rewrite: v[1]}
-	}
-	if strings.HasPrefix(holds, "one name") && allOfRe.MatchString(rule) {
-		return ruleVerdict{Verdict: "broken",
-			Reason:  "It asks for several names, but this attribute holds one name from a list. Ask for the main one. To hold several, make a new attribute for them.",
-			Rewrite: "The one " + strings.ToLower(name) + " the document is mainly about. Leave it empty for anything else."}
-	}
-	return ruleVerdict{Verdict: "works"}
-}
-
-// capitals reports whether rule says words: two rules of a list, one asking for
-// capitals and one forbidding them, collide.
-func capitals(rule, words string) bool { return strings.Contains(strings.ToLower(rule), words) }
-
-func judgeRule(rule string, collection bool) ruleVerdict {
-	low := strings.ToLower(rule)
-	switch {
-	case remindRe.MatchString(rule):
-		v := ruleVerdict{Verdict: "broken", Reason: "Archive can’t send reminders. A rule can only fill in a document’s details: its title, date, sender, type, people, tags and note."}
-		if !collection {
-			v.Rewrite = "Bills: When a bill shows a due date, write it in the note, such as “Due 14 March 2026”."
-			v.Note = "You could then search for “due”."
-		}
-		return v
-	case deleteRe.MatchString(rule):
-		return ruleVerdict{Verdict: "broken", Reason: "Archive can’t delete or compare documents while it files one. Each document is read on its own."}
-	case collection && addedRe.MatchString(rule):
-		return ruleVerdict{Verdict: "broken", Reason: "The AI doesn’t see when a document was added, only what is printed on it.", Rewrite: "Documents dated in the last seven days"}
-	case strings.Contains(low, "identifier") && !strings.Contains(low, "note"):
-		return ruleVerdict{Verdict: "improve", Reason: "It doesn’t say where identifiers go, so they may end up in titles, which rule 5 asks to keep free of numbers.",
-			Rewrite: "Identifiers: Put the main identifiers in the note, never in the title or tags, each with a label, such as “Reg 12-D-3456, Policy 998877”. Copy them exactly as printed.",
-			Note:    "Notes are searchable, so you will find a document by any of them."}
-	case importantRe.MatchString(rule):
-		return ruleVerdict{Verdict: "improve", Reason: "“Important” means something different for every document, so the AI has to guess. Say which papers you mean.",
-			Rewrite: "Passports, birth and marriage certificates, wills, and property deeds"}
-	}
-	return ruleVerdict{Verdict: "works"}
+	return nil, false
 }
 
 var openAIModels = [][2]string{{"gpt-5.5"}, {"gpt-5.5-pro"}, {"gpt-5"}, {"gpt-5-mini"}, {"gpt-4.1"}, {"gpt-4o-mini"}, {"o4-mini"},

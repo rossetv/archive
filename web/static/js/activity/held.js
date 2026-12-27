@@ -12,6 +12,7 @@ const WHY = {
   auth: ['May be forged: the sender couldn’t be checked', 'It could not be checked that this sender really sent it, so it may be forged.'],
   no_upload: ['Its person may not upload', 'The person this sender’s mail is filed for may not upload documents.'],
   failed: ['Filing it failed', 'Filing it failed.'],
+  in_part: ['Not all of it was filed', 'Not all of it was read or filed. File it once more for the next files it holds. If nothing more comes, ask for what is missing in another message.'],
   no_document: ['Nothing in it can be filed', 'It has nothing Archive can file.'],
 };
 
@@ -191,7 +192,7 @@ async function holdSheet(m, allow) {
     run(m, async () => {
       const r = await ctx.api.post(`/api/held/${m.id}/${allow ? 'allow' : 'accept'}`, body);
       const filed = r?.documents_filed;
-      ctx.toast(allow ? allowed(m, r) : filed ? sent(filed) : 'The message gave no document to file, so it stays held', { kind: 'ok' });
+      ctx.toast(allow ? allowed(m, r) : filed ? `${sent(filed)}${r.kept ? '. Not all of the message was filed, so it stays held' : ''}` : 'The message gave no document to file, so it stays held', { kind: 'ok' });
     });
   } }, allow ? 'Allow and file' : 'File once');
   const heading = allow ? 'Allow this sender?' : 'File this mail once?';
@@ -201,7 +202,7 @@ async function holdSheet(m, allow) {
     h('p', { class: 'strong held-text' }, h('bdi', null, m.subject || '(no subject)')),
     ...(WHY[m.reason] ? [h('p', { class: 'desc held-text' }, WHY[m.reason][1])] : []),
     h('p', { class: 'desc held-text' }, allow
-      ? `${mail} is filed with the permissions of the person you choose, and so is their other held mail and what they send later. Mail that fails the sender check stays held, as does held mail with nothing to file.`
+      ? `${mail} is filed with the permissions of the person you choose, and so is their other held mail and what they send later. Mail that fails the sender check stays held, as does held mail that cannot be filed whole.`
       : `${mail} is filed with the permissions of the person you choose.${m.from ? ' The sender is not added to Who may send in.' : ''}`),
     h('div', { class: 'panel-body' }, users.length
       ? h('label', null, h('span', { class: 'label' }, 'File as'), select)

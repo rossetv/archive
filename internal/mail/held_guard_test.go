@@ -112,7 +112,7 @@ func TestAMailBeingFiledCannotBeDropped(t *testing.T) {
 	held := e.holdAll(msg("robin@example.net", acceptAddr, "g7@example.net", netAuth, zipAtt("a.zip"), pdfAtt("b.pdf", "b")))
 	var dropped error
 	e.whileFiling(func() { dropped = e.svc.DropHeld(ctx, held[0].ID, 1) })
-	if n, err := e.svc.AcceptHeld(ctx, held[0].ID, 2); err != nil || n != 1 {
+	if n, _, err := e.svc.AcceptHeld(ctx, held[0].ID, 2); err != nil || n != 1 {
 		t.Fatalf("accept = %d, %v", n, err)
 	}
 	if !errors.Is(dropped, ErrFiling) {
@@ -155,7 +155,7 @@ func TestHeldMailThatGivesNoDocumentStaysHeld(t *testing.T) {
 			t.Fatalf("held after %s = %+v, %v", how, list, err)
 		}
 	}
-	if n, err := e.svc.AcceptHeld(ctx, held[0].ID, 2); err != nil || n != 0 {
+	if n, _, err := e.svc.AcceptHeld(ctx, held[0].ID, 2); err != nil || n != 0 {
 		t.Fatalf("accept = %d, %v", n, err)
 	}
 	stays("filing once")
@@ -193,7 +193,7 @@ func TestMailFiledHalfwayIsSaidToBePartlyFiled(t *testing.T) {
 	ctx := context.Background()
 	held := e.holdAll(msg("robin@example.net", acceptAddr, "g10@example.net", netAuth, pdfAtt("a.pdf", "a"), pdfAtt("b.pdf", "b")))
 	e.refuse("b.pdf")
-	if _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err == nil {
+	if _, _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err == nil {
 		t.Fatal("filing did not fail")
 	}
 	list, err := e.svc.ListHeld(ctx)
@@ -228,14 +228,14 @@ func TestFilingHeldMailAgainFilesOnlyWhatIsMissing(t *testing.T) {
 	}
 	held := e.holdAll(msg("robin@example.net", acceptAddr, "g11@example.net", netAuth, pdfAtt("a.pdf", "a"), pdfAtt("b.pdf", "b")))
 	allow := e.refuse("b.pdf")
-	if _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err == nil {
+	if _, _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err == nil {
 		t.Fatal("filing did not fail")
 	}
 	allow()
 	if _, err := e.svc.ListHeld(ctx); err != nil || e.sumsKept() != 1 {
 		t.Fatalf("checksums kept while partly filed = %d, %v", e.sumsKept(), err)
 	}
-	if n, err := e.svc.AcceptHeld(ctx, held[0].ID, 2); err != nil || n != 2 {
+	if n, _, err := e.svc.AcceptHeld(ctx, held[0].ID, 2); err != nil || n != 2 {
 		t.Fatalf("accept = %d, %v", n, err)
 	}
 	if a, b := e.n(`SELECT count(*) FROM documents WHERE filename = 'a.pdf'`), e.n(`SELECT count(*) FROM documents WHERE filename = 'b.pdf'`); a != 1 || b != 1 {
@@ -301,7 +301,7 @@ func TestHeldMailDoesNotSayATrashedDocumentIsInTheArchive(t *testing.T) {
 	ctx := context.Background()
 	held := e.holdAll(msg("robin@example.net", acceptAddr, "g13@example.net", netAuth, pdfAtt("a.pdf", "a"), pdfAtt("b.pdf", "b")))
 	e.refuse("b.pdf")
-	if _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err == nil {
+	if _, _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err == nil {
 		t.Fatal("filing did not fail")
 	}
 	if _, err := e.d.W.Exec(`UPDATE documents SET trashed_at = 1`); err != nil {
@@ -324,7 +324,7 @@ func TestAPartlyFiledHeldMessageIsReadOnce(t *testing.T) {
 	ctx := context.Background()
 	held := e.holdAll(msg("robin@example.net", acceptAddr, "g14@example.net", netAuth, pdfAtt("a.pdf", "a"), pdfAtt("b.pdf", "b")))
 	e.refuse("b.pdf")
-	if _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err == nil {
+	if _, _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err == nil {
 		t.Fatal("filing did not fail")
 	}
 	filed := func() int {

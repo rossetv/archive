@@ -15,10 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/emersion/go-message"
-
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/ingest"
+	"github.com/rossetv/archive/internal/letter"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/settings"
@@ -43,6 +42,8 @@ const (
 	reasonFailed   = "failed"
 	// reasonNoDocument is mail that gave nothing to file.
 	reasonNoDocument = "no_document"
+	// reasonInPart is mail filed by hand, though not all of it.
+	reasonInPart = "in_part"
 )
 
 // droppedKeep is how long a dropped message can be brought back.
@@ -72,7 +73,7 @@ type HeldFile struct {
 
 // Allowed is what allowing a sender did.
 type Allowed struct {
-	// Released are the held messages filed, the chosen one first.
+	// Released are the held messages that gave a document, the chosen one first.
 	Released  []int64
 	Documents int
 	// Mails counts the released messages that gave a document.
@@ -80,7 +81,8 @@ type Allowed struct {
 	// Unverified counts the sender's messages still held because the sender
 	// check did not vouch for them.
 	Unverified int
-	// Kept counts those still held because nothing could be filed from them.
+	// Kept counts those still held because nothing could be filed from them, or
+	// not all of it.
 	Kept int
 }
 
@@ -179,7 +181,7 @@ const leftUnfiled = "skipped: left unfiled"
 // An allowed sender's mail that fails the sender check, or cannot be filed, is
 // held up to the size filing takes. All of held mail stays within HeldMailMaxCount messages of
 // HeldMailMaxBytes.
-func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.Entity, reason string, in *inbox, uid msgUID) (string, error) {
+func (s *Service) hold(ctx context.Context, raw []byte, from string, e *entity, reason string, in *inbox, uid msgUID) (string, error) {
 	cfg, box, uv := in.cfg, in.box, in.uv
 	// The sender is looked up only for mail that may be left out, so that holding
 	// the rest does not hang on it.
@@ -193,6 +195,9 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.
 		listed = owner != 0
 		if known && (reason == reasonAuth || reason == reasonFailed) {
 			maxBytes = limits.MaxUploadBytes
+		}
+		if !listed {
+			return "dropped: too large to hold", nil
 		}
 	}
 	atts := []HeldFile{}
@@ -225,9 +230,6 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *message.
 		return nil
 	}
 	if len(raw) > maxBytes {
-		if !listed {
-			return "dropped: too large to hold", nil
-		}
 		return leftUnfiled, note("the message is too large to hold")
 	}
 	// noRoom is the outcome of mail that held mail cannot take.
@@ -365,13 +367,18 @@ func whyUnfiled(reason string) string {
 
 // resting says where a message is once it has been dealt with.
 func resting(cfg settings.Mail) string {
-	switch {
-	case cfg.IsSES():
+	if cfg.IsSES() {
 		return "It is still in the bucket"
-	case cfg.ProcessedFolder == "" || sameFolder(cfg.ProcessedFolder, readFolder(cfg)):
-		return "It is in the " + readFolder(cfg) + " folder"
 	}
-	return "It is in the " + cfg.ProcessedFolder + " folder"
+	return "It is in the " + doneFolder(cfg) + " folder"
+}
+
+// doneFolder is the mailbox folder a message is in once Archive is done with it.
+func doneFolder(cfg settings.Mail) string {
+	if cfg.ProcessedFolder == "" {
+		return readFolder(cfg)
+	}
+	return cfg.ProcessedFolder
 }
 
 // kindOf is the kind held mail keeps.
@@ -520,8 +527,8 @@ func mayAllow(reason, from string) bool {
 
 // holdReason is why a message is held: a failed sender check comes before
 // whatever else holds it.
-func holdReason(cfg settings.Mail, h message.Header, otherwise string) string {
-	if cfg.RequireAuthenticated && !vouched(cfg, h, fromAddress(h)) {
+func holdReason(cfg settings.Mail, e *entity, otherwise string) string {
+	if cfg.RequireAuthenticated && !vouched(cfg, e, fromAddress(e.Header)) {
 		return reasonAuth
 	}
 	return otherwise
@@ -545,7 +552,7 @@ func (s *Service) checkStored(cfg settings.Mail, sha string) (passed, read bool)
 		return false, false
 	}
 	defer done()
-	return holdReason(cfg, e.Header, "") == "", true
+	return holdReason(cfg, e, "") == "", true
 }
 
 // HeldFiles lists the attachments of a held message.
@@ -603,11 +610,12 @@ func (s *Service) HeldAttachment(ctx context.Context, id int64, n int) ([]byte, 
 }
 
 // AcceptHeld files the held message as userID and removes it from the held
-// list. It returns the number of documents the message gave. A repeat after a
-// failure makes no second document.
-func (s *Service) AcceptHeld(ctx context.Context, id, userID int64) (int, error) {
+// list. It returns the number of documents the message gave, and whether it is
+// still held, since it gave none or not all of it was filed. A repeat makes no
+// second document, and files more of a message filed in part.
+func (s *Service) AcceptHeld(ctx context.Context, id, userID int64) (n int, kept bool, err error) {
 	a, err := s.acceptHeld(ctx, id, userID, false)
-	return a.Documents, err
+	return a.Documents, a.Kept > 0, err
 }
 
 // AllowHeld files the held message as userID like AcceptHeld, and adds its
@@ -657,8 +665,9 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 		return a, ErrCannotAllow
 	}
 	n := 0
+	var listed []letter.File
 	if !unreadable {
-		if n, _, err = s.file(ctx, p, e, asHeld(cfg, kind), "held/"+sha, held); err != nil {
+		if n, listed, err = s.file(ctx, p, e, asHeld(cfg, kind), "held/"+sha, held); err != nil {
 			return a, err
 		}
 	}
@@ -669,11 +678,17 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 	}
 	a.Documents = n
 	if n > 0 {
+		a.Released, a.Mails = []int64{id}, 1
+	}
+	switch {
+	case leftOut(listed):
+		a.Kept = 1
+		s.keepHeld(ctx, id, reasonInPart)
+	case n > 0:
 		if err := s.removeHeld(ctx, id); err != nil {
 			return a, err
 		}
-		a.Released, a.Mails = []int64{id}, 1
-	} else {
+	default:
 		a.Kept = 1
 		s.keepHeld(ctx, id, reasonNoDocument)
 	}
@@ -777,26 +792,27 @@ func (s *Service) fileAllowed(ctx context.Context, p authz.Principal, cfg settin
 	err = s.DB.R.QueryRowContext(ctx, `SELECT blob_sha256, reason, filed, kind FROM held_mail WHERE id = ?`, id).Scan(&sha, &reason, &held.filed, &kind)
 	cfg = asHeld(cfg, kind)
 	n := 0
+	var listed []letter.File
 	if err == nil {
-		var e *message.Entity
+		var e *entity
 		var done func()
 		if e, held.read, done, err = s.openHeld(sha); err == nil {
 			defer done()
 			if !strings.EqualFold(fromAddress(e.Header), from) {
 				return
 			}
-			if holdReason(cfg, e.Header, reason) == reasonAuth {
+			if holdReason(cfg, e, reason) == reasonAuth {
 				a.Unverified++
 				return
 			}
-			n, _, err = s.file(ctx, p, e, cfg, "held/"+sha, held)
+			n, listed, err = s.file(ctx, p, e, cfg, "held/"+sha, held)
 		}
 	}
 	a.Documents += n
 	if n > 0 {
 		a.Mails++
 	}
-	if err == nil && n > 0 {
+	if err == nil && n > 0 && !leftOut(listed) {
 		if err := s.removeHeld(ctx, id); err != nil {
 			slog.Warn("filed held mail not removed", "held", id, "err", err)
 			return
@@ -806,6 +822,12 @@ func (s *Service) fileAllowed(ctx context.Context, p authz.Principal, cfg settin
 	}
 	a.Kept++
 	why := reasonNoDocument
+	if leftOut(listed) {
+		why = reasonInPart
+		if n > 0 {
+			a.Released = append(a.Released, id)
+		}
+	}
 	if err != nil {
 		slog.Warn("held mail not filed", "held", id, "err", err)
 		why = reasonFailed
@@ -820,7 +842,7 @@ var ErrUnreadable = errors.New("mail: stored message cannot be read")
 // openHeld reads a stored message part by part from its file, so that a large
 // one is never whole in memory. done closes it. read.err is set once the file
 // cannot be read, whatever the parts then look like.
-func (s *Service) openHeld(sha string) (e *message.Entity, read *trackReader, done func(), err error) {
+func (s *Service) openHeld(sha string) (e *entity, read *trackReader, done func(), err error) {
 	f, err := s.Files.Open(sha)
 	if err != nil {
 		return nil, nil, nil, err
@@ -829,8 +851,8 @@ func (s *Service) openHeld(sha string) (e *message.Entity, read *trackReader, do
 	if s.stored != nil {
 		read.r = s.stored(f)
 	}
-	e, err = message.Read(read)
-	if read.err != nil || e == nil || (err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err)) {
+	e, err = readFrom(read)
+	if read.err != nil || err != nil {
 		_ = f.Close()
 		if read.err != nil {
 			return nil, nil, nil, read.err

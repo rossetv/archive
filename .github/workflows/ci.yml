@@ -181,6 +181,8 @@ jobs:
         timeout-minutes: 2
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-again
+          # Failed tests are found by name: no other kind of stand-in needs to be built for them.
+          SHARD: ''
         run: |
           test -f test-results/.last-run.json
           # Interrupted, Playwright still writes its report.

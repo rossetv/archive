@@ -5,6 +5,7 @@ import { h } from '../dom.js';
 import { when } from '../common.js';
 import { act, load } from '../activity.js';
 import { lossLines, seesTrash } from '../settings/attribute-delete.js';
+import { changes } from '../settings/reprocess.js';
 import { dialog, submitter } from '../settings/ui.js';
 import { A } from './ui.js';
 
@@ -44,12 +45,20 @@ function row(r) {
   const what = `changed-${r.id}`;
   const el = h('div', { class: 'li col changed' },
     h('div', { class: 'grow' }, h('div', { class: 't', id: what }, h('bdi', null, r.what)), h('div', { class: 's' }, about)),
-    (r.undo || r.undone) && h('div', { class: 'acts' }, r.undo
-      ? h('button', { type: 'button', class: 'btn small', 'data-act': 'undo', 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => undo(r)) }, 'Undo')
-      // Takes the keyboard from the button it replaces.
-      : h('span', { class: 'fn t2', 'data-act': 'undo', tabindex: '-1' }, 'Undone')));
+    (r.run || r.undo || r.undone) && h('div', { class: 'acts' },
+      r.run && h('button', { type: 'button', class: 'btn small ghost', 'data-act': 'see', 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => see(r)) }, 'See what changed'),
+      r.undo
+        ? h('button', { type: 'button', class: 'btn small', 'data-act': 'undo', 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => undo(r)) }, 'Undo')
+        // Takes the keyboard from the button it replaces.
+        : r.undone && h('span', { class: 'fn t2', 'data-act': 'undo', tabindex: '-1' }, 'Undone')));
   el.dataset.as = JSON.stringify([r.what, about, r.undo, r.undone]);
   return el;
+}
+
+// Every document of the run, where the page that started it shows the first few. Its own Undo says what came back.
+function see(r) {
+  const { ctx } = A.st;
+  return changes(ctx, r.run, { all: true, onUndone: () => readAgain(ctx).then(load) });
 }
 
 function undo(r) {
@@ -65,6 +74,10 @@ function undo(r) {
 async function undone(ctx, r, out) {
   if (out?.out_of_reach) A.st?.reach.add(r.id);
   ctx.toast(said(r, out), { kind: 'ok' });
+  await readAgain(ctx);
+}
+
+async function readAgain(ctx) {
   // Names, filters and menus come from the attributes, which may have changed; a failure here says nothing of the undo.
   await ctx.refreshMe().catch(() => {});
   // That redraws the frame, so its count has to be said again.
@@ -99,8 +112,10 @@ function said(r, out) {
   const since = skipped.filter((s) => s.why === 'a later change replaced this one').length;
   const other = skipped.length - since;
   return [
-    !count ? 'Nothing was put back' : r.trash ? `Brought back ${plural(count)} from Trash` : `Put back ${plural(count)}`,
+    // Somebody with limited sight is not told of the others, which may have been put back.
+    !count ? `Nothing ${out?.unseen ? 'you can see ' : ''}was put back` : r.trash ? `Brought back ${plural(count)} from Trash` : `Put back ${plural(count)}`,
     since && (since === 1 ? '1 has a later change, which stays' : `${since} have later changes, which stay`),
-    other && `${other} could not be put back`,
+    // A run may have put the rest of such a document back.
+    other && `${other} could not be put back${r.run ? ' in full' : ''}`,
   ].filter(Boolean).join('. ');
 }

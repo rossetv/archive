@@ -27,6 +27,7 @@ a.t { display: block; color: inherit; }
 .quiet .i { flex: none; color: var(--colour-ok); }
 /* A change names what it changed, however long the name. */
 .li.changed .t { white-space: normal; overflow-wrap: anywhere; }
+.li.changed .acts { align-items: center; }
 .changed-pages { display: flex; gap: var(--space-8); margin-top: var(--space-12); }
 /* Rules that need a person, under the documents that do. */
 .pile + .rules-need { margin-top: var(--space-12); }

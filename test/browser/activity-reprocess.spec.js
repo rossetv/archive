@@ -1,0 +1,123 @@
+const { test, expect } = require('./support/fixtures');
+const { noSidewaysScroll } = require('./support/helpers');
+
+// gpt-6-luna has a known price, and a run changes values, so each test has a stand-in of its own.
+test.use({ standinFlags: ['-attributes', 'settings', '-model', 'gpt-6-luna'], ownStandin: true });
+
+const NAMES = ['Invoice number', 'Account number'];
+
+// Calls the API as the administrator, whoever the page is signed in as.
+async function asAdmin(playwright, standin, fn) {
+  const api = await playwright.request.newContext({
+    baseURL: standin.url,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { Cookie: `__Host-archive=${standin.info.alex.session}`, 'X-Archive': '1', Origin: new URL(standin.url).origin },
+  });
+  const call = async (method, path, data) => {
+    const res = await api.fetch(path, { method, data });
+    expect(res.ok(), `${method} ${path}: ${res.status()} ${await res.text()}`).toBe(true);
+    return res.status() === 204 ? null : res.json();
+  };
+  try {
+    return await fn(call);
+  } finally {
+    await api.dispose();
+  }
+}
+
+// One press that fills two new attributes on the documents already filed; answers once both runs are over.
+async function press(call) {
+  const keys = [];
+  for (const name of NAMES) keys.push((await call('POST', '/api/attributes', { name, kind: 'id', rule: `The ${name} the document prints.` })).key);
+  const subjects = keys.map((key) => ({ key, way: 'fill' }));
+  const { agreed } = await call('POST', '/api/reprocess/estimate', { subjects });
+  await call('POST', '/api/reprocess', { subjects, agreed });
+  await expect.poll(async () => (await call('GET', '/api/reprocess')).runs.map((r) => r.state), { timeout: 30_000 }).toEqual(['ended', 'ended']);
+  const [run] = (await call('GET', '/api/reprocess')).runs;
+  const { documents } = await call('GET', `/api/reprocess/${run.id}/changes?limit=200`);
+  return { keys, documents };
+}
+
+const filled = async (call, keys) => (await call('GET', '/api/attributes')).attributes.filter((a) => keys.includes(a.key)).map((a) => a.documents);
+const list = (page) => page.locator('section', { has: page.getByRole('heading', { name: 'Changed in Settings' }) });
+const row = (page) => list(page).locator('.li', { hasText: `Filled in ${NAMES[0]} and ${NAMES[1]}` });
+const toast = (page, text) => page.locator('.toasts .msg').filter({ hasText: text });
+
+test('the runs of one press are one row, which lists every change and has one Undo', async ({ page, standin, playwright }) => {
+  await asAdmin(playwright, standin, async (call) => {
+    const { keys, documents } = await press(call);
+    await page.goto('/#/activity');
+    await expect(list(page).locator('.li', { hasText: 'Filled in' })).toHaveCount(1);
+    await expect(row(page)).toContainText(`${documents.length} documents`);
+    await expect(row(page).getByRole('button', { name: 'Undo' })).toHaveCount(1);
+    await noSidewaysScroll(page);
+
+    const see = row(page).getByRole('button', { name: 'See what changed' });
+    await see.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: /changed$/ });
+    await expect(dialog.locator('.changes li')).toHaveCount(documents.length);
+    for (const name of NAMES) await expect(dialog.locator('.changes li').filter({ hasText: `${name}: was empty` }).first()).toBeAttached();
+    // The dialog's own stylesheet came with it.
+    await expect(dialog.locator('.changes')).toHaveCSS('list-style-type', 'none');
+    await page.keyboard.press('Escape');
+    await expect(see).toBeFocused();
+
+    await see.click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Undo all' }).click();
+    await expect(row(page)).toContainText('Undone');
+    await expect(row(page).getByRole('button', { name: 'Undo' })).toHaveCount(0);
+    await expect(row(page).getByRole('button', { name: 'See what changed' })).toBeVisible();
+    expect(await filled(call, keys)).toEqual([0, 0]);
+  });
+});
+
+test('the row’s Undo leaves a value changed since, and says so', async ({ page, standin, playwright }) => {
+  await asAdmin(playwright, standin, async (call) => {
+    const { keys, documents } = await press(call);
+    const both = documents.find((d) => d.changes.length === 2);
+    await call('PATCH', `/api/documents/${both.id}`, { attributes: { [keys[0]]: { id: 'BY-HAND-1' } } });
+    await page.goto('/#/activity');
+    await row(page).getByRole('button', { name: 'Undo' }).click();
+    // The document put back in part is counted and named, and both are true of it.
+    await expect(toast(page, `Put back ${documents.length} documents. 1 has a later change, which stays`)).toBeVisible();
+    await expect(row(page)).toContainText('Undone');
+    expect((await filled(call, keys)).sort()).toEqual([0, 1]);
+  });
+});
+
+test('somebody with limited sight is told only of what they see, and nothing untrue of the rest', async ({ page, standin, playwright }) => {
+  await asAdmin(playwright, standin, async (call) => {
+    const { keys, documents } = await press(call);
+    const { users } = await call('GET', '/api/users');
+    const sam = users.find((u) => u.email.startsWith('sam'));
+    // Three of the documents the run filled go where Sam can't see them.
+    const { groups, collections } = await call('GET', '/api/groups');
+    const theirs = groups.filter((g) => sam.groups.some((s) => s.id === g.id)).flatMap((g) => g.collections.map((c) => c.id));
+    const elsewhere = collections.find((c) => !theirs.includes(c.id));
+    for (const doc of documents.slice(0, 3)) await call('PATCH', `/api/documents/${doc.id}`, { collection: elsewhere.id });
+    const group = await call('POST', '/api/groups', { name: 'Sam settles', perms: ['view', 'manage_settings'], all_collections: false, collection_ids: theirs });
+    await call('PATCH', `/api/users/${sam.id}`, { name: sam.name, group_ids: [group.id], version: sam.version });
+
+    await page.context().addCookies([{ name: '__Host-archive', value: standin.info.sam.session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
+    const mine = (await (await page.request.get('/api/activity')).json()).people.rows.find((r) => r.run);
+    expect(mine.documents).toBeGreaterThan(0);
+    expect(mine.documents).toBeLessThan(documents.length);
+    await page.goto('/#/activity');
+    await expect(row(page)).toContainText(mine.documents === 1 ? '1 document ·' : `${mine.documents} documents ·`);
+    await row(page).getByRole('button', { name: 'See what changed' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.locator('.changes li')).toHaveCount(mine.documents);
+    await expect(dialog).toContainText('There may be more in collections you can’t see.');
+    const seen = (await (await page.request.get(`/api/reprocess/${mine.run}/changes?limit=200`)).json()).documents;
+    await page.keyboard.press('Escape');
+
+    // All that they see is changed by hand, so only documents they can't see are put back.
+    for (const [n, doc] of seen.entries()) {
+      await call('PATCH', `/api/documents/${doc.id}`, { attributes: Object.fromEntries(keys.map((key) => [key, { id: `BY-HAND-${n}` }])) });
+    }
+    await row(page).getByRole('button', { name: 'Undo' }).click();
+    await expect(toast(page, 'Nothing you can see was put back')).toBeVisible();
+    expect(await filled(call, keys)).toEqual([seen.length, seen.length]);
+  });
+});

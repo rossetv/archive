@@ -551,12 +551,21 @@ test('a page’s new height waits while the scroll goes on, though no finger is 
   await open(page, samples.agreement, 18);
   await expect(picture(page, 18)).toBeVisible();
   await scrollBy(page, 150);
-  const stop = await keepScrolling(page, 1);
+  // To and fro, so that page 17 stays near. Told of here too: on a slow machine the browser's own word comes with a
+  // frame so late that the pages take the reader to have stopped.
+  await page.evaluate(() => {
+    let by = 2;
+    window.going = setInterval(() => {
+      window.scrollBy({ top: by, behavior: 'instant' });
+      by = -by;
+      dispatchEvent(new Event('scroll'));
+    }, 10);
+  });
   release();
   await expect(leaf(page, 17)).toHaveAttribute('data-state', 'ok');
   await frames(page);
   expect(await shape(page, 17)).toBeGreaterThan(1);
-  await stop();
+  await page.evaluate(() => clearInterval(window.going));
   await expect.poll(() => shape(page, 17)).toBeLessThan(1);
 });
 

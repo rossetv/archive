@@ -255,7 +255,7 @@ function arrive(gone = new Set()) {
   if (T.close.state === 'off') S.near = false;
   told();
   if (T.docs.length) {
-    drawUnder();
+    inPlace(gone, drawUnder);
     if (gone.size) drawPreview();
     listed();
     return;
@@ -263,8 +263,10 @@ function arrive(gone = new Set()) {
   const nothing = T.close.state !== 'off' && !T.close.documents.length;
   if (nothing && S.near && fallBack()) return followFallback();
   const free = keyboardFree();
-  drawMain();
-  drawRail();
+  inPlace(gone, () => {
+    drawMain();
+    drawRail();
+  });
   drawPreview();
   drawBar();
   listed();

@@ -427,6 +427,48 @@ test('a title corrected on a result’s own page is the one shown on the way bac
   expect(await sent(standin)).toEqual([]);
 });
 
+test('the row being read stays where it is while the list above it and what is close are brought up to date', async ({ page }) => {
+  await both(page);
+  await close(page).first().getByRole('checkbox').click();
+  const ticked = await close(page).first().getAttribute('data-id');
+  const read = page.locator(`#close .entry[data-id="${await close(page).nth(1).getAttribute('data-id')}"]`);
+  // Low enough that only what is close is in sight.
+  await page.setViewportSize({ width: 1440, height: 420 });
+  // Room below, so that the end of the page does not move the row by itself.
+  await page.evaluate(() => {
+    const room = new CSSStyleSheet();
+    room.replaceSync('#results { padding-bottom: 800px }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, room];
+  });
+  await read.evaluate((el) => scrollBy(0, el.getBoundingClientRect().top - 40));
+  const top = async () => (await read.boundingBox()).y;
+  let before = await top();
+
+  // As when an upload has been filed and the list above is shorter for it.
+  await page.route('**/api/documents?*', async (route) => {
+    const answer = await (await route.fetch()).json();
+    answer.documents.splice(-3);
+    answer.next_cursor = '';
+    await route.fulfill({ json: answer });
+  });
+  const count = await rows(page).count();
+  await page.evaluate(async () => (await window.appModule('library/data.js')).filed());
+  await expect(rows(page)).toHaveCount(count - 3);
+  expect(Math.abs(await top() - before)).toBeLessThan(1);
+  await page.unroute('**/api/documents?*');
+
+  const again = gate();
+  await page.route('**/api/search/close*', async (route) => { await again.held; await route.continue(); });
+  const asking = page.waitForRequest('**/api/search/close*');
+  await trash(page).click();
+  await asking;
+  await expect(page.locator('#results .more-row')).toContainText('Showing 60 of');
+  before = await top();
+  again.release();
+  await expect(page.locator(`#close .entry[data-id="${ticked}"]`)).toHaveCount(0);
+  expect(Math.abs(await top() - before)).toBeLessThan(1);
+});
+
 test('a document pressed in the panel is the one selected, in the order the person has', async ({ page, isMobile }) => {
   test.skip(isMobile, 'a phone’s panel offers no documents');
   await open(page);

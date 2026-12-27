@@ -344,10 +344,10 @@ export function redrawMain(keep) {
   const at = main.contains(document.activeElement) ? document.activeElement : null;
   const old = new Map([...main.querySelectorAll('.entry')].map((r) => [r.dataset.id, r]));
   // The row the keyboard is on, else the first in view; only one that is the same as it was, or a moved or refiled
-  // document would take the page with it.
+  // document would take the page with it. What is close in meaning is not fetched with the list, so it has not moved.
   const seen = scrollY > 0 ? listRows(main).filter((r) => {
     const box = r.getBoundingClientRect();
-    return keep.has(Number(r.dataset.id)) && box.bottom > 0 && box.top < innerHeight;
+    return (keep.has(Number(r.dataset.id)) || r.closest('#close')) && box.bottom > 0 && box.top < innerHeight;
   }) : [];
   const read = seen.find((r) => r.contains(at)) || seen[0];
   const top = read && read.getBoundingClientRect().top;

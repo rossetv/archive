@@ -567,3 +567,22 @@ func TestAnUndoQuestionAboutAnAnswerSaysThePeopleStayAsTheyAre(t *testing.T) {
 		t.Errorf("asked %q", got)
 	}
 }
+
+func TestUndoingAReprocessingIsRefusedBeforeAnyQuestion(t *testing.T) {
+	f := newFixture(t)
+	batch := f.byHand(t, "add_tag", []int64{f.AlexDoc}, &api.SetRef{Name: "Receipts"})
+	// As a reprocessing writes: under its batch, by no one.
+	for q, args := range map[string][]any{
+		`UPDATE history SET user_id = NULL WHERE batch = ?`: {batch},
+		`INSERT INTO reprocess_runs (batch, way, name, scope, rate, state, started_at) VALUES (?, 'redo', 'Instructions', '[]', 'half', 'ended', 1)`: {batch},
+	} {
+		if _, err := f.DB.W.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	who := &person{action: "accept"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	if text, isErr := call(t, cs, "undo", m{"batch": batch}); !isErr || !strings.Contains(text, "as a whole") || len(who.asked) != 0 {
+		t.Errorf("%v %q, asked %q", isErr, text, who.asked)
+	}
+}

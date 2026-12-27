@@ -15,7 +15,7 @@ const NAMED = /^([^.!?:\n]{1,40}):\s+/;
 const EVENT = 'archive:reprocess';
 const CLOSED = 'archive-reprocess-closed';
 const POLL = 3000;
-// Every estimate waits for the one before it, so none may wait for long.
+// An estimate waits for the one of its kind before it, so none may wait for long.
 const ESTIMATE_LIMIT = 60_000;
 // An instruction's estimate asks the AI a paid question, which the server allows 5 minutes: given up
 // sooner, asking again pays again.
@@ -71,11 +71,14 @@ function costWords(est) {
 // On a button, only where a price is known.
 const figure = (est) => (est && est.rate !== 'free' && est.known && est.cost ? ` · ${amount(est.cost)}` : '');
 
-let line = Promise.resolve();
-// One request at a time. One that current() says has been overtaken is not sent, and answers null.
+// One line for the estimates that ask the AI, which may take minutes, and one for the rest.
+const lines = { asking: Promise.resolve(), counting: Promise.resolve() };
+// One request at a time in a line. One that current() says has been overtaken is not sent, and answers null.
 export function estimate(subjects, current = () => true) {
-  const mine = line.then(() => (current() ? api.post('/api/reprocess/estimate', { subjects }, { timeout: byInstruction(subjects) ? ASKING_LIMIT : ESTIMATE_LIMIT }) : null));
-  line = mine.catch(() => {});
+  const asks = byInstruction(subjects);
+  const line = asks ? 'asking' : 'counting';
+  const mine = lines[line].then(() => (current() ? api.post('/api/reprocess/estimate', { subjects }, { timeout: asks ? ASKING_LIMIT : ESTIMATE_LIMIT }) : null));
+  lines[line] = mine.catch(() => {});
   return mine;
 }
 
@@ -297,13 +300,9 @@ export async function offer(ctx, { subject, documents, text = 'Saved for new doc
   const key = subjects[0].key || 'rules';
   dismiss(key);
   const check = !full || n === undefined ? 'Check filed ones too' : `Check the ${count(n)} filed ${n === 1 ? 'one' : 'ones'} too`;
-  const put = byInstruction(subjects);
-  offers.set(key, ctx.toast(put ? `${text}. ${PUT}` : text, { kind: 'ok', sticky: true, dismiss: () => {}, action: { label: label || check, fn: () => { ask(ctx, subjects, { name }); } } }));
+  offers.set(key, ctx.toast(text, { kind: 'ok', sticky: true, dismiss: () => {}, action: { label: label || check, fn: () => { ask(ctx, subjects, { name }); } } }));
   // Its button's words are long, so a phone puts it under the message; the message box is the newest there is.
-  const box = [...document.querySelectorAll('.toasts > .toast.running:not(.tray, .leaving)')].at(-1);
-  box?.classList.add('to-check');
-  // Said whole, and shown with the second sentence in quiet text.
-  if (put) box?.querySelector('.msg').replaceChildren(text, h('span', { class: 'stays-put' }, PUT));
+  [...document.querySelectorAll('.toasts > .toast.running:not(.tray, .leaving)')].at(-1)?.classList.add('to-check');
 }
 
 /* ---------- the runs ---------- */
@@ -436,11 +435,11 @@ function words(run, extra) {
       line: join(run.empty ? `On the other ${count(run.empty)} it found none, so they stay empty.` : '', again),
     };
   }
-  const followed = run.documents - run.changed - run.unanswered;
+  const stayed = run.documents - run.changed - run.unanswered;
   return {
     icon: 'check',
     title: `${name}: ${count(run.changed)} of ${unseen ? of : count(run.documents)} changed`,
-    line: join(followed > 0 ? `The other ${count(followed)} already followed it.` : '', again),
+    line: join(stayed > 0 ? `The other ${count(stayed)} stayed as they were.` : '', again),
   };
 }
 
@@ -478,7 +477,8 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
     if (running) {
       if (run.can.includes('stop')) acts.push(button('stop', 'Stop', () => act(run, 'stop')));
     } else {
-      if (run.changed > 0 && !run.undone) acts.push(button('see', 'See what changed', () => changes(ctx, run.id)));
+      // What it changed may all be out of sight, where the list still has its Undo.
+      if ((run.changed > 0 || run.can.includes('undo')) && !run.undone) acts.push(button('see', 'See what changed', () => changes(ctx, run.id)));
       if (!run.undone && run.can.includes('carry_on')) acts.push(button('on', restPress('Carry on', run), () => act(run, 'carry-on', { rest: run.rest })));
       if (!run.undone && run.can.includes('retry')) acts.push(button('again', restPress('Try those again', run), () => act(run, 'retry', { rest: run.rest })));
       // On the attribute's page only the newest run speaks for how things stand now.
@@ -551,7 +551,9 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
       draw();
       reveal();
       onChange?.(runs);
-    } catch {
+    } catch (e) {
+      // Whoever is refused now will be refused again.
+      if (e.status === 403) return;
       // What was read stays, and the next look tries again.
     }
     wait();
@@ -583,7 +585,7 @@ function said(out) {
   const since = skipped.filter((s) => s.why === 'a later change replaced this one').length;
   const other = skipped.length - since;
   return [
-    out.count ? `Put back ${docs(out.count)}` : `Nothing ${out.unseen ? 'you can see ' : ''}was put back`,
+    out.count ? `Put back ${docs(out.count)}${out.unseen ? `, and ${UNSEEN}` : ''}` : `Nothing ${out.unseen ? 'you can see ' : ''}was put back`,
     since && (since === 1 ? '1 has a later change, which stays' : `${since} have later changes, which stay`),
     other && `${other} could not be put back in full`,
   ].filter(Boolean).join('. ');
@@ -610,7 +612,8 @@ export async function changes(ctx, id, { all = false, onUndone } = {}) {
   const run = runs.find((r) => r.id === id);
   const batch = run ? [run, ...runs.filter((r) => run.together.includes(r.id))] : [];
   const total = Math.max(0, ...batch.map((r) => (r.state === 'ended' ? r.documents : r.done)));
-  dialog(ctx, { title: total ? `${count(first.changed)} of ${count(total)} changed` : `${docs(first.changed)} changed`, desc: batch.map(nameOf).join(' · '), wide: true }, (close) => {
+  const none = first.unseen && !first.changed;
+  dialog(ctx, { title: none ? 'What changed' : total ? `${count(first.changed)} of ${count(total)} changed` : `${docs(first.changed)} changed`, desc: batch.map(nameOf).join(' · '), wide: true }, (close) => {
     const list = h('ul', { class: 'changes' }, first.documents.map(changedDocument));
     let { next } = first;
     let shown = first.documents.length;
@@ -649,7 +652,7 @@ export async function changes(ctx, id, { all = false, onUndone } = {}) {
       }),
     }, icon('undo', 's'), 'Undo all');
     return {
-      body: [first.documents.length ? list : h('p', { class: 'hint' }, 'Nothing changed.'), more,
+      body: [first.documents.length ? list : h('p', { class: 'hint' }, none ? 'Nothing you can see changed.' : 'Nothing changed.'), more,
         !all && rest > 0 && h('p', { class: 'hint' }, `And ${count(rest)} more. All of them are in Activity, where you can undo this for 30 days.`),
         first.unseen && h('p', { class: 'hint' }, 'There may be more in collections you can’t see.')],
       foot: [undo, !all && h('a', { class: 'btn', href: '#/activity', onclick: () => close() }, 'Open in Activity'),

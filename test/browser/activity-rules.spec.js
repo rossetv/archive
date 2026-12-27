@@ -54,6 +54,91 @@ test('a line’s title and button lead to its rule', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`${to[3]}$`));
 });
 
+test('a clash that cannot be read says so, and Try again opens it', async ({ page, expectError }) => {
+  const [clash] = (await activity(page)).rules_need;
+  // The box above the list reads the advice too.
+  expectError(500, '/api/rule-advice');
+  expectError(500, '/api/rule-advice');
+  let down = true;
+  await page.route('**/api/rule-advice?*', (route) => (down ? route.fulfill({ status: 500, json: {} }) : route.continue()));
+  await page.goto(`/#/settings/rules/${clash.id}`);
+  await expect(page.locator('.toast')).toContainText('couldn’t be read');
+  await expect(page).toHaveURL(/#\/settings\/rules$/);
+  down = false;
+  await page.locator('.toast').getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('button', { name: 'Clashes with instruction 5' })).toHaveAttribute('aria-expanded', 'true');
+});
+
+for (const [what, id] of [['clash', '998-999'], ['instruction', '999']]) {
+  test(`the ${what} of an address that waits no more is said to be settled`, async ({ page }) => {
+    await page.goto(`/#/settings/rules/${id}`);
+    await expect(page.locator('.toast')).toHaveText(`That ${what} is settled already.`);
+  });
+}
+
+// Answers who is signed in with the count the test sets.
+async function counting(page) {
+  const count = { waiting: 1 };
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), activity_count: count.waiting } });
+  });
+  return count;
+}
+
+// The rules page with one instruction that could not work, whose check is to be tried again.
+async function oneBroken(page) {
+  const { rules: [{ text }] } = await (await page.request.get('/api/rules')).json();
+  await page.route('**/api/rule-advice?*', (route) => route.fulfill({
+    json: { ready: true, advice: [{ text, verdict: 'broken', reason: 'An old reason.', failed: true }], pairs: [] },
+  }));
+  await page.goto('/#/settings/rules');
+  await page.locator('.rules-list .rule').first().getByRole('button', { name: 'Can’t work' }).click();
+}
+
+const works = (route) => route.fulfill({ json: { text: route.request().postDataJSON().text, verdict: 'works', pairs: [] } });
+
+test('an instruction that works again lowers the number', async ({ page }) => {
+  const count = await counting(page);
+  await page.route('**/api/rule-advice/check', (route) => {
+    count.waiting = 0;
+    return works(route);
+  });
+  await oneBroken(page);
+  await expect(badge(page)).toHaveAccessibleName('1 waiting');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(badge(page)).toHaveCount(0);
+});
+
+test('a check that ends after its page was left lowers the number', async ({ page }) => {
+  const count = await counting(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/rule-advice/check', async (route) => {
+    await held;
+    count.waiting = 0;
+    await works(route);
+  });
+  await oneBroken(page);
+  const asked = page.waitForRequest((r) => r.url().endsWith('/api/rule-advice/check'));
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await asked;
+  await page.evaluate(() => { location.hash = '#/settings/account'; });
+  await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toHaveCount(0);
+  await expect(badge(page)).toHaveAccessibleName('1 waiting');
+  release();
+  await expect(badge(page)).toHaveCount(0);
+});
+
+test('the number is read again when the window comes back into view', async ({ page }) => {
+  const count = await counting(page);
+  await page.goto('/#/settings/account');
+  await expect(badge(page)).toHaveAccessibleName('1 waiting');
+  count.waiting = 4;
+  await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  await expect(badge(page)).toHaveAccessibleName('4 waiting');
+});
+
 test('a refresh that settles one line leaves the keyboard on another', async ({ page }) => {
   await page.goto('/#/activity');
   const fix = page.getByRole('button', { name: `Fix: ${TITLES[1]}` });

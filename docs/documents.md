@@ -114,10 +114,10 @@ A new instruction or attribute holds for documents filed from then on. To go thr
 
 - Archive goes through everything except the Trash, in the background. Values you set by hand stay as they are.
 - A new attribute, or one turned on with its rule unchanged, fills only empty values. A new or edited instruction or rule redoes the details it can change: titles, types, tags, notes and attributes. It never moves a document to another collection; only a collection's own rule decides that.
-- After you save an edit, the page offers to check the filed ones. Later, open the instruction, or the attribute's page. **Fill in older documents** in an attribute's three dots fills only its empty values.
+- After **Add as written**, an edit you save or an attribute you switch on, a message offers the same. Later, open the instruction, or the attribute's page. **Fill in older documents** in an attribute's three dots fills only its empty values.
 - The cost is rough and usually a little high. Without a price for your model it says **Cost not known**, with the tokens it would send. Without the half price, it gives the full price. For an instruction, working it out asks the AI one small question that costs up to about a cent and isn't in the figure.
 - The page shows the progress, with **Stop**. After Stop, nothing changes until you press **Carry on**; work already sent may still be charged. It also stops by itself when it turns out to cost clearly more than you agreed, and goes on only when you say so.
-- When it ends, **See what changed** lists each value before and after, and **Undo all** takes back the whole run (also from **Activity**, for 30 days). The instruction or attribute stays. **Try those again** covers documents that got no answer.
+- When it ends, **See what changed** shows values before and after for the first few documents (**Activity** lists them all), and **Undo all** takes back the whole run (also from **Activity**, for 30 days). The instruction or attribute stays. **Try those again** covers documents that got no answer.
 - If you can't see every collection, the others are gone through too. You are shown the rough cost for all documents, but no count or title of those you can't see.
 
 Until the answers are in, the text of those documents can be held at your AI provider. Archive then deletes it there, also after Stop. It asks OpenAI not to store its answers to any request, everyday filing included; OpenAI's own abuse logs, up to 30 days by default, are not affected.

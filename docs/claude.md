@@ -52,7 +52,7 @@ In Claude's app you are asked first:
 
 Where Claude renamed a value or retitled a document in the last day, or a change to a title was undone then, the question gives the earlier name too, unless a person has named it since.
 
-Say no and nothing changes. If your app cannot ask, Claude goes ahead with what can be undone, except on attributes: there it is refused, and you make the change in Archive's **Settings, Attributes**. Undoing what it did not do for you, and moves and restores past those 10, you also do in Archive.
+Say no and nothing changes. If your app cannot ask, Claude goes ahead with what can be undone, except on attributes: there it is refused, and you make the change in Archive's **Settings, Classification rules**, under **Attributes**. Undoing what it did not do for you, and moves and restores past those 10, you also do in Archive.
 
 A rule that Claude adds or changes is checked by the AI like one of yours, and Claude is told the verdict. It applies to documents filed from then on; to check the older ones, use the attribute's page.
 

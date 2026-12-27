@@ -84,7 +84,11 @@ func (s *ruleAdvice) lookThrough(ctx context.Context) {
 	s.mu.Lock()
 	seen := map[ruleKey]bool{}
 	maps.Copy(seen, s.unstored)
+	refused := s.refused
 	s.mu.Unlock()
+	if refused != nil && !s.aiChanged(ctx, *refused) {
+		return
+	}
 	for ctx.Err() == nil {
 		ready, _, err := s.aiState(ctx)
 		if err == nil && !ready {

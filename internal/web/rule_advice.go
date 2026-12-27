@@ -97,7 +97,16 @@ type ruleAdvice struct {
 	// unstored is what was asked and could not be stored: nothing asks about it
 	// by itself until a check of it is stored, or a restart.
 	unstored map[ruleKey]bool
-	timeout  time.Duration // of one call to the AI
+	// refused is the AI whose model the provider last refused, nil when none:
+	// nothing asks it by itself again until the AI settings change.
+	refused *askedAI
+	timeout time.Duration // of one call to the AI
+}
+
+// askedAI is the model and the client a check was made with.
+type askedAI struct {
+	choice settings.AIChoice
+	client *ai.Client
 }
 
 type ruleKey struct {
@@ -231,6 +240,16 @@ func (s *settingsAPI) filingAI(ctx context.Context) (*ai.Client, settings.AIChoi
 	}
 	c, _, err := s.client(ctx, cfg.Classify.Provider)
 	return c, cfg.Classify, err
+}
+
+// aiChanged reports whether the AI that files documents, or its key, is no longer
+// what was asked. Settings that cannot be read are taken as unchanged.
+func (s *settingsAPI) aiChanged(ctx context.Context, asked askedAI) bool {
+	c, choice, err := s.filingAI(ctx)
+	if err != nil {
+		return unusableKey(err)
+	}
+	return choice != asked.choice || c == nil || !c.SameAs(asked.client)
 }
 
 // unusableKey reports whether err means that a key is saved and cannot be used.
@@ -450,6 +469,14 @@ func (s *ruleAdvice) fly(asker context.Context, job ruleJob, f *ruleFlight) {
 	}
 	// A verdict already stored says nothing of the provider today.
 	if f.advice.Asked {
+		var e *ai.Error
+		s.mu.Lock()
+		if errors.As(f.err, &e) && e.NoModel {
+			s.refused = &askedAI{choice, c}
+		} else if f.err == nil {
+			s.refused = nil
+		}
+		s.mu.Unlock()
 		if job.asked != nil {
 			job.asked(ctx)
 		}

@@ -480,6 +480,28 @@ func TestBackgroundRuleChecksDoNotInsist(t *testing.T) {
 			t.Errorf("calls = %d, want 1", e.calls())
 		}
 	})
+	t.Run("a refused model", func(t *testing.T) {
+		e := judging(t, spellRule, signRule)
+		e.refuse = http.StatusNotFound
+		e.look()
+		e.look()
+		e.useAI(t) // the same settings again
+		e.look()
+		if e.calls() != 1 {
+			t.Errorf("calls = %d, want 1", e.calls())
+		}
+		for n, save := range []string{
+			`{"read":{"provider":"anthropic","model":"model-a"},"classify":{"provider":"anthropic","model":"model-b"}}`,
+			`{"anthropic_key":"sk-two","read":{"provider":"anthropic","model":"model-a"},"classify":{"provider":"anthropic","model":"model-b"}}`,
+		} {
+			e.ok(t, 200, "PUT", "/api/settings/ai", save)
+			e.look()
+			e.look()
+			if e.calls() != n+2 {
+				t.Errorf("calls = %d after %d changes", e.calls(), n+1)
+			}
+		}
+	})
 	t.Run("a provider that is down", func(t *testing.T) {
 		e := judging(t, spellRule, signRule)
 		e.down = true

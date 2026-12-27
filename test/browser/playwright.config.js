@@ -13,7 +13,7 @@ module.exports = defineConfig({
   retries: 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   // A trace of every test doubles what each costs the machine, so CI runs what failed again to record it.
-  use: { trace: 'off', screenshot: 'only-on-failure' },
+  use: { trace: 'off' },
   projects: [
     { name: 'chromium-laptop', use: { browserName: 'chromium', ...laptop } },
     { name: 'chromium-phone', use: { browserName: 'chromium', ...phone } },

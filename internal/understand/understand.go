@@ -48,6 +48,9 @@ type Archive interface {
 	Nearest(ctx context.Context, word string) (string, bool, error)
 	// Types are the types of the documents Find would return, the commonest first.
 	Types(ctx context.Context, words string, filters []Name) ([]Name, error)
+	// ByHand are the values of the filters set by hand under key, none where
+	// there are none.
+	ByHand(key string) []string
 }
 
 // Choice is one way of reading what was typed.
@@ -99,6 +102,9 @@ func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning b
 		r.as = append(r.as, typed[w.start:w.end])
 	}
 	value, from, to := year(typed, r.all, now)
+	if value != "" && !r.leaves(Name{Key: "year", Value: value}) {
+		value, from, to = "", -1, -1
+	}
 	if value != "" {
 		r.year = []Name{{Key: "year", Value: value, Name: value}}
 		r.said = [2]int{from, to}
@@ -107,7 +113,7 @@ func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning b
 	if err != nil {
 		return out, err
 	}
-	n := newNamer(names)
+	n := newNamer(slices.DeleteFunc(names, func(f Name) bool { return !r.leaves(f) }))
 	sentence := value != ""
 	for i, w := range r.all {
 		switch {
@@ -216,7 +222,9 @@ func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning b
 		return r.add(Filters, rest, slices.Concat(filters, r.year))
 	}
 	order := []func() (bool, error){asWords, asRead}
-	if len(filters) > 0 && (sentence || len(filters) > 1 || person) {
+	// A filter already set is read rather than looked for.
+	set := slices.ContainsFunc(filters, func(f Name) bool { return len(a.ByHand(f.Key)) > 0 })
+	if len(filters) > 0 && (sentence || len(filters) > 1 || person || set) {
 		order = []func() (bool, error){asRead, asWords}
 	}
 	// What a filler word named may not have been meant as a name.
@@ -276,6 +284,13 @@ func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning b
 		out.Ask = r.ask(out.Choices[0])
 	}
 	return out, nil
+}
+
+// leaves reports whether n can be read beside the filters set by hand, which
+// always stay: it cannot where one of its kind has another value, or several.
+func (r *reader) leaves(n Name) bool {
+	set := r.a.ByHand(n.Key)
+	return len(set) == 0 || len(set) == 1 && set[0] == n.Value
 }
 
 // names are what the word at i could name. A filler word names only a person
@@ -438,6 +453,7 @@ func (r *reader) others(n namer, filters []Name, rest []int) error {
 	}
 	first := r.found[0]
 	types, err := r.a.Types(r.ctx, first.Words, first.Filters)
+	types = slices.DeleteFunc(types, func(t Name) bool { return !r.leaves(t) })
 	if err != nil || len(types) < 2 {
 		return err
 	}

@@ -19,7 +19,10 @@ type shelf struct {
 	docs  []doc
 	names []Name
 	near  map[string]string
+	hand  map[string][]string // the filters set by hand
 }
+
+func (s shelf) ByHand(key string) []string { return s.hand[key] }
 
 func (s shelf) Names(context.Context) ([]Name, error) {
 	names := slices.Clone(s.names)
@@ -40,7 +43,11 @@ func (s shelf) Find(_ context.Context, words string, filters []Name) ([]int64, i
 	for id, d := range s.docs {
 		have := map[string]string{"sender": d.sender, "type": d.kind, "person": d.person, "year": d.year, "collection": d.collection}
 		page := split(d.sender + " " + d.kind + " " + d.text)
-		if !slices.ContainsFunc(filters, func(f Name) bool { return have[f.Key] != f.Value }) &&
+		outside := false
+		for key, values := range s.hand {
+			outside = outside || !slices.Contains(values, have[key])
+		}
+		if !outside && !slices.ContainsFunc(filters, func(f Name) bool { return have[f.Key] != f.Value }) &&
 			!slices.ContainsFunc(split(words), func(w word) bool {
 				return !slices.ContainsFunc(page, func(p word) bool { return strings.HasPrefix(p.text, w.text) })
 			}) {
@@ -300,6 +307,48 @@ func TestAConnectiveNamesNothingOnItsOwn(t *testing.T) {
 		}
 		if len(got.Choices) == 0 || show(got.Choices[0]) != c.want || got.Ask != c.ask {
 			t.Errorf("%s: got %v, ask %q", c.typed, got.Choices, got.Ask)
+		}
+	}
+}
+
+func TestAFilterSetByHandStaysWhateverIsTyped(t *testing.T) {
+	docs := []doc{
+		{sender: "Globex", kind: "Bill", year: "2025", text: "Boiler bill, see our letter of last year"},
+		{sender: "Globex", kind: "Bill", year: "2024", text: "Boiler bill. 2025 charges"},
+		{sender: "Globex", kind: "Letter", year: "2025", text: "Boiler letter"},
+	}
+	bills := map[string][]string{"type": {"Bill"}}
+	for _, tt := range []struct {
+		typed string
+		hand  map[string][]string
+		first string
+		ask   string
+	}{
+		{"boiler letter", nil, `words "boiler letter"`, "boiler letter"},
+		// Another type than the one set is no name: it is looked for within the bills.
+		{"boiler letter", bills, `words "boiler letter"`, "boiler letter"},
+		// The type already set is read, and is not looked for.
+		{"boiler bill", bills, `filters "boiler" type=Bill`, "boiler"},
+		// Where two are set, reading one of them would switch the other off.
+		{"boiler letter", map[string][]string{"type": {"Bill", "Letter"}}, `words "boiler letter"`, "boiler letter"},
+		{"boiler 2025", map[string][]string{"year": {"2024"}}, `words "boiler 2025"`, "boiler 2025"},
+		{"boiler 2025", map[string][]string{"year": {"2025"}}, `words "boiler" year=2025`, "boiler"},
+		{"boiler last year", map[string][]string{"year": {"2024"}}, `meaning "boiler last year"`, "boiler last year"},
+		{"boiler last year", map[string][]string{"year": {"2025"}}, `words "boiler" year=2025`, "boiler"},
+	} {
+		got, err := Read(context.Background(), shelf{docs: docs, hand: tt.hand}, tt.typed, now, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Choices) == 0 || show(got.Choices[0]) != tt.first || got.Ask != tt.ask {
+			t.Errorf("%s with %v: got %v, ask %q", tt.typed, tt.hand, got.Choices, got.Ask)
+		}
+		for _, c := range got.Choices {
+			for _, f := range c.Filters {
+				if set := tt.hand[f.Key]; set != nil && !slices.Equal(set, []string{f.Value}) {
+					t.Errorf("%s with %v: offered %s", tt.typed, tt.hand, show(c))
+				}
+			}
 		}
 	}
 }

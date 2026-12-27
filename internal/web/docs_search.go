@@ -87,8 +87,8 @@ func (d *Docs) searchRead(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, out)
 }
 
-// searchFilter is the filters set by hand with words looked for, each filter of
-// a reading taking the place of one of the same name.
+// searchFilter is the filters set by hand with words looked for and the filters
+// of a reading, which names no kind set by hand to anything else.
 func searchFilter(hand query.Filter, words string, filters []understand.Name) query.Filter {
 	f := hand
 	f.Q = words
@@ -104,8 +104,7 @@ func searchFilter(hand query.Filter, words string, filters []understand.Name) qu
 		case "collection":
 			f.Collections = []int64{id}
 		case "year":
-			// "No date" is a choice among the years.
-			f.Years, f.NoDate = []int{int(id)}, false
+			f.Years = []int{int(id)}
 		}
 	}
 	return f
@@ -118,6 +117,33 @@ type searchArchive struct {
 	hand query.Filter
 	// The same words are often looked for twice in one reading.
 	found map[string]api.IDsResponse
+}
+
+func (a searchArchive) ByHand(key string) []string {
+	var ids []int64
+	switch key {
+	case "sender":
+		ids = a.hand.Senders
+	case "type":
+		ids = a.hand.Types
+	case "person":
+		ids = a.hand.People
+	case "collection":
+		ids = a.hand.Collections
+	case "year":
+		for _, y := range a.hand.Years {
+			ids = append(ids, int64(y))
+		}
+		// "No date" is a choice among the years.
+		if a.hand.NoDate {
+			ids = append(ids, 0)
+		}
+	}
+	var out []string
+	for _, id := range ids {
+		out = append(out, strconv.FormatInt(id, 10))
+	}
+	return out
 }
 
 func (a searchArchive) Names(ctx context.Context) ([]understand.Name, error) {
@@ -182,6 +208,10 @@ func (a searchArchive) Nearest(ctx context.Context, word string) (string, bool, 
 }
 
 func (a searchArchive) Types(ctx context.Context, words string, filters []understand.Name) ([]understand.Name, error) {
+	// Beside a type set by hand no other can be offered.
+	if len(a.hand.Types) > 0 {
+		return nil, nil
+	}
 	types, err := a.d.Store.Types(ctx, a.p, searchFilter(a.hand, words, filters))
 	if err != nil {
 		return nil, err

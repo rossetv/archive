@@ -16,6 +16,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/search"
+	"github.com/rossetv/archive/internal/understand"
 )
 
 const hearingModel = "text-embedding-3-small"
@@ -178,13 +179,26 @@ func TestSearchCloseLeavesOutWhatTheWordsFoundAndKeepsToTheFilters(t *testing.T)
 	}
 }
 
-func TestSearchAFilterOfAReadingTakesThePlaceOfOneSetByHand(t *testing.T) {
+func TestSearchAFilterSetByHandStays(t *testing.T) {
 	e, _ := searchEnv(t)
-	got := e.read(t, e.Alex, "Globex Water 2025", "&year=2024&collection="+itoa(e.AlexCol))
-	if len(got.Choices) == 0 || got.Choices[0].Total != 1 || !slices.Equal(rowIDs(got.Documents), []int64{e.AlexDoc}) {
-		t.Errorf("the typed year should replace the one set: %+v", got)
+	// Another year than the one set is not read as one.
+	got := e.read(t, e.Alex, "Globex Water 2025", "&year=2024")
+	for _, c := range got.Choices {
+		if c.Total != 0 || slices.ContainsFunc(c.Filters, func(f understand.Name) bool { return f.Key == "year" }) {
+			t.Errorf("outside the year set: %+v", c)
+		}
 	}
-	// The collection set by hand stays on.
+	got = e.read(t, e.Alex, "Globex Water 2025", "&year=2025")
+	if len(got.Choices) == 0 || got.Choices[0].Total != 1 || got.Choices[0].Words != "" || !slices.Equal(rowIDs(got.Documents), []int64{e.AlexDoc}) {
+		t.Errorf("the year set, typed: %+v", got)
+	}
+	// "No date" is a choice among the years.
+	got = e.read(t, e.Alex, "Globex Water 2025", "&date=none")
+	for _, c := range got.Choices {
+		if c.Total != 0 {
+			t.Errorf("among the undated: %+v", c)
+		}
+	}
 	got = e.read(t, e.Alex, "Globex Water", "&collection="+itoa(e.SamCol))
 	for _, c := range got.Choices {
 		if c.Total != 0 {

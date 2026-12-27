@@ -20,6 +20,8 @@ const MOST = 200;
 
 function addressQuery() {
   const p = filterParams();
+  // Which of the filters the last search made, so that after a reload they still go with the next one.
+  for (const [k, v] of S.made) if (S.f[k].has(v)) p.append('made', `${k}.${v}`);
   if (S.sort) p.set('sort', S.sort);
   if (S.view === 'grid') p.set('view', 'grid');
   if (S.near && S.q) p.set('close', '1');
@@ -32,7 +34,7 @@ function readAddress(text) {
   // Read again, as on the way back from a document, the order Show gave is still its.
   const shown = S.shown && p.get('sort') === 'added';
   // So is what the search made, on the way back to the same list.
-  const { made, left, ask, note, unheard } = S;
+  const { left, ask, note, unheard } = S;
   const same = text === addressQuery();
   resetFilters();
   S.shown = shown;
@@ -48,6 +50,7 @@ function readAddress(text) {
   }
   S.from = day('from');
   S.to = day('to');
+  S.made = p.getAll('made').map((m) => m.split('.')).filter(([k, v]) => FACETS.includes(k) && S.f[k].has(v));
   S.noDate = p.get('date') === 'none';
   // An address with no order of its own means the person's.
   const best = S.q && p.get('sort') === 'best';
@@ -56,7 +59,7 @@ function readAddress(text) {
   S.near = Boolean(S.q) && p.get('close') === '1';
   // Words that came with the address have never been read for what to ask by meaning; '' would say there is nothing.
   if (S.q) S.ask = null;
-  if (same) Object.assign(S, { made, left, ask, note, unheard });
+  if (same) Object.assign(S, { left, ask, note, unheard });
 }
 
 // An address with a query wins; the bare one brings back what was last chosen. Returns the place to go back to.

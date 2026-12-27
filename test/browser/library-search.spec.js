@@ -258,3 +258,28 @@ test('on a row a long sender gives way, and a short name and a person stay whole
   expect(await whole(long)).toBe(false);
   expect((await long.boundingBox()).width).toBeGreaterThan(70);
 });
+
+test('after a reload a search’s own filters still go with the next search, and those set by hand stay', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
+  await expect(chip(page, 'Bill')).toBeVisible();
+  const box = await searchBox(page);
+  await box.fill('water 2025');
+  await expect(chip(page, '2025')).toBeVisible();
+  await box.press('Enter');
+  await page.reload();
+  await expect(chip(page, '2025')).toBeVisible();
+  await (await searchBox(page)).fill('acme energy');
+  await expect(page).toHaveURL(/q=acme\+energy/);
+  await expect(chip(page, '2025')).toHaveCount(0);
+  await expect(chip(page, 'Globex Water')).toHaveCount(0);
+  await expect(chip(page, 'Bill')).toBeVisible();
+});
+
+test('a link that does not say which filters a search made keeps them all, as set by hand', async ({ page }) => {
+  await page.goto('/#/library?year=2025');
+  await expect(chip(page, '2025')).toBeVisible();
+  await (await searchBox(page)).fill('insurence');
+  await expect(page.locator('.search-note')).toContainText('insurance');
+  await expect(chip(page, '2025')).toBeVisible();
+});

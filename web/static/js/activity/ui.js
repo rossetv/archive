@@ -73,12 +73,24 @@ export function patch(shown, fresh) {
   if (lost >= 0 && !shown.contains(document.activeElement)) focusNear(shown, lost);
 }
 
+// What stands in the middle of the screen is what is being read. An open group is followed wherever it goes, by
+// the row there or else as a whole, and a document is held even where a group above it moves.
+function reading(shown) {
+  const box = shown.getBoundingClientRect();
+  const at = document.elementFromPoint(box.x + box.width / 2, innerHeight / 2);
+  if (!at || !shown.contains(at)) return [];
+  const group = at.closest('.chg');
+  const open = group?.querySelector(':scope > [aria-expanded="true"]');
+  return (open ? [at.closest('.chg-row'), group] : [at.closest('a.entry')]).filter(Boolean);
+}
+
 // Runs a change to the screen with what is being read left where it is. The browser's own scroll anchoring
 // does not do that just after an upload.
 export function hold(shown, change) {
-  // Rows first: what is added under a heading in view must not push them down.
-  const seen = scrollY > 0 ? ['.li, a.entry, .chg-line, .chg-row', 'h2, .lately-day'].flatMap((what) => [...shown.querySelectorAll(what)])
-    .map((el) => [el, el.getBoundingClientRect().top]).filter(([, top]) => top >= 0 && top < innerHeight) : [];
+  // Failing that, what is first in view. Rows before headings: what is added under one must not push them down.
+  const inView = ['.li, a.entry, .chg-line, .chg-row', 'h2, .lately-day'].flatMap((what) => [...shown.querySelectorAll(what)])
+    .filter((el) => { const { top } = el.getBoundingClientRect(); return top >= 0 && top < innerHeight; });
+  const seen = scrollY > 0 ? [...reading(shown), ...inView].map((el) => [el, el.getBoundingClientRect().top]) : [];
   change();
   const still = seen.find(([el]) => el.isConnected);
   if (still) scrollBy(0, still[0].getBoundingClientRect().top - still[1]);

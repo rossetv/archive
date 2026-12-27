@@ -46,3 +46,55 @@ test('quick changes by Claude fold where no name is told, and each keeps its own
   await line.click();
   await expect(page.locator('.chg-row').getByRole('button', { name: 'Undo' })).toHaveCount(4);
 });
+
+// Claude's three changes, a minute apart, with twelve newer documents above them and twenty older ones below. A
+// fourth change, arriving, takes the group above the newer documents.
+async function groupAmongDocuments(page) {
+  const at = (hour, n) => `2026-01-05T${hour}:${String(59 - n).padStart(2, '0')}:00Z`;
+  const changed = (id, when) => ({ at: when, change: { id, at: when, what: `Set sender on ${id}`, documents: 1, claude: true } });
+  const filed = (id, when) => ({ at: when, document: { id, title: `Letter ${id}`, file: `letter-${id}.pdf`, status: 'ready', pages: 1, added_at: when } });
+  const entries = [
+    ...Array.from({ length: 12 }, (_, n) => filed(100 + n, at('13', n))),
+    ...[0, 1, 2].map((n) => changed(`c${n}`, at('12', n + 1))),
+    ...Array.from({ length: 20 }, (_, n) => filed(200 + n, at('11', n))),
+  ];
+  await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/api/activity**', (route) => route.fulfill({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [],
+    processing_total: 0, needs_look_total: 0, lately: { entries, more: false, changes: true } } }));
+  await page.goto('/#/activity');
+  await page.locator('button.chg-line').click();
+  await expect(page.locator('.chg-row')).toHaveCount(3);
+  return async () => {
+    entries.unshift(changed('new', '2026-01-05T14:00:00Z'));
+    // Within ten minutes of the group's newest, so it joins it; only the order of the answer places it.
+    entries[0].at = entries[0].change.at = '2026-01-05T12:59:00Z';
+    await page.evaluate(() => dispatchEvent(new Event('archive:uploaded')));
+    await expect(page.locator('button.chg-line .what')).toHaveText('Claude made 4 changes');
+  };
+}
+
+const top = (locator) => locator.evaluate((el) => el.getBoundingClientRect().top);
+// Scrolls so that the element starts that far down the screen, as a share of its height.
+const bringTo = (locator, share) => locator.evaluate((el, s) => scrollBy(0, el.getBoundingClientRect().top - innerHeight * s), share);
+
+test('an open group being read is followed when a new change moves it', async ({ page }) => {
+  const arrive = await groupAmongDocuments(page);
+  await bringTo(page.locator('button.chg-line'), 0.4);
+  const row = page.locator('.chg-row', { hasText: 'Set sender on c0' });
+  const before = await top(row);
+  await arrive();
+  expect(Math.abs(await top(row) - before)).toBeLessThan(2);
+});
+
+for (const [where, id, share] of [['above', 108, 0.5], ['below', 203, 0.5]]) {
+  test(`someone reading documents ${where} an open group is not carried off with it`, async ({ page }) => {
+    const arrive = await groupAmongDocuments(page);
+    const read = page.locator('a.entry', { hasText: `Letter ${id}` });
+    await bringTo(read, share);
+    // Part of the group is in view all the same.
+    await expect(page.locator('.chg-row').nth(where === 'above' ? 0 : 2)).toBeInViewport();
+    const before = await top(read);
+    await arrive();
+    expect(Math.abs(await top(read) - before)).toBeLessThan(2);
+  });
+}

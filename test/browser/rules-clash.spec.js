@@ -163,6 +163,8 @@ test.describe('a clash with a suggestion', () => {
       await api.put('/api/rules', { version, rules });
     });
     await page.reload();
+    // The clash is shown a moment after the rules, and moves those below it.
+    await expect(clash(page, 3, 25)).toBeVisible();
     // Another change not saved, so that the save bar stays.
     await edit(page, 10).click();
     await field(page, 10).fill('Keep the made-up typed words.');

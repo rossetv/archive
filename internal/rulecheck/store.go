@@ -57,8 +57,8 @@ func (a Advice) Wanted(now time.Time) bool {
 
 // ProviderTrouble reports a failed check that says nothing of the rule: the
 // provider refused the key or the model, is out of credit or cannot answer, or
-// the request never left. A request refused as bad, an unusable answer and one
-// that ran out of time are the rule's own.
+// the request never left. A request refused as bad, an unusable answer, one that
+// ran out of time and one whose answer was lost on the way are the rule's own.
 func ProviderTrouble(err error) bool {
 	var e *ai.Error
 	switch {
@@ -66,7 +66,7 @@ func ProviderTrouble(err error) bool {
 		return false
 	case e.Unsent:
 		return true
-	case errors.Is(err, context.DeadlineExceeded):
+	case e.Lost, errors.Is(err, context.DeadlineExceeded):
 		return false
 	}
 	return e.Kind == ai.Temporary || e.Kind == ai.Auth || e.Kind == ai.Billing || e.NoModel

@@ -52,6 +52,15 @@ func (e *adviceEnv) refuseWrites(t *testing.T, table string) {
 	}
 }
 
+func TestOneLookStopsAtTheFirstAnswerLost(t *testing.T) {
+	e := judging(t, spellRule, signRule)
+	e.reply = func(string) string { panic(http.ErrAbortHandler) }
+	e.look()
+	if e.calls() != 1 || e.attempts(t) != 1 {
+		t.Errorf("calls %d, counted %d, want 1 and 1", e.calls(), e.attempts(t))
+	}
+}
+
 func TestARuleAnswerThatCannotBeStoredIsNotPaidForAgain(t *testing.T) {
 	t.Run("nothing of it can be stored", func(t *testing.T) {
 		e := judging(t, spellRule, signRule)

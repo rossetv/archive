@@ -77,6 +77,9 @@ type Error struct {
 	NoModel bool
 	// Unsent says no connection was made, so nothing reached the provider.
 	Unsent bool
+	// Lost says the provider may have done the work, and be billing for it, and
+	// its answer did not arrive.
+	Lost bool
 	// BadRequest marks a 400 that blamed neither the model nor the answer's
 	// length, so what was sent may be what the provider would not take.
 	BadRequest bool
@@ -221,13 +224,15 @@ func (c *Client) do(ctx context.Context, method, path string, reqBody any) ([]by
 	if err != nil {
 		// The url error never carries headers, so the key cannot leak here.
 		e := c.unreachable(err)
-		e.Unsent = !connected
+		e.Unsent, e.Lost = !connected, connected
 		return nil, e
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
-		return nil, c.unreachable(err)
+		e := c.unreachable(err)
+		e.Lost = resp.StatusCode/100 == 2 // any other status says no work was done
+		return nil, e
 	}
 	if len(body) > maxBody {
 		return nil, &Error{Kind: Permanent, Message: "AI provider answer was too large"}

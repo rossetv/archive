@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/rulecheck"
 )
@@ -110,13 +111,16 @@ func (s *ruleAdvice) lookThrough(ctx context.Context) {
 }
 
 // stopsLooking reports whether what befell f would befall the next check too:
-// the provider's trouble, a wait as long again, or a failure of our own. An
-// answer that could not be used, and a request refused, are the rule's own.
+// the provider's trouble, a wait as long again, an answer lost on the way, or a
+// failure of our own. An answer that could not be used, and a request refused,
+// are the rule's own.
 func stopsLooking(f *ruleFlight) bool {
+	var e *ai.Error
 	switch {
 	case f.err == nil:
 		return false
-	case rulecheck.ProviderTrouble(f.err), errors.Is(f.err, context.DeadlineExceeded):
+	case rulecheck.ProviderTrouble(f.err), errors.Is(f.err, context.DeadlineExceeded),
+		errors.As(f.err, &e) && e.Lost:
 		return true
 	}
 	return !f.advice.Asked || !f.advice.Failed

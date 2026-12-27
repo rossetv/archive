@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -397,6 +399,52 @@ func TestTheProvidersTroubleCountsNothingAgainstARule(t *testing.T) {
 	if _, err := Check(context.Background(), d, p.client(t), "m", Filing, reminder, 0); ProviderTrouble(err) {
 		t.Errorf("a request refused as bad is the provider's trouble: %v", err)
 	}
+}
+
+func TestAnAnswerLostAfterTheRequestWentIsPaidForAtMostFiveTimes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer func(w http.ResponseWriter, call int)
+		calls  int
+	}{
+		"hung up on before the headers": {func(http.ResponseWriter, int) { panic(http.ErrAbortHandler) }, 5},
+		"cut off in the body":           {func(w http.ResponseWriter, _ int) { cutShort(w, 200) }, 5},
+		"asked again, then an error": {func(w http.ResponseWriter, call int) {
+			if call%2 == 1 {
+				_, _ = io.WriteString(w, `{"stop_reason":"schema_enforcement_failed"}`)
+				return
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+		}, 10},
+		// The provider said it had trouble, however little of the rest arrived.
+		"an error cut off in the body": {func(w http.ResponseWriter, _ int) { cutShort(w, 500) }, 8},
+	} {
+		var calls atomic.Int32
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			tc.answer(w, int(calls.Add(1)))
+		}))
+		d := open(t)
+		c := ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL(s.URL))
+		// Each look comes long after the wait that follows a failure.
+		for range 8 {
+			if one(t, d, reminder[0]).Wanted(time.Now().Add(1000 * time.Hour)) {
+				_, _ = Check(context.Background(), d, c, "m", Filing, reminder, 0)
+			}
+		}
+		if got := int(calls.Load()); got != tc.calls {
+			t.Errorf("%s: %d calls, want %d", name, got, tc.calls)
+		}
+		s.Close()
+	}
+}
+
+// cutShort answers with status and less of a body than it promised.
+func cutShort(w http.ResponseWriter, status int) {
+	w.Header().Set("Content-Length", "100")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, `{`)
+	_ = http.NewResponseController(w).Flush()
+	panic(http.ErrAbortHandler)
 }
 
 // reply is an answer to what a household answered.

@@ -411,3 +411,26 @@ test('a card that says a list is full comes right when room is made, with its ed
   await expect(why).toHaveCount(0);
   await expect(main(page)).toBeEnabled();
 });
+
+test('a suggestion that was edited stays while something else is typed in the box, and those words outlive the add', async ({ page }) => {
+  await home(page);
+  await request(page, BRITISH);
+  const words = card(page).getByLabel('Instruction');
+  await words.fill('Words edited in the card.');
+  await box(page).fill('');
+  await press(page, 'Digital or scanned');
+  await expect(words).toHaveValue('Words edited in the card.');
+  await expect(page.getByText('press “Not now”')).toBeVisible();
+  const typed = await box(page).inputValue();
+  await main(page).click();
+  await expect(toast(page, 'Instruction added for new documents')).toBeVisible();
+  await expect(box(page)).toHaveValue(typed);
+});
+
+test('a suggestion nobody edited goes as the box is typed in', async ({ page }) => {
+  await home(page);
+  await request(page, BRITISH);
+  await expect(card(page)).toBeVisible();
+  await box(page).pressSequentially('!');
+  await expect(card(page)).toHaveCount(0);
+});

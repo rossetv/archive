@@ -90,11 +90,14 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
   let writing = false;
   // Puts the open card right when the lists on the page change.
   let recheck = null;
+  // The words the card on the screen was asked with, and whether anything in it was changed since.
+  let requested = '';
+  let touchedCard = false;
 
   const field = h('textarea', {
     class: 'field', id: 'ask', rows: '1', maxlength: 1000, 'aria-describedby': 'ask-help',
     placeholder: 'Say it in your own words, such as “Always write in British English”',
-    oninput: () => { keep(field.value); fit(field); if (state) drop(); paint(); },
+    oninput: () => { keep(field.value); fit(field); moved(); },
     onkeydown: (e) => {
       if (e.isComposing || e.key !== 'Enter') return;
       e.preventDefault();
@@ -113,7 +116,13 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     state = '';
     asked = [];
     recheck = null;
+    touchedCard = false;
     out.replaceChildren();
+  }
+  // Other words in the box. A suggestion somebody changed stays, or their changes would go with one key.
+  function moved() {
+    if (state && !touchedCard) drop();
+    paint();
   }
   const clear = () => { keep(''); field.value = ''; drop(); fit(field); paint(); };
   const back = () => { drop(); paint(); field.focus(); };
@@ -132,11 +141,14 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       help.replaceChildren(...(noAI ? [h('span', null, 'No AI is working, so what you write is added as an instruction, word for word. Set one up in ', providers(), '.')]
         : [h('span', null, 'Try'), ...IDEAS.map(([label, words]) => h('button', {
           type: 'button', class: 'chip small',
-          onclick: () => { field.value = words; keep(words); fit(field); drop(); paint(); field.focus(); },
+          onclick: () => { field.value = words; keep(words); fit(field); moved(); field.focus(); },
         }, label))]));
       return;
     }
-    if (state && state !== 'failed' && state !== 'refused') { help.replaceChildren(); return; }
+    if (state && state !== 'failed' && state !== 'refused') {
+      help.replaceChildren(...(touchedCard && text !== requested ? [h('span', null, 'To ask about these words, press “Not now” on the suggestion. Your changes to it are dropped.')] : []));
+      return;
+    }
     help.replaceChildren(
       h('span', null, noAI ? ['No AI is working. Set one up in ', providers(), '.'] : 'You see what it suggests before anything is added.'),
       h('div', { class: 'ask-acts' },
@@ -360,6 +372,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     };
     const leaveOut = (key) => {
       takeOut(key);
+      touchedCard = true;
       choice.refresh(subjects());
       (btn.disabled ? card.querySelector('.suggest-foot .btn:not(.primary)') : btn).focus({ preventScroll: true });
       say(title());
@@ -503,7 +516,9 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
         return;
       }
       release();
-      clear();
+      // Words typed since this was asked are not part of what was added.
+      if (field.value.trim() === requested) clear();
+      else { drop(); paint(); }
       field.focus({ preventScroll: true });
       const a = made.attribute;
       let what = 'Instruction added';
@@ -520,6 +535,8 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     btn.addEventListener('click', () => busy(btn, press));
 
     const take = waitedFor();
+    requested = field.value.trim();
+    card.addEventListener('input', () => { touchedCard = true; });
     show('card', ...(cannot ? [cantLine(cannot)] : []), card);
     tellFull();
     relabel();

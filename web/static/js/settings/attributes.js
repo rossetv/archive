@@ -138,7 +138,7 @@ export async function attributes(el, ctx, changed) {
       const touched = { toString: () => `Only ${name.value.trim()} is filled in.` };
       const cost = () => {
         // Somebody who sees every collection is not asked about documents that are not there.
-        if (ctx.me().all_collections && !data.filed) return;
+        if (ctx.me().all_collections && ctx.can('view') && !data.filed) return;
         const draft = { name: name.value.trim(), kind: kind.value, rule: rule.value.trim() };
         const next = draft.name && draft.rule ? JSON.stringify(draft) : '';
         if (next === costed) return;

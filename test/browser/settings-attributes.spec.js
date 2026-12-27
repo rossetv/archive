@@ -355,3 +355,19 @@ test.describe('a new attribute with something else unsaved', () => {
     await expect(name).toHaveValue('n'.repeat(40));
   });
 });
+
+test('a manager of every collection who may not view documents is still asked which documents', async ({ page }) => {
+  await page.route('**/api/me', async (route) => {
+    const res = await route.fetch();
+    const me = await res.json();
+    await route.fulfill({ response: res, json: { ...me, perms: me.perms.filter((p) => p !== 'view') } });
+  });
+  // Without the right to view them, none is counted.
+  await page.route('**/api/attributes', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...await res.json(), filed: 0 } });
+  });
+  await open(page);
+  await typed(page, 'Vehicle', 'The car it is about.');
+  await expect(filedRadio(make(page))).toBeVisible();
+});

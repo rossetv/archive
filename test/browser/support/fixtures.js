@@ -1,32 +1,13 @@
 // Every spec imports test and expect from here: a signed-in page on its own made-up Archive, and a
 // failure for any page error, console error, CSP violation or request that leaves the machine.
 const base = require('@playwright/test');
+const { drawOne } = require('./draw-one');
 const { kind, startStandin } = require('./standin');
 
 // The first to ask for a kind of stand-in waits while it is built, the largest for a minute on a busy machine.
 const BUILT = 120_000;
 
 const start = (flags) => startStandin(kind(flags));
-
-// On CI, WebKit can draw no frame for seconds on the first document of a run, and a page's picture is asked for only
-// once it does. This draws one, by looking only, so that no test is the one that waits.
-async function drawOne(browser, standin) {
-  const context = await browser.newContext({ ignoreHTTPSErrors: true });
-  try {
-    const { info, url } = standin;
-    if (info.mode === 'access') await context.setExtraHTTPHeaders({ 'Cf-Access-Jwt-Assertion': info.alex.access_jwt });
-    else await context.addCookies([{ name: '__Host-archive', value: info.alex.session, domain: new URL(url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
-    const page = await context.newPage();
-    const drawn = (selector) => page.waitForFunction((s) => [...document.querySelectorAll(s)].some((img) => img.naturalWidth > 0), selector, { timeout: 60_000 });
-    await page.goto(`${url}/#/library`);
-    await drawn('.thumb img');
-    const { documents } = await (await page.request.get(`${url}/api/documents`)).json();
-    await page.goto(`${url}/#/doc/${documents[0].id}`);
-    await drawn('.reader img');
-  } finally {
-    await context.close();
-  }
-}
 
 // WebKit logs a module still loading as its page is left in the same words as a broken one. It is let off only
 // where the main frame went to another document then, and no script of that page went wrong in any other way.

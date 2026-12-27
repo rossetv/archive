@@ -427,7 +427,8 @@ test('a title corrected on a result’s own page is the one shown on the way bac
   expect(await sent(standin)).toEqual([]);
 });
 
-test('the row being read stays where it is while the list above it and what is close are brought up to date', async ({ page }) => {
+test('the row being read stays where it is while the list above it and what is close are brought up to date', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone shows no tick box until selecting');
   await both(page);
   await close(page).first().getByRole('checkbox').click();
   const ticked = await close(page).first().getAttribute('data-id');

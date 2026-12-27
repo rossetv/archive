@@ -2,7 +2,12 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -784,4 +789,46 @@ func TestRunGoesOnUntilItIsToldToEnd(t *testing.T) {
 	}
 	stop()
 	<-done
+}
+
+// lost is a full-price run whose real requests all reach the provider, which
+// answers each with fail: nothing that can be read.
+func lost(t *testing.T, docs int, fail func(*http.Request)) (*world, int64, *atomic.Int64) {
+	w, id := full(t, docs)
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		requests.Add(1)
+		fail(r)
+		panic(http.ErrAbortHandler)
+	}))
+	t.Cleanup(server.Close)
+	w.url = server.URL
+	w.f.send = func(ctx context.Context, c *ai.Client, ask ai.Ask) (json.RawMessage, ai.Usage, error) {
+		return c.Classify(ctx, model, ask.System, ask.Rules, ask.User, ask.Schema)
+	}
+	return w, id, &requests
+}
+
+func TestACallWhoseAnswerIsLostIsNotSentAgain(t *testing.T) {
+	w, id, requests := lost(t, 4, func(*http.Request) {})
+	w.r.look(context.Background())
+	// The run rests, so an outage does not go through the documents at once.
+	w.r.look(context.Background())
+	if requests.Load() != 1 || w.run(id).Resting != "down" {
+		t.Fatalf("%d requests: %s", requests.Load(), w.state())
+	}
+	w.finish(id)
+	if requests.Load() != 4 || w.docs(id, "unanswered") != 4 {
+		t.Errorf("%d requests: %s", requests.Load(), w.state())
+	}
+}
+
+func TestACallCutOffByItsTimeLimitIsNotSentAgain(t *testing.T) {
+	w, id, requests := lost(t, 1, func(r *http.Request) { <-r.Context().Done() })
+	w.r.CallWait = 200 * time.Millisecond
+	w.finish(id)
+	if requests.Load() != 1 || w.docs(id, "unanswered") != 1 {
+		t.Errorf("%d requests: %s", requests.Load(), w.state())
+	}
 }

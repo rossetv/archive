@@ -314,7 +314,9 @@ type filer struct {
 	asked   func(int64) // as a request is built
 	using   func(int64) // as a document is about to be written
 	call    func(int64) error
-	noKey   bool
+	// send, when set, makes a full-price call a real request of the client.
+	send  func(context.Context, *ai.Client, ai.Ask) (json.RawMessage, ai.Usage, error)
+	noKey bool
 	// lookedAt is told of each document an origin run looks at.
 	lookedAt chan int64
 }
@@ -399,11 +401,14 @@ func (f *filer) Client(context.Context, ai.Provider) (*ai.Client, error) {
 	return ai.New(ai.Anthropic, "key", ai.WithBaseURL(f.w.url)), nil
 }
 
-func (f *filer) Call(_ context.Context, _ reprocess.Run, doc int64, _ *ai.Client, _ ai.Ask) (json.RawMessage, ai.Usage, error) {
+func (f *filer) Call(ctx context.Context, _ reprocess.Run, doc int64, c *ai.Client, ask ai.Ask) (json.RawMessage, ai.Usage, error) {
 	f.mu.Lock()
 	f.calls[doc]++
-	call := f.call
+	call, send := f.call, f.send
 	f.mu.Unlock()
+	if send != nil {
+		return send(ctx, c, ask)
+	}
 	if call != nil {
 		if err := call(doc); err != nil {
 			return nil, ai.Usage{}, err

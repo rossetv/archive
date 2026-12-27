@@ -195,6 +195,9 @@ func judge(err error, sent bool) (f fate, run string) {
 		return wait, "key"
 	case e.Kind == ai.Billing:
 		return wait, "billing"
+	// It may be billed, so only the person may have it sent again.
+	case e.Lost:
+		return noMore, ""
 	case e.Kind == ai.Temporary:
 		return again, ""
 	case e.BadRequest || strings.Contains(e.Message, "refused"):

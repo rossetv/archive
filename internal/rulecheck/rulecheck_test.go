@@ -24,9 +24,14 @@ import (
 )
 
 // provider is a fake AI server: it answers every request with answer, or fails
-// while down, and keeps what it was sent.
+// while down, and keeps what it was sent. pairs go with the answer on a numbered
+// rule; reply, where set, is sent as the whole answer instead, and status in
+// place of any.
 type provider struct {
 	answer Judgement
+	pairs  []rawPair
+	reply  string
+	status int
 	down   bool
 	calls  int
 	sent   string
@@ -45,7 +50,17 @@ func (p *provider) client(t *testing.T, opts ...ai.Option) *ai.Client {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		answer, _ := json.Marshal(p.answer)
+		if p.status != 0 {
+			w.WriteHeader(p.status)
+			return
+		}
+		answer, _ := json.Marshal(struct {
+			Judgement
+			Pairs []rawPair `json:"pairs"`
+		}{p.answer, p.pairs})
+		if p.reply != "" {
+			answer = []byte(p.reply)
+		}
 		text, _ := json.Marshal(string(answer))
 		_, _ = io.WriteString(w, `{"stop_reason":"end_turn","content":[{"type":"text","text":`+string(text)+`}]}`)
 	}))
@@ -73,7 +88,12 @@ func broken() Judgement {
 
 func check(t *testing.T, d *db.DB, c *ai.Client, rules []string) Advice {
 	t.Helper()
-	a, err := Check(context.Background(), d, c, "m", Filing, rules, 0)
+	return checkIn(t, d, c, Filing, rules)
+}
+
+func checkIn(t *testing.T, d *db.DB, c *ai.Client, list List, rules []string) Advice {
+	t.Helper()
+	a, err := Check(context.Background(), d, c, "m", list, rules, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,13 +253,13 @@ func TestAVerdictAboutAnotherRuleIsDueWhenTheListChanges(t *testing.T) {
 	changed := []string{reminder[0], "Other: put right."}
 	at := func(rules []string) Advice {
 		t.Helper()
-		a, err := ForRules(context.Background(), d, Filing, rules)
+		a, err := ForRules(context.Background(), d, Collection, rules)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return a[slices.Index(rules, reminder[0])]
 	}
-	check(t, d, c, was)
+	checkIn(t, d, c, Collection, was)
 	if a := at(was); a.Due || a.Failed {
 		t.Fatalf("unchanged list: %+v", a)
 	}
@@ -250,7 +270,7 @@ func TestAVerdictAboutAnotherRuleIsDueWhenTheListChanges(t *testing.T) {
 	}
 
 	p.down = true
-	if _, err := Check(context.Background(), d, c, "m", Filing, changed, 0); err == nil {
+	if _, err := Check(context.Background(), d, c, "m", Collection, changed, 0); err == nil {
 		t.Fatal("no failure")
 	}
 	if a := at(changed); a.Due || !a.Failed || a.Verdict != Broken {
@@ -263,7 +283,7 @@ func TestAVerdictAboutAnotherRuleIsDueWhenTheListChanges(t *testing.T) {
 		t.Errorf("the list it was judged in again: %+v", a)
 	}
 
-	if _, err := Keep(context.Background(), d, Filing, reminder[0]); err != nil {
+	if _, err := Keep(context.Background(), d, Collection, reminder[0]); err != nil {
 		t.Fatal(err)
 	}
 	if a := at(reminder); a.Due || a.Failed {
@@ -291,14 +311,14 @@ func TestKeepMineSaidDuringARecheckStands(t *testing.T) {
 	} {
 		d, p := open(t), &provider{answer: clash}
 		c := p.client(t)
-		check(t, d, c, []string{reminder[0], "The other rule."})
+		checkIn(t, d, c, Collection, []string{reminder[0], "The other rule."})
 		p.answer = tc.answer
 		p.during = func() {
-			if kept, err := Keep(context.Background(), d, Filing, reminder[0]); err != nil || !kept {
+			if kept, err := Keep(context.Background(), d, Collection, reminder[0]); err != nil || !kept {
 				t.Errorf("keep = %v, %v", kept, err)
 			}
 		}
-		if a := check(t, d, c, []string{reminder[0], "The other rule, edited."}); a.Kept != tc.kept || a.Verdict != tc.answer.Verdict {
+		if a := checkIn(t, d, c, Collection, []string{reminder[0], "The other rule, edited."}); a.Kept != tc.kept || a.Verdict != tc.answer.Verdict {
 			t.Errorf("%s: %+v", name, a)
 		}
 	}
@@ -307,14 +327,14 @@ func TestKeepMineSaidDuringARecheckStands(t *testing.T) {
 func TestKeepMineDoesNotCoverAWorseVerdict(t *testing.T) {
 	d, p := open(t), &provider{answer: Judgement{Verdict: Improve, Reason: "Vague.", AboutAnother: true}}
 	c := p.client(t)
-	check(t, d, c, []string{reminder[0], "The other rule."})
+	checkIn(t, d, c, Collection, []string{reminder[0], "The other rule."})
 	p.answer = broken()
 	p.during = func() {
-		if kept, err := Keep(context.Background(), d, Filing, reminder[0]); err != nil || !kept {
+		if kept, err := Keep(context.Background(), d, Collection, reminder[0]); err != nil || !kept {
 			t.Errorf("keep = %v, %v", kept, err)
 		}
 	}
-	if a := check(t, d, c, []string{reminder[0], "The other rule, edited."}); a.Kept || a.Verdict != Broken {
+	if a := checkIn(t, d, c, Collection, []string{reminder[0], "The other rule, edited."}); a.Kept || a.Verdict != Broken {
 		t.Errorf("%+v", a)
 	}
 }
@@ -406,15 +426,15 @@ func TestPruneKeepsCurrentRulesAndTheirSuggestions(t *testing.T) {
 
 func TestJudgeSendsTheRuleAndItsListAsContent(t *testing.T) {
 	p := &provider{answer: Judgement{Verdict: Works}}
-	if _, err := Judge(context.Background(), p.client(t), "m", attributes.Ready(), Filing, []string{"first rule", "second rule"}, 1); err != nil {
+	if _, _, err := Judge(context.Background(), p.client(t), "m", attributes.Ready(), Filing, []string{"first rule", "second rule"}, 1); err != nil {
 		t.Fatal(err)
 	}
 	var req struct {
 		Messages []struct{ Content []struct{ Text string } }
 	}
 	var user struct {
-		Rule  string   `json:"rule_to_check"`
-		Rules []string `json:"rules"`
+		Rule  string     `json:"rule_to_check"`
+		Rules []numbered `json:"rules"`
 	}
 	if err := json.Unmarshal([]byte(p.sent), &req); err != nil {
 		t.Fatal(err)
@@ -422,7 +442,7 @@ func TestJudgeSendsTheRuleAndItsListAsContent(t *testing.T) {
 	if err := json.Unmarshal([]byte(req.Messages[0].Content[0].Text), &user); err != nil {
 		t.Fatal(err)
 	}
-	if user.Rule != "second rule" || len(user.Rules) != 2 {
+	if user.Rule != "second rule" || !slices.Equal(user.Rules, []numbered{{1, "first rule"}, {2, "second rule"}}) {
 		t.Errorf("sent %+v", user)
 	}
 }
@@ -443,7 +463,7 @@ func TestJudgeOffersOnlyWhatASaveWouldTake(t *testing.T) {
 		"a rule that works needs no other": {Filing, Works, "Another", ""},
 	} {
 		p := &provider{answer: Judgement{Verdict: tc.verdict, Reason: "Why.", Rewrite: tc.rewrite, Note: "Note."}}
-		j, err := Judge(context.Background(), p.client(t), "m", nil, tc.list, []string{"the rule"}, 0)
+		j, _, err := Judge(context.Background(), p.client(t), "m", nil, tc.list, []string{"the rule"}, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -456,7 +476,7 @@ func TestJudgeOffersOnlyWhatASaveWouldTake(t *testing.T) {
 func TestJudgeBoundsAndRefusesAnswers(t *testing.T) {
 	p := &provider{answer: Judgement{Verdict: Improve, Reason: "One\u202e\n" + strings.Repeat("word ", 200)}}
 	c := p.client(t)
-	j, err := Judge(context.Background(), c, "m", nil, Filing, reminder, 0)
+	j, _, err := Judge(context.Background(), c, "m", nil, Filing, reminder, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,7 +488,7 @@ func TestJudgeBoundsAndRefusesAnswers(t *testing.T) {
 		"no reason":          {Verdict: Broken, Reason: " \n "},
 	} {
 		p.answer = answer
-		if _, err := Judge(context.Background(), c, "m", nil, Filing, reminder, 0); err == nil {
+		if _, _, err := Judge(context.Background(), c, "m", nil, Filing, reminder, 0); err == nil {
 			t.Errorf("%s was taken", name)
 		}
 	}
@@ -489,11 +509,11 @@ func TestAbilitiesFollowWhatFilingCanDo(t *testing.T) {
 	texts := []string{
 		system(Filing, all),
 		system(Collection, all),
-		system(Attribute, all),
+		system(Attribute, all), answering(all),
 		instructions, rules, document, string(classify.Schema), string(classify.Form(all)),
 	}
 	got := fmt.Sprintf("%d %x", Abilities, sha256.Sum256([]byte(strings.Join(texts, "\x00"))))
-	const pinned = "2 5180d7001b6b69f6dd465f91c6d47990fc237cf5f8f0db3884a837a315bb5221"
+	const pinned = "3 12c7629db903c009549e0ceaaf0269120a0d147c9a7d52f6133522c5cf7516e8"
 	if got != pinned {
 		t.Errorf("raise Abilities if what filing can do changed, then pin %q", got)
 	}

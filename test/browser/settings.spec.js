@@ -506,6 +506,8 @@ for (const { how, offline, answer, said } of [
     expectError(answer?.status || 0, '/api/rules');
     if (answer) await page.route('**/api/rules', (route) => (route.request().method() === 'PUT' ? route.fulfill(answer) : route.fallback()));
     await typeARule(page);
+    // The document page is fetched ahead, and cut off on its way it would be an error in the console.
+    await page.evaluate(() => window.appModule('document.js').then(() => {}));
     await context.setOffline(Boolean(offline));
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.locator('.savebar .msg')).toContainText(said);

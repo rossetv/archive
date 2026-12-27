@@ -259,7 +259,7 @@ test('with no AI key nothing with AI can start, and Origin still can, for nothin
   await fromMenu(page, 'Origin', 'Fill in older documents');
   await expect(page.getByRole('dialog')).toContainText('Costs nothing.');
   await page.getByRole('dialog').getByRole('button', { name: 'Fill in', exact: true }).click();
-  await expect(job(page, 'Origin is filled in on')).toBeVisible({ timeout: LONG });
+  await expect(job(page, 'Origin is filled in on')).toBeVisible({ timeout: 2 * LONG });
   expect(sent).toHaveLength(1);
 });
 

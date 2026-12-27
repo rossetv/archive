@@ -32,6 +32,9 @@ func (s *Store) UndoRun(ctx context.Context, p authz.Principal, batch string) (c
 	if err := need(p, authz.Edit); err != nil {
 		return 0, nil, err
 	}
+	if !p.AllCollections {
+		return 0, nil, ErrForbidden
+	}
 	var docs []int64
 	// The runs end first, so that none can be carried on between two chunks.
 	if err := s.db.Write(ctx, func(tx *sql.Tx) error {

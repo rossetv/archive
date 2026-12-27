@@ -313,3 +313,15 @@ func (c countedConn) Prepare(q string) (driver.Stmt, error) {
 	c.n.Add(1)
 	return c.Conn.Prepare(q)
 }
+
+func TestARunIsNotUndoneBySomebodyWhoDoesNotSeeEveryCollection(t *testing.T) {
+	s := newStore(t)
+	aRun(t, s, "r", "stopped")
+	wrote(t, s, "r", 1, title("by the run"))
+	if _, _, err := s.UndoRun(context.Background(), alex, "r"); !errors.Is(err, ErrForbidden) {
+		t.Errorf("error = %v", err)
+	}
+	if titleOf(t, s, 1) != "by the run" || one[int](t, s, "SELECT count(*) FROM reprocess_runs WHERE state = 'stopped' AND undone_at IS NULL") != 1 {
+		t.Error("the refused undo changed something")
+	}
+}

@@ -269,3 +269,33 @@ test('a search reloaded has what is close in meaning again, asked for once', asy
   expect(requests).toEqual(['salary', 'salary']);
   expect(await sent(standin)).toEqual(['salary']);
 });
+
+test('Enter ahead of the answer leaves the keyboard on the first result once it comes', async ({ page, standin }) => {
+  let release;
+  let held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/search/close*', async (route) => { await held; await route.continue(); });
+  const box = await open(page);
+  const enter = async (typed) => {
+    await box.fill(typed);
+    await box.press('Enter');
+    await expect(panel(page)).toBeHidden();
+    await expect(page.locator('#results')).not.toHaveAttribute('aria-busy');
+  };
+  await enter(HEATING);
+  release();
+  await expect(close(page).first()).toBeFocused();
+
+  // Gone on typing, the keyboard stays.
+  held = new Promise((resolve) => { release = resolve; });
+  await box.focus();
+  await enter('Garantie Spülmaschine');
+  await box.pressSequentially(' x');
+  release();
+  await expect(close(page).filter({ hasText: 'Appliance warranty' }).first()).toBeVisible();
+  await expect(box).toBeFocused();
+
+  // With no answer, the first of what the words alone find.
+  await standin.control('/ai', { embed: 'down' });
+  await enter('cover if the boiler breaks');
+  await expect(rows(page).first()).toBeFocused();
+});

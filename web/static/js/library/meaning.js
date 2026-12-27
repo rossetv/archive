@@ -247,9 +247,8 @@ function arrive() {
     return;
   }
   const nothing = T.close.state !== 'off' && !T.close.documents.length;
-  if (nothing && S.near && fallBack()) return;
-  const at = document.activeElement;
-  const onList = at === document.body || T.main.contains(at);
+  if (nothing && S.near && fallBack()) return followFallback();
+  const free = keyboardFree();
   drawMain();
   drawRail();
   drawPreview();
@@ -257,11 +256,28 @@ function arrive() {
   listed();
   markShown();
   closeIn();
-  // Enter was pressed with nothing come yet: the keyboard goes to the first of it.
-  const row = T.follow && onList && T.main.querySelector('.entry[data-id]');
+  follow(free);
+}
+
+// Whether the keyboard is where it may be moved from. The search box counts: typing there ends the wait (typed).
+function keyboardFree() {
+  const at = document.activeElement;
+  return at === document.body || at === T.input || T.main.contains(at);
+}
+
+// Enter was pressed with nothing come yet: the keyboard goes to the first of it.
+function follow(free) {
+  const row = T.follow && free && T.main.querySelector('.entry[data-id]');
   if (!row) return;
   T.follow = false;
   if (innerWidth >= WIDE || matchMedia('(hover: hover) and (pointer: fine)').matches) moveTo(row);
+}
+
+// The next reading's list may still be on its way.
+async function followFallback() {
+  const lib = T.lib;
+  await T.listing;
+  if (T.lib === lib) follow(keyboardFree());
 }
 
 // The documents close in meaning that are listed, under the words or alone.

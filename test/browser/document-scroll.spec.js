@@ -570,21 +570,22 @@ test('a page’s new height waits while the scroll goes on, though no finger is 
 });
 
 test('pages that go by slowly are asked for while the scroll goes on', async ({ page, samples }) => {
-  // A slow machine takes as long as it takes: what ends the test is how far it has scrolled.
-  test.slow();
   await noScrollend(page);
   await open(page, samples.book);
   await expect(picture(page, 1, 500)).toBeVisible();
   const further = page.waitForRequest((r) => Number(/\/pages\/(\d+)\?/.exec(r.url())?.[1]) > 5, { timeout: 0 }).then(() => 'asked for');
   const scrolled = page.evaluate(() => new Promise((done) => {
     const far = document.querySelectorAll('.slot')[7].offsetTop;
-    // A few pixels in every frame: slow however long a frame takes.
+    // As fast on a slow machine as on a quick one, but never so far in a frame that it is no longer slow.
+    let last = performance.now();
     const step = () => {
-      window.scrollBy({ top: 8, behavior: 'instant' });
+      const t = performance.now();
+      window.scrollBy({ top: Math.min(100, (t - last) / 2), behavior: 'instant' });
+      last = t;
       if (window.scrollY < far) requestAnimationFrame(step);
       else done('scrolled past without');
     };
-    step();
+    requestAnimationFrame(step);
   })).catch(() => {});
   expect(await Promise.race([further, scrolled])).toBe('asked for');
 });

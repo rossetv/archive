@@ -148,16 +148,7 @@ func (r reading) value(a attributes.Attribute, g given) (Value, bool) {
 		}
 		return v, v.Names != nil
 	case attributes.Several:
-		most := MaxPeople
-		if a.Builtin == "tag" {
-			most = maxTags
-		}
-		for _, n := range g.list {
-			n = newName(n, r.offered[a.Key])
-			if n != "" && len(v.Names) < most && !slices.ContainsFunc(v.Names, func(m string) bool { return db.SameName(m, n) }) {
-				v.Names = append(v.Names, n)
-			}
-		}
+		v.Names, _ = r.several(a, g.list, mostNames(a))
 		return v, v.Names != nil
 	case attributes.ID:
 		main := r.printedID(g.ID)
@@ -192,6 +183,33 @@ func (r reading) value(a attributes.Attribute, g given) (Value, bool) {
 		return Value{}, false
 	}
 	return v, v.Text != ""
+}
+
+// mostNames is how many names filing lets a hold.
+func mostNames(a attributes.Attribute) int {
+	if a.Builtin == "tag" {
+		return maxTags
+	}
+	return MaxPeople
+}
+
+// several cleans the names given for a, keeping at most most. whole reports
+// that none was refused or cut.
+func (r reading) several(a attributes.Attribute, list []string, most int) (names []string, whole bool) {
+	whole = true
+	for _, s := range list {
+		n := newName(s, r.offered[a.Key])
+		switch {
+		case n == "":
+			whole = whole && strings.TrimSpace(s) == ""
+		case slices.ContainsFunc(names, func(m string) bool { return db.SameName(m, n) }):
+		case len(names) >= most:
+			whole = false
+		default:
+			names = append(names, n)
+		}
+	}
+	return names, whole
 }
 
 // other judges one of a doubt's alternatives, returning "" for one to drop.

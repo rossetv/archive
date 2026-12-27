@@ -189,11 +189,27 @@ func ReadRedo(in Input, r Redo, raw json.RawMessage) (map[string]Changed, error)
 		}
 		if g.blank() {
 			out[key] = Changed{Empty: true}
+		} else if x.Kind == attributes.Several {
+			// A merge can leave more names filed than filing gives, and those stay.
+			names, whole := read.several(x, g.list, max(mostNames(x), filedNames(r.Current[key])))
+			if whole && len(names) > 0 {
+				out[key] = Changed{Value: Value{Names: names}}
+			}
 		} else if value, ok := read.value(x, g); ok {
 			out[key] = Changed{Value: value}
 		}
 	}
 	return out, nil
+}
+
+// filedNames counts the names of a list in Redo.Current, 0 for another form.
+func filedNames(current any) int {
+	var names []string
+	b, err := json.Marshal(current)
+	if err != nil || json.Unmarshal(b, &names) != nil {
+		return 0
+	}
+	return len(names)
 }
 
 // blank reports whether the model gave no value at all, which differs from one

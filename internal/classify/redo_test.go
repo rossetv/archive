@@ -228,3 +228,29 @@ func TestARuleOnSpellingBeatsAnExistingName(t *testing.T) {
 		}
 	}
 }
+
+func TestARedoKeepsAListWholeOrNotAtAll(t *testing.T) {
+	nine := []string{"Fitness center", "b", "c", "d", "e", "f", "g", "h", "i"}
+	respelt := append([]string{"Fitness centre"}, nine[1:]...)
+	for _, c := range []struct {
+		name          string
+		filed, answer []string
+		want          []string // none: what is filed stays
+	}{
+		{"a long list respelt", nine, respelt, respelt},
+		{"a long list grown", nine, append(slices.Clone(respelt), "j"), nil},
+		{"more names than a list holds", nine[:3], nine, nil},
+		{"one name refused", nine[:2], []string{"b", strings.Repeat("x", 150)}, nil},
+		{"two names that became one", []string{"Colour", "Color"}, []string{"Colour", "Colour"}, []string{"Colour"}},
+	} {
+		raw, _ := json.Marshal(map[string]any{"change": []string{"tag"}, "tags": c.answer, "unsure": []string{}})
+		got, err := ReadRedo(filedInput(), Redo{Details: []string{"tag"}, Current: map[string]any{"tag": c.filed}}, raw)
+		want := map[string]Changed{}
+		if c.want != nil {
+			want["tag"] = Changed{Value: Value{Names: c.want}}
+		}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %v, %v", c.name, got, err)
+		}
+	}
+}

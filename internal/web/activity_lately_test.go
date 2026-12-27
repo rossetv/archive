@@ -310,3 +310,14 @@ func TestLatelyAddsNothingToAGroupThatTheReaderMayNotHearOf(t *testing.T) {
 		t.Errorf("%q more=%t %v", notes(got), got.More, err)
 	}
 }
+
+func TestLatelyGoesBackAsFarAsItIsAsked(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, fmt.Sprintf(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1005)
+		INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch)
+		SELECT %d, i * 3600, %d, 1, 'note', '""', '"x"', 'b' || i FROM n`, e.AlexDoc, e.Alex))
+	got := e.latelyAnswer(t, e.Alex, "?show=changes&count=1030")
+	if len(got.Entries) != 1005 || got.More {
+		t.Errorf("%d changes, more=%t", len(got.Entries), got.More)
+	}
+}

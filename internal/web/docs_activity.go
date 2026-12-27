@@ -17,10 +17,11 @@ import (
 	"github.com/rossetv/archive/internal/seclog"
 )
 
-// How many entries lately has where none are asked for, and at most.
+// How many entries lately has where none are asked for, and at most: far more
+// than there is to go back to, and safe to count past.
 const (
 	latelyCount = 30
-	latelyMost  = 1000
+	latelyMost  = 1 << 20
 )
 
 // Changes one maker made this close together are one line of the page.

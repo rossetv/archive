@@ -275,3 +275,17 @@ test('every button of a run in an opened group is within its row, and can be pre
   expect(outside).toEqual([]);
   for (const row of await rows.all()) await row.getByRole('button', { name: 'Undo' }).click({ trial: true });
 });
+
+test('Show older goes on for as long as there is something older', async ({ page }) => {
+  const at = '2026-01-05T12:00:00Z';
+  // One line holds them all, so a long list costs the page little.
+  const entries = Array.from({ length: 1000 }, (_, n) => ({ at, change: { id: `c${n}`, at, what: `Set sender on ${n}`, documents: 1, claude: true } }));
+  await page.route('**/api/activity**', (route) => route.fulfill(answer(entries, true)));
+  await page.goto('/#/activity');
+  const older = page.getByRole('button', { name: 'Show older' });
+  // More than the line already holds is asked for, so that pressing brings something.
+  const asked = page.waitForRequest('**/api/activity?count=1030');
+  await older.click();
+  await asked;
+  await expect(older).toBeEnabled();
+});

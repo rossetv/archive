@@ -10,8 +10,6 @@ import { recentRow } from './rows.js';
 import { A, REACHABLE } from './ui.js';
 
 export const PAGE = 30;
-// The most the server answers with.
-const MOST = 1000;
 // Changes one person makes this close to each other are one line.
 const TOGETHER_MS = 10 * 60 * 1000;
 
@@ -204,6 +202,6 @@ export function lately(focused, redraw) {
     head,
     h('div', { 'data-box': true, 'data-key': 'list' }, rows),
     !rows.length && h('p', { class: 't2', 'data-key': 'none' }, shown.show === 'changes' ? 'Nothing has been changed yet.' : 'Nothing has been filed yet.'),
-    more && shown.count < MOST && h('p', { class: 'lately-more', 'data-key': 'more' },
+    more && h('p', { class: 'lately-more', 'data-key': 'more' },
       h('button', { type: 'button', class: 'btn small', 'data-act': 'older', onclick: (e) => older(e.currentTarget) }, 'Show older')));
 }

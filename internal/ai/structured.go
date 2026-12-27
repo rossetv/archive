@@ -36,7 +36,9 @@ func (c *Client) anthropicStructured(ctx context.Context, model string, system, 
 		raw, again, _, err = c.anthropicCall(ctx, model, system, content, schema)
 		var e *Error
 		if errors.As(err, &e) {
-			e.Unsent, e.Lost = false, true // the first ask was answered, and that is thrown away
+			// The first ask was answered and that is thrown away. An answer to this
+			// one, however useless, was not lost.
+			e.Unsent, e.Lost = false, e.Kind == Temporary
 		}
 		u = Usage{u.InputTokens + again.InputTokens, u.OutputTokens + again.OutputTokens, u.CacheRead + again.CacheRead}
 	}

@@ -255,3 +255,17 @@ test('with no answer, a search that becomes a filter alone still says so, until 
   await expect(rows(page).first()).toBeVisible();
   await expect(page.locator('#under')).toHaveCount(0);
 });
+
+test('a search reloaded has what is close in meaning again, asked for once', async ({ page, standin }) => {
+  const requests = asked(page);
+  const box = await open(page);
+  await box.fill('salary 2025');
+  const payslip = close(page).filter({ hasText: 'Payslip' });
+  await expect(payslip).not.toHaveCount(0);
+  await box.press('Enter');
+  await page.reload();
+  await expect(payslip).not.toHaveCount(0);
+  await expect(page.locator('#results .sub .to-close')).toBeVisible();
+  expect(requests).toEqual(['salary', 'salary']);
+  expect(await sent(standin)).toEqual(['salary']);
+});

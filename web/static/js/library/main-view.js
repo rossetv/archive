@@ -157,12 +157,13 @@ const NOTHING_CLOSE = 'Nothing else comes close in meaning.';
 function under() {
   const c = T.close;
   if (T.docs.length && S.unheard) return h('div', { id: 'under' }, h('p', { class: 'looking' }, NO_ANSWER));
-  if (!T.docs.length || !S.q || !c || c.state === 'off') return null;
+  // There before anything is asked, so that what comes has its place.
+  if (!T.docs.length || !S.q || c?.state === 'off') return null;
   const found = closeDocs();
   let kids = null;
-  if (c.state === 'wait') kids = h('p', { class: 'looking' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Looking for what comes close in meaning…');
-  else if (c.state === 'silent') kids = h('p', { class: 'looking' }, NO_ANSWER);
-  else if (c.state === 'ok') kids = found.length ? closeGroup(found) : h('p', { class: 'looking' }, NOTHING_CLOSE);
+  if (c?.state === 'wait') kids = h('p', { class: 'looking' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Looking for what comes close in meaning…');
+  else if (c?.state === 'silent') kids = h('p', { class: 'looking' }, NO_ANSWER);
+  else if (c?.state === 'ok') kids = found.length ? closeGroup(found) : h('p', { class: 'looking' }, NOTHING_CLOSE);
   return h('div', { id: 'under' }, kids);
 }
 

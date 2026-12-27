@@ -56,11 +56,12 @@ export function changedList() {
   again = true;
 }
 
-// What is to be asked for the list as it stands, or null. needs: the address says the search is by meaning, and the
-// text to send has still to be read.
+// What is to be asked for the list as it stands, or null. needs: the words came with the address, and the text to send
+// has still to be read.
 function wanted() {
   if (!S.q) return null;
-  if (!S.ask) return S.near ? { needs: true, key: `read ${filterParams()}` } : null;
+  if (S.ask === null) return { needs: true, key: `read ${filterParams()}` };
+  if (!S.ask) return null;
   const params = filterParams();
   // Only where the list has documents with the words are they left out of the answer.
   if (!T.matches) params.delete('q');
@@ -204,7 +205,7 @@ async function refresh(want) {
   arrive();
 }
 
-// An address that says the search was by meaning: the words are read once, for the text to send.
+// Words from an address are read once, for the text to send.
 async function readAsk(want) {
   const aborter = new AbortController();
   const lib = T.lib;
@@ -217,9 +218,11 @@ async function readAsk(want) {
   if (aborter.signal.aborted || T.lib !== lib) return;
   flight = null;
   if (wanted()?.key !== want.key) return sync();
-  if (data?.ask) S.ask = data.ask;
-  else S.near = false;
+  S.ask = data?.ask || '';
+  if (!S.ask) S.near = false;
   T.close = null;
+  // Rows already up stay as they are: what comes goes under them.
+  if (T.docs.length) return sync();
   drawMain();
   drawRail();
 }

@@ -54,6 +54,8 @@ function readAddress(text) {
   S.sort = best || SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : getSort();
   S.view = p.get('view') === 'grid' ? 'grid' : 'list';
   S.near = Boolean(S.q) && p.get('close') === '1';
+  // Words that came with the address have never been read for what to ask by meaning; '' would say there is nothing.
+  if (S.q) S.ask = null;
   if (same) Object.assign(S, { made, left, ask, note, unheard });
 }
 

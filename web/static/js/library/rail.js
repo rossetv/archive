@@ -446,6 +446,14 @@ export function activeChips() {
   return h('div', { class: 'active-chips' }, searched, chips, h('button', { type: 'button', class: 'btn ghost small', onclick: all }, 'Clear all'));
 }
 
+// What the sheet's button shows: the pages with the words, or what is close in meaning where that stands alone.
+function showLabel() {
+  const near = alone();
+  if (T.stale || near?.waiting) return 'Show documents';
+  const n = near ? near.documents.length : T.matches;
+  return `Show ${fmtN(n)} ${n === 1 ? 'document' : 'documents'}`;
+}
+
 // Phones get the filters in a sheet; each choice reloads the list behind it.
 export function openFilters() {
   const body = h('div', { class: 'panel-body' });
@@ -489,7 +497,7 @@ export function openFilters() {
       // The page's own message is behind the sheet.
       T.error && !isBackwards(T.error) &&h('p', { class: 'fn', role: 'alert' }, T.error),
       filterCount() > 0 && h('button', { type: 'button', class: 'btn ghost', 'data-key': 'clear-all', onclick: clearAll }, 'Clear all'),
-      h('button', { type: 'button', class: 'btn primary', 'data-key': 'show', onclick: () => s.close() }, T.stale ? 'Show documents' : `Show ${fmtN(T.matches)} ${T.matches === 1 ? 'document' : 'documents'}`));
+      h('button', { type: 'button', class: 'btn primary', 'data-key': 'show', onclick: () => s.close() }, showLabel()));
     // Once on the page, where it can be measured.
     requestAnimationFrame(() => markMore(body));
   });

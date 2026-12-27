@@ -223,7 +223,7 @@ test('a search that fails says so, and the old rows are not passed off as its an
   fail = false;
   await alert.getByRole('button', { name: 'Try again' }).click();
   await expect(alert).toHaveCount(0);
-  await expect(page.getByText('Best matches')).toBeVisible();
+  await expect(page.getByText('With your words')).toBeVisible();
 });
 
 test('a refusal with no full stop does not run into the next sentence', async ({ page, expectError }) => {

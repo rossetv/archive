@@ -33,18 +33,18 @@ test('a row under a month gives the day without its year, a search result the wh
   const row = page.locator(`#results .entry[data-id="${doc.id}"]`).last();
   await expect(row.locator('.date')).toHaveText(/^\d{1,2} [A-Z][a-z]{2}$/);
   await (await searchBox(page)).fill(doc.title);
-  await expect(page.getByText('Best matches')).toBeVisible();
+  await expect(page.getByText('With your words')).toBeVisible();
   await expect(row.locator('.date')).toHaveText(/^\d{1,2} [A-Z][a-z]{2} \d{4}$/);
 });
 
-test('on a phone the day starts the grey line in place of the right-hand column', async ({ page }) => {
+test('on a phone the day starts the grey line, and the right-hand column has no date', async ({ page }) => {
   await page.setViewportSize(PHONE);
   const doc = await dated(page);
   await open(page);
   const row = page.locator(`#results .entry[data-id="${doc.id}"]`).last();
   await expect(row.locator('.meta')).toHaveText(new RegExp(`^\\d{1,2} [A-Z][a-z]{2}·${doc.sender.name}`), { useInnerText: false });
   await expect(row.locator('.meta .day')).toBeVisible();
-  await expect(row.locator('.side')).toBeHidden();
+  await expect(row.locator('.side .date')).toBeHidden();
 });
 
 test('choosing on a phone puts the navigation away, and Select with it', async ({ page }) => {
@@ -93,7 +93,7 @@ test('a search marks the words in the title, and says nothing of page 1', async 
   const word = doc.title.split(' ')[0];
   await open(page);
   await (await searchBox(page)).fill(word);
-  await expect(page.getByText('Best matches')).toBeVisible();
+  await expect(page.getByText('With your words')).toBeVisible();
   await expect(rows(page).first().locator('.ttl mark').first()).toHaveText(new RegExp(`^${word}$`, 'i'));
   await expect(page.locator('#results')).not.toContainText('text, page');
 });
@@ -329,7 +329,7 @@ test('a row is described alike however wide the window has become', async ({ pag
   const doc = await dated(page);
   await open(page);
   const row = page.locator(`#results .entry[data-id="${doc.id}"]`).last();
-  const full = new RegExp(`${doc.sender.name}.*${doc.date.slice(0, 4)}.*${doc.type.name}`);
+  const full = new RegExp(`${doc.sender.name}.*${doc.type.name}.*${doc.date.slice(0, 4)}`);
   await expect(row).toHaveAccessibleDescription(full);
   await page.setViewportSize(PHONE);
   await expect(row).toHaveAccessibleDescription(full);

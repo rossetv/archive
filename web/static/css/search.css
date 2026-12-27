@@ -1,0 +1,26 @@
+/* What search adds to the Library: the lines under a row, the amount at its side and the groups of results. */
+.lib .entry .match { white-space: normal; }
+.lib .entry .match .sum { font-weight: var(--font-weight-medium); color: var(--colour-text-primary); font-variant-numeric: tabular-nums; }
+.lib .entry .match .gap { color: var(--colour-text-tertiary); }
+/* What came close in meaning is quoted, not marked: none of it is what was typed. */
+.lib .entry .quote { color: var(--colour-text-primary); }
+.lib .entry .side .amount { font-size: var(--font-size-headline); font-weight: var(--font-weight-medium); line-height: var(--line-height-snug); letter-spacing: var(--letter-spacing-headline); color: var(--colour-text-primary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The type reads as the names beside it do. */
+.lib .entry .meta > .kind:not(.sep) { color: inherit; }
+.lib .entry .meta .state { gap: var(--space-4); }
+/* A phone has the amount at the right and leaves the date to the grey line. */
+@media (width < 700px) {
+  .lib .entry > .side.plain:has(.amount) { display: flex; }
+  .lib .entry > .side.plain .date { display: none; }
+}
+
+#close { scroll-margin-top: calc(var(--safe-top) + var(--space-64)); }
+#under > .group { margin-top: var(--space-28); }
+/* The grey line: the warning keeps the line's height, and a sender does not lose letters that a long collection can give. */
+.lib .entry .meta > .look { display: flex; }
+@media (width >= 700px) {
+  .lib .entry .meta:has(> .coll) > .day + .sep + span:not(.coll) { flex-shrink: 0; }
+}
+
+/* Types to start from, side by side on every width. */
+.empty .types { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-12); }

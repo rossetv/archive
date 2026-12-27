@@ -7,7 +7,10 @@ import { docQuery } from './list.js';
 
 function previewDoc() {
   const known = T.docs.concat(T.arrivals ? T.arrivals.needs_look.concat(T.arrivals.processing) : []);
-  return known.find((d) => d.id === T.current) || T.docs.find((d) => d.status === 'ready');
+  // What is close in meaning is in no list held here: its row carries its document.
+  const near = [...T.main?.querySelectorAll('#close .entry') ?? []];
+  return known.find((d) => d.id === T.current) || near.find((el) => Number(el.dataset.id) === T.current)?.doc
+    || T.docs.find((d) => d.status === 'ready') || near[0]?.doc;
 }
 
 // The row marked is the one the pane shows, chosen or not; with no pane, the one chosen.

@@ -34,7 +34,7 @@ export function drawAll(keep) {
 
 export async function render(root, params, c) {
   // Linked in the page already: asked for again only if that failed.
-  ['library', 'lib-filters', 'lib-select', 'arrivals'].forEach((name) => loadStyles(name));
+  ['library', 'lib-filters', 'lib-select', 'search', 'arrivals'].forEach((name) => loadStyles(name));
   M.ctx = c;
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,

@@ -40,6 +40,57 @@ test('a tile keeps the whole text of a line it cuts within reach', async ({ page
   await expect(row(page, first.id).getByTitle(`18 Nov 2026 · ${name}`, { exact: true })).toBeVisible();
 });
 
+const made = (first, more) => ({ ...first, status: 'ready', date: '2025-12-14', own: null, amount: { figure: '36.10', currency: 'GBP' }, match: null, ...more });
+
+test('a row has its amount over its date, and its date alone without one', async ({ page, isMobile }) => {
+  const [first] = docs;
+  await patch(page, made(first));
+  const side = row(page, first.id).locator('.side');
+  await expect(side.locator('.amount')).toHaveText('£36.10');
+  // A phone leaves the date to the grey line.
+  if (isMobile) await expect(side.locator('.date')).toBeHidden();
+  else {
+    const [amount, date] = await Promise.all([side.locator('.amount').boundingBox(), side.locator('.date').boundingBox()]);
+    expect(date.y).toBeGreaterThanOrEqual(amount.y + amount.height);
+  }
+  await patch(page, made(first, { amount: undefined }));
+  await expect(side.locator('.amount')).toHaveCount(0);
+  await expect(row(page, first.id)).toContainText('14 Dec');
+});
+
+test('a row that needs a look keeps its date', async ({ page, isMobile }) => {
+  const [first] = docs;
+  await patch(page, made(first, { status: 'needs' }));
+  await expect(row(page, first.id).locator('.meta .state.bad')).toBeVisible();
+  await expect(row(page, first.id).locator(isMobile ? '.meta .day' : '.side .date')).toHaveText(/^14 Dec/);
+});
+
+test('beside an amount a row has one line, and not one that only says the sum again', async ({ page }) => {
+  const [first] = docs;
+  const due = { text: 'Amount due £36.10', ranges: [], page: 1, more: { text: 'Please pay by 28 December', ranges: [] } };
+  await patch(page, made(first, { match: due }));
+  await expect(row(page, first.id).locator('.match')).toHaveText('Please pay by 28 December');
+  await patch(page, made(first, { match: due, amount: undefined }));
+  await expect(row(page, first.id).locator('.match')).toHaveText('Amount due £36.10 · Please pay by 28 December');
+});
+
+test('twelve results or fewer from filters alone stand in one group, without months', async ({ page }) => {
+  const some = docs.slice(0, 3);
+  await page.route('**/api/documents?*year=2025*', (route) => route.fulfill({ json: { documents: some, total: some.length, next_cursor: '' } }));
+  await page.goto('/#/library?year=2025');
+  await expect(page.locator('#results .group-h')).toHaveText(`Newest first${some.length}`);
+});
+
+test('a search that finds nothing offers types to start from', async ({ page }) => {
+  await (await searchBox(page)).fill('qqzzqq');
+  const type = page.getByRole('group', { name: 'Types' }).getByRole('button').first();
+  const name = await type.textContent();
+  await type.click();
+  await expect(page.getByRole('button', { name: `Remove ${name}` })).toBeVisible();
+  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await expect(page).not.toHaveURL(/q=/);
+});
+
 test('a row names everyone on its document and grows no taller for long names', async ({ page }) => {
   const [first] = docs;
   const doc = { ...first, status: 'ready', sender: { id: 1, name: 'Northwind' } };
@@ -156,8 +207,10 @@ test('a document with no picture is asked for once, however often its row is dra
 
 test('a search in the grid shows where the words were found', async ({ page }) => {
   await page.getByRole('button', { name: 'Grid' }).click();
-  await (await searchBox(page)).fill(docs[0].title);
-  await expect(page.locator('#results .cards .match').first()).toBeVisible();
+  const match = { text: 'Amount due £36.10', ranges: [[0, 6]], page: 1 };
+  await page.route('**/api/documents?q=*', (route) => route.fulfill({ json: { documents: [{ ...docs[0], match }], total: 1, next_cursor: '' } }));
+  await (await searchBox(page)).fill('amount');
+  await expect(page.locator('#results .cards .match mark')).toHaveText('Amount');
 });
 
 test.describe('the preview', () => {

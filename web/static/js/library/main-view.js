@@ -2,11 +2,11 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { uploadFiles } from '../shell.js';
-import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, selectionOn, attr, lower, plural, some, takesArticle } from './state.js';
+import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, leaveBest, selectionOn, attr, lower, plural } from './state.js';
 import { load, writeAddress } from './data.js';
 import { setSort, getSort } from './context.js';
 import { clearFacet, clearAll, changed } from './filters.js';
-import { entry, groups, tilePictures, markStuck } from './list.js';
+import { groups, tilePictures, markStuck } from './list.js';
 import { markShown } from './preview.js';
 import { list, chipFor, activeChips, openFilters } from './rail.js';
 import { startSelecting } from './select.js';
@@ -46,13 +46,27 @@ function noAccess() {
   return h('div', { class: 'empty' }, icon('shield', 'xl'), h('h2', null, title), h('p', null, text));
 }
 
+// Turns one type on, over the whole library.
+function startFrom(value) {
+  S.q = '';
+  leaveBest();
+  if (T.input) T.input.value = '';
+  S.f.type.add(value);
+  changed();
+}
+
 function noMatch() {
   const filtered = filterCount() > 0;
-  const sender = attr('sender');
-  const byName = !sender ? '' : takesArticle(sender) ? `${some(lower(sender.name))}’s name or ` : `a name in ${sender.name} or `;
+  const types = filtered || !attr('type') ? [] : (T.all?.type || []).filter((v) => v.count);
+  // Nothing is said of a sender or a type where that attribute is off.
+  const tries = [attr('sender') && 'try who sent it', types.length > 0 && 'start from a type'].filter(Boolean).join(', or ');
+  const words = filtered ? 'Some filters are on. Take one off, or clear them all.'
+    : `No page says it.${tries && ` ${tries[0].toUpperCase()}${tries.slice(1)}${types.length ? ':' : '.'}`}`;
   return h('div', { class: 'empty' }, icon('search', 'xl'),
     h('h2', null, S.q ? `Nothing matches “${S.q}”` : 'No documents match'),
-    h('p', null, filtered ? 'Some filters are on. Take one off, or clear them all.' : `Check the spelling, or try ${byName}a single word from the document.`),
+    h('p', null, words),
+    types.length > 0 && h('div', { class: 'types', role: 'group', 'aria-label': 'Types' },
+      types.map((v) => h('button', { type: 'button', class: 'chip', onclick: () => startFrom(v.value) }, v.name))),
     h('div', { class: 'actions' },
       filtered && h('button', { type: 'button', class: 'btn', onclick: clearAll }, 'Clear filters'),
       S.q && h('button', { type: 'button', class: 'btn', onclick: clearSearch }, 'Clear search')));
@@ -119,6 +133,8 @@ function paint(main) {
       T.retry && h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: T.retry }, 'Try again'))));
   }
   const arrivals = plain() ? arrivalsCard() : null;
+  // With no card up, no row is one of its own.
+  if (!arrivals) T.carded = new Set();
   const shown = arrivals ? T.docs.filter((d) => !T.carded.has(d.id)) : T.docs;
   const type = attr('type');
   const types = type ? list('type') : [];
@@ -138,7 +154,7 @@ function paint(main) {
   const more = T.next && !T.stale && h('div', { class: 'more-row' }, h('span', null, `Showing ${fmtN(T.docs.length)} of ${fmtN(T.matches)}`),
     h('button', { type: 'button', class: 'btn', onclick: () => load({ more: true }) }, `Show ${Math.min(PAGE, T.matches - T.docs.length)} more`));
   const listing = !T.docs.length && !arrivals ? noMatch()
-    : [arrivals, S.view === 'grid' ? h('div', { class: 'cards' }, shown.map((d) => entry(d, true))) : T.docs.length > 0 && groups(shown), !T.stale && failed, more];
+    : [arrivals, T.docs.length > 0 && groups(shown), !T.stale && failed, more];
   const head = h('div', { class: 'page-head' },
     h('div', null, h('h1', { class: 'title-1' }, 'Library'), h('p', { class: 'sub' }, count, scope && h('span', { class: 'scope' }, h('span', { class: 'mid' }, ' · '), scope))),
     !nothing && h('div', { class: 'lib-tools' },

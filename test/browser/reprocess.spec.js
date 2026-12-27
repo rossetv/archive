@@ -633,3 +633,10 @@ test('a refusal to say how far a run is ends the asking', async ({ page, expectE
   for (let i = 0; i < 3; i += 1) await page.clock.fastForward('00:04');
   expect(looks).toBe(2);
 });
+
+test('the end of a redo does not say that a value set by hand followed the instruction', async ({ page }) => {
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [made({ way: 'redo', key: '', name: 'Be brief.', rules: ['Be brief.'], documents: 98, done: 98, changed: 14 })] } }));
+  await home(page);
+  await mount(page);
+  await expect(job(page, '14 of 98 changed')).toContainText('The other 84 stayed as they were.');
+});

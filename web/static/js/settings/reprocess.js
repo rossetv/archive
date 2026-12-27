@@ -436,11 +436,11 @@ function words(run, extra) {
       line: join(run.empty ? `On the other ${count(run.empty)} it found none, so they stay empty.` : '', again),
     };
   }
-  const followed = run.documents - run.changed - run.unanswered;
+  const stayed = run.documents - run.changed - run.unanswered;
   return {
     icon: 'check',
     title: `${name}: ${count(run.changed)} of ${unseen ? of : count(run.documents)} changed`,
-    line: join(followed > 0 ? `The other ${count(followed)} already followed it.` : '', again),
+    line: join(stayed > 0 ? `The other ${count(stayed)} stayed as they were.` : '', again),
   };
 }
 

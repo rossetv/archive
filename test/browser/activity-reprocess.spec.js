@@ -146,7 +146,13 @@ test('a closed row leaves the rules page only: the attribute and Activity still 
     await expect(line.getByRole('button', { name: 'See what changed' })).toHaveCount(0);
     await noSidewaysScroll(page);
     await standin.control('/ai', { batch: 'go' });
-    await line.getByRole('button', { name: /^Carry on · (about|less than) / }).click();
+    const carry = line.getByRole('button', { name: /^Carry on · (about|less than) / });
+    await carry.focus();
+    await page.keyboard.press('Enter');
+    // Its row is gone while it has changed nothing, so where it went is said, and the keyboard keeps a place.
+    const told = toast(page, 'Carrying on. Follow it in Classification rules');
+    await expect(told.getByRole('link', { name: 'Classification rules' })).toHaveAttribute('href', '#/settings/rules');
+    await expect.poll(() => page.evaluate(() => Boolean(document.activeElement.closest('.li.changed, .section-h')))).toBe(true);
     await expect.poll(async () => (await call('GET', '/api/reprocess')).runs[0].state, { timeout: 30_000 }).toBe('ended');
     await expect.poll(() => filled(call, [key])).not.toEqual([0]);
 

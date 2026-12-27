@@ -50,7 +50,7 @@ function row(r) {
   const el = h('div', { class: 'li col changed' },
     h('div', { class: 'grow' }, h('div', { class: 't', id: what }, h('bdi', null, r.what)), h('div', { class: 's' }, about)),
     (r.run || r.undo || r.undone) && h('div', { class: 'acts' },
-      again.map((a) => h('button', { type: 'button', class: 'btn small', 'data-act': `${a.do}-${a.id}`, 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => carry(a)) },
+      again.map((a) => h('button', { type: 'button', class: 'btn small', 'data-act': `${a.do}-${a.id}`, 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => carry(r, a)) },
         restPress(`${a.do === 'retry' ? 'Try those again' : 'Carry on'}${again.length > 1 ? `: ${a.name}` : ''}`, a))),
       r.run && (r.documents || !again.length) && h('button', { type: 'button', class: 'btn small ghost', 'data-act': 'see', 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => see(r)) }, 'See what changed'),
       r.undo
@@ -61,10 +61,37 @@ function row(r) {
   return el;
 }
 
-async function carry(a) {
+// The message said last, which the next one takes the place of.
+let told;
+
+// It stays until dismissed: the row it was pressed in may be gone, and this says where the run is followed.
+function goesOn(ctx, words) {
+  told?.close();
+  const may = ctx.can('manage_settings');
+  const lead = may ? `${words}. Follow it in ` : `${words}.`;
+  const mine = ctx.toast(may ? `${lead}Classification rules` : lead, { kind: 'ok', sticky: true, dismiss: () => {} });
+  told = mine;
+  if (!may) return;
+  // A message takes only words, so the link is put into the newest box.
+  const msg = [...document.querySelectorAll('.toasts > .toast.running:not(.tray, .leaving)')].at(-1)?.querySelector('.msg');
+  msg?.replaceChildren(lead, h('a', { href: '#/settings/rules', onclick: () => mine.close() }, 'Classification rules'));
+}
+
+async function carry(r, a) {
   const { ctx } = A.st;
-  await takeUp(ctx, a.id, a.do === 'retry' ? 'retry' : 'carry-on', { rest: a.rest });
+  const rowsNow = () => [...document.querySelectorAll('.li.changed')];
+  const at = rowsNow().findIndex((el) => el.dataset.key === r.id);
+  const went = await takeUp(ctx, a.id, a.do === 'retry' ? 'retry' : 'carry-on', { rest: a.rest });
   await load();
+  if (went) goesOn(ctx, a.do === 'retry' ? 'Trying those again' : 'Carrying on');
+  // Its button is gone, with the row or without it: the keyboard goes to what is named where it was.
+  if (!A.st || (document.activeElement && document.activeElement !== document.body)) return;
+  const rows = rowsNow();
+  const near = rows.find((el) => el.dataset.key === r.id) || rows[Math.min(at, rows.length - 1)];
+  const target = near?.querySelector('.t') || document.querySelector('#page h1');
+  if (!target) return;
+  target.tabIndex = -1;
+  target.focus({ preventScroll: true });
 }
 
 // Every document of the run, where the page that started it shows the first few. Its own Undo says what came back.

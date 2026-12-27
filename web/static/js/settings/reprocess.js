@@ -334,8 +334,10 @@ const takeable = (run) => !run.undone && (run.can.includes('carry_on') || run.ca
 export async function takeUp(ctx, id, path, body) {
   try {
     await api.post(`/api/reprocess/${id}/${path}`, body);
+    return true;
   } catch (e) {
     ctx.toast(e.status === 409 && !REFUSED[code(e)] ? 'This has changed since. Look at it again.' : refusal(e), { kind: 'bad' });
+    return false;
   }
 }
 

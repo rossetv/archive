@@ -25,6 +25,8 @@ a.t { display: block; color: inherit; }
 /* Said in place of the sections when nothing waits for anyone. */
 .quiet { display: flex; align-items: center; gap: var(--space-12); }
 .quiet .i { flex: none; color: var(--colour-ok); }
+/* Where a run that goes on is followed, in the message that says it does. */
+.toast .msg a { text-decoration: underline; text-underline-offset: 0.2em; }
 /* A change names what it changed, however long the name. */
 .li.changed .t { white-space: normal; overflow-wrap: anywhere; }
 .li.changed .acts { align-items: center; }

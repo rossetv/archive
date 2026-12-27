@@ -82,6 +82,7 @@ test.describe('a clash with a suggestion', () => {
     await expect(row(page, 5)).toContainText('Changed together with instruction 3. Not saved yet.');
     await row(page, 5).getByRole('button', { name: 'Undo' }).click();
     await expect(row(page, 3).locator('.rule-say')).toContainText(before[2]);
+    await expect(clash(page, 5, 3)).toBeFocused();
     await clash(page, 3, 5).click();
     await press(page, 'Keep both as they are');
     await expect(row(page, 3)).toContainText('You kept this and instruction 5 as they are. Instruction 3 wins.');
@@ -140,6 +141,31 @@ test.describe('a clash with a suggestion', () => {
     await expect(row(page, 3).locator('.rule-say')).toContainText(before[2]);
     await expect(rows(page)).toHaveCount(before.length - 1);
     await expect(page.getByText('Not saved yet')).toHaveCount(0);
+  });
+
+  test('undo keeps the words typed over the other suggestion', async ({ page }) => {
+    await open(page);
+    const before = await texts(page);
+    await clash(page, 3, 5).click();
+    await press(page, 'Change both instructions');
+    await edit(page, 5).click();
+    await field(page, 5).fill('Keep the made-up typed words.');
+    await field(page, 5).press('Enter');
+    await row(page, 3).getByRole('button', { name: 'Undo' }).click();
+    await expect(row(page, 3).locator('.rule-say')).toContainText(before[2]);
+    await expect(row(page, 5).locator('.rule-say')).toContainText('Keep the made-up typed words.');
+  });
+
+  test('a clash the server still holds after a refusal stays on the page', async ({ page, expectError }) => {
+    expectError(404, '/api/rule-advice/keep-both');
+    await page.route('**/api/rule-advice/keep-both', (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
+    await open(page);
+    await clash(page, 3, 5).click();
+    const read = page.waitForResponse('**/api/rule-advice?list=filing');
+    await press(page, 'Keep both as they are');
+    await (await read).finished();
+    await expect(clash(page, 3, 5)).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByText('has changed since')).toHaveCount(0);
   });
 
   test('a rule someone else changed takes the suggestion with it', async ({ page, expectError }) => {
@@ -226,15 +252,39 @@ test.describe('a clash the AI asks about', () => {
     await clash(page, 3, 5).click();
     await expect(row(page, 3)).toContainText('You said “As the paper has it”.');
     await press(page, 'Answer again');
+    await expect(page.locator('.clash-answers .chip').first()).toBeFocused();
     await press(page, 'The way the document writes it');
     await expect(row(page, 3)).toContainText('You said “The way the document writes it”.');
     await expect(page.getByRole('button', { name: 'Change instruction 3' })).toBeVisible();
     expect(sent.map((s) => s.again)).toEqual([false, false, true]);
+    expect(sent[0].question).toBeTruthy();
+    expect(sent.map((s) => s.question)).toEqual(Array(3).fill(sent[0].question));
     expect(writes).toEqual([]);
     expect(await texts(page)).toEqual(before);
     await press(page, 'Change instruction 3');
     await expect(row(page, 3)).toContainText('Changed. Not saved yet.');
     await expect(row(page, 5)).not.toContainText('Not saved yet');
+  });
+
+  test('a typed answer not sent is still there after leaving the page', async ({ page }) => {
+    await open(page, '/3-5');
+    await page.getByRole('textbox', { name: 'Your answer' }).fill('As the made-up paper has it');
+    await page.getByRole('link', { name: /^Activity/ }).first().click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
+    await page.goBack();
+    await clash(page, 3, 5).click();
+    await expect(page.getByRole('textbox', { name: 'Your answer' })).toHaveValue('As the made-up paper has it');
+  });
+
+  test('an answer not taken is said to be, and the typed words stay', async ({ page }) => {
+    const [pair] = await (async () => { await open(page); return pairsOf(page); })();
+    await page.route('**/api/rule-advice/answer', (route) => route.fulfill({ json: { pair: { ...pair, question: 'Which made-up way now?', answers: ['This', 'That'], said: '' } } }));
+    await clash(page, 3, 5).click();
+    await page.getByRole('textbox', { name: 'Your answer' }).fill('As the made-up paper has it');
+    await press(page, 'Answer');
+    await expect(page.getByText('This was answered elsewhere meanwhile.').first()).toBeVisible();
+    await expect(row(page, 3)).toContainText('Which made-up way now?');
+    await expect(page.getByRole('textbox', { name: 'Your answer' })).toHaveValue('As the made-up paper has it');
   });
 
   test('an answer under way is still under way when the page is left and opened again', async ({ page, expectError }) => {
@@ -303,7 +353,7 @@ test.describe('two rules to be made one', () => {
     const was = await page.locator('.rules-list .two-lines').allTextContents();
     await press(page, 'Merge into one instruction');
     await expect(rows(page)).toHaveCount(before - 1);
-    await expect(row(page, 3)).toContainText('Instructions 3 and 5 are now this one instruction. Not saved yet.');
+    await expect(row(page, 3)).toContainText('Two instructions are now this one. Not saved yet.');
     // A rule added above since moves every place down by one.
     await addAsWritten(page, 'Keep the made-up receipts.');
     await press(page, 'Undo');

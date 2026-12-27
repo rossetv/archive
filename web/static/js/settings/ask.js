@@ -470,6 +470,8 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
         made.attribute.do = verbed;
         takeOut('attribute');
         attributesChanged();
+        // The documents offer what /api/me last said. Not waited for: the box is held meanwhile.
+        ctx.refreshMe().catch(() => {});
       }
       if (parts.instruction) {
         const text = oneLine(parts.instruction.text);

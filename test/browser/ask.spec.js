@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, openDetails } = require('./support/helpers');
 
 // gpt-6-luna has a known price, so the estimates carry one.
 const PRICED = ['-attributes', 'settings', '-model', 'gpt-6-luna'];
@@ -575,4 +575,16 @@ test('on a short phone what the filed ones would cost is brought clear of the bu
     const [said, foot] = await Promise.all([words.boundingBox(), card(page).locator('.suggest-foot').boundingBox()]);
     return said.y + said.height <= foot.y;
   }).toBe(true);
+});
+
+test('an attribute the box turned on is offered on a document without a reload', async ({ page }) => {
+  await home(page);
+  const [{ id }] = (await api(page, 'get', '/api/documents')).documents;
+  await request(page, 'remind me by email');
+  await main(page).click();
+  await expect(toast(page, 'Due is on for new documents')).toBeVisible();
+  await page.goto(`/#/doc/${id}`);
+  const panel = await openDetails(page);
+  await panel.getByRole('button', { name: 'Add attribute' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Due' })).toBeVisible();
 });

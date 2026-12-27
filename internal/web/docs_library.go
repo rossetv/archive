@@ -131,11 +131,15 @@ func (d *Docs) arrivals(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		held, err = heldCount(r.Context(), d.DB, p)
 	}
+	var needs []api.RuleNeed
+	if err == nil {
+		needs, err = rulesNeeding(r.Context(), d.DB, p)
+	}
 	if err != nil {
 		docsFail(w, err)
 		return
 	}
-	out.ActivityCount = held
+	out.ActivityCount = held + len(needs)
 	if p.Has(authz.Edit) {
 		out.ActivityCount += out.NeedsLookTotal
 	}

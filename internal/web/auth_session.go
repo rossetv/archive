@@ -150,7 +150,12 @@ func (d *SessionDeps) me(w http.ResponseWriter, r *http.Request) {
 			Fail(w, err)
 			return
 		}
-		out.ActivityCount += held
+		needs, err := rulesNeeding(ctx, d.Auth.DB, p)
+		if err != nil {
+			Fail(w, err)
+			return
+		}
+		out.ActivityCount += held + len(needs)
 	}
 	JSON(w, http.StatusOK, out)
 }

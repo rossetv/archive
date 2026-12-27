@@ -320,17 +320,13 @@ func TestTwoClashingRulesEachRewordedByItsOwnSuggestionAreComparedAgain(t *testi
 }
 
 func TestARuleAddedInTheWordsOfOneInTheListIsComparedWithIt(t *testing.T) {
-	for name, tc := range map[string]struct {
-		rule    string
-		verdict Verdict
-	}{
-		"a rule that works":      {spell, Works},
-		"a rule found wanting":   {spell, Improve},
-		"a shipped rule, itself": {classify.Defaults()[0], Works},
+	for name, rule := range map[string]string{
+		"a rule that works":      spell,
+		"a shipped rule, itself": classify.Defaults()[0],
 	} {
-		d, p := open(t), &provider{answer: Judgement{Verdict: tc.verdict, Reason: "Vague."}}
+		d, p := open(t), &provider{answer: Judgement{Verdict: Works}}
 		c := p.client(t)
-		before, after := []string{tc.rule}, []string{tc.rule, tc.rule}
+		before, after := []string{rule}, []string{rule, rule}
 		checkAt(t, d, c, before, 0)
 		save(t, d, before, after)
 

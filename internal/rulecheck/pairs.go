@@ -661,9 +661,8 @@ func Added(ctx context.Context, d *db.DB, before, after []string) error {
 					ON CONFLICT (list, words) DO UPDATE SET verdict = excluded.verdict, abilities = excluded.abilities,
 						tried = 0, pairs_due = 1, attempts = 0, retry_at = 0`, Filing, w, Works, Abilities, now)
 			} else if twin || clashedElsewhere(pairs, text, offered, was, is) {
-				// Words found wanting are judged afresh for a second rule of them.
 				_, err = tx.ExecContext(ctx, `UPDATE rule_advice SET pairs_due = 1, tried = 0, attempts = 0, retry_at = 0
-					WHERE list = ? AND words = ? AND (verdict = ? OR ?)`, Filing, w, Works, twin)
+					WHERE list = ? AND words = ? AND verdict = ?`, Filing, w, Works)
 			}
 			if err != nil {
 				return err

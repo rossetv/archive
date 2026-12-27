@@ -147,6 +147,25 @@ func TestSearchReadingsTellNothingOfADocumentNotToBeSeen(t *testing.T) {
 	}
 }
 
+func TestSearchReadingsNameNobodyOnAPaperNotToBeSeen(t *testing.T) {
+	e, _ := searchEnv(t)
+	e.exec(t, `INSERT INTO people (id, name) VALUES (9003, 'Quillon')`)
+	e.exec(t, `INSERT INTO document_people (document_id, person_id) VALUES (?, 9003)`, e.AlexDoc)
+	// Words on no page leave a reading by meaning, which no count checks.
+	const typed = "Quillon about the lagoon"
+	named := func(user int64) bool {
+		return slices.ContainsFunc(e.read(t, user, typed, "").Choices, func(c understand.Choice) bool {
+			return slices.ContainsFunc(c.Filters, func(f understand.Name) bool { return f.Name == "Quillon" })
+		})
+	}
+	if named(e.Sam) {
+		t.Error("Sam is told of the person")
+	}
+	if !named(e.Alex) {
+		t.Error("Alex is not told of the person")
+	}
+}
+
 func TestSearchCloseNeverGivesOrCountsADocumentNotToBeSeen(t *testing.T) {
 	e, _ := searchEnv(t)
 	got := e.close(t, e.Sam, "boat dock charge", "")

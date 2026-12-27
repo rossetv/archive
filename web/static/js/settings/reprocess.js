@@ -491,7 +491,7 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
     const many = acts.length > 3 || (acts.length === 3 && run.can.includes('retry'));
     return {
       title: w.title,
-      el: h('div', { class: ['job', running ? 'running' : w.icon === 'check' ? 'done' : 'stopped', acts.length === 1 && 'one-act', many && 'many'], 'data-run': run.id },
+      el: h('div', { class: ['job', running ? 'running' : w.icon === 'check' ? 'done' : 'stopped', acts.length === 1 && acts[0].classList.contains('icon-btn') && 'one-act', many && 'many'], 'data-run': run.id },
         h('span', { class: 'job-i', 'aria-hidden': 'true' }, w.icon === 'spinner' ? h('span', { class: 'spinner' }) : icon(w.icon, 's')),
         h('div', { class: 'job-w' }, h('b', null, w.title), h('div', { class: 's' }, w.line)),
         h('div', { class: 'job-a' }, acts),

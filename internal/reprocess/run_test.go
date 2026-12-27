@@ -51,6 +51,34 @@ func TestAStartIsHeldToWhatWasAgreed(t *testing.T) {
 	}
 }
 
+func TestAnAgreementHoldsOnlyForWhatItWasFor(t *testing.T) {
+	draft := &Draft{Name: "Country", Kind: "text", Rule: "Where it was issued "}
+	for name, c := range map[string]struct {
+		estimated, started []Subject
+		accepted           bool
+	}{
+		"another instruction":       {[]Subject{redoBritish}, []Subject{{Rules: []string{short}}}, false},
+		"one instruction more":      {[]Subject{redoBritish}, []Subject{{Rules: []string{british, short}}}, false},
+		"the same in another order": {[]Subject{{Rules: []string{short, british}}}, []Subject{{Rules: []string{british, short}}}, true},
+		"filling, then redoing":     {[]Subject{fillCountry}, []Subject{{Key: "country", Way: "redo"}}, false},
+		"an attribute, then rules":  {[]Subject{fillCountry}, []Subject{redoBritish}, false},
+		"a draft, once stored":      {[]Subject{{Draft: draft}}, []Subject{fillCountry}, true},
+		"a changed rule, once stored": {
+			[]Subject{{Key: "country", Way: "redo", Draft: draft}}, []Subject{{Key: "country", Way: "redo"}}, true,
+		},
+		"another rule than the draft's": {[]Subject{{Draft: &Draft{Name: "Country", Kind: "text", Rule: "Its colour"}}}, []Subject{fillCountry}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, err := w.s.Start(ctx, boss, c.started, w.estimate(c.estimated...).Agreed)
+			var changed *EstimateChanged
+			if c.accepted && err != nil || !c.accepted && !errors.As(err, &changed) {
+				t.Errorf("start: %v", err)
+			}
+		})
+	}
+}
+
 func TestAStartWithNothingAgreedIsRefusedWithTheEstimate(t *testing.T) {
 	w := newWorld(t)
 	for _, agreed := range []string{"", "nonsense", "e30"} {

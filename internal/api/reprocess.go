@@ -2,7 +2,8 @@ package api
 
 // ReprocessSubject is what a reprocessing is about, in one of three forms: a
 // stored attribute (Key, with Way "fill" or "redo"), one not stored yet (Draft,
-// for an estimate only) or instructions (Rules).
+// for an estimate only, with Way "redo" where it is a changed rule) or
+// instructions (Rules).
 type ReprocessSubject struct {
 	Key   string          `json:"key,omitempty"`
 	Way   string          `json:"way,omitempty"`

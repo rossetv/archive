@@ -2,13 +2,16 @@ package reprocess
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
@@ -42,6 +45,7 @@ type agreement struct {
 	Rate     string      `json:"r"`
 	Cost     *int64      `json:"c"` // nil for not known
 	Tokens   int64       `json:"t"`
+	For      string      `json:"f"` // the ways and rule texts, hashed
 }
 
 func (a agreement) String() string {
@@ -51,7 +55,7 @@ func (a agreement) String() string {
 
 // covers reports whether what was agreed still allows what it would take now.
 func (a agreement) covers(now agreement) bool {
-	if a.Provider != now.Provider || a.Model != now.Model || a.Rate != now.Rate || (a.Cost == nil) != (now.Cost == nil) {
+	if a.For != now.For || a.Provider != now.Provider || a.Model != now.Model || a.Rate != now.Rate || (a.Cost == nil) != (now.Cost == nil) {
 		return false
 	}
 	if a.Cost != nil {
@@ -73,6 +77,25 @@ type part struct {
 	rate    string
 	tokens  int64
 	cost    int64 // if priced
+	texts   []string
+}
+
+// wasFor names what an estimate was worked out for: not the attributes, since
+// one estimated as a draft is started once it is stored.
+func wasFor(parts []part) string {
+	each := make([]string, len(parts))
+	for i, pt := range parts {
+		texts := make([]string, len(pt.texts))
+		for j, t := range pt.texts {
+			texts[j] = strings.TrimSpace(t)
+		}
+		slices.Sort(texts)
+		raw, _ := json.Marshal(append([]string{pt.way}, texts...)) // nothing in it can fail
+		each[i] = string(raw)
+	}
+	slices.Sort(each)
+	sum := sha256.Sum256([]byte(strings.Join(each, "\n")))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 type plan struct {
@@ -105,9 +128,13 @@ func (s *Service) plan(ctx context.Context, p authz.Principal, subjects []Subjec
 		pt := part{subject: sub, rate: free}
 		switch {
 		case len(sub.Rules) > 0:
-			pt.way = wayRedo
+			pt.way, pt.texts = wayRedo, sub.Rules
 		case sub.Draft != nil:
-			pt.way = wayFill
+			// A draft of a changed rule redoes, as its start will.
+			pt.way, pt.texts = wayFill, []string{sub.Draft.Rule}
+			if sub.Way == wayRedo {
+				pt.way = wayRedo
+			}
 		default:
 			a, ok := set.ByKey(sub.Key)
 			if !ok {
@@ -120,6 +147,9 @@ func (s *Service) plan(ctx context.Context, p authz.Principal, subjects []Subjec
 				pt.way = sub.Way
 			default:
 				return pl, ErrNotStored
+			}
+			if pt.way != wayOrigin {
+				pt.texts = []string{a.Rule}
 			}
 		}
 		pt.subject.Way = pt.way
@@ -139,6 +169,8 @@ func (s *Service) plan(ctx context.Context, p authz.Principal, subjects []Subjec
 			return pl, err
 		}
 	}
+
+	pl.agreed.For = wasFor(pl.parts)
 
 	var total, tokens int64
 	seen := 0

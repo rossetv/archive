@@ -37,6 +37,7 @@ jobs:
         include:
           - { part: pipeline, cache: internal/taxonomy/kinds.go }
           - { part: rest, cache: go.mod }
+          - { part: stand-in, cache: internal/devtools/standin/main.go }
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -55,9 +56,15 @@ jobs:
         shell: bash
         env:
           PART: ${{ matrix.part }}
-          # The slowest packages. The other part takes whatever is not named here.
+          # The slowest packages. The rest is whatever is not named here.
           PIPELINE: ./internal/pipeline ./internal/app ./internal/mail ./internal/store ./internal/taxonomy ./internal/mcp
         run: |
+          # The tags below leave out the browser tests' stand-in, so its own tests run apart.
+          if [ "$PART" = stand-in ]; then
+            go test -tags dev,nodynamic,wasm2go ./internal/devtools/standin
+            exit
+          fi
+
           if [ "$PART" = pipeline ]; then
             packages="$PIPELINE"
           else
@@ -69,11 +76,6 @@ jobs:
           # Without cgo, as the image is built: only then does the sandbox take hold.
           # shellcheck disable=SC2086
           CGO_ENABLED=0 go test -tags nodynamic,wasm2go -p 4 $packages
-
-          # The tags above leave out the browser tests' stand-in, so its own tests run apart.
-          if [ "$PART" = rest ]; then
-            go test -tags dev,nodynamic,wasm2go -p 2 ./internal/devtools/standin
-          fi
 
   # The required check: it passes only when every part above passed.
   test:

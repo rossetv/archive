@@ -171,3 +171,11 @@ test('the row lit and previewed while typing is the first, which Enter goes to, 
   await expect(first).toBeFocused();
   await expect(first).toHaveClass(/current/);
 });
+
+test('on a phone a long reading wraps, so that what was understood can be read', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const box = await open(page);
+  await box.fill('how much did I pay for water last year');
+  const reading = panel(page).getByRole('option').first();
+  await expect(reading.locator('.what .chip', { hasText: 'Globex Water' })).toBeInViewport({ ratio: 1 });
+});

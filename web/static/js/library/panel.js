@@ -155,7 +155,7 @@ function words(choice) {
   // The year stands last, but first on a phone: a choice cut short there would lose what tells it from the next.
   const yearFirst = innerWidth < 700 ? -1 : 1;
   const filters = [...choice.filters].sort((a, b) => yearFirst * ((a.key === 'year') - (b.key === 'year'))).map((f) => [
-    h('span', { class: 'lead' }, `${nameOfFilter(f.key)} `), h('span', { class: 'chip small on' }, h('bdi', null, f.name)),
+    h('span', { class: 'pair' }, h('span', { class: 'lead' }, `${nameOfFilter(f.key)} `), h('span', { class: 'chip small on' }, h('bdi', null, f.name))),
   ]);
   if (choice.kind === 'meaning') return [h('span', { class: 'lead' }, 'Close in meaning to '), h('b', null, `“${T.answer.q}”`)];
   if (!choice.words) return filters;

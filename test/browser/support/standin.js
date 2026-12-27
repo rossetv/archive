@@ -48,6 +48,10 @@ function dead(lock) {
 
 async function make(dir, flags) {
   const data = fs.mkdtempSync(`${dir}-`);
+  // The program that reads PDFs is compiled on first use, for seconds, and is the same for every kind.
+  const compiled = path.join('cache', 'pdfium');
+  const other = fs.readdirSync(path.dirname(dir)).find((name) => /^seed-[0-9a-f]+$/.test(name));
+  if (other) fs.cpSync(path.join(path.dirname(dir), other, compiled), path.join(data, compiled), { recursive: true });
   const standin = await serve(data, flags);
   const code = await standin.quit();
   if (code !== 0) throw new Error(`the stand-in did not stop cleanly after it was built (${code}):\n${tail(data)}`);

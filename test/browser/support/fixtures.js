@@ -147,6 +147,11 @@ const test = base.test.extend({
     await context.addInitScript(() => {
       // The app's scripts live under a hash of the release; any other address would load a second copy.
       window.appModule = (name) => import(new URL(name, document.querySelector('script[type=module]').src).href);
+      // The glow behind the page drifts into place for longer than most tests last. With no graphics chip, painting it
+      // anew all the while kept the machine busy, so here it starts in its place.
+      const settled = new CSSStyleSheet();
+      settled.replaceSync(':root { --duration-drift: 0s }');
+      document.adoptedStyleSheets.push(settled);
       addEventListener('securitypolicyviolation', (e) => window.reportViolation(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`));
     });
     context.on('weberror', (e) => problems.push({ text: `page error: ${e.error().stack || e.error().message}` }));

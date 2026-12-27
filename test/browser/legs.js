@@ -9,18 +9,29 @@ const specFiles = () => fs.readdirSync(__dirname, { recursive: true })
   .filter((file) => file.endsWith('.spec.js') && !file.startsWith('node_modules'))
   .sort();
 
-// The jobs of a project, longest file first, each into the job with the least so far.
+// The kinds of stand-in a file starts, as written in it.
+const kinds = (file) => {
+  const flags = [...fs.readFileSync(path.join(__dirname, file), 'utf8').matchAll(/standinFlags: (\[[^\]]*\])/g)];
+  return flags.length ? flags.map((found) => found[1]) : ['[]'];
+};
+// About how long a job takes to build a kind, which it does once: files of one kind are cheaper together.
+const BUILD = 20;
+
+// The jobs of a project, longest file first, each into the job that then has the least to do.
 function share(project, of) {
   const files = specFiles();
   const known = files.map((file) => times[file]?.[project]).filter((time) => time !== undefined);
   const mean = known.reduce((sum, time) => sum + time, 0) / known.length || 1;
   const seconds = (file) => times[file]?.[project] ?? mean;
 
-  const jobs = Array.from({ length: of }, () => ({ files: [], seconds: 0 }));
+  const jobs = Array.from({ length: of }, () => ({ files: [], seconds: 0, kinds: new Set() }));
   for (const file of files.sort((a, b) => seconds(b) - seconds(a))) {
-    const job = jobs.reduce((least, next) => (next.seconds < least.seconds ? next : least));
+    const own = kinds(file);
+    const after = (job) => job.seconds + seconds(file) + BUILD * own.filter((kind) => !job.kinds.has(kind)).length;
+    const job = jobs.reduce((least, next) => (after(next) < after(least) ? next : least));
+    job.seconds = after(job);
     job.files.push(file);
-    job.seconds += seconds(file);
+    own.forEach((kind) => job.kinds.add(kind));
   }
   return jobs;
 }

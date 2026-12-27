@@ -19,11 +19,19 @@
 /* The second half of the line under "Library", which goes to what is close in meaning. */
 .to-close { color: var(--colour-accent); }
 .to-close:hover { text-decoration: underline; }
-/* A phone's line under "Library" is lines one over another: room is kept for all of them, so that what comes close
-   moves nothing below. */
+/* The line under "Library" stays as tall when what is close in meaning comes. Where it names the collections too, what
+   came close has a line of its own and the collections keep to one. */
+.lib .page-head .close-part + .scope { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (width >= 700px) {
+  .lib .page-head .sub:has(.close-part + .scope) { display: flex; flex-wrap: wrap; }
+  .lib .page-head .close-part:has(+ .scope) { order: 1; flex-basis: 100%; min-height: 1lh; }
+  .lib .page-head .close-part:has(+ .scope) > .mid { display: none; }
+  .lib .page-head .close-part + .scope { flex: 1 1 0; min-width: 0; }
+  /* A flex item would drop the space before its dot. */
+  .lib .page-head .close-part + .scope > .mid { white-space: pre; }
+}
 @media (width < 700px) {
-  .lib .close-part { display: block; white-space: nowrap; text-align: left; }
-  #results:has(> #under) .page-head .sub:has(.scope) { min-height: 3lh; }
+  .lib .close-part { display: block; min-height: 1lh; white-space: nowrap; text-align: left; }
 }
 .looking { display: flex; align-items: center; gap: var(--space-10); min-height: var(--size-touch); margin-top: var(--space-20); color: var(--colour-text-secondary); font-size: var(--font-size-callout); }
 /* The places of what is on its way. A quiet button is a "ghost" too: these are named with what they stand for. */

@@ -185,11 +185,13 @@ function counts() {
   const of = near ? !near.waiting : Boolean(S.q || filterCount());
   const n = near ? near.documents.length : T.matches;
   const close = !near && T.docs.length ? closeDocs().length : 0;
+  // With the collections named too the line is long, so what comes close has one of its own, there while it is asked for.
+  const held = scope && !near && T.docs.length && S.q && T.close && T.close.state !== 'off';
   return [T.base != null && h('span', { class: 'n-of' }, of ? [`${fmtN(n)} of ${fmtN(T.base)}`, h('span', { class: 'noun' }, T.base === 1 ? ' document' : ' documents')] : all),
     // A phone has this on a line of its own, and leaves "in meaning" to the heading it goes to.
-    close > 0 && h('span', { class: 'close-part' }, h('span', { class: 'mid' }, ' · '),
+    (close > 0 || held) && h('span', { class: 'close-part' }, close > 0 && [h('span', { class: 'mid' }, ' · '),
       h('button', { type: 'button', class: 'to-close', 'data-key': 'to-close', 'aria-label': `${fmtN(close)} more close in meaning`, onclick: toClose },
-        `${fmtN(close)} more close`, h('span', { class: 'noun' }, ' in meaning'))),
+        `${fmtN(close)} more close`, h('span', { class: 'noun' }, ' in meaning'))]),
     scope && h('span', { class: 'scope' }, h('span', { class: 'mid' }, ' · '), scope)];
 }
 

@@ -488,6 +488,35 @@ test('a document pressed in the panel is the one selected, in the order the pers
 
 const asSomebody = async (context, standin, who) => context.addCookies([{ name: '__Host-archive', value: standin.info[who].session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
 
+test('the line under “Library” is as tall before what comes close as after, at every width', async ({ page, context, standin, isMobile }) => {
+  test.skip(isMobile, 'the widths are all set here');
+  let held = gate();
+  await page.route('**/api/search/close*', async (route) => { await held.held; await route.continue(); });
+  // Where the first row stands, which is what moves when the line above grows.
+  const heights = async () => {
+    const out = {};
+    for (const width of [320, 390, 700, 900, 1060, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      out[width] = await page.evaluate(() => Math.round(document.querySelector('#results .entry[data-id]').getBoundingClientRect().top + scrollY));
+    }
+    return out;
+  };
+  for (const who of ['sam', 'alex']) {
+    held = gate();
+    await asSomebody(context, standin, who);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('about:blank');
+    const box = await open(page);
+    await box.fill('pay');
+    await expect(page.getByText('Looking for what comes close in meaning…')).toBeVisible();
+    await box.press('Enter');
+    const before = await heights();
+    held.release();
+    await expect(close(page).first()).toBeAttached();
+    expect(await heights(), who).toEqual(before);
+  }
+});
+
 test('a document moved out of reach leaves what is close in meaning, and does not come back with the words', async ({ page, context, standin, playwright }) => {
   const alex = await playwright.request.newContext({
     baseURL: standin.url, ignoreHTTPSErrors: true,

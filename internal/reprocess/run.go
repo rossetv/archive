@@ -142,7 +142,9 @@ func (s *Service) Spend(ctx context.Context, run Run) (Spending, error) {
 }
 
 // rest estimates the documents in the two states, by the document: from what
-// this run's answers really used, and until there are any from what was agreed.
+// this run's answers really used, and until there are any from their share of
+// what was agreed at the start. What was spent on them comes off neither: they
+// have to be paid for again.
 func rest(ctx context.Context, q db.Queryer, run Run, state, other string) (Spending, error) {
 	out := Spending{Spent: run.Cost}
 	if run.Rate == free {
@@ -168,11 +170,11 @@ func rest(ctx context.Context, q db.Queryer, run Run, state, other string) (Spen
 		if got > 0 && run.InputTokens > 0 {
 			return int64(math.Ceil(float64(used) / got * left))
 		}
-		return max(0, int64(math.Ceil(float64(agreed)*left/total))-used)
+		return int64(math.Ceil(float64(agreed) * left / total))
 	}
-	out.RestTokens = estimate(run.InputTokens, run.Tokens)
+	out.RestTokens = estimate(run.InputTokens, run.FirstTokens)
 	if run.Priced {
-		out.Rest = estimate(run.Cost, run.Estimate)
+		out.Rest = estimate(run.Cost, run.FirstEstimate)
 	}
 	return out, nil
 }

@@ -96,10 +96,11 @@ func (s *Service) Start(ctx context.Context, p authz.Principal, subjects []Subje
 				return err
 			}
 			r, err := tx.ExecContext(ctx, `INSERT INTO reprocess_runs
-				(batch, way, attribute_id, rules, name, scope, provider, model, rate, state, user_id, via_claude, started_at, estimate, tokens, priced)
-				VALUES (?, ?, NULLIF(?, 0), ?, ?, ?, ?, ?, ?, 'running', NULLIF(?, 0), ?, ?, ?, ?, ?)`,
+				(batch, way, attribute_id, rules, name, scope, provider, model, rate, state, user_id, via_claude, started_at, estimate, tokens, priced, first_estimate, first_tokens)
+				VALUES (?, ?, NULLIF(?, 0), ?, ?, ?, ?, ?, ?, 'running', NULLIF(?, 0), ?, ?, ?, ?, ?, ?, ?)`,
 				run.Batch, run.Way, run.AttributeID, string(rules), run.Name, string(scope), run.Provider, run.Model, run.Rate,
-				p.UserID, p.ViaClaude, s.now().Unix(), estimate, share(seen.Tokens, pt.tokens, tokens), run.Priced)
+				p.UserID, p.ViaClaude, s.now().Unix(), estimate, share(seen.Tokens, pt.tokens, tokens), run.Priced,
+				estimate, share(seen.Tokens, pt.tokens, tokens))
 			if err != nil {
 				return err
 			}

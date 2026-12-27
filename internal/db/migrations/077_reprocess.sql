@@ -90,6 +90,8 @@ CREATE TABLE reprocess_runs (
     undone_at     INTEGER,
     estimate      INTEGER, -- millionths of a dollar, NULL for not known
     tokens        INTEGER NOT NULL DEFAULT 0, -- it would send
+    first_estimate INTEGER, -- estimate and tokens as agreed at the start, which never change
+    first_tokens   INTEGER NOT NULL DEFAULT 0,
     cost          INTEGER NOT NULL DEFAULT 0,
     priced        INTEGER NOT NULL DEFAULT 1,
     input_tokens  INTEGER NOT NULL DEFAULT 0,

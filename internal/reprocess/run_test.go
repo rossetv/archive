@@ -449,6 +449,45 @@ func TestTheListHoldsThirtyDays(t *testing.T) {
 	}
 }
 
+func TestWhatWasSpentWithNoAnswerIsNotTakenOffTheRest(t *testing.T) {
+	w := newWorld(t)
+	id := w.start(fillCountry)[0].ID
+	w.exec(`UPDATE reprocess_documents SET state = 'unanswered' WHERE run_id = ?`, id)
+	w.exec(`UPDATE reprocess_runs SET state = 'ended', ended_at = ?, cost = 200600, input_tokens = 4000000 WHERE id = ?`, noon.Unix(), id)
+	if got := w.show(boss, id); got.Rest != "$0.30" {
+		t.Fatalf("rest %q", got.Rest)
+	}
+	var changed *RunChanged
+	if _, err := w.s.Retry(ctx, boss, id, ""); !errors.As(err, &changed) {
+		t.Fatalf("a figure never shown: %v", err)
+	}
+	if _, err := w.s.Retry(ctx, boss, id, "$0.30"); err != nil {
+		t.Fatal(err)
+	}
+	if r := w.run(id); r.Estimate != 401_200 {
+		t.Errorf("agreed %d", r.Estimate)
+	}
+}
+
+func TestStoppingBeforeAnyAnswerDoesNotLowerTheFigure(t *testing.T) {
+	w := newWorld(t)
+	id := w.start(fillCountry)[0].ID
+	// Two documents had nothing to ask.
+	w.exec(`UPDATE reprocess_documents SET state = 'done' WHERE run_id = ? AND document_id < 3`, id)
+	for range 3 {
+		got := w.stop(id)
+		if got.Rest != "$0.20" {
+			t.Fatalf("rest %q", got.Rest)
+		}
+		if _, err := w.s.CarryOn(ctx, boss, id, got.Rest); err != nil {
+			t.Fatal(err)
+		}
+		if r := w.run(id); r.Estimate != 100_300 || r.Tokens != 2_000_000 {
+			t.Fatalf("agreed %d, %d tokens", r.Estimate, r.Tokens)
+		}
+	}
+}
+
 func TestOnlyWhoManagesSettingsGetsIn(t *testing.T) {
 	w := newWorld(t)
 	id := w.start(fillCountry)[0].ID

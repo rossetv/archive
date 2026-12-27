@@ -285,7 +285,15 @@ function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw,
     list.unshift({ id: made.id, text: made.text });
     lone = made.text;
     startAdvice();
+    // Somebody may be typing in the open instruction, which is drawn anew.
+    const at = document.activeElement;
+    const cursor = box.contains(at) && at.matches('textarea') && [at.selectionStart, at.selectionEnd, at.selectionDirection];
     draw();
+    if (cursor) {
+      const field = box.querySelector('.rules-list textarea');
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(...cursor);
+    }
     advised.load();
     mark();
   };

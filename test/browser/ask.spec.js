@@ -624,3 +624,19 @@ test('a rule put back to what it was cannot be pressed as a change', async ({ pa
   await expect(main(page)).toBeEnabled();
   await expect(card(page).getByRole('alert')).toHaveCount(0);
 });
+
+test('an add that lands while an instruction is being typed in leaves the cursor where it was', async ({ page }) => {
+  await home(page);
+  const free = await hold(page, '/api/rules/add');
+  await box(page).fill('Keep titles short');
+  await press(page, 'Add as written');
+  await page.locator('.rules-list .rule-say').first().click();
+  const open = page.locator('.rules-list textarea');
+  await open.fill('Half typed words');
+  await open.evaluate((el) => el.setSelectionRange(4, 4));
+  free();
+  await expect(toast(page, 'Added for new documents')).toBeVisible();
+  await expect(open).toBeFocused();
+  await page.keyboard.type('!');
+  await expect(open).toHaveValue('Half! typed words');
+});

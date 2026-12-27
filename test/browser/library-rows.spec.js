@@ -78,6 +78,8 @@ test('twelve results or fewer from filters alone stand in one group, without mon
   const some = docs.slice(0, 3);
   await page.route('**/api/documents?*year=2025*', (route) => route.fulfill({ json: { documents: some, total: some.length, next_cursor: '' } }));
   await page.goto('/#/library?year=2025');
+  // The list before this one stays up until the address is acted on, and has headings of its own.
+  await expect(page.getByRole('button', { name: 'Remove 2025' })).toBeVisible();
   await expect(page.locator('#results .group-h')).toHaveText(`Newest first${some.length}`);
 });
 

@@ -120,6 +120,7 @@ func (s *Service) plan(ctx context.Context, p authz.Principal, subjects []Subjec
 	if err := admin(p); err != nil {
 		return pl, err
 	}
+	p = sight(p)
 	if len(subjects) == 0 {
 		return pl, ErrNotFound
 	}

@@ -325,3 +325,20 @@ func TestARunIsNotUndoneBySomebodyWhoDoesNotSeeEveryCollection(t *testing.T) {
 		t.Error("the refused undo changed something")
 	}
 }
+
+func TestWhatARunChangedIsCountedAsNoneAndListedToNobodyWithoutView(t *testing.T) {
+	s := attrStore(t)
+	ctx := context.Background()
+	aRun(t, s, "r", "ended")
+	wrote(t, s, "r", 1, title("by the run"))
+	blind := alex
+	blind.Perms = authz.ManageSettings
+
+	if n, err := s.RunCounts(ctx, blind, "r"); n != 0 || err != nil {
+		t.Errorf("counts %d, %v", n, err)
+	}
+	got, err := s.RunChanges(ctx, blind, "r", 0, 0)
+	if !errors.Is(err, ErrNotFound) || got.Changed != 0 || len(got.Documents) != 0 {
+		t.Errorf("listed %+v, %v", got, err)
+	}
+}

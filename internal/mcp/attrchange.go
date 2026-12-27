@@ -17,6 +17,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/attributes"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/query"
@@ -519,7 +520,7 @@ func (t *tools) fillAttribute(ctx context.Context, in fillAttributeIn) (any, err
 	if err != nil {
 		return nil, err
 	}
-	all := t.p.AllCollections
+	all := t.p.AllCollections && t.p.Has(authz.View)
 	n := est.Documents
 	none := filledOut{Message: "No document is waiting for " + shown(a.Name) + "."}
 	if all && n == 0 {

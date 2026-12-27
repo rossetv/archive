@@ -175,10 +175,14 @@ func changedBy(p authz.Principal, batch string) (string, []any) {
 	return "FROM documents d WHERE " + vis + " AND d.id IN (SELECT document_id FROM history WHERE " + runEntries + ")", append(args, batch)
 }
 
-// RunCounts is how many of the documents p sees the batch changed.
+// RunCounts is how many of the documents p sees the batch changed, 0 without the
+// right to view. Managing a run needs no more than the settings.
 func (s *Store) RunCounts(ctx context.Context, p authz.Principal, batch string) (changed int, err error) {
-	if err := need(p, authz.ManageSettings); err != nil {
-		return 0, err
+	if !p.Has(authz.ManageSettings) {
+		return 0, ErrForbidden
+	}
+	if !p.Has(authz.View) {
+		return 0, nil
 	}
 	from, args := changedBy(p, batch)
 	err = s.db.R.QueryRowContext(ctx, "SELECT count(*) "+from, args...).Scan(&changed) //nolint:gosec // fixed text and the scope
@@ -190,6 +194,10 @@ func (s *Store) RunCounts(ctx context.Context, p authz.Principal, batch string) 
 // is listed as well.
 func (s *Store) RunChanges(ctx context.Context, p authz.Principal, batch string, after int64, limit int) (api.ReprocessChanges, error) {
 	out := api.ReprocessChanges{Documents: []api.ReprocessedDocument{}, Unseen: !p.AllCollections}
+	// Titles are read here, which the count alone does not ask the right to.
+	if err := need(p, authz.ManageSettings); err != nil {
+		return out, err
+	}
 	var err error
 	if out.Changed, err = s.RunCounts(ctx, p, batch); err != nil {
 		return out, err

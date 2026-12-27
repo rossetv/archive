@@ -51,8 +51,18 @@ func stamp(t int64) string {
 	return time.Unix(t, 0).UTC().Format(time.RFC3339)
 }
 
+// sight is p as far as documents go: without the right to view, p is told of
+// none. authz.Visible is scope alone and does not ask.
+func sight(p authz.Principal) authz.Principal {
+	if !p.Has(authz.View) {
+		p.AllCollections, p.Collections, p.UserID = false, nil, 0
+	}
+	return p
+}
+
 // show is a run as p may see it: counts are of p's documents, costs are whole.
 func (s *Service) show(ctx context.Context, p authz.Principal, r Run) (api.Run, error) {
+	p = sight(p)
 	out := api.Run{ID: r.ID, Way: r.Way, Key: r.Key, Name: r.Name, Rules: r.Rules, State: r.State, Why: r.Why,
 		Resting: r.Resting, Rate: r.Rate, Within: within(r.Rate, r.Provider), Unseen: !p.AllCollections, Known: r.Priced,
 		StartedAt: stamp(r.StartedAt), Undone: r.UndoneAt != 0, Together: []int64{}, Can: []string{}}
@@ -173,7 +183,7 @@ func (s *Service) Changes(ctx context.Context, p authz.Principal, id, after int6
 // Undo takes back what the runs of one press changed, once, also on documents p
 // does not see. Of those it says only that there may be some.
 func (s *Service) Undo(ctx context.Context, p authz.Principal, id int64) (api.UndoRunResponse, error) {
-	out := api.UndoRunResponse{Skipped: []api.SkippedDocument{}, Unseen: !p.AllCollections}
+	out := api.UndoRunResponse{Skipped: []api.SkippedDocument{}, Unseen: !sight(p).AllCollections}
 	if err := admin(p); err != nil {
 		return out, err
 	}
@@ -195,7 +205,8 @@ func (s *Service) Undo(ctx context.Context, p authz.Principal, id int64) (api.Un
 	}
 
 	// The caller's count is of the documents they see, taken before the undo.
-	vis, args := authz.Visible(p, "d", authz.Live)
+	reader := sight(p)
+	vis, args := authz.Visible(reader, "d", authz.Live)
 	mine, err := s.ids(ctx, "SELECT id FROM history WHERE "+written+` AND undone_at IS NULL
 		AND document_id IN (SELECT d.id FROM documents d WHERE `+vis+")", append([]any{r.Batch}, args...)...)
 	if err != nil {
@@ -217,7 +228,7 @@ func (s *Service) Undo(ctx context.Context, p authz.Principal, id int64) (api.Un
 		WHERE id IN (SELECT value FROM json_each(?)) AND undone_at IS NOT NULL`, string(list)).Scan(&out.Count); err != nil {
 		return out, err
 	}
-	trashed, trashedArgs := authz.Visible(p, "d", authz.InTrash)
+	trashed, trashedArgs := authz.Visible(reader, "d", authz.InTrash)
 	seen, err := s.ids(ctx, "SELECT d.id FROM documents d WHERE "+vis+" OR "+trashed, append(args, trashedArgs...)...)
 	if err != nil {
 		return out, err

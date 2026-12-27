@@ -215,3 +215,24 @@ func TestAFillDoesNotStartOnceItWouldCostFarMoreThanTheYes(t *testing.T) {
 		t.Errorf("queued %d: %v %q", f.queued(t), isErr, text)
 	}
 }
+
+func TestAFillByAManagerWithoutViewStartsAndCountsNoDocument(t *testing.T) {
+	f := owner(t)
+	f.flat(t)
+	by := f.Deps.Verifier.(tokenVerifier).by
+	blind := f.Alex
+	blind.Perms &^= authz.View
+	by["alex-token"] = blind
+	who := &person{action: "accept"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	out := ok[filledOut](t, cs, "fill_attribute", m{"attribute": "Flat"})
+	if out.Documents != 0 || f.queued(t) != 2 {
+		t.Errorf("queued %d: %+v", f.queued(t), out)
+	}
+	if len(who.asked) != 1 || regexp.MustCompile(`\d+ documents?\b`).MatchString(who.asked[0]+out.Message) {
+		t.Errorf("asked %q, said %q", who.asked, out.Message)
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM security_log WHERE detail ->> 'setting' = 'reprocess' AND detail ->> 'action' = 'started'`); n != 1 {
+		t.Errorf("logged %d times", n)
+	}
+}

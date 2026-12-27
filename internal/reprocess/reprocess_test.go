@@ -19,8 +19,8 @@ import (
 var (
 	ctx   = context.Background()
 	noon  = time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
-	boss  = authz.Principal{UserID: 1, Perms: authz.ManageSettings, AllCollections: true}
-	mine  = authz.Principal{UserID: 2, Perms: authz.ManageSettings, Collections: []int64{1}}
+	boss  = authz.Principal{UserID: 1, Perms: authz.View | authz.ManageSettings, AllCollections: true}
+	mine  = authz.Principal{UserID: 2, Perms: authz.View | authz.ManageSettings, Collections: []int64{1}}
 	other = authz.Principal{UserID: 1, Perms: authz.View | authz.Edit, AllCollections: true}
 )
 

@@ -358,3 +358,74 @@ func TestReprocessRefusesAnAgreementThatNoLongerHolds(t *testing.T) {
 		t.Errorf("started on an old agreement: %s", body)
 	}
 }
+
+// blind takes from Alex the right to view documents, keeping that to manage settings.
+func (e *reprocessEnv) blind(t *testing.T) {
+	t.Helper()
+	e.exec(t, `UPDATE groups SET perms = perms & ~? WHERE name = 'Alex group'`, int(authz.View))
+}
+
+func TestReprocessWorksForAManagerWithoutViewAndTellsThemOfNoDocument(t *testing.T) {
+	e := newReprocessEnv(t)
+	e.blind(t)
+	run := e.press(t, "Money: amounts in words")
+	at := fmt.Sprintf("/api/reprocess/%d", run.ID)
+	e.wrote(t, run.ID, e.AlexDoc)
+	silent := func(what, body string) {
+		t.Helper()
+		var got struct {
+			Runs []api.Run
+			api.Run
+		}
+		if err := json.Unmarshal([]byte(body), &got); err != nil {
+			t.Fatalf("%s: %s: %v", what, body, err)
+		}
+		for _, r := range append(got.Runs, got.Run) {
+			if r.Documents != 0 || r.Done != 0 || r.Changed != 0 || r.Empty != 0 || r.Unanswered != 0 || r.ID != 0 && !r.Unseen {
+				t.Errorf("%s counts documents: %+v", what, r)
+			}
+		}
+	}
+	if run.Documents != 0 || !run.Unseen {
+		t.Errorf("started %+v", run)
+	}
+	if est := e.estimate(t, `{"subjects":[{"rules":["Money: amounts in words"]}]}`); est.Documents != 0 || !est.Unseen {
+		t.Errorf("estimate %+v", est)
+	}
+	silent("the list", e.ok(t, 200, "GET", "/api/reprocess", ""))
+	stopped := decodeInto[api.Run](t, e.call(e.Alex, "POST", at+"/stop", nil))
+	if stopped.State != "stopped" {
+		t.Fatalf("stopped %+v", stopped)
+	}
+	silent("the list of a stopped run", e.ok(t, 200, "GET", "/api/reprocess", ""))
+	silent("carry on", e.ok(t, 200, "POST", at+"/carry-on", `{"rest":"`+stopped.Rest+`"}`))
+	silent("stop", e.ok(t, 200, "POST", at+"/stop", ""))
+	if got := e.logged(t); len(got) != 4 || !strings.HasPrefix(got[0], "started ") {
+		t.Errorf("logged %q", got)
+	}
+}
+
+func TestReprocessChangesAndUndoTellAManagerWithoutViewOfNoDocument(t *testing.T) {
+	e := newReprocessEnv(t)
+	run := e.press(t, "Money: amounts in words")
+	at := fmt.Sprintf("/api/reprocess/%d", run.ID)
+	e.wrote(t, run.ID, e.AlexDoc, e.SamDoc)
+	e.ok(t, 200, "POST", at+"/stop", "")
+	e.blind(t)
+	for _, c := range [][2]string{{"GET", at + "/changes"}, {"POST", at + "/undo"}} {
+		rec := e.call(e.Alex, c[0], c[1], nil)
+		if rec.Code != http.StatusNotFound || rec.Body.String() != "{\"error\":\"not found\"}\n" {
+			t.Errorf("%s: %d %s", c[1], rec.Code, rec.Body)
+		}
+	}
+}
+
+func TestActivityOfRunsCountsNothingForAReaderWithoutView(t *testing.T) {
+	e := newReprocessEnv(t)
+	run := e.press(t, "Money: amounts in words")
+	e.wrote(t, run.ID, e.AlexDoc)
+	rows, err := e.D.runChanges(context.Background(), authz.Principal{UserID: e.Alex, Perms: authz.ManageSettings, AllCollections: true})
+	if err != nil || len(rows) != 0 {
+		t.Errorf("rows %+v, %v", rows, err)
+	}
+}

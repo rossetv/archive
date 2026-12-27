@@ -31,6 +31,7 @@ import (
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/devtools/seed"
+	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/rulecheck"
 	"github.com/rossetv/archive/internal/settings"
@@ -44,34 +45,53 @@ var names = []string{"alex", "sam", "robin"}
 // The values -rules takes.
 var ruleSets = []string{"change", "merge", "ask", "same", "three", "cantwork"}
 
-// credentials are made up on the first start and kept, so a restart with the
-// same data folder still signs in.
+// credentials are made up on the first start and kept, so that a restart with
+// the same data folder, or one on a copy of it, gives a test the same.
 type credentials struct {
 	Password, Mail, AIKey string
 	TOTP                  map[string]string
+	// Made is when the last start had made all that follows; zero until one has.
+	Made     int64
+	Sessions map[string]string // by first name
+	Links    map[string]string // by kind and state, without the public address
+	Arrived  [][]byte          // the messages it put in the mailbox
+	AI       string            // the -ai mode that has left its document behind
+	Health   []health.Status
 }
 
-func loadCredentials(dir string) credentials {
-	path := filepath.Join(dir, "standin-credentials.json")
-	var c credentials
-	if b, err := os.ReadFile(path); err == nil {
-		must(json.Unmarshal(b, &c))
+func loadCredentials(dir string) *credentials {
+	c := &credentials{Sessions: map[string]string{}, Links: map[string]string{}}
+	if b, err := os.ReadFile(credentialsPath(dir)); err == nil {
+		must(json.Unmarshal(b, c))
 		return c
 	}
 	// The fake AI refuses a key containing "bad", which random letters can spell.
-	c = credentials{Password: "pw-" + rand.Text(), Mail: rand.Text(), AIKey: "test-" + strings.ReplaceAll(rand.Text(), "B", "7"), TOTP: map[string]string{}}
+	c.Password, c.Mail, c.TOTP = "pw-"+rand.Text(), rand.Text(), map[string]string{}
+	c.AIKey = "test-" + strings.ReplaceAll(rand.Text(), "B", "7")
 	for _, who := range names {
 		c.TOTP[who] = rand.Text()
 	}
+	c.save(dir)
+	return c
+}
+
+func credentialsPath(dir string) string { return filepath.Join(dir, "standin-credentials.json") }
+
+func (c *credentials) save(dir string) {
 	b, err := json.Marshal(c)
 	must(err)
-	must(os.WriteFile(path, b, 0o600))
-	return c
+	writeWhole(credentialsPath(dir), b)
+}
+
+// writeWhole renames the file into place, so that it is whole as soon as it exists.
+func writeWhole(path string, b []byte) {
+	must(os.WriteFile(path+".tmp", b, 0o600))
+	must(os.Rename(path+".tmp", path))
 }
 
 type library struct {
 	a      *app.App
-	creds  credentials
+	creds  *credentials
 	public string
 	render renderer
 	cols   []int64
@@ -175,12 +195,70 @@ func (l *library) call(ctx context.Context, user int64, method, path string, bod
 	return rec.Code, rec.Body.Bytes()
 }
 
+// resume takes up what an earlier start left, before a.Run polls the mailbox.
+func (l *library) resume(ctx context.Context, ms *mailServer) {
+	// The other saved addresses are safe without this: AI goes to the fake, Access
+	// only through the proxy.
+	m, err := l.a.Settings.SavedMail(ctx)
+	must(err)
+	switch {
+	// A copy of a real install's folder must not have its mailbox read.
+	case !onThisMachine(m.Host):
+		log.Printf("outgoing REFUSED the saved mail server %q: taken out of the settings", m.Host)
+		m.Host = ""
+		must(l.a.Settings.Put(ctx, settings.KeyMail, m))
+	// The port may be another stand-in's by now, whose mail this one would read.
+	case m.Host != "":
+		_, err := l.a.DB.W.ExecContext(ctx, `UPDATE mail_seen SET mailbox = replace(mailbox, ?, ?)`,
+			fmt.Sprintf("%s\n%d\n", m.Host, m.Port), fmt.Sprintf("%s\n%d\n", m.Host, ms.port))
+		must(err)
+		m.Port = ms.port
+		must(l.a.Settings.Put(ctx, settings.KeyMail, m))
+	}
+	if l.creds.Made == 0 {
+		return
+	}
+	// Where the first start's own check moved them to; in the inbox they would be new mail.
+	if len(l.creds.Arrived) > 0 {
+		_ = ms.user.Create(processedFolder, nil)
+	}
+	for _, msg := range l.creds.Arrived {
+		ms.append(processedFolder, msg)
+	}
+	for _, h := range l.creds.Health {
+		if h.OK {
+			l.a.Health.Set(h.Part, true, "")
+		} else {
+			l.a.Health.SetFailed(h.Part, h.Fault, h.Message, h.Detail)
+		}
+	}
+	// As young as they were then: a session is fresh for minutes only.
+	age := time.Now().Unix() - l.creds.Made
+	_, err = l.a.DB.W.ExecContext(ctx, `UPDATE sessions SET created_at = created_at + ?1, last_seen = last_seen + ?1,
+		expires_at = expires_at + ?1, fresh_until = fresh_until + ?1`, age)
+	must(err)
+	_, err = l.a.DB.W.ExecContext(ctx, `UPDATE links SET expires_at = expires_at + ?`, age)
+	must(err)
+}
+
+// session is the one kept for the person, or a new one if that has ended.
+func (l *library) session(ctx context.Context, who string, id int64) string {
+	tok := l.creds.Sessions[who]
+	if s, err := l.a.Auth.LookupSession(ctx, tok); err == nil && s.UserID == id {
+		return tok
+	}
+	tok, err := l.a.Auth.CreateSession(ctx, id, auth.KindNormal, "127.0.0.1", "standin", true)
+	must(err)
+	l.creds.Sessions[who] = tok
+	return tok
+}
+
 // pointMail sets the mail settings to the fake mailbox and, on the first start,
 // puts some mail from strangers in it.
 func (l *library) pointMail(ctx context.Context, ms *mailServer, ctl *control, alex int64, fresh bool) {
 	must(l.a.Settings.Put(ctx, settings.KeyMail, settings.Mail{Host: "127.0.0.1", Port: ms.port, Security: "none"}))
 	code, b := l.call(ctx, alex, "PUT", "/api/settings/mail", map[string]any{"server": "127.0.0.1", "port": ms.port, "login": mailLogin, "password": l.creds.Mail,
-		"accept_for": mailTo, "read_folder": "INBOX", "processed_folder": "Processed", "require_authenticated_sender": true,
+		"accept_for": mailTo, "read_folder": inbox, "processed_folder": processedFolder, "require_authenticated_sender": true,
 		"trusted_authserv_id": "mx.example.com", "senders": []map[string]any{{"address": "alex@example.net", "user_id": alex}}})
 	log.Printf("mail settings: %d %.200s", code, b)
 	if !fresh {
@@ -189,7 +267,8 @@ func (l *library) pointMail(ctx context.Context, ms *mailServer, ctl *control, a
 	for i, s := range []string{"Cheap pills", "Your invoice is attached and overdue please respond immediately to avoid further action", "Re: holiday photos"} {
 		msg, _, err := ctl.message(ctx, mailRequest{From: fmt.Sprintf("Stranger %d <stranger%d@example.net>", i, i), Subject: s})
 		must(err)
-		ms.append(msg)
+		ms.append(inbox, msg)
+		l.creds.Arrived = append(l.creds.Arrived, msg)
 	}
 	if err := l.a.Mail.Poll(ctx); err != nil {
 		log.Print("first mail poll: ", err)

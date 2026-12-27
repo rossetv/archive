@@ -142,6 +142,61 @@ func TestABatchNotListedYetIsNeitherSentAgainNorAnOutage(t *testing.T) {
 	}
 }
 
+// The wait for a batch nobody lists counts from when the send was given up,
+// not from when it began: the send itself may have taken longer than the wait.
+func TestALongSendWhoseReplyWasLostIsNotPaidTwice(t *testing.T) {
+	for name, restarted := range map[string]bool{"the program goes on": false, "the program died sending": true} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, 3)
+			w.p.lose, w.p.unlisted = true, true
+			w.p.on = func(route string) bool {
+				if route == "create" && !restarted {
+					w.pass(w.r.FindFor + time.Minute)
+				}
+				return false
+			}
+			id := w.begin()
+			w.step(context.Background())
+			if restarted {
+				w.pass(w.r.FindFor + time.Minute)
+				w.restart()
+			}
+			for range 3 {
+				w.step(context.Background())
+			}
+			if w.p.made() != 1 || w.docs(id, "sent") != 3 {
+				t.Fatalf("%d batches, %s", w.p.made(), w.state())
+			}
+			w.p.set(func() { w.p.unlisted = false })
+			w.finish(id)
+			w.onceEach(3)
+			w.clean()
+		})
+	}
+}
+
+// The client deletes the input file of a batch it takes to be long unmade.
+func TestTheClientCountsALongSendFromWhenItWasGivenUp(t *testing.T) {
+	w := newWorld(t, 2)
+	// The client reads the real clock.
+	w.clock = time.Now().Add(-11 * time.Minute)
+	w.r.FindFor = 0
+	w.p.lose, w.p.unlisted = true, true
+	w.p.on = func(route string) bool {
+		if route == "create" {
+			w.pass(11 * time.Minute)
+		}
+		return false
+	}
+	id := w.begin()
+	for range 3 {
+		w.step(context.Background())
+	}
+	if w.p.made() != 1 || w.docs(id, "sent") != 2 {
+		t.Errorf("%d batches, %s", w.p.made(), w.state())
+	}
+}
+
 func TestABatchNobodyHeardOfIsSentOnceMoreAfterAWhile(t *testing.T) {
 	w := newWorld(t, 2)
 	ctx, die := context.WithCancel(context.Background())

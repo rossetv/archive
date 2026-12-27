@@ -344,7 +344,17 @@ func (r *Runner) delete(ctx context.Context, p *pass, c *ai.Client, b batch) err
 // find looks for a batch whose reply was lost, or that was written down just as
 // the program stopped.
 func (r *Runner) find(ctx context.Context, p *pass, c *ai.Client, run reprocess.Run, b batch) error {
-	m, found, err := c.FindBatch(ctx, b.token, time.Unix(b.sentAt, 0), b.documents)
+	// The send may have gone on long after sentAt, so the waits count from the
+	// first look for it: by then it is over, in this process or one that died.
+	since, ok := r.unheard[b.token]
+	if !ok {
+		since = r.now()
+		r.unheard[b.token] = since
+	}
+	// The client also looks around this time for the batch, so it moves no
+	// further than an hour from the send.
+	after := time.Unix(min(since.Unix(), b.sentAt+int64(time.Hour/time.Second)), 0)
+	m, found, err := c.FindBatch(ctx, b.token, after, b.documents)
 	var e *ai.Error
 	switch {
 	// Too soon to say there is none, or the provider is out of reach: either way
@@ -362,7 +372,7 @@ func (r *Runner) find(ctx context.Context, p *pass, c *ai.Client, run reprocess.
 		return r.exec(ctx, `UPDATE reprocess_batches SET state = 'sent', remote = ?, files = ?, look_at = 0 WHERE id = ?`,
 			m.Sent.ID, string(files), b.id)
 	// One that may be another's is left alone until its ids tell.
-	case found || r.now().Sub(time.Unix(b.sentAt, 0)) < r.FindFor:
+	case found || r.now().Sub(since) < r.FindFor:
 		return r.later(ctx, p, b, r.age(b))
 	}
 	p.moved = true

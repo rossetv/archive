@@ -50,7 +50,9 @@ type Runner struct {
 	woken atomic.Bool
 
 	rests map[int64]rest
-	caps  map[string]*limit // by provider and model
+	// unheard is when each batch with no reply was first looked for, by token.
+	unheard map[string]time.Time
+	caps    map[string]*limit // by provider and model
 }
 
 // rest keeps a run from sending until it is over.
@@ -76,7 +78,7 @@ func New(s *reprocess.Service) *Runner {
 		FindFor: 10 * time.Minute, DeleteFor: 24 * time.Hour, Retry: time.Minute, RateWait: time.Minute,
 		DownFirst: time.Minute, DownMax: 15 * time.Minute, KeyWait: 5 * time.Minute,
 		Busy: 2 * time.Second, CallWait: 5 * time.Minute,
-		wake: make(chan struct{}, 1), rests: map[int64]rest{}, caps: map[string]*limit{},
+		wake: make(chan struct{}, 1), rests: map[int64]rest{}, unheard: map[string]time.Time{}, caps: map[string]*limit{},
 	}
 }
 

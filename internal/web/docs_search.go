@@ -59,6 +59,11 @@ func (d *Docs) searchRead(w http.ResponseWriter, r *http.Request) {
 	}
 	typed := hand.Q
 	hand.Q, hand.Which = "", authz.Live
+	order := query.Sort(r.URL.Query().Get("sort"))
+	if _, err := query.ParseSort(string(order), true); err != nil {
+		Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	_, meaning, err := d.meaningModel(ctx)
 	if err != nil {
 		docsFail(w, err)
@@ -77,7 +82,11 @@ func (d *Docs) searchRead(w http.ResponseWriter, r *http.Request) {
 	out := api.SearchReadResponse{Reading: got, Documents: []api.DocumentRow{}, Meaning: meaning}
 	if len(got.Choices) > 0 && got.Choices[0].Kind != understand.Meaning {
 		first := got.Choices[0]
-		list, err := d.Store.List(ctx, p, searchFilter(hand, first.Words, first.Filters), "", "", searchPeek)
+		// Best match needs words: a reading of filters alone is in the usual order.
+		if order == query.SortBest && first.Words == "" {
+			order = ""
+		}
+		list, err := d.Store.List(ctx, p, searchFilter(hand, first.Words, first.Filters), order, "", searchPeek)
 		if err != nil {
 			docsFail(w, err)
 			return

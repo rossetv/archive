@@ -315,3 +315,18 @@ test('the note promises a passage only where a row quotes one', async ({ page })
   await expect(close(page).first()).toBeVisible();
   await expect(page.locator('.search-note')).toHaveText('No page has all of these words. These come close in meaning.');
 });
+
+test('a document pressed in the panel is the one selected, in the order the person has', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone’s panel offers no documents');
+  await open(page);
+  await page.getByRole('button', { name: 'Sort: Newest' }).click();
+  await page.getByRole('menuitemradio', { name: 'Oldest first' }).click();
+  await expect(page.getByRole('button', { name: 'Sort: Oldest' })).toBeVisible();
+  const box = await searchBox(page);
+  const reply = page.waitForResponse((r) => r.url().includes('/api/search/read?'));
+  await box.fill('pay');
+  const [first] = (await (await reply).json()).documents;
+  await panel(page).locator('.m-item.doc').first().click();
+  await expect(panel(page)).toBeHidden();
+  await expect(page.locator('#results .entry.current')).toHaveAttribute('data-id', String(first.id));
+});

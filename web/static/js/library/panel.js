@@ -87,6 +87,8 @@ export function read() {
   }
   if (session.noDate) params.set('date', 'none');
   params.set('q', q);
+  // The documents it offers are then the first of the list's.
+  if (S.sort) params.set('sort', S.sort);
   const aborter = (T.aborter = new AbortController());
   const lib = T.lib;
   T.reading = ask(params, aborter.signal).then((data) => {

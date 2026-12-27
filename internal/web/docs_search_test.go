@@ -329,3 +329,22 @@ func TestSearchReadingsAreNotChangedByAWordOnAPaperNotToBeSeen(t *testing.T) {
 		t.Errorf("Alex's word: %+v", got.Choices)
 	}
 }
+
+func TestSearchReadShowsItsDocumentsInTheOrderAskedFor(t *testing.T) {
+	e, _ := searchEnv(t)
+	e.exec(t, `UPDATE documents SET collection_id = ? WHERE id = ?`, e.AlexCol, e.SamDoc)
+	e.shelve(t, searchPaper{e.SamDoc, "2025-04-01", "The tariff for the water at your home."})
+	e.shelve(t, searchPaper{e.AlexDoc, "2025-03-01", "The tariff for the houseboat mooring."})
+	for sorted, want := range map[string][]int64{"&sort=oldest": {e.AlexDoc, e.SamDoc}, "&sort=newest": {e.SamDoc, e.AlexDoc}} {
+		if got := rowIDs(e.read(t, e.Alex, "tariff", sorted).Documents); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", sorted, got, want)
+		}
+	}
+	// A search read as filters alone has no words to rank by.
+	if got := e.read(t, e.Alex, "Globex Water", "&sort=best"); len(got.Documents) != 1 {
+		t.Errorf("filters alone under best match: %v", rowIDs(got.Documents))
+	}
+	if rec := e.call(e.Alex, "GET", "/api/search/read?q=tariff&sort=dearest", nil); rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown sort: %d", rec.Code)
+	}
+}

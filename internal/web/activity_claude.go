@@ -246,14 +246,18 @@ func (d *Docs) runChanges(ctx context.Context, p authz.Principal) ([]claudeEntry
 }
 
 // instructionName is what an instruction is called: the words before its colon,
-// or else its first 40 characters.
+// or else its first 40 characters, with a mark where more followed.
 func instructionName(rule string) string {
 	name, _, found := strings.Cut(rule, ":")
 	if !found || strings.TrimSpace(name) == "" {
 		name = rule
 	}
-	name, _ = cleantext.Cut(cleantext.Blanks(name), 40)
-	return "“" + cleantext.PlainQuotes(strings.TrimSpace(name)) + "”"
+	name, cut := cleantext.Cut(cleantext.Blanks(name), 40)
+	name = strings.TrimSpace(name)
+	if cut {
+		name += "…"
+	}
+	return "“" + cleantext.PlainQuotes(name) + "”"
 }
 
 // runWords says what the runs of one press did.

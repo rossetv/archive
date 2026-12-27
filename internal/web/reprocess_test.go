@@ -256,7 +256,7 @@ func TestReprocessActivityNamesWhatOnePressDidAndHidesAPressThatChangedNothing(t
 		{Key: "a1", Way: "fill", Name: "Country of issue"},
 		{Way: "redo", Rules: []string{"Always write dates and places the long way, whatever the letter"}},
 	})
-	if want := "Filled in Country of issue and filed again by the instruction “Always write dates and places the long w”"; got != want {
+	if want := "Filled in Country of issue and filed again by the instruction “Always write dates and places the long w…”"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
 	e.wrote(t, run.ID, e.AlexDoc)

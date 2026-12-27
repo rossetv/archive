@@ -37,6 +37,10 @@ const (
 	stateEnded   = "ended"
 )
 
+// The most output assumed of a call of a fill or a redo until its own is known:
+// it says far less than a filing, and this leaves room for a model to think.
+const assumedOutput = 400
+
 // agreement is what an estimate was, as the person saw it. It goes out with the
 // estimate and comes back with the start.
 type agreement struct {
@@ -266,7 +270,7 @@ func (s *Service) rate(ctx context.Context, provider ai.Provider, model string, 
 }
 
 // used is what earlier calls of the model tell: the bytes a token held, and the
-// output tokens of a call of the way, or else of a filing.
+// output tokens of a call of the way, or else what to assume.
 func (s *Service) used(ctx context.Context, provider ai.Provider, model, way string, price ai.Prices) (perToken, perCall float64, err error) {
 	var calls, bytes, input int64
 	if err := s.DB.R.QueryRowContext(ctx, `SELECT COALESCE(sum(calls), 0), COALESCE(sum(bytes), 0), COALESCE(sum(input_tokens), 0)
@@ -277,16 +281,21 @@ func (s *Service) used(ctx context.Context, provider ai.Provider, model, way str
 	if calls >= knownCalls && bytes > 0 && input > 0 {
 		perToken = float64(bytes) / float64(input)
 	}
+	perCall = float64(min(assumedOutput, price.Thinks))
 	var output int64
-	err = s.DB.R.QueryRowContext(ctx, `SELECT calls, output_tokens FROM ai_use WHERE provider = ? AND model = ? AND way IN (?, 'filing') AND calls >= ?
-		ORDER BY way = 'filing' LIMIT 1`, provider, model, way, knownCalls).Scan(&calls, &output)
-	if errors.Is(err, sql.ErrNoRows) {
-		return perToken, float64(price.Thinks), nil
-	}
-	if err != nil {
+	var own bool
+	err = s.DB.R.QueryRowContext(ctx, `SELECT way = ?, calls, output_tokens FROM ai_use WHERE provider = ? AND model = ? AND way IN (?, 'filing')
+		AND calls >= ? ORDER BY way = 'filing' LIMIT 1`, way, provider, model, way, knownCalls).Scan(&own, &calls, &output)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return perToken, perCall, nil
+	case err != nil:
 		return 0, 0, err
 	}
-	return perToken, float64(output) / float64(calls), nil
+	if of := float64(output) / float64(calls); own || of < perCall {
+		perCall = of
+	}
+	return perToken, perCall, nil
 }
 
 func within(rate string, provider ai.Provider) string {

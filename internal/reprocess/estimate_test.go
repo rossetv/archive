@@ -70,7 +70,7 @@ func TestEstimateSaysWhatItWouldTake(t *testing.T) {
 				w.exec(`INSERT INTO ai_use VALUES ('openai', 'gpt-6-luna', 'filing', 5, 5000, 2500, 5000000)`)
 			},
 			subjects: []Subject{fillCountry},
-			want:     with(func(w *want) { w.tokens, w.cost = 6_600_000, "$1.40" }),
+			want:     with(func(w *want) { w.tokens, w.cost = 6_600_000, "$0.40" }),
 		},
 		"with too few calls to go by": {
 			setup: func(w *world) {
@@ -94,6 +94,30 @@ func TestEstimateSaysWhatItWouldTake(t *testing.T) {
 			got := want{e.Rate, e.Cost, e.Within, e.Known, e.NoKey, e.Tokens, e.Documents}
 			if got != c.want || e.Nothing || e.Unseen {
 				t.Errorf("got %+v (nothing %v, unseen %v), want %+v", got, e.Nothing, e.Unseen, c.want)
+			}
+		})
+	}
+}
+
+func TestOutputIsAssumedSmallUntilAFillOrRedoIsKnown(t *testing.T) {
+	// Four documents of a million input tokens make 200,000, and each output
+	// token a call adds one more.
+	for name, c := range map[string]struct {
+		known  string
+		agreed int64
+	}{
+		"nothing known":               {agreed: 200_400},
+		"only filings, which put out": {known: `('openai', 'gpt-6-luna', 'filing', 5, 0, 0, 500)`, agreed: 200_100},
+		"only filings, which think":   {known: `('openai', 'gpt-6-luna', 'filing', 5, 0, 0, 5000000)`, agreed: 200_400},
+		"its own use":                 {known: `('openai', 'gpt-6-luna', 'fill', 5, 0, 0, 5000)`, agreed: 201_000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			if c.known != "" {
+				w.exec(`INSERT INTO ai_use VALUES ` + c.known)
+			}
+			if got := w.run(w.start(fillCountry)[0].ID).Estimate; got != c.agreed {
+				t.Errorf("agreed %d, want %d", got, c.agreed)
 			}
 		})
 	}

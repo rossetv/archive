@@ -293,3 +293,40 @@ test.describe('somebody who does not see every collection', () => {
     expect(sent).toEqual([]);
   });
 });
+
+test.describe('a new attribute by form', () => {
+  test.use({ ownStandin: true });
+
+  test('cancelled while it is being added starts nothing on the filed documents', async ({ page }) => {
+    await open(page);
+    const sent = starts(page);
+    await typed(page, 'Voyage', 'The voyage.');
+    await filedRadio(make(page)).check();
+    const button = make(page).getByRole('button', { name: /^Add and start/ });
+    await expect(button).toBeVisible();
+    let free;
+    const held = new Promise((resolve) => { free = resolve; });
+    await page.route('**/api/attributes', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await held;
+      return route.fallback();
+    });
+    const made = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/attributes');
+    await button.click();
+    await made;
+    await page.keyboard.press('Escape');
+    await expect(make(page)).toHaveCount(0);
+    free();
+    await expect(row(page, 'Voyage')).toBeVisible();
+    expect(sent).toEqual([]);
+  });
+
+  test('with no AI key the filed documents cannot be chosen', async ({ page }) => {
+    await open(page);
+    await api(page, 'put', '/api/settings/ai', { openai_key: null });
+    await typed(page, 'Voyage', 'The voyage.');
+    await expect(make(page)).toContainText('Needs a working AI key.');
+    await expect(filedRadio(make(page))).toBeDisabled();
+    await expect(filedRadio(make(page))).not.toBeChecked();
+  });
+});

@@ -208,7 +208,7 @@ export async function attributes(el, ctx) {
         await ctx.refreshMe().catch(() => {});
         const dismissed = closed;
         if (!dismissed) close();
-        const runs = agreed ? await start(ctx, [{ key: made.key, way: 'fill' }], agreed) : null;
+        const runs = agreed && !dismissed ? await start(ctx, [{ key: made.key, way: 'fill' }], agreed) : null;
         if (dismissed) {
           await refresh();
           return false;

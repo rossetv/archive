@@ -49,6 +49,8 @@
 .changes s { color: var(--colour-text-tertiary); }
 .changes + .btn { margin-top: var(--space-8); }
 .panel-foot > span.undo-all { align-self: center; font-size: var(--font-size-footnote); }
+/* The list runs under this foot, which wraps on a phone: it fades only above the buttons. */
+.panel-foot:has(.undo-all) { background: linear-gradient(transparent, var(--glass-tint-solid) var(--space-16)); }
 @media (width >= 700px) { .panel-foot > .undo-all { margin-right: auto; } }
 @media (width < 700px) { .panel-foot > .run-done { flex-basis: 100%; } }
 /* Beside a second sentence the button would squeeze the words into a column. */

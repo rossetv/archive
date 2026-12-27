@@ -46,7 +46,7 @@ type DocsRerunner interface {
 // *mail.Service is the real one.
 type DocsHeldMail interface {
 	ListHeld(ctx context.Context) ([]mail.Held, error)
-	AcceptHeld(ctx context.Context, id, userID int64) (int, error)
+	AcceptHeld(ctx context.Context, id, userID int64) (n int, kept bool, err error)
 	AllowHeld(ctx context.Context, id, userID int64) (mail.Allowed, error)
 	DropHeld(ctx context.Context, id, by int64) error
 	UndropHeld(ctx context.Context, id int64) error

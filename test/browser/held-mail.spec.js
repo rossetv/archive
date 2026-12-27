@@ -53,8 +53,10 @@ test('allowing the sender is offered only when it may be trusted', async ({ page
     { subject: long, reason: '' },
     { subject: 'Empty', reason: 'no_document', can_allow: true },
     { subject: 'Halfway', reason: 'failed', can_allow: true, filed: 1 },
+    { subject: 'Crowded', reason: 'in_part', can_allow: true, filed: 50 },
   ]);
   await page.goto('/#/activity');
+  await expect(row(page, 'Crowded')).toContainText('Not all of it was filed');
   await expect(row(page, 'Forged')).toContainText('May be forged');
   await expect(row(page, 'Empty')).toContainText('Nothing in it can be filed');
   await expect(row(page, 'Halfway')).toContainText('Partly filed: 1 document is in the archive.');
@@ -222,7 +224,7 @@ test('allowing a sender and filing once say only what happens', async ({ page })
   await holds(page, () => [{ subject: 'Hello', reason: 'unknown', can_allow: true }]);
   await page.route('**/api/held/9000/allow', (route) => route.fulfill({ json: { mails_filed: 2, documents_filed: 3, held_unverified: 1, held_kept: 1 } }));
   let documents = 0;
-  await page.route('**/api/held/9000/accept', (route) => route.fulfill({ json: { documents_filed: documents++ } }));
+  await page.route('**/api/held/9000/accept', (route) => route.fulfill({ json: { documents_filed: documents, kept: documents++ !== 1 } }));
   await page.goto('/#/activity');
   const dialog = page.getByRole('dialog');
   const toast = page.locator('.toast');
@@ -237,6 +239,9 @@ test('allowing a sender and filing once say only what happens', async ({ page })
   await button(row(page, 'Hello'), 'File…').click();
   await button(dialog, 'File once').click();
   await expect(toast).toContainText('1 document sent for filing');
+  await button(row(page, 'Hello'), 'File…').click();
+  await button(dialog, 'File once').click();
+  await expect(toast).toContainText('2 documents sent for filing. Not all of the message was filed, so it stays held');
 
   await button(row(page, 'Hello'), 'File…').click();
   await expect(choice(dialog, 'Only this email')).toBeFocused();
@@ -246,6 +251,7 @@ test('allowing a sender and filing once say only what happens', async ({ page })
   await choice(dialog, 'Only this email').click();
   await expect(button(dialog, 'File once')).toBeVisible();
   await choice(dialog, 'This sender from now on').click();
+  await expect(choice(dialog, 'This sender from now on')).toContainText('Also files their other held mail and what they send later. Mail that fails the sender check, or cannot be filed whole, stays held.');
   await button(dialog, 'Allow and file').click();
   await expect(toast).toContainText('sam@example.net allowed. 3 documents sent for filing from 2 messages. 1 message stays held, not verified. 1 message stays held; its row says why.');
 });

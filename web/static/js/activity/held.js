@@ -12,6 +12,7 @@ const WHY = {
   auth: ['May be forged: the sender couldn’t be checked', 'It could not be checked that this sender really sent it, so it may be forged.'],
   no_upload: ['Its person may not upload', 'The person this sender’s mail is filed for may not upload documents.'],
   failed: ['Filing it failed', 'Filing it failed.'],
+  in_part: ['Not all of it was filed', 'Not all of it was read or filed. File it once more for the next files it holds. If nothing more comes, ask for what is missing in another message.'],
   no_document: ['Nothing in it can be filed', 'It has nothing Archive can file.'],
 };
 
@@ -179,7 +180,7 @@ function ways(picked) {
   } }, h('span', { class: 'radio' }), h('span', null, h('span', { class: 't' }, title), h('span', { class: 's' }, words)));
   const group = h('div', { class: 'held-ways', role: 'radiogroup', 'aria-label': 'What to file' },
     way(false, 'Only this email', 'The sender is not added to Who may send in.'),
-    way(true, 'This sender from now on', 'Also files their other held mail and what they send later. Mail that fails the sender check, or has nothing to file, stays held.'));
+    way(true, 'This sender from now on', 'Also files their other held mail and what they send later. Mail that fails the sender check, or cannot be filed whole, stays held.'));
   const paint = radios(group);
   return group;
 }
@@ -204,7 +205,7 @@ async function holdSheet(m) {
     run(m, async () => {
       const r = await ctx.api.post(`/api/held/${m.id}/${allow ? 'allow' : 'accept'}`, body);
       const filed = r?.documents_filed;
-      ctx.toast(allow ? allowed(m, r) : filed ? sent(filed) : 'The message gave no document to file, so it stays held', { kind: 'ok' });
+      ctx.toast(allow ? allowed(m, r) : filed ? `${sent(filed)}${r.kept ? '. Not all of the message was filed, so it stays held' : ''}` : 'The message gave no document to file, so it stays held', { kind: 'ok' });
     });
   } }, 'File once');
   const choices = mayAllow(m) && ways((always) => {

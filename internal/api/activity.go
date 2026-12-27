@@ -157,10 +157,11 @@ type AcceptHeldRequest struct {
 	UserID int64 `json:"user_id"`
 }
 
-// AcceptHeldResponse says how many documents the message gave; one that gave
-// none stays held.
+// AcceptHeldResponse says how many documents the message gave, and whether it
+// stays held, as one does that gave none or was not filed whole.
 type AcceptHeldResponse struct {
-	DocumentsFiled int `json:"documents_filed"`
+	DocumentsFiled int  `json:"documents_filed"`
+	Kept           bool `json:"kept,omitempty"`
 }
 
 // AllowHeldRequest is the body of POST /api/held/{id}/allow (perm
@@ -172,7 +173,8 @@ type AllowHeldRequest struct {
 
 // AllowHeldResponse says how much held mail from the sender was filed, the
 // chosen message included, and how much stays held: unverified because the
-// sender check did not vouch for it, kept because nothing could be filed.
+// sender check did not vouch for it, kept because nothing
+// could be filed, or not all of it.
 type AllowHeldResponse struct {
 	MailsFiled     int `json:"mails_filed,omitempty"`
 	DocumentsFiled int `json:"documents_filed,omitempty"`

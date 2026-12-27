@@ -96,15 +96,15 @@ func (f *fakeHeld) ListHeld(context.Context) ([]mail.Held, error) {
 // noSuchUser is the id the fake held mail refuses, as the real service does for an unknown user.
 const noSuchUser = 9999
 
-func (f *fakeHeld) AcceptHeld(_ context.Context, id, userID int64) (int, error) {
+func (f *fakeHeld) AcceptHeld(_ context.Context, id, userID int64) (int, bool, error) {
 	if userID == noSuchUser {
-		return 0, mail.ErrNoUser
+		return 0, false, mail.ErrNoUser
 	}
 	f.accepted = append(f.accepted, id)
 	if f.givesNothing {
-		return 0, nil
+		return 0, true, nil
 	}
-	return 1, nil
+	return 1, false, nil
 }
 
 func (f *fakeHeld) DropHeld(_ context.Context, id, _ int64) error {

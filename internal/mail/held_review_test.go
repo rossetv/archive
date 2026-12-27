@@ -68,7 +68,7 @@ func TestDroppedMailCanBeBroughtBackUntilItIsDeleted(t *testing.T) {
 	if _, err := e.svc.HeldFiles(ctx, id); !errors.Is(err, ErrNotFound) {
 		t.Errorf("files of a dropped message: %v", err)
 	}
-	if _, err := e.svc.AcceptHeld(ctx, id, 1); !errors.Is(err, ErrNotFound) {
+	if _, _, err := e.svc.AcceptHeld(ctx, id, 1); !errors.Is(err, ErrNotFound) {
 		t.Errorf("filing a dropped message: %v", err)
 	}
 	traced := func() bool {

@@ -303,6 +303,8 @@ test('the two runs of one press are two rows, with one list of changes and one u
   await job(page, `${a.name} is filled in on`).getByRole('button', { name: 'See what changed' }).click();
   const dialog = page.getByRole('dialog', { name: /changed$/ });
   await expect(dialog).toContainText(`${a.name} · ${b.name}`);
+  // While the sheet still rises, a press and its release can meet two places, which is no click.
+  await dialog.evaluate((el) => Promise.all([el, el.parentElement].flatMap((n) => n.getAnimations()).map((x) => x.finished.catch(() => {}))));
   await dialog.getByRole('button', { name: 'Undo all' }).click();
   await expect(job(page, 'Undone:')).toHaveCount(2);
   expect((await byName(page, a.name)).documents + (await byName(page, b.name)).documents).toBe(0);

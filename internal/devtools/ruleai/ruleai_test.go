@@ -138,6 +138,11 @@ func TestOneRuleCanCollideWithTwo(t *testing.T) {
 			t.Errorf("%q: %+v", rules[i], got)
 		}
 	}
+	// New wording for the first two leaves the one still colliding with the third.
+	p := checked(t, Change, rules, 0).Pairs[0]
+	if left := checked(t, Change, taken(rules, 0, 1, p.NewHere, p.NewThere, ""), 2).Pairs; len(left) != 1 || left[0].With != 1 {
+		t.Errorf("after the new wording: %+v", left)
+	}
 	// One rule in place of the first two still collides, and can still be settled.
 	merged := checked(t, Merge, rules, 0).Pairs[0].Merged
 	left := checked(t, Change, []string{merged, leave}, 1).Pairs

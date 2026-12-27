@@ -45,6 +45,8 @@ var (
 		quote:  "keep the currency symbol or code the document uses and its own number format",
 		unless: "when a title mentions"}
 	leaveSide = side{words: "leave the currency out of notes", quote: "Leave the currency out of notes"}
+	// However a rule asks for the currency in a note, it cannot also be left out.
+	spelling = side{words: "spell out the currency", quote: "Spell out the currency in a note", unless: "in attributes"}
 )
 
 // titleOnly takes the notes out of what a rule asks about amounts.
@@ -58,12 +60,12 @@ var (
 
 var collisions = []collision{
 	{sides: [2]side{spellSide, moneySide}, kind: "clash", reason: amountReason, offer: amounts},
-	{sides: [2]side{leaveSide, spellSide}, kind: "clash", reason: amountReason, offer: func([2]string, Offer) settlement {
-		return settlement{Offer: Ask, Question: amountQuestion, Answers: []string{spelledOut, noCurrency}}
-	}},
 	{sides: [2]side{leaveSide, moneySide}, kind: "clash", reason: amountReason, offer: func(rules [2]string, _ Offer) settlement {
 		return settlement{Offer: Change, Rewrite: [2]string{"", titleOnly.Replace(rules[1])},
 			Note: "Titles then follow the document, and notes leave the currency out."}
+	}},
+	{sides: [2]side{leaveSide, spelling}, kind: "clash", reason: amountReason, offer: func([2]string, Offer) settlement {
+		return settlement{Offer: Ask, Question: amountQuestion, Answers: []string{spelledOut, noCurrency}}
 	}},
 	{sides: [2]side{
 		{words: "remind me a week before a bill is due", quote: "Remind me a week before a bill is due"},
@@ -171,7 +173,7 @@ func settle(q request) answered {
 		return rules[n-1]
 	}
 	upper, lower := at(q.Upper), at(q.Lower)
-	spellUpper := holds(upper, spellSide.words)
+	spellUpper := holds(upper, spelling.words)
 	spell, other := upper, lower
 	if !spellUpper {
 		spell, other = lower, upper

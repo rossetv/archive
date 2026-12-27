@@ -270,8 +270,8 @@ test('a page left while it was still loading draws nothing later', async ({ page
 
 test('discarding a change and leaving at once shows only the page gone to', async ({ page }) => {
   await page.goto('/#/settings/rules');
-  await page.getByRole('button', { name: /^Edit rule 3: / }).click();
-  await page.getByRole('button', { name: 'Move rule 3 down' }).click();
+  await page.getByRole('button', { name: /^Edit instruction 3: / }).click();
+  await page.getByRole('button', { name: 'Move instruction 3 down' }).click();
   await expect(page.getByRole('button', { name: 'Discard' })).toBeVisible();
   // In one turn, so that the page is still being drawn afresh as it is left.
   await page.evaluate(() => {

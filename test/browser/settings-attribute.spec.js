@@ -114,7 +114,7 @@ test.describe('changing', () => {
 
     await fromMenu(page, 'Club', 'Delete');
     await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Attributes' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toBeVisible();
     await expect(said(page, 'Club deleted. You can undo this in Activity.')).toBeVisible();
     expect((await all(page)).map((a) => a.key)).not.toContain(key);
   });
@@ -213,7 +213,7 @@ test.describe('changing', () => {
     await expect(page.locator('.adv-line')).toHaveText('Checking this rule…');
     const at = page.url();
     await page.goto('/#/settings/attributes');
-    await expect(page.getByRole('heading', { level: 1, name: 'Attributes' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toBeVisible();
     await page.goto(at);
     await expect(page.locator('.adv-line')).toHaveText('Checking this rule…');
     expect(checks).toBe(1);
@@ -281,7 +281,7 @@ test.describe('changing', () => {
     await expect(dialog).toContainText('they keep both');
     await dialog.getByRole('radio', { name: /^Team/ }).check();
     await merge.click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Attributes' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toBeVisible();
     await expect(said(page, 'Merged into Team. You can undo this in Activity.')).toBeVisible();
     expect(await byName(page, 'Club')).toBeUndefined();
     expect((await byName(page, 'Team')).documents).toBe(before.documents + 5);

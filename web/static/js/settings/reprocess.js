@@ -99,7 +99,7 @@ export function which(ctx, { subjects, touched, onchange, filed: known }) {
     return { input, title, words, el: h('label', { class: 'when' }, input, h('span', null, title, words, extra)) };
   };
   const fresh = radio('new');
-  const again = h('button', { type: 'button', class: 'btn small when-again', hidden: true, onclick: () => { again.hidden = true; look(); paint(); } }, 'Try again');
+  const again = h('button', { type: 'button', class: 'btn small when-again', hidden: true, onclick: () => { old.input.focus(); again.hidden = true; look(); paint(); } }, 'Try again');
   const old = radio('old');
   fresh.title.textContent = 'New ones from now on';
   fresh.words.textContent = 'The documents already filed stay as they are.';
@@ -200,7 +200,7 @@ function question(ctx, subjects, { title, desc, verb = 'Start', keep = 'Only new
           got = await estimate(subjects, () => mine === turn);
         } catch (e) {
           if (mine !== turn) return;
-          impact.replaceChildren(h('p', null, `The cost couldn’t be worked out. ${refusal(e)}`), h('button', { type: 'button', class: 'btn small', onclick: look }, 'Try again'));
+          impact.replaceChildren(h('p', null, `The cost couldn’t be worked out. ${refusal(e)}`), h('button', { type: 'button', class: 'btn small', onclick: () => { back.focus(); look(); } }, 'Try again'));
           return;
         }
         if (!got || mine !== turn) return;
@@ -329,8 +329,11 @@ function words(run, extra) {
   const subject = run.key ? null : `${several ? 'These instructions were' : 'This instruction was'}`;
 
   if (run.undone) {
-    const back = extra.undone ?? run.changed;
-    return { icon: 'undo', title: `Undone: ${name}`, line: `${unseen ? `${docs(back)} you can see are` : `${docs(back)} ${back === 1 ? 'is' : 'are'}`} as before. New documents still follow it.` };
+    // The run does not say what was left because it had changed since, so a count is given only where this page saw the undo.
+    const back = extra.undone;
+    const before = !back ? 'What had not changed since is as before.'
+      : `${unseen ? `${docs(back)} you can see are` : `${docs(back)} ${back === 1 ? 'is' : 'are'}`} as before.`;
+    return { icon: 'undo', title: `Undone: ${name}`, line: `${before} New documents still follow it.` };
   }
   if (run.state === 'running') {
     const so = cost ? ` · ${amount(run.cost)} so far` : '';
@@ -385,7 +388,11 @@ function words(run, extra) {
   }
   if (run.way !== 'redo') {
     const filled = run.together.length ? Math.max(0, run.done - run.empty - run.unanswered) : run.changed;
-    const on = `${count(filled)} ${filled === 1 ? 'document' : 'documents'}`;
+    if (!filled && run.empty && run.empty === run.done - run.unanswered) {
+      const looked = run.empty === 1 ? 'document' : docs(run.empty);
+      return { icon: 'check', title: `Nothing for ${name} was found in the ${looked}${unseen ? ' you can see' : ''}`, line: again };
+    }
+    const on = docs(filled);
     return {
       icon: 'check',
       title: unseen ? `${name} is filled in on ${on} you can see, and ${UNSEEN}` : `${name} is filled in on ${on}`,
@@ -444,9 +451,11 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
       acts.push(h('button', { type: 'button', class: 'icon-btn small', 'data-k': `${run.id}-close`, 'aria-label': `Close: ${w.title}`, onclick: () => { hide(run.id); draw(); } }, icon('close', 's')));
     }
     const bar = !run.undone && run.state !== 'ended';
+    // More than the two buttons and the close that fit beside the words.
+    const many = acts.length > 3 || (acts.length === 3 && run.can.includes('retry'));
     return {
       title: w.title,
-      el: h('div', { class: ['job', running ? 'running' : w.icon === 'check' ? 'done' : 'stopped', acts.length === 1 && 'one-act'], 'data-run': run.id },
+      el: h('div', { class: ['job', running ? 'running' : w.icon === 'check' ? 'done' : 'stopped', acts.length === 1 && 'one-act', many && 'many'], 'data-run': run.id },
         h('span', { class: 'job-i', 'aria-hidden': 'true' }, w.icon === 'spinner' ? h('span', { class: 'spinner' }) : icon(w.icon, 's')),
         h('div', { class: 'job-w' }, h('b', null, w.title), h('div', { class: 's' }, w.line)),
         h('div', { class: 'job-a' }, acts),
@@ -519,9 +528,9 @@ function said(out) {
   const since = skipped.filter((s) => s.why === 'a later change replaced this one').length;
   const other = skipped.length - since;
   return [
-    out.count ? `Put back ${docs(out.count)}` : 'Nothing was put back',
+    out.count ? `Put back ${docs(out.count)}` : `Nothing ${out.unseen ? 'you can see ' : ''}was put back`,
     since && (since === 1 ? '1 has a later change, which stays' : `${since} have later changes, which stay`),
-    other && `${other} could not be put back`,
+    other && `${other} could not be put back in full`,
   ].filter(Boolean).join('. ');
 }
 
@@ -574,7 +583,8 @@ export async function changes(ctx, id, { all = false, onUndone } = {}) {
           const out = await api.post(`/api/reprocess/${id}/undo`);
           close();
           ctx.toast(said(out), { kind: 'ok' });
-          changed({ undone: { ids: batch.map((r) => r.id), count: out.count } });
+          const whole = out.skipped.every((s) => s.why === 'already restored');
+          changed({ undone: { ids: batch.map((r) => r.id), count: whole ? out.count : undefined } });
           onUndone?.(out);
         } catch (e) {
           if (e.status === 403) { undo.replaceWith(h('span', { class: 'undo-all t2' }, 'Some documents are not yours to change')); return; }

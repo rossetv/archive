@@ -59,7 +59,9 @@ export async function attribute(c, ctx, key) {
     await ctx.refreshMe().catch(() => {});
     // A save that lands after the page was left is not news at the next visit.
     if (c.isConnected) noteSaved(attributeRule(after), [was], [after.rule]);
-    if (c.isConnected && after.on && !a.by_archive && after.rule !== was) offer(ctx, { subject: { key, way: 'redo' }, documents: all.filed, name: a.name });
+    if (!c.isConnected || !after.on || a.by_archive || after.rule === was) return undefined;
+    offer(ctx, { subject: { key, way: 'redo' }, documents: all.filed, name: a.name });
+    return 'told';
   }, () => { now = read(); editing = false; paintRule(); }, state, () => { keepPlace(); reload(ctx); });
   // The bar shows itself at any mark, and what was put back is no change.
   const mark = () => { paintCheck(); if (document.querySelector('.savebar:not(.leaving, .tax-bar)') || dirty()) bar.mark(); };

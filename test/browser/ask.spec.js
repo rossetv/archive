@@ -45,7 +45,7 @@ test('a suggested attribute is added and the filed ones are gone through at the 
   await filed(page).check();
   await expect(main(page)).toHaveText(/^Add and start · (about \$|less than \$)/);
   await main(page).click();
-  await expect(page.locator('.job').filter({ hasText: 'Country of issue is filled in' })).toBeVisible({ timeout: LONG });
+  await expect(page.locator('.job').filter({ hasText: 'Nothing for Country of issue was found' })).toBeVisible({ timeout: LONG });
   await expect(box(page)).toHaveValue('');
   const [country] = await byName(page, 'Country of issue');
   expect(starts.map((s) => s.subjects)).toEqual([[{ key: country.key, way: 'fill' }]]);

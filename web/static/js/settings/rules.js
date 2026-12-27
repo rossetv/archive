@@ -124,6 +124,7 @@ function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw 
     if (!c.isConnected) return;
     noteSaved('filing', r.rules.map((x) => x.text), rules.map((x) => x.text));
     fresh = made;
+    return made.length ? 'told' : undefined;
   }, redraw, () => (unsaved() ? sent() : ''));
   // The bar shows itself at any mark, and an empty rule is no change yet.
   const mark = () => { if (document.querySelector('.savebar:not(.leaving)') || unsaved()) bar.mark(); };

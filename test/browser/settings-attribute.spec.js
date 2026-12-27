@@ -248,7 +248,8 @@ test.describe('changing', () => {
 
     await type('Mine again.');
     await save.click();
-    await expect(said(page, 'Saved. Recorded in the security log.')).toBeVisible();
+    // A new rule of an attribute that is on is told of by the offer of the filed ones.
+    await expect(page.locator('.toasts .msg').filter({ hasText: 'Saved for new documents' })).toBeVisible();
     await expect(page.locator('.rule-say')).toContainText('Mine again.');
     // And once more over one's own save.
     await type('And once more.');

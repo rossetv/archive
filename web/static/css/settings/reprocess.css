@@ -30,6 +30,8 @@
 .job-bar { grid-column: 1 / -1; height: 3px; border-radius: 3px; background-color: var(--colour-fill-strong); overflow: hidden; }
 .job-bar i { display: block; height: 100%; border-radius: inherit; background-color: var(--colour-accent); transition: width 150ms linear; }
 .job.stopped .job-bar i { background-color: var(--colour-field-edge); }
+.job.many { grid-template-columns: 20px minmax(0, 1fr); }
+.job.many .job-a { grid-column: 2; justify-content: flex-start; }
 @media (prefers-reduced-motion: reduce) { .job-bar i { transition: none; } }
 @media (width < 700px) {
   /* A lone button stays beside the words; more of them go under. */

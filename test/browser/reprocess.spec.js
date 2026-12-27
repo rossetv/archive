@@ -145,6 +145,9 @@ test('a saved rule offers the filed ones, which say the cost first, and a change
   await expect(page.getByRole('button', { name: /filed ones? too$/ })).toBeHidden();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const offer = page.locator('.toasts .toast').filter({ hasText: 'Saved for new documents' });
+  await expect(offer).toBeVisible();
+  // The offer is the one notice of the save.
+  expect(await page.locator('.toasts .msg').filter({ hasText: 'Recorded in the security log' }).count()).toBe(0);
   await offer.getByRole('button', { name: /^Check the \d+ filed ones too$/ }).click();
   const dialog = page.getByRole('dialog', { name: /^Check the \d+ documents already filed\?$/ });
   await expect(dialog).toContainText('Values you set by hand stay as they are.');
@@ -167,6 +170,11 @@ test('a saved rule offers the filed ones, which say the cost first, and a change
   await page.route('**/api/reprocess/*/undo', (r) => r.fulfill({ json: { count: 171, unseen: false, skipped: [{ id: 1, why: 'a later change replaced this one' }, { id: 2, why: 'a later change replaced this one' }] } }));
   await page.getByRole('dialog').getByRole('button', { name: 'Undo all' }).click();
   await expect(page.locator('.toasts .msg').filter({ hasText: 'Put back 171 documents. 2 have later changes, which stay' })).toBeVisible();
+
+  await page.route('**/api/reprocess/*/undo', (r) => r.fulfill({ json: { count: 0, unseen: true, skipped: [{ id: 1, why: 'no longer possible' }] } }));
+  await job(page, 'Team: 1 of').getByRole('button', { name: 'See what changed' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Undo all' }).click();
+  await expect(page.locator('.toasts .msg').filter({ hasText: 'Nothing you can see was put back. 1 could not be put back in full' })).toBeVisible();
 });
 
 async function openAttributeByName(page, name) {
@@ -269,6 +277,16 @@ test('the two runs of one press are two rows, with one list of changes and one u
 });
 
 // The stand-in only leaves a document unanswered after minutes of retries, so the runs here are made up.
+test('a fill that found nothing says so, and an undone run read anew gives no count', async ({ page }) => {
+  const nothing = made({ changed: 0, empty: 75, done: 75, documents: 75 });
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [nothing, made({ id: 8, undone: true })] } }));
+  await home(page);
+  await mount(page);
+  await expect(job(page, 'Nothing for Amount was found in the 75 documents')).toBeVisible();
+  // Some of what it changed may have been left, which the run does not say.
+  await expect(job(page, 'Undone: Amount')).toContainText('What had not changed since is as before. New documents still follow it.');
+});
+
 test('documents with no answer are said, and tried again with the figure that was shown', async ({ page }) => {
   let body;
   const none = made({ unanswered: 218, changed: 0, empty: 0, rest: '$0.01', can: ['retry'] });

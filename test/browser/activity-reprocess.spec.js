@@ -238,3 +238,20 @@ test('an undo from Activity by somebody with limited sight says that more may be
     await expect(toast(page, 'Put back 46 documents, and any in collections you can’t see')).toBeVisible();
   });
 });
+
+test('a group closed by hand says that a run in it is stopped, or got no answer', async ({ page }) => {
+  const at = '2026-01-05T12:00:00Z';
+  const made = (id, more) => ({ at, change: { id, at, what: `Filled in ${id}`, documents: 1, who: 'Sam', ...more } });
+  const again = (id, what) => ({ run: id, again: [{ id, do: what, name: NAMES[0], rest: '$0.10', known: true }] });
+  const entries = [made('r1', again(1, 'carry_on')), made('r2', again(2, 'retry')), made('p1')];
+  await page.route('**/api/activity', (route) => route.fulfill({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [],
+    processing_total: 0, needs_look_total: 0, lately: { entries, more: false, changes: true } } }));
+  await page.goto('/#/activity');
+  const line = page.locator('button.chg-line');
+  // Open by itself, where the rows inside say it.
+  await expect(line).toHaveAttribute('aria-expanded', 'true');
+  await expect(line).not.toContainText('Stopped');
+  await line.click();
+  await expect(line).toHaveAttribute('aria-expanded', 'false');
+  await expect(line.locator('span.s')).toContainText('· Stopped · Some got no answer');
+});

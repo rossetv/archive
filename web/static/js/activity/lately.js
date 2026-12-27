@@ -105,7 +105,9 @@ function group(changes, key, focused, redraw) {
   const times = [...new Set([clock(changes.at(-1).at), clock(newest.at)])].join(' to ');
   const undone = changes.filter((c) => c.undone).length;
   const who = newest.claude && newest.who ? `For ${newest.who}` : newest.who;
-  const line = [who, times, undone > 0 && `${undone} undone`].filter(Boolean).join(' · ');
+  // Closed, the line says what waits inside, where Carry on is out of sight.
+  const waiting = shown ? [] : ['Stopped', 'Some got no answer'].filter((w) => changes.some((c) => states(c).includes(w)));
+  const line = [who, times, ...waiting, undone > 0 && `${undone} undone`].filter(Boolean).join(' · ');
   const name = title(changes);
   const rows = `rows-${key}`;
   const head = h('button', { type: 'button', class: 'chg-line', 'data-key': 'head', 'data-act': 'fold', 'aria-expanded': String(!!shown), 'aria-controls': rows, onclick: () => {

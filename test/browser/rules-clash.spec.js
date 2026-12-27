@@ -154,6 +154,18 @@ test.describe('a clash with a suggestion', () => {
     }
   });
 
+  test('a press on an instruction opens it though the clashes are drawn again meanwhile', async ({ page }) => {
+    await open(page);
+    await expect(clash(page, 3, 5)).toBeVisible();
+    await edit(page, 4).scrollIntoViewIfNeeded();
+    const { x, y } = await edit(page, 4).locator('.two-lines').boundingBox();
+    await page.mouse.move(x + 10, y + 8);
+    await page.mouse.down();
+    await page.evaluate(() => { dispatchEvent(new Event('resize')); });
+    await page.mouse.up();
+    await expect(field(page, 4)).toBeFocused();
+  });
+
   test('undo shows the line of the rule it was pressed under, far below the other', async ({ page }) => {
     await open(page);
     await page.evaluate(async () => {

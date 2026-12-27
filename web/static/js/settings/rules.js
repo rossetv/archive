@@ -94,7 +94,9 @@ function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw,
       el.classList.toggle('in-pair', inPair);
       if (!words) return;
       words.classList.remove('whole');
-      words.replaceChildren(...ruleWords(rule.text, quote));
+      const now = h('span', {}, ruleWords(rule.text, quote));
+      // Words taken out under a press would lose it.
+      if (now.innerHTML !== words.innerHTML) words.replaceChildren(...now.childNodes);
       const last = [...words.querySelectorAll('mark')].at(-1);
       words.classList.toggle('whole', Boolean(last) && last.getBoundingClientRect().bottom > words.getBoundingClientRect().bottom + 1);
     },

@@ -145,7 +145,8 @@ func (p *Pipeline) finish(ctx context.Context, id int64, chunks []search.Chunk, 
 // Reembed queues an embed job for every document that has text but no vectors
 // from the current embedding model and of the current kind, a batch at a time. It is safe to
 // call again at any time: a document already queued is not queued twice, and
-// one that is done or in the middle of a rerun chain is not picked.
+// one that is done or in the middle of a rerun chain is not picked. The jobs
+// wait behind all others, so that a new document does not wait for them.
 func (p *Pipeline) Reembed(ctx context.Context) error {
 	return p.reembed(ctx, "")
 }
@@ -184,7 +185,7 @@ func (p *Pipeline) reembed(ctx context.Context, only ai.Provider) error {
 				if busy {
 					continue
 				}
-				if err := p.next(ctx, tx, id, KindEmbed, nil); err != nil {
+				if err := p.next(ctx, tx, id, KindEmbed, jobs.Behind); err != nil {
 					return err
 				}
 			}

@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/jobs"
@@ -93,4 +95,53 @@ func TestADocumentEmbeddedTheOldWayIsEmbeddedOnceAgain(t *testing.T) {
 	if got := requests(); got != after {
 		t.Errorf("embedded again: %d more requests", got-after)
 	}
+}
+
+func TestAnUploadDoesNotWaitForTheReEmbeddingOfFinishedDocuments(t *testing.T) {
+	e := newEnv(t, 0)
+	for _, text := range []string{"One", "Two", "Three", "Four"} {
+		e.status(t, e.upload(t, text+".pdf", pdfOf(text+" "+billText)), "ready")
+	}
+	e.jobsIdle(t)
+
+	// Each request to embed is held until the test lets it through.
+	asked, pass := make(chan struct{}, 16), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/embeddings" {
+			asked <- struct{}{}
+			<-pass
+		}
+		e.fake.serve(w, r)
+	}))
+	defer srv.Close()
+	let := sync.OnceFunc(func() { close(pass) })
+	defer let()
+	e.p.Deps.Client = func(context.Context, string) (*ai.Client, error) {
+		return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(srv.URL)), nil
+	}
+	arrived := func() {
+		t.Helper()
+		select {
+		case <-asked:
+		case <-time.After(30 * time.Second):
+			t.Fatal("no request to embed")
+		}
+	}
+
+	e.exec(t, `UPDATE embeddings SET prep = 1`)
+	if err := e.p.Reembed(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	arrived() // both workers are now on a finished document
+	arrived()
+	id := e.upload(t, "new.pdf", pdfOf("New "+billText))
+	pass <- struct{}{}
+	arrived() // whatever the freed worker reached an embedding with
+	if got := e.str(t, `SELECT COUNT(*) FROM jobs WHERE document_id = ? AND kind = ? AND state = 'done'`, id, KindClassify); got != "1" {
+		t.Error("the upload waits behind the re-embedding")
+	}
+	let()
+	e.status(t, id, "ready")
+	e.until(t, `SELECT COUNT(*) FROM embeddings WHERE prep = 1`, nil, "0")
+	e.jobsIdle(t)
 }

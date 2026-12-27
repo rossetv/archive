@@ -17,6 +17,9 @@ const CLOSED = 'archive-reprocess-closed';
 const POLL = 3000;
 // Every estimate waits for the one before it, so none may wait for long.
 const ESTIMATE_LIMIT = 60_000;
+// An instruction's estimate asks the AI a paid question, which the server allows 5 minutes: given up
+// sooner, asking again pays again.
+const ASKING_LIMIT = 330_000;
 
 const styles = () => loadStyles('settings/reprocess');
 const count = (n) => n.toLocaleString('en-GB');
@@ -69,7 +72,7 @@ const figure = (est) => (est && est.rate !== 'free' && est.known && est.cost ? `
 let line = Promise.resolve();
 // One request at a time. One that current() says has been overtaken is not sent, and answers null.
 export function estimate(subjects, current = () => true) {
-  const mine = line.then(() => (current() ? api.post('/api/reprocess/estimate', { subjects }, { timeout: ESTIMATE_LIMIT }) : null));
+  const mine = line.then(() => (current() ? api.post('/api/reprocess/estimate', { subjects }, { timeout: byInstruction(subjects) ? ASKING_LIMIT : ESTIMATE_LIMIT }) : null));
   line = mine.catch(() => {});
   return mine;
 }

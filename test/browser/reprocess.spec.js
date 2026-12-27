@@ -476,3 +476,35 @@ test('a run with nothing seen or nothing unanswered in sight still says what is 
   await expect(job(page, 'Team:')).toContainText('Some in collections you can’t see got no answer.');
   await noSidewaysScroll(page);
 });
+
+test('an instruction’s estimate is waited for as long as the server may take, and asked once', async ({ page }) => {
+  // A request's time limit is made to run on the page's clock.
+  await page.addInitScript(() => {
+    AbortSignal.timeout = (ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException('', 'TimeoutError')), ms);
+      return c.signal;
+    };
+  });
+  await page.clock.install();
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route('**/api/reprocess/estimate', async (r) => {
+    await held;
+    await r.fulfill({ json: { documents: 5, unseen: false, nothing: false, rate: 'half', cost: '$0.40', known: true, tokens: 330000, within: 'day', no_key: false, agreed: 'x' } }).catch(() => {});
+  });
+  const asked = estimates(page);
+  await home(page);
+  await mount(page, { parts: 'none' });
+  await page.evaluate((text) => {
+    const { m, ctx, d } = window.rp;
+    const w = m.which(ctx, { subjects: { rules: [text] }, touched: '' });
+    document.querySelector('.spage').prepend(d.h('div', { class: 'card pad' }, w.el));
+  }, BRITISH);
+  await page.getByRole('radio', { name: /already filed/ }).check();
+  await expect.poll(() => asked.length).toBe(1);
+  await page.clock.fastForward('04:59');
+  answer();
+  await expect(page.getByRole('radio', { name: /already filed/ })).toHaveAccessibleDescription(/About \$0\.40/);
+  expect(asked).toHaveLength(1);
+});

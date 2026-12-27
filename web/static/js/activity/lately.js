@@ -110,6 +110,8 @@ function group(changes, key, focused, redraw) {
   const rows = `rows-${key}`;
   const head = h('button', { type: 'button', class: 'chg-line', 'data-key': 'head', 'data-act': 'fold', 'aria-expanded': String(!!shown), 'aria-controls': rows, onclick: () => {
     changes.forEach((c) => open.set(c.id, !shown));
+    // What was pressed stays where it is, whatever stands in the middle of the screen.
+    A.st.plain = true;
     redraw();
   } },
   mark(newest),

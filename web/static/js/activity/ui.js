@@ -90,8 +90,17 @@ export function hold(shown, change) {
   // Failing that, what is first in view. Rows before headings: what is added under one must not push them down.
   const inView = ['.li, a.entry, .chg-line, .chg-row', 'h2, .lately-day'].flatMap((what) => [...shown.querySelectorAll(what)])
     .filter((el) => { const { top } = el.getBoundingClientRect(); return top >= 0 && top < innerHeight; });
-  const seen = scrollY > 0 ? [...reading(shown), ...inView].map((el) => [el, el.getBoundingClientRect().top]) : [];
+  const seen = scrollY > 0 ? [...reading(shown), ...inView].map((el) => [() => el.isConnected && el, el.getBoundingClientRect().top]) : [];
+  // A change whose button is waiting on this drawing comes first, though its row may be built anew.
+  const pressed = shown.querySelector('[data-change] [aria-busy]')?.closest('[data-change]');
+  const top = pressed?.getBoundingClientRect().top;
+  if (scrollY > 0 && top >= 0 && top < innerHeight) {
+    const id = CSS.escape(pressed.dataset.change);
+    seen.unshift([() => shown.querySelector(`[data-change="${id}"]`), top]);
+  }
   change();
-  const still = seen.find(([el]) => el.isConnected);
-  if (still) scrollBy(0, still[0].getBoundingClientRect().top - still[1]);
+  for (const [find, was] of seen) {
+    const still = find();
+    if (still) return scrollBy(0, still.getBoundingClientRect().top - was);
+  }
 }

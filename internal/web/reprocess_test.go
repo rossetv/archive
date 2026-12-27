@@ -429,3 +429,26 @@ func TestActivityOfRunsCountsNothingForAReaderWithoutView(t *testing.T) {
 		t.Errorf("rows %+v, %v", rows, err)
 	}
 }
+
+func TestUndoingARunNamesATrashedDocumentOnlyToWhoSeesTheTrash(t *testing.T) {
+	for _, sees := range []bool{true, false} {
+		e := newReprocessEnv(t)
+		e.limit(t)
+		run := e.press(t, "Money: amounts in words")
+		at := fmt.Sprintf("/api/reprocess/%d", run.ID)
+		e.wrote(t, run.ID, e.AlexDoc)
+		e.ok(t, 200, "POST", at+"/stop", "")
+		e.exec(t, `UPDATE documents SET trashed_at = 3 WHERE id = ?`, e.AlexDoc)
+		if !sees {
+			e.exec(t, `UPDATE groups SET perms = perms & ~? WHERE name = 'Alex group'`, int(authz.Trash|authz.Restore|authz.EmptyTrash))
+		}
+		var want int64
+		if sees {
+			want = e.AlexDoc
+		}
+		got := decodeInto[api.UndoRunResponse](t, e.call(e.Alex, "POST", at+"/undo", nil))
+		if len(got.Skipped) != 1 || got.Skipped[0].ID != want || got.Skipped[0].Why != "in the Trash" {
+			t.Errorf("sees the Trash %v: %+v", sees, got.Skipped)
+		}
+	}
+}

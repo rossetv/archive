@@ -233,10 +233,20 @@ func (s *Service) Undo(ctx context.Context, p authz.Principal, id int64) (api.Un
 	if err != nil {
 		return out, err
 	}
+	inTrash, err := s.ids(ctx, "SELECT d.id FROM documents d WHERE "+trashed, trashedArgs...)
+	if err != nil {
+		return out, err
+	}
+	seesTrash := p.Has(authz.Trash) || p.Has(authz.Restore) || p.Has(authz.EmptyTrash)
 	for _, sk := range skipped {
-		if slices.Contains(seen, sk.ID) {
-			out.Skipped = append(out.Skipped, sk)
+		if !slices.Contains(seen, sk.ID) {
+			continue
 		}
+		// Still counted, under no id.
+		if !seesTrash && slices.Contains(inTrash, sk.ID) {
+			sk.ID = 0
+		}
+		out.Skipped = append(out.Skipped, sk)
 	}
 	return out, nil
 }

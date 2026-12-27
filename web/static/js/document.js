@@ -14,6 +14,7 @@ import { mountCloseup } from './document/closeup.js';
 import { mountMarks } from './document/marks.js';
 import { mountHead } from './document/head.js';
 import { ownScroll } from './steps.js';
+import { takeSpot } from './library/context.js';
 import { askLeave } from './settings/ui.js';
 
 // Where the details stand beside the paper. The style sheet says the same.
@@ -27,9 +28,10 @@ const fields = (mine, selector) => [mine.root, mine.sheet?.panel].flatMap((el) =
 export async function render(root, params, ctx) {
   const query = new URLSearchParams(location.hash.split('?')[1] || '');
   const q = query.get('q') || '';
-  const page = Math.max(1, parseInt(query.get('page'), 10) || 1);
-  // Where the reader stood when they left this entry of the history, or reloaded it.
-  const left = history.state?.spot;
+  // Where the reader stood when they reloaded this entry of the history, or left it. The address may be a page behind.
+  const reloaded = takeSpot(params.id);
+  const page = reloaded?.page ?? Math.max(1, parseInt(query.get('page'), 10) || 1);
+  const left = reloaded ?? history.state?.spot;
   const spot = left?.id === params.id && left.page === page ? left : null;
   setState({ root, ctx, id: params.id, doc: null, spot, mode: spot?.mode ?? (q ? 'text' : 'page'), page, jump: q && !spot ? page : 0, q, editing: null, adding: {}, drafts: {}, queue: Promise.resolve(), pending: 0, writes: 0, pill: null, shown: '', since: 0, timer: null });
   const mine = st;

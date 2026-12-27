@@ -2,6 +2,7 @@
 import { h } from '../dom.js';
 import { stepLabel } from '../common.js';
 import { draw } from '../document.js';
+import { setSpot } from '../library/context.js';
 import { replace } from '../router.js';
 import { sayPage, showPage } from './bar.js';
 import { layer } from './keys.js';
@@ -86,8 +87,10 @@ function scrolled() {
   scroll.on('move', () => {
     if (!here()) return;
     mine.scroll.place = scroll.place;
-    if (scroll.now === mine.page) return;
+    const turned = scroll.now !== mine.page;
     mine.page = scroll.now;
+    if (mine.scroll.started) setSpot(spotNow());
+    if (!turned) return;
     showPage();
     keepSoon();
   });
@@ -129,6 +132,7 @@ export function endPages() {
   st.scroll.pages.end();
   st.pages?.end();
   st.scroll = null;
+  setSpot(null);
 }
 
 addEventListener('resize', () => st?.scroll?.pages.resize());
@@ -141,7 +145,6 @@ function keepSoon() {
   clearTimeout(keeping);
   keeping = setTimeout(keepPage, KEEP_MS);
 }
-addEventListener('pagehide', keepPage);
 
 // Whether the address is this document's. It is not while a way Back waits for an answer.
 const here = () => location.hash.split('?')[0] === '#/doc/' + encodeURIComponent(st?.id);
@@ -156,6 +159,11 @@ addEventListener('popstate', () => {
   }
 });
 
+function spotNow() {
+  const { n, fy, over, pic, y } = st.scroll.pages.place;
+  return { id: st.id, page: st.page, mode: st.mode, at: scrollY > 1 ? { n, fy, over, pic, y } : null };
+}
+
 function keepPage() {
   clearTimeout(keeping);
   if (!st?.scroll?.started || !here()) return;
@@ -167,8 +175,7 @@ function keepPage() {
   else q.delete('page');
   const rest = q.toString();
   const hash = rest ? `${path}?${rest}` : path;
-  const { n, fy, over, pic, y } = st.scroll.pages.place;
-  const spot = { id: st.id, page: st.page, mode: st.mode, at: scrollY > 1 ? { n, fy, over, pic, y } : null };
+  const spot = spotNow();
   if (hash === location.hash && JSON.stringify(spot) === JSON.stringify(history.state?.spot)) return;
   try {
     replace(hash, { spot });

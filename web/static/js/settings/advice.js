@@ -319,7 +319,8 @@ export function advice(of, found = () => {}, noun = 'rule') {
     if (stopped) return;
     // Before the verdict is opened or announced: a rule in a clash says nothing of its own.
     if (a?.pairs) found(a.pairs);
-    if (a && (a.pairs?.length || (a.verdict === 'broken' && !a.kept))) tellCount();
+    // Any answer may raise or lower the number: a rule that works again, a clash that has gone.
+    if (a) tellCount();
     settle(text);
     const v = e.a.verdict;
     unfold(text, e);

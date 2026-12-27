@@ -76,7 +76,41 @@ for (const [what, id] of [['clash', '998-999'], ['instruction', '999']]) {
   });
 }
 
-test('a refresh that settles one line leaves the keyboard on another',async ({ page }) => {
+// Answers who is signed in with the count the test sets.
+async function counting(page) {
+  const count = { waiting: 1 };
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), activity_count: count.waiting } });
+  });
+  return count;
+}
+
+// The rules page with one instruction that could not work, whose check is to be tried again.
+async function oneBroken(page) {
+  const { rules: [{ text }] } = await (await page.request.get('/api/rules')).json();
+  await page.route('**/api/rule-advice?*', (route) => route.fulfill({
+    json: { ready: true, advice: [{ text, verdict: 'broken', reason: 'An old reason.', failed: true }], pairs: [] },
+  }));
+  await page.goto('/#/settings/rules');
+  await page.locator('.rules-list .rule').first().getByRole('button', { name: 'Can’t work' }).click();
+}
+
+const works = (route) => route.fulfill({ json: { text: route.request().postDataJSON().text, verdict: 'works', pairs: [] } });
+
+test('an instruction that works again lowers the number', async ({ page }) => {
+  const count = await counting(page);
+  await page.route('**/api/rule-advice/check', (route) => {
+    count.waiting = 0;
+    return works(route);
+  });
+  await oneBroken(page);
+  await expect(badge(page)).toHaveAccessibleName('1 waiting');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(badge(page)).toHaveCount(0);
+});
+
+test('a refresh that settles one line leaves the keyboard on another', async ({ page }) => {
   await page.goto('/#/activity');
   const fix = page.getByRole('button', { name: `Fix: ${TITLES[1]}` });
   await fix.focus();

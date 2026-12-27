@@ -81,16 +81,23 @@ async function carry(r, a) {
   const { ctx } = A.st;
   const rowsNow = () => [...document.querySelectorAll('.li.changed')];
   const at = rowsNow().findIndex((el) => el.dataset.key === r.id);
+  const pressed = `${a.do}-${a.id}`;
+  // Where the row goes as the list is drawn anew, the keyboard in it would be put on another change's button.
+  // It leaves before the press is sent, since the list is also read by the clock, and again for one who went back.
+  const letGo = () => { if (document.activeElement?.closest('.li.changed')?.dataset.key === r.id) document.activeElement.blur(); };
+  letGo();
   const went = await takeUp(ctx, a.id, a.do === 'retry' ? 'retry' : 'carry-on', { rest: a.rest });
+  letGo();
   await load();
   if (went) goesOn(ctx, a.do === 'retry' ? 'Trying those again' : 'Carrying on');
-  // Its button is gone, with the row or without it: the keyboard goes to what is named where it was.
+  // Back on the button where it is still there, else on what is named where it was.
   if (!A.st || (document.activeElement && document.activeElement !== document.body)) return;
   const rows = rowsNow();
-  const near = rows.find((el) => el.dataset.key === r.id) || rows[Math.min(at, rows.length - 1)];
-  const target = near?.querySelector('.t') || document.querySelector('#page h1');
+  const same = rows.find((el) => el.dataset.key === r.id);
+  const button = same?.querySelector(`[data-act="${pressed}"]`);
+  const target = button || (same || rows[Math.min(at, rows.length - 1)])?.querySelector('.t') || document.querySelector('#page h1');
   if (!target) return;
-  target.tabIndex = -1;
+  if (!button) target.tabIndex = -1;
   target.focus({ preventScroll: true });
 }
 

@@ -43,6 +43,9 @@ const list = (page) => page.locator('section', { has: page.getByRole('heading', 
 const row = (page) => list(page).locator('.li', { hasText: `Filled in ${NAMES[0]} and ${NAMES[1]}` });
 const toast = (page, text) => page.locator('.toasts .msg').filter({ hasText: text });
 
+// The keyboard is on what names a change, not on a button that would take one back.
+const expectOnATitle = (page) => expect.poll(() => page.evaluate(() => document.activeElement.matches('.li.changed .t'))).toBe(true);
+
 test('the runs of one press are one row, which lists every change and has one Undo', async ({ page, standin, playwright }) => {
   await asAdmin(playwright, standin, async (call) => {
     const { keys, documents } = await press(call);
@@ -152,7 +155,8 @@ test('a closed row leaves the rules page only: the attribute and Activity still 
     // Its row is gone while it has changed nothing, so where it went is said, and the keyboard keeps a place.
     const told = toast(page, 'Carrying on. Follow it in Classification rules');
     await expect(told.getByRole('link', { name: 'Classification rules' })).toHaveAttribute('href', '#/settings/rules');
-    await expect.poll(() => page.evaluate(() => Boolean(document.activeElement.closest('.li.changed, .section-h')))).toBe(true);
+    await expectOnATitle(page);
+    await page.keyboard.press('Enter');
     await expect.poll(async () => (await call('GET', '/api/reprocess')).runs[0].state, { timeout: 30_000 }).toBe('ended');
     await expect.poll(() => filled(call, [key])).not.toEqual([0]);
 
@@ -173,3 +177,40 @@ test('each document that changed is a link to it, and Back returns', async ({ pa
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 });
+
+for (const [what, answer] of [['takes the press', null], ['refuses it', { status: 409, json: { error: 'nothing' } }]]) {
+  test(`after “Try those again” the keyboard is on no other change’s button, where the server ${what}`, async ({ page, standin, playwright, expectError }) => {
+    await asAdmin(playwright, standin, async (call) => {
+      const { key } = await call('POST', '/api/attributes', { name: NAMES[0], kind: 'id', rule: `The ${NAMES[0]} the document prints.` });
+      const subjects = [{ key, way: 'fill' }];
+      const { agreed } = await call('POST', '/api/reprocess/estimate', { subjects });
+      await standin.control('/ai', { batch: 'hold' });
+      const { runs: [run] } = await call('POST', '/api/reprocess', { subjects, agreed });
+      await call('POST', `/api/reprocess/${run.id}/stop`);
+      // The stand-in ends no run unanswered in good time, so the stopped one is listed as one to try again.
+      await page.route('**/api/activity', async (route) => {
+        const res = await route.fetch();
+        await route.fulfill({ response: res, body: (await res.text()).replace('"do":"carry_on"', '"do":"retry"') });
+      });
+      await page.goto('/#/activity');
+      // The change next to the run’s, whose Undo would delete the attribute.
+      await expect(list(page).locator('.li', { hasText: 'Added the attribute' }).getByRole('button', { name: 'Undo' })).toBeVisible();
+      const again = list(page).getByRole('button', { name: /^Try those again/ });
+      // A refused press leaves the row and its button, or finds them gone.
+      if (answer) expectError(409, `/api/reprocess/${run.id}/retry`);
+      await page.route('**/api/reprocess/*/retry', (route) => (answer ? route.fulfill(answer) : route.continue({ url: route.request().url().replace(/retry$/, 'carry-on') })));
+      await again.focus();
+      await page.keyboard.press('Enter');
+      if (answer) {
+        await expect(page.locator('.toasts .toast.bad')).toBeVisible();
+        await expect(again).toBeFocused();
+      } else {
+        await expect(toast(page, 'Trying those again')).toBeVisible();
+        await expectOnATitle(page);
+        await page.keyboard.press('Enter');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        expect((await call('GET', '/api/attributes')).attributes.some((a) => a.key === key)).toBe(true);
+      }
+    });
+  });
+}

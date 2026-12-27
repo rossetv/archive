@@ -209,7 +209,7 @@ func (d *Docs) runChanges(ctx context.Context, p authz.Principal) ([]claudeEntry
 			}
 		}
 		slices.SortFunc(members, func(a, b api.Run) int { return cmp.Compare(a.ID, b.ID) })
-		row := claudeChange{ID: "r" + strconv.FormatInt(members[0].ID, 10), Documents: r.Changed, What: runWords(members), Run: members[0].ID}
+		row := claudeChange{ID: "r" + strconv.FormatInt(members[0].ID, 10), Documents: r.Changed, What: runWords(members, r.Changed), Run: members[0].ID}
 		for _, m := range members {
 			seen[m.ID] = true
 			row.Undone = row.Undone || m.Undone
@@ -260,8 +260,9 @@ func instructionName(rule string) string {
 	return "“" + cleantext.PlainQuotes(name) + "”"
 }
 
-// runWords says what the runs of one press did.
-func runWords(runs []api.Run) string {
+// runWords says what the runs of one press did, or, where they changed nothing,
+// only that they were started or stopped.
+func runWords(runs []api.Run, changed int) string {
 	var filled, rules, again []string
 	for _, r := range runs {
 		switch {
@@ -278,17 +279,23 @@ func runWords(runs []api.Run) string {
 	for _, name := range rules {
 		again = append(again, "by the rule of "+name)
 	}
+	fill, file, first := "filled in", "filed again", ""
+	if changed == 0 {
+		fill, file, first = "filling in", "filing again", "started "
+		is := func(state string) func(api.Run) bool { return func(r api.Run) bool { return r.State == state } }
+		if slices.ContainsFunc(runs, is("stopped")) && !slices.ContainsFunc(runs, is("running")) {
+			first = "stopped "
+		}
+	}
 	var out []string
 	if len(filled) > 0 {
-		out = append(out, "Filled in "+strings.Join(filled, " and "))
+		out = append(out, fill+" "+strings.Join(filled, " and "))
 	}
 	if len(again) > 0 {
-		out = append(out, "Filed again "+strings.Join(again, " and "))
+		out = append(out, file+" "+strings.Join(again, " and "))
 	}
-	for i := 1; i < len(out); i++ {
-		out[i] = strings.ToLower(out[i][:1]) + out[i][1:]
-	}
-	return strings.Join(out, " and ")
+	words := first + strings.Join(out, " and ")
+	return strings.ToUpper(words[:1]) + words[1:]
 }
 
 // pageNeed is the page asked for and how many of the newest changes it takes to

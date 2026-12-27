@@ -255,7 +255,7 @@ func TestReprocessActivityNamesWhatOnePressDidAndHidesAPressThatChangedNothing(t
 	got := runWords([]api.Run{
 		{Key: "a1", Way: "fill", Name: "Country of issue"},
 		{Way: "redo", Rules: []string{"Always write dates and places the long way, whatever the letter"}},
-	})
+	}, 1)
 	if want := "Filled in Country of issue and filed again by the instruction “Always write dates and places the long w…”"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
@@ -453,4 +453,21 @@ func TestUndoingARunNamesATrashedDocumentOnlyToWhoSeesTheTrash(t *testing.T) {
 			t.Errorf("sees the Trash %v: %+v", sees, got.Skipped)
 		}
 	}
+}
+
+func TestActivityDoesNotSayARunThatChangedNothingFiledAnything(t *testing.T) {
+	e := newReprocessEnv(t)
+	run := e.press(t, "Money: amounts in words")
+	e.ok(t, 200, "POST", fmt.Sprintf("/api/reprocess/%d/stop", run.ID), "")
+	check := func(want string) {
+		t.Helper()
+		if rows := e.activity(t); len(rows) != 1 || rows[0].What != want || rows[0].Documents != 0 {
+			t.Errorf("activity %+v, want %q", rows, want)
+		}
+	}
+	check("Stopped filing again by the instruction “Money”")
+	// Ended with a document to try again.
+	e.exec(t, `UPDATE reprocess_runs SET state = 'ended', why = '' WHERE id = ?`, run.ID)
+	e.exec(t, `UPDATE reprocess_documents SET state = 'unanswered' WHERE run_id = ?`, run.ID)
+	check("Started filing again by the instruction “Money”")
 }

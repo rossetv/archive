@@ -173,7 +173,8 @@ function hold(place) {
   const root = document.getElementById('page');
   const put = () => {
     const at = document.activeElement;
-    if (!at || at === document.body || at === root) find(place)?.focus();
+    // An inert control still has the focus until the browser next draws, with no change of the page to say when.
+    if (!at || at === document.body || at === root || at.closest('[inert]')) find(place)?.focus();
   };
   const watch = new MutationObserver(put);
   const moved = ['pointerdown', 'keydown', 'hashchange'];

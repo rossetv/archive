@@ -141,7 +141,8 @@ func (s *Service) Spend(ctx context.Context, run Run) (Spending, error) {
 	return out, err
 }
 
-// rest estimates the documents in the two states, by the document: from what
+// rest estimates the documents in the two states that hold no paid answer, by
+// the document: from what
 // this run's answers really used, and until there are any from their share of
 // what was agreed at the start. What was spent on them comes off neither: they
 // have to be paid for again.
@@ -151,7 +152,7 @@ func rest(ctx context.Context, q db.Queryer, run Run, state, other string) (Spen
 		return out, nil
 	}
 	var left, got, total float64
-	rows, err := q.QueryContext(ctx, `SELECT count(*) FILTER (WHERE state IN (?, ?)),
+	rows, err := q.QueryContext(ctx, `SELECT count(*) FILTER (WHERE state IN (?, ?) AND answer IS NULL),
 		count(*) FILTER (WHERE state IN ('answered', 'done') AND bytes > 0), count(*)
 		FROM reprocess_documents WHERE run_id = ?`, state, other, run.ID)
 	if err != nil {
@@ -249,8 +250,9 @@ func (s *Service) resume(ctx context.Context, p authz.Principal, id int64, seen 
 			return err
 		}
 		if retry {
-			_, err = tx.ExecContext(ctx, `UPDATE reprocess_documents SET state = 'waiting', tries = 0, after = 0, batch_id = NULL
-				WHERE run_id = ? AND state = 'unanswered'`, id)
+			// An answer already paid for is used, not asked for again.
+			_, err = tx.ExecContext(ctx, `UPDATE reprocess_documents SET state = IIF(answer IS NULL, 'waiting', 'answered'),
+				tries = 0, after = 0, batch_id = NULL WHERE run_id = ? AND state = 'unanswered'`, id)
 		}
 		return err
 	})

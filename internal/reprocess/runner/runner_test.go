@@ -552,6 +552,44 @@ func TestADocumentBeingReadDuringAnOriginRunIsNotCountedAsFailed(t *testing.T) {
 	}
 }
 
+// Our own failure shares the count of tries with the provider's, so a document
+// with a paid answer can end up unanswered.
+func TestTryingAgainUsesTheAnswerAlreadyPaidFor(t *testing.T) {
+	w, id := full(t, 2)
+	fail := true
+	w.f.call = func(doc int64) error {
+		switch {
+		case doc == 2:
+			return &ai.Error{Kind: ai.Permanent, BadRequest: true}
+		case w.f.calls[1] < 3:
+			return &ai.Error{Kind: ai.Temporary}
+		}
+		return nil
+	}
+	w.f.using = func(int64) {
+		if fail {
+			panic("boom")
+		}
+	}
+	w.finish(id)
+	if w.docs(id, "unanswered") != 2 {
+		t.Fatal(w.state())
+	}
+	fail = false
+	w.f.call = nil
+	spent := w.run(id).Cost
+	if _, err := w.s.Retry(context.Background(), boss, id, w.rest(id)); err != nil {
+		t.Fatal(err)
+	}
+	if r := w.run(id); r.Estimate != spent+2*perDoc {
+		t.Errorf("agreed %d after %d spent: the paid answer is counted again", r.Estimate, spent)
+	}
+	w.finish(id)
+	if w.f.calls[1] != 3 || w.f.used[1] != 1 || w.docs(id, "done") != 2 {
+		t.Errorf("%v, %s", w.f.calls, w.state())
+	}
+}
+
 func TestABatchTheProviderForgotIsNeverSentAgain(t *testing.T) {
 	w := newWorld(t, 2)
 	w.p.hold = true

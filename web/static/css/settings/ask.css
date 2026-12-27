@@ -1,0 +1,4 @@
+/* The box, what it suggests and what it asks. */
+.ask { margin-top: var(--space-28); }
+.ask > .ttl { display: block; margin-bottom: var(--space-10); font-size: var(--font-size-headline); font-weight: var(--font-weight-semibold); line-height: var(--line-height-snug); letter-spacing: var(--letter-spacing-headline); }
+.ask > textarea.field { display: block; min-height: 48px; padding: var(--space-12) var(--space-16); overflow: hidden; resize: none; }

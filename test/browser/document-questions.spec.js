@@ -622,6 +622,20 @@ test.describe('answering', () => {
     expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', sender: { name: FIRST } });
   });
 
+  test('no letter typed as the box for another answer opens is lost', async ({ page, samples }) => {
+    await open(page, samples.certificate);
+    // From the first moment on, and with the browser free to finish the box after each: no key press comes so soon.
+    const typed = await button(page, 'Someone else…').evaluate(async (press) => {
+      press.click();
+      for (const letter of 'Somebody') {
+        document.execCommand('insertText', false, letter);
+        await new Promise((done) => setTimeout(done));
+      }
+      return document.activeElement.value;
+    });
+    expect(typed).toBe('Somebody');
+  });
+
   test('an answer still being typed does not go out with a save of the title that waited its turn', async ({ page, samples }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await open(page, samples.certificate);

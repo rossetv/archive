@@ -82,7 +82,7 @@ CREATE TABLE reprocess_runs (
     rate          TEXT NOT NULL CHECK (rate IN ('free', 'half', 'full')),
     state         TEXT NOT NULL CHECK (state IN ('running', 'stopped', 'ended')),
     why           TEXT NOT NULL DEFAULT '', -- '', 'person', 'rule_changed', 'rule_deleted', 'rule_off', 'no_half_price', 'over_estimate', 'model_gone', 'undone', 'replaced', 'old'
-    resting       TEXT NOT NULL DEFAULT '', -- '', 'key', 'billing', 'down'
+    resting       TEXT NOT NULL DEFAULT '', -- '', 'key', 'billing', 'down', 'other'
     user_id       INTEGER REFERENCES users(id) ON DELETE SET NULL,
     via_claude    INTEGER NOT NULL DEFAULT 0,
     started_at    INTEGER NOT NULL,

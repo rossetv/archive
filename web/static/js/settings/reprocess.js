@@ -347,6 +347,7 @@ function words(run, extra) {
       key: ['Waiting: the AI key doesn’t work. ', providers(), '.'],
       billing: ['Waiting: there is no credit left at your provider. ', providers(), '.'],
       down: ['Waiting: your provider can’t be reached. It goes on by itself.'],
+      other: ['Waiting for another reprocessing to finish. It goes on by itself.'],
     }[run.resting];
     return {
       icon: 'spinner',

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -223,8 +224,9 @@ func (r *Runner) goOn(ctx context.Context, p *pass, run reprocess.Run) error {
 	rs := r.rests[run.ID]
 	if wait := rs.until.Sub(r.now()); wait > 0 {
 		p.within(wait)
-	} else {
-		var err error
+	} else if ok, err := r.turn(ctx, run); err != nil {
+		return err
+	} else if ok {
 		if run.Rate == "full" {
 			err = r.call(ctx, p, run)
 		} else {
@@ -235,6 +237,45 @@ func (r *Runner) goOn(ctx context.Context, p *pass, run reprocess.Run) error {
 		}
 	}
 	return r.finish(ctx, p, run)
+}
+
+// turn reports whether the run may send now, and tells on it while it may not.
+// It waits for an older running run that shares a detail, which may still change
+// what it would ask about, and for any running one that shares a detail and has
+// an answer it paid for still to come or be written, which a change made here
+// would make worthless. Neither gate holds what is out, so no two runs ever wait
+// for each other.
+func (r *Runner) turn(ctx context.Context, run reprocess.Run) (bool, error) {
+	open, err := r.Service.Open(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, o := range open {
+		if o.ID == run.ID || o.State != running ||
+			!slices.ContainsFunc(run.Scope.Details, func(d string) bool { return slices.Contains(o.Scope.Details, d) }) {
+			continue
+		}
+		wait := o.ID < run.ID
+		if !wait {
+			if err := r.Service.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM reprocess_documents
+				WHERE run_id = ? AND state IN ('sent', 'answered'))`, o.ID).Scan(&wait); err != nil {
+				return false, err
+			}
+		}
+		if !wait {
+			continue
+		}
+		// One with work of its own out is still going on, so it says nothing.
+		_, err := r.Service.DB.W.ExecContext(ctx, `UPDATE reprocess_runs SET resting = 'other'
+			WHERE id = ?1 AND state = 'running' AND resting <> 'other'
+			AND EXISTS (SELECT 1 FROM reprocess_documents WHERE run_id = ?1 AND state = 'waiting')
+			AND NOT EXISTS (SELECT 1 FROM reprocess_documents WHERE run_id = ?1 AND state IN ('sent', 'answered'))`, run.ID)
+		return false, err
+	}
+	if run.Resting == "other" {
+		_, err = r.Service.DB.W.ExecContext(ctx, `UPDATE reprocess_runs SET resting = '' WHERE id = ? AND resting = 'other'`, run.ID)
+	}
+	return true, err
 }
 
 // finish ends a run with nothing left to do, and notes when a document that was

@@ -319,13 +319,31 @@ type filer struct {
 	noKey bool
 	// lookedAt is told of each document an origin run looks at.
 	lookedAt chan int64
+	// apart gives the second instruction a detail of its own.
+	apart bool
+	// changed counts the writes to a document's detail.
+	changed map[string]int
+}
+
+// held is what a document holds in the details of a run.
+func (f *filer) held(run reprocess.Run, doc int64) []byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := "held"
+	for _, d := range run.Scope.Details {
+		out += " " + strconv.Itoa(f.changed[fmt.Sprint(doc, d)])
+	}
+	return []byte(out)
 }
 
 func (f *filer) Ready(context.Context) (ai.Provider, string, bool, error) {
 	return ai.Anthropic, model, true, nil
 }
 
-func (f *filer) Scope(context.Context, []string) (reprocess.Scope, error) {
+func (f *filer) Scope(_ context.Context, rules []string) (reprocess.Scope, error) {
+	if f.apart && rules[0] == short {
+		return reprocess.Scope{Details: []string{"date"}, Text: true}, nil
+	}
 	return reprocess.Scope{Details: []string{"title"}, Text: true}, nil
 }
 
@@ -343,14 +361,14 @@ func (f *filer) Choose(ctx context.Context, tx *sql.Tx, run reprocess.Run) (int,
 	return int(n), err
 }
 
-func (f *filer) Ask(_ context.Context, _ reprocess.Run, doc int64) (ai.Ask, []byte, reprocess.Need, error) {
+func (f *filer) Ask(_ context.Context, run reprocess.Run, doc int64) (ai.Ask, []byte, reprocess.Need, error) {
 	f.mu.Lock()
 	need, asked := f.need[doc], f.asked
 	f.mu.Unlock()
 	if asked != nil {
 		asked(doc)
 	}
-	return ai.Ask{User: strconv.FormatInt(doc, 10), Schema: json.RawMessage(`{}`)}, []byte("held"), need, nil
+	return ai.Ask{User: strconv.FormatInt(doc, 10), Schema: json.RawMessage(`{}`)}, f.held(run, doc), need, nil
 }
 
 func (f *filer) write(ctx context.Context, doc int64, in reprocess.Hold, o reprocess.Outcome, counts map[int64]int) error {
@@ -374,14 +392,26 @@ func (f *filer) write(ctx context.Context, doc int64, in reprocess.Hold, o repro
 	return err
 }
 
-func (f *filer) Use(ctx context.Context, _ reprocess.Run, doc int64, held []byte, raw json.RawMessage, in reprocess.Hold) error {
-	if string(held) != "held" || string(raw) != `{"doc":`+strconv.FormatInt(doc, 10)+`}` {
+func (f *filer) Use(ctx context.Context, run reprocess.Run, doc int64, held []byte, raw json.RawMessage, in reprocess.Hold) error {
+	if !strings.HasPrefix(string(held), "held") || string(raw) != `{"doc":`+strconv.FormatInt(doc, 10)+`}` {
 		f.w.t.Errorf("document %d is used with %q and %s", doc, held, raw)
 	}
 	if f.using != nil {
 		f.using(doc)
 	}
-	return f.write(ctx, doc, in, f.outcome[doc], f.used)
+	if !slices.Equal(held, f.held(run, doc)) {
+		return f.write(ctx, doc, in, reprocess.Again, map[int64]int{})
+	}
+	before := f.used[doc]
+	err := f.write(ctx, doc, in, f.outcome[doc], f.used)
+	if f.used[doc] > before && f.outcome[doc] == reprocess.Changed {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, d := range run.Scope.Details {
+			f.changed[fmt.Sprint(doc, d)]++
+		}
+	}
+	return err
 }
 
 func (f *filer) Look(ctx context.Context, _ reprocess.Run, doc int64, in reprocess.Hold) error {
@@ -482,7 +512,7 @@ func newWorld(t *testing.T, docs int) *world {
 	t.Cleanup(server.Close)
 	w.url = server.URL
 	w.f = &filer{w: w, need: map[int64]reprocess.Need{}, outcome: map[int64]reprocess.Outcome{},
-		used: map[int64]int{}, calls: map[int64]int{}, looked: map[int64]int{}}
+		used: map[int64]int{}, calls: map[int64]int{}, looked: map[int64]int{}, changed: map[string]int{}}
 	w.s = &reprocess.Service{DB: d, Filer: w.f, Now: w.now,
 		RunCounts: func(context.Context, authz.Principal, string) (int, error) { return 0, nil }}
 	w.restart()

@@ -515,6 +515,7 @@ func TestARateLimitIsWaitedOutBeforeABatchIsHalved(t *testing.T) {
 
 func TestABatchRefusedBehindOthersWaitsForThemAndIsNotHalved(t *testing.T) {
 	w := newWorld(t, 4)
+	w.f.apart = true
 	w.p.room, w.p.hold = 6, true
 	runs := w.start(reprocess.Subject{Rules: []string{british}}, reprocess.Subject{Rules: []string{short}})
 	for range 40 {
@@ -607,8 +608,9 @@ func TestAFailedDeleteIsTriedAgain(t *testing.T) {
 	w.clean()
 }
 
-func TestTwoRunsGoSideBySide(t *testing.T) {
+func TestRunsOverDifferentDetailsGoSideBySide(t *testing.T) {
 	w := newWorld(t, 3)
+	w.f.apart = true
 	runs := w.start(reprocess.Subject{Rules: []string{british}}, reprocess.Subject{Rules: []string{short}})
 	w.p.hold = true
 	w.step(context.Background())
@@ -620,6 +622,52 @@ func TestTwoRunsGoSideBySide(t *testing.T) {
 	w.finish(runs[0].ID)
 	w.finish(runs[1].ID)
 	w.clean()
+}
+
+func TestTwoRunsOverOneDetailSendEachDocumentOnceEach(t *testing.T) {
+	w := newWorld(t, 3)
+	w.p.hold = true
+	runs := w.start(reprocess.Subject{Rules: []string{british}}, reprocess.Subject{Rules: []string{short}})
+	for range 3 {
+		w.step(context.Background())
+	}
+	if w.p.made() != 1 || w.run(runs[0].ID).Resting != "" || w.run(runs[1].ID).Resting != "other" {
+		t.Errorf("%d batches out: %s", w.p.made(), w.state())
+	}
+	w.p.end()
+	w.finish(runs[0].ID)
+	w.finish(runs[1].ID)
+	if p := w.p.paid(); p[1] != 2 || p[2] != 2 || p[3] != 2 {
+		t.Errorf("paid %v", p)
+	}
+}
+
+func TestARunCarriedOnWaitsForWhatAYoungerOneHasOut(t *testing.T) {
+	w := newWorld(t, 3)
+	w.p.hold = true
+	runs := w.start(reprocess.Subject{Rules: []string{british}}, reprocess.Subject{Rules: []string{short}})
+	older, younger := runs[0].ID, runs[1].ID
+	w.step(context.Background())
+	if _, _, err := w.s.Stop(context.Background(), boss, older); err != nil {
+		t.Fatal(err)
+	}
+	// A stopped run blocks nobody.
+	w.until("sent by the younger", func() bool { return w.docs(younger, "sent") == 3 && w.docs(older, "waiting") == 3 })
+	if _, _, err := w.s.CarryOn(context.Background(), boss, older, w.rest(older)); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		w.step(context.Background())
+	}
+	if w.p.made() != 2 || w.run(older).Resting != "other" {
+		t.Errorf("%d batches: %s", w.p.made(), w.state())
+	}
+	w.p.end()
+	w.finish(older)
+	w.finish(younger)
+	if p := w.p.paid(); p[1] != 2 || p[2] != 2 || p[3] != 2 {
+		t.Errorf("paid %v", p)
+	}
 }
 
 func TestAProviderThatIsDownIsWaitedForLongerEachTime(t *testing.T) {

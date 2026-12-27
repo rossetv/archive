@@ -90,7 +90,7 @@ func everyRow(t *testing.T, path string) map[string][]string {
 	return out
 }
 
-func TestTheUpgradeForReprocessingKeepsEveryRowAndOnlyAdds(t *testing.T) {
+func TestTheUpgradeForReprocessingKeepsEveryRowButTheFillsProgress(t *testing.T) {
 	path := beforeReprocess(t, append(slices.Clone(aDocument),
 		`INSERT INTO senders (id, name) VALUES (1, 'Acme Energy')`,
 		`UPDATE documents SET sender_id = 1, title = 'Bill', set_by_person = 1`,
@@ -101,6 +101,8 @@ func TestTheUpgradeForReprocessingKeepsEveryRowAndOnlyAdds(t *testing.T) {
 		`INSERT INTO document_details (document_id, attribute_id, text) VALUES (1, 21, 'kept')`,
 		`INSERT INTO document_by_hand VALUES (1, 20)`,
 		`INSERT INTO attribute_collections VALUES (20, 1)`,
+		`INSERT INTO attribute_fills (attribute_id, document_id, tries, after) VALUES (20, 1, 1, 9)`,
+		`INSERT INTO attribute_filled VALUES (20, 1)`,
 		`INSERT INTO attribute_aliases (attribute_id, name, value_id) SELECT id, 'Acme', 1 FROM attributes WHERE builtin = 'sender'`,
 		`INSERT INTO history (document_id, at, user_id, field, old, new) VALUES (1, 1, 1, 'a20', NULL, '{"id":7,"name":"Chess"}')`,
 		// Ids above every row, which must not come back.
@@ -109,6 +111,15 @@ func TestTheUpgradeForReprocessingKeepsEveryRowAndOnlyAdds(t *testing.T) {
 	before := everyRow(t, path)
 	d := upgrade(t, path)
 	after := everyRow(t, path)
+
+	// How far a fill had come goes, with its index; what it still has to do stays.
+	if _, ok := after["attribute_filled"]; ok {
+		t.Error("attribute_filled is still there")
+	}
+	delete(before, "attribute_filled")
+	before["schema"] = slices.DeleteFunc(before["schema"], func(row string) bool {
+		return strings.Contains(row, "attribute_filled_document")
+	})
 
 	added := map[string]int{"attributes": 1, "attribute_values": 2, "classification_rules": 1}
 	for name, rows := range before {

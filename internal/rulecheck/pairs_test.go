@@ -237,14 +237,15 @@ func TestTwoRulesWithTheSameWordsPair(t *testing.T) {
 
 func TestAnOfferTakenNeedsNoCheckUnlessAThirdRuleClashed(t *testing.T) {
 	for name, tc := range map[string]struct {
-		third bool
-		after []string
-		calls int
+		third, keep bool
+		after       []string
+		calls       int
 	}{
-		"both changed":                  {false, []string{spellTitle, signTitle}, 0},
-		"merged":                        {false, []string{oneRule}, 0},
-		"both changed, a third clashed": {true, []string{spellTitle, signTitle, bare}, 1},
-		"merged, a third clashed":       {true, []string{oneRule, bare}, 1},
+		"both changed":                           {false, false, []string{spellTitle, signTitle}, 0},
+		"merged":                                 {false, false, []string{oneRule}, 0},
+		"both changed, a third clashed":          {true, false, []string{spellTitle, signTitle, bare}, 1},
+		"merged, a third clashed":                {true, false, []string{oneRule, bare}, 1},
+		"both changed, a kept third had clashed": {true, true, []string{spellTitle, signTitle, bare}, 1},
 	} {
 		pair := clashing(2, spellTitle, signTitle)
 		if strings.HasPrefix(name, "merged") {
@@ -258,6 +259,11 @@ func TestAnOfferTakenNeedsNoCheckUnlessAThirdRuleClashed(t *testing.T) {
 			before = both
 		}
 		checkAt(t, d, c, before, 0)
+		if tc.keep {
+			if _, ok, err := KeepPair(context.Background(), d, before, [2]string{spell, bare}); !ok || err != nil {
+				t.Fatalf("%s: keep = %v, %v", name, ok, err)
+			}
+		}
 		save(t, d, before, tc.after)
 
 		var waiting []int

@@ -622,7 +622,8 @@ func Added(ctx context.Context, d *db.DB, before, after []string) error {
 }
 
 // clashedElsewhere reports whether a rule that text takes the place of has a
-// pair, not kept, with a rule still in the list whose offer does not hold text.
+// pair with a rule still in the list whose offer does not hold text. A kept pair
+// counts too: the keeping was of the words that are gone.
 func clashedElsewhere(ctx context.Context, tx *sql.Tx, pairs []pairRow, text string, was, is map[string][]int) (bool, error) {
 	gone := func(w []byte) bool { return len(was[string(w)]) > 0 && len(is[string(w)]) == 0 }
 	offers := func(p pairRow) bool { return p.rewrite[0] == text || p.rewrite[1] == text || p.merged == text }
@@ -655,7 +656,7 @@ func clashedElsewhere(ctx context.Context, tx *sql.Tx, pairs []pairRow, text str
 	takes := func(w []byte) bool { return gone(w) && (len(replaced) == 0 || replaced[string(w)]) }
 	stays := func(w []byte) bool { return len(is[string(w)]) > 0 }
 	return slices.ContainsFunc(pairs, func(p pairRow) bool {
-		return !p.kept && !offers(p) && (takes(p.a) && stays(p.b) || takes(p.b) && stays(p.a))
+		return !offers(p) && (takes(p.a) && stays(p.b) || takes(p.b) && stays(p.a))
 	}), nil
 }
 

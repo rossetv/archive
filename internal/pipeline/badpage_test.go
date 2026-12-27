@@ -37,7 +37,7 @@ func (e *env) onReading(t *testing.T, answer func(w http.ResponseWriter, call, i
 		e.fake.serve(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	e.p.Client = func(context.Context, string) (*ai.Client, error) {
+	e.p.Deps.Client = func(context.Context, string) (*ai.Client, error) {
 		return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(srv.URL)), nil
 	}
 }

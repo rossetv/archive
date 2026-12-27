@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"strconv"
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
@@ -144,6 +145,9 @@ func (p *Pipeline) fillDocument(ctx context.Context, f filling) (wait time.Durat
 		p.fillPause = 0
 	}
 	p.fillResting.Store(providerDown(err) || providerRefuses(err))
+	if err == nil {
+		p.used(ctx, ai.Provider(cfg.Classify.Provider), cfg.Classify.Model, wayFill, classify.FillAsk(in).Bytes(), res.Usage)
+	}
 	// A write that fails counts as a try too, or the document would be paid for
 	// again at once, for ever.
 	if err == nil {
@@ -220,29 +224,32 @@ func wants(ctx context.Context, q db.Queryer, a attributes.Attribute, doc int64)
 	var col sql.NullInt64
 	var bits int64
 	var held, hand bool
-	var empty string
-	switch a.Builtin {
-	case "sender":
-		empty = "d.sender_id IS NOT NULL"
-	case "type":
-		empty = "d.type_id IS NOT NULL"
-	case "person":
-		empty = "EXISTS (SELECT 1 FROM document_people x WHERE x.document_id = d.id)"
-	case "tag":
-		empty = "EXISTS (SELECT 1 FROM document_tags x WHERE x.document_id = d.id)"
-	case "note":
-		empty = "d.note <> ''"
-	default:
-		empty = `EXISTS (SELECT 1 FROM document_values x WHERE x.document_id = d.id AND x.attribute_id = ?1)
-			OR EXISTS (SELECT 1 FROM document_details x WHERE x.document_id = d.id AND x.attribute_id = ?1)`
-	}
-	err = q.QueryRowContext(ctx, `SELECT d.collection_id, d.set_by_person, `+empty+`,
+	err = q.QueryRowContext(ctx, `SELECT d.collection_id, d.set_by_person, `+heldSQL(a)+`,
 		EXISTS (SELECT 1 FROM document_by_hand h WHERE h.document_id = d.id AND h.attribute_id = ?1)
-		FROM documents d WHERE d.id = ?2`, a.ID, doc).Scan(&col, &bits, &held, &hand) //nolint:gosec // empty is one of fixed texts
+		FROM documents d WHERE d.id = ?2`, a.ID, doc).Scan(&col, &bits, &held, &hand) //nolint:gosec // fixed texts and numbers
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil
 	}
 	return col.Int64, err == nil && !held && !hand && classify.Field(bits)&fieldOf[a.Key] == 0, err
+}
+
+// heldSQL is true of a document d that holds something for the attribute.
+func heldSQL(a attributes.Attribute) string {
+	switch a.Builtin {
+	case "sender":
+		return "d.sender_id IS NOT NULL"
+	case "type":
+		return "d.type_id IS NOT NULL"
+	case "person":
+		return "EXISTS (SELECT 1 FROM document_people x WHERE x.document_id = d.id)"
+	case "tag":
+		return "EXISTS (SELECT 1 FROM document_tags x WHERE x.document_id = d.id)"
+	case "note":
+		return "d.note <> ''"
+	}
+	id := strconv.FormatInt(a.ID, 10)
+	return "EXISTS (SELECT 1 FROM document_values x WHERE x.document_id = d.id AND x.attribute_id = " + id + ")" +
+		" OR EXISTS (SELECT 1 FROM document_details x WHERE x.document_id = d.id AND x.attribute_id = " + id + ")"
 }
 
 // filled takes a row off the list, and says how long to wait, as fillOne does.
@@ -352,31 +359,7 @@ func (p *Pipeline) applyFill(ctx context.Context, d document, f filling, res cla
 			return dropFill(ctx, tx, f)
 		}
 		a := &applier{p: p, ctx: ctx, tx: tx, id: d.id, now: p.Now().Unix()}
-		switch x.Builtin {
-		case "sender":
-			if res.Sender != "" {
-				err = a.setRef("sender", x.Key, "senders", "sender_id", sql.NullInt64{}, res.Sender)
-			}
-		case "type":
-			if res.Type != "" {
-				err = a.setRef("type", x.Key, "types", "type_id", sql.NullInt64{}, res.Type)
-			}
-		case "person":
-			err = a.setList(x.Key, "person", res.People)
-		case "tag":
-			err = a.setList(x.Key, "tags", res.Tags)
-		case "note":
-			if res.Note != "" {
-				err = a.set("note", "note", res.Note, strJSON(""), strJSON(res.Note))
-			}
-		default:
-			if x.Kind == attributes.ID {
-				err = a.fillAccount(x, set.On("sender"), res)
-			} else if v, ok := res.Values[x.Key]; ok {
-				err = a.setValue(x, v)
-			}
-		}
-		if err != nil {
+		if err := a.fill(x, set, res); err != nil {
 			return err
 		}
 		if err := store.Reindex(ctx, tx, []int64{d.id}); err != nil {
@@ -384,6 +367,36 @@ func (p *Pipeline) applyFill(ctx context.Context, d document, f filling, res cla
 		}
 		return dropFill(ctx, tx, f)
 	})
+}
+
+// fill writes the answer for the one attribute, which the document does not hold.
+func (a *applier) fill(x attributes.Attribute, set attributes.Set, res classify.Result) error {
+	switch x.Builtin {
+	case "sender":
+		if res.Sender != "" {
+			return a.setRef("sender", x.Key, "senders", "sender_id", sql.NullInt64{}, res.Sender)
+		}
+	case "type":
+		if res.Type != "" {
+			return a.setRef("type", x.Key, "types", "type_id", sql.NullInt64{}, res.Type)
+		}
+	case "person":
+		return a.setList(x.Key, "person", res.People)
+	case "tag":
+		return a.setList(x.Key, "tags", res.Tags)
+	case "note":
+		if res.Note != "" {
+			return a.set("note", "note", res.Note, strJSON(""), strJSON(res.Note))
+		}
+	default:
+		if x.Kind == attributes.ID {
+			return a.fillAccount(x, set.On("sender"), res)
+		}
+		if v, ok := res.Values[x.Key]; ok {
+			return a.setValue(x, v)
+		}
+	}
+	return nil
 }
 
 // fillAccount is the account of a fill, which asks nothing: where a person

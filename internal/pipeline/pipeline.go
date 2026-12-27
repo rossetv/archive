@@ -27,6 +27,7 @@ import (
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/pdf"
+	"github.com/rossetv/archive/internal/reprocess"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
 	"github.com/rossetv/archive/internal/store"
@@ -126,6 +127,8 @@ type Deps struct {
 
 // Pipeline runs the document jobs.
 type Pipeline struct {
+	// scopes keeps what instructions can change, under mu.
+	scopes map[string]reprocess.Scope
 	Deps
 	mu   sync.Mutex
 	seen *inUse // nil until first looked at
@@ -291,7 +294,7 @@ func (p *Pipeline) client(ctx context.Context, c settings.AIChoice) (*ai.Client,
 	if c.Provider == "" || c.Model == "" {
 		return nil, ErrNoKey
 	}
-	return p.Client(ctx, c.Provider)
+	return p.Deps.Client(ctx, c.Provider)
 }
 
 // aiFailure turns an error from setting up or making an AI call into a job
@@ -397,7 +400,7 @@ func (p *Pipeline) changed(ctx context.Context, cfg settings.AI, provider string
 	if now != cfg {
 		return true
 	}
-	cur, err := p.Client(ctx, provider)
+	cur, err := p.Deps.Client(ctx, provider)
 	if err != nil {
 		return errors.Is(err, ErrNoKey)
 	}

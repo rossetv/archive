@@ -53,6 +53,8 @@ type fakeAI struct {
 	bodies         []string // every classify request, whole
 	// When set, a classify request it says true of is answered with a 400.
 	refuse func(body string) bool
+	// usage makes each answer report what it used.
+	usage bool
 }
 
 func newFakeAI(t *testing.T) (*fakeAI, *httptest.Server) {
@@ -130,8 +132,12 @@ func (f *fakeAI) serve(w http.ResponseWriter, r *http.Request) {
 		answer = f.classified
 	}
 	text, _ := json.Marshal(answer)
-	_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{
-		"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(text)}}}}})
+	reply := map[string]any{"status": "completed", "output": []any{map[string]any{
+		"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(text)}}}}}
+	if f.usage {
+		reply["usage"] = map[string]int{"input_tokens": 100, "output_tokens": 10}
+	}
+	_ = json.NewEncoder(w).Encode(reply)
 }
 
 type env struct {

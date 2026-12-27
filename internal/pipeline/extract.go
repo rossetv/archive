@@ -56,6 +56,10 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	thumbnail := func() { pdf.SaveThumbnail(ctx, p.PDF, p.Heavy, p.Files, d.sha, d.mime) }
 	if strings.HasPrefix(d.mime, "image/") {
 		thumbnail()
+		// A picture is scanned, whatever is in it.
+		if err := p.noteOrigin(ctx, d.id, false); err != nil {
+			return err
+		}
 		return p.finishExtract(ctx, d.id, 1, nil, nil, false, pl)
 	}
 
@@ -157,6 +161,31 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	thumbnail()
 	if later != nil {
 		return fileProblem(later)
+	}
+	wanted, err := p.originWanted(ctx, d.id)
+	if err != nil {
+		return err
+	}
+	if wanted && !engine.spent(ctx) {
+		digital, known, err := p.digitalPages(ctx, doc, func(n int) (string, error) {
+			// Read above, unless it failed or the document's room ran out.
+			if n <= last && !broken[n] && left >= 0 {
+				return texts[n-1], nil
+			}
+			if engine.spent(ctx) {
+				return "", errSpent
+			}
+			t, err := p.pageText(doc, ctx, n)
+			return t.Kept, err
+		})
+		if err != nil {
+			return fileProblem(err)
+		}
+		if known {
+			if err := p.noteOrigin(ctx, d.id, digital); err != nil {
+				return err
+			}
+		}
 	}
 	for n := 1; n <= doc.Pages; n++ {
 		if pl.ForceOCR || n <= checked && need[n-1] && !standing[n] || broken[n] {

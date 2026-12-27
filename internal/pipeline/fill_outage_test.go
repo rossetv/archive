@@ -33,7 +33,7 @@ func TestACallThatIsNeverAnsweredIsNotPaidForWithoutEnd(t *testing.T) {
 	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
 	p := New(e.p.Deps)
 	p.Now = func() time.Time { return now }
-	p.Client = func(context.Context, string) (*ai.Client, error) {
+	p.Deps.Client = func(context.Context, string) (*ai.Client, error) {
 		return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(silent.URL)), nil
 	}
 	p.fillWait = 100 * time.Millisecond
@@ -50,14 +50,14 @@ func TestACallThatIsNeverAnsweredIsNotPaidForWithoutEnd(t *testing.T) {
 		now = now.Add(48 * time.Hour)
 		if len(putOff) == 3 {
 			// A few of these must not make the first useless answer the last.
-			p.Client, p.fillWait = e.p.Client, fillCallWait
+			p.Deps.Client, p.fillWait = e.p.Deps.Client, fillCallWait
 			e.fake.set("expires", 7)
 			_, _ = p.fillOne(context.Background())
 			if got := e.str(t, `SELECT COUNT(*) FROM attribute_fills`); got != "1" {
 				t.Fatalf("dropped at the first useless answer after 3 unanswered calls")
 			}
 			e.exec(t, `UPDATE attribute_fills SET tries = 3, after = 0`)
-			p.Client = func(context.Context, string) (*ai.Client, error) {
+			p.Deps.Client = func(context.Context, string) (*ai.Client, error) {
 				return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(silent.URL)), nil
 			}
 			p.fillWait = 100 * time.Millisecond
@@ -168,7 +168,7 @@ func TestACallCutOffWithoutAnAnswerCountsAsATry(t *testing.T) {
 	}))
 	t.Cleanup(cut.Close)
 	p := New(e.p.Deps)
-	p.Client = func(context.Context, string) (*ai.Client, error) {
+	p.Deps.Client = func(context.Context, string) (*ai.Client, error) {
 		return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(cut.URL)), nil
 	}
 

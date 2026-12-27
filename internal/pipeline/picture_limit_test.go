@@ -172,7 +172,7 @@ func TestARefusedAnswerLengthCountsNoPictureTwice(t *testing.T) {
 		e.fake.serve(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	e.p.Client = func(context.Context, string) (*ai.Client, error) {
+	e.p.Deps.Client = func(context.Context, string) (*ai.Client, error) {
 		return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(srv.URL)), nil
 	}
 	id := e.upload(t, "scans.pdf", mixedPDF(slices.Repeat([]string{scanPage}, limits.MaxPages)...))

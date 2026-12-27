@@ -59,7 +59,7 @@ func refusingEnv(t *testing.T) (*env, *refusingAI) {
 		e.fake.serve(w, req)
 	}))
 	t.Cleanup(srv.Close)
-	e.p.Client = func(context.Context, string) (*ai.Client, error) {
+	e.p.Deps.Client = func(context.Context, string) (*ai.Client, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		return ai.New(ai.OpenAI, "test-key"+r.key, ai.WithBaseURL(srv.URL)), nil
@@ -349,7 +349,7 @@ func TestAnAcceptedScanStaysToBeReadAfterARefusedReadOfItsBlankPages(t *testing.
 	id := e.upload(t, "scan.pdf", pdfOf(""))
 	e.status(t, id, "needs_look")
 	e.jobsIdle(t)
-	e.p.Client = func(context.Context, string) (*ai.Client, error) { return nil, ErrNoKey }
+	e.p.Deps.Client = func(context.Context, string) (*ai.Client, error) { return nil, ErrNoKey }
 	e.rerun(t, id, "text")
 	e.status(t, id, "needs_look")
 	e.jobsIdle(t)

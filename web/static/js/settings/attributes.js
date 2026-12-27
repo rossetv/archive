@@ -1,10 +1,11 @@
-// Settings, Attributes: what the AI fills in on each document.
+// The attributes, as a section of a settings page: what the AI fills in on each document.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
 import { openMenu } from '../menu.js';
+import { loadStyles } from '../shell.js';
 import { KINDS, kindWords } from '../attributes.js';
-import { head, sgroup, toggle, checkbox, dialog, submitter, confirmDialog, holdHere } from './ui.js';
+import { sgroup, toggle, checkbox, dialog, submitter, confirmDialog, holdHere } from './ui.js';
 import { deleteAttribute } from './attribute-delete.js';
 import { draftAdvice, noteSaved, attributeRule } from './advice.js';
 
@@ -55,8 +56,15 @@ export async function offerFill(ctx, { key, name }, ask) {
   });
 }
 
-export async function attributes(c, ctx) {
-  let data = await api.get('/api/attributes');
+// The drawing each element shows, so that an older one does not write over a newer.
+const drawings = new WeakMap();
+
+// Draws into el, and may be asked again to draw anew. Nothing else on the page is touched.
+export async function attributes(el, ctx) {
+  const turn = {};
+  drawings.set(el, turn);
+  let [data] = await Promise.all([api.get('/api/attributes'), ...['rules', 'advice', 'attributes'].map((s) => loadStyles(`settings/${s}`))]);
+  if (drawings.get(el) !== turn) return;
   // The switches with a change on its way.
   const pending = new Set();
   let asked = 0;
@@ -64,7 +72,7 @@ export async function attributes(c, ctx) {
   const refresh = async () => {
     const mine = asked += 1;
     const next = await api.get('/api/attributes');
-    if (mine !== asked || !c.isConnected) return;
+    if (mine !== asked || !el.isConnected || drawings.get(el) !== turn) return;
     data = next;
     holdHere();
     draw();
@@ -237,11 +245,14 @@ export async function attributes(c, ctx) {
     const deleted = data.put_back.length > 0 && h('button', {
       type: 'button', class: 'btn ghost small', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => offerDeleted(e.currentTarget),
     }, icon('undo', 's'), 'Put back a default');
-    const add = h('button', { type: 'button', class: 'btn primary', disabled: data.on >= data.most, onclick: create }, icon('plus', 's'), 'New attribute');
-    c.replaceChildren(
-      head('Attributes', 'What the AI fills in on each document, beside its title, date and collection.', add),
-      sgroup('Your attributes', [`${data.on} of up to ${data.most} on`, data.on >= data.most && h('div', null, 'Turn one off to add another')],
-        data.attributes.map(row), deleted));
+    const add = h('button', { type: 'button', class: 'btn small', disabled: data.on >= data.most, onclick: create }, icon('plus', 's'), 'New attribute');
+    const group = sgroup('Attributes', [
+      h('div', null, 'What the AI fills in on each document. Each has its own rule; your instructions hold for all of them, and win.'),
+      h('div', null, `${data.on} of up to ${data.most} on${data.on >= data.most ? '. Turn one off to add another.' : ''}`)],
+    data.attributes.map(row), h('div', { class: 'put-and-add' }, deleted, add));
+    group.id = 'attributes';
+    group.classList.add('attrs');
+    el.replaceChildren(group);
   };
   draw();
 }

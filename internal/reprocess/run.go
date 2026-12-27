@@ -279,8 +279,10 @@ func (s *Service) Prune(ctx context.Context) error {
 			WHERE state = 'stopped' AND ended_at < ?`, now.Unix(), before); err != nil {
 			return err
 		}
-		// A batch still out is paid for, and has to be found and deleted.
+		// A batch still out is paid for, and has to be found and deleted. An undo
+		// cut off has to be there to be finished.
 		_, err := tx.ExecContext(ctx, `DELETE FROM reprocess_runs WHERE state = 'ended' AND ended_at < ?
+			AND NOT (why = 'undone' AND undone_at IS NULL)
 			AND id NOT IN (SELECT run_id FROM reprocess_batches WHERE state IN ('sending', 'sent', 'cancelling'))`, before)
 		return err
 	})

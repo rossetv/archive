@@ -433,6 +433,17 @@ func TestAnUndoCutOffIsStillOffered(t *testing.T) {
 	}
 }
 
+func TestPruneKeepsAnUndoThatWasCutOff(t *testing.T) {
+	w := newWorld(t)
+	id := w.start(fillCountry)[0].ID
+	w.exec(`UPDATE reprocess_runs SET state = 'ended', why = 'undone', ended_at = ? WHERE id = ?`, noon.Unix(), id)
+	w.clock = noon.Add(keptFor + time.Hour)
+	if err := w.s.Prune(ctx); err != nil {
+		t.Fatal(err)
+	}
+	w.run(id)
+}
+
 func TestOldRunsEndAndGo(t *testing.T) {
 	w := newWorld(t)
 	stopped := w.start(fillCountry)[0].ID

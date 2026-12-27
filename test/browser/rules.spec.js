@@ -720,6 +720,8 @@ test.describe("the AI's advice", () => {
     await open(page);
     await ai(standin, 'error500');
     const row = await add(page, REMIND);
+    // The first check has to have failed before the AI is made to hang.
+    await expect(row.getByRole('button', { name: 'Try again' })).toBeVisible();
     await ai(standin, 'hang');
     await row.getByRole('button', { name: 'Try again' }).press('Enter');
     await expect(row.getByText('Checking this instruction…')).toBeVisible();

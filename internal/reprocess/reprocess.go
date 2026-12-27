@@ -120,6 +120,7 @@ type Run struct {
 	Priced        bool
 	InputTokens   int64
 	OutputTokens  int64
+	Billed        int64 // calls that used input tokens
 }
 
 var (
@@ -180,7 +181,7 @@ func admin(p authz.Principal) error {
 const selectRuns = `SELECT r.id, r.batch, r.way, COALESCE(r.attribute_id, 0), COALESCE(a.key, ''), r.rules, r.name, r.scope,
 	r.provider, r.model, r.rate, r.state, r.why, r.resting, COALESCE(r.user_id, 0), r.via_claude, r.started_at,
 	COALESCE(r.ended_at, 0), COALESCE(r.undone_at, 0), COALESCE(r.estimate, 0), r.tokens, r.cost, r.priced,
-	r.input_tokens, r.output_tokens, COALESCE(r.first_estimate, 0), r.first_tokens
+	r.input_tokens, r.output_tokens, COALESCE(r.first_estimate, 0), r.first_tokens, r.billed
 	FROM reprocess_runs r LEFT JOIN attributes a ON a.id = r.attribute_id `
 
 // runs reads the runs that match the condition.
@@ -196,7 +197,7 @@ func runs(ctx context.Context, q db.Queryer, where string, args ...any) ([]Run, 
 		var rules, scope string
 		if err := rows.Scan(&r.ID, &r.Batch, &r.Way, &r.AttributeID, &r.Key, &rules, &r.Name, &scope,
 			&r.Provider, &r.Model, &r.Rate, &r.State, &r.Why, &r.Resting, &r.UserID, &r.ViaClaude, &r.StartedAt,
-			&r.EndedAt, &r.UndoneAt, &r.Estimate, &r.Tokens, &r.Cost, &r.Priced, &r.InputTokens, &r.OutputTokens, &r.FirstEstimate, &r.FirstTokens); err != nil {
+			&r.EndedAt, &r.UndoneAt, &r.Estimate, &r.Tokens, &r.Cost, &r.Priced, &r.InputTokens, &r.OutputTokens, &r.FirstEstimate, &r.FirstTokens, &r.Billed); err != nil {
 			return nil, err
 		}
 		if err := errors.Join(json.Unmarshal([]byte(rules), &r.Rules), json.Unmarshal([]byte(scope), &r.Scope)); err != nil {

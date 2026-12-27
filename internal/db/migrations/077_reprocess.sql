@@ -95,7 +95,8 @@ CREATE TABLE reprocess_runs (
     cost          INTEGER NOT NULL DEFAULT 0,
     priced        INTEGER NOT NULL DEFAULT 1,
     input_tokens  INTEGER NOT NULL DEFAULT 0,
-    output_tokens INTEGER NOT NULL DEFAULT 0
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    billed        INTEGER NOT NULL DEFAULT 0 -- calls that used input tokens
 );
 
 CREATE TABLE reprocess_batches (

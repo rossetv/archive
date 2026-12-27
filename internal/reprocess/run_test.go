@@ -282,6 +282,15 @@ func TestSpendKeepsWithinAQuarterAndACent(t *testing.T) {
 		"spent on bad answers": {use: func(w *world, id int64) {
 			w.exec(`UPDATE reprocess_runs SET cost = 300000 WHERE id = ?`, id)
 		}},
+		// Two done, one to be asked again, one not asked yet.
+		"one bad answer among a few": {use: func(w *world, id int64) {
+			w.answered(id, 50_150, 1, 2)
+			w.exec(`UPDATE reprocess_runs SET cost = cost + 50150, input_tokens = input_tokens + 1000000, billed = billed + 1 WHERE id = ?`, id)
+		}, within: true},
+		"no price, one bad answer among a few": {model: "some-model", use: func(w *world, id int64) {
+			w.answered(id, 0, 1, 2)
+			w.exec(`UPDATE reprocess_runs SET input_tokens = input_tokens + 1000000, billed = billed + 1 WHERE id = ?`, id)
+		}, within: true},
 		"no price, as many tokens": {model: "some-model", use: func(w *world, id int64) { w.answered(id, 0, 1) }, within: true},
 		"no price, more tokens": {model: "some-model", use: func(w *world, id int64) {
 			w.answered(id, 0, 1)

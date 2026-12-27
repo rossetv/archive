@@ -17,7 +17,7 @@ func TestARunGoesThroughEveryDocumentOnceAndLeavesNothingAtTheProvider(t *testin
 	w.onceEach(3)
 	w.clean()
 	r := w.run(id)
-	if r.Why != "" || r.Cost != 3*perDoc || r.InputTokens != 300_000 || r.OutputTokens != 1800 {
+	if r.Why != "" || r.Cost != 3*perDoc || r.InputTokens != 300_000 || r.OutputTokens != 1800 || r.Billed != 3 {
 		t.Errorf("%+v", r)
 	}
 	if n := w.count(`SELECT calls FROM ai_use WHERE model = ? AND way = 'redo' AND input_tokens = 300000 AND bytes > 0`, model); n != 3 {
@@ -297,12 +297,6 @@ func TestStopKeepsAnswersChangesNothingAndCarryOnSendsOnlyTheRest(t *testing.T) 
 	w.clean()
 }
 
-// afford lets a run spend what retries cost.
-func (w *world) afford(id int64) {
-	w.t.Helper()
-	w.exec(`UPDATE reprocess_runs SET estimate = 1000000000 WHERE id = ?`, id)
-}
-
 // rest is the figure the page shows for carrying on.
 func (w *world) rest(id int64) string {
 	w.t.Helper()
@@ -444,7 +438,6 @@ func TestDocumentsWithoutAnAnswerAreTriedAgainInTheSameRun(t *testing.T) {
 	w := newWorld(t, 4)
 	w.p.errs = map[int64]string{1: "api_error", 2: "refusal", 3: "broken"}
 	id := w.begin()
-	w.afford(id)
 	batch := w.run(id).Batch
 	w.finish(id)
 	// The failing provider gets three tries, a bad answer two, a refusal one.
@@ -466,7 +459,6 @@ func TestAnAnswerLeftOutIsAskedAgainButNotForEver(t *testing.T) {
 	w := newWorld(t, 2)
 	w.p.omit[2] = true
 	id := w.begin()
-	w.afford(id)
 	w.finish(id)
 	if w.docs(id, "unanswered") != 1 || w.f.used[1] != 1 || w.p.made() != 3 {
 		t.Errorf("%d batches, %s", w.p.made(), w.state())
@@ -477,7 +469,6 @@ func TestADocumentChangedMeanwhileIsAskedThreeTimes(t *testing.T) {
 	w := newWorld(t, 2)
 	w.f.outcome[1] = reprocess.Again
 	id := w.begin()
-	w.afford(id)
 	w.finish(id)
 	if p := w.p.paid(); p[1] != 3 || p[2] != 1 || w.docs(id, "unanswered") != 1 {
 		t.Errorf("paid %v, %s", p, w.state())
@@ -581,7 +572,7 @@ func TestTryingAgainUsesTheAnswerAlreadyPaidFor(t *testing.T) {
 	if _, err := w.s.Retry(context.Background(), boss, id, w.rest(id)); err != nil {
 		t.Fatal(err)
 	}
-	if r := w.run(id); r.Estimate != spent+10_200 {
+	if r := w.run(id); r.Estimate != spent+2*perDoc {
 		t.Errorf("agreed %d after %d spent: the paid answer is counted again", r.Estimate, spent)
 	}
 	w.finish(id)

@@ -141,26 +141,24 @@ func (s *Service) Spend(ctx context.Context, run Run) (Spending, error) {
 	return out, err
 }
 
-// rest estimates the documents in the two states that hold no paid answer, by
-// the document: from what
-// this run's answers really used, and until there are any from their share of
-// what was agreed at the start. What was spent on them comes off neither: they
-// have to be paid for again.
+// rest estimates the documents in the two states that hold no paid answer: from
+// what this run's billed calls really used, and until there are any from their
+// share of what was agreed at the start. What was spent on them comes off
+// neither: they have to be paid for again.
 func rest(ctx context.Context, q db.Queryer, run Run, state, other string) (Spending, error) {
 	out := Spending{Spent: run.Cost}
 	if run.Rate == free {
 		return out, nil
 	}
-	var left, got, total float64
-	rows, err := q.QueryContext(ctx, `SELECT count(*) FILTER (WHERE state IN (?, ?) AND answer IS NULL),
-		count(*) FILTER (WHERE state IN ('answered', 'done') AND bytes > 0), count(*)
+	var left, total float64
+	rows, err := q.QueryContext(ctx, `SELECT count(*) FILTER (WHERE state IN (?, ?) AND answer IS NULL), count(*)
 		FROM reprocess_documents WHERE run_id = ?`, state, other, run.ID)
 	if err != nil {
 		return out, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		if err := rows.Scan(&left, &got, &total); err != nil {
+		if err := rows.Scan(&left, &total); err != nil {
 			return out, err
 		}
 	}
@@ -168,8 +166,8 @@ func rest(ctx context.Context, q db.Queryer, run Run, state, other string) (Spen
 		return out, err
 	}
 	estimate := func(used, agreed int64) int64 {
-		if got > 0 && run.InputTokens > 0 {
-			return int64(math.Ceil(float64(used) / got * left))
+		if run.Billed > 0 {
+			return int64(math.Ceil(float64(used) / float64(run.Billed) * left))
 		}
 		return int64(math.Ceil(float64(agreed) * left / total))
 	}

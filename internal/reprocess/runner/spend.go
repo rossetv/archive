@@ -14,8 +14,8 @@ func spend(ctx context.Context, tx *sql.Tx, run reprocess.Run, u ai.Usage) error
 	if price, ok := ai.Price(run.Provider, run.Model); ok {
 		cost = price.Cost(u, run.Rate == "half")
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE reprocess_runs SET cost = cost + ?, input_tokens = input_tokens + ?, output_tokens = output_tokens + ?
-		WHERE id = ?`, cost, u.InputTokens, u.OutputTokens, run.ID)
+	_, err := tx.ExecContext(ctx, `UPDATE reprocess_runs SET cost = cost + ?, input_tokens = input_tokens + ?, output_tokens = output_tokens + ?,
+		billed = billed + ? WHERE id = ?`, cost, u.InputTokens, u.OutputTokens, min(u.InputTokens, 1), run.ID)
 	return err
 }
 

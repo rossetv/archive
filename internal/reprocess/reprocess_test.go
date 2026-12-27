@@ -196,7 +196,7 @@ func (w *world) answered(run int64, cost int64, docs ...int64) {
 	w.t.Helper()
 	for _, doc := range docs {
 		w.exec(`UPDATE reprocess_documents SET state = 'done', bytes = 100 WHERE run_id = ? AND document_id = ?`, run, doc)
-		w.exec(`UPDATE reprocess_runs SET cost = cost + ?, input_tokens = input_tokens + 1000000 WHERE id = ?`, cost, run)
+		w.exec(`UPDATE reprocess_runs SET cost = cost + ?, input_tokens = input_tokens + 1000000, billed = billed + 1 WHERE id = ?`, cost, run)
 	}
 }
 

@@ -60,7 +60,8 @@ export function changedList() {
 // has still to be read.
 function wanted() {
   if (!S.q) return null;
-  if (S.ask === null) return { needs: true, key: `read ${filterParams()}` };
+  // A link whose words no page has, and which does not say it was by meaning, is left to say so.
+  if (S.ask === null && (S.near || T.matches)) return { needs: true, key: `read ${filterParams()}` };
   if (!S.ask) return null;
   const params = filterParams();
   // Only where the list has documents with the words are they left out of the answer.

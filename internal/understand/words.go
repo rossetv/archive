@@ -11,12 +11,15 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+// connectives only join other words, so on their own they name nothing.
+const connectives = `a an the of for from to in on at by with about and or not
+de la le les el los der die das fur und do da dos un una uma con com para por ein eine`
+
 // filler are the words of a question that say nothing about which paper is meant.
-var filler = set(`a an the of for from to in on at by with if when and or not no my me i we our you your it its is are
+var connective, filler = set(connectives), set(connectives + ` when if no me my i we our you your it its is are
 was were be been do did does doing have has had will would can could should how much many what which where who why
 show find get give all any some every there this that these those last latest recent newest month pay paid spend spent
-cost costs need want look looking see please documents document papers paper files file about de la le les el los der
-die das fur und do da dos un una uma con com para por ein eine`)
+cost costs need want look looking see please documents document papers paper files file`)
 
 func set(words string) map[string]bool {
 	m := map[string]bool{}
@@ -144,6 +147,9 @@ func newNamer(names []Name) namer {
 
 // called are the people and types whose name has exactly the word w.
 func (n namer) called(w string) []Name {
+	if connective[w] {
+		return nil
+	}
 	var out []Name
 	for i, name := range n.names {
 		if (name.Key == "person" || name.Key == "type") && slices.Contains(n.words[i], w) {
@@ -151,6 +157,14 @@ func (n namer) called(w string) []Name {
 		}
 	}
 	return out
+}
+
+// whole reports whether w is a word of name and the rest of name was typed too.
+func (n namer) whole(name Name, w string, typed []word) bool {
+	words := n.words[slices.Index(n.names, name)]
+	return slices.Contains(words, w) && !slices.ContainsFunc(words, func(t string) bool {
+		return !connective[t] && !slices.ContainsFunc(typed, func(x word) bool { return x.text == t })
+	})
 }
 
 func (n namer) named(w string) []Name {

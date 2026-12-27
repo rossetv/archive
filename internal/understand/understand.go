@@ -170,6 +170,17 @@ func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning b
 			take(i)
 		}
 	}
+	// A connective inside a name that was typed whole goes with the name.
+	for i, w := range r.all {
+		if !connective[w.text] {
+			continue
+		}
+		for _, f := range filters {
+			if n.whole(f, w.text, r.all) {
+				r.named[i] = append(r.named[i], f)
+			}
+		}
+	}
 	// A filler word that became no filter is filler after all.
 	var rest []int
 	r.kept = slices.DeleteFunc(r.kept, func(i int) bool {

@@ -280,3 +280,26 @@ func TestAYearRunsFrom1950ToTheNextOne(t *testing.T) {
 		check(t, s, "passport "+value, want)
 	}
 }
+
+func TestAConnectiveNamesNothingOnItsOwn(t *testing.T) {
+	s := shelf{docs: []doc{
+		{kind: "Proof of Address", year: "2025", text: "boiler"},
+		{kind: "Terms and Conditions", year: "2025", text: "boiler"},
+		{kind: "Invoice", text: "boiler cost"},
+	}}
+	check(t, s, "what is the cost of the boiler", `words "boiler"`,
+		`filters "boiler" type=Proof of Address`, `filters "boiler" type=Terms and Conditions`)
+	// With the rest of the name typed, it is part of the name and nothing is left to ask.
+	for _, c := range []struct{ typed, want, ask string }{
+		{"proof of address 2025", `filters "" type=Proof of Address year=2025`, ""},
+		{"boiler terms and conditions 2025", `filters "boiler" type=Terms and Conditions year=2025`, "boiler"},
+	} {
+		got, err := Read(context.Background(), s, c.typed, now, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Choices) == 0 || show(got.Choices[0]) != c.want || got.Ask != c.ask {
+			t.Errorf("%s: got %v, ask %q", c.typed, got.Choices, got.Ask)
+		}
+	}
+}

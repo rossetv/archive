@@ -69,8 +69,8 @@ function view(from, gesture) {
 
   const edges = () => getComputedStyle(pad);
   const room = () => scroller.clientWidth - parseFloat(edges().paddingLeft) - parseFloat(edges().paddingRight);
-  // offsetTop is where the bar rests; its rect is not, while it rises into place.
-  const inset = () => ({ top: parseFloat(edges().paddingTop), bottom: scroller.getBoundingClientRect().bottom - bar.offsetTop + 8 });
+  // Offsets, since a rect moves while the panel and the bar slide into place.
+  const inset = () => ({ top: parseFloat(edges().paddingTop), bottom: scroller.offsetHeight - bar.offsetTop + 8 });
   // 100% is the size of the page under this one.
   const scroll = pageScroll({ doc, scroller, inset, fit: () => box.clientWidth, room });
   pad.append(scroll.el);

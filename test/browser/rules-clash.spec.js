@@ -201,7 +201,7 @@ test.describe('a clash the AI asks about', () => {
 
     await standin.control('/ai', { mode: 'hang' });
     await own.fill('As the paper has it');
-    await press(page, 'Answer');
+    await own.press('Enter');
     await expect(row(page, 3)).toContainText('You said “As the paper has it”.');
     await expect(row(page, 5)).toContainText('Working out new rules…');
     await expect(page.getByRole('button', { name: 'Keep both as they are' })).toBeDisabled();
@@ -209,10 +209,13 @@ test.describe('a clash the AI asks about', () => {
     await expect(row(page, 3)).toContainText('but the AI didn’t answer.', { timeout: 30_000 });
     await expect(own).toHaveValue('As the paper has it');
     await expect(row(page, 5)).toContainText('No suggestion yet');
+    const again = page.getByRole('button', { name: 'Try again' });
+    await expect(again).toBeFocused();
 
     await standin.control('/ai', { mode: 'ok' });
-    await press(page, 'Try again');
+    await again.press('Enter');
     await expect(page.getByText('Suggested changes')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Change (both rules|rule \d)$/ })).toBeFocused();
 
     await page.reload();
     await clash(page, 3, 5).click();

@@ -277,7 +277,9 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
     slot.el.replaceChildren(...next);
     if (!had) return;
     // The control pressed has been drawn anew, or has gone.
-    const to = slot.el.querySelector(`[data-k="${had.dataset.k}"]`) || slot.el.querySelector('[data-k="use"], [data-k="retry"], [data-k]') || slot.el;
+    // While an answer is worked out the element itself holds the keyboard, so that the answer's button can take it.
+    const find = (sel) => slot.el.querySelector(sel);
+    const to = find(`[data-k="${had.dataset.k}"]`) || find('[data-k="use"]') || find('[data-k="retry"]') || (!find('.spinner') && find('[data-k]')) || slot.el;
     to.focus({ preventScroll: true });
     if (caret !== null && to.matches('input')) to.setSelectionRange(caret, caret);
   };

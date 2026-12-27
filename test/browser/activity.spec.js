@@ -42,7 +42,7 @@ test.describe('someone who may only view, after an update', () => {
     await page.route('**/api/**', async (route) => {
       const response = await route.fetch();
       const headers = { ...response.headers(), ...(release && { 'Archive-Version': release }) };
-      if (!route.request().url().endsWith('/api/activity')) return route.fulfill({ response, headers });
+      if (new URL(route.request().url()).pathname !== '/api/activity') return route.fulfill({ response, headers });
       const json = await response.json();
       return route.fulfill({ response, headers, json: { ...json, needs_look: [{ id: 1, title: 'Letter', file: 'a.pdf', status: 'needs', cause: 'failed' }], needs_look_total: 1 } });
     });
@@ -65,7 +65,7 @@ test.describe('someone who may only view', () => {
 
   test('is told who can settle a doubt, not that it takes a few seconds', async ({ page }) => {
     await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
-    await page.route('**/api/activity', async (route) => {
+    await page.route('**/api/activity**', async (route) => {
       const response = await route.fetch();
       const json = await response.json();
       await route.fulfill({ response, json: { ...json, needs_look: [{ id: 1, title: 'Letter', file: 'a.pdf', status: 'needs', cause: 'doubt' }], needs_look_total: 1, needs_look_causes: { doubt: 1 } } });
@@ -78,7 +78,7 @@ test.describe('someone who may only view', () => {
   test('sees the pile, is offered nothing that changes it and is not counted as owing it', async ({ page }) => {
     // The made-up document has no file to picture.
     await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
-    await page.route('**/api/activity', async (route) => {
+    await page.route('**/api/activity**', async (route) => {
       const response = await route.fetch();
       const json = await response.json();
       await route.fulfill({ response, json: { ...json, needs_look: [{ id: 1, title: 'Letter', file: 'a.pdf', status: 'needs', cause: 'failed', can_retry: true }], needs_look_total: 1, retry_ids: [1] } });

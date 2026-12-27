@@ -11,7 +11,7 @@ const badge = (page) => page.getByRole('navigation').getByLabel(/waiting$/);
 
 // Answers Activity with what the stand-in says, changed.
 async function answer(page, change) {
-  await page.route('**/api/activity', async (route) => {
+  await page.route('**/api/activity**', async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: change(await response.json()) });
   });

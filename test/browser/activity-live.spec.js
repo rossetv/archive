@@ -25,7 +25,7 @@ async function activity(page, more) {
   const server = { now: { processing: [], needs_look: [], recent: [], held: [], warnings: [], rules_need: [], ...more }, asked: 0, status: 200 };
   // Made-up documents have no file to picture. On the context, which still answers for one asked for as the test ends.
   await page.context().route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
-  await page.route('**/api/activity', (route) => {
+  await page.route('**/api/activity**', (route) => {
     server.asked++;
     // `recent` is only what `lately` is made from: the server answers no such key.
     const { recent, ...now } = server.now;
@@ -204,7 +204,7 @@ test('an older answer arriving last does not replace a newer one', async ({ page
   await page.goto('/#/activity');
   await expect(review(page, 1)).toBeVisible();
   const held = [];
-  await page.route('**/api/activity', (route) => { held.push(route); });
+  await page.route('**/api/activity**', (route) => { held.push(route); });
   const answer = (route, needs) => route.fulfill({ json: { ...server.now, needs_look: needs, needs_look_total: needs.length, processing_total: 0, lately: lately([]) } });
   const look = () => page.evaluate(() => dispatchEvent(new Event('archive:uploaded')));
   await look();
@@ -213,7 +213,7 @@ test('an older answer arriving last does not replace a newer one', async ({ page
   await expect.poll(() => held.length).toBe(2);
   await answer(held[1], [undated(1), undated(2), undated(3)]);
   await expect(review(page, 3)).toBeVisible();
-  const late = page.waitForResponse('**/api/activity');
+  const late = page.waitForResponse('**/api/activity**');
   await answer(held[0], [undated(1), undated(2)]);
   await (await late).finished();
   // Another round trip, so the page has handled the late answer.

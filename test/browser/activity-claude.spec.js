@@ -36,7 +36,7 @@ test('quick changes by Claude fold where no name is told, and each keeps its own
     const at = `2026-01-05T12:00:0${n}Z`;
     return { at, change: { id: `c${n}`, at, what: `Set sender to ‘Acme ${n}’`, documents: 1, undo: `/api/bulk/c${n}/undo`, claude: true } };
   });
-  await page.route('**/api/activity', (route) => route.fulfill({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [],
+  await page.route('**/api/activity**', (route) => route.fulfill({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [],
     processing_total: 0, needs_look_total: 0, lately: { entries, more: false, changes: true } } }));
   await page.goto('/#/activity');
   const line = page.locator('button.chg-line');

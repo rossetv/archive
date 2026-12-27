@@ -56,10 +56,15 @@ export async function load() {
   mine.loading = true;
   let data;
   const wanted = { show: mine.show, count: mine.count };
+  // The same list read again keeps its end, however much has arrived above it. One far shorter than what is asked
+  // for has room enough without.
+  const had = mine.data?.lately.entries;
+  const from = had && mine.shown.show === wanted.show && had.length > mine.shown.count - PAGE / 2 && had.at(-1)?.at;
   try {
     // The server's own defaults are not sent.
-    const asks = new URLSearchParams(Object.entries(wanted).filter(([k, v]) => v !== (k === 'show' ? 'all' : PAGE))).toString();
-    data = await mine.ctx.api.get(asks ? `/api/activity?${asks}` : '/api/activity');
+    const asks = new URLSearchParams(Object.entries(wanted).filter(([k, v]) => v !== (k === 'show' ? 'all' : PAGE)));
+    if (from) asks.set('from', from);
+    data = await mine.ctx.api.get(asks.size ? `/api/activity?${asks}` : '/api/activity');
   } catch (e) {
     if (outdated()) return;
     mine.loading = false;

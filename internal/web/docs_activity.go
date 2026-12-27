@@ -78,7 +78,11 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	count, _ := strconv.Atoi(r.URL.Query().Get("count"))
-	if out.Lately, err = d.lately(ctx, p, r.URL.Query().Get("show"), count); err != nil {
+	var from int64
+	if t, err := time.Parse(time.RFC3339, r.URL.Query().Get("from")); err == nil {
+		from = t.Unix()
+	}
+	if out.Lately, err = d.lately(ctx, p, r.URL.Query().Get("show"), count, from); err != nil {
 		docsFail(w, err)
 		return
 	}
@@ -86,9 +90,10 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 }
 
 // lately merges the newest documents and the newest changes p may see, count
-// of them, and then whatever older changes belong to the last group of changes
-// among those. show keeps one kind where it is "documents" or "changes".
-func (d *Docs) lately(ctx context.Context, p authz.Principal, show string, count int) (api.Lately, error) {
+// of them or, where from is set, all of them since that second if those are more.
+// The older changes that belong to the last group of changes among those follow.
+// show keeps one kind where it is "documents" or "changes".
+func (d *Docs) lately(ctx context.Context, p authz.Principal, show string, count int, from int64) (api.Lately, error) {
 	if count <= 0 {
 		count = latelyCount
 	}
@@ -100,27 +105,27 @@ func (d *Docs) lately(ctx context.Context, p authz.Principal, show string, count
 	}
 	where, args := claudeScope(p, set)
 	out.Changes = where != "" || p.Admin()
-	// One past the count, of each kind, tells whether there is an older one.
-	var documents []api.DocumentRow
-	if show != "changes" {
-		if documents, err = d.newestDocuments(ctx, p, count+1); err != nil {
-			return out, err
-		}
-	}
 	var merged latelyMerged
-	// A group may reach past the changes read: more are read until it ends
-	// among them.
+	// One past the count, of each kind, tells whether there is an older one. A
+	// group or from may reach past what was read: more is read until neither does.
 	for limit := count + 1; ; limit *= 2 {
+		var documents []api.DocumentRow
+		if show != "changes" {
+			if documents, err = d.newestDocuments(ctx, p, limit); err != nil {
+				return out, err
+			}
+		}
 		var changes []claudeEntry
 		if show != "documents" {
 			if changes, err = d.newestChanges(ctx, p, where, args, limit); err != nil {
 				return out, err
 			}
 		}
-		if merged, err = mergeLately(documents, changes, count); err != nil {
+		if merged, err = mergeLately(documents, changes, count, from); err != nil {
 			return out, err
 		}
-		if len(changes) < limit || len(merged.shown) < limit {
+		if (len(changes) < limit || len(merged.shown) < limit) &&
+			(len(documents) < limit || len(merged.entries)-len(merged.shown) < limit) {
 			break
 		}
 	}
@@ -162,15 +167,15 @@ type latelyMerged struct {
 	more    bool
 }
 
-// mergeLately takes the count newest, and then the changes that still belong to
-// the last group of changes among them.
-func mergeLately(documents []api.DocumentRow, changes []claudeEntry, count int) (latelyMerged, error) {
+// mergeLately takes the count newest and any others since from, and then the
+// changes that still belong to the last group of changes among them.
+func mergeLately(documents []api.DocumentRow, changes []claudeEntry, count int, from int64) (latelyMerged, error) {
 	out := latelyMerged{entries: []api.LatelyEntry{}}
 	take := func() {
 		out.shown, out.at = append(out.shown, changes[0]), append(out.at, len(out.entries))
 		out.entries, changes = append(out.entries, api.LatelyEntry{}), changes[1:]
 	}
-	for len(out.entries) < count && len(documents)+len(changes) > 0 {
+	for len(documents)+len(changes) > 0 {
 		var added time.Time
 		if len(documents) > 0 {
 			var err error
@@ -178,7 +183,15 @@ func mergeLately(documents []api.DocumentRow, changes []claudeEntry, count int) 
 				return out, err
 			}
 		}
-		if len(changes) > 0 && (len(documents) == 0 || changes[0].at >= added.Unix()) {
+		isChange := len(changes) > 0 && (len(documents) == 0 || changes[0].at >= added.Unix())
+		next := added.Unix()
+		if isChange {
+			next = changes[0].at
+		}
+		if len(out.entries) >= count && (from == 0 || next < from) {
+			break
+		}
+		if isChange {
 			take()
 			continue
 		}

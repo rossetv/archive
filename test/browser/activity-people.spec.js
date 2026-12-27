@@ -119,14 +119,14 @@ const answered = (change) => ({ processing: [], needs_look: [], held: [], warnin
 
 test('a change on no document says no count', async ({ page }) => {
   const change = { id: 'c1', at: '2026-01-05T12:00:00Z', what: 'Turned off ‘Due’', documents: 0, who: 'Sam' };
-  await page.route('**/api/activity', (route) => route.fulfill({ json: answered(change) }));
+  await page.route('**/api/activity**', (route) => route.fulfill({ json: answered(change) }));
   await page.goto('/#/activity');
   await expect(page.locator('[data-change] .s')).toHaveText(/^Sam · \d\d:\d\d$/);
 });
 
 test('an undo answered after leaving Activity is still said, and the attributes are read again', async ({ page }) => {
   const change = { id: 'p1', at: '2026-01-05T12:00:00Z', what: 'Deleted the attribute ‘Sender’', documents: 0, undo: '/api/changes/p1/undo' };
-  await page.route('**/api/activity', (route) => route.fulfill({ json: answered(change) }));
+  await page.route('**/api/activity**', (route) => route.fulfill({ json: answered(change) }));
   let answer;
   const held = new Promise((done) => { answer = done; });
   await page.route('**/api/changes/p1/undo', async (route) => {
@@ -158,7 +158,7 @@ test('five rules changed one after another are one line, each with its own Undo,
   }
   expect(changed).toBe(5);
   // The stand-in made changes of its own a moment ago, which would fold in with these.
-  await page.route('**/api/activity', async (route) => {
+  await page.route('**/api/activity**', async (route) => {
     const response = await route.fetch();
     const json = await response.json();
     json.lately.entries = json.lately.entries.filter((e) => !earlier.has(e.change?.id));

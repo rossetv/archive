@@ -67,9 +67,10 @@ type ActivityResponse struct {
 
 // Lately is what happened, newest first: the newest ?count= documents and
 // changes (30 by default), of both kinds or, with ?show=documents or
-// ?show=changes, of one. A group of changes begun among them is given whole, so
-// there can be more than asked. More means there are older ones; Changes that
-// the reader may see changes at all.
+// ?show=changes, of one. With ?from=, the time of the oldest entry shown, every
+// one since then is given however many have arrived. A group of changes begun
+// among them is given whole, so there can be more than asked. More means there
+// are older ones; Changes that the reader may see changes at all.
 type Lately struct {
 	Entries []LatelyEntry `json:"entries"`
 	More    bool          `json:"more"`

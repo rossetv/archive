@@ -137,6 +137,8 @@ type editor struct {
 	stays map[idKey]int64
 	// kept are the added attributes the last edit marked without changing them.
 	kept []int64
+	// trashed is set while the undo of a reprocessing is at a document in the Trash.
+	trashed bool
 }
 
 func (s *Store) newEditor(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) *editor {

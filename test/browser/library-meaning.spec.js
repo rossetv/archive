@@ -299,3 +299,16 @@ test('Enter ahead of the answer leaves the keyboard on the first result once it 
   await enter('cover if the boiler breaks');
   await expect(rows(page).first()).toBeFocused();
 });
+
+test('the note promises a passage only where a row quotes one', async ({ page }) => {
+  await page.route('**/api/search/close*', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    for (const d of body.documents) d.match = null;
+    await route.fulfill({ response: res, json: body });
+  });
+  const box = await open(page);
+  await box.fill(HEATING);
+  await expect(close(page).first()).toBeVisible();
+  await expect(page.locator('.search-note')).toHaveText('No page has all of these words. These come close in meaning.');
+});

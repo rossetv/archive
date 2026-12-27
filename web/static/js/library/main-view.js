@@ -145,7 +145,10 @@ function searchNote() {
   if (n?.only) said = ['No page has all of these words. Showing ', h('strong', null, `“${n.only}”`), '.'];
   else if (n) said = [`No page says “${n.from}”. Showing `, h('strong', null, `“${n.to}”`), '.'];
   else if (near.waiting) said = 'No page has all of these words. Looking for what comes close in meaning…';
-  else said = `${/\s/.test(S.q) ? 'No page has all of these words.' : `No page says “${S.q}”.`} These come close in meaning, with the passage that does.`;
+  else {
+    const quoted = near.documents.some((d) => d.match?.quote) ? ', with the passage that does' : '';
+    said = `${/\s/.test(S.q) ? 'No page has all of these words.' : `No page says “${S.q}”.`} These come close in meaning${quoted}.`;
+  }
   return h('p', { class: 'search-note' }, said);
 }
 

@@ -14,7 +14,7 @@ import { list, chipFor, activeChips, openFilters } from './rail.js';
 import { startSelecting } from './select.js';
 import { arrivalsCard } from './arrivals.js';
 import { drawBarCount, clearSearch } from './search.js';
-import { placeBar } from './bar.js';
+import { placeBar, drawBar } from './bar.js';
 
 export function emptyArchive() {
   const input = h('input', { type: 'file', multiple: true, hidden: true, accept: 'application/pdf,image/jpeg,image/png,image/heic,.heic',
@@ -201,6 +201,8 @@ export function drawUnder() {
   drawTheEnd(T.main);
   markStuck();
   if (at) box.querySelector(`.entry[data-id="${at}"]`)?.focus({ preventScroll: true });
+  // A selection says how many of the ticked are on screen, and its actions reach those.
+  drawBar();
   const { state } = T.close;
   const found = closeDocs().length;
   if (state === 'silent') T.said.textContent = NO_ANSWER;

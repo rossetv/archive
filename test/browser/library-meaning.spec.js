@@ -135,6 +135,93 @@ test('with no answer the words are searched all the same, and one line says so',
   await expect(close(page)).toHaveCount(0);
 });
 
+const toTrash = (page, id) => page.evaluate(async (doc) => (await fetch(`/api/documents/${doc}/trash`, { method: 'POST', headers: { 'X-Archive': '1', 'X-Requested-With': 'XMLHttpRequest' } })).status, id);
+
+test('what has left the Library leaves what is close in meaning on the way back', async ({ page, standin, expectError }) => {
+  const box = await open(page);
+  await box.fill(HEATING);
+  await expect(close(page).first()).toBeVisible();
+  await page.locator('#q').press('Enter');
+  const ids = await close(page).evaluateAll((all) => all.map((el) => Number(el.dataset.id)));
+  const [opened, moved] = ids;
+  // Read further down, so that what goes is above the row being read.
+  const read = page.locator(`#close .entry[data-id="${ids[3]}"]`);
+  await read.evaluate((el) => scrollBy(0, el.getBoundingClientRect().top - 300));
+  await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, opened);
+  await expect(page.locator('.reader').first()).toBeVisible();
+  expect(await toTrash(page, opened)).toBe(204);
+  // As if it had gone to a collection this person cannot see.
+  await page.route(`**/api/documents/${moved}`, (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
+  expectError(404, `/api/documents/${moved}`);
+  await fetch(`${standin.info.control}/embeds`, { method: 'POST', signal: AbortSignal.timeout(10_000) });
+  const requests = asked(page);
+  let checked = 0;
+  page.on('response', (r) => { if (/\/api\/documents\/\d+$/.test(r.url())) checked++; });
+  await page.goBack();
+  await expect(read).toBeVisible();
+  const before = (await read.boundingBox()).y;
+  await expect(page.locator(`#close .entry[data-id="${opened}"]`)).toHaveCount(0);
+  await expect(page.locator(`#close .entry[data-id="${moved}"]`)).toHaveCount(0);
+  await expect(close(page)).toHaveCount(ids.length - 2);
+  expect(checked).toBe(ids.length);
+  expect(Math.abs((await read.boundingBox()).y - before)).toBeLessThan(1);
+  expect(requests).toEqual([]);
+  expect(await sent(standin)).toEqual([]);
+});
+
+// Every word of "pay" is on more pages than the list first shows, and some documents come close to it besides.
+const both = async (page) => {
+  const box = await open(page);
+  await box.fill('pay');
+  await expect(close(page).first()).toBeVisible();
+  await page.locator('#q').press('Enter');
+  await expect(page.locator('#results .more-row')).toBeVisible();
+};
+
+// What a bulk action would send, without doing it.
+const bulkSent = async (page) => {
+  const sentIds = [];
+  await page.route('**/api/bulk', async (route) => {
+    sentIds.push(route.request().postDataJSON().ids);
+    await route.fulfill({ json: { count: 0, skipped: [], batch: 0 } });
+  });
+  return sentIds;
+};
+
+const trash = (page) => page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Trash' });
+
+test('a row ticked under what is close in meaning is what a bulk action reaches, also once it is asked again', async ({ page }) => {
+  const sentIds = await bulkSent(page);
+  await both(page);
+  const row = close(page).first();
+  const id = Number(await row.getAttribute('data-id'));
+  const type = (await (await page.request.get(`/api/documents/${id}`)).json()).type.name;
+  await row.getByRole('checkbox').click();
+  await expect(page.getByRole('button', { name: '1 selected' })).toBeVisible();
+  // Its own type, so that it is still close in the list that follows.
+  await page.getByRole('complementary', { name: 'Filters' }).getByRole('button', { name: new RegExp(`^${type}\\s*\\d+$`) }).click();
+  await expect(page.locator(`#close .entry[data-id="${id}"]`)).toHaveClass(/picked/);
+  await expect(page.getByText(/hidden by filters/)).toBeHidden();
+  await trash(page).click();
+  await expect.poll(() => sentIds).toEqual([[id]]);
+});
+
+test('"Select all matching" takes the documents with the words, and no other', async ({ page }) => {
+  const sentIds = await bulkSent(page);
+  await both(page);
+  const total = Number((await (await page.request.get('/api/documents?limit=1&q=pay')).json()).total);
+  await close(page).first().getByRole('checkbox').click();
+  await page.getByRole('button', { name: '1 selected' }).click();
+  await page.getByRole('menuitem', { name: `Select all ${total} matching` }).click();
+  await expect(page.getByRole('button', { name: `${total} selected` })).toBeVisible();
+  await expect(close(page).first()).not.toHaveClass(/picked/);
+  await trash(page).click();
+  const { ids } = await (await page.request.get('/api/documents/ids?q=pay')).json();
+  await expect.poll(() => sentIds.length).toBe(1);
+  expect(new Set(sentIds[0])).toEqual(new Set(ids));
+  expect(sentIds[0]).toHaveLength(total);
+});
+
 test.describe('for somebody who does not see every collection', () => {
   test('nothing out of reach comes close', async ({ page, context, standin }) => {
     const found = async (who) => {

@@ -7,6 +7,7 @@ import { learnNames, drawRail } from './rail.js';
 import { drawMain, drawUnder } from './main-view.js';
 import { drawPreview, markShown } from './preview.js';
 import { closeIn, fallBack } from './panel.js';
+import { drawBar } from './bar.js';
 import { moveTo } from './keys.js';
 
 // The wait after the last key.
@@ -90,6 +91,8 @@ export function sync() {
     else T.close = { key: want.key, state: 'due', documents: [] };
     told();
     if (again && kept) refresh(want);
+    // Kept from before the person went elsewhere, where a document may have been trashed or moved.
+    else if (kept && kept.visit !== T.lib) prune(want.key);
   }
   again = false;
   if ((T.close.state === 'due' || T.close.state === 'wait') && !timer) schedule(want);
@@ -117,7 +120,53 @@ async function post(params, text, signal) {
 // A result close in meaning opens at its page with no words to mark.
 function kept(res) {
   if (res.facets) learnNames(res.facets);
-  return { state: res.state, documents: res.documents.map((d) => ({ ...d, near: true })), facets: res.facets };
+  return { state: res.state, documents: res.documents.map((d) => ({ ...d, near: true })), facets: res.facets, visit: T.lib };
+}
+
+// Takes out of a kept answer what is in Trash by now, or out of this person's reach. Each document is asked for by
+// itself, so that nothing is sent to be heard by meaning again.
+async function prune(key) {
+  const lib = T.lib;
+  const kept = answers.get(key);
+  kept.visit = lib;
+  const gone = new Set();
+  await Promise.all(kept.documents.map(async (d) => {
+    try {
+      if ((await M.ctx.api.get(`/api/documents/${d.id}`, { ask: false })).in_trash) gone.add(d.id);
+    } catch (e) {
+      if (e.status === 403 || e.status === 404) gone.add(d.id);
+    }
+  }));
+  if (T.lib !== lib || !gone.size) return;
+  const got = { ...kept, documents: kept.documents.filter((d) => !gone.has(d.id)) };
+  answers.set(key, got);
+  if (T.close?.key !== key) return;
+  if (gone.has(T.current)) T.current = null;
+  inPlace(gone, () => {
+    T.close = { key, ...got };
+    told();
+    if (T.docs.length) drawUnder();
+    else {
+      drawMain();
+      drawRail();
+    }
+  });
+  drawPreview();
+  markShown();
+  listed();
+}
+
+// Draws, and scrolls by what the row being read has moved.
+function inPlace(gone, draw) {
+  const seen = [...T.main.querySelectorAll('.entry[data-id]')].filter((r) => {
+    const box = r.getBoundingClientRect();
+    return !gone.has(Number(r.dataset.id)) && box.bottom > 0 && box.top < innerHeight;
+  });
+  const row = seen.find((r) => r.contains(document.activeElement)) || seen[0];
+  const top = row?.getBoundingClientRect().top;
+  draw();
+  const now = row && T.main.querySelector(`.entry[data-id="${row.dataset.id}"]`);
+  if (now && scrollY > 0) scrollBy(0, now.getBoundingClientRect().top - top);
 }
 
 async function send() {
@@ -145,7 +194,9 @@ async function send() {
 async function refresh(want) {
   const lib = T.lib;
   const res = await post(want.params, want.ask);
-  if (T.lib !== lib || res.state !== 'ok') return;
+  if (T.lib !== lib) return;
+  // With no answer, what is kept stands, less what has gone.
+  if (res.state !== 'ok') return prune(want.key);
   const got = kept(res);
   answers.set(want.key, got);
   if (T.close?.key !== want.key) return;
@@ -199,6 +250,7 @@ function arrive() {
   drawMain();
   drawRail();
   drawPreview();
+  drawBar();
   listed();
   markShown();
   closeIn();

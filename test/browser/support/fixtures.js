@@ -72,7 +72,7 @@ const test = base.test.extend({
     if (shared) await (await shared).stop();
   }, { scope: 'worker' }],
 
-  // Making a stand-in's data takes seconds, so the next test's is started while this one runs.
+  // A stand-in takes a moment to start, so the next test's is started while this one runs.
   freshStandin: [async ({ standinFlags }, use) => {
     let next;
     await use(() => {

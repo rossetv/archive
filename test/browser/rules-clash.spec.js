@@ -14,6 +14,7 @@ const test = fixtures.test.extend({
 });
 // Nothing is shared between these tests, not even to warm the browser.
 test.use({ standinFlags: ['-empty'] });
+test.describe.configure({ mode: 'parallel' });
 
 const PATH = '/#/settings/rules';
 const rows = (page) => page.locator('.rules-list .rule');

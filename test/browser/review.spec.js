@@ -7,6 +7,7 @@ const { account, answerFirstPages, signIn, ask } = require('./support/session');
 
 // Every test settles documents, so each has an Archive of its own.
 test.use({ ownStandin: true });
+test.describe.configure({ mode: 'parallel' });
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 const read = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();

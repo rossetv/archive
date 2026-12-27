@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-// Builds the made-up Archive once; every worker starts its own copy of it.
+// Builds the stand-in program, beside which the tests keep the made-up Archive of each kind to copy.
 module.exports = () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-standin-bin-'));
   const bin = path.join(dir, 'standin');

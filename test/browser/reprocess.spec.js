@@ -4,6 +4,7 @@ const { noSidewaysScroll } = require('./support/helpers');
 // gpt-6-luna has a known price, so the estimates carry one.
 const PRICED = ['-attributes', 'settings', '-model', 'gpt-6-luna'];
 test.use({ standinFlags: PRICED, ownStandin: true });
+test.describe.configure({ mode: 'parallel' });
 
 const BRITISH = 'Always write in British English.';
 const LONG = 30_000;

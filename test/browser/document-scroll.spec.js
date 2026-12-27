@@ -2,6 +2,7 @@
 const { test, expect } = require('./support/fixtures');
 
 test.use({ standinFlags: ['-pages'] });
+test.describe.configure({ mode: 'parallel' });
 
 const leaf = (page, n, of = 48) => page.getByRole('group', { name: `Page ${n} of ${of}`, exact: true });
 const picture = (page, n, of = 48) => page.getByRole('img', { name: `Page ${n} of ${of}`, exact: true });

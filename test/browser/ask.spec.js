@@ -4,6 +4,7 @@ const { noSidewaysScroll, openDetails } = require('./support/helpers');
 // gpt-6-luna has a known price, so the estimates carry one.
 const PRICED = ['-attributes', 'settings', '-model', 'gpt-6-luna'];
 test.use({ standinFlags: PRICED, ownStandin: true });
+test.describe.configure({ mode: 'parallel' });
 
 const LONG = 30_000;
 const COUNTRY = 'I want all documents to have an attribute with their country of issue';

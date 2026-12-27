@@ -5,6 +5,7 @@ const { startStandin } = require('./support/standin');
 const { behindAGateway, signOutFromMenu } = require('./support/session');
 
 test.use({ standinFlags: ['-empty'], ownStandin: true, user: null });
+test.describe.configure({ mode: 'parallel' });
 
 test('the setup link creates the first admin through the code step', async ({ page, standin, expectError }) => {
   expectError(401, '/api/me');

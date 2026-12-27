@@ -3,6 +3,7 @@ const { test, expect } = require('./support/fixtures');
 const { openDetails } = require('./support/helpers');
 
 test.use({ standinFlags: ['-pages'] });
+test.describe.configure({ mode: 'parallel' });
 
 const FIRST = 'Tamberline Heating';
 const SECOND = 'Fennimore Boiler Register';

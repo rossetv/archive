@@ -20,6 +20,7 @@ const ANSWER_LIMIT = 90_000;
 const KEPT = 'archive-ask';
 const WORKING = 'Working out what to add…';
 const ALL_FULL = 'You have all 40 instructions. Delete one to add this.';
+const SAVE_FIRST = 'Your saved list still has all 40 instructions. Press Save first, then add this.';
 const STALE = 'Your instructions have changed since this page was opened, so this press added nothing. Reload the page to see them.';
 const UNANSWERED = 'No answer came back, so it may or may not have been added. Reload the page and look at the list before you try again.';
 const ORIGIN = 'Digital-born when the file was made on a computer, Scanned when its pages are pictures of paper. Archive sees this in the file itself. A scanner’s PDF that carries its own text counts as Digital-born.';
@@ -87,6 +88,8 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
   let asked = [];
   let timer;
   let writing = false;
+  // Puts the open card right when the lists on the page change.
+  let recheck = null;
 
   const field = h('textarea', {
     class: 'field', id: 'ask', rows: '1', maxlength: 1000, 'aria-describedby': 'ask-help',
@@ -109,6 +112,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     clearTimeout(timer);
     state = '';
     asked = [];
+    recheck = null;
     out.replaceChildren();
   }
   const clear = () => { keep(''); field.value = ''; drop(); fit(field); paint(); };
@@ -151,11 +155,19 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     };
   }
 
+  // Why one more instruction cannot be added. The server counts what is stored, so a deletion not saved yet
+  // makes no room.
+  const noRoom = () => {
+    const { texts, stored } = instructions();
+    if (stored >= MOST_INSTRUCTIONS && texts.length < MOST_INSTRUCTIONS) return SAVE_FIRST;
+    return Math.max(stored, texts.length) >= MOST_INSTRUCTIONS ? ALL_FULL : '';
+  };
+
   // Adds the typed words as an instruction, and offers the filed documents as a save does.
   async function asWritten() {
     const text = oneLine(field.value);
     if (!text || writing) { field.focus(); return; }
-    if (instructions().texts.length >= MOST_INSTRUCTIONS) { refused(ALL_FULL); return; }
+    if (noRoom()) { refused(noRoom()); return; }
     writing = true;
     const release = hold();
     try {
@@ -254,7 +266,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
   }
 
   function proposal({ cannot, attribute, instruction }, list) {
-    const stored = attribute && list.attributes.find((a) => a.key === attribute.key);
+    let stored = attribute && list.attributes.find((a) => a.key === attribute.key);
     // The parts still in the card, as they are typed.
     const parts = {};
     if (attribute) parts.attribute = { ...attribute, names: (stored?.values || []).map((v) => v.name), values: stored?.values || [] };
@@ -300,13 +312,18 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     const blocked = () => {
       const a = parts.attribute;
       if (a && a.do !== 'change' && !stored?.on && list.on >= list.most) return `Twelve attributes are on already. Turn one off to ${a.do === 'add' ? 'add this' : 'turn this on'}.`;
-      return parts.instruction && instructions().texts.length >= MOST_INSTRUCTIONS ? ALL_FULL : '';
+      return parts.instruction ? noRoom() : '';
     };
 
     const note = h('p', { class: 'alert', role: 'alert', hidden: true });
+    // What the note was last told of the lists, so that a failure it shows since is not wiped.
+    let fullSaid = '';
     const tellFull = () => {
-      note.textContent = blocked();
-      note.hidden = !note.textContent;
+      const full = blocked();
+      if (full === fullSaid) return;
+      fullSaid = full;
+      note.textContent = full;
+      note.hidden = !full;
     };
     const btn = h('button', { type: 'button', class: 'btn primary' });
     const relabel = () => {
@@ -465,6 +482,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       adding = true;
       stale.hidden = true;
       note.hidden = true;
+      fullSaid = '';
       clearTimeout(timer);
       card.querySelectorAll('input, textarea, select').forEach((x) => { x.disabled = true; });
       const release = hold();
@@ -505,6 +523,15 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     show('card', ...(cannot ? [cantLine(cannot)] : []), card);
     tellFull();
     relabel();
+    recheck = (now) => {
+      if (adding) return;
+      if (now) {
+        list = now;
+        stored = attribute && list.attributes.find((x) => x.key === attribute.key);
+      }
+      tellFull();
+      relabel();
+    };
     card.querySelectorAll('textarea').forEach(fit);
     // A plain instruction is two presses of Enter: the choice that stands costs nothing.
     if (take) {
@@ -524,4 +551,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
   requestAnimationFrame(() => fit(field));
   styled.then(() => requestAnimationFrame(() => fit(field)));
   api.get('/api/rule-advice?list=filing').then((r) => { noAI = !r.ready; paint(); }, () => {});
+
+  // Called when the instructions change, and with the new list when the attributes do.
+  return { listsChanged: (attributes) => recheck?.(attributes) };
 }

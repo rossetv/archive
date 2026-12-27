@@ -41,7 +41,7 @@ function ruleWords(text, quote) {
 // The instructions, drawn into box from what the server holds. y is where the person stood before a save, or
 // null, saved the words that save made new, and wanted what an address from Activity names. going gives the
 // instructions a run is going through, and redraw reads them anew.
-function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw }) {
+function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw, changed }) {
   const list = r.rules.map((x) => ({ ...x }));
   const was = new Map(r.rules.map((x) => [x.id, x.text]));
   let open = null;
@@ -122,7 +122,7 @@ function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw 
     return made.length ? 'told' : undefined;
   }, redraw, () => (unsaved() ? sent() : ''));
   // The bar shows itself at any mark, and an empty rule is no change yet.
-  const mark = () => { if (document.querySelector('.savebar:not(.leaving)') || unsaved()) bar.mark(); };
+  const mark = () => { changed(); if (document.querySelector('.savebar:not(.leaving)') || unsaved()) bar.mark(); };
   // As tall as its words, so that none are cut off on a narrow screen.
   const fit = (el) => { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`; };
   const fitAll = () => box.querySelectorAll('textarea').forEach(fit);
@@ -291,7 +291,7 @@ function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw 
   };
   draw();
   return {
-    held: () => ({ version: r.version, texts: sent().map((x) => x.text), unsaved: unsaved() }),
+    held: () => ({ version: r.version, stored: r.rules.length, texts: sent().map((x) => x.text), unsaved: unsaved() }),
     added,
     resized,
     stop: () => advised.stop(),
@@ -328,11 +328,14 @@ export async function rules(c, ctx, toAttributes) {
   const askBox = h('div');
   const rulesBox = h('div');
   const attrsBox = h('div');
-  const [r] = await Promise.all([api.get('/api/rules'), attributes(attrsBox, ctx)]);
+  let box;
+  const changed = (now) => box?.listsChanged(now);
+  const drawAttributes = () => attributes(attrsBox, ctx, changed);
+  const [r] = await Promise.all([api.get('/api/rules'), drawAttributes()]);
   // The instructions a run is going through.
   let going = new Set();
   let part;
-  const make = (from) => instructions(ctx, { c, box: rulesBox, askBox, going: () => going, redraw, ...from });
+  const make = (from) => instructions(ctx, { c, box: rulesBox, askBox, going: () => going, redraw, changed, ...from });
   // After a save, which has kept the place, or a discard.
   async function redraw() {
     const at = keptPlace();
@@ -347,6 +350,7 @@ export async function rules(c, ctx, toAttributes) {
       part.stop();
       part = make({ r: now, y: at, saved: made });
       part.start();
+      changed();
     } catch (e) {
       rulesBox.replaceChildren(failed(e, redraw));
     } finally {
@@ -362,10 +366,10 @@ export async function rules(c, ctx, toAttributes) {
     going = new Set(runs.filter((x) => x.state === 'running' && !x.undone && !x.key).flatMap((x) => x.rules));
     part.watched();
   };
-  ask(askBox, ctx, {
+  box = ask(askBox, ctx, {
     instructions: () => part.held(),
     added: (now) => part.added(now),
-    attributesChanged: () => attributes(attrsBox, ctx),
+    attributesChanged: drawAttributes,
   });
   c.replaceChildren(head('Classification rules', 'How the AI files your documents.'),
     askBox, strips(ctx, { onEdit: (run) => part.reworded(run), onChange: watched }), rulesBox, attrsBox);

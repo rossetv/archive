@@ -374,3 +374,40 @@ test('an answer that arrives while something else is typed takes neither the key
   expect(adds).toEqual([]);
   expect(await rules(page)).toEqual(before);
 });
+
+// Fills the list of instructions up to the 40 it takes.
+async function fillInstructions(page) {
+  const { version, rules: have } = await api(page, 'get', '/api/rules');
+  await api(page, 'put', '/api/rules', { version, rules: [...have, ...Array.from({ length: 40 - have.length }, (_, i) => ({ text: `Rule of thumb ${i}` }))] });
+}
+
+test('a card that says a list is full comes right when room is made, with its edits and choice kept', async ({ page }) => {
+  await home(page);
+  await fillInstructions(page);
+  for (let n = (await api(page, 'get', '/api/attributes')).on; n < 12; n += 1) {
+    await api(page, 'post', '/api/attributes', { name: `Spare ${n}`, kind: 'text', rule: 'A few words.' });
+  }
+  await page.reload();
+  const requests = sent(page, '/api/rule-request');
+  await request(page, COUNTRY);
+  await card(page).getByLabel('Name', { exact: true }).fill('Where from');
+  await filed(page).check();
+  await expect(card(page).getByRole('alert')).toContainText('Twelve attributes are on already.');
+  await page.getByRole('switch', { name: 'Use Spare 11' }).click();
+  await expect(card(page).getByRole('alert')).toHaveCount(0);
+  await expect(main(page)).toBeEnabled();
+  await expect(card(page).getByLabel('Name', { exact: true })).toHaveValue('Where from');
+  await expect(filed(page)).toBeChecked();
+  expect(requests).toHaveLength(1);
+
+  await request(page, BRITISH);
+  const why = card(page).getByRole('alert');
+  await expect(why).toContainText('Delete one');
+  await page.getByRole('button', { name: /^Delete instruction 40/ }).click();
+  // Not stored yet: the server would still refuse.
+  await expect(why).toContainText('Press Save first');
+  await expect(main(page)).toBeDisabled();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(why).toHaveCount(0);
+  await expect(main(page)).toBeEnabled();
+});

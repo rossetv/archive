@@ -21,7 +21,7 @@ const NO_COST = 'The cost isn’t shown yet. Wait for it, or choose “New ones 
 const drawings = new WeakMap();
 
 // Draws into el, and may be asked again to draw anew. Nothing else on the page is touched.
-export async function attributes(el, ctx) {
+export async function attributes(el, ctx, changed) {
   const turn = {};
   drawings.set(el, turn);
   let [data] = await Promise.all([api.get('/api/attributes'), ...['rules', 'advice', 'reprocess', 'attributes'].map((s) => loadStyles(`settings/${s}`))]);
@@ -37,6 +37,7 @@ export async function attributes(el, ctx) {
     data = next;
     holdHere();
     draw();
+    changed?.(data);
   };
 
   // Turned on, it fills in for new documents at once; the filed ones are offered, with the cost first.

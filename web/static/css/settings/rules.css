@@ -11,6 +11,9 @@
 .tbl.coll th:first-child { width: 40%; }
 .tbl.coll th.num { width: 112px; }
 .tbl.coll th.end { width: 68px; }
+/* A name on a phone grows with its words, from the height of any other field. */
+.tbl.coll textarea.field { display: block; min-height: var(--size-control); padding-block: var(--space-8); overflow: hidden; overflow-wrap: anywhere; resize: none; }
+@media (pointer: coarse) { .tbl.coll textarea.field { min-height: var(--size-touch); padding-block: var(--space-10); } }
 /* Where the count ends the row it is a phrase ("44 you can see"), which wraps and never leaves the card. */
 .tbl.coll td.num { white-space: normal; }
 @media (width >= 700px) { .tbl.coll th.num:last-child { width: 168px; } }

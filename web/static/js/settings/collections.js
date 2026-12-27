@@ -88,9 +88,38 @@ export async function collections(c, ctx) {
       }
     }
   }, () => reload(ctx), () => [rows.filter((r) => r.id > 0 || r.name.trim()), defaultId, rules]);
-  const nameFields = () => c.querySelectorAll('input[aria-label="Collection name"]');
+  const nameFields = () => c.querySelectorAll('.tbl.coll [aria-label="Collection name"]');
   const touchCols = () => { colsDirty = true; bar.mark(); };
   const touchRules = () => { rulesDirty = true; bar.mark(); };
+
+  // A one-line box cuts a long name off on a phone, so there it is a box that grows with its words.
+  const narrow = matchMedia('(width < 700px)');
+  const fit = (el) => { if (el.tagName === 'TEXTAREA') { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`; } };
+  const nameField = (r) => {
+    const attrs = {
+      'aria-label': 'Collection name', placeholder: 'Name',
+      oninput: (e) => {
+        const el = e.target;
+        if (/\n/.test(el.value)) el.value = el.value.replace(/\n+/g, ' ');
+        fit(el);
+        r.name = el.value;
+        touchCols();
+        c.querySelectorAll(`[data-col="${r.id}"]`).forEach((x) => { x.textContent = nameOf(r.id); });
+      },
+    };
+    if (!narrow.matches) return input({ value: r.name, ...attrs });
+    const el = h('textarea', { class: 'field compact', rows: 1, ...attrs, onkeydown: (e) => { if (e.key === 'Enter') e.preventDefault(); } });
+    el.value = r.name;
+    return el;
+  };
+  // A phone turned on its side is wide enough for the other box.
+  const refit = () => nameFields().forEach((old, i) => {
+    let el = old;
+    if ((el.tagName === 'TEXTAREA') !== narrow.matches) old.replaceWith(el = nameField(rows[i]));
+    fit(el);
+  });
+  addEventListener('resize', refit);
+  addCleanup(() => removeEventListener('resize', refit));
 
   const removeCollection = (row) => {
     const pointing = rules.filter((r) => r.collection === row.id);
@@ -151,7 +180,7 @@ export async function collections(c, ctx) {
     c.append(sgroup('Collections', 'A collection can be removed only when it has no documents, none in Trash either: ' + trash, h('table', { class: 'tbl coll' },
       h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-phone' }, 'Seen by'), h('th', { class: 'num' }, 'Documents'), h('th', { class: 'end' }))),
       h('tbody', null, rows.map((r) => h('tr', null,
-        h('td', null, input({ value: r.name, 'aria-label': 'Collection name', placeholder: 'Name', oninput: (e) => { r.name = e.target.value; touchCols(); c.querySelectorAll(`[data-col="${r.id}"]`).forEach((el) => { el.textContent = nameOf(r.id); }); } }), seenBy(r)),
+        h('td', null, nameField(r), seenBy(r)),
         seenCell(r),
         countCell(r),
         h('td', { class: 'num' }, !r.documents && !r.in_trash && r.id !== defaultId && h('button', {
@@ -181,6 +210,7 @@ export async function collections(c, ctx) {
       [...ruleRows, otherwise],
       h('button', { type: 'button', class: 'btn small', disabled: !rows.length, onclick: () => editRule(null, (r) => { rules.push(r); saveRule(rules.length - 1); }) }, icon('plus', 's'), 'Add rule')),
       h('p', { class: 'hint after' }, 'The AI checks plain-language rules while it classifies. Changing rules does not move documents already filed: to apply them, select those in the Library and choose Read again → File again with AI.'));
+    refit();
   };
   draw();
   const loaded = advised.load().then(() => {

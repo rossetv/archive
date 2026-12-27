@@ -156,6 +156,26 @@ test('on a phone each collection says who sees it', async ({ page }) => {
   await expect(page.locator('tbody tr').first().getByText(/^Seen by \S/)).toBeVisible();
 });
 
+test.describe('a long collection name', () => {
+  test.use({ ownStandin: true });
+  test('on a phone it is read whole, stays one line of text and saves', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, 'collections', 'Collections');
+    const name = page.getByRole('textbox', { name: 'Collection name' }).first();
+    await name.fill('Papers of a household with a remarkably long\nname to test wrapping');
+    await name.press('Enter');
+    const long = 'Papers of a household with a remarkably long name to test wrapping';
+    await expect(name).toHaveValue(long);
+    expect(await name.evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true);
+    const bar = page.getByRole('region', { name: 'Unsaved changes' });
+    await bar.getByRole('button', { name: 'Save' }).click();
+    await expect(bar).toHaveCount(0);
+    await page.reload();
+    // Listed by name, so it is no longer the first.
+    await expect.poll(() => page.getByRole('textbox', { name: 'Collection name' }).evaluateAll((els) => els.map((el) => el.value))).toContain(long);
+  });
+});
+
 test('merging shows three of the titles and counts the rest', async ({ page }) => {
   const samples = ['One', 'Two', 'Three', 'Four', 'Five'];
   await page.route('**/api/taxonomy/*/*/impact', (route) => route.fulfill({ json: { id: 1, name: 'x', documents: 15, in_trash: 2, samples } }));

@@ -24,7 +24,6 @@ const FAILED = {
   noai: () => ['no AI is set up. Set one up in ', providers(), '. '],
 };
 const unanswered = () => ['the AI didn’t answer. '];
-const WORKING = 'Working out new rules…';
 // A run of unchanged words is cut only where that saves a line or more.
 const LONG = 14;
 const KEPT_WORDS = 7;
@@ -48,7 +47,6 @@ export function diff(from, to) {
   return runs;
 }
 
-const listed = (ns) => (ns.length > 1 ? `rules ${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}` : `rule ${ns[0]}`);
 let parts = 0;
 
 // Answers on their way, by the two rules' words: the page may be left and drawn anew before one lands.
@@ -62,7 +60,10 @@ const nameOf = (p) => JSON.stringify([...p.texts].sort());
 // proposal is, and quote the words of it that clash. only: it is in a clash neither settled nor kept, so nothing
 // else is said of it yet.
 // ask: { keep(pair), answer(pair, text, again) } answers as POST /api/rule-advice/keep-both and /answer do.
-export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
+export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun = 'rule' }) {
+  const working = `Working out new ${noun}s…`;
+  const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
+  const listed = (ns) => (ns.length > 1 ? `${noun}s ${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}` : `${noun} ${ns[0]}`);
   loadStyles('settings/advice');
   const part = ++parts;
   let pairs = [];
@@ -109,7 +110,7 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
     const edits = merged ? [{ key: first, text: merged }, { key: second, remove: true }]
       : p.keys.filter((k) => newText(p, k)).map((k) => ({ key: k, text: newText(p, k) }));
     const settled = { words: () => {
-      if (merged) return `Rules ${n[0]} and ${n[1]} are now this one rule.`;
+      if (merged) return `${Noun}s ${n[0]} and ${n[1]} are now this one ${noun}.`;
       return edits.length > 1 ? null : 'Changed.';
     }, texts: edits };
     p.settled = settled;
@@ -119,10 +120,10 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
       back();
       paint();
       focus(first, p.id);
-      say(merged ? 'Both rules are back' : 'Your wording is back');
+      say(merged ? `Both ${noun}s are back` : 'Your wording is back');
     };
     paint();
-    say(merged ? `Rules ${n[0]} and ${n[1]} are now one rule. Not saved yet.` : `${edits.length > 1 ? `Rules ${n[0]} and ${n[1]}` : `Rule ${number(edits[0].key)}`} changed. Not saved yet.`);
+    say(merged ? `${Noun}s ${n[0]} and ${n[1]} are now one ${noun}. Not saved yet.` : `${edits.length > 1 ? `${Noun}s ${n[0]} and ${n[1]}` : `${Noun} ${number(edits[0].key)}`} changed. Not saved yet.`);
     focus(edits.some((e) => e.key === key && !e.remove) ? key : edits[0].key, 'undo');
   };
 
@@ -132,7 +133,7 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
     pairs = pairs.filter((x) => x !== p);
     open = null;
     paint();
-    toast('One of these rules has changed since, so the suggestion is gone.');
+    toast(`One of these ${noun}s has changed since, so the suggestion is gone.`);
     return true;
   };
 
@@ -148,7 +149,7 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
     tellCount();
     if (!onPage()) return;
     paint();
-    say('You kept both rules');
+    say(`You kept both ${noun}s`);
     focus(key, p.id);
   };
 
@@ -176,7 +177,7 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
     p.failed = null;
     p.working = true;
     paint();
-    say(WORKING);
+    say(working);
     const name = nameOf(p);
     const { said, typed, again, question, answers, first } = p;
     const job = { held: { said, typed, again, question, answers, first } };
@@ -204,7 +205,7 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
     paint();
   };
 
-  const tag = (key) => h('span', { class: 'badge accent tiny' }, `Rule ${number(key)}`);
+  const tag = (key) => h('span', { class: 'badge accent tiny' }, `${Noun} ${number(key)}`);
   const quoted = (text) => `“${text}”`;
 
   const question = (p) => {
@@ -230,7 +231,7 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
       if (t) return [h(t, null, text.trimEnd()), ' '];
       if (!cut || text !== last.text) return text;
       return [`${words(text).slice(0, KEPT_WORDS).join('').trimEnd().replace(/[,.;:]$/, '')} … `,
-        h('button', { type: 'button', class: 'adv-retry', 'data-k': `text-${p.keys.indexOf(key)}`, 'aria-label': `Show the rest of rule ${number(key)}`, onclick: () => { (p.whole ||= new Set()).add(key); paint(); } }, 'Show the rest')];
+        h('button', { type: 'button', class: 'adv-retry', 'data-k': `text-${p.keys.indexOf(key)}`, 'aria-label': `Show the rest of ${noun} ${number(key)}`, onclick: () => { (p.whole ||= new Set()).add(key); paint(); } }, 'Show the rest')];
     }));
   };
 
@@ -239,9 +240,9 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
     const said = p.said && p.first && h('p', { class: 'clash-said' }, `You said ${quoted(p.said)}. `,
       h('button', { type: 'button', class: 'adv-retry', 'data-k': 'again', onclick: () => askAgain(p) }, 'Answer again'));
     if (p.merged) {
-      return [said, h('div', { class: 'adv-k' }, 'Suggested: one rule in place of both'),
+      return [said, h('div', { class: 'adv-k' }, `Suggested: one ${noun} in place of both`),
         h('div', { class: 'adv-fix' }, p.merged),
-        h('p', { class: 'adv-more' }, `It becomes rule ${number(first)}, and rule ${number(second)} goes.`)];
+        h('p', { class: 'adv-more' }, `It becomes ${noun} ${number(first)}, and ${noun} ${number(second)} goes.`)];
     }
     return [said, h('div', { class: 'adv-k' }, 'Suggested changes'),
       [first, second].map((k) => h('div', { class: 'adv-fix clash-fix' }, tag(k), newText(p, k) ? reworded(p, k) : h('div', { class: 't2' }, 'Stays as it is.'))),
@@ -255,27 +256,27 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
     return h('div', { class: 'adv', id },
       h('dl', { class: 'clash-says' }, inOrder(p).map((k) => [h('dt', null, tag(k), h('span', { class: 'vh' }, ' says')), h('dd', null, quoted(quoteOf(p, k)))])),
       h('p', null, p.reason, ' ', h('span', { class: 't2' }, p.same ? 'If you do nothing, both stay and nothing goes wrong.'
-        : `If you do nothing, rule ${number(first)} wins, because it is nearer the top.`)),
-      p.working ? [h('div', { class: 'clash-ask' }, p.question), h('p', { class: 'clash-said' }, `You said ${quoted(p.said)}.`), h('div', { class: 'adv-line' }, h('span', { class: 'spinner' }), WORKING)]
+        : `If you do nothing, ${noun} ${number(first)} wins, because it is nearer the top.`)),
+      p.working ? [h('div', { class: 'clash-ask' }, p.question), h('p', { class: 'clash-said' }, `You said ${quoted(p.said)}.`), h('div', { class: 'adv-line' }, h('span', { class: 'spinner' }), working)]
         : p.question ? question(p) : proposal(p),
       h('div', { class: 'adv-acts' },
         !p.question && h('button', { type: 'button', class: 'btn primary small', 'data-k': 'use', onclick: () => use(p, key) },
-          p.merged ? 'Merge into one rule' : only ? `Change rule ${number(only)}` : 'Change both rules'),
+          p.merged ? `Merge into one ${noun}` : only ? `Change ${noun} ${number(only)}` : `Change both ${noun}s`),
         !p.kept && h('button', { type: 'button', class: ['btn small', p.question && 'ghost'], 'data-k': 'keep', disabled: p.working, onclick: (e) => busy(e.currentTarget, () => keep(p, key)) }, 'Keep both as they are')));
   };
 
   const line = (p, key) => {
     const mine = open?.pair === p && open.key === key;
     const n = number(other(p, key));
-    const wins = `Rule ${number(inOrder(p)[0])} wins`;
+    const wins = `${Noun} ${number(inOrder(p)[0])} wins`;
     const id = `clash-${part}-${p.id}-${p.keys.indexOf(key)}`;
     const quiet = p.kept && !mine;
-    let more = p.same ? 'One rule would do' : `${wins}, unless you change them`;
-    if (p.working) more = WORKING;
+    let more = p.same ? `One ${noun} would do` : `${wins}, unless you change them`;
+    if (p.working) more = working;
     else if (p.failed) more = 'No suggestion yet';
     return [h('button', { type: 'button', class: ['adv-line', !quiet && 'warn'], 'data-k': p.id, 'aria-expanded': String(mine), 'aria-controls': id, onclick: () => toggle(p, key) },
-      quiet ? [icon('info', 's'), h('span', null, `You kept this and rule ${n} as they are.${p.same ? '' : ` ${wins}.`}`)]
-        : [icon('sparkle', 's'), h('b', null, p.same ? `Says the same as rule ${n}` : `Clashes with rule ${n}`), !mine && h('span', { class: 'cut' }, more)],
+      quiet ? [icon('info', 's'), h('span', null, `You kept this and ${noun} ${n} as they are.${p.same ? '' : ` ${wins}.`}`)]
+        : [icon('sparkle', 's'), h('b', null, p.same ? `Says the same as ${noun} ${n}` : `Clashes with ${noun} ${n}`), !mine && h('span', { class: 'cut' }, more)],
       icon(mine ? 'chevron-up' : 'chevron-down', 's')),
     mine ? panel(p, key, id) : h('div', { id, hidden: true })];
   };
@@ -286,7 +287,7 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
     if (!edit || edit.remove || edit.text.trim() !== textOf(key)) return null;
     const partner = p.settled.texts.find((e) => e.key !== key);
     // A partner deleted since has no number.
-    const together = () => (at(partner.key) < 0 ? 'Changed.' : `Changed together with rule ${number(partner.key)}.`);
+    const together = () => (at(partner.key) < 0 ? 'Changed.' : `Changed together with ${noun} ${number(partner.key)}.`);
     return h('div', { class: 'adv-line good' }, icon('check', 's'), h('span', null, p.settled.words() || together(), ' Not saved yet. ',
       h('button', { type: 'button', class: 'adv-retry', 'data-k': 'undo', onclick: () => p.settled.undo() }, 'Undo')));
   };

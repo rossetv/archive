@@ -6,7 +6,7 @@ import { filterParams } from './filters.js';
 import { learnNames, drawRail } from './rail.js';
 import { drawMain, drawUnder } from './main-view.js';
 import { drawPreview, markShown } from './preview.js';
-import { closeIn, fallBack } from './panel.js';
+import { closeIn, fallBack, unread } from './panel.js';
 import { drawBar } from './bar.js';
 import { moveTo } from './keys.js';
 
@@ -97,7 +97,8 @@ export function sync() {
     else if (kept && kept.visit !== T.lib) prune(want.key);
   }
   again = false;
-  if ((T.close.state === 'due' || T.close.state === 'wait') && !timer) schedule(want);
+  // Words still being read are not to be sent: what comes of the reading brings it back here.
+  if ((T.close.state === 'due' || T.close.state === 'wait') && !timer && !unread()) schedule(want);
 }
 
 function schedule(want) {
@@ -187,7 +188,9 @@ async function send() {
   const got = kept(res);
   if (got.state === 'ok') answers.set(want.key, got);
   else if (got.state === 'silent') silent = want.ask;
-  // A reply to an older search is dropped, and what waited for it is asked now.
+  // A reply to an older search is dropped, and what waited for it is asked now. The search may have moved on while
+  // the list for it is still on its way.
+  if (wanted()?.key !== want.key) T.close = null;
   if (T.close?.key !== want.key) return sync();
   T.close = { key: want.key, ...got };
   arrive();

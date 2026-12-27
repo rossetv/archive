@@ -10,6 +10,13 @@ const panel = (page) => page.locator('#search-panel');
 const HEATING = 'cover if the heating breaks';
 const NO_ANSWER = 'Search by meaning isn’t answering just now. These are found by your words alone.';
 
+// A request kept back until it is let go, which makes certain what comes first.
+const gate = () => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  return { held, release };
+};
+
 const sent = async (standin) => (await fetch(`${standin.info.control}/embeds`, { signal: AbortSignal.timeout(10_000) })).json();
 
 const open = async (page) => {
@@ -314,6 +321,68 @@ test('the note promises a passage only where a row quotes one', async ({ page })
   await box.fill(HEATING);
   await expect(close(page).first()).toBeVisible();
   await expect(page.locator('.search-note')).toHaveText('No page has all of these words. These come close in meaning.');
+});
+
+const WARRANTY = 'Garantie Spülmaschine';
+
+// Past what the page does with an answer it has just had.
+const drawn = (page) => page.evaluate(() => new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve))); }));
+const holdList = (page, q, held) => page.route('**/api/documents?*', async (route) => {
+  if (new URL(route.request().url()).searchParams.get('q') === q) await held;
+  await route.continue();
+});
+const listAsked = (page, q) => page.waitForRequest((r) => r.url().includes('/api/documents?') && new URL(r.url()).searchParams.get('q') === q);
+
+test('an answer to older words that comes while the newer list is on its way is not taken for theirs', async ({ page }) => {
+  const old = gate();
+  const list = gate();
+  await page.route('**/api/search/close*', async (route) => {
+    if (route.request().postDataJSON().text !== WARRANTY) return route.continue();
+    await old.held;
+    await route.fulfill({ json: { state: 'ok', documents: [] } });
+  });
+  await holdList(page, HEATING, list.held);
+  const box = await open(page);
+  const first = page.waitForRequest('**/api/search/close*');
+  await box.fill(WARRANTY);
+  await first;
+  const next = listAsked(page, HEATING);
+  await box.fill(HEATING);
+  await next;
+  const answered = page.waitForResponse('**/api/search/close*');
+  old.release();
+  await (await answered).finished();
+  await drawn(page);
+  list.release();
+  await expect(close(page).first()).toContainText('Home insurance renewal');
+  await expect(panel(page).getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
+});
+
+test('words that have been typed over are not sent when the list for them comes', async ({ page }) => {
+  const list = gate();
+  const read = gate();
+  const earlier = 'cover if the heating';
+  await holdList(page, earlier, list.held);
+  await page.route('**/api/search/read?*', async (route) => {
+    if (new URL(route.request().url()).searchParams.get('q') === HEATING) await read.held;
+    await route.continue();
+  });
+  const requests = asked(page);
+  const box = await open(page);
+  const waiting = listAsked(page, earlier);
+  await box.fill(earlier);
+  await waiting;
+  const reading = page.waitForRequest((r) => r.url().includes('/api/search/read?') && new URL(r.url()).searchParams.get('q') === HEATING);
+  await box.fill(HEATING);
+  await reading;
+  const listed = page.waitForResponse((r) => r.url().includes('/api/documents?'));
+  list.release();
+  await (await listed).finished();
+  await drawn(page);
+  await box.press('Enter');
+  read.release();
+  await expect(close(page).first()).toContainText('Home insurance renewal');
+  expect(requests).toEqual([HEATING]);
 });
 
 test('a document pressed in the panel is the one selected, in the order the person has', async ({ page, isMobile }) => {

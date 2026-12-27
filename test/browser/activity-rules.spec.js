@@ -54,7 +54,29 @@ test('a line’s title and button lead to its rule', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`${to[3]}$`));
 });
 
-test('a refresh that settles one line leaves the keyboard on another', async ({ page }) => {
+test('a clash that cannot be read says so, and Try again opens it', async ({ page, expectError }) => {
+  const [clash] = (await activity(page)).rules_need;
+  // The box above the list reads the advice too.
+  expectError(500, '/api/rule-advice');
+  expectError(500, '/api/rule-advice');
+  let down = true;
+  await page.route('**/api/rule-advice?*', (route) => (down ? route.fulfill({ status: 500, json: {} }) : route.continue()));
+  await page.goto(`/#/settings/rules/${clash.id}`);
+  await expect(page.locator('.toast')).toContainText('couldn’t be read');
+  await expect(page).toHaveURL(/#\/settings\/rules$/);
+  down = false;
+  await page.locator('.toast').getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('button', { name: 'Clashes with instruction 5' })).toHaveAttribute('aria-expanded', 'true');
+});
+
+for (const [what, id] of [['clash', '998-999'], ['instruction', '999']]) {
+  test(`the ${what} of an address that waits no more is said to be settled`, async ({ page }) => {
+    await page.goto(`/#/settings/rules/${id}`);
+    await expect(page.locator('.toast')).toHaveText(`That ${what} is settled already.`);
+  });
+}
+
+test('a refresh that settles one line leaves the keyboard on another',async ({ page }) => {
   await page.goto('/#/activity');
   const fix = page.getByRole('button', { name: `Fix: ${TITLES[1]}` });
   await fix.focus();

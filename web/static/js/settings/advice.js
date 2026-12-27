@@ -413,8 +413,9 @@ export function advice(of, found = () => {}, noun = 'rule') {
     async load() {
       const fresh = justSaved.get(list) || new Map();
       let body;
-      // Without advice the rules work as they did: a refusal or a failure says nothing.
-      try { body = await source.load(); } catch { return; }
+      // Without advice the rules work as they did: a refusal or a failure says nothing, and whoever must say it
+      // is told false.
+      try { body = await source.load(); } catch { return false; }
       if (stopped) return;
       ready = body.ready;
       down = body.not_working;

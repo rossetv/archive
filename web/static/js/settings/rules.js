@@ -103,6 +103,8 @@ function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw,
   // A rule saved on its own has its clash opened under it.
   let lone = saved.length === 1 ? saved[0] : null;
   let advised;
+  // Said of an address that could not be opened.
+  let notice;
   const startAdvice = () => {
     advised?.stop();
     advised = advice('filing', (found) => {
@@ -310,7 +312,7 @@ function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw,
     held: () => ({ version: r.version, stored: r.rules.length, texts: sent().map((x) => x.text), unsaved: unsaved() }),
     added,
     resized,
-    stop: () => advised.stop(),
+    stop: () => { notice?.close(); advised.stop(); },
     // The words a run was started with, or what replaced them, for it to be run again.
     reworded(run) {
       const now = r.rules.map((x) => x.text);
@@ -324,11 +326,19 @@ function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw,
     // Once it is on the page.
     start() {
       resized();
-      const loaded = advised.load().then(() => {
+      const openWanted = (read) => {
         if (!wanted || !c.isConnected) return;
         const rule = pairs.show(wanted) ?? list.find((x) => String(x.id) === wanted && advised.show(x.text.trim()));
+        // A clash is named by its two rules' ids.
+        const what = wanted.includes('-') ? 'clash' : 'instruction';
         if (rule) rowOf.get(rule).el.scrollIntoView({ block: 'start', behavior: 'instant' });
-      });
+        else if (read === false) {
+          notice = ctx.toast(`The AI’s advice couldn’t be read, so the ${what} can’t be opened.`, {
+            kind: 'bad', action: { label: 'Try again', fn: () => advised.load().then(openWanted) },
+          });
+        } else ctx.toast(`That ${what} is settled already.`);
+      };
+      const loaded = advised.load().then(openWanted);
       if (y !== null) addCleanup(follow(y, loaded, () => [...box.querySelectorAll('.rules-list .rule')].filter((el) => saved.includes(el.dataset.row))));
     },
   };

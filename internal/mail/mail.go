@@ -5,7 +5,7 @@
 // Each message goes pending, then its work is done (its outcome is recorded),
 // then it is put away (moved to the processed folder, or deleted from the
 // bucket), then done. A crash at any point resumes the message; document ingest
-// keys make a repeat harmless.
+// keys make a repeat harmless. One met by a crash maxTries times is put away unopened.
 package mail
 
 import (
@@ -65,6 +65,9 @@ const (
 	maxLostChecks = 3
 	// maxBackoff caps the wait between attempts on a failing message.
 	maxBackoff = time.Hour
+	// maxTries is how many tries at a message may end with the program itself. The
+	// first may be chance, such as a power cut.
+	maxTries = 2
 )
 
 // Service polls the inbox. All fields except Health and SecLog are required.
@@ -109,6 +112,8 @@ type Service struct {
 	filing   map[int64]bool
 	// sums holds what attachmentSums has read.
 	sums sync.Map
+	// triesOver holds the keys of tries that ended, until their count is cleared.
+	triesOver sync.Map
 	// verdicts is what the sender check said of each listed held message, by trusted id and content.
 	verdictMu sync.Mutex
 	verdicts  map[string]bool
@@ -551,7 +556,7 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 		if s.backingOff(ctx, box, uv, uid) {
 			continue
 		}
-		state, _, err := s.seen(ctx, box, uv, uid)
+		state, outcome, err := s.seen(ctx, box, uv, uid)
 		if err != nil {
 			return err
 		}
@@ -560,19 +565,32 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 			continue
 		}
 		handle := func() error { return s.handle(ctx, in, uid) }
+		end := func() {}
+		// With an outcome recorded the message is not opened again.
+		if outcome == "" {
+			var tries int
+			if tries, end, err = s.begin(parent, messageRef(box, uv, uid)); err != nil {
+				return err
+			}
+			if tries > maxTries {
+				handle = func() error { return s.putAway(ctx, in, uid) }
+			}
+		}
 		herr := guard(uid, handle)
 		if errors.Is(herr, errPanic) {
-			if herr = s.setAside(ctx, box, uv, uid, message.Header{}); herr == nil {
+			if herr = s.setAside(ctx, box, uv, uid, message.Header{}, unreadable); herr == nil {
 				herr = guard(uid, handle)
 			}
 		}
 		if herr == nil {
+			end()
 			read++
 			fresh++
 			continue
 		}
 		expired := ctx.Err() != nil
 		if expired || !in.alive(ctx) {
+			end()
 			// A message no check gets past must back off, or nothing behind it is read.
 			// Time running out after other mail got through is only a backlog.
 			if parent.Err() == nil && (!expired || fresh == 0) {
@@ -591,8 +609,10 @@ func (s *Service) Poll(ctx context.Context) (err error) {
 		}
 		failed = append(failed, fmt.Errorf("message %d: %w", uid, herr))
 		// Holding a message that keeps failing reads it too.
-		if err := guard(uid, func() error { s.fail(ctx, in, uid, herr); return nil }); err != nil {
-			if err := s.setAside(ctx, box, uv, uid, message.Header{}); err != nil {
+		err = guard(uid, func() error { s.fail(ctx, in, uid, herr); return nil })
+		end()
+		if err != nil {
+			if err := s.setAside(ctx, box, uv, uid, message.Header{}, unreadable); err != nil {
 				return err
 			}
 		}
@@ -649,17 +669,69 @@ func logPanic(msg string, v any, args ...any) {
 	slog.Error(msg, append(args, "panic", what, "stack", string(debug.Stack()))...)
 }
 
-// setAside gives a message the outcome of mail that cannot be read, so that
-// only its move is left to do. h names it in the list, where it is known.
-func (s *Service) setAside(ctx context.Context, box string, uv uint32, uid msgUID, h message.Header) error {
-	r, err := s.DB.W.ExecContext(ctx, `INSERT INTO mail_seen (mailbox, uidvalidity, uid, state, outcome, at) VALUES (?, ?, ?, 'pending', 'skipped: unreadable message', ?)
+// begin counts a try at a message before the message is opened, so that a try the
+// program did not outlive is known at the next start. tries is that count, this
+// try included. end clears it, whether the try went well or not. A program told to
+// stop, when parent ends, clears it too: a restart says nothing of the message.
+//
+// A count that could not be cleared is not added to: this run knows the try ended.
+//
+// The count is kept with the settings, not in a column of mail_seen, so that an
+// older version still opens the database.
+func (s *Service) begin(parent context.Context, ref string) (tries int, end func(), err error) {
+	key := "mail.trying/" + ref
+	_, over := s.triesOver.Load(key)
+	if err := s.DB.W.QueryRowContext(parent, `INSERT INTO settings (key, value) VALUES (?1, '1')
+		ON CONFLICT (key) DO UPDATE SET value = CASE WHEN ?2 THEN 1 ELSE value + 1 END RETURNING value`, key, over).Scan(&tries); err != nil {
+		return 0, nil, err
+	}
+	s.triesOver.Delete(key)
+	ended := sync.OnceFunc(func() {
+		s.triesOver.Store(key, true)
+		if _, err := s.DB.W.ExecContext(context.WithoutCancel(parent), `DELETE FROM settings WHERE key = ?`, key); err != nil {
+			slog.Warn("mail try not taken back", "err", err)
+			return
+		}
+		s.triesOver.Delete(key)
+	})
+	stop := context.AfterFunc(parent, ended)
+	return tries, func() { stop(); ended() }, nil
+}
+
+// putAway puts away a message that no try at got to an end. The note and the
+// outcome are written first, and only then its header read, for the note to say
+// whose it was.
+func (s *Service) putAway(ctx context.Context, in *inbox, uid msgUID) error {
+	ref := messageRef(in.box, in.uv, uid)
+	s.noteSkipped(ctx, ref, message.Header{}, "Archive stopped twice while reading this message, so it is not tried again. "+resting(in.cfg))
+	if err := s.setAside(ctx, in.box, in.uv, uid, message.Header{}, neverEnded); err != nil {
+		return err
+	}
+	if raw, _, found, err := in.header(ctx, uid); err == nil && found {
+		if e, err := readEntity(raw); err == nil {
+			s.nameSkipped(ctx, ref, e.Header)
+		}
+	}
+	return s.handle(ctx, in, uid)
+}
+
+// The outcomes of mail put away without its work done.
+const (
+	unreadable = "skipped: unreadable message"
+	neverEnded = "skipped: no try ended"
+)
+
+// setAside gives a message such an outcome, so that only its move is left to do.
+// h names it in the list, where it is known.
+func (s *Service) setAside(ctx context.Context, box string, uv uint32, uid msgUID, h message.Header, outcome string) error {
+	r, err := s.DB.W.ExecContext(ctx, `INSERT INTO mail_seen (mailbox, uidvalidity, uid, state, outcome, at) VALUES (?, ?, ?, 'pending', ?, ?)
 		ON CONFLICT (mailbox, uidvalidity, uid) DO UPDATE SET outcome = excluded.outcome, attempts = 0 WHERE mail_seen.outcome = ''`,
-		box, uv, uid, s.Now().Unix())
+		box, uv, uid, outcome, s.Now().Unix())
 	if err != nil {
 		return err
 	}
 	if n, _ := r.RowsAffected(); n > 0 {
-		s.noteOutcome(ctx, messageRef(box, uv, uid), h, "skipped: unreadable message")
+		s.noteOutcome(ctx, messageRef(box, uv, uid), h, outcome)
 	}
 	return nil
 }
@@ -742,7 +814,7 @@ func (s *Service) giveUp(ctx context.Context, in *inbox, uid msgUID, h message.H
 	}
 	e, err := readEntity(raw)
 	if err != nil {
-		if err := s.setAside(ctx, box, uv, uid, h); err != nil {
+		if err := s.setAside(ctx, box, uv, uid, h, unreadable); err != nil {
 			return err
 		}
 		return s.handle(ctx, in, uid)
@@ -935,7 +1007,7 @@ func (s *Service) decide(ctx context.Context, in *inbox, size int64, uid msgUID)
 	}
 	e, err := readEntity(raw)
 	if err != nil {
-		return "skipped: unreadable message", nil, nil
+		return unreadable, nil, nil
 	}
 	from := fromAddress(e.Header)
 	owner, known, err := s.owner(ctx, from)

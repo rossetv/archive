@@ -33,7 +33,7 @@ Amazon saves each message in a private bucket in your AWS account, and Archive c
 6. In Archive, with **Amazon SES** still chosen (choose it again if you left the page), fill in the fields: **AWS region**, **Bucket** and **Folder in the bucket** from the Outputs, **Access key ID** and **Secret access key** from step 5, and the address from step 2 under **Addresses to accept**. Then **Test connection** and save.
 7. Try it: send a PDF to your new address from one listed under **Who may send in**, wait a minute and press **Check now**.
 
-Archive deletes a message from the bucket once it has held it, or dealt with a listed sender's attachments. Those it could not file, such as a Word file or a damaged PDF, are deleted too, so the sender has to send them again in a form Archive can file. Anything it leaves, such as mail for another address, mail too large or unreadable, or mail there is no room to hold, stays there, as does mail it never collected. The bucket deletes it after 30 days. Messages over about 30 MB may not get through at all, because of Amazon's limit.
+Archive deletes a message from the bucket once it has held it, or dealt with a listed sender's attachments. Those it could not file, such as a Word file or a damaged PDF, are deleted too, so the sender has to send them again in a form Archive can file. Anything it leaves, such as mail for another address, mail too large or unreadable, mail that Archive stopped twice while reading, or mail there is no room to hold, stays there, as does mail it never collected. The bucket deletes it after 30 days. Messages over about 30 MB may not get through at all, because of Amazon's limit.
 
 ## What is held
 

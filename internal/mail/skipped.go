@@ -37,7 +37,7 @@ func (s *Service) noteOutcome(ctx context.Context, ref string, h message.Header,
 	switch outcome {
 	case "skipped: message too large":
 		text = fmt.Sprintf("Message too large (over %d MB)", limits.MaxUploadBytes>>20)
-	case "skipped: unreadable message":
+	case unreadable:
 		text = "Message could not be read"
 	case "dropped: too large to hold":
 		text = "From an unknown sender and too large to hold; dropped"
@@ -76,6 +76,13 @@ func (s *Service) noteSkippedFrom(ctx context.Context, ref, from, subject, outco
 		s.Now().Unix(), from, shorten(subject), outcome, ref)
 	if err != nil {
 		slog.Warn("skipped mail not recorded", "err", err)
+	}
+}
+
+// nameSkipped says whose message a skipped item is.
+func (s *Service) nameSkipped(ctx context.Context, ref string, h message.Header) {
+	if _, err := s.DB.W.ExecContext(ctx, `UPDATE mail_skipped SET from_addr = ?, subject = ? WHERE ref = ?`, fromAddress(h), shorten(subjectOf(h)), ref); err != nil {
+		slog.Warn("skipped mail not named", "err", err)
 	}
 }
 

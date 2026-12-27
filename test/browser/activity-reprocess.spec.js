@@ -183,6 +183,8 @@ test('each document that changed is a link to it, and Back returns', async ({ pa
     await link.click();
     await expect(page).toHaveURL(new RegExp(`#/doc/${documents[0].id}$`));
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    // Going back before the document is drawn can leave its page on screen.
+    await expect(page.getByRole('heading', { name: documents[0].title }).first()).toBeVisible();
     await page.goBack();
     await openGroups(page);
     await expect(row(page)).toBeVisible();

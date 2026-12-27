@@ -3,6 +3,7 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { request } = require('@playwright/test');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const tail = (data) => fs.readFileSync(path.join(data, 'standin.log'), 'utf8').split('\n').slice(-20).join('\n');
@@ -56,9 +57,25 @@ async function make(dir, flags) {
   const other = fs.readdirSync(path.dirname(dir)).find((name) => /^seed-[0-9a-f]+$/.test(name));
   if (other) fs.cpSync(path.join(path.dirname(dir), other, compiled), path.join(data, compiled), { recursive: true });
   const standin = await serve(data, flags);
+  await drawPages(standin);
   const code = await standin.quit();
   if (code !== 0) throw new Error(`the stand-in did not stop cleanly after it was built (${code}):\n${tail(data)}`);
   fs.renameSync(data, dir);
+}
+
+// Has it draw the pages most tests open, at the widths a laptop and a phone ask for: every copy then has them,
+// where each would start the program that reads PDFs and draw them for itself.
+async function drawPages({ url, info }) {
+  // One started with -empty has nobody and nothing yet.
+  if (!info.alex) return;
+  const api = await request.newContext({
+    baseURL: url,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: info.mode === 'access' ? { 'Cf-Access-Jwt-Assertion': info.alex.access_jwt } : { Cookie: `__Host-archive=${info.alex.session}` },
+  });
+  const { documents } = await (await api.get('/api/documents?status=needs&limit=4')).json();
+  for (const { id } of documents) await Promise.all([480, 800, 1200].map((width) => api.get(`/api/documents/${id}/pages/1?w=${width}`)));
+  await api.dispose();
 }
 
 // Starts one Archive with made-up data in its own folder and resolves once it serves.

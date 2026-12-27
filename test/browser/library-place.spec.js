@@ -97,6 +97,8 @@ const search = (page) => page.getByRole('searchbox', { name: 'Search' });
 async function searched(page) {
   await answerFirstPages(page);
   await page.goto('/#/library');
+  // A phone's Search pressed before the list is there is not heard.
+  await expect(rows(page).first()).toBeVisible();
   const box = await searchBox(page);
   // Both are waited for: one still on its way as the session ends is refused, which the browser logs.
   const found = ['/api/documents', '/api/facets'].map((path) => page.waitForResponse((r) => {

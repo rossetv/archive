@@ -42,6 +42,8 @@ For sample data with [attributes](documents.md#attributes), add `-attributes set
 
 For rules that clash, add `-rules` (not with `-attributes`): `change`, `merge` or `ask` (how the sample clash is settled), `same` (two rules that say the same), `three` (three rules in one clash) or `cantwork` (a clash with a rule that can't work).
 
+To [go through filed documents](documents.md#documents-already-filed), start the stand-in with `-model gpt-6-luna`, which has a price, so costs show. `curl -d '{"batch":"hold"}' "$CONTROL/ai"` holds the half-price work: `go` (the default), `hold`, `refuse` (no half price), `toomany` or `lose` (the next reply is lost). `{"noanswer":4}` leaves the next 4 documents without an answer.
+
 ## Speed
 
 The speed tests run in no GitHub job. Run them alone, on a quiet machine:

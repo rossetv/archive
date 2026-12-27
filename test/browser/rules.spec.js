@@ -484,6 +484,19 @@ test('undoing a merge leaves the removed instruction under the one it was merged
   for (const [i, text] of [c, a, b].entries()) await expect(page.locator('.rules-list .rule').nth(i)).toHaveAttribute('data-row', text);
 });
 
+test('undoing a merge puts the removed instruction above what stood below it, though the one above it moved down', async ({ page }) => {
+  const [a, b, c, d] = (await texts(page)).slice(0, 4);
+  const pair = { id: '1-3', texts: [a, c], quotes: [a, c], reason: 'They disagree.', note: '', rewrite: ['', ''], merged: 'Merged: made-up words.', same: false, kept: false, question: '', answers: [], said: '' };
+  await page.route('**/api/rule-advice?*', (route) => route.fulfill({ json: { ready: true, advice: [], pairs: [pair] } }));
+  await open(page);
+  await page.getByRole('button', { name: 'Clashes with instruction 3' }).click();
+  await page.getByRole('button', { name: 'Merge into one instruction' }).click();
+  await edit(page, 2).click();
+  await arrow(page, 2, 'down').click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  for (const [i, text] of [a, c, d, b].entries()) await expect(page.locator('.rules-list .rule').nth(i)).toHaveAttribute('data-row', text);
+});
+
 test.describe("the AI's advice", () => {
   test.use({ ownStandin: true });
 

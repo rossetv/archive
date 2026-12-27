@@ -72,12 +72,11 @@ function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw,
           const at = earlier.findIndex(([x]) => x === key);
           key.text = earlier[at][1];
           if (!goes) continue;
-          // Places may have shifted, and the order decides which rule wins: back under what stood above it and over
-          // what stood below, and on its old side of the rule it was merged with, whatever else moved.
+          // Places may have shifted, and the order decides which rule wins: back above what stood below it, but on its
+          // old side of the rule it was merged with, whatever else moved.
           const olds = earlier.map(([x]) => x);
-          const above = olds.slice(0, at).reverse().find((x) => list.includes(x));
           const below = olds.slice(at + 1).find((x) => list.includes(x));
-          let to = Math.max(below ? list.indexOf(below) : list.length, list.indexOf(above) + 1);
+          let to = below ? list.indexOf(below) : list.length;
           for (const { key: partner, remove: gone } of edits) {
             if (gone || !list.includes(partner)) continue;
             to = olds.indexOf(partner) < at ? Math.max(to, list.indexOf(partner) + 1) : Math.min(to, list.indexOf(partner));

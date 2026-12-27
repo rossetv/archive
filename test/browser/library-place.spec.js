@@ -201,6 +201,26 @@ test('a reload before the list come back to has been checked keeps its pages', a
   await expect(rows(page)).toHaveCount(130);
 });
 
+test('a search cleared just before a reload does not come back', async ({ page }) => {
+  await page.goto('/#/library?q=zzzzqq');
+  await expect(page.locator('#q')).toHaveValue('zzzzqq');
+  await expect(page.getByRole('button', { name: 'Clear search' }).first()).toBeVisible();
+  // Leaves this search as the place kept.
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Clear search' }).first()).toBeVisible();
+  let hold = true;
+  await page.route(/\/api\/documents\?/, (route) => (hold ? undefined : route.fallback()));
+  const asked = page.waitForRequest(/\/api\/documents\?/);
+  await page.getByRole('button', { name: 'Clear search' }).first().click();
+  await asked;
+  await expect(page).toHaveURL(/#\/library$/);
+  hold = false;
+  await page.reload();
+  await expect(rows(page).first()).toBeVisible();
+  await expect(page).toHaveURL(/#\/library$/);
+  await expect(page.locator('#q')).toHaveValue('');
+});
+
 test('the refresh keeps pages, focus and scroll, and stops while the tab is hidden', async ({ page }) => {
   const all = await longList(page);
   const arriving = { ...all[0], id: 5000, title: 'On its way', status: 'processing', step: 1 };

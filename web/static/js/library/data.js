@@ -81,8 +81,9 @@ export function writeAddress() {
 export function keepPlace() {
   if (!T.lib || !T.loaded || T.left) return;
   const count = T.docs.length;
-  // A reload cuts off the requests under way before the page goes: the failure it leaves is no place to come back to.
-  if (T.error && !count) return;
+  // A reload cuts off the requests under way before the page goes: the failure it leaves does not take the place of
+  // what is kept of the same list.
+  if (T.error && !count && getPlace()?.query === addressQuery()) return;
   // The first row in view, and how far down the window it stands.
   const read = [...T.main.querySelectorAll('.entry')].find((r) => r.getBoundingClientRect().bottom > 0);
   setPlace({

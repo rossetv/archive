@@ -19,6 +19,17 @@ func (e *docsEnv) latelyAnswer(t *testing.T, user int64, query string) api.Latel
 	return decodeInto[api.ActivityResponse](t, e.call(user, "GET", "/api/activity"+query, nil)).Lately
 }
 
+// peopleRows are the changes Activity lists that Claude did not make.
+func (e *docsEnv) peopleRows(t *testing.T) (rows []api.ChangeRow) {
+	t.Helper()
+	for _, x := range e.latelyAnswer(t, e.Alex, "?show=changes&count=1000").Entries {
+		if !x.Change.Claude {
+			rows = append(rows, x.Change.ChangeRow)
+		}
+	}
+	return rows
+}
+
 // entryNames names each entry by what it is about.
 func entryNames(l api.Lately) []string {
 	var out []string
@@ -154,31 +165,10 @@ func TestLatelyKeepsWhatEveryKindOfChangeOffers(t *testing.T) {
 	e.wrote(t, run.ID, e.AlexDoc)
 	e.ok(t, 200, "POST", fmt.Sprintf("/api/reprocess/%d/stop", run.ID), "")
 
-	var old struct {
-		claudeAnswer
-		People *api.ChangeList `json:"people"`
-	}
-	if err := json.Unmarshal(e.call(e.Alex, "GET", "/api/activity", nil).Body.Bytes(), &old); err != nil {
-		t.Fatal(err)
-	}
-	offers := func(r api.ChangeRow) string {
-		b, _ := json.Marshal(r)
-		return string(b)
-	}
-	var want, got []string
-	for _, r := range bothLists(old.Claude, old.Edits) {
-		want = append(want, offers(changeRow(r)))
-	}
-	for _, r := range old.People.Rows {
-		want = append(want, offers(r))
-	}
+	var got []string
 	for _, x := range e.latelyAnswer(t, e.Alex, "?show=changes").Entries {
-		got = append(got, offers(x.Change.ChangeRow))
-	}
-	slices.Sort(want)
-	slices.Sort(got)
-	if !slices.Equal(got, want) {
-		t.Errorf("lately:\n%q\nthe lists:\n%q", got, want)
+		b, _ := json.Marshal(x.Change.ChangeRow)
+		got = append(got, string(b))
 	}
 	all := strings.Join(got, " ")
 	for _, offer := range []string{`/api/changes/`, `/api/history/`, `/api/reprocess/`, `"carry_on"`} {

@@ -142,7 +142,6 @@ var golden = map[string]func() any{
 	"facets_attributes.json":                 func() any { return new(FacetsResponse) },
 	"bulk_attribute_request.json":            func() any { return new(BulkRequest) },
 	"value_account.json":                     func() any { return new(Value) },
-	"activity_people.json":                   func() any { return new(ActivityResponse) },
 	"attribute_origin.json":                  func() any { return new(SettingsAttribute) },
 	"reprocess_estimate_request.json":        func() any { return new(EstimateRequest) },
 	"reprocess_estimate.json":                func() any { return new(Estimate) },

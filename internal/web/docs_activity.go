@@ -52,12 +52,7 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
-	recent, err := d.Store.List(ctx, p, query.Filter{Which: authz.Live, Statuses: []string{"ready"}}, query.SortAdded, "", docsRecentCount)
-	if err != nil {
-		docsFail(w, err)
-		return
-	}
-	out := api.ActivityResponse{Processing: arr.Processing, NeedsLook: arr.NeedsLook, ProcessingTotal: processing, NeedsLookTotal: waiting.Total, NeedsLookCauses: waiting.Causes, RetryIDs: waiting.Retry, Recent: recent.Documents, Held: []api.HeldMail{}, Warnings: []api.HealthPart{}}
+	out := api.ActivityResponse{Processing: arr.Processing, NeedsLook: arr.NeedsLook, ProcessingTotal: processing, NeedsLookTotal: waiting.Total, NeedsLookCauses: waiting.Causes, RetryIDs: waiting.Retry, Held: []api.HeldMail{}, Warnings: []api.HealthPart{}}
 	if out.RulesNeed, err = rulesNeeding(ctx, d.DB, p); err != nil {
 		docsFail(w, err)
 		return
@@ -78,28 +73,12 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 			out.Warnings = ws
 		}
 	}
-	page, _ := strconv.Atoi(r.URL.Query().Get("claude"))
-	editsPage, _ := strconv.Atoi(r.URL.Query().Get("edits"))
-	changed, edits, err := d.claudeChanged(ctx, p, page, editsPage)
-	if err != nil {
-		docsFail(w, err)
-		return
-	}
 	count, _ := strconv.Atoi(r.URL.Query().Get("count"))
 	if out.Lately, err = d.lately(ctx, p, r.URL.Query().Get("show"), count); err != nil {
 		docsFail(w, err)
 		return
 	}
-	peoplePage, _ := strconv.Atoi(r.URL.Query().Get("people"))
-	if out.People, err = d.peopleChanged(ctx, p, peoplePage); err != nil {
-		docsFail(w, err)
-		return
-	}
-	JSON(w, http.StatusOK, struct {
-		api.ActivityResponse
-		Claude      *claudeChanges `json:"claude,omitempty"`
-		ClaudeEdits *claudeChanges `json:"claude_edits,omitempty"`
-	}{out, changed, edits})
+	JSON(w, http.StatusOK, out)
 }
 
 // lately merges the newest documents and the newest changes p may see, count
@@ -256,8 +235,9 @@ func (d *Docs) severalUseClaude(ctx context.Context, p authz.Principal, where st
 		all = append(all, args...)
 	}
 	if p.Admin() {
-		for _, table := range []string{"value_changes", "attribute_changes"} {
-			from = append(from, `SELECT COALESCE(user_id, 0) FROM `+table+` WHERE via_claude = 1 AND action <> 'undo' AND (? OR user_id = ?)`)
+		// A split is stored as an undo is, and is listed all the same.
+		for _, listed := range []string{`value_changes WHERE (action <> 'undo' OR IFNULL(extra ->> 'split', 0))`, `attribute_changes WHERE action <> 'undo'`} {
+			from = append(from, `SELECT COALESCE(user_id, 0) FROM `+listed+` AND via_claude = 1 AND (? OR user_id = ?)`)
 			all = append(all, seesEverything(p), p.UserID)
 		}
 	}

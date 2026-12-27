@@ -58,15 +58,11 @@ type ActivityResponse struct {
 	// NeedsLookCauses counts those by DocumentRow's cause.
 	NeedsLookCauses map[string]int `json:"needs_look_causes,omitempty"`
 	// RetryIDs are those Retry all reads again, listed or not, as many as one bulk change takes.
-	RetryIDs []int64       `json:"retry_ids,omitempty"`
-	Recent   []DocumentRow `json:"recent"`
-	Held     []HeldMail    `json:"held"`
-	Warnings []HealthPart  `json:"warnings"`
-	// People is one page, chosen by ?people=, of what people changed in
-	// Settings; absent when there is nothing.
-	People    *ChangeList `json:"people,omitempty"`
-	RulesNeed []RuleNeed  `json:"rules_need"`
-	Lately    Lately      `json:"lately"`
+	RetryIDs  []int64      `json:"retry_ids,omitempty"`
+	Held      []HeldMail   `json:"held"`
+	Warnings  []HealthPart `json:"warnings"`
+	RulesNeed []RuleNeed   `json:"rules_need"`
+	Lately    Lately       `json:"lately"`
 }
 
 // Lately is what happened, newest first: the newest ?count= documents and
@@ -108,12 +104,6 @@ type RuleNeed struct {
 	Name    string `json:"name"`
 	// Reason is the AI's.
 	Reason string `json:"reason"`
-}
-
-// ChangeList is a page of changes, newest first; More means there are older ones.
-type ChangeList struct {
-	Rows []ChangeRow `json:"rows"`
-	More bool        `json:"more,omitempty"`
 }
 
 // ChangeRow is one change. Undo is the address that takes it back, empty where

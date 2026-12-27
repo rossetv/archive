@@ -103,27 +103,14 @@ func account(d api.DocumentResponse) api.AccountValue {
 	return api.AccountValue{}
 }
 
-type activity struct {
-	People *api.ChangeList `json:"people"`
-	Claude *api.ChangeList `json:"claude"`
-}
-
-// changes reads every page of both of Activity's lists of changes.
+// changes reads Activity's list of changes, newest first.
 func (c *client) changes(t *testing.T) []api.ChangeRow {
 	t.Helper()
+	var a api.ActivityResponse
+	c.get("/api/activity?show=changes&count=1000").want(t, 200).into(t, &a)
 	var rows []api.ChangeRow
-	for _, list := range []string{"people", "claude"} {
-		for page, more := 0, true; more; page++ {
-			var a activity
-			c.get("/api/activity?"+list+"="+itoa(int64(page))).want(t, 200).into(t, &a)
-			l := a.People
-			if list == "claude" {
-				l = a.Claude
-			}
-			if more = l != nil && l.More; l != nil {
-				rows = append(rows, l.Rows...)
-			}
-		}
+	for _, x := range a.Lately.Entries {
+		rows = append(rows, x.Change.ChangeRow)
 	}
 	return rows
 }

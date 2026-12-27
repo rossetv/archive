@@ -16,8 +16,6 @@ import (
 )
 
 const (
-	// recentCount is how many documents the Activity screen lists as recent.
-	docsRecentCount = 10
 	// valuesLimit caps the values a picker is offered.
 	docsValuesLimit = 100
 )

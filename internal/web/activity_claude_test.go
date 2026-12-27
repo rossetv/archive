@@ -32,25 +32,28 @@ func (e *docsEnv) sender(t *testing.T, doc int64, name string) int64 {
 	return id
 }
 
+type claudeChanges struct{ Rows []claudeChange }
+
+// claudeRows are the changes by Claude that Activity lists for user.
 func (e *docsEnv) claudeRows(t *testing.T, user int64) []claudeChange {
 	t.Helper()
-	out := e.claudeAnswer(t, user, "")
-	return bothLists(out.Claude, out.Edits)
+	return claudesAmong(e.latelyAnswer(t, user, "?show=changes&count=1000"))
 }
 
-// changed is both of p's lists, for what holds whichever a change is in.
+// changed is claudeRows for a principal nobody signs in as.
 func (e *docsEnv) changed(ctx context.Context, p authz.Principal) (*claudeChanges, error) {
-	matter, edits, err := e.D.claudeChanged(ctx, p, 0, 0)
-	if rows := bothLists(matter, edits); rows != nil {
+	l, err := e.D.lately(ctx, p, "changes", latelyMost)
+	if rows := claudesAmong(l); rows != nil {
 		return &claudeChanges{Rows: rows}, err
 	}
 	return nil, err
 }
 
-func bothLists(lists ...*claudeChanges) (rows []claudeChange) {
-	for _, l := range lists {
-		if l != nil {
-			rows = append(rows, l.Rows...)
+func claudesAmong(l api.Lately) (rows []claudeChange) {
+	for _, x := range l.Entries {
+		if c := x.Change; c != nil && c.Claude {
+			rows = append(rows, claudeChange{ID: c.ID, At: c.At, What: c.What, Documents: c.Documents, Who: c.Who, Trash: c.Trash,
+				Undone: c.Undone, Undo: c.Undo, Replaced: c.Replaced, Run: c.Run, Again: c.Again})
 		}
 	}
 	return rows
@@ -219,25 +222,6 @@ func TestActivitySaysWhenALaterChangeStandsOverAnEdit(t *testing.T) {
 	}
 	if len(rows) != 2 || offered != 1 || replaced != 1 {
 		t.Errorf("rows: %+v", rows)
-	}
-}
-
-func TestActivityListsFiveChangesUntilAskedForOlderOnes(t *testing.T) {
-	e := newDocsEnv(t)
-	ctx := context.Background()
-	for i := range 6 {
-		doc := e.addDoc(t, e.Alex, e.AlexCol, fmt.Sprint("Bill ", i), "application/pdf", fmt.Sprintf("%064d", i+1))
-		if err := e.D.Store.MoveToTrash(ctx, claudeFor(e.Alex, e.AlexCol), doc); err != nil {
-			t.Fatal(err)
-		}
-	}
-	first := e.claudeAnswer(t, e.Alex, "").Claude
-	if got := strings.Join(said(first), "; "); strings.Contains(got, "‘Bill 0’") || !strings.Contains(got, "‘Bill 1’") || !first.More {
-		t.Errorf("at first: %s", got)
-	}
-	older := e.claudeAnswer(t, e.Alex, "?claude=1").Claude
-	if older == nil || older.More || len(older.Rows) != 1 || !strings.Contains(older.Rows[0].What, "‘Bill 0’") {
-		t.Errorf("older: %+v", older)
 	}
 }
 

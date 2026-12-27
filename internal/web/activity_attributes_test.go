@@ -12,7 +12,7 @@ import (
 // newestUndo is the address that takes back the last change made in Settings.
 func (e *attrEnv) newestUndo(t *testing.T) string {
 	t.Helper()
-	return decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil)).People.Rows[0].Undo
+	return e.peopleRows(t)[0].Undo
 }
 
 func TestAnAttributeBroughtBackWhileTwelveAreOnIsSaidToBeOff(t *testing.T) {
@@ -41,7 +41,7 @@ func TestActivityNamesTheSettingThatChangedAndWhatWasBroughtBack(t *testing.T) {
 	colour, size := e.add(t, "Colour", "text"), e.add(t, "Size", "text")
 	newest := func() api.ChangeRow {
 		t.Helper()
-		return decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil)).People.Rows[0]
+		return e.peopleRows(t)[0]
 	}
 	says := func(method, path, body string, status int, want string) {
 		t.Helper()
@@ -79,7 +79,7 @@ func TestActivityAndHistorySayThatAnIDWasSplitOffItsAccount(t *testing.T) {
 	}
 	e.ok(t, 200, "DELETE", fmt.Sprintf("/api/taxonomy/account/%d/ids?confirm=1", account), `{"id":"1234 5678"}`)
 
-	row := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil)).People.Rows[0]
+	row := e.peopleRows(t)[0]
 	if row.What != "Split Account ‘1234 5678’ off ‘AE-20417’" || row.Documents != 1 || row.Who == "" || row.Undo != "" {
 		t.Errorf("Activity says %+v", row)
 	}

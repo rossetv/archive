@@ -724,7 +724,7 @@ func TestDocsActivity(t *testing.T) {
 	busy := e.addDoc(t, e.Alex, e.AlexCol, "Reading now", "application/pdf", strings.Repeat("5", 64))
 	e.exec(t, `UPDATE documents SET status = 'processing', step = 'text' WHERE id = ?`, busy)
 	got := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil))
-	if len(got.Processing) != 1 || got.Processing[0].ID != busy || len(got.Recent) != 1 || got.Recent[0].ID != e.AlexDoc {
+	if len(got.Processing) != 1 || got.Processing[0].ID != busy || len(got.Lately.Entries) != 1 || got.Lately.Entries[0].Document.ID != e.AlexDoc {
 		t.Errorf("activity: %+v", got)
 	}
 	if len(got.Warnings) != 1 {

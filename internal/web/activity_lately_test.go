@@ -230,3 +230,23 @@ func TestLatelyListsAChangeTakenBackOnceAsUndoneAndNotTheUndo(t *testing.T) {
 		t.Errorf("four of four: %q more=%t", got, more)
 	}
 }
+
+func TestLatelyNamesTheSameRowsHoweverManyAreAsked(t *testing.T) {
+	e := newDocsEnv(t)
+	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC).Unix()
+	// Two people use Claude, and the second only long ago.
+	for i, user := range []int64{e.Alex, e.Alex, e.Robin} {
+		e.exec(t, fmt.Sprintf(`INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch)
+			VALUES (%d, %d, %d, 1, 'note', '""', '"n%d"', 'b%d')`, e.AlexDoc, now-int64(i), user, i, i))
+	}
+	who := func(query string) (out []string) {
+		for _, x := range e.latelyAnswer(t, e.Alex, "?show=changes"+query).Entries {
+			out = append(out, x.Change.Who)
+		}
+		return out
+	}
+	few, all := who("&count=1"), who("&count=30")
+	if !slices.Equal(all, []string{"Alex", "Alex", "Robin"}) || !slices.Equal(few, all[:1]) {
+		t.Errorf("one asked: %q, thirty asked: %q", few, all)
+	}
+}

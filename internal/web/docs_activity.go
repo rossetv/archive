@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
@@ -226,7 +227,10 @@ func (d *Docs) newestChanges(ctx context.Context, p authz.Principal, where strin
 	}
 	// Names tell the people who use Claude apart, so they show only where there
 	// is more than one.
-	several := slices.ContainsFunc(claude, func(c claudeEntry) bool { return c.user != claude[0].user })
+	several, err := d.severalUseClaude(ctx, p, where, args)
+	if err != nil {
+		return nil, err
+	}
 	for i := range claude {
 		c := &claude[i]
 		c.claude = true
@@ -238,6 +242,32 @@ func (d *Docs) newestChanges(ctx context.Context, p authz.Principal, where strin
 	out := slices.Concat(runs, claude, people)
 	slices.SortStableFunc(out, func(a, b claudeEntry) int { return cmp.Compare(b.at, a.at) })
 	return out, nil
+}
+
+// severalUseClaude reports whether more than one person made the changes by
+// Claude that p may hear of: all of them, not only those listed, so that names
+// do not come and go with how many are asked for. where and args are
+// claudeScope's.
+func (d *Docs) severalUseClaude(ctx context.Context, p authz.Principal, where string, args []any) (bool, error) {
+	var from []string
+	var all []any
+	if where != "" {
+		from = append(from, `SELECT COALESCE(h.user_id, 0) FROM history h INDEXED BY history_claude CROSS JOIN documents d ON d.id = h.document_id WHERE `+where)
+		all = append(all, args...)
+	}
+	if p.Admin() {
+		for _, table := range []string{"value_changes", "attribute_changes"} {
+			from = append(from, `SELECT COALESCE(user_id, 0) FROM `+table+` WHERE via_claude = 1 AND action <> 'undo' AND (? OR user_id = ?)`)
+			all = append(all, seesEverything(p), p.UserID)
+		}
+	}
+	if len(from) == 0 {
+		return false, nil
+	}
+	var n int
+	//nolint:gosec // fixed text, and claudeScope's condition, which binds its values
+	err := d.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM (`+strings.Join(from, " UNION ")+` LIMIT 2)`, all...).Scan(&n)
+	return n > 1, err
 }
 
 // mayDecideHeld answers for a person who may not decide where held mail goes.

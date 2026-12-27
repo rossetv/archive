@@ -294,6 +294,62 @@ func TestAnOfferTakenNeedsNoCheckUnlessAThirdRuleClashed(t *testing.T) {
 	}
 }
 
+// Each rule's own suggestion was written without the other's in view.
+func TestTwoClashingRulesEachRewordedByItsOwnSuggestionAreComparedAgain(t *testing.T) {
+	for name, offered := range map[string]rawPair{
+		"a question was offered":       asking(2),
+		"one side was offered wording": clashing(2, spellTitle, ""),
+	} {
+		d, p := open(t), &provider{answer: Judgement{Verdict: Improve, Reason: "Vague.", Rewrite: spellTitle}, pairs: []rawPair{offered}}
+		c := p.client(t)
+		before, after := []string{spell, sign}, []string{spellTitle, signTitle}
+		checkAt(t, d, c, before, 0)
+		p.answer.Rewrite, p.pairs = signTitle, nil
+		checkAt(t, d, c, before, 1)
+		save(t, d, before, after)
+
+		p.pairs = []rawPair{asking(2)}
+		if a := advised(t, d, after)[0]; !a.Wanted(time.Now()) {
+			t.Fatalf("%s: not looked at again: %+v", name, a)
+		}
+		checkAt(t, d, c, after, 0)
+		if got := pairsOf(t, d, after); len(got) != 1 {
+			t.Errorf("%s: pairs = %+v", name, got)
+		}
+	}
+}
+
+func TestARuleAddedInTheWordsOfOneInTheListIsComparedWithIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rule    string
+		verdict Verdict
+	}{
+		"a rule that works":      {spell, Works},
+		"a rule found wanting":   {spell, Improve},
+		"a shipped rule, itself": {classify.Defaults()[0], Works},
+	} {
+		d, p := open(t), &provider{answer: Judgement{Verdict: tc.verdict, Reason: "Vague."}}
+		c := p.client(t)
+		before, after := []string{tc.rule}, []string{tc.rule, tc.rule}
+		checkAt(t, d, c, before, 0)
+		save(t, d, before, after)
+
+		p.pairs = []rawPair{{With: 2, Kind: kindSame, Merged: oneRule}}
+		if a := advised(t, d, after)[0]; !a.Wanted(time.Now()) {
+			t.Fatalf("%s: not looked at: %+v", name, a)
+		}
+		checkAt(t, d, c, after, 0)
+		if got := pairsOf(t, d, after); len(got) != 1 || !got[0].Same {
+			t.Errorf("%s: pairs = %+v", name, got)
+		}
+		// A further save with both still there asks nothing.
+		save(t, d, after, append(after, bare))
+		if a := advised(t, d, after)[0]; a.Wanted(time.Now()) {
+			t.Errorf("%s: asked again: %+v", name, a)
+		}
+	}
+}
+
 func TestADefaultPutBackBesideTheHouseholdsRulesIsLookedAtForClashes(t *testing.T) {
 	shippedRule := classify.Defaults()[0]
 	d, p := open(t), &provider{answer: broken(), pairs: []rawPair{clashing(1, "", spellTitle)}}

@@ -621,8 +621,9 @@ func Answer(ctx context.Context, d *db.DB, c *ai.Client, model string, rules []s
 // Added is told of a save of the numbered list, before Prune forgets the old
 // pairs: before and after are its plain-language rules. It marks the wording the
 // save brings in that must still be looked at for clashes: a shipped rule put
-// back beside the household's own, and wording the AI offered in place of a rule
-// that also clashed with a third one.
+// back beside the household's own, a second rule in the words of one already
+// there, and wording the AI offered in place of a rule that also clashed with
+// one it was not written together with.
 func Added(ctx context.Context, d *db.DB, before, after []string) error {
 	was, is := placed(before), placed(after)
 	own := slices.ContainsFunc(after, func(text string) bool { return !shipped(strings.TrimSpace(text)) })
@@ -631,27 +632,38 @@ func Added(ctx context.Context, d *db.DB, before, after []string) error {
 		if err != nil {
 			return err
 		}
+		// The rules each new wording of the household's was offered for.
+		offered := map[string]map[string]bool{}
+		for _, text := range after {
+			text = strings.TrimSpace(text)
+			if _, old := was[string(words(text))]; old || shipped(text) {
+				continue
+			}
+			if offered[text], err = offeredFor(ctx, tx, pairs, text); err != nil {
+				return err
+			}
+		}
 		now := time.Now().Unix()
 		for _, text := range after {
 			text = strings.TrimSpace(text)
 			w := words(text)
-			if _, old := was[string(w)]; old {
+			// The save makes this the second rule in these words.
+			twin := len(was[string(w)]) == 1 && len(is[string(w)]) > 1
+			if len(was[string(w)]) > 0 && !twin {
 				continue
 			}
 			if shipped(text) {
-				if !own {
+				if !own && !twin {
 					continue
 				}
 				_, err = tx.ExecContext(ctx, `INSERT INTO rule_advice (list, words, verdict, abilities, tried, pairs_due, at)
 					VALUES (?, ?, ?, ?, 0, 1, ?)
 					ON CONFLICT (list, words) DO UPDATE SET verdict = excluded.verdict, abilities = excluded.abilities,
 						tried = 0, pairs_due = 1, attempts = 0, retry_at = 0`, Filing, w, Works, Abilities, now)
-			} else {
-				var stillClashes bool
-				if stillClashes, err = clashedElsewhere(ctx, tx, pairs, text, was, is); err == nil && stillClashes {
-					_, err = tx.ExecContext(ctx, `UPDATE rule_advice SET pairs_due = 1, tried = 0, attempts = 0, retry_at = 0
-						WHERE list = ? AND words = ? AND verdict = ?`, Filing, w, Works)
-				}
+			} else if twin || clashedElsewhere(pairs, text, offered, was, is) {
+				// Words found wanting are judged afresh for a second rule of them.
+				_, err = tx.ExecContext(ctx, `UPDATE rule_advice SET pairs_due = 1, tried = 0, attempts = 0, retry_at = 0
+					WHERE list = ? AND words = ? AND (verdict = ? OR ?)`, Filing, w, Works, twin)
 			}
 			if err != nil {
 				return err
@@ -661,13 +673,9 @@ func Added(ctx context.Context, d *db.DB, before, after []string) error {
 	})
 }
 
-// clashedElsewhere reports whether a rule that text takes the place of has a
-// pair with a rule still in the list whose offer does not hold text. A kept pair
-// counts too: the keeping was of the words that are gone.
-func clashedElsewhere(ctx context.Context, tx *sql.Tx, pairs []pairRow, text string, was, is map[string][]int) (bool, error) {
-	gone := func(w []byte) bool { return len(was[string(w)]) > 0 && len(is[string(w)]) == 0 }
-	offers := func(p pairRow) bool { return p.rewrite[0] == text || p.rewrite[1] == text || p.merged == text }
-	// The rules text was offered for, by a pair or by a rule's own verdict.
+// offeredFor is the rules text was offered for, by a pair or by a rule's own
+// verdict.
+func offeredFor(ctx context.Context, tx *sql.Tx, pairs []pairRow, text string) (map[string]bool, error) {
 	replaced := map[string]bool{}
 	for _, p := range pairs {
 		if p.rewrite[0] == text || p.merged == text {
@@ -679,25 +687,46 @@ func clashedElsewhere(ctx context.Context, tx *sql.Tx, pairs []pairRow, text str
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT words FROM rule_advice WHERE list = ? AND rewrite = ?`, Filing, text)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var w []byte
 		if err := rows.Scan(&w); err != nil {
-			return false, err
+			return nil, err
 		}
 		replaced[string(w)] = true
 	}
-	if err := rows.Err(); err != nil {
-		return false, err
-	}
-	// Where nothing held says what it replaces, any rule that went may be it.
-	takes := func(w []byte) bool { return gone(w) && (len(replaced) == 0 || replaced[string(w)]) }
+	return replaced, rows.Err()
+}
+
+// clashedElsewhere reports whether a rule that text takes the place of has a
+// pair with a rule still in the list whose offer does not hold text, or with one
+// replaced by other new wording that the pair did not offer together with text.
+// offered is what offeredFor says of each new wording. A kept pair counts too:
+// the keeping was of the words that are gone.
+func clashedElsewhere(pairs []pairRow, text string, offered map[string]map[string]bool, was, is map[string][]int) bool {
+	gone := func(w []byte) bool { return len(was[string(w)]) > 0 && len(is[string(w)]) == 0 }
 	stays := func(w []byte) bool { return len(is[string(w)]) > 0 }
-	return slices.ContainsFunc(pairs, func(p pairRow) bool {
-		return !offers(p) && (takes(p.a) && stays(p.b) || takes(p.b) && stays(p.a))
-	}), nil
+	offers := func(p pairRow) bool { return p.rewrite[0] == text || p.rewrite[1] == text || p.merged == text }
+	// Where nothing held says what text replaces, any rule that went may be it.
+	takes := func(w []byte) bool { return gone(w) && (len(offered[text]) == 0 || offered[text][string(w)]) }
+	apart := func(p pairRow, w []byte) bool {
+		if !gone(w) {
+			return false
+		}
+		for other, of := range offered {
+			together := p.rewrite == [2]string{text, other} || p.rewrite == [2]string{other, text}
+			if other != text && of[string(w)] && !together {
+				return true
+			}
+		}
+		return false
+	}
+	clashed := func(p pairRow, mine, theirs []byte) bool {
+		return takes(mine) && (stays(theirs) && !offers(p) || apart(p, theirs))
+	}
+	return slices.ContainsFunc(pairs, func(p pairRow) bool { return clashed(p, p.a, p.b) || clashed(p, p.b, p.a) })
 }
 
 // prunePairs forgets the pairs whose two rules are not both in rules, and

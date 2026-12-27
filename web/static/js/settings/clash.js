@@ -254,7 +254,9 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
     // Words typed over it since are no longer the suggestion.
     if (!edit || edit.remove || edit.text.trim() !== textOf(key)) return null;
     const partner = p.settled.texts.find((e) => e.key !== key);
-    return h('div', { class: 'adv-line good' }, icon('check', 's'), h('span', null, p.settled.words() || `Changed together with rule ${number(partner.key)}.`, ' Not saved yet. ',
+    // A partner deleted since has no number.
+    const together = () => (at(partner.key) < 0 ? 'Changed.' : `Changed together with rule ${number(partner.key)}.`);
+    return h('div', { class: 'adv-line good' }, icon('check', 's'), h('span', null, p.settled.words() || together(), ' Not saved yet. ',
       h('button', { type: 'button', class: 'adv-retry', 'data-k': 'undo', onclick: () => p.settled.undo() }, 'Undo')));
   };
 

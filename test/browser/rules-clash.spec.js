@@ -123,6 +123,20 @@ test.describe('a clash with a suggestion', () => {
     await expect(clash(page, 5, 3)).toBeVisible();
   });
 
+  test('deleting one of two changed rules leaves the other to be undone, with no number for the one gone', async ({ page }) => {
+    await open(page);
+    const before = await texts(page);
+    await clash(page, 3, 5).click();
+    await press(page, 'Change both rules');
+    await edit(page, 5).click();
+    await page.getByRole('button', { name: 'Delete rule 5' }).click();
+    await expect(row(page, 3)).toContainText('Changed. Not saved yet.');
+    await row(page, 3).getByRole('button', { name: 'Undo' }).click();
+    await expect(row(page, 3).locator('.rule-say')).toContainText(before[2]);
+    await expect(rows(page)).toHaveCount(before.length - 1);
+    await expect(page.getByText('Not saved yet')).toHaveCount(0);
+  });
+
   test('a rule someone else changed takes the suggestion with it', async ({ page, expectError }) => {
     expectError(404, '/api/rule-advice/keep-both');
     await open(page);

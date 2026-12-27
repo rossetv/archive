@@ -989,6 +989,8 @@ test.describe('on a household of its own', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Account is on for new documents' })).toBeVisible();
     await expect(field(page, 1)).toHaveValue('Words not saved yet.');
     await expect(bar(page)).toBeVisible();
+    // A page drawn anew would ask about the words first.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
   test('an instruction added at once leaves an edit, a move and a deletion unsaved, and the next save keeps all', async ({ page }) => {

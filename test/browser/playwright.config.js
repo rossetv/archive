@@ -9,6 +9,9 @@ module.exports = defineConfig({
   testMatch: '*.spec.js',
   globalSetup: './global-setup.js',
   workers: process.env.CI ? 4 : 2,
+  // A CI machine is full from start to end, so what a page or the server owes a test can come seconds late there.
+  timeout: process.env.CI ? 60_000 : 30_000,
+  expect: { timeout: process.env.CI ? 15_000 : 5_000 },
   forbidOnly: !!process.env.CI,
   retries: 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',

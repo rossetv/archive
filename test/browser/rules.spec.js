@@ -470,6 +470,20 @@ test('putting a default back does not go past the most there can be', async ({ p
   await expect(putBack(page)).toBeDisabled();
 });
 
+test('undoing a merge leaves the removed instruction under the one it was merged with, whatever moved since', async ({ page }) => {
+  const [a, b, c] = (await texts(page)).slice(0, 3);
+  const pair = { id: '1-2', texts: [a, b], quotes: [a, b], reason: 'They disagree.', note: '', rewrite: ['', ''], merged: 'Merged: made-up words.', same: false, kept: false, question: '', answers: [], said: '' };
+  await page.route('**/api/rule-advice?*', (route) => route.fulfill({ json: { ready: true, advice: [], pairs: [pair] } }));
+  await open(page);
+  await page.getByRole('button', { name: 'Clashes with instruction 2' }).click();
+  await page.getByRole('button', { name: 'Merge into one instruction' }).click();
+  // The one that stood below the removed one now goes above the merged one.
+  await edit(page, 2).click();
+  await arrow(page, 2, 'up').click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  for (const [i, text] of [c, a, b].entries()) await expect(page.locator('.rules-list .rule').nth(i)).toHaveAttribute('data-row', text);
+});
+
 test.describe("the AI's advice", () => {
   test.use({ ownStandin: true });
 

@@ -591,3 +591,15 @@ test('of the ended runs the one that ended last is shown, though another was sta
   await mount(page);
   await expect(page.locator('.job b')).toHaveText([/Run 8/]);
 });
+
+test('a run that changed only what is out of sight still lists and undoes', async ({ page }) => {
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [made({ way: 'redo', name: 'Team', unseen: true, changed: 0, empty: 0, documents: 98, done: 98, can: ['undo'] })] } }));
+  await page.route('**/api/reprocess/7/changes*', (r) => r.fulfill({ json: { changed: 0, unseen: true, next: '', documents: [] } }));
+  await home(page);
+  await mount(page, { full: false });
+  await job(page, 'Team:').getByRole('button', { name: 'See what changed' }).click();
+  const dialog = page.getByRole('dialog', { name: 'What changed' });
+  await expect(dialog).toContainText('Nothing you can see changed.');
+  await expect(dialog).toContainText('There may be more in collections you can’t see.');
+  await expect(dialog.getByRole('button', { name: 'Undo all' })).toBeVisible();
+});

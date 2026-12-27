@@ -478,7 +478,8 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
     if (running) {
       if (run.can.includes('stop')) acts.push(button('stop', 'Stop', () => act(run, 'stop')));
     } else {
-      if (run.changed > 0 && !run.undone) acts.push(button('see', 'See what changed', () => changes(ctx, run.id)));
+      // What it changed may all be out of sight, where the list still has its Undo.
+      if ((run.changed > 0 || run.can.includes('undo')) && !run.undone) acts.push(button('see', 'See what changed', () => changes(ctx, run.id)));
       if (!run.undone && run.can.includes('carry_on')) acts.push(button('on', restPress('Carry on', run), () => act(run, 'carry-on', { rest: run.rest })));
       if (!run.undone && run.can.includes('retry')) acts.push(button('again', restPress('Try those again', run), () => act(run, 'retry', { rest: run.rest })));
       // On the attribute's page only the newest run speaks for how things stand now.
@@ -610,7 +611,8 @@ export async function changes(ctx, id, { all = false, onUndone } = {}) {
   const run = runs.find((r) => r.id === id);
   const batch = run ? [run, ...runs.filter((r) => run.together.includes(r.id))] : [];
   const total = Math.max(0, ...batch.map((r) => (r.state === 'ended' ? r.documents : r.done)));
-  dialog(ctx, { title: total ? `${count(first.changed)} of ${count(total)} changed` : `${docs(first.changed)} changed`, desc: batch.map(nameOf).join(' · '), wide: true }, (close) => {
+  const none = first.unseen && !first.changed;
+  dialog(ctx, { title: none ? 'What changed' : total ? `${count(first.changed)} of ${count(total)} changed` : `${docs(first.changed)} changed`, desc: batch.map(nameOf).join(' · '), wide: true }, (close) => {
     const list = h('ul', { class: 'changes' }, first.documents.map(changedDocument));
     let { next } = first;
     let shown = first.documents.length;
@@ -649,7 +651,7 @@ export async function changes(ctx, id, { all = false, onUndone } = {}) {
       }),
     }, icon('undo', 's'), 'Undo all');
     return {
-      body: [first.documents.length ? list : h('p', { class: 'hint' }, 'Nothing changed.'), more,
+      body: [first.documents.length ? list : h('p', { class: 'hint' }, none ? 'Nothing you can see changed.' : 'Nothing changed.'), more,
         !all && rest > 0 && h('p', { class: 'hint' }, `And ${count(rest)} more. All of them are in Activity, where you can undo this for 30 days.`),
         first.unseen && h('p', { class: 'hint' }, 'There may be more in collections you can’t see.')],
       foot: [undo, !all && h('a', { class: 'btn', href: '#/activity', onclick: () => close() }, 'Open in Activity'),

@@ -207,6 +207,10 @@ func (a searchArchive) Nearest(ctx context.Context, word string) (string, bool, 
 	return search.NearestWord(ctx, a.d.DB.R, a.p, word)
 }
 
+func (a searchArchive) Says(ctx context.Context, word string) (bool, error) {
+	return search.HoldsWord(ctx, a.d.DB.R, a.p, word)
+}
+
 func (a searchArchive) Types(ctx context.Context, words string, filters []understand.Name) ([]understand.Name, error) {
 	// Beside a type set by hand no other can be offered.
 	if len(a.hand.Types) > 0 {

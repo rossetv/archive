@@ -62,6 +62,12 @@ func (s shelf) Nearest(_ context.Context, w string) (string, bool, error) {
 	return to, ok, nil
 }
 
+func (s shelf) Says(_ context.Context, w string) (bool, error) {
+	return slices.ContainsFunc(s.docs, func(d doc) bool {
+		return slices.ContainsFunc(split(d.sender+" "+d.kind+" "+d.text), func(p word) bool { return p.text == w })
+	}), nil
+}
+
 func (s shelf) Types(ctx context.Context, words string, filters []Name) ([]Name, error) {
 	ids, _, err := s.Find(ctx, words, filters)
 	count := map[string]int{}
@@ -414,4 +420,24 @@ func TestNoMoreNamesAreSearchedThanCanBeShown(t *testing.T) {
 			t.Errorf("%s: %d choices after %d searches", typed, len(got.Choices), finds)
 		}
 	}
+}
+
+func TestTheBeginningOfASendersNameIsReadOnlyWhileItMayBeBeingTyped(t *testing.T) {
+	const tenants = "Initech Association of Homeowners and Tenants"
+	s := shelf{docs: []doc{
+		{sender: tenants, kind: "Insurance", text: "Contents cover"},
+		{sender: "Acme Cover", kind: "Insurance", text: "Home insurance"},
+		{sender: "Globex Water", kind: "Bill", text: "Water used at home"},
+	}}
+	// A word before the last is finished, so it is looked for on the pages.
+	check(t, s, "home insurance", `words "home insurance"`)
+	check(t, s, "globe bill", `words "globe bill"`)
+	// So is a last word that other papers have too.
+	check(t, s, "insurance home", `words "insurance home"`)
+	check(t, s, "home", `words "home"`, `filters "home" type=Insurance`, `filters "home" type=Bill`)
+	// One that only the sender's own papers have may still be half typed.
+	check(t, s, "bill globe", `filters "" type=Bill sender=Globex Water`)
+	check(t, s, "insurance homeown", `filters "" type=Insurance sender=`+tenants)
+	// A whole word or its plural names the sender wherever it stands.
+	check(t, s, "tenant insurance", `filters "" sender=`+tenants+` type=Insurance`)
 }

@@ -46,6 +46,9 @@ type Archive interface {
 	// Nearest is a word on a page close to word; false if there is none, or
 	// word is on a page itself.
 	Nearest(ctx context.Context, word string) (string, bool, error)
+	// Says reports whether a page has word itself, not only a longer word that
+	// starts with it.
+	Says(ctx context.Context, word string) (bool, error)
 	// Types are the types of the documents Find would return, the commonest first.
 	Types(ctx context.Context, words string, filters []Name) ([]Name, error)
 	// ByHand are the values of the filters set by hand under key, none where
@@ -87,15 +90,16 @@ type reader struct {
 	as    []string // each word as it is looked for
 	// The filler words in kept because a person or a type is called so.
 	maybe map[int]bool
-	named map[int][]Name // the name read in each word, and those that match as well
-	year  []Name         // the year filter, if one was typed
-	said  [2]int         // the first and last word of the year
+	named map[int][]Name  // the name read in each word, and those that match as well
+	says  map[string]bool // what Says has answered
+	year  []Name          // the year filter, if one was typed
+	said  [2]int          // the first and last word of the year
 	found []Choice
 }
 
 // Read reads typed. meaning says whether search by meaning is set up.
 func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning bool) (Reading, error) {
-	r := &reader{ctx: ctx, a: a, typed: strings.TrimSpace(typed), maybe: map[int]bool{}, named: map[int][]Name{}}
+	r := &reader{ctx: ctx, a: a, typed: strings.TrimSpace(typed), maybe: map[int]bool{}, named: map[int][]Name{}, says: map[string]bool{}}
 	r.all = split(r.typed)
 	for _, w := range r.all {
 		r.as = append(r.as, r.typed[w.start:w.end])
@@ -124,7 +128,7 @@ func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning b
 
 // fresh is a copy of r that has read nothing yet.
 func (r *reader) fresh() *reader {
-	return &reader{ctx: r.ctx, a: r.a, typed: r.typed, all: r.all, as: slices.Clone(r.as), maybe: map[int]bool{}, named: map[int][]Name{}}
+	return &reader{ctx: r.ctx, a: r.a, typed: r.typed, all: r.all, as: slices.Clone(r.as), maybe: map[int]bool{}, named: map[int][]Name{}, says: map[string]bool{}}
 }
 
 // finds reports whether a choice of out has a document.
@@ -164,7 +168,9 @@ func (r *reader) read(n namer, value string, from, to int, meaning bool) (Readin
 	could := map[int][]Name{}
 	score := map[Name]int{}
 	for _, i := range r.kept {
-		could[i] = r.names(n, i)
+		if could[i], err = r.names(n, i); err != nil {
+			return out, err
+		}
 		for _, h := range could[i] {
 			score[h]++
 		}
@@ -321,11 +327,39 @@ func (r *reader) leaves(n Name) bool {
 
 // names are what the word at i could name. A filler word names only a person
 // or a type that has that very word.
-func (r *reader) names(n namer, i int) []Name {
+func (r *reader) names(n namer, i int) ([]Name, error) {
 	if r.maybe[i] {
-		return n.called(r.all[i].text)
+		return n.called(r.all[i].text), nil
 	}
-	return slices.DeleteFunc(n.named(fold(r.as[i])), func(h Name) bool { return h.Key == "collection" })
+	names, err := r.matching(n, i)
+	return slices.DeleteFunc(names, func(h Name) bool { return h.Key == "collection" }), err
+}
+
+// matching are the names the word at i could be. The beginning of a sender's
+// name names it only in the last word, which may still be being typed, and only
+// where no page has it as a word: else it is a word to look for.
+func (r *reader) matching(n namer, i int) ([]Name, error) {
+	w := fold(r.as[i])
+	whole := n.named(w, false)
+	if i != len(r.all)-1 {
+		return whole, nil
+	}
+	begun := n.named(w, true)
+	if len(begun) == len(whole) {
+		return whole, nil
+	}
+	said, ok := r.says[w]
+	if !ok {
+		var err error
+		if said, err = r.a.Says(r.ctx, w); err != nil {
+			return whole, err
+		}
+		r.says[w] = said
+	}
+	if said {
+		return whole, nil
+	}
+	return begun, nil
 }
 
 func hasKey(filters []Name, key string) bool {
@@ -379,7 +413,7 @@ func (r *reader) mend(n namer) ([]Mend, error) {
 	looked := slices.DeleteFunc(slices.Clone(r.kept), func(i int) bool { return r.maybe[i] })
 	for _, i := range looked[:min(len(looked), maxWords)] {
 		w := r.all[i].text
-		if len(w) < 4 || strings.ContainsFunc(w, func(c rune) bool { return !latin(c) }) || len(n.named(w)) > 0 {
+		if len(w) < 4 || strings.ContainsFunc(w, func(c rune) bool { return !latin(c) }) || len(n.named(w, true)) > 0 {
 			continue
 		}
 		near, ok, err := r.a.Nearest(r.ctx, w)
@@ -469,10 +503,15 @@ func (r *reader) others(n namer, filters []Name, rest []int) error {
 	}
 	if len(r.kept) == 1 {
 		i := r.kept[0]
-		names := n.named(fold(r.as[i]))
 		// Alone and called nothing, a filler word is no sender's name either.
+		var names []Name
 		if filler[r.all[i].text] {
 			names = n.called(r.all[i].text)
+		} else {
+			var err error
+			if names, err = r.matching(n, i); err != nil {
+				return err
+			}
 		}
 		for _, name := range names {
 			if r.full() {

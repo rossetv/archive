@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -297,5 +298,34 @@ func TestSearchNoPageHasAllTheWords(t *testing.T) {
 	}
 	if len(m.sent) != 0 {
 		t.Errorf("reading sent %q", m.sent)
+	}
+}
+
+// The search of the pages also matches the beginning of a word, the sender's
+// own name among them.
+func TestSearchReadingsNameASenderHalfTyped(t *testing.T) {
+	e, _ := searchEnv(t)
+	got := e.read(t, e.Alex, "houseboat glob", "")
+	if len(got.Choices) == 0 || len(got.Choices[0].Filters) != 1 || got.Choices[0].Filters[0].Name != "Globex Water" {
+		t.Errorf("half typed: %+v", got.Choices)
+	}
+	// A word before the last is finished, so it names nobody.
+	if got := e.read(t, e.Alex, "glob houseboat", ""); len(got.Choices) == 0 || len(got.Choices[0].Filters) != 0 {
+		t.Errorf("finished: %+v", got.Choices)
+	}
+}
+
+func TestSearchReadingsAreNotChangedByAWordOnAPaperNotToBeSeen(t *testing.T) {
+	e, _ := searchEnv(t)
+	e.exec(t, `UPDATE documents SET sender_id = 9002 WHERE id = ?`, e.SamDoc)
+	before := e.read(t, e.Sam, "spring glob", "")
+	e.shelve(t, searchPaper{e.AlexDoc, "2025-03-01", "A glob of paint."})
+	after := e.read(t, e.Sam, "spring glob", "")
+	if len(before.Choices) == 0 || len(before.Choices[0].Filters) != 1 || !reflect.DeepEqual(before, after) {
+		t.Errorf("Sam's readings:\n before %+v\n after  %+v", before, after)
+	}
+	// The paper's own reader has the word on a page, so it names no sender.
+	if got := e.read(t, e.Alex, "houseboat glob", ""); slices.ContainsFunc(got.Choices, func(c understand.Choice) bool { return len(c.Filters) > 0 }) {
+		t.Errorf("Alex's word: %+v", got.Choices)
 	}
 }

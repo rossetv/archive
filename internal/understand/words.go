@@ -174,7 +174,9 @@ func (n namer) whole(name Name, w string, typed []word) bool {
 	})
 }
 
-func (n namer) named(w string) []Name {
+// named are the names the word w could be. With begins, the beginning of a word
+// of a sender's name will do.
+func (n namer) named(w string, begins bool) []Name {
 	var out []Name
 	for i, name := range n.names {
 		if slices.ContainsFunc(n.words[i], func(t string) bool {
@@ -182,7 +184,7 @@ func (n namer) named(w string) []Name {
 			case "type":
 				return w == t || w == t+"s" || t == w+"s"
 			case "sender":
-				return !n.common[t] && (w == t || utf8.RuneCountInString(w) >= 3 && strings.HasPrefix(t, w))
+				return !n.common[t] && (w == t || w == t+"s" || t == w+"s" || begins && utf8.RuneCountInString(w) >= 3 && strings.HasPrefix(t, w))
 			}
 			return w == t
 		}) {

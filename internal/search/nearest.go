@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -72,6 +73,13 @@ func NearestWord(ctx context.Context, r DBTX, p authz.Principal, word string) (n
 		}
 	}
 	return "", false, nil
+}
+
+// HoldsWord reports whether a live document p may see holds word itself, not
+// only a longer word that starts with it.
+func HoldsWord(ctx context.Context, r DBTX, p authz.Principal, word string) (bool, error) {
+	n, err := holding(ctx, r, p, strings.ReplaceAll(word, `"`, `""`))
+	return n > 0, err
 }
 
 // holding is how many live documents p may see hold term, whole.

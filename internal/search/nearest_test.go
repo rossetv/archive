@@ -79,3 +79,28 @@ func TestAWordFromADocumentOutOfReachIsNeverOffered(t *testing.T) {
 		}
 	}
 }
+
+func TestAWordIsHeldOnlyWholeByADocumentWithinReach(t *testing.T) {
+	d := open(t)
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "Letter", "the globe")
+		addDoc(t, tx, 2, 2, 2, false, "Sams", "a globex statement")
+		addDoc(t, tx, 3, 2, 2, true, "Binned", "a kettle")
+	})
+	for _, c := range []struct {
+		p    authz.Principal
+		word string
+		want bool
+	}{
+		{alex, "Globe", true},
+		{sam, "globe", false}, // out of Sam's reach, and in Sam's only as a beginning
+		{sam, "globex", true},
+		{sam, "kettle", false}, // only in the Trash
+		{sam, `glo"bex`, false},
+	} {
+		got, err := search.HoldsWord(ctx, d.R, c.p, c.word)
+		if err != nil || got != c.want {
+			t.Errorf("user %d, %q: %v %v, want %v", c.p.UserID, c.word, got, err, c.want)
+		}
+	}
+}

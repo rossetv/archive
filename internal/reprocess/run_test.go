@@ -422,6 +422,68 @@ func TestUndoWaitsForEveryRunOfThePressAndWorksOnce(t *testing.T) {
 	}
 }
 
+func TestARunIsNotTakenUpBesideAnotherOfItsRule(t *testing.T) {
+	w := newWorld(t)
+	first := w.start(fillCountry)[0].ID
+	w.start(Subject{Rules: []string{short}})
+	rest := w.stop(first).Rest
+	w.start(fillCountry)
+	// Starting replaced it; put it back as it was.
+	w.exec(`UPDATE reprocess_runs SET state = 'stopped', why = 'person' WHERE id = ?`, first)
+	if _, err := w.s.CarryOn(ctx, boss, first, rest); !errors.Is(err, ErrAlreadyRunning) {
+		t.Errorf("carry on: %v", err)
+	}
+	if w.run(first).State != "stopped" {
+		t.Error("it went on")
+	}
+}
+
+func TestAnUndoneRunIsNotTriedAgain(t *testing.T) {
+	w := newWorld(t)
+	id := w.start(fillCountry)[0].ID
+	w.exec(`UPDATE reprocess_documents SET state = 'unanswered' WHERE run_id = ?`, id)
+	w.exec(`UPDATE reprocess_runs SET state = 'ended', why = 'undone', ended_at = ? WHERE id = ?`, noon.Unix(), id)
+	var changed *RunChanged
+	if _, err := w.s.Retry(ctx, boss, id, "$0.30"); !errors.As(err, &changed) {
+		t.Errorf("retry: %v", err)
+	}
+	if w.run(id).State != "ended" {
+		t.Error("it went on")
+	}
+}
+
+func TestWhatWasAgreedIsStoredNotTheFreshFigure(t *testing.T) {
+	w := newWorld(t)
+	agreed := w.estimate(fillCountry).Agreed
+	w.f.bytes = docBytes * 6 / 5
+	runs, err := w.s.Start(ctx, boss, []Subject{fillCountry}, agreed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := w.run(runs[0].ID); r.Estimate != 200_600 || r.Tokens != 4_000_000 || r.FirstEstimate != 200_600 || r.FirstTokens != 4_000_000 {
+		t.Errorf("%+v", r)
+	}
+}
+
+func TestADraftCannotStartEvenWithAKey(t *testing.T) {
+	w := newWorld(t)
+	both := Subject{Key: "country", Way: "fill", Draft: &Draft{Name: "Country", Kind: "text", Rule: "Where it was issued"}}
+	if _, err := w.s.Start(ctx, boss, []Subject{both}, w.estimate(fillCountry).Agreed); !errors.Is(err, ErrNotStored) {
+		t.Errorf("start: %v", err)
+	}
+}
+
+func TestAnUndoCutOffCanBeFinished(t *testing.T) {
+	w := newWorld(t)
+	id := w.start(fillCountry)[0].ID
+	w.changed(id, 1)
+	w.exec(`UPDATE reprocess_runs SET state = 'ended', why = 'undone', ended_at = ? WHERE id = ?`, noon.Unix(), id)
+	got, err := w.s.Undo(ctx, boss, id)
+	if err != nil || got.Count != 1 || !w.show(boss, id).Undone {
+		t.Errorf("%+v, %v", got, err)
+	}
+}
+
 func TestAnUndoCutOffIsStillOffered(t *testing.T) {
 	w := newWorld(t)
 	id := w.start(fillCountry)[0].ID

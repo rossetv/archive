@@ -109,6 +109,14 @@ func TestPassagesKeepRowsAndAddressesOffTheLineBefore(t *testing.T) {
 		},
 		"Your policy documents\n1 Example Street": {"Your policy documents"},
 		"Your premium is payable by\n15 May 2025": {"Your premium is payable by 15 May 2025"},
+
+		"Money in and out\n2025-01-03 Globex Water 12.00":          {"Money in and out"},
+		"Money in and out\n03-Jan Globex Water 12.00":              {"Money in and out"},
+		"Jan 3 Globex Water 12.00":                                 nil,
+		"January 3, 2025 Globex Water 12.00\nby transfer":          {"by transfer"},
+		"Your payment will be taken on\n12 March 2024 of £86.40":   {"Your payment will be taken on 12 March 2024 of £86.40"},
+		"You paid us, in the period from\n1 May to 31 May, £12.00": {"You paid us, in the period from 1 May to 31 May, £12.00"},
+		"As we agreed,\n12 March 2024 is when we take £86.40":      {"As we agreed, 12 March 2024 is when we take £86.40"},
 	} {
 		if got := texts(t, page); !slices.Equal(got, want) {
 			t.Errorf("%q gives %q", page, got)

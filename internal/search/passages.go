@@ -73,7 +73,7 @@ func sentences(page string) []string {
 		l = strings.Join(strings.Fields(l), " ")
 		first, _ := utf8.DecodeRuneInString(l)
 		// Rows and addresses are left out as whole lines, so must stay whole.
-		alone := statementRow.MatchString(held) || statementRow.MatchString(l) || unicode.IsDigit(first) && stock(l)
+		alone := statementRow.MatchString(held) || statementRow.MatchString(l) && !unfinished.MatchString(held) || unicode.IsDigit(first) && stock(l)
 		if !alone && held != "" && l != "" && !strings.ContainsRune(".!?:", lastRune(held)) && (unicode.IsLower(first) || unicode.IsDigit(first)) {
 			held += " " + l
 			continue
@@ -113,7 +113,14 @@ func lineHash(s string) (int64, int) {
 }
 
 // statementRow is a line from a date to a sum, as the rows of a statement are.
-var statementRow = regexp.MustCompile(`(?i)^\d{1,2}([./-]\d{1,2}([./-]\d{2,4})?| (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*( \d{4})?) .*[£€$]?\d[.,]\d\d( ?(cr|dr))?$`)
+var statementRow = regexp.MustCompile(`(?i)^(\d{4}[./-]\d{1,2}[./-]\d{1,2}|\d{1,2}([./-]\d{1,2}([./-]\d{2,4})?|[ -]` + month + `([ -]\d{4})?)|` +
+	month + ` \d{1,2}(,? \d{4})?) .*[£€$]?\d[.,]\d\d( ?(cr|dr))?$`)
+
+const month = `(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?)`
+
+// unfinished matches a line that stops where its sentence cannot, so that what
+// follows belongs to it even where it reads as a row.
+var unfinished = regexp.MustCompile(`(?i)(,|\b(on|by|of|from|to))$`)
 
 // figures reports whether s is mostly figures.
 func figures(s string) bool {

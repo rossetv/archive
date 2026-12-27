@@ -55,10 +55,18 @@ func TestActivityNamesTheSettingThatChangedAndWhatWasBroughtBack(t *testing.T) {
 	says("PATCH", at, `{"ask":true}`, 200, "Changed the answer when unsure of the attribute ‘Colour’")
 	says("PATCH", at, fmt.Sprintf(`{"everywhere":false,"collections":[%d]}`, e.AlexCol), 200, "Changed the collections of the attribute ‘Colour’")
 	says("PATCH", at, `{"rule":"Its colour.","ask":false,"everywhere":true}`, 200, "Changed the rule, collections and answer when unsure of the attribute ‘Colour’")
+	// Taking a change back is answered with what that did.
+	undone := func(want string) {
+		t.Helper()
+		rec := e.json(e.Alex, "POST", newest().Undo, api.UndoRequest{})
+		if got := decodeInto[undoneChange](t, rec).Message; got != want {
+			t.Errorf("undo: %q, want %q", got, want)
+		}
+	}
 	e.ok(t, 200, "POST", at+"/merge", `{"into":"`+size+`"}`)
-	says("POST", newest().Undo, "", 200, "Took the attribute ‘Colour’ out of ‘Size’ again")
+	undone("Took the attribute ‘Colour’ out of ‘Size’ again")
 	e.ok(t, 204, "DELETE", at+"?confirm=1", "")
-	says("POST", newest().Undo, "", 200, "Brought back the attribute ‘Colour’")
+	undone("Brought back the attribute ‘Colour’")
 }
 
 func TestActivityAndHistorySayThatAnIDWasSplitOffItsAccount(t *testing.T) {

@@ -418,7 +418,7 @@ func (d *Docs) claudeRows(ctx context.Context, p authz.Principal, set attributes
 	for _, c := range entries {
 		if l := c.list; l != nil {
 			row := claudeChange{ID: l.Batch, At: settingsTime(c.at), What: listWords(set, *l), Documents: count(l.Documents), Who: l.Who, Undone: l.Undone}
-			if !l.Undone && l.Action != taxonomy.ActionUndo && l.Action != taxonomy.ActionSplit {
+			if !l.Undone && l.Action != taxonomy.ActionSplit {
 				row.Undo = "/api/changes/" + l.Batch + "/undo"
 			}
 			rows = append(rows, row)
@@ -761,18 +761,9 @@ func listWords(set attributes.Set, c taxonomy.Change) string {
 		return "Merged " + one(c.OldName) + " into " + cmp.Or(to("", c.NewName), "another")
 	case taxonomy.ActionDelete:
 		return "Deleted " + one(c.OldName)
-	case taxonomy.ActionSplit:
-		return "Split " + one(c.NewName) + " off " + cmp.Or(to("", c.OldName), "another")
 	}
-	a, _ := set.ByKey(c.Kind)
-	switch {
-	// An account's new name can be hidden, so nothing says it was a delete.
-	case c.OldName == "" || c.NewName == "" && a.Kind == attributes.ID:
-		return "Undid a change to " + one(c.OldName)
-	case c.NewName == "":
-		return "Undid the deleting of " + one(c.OldName)
-	}
-	return "Undid the change of " + one(c.OldName) + " to " + inQuotes(c.NewName)
+	// A split, as no record of an undo is listed.
+	return "Split " + one(c.NewName) + " off " + cmp.Or(to("", c.OldName), "another")
 }
 
 // laterWords names the change to take back first, leaving out names the reader may not hear.
@@ -835,13 +826,6 @@ func attributeWords(c attrchange.Change) string {
 		return "Merged " + name + " into " + inQuotes(c.Into)
 	case "put_back":
 		return "Put back " + name
-	case "undo":
-		// Bringing back reads as the message of the undo did.
-		if was := c.New.Undid; was == "delete" || was == "merge" {
-			c.Action = was
-			return attributeUndoneWords(c)
-		}
-		return "Undid a change to " + name
 	}
 	switch p := c.New; {
 	case p.Name != nil && c.Old.Name != nil:

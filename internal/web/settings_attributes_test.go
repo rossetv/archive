@@ -372,8 +372,8 @@ func TestNoChangeListedCountsDocumentsForWhoeverSeesNoTrash(t *testing.T) {
 		}
 		return out
 	}
-	// The delete, its undo and a list change by a person, and one by Claude.
-	if got := counts(); len(got) != 4 {
+	// The delete and a list change by a person, and one by Claude.
+	if got := counts(); len(got) != 3 {
 		t.Fatalf("with the Trash, counted: %q", got)
 	}
 	e.blindToTrash(t)

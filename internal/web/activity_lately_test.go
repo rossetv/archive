@@ -187,3 +187,46 @@ func TestLatelyKeepsWhatEveryKindOfChangeOffers(t *testing.T) {
 		}
 	}
 }
+
+func TestLatelyListsAChangeTakenBackOnceAsUndoneAndNotTheUndo(t *testing.T) {
+	e := newAttrEnv(t)
+	sender := e.sender(t, e.AlexDoc, "Acme Ltd")
+	if err := e.D.Taxonomy.Delete(context.Background(), claudeFor(e.Alex, e.AlexCol), taxonomy.Sender, sender); err != nil {
+		t.Fatal(err)
+	}
+	key := e.add(t, "Colour", "text")
+	e.ok(t, 200, "PATCH", "/api/attributes/"+key, `{"rule":"Its main colour."}`)
+	e.ok(t, 200, "PATCH", "/api/attributes/"+key, `{"rule":"Its colour."}`)
+	listed := func(query string) (out []string, more bool) {
+		got := e.latelyAnswer(t, e.Alex, "?show=changes"+query)
+		for _, x := range got.Entries {
+			out = append(out, fmt.Sprintf("%s undone=%t", x.Change.What, x.Change.Undone))
+		}
+		return out, got.More
+	}
+	// The newest change of the rule, and the change to the list, which Claude made.
+	undo := func(what string) {
+		t.Helper()
+		changes := e.latelyAnswer(t, e.Alex, "?show=changes").Entries
+		i := slices.IndexFunc(changes, func(x api.LatelyEntry) bool { return strings.HasPrefix(x.Change.What, what) })
+		e.ok(t, 200, "POST", changes[i].Change.Undo, "")
+	}
+	undo("Changed the rule")
+	undo("Deleted sender")
+	want := []string{
+		"Changed the rule of the attribute ‘Colour’ undone=true",
+		"Changed the rule of the attribute ‘Colour’ undone=false",
+		"Added the attribute ‘Colour’ undone=false",
+		"Deleted sender ‘Acme Ltd’ undone=true",
+	}
+	got, more := listed("")
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) || more {
+		t.Errorf("changes: %q more=%t", got, more)
+	}
+	// The undos take no place in a list cut short.
+	if got, more := listed("&count=4"); len(got) != 4 || more {
+		t.Errorf("four of four: %q more=%t", got, more)
+	}
+}

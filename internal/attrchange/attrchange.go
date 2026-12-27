@@ -478,6 +478,7 @@ func (s *Service) scanChange(row interface{ Scan(...any) error }) (entry, error)
 
 // Changes lists what Claude changed in attributes, or what people did, newest
 // first. Unless p sees everything, only those p made. limit <= 0 means no limit.
+// The records of undos are left out: the change taken back says it was.
 func (s *Service) Changes(ctx context.Context, p authz.Principal, claude bool, limit int) ([]Change, error) {
 	if err := admin(p); err != nil {
 		return nil, err
@@ -485,7 +486,7 @@ func (s *Service) Changes(ctx context.Context, p authz.Principal, claude bool, l
 	if limit <= 0 {
 		limit = -1
 	}
-	rows, err := s.DB.R.QueryContext(ctx, selectChange+`WHERE (? OR c.user_id = ?) AND c.via_claude = ? ORDER BY c.id DESC LIMIT ?`,
+	rows, err := s.DB.R.QueryContext(ctx, selectChange+`WHERE (? OR c.user_id = ?) AND c.via_claude = ? AND c.action <> 'undo' ORDER BY c.id DESC LIMIT ?`,
 		seesEverything(p), p.UserID, claude, limit)
 	if err != nil {
 		return nil, err

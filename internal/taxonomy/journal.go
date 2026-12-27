@@ -137,6 +137,12 @@ func (s *Service) PeopleChanges(ctx context.Context, p authz.Principal, limit in
 	return s.changes(ctx, p, `c.via_claude = ?`, false, limit)
 }
 
+// ListedChanges is what a person reads: Claude's changes or PeopleChanges,
+// without the records of undos, as the change taken back says it was.
+func (s *Service) ListedChanges(ctx context.Context, p authz.Principal, claude bool, limit int) ([]Change, error) {
+	return s.changes(ctx, p, `c.via_claude = ? AND c.action <> 'undo'`, claude, limit)
+}
+
 func (s *Service) changes(ctx context.Context, p authz.Principal, which string, arg any, limit int) ([]Change, error) {
 	if !p.Admin() {
 		return nil, ErrForbidden

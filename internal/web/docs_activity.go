@@ -204,7 +204,7 @@ func (d *Docs) newestChanges(ctx context.Context, p authz.Principal, where strin
 	}
 	var runs, people []claudeEntry
 	if p.Admin() {
-		lists, err := d.Taxonomy.Changes(ctx, p, true, limit)
+		lists, err := d.Taxonomy.ListedChanges(ctx, p, true, limit)
 		if err != nil {
 			return nil, err
 		}
@@ -213,7 +213,7 @@ func (d *Docs) newestChanges(ctx context.Context, p authz.Principal, where strin
 			return nil, err
 		}
 		claude = mergeChanges(claude, lists, attrs)
-		if lists, err = d.Taxonomy.PeopleChanges(ctx, p, limit); err != nil {
+		if lists, err = d.Taxonomy.ListedChanges(ctx, p, false, limit); err != nil {
 			return nil, err
 		}
 		if attrs, err = d.Attributes.Changes(ctx, p, false, limit); err != nil {

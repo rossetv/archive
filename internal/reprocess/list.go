@@ -2,7 +2,6 @@ package reprocess
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"

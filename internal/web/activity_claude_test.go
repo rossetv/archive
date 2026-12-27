@@ -399,7 +399,7 @@ func TestUndoOfAnEditCountsDocumentsNotFields(t *testing.T) {
 func TestAnInstructionNameThatWasCutSaysSo(t *testing.T) {
 	for rule, want := range map[string]string{
 		"Write titles, types, tags and notes in British English": "“Write titles, types, tags and notes in B…”",
-		"Keep every title short": "“Keep every title short”",
+		"Keep every title short":                                 "“Keep every title short”",
 		"Money: When a title names an amount, keep the currency": "“Money”",
 	} {
 		if got := instructionName(rule); got != want {

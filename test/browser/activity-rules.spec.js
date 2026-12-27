@@ -46,7 +46,7 @@ test('a line’s title and button lead to its rule', async ({ page }) => {
   for (const [i, title] of TITLES.entries()) await expect(page.getByRole('link', { name: title })).toHaveAttribute('href', to[i]);
   await page.getByRole('button', { name: `Settle: ${TITLES[0]}` }).click();
   // The rules page takes the clash out of the address as it opens it, so what is open says where the button led.
-  const settle = page.getByRole('button', { name: 'Clashes with rule 5' });
+  const settle = page.getByRole('button', { name: 'Clashes with instruction 5' });
   await expect(settle).toHaveAttribute('aria-expanded', 'true');
   await expect(settle).toBeInViewport();
   await page.goto('/#/activity');

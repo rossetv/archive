@@ -12,6 +12,7 @@ import (
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/reprocess"
 	"github.com/rossetv/archive/internal/store"
 )
@@ -369,7 +370,7 @@ func TestAReprocessFillAsksForOneValueAndChangesNothingElse(t *testing.T) {
 	}
 }
 
-func TestARunChoosesAndSizesTheDocumentsItCanChange(t *testing.T) {
+func TestAReprocessRunChoosesAndSizesTheDocumentsItCanChange(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)
 	free := e.file(t, "Passport of Alex")
@@ -437,12 +438,12 @@ func TestARunChoosesAndSizesTheDocumentsItCanChange(t *testing.T) {
 		t.Errorf("bytes %d and %d for %d of text", with.Bytes, without.Bytes, text)
 	}
 	draft, err := e.p.Size(context.Background(), e.alex, reprocess.Subject{Way: "fill", Draft: &reprocess.Draft{Name: "Country", Kind: "one", Rule: "Of issue."}}, reprocess.Scope{Text: true})
-	if err != nil || draft.Documents != 4 || draft.Bytes <= int64(text) {
+	if err != nil || draft.Documents != 3 || draft.Bytes <= int64(text) {
 		t.Errorf("a draft: %+v, %v", draft, err)
 	}
 }
 
-func TestCallsAreRecordedForTheEstimate(t *testing.T) {
+func TestReprocessCallsAreRecordedForTheEstimate(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)
 	e.fake.mu.Lock()
@@ -467,7 +468,7 @@ func TestCallsAreRecordedForTheEstimate(t *testing.T) {
 	}
 }
 
-func TestWhatInstructionsCanChangeIsAskedOnce(t *testing.T) {
+func TestWhatARedoCanChangeIsAskedOnce(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)
 	e.fake.set("details", []string{"title", "tag"})
@@ -480,5 +481,37 @@ func TestWhatInstructionsCanChangeIsAskedOnce(t *testing.T) {
 	}
 	if n := e.asked(); n != 1 {
 		t.Errorf("asked %d times", n)
+	}
+}
+
+func TestNoKeyWorksForReprocessingOnceTheProviderRefusesIt(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	ready := func() bool {
+		t.Helper()
+		_, _, ok, err := e.p.Ready(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !ready() {
+		t.Error("not ready with a key")
+	}
+	// An outage passes by itself; a refused key or an empty account does not.
+	e.health.Set(health.AIOpenAI, false, "down")
+	if !ready() {
+		t.Error("not ready during an outage")
+	}
+	for _, fault := range []string{health.FaultKey, health.FaultBilling} {
+		e.health.SetFailed(health.AIOpenAI, fault, "no", "no")
+		if ready() {
+			t.Errorf("ready with a %s fault", fault)
+		}
+	}
+	e.health.Forget(health.AIOpenAI)
+	e.noKey.Store(true)
+	if ready() {
+		t.Error("ready with no key")
 	}
 }

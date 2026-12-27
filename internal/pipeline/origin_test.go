@@ -65,7 +65,9 @@ func TestOriginIsToldFromTheFileWithNoAIAndKeptWhenReadAgain(t *testing.T) {
 		{"only drawings", "a.pdf", "Digital-born", drawn("100 100 200 200 re S")},
 		{"broken letters", "a.pdf", "Digital-born", pdfOf(strings.Repeat("a b c d e f ", 8))},
 		{"a scan", "a.pdf", "Scanned", mixedPDF(scanPage, scanPage)},
-		{"a scan with only a stamp", "a.pdf", "Scanned", underPicture("RECEIVED on the third of March by post")},
+		{"a scan with only a stamp", "a.pdf", "Scanned", underPicture("Scanned with SomeApp, page 1 of 1")},
+		{"a scanned receipt with its short text", "a.pdf", "Digital-born", underPicture("Corner Shop 12 Sample Street, milk 1.20, bread 2.40, coffee beans 8.90, " +
+			"apples 3.10, total 15.60 EUR, paid by card, thank you and come again")},
 		{"a scan with its text", "a.pdf", "Digital-born", underPicture(longText)},
 		{"text and scans", "a.pdf", "Digital-born", mixedPDF(scanPage, billText)},
 		{"a photo", "a.jpg", "Scanned", jpegPhoto()},
@@ -171,5 +173,20 @@ func TestOriginNeverReachesTheAI(t *testing.T) {
 	}
 	if strings.Contains(e.lastBody(), "Digital-born") {
 		t.Error("Origin was sent")
+	}
+}
+
+func TestAnOriginRunAsksAgainForADocumentBeingRead(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	id := e.file(t, "A bill")
+	e.on(t, "origin")
+	e.exec(t, `UPDATE documents SET status = 'processing' WHERE id = ?`, id)
+	h := &held{}
+	if err := e.p.Look(context.Background(), e.run(t, "origin", "origin", false, "origin"), id, h); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.outcomes) != 1 || h.outcomes[0] != reprocess.Again || e.origin(t, id) != "" {
+		t.Errorf("outcomes %v, origin %q", h.outcomes, e.origin(t, id))
 	}
 }

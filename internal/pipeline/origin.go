@@ -20,9 +20,10 @@ import (
 
 const originKey = "origin"
 
-// stampChars is how little text a page under a picture may carry and still be
-// paper: a stamp or a footer put on a scan.
-const stampChars = 300
+// stampChars is what a stamp or a page number put on a scan can amount to. A
+// page under a picture with less is paper; a short receipt's text layer holds
+// more, and makes it digital.
+const stampChars = 60
 
 // digital opens the file of d and says whether it was born digital. A locked or
 // broken file is not known.

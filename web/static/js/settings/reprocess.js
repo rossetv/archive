@@ -355,7 +355,7 @@ function words(run, extra) {
     }[run.resting];
     return {
       icon: 'spinner',
-      title: run.way === 'redo' ? 'Checking filed documents against your change' : `Filling in ${name}`,
+      title: run.way === 'redo' ? `Checking filed documents: ${name}` : `Filling in ${name}`,
       line: [`${sofar}${so}. `, ...(resting || [time])],
     };
   }

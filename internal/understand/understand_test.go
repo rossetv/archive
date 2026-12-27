@@ -192,3 +192,91 @@ func TestNames(t *testing.T) {
 		}
 	}
 }
+
+// check reads typed against s without search by meaning and compares the choices.
+func check(t *testing.T, s shelf, typed string, want ...string) {
+	t.Helper()
+	got, err := Read(context.Background(), s, typed, now, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shown []string
+	for _, c := range got.Choices {
+		shown = append(shown, show(c))
+	}
+	if !slices.Equal(shown, want) {
+		t.Errorf("%s:\n got %q\nwant %q", typed, shown, want)
+	}
+}
+
+func TestANameOfSeveralWordsIsTheOneThatMatchesMostOfThem(t *testing.T) {
+	s := shelf{docs: []doc{
+		{sender: "Acme Insurance", kind: "Letter", person: "Sam", text: "Bank details"},
+		{sender: "Acme Bank", kind: "Letter", person: "Sam"},
+		{sender: "Zenith Gas", kind: "Bill", person: "Sam", text: "Airways"},
+		{sender: "Zenith Airways", kind: "Ticket", person: "Sam"},
+	}}
+	check(t, s, "Acme Bank letter", `filters "" sender=Acme Bank type=Letter`, `words "Acme Bank letter"`)
+	check(t, s, "Sam Zenith Airways", `filters "" person=Sam sender=Zenith Airways`)
+	// Where two match equally, both stay on offer.
+	check(t, s, "Acme letter", `filters "" sender=Acme Insurance type=Letter`, `words "Acme letter"`,
+		`filters "" sender=Acme Bank type=Letter`)
+}
+
+func TestAFillerWordThatNamesAPersonOrATypeIsRead(t *testing.T) {
+	people := shelf{docs: []doc{
+		{sender: "Globex Water", kind: "Passport", person: "Will"},
+		{sender: "Globex Water", kind: "Passport", person: "Sam"},
+		{sender: "Initech", kind: "Record", person: "Will", text: "boiler serviced"},
+		{sender: "Initech", kind: "Record", person: "Sam", text: "boiler serviced"},
+	}}
+	check(t, people, "Will passport", `filters "" type=Passport person=Will`, `filters "" type=Passport`)
+	check(t, people, "Will's passport", `filters "" type=Passport person=Will`, `filters "" type=Passport`)
+	// The word may be no name at all, so everybody's papers stay on offer.
+	check(t, people, "when will the boiler be serviced",
+		`filters "boiler serviced" person=Will`, `words "boiler serviced"`)
+	// A name that was plainly typed wins over one a filler word spells.
+	check(t, people, "will Sam's passport", `filters "" person=Sam type=Passport`)
+
+	// Nor is the question asked by meaning held to them.
+	got, err := Read(context.Background(), people, "when will the chimney be swept", now, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Choices) == 0 || show(got.Choices[0]) != `meaning "when will the chimney be swept"` {
+		t.Errorf("by meaning: %v", got.Choices)
+	}
+
+	types := shelf{docs: []doc{
+		{sender: "Initech", kind: "Will", person: "Sam", text: "Last will"},
+		{sender: "Williams Office", kind: "Letter", person: "Sam", text: "Nothing"},
+	}}
+	check(t, types, "will", `words "will"`, `filters "" type=Will`)
+	check(t, types, "what is in the will", `filters "" type=Will`, `words "will"`)
+}
+
+func TestFillerWordsAloneAreLookedForAndAsked(t *testing.T) {
+	s := shelf{docs: []doc{{sender: "Acme", text: "Files you asked for. How much do I pay"}}}
+	for _, typed := range []string{"files", "how much do I pay"} {
+		got, err := Read(context.Background(), s, typed, now, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Choices) != 1 || show(got.Choices[0]) != fmt.Sprintf("words %q", typed) || got.Ask != typed {
+			t.Errorf("%s: got %v, ask %q", typed, got.Choices, got.Ask)
+		}
+	}
+	// A sender's name that starts with one is not offered for it.
+	check(t, shelf{docs: []doc{{sender: "Payne Ltd", text: "Pay"}, {sender: "Acme", text: "Pay"}}}, "pay", `words "pay"`)
+}
+
+func TestAYearRunsFrom1950ToTheNextOne(t *testing.T) {
+	for value, is := range map[string]bool{"1949": false, "1950": true, "2008": true, "2027": true, "2028": false} {
+		s := shelf{docs: []doc{{sender: "Acme", year: value, text: "passport " + value}}}
+		want := fmt.Sprintf("words %q", "passport "+value)
+		if is {
+			want = `words "passport" year=` + value
+		}
+		check(t, s, "passport "+value, want)
+	}
+}

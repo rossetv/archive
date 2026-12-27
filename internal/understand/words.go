@@ -102,7 +102,7 @@ func year(typed string, ws []word, now time.Time) (value string, from, to int) {
 		}
 	}
 	for i, w := range ws {
-		if n, err := strconv.Atoi(w.text); err == nil && len(w.text) == 4 && n >= 2010 && n <= 2029 && alone(typed, w) {
+		if n, err := strconv.Atoi(w.text); err == nil && len(w.text) == 4 && n >= 1950 && n <= now.Year()+1 && alone(typed, w) {
 			return w.text, i, i
 		}
 	}
@@ -140,6 +140,17 @@ func newNamer(names []Name) namer {
 		n.common[w] = count >= 3
 	}
 	return n
+}
+
+// called are the people and types whose name has exactly the word w.
+func (n namer) called(w string) []Name {
+	var out []Name
+	for i, name := range n.names {
+		if (name.Key == "person" || name.Key == "type") && slices.Contains(n.words[i], w) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func (n namer) named(w string) []Name {

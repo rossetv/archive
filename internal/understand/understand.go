@@ -82,16 +82,18 @@ type reader struct {
 	all   []word
 	kept  []int    // the words that are neither filler nor the year
 	as    []string // each word as it is looked for
-	named map[int]Name
-	year  []Name // the year filter, if one was typed
-	said  [2]int // the first and last word of the year
+	// The filler words in kept because a person or a type is called so.
+	maybe map[int]bool
+	named map[int][]Name // the name read in each word, and those that match as well
+	year  []Name         // the year filter, if one was typed
+	said  [2]int         // the first and last word of the year
 	found []Choice
 }
 
 // Read reads typed. meaning says whether search by meaning is set up.
 func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning bool) (Reading, error) {
 	typed = strings.TrimSpace(typed)
-	r := &reader{ctx: ctx, a: a, typed: typed, all: split(typed), named: map[int]Name{}}
+	r := &reader{ctx: ctx, a: a, typed: typed, all: split(typed), maybe: map[int]bool{}, named: map[int][]Name{}}
 	out := Reading{Choices: []Choice{}, Mended: []Mend{}, Whole: true}
 	for _, w := range r.all {
 		r.as = append(r.as, typed[w.start:w.end])
@@ -101,21 +103,24 @@ func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning b
 		r.year = []Name{{Key: "year", Value: value, Name: value}}
 		r.said = [2]int{from, to}
 	}
-	sentence := value != ""
-	for i, w := range r.all {
-		switch {
-		case i >= from && i <= to:
-		case filler[w.text]:
-			sentence = true
-		default:
-			r.kept = append(r.kept, i)
-		}
-	}
 	names, err := a.Names(ctx)
 	if err != nil {
 		return out, err
 	}
 	n := newNamer(names)
+	sentence := value != ""
+	for i, w := range r.all {
+		switch {
+		case i >= from && i <= to:
+		case !filler[w.text]:
+			r.kept = append(r.kept, i)
+		case len(n.called(w.text)) > 0:
+			r.maybe[i] = true
+			r.kept = append(r.kept, i)
+		default:
+			sentence = true
+		}
+	}
 	mended, err := r.mend(n)
 	if err != nil {
 		return out, err
@@ -123,26 +128,68 @@ func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning b
 	out.Mended = append(out.Mended, mended...)
 
 	// Each word is a name where it can be one, and else is looked for on the pages.
-	var filters []Name
-	var rest []int
-	person := false
+	// Of several names it is the one that matches most of the words typed.
+	could := map[int][]Name{}
+	score := map[Name]int{}
 	for _, i := range r.kept {
-		hits := slices.DeleteFunc(n.named(fold(r.as[i])), func(h Name) bool { return h.Key == "collection" })
+		could[i] = r.names(n, i)
+		for _, h := range could[i] {
+			score[h]++
+		}
+	}
+	var filters []Name
+	chosen := map[int]Name{}
+	take := func(i int) {
+		hits := slices.Clone(could[i])
+		slices.SortStableFunc(hits, func(a, b Name) int { return score[b] - score[a] })
 		at := slices.IndexFunc(hits, func(h Name) bool { return slices.Contains(filters, h) })
 		if at < 0 {
-			at = slices.IndexFunc(hits, func(h Name) bool {
-				return !slices.ContainsFunc(filters, func(f Name) bool { return f.Key == h.Key })
-			})
-			if at >= 0 {
-				filters = append(filters, hits[at])
-				person = person || hits[at].Key == "person"
+			at = slices.IndexFunc(hits, func(h Name) bool { return !hasKey(filters, h.Key) })
+			if at < 0 {
+				return
+			}
+			filters = append(filters, hits[at])
+		}
+		chosen[i] = hits[at]
+		for _, h := range could[i] {
+			if score[h] == score[hits[at]] {
+				r.named[i] = append(r.named[i], h)
 			}
 		}
-		if at >= 0 {
-			r.named[i] = hits[at]
-		} else {
-			rest = append(rest, i)
+	}
+	// Words that are surely names come first, so that a filler word takes no
+	// name's place.
+	for _, i := range r.kept {
+		if !r.maybe[i] {
+			take(i)
 		}
+	}
+	sure := len(filters)
+	for _, i := range r.kept {
+		if r.maybe[i] {
+			take(i)
+		}
+	}
+	// A filler word that became no filter is filler after all.
+	var rest []int
+	r.kept = slices.DeleteFunc(r.kept, func(i int) bool {
+		if _, ok := chosen[i]; ok {
+			return false
+		}
+		if r.maybe[i] {
+			sentence = true
+			return true
+		}
+		rest = append(rest, i)
+		return false
+	})
+	person := slices.ContainsFunc(filters, func(f Name) bool { return f.Key == "person" })
+	// Filler words alone are all there is to look for.
+	if len(r.kept) == 0 && r.year == nil {
+		for i := range r.all {
+			r.kept = append(r.kept, i)
+		}
+		rest = r.kept
 	}
 
 	asWords := func() (bool, error) {
@@ -161,6 +208,23 @@ func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning b
 	if len(filters) > 0 && (sentence || len(filters) > 1 || person) {
 		order = []func() (bool, error){asRead, asWords}
 	}
+	// What a filler word named may not have been meant as a name.
+	if len(filters) > sure {
+		order = append(order, func() (bool, error) {
+			without := slices.Concat(filters[:sure], r.year)
+			switch {
+			case len(without) > 0:
+				return r.add(Filters, rest, without)
+			case len(rest) > 0:
+				return r.add(Words, rest, nil)
+			}
+			return false, nil
+		})
+	}
+	// A single word has each of its names offered by others.
+	if len(r.kept) > 1 {
+		order = append(order, func() (bool, error) { return r.equals(could, score, chosen, filters) })
+	}
 	if len(r.kept) == 0 && r.year != nil {
 		order = append(order, func() (bool, error) { return r.add(Filters, nil, r.year) })
 	}
@@ -178,14 +242,19 @@ func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning b
 		err = r.others(n, filters, rest)
 	case len(r.kept) > 0:
 		out.Whole = false
-		err = r.apart(filters)
+		err = r.apart(filters, sentence)
 	}
 	if err != nil {
 		return out, err
 	}
 
 	if !out.Whole && meaning {
-		within := slices.DeleteFunc(slices.Clone(filters), func(f Name) bool { return f.Key != "person" })
+		// In a sentence, a person named by a filler word alone is not held to.
+		meant := filters
+		if sentence {
+			meant = filters[:sure]
+		}
+		within := slices.DeleteFunc(slices.Clone(meant), func(f Name) bool { return f.Key != "person" })
 		c := Choice{Kind: Meaning, Words: typed, Filters: append(within, r.year...)}
 		if r.ask(c) != "" {
 			r.found = append([]Choice{c}, r.found...)
@@ -198,6 +267,51 @@ func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning b
 	return out, nil
 }
 
+// names are what the word at i could name. A filler word names only a person
+// or a type that has that very word.
+func (r *reader) names(n namer, i int) []Name {
+	if r.maybe[i] {
+		return n.called(r.all[i].text)
+	}
+	return slices.DeleteFunc(n.named(fold(r.as[i])), func(h Name) bool { return h.Key == "collection" })
+}
+
+func hasKey(filters []Name, key string) bool {
+	return slices.ContainsFunc(filters, func(f Name) bool { return f.Key == key })
+}
+
+// equals offers, for each filter, the names that match as many words as it does.
+func (r *reader) equals(could map[int][]Name, score map[Name]int, chosen map[int]Name, filters []Name) (bool, error) {
+	found := false
+	for at, f := range filters {
+		for _, i := range r.kept {
+			if chosen[i] != f {
+				continue
+			}
+			for _, t := range r.named[i] {
+				if slices.Contains(filters, t) || t.Key != f.Key && hasKey(filters, t.Key) {
+					continue
+				}
+				others := slices.Clone(filters)
+				others[at] = t
+				var left []int
+				for _, j := range r.kept {
+					name, ok := chosen[j]
+					if !slices.Contains(could[j], t) && (!ok || name == f) && !r.maybe[j] {
+						left = append(left, j)
+					}
+				}
+				ok, err := r.add(Filters, left, append(others, r.year...))
+				if err != nil {
+					return false, err
+				}
+				found = found || ok
+			}
+		}
+	}
+	return found, nil
+}
+
 // mend puts right the words that are on no page, but only where a document then
 // has all the words, and never in a text that may not be English.
 func (r *reader) mend(n namer) ([]Mend, error) {
@@ -207,7 +321,8 @@ func (r *reader) mend(n namer) ([]Mend, error) {
 		return nil, nil
 	}
 	swaps := map[int]string{}
-	for _, i := range r.kept[:min(len(r.kept), maxWords)] {
+	looked := slices.DeleteFunc(slices.Clone(r.kept), func(i int) bool { return r.maybe[i] })
+	for _, i := range looked[:min(len(looked), maxWords)] {
 		w := r.all[i].text
 		if len(w) < 4 || strings.ContainsFunc(w, func(c rune) bool { return !latin(c) }) || len(n.named(w)) > 0 {
 			continue
@@ -227,7 +342,7 @@ func (r *reader) mend(n namer) ([]Mend, error) {
 	for i, to := range swaps {
 		r.as[i] = to
 	}
-	_, total, err := r.a.Find(r.ctx, r.join(r.kept), nil)
+	_, total, err := r.a.Find(r.ctx, r.join(looked), nil)
 	if err != nil || total == 0 {
 		r.as = as
 		return nil, err
@@ -295,7 +410,13 @@ func (r *reader) others(n namer, filters []Name, rest []int) error {
 		}
 	}
 	if len(r.kept) == 1 {
-		for _, name := range n.named(fold(r.as[r.kept[0]])) {
+		i := r.kept[0]
+		names := n.named(fold(r.as[i]))
+		// Alone and called nothing, a filler word is no sender's name either.
+		if filler[r.all[i].text] {
+			names = n.called(r.all[i].text)
+		}
+		for _, name := range names {
 			if _, err := r.add(Filters, nil, append([]Name{name}, r.year...)); err != nil {
 				return err
 			}
@@ -324,7 +445,7 @@ func (r *reader) others(n namer, filters []Name, rest []int) error {
 
 // apart are what can be offered where no document has all the words: the
 // filters alone, then each word on its own, the rarest first.
-func (r *reader) apart(filters []Name) error {
+func (r *reader) apart(filters []Name, sentence bool) error {
 	if len(filters) > 0 {
 		if _, err := r.add(Filters, nil, slices.Concat(filters, r.year)); err != nil {
 			return err
@@ -336,7 +457,7 @@ func (r *reader) apart(filters []Name) error {
 	total := map[int]int{}
 	var each []int
 	for _, i := range r.kept[:min(len(r.kept), maxWords)] {
-		if len([]rune(r.all[i].text)) < 3 {
+		if len([]rune(r.all[i].text)) < 3 || sentence && r.maybe[i] {
 			continue
 		}
 		_, t, err := r.a.Find(r.ctx, r.as[i], r.year)
@@ -374,8 +495,8 @@ func (r *reader) ask(c Choice) string {
 	if slices.ContainsFunc(c.Filters, func(f Name) bool { return f.Key == "year" }) {
 		cut(r.all[r.said[0]].start, r.all[r.said[1]].end)
 	}
-	for i, name := range r.named {
-		if slices.Contains(c.Filters, name) {
+	for i, names := range r.named {
+		if slices.ContainsFunc(names, func(n Name) bool { return slices.Contains(c.Filters, n) }) {
 			cut(r.all[i].start, r.all[i].end)
 		}
 	}

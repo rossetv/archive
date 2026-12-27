@@ -100,7 +100,8 @@
 .rule.has-clash:not(.has-bad) { --tone: var(--colour-accent); --tint: color-mix(in srgb, var(--tone) 7%, transparent); background-image: linear-gradient(var(--tint), var(--tint)); box-shadow: inset 3px 0 0 var(--tone); }
 .rule.in-pair .two-lines { -webkit-line-clamp: 4; }
 /* Words that clash below the fourth line would be marked out of sight. */
-.rule.in-pair .two-lines.whole { -webkit-line-clamp: unset; }
+/* A -webkit-box with no clamp stacks the name and the words as boxes, and the space between them is lost. */
+.rule.in-pair .two-lines.whole { display: block; }
 .rule.in-pair:not(.has-bad) { --tone: var(--colour-accent); --tint: color-mix(in srgb, var(--tone) 10%, transparent); }
 .rules-list .rule.in-pair .num { color: var(--colour-accent); font-weight: var(--font-weight-semibold); }
 .rule-say mark { border-radius: var(--radius-thumb); background-color: var(--colour-accent-wash-strong); color: var(--colour-text-primary); box-decoration-break: clone; -webkit-box-decoration-break: clone; }

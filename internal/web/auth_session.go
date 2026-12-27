@@ -208,6 +208,10 @@ func (d *SessionDeps) heardAttributes(ctx context.Context, p authz.Principal, se
 		}
 		if heard {
 			shown := apiAttribute(a)
+			// The start of a rule can stand for a line, and a rule is for whoever may change it.
+			if !p.Admin() {
+				shown.Line = a.Line
+			}
 			shown.Collections = slices.DeleteFunc(shown.Collections, func(id int64) bool { return !seen(id) })
 			out = append(out, shown)
 		}

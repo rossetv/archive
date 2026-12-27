@@ -236,14 +236,16 @@ test.describe('a clash the AI asks about', () => {
 test.describe('two rules to be made one', () => {
   test.use({ kind: 'merge' });
 
-  test('merging leaves one rule in the upper place, and undo brings both back', async ({ page }) => {
+  test('merging leaves one rule in the upper place, and undo puts both back where they stood', async ({ page }) => {
     await open(page, '/3-5');
     const before = await rows(page).count();
     const was = await page.locator('.rules-list .two-lines').allTextContents();
     await press(page, 'Merge into one rule');
     await expect(rows(page)).toHaveCount(before - 1);
     await expect(row(page, 3)).toContainText('Rules 3 and 5 are now this one rule. Not saved yet.');
-    await row(page, 3).getByRole('button', { name: 'Undo' }).click();
+    // A rule added above since moves every place down by one.
+    await press(page, 'Add rule');
+    await press(page, 'Undo');
     await expect(page.locator('.rules-list .two-lines')).toHaveText(was);
   });
 });

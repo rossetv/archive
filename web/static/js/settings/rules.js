@@ -71,7 +71,10 @@ export async function rules(c, ctx) {
         for (const { key, remove: goes } of edits) {
           const at = earlier.findIndex(([x]) => x === key);
           key.text = earlier[at][1];
-          if (goes) list.splice(Math.min(at, list.length), 0, key);
+          if (!goes) continue;
+          // Back above what stood below it: the order decides which rule wins, and places may have shifted.
+          const next = earlier.slice(at + 1).find(([x]) => list.includes(x));
+          list.splice(next ? list.indexOf(next[0]) : list.length, 0, key);
         }
         draw();
         mark();

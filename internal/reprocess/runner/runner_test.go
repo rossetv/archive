@@ -197,6 +197,26 @@ func TestTheClientCountsALongSendFromWhenItWasGivenUp(t *testing.T) {
 	}
 }
 
+func TestNoSecondBatchGoesWhileOneIsUnconfirmed(t *testing.T) {
+	w := newWorld(t, 27)
+	// With real usage known, nothing but the unconfirmed batch holds the rest back.
+	w.exec(`INSERT INTO ai_use VALUES ('anthropic', ?, 'redo', 100, 33000000, 10000000, 60000)`, model)
+	w.p.lose, w.p.unlisted = true, true
+	w.f.need = map[int64]reprocess.Need{26: reprocess.Later, 27: reprocess.Later}
+	id := w.begin()
+	w.step(context.Background())
+	w.f.mu.Lock()
+	w.f.need = nil
+	w.f.mu.Unlock()
+	w.pass(w.r.Retry)
+	for range 3 {
+		w.step(context.Background())
+	}
+	if w.p.made() != 1 || w.docs(id, "waiting") != 2 {
+		t.Errorf("%d batches, %s", w.p.made(), w.state())
+	}
+}
+
 func TestABatchNobodyHeardOfIsSentOnceMoreAfterAWhile(t *testing.T) {
 	w := newWorld(t, 2)
 	ctx, die := context.WithCancel(context.Background())

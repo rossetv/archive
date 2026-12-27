@@ -326,12 +326,18 @@ func (s *ruleAdvice) checkAttribute(w http.ResponseWriter, r *http.Request) {
 		JSON(w, http.StatusOK, adviceBody(stored))
 		return
 	}
+	if f, ok := s.run(ctx, w, s.attributeJob(draft)); ok {
+		s.answer(ctx, w, rulecheck.Attribute, f, stored)
+	}
+}
+
+// attributeJob checks the rule of an attribute.
+func (s *ruleAdvice) attributeJob(draft rulecheck.Draft) ruleJob {
 	words := strings.Join([]string{draft.Name, string(draft.Kind), draft.Rule}, "\x00")
-	f, ok := s.run(ctx, w, ruleKey{rulecheck.Attribute, words}, words, func(ctx context.Context, c *ai.Client, model string) (rulecheck.Advice, error) {
-		return rulecheck.CheckAttribute(ctx, s.DB, c, model, draft)
-	}, nil)
-	if ok {
-		s.answer(w, f, stored)
+	return ruleJob{key: ruleKey{rulecheck.Attribute, words}, all: words,
+		check: func(ctx context.Context, c *ai.Client, model string) (rulecheck.Advice, error) {
+			return rulecheck.CheckAttribute(ctx, s.DB, c, model, draft)
+		},
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/rulecheck"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
@@ -202,6 +203,13 @@ func (s *settingsAPI) putAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "ai"})
+	// Another model may answer what the last one could not.
+	if !keysOnly && cls != cfg.Classify {
+		if err := rulecheck.Forgive(context.WithoutCancel(ctx), s.DB); err != nil {
+			slog.Error("web: forget the failed rule checks", "err", err)
+		}
+	}
+	s.rules.look()
 	out, err := s.aiResponse(ctx)
 	if err != nil {
 		settingsFail(w, err)

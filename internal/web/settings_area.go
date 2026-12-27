@@ -79,14 +79,32 @@ type SettingsDeps struct {
 	Verifier Verifier
 	// Stopping is done when the program stops; nil means never.
 	Stopping context.Context
+	// RuleLookDelay is how long after a start or a wake the rules are looked
+	// through unasked; zero means 10 seconds.
+	RuleLookDelay time.Duration
+	rules         *ruleSignals
 }
 
 type settingsAPI struct{ SettingsDeps }
 
-// SettingsArea registers the settings routes. Settings need manage_settings,
-// users and groups need manage_users, and one's own Claude needs neither.
-func SettingsArea(d SettingsDeps) Area {
-	s := &settingsAPI{d}
+// Settings is the settings routes and the rule checks that go on by themselves,
+// which share one list of the checks now running.
+type Settings struct{ advice *ruleAdvice }
+
+// NewSettings builds both from d.
+func NewSettings(d SettingsDeps) *Settings {
+	d.rules = &ruleSignals{wake: make(chan struct{}, 1)}
+	return &Settings{&ruleAdvice{settingsAPI: &settingsAPI{d}, flights: map[ruleKey]*ruleFlight{}, timeout: ruleCheckTimeout}}
+}
+
+// SettingsArea registers the settings routes alone.
+func SettingsArea(d SettingsDeps) Area { return NewSettings(d).Area() }
+
+// Area registers the settings routes. Settings need manage_settings, users and
+// groups need manage_users, and one's own Claude needs neither.
+func (set *Settings) Area() Area {
+	advice := set.advice
+	s := advice.settingsAPI
 	return func(r *Registry) {
 		const ms, mu = authz.ManageSettings, authz.ManageUsers
 		// A recovery session exists to regain access, which may mean fixing the sign-in mode.
@@ -122,10 +140,11 @@ func SettingsArea(d SettingsDeps) Area {
 		r.Handle("GET", "/api/collection-rules", ms, s.getCollectionRules)
 		r.Handle("PUT", "/api/collection-rules", ms, s.putCollectionRules)
 
-		advice := &ruleAdvice{settingsAPI: s, flights: map[ruleKey]*ruleFlight{}}
 		r.Handle("GET", "/api/rule-advice", ms, advice.list)
 		r.Handle("POST", "/api/rule-advice/check", ms, advice.check)
 		r.Handle("POST", "/api/rule-advice/keep", ms, advice.keep)
+		r.Handle("POST", "/api/rule-advice/keep-both", ms, advice.keepBoth)
+		r.Handle("POST", "/api/rule-advice/answer", ms, advice.answerPair)
 		s.attributeRoutes(r, advice)
 
 		r.Handle("GET", "/api/settings/mail", ms, s.getMail)

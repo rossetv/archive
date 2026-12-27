@@ -319,9 +319,28 @@ test.describe('a low window with a mouse', () => {
   test('the whole page can be seen, and stays so when the screen turns', async ({ page }) => {
     const { button, whole } = await open(page);
     expect(await whole()).toBe(false);
+    // The bar and the panel held where they start to slide into place, as they still are for whoever presses at once.
+    const rising = (how) => button('Smaller').evaluate((el, to) => {
+      const layer = el.closest('.sheet-layer');
+      if (to === 'hold') layer.animate({ paddingTop: ['24px', '24px'] }, 60_000);
+      for (const a of [el.closest('.bar'), layer].flatMap((n) => n.getAnimations())) {
+        if (to === 'finish') a.finish();
+        else { a.pause(); a.currentTime = 0; }
+      }
+    }, how);
+    await rising('hold');
     await button('Smaller').focus();
     while (await button('Smaller').isEnabled()) await page.keyboard.press('Enter');
+    await rising('finish');
     expect(await whole()).toBe(true);
+    const bar = await button('Smaller').evaluate((el) => el.closest('.bar').getBoundingClientRect().top);
+    // The page glides to where it stays.
+    await expect.poll(() => view(page).locator('.leaf').first().evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(bar);
+    // Nor smaller than it need be: at rest the size is the same.
+    const size = () => view(page).getByRole('status').textContent();
+    const early = await size();
+    await button('Whole page').click();
+    expect(await size()).toBe(early);
     await page.setViewportSize({ width: 460, height: 1280 });
     await page.setViewportSize({ width: 1280, height: 460 });
     await expect.poll(whole).toBe(true);

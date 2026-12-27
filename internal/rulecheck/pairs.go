@@ -534,9 +534,10 @@ func KeepPair(ctx context.Context, d *db.DB, rules []string, texts [2]string) (P
 
 // Answer settles the question a pair waits on with the household's answer: the
 // AI offers a change that follows it or, once, asks again. With again, the
-// answer is to the first question and what was asked since is forgotten. A
-// failure changes nothing. A nil client answers ErrNotReady.
-func Answer(ctx context.Context, d *db.DB, c *ai.Client, model string, rules []string, texts [2]string, answer string, again bool) (Pair, error) {
+// answer is to the first question and what was asked since is forgotten. shown,
+// where not empty, is the question the answer was given to: ErrNotAsked unless
+// it is the one answered here, both before asking and when storing. A failure changes nothing. A nil client answers ErrNotReady.
+func Answer(ctx context.Context, d *db.DB, c *ai.Client, model string, rules []string, texts [2]string, answer string, again bool, shown string) (Pair, error) {
 	p, row, ok, err := findPair(ctx, d, rules, texts)
 	switch {
 	case err != nil:
@@ -551,7 +552,7 @@ func Answer(ctx context.Context, d *db.DB, c *ai.Client, model string, rules []s
 	if again {
 		asked, question = nil, row.first.Question
 	}
-	if question == "" {
+	if question == "" || shown != "" && shown != question {
 		return Pair{}, ErrNotAsked
 	}
 	asked = append(slices.Clone(asked), exchange{question, answer})
@@ -598,13 +599,19 @@ func Answer(ctx context.Context, d *db.DB, c *ai.Client, model string, rules []s
 	err = d.Write(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE rule_pairs SET rewrite_a = ?, rewrite_b = ?, merged = ?, note = ?,
 				asked = ?, next_question = ?, next_answers = ?
-			WHERE list = ? AND a = ? AND b = ?`,
-			rewrite[0], rewrite[1], offer.Merged, offer.Note, asJSON(asked), offer.Question, asJSON(offer.Answers), Filing, row.a, row.b)
+			WHERE list = ? AND a = ? AND b = ? AND (? = '' OR iif(? OR asked = '[]', question, next_question) = ?)`,
+			rewrite[0], rewrite[1], offer.Merged, offer.Note, asJSON(asked), offer.Question, asJSON(offer.Answers), Filing, row.a, row.b,
+			shown, again, shown)
 		if err != nil {
 			return err
 		}
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
-			return cmp.Or(err, ErrNoPair)
+			// The pair went, or what waits on it changed while the AI thought.
+			gone := ErrNoPair
+			if shown != "" {
+				gone = ErrNotAsked
+			}
+			return cmp.Or(err, gone)
 		}
 		return vouchOffered(ctx, tx, Filing, vouchNew(rules), time.Now().Unix(), rewrite[0], rewrite[1], offer.Merged)
 	})

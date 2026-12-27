@@ -113,8 +113,9 @@ function helpfulLines(m, amount) {
   const lines = [m, m.more].filter(Boolean);
   if (!amount) return lines;
   const figure = amountText(amount).replace(/^\D*/, '').replaceAll('.', '\\.');
-  const says = new RegExp(`(?<![\\d.,])${figure}(?![\\d]|[.,]\\d)`);
-  const kept = lines.filter((l) => l.ranges?.length || !says.test(l.text));
+  const says = new RegExp(`(?<![\\d.,])${figure}(?![\\d]|[.,]\\d)`, 'g');
+  // A day to pay by beside the sum is still worth reading.
+  const kept = lines.filter((l) => l.ranges?.length || l.text.search(says) < 0 || /\d/.test(l.text.replace(says, '')));
   return [kept.find((l) => l.ranges?.length) || kept[0]].filter(Boolean);
 }
 

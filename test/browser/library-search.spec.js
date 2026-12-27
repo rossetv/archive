@@ -115,6 +115,18 @@ test('arrows move in the panel, then in the list, and / goes back to the box', a
   await expect(box).toBeFocused();
 });
 
+test('a line that says when to pay is kept beside the sum it names', async ({ page }) => {
+  await page.route('**/api/documents?*', async (route) => {
+    const answer = await (await route.fetch()).json();
+    Object.assign(answer.documents[0], { amount: { figure: '36.10', currency: 'GBP' }, match: { text: 'Amount due by 28 December: £36.10', ranges: [], page: 1 } });
+    Object.assign(answer.documents[1], { amount: { figure: '36.10', currency: 'GBP' }, match: { text: 'Amount due: £36.10', ranges: [], page: 1 } });
+    await route.fulfill({ json: answer });
+  });
+  await page.goto('/#/library');
+  await expect(rows(page).first().locator('.match')).toHaveText('Amount due by 28 December: £36.10');
+  await expect(rows(page).nth(1).locator('.match')).toHaveCount(0);
+});
+
 test.describe('for somebody who sees one collection', () => {
   test.use({ user: 'sam' });
 

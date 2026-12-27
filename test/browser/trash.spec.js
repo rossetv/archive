@@ -49,6 +49,27 @@ for (const [action, trashed] of [['Move to Trash', false], ['Restore', true]]) {
   });
 }
 
+test('the Empty button keeps its place whatever the sentence beside it says', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  expect((await page.request.post(`/api/documents/${id}/trash`, { headers: { 'X-Archive': '1', Origin: standin.url } })).ok()).toBe(true);
+  await page.goto('/#/trash');
+  const sentence = page.locator('.page-head .sub');
+  await expect(sentence).toBeVisible();
+  const wide = page.viewportSize().width >= 700;
+  // Too long to share a line on a laptop, and short enough to share one on a phone.
+  await sentence.evaluate((el, text) => { el.textContent = text; }, wide ? 'These documents wait here until you decide. '.repeat(6) : 'One.');
+  const button = await page.getByRole('button', { name: 'Empty Trash…' }).boundingBox();
+  const heading = await page.getByRole('heading', { level: 1, name: 'Trash' }).boundingBox();
+  if (wide) {
+    expect(button.y).toBeLessThan(heading.y + heading.height);
+    expect(button.x).toBeGreaterThan(heading.x + heading.width);
+  } else {
+    const words = await sentence.boundingBox();
+    expect(button.y).toBeGreaterThanOrEqual(words.y + words.height);
+  }
+  await noSidewaysScroll(page);
+});
+
 test('deleting for good with no passkey leads to adding one, and back', async ({ page, standin, expectError }) => {
   await page.addInitScript(() => {
     const bytes = new Uint8Array(4).buffer;

@@ -317,9 +317,19 @@ test.describe('a low window with a mouse', () => {
   test('the whole page can be seen, and stays so when the screen turns', async ({ page }) => {
     const { button, whole } = await open(page);
     expect(await whole()).toBe(false);
+    // Held where it starts to rise into place, as it still is for whoever presses at once.
+    const rising = (how) => button('Smaller').evaluate((el, to) => el.closest('.bar').getAnimations().forEach((a) => {
+      if (to === 'finish') a.finish();
+      else { a.pause(); a.currentTime = 0; }
+    }), how);
+    await rising('hold');
     await button('Smaller').focus();
     while (await button('Smaller').isEnabled()) await page.keyboard.press('Enter');
+    await rising('finish');
     expect(await whole()).toBe(true);
+    const bar = await button('Smaller').evaluate((el) => el.closest('.bar').getBoundingClientRect().top);
+    const paper = await view(page).locator('.leaf').first().evaluate((el) => el.getBoundingClientRect().bottom);
+    expect(paper).toBeLessThanOrEqual(bar);
     await page.setViewportSize({ width: 460, height: 1280 });
     await page.setViewportSize({ width: 1280, height: 460 });
     await expect.poll(whole).toBe(true);

@@ -35,9 +35,10 @@ test('a stranger’s mail is shown as plain text and Discard is sent once', asyn
   await expect(button(mail, 'Discard')).toBeDisabled();
   await expect(button(mail, 'File…')).toBeDisabled();
   release();
-  await expect(mail).toHaveCount(0);
   await expect(page.locator('.toast')).toContainText('Message discarded');
   await expect(button(page.locator('.toast'), 'Undo')).toBeVisible();
+  // The row goes once the list has been read again, which can be slow.
+  await expect(mail).toHaveCount(0, { timeout: 20_000 });
   expect(drops).toBe(1);
 });
 

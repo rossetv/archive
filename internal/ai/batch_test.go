@@ -424,7 +424,7 @@ func TestARefusedCreateSaysWhetherItWasTooMuchOrTheModel(t *testing.T) {
 		if tc.status == 429 && !tc.tooMany && (e.Kind != Temporary || strings.Contains(e.Message, "refused the batch")) {
 			t.Errorf("%s: %v", name, e)
 		}
-		if tc.provider == OpenAI && tc.tooMany &&f.count("DELETE /v1/files/f") != 1 {
+		if tc.provider == OpenAI && tc.tooMany && f.count("DELETE /v1/files/f") != 1 {
 			t.Errorf("%s: its file was kept", name)
 		}
 	}

@@ -14,9 +14,6 @@ async function settled(page) {
 
 const showText = (page) => page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Text', exact: true }).click();
 
-// A chosen theme arrives inside a cross-fade, which WebKit with no graphics chip may start seconds late.
-const themed = (page, theme) => expect(page.locator('html')).toHaveAttribute('data-theme', theme, { timeout: 20_000 });
-
 // A phone keeps its search box out of sight until a Search is pressed.
 async function searchBox(page) {
   const box = page.getByRole('searchbox', { name: 'Search' });
@@ -89,4 +86,4 @@ async function keepAnswers(page, url) {
 // or its leaving would pass it.
 const SOON = { timeout: 2_000 };
 
-module.exports = { SOON, keepAnswers, noSidewaysScroll, settled, themed, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };
+module.exports = { SOON, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };

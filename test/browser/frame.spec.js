@@ -1,7 +1,7 @@
 // The frame and the way through: moving between pages, the account menu and undoing from a message.
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { openPage, openDetails, themed } = require('./support/helpers');
+const { openPage, openDetails } = require('./support/helpers');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -231,7 +231,7 @@ test('choosing a theme keeps the menu open, with the choice ticked', async ({ pa
   await page.getByRole('button', { name: /^Account:/ }).click();
   const light = page.getByRole('menuitemradio', { name: 'Light' });
   await light.click();
-  await themed(page, 'light');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect(light).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByRole('menu')).toBeVisible();

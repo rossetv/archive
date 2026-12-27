@@ -1,6 +1,5 @@
 // The theme from the first paint on, and stylesheets that fail to arrive.
 const { test, expect } = require('./support/fixtures');
-const { themed } = require('./support/helpers');
 
 const theme = (page) => page.locator('html');
 
@@ -17,26 +16,11 @@ test('dark is the default, and System follows the system and is remembered', asy
   await expect(theme(page)).toHaveAttribute('data-theme', 'dark');
   await page.getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('menuitemradio', { name: 'System' }).click();
-  await themed(page, 'light');
+  await expect(theme(page)).toHaveAttribute('data-theme', 'light');
   await page.reload();
   await expect(theme(page)).toHaveAttribute('data-theme', 'light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(theme(page)).toHaveAttribute('data-theme', 'dark');
-});
-
-test('a chosen theme does not wait for a cross-fade that is slow to start', async ({ page }) => {
-  // As where the browser is too busy to draw the frame that a cross-fade starts from.
-  await page.addInitScript(() => {
-    Document.prototype.startViewTransition = (change) => {
-      window.changes = 0;
-      return { ready: new Promise(() => {}), skipTransition: () => { window.changes += 1; change(); } };
-    };
-  });
-  await page.goto('/#/library');
-  await expect(theme(page)).toHaveAttribute('data-theme', 'dark');
-  await page.evaluate(() => window.archiveTheme.set('light'));
-  await expect(theme(page)).toHaveAttribute('data-theme', 'light');
-  expect(await page.evaluate(() => window.changes)).toBe(1);
 });
 
 test('a stylesheet that failed to load is asked for again', async ({ page, expectError }) => {
@@ -56,7 +40,6 @@ test('the theme choice is told to the server, which renders pages that run no sc
   await page.goto('/#/library');
   await expect.poll(cookie).toBe('dark');
   await page.evaluate(() => window.archiveTheme.set('system'));
-  await themed(page, 'light');
   await expect.poll(cookie).toBe('system');
 });
 

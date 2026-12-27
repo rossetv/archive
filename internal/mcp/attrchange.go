@@ -560,6 +560,8 @@ func (t *tools) fillAttribute(ctx context.Context, in fillAttributeIn) (any, err
 	}
 	figure := ""
 	switch {
+	case strings.HasPrefix(est.Cost, "less"):
+		figure = est.Cost
 	case est.Cost != "":
 		figure = "about " + est.Cost
 	case est.Rate != "free":

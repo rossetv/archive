@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"regexp"
@@ -23,6 +24,10 @@ type fakeFiler struct {
 	reprocess.Filer
 	db    *db.DB
 	model string
+	// perDocument is the bytes a document would send, 330,000 if 0. From the
+	// sizing numbered dearerFrom on, it is ten times that.
+	perDocument       int64
+	sized, dearerFrom int
 }
 
 func (f *fakeFiler) Ready(context.Context) (ai.Provider, string, bool, error) {
@@ -42,7 +47,10 @@ func (f *fakeFiler) Size(ctx context.Context, p authz.Principal, s reprocess.Sub
 	seen, args := authz.Visible(p, "d", authz.Live)
 	err := f.db.R.QueryRowContext(ctx, "SELECT count(*), count(*) FILTER (WHERE "+seen+") "+lacking, append(args, id)...). //nolint:gosec // fixed text and the scope
 																Scan(&out.Documents, &out.Seen)
-	out.Bytes = int64(out.Documents) * 330_000
+	out.Bytes = int64(out.Documents) * cmp.Or(f.perDocument, 330_000)
+	if f.sized++; f.dearerFrom != 0 && f.sized >= f.dearerFrom {
+		out.Bytes *= 10
+	}
 	return out, err
 }
 
@@ -182,5 +190,16 @@ func TestAFillTellsNothingOfDocumentsThePersonCannotSee(t *testing.T) {
 	}
 	if out.Documents != 0 || strings.ContainsAny(out.Message, "0123456789") || f.queued(t) != 1 {
 		t.Errorf("queued %d: %+v", f.queued(t), out)
+	}
+}
+
+func TestAFillUnderACentIsNotLoggedAsAboutLessThan(t *testing.T) {
+	f := owner(t)
+	f.flat(t)
+	f.Deps.Reprocess.Filer.(*fakeFiler).perDocument = 1
+	cs := dial(t, f.serve(t), "alex-token", (&person{action: "accept"}).options())
+	ok[filledOut](t, cs, "fill_attribute", m{"attribute": "Flat"})
+	if n := f.count(t, `SELECT COUNT(*) FROM security_log WHERE detail ->> 'setting' = 'reprocess' AND detail ->> 'figure' = 'less than $0.01'`); n != 1 {
+		t.Errorf("%d rows say less than a cent", n)
 	}
 }

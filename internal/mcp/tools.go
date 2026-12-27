@@ -1028,6 +1028,14 @@ func (t *tools) undo(ctx context.Context, in undoIn) (any, error) {
 	t.g.mu.Lock()
 	defer t.g.mu.Unlock()
 	if in.Batch != "" {
+		// The store refuses this too, but only after the person was asked for a yes.
+		var run bool
+		if err := t.DB.R.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM reprocess_runs WHERE batch = ?)", in.Batch).Scan(&run); err != nil {
+			return nil, err
+		}
+		if run {
+			return nil, badInput("this is a reprocessing, which is undone as a whole, in Activity in Archive")
+		}
 		// An attribute merge writes history under its batch too, so this comes first.
 		if yes, err := t.isAttributeChange(ctx, in.Batch); err != nil {
 			return nil, err

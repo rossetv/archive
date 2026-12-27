@@ -242,7 +242,8 @@ func (r *Runner) goOn(ctx context.Context, p *pass, run reprocess.Run) error {
 
 // turn reports whether the run may send now, and tells on it while it may not.
 // It waits for an older running run that shares a detail, which may still change
-// what it would ask about, and for any running one that shares a detail and has
+// what it would ask about, unless that one rests for want of a key or credit,
+// which may never end by itself, and for any running one that shares a detail and has
 // an answer it paid for still to come or be written, which a change made here
 // would make worthless. Neither gate holds what is out, so no two runs ever wait
 // for each other.
@@ -256,7 +257,7 @@ func (r *Runner) turn(ctx context.Context, run reprocess.Run) (bool, error) {
 			!slices.ContainsFunc(run.Scope.Details, func(d string) bool { return slices.Contains(o.Scope.Details, d) }) {
 			continue
 		}
-		wait := o.ID < run.ID
+		wait := o.ID < run.ID && o.Resting != "key" && o.Resting != "billing"
 		if !wait {
 			if err := r.Service.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM reprocess_documents
 				WHERE run_id = ? AND state IN ('sent', 'answered'))`, o.ID).Scan(&wait); err != nil {

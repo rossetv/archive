@@ -72,9 +72,16 @@ function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw,
           const at = earlier.findIndex(([x]) => x === key);
           key.text = earlier[at][1];
           if (!goes) continue;
-          // Back above what stood below it: the order decides which rule wins, and places may have shifted.
-          const next = earlier.slice(at + 1).find(([x]) => list.includes(x));
-          list.splice(next ? list.indexOf(next[0]) : list.length, 0, key);
+          // Places may have shifted, and the order decides which rule wins: back above what stood below it, but on its
+          // old side of the rule it was merged with, whatever else moved.
+          const olds = earlier.map(([x]) => x);
+          const below = olds.slice(at + 1).find((x) => list.includes(x));
+          let to = below ? list.indexOf(below) : list.length;
+          for (const { key: partner, remove: gone } of edits) {
+            if (gone || !list.includes(partner)) continue;
+            to = olds.indexOf(partner) < at ? Math.max(to, list.indexOf(partner) + 1) : Math.min(to, list.indexOf(partner));
+          }
+          list.splice(to, 0, key);
         }
         draw();
         mark();
@@ -95,6 +102,8 @@ function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw,
   // A rule saved on its own has its clash opened under it.
   let lone = saved.length === 1 ? saved[0] : null;
   let advised;
+  // Said of an address that could not be opened.
+  let notice;
   const startAdvice = () => {
     advised?.stop();
     advised = advice('filing', (found) => {
@@ -285,7 +294,15 @@ function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw,
     list.unshift({ id: made.id, text: made.text });
     lone = made.text;
     startAdvice();
+    // Somebody may be typing in the open instruction, which is drawn anew.
+    const at = document.activeElement;
+    const cursor = box.contains(at) && at.matches('textarea') && [at.selectionStart, at.selectionEnd, at.selectionDirection];
     draw();
+    if (cursor) {
+      const field = box.querySelector('.rules-list textarea');
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(...cursor);
+    }
     advised.load();
     mark();
   };
@@ -294,7 +311,7 @@ function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw,
     held: () => ({ version: r.version, stored: r.rules.length, texts: sent().map((x) => x.text), unsaved: unsaved() }),
     added,
     resized,
-    stop: () => advised.stop(),
+    stop: () => { notice?.close(); advised.stop(); },
     // The words a run was started with, or what replaced them, for it to be run again.
     reworded(run) {
       const now = r.rules.map((x) => x.text);
@@ -308,11 +325,19 @@ function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw,
     // Once it is on the page.
     start() {
       resized();
-      const loaded = advised.load().then(() => {
+      const openWanted = (read) => {
         if (!wanted || !c.isConnected) return;
         const rule = pairs.show(wanted) ?? list.find((x) => String(x.id) === wanted && advised.show(x.text.trim()));
+        // A clash is named by its two rules' ids.
+        const what = wanted.includes('-') ? 'clash' : 'instruction';
         if (rule) rowOf.get(rule).el.scrollIntoView({ block: 'start', behavior: 'instant' });
-      });
+        else if (read === false) {
+          notice = ctx.toast(`The AI’s advice couldn’t be read, so the ${what} can’t be opened.`, {
+            kind: 'bad', action: { label: 'Try again', fn: () => advised.load().then(openWanted) },
+          });
+        } else ctx.toast(`That ${what} is settled already.`);
+      };
+      const loaded = advised.load().then(openWanted);
       if (y !== null) addCleanup(follow(y, loaded, () => [...box.querySelectorAll('.rules-list .rule')].filter((el) => saved.includes(el.dataset.row))));
     },
   };

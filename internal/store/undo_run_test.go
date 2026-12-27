@@ -154,14 +154,22 @@ func TestARunIsNotUndoneWhileItOrItsBatchCannotBe(t *testing.T) {
 	}
 }
 
-func TestADocumentInTheTrashIsLeftByTheUndoAndListed(t *testing.T) {
+func TestADocumentInTheTrashIsUndoneAndStaysThere(t *testing.T) {
 	s := newStore(t)
 	aRun(t, s, "r", "ended")
 	wrote(t, s, "r", 1, title("by the run"))
-	exec(t, s, "UPDATE documents SET trashed_at = 5 WHERE id = 1")
+	wrote(t, s, "r", 2, title("by the run"))
+	do(t, s, 2, title("typed since"))
+	exec(t, s, "UPDATE documents SET trashed_at = 5 WHERE id IN (1, 2)")
 	count, left := undoRun(t, s, "r")
-	if count != 0 || !slices.Equal(left, []Skipped{{1, "in the Trash"}}) || titleOf(t, s, 1) != "by the run" {
+	if count != 1 || !slices.Equal(left, []Skipped{{2, "a later change replaced this one"}}) {
 		t.Errorf("restored %d, left %v", count, left)
+	}
+	if titleOf(t, s, 1) == "by the run" || titleOf(t, s, 2) != "typed since" {
+		t.Errorf("called %q and %q", titleOf(t, s, 1), titleOf(t, s, 2))
+	}
+	if n := one[int](t, s, "SELECT count(*) FROM documents WHERE id IN (1, 2) AND trashed_at = 5"); n != 2 {
+		t.Errorf("%d still in the Trash", n)
 	}
 }
 

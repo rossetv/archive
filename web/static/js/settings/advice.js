@@ -317,11 +317,11 @@ export function advice(of, found = () => {}, noun = 'rule') {
       // Other rules may still get through.
       e.a = { ...e.a, failed: true, fault: 'busy' };
     }
+    // Any answer may raise or lower the number, also once its page is left: a rule that works again, a clash gone.
+    if (a) tellCount();
     if (stopped) return;
     // Before the verdict is opened or announced: a rule in a clash says nothing of its own.
     if (a?.pairs) found(a.pairs);
-    // Any answer may raise or lower the number: a rule that works again, a clash that has gone.
-    if (a) tellCount();
     settle(text);
     const v = e.a.verdict;
     unfold(text, e);

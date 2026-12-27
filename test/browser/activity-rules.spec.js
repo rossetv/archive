@@ -110,6 +110,35 @@ test('an instruction that works again lowers the number', async ({ page }) => {
   await expect(badge(page)).toHaveCount(0);
 });
 
+test('a check that ends after its page was left lowers the number', async ({ page }) => {
+  const count = await counting(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/rule-advice/check', async (route) => {
+    await held;
+    count.waiting = 0;
+    await works(route);
+  });
+  await oneBroken(page);
+  const asked = page.waitForRequest((r) => r.url().endsWith('/api/rule-advice/check'));
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await asked;
+  await page.evaluate(() => { location.hash = '#/settings/account'; });
+  await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toHaveCount(0);
+  await expect(badge(page)).toHaveAccessibleName('1 waiting');
+  release();
+  await expect(badge(page)).toHaveCount(0);
+});
+
+test('the number is read again when the window comes back into view', async ({ page }) => {
+  const count = await counting(page);
+  await page.goto('/#/settings/account');
+  await expect(badge(page)).toHaveAccessibleName('1 waiting');
+  count.waiting = 4;
+  await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  await expect(badge(page)).toHaveAccessibleName('4 waiting');
+});
+
 test('a refresh that settles one line leaves the keyboard on another', async ({ page }) => {
   await page.goto('/#/activity');
   const fix = page.getByRole('button', { name: `Fix: ${TITLES[1]}` });

@@ -102,6 +102,12 @@ const ctx = {
 
 // The count in the navigation follows what a rules page finds and settles.
 addEventListener('archive:rules', () => { loadMe().catch(() => {}); });
+// And what was settled meanwhile, on coming back to the window. Only the count is taken, and a session that has
+// ended is left to the page's own requests to say.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !shell.me()) return;
+  api.get('/api/me', { ask: false }).then((me) => shell.setActivityCount(me.activity_count || 0), () => {});
+});
 
 let pause = 2000;
 let failedAt = 0;

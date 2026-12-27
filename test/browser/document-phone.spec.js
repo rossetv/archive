@@ -2,7 +2,7 @@
 const { test, expect } = require('./support/fixtures');
 const { openDetails } = require('./support/helpers');
 
-test.use({ standinFlags: ['-attributes', 'settings'], ownStandin: true });
+test.use({ standinFlags: ['-attributes', 'settings', '-pages'], ownStandin: true });
 test.skip(({ viewport }) => viewport.width >= 700, 'from 700px up the question stands on the page');
 
 const line = (page) => page.locator('.nav button.ask-line');
@@ -69,4 +69,16 @@ test('a document with no question has no line', async ({ page }) => {
   await expect(page.locator('.reader img').first()).toBeVisible();
   await expect(page.locator('.nav .nav-line button')).toHaveCount(0);
   await expect(page.locator('.nav')).not.toHaveClass(/has-line/);
+});
+
+test('turning back to a shorter question leaves the arrows where they were', async ({ page, samples }) => {
+  await page.goto(`/#/doc/${samples.certificate}`);
+  await openSheet(page);
+  const top = async () => (await button(page, 'Next question').boundingBox()).y;
+  await button(page, 'Next question').click();
+  await expect(sheet(page).getByRole('heading')).toContainText('What date should it be filed under?');
+  const was = await top();
+  await button(page, 'Previous question').click();
+  await expect(sheet(page).getByRole('heading')).toContainText('Who is it from?');
+  expect(await top()).toBe(was);
 });

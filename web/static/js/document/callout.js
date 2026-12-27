@@ -687,7 +687,9 @@ export function askSheet(card) {
   const head = of > 1
     ? [h('div', { class: 'panel-head ask-nav', 'data-key': 'nav' }, h('span', null, `Question ${at + 1} of ${of}`), turns(), close), title]
     : h('div', { class: 'panel-head', 'data-key': 'head' }, title, close);
-  return h('div', { class: 'ask-sheet' }, head,
+  // Turning from question to question, the sheet keeps the height of the tallest so far, so the arrows stay put.
+  const shown = of > 1 && st.asking?.panel.querySelector('.ask-sheet');
+  return h('div', { class: 'ask-sheet', style: shown && { minHeight: `${shown.getBoundingClientRect().height}px` } }, head,
     q.why && h('p', { class: 'ask-why', 'data-key': 'why' }, q.why.replace(/[.!?…]?$/, (end) => end || '.')),
     cutout(q, at), card);
 }

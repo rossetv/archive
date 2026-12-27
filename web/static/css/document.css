@@ -37,10 +37,11 @@
 .ask-sheet .ask-nav .icon-btn { margin-block: 0; }
 .ask-sheet > .ask-why { margin-top: calc(var(--space-12) * -1); font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
 @media (pointer: coarse) { .ask-sheet .panel-head .icon-btn { width: var(--size-touch); height: var(--size-touch); margin-block: calc(-1 * var(--space-8)); } }
-.cutout { position: relative; flex: none; height: 140px; overflow: hidden; border-radius: var(--radius-row); background: var(--colour-paper); isolation: isolate; }
+.cutout { position: relative; flex: none; height: 140px; overflow: hidden; border-radius: var(--radius-row); background: var(--colour-paper); box-shadow: 0 0 0 0.5px var(--colour-ink-line); isolation: isolate; }
 /* Moved by translate, it blends only within itself, so it has the paper under its picture. */
 .cut-page { position: absolute; background: var(--colour-paper); }
 .cut-page > img { display: block; width: 100%; mix-blend-mode: multiply; }
+.cut-page > * { mask-image: linear-gradient(#000 var(--fade-from), transparent var(--fade-to)); }
 .cutout > .ask-see.on-page { position: absolute; right: 0; bottom: 0; min-height: var(--size-touch); color: var(--colour-ink-secondary); text-decoration: underline; }
 
 /* The layout: the head, the paper and then the details in one column; where there is room, the page line's gutter,

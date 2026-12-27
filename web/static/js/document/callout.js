@@ -581,7 +581,7 @@ function questions(d, marked) {
 
 // The piece of a page that a phone's sheet shows: enlarged, round the value the document has or else the first
 // answer with a place, at most as far as the answers around it go into it.
-const PIECE = { high: 140, middle: 63, scale: 1.9, edge: 0.085, ring: 8, badge: 14, sides: 40 };
+const PIECE = { high: 140, middle: 63, scale: 1.9, edge: 0.085, ring: 8, badge: 14, sides: 40, fade: 56, blank: 28 };
 function pieceOf(q) {
   const places = printed(q).filter((c) => c.box && c.page);
   const now = current(st.ask.data.doc, q.field);
@@ -611,6 +611,8 @@ function pieceOf(q) {
   const visible = (box) => down(box.y) >= 0 && down(box.y + box.h) <= PIECE.high;
   return {
     page: first.page, width, x: Math.min(0, Math.max(room - width, x)), middle, visible, first,
+    // Where the lowest of its frames ends, from the piece's top.
+    low: Math.max(0, ...places.filter((c) => c.page === first.page && visible(c.box)).map((c) => down(c.box.y + c.box.h))),
     shows: (c) => c.page === first.page && !!c.box && visible(c.box),
   };
 }
@@ -618,11 +620,16 @@ function pieceOf(q) {
 function cutout(q, i) {
   const piece = st.scroll && pieceOf(q);
   if (!piece) return null;
-  const { page, width, x, middle, first } = piece;
+  const { page, width, x, middle, first, low } = piece;
+  // The picture runs out above the piece's foot, so that no line of it is cut through; frames stay clear of that.
+  const from = Math.max(PIECE.high - PIECE.fade, low + PIECE.ring / 2);
+  const to = Math.min(PIECE.high, Math.max(PIECE.high - PIECE.blank, from + PIECE.ring * 2));
+  // The picture is moved by its own height, which the mask is told in the same terms.
+  const inPicture = (y) => `calc(${middle * 100}% + ${y - PIECE.middle}px)`;
   const layer = h('div', { class: 'layer' });
   framesOf(page, layer, piece.visible);
   return h('div', { class: 'cutout', 'data-key': 'cutout' },
-    h('div', { class: 'cut-page', style: { width: `${width}px`, left: `${x}px`, top: `${PIECE.middle}px`, translate: `0 ${-middle * 100}%` } },
+    h('div', { class: 'cut-page', style: { width: `${width}px`, left: `${x}px`, top: `${PIECE.middle}px`, translate: `0 ${-middle * 100}%`, '--fade-from': inPicture(from), '--fade-to': inPicture(to) } },
       h('img', { src: pageSrc(st.doc.id, page, pageWidth(width)), alt: `The part of page ${page} the question is about` }), layer),
     seeOnPage(first, `${i}-${printed(q).indexOf(first)}`, 'ask-see on-page'));
 }

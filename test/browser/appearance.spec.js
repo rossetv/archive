@@ -24,6 +24,21 @@ test('dark is the default, and System follows the system and is remembered', asy
   await expect(theme(page)).toHaveAttribute('data-theme', 'dark');
 });
 
+test('a chosen theme does not wait for a cross-fade that is slow to start', async ({ page }) => {
+  // As where the browser is too busy to draw the frame that a cross-fade starts from.
+  await page.addInitScript(() => {
+    Document.prototype.startViewTransition = (change) => {
+      window.changes = 0;
+      return { ready: new Promise(() => {}), skipTransition: () => { window.changes += 1; change(); } };
+    };
+  });
+  await page.goto('/#/library');
+  await expect(theme(page)).toHaveAttribute('data-theme', 'dark');
+  await page.evaluate(() => window.archiveTheme.set('light'));
+  await expect(theme(page)).toHaveAttribute('data-theme', 'light');
+  expect(await page.evaluate(() => window.changes)).toBe(1);
+});
+
 test('a stylesheet that failed to load is asked for again', async ({ page, expectError }) => {
   let asked = 0;
   await page.route('**/css/trash.css*', (route) => (asked++ ? route.fallback() : route.fulfill({ status: 500, body: 'no' })));

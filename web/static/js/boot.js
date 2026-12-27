@@ -37,8 +37,15 @@
       chosen = t;
       try { localStorage.setItem(KEY, t); } catch { /* private mode: lasts until reload */ }
       // A cross-fade, where the browser can; the choice itself is made already.
-      if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(apply);
-      else apply();
+      if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        apply();
+        return;
+      }
+      // It starts from the next frame drawn, which may be long in coming: skipped, it makes the change at once.
+      const late = setTimeout(() => fade.skipTransition(), 300);
+      const fade = document.startViewTransition(() => { clearTimeout(late); apply(); });
+      // A fade that is skipped, by this or by the next choice, is no error.
+      fade.ready.catch(() => {});
     },
   };
   apply();

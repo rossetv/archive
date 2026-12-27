@@ -552,3 +552,27 @@ test('on a phone why the button is greyed is in sight with it', async ({ page },
     return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
   })).toBe(true);
 });
+
+test('on a short phone what the filed ones would cost is brought clear of the buttons when they are chosen', async ({ page }, info) => {
+  test.skip(!info.project.name.endsWith('phone'), 'only where the buttons stick over the card');
+  await page.setViewportSize({ width: 390, height: 664 });
+  await home(page);
+  await page.route('**/api/reprocess/estimate', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), known: false, cost: '' } });
+  });
+  await request(page, COUNTRY);
+  await expect(main(page)).toBeVisible();
+  // The choice as low as it can be pressed: just above the buttons, its words behind them.
+  await filed(page).evaluate((radio) => {
+    const foot = document.querySelector('.ask-card .suggest-foot').getBoundingClientRect();
+    window.scrollBy(0, radio.getBoundingClientRect().bottom - foot.top + 4);
+  });
+  await clickAt(page, filed(page));
+  const words = card(page).getByText('Cost not known:').locator('..');
+  await expect(words).toContainText('stay as they are');
+  await expect.poll(async () => {
+    const [said, foot] = await Promise.all([words.boundingBox(), card(page).locator('.suggest-foot').boundingBox()]);
+    return said.y + said.height <= foot.y;
+  }).toBe(true);
+});

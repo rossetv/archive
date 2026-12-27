@@ -49,5 +49,6 @@
   .ask-card:has(.whens) .suggest-foot .btn { height: auto; min-height: var(--size-touch); padding-inline: var(--space-10); }
   .ask-card:has(.whens) .suggest-foot .primary { flex: 1; min-width: 0; line-height: var(--line-height-snug); white-space: normal; }
   .ask-card .suggest-foot .btn:not(.primary) { flex: none; }
+  .ask-card .when { scroll-margin-bottom: calc(max(var(--safe-bottom) + 80px, var(--keyboard, 0px)) + var(--foot, 80px) + var(--space-8)); }
   .piece > .two { grid-template-columns: 1fr; }
 }

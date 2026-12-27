@@ -349,6 +349,8 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       if (!choice || adding) return;
       btn.textContent = choice.label(verb());
       btn.disabled = Boolean(blocked()) || !choice.ready();
+      // How far the choice has to stay from the foot of a phone's screen, under which the buttons stick.
+      foot.parentElement?.style.setProperty('--foot', `${foot.offsetHeight}px`);
     };
 
     // The cost holds for the words it was worked out from: it is asked for again a second after the last key.

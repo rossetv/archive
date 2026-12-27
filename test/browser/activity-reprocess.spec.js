@@ -152,3 +152,18 @@ test('a closed row leaves the rules page only: the attribute and Activity still 
 
   });
 });
+
+test('each document that changed is a link to it, and Back returns', async ({ page, standin, playwright }) => {
+  await asAdmin(playwright, standin, async (call) => {
+    const { documents } = await press(call);
+    await page.goto('/#/activity');
+    await row(page).getByRole('button', { name: 'See what changed' }).click();
+    const link = page.getByRole('dialog').getByRole('link', { name: documents[0].title, exact: true }).first();
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`#/doc/${documents[0].id}$`));
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.goBack();
+    await expect(row(page)).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+});

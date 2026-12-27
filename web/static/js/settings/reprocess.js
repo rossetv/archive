@@ -588,7 +588,7 @@ function said(out) {
 }
 
 const value = (text) => (text ? text : h('span', { class: 't3' }, 'empty'));
-const changedDocument = (doc) => h('li', null, h('b', null, doc.title), doc.changes.map((c) => h('div', null,
+const changedDocument = (doc) => h('li', null, h('b', null, h('a', { href: `#/doc/${doc.id}` }, doc.title || 'Untitled')), doc.changes.map((c) => h('div', null,
   h('span', { class: 't3' }, `${c.detail}: `), h('span', { class: 'vh' }, 'was '), c.before ? h('s', null, c.before) : value(''),
   h('span', { 'aria-hidden': 'true' }, ' → '), h('span', { class: 'vh' }, ', now '), value(c.after))));
 

@@ -44,6 +44,8 @@
 .changes li { padding: var(--space-10) 0; font-size: var(--font-size-callout); line-height: var(--line-height-body); }
 .changes li + li { border-top: 1px solid var(--colour-line); }
 .changes b { font-weight: var(--font-weight-medium); }
+.changes b a { display: inline-block; color: inherit; text-decoration: underline; text-underline-offset: 0.2em; }
+@media (pointer: coarse) { .changes b a { display: flex; align-items: center; min-height: var(--size-touch); } }
 .changes s { color: var(--colour-text-tertiary); }
 .changes + .btn { margin-top: var(--space-8); }
 .panel-foot > span.undo-all { align-self: center; font-size: var(--font-size-footnote); }

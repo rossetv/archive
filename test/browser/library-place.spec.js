@@ -20,7 +20,8 @@ async function longList(page) {
   const all = Array.from({ length: 130 }, (_, i) => (documents[i]
     || { ...documents[i % documents.length], id: 1000 + i, title: `Letter ${i}`, status: 'ready' }));
   // The made-up ones have no file: they are answered as a document with no picture is.
-  await page.route(/\/api\/documents\/1\d{3}\/thumb(\?|$)/, (route) => route.fulfill({ status: 204 }));
+  // On the context, which still answers while the page's own routes are taken away as the test ends.
+  await page.context().route(/\/api\/documents\/1\d{3}\/thumb(\?|$)/, (route) => route.fulfill({ status: 204 }));
   await page.route(/\/api\/documents\?/, (route) => {
     const q = new URL(route.request().url()).searchParams;
     const from = Number(q.get('cursor') || 0);
@@ -96,7 +97,14 @@ const search = (page) => page.getByRole('searchbox', { name: 'Search' });
 async function searched(page) {
   await answerFirstPages(page);
   await page.goto('/#/library');
-  await (await searchBox(page)).fill('water');
+  const box = await searchBox(page);
+  // Both are waited for: one still on its way as the session ends is refused, which the browser logs.
+  const found = ['/api/documents', '/api/facets'].map((path) => page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === path && url.searchParams.get('q') === 'water';
+  }));
+  await box.fill('water');
+  await Promise.all(found);
   await expect(page).toHaveURL(/q=water/);
 }
 

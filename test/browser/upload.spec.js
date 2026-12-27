@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
-const { account, endsSession, signOutFromMenu } = require('./support/session');
+const { account, answerFirstPages, endsSession, signOutFromMenu } = require('./support/session');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -389,6 +389,7 @@ test('signing out drops the stored files', async ({ page, expectError }) => {
   await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
     ? route.fulfill({ status: 500, json: { error: 'disk full' } }) : route.fallback()));
   expectError(500, '/api/documents');
+  await answerFirstPages(page);
   await page.goto('/#/library');
   await expect(account(page)).toBeVisible();
   await page.evaluate(async () => (await window.appModule('upload.js')).uploadFiles([new File(['x'], 'mine.pdf')]));

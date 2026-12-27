@@ -172,6 +172,9 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 		return 0, err
 	}
 	which := authz.Live
+	if e.trashed {
+		which = authz.InTrash
+	}
 	if field == fieldTrash {
 		which = authz.InTrash
 		if !canSeeTrash(e.p) {
@@ -199,6 +202,10 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 		} else if !heard {
 			return 0, ErrNotFound
 		}
+	}
+	// refuse would want the document out of the Trash first.
+	if e.trashed {
+		log.trashed = sql.NullInt64{}
 	}
 	if err := log.refuse(e.p, log.entries[i]); err != nil {
 		return 0, err

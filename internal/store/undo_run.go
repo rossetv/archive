@@ -124,16 +124,13 @@ func (e *editor) runUsable(batch string) error {
 // undoRunDocument takes back the entries of the batch on one document, newest
 // first, and says why it left any.
 func (e *editor) undoRunDocument(doc int64, batch string) (put bool, why []string, err error) {
-	var trashed bool
-	if err := e.tx.QueryRowContext(e.ctx, "SELECT trashed_at IS NOT NULL FROM documents WHERE id = ?", doc).Scan(&trashed); err != nil {
+	// One in the Trash is undone too: once restored, the run can no longer be.
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT trashed_at IS NOT NULL FROM documents WHERE id = ?", doc).Scan(&e.trashed); err != nil {
 		// Gone since it was listed.
 		if errors.Is(err, sql.ErrNoRows) {
 			err = nil
 		}
 		return false, nil, err
-	}
-	if trashed {
-		return false, []string{"in the Trash"}, nil
 	}
 	ids, err := column[int64](e.ctx, e.tx, `SELECT id FROM history WHERE `+runEntries+` AND document_id = ? AND undone_at IS NULL ORDER BY id DESC`, batch, doc)
 	if err != nil {

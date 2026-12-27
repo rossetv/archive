@@ -111,8 +111,8 @@ type Run struct {
 	StartedAt int64
 	EndedAt   int64 // or since when it is stopped
 	UndoneAt  int64
-	Estimate  int64 // the limit sends are held to, if Priced
-	Tokens    int64 // the input it is held to
+	Estimate  int64 // sends may pass it by a quarter and a cent, if Priced
+	Tokens    int64 // and the input by a quarter
 	// What was agreed at the start. Estimate and Tokens move with Carry on.
 	FirstEstimate int64
 	FirstTokens   int64

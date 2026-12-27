@@ -470,6 +470,33 @@ test('putting a default back does not go past the most there can be', async ({ p
   await expect(putBack(page)).toBeDisabled();
 });
 
+test('undoing a merge leaves the removed instruction under the one it was merged with, whatever moved since', async ({ page }) => {
+  const [a, b, c] = (await texts(page)).slice(0, 3);
+  const pair = { id: '1-2', texts: [a, b], quotes: [a, b], reason: 'They disagree.', note: '', rewrite: ['', ''], merged: 'Merged: made-up words.', same: false, kept: false, question: '', answers: [], said: '' };
+  await page.route('**/api/rule-advice?*', (route) => route.fulfill({ json: { ready: true, advice: [], pairs: [pair] } }));
+  await open(page);
+  await page.getByRole('button', { name: 'Clashes with instruction 2' }).click();
+  await page.getByRole('button', { name: 'Merge into one instruction' }).click();
+  // The one that stood below the removed one now goes above the merged one.
+  await edit(page, 2).click();
+  await arrow(page, 2, 'up').click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  for (const [i, text] of [c, a, b].entries()) await expect(page.locator('.rules-list .rule').nth(i)).toHaveAttribute('data-row', text);
+});
+
+test('undoing a merge puts the removed instruction above what stood below it, though the one above it moved down', async ({ page }) => {
+  const [a, b, c, d] = (await texts(page)).slice(0, 4);
+  const pair = { id: '1-3', texts: [a, c], quotes: [a, c], reason: 'They disagree.', note: '', rewrite: ['', ''], merged: 'Merged: made-up words.', same: false, kept: false, question: '', answers: [], said: '' };
+  await page.route('**/api/rule-advice?*', (route) => route.fulfill({ json: { ready: true, advice: [], pairs: [pair] } }));
+  await open(page);
+  await page.getByRole('button', { name: 'Clashes with instruction 3' }).click();
+  await page.getByRole('button', { name: 'Merge into one instruction' }).click();
+  await edit(page, 2).click();
+  await arrow(page, 2, 'down').click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  for (const [i, text] of [a, c, d, b].entries()) await expect(page.locator('.rules-list .rule').nth(i)).toHaveAttribute('data-row', text);
+});
+
 test.describe("the AI's advice", () => {
   test.use({ ownStandin: true });
 
@@ -892,7 +919,23 @@ test.describe("the AI's advice", () => {
     await expect(page.getByText('no AI is set up')).toHaveCount(0);
   });
 
-  test('a second save during a check keeps both rules just saved', async ({ page, standin }) => {
+  test('a default put back with no AI set up is not said to look good before it is compared', async ({ page, standin }) => {
+    const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
+    const { version, rules } = await rulesOf(page);
+    expect((await page.request.put('/api/rules', { headers, data: { version, rules: [...rules.slice(1), { text: 'Garden: Tag garden club papers.' }] } })).ok()).toBe(true);
+    await page.route('**/api/rule-advice?*', async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...await res.json(), ready: false } });
+    });
+    await open(page);
+    await putBack(page).click();
+    await page.getByRole('menuitem', { name: nameOf(rules[0].text) }).click();
+    await save(page);
+    const back = rowOf(page, rules[0].text);
+    await expect(back.locator('.adv-line')).toHaveText('Not checked yet');
+  });
+
+  test('a second save during a check keeps both rules just saved',async ({ page, standin }) => {
     await open(page);
     await ai(standin, 'hang');
     await add(page, 'Garden: Tag garden club papers.');

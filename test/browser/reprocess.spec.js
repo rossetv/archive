@@ -399,7 +399,7 @@ test('an instruction’s cost is worked out only once the filed ones are wanted'
   await expect(page.locator('.toasts .toast').getByRole('button', { name: /filed ones? too$/ })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'New ones from now on' })).toBeChecked();
   const stays = 'No document moves to another collection; only a collection’s own rule decides that.';
-  await expect(page.locator('.toasts .toast')).toContainText(stays);
+  await expect(page.locator('.toasts .toast')).not.toContainText('another collection');
   await expect(page.getByRole('radio', { name: /already filed/ })).toHaveAccessibleDescription(new RegExp(stays));
   expect(asked).toHaveLength(0);
   await page.getByRole('radio', { name: /^Also the \d+ already filed$/ }).check();
@@ -592,4 +592,75 @@ test('of the ended runs the one that ended last is shown, though another was sta
   await home(page);
   await mount(page);
   await expect(page.locator('.job b')).toHaveText([/Run 8/]);
+});
+
+test('a run that changed only what is out of sight still lists and undoes', async ({ page }) => {
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [made({ way: 'redo', name: 'Team', unseen: true, changed: 0, empty: 0, documents: 98, done: 98, can: ['undo'] })] } }));
+  await page.route('**/api/reprocess/7/changes*', (r) => r.fulfill({ json: { changed: 0, unseen: true, next: '', documents: [] } }));
+  await home(page);
+  await mount(page, { full: false });
+  await job(page, 'Team:').getByRole('button', { name: 'See what changed' }).click();
+  const dialog = page.getByRole('dialog', { name: 'What changed' });
+  await expect(dialog).toContainText('Nothing you can see changed.');
+  await expect(dialog).toContainText('There may be more in collections you can’t see.');
+  await expect(dialog.getByRole('button', { name: 'Undo all' })).toBeVisible();
+});
+
+test('an undo by somebody with limited sight says that more may be back than they see', async ({ page }) => {
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [made({ way: 'redo', name: 'Team', unseen: true, changed: 46, can: ['undo'] })] } }));
+  await page.route('**/api/reprocess/7/changes*', (r) => r.fulfill({ json: { changed: 46, unseen: true, next: '', documents: [] } }));
+  await page.route('**/api/reprocess/7/undo', (r) => r.fulfill({ json: { count: 46, unseen: true, skipped: [] } }));
+  await home(page);
+  await mount(page, { full: false });
+  await job(page, 'Team:').getByRole('button', { name: 'See what changed' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Undo all' }).click();
+  await expect(page.locator('.toasts .msg').filter({ hasText: 'Put back 46 documents, and any in collections you can’t see' })).toBeVisible();
+});
+
+test('a refusal to say how far a run is ends the asking', async ({ page, expectError }) => {
+  await page.clock.install();
+  await home(page);
+  let looks = 0;
+  await page.route('**/api/reprocess', (r) => {
+    looks += 1;
+    return looks === 1 ? r.fulfill({ json: { runs: [made({ state: 'running', can: ['stop'] })] } }) : r.fulfill({ status: 403, json: { error: 'forbidden' } });
+  });
+  expectError(403, '/api/reprocess');
+  await mount(page);
+  await expect(job(page, 'Filling in')).toBeVisible();
+  const refused = page.waitForResponse((r) => r.status() === 403);
+  await page.clock.fastForward('00:04');
+  await (await refused).finished();
+  // Long enough for several more looks, had one been set up.
+  for (let i = 0; i < 3; i += 1) await page.clock.fastForward('00:04');
+  expect(looks).toBe(2);
+});
+
+test('the end of a redo does not say that a value set by hand followed the instruction', async ({ page }) => {
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [made({ way: 'redo', key: '', name: 'Be brief.', rules: ['Be brief.'], documents: 98, done: 98, changed: 14 })] } }));
+  await home(page);
+  await mount(page);
+  await expect(job(page, '14 of 98 changed')).toContainText('The other 84 stayed as they were.');
+});
+
+test('an attribute’s estimate does not wait for an instruction’s, which is asked one at a time', async ({ page }) => {
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route('**/api/reprocess/estimate', async (r) => {
+    if (r.request().postDataJSON().subjects[0].rules) await held;
+    await r.fulfill({ json: { documents: 5 } });
+  });
+  const asked = estimates(page);
+  await home(page);
+  await mount(page, { parts: 'none' });
+  await page.evaluate((text) => {
+    const { m } = window.rp;
+    window.instructions = Promise.all([m.estimate([{ rules: [text] }]), m.estimate([{ rules: [text] }])]);
+  }, BRITISH);
+  const got = await page.evaluate(async () => (await window.rp.m.estimate([{ key: 'amount', way: 'fill' }])).documents);
+  expect(got).toBe(5);
+  expect(asked.filter((a) => a.subjects[0].rules)).toHaveLength(1);
+  answer();
+  await page.evaluate(() => window.instructions);
+  expect(asked).toHaveLength(3);
 });

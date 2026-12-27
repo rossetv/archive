@@ -159,7 +159,7 @@ function said(r, out) {
   const other = skipped.length - since;
   return [
     // Somebody with limited sight is not told of the others, which may have been put back.
-    !count ? `Nothing ${out?.unseen ? 'you can see ' : ''}was put back` : r.trash ? `Brought back ${plural(count)} from Trash` : `Put back ${plural(count)}`,
+    !count ? `Nothing ${out?.unseen ? 'you can see ' : ''}was put back` : r.trash ? `Brought back ${plural(count)} from Trash` : `Put back ${plural(count)}${out?.unseen ? ', and any in collections you can’t see' : ''}`,
     since && (since === 1 ? '1 has a later change, which stays' : `${since} have later changes, which stay`),
     // A run may have put the rest of such a document back.
     other && `${other} could not be put back${r.run ? ' in full' : ''}`,

@@ -24,6 +24,7 @@ func Ready() Set {
 		{Builtin: "expires", Name: "Expires", Kind: Date, Line: "When it runs out, such as a passport or a warranty"},
 		{Builtin: "about", Name: "About", Kind: One, Line: "The thing it concerns, such as the car or the flat"},
 		{Builtin: "number", Name: "Number", Kind: Text, Line: "The document’s own number, such as an invoice number"},
+		{Builtin: "origin", Name: "Origin", Kind: One, Line: "Digital-born, or scanned from paper"},
 	}
 	for i := range set {
 		a := &set[i]

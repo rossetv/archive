@@ -180,29 +180,27 @@ func (s *settingsAPI) stopRun(w http.ResponseWriter, r *http.Request) {
 		reprocessFail(w, err)
 		return
 	}
-	run, err := s.Reprocess.Stop(r.Context(), p, id)
+	run, stopped, err := s.Reprocess.Stop(r.Context(), p, id)
 	if err != nil {
 		reprocessFail(w, err)
 		return
 	}
-	s.auditRun(r, "stopped", run, run.Cost)
+	if stopped {
+		s.auditRun(r, "stopped", run, run.Cost)
+	}
 	JSON(w, http.StatusOK, run)
 }
 
 func (s *settingsAPI) carryOnRun(w http.ResponseWriter, r *http.Request) {
-	s.resumeRun(w, r, "carried_on", func(ctx context.Context, p authz.Principal, id int64, rest string) (api.Run, error) {
-		return s.Reprocess.CarryOn(ctx, p, id, rest)
-	})
+	s.resumeRun(w, r, "carried_on", s.Reprocess.CarryOn)
 }
 
 func (s *settingsAPI) retryRun(w http.ResponseWriter, r *http.Request) {
-	s.resumeRun(w, r, "retried", func(ctx context.Context, p authz.Principal, id int64, rest string) (api.Run, error) {
-		return s.Reprocess.Retry(ctx, p, id, rest)
-	})
+	s.resumeRun(w, r, "retried", s.Reprocess.Retry)
 }
 
 func (s *settingsAPI) resumeRun(w http.ResponseWriter, r *http.Request, action string,
-	do func(context.Context, authz.Principal, int64, string) (api.Run, error)) {
+	do func(context.Context, authz.Principal, int64, string) (api.Run, bool, error)) {
 	var req api.RestRequest
 	if !settingsDecode(w, r, &req) {
 		return
@@ -213,12 +211,15 @@ func (s *settingsAPI) resumeRun(w http.ResponseWriter, r *http.Request, action s
 		reprocessFail(w, err)
 		return
 	}
-	run, err := do(r.Context(), p, id, req.Rest)
+	run, tookUp, err := do(r.Context(), p, id, req.Rest)
 	if err != nil {
 		reprocessFail(w, err)
 		return
 	}
-	s.auditRun(r, action, run, req.Rest)
+	// A run taken up matched the figure sent, so it is the run's own.
+	if tookUp {
+		s.auditRun(r, action, run, req.Rest)
+	}
 	JSON(w, http.StatusOK, run)
 }
 

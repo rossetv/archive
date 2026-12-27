@@ -73,27 +73,38 @@ func (s *Service) End(ctx context.Context, tx *sql.Tx, id int64, why string) err
 // Halt stops a running run whose next send would pass what was agreed. Only
 // Carry on starts it again.
 func (s *Service) Halt(ctx context.Context, id int64) error {
-	return s.stop(ctx, id, "over_estimate")
+	_, err := s.stop(ctx, id, "over_estimate")
+	return err
 }
 
-func (s *Service) stop(ctx context.Context, id int64, why string) error {
-	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE reprocess_runs SET state = 'stopped', why = ?, resting = '', ended_at = ?
+// stop reports whether the run was running.
+func (s *Service) stop(ctx context.Context, id int64, why string) (stopped bool, err error) {
+	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE reprocess_runs SET state = 'stopped', why = ?, resting = '', ended_at = ?
 			WHERE id = ? AND state = 'running'`, why, s.now().Unix(), id)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		stopped = n > 0
 		return err
 	})
+	return stopped, err
 }
 
-// Stop sends no more documents of a run.
-func (s *Service) Stop(ctx context.Context, p authz.Principal, id int64) (api.Run, error) {
+// Stop sends no more documents of a run. It reports whether this stopped it,
+// as CarryOn and Retry report whether they took it up.
+func (s *Service) Stop(ctx context.Context, p authz.Principal, id int64) (api.Run, bool, error) {
 	if err := admin(p); err != nil {
-		return api.Run{}, err
+		return api.Run{}, false, err
 	}
-	if err := s.stop(ctx, id, "person"); err != nil {
-		return api.Run{}, err
+	stopped, err := s.stop(ctx, id, "person")
+	if err != nil {
+		return api.Run{}, false, err
 	}
 	s.wake()
-	return s.view(ctx, p, id)
+	run, err := s.view(ctx, p, id)
+	return run, stopped, err
 }
 
 // Spending is what a run has spent and would still spend.
@@ -179,18 +190,18 @@ func rest(ctx context.Context, q db.Queryer, run Run, state, other string) (Spen
 }
 
 // CarryOn takes a stopped run up again, at the figure the person saw.
-func (s *Service) CarryOn(ctx context.Context, p authz.Principal, id int64, seen string) (api.Run, error) {
+func (s *Service) CarryOn(ctx context.Context, p authz.Principal, id int64, seen string) (api.Run, bool, error) {
 	return s.resume(ctx, p, id, seen, false)
 }
 
 // Retry asks again for the documents of an ended run that got no answer.
-func (s *Service) Retry(ctx context.Context, p authz.Principal, id int64, seen string) (api.Run, error) {
+func (s *Service) Retry(ctx context.Context, p authz.Principal, id int64, seen string) (api.Run, bool, error) {
 	return s.resume(ctx, p, id, seen, true)
 }
 
-func (s *Service) resume(ctx context.Context, p authz.Principal, id int64, seen string, retry bool) (api.Run, error) {
+func (s *Service) resume(ctx context.Context, p authz.Principal, id int64, seen string, retry bool) (api.Run, bool, error) {
 	if err := admin(p); err != nil {
-		return api.Run{}, err
+		return api.Run{}, false, err
 	}
 	refused, running := false, false
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
@@ -255,18 +266,18 @@ func (s *Service) resume(ctx context.Context, p authz.Principal, id int64, seen 
 		return err
 	})
 	if err != nil {
-		return api.Run{}, err
+		return api.Run{}, false, err
 	}
 	view, err := s.view(ctx, p, id)
 	switch {
 	case err != nil:
-		return api.Run{}, err
+		return api.Run{}, false, err
 	case refused:
-		return api.Run{}, &RunChanged{view}
+		return api.Run{}, false, &RunChanged{view}
 	case !running:
 		s.wake()
 	}
-	return view, nil
+	return view, !running, nil
 }
 
 // Prune ends the runs left stopped for 30 days and deletes those that ended that

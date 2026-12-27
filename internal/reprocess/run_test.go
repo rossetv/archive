@@ -149,7 +149,7 @@ func TestOneRuleHasOneRunGoing(t *testing.T) {
 		}
 	}
 	// A run replaced cannot be taken up beside the new one.
-	_, err := w.s.CarryOn(ctx, boss, first, "")
+	_, _, err := w.s.CarryOn(ctx, boss, first, "")
 	var changed *RunChanged
 	if !errors.As(err, &changed) {
 		t.Errorf("carry on: %v", err)
@@ -235,7 +235,7 @@ func TestCarryingOnAfterTheRuleChangedIsRefused(t *testing.T) {
 	rest := w.stop(id).Rest
 	w.exec(`UPDATE attributes SET rule = 'Another' WHERE key = 'country'`)
 	before := woken
-	_, err := w.s.CarryOn(ctx, boss, id, rest)
+	_, _, err := w.s.CarryOn(ctx, boss, id, rest)
 	var changed *RunChanged
 	if !errors.As(err, &changed) || changed.Run.State != "ended" || changed.Run.Why != "rule_changed" {
 		t.Fatalf("carry on: %v", err)
@@ -254,13 +254,13 @@ func TestCarryOnTakesTheFigureSeenAndAgreesTheNewSum(t *testing.T) {
 		t.Fatalf("stopped %+v", stopped)
 	}
 	var changed *RunChanged
-	if _, err := w.s.CarryOn(ctx, boss, id, "$0.20"); !errors.As(err, &changed) {
+	if _, _, err := w.s.CarryOn(ctx, boss, id, "$0.20"); !errors.As(err, &changed) {
 		t.Fatalf("another figure: %v", err)
 	}
 	if w.run(id).State != "stopped" {
 		t.Fatal("it went on at a figure not seen")
 	}
-	on, err := w.s.CarryOn(ctx, boss, id, "$1.50")
+	on, _, err := w.s.CarryOn(ctx, boss, id, "$1.50")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +355,7 @@ func TestAHaltedRunGoesOnOnlyByCarryOn(t *testing.T) {
 	if got.State != "stopped" || got.Why != "over_estimate" || got.Rest != "$0.30" {
 		t.Fatalf("%+v", got)
 	}
-	if _, err := w.s.CarryOn(ctx, boss, id, got.Rest); err != nil {
+	if _, _, err := w.s.CarryOn(ctx, boss, id, got.Rest); err != nil {
 		t.Fatal(err)
 	}
 	spend, err := w.s.Spend(ctx, w.run(id))
@@ -375,7 +375,7 @@ func TestTryingAgainAsksOnlyWhatGotNoAnswer(t *testing.T) {
 	if !slicesHas(got.Can, "retry") || got.Rest != "$0.10" || got.Unanswered != 1 {
 		t.Fatalf("%+v", got)
 	}
-	again, err := w.s.Retry(ctx, boss, id, got.Rest)
+	again, _, err := w.s.Retry(ctx, boss, id, got.Rest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +426,7 @@ func TestUndoWaitsForEveryRunOfThePressAndWorksOnce(t *testing.T) {
 		t.Errorf("again: %v", err)
 	}
 	var changed *RunChanged
-	if _, err := w.s.Retry(ctx, boss, a, ""); !errors.As(err, &changed) {
+	if _, _, err := w.s.Retry(ctx, boss, a, ""); !errors.As(err, &changed) {
 		t.Errorf("retry: %v", err)
 	}
 }
@@ -439,7 +439,7 @@ func TestARunIsNotTakenUpBesideAnotherOfItsRule(t *testing.T) {
 	w.start(fillCountry)
 	// Starting replaced it; put it back as it was.
 	w.exec(`UPDATE reprocess_runs SET state = 'stopped', why = 'person' WHERE id = ?`, first)
-	if _, err := w.s.CarryOn(ctx, boss, first, rest); !errors.Is(err, ErrAlreadyRunning) {
+	if _, _, err := w.s.CarryOn(ctx, boss, first, rest); !errors.Is(err, ErrAlreadyRunning) {
 		t.Errorf("carry on: %v", err)
 	}
 	if w.run(first).State != "stopped" {
@@ -453,7 +453,7 @@ func TestAnUndoneRunIsNotTriedAgain(t *testing.T) {
 	w.exec(`UPDATE reprocess_documents SET state = 'unanswered' WHERE run_id = ?`, id)
 	w.exec(`UPDATE reprocess_runs SET state = 'ended', why = 'undone', ended_at = ? WHERE id = ?`, noon.Unix(), id)
 	var changed *RunChanged
-	if _, err := w.s.Retry(ctx, boss, id, "$0.30"); !errors.As(err, &changed) {
+	if _, _, err := w.s.Retry(ctx, boss, id, "$0.30"); !errors.As(err, &changed) {
 		t.Errorf("retry: %v", err)
 	}
 	if w.run(id).State != "ended" {
@@ -568,10 +568,10 @@ func TestWhatWasSpentWithNoAnswerIsNotTakenOffTheRest(t *testing.T) {
 		t.Fatalf("rest %q", got.Rest)
 	}
 	var changed *RunChanged
-	if _, err := w.s.Retry(ctx, boss, id, ""); !errors.As(err, &changed) {
+	if _, _, err := w.s.Retry(ctx, boss, id, ""); !errors.As(err, &changed) {
 		t.Fatalf("a figure never shown: %v", err)
 	}
-	if _, err := w.s.Retry(ctx, boss, id, "$0.30"); err != nil {
+	if _, _, err := w.s.Retry(ctx, boss, id, "$0.30"); err != nil {
 		t.Fatal(err)
 	}
 	if r := w.run(id); r.Estimate != 410_600 {
@@ -590,10 +590,10 @@ func TestWithNoPriceTheTokensStillToSendAreShownAndAgreed(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	var changed *RunChanged
-	if _, err := w.s.CarryOn(ctx, boss, id, ""); !errors.As(err, &changed) {
+	if _, _, err := w.s.CarryOn(ctx, boss, id, ""); !errors.As(err, &changed) {
 		t.Fatalf("tokens not seen: %v", err)
 	}
-	if _, err := w.s.CarryOn(ctx, boss, id, got.Rest); err != nil {
+	if _, _, err := w.s.CarryOn(ctx, boss, id, got.Rest); err != nil {
 		t.Fatal(err)
 	}
 	if r := w.run(id); r.Tokens != 200_000_004 {
@@ -611,7 +611,7 @@ func TestStoppingBeforeAnyAnswerDoesNotLowerTheFigure(t *testing.T) {
 		if got.Rest != "$0.20" {
 			t.Fatalf("rest %q", got.Rest)
 		}
-		if _, err := w.s.CarryOn(ctx, boss, id, got.Rest); err != nil {
+		if _, _, err := w.s.CarryOn(ctx, boss, id, got.Rest); err != nil {
 			t.Fatal(err)
 		}
 		if r := w.run(id); r.Estimate != 105_000 || r.Tokens != 2_000_000 {
@@ -627,9 +627,9 @@ func TestOnlyWhoManagesSettingsGetsIn(t *testing.T) {
 		"estimate": func() error { _, err := w.s.Estimate(ctx, other, []Subject{fillCountry}); return err },
 		"start":    func() error { _, err := w.s.Start(ctx, other, []Subject{redoBritish}, ""); return err },
 		"list":     func() error { _, err := w.s.List(ctx, other); return err },
-		"stop":     func() error { _, err := w.s.Stop(ctx, other, id); return err },
-		"carry on": func() error { _, err := w.s.CarryOn(ctx, other, id, ""); return err },
-		"retry":    func() error { _, err := w.s.Retry(ctx, other, id, ""); return err },
+		"stop":     func() error { _, _, err := w.s.Stop(ctx, other, id); return err },
+		"carry on": func() error { _, _, err := w.s.CarryOn(ctx, other, id, ""); return err },
+		"retry":    func() error { _, _, err := w.s.Retry(ctx, other, id, ""); return err },
 		"changes":  func() error { _, err := w.s.Changes(ctx, other, id, 0, 0); return err },
 		"undo":     func() error { _, err := w.s.Undo(ctx, other, id); return err },
 	} {

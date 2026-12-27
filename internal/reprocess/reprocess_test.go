@@ -208,7 +208,7 @@ func (w *world) changed(run, doc int64) {
 
 func (w *world) stop(id int64) api.Run {
 	w.t.Helper()
-	r, err := w.s.Stop(ctx, boss, id)
+	r, _, err := w.s.Stop(ctx, boss, id)
 	if err != nil {
 		w.t.Fatal(err)
 	}

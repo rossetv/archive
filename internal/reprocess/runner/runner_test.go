@@ -242,7 +242,7 @@ func TestARefusalThatComesAfterStopStillEndsTheRun(t *testing.T) {
 	w.step(context.Background())
 	// It finishes just before Stop.
 	w.p.end()
-	if _, err := w.s.Stop(context.Background(), boss, id); err != nil {
+	if _, _, err := w.s.Stop(context.Background(), boss, id); err != nil {
 		t.Fatal(err)
 	}
 	w.finish(id)
@@ -279,7 +279,7 @@ func TestStopKeepsAnswersChangesNothingAndCarryOnSendsOnlyTheRest(t *testing.T) 
 	w.step(context.Background())
 	// The batch finishes just before Stop: its answers are paid for.
 	w.p.end()
-	if _, err := w.s.Stop(context.Background(), boss, id); err != nil {
+	if _, _, err := w.s.Stop(context.Background(), boss, id); err != nil {
 		t.Fatal(err)
 	}
 	for range 10 {
@@ -289,7 +289,7 @@ func TestStopKeepsAnswersChangesNothingAndCarryOnSendsOnlyTheRest(t *testing.T) 
 		t.Fatalf("used %d, %d batches, %s", len(w.f.used), w.p.made(), w.state())
 	}
 	w.clean()
-	if _, err := w.s.CarryOn(context.Background(), boss, id, w.rest(id)); err != nil {
+	if _, _, err := w.s.CarryOn(context.Background(), boss, id, w.rest(id)); err != nil {
 		t.Fatal(err)
 	}
 	w.finish(id)
@@ -319,11 +319,11 @@ func TestThreeStopsLeaveNothingUnanswered(t *testing.T) {
 	id := w.begin()
 	for range 3 {
 		w.until("sent", func() bool { return w.docs(id, "sent") == 3 })
-		if _, err := w.s.Stop(context.Background(), boss, id); err != nil {
+		if _, _, err := w.s.Stop(context.Background(), boss, id); err != nil {
 			t.Fatal(err)
 		}
 		w.until("cancelled and deleted", func() bool { return w.docs(id, "waiting") == 3 && w.p.undeleted() == 0 })
-		if _, err := w.s.CarryOn(context.Background(), boss, id, w.rest(id)); err != nil {
+		if _, _, err := w.s.CarryOn(context.Background(), boss, id, w.rest(id)); err != nil {
 			t.Fatal(err)
 		}
 		w.p.set(func() { w.p.hold = true })
@@ -339,7 +339,7 @@ func TestStopIsSeenBetweenDocuments(t *testing.T) {
 	id := w.begin()
 	w.f.using = func(doc int64) {
 		if doc == 2 {
-			if _, err := w.s.Stop(context.Background(), boss, id); err != nil {
+			if _, _, err := w.s.Stop(context.Background(), boss, id); err != nil {
 				t.Error(err)
 			}
 		}
@@ -356,7 +356,7 @@ func TestStopWhileTheRequestsAreBuiltSendsNothing(t *testing.T) {
 	w := newWorld(t, 3)
 	id := w.begin()
 	w.f.asked = func(doc int64) {
-		if _, err := w.s.Stop(context.Background(), boss, id); err != nil {
+		if _, _, err := w.s.Stop(context.Background(), boss, id); err != nil {
 			t.Error(err)
 		}
 	}
@@ -376,7 +376,7 @@ func TestARuleChangedCancelsAndDeletesWhatIsOutAndSendsNoMore(t *testing.T) {
 			id := w.begin()
 			w.step(context.Background())
 			if stopped {
-				if _, err := w.s.Stop(context.Background(), boss, id); err != nil {
+				if _, _, err := w.s.Stop(context.Background(), boss, id); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -386,7 +386,7 @@ func TestARuleChangedCancelsAndDeletesWhatIsOutAndSendsNoMore(t *testing.T) {
 				t.Errorf("%s: %d cancels, %d batches, used %d", r.Why, w.p.cancels, w.p.made(), len(w.f.used))
 			}
 			w.clean()
-			_, err := w.s.CarryOn(context.Background(), boss, id, "")
+			_, _, err := w.s.CarryOn(context.Background(), boss, id, "")
 			var changed *reprocess.RunChanged
 			if !errors.As(err, &changed) {
 				t.Errorf("carry on: %v", err)
@@ -445,7 +445,7 @@ func TestDocumentsWithoutAnAnswerAreTriedAgainInTheSameRun(t *testing.T) {
 		t.Fatalf("paid %v, %s", p, w.state())
 	}
 	w.p.set(func() { w.p.errs = map[int64]string{} })
-	if _, err := w.s.Retry(context.Background(), boss, id, w.rest(id)); err != nil {
+	if _, _, err := w.s.Retry(context.Background(), boss, id, w.rest(id)); err != nil {
 		t.Fatal(err)
 	}
 	w.finish(id)
@@ -569,7 +569,7 @@ func TestTryingAgainUsesTheAnswerAlreadyPaidFor(t *testing.T) {
 	fail = false
 	w.f.call = nil
 	spent := w.run(id).Cost
-	if _, err := w.s.Retry(context.Background(), boss, id, w.rest(id)); err != nil {
+	if _, _, err := w.s.Retry(context.Background(), boss, id, w.rest(id)); err != nil {
 		t.Fatal(err)
 	}
 	if r := w.run(id); r.Estimate != spent+2*perDoc {
@@ -718,7 +718,7 @@ func TestACallCutOffByARestartIsTriedAgainAtMostThreeTimes(t *testing.T) {
 func TestAtFullPriceStopWhileTheRequestIsBuiltMakesNoCall(t *testing.T) {
 	w, id := full(t, 2)
 	w.f.asked = func(int64) {
-		if _, err := w.s.Stop(context.Background(), boss, id); err != nil {
+		if _, _, err := w.s.Stop(context.Background(), boss, id); err != nil {
 			t.Error(err)
 		}
 	}

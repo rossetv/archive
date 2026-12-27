@@ -38,7 +38,7 @@ func (f routeFiler) Size(ctx context.Context, p authz.Principal, _ reprocess.Sub
 	seen, args := authz.Visible(p, "d", authz.Live)
 	err := f.e.DB.R.QueryRowContext(ctx, "SELECT count(*), count(*) FILTER (WHERE "+seen+") FROM documents d WHERE d.trashed_at IS NULL", args...). //nolint:gosec // the scope
 																			Scan(&out.Documents, &out.Seen)
-	out.Bytes = int64(out.Documents) * 330_000
+	out.Bytes = int64(out.Documents) * f.e.perDocument
 	return out, err
 }
 
@@ -51,11 +51,14 @@ func (routeFiler) Choose(ctx context.Context, tx *sql.Tx, run reprocess.Run) (in
 	return int(n), err
 }
 
-type reprocessEnv struct{ *attrEnv }
+type reprocessEnv struct {
+	*attrEnv
+	perDocument int64 // bytes a document would send
+}
 
 func newReprocessEnv(t *testing.T) *reprocessEnv {
 	t.Helper()
-	e := &reprocessEnv{newAttrEnv(t)}
+	e := &reprocessEnv{attrEnv: newAttrEnv(t), perDocument: 330_000}
 	st := store.New(e.DB)
 	svc := &reprocess.Service{DB: e.DB, Filer: routeFiler{e: e}, RunChanges: st.RunChanges, RunCounts: st.RunCounts,
 		UndoRun: func(ctx context.Context, p authz.Principal, batch string) ([]api.SkippedDocument, error) {
@@ -296,5 +299,40 @@ func TestAddingAnInstructionPutsItAtTheTop(t *testing.T) {
 	e.putRules(t, 200, newRules(many...)...)
 	if body := add(http.StatusConflict, "One too many", e.rules(t).Version); !strings.Contains(body, `"full"`) {
 		t.Errorf("full: %s", body)
+	}
+}
+
+// logged is what the security log says of reprocessing, oldest first.
+func (e *reprocessEnv) logged(t *testing.T) []string {
+	t.Helper()
+	rows, err := e.DB.R.Query(`SELECT (detail ->> 'action') || ' ' || (detail ->> 'figure') FROM security_log
+		WHERE detail ->> 'setting' = 'reprocess' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestReprocessIsLoggedOnlyWhenARunChanges(t *testing.T) {
+	e := newReprocessEnv(t)
+	run := e.press(t, "Money: amounts in words")
+	at := fmt.Sprintf("/api/reprocess/%d", run.ID)
+	e.ok(t, 200, "POST", at+"/carry-on", `{"rest":"made up by the caller"}`)
+	e.ok(t, 200, "POST", at+"/stop", "")
+	e.ok(t, 200, "POST", at+"/stop", "")
+	if got := e.logged(t); len(got) != 2 || !strings.HasPrefix(got[0], "started ") || !strings.HasPrefix(got[1], "stopped") {
+		t.Errorf("logged %q", got)
 	}
 }

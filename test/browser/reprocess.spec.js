@@ -245,11 +245,11 @@ test('with no AI key nothing with AI can start, and Origin still can, for nothin
   await api(page, 'put', '/api/settings/ai', { openai_key: null });
   const sent = starts(page);
   await openAttribute(page, (await byName(page, 'Team')).key, 'Team');
-  await page.getByRole('button', { name: /filed ones? too$/ }).click();
+  await page.getByRole('button', { name: 'Fill in older documents' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Needs a working AI key.');
-  await expect(dialog.getByRole('button', { name: /^Start/ })).toBeHidden();
-  await dialog.getByRole('button', { name: 'Only new ones' }).click();
+  await expect(dialog.getByRole('button', { name: /^Fill in/ })).toBeHidden();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
 
   await openAttribute(page, 'origin', 'Origin');
   await expect(page.getByText('Archive does this itself, so no AI is used.')).toBeVisible();
@@ -309,7 +309,7 @@ test('the two runs of one press are two rows, with one list of changes and one u
 // The stand-in only leaves a document unanswered after minutes of retries, so the runs here are made up.
 test('a fill that found nothing says so, and an undone run read anew gives no count', async ({ page }) => {
   const nothing = made({ changed: 0, empty: 75, done: 75, documents: 75 });
-  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [nothing, made({ id: 8, undone: true })] } }));
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [{ ...nothing, together: [8] }, made({ id: 8, undone: true, together: [7] })] } }));
   await home(page);
   await mount(page);
   await expect(job(page, 'Nothing for Amount was found in the 75 documents')).toBeVisible();
@@ -347,7 +347,8 @@ test('a rule changed, turned off or deleted stops its run and says which', async
   const [a, b, c] = [await addAttribute(page, 'Invoice number'), await addAttribute(page, 'Customer number'), await addAttribute(page, 'Date printed')];
   await mount(page);
   await standin.control('/ai', { batch: 'hold' });
-  for (const x of [a, b, c]) await begin(page, [{ key: x.key, way: 'fill' }]);
+  // One press, so that the rules page shows all three once they end.
+  await begin(page, [a, b, c].map((x) => ({ key: x.key, way: 'fill' })));
   await api(page, 'patch', `/api/attributes/${a.key}`, { rule: 'The number of the invoice.' });
   await api(page, 'patch', `/api/attributes/${b.key}`, { on: false });
   await api(page, 'del', `/api/attributes/${c.key}?confirm=1`);
@@ -432,7 +433,7 @@ test('an estimate that changed is shown again, and nothing starts before it is a
 });
 
 test('a run of a deleted instruction offers no other one to check, and one that kept its heading does', async ({ page }) => {
-  const changedUnder = (id, rules) => made({ id, way: 'redo', key: '', name: rules[0], rules, state: 'stopped', why: 'rule_changed', done: 80, changed: 14 });
+  const changedUnder = (id, rules) => made({ id, together: [3 - id], way: 'redo', key: '', name: rules[0], rules, state: 'stopped', why: 'rule_changed', done: 80, changed: 14 });
   await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [
     // Most of its words are those of an instruction that is still there.
     changedUnder(1, ['Use the date the document is about, not the date it was scanned or sent.']),
@@ -544,4 +545,19 @@ test('an instruction’s estimate is waited for as long as the server may take, 
   answer();
   await expect(page.getByRole('radio', { name: /already filed/ })).toHaveAccessibleDescription(/About \$0\.40/);
   expect(asked).toHaveLength(1);
+});
+
+test('the rules page keeps every run that can be carried on, and of the ended ones only the newest press’s', async ({ page }) => {
+  const run = (id, over) => made({ id, key: `a${id}`, name: `Run ${id}`, ...over });
+  const newest = [run(9, { together: [8] }), run(8, { together: [9] })];
+  const older = run(7, { unanswered: 3, rest: '$0.01', can: ['retry'] });
+  const stopped = run(6, { state: 'stopped', why: 'person', rest: '$0.10', can: ['carry_on'] });
+  const going = run(5, { state: 'running', can: ['stop'] });
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [...newest, older, stopped, going] } }));
+  await home(page);
+  await mount(page);
+  await expect(page.locator('.job b')).toHaveText([/Run 9/, /Run 8/, /Run 6/, /Run 5/]);
+  // Closing the newest does not bring an older one up in its place.
+  for (const id of [9, 8]) await job(page, `Run ${id}`).getByRole('button', { name: /^Close/ }).click();
+  await expect(page.locator('.job b')).toHaveText([/Run 6/, /Run 5/]);
 });

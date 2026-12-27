@@ -490,7 +490,12 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
     const hidden = closed(who);
     // One that goes again, carried on from elsewhere, is news again.
     if (runs.filter((r) => r.state === 'running').map((r) => hidden.delete(r.id)).includes(true)) keep(who, hidden);
-    const shown = runs.filter((r) => r.why !== 'replaced' && (!hidden.has(r.id) || (key && takeable(r))));
+    const live = runs.filter((r) => r.why !== 'replaced');
+    const going = (r) => r.state === 'running' || (!r.undone && r.can.includes('carry_on'));
+    // With all attributes' runs together, of the ended ones only the newest press's: the rest are in Activity.
+    const newest = !key && live.find((r) => !going(r));
+    const listed = key ? live : live.filter((r) => going(r) || r.id === newest.id || newest.together.includes(r.id));
+    const shown = listed.filter((r) => !hidden.has(r.id) || (key && takeable(r)));
     const next = JSON.stringify([shown, [...undone]]);
     if (next === drawn) return;
     drawn = next;

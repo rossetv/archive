@@ -28,7 +28,8 @@
 .nav .ask-line .btn .spinner { border-color: currentColor; border-top-color: transparent; }
 
 /* The sheet behind that line. */
-.ask-sheet { display: flex; flex-direction: column; gap: var(--space-12); }
+/* Never squeezed below what it holds, or the sheet loses the room under its last buttons. */
+.ask-sheet { display: flex; flex: none; flex-direction: column; gap: var(--space-12); }
 .ask-sheet h2 { font-size: var(--font-size-title-2); line-height: var(--line-height-title); letter-spacing: var(--letter-spacing-title-2); overflow-wrap: anywhere; }
 .ask-sheet h2 > .asked-n { margin-right: var(--space-8); vertical-align: 3px; }
 .ask-sheet .ask-nav { align-items: center; font-size: var(--font-size-callout); font-weight: var(--font-weight-semibold); }

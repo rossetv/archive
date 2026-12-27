@@ -82,3 +82,14 @@ test('turning back to a shorter question leaves the arrows where they were', asy
   await expect(sheet(page).getByRole('heading')).toContainText('Who is it from?');
   expect(await top()).toBe(was);
 });
+
+test('a question too tall for the sheet, stepped to from a shorter one, keeps the room under its last buttons', async ({ page, samples }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.goto(`/#/doc/${samples.certificate}`);
+  await openSheet(page);
+  await button(page, 'Next question').click();
+  await expect(sheet(page).getByRole('heading')).toContainText('What date should it be filed under?');
+  await page.getByRole('dialog').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const last = await button(page, 'Review').boundingBox();
+  expect(500 - last.y - last.height).toBeGreaterThanOrEqual(16);
+});

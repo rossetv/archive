@@ -1,7 +1,7 @@
 // What is close in meaning to the search: when it is asked for, what was answered this visit, and what comes of it.
 import { ENTRY } from '../api.js';
 import { WIDE, S, T, M } from './state.js';
-import { apiQuery, listed } from './data.js';
+import { apiQuery, listed, writeAddress } from './data.js';
 import { filterParams } from './filters.js';
 import { learnNames, drawRail } from './rail.js';
 import { drawMain, drawUnder } from './main-view.js';
@@ -237,6 +237,7 @@ async function readAsk(want) {
   if (wanted()?.key !== want.key) return sync();
   S.ask = data?.ask || '';
   if (!S.ask) S.near = false;
+  else writeAddress();
   T.close = null;
   // Rows already up stay as they are: what comes goes under them.
   if (T.docs.length) return sync();

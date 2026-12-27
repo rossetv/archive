@@ -558,3 +558,17 @@ test('every word put right is said, also where the words became filters', async 
   await box.fill('warrenty dishwaser');
   await expect(note).toHaveText('No page says “warrenty” or “dishwaser”. Showing “warranty” and “dishwasher”.');
 });
+
+test('a reload sends nothing more to be heard by meaning, though the address holds only the words', async ({ page, standin }) => {
+  const box = await open(page);
+  await box.fill('when is the boiler service due');
+  await expect(close(page).first()).toBeVisible();
+  await box.press('Enter');
+  const heard = await sent(standin);
+  expect(heard).toHaveLength(1);
+  const answered = page.waitForResponse('**/api/search/close*');
+  await page.reload();
+  await answered;
+  await expect(close(page).first()).toBeVisible();
+  expect(await sent(standin)).toEqual(heard);
+});

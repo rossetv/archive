@@ -57,8 +57,9 @@ function readAddress(text) {
   S.sort = best || SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : getSort();
   S.view = p.get('view') === 'grid' ? 'grid' : 'list';
   S.near = Boolean(S.q) && p.get('close') === '1';
-  // Words that came with the address have never been read for what to ask by meaning; '' would say there is nothing.
-  if (S.q) S.ask = null;
+  // Words that came with a link have never been read for what to ask by meaning; '' would say there is nothing.
+  const asked = history.state?.asked;
+  if (S.q) S.ask = asked?.q === S.q && asked.person === M.ctx.me()?.user.id ? asked.ask : null;
   if (same) Object.assign(S, { left, ask, note, unheard });
 }
 
@@ -87,7 +88,10 @@ export function writeAddress() {
   if (T.unwritten) return;
   const q = addressQuery();
   const hash = q ? '#/library?' + q : '#/library';
-  if (location.hash !== hash) replace(hash);
+  // The text to ask by meaning stays with the history entry: worked out again from the words left in the box it could
+  // differ, and be sent a second time.
+  const asked = S.q && S.ask !== null ? { person: M.ctx.me()?.user.id, q: S.q, ask: S.ask } : null;
+  if (location.hash !== hash || JSON.stringify(history.state?.asked ?? null) !== JSON.stringify(asked)) replace(hash, { asked });
 }
 
 export function keepPlace() {

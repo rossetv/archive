@@ -55,6 +55,10 @@ go test -tags perf -run Perf -v ./test                 # lists, counts and searc
 
 A list or a count has to come within 250 ms.
 
+## In CI
+
+GitHub runs the browser tests in several jobs for each browser and screen size. `test/browser/legs.js` shares the spec files out among them by how long each took, as `times.json` records it; a new file runs too. When one browser job takes clearly longer than the rest, run `node test/browser/times.js <run id>` with the id of a green run, and commit the new `times.json`.
+
 ## Write a test
 
 - One spec file per area.

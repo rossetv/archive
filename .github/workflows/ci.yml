@@ -25,9 +25,18 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: test
+  # The Go tests, in parts that run side by side.
+  go:
+    name: go tests (${{ matrix.part }})
     runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # cache: a file that gives the part a module and build cache of its own, beside go.sum.
+        include:
+          - { part: pipeline, cache: internal/taxonomy/kinds.go }
+          - { part: rest, cache: go.mod }
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -38,17 +47,50 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
+          cache-dependency-path: |
+            go.sum
+            ${{ matrix.cache }}
 
-      # Without cgo, as the image is built: only then does the sandbox take hold.
-      - run: CGO_ENABLED=0 go test -tags nodynamic,wasm2go -p 4 ./...
+      - name: Go tests
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+          # The slowest packages. The other part takes whatever is not named here.
+          PIPELINE: ./internal/pipeline ./internal/app ./internal/mail ./internal/store ./internal/taxonomy
+        run: |
+          if [ "$PART" = pipeline ]; then
+            packages="$PIPELINE"
+          else
+            # shellcheck disable=SC2086  # one word per package
+            named="$(go list -tags nodynamic,wasm2go $PIPELINE)"
+            packages="$(go list -tags nodynamic,wasm2go ./... | grep -vxF "$named")"
+          fi
 
-      # The tags above leave out the browser tests' stand-in, so its own tests run apart.
-      - run: go test -tags dev,nodynamic,wasm2go -p 2 ./internal/devtools/standin
+          # Without cgo, as the image is built: only then does the sandbox take hold.
+          # shellcheck disable=SC2086
+          CGO_ENABLED=0 go test -tags nodynamic,wasm2go -p 4 $packages
+
+          # The tags above leave out the browser tests' stand-in, so its own tests run apart.
+          if [ "$PART" = rest ]; then
+            go test -tags dev,nodynamic,wasm2go -p 2 ./internal/devtools/standin
+          fi
+
+  # The required check: it passes only when every part above passed.
+  test:
+    name: test
+    needs: go
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - env:
+          RESULT: ${{ needs.go.result }}
+        run: test "$RESULT" = success
 
   browser:
     name: browser (${{ matrix.project }} ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     # Browsers and their system packages come with the image, so no leg waits on an Ubuntu mirror.
     # Its version must be the one test/browser/package-lock.json has for @playwright/test.
     container:
@@ -59,21 +101,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # One line each: the test step reads them to see that together they run everything.
+        # One line each: legs.js reads them to see that together they run everything.
         include:
-          - { project: chromium-laptop, shard: 1/6 }
-          - { project: chromium-laptop, shard: 2/6 }
-          - { project: chromium-laptop, shard: 3/6 }
-          - { project: chromium-laptop, shard: 4/6 }
-          - { project: chromium-laptop, shard: 5/6 }
-          - { project: chromium-laptop, shard: 6/6 }
-          - { project: chromium-phone, shard: 1/7 }
-          - { project: chromium-phone, shard: 2/7 }
-          - { project: chromium-phone, shard: 3/7 }
-          - { project: chromium-phone, shard: 4/7 }
-          - { project: chromium-phone, shard: 5/7 }
-          - { project: chromium-phone, shard: 6/7 }
-          - { project: chromium-phone, shard: 7/7 }
+          - { project: chromium-laptop, shard: 1/4 }
+          - { project: chromium-laptop, shard: 2/4 }
+          - { project: chromium-laptop, shard: 3/4 }
+          - { project: chromium-laptop, shard: 4/4 }
+          - { project: chromium-phone, shard: 1/5 }
+          - { project: chromium-phone, shard: 2/5 }
+          - { project: chromium-phone, shard: 3/5 }
+          - { project: chromium-phone, shard: 4/5 }
+          - { project: chromium-phone, shard: 5/5 }
           - { project: webkit-laptop, shard: 1/7 }
           - { project: webkit-laptop, shard: 2/7 }
           - { project: webkit-laptop, shard: 3/7 }
@@ -81,13 +119,12 @@ jobs:
           - { project: webkit-laptop, shard: 5/7 }
           - { project: webkit-laptop, shard: 6/7 }
           - { project: webkit-laptop, shard: 7/7 }
-          - { project: webkit-phone, shard: 1/7 }
-          - { project: webkit-phone, shard: 2/7 }
-          - { project: webkit-phone, shard: 3/7 }
-          - { project: webkit-phone, shard: 4/7 }
-          - { project: webkit-phone, shard: 5/7 }
-          - { project: webkit-phone, shard: 6/7 }
-          - { project: webkit-phone, shard: 7/7 }
+          - { project: webkit-phone, shard: 1/6 }
+          - { project: webkit-phone, shard: 2/6 }
+          - { project: webkit-phone, shard: 3/6 }
+          - { project: webkit-phone, shard: 4/6 }
+          - { project: webkit-phone, shard: 5/6 }
+          - { project: webkit-phone, shard: 6/6 }
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -98,6 +135,11 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
+          # A key of its own: under go.sum alone the first job to save fills the cache for all, often
+          # without the stand-in's build.
+          cache-dependency-path: |
+            go.sum
+            test/browser/package-lock.json
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
@@ -117,19 +159,9 @@ jobs:
           SHARD: ${{ matrix.shard }}
           LEGS: ${{ strategy.job-total }}
         run: |
-          # Fails when a project of the config, or a shard of one, has no leg.
-          node -e '
-            const workflow = require("fs").readFileSync("../../.github/workflows/ci.yml", "utf8");
-            const legs = [...workflow.matchAll(/^ *- \{ project: ([\w-]+), shard: (\d+)\/(\d+) \}$/gm)];
-            if (legs.length !== Number(process.env.LEGS)) throw new Error("not every leg was read");
-            for (const { name } of require("./playwright.config.js").projects) {
-              const own = legs.filter((leg) => leg[1] === name);
-              const shards = own.map(([, , at, of]) => `${at}/${of}`).sort();
-              const all = own.map((_, i) => `${i + 1}/${own.length}`);
-              if (!own.length || String(shards) !== String(all)) throw new Error(`the legs of ${name} do not run all of it`);
-            }
-          '
-          npx playwright test --project="$PROJECT" --shard="$SHARD"
+          # Fails when the legs together would not run every spec file in every project.
+          node legs.js
+          npx playwright test --project="$PROJECT"
 
       - name: Upload the report
         if: failure()
@@ -336,10 +368,11 @@ jobs:
   # attach the human tags. Cheap (no build): a registry-side manifest op.
   merge:
     name: merge
-    needs: [build, test, browser, lint, secrets, vuln]
+    needs: [build, go, test, browser, lint, secrets, vuln]
     if: >-
       ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
           && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+          && !contains(needs.*.result, 'skipped')
           && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
 

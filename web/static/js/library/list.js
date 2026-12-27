@@ -134,11 +134,12 @@ export function entry(d, tile = false, inMonth = false, near = false) {
   const carded = !tile && Boolean(T.carded?.has(d.id));
   // Each name on its own, so that a right-to-left one does not reorder what stands beside it.
   const named = (name, cls) => h('span', { class: cls }, h('bdi', null, name));
-  const from = busy ? named(viaText(d.via)) : d.sender && named(d.sender.name, 'from');
+  // A sender too long to keep whole gives way on a row, and so does a long name of a person.
+  const from = busy ? named(viaText(d.via)) : d.sender && named(d.sender.name, d.sender.name.length > 22 ? 'from long' : 'from');
   // The Household alone says nothing; beside somebody else it is one of the names.
   const people = d.people.length === 1 && d.people[0].name === 'Household' ? [] : d.people;
   const who = busy ? [] : [
-    people.length > 0 && h('span', { class: ['who', people.length > 1 && 'several'] }, people.flatMap((p, i) => [i ? ', ' : null, h('bdi', null, p.name)])),
+    people.length > 0 && h('span', { class: ['who', people.length > 1 && 'several', people[0]?.name.length > 8 && 'long'] }, people.flatMap((p, i) => [i ? ', ' : null, h('bdi', null, p.name)])),
     M.ctx.me().collections.length > 1 && d.collection.name !== 'Household' && named(d.collection.name, 'coll'),
   ].filter(Boolean);
   const ready = !busy && d.status !== 'needs';

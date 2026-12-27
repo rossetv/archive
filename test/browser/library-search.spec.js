@@ -234,3 +234,27 @@ test('a card leaves its amount to the line under it only where that line says it
   await expect(rows(page).nth(1).locator('.match')).toBeVisible();
   await expect(rows(page).nth(1).locator('.own-line')).toHaveCount(0);
 });
+
+test('on a row a long sender gives way, and a short name and a person stay whole', async ({ page, isMobile }) => {
+  await page.route('**/api/documents?*', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    ['Northwind Trading Ltd', 'Northwind Mutual Friendly Society of Traders'].forEach((name, i) => Object.assign(body.documents[i], {
+      status: 'needs', sender: { id: i + 1, name }, people: [{ id: 1, name: 'Robin' }],
+      collection: { id: 9, name: 'A collection with a remarkably long name indeed' },
+    }));
+    await route.fulfill({ response: res, json: body });
+  });
+  if (!isMobile) await page.setViewportSize({ width: 700, height: 900 });
+  await page.goto('/#/library?q=insurance');
+  const whole = (span) => span.evaluate((el) => el.scrollWidth <= el.clientWidth);
+  const meta = (i) => rows(page).nth(i).locator('.meta');
+  await expect(meta(1)).toBeVisible();
+  for (const i of [0, 1]) expect(await whole(meta(i).locator('> .who:not(.sep)')), `person ${i}`).toBe(true);
+  const short = meta(0).locator('> span', { hasText: 'Northwind' });
+  const long = meta(1).locator('> span', { hasText: 'Northwind' });
+  // A phone's line has no room for 21 letters beside the day and the person.
+  if (!isMobile) expect(await whole(short)).toBe(true);
+  expect(await whole(long)).toBe(false);
+  expect((await long.boundingBox()).width).toBeGreaterThan(70);
+});

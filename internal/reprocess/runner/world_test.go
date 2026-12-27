@@ -383,7 +383,7 @@ func (f *filer) Use(ctx context.Context, _ reprocess.Run, doc int64, held []byte
 }
 
 func (f *filer) Look(ctx context.Context, _ reprocess.Run, doc int64, in reprocess.Hold) error {
-	err := f.write(ctx, doc, in, reprocess.Changed, f.looked)
+	err := f.write(ctx, doc, in, f.outcome[doc], f.looked)
 	if f.lookedAt != nil {
 		f.lookedAt <- doc
 	}

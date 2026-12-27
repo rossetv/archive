@@ -511,6 +511,27 @@ func TestABatchRefusedBehindOthersWaitsForThemAndIsNotHalved(t *testing.T) {
 	}
 }
 
+func TestADocumentBeingReadDuringAnOriginRunIsNotCountedAsFailed(t *testing.T) {
+	w := newWorld(t, 2)
+	w.exec(`UPDATE attributes SET enabled = 1 WHERE builtin = 'origin'`)
+	w.f.outcome[1] = reprocess.Again
+	id := w.start(reprocess.Subject{Key: "origin", Way: "fill"})[0].ID
+	for range 10 {
+		w.step(context.Background())
+	}
+	if w.docs(id, "waiting") != 1 || w.count(`SELECT tries FROM reprocess_documents WHERE document_id = 1`) != 0 {
+		t.Fatalf("looked %d times: %s", w.f.looked[1], w.state())
+	}
+	if n := w.f.looked[1]; n > 10 {
+		t.Errorf("looked %d times", n)
+	}
+	w.f.outcome[1] = reprocess.Changed
+	w.finish(id)
+	if w.docs(id, "done") != 2 {
+		t.Errorf("%s", w.state())
+	}
+}
+
 func TestABatchTheProviderForgotIsNeverSentAgain(t *testing.T) {
 	w := newWorld(t, 2)
 	w.p.hold = true

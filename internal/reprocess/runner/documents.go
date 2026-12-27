@@ -25,11 +25,16 @@ func (h hold) Go(tx *sql.Tx) (bool, error) { return h.r.may(h.ctx, tx, h.run) }
 
 func (h hold) End(tx *sql.Tx, o reprocess.Outcome) error {
 	var q string
-	switch o {
-	case reprocess.Again:
+	switch {
+	// Nothing was asked: the document is only being read, so it is looked at later.
+	case o == reprocess.Again && h.run.Way == "origin":
+		_, err := tx.ExecContext(h.ctx, `UPDATE reprocess_documents SET after = ? WHERE run_id = ? AND document_id = ?`,
+			h.r.now().Add(h.r.Retry).Unix(), h.run.ID, h.doc)
+		return err
+	case o == reprocess.Again:
 		q = `UPDATE reprocess_documents SET ` + countTry + `,
 			batch_id = NULL, answer = NULL WHERE run_id = ? AND document_id = ?`
-	case reprocess.Unusable:
+	case o == reprocess.Unusable:
 		q = `UPDATE reprocess_documents SET state = IIF(tries >= 1, 'unanswered', 'waiting'), tries = tries + 1,
 			batch_id = NULL, answer = NULL WHERE run_id = ? AND document_id = ?`
 	default:

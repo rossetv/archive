@@ -236,7 +236,7 @@ func (d *Docs) severalUseClaude(ctx context.Context, p authz.Principal, where st
 	var from []string
 	var all []any
 	if where != "" {
-		from = append(from, `SELECT COALESCE(h.user_id, 0) FROM history h INDEXED BY history_claude CROSS JOIN documents d ON d.id = h.document_id WHERE `+where)
+		from = append(from, `SELECT DISTINCT COALESCE(h.user_id, 0) FROM history h INDEXED BY history_claude CROSS JOIN documents d ON d.id = h.document_id WHERE `+where)
 		all = append(all, args...)
 	}
 	if p.Admin() {

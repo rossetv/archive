@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -426,5 +427,35 @@ func TestAnInstructionNameThatWasCutSaysSo(t *testing.T) {
 		if got := instructionName(rule); got != want {
 			t.Errorf("instructionName(%q) = %s, want %s", rule, got, want)
 		}
+	}
+}
+
+func TestActivityNamesNobodyToANonAdminWhereOneUsesClaude(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	reader := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit | authz.Trash, Collections: []int64{e.AlexCol}}
+	// by trashes a document of its own as Claude does for user, and tells whom the reader is then told of.
+	by := func(user int64, hash string) string {
+		doc := e.addDoc(t, user, e.AlexCol, "Bill "+hash, "application/pdf", strings.Repeat(hash, 64))
+		if err := e.D.Store.MoveToTrash(ctx, claudeFor(user, e.AlexCol), doc); err != nil {
+			t.Fatal(err)
+		}
+		got, err := e.changed(ctx, reader)
+		if err != nil || got == nil {
+			t.Fatalf("changes: %+v %v", got, err)
+		}
+		var who []string
+		for _, r := range got.Rows {
+			who = append(who, r.Who)
+		}
+		slices.Sort(who)
+		return strings.Join(who, ",")
+	}
+	by(e.Alex, "a")
+	if got := by(e.Alex, "b"); got != "," {
+		t.Errorf("two changes of one person: %q", got)
+	}
+	if got := by(e.Robin, "c"); got != "Alex,Alex,Robin" {
+		t.Errorf("two people: %q", got)
 	}
 }

@@ -43,9 +43,9 @@ div.adv-line > .spinner { margin-top: calc((1lh - var(--size-spinner-small)) / 2
 .clash-fix ins { border-radius: var(--radius-thumb); background-color: var(--colour-accent-wash-strong); text-decoration: none; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .clash-fix [tabindex='-1']:focus:not(:focus-visible) { outline: none; }
 /* Scrolled into view, a line clears the bar above and the save bar below. */
-.clash-slot, .clash-slot > .adv-line { scroll-margin: calc(var(--safe-top) + var(--space-64)) 0 var(--space-44); }
+.clash-slot, .clash-slot > .adv-line { scroll-margin: calc(var(--safe-top) + var(--space-64)) 0 calc(var(--safe-bottom) + var(--size-bar) + var(--space-24)); }
 /* Scrolled into view, the buttons clear the save bar too. */
-.clash-says ~ .adv-acts { scroll-margin-bottom: var(--space-44); }
+.clash-says ~ .adv-acts { scroll-margin-bottom: calc(var(--safe-bottom) + var(--size-bar) + var(--space-24)); }
 .clash-fix del { color: var(--colour-text-tertiary); }
 .adv .clash-said { margin-top: var(--space-10); }
 /* A rule in two clashes: the next line stands clear of the open proposal above it. */

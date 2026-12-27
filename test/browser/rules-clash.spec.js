@@ -163,11 +163,17 @@ test.describe('a clash with a suggestion', () => {
       await api.put('/api/rules', { version, rules });
     });
     await page.reload();
+    // Another change not saved, so that the save bar stays.
+    await edit(page, 10).click();
+    await field(page, 10).fill('Keep the made-up typed words.');
+    await field(page, 10).press('Enter');
     await clash(page, 3, 25).click();
     await press(page, 'Change both instructions');
     await row(page, 25).getByRole('button', { name: 'Undo' }).click();
     await expect(clash(page, 25, 3)).toBeFocused();
     await expect(clash(page, 25, 3)).toBeInViewport({ ratio: 1 });
+    const edge = async (part, side) => (await part.evaluate((el) => el.getBoundingClientRect().toJSON()))[side];
+    await expect.poll(async () => await edge(bar(page), 'top') - await edge(clash(page, 25, 3), 'bottom')).toBeGreaterThan(0);
   });
 
   test('undo keeps the words typed over the other suggestion', async ({ page }) => {

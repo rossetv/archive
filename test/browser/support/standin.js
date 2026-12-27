@@ -57,7 +57,10 @@ async function make(dir, flags) {
   const other = fs.readdirSync(path.dirname(dir)).find((name) => /^seed-[0-9a-f]+$/.test(name));
   if (other) fs.cpSync(path.join(path.dirname(dir), other, compiled), path.join(data, compiled), { recursive: true });
   const standin = await serve(data, flags);
-  await drawPages(standin);
+  await drawPages(standin).catch(async (error) => {
+    await standin.quit();
+    throw new Error(`the stand-in could not draw its first pages: ${error.message}\n${tail(data)}`);
+  });
   const code = await standin.quit();
   if (code !== 0) throw new Error(`the stand-in did not stop cleanly after it was built (${code}):\n${tail(data)}`);
   fs.renameSync(data, dir);
@@ -73,8 +76,13 @@ async function drawPages({ url, info }) {
     ignoreHTTPSErrors: true,
     extraHTTPHeaders: info.mode === 'access' ? { 'Cf-Access-Jwt-Assertion': info.alex.access_jwt } : { Cookie: `__Host-archive=${info.alex.session}` },
   });
-  const { documents } = await (await api.get('/api/documents?status=needs&limit=4')).json();
-  for (const { id } of documents) await Promise.all([480, 800, 1200].map((width) => api.get(`/api/documents/${id}/pages/1?w=${width}`)));
+  const get = async (path) => {
+    const answer = await api.get(path);
+    if (!answer.ok()) throw new Error(`${path}: ${answer.status()}`);
+    return answer;
+  };
+  const { documents } = await (await get('/api/documents?status=needs&limit=4')).json();
+  for (const { id } of documents) await Promise.all([480, 800, 1200].map((width) => get(`/api/documents/${id}/pages/1?w=${width}`)));
   await api.dispose();
 }
 

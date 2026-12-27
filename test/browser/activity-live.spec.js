@@ -18,6 +18,8 @@ async function meWarns(page, warnings) {
   return me;
 }
 
+const lately = (documents) => ({ entries: documents.map((d) => ({ at: d.added_at, document: d })), more: false, changes: false });
+
 // Answers /api/activity from `now`, which a test may change between two refreshes.
 async function activity(page, more) {
   const server = { now: { processing: [], needs_look: [], recent: [], held: [], warnings: [], rules_need: [], ...more }, asked: 0, status: 200 };
@@ -26,7 +28,7 @@ async function activity(page, more) {
   await page.route('**/api/activity', (route) => {
     server.asked++;
     const { processing, needs_look: needs } = server.now;
-    return route.fulfill({ status: server.status, json: server.status === 200 ? { processing_total: processing.length, needs_look_total: needs.length, ...server.now } : { error: 'Something broke' } });
+    return route.fulfill({ status: server.status, json: server.status === 200 ? { processing_total: processing.length, needs_look_total: needs.length, ...server.now, lately: lately(server.now.recent) } : { error: 'Something broke' } });
   });
   return server;
 }
@@ -80,10 +82,11 @@ test('an idle page looks again after half a minute, and not while hidden', async
   await expect.poll(() => server.asked).toBe(before + 1);
 });
 
-test('what is arriving comes first, and one button offers to add', async ({ page }) => {
+test('what is arriving is the first entry, under what needs a person, and one button offers to add', async ({ page }) => {
   await activity(page, { needs_look: [undated(1)], processing: [reading(2)] });
   await page.goto('/#/activity');
-  await expect(page.locator('#page h2').first()).toContainText('Arriving');
+  await expect(page.locator('#page h2')).toHaveText(['Needs a look', 'Lately']);
+  await expect(page.locator('#page .entry').first()).toContainText('Arriving · Uploaded by Robin');
   await expect(page.getByRole('button', { name: /^(Upload|Add)$/ })).toHaveCount(1);
 });
 
@@ -201,7 +204,7 @@ test('an older answer arriving last does not replace a newer one', async ({ page
   await expect(review(page, 1)).toBeVisible();
   const held = [];
   await page.route('**/api/activity', (route) => { held.push(route); });
-  const answer = (route, needs) => route.fulfill({ json: { ...server.now, needs_look: needs, needs_look_total: needs.length, processing_total: 0 } });
+  const answer = (route, needs) => route.fulfill({ json: { ...server.now, needs_look: needs, needs_look_total: needs.length, processing_total: 0, lately: lately([]) } });
   const look = () => page.evaluate(() => dispatchEvent(new Event('archive:uploaded')));
   await look();
   await expect.poll(() => held.length).toBe(1);
@@ -275,7 +278,7 @@ test('a section shows only when it has something, and the keyboard stays on the 
   });
   await page.goto('/#/activity');
   const quiet = page.getByText('Nothing needs you. New documents file themselves.');
-  const headings = page.getByRole('heading', { name: /^(Needs a look|Arriving|Held mail)/ });
+  const headings = page.getByRole('heading', { name: /^(Needs a look|Held mail)/ });
   await expect(quiet).toBeVisible();
   await expect(headings).toHaveCount(0);
   server.now.held = [mail];
@@ -293,18 +296,19 @@ test('a section shows only when it has something, and the keyboard stays on the 
   await expect(quiet).toHaveCount(0);
 });
 
-test('a recently added row says when it came and how', async ({ page }) => {
+test('a document’s row says when it came and how', async ({ page }) => {
   await activity(page, { recent: [doc(5, { status: 'ready', date: '2022-02-02', added_at: '2025-03-04T12:00:00Z', via: { how: 'upload', by: 'Robin' } })] });
   await page.goto('/#/activity');
   const row = page.locator('a.entry', { hasText: 'Letter 5' });
   await expect(row).toContainText('Uploaded by Robin');
-  await expect(row).toContainText('4 Mar 2025');
+  await expect(page.getByRole('heading', { name: '4 March 2025' })).toBeVisible();
+  await expect(row.locator('.date')).toHaveText(/^\d\d:\d\d$/);
   await expect(row).not.toContainText('2022');
 });
 
 test('filing a held message says which one', async ({ page }) => {
   await activity(page, { held: [{ id: 9001, from: 'sam@example.net', subject: 'March statement', files: 1, received_at: '2026-03-04T12:00:00Z', reason: 'unknown', can_allow: true }] });
   await page.goto('/#/activity');
-  await page.getByRole('button', { name: 'File once', exact: true }).click();
+  await page.getByRole('button', { name: /^File( once|…)$/ }).click();
   await expect(page.getByRole('dialog')).toContainText('March statement');
 });

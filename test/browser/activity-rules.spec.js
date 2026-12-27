@@ -155,7 +155,7 @@ for (const user of ['sam', 'robin']) {
 
     test('is shown no rule and is not counted as owing one', async ({ page }) => {
       await page.goto('/#/activity');
-      await expect(page.getByRole('heading', { name: 'Recently added' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Lately' })).toBeVisible();
       await expect(lines(page)).toHaveCount(0);
       await expect(page.getByText(/clash|can’t work/)).toHaveCount(0);
       const me = await (await page.request.get('/api/me')).json();

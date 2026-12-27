@@ -11,7 +11,7 @@ const typing = (el) => el.contains(document.activeElement) && document.activeEle
 // In use: the person is on it, or has typed something that has not been sent.
 const inUse = (el) => el.contains(document.activeElement) || [...el.querySelectorAll('input')].some((i) => i.value !== i.defaultValue);
 
-const REACHABLE = 'a[href], button:not(:disabled)';
+export const REACHABLE = 'a[href], button:not(:disabled)';
 
 // Gives the keyboard to what now stands where the thing it was on stood, or failing that before it.
 export function focusNear(shown, at) {
@@ -65,7 +65,7 @@ export function patch(shown, fresh) {
   });
   refocus?.focus({ preventScroll: true });
   // The row beside one that has gone is another document, which Enter would open unawares.
-  const heading = !refocus && rowGone && shown.parentElement.querySelector(':scope > h2');
+  const heading = !refocus && rowGone && shown.parentElement.querySelector(':scope > h2, :scope > div > h2');
   if (heading) {
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
@@ -76,7 +76,8 @@ export function patch(shown, fresh) {
 // Runs a change to the screen with what is being read left where it is. The browser's own scroll anchoring
 // does not do that just after an upload.
 export function hold(shown, change) {
-  const seen = scrollY > 0 ? [...shown.querySelectorAll('h2, .li, .entry')]
+  // Rows first: what is added under a heading in view must not push them down.
+  const seen = scrollY > 0 ? ['.li, a.entry, .chg-line, .chg-row', 'h2, .lately-day'].flatMap((what) => [...shown.querySelectorAll(what)])
     .map((el) => [el, el.getBoundingClientRect().top]).filter(([, top]) => top >= 0 && top < innerHeight) : [];
   change();
   const still = seen.find(([el]) => el.isConnected);

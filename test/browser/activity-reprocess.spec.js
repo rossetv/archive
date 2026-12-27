@@ -25,6 +25,13 @@ async function asAdmin(playwright, standin, fn) {
   }
 }
 
+// Changes made close together are one line: each is opened, so that every change is in the page.
+async function openGroups(page) {
+  await expect(page.locator('.lately-head')).toBeVisible();
+  const shut = page.locator('button.chg-line[aria-expanded="false"]');
+  while (await shut.count()) await shut.first().click();
+}
+
 // One press that fills two new attributes on the documents already filed; answers once both runs are over.
 async function press(call) {
   const keys = [];
@@ -39,18 +46,19 @@ async function press(call) {
 }
 
 const filled = async (call, keys) => (await call('GET', '/api/attributes')).attributes.filter((a) => keys.includes(a.key)).map((a) => a.documents);
-const list = (page) => page.locator('section', { has: page.getByRole('heading', { name: 'Changed in Settings' }) });
-const row = (page) => list(page).locator('.li', { hasText: `Filled in ${NAMES[0]} and ${NAMES[1]}` });
+const change = (page, text) => page.locator('[data-change]', { hasText: text });
+const row = (page) => change(page, `Filled in ${NAMES[0]} and ${NAMES[1]}`);
 const toast = (page, text) => page.locator('.toasts .msg').filter({ hasText: text });
 
 // The keyboard is on what names a change, not on a button that would take one back.
-const expectOnATitle = (page) => expect.poll(() => page.evaluate(() => document.activeElement.matches('.li.changed .t'))).toBe(true);
+const expectOnATitle = (page) => expect.poll(() => page.evaluate(() => document.activeElement.matches('[data-change] .what'))).toBe(true);
 
 test('the runs of one press are one row, which lists every change and has one Undo', async ({ page, standin, playwright }) => {
   await asAdmin(playwright, standin, async (call) => {
     const { keys, documents } = await press(call);
     await page.goto('/#/activity');
-    await expect(list(page).locator('.li', { hasText: 'Filled in' })).toHaveCount(1);
+    await openGroups(page);
+    await expect(change(page, 'Filled in')).toHaveCount(1);
     await expect(row(page)).toContainText(`${documents.length} documents`);
     await expect(row(page).getByRole('button', { name: 'Undo' })).toHaveCount(1);
     await noSidewaysScroll(page);
@@ -81,6 +89,7 @@ test('the row’s Undo leaves a value changed since, and says so', async ({ page
     const both = documents.find((d) => d.changes.length === 2);
     await call('PATCH', `/api/documents/${both.id}`, { attributes: { [keys[0]]: { id: 'BY-HAND-1' } } });
     await page.goto('/#/activity');
+    await openGroups(page);
     await row(page).getByRole('button', { name: 'Undo' }).click();
     // The document put back in part is counted and named, and both are true of it.
     await expect(toast(page, `Put back ${documents.length} documents. 1 has a later change, which stays`)).toBeVisible();
@@ -103,11 +112,12 @@ test('somebody with limited sight is told only of what they see, and nothing unt
     await call('PATCH', `/api/users/${sam.id}`, { name: sam.name, group_ids: [group.id], version: sam.version });
 
     await page.context().addCookies([{ name: '__Host-archive', value: standin.info.sam.session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
-    const mine = (await (await page.request.get('/api/activity')).json()).people.rows.find((r) => r.run);
+    const mine = (await (await page.request.get('/api/activity')).json()).lately.entries.find((e) => e.change?.run).change;
     expect(mine.documents).toBeGreaterThan(0);
     expect(mine.documents).toBeLessThan(documents.length);
     await page.goto('/#/activity');
-    await expect(row(page)).toContainText(mine.documents === 1 ? '1 document ·' : `${mine.documents} documents ·`);
+    await openGroups(page);
+    await expect(row(page)).toContainText(mine.documents === 1 ? '1 document' : `${mine.documents} documents`);
     await row(page).getByRole('button', { name: 'See what changed' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.locator('.changes li')).toHaveCount(mine.documents);
@@ -144,7 +154,8 @@ test('a closed row leaves the rules page only: the attribute and Activity still 
 
     // It changed nothing, and is still in Activity, where it can be taken up.
     await page.goto('/#/activity');
-    const line = list(page).locator('.li', { hasText: `Stopped filling in ${NAMES[0]}` });
+    await openGroups(page);
+    const line = change(page, `Stopped filling in ${NAMES[0]}`);
     await expect(line.getByRole('button', { name: 'See what changed' })).toHaveCount(0);
     await noSidewaysScroll(page);
     await standin.control('/ai', { batch: 'go' });
@@ -166,12 +177,14 @@ test('each document that changed is a link to it, and Back returns', async ({ pa
   await asAdmin(playwright, standin, async (call) => {
     const { documents } = await press(call);
     await page.goto('/#/activity');
+    await openGroups(page);
     await row(page).getByRole('button', { name: 'See what changed' }).click();
     const link = page.getByRole('dialog').getByRole('link', { name: documents[0].title, exact: true }).first();
     await link.click();
     await expect(page).toHaveURL(new RegExp(`#/doc/${documents[0].id}$`));
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.goBack();
+    await openGroups(page);
     await expect(row(page)).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
@@ -189,12 +202,13 @@ for (const [what, answer] of [['takes the press', null], ['refuses it', { status
       // The stand-in ends no run unanswered in good time, so the stopped one is listed as one to try again.
       await page.route('**/api/activity', async (route) => {
         const res = await route.fetch();
-        await route.fulfill({ response: res, body: (await res.text()).replace('"do":"carry_on"', '"do":"retry"') });
+        await route.fulfill({ response: res, body: (await res.text()).replaceAll('"do":"carry_on"', '"do":"retry"') });
       });
       await page.goto('/#/activity');
+      await openGroups(page);
       // The change next to the run’s, whose Undo would delete the attribute.
-      await expect(list(page).locator('.li', { hasText: 'Added the attribute' }).getByRole('button', { name: 'Undo' })).toBeVisible();
-      const again = list(page).getByRole('button', { name: /^Try those again/ });
+      await expect(change(page, 'Added the attribute').getByRole('button', { name: 'Undo' })).toBeVisible();
+      const again = page.getByRole('button', { name: /^Try those again/ });
       // A refused press leaves the row and its button, or finds them gone.
       if (answer) expectError(409, `/api/reprocess/${run.id}/retry`);
       await page.route('**/api/reprocess/*/retry', (route) => (answer ? route.fulfill(answer) : route.continue({ url: route.request().url().replace(/retry$/, 'carry-on') })));
@@ -219,6 +233,7 @@ test('an undo from Activity by somebody with limited sight says that more may be
     await press(call);
     await page.route('**/api/reprocess/*/undo', (r) => r.fulfill({ json: { count: 46, unseen: true, skipped: [] } }));
     await page.goto('/#/activity');
+    await openGroups(page);
     await row(page).getByRole('button', { name: 'Undo' }).click();
     await expect(toast(page, 'Put back 46 documents, and any in collections you can’t see')).toBeVisible();
   });

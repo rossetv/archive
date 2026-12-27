@@ -1,7 +1,6 @@
 .stale { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin-bottom: var(--space-16); }
 .count-note { font-weight: var(--font-weight-regular); }
 .field.auto { width: auto; }
-.li .t.mono { font-size: var(--font-size-body); }
 .li .s .i { display: inline; vertical-align: -3px; color: var(--colour-accent); }
 a.t { display: block; color: inherit; }
 .arriving-state { flex-direction: column; align-items: flex-end; gap: 6px; }
@@ -18,8 +17,8 @@ a.t { display: block; color: inherit; }
 @media (width < 700px) {
   .pile { padding: var(--space-20); }
   .pile-stack { margin: var(--space-4) 0 0 var(--space-8); }
-  .pile-acts { flex-direction: column-reverse; align-items: stretch; width: 100%; }
-  .pile-acts .btn { height: var(--size-control-sheet); }
+  .pile-acts { flex-direction: row; width: 100%; }
+  .pile-acts .btn { flex: 1; height: var(--size-control-sheet); }
   .pile-acts .btn.primary { font-size: var(--font-size-headline); }
 }
 /* Said in place of the sections when nothing waits for anyone. */
@@ -27,10 +26,6 @@ a.t { display: block; color: inherit; }
 .quiet .i { flex: none; color: var(--colour-ok); }
 /* Where a run that goes on is followed, in the message that says it does. */
 .toast .msg a { text-decoration: underline; text-underline-offset: 0.2em; }
-/* A change names what it changed, however long the name. */
-.li.changed .t { white-space: normal; overflow-wrap: anywhere; }
-.li.changed .acts { align-items: center; }
-.changed-pages { display: flex; gap: var(--space-8); margin-top: var(--space-12); }
 /* Rules that need a person, under the documents that do. */
 .pile + .rules-need { margin-top: var(--space-12); }
 .li.rule-need .t { white-space: normal; }
@@ -38,3 +33,58 @@ a.t { display: block; color: inherit; }
 .rule-need.warn .avatar { color: var(--colour-accent); }
 .list-card > .li.rule-need { flex-wrap: nowrap; }
 .li.rule-need .acts { flex: none; width: auto; margin: 0 0 0 auto; padding: 0; }
+/* Documents and changes in one list by day. */
+.lately-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-10); }
+.lately-head .section-h { margin-bottom: 0; }
+.lately-chips { display: flex; gap: var(--space-6); }
+.lately-day { margin: var(--space-20) 0 var(--space-2); font-size: var(--font-size-footnote); font-weight: var(--font-weight-medium); color: var(--colour-text-secondary); }
+.lately-day:first-child { margin-top: var(--space-12); }
+.lately-more { margin-top: var(--space-16); }
+.lately-rest { padding-left: calc(var(--size-thumb) + var(--space-16)); }
+.entry.coming { cursor: default; }
+/* It leads nowhere, so it answers no pointer and no press. */
+.entry.coming:is(:hover, :active) { background-color: transparent; transform: none; }
+.entry.coming:hover::before, .entry.coming:hover + .entry::before { opacity: 1; }
+.entry.coming .ttl { font-family: var(--font-mono); font-size: var(--font-size-body); }
+.entry .arriving-state { display: flex; }
+
+.chg { position: relative; margin-inline: calc(var(--space-12) * -1); padding-inline: var(--space-12); border-radius: var(--radius-row); }
+.chg::before, .chg + .entry::before { content: ''; position: absolute; top: 0; right: var(--space-12); left: calc(var(--space-12) + var(--size-thumb) + var(--space-16)); height: 1px; background-color: var(--colour-line); }
+.lately-day + .chg::before { display: none; }
+.chg-line { display: flex; align-items: center; gap: var(--space-16); width: 100%; padding-block: var(--space-10); text-align: left; color: inherit; }
+button.chg-line { border-radius: var(--radius-row); }
+@media (hover: hover) { .chg:has(> button.chg-line:hover) { background-color: var(--colour-fill-hover); } }
+.chg-mark { display: grid; flex: none; place-items: center; width: var(--size-thumb); }
+.chg .grow { flex: 1; min-width: 0; }
+.chg .what { display: block; font-weight: var(--font-weight-medium); line-height: var(--line-height-snug); overflow-wrap: anywhere; }
+.chg .grow > .s { display: block; margin-top: var(--space-2); font-size: var(--font-size-footnote); color: var(--colour-text-secondary); }
+.chg-end { display: flex; flex: none; align-items: center; gap: var(--space-8); }
+.chg-n { display: inline-flex; align-items: center; gap: var(--space-4); padding-right: var(--space-4); font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
+.chg-rows { margin-left: calc(var(--size-thumb) + var(--space-16)); padding-bottom: var(--space-8); }
+.chg-rows:empty { padding: 0; }
+.chg-row { display: flex; align-items: center; gap: var(--space-8); min-height: var(--size-touch); padding: var(--space-6) 0; border-top: 1px solid var(--colour-line); }
+.chg-row .what { font-size: var(--font-size-callout); font-weight: var(--font-weight-regular); }
+.chg-undone { display: inline-flex; align-items: center; min-height: var(--size-control-small); padding: 0 var(--space-14); }
+.was-undone .what { color: var(--colour-text-tertiary); text-decoration: line-through; }
+.fold-mark { display: inline-flex; }
+[aria-expanded='true'] .fold-mark { rotate: 180deg; }
+@media (prefers-reduced-motion: no-preference) { .fold-mark { transition: rotate var(--duration-quick) var(--easing-out); } }
+
+/* Buttons that do not fit beside the words stand on a line below them. */
+:is(.chg-line, .chg-row).stack { flex-wrap: wrap; }
+.chg-line.stack .grow { flex-basis: calc(100% - var(--size-thumb) - var(--space-16)); }
+.chg-line.stack .chg-end { flex: 1 0 100%; flex-wrap: wrap; padding-left: calc(var(--size-thumb) + var(--space-16)); }
+.chg-row.stack .grow { flex-basis: 100%; }
+.chg-row.stack .chg-end { flex-wrap: wrap; }
+@media (width < 700px) {
+  .entry.coming { flex-wrap: wrap; }
+  .entry.coming .arriving-state { flex-basis: 100%; }
+  :is(.chg-line, .chg-row).many { flex-wrap: wrap; }
+  .chg-line.many .grow { flex-basis: calc(100% - var(--size-thumb) - var(--space-16)); }
+  .chg-line.many .chg-end { flex: 1 0 100%; flex-wrap: wrap; padding-left: calc(var(--size-thumb) + var(--space-16)); }
+  .chg-row.many .grow { flex-basis: 100%; }
+  .chg-row.many .chg-end { flex-wrap: wrap; }
+}
+/* A run is named on its button, so a long name wraps there rather than widen the page. */
+.chg-end .btn { min-width: 0; max-width: 100%; height: auto; min-height: var(--size-control-small); padding-block: var(--space-4); white-space: normal; }
+@media (pointer: coarse) { .chg-end .btn { min-height: var(--size-control); } }

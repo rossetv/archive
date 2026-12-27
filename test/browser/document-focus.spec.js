@@ -105,8 +105,8 @@ test('printing a document of several pages says that only one is on the paper', 
 
 test('a row in Activity is named by all it shows, not by its title alone', async ({ page }) => {
   await page.goto('/#/activity');
-  const { recent } = await (await page.request.get('/api/activity')).json();
-  const doc = recent.find((d) => d.via?.how === 'upload' && d.title);
+  const { lately } = await (await page.request.get('/api/activity')).json();
+  const doc = lately.entries.map((e) => e.document).filter(Boolean).find((d) => d.via?.how === 'upload' && d.title);
   await expect(page.locator(`a.entry[href="#/doc/${doc.id}"]`)).toHaveAccessibleName(new RegExp(`Uploaded by ${doc.via.by}`));
 });
 

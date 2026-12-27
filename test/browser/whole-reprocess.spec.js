@@ -18,7 +18,14 @@ const card = (page) => page.getByRole('region', { name: 'What the AI suggests' }
 const main = (page) => card(page).locator('.suggest-foot .btn.primary');
 const filed = (page) => card(page).getByRole('radio', { name: /already filed/ });
 const job = (page, text) => page.locator('.job').filter({ hasText: text });
-const row = (page, text) => page.locator('section', { has: page.getByRole('heading', { name: 'Changed in Settings' }) }).locator('.li', { hasText: text });
+// Changes made close together are one line: each is opened, so that every change is in the page.
+async function openGroups(page) {
+  await expect(page.locator('.lately-head')).toBeVisible();
+  const shut = page.locator('button.chg-line[aria-expanded="false"]');
+  while (await shut.count()) await shut.first().click();
+}
+
+const row = (page, text) => page.locator('[data-change]', { hasText: text });
 const said = (page, text) => page.getByRole('status').filter({ hasText: text });
 
 async function home(page) {
@@ -29,7 +36,7 @@ async function home(page) {
 
 async function activity(page) {
   await page.goto('/#/activity');
-  await expect(page.getByRole('heading', { name: 'Changed in Settings' })).toBeVisible();
+  await openGroups(page);
 }
 
 test('a new attribute is filled in by keyboard alone, leaving a value set by hand, and is read back in Activity', async ({ page, standin, browserName }) => {

@@ -97,6 +97,9 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       # The runner's own user, which owns the checkout and HOME; Chromium needs the host's IPC for memory.
       options: --user 1001 --ipc=host
+    env:
+      PROJECT: ${{ matrix.project }}
+      SHARD: ${{ matrix.shard }}
 
     strategy:
       fail-fast: false
@@ -155,15 +158,25 @@ jobs:
         run: timeout -k 10s 90s npm ci || timeout -k 10s 90s npm ci
 
       - name: Browser tests
+        id: tests
         working-directory: test/browser
         env:
-          PROJECT: ${{ matrix.project }}
-          SHARD: ${{ matrix.shard }}
           LEGS: ${{ strategy.job-total }}
         run: |
           # Fails when the legs together would not run every spec file in every project.
           node legs.js
           npx playwright test --project="$PROJECT"
+
+      # The job stays red whatever comes of this: it only records what went wrong.
+      - name: Run the failed tests again with a trace
+        if: failure() && steps.tests.outcome == 'failure'
+        working-directory: test/browser
+        timeout-minutes: 2
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-again
+        run: |
+          test -f test-results/.last-run.json
+          npx playwright test --project="$PROJECT" --last-failed --last-failed-file=test-results/.last-run.json --output=test-results-again --trace=on
 
       - name: Upload the report
         if: failure()
@@ -172,7 +185,9 @@ jobs:
           name: browser-report-${{ matrix.project }}-${{ strategy.job-index }}
           path: |
             test/browser/playwright-report
+            test/browser/playwright-report-again
             test/browser/test-results
+            test/browser/test-results-again
           retention-days: 7
 
   lint:

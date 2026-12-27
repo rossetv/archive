@@ -3,6 +3,9 @@
 const base = require('@playwright/test');
 const { startStandin } = require('./standin');
 
+// The first to ask for a kind of stand-in waits while it is built, the largest for a minute on a busy machine.
+const BUILT = 120_000;
+
 const start = (flags) => startStandin(['-docs', '12', ...flags]);
 
 // On CI, WebKit can draw no frame for seconds on the first document of a run, and a page's picture is asked for only
@@ -95,13 +98,13 @@ const test = base.test.extend({
   warmed: [async ({ browser, standinFlags, sharedStandin }, use) => {
     if (!standinFlags.includes('-empty')) await drawOne(browser, await sharedStandin());
     await use();
-  }, { scope: 'worker', auto: true, timeout: 60_000 }],
+  }, { scope: 'worker', auto: true, timeout: BUILT }],
 
   standin: [async ({ ownStandin, sharedStandin, freshStandin }, use) => {
     const standin = await (ownStandin ? freshStandin() : sharedStandin());
     await use(standin);
     if (ownStandin) await standin.stop();
-  }, { timeout: 60_000 }],
+  }, { timeout: BUILT }],
 
   // Long, mixed and tall documents, for a file that says test.use({ standinFlags: ['-pages'] }). Their ids by
   // name: bill (3 pages, "standing charge" on 2 and 3), agreement (48 pages, 17 and 31 landscape), receipt (one

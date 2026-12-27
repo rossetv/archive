@@ -64,6 +64,8 @@ test('for new documents only, nothing is started on the filed ones', async ({ pa
 });
 
 test('origin is turned on, its values renamed, and the filed ones chosen since they cost nothing', async ({ page }) => {
+  // Every sample document is gone through, which a slow machine needs longer for.
+  test.slow();
   await home(page);
   await press(page, 'Digital or scanned');
   await box(page).press('Enter');
@@ -72,7 +74,7 @@ test('origin is turned on, its values renamed, and the filed ones chosen since t
   await card(page).getByLabel('Or', { exact: true }).fill('From paper');
   await expect(main(page)).toHaveText('Turn on and start');
   await main(page).click();
-  await expect(page.locator('.job').filter({ hasText: 'Origin is filled in' })).toBeVisible({ timeout: LONG });
+  await expect(page.locator('.job').filter({ hasText: 'Origin is filled in' })).toBeVisible({ timeout: 2 * LONG });
   const [origin] = await byName(page, 'Origin');
   expect(origin.on).toBe(true);
   expect(origin.values.map((v) => v.name)).toEqual(['Digital-born', 'From paper']);

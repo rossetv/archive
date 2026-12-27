@@ -59,6 +59,8 @@ A list or a count has to come within 250 ms.
 
 GitHub runs the browser tests in several jobs for each browser and screen size. `test/browser/legs.js` shares the spec files out among them by how long each took, as `times.json` records it; a new file runs too. When one browser job takes clearly longer than the rest, run `node test/browser/times.js <run id>` with the id of a green run, and commit the new `times.json`.
 
+Passing tests leave no trace, since recording one doubles what a test costs. When a job fails, its report on the run's page has a picture of each failure, and a trace from running the failed tests once more. The job stays red even if they pass then. On your own machine, add `--trace on`.
+
 ## Write a test
 
 - One spec file per area.

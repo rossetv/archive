@@ -4,10 +4,10 @@ import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { kindWords } from '../attributes.js';
 import { head, sgroup, srow, seg, toggle, savebar, addCleanup, notice, dialog, submitter, reload } from './ui.js';
+import { ask, offer, dismiss, strips } from './reprocess.js';
 import { keepPlace, keptPlace } from './saved.js';
 import { advice, attributeRule, noteSaved } from './advice.js';
 import { deleteAttribute, docs, seesTrash, senderWord, unnamed } from './attribute-delete.js';
-import { offerFill, offers, forget as closeOffer } from './attributes.js';
 import { values, affected } from './values.js';
 
 const LISTED = ['one', 'several', 'id'];
@@ -59,9 +59,10 @@ export async function attribute(c, ctx, key) {
     await ctx.refreshMe().catch(() => {});
     // A save that lands after the page was left is not news at the next visit.
     if (c.isConnected) noteSaved(attributeRule(after), [was], [after.rule]);
+    if (c.isConnected && after.on && !a.by_archive && after.rule !== was) offer(ctx, { subject: { key, way: 'redo' }, documents: all.filed, name: a.name });
   }, () => { now = read(); editing = false; paintRule(); }, state, () => { keepPlace(); reload(ctx); });
   // The bar shows itself at any mark, and what was put back is no change.
-  const mark = () => { if (document.querySelector('.savebar:not(.leaving, .tax-bar)') || dirty()) bar.mark(); };
+  const mark = () => { paintCheck(); if (document.querySelector('.savebar:not(.leaving, .tax-bar)') || dirty()) bar.mark(); };
   // What is typed is dropped with the attribute, so that leaving for the list asks nothing.
   const forget = () => { now = read(); if (document.querySelector('.savebar:not(.leaving, .tax-bar)')) bar.mark(); };
   const gone = () => { forget(); ctx.navigate(LIST); };
@@ -72,18 +73,10 @@ export async function attribute(c, ctx, key) {
   /* ---------- the head and what its three dots do ---------- */
 
   // Those that can hold its values, the household's own first.
-  const targets = () => all.attributes.filter((x) => x.key !== key && x.on && (x.kind === a.kind || (a.kind === 'one' && x.kind === 'several')))
+  const targets = () => all.attributes.filter((x) => x.key !== key && x.on && !x.by_archive && (x.kind === a.kind || (a.kind === 'one' && x.kind === 'several')))
     .sort((x, y) => Boolean(x.builtin) - Boolean(y.builtin));
 
-  const fill = () => offerFill(ctx, a, (desc, run) => dialog(ctx, { title: `Fill in ${a.name} on older documents?`, desc }, (close) => {
-    const { note, btn } = submitter('Fill in', async () => {
-      await run();
-      close();
-      await follow();
-      return true;
-    });
-    return { body: [note], foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn] };
-  }));
+  const fill = () => ask(ctx, { key, way: 'fill' }, { name: a.name });
 
   const turn = async (on) => {
     try {
@@ -93,14 +86,12 @@ export async function attribute(c, ctx, key) {
       return;
     }
     a.on = on;
-    // Turning it off ends its fill.
-    if (!on) a.filling = null;
     paintHead();
-    closeOffer(key);
+    paintCheck();
+    dismiss(key);
     await ctx.refreshMe().catch(() => {});
     if (!on) ctx.toast(`${a.name} is off. Its values are kept, and come back when you turn it on.`, { kind: 'ok' });
-    else if (full && !all.filed) ctx.toast(`${a.name} is on for new documents`, { kind: 'ok' });
-    else offers.set(key, ctx.toast(`${a.name} is on for new documents`, { sticky: true, dismiss: () => {}, action: { label: 'Fill in older ones', fn: fill } }));
+    else offer(ctx, { subject: { key, way: 'fill' }, documents: all.filed, text: `${a.name} is on for new documents`, label: 'Fill in older ones', name: a.name });
   };
 
   const rename = () => dialog(ctx, { title: `Rename “${a.name}”` }, (close) => {
@@ -120,7 +111,7 @@ export async function attribute(c, ctx, key) {
       Object.assign(a, { name: renamed.name, advice: renamed.advice });
       list.renamed?.();
       // Its name is part of what the AI checks, so the rule is checked again.
-      noteSaved(attributeRule(a), [], [a.rule]);
+      if (!a.by_archive) noteSaved(attributeRule(a), [], [a.rule]);
       close();
       paintHead();
       paintRule();
@@ -134,15 +125,16 @@ export async function attribute(c, ctx, key) {
   const remove = () => deleteAttribute(ctx, { key, builtin: a.builtin, name: a.name, kind: a.kind, on: a.on }, (what) => {
     if (what === 'deleted') { gone(); return; }
     a.on = false;
-    closeOffer(key);
+    dismiss(key);
     paintHead();
+    paintCheck();
   });
 
   const menu = (anchor) => ctx.menu(anchor, [
     { label: 'Rename', icon: 'edit', fn: rename },
     // Somebody who sees only some collections may see nothing filed while others hold documents.
-    ...(a.on && !a.filling && (all.filed || !full) ?[{ label: 'Fill in older documents', icon: 'sparkle', fn: fill }] : []),
-    ...(full && targets().length ? [{ label: 'Merge into…', icon: 'link', fn: () => mergeDialog(ctx, a, targets(), cols, gone, senderWord(all.attributes)) }] : []),
+    ...(a.on && !running && (all.filed || !full) ? [{ label: 'Fill in older documents', icon: 'sparkle', fn: fill }] : []),
+    ...(full && !a.by_archive && targets().length ? [{ label: 'Merge into…', icon: 'link', fn: () => mergeDialog(ctx, a, targets(), cols, gone, senderWord(all.attributes)) }] : []),
     { label: a.on ? 'Turn off' : 'Turn on', icon: a.on ? 'close' : 'check', fn: () => turn(!a.on) },
     ...(full ? [{ sep: true }, { label: 'Delete', icon: 'trash', danger: true, fn: remove }] : []),
   ]);
@@ -156,48 +148,34 @@ export async function attribute(c, ctx, key) {
       more = h('button', { type: 'button', class: 'icon-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => menu(e.currentTarget) }, icon('more'));
       const title = head(a.name, sub, more);
       title.classList.add('attr-head');
-      title.firstChild.append(progress);
       headBox.replaceChildren(title);
     }
     headBox.querySelector('h1').textContent = a.name;
     headBox.querySelector('.sub').textContent = sub;
     more.setAttribute('aria-label', `Actions for ${a.name}`);
-    paintProgress();
   };
 
-  // How far a fill of older documents is, looked at again while one runs and the page is in sight.
-  const progress = h('p', { class: 'hint', role: 'status' });
-  const paintProgress = () => {
-    const f = a.on ? a.filling : null;
-    progress.hidden = !f;
-    if (!f) return;
-    const so = f.total ? `Filling in: ${count(f.done)} of ${count(f.total)}` : 'Filling in older documents';
-    const words = f.resting ? `${so}. Waiting for the AI provider, and carries on by itself.` : so;
-    if (progress.textContent !== words) progress.textContent = words;
-  };
-  let next;
-  const wait = () => {
-    clearTimeout(next);
-    if (a.filling && c.isConnected && !document.hidden) next = setTimeout(follow, 4000);
-  };
-  const follow = async () => {
-    const was = a.filling;
-    try {
-      const found = (await api.get('/api/attributes')).attributes.find((x) => x.key === key);
-      if (!found || !c.isConnected) return;
-      a.filling = found.filling;
-      a.documents = found.documents;
-      paintHead();
-      // The values it brought, and on how many documents each is.
-      if (was && !a.filling) await list.reread?.();
-    } catch {
-      // What was read stays, and the next look tries again.
-    }
-    wait();
-  };
-  const seen = () => { if (a.filling && !document.hidden) follow(); else clearTimeout(next); };
-  document.addEventListener('visibilitychange', seen);
-  addCleanup(() => { clearTimeout(next); document.removeEventListener('visibilitychange', seen); });
+  /* ---------- going through the filed documents again ---------- */
+
+  let running = false;
+  let ran = null;
+  // Where the offer was passed over, it is had from the Rule's heading.
+  const check = h('button', { type: 'button', class: 'btn small', onclick: () => ask(ctx, { key, way: 'redo' }, { name: a.name }) },
+    !full ? 'Check filed ones too' : `Check the ${count(all.filed)} filed ${all.filed === 1 ? 'one' : 'ones'} too`);
+  const paintCheck = () => { check.hidden = !a.on || running || (full && !all.filed) || now.rule.trim() !== a.rule; };
+  const jobs = strips(ctx, {
+    key,
+    onChange: async (runs) => {
+      running = runs.some((r) => r.state === 'running');
+      paintCheck();
+      const seen = JSON.stringify(runs.map((r) => [r.id, r.state, r.undone]));
+      const moved = ran !== null && ran !== seen;
+      ran = seen;
+      // The values it brought or took back, and on how many documents each is.
+      if (!moved || running) return;
+      if (list.reread) await list.reread(); else await recount();
+    },
+  });
 
   /* ---------- the rule and the settings beneath it ---------- */
 
@@ -220,7 +198,7 @@ export async function attribute(c, ctx, key) {
     const said = h('span');
     const unsure = h('span');
     const tell = () => {
-      said.textContent = `${where()} · ${now.ask ? 'asks you when unsure' : 'left empty when unsure'}`;
+      said.textContent = a.by_archive ? where() : `${where()} · ${now.ask ? 'asks you when unsure' : 'left empty when unsure'}`;
       unsure.textContent = now.ask ? 'The document waits under Needs a look until you answer.' : 'You can still fill it in yourself.';
     };
     const chips = h('div', { class: 'chips', hidden: now.everywhere }, cols.map((x) => h('button', {
@@ -243,7 +221,7 @@ export async function attribute(c, ctx, key) {
         tell();
         mark();
       }), chips]),
-      srow('When the AI is unsure', seg([['ask', 'Ask me'], ['empty', 'Leave it empty']], now.ask ? 'ask' : 'empty', 'When the AI is unsure', (x) => {
+      !a.by_archive && srow('When the AI is unsure', seg([['ask', 'Ask me'], ['empty', 'Leave it empty']], now.ask ? 'ask' : 'empty', 'When the AI is unsure', (x) => {
         now.ask = x === 'ask';
         tell();
         mark();
@@ -254,7 +232,17 @@ export async function attribute(c, ctx, key) {
     return fold;
   };
 
+  // Archive fills this one in from the file, so there is no rule to word or to check.
+  const itsOwn = () => {
+    const [digital, scanned] = a.values.map((v) => v.name);
+    ruleBox.replaceChildren(sgroup('Rule', 'Archive does this itself, so no AI is used.', [
+      h('p', { class: 'by-archive' }, `${digital} when the file was made on a computer, ${scanned} when its pages are pictures of paper. Archive sees this in the file itself. A scanner’s PDF that carries its own text counts as ${digital}.`),
+      settings(),
+    ]));
+  };
+
   const paintRule = () => {
+    if (a.by_archive) { itsOwn(); return; }
     advised?.stop();
     advised = advice(attributeRule(a));
     const words = h('div');
@@ -304,7 +292,9 @@ export async function attribute(c, ctx, key) {
       mark();
     });
     line.words(now.rule);
-    const group = sgroup('Rule', 'What the AI is told when it files a document.', [row, settings()]);
+    const group = sgroup('Rule', ['What the AI is told about this attribute only. For all of them at once, ',
+      h('a', { href: '#/settings/rules' }, 'write an instruction'), '.'], [row, settings()], check);
+    paintCheck();
     group.classList.add('rules-list');
     ruleBox.replaceChildren(group);
     refit();
@@ -331,10 +321,11 @@ export async function attribute(c, ctx, key) {
 
   const list = LISTED.includes(a.kind) ? await values(ctx, a, recount, senderWord(all.attributes)) : '';
   // In the page before the rule is drawn: its advice is kept only for rows that are there.
-  c.replaceChildren(headBox, ruleBox, list);
+  // Nothing joins Origin's two values but what Archive sees in a file.
+  if (a.by_archive && full) list.querySelector?.('.sgroup-h .subt')?.remove();
+  c.replaceChildren(headBox, jobs, ruleBox, list);
   paintHead();
   paintRule();
-  wait();
 }
 
 // Folds the attribute a into one of targets; done() leaves the page once it has gone.

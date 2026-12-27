@@ -1,0 +1,384 @@
+const { test, expect } = require('./support/fixtures');
+const { noSidewaysScroll } = require('./support/helpers');
+
+// gpt-6-luna has a known price, so the estimates carry one.
+const PRICED = ['-attributes', 'settings', '-model', 'gpt-6-luna'];
+test.use({ standinFlags: PRICED, ownStandin: true });
+
+const BRITISH = 'Always write in British English.';
+const LONG = 30_000;
+
+const api = (page, method, path, body) => page.evaluate(async ([m, p, b]) => (await window.appModule('api.js')).api[m](p, b), [method, path, body]);
+const runs = async (page) => (await api(page, 'get', '/api/reprocess')).runs;
+const byName = async (page, name) => (await api(page, 'get', '/api/attributes')).attributes.find((a) => a.name === name);
+
+// The household's school letters print an invoice number, which an attribute of that name fills from.
+async function addAttribute(page, name = 'Invoice number') {
+  return api(page, 'post', '/api/attributes', { name, kind: 'id', rule: `The ${name} the document prints.` });
+}
+
+async function openAttribute(page, key, name) {
+  await page.goto('about:blank');
+  await page.goto(`/#/settings/attributes/${key}`);
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+}
+
+async function home(page) {
+  await page.goto('/#/settings/rules');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+}
+
+async function fromMenu(page, name, item) {
+  await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
+  await page.getByRole('menuitem', { name: item }).click();
+}
+
+// The rows and the rows' questions of the module, on a settings page that has no screen for them.
+async function mount(page, { full = true, parts = 'strips' } = {}) {
+  await page.evaluate(async ([all, what]) => {
+    const [m, t, s, d] = await Promise.all(['settings/reprocess.js', 'toast.js', 'sheet.js', 'dom.js'].map(window.appModule));
+    const me = { all_collections: all };
+    const ctx = { me: () => me, toast: t.toast, sheet: s.sheet };
+    window.rp = { m, ctx, d };
+    if (what === 'strips') document.querySelector('.spage').replaceChildren(m.strips(ctx, {}));
+  }, [full, parts]);
+}
+
+// Every start the page asks for, as it was sent.
+function starts(page) {
+  const sent = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/reprocess') sent.push(r.postDataJSON());
+  });
+  return sent;
+}
+
+const estimates = (page) => {
+  const sent = [];
+  page.on('request', (r) => { if (r.url().endsWith('/api/reprocess/estimate')) sent.push(r.postDataJSON()); });
+  return sent;
+};
+
+const job = (page, text) => page.locator('.job').filter({ hasText: text });
+const addBritish = async (page) => {
+  const { version } = await api(page, 'get', '/api/rules');
+  await api(page, 'post', '/api/rules/add', { text: BRITISH, version });
+};
+// Starts what a press on the question would.
+const begin = (page, subjects) => page.evaluate(async (subs) => {
+  const { m, ctx } = window.rp;
+  const est = await m.estimate(subs);
+  await m.start(ctx, subs, est.agreed);
+}, subjects);
+
+test('a fill shows its cost before it starts, runs to the end and lists what it filled', async ({ page, standin }) => {
+  await home(page);
+  const a = await addAttribute(page);
+  await openAttribute(page, a.key, a.name);
+  const sent = starts(page);
+  let free;
+  const held = new Promise((resolve) => { free = resolve; });
+  await page.route('**/api/reprocess/estimate', async (route) => { await held; await route.continue(); });
+  await fromMenu(page, a.name, 'Fill in older documents');
+  const dialog = page.getByRole('dialog', { name: `Fill in ${a.name} on older documents?` });
+  await expect(dialog.getByRole('button', { name: 'Fill in' })).toBeDisabled();
+  free();
+  await expect(dialog).toContainText('on your own AI key. This is an estimate, at the provider’s half price');
+  expect(sent).toHaveLength(0);
+  await standin.control('/ai', { batch: 'hold' });
+  await dialog.getByRole('button', { name: /^Fill in · / }).click();
+
+  const running = job(page, `Filling in ${a.name}`);
+  await expect(running).toContainText(/0 of \d+ documents/);
+  await expect(running.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
+  // Over a reload, and the menu offers no second one.
+  await page.reload();
+  await expect(running).toBeVisible();
+  await page.getByRole('button', { name: `Actions for ${a.name}`, exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Fill in older documents' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const stop = running.getByRole('button', { name: 'Stop' });
+  await stop.focus();
+  // A later look leaves the keyboard where it was.
+  await page.waitForResponse((r) => r.url().endsWith('/api/reprocess'), { timeout: LONG });
+  await expect(stop).toBeFocused();
+
+  await standin.control('/ai', { batch: 'go' });
+  await expect(job(page, new RegExp(`${a.name} is filled in on [1-9]\\d* documents`))).toContainText('so they stay empty', { timeout: LONG });
+  // The values it brought are listed without a reload.
+  await expect(page.locator('.attr-values tbody tr').first()).toBeVisible();
+  await noSidewaysScroll(page);
+});
+
+test('a stopped run carries on, and one undo in the list of changes puts it all back', async ({ page, standin }) => {
+  await home(page);
+  const a = await addAttribute(page);
+  await openAttribute(page, a.key, a.name);
+  await standin.control('/ai', { batch: 'hold' });
+  await fromMenu(page, a.name, 'Fill in older documents');
+  await page.getByRole('dialog').getByRole('button', { name: /^Fill in · / }).click();
+  await job(page, 'Filling in').getByRole('button', { name: 'Stop' }).click();
+  const stopped = job(page, `Stopped: ${a.name}`);
+  await expect(stopped).toContainText('Work already sent may still be charged.');
+  await standin.control('/ai', { batch: 'go' });
+  await stopped.getByRole('button', { name: /^Carry on · (about|less)/ }).click();
+  const done = job(page, `${a.name} is filled in on`);
+  await expect(done).toBeVisible({ timeout: LONG });
+
+  await done.getByRole('button', { name: 'See what changed' }).click();
+  const dialog = page.getByRole('dialog', { name: /changed$/ });
+  await expect(dialog.locator('.changes li').first()).toContainText(`${a.name}: was empty`);
+  await dialog.getByRole('button', { name: 'Undo all' }).click();
+  await expect(page.locator('.toasts .msg').filter({ hasText: /^Put back \d+ documents?$/ })).toBeVisible();
+  await expect(job(page, `Undone: ${a.name}`)).toContainText('New documents still follow it.');
+  expect((await byName(page, a.name)).documents).toBe(0);
+});
+
+test('a saved rule offers the filed ones, which say the cost first, and a change shows what became empty', async ({ page }) => {
+  await openAttributeByName(page, 'Team');
+  const asked = estimates(page);
+  const sent = starts(page);
+  await page.locator('.rule-say').click();
+  await page.getByRole('textbox', { name: 'Rule' }).fill('The sports team the document is about.');
+  // Not while the words are unsaved: the check would use the old ones.
+  await expect(page.getByRole('button', { name: /filed ones? too$/ })).toBeHidden();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const offer = page.locator('.toasts .toast').filter({ hasText: 'Saved for new documents' });
+  await offer.getByRole('button', { name: /^Check the \d+ filed ones too$/ }).click();
+  const dialog = page.getByRole('dialog', { name: /^Check the \d+ documents already filed\?$/ });
+  await expect(dialog).toContainText('Values you set by hand stay as they are.');
+  // An attribute's own rule moves nothing, and nobody would think so.
+  await expect(dialog).not.toContainText('another collection');
+  await expect(dialog.getByRole('button', { name: /^Start · / })).toBeVisible();
+  expect(sent).toHaveLength(0);
+  expect(asked.at(-1).subjects).toEqual([{ key: (await byName(page, 'Team')).key, way: 'redo' }]);
+  await dialog.getByRole('button', { name: 'Only new ones' }).click();
+  expect(sent).toHaveLength(0);
+
+  // The stand-in empties nothing, so the list of a run that did is made up.
+  const empties = { changed: 1, unseen: false, next: '', documents: [{ id: 1, title: 'School fees', changes: [{ detail: 'Team', before: 'Under-12s', after: '' }] }] };
+  await page.route('**/api/reprocess/*/changes*', (r) => r.fulfill({ json: empties }));
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [made({ way: 'redo', name: 'Team', changed: 1, can: ['undo'] })] } }));
+  await home(page);
+  await mount(page);
+  await job(page, 'Team: 1 of').getByRole('button', { name: 'See what changed' }).click();
+  await expect(page.getByRole('dialog').locator('.changes li')).toContainText('Under-12s → , now empty');
+  await page.route('**/api/reprocess/*/undo', (r) => r.fulfill({ json: { count: 171, unseen: false, skipped: [{ id: 1, why: 'a later change replaced this one' }, { id: 2, why: 'a later change replaced this one' }] } }));
+  await page.getByRole('dialog').getByRole('button', { name: 'Undo all' }).click();
+  await expect(page.locator('.toasts .msg').filter({ hasText: 'Put back 171 documents. 2 have later changes, which stay' })).toBeVisible();
+});
+
+async function openAttributeByName(page, name) {
+  await home(page);
+  await openAttribute(page, (await byName(page, name)).key, name);
+}
+
+// A run as the server lists it, for the states the stand-in can't be brought to.
+const made = (over) => ({
+  id: 7, way: 'fill', key: 'amount', name: 'Amount', rules: ['r'], state: 'ended', why: '', resting: '', rate: 'half', within: 'day',
+  documents: 218, done: 218, changed: 171, empty: 47, unanswered: 0, unseen: false, cost: '$0.30', known: true, rest: '',
+  together: [], started_at: '', ended_at: '', undone: false, can: [], ...over,
+});
+
+test('the tokens are said before a start and before carrying on, and no money', async ({ page, standin }) => {
+  await home(page);
+  // Archive has no price for this model.
+  const ai = await api(page, 'get', '/api/settings/ai');
+  await api(page, 'put', '/api/settings/ai', { version: ai.version, read: ai.read, classify: { ...ai.classify, model: 'gpt-5-mini' }, embed: ai.embed });
+  const a = await addAttribute(page);
+  await openAttribute(page, a.key, a.name);
+  await standin.control('/ai', { batch: 'hold' });
+  await fromMenu(page, a.name, 'Fill in older documents');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(/Cost not known: Archive has no price for the model you use\. It would send about [\d,]+ tokens/);
+  await expect(dialog).not.toContainText('$');
+  await dialog.getByRole('button', { name: 'Fill in', exact: true }).click();
+  await job(page, 'Filling in').getByRole('button', { name: 'Stop' }).click();
+  const stopped = job(page, `Stopped: ${a.name}`);
+  await expect(stopped).toContainText(/Carrying on would send about [\d,]+ tokens more\./);
+  await expect(stopped).not.toContainText('$');
+  await expect(stopped.getByRole('button', { name: 'Carry on', exact: true })).toBeVisible();
+});
+
+test('with no AI key nothing with AI can start, and Origin still can, for nothing', async ({ page }) => {
+  await home(page);
+  await api(page, 'patch', '/api/attributes/origin', { on: true });
+  await api(page, 'put', '/api/settings/ai', { openai_key: null });
+  const sent = starts(page);
+  await openAttribute(page, (await byName(page, 'Team')).key, 'Team');
+  await page.getByRole('button', { name: /filed ones? too$/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Needs a working AI key.');
+  await expect(dialog.getByRole('button', { name: /^Start/ })).toBeHidden();
+  await dialog.getByRole('button', { name: 'Only new ones' }).click();
+
+  await openAttribute(page, 'origin', 'Origin');
+  await expect(page.getByText('Archive does this itself, so no AI is used.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit the rule', exact: true })).toHaveCount(0);
+  await fromMenu(page, 'Origin', 'Fill in older documents');
+  await expect(page.getByRole('dialog')).toContainText('Costs nothing.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Fill in', exact: true }).click();
+  await expect(job(page, 'Origin is filled in on')).toBeVisible({ timeout: LONG });
+  expect(sent).toHaveLength(1);
+});
+
+test('a refused half price is said, and the filed ones start again at the full price', async ({ page, standin }) => {
+  await home(page);
+  const a = await addAttribute(page);
+  await openAttribute(page, a.key, a.name);
+  await standin.control('/ai', { batch: 'refuse' });
+  await fromMenu(page, a.name, 'Fill in older documents');
+  await page.getByRole('dialog').getByRole('button', { name: /^Fill in · / }).click();
+  const stopped = job(page, `Stopped: ${a.name}`);
+  await expect(stopped).toContainText('doesn’t offer the half price for this model. Nothing more was sent.', { timeout: LONG });
+  await stopped.getByRole('button', { name: /filed ones? too$/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('on your own AI key. This is an estimate.');
+  await expect(dialog).not.toContainText('half price');
+  await dialog.getByRole('button', { name: /^Fill in · / }).click();
+  await expect(job(page, `${a.name} is filled in on`)).toBeVisible({ timeout: LONG });
+});
+
+test('a run past its estimate asks before it goes on, with the figure it sends back', async ({ page }) => {
+  let body;
+  const over = made({ state: 'stopped', why: 'over_estimate', done: 70, cost: '$0.10', rest: '$0.50', can: ['carry_on'] });
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [over] } }));
+  await page.route('**/api/reprocess/7/carry-on', (r) => { body = r.request().postDataJSON(); return r.fulfill({ json: over }); });
+  await home(page);
+  await mount(page);
+  const row = job(page, 'Stopped: it costs more than estimated');
+  await expect(row).toContainText('It cost about $0.10 so far, and the rest would cost about $0.50.');
+  await row.getByRole('button', { name: 'Carry on · about $0.50' }).click();
+  await expect.poll(() => body).toEqual({ rest: '$0.50' });
+});
+
+test('the two runs of one press are two rows, with one list of changes and one undo', async ({ page }) => {
+  await home(page);
+  const a = await addAttribute(page);
+  const b = await addAttribute(page, 'Customer number');
+  await mount(page);
+  await begin(page, [{ key: a.key, way: 'fill' }, { key: b.key, way: 'fill' }]);
+  await expect(job(page, 'is filled in on')).toHaveCount(2, { timeout: LONG });
+  await job(page, `${a.name} is filled in on`).getByRole('button', { name: 'See what changed' }).click();
+  const dialog = page.getByRole('dialog', { name: /changed$/ });
+  await expect(dialog).toContainText(`${a.name} · ${b.name}`);
+  await dialog.getByRole('button', { name: 'Undo all' }).click();
+  await expect(job(page, 'Undone:')).toHaveCount(2);
+  expect((await byName(page, a.name)).documents + (await byName(page, b.name)).documents).toBe(0);
+});
+
+// The stand-in only leaves a document unanswered after minutes of retries, so the runs here are made up.
+test('documents with no answer are said, and tried again with the figure that was shown', async ({ page }) => {
+  let body;
+  const none = made({ unanswered: 218, changed: 0, empty: 0, rest: '$0.01', can: ['retry'] });
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [none] } }));
+  await page.route('**/api/reprocess/7/retry', (r) => { body = r.request().postDataJSON(); return r.fulfill({ json: none }); });
+  await home(page);
+  await mount(page);
+  await job(page, 'No document got an answer.').getByRole('button', { name: 'Try those again · about $0.01' }).click();
+  await expect.poll(() => body).toEqual({ rest: '$0.01' });
+});
+
+test('paid answers still to be used are tried again with no figure and no cost', async ({ page }) => {
+  let body;
+  const some = made({ unanswered: 4, empty: 43, rest: '', can: ['retry'] });
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [some] } }));
+  await page.route('**/api/reprocess/7/retry', (r) => { body = r.request().postDataJSON(); return r.fulfill({ json: some }); });
+  await home(page);
+  await mount(page);
+  const row = job(page, 'Amount is filled in on 171 documents');
+  await expect(row).toContainText('On the other 43 it found none, so they stay empty. 4 got no answer.');
+  await expect(row).not.toContainText('would send');
+  await row.getByRole('button', { name: 'Try those again', exact: true }).click();
+  await expect.poll(() => body).toEqual({ rest: '' });
+});
+
+test('a rule changed, turned off or deleted stops its run and says which', async ({ page, standin }) => {
+  await home(page);
+  const [a, b, c] = [await addAttribute(page, 'Invoice number'), await addAttribute(page, 'Customer number'), await addAttribute(page, 'Date printed')];
+  await mount(page);
+  await standin.control('/ai', { batch: 'hold' });
+  for (const x of [a, b, c]) await begin(page, [{ key: x.key, way: 'fill' }]);
+  await api(page, 'patch', `/api/attributes/${a.key}`, { rule: 'The number of the invoice.' });
+  await api(page, 'patch', `/api/attributes/${b.key}`, { on: false });
+  await api(page, 'del', `/api/attributes/${c.key}?confirm=1`);
+  await standin.control('/ai', { batch: 'go' });
+  await expect(job(page, `The rule of ${a.name} was changed while it ran, so it stopped.`)).toBeVisible({ timeout: LONG });
+  await expect(job(page, `${a.name} was changed`).getByRole('button', { name: /filed ones? too$/ })).toBeVisible();
+  await expect(job(page, `${b.name} was turned off while it ran`)).toBeVisible();
+  await expect(job(page, `${c.name} was deleted while it ran`)).toBeVisible();
+});
+
+test('somebody who sees only some collections gets no count of the others, and the whole cost', async ({ page }) => {
+  const estimate = { documents: 120, unseen: true, nothing: false, rate: 'half', cost: '$0.40', known: true, tokens: 330000, within: 'day', no_key: false, agreed: 'x' };
+  await page.route('**/api/reprocess/estimate', (r) => r.fulfill({ json: estimate }));
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [made({ state: 'running', unseen: true, documents: 120, done: 70, cost: '$0.10', can: ['stop'] })] } }));
+  await home(page);
+  await mount(page, { full: false });
+  await expect(job(page, 'Filling in')).toContainText('70 of the 120 documents you can see · about $0.10 so far.');
+  await page.evaluate(() => {
+    const { m, ctx, d } = window.rp;
+    const w = m.which(ctx, { subjects: { key: 'amount', way: 'fill' }, touched: 'Only Amount is filled in.' });
+    document.querySelector('.spage').append(d.h('div', { class: 'card pad', id: 'demo' }, w.el));
+  });
+  const old = page.getByRole('radio', { name: 'Also those already filed' });
+  await expect(old).toHaveAccessibleDescription(/The 120 you can see, and any in collections you can’t see\. About \$0\.40 in all, including any in collections you can’t see\./);
+});
+
+test('an instruction’s cost is worked out only once the filed ones are wanted', async ({ page }) => {
+  await home(page);
+  await addBritish(page);
+  await mount(page, { parts: 'none' });
+  const asked = estimates(page);
+  const sent = starts(page);
+  await page.evaluate((text) => {
+    const { m, ctx, d } = window.rp;
+    const w = m.which(ctx, { subjects: { rules: [text] }, touched: 'Only what this instruction affects can change.' });
+    const button = d.h('button', { type: 'button', class: 'btn' });
+    const paint = () => { button.textContent = w.label('Add'); button.disabled = !w.ready(); };
+    document.querySelector('.spage').prepend(d.h('div', { class: 'card pad' }, w.el, button));
+    m.offer(ctx, { subject: { rules: [text] } });
+    window.paint = paint;
+    w.el.addEventListener('change', () => queueMicrotask(paint));
+    const watch = new MutationObserver(paint);
+    watch.observe(w.el, { childList: true, subtree: true, characterData: true });
+    paint();
+  }, BRITISH);
+  await expect(page.locator('.toasts .toast').getByRole('button', { name: /filed ones? too$/ })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'New ones from now on' })).toBeChecked();
+  const stays = 'No document moves to another collection; only a collection’s own rule decides that.';
+  await expect(page.locator('.toasts .toast')).toContainText(stays);
+  await expect(page.getByRole('radio', { name: /already filed/ })).toHaveAccessibleDescription(new RegExp(stays));
+  expect(asked).toHaveLength(0);
+  await page.getByRole('radio', { name: /^Also the \d+ already filed$/ }).check();
+  await expect(page.getByRole('button', { name: /^Add and start · / })).toBeEnabled();
+  expect(asked).toHaveLength(1);
+  expect(sent).toHaveLength(0);
+  await page.locator('.toasts .toast').getByRole('button', { name: /filed ones? too$/ }).click();
+  await expect(page.getByRole('dialog')).toContainText(stays);
+});
+
+test('an estimate that changed is shown again, and nothing starts before it is agreed', async ({ page, expectError }) => {
+  expectError(409, '/api/reprocess');
+  await home(page);
+  const a = await addAttribute(page);
+  await openAttribute(page, a.key, a.name);
+  const sent = starts(page);
+  let refused = false;
+  await page.route('**/api/reprocess', async (route) => {
+    if (route.request().method() !== 'POST' || refused) return route.continue();
+    refused = true;
+    return route.fulfill({ status: 409, json: { error: 'estimate_changed' } });
+  });
+  await fromMenu(page, a.name, 'Fill in older documents');
+  await page.getByRole('dialog').getByRole('button', { name: /^Fill in · / }).click();
+  const again = page.getByRole('dialog', { name: 'The estimate has changed' });
+  await expect(again).toContainText('Nothing was started.');
+  await expect(again.getByRole('button', { name: /^Start · / })).toBeVisible();
+  expect(sent).toHaveLength(1);
+  await again.getByRole('button', { name: 'Don’t start' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await runs(page)).toEqual([]);
+  expect(sent).toHaveLength(1);
+});

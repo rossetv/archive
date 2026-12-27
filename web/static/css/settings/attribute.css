@@ -26,3 +26,7 @@
 .lost-rule .adv-k { margin-top: 0; }
 .lost-rule .adv-fix { display: flex; align-items: flex-start; gap: var(--space-12); font-size: var(--font-size-callout); line-height: var(--line-height-body); }
 .lost-rule .adv-fix span { flex: 1; min-width: 0; }
+.by-archive { padding: var(--space-14) var(--space-16); font-size: var(--font-size-callout); line-height: var(--line-height-body); color: var(--colour-text-secondary); }
+.sgroup-h .subt a { text-decoration: underline; text-underline-offset: 0.2em; }
+/* The offer to check the filed ones stands by the Rule's heading, under it where there is no room. */
+.rules-list > .sgroup-h { flex-wrap: wrap; }

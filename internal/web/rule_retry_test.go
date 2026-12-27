@@ -71,9 +71,22 @@ func TestARuleAnswerThatCannotBeStoredIsNotPaidForAgain(t *testing.T) {
 		if e.calls() != 2 {
 			t.Errorf("calls = %d, want one for each rule", e.calls())
 		}
+		// A page asks by itself for what is due, at every visit.
+		for _, a := range e.advice(t, "filing").Advice {
+			if a.Due || !a.Failed {
+				t.Errorf("a page is given %+v, want failed and not due", a)
+			}
+		}
 		e.ok(t, 500, "POST", "/api/rule-advice/check", ruleBody("filing", spellRule))
 		if e.calls() != 3 {
 			t.Errorf("calls = %d, want a person's press to ask", e.calls())
+		}
+		if _, err := e.f.DB.W.Exec(`DROP TRIGGER refused`); err != nil {
+			t.Fatal(err)
+		}
+		e.check(t, "filing", spellRule)
+		if a := e.advice(t, "filing").Advice[0]; a.Due || a.Failed || a.Verdict == "" {
+			t.Errorf("once stored, a page is given %+v", a)
 		}
 	})
 	t.Run("the count can be", func(t *testing.T) {

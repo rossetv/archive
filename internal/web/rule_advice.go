@@ -94,8 +94,8 @@ type ruleAdvice struct {
 	*settingsAPI
 	mu      sync.Mutex
 	flights map[ruleKey]*ruleFlight
-	// unstored is what was asked and could not be stored: the background leaves
-	// it until a restart.
+	// unstored is what was asked and could not be stored: nothing asks about it
+	// by itself until a check of it is stored, or a restart.
 	unstored map[ruleKey]bool
 	timeout  time.Duration // of one call to the AI
 }
@@ -190,9 +190,16 @@ func (s *ruleAdvice) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := api.RuleAdviceResponse{Ready: ready, NotWorking: fault != "", Fault: fault, Advice: []api.RuleAdvice{}, Pairs: []api.RulePair{}}
+	s.mu.Lock()
 	for _, a := range advice {
-		out.Advice = append(out.Advice, adviceBody(a))
+		body := adviceBody(a)
+		// A page checks by itself what is due, which would pay at every visit.
+		if s.unstored[ruleKey{list, strings.TrimSpace(a.Text)}] {
+			body.Due, body.Failed = false, true
+		}
+		out.Advice = append(out.Advice, body)
 	}
+	s.mu.Unlock()
 	if list == rulecheck.Filing {
 		if _, out.Pairs, err = s.filingPairs(ctx); err != nil {
 			settingsFail(w, err)
@@ -430,6 +437,10 @@ func (s *ruleAdvice) fly(asker context.Context, job ruleJob, f *ruleFlight) {
 			s.unstored = map[ruleKey]bool{}
 		}
 		s.unstored[job.key] = true
+		s.mu.Unlock()
+	} else if f.err == nil {
+		s.mu.Lock()
+		delete(s.unstored, job.key)
 		s.mu.Unlock()
 	}
 	// A verdict already stored says nothing of the provider today.

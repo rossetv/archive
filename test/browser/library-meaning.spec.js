@@ -431,7 +431,8 @@ test('the row being read stays where it is while the list above it and what is c
   await both(page);
   await close(page).first().getByRole('checkbox').click();
   const ticked = await close(page).first().getAttribute('data-id');
-  const read = page.locator(`#close .entry[data-id="${await close(page).nth(1).getAttribute('data-id')}"]`);
+  const id = await close(page).nth(1).getAttribute('data-id');
+  const read = page.locator(`#close .entry[data-id="${id}"]`);
   // Low enough that only what is close is in sight.
   await page.setViewportSize({ width: 1440, height: 420 });
   // Room below, so that the end of the page does not move the row by itself.
@@ -441,7 +442,8 @@ test('the row being read stays where it is while the list above it and what is c
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, room];
   });
   await read.evaluate((el) => scrollBy(0, el.getBoundingClientRect().top - 40));
-  const top = async () => (await read.boundingBox()).y;
+  // Read in one go: an answer that comes meanwhile draws the row anew.
+  const top = () => page.evaluate((doc) => document.querySelector(`#close .entry[data-id="${doc}"]`).getBoundingClientRect().y, id);
   let before = await top();
 
   // As when an upload has been filed and the list above is shorter for it.
@@ -482,4 +484,37 @@ test('a document pressed in the panel is the one selected, in the order the pers
   await panel(page).locator('.m-item.doc').first().click();
   await expect(panel(page)).toBeHidden();
   await expect(page.locator('#results .entry.current')).toHaveAttribute('data-id', String(first.id));
+});
+
+const asSomebody = async (context, standin, who) => context.addCookies([{ name: '__Host-archive', value: standin.info[who].session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
+
+test('a document moved out of reach leaves what is close in meaning, and does not come back with the words', async ({ page, context, standin, playwright }) => {
+  const alex = await playwright.request.newContext({
+    baseURL: standin.url, ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { Cookie: `__Host-archive=${standin.info.alex.session}`, 'X-Archive': '1', Origin: standin.url },
+  });
+  await asSomebody(context, standin, 'sam');
+  const box = await open(page);
+  const mine = (await (await page.request.get('/api/me')).json()).collections.map((c) => c.id);
+  const elsewhere = (await (await alex.get('/api/collections')).json()).collections.find((c) => !mine.includes(c.id));
+  const move = async (id) => expect((await alex.patch(`/api/documents/${id}`, { data: { collection: elsewhere.id } })).status()).toBe(200);
+  await box.fill(HEATING);
+  await expect(close(page).nth(1)).toBeVisible();
+  await box.press('Enter');
+  const [first, second] = await close(page).evaluateAll((all) => all.map((el) => el.dataset.id));
+
+  await move(first);
+  // As when an upload has been filed: the list is fetched again with nothing said.
+  await page.evaluate(async () => (await window.appModule('library/data.js')).filed());
+  await expect(page.locator(`#close .entry[data-id="${first}"]`)).toHaveCount(0);
+
+  await move(second);
+  await (await searchBox(page)).fill(WARRANTY);
+  await expect(close(page).first()).toContainText('Appliance warranty');
+  const answered = page.waitForResponse('**/api/search/close*');
+  await (await searchBox(page)).fill(HEATING);
+  await answered;
+  await expect(close(page).first()).toContainText('Home insurance');
+  await expect(page.locator(`#close .entry[data-id="${second}"]`)).toHaveCount(0);
+  await alex.dispose();
 });

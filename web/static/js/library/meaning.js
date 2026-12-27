@@ -27,6 +27,9 @@ const forget = () => { answers.clear(); silent = ''; };
 addEventListener('archive:signout', forget);
 addEventListener('hashchange', () => { if (ENTRY.test(location.hash)) forget(); });
 
+// What was answered may hold a document that has left this person's reach since: it is asked for again, not kept.
+export const forgetAnswers = () => answers.clear();
+
 export function typed() {
   due = Date.now() + REST;
   clearTimeout(timer);
@@ -89,7 +92,7 @@ export function sync() {
     stop();
     return;
   }
-  if (T.close?.key !== want.key || (again && T.close.state === 'ok')) {
+  if (T.close?.key !== want.key) {
     const kept = answers.get(want.key);
     if (kept) T.close = { key: want.key, ...kept };
     else if (want.ask && silent === want.ask) T.close = { key: want.key, state: 'silent', documents: [] };
@@ -99,7 +102,7 @@ export function sync() {
     listed();
     // Also what was kept from before the person went elsewhere, where a document may have changed or gone.
     if (kept && (again || kept.visit !== T.lib)) refresh(want);
-  }
+  } else if (again && T.close.state === 'ok') refresh(want);
   again = false;
   // Words still being read are not to be sent: what comes of the reading brings it back here.
   if ((T.close.state === 'due' || T.close.state === 'wait') && !timer && !unread()) schedule(want);
@@ -134,7 +137,8 @@ function kept(res) {
 // itself, so that nothing is sent to be heard by meaning again.
 async function prune(key) {
   const lib = T.lib;
-  const kept = answers.get(key);
+  const kept = answers.get(key) || (T.close?.key === key && T.close);
+  if (!kept) return;
   kept.visit = lib;
   const gone = new Set();
   await Promise.all(kept.documents.map(async (d) => {
@@ -202,7 +206,8 @@ async function send() {
 
 async function refresh(want) {
   const lib = T.lib;
-  answers.get(want.key).visit = lib;
+  const standing = answers.get(want.key);
+  if (standing) standing.visit = lib;
   const res = await post(want.params, want.ask);
   if (T.lib !== lib) return;
   // With no answer, what is kept stands, less what has gone.

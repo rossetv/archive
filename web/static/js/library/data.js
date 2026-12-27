@@ -10,7 +10,7 @@ import { learnNames } from './rail.js';
 import { drawBarCount } from './search.js';
 import { setList, getPlace, setPlace, setAnswer, getAnswer, getSort } from './context.js';
 import { matchTicked, awaitingIds, endSelecting } from './select.js';
-import { closeDocs, changedList } from './meaning.js';
+import { closeDocs, changedList, forgetAnswers, sync } from './meaning.js';
 
 const NO_ACCESS = 'You haven’t been given access to any documents yet. Ask an admin to add you to a group.';
 // The most documents the server gives in one request.
@@ -247,7 +247,9 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
   const params = new URLSearchParams(query);
   // The same list again is redrawn around what is already there.
   const same = !more && query === T.query;
-  if (same && !quiet) changedList();
+  // A kept list being checked has had what is close asked for as it was drawn.
+  if (same && !(quiet && T.unchecked)) changedList();
+  if (T.query && query !== T.query) forgetAnswers();
   // "Show more" keeps the rows too: one built anew would stand at an estimate until it came into view again.
   const before = (same || more) && snapshot();
   const answer = () => JSON.stringify([T.docs, T.matches, T.next, T.facets, T.arrivals, T.base, T.matched, T.error]);
@@ -339,6 +341,8 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
   T.loaded = true;
   // A redraw drops a selection and the like, so a background fetch that brought nothing new draws nothing.
   if (quiet && answer() === was) {
+    // What is close in meaning may have changed though the list has not.
+    sync();
     schedule();
     catchUp();
     return true;

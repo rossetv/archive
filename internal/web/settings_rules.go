@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -84,11 +85,15 @@ func (s *settingsAPI) addRule(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var id int64
 	detail := map[string]any{"setting": "rules"}
+	release := s.rules.hold()
+	defer release()
+	var before []string
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
 		old, err := storedRules(ctx, tx)
 		if err != nil {
 			return err
 		}
+		before = ruleTexts(old)
 		if req.Version != versionOf(old) {
 			return errStale
 		}
@@ -109,9 +114,20 @@ func (s *settingsAPI) addRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, seclog.SettingChanged, detail)
-	s.pruneAdvice(ctx, rulecheck.Filing)
-	s.wakeRuns()
+	s.filingSaved(ctx, before, append([]string{text}, before...), release)
 	s.answerRules(w, r, id)
+}
+
+// filingSaved does what follows a change of the numbered rules from before to
+// after. release lets go of the hold taken ahead of the save.
+func (s *settingsAPI) filingSaved(ctx context.Context, before, after []string, release func()) {
+	if err := rulecheck.Added(context.WithoutCancel(ctx), s.DB, before, after); err != nil {
+		slog.Error("web: mark the rules to check for clashes", "err", err)
+	}
+	s.prune(ctx, rulecheck.Filing)
+	release()
+	s.rules.look()
+	s.wakeRuns()
 }
 
 func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
@@ -137,11 +153,16 @@ func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	detail := map[string]any{"setting": "rules"}
+	// No check may forget the old pairs before the save has been told of them.
+	release := s.rules.hold()
+	defer release()
+	var before []string
 	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
 		old, err := storedRules(ctx, tx)
 		if err != nil {
 			return err
 		}
+		before = ruleTexts(old)
 		if req.Version != versionOf(old) {
 			return errStale
 		}
@@ -185,8 +206,7 @@ func (s *settingsAPI) putRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, seclog.SettingChanged, detail)
-	s.pruneAdvice(ctx, rulecheck.Filing)
-	s.wakeRuns()
+	s.filingSaved(ctx, before, ruleTexts(next), release)
 	s.getRules(w, r)
 }
 
@@ -697,6 +717,7 @@ func (s *settingsAPI) putCollectionRules(w http.ResponseWriter, r *http.Request)
 	}
 	s.audit(r, seclog.SettingChanged, detail)
 	s.pruneAdvice(ctx, rulecheck.Collection)
+	s.rules.look()
 	s.getCollectionRules(w, r)
 }
 

@@ -1,0 +1,10 @@
+{"pair": {
+  "id": "11-13", "same": false, "kept": false,
+  "texts": ["Spell out the currency in a note, such as 40 euros, and never use the sign there.", "Money: When a title or note mentions an amount, keep the currency symbol or code the document uses."],
+  "quotes": ["Spell out the currency in a note", "keep the currency symbol or code the document uses"],
+  "reason": "An amount in a note can't follow both.",
+  "note": "Notes will give amounts as the document writes them.",
+  "rewrite": ["Write an amount in a note the way the document writes it.", ""], "merged": "",
+  "question": "", "answers": [], "said": "The way the document writes it",
+  "first": {"question": "How should a note give an amount?", "answers": ["With the currency spelled out", "The way the document writes it"]}
+}}

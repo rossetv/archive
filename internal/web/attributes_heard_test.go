@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/rossetv/archive/internal/api"
 )
 
 func TestTheKeyOfAnUnheardAttributeIsAnsweredAsAnUnknownOne(t *testing.T) {
@@ -40,5 +42,29 @@ func TestTheKeyOfAnUnheardAttributeIsAnsweredAsAnUnknownOne(t *testing.T) {
 	}
 	if unfiltered(heard + "=1") {
 		t.Error("the filter of an attribute Sam hears of was ignored")
+	}
+}
+
+func TestAnAttributesRuleIsNotSaidToWhomMayNotManageSettings(t *testing.T) {
+	e := newAttrEnv(t)
+	key := e.add(t, "Colour", "one")
+	lines := func(user int64) map[string]string {
+		t.Helper()
+		got := map[string]string{}
+		for _, a := range decodeInto[api.MeResponse](t, e.call(user, "GET", "/api/me", nil)).Attributes {
+			got[a.Key], got[a.Builtin] = a.Line, a.Line
+		}
+		return got
+	}
+
+	sam := lines(e.Sam)
+	if line, heard := sam[key]; !heard || line != "" {
+		t.Errorf("without the permission: heard %t, line %q, want heard with none", heard, line)
+	}
+	if sam["type"] == "" {
+		t.Error("without the permission: an attribute lost the line of its own")
+	}
+	if got := lines(e.Alex)[key]; got != "The Colour of it." {
+		t.Errorf("with the permission: line %q, want the start of the rule", got)
 	}
 }

@@ -26,7 +26,7 @@ import (
 // rule checks, so that one limit holds for every check with the AI.
 func (s *settingsAPI) attributeRoutes(r *Registry, advice *ruleAdvice) {
 	const ms = authz.ManageSettings
-	r.Handle("GET", "/api/attributes", ms, s.listAttributes)
+	r.Handle("GET", "/api/attributes", ms, advice.listAttributes)
 	r.Handle("POST", "/api/attributes", ms, s.addAttribute)
 	r.Handle("POST", "/api/attributes/check", ms, advice.checkAttribute)
 	r.Handle("POST", "/api/attributes/keep", ms, advice.keepAttribute)
@@ -39,8 +39,8 @@ func (s *settingsAPI) attributeRoutes(r *Registry, advice *ruleAdvice) {
 	r.Handle("POST", "/api/attributes/{key}/merge", ms, s.mergeAttribute)
 }
 
-// apiAttribute is a as every reader hears of it. One made by the household has
-// no line of its own, so the start of its rule stands for it.
+// apiAttribute is a as a reader who may manage settings hears of it. One made by
+// the household has no line of its own, so the start of its rule stands for it.
 func apiAttribute(a attributes.Attribute) api.Attribute {
 	line := a.Line
 	if line == "" {
@@ -107,7 +107,7 @@ func (s *settingsAPI) auditAttribute(r *http.Request, action string, detail map[
 	s.audit(r, seclog.SettingChanged, detail)
 }
 
-func (s *settingsAPI) listAttributes(w http.ResponseWriter, r *http.Request) {
+func (s *ruleAdvice) listAttributes(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	o, err := s.Attributes.Overview(r.Context(), p)
 	if err != nil {
@@ -116,7 +116,11 @@ func (s *settingsAPI) listAttributes(w http.ResponseWriter, r *http.Request) {
 	}
 	out := api.AttributesResponse{Attributes: []api.SettingsAttribute{}, On: o.On, Most: o.Most, Filed: o.Filed, PutBack: []api.ReadyAttribute{}}
 	for _, a := range o.Attributes {
-		out.Attributes = append(out.Attributes, settingsAttribute(p, a))
+		shown := settingsAttribute(p, a)
+		if shown.Advice != nil {
+			s.holdBack(shown.Advice, s.attributeJob(attributeDraft(a.Attribute)).key)
+		}
+		out.Attributes = append(out.Attributes, shown)
 	}
 	ready := attributes.Ready()
 	for _, a := range o.PutBack {
@@ -310,12 +314,18 @@ func (s *ruleAdvice) checkAttribute(w http.ResponseWriter, r *http.Request) {
 		JSON(w, http.StatusOK, adviceBody(stored))
 		return
 	}
+	if f, ok := s.run(ctx, w, s.attributeJob(draft)); ok {
+		s.answer(ctx, w, rulecheck.Attribute, f, stored)
+	}
+}
+
+// attributeJob checks the rule of an attribute.
+func (s *ruleAdvice) attributeJob(draft rulecheck.Draft) ruleJob {
 	words := strings.Join([]string{draft.Name, string(draft.Kind), draft.Rule}, "\x00")
-	f, ok := s.run(ctx, w, ruleKey{rulecheck.Attribute, words}, words, func(ctx context.Context, c *ai.Client, model string) (rulecheck.Advice, error) {
-		return rulecheck.CheckAttribute(ctx, s.DB, c, model, draft)
-	}, nil)
-	if ok {
-		s.answer(w, f, stored)
+	return ruleJob{key: ruleKey{rulecheck.Attribute, words}, all: words,
+		check: func(ctx context.Context, c *ai.Client, model string) (rulecheck.Advice, error) {
+			return rulecheck.CheckAttribute(ctx, s.DB, c, model, draft)
+		},
 	}
 }
 

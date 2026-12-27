@@ -106,6 +106,17 @@ func TestARefusedTrialRequestIsTheModelsFault(t *testing.T) {
 	}
 }
 
+// Lost stops the background's whole look, so an answer that did arrive, and was
+// no use, is not lost.
+func TestASecondAskThatAlsoBreaksTheSchemaIsNotLost(t *testing.T) {
+	s, _ := serve(t, 200, `{"stop_reason":"schema_enforcement_failed"}`, nil)
+	_, _, err := New(Anthropic, fakeKey, WithBaseURL(s.URL)).Classify(context.Background(), "m", "s", "", "u", json.RawMessage(`{}`))
+	var e *Error
+	if !errors.As(err, &e) || e.Lost {
+		t.Errorf("%#v", err)
+	}
+}
+
 func TestOnlyARequestThatNeverConnectedIsUnsent(t *testing.T) {
 	gone := httptest.NewServer(http.NotFoundHandler())
 	gone.Close()

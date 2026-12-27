@@ -77,6 +77,9 @@ type Error struct {
 	NoModel bool
 	// Unsent says no connection was made, so nothing reached the provider.
 	Unsent bool
+	// Lost says the provider may have done the work, and be billing for it, and
+	// its answer did not arrive.
+	Lost bool
 	// BadRequest marks a 400 that blamed neither the model nor the answer's
 	// length, so what was sent may be what the provider would not take.
 	BadRequest bool
@@ -230,6 +233,10 @@ func (c *Client) call(ctx context.Context, method, path, contentType string, rd 
 	defer func() { _ = resp.Body.Close() }()
 	body, err := c.read(resp)
 	if err != nil {
+		var e *Error
+		if errors.As(err, &e) {
+			e.Lost = e.Kind == Temporary // the answer broke off; one too large did arrive
+		}
 		return nil, err
 	}
 	return body, nil
@@ -266,7 +273,7 @@ func (c *Client) open(ctx context.Context, method, path, contentType string, rd 
 	if err != nil {
 		// The url error never carries headers, so the key cannot leak here.
 		e := c.unreachable(err)
-		e.Unsent = !connected
+		e.Unsent, e.Lost = !connected, connected
 		return nil, e
 	}
 	if resp.StatusCode/100 == 2 {

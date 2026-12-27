@@ -164,7 +164,7 @@ type Result struct {
 
 const (
 	instructions = `You file scanned and digital documents in a household archive. Read the document text and answer with its details. `
-	followRules  = `Follow the rules below. `
+	followRules  = `Follow the rules below. Where two numbered rules disagree about a document, always follow the one nearer the top, the one with the lower number, also where the lower one is the more particular. `
 	neverInvent  = `Leave a value empty when the document does not show it; never invent one.`
 	// A spelling rule would otherwise lose to a name a list already holds.
 	reuseName = `Reuse a name in existing_names when it fits, unless a rule says to write names in another way, such as another spelling: then write the name as the rule says.`
@@ -202,13 +202,14 @@ var Schema = json.RawMessage(`{
 // StaticPrompt is the instructions and rules: the same for every document, so
 // the provider can cache it.
 func StaticPrompt(list []string) (system, rules string) {
-	// First, so that a rule of the household's own wins where the two disagree.
-	return instructions + followRules + neverInvent + asData, numbered(append(AttributeRules(), list...))
+	// The household's own first, so that they win where the two disagree and
+	// carry the numbers seen on screen.
+	return instructions + followRules + neverInvent + asData, numbered(slices.Concat(list, AttributeRules()))
 }
 
 func numbered(list []string) string {
 	var b strings.Builder
-	b.WriteString("Rules (where two disagree, the later one in the list wins):\n")
+	b.WriteString("Rules (where two disagree, the one nearer the top, the one with the lower number, wins):\n")
 	for i, r := range list {
 		fmt.Fprintf(&b, "\n%d. %s\n", i+1, r)
 	}

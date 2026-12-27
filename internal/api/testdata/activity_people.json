@@ -1,6 +1,6 @@
 {
   "processing": [], "needs_look": [], "processing_total": 0, "needs_look_total": 0,
-  "recent": [], "held": [], "warnings": [],
+  "recent": [], "held": [], "warnings": [], "rules_need": [],
   "people": {
     "rows": [
       {"id": "b1", "at": "2026-12-20T20:12:00Z", "what": "Deleted the attribute “Club”", "documents": 9, "who": "Alex", "undo": "/api/changes/b1/undo"},

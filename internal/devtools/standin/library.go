@@ -15,16 +15,24 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/pquerna/otp/totp"
 
+	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/app"
+	"github.com/rossetv/archive/internal/attrchange"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/devtools/seed"
 	"github.com/rossetv/archive/internal/ingest"
+	"github.com/rossetv/archive/internal/rulecheck"
 	"github.com/rossetv/archive/internal/settings"
 )
 
@@ -32,6 +40,9 @@ import (
 const tenancy = 9037
 
 var names = []string{"alex", "sam", "robin"}
+
+// The values -rules takes.
+var ruleSets = []string{"change", "merge", "ask", "same", "three", "cantwork"}
 
 // credentials are made up on the first start and kept, so a restart with the
 // same data folder still signs in.
@@ -199,4 +210,65 @@ func (l *library) counts(ctx context.Context) map[string]int {
 	}
 	must(rows.Err())
 	return counts
+}
+
+// rules saves the numbered rules of a set, two collection rules and an
+// attribute, and has each rule of the household's own checked.
+func (l *library) rules(ctx context.Context, set string, alex int64, opts []ai.Option) {
+	second, last := "Name the car's papers after the car.", "Write the names of places in English."
+	switch set {
+	case "same":
+		second = "Keep titles short and in plain words, so that they are easy to search for."
+	case "three":
+		last = "Leave the currency out of notes."
+	case "cantwork":
+		last = "Leave due dates out of everything."
+	}
+	first := []string{"When one letter covers several people, name the first one it lists.", second,
+		"Spell out the currency in a note, such as 40 euros, and never use the sign there."}
+	texts := slices.Concat(first, classify.Defaults(), []string{"Remind me a week before a bill is due.", last})
+	var rules []api.FilingRule
+	for _, text := range texts {
+		rules = append(rules, api.FilingRule{Text: text})
+	}
+	var held api.RulesResponse
+	l.ask(ctx, alex, "GET", "/api/rules", nil, &held)
+	l.ask(ctx, alex, "PUT", "/api/rules", api.RulesRequest{Rules: rules, Version: held.Version}, &held)
+
+	const again = "Things I should read again next year."
+	var cols api.CollectionRulesResponse
+	l.ask(ctx, alex, "GET", "/api/collection-rules", nil, &cols)
+	l.ask(ctx, alex, "PUT", "/api/collection-rules", api.CollectionRulesRequest{Version: cols.Version, Rules: []api.CollectionRuleInput{
+		{Kind: collections.Sender, Value: "*@school.example", CollectionID: l.cols[schoolSlot]},
+		{Kind: collections.AI, Value: again, CollectionID: l.cols[0]},
+	}}, &cols)
+
+	checker := ai.New(ai.OpenAI, l.creds.AIKey, opts...)
+	check := func(list rulecheck.List, texts []string, i int) {
+		_, err := rulecheck.Check(ctx, l.a.DB, checker, "gpt-5-mini", list, texts, i)
+		must(err)
+	}
+	for i, text := range texts {
+		if !slices.Contains(classify.Defaults(), text) {
+			check(rulecheck.Filing, texts, i)
+		}
+	}
+	check(rulecheck.Collection, []string{again}, 0)
+
+	p, err := l.a.Auth.PrincipalFor(ctx, alex)
+	must(err)
+	team, err := (&attrchange.Service{DB: l.a.DB}).Add(ctx, p, attrchange.New{Name: "Team", Kind: attributes.One,
+		Rule: "The team the document is about, and its place in the league."})
+	must(err)
+	_, err = rulecheck.CheckAttribute(ctx, l.a.DB, checker, "gpt-5-mini", rulecheck.Draft{Name: team.Name, Kind: team.Kind, Rule: team.Rule})
+	must(err)
+}
+
+// ask makes a request that must succeed, and reads its answer into out.
+func (l *library) ask(ctx context.Context, user int64, method, path string, body, out any) {
+	code, b := l.call(ctx, user, method, path, body)
+	if code != http.StatusOK {
+		must(fmt.Errorf("%s %s: %d %.200s", method, path, code, b))
+	}
+	must(json.Unmarshal(b, out))
 }

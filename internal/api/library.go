@@ -119,7 +119,8 @@ type ArrivalsResponse struct {
 	// NeedsLookCauses counts those by DocumentRow's cause.
 	NeedsLookCauses map[string]int `json:"needs_look_causes,omitempty"`
 	// ActivityCount is the Activity badge: documents needing a look, for those
-	// who may edit, plus held mail for those who see it.
+	// who may edit, plus held mail for those who see it, plus the rules needing a
+	// person, for those who may change them.
 	ActivityCount int `json:"activity_count"`
 }
 

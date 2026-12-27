@@ -225,8 +225,9 @@ type FilingRule struct {
 	Text string `json:"text"`
 }
 
-// RulesResponse answers GET /api/rules. Rules are in order, a later one winning;
-// Defaults are the wordings the app ships with, to put back.
+// RulesResponse answers GET /api/rules. Rules are in order, and where two
+// disagree the one nearer the top wins; Defaults are the wordings the app ships
+// with, to put back.
 type RulesResponse struct {
 	Rules     []FilingRule `json:"rules"`
 	Defaults  []string     `json:"defaults"`

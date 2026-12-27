@@ -28,3 +28,10 @@ a.t { display: block; color: inherit; }
 /* A change names what it changed, however long the name. */
 .li.changed .t { white-space: normal; overflow-wrap: anywhere; }
 .changed-pages { display: flex; gap: var(--space-8); margin-top: var(--space-12); }
+/* Rules that need a person, under the documents that do. */
+.pile + .rules-need { margin-top: var(--space-12); }
+.li.rule-need .t { white-space: normal; }
+.rule-need.bad .avatar { color: var(--colour-bad); }
+.rule-need.warn .avatar { color: var(--colour-accent); }
+.list-card > .li.rule-need { flex-wrap: nowrap; }
+.li.rule-need .acts { flex: none; width: auto; margin: 0 0 0 auto; padding: 0; }

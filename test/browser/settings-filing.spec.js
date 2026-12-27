@@ -26,10 +26,10 @@ async function open(page, name, heading) {
 
 test('a named rule shows what the AI is told, closed and open', async ({ page }) => {
   await open(page, 'rules', 'Classification rules');
-  const closed = page.getByRole('button', { name: /^Edit rule \d+: Document date/ });
+  const closed = page.getByRole('button', { name: /^Edit instruction \d+: Document date/ });
   await expect(closed).toContainText('Use the date the document is about');
   await closed.click();
-  await expect(page.getByRole('textbox', { name: /^Rule \d+$/ })).toHaveValue(/If no date can be found/);
+  await expect(page.getByRole('textbox', { name: /^Instruction \d+$/ })).toHaveValue(/If no date can be found/);
   await noSidewaysScroll(page);
 });
 
@@ -236,16 +236,16 @@ for (const by of ['tap', 'key']) {
 test('a change put back leaves nothing to save', async ({ page }) => {
   await open(page, 'rules', 'Classification rules');
   const bar = page.getByRole('region', { name: 'Unsaved changes' });
-  await page.getByRole('button', { name: /^Edit rule 1: / }).click();
-  const rule = page.getByRole('textbox', { name: 'Rule 1', exact: true });
+  await page.getByRole('button', { name: /^Edit instruction 1: / }).click();
+  const rule = page.getByRole('textbox', { name: 'Instruction 1', exact: true });
   const was = await rule.inputValue();
   await rule.fill(`${was} And more.`);
   await expect(bar).toBeVisible();
   await rule.fill(was);
   await expect(bar).toHaveCount(0);
-  await page.getByRole('button', { name: 'Move rule 1 down' }).press('Enter');
+  await page.getByRole('button', { name: 'Move instruction 1 down' }).press('Enter');
   await expect(bar).toBeVisible();
-  await page.getByRole('button', { name: 'Move rule 2 up' }).press('Enter');
+  await page.getByRole('button', { name: 'Move instruction 2 up' }).press('Enter');
   await expect(bar).toHaveCount(0);
 });
 
@@ -317,8 +317,8 @@ test('a long rule of your own shows all its words on a narrow screen', async ({ 
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, 'rules', 'Classification rules');
-  await page.getByRole('button', { name: /^Edit rule 1: / }).click();
-  const rule = page.getByRole('textbox', { name: 'Rule 1' });
+  await page.getByRole('button', { name: /^Edit instruction 1: / }).click();
+  const rule = page.getByRole('textbox', { name: 'Instruction 1' });
   await expect(rule).toHaveValue(long);
   await expect.poll(() => rule.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
 });

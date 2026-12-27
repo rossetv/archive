@@ -322,6 +322,10 @@ func TestARedoAsksNothingWhereNothingCanChangeAndGivesUpOnABadAnswer(t *testing.
 	if _, _, need, err := e.p.Ask(context.Background(), e.run(t, "redo", "", false, "note"), doc); need != reprocess.Nothing || err != nil {
 		t.Errorf("an empty note: need %v, %v", need, err)
 	}
+	// Due is off.
+	if _, _, need, err := e.p.Ask(context.Background(), e.run(t, "redo", "", true, "due"), doc); need != reprocess.Nothing || err != nil {
+		t.Errorf("only details that are off: need %v, %v", need, err)
+	}
 	r := e.run(t, "redo", "", true, "title")
 	if o := e.use(t, r, doc, e.sent(t, r, doc), json.RawMessage(`{"title":"x"}`)); o != reprocess.Unusable {
 		t.Errorf("outcome %v", o)

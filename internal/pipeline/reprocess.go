@@ -162,7 +162,7 @@ func (p *Pipeline) Choose(ctx context.Context, tx *sql.Tx, run reprocess.Run) (i
 // Size is what a run of the subject would go through. Bytes counts the pages
 // each request sends and one real request's static part for every document.
 func (p *Pipeline) Size(ctx context.Context, pr authz.Principal, s reprocess.Subject, sc reprocess.Scope) (reprocess.Size, error) {
-	out := reprocess.Size{Way: s.Way}
+	var out reprocess.Size
 	set, err := attributes.Load(ctx, p.DB.R)
 	if err != nil {
 		return out, err

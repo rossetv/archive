@@ -406,6 +406,8 @@ test('a filter that leaves fewer choices keeps the place the filter sheet was sc
   const place = () => bill.evaluate((el) => Math.round(el.getBoundingClientRect().top - el.closest('.panel-body').getBoundingClientRect().top));
   // By key, as a press would be aimed by scrolling again. Further down than the shorter list alone could go.
   await bill.focus();
+  // WebKit scrolls to what has the focus a frame later.
+  await expect(bill).toBeInViewport({ ratio: 1 });
   await body.evaluate((el) => { el.scrollTop = 150; });
   expect(await body.evaluate((el) => el.scrollTop)).toBe(150);
   const before = await place();

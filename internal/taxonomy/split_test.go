@@ -183,6 +183,10 @@ func TestASplitIsRecordedWithWhoDidItAndBlocksNoUndo(t *testing.T) {
 	if _, err := s.Undo(ctx, admin, c.Batch); !errors.Is(err, store.ErrInvalid) {
 		t.Errorf("undoing it: %v", err)
 	}
+	// It is stored as an undo is, and is no undo.
+	if listed, err := s.ListedChanges(ctx, admin, false, 1); err != nil || len(listed) != 1 || listed[0].Action != taxonomy.ActionSplit {
+		t.Errorf("listed %+v %v", listed, err)
+	}
 	partial := limited
 	partial.UserID = 2
 	if got, err := s.PeopleChanges(ctx, partial, 0); err != nil || len(got) != 0 {

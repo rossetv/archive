@@ -157,7 +157,8 @@ func TestStaticPromptNumbersTheHouseholdsRulesFromTheTopAndSaysTheUpperWins(t *t
 		!strings.Contains(rules, "nearer the top, the one with the lower number, wins") {
 		t.Errorf("rules = %q", rules)
 	}
-	if !strings.Contains(system, "Follow the rules below") || !strings.Contains(system, "the one with the lower number") {
+	if !strings.Contains(system, "Follow the rules below") || !strings.Contains(system, "the one with the lower number") ||
+		!strings.Contains(system, "does not disagree") {
 		t.Errorf("system = %q", system)
 	}
 }

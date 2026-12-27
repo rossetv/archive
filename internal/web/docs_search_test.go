@@ -166,6 +166,18 @@ func TestSearchReadingsNameNobodyOnAPaperNotToBeSeen(t *testing.T) {
 	}
 }
 
+func TestSearchReadingsShowNoPaperNotToBeSeenBesideThem(t *testing.T) {
+	e, _ := searchEnv(t)
+	e.shelve(t, searchPaper{e.AlexDoc, "2025-03-01", "The tariff for the houseboat mooring."})
+	e.shelve(t, searchPaper{e.SamDoc, "2025-04-01", "The tariff for the water at your home."})
+	if got := rowIDs(e.read(t, e.Sam, "tariff", "").Documents); !slices.Equal(got, []int64{e.SamDoc}) {
+		t.Errorf("Sam is shown %v", got)
+	}
+	if got := rowIDs(e.read(t, e.Alex, "tariff", "").Documents); !slices.Contains(got, e.AlexDoc) {
+		t.Errorf("Alex is shown %v", got)
+	}
+}
+
 func TestSearchCloseNeverGivesOrCountsADocumentNotToBeSeen(t *testing.T) {
 	e, _ := searchEnv(t)
 	got := e.close(t, e.Sam, "boat dock charge", "")

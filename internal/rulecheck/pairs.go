@@ -34,9 +34,15 @@ const (
 	whichOfTheTwo    = "Which of the two do you want where they disagree?"
 	kindClash        = "clash"
 	kindSame         = "same"
-	offerChange      = "change"
-	offerMerge       = "merge"
-	offerQuestion    = "ask"
+	// Which of the two is the particular rule that departs from the broader
+	// one: in an answer of the rule checked and the other, as stored of a and b.
+	kindExceptionHere  = "exception_here"
+	kindExceptionThere = "exception_there"
+	kindExceptionA     = "exception_a"
+	kindExceptionB     = "exception_b"
+	offerChange        = "change"
+	offerMerge         = "merge"
+	offerQuestion      = "ask"
 )
 
 var (
@@ -56,11 +62,13 @@ type Offer struct {
 	Answers  []string
 }
 
-// Found is a pair one check found. Its Quotes and Rewrite are of the rule
-// checked, then of the other.
+// Found is a pair one check found. Its Quotes, Rewrite and Except are of the
+// rule checked, then of the other.
 type Found struct {
-	With   int // the index of the other rule
-	Same   bool
+	With int // the index of the other rule
+	Same bool
+	// Except marks a rule that is an exception to the other, broader one.
+	Except [2]bool
 	Quotes [2]string
 	Reason string
 	Offer
@@ -112,6 +120,7 @@ type exchange struct {
 type pairRow struct {
 	a, b    []byte
 	same    bool
+	except  [2]bool
 	quotes  [2]string
 	reason  string
 	rewrite [2]string
@@ -139,7 +148,8 @@ func cleanPairs(raw []rawPair, rules []string, i int) []Found {
 	seen := map[int]bool{}
 	for _, p := range raw {
 		j := p.With - 1
-		if j < 0 || j >= len(rules) || j == i || (p.Kind != kindClash && p.Kind != kindSame) {
+		if j < 0 || j >= len(rules) || j == i ||
+			!slices.Contains([]string{kindClash, kindSame, kindExceptionHere, kindExceptionThere}, p.Kind) {
 			continue
 		}
 		here, _ := quote(rules[i], p.QuoteHere)
@@ -153,7 +163,8 @@ func cleanPairs(raw []rawPair, rules []string, i int) []Found {
 		if seen[j] {
 			continue
 		}
-		f := Found{With: j, Same: p.Kind == kindSame, Quotes: [2]string{here, there}, Reason: short(p.Reason)}
+		f := Found{With: j, Same: p.Kind == kindSame,
+			Except: [2]bool{p.Kind == kindExceptionHere, p.Kind == kindExceptionThere}, Quotes: [2]string{here, there}, Reason: short(p.Reason)}
 		if f.Reason == "" || byName.MatchString(f.Reason) {
 			f.Reason = clashReason
 			if f.Same {
@@ -289,10 +300,11 @@ func onlyOther(rules []string, given string, checked, j int) (int, bool) {
 
 // keyedPair is f, found by checking rules[i], as it is stored.
 func keyedPair(rules []string, i int, f Found) pairRow {
-	r := pairRow{a: words(rules[i]), b: words(rules[f.With]), same: f.Same, quotes: f.Quotes, reason: f.Reason,
+	r := pairRow{a: words(rules[i]), b: words(rules[f.With]), same: f.Same, except: f.Except, quotes: f.Quotes, reason: f.Reason,
 		rewrite: f.Rewrite, merged: f.Merged, note: f.Note, first: Question{f.Question, f.Answers}}
 	if bytes.Compare(r.a, r.b) > 0 {
 		r.a, r.b = r.b, r.a
+		r.except[0], r.except[1] = r.except[1], r.except[0]
 		r.quotes[0], r.quotes[1] = r.quotes[1], r.quotes[0]
 		r.rewrite[0], r.rewrite[1] = r.rewrite[1], r.rewrite[0]
 	}
@@ -311,8 +323,13 @@ func asJSON(v any) string {
 func savePairs(ctx context.Context, tx *sql.Tx, list List, pairs []pairRow, vouch func(string) []byte, now int64) error {
 	for _, p := range pairs {
 		kind := kindClash
-		if p.same {
+		switch {
+		case p.same:
 			kind = kindSame
+		case p.except[0]:
+			kind = kindExceptionA
+		case p.except[1]:
+			kind = kindExceptionB
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO rule_pairs (list, a, b, kind, quote_a, quote_b, reason,
 				rewrite_a, rewrite_b, merged, note, question, answers, at)
@@ -370,6 +387,7 @@ func loadPairs(ctx context.Context, q interface {
 			return nil, err
 		}
 		p.same = kind == kindSame
+		p.except = [2]bool{kind == kindExceptionA, kind == kindExceptionB}
 		if err := errors.Join(json.Unmarshal([]byte(answers), &p.first.Answers), json.Unmarshal([]byte(asked), &p.asked),
 			json.Unmarshal([]byte(nextAnswers), &p.next.Answers)); err != nil {
 			return nil, fmt.Errorf("rulecheck: %w", err)
@@ -408,6 +426,12 @@ func (p pairRow) indexes(at map[string][]int) (upper, lower int, aUpper, ok bool
 	return b[0], a[0], false, true
 }
 
+// followed reports whether p is an exception that stands above the broader rule,
+// where their order has both followed.
+func (p pairRow) followed(aUpper bool) bool {
+	return aUpper && p.except[0] || !aUpper && p.except[1]
+}
+
 func (p pairRow) pair(rules []string, upper, lower int, aUpper bool) Pair {
 	out := Pair{Upper: upper, Lower: lower, Texts: [2]string{strings.TrimSpace(rules[upper]), strings.TrimSpace(rules[lower])},
 		Same: p.same, Quotes: p.quotes, Reason: p.reason, Kept: p.kept,
@@ -432,7 +456,8 @@ func (p pairRow) pair(rules []string, upper, lower int, aUpper bool) Pair {
 }
 
 // Pairs lists the pairs of which both rules are among rules, the current
-// plain-language rules of the numbered list, from the top.
+// plain-language rules of the numbered list, from the top. An exception to a
+// broader rule is listed only while it stands below that rule.
 func Pairs(ctx context.Context, d *db.DB, rules []string) ([]Pair, error) {
 	rows, err := loadPairs(ctx, d.R, Filing)
 	if err != nil {
@@ -441,7 +466,7 @@ func Pairs(ctx context.Context, d *db.DB, rules []string) ([]Pair, error) {
 	at := placed(rules)
 	out := []Pair{}
 	for _, p := range rows {
-		if upper, lower, aUpper, ok := p.indexes(at); ok {
+		if upper, lower, aUpper, ok := p.indexes(at); ok && !p.followed(aUpper) {
 			out = append(out, p.pair(rules, upper, lower, aUpper))
 		}
 	}
@@ -461,7 +486,7 @@ func findPair(ctx context.Context, d *db.DB, rules []string, texts [2]string) (P
 	at := placed(rules)
 	for _, row := range rows {
 		upper, lower, aUpper, ok := row.indexes(at)
-		if !ok {
+		if !ok || row.followed(aUpper) {
 			continue
 		}
 		p := row.pair(rules, upper, lower, aUpper)

@@ -4,6 +4,8 @@ CREATE TABLE rule_pairs (
     list          TEXT NOT NULL,
     a             BLOB NOT NULL,
     b             BLOB NOT NULL,
+    -- clash, same, or exception_a or exception_b: that rule departs from the
+    -- other, broader one, which is a clash only while it stands below it.
     kind          TEXT NOT NULL,
     quote_a       TEXT NOT NULL,
     quote_b       TEXT NOT NULL,

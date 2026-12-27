@@ -532,3 +532,52 @@ func TestAnAnsweredQuestionLeadsToAnOfferOrOneMoreQuestion(t *testing.T) {
 		t.Errorf("a reworded rule: %v", err)
 	}
 }
+
+func TestAnExceptionClashesOnlyWhileItStandsBelowTheBroaderRule(t *testing.T) {
+	const (
+		titles    = "Write titles in English."
+		school    = "Letters from the school keep their own language in the title."
+		excepting = "Write titles in English, except letters from the school."
+	)
+	above, below := []string{school, titles}, []string{titles, school}
+	for name, found := range map[string]struct {
+		checked int // of above
+		pair    rawPair
+	}{
+		"the exception checked":    {0, rawPair{With: 2, Kind: "exception_here", Offer: offerChange, NewThere: excepting}},
+		"the broader rule checked": {1, rawPair{With: 1, Kind: "exception_there", Offer: offerChange, NewHere: excepting}},
+	} {
+		d, p := open(t), &provider{answer: Judgement{Verdict: Works}, pairs: []rawPair{found.pair}}
+		ctx, texts := context.Background(), [2]string{titles, school}
+		checkAt(t, d, p.client(t), above, found.checked)
+		if got := pairsOf(t, d, above); len(got) != 0 {
+			t.Errorf("%s: shown above: %+v", name, got)
+		}
+		if _, ok, err := KeepPair(ctx, d, above, texts); ok || err != nil {
+			t.Errorf("%s: kept while it is no clash: %v, %v", name, ok, err)
+		}
+		if _, err := Answer(ctx, d, nil, "m", above, texts, "Both", false); !errors.Is(err, ErrNoPair) {
+			t.Errorf("%s: answered while it is no clash: %v", name, err)
+		}
+
+		save(t, d, above, below)
+		got := pairsOf(t, d, below)
+		if len(got) != 1 || got[0].Same || got[0].Kept || got[0].Texts != texts || got[0].Rewrite != [2]string{excepting, ""} {
+			t.Fatalf("%s: below = %+v", name, got)
+		}
+		if _, ok, err := KeepPair(ctx, d, below, texts); !ok || err != nil {
+			t.Fatalf("%s: keep = %v, %v", name, ok, err)
+		}
+		save(t, d, below, above)
+		if got := pairsOf(t, d, above); len(got) != 0 {
+			t.Errorf("%s: still shown above: %+v", name, got)
+		}
+		save(t, d, above, below)
+		if got := pairsOf(t, d, below); len(got) != 1 || !got[0].Kept {
+			t.Errorf("%s: after both moves: %+v", name, got)
+		}
+		if p.calls != 1 {
+			t.Errorf("%s: %d requests", name, p.calls)
+		}
+	}
+}

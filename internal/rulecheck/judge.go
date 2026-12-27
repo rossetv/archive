@@ -85,7 +85,7 @@ var filingSchema = json.RawMessage(`{
    "required":["with","kind","quote_here","quote_there","reason","offer","new_here","new_there","merged","note","question","answers"],
    "properties":{
     "with":{"type":"integer","description":"The number n of the other rule"},
-    "kind":{"type":"string","enum":["clash","same"]},
+    "kind":{"type":"string","enum":["clash","exception_here","exception_there","same"]},
     "quote_here":{"type":"string","description":"Words copied exactly from the rule checked"},
     "quote_there":{"type":"string","description":"Words copied exactly from the other rule"},
     "reason":{"type":"string","description":"One short plain sentence"},
@@ -156,7 +156,7 @@ func system(list List, set attributes.Set) string {
 Check each clause and phrase of the rule on its own, one by one, against what the filing step sees and can set, also in a long rule that is otherwise sensible.%s
 
 verdict:
-- "works": the step can do all of it as written. This is the normal answer. A rule need not say where a value goes if only one attribute fits, a rule that applies only when the document shows something is fine, and so is a general rule with a more particular exception elsewhere. A preference or tie-break the step can follow by its best judgement from this one document is fine, even where its wording mentions other documents, such as adding a reference number only to tell two documents apart. A later sentence of a rule that widens or narrows an earlier one is not a collision, and the limits on counts and lengths above are not by themselves a fault.
+- "works": the step can do all of it as written. This is the normal answer. A rule need not say where a value goes if only one attribute fits, a rule that applies only when the document shows something is fine, and so, for this verdict only, is a general rule with a more particular exception elsewhere. A preference or tie-break the step can follow by its best judgement from this one document is fine, even where its wording mentions other documents, such as adding a reference number only to tell two documents apart. A later sentence of a rule that widens or narrows an earlier one is not a collision, and the limits on counts and lengths above are not by themselves a fault.
 - "improve": it can do the intent, but a part is vague, cannot be checked against what the step sees, or does not say which attribute to use%s.
 - "broken": the main thing asked, or a distinct instruction in it, asks for something the step cannot do or cannot see.
 reason: one or two short plain sentences to a person at home, without jargon, saying what is wrong. Neither it nor the note names another rule by its number or place: quote a few of that rule's words. Empty when it works.
@@ -208,9 +208,9 @@ const offerAsked = `"change": new wording for one or both rules, changing as few
 
 const pairsAsked = `pairs: how the rule checked stands to the other rules of the list. The verdict above is about the rule by itself: a collision with another rule, or a repeat of it, is never a fault there, it goes here. List only pairs that involve the rule checked, and none when you are unsure.
 - with: the n of the other rule.
-- kind: "clash" when some document exists for which both rules cannot be followed. A more particular rule that departs from a broader one above it, one with a lower n, is a "clash", since it would never be followed: offer to keep what both ask for, such as by naming the exception in the broader rule ("..., except letters from the school"). Where the more particular rule stands above the broader one, both are followed by their order: not a clash. Nor are two rules about different details, or one that only adds to the other. "same" when both ask for the same thing, so that one could go with nothing lost.
+- kind: "exception_here" or "exception_there" when one of the two is a more particular rule that departs from the other, broader one: "exception_here" where the rule checked is the particular one, "exception_there" where the other is. List it whichever of the two stands above: their order is looked at afterwards, also once a rule has moved. Offer to keep what both ask for, such as by naming the exception in the broader rule ("..., except letters from the school"). "clash" when some document exists for which both rules cannot be followed and neither is an exception to the other. "same" when both ask for the same thing, so that one could go with nothing lost. Two rules about different details, or one that only adds to the other, are none of these.
 - quote_here, quote_there: the few words that clash, not the whole rule, copied exactly from the rule checked and from the other.
-- reason: one short plain sentence that reads the same under either rule, such as "An amount in a note can't follow both." It never gives a number or a place, never says "this rule" or "the other rule", and never says which one wins.
+- reason: one short plain sentence that reads the same under either rule, such as "An amount in a note can't follow both." It never gives a number or a place, never says "this rule" or "the other rule", and never says which one wins or stands above.
 - offer: how to settle it. A "same" pair is always "merge". ` + offerAsked + `
 - new_here and new_there: with "change", the new wording of the rule checked and of the other rule.
 - note: one short plain line on what the change leads to.

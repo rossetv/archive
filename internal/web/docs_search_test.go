@@ -178,6 +178,19 @@ func TestSearchReadingsShowNoPaperNotToBeSeenBesideThem(t *testing.T) {
 	}
 }
 
+func TestSearchReadingsMendAWordThatStandsOnlyOnAPaperNotToBeSeen(t *testing.T) {
+	e, _ := searchEnv(t)
+	// One letter from "spring", which is on Sam's paper.
+	e.shelve(t, searchPaper{e.AlexDoc, "2025-03-01", "The houseboat sprint."})
+	// Left as typed, it would tell Sam that the word stands somewhere.
+	if got := e.read(t, e.Sam, "sprint", ""); len(got.Mended) != 1 || got.Mended[0].To != "spring" {
+		t.Errorf("Sam's slip: %+v", got.Mended)
+	}
+	if got := e.read(t, e.Alex, "sprint", ""); len(got.Mended) != 0 || !slices.Equal(rowIDs(got.Documents), []int64{e.AlexDoc}) {
+		t.Errorf("Alex's word: %+v", got)
+	}
+}
+
 func TestSearchCloseNeverGivesOrCountsADocumentNotToBeSeen(t *testing.T) {
 	e, _ := searchEnv(t)
 	got := e.close(t, e.Sam, "boat dock charge", "")

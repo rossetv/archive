@@ -120,8 +120,8 @@ func TestOnePressMakesOneBatchAndSharesTheAgreedSum(t *testing.T) {
 	if len(runs) != 2 || a.Batch != b.Batch || !slices.Equal(runs[0].Together, []int64{b.ID}) {
 		t.Fatalf("runs %+v", runs)
 	}
-	// Four documents of 1,000,000 input and 600 output tokens, at half price.
-	if a.Estimate != 200_400 || b.Estimate != 200_400 || a.Tokens != 4_000_000 {
+	// Four documents of 1,000,000 input tokens at half price, rounded up.
+	if a.Estimate != 210_000 || b.Estimate != 210_000 || a.Tokens != 4_000_000 {
 		t.Errorf("agreed %d and %d, %d tokens", a.Estimate, b.Estimate, a.Tokens)
 	}
 	if next := w.start(Subject{Rules: []string{short}}); w.run(next[0].ID).Batch == a.Batch {
@@ -277,8 +277,8 @@ func TestSpendKeepsWithinAQuarterAndACent(t *testing.T) {
 	}{
 		"before any answer": {use: func(*world, int64) {}, within: true},
 		// Agreed 200,400: up to 260,500 is within.
-		"a little dearer":      {use: func(w *world, id int64) { w.answered(id, 65_000, 1) }, within: true},
-		"dearer by the answer": {use: func(w *world, id int64) { w.answered(id, 66_000, 1) }},
+		"a little dearer":      {use: func(w *world, id int64) { w.answered(id, 68_000, 1) }, within: true},
+		"dearer by the answer": {use: func(w *world, id int64) { w.answered(id, 69_000, 1) }},
 		"spent on bad answers": {use: func(w *world, id int64) {
 			w.exec(`UPDATE reprocess_runs SET cost = 300000 WHERE id = ?`, id)
 		}},
@@ -469,7 +469,7 @@ func TestWhatWasAgreedIsStoredNotTheFreshFigure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := w.run(runs[0].ID); r.Estimate != 200_400 || r.Tokens != 4_000_000 || r.FirstEstimate != 200_400 || r.FirstTokens != 4_000_000 {
+	if r := w.run(runs[0].ID); r.Estimate != 210_000 || r.Tokens != 4_000_000 || r.FirstEstimate != 210_000 || r.FirstTokens != 4_000_000 {
 		t.Errorf("%+v", r)
 	}
 }
@@ -574,7 +574,7 @@ func TestWhatWasSpentWithNoAnswerIsNotTakenOffTheRest(t *testing.T) {
 	if _, err := w.s.Retry(ctx, boss, id, "$0.30"); err != nil {
 		t.Fatal(err)
 	}
-	if r := w.run(id); r.Estimate != 401_000 {
+	if r := w.run(id); r.Estimate != 410_600 {
 		t.Errorf("agreed %d", r.Estimate)
 	}
 }
@@ -614,7 +614,7 @@ func TestStoppingBeforeAnyAnswerDoesNotLowerTheFigure(t *testing.T) {
 		if _, err := w.s.CarryOn(ctx, boss, id, got.Rest); err != nil {
 			t.Fatal(err)
 		}
-		if r := w.run(id); r.Estimate != 100_200 || r.Tokens != 2_000_000 {
+		if r := w.run(id); r.Estimate != 105_000 || r.Tokens != 2_000_000 {
 			t.Fatalf("agreed %d, %d tokens", r.Estimate, r.Tokens)
 		}
 	}

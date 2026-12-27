@@ -100,19 +100,20 @@ func TestEstimateSaysWhatItWouldTake(t *testing.T) {
 }
 
 func TestOutputIsAssumedSmallUntilAFillOrRedoIsKnown(t *testing.T) {
-	// Four documents of a million input tokens make 200,000, and each output
-	// token a call adds one more.
+	// Four documents of a thousand input tokens make 200, and each output
+	// token a call adds one more, rounded up to two digits.
 	for name, c := range map[string]struct {
 		known  string
 		agreed int64
 	}{
-		"nothing known":               {agreed: 200_400},
-		"only filings, which put out": {known: `('openai', 'gpt-6-luna', 'filing', 5, 0, 0, 500)`, agreed: 200_100},
-		"only filings, which think":   {known: `('openai', 'gpt-6-luna', 'filing', 5, 0, 0, 5000000)`, agreed: 200_400},
-		"its own use":                 {known: `('openai', 'gpt-6-luna', 'fill', 5, 0, 0, 5000)`, agreed: 201_000},
+		"nothing known":               {agreed: 600},
+		"only filings, which put out": {known: `('openai', 'gpt-6-luna', 'filing', 5, 0, 0, 500)`, agreed: 300},
+		"only filings, which think":   {known: `('openai', 'gpt-6-luna', 'filing', 5, 0, 0, 5000000)`, agreed: 600},
+		"its own use":                 {known: `('openai', 'gpt-6-luna', 'fill', 5, 0, 0, 5000)`, agreed: 1_200},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
+			w.f.bytes = 3300
 			if c.known != "" {
 				w.exec(`INSERT INTO ai_use VALUES ` + c.known)
 			}
@@ -159,6 +160,24 @@ func TestMoneyIsRoundedUp(t *testing.T) {
 	} {
 		if got := money(micros); got != want {
 			t.Errorf("money(%d) = %q, want %q", micros, got, want)
+		}
+	}
+}
+
+// An exact total would tell how many documents there are, those unseen too.
+func TestAnEstimateHoldsOnlyRoundSums(t *testing.T) {
+	w := newWorld(t)
+	w.f.bytes = docBytes + 333
+	e := w.estimate(fillCountry)
+	agreed, ok := parseAgreement(e.Agreed)
+	if !ok || e.Tokens != 4_100_000 || agreed.Tokens != 4_100_000 || agreed.Cost == nil || *agreed.Cost != 210_000 {
+		t.Errorf("%d tokens, agreed %+v", e.Tokens, agreed)
+	}
+	// Each of two subjects is rounded, so their shares are round too.
+	runs := w.start(fillCountry, redoBritish)
+	for _, r := range runs {
+		if got := w.run(r.ID); got.Estimate != 210_000 || got.Tokens != 4_100_000 {
+			t.Errorf("run %d is held to %d and %d tokens", r.ID, got.Estimate, got.Tokens)
 		}
 	}
 }

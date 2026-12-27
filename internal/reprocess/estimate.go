@@ -213,6 +213,9 @@ func (s *Service) plan(ctx context.Context, p authz.Principal, subjects []Subjec
 		if priced {
 			pt.cost = price.Cost(ai.Usage{InputTokens: int(pt.tokens), OutputTokens: int(math.Ceil(perCall * float64(size.Documents)))}, rate == half)
 		}
+		// Exact figures would tell how many documents there are, so only round
+		// ones are shown, agreed, stored and logged.
+		pt.tokens, pt.cost = roundUp(pt.tokens), roundUp(pt.cost)
 		total, tokens = total+pt.cost, tokens+pt.tokens
 	}
 
@@ -333,22 +336,25 @@ func spent(micros int64) string {
 	return money(micros)
 }
 
+// roundUp rounds up to two digits.
+func roundUp(n int64) int64 {
+	step := int64(1)
+	for step*100 <= n {
+		step *= 10
+	}
+	return (n + step - 1) / step * step
+}
+
 // figure is what carrying on or trying again would take, as the person sees it
 // and sends it back: dollars, or the tokens where no price is known.
 func figure(run Run, s Spending) string {
 	if run.Priced {
 		return spent(s.Rest)
 	}
-	n := s.RestTokens
-	if n <= 0 {
+	if s.RestTokens <= 0 {
 		return ""
 	}
-	// Rounded up to two digits.
-	step := int64(1)
-	for step*100 <= n {
-		step *= 10
-	}
-	digits := strconv.FormatInt((n+step-1)/step*step, 10)
+	digits := strconv.FormatInt(roundUp(s.RestTokens), 10)
 	for i := len(digits) - 3; i > 0; i -= 3 {
 		digits = digits[:i] + "," + digits[i:]
 	}

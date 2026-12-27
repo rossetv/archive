@@ -82,7 +82,10 @@ export function sync() {
   sameHolder();
   const want = wanted();
   if (!want) {
-    T.close = null;
+    if (T.close) {
+      T.close = null;
+      listed();
+    }
     stop();
     return;
   }
@@ -92,9 +95,10 @@ export function sync() {
     else if (want.ask && silent === want.ask) T.close = { key: want.key, state: 'silent', documents: [] };
     else T.close = { key: want.key, state: 'due', documents: [] };
     told();
-    if (again && kept) refresh(want);
-    // Kept from before the person went elsewhere, where a document may have been trashed or moved.
-    else if (kept && kept.visit !== T.lib) prune(want.key);
+    // What a document steps through follows what is now up.
+    listed();
+    // Also what was kept from before the person went elsewhere, where a document may have changed or gone.
+    if (kept && (again || kept.visit !== T.lib)) refresh(want);
   }
   again = false;
   // Words still being read are not to be sent: what comes of the reading brings it back here.
@@ -198,15 +202,19 @@ async function send() {
 
 async function refresh(want) {
   const lib = T.lib;
+  answers.get(want.key).visit = lib;
   const res = await post(want.params, want.ask);
   if (T.lib !== lib) return;
   // With no answer, what is kept stands, less what has gone.
   if (res.state !== 'ok') return prune(want.key);
   const got = kept(res);
   answers.set(want.key, got);
-  if (T.close?.key !== want.key) return;
+  if (T.close?.key !== want.key || wanted()?.key !== want.key) return;
+  const still = new Set(got.documents.concat(T.docs).map((d) => d.id));
+  const gone = new Set(T.close.documents.map((d) => d.id).filter((id) => !still.has(id)));
+  if (gone.has(T.current)) T.current = null;
   T.close = { key: want.key, ...got };
-  arrive();
+  arrive(gone);
 }
 
 // Words from an address are read once, for the text to send.
@@ -241,12 +249,14 @@ function told() {
 
 const show = () => { if (T.docs.length) drawUnder(); else { drawMain(); drawRail(); } };
 
-function arrive() {
+// gone: the documents that were up and are no longer.
+function arrive(gone = new Set()) {
   // Not set up after all: nothing on the screen speaks of meaning.
   if (T.close.state === 'off') S.near = false;
   told();
   if (T.docs.length) {
     drawUnder();
+    if (gone.size) drawPreview();
     listed();
     return;
   }

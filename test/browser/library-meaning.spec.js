@@ -17,6 +17,9 @@ const gate = () => {
   return { held, release };
 };
 
+// The Library stands until the document has come, and going back before that visits nothing anew.
+const gone = (page) => expect(page.locator('#results')).toHaveCount(0);
+
 const sent = async (standin) => (await fetch(`${standin.info.control}/embeds`, { signal: AbortSignal.timeout(10_000) })).json();
 
 const open = async (page) => {
@@ -49,13 +52,15 @@ test('words no page has together come close in meaning, quoted, and are kept for
   await close(page).first().dblclick();
   // Nothing of what was typed is on the page to be marked.
   await expect(page).toHaveURL(/#\/doc\/\d+(\?page=\d+)?$/);
+  await gone(page);
   await page.goBack();
   await expect(close(page).first()).toContainText('Home insurance renewal');
-  expect(requests).toEqual([HEATING]);
+  // On the way back our own server is asked again, which has the vector.
+  await expect.poll(() => requests).toEqual([HEATING, HEATING]);
 
   await page.reload();
   await expect(close(page).first()).toContainText('Home insurance renewal');
-  expect(requests).toEqual([HEATING, HEATING]);
+  expect(requests).toEqual([HEATING, HEATING, HEATING]);
 });
 
 test('words of another language find the English papers', async ({ page }) => {
@@ -144,7 +149,7 @@ test('with no answer the words are searched all the same, and one line says so',
 
 const toTrash = (page, id) => page.evaluate(async (doc) => (await fetch(`/api/documents/${doc}/trash`, { method: 'POST', headers: { 'X-Archive': '1', 'X-Requested-With': 'XMLHttpRequest' } })).status, id);
 
-test('what has left the Library leaves what is close in meaning on the way back', async ({ page, standin, expectError }) => {
+test('with no answer on the way back, what has left the Library still leaves what is close in meaning', async ({ page, standin, expectError }) => {
   const box = await open(page);
   await box.fill(HEATING);
   await expect(close(page).first()).toBeVisible();
@@ -155,24 +160,29 @@ test('what has left the Library leaves what is close in meaning on the way back'
   const read = page.locator(`#close .entry[data-id="${ids[3]}"]`);
   await read.evaluate((el) => scrollBy(0, el.getBoundingClientRect().top - 300));
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, opened);
-  await expect(page.locator('.reader').first()).toBeVisible();
+  await gone(page);
   expect(await toTrash(page, opened)).toBe(204);
   // As if it had gone to a collection this person cannot see.
-  await page.route(`**/api/documents/${moved}`, (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
+  const looked = gate();
+  await page.route(`**/api/documents/${moved}`, async (route) => { await looked.held; await route.fulfill({ status: 404, json: { error: 'not found' } }); });
   expectError(404, `/api/documents/${moved}`);
+  await page.route('**/api/search/close*', (route) => route.fulfill({ json: { state: 'silent', documents: [] } }));
   await fetch(`${standin.info.control}/embeds`, { method: 'POST', signal: AbortSignal.timeout(10_000) });
   const requests = asked(page);
   let checked = 0;
   page.on('response', (r) => { if (/\/api\/documents\/\d+$/.test(r.url())) checked++; });
   await page.goBack();
   await expect(read).toBeVisible();
-  const before = (await read.boundingBox()).y;
+  // Read in one go: the list that follows draws the row anew.
+  const top = () => page.evaluate((id) => document.querySelector(`#close .entry[data-id="${id}"]`).getBoundingClientRect().y, ids[3]);
+  const before = await top();
+  looked.release();
   await expect(page.locator(`#close .entry[data-id="${opened}"]`)).toHaveCount(0);
   await expect(page.locator(`#close .entry[data-id="${moved}"]`)).toHaveCount(0);
   await expect(close(page)).toHaveCount(ids.length - 2);
   expect(checked).toBe(ids.length);
-  expect(Math.abs((await read.boundingBox()).y - before)).toBeLessThan(1);
-  expect(requests).toEqual([]);
+  expect(Math.abs(await top() - before)).toBeLessThan(1);
+  expect(requests).toEqual([HEATING]);
   expect(await sent(standin)).toEqual([]);
 });
 
@@ -383,6 +393,38 @@ test('words that have been typed over are not sent when the list for them comes'
   read.release();
   await expect(close(page).first()).toContainText('Home insurance renewal');
   expect(requests).toEqual([HEATING]);
+});
+
+test('Next on a result goes on through the search it was opened from, also one answered before', async ({ page }) => {
+  const box = await open(page);
+  await box.fill(HEATING);
+  await expect(close(page).first()).toContainText('Home insurance renewal');
+  await (await searchBox(page)).fill(WARRANTY);
+  await expect(close(page).first()).toContainText('Appliance warranty');
+  await (await searchBox(page)).fill(HEATING);
+  await expect(close(page).first()).toContainText('Home insurance renewal');
+  await box.press('Enter');
+  const ids = await close(page).evaluateAll((all) => all.map((el) => el.dataset.id));
+  await close(page).first().dblclick();
+  await expect(page.locator('.reader').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Next document' }).first().click();
+  await expect(page).toHaveURL(new RegExp(`#/doc/${ids[1]}\\b`));
+});
+
+test('a title corrected on a result’s own page is the one shown on the way back', async ({ page, standin }) => {
+  const box = await open(page);
+  await box.fill(HEATING);
+  await expect(close(page).first()).toBeVisible();
+  await box.press('Enter');
+  const id = await close(page).first().getAttribute('data-id');
+  await close(page).first().dblclick();
+  await gone(page);
+  const res = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { title: 'Boiler cover, corrected' } });
+  expect(res.status()).toBe(200);
+  await fetch(`${standin.info.control}/embeds`, { method: 'POST', signal: AbortSignal.timeout(10_000) });
+  await page.goBack();
+  await expect(page.locator(`#close .entry[data-id="${id}"]`)).toContainText('Boiler cover, corrected');
+  expect(await sent(standin)).toEqual([]);
 });
 
 test('a document pressed in the panel is the one selected, in the order the person has', async ({ page, isMobile }) => {

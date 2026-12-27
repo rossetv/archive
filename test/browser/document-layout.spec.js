@@ -160,6 +160,32 @@ test('Back from page 17 is one step to the list where it was left, and Forward a
   expect(await topOf(page, 17)).toBeLessThan(150);
 });
 
+test('a reload while still scrolling comes back to the page and the spot scrolled to', async ({ page, samples }) => {
+  await page.setViewportSize({ width: page.viewportSize().width, height: 500 });
+  await open(page, samples.agreement, 17);
+  await expect(page.getByRole('img', { name: 'Page 17 of 48', exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => history.state.spot?.at?.n)).toBe(17);
+  // In one go, as the spot is otherwise kept a moment after the scroll has stopped.
+  const was = await page.evaluate(() => new Promise((done) => {
+    const top = document.querySelector('.leaf[aria-label="Page 17 of 48"]');
+    scrollBy({ top: 350, behavior: 'instant' });
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      done({ said: document.querySelector('.bar.doc .at .count').textContent, spot: top.getBoundingClientRect().top });
+      location.reload();
+    }));
+  }));
+  await expect(async () => {
+    await expect(counter(page)).toHaveText(was.said);
+    expect(Math.abs(await topOf(page, 17) - was.spot)).toBeLessThanOrEqual(3);
+  }).toPass();
+  // Taken once: the same address followed afresh is the top of its page.
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await page.evaluate((id) => { location.hash = `#/doc/${id}?page=17`; }, samples.agreement);
+  await expect(counter(page)).toHaveText('17 of 48');
+  await expect.poll(() => topOf(page, 17)).toBeGreaterThan(0);
+});
+
 test('a reload comes back to the same spot of the text', async ({ page, samples }) => {
   await open(page, samples.agreement);
   await expect(leaf(page, 1)).toBeVisible();

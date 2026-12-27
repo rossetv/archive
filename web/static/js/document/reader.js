@@ -1,4 +1,5 @@
 // The pages or the text of the document.
+import { session } from '../api.js';
 import { h } from '../dom.js';
 import { stepLabel } from '../common.js';
 import { draw } from '../document.js';
@@ -86,8 +87,10 @@ function scrolled() {
   scroll.on('move', () => {
     if (!here()) return;
     mine.scroll.place = scroll.place;
-    if (scroll.now === mine.page) return;
+    const turned = scroll.now !== mine.page;
     mine.page = scroll.now;
+    if (mine.scroll.started) session.set(LEFT, JSON.stringify(spotNow()));
+    if (!turned) return;
     showPage();
     keepSoon();
   });
@@ -129,6 +132,7 @@ export function endPages() {
   st.scroll.pages.end();
   st.pages?.end();
   st.scroll = null;
+  session.drop(LEFT);
 }
 
 addEventListener('resize', () => st?.scroll?.pages.resize());
@@ -141,7 +145,17 @@ function keepSoon() {
   clearTimeout(keeping);
   keeping = setTimeout(keepPage, KEEP_MS);
 }
-addEventListener('pagehide', keepPage);
+
+// What is put in an entry only as its page goes is lost: by Chromium on a reload, by WebKit often. So the spot is also
+// noted in the tab at every move, which nothing limits, for a reload to take once. A link opened anew has no part in it.
+const LEFT = 'archive-spot';
+const anew = performance.getEntriesByType('navigation')[0]?.type === 'navigate';
+let left = anew ? null : JSON.parse(session.get(LEFT) || 'null');
+export function takeSpot(id) {
+  const spot = left?.id === id ? left : null;
+  left = null;
+  return spot;
+}
 
 // Whether the address is this document's. It is not while a way Back waits for an answer.
 const here = () => location.hash.split('?')[0] === '#/doc/' + encodeURIComponent(st?.id);
@@ -156,6 +170,11 @@ addEventListener('popstate', () => {
   }
 });
 
+function spotNow() {
+  const { n, fy, over, pic, y } = st.scroll.pages.place;
+  return { id: st.id, page: st.page, mode: st.mode, at: scrollY > 1 ? { n, fy, over, pic, y } : null };
+}
+
 function keepPage() {
   clearTimeout(keeping);
   if (!st?.scroll?.started || !here()) return;
@@ -167,8 +186,7 @@ function keepPage() {
   else q.delete('page');
   const rest = q.toString();
   const hash = rest ? `${path}?${rest}` : path;
-  const { n, fy, over, pic, y } = st.scroll.pages.place;
-  const spot = { id: st.id, page: st.page, mode: st.mode, at: scrollY > 1 ? { n, fy, over, pic, y } : null };
+  const spot = spotNow();
   if (hash === location.hash && JSON.stringify(spot) === JSON.stringify(history.state?.spot)) return;
   try {
     replace(hash, { spot });

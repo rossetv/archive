@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
 import { st, setState, url, settle, SET_KEY } from './document/state.js';
 import { LEFT_IN_DOUBT, askOn, patiently } from './review/pile.js';
-import { reader, setMode, startPages, endPages, beingRead, pageless } from './document/reader.js';
+import { reader, setMode, startPages, endPages, takeSpot, beingRead, pageless } from './document/reader.js';
 import { callout, halfAnswered } from './document/callout.js';
 import { along, head, details, tags, note, addAttribute, actions, historyList, fitBoxes, wordOf } from './document/side.js';
 import { drawBar, placeBar } from './document/bar.js';
@@ -27,9 +27,10 @@ const fields = (mine, selector) => [mine.root, mine.sheet?.panel].flatMap((el) =
 export async function render(root, params, ctx) {
   const query = new URLSearchParams(location.hash.split('?')[1] || '');
   const q = query.get('q') || '';
-  const page = Math.max(1, parseInt(query.get('page'), 10) || 1);
-  // Where the reader stood when they left this entry of the history, or reloaded it.
-  const left = history.state?.spot;
+  // Where the reader stood when they reloaded this entry of the history, or left it. The address may be a page behind.
+  const reloaded = takeSpot(params.id);
+  const page = reloaded?.page ?? Math.max(1, parseInt(query.get('page'), 10) || 1);
+  const left = reloaded ?? history.state?.spot;
   const spot = left?.id === params.id && left.page === page ? left : null;
   setState({ root, ctx, id: params.id, doc: null, spot, mode: spot?.mode ?? (q ? 'text' : 'page'), page, jump: q && !spot ? page : 0, q, editing: null, adding: {}, drafts: {}, queue: Promise.resolve(), pending: 0, writes: 0, pill: null, shown: '', since: 0, timer: null });
   const mine = st;

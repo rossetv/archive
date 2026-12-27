@@ -5,7 +5,7 @@ import { put, T, M, plain, resetFilters, S } from './library/state.js';
 import { load, openView, goTo, writeAddress, keepPlace, keepAnswer, restore, onVisibility, onPopstate } from './library/data.js';
 import { drawRail } from './library/rail.js';
 import { emptyArchive, drawMain, redrawMain } from './library/main-view.js';
-import { drawPreview, loadShot, markShown } from './library/preview.js';
+import { drawPreview, loadShot, markShown, shownByDefault } from './library/preview.js';
 import { tilePictures, markStuck } from './library/list.js';
 import { searchBar, drawBarCount, focusSearch } from './library/search.js';
 import { releaseCard } from './library/arrivals.js';
@@ -32,7 +32,7 @@ export function drawAll(keep) {
   if (keep) redrawMain(keep);
   else drawMain();
   // Drawing the preview again would blink its picture.
-  if (!keep?.has(T.current ?? T.docs.find((d) => d.status === 'ready')?.id)) drawPreview();
+  if (!keep?.has(T.current ?? shownByDefault()?.id)) drawPreview();
   drawBar();
 }
 

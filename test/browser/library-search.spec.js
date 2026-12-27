@@ -152,3 +152,22 @@ test.describe('for somebody who sees one collection', () => {
     await expect(panel(page)).not.toContainText('fixtures');
   });
 });
+
+test('the row lit and previewed while typing is the first, which Enter goes to, also where it needs a look', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has no preview pane');
+  await page.route('**/api/documents?*', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    if (route.request().url().includes('q=')) body.documents[0].status = 'needs';
+    await route.fulfill({ response: res, json: body });
+  });
+  const box = await open(page);
+  await box.fill('insurance');
+  const first = rows(page).first();
+  await expect(first).toContainText('Needs a look');
+  await expect(first).toHaveClass(/current/);
+  await expect(page.locator('.preview h2')).toHaveText(await first.getAttribute('aria-label'));
+  await box.press('Enter');
+  await expect(first).toBeFocused();
+  await expect(first).toHaveClass(/current/);
+});

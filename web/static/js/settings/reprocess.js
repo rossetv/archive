@@ -50,7 +50,7 @@ function tokens(n) {
   return count(Math.ceil(n / step) * step);
 }
 
-const DAY = { day: 'can take up to two days', usually_day: 'is usually done within a day' };
+const DAY = { day: 'It can take up to two days', usually_day: 'It is usually done within a day' };
 
 // What an estimate says of the money, in words: never a figure that is not known.
 function costWords(est) {
@@ -59,9 +59,9 @@ function costWords(est) {
   const day = DAY[est.within];
   if (!est.known) {
     return [h('b', null, 'Cost not known: '),
-      `Archive has no price for the model you use. It would send about ${tokens(est.tokens)} tokens on your own AI key${day ? `, and ${day}` : ''}.`];
+      `Archive has no price for the model you use. It would send about ${tokens(est.tokens)} tokens on your own AI key.${day ? ` ${day}.` : ''}`];
   }
-  const rate = day ? `, at the provider’s half price, which ${day}` : '';
+  const rate = day ? `, at the provider’s half price. ${day}` : '';
   return [h('b', null, capital(amount(est.cost))),
     est.unseen ? ` in all, including ${UNSEEN}. This is an estimate${rate}.` : ` on your own AI key. This is an estimate${rate}.`];
 }

@@ -219,6 +219,11 @@ test('a message never covers an open sheet, and its Undo stays reachable', async
 
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
+  // Said again, since a slow machine may take longer to get here than a message stays.
+  await page.evaluate(async () => {
+    const { toast } = await window.appModule('toast.js');
+    toast('a.pdf added', { action: { label: 'Open', fn: () => {} } });
+  });
   await account(page).click();
   await expect.poll(() => clearOf(page, page.getByRole('menu'))).toBe(true);
 });

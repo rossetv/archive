@@ -77,11 +77,20 @@ Turn on **Account**, and the letters a provider sends about one account come tog
 
 ## Rules
 
-Each attribute's rule is on its own page. Rules that span several are plain-language rules in **Settings, Classification rules**; where one of those disagrees with an attribute's rule, it wins. To say which collection documents go to, edit the collection rules in **Settings, Collections**. The filing AI is told today's date (the server's), so a rule may speak of past or future dates.
+Each attribute's rule is on its own page. Rules that span several are numbered, plain-language rules in **Settings, Classification rules**; where one of those disagrees with an attribute's rule, it wins. To say which collection documents go to, edit the collection rules in **Settings, Collections**. The filing AI is told today's date (the server's), so a rule may speak of past or future dates.
 
-When you save a plain-language rule, an attribute's included, the AI checks whether filing can follow it. **Can't work** (red) or **Could be better** (amber) opens to the reason and, where it can, a suggested rule: press **Use this rule** and save, or **Keep mine**. A rule the AI has yet to judge says **Not checked yet**, or why its check failed, with **Try again**. Fixed collection rules, such as "email from this address", are not checked.
+Where two numbered rules disagree and you do nothing, the one nearer the top wins. A rule that only makes an exception to a broader one, such as for school letters, is no clash: it is followed for the documents it names, wherever it stands.
 
-The check never blocks a save. It uses your own AI key and the model you chose for filing, and also runs on unchecked rules when you first open their page, again after an update that changes what filing can do, and, for classification rules that did not pass, after you turn an attribute on or off or add one. It is an AI's judgement and can be wrong.
+When you save a plain-language rule, an attribute's included, the AI checks it:
+
+- Two numbered rules that clash are both marked **Clashes with rule N**, with a suggestion. Accept it (such as **Change both rules** or **Merge into one rule**), answer the question it asks instead, or press **Keep both as they are**. An accepted change is stored only when you press **Save**.
+- Two that ask for the same thing are marked **Says the same as rule N**, with one rule offered for both.
+- A rule that filing cannot follow says **Can't work** (red) or **Could be better** (amber). Open it for the reason and, where there is one, a suggested rule: press **Use this rule** and save, or **Keep mine**. A rule in a clash shows only the clash until you change or keep it.
+- A rule the AI has yet to judge says **Not checked yet**, or why its check failed, with **Try again**. Fixed collection rules, such as "email from this address", are not checked.
+
+Clashes and rules that can't work also wait in **Activity**, under **Needs a look**, for those who may change settings (for collection rules, who also see every collection).
+
+The check never blocks a save. It uses your own AI key and the model you chose for filing. It goes on after you leave the page, covers the rules you already have once after an update that changes what it checks, and tries again later where the AI did not answer. Classification rules that did not pass are checked again after you turn an attribute on or off or add one. Default rules left as shipped are not compared with each other, except when you put one back. It is an AI's judgement and can be wrong.
 
 ## Find
 

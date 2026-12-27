@@ -51,7 +51,7 @@ func TestSenderRulePlacesVouchedForMailAndNeverForgedMail(t *testing.T) {
 		t.Fatalf("held: %+v %v", held, err)
 	}
 	for _, h := range held {
-		if _, err := e.svc.AcceptHeld(context.Background(), h.ID, 1); err != nil {
+		if _, _, err := e.svc.AcceptHeld(context.Background(), h.ID, 1); err != nil {
 			t.Fatal(err)
 		}
 	}

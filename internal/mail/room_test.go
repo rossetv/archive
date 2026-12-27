@@ -91,14 +91,14 @@ func TestADiskErrorWhileFilingHeldMailKeepsIt(t *testing.T) {
 		att{name: "b.pdf", mime: "application/pdf", body: append(pdf("b"), make([]byte, 64<<10)...)}))
 	// Fails inside the second attachment.
 	e.svc.stored = func(r io.Reader) io.Reader { return &failingReader{r, 20 << 10} }
-	if n, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err == nil {
+	if n, _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err == nil {
 		t.Fatalf("accept = %d, no error", n)
 	}
 	if e.n(`SELECT count(*) FROM held_mail`) != 1 {
 		t.Fatal("the message is gone")
 	}
 	e.svc.stored = nil
-	if n, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err != nil || n != 2 {
+	if n, _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err != nil || n != 2 {
 		t.Fatalf("accept again = %d, %v", n, err)
 	}
 }
@@ -113,7 +113,7 @@ func TestFilingHeldMailWaitsForTheHeavySlot(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := e.svc.AcceptHeld(ctx, held[0].ID, 1)
+		_, _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1)
 		done <- err
 	}()
 	select {

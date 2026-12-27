@@ -61,8 +61,27 @@ func (s *Service) noteParts(ctx context.Context, ref string, h message.Header, w
 	switch {
 	case w.broken:
 		s.noteSkipped(ctx, ref+":damaged", h, "The message is damaged; part of it may be missing")
-	case w.files == 0 && unread == 0:
+	case w.files == 0 && unread == 0 && !w.partial:
 		s.noteSkipped(ctx, ref+":empty", h, noAttachments)
+	}
+}
+
+// noteLeft says that a message was kept because not all of it was read or filed,
+// what was not, and where it is. It takes the place of what an earlier filing said.
+func (s *Service) noteLeft(ctx context.Context, ref string, h message.Header, partial bool, over []string, where string) {
+	ref += ":left"
+	if _, err := s.DB.W.ExecContext(ctx, `DELETE FROM mail_skipped WHERE ref = ?`, ref); err != nil {
+		slog.Warn("skipped mail not updated", "err", err)
+	}
+	var says []string
+	if partial {
+		says = append(says, "Not all of the message could be read, so files may be missing")
+	}
+	if len(over) > 0 {
+		says = append(says, fmt.Sprintf("Archive files %d files of a message at a time, so these were not filed: %s", limits.MaxMailFiles, strings.Join(over, ", ")))
+	}
+	if len(says) > 0 {
+		s.noteSkipped(ctx, ref, h, strings.Join(append(says, "The message is "+where), ". "))
 	}
 }
 

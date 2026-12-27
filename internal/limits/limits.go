@@ -78,6 +78,26 @@ const (
 	// HeldMailTTL is how long a held message waits for an admin before it is
 	// dropped.
 	HeldMailTTL = 30 * 24 * time.Hour
+	// MaxMailAttachments caps the attachments read of one message, and MaxMailParts
+	// all its parts, with its text and the small pictures of its layout.
+	MaxMailAttachments = 200
+	MaxMailParts       = 5000
+	// MaxMailFiles caps the files filed from one message at a time: as many as one
+	// upload in the browser takes.
+	MaxMailFiles = 50
+	// MaxMailHeaderBytes caps the header of a message, and MaxPartHeaderBytes that
+	// of one of its parts: a header is read whole, and an ordinary one takes a few KB.
+	MaxMailHeaderBytes = 256 << 10
+	MaxPartHeaderBytes = 64 << 10
+	// MailNameBytes is how much is kept of an attachment's name: the longest most
+	// file systems take.
+	MailNameBytes = 255
+	// MailLineBytes is how much is kept of a subject or a Message-ID: the longest
+	// line a message may have (RFC 5322).
+	MailLineBytes = 998
+	// MailAddressBytes is the longest sender's address read: 64 bytes, the @ and
+	// a domain of 255 (RFC 5321).
+	MailAddressBytes = 320
 	// InlineImageSkipBytes: inline mail images smaller than this are signatures
 	// and logos, not documents.
 	InlineImageSkipBytes = 20 << 10

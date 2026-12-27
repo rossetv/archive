@@ -70,7 +70,7 @@ func TestOnlyAHeaderThatReadsOneWayProvesItsSender(t *testing.T) {
 			if err != nil || len(held) != 1 || held[0].Reason != reasonAuth || held[0].CanAllow {
 				t.Fatalf("held = %+v, %v", held, err)
 			}
-			if n, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err != nil || n != 1 {
+			if n, _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err != nil || n != 1 {
 				t.Fatalf("accept = %d, %v", n, err)
 			}
 			if e.n(proven) != 0 {

@@ -13,6 +13,8 @@ It uses one at a time. If you change, the other's settings and password are kept
 
 Whichever you choose, list the senders you trust under **Who may send in**, each with the Archive user their documents are filed as. `*@example.com` allows everyone at a domain.
 
+Archive files 50 files from one message, and reads 200 attachments at most. What it leaves out has to be sent in another message. **Recently skipped**, in the same settings, and the confirmation email say so, and where the original is: Archive does not delete it.
+
 ## Mailbox (IMAP)
 
 In **Settings, Email inbox**, choose **Mailbox (IMAP)**. **Server** is your provider's IMAP server, such as `imap.mail.me.com` for iCloud, `imap.gmail.com` for Gmail or `imap.fastmail.com` for Fastmail. Enter the **Email address or login** and the **Password**: most providers want an app password, made in your account's security settings (Gmail offers one only once 2-Step Verification is on). In **Addresses to accept**, put the address people send documents to.
@@ -33,7 +35,7 @@ Amazon saves each message in a private bucket in your AWS account, and Archive c
 6. In Archive, with **Amazon SES** still chosen (choose it again if you left the page), fill in the fields: **AWS region**, **Bucket** and **Folder in the bucket** from the Outputs, **Access key ID** and **Secret access key** from step 5, and the address from step 2 under **Addresses to accept**. Then **Test connection** and save.
 7. Try it: send a PDF to your new address from one listed under **Who may send in**, wait a minute and press **Check now**.
 
-Archive deletes a message from the bucket once it has held it, or dealt with a listed sender's attachments. Those it could not file, such as a Word file or a damaged PDF, are deleted too, so the sender has to send them again in a form Archive can file. Anything it leaves, such as mail for another address, mail too large or unreadable, mail that Archive stopped twice while reading, or mail there is no room to hold, stays there, as does mail it never collected. The bucket deletes it after 30 days. Messages over about 30 MB may not get through at all, because of Amazon's limit.
+Archive deletes a message from the bucket once it has held it, or dealt with a listed sender's attachments. Those it could not file, such as a Word file or a damaged PDF, are deleted too, so the sender has to send them again in a form Archive can file. Anything it leaves, such as mail for another address, mail too large or unreadable, mail with more in it than Archive files from one message, mail that Archive stopped twice while reading, or mail there is no room to hold, stays there, as does mail it never collected. The bucket deletes it after 30 days. Messages over about 30 MB may not get through at all, because of Amazon's limit.
 
 ## What is held
 
@@ -43,7 +45,7 @@ A message is held, and nothing is filed, when:
 - your mail provider, or Amazon, does not confirm who sent it (SPF, DKIM or DMARC), or the lines of its header end in different ways, so that this cannot be relied on. **Turn away forged senders**, under **Trust**, switches this check off; do that only if your provider adds no such results. It is one setting for both kinds of inbox, so keep it on with Amazon SES and look at it when you change the kind;
 - it has still failed to file after a day.
 
-Held mail waits under **Activity** for up to 30 days, where an admin files it once, allows the sender or discards it.
+Held mail waits under **Activity** for up to 30 days, where an admin files it once, allows the sender or discards it. A message with more than 50 files stays there after the first 50 are filed: file it once more for the next 50.
 
 ## Confirmation emails
 

@@ -11,6 +11,8 @@ import (
 	"unicode"
 
 	"github.com/emersion/go-message"
+
+	"github.com/rossetv/archive/internal/limits"
 )
 
 const (
@@ -42,7 +44,7 @@ func (s *Service) HeldText(ctx context.Context, id int64) (text string, cut bool
 		return "", false, err
 	}
 	defer done()
-	words := &wordReader{plainRoom: maxTextSource, markupRoom: maxTextSource}
+	words := &wordReader{plainRoom: maxTextSource, markupRoom: maxTextSource, parts: limits.MaxMailParts}
 	text, _, cut = words.of(e.Entity, 0, 0)
 	if read.err != nil {
 		return "", false, read.err
@@ -50,11 +52,14 @@ func (s *Service) HeldText(ctx context.Context, id int64) (text string, cut bool
 	return text, cut, nil
 }
 
-// wordReader gathers a message's words, reading no more than its room.
-type wordReader struct{ plainRoom, markupRoom int }
+// wordReader gathers a message's words, reading no more than its room and so many parts.
+type wordReader struct{ plainRoom, markupRoom, parts int }
 
 // of returns the words of e, and whether all of them came from plain text.
 func (w *wordReader) of(e *message.Entity, nesting, forwarded int) (text string, plain, cut bool) {
+	if w.parts--; w.parts < 0 {
+		return "", true, true
+	}
 	mediaType, _, err := e.Header.ContentType()
 	if err != nil {
 		mediaType = firstWord(mediaType)
@@ -63,7 +68,7 @@ func (w *wordReader) of(e *message.Entity, nesting, forwarded int) (text string,
 	if err != nil {
 		disp = firstWord(disp)
 	}
-	if mr := e.MultipartReader(); mr != nil {
+	if parts := partsOf(e); parts != nil {
 		if nesting >= maxNesting {
 			return "", true, true
 		}
@@ -71,9 +76,9 @@ func (w *wordReader) of(e *message.Entity, nesting, forwarded int) (text string,
 		var chosen string
 		var chosenPlain, chosenCut bool
 		plain = true
-		for {
-			p, err := mr.NextPart()
-			if err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err) {
+		for w.parts >= 0 {
+			p, err := parts.next()
+			if err != nil {
 				break // the end, or a message that breaks off
 			}
 			t, isPlain, isCut := w.of(p, nesting+1, forwarded)
@@ -99,8 +104,8 @@ func (w *wordReader) of(e *message.Entity, nesting, forwarded int) (text string,
 		if forwarded >= maxForwardDepth {
 			return "", true, true
 		}
-		inner, err := message.Read(e.Body)
-		if err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err) {
+		inner, err := readMessage(e.Body)
+		if err != nil {
 			return "", true, false
 		}
 		return w.of(inner, nesting, forwarded+1)

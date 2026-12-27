@@ -1033,7 +1033,11 @@ func (s *Service) decide(ctx context.Context, in *inbox, size int64, uid msgUID)
 			if !automatic(e.Header) && !echo {
 				told = &confirmation{user: owner, subject: subject, inbox: deliveredTo(e.Header, cfg), messageID: messageID(e.Header), files: listed}
 			}
-			return fmt.Sprintf("imported %d", n), told, nil
+			outcome := fmt.Sprintf("imported %d", n)
+			if leftOut(listed) {
+				outcome += inPart
+			}
+			return outcome, told, nil
 		}
 		// A user who cannot upload does not get documents filed for them.
 		reason = reasonNoUpload
@@ -1107,7 +1111,30 @@ func (s *Service) principal(ctx context.Context, userID int64) (authz.Principal,
 	return p, err
 }
 
-// file ingests each attachment of e as a document filed as p. ref names this
+// inPart ends the outcome of a message whose original has to stay, since not all
+// of it was read or filed.
+const inPart = ", not all of it"
+
+// leftOut reports whether the files of a message say so.
+func leftOut(listed []letter.File) bool {
+	return slices.ContainsFunc(listed, func(f letter.File) bool { return f.Was == letter.Kept })
+}
+
+// original says where a message is that is not filed whole, and how long.
+func original(cfg settings.Mail, held bool) string {
+	switch {
+	case held:
+		return "under Activity, for 30 days after it was held"
+	case cfg.IsSES():
+		return "in the inbox’s Amazon bucket, which deletes it after 30 days"
+	}
+	return "in the mailbox’s " + doneFolder(cfg) + " folder"
+}
+
+// file ingests each attachment of e as a document filed as p, up to
+// limits.MaxMailFiles at a time, and names the rest as not filed. If any of the
+// message is left out, the files end in letter.Kept, and the caller must not
+// delete the original. ref names this
 // message in the skipped list, and its ingest key when it has no Message-ID.
 // held is set when the message is a held one. cfg's kind is the one the message
 // came through. It returns the number of documents and what became of each file.
@@ -1120,6 +1147,8 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *entity, cfg se
 	to := deliveredTo(e.Header, cfg)
 	proven := senderProven(cfg, e)
 	n, unread := 0, 0
+	brought := 0 // of n, those that were not in the archive before this message or its last filing by hand
+	var over []string
 	listed := []letter.File{}
 	made := map[int64]bool{}
 	// list keeps one entry for each document.
@@ -1136,6 +1165,15 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *entity, cfg se
 		name := a.Name
 		if name == "" {
 			name = unnamed(a.Index)
+		}
+		full := brought >= limits.MaxMailFiles
+		leave := func() error {
+			over = append(over, shorten(name))
+			list(name, 0, letter.Over)
+			return nil
+		}
+		if full && (held == nil || held.filed == 0) {
+			return leave()
 		}
 		tr := &trackReader{r: r}
 		var src io.Reader = tr
@@ -1158,6 +1196,9 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *entity, cfg se
 			if found {
 				n++
 				return nil
+			}
+			if full {
+				return leave()
 			}
 			src = bytes.NewReader(data)
 		}
@@ -1188,9 +1229,10 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *entity, cfg se
 		was := letter.Filed
 		if res.Duplicate && !res.Repeat {
 			was = letter.Already
+		} else {
+			brought++
 		}
 		list(name, res.DocumentID, was)
-
 		if held != nil {
 			s.noteFiled(ctx, held.id, n)
 		}
@@ -1203,6 +1245,11 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *entity, cfg se
 		s.noteParts(ctx, ref, e.Header, w, len(w.unopened)+unread)
 		for _, name := range w.unopened {
 			list(name, 0, letter.Damaged)
+		}
+		where := original(cfg, held != nil)
+		s.noteLeft(ctx, ref, e.Header, w.partial, over, where)
+		if w.partial || len(over) > 0 {
+			list(where, 0, letter.Kept)
 		}
 	}
 	return n, listed, err

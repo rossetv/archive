@@ -122,6 +122,7 @@ func TestAFromHeaderThatCannotBeReadNamesNoSender(t *testing.T) {
 		"mallory@example.net, Santander, S.A. <alex@example.org>",
 		`"<alex@example.org>" <mallory@example.net`,
 		"Santander, S.A. alex@example.org",
+		strings.Repeat("a", 400) + "@example.org",
 	} {
 		var h message.Header
 		h.Set("From", from)

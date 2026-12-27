@@ -114,6 +114,35 @@ https://archive.example.com/#/doc/371
 About your message “Water and insurance” to docs@inbox.example.com.
 `,
 		},
+		{
+			[]Entry{doc(Filed, "Water bill, October", "2026-11-02", 398), {What: Over, Name: "page 51.pdf"}, {What: Kept, Name: "in the Processed folder"}},
+			"Many pages",
+			"Filed in part: Water bill, October",
+			`One document is filed. One file was not filed: the message held too many.
+
+Water bill, October
+2 November 2026 · Household
+https://archive.example.com/#/doc/398
+
+page 51.pdf
+Not filed: the message held too many files. Send it in another message.
+
+Not all of your message was read or filed. The original is in the Processed folder. Send what is missing in another message.
+
+About your message “Many pages” to docs@inbox.example.com.
+`,
+		},
+		{
+			[]Entry{{What: Kept, Name: "in the Processed folder"}},
+			"Many pages",
+			"Nothing filed: Many pages",
+			`Nothing in your message was filed.
+
+Not all of your message was read or filed. The original is in the Processed folder. Send what is missing in another message.
+
+About your message “Many pages” to docs@inbox.example.com.
+`,
+		},
 	} {
 		got := Compose(c.entries, c.message, inbox, base+"/")
 		if got.Subject != c.subject {
@@ -161,6 +190,10 @@ func TestSubjectAndOpeningLineForTheStatesNotDrawn(t *testing.T) {
 		{entries(Filed, Kind, Kind), "Filed 1 of 3: two files are not PDFs or photos", "One document is filed. Two files are not PDFs or photos."},
 		{entries(Filed, Locked, Kind), "Filed 1 of 3: two files could not be read",
 			"One document is filed. One file could not be read. One file is not a PDF or photo."},
+		{entries(Filed, Over, Over), "Filed 1 of 3: two files were not filed", "One document is filed. Two files were not filed: the message held too many."},
+		{entries(Filed, Kind, Over), "Filed 1 of 3: two files were not filed",
+			"One document is filed. One file is not a PDF or photo. One file was not filed: the message held too many."},
+		{entries(Over), "Nothing filed: Post", "Your file was not filed: the message held too many."},
 		{entries(Kind, Kind), "Nothing filed: Post", "Your message held nothing Archive can file."},
 		{entries(slices.Repeat([]string{Filed}, 10)...), "Filed: 10 documents", "10 documents are filed."},
 		{nil, "Nothing filed: Post", "Your message held nothing Archive can file."},
@@ -198,6 +231,7 @@ func TestTheSecondLineSaysWhatIsKnown(t *testing.T) {
 		{Entry{What: Large}, "Not read: it is too large. Send it in smaller parts."},
 		{Entry{What: Size}, "Not read: it is too large. Send it in smaller parts."},
 		{Entry{What: Damaged}, "Not read: the file may be damaged. Send it again."},
+		{Entry{What: Over}, "Not filed: the message held too many files. Send it in another message."},
 	} {
 		c.entry.Name = "A"
 		got := Compose([]Entry{c.entry}, "", inbox, base)

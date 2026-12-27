@@ -836,7 +836,7 @@ func TestAConfirmationNamesAPartThatCouldNotBeOpened(t *testing.T) {
 	if err := json.Unmarshal([]byte(e.text(`SELECT files FROM confirmations`)), &files); err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 3 || files[1] != (letter.File{Name: "old.eml", Was: letter.Damaged}) || files[2].Name == "" || files[2].Was != letter.Damaged {
+	if len(files) != 4 || files[1] != (letter.File{Name: "old.eml", Was: letter.Damaged}) || files[2].Name == "" || files[2].Was != letter.Damaged || files[3].Was != letter.Kept {
 		t.Errorf("files = %+v", files)
 	}
 }

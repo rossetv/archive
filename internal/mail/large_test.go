@@ -39,7 +39,7 @@ func TestALargeMailFailingTheSenderCheckIsHeldForAnAllowedSender(t *testing.T) {
 	if data, err := e.svc.HeldAttachment(ctx, held[0].ID, 0); err != nil || len(data) != len(largePDF("big1").body) {
 		t.Fatalf("preview = %d bytes, %v", len(data), err)
 	}
-	if n, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err != nil || n != 1 {
+	if n, _, err := e.svc.AcceptHeld(ctx, held[0].ID, 1); err != nil || n != 1 {
 		t.Fatalf("accept = %d, %v", n, err)
 	}
 }

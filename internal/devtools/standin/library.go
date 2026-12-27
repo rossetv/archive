@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -50,7 +51,8 @@ var ruleSets = []string{"change", "merge", "ask", "same", "three", "cantwork"}
 type credentials struct {
 	Password, Mail, AIKey string
 	TOTP                  map[string]string
-	// Made is when the last start had made all that follows; zero until one has.
+	// Made is when the times of the sessions and links were last right; zero until
+	// a start has made all that follows.
 	Made     int64
 	Sessions map[string]string // by first name
 	Links    map[string]string // by kind and state, without the public address
@@ -233,12 +235,19 @@ func (l *library) resume(ctx context.Context, ms *mailServer) {
 		}
 	}
 	// As young as they were then: a session is fresh for minutes only.
-	age := time.Now().Unix() - l.creds.Made
-	_, err = l.a.DB.W.ExecContext(ctx, `UPDATE sessions SET created_at = created_at + ?1, last_seen = last_seen + ?1,
-		expires_at = expires_at + ?1, fresh_until = fresh_until + ?1`, age)
-	must(err)
-	_, err = l.a.DB.W.ExecContext(ctx, `UPDATE links SET expires_at = expires_at + ?`, age)
-	must(err)
+	now := time.Now().Unix()
+	age := now - l.creds.Made
+	must(l.a.DB.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET created_at = created_at + ?1, last_seen = last_seen + ?1,
+			expires_at = expires_at + ?1, fresh_until = fresh_until + ?1`, age); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE links SET expires_at = expires_at + ?`, age)
+		return err
+	}))
+	// At once: a start that dies later on must not leave them to be moved again.
+	l.creds.Made = now
+	l.creds.save(l.render.dir)
 }
 
 // session is the one kept for the person, or a new one if that has ended.

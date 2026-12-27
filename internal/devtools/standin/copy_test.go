@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -354,7 +355,7 @@ func TestTwoCopiesDoNotSeeEachOthersChanges(t *testing.T) {
 	same(t, b.look(), before)
 }
 
-// A copy may be used long after the folder was made.
+// A copy may be used long after the folder was made, and a start on it may die.
 func TestSessionsAndLinksAreAsYoungOnAnOldCopy(t *testing.T) {
 	t.Parallel()
 	first := start(t, t.TempDir())
@@ -387,6 +388,17 @@ func TestSessionsAndLinksAreAsYoungOnAnOldCopy(t *testing.T) {
 	}
 	if err != nil {
 		t.Fatal(err)
+	}
+	// This one dies late, on a port that is taken.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	dies := exec.CommandContext(t.Context(), os.Args[0], "-data", data, "-port", "0", "-docs", "0", "-control", fmt.Sprint(ln.Addr().(*net.TCPAddr).Port))
+	dies.Env = append(os.Environ(), "STANDIN_RUN=1")
+	if out, err := dies.CombinedOutput(); err == nil || !strings.Contains(string(out), "address already in use") {
+		t.Fatalf("a start on a taken port: %v %s", err, out)
 	}
 	s := start(t, data)
 	defer s.stop()

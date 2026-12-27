@@ -264,7 +264,7 @@ export async function start(ctx, subjects, agreed) {
     try {
       const { runs } = await api.post('/api/reprocess', { subjects, agreed: token });
       for (const s of subjects) dismiss(s.key || 'rules');
-      changed({ show: true });
+      changed({ show: runs.map((r) => r.id) });
       return runs;
     } catch (e) {
       if (code(e) !== 'estimate_changed') {
@@ -453,6 +453,8 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
   let gone = false;
   let drawn = '';
   let states = null;
+  // Runs just started, whose first row is to be brought into sight.
+  let wanted = [];
   // How many an undo put back, which the run's own count does not tell.
   const undone = new Map();
 
@@ -526,6 +528,14 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
     if (at) (el.querySelector(`[data-k="${at}"]`) || el.querySelector(`[data-run="${at.split('-')[0]}"] button`) || el.querySelector('button'))?.focus({ preventScroll: true });
   }
 
+  // The row and not the list: the middle of a long one is older rows, and the middle of the screen is clear of the bars.
+  function reveal() {
+    const found = wanted.map((id) => el.querySelector(`[data-run="${id}"]`)).find(Boolean);
+    if (!found) return;
+    wanted = [];
+    found.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }
+
   const wait = () => {
     clearTimeout(timer);
     if (!gone && !document.hidden && runs.some((r) => r.state === 'running')) timer = setTimeout(load, POLL);
@@ -537,6 +547,7 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
       if (mine !== asked || gone) return;
       runs = key ? got.filter((r) => r.key === key) : got;
       draw();
+      reveal();
       onChange?.(runs);
     } catch {
       // What was read stays, and the next look tries again.
@@ -546,8 +557,8 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
 
   const heard = async (e) => {
     if (e.detail?.undone) e.detail.undone.ids.forEach((id) => undone.set(id, e.detail.undone.count));
+    if (e.detail?.show) wanted = e.detail.show;
     await load();
-    if (e.detail?.show && !gone && !el.hidden) el.scrollIntoView({ block: 'center', behavior: 'instant' });
   };
   const seen = () => { if (document.hidden) clearTimeout(timer); else load(); };
   addEventListener(EVENT, heard);

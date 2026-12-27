@@ -148,3 +148,28 @@ test('a run is stopped part way and undone in Activity, and its instruction stay
   await expect(job(page, 'Undone: Keep titles short')).toContainText('New documents still follow it.');
   await expect(page.locator('.rules-list .rule').first()).toContainText('Keep titles short');
 });
+
+test('a start from the box brings the new run’s row into sight, among others that can be carried on', async ({ page, standin }) => {
+  await home(page);
+  await standin.control('/ai', { batch: 'hold' });
+  const on = (await api(page, 'get', '/api/attributes')).attributes.filter((x) => x.on && !x.by_archive);
+  for (const a of on.slice(0, 7)) {
+    const subjects = [{ key: a.key, way: 'fill' }];
+    const { agreed } = await api(page, 'post', '/api/reprocess/estimate', { subjects });
+    const { runs: [run] } = await api(page, 'post', '/api/reprocess', { subjects, agreed });
+    await api(page, 'post', `/api/reprocess/${run.id}/stop`);
+  }
+  await home(page);
+  await box(page).fill('Always write in British English');
+  await box(page).press('Enter');
+  await filed(page).check();
+  await expect(main(page)).toHaveText(/^Add and start · /);
+  await main(page).click();
+  const started = job(page, 'Checking filed documents: ');
+  await expect(started).toBeInViewport({ ratio: 1 });
+  // Clear of the bars fixed over the page's edges.
+  await expect.poll(() => started.evaluate((el) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return [top + 2, top + height - 2].every((y) => el.contains(document.elementFromPoint(left + width / 2, y)));
+  })).toBe(true);
+});

@@ -54,7 +54,7 @@ export async function render(root, params, c) {
   put(T.barHost, T.searchEl, T.said);
   drawBarCount();
 
-  listen(window, 'archive:search', focusSearch);
+  listen(window, 'archive:search', (e) => { e.preventDefault(); focusSearch(); });
   if (searchAsked()) focusSearch();
   listen(window, 'resize', placeBar);
   // A phone turned or a window widened may need sharper pictures.

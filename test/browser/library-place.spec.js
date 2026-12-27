@@ -221,6 +221,28 @@ test('a search cleared just before a reload does not come back', async ({ page }
   await expect(page.locator('#q')).toHaveValue('');
 });
 
+for (const [how, width] of [['the Search button', 390], ['the / key', 1280]]) {
+  test(`${how} pressed before the Library is there opens its search, with what was typed meanwhile`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    let arrive;
+    const arrived = new Promise((done) => { arrive = done; });
+    await page.route('**/js/library.js', async (route) => { await arrived; await route.continue(); });
+    // WebKit counts the held script as part of the page's loading.
+    await page.goto('/#/library?type=1', { waitUntil: 'commit' });
+    if (width < 700) await page.getByRole('button', { name: 'Search', exact: true }).click();
+    else {
+      await expect(page.getByRole('button', { name: /^Account:/ })).toBeVisible();
+      await page.keyboard.press('/');
+    }
+    await page.keyboard.type('wat');
+    arrive();
+    await expect(page.locator('#q')).toBeFocused();
+    await expect(page.locator('#q')).toHaveValue('wat');
+    // The filter that came with the address is still on.
+    await expect(page).toHaveURL(/type=1/);
+  });
+}
+
 test('the refresh keeps pages, focus and scroll, and stops while the tab is hidden', async ({ page }) => {
   const all = await longList(page);
   const arriving = { ...all[0], id: 5000, title: 'On its way', status: 'processing', step: 1 };

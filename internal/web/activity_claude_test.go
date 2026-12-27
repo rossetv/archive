@@ -162,6 +162,43 @@ func TestActivityNamesPeopleOnlyWhereSeveralUseClaude(t *testing.T) {
 	}
 }
 
+func TestActivityNamesARunByClaudeAsItDoesClaudesOtherChanges(t *testing.T) {
+	// other made an ordinary change by Claude, beside Alex's run by Claude.
+	for _, other := range []string{"Alex", "Robin"} {
+		e := newReprocessEnv(t)
+		run := e.press(t, "Money: amounts in words")
+		e.wrote(t, run.ID, e.AlexDoc)
+		e.ok(t, 200, "POST", fmt.Sprintf("/api/reprocess/%d/stop", run.ID), "")
+		user := map[string]int64{"Alex": e.Alex, "Robin": e.Robin}[other]
+		doc := e.addDoc(t, user, e.AlexCol, "Bill", "application/pdf", strings.Repeat("b", 64))
+		if err := e.D.Store.MoveToTrash(context.Background(), claudeFor(user, e.AlexCol), doc); err != nil {
+			t.Fatal(err)
+		}
+		names := func() (ran, changed string) {
+			for _, r := range e.claudeRows(t, e.Alex) {
+				if r.Run != 0 {
+					ran = r.Who
+				} else {
+					changed = r.Who
+				}
+			}
+			return ran, changed
+		}
+		// A run a person started keeps its name.
+		if got := e.activity(t); len(got) != 1 || got[0].Who != "Alex" {
+			t.Fatalf("a person's run: %+v", got)
+		}
+		e.exec(t, `UPDATE reprocess_runs SET via_claude = 1`)
+		want := [2]string{}
+		if other == "Robin" {
+			want = [2]string{"Alex", "Robin"}
+		}
+		if ran, changed := names(); ran != want[0] || changed != want[1] {
+			t.Errorf("Claude used by Alex and %s: run %q, change %q, want %q", other, ran, changed, want)
+		}
+	}
+}
+
 func TestUndoOfAListChangeFromActivity(t *testing.T) {
 	e := newDocsEnv(t)
 	ctx := context.Background()

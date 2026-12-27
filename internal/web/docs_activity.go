@@ -204,21 +204,26 @@ func (d *Docs) newestChanges(ctx context.Context, p authz.Principal, where strin
 			return nil, err
 		}
 	}
-	// Names tell the people who use Claude apart, so they show only where there
-	// is more than one.
-	several, err := d.severalUseClaude(ctx, p, where, args)
-	if err != nil {
-		return nil, err
-	}
 	for i := range claude {
-		c := &claude[i]
-		c.claude = true
-		if !several {
-			c.nameless = true
-		}
+		claude[i].claude = true
 	}
 	// First among those of one second: a run is started after what it is about.
 	out := slices.Concat(runs, claude, people)
+	// Names tell the people who use Claude apart, so they show only where there
+	// is more than one.
+	var ran []int64
+	for _, r := range runs {
+		if r.claude {
+			ran = append(ran, r.user)
+		}
+	}
+	several, err := d.severalUseClaude(ctx, p, where, args, ran)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].nameless = out[i].claude && !several
+	}
 	slices.SortStableFunc(out, func(a, b claudeEntry) int { return cmp.Compare(b.at, a.at) })
 	return out, nil
 }
@@ -226,8 +231,8 @@ func (d *Docs) newestChanges(ctx context.Context, p authz.Principal, where strin
 // severalUseClaude reports whether more than one person made the changes by
 // Claude that p may hear of: all of them, not only those listed, so that names
 // do not come and go with how many are asked for. where and args are
-// claudeScope's.
-func (d *Docs) severalUseClaude(ctx context.Context, p authz.Principal, where string, args []any) (bool, error) {
+// claudeScope's, and ran holds who started each reprocessing by Claude.
+func (d *Docs) severalUseClaude(ctx context.Context, p authz.Principal, where string, args []any, ran []int64) (bool, error) {
 	var from []string
 	var all []any
 	if where != "" {
@@ -240,6 +245,10 @@ func (d *Docs) severalUseClaude(ctx context.Context, p authz.Principal, where st
 			from = append(from, `SELECT COALESCE(user_id, 0) FROM `+listed+` AND via_claude = 1 AND (? OR user_id = ?)`)
 			all = append(all, seesEverything(p), p.UserID)
 		}
+	}
+	if len(ran) > 0 {
+		from = append(from, `SELECT value FROM json_each(?)`)
+		all = append(all, jsonList(ran))
 	}
 	if len(from) == 0 {
 		return false, nil

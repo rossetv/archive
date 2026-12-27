@@ -742,7 +742,8 @@ mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decor
     .app .nav { transition: opacity var(--duration-standard) var(--easing-out), transform var(--duration-standard) var(--easing-spring), visibility var(--duration-standard); }
   }
   .app.choosing .nav, .app:has(.bar.finding) .nav, .typing .nav { opacity: 0; visibility: hidden; transform: translateY(var(--motion-rise)); }
-  .on-doc .page { padding-top: calc(var(--safe-top) + var(--space-64)); }
+  /* The room under the last page lets the enlarged view, closed there, put the page back where it was read. */
+  .on-doc .page { padding-top: calc(var(--safe-top) + var(--space-64)); padding-bottom: calc(var(--safe-bottom) + 200px); }
   .doc-title { font-size: var(--font-size-title-1-phone); }
 }
 .top.static { position: static; }

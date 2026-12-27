@@ -340,6 +340,7 @@ function words(run, extra) {
   }
   if (run.state === 'running') {
     const so = cost ? ` · ${amount(run.cost)} so far` : '';
+    const sofar = !unseen ? through : run.documents ? `${through}, and ${UNSEEN}` : capital(UNSEEN);
     const time = !paid ? 'This takes a few minutes, and you can leave this page.'
       : run.within === 'day' ? 'This can take up to a day, and you can leave this page.'
         : run.within === 'usually_day' ? 'This is usually done within a day, and you can leave this page.' : 'You can leave this page.';
@@ -352,7 +353,7 @@ function words(run, extra) {
     return {
       icon: 'spinner',
       title: run.way === 'redo' ? 'Checking filed documents against your change' : `Filling in ${name}`,
-      line: [`${through}${so}. `, ...(resting || [time])],
+      line: [`${sofar}${so}. `, ...(resting || [time])],
     };
   }
   switch (run.why) {
@@ -384,7 +385,9 @@ function words(run, extra) {
 
   // Done.
   const spent = cost ? `It cost ${amount(run.cost)}.` : '';
-  const noAnswer = run.unanswered ? `${count(run.unanswered)} got no answer.` : '';
+  // A retry with none unanswered in sight is for documents out of it.
+  const hidden = unseen && run.can.includes('retry') ? 'Some in collections you can’t see got no answer.' : '';
+  const noAnswer = run.unanswered ? `${count(run.unanswered)} got no answer.` : hidden;
   const again = join(noAnswer, spent, restTokens(run, 'Trying those again'));
   if (run.unanswered && run.unanswered === run.documents && !run.changed) {
     const why = { key: 'The AI key doesn’t work.', billing: 'There is no credit left at your provider.', down: 'Your provider couldn’t be reached.' }[run.resting];

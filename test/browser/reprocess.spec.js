@@ -463,3 +463,16 @@ test('a row closed by one person still shows the next its way to carry on', asyn
   await expect(page.getByText('Drawn for 1')).toBeVisible();
   await expect(job(page, 'Stopped: Amount')).toHaveCount(0);
 });
+
+test('a run with nothing seen or nothing unanswered in sight still says what is out of sight', async ({ page }) => {
+  const running = (id, over) => made({ id, name: `Run ${id}`, state: 'running', unseen: true, done: 0, cost: '$0.10', can: ['stop'], ...over });
+  const retry = made({ id: 9, name: 'Team', way: 'redo', unseen: true, documents: 98, done: 98, changed: 2, empty: 0, rest: '$0.01', can: ['retry'] });
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [running(7, { documents: 98 }), running(8, { documents: 0 }), retry] } }));
+  await home(page);
+  await mount(page, { full: false });
+  await expect(job(page, 'Filling in Run 7')).toContainText('0 of the 98 documents you can see, and any in collections you can’t see · about $0.10 so far.');
+  await expect(job(page, 'Filling in Run 8')).toContainText('Any in collections you can’t see · about $0.10 so far.');
+  await expect(job(page, 'Filling in Run 8')).not.toContainText('0 of the 0');
+  await expect(job(page, 'Team:')).toContainText('Some in collections you can’t see got no answer.');
+  await noSidewaysScroll(page);
+});

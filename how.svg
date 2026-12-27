@@ -1,0 +1,190 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="728" viewBox="0 0 830 728" role="img" aria-label="How it works: you save the rules; a background check asks your own AI about each rule not checked yet and stores what it finds; the rules page and Activity show it; and filing a document follows the numbered rules, where the one nearer the top wins. If the AI does not answer, the check waits and tries again, while saving and filing go on."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.play{opacity:0;animation:9.6s linear infinite}
+@keyframes k0{0%,5.21%{opacity:0}7.29%,9.38%{opacity:1}11.46%,100%{opacity:0}}@keyframes k1{0%,8.33%{opacity:0;stroke-dashoffset:70}8.54%{opacity:1;stroke-dashoffset:70}10.94%,14.06%{opacity:1;stroke-dashoffset:0}17.19%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,8.33%{transform:translate(260px,130px);opacity:0}8.65%{transform:translate(260px,130px);opacity:1}10.94%{transform:translate(330px,130px);opacity:1}13.02%,100%{transform:translate(330px,130px);opacity:0}}@keyframes k3{0%,10.94%{opacity:0}13.02%,15.1%{opacity:1}17.19%,100%{opacity:0}}@keyframes k4{0%,14.06%{opacity:0;stroke-dashoffset:56}14.27%{opacity:1;stroke-dashoffset:56}16.67%,19.79%{opacity:1;stroke-dashoffset:0}22.92%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k5{0%,14.06%{transform:translate(484px,200px);opacity:0}14.38%{transform:translate(484px,200px);opacity:1}16.67%{transform:translate(484px,256px);opacity:1}18.75%,100%{transform:translate(484px,256px);opacity:0}}@keyframes k6{0%,16.67%{opacity:0}18.75%,20.83%{opacity:1}22.92%,100%{opacity:0}}@keyframes k7{0%,19.79%{opacity:0;stroke-dashoffset:56}20%{opacity:1;stroke-dashoffset:56}22.4%,25.52%{opacity:1;stroke-dashoffset:0}28.65%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k8{0%,19.79%{transform:translate(622px,256px);opacity:0}20.1%{transform:translate(622px,256px);opacity:1}22.4%{transform:translate(622px,200px);opacity:1}24.48%,100%{transform:translate(622px,200px);opacity:0}}@keyframes k9{0%,22.4%{opacity:0;stroke-dashoffset:212}22.6%{opacity:1;stroke-dashoffset:212}25%,28.13%{opacity:1;stroke-dashoffset:0}31.25%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k10{0%,22.4%{transform:translate(390px,200px);opacity:0}22.71%{transform:translate(390px,200px);opacity:1}25%{transform:translate(390px,412px);opacity:1}27.08%,100%{transform:translate(390px,412px);opacity:0}}@keyframes k11{0%,25%{opacity:0}27.08%,29.17%{opacity:1}31.25%,100%{opacity:0}}@keyframes k12{0%,28.13%{opacity:0;stroke-dashoffset:60}28.33%{opacity:1;stroke-dashoffset:60}30.73%,33.85%{opacity:1;stroke-dashoffset:0}36.98%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k13{0%,28.13%{transform:translate(445px,500px);opacity:0}28.44%{transform:translate(445px,500px);opacity:1}30.73%{transform:translate(445px,560px);opacity:1}32.81%,100%{transform:translate(445px,560px);opacity:0}}@keyframes k14{0%,30.73%{opacity:0}32.81%,34.9%{opacity:1}36.98%,100%{opacity:0}}@keyframes k15{0%,33.85%{opacity:0;stroke-dashoffset:60}34.06%{opacity:1;stroke-dashoffset:60}36.46%,39.58%{opacity:1;stroke-dashoffset:0}42.71%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k16{0%,33.85%{transform:translate(691px,500px);opacity:0}34.17%{transform:translate(691px,500px);opacity:1}36.46%{transform:translate(691px,560px);opacity:1}38.54%,100%{transform:translate(691px,560px);opacity:0}}@keyframes k17{0%,36.46%{opacity:0}38.54%,40.63%{opacity:1}42.71%,100%{opacity:0}}@keyframes k18{0%,43.75%{opacity:0}45.83%,50%{opacity:1}52.08%,100%{opacity:0}}@keyframes k19{0%,48.96%{opacity:0;stroke-dashoffset:60}49.17%{opacity:1;stroke-dashoffset:60}53.12%,56.25%{opacity:1;stroke-dashoffset:0}59.38%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k20{0%,48.96%{transform:translate(140px,500px);opacity:0}49.27%{transform:translate(140px,500px);opacity:1}53.12%{transform:translate(140px,560px);opacity:1}55.21%,100%{transform:translate(140px,560px);opacity:0}}@keyframes k21{0%,53.12%{opacity:0}55.21%,62.5%{opacity:1}64.58%,100%{opacity:0}}@keyframes k22{0%,65.63%{opacity:0}67.71%,70.83%{opacity:1}72.92%,100%{opacity:0}}@keyframes k23{0%,69.79%{opacity:0;stroke-dashoffset:56}70%{opacity:1;stroke-dashoffset:56}72.4%,75.52%{opacity:1;stroke-dashoffset:0}78.65%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k24{0%,69.79%{transform:translate(704px,256px);opacity:0}70.1%{transform:translate(704px,256px);opacity:1}72.4%{transform:translate(704px,200px);opacity:1}74.48%,100%{transform:translate(704px,200px);opacity:0}}@keyframes k25{0%,72.4%{opacity:0}74.48%,80.73%{opacity:1}82.81%,100%{opacity:0}}@keyframes k26{0%,79.69%{opacity:0;stroke-dashoffset:56}79.9%{opacity:1;stroke-dashoffset:56}82.29%,85.42%{opacity:1;stroke-dashoffset:0}88.54%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k27{0%,79.69%{transform:translate(484px,200px);opacity:0}80%{transform:translate(484px,200px);opacity:1}82.29%{transform:translate(484px,256px);opacity:1}84.38%,100%{transform:translate(484px,256px);opacity:0}}@keyframes k28{0%,82.29%{opacity:0;stroke-dashoffset:360}82.5%{opacity:1;stroke-dashoffset:360}87.5%,90.62%{opacity:1;stroke-dashoffset:0}93.75%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k29{0%,82.29%{transform:translate(60px,200px);opacity:0}82.6%{transform:translate(60px,200px);opacity:1}87.5%{transform:translate(60px,560px);opacity:1}89.58%,100%{transform:translate(60px,560px);opacity:0}}@keyframes k30{0%,87.5%{opacity:0}89.58%,92.71%{opacity:1}94.79%,100%{opacity:0}}@keyframes k31{0%,5.21%{opacity:0}7.29%,40.63%{opacity:1}42.71%,100%{opacity:0}}@keyframes k32{0%,43.75%{opacity:0}45.83%,62.5%{opacity:1}64.58%,100%{opacity:0}}@keyframes k33{0%,65.63%{opacity:0}67.71%,92.71%{opacity:1}94.79%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="727" rx="14" class="page"/>
+<text x="24" y="40" textLength="329.1" class="f-title c-ink">How a clash is found and settled</text>
+<text x="24" y="63" textLength="611.5" class="f-sub c-quiet">Your own AI checks each rule in the background. Until you settle a clash, the upper rule wins.</text>
+<circle cx="29" cy="85.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k31">
+<circle cx="29" cy="85.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="43" y="90" textLength="158.9" class="f-label c-blue">A rule is saved and clashes</text>
+<circle cx="232.9" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k32">
+<circle cx="232.9" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="246.9" y="90" textLength="132.6" class="f-label c-grey">Nobody does anything</text>
+<circle cx="410.4" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k33">
+<circle cx="410.4" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="424.4" y="90" textLength="137.8" class="f-label c-grey">The AI does not answer</text>
+<g transform="translate(0 28)">
+<rect x="24" y="97.5" width="236" height="104" rx="10" class="shade"/>
+<rect x="24" y="96" width="236" height="104" rx="10" class="card"/>
+<rect x="36" y="133" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 138.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="7.8" r="4"/><path d="M4.4 20.4a7.6 7.6 0 0 1 15.2 0"/></g>
+<text x="76" y="136" textLength="23.5" class="f-bold c-ink">You</text>
+<text x="76" y="152.5" textLength="152.9" class="f-small c-quiet">Write the rules on the rules</text>
+<text x="76" y="169" textLength="120.9" class="f-small c-quiet">page, and save them.</text>
+<rect x="330" y="97.5" width="476" height="104" rx="10" class="shade"/>
+<rect x="330" y="96" width="476" height="104" rx="10" class="tint-blue marked"/>
+<rect x="342" y="133" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(347.4 138.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="12" r="8.6"/><path d="M12 7v5.2l3.4 2"/></g>
+<text x="382" y="127.8" textLength="144" class="f-bold c-ink">The background check</text>
+<text x="382" y="144.3" textLength="363.8" class="f-small c-quiet">After each save, and once for the existing rules after the update,</text>
+<text x="382" y="160.8" textLength="357.6" class="f-small c-quiet">it takes each rule not checked yet. It runs with the page closed.</text>
+<text x="382" y="177.3" textLength="355.8" class="f-small c-quiet">After a failed try it waits, longer each time, and stops after five.</text>
+<rect x="470" y="257.5" width="336" height="104" rx="10" class="shade"/>
+<rect x="470" y="256" width="336" height="104" rx="10" class="card marked"/>
+<rect x="482" y="293" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(487.4 298.4) scale(0.8)" class="icon s-white"><rect x="4.4" y="8" width="15.2" height="11" rx="2.8"/><path d="M12 8V4.4M9 12.6v1.6M15 12.6v1.6M2.4 12.4v3M21.6 12.4v3"/></g>
+<text x="522" y="279.5" textLength="74.7" class="f-bold c-ink">Your own AI</text>
+<text x="522" y="296" textLength="227.4" class="f-small c-quiet">Reads the rule with the whole numbered</text>
+<text x="522" y="312.5" textLength="207.7" class="f-small c-quiet">list. Says if it can work, which rules it</text>
+<text x="522" y="329" textLength="208.9" class="f-small c-quiet">clashes with or repeats, and a way to</text>
+<text x="522" y="345.5" textLength="46" class="f-small c-quiet">settle it.</text>
+<rect x="330" y="413.5" width="476" height="88" rx="10" class="shade"/>
+<rect x="330" y="412" width="476" height="88" rx="10" class="tint-blue marked"/>
+<rect x="342" y="441" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(347.4 446.4) scale(0.8)" class="icon s-white"><ellipse cx="12" cy="6.4" rx="7.6" ry="2.9"/><path d="M4.4 6.4v11.2c0 1.6 3.4 2.9 7.6 2.9s7.6-1.3 7.6-2.9V6.4M4.4 12c0 1.6 3.4 2.9 7.6 2.9s7.6-1.3 7.6-2.9"/></g>
+<text x="382" y="435.8" textLength="97.1" class="f-bold c-ink">Stored findings</text>
+<text x="382" y="452.3" textLength="354.8" class="f-small c-quiet">Kept by the words of the two rules. Moving a rule only changes</text>
+<text x="382" y="468.8" textLength="359.5" class="f-small c-quiet">which one wins, without asking the AI. Rewording either has the</text>
+<text x="382" y="485.3" textLength="109.1" class="f-small c-quiet">two checked again.</text>
+<rect x="80" y="413.5" width="180" height="88" rx="10" class="shade"/>
+<rect x="80" y="412" width="180" height="88" rx="10" class="card"/>
+<rect x="92" y="441" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(97.4 446.4) scale(0.8)" class="icon s-white"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="132" y="452.3" textLength="105.7" class="f-bold c-ink">A new document</text>
+<text x="132" y="468.8" textLength="103.6" class="f-small c-quiet">Arrives to be filed.</text>
+<rect x="24" y="561.5" width="236" height="124" rx="10" class="shade"/>
+<rect x="24" y="560" width="236" height="124" rx="10" class="card marked"/>
+<rect x="36" y="607" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 612.4) scale(0.8)" class="icon s-white"><path d="M3.4 6h6l2 2.4h9.2v10.8H3.4z"/></g>
+<text x="76" y="593.5" textLength="112.1" class="f-bold c-ink">Filing a document</text>
+<text x="76" y="610" textLength="124.6" class="f-small c-quiet">Follows the numbered</text>
+<text x="76" y="626.5" textLength="150.9" class="f-small c-quiet">rules. Where two disagree,</text>
+<text x="76" y="643" textLength="126" class="f-small c-quiet">the one nearer the top</text>
+<text x="76" y="659.5" textLength="112" class="f-small c-quiet">wins, settled or not.</text>
+<rect x="330" y="561.5" width="230" height="124" rx="10" class="shade"/>
+<rect x="330" y="560" width="230" height="124" rx="10" class="card marked"/>
+<rect x="342" y="607" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(347.4 612.4) scale(0.8)" class="icon s-white"><path d="M9.6 6.2H20M9.6 12H20M9.6 17.8H20M4 6.2l1.2 1.2L7.4 5M4 12l1.2 1.2 2.2-2.4M4 17.8L5.2 19l2.2-2.4"/></g>
+<text x="382" y="593.5" textLength="93.6" class="f-bold c-ink">The rules page</text>
+<text x="382" y="610" textLength="111.6" class="f-small c-quiet">Marks both rules by</text>
+<text x="382" y="626.5" textLength="128.2" class="f-small c-quiet">number and shows the</text>
+<text x="382" y="643" textLength="137" class="f-small c-quiet">suggestion. Accepting it</text>
+<text x="382" y="659.5" textLength="130.7" class="f-small c-quiet">changes the page only.</text>
+<rect x="576" y="561.5" width="230" height="124" rx="10" class="shade"/>
+<rect x="576" y="560" width="230" height="124" rx="10" class="card marked"/>
+<rect x="588" y="607" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(593.4 612.4) scale(0.8)" class="icon s-white"><path d="M6 16.6V11a6 6 0 0 1 12 0v5.6l1.6 1.6H4.4zM10 20.6h4"/></g>
+<text x="628" y="593.5" textLength="133.6" class="f-bold c-ink">Activity and its count</text>
+<text x="628" y="610" textLength="138.5" class="f-small c-quiet">A line for each clash and</text>
+<text x="628" y="626.5" textLength="143.7" class="f-small c-quiet">each rule that can’t work,</text>
+<text x="628" y="643" textLength="111.1" class="f-small c-quiet">for people who may</text>
+<text x="628" y="659.5" textLength="93.9" class="f-small c-quiet">change settings.</text>
+<path d="M260 130L330 130" class="line"/>
+<path d="M325.2 126.4L330 130L325.2 133.6" class="line"/>
+<text x="295" y="121" text-anchor="middle" textLength="49.4" class="f-small c-quiet">the rules</text>
+<path d="M484 200L484 256" class="line"/>
+<path d="M480.4 251.2L484 256L487.6 251.2" class="line"/>
+<text x="496" y="232" textLength="109.1" class="f-small c-quiet">the rule and the list</text>
+<path d="M622 256L622 200" class="line"/>
+<path d="M618.4 204.8L622 200L625.6 204.8" class="line"/>
+<text x="634" y="232" textLength="57.1" class="f-small c-quiet">its answer</text>
+<path d="M704 256L704 200" class="line dash"/>
+<path d="M700.4 204.8L704 200L707.6 204.8" class="line"/>
+<text x="716" y="232" textLength="43" class="f-small c-quiet">or none</text>
+<path d="M390 200L390 412" class="line"/>
+<path d="M386.4 407.2L390 412L393.6 407.2" class="line"/>
+<text x="402" y="296" textLength="38" class="f-small c-quiet">what it</text>
+<text x="402" y="312" textLength="32.5" class="f-small c-quiet">found</text>
+<path d="M445 500L445 560" class="line"/>
+<path d="M441.4 555.2L445 560L448.6 555.2" class="line"/>
+<text x="457" y="534" textLength="144.6" class="f-small c-quiet">the clash and the way out</text>
+<path d="M691 500L691 560" class="line"/>
+<path d="M687.4 555.2L691 560L694.6 555.2" class="line"/>
+<text x="703" y="534" textLength="88.8" class="f-small c-quiet">what needs you</text>
+<path d="M330 622L304 622Q295 622 295 613L295 181Q295 172 286 172L260 172" class="line"/>
+<path d="M264.8 168.4L260 172L264.8 175.6" class="line"/>
+<text x="283" y="304" text-anchor="end" textLength="110.7" class="f-small c-quiet">what you accepted,</text>
+<text x="283" y="320" text-anchor="end" textLength="116.3" class="f-small c-quiet">once you press Save</text>
+<path d="M60 200L60 560" class="line"/>
+<path d="M56.4 555.2L60 560L63.6 555.2" class="line"/>
+<text x="72" y="244" textLength="110.1" class="f-small c-quiet">the numbered rules</text>
+<path d="M140 500L140 560" class="line"/>
+<path d="M136.4 555.2L140 560L143.6 555.2" class="line"/>
+<text x="152" y="534" textLength="38.4" class="f-small c-quiet">its text</text>
+<g class="play" style="animation-name:k0">
+<rect x="23" y="95" width="238" height="106" rx="11" class="ring l-grey"/>
+</g>
+<path d="M260 130L330 130" stroke-dasharray="70" class="play hot l-blue" style="animation-name:k1"/>
+<g class="play" style="animation-name:k2"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k3">
+<rect x="329" y="95" width="478" height="106" rx="11" class="ring l-blue"/>
+</g>
+<path d="M484 200L484 256" stroke-dasharray="56" class="play hot l-blue" style="animation-name:k4"/>
+<g class="play" style="animation-name:k5"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k6">
+<rect x="469" y="255" width="338" height="106" rx="11" class="ring l-blue"/>
+</g>
+<path d="M622 256L622 200" stroke-dasharray="56" class="play hot l-blue" style="animation-name:k7"/>
+<g class="play" style="animation-name:k8"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<path d="M390 200L390 412" stroke-dasharray="212" class="play hot l-blue" style="animation-name:k9"/>
+<g class="play" style="animation-name:k10"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k11">
+<rect x="329" y="411" width="478" height="90" rx="11" class="ring l-blue"/>
+</g>
+<path d="M445 500L445 560" stroke-dasharray="60" class="play hot l-blue" style="animation-name:k12"/>
+<g class="play" style="animation-name:k13"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k14">
+<rect x="329" y="559" width="232" height="126" rx="11" class="ring l-blue"/>
+</g>
+<path d="M691 500L691 560" stroke-dasharray="60" class="play hot l-blue" style="animation-name:k15"/>
+<g class="play" style="animation-name:k16"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k17">
+<rect x="575" y="559" width="232" height="126" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k18">
+<rect x="79" y="411" width="182" height="90" rx="11" class="ring l-grey"/>
+</g>
+<path d="M140 500L140 560" stroke-dasharray="60" class="play hot l-grey" style="animation-name:k19"/>
+<g class="play" style="animation-name:k20"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k21">
+<rect x="23" y="559" width="238" height="126" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k22">
+<rect x="469" y="255" width="338" height="106" rx="11" class="ring l-blue"/>
+</g>
+<path d="M704 256L704 200" stroke-dasharray="56" class="play hot l-blue" style="animation-name:k23"/>
+<g class="play" style="animation-name:k24"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k25">
+<rect x="329" y="95" width="478" height="106" rx="11" class="ring l-blue"/>
+</g>
+<path d="M484 200L484 256" stroke-dasharray="56" class="play hot l-blue" style="animation-name:k26"/>
+<g class="play" style="animation-name:k27"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<path d="M60 200L60 560" stroke-dasharray="360" class="play hot l-grey" style="animation-name:k28"/>
+<g class="play" style="animation-name:k29"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k30">
+<rect x="23" y="559" width="238" height="126" rx="11" class="ring l-blue"/>
+</g>
+<rect x="744.9" y="85" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="754.9" y="100.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="714.9" y="245" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="724.9" y="260.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="744.9" y="401" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="754.9" y="416.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="168.9" y="549" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="178.9" y="564.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="468.9" y="549" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="478.9" y="564.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="714.9" y="549" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="724.9" y="564.2" textLength="51" class="f-label c-blue">changed</text>
+</g>
+</svg>

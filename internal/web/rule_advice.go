@@ -97,10 +97,7 @@ type ruleAdvice struct {
 	// unstored is what was asked and could not be stored: nothing asks about it
 	// by itself until a check of it is stored, or a restart.
 	unstored map[ruleKey]bool
-	// refused is the AI whose model the provider last refused, nil when none:
-	// nothing asks it by itself again until the AI settings change.
-	refused *askedAI
-	timeout time.Duration // of one call to the AI
+	timeout  time.Duration // of one call to the AI
 }
 
 // askedAI is the model and the client a check was made with.
@@ -469,19 +466,10 @@ func (s *ruleAdvice) fly(asker context.Context, job ruleJob, f *ruleFlight) {
 	}
 	// A verdict already stored says nothing of the provider today.
 	if f.advice.Asked {
-		asked := askedAI{choice, c}
-		var e *ai.Error
-		s.mu.Lock()
-		if errors.As(f.err, &e) && e.NoModel {
-			s.refused = &asked
-		} else if f.err == nil {
-			s.refused = nil
-		}
-		s.mu.Unlock()
 		if job.asked != nil {
 			job.asked(ctx)
 		}
-		s.note(ctx, asked, f.err)
+		s.note(ctx, askedAI{choice, c}, f.err)
 	}
 }
 

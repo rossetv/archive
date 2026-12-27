@@ -640,3 +640,21 @@ test('an add that lands while an instruction is being typed in leaves the cursor
   await page.keyboard.type('!');
   await expect(open).toHaveValue('Half! typed words');
 });
+
+test('an answer in one’s own words stays while the box is typed in, and goes with the question’s words', async ({ page }) => {
+  await home(page);
+  const requests = sent(page, '/api/rule-request');
+  await request(page, 'sort out the car stuff');
+  const own = page.getByLabel('Your own answer');
+  await own.fill('Only the insurance');
+  await box(page).fill('something else');
+  await box(page).press('Enter');
+  await expect(own).toHaveValue('Only the insurance');
+  await expect(page.getByText('press “Never mind”')).toBeVisible();
+  expect(requests).toHaveLength(1);
+  await press(page, 'Answer');
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1].text).toBe('sort out the car stuff');
+  await expect(card(page)).toBeVisible();
+  await expect(box(page)).toHaveValue('something else');
+});

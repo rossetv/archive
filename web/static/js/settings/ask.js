@@ -92,7 +92,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
   let writing = false;
   // Puts the open card right when the lists on the page change.
   let recheck = null;
-  // The words the card on the screen was asked with, and whether anything in it was changed since.
+  // The words last asked with, and whether anything was typed into the card or question standing for them.
   let requested = '';
   let touchedCard = false;
 
@@ -103,8 +103,8 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     onkeydown: (e) => {
       if (e.isComposing || e.key !== 'Enter') return;
       e.preventDefault();
-      // A suggestion on the screen may have been edited, which asking again would replace.
-      if (!field.value.trim() || state === 'card') return;
+      // What stands may have been typed into, which asking again would replace.
+      if (!field.value.trim() || state === 'card' || touchedCard) return;
       if (noAI) asWritten(); else request();
     },
   }, kept());
@@ -121,7 +121,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     touchedCard = false;
     out.replaceChildren();
   }
-  // Other words in the box. A suggestion somebody changed stays, or their changes would go with one key.
+  // Other words in the box. A suggestion or an answer somebody typed stays, or their changes would go with one key.
   function moved() {
     if (state && !touchedCard) drop();
     paint();
@@ -148,7 +148,8 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       return;
     }
     if (state && state !== 'failed' && state !== 'refused') {
-      help.replaceChildren(...(touchedCard && text !== requested ? [h('span', null, 'To ask about these words, press “Not now” on the suggestion. Your changes to it are dropped.')] : []));
+      const stays = state === 'question' ? 'press “Never mind” on the question. Your answer to it is dropped.' : 'press “Not now” on the suggestion. Your changes to it are dropped.';
+      help.replaceChildren(...(touchedCard && text !== requested ? [h('span', null, `To ask about these words, ${stays}`)] : []));
       return;
     }
     help.replaceChildren(
@@ -218,8 +219,11 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     h('button', { type: 'button', class: 'btn ghost small', onclick: back }, 'Cancel'));
 
   async function request() {
-    const text = field.value.trim();
+    // An answer goes with the words its question was about, whatever the box says by now.
+    const text = asked.length ? requested : field.value.trim();
     if (!text) return;
+    requested = text;
+    touchedCard = false;
     clearTimeout(timer);
     const mine = turn += 1;
     show('working', waiting());
@@ -268,7 +272,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       request();
     };
     const send = h('button', { type: 'button', class: 'btn', disabled: true, onclick: () => reply(own.value.trim()) }, 'Answer');
-    own.addEventListener('input', () => { send.disabled = !own.value.trim(); });
+    own.addEventListener('input', () => { send.disabled = !own.value.trim(); touchedCard = !send.disabled; paint(); });
     own.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.isComposing) return;
       e.preventDefault();
@@ -563,7 +567,6 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     btn.addEventListener('click', () => busy(btn, press));
 
     const take = waitedFor();
-    requested = field.value.trim();
     // Which documents is a choice, not a change to what was suggested.
     card.addEventListener('input', (e) => { if (e.target.type !== 'radio') touchedCard = true; });
     show('card', ...(cannot ? [cantLine(cannot)] : []), card);

@@ -44,7 +44,14 @@ func (s *settingsAPI) attributeRoutes(r *Registry, advice *ruleAdvice) {
 func apiAttribute(a attributes.Attribute) api.Attribute {
 	line := a.Line
 	if line == "" {
-		line = cleantext.Line(a.Rule, 80)
+		var cut bool
+		// One short of the 80 a line takes, which leaves room for the mark.
+		if line, cut = cleantext.Cut(a.Rule, 79); cut {
+			if end := strings.LastIndexByte(line, ' '); end > 0 {
+				line = line[:end]
+			}
+			line += "…"
+		}
 	}
 	return api.Attribute{Key: a.Key, Builtin: a.Builtin, Name: a.Name, Kind: string(a.Kind), Line: line,
 		Ask: a.Ask, Everywhere: a.Everywhere, Collections: append([]int64{}, a.Collections...), OnRows: a.OnRows}

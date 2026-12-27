@@ -597,3 +597,13 @@ test('choosing which documents is no edit, so the card still goes as the box is 
   await box(page).pressSequentially('!');
   await expect(card(page)).toHaveCount(0);
 });
+
+test('a card for an attribute of the household’s own shows its rule once', async ({ page }) => {
+  await home(page);
+  const made = await api(page, 'post', '/api/attributes', { name: 'Vehicle', kind: 'text', rule: 'The car it is about.' });
+  await api(page, 'patch', `/api/attributes/${made.key}`, { on: false });
+  await page.route('**/api/rule-request', (r) => r.fulfill({ json: { cannot: '', question: '', answers: [], attribute: { do: 'turn_on', key: made.key, name: 'Vehicle', kind: 'text', rule: made.rule, was: made.rule }, instruction: '' } }));
+  await request(page, 'say which car');
+  await expect(card(page).getByLabel('Rule')).toHaveValue('The car it is about.');
+  await expect(card(page).getByText('The car it is about.', { exact: true })).toHaveCount(1);
+});

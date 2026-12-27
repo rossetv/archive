@@ -407,7 +407,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       }
       const on = a.do === 'change';
       const body = [
-        h('p', { class: 'known' }, h('b', null, a.name), stored?.line && h('span', null, stored.line), h('span', { class: 'badge tiny' }, on ? 'On' : 'Off')),
+        h('p', { class: 'known' }, h('b', null, a.name), stored?.builtin && h('span', null, stored.line), h('span', { class: 'badge tiny' }, on ? 'On' : 'Off')),
         h('p', { class: 'hint' }, on ? 'You have this attribute already, so its rule changes and no second one is added.' : 'You have this attribute already. It is only turned off, so no second one is added.')];
       if (a.by_archive) {
         const value = (i) => h('input', { class: 'field', value: a.names[i] ?? '', maxlength: 60, 'data-f': `value${i}`, oninput: (e) => { a.names[i] = e.target.value; } });

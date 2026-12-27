@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/seclog"
@@ -427,4 +428,16 @@ func TestOriginIsShownWithItsValuesAndADeletedAttributeComesBackByKey(t *testing
 		t.Errorf("put back %+v", back)
 	}
 	e.ok(t, 404, "POST", "/api/attributes/put-back", `{"key":"`+key+`"}`)
+}
+
+func TestARuleTooLongForAListIsCutAtAWordAndSaysSo(t *testing.T) {
+	long := "The country of the authority or company that issued the document, by its everyday English name."
+	for rule, want := range map[string]string{
+		long:                   "The country of the authority or company that issued the document, by its…",
+		"The car it is about.": "The car it is about.",
+	} {
+		if got := apiAttribute(attributes.Attribute{Rule: rule}).Line; got != want {
+			t.Errorf("the line of %q is %q, want %q", rule, got, want)
+		}
+	}
 }

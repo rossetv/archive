@@ -91,6 +91,13 @@ func alone(typed string, w word) bool {
 
 func isPunctuation(r rune) bool { return unicode.IsPunct(r) || unicode.IsSymbol(r) }
 
+// priced reports whether a currency sign is at w, which makes it a sum.
+func priced(typed string, w word) bool {
+	before, after := typed[:w.start], typed[w.end:]
+	at := before[len(strings.TrimRightFunc(before, isPunctuation)):] + after[:len(after)-len(strings.TrimLeftFunc(after, isPunctuation))]
+	return strings.ContainsFunc(at, func(r rune) bool { return unicode.Is(unicode.Sc, r) })
+}
+
 // year finds the year that was typed, and the first and last of the words that say it.
 func year(typed string, ws []word, now time.Time) (value string, from, to int) {
 	for i := 0; i+1 < len(ws); i++ {
@@ -105,7 +112,7 @@ func year(typed string, ws []word, now time.Time) (value string, from, to int) {
 		}
 	}
 	for i, w := range ws {
-		if n, err := strconv.Atoi(w.text); err == nil && len(w.text) == 4 && n >= 1950 && n <= now.Year()+1 && alone(typed, w) {
+		if n, err := strconv.Atoi(w.text); err == nil && len(w.text) == 4 && n >= 1950 && n <= now.Year()+1 && alone(typed, w) && !priced(typed, w) {
 			return w.text, i, i
 		}
 	}

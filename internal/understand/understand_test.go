@@ -352,3 +352,36 @@ func TestAFilterSetByHandStaysWhateverIsTyped(t *testing.T) {
 		}
 	}
 }
+
+func TestAFigureIsNotAlwaysAYear(t *testing.T) {
+	s := shelf{docs: []doc{
+		{kind: "Receipt", year: "2025", text: "A deposit of £2000"},
+		{kind: "Letter", year: "2025", text: "Your PIN 1984. Balance 1950"},
+		{kind: "Letter", year: "2000", text: "An old deposit"},
+	}}
+	// Money is never a year, though papers of that year have the word too.
+	for _, typed := range []string{"deposit £2000", "deposit 2000€", "deposit ($2000)"} {
+		got, err := Read(context.Background(), s, typed, now, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Choices) == 0 || slices.ContainsFunc(got.Choices, func(c Choice) bool { return hasKey(c.Filters, "year") }) {
+			t.Errorf("%s: got %v", typed, got.Choices)
+		}
+	}
+	// A figure that finds nothing as a year is looked for as it stands.
+	check(t, s, "PIN 1984", `words "PIN 1984"`)
+	check(t, s, "balance 1950", `words "balance 1950"`)
+	check(t, s, "1984", `words "1984"`)
+	// One that finds something as a year stays one, and "last year" is never a figure.
+	check(t, s, "deposit 2000", `words "deposit" year=2000`)
+	check(t, s, "PIN last year", `words "PIN" year=2025`)
+	// Where neither reading finds anything, the question is still held to the year.
+	got, err := Read(context.Background(), s, "snowfall 2025", now, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Choices) != 1 || show(got.Choices[0]) != `meaning "snowfall 2025" year=2025` || got.Ask != "snowfall" {
+		t.Errorf("by meaning: got %v, ask %q", got.Choices, got.Ask)
+	}
+}

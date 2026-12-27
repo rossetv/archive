@@ -95,25 +95,51 @@ type reader struct {
 
 // Read reads typed. meaning says whether search by meaning is set up.
 func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning bool) (Reading, error) {
-	typed = strings.TrimSpace(typed)
-	r := &reader{ctx: ctx, a: a, typed: typed, all: split(typed), maybe: map[int]bool{}, named: map[int][]Name{}}
-	out := Reading{Choices: []Choice{}, Mended: []Mend{}, Whole: true}
+	r := &reader{ctx: ctx, a: a, typed: strings.TrimSpace(typed), maybe: map[int]bool{}, named: map[int][]Name{}}
+	r.all = split(r.typed)
 	for _, w := range r.all {
-		r.as = append(r.as, typed[w.start:w.end])
+		r.as = append(r.as, r.typed[w.start:w.end])
 	}
-	value, from, to := year(typed, r.all, now)
+	value, from, to := year(r.typed, r.all, now)
 	if value != "" && !r.leaves(Name{Key: "year", Value: value}) {
 		value, from, to = "", -1, -1
 	}
+	names, err := a.Names(ctx)
+	if err != nil {
+		return Reading{Choices: []Choice{}, Mended: []Mend{}, Whole: true}, err
+	}
+	n := newNamer(slices.DeleteFunc(names, func(f Name) bool { return !r.leaves(f) }))
+	plain := r.fresh()
+	out, err := r.read(n, value, from, to, meaning)
+	// A figure that finds nothing as a year may not be one.
+	if err != nil || value == "" || from != to || finds(out) {
+		return out, err
+	}
+	again, err := plain.read(n, "", -1, -1, meaning)
+	if err != nil || finds(again) {
+		return again, err
+	}
+	return out, nil
+}
+
+// fresh is a copy of r that has read nothing yet.
+func (r *reader) fresh() *reader {
+	return &reader{ctx: r.ctx, a: r.a, typed: r.typed, all: r.all, as: slices.Clone(r.as), maybe: map[int]bool{}, named: map[int][]Name{}}
+}
+
+// finds reports whether a choice of out has a document.
+func finds(out Reading) bool {
+	return slices.ContainsFunc(out.Choices, func(c Choice) bool { return c.Total > 0 })
+}
+
+// read reads with value as the year, said by the words from to to.
+func (r *reader) read(n namer, value string, from, to int, meaning bool) (Reading, error) {
+	a, typed := r.a, r.typed
+	out := Reading{Choices: []Choice{}, Mended: []Mend{}, Whole: true}
 	if value != "" {
 		r.year = []Name{{Key: "year", Value: value, Name: value}}
 		r.said = [2]int{from, to}
 	}
-	names, err := a.Names(ctx)
-	if err != nil {
-		return out, err
-	}
-	n := newNamer(slices.DeleteFunc(names, func(f Name) bool { return !r.leaves(f) }))
 	sentence := value != ""
 	for i, w := range r.all {
 		switch {

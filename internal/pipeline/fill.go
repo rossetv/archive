@@ -67,9 +67,6 @@ func (p *Pipeline) Fill(ctx context.Context) {
 	}
 }
 
-// FillResting reports whether the fill's last try found no AI provider to use.
-func (p *Pipeline) FillResting() bool { return p.fillResting.Load() }
-
 // filling is one row of attribute_fills.
 type filling struct {
 	attribute attributes.Attribute
@@ -114,7 +111,6 @@ func (p *Pipeline) fillDocument(ctx context.Context, f filling) (wait time.Durat
 	}
 	c, err := p.client(ctx, cfg.Classify)
 	if errors.Is(err, ErrNoKey) {
-		p.fillResting.Store(true)
 		return fillLook, nil
 	}
 	if err != nil {
@@ -143,7 +139,6 @@ func (p *Pipeline) fillDocument(ctx context.Context, f filling) (wait time.Durat
 	if !providerDown(err) {
 		p.fillPause = 0
 	}
-	p.fillResting.Store(providerDown(err) || providerRefuses(err))
 	if err == nil {
 		p.used(ctx, ai.Provider(cfg.Classify.Provider), cfg.Classify.Model, wayFill, classify.FillAsk(in).Bytes(), res.Usage)
 	}

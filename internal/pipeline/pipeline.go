@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
@@ -143,8 +142,6 @@ type Pipeline struct {
 	// Only Fill touches it.
 	fillPause time.Duration
 	fillWait  time.Duration // fillCallWait, shorter in a test
-	// Read by whoever shows the fill's progress.
-	fillResting atomic.Bool
 	// Whether a form is being tried, and what was asked for meanwhile.
 	trying, tryAgain, tryForce bool
 }

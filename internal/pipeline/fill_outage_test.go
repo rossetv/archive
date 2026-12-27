@@ -110,14 +110,10 @@ func TestAnOutageDropsNoDocumentOfAFillAndPausesLongerEachTime(t *testing.T) {
 		t.Fatalf("fills, tries and fills put off = %s, want 2 0 2", got)
 	}
 
-	if !p.FillResting() {
-		t.Error("not resting while the provider is down")
-	}
-
 	down(0)
 	step()
-	if got := e.str(t, `SELECT COUNT(*) FROM attribute_fills`); got != "1" || p.FillResting() {
-		t.Errorf("after one: %s fills left, resting %v", got, p.FillResting())
+	if got := e.str(t, `SELECT COUNT(*) FROM attribute_fills`); got != "1" {
+		t.Errorf("after one: %s fills left", got)
 	}
 	step()
 	if got := e.str(t, `SELECT COUNT(*) || ' ' || (SELECT COUNT(*) FROM document_details) FROM attribute_fills`); got != "0 2" {

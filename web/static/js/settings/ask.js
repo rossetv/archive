@@ -425,9 +425,10 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
         h('p', { class: 'hint' }, 'Goes to the top of your list, so it wins where two disagree.')]));
     }
 
+    const foot = h('div', { class: 'suggest-foot' });
     choice = which(ctx, { subjects: subjects(), touched, onchange: relabel });
-    const card = h('section', { class: 'card ask-card', 'aria-label': 'What the AI suggests' }, lead(h('b', null, title())), nodes, choice.el, note,
-      h('div', { class: 'suggest-foot' }, btn, h('button', { type: 'button', class: 'btn', onclick: back }, 'Not now')));
+    foot.append(note, btn, h('button', { type: 'button', class: 'btn', onclick: back }, 'Not now'));
+    const card = h('section', { class: 'card ask-card', 'aria-label': 'What the AI suggests' }, lead(h('b', null, title())), nodes, choice.el, foot);
 
     const empty = () => {
       const a = parts.attribute;

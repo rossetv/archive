@@ -535,3 +535,20 @@ test('an attribute turned on without its instruction is said to be on', async ({
   await expect(card(page).getByRole('alert')).toContainText('Due is on, but the instruction isn’t added.');
   await expect(toast(page, 'Due is on, but nothing was started on the filed documents')).toBeVisible();
 });
+
+test('on a phone why the button is greyed is in sight with it', async ({ page }, info) => {
+  test.skip(!info.project.name.endsWith('phone'), 'only where the buttons stick over the card');
+  await home(page);
+  for (let n = (await api(page, 'get', '/api/attributes')).on; n < 12; n += 1) {
+    await api(page, 'post', '/api/attributes', { name: `Spare ${n}`, kind: 'text', rule: 'A few words.' });
+  }
+  await page.reload();
+  await request(page, COUNTRY);
+  await expect(main(page)).toBeDisabled();
+  const why = card(page).getByRole('alert');
+  // Nothing lies over it, as the card was first shown.
+  await expect.poll(() => why.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  })).toBe(true);
+});

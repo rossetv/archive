@@ -21,7 +21,7 @@
 .ask-q-ttl:focus { outline: none; }
 .ask-card .label { display: block; margin-bottom: var(--space-6); }
 .ask-card .hint { display: block; margin-top: var(--space-6); }
-.ask-card > .alert, .piece .alert { margin-top: var(--space-12); }
+.piece .alert { margin-top: var(--space-12); }
 .piece { margin-top: var(--space-12); overflow-wrap: anywhere; }
 .piece + .piece { margin-top: var(--space-20); padding-top: var(--space-20); border-top: 1px solid var(--colour-line); }
 .piece-h { display: flex; align-items: center; gap: var(--space-8); min-height: var(--size-control-small); margin-bottom: var(--space-10); }
@@ -33,7 +33,9 @@
 .known { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-8); }
 .known b { font-weight: var(--font-weight-semibold); }
 .known span:not(.badge) { font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
-.suggest-foot { display: flex; gap: var(--space-8); margin-top: var(--space-16); }
+.suggest-foot { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-16); }
+/* Why a button is greyed stays with it, also where the buttons stick. */
+.suggest-foot > .alert { flex-basis: 100%; }
 .ask-options { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-10); }
 .ask-options .chip { height: auto; min-height: var(--size-control); padding-block: var(--space-6); white-space: normal; text-align: start; }
 .ask-own { display: flex; gap: var(--space-8); margin-top: var(--space-8); }
@@ -46,6 +48,6 @@
   .ask-card:has(.whens) .suggest-foot { position: sticky; bottom: max(var(--safe-bottom) + 80px, var(--keyboard, 0px)); z-index: 1; margin: var(--space-8) calc(var(--space-16) * -1) calc(var(--space-16) * -1) calc(3px - var(--space-16)); padding: var(--space-12) var(--space-16) var(--space-12) calc(var(--space-16) - 3px); border-top: 1px solid var(--colour-line); border-radius: 0 0 var(--radius-card) 0; background: linear-gradient(var(--tint), var(--tint)), linear-gradient(var(--colour-fill-card), var(--colour-fill-card)), var(--colour-bg); }
   .ask-card:has(.whens) .suggest-foot .btn { height: auto; min-height: var(--size-touch); padding-inline: var(--space-10); }
   .ask-card:has(.whens) .suggest-foot .primary { flex: 1; min-width: 0; line-height: var(--line-height-snug); white-space: normal; }
-  .ask-card .suggest-foot :not(.primary) { flex: none; }
+  .ask-card .suggest-foot .btn:not(.primary) { flex: none; }
   .piece > .two { grid-template-columns: 1fr; }
 }

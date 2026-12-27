@@ -638,3 +638,42 @@ func TestOnlyWhoManagesSettingsGetsIn(t *testing.T) {
 		}
 	}
 }
+
+// A document filed while a run was not going was queued to be filled, and the
+// run taken up again asks for it itself.
+func TestARunTakenUpTakesOverWhatWasQueuedSince(t *testing.T) {
+	for name, c := range map[string]struct {
+		state string // of the run, and of documents 1 to 3
+		do    func(*world, int64) error
+	}{
+		"carried on": {`state = 'stopped', why = 'person'`, func(w *world, id int64) error {
+			_, _, err := w.s.CarryOn(ctx, boss, id, w.show(boss, id).Rest)
+			return err
+		}},
+		"tried again": {`state = 'ended'`, func(w *world, id int64) error {
+			_, _, err := w.s.Retry(ctx, boss, id, w.show(boss, id).Rest)
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			id := w.start(fillCountry)[0].ID
+			if name == "tried again" {
+				w.exec(`UPDATE reprocess_documents SET state = 'unanswered' WHERE run_id = ?`, id)
+			}
+			w.exec(`UPDATE reprocess_documents SET state = 'done' WHERE run_id = ? AND document_id = 4`, id)
+			w.exec(`UPDATE reprocess_runs SET ended_at = ?, `+c.state+` WHERE id = ?`, noon.Unix(), id)
+			w.exec(`INSERT INTO attribute_fills (attribute_id, document_id) SELECT a.id, d.id FROM attributes a, documents d WHERE a.key = 'country'`)
+			if err := c.do(w, id); err != nil {
+				t.Fatal(err)
+			}
+			// Document 4 is done with and 5 was never in the run.
+			if n := w.count(`SELECT count(*) FROM attribute_fills WHERE document_id IN (4, 5)`); n != 2 {
+				t.Errorf("%d of the others still queued", n)
+			}
+			if n := w.count(`SELECT count(*) FROM attribute_fills`); n != 2 {
+				t.Errorf("%d queued", n)
+			}
+		})
+	}
+}

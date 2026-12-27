@@ -144,8 +144,7 @@ test('a closed row leaves the rules page only: the attribute and Activity still 
 
     // It changed nothing, and is still in Activity, where it can be taken up.
     await page.goto('/#/activity');
-    const line = list(page).locator('.li', { hasText: `Filled in ${NAMES[0]}` });
-    await expect(line).toContainText('Stopped');
+    const line = list(page).locator('.li', { hasText: `Stopped filling in ${NAMES[0]}` });
     await expect(line.getByRole('button', { name: 'See what changed' })).toHaveCount(0);
     await noSidewaysScroll(page);
     await standin.control('/ai', { batch: 'go' });
@@ -214,3 +213,13 @@ for (const [what, answer] of [['takes the press', null], ['refuses it', { status
     });
   });
 }
+
+test('an undo from Activity by somebody with limited sight says that more may be back than they see', async ({ page, standin, playwright }) => {
+  await asAdmin(playwright, standin, async (call) => {
+    await press(call);
+    await page.route('**/api/reprocess/*/undo', (r) => r.fulfill({ json: { count: 46, unseen: true, skipped: [] } }));
+    await page.goto('/#/activity');
+    await row(page).getByRole('button', { name: 'Undo' }).click();
+    await expect(toast(page, 'Put back 46 documents, and any in collections you can’t see')).toBeVisible();
+  });
+});

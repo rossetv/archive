@@ -118,8 +118,18 @@ test('one question leads to two parts, and one left out is not added', async ({ 
   await press(page, 'Say which car each one is about');
   await expect(card(page).getByText('Suggested: an attribute and an instruction')).toBeVisible();
   expect(requests.at(-1).asked).toEqual([{ question: 'What would help you most with the car documents?', answer: 'Say which car each one is about' }]);
+  let free;
+  const held = new Promise((resolve) => { free = resolve; });
+  await page.route('**/api/reprocess/estimate', async (route) => { await held; await route.fallback(); });
+  await filed(page).check();
   await press(page, 'Leave out: New attribute');
   await expect(card(page).getByText('Suggested: an instruction')).toBeVisible();
+  // With its cost asked again the button waits, and Enter must not drop the card.
+  await expect(card(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(card(page)).toBeVisible();
+  free();
+  await card(page).getByRole('radio', { name: 'New ones from now on' }).check();
   await main(page).click();
   await expect(toast(page, 'Instruction added for new documents')).toBeVisible();
   expect((await rules(page))[0]).toMatch(/^Tag every document about a car/);
@@ -163,6 +173,9 @@ test('a deleted default is put back and turned on', async ({ page }) => {
   await api(page, 'del', `/api/attributes/${due.key}?confirm=1`);
   await request(page, 'show when a bill has to be paid');
   await expect(card(page).getByText('Suggested: put back Due')).toBeVisible();
+  await expect(card(page).locator('.known .badge')).toHaveText('Deleted');
+  await expect(card(page)).toContainText('You had this attribute and deleted it.');
+  await expect(card(page)).not.toContainText('only turned off');
   await expect(main(page)).toHaveText('Put back');
   await main(page).click();
   await expect(toast(page, 'Due is back for new documents')).toBeVisible();
@@ -518,7 +531,9 @@ test('after an add and start that failed, the keyboard is on the card, and what 
   await main(page).focus();
   await page.keyboard.press('Enter');
   await expect(card(page).getByRole('alert')).toContainText('room left');
-  await expect(card(page).getByRole('button', { name: 'Not now' })).toBeFocused();
+  await expect(card(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(card(page).getByRole('alert')).toContainText('room left');
   free();
 });
 
@@ -606,4 +621,52 @@ test('a card for an attribute of the household’s own shows its rule once', asy
   await request(page, 'say which car');
   await expect(card(page).getByLabel('Rule')).toHaveValue('The car it is about.');
   await expect(card(page).getByText('The car it is about.', { exact: true })).toHaveCount(1);
+});
+
+test('a rule put back to what it was cannot be pressed as a change', async ({ page }) => {
+  await home(page);
+  const [type] = await byName(page, 'Type');
+  await request(page, 'call every bill an invoice');
+  const rule = card(page).getByLabel('Rule');
+  const suggested = await rule.inputValue();
+  await rule.fill(type.rule);
+  await expect(main(page)).toBeDisabled();
+  await expect(card(page).getByRole('alert')).toHaveText('The rule is as it was, so there is nothing to change.');
+  await rule.fill(suggested);
+  await expect(main(page)).toBeEnabled();
+  await expect(card(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('an add that lands while an instruction is being typed in leaves the cursor where it was', async ({ page }) => {
+  await home(page);
+  const free = await hold(page, '/api/rules/add');
+  await box(page).fill('Keep titles short');
+  await press(page, 'Add as written');
+  await page.locator('.rules-list .rule-say').first().click();
+  const open = page.locator('.rules-list textarea');
+  await open.fill('Half typed words');
+  await open.evaluate((el) => el.setSelectionRange(4, 4));
+  free();
+  await expect(toast(page, 'Added for new documents')).toBeVisible();
+  await expect(open).toBeFocused();
+  await page.keyboard.type('!');
+  await expect(open).toHaveValue('Half! typed words');
+});
+
+test('an answer in one’s own words stays while the box is typed in, and goes with the question’s words', async ({ page }) => {
+  await home(page);
+  const requests = sent(page, '/api/rule-request');
+  await request(page, 'sort out the car stuff');
+  const own = page.getByLabel('Your own answer');
+  await own.fill('Only the insurance');
+  await box(page).fill('something else');
+  await box(page).press('Enter');
+  await expect(own).toHaveValue('Only the insurance');
+  await expect(page.getByText('press “Never mind”')).toBeVisible();
+  expect(requests).toHaveLength(1);
+  await press(page, 'Answer');
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1].text).toBe('sort out the car stuff');
+  await expect(card(page)).toBeVisible();
+  await expect(box(page)).toHaveValue('something else');
 });

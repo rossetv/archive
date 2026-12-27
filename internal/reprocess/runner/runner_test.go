@@ -609,7 +609,7 @@ func TestTryingAgainUsesTheAnswerAlreadyPaidFor(t *testing.T) {
 	if _, _, err := w.s.Retry(context.Background(), boss, id, w.rest(id)); err != nil {
 		t.Fatal(err)
 	}
-	if r := w.run(id); r.Estimate != spent+2*perDoc {
+	if r := w.run(id); r.Estimate != spent-spent/5+2*perDoc {
 		t.Errorf("agreed %d after %d spent: the paid answer is counted again", r.Estimate, spent)
 	}
 	w.finish(id)
@@ -906,5 +906,37 @@ func TestACallCutOffByItsTimeLimitIsNotSentAgain(t *testing.T) {
 	w.finish(id)
 	if requests.Load() != 1 || w.docs(id, "unanswered") != 1 {
 		t.Errorf("%d requests: %s", requests.Load(), w.state())
+	}
+}
+
+func TestAnOlderRunRestingForItsKeyHoldsNoYoungerOneUp(t *testing.T) {
+	w := newWorld(t, 3)
+	w.p.hold = true
+	older := w.start(reprocess.Subject{Rules: []string{british}})[0].ID
+	w.f.noKey = true
+	w.r.look(context.Background())
+	w.f.noKey = false
+	// Not woken, so the older one rests on.
+	w.s.Wake = func() {}
+	younger := w.start(reprocess.Subject{Rules: []string{short}})[0].ID
+	for range 3 {
+		w.r.look(context.Background())
+	}
+	if w.p.made() != 1 || w.docs(younger, "sent") != 3 || w.run(older).Resting != "key" {
+		t.Fatalf("%d batches: %s", w.p.made(), w.state())
+	}
+	// The key works again, with the younger one's documents still out.
+	w.pass(w.r.KeyWait)
+	for range 3 {
+		w.r.look(context.Background())
+	}
+	if w.p.made() != 1 || w.docs(older, "waiting") != 3 {
+		t.Fatalf("both pay at once: %d batches: %s", w.p.made(), w.state())
+	}
+	w.p.end()
+	w.finish(older)
+	w.finish(younger)
+	if p := w.p.paid(); p[1] != 2 || p[2] != 2 || p[3] != 2 {
+		t.Errorf("paid %v", p)
 	}
 }

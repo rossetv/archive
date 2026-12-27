@@ -249,12 +249,15 @@ func (s *Service) resume(ctx context.Context, p authz.Principal, id int64, seen 
 		if slices.ContainsFunc(open, func(o Run) bool { return sameRule(run, o) }) {
 			return ErrAlreadyRunning
 		}
+		// The quarter over is on the rest only: a quarter of what is spent comes off
+		// first, which the limit's own quarter gives back.
+		limit := func(spent, rest int64) int64 { return spent - spent/5 + rest }
 		var estimate any
 		if run.Priced {
-			estimate = now.Spent + now.Rest
+			estimate = limit(now.Spent, now.Rest)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE reprocess_runs SET state = 'running', why = '', resting = '', ended_at = NULL,
-			estimate = ?, tokens = ? WHERE id = ?`, estimate, run.InputTokens+now.RestTokens, id); err != nil {
+			estimate = ?, tokens = ? WHERE id = ?`, estimate, limit(run.InputTokens, now.RestTokens), id); err != nil {
 			return err
 		}
 		if retry {

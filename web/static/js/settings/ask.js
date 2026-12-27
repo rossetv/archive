@@ -92,7 +92,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
   let writing = false;
   // Puts the open card right when the lists on the page change.
   let recheck = null;
-  // The words the card on the screen was asked with, and whether anything in it was changed since.
+  // The words last asked with, and whether anything was typed into the card or question standing for them.
   let requested = '';
   let touchedCard = false;
 
@@ -103,8 +103,8 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     onkeydown: (e) => {
       if (e.isComposing || e.key !== 'Enter') return;
       e.preventDefault();
-      // A suggestion on the screen may have been edited, which asking again would replace.
-      if (!field.value.trim() || state === 'card') return;
+      // What stands may have been typed into, which asking again would replace.
+      if (!field.value.trim() || state === 'card' || touchedCard) return;
       if (noAI) asWritten(); else request();
     },
   }, kept());
@@ -121,7 +121,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     touchedCard = false;
     out.replaceChildren();
   }
-  // Other words in the box. A suggestion somebody changed stays, or their changes would go with one key.
+  // Other words in the box. A suggestion or an answer somebody typed stays, or their changes would go with one key.
   function moved() {
     if (state && !touchedCard) drop();
     paint();
@@ -148,7 +148,8 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       return;
     }
     if (state && state !== 'failed' && state !== 'refused') {
-      help.replaceChildren(...(touchedCard && text !== requested ? [h('span', null, 'To ask about these words, press “Not now” on the suggestion. Your changes to it are dropped.')] : []));
+      const stays = state === 'question' ? 'press “Never mind” on the question. Your answer to it is dropped.' : 'press “Not now” on the suggestion. Your changes to it are dropped.';
+      help.replaceChildren(...(touchedCard && text !== requested ? [h('span', null, `To ask about these words, ${stays}`)] : []));
       return;
     }
     help.replaceChildren(
@@ -218,8 +219,11 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     h('button', { type: 'button', class: 'btn ghost small', onclick: back }, 'Cancel'));
 
   async function request() {
-    const text = field.value.trim();
+    // An answer goes with the words its question was about, whatever the box says by now.
+    const text = asked.length ? requested : field.value.trim();
     if (!text) return;
+    requested = text;
+    touchedCard = false;
     clearTimeout(timer);
     const mine = turn += 1;
     show('working', waiting());
@@ -268,7 +272,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       request();
     };
     const send = h('button', { type: 'button', class: 'btn', disabled: true, onclick: () => reply(own.value.trim()) }, 'Answer');
-    own.addEventListener('input', () => { send.disabled = !own.value.trim(); });
+    own.addEventListener('input', () => { send.disabled = !own.value.trim(); touchedCard = !send.disabled; paint(); });
     own.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.isComposing) return;
       e.preventDefault();
@@ -330,6 +334,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     const verb = () => (parts.attribute ? VERB[parts.attribute.do] : 'Add');
     const blocked = () => {
       const a = parts.attribute;
+      if (a?.do === 'change' && !ruleChanged(a)) return `The rule is as it was, so there is nothing to change.${parts.instruction ? ' Leave it out to add the instruction.' : ''}`;
       if (a && a.do !== 'change' && !stored?.on && list.on >= list.most) return `Twelve attributes are on already. Turn one off to ${a.do === 'add' ? 'add this' : 'turn this on'}.`;
       return parts.instruction ? noRoom() : '';
     };
@@ -356,6 +361,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     // The cost holds for the words it was worked out from: it is asked for again a second after the last key.
     const edited = () => {
       clearTimeout(timer);
+      tellFull();
       // An instruction's cost is only asked for once the filed ones are chosen, so until then nothing waits.
       if (!parts.attribute && !choice.chosen()) { choice.refresh(subjects()); return; }
       choice.hold();
@@ -379,11 +385,13 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       card.querySelector('.adv-line b').textContent = title();
       tellFull();
     };
+    // While the button waits the keyboard rests on the card, where Enter drops nothing.
+    const hand = () => (btn.disabled ? card : btn).focus({ preventScroll: true });
     const leaveOut = (key) => {
       takeOut(key);
       touchedCard = true;
       choice.refresh(subjects());
-      (btn.disabled ? card.querySelector('.suggest-foot .btn:not(.primary)') : btn).focus({ preventScroll: true });
+      hand();
       say(title());
     };
 
@@ -406,9 +414,12 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
           labelled('Rule', rule())]);
       }
       const on = a.do === 'change';
+      const gone = a.do === 'put_back';
       const body = [
-        h('p', { class: 'known' }, h('b', null, a.name), stored?.builtin && h('span', null, stored.line), h('span', { class: 'badge tiny' }, on ? 'On' : 'Off')),
-        h('p', { class: 'hint' }, on ? 'You have this attribute already, so its rule changes and no second one is added.' : 'You have this attribute already. It is only turned off, so no second one is added.')];
+        h('p', { class: 'known' }, h('b', null, a.name), stored?.builtin && h('span', null, stored.line), h('span', { class: 'badge tiny' }, on ? 'On' : gone ? 'Deleted' : 'Off')),
+        h('p', { class: 'hint' }, on ? 'You have this attribute already, so its rule changes and no second one is added.'
+          : gone ? 'You had this attribute and deleted it. It comes back, so no second one is added.'
+            : 'You have this attribute already. It is only turned off, so no second one is added.')];
       if (a.by_archive) {
         const value = (i) => h('input', { class: 'field', value: a.names[i] ?? '', maxlength: 60, 'data-f': `value${i}`, oninput: (e) => { a.names[i] = e.target.value; } });
         body.push(labelled('Name', name()), a.values.length === 2 && h('div', { class: 'two' }, labelled('Is either', value(0)), labelled('Or', value(1))), h('p', { class: 'hint' }, ORIGIN));
@@ -430,7 +441,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     const foot = h('div', { class: 'suggest-foot' });
     choice = which(ctx, { subjects: subjects(), touched, onchange: relabel });
     foot.append(note, btn, h('button', { type: 'button', class: 'btn', onclick: back }, 'Not now'));
-    const card = h('section', { class: 'card ask-card', 'aria-label': 'What the AI suggests' }, lead(h('b', null, title())), nodes, choice.el, foot);
+    const card = h('section', { class: 'card ask-card', tabindex: '-1', 'aria-label': 'What the AI suggests' }, lead(h('b', null, title())), nodes, choice.el, foot);
 
     const empty = () => {
       const a = parts.attribute;
@@ -493,6 +504,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
         stale.hidden = false;
         stale.replaceChildren('This rule has changed since. Look at it again.', now ? h('p', null, `It now says: ${quoted(now.rule)}`) : '');
         drawDiff();
+        tellFull();
         choice.refresh(subjects());
         // A phone's buttons stick over the foot of the card, where this would be hidden.
         if (waitedFor()) stale.scrollIntoView({ block: 'center' });
@@ -528,7 +540,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
         await problem(e, made);
         release();
         // The button waits for its cost again, which would drop the keyboard to the page.
-        if (onButton && btn.disabled && [btn, document.body].includes(document.activeElement)) card.querySelector('.suggest-foot .btn:not(.primary)').focus({ preventScroll: true });
+        if (onButton && btn.disabled && [btn, document.body].includes(document.activeElement)) hand();
         // The attribute is stored, and a next press would add the instruction only: its filling is offered.
         if (filed && made.attribute) {
           const a = made.attribute;
@@ -557,7 +569,6 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     btn.addEventListener('click', () => busy(btn, press));
 
     const take = waitedFor();
-    requested = field.value.trim();
     // Which documents is a choice, not a change to what was suggested.
     card.addEventListener('input', (e) => { if (e.target.type !== 'radio') touchedCard = true; });
     show('card', ...(cannot ? [cantLine(cannot)] : []), card);
@@ -575,7 +586,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     card.querySelectorAll('textarea').forEach(fit);
     // A plain instruction is two presses of Enter: the choice that stands costs nothing.
     if (take) {
-      (btn.disabled ? card.querySelector('.suggest-foot .btn:not(.primary)') : btn).focus({ preventScroll: true });
+      hand();
       card.scrollIntoView({ block: 'nearest' });
     }
     say(`${cannot ? `${cannot} ` : ''}${title()}${parts.attribute?.do === 'add' ? `: ${parts.attribute.name}` : ''}. Change it, or press ${verb()}.`);

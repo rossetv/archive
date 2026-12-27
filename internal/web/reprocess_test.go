@@ -255,7 +255,7 @@ func TestReprocessActivityNamesWhatOnePressDidAndHidesAPressThatChangedNothing(t
 	got := runWords([]api.Run{
 		{Key: "a1", Way: "fill", Name: "Country of issue"},
 		{Way: "redo", Rules: []string{"Always write dates and places the long way, whatever the letter"}},
-	})
+	}, 1)
 	if want := "Filled in Country of issue and filed again by the instruction “Always write dates and places the long w…”"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
@@ -438,6 +438,8 @@ func TestUndoingARunNamesATrashedDocumentOnlyToWhoSeesTheTrash(t *testing.T) {
 		at := fmt.Sprintf("/api/reprocess/%d", run.ID)
 		e.wrote(t, run.ID, e.AlexDoc)
 		e.ok(t, 200, "POST", at+"/stop", "")
+		// Changed since, so the undo leaves it and lists it.
+		e.exec(t, `INSERT INTO history (document_id, at, field, old, new) VALUES (?, 3, 'note', '"x"', '"y"')`, e.AlexDoc)
 		e.exec(t, `UPDATE documents SET trashed_at = 3 WHERE id = ?`, e.AlexDoc)
 		if !sees {
 			e.exec(t, `UPDATE groups SET perms = perms & ~? WHERE name = 'Alex group'`, int(authz.Trash|authz.Restore|authz.EmptyTrash))
@@ -447,8 +449,25 @@ func TestUndoingARunNamesATrashedDocumentOnlyToWhoSeesTheTrash(t *testing.T) {
 			want = e.AlexDoc
 		}
 		got := decodeInto[api.UndoRunResponse](t, e.call(e.Alex, "POST", at+"/undo", nil))
-		if len(got.Skipped) != 1 || got.Skipped[0].ID != want || got.Skipped[0].Why != "in the Trash" {
+		if len(got.Skipped) != 1 || got.Skipped[0].ID != want || got.Skipped[0].Why != "a later change replaced this one" {
 			t.Errorf("sees the Trash %v: %+v", sees, got.Skipped)
 		}
 	}
+}
+
+func TestActivityDoesNotSayARunThatChangedNothingFiledAnything(t *testing.T) {
+	e := newReprocessEnv(t)
+	run := e.press(t, "Money: amounts in words")
+	e.ok(t, 200, "POST", fmt.Sprintf("/api/reprocess/%d/stop", run.ID), "")
+	check := func(want string) {
+		t.Helper()
+		if rows := e.activity(t); len(rows) != 1 || rows[0].What != want || rows[0].Documents != 0 {
+			t.Errorf("activity %+v, want %q", rows, want)
+		}
+	}
+	check("Stopped filing again by the instruction “Money”")
+	// Ended with a document to try again.
+	e.exec(t, `UPDATE reprocess_runs SET state = 'ended', why = '' WHERE id = ?`, run.ID)
+	e.exec(t, `UPDATE reprocess_documents SET state = 'unanswered' WHERE run_id = ?`, run.ID)
+	check("Started filing again by the instruction “Money”")
 }

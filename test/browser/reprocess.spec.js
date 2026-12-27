@@ -37,7 +37,7 @@ async function fromMenu(page, name, item) {
 async function mount(page, { full = true, parts = 'strips' } = {}) {
   await page.evaluate(async ([all, what]) => {
     const [m, t, s, d] = await Promise.all(['settings/reprocess.js', 'toast.js', 'sheet.js', 'dom.js'].map(window.appModule));
-    const me = { all_collections: all };
+    const me = { all_collections: all, user: { id: 1 } };
     const ctx = { me: () => me, toast: t.toast, sheet: s.sheet };
     window.rp = { m, ctx, d };
     if (what === 'strips') document.querySelector('.spage').replaceChildren(m.strips(ctx, {}));
@@ -399,4 +399,67 @@ test('an estimate that changed is shown again, and nothing starts before it is a
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await runs(page)).toEqual([]);
   expect(sent).toHaveLength(1);
+});
+
+test('a run of a deleted instruction offers no other one to check, and one that kept its heading does', async ({ page }) => {
+  const changedUnder = (id, rules) => made({ id, way: 'redo', key: '', name: rules[0], rules, state: 'stopped', why: 'rule_changed', done: 80, changed: 14 });
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [
+    // Most of its words are those of an instruction that is still there.
+    changedUnder(1, ['Use the date the document is about, not the date it was scanned or sent.']),
+    changedUnder(2, ['Money: keep the currency symbol.']),
+  ] } }));
+  await home(page);
+  await expect(job(page, 'Stopped: Money').getByRole('button', { name: /filed ones? too$/ })).toBeVisible();
+  await expect(job(page, 'Stopped: Use the date').getByRole('button', { name: /filed ones? too$/ })).toHaveCount(0);
+});
+
+test('a start refused because an attribute went says nothing about instructions', async ({ page, expectError }) => {
+  await page.route('**/api/reprocess', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 409, json: { error: 'not_stored' } }) : r.continue()));
+  expectError(409, '/api/reprocess');
+  await home(page);
+  await mount(page);
+  await page.evaluate(() => window.rp.m.start(window.rp.ctx, [{ key: 'amount', way: 'fill' }], 'x'));
+  await expect(page.locator('.toasts .msg').filter({ hasText: 'has been removed or turned off, so nothing was started.' })).toBeVisible();
+});
+
+test('an estimate that gets no answer in time lets the next one go', async ({ page, expectError }) => {
+  // The page's minute is made a moment.
+  await page.addInitScript(() => {
+    const real = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (ms) => real(ms === 60_000 ? 300 : ms);
+  });
+  let first = true;
+  await page.route('**/api/reprocess/estimate', (r) => {
+    if (!first) return r.fulfill({ json: { documents: 5, agreed: 'x' } });
+    first = false;
+    return undefined;
+  });
+  expectError(0, '/api/reprocess/estimate');
+  await home(page);
+  await mount(page);
+  const got = await page.evaluate(async () => {
+    const { m } = window.rp;
+    m.estimate([{ key: 'amount', way: 'fill' }]).catch(() => {});
+    return (await m.estimate([{ key: 'due', way: 'fill' }])).documents;
+  });
+  expect(got).toBe(5);
+});
+
+test('a row closed by one person still shows the next its way to carry on', async ({ page }) => {
+  const stopped = made({ state: 'stopped', why: 'person', done: 70, rest: '$0.10', can: ['carry_on'] });
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [stopped] } }));
+  await home(page);
+  const draw = (id) => page.evaluate(async (who) => {
+    const [m, t, d] = await Promise.all(['settings/reprocess.js', 'toast.js', 'dom.js'].map(window.appModule));
+    const ctx = { me: () => ({ all_collections: true, user: { id: who } }), toast: t.toast };
+    document.querySelector('.spage').replaceChildren(m.strips(ctx, {}), d.h('p', null, `Drawn for ${who}`));
+  }, id);
+  await draw(1);
+  await job(page, 'Stopped: Amount').getByRole('button', { name: /^Close/ }).click();
+  await expect(job(page, 'Stopped: Amount')).toHaveCount(0);
+  await draw(2);
+  await expect(job(page, 'Stopped: Amount').getByRole('button', { name: /^Carry on/ })).toBeVisible();
+  await draw(1);
+  await expect(page.getByText('Drawn for 1')).toBeVisible();
+  await expect(job(page, 'Stopped: Amount')).toHaveCount(0);
 });

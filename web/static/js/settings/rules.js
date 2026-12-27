@@ -18,17 +18,12 @@ const NAMED = /^([^.!?:\n]{1,40}):\s+(.+)$/s;
 // The words a save made new, for the page drawn after it.
 let fresh = [];
 
-// A run keeps the words it started with, so what stands in their place now is found by the heading, or else
-// by the words the two share.
+// A run keeps the words it started with, so what stands in their place now is found by the heading. Without
+// one, no other instruction is taken for it.
 function nowFor(old, texts) {
   if (texts.includes(old)) return old;
   const head = NAMED.exec(old)?.[1];
-  const named = head && texts.find((t) => NAMED.exec(t)?.[1] === head);
-  if (named) return named;
-  const words = old.split(/\s+/);
-  const shared = (t) => { const has = new Set(t.split(/\s+/)); return words.filter((w) => has.has(w)).length; };
-  const best = texts.reduce((a, t) => (shared(t) > shared(a) ? t : a), '');
-  return shared(best) * 2 > words.length ? best : null;
+  return (head && texts.find((t) => NAMED.exec(t)?.[1] === head)) || null;
 }
 
 // An instruction's words with those that clash marked, the name set apart as in the row.
@@ -293,12 +288,6 @@ function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw 
     draw();
     advised.load();
     mark();
-  };
-  // The words a run was started with, or what replaced them, for it to be run again.
-  const reworded = (run) => {
-    const now = r.rules.map((x) => x.text);
-    const found = [...new Set(run.rules.map((old) => nowFor(old, now)).filter(Boolean))];
-    return found.length ? { rules: found } : null;
   };
   draw();
   return {

@@ -15,6 +15,8 @@ const NAMED = /^([^.!?:\n]{1,40}):\s+/;
 const EVENT = 'archive:reprocess';
 const CLOSED = 'archive-reprocess-closed';
 const POLL = 3000;
+// Every estimate waits for the one before it, so none may wait for long.
+const ESTIMATE_LIMIT = 60_000;
 
 const styles = () => loadStyles('settings/reprocess');
 const count = (n) => n.toLocaleString('en-GB');
@@ -31,7 +33,7 @@ const code = (e) => e.message.toLowerCase();
 const REFUSED = {
   no_key: 'No AI key works, so nothing was started.',
   already_running: 'This is already being gone through.',
-  not_stored: 'That instruction is no longer in your list, so nothing was started.',
+  not_stored: 'What this was for has been removed or turned off, so nothing was started.',
   nothing: NOTHING,
   running: 'This is still running. Stop it first.',
   undone: 'This has been undone already.',
@@ -67,7 +69,7 @@ const figure = (est) => (est && est.rate !== 'free' && est.known && est.cost ? `
 let line = Promise.resolve();
 // One request at a time. One that current() says has been overtaken is not sent, and answers null.
 export function estimate(subjects, current = () => true) {
-  const mine = line.then(() => (current() ? api.post('/api/reprocess/estimate', { subjects }) : null));
+  const mine = line.then(() => (current() ? api.post('/api/reprocess/estimate', { subjects }, { timeout: ESTIMATE_LIMIT }) : null));
   line = mine.catch(() => {});
   return mine;
 }
@@ -291,11 +293,12 @@ export async function offer(ctx, { subject, documents, text = 'Saved for new doc
 
 /* ---------- the runs ---------- */
 
-function closed() {
-  try { return new Set(JSON.parse(localStorage.getItem(CLOSED)) || []); } catch { return new Set(); }
+// Kept for each person, so that one closing a row does not hide its Carry on from the next.
+function closed(who) {
+  try { return new Set(JSON.parse(localStorage.getItem(`${CLOSED}-${who}`)) || []); } catch { return new Set(); }
 }
-function hide(id) {
-  try { localStorage.setItem(CLOSED, JSON.stringify([...closed(), id].slice(-200))); } catch { /* shown again after a reload */ }
+function hide(who, id) {
+  try { localStorage.setItem(`${CLOSED}-${who}`, JSON.stringify([...closed(who), id].slice(-200))); } catch { /* shown again after a reload */ }
 }
 
 // An instruction is called by its heading, or else by its first words.
@@ -448,7 +451,7 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
       if (!run.undone && run.can.includes('retry')) acts.push(button('again', press('Try those again', run), () => act(run, 'retry', { rest: run.rest })));
       const subject = w.check && !run.undone && subjectOf(run);
       if (subject) acts.push(button('check', ctx.me().all_collections ? `Check the ${count(run.documents)} filed ones too` : 'Check filed ones too', () => { ask(ctx, subject, { name: run.name }); }));
-      acts.push(h('button', { type: 'button', class: 'icon-btn small', 'data-k': `${run.id}-close`, 'aria-label': `Close: ${w.title}`, onclick: () => { hide(run.id); draw(); } }, icon('close', 's')));
+      acts.push(h('button', { type: 'button', class: 'icon-btn small', 'data-k': `${run.id}-close`, 'aria-label': `Close: ${w.title}`, onclick: () => { hide(ctx.me().user.id, run.id); draw(); } }, icon('close', 's')));
     }
     const bar = !run.undone && run.state !== 'ended';
     // More than the two buttons and the close that fit beside the words.
@@ -465,7 +468,7 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
   };
 
   function draw() {
-    const hidden = closed();
+    const hidden = closed(ctx.me().user.id);
     const shown = runs.filter((r) => !hidden.has(r.id) && r.why !== 'replaced');
     const next = JSON.stringify([shown, [...undone]]);
     if (next === drawn) return;

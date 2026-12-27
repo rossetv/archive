@@ -694,3 +694,15 @@ func TestChangesAreListedBySource(t *testing.T) {
 		t.Errorf("counted %d %v", n, err)
 	}
 }
+
+func TestLimitedSightIsToldWhyAnothersDeletedAttributeStaysDeleted(t *testing.T) {
+	w := newWorld(t)
+	club := w.add("Club", attributes.One)
+	w.delete(club)
+
+	_, err := w.s.Restore(ctx, limited, club)
+
+	if got := refused(t, err); !strings.Contains(got, "sees every collection") {
+		t.Errorf("told %q", got)
+	}
+}

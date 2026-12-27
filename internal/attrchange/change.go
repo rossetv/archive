@@ -458,13 +458,18 @@ func (s *Service) Restore(ctx context.Context, p authz.Principal, key string) (A
 		return s.PutBack(ctx, p, a.Builtin)
 	}
 	var batch string
-	err = s.DB.R.QueryRowContext(ctx, `SELECT batch FROM attribute_changes WHERE attribute_id = ? AND action = ? AND undone_at IS NULL
-		ORDER BY id DESC LIMIT 1`, a.ID, actionDelete).Scan(&batch)
+	var by sql.NullInt64
+	err = s.DB.R.QueryRowContext(ctx, `SELECT batch, user_id FROM attribute_changes WHERE attribute_id = ? AND action = ? AND undone_at IS NULL
+		ORDER BY id DESC LIMIT 1`, a.ID, actionDelete).Scan(&batch, &by)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Attribute{}, store.ErrNotFound
 	}
 	if err != nil {
 		return Attribute{}, err
+	}
+	// Undo would say "not found" of an attribute the person can see listed.
+	if !seesEverything(p) && (p.UserID == 0 || by.Int64 != p.UserID) {
+		return Attribute{}, refuse("Only somebody who sees every collection can bring back an attribute somebody else deleted.")
 	}
 	if _, err := s.Undo(ctx, p, batch, false); err != nil {
 		return Attribute{}, err

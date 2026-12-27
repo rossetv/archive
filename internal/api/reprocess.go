@@ -69,7 +69,8 @@ type RunsResponse struct {
 // waits for: "key", "billing" or "down". Documents, Done, Changed, Empty (gone
 // through with no value, in a fill) and Unanswered count those the caller sees,
 // and Unseen says there may be more. Cost is the whole cost so far, and Rest
-// about what carrying on or trying again would cost, empty where not known.
+// about what carrying on or trying again would cost, or where no price is known
+// the tokens it would still send, such as "330,000 tokens".
 // Together holds the other runs of the same press, whose changes and undo are
 // one. Can lists "stop", "carry_on", "retry" and "undo".
 type Run struct {

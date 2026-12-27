@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
@@ -289,6 +290,28 @@ func spent(micros int64) string {
 		return ""
 	}
 	return money(micros)
+}
+
+// figure is what carrying on or trying again would take, as the person sees it
+// and sends it back: dollars, or the tokens where no price is known.
+func figure(run Run, s Spending) string {
+	if run.Priced {
+		return spent(s.Rest)
+	}
+	n := s.RestTokens
+	if n <= 0 {
+		return ""
+	}
+	// Rounded up to two digits.
+	step := int64(1)
+	for step*100 <= n {
+		step *= 10
+	}
+	digits := strconv.FormatInt((n+step-1)/step*step, 10)
+	for i := len(digits) - 3; i > 0; i -= 3 {
+		digits = digits[:i] + "," + digits[i:]
+	}
+	return digits + " tokens"
 }
 
 func parseAgreement(s string) (a agreement, ok bool) {

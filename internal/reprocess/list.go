@@ -126,7 +126,7 @@ func (s *Service) show(ctx context.Context, p authz.Principal, r Run) (api.Run, 
 		if err != nil {
 			return out, err
 		}
-		out.Rest = spent(now.Rest)
+		out.Rest = figure(r, now)
 	}
 	var wrote bool
 	if err := s.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE `+written+`)`, r.Batch).Scan(&wrote); err != nil {

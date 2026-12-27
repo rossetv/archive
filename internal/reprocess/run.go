@@ -229,7 +229,7 @@ func (s *Service) resume(ctx context.Context, p authz.Principal, id int64, seen 
 		if err != nil {
 			return err
 		}
-		if seen != spent(now.Rest) {
+		if seen != figure(run, now) {
 			refused = true
 			return nil
 		}

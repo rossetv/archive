@@ -469,6 +469,28 @@ func TestWhatWasSpentWithNoAnswerIsNotTakenOffTheRest(t *testing.T) {
 	}
 }
 
+func TestWithNoPriceTheTokensStillToSendAreShownAndAgreed(t *testing.T) {
+	w := newWorld(t)
+	w.f.model = "some-model"
+	id := w.start(fillCountry)[0].ID
+	w.answered(id, 0, 1)
+	w.exec(`UPDATE reprocess_runs SET input_tokens = 50000001 WHERE id = ?`, id)
+	got := w.stop(id)
+	if got.Rest != "160,000,000 tokens" || got.Known {
+		t.Fatalf("%+v", got)
+	}
+	var changed *RunChanged
+	if _, err := w.s.CarryOn(ctx, boss, id, ""); !errors.As(err, &changed) {
+		t.Fatalf("tokens not seen: %v", err)
+	}
+	if _, err := w.s.CarryOn(ctx, boss, id, got.Rest); err != nil {
+		t.Fatal(err)
+	}
+	if r := w.run(id); r.Tokens != 200_000_004 {
+		t.Errorf("agreed %d tokens", r.Tokens)
+	}
+}
+
 func TestStoppingBeforeAnyAnswerDoesNotLowerTheFigure(t *testing.T) {
 	w := newWorld(t)
 	id := w.start(fillCountry)[0].ID

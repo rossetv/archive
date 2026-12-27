@@ -40,7 +40,6 @@ type Scope struct {
 type Size struct {
 	Documents, Seen int
 	Bytes           int64
-	Way             string
 }
 
 // Need is what Ask found for one document.

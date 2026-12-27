@@ -208,7 +208,7 @@ const offerAsked = `"change": new wording for one or both rules, changing as few
 
 const pairsAsked = `pairs: how the rule checked stands to the other rules of the list. The verdict above is about the rule by itself: a collision with another rule, or a repeat of it, is never a fault there, it goes here. List only pairs that involve the rule checked, and none when you are unsure.
 - with: the n of the other rule.
-- kind: "clash" when some document exists for which both rules cannot be followed. A general rule with a more particular exception, two rules about different details, and one that only adds to the other are not clashes. "same" when both ask for the same thing, so that one could go with nothing lost.
+- kind: "clash" when some document exists for which both rules cannot be followed. A rule about particular documents that departs from a broader one is an exception, not a clash, unless the broader one rules that out outright, with a word such as never, always, every or only: then the two clash. Nor are two rules about different details, or one that only adds to the other, a clash. "same" when both ask for the same thing, so that one could go with nothing lost.
 - quote_here, quote_there: the few words that clash, not the whole rule, copied exactly from the rule checked and from the other.
 - reason: one short plain sentence that reads the same under either rule, such as "An amount in a note can't follow both." It never gives a number or a place, never says "this rule" or "the other rule", and never says which one wins.
 - offer: how to settle it. A "same" pair is always "merge". ` + offerAsked + `

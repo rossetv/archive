@@ -572,3 +572,12 @@ test('a reload sends nothing more to be heard by meaning, though the address hol
   await expect(close(page).first()).toBeVisible();
   expect(await sent(standin)).toEqual(heard);
 });
+
+test('with filters on, no page and no answer, the empty list still says meaning gave none', async ({ page, standin }) => {
+  await standin.control('/ai', { embed: 'down' });
+  await open(page);
+  await page.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
+  await (await searchBox(page)).fill('lagoon flamingo');
+  await expect(page.locator('.empty')).toContainText('Some filters are on');
+  await expect(page.locator('.empty')).toContainText('isn’t answering just now');
+});

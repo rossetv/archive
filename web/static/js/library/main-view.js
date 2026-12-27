@@ -66,12 +66,17 @@ function noneSaid(types) {
   return `No page says it.${tries && ` ${tries[0].toUpperCase()}${tries.slice(1)}${types ? ':' : '.'}`}`;
 }
 
+function filtersSaid() {
+  const silent = S.q && T.close?.state === 'silent';
+  return `Some filters are on. Take one off, or clear them all.${silent ? ' Search by meaning isn’t answering just now.' : ''}`;
+}
+
 function noMatch() {
   const filtered = filterCount() > 0;
   const types = filtered || !attr('type') ? [] : (T.all?.type || []).filter((v) => v.count);
   return h('div', { class: 'empty' }, icon('search', 'xl'),
     h('h2', null, S.q ? `Nothing matches “${S.q}”` : 'No documents match'),
-    h('p', null, filtered ? 'Some filters are on. Take one off, or clear them all.' : noneSaid(types.length > 0)),
+    h('p', null, filtered ? filtersSaid() : noneSaid(types.length > 0)),
     types.length > 0 && h('div', { class: 'types', role: 'group', 'aria-label': 'Types' },
       types.map((v) => h('button', { type: 'button', class: 'chip', onclick: () => startFrom(v.value) }, v.name))),
     h('div', { class: 'actions' },

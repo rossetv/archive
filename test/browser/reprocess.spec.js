@@ -583,3 +583,11 @@ test('a manager of every collection who may not view documents is not told that 
   await expect(dialog).not.toContainText('No document');
   await expect(dialog.getByRole('button', { name: /^Fill in · / })).toBeVisible();
 });
+
+test('of the ended runs the one that ended last is shown, though another was started after it', async ({ page }) => {
+  const run = (id, ended) => made({ id, key: `a${id}`, name: `Run ${id}`, ended_at: ended });
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [run(9, '2026-12-01T10:01:00Z'), run(8, '2026-12-01T10:30:00Z')] } }));
+  await home(page);
+  await mount(page);
+  await expect(page.locator('.job b')).toHaveText([/Run 8/]);
+});

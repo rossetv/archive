@@ -507,8 +507,8 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
     if (runs.filter((r) => r.state === 'running').map((r) => hidden.delete(r.id)).includes(true)) keep(who, hidden);
     const live = runs.filter((r) => r.why !== 'replaced');
     const going = (r) => r.state === 'running' || (!r.undone && r.can.includes('carry_on'));
-    // With all attributes' runs together, of the ended ones only the newest press's: the rest are in Activity.
-    const newest = !key && live.find((r) => !going(r));
+    // With all attributes' runs together, of the ended ones only the press that ended last: the rest are in Activity.
+    const newest = !key && live.filter((r) => !going(r)).sort((a, b) => b.ended_at.localeCompare(a.ended_at))[0];
     const listed = key ? live : live.filter((r) => going(r) || r.id === newest.id || newest.together.includes(r.id));
     const shown = listed.filter((r) => !hidden.has(r.id) || (key && takeable(r)));
     const next = JSON.stringify([shown, [...undone]]);

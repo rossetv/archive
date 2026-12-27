@@ -28,7 +28,7 @@ test('older changes are a page away, and the newer ones come back', async ({ pag
   const change = (what) => ({ id: what, at: '2026-01-05T12:00:00Z', what, documents: 1 });
   await page.route('**/api/activity*', (route) => {
     const older = new URL(route.request().url()).searchParams.get('edits') === '1';
-    return route.fulfill({ json: { processing: [], needs_look: [], recent: [], held: [], warnings: [], processing_total: 0, needs_look_total: 0,
+    return route.fulfill({ json: { processing: [], needs_look: [], recent: [], held: [], warnings: [], rules_need: [], processing_total: 0, needs_look_total: 0,
       claude_edits: { rows: [change(older ? 'An older edit' : 'A newer edit')], more: !older } } });
   });
   await page.goto('/#/activity');

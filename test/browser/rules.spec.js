@@ -681,7 +681,7 @@ test.describe("the AI's advice", () => {
   test('an old verdict whose redoing failed stays in view and can be tried again', async ({ page }) => {
     const [text] = await texts(page);
     await page.route('**/api/rule-advice?*', (route) => route.fulfill({
-      json: { ready: true, advice: [{ text, verdict: 'broken', reason: 'An old reason.', failed: true }] },
+      json: { ready: true, advice: [{ text, verdict: 'broken', reason: 'An old reason.', failed: true }], pairs: [] },
     }));
     const checks = checksOf(page);
     await open(page);
@@ -792,7 +792,7 @@ test.describe("the AI's advice", () => {
   test('a check that never reached the AI is asked once more when the AI answers again, and no more', async ({ page }) => {
     const three = (await texts(page)).slice(0, 3);
     await page.route('**/api/rule-advice?*', (route) => route.fulfill({
-      json: { ready: false, not_working: true, advice: three.map((text) => ({ text, verdict: '', due: true })) },
+      json: { ready: false, not_working: true, advice: three.map((text) => ({ text, verdict: '', due: true })), pairs: [] },
     }));
     await page.route('**/api/rule-advice/check', (route) => {
       const { text } = route.request().postDataJSON();
@@ -832,7 +832,7 @@ test.describe("the AI's advice", () => {
   test('a rule that worked stays quiet when its recheck fails', async ({ page }) => {
     const [before, due] = await texts(page);
     await page.route('**/api/rule-advice?*', (route) => route.fulfill({
-      json: { ready: true, advice: [{ text: before, verdict: 'works', failed: true }, { text: due, verdict: 'works', due: true }] },
+      json: { ready: true, advice: [{ text: before, verdict: 'works', failed: true }, { text: due, verdict: 'works', due: true }], pairs: [] },
     }));
     await page.route('**/api/rule-advice/check', (route) => route.fulfill({ json: { text: due, verdict: 'works', due: true, failed: true } }));
     const answered = page.waitForResponse((r) => r.url().endsWith('/api/rule-advice/check'));
@@ -854,7 +854,7 @@ test.describe("the AI's advice", () => {
     const row = rows(page).nth(3);
     const retry = row.getByRole('button', { name: 'Try again' });
     const reopen = async (answer) => {
-      list = answer;
+      list = { ...answer, pairs: [] };
       await page.goto('about:blank');
       await open(page);
       await line(row, 'Could be better').click();

@@ -24,7 +24,9 @@ export async function attribute(c, ctx, key) {
   const [all, cols] = await Promise.all([api.get('/api/attributes'), api.get('/api/collections').then((r) => r.collections).catch(() => [])]);
   const a = all.attributes.find((x) => x.key === key);
   if (!a) throw new Error('There is no such attribute. It may have been deleted.');
-  if (unfolded.key !== key || keptPlace() === null) unfolded = { key, open: false };
+  // Whether what is wrong with the rule is still to be told: once a visit, not again after a save.
+  let untold = keptPlace() === null;
+  if (unfolded.key !== key || untold) unfolded = { key, open: false };
   // Deleting or merging could reach files somebody who sees only some collections does not know of.
   const full = ctx.me().all_collections;
   const others = a.other_collections || 0;
@@ -309,7 +311,10 @@ export async function attribute(c, ctx, key) {
     // A list of rules keeps quiet about a good one; here the one rule's verdict is always said.
     const held = a.advice;
     if (held?.verdict === 'works' && !held.due && !held.failed) advised.accept(a.rule.trim());
-    advised.load();
+    const tell = untold;
+    untold = false;
+    // The page has one rule, so what is wrong with it is told at once.
+    advised.load().then(() => { if (tell) advised.show(a.rule.trim()); });
   };
 
   // A change to the values may change on how many documents the attribute is.

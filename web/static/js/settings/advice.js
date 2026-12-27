@@ -4,6 +4,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
 import { toast } from '../toast.js';
+import { loadStyles } from '../shell.js';
 import { say } from './ui.js';
 
 const LABEL = { broken: 'Can’t work', improve: 'Could be better' };
@@ -37,6 +38,9 @@ const spoken = ([words, end]) => (end ? `${words}${PROVIDERS}${end}` : words);
 const flights = new Map();
 const justSaved = new Map();
 let ids = 0;
+
+// Told where what waits for a person may have changed, so that Activity's count follows.
+export const tellCount = () => dispatchEvent(new Event('archive:rules'));
 
 const listSource = (list) => ({
   key: list,
@@ -124,8 +128,10 @@ function ask(key, source, text) {
 }
 
 // One for each visit of a page. of is "filing", "collection" or an attributeRule(). The page calls attach
-// for every plain-language rule it draws, load once, and stop as it is left.
-export function advice(of) {
+// for every plain-language rule it draws, load once, and stop as it is left. found(pairs) is given the clashes
+// of the filing list, at the load and after each check.
+export function advice(of, found = () => {}) {
+  loadStyles('settings/advice');
   const source = typeof of === 'string' ? listSource(of) : of;
   const list = source.key;
   const entries = new Map();
@@ -178,6 +184,7 @@ export function advice(of) {
       open = null;
       say(KEPT);
       paintAll();
+      tellCount();
       source.kept?.();
       return;
     } catch (err) {
@@ -227,7 +234,8 @@ export function advice(of) {
   };
 
   function paint(slot) {
-    const v = view(slot.text);
+    slot.el.hidden = Boolean(slot.quiet);
+    const v = slot.quiet ? { kind: '' } : view(slot.text);
     const tone = v.a && !v.a.kept && TONE[v.a.verdict];
     slot.row.classList.toggle('has-bad', tone === 'bad');
     slot.row.classList.toggle('has-warn', tone === 'warn');
@@ -240,10 +248,13 @@ export function advice(of) {
     if (at) (slot.el.querySelector(`[data-k="${at.dataset.k}"]`) || slot.el.querySelector('[data-k]') || slot.el).focus({ preventScroll: true });
   }
 
+  // Something else has to be settled first about a rule with these words.
+  const quiet = (text) => [...slots].some((s) => s.quiet && s.text === text && s.el.isConnected);
   // A rule saved on its own opens its first verdict by itself, unless other advice is open.
   const unfold = (text, e) => {
     if (!e.solo || !TONE[e.a.verdict]) return;
     e.solo = false;
+    if (quiet(text)) return;
     if (!e.a.kept && open === null) open = text;
   };
   // A rule stops being just saved once a page still in view has said what became of it.
@@ -265,7 +276,7 @@ export function advice(of) {
   const numberOf = (text) => [...slots].find((s) => s.text === text && s.el.isConnected)?.row.querySelector('.num')?.textContent;
   // Only what was saved or tried again is announced, not what a page checks as it opens.
   const tell = (text, words) => {
-    if (!entries.get(text)?.wanted) return;
+    if (!entries.get(text)?.wanted || quiet(text)) return;
     const n = numberOf(text);
     say(`${n ? `Rule ${n}` : 'Your rule'}: ${words}`);
   };
@@ -278,7 +289,7 @@ export function advice(of) {
     const saved = justSaved.get(list)?.get(text);
     if (saved) saved.sent = true;
     paintAll();
-    if (e.wanted) say(`Checking ${numberOf(text) ? `rule ${numberOf(text)}` : 'your rule'}…`);
+    if (e.wanted && !quiet(text)) say(`Checking ${numberOf(text) ? `rule ${numberOf(text)}` : 'your rule'}…`);
     const { a, status } = await ask(keyOf(text), source, text);
     e.checking = false;
     if (a) {
@@ -305,6 +316,9 @@ export function advice(of) {
       e.a = { ...e.a, failed: true, fault: 'busy' };
     }
     if (stopped) return;
+    // Before the verdict is opened or announced: a rule in a clash says nothing of its own.
+    if (a?.pairs) found(a.pairs);
+    if (a && (a.pairs?.length || (a.verdict === 'broken' && !a.kept))) tellCount();
     settle(text);
     const v = e.a.verdict;
     unfold(text, e);
@@ -343,6 +357,14 @@ export function advice(of) {
 
   return {
     forget,
+    // Opens what is said of a rule that can't work, and says whether it did.
+    show(text) {
+      const a = entries.get(text)?.a;
+      if (a?.verdict !== 'broken' || a.kept) return false;
+      open = text;
+      paintAll();
+      return true;
+    },
     // Judges words that are not stored yet. about tells them apart from any judged before. Resolves to
     // whether they may be saved: not while a verdict waits for the person's choice, nor once forgotten.
     async judge(text, about) {
@@ -376,7 +398,16 @@ export function advice(of) {
       slots.add(slot);
       paint(slot);
       (row.querySelector('.body') || row).append(slot.el);
-      return { words(now) { slot.text = now.trim(); paint(slot); } };
+      return {
+        words(now) { slot.text = now.trim(); paint(slot); },
+        // Says nothing of the rule, and gives its row no colour, while something else has to be settled first.
+        quiet(on) {
+          if (Boolean(slot.quiet) === on) return;
+          slot.quiet = on;
+          if (on && open === slot.text) open = null;
+          paint(slot);
+        },
+      };
     },
     async load() {
       const fresh = justSaved.get(list) || new Map();
@@ -387,6 +418,7 @@ export function advice(of) {
       ready = body.ready;
       down = body.not_working;
       ({ fault } = body);
+      if (body.pairs) found(body.pairs);
       stamp = JSON.stringify(body.advice.map((a) => a.text));
       const due = [];
       for (const a of body.advice) {

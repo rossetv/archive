@@ -36,17 +36,17 @@ test('the icon beside each verdict has the colour of its words and stands level 
   await page.goto('/#/settings/rules');
   const rows = page.locator('.rules-list .rule');
   await expect(rows.first()).toBeVisible();
-  const before = await rows.count();
-  for (const [i, text] of Object.values(RULES).entries()) {
+  // A new rule goes to the top, so they are added from the last.
+  for (const text of Object.values(RULES).reverse()) {
     await page.getByRole('button', { name: 'Add rule' }).click();
-    const field = page.getByRole('textbox', { name: `Rule ${before + i + 1}`, exact: true });
+    const field = page.getByRole('textbox', { name: 'Rule 1', exact: true });
     await field.fill(text);
     await field.press('Enter');
   }
   await page.getByRole('region', { name: 'Unsaved changes' }).getByRole('button', { name: 'Save' }).click();
 
   for (const [i, verdict] of Object.keys(RULES).entries()) {
-    const line = rows.nth(before + i).locator('.adv-line', { hasText: verdict });
+    const line = rows.nth(i).locator('.adv-line', { hasText: verdict });
     await expect(line).toBeVisible();
     await test.step(verdict, () => expectBeside(line));
     // A good verdict has nothing to open.

@@ -52,7 +52,7 @@ function markFailing(nav, ctx) {
 const STYLED = ['overview', 'account', 'signin', 'users', 'ai', 'email', 'confirmations', 'attributes', 'claude', 'log'];
 // Attributes is built of the rules' rows and the values' table too.
 const SHEETS = {
-  attributes: ['rules', 'taxonomy', 'attributes', 'attribute'],
+  attributes: ['rules', 'advice', 'taxonomy', 'attributes', 'attribute'],
   // The email pages borrow the choice of a kind and the values set under a step.
   email: ['email', 'signin', 'claude'],
   confirmations: ['email', 'claude'],

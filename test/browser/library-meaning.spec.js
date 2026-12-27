@@ -518,3 +518,14 @@ test('a document moved out of reach leaves what is close in meaning, and does no
   await expect(page.locator(`#close .entry[data-id="${second}"]`)).toHaveCount(0);
   await alex.dispose();
 });
+
+test('every word put right is said, also where the words became filters', async ({ page }) => {
+  const box = await open(page);
+  const note = page.locator('.search-note');
+  await box.fill('the insurence');
+  await expect(page.getByRole('button', { name: 'Remove Insurance' })).toBeVisible();
+  await expect(note).toHaveText('No page says “insurence”. Showing “insurance”.');
+  await box.fill('');
+  await box.fill('warrenty dishwaser');
+  await expect(note).toHaveText('No page says “warrenty” or “dishwaser”. Showing “warranty” and “dishwasher”.');
+});

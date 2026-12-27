@@ -135,15 +135,21 @@ function filtersChip() {
   }, icon('filter', 's'), filterCount() > 0 && filterCount());
 }
 
+const joined = (parts, word) => parts.flatMap((part, i) => (i ? [i === parts.length - 1 ? ` ${word} ` : ', ', part] : [part]));
+
 // What was done to the words: one put right, one looked for where no page has them all, or all of them heard by
 // meaning.
 function searchNote() {
   const n = S.note;
   const near = S.near && alone();
-  if (!S.q || !(n || near)) return null;
+  // Words that became filters have left the search: what was changed of them is still said while filters stand.
+  if (!(S.q || filterCount()) || !(n || near)) return null;
   let said;
   if (n?.only) said = ['No page has all of these words. Showing ', h('strong', null, `“${n.only}”`), '.'];
-  else if (n) said = [`No page says “${n.from}”. Showing `, h('strong', null, `“${n.to}”`), '.'];
+  else if (n) {
+    const from = n.mended.map((m) => `“${m.from}”`);
+    said = ['No page says ', ...joined(from, 'or'), '. Showing ', ...joined(n.mended.map((m) => h('strong', null, `“${m.to}”`)), 'and'), '.'];
+  }
   else if (near.waiting) said = 'No page has all of these words. Looking for what comes close in meaning…';
   else {
     const quoted = near.documents.some((d) => d.match?.quote) ? ', with the passage that does' : '';

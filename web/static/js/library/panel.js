@@ -135,9 +135,8 @@ function apply(choice, unheard = false) {
     ...filters.filter((f) => !byHand[f.key]?.includes(f.value)).map((f) => [f.key, f.value]),
   ];
   S.q = choice ? choice.words : q;
-  const words = S.q.toLowerCase();
-  const mend = choice && choice.kind !== 'meaning' && data.mended?.find((m) => words.includes(m.to.toLowerCase()));
-  S.note = mend ? { from: mend.from, to: mend.to } : choice?.kind === 'words' && !data.whole ? { only: S.q } : null;
+  const mended = choice && choice.kind !== 'meaning' ? data.mended : null;
+  S.note = mended?.length ? { mended } : choice?.kind === 'words' && !data.whole ? { only: S.q } : null;
   if (!S.q) leaveBest();
   drawBar();
   if (filterParams().toString() === before) {

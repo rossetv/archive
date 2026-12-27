@@ -344,6 +344,9 @@ func TestAFailureOfTheRulesOwnIsTriedLaterAndLeftAfterFive(t *testing.T) {
 	if a := one(t, d, reminder[0]); !a.Wanted(time.Now()) {
 		t.Errorf("after a recheck: %+v", a)
 	}
+	if a := fail(); !a.Wanted(time.Now().Add(61 * time.Minute)) {
+		t.Errorf("the count did not start anew: %+v", a)
+	}
 	fail()
 	p.reply, p.answer = "", broken()
 	check(t, d, c, reminder)

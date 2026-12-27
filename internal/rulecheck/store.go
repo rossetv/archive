@@ -330,7 +330,7 @@ func vouchFor(ctx context.Context, tx *sql.Tx, list List, w []byte, now int64) e
 // Recheck makes due again the classification rules that were not found to work:
 // their verdicts depend on which attributes are on.
 func Recheck(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `UPDATE rule_advice SET tried = 0 WHERE list = ? AND verdict <> ?`, Filing, Works)
+	_, err := tx.ExecContext(ctx, `UPDATE rule_advice SET tried = 0, attempts = 0, retry_at = 0 WHERE list = ? AND verdict <> ?`, Filing, Works)
 	return err
 }
 

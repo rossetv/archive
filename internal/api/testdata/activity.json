@@ -14,6 +14,12 @@
     {"id": 1, "from": "billing@brightwater-energy.example", "subject": "Your December bill is ready", "files": 1, "received_at": "2026-12-21T08:02:00Z", "reason": "unknown", "can_allow": true, "filed": 1},
     {"id": 2, "from": "grandma.ines@example.net", "subject": "Photos of the old deeds", "files": 3, "received_at": "2026-12-20T19:40:00Z", "reason": "auth", "can_allow": false}
   ],
+  "rules_need": [
+    {"list": "filing", "id": "11-13", "numbers": [3, 5], "name": "", "reason": "An amount in a note can't follow both."},
+    {"list": "filing", "id": "16", "numbers": [8], "name": "", "reason": "Archive can't send reminders."},
+    {"list": "collection", "id": "", "numbers": [2], "name": "", "reason": "Archive can't read a document again later."},
+    {"list": "attribute", "id": "team", "numbers": [], "name": "Team", "reason": "A document doesn't say a team's place in the league."}
+  ],
   "warnings": [
     {"key": "email", "title": "Email inbox", "state": "bad", "summary": "mail.example.net refused the login at 09:14 and again at 09:44", "explain": "The mailbox refused the login or can't be reached. Nothing is lost; mail will be read once it connects.", "link": "#/settings/email"}
   ]

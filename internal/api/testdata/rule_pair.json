@@ -1,0 +1,8 @@
+{
+  "id": "11-13", "same": false, "kept": true,
+  "texts": ["Spell out the currency in a note, such as 40 euros, and never use the sign there.", "Money: When a title or note mentions an amount, keep the currency symbol or code the document uses."],
+  "quotes": ["Spell out the currency in a note", "keep the currency symbol or code the document uses"],
+  "reason": "An amount in a note can't follow both.",
+  "note": "", "rewrite": ["", ""], "merged": "Money: Spell out the currency in a note, and keep the document's own code in a title.",
+  "question": "", "answers": [], "said": ""
+}

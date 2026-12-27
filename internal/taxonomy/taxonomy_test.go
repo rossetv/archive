@@ -31,6 +31,8 @@ func setup(t *testing.T) (*taxonomy.Service, *db.DB) {
 	t.Cleanup(func() { _ = d.Close() })
 	sha := strings.Repeat("0", 64)
 	stmts := []string{
+		// Origin's own two values, so that the tests' own ids are free.
+		`DELETE FROM attribute_values`,
 		`INSERT INTO users (id, email, created_at) VALUES (1, 'alex@example.com', 1), (2, 'sam@example.com', 1)`,
 		`INSERT INTO collections (id, name) VALUES (1, 'Home'), (2, 'Work')`,
 		`INSERT INTO senders (id, name) VALUES (1, 'Acme'), (2, 'Zed'), (3, 'Unused')`,

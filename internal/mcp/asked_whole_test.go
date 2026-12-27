@@ -191,7 +191,7 @@ func TestAnAttributeSomebodyNamedStandsInQuotesInQuestionsAboutDocuments(t *test
 	has(t, who.asked[len(who.asked)-1], "‘"+name+"’ cleared")
 	// An undo of what a person did names it too.
 	if _, err := f.Deps.Store.Edit(context.Background(), byPerson(f.Alex), ids[askAfter], api.PatchRequest{
-		Attributes: map[string]api.AttributeChange{"a12": {Clear: true}}}); err != nil {
+		Attributes: map[string]api.AttributeChange{"a13": {Clear: true}}}); err != nil {
 		t.Fatal(err)
 	}
 	var entry int64
@@ -339,7 +339,7 @@ func TestUndoingADeleteOrAMergeShowsTheRuleFollowedAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a, _ := set.ByKey("a12"); !a.On() {
+	if a, _ := set.ByKey("a13"); !a.On() {
 		t.Errorf("not on: %+v", a)
 	}
 }

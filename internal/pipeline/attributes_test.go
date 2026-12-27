@@ -196,7 +196,7 @@ func TestTwoNumbersOnAFirstLetterAreAskedAboutAndBothBecomeOneAccount(t *testing
 	e.fake.set("account", idAnswer("1234 5678", "AE-20417"))
 	first := e.file(t, "Account 1234 5678 customer AE-20417")
 	e.status(t, first, "needs_look")
-	if got := e.str(t, `SELECT (SELECT COUNT(*) FROM attribute_values) || ':' || (SELECT COUNT(*) FROM document_values)`); got != "0:0" {
+	if got := e.str(t, `SELECT (SELECT COUNT(*) FROM attribute_values WHERE attribute_id IN (SELECT id FROM attributes WHERE key = 'account')) || ':' || (SELECT COUNT(*) FROM document_values)`); got != "0:0" {
 		t.Fatalf("accounts and values while it waits = %s, want none", got)
 	}
 	r := e.review(t, first)
@@ -329,7 +329,7 @@ func TestAShortKnownIDCountsOnlyWhenTheModelGivesIt(t *testing.T) {
 	}
 	e.fake.set("account", idAnswer("HOME"))
 	id := e.file(t, "Your plan HOME is renewed")
-	if got := e.str(t, `SELECT COUNT(*) || ' ' || (SELECT COUNT(*) FROM attribute_values) FROM document_values WHERE document_id = ?`, id); got != "1 1" {
+	if got := e.str(t, `SELECT COUNT(*) || ' ' || (SELECT COUNT(*) FROM attribute_values WHERE attribute_id IN (SELECT id FROM attributes WHERE key = 'account')) FROM document_values WHERE document_id = ?`, id); got != "1 1" {
 		t.Errorf("values and accounts = %s, want it on the known one", got)
 	}
 }
@@ -415,7 +415,7 @@ func TestAMergedAwayNameGivesTheKeptValue(t *testing.T) {
 	clubs := e.own(t, "Clubs", "several", false)
 	e.file(t, "First bill")
 	e.exec(t, `INSERT INTO attribute_values (attribute_id, name) SELECT id, 'Chess' FROM attributes WHERE key = ?`, clubs)
-	e.exec(t, `INSERT INTO attribute_aliases (attribute_id, name, value_id) SELECT attribute_id, 'Chess club', id FROM attribute_values`)
+	e.exec(t, `INSERT INTO attribute_aliases (attribute_id, name, value_id) SELECT attribute_id, 'Chess club', id FROM attribute_values WHERE name = 'Chess'`)
 	e.exec(t, `INSERT INTO attribute_aliases (attribute_id, name, value_id)
 		SELECT a.id, 'Acme Energy Holdings Ltd', s.id FROM attributes a, senders s WHERE a.key = 'sender' AND s.name = 'Acme Energy'`)
 	e.fake.set("sender", "Acme Energy Holdings Ltd")

@@ -218,7 +218,7 @@ func TestADeleteShowsWhatIsLostBeforeAnythingIs(t *testing.T) {
 	w.set(1, team, one("Under-12s"))
 	w.set(2, team, one("Under-9s"))
 	// The third document is in Trash already, where it takes no edit.
-	w.exec(`INSERT INTO document_values VALUES (3, (SELECT id FROM attributes WHERE key = ?), 2, 1, '')`, team)
+	w.exec(`INSERT INTO document_values SELECT 3, attribute_id, id, 1, '' FROM attribute_values WHERE name = 'Under-9s' AND attribute_id = (SELECT id FROM attributes WHERE key = ?)`, team)
 
 	err := w.s.Delete(ctx, admin, team, false)
 	var impact *attrchange.ImpactError
@@ -612,7 +612,7 @@ func TestThePruneClearsOnlyWhatCanNoLongerBeUndone(t *testing.T) {
 		t.Fatalf("cleared %d, %v", n, err)
 	}
 	w.want(`SELECT (SELECT COUNT(*) FROM senders), (SELECT sender_id FROM documents WHERE id = 1), (SELECT COUNT(*) FROM types),
-		(SELECT COUNT(*) FROM attribute_ids), (SELECT COUNT(*) FROM attribute_values), (SELECT COUNT(*) FROM document_values)`, "0||1|0|1|1")
+		(SELECT COUNT(*) FROM attribute_ids), (SELECT COUNT(*) FROM attribute_values WHERE attribute_id <> (SELECT id FROM attributes WHERE key = 'origin')), (SELECT COUNT(*) FROM document_values)`, "0||1|0|1|1")
 	w.want(`SELECT set_by_person & 4 FROM documents WHERE id = 1`, "0")
 	// A year on, the list of changes no longer grows.
 	w.clock = noon.Add(400 * 24 * time.Hour)

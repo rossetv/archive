@@ -163,6 +163,9 @@ test('a deleted default is put back and turned on', async ({ page }) => {
   await api(page, 'del', `/api/attributes/${due.key}?confirm=1`);
   await request(page, 'show when a bill has to be paid');
   await expect(card(page).getByText('Suggested: put back Due')).toBeVisible();
+  await expect(card(page).locator('.known .badge')).toHaveText('Deleted');
+  await expect(card(page)).toContainText('You had this attribute and deleted it.');
+  await expect(card(page)).not.toContainText('only turned off');
   await expect(main(page)).toHaveText('Put back');
   await main(page).click();
   await expect(toast(page, 'Due is back for new documents')).toBeVisible();

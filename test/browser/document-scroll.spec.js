@@ -171,11 +171,12 @@ test('pages flown past are not asked for, and no more than two are on their way 
   await expect(picture(page, 1, 500)).toBeVisible();
   // The pages after it too, since one given up on is told of only after the next has been asked for.
   await expect.poll(() => seen.pages.length > 2 && seen.open.size === 0).toBe(true);
-  // One flight, a stretch in every frame.
+  // One flight, a stretch in every frame: few enough of them for a machine that draws two a second.
   await page.evaluate(() => new Promise((done) => {
     const to = document.querySelectorAll('.slot')[399].getBoundingClientRect().top + scrollY;
+    const by = Math.ceil(to / 20);
     const step = () => {
-      window.scrollBy(0, 9000);
+      window.scrollBy(0, by);
       if (scrollY < to) requestAnimationFrame(step); else done();
     };
     step();

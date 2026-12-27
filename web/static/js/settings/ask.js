@@ -330,6 +330,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     const verb = () => (parts.attribute ? VERB[parts.attribute.do] : 'Add');
     const blocked = () => {
       const a = parts.attribute;
+      if (a?.do === 'change' && !ruleChanged(a)) return `The rule is as it was, so there is nothing to change.${parts.instruction ? ' Leave it out to add the instruction.' : ''}`;
       if (a && a.do !== 'change' && !stored?.on && list.on >= list.most) return `Twelve attributes are on already. Turn one off to ${a.do === 'add' ? 'add this' : 'turn this on'}.`;
       return parts.instruction ? noRoom() : '';
     };
@@ -356,6 +357,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     // The cost holds for the words it was worked out from: it is asked for again a second after the last key.
     const edited = () => {
       clearTimeout(timer);
+      tellFull();
       // An instruction's cost is only asked for once the filed ones are chosen, so until then nothing waits.
       if (!parts.attribute && !choice.chosen()) { choice.refresh(subjects()); return; }
       choice.hold();
@@ -496,6 +498,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
         stale.hidden = false;
         stale.replaceChildren('This rule has changed since. Look at it again.', now ? h('p', null, `It now says: ${quoted(now.rule)}`) : '');
         drawDiff();
+        tellFull();
         choice.refresh(subjects());
         // A phone's buttons stick over the foot of the card, where this would be hidden.
         if (waitedFor()) stale.scrollIntoView({ block: 'center' });

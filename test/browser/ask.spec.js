@@ -610,3 +610,17 @@ test('a card for an attribute of the household’s own shows its rule once', asy
   await expect(card(page).getByLabel('Rule')).toHaveValue('The car it is about.');
   await expect(card(page).getByText('The car it is about.', { exact: true })).toHaveCount(1);
 });
+
+test('a rule put back to what it was cannot be pressed as a change', async ({ page }) => {
+  await home(page);
+  const [type] = await byName(page, 'Type');
+  await request(page, 'call every bill an invoice');
+  const rule = card(page).getByLabel('Rule');
+  const suggested = await rule.inputValue();
+  await rule.fill(type.rule);
+  await expect(main(page)).toBeDisabled();
+  await expect(card(page).getByRole('alert')).toHaveText('The rule is as it was, so there is nothing to change.');
+  await rule.fill(suggested);
+  await expect(main(page)).toBeEnabled();
+  await expect(card(page).getByRole('alert')).toHaveCount(0);
+});

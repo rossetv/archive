@@ -100,6 +100,12 @@ type ruleAdvice struct {
 	timeout  time.Duration // of one call to the AI
 }
 
+// askedAI is the model and the client a check was made with.
+type askedAI struct {
+	choice settings.AIChoice
+	client *ai.Client
+}
+
 type ruleKey struct {
 	list rulecheck.List
 	text string
@@ -231,6 +237,16 @@ func (s *settingsAPI) filingAI(ctx context.Context) (*ai.Client, settings.AIChoi
 	}
 	c, _, err := s.client(ctx, cfg.Classify.Provider)
 	return c, cfg.Classify, err
+}
+
+// aiChanged reports whether the AI that files documents, or its key, is no longer
+// what was asked. Settings that cannot be read are taken as unchanged.
+func (s *settingsAPI) aiChanged(ctx context.Context, asked askedAI) bool {
+	c, choice, err := s.filingAI(ctx)
+	if err != nil {
+		return unusableKey(err)
+	}
+	return choice != asked.choice || c == nil || !c.SameAs(asked.client)
 }
 
 // unusableKey reports whether err means that a key is saved and cannot be used.
@@ -453,18 +469,22 @@ func (s *ruleAdvice) fly(asker context.Context, job ruleJob, f *ruleFlight) {
 		if job.asked != nil {
 			job.asked(ctx)
 		}
-		s.note(ctx, providers[choice.Provider], f.err)
+		s.note(ctx, askedAI{choice, c}, f.err)
 	}
 }
 
 // note records what a check heard of the provider where that changes whether it
 // is asked unasked. An answer after a refusal also starts what had stopped, as
 // trying the saved model in Settings does.
-func (s *ruleAdvice) note(ctx context.Context, p provider, err error) {
+func (s *ruleAdvice) note(ctx context.Context, asked askedAI, err error) {
+	p := providers[asked.choice.Provider]
 	var e *ai.Error
 	switch {
 	case errors.As(err, &e) && (e.Fault == health.FaultKey || e.Fault == health.FaultBilling):
-		s.heard(ctx, p, err)
+		// A refusal of a key or a model since replaced says nothing of the new one.
+		if !s.aiChanged(ctx, asked) {
+			s.heard(ctx, p, err)
+		}
 	case err == nil && s.refusing(p.part) != "":
 		s.proved(p.part)
 		s.heard(ctx, p, nil)

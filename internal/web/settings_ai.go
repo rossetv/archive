@@ -284,6 +284,7 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 		res.Message = aiMessage(err)
 	} else {
 		res.Restarted = s.restartStopped(r.Context(), p)
+		s.rules.look()
 	}
 	JSON(w, http.StatusOK, res)
 }
@@ -446,6 +447,7 @@ func (s *settingsAPI) tryAI(w http.ResponseWriter, r *http.Request) {
 	}
 	if saved {
 		res.Restarted = s.restartStopped(r.Context(), p)
+		s.rules.look()
 	}
 	JSON(w, http.StatusOK, res)
 }

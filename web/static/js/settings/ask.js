@@ -385,11 +385,13 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       card.querySelector('.adv-line b').textContent = title();
       tellFull();
     };
+    // While the button waits the keyboard rests on the card, where Enter drops nothing.
+    const hand = () => (btn.disabled ? card : btn).focus({ preventScroll: true });
     const leaveOut = (key) => {
       takeOut(key);
       touchedCard = true;
       choice.refresh(subjects());
-      (btn.disabled ? card.querySelector('.suggest-foot .btn:not(.primary)') : btn).focus({ preventScroll: true });
+      hand();
       say(title());
     };
 
@@ -439,7 +441,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     const foot = h('div', { class: 'suggest-foot' });
     choice = which(ctx, { subjects: subjects(), touched, onchange: relabel });
     foot.append(note, btn, h('button', { type: 'button', class: 'btn', onclick: back }, 'Not now'));
-    const card = h('section', { class: 'card ask-card', 'aria-label': 'What the AI suggests' }, lead(h('b', null, title())), nodes, choice.el, foot);
+    const card = h('section', { class: 'card ask-card', tabindex: '-1', 'aria-label': 'What the AI suggests' }, lead(h('b', null, title())), nodes, choice.el, foot);
 
     const empty = () => {
       const a = parts.attribute;
@@ -538,7 +540,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
         await problem(e, made);
         release();
         // The button waits for its cost again, which would drop the keyboard to the page.
-        if (onButton && btn.disabled && [btn, document.body].includes(document.activeElement)) card.querySelector('.suggest-foot .btn:not(.primary)').focus({ preventScroll: true });
+        if (onButton && btn.disabled && [btn, document.body].includes(document.activeElement)) hand();
         // The attribute is stored, and a next press would add the instruction only: its filling is offered.
         if (filed && made.attribute) {
           const a = made.attribute;
@@ -584,7 +586,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     card.querySelectorAll('textarea').forEach(fit);
     // A plain instruction is two presses of Enter: the choice that stands costs nothing.
     if (take) {
-      (btn.disabled ? card.querySelector('.suggest-foot .btn:not(.primary)') : btn).focus({ preventScroll: true });
+      hand();
       card.scrollIntoView({ block: 'nearest' });
     }
     say(`${cannot ? `${cannot} ` : ''}${title()}${parts.attribute?.do === 'add' ? `: ${parts.attribute.name}` : ''}. Change it, or press ${verb()}.`);

@@ -118,8 +118,18 @@ test('one question leads to two parts, and one left out is not added', async ({ 
   await press(page, 'Say which car each one is about');
   await expect(card(page).getByText('Suggested: an attribute and an instruction')).toBeVisible();
   expect(requests.at(-1).asked).toEqual([{ question: 'What would help you most with the car documents?', answer: 'Say which car each one is about' }]);
+  let free;
+  const held = new Promise((resolve) => { free = resolve; });
+  await page.route('**/api/reprocess/estimate', async (route) => { await held; await route.fallback(); });
+  await filed(page).check();
   await press(page, 'Leave out: New attribute');
   await expect(card(page).getByText('Suggested: an instruction')).toBeVisible();
+  // With its cost asked again the button waits, and Enter must not drop the card.
+  await expect(card(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(card(page)).toBeVisible();
+  free();
+  await card(page).getByRole('radio', { name: 'New ones from now on' }).check();
   await main(page).click();
   await expect(toast(page, 'Instruction added for new documents')).toBeVisible();
   expect((await rules(page))[0]).toMatch(/^Tag every document about a car/);
@@ -521,7 +531,9 @@ test('after an add and start that failed, the keyboard is on the card, and what 
   await main(page).focus();
   await page.keyboard.press('Enter');
   await expect(card(page).getByRole('alert')).toContainText('room left');
-  await expect(card(page).getByRole('button', { name: 'Not now' })).toBeFocused();
+  await expect(card(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(card(page).getByRole('alert')).toContainText('room left');
   free();
 });
 

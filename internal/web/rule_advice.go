@@ -627,9 +627,9 @@ func (s *ruleAdvice) answerPair(w http.ResponseWriter, r *http.Request) {
 	}
 	job := ruleJob{
 		key: ruleKey{answerFlights, strings.Join(pair.Texts[:], "\x00")},
-		all: fmt.Sprintf("%q %q %t", rules, req.Answer, req.Again),
+		all: fmt.Sprintf("%q %q %t %q", rules, req.Answer, req.Again, req.Question),
 		check: func(ctx context.Context, c *ai.Client, model string) (rulecheck.Advice, error) {
-			_, err := rulecheck.Answer(ctx, s.DB, c, model, rules, pair.Texts, req.Answer, req.Again)
+			_, err := rulecheck.Answer(ctx, s.DB, c, model, rules, pair.Texts, req.Answer, req.Again, req.Question)
 			if err != nil {
 				slog.Warn("web: answer a question about rules", "err", err)
 			}
@@ -653,8 +653,8 @@ func (s *ruleAdvice) answerPair(w http.ResponseWriter, r *http.Request) {
 	case f.err != nil && !errors.Is(f.err, rulecheck.ErrNotAsked):
 		JSON(w, http.StatusOK, api.RuleAnswerResponse{Failed: true, Fault: checkFault(f.err)})
 	default:
-		// Whoever joined the flight reads what it stored. Where nothing was asked,
-		// an earlier answer led on and its response may never have arrived.
+		// Whoever joined the flight reads what it stored. Where the question no
+		// longer waits, an earlier answer led on; its response may never have arrived.
 		_, now, err := s.filingPairs(ctx)
 		if err != nil {
 			settingsFail(w, err)

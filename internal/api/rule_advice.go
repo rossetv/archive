@@ -100,11 +100,15 @@ type RuleKeepBothRequest struct {
 // RuleAnswerRequest is the body of POST /api/rule-advice/answer, naming the
 // pair as RuleKeepBothRequest does, with the same 404. Answer is to the question
 // that waits, or with Again to the first one, clearing what was asked and
-// answered before.
+// answered before. Question, where given, is the one the person was shown (with
+// Again, the first): where that is not it, the AI is not asked, nothing is
+// stored and the Pair is answered as it stands.
 type RuleAnswerRequest struct {
 	Texts  [2]string `json:"texts"`
 	Answer string    `json:"answer"`
 	Again  bool      `json:"again"`
+	// Question is optional: a page open across an update does not send it.
+	Question string `json:"question,omitempty"`
 }
 
 // RuleAnswerResponse answers it with the Pair as it now stands, or with Failed,

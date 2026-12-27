@@ -411,8 +411,12 @@ func TestAnAnswerAboutRulesIsStoredThoughItsAskerLeft(t *testing.T) {
 	if e.ruleRows(t) != stored {
 		t.Errorf("rules changed: %s", e.ruleRows(t))
 	}
-	// What was asked is gone for the next one to answer.
-	e.ok(t, 404, "POST", "/api/rule-advice/answer", answerJSON(spellRule, signRule, "Another."))
+	// Nothing is asked any more: a second answer is given what the first led to.
+	calls := e.calls()
+	again := e.ok(t, 200, "POST", "/api/rule-advice/answer", answerJSON(spellRule, signRule, "Another."))
+	if !strings.Contains(again, `"pair":`) || !strings.Contains(again, codeRule) || strings.Contains(again, "Another.") || e.calls() != calls {
+		t.Errorf("answer = %s, calls %d", again, e.calls()-calls)
+	}
 }
 
 func TestARuleAnswerThatCannotBeTakenSaysWhy(t *testing.T) {

@@ -617,7 +617,7 @@ func (s *ruleAdvice) answerPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case errors.Is(f.err, rulecheck.ErrNoPair), errors.Is(f.err, rulecheck.ErrNotAsked):
+	case errors.Is(f.err, rulecheck.ErrNoPair):
 		pairGone(w)
 	case errors.Is(f.err, rulecheck.ErrNotReady):
 		ruleCheckNotReady(w)
@@ -625,10 +625,11 @@ func (s *ruleAdvice) answerPair(w http.ResponseWriter, r *http.Request) {
 		JSON(w, http.StatusOK, api.RuleAnswerResponse{Failed: true, Fault: "key"})
 	case errors.Is(f.err, context.Canceled):
 		ruleCheckBusy(w)
-	case f.err != nil:
+	case f.err != nil && !errors.Is(f.err, rulecheck.ErrNotAsked):
 		JSON(w, http.StatusOK, api.RuleAnswerResponse{Failed: true, Fault: checkFault(f.err)})
 	default:
-		// Whoever joined the flight reads what it stored.
+		// Whoever joined the flight reads what it stored. Where nothing was asked,
+		// an earlier answer led on and its response may never have arrived.
 		_, now, err := s.filingPairs(ctx)
 		if err != nil {
 			settingsFail(w, err)

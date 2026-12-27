@@ -166,14 +166,22 @@ test('a reload while still scrolling comes back to the page and the spot scrolle
   await expect(page.getByRole('img', { name: 'Page 17 of 48', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => history.state.spot?.at?.n)).toBe(17);
   // In one go, as the spot is otherwise kept a moment after the scroll has stopped.
-  const was = await page.evaluate(() => new Promise((done) => {
+  // What was on screen is read back after the reload, which may cut off an answer still on its way.
+  await page.evaluate(() => {
+    window.beforeReload = true;
     const top = document.querySelector('.leaf[aria-label="Page 17 of 48"]');
     scrollBy({ top: 350, behavior: 'instant' });
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      done({ said: document.querySelector('.bar.doc .at .count').textContent, spot: top.getBoundingClientRect().top });
+      const was = { said: document.querySelector('.bar.doc .at .count').textContent, spot: top.getBoundingClientRect().top };
+      sessionStorage.setItem('test-was', JSON.stringify(was));
       location.reload();
     }));
-  }));
+  });
+  let was;
+  await expect(async () => {
+    was = await page.evaluate(() => !window.beforeReload && JSON.parse(sessionStorage.getItem('test-was')));
+    expect(was).toBeTruthy();
+  }).toPass({ timeout: 15_000 });
   await expect(async () => {
     await expect(counter(page)).toHaveText(was.said);
     expect(Math.abs(await topOf(page, 17) - was.spot)).toBeLessThanOrEqual(3);

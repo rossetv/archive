@@ -231,6 +231,62 @@ test.describe('a clash the AI asks about', () => {
     await expect(row(page, 3)).toContainText('Changed. Not saved yet.');
     await expect(row(page, 5)).not.toContainText('Not saved yet');
   });
+
+  test('an answer under way is still under way when the page is left and opened again', async ({ page, expectError }) => {
+    expectError(500, '/api/rule-advice/answer');
+    // Each answer waits here until it is let through, or made to fail.
+    const waiting = [];
+    await page.route('**/api/rule-advice/answer', (route) => { waiting.push(route); });
+    const land = async (how) => {
+      await expect.poll(() => waiting.length).toBe(1);
+      const route = waiting.pop();
+      const landed = page.waitForResponse('**/api/rule-advice/answer');
+      await how(route);
+      await (await landed).finished();
+      await page.evaluate(() => new Promise((done) => { setTimeout(done); }));
+    };
+    const leave = async () => {
+      await page.getByRole('link', { name: /^Activity/ }).first().click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
+    };
+    const back = async () => {
+      await page.goBack();
+      await clash(page, 3, 5).click();
+    };
+    const use = page.getByRole('button', { name: /^Change (both rules|rule \d)$/ });
+    const working = async (said) => {
+      await expect(row(page, 3)).toContainText(`You said “${said}”.`);
+      await expect(row(page, 3)).toContainText('Working out new rules…');
+      await expect(use).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Keep both as they are' })).toBeDisabled();
+    };
+
+    await open(page, '/3-5');
+    await press(page, 'The way the document writes it');
+    await leave();
+    await back();
+    await working('The way the document writes it');
+    await land((route) => route.continue());
+    await expect(use).toBeVisible();
+
+    await press(page, 'Answer again');
+    await page.getByRole('textbox', { name: 'Your answer' }).fill('As the paper has it');
+    await press(page, 'Answer');
+    await leave();
+    await land((route) => route.fulfill({ status: 500, json: { error: 'made to fail' } }));
+    await expect(page.getByText('No suggestion yet')).toHaveCount(0);
+    await back();
+    await expect(row(page, 3)).toContainText('You said “As the paper has it”, but the AI didn’t answer.');
+    await expect(use).toHaveCount(0);
+
+    await press(page, 'Try again');
+    await leave();
+    await land((route) => route.continue());
+    await expect(page.getByText('A suggestion is ready')).toHaveCount(0);
+    await back();
+    await expect(row(page, 3)).toContainText('You said “As the paper has it”.');
+    await expect(use).toBeVisible();
+  });
 });
 
 test.describe('two rules to be made one', () => {

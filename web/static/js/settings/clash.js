@@ -51,6 +51,11 @@ function diff(from, to) {
 const listed = (ns) => (ns.length > 1 ? `rules ${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}` : `rule ${ns[0]}`);
 let parts = 0;
 
+// Answers on their way, by the two rules' words: the page may be left and drawn anew before one lands.
+// One that failed stays until a page has shown that.
+const underWay = new Map();
+const nameOf = (p) => JSON.stringify([...p.texts].sort());
+
 // rules() gives [{ key, text }] in the order that now stands; a key is anything that stays the rule's own.
 // change([{ key, text }, { key, remove: true }]) changes them there and returns what puts them back.
 // shown(key, { tone, open, quote, only }) says how the rule is to stand out: tone is 'clash' or '', open while its
@@ -63,8 +68,11 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
   let pairs = [];
   let open = null; // { pair, key }: the proposal in view, and the rule it is under
   const slots = new Map();
+  // One on its way as this page is drawn may land before the server's pairs, read before that, reach it.
+  const before = new Map(underWay);
+  const onPage = () => [...slots.values()].some((s) => s.el.isConnected);
 
-  const at = (key) => rules().findIndex((r) => r.key === key);
+  const at =(key) => rules().findIndex((r) => r.key === key);
   const number = (key) => at(key) + 1;
   const textOf = (key) => rules()[at(key)]?.text.trim();
   const other = (p, key) => p.keys.find((k) => k !== key);
@@ -132,39 +140,62 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
     try {
       apply(p, await ask.keep(p));
     } catch (e) {
-      if (!gone(p, e)) toast(e.message, { kind: 'bad' });
+      if (onPage() && !gone(p, e)) toast(e.message, { kind: 'bad' });
       return;
     }
     p.kept = true;
     open = null;
+    tellCount();
+    if (!onPage()) return;
     paint();
     say('You kept both rules');
     focus(key, p.id);
-    tellCount();
   };
 
-  const answer = async (p, text) => {
+  // Shows how an answer ended, unless the page was left: then the next one drawn takes it from here.
+  const follow = async (p, job) => {
+    const { pair, e } = await job.done;
+    if (!onPage()) return;
+    p.working = false;
+    if (pair) {
+      apply(p, pair);
+      p.typed = '';
+      p.again = false;
+      say(p.question ? 'One more question' : 'A suggestion is ready');
+    } else {
+      underWay.delete(nameOf(p));
+      if (gone(p, e)) return;
+      p.failed = e.fault || { 409: 'noai', 429: 'busy' }[e.status] || 'unanswered';
+      say('No suggestion yet');
+    }
+    paint();
+  };
+
+  const answer = (p, text) => {
     p.said = text;
     p.failed = null;
     p.working = true;
     paint();
     say(WORKING);
-    try {
-      // Kept with the pair even if a rule was edited meanwhile: it holds again once the words are put back.
-      const got = await ask.answer(p, text, Boolean(p.again));
-      if (got.failed) throw Object.assign(new Error('unanswered'), { fault: got.fault });
-      apply(p, got.pair);
-      p.typed = '';
-      p.again = false;
-      say(p.question ? 'One more question' : 'A suggestion is ready');
-    } catch (e) {
-      if (gone(p, e)) return;
-      p.failed = e.fault || { 409: 'noai', 429: 'busy' }[e.status] || 'unanswered';
-      say('No suggestion yet');
-    } finally {
-      p.working = false;
-    }
-    paint();
+    const name = nameOf(p);
+    const { said, typed, again, question, answers, first } = p;
+    const job = { held: { said, typed, again, question, answers, first } };
+    underWay.set(name, job);
+    job.done = (async () => {
+      try {
+        // Kept with the pair even if a rule was edited meanwhile: it holds again once the words are put back.
+        const got = await ask.answer(p, text, Boolean(again));
+        if (got.failed) throw Object.assign(new Error('unanswered'), { fault: got.fault });
+        // The server holds it now, so a page drawn from here on reads it there.
+        underWay.delete(name);
+        return { pair: got.pair };
+      } catch (e) {
+        job.failed = true;
+        if (e.status === 404) underWay.delete(name);
+        return { e };
+      }
+    })();
+    follow(p, job);
   };
 
   // The first question stands again; the answer to it goes to the server as a new start.
@@ -304,11 +335,24 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server }) {
     set(found) {
       const next = found.map((f) => {
         const had = pairs.find((p) => p.id === f.id && f.texts.every((t) => p.texts.includes(t)));
-        if (!had) return { ...f, keys: [undefined, undefined] };
+        if (!had) {
+          const p = { ...f, keys: [undefined, undefined] };
+          const name = nameOf(p);
+          const job = underWay.get(name) || before.get(name);
+          before.delete(name);
+          if (job) {
+            Object.assign(p, job.held, { working: true });
+            follow(p, job);
+          }
+          return p;
+        }
         // An answer on its way, or one to be given again, is the page's own.
         if (!had.working && !had.failed && !had.again) apply(had, f);
         return had;
       });
+      // A failure of two rules that no longer clash has no page left to show it.
+      const names = new Set(found.map(nameOf));
+      underWay.forEach((job, name) => { if (job.failed && !names.has(name)) underWay.delete(name); });
       // An accepted suggestion can still be undone, and an answer still lands.
       pairs = [...next, ...pairs.filter((p) => (p.settled || p.working) && !next.includes(p))];
       paint();

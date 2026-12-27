@@ -109,34 +109,34 @@ jobs:
       matrix:
         # One line each: legs.js reads them to see that together they run everything.
         include:
-          - { project: chromium-laptop, shard: 1/6 }
-          - { project: chromium-laptop, shard: 2/6 }
-          - { project: chromium-laptop, shard: 3/6 }
-          - { project: chromium-laptop, shard: 4/6 }
-          - { project: chromium-laptop, shard: 5/6 }
-          - { project: chromium-laptop, shard: 6/6 }
-          - { project: chromium-phone, shard: 1/6 }
-          - { project: chromium-phone, shard: 2/6 }
-          - { project: chromium-phone, shard: 3/6 }
-          - { project: chromium-phone, shard: 4/6 }
-          - { project: chromium-phone, shard: 5/6 }
-          - { project: chromium-phone, shard: 6/6 }
-          - { project: webkit-laptop, shard: 1/9 }
-          - { project: webkit-laptop, shard: 2/9 }
-          - { project: webkit-laptop, shard: 3/9 }
-          - { project: webkit-laptop, shard: 4/9 }
-          - { project: webkit-laptop, shard: 5/9 }
-          - { project: webkit-laptop, shard: 6/9 }
-          - { project: webkit-laptop, shard: 7/9 }
-          - { project: webkit-laptop, shard: 8/9 }
-          - { project: webkit-laptop, shard: 9/9 }
-          - { project: webkit-phone, shard: 1/7 }
-          - { project: webkit-phone, shard: 2/7 }
-          - { project: webkit-phone, shard: 3/7 }
-          - { project: webkit-phone, shard: 4/7 }
-          - { project: webkit-phone, shard: 5/7 }
-          - { project: webkit-phone, shard: 6/7 }
-          - { project: webkit-phone, shard: 7/7 }
+          - { project: chromium-laptop, shard: 1/5 }
+          - { project: chromium-laptop, shard: 2/5 }
+          - { project: chromium-laptop, shard: 3/5 }
+          - { project: chromium-laptop, shard: 4/5 }
+          - { project: chromium-laptop, shard: 5/5 }
+          - { project: chromium-phone, shard: 1/5 }
+          - { project: chromium-phone, shard: 2/5 }
+          - { project: chromium-phone, shard: 3/5 }
+          - { project: chromium-phone, shard: 4/5 }
+          - { project: chromium-phone, shard: 5/5 }
+          - { project: webkit-laptop, shard: 1/10 }
+          - { project: webkit-laptop, shard: 2/10 }
+          - { project: webkit-laptop, shard: 3/10 }
+          - { project: webkit-laptop, shard: 4/10 }
+          - { project: webkit-laptop, shard: 5/10 }
+          - { project: webkit-laptop, shard: 6/10 }
+          - { project: webkit-laptop, shard: 7/10 }
+          - { project: webkit-laptop, shard: 8/10 }
+          - { project: webkit-laptop, shard: 9/10 }
+          - { project: webkit-laptop, shard: 10/10 }
+          - { project: webkit-phone, shard: 1/8 }
+          - { project: webkit-phone, shard: 2/8 }
+          - { project: webkit-phone, shard: 3/8 }
+          - { project: webkit-phone, shard: 4/8 }
+          - { project: webkit-phone, shard: 5/8 }
+          - { project: webkit-phone, shard: 6/8 }
+          - { project: webkit-phone, shard: 7/8 }
+          - { project: webkit-phone, shard: 8/8 }
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

@@ -47,6 +47,9 @@
 .panel-foot > span.undo-all { align-self: center; font-size: var(--font-size-footnote); }
 @media (width >= 700px) { .panel-foot > .undo-all { margin-right: auto; } }
 @media (width < 700px) { .panel-foot > .run-done { flex-basis: 100%; } }
+/* Beside a second sentence the button would squeeze the words into a column. */
+.toast.to-check:has(.stays-put) { flex-wrap: wrap; justify-content: flex-end; }
+.toast.to-check:has(.stays-put) .msg { flex-basis: calc(100% - var(--space-32)); }
 @media (width < 700px) {
   .toast.to-check { flex-wrap: wrap; justify-content: flex-end; }
   .toast.to-check .msg { flex-basis: calc(100% - var(--space-32)); }

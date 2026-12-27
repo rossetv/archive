@@ -102,7 +102,7 @@ func checkOutcomes(t *testing.T, got map[string]Answer, usage Usage) {
 	if a := got["tok-1"]; a.Err != nil || string(a.Raw) != `{"k":1}` || !a.Sent || a.Usage != usage {
 		t.Errorf("answered: %+v", a)
 	}
-	if e := asError(t, got["tok-model"].Err); !e.NoModel || e.Kind != Permanent || !got["tok-model"].Sent {
+	if e := asError(t, got["tok-model"].Err); !e.NoModel || e.Kind != Permanent || got["tok-model"].Sent {
 		t.Errorf("refused model: %#v", e)
 	}
 	if e := asError(t, got["tok-bad"].Err); e.NoModel || !e.BadRequest || e.Kind != Permanent {
@@ -309,7 +309,7 @@ func TestAnOpenAIFileWithoutItsBatchIsDeleted(t *testing.T) {
 		"GET /v1/files":           ok(`{"data":[{"id":"f-other","filename":"other.jsonl"},{"id":"f-mine","filename":"tok.jsonl"}],"has_more":false}`),
 		"DELETE /v1/files/f-mine": ok(`{}`),
 	})
-	_, found, err := c.FindBatch(context.Background(), "tok", time.Unix(1_800_000_000, 0), 2)
+	_, found, err := c.FindBatch(context.Background(), "tok", time.Unix(1_750_000_000, 0), 2)
 	if err != nil || found {
 		t.Fatalf("%v %v", found, err)
 	}
@@ -334,8 +334,10 @@ func TestAnAnthropicBatchIsProvedOnlyByItsIDs(t *testing.T) {
 		"ended with our ids":           {[]string{batch("going", "in_progress", at, "2"), batch("ours", "ended", at, "2")}, "ours", true},
 		"ended with another's ids":     {[]string{batch("theirs", "ended", at, "2")}, "", false},
 		"another count":                {[]string{batch("going", "in_progress", at, "3")}, "", false},
-		"made long before it was sent": {[]string{batch("going", "in_progress", at.Add(-time.Hour), "2")}, "", false},
-		"made long after":              {[]string{batch("going", "in_progress", at.Add(2*time.Hour), "2")}, "", false},
+		"our clock runs fast":          {[]string{batch("going", "in_progress", at.Add(-23*time.Hour), "2")}, "going", false},
+		"our clock runs slow":          {[]string{batch("going", "in_progress", at.Add(23*time.Hour), "2")}, "going", false},
+		"made long before it was sent": {[]string{batch("going", "in_progress", at.Add(-25*time.Hour), "2")}, "", false},
+		"made long after":              {[]string{batch("going", "in_progress", at.Add(25*time.Hour), "2")}, "", false},
 	} {
 		c, f := fake(t, Anthropic, map[string]reply{
 			"GET /v1/messages/batches":                ok(`{"data":[` + strings.Join(tc.list, ",") + `],"has_more":false}`),
@@ -350,6 +352,24 @@ func TestAnAnthropicBatchIsProvedOnlyByItsIDs(t *testing.T) {
 			if !strings.HasPrefix(call, "GET ") {
 				t.Errorf("%s: %s", name, call)
 			}
+		}
+	}
+}
+
+func TestABatchJustSentIsNotCalledMissing(t *testing.T) {
+	for _, p := range []Provider{Anthropic, OpenAI} {
+		c, f := fake(t, p, map[string]reply{
+			"GET /v1/messages/batches": ok(`{"data":[],"has_more":false}`),
+			"GET /v1/batches":          ok(`{"data":[],"has_more":false}`),
+			"GET /v1/files":            ok(`{"data":[{"id":"f","filename":"tok.jsonl"}],"has_more":false}`),
+			"DELETE /v1/files/f":       ok(`{}`),
+		})
+		_, found, err := c.FindBatch(context.Background(), "tok", time.Now().Add(-time.Minute), 2)
+		if found || err == nil || KindOf(err) != Temporary {
+			t.Errorf("%s: %v %v", p, found, err)
+		}
+		if f.count("DELETE /v1/files/f") != 0 {
+			t.Errorf("%s: deleted the file of a batch that may be about to run", p)
 		}
 	}
 }

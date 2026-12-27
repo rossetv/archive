@@ -63,8 +63,8 @@ type Answer struct {
 	Usage Usage
 	// Err is an *Error. A Temporary one may be sent again.
 	Err error
-	// Sent says the item reached the model. A cancelled or expired one did not,
-	// and is not billed.
+	// Sent says the item reached the model. A cancelled or expired one, or one
+	// refused for its model, did not, and is not billed.
 	Sent bool
 }
 
@@ -73,10 +73,12 @@ const (
 	// not delete them itself.
 	batchLife = 3 * 24 * 60 * 60
 
-	// A provider's clock may differ from ours, and a big batch takes a while to
-	// be taken in.
-	madeBefore = 10 * time.Minute
-	madeAfter  = time.Hour
+	// Either clock may be hours out, and a time zone set wrong puts it up to a
+	// day out.
+	madeWithin = 24 * time.Hour
+
+	// A provider may take a while to list a batch it has made.
+	listedWithin = 5 * time.Minute
 )
 
 var batchID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
@@ -291,9 +293,10 @@ func (c *Client) get(ctx context.Context, path string, v any) error {
 }
 
 // FindBatch looks for the batch of n items that was sent under token at or
-// shortly after after, when the reply to SendBatch was lost. False means there
-// is none, and it may be sent. At OpenAI a file left without its batch is then
-// deleted.
+// shortly after after, when the reply to SendBatch was lost. False with no
+// error means there is none, and it may be sent. At OpenAI a file left without
+// its batch is then deleted. A batch sent a short while ago may not be listed
+// yet: not finding it is then a Temporary error.
 func (c *Client) FindBatch(ctx context.Context, token string, after time.Time, n int) (Match, bool, error) {
 	if c.provider == Anthropic {
 		return c.findAnthropic(ctx, token, after, n)
@@ -301,11 +304,20 @@ func (c *Client) FindBatch(ctx context.Context, token string, after time.Time, n
 	return c.findOpenAI(ctx, token, after)
 }
 
+// tooSoon is the error of not finding a batch sent at after while it may still
+// turn up.
+func (c *Client) tooSoon(after time.Time) error {
+	if time.Since(after) < listedWithin {
+		return temporary(c.name() + " doesn’t list the batch yet.")
+	}
+	return nil
+}
+
 // findAnthropic has only the count and the time to go by until a batch has
 // ended and its results name the ids.
 func (c *Client) findAnthropic(ctx context.Context, token string, after time.Time, n int) (Match, bool, error) {
 	var candidate Match
-	from, to := after.Add(-madeBefore), after.Add(madeAfter)
+	from, to := after.Add(-madeWithin), after.Add(madeWithin)
 	for cursor := ""; ; {
 		var page struct {
 			Data []anthropicBatch `json:"data"`
@@ -345,7 +357,10 @@ func (c *Client) findAnthropic(ctx context.Context, token string, after time.Tim
 		}
 		// The newest come first.
 		if !page.More || page.Last == "" || len(page.Data) == 0 || page.Data[len(page.Data)-1].Created.Before(from) {
-			return candidate, candidate.Sent.ID != "", nil
+			if candidate.Sent.ID == "" {
+				return Match{}, false, c.tooSoon(after)
+			}
+			return candidate, true, nil
 		}
 		cursor = page.Last
 	}
@@ -372,7 +387,7 @@ func (c *Client) beginsWith(ctx context.Context, id, prefix string) (bool, error
 }
 
 func (c *Client) findOpenAI(ctx context.Context, token string, after time.Time) (Match, bool, error) {
-	from := after.Add(-madeBefore).Unix()
+	from := after.Add(-madeWithin).Unix()
 	for cursor := ""; ; {
 		var page struct {
 			Data []openAIBatch `json:"data"`
@@ -398,6 +413,9 @@ func (c *Client) findOpenAI(ctx context.Context, token string, after time.Time) 
 			break
 		}
 		cursor = page.Last
+	}
+	if err := c.tooSoon(after); err != nil {
+		return Match{}, false, err
 	}
 	return Match{}, false, c.deleteNamed(ctx, token+".jsonl")
 }
@@ -635,7 +653,8 @@ func (c *Client) anthropicItem(r anthropicResult) Answer {
 	if !ok {
 		status = http.StatusInternalServerError
 	}
-	return Answer{ID: r.ID, Err: c.statusError(status, "", r.Result.Error), Sent: true}
+	e := c.statusError(status, "", r.Result.Error)
+	return Answer{ID: r.ID, Err: e, Sent: !e.NoModel}
 }
 
 type openAIResult struct {
@@ -670,7 +689,7 @@ func (c *Client) openAIItem(b openAIBatch, r openAIResult) Answer {
 		rememberShort(c.base + " " + b.Metadata["model"])
 		e = temporary("the model takes a shorter answer; Archive asks again for one.")
 	}
-	return Answer{ID: r.ID, Err: e, Sent: true}
+	return Answer{ID: r.ID, Err: e, Sent: !e.NoModel}
 }
 
 // CancelBatch stops a batch. One that has ended already is no error.

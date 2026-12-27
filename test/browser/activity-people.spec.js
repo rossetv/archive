@@ -147,6 +147,8 @@ test('an undo answered after leaving Activity is still said, and the attributes 
 
 test('five rules changed one after another are one line, each with its own Undo, which the line then counts', async ({ page, standin }) => {
   const headers = { 'X-Archive': '1', Origin: standin.url };
+  const { lately } = await (await page.request.get('/api/activity')).json();
+  const earlier = new Set(lately.entries.flatMap((e) => (e.change ? [e.change.id] : [])));
   const { attributes } = await (await page.request.get('/api/attributes')).json();
   let changed = 0;
   for (const a of attributes) {
@@ -155,11 +157,11 @@ test('five rules changed one after another are one line, each with its own Undo,
     if (res.ok()) changed++;
   }
   expect(changed).toBe(5);
-  // The stand-in made other changes a moment ago, which would fold in with these.
+  // The stand-in made changes of its own a moment ago, which would fold in with these.
   await page.route('**/api/activity', async (route) => {
     const response = await route.fetch();
     const json = await response.json();
-    json.lately.entries = json.lately.entries.filter((e) => e.change?.rule);
+    json.lately.entries = json.lately.entries.filter((e) => !earlier.has(e.change?.id));
     await route.fulfill({ response, json });
   });
   await page.goto('/#/activity');
@@ -172,6 +174,7 @@ test('five rules changed one after another are one line, each with its own Undo,
   await expect(second).toContainText('Undone');
   await expect(second.locator('[data-act="undo"]')).toBeFocused();
   await expect(line).toContainText('1 undone');
+  await expect(line.locator('.what')).toHaveText('Changed the rules of 5 attributes');
   await expect(line).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('.chg-row').getByRole('button', { name: 'Undo' })).toHaveCount(4);
 });

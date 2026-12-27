@@ -27,8 +27,9 @@ async function activity(page, more) {
   await page.context().route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
   await page.route('**/api/activity', (route) => {
     server.asked++;
-    const { processing, needs_look: needs } = server.now;
-    return route.fulfill({ status: server.status, json: server.status === 200 ? { processing_total: processing.length, needs_look_total: needs.length, ...server.now, lately: lately(server.now.recent) } : { error: 'Something broke' } });
+    // `recent` is only what `lately` is made from: the server answers no such key.
+    const { recent, ...now } = server.now;
+    return route.fulfill({ status: server.status, json: server.status === 200 ? { processing_total: now.processing.length, needs_look_total: now.needs_look.length, ...now, lately: lately(recent) } : { error: 'Something broke' } });
   });
   return server;
 }

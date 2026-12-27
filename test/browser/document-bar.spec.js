@@ -358,7 +358,7 @@ test('under a finger, every control of the page is at least 44 px', async ({ pag
   await page.route(/\/pages\/1\?/, (route) => route.fulfill({ status: 500, body: '' }));
   await page.goto(`/#/doc/${samples.certificate}`);
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
-  await expect(page.locator('.callout.questions')).toBeVisible();
+  await expect(page.locator(page.viewportSize().width < 700 ? '.nav button.ask-line' : '.callout.questions')).toBeVisible();
   // Its box too, as it is drawn with an edge: room around it that nothing shows is not found by a finger.
   expect((await page.getByRole('button', { name: 'Try again' }).boundingBox()).height).toBeGreaterThanOrEqual(43.5);
   found.page = await small('#page');

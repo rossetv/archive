@@ -42,6 +42,22 @@
   .callout.questions .answers > :is(.chip, .btn) { height: auto; min-height: var(--size-touch); }
   .ask-see { min-width: var(--size-touch); }
 }
+/* In a phone's sheet the card has no ground of its own, and its heading is the sheet's. */
+.cut-page .asked-box { outline-offset: 2px; box-shadow: 0 0 0 2px rgb(240 176 74 / 22%); }
+.ask-sheet .callout { display: block; padding: 0; background: none; box-shadow: none; }
+.ask-sheet .callout > .i, .ask-sheet .callout:not(.questions) strong, .ask-sheet :is(.ask-head, .ask-t) { display: none; }
+.ask-sheet .callout:not(.questions) .c-actions { margin-top: var(--space-12); }
+.ask-sheet .callout .ask-q { margin: 0; padding: 0; border: 0; }
+.ask-sheet .callout.questions .answers { margin: 0; }
+.ask-sheet .callout.questions .answers[aria-busy] { opacity: var(--opacity-disabled); }
+.ask-sheet .callout.questions .answers:not(:has(> input)) > :is(.chip, .btn) { align-self: stretch; justify-content: flex-start; height: auto; min-height: var(--size-touch); padding: var(--space-4) var(--space-14); border-radius: var(--radius-row); background: var(--colour-fill); box-shadow: none; color: var(--colour-text-primary); font-size: var(--font-size-body); font-weight: var(--font-weight-medium); }
+.ask-sheet .callout.questions .answers:has(> input) { flex-flow: row wrap; gap: var(--space-8); }
+.ask-sheet .callout.questions .answers > input { flex: 1 0 100%; width: 100%; height: var(--size-control-sheet); }
+.ask-sheet .callout.questions .answers:has(> input) > .btn { height: var(--size-touch); }
+.ask-sheet .callout.questions .answers:has(> input) > .btn.primary { flex: 1; }
+.ask-sheet .callout.questions:has(.answers > input) .ask-foot { display: none; }
+.ask-sheet .answers:has(> .pointed) > .ask-c:not(.pointed) { box-shadow: none; }
+.ask-sheet .ask-c.pointed { background: var(--colour-accent-wash); box-shadow: none; outline: 1px solid var(--colour-accent); outline-offset: -1px; }
 /* Where the card has the width of the paper, a question stands beside its answers. */
 @container (width >= 600px) {
   .ask-q { display: grid; grid-template-columns: minmax(170px, 240px) minmax(0, 1fr); gap: var(--space-8) var(--space-20); align-items: center; }

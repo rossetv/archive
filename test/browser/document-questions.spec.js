@@ -6,10 +6,30 @@ test.use({ standinFlags: ['-pages'] });
 
 const FIRST = 'Tamberline Heating';
 const SECOND = 'Fennimore Boiler Register';
-const card = (page) => page.locator('.callout.questions');
+// Not the one in a sheet on its way out.
+const card = (page) => page.locator('.callout.questions:not(.leaving .callout)');
 const button = (page, name) => card(page).getByRole('button', { name, exact: true });
-const see = (page, n) => card(page).getByRole('button', { name: `Show it on page ${n}` }).first();
 const phone = (page) => page.viewportSize().width < 700;
+// A phone has the question behind a line on its tabs, and the arrows between questions in the sheet's heading.
+const line = (page) => page.locator('.nav button.ask-line');
+const sheet = (page) => page.locator('[role="dialog"] .ask-sheet');
+const turn = (page, name) => page.getByRole('button', { name, exact: true });
+const openSheet = async (page) => {
+  if (!phone(page) || await sheet(page).isVisible()) return;
+  await line(page).click();
+  await expect(card(page)).toBeVisible();
+  // Past the moment in which a press on a question just shown is ignored.
+  await page.waitForTimeout(400);
+};
+const closeSheet = async (page) => {
+  if (!phone(page) || !await sheet(page).isVisible()) return;
+  await sheet(page).getByRole('button', { name: 'Close' }).click();
+  await expect(sheet(page)).toHaveCount(0);
+};
+const see = async (page, n) => {
+  await openSheet(page);
+  await page.getByRole('button', { name: `Show it on page ${n}` }).first().click();
+};
 const leaf = (page, n) => page.locator('.reader').getByRole('group', { name: `Page ${n} of 2`, exact: true });
 const boxOf = (page, n, name) => leaf(page, n).getByRole('button', { name: new RegExp(`possible answer: ${name}`) });
 const read = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
@@ -17,6 +37,7 @@ const toast = (page) => page.locator('.toasts');
 
 async function open(page, id) {
   await page.goto(`/#/doc/${id}`);
+  await openSheet(page);
   await expect(button(page, FIRST)).toBeVisible();
   // Past the moment in which a press on a question just shown is ignored.
   await page.waitForTimeout(400);
@@ -43,7 +64,7 @@ test('each possible answer is framed on its words, on both pages and after a res
   const first = [sender.guess, ...sender.others].find((c) => c.value === FIRST);
   await open(page, samples.certificate);
   await expect.poll(() => astray(page, 1, FIRST, first.box)).toBeLessThanOrEqual(1);
-  await see(page, 2).click();
+  await see(page, 2);
   await expect.poll(() => astray(page, 2, SECOND, second.box)).toBeLessThanOrEqual(1);
   const { width, height } = page.viewportSize();
   await page.setViewportSize({ width: width - 70, height });
@@ -52,23 +73,23 @@ test('each possible answer is framed on its words, on both pages and after a res
 
 test('the page number beside an answer goes to its words, from the text too', async ({ page, samples }) => {
   await open(page, samples.certificate);
-  await see(page, 2).click();
+  await see(page, 2);
   await expect.poll(() => inView(boxOf(page, 2, SECOND))).toBe(true);
   await page.getByRole('button', { name: 'Text', exact: true }).click();
   await expect(page.locator('.reading-words')).toBeAttached();
-  await expect(page.locator('.asked-box').first()).toBeHidden();
-  await see(page, 2).click();
+  await expect(page.locator('.reader .asked-box').first()).toBeHidden();
+  await see(page, 2);
   await expect.poll(() => inView(boxOf(page, 2, SECOND))).toBe(true);
 });
 
 test('a press on a frame brings its answer into view and gives it the keyboard', async ({ page, samples }) => {
   await open(page, samples.certificate);
-  await see(page, 2).click();
+  await see(page, 2);
   await boxOf(page, 2, SECOND).click();
   const answer = button(page, SECOND);
   await expect(answer).toBeFocused();
   await expect(answer).toBeInViewport();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(phone(page) ? 1 : 0);
 });
 
 test('the number that ties a question to its frame can be read on its badge', async ({ page, samples }) => {
@@ -98,6 +119,7 @@ test('someone who may not edit is offered nothing and sees no frames', async ({ 
   const reviews = [];
   page.on('request', (r) => { if (r.url().endsWith('/review')) reviews.push(r.url()); });
   await page.goto(`/#/doc/${samples.certificate}`);
+  if (phone(page)) await line(page).click();
   await expect(page.locator('.callout')).toContainText('Needs a look.');
   await expect(page.locator('.callout').getByRole('button')).toHaveCount(0);
   await expect(page.locator('.asked-box')).toHaveCount(0);
@@ -117,7 +139,7 @@ test('a question that arrives or goes moves nothing that is being read', async (
   await page.waitForTimeout(300);
   const before = (await second.boundingBox()).y;
   release();
-  await expect(card(page)).toBeAttached();
+  await expect(line(page)).toBeVisible();
   await expect.poll(async () => Math.abs((await second.boundingBox()).y - before)).toBeLessThanOrEqual(1);
 
   await page.route(`**/api/documents/${samples.certificate}`, async (route) => {
@@ -125,7 +147,7 @@ test('a question that arrives or goes moves nothing that is being read', async (
     await route.fulfill({ response, json: { ...await response.json(), status: 'ready' } });
   });
   await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
-  await expect(card(page)).toHaveCount(0);
+  await expect(line(page)).toHaveCount(0);
   await expect.poll(async () => Math.abs((await second.boundingBox()).y - before)).toBeLessThanOrEqual(1);
 });
 
@@ -167,7 +189,7 @@ test.describe('answering', () => {
     await expect(card(page).getByRole('group')).toHaveCount(1);
     await button(page, SECOND).click();
     await expect(card(page)).toContainText('Question 2 of 2');
-    await button(page, 'Previous question').click();
+    await turn(page, 'Previous question').click();
     await expect(button(page, SECOND)).toHaveAttribute('aria-pressed', 'true');
     await page.waitForTimeout(400);
     await button(page, FIRST).click();
@@ -647,7 +669,7 @@ test.describe('answering', () => {
     test.describe(`on ${where}`, () => {
       const next = async (page) => {
         if (!phone(page)) return;
-        await button(page, 'Next question').click();
+        await turn(page, 'Next question').click();
         await page.waitForTimeout(400);
       };
       const settle = async (page, id) => {
@@ -656,6 +678,7 @@ test.describe('answering', () => {
         return patches(page);
       };
       const byHand = async (page, row, name) => {
+        await closeSheet(page);
         const panel = await openDetails(page);
         await panel.getByRole('button', { name: row }).click();
         const input = panel.getByRole('combobox');
@@ -676,6 +699,7 @@ test.describe('answering', () => {
       test('a save in the details that settles the document takes the picked answers with it', async ({ page, samples }) => {
         const sent = await settle(page, samples.certificate);
         await button(page, SECOND).click();
+        await closeSheet(page);
         const panel = await openDetails(page);
         const note = panel.getByRole('textbox', { name: 'Note' });
         await note.fill('In the hall drawer');
@@ -701,6 +725,7 @@ test.describe('answering', () => {
       test('a title corrected only in its capitals files the document with the picked answer too', async ({ page, samples }) => {
         const sent = await settle(page, samples.certificate);
         await button(page, SECOND).click();
+        await closeSheet(page);
         const title = page.getByRole('textbox', { name: 'Title' });
         const loud = (await title.inputValue()).toUpperCase();
         await title.fill(loud);
@@ -712,7 +737,9 @@ test.describe('answering', () => {
       test('a box opened out of the title’s box is still there to type in once the title has filed the document', async ({ page, samples }) => {
         await settle(page, samples.certificate);
         const release = await holdSave(page, samples.certificate);
+        await closeSheet(page);
         await page.getByRole('textbox', { name: 'Title' }).fill('Boiler papers');
+        await openSheet(page);
         await button(page, 'Someone else…').click();
         release();
         await expect(page.locator('#savepill')).toContainText('Saved');
@@ -731,7 +758,7 @@ test.describe('answering', () => {
         const asked = page.getByRole('dialog');
         await expect(asked).toContainText('What you typed is not saved. If you leave, it is lost.');
         await asked.getByRole('button', { name: 'Keep editing' }).click();
-        await expect(card(page)).toBeAttached();
+        await expect(phone(page) ? line(page) : card(page)).toBeAttached();
         expect(sent).toEqual([]);
       });
 
@@ -740,7 +767,7 @@ test.describe('answering', () => {
         await button(page, SECOND).click();
         await page.waitForTimeout(400);
         if (phone(page)) {
-          await button(page, 'Previous question').click();
+          await turn(page, 'Previous question').click();
           await page.waitForTimeout(400);
         }
         await card(page).locator('[data-q="0"]').getByRole('button', { name: 'Someone else…' }).click();
@@ -748,7 +775,7 @@ test.describe('answering', () => {
         await next(page);
         await button(page, '11 March 2026').click();
         if (phone(page)) {
-          await button(page, 'Previous question').click();
+          await turn(page, 'Previous question').click();
           await page.waitForTimeout(400);
         }
         expect(sent).toEqual([]);

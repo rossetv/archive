@@ -12,8 +12,8 @@ import { undo, rerun, moveToTrash, restore, deleteForever } from './actions.js';
 import { DOUBT } from '../review/pile.js';
 import { attributes, byKey, dateText, accountText, valueText } from '../attributes.js';
 
-// On a narrow window the details are in a sheet, which stands outside the page: it is looked in first.
-const find = (selector) => st.sheet?.panel.querySelector(selector) ?? st.root.querySelector(selector);
+// On a narrow window the details, and on a phone the question, are in sheets outside the page: they are looked in first.
+const find = (selector) => st.sheet?.panel.querySelector(selector) ?? st.asking?.panel.querySelector(selector) ?? st.root.querySelector(selector);
 
 // A save that is known to have failed, which going back to the saved value takes back.
 const failed = (key) => st.drafts[key]?.failed && !st.drafts[key].doubt;
@@ -49,9 +49,9 @@ export function keepPlace(act, next) {
   const from = document.activeElement;
   return Promise.resolve(act()).then(() => {
     // A sheet takes the keyboard itself when what held it goes.
-    const nowhere = [document.body, st?.sheet?.panel].includes(document.activeElement);
+    const nowhere = [document.body, st?.sheet?.panel, st?.asking?.panel].includes(document.activeElement);
     if (st !== mine || from.isConnected || !nowhere) return;
-    (next() || st.sheet?.panel || document.getElementById('page')).focus({ preventScroll: true });
+    (next() || st.sheet?.panel || st.asking?.panel || document.getElementById('page')).focus({ preventScroll: true });
   });
 }
 

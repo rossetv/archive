@@ -82,4 +82,13 @@ async function keepAnswers(page, url) {
   return answers;
 }
 
-module.exports = { keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };
+// A phone has what a document asks behind a line on its tabs; elsewhere it stands on the page or beside it.
+async function openQuestion(page) {
+  if (page.viewportSize().width >= 700) return;
+  await page.locator('.nav button.ask-line').click();
+  await expect(page.locator('[role="dialog"] .ask-sheet')).toBeVisible();
+  // Past the moment in which a press on a question just shown is ignored.
+  await page.waitForTimeout(400);
+}
+
+module.exports = { openQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };

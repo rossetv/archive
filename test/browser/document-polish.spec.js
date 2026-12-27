@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { showText, openDetails } = require('./support/helpers');
+const { showText, openDetails, openQuestion } = require('./support/helpers');
 
 const seeded = async (page) => (await (await page.request.get('/api/documents?limit=60')).json()).documents;
 const paged = async (page) => (await seeded(page)).find((d) => d.pages === 12 && !d.photo);
@@ -57,7 +57,8 @@ test('a document the AI could not read offers to try again or to file it as it i
   const { id } = (await seeded(page))[0];
   await changed(page, id, { status: 'needs', fix: 'retry', reason: 'The provider said no.' });
   await page.goto(`/#/doc/${id}`);
-  const callout = page.locator(':is(.doc-side, .doc-top) .callout');
+  await openQuestion(page);
+  const callout = page.locator(':is(.doc-side, .doc-top, .ask-sheet) .callout');
   await expect(callout).toContainText('The AI couldn’t read this one.');
   await expect(callout).toContainText('The provider said no.');
   await expect(callout.getByRole('button')).toHaveText(['Try again', 'File as it is']);

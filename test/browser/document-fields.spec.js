@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { noSidewaysScroll, besidePaper, openDetails, closeDetails, saveSaid } = require('./support/helpers');
+const { noSidewaysScroll, besidePaper, openDetails, closeDetails, saveSaid, openQuestion } = require('./support/helpers');
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 const saved = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
@@ -146,6 +146,7 @@ test('a document that needs a collection is kept in its own with one button', as
   await shownAs(page, id, { status: 'needs', fix: 'collection', reason: 'Choose a collection' });
   await page.goto(`/#/doc/${id}`);
   const sent = page.waitForRequest((r) => r.method() === 'PATCH');
+  await openQuestion(page);
   const keep = page.getByRole('button', { name: `Keep in ${collection.name}` });
   await expect(keep).toBeVisible();
   // Past the moment in which a press on a question just shown is ignored.
@@ -159,6 +160,7 @@ test('a collection chosen where it is all that is asked is said, with an Undo', 
   const { collection } = await saved(page, id);
   await shownAs(page, id, { status: 'needs', fix: 'collection', reason: 'Choose a collection' });
   await page.goto(`/#/doc/${id}`);
+  await openQuestion(page);
   const other = page.locator('.answers .chip').first();
   await expect(other).toBeVisible();
   await page.waitForTimeout(400);
@@ -230,12 +232,15 @@ test('a document trashed while being filed says filing is paused and is not poll
   });
   await page.clock.install();
   await page.goto(`/#/doc/${id}`);
+  // A phone has the whole notice at the top of the details.
+  if (page.viewportSize().width < 700) await openDetails(page);
   await expect(page.getByText('Filing paused while in the Trash.')).toBeVisible();
   await page.clock.runFor(10_000);
   expect(gets).toBe(1);
 });
 
 test('Set date sends the date in the box, however often the panel was redrawn since it was first typed', async ({ page, standin }) => {
+  test.skip(page.viewportSize().width < 700, 'a phone has the box in a modal sheet: the details are not opened over it');
   const { id } = await addDocument(page, standin);
   const doc = { ...await saved(page, id), status: 'needs', fix: 'date', date: '', reason: 'No date found' };
   let sent;
@@ -426,9 +431,12 @@ test('a date typed where one is asked for is saved on leaving without "Set date"
   const { id } = await addDocument(page, standin);
   await shownAs(page, id, { status: 'needs', fix: 'date', date: '', reason: 'No date found' });
   await page.goto(`/#/doc/${id}`);
+  await openQuestion(page);
   await page.getByLabel('Date of the document').fill('2021-04-01');
   const sent = page.waitForRequest((r) => r.method() === 'PATCH', { timeout: 5000 });
-  await page.locator('.along a[href="#/library"]').click();
+  // On a phone the box is in the sheet, which hands it over as it shuts, as the details' sheet does.
+  if (page.viewportSize().width < 700) await page.getByRole('button', { name: 'Close', exact: true }).click();
+  else await page.locator('.along a[href="#/library"]').click();
   expect((await sent).postDataJSON()).toEqual({ date: '2021-04-01' });
 });
 
@@ -687,13 +695,14 @@ test('a day that does not exist is said at the box that asks for a date', async 
   const { id } = await addDocument(page, standin);
   await shownAs(page, id, { status: 'needs', fix: 'date', date: '', reason: 'No date found' });
   await page.goto(`/#/doc/${id}`);
+  await openQuestion(page);
   const input = page.getByLabel('Date of the document');
   await expect(input).toBeVisible();
   const keys = await noSuchDay(page);
   await input.focus();
   await page.keyboard.type(keys);
   await input.press('Enter');
-  await expect(page.locator(':is(.doc-side, .doc-top) .callout').getByText('Not saved: not a real date')).toBeVisible();
+  await expect(page.locator(':is(.doc-side, .doc-top, .ask-sheet) .callout').getByText('Not saved: not a real date')).toBeVisible();
   expect(await input.evaluate((el) => el.validity.badInput)).toBe(true);
 });
 
@@ -813,6 +822,7 @@ test('"Set date" with the date already saved leaves nothing to ask about', async
   await shownAs(page, id, { status: 'needs', fix: 'date', reason: 'Is this the date?' });
   await page.goto(`/#/doc/${id}`);
   const sent = changes(page);
+  await openQuestion(page);
   await page.getByLabel('Date of the document').fill(date);
   await page.getByRole('button', { name: 'Set date' }).click();
   expect(await asks(page)).toBe(false);
@@ -833,6 +843,7 @@ test('a year typed with two digits is this century\'s, as in the filters', async
 
   await shownAs(page, id, { status: 'needs', fix: 'date', date: '', reason: 'No date found' });
   await page.reload();
+  await openQuestion(page);
   await page.getByLabel('Date of the document').fill('0025-05-02');
   const sent = page.waitForRequest((r) => r.method() === 'PATCH', { timeout: 5000 });
   await page.getByRole('button', { name: 'Set date' }).click();

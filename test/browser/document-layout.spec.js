@@ -30,6 +30,9 @@ async function unmoved(page, was) {
 }
 
 const patch = (page, title) => page.evaluate(async (t) => (await window.appModule('document/state.js')).patch({ title: t }, 'title', t), title);
+// What says a question waits, or that the document is in the Trash: a phone has it on its tabs.
+const question = (page) => page.locator(page.viewportSize().width < 700 ? '.nav button.ask-line' : '.callout');
+const inTrash = (page) => page.locator(page.viewportSize().width < 700 ? '.nav .in-trash' : '.bar.doc .in-trash');
 const changedElsewhere = (page) => page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
 
 // The server's answer with a change of status, as an answered question or another person's doing would bring.
@@ -46,7 +49,7 @@ test.describe('while page 17 is being read', () => {
     await asNeedingALook(page, samples.agreement, 'PATCH');
     const was = await readingPage17(page, samples.agreement);
     await patch(page, 'Lease of the garden flat, signed');
-    await expect(page.locator('.callout')).toBeVisible();
+    await expect(question(page)).toBeVisible();
     await unmoved(page, was);
   });
 
@@ -57,7 +60,7 @@ test.describe('while page 17 is being read', () => {
     await expect(page.getByRole('img', { name: 'Page 17 of 48', exact: true })).toBeVisible();
     await expect(counter(page)).toHaveText('17 of 48');
     await patch(page, 'Lease of the garden flat, signed');
-    await expect(page.locator('.callout')).toBeVisible();
+    await expect(question(page)).toBeVisible();
     await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
     await expect(counter(page)).toHaveText('17 of 48');
   });
@@ -66,7 +69,7 @@ test.describe('while page 17 is being read', () => {
     const was = await readingPage17(page, samples.agreement);
     await asNeedingALook(page, samples.agreement, 'GET');
     await changedElsewhere(page);
-    await expect(page.locator('.callout')).toBeVisible();
+    await expect(question(page)).toBeVisible();
     await unmoved(page, was);
   });
 
@@ -74,10 +77,10 @@ test.describe('while page 17 is being read', () => {
     const was = await readingPage17(page, samples.agreement);
     await page.evaluate(async (id) => (await window.appModule('api.js')).api.post(`/api/documents/${id}/trash`), samples.agreement);
     await changedElsewhere(page);
-    await expect(page.locator('.bar.doc .in-trash')).toBeAttached();
+    await expect(inTrash(page)).toBeAttached();
     await unmoved(page, was);
     await page.evaluate(async () => (await window.appModule('document/actions.js')).restore());
-    await expect(page.locator('.bar.doc .in-trash')).toHaveCount(0);
+    await expect(inTrash(page)).toHaveCount(0);
     await unmoved(page, was);
   });
 });

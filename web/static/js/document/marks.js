@@ -39,12 +39,12 @@ const percent = (part) => `${part * 100}%`;
 const at = (box) => ({ left: percent(box.x), top: percent(box.y), width: percent(box.w), height: percent(box.h) });
 const over = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-// The boxes of one page. Two answers printed in the same words share one.
-function boxes(n, layer) {
+// The frames of one page's answers, those keep(box) takes. Two answers printed in the same words share one.
+export function framesOf(n, layer, keep = () => true) {
   for (const q of questions) {
     const shared = new Map();
     for (const a of q.answers) {
-      if (a.page !== n || !a.box) continue;
+      if (a.page !== n || !a.box || !keep(a.box)) continue;
       const key = JSON.stringify(a.box);
       shared.set(key, [...shared.get(key) ?? [], a]);
     }
@@ -58,6 +58,11 @@ function boxes(n, layer) {
       }, q.number > 0 && h('span', { class: 'asked-n', 'aria-hidden': 'true' }, String(q.number))));
     }
   }
+}
+
+// The boxes of one page.
+function boxes(n, layer) {
+  framesOf(n, layer);
   const framed = questions.flatMap((q) => q.answers.filter((a) => a.page === n && a.box).map((a) => a.box));
   for (const p of places) {
     // A question framing the same words has its frame there.

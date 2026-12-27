@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll, besidePaper, openDetails } = require('./support/helpers');
+const { noSidewaysScroll, besidePaper, openDetails, closeDetails, openQuestion } = require('./support/helpers');
 
 const DOUBT = 'two different dates';
 
@@ -10,7 +10,7 @@ async function doubted(page) {
 }
 
 const parts = (page) => ({
-  callout: page.locator(':is(.doc-side, .doc-top) .callout'),
+  callout: page.locator(':is(.doc-side, .doc-top, .ask-sheet) .callout'),
   button: page.getByRole('button', { name: 'Looks right' }),
   badge: page.locator('[aria-label$=" waiting"]').first(),
 });
@@ -19,6 +19,7 @@ test.describe('settling', () => {
   test('"Looks right" settles the document in place, and Undo brings the question back', async ({ page }) => {
     const { id } = await doubted(page);
     await page.goto(`/#/doc/${id}`);
+    await openQuestion(page);
     const { callout, button, badge } = parts(page);
     await expect(callout).toContainText(`${DOUBT} appear on it. “Looks right” keeps it as it is.`);
     const waiting = Number(await badge.textContent());
@@ -44,6 +45,8 @@ test.describe('settling', () => {
     await expect(badge).toHaveText(String(waiting - 1));
     expect(sent).toBe(1);
     await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+    // A phone's sheet stays shut: the line is back on its tabs.
+    await openQuestion(page);
     await expect(callout).toContainText('Needs a look.');
     await expect(badge).toHaveText(String(waiting));
   });
@@ -54,6 +57,7 @@ test.describe('settling', () => {
       ? route.fulfill({ status: 400, json: { error: 'choose a collection first' } }) : route.fallback()));
     expectError(400, `/api/documents/${id}`);
     await page.goto(`/#/doc/${id}`);
+    await openQuestion(page);
     const { callout, button } = parts(page);
     await button.click();
     await expect(page.locator('.toast')).toContainText('Choose a collection first');
@@ -71,11 +75,13 @@ test.describe('settling', () => {
     });
     await page.route(`**/api/documents/${id}/text*`, (route) => route.fulfill({ json: { page: 1, total_pages: 1, text: '', ranges: [] } }));
     await page.goto(`/#/doc/${id}`);
+    await openQuestion(page);
     const { callout, button } = parts(page);
     await expect(callout).toContainText('it is still read once the AI works again');
     for (const refused of [{ waiting: true }, { reason: 'AI provider unavailable, will retry' }]) {
       changed = refused;
       await page.reload();
+      await openQuestion(page);
       await expect(callout).toContainText('Needs a look.');
       await expect(button).toBeHidden();
     }
@@ -90,11 +96,13 @@ test.describe('settling', () => {
     });
     await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({ json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts } }));
     await page.goto(`/#/doc/${id}`);
+    await openQuestion(page);
     const { callout } = parts(page);
     await expect(callout).toContainText('the… ');
     await expect(callout).not.toContainText('….');
     doubts = [];
     await page.reload();
+    await openQuestion(page);
     await expect(callout).toContainText('cut off and… “Looks right”');
   });
 
@@ -102,6 +110,7 @@ test.describe('settling', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const { id } = await doubted(page);
     await page.goto(`/#/doc/${id}`);
+    await openQuestion(page);
     const { callout, button } = parts(page);
     await expect(button).toBeInViewport();
     await noSidewaysScroll(page);
@@ -123,6 +132,7 @@ test.describe('with sender, type and people turned off', () => {
   test('"Looks right" on the document still settles it, and Undo takes it back', async ({ page, standin }) => {
     const { id } = await off(page, standin);
     await page.goto(`/#/doc/${id}`);
+    await openQuestion(page);
     await parts(page).button.click();
     await expect.poll(status(page, id)).toBe('ready');
     await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
@@ -132,6 +142,7 @@ test.describe('with sender, type and people turned off', () => {
   test('"Looks right" works at the next press when they are turned off while the document is open', async ({ page, standin, expectError }) => {
     const { id } = await doubted(page);
     await page.goto(`/#/doc/${id}`);
+    await openQuestion(page);
     const { button } = parts(page);
     await expect(button).toBeVisible();
     await off(page, standin);
@@ -169,10 +180,11 @@ test.describe('answering on the document’s page', () => {
     const { id } = await doubted(page);
     await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({ json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts } }));
     await page.goto(`/#/doc/${id}`);
+    await openQuestion(page);
     await expect(page.locator('.answers button').first()).toBeVisible();
     // Past the moment in which a press on a question just shown is ignored.
     await page.waitForTimeout(400);
-    return { id, callout: page.locator(':is(.doc-side, .doc-top) .callout'), read: async () => (await page.request.get(`/api/documents/${id}`)).json() };
+    return { id, callout: page.locator(':is(.doc-side, .doc-top, .ask-sheet) .callout'), read: async () => (await page.request.get(`/api/documents/${id}`)).json() };
   }
 
   test('each question takes one press, a double click answers one only, and one Undo takes all back', async ({ page }) => {
@@ -203,6 +215,8 @@ test.describe('answering on the document’s page', () => {
     await expect(question).toContainText('What you typed is not saved');
     await question.getByRole('button', { name: 'Keep editing' }).click();
     await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+    // The question to stay or go took the place of a phone's sheet, which opens again on what was typed.
+    await openQuestion(page);
     await expect(box).toHaveValue('Half a ti');
     await callout.getByRole('button', { name: 'Cancel' }).click();
     await page.evaluate(() => { location.hash = '#/library'; });
@@ -238,6 +252,7 @@ test.describe('answering on the document’s page', () => {
     await expect(question).toContainText('What you typed is not saved');
     await question.getByRole('button', { name: 'Keep editing' }).click();
     await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+    await openQuestion(page);
     await expect(box).toHaveValue('Typed answer');
   });
 
@@ -263,6 +278,7 @@ test.describe('answering on the document’s page', () => {
     let sent = 0;
     page.on('request', (r) => { if (r.method() === 'PATCH') sent++; });
     await page.goto(`/#/doc/${id}`);
+    if (page.viewportSize().width < 700) await page.locator('.nav button.ask-line').click();
     await page.waitForFunction(() => window.pressed);
     await page.waitForTimeout(300);
     expect(sent).toBe(0);
@@ -314,6 +330,7 @@ test.describe('someone who may only view', () => {
       await route.fulfill({ response: res, json: { ...await res.json(), status: 'needs', fix: 'retry', reason: DOUBT } });
     });
     await page.goto(`/#/doc/${id}`);
+    await openQuestion(page);
     const { callout } = parts(page);
     await expect(callout).toContainText(DOUBT);
     await expect(callout).not.toContainText('Looks right');
@@ -328,6 +345,7 @@ test.describe('a value corrected by someone else', () => {
     const { id } = await doubted(page);
     expectError(409, `/api/documents/${id}`);
     await page.goto(`/#/doc/${id}`);
+    await openQuestion(page);
     const { callout, button } = parts(page);
     await expect(button).toBeVisible();
     const corrected = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { people: [{ name: 'Jordan Poole' }], seen: { people: (await (await page.request.get(`/api/documents/${id}`)).json()).people.map((p) => p.name) } } });
@@ -337,7 +355,14 @@ test.describe('a value corrected by someone else', () => {
     expect(before.status).toBe('needs');
     await button.click();
     await expect(page.locator('.toast')).toContainText('changed meanwhile');
+    // A phone's question is in a sheet, which stands over the line of details.
+    const narrow = page.viewportSize().width < 700;
+    if (narrow) await page.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(await openDetails(page)).toContainText('Jordan Poole');
+    if (narrow) {
+      await closeDetails(page);
+      await openQuestion(page);
+    }
     await expect(callout).toContainText('Needs a look.');
     expect((await (await page.request.get(`/api/documents/${id}`)).json()).status).toBe('needs');
   });
@@ -354,6 +379,7 @@ test.describe('a document settled by someone else', () => {
     });
     expectError(409, `/api/documents/${id}`);
     await page.goto(`/#/doc/${id}`);
+    await openQuestion(page);
     const { callout, button } = parts(page);
     await button.click();
     await expect(page.locator('.toast')).toContainText('was already sorted out');

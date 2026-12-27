@@ -1,7 +1,7 @@
 // The notice above the details: trashed, needs a look or still processing.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { reasonText, sameName, stepLabel, steps } from '../common.js';
+import { pageSrc, pageWidth, reasonText, sameName, stepLabel, steps } from '../common.js';
 import { attributes } from '../attributes.js';
 import { st, url, can, value, patch, SET_KEY } from './state.js';
 import { draw } from '../document.js';
@@ -10,7 +10,8 @@ import { answer, chooseCollection, rerun, restore, deleteForever, noDate, looksR
 import { answerButtons, askOf, composed, joinable, pressed, valueOf } from '../review/answers.js';
 import { needsKey, openReview } from '../review/pile.js';
 import { alike, attributeOf, changes, current, isAdded, isMany, isOn, namesIn, onScreen, read, shown, wire } from '../review/step.js';
-import { setQuestions } from './marks.js';
+import { framesOf, setQuestions } from './marks.js';
+import { openQuestion } from './head.js';
 import { setMode } from './reader.js';
 import { closeSheet } from '../sheet.js';
 
@@ -53,7 +54,7 @@ function unread(d) {
 }
 
 // Where the keyboard goes once a button here has done its work: to the next thing asked, else the page.
-const after = (act) => keepPlace(act, () => st.root.querySelector('.callout :is(input, .answers button, .c-actions button)'));
+const after = (act) => keepPlace(act, () => find('.callout :is(input, .answers button, .c-actions button)'));
 
 // One question at a time where there is room for no more.
 const phone = () => matchMedia('(width < 700px)').matches;
@@ -211,7 +212,11 @@ function files(d, key, typed) {
 }
 
 // The answers' box holding something that is no date yet, which has no value to send.
-const half = (mine) => [...mine.root.querySelectorAll('.callout .answers input')].find((el) => el.validity.badInput);
+const half = (mine) => all(mine, '.callout .answers input').find((el) => el.validity.badInput);
+
+// The card stands on the page, or in the sheet a phone's line opens, which is outside it.
+const all = (mine, selector) => [mine.asking?.panel, mine.root].flatMap((el) => (el ? [...el.querySelectorAll(selector)] : []));
+export const find = (selector) => all(st, selector)[0] ?? null;
 
 // A save in the details, with the answers held where it files the document, all or none. What was set by hand wins
 // over what was answered for the same field. unseen is given what the person knows the held tags and note to say,
@@ -225,7 +230,7 @@ export function withPicks(mine, body, key, typed, unseen) {
   else if (body.add_tags || body.remove_tags) set = 'tag';
   const { [set]: own, ...rest } = answers(ask);
   // Still being typed: its box stays open for the rest of it.
-  delete rest[mine.root.querySelector('.callout .answers input:focus')?.dataset.field.replace('answer-', '')];
+  delete rest[all(mine, '.callout .answers input:focus')[0]?.dataset.field.replace('answer-', '')];
   const fields = files(doc, key, typed) ? Object.keys(rest) : [];
   if (files(doc, key, typed) && half(mine)) throw new Error('The date typed as an answer is not a real date');
   ask.sent = { key, after: mine.writes + 1, was: { [set]: own, ...(fields.length && rest) }, open: new Set(ask.open) };
@@ -302,6 +307,15 @@ function early(e) {
   return st.confirming || age < 350 || (e.detail > 1 && age < 1000);
 }
 
+// To where an answer is printed, from beside it or from the piece of the page.
+const seeOnPage = (place, at, cls) => h('button', {
+  type: 'button', class: cls, 'aria-label': `Show it on page ${place.page}`, title: 'Show it on the paper',
+  onclick: () => {
+    st.asking?.close();
+    goTo(place, at);
+  },
+}, `Page ${place.page}`);
+
 // Takes one answer; once every question has one they are saved together. The buttons outlive a redraw, so what is
 // asked is looked up when one is pressed.
 function take(field, value, byHand) {
@@ -313,6 +327,7 @@ function take(field, value, byHand) {
   if (!byHand) delete ask.how[field];
   else if (ask.how[field]) ask.how[field].pressed = false;
   ask.picks[field] = value;
+  ask.pointed = null;
   ask.failed = false;
   const left = doubts.filter((q) => !(q.field in ask.picks));
   // A box opened to correct an answer and not yet sent holds the others back.
@@ -416,22 +431,20 @@ function goTo({ page, box }, at) {
 // A box pressed on the paper: its answer is brought into view and given the keyboard.
 export function showAnswer(i, j) {
   if (!st?.ask?.data) return;
+  // A phone has the question in a sheet, and the page stays where it is.
+  if (phone()) return openQuestion(i, j);
   // The box may have been pressed in the close-up.
   closeSheet();
-  if (phone() && st.ask.at !== i) {
-    st.ask.at = i;
-    draw();
-  }
-  const find = () => st.root.querySelector(`.callout [data-answer="${i}-${j}"] > button`)
+  const answer = () => st.root.querySelector(`.callout [data-answer="${i}-${j}"] > button`)
     ?? st.root.querySelector(`.callout [data-q="${i}"] :is(input, button)`);
-  const el = find();
+  const el = answer();
   if (!el) return;
   const panel = el.closest('.doc-side');
   const r = el.getBoundingClientRect();
   if (panel && getComputedStyle(panel).overflowY === 'auto') {
     const p = panel.getBoundingClientRect();
     if (r.top < p.top || r.bottom > p.bottom - 40) panel.scrollTop += r.top - p.top - panel.clientHeight / 3;
-  } else if (r.top < 80 || r.bottom > innerHeight - 100) st.scroll.pages.go(st.scroll.pages.now, { el: find, y: innerHeight * 0.35 });
+  } else if (r.top < 80 || r.bottom > innerHeight - 100) st.scroll.pages.go(st.scroll.pages.now, { el: answer, y: innerHeight * 0.35 });
   el.focus({ preventScroll: true });
 }
 
@@ -443,6 +456,7 @@ function question(q, i, number) {
   const picked = field in picks;
   const open = ask.open.has(field);
   const places = printed(q);
+  const piece = phone() && pieceOf(q);
   const type = (e, replace) => {
     if (early(e)) return;
     if (joinable(field)) {
@@ -452,7 +466,7 @@ function question(q, i, number) {
     }
     st.ask.open.add(field);
     draw();
-    st.root.querySelector(`.callout [data-q="${i}"] input`)?.focus();
+    find(`.callout [data-q="${i}"] input`)?.focus();
   };
   const rows = () => {
     let chosen = false;
@@ -469,11 +483,8 @@ function question(q, i, number) {
       if (on) button.prepend(icon('check', 's'));
       const j = places.findIndex((c) => answers !== null && sameName(String(valueOf(c)), String(answers)));
       const place = places[j];
-      return h('div', { class: ['ask-c', on && 'on'], 'data-answer': j >= 0 && `${i}-${j}` }, button,
-        place?.page > 0 && st.doc.pages > 0 && h('button', {
-          type: 'button', class: 'ask-see', 'aria-label': `Show it on page ${place.page}`, title: 'Show it on the paper',
-          onclick: () => goTo(place, `${i}-${j}`),
-        }, `Page ${place.page}`));
+      return h('div', { class: ['ask-c', on && 'on', ask.pointed === `${i}-${j}` && 'pointed'], 'data-answer': j >= 0 && `${i}-${j}` }, button,
+        place?.page > 0 && st.doc.pages > 0 && !(piece && piece.shows(place)) && seeOnPage(place, `${i}-${j}`, 'ask-see'));
     });
     // Typed by hand, and none of those offered.
     if (picked && !chosen) {
@@ -497,6 +508,7 @@ function question(q, i, number) {
 function turn(by) {
   const { ask } = st;
   ask.at = (ask.at + by + ask.data.doubts.length) % ask.data.doubts.length;
+  ask.pointed = null;
   ask.since = performance.now();
   draw();
 }
@@ -526,6 +538,18 @@ function giveUp() {
   draw();
 }
 
+// How many are asked, or left.
+function counted(ask) {
+  const of = ask.data.doubts.length;
+  const left = ask.data.doubts.filter((q) => !(q.field in ask.picks)).length;
+  if (ask.filed) return 'Not saved yet';
+  if (left < of) return left ? `${left} left` : 'Not saved yet';
+  return of > 1 ? `${of} questions` : 'One question';
+}
+
+const arrow = (by, name, glyph) => h('button', { type: 'button', class: 'icon-btn', 'aria-label': name, onclick: () => turn(by) }, icon(glyph));
+const turns = () => h('span', { class: 'ask-turn' }, arrow(-1, 'Previous question', 'chevron-left'), arrow(1, 'Next question', 'chevron-right'));
+
 // The questions the review asks, with the same answers.
 function questions(d, marked) {
   const { ask } = st;
@@ -534,23 +558,18 @@ function questions(d, marked) {
   const one = phone() && of > 1;
   const at = Math.min(ask.at, of - 1);
   const left = doubts.filter((q) => !(q.field in ask.picks)).length;
-  let heading = 'One question';
-  if (of > 1) heading = `${of} questions`;
-  if (ask.filed) heading = 'Not saved yet';
-  else if (left < of) heading = left ? `${left} left` : 'Not saved yet';
-  if (one) heading = `Question ${at + 1} of ${of}`;
+  const heading = one ? `Question ${at + 1} of ${of}` : counted(ask);
   doubts.forEach((q, i) => marked.push({
     at: i, number: of > 1 ? i + 1 : 0, ask: askOf(q.field),
     answers: printed(q).map((c, j) => ({ at: j, page: c.page, box: c.box, value: shown(q.field, c.value) })),
   }));
   // As the server takes "Looks right": a collection still to be chosen is not kept by saying so.
   const keep = can('edit') && settles(d) && d.fix !== 'collection';
-  const arrow = (by, name, glyph) => h('button', { type: 'button', class: 'icon-btn', 'aria-label': name, onclick: () => turn(by) }, icon(glyph));
   const save = (ask.filed ? Object.keys(ask.picks).length > 0 : !left) && !typed(ask);
   return h('div', { class: 'callout questions', 'data-key': 'callout', onmousedown: press }, h('div', { class: 'ask-in' },
     h('div', { class: 'ask-head' }, h('span', { class: 'dot warn' }),
       h('strong', { role: 'status' }, h('span', { class: 'vh' }, 'Needs a look. '), heading),
-      one && h('span', { class: 'ask-turn' }, arrow(-1, 'Previous question', 'chevron-left'), arrow(1, 'Next question', 'chevron-right'))),
+      one && turns()),
     doubts.map((q, i) => (!one || i === at) && question(q, i, of > 1 ? i + 1 : 0)),
     (save || ask.failed) && !st.confirming && h('div', { class: 'ask-unsaved', 'data-key': 'unsaved' }, ask.failed && h('p', { role: 'alert' }, `${ask.failed} Your answers are still here.`),
       save && h('button', { type: 'button', class: 'btn primary small', onclick: () => { if (whole()) after(() => send(st.ask)); } }, 'Save answers')),
@@ -558,6 +577,119 @@ function questions(d, marked) {
       ask.filed ? h('button', { type: 'button', class: 'btn ghost small', onclick: () => after(giveUp) }, 'Discard')
         : keep && h('button', { type: 'button', class: 'btn ghost small confirm', 'aria-disabled': st.confirming && 'true', onclick: (e) => { if (!early(e)) keepIt(); } }, 'Keep it as it is'),
       h('button', { type: 'button', class: 'btn ghost small', onclick: (e) => { if (!early(e)) openReview(st.ctx.navigate, st.doc.id); } }, 'Review'))));
+}
+
+// The piece of a page that a phone's sheet shows: enlarged, round the value the document has or else the first
+// answer with a place, at most as far as the answers around it go into it.
+const PIECE = { high: 140, middle: 63, scale: 1.9, edge: 0.085, ring: 8, badge: 14, sides: 40 };
+function pieceOf(q) {
+  const places = printed(q).filter((c) => c.box && c.page);
+  const now = current(st.ask.data.doc, q.field);
+  const first = places.find((c) => now != null && sameName(String(valueOf(c)), String(now))) ?? places[0];
+  if (!first) return null;
+  const leaf = st.root.querySelectorAll('.reader .leaf')[first.page - 1];
+  const paper = leaf?.offsetWidth || st.root.querySelector('.reader').clientWidth;
+  const ratio = leaf?.offsetWidth ? leaf.offsetHeight / leaf.offsetWidth : Math.SQRT2;
+  const room = document.documentElement.clientWidth - PIECE.sides;
+  // Where there are several questions a frame has its number at its left.
+  const before = PIECE.ring + (st.ask.data.doubts.length > 1 ? PIECE.badge : 0);
+  let width = paper * PIECE.scale;
+  let [left, right, top, foot] = [first.box.x, first.box.x + first.box.w, first.box.y, first.box.y + first.box.h];
+  const near = (c) => Math.abs(c.box.y - first.box.y);
+  for (const { box, page } of [...places].sort((a, b) => near(a) - near(b))) {
+    const [from, to] = [Math.min(top, box.y), Math.max(foot, box.y + box.h)];
+    if (page !== first.page || (to - from) * width * ratio > PIECE.high - 3 * PIECE.ring) continue;
+    [left, right, top, foot] = [Math.min(left, box.x), Math.max(right, box.x + box.w), from, to];
+  }
+  const space = room - before - PIECE.ring;
+  if ((right - left) * width > space) width = Math.max(paper, space / (right - left));
+  // The empty margin is cut off, unless a frame would run out at the other side.
+  let x = Math.min(-PIECE.edge * width, room - PIECE.ring - right * width);
+  x = Math.max(x, before - left * width);
+  const middle = (top + foot) / 2;
+  const down = (y) => PIECE.middle + (y - middle) * width * ratio;
+  const visible = (box) => down(box.y) >= 0 && down(box.y + box.h) <= PIECE.high;
+  return {
+    page: first.page, width, x: Math.min(0, Math.max(room - width, x)), middle, visible, first,
+    shows: (c) => c.page === first.page && !!c.box && visible(c.box),
+  };
+}
+
+function cutout(q, i) {
+  const piece = st.scroll && pieceOf(q);
+  if (!piece) return null;
+  const { page, width, x, middle, first } = piece;
+  const layer = h('div', { class: 'layer' });
+  framesOf(page, layer, piece.visible);
+  return h('div', { class: 'cutout', 'data-key': 'cutout' },
+    h('div', { class: 'cut-page', style: { width: `${width}px`, left: `${x}px`, top: `${PIECE.middle}px`, translate: `0 ${-middle * 100}%` } },
+      h('img', { src: pageSrc(st.doc.id, page, pageWidth(width)), alt: `The part of page ${page} the question is about` }), layer),
+    seeOnPage(first, `${i}-${printed(q).indexOf(first)}`, 'ask-see on-page'));
+}
+
+// What a phone's page asks, of what stands there: 'trash', 'questions', 'look', or null for a notice that asks nothing.
+export function kindOf(card) {
+  if (!card) return null;
+  if (st.doc.in_trash) return 'trash';
+  if (card.matches('.questions')) return 'questions';
+  return st.doc.status === 'needs' ? 'look' : null;
+}
+
+const noticeTitle = (card) => card.querySelector('strong').textContent.replace(/\.$/, '');
+
+// The line a phone has on its tabs for the card, and what a screen reader is told of it.
+export function askLine(card) {
+  const kind = kindOf(card);
+  if (!kind) return null;
+  const d = st.doc;
+  if (kind === 'trash') {
+    return [h('div', { class: 'ask-line', 'data-key': 'trash' }, icon('trash', 's'), h('span', { class: 't in-trash' }, 'In Trash'),
+      can('restore') && h('button', { type: 'button', class: 'btn primary small', 'aria-busy': st.restoring && 'true', 'aria-disabled': st.restoring && 'true', onclick: () => after(restore) },
+        st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore')),
+    h('span', { class: 'vh', role: 'status' }, 'This document is in the Trash.')];
+  }
+  let text;
+  let word = 'Answer';
+  let said = 'Needs a look.';
+  if (kind === 'questions') {
+    const { ask } = st;
+    const { doubts } = ask.data;
+    const heading = counted(ask);
+    text = askOf(doubts[Math.min(ask.at, doubts.length - 1)].field);
+    // While it is being saved the line says what it said before.
+    if (!st.confirming && (doubts.length > 1 || heading === 'Not saved yet')) text = heading;
+    said = `Needs a look. ${heading}`;
+  } else if (d.fix === 'date' && !d.date && can('edit')) {
+    text = 'What date should it be filed under?';
+  } else {
+    text = noticeTitle(card);
+    word = 'Open';
+  }
+  return [h('button', { type: 'button', class: 'ask-line', 'data-key': 'ask', 'aria-haspopup': 'dialog', onclick: () => openQuestion() },
+    h('span', { class: 'dot warn', 'aria-hidden': 'true' }), h('span', { class: 't' }, text), ' ', h('span', { class: 'go-ask' }, word)),
+  h('span', { class: 'vh', role: 'status' }, said)];
+}
+
+// What the sheet behind the line holds, or null where nothing is asked.
+export function askSheet(card) {
+  const kind = kindOf(card);
+  if (kind !== 'questions' && kind !== 'look') return null;
+  const close = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => st.asking.close() }, icon('close'));
+  if (kind === 'look') {
+    return h('div', { class: 'ask-sheet' }, h('div', { class: 'panel-head', 'data-key': 'head' }, h('h2', null, noticeTitle(card)), close), card);
+  }
+  const { ask } = st;
+  const { doubts } = ask.data;
+  const of = doubts.length;
+  const at = Math.min(ask.at, of - 1);
+  const q = doubts[at];
+  const title = h('h2', { 'data-key': 'title' }, of > 1 && h('span', { class: 'asked-n', 'aria-hidden': 'true' }, String(at + 1)), askOf(q.field));
+  const head = of > 1
+    ? [h('div', { class: 'panel-head ask-nav', 'data-key': 'nav' }, h('span', null, `Question ${at + 1} of ${of}`), turns(), close), title]
+    : h('div', { class: 'panel-head', 'data-key': 'head' }, title, close);
+  return h('div', { class: 'ask-sheet' }, head,
+    q.why && h('p', { class: 'ask-why', 'data-key': 'why' }, q.why.replace(/[.!?…]?$/, (end) => end || '.')),
+    cutout(q, at), card);
 }
 
 export function callout() {
@@ -597,7 +729,7 @@ function notice(marked) {
     const ask = can('edit') && asked(d);
     if (ask && ask.data === undefined) {
       // Until it is read, what stood there stands, and nothing comes to grow a moment later.
-      const was = st.root.querySelector('.callout:not(.neutral)');
+      const was = find('.callout:not(.neutral)');
       marked.keep = was?.matches('.questions');
       return was?.cloneNode(true) ?? null;
     }

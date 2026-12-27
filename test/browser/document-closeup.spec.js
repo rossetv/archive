@@ -369,8 +369,9 @@ test('the answers to open questions are framed close up, and a press on one goes
   await page.goto(`/#/doc/${samples.certificate}`);
   const box = view(page).locator('.asked-box').first();
   await expect(picture(page, 1, 2)).toBeVisible();
-  // The questions push the page down as they arrive, and a press aimed before that misses it.
-  await expect(page.locator('.callout .answers').first()).toBeVisible();
+  // The questions push the page down as they arrive, and a press aimed before that misses it. A phone's arrive as a
+  // line on its tabs.
+  await expect(page.locator(page.viewportSize().width < 700 ? '.nav button.ask-line' : '.callout .answers').first()).toBeVisible();
   await press(page, leaf(page, 1, 2), 0.5, 0.1);
   await expect(box).toBeAttached();
   const at = await box.getAttribute('data-at');
@@ -383,6 +384,8 @@ test('the answers to open questions are framed close up, and a press on one goes
 test('closed after the reader has gone on from what opened it, a narrow window stays where it was', async ({ page, samples }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/#/doc/${samples.certificate}`);
+  // A phone has the answers in the sheet its line opens.
+  await page.locator('.nav button.ask-line').click();
   const see = page.locator('.callout').getByRole('button', { name: 'Show it on page 2' }).first();
   // Past the moment in which a press on a question just shown is ignored.
   await expect(see).toBeVisible();

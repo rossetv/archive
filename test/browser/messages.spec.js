@@ -14,6 +14,8 @@ async function library(page) {
   await page.goto('/#/library');
   await expect(account(page)).toBeVisible();
 }
+// From here on time passes only as the test says, so that no message runs out under a slow check.
+const stopClock = async (page) => page.clock.pauseAt(await page.evaluate(() => Date.now()) + 60_000);
 // Upload at the top, or Add in the bar at the foot of a phone: whichever the page shows.
 const addButton = (page) => page.getByRole('button', { name: /^(Upload|Add)$/ }).first();
 const uploads = (page, handler) => page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? handler(route) : route.fallback()));
@@ -39,6 +41,7 @@ const clearOf = async (page, sheet) => {
 test('Undo survives other messages, and waits under the pointer and the focus', async ({ page }) => {
   await page.clock.install();
   await library(page);
+  await stopClock(page);
   await page.evaluate(async () => {
     const { toast } = await window.appModule('toast.js');
     toast('Moved', { undo: () => {} });
@@ -62,6 +65,7 @@ for (const [screen, size, together] of [['a tall', { width: 390, height: 844 }, 
     await page.setViewportSize(size);
     await page.clock.install();
     await library(page);
+    await stopClock(page);
     await page.evaluate(async () => {
       const { toast } = await window.appModule('toast.js');
       toast('Couldn’t copy', { kind: 'bad' });

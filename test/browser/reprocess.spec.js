@@ -614,3 +614,22 @@ test('an undo by somebody with limited sight says that more may be back than the
   await page.getByRole('dialog').getByRole('button', { name: 'Undo all' }).click();
   await expect(page.locator('.toasts .msg').filter({ hasText: 'Put back 46 documents, and any in collections you can’t see' })).toBeVisible();
 });
+
+test('a refusal to say how far a run is ends the asking', async ({ page, expectError }) => {
+  await page.clock.install();
+  await home(page);
+  let looks = 0;
+  await page.route('**/api/reprocess', (r) => {
+    looks += 1;
+    return looks === 1 ? r.fulfill({ json: { runs: [made({ state: 'running', can: ['stop'] })] } }) : r.fulfill({ status: 403, json: { error: 'forbidden' } });
+  });
+  expectError(403, '/api/reprocess');
+  await mount(page);
+  await expect(job(page, 'Filling in')).toBeVisible();
+  const refused = page.waitForResponse((r) => r.status() === 403);
+  await page.clock.fastForward('00:04');
+  await (await refused).finished();
+  // Long enough for several more looks, had one been set up.
+  for (let i = 0; i < 3; i += 1) await page.clock.fastForward('00:04');
+  expect(looks).toBe(2);
+});

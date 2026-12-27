@@ -552,7 +552,9 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
       draw();
       reveal();
       onChange?.(runs);
-    } catch {
+    } catch (e) {
+      // Whoever is refused now will be refused again.
+      if (e.status === 403) return;
       // What was read stays, and the next look tries again.
     }
     wait();

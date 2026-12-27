@@ -20,7 +20,8 @@ const ANSWER_LIMIT = 90_000;
 const KEPT = 'archive-ask';
 const WORKING = 'Working out what to add…';
 const ALL_FULL = 'You have all 40 instructions. Delete one to add this.';
-const STALE = 'Your instructions have changed since this page was opened, so nothing was added. Reload the page to see them.';
+const STALE = 'Your instructions have changed since this page was opened, so this press added nothing. Reload the page to see them.';
+const UNANSWERED = 'No answer came back, so it may or may not have been added. Reload the page and look at the list before you try again.';
 const ORIGIN = 'Digital-born when the file was made on a computer, Scanned when its pages are pictures of paper. Archive sees this in the file itself. A scanner’s PDF that carries its own text counts as Digital-born.';
 const VERB = { add: 'Add', turn_on: 'Turn on', put_back: 'Put back', change: 'Change' };
 const providers = () => h('a', { href: '#/settings/ai' }, 'Settings, AI providers');
@@ -94,7 +95,8 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     onkeydown: (e) => {
       if (e.isComposing || e.key !== 'Enter') return;
       e.preventDefault();
-      if (!field.value.trim()) return;
+      // A suggestion on the screen may have been edited, which asking again would replace.
+      if (!field.value.trim() || state === 'card') return;
       if (noAI) asWritten(); else request();
     },
   }, kept());
@@ -138,26 +140,41 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
         !noAI && !state && h('button', { type: 'button', class: 'btn primary small', onclick: () => request() }, 'Suggest')));
   }
 
+  // Nothing here can be pressed or typed while what was pressed is stored. Returns what lifts that again.
+  function hold() {
+    const section = el.firstElementChild;
+    const at = document.activeElement;
+    section.inert = true;
+    return () => {
+      section.inert = false;
+      if (at?.isConnected && !el.contains(document.activeElement)) at.focus({ preventScroll: true });
+    };
+  }
+
   // Adds the typed words as an instruction, and offers the filed documents as a save does.
   async function asWritten() {
     const text = oneLine(field.value);
     if (!text || writing) { field.focus(); return; }
     if (instructions().texts.length >= MOST_INSTRUCTIONS) { refused(ALL_FULL); return; }
     writing = true;
+    const release = hold();
     try {
       added(await api.post('/api/rules/add', { text, version: instructions().version }));
     } catch (e) {
+      release();
       refused(wording(e));
       return;
     } finally {
       writing = false;
     }
+    release();
     clear();
     field.focus({ preventScroll: true });
     offer(ctx, { subject: { rules: [text] }, text: 'Added for new documents' });
   }
 
   const wording = (e) => {
+    if (e.unanswered) return UNANSWERED;
     if (e.stale) return STALE;
     return e.message.toLowerCase() === 'full' ? ALL_FULL : e.message;
   };
@@ -446,6 +463,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       note.hidden = true;
       clearTimeout(timer);
       card.querySelectorAll('input, textarea, select').forEach((x) => { x.disabled = true; });
+      const release = hold();
       try {
         await store(made);
       } catch (e) {
@@ -454,8 +472,15 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
         choice.refresh(subjects());
         relabel();
         await problem(e, made);
+        release();
+        // The attribute is stored, and a next press would add the instruction only: its filling is offered.
+        if (filed && made.attribute) {
+          const a = made.attribute;
+          offer(ctx, { subject: { key: a.key, way: made.way }, text: `${a.name.trim()} is added, but nothing was started on the filed documents`, name: a.name.trim() });
+        }
         return;
       }
+      release();
       clear();
       field.focus({ preventScroll: true });
       const a = made.attribute;

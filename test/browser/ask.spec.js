@@ -275,3 +275,81 @@ test('with no known price the cost is said to be unknown and the button carries 
   await expect(card(page).getByText('Cost not known:')).toBeVisible();
   await expect(main(page)).toHaveText('Add and start');
 });
+
+// Holds every answer of a path until the returned function is called.
+async function hold(page, path) {
+  let free;
+  const held = new Promise((resolve) => { free = resolve; });
+  await page.route(path, async (route) => { await held; await route.fallback(); });
+  return free;
+}
+const clickAt = async (page, locator) => {
+  const at = await locator.boundingBox();
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+};
+
+test('nothing in the box can be pressed or typed while an add is being stored', async ({ page }) => {
+  await home(page);
+  const starts = sent(page, '/api/reprocess');
+  await request(page, COUNTRY);
+  await filed(page).check();
+  await expect(main(page)).toHaveText(/and start/);
+  const free = await hold(page, '**/api/attributes');
+  await main(page).click();
+  await clickAt(page, card(page).getByRole('button', { name: 'Not now' }));
+  await clickAt(page, box(page));
+  await page.keyboard.type(' and more');
+  await expect(card(page)).toBeVisible();
+  await expect(box(page)).toHaveValue(COUNTRY);
+  free();
+  await expect.poll(() => starts.length).toBe(1);
+  await expect(box(page)).toHaveValue('');
+});
+
+test('words added as written cannot be typed over while they are stored', async ({ page }) => {
+  await home(page);
+  await box(page).fill('Keep titles short');
+  const free = await hold(page, '**/api/rules/add');
+  await press(page, 'Add as written');
+  await clickAt(page, box(page));
+  await page.keyboard.type(' and more');
+  await expect(box(page)).toHaveValue('Keep titles short');
+  free();
+  await expect(toast(page, 'Added for new documents')).toBeVisible();
+  expect((await rules(page))[0]).toBe('Keep titles short');
+});
+
+test('where the instruction of two parts is not stored, the filling of the attribute is still offered', async ({ page, expectError }) => {
+  await home(page);
+  const starts = sent(page, '/api/reprocess');
+  await request(page, 'sort out the car stuff');
+  await press(page, 'Say which car each one is about');
+  await filed(page).check();
+  await expect(main(page)).toHaveText(/and start/);
+  await page.route('**/api/rules/add', (r) => r.fulfill({ status: 500, json: { error: 'no room left' } }));
+  expectError(500, '/api/rules/add');
+  await main(page).click();
+  await expect(card(page).getByRole('alert')).toContainText('Car is added, but the instruction isn’t.');
+  await expect(toast(page, 'Car is added, but nothing was started on the filed documents').getByRole('button', { name: /filed ones? too$/ })).toBeVisible();
+  expect(starts).toEqual([]);
+});
+
+test('an add whose answer is lost does not claim that nothing was added', async ({ page, expectError }) => {
+  await home(page);
+  await page.route('**/api/rules/add', (r) => r.abort('connectionreset'));
+  expectError(0, '/api/rules/add');
+  await box(page).fill('Keep titles short');
+  await press(page, 'Add as written');
+  await expect(page.getByRole('alert').filter({ hasText: 'it may or may not have been added' })).toBeVisible();
+});
+
+test('Enter in the box leaves a suggestion and what was edited in it', async ({ page }) => {
+  await home(page);
+  const requests = sent(page, '/api/rule-request');
+  await request(page, BRITISH);
+  await card(page).getByLabel('Instruction').fill('Words edited in the card.');
+  await box(page).press('Enter');
+  // A key handled: nothing is on its way.
+  await expect(card(page).getByLabel('Instruction')).toHaveValue('Words edited in the card.');
+  expect(requests).toHaveLength(1);
+});

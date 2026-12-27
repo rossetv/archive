@@ -15,7 +15,7 @@ const NAMED = /^([^.!?:\n]{1,40}):\s+/;
 const EVENT = 'archive:reprocess';
 const CLOSED = 'archive-reprocess-closed';
 const POLL = 3000;
-// Every estimate waits for the one before it, so none may wait for long.
+// An estimate waits for the one of its kind before it, so none may wait for long.
 const ESTIMATE_LIMIT = 60_000;
 // An instruction's estimate asks the AI a paid question, which the server allows 5 minutes: given up
 // sooner, asking again pays again.
@@ -71,11 +71,14 @@ function costWords(est) {
 // On a button, only where a price is known.
 const figure = (est) => (est && est.rate !== 'free' && est.known && est.cost ? ` · ${amount(est.cost)}` : '');
 
-let line = Promise.resolve();
-// One request at a time. One that current() says has been overtaken is not sent, and answers null.
+// One line for the estimates that ask the AI, which may take minutes, and one for the rest.
+const lines = { asking: Promise.resolve(), counting: Promise.resolve() };
+// One request at a time in a line. One that current() says has been overtaken is not sent, and answers null.
 export function estimate(subjects, current = () => true) {
-  const mine = line.then(() => (current() ? api.post('/api/reprocess/estimate', { subjects }, { timeout: byInstruction(subjects) ? ASKING_LIMIT : ESTIMATE_LIMIT }) : null));
-  line = mine.catch(() => {});
+  const asks = byInstruction(subjects);
+  const line = asks ? 'asking' : 'counting';
+  const mine = lines[line].then(() => (current() ? api.post('/api/reprocess/estimate', { subjects }, { timeout: asks ? ASKING_LIMIT : ESTIMATE_LIMIT }) : null));
+  lines[line] = mine.catch(() => {});
   return mine;
 }
 

@@ -640,3 +640,25 @@ test('the end of a redo does not say that a value set by hand followed the instr
   await mount(page);
   await expect(job(page, '14 of 98 changed')).toContainText('The other 84 stayed as they were.');
 });
+
+test('an attribute’s estimate does not wait for an instruction’s, which is asked one at a time', async ({ page }) => {
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route('**/api/reprocess/estimate', async (r) => {
+    if (r.request().postDataJSON().subjects[0].rules) await held;
+    await r.fulfill({ json: { documents: 5 } });
+  });
+  const asked = estimates(page);
+  await home(page);
+  await mount(page, { parts: 'none' });
+  await page.evaluate((text) => {
+    const { m } = window.rp;
+    window.instructions = Promise.all([m.estimate([{ rules: [text] }]), m.estimate([{ rules: [text] }])]);
+  }, BRITISH);
+  const got = await page.evaluate(async () => (await window.rp.m.estimate([{ key: 'amount', way: 'fill' }])).documents);
+  expect(got).toBe(5);
+  expect(asked.filter((a) => a.subjects[0].rules)).toHaveLength(1);
+  answer();
+  await page.evaluate(() => window.instructions);
+  expect(asked).toHaveLength(3);
+});

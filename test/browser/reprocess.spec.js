@@ -473,6 +473,7 @@ test('a run with nothing seen or nothing unanswered in sight still says what is 
   await expect(job(page, 'Filling in Run 7')).toContainText('0 of the 98 documents you can see, and any in collections you can’t see · about $0.10 so far.');
   await expect(job(page, 'Filling in Run 8')).toContainText('Any in collections you can’t see · about $0.10 so far.');
   await expect(job(page, 'Filling in Run 8')).not.toContainText('0 of the 0');
+  await expect(job(page, 'Filling in Run 8')).toContainText('This can take up to two days');
   await expect(job(page, 'Team:')).toContainText('Some in collections you can’t see got no answer.');
   await noSidewaysScroll(page);
 });

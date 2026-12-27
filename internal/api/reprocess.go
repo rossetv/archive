@@ -67,7 +67,7 @@ type RunsResponse struct {
 
 // Run is one reprocessing. Way is "fill", "redo" or "origin" and State
 // "running", "stopped" or "ended", with Why it is not running. Resting is what it
-// waits for: "key", "billing" or "down". Documents, Done, Changed, Empty (gone
+// waits for: "key", "billing", "down" or "other". Documents, Done, Changed, Empty (gone
 // through with no value, in a fill) and Unanswered count those the caller sees,
 // and Unseen says there may be more. Cost is the whole cost so far, and Rest
 // about what carrying on or trying again would cost, or where no price is known

@@ -457,7 +457,7 @@ func costWords(e api.Estimate, all bool) string {
 	slow := ""
 	switch e.Within {
 	case "day":
-		slow = "up to a day"
+		slow = "up to two days"
 	case "usually_day":
 		slow = "usually within a day"
 	}

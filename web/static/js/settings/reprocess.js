@@ -50,7 +50,7 @@ function tokens(n) {
   return count(Math.ceil(n / step) * step);
 }
 
-const DAY = { day: 'can take up to a day', usually_day: 'is usually done within a day' };
+const DAY = { day: 'can take up to two days', usually_day: 'is usually done within a day' };
 
 // What an estimate says of the money, in words: never a figure that is not known.
 function costWords(est) {
@@ -345,7 +345,7 @@ function words(run, extra) {
     const so = cost ? ` · ${amount(run.cost)} so far` : '';
     const sofar = !unseen ? through : run.documents ? `${through}, and ${UNSEEN}` : capital(UNSEEN);
     const time = !paid ? 'This takes a few minutes, and you can leave this page.'
-      : run.within === 'day' ? 'This can take up to a day, and you can leave this page.'
+      : run.within === 'day' ? 'This can take up to two days, and you can leave this page.'
         : run.within === 'usually_day' ? 'This is usually done within a day, and you can leave this page.' : 'You can leave this page.';
     const resting = {
       key: ['Waiting: the AI key doesn’t work. ', providers(), '.'],

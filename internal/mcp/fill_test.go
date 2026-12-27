@@ -88,7 +88,7 @@ func TestOlderDocumentsAreFilledInOnlyOnAYesToTheCost(t *testing.T) {
 	if text, isErr := call(t, cs, "fill_attribute", args); !isErr || f.queued(t) != 0 {
 		t.Fatalf("after a no: %s", text)
 	}
-	cost := regexp.MustCompile(`About \$\d+\.\d\d on your own AI key\. This is an estimate, at the provider’s half price, which can take up to a day\.`)
+	cost := regexp.MustCompile(`About \$\d+\.\d\d on your own AI key\. This is an estimate, at the provider’s half price, which can take up to two days\.`)
 	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "‘Flat’") || !strings.Contains(who.asked[0], "the 2 documents without it") || !cost.MatchString(who.asked[0]) {
 		t.Fatalf("asked %q", who.asked)
 	}
@@ -113,7 +113,7 @@ func TestAYesIsAskedForAnUnknownCostAndForNoCost(t *testing.T) {
 	who := &person{action: "decline"}
 	cs := dial(t, f.serve(t), "alex-token", who.options())
 	call(t, cs, "fill_attribute", m{"attribute": "Flat"})
-	want := "Cost not known: Archive has no price for the model you use. It would send about 200,000 tokens on your own AI key, and can take up to a day."
+	want := "Cost not known: Archive has no price for the model you use. It would send about 200,000 tokens on your own AI key, and can take up to two days."
 	if len(who.asked) != 1 || !strings.Contains(who.asked[0], want) || strings.Contains(who.asked[0], "$") {
 		t.Errorf("unknown: %q", who.asked)
 	}
@@ -184,7 +184,7 @@ func TestAFillTellsNothingOfDocumentsThePersonCannotSee(t *testing.T) {
 	out := ok[filledOut](t, cs, "fill_attribute", m{"attribute": "Flat"})
 	want := regexp.MustCompile(`^Archive: Claude wants to fill in the attribute ‘Flat’ on older documents\. You can see no document without it\. ` +
 		`The AI goes through any in collections you can’t see, in the background\. (About \$\d+\.\d\d|Less than \$0\.01) in all, including any in collections you can’t see, ` +
-		`on your own AI key\. This is an estimate, at the provider’s half price, which can take up to a day\. Nothing else on them changes\.$`)
+		`on your own AI key\. This is an estimate, at the provider’s half price, which can take up to two days\. Nothing else on them changes\.$`)
 	if len(who.asked) != 1 || !want.MatchString(who.asked[0]) {
 		t.Errorf("asked %q", who.asked)
 	}

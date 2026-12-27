@@ -23,6 +23,8 @@ func TestMailFromANameAndAddressSaysTheAddressDomain(t *testing.T) {
 func TestAnOfferChosenForTheFakeAIStaysWhenTheModeChanges(t *testing.T) {
 	t.Cleanup(func() { fake.set("ok", 0); fake.setOffer(ruleai.Change) })
 	url := (&control{}).serve(0) + "/ai"
+	client := &http.Client{Transport: &http.Transport{}}
+	t.Cleanup(client.CloseIdleConnections)
 	for _, c := range []struct {
 		body   string
 		status int
@@ -33,7 +35,9 @@ func TestAnOfferChosenForTheFakeAIStaysWhenTheModeChanges(t *testing.T) {
 		{`{"mode":"nonsense","offer":"merge"}`, 400, ruleai.Ask},
 		{`{"offer":"nonsense"}`, 400, ruleai.Ask},
 	} {
-		res, err := http.Post(url, "application/json", strings.NewReader(c.body))
+		// A transport of its own: the default one reads the proxy variables
+		// once, before a later test has set them.
+		res, err := client.Post(url, "application/json", strings.NewReader(c.body))
 		if err != nil {
 			t.Fatal(err)
 		}

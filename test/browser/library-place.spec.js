@@ -183,6 +183,24 @@ test('coming back finds the pages loaded and the place in them, also after a rel
   await stillThere();
 });
 
+test('a reload before the list come back to has been checked keeps its pages', async ({ page }) => {
+  await longList(page);
+  await page.goto('/#/library');
+  await showAll(page);
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await expect(rows(page)).toHaveCount(0);
+  // The check is still waiting for its answer as the page goes.
+  let hold = true;
+  await page.route(/\/api\/documents\?/, (route) => (hold ? undefined : route.fallback()));
+  const asked = page.waitForRequest(/\/api\/documents\?/);
+  await page.goBack();
+  await expect(rows(page)).toHaveCount(130);
+  await asked;
+  hold = false;
+  await page.reload();
+  await expect(rows(page)).toHaveCount(130);
+});
+
 test('the refresh keeps pages, focus and scroll, and stops while the tab is hidden', async ({ page }) => {
   const all = await longList(page);
   const arriving = { ...all[0], id: 5000, title: 'On its way', status: 'processing', step: 1 };

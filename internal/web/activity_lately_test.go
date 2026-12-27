@@ -48,9 +48,11 @@ func TestLatelyMergesDocumentsAndChangesNewestFirstHoweverManyAreAsked(t *testin
 	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC).Unix()
 	e.exec(t, `UPDATE documents SET created_at = 1`)
 	// Changes and documents take turns, a month and more back, two of them in the same second.
+	// The last is another person's, so that no two of them make a group.
 	for i, age := range []int64{0, 2, 40, 40} {
+		user := []int64{e.Alex, e.Alex, e.Alex, e.Robin}[i]
 		e.exec(t, fmt.Sprintf(`INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch)
-			VALUES (%d, %d, %d, 1, 'note', '""', '"n%d"', 'b%d')`, e.AlexDoc, now-age*86400, e.Alex, i, i))
+			VALUES (%d, %d, %d, 1, 'note', '""', '"n%d"', 'b%d')`, e.AlexDoc, now-age*86400, user, i, i))
 		doc := e.addDoc(t, e.Alex, e.AlexCol, fmt.Sprint("Bill ", i), "application/pdf", fmt.Sprintf("%064d", i+1))
 		e.exec(t, fmt.Sprintf(`UPDATE documents SET created_at = %d WHERE id = %d`, now-(age+1)*86400, doc))
 	}
@@ -227,7 +229,7 @@ func TestLatelyNamesTheSameRowsHoweverManyAreAsked(t *testing.T) {
 	// Two people use Claude, and the second only long ago.
 	for i, user := range []int64{e.Alex, e.Alex, e.Robin} {
 		e.exec(t, fmt.Sprintf(`INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch)
-			VALUES (%d, %d, %d, 1, 'note', '""', '"n%d"', 'b%d')`, e.AlexDoc, now-int64(i), user, i, i))
+			VALUES (%d, %d, %d, 1, 'note', '""', '"n%d"', 'b%d')`, e.AlexDoc, now-int64(i)*3600, user, i, i))
 	}
 	who := func(query string) (out []string) {
 		for _, x := range e.latelyAnswer(t, e.Alex, "?show=changes"+query).Entries {
@@ -238,5 +240,73 @@ func TestLatelyNamesTheSameRowsHoweverManyAreAsked(t *testing.T) {
 	few, all := who("&count=1"), who("&count=30")
 	if !slices.Equal(all, []string{"Alex", "Alex", "Robin"}) || !slices.Equal(few, all[:1]) {
 		t.Errorf("one asked: %q, thirty asked: %q", few, all)
+	}
+}
+
+// claudeEdit records a change of Claude's to doc, made for user at that second, that what names.
+func (e *docsEnv) claudeEdit(t *testing.T, doc, user, at int64, what string) {
+	t.Helper()
+	e.exec(t, fmt.Sprintf(`INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch)
+		VALUES (%d, %d, %d, 1, 'note', '""', '"%s"', '%s')`, doc, at, user, what, what))
+}
+
+// notes names each entry as entryNames does, a change to a note by the note alone.
+func notes(l api.Lately) []string {
+	out := entryNames(l)
+	for i, name := range out {
+		if _, after, ok := strings.Cut(name, "‘"); ok {
+			out[i], _, _ = strings.Cut(after, "’")
+		}
+	}
+	return out
+}
+
+func TestLatelyGivesAGroupItHasBegunWhole(t *testing.T) {
+	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC).Unix()
+	for _, end := range []string{"another person's change", "more than ten minutes"} {
+		e := newDocsEnv(t)
+		e.exec(t, fmt.Sprintf(`UPDATE documents SET created_at = %d, title = 'Bill' WHERE id = %d`, now-90, e.AlexDoc))
+		e.exec(t, `UPDATE documents SET created_at = 1, title = 'Old' WHERE id <> `+fmt.Sprint(e.AlexDoc))
+		var run []string
+		for i := range int64(8) {
+			run = append(run, fmt.Sprint("n", i))
+			e.claudeEdit(t, e.AlexDoc, e.Alex, now-i*500, run[i])
+		}
+		if end == "more than ten minutes" {
+			e.claudeEdit(t, e.AlexDoc, e.Alex, now-3500-601, "before")
+		} else {
+			e.claudeEdit(t, e.AlexDoc, e.Robin, now-3600, "other")
+			e.claudeEdit(t, e.AlexDoc, e.Alex, now-3660, "before")
+		}
+
+		// The group is whole, past the document and however few were asked for.
+		for _, count := range []int{1, 3} {
+			got := e.latelyAnswer(t, e.Alex, fmt.Sprint("?show=changes&count=", count))
+			if !slices.Equal(notes(got), run) || !got.More {
+				t.Errorf("%s, count %d: %q more=%t", end, count, notes(got), got.More)
+			}
+		}
+		got := e.latelyAnswer(t, e.Alex, "?count=1")
+		if !slices.Equal(notes(got), run) || !got.More {
+			t.Errorf("%s, of both kinds: %q more=%t", end, notes(got), got.More)
+		}
+		// What Show older asks for next has it all, once.
+		all := notes(e.latelyAnswer(t, e.Alex, "?count=100"))
+		if older := notes(e.latelyAnswer(t, e.Alex, fmt.Sprint("?count=", len(got.Entries)+30))); !slices.Equal(older, all) || !slices.Contains(all, "Bill") {
+			t.Errorf("%s, older: %q, want %q", end, older, all)
+		}
+	}
+}
+
+func TestLatelyAddsNothingToAGroupThatTheReaderMayNotHearOf(t *testing.T) {
+	e := newDocsEnv(t)
+	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC).Unix()
+	e.claudeEdit(t, e.AlexDoc, e.Alex, now, "seen")
+	e.claudeEdit(t, e.SamDoc, e.Alex, now-60, "hidden")
+	e.claudeEdit(t, e.AlexDoc, e.Alex, now-120, "seen too")
+	reader := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.AlexCol}}
+	got, err := e.D.lately(context.Background(), reader, "changes", 1)
+	if err != nil || !slices.Equal(notes(got), []string{"seen", "seen too"}) || got.More {
+		t.Errorf("%q more=%t %v", notes(got), got.More, err)
 	}
 }

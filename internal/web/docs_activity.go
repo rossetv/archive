@@ -23,6 +23,9 @@ const (
 	latelyMost  = 1000
 )
 
+// Changes one maker made this close together are one line of the page.
+const latelyTogether = 10 * 60
+
 func (d *Docs) activity(r *Registry) {
 	r.Handle("GET", "/api/activity", authz.View, d.activityGet)
 	r.Handle("POST", "/api/changes/{batch}/undo", authz.ManageSettings, d.changeUndo)
@@ -82,7 +85,8 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 }
 
 // lately merges the newest documents and the newest changes p may see, count
-// of them. show keeps one kind where it is "documents" or "changes".
+// of them, and then whatever older changes belong to the last group of changes
+// among those. show keeps one kind where it is "documents" or "changes".
 func (d *Docs) lately(ctx context.Context, p authz.Principal, show string, count int) (api.Lately, error) {
 	if count <= 0 {
 		count = latelyCount
@@ -102,32 +106,25 @@ func (d *Docs) lately(ctx context.Context, p authz.Principal, show string, count
 			return out, err
 		}
 	}
-	var changes []claudeEntry
-	if show != "documents" {
-		if changes, err = d.newestChanges(ctx, p, where, args, count+1); err != nil {
-			return out, err
-		}
-	}
-	out.More = len(documents)+len(changes) > count
-
-	// A change holds its place empty until the words for it are read.
-	var shown []claudeEntry
-	var at []int64
-	for len(out.Entries) < count && len(documents)+len(changes) > 0 {
-		var added time.Time
-		if len(documents) > 0 {
-			if added, err = time.Parse(time.RFC3339, documents[0].AddedAt); err != nil {
+	var merged latelyMerged
+	// A group may reach past the changes read: more are read until it ends
+	// among them.
+	for limit := count + 1; ; limit *= 2 {
+		var changes []claudeEntry
+		if show != "documents" {
+			if changes, err = d.newestChanges(ctx, p, where, args, limit); err != nil {
 				return out, err
 			}
 		}
-		if len(changes) > 0 && (len(documents) == 0 || changes[0].at >= added.Unix()) {
-			shown, at, changes = append(shown, changes[0]), append(at, int64(len(out.Entries))), changes[1:]
-			out.Entries = append(out.Entries, api.LatelyEntry{})
-			continue
+		if merged, err = mergeLately(documents, changes, count); err != nil {
+			return out, err
 		}
-		out.Entries = append(out.Entries, api.LatelyEntry{At: documents[0].AddedAt, Document: &documents[0]})
-		documents = documents[1:]
+		if len(changes) < limit || len(merged.shown) < limit {
+			break
+		}
 	}
+	out.Entries, out.More = merged.entries, merged.more
+	shown, at := merged.shown, merged.at
 	rows, err := d.claudeRows(ctx, p, set, where, args, shown)
 	if err != nil {
 		return out, err
@@ -153,6 +150,53 @@ func (d *Docs) lately(ctx context.Context, p authz.Principal, show string, count
 	// A change that went while it was being read leaves no gap.
 	out.Entries = slices.DeleteFunc(out.Entries, func(e api.LatelyEntry) bool { return e.Document == nil && e.Change == nil })
 	return out, nil
+}
+
+// latelyMerged is documents and changes as one list, newest first. A change's
+// entry is empty: shown holds the changes and at where each stands.
+type latelyMerged struct {
+	entries []api.LatelyEntry
+	shown   []claudeEntry
+	at      []int
+	more    bool
+}
+
+// mergeLately takes the count newest, and then the changes that still belong to
+// the last group of changes among them.
+func mergeLately(documents []api.DocumentRow, changes []claudeEntry, count int) (latelyMerged, error) {
+	out := latelyMerged{entries: []api.LatelyEntry{}}
+	take := func() {
+		out.shown, out.at = append(out.shown, changes[0]), append(out.at, len(out.entries))
+		out.entries, changes = append(out.entries, api.LatelyEntry{}), changes[1:]
+	}
+	for len(out.entries) < count && len(documents)+len(changes) > 0 {
+		var added time.Time
+		if len(documents) > 0 {
+			var err error
+			if added, err = time.Parse(time.RFC3339, documents[0].AddedAt); err != nil {
+				return out, err
+			}
+		}
+		if len(changes) > 0 && (len(documents) == 0 || changes[0].at >= added.Unix()) {
+			take()
+			continue
+		}
+		out.entries = append(out.entries, api.LatelyEntry{At: documents[0].AddedAt, Document: &documents[0]})
+		documents = documents[1:]
+	}
+	for len(changes) > 0 && len(out.shown) > 0 && together(out.shown[len(out.shown)-1], changes[0]) {
+		take()
+	}
+	out.more = len(documents)+len(changes) > 0
+	return out, nil
+}
+
+// together reports whether the page shows older on one line with newer, the
+// change above it: by one maker, and close in time.
+func together(newer, older claudeEntry) bool {
+	// Where names are left out, one person alone uses Claude.
+	sameUser := newer.nameless || newer.user == older.user && (newer.claude || newer.user != 0)
+	return sameUser && newer.claude == older.claude && newer.at-older.at <= latelyTogether
 }
 
 // newestDocuments are the last limit documents added that are ready to read.

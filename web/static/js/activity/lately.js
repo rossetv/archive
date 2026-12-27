@@ -175,7 +175,8 @@ async function older(button) {
   const had = new Set([...list.children].map((el) => el.dataset.key));
   const pressed = document.activeElement === button;
   await busy(button, () => {
-    mine.count = mine.shown.count + PAGE;
+    // A group is given whole, so there can be more in the list than was asked for.
+    mine.count = Math.max(mine.shown.count, mine.data.lately.entries.length) + PAGE;
     return load();
   });
   // The button has gone with the last of them: the keyboard moves on to what it brought.

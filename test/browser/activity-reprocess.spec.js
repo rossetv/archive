@@ -207,7 +207,7 @@ for (const [what, answer] of [['takes the press', null], ['refuses it', { status
       await page.goto('/#/activity');
       await openGroups(page);
       // The change next to the run’s, whose Undo would delete the attribute.
-      await expect(change(page, 'Added the attribute').getByRole('button', { name: 'Undo' })).toBeVisible();
+      await expect(change(page, `Added the attribute ‘${NAMES[0]}’`).getByRole('button', { name: 'Undo' })).toBeVisible();
       const again = page.getByRole('button', { name: /^Try those again/ });
       // A refused press leaves the row and its button, or finds them gone.
       if (answer) expectError(409, `/api/reprocess/${run.id}/retry`);

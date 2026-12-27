@@ -75,7 +75,7 @@ button.chg-line { border-radius: var(--radius-row); }
 .chg-line.stack .grow { flex-basis: calc(100% - var(--size-thumb) - var(--space-16)); }
 .chg-line.stack .chg-end { flex: 1 0 100%; flex-wrap: wrap; padding-left: calc(var(--size-thumb) + var(--space-16)); }
 .chg-row.stack .grow { flex-basis: 100%; }
-.chg-row.stack .chg-end { flex-wrap: wrap; }
+.chg-row.stack .chg-end { flex: 1 1 100%; flex-wrap: wrap; min-width: 0; }
 @media (width < 700px) {
   .entry.coming { flex-wrap: wrap; }
   .entry.coming .arriving-state { flex-basis: 100%; }
@@ -83,7 +83,7 @@ button.chg-line { border-radius: var(--radius-row); }
   .chg-line.many .grow { flex-basis: calc(100% - var(--size-thumb) - var(--space-16)); }
   .chg-line.many .chg-end { flex: 1 0 100%; flex-wrap: wrap; padding-left: calc(var(--size-thumb) + var(--space-16)); }
   .chg-row.many .grow { flex-basis: 100%; }
-  .chg-row.many .chg-end { flex-wrap: wrap; }
+  .chg-row.many .chg-end { flex: 1 1 100%; flex-wrap: wrap; min-width: 0; }
 }
 /* A run is named on its button, so a long name wraps there rather than widen the page. */
 .chg-end .btn { min-width: 0; max-width: 100%; height: auto; min-height: var(--size-control-small); padding-block: var(--space-4); white-space: normal; }

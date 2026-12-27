@@ -255,3 +255,23 @@ test('a group closed by hand says that a run in it is stopped, or got no answer'
   await expect(line).toHaveAttribute('aria-expanded', 'false');
   await expect(line.locator('span.s')).toContainText('· Stopped · Some got no answer');
 });
+
+const answer = (entries, more = false) => ({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [], processing_total: 0, needs_look_total: 0,
+  lately: { entries, more, changes: true } } });
+
+test('every button of a run in an opened group is within its row, and can be pressed', async ({ page }) => {
+  const at = '2026-01-05T12:00:00Z';
+  const run = (id, what, again) => ({ at, change: { id, at, what, documents: 46, who: 'Sam', run: 1, undo: `/api/reprocess/1/undo`,
+    again: again.map(([n, how, name]) => ({ run: n, id: n, do: how, name, rest: '$0.02', known: true })) } });
+  const entries = [run('r1', 'Filled in Meter number', [[1, 'carry_on', 'Meter number']]),
+    run('r2', 'Filled in Invoice number and Account number', [[2, 'retry', NAMES[0]], [3, 'retry', NAMES[1]]])];
+  await page.route('**/api/activity', (route) => route.fulfill(answer(entries)));
+  await page.goto('/#/activity');
+  const rows = page.locator('.chg-row');
+  await expect(rows).toHaveCount(2);
+  await noSidewaysScroll(page);
+  const outside = await rows.evaluateAll((all) => all.flatMap((row) => [...row.querySelectorAll('button')]
+    .filter((b) => b.getBoundingClientRect().right > row.getBoundingClientRect().right + 1).map((b) => b.textContent)));
+  expect(outside).toEqual([]);
+  for (const row of await rows.all()) await row.getByRole('button', { name: 'Undo' }).click({ trial: true });
+});

@@ -2,11 +2,13 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { uploadFiles } from '../shell.js';
-import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, dropSearch, selectionOn, attr, lower, plural } from './state.js';
+import { PAGE, SORTS, SORT_LABEL, fmtN, put, S, T, M, filterCount, foundNothing, plain, effectiveSort, selectionOn, attr, lower, plural } from './state.js';
 import { load, writeAddress } from './data.js';
 import { setSort, getSort } from './context.js';
 import { clearFacet, clearAll, changed } from './filters.js';
-import { groups, tilePictures, markStuck } from './list.js';
+import { groups, closeGroup, waitingGroup, tilePictures, markStuck } from './list.js';
+import { sync, alone, closeDocs } from './meaning.js';
+import { end, shut } from './panel.js';
 import { markShown } from './preview.js';
 import { list, chipFor, activeChips, openFilters } from './rail.js';
 import { startSelecting } from './select.js';
@@ -48,22 +50,28 @@ function noAccess() {
 
 // Turns one type on, over the whole library.
 function startFrom(value) {
-  dropSearch();
+  // Ends what is still on its way too: the words being read, and what they were asked by meaning.
+  end();
   if (T.input) T.input.value = '';
   S.f.type.add(value);
   changed();
 }
 
+// What is said where no page has it: what became of asking by meaning, or without that, what to try.
+function noneSaid(types) {
+  if (S.q && T.close?.state === 'silent') return 'No page says it, and search by meaning isn’t answering just now.';
+  if (S.q && T.close?.state === 'ok') return `No page says it, and none comes close in meaning. Try saying it another way${types ? ', or start from a type:' : '.'}`;
+  // Nothing is said of a sender or a type where that attribute is off.
+  const tries = [attr('sender') && 'try who sent it', types && 'start from a type'].filter(Boolean).join(', or ');
+  return `No page says it.${tries && ` ${tries[0].toUpperCase()}${tries.slice(1)}${types ? ':' : '.'}`}`;
+}
+
 function noMatch() {
   const filtered = filterCount() > 0;
   const types = filtered || !attr('type') ? [] : (T.all?.type || []).filter((v) => v.count);
-  // Nothing is said of a sender or a type where that attribute is off.
-  const tries = [attr('sender') && 'try who sent it', types.length > 0 && 'start from a type'].filter(Boolean).join(', or ');
-  const words = filtered ? 'Some filters are on. Take one off, or clear them all.'
-    : `No page says it.${tries && ` ${tries[0].toUpperCase()}${tries.slice(1)}${types.length ? ':' : '.'}`}`;
   return h('div', { class: 'empty' }, icon('search', 'xl'),
     h('h2', null, S.q ? `Nothing matches “${S.q}”` : 'No documents match'),
-    h('p', null, words),
+    h('p', null, filtered ? 'Some filters are on. Take one off, or clear them all.' : noneSaid(types.length > 0)),
     types.length > 0 && h('div', { class: 'types', role: 'group', 'aria-label': 'Types' },
       types.map((v) => h('button', { type: 'button', class: 'chip', onclick: () => startFrom(v.value) }, v.name))),
     h('div', { class: 'actions' },
@@ -77,6 +85,7 @@ export function drawMain() {
   if (!main || !T.loaded || !M.ctx.me()) return;
   // With no document to see there is nothing to search or filter.
   T.searchEl.hidden = !!T.noAccess;
+  sync();
   const refocus = holdFocus(main);
   const chips = main.querySelector('.kinds')?.scrollLeft;
   paint(main);
@@ -126,12 +135,76 @@ function filtersChip() {
   }, icon('filter', 's'), filterCount() > 0 && filterCount());
 }
 
-// What was done to the words: one put right, or one looked for where no page has them all.
+// What was done to the words: one put right, one looked for where no page has them all, or all of them heard by
+// meaning.
 function searchNote() {
   const n = S.note;
-  if (!n || !S.q) return null;
-  return h('p', { class: 'search-note' }, n.only ? ['No page has all of these words. Showing ', h('strong', null, `“${n.only}”`), '.']
-    : [`No page says “${n.from}”. Showing `, h('strong', null, `“${n.to}”`), '.']);
+  const near = S.near && alone();
+  if (!S.q || !(n || near)) return null;
+  let said;
+  if (n?.only) said = ['No page has all of these words. Showing ', h('strong', null, `“${n.only}”`), '.'];
+  else if (n) said = [`No page says “${n.from}”. Showing `, h('strong', null, `“${n.to}”`), '.'];
+  else if (near.waiting) said = 'No page has all of these words. Looking for what comes close in meaning…';
+  else said = `${/\s/.test(S.q) ? 'No page has all of these words.' : `No page says “${S.q}”.`} These come close in meaning, with the passage that does.`;
+  return h('p', { class: 'search-note' }, said);
+}
+
+const NO_ANSWER = 'Search by meaning isn’t answering just now. These are found by your words alone.';
+const NOTHING_CLOSE = 'Nothing else comes close in meaning.';
+
+// Under the pages with the words: what is close in meaning, asked for, come or not to be had. One place, so that
+// nothing above it moves.
+function under() {
+  const c = T.close;
+  if (!T.docs.length || !S.q || !c || c.state === 'off') return null;
+  const found = closeDocs();
+  let kids = null;
+  if (c.state === 'wait') kids = h('p', { class: 'looking' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Looking for what comes close in meaning…');
+  else if (c.state === 'silent') kids = h('p', { class: 'looking' }, NO_ANSWER);
+  else if (c.state === 'ok') kids = found.length ? closeGroup(found) : h('p', { class: 'looking' }, NOTHING_CLOSE);
+  return h('div', { id: 'under' }, kids);
+}
+
+// The line under "Library". Its second half goes to what came close in meaning.
+function counts() {
+  const near = alone();
+  const scope = M.ctx.me().all_collections === false && T.base != null && `${M.ctx.me().collections.map((c) => c.name).join(', ')} only`;
+  const all = `${fmtN(T.base)} ${T.base === 1 ? 'document' : 'documents'}`;
+  // A phone leaves the noun off "84 of 192", so that it stays on one line.
+  const of = near ? !near.waiting : Boolean(S.q || filterCount());
+  const n = near ? near.documents.length : T.matches;
+  const close = !near && T.docs.length ? closeDocs().length : 0;
+  return [T.base != null && h('span', { class: 'n-of' }, of ? [`${fmtN(n)} of ${fmtN(T.base)}`, h('span', { class: 'noun' }, T.base === 1 ? ' document' : ' documents')] : all),
+    // A phone has this on a line of its own, and leaves "in meaning" to the heading it goes to.
+    close > 0 && h('span', { class: 'close-part' }, h('span', { class: 'mid' }, ' · '),
+      h('button', { type: 'button', class: 'to-close', 'data-key': 'to-close', 'aria-label': `${fmtN(close)} more close in meaning`, onclick: toClose },
+        `${fmtN(close)} more close`, h('span', { class: 'noun' }, ' in meaning'))),
+    scope && h('span', { class: 'scope' }, h('span', { class: 'mid' }, ' · '), scope)];
+}
+
+function toClose() {
+  shut();
+  T.main.querySelector('#close')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+
+// What is close in meaning has come under pages with the words: it and the line under "Library" change in place, and
+// nothing else, so that nothing above it or under the pointer moves.
+export function drawUnder() {
+  const box = T.main?.querySelector('#under');
+  const fresh = under();
+  if (!box || !fresh) return;
+  const at = box.contains(document.activeElement) && document.activeElement.closest('.entry')?.dataset.id;
+  box.replaceChildren(...fresh.childNodes);
+  put(T.main.querySelector('.page-head .sub'), counts());
+  markShown();
+  tilePictures(box);
+  drawTheEnd(T.main);
+  markStuck();
+  if (at) box.querySelector(`.entry[data-id="${at}"]`)?.focus({ preventScroll: true });
+  const { state } = T.close;
+  const found = closeDocs().length;
+  if (state === 'silent') T.said.textContent = NO_ANSWER;
+  else if (state === 'ok') T.said.textContent = found ? `${fmtN(found)} more close in meaning` : NOTHING_CLOSE;
 }
 
 function paint(main) {
@@ -147,28 +220,27 @@ function paint(main) {
   const shown = arrivals ? T.docs.filter((d) => !T.carded.has(d.id)) : T.docs;
   const type = attr('type');
   const types = type ? list('type') : [];
-  const nothing = foundNothing();
+  const near = alone();
+  const nothing = foundNothing() && !near;
   // With a type chosen the row stays: it is where the choice is taken off.
   const kinds = !(nothing && !filterCount()) && h('div', { class: 'kinds only-narrow', role: 'group', 'aria-label': type?.name || 'Filters' },
     filtersChip(),
     type && h('button', { type: 'button', class: ['chip', !S.f.type.size && 'on'], onclick: () => clearFacet('type') }, `All ${plural(lower(type.name))}`),
     types.map((v) => chipFor('type', v)));
-  const sort = effectiveSort();
-  const scope = M.ctx.me().all_collections === false && T.base != null && `${M.ctx.me().collections.map((c) => c.name).join(', ')} only`;
   const all = `${fmtN(T.base)} ${T.base === 1 ? 'document' : 'documents'}`;
-  // A phone leaves the noun off "84 of 192", so that it stays on one line.
-  const of = Boolean(S.q || filterCount());
-  const count = T.base != null && h('span', { class: 'n-of' }, of ? [`${fmtN(T.matches)} of ${fmtN(T.base)}`, h('span', { class: 'noun' }, T.base === 1 ? ' document' : ' documents')] : all);
   const failed = T.error ? failure() : null;
   const more = T.next && !T.stale && h('div', { class: 'more-row' }, h('span', null, `Showing ${fmtN(T.docs.length)} of ${fmtN(T.matches)}`),
     h('button', { type: 'button', class: 'btn', onclick: () => load({ more: true }) }, `Show ${Math.min(PAGE, T.matches - T.docs.length)} more`));
-  const listing = !T.docs.length && !arrivals ? noMatch()
-    : [arrivals, T.docs.length > 0 && groups(shown), !T.stale && failed, more];
+  let listing;
+  if (near) listing = [near.waiting ? waitingGroup() : closeGroup(near.documents), !T.stale && failed];
+  else if (!T.docs.length && !arrivals) listing = noMatch();
+  else listing = [arrivals, T.docs.length > 0 && groups(shown), !T.stale && failed, more, under()];
   const head = h('div', { class: 'page-head' },
-    h('div', null, h('h1', { class: 'title-1' }, 'Library'), h('p', { class: 'sub' }, count, scope && h('span', { class: 'scope' }, h('span', { class: 'mid' }, ' · '), scope))),
+    h('div', null, h('h1', { class: 'title-1' }, 'Library'), h('p', { class: 'sub' }, counts())),
     !nothing && h('div', { class: 'lib-tools' },
       M.ctx.can('edit') && h('button', { type: 'button', class: 'btn ghost small select phone-only', 'aria-label': 'Select', onclick: startSelecting }, icon('check', 's')),
-      sortButton(sort),
+      // What is close in meaning is nearest first, and nothing else.
+      !near && sortButton(effectiveSort()),
       h('div', { class: 'seg icons', role: 'group', 'aria-label': 'View' },
         h('button', { type: 'button', 'aria-pressed': String(S.view === 'list'), 'aria-label': 'List', onclick: () => setView('list') }, icon('list-lines', 's')),
         h('button', { type: 'button', 'aria-pressed': String(S.view === 'grid'), 'aria-label': 'Grid', onclick: () => setView('grid') }, icon('grid', 's')))));
@@ -184,9 +256,11 @@ function paint(main) {
 
 // Says what a search or filter came to, once, when it has changed.
 function announce(all) {
-  if (T.stale || T.error || T.base == null) return;
+  const near = alone();
+  if (T.stale || T.error || T.base == null || near?.waiting) return;
   const narrowed = S.q || filterCount();
-  const text = narrowed ? (T.matches ? `${fmtN(T.matches)} of ${all}` : 'Nothing matches') : T.told && all;
+  const n = near ? near.documents.length : T.matches;
+  const text = narrowed ? (n ? `${fmtN(n)} of ${all}` : 'Nothing matches') : T.told && all;
   // Compared with what was last told of the list, so that a redraw does not talk over a tick's count.
   if (T.told !== text) T.said.textContent = T.told = text;
 }

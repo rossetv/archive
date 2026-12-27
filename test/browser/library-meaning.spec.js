@@ -1,0 +1,158 @@
+const { test, expect } = require('./support/fixtures');
+const { searchBox } = require('./support/helpers');
+
+// Each test has a stand-in of its own: it counts what was sent to be heard by meaning, and keeps vectors it has made.
+test.use({ standinFlags: ['-attributes', 'library', '-docs', '120'], ownStandin: true });
+
+const rows = (page) => page.locator('#results .entry[data-id]');
+const close = (page) => page.locator('#close .entry');
+const panel = (page) => page.locator('#search-panel');
+const HEATING = 'cover if the heating breaks';
+const NO_ANSWER = 'Search by meaning isn’t answering just now. These are found by your words alone.';
+
+const sent = async (standin) => (await fetch(`${standin.info.control}/embeds`, { signal: AbortSignal.timeout(10_000) })).json();
+
+const open = async (page) => {
+  await page.goto('/#/library');
+  await expect(rows(page).first()).toBeVisible();
+  return searchBox(page);
+};
+
+const asked = (page) => {
+  const requests = [];
+  page.on('request', (r) => { if (r.url().includes('/api/search/close')) requests.push(r.postDataJSON().text); });
+  return requests;
+};
+
+test('words no page has together come close in meaning, quoted, and are kept for the way back', async ({ page }) => {
+  const requests = asked(page);
+  const box = await open(page);
+  await box.fill(HEATING);
+  await expect(panel(page).getByRole('option').first()).toHaveText(/^Close in meaning to “cover if the heating breaks”\d+ documents$/);
+  await expect(panel(page).getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
+  await expect(close(page).first()).toContainText('Home insurance renewal');
+  await expect(close(page).first().locator('.quote')).toContainText('“Home emergency cover includes the boiler, plumbing and drains');
+  await expect(page.locator('.search-note')).toHaveText('No page has all of these words. These come close in meaning, with the passage that does.');
+  await expect(page.locator('#results .sort')).toHaveCount(0);
+  await expect(page).toHaveURL(/close=1/);
+
+  await box.press('Enter');
+  // A search by meaning leaves all of it in the box.
+  await expect(page.locator('#q')).toHaveValue(HEATING);
+  await close(page).first().dblclick();
+  // Nothing of what was typed is on the page to be marked.
+  await expect(page).toHaveURL(/#\/doc\/\d+(\?page=\d+)?$/);
+  await page.goBack();
+  await expect(close(page).first()).toContainText('Home insurance renewal');
+  expect(requests).toEqual([HEATING]);
+
+  await page.reload();
+  await expect(close(page).first()).toContainText('Home insurance renewal');
+  expect(requests).toEqual([HEATING, HEATING]);
+});
+
+test('words of another language find the English papers', async ({ page }) => {
+  const box = await open(page);
+  await box.fill('Garantie Spülmaschine');
+  await expect(close(page).first()).toContainText('Appliance warranty');
+});
+
+test('what comes close goes under the words, and moves no row under the pointer', async ({ page }) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/search/close*', async (route) => { await held; await route.continue(); });
+  const box = await open(page);
+  await box.fill('salary 2025');
+  await expect(page.getByText('Looking for what comes close in meaning…')).toBeVisible();
+  await box.press('Enter');
+  const row = rows(page).first();
+  await row.hover();
+  const before = await row.boundingBox();
+  await row.evaluate((el) => { el.kept = true; });
+  release();
+  await expect(close(page).filter({ hasText: 'Payslip' })).not.toHaveCount(0);
+  expect(await row.boundingBox()).toEqual(before);
+  expect(await row.evaluate((el) => el.kept)).toBe(true);
+  await expect(page.locator('#results .sub .to-close')).toHaveAttribute('aria-label', /^\d+ more close in meaning$/);
+  await expect(page.locator('#results .group-h .group-name').first()).toContainText('With your words');
+});
+
+test('the typed words are sent once, and nothing where filters or figures say it all', async ({ page, standin }) => {
+  await open(page);
+  // A phone puts its box away after Enter, so it is called up each time.
+  const box = () => searchBox(page);
+  for (const [typed, shown] of [['how much did I pay for water last year', 'Globex Water'], ['ab', null], ['20418 77', null]]) {
+    await (await box()).fill(typed);
+    if (shown) await expect(page.getByRole('button', { name: `Remove ${shown}` })).toBeVisible();
+    // Past the rest after which a search is sent.
+    await page.waitForTimeout(1200);
+    await page.locator('#q').press('Enter');
+    await (await box()).fill('');
+  }
+  expect(await sent(standin)).toEqual([]);
+
+  const payslip = close(page).filter({ hasText: 'Payslip' });
+  await (await box()).pressSequentially('salary 2025', { delay: 60 });
+  await expect(payslip).not.toHaveCount(0);
+  await page.locator('#q').press('Enter');
+  // Another filter asks the server again, which has the vector.
+  await page.getByRole('button', { name: 'Remove 2025' }).click();
+  await expect(payslip).not.toHaveCount(0);
+  await (await box()).fill('');
+  await (await box()).fill('salary 2025');
+  await expect(payslip).not.toHaveCount(0);
+  expect(await sent(standin)).toEqual(['salary']);
+});
+
+test('without a key nothing speaks of meaning', async ({ page, standin }) => {
+  await open(page);
+  const status = await page.evaluate(async () => {
+    const headers = { 'Content-Type': 'application/json', 'X-Archive': '1', 'X-Requested-With': 'XMLHttpRequest' };
+    const now = await (await fetch('/api/settings/ai', { headers })).json();
+    const body = JSON.stringify({ version: now.version, read: now.read, classify: now.classify, embed: { provider: '', model: '' } });
+    return (await fetch('/api/settings/ai', { method: 'PUT', headers, body })).status;
+  });
+  expect(status).toBe(200);
+  const box = await searchBox(page);
+  await box.fill(HEATING);
+  await expect(panel(page).getByRole('option').first()).toContainText('“heating”');
+  await expect(rows(page).first()).toBeVisible();
+  await page.waitForTimeout(1200);
+  await expect(page.locator('#results')).not.toContainText('meaning');
+  await expect(panel(page)).not.toContainText('meaning');
+  expect(await sent(standin)).toEqual([]);
+});
+
+test('with no answer the words are searched all the same, and one line says so', async ({ page, standin }) => {
+  await standin.control('/ai', { embed: 'down' });
+  const box = await open(page);
+  await box.fill(HEATING);
+  const options = panel(page).getByRole('option');
+  await expect(options.first()).toContainText('No answer');
+  await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(rows(page).first()).toBeVisible();
+  await expect(page.locator('#under')).toHaveText(NO_ANSWER);
+  await expect(close(page)).toHaveCount(0);
+});
+
+test.describe('for somebody who does not see every collection', () => {
+  test('nothing out of reach comes close', async ({ page, context, standin }) => {
+    const found = async (who) => {
+      await context.addCookies([{ name: '__Host-archive', value: standin.info[who].session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
+      const box = await open(page);
+      await box.fill(HEATING);
+      await expect(close(page).first()).toBeVisible();
+      return close(page).evaluateAll((all) => all.map((el) => Number(el.dataset.id)));
+    };
+    const alex = await found('alex');
+    await page.goto('about:blank');
+    const sam = await found('sam');
+    // Asked as Sam, so that the answer says what Sam may open.
+    const out = [];
+    for (const id of new Set([...alex, ...sam])) {
+      if ((await page.request.get(`/api/documents/${id}`)).status() !== 200) out.push(id);
+    }
+    expect(out.length, 'some of what Alex finds is out of Sam’s reach').toBeGreaterThan(0);
+    expect(sam.filter((id) => out.includes(id))).toEqual([]);
+  });
+});

@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { openDetails, closeDetails, searchBox } = require('./support/helpers');
+const { openDetails, closeDetails, searchBox, openQuestion } = require('./support/helpers');
 
 const seeded = async (page) => (await (await page.request.get('/api/documents?limit=60')).json()).documents;
 const paged = async (page) => (await seeded(page)).find((d) => d.pages > 1 && !d.photo);
@@ -75,6 +75,7 @@ test('after the callout’s button has done its work the keyboard is on the page
     await route.fulfill({ json: doc });
   });
   await page.goto(`/#/doc/${id}`);
+  await openQuestion(page);
   const callout = page.locator('.callout');
   await callout.getByLabel('Date of the document').fill('2026-02-03');
   await callout.getByRole('button', { name: 'Set date' }).press('Enter');
@@ -141,6 +142,7 @@ for (const [who, says, links] of [['alex', 'No AI key is set yet. Set it up in S
         await route.fulfill({ json: { ...doc, status: 'needs', fix: 'retry', cause: 'no_key', reason: 'Set a model and its key in Settings' } });
       });
       await page.goto(`/#/doc/${id}`);
+      await openQuestion(page);
       const callout = page.locator('.callout');
       await expect(callout).toContainText(says);
       await expect(callout.getByRole('link', { name: 'Settings, AI providers' })).toHaveCount(links);
@@ -312,7 +314,7 @@ test('"/" with a change that was not saved asks before leaving', async ({ page, 
 test('"/" after a search takes its words as a whole, so what is typed replaces them', async ({ page }) => {
   await page.goto('/#/library');
   const found = page.waitForResponse((r) => new URL(r.url()).searchParams.has('q'));
-  await (await searchBox(page)).fill('tax notice');
+  await (await searchBox(page)).fill('records');
   await found;
   const [{ id }] = await seeded(page);
   await page.evaluate((to) => { location.hash = `#/doc/${to}`; }, id);
@@ -320,7 +322,7 @@ test('"/" after a search takes its words as a whole, so what is typed replaces t
   await page.keyboard.press('/');
   const box = page.getByRole('combobox', { name: 'Search' });
   await expect(box).toBeFocused();
-  await expect(box).toHaveValue('tax notice');
+  await expect(box).toHaveValue('records');
   await page.keyboard.type('rent');
   await expect(box).toHaveValue('rent');
 });

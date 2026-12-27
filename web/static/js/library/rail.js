@@ -8,6 +8,7 @@ import { FACETS, CORE, fmtN, fmtDate, pageOf, put, S, T, M, filterCount, foundNo
 import { toggle, clearFacet, clearAll, changed } from './filters.js';
 import { markMore } from './select.js';
 import { clearSearch } from './search.js';
+import { alone, facets } from './meaning.js';
 
 const picked = (k, v) => Boolean(S.f[k]?.has(v));
 
@@ -23,7 +24,7 @@ function facetItem(k, v, dot, account) {
 }
 
 export function list(k) {
-  const f = T.facets;
+  const f = facets();
   return f ? f[k] || [] : [];
 }
 
@@ -373,11 +374,15 @@ export function drawRail() {
     if (drawnRail?.root !== rail) drawnRail = { root: rail, draw: facetGroups(rail, false) };
     // What offers no choice of its own shows the last list's, dimmed.
     const last = drawnRail.kept || T.all;
-    const nothing = Boolean(foundNothing() && last && !offers(T.facets));
-    if (T.matches) drawnRail.kept = T.facets;
+    const near = alone();
+    const shown = facets();
+    const nothing = Boolean(!near && foundNothing() && last && !offers(shown));
+    if (T.matches || near && !near.waiting) drawnRail.kept = shown;
     const focused = rail.contains(document.activeElement);
-    drawnRail.draw(nothing ? zeroed(last) : T.facets);
+    // While what is close in meaning is on its way, the whole library's choices stand by, out of use.
+    drawnRail.draw(near?.waiting ? T.all || shown : nothing ? zeroed(last) : shown);
     idle(rail, nothing);
+    if (near?.waiting) rail.inert = true;
     if (focused && (rail.inert || document.activeElement.inert)) T.input?.focus({ preventScroll: true });
   });
 }
@@ -465,7 +470,7 @@ export function openFilters() {
     at = body.scrollTop;
     const seen = body.clientHeight;
     const stood = stands();
-    draw(T.facets);
+    draw(facets());
     const now = stands();
     // One out of sight is not followed: the sheet stays where it is.
     if (stood !== null && now !== null && stood >= at && stood < at + seen) {

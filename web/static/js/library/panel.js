@@ -3,7 +3,9 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { amountText } from '../attributes.js';
 import { WIDE, fmtN, fmtDate, put, S, T, M, attr, oneOf, leaveBest, dropSearch } from './state.js';
-import { load } from './data.js';
+import { load, writeAddress } from './data.js';
+import * as meaning from './meaning.js';
+import { drawRail } from './rail.js';
 import { filterParams } from './filters.js';
 import { entry } from './list.js';
 import { drawMain } from './main-view.js';
@@ -28,7 +30,17 @@ export const unread = () => Boolean(M.timers.read || T.aborter);
 
 const choices = () => T.answer?.data.readings || [];
 // Documents to pick straight away: as many as fit in five rows. A phone keeps the room for the list.
-const straight = () => (innerWidth < 700 ? [] : (T.answer?.data.documents || []).slice(0, Math.max(0, Math.min(3, 5 - choices().length))));
+const room = () => (innerWidth < 700 ? 0 : Math.max(0, Math.min(3, 5 - choices().length)));
+// Those of the first reading, and by meaning what came close. With none of those, the list of the reading lit in its
+// place gives them.
+function straight() {
+  const [first, second] = choices();
+  if (first?.kind !== 'meaning') return (T.answer?.data.documents || []).slice(0, room());
+  const came = T.answer.close?.documents;
+  if (came?.length) return came.slice(0, room());
+  return fellTo(second) ? T.docs.slice(0, room()) : [];
+}
+const fellTo = (choice) => Boolean(T.answer?.fell) && !T.stale && S.q === choice?.words;
 const litIndex = () => (T.doc >= 0 ? choices().length + T.doc : T.lit);
 
 function abort() {
@@ -40,6 +52,7 @@ function abort() {
 
 export function typed(value) {
   abort();
+  meaning.typed();
   T.shut = false;
   if (!value.trim()) return false;
   M.timers.read = setTimeout(read, REST);
@@ -79,7 +92,7 @@ export function read() {
   T.reading = ask(params, aborter.signal).then((data) => {
     if (aborter.signal.aborted || T.lib !== lib) return;
     T.aborter = null;
-    T.answer = { q, hand, kept, noDate: session.noDate, data };
+    T.answer = { q, hand, byHand: session.hand, kept, noDate: session.noDate, data };
     T.lit = 0;
     T.doc = -1;
     S.ask = data.ask || '';
@@ -110,7 +123,8 @@ function apply(choice) {
     S.f[k] = new Set(own.length ? own : hand[k]);
   }
   S.noDate = noDate && !filters.some((f) => f.key === 'year');
-  const byHand = T.read?.hand || {};
+  const { byHand } = T.answer;
+  S.near = choice?.kind === 'meaning';
   S.made = [
     ...kept.filter(([k, v]) => S.f[k].has(v)),
     ...filters.filter((f) => !byHand[f.key]?.includes(f.value)).map((f) => [f.key, f.value]),
@@ -121,7 +135,12 @@ function apply(choice) {
   S.note = mend ? { from: mend.from, to: mend.to } : choice?.kind === 'words' && !data.whole ? { only: S.q } : null;
   if (!S.q) leaveBest();
   drawBar();
-  if (filterParams().toString() === before) return drawMain();
+  if (filterParams().toString() === before) {
+    writeAddress();
+    drawMain();
+    drawRail();
+    return;
+  }
   T.current = null;
   scrollTo(0, 0);
   T.listing = load();
@@ -130,7 +149,9 @@ function apply(choice) {
 /* ---------- the panel ---------- */
 
 function words(choice) {
-  const filters = [...choice.filters].sort((a, b) => (a.key === 'year') - (b.key === 'year')).map((f) => [
+  // The year stands last, but first on a phone: a choice cut short there would lose what tells it from the next.
+  const yearFirst = innerWidth < 700 ? -1 : 1;
+  const filters = [...choice.filters].sort((a, b) => yearFirst * ((a.key === 'year') - (b.key === 'year'))).map((f) => [
     h('span', { class: 'lead' }, `${nameOfFilter(f.key)} `), h('span', { class: 'chip small on' }, h('bdi', null, f.name)),
   ]);
   if (choice.kind === 'meaning') return [h('span', { class: 'lead' }, 'Close in meaning to '), h('b', null, `“${T.answer.q}”`)];
@@ -157,6 +178,19 @@ function option(i, cls, kids) {
   }, kids);
 }
 
+// How many came close, once that is known.
+function tally(choice) {
+  if (choice.kind !== 'meaning') return choice.total ? count(choice.total) : '';
+  const came = T.answer.close;
+  // Not a live region: what came of it is said through the one there is.
+  if (!came) return h('span', { class: 'spinner', role: 'img', 'aria-label': 'Looking' });
+  if (came.state === 'silent') return 'No answer';
+  return came.documents.length ? count(came.documents.length) : 'None';
+}
+
+// The places of documents still on their way, which are not to be picked.
+const ghosts = () => (choices()[0]?.kind === 'meaning' && !T.answer.close ? Array.from({ length: room() }, () => h('div', { class: 'm-item doc ghost', 'aria-hidden': 'true' }, h('span', { class: 'thumb tiny' }), h('i'))) : []);
+
 // The title marked, and the page picture, as the list draws them for these words.
 function documentRow(d, i, sought) {
   const q = S.q;
@@ -180,12 +214,21 @@ function draw() {
   T.input.setAttribute('aria-expanded', String(show));
   if (!show) return T.input.removeAttribute('aria-activedescendant');
   const docs = straight();
+  const waiting = ghosts();
+  if (T.doc >= docs.length) T.doc = -1;
   put(T.panel,
-    list.map((c, i) => option(i, null, [icon(ICONS[c.kind], 's'), h('span', { class: 'what' }, words(c)), h('span', { class: 'c' }, c.total ? count(c.total) : '')])),
-    docs.length > 0 && h('div', { class: 'm-sep', role: 'presentation' }),
-    docs.map((d, i) => documentRow(d, list.length + i, list[0].words)));
+    list.map((c, i) => option(i, null, [icon(ICONS[c.kind], 's'), h('span', { class: 'what' }, words(c)), h('span', { class: 'c' }, tally(c))])),
+    (docs.length > 0 || waiting.length > 0) && h('div', { class: 'm-sep', role: 'presentation' }),
+    // Nothing is marked in the title of what came close in meaning.
+    docs.map((d, i) => documentRow(d, list.length + i, d.near ? '' : S.q)),
+    waiting);
   place();
   markLit();
+}
+
+// What is close in meaning has come, to a panel still up.
+export function closeIn() {
+  if (panelOpen()) draw();
 }
 
 function markLit() {
@@ -204,8 +247,8 @@ export function place() {
 export function light(i) {
   if (i === litIndex()) return;
   const doc = i >= choices().length ? i - choices().length : -1;
-  // The documents are those of the first reading.
-  const choice = doc >= 0 ? 0 : i;
+  // The documents are those of the first reading, or of the one lit in its place.
+  const choice = doc >= 0 ? Number(fellTo(choices()[1])) : i;
   const other = choice !== T.lit;
   T.lit = choice;
   T.doc = doc;
@@ -222,6 +265,27 @@ export function step(by) {
 }
 
 /* ---------- shutting and taking ---------- */
+
+// Nothing came close: the next reading becomes the lit one, once for each search read. False where there is none.
+export function fallBack() {
+  const list = choices();
+  const i = list.findIndex((c) => c.kind !== 'meaning');
+  if (i < 0 || T.answer.fell || S.q !== list[0].words) return false;
+  T.answer.fell = true;
+  T.lit = i;
+  T.doc = -1;
+  apply(list[i]);
+  if (T.shut) {
+    T.input.value = list[i].words;
+    S.left = list[i].words;
+    drawBarCount();
+  } else {
+    draw();
+    // Its documents are known once its list is.
+    T.listing?.then(closeIn);
+  }
+  return true;
+}
 
 // Shuts the panel on what is lit, which the list already shows: words that became filters leave the box.
 export function shut() {
@@ -247,6 +311,7 @@ export async function take() {
   const box = T.input;
   const lib = T.lib;
   const keys = matchMedia('(hover: hover) and (pointer: fine)').matches;
+  meaning.hurry();
   if (M.timers.read) read();
   if (!keys) box.blur();
   const typedText = box.value;
@@ -255,8 +320,10 @@ export async function take() {
   shut();
   await T.listing;
   if (!keys || T.lib !== lib || unread() || panelOpen()) return;
-  const row = T.main.querySelector(`.entry[data-id="${T.current}"]`) || T.main.querySelector('.entry');
+  const row = T.main.querySelector(`.entry[data-id="${T.current}"]`) || T.main.querySelector('.entry[data-id]');
   if (row) moveTo(row);
+  // With nothing come yet, the keyboard goes to the first of it when it does.
+  else T.follow = true;
 }
 
 // A filter or an order picked by hand: the panel's readings are of the list as it was, and words still unread are
@@ -277,6 +344,8 @@ export function changedByHand() {
 // The words and the filters this search made go; those set by hand stay.
 export function end() {
   abort();
+  meaning.stop();
+  T.close = null;
   if (T.read) {
     for (const k of READ_KEYS) S.f[k] = new Set(T.read.hand[k]);
     S.noDate = T.read.noDate;

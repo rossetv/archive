@@ -15,6 +15,7 @@ import { listen, dropEvents } from './library/drop.js';
 import { setPlace, getSort } from './library/context.js';
 import { onKey } from './library/keys.js';
 import { searchPanel, outside } from './library/panel.js';
+import { sync, stop } from './library/meaning.js';
 
 // keep: the ids of the documents that have not changed, when the same list is drawn again.
 export function drawAll(keep) {
@@ -25,6 +26,8 @@ export function drawAll(keep) {
     return drawBar();
   }
   if (!T.lib.isConnected) put(T.root, T.lib);
+  // Before anything is drawn from it: what was answered this visit stands at once.
+  sync();
   drawRail();
   if (keep) redrawMain(keep);
   else drawMain();
@@ -42,6 +45,8 @@ export async function render(root, params, c) {
     marks: [], picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
     // The search panel: the search being typed, its last answer, what is lit and what is on its way.
     read: null, answer: null, lit: 0, doc: -1, aborter: null, reading: null, listing: null, shut: false,
+    // What is close in meaning to it, and whether Enter waits for the first of that.
+    close: null, follow: false,
     query: null, seen: '', busy: false, news: 0, covered: 0, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(), told: '', all: null, unchecked: false, card: null, late: false,
   });
   const place = openView();
@@ -112,6 +117,7 @@ export function destroy() {
   keepAnswer();
   M.seq++;
   T.aborter?.abort();
+  stop();
   Object.values(M.timers).forEach(clearTimeout);
   M.timers = {};
   M.stops.forEach((f) => f());

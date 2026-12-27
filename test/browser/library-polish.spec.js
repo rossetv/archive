@@ -135,8 +135,14 @@ test('a screen reader is told what a search came to', async ({ page }) => {
   await open(page);
   const said = page.locator('#barhost [role="status"]');
   await expect(said).toHaveText('');
+  // Each thing said is kept: what came of asking by meaning follows the count at once.
+  await said.evaluate((el) => {
+    window.told = [];
+    new MutationObserver(() => window.told.push(el.textContent)).observe(el, { childList: true });
+  });
   await (await searchBox(page)).fill(doc.title);
-  await expect(said).toHaveText(/^\d+ of \d+ documents$/);
+  await expect(said).toHaveText(/^(\d+ more close in meaning|Nothing else comes close in meaning\.)$/);
+  expect(await page.evaluate(() => window.told[0])).toMatch(/^\d+ of \d+ documents$/);
   await (await searchBox(page)).fill('qqzzqq');
   await expect(said).toHaveText('Nothing matches');
 });
@@ -377,7 +383,8 @@ test('a search only other types match leaves those types to be pressed, with the
   const rail = page.getByRole('complementary', { name: 'Filters' });
   await rail.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
   await expect(page.getByText(/of \d+ documents/).first()).toBeVisible();
-  await (await searchBox(page)).fill(letter.title);
+  // The one word of it that no bill holds: where one does, the bills that hold it are shown.
+  await (await searchBox(page)).fill(letter.title.split(' ')[0]);
   await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
   await rail.getByRole('button', { name: /^Letter\s*[1-9]\d*$/ }).click({ timeout: 2000 });
   await expect(rows(page).first()).toBeVisible();

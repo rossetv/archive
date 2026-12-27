@@ -19,7 +19,9 @@ const open = async (page) => {
 test('a question is read as filters, and Enter shuts the panel without moving the list', async ({ page }) => {
   const box = await open(page);
   await box.fill(QUESTION);
-  await expect(panel(page).getByRole('option').first()).toContainText(/Sender\s*Globex Water\s*Year\s*2025/);
+  // A phone says the year first, so that a choice cut short keeps it.
+  const read = page.viewportSize().width < 700 ? /Year\s*2025\s*Sender\s*Globex Water/ : /Sender\s*Globex Water\s*Year\s*2025/;
+  await expect(panel(page).getByRole('option').first()).toContainText(read);
   await expect(chip(page, 'Globex Water')).toBeVisible();
   await expect(chip(page, '2025')).toBeVisible();
   const counted = (n) => new RegExp(`^${n} of `);
@@ -143,7 +145,7 @@ test.describe('for somebody who sees one collection', () => {
     expect(chess.readings.map((r) => [r.kind, r.words])).toEqual([['meaning', 'chess']]);
     expect(chess.documents).toEqual([]);
     await expect(page.getByRole('heading', { name: 'Nothing matches “chess”' })).toBeVisible();
-    await expect(panel(page).getByRole('option')).toHaveText(['Close in meaning to “chess”']);
+    await expect(panel(page).getByRole('option')).toHaveText(['Close in meaning to “chess”None']);
     await expect(rows(page)).toHaveCount(0);
     expect(JSON.stringify(await read('fixtres'))).not.toContain('fixtures');
     await expect(page.locator('#results')).not.toContainText('fixtures');

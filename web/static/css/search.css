@@ -16,6 +16,26 @@
 
 #close { scroll-margin-top: calc(var(--safe-top) + var(--space-64)); }
 #under > .group { margin-top: var(--space-28); }
+/* The second half of the line under "Library", which goes to what is close in meaning. */
+.to-close { color: var(--colour-accent); }
+.to-close:hover { text-decoration: underline; }
+/* A phone's line under "Library" is lines one over another: room is kept for all of them, so that what comes close
+   moves nothing below. */
+@media (width < 700px) {
+  .lib .close-part { display: block; white-space: nowrap; text-align: left; }
+  #results:has(> #under) .page-head .sub:has(.scope) { min-height: 3lh; }
+}
+.looking { display: flex; align-items: center; gap: var(--space-10); min-height: var(--size-touch); margin-top: var(--space-20); color: var(--colour-text-secondary); font-size: var(--font-size-callout); }
+/* The places of what is on its way. A quiet button is a "ghost" too: these are named with what they stand for. */
+:is(.entry, .m-item).ghost { pointer-events: none; }
+:is(.entry, .m-item).ghost .thumb { background: var(--colour-fill); box-shadow: none; }
+:is(.entry, .m-item).ghost .thumb::before, :is(.entry, .m-item).ghost .thumb::after { display: none; }
+:is(.entry, .m-item).ghost i { display: block; height: var(--space-10); width: 60%; border-radius: var(--radius-pill); background: var(--colour-fill); }
+.entry.ghost .text { gap: var(--space-10); }
+.entry.ghost i:first-child { width: 40%; }
+.entry.ghost i:nth-child(2) { width: 25%; }
+.drop.search-panel .m-item .spinner { display: block; }
+.lib .rail { transition: opacity var(--duration-quick) var(--easing-out); }
 /* The grey line: the warning keeps the line's height, and a sender does not lose letters that a long collection can give. */
 .lib .entry .meta > .look { display: flex; }
 @media (width >= 700px) {

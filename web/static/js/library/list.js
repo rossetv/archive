@@ -228,11 +228,12 @@ export function patchRow(d) {
   }
 }
 
-// Opening a search result carries the search words, so the document opens with the match marked.
+// Opening a search result carries the search words, so the document opens with the match marked. One close in meaning
+// has none to mark.
 export function docQuery(d) {
   const p = new URLSearchParams();
   if (d.match && d.match.page > 1) p.set('page', String(d.match.page));
-  if (S.q) p.set('q', S.q);
+  if (S.q && !d.near) p.set('q', S.q);
   const text = p.toString();
   return text ? '?' + text : '';
 }
@@ -282,6 +283,11 @@ export function groups(shown) {
 
 // What no page says in these words but comes close to them, nearest first.
 export const closeGroup = (docs) => headed('Close in meaning', docs.length, docs, { search: true, near: true, id: 'close' });
+
+// The places of what is on its way, where there is nothing else to show.
+const ghost = () => h('div', { class: 'entry ghost', 'aria-hidden': 'true' }, h('span', { class: 'thumbwrap' }, h('span', { class: 'thumb' })), h('span', { class: 'text' }, h('i'), h('i'), h('i')));
+export const waitingGroup = () => h('div', { class: 'group' },
+  h('div', { class: 'group-h best' }, h('span', { class: 'group-name' }, 'Close in meaning')), ghost(), ghost(), ghost());
 
 let stuck;
 

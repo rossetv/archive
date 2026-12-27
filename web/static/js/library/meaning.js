@@ -1,0 +1,223 @@
+// What is close in meaning to the search: when it is asked for, what was answered this visit, and what comes of it.
+import { ENTRY } from '../api.js';
+import { WIDE, S, T, M } from './state.js';
+import { apiQuery, listed } from './data.js';
+import { filterParams } from './filters.js';
+import { learnNames, drawRail } from './rail.js';
+import { drawMain, drawUnder } from './main-view.js';
+import { drawPreview, markShown } from './preview.js';
+import { closeIn, fallBack } from './panel.js';
+import { moveTo } from './keys.js';
+
+// The wait after the last key.
+const REST = 700;
+
+// The answers of this visit, by the text asked and the filters, for one person with the access they had then.
+const answers = new Map();
+let holder = '';
+// The text that got no answer since the last key: not asked again until another is typed.
+let silent = '';
+let due = 0;
+let timer = null;
+let flight = null; // {key, aborter}
+let again = false;
+
+const forget = () => { answers.clear(); silent = ''; };
+addEventListener('archive:signout', forget);
+addEventListener('hashchange', () => { if (ENTRY.test(location.hash)) forget(); });
+
+export function typed() {
+  due = Date.now() + REST;
+  clearTimeout(timer);
+  timer = null;
+  silent = '';
+  T.follow = false;
+}
+
+// Enter: asked at once.
+export function hurry() {
+  due = 0;
+  if (!timer) return;
+  clearTimeout(timer);
+  timer = null;
+  send();
+}
+
+export function stop() {
+  clearTimeout(timer);
+  timer = null;
+  flight?.aborter.abort();
+  flight = null;
+}
+
+// The list was changed under the search, so what was answered is asked for again, and stands until it comes.
+export function changedList() {
+  again = true;
+}
+
+// What is to be asked for the list as it stands, or null. needs: the address says the search is by meaning, and the
+// text to send has still to be read.
+function wanted() {
+  if (!S.q) return null;
+  if (!S.ask) return S.near ? { needs: true, key: `read ${filterParams()}` } : null;
+  const params = filterParams();
+  // Only where the list has documents with the words are they left out of the answer.
+  if (!T.matches) params.delete('q');
+  return { ask: S.ask, params, key: JSON.stringify([S.ask, String(params)]) };
+}
+
+function sameHolder() {
+  const me = M.ctx.me();
+  const now = JSON.stringify([me.user.id, me.perms, me.all_collections, me.collections?.map((c) => c.id)]);
+  if (now !== holder) forget();
+  holder = now;
+}
+
+// Brings T.close in step with the list on screen, and sees to what it lacks. Does nothing while a list is on its way.
+export function sync() {
+  if (!T.lib || !T.loaded || T.busy || T.stale || T.error || !M.ctx.me() || T.query !== apiQuery()) return;
+  sameHolder();
+  const want = wanted();
+  if (!want) {
+    T.close = null;
+    stop();
+    return;
+  }
+  if (T.close?.key !== want.key || (again && T.close.state === 'ok')) {
+    const kept = answers.get(want.key);
+    if (kept) T.close = { key: want.key, ...kept };
+    else if (want.ask && silent === want.ask) T.close = { key: want.key, state: 'silent', documents: [] };
+    else T.close = { key: want.key, state: 'due', documents: [] };
+    told();
+    if (again && kept) refresh(want);
+  }
+  again = false;
+  if ((T.close.state === 'due' || T.close.state === 'wait') && !timer) schedule(want);
+}
+
+function schedule(want) {
+  if (flight?.key === want.key) return;
+  // An older search's request goes. The server sends a text once, whoever stops waiting for it.
+  stop();
+  clearTimeout(timer);
+  timer = setTimeout(() => { timer = null; send(); }, Math.max(0, want.needs ? 0 : due - Date.now()));
+}
+
+async function post(params, text, signal) {
+  try {
+    const res = await fetch(`/api/search/close?${params}`, {
+      method: 'POST', signal, credentials: 'same-origin', body: JSON.stringify({ text }),
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Archive': '1', 'X-Requested-With': 'XMLHttpRequest' },
+    });
+    if (res.ok) return await res.json();
+  } catch { /* as below */ }
+  return { state: 'silent', documents: [] };
+}
+
+// A result close in meaning opens at its page with no words to mark.
+function kept(res) {
+  if (res.facets) learnNames(res.facets);
+  return { state: res.state, documents: res.documents.map((d) => ({ ...d, near: true })), facets: res.facets };
+}
+
+async function send() {
+  const want = wanted();
+  if (!want || !T.lib) return;
+  if (want.needs) return readAsk(want);
+  if (T.close?.key !== want.key || T.close.state !== 'due') return;
+  T.close.state = 'wait';
+  show();
+  const aborter = new AbortController();
+  const lib = T.lib;
+  flight = { key: want.key, aborter };
+  const res = await post(want.params, want.ask, aborter.signal);
+  if (aborter.signal.aborted || T.lib !== lib) return;
+  flight = null;
+  const got = kept(res);
+  if (got.state === 'ok') answers.set(want.key, got);
+  else if (got.state === 'silent') silent = want.ask;
+  // A reply to an older search is dropped, and what waited for it is asked now.
+  if (T.close?.key !== want.key) return sync();
+  T.close = { key: want.key, ...got };
+  arrive();
+}
+
+async function refresh(want) {
+  const lib = T.lib;
+  const res = await post(want.params, want.ask);
+  if (T.lib !== lib || res.state !== 'ok') return;
+  const got = kept(res);
+  answers.set(want.key, got);
+  if (T.close?.key !== want.key) return;
+  T.close = { key: want.key, ...got };
+  arrive();
+}
+
+// An address that says the search was by meaning: the words are read once, for the text to send.
+async function readAsk(want) {
+  const aborter = new AbortController();
+  const lib = T.lib;
+  flight = { key: want.key, aborter };
+  let data = null;
+  try {
+    const res = await fetch(`/api/search/read?${filterParams()}`, { signal: aborter.signal, credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
+    if (res.ok) data = await res.json();
+  } catch { /* shown as no answer */ }
+  if (aborter.signal.aborted || T.lib !== lib) return;
+  flight = null;
+  if (wanted()?.key !== want.key) return sync();
+  if (data?.ask) S.ask = data.ask;
+  else S.near = false;
+  T.close = null;
+  drawMain();
+  drawRail();
+}
+
+// The panel's first reading is by meaning: its count and documents are what came for the text alone.
+function told() {
+  const first = T.answer?.data.readings[0];
+  if (first?.kind !== 'meaning' || S.q !== first.words || T.close.state === 'due' || T.close.state === 'wait') return;
+  T.answer.close = T.close;
+  closeIn();
+}
+
+const show = () => { if (T.docs.length) drawUnder(); else { drawMain(); drawRail(); } };
+
+function arrive() {
+  // Not set up after all: nothing on the screen speaks of meaning.
+  if (T.close.state === 'off') S.near = false;
+  told();
+  if (T.docs.length) {
+    drawUnder();
+    listed();
+    return;
+  }
+  const nothing = T.close.state !== 'off' && !T.close.documents.length;
+  if (nothing && S.near && fallBack()) return;
+  const at = document.activeElement;
+  const onList = at === document.body || T.main.contains(at);
+  drawMain();
+  drawRail();
+  drawPreview();
+  listed();
+  markShown();
+  closeIn();
+  // Enter was pressed with nothing come yet: the keyboard goes to the first of it.
+  const row = T.follow && onList && T.main.querySelector('.entry[data-id]');
+  if (!row) return;
+  T.follow = false;
+  if (innerWidth >= WIDE || matchMedia('(hover: hover) and (pointer: fine)').matches) moveTo(row);
+}
+
+// The documents close in meaning that are listed, under the words or alone.
+export const closeDocs = () => (S.q && T.close?.state === 'ok' ? T.close.documents : []);
+const waiting = () => T.close?.state === 'due' || T.close?.state === 'wait';
+
+// What stands where no page has the words and meaning stands alone: {waiting, documents}, or null.
+export function alone() {
+  if (T.docs.length || !S.q || !T.close || !(waiting() || closeDocs().length)) return null;
+  return { waiting: waiting(), documents: closeDocs() };
+}
+
+// The counts beside the list are those of what came close where it stands alone.
+export const facets = () => (alone() && !alone().waiting && T.close.facets) || T.facets;

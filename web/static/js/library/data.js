@@ -10,6 +10,7 @@ import { learnNames } from './rail.js';
 import { drawBarCount } from './search.js';
 import { setList, getPlace, setPlace, setAnswer, getAnswer, getSort } from './context.js';
 import { matchTicked, awaitingIds, endSelecting } from './select.js';
+import { closeDocs, changedList } from './meaning.js';
 
 const NO_ACCESS = 'You haven’t been given access to any documents yet. Ask an admin to add you to a group.';
 // The most documents the server gives in one request.
@@ -21,6 +22,7 @@ function addressQuery() {
   const p = filterParams();
   if (S.sort) p.set('sort', S.sort);
   if (S.view === 'grid') p.set('view', 'grid');
+  if (S.near && S.q) p.set('close', '1');
   return p.toString();
 }
 
@@ -51,6 +53,7 @@ function readAddress(text) {
   const best = S.q && p.get('sort') === 'best';
   S.sort = best || SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : getSort();
   S.view = p.get('view') === 'grid' ? 'grid' : 'list';
+  S.near = Boolean(S.q) && p.get('close') === '1';
   if (same) Object.assign(S, { made, left, ask, note });
 }
 
@@ -122,7 +125,7 @@ export function onPopstate() {
 
 const KEPT = ['docs', 'matches', 'next', 'marks', 'facets', 'arrivals', 'base', 'all', 'query'];
 
-function apiQuery() {
+export function apiQuery() {
   const params = filterParams();
   if (S.sort) params.set('sort', S.sort);
   params.set('limit', String(PAGE));
@@ -152,6 +155,12 @@ function dropKept() {
 }
 
 /* ---------- fetching ---------- */
+
+// What a document steps through from: what close in meaning follows the words only where no page of them is left.
+export function listed() {
+  const close = T.next ? [] : closeDocs();
+  setList({ ids: joined(cardRows(), T.docs.concat(close)).map((d) => d.id), query: T.query, cursor: T.next || '', total: T.matches + close.length });
+}
 
 // A page can start on a document the one before ended with, when the list changed between them.
 function joined(have, more) {
@@ -236,6 +245,7 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
   const params = new URLSearchParams(query);
   // The same list again is redrawn around what is already there.
   const same = !more && query === T.query;
+  if (same && !quiet) changedList();
   // "Show more" keeps the rows too: one built anew would stand at an estimate until it came into view again.
   const before = (same || more) && snapshot();
   const answer = () => JSON.stringify([T.docs, T.matches, T.next, T.facets, T.arrivals, T.base, T.matched, T.error]);
@@ -295,7 +305,7 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
     T.noAccess = false;
     T.unchecked = false;
     setStale(false);
-    setList({ ids: joined(cardRows(), T.docs).map((d) => d.id), query: T.query, cursor: T.next || '', total: T.matches });
+    listed();
   } catch (e) {
     if (mine !== M.seq) return false;
     if (T.unchecked) {

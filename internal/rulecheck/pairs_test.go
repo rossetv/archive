@@ -527,7 +527,7 @@ func TestAnAnsweredQuestionLeadsToAnOfferOrOneMoreQuestion(t *testing.T) {
 	first := Question{"How should an amount be written?", []string{"In words", "As printed"}}
 	texts := [2]string{spell, sign}
 	answer := func(rules []string, text string, again bool) (Pair, error) {
-		return Answer(ctx, d, c, "m", rules, texts, text, again)
+		return Answer(ctx, d, c, "m", rules, texts, text, again, "")
 	}
 
 	p.reply = reply(offerQuestion, "", "", "In titles too?")
@@ -583,7 +583,7 @@ func TestAnAnsweredQuestionLeadsToAnOfferOrOneMoreQuestion(t *testing.T) {
 		t.Errorf("sent %+v", sent)
 	}
 
-	if _, err := Answer(ctx, d, nil, "m", rules, texts, "No", false); !errors.Is(err, ErrNotReady) {
+	if _, err := Answer(ctx, d, nil, "m", rules, texts, "No", false, ""); !errors.Is(err, ErrNotReady) {
 		t.Errorf("without a client: %v", err)
 	}
 	if _, err := answer([]string{spell, bare}, "No", false); !errors.Is(err, ErrNoPair) {
@@ -614,7 +614,7 @@ func TestAnExceptionClashesOnlyWhileItStandsBelowTheBroaderRule(t *testing.T) {
 		if _, ok, err := KeepPair(ctx, d, above, texts); ok || err != nil {
 			t.Errorf("%s: kept while it is no clash: %v, %v", name, ok, err)
 		}
-		if _, err := Answer(ctx, d, nil, "m", above, texts, "Both", false); !errors.Is(err, ErrNoPair) {
+		if _, err := Answer(ctx, d, nil, "m", above, texts, "Both", false, ""); !errors.Is(err, ErrNoPair) {
 			t.Errorf("%s: answered while it is no clash: %v", name, err)
 		}
 
@@ -660,7 +660,7 @@ func TestALaterExceptionReplacesAPlainClashAndKeepsWhatWasSaid(t *testing.T) {
 			}
 		case "answered":
 			p.reply = reply(offerChange, "", "Letters from the school keep their title.", "")
-			if _, err := Answer(ctx, d, c, "m", below, texts, "As printed", false); err != nil {
+			if _, err := Answer(ctx, d, c, "m", below, texts, "As printed", false, ""); err != nil {
 				t.Fatal(err)
 			}
 			p.reply = ""

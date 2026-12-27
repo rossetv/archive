@@ -11,10 +11,6 @@ import { tellCount } from './advice.js';
 // Longer than the server gives the AI.
 const ANSWER_LIMIT = 90_000;
 
-const server = {
-  keep: (pair) => api.post('/api/rule-advice/keep-both', { texts: pair.texts }),
-  answer: (pair, answer, again) => api.post('/api/rule-advice/answer', { texts: pair.texts, answer, again }, { timeout: ANSWER_LIMIT }),
-};
 const providers = () => h('a', { href: '#/settings/ai' }, 'Settings, AI providers');
 // Why an answer brought no suggestion, after “You said …, but”.
 const FAILED = {
@@ -49,9 +45,16 @@ export function diff(from, to) {
 
 let parts = 0;
 
+// An answer as cleantext.Line on the server stores it, for the two to be compared.
+const stored = (s) => s.replace(/[^\P{Cc}\t\n\v\f\r\u0085]|[\p{Cf}\p{Cs}\p{Variation_Selector}\uFFFD]/gu, '').replace(/[\s\u0085]+/g, ' ').trim();
+// Where the two cannot both be on screen, the line wins over what follows it.
+const inView = (el) => el?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+
 // Answers on their way, by the two rules' words: the page may be left and drawn anew before one lands.
 // One that failed stays until a page has shown that.
 const underWay = new Map();
+// What was typed and not yet taken, kept the same way.
+const drafts = new Map();
 const nameOf = (p) => JSON.stringify([...p.texts].sort());
 
 // rules() gives [{ key, text }] in the order that now stands; a key is anything that stays the rule's own.
@@ -59,8 +62,7 @@ const nameOf = (p) => JSON.stringify([...p.texts].sort());
 // shown(key, { tone, open, quote, only }) says how the rule is to stand out: tone is 'clash' or '', open while its
 // proposal is, and quote the words of it that clash. only: it is in a clash neither settled nor kept, so nothing
 // else is said of it yet.
-// ask: { keep(pair), answer(pair, text, again) } answers as POST /api/rule-advice/keep-both and /answer do.
-export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun = 'rule' }) {
+export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
   const working = `Working out new ${noun}s…`;
   const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
   const listed = (ns) => (ns.length > 1 ? `${noun}s ${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}` : `${noun} ${ns[0]}`);
@@ -98,7 +100,14 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun
 
   const toggle = (p, key) => {
     open = open?.pair === p && open.key === key ? null : { pair: p, key };
+    // The line pressed stays where it is, though a proposal closing above it would move it.
+    const pressed = () => slots.get(key).el.querySelector(`[data-k="${p.id}"]`);
+    const was = pressed().getBoundingClientRect().top;
     paint();
+    scrollBy({ top: pressed().getBoundingClientRect().top - was, behavior: 'instant' });
+    if (!open) return;
+    inView(slots.get(key).el.querySelector('.adv-acts'));
+    inView(pressed());
   };
 
   // Both rules change where they are shown; nothing is stored until the page saves them.
@@ -106,20 +115,28 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun
     const [first, second] = inOrder(p);
     const n = [number(first), number(second)];
     const merged = p.merged;
+    const old = new Map([first, second].map((k) => [k, rules()[at(k)].text]));
     open = null;
     const edits = merged ? [{ key: first, text: merged }, { key: second, remove: true }]
       : p.keys.filter((k) => newText(p, k)).map((k) => ({ key: k, text: newText(p, k) }));
     const settled = { words: () => {
-      if (merged) return `${Noun}s ${n[0]} and ${n[1]} are now this one ${noun}.`;
+      if (merged) return `Two ${noun}s are now this one.`;
       return edits.length > 1 ? null : 'Changed.';
     }, texts: edits };
     p.settled = settled;
     const back = change(edits);
-    settled.undo = () => {
+    settled.undo = (from) => {
       p.settled = null;
-      back();
+      // Only a rule that still reads as the suggestion goes back: words typed over one stay.
+      if (merged) back();
+      else change(edits.filter((e) => textOf(e.key) === e.text.trim()).map((e) => ({ key: e.key, text: old.get(e.key) })));
       paint();
-      focus(first, p.id);
+      // Where the clash is not shown again, the place under the rule takes the keyboard.
+      const el = slots.get(from)?.el;
+      const to = el?.querySelector(`[data-k="${p.id}"]`) || el;
+      to?.focus({ preventScroll: true });
+      // change() showed the upper rule, which may have left this one off screen.
+      inView(to);
       say(merged ? `Both ${noun}s are back` : 'Your wording is back');
     };
     paint();
@@ -128,20 +145,37 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun
   };
 
   // Another person, or another window, changed one of the two: what was said of them no longer holds.
-  const gone = (p, e) => {
+  // A 404 alone does not say the clash is over: what the server holds does.
+  const gone = async (p, e) => {
     if (e.status !== 404) return false;
-    pairs = pairs.filter((x) => x !== p);
-    open = null;
-    paint();
-    toast(`One of these ${noun}s has changed since, so the suggestion is gone.`);
+    let now;
+    try {
+      now = (await api.get('/api/rule-advice?list=filing')).pairs.find((x) => nameOf(x) === nameOf(p));
+    } catch {
+      return false;
+    }
+    if (!onPage()) return true;
+    p.working = false;
+    if (now) {
+      apply(p, now);
+      p.failed = null;
+      p.again = false;
+      paint();
+      toast('That was not taken. The clash is shown as it now stands.');
+    } else {
+      pairs = pairs.filter((x) => x !== p);
+      open = null;
+      paint();
+      toast(`One of these ${noun}s has changed since, so the suggestion is gone.`);
+    }
     return true;
   };
 
   const keep = async (p, key) => {
     try {
-      apply(p, await ask.keep(p));
+      apply(p, await api.post('/api/rule-advice/keep-both', { texts: p.texts }));
     } catch (e) {
-      if (onPage() && !gone(p, e)) toast(e.message, { kind: 'bad' });
+      if (onPage() && !await gone(p, e) && onPage()) toast(e.message, { kind: 'bad' });
       return;
     }
     p.kept = true;
@@ -155,17 +189,20 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun
 
   // Shows how an answer ended, unless the page was left: then the next one drawn takes it from here.
   const follow = async (p, job) => {
-    const { pair, e } = await job.done;
+    const { pair, taken, e } = await job.done;
     if (!onPage()) return;
-    p.working = false;
     if (pair) {
+      p.working = false;
       apply(p, pair);
-      p.typed = '';
       p.again = false;
-      say(p.question ? 'One more question' : 'A suggestion is ready');
+      if (taken) {
+        p.typed = '';
+        say(p.question ? 'One more question' : 'A suggestion is ready');
+      } else toast('This was answered elsewhere meanwhile.');
     } else {
       underWay.delete(nameOf(p));
-      if (gone(p, e)) return;
+      if (await gone(p, e) || !onPage()) return;
+      p.working = false;
       p.failed = e.fault || { 409: 'noai', 429: 'busy' }[e.status] || 'unanswered';
       say('No suggestion yet');
     }
@@ -185,11 +222,14 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun
     job.done = (async () => {
       try {
         // Kept with the pair even if a rule was edited meanwhile: it holds again once the words are put back.
-        const got = await ask.answer(p, text, Boolean(again));
+        const got = await api.post('/api/rule-advice/answer', { texts: p.texts, question, answer: text, again: Boolean(again) }, { timeout: ANSWER_LIMIT });
         if (got.failed) throw Object.assign(new Error('unanswered'), { fault: got.fault });
         // The server holds it now, so a page drawn from here on reads it there.
         underWay.delete(name);
-        return { pair: got.pair };
+        // A question that no longer waited was answered with the pair as it stands, under what was said then.
+        const taken = stored(got.pair.said) === stored(text);
+        if (taken) drafts.delete(name);
+        return { pair: got.pair, taken };
       } catch (e) {
         job.failed = true;
         if (e.status === 404) underWay.delete(name);
@@ -211,7 +251,7 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun
   const question = (p) => {
     const field = h('input', { class: 'field', type: 'text', maxlength: 300, 'data-k': 'field', 'aria-label': 'Your answer', placeholder: 'In your own words', value: p.typed || '' });
     const send = h('button', { type: 'submit', class: 'btn small', disabled: !p.typed?.trim() }, 'Answer');
-    field.oninput = () => { p.typed = field.value; send.disabled = !field.value.trim(); };
+    field.oninput = () => { p.typed = field.value; drafts.set(nameOf(p), p.typed); send.disabled = !field.value.trim(); };
     return [
       h('div', { class: 'clash-ask' }, p.question),
       h('div', { class: 'clash-answers' }, p.answers.map((text, i) => h('button', { type: 'button', class: 'chip', 'data-k': `answer-${i}`, onclick: () => answer(p, text) }, text))),
@@ -224,6 +264,10 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun
   // What changes is always read in full. A long run of words that stay is cut, and one press shows it.
   const reworded = (p, key) => {
     const runs = diff(textOf(key), newText(p, key));
+    const text = `text-${p.keys.indexOf(key)}`;
+    // With most words changed, old and new mixed could not be read.
+    const stay = runs.filter((r) => !r.tag).reduce((n, r) => n + words(r.text).length, 0);
+    if (stay * 2 < words(textOf(key)).length) return h('div', { tabindex: '-1', 'data-k': text }, h('del', null, textOf(key)), h('br'), h('ins', null, newText(p, key)));
     const last = runs.at(-1);
     const count = words(last.text).length;
     const cut = !last.tag && count > LONG && !p.whole?.has(key);
@@ -271,10 +315,10 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun
     const wins = `${Noun} ${number(inOrder(p)[0])} wins`;
     const id = `clash-${part}-${p.id}-${p.keys.indexOf(key)}`;
     const quiet = p.kept && !mine;
-    let more = p.same ? `One ${noun} would do` : `${wins}, unless you change them`;
+    let more = p.same ? `One ${noun} would do` : `${wins}, unless changed`;
     if (p.working) more = working;
     else if (p.failed) more = 'No suggestion yet';
-    return [h('button', { type: 'button', class: ['adv-line', !quiet && 'warn'], 'data-k': p.id, 'aria-expanded': String(mine), 'aria-controls': id, onclick: () => toggle(p, key) },
+    return [h('button', { type: 'button', class: ['adv-line', !quiet && 'warn clash-line'], 'data-k': p.id, 'aria-expanded': String(mine), 'aria-controls': id, onclick: () => toggle(p, key) },
       quiet ? [icon('info', 's'), h('span', null, `You kept this and ${noun} ${n} as they are.${p.same ? '' : ` ${wins}.`}`)]
         : [icon('sparkle', 's'), h('b', null, p.same ? `Says the same as ${noun} ${n}` : `Clashes with ${noun} ${n}`), !mine && h('span', { class: 'cut' }, more)],
       icon(mine ? 'chevron-up' : 'chevron-down', 's')),
@@ -289,7 +333,7 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun
     // A partner deleted since has no number.
     const together = () => (at(partner.key) < 0 ? 'Changed.' : `Changed together with ${noun} ${number(partner.key)}.`);
     return h('div', { class: 'adv-line good' }, icon('check', 's'), h('span', null, p.settled.words() || together(), ' Not saved yet. ',
-      h('button', { type: 'button', class: 'adv-retry', 'data-k': 'undo', onclick: () => p.settled.undo() }, 'Undo')));
+      h('button', { type: 'button', class: 'adv-retry', 'data-k': 'undo', onclick: () => p.settled.undo(key) }, 'Undo')));
   };
 
   const nodes = (key) => {
@@ -311,7 +355,7 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun
     // The control pressed has been drawn anew, or has gone.
     // While an answer is worked out the element itself holds the keyboard, so that the answer's button can take it.
     const find = (sel) => slot.el.querySelector(sel);
-    const to = find(`[data-k="${had.dataset.k}"]`) || find('[data-k="use"]') || find('[data-k="retry"]') || (!find('.spinner') && find('[data-k]')) || slot.el;
+    const to = find(`[data-k="${had.dataset.k}"]`) || find('[data-k="use"]') || find('[data-k="retry"]') || (!find('.spinner') && (find('[data-k="answer-0"]') || find('[data-k]'))) || slot.el;
     to.focus({ preventScroll: true });
     if (caret !== null && to.matches('input')) to.setSelectionRange(caret, caret);
   };
@@ -339,6 +383,7 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun
         if (!had) {
           const p = { ...f, keys: [undefined, undefined] };
           const name = nameOf(p);
+          p.typed = drafts.get(name);
           const job = underWay.get(name) || before.get(name);
           before.delete(name);
           if (job) {
@@ -360,7 +405,7 @@ export function pairAdvice({ rules, change, shown = () => {}, ask = server, noun
     },
     // What to put under a rule. It draws itself again whenever something it says has changed.
     element(key) {
-      const el = h('div', { tabindex: '-1' });
+      const el = h('div', { class: 'clash-slot', tabindex: '-1' });
       slots.set(key, { el });
       return el;
     },

@@ -41,12 +41,18 @@ div.adv-line > .spinner { margin-top: calc((1lh - var(--size-spinner-small)) / 2
 .clash-fix { display: grid; grid-template-columns: auto 1fr; gap: var(--space-10); }
 .clash-fix + .clash-fix { margin-top: var(--space-8); }
 .clash-fix ins { border-radius: var(--radius-thumb); background-color: var(--colour-accent-wash-strong); text-decoration: none; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-.clash-fix [tabindex='-1']:focus { outline: none; }
+.clash-fix [tabindex='-1']:focus:not(:focus-visible) { outline: none; }
+/* Scrolled into view, a line clears the bar above and the save bar below. */
+.clash-slot, .clash-slot > .adv-line { scroll-margin: calc(var(--safe-top) + var(--space-64)) 0 calc(var(--safe-bottom) + var(--size-bar) + var(--space-24)); }
+/* Scrolled into view, the buttons clear the save bar too. */
+.clash-says ~ .adv-acts { scroll-margin-bottom: calc(var(--safe-bottom) + var(--size-bar) + var(--space-24)); }
 .clash-fix del { color: var(--colour-text-tertiary); }
 .adv .clash-said { margin-top: var(--space-10); }
 /* A rule in two clashes: the next line stands clear of the open proposal above it. */
 .adv:not([hidden]) + .adv-line { margin-top: var(--space-16); }
 .clash-failed { margin-top: var(--space-12); }
+/* On a phone what follows from the clash takes a line of its own, or it would be cut to a few letters. */
+@media (width < 700px) { .clash-line { flex-wrap: wrap; row-gap: 0; } .clash-line > .cut { order: 1; flex-basis: 100%; } }
 .clash-ask { margin-top: var(--space-16); font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
 .clash-answers { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-10); }
 .clash-answers .chip { height: auto; min-height: var(--size-control); padding-block: var(--space-6); white-space: normal; text-align: start; }

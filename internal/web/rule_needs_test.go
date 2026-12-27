@@ -373,6 +373,16 @@ func TestKeepingBothLastsWhileTheRulesKeepTheirWords(t *testing.T) {
 	}
 }
 
+func questionJSON(answer, question string, again bool) string {
+	body, _ := json.Marshal(api.RuleAnswerRequest{Texts: [2]string{spellRule, signRule}, Answer: answer, Question: question, Again: again})
+	return string(body)
+}
+
+// secondQuestion answers for a model that asks once more.
+func secondQuestion(string) string {
+	return `{"offer":"ask","new_upper":"","new_lower":"","merged":"","note":"","question":"In titles too?","answers":["Yes","No"]}`
+}
+
 // asked is an env with one pair whose question waits.
 func asked(t *testing.T) *adviceEnv {
 	t.Helper()
@@ -416,6 +426,46 @@ func TestAnAnswerAboutRulesIsStoredThoughItsAskerLeft(t *testing.T) {
 	again := e.ok(t, 200, "POST", "/api/rule-advice/answer", answerJSON(spellRule, signRule, "Another."))
 	if !strings.Contains(again, `"pair":`) || !strings.Contains(again, codeRule) || strings.Contains(again, "Another.") || e.calls() != calls {
 		t.Errorf("answer = %s, calls %d", again, e.calls()-calls)
+	}
+}
+
+func TestAnAnswerToAQuestionThatNoLongerWaitsIsNotTaken(t *testing.T) {
+	e := asked(t)
+	e.reply = secondQuestion
+	e.ok(t, 200, "POST", "/api/rule-advice/answer", questionJSON("The code.", "Which way?", false))
+	calls := e.calls()
+	for name, body := range map[string]string{
+		"a lost response tried again": questionJSON("The code.", "Which way?", false),
+		"a second person":             questionJSON("The sign.", "Which way?", false),
+		"again, not to the first":     questionJSON("The sign.", "In titles too?", true),
+	} {
+		got := e.ok(t, 200, "POST", "/api/rule-advice/answer", body)
+		if !strings.Contains(got, `"pair":`) || !strings.Contains(got, `"said":"The code."`) || e.calls() != calls {
+			t.Errorf("%s: %s, calls %d", name, got, e.calls()-calls)
+		}
+	}
+	e.ok(t, 200, "POST", "/api/rule-advice/answer", questionJSON("The sign.", "Which way?", true))
+	if p := e.pairs(t); e.calls() != calls+1 || p[0].Said != "The sign." {
+		t.Errorf("answering the first again: %+v, calls %d", p, e.calls()-calls)
+	}
+	e.reply = judge
+	e.ok(t, 200, "POST", "/api/rule-advice/answer", questionJSON("Yes", "In titles too?", false))
+	if p := e.pairs(t); p[0].Said != "Yes" || p[0].Question != "" {
+		t.Errorf("answering the question that waits: %+v", p)
+	}
+}
+
+func TestAnAnswerWhoseQuestionChangedWhileTheAIThoughtIsNotStored(t *testing.T) {
+	e := asked(t)
+	e.reply = func(string) string {
+		if _, err := e.f.DB.W.Exec(`UPDATE rule_pairs SET question = 'Another way?'`); err != nil {
+			t.Error(err)
+		}
+		return secondQuestion("")
+	}
+	got := e.ok(t, 200, "POST", "/api/rule-advice/answer", questionJSON("The code.", "Which way?", false))
+	if p := e.pairs(t); !strings.Contains(got, "Another way?") || p[0].Said != "" || p[0].Question != "Another way?" {
+		t.Errorf("answer = %s, pairs = %+v", got, p)
 	}
 }
 

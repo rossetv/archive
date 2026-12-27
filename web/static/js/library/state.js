@@ -35,8 +35,9 @@ export const S = {
   f: Object.fromEntries(FACETS.map((k) => [k, new Set()])),
   r: {},
   // Of the last search: the filters it made, as [key, value], the words left in the box once taken, the text to ask
-  // by meaning, what to say of the words shown, and whether the search is by meaning.
-  made: [], left: '', ask: '', note: null, near: false,
+  // by meaning, what to say of the words shown, whether the search is by meaning, and whether it is down to filters
+  // because meaning gave no answer.
+  made: [], left: '', ask: '', note: null, near: false, unheard: false,
   // Where the person typed in a find box, opened a list in full, or folded a group by hand.
   finds: {}, more: new Set(), fold: new Map(),
   shown: false, // the order is the one the arrivals card's Show gave
@@ -52,7 +53,7 @@ export function leaveBest() {
 // The words go, and the filters they made.
 export function dropSearch() {
   for (const [k, v] of S.made) S.f[k]?.delete(v);
-  Object.assign(S, { q: '', made: [], left: '', ask: '', note: null, near: false });
+  Object.assign(S, { q: '', made: [], left: '', ask: '', note: null, near: false, unheard: false });
   leaveBest();
 }
 

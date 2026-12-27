@@ -156,6 +156,7 @@ const NOTHING_CLOSE = 'Nothing else comes close in meaning.';
 // nothing above it moves.
 function under() {
   const c = T.close;
+  if (T.docs.length && S.unheard) return h('div', { id: 'under' }, h('p', { class: 'looking' }, NO_ANSWER));
   if (!T.docs.length || !S.q || !c || c.state === 'off') return null;
   const found = closeDocs();
   let kids = null;

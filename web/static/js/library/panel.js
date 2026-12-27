@@ -113,9 +113,12 @@ async function ask(params, signal) {
   return { readings: [], documents: [], mended: [], whole: true };
 }
 
-// The list, its filters and the chips show this reading; with none, what was typed.
-function apply(choice) {
+// The list, its filters and the chips show this reading; with none, what was typed. unheard: it stands in for a
+// reading by meaning that got no answer.
+function apply(choice, unheard = false) {
   const { q, hand, kept, noDate, data } = T.answer;
+  // With words, asking again says so; filters alone leave nothing to ask.
+  S.unheard = unheard && !choice.words;
   const before = filterParams().toString();
   const filters = choice?.filters || [];
   for (const k of READ_KEYS) {
@@ -274,7 +277,7 @@ export function fallBack() {
   T.answer.fell = true;
   T.lit = i;
   T.doc = -1;
-  apply(list[i]);
+  apply(list[i], T.close?.state === 'silent');
   if (T.shut) {
     T.input.value = list[i].words;
     S.left = list[i].words;
@@ -330,6 +333,7 @@ export async function take() {
 // read again within the new one.
 export function changedByHand() {
   const pending = unread();
+  S.unheard = false;
   T.read = null;
   T.answer = null;
   if (T.panel) T.panel.hidden = true;

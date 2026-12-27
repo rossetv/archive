@@ -243,3 +243,15 @@ test.describe('for somebody who does not see every collection', () => {
     expect(sam.filter((id) => out.includes(id))).toEqual([]);
   });
 });
+
+test('with no answer, a search that becomes a filter alone still says so, until it changes', async ({ page, standin }) => {
+  await standin.control('/ai', { embed: 'down' });
+  const box = await open(page);
+  await box.fill('invoice embarrassing');
+  await expect(page.getByRole('button', { name: 'Remove Invoice' })).toBeVisible();
+  await expect(page.locator('#under')).toHaveText(NO_ANSWER);
+  await page.getByRole('button', { name: 'Clear search' }).first().click();
+  await expect(page.getByRole('button', { name: 'Remove Invoice' })).toHaveCount(0);
+  await expect(rows(page).first()).toBeVisible();
+  await expect(page.locator('#under')).toHaveCount(0);
+});

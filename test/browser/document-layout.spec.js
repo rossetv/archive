@@ -124,11 +124,11 @@ test('Back from page 17 is one step to the list where it was left, and Forward a
   const restoration = () => page.evaluate(() => history.scrollRestoration);
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, samples.agreement);
   await expect.poll(restoration).toBe('manual');
+  // Until it has taken its own shape, a landscape one, what is on it is still to move.
+  await expect.poll(() => leaf(page, 17).evaluate((el) => el.offsetHeight / el.offsetWidth)).toBeLessThan(1);
   await leaf(page, 17).evaluate((el) => el.scrollIntoView({ behavior: 'instant' }));
   await expect(page).toHaveURL(/page=17/);
-  // Until it has taken its own shape, a landscape one, what is on it is still to move.
   await expect(page.getByRole('img', { name: 'Page 17 of 48', exact: true })).toBeVisible();
-  await expect.poll(() => leaf(page, 17).evaluate((el) => el.offsetHeight / el.offsetWidth)).toBeLessThan(1);
   // Part of the way down it.
   await page.evaluate(() => scrollBy(0, 300));
   await expect.poll(() => topOf(page, 17)).toBeLessThan(0);

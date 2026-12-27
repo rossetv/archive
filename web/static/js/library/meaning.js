@@ -21,6 +21,8 @@ let silent = '';
 let due = 0;
 let timer = null;
 let flight = null; // {key, aborter}
+// How many times what is up has been asked for again.
+let refreshes = 0;
 let again = false;
 
 const forget = () => { answers.clear(); silent = ''; };
@@ -135,7 +137,7 @@ function kept(res) {
 
 // Takes out of a kept answer what is in Trash by now, or out of this person's reach. Each document is asked for by
 // itself, so that nothing is sent to be heard by meaning again.
-async function prune(key) {
+async function prune(key, mine) {
   const lib = T.lib;
   const kept = answers.get(key) || (T.close?.key === key && T.close);
   if (!kept) return;
@@ -148,7 +150,7 @@ async function prune(key) {
       if (e.status === 403 || e.status === 404) gone.add(d.id);
     }
   }));
-  if (T.lib !== lib || !gone.size) return;
+  if (T.lib !== lib || mine !== refreshes || !gone.size) return;
   const got = { ...kept, documents: kept.documents.filter((d) => !gone.has(d.id)) };
   answers.set(key, got);
   if (T.close?.key !== key) return;
@@ -206,12 +208,14 @@ async function send() {
 
 async function refresh(want) {
   const lib = T.lib;
+  const mine = ++refreshes;
   const standing = answers.get(want.key);
   if (standing) standing.visit = lib;
   const res = await post(want.params, want.ask);
-  if (T.lib !== lib) return;
+  // One asked for earlier may come after a later one, and would bring back what has gone since.
+  if (T.lib !== lib || mine !== refreshes) return;
   // With no answer, what is kept stands, less what has gone.
-  if (res.state !== 'ok') return prune(want.key);
+  if (res.state !== 'ok') return prune(want.key, mine);
   const got = kept(res);
   answers.set(want.key, got);
   if (T.close?.key !== want.key || wanted()?.key !== want.key) return;

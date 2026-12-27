@@ -582,3 +582,35 @@ test('with filters on, no page and no answer, the empty list still says meaning 
   await expect(page.locator('.empty')).toContainText('Some filters are on');
   await expect(page.locator('.empty')).toContainText('isn’t answering just now');
 });
+
+test('an answer asked for earlier that comes after a later one is dropped', async ({ page }) => {
+  const box = await open(page);
+  await box.fill(HEATING);
+  await expect(close(page).nth(1)).toBeVisible();
+  await box.press('Enter');
+  const [first, second] = await close(page).evaluateAll((all) => all.map((el) => el.dataset.id));
+
+  const old = gate();
+  const fetched = gate();
+  let asks = 0;
+  await page.route('**/api/search/close*', async (route) => {
+    if (asks++) return route.continue();
+    // Answered before the second has gone, and kept back.
+    const response = await route.fetch();
+    fetched.release();
+    await old.held;
+    await route.fulfill({ response });
+  });
+  const filed = () => page.evaluate(async () => (await window.appModule('library/data.js')).filed());
+  expect(await toTrash(page, first)).toBe(204);
+  await filed();
+  await fetched.held;
+  expect(await toTrash(page, second)).toBe(204);
+  await filed();
+  await expect(page.locator(`#close .entry[data-id="${second}"]`)).toHaveCount(0);
+  const late = page.waitForResponse('**/api/search/close*');
+  old.release();
+  await (await late).finished();
+  await drawn(page);
+  await expect(page.locator(`#close .entry[data-id="${second}"]`)).toHaveCount(0);
+});

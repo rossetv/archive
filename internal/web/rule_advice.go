@@ -469,10 +469,11 @@ func (s *ruleAdvice) fly(asker context.Context, job ruleJob, f *ruleFlight) {
 	}
 	// A verdict already stored says nothing of the provider today.
 	if f.advice.Asked {
+		asked := askedAI{choice, c}
 		var e *ai.Error
 		s.mu.Lock()
 		if errors.As(f.err, &e) && e.NoModel {
-			s.refused = &askedAI{choice, c}
+			s.refused = &asked
 		} else if f.err == nil {
 			s.refused = nil
 		}
@@ -480,18 +481,22 @@ func (s *ruleAdvice) fly(asker context.Context, job ruleJob, f *ruleFlight) {
 		if job.asked != nil {
 			job.asked(ctx)
 		}
-		s.note(ctx, providers[choice.Provider], f.err)
+		s.note(ctx, asked, f.err)
 	}
 }
 
 // note records what a check heard of the provider where that changes whether it
 // is asked unasked. An answer after a refusal also starts what had stopped, as
 // trying the saved model in Settings does.
-func (s *ruleAdvice) note(ctx context.Context, p provider, err error) {
+func (s *ruleAdvice) note(ctx context.Context, asked askedAI, err error) {
+	p := providers[asked.choice.Provider]
 	var e *ai.Error
 	switch {
 	case errors.As(err, &e) && (e.Fault == health.FaultKey || e.Fault == health.FaultBilling):
-		s.heard(ctx, p, err)
+		// A refusal of a key or a model since replaced says nothing of the new one.
+		if !s.aiChanged(ctx, asked) {
+			s.heard(ctx, p, err)
+		}
 	case err == nil && s.refusing(p.part) != "":
 		s.proved(p.part)
 		s.heard(ctx, p, nil)

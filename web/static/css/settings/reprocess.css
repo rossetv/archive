@@ -15,7 +15,6 @@
 /* The box the settings pages put a consequence in, for the pages that load no other. */
 .run-impact { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-12) var(--space-14); border-radius: var(--radius-row); background: var(--colour-fill); font-size: var(--font-size-callout); overflow-wrap: anywhere; }
 .stays-put { display: block; }
-.toast .stays-put { font-size: var(--font-size-footnote); font-weight: var(--font-weight-regular); color: var(--colour-text-secondary); }
 .when a, .job a, .impact a { text-decoration: underline; text-underline-offset: 0.2em; }
 
 .jobs { margin-top: var(--space-20); }
@@ -53,9 +52,6 @@
 .panel-foot:has(.undo-all) { background: linear-gradient(transparent, var(--glass-tint-solid) var(--space-16)); }
 @media (width >= 700px) { .panel-foot > .undo-all { margin-right: auto; } }
 @media (width < 700px) { .panel-foot > .run-done { flex-basis: 100%; } }
-/* Beside a second sentence the button would squeeze the words into a column. */
-.toast.to-check:has(.stays-put) { flex-wrap: wrap; justify-content: flex-end; }
-.toast.to-check:has(.stays-put) .msg { flex-basis: calc(100% - var(--space-32)); }
 @media (width < 700px) {
   .toast.to-check { flex-wrap: wrap; justify-content: flex-end; }
   .toast.to-check .msg { flex-basis: calc(100% - var(--space-32)); }

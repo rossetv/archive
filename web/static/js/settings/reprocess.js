@@ -300,13 +300,9 @@ export async function offer(ctx, { subject, documents, text = 'Saved for new doc
   const key = subjects[0].key || 'rules';
   dismiss(key);
   const check = !full || n === undefined ? 'Check filed ones too' : `Check the ${count(n)} filed ${n === 1 ? 'one' : 'ones'} too`;
-  const put = byInstruction(subjects);
-  offers.set(key, ctx.toast(put ? `${text}. ${PUT}` : text, { kind: 'ok', sticky: true, dismiss: () => {}, action: { label: label || check, fn: () => { ask(ctx, subjects, { name }); } } }));
+  offers.set(key, ctx.toast(text, { kind: 'ok', sticky: true, dismiss: () => {}, action: { label: label || check, fn: () => { ask(ctx, subjects, { name }); } } }));
   // Its button's words are long, so a phone puts it under the message; the message box is the newest there is.
-  const box = [...document.querySelectorAll('.toasts > .toast.running:not(.tray, .leaving)')].at(-1);
-  box?.classList.add('to-check');
-  // Said whole, and shown with the second sentence in quiet text.
-  if (put) box?.querySelector('.msg').replaceChildren(text, h('span', { class: 'stays-put' }, PUT));
+  [...document.querySelectorAll('.toasts > .toast.running:not(.tray, .leaving)')].at(-1)?.classList.add('to-check');
 }
 
 /* ---------- the runs ---------- */

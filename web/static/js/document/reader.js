@@ -80,7 +80,8 @@ function scrolled() {
   const foot = () => {
     if (!matchMedia('(width < 700px)').matches) return bar() ? innerHeight - bar().offsetTop + 8 : 0;
     const tabs = document.querySelector('.tabs-row');
-    return tabs ? innerHeight - tabs.offsetParent.offsetTop - tabs.offsetTop + 8 : 0;
+    // Laid out for paper there are no tabs to clear.
+    return tabs?.offsetParent ? innerHeight - tabs.offsetParent.offsetTop - tabs.offsetTop + 8 : 0;
   };
   const inset = () => ({ top: parseFloat(getComputedStyle(column()).scrollMarginTop) || 0, bottom: foot() });
   const line = () => {

@@ -187,7 +187,7 @@ export function drawBar() {
   const enlarge = readable() && st.mode !== 'text' && st.scroll && tool('Enlarge', '+', 'expand', () => openCloseup());
   // At the top of a phone the tools and the place read are two pills; elsewhere one bar holds everything.
   const next = h('div', { class: narrow ? 'bar doc' : 'bar glass dense fit doc', role: 'toolbar', 'aria-label': 'Document' },
-    // Seen however far the pages are read, where no details stand beside them. A phone's page says it above the paper.
+    // Seen however far the pages are read, where no details stand beside them. A phone says it on its tabs.
     !narrow && d.in_trash && h('span', { class: 'trashed row-flex' },
       h('span', { class: 'in-trash row-flex' }, icon('trash', 's'), 'In Trash'),
       can('restore') && h('button', { type: 'button', class: 'btn primary small in-trash-restore', 'aria-busy': st.restoring && 'true', 'aria-disabled': st.restoring && 'true', onclick: restoreHere },

@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
@@ -71,8 +72,9 @@ type options struct {
 	data, mode, ai  string
 	port, docs, ctl int
 	tls, empty      bool
-	pages           bool
+	pages, american bool
 	attributes      string
+	model           string
 }
 
 func main() {
@@ -85,6 +87,8 @@ func main() {
 	flag.BoolVar(&o.empty, "empty", false, "seed nothing; standin.json gets the one-time setup link")
 	flag.BoolVar(&o.pages, "pages", false, "add long, mixed and tall documents, named in standin.json")
 	flag.StringVar(&o.attributes, "attributes", "", "add the household with attributes: settings (Account, Team and Club on) or library (every ready-made one on)")
+	flag.BoolVar(&o.american, "american", false, "add a few documents with American spellings")
+	flag.StringVar(&o.model, "model", "gpt-5-mini", "OpenAI model that files documents; one with a known price, such as gpt-6-luna, shows costs")
 	flag.IntVar(&o.ctl, "control", 0, "control endpoint port (0 picks a free one)")
 	flag.StringVar(&o.ai, "ai", "ok", "fake AI mode after seeding; not ok leaves one document processing or failing")
 	flag.Parse()
@@ -165,7 +169,11 @@ func run(o options) {
 		ch := settings.AIChoice{Provider: "openai", Model: "gpt-5-mini"}
 		must(a.Settings.Put(ctx, settings.KeyPublicURL, public))
 		must(a.Secrets.Set(ctx, secrets.OpenAIKey, secrets.OpenAIHost, creds.AIKey))
-		must(a.Settings.Put(ctx, settings.KeyAI, settings.AI{OCR: ch, Classify: ch, Embed: settings.AIChoice{Provider: "openai", Model: "text-embedding-3-small"}}))
+		filing := settings.AIChoice{Provider: "openai", Model: o.model}
+		if !slices.ContainsFunc(openAIModels, func(m [2]string) bool { return m[0] == o.model }) {
+			openAIModels = append(openAIModels, [2]string{o.model})
+		}
+		must(a.Settings.Put(ctx, settings.KeyAI, settings.AI{OCR: ch, Classify: filing, Embed: settings.AIChoice{Provider: "openai", Model: "text-embedding-3-small"}}))
 	}
 	// Before Run, whose poller dials the saved server by itself: a copy of a real
 	// install's folder must not have its mailbox read. The other saved addresses
@@ -186,6 +194,9 @@ func run(o options) {
 		}
 		if o.pages {
 			lib.addPageSamples(ctx, ids["alex"])
+		}
+		if o.american {
+			lib.addAmerican(ctx, ids["alex"])
 		}
 	}
 	duplicate := pagesPDF(makePaper(1, 1).Pages, nil, "")

@@ -288,11 +288,19 @@ func (c *control) serve(port int) string {
 	decode := func(r *http.Request, v any) error { return json.NewDecoder(r.Body).Decode(v) }
 	handle("POST /ai", func(r *http.Request) (any, error) {
 		var q struct {
-			Mode    string `json:"mode"`
-			DelayMs int    `json:"delayMs"`
+			Mode     string `json:"mode"`
+			DelayMs  int    `json:"delayMs"`
+			Batch    string `json:"batch"`
+			NoAnswer *int   `json:"noanswer"`
 		}
 		if err := decode(r, &q); err != nil {
 			return nil, err
+		}
+		if err := half.Set(q.Batch, q.NoAnswer); err != nil {
+			return nil, err
+		}
+		if q.Mode == "" && (q.Batch != "" || q.NoAnswer != nil) {
+			return ok, nil
 		}
 		if q.Mode == "slow" && q.DelayMs == 0 {
 			q.DelayMs = 20000
@@ -305,6 +313,7 @@ func (c *control) serve(port int) string {
 		fake.set(q.Mode, time.Duration(q.DelayMs)*time.Millisecond)
 		return ok, nil
 	})
+	handle("GET /batches", func(*http.Request) (any, error) { return half.Counts(), nil })
 	handle("POST /retry", func(r *http.Request) (any, error) {
 		res, err := c.a.DB.W.ExecContext(r.Context(), `UPDATE jobs SET run_after = 0 WHERE state = 'queued'`)
 		if err != nil {

@@ -1,9 +1,8 @@
 package pipeline
 
-// Filling one attribute on documents already filed. What is still to be done is
-// in attribute_fills, so a restart carries on, and what is done in
-// attribute_filled while any is left. It has no rows in jobs: arrivals
-// go first, and a failure here never sends a document to Review.
+// Filling an added attribute on documents it was left out of. What is still to
+// be done is in attribute_fills, so a restart carries on. It has no rows in
+// jobs: arrivals go first, and a failure here never sends a document to Review.
 
 import (
 	"context"
@@ -12,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"strconv"
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
@@ -47,7 +47,7 @@ func (p *Pipeline) WakeFill() {
 	}
 }
 
-// Fill fills in the attributes asked for on older documents, one document at a
+// Fill fills in the attributes queued in attribute_fills, one document at a
 // time, until ctx ends. It looks when it starts, when woken and every five
 // minutes.
 func (p *Pipeline) Fill(ctx context.Context) {
@@ -66,9 +66,6 @@ func (p *Pipeline) Fill(ctx context.Context) {
 		}
 	}
 }
-
-// FillResting reports whether the fill's last try found no AI provider to use.
-func (p *Pipeline) FillResting() bool { return p.fillResting.Load() }
 
 // filling is one row of attribute_fills.
 type filling struct {
@@ -97,6 +94,17 @@ func (p *Pipeline) fillDocument(ctx context.Context, f filling) (wait time.Durat
 			wait, err = p.fillFailed(ctx, f, fmt.Errorf("fill panicked: %v", v))
 		}
 	}()
+	p.setFilling(f.attribute.ID, f.document)
+	defer p.setFilling(0, 0)
+	// Looked at only now it is marked: a run that started since took it over.
+	var queued bool
+	if err := p.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM attribute_fills WHERE attribute_id = ? AND document_id = ?)`,
+		f.attribute.ID, f.document).Scan(&queued); err != nil {
+		return fillLook, err
+	}
+	if !queued {
+		return 0, nil
+	}
 	d, ok, err := p.load(ctx, f.document)
 	if err != nil {
 		return fillLook, err
@@ -114,7 +122,6 @@ func (p *Pipeline) fillDocument(ctx context.Context, f filling) (wait time.Durat
 	}
 	c, err := p.client(ctx, cfg.Classify)
 	if errors.Is(err, ErrNoKey) {
-		p.fillResting.Store(true)
 		return fillLook, nil
 	}
 	if err != nil {
@@ -143,7 +150,9 @@ func (p *Pipeline) fillDocument(ctx context.Context, f filling) (wait time.Durat
 	if !providerDown(err) {
 		p.fillPause = 0
 	}
-	p.fillResting.Store(providerDown(err) || providerRefuses(err))
+	if err == nil {
+		p.used(ctx, ai.Provider(cfg.Classify.Provider), cfg.Classify.Model, wayFill, classify.FillAsk(in).Bytes(), res.Usage)
+	}
 	// A write that fails counts as a try too, or the document would be paid for
 	// again at once, for ever.
 	if err == nil {
@@ -167,18 +176,14 @@ func (p *Pipeline) nextFill(ctx context.Context) (f filling, wait time.Duration,
 			continue
 		}
 		var left bool
-		if err := p.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM attribute_fills WHERE attribute_id = ?1)
-			OR EXISTS (SELECT 1 FROM attribute_filled WHERE attribute_id = ?1)`, a.ID).Scan(&left); err != nil {
+		if err := p.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM attribute_fills WHERE attribute_id = ?)`, a.ID).Scan(&left); err != nil {
 			return f, fillLook, err
 		}
 		if !left {
 			continue
 		}
 		if err := p.DB.Write(ctx, func(tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM attribute_fills WHERE attribute_id = ?`, a.ID); err != nil {
-				return err
-			}
-			_, err := tx.ExecContext(ctx, `DELETE FROM attribute_filled WHERE attribute_id = ?`, a.ID)
+			_, err := tx.ExecContext(ctx, `DELETE FROM attribute_fills WHERE attribute_id = ?`, a.ID)
 			return err
 		}); err != nil {
 			return f, fillLook, err
@@ -214,35 +219,50 @@ func (p *Pipeline) nextFill(ctx context.Context) (f filling, wait time.Duration,
 	return f, 0, nil
 }
 
+func (p *Pipeline) setFilling(attribute, document int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.filling = [2]int64{attribute, document}
+}
+
+func (p *Pipeline) isFilling(attribute, document int64) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.filling == [2]int64{attribute, document}
+}
+
 // wants reports whether the attribute is empty on the document and nobody set
 // it by hand, and gives the document's collection.
 func wants(ctx context.Context, q db.Queryer, a attributes.Attribute, doc int64) (collection int64, yes bool, err error) {
 	var col sql.NullInt64
 	var bits int64
 	var held, hand bool
-	var empty string
-	switch a.Builtin {
-	case "sender":
-		empty = "d.sender_id IS NOT NULL"
-	case "type":
-		empty = "d.type_id IS NOT NULL"
-	case "person":
-		empty = "EXISTS (SELECT 1 FROM document_people x WHERE x.document_id = d.id)"
-	case "tag":
-		empty = "EXISTS (SELECT 1 FROM document_tags x WHERE x.document_id = d.id)"
-	case "note":
-		empty = "d.note <> ''"
-	default:
-		empty = `EXISTS (SELECT 1 FROM document_values x WHERE x.document_id = d.id AND x.attribute_id = ?1)
-			OR EXISTS (SELECT 1 FROM document_details x WHERE x.document_id = d.id AND x.attribute_id = ?1)`
-	}
-	err = q.QueryRowContext(ctx, `SELECT d.collection_id, d.set_by_person, `+empty+`,
+	err = q.QueryRowContext(ctx, `SELECT d.collection_id, d.set_by_person, `+heldSQL(a)+`,
 		EXISTS (SELECT 1 FROM document_by_hand h WHERE h.document_id = d.id AND h.attribute_id = ?1)
-		FROM documents d WHERE d.id = ?2`, a.ID, doc).Scan(&col, &bits, &held, &hand) //nolint:gosec // empty is one of fixed texts
+		FROM documents d WHERE d.id = ?2`, a.ID, doc).Scan(&col, &bits, &held, &hand) //nolint:gosec // fixed texts and numbers
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil
 	}
 	return col.Int64, err == nil && !held && !hand && classify.Field(bits)&fieldOf[a.Key] == 0, err
+}
+
+// heldSQL is true of a document d that holds something for the attribute.
+func heldSQL(a attributes.Attribute) string {
+	switch a.Builtin {
+	case "sender":
+		return "d.sender_id IS NOT NULL"
+	case "type":
+		return "d.type_id IS NOT NULL"
+	case "person":
+		return "EXISTS (SELECT 1 FROM document_people x WHERE x.document_id = d.id)"
+	case "tag":
+		return "EXISTS (SELECT 1 FROM document_tags x WHERE x.document_id = d.id)"
+	case "note":
+		return "d.note <> ''"
+	}
+	id := strconv.FormatInt(a.ID, 10)
+	return "EXISTS (SELECT 1 FROM document_values x WHERE x.document_id = d.id AND x.attribute_id = " + id + ")" +
+		" OR EXISTS (SELECT 1 FROM document_details x WHERE x.document_id = d.id AND x.attribute_id = " + id + ")"
 }
 
 // filled takes a row off the list, and says how long to wait, as fillOne does.
@@ -254,18 +274,8 @@ func (p *Pipeline) filled(ctx context.Context, f filling) (time.Duration, error)
 }
 
 func dropFill(ctx context.Context, tx *sql.Tx, f filling) error {
-	for _, q := range []string{
-		`INSERT OR IGNORE INTO attribute_filled (attribute_id, document_id) SELECT ?1, id FROM documents WHERE id = ?2`,
-		`DELETE FROM attribute_fills WHERE attribute_id = ?1 AND document_id = ?2`,
-		// The count of what is done goes with the last one a fill can still do.
-		`DELETE FROM attribute_filled WHERE attribute_id = ?1 AND NOT EXISTS (SELECT 1 FROM attribute_fills x
-			JOIN documents d ON d.id = x.document_id WHERE x.attribute_id = ?1 AND d.trashed_at IS NULL)`,
-	} {
-		if _, err := tx.ExecContext(ctx, q, f.attribute.ID, f.document); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := tx.ExecContext(ctx, `DELETE FROM attribute_fills WHERE attribute_id = ? AND document_id = ?`, f.attribute.ID, f.document)
+	return err
 }
 
 // providerRefuses reports a key, an account or a model the provider does not take.
@@ -352,31 +362,7 @@ func (p *Pipeline) applyFill(ctx context.Context, d document, f filling, res cla
 			return dropFill(ctx, tx, f)
 		}
 		a := &applier{p: p, ctx: ctx, tx: tx, id: d.id, now: p.Now().Unix()}
-		switch x.Builtin {
-		case "sender":
-			if res.Sender != "" {
-				err = a.setRef("sender", x.Key, "senders", "sender_id", sql.NullInt64{}, res.Sender)
-			}
-		case "type":
-			if res.Type != "" {
-				err = a.setRef("type", x.Key, "types", "type_id", sql.NullInt64{}, res.Type)
-			}
-		case "person":
-			err = a.setList(x.Key, "person", res.People)
-		case "tag":
-			err = a.setList(x.Key, "tags", res.Tags)
-		case "note":
-			if res.Note != "" {
-				err = a.set("note", "note", res.Note, strJSON(""), strJSON(res.Note))
-			}
-		default:
-			if x.Kind == attributes.ID {
-				err = a.fillAccount(x, set.On("sender"), res)
-			} else if v, ok := res.Values[x.Key]; ok {
-				err = a.setValue(x, v)
-			}
-		}
-		if err != nil {
+		if err := a.fill(x, set, res); err != nil {
 			return err
 		}
 		if err := store.Reindex(ctx, tx, []int64{d.id}); err != nil {
@@ -384,6 +370,36 @@ func (p *Pipeline) applyFill(ctx context.Context, d document, f filling, res cla
 		}
 		return dropFill(ctx, tx, f)
 	})
+}
+
+// fill writes the answer for the one attribute, which the document does not hold.
+func (a *applier) fill(x attributes.Attribute, set attributes.Set, res classify.Result) error {
+	switch x.Builtin {
+	case "sender":
+		if res.Sender != "" {
+			return a.setRef("sender", x.Key, "senders", "sender_id", sql.NullInt64{}, res.Sender)
+		}
+	case "type":
+		if res.Type != "" {
+			return a.setRef("type", x.Key, "types", "type_id", sql.NullInt64{}, res.Type)
+		}
+	case "person":
+		return a.setList(x.Key, "person", res.People)
+	case "tag":
+		return a.setList(x.Key, "tags", res.Tags)
+	case "note":
+		if res.Note != "" {
+			return a.set("note", "note", res.Note, strJSON(""), strJSON(res.Note))
+		}
+	default:
+		if x.Kind == attributes.ID {
+			return a.fillAccount(x, set.On("sender"), res)
+		}
+		if v, ok := res.Values[x.Key]; ok {
+			return a.setValue(x, v)
+		}
+	}
+	return nil
 }
 
 // fillAccount is the account of a fill, which asks nothing: where a person

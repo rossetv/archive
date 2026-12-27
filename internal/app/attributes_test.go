@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/settings"
@@ -83,7 +85,19 @@ func TestAnAttributeIsFilledAndTriedWithoutARestart(t *testing.T) {
 
 	f.as(t, session, "PATCH", "/api/attributes/about", `{"on":true}`)
 	f.eventually(t, "the form was not tried after an attribute was turned on", `SELECT COUNT(*) FROM form_trials`)
-	f.as(t, session, "POST", "/api/attributes/about/fill", "")
+	// The fake has no batch routes, so the run is at full price.
+	if err := f.app.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO no_half_price (provider, model, at) VALUES ('openai', 'fake-model', ?)`, time.Now().Unix())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const subjects = `"subjects":[{"key":"about","way":"fill"}]`
+	var estimate api.Estimate
+	if err := json.Unmarshal([]byte(f.as(t, session, "POST", "/api/reprocess/estimate", "{"+subjects+"}")), &estimate); err != nil {
+		t.Fatal(err)
+	}
+	f.as(t, session, "POST", "/api/reprocess", "{"+subjects+`,"agreed":"`+estimate.Agreed+`"}`)
 	f.eventually(t, "the fill was not done", `SELECT COUNT(*) FROM attribute_values v JOIN document_values d ON d.value_id = v.id WHERE d.document_id = ? AND v.name = 'Car'`, id)
 	f.as(t, session, "GET", "/api/activity", "")
 

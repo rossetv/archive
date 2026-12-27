@@ -49,6 +49,8 @@ func seedPerf(t *testing.T) (*db.DB, attributes.Set) {
 		must(`INSERT INTO users (id, email, created_at) VALUES (1,'alex@example.com',1),(2,'sam@example.com',1)`)
 		must(`INSERT INTO collections (id, name) VALUES (1,'Home'),(2,'Work'),(3,'Tax')`)
 		must(`UPDATE attributes SET enabled = 1`)
+		// Origin's own two, so that the ids below are free.
+		must(`DELETE FROM attribute_values`)
 		must(`INSERT INTO attributes (id, key, name, kind, position, made_at) VALUES (100, 'a100', 'Renewal', 'date', 100, 1)`)
 		for table, n := range map[string]int{"senders": 500, "types": 40, "people": 10, "tags": 400} {
 			for i := 1; i <= n; i++ {

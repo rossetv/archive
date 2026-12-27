@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
@@ -119,6 +120,7 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 	if hasAdded(in.Attributes) && p.Health != nil {
 		p.Health.Forget(health.Attributes)
 	}
+	p.used(ctx, ai.Provider(cfg.Classify.Provider), cfg.Classify.Model, "filing", classify.FillAsk(in).Bytes(), res.Usage)
 	var pl classifyPayload
 	payloadOf(job, &pl)
 	if err := p.applyClassification(ctx, d, set, in.Attributes, res, pl.GaveUp, later || refusedNow); err != nil {
@@ -283,6 +285,10 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 	if err != nil {
 		return err
 	}
+	digital, known, err := p.lookAtOrigin(ctx, d)
+	if err != nil {
+		return err
+	}
 	err = p.DB.Write(ctx, func(tx *sql.Tx) error {
 		var cur struct {
 			title, note      string
@@ -308,9 +314,8 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		// counts too. A sender's history also holds what Settings did to the list.
 		mask := classify.Field(cur.bits)
 		if mask&classify.FieldDate == 0 {
-			var edited bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = 'date' AND undone_at IS NULL
-				AND (user_id IS NOT NULL OR via_claude = 1))`, d.id).Scan(&edited); err != nil {
+			edited, err := dateEdited(ctx, tx, d.id)
+			if err != nil {
 				return err
 			}
 			if edited {
@@ -462,12 +467,22 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				return err
 			}
 		}
+		// Once the collection is settled: Origin may apply only in some.
+		if known {
+			if err := a.setOrigin(digital); err != nil {
+				return err
+			}
+		}
 		if fillLater {
 			for _, x := range have {
-				if isFive(x) || !applies(x.Key) || byHand[x.Key] {
+				if isFive(x) || x.ByArchive() || !applies(x.Key) || byHand[x.Key] {
 					continue
 				}
-				if _, err := tx.ExecContext(ctx, `INSERT INTO attribute_fills (attribute_id, document_id) VALUES (?, ?)
+				// Not where a run of it has the document still to do, or has it out.
+				if _, err := tx.ExecContext(ctx, `INSERT INTO attribute_fills (attribute_id, document_id) SELECT ?1, ?2
+					WHERE NOT EXISTS (SELECT 1 FROM reprocess_documents x JOIN reprocess_runs r ON r.id = x.run_id
+						WHERE x.document_id = ?2 AND r.attribute_id = ?1 AND r.state <> 'ended'
+						AND (x.state IN ('sent', 'answered') OR x.state = 'waiting' AND r.state = 'running'))
 					ON CONFLICT DO UPDATE SET tries = 0, after = 0`, x.ID, d.id); err != nil {
 					return err
 				}
@@ -548,6 +563,13 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 	return err
 }
 
+// dateEdited reports whether the history holds a person's edit of the date.
+func dateEdited(ctx context.Context, q db.Queryer, id int64) (edited bool, err error) {
+	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = 'date' AND undone_at IS NULL
+		AND (user_id IS NOT NULL OR via_claude = 1))`, id).Scan(&edited)
+	return edited, err
+}
+
 // rerunByClaude reports whether Claude was the last to ask for the document to be
 // run again. Entries with no one behind them are Archive's own restarts, which
 // carry on what was asked before.
@@ -601,7 +623,8 @@ func collectionExists(ctx context.Context, tx *sql.Tx, id int64) bool {
 	return tx.QueryRowContext(ctx, `SELECT 1 FROM collections WHERE id = ?`, id).Scan(&one) == nil
 }
 
-// applier writes the changes of one classification and their history.
+// applier writes the changes of one classification, or of a run over filed
+// documents, and their history.
 type applier struct {
 	p   *Pipeline
 	ctx context.Context
@@ -609,6 +632,9 @@ type applier struct {
 	id  int64
 	now int64
 	fix string
+	// batch is that of the run writing, so that it can be undone as a whole.
+	batch string
+	wrote bool
 }
 
 // missing reports whether the model left the date or sender out, and sets fix
@@ -627,8 +653,15 @@ func (a *applier) missing(res classify.Result, set classify.Field) bool {
 }
 
 func (a *applier) log(field string, oldJ, newJ any) error {
-	_, err := a.tx.ExecContext(a.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new)
-		VALUES (?, ?, NULL, 0, ?, ?, ?)`, a.id, a.now, field, oldJ, newJ)
+	// A run writes over no hand mark, and records that it found none: undo takes
+	// a mark it finds later as put since.
+	var batch, wasSet any
+	if a.batch != "" {
+		batch, wasSet = a.batch, false
+	}
+	a.wrote = true
+	_, err := a.tx.ExecContext(a.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch, was_set)
+		VALUES (?, ?, NULL, 0, ?, ?, ?, ?, ?)`, a.id, a.now, field, oldJ, newJ, batch, wasSet)
 	return err
 }
 

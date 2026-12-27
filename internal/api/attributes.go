@@ -108,17 +108,13 @@ type SettingsAttribute struct {
 	On               bool        `json:"on"`
 	Documents        int         `json:"documents"`
 	Advice           *RuleAdvice `json:"advice,omitempty"`
-	// Filling is absent unless a fill of older documents runs.
-	Filling *AttributeFilling `json:"filling,omitempty"`
-}
-
-// AttributeFilling is how far a fill is, over the documents the caller sees:
-// Done of Total, both 0 when none of theirs is left. Resting means it waits for
-// the AI provider.
-type AttributeFilling struct {
-	Done    int  `json:"done"`
-	Total   int  `json:"total"`
-	Resting bool `json:"resting,omitempty"`
+	// RuleEdited means the rule changed since the attribute was added or last
+	// turned on.
+	RuleEdited bool `json:"rule_edited,omitempty"`
+	// ByArchive means Archive fills it in itself, from the file and without AI.
+	ByArchive bool `json:"by_archive,omitempty"`
+	// Values are Origin's two, digital first.
+	Values []Ref `json:"values,omitempty"`
 }
 
 // AttributesResponse answers GET /api/attributes (perm manage_settings, as all
@@ -140,13 +136,11 @@ type ReadyAttribute struct {
 }
 
 // NewAttributeRequest is the body of POST /api/attributes, which answers
-// SettingsAttribute. Fill asks for it to be filled in on documents already
-// filed.
+// SettingsAttribute. What is already filed is filled in by POST /api/reprocess.
 type NewAttributeRequest struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	Rule string `json:"rule"`
-	Fill bool   `json:"fill,omitempty"`
 }
 
 // AttributePatchRequest is the body of PATCH /api/attributes/{key}, which
@@ -194,12 +188,6 @@ type AttributeMergeRequest struct {
 	Into string `json:"into"`
 }
 
-// FillResponse answers /api/attributes/{key}/fill: how many documents a fill
-// would take (GET) or has queued (POST).
-type FillResponse struct {
-	Documents int `json:"documents"`
-}
-
 // AttributeRuleRequest is the body of POST /api/attributes/check and
 // /api/attributes/keep, for an attribute stored or not. They answer
 // RuleAdvice, or RuleAdviceRefusal when no check was made.
@@ -211,9 +199,12 @@ type AttributeRuleRequest struct {
 	Rule string `json:"rule"`
 }
 
-// PutBackRequest is the body of POST /api/attributes/put-back.
+// PutBackRequest is the body of POST /api/attributes/put-back: a ready-made
+// attribute deleted too long ago to be undone, by Builtin, or any deleted one by
+// Key.
 type PutBackRequest struct {
-	Builtin string `json:"builtin"`
+	Builtin string `json:"builtin,omitempty"`
+	Key     string `json:"key,omitempty"`
 }
 
 // AttributeSetupRequest is the body of PUT /api/attributes/setup: the

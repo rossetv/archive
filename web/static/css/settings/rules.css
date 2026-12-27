@@ -38,14 +38,17 @@
 .card > .rule:first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
 .card > .rule:last-child { border-end-start-radius: inherit; border-end-end-radius: inherit; }
 
-/* Each attribute's rule, read in full beside the way to change it. */
-.attr-rules .body b { font-weight: var(--font-weight-semibold); }
-.attr-rules .body .s { white-space: pre-line; }
-.attr-rules .rule > .btn { flex: none; }
-@media (width < 700px) { .spage .attr-rules .rule { flex-wrap: nowrap; } }
-
-/* The list of classification rules. */
-.rules-list .put-and-add { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); }
+/* The list of instructions. */
+.rules-list .put-and-add { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); }
+@media (width < 700px) {
+  .rules-list .sgroup-h { flex-wrap: wrap; }
+  .rules-list .sgroup-h > div:first-child { flex-basis: 100%; }
+  .rules-list .put-and-add { flex: 1; }
+}
+/* A default as it came stands in one line, so that the household's own stand out. */
+@media (width >= 700px) { .rules-list .rule.standard:not(.in-pair) .two-lines { -webkit-line-clamp: 1; } }
+.rules-list .rule .not-saved { margin-top: var(--space-4); font-size: var(--font-size-footnote); color: var(--colour-accent); }
+.rules-list .rule .check-filed { margin: var(--space-6) 0 0 calc(-1 * var(--space-14)); }
 .rules-list .rule .num { padding-top: 9px; }
 .rules-list .rule .body { padding-top: 7px; }
 .rules-list .rule.open .num { padding-top: 11px; }

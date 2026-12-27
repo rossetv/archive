@@ -18,9 +18,9 @@ export function needsLook() {
     rules.length > 0 && h('div', { class: 'card list-card rules-need', 'data-box': true }, rules.map(ruleRow)));
 }
 
-// A clash of two classification rules, or a rule of any kind that can't work: what it is called and where it is put right.
+// A clash of two instructions, or an instruction or rule that can't work: what it is called and where it is put right.
 const RULES = {
-  filing: (r) => [r.numbers.length > 1 ? `Rules ${r.numbers[0]} and ${r.numbers[1]} clash` : `Rule ${r.numbers[0]} can’t work`, `#/settings/rules/${r.id}`],
+  filing: (r) => [r.numbers.length > 1 ? `Instructions ${r.numbers[0]} and ${r.numbers[1]} clash` : `Instruction ${r.numbers[0]} can’t work`, `#/settings/rules/${r.id}`],
   collection: (r) => [`Collection rule ${r.numbers[0]} can’t work`, `#/settings/collections/${r.numbers[0]}`],
   attribute: (r) => [`The rule for ${r.name} can’t work`, `#/settings/attributes/${r.id}`],
 };
@@ -31,7 +31,7 @@ function ruleRow(r) {
   const act = clash ? 'Settle' : 'Fix';
   return h('div', { class: ['li col rule-need', clash ? 'warn' : 'bad'], 'data-key': `${r.list} ${r.id || r.numbers[0]}` },
     h('span', { class: 'avatar small' }, icon(clash ? 'rules' : 'warning', 's')),
-    h('div', { class: 'grow' }, h('a', { class: 't', href: page }, title), h('div', { class: 's' }, clash ? `${r.reason} For now, rule ${r.numbers[0]} wins.` : r.reason)),
+    h('div', { class: 'grow' }, h('a', { class: 't', href: page }, title), h('div', { class: 's' }, clash ? `${r.reason} For now, instruction ${r.numbers[0]} wins.` : r.reason)),
     h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small', 'aria-label': `${act}: ${title}`, onclick: () => A.st.ctx.navigate(page) }, act)));
 }
 

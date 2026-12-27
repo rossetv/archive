@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -58,7 +59,7 @@ func write(t *testing.T, d *db.DB, fn func(tx *sql.Tx) error) {
 func TestANewArchiveHoldsTheReadyMadeOnes(t *testing.T) {
 	d := open(t)
 	got, want := load(t, d), Ready()
-	if len(got) != 11 || len(want) != 11 {
+	if len(got) != 12 || len(want) != 12 {
 		t.Fatalf("%d in the database, %d ready-made", len(got), len(want))
 	}
 	for i := range got {
@@ -240,5 +241,82 @@ func TestAnAttributeIsCalledByItsWordUntilItIsRenamed(t *testing.T) {
 		if got := s.Word(field); got != want {
 			t.Errorf("Word(%q) = %q, want %q", field, got, want)
 		}
+	}
+}
+
+func TestOnlyOriginIsFilledInByArchive(t *testing.T) {
+	for _, a := range Ready() {
+		if a.ByArchive() != (a.Key == "origin") {
+			t.Errorf("%s: by Archive = %v", a.Key, a.ByArchive())
+		}
+	}
+}
+
+func TestAValueOfOriginIsFoundThroughARenameAMergeAndADeletion(t *testing.T) {
+	d := open(t)
+	ctx := context.Background()
+	value := func(digital bool) (id int64) {
+		t.Helper()
+		write(t, d, func(tx *sql.Tx) (err error) {
+			id, err = OriginValue(ctx, tx, digital)
+			return err
+		})
+		return id
+	}
+	name := func(id int64) (n string) {
+		t.Helper()
+		if err := d.R.QueryRow(`SELECT name FROM attribute_values WHERE id = ?`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	digital, scanned := value(true), value(false)
+	if name(digital) != "Digital-born" || name(scanned) != "Scanned" {
+		t.Fatalf("%q and %q", name(digital), name(scanned))
+	}
+	exec(t, d, `UPDATE attribute_values SET name = 'On paper' WHERE name = 'Scanned'`)
+	if got := value(false); got != scanned {
+		t.Errorf("renamed: %d, want %d", got, scanned)
+	}
+	// Merged into another value, which keeps the name as an alias.
+	exec(t, d,
+		`INSERT INTO attribute_values (id, attribute_id, name) SELECT 900, id, 'Paper' FROM attributes WHERE key = 'origin'`,
+		`DELETE FROM attribute_values WHERE name = 'On paper'`,
+		`INSERT INTO attribute_aliases (attribute_id, name, value_id) SELECT id, 'On paper', 900 FROM attributes WHERE key = 'origin'`)
+	if got := value(false); got != 900 {
+		t.Errorf("merged: %d, want 900", got)
+	}
+	if got := value(true); got != digital {
+		t.Errorf("the other one moved: %d", got)
+	}
+	exec(t, d, `DELETE FROM attribute_values WHERE id = 900`)
+	if got := value(false); got == 900 || name(got) != "On paper" || value(false) != got {
+		t.Errorf("deleted: %d, %q", got, name(got))
+	}
+}
+
+func TestAnUndoneMergeOfTheValuesOfOriginGivesScansTheirOwnBack(t *testing.T) {
+	d := open(t)
+	ctx := context.Background()
+	scan := func() (id int64) {
+		t.Helper()
+		write(t, d, func(tx *sql.Tx) (err error) {
+			id, err = OriginValue(ctx, tx, false)
+			return err
+		})
+		return id
+	}
+	scanned := scan()
+	exec(t, d,
+		`INSERT INTO attribute_aliases (attribute_id, name, value_id) SELECT attribute_id, 'Scanned', id FROM attribute_values WHERE name = 'Digital-born'`,
+		`DELETE FROM attribute_values WHERE name = 'Scanned'`)
+	if merged := scan(); merged == scanned {
+		t.Fatalf("merged: %d", merged)
+	}
+	exec(t, d,
+		`DELETE FROM attribute_aliases WHERE name = 'Scanned'`,
+		fmt.Sprintf(`INSERT INTO attribute_values (id, attribute_id, name) SELECT %d, id, 'Scanned' FROM attributes WHERE key = 'origin'`, scanned))
+	if got := scan(); got != scanned {
+		t.Errorf("after the undo: %d, want %d", got, scanned)
 	}
 }

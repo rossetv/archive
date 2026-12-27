@@ -949,9 +949,9 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	if n := s.count(ctx, ruleCount); n > 0 {
 		collections += ", " + plural(n, "rule", "rules")
 	}
-	rules := "No rules"
+	rules := "No instructions"
 	if n := s.count(ctx, `SELECT count(*) FROM classification_rules`); n > 0 {
-		rules = plural(n, "rule", "rules")
+		rules = plural(n, "instruction", "instructions")
 	}
 	attributesCard := card("attributes", "Attributes", "info", "")
 	if set, err := attributes.Load(ctx, s.DB.R); err == nil {

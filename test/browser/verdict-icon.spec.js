@@ -6,7 +6,7 @@ test.use({ ownStandin: true });
 const RULES = {
   'Can’t work': 'Bills: Email me a reminder when one is due.',
   'Could be better': 'Keepsakes: Tag the important stuff.',
-  'This rule looks good': 'Garden: Tag garden club papers.',
+  'This instruction looks good': 'Garden: Tag garden club papers.',
 };
 
 // The icon's colour and middle, against those of the words beside it.
@@ -36,10 +36,9 @@ test('the icon beside each verdict has the colour of its words and stands level 
   await page.goto('/#/settings/rules');
   const rows = page.locator('.rules-list .rule');
   await expect(rows.first()).toBeVisible();
-  // A new rule goes to the top, so they are added from the last.
-  for (const text of Object.values(RULES).reverse()) {
-    await page.getByRole('button', { name: 'Add rule' }).click();
-    const field = page.getByRole('textbox', { name: 'Rule 1', exact: true });
+  for (const [i, text] of Object.values(RULES).entries()) {
+    await page.getByRole('button', { name: new RegExp(`^Edit instruction ${i + 1}: `) }).click();
+    const field = page.getByRole('textbox', { name: `Instruction ${i + 1}`, exact: true });
     await field.fill(text);
     await field.press('Enter');
   }

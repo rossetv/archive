@@ -155,7 +155,7 @@ func (s *ruleAdvice) wanted(ctx context.Context, seen map[ruleKey]bool) (ruleJob
 		return ruleJob{}, false, err
 	}
 	for _, a := range set {
-		if !a.On() {
+		if !a.On() || a.ByArchive() {
 			continue
 		}
 		draft := attributeDraft(a)

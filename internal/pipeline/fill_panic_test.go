@@ -36,7 +36,7 @@ func TestAPanicInAFillCountsATryForTheDocument(t *testing.T) {
 	// One slot, which each panic must give back.
 	p.Limiter = jobs.NewLimiter(1)
 	var calls atomic.Int32
-	p.Client = panickingClient(&calls)
+	p.Deps.Client = panickingClient(&calls)
 	for range fillTries + 1 {
 		e.exec(t, `UPDATE attribute_fills SET after = 0`)
 		_, _ = p.fillOne(context.Background())
@@ -57,7 +57,7 @@ func TestAPanicInTheTrialOfTheFormDoesNotEndTheProgram(t *testing.T) {
 	// One slot, which the panic must give back.
 	p.Limiter = jobs.NewLimiter(1)
 	var calls atomic.Int32
-	p.Client = panickingClient(&calls)
+	p.Deps.Client = panickingClient(&calls)
 	p.TryForm(context.Background())
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
 		p.mu.Lock()
@@ -70,7 +70,7 @@ func TestAPanicInTheTrialOfTheFormDoesNotEndTheProgram(t *testing.T) {
 			t.Fatal("the trial never ended")
 		}
 	}
-	p.Client = e.p.Client
+	p.Deps.Client = e.p.Deps.Client
 	p.TryForm(context.Background())
 	e.until(t, `SELECT COUNT(*) FROM form_trials WHERE ok = 1`, nil, "1")
 }

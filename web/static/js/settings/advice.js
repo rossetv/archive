@@ -9,9 +9,6 @@ import { say } from './ui.js';
 
 const LABEL = { broken: 'Can’t work', improve: 'Could be better' };
 const TONE = { broken: 'bad', improve: 'warn' };
-const CHECKING = 'Checking this rule…';
-const GOOD = 'This rule looks good';
-const KEPT = 'You kept this rule as it is';
 const UNCHECKED = 'Not checked yet';
 const PROVIDERS = 'Settings, AI providers';
 // Why a rule was not checked: the words, or those on either side of the link to where it is put right.
@@ -32,6 +29,7 @@ const CHECK_LIMIT = 90_000;
 
 const providers = () => h('a', { href: '#/settings/ai' }, PROVIDERS);
 const linked = ([words, end]) => [words, end && [providers(), end]];
+const capital = (word) => word.charAt(0).toUpperCase() + word.slice(1);
 const spoken = ([words, end]) => (end ? `${words}${PROVIDERS}${end}` : words);
 
 // Both outlive a visit: a save draws the page anew, and a check may still be running then.
@@ -130,7 +128,10 @@ function ask(key, source, text) {
 // One for each visit of a page. of is "filing", "collection" or an attributeRule(). The page calls attach
 // for every plain-language rule it draws, load once, and stop as it is left. found(pairs) is given the clashes
 // of the filing list, at the load and after each check.
-export function advice(of, found = () => {}) {
+export function advice(of, found = () => {}, noun = 'rule') {
+  const checkingWords = `Checking this ${noun}…`;
+  const goodWords = `This ${noun} looks good`;
+  const keptWords = `You kept this ${noun} as it is`;
   loadStyles('settings/advice');
   const source = typeof of === 'string' ? listSource(of) : of;
   const list = source.key;
@@ -182,7 +183,7 @@ export function advice(of, found = () => {}) {
       const a = await source.keep(text);
       Object.assign(entries.get(text), { a });
       open = null;
-      say(KEPT);
+      say(keptWords);
       paintAll();
       tellCount();
       source.kept?.();
@@ -206,8 +207,8 @@ export function advice(of, found = () => {}) {
 
   const nodes = (slot, { kind, a, open: isOpen, retry: again, none }) => {
     const { id, text } = slot;
-    if (kind === 'checking') return [h('div', { class: 'adv-line' }, h('span', { class: 'spinner' }), CHECKING)];
-    if (kind === 'good') return [h('div', { class: 'adv-line good' }, icon('check', 's'), GOOD)];
+    if (kind === 'checking') return [h('div', { class: 'adv-line' }, h('span', { class: 'spinner' }), checkingWords)];
+    if (kind === 'good') return [h('div', { class: 'adv-line good' }, icon('check', 's'), goodWords)];
     if (kind === 'unchecked') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, UNCHECKED))];
     if (kind === 'noai') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, linked(NO_AI)))];
     if (kind === 'failed') {
@@ -218,15 +219,15 @@ export function advice(of, found = () => {}) {
     const line = (cls, ...inner) => h('button', {
       type: 'button', class: ['adv-line', cls], 'data-k': 'line', 'aria-expanded': String(Boolean(isOpen)), 'aria-controls': id, onclick: () => toggle(text),
     }, inner, icon(isOpen ? 'chevron-up' : 'chevron-down', 's'));
-    if (kind === 'kept') return [line('', icon('info', 's'), h('span', null, KEPT)), h('div', { id, hidden: true })];
+    if (kind === 'kept') return [line('', icon('info', 's'), h('span', null, keptWords)), h('div', { id, hidden: true })];
     return [
       line(TONE[a.verdict], icon(a.verdict === 'broken' ? 'warning' : 'sparkle', 's'), h('b', null, LABEL[a.verdict]), !isOpen && h('span', { class: 'cut' }, a.reason)),
       h('div', { class: 'adv', id, hidden: !isOpen },
         h('p', null, a.reason),
-        a.rewrite && [h('div', { class: 'adv-k' }, 'Suggested rule'), h('div', { class: 'adv-fix' }, a.rewrite), a.note && h('p', { class: 'adv-more' }, a.note)],
+        a.rewrite && [h('div', { class: 'adv-k' }, `Suggested ${noun}`), h('div', { class: 'adv-fix' }, a.rewrite), a.note && h('p', { class: 'adv-more' }, a.note)],
         none && h('p', { class: 'adv-more' }, 'Not checked again: no AI is set up. Set one up in ', providers(), '.'),
         h('div', { class: 'adv-acts' },
-          a.rewrite && h('button', { type: 'button', class: 'btn primary small', 'data-k': 'use', onclick: () => { open = null; slot.use(a.rewrite); } }, 'Use this rule'),
+          a.rewrite && h('button', { type: 'button', class: 'btn primary small', 'data-k': 'use', onclick: () => { open = null; slot.use(a.rewrite); } }, `Use this ${noun}`),
           !a.kept && h('button', { type: 'button', class: 'btn small', 'data-k': 'keep', onclick: (ev) => busy(ev.currentTarget, () => keep(text)) }, 'Keep mine'),
           // The verdict in view is an old one.
           again && h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: (ev) => busy(ev.currentTarget, () => retry(text)) }, 'Try again'))),
@@ -278,7 +279,7 @@ export function advice(of, found = () => {}) {
   const tell = (text, words) => {
     if (!entries.get(text)?.wanted || quiet(text)) return;
     const n = numberOf(text);
-    say(`${n ? `Rule ${n}` : 'Your rule'}: ${words}`);
+    say(`${n ? `${capital(noun)} ${n}` : `Your ${noun}`}: ${words}`);
   };
 
   async function run(text) {
@@ -289,7 +290,7 @@ export function advice(of, found = () => {}) {
     const saved = justSaved.get(list)?.get(text);
     if (saved) saved.sent = true;
     paintAll();
-    if (e.wanted && !quiet(text)) say(`Checking ${numberOf(text) ? `rule ${numberOf(text)}` : 'your rule'}…`);
+    if (e.wanted && !quiet(text)) say(`Checking ${numberOf(text) ? `${noun} ${numberOf(text)}` : `your ${noun}`}…`);
     const { a, status } = await ask(keyOf(text), source, text);
     e.checking = false;
     if (a) {
@@ -326,7 +327,7 @@ export function advice(of, found = () => {}) {
     if (entries.get(text) !== e) return;
     if (e.a.failed) { if (v !== 'works' && !e.draft) tell(text, spoken(ready || down ? failure(e.a) : NO_AI)); }
     else if (TONE[v] && !e.a.kept) tell(text, `${LABEL[v]}. ${e.a.reason}`);
-    else if (e.good) tell(text, GOOD);
+    else if (e.good) tell(text, goodWords);
   }
 
   // The AI answers again: the rules still due are checked as on opening the page.

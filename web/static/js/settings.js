@@ -15,9 +15,10 @@ const NAV = [
   ['Archive', [
     ['signin', 'Sign-in', 'key', 'manage_settings'], ['users', 'Users and groups', 'users', 'manage_users'],
     ['collections', 'Collections', 'folder', 'manage_settings'], ['ai', 'AI providers', 'sparkle', 'manage_settings'],
-    ['rules', 'Classification rules', 'rules', 'manage_settings'], ['email', 'Email inbox', 'mail', 'manage_settings'],
+    ['rules', 'Classification rules', 'rules', 'manage_settings'], ['attributes', 'Attributes', 'tag', 'manage_settings'],
+    ['email', 'Email inbox', 'mail', 'manage_settings'],
     ['confirmations', 'Confirmation emails', 'send', 'manage_settings'],
-    ['attributes', 'Attributes', 'tag', 'manage_settings'], ['claude', 'Claude connector', 'plug', 'manage_settings'],
+    ['claude', 'Claude connector', 'plug', 'manage_settings'],
   ]],
   ['Records', [['log', 'Security log', 'log', 'manage_settings']]],
 ];
@@ -32,7 +33,6 @@ const PAGES = {
   rules: () => import('./settings/rules.js'),
   email: () => import('./settings/email.js'),
   confirmations: () => import('./settings/confirmations.js'),
-  attributes: () => import('./settings/attributes.js'),
   // Not in NAV, so its own address is no page: it is reached through an attribute's key.
   attribute: () => import('./settings/attribute.js'),
   claude: () => import('./settings/claude.js'),
@@ -49,9 +49,10 @@ function markFailing(nav, ctx) {
 }
 
 // The pages with stylesheets of their own.
-const STYLED = ['overview', 'account', 'signin', 'users', 'ai', 'email', 'confirmations', 'attributes', 'claude', 'log'];
-// Attributes is built of the rules' rows and the values' table too.
+const STYLED = ['overview', 'account', 'signin', 'users', 'ai', 'email', 'confirmations', 'rules', 'attributes', 'claude', 'log'];
+// Attributes are rows of the rules' kind, and each attribute's page has a values' table too.
 const SHEETS = {
+  rules: ['rules', 'advice', 'taxonomy', 'attributes'],
   attributes: ['rules', 'advice', 'taxonomy', 'attributes', 'attribute'],
   // The email pages borrow the choice of a kind and the values set under a step.
   email: ['email', 'signin', 'claude'],
@@ -80,21 +81,40 @@ export async function render(root, params, ctx) {
   // The router empties the root on every navigation, so this render is out of date once its placeholder is gone.
   const waiting = root.appendChild(h('div'));
   const key = page === 'attributes' && params.key;
-  const load = (key ? PAGES.attribute() : PAGES[page]()).catch((e) => { console.error(e); return null; });
-  const sheets = STYLED.includes(page) ? SHEETS[page] || [page] : [];
+  // The attributes are a section of the rules' page, with an address of their own.
+  const both = !key && (page === 'rules' || page === 'attributes');
+  const load = (key ? PAGES.attribute() : PAGES[both ? 'rules' : page]()).catch((e) => { console.error(e); return null; });
+  const sheets = STYLED.includes(page) ? SHEETS[both ? 'rules' : page] || [page] : [];
   const [mod] = await Promise.all([load, loadStyles('settings'), ...sheets.map((s) => loadStyles(`settings/${s}`))]);
   if (!waiting.isConnected) return;
   waiting.remove();
 
+  const content = h('div', { class: 'spage' });
+  // On that page its two entries only move the view, so nothing typed is lost.
+  const move = (e, k) => {
+    const section = content.querySelector('#attributes');
+    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || !section) return;
+    e.preventDefault();
+    replace(`#/settings/${k}`);
+    for (const a of nav.querySelectorAll('a[data-page]')) {
+      a.classList.toggle('on', a.dataset.page === k);
+      if (a.dataset.page === k) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    }
+    const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    if (k === 'rules') scrollTo({ top: 0, behavior });
+    else section.scrollIntoView({ block: 'start', behavior });
+  };
   const nav = h('nav', { class: 'snav', 'aria-label': 'Settings' }, listing && h('h1', { class: 'title-1 list-title' }, 'Settings'), groups.map(([cap, items]) => h('div', { class: 'grp' },
     h('div', { class: 'cap' }, cap),
-    items.map(([k, label, ic]) => h('a', { href: '#/settings/' + k, 'data-page': k, class: page === k && 'on', 'aria-current': page === k ? 'page' : null },
-      icon(ic, 's'), label)))));
+    items.map(([k, label, ic]) => h('a', {
+      href: '#/settings/' + k, 'data-page': k, class: [page === k && 'on', k === 'attributes' && 'within'], 'aria-current': page === k ? 'page' : null,
+      onclick: both && (k === 'rules' || k === 'attributes') ? (e) => move(e, k) : null,
+    }, icon(ic, 's'), label)))));
   markFailing(nav, ctx);
   const marked = () => markFailing(nav, ctx);
   addEventListener('archive:me', marked);
   addCleanup(() => removeEventListener('archive:me', marked));
-  const content = h('div', { class: 'spage' });
   root.append(h('div', { class: ['sframe', listing && 'listing'] }, nav, h('div', null,
     !listing && page !== 'overview' && allowed.size > 1 && h('a', { class: ['s-back', key && 'sub'], href: key ? '#/settings/attributes' : home },
       icon('chevron-left', 's'), key ? 'Attributes' : 'Settings'),
@@ -110,7 +130,9 @@ export async function render(root, params, ctx) {
   // Only one over the body counts: the copy held of the page being left has its own.
   const loading = !document.querySelector('body > .wait') && content.parentNode.appendChild(spinner());
   try {
-    await (key ? mod.attribute(content, ctx, key) : mod[page](content, ctx));
+    if (key) await mod.attribute(content, ctx, key);
+    else if (both) await mod.rules(content, ctx, page === 'attributes');
+    else await mod[page](content, ctx);
   } catch (e) {
     content.replaceChildren(failed(e));
   } finally {

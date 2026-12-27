@@ -37,8 +37,6 @@ func (s *settingsAPI) attributeRoutes(r *Registry, advice *ruleAdvice) {
 	r.Handle("GET", "/api/attributes/{key}/impact", ms, s.attributeImpact)
 	r.Handle("GET", "/api/attributes/{key}/merge-impact", ms, s.attributeMergeImpact)
 	r.Handle("POST", "/api/attributes/{key}/merge", ms, s.mergeAttribute)
-	r.Handle("GET", "/api/attributes/{key}/fill", ms, s.waitingToFill)
-	r.Handle("POST", "/api/attributes/{key}/fill", ms, s.fillAttribute)
 }
 
 // apiAttribute is a as a reader who may manage settings hears of it. One made by
@@ -46,7 +44,14 @@ func (s *settingsAPI) attributeRoutes(r *Registry, advice *ruleAdvice) {
 func apiAttribute(a attributes.Attribute) api.Attribute {
 	line := a.Line
 	if line == "" {
-		line = cleantext.Line(a.Rule, 80)
+		var cut bool
+		// One short of the 80 a line takes, which leaves room for the mark.
+		if line, cut = cleantext.Cut(a.Rule, 79); cut {
+			if end := strings.LastIndexByte(line, ' '); end > 0 {
+				line = line[:end]
+			}
+			line += "…"
+		}
 	}
 	return api.Attribute{Key: a.Key, Builtin: a.Builtin, Name: a.Name, Kind: string(a.Kind), Line: line,
 		Ask: a.Ask, Everywhere: a.Everywhere, Collections: append([]int64{}, a.Collections...), OnRows: a.OnRows}
@@ -55,15 +60,16 @@ func apiAttribute(a attributes.Attribute) api.Attribute {
 // settingsAttribute is a as p is shown it in Settings, with no word of which
 // are the collections p cannot see.
 func settingsAttribute(p authz.Principal, a attrchange.Attribute) api.SettingsAttribute {
-	out := api.SettingsAttribute{Attribute: apiAttribute(a.Attribute), Rule: a.Rule, On: a.Enabled, Documents: a.Documents}
+	out := api.SettingsAttribute{Attribute: apiAttribute(a.Attribute), Rule: a.Rule, On: a.Enabled, Documents: a.Documents, RuleEdited: a.RuleEdited}
 	out.Collections = slices.DeleteFunc(out.Collections, func(id int64) bool { return !query.SeesCollection(p, id) })
 	out.OtherCollections = len(a.Collections) - len(out.Collections)
 	if a.Advice != nil {
 		body := adviceBody(*a.Advice)
 		out.Advice = &body
 	}
-	if f := a.Filling; f != nil {
-		out.Filling = &api.AttributeFilling{Done: f.Done, Total: f.Total, Resting: f.Resting}
+	out.ByArchive = a.ByArchive()
+	for _, v := range a.Values {
+		out.Values = append(out.Values, api.Ref{ID: v.ID, Name: v.Name})
 	}
 	return out
 }
@@ -140,12 +146,12 @@ func (s *settingsAPI) addAttribute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := PrincipalFrom(r.Context())
-	a, err := s.Attributes.Add(r.Context(), p, attrchange.New{Name: req.Name, Kind: attributes.Kind(req.Kind), Rule: req.Rule, Fill: req.Fill})
+	a, err := s.Attributes.Add(r.Context(), p, attrchange.New{Name: req.Name, Kind: attributes.Kind(req.Kind), Rule: req.Rule})
 	if err != nil {
 		attributesFail(w, r, err)
 		return
 	}
-	s.auditAttribute(r, "add", map[string]any{"name": a.Name, "key": a.Key, "fill": req.Fill})
+	s.auditAttribute(r, "add", map[string]any{"name": a.Name, "key": a.Key})
 	JSON(w, http.StatusOK, settingsAttribute(p, a))
 }
 
@@ -235,39 +241,19 @@ func (s *settingsAPI) mergeAttribute(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, settingsAttribute(p, into))
 }
 
-func (s *settingsAPI) waitingToFill(w http.ResponseWriter, r *http.Request) {
-	p, _ := PrincipalFrom(r.Context())
-	n, err := s.Attributes.Waiting(r.Context(), p, r.PathValue("key"))
-	if err != nil {
-		attributesFail(w, r, err)
-		return
-	}
-	JSON(w, http.StatusOK, api.FillResponse{Documents: n})
-}
-
-func (s *settingsAPI) fillAttribute(w http.ResponseWriter, r *http.Request) {
-	p, _ := PrincipalFrom(r.Context())
-	key := r.PathValue("key")
-	a, err := s.Attributes.Get(r.Context(), p, key)
-	var n int
-	if err == nil {
-		n, err = s.Attributes.Fill(r.Context(), p, key)
-	}
-	if err != nil {
-		attributesFail(w, r, err)
-		return
-	}
-	s.auditAttribute(r, "fill", map[string]any{"name": a.Name, "key": key, "documents": n})
-	JSON(w, http.StatusOK, api.FillResponse{Documents: n})
-}
-
 func (s *settingsAPI) putBackAttribute(w http.ResponseWriter, r *http.Request) {
 	var req api.PutBackRequest
 	if !settingsDecode(w, r, &req) {
 		return
 	}
 	p, _ := PrincipalFrom(r.Context())
-	a, err := s.Attributes.PutBack(r.Context(), p, req.Builtin)
+	var a attrchange.Attribute
+	var err error
+	if req.Key != "" {
+		a, err = s.Attributes.Restore(r.Context(), p, req.Key)
+	} else {
+		a, err = s.Attributes.PutBack(r.Context(), p, req.Builtin)
+	}
 	if err != nil {
 		attributesFail(w, r, err)
 		return
@@ -297,6 +283,11 @@ func (s *ruleAdvice) draft(w http.ResponseWriter, r *http.Request) (rulecheck.Dr
 		return rulecheck.Draft{}, false
 	}
 	d := rulecheck.Draft{Key: req.Key, Name: strings.TrimSpace(req.Name), Kind: attributes.Kind(req.Kind), Rule: strings.TrimSpace(req.Rule)}
+	// Origin has no rule of the household's, so nothing of it goes to the AI.
+	if d.Key == "origin" {
+		settingsFail(w, settingsBad("Archive fills Origin in itself, so it has no rule to check."))
+		return d, false
+	}
 	switch d.Kind {
 	case attributes.One, attributes.Several, attributes.ID, attributes.Text, attributes.Date, attributes.Amount:
 	default:

@@ -83,7 +83,15 @@ type Error struct {
 	// BadRequest marks a 400 that blamed neither the model nor the answer's
 	// length, so what was sent may be what the provider would not take.
 	BadRequest bool
-	asked      string
+	// Code is the provider's own code or type for a refusal, where it gave one.
+	Code string
+	// TooMany says a batch was refused because too much waits already.
+	TooMany bool
+	why     string
+	// Gone says the batch or file asked for is no longer at the provider.
+	Gone   bool
+	status int
+	asked  string
 	// overCap says the request was refused for the answer length it allowed.
 	overCap bool
 }
@@ -101,9 +109,12 @@ func KindOf(err error) Kind {
 
 // Usage is the token accounting of one call.
 type Usage struct {
+	// InputTokens is the whole input, what was read from or written to the
+	// cache included.
 	InputTokens  int
 	OutputTokens int
 	CacheRead    int
+	CacheWrite   int
 }
 
 // Model is one entry of a provider's model list.
@@ -202,15 +213,53 @@ func (c *Client) do(ctx context.Context, method, path string, reqBody any) ([]by
 	if reqBody != nil {
 		b, err := json.Marshal(reqBody)
 		if err != nil {
-			return nil, &Error{Kind: Permanent, Message: "could not build the AI request"}
+			return nil, unbuilt()
 		}
 		rd = bytes.NewReader(b)
 	}
+	return c.call(ctx, method, path, "application/json", rd)
+}
+
+func unbuilt() *Error {
+	return &Error{Kind: Permanent, Message: "could not build the AI request", Unsent: true}
+}
+
+// call is do for a body that is already bytes, of any type.
+func (c *Client) call(ctx context.Context, method, path, contentType string, rd io.Reader) ([]byte, error) {
+	resp, err := c.open(ctx, method, path, contentType, rd)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := c.read(resp)
+	if err != nil {
+		var e *Error
+		if errors.As(err, &e) {
+			e.Lost = e.Kind == Temporary // the answer broke off; one too large did arrive
+		}
+		return nil, err
+	}
+	return body, nil
+}
+
+func (c *Client) read(resp *http.Response) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err != nil {
+		return nil, c.unreachable(err)
+	}
+	if len(body) > maxBody {
+		return nil, &Error{Kind: Permanent, Message: "AI provider answer was too large"}
+	}
+	return body, nil
+}
+
+// open sends one request and returns a 2xx answer with its body unread.
+func (c *Client) open(ctx context.Context, method, path, contentType string, rd io.Reader) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, rd)
 	if err != nil {
-		return nil, &Error{Kind: Permanent, Message: "could not build the AI request"}
+		return nil, unbuilt()
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	if c.provider == Anthropic {
 		req.Header.Set("x-api-key", c.key)
 		req.Header.Set("anthropic-version", "2023-06-01")
@@ -227,35 +276,38 @@ func (c *Client) do(ctx context.Context, method, path string, reqBody any) ([]by
 		e.Unsent, e.Lost = !connected, connected
 		return nil, e
 	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
-	if err != nil {
-		e := c.unreachable(err)
-		e.Lost = resp.StatusCode/100 == 2 // any other status says no work was done
-		return nil, e
-	}
-	if len(body) > maxBody {
-		return nil, &Error{Kind: Permanent, Message: "AI provider answer was too large"}
-	}
 	if resp.StatusCode/100 == 2 {
-		return body, nil
+		return resp, nil
 	}
-	return nil, c.statusError(resp, body)
+	defer func() { _ = resp.Body.Close() }()
+	body, err := c.read(resp)
+	if err != nil {
+		return nil, err
+	}
+	e := c.statusError(resp.StatusCode, resp.Header.Get("Retry-After"), body)
+	e.status = resp.StatusCode
+	return nil, e
 }
 
-func (c *Client) statusError(resp *http.Response, body []byte) *Error {
-	code := resp.StatusCode
+func (c *Client) statusError(code int, retryAfter string, body []byte) *Error {
 	why := c.reason(body)
 	// What a provider says about a key is not passed on.
 	if code == 401 {
 		why = ""
 	}
+	var r providerError
+	_ = json.Unmarshal(body, &r)
+	named, _ := r.Error.Code.(string)
+	if named == "" {
+		named = r.Error.Type
+	}
+	named = maskedKey.ReplaceAllString(named, "[key]")
 	said := func(kind Kind, fault, summary string) *Error {
 		msg := summary
 		if why != "" {
 			msg += " " + c.name() + " said: " + why
 		}
-		return &Error{Kind: kind, Fault: fault, Summary: summary, Message: msg}
+		return &Error{Kind: kind, Fault: fault, Summary: summary, Message: msg, Code: named, why: why}
 	}
 	switch {
 	case outOfCredit(code, body):
@@ -269,9 +321,10 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 		if code == 429 {
 			e = busy(c.name() + " is limiting requests")
 		}
-		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s >= 0 {
+		if s, err := strconv.Atoi(retryAfter); err == nil && s >= 0 {
 			e.RetryAfter = time.Duration(s) * time.Second
 		}
+		e.Code, e.why = named, why
 		return e
 	case code == 413:
 		return &Error{Kind: Permanent, Message: "the request was too large for the AI provider"}
@@ -279,8 +332,6 @@ func (c *Client) statusError(resp *http.Response, body []byte) *Error {
 	if why == "" {
 		why = fmt.Sprintf("HTTP %d", code)
 	}
-	var r providerError
-	_ = json.Unmarshal(body, &r)
 	// Neither maker says by type or code whether a 400 was about the model or
 	// about what it was sent, so only a model that is not there is blamed.
 	if code == 404 || r.Error.Code == "model_not_found" {
@@ -314,6 +365,7 @@ func outOfCredit(code int, body []byte) bool {
 	var r providerError
 	_ = json.Unmarshal(body, &r)
 	return code == 402 || r.Error.Type == "billing_error" || r.Error.Type == "insufficient_quota" ||
+		r.Error.Code == "billing_hard_limit_reached" ||
 		code == 400 && strings.Contains(r.Error.Message, "credit balance is too low")
 }
 

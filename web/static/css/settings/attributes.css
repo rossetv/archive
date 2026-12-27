@@ -20,6 +20,17 @@
   .attr .acts { grid-area: acts; margin: 0 -12px 0 0; }
 }
 @media (width < 700px) and (pointer: coarse) { .spage .attr .acts { width: auto; gap: 0; } }
+/* A section of the rules' page, which its address scrolls to. */
+.attrs { margin-top: var(--space-40); }
+#attributes { scroll-margin-top: calc(var(--safe-top) + var(--space-96)); }
+.attrs .put-and-add { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); }
+@media (width < 700px) {
+  .attrs .sgroup-h { flex-wrap: wrap; }
+  .attrs .sgroup-h > div:first-child { flex-basis: 100%; }
+  .attrs .put-and-add { flex: 1; }
+}
+/* The dialog's own gap already stands above the line. */
+.make-older .whens { margin-top: 0; }
 /* The verdict stands one gap under the words it is about. */
 label:has(+ .make-check) textarea { display: block; }
 .make-check .adv-line { margin-top: 0; }

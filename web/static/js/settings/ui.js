@@ -173,7 +173,8 @@ function hold(place) {
   const root = document.getElementById('page');
   const put = () => {
     const at = document.activeElement;
-    if (!at || at === document.body || at === root) find(place)?.focus();
+    // An inert control still has the focus until the browser next draws, with no change of the page to say when.
+    if (!at || at === document.body || at === root || at.closest('[inert]')) find(place)?.focus();
   };
   const watch = new MutationObserver(put);
   const moved = ['pointerdown', 'keydown', 'hashchange'];
@@ -323,7 +324,7 @@ export function askLeave(ctx, desc, onClose) {
 }
 
 // A floating bar that appears when something changes. onSave resolves when saved, or with false when the
-// person changed their mind; the page is then drawn afresh. It is handed asking(question), to wait through
+// person changed their mind, or with 'told' where it says itself that it saved; the page is then drawn afresh. It is handed asking(question), to wait through
 // for an answer from the person, during which nothing is being saved. state() is what a save would send, by which a
 // change that has been put back is told from one that would be lost. Where what onDiscard draws is what the
 // page was opened with, onReload reads theirs after a refusal.
@@ -437,7 +438,8 @@ export function savebar(ctx, onSave, onDiscard, state, onReload = onDiscard) {
         unsay();
         sending(true);
         try {
-          if (await onSave(asking) === false) return;
+          const answer = await onSave(asking);
+          if (answer === false) return;
           saved = true;
           const left = gone;
           remove();
@@ -451,7 +453,7 @@ export function savebar(ctx, onSave, onDiscard, state, onReload = onDiscard) {
             hold(back);
           }
           // Told on another page, or as this one is left, it has to say which page it is of.
-          ctx.toast(`Saved${left || asked ? `: ${title}` : ''}. Recorded in the security log.`, { kind: 'ok' });
+          if (answer !== 'told' || left || asked) ctx.toast(`Saved${left || asked ? `: ${title}` : ''}. Recorded in the security log.`, { kind: 'ok' });
         } catch (e) {
           sending(false);
           tried = true;

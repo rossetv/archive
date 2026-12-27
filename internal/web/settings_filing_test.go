@@ -34,9 +34,9 @@ func TestFilingRulesAreHeldToFortyAndAThousandCharacters(t *testing.T) {
 			}
 		}
 	}
-	count("No rules")
+	count("No instructions")
 	put(200, "x")
-	count("1 rule")
+	count("1 instruction")
 }
 
 func TestSavingTheFilingRulesKeepsEachOnesID(t *testing.T) {

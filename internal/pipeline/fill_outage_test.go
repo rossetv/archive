@@ -33,7 +33,7 @@ func TestACallThatIsNeverAnsweredIsNotPaidForWithoutEnd(t *testing.T) {
 	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
 	p := New(e.p.Deps)
 	p.Now = func() time.Time { return now }
-	p.Client = func(context.Context, string) (*ai.Client, error) {
+	p.Deps.Client = func(context.Context, string) (*ai.Client, error) {
 		return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(silent.URL)), nil
 	}
 	p.fillWait = 100 * time.Millisecond
@@ -50,14 +50,14 @@ func TestACallThatIsNeverAnsweredIsNotPaidForWithoutEnd(t *testing.T) {
 		now = now.Add(48 * time.Hour)
 		if len(putOff) == 3 {
 			// A few of these must not make the first useless answer the last.
-			p.Client, p.fillWait = e.p.Client, fillCallWait
+			p.Deps.Client, p.fillWait = e.p.Deps.Client, fillCallWait
 			e.fake.set("expires", 7)
 			_, _ = p.fillOne(context.Background())
 			if got := e.str(t, `SELECT COUNT(*) FROM attribute_fills`); got != "1" {
 				t.Fatalf("dropped at the first useless answer after 3 unanswered calls")
 			}
 			e.exec(t, `UPDATE attribute_fills SET tries = 3, after = 0`)
-			p.Client = func(context.Context, string) (*ai.Client, error) {
+			p.Deps.Client = func(context.Context, string) (*ai.Client, error) {
 				return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(silent.URL)), nil
 			}
 			p.fillWait = 100 * time.Millisecond
@@ -110,18 +110,14 @@ func TestAnOutageDropsNoDocumentOfAFillAndPausesLongerEachTime(t *testing.T) {
 		t.Fatalf("fills, tries and fills put off = %s, want 2 0 2", got)
 	}
 
-	if !p.FillResting() {
-		t.Error("not resting while the provider is down")
-	}
-
 	down(0)
 	step()
-	if got := e.str(t, `SELECT COUNT(*) FROM attribute_filled`); got != "1" || p.FillResting() {
-		t.Errorf("after one: counted %s done, resting %v", got, p.FillResting())
+	if got := e.str(t, `SELECT COUNT(*) FROM attribute_fills`); got != "1" {
+		t.Errorf("after one: %s fills left", got)
 	}
 	step()
-	if got := e.str(t, `SELECT COUNT(*) || ' ' || (SELECT COUNT(*) FROM document_details) || ' ' || (SELECT COUNT(*) FROM attribute_filled) FROM attribute_fills`); got != "0 2 0" {
-		t.Errorf("fills left, values filled and counted done = %s, want 0 2 0", got)
+	if got := e.str(t, `SELECT COUNT(*) || ' ' || (SELECT COUNT(*) FROM document_details) FROM attribute_fills`); got != "0 2" {
+		t.Errorf("fills left and values filled = %s, want 0 2", got)
 	}
 	// A later outage starts from the short pause again.
 	e.exec(t, `DELETE FROM document_details`)
@@ -168,7 +164,7 @@ func TestACallCutOffWithoutAnAnswerCountsAsATry(t *testing.T) {
 	}))
 	t.Cleanup(cut.Close)
 	p := New(e.p.Deps)
-	p.Client = func(context.Context, string) (*ai.Client, error) {
+	p.Deps.Client = func(context.Context, string) (*ai.Client, error) {
 		return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(cut.URL)), nil
 	}
 

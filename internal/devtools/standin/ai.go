@@ -12,6 +12,7 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"slices"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rossetv/archive/internal/devtools/redoai"
 	"github.com/rossetv/archive/internal/devtools/ruleai"
 	"github.com/rossetv/archive/internal/limits"
 )
@@ -107,17 +109,16 @@ func images(v any, out *[]string) {
 }
 
 func fakeAI(w http.ResponseWriter, r *http.Request) {
-	raw, _ := io.ReadAll(r.Body)
+	// The batch routes read their own bodies, one of which is a form upload.
+	var raw []byte
+	if !half.Serves(r.URL.Path) {
+		raw, _ = io.ReadAll(r.Body)
+	}
 	var body struct {
-		Input    json.RawMessage `json:"input"`
-		Messages json.RawMessage `json:"messages"`
+		Input json.RawMessage `json:"input"`
 	}
 	_ = json.Unmarshal(raw, &body)
 	anthropic := r.Header.Get("x-api-key") != ""
-	content := body.Input
-	if anthropic {
-		content = body.Messages
-	}
 	mode, ok := fake.wait(r.Context(), r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/messages")
 	if !ok {
 		panic(http.ErrAbortHandler)
@@ -127,10 +128,7 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 		mode = "badkey"
 	}
 	log.Printf("fake ai %s %s", mode, r.URL.Path)
-	refuse := func(code int, msg string) {
-		w.WriteHeader(code)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": msg}})
-	}
+	refuse := func(code int, msg string) { refuseAI(w, code, msg) }
 	switch mode {
 	case "error500":
 		refuse(500, "stand-in: the provider is broken")
@@ -140,6 +138,10 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 		return
 	case "badkey":
 		refuse(401, "stand-in: bad key")
+		return
+	}
+	if half.Serves(r.URL.Path) {
+		half.ServeHTTP(w, r)
 		return
 	}
 	switch r.URL.Path {
@@ -170,12 +172,42 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "usage": map[string]int{"prompt_tokens": 1}})
 		return
 	}
+	reply(w, anthropic, mode, raw)
+}
+
+func refuseAI(w http.ResponseWriter, code int, msg string) {
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": msg}})
+}
+
+// half fakes the half-price route; each of its items is answered as a single call is.
+var half = redoai.New(func(path string, raw []byte) (int, []byte) {
+	mode, _, _ := fake.get()
+	rec := httptest.NewRecorder()
+	reply(rec, path == "/v1/messages", mode, raw)
+	return rec.Code, rec.Body.Bytes()
+})
+
+// reply answers one structured request.
+func reply(w http.ResponseWriter, anthropic bool, mode string, raw []byte) {
+	var body struct {
+		Input    json.RawMessage `json:"input"`
+		Messages json.RawMessage `json:"messages"`
+	}
+	_ = json.Unmarshal(raw, &body)
+	content := body.Input
+	if anthropic {
+		content = body.Messages
+	}
 	var parsed any
 	_ = json.Unmarshal(content, &parsed)
 	var pics []string
 	images(parsed, &pics)
 	var answer any
-	if check, ok := ruleAnswer(content); ok {
+	a, ours := redoai.Answer(raw)
+	if ours {
+		answer = a
+	} else if check, ok := ruleAnswer(content); ok {
 		answer = check
 	} else if len(pics) > 0 {
 		pages := []map[string]any{}
@@ -195,10 +227,12 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 			answer = maps.Clone(pageSamples[i].filing)
 		} else if i := slices.IndexFunc(householdPapers, func(k kept) bool { return bytes.Contains(content, []byte(`\"file_name\":\"`+k.file+`\"`)) }); i >= 0 {
 			answer = maps.Clone(householdPapers[i].answer)
+		} else if i := slices.IndexFunc(americanPapers, func(a american) bool { return bytes.Contains(content, []byte(`\"file_name\":\"`+a.file+`\"`)) }); i >= 0 {
+			answer = americanPapers[i].filing()
 		} else if m := refRe.FindSubmatch(bytes.TrimSpace(content)); m != nil {
 			n, _ := strconv.Atoi(string(m[1]))
 			if n >= 100 && n < 9000 && n%19 == 0 {
-				refuse(400, "stand-in: this document is refused on purpose")
+				refuseAI(w, 400, "stand-in: this document is refused on purpose")
 				return
 			}
 			answer = makePaper(n, 1).filing()
@@ -209,7 +243,7 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 	if f, ok := answer.(map[string]any); ok && len(pics) == 0 {
 		fillForm(f, formOf(raw), printedLines(content))
 	}
-	if f, ok := answer.(map[string]any); ok && mode == "doubt" && len(pics) == 0 {
+	if f, ok := answer.(map[string]any); ok && mode == "doubt" && len(pics) == 0 && !ours {
 		field, why, others := "sender", "Someone else may have sent it", []any{}
 		// Several people named: the doubt is about them, so that Review can offer each.
 		if people, _ := f["people"].([]string); len(people) > 1 {
@@ -220,11 +254,13 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 		f["doubts"] = []map[string]any{{"field": field, "why": why, "printed": "", "others": others}}
 	}
 	text, _ := json.Marshal(answer)
+	// Roughly a token to a few bytes, so that costs worked out from real use come near the estimates.
+	usage := map[string]int{"input_tokens": len(raw) / 5, "output_tokens": len(text) / 4}
 	if anthropic {
-		_ = json.NewEncoder(w).Encode(map[string]any{"stop_reason": "end_turn", "content": []any{map[string]any{"type": "text", "text": string(text)}}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"stop_reason": "end_turn", "usage": usage, "content": []any{map[string]any{"type": "text", "text": string(text)}}})
 		return
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{
+	_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "usage": usage, "output": []any{map[string]any{
 		"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(text)}}}}})
 }
 

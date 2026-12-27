@@ -12,6 +12,8 @@
 /* A page that takes nothing while its save runs looks it, after long enough to be noticed. */
 .spage[inert] { opacity: .5; transition: opacity var(--duration-quick) var(--easing-out) 333ms; }
 .spage .more { display: flex; justify-content: center; margin-top: var(--space-16); }
+/* A section of the page above it in the list. */
+.snav a.within { margin-left: var(--space-24); }
 .list-title { display: none; }
 @media (width < 700px) {
   .listing > .snav { display: flex; flex-direction: column; gap: var(--space-20); }

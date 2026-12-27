@@ -24,6 +24,8 @@ func seedAttributes(t testing.TB) (*db.DB, attributes.Set) {
 	d := seed(t, 6)
 	for _, q := range []string{
 		`UPDATE attributes SET enabled = 1`,
+		// Origin's own two, so that the ids below are free.
+		`DELETE FROM attribute_values`,
 		`INSERT INTO attributes (id, key, name, kind, position, made_at) VALUES (100, 'a100', 'Club', 'several', 100, 1)`,
 		`INSERT INTO attribute_values (id, attribute_id, name)
 			SELECT v.column1, a.id, v.column2 FROM (VALUES (1,'1234 5678'), (2,'AE-20417'), (3,'8841 2207')) v

@@ -145,7 +145,7 @@ func TestABadValueOfManyDocumentsChangesNone(t *testing.T) {
 			t.Errorf("%s was taken", what)
 		}
 	}
-	if n := one[int](t, s, "SELECT (SELECT COUNT(*) FROM document_details) + (SELECT COUNT(*) FROM document_values) + (SELECT COUNT(*) FROM attribute_values)"); n != 0 {
+	if n := one[int](t, s, "SELECT (SELECT COUNT(*) FROM document_details) + (SELECT COUNT(*) FROM document_values) + (SELECT COUNT(*) FROM attribute_values v JOIN attributes a ON a.id = v.attribute_id WHERE a.key <> 'origin')"); n != 0 {
 		t.Errorf("%d rows written", n)
 	}
 }

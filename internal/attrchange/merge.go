@@ -48,6 +48,8 @@ func mergeable(p authz.Principal, set attributes.Set, key, into string) (from, t
 	switch {
 	case from.ID == to.ID:
 		err = refuse("Choose another attribute to merge into.")
+	case from.ByArchive() || to.ByArchive():
+		err = refuse("Archive fills Origin in itself, so it cannot be merged.")
 	case !to.On():
 		err = refuse("“%s” is off. Turn it on in Settings first.", to.Name)
 	case from.Kind != to.Kind && (from.Kind != attributes.One || to.Kind != attributes.Several):

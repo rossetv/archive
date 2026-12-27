@@ -33,7 +33,7 @@ func TestACallRefusedWhileTheSettingsWereSavedIsTriedAgain(t *testing.T) {
 				e.fake.serve(w, r)
 			}))
 			t.Cleanup(srv.Close)
-			e.p.Client = func(context.Context, string) (*ai.Client, error) {
+			e.p.Deps.Client = func(context.Context, string) (*ai.Client, error) {
 				return ai.New(ai.OpenAI, key.Load().(string), ai.WithBaseURL(srv.URL)), nil
 			}
 			id := e.upload(t, "bill.pdf", pdfOf(billText))

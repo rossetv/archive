@@ -16,10 +16,11 @@ export function host() {
   document.body.prepend(stack, live);
   // An open sheet ends below the messages, so it has to know how tall they are.
   // Its height also changes when a sheet opens or closes over waiting messages, whose timers follow.
-  new ResizeObserver(() => {
+  // In the next frame: a layout asked for inside the callback makes WebKit report a resize loop.
+  new ResizeObserver(() => requestAnimationFrame(() => {
     document.documentElement.style.setProperty('--toasts-height', `${stack.offsetHeight}px`);
     queue();
-  }).observe(stack);
+  })).observe(stack);
   addEventListener('keydown', undoKey);
 }
 

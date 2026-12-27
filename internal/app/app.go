@@ -44,6 +44,8 @@ import (
 	"github.com/rossetv/archive/internal/pdf"
 	"github.com/rossetv/archive/internal/pipeline"
 	"github.com/rossetv/archive/internal/query"
+	"github.com/rossetv/archive/internal/reprocess"
+	"github.com/rossetv/archive/internal/reprocess/runner"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
@@ -117,14 +119,16 @@ type App struct {
 	PublicDoor, AppsDoor http.Handler
 
 	// life is done when the app closes; stop ends it.
-	life    context.Context
-	stop    context.CancelFunc
-	runner  *jobs.Runner
-	seclog  *seclog.Log
-	mcpAuth *mcpVerifier
-	now     func() time.Time
+	life   context.Context
+	stop   context.CancelFunc
+	runner *jobs.Runner
+	// reprocess carries the reprocessing runs on.
+	reprocess *runner.Runner
 	// checkRules has the AI look through the rules unasked until its context ends.
 	checkRules func(context.Context)
+	seclog     *seclog.Log
+	mcpAuth    *mcpVerifier
+	now        func() time.Time
 }
 
 // New opens the data folder and wires everything. Close it when done.
@@ -198,12 +202,15 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	// The form that asks for the attributes is tried again when they change, and
 	// with another provider, model or key. It runs on its own.
 	tryForm := func() { a.Pipeline.TryForm(a.life) }
-	attrs.Wake, attrs.Resting = a.Pipeline.WakeFill, a.Pipeline.FillResting
+	redo := a.reprocessing(d)
+	a.reprocess = runner.New(redo)
+	redo.Wake = a.reprocess.Wake
 	a.Settings.OnChange = func(ctx context.Context, key string) {
 		a.Pipeline.SettingsChanged(ctx, key)
 		if key == settings.KeyAI {
 			tryForm()
 		}
+		a.reprocess.Wake()
 	}
 	a.runner = &jobs.Runner{
 		Queue:    a.Queue,
@@ -224,7 +231,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		ClientIP:   a.clientIP,
 	}
 	a.Maintenance = &maintenance.Service{DB: d, Files: a.Files, Settings: a.Settings, Auth: a.Auth, Mail: a.Mail, OAuth: a.OAuth,
-		Jobs: a.Queue, SecLog: seclogs, Attributes: attrs, DataDir: cfg.Data, Now: a.now}
+		Jobs: a.Queue, SecLog: seclogs, Attributes: attrs, Reprocess: redo, DataDir: cfg.Data, Now: a.now}
 	a.Files.InUse = a.Maintenance.KeepsPictures
 	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, PublicURL: a.Settings.PublicURL, Now: a.now, Log: seclogs}
 	stopping, stopUploads := context.WithCancel(context.Background()) //nolint:gosec // called as the program stops
@@ -236,16 +243,20 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		Verifier:  verifier,
 		RateLimit: newLimiter(publicRatePerMinute, a.now).limited}
 	docs := &web.Docs{Store: a.Store, DB: d, Files: a.Files, PDF: a.PDF, Heavy: a.Heavy, Ingest: a.Ingest, Taxonomy: a.Taxonomy, Attributes: attrs,
-		StepUp: passkeys, Rerun: rerunner{a.Pipeline}, Mail: a.Mail, SecLog: seclogs, Warnings: a.warnings}
+		StepUp: passkeys, Rerun: rerunner{a.Pipeline}, Mail: a.Mail, SecLog: seclogs, Warnings: a.warnings, Reprocess: redo}
 	areas := docs.Areas()
 	areas.Session = web.SessionArea(web.SessionDeps{AuthDeps: authDeps, Health: a.Health, ActivityCount: a.activityCount})
 	areas.Auth = web.AuthArea(authDeps)
 	own := web.NewSettings(web.SettingsDeps{DB: d, Auth: a.Auth, Store: a.Settings, Secrets: a.Secrets, Taxonomy: a.Taxonomy, Attributes: attrs,
 		Mail: a.Mail, Confirm: a.Confirm, Maintenance: a.Maintenance, OAuth: a.OAuth, Log: seclogs, Health: a.Health, Now: a.now,
-		Verifier: verifier,
-		Stopping: stopping,
-		NewAI:    func(p ai.Provider, key string) *ai.Client { return ai.New(p, key, cfg.AIOptions...) },
-		Restart:  a.Pipeline.RestartStopped,
+		Reprocess: redo,
+		Verifier:  verifier,
+		Stopping:  stopping,
+		NewAI:     func(p ai.Provider, key string) *ai.Client { return ai.New(p, key, cfg.AIOptions...) },
+		Restart: func(ctx context.Context, p ai.Provider) {
+			a.Pipeline.RestartStopped(ctx, p)
+			a.reprocess.Wake()
+		},
 		Reindex: func(ctx context.Context) (bool, int) {
 			r, err := a.Pipeline.ReindexStatus(ctx)
 			if err != nil {
@@ -259,6 +270,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	// An attribute turned on or off changes what a rule may ask for.
 	attrs.Changed = func() {
 		tryForm()
+		a.reprocess.Wake()
 		own.WakeRules()
 	}
 
@@ -295,7 +307,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	}
 	mcpHandler := mcp.New(mcp.Deps{Handover: hand, Files: a.Files, Heavy: a.Heavy,
 		Verifier: a.mcpAuth, DB: d, Store: a.Store, Taxonomy: a.Taxonomy, Attributes: attrs,
-		Uploads: a.Uploads, Health: a.Health, SecLog: seclogs, Rerun: rerunner{a.Pipeline}, Meaning: a.meaning(clients), Pages: docs.PageJPEG, PublicURL: a.Settings.PublicURL, ClientIP: a.clientIP})
+		Uploads: a.Uploads, Health: a.Health, SecLog: seclogs, Rerun: rerunner{a.Pipeline}, Reprocess: redo, Meaning: a.meaning(clients), Pages: docs.PageJPEG, PublicURL: a.Settings.PublicURL, ClientIP: a.clientIP})
 	mux := http.NewServeMux()
 	mcpHandler = a.accessTokenFirst(mcpHandler)
 	mux.Handle("/mcp", mcpHandler)
@@ -314,6 +326,22 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	// Here, as no port is open yet, so no upload is writing one.
 	a.Files.MindTemporaries(a.life)
 	return a, nil
+}
+
+// reprocessing is the service that goes through filed documents again.
+func (a *App) reprocessing(d *db.DB) *reprocess.Service {
+	return &reprocess.Service{DB: d, Filer: a.Pipeline, Now: a.now,
+		UndoRun: func(ctx context.Context, p authz.Principal, batch string) ([]api.SkippedDocument, error) {
+			_, left, err := a.Store.UndoRun(ctx, p, batch)
+			out := make([]api.SkippedDocument, len(left))
+			for i, l := range left {
+				out[i] = api.SkippedDocument{ID: l.ID, Why: l.Why}
+			}
+			return out, err
+		},
+		RunChanges: a.Store.RunChanges,
+		RunCounts:  a.Store.RunCounts,
+	}
 }
 
 // door gives h what a listener of its own lacks: a short time for a body to
@@ -633,7 +661,7 @@ func (a *App) Run(ctx context.Context) error {
 		slog.Error("could not resume processing", "err", err)
 	}
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context){a.Mail.Run, a.Confirm.Run, a.Maintenance.Run, a.reindexStale, a.Pipeline.Fill, a.checkRules} {
+	for _, run := range []func(context.Context){a.Mail.Run, a.Confirm.Run, a.Maintenance.Run, a.reindexStale, a.Pipeline.Fill, a.reprocess.Run, a.checkRules} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

@@ -8,16 +8,20 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/attributes"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/query"
+	"github.com/rossetv/archive/internal/reprocess"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
 )
@@ -444,6 +448,56 @@ type filledOut struct {
 // Settings never says how many there are, or whether there are any.
 const unseenToo = "any in collections you can’t see"
 
+// costWords says what filling in takes, as the person is asked before they
+// agree. all is whether they see every collection, and so what the cost covers.
+func costWords(e api.Estimate, all bool) string {
+	if e.Rate == "free" {
+		return "This costs nothing."
+	}
+	slow := ""
+	switch e.Within {
+	case "day":
+		slow = "up to two days"
+	case "usually_day":
+		slow = "usually within a day"
+	}
+	if !e.Known {
+		words := "Cost not known: Archive has no price for the model you use. It would send about " + aboutTokens(e.Tokens) + " tokens on your own AI key"
+		if slow != "" {
+			words += ", and can take " + slow
+		}
+		if !all {
+			words += ". That counts any in collections you can’t see"
+		}
+		return words + "."
+	}
+	amount := "About " + e.Cost
+	if strings.HasPrefix(e.Cost, "less") {
+		amount = "Less than $0.01"
+	}
+	if !all {
+		amount += " in all, including any in collections you can’t see,"
+	}
+	words := amount + " on your own AI key. This is an estimate"
+	if slow != "" {
+		words += ", at the provider’s half price, which can take " + slow
+	}
+	return words + "."
+}
+
+// aboutTokens is n rounded up to two digits.
+func aboutTokens(n int) string {
+	step := 1
+	for step*100 <= n {
+		step *= 10
+	}
+	digits := strconv.Itoa((n + step - 1) / step * step)
+	for i := len(digits) - 3; i > 0; i -= 3 {
+		digits = digits[:i] + "," + digits[i:]
+	}
+	return digits
+}
+
 // fillAttribute asks about, then starts, what Settings calls "Fill in older
 // documents".
 func (t *tools) fillAttribute(ctx context.Context, in fillAttributeIn) (any, error) {
@@ -458,40 +512,64 @@ func (t *tools) fillAttribute(ctx context.Context, in fillAttributeIn) (any, err
 	if err != nil {
 		return nil, err
 	}
-	// Refuses what the fill itself would.
-	n, err := t.Attributes.Waiting(ctx, t.p, a.Key)
+	if !a.On() {
+		return nil, badInput("“" + a.Name + "” is off. Turn it on in Settings first.")
+	}
+	subjects := []reprocess.Subject{{Key: a.Key, Way: "fill"}}
+	est, err := t.Reprocess.Estimate(ctx, t.p, subjects)
 	if err != nil {
 		return nil, err
 	}
-	all := t.p.AllCollections
+	all := t.p.AllCollections && t.p.Has(authz.View)
+	n := est.Documents
 	none := filledOut{Message: "No document is waiting for " + shown(a.Name) + "."}
 	if all && n == 0 {
 		return none, nil
 	}
+	if est.NoKey {
+		return nil, badInput("No AI key works, so older documents cannot be filled in. Set one up in Settings, AI providers.")
+	}
+	does := "The AI goes through "
+	if est.Rate == "free" {
+		does = "Archive looks, without AI, at "
+	}
 	var read string
 	switch {
 	case all && n == 1:
-		read = "The AI goes through the 1 document without it that is already filed"
+		read = does + "the 1 document without it that is already filed"
 	case all:
-		read = fmt.Sprintf("The AI goes through the %d documents without it that are already filed", n)
+		read = does + fmt.Sprintf("the %d documents without it that are already filed", n)
 	case n > 0:
-		read = "The AI goes through the " + counted(n) + " you can see without it, and " + unseenToo
+		read = does + "the " + counted(n) + " you can see without it, and " + unseenToo
 	default:
-		read = "You can see no document without it. The AI goes through " + unseenToo
+		read = "You can see no document without it. " + does + unseenToo
 	}
 	words := "Claude wants to fill in the attribute " + shown(a.Name) + " on older documents. " + read +
-		", in the background and with your AI key. Nothing else on them changes."
+		", in the background. " + costWords(est, all) + " Nothing else on them changes."
 	if res, err := t.consentAlone(ctx, "fill_attribute", in, []any{a.Key, words}, words); res != nil || err != nil {
 		return res, err
 	}
-	n, err = t.Attributes.Fill(ctx, t.p, a.Key)
-	if err != nil {
+	runs, err := t.Reprocess.Start(ctx, t.p, subjects, est.Agreed)
+	var changed *reprocess.EstimateChanged
+	switch {
+	case errors.Is(err, reprocess.ErrAlreadyRunning):
+		return nil, badInput(shown(a.Name) + " is being filled in already.")
+	case errors.As(err, &changed):
+		return nil, badInput("What this would cost changed just now. Ask again.")
+	case err != nil:
 		return nil, err
 	}
-	t.audit(ctx, seclog.SettingChanged, map[string]any{"setting": "attributes", "action": "fill", "key": a.Key, "name": a.Name, "documents": n, "actor": "Claude"})
-	if all && n == 0 {
-		return none, nil
+	figure := ""
+	switch {
+	case strings.HasPrefix(est.Cost, "less"):
+		figure = est.Cost
+	case est.Cost != "":
+		figure = "about " + est.Cost
+	case est.Rate != "free":
+		figure = "about " + aboutTokens(est.Tokens) + " tokens"
 	}
+	t.audit(ctx, seclog.SettingChanged, map[string]any{"setting": "reprocess", "action": "started", "name": a.Name, "figure": figure, "actor": "Claude"})
+	n = runs[0].Documents
 	on := counted(n)
 	switch {
 	case !all && n > 0:
@@ -499,7 +577,7 @@ func (t *tools) fillAttribute(ctx context.Context, in fillAttributeIn) (any, err
 	case !all:
 		on = unseenToo
 	}
-	return filledOut{n, "Filling in " + shown(a.Name) + " on " + on + ". It goes on by itself in the background."}, nil
+	return filledOut{n, "Filling in " + shown(a.Name) + " on " + on + ". It goes on by itself in the background, and can be stopped or undone in Archive."}, nil
 }
 
 type mergeAttributesIn struct {

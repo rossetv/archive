@@ -1,0 +1,60 @@
+/* Which documents, the runs' rows and what they changed. */
+.whens { margin: var(--space-20) 0 0; padding: var(--space-20) 0 0; border: 0; border-top: 1px solid var(--colour-line); min-width: 0; }
+.whens[hidden] { display: none; }
+.whens legend { float: left; width: 100%; }
+.when { clear: both; display: flex; align-items: flex-start; gap: var(--space-12); padding: var(--space-8) 0; cursor: pointer; }
+.when input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--colour-accent); }
+.when > span { min-width: 0; }
+.when > span > b { display: block; }
+.when b { font-weight: var(--font-weight-medium); }
+.when small { display: block; margin-top: var(--space-2); font-size: var(--font-size-footnote); line-height: var(--line-height-body); color: var(--colour-text-secondary); }
+.when small .spinner, .impact .spinner { display: inline-block; vertical-align: middle; }
+.when.off { cursor: default; }
+.when.off b { color: var(--colour-text-tertiary); }
+.when-again { margin-left: var(--space-32); }
+/* The box the settings pages put a consequence in, for the pages that load no other. */
+.run-impact { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-12) var(--space-14); border-radius: var(--radius-row); background: var(--colour-fill); font-size: var(--font-size-callout); overflow-wrap: anywhere; }
+.stays-put { display: block; }
+.toast .stays-put { font-size: var(--font-size-footnote); font-weight: var(--font-weight-regular); color: var(--colour-text-secondary); }
+.when a, .job a, .impact a { text-decoration: underline; text-underline-offset: 0.2em; }
+
+.jobs { margin-top: var(--space-20); }
+.jobs[hidden] { display: none; }
+.job { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: var(--space-10) var(--space-12); padding: var(--space-14) var(--space-16); overflow-wrap: anywhere; }
+.job + .job { border-top: 1px solid var(--colour-line); }
+.job-i { display: grid; place-items: center; }
+.job b { font-weight: var(--font-weight-medium); }
+.job-w .s { margin-top: var(--space-2); font-size: var(--font-size-footnote); line-height: var(--line-height-body); color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
+.job.done .job-i { color: var(--colour-ok); }
+.job-a { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-8); }
+.job-bar { grid-column: 1 / -1; height: 3px; border-radius: 3px; background-color: var(--colour-fill-strong); overflow: hidden; }
+.job-bar i { display: block; height: 100%; border-radius: inherit; background-color: var(--colour-accent); transition: width 150ms linear; }
+.job.stopped .job-bar i { background-color: var(--colour-field-edge); }
+.job.many { grid-template-columns: 20px minmax(0, 1fr); }
+.job.many .job-a { grid-column: 2; justify-content: flex-start; }
+@media (prefers-reduced-motion: reduce) { .job-bar i { transition: none; } }
+@media (width < 700px) {
+  /* A lone button stays beside the words; more of them go under. */
+  .job:not(.running, .one-act) { grid-template-columns: 20px minmax(0, 1fr); }
+  .job:not(.running, .one-act) .job-a { grid-column: 2; justify-content: flex-start; }
+}
+@media (pointer: coarse) { .job-a .icon-btn.small { width: var(--size-touch); height: var(--size-touch); } }
+
+.changes { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.changes li { padding: var(--space-10) 0; font-size: var(--font-size-callout); line-height: var(--line-height-body); }
+.changes li + li { border-top: 1px solid var(--colour-line); }
+.changes b { font-weight: var(--font-weight-medium); }
+.changes b a { display: inline-block; color: inherit; text-decoration: underline; text-underline-offset: 0.2em; }
+@media (pointer: coarse) { .changes b a { display: flex; align-items: center; min-height: var(--size-touch); } }
+.changes s { color: var(--colour-text-tertiary); }
+.changes + .btn { margin-top: var(--space-8); }
+.panel-foot > span.undo-all { align-self: center; font-size: var(--font-size-footnote); }
+@media (width >= 700px) { .panel-foot > .undo-all { margin-right: auto; } }
+@media (width < 700px) { .panel-foot > .run-done { flex-basis: 100%; } }
+/* Beside a second sentence the button would squeeze the words into a column. */
+.toast.to-check:has(.stays-put) { flex-wrap: wrap; justify-content: flex-end; }
+.toast.to-check:has(.stays-put) .msg { flex-basis: calc(100% - var(--space-32)); }
+@media (width < 700px) {
+  .toast.to-check { flex-wrap: wrap; justify-content: flex-end; }
+  .toast.to-check .msg { flex-basis: calc(100% - var(--space-32)); }
+}

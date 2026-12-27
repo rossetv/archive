@@ -3,7 +3,7 @@ const { noSidewaysScroll } = require('./support/helpers');
 
 test.use({ standinFlags: ['-rules', 'change'] });
 
-const TITLES = ['Rules 3 and 5 clash', 'Rule 8 can’t work', 'Collection rule 2 can’t work', 'The rule for Team can’t work'];
+const TITLES = ['Instructions 3 and 5 clash', 'Instruction 9 can’t work', 'Collection rule 2 can’t work', 'The rule for Team can’t work'];
 
 const activity = async (page) => (await page.request.get('/api/activity')).json();
 const lines = (page) => page.locator('.rule-need');
@@ -19,10 +19,10 @@ async function answer(page, change) {
 
 test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
-test('each rule that needs a person has a line in Activity, and is counted', async ({ page }) => {
+test('each instruction or rule that needs a person has a line in Activity, and is counted', async ({ page }) => {
   await page.goto('/#/activity');
   await expect(lines(page).locator('a.t')).toHaveText(TITLES);
-  await expect(lines(page).first().locator('div.s')).toHaveText(/\. For now, rule 3 wins\.$/);
+  await expect(lines(page).first().locator('div.s')).toHaveText(/\. For now, instruction 3 wins\.$/);
   const { needs_look_total: documents, held } = await activity(page);
   await expect(badge(page)).toHaveAccessibleName(`${documents + held.length + TITLES.length} waiting`);
   await noSidewaysScroll(page);
@@ -46,7 +46,7 @@ test('a line’s title and button lead to its rule', async ({ page }) => {
   for (const [i, title] of TITLES.entries()) await expect(page.getByRole('link', { name: title })).toHaveAttribute('href', to[i]);
   await page.getByRole('button', { name: `Settle: ${TITLES[0]}` }).click();
   // The rules page takes the clash out of the address as it opens it, so what is open says where the button led.
-  const settle = page.getByRole('button', { name: 'Clashes with rule 5' });
+  const settle = page.getByRole('button', { name: 'Clashes with instruction 5' });
   await expect(settle).toHaveAttribute('aria-expanded', 'true');
   await expect(settle).toBeInViewport();
   await page.goto('/#/activity');

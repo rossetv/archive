@@ -1,0 +1,659 @@
+// Going through the documents already filed: what it would cost, the question, how far it is and what it changed.
+import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { api, busy } from '../api.js';
+import { loadStyles } from '../shell.js';
+import { addCleanup, dialog, say } from './ui.js';
+
+const STAYS = 'Values you set by hand stay as they are.';
+// An instruction redoes details, and somebody may expect that to file a document elsewhere.
+const PUT = 'No document moves to another collection; only a collection’s own rule decides that.';
+const byInstruction = (subjects) => subjects.some((s) => s.rules);
+const NOTHING = 'This instruction can’t change anything on documents already filed.';
+const UNSEEN = 'any in collections you can’t see';
+const NAMED = /^([^.!?:\n]{1,40}):\s+/;
+const EVENT = 'archive:reprocess';
+const CLOSED = 'archive-reprocess-closed';
+const POLL = 3000;
+// Every estimate waits for the one before it, so none may wait for long.
+const ESTIMATE_LIMIT = 60_000;
+// An instruction's estimate asks the AI a paid question, which the server allows 5 minutes: given up
+// sooner, asking again pays again.
+const ASKING_LIMIT = 330_000;
+
+const styles = () => loadStyles('settings/reprocess');
+const count = (n) => n.toLocaleString('en-GB');
+const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
+const providers = () => h('a', { href: '#/settings/ai' }, 'Settings, AI providers');
+const filed = () => api.get('/api/attributes').then((r) => r.filed);
+const amount = (cost) => (cost.startsWith('less') ? cost : `about ${cost}`);
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+const seenWords = (n) => (n ? `The ${count(n)} you can see, and ${UNSEEN}.` : `${capital(UNSEEN)}.`);
+// Every collection is no sight of its documents without the right to view them.
+const seesAll = (ctx) => ctx.me().all_collections && ctx.can('view');
+const changed = (detail) => dispatchEvent(new CustomEvent(EVENT, { detail }));
+
+// A refusal comes as a code, which the error words as a sentence.
+const code = (e) => e.message.toLowerCase();
+const REFUSED = {
+  no_key: 'No AI key works, so nothing was started.',
+  already_running: 'This is already being gone through.',
+  not_stored: 'What this was for has been removed or turned off, so nothing was started.',
+  nothing: NOTHING,
+  running: 'This is still running. Stop it first.',
+  undone: 'This has been undone already.',
+};
+const refusal = (e) => REFUSED[code(e)] || e.message;
+
+// Rounded up to two figures, as the server rounds what it would still send.
+function tokens(n) {
+  let step = 1;
+  while (step * 100 <= n) step *= 10;
+  return count(Math.ceil(n / step) * step);
+}
+
+const DAY = { day: 'It can take up to two days', usually_day: 'It is usually done within a day' };
+
+// What an estimate says of the money, in words: never a figure that is not known.
+function costWords(est) {
+  if (est.rate === 'free') return [h('b', null, 'Costs nothing. '), 'Archive can tell from the files themselves, so no AI is needed.'];
+  if (est.no_key) return ['Needs a working AI key. Set one up in ', providers(), '.'];
+  const day = DAY[est.within];
+  if (!est.known) {
+    return [h('b', null, 'Cost not known: '),
+      `Archive has no price for the model you use. It would send about ${tokens(est.tokens)} tokens on your own AI key.${day ? ` ${day}.` : ''}`];
+  }
+  const rate = day ? `, at the provider’s half price. ${day}` : '';
+  return [h('b', null, capital(amount(est.cost))),
+    est.unseen ? ` in all, including ${UNSEEN}. This is an estimate${rate}.` : ` on your own AI key. This is an estimate${rate}.`];
+}
+
+// On a button, only where a price is known.
+const figure = (est) => (est && est.rate !== 'free' && est.known && est.cost ? ` · ${amount(est.cost)}` : '');
+
+let line = Promise.resolve();
+// One request at a time. One that current() says has been overtaken is not sent, and answers null.
+export function estimate(subjects, current = () => true) {
+  const mine = line.then(() => (current() ? api.post('/api/reprocess/estimate', { subjects }, { timeout: byInstruction(subjects) ? ASKING_LIMIT : ESTIMATE_LIMIT }) : null));
+  line = mine.catch(() => {});
+  return mine;
+}
+
+/* ---------- which documents ---------- */
+
+let groups = 0;
+
+// The two rows of "Which documents?". touched says what may change; onchange() follows every change of
+// what chosen(), ready() and label() answer. An instruction's estimate costs money to work out, so it is
+// asked for only once the filed ones are chosen.
+export function which(ctx, { subjects, touched, onchange, filed: known }) {
+  styles();
+  const id = `whens-${++groups}`;
+  const full = seesAll(ctx);
+  let subs = [subjects].flat();
+  let total = known;
+  let est = null;
+  let error = null;
+  let asking = false;
+  let picked = null;
+  let turn = 0;
+
+  const radio = (value, extra) => {
+    const title = h('b', { id: `${id}-${value}-t` });
+    const words = h('small', { id: `${id}-${value}-s` });
+    const input = h('input', { type: 'radio', name: id, value, 'aria-labelledby': title.id, 'aria-describedby': words.id, checked: value === 'new' });
+    input.addEventListener('change', () => { picked = value; if (value === 'old' && !est && !asking) look(); paint(); });
+    return { input, title, words, el: h('label', { class: 'when' }, input, h('span', null, title, words, extra)) };
+  };
+  const fresh = radio('new');
+  const again = h('button', { type: 'button', class: 'btn small when-again', hidden: true, onclick: () => { old.input.focus(); again.hidden = true; look(); paint(); } }, 'Try again');
+  const old = radio('old');
+  fresh.title.textContent = 'New ones from now on';
+  fresh.words.textContent = 'The documents already filed stay as they are.';
+  const el = h('fieldset', { class: 'whens' }, h('legend', { class: 'label' }, 'Which documents?'), fresh.el, old.el, again);
+
+  const unaskable = () => byInstruction(subs);
+  const free = () => est?.rate === 'free';
+  const blocked = () => Boolean(est && (est.nothing || (est.no_key && !free())));
+  const none = () => full && (est ? !est.nothing && !est.documents : total === 0);
+  const chosen = () => !none() && !blocked() && (picked === 'old' || (picked === null && free()));
+
+  function paint() {
+    el.hidden = none();
+    const n = est && !est.nothing ? est.documents : total;
+    const unseen = !full;
+    old.title.textContent = unseen ? 'Also those already filed' : `Also the ${n === undefined ? 'documents' : count(n)} already filed`;
+    const lead = unseen && n !== undefined ? `${seenWords(n)} ` : '';
+    const put = byInstruction(subs) && !est?.nothing && !(est?.no_key && !free()) && h('span', { class: 'stays-put' }, PUT);
+    old.words.replaceChildren(...[lead,
+      est?.nothing ? NOTHING
+        : est ? [costWords(est), est.no_key && !free() ? '' : ` ${free() || !touched ? '' : `${touched} `}${STAYS}`]
+          : asking ? [h('span', { class: 'spinner' }), ' Working out the cost…']
+            : error ? error
+              : `Choose this to see what it would cost. ${STAYS}`, put].flat(Infinity).filter(Boolean));
+    old.input.disabled = blocked();
+    old.el.classList.toggle('off', blocked());
+    old.input.checked = chosen();
+    fresh.input.checked = !chosen();
+    again.hidden = !error;
+    onchange?.();
+    if (picked === 'old') bring();
+  }
+
+  // What is agreed to has to be read: the words of the choice are brought clear of buttons that stick over
+  // them. Not for somebody who types elsewhere, or has scrolled away.
+  function bring() {
+    const at = document.activeElement;
+    if (!el.contains(at) && at.matches('input, textarea, select')) return;
+    const box = old.el.getBoundingClientRect();
+    if (box.top < innerHeight && box.bottom > 0) old.el.scrollIntoView({ block: 'nearest' });
+  }
+
+  async function look() {
+    const mine = ++turn;
+    est = null;
+    error = null;
+    asking = true;
+    try {
+      const got = await estimate(subs, () => mine === turn);
+      if (mine !== turn || !got) return;
+      est = got;
+    } catch (e) {
+      if (mine !== turn) return;
+      error = `The cost couldn’t be worked out. ${refusal(e)}`;
+    }
+    asking = false;
+    paint();
+    if (picked === 'old') say(old.words.textContent);
+  }
+
+  const asked = () => !unaskable() || picked === 'old';
+  if (asked()) look();
+  if (total === undefined) filed().then((n) => { total = n; paint(); }, () => {});
+  paint();
+
+  return {
+    el,
+    chosen,
+    // Whether a press may go ahead: with the filed ones chosen, only once their cost is on the screen.
+    ready: () => !chosen() || Boolean(est),
+    agreed: () => (chosen() && est ? est.agreed : ''),
+    label: (verb) => (chosen() ? `${verb} and start${figure(est)}` : verb),
+    // What is shown no longer holds, while the words are still being typed.
+    hold() { turn += 1; est = null; error = null; asking = true; paint(); },
+    refresh(next) {
+      subs = [next ?? subs].flat();
+      turn += 1;
+      est = null;
+      error = null;
+      asking = false;
+      if (asked()) look();
+      paint();
+    },
+  };
+}
+
+/* ---------- the question ---------- */
+
+// Shows what it would take and resolves with what was agreed, or '' where nothing is to start.
+function question(ctx, subjects, { title, desc, verb = 'Start', keep = 'Only new ones', fill }) {
+  styles();
+  return new Promise((resolve) => {
+    let agreed = '';
+    let turn = 0;
+    let est = null;
+    const full = seesAll(ctx);
+    const said = byInstruction(subjects) ? `${desc} ${PUT}` : desc;
+    dialog(ctx, { title, desc: said, onClose: () => { turn += 1; resolve(agreed); } }, (close) => {
+      const impact = h('div', { class: 'impact run-impact', role: 'status' });
+      const go = h('button', { type: 'button', class: 'btn primary', disabled: true, onclick: () => { agreed = est.agreed; close(); } }, verb);
+      const back = h('button', { type: 'button', class: 'btn', onclick: close }, keep);
+      const look = async () => {
+        const mine = ++turn;
+        go.disabled = true;
+        impact.replaceChildren(h('p', null, h('span', { class: 'spinner' }), ' Working out the cost…'));
+        let got;
+        try {
+          got = await estimate(subjects, () => mine === turn);
+        } catch (e) {
+          if (mine !== turn) return;
+          impact.replaceChildren(h('p', null, `The cost couldn’t be worked out. ${refusal(e)}`), h('button', { type: 'button', class: 'btn small', onclick: () => { back.focus(); look(); } }, 'Try again'));
+          return;
+        }
+        if (!got || mine !== turn) return;
+        est = got;
+        const empty = full && !est.documents && !est.nothing;
+        const lines = est.nothing ? [NOTHING]
+          : empty ? [fill ? `No document is waiting for ${fill}.` : 'No document is filed yet.']
+            : [!full && seenWords(est.documents), full && fill && `${docs(est.documents)} without it.`, costWords(est)].filter(Boolean);
+        impact.replaceChildren(...lines.map((text) => h('p', null, text)));
+        const stuck = est.nothing || empty || (est.no_key && est.rate !== 'free');
+        go.hidden = stuck;
+        go.disabled = stuck;
+        go.textContent = `${verb}${figure(est)}`;
+      };
+      look();
+      return { body: [impact], foot: [back, go] };
+    });
+  });
+}
+
+// "Check the 218 documents already filed?", or with a fill, the same asked of the attribute called name.
+export async function ask(ctx, subject, { name } = {}) {
+  const subjects = [subject].flat();
+  const fill = subjects.every((s) => s.way === 'fill') && name;
+  const full = seesAll(ctx);
+  const n = full ? await filed().catch(() => undefined) : undefined;
+  const who = subjects.every((s) => s.key === 'origin') ? 'Archive' : 'The AI';
+  const agreed = await question(ctx, subjects, fill ? {
+    title: `Fill in ${name} on older documents?`,
+    desc: `${who} goes through the documents already filed that don’t have it, in the background. Nothing else on them changes. ${STAYS}`,
+    verb: 'Fill in', keep: 'Cancel', fill: name,
+  } : {
+    title: n === undefined ? 'Check the documents already filed?' : `Check the ${docs(n)} already filed?`,
+    desc: `The AI looks at each one for this change only, in the background, and changes only what it affects. ${STAYS}`,
+  });
+  return agreed ? start(ctx, subjects, agreed) : null;
+}
+
+// Starts what was agreed, and answers the runs, or null where nothing started. An estimate that no
+// longer holds is worked out again, shown and asked about.
+export async function start(ctx, subjects, agreed) {
+  let token = agreed;
+  while (token) {
+    try {
+      const { runs } = await api.post('/api/reprocess', { subjects, agreed: token });
+      for (const s of subjects) dismiss(s.key || 'rules');
+      changed({ show: runs.map((r) => r.id) });
+      return runs;
+    } catch (e) {
+      if (code(e) !== 'estimate_changed') {
+        ctx.toast(refusal(e), { kind: 'bad' });
+        changed();
+        return null;
+      }
+      token = await question(ctx, subjects, { title: 'The estimate has changed', desc: 'Nothing was started. This is what it would take now.', keep: 'Don’t start' });
+    }
+  }
+  return null;
+}
+
+/* ---------- the offer after a change ---------- */
+
+// The offers still standing, by what they are about, on whichever page made them.
+const offers = new Map();
+export function dismiss(key) {
+  offers.get(key)?.close();
+  offers.delete(key);
+}
+
+// A word in passing after a save, which costs one press to take up and none to leave.
+export async function offer(ctx, { subject, documents, text = 'Saved for new documents', label, name }) {
+  styles();
+  const subjects = [subject].flat();
+  const full = seesAll(ctx);
+  const n = documents ?? await filed().catch(() => undefined);
+  if (full && n === 0) { ctx.toast(text, { kind: 'ok' }); return; }
+  const key = subjects[0].key || 'rules';
+  dismiss(key);
+  const check = !full || n === undefined ? 'Check filed ones too' : `Check the ${count(n)} filed ${n === 1 ? 'one' : 'ones'} too`;
+  const put = byInstruction(subjects);
+  offers.set(key, ctx.toast(put ? `${text}. ${PUT}` : text, { kind: 'ok', sticky: true, dismiss: () => {}, action: { label: label || check, fn: () => { ask(ctx, subjects, { name }); } } }));
+  // Its button's words are long, so a phone puts it under the message; the message box is the newest there is.
+  const box = [...document.querySelectorAll('.toasts > .toast.running:not(.tray, .leaving)')].at(-1);
+  box?.classList.add('to-check');
+  // Said whole, and shown with the second sentence in quiet text.
+  if (put) box?.querySelector('.msg').replaceChildren(text, h('span', { class: 'stays-put' }, PUT));
+}
+
+/* ---------- the runs ---------- */
+
+// Kept for each person, so that one closing a row does not hide its Carry on from the next.
+function closed(who) {
+  try { return new Set(JSON.parse(localStorage.getItem(`${CLOSED}-${who}`)) || []); } catch { return new Set(); }
+}
+function keep(who, ids) {
+  try { localStorage.setItem(`${CLOSED}-${who}`, JSON.stringify([...ids].slice(-200))); } catch { /* shown again after a reload */ }
+}
+
+// An instruction is called by its heading, or else by its first words.
+function nameOf(run) {
+  if (run.key) return run.name;
+  const [, head] = NAMED.exec(run.name) || [];
+  if (head) return head;
+  return run.name.length > 40 ? `${run.name.slice(0, 40).trimEnd()}…` : run.name.replace(/[.!?]+$/, '');
+}
+
+const join = (...parts) => parts.filter(Boolean).join(' ');
+// What Carry on or Try those again would send, where it can't be said in money.
+const restTokens = (run, verb) => (!run.known && run.rest ? `${verb} would send about ${run.rest} more.` : '');
+export const restPress = (label, run) => (run.known && run.rest ? `${label} · ${amount(run.rest)}` : label);
+const takeable = (run) => !run.undone && (run.can.includes('carry_on') || run.can.includes('retry'));
+
+// Stop, carry on or try again: path is the run's own, and a refusal is said.
+export async function takeUp(ctx, id, path, body) {
+  try {
+    await api.post(`/api/reprocess/${id}/${path}`, body);
+    return true;
+  } catch (e) {
+    ctx.toast(e.status === 409 && !REFUSED[code(e)] ? 'This has changed since. Look at it again.' : refusal(e), { kind: 'bad' });
+    return false;
+  }
+}
+
+// The words of one row: its title, its line, its icon and which buttons it has.
+function words(run, extra) {
+  const name = nameOf(run);
+  const paid = run.rate !== 'free';
+  const unseen = run.unseen;
+  const of = unseen ? `the ${docs(run.documents)} you can see` : docs(run.documents);
+  const through = `${count(run.done)} of ${of}`;
+  const cost = paid && run.known && run.cost;
+  const soFar = cost ? `It cost ${amount(run.cost)} so far.` : '';
+  const charged = paid ? 'Work already sent may still be charged.' : '';
+  // With none in sight, a count of none would read as nothing to do.
+  const none = unseen && !run.documents;
+  const goneThrough = `${none ? `${capital(UNSEEN)}.` : `${through} gone through, ${count(run.changed)} changed.`} What was done stays.`;
+  const stays = join(goneThrough, soFar, charged);
+  const stopped = `Stopped: ${name}`;
+  const rest = restTokens(run, 'Carrying on');
+  const several = run.rules.length > 1 && !run.key;
+  const subject = run.key ? null : `${several ? 'These instructions were' : 'This instruction was'}`;
+
+  if (run.undone) {
+    // The run does not say what was left because it had changed since, so a count is given only where this page saw the undo.
+    const back = extra.undone;
+    const before = !back ? 'What had not changed since is as before.'
+      : `${unseen ? `${docs(back)} you can see are` : `${docs(back)} ${back === 1 ? 'is' : 'are'}`} as before.`;
+    return { icon: 'undo', title: `Undone: ${name}`, line: `${before} New documents still follow it.` };
+  }
+  if (run.state === 'running') {
+    const so = cost ? ` · ${amount(run.cost)} so far` : '';
+    const sofar = !unseen ? through : none ? capital(UNSEEN) : `${through}, and ${UNSEEN}`;
+    const time = !paid ? 'This takes a few minutes, and you can leave this page.'
+      : run.within === 'day' ? 'This can take up to two days, and you can leave this page.'
+        : run.within === 'usually_day' ? 'This is usually done within a day, and you can leave this page.' : 'You can leave this page.';
+    const resting = {
+      key: ['Waiting: the AI key doesn’t work. ', providers(), '.'],
+      billing: ['Waiting: there is no credit left at your provider. ', providers(), '.'],
+      down: ['Waiting: your provider can’t be reached. It goes on by itself.'],
+      other: ['Waiting for another reprocessing to finish. It goes on by itself.'],
+    }[run.resting];
+    return {
+      icon: 'spinner',
+      title: run.way === 'redo' ? `Checking filed documents: ${name}` : `Filling in ${name}`,
+      line: [`${sofar}${so}. `, ...(resting || [time])],
+    };
+  }
+  switch (run.why) {
+    case 'rule_changed': {
+      const what = run.key ? `The rule of ${name} was changed` : `${subject} changed`;
+      return { icon: 'info', title: stopped, line: join(`${what} while it ran, so it stopped.`, stays), check: true };
+    }
+    case 'rule_deleted':
+    case 'rule_off': {
+      const how = run.why === 'rule_off' ? 'turned off' : 'deleted';
+      const what = run.key ? `${name} was ${how}` : `${subject} ${how}`;
+      return { icon: 'info', title: stopped, line: join(`${what} while it ran, so it stopped.`, stays) };
+    }
+    case 'no_half_price':
+      return { icon: 'info', title: stopped, line: 'Your provider doesn’t offer the half price for this model. Nothing more was sent.', check: true };
+    case 'model_gone':
+      return { icon: 'info', title: stopped, line: 'The AI model it ran on is no longer available.', check: true };
+    case 'over_estimate': {
+      const more = run.known && run.rest ? `, and the rest would cost ${amount(run.rest)}.` : '.';
+      return {
+        icon: 'info',
+        title: 'Stopped: it costs more than estimated',
+        line: join(none ? `${capital(UNSEEN)}.` : `${through} gone through.`, cost ? `It cost ${amount(run.cost)} so far${more}` : '', !run.known && run.rest ? `The rest would send about ${run.rest}.` : ''),
+      };
+    }
+    default:
+      if (run.state !== 'ended' || run.why) return { icon: 'info', title: stopped, line: join(stays, rest) };
+  }
+
+  // Done.
+  const spent = cost ? `It cost ${amount(run.cost)}.` : '';
+  // A retry with none unanswered in sight is for documents out of it.
+  const hidden = unseen && run.can.includes('retry') ? 'Some in collections you can’t see got no answer.' : '';
+  const noAnswer = run.unanswered ? `${count(run.unanswered)} got no answer.` : hidden;
+  const again = join(noAnswer, spent, restTokens(run, 'Trying those again'));
+  if (run.unanswered && run.unanswered === run.documents && !run.changed) {
+    const why = { key: 'The AI key doesn’t work.', billing: 'There is no credit left at your provider.', down: 'Your provider couldn’t be reached.' }[run.resting];
+    return { icon: 'info', title: 'No document got an answer.', line: join(why, restTokens(run, 'Trying those again')) };
+  }
+  if (none) return { icon: 'check', title: `Finished: ${name}`, line: join(`${capital(UNSEEN)}.`, again) };
+  if (run.way !== 'redo') {
+    const filled = run.together.length ? Math.max(0, run.done - run.empty - run.unanswered) : run.changed;
+    if (!filled && run.empty && run.empty === run.done - run.unanswered) {
+      const looked = run.empty === 1 ? 'document' : docs(run.empty);
+      return { icon: 'check', title: `Nothing for ${name} was found in the ${looked}${unseen ? ' you can see' : ''}`, line: again };
+    }
+    const on = docs(filled);
+    return {
+      icon: 'check',
+      title: unseen ? `${name} is filled in on ${on} you can see, and ${UNSEEN}` : `${name} is filled in on ${on}`,
+      line: join(run.empty ? `On the other ${count(run.empty)} it found none, so they stay empty.` : '', again),
+    };
+  }
+  const followed = run.documents - run.changed - run.unanswered;
+  return {
+    icon: 'check',
+    title: `${name}: ${count(run.changed)} of ${unseen ? of : count(run.documents)} changed`,
+    line: join(followed > 0 ? `The other ${count(followed)} already followed it.` : '', again),
+  };
+}
+
+// The live rows, newest first, for one attribute or for all. onEdit(run) names what to check after an
+// instruction was changed under a run; onChange(runs) follows every look.
+export function strips(ctx, { key, onEdit, onChange } = {}) {
+  styles();
+  const el = h('div', { class: 'jobs card', hidden: true });
+  let runs = [];
+  let timer;
+  let asked = 0;
+  let gone = false;
+  let drawn = '';
+  let states = null;
+  // Runs just started, whose first row is to be brought into sight.
+  let wanted = [];
+  // How many an undo put back, which the run's own count does not tell.
+  const undone = new Map();
+
+  const act = async (run, path, body) => {
+    await takeUp(ctx, run.id, path, body);
+    await load();
+  };
+
+  const subjectOf = (run) => {
+    if (run.why === 'rule_changed') return run.key ? { key: run.key, way: 'redo' } : onEdit?.(run);
+    return run.key ? { key: run.key, way: run.way === 'redo' ? 'redo' : 'fill' } : { rules: run.rules };
+  };
+
+  const row = (run, newest) => {
+    const w = words(run, { undone: undone.get(run.id) });
+    const button = (k, label, fn, cls = 'btn small') => h('button', { type: 'button', class: cls, 'data-k': `${run.id}-${k}`, onclick: (e) => busy(e.currentTarget, fn) }, label);
+    const running = run.state === 'running' && !run.undone;
+    const acts = [];
+    if (running) {
+      if (run.can.includes('stop')) acts.push(button('stop', 'Stop', () => act(run, 'stop')));
+    } else {
+      if (run.changed > 0 && !run.undone) acts.push(button('see', 'See what changed', () => changes(ctx, run.id)));
+      if (!run.undone && run.can.includes('carry_on')) acts.push(button('on', restPress('Carry on', run), () => act(run, 'carry-on', { rest: run.rest })));
+      if (!run.undone && run.can.includes('retry')) acts.push(button('again', restPress('Try those again', run), () => act(run, 'retry', { rest: run.rest })));
+      // On the attribute's page only the newest run speaks for how things stand now.
+      const subject = w.check && !run.undone && (!key || newest) && subjectOf(run);
+      if (subject) acts.push(button('check', seesAll(ctx) ? `Check the ${count(run.documents)} filed ones too` : 'Check filed ones too', () => { ask(ctx, subject, { name: run.name }); }));
+      // The attribute's page goes on offering what can still be taken up, so its row has nothing to close.
+      const who = ctx.me().user.id;
+      if (!key || !takeable(run)) acts.push(h('button', { type: 'button', class: 'icon-btn small', 'data-k': `${run.id}-close`, 'aria-label': `Close: ${w.title}`, onclick: () => { keep(who, closed(who).add(run.id)); draw(); onChange?.(runs); } }, icon('close', 's')));
+    }
+    const bar = !run.undone && run.state !== 'ended';
+    // More than the two buttons and the close that fit beside the words.
+    const many = acts.length > 3 || (acts.length === 3 && run.can.includes('retry'));
+    return {
+      title: w.title,
+      el: h('div', { class: ['job', running ? 'running' : w.icon === 'check' ? 'done' : 'stopped', acts.length === 1 && acts[0].classList.contains('icon-btn') && 'one-act', many && 'many'], 'data-run': run.id },
+        h('span', { class: 'job-i', 'aria-hidden': 'true' }, w.icon === 'spinner' ? h('span', { class: 'spinner' }) : icon(w.icon, 's')),
+        h('div', { class: 'job-w' }, h('b', null, w.title), h('div', { class: 's' }, w.line)),
+        h('div', { class: 'job-a' }, acts),
+        bar && h('div', { class: 'job-bar', role: 'progressbar', 'aria-label': w.title, 'aria-valuemin': '0', 'aria-valuemax': run.documents, 'aria-valuenow': run.done },
+          h('i', { style: `width:${run.documents ? (100 * run.done) / run.documents : 0}%` }))),
+    };
+  };
+
+  function draw() {
+    const who = ctx.me().user.id;
+    const hidden = closed(who);
+    // One that goes again, carried on from elsewhere, is news again.
+    if (runs.filter((r) => r.state === 'running').map((r) => hidden.delete(r.id)).includes(true)) keep(who, hidden);
+    const live = runs.filter((r) => r.why !== 'replaced');
+    const going = (r) => r.state === 'running' || (!r.undone && r.can.includes('carry_on'));
+    // With all attributes' runs together, of the ended ones only the press that ended last: the rest are in Activity.
+    const newest = !key && live.filter((r) => !going(r)).sort((a, b) => b.ended_at.localeCompare(a.ended_at))[0];
+    const listed = key ? live : live.filter((r) => going(r) || r.id === newest.id || newest.together.includes(r.id));
+    const shown = listed.filter((r) => !hidden.has(r.id) || (key && takeable(r)));
+    const next = JSON.stringify([shown, [...undone]]);
+    if (next === drawn) return;
+    drawn = next;
+    const at = el.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+    const rows = shown.map((r, i) => [r, row(r, i === 0)]);
+    el.hidden = !rows.length;
+    el.replaceChildren(...rows.map(([, x]) => x.el));
+    // A change of state is told; the counts moving under it are not.
+    const now = new Map(rows.map(([r, x]) => [r.id, `${r.state} ${r.why} ${r.resting} ${r.undone} ${x.title}`]));
+    if (states) {
+      const moved = rows.find(([r]) => states.get(r.id) !== now.get(r.id));
+      if (moved) say(moved[1].title);
+    }
+    states = now;
+    if (at) (el.querySelector(`[data-k="${at}"]`) || el.querySelector(`[data-run="${at.split('-')[0]}"] button`) || el.querySelector('button'))?.focus({ preventScroll: true });
+  }
+
+  // The row and not the list: the middle of a long one is older rows, and the middle of the screen is clear of the bars.
+  function reveal() {
+    const found = wanted.map((id) => el.querySelector(`[data-run="${id}"]`)).find(Boolean);
+    if (!found) return;
+    wanted = [];
+    found.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }
+
+  const wait = () => {
+    clearTimeout(timer);
+    if (!gone && !document.hidden && runs.some((r) => r.state === 'running')) timer = setTimeout(load, POLL);
+  };
+  async function load() {
+    const mine = ++asked;
+    try {
+      const got = (await api.get('/api/reprocess')).runs;
+      if (mine !== asked || gone) return;
+      runs = key ? got.filter((r) => r.key === key) : got;
+      draw();
+      reveal();
+      onChange?.(runs);
+    } catch {
+      // What was read stays, and the next look tries again.
+    }
+    wait();
+  }
+
+  const heard = async (e) => {
+    if (e.detail?.undone) e.detail.undone.ids.forEach((id) => undone.set(id, e.detail.undone.count));
+    if (e.detail?.show) wanted = e.detail.show;
+    await load();
+  };
+  const seen = () => { if (document.hidden) clearTimeout(timer); else load(); };
+  addEventListener(EVENT, heard);
+  document.addEventListener('visibilitychange', seen);
+  addCleanup(() => {
+    gone = true;
+    clearTimeout(timer);
+    removeEventListener(EVENT, heard);
+    document.removeEventListener('visibilitychange', seen);
+  });
+  load();
+  return el;
+}
+
+/* ---------- what changed ---------- */
+
+// As Activity says what came back. A document with one detail changed since is both put back and left.
+function said(out) {
+  const skipped = out.skipped.filter((s) => s.why !== 'already restored');
+  const since = skipped.filter((s) => s.why === 'a later change replaced this one').length;
+  const other = skipped.length - since;
+  return [
+    out.count ? `Put back ${docs(out.count)}` : `Nothing ${out.unseen ? 'you can see ' : ''}was put back`,
+    since && (since === 1 ? '1 has a later change, which stays' : `${since} have later changes, which stay`),
+    other && `${other} could not be put back in full`,
+  ].filter(Boolean).join('. ');
+}
+
+const value = (text) => (text ? text : h('span', { class: 't3' }, 'empty'));
+const changedDocument = (doc) => h('li', null, h('b', null, h('a', { href: `#/doc/${doc.id}` }, doc.title || 'Untitled')), doc.changes.map((c) => h('div', null,
+  h('span', { class: 't3' }, `${c.detail}: `), h('span', { class: 'vh' }, 'was '), c.before ? h('s', null, c.before) : value(''),
+  h('span', { 'aria-hidden': 'true' }, ' → '), h('span', { class: 'vh' }, ', now '), value(c.after))));
+
+// "What changed" by a run and those of the same press, with the one Undo for all of them. all lists
+// every document, as Activity does; else the first few.
+export async function changes(ctx, id, { all = false, onUndone } = {}) {
+  await styles();
+  const page = (after) => api.get(`/api/reprocess/${id}/changes?limit=${all ? 50 : 5}${after ? `&after=${encodeURIComponent(after)}` : ''}`);
+  let runs;
+  let first;
+  try {
+    [{ runs }, first] = await Promise.all([api.get('/api/reprocess'), page()]);
+  } catch (e) {
+    ctx.toast(e.message, { kind: 'bad' });
+    return;
+  }
+  const run = runs.find((r) => r.id === id);
+  const batch = run ? [run, ...runs.filter((r) => run.together.includes(r.id))] : [];
+  const total = Math.max(0, ...batch.map((r) => (r.state === 'ended' ? r.documents : r.done)));
+  dialog(ctx, { title: total ? `${count(first.changed)} of ${count(total)} changed` : `${docs(first.changed)} changed`, desc: batch.map(nameOf).join(' · '), wide: true }, (close) => {
+    const list = h('ul', { class: 'changes' }, first.documents.map(changedDocument));
+    let { next } = first;
+    let shown = first.documents.length;
+    const more = all && h('button', {
+      type: 'button', class: 'btn small', hidden: !next,
+      onclick: (e) => busy(e.currentTarget, async () => {
+        try {
+          const got = await page(next);
+          next = got.next;
+          shown += got.documents.length;
+          const rows = got.documents.map(changedDocument);
+          list.append(...rows);
+          more.hidden = !next;
+          if (rows.length) { rows[0].tabIndex = -1; rows[0].focus(); }
+        } catch (err) {
+          ctx.toast(err.message, { kind: 'bad' });
+        }
+      }),
+    }, 'Show more');
+    const rest = first.changed - shown;
+    const undo = run?.can.includes('undo') && h('button', {
+      type: 'button', class: 'btn undo-all',
+      onclick: () => busy(undo, async () => {
+        try {
+          const out = await api.post(`/api/reprocess/${id}/undo`);
+          close();
+          ctx.toast(said(out), { kind: 'ok' });
+          const whole = out.skipped.every((s) => s.why === 'already restored');
+          changed({ undone: { ids: batch.map((r) => r.id), count: whole ? out.count : undefined } });
+          onUndone?.(out);
+        } catch (e) {
+          if (e.status === 403) { undo.replaceWith(h('span', { class: 'undo-all t2' }, 'Some documents are not yours to change')); return; }
+          ctx.toast(refusal(e), { kind: 'bad' });
+          changed();
+        }
+      }),
+    }, icon('undo', 's'), 'Undo all');
+    return {
+      body: [first.documents.length ? list : h('p', { class: 'hint' }, 'Nothing changed.'), more,
+        !all && rest > 0 && h('p', { class: 'hint' }, `And ${count(rest)} more. All of them are in Activity, where you can undo this for 30 days.`),
+        first.unseen && h('p', { class: 'hint' }, 'There may be more in collections you can’t see.')],
+      foot: [undo, !all && h('a', { class: 'btn', href: '#/activity', onclick: () => close() }, 'Open in Activity'),
+        h('button', { type: 'button', class: 'btn primary run-done', onclick: close }, 'Done')].filter(Boolean),
+    };
+  });
+}

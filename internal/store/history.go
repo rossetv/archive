@@ -231,7 +231,7 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 		return 0, err
 	}
 	if account {
-		if err := e.unjoin(a, hid); err != nil {
+		if err := e.unjoin(a, hid, left.ID); err != nil {
 			return 0, err
 		}
 		if err := e.finish(d); err != nil {

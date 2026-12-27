@@ -289,25 +289,32 @@ func (c *control) serve(port int) string {
 	decode := func(r *http.Request, v any) error { return json.NewDecoder(r.Body).Decode(v) }
 	handle("POST /ai", func(r *http.Request) (any, error) {
 		var q struct {
-			Mode    string       `json:"mode"`
-			DelayMs int          `json:"delayMs"`
-			Offer   ruleai.Offer `json:"offer"`
+			Mode     string       `json:"mode"`
+			DelayMs  int          `json:"delayMs"`
+			Batch    string       `json:"batch"`
+			NoAnswer *int         `json:"noanswer"`
+			Offer    ruleai.Offer `json:"offer"`
 		}
 		if err := decode(r, &q); err != nil {
 			return nil, err
-		}
-		if q.Mode == "slow" && q.DelayMs == 0 {
-			q.DelayMs = 20000
 		}
 		switch q.Offer {
 		case "", ruleai.Change, ruleai.Merge, ruleai.Ask:
 		default:
 			return nil, errors.New("offer must be change, merge or ask")
 		}
-		// An offer alone leaves the mode as it is.
-		if q.Mode == "" && q.Offer != "" {
-			fake.setOffer(q.Offer)
+		if err := half.Set(q.Batch, q.NoAnswer); err != nil {
+			return nil, err
+		}
+		// An offer, or a change to the half-price route, alone leaves the mode as it is.
+		if q.Mode == "" && (q.Offer != "" || q.Batch != "" || q.NoAnswer != nil) {
+			if q.Offer != "" {
+				fake.setOffer(q.Offer)
+			}
 			return ok, nil
+		}
+		if q.Mode == "slow" && q.DelayMs == 0 {
+			q.DelayMs = 20000
 		}
 		switch q.Mode {
 		case "ok", "slow", "doubt", "error500", "error400", "badkey", "hang":
@@ -320,6 +327,7 @@ func (c *control) serve(port int) string {
 		fake.set(q.Mode, time.Duration(q.DelayMs)*time.Millisecond)
 		return ok, nil
 	})
+	handle("GET /batches", func(*http.Request) (any, error) { return half.Counts(), nil })
 	handle("POST /retry", func(r *http.Request) (any, error) {
 		res, err := c.a.DB.W.ExecContext(r.Context(), `UPDATE jobs SET run_after = 0 WHERE state = 'queued'`)
 		if err != nil {

@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 )
 
 func writeSamples(ctx context.Context, r renderer, dir string, duplicate []byte) {
@@ -37,6 +38,31 @@ func writeSamples(ctx context.Context, r renderer, dir string, duplicate []byte)
 	put("notes-refused.txt", []byte(makePaper(9008, 1).text(1)+"\n"))
 	put("duplicate-of-seeded.pdf", duplicate)
 	bigPDF(filepath.Join(dir, "over-limit-101MB.pdf"))
+}
+
+// american is a paper that "Write in British English" has something to change in.
+type american struct{ file, title, kind, tag, note string }
+
+var americanPapers = []american{
+	{"american-valuation.pdf", "Jewelry valuation", "Certificate", "insurance", "Ring and watch, valued for the home policy"},
+	{"american-service.pdf", "Car service", "Receipt", "car", "Check the tires by June"},
+	{"american-gym.pdf", "Gym contract", "Contract", "Fitness center", ""},
+	{"american-paint.pdf", "Paint color order", "Invoice", "home", ""},
+}
+
+func (a american) filing() map[string]any {
+	f := paper{Title: a.title, Date: "2026-03-14", Sender: "Vandelay Services", Kind: a.kind, Tags: []string{a.tag}}.filing()
+	f["note"] = a.note
+	return f
+}
+
+// addAmerican sends the papers through the app's own pipeline; a.Run must be running.
+func (l *library) addAmerican(ctx context.Context, alex int64) {
+	add := l.adder(ctx, alex)
+	for _, a := range americanPapers {
+		add(pagesPDF([][]string{{"Vandelay Services", a.title, "14 March 2026", "", a.note}}, nil, ""), a.file, l.cols[0])
+	}
+	l.wait(ctx, 2*time.Minute)
 }
 
 // lockedPDF needs a password nobody is told (standard handler, revision 2).

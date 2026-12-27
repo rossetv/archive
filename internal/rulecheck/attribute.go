@@ -143,7 +143,7 @@ func PruneAttributes(ctx context.Context, d *db.DB, set attributes.Set) error {
 func judgeAttribute(ctx context.Context, c *ai.Client, model string, set attributes.Set, draft Draft) (Judgement, error) {
 	others := []string{}
 	for _, a := range set {
-		if a.On() && a.Key != draft.Key && !db.SameName(a.Name, draft.Name) {
+		if a.On() && !a.ByArchive() && a.Key != draft.Key && !db.SameName(a.Name, draft.Name) {
 			others = append(others, a.Name)
 		}
 	}

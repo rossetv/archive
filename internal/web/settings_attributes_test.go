@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/seclog"
@@ -406,4 +407,37 @@ func TestASaveOfARuleMadeFromAnOlderOneIsRefused(t *testing.T) {
 	stale(`{"rule":"Mine.","rule_was":"Ours."}`)
 	e.ok(t, 204, "DELETE", path+"?confirm=1", "")
 	stale(`{"rule":"Mine.","rule_was":"Anyone's."}`)
+}
+
+func TestOriginIsShownWithItsValuesAndADeletedAttributeComesBackByKey(t *testing.T) {
+	e := newAttrEnv(t)
+	list := decodeInto[api.AttributesResponse](t, e.call(e.Alex, "GET", "/api/attributes", nil))
+	i := slices.IndexFunc(list.Attributes, func(a api.SettingsAttribute) bool { return a.Key == "origin" })
+	if i < 0 || !list.Attributes[i].ByArchive || len(list.Attributes[i].Values) != 2 || list.Attributes[i].Values[0].Name != "Digital-born" {
+		t.Fatalf("origin listed as %+v", list.Attributes)
+	}
+	e.ok(t, 400, "PATCH", "/api/attributes/origin", `{"rule":"Say which."}`)
+	e.ok(t, 400, "POST", "/api/attributes/origin/merge", `{"into":"type"}`)
+	e.ok(t, 400, "POST", "/api/attributes/check", `{"key":"origin","name":"Origin","kind":"one","rule":"Say which."}`)
+
+	key := e.add(t, "Colour", "text")
+	e.write(t, key, "green")
+	e.ok(t, 204, "DELETE", "/api/attributes/"+key+"?confirm=1", "")
+	back := decodeInto[api.SettingsAttribute](t, e.call(e.Alex, "POST", "/api/attributes/put-back", strings.NewReader(`{"key":"`+key+`"}`)))
+	if back.Name != "Colour" || back.Documents != 1 {
+		t.Errorf("put back %+v", back)
+	}
+	e.ok(t, 404, "POST", "/api/attributes/put-back", `{"key":"`+key+`"}`)
+}
+
+func TestARuleTooLongForAListIsCutAtAWordAndSaysSo(t *testing.T) {
+	long := "The country of the authority or company that issued the document, by its everyday English name."
+	for rule, want := range map[string]string{
+		long:                   "The country of the authority or company that issued the document, by its…",
+		"The car it is about.": "The car it is about.",
+	} {
+		if got := apiAttribute(attributes.Attribute{Rule: rule}).Line; got != want {
+			t.Errorf("the line of %q is %q, want %q", rule, got, want)
+		}
+	}
 }

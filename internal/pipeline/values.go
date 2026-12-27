@@ -27,7 +27,7 @@ func isFive(a attributes.Attribute) bool {
 
 // hasAdded reports whether the form asks for anything beside the five.
 func hasAdded(set attributes.Set) bool {
-	return slices.ContainsFunc(set, func(a attributes.Attribute) bool { return a.On() && !isFive(a) })
+	return slices.ContainsFunc(set, func(a attributes.Attribute) bool { return a.On() && !isFive(a) && !a.ByArchive() })
 }
 
 func jsonText(v any) string {

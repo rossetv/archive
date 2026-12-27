@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -218,7 +220,7 @@ func TestADeleteShowsWhatIsLostBeforeAnythingIs(t *testing.T) {
 	w.set(1, team, one("Under-12s"))
 	w.set(2, team, one("Under-9s"))
 	// The third document is in Trash already, where it takes no edit.
-	w.exec(`INSERT INTO document_values VALUES (3, (SELECT id FROM attributes WHERE key = ?), 2, 1, '')`, team)
+	w.exec(`INSERT INTO document_values SELECT 3, attribute_id, id, 1, '' FROM attribute_values WHERE name = 'Under-9s' AND attribute_id = (SELECT id FROM attributes WHERE key = ?)`, team)
 
 	err := w.s.Delete(ctx, admin, team, false)
 	var impact *attrchange.ImpactError
@@ -531,23 +533,70 @@ func TestAHeldQuestionDoesNotReturnOnceAnswered(t *testing.T) {
 	w.want(`SELECT COUNT(*) FROM held_questions`, "0")
 }
 
-func TestAFillQueuesOnlyEmptyDocumentsAndWakesOnce(t *testing.T) {
+func TestTurningAnAttributeOffDropsWhatWasQueuedForIt(t *testing.T) {
 	w := newWorld(t)
-	woken := 0
-	w.s.Wake = func() { woken++ }
 	w.on("due")
-	w.set(1, "due", api.AttributeChange{Date: ptr("2027-01-04")})
-	w.set(2, "due", api.AttributeChange{Date: ptr("2027-01-04")})
-	w.set(2, "due", api.AttributeChange{Clear: true}) // emptied by hand
-	w.doc(4)
-	n, err := w.s.Fill(ctx, admin, "due")
-	if err != nil || n != 1 || woken != 1 {
-		t.Fatalf("filled %d, woken %d, %v", n, woken, err)
-	}
-	w.want(`SELECT document_id FROM attribute_fills`, "4")
+	w.exec(`INSERT INTO attribute_fills (attribute_id, document_id) SELECT id, 1 FROM attributes WHERE key = 'due'`)
 	w.patch("due", on(false))
 	w.want(`SELECT COUNT(*) FROM attribute_fills`, "0")
-	_, err = w.s.Fill(ctx, admin, "due")
+}
+
+func TestOriginHasNoRuleIsNotMergedAndIsNeverSentToTheAI(t *testing.T) {
+	w := newWorld(t)
+	var asked atomic.Int32
+	w.provider(func(rw http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		http.Error(rw, "no", http.StatusInternalServerError)
+	})
+	claude := admin
+	claude.ViaClaude = true
+	edited := func(p attrchange.Patch) (attrchange.Attribute, error) { return w.s.Edit(ctx, claude, "origin", p) }
+
+	_, err := edited(attrchange.Patch{Rule: ptr("Say which.")})
+	refused(t, err)
+	got, err := edited(attrchange.Patch{On: ptr(true), Name: ptr("Born")})
+	if err != nil || got.Name != "Born" || !got.Enabled {
+		t.Fatalf("turned on and renamed: %+v, %v", got, err)
+	}
+	if len(got.Values) != 2 || got.Values[0].Name != "Digital-born" || got.Values[1].Name != "Scanned" {
+		t.Errorf("values %+v", got.Values)
+	}
+	about := w.add("Club", attributes.One)
+	_, err = w.s.Merge(ctx, admin, "origin", about)
+	refused(t, err)
+	_, err = w.s.Merge(ctx, admin, about, "origin")
+	refused(t, err)
+	if n := asked.Load(); n != 0 {
+		t.Errorf("the AI was asked %d times", n)
+	}
+}
+
+func TestADeletedAttributeIsBroughtBackByItsKey(t *testing.T) {
+	w := newWorld(t)
+	club := w.add("Club", attributes.One)
+	w.set(1, club, one("Rowing"))
+	_, err := w.s.Restore(ctx, admin, club)
+	if !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("one not deleted: %v", err)
+	}
+	w.delete(club)
+
+	got, err := w.s.Restore(ctx, admin, club)
+
+	if err != nil || got.Name != "Club" || got.Documents != 1 {
+		t.Fatalf("brought back %+v, %v", got, err)
+	}
+	// A ready-made one too old to undo comes back as it came.
+	w.on("amount")
+	w.delete("amount")
+	w.clock = noon.Add(31 * 24 * time.Hour)
+	if got, err = w.s.Restore(ctx, admin, "amount"); err != nil || got.DeletedAt != 0 {
+		t.Errorf("put back %+v, %v", got, err)
+	}
+	// One of the household's own is past bringing back by then.
+	w.delete(club)
+	w.clock = w.clock.Add(31 * 24 * time.Hour)
+	_, err = w.s.Restore(ctx, admin, club)
 	refused(t, err)
 }
 
@@ -612,7 +661,7 @@ func TestThePruneClearsOnlyWhatCanNoLongerBeUndone(t *testing.T) {
 		t.Fatalf("cleared %d, %v", n, err)
 	}
 	w.want(`SELECT (SELECT COUNT(*) FROM senders), (SELECT sender_id FROM documents WHERE id = 1), (SELECT COUNT(*) FROM types),
-		(SELECT COUNT(*) FROM attribute_ids), (SELECT COUNT(*) FROM attribute_values), (SELECT COUNT(*) FROM document_values)`, "0||1|0|1|1")
+		(SELECT COUNT(*) FROM attribute_ids), (SELECT COUNT(*) FROM attribute_values WHERE attribute_id <> (SELECT id FROM attributes WHERE key = 'origin')), (SELECT COUNT(*) FROM document_values)`, "0||1|0|1|1")
 	w.want(`SELECT set_by_person & 4 FROM documents WHERE id = 1`, "0")
 	// A year on, the list of changes no longer grows.
 	w.clock = noon.Add(400 * 24 * time.Hour)
@@ -644,4 +693,46 @@ func TestChangesAreListedBySource(t *testing.T) {
 	if n, err := w.s.CountByClaude(ctx, 1, noon.Add(-time.Hour)); err != nil || n != 1 {
 		t.Errorf("counted %d %v", n, err)
 	}
+}
+
+func TestLimitedSightIsToldWhyAnothersDeletedAttributeStaysDeleted(t *testing.T) {
+	w := newWorld(t)
+	club := w.add("Club", attributes.One)
+	w.delete(club)
+
+	_, err := w.s.Restore(ctx, limited, club)
+
+	if got := refused(t, err); !strings.Contains(got, "sees every collection") {
+		t.Errorf("told %q", got)
+	}
+}
+
+// Filed documents hold an older rule's answers only after the rule was edited, so only then are they checked again.
+func TestARuleCountsAsEditedOnlySinceTheAttributeWasAddedOrTurnedOn(t *testing.T) {
+	w := newWorld(t)
+	edited := func() bool {
+		a, err := w.s.Get(ctx, admin, "due")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.RuleEdited
+	}
+	is := func(want bool, after string) {
+		t.Helper()
+		if got := edited(); got != want {
+			t.Errorf("edited %v after %s", got, after)
+		}
+	}
+	is(false, "nothing")
+	w.patch("due", attrchange.Patch{On: ptr(true)})
+	w.patch("due", attrchange.Patch{Ask: ptr(true)})
+	is(false, "a change of something else")
+	w.patch("due", attrchange.Patch{Rule: ptr("The day it must be paid.")})
+	is(true, "an edit of the rule")
+	w.undo(w.last())
+	is(false, "its undo")
+	w.patch("due", attrchange.Patch{Rule: ptr("The day it must be paid.")})
+	w.patch("due", attrchange.Patch{On: ptr(false)})
+	w.patch("due", attrchange.Patch{On: ptr(true)})
+	is(false, "turning it on again")
 }

@@ -412,6 +412,13 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 		if list {
 			return invalid("this is a change to a list, not to documents")
 		}
+		var run bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM reprocess_runs WHERE batch = ?)", batch).Scan(&run); err != nil {
+			return err
+		}
+		if run {
+			return invalid("this is a reprocessing, which is undone as a whole")
+		}
 		rs, err := tx.QueryContext(ctx, `SELECT id, document_id, field, COALESCE(user_id, 0), undone_at IS NOT NULL FROM history
 			WHERE batch = ? AND (undone_at IS NULL OR field = ?) ORDER BY id DESC`, batch, fieldTrash)
 		if err != nil {

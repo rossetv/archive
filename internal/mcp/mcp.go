@@ -27,6 +27,7 @@ import (
 	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/query"
+	"github.com/rossetv/archive/internal/reprocess"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
@@ -63,11 +64,13 @@ type Deps struct {
 	Taxonomy *taxonomy.Service
 	// Attributes changes the attributes themselves.
 	Attributes *attrchange.Service
-	Uploads    *uploadlink.Service
-	Health     *health.Registry
-	SecLog     *seclog.Log
-	Rerun      Rerunner
-	Meaning    MeaningFunc
+	// Reprocess goes through filed documents again.
+	Reprocess *reprocess.Service
+	Uploads   *uploadlink.Service
+	Health    *health.Registry
+	SecLog    *seclog.Log
+	Rerun     Rerunner
+	Meaning   MeaningFunc
 	// Pages returns a page of a document p may see as a JPEG, and
 	// store.ErrNotFound for any other.
 	Pages     func(ctx context.Context, p authz.Principal, id int64, page int) ([]byte, error)

@@ -350,8 +350,8 @@ test('the account menu stays open when a save draws the page again under it', as
     return route.fulfill({ json: {} });
   });
   await page.goto('/#/settings/rules');
-  await page.getByRole('button', { name: /^Edit rule 3: / }).click();
-  await page.getByRole('button', { name: 'Move rule 3 down' }).click();
+  await page.getByRole('button', { name: /^Edit instruction 3: / }).click();
+  await page.getByRole('button', { name: 'Move instruction 3 down' }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await account(page).click();
   const drawn = page.waitForResponse((r) => r.url().endsWith('/api/rules') && r.request().method() === 'GET');
@@ -372,13 +372,13 @@ test('signing in with a password goes where sign-in was asked from', async ({ pa
   await expect(page).toHaveURL(/#\/trash$/);
 });
 
-// Only the open rule is a field, whatever its number.
-const openRule = (page) => page.getByRole('textbox', { name: /^Rule \d+$/ });
+// Only the open instruction is a field.
+const openRule = (page) => page.getByRole('textbox', { name: /^Instruction \d+$/ });
 
 // A settings page with something typed and not saved.
 async function unsavedRule(page) {
   await page.goto('/#/settings/rules');
-  await page.getByRole('button', { name: 'Add rule' }).click();
+  await page.getByRole('button', { name: /^Edit instruction 1: / }).click();
   await openRule(page).fill('Not saved yet');
 }
 

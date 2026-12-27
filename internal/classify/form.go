@@ -34,11 +34,12 @@ func property(a attributes.Attribute) string {
 	return a.Key
 }
 
-// asked lists the attributes a form holds: those on, or the one asked for alone.
+// asked lists the attributes a form holds: those on, or the one asked for alone,
+// but never one Archive fills in itself.
 func asked(set attributes.Set, only string) attributes.Set {
 	out := attributes.Set{} // Settle takes nil for a household with none given
 	for _, a := range set {
-		if a.On() && (only == "" || a.Key == only) {
+		if a.On() && !a.ByArchive() && (only == "" || a.Key == only) {
 			out = append(out, a)
 		}
 	}

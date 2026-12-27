@@ -65,7 +65,7 @@ func TestAnthropicOCRRequestAndPages(t *testing.T) {
 	if out[0] != "one" || out[1] != "two" {
 		t.Fatalf("pages = %v", out)
 	}
-	if u != (Usage{10, 5, 7}) {
+	if u != (Usage{17, 5, 7, 0}) {
 		t.Fatalf("usage = %+v", u)
 	}
 	if cap.r.URL.Path != "/v1/messages" || cap.r.Header.Get("x-api-key") != fakeKey || cap.r.Header.Get("anthropic-version") != "2023-06-01" {
@@ -91,7 +91,7 @@ func TestOpenAIOCRRequestAndPages(t *testing.T) {
 	s, cap := serve(t, 200, openAIText(`{"pages":[{"page":1,"text":"one"}]}`), nil)
 	c := New(OpenAI, fakeKey, WithBaseURL(s.URL))
 	out, u, err := c.OCR(context.Background(), "gpt-x", [][]byte{[]byte("a")})
-	if err != nil || out[0] != "one" || u != (Usage{11, 6, 3}) {
+	if err != nil || out[0] != "one" || u != (Usage{11, 6, 3, 0}) {
 		t.Fatalf("out=%v u=%+v err=%v", out, u, err)
 	}
 	if cap.r.URL.Path != "/v1/responses" || cap.r.Header.Get("Authorization") != "Bearer "+fakeKey {
@@ -398,9 +398,10 @@ func TestAnthropicAsksOnceMoreWhenTheAnswerBrokeTheSchema(t *testing.T) {
 	for name, tc := range map[string]struct {
 		answers []string
 		ok      bool
+		input   int
 	}{
-		"second answer fits":  {[]string{broken, anthropicText(`{"k":1}`)}, true},
-		"both answers broken": {[]string{broken, broken}, false},
+		"second answer fits":  {[]string{broken, anthropicText(`{"k":1}`)}, true, 27},
+		"both answers broken": {[]string{broken, broken}, false, 20},
 	} {
 		t.Run(name, func(t *testing.T) {
 			calls := 0
@@ -410,7 +411,7 @@ func TestAnthropicAsksOnceMoreWhenTheAnswerBrokeTheSchema(t *testing.T) {
 			}))
 			defer s.Close()
 			got, u, err := New(Anthropic, fakeKey, WithBaseURL(s.URL)).Classify(context.Background(), "m", "", "", "u", json.RawMessage(`{}`))
-			if calls != 2 || u.InputTokens != 20 {
+			if calls != 2 || u.InputTokens != tc.input {
 				t.Fatalf("%d calls, usage %+v", calls, u)
 			}
 			if tc.ok != (err == nil && string(got) == `{"k":1}`) || !tc.ok && KindOf(err) != Permanent {

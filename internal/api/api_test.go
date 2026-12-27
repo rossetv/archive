@@ -125,7 +125,6 @@ var golden = map[string]func() any{
 	"attribute_impact.json":                  func() any { return new(AttributeImpact) },
 	"attribute_merge_impact.json":            func() any { return new(AttributeMergeImpact) },
 	"attribute_merge_request.json":           func() any { return new(AttributeMergeRequest) },
-	"attribute_fill.json":                    func() any { return new(FillResponse) },
 	"attribute_rule_request.json":            func() any { return new(AttributeRuleRequest) },
 	"attribute_put_back_request.json":        func() any { return new(PutBackRequest) },
 	"attribute_setup_request.json":           func() any { return new(AttributeSetupRequest) },
@@ -141,6 +140,20 @@ var golden = map[string]func() any{
 	"bulk_attribute_request.json":            func() any { return new(BulkRequest) },
 	"value_account.json":                     func() any { return new(Value) },
 	"activity_people.json":                   func() any { return new(ActivityResponse) },
+	"attribute_origin.json":                  func() any { return new(SettingsAttribute) },
+	"reprocess_estimate_request.json":        func() any { return new(EstimateRequest) },
+	"reprocess_estimate.json":                func() any { return new(Estimate) },
+	"reprocess_request.json":                 func() any { return new(ReprocessRequest) },
+	"reprocess_estimate_refusal.json":        func() any { return new(EstimateRefusal) },
+	"reprocess_runs.json":                    func() any { return new(RunsResponse) },
+	"reprocess_rest_request.json":            func() any { return new(RestRequest) },
+	"reprocess_changes.json":                 func() any { return new(ReprocessChanges) },
+	"reprocess_undo.json":                    func() any { return new(UndoRunResponse) },
+	"rules_add_request.json":                 func() any { return new(AddRuleRequest) },
+	"rules_added.json":                       func() any { return new(RulesResponse) },
+	"rule_request.json":                      func() any { return new(RuleRequest) },
+	"suggestion.json":                        func() any { return new(Suggestion) },
+	"suggestion_failed.json":                 func() any { return new(Suggestion) },
 }
 
 func normalise(t *testing.T, b []byte) any {

@@ -3,29 +3,30 @@ import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { loadStyles } from '../shell.js';
 import { openMenu } from '../menu.js';
-import { say, sgroup, head, savebar, addCleanup, reload } from './ui.js';
+import { say, sgroup, head, savebar, addCleanup, failed } from './ui.js';
 import { replace } from '../router.js';
 import { reorder } from './reorder.js';
-import { keptPlace, follow } from './saved.js';
+import { keptPlace, restorePlace, follow } from './saved.js';
 import { advice, noteSaved, tellCount } from './advice.js';
 import { pairAdvice } from './clash.js';
+import { attributes } from './attributes.js';
+import { ask } from './ask.js';
+import { ask as askFiled, offer, strips } from './reprocess.js';
 
 // A short name and a colon at the start, such as "Money: When a title …".
 const NAMED = /^([^.!?:\n]{1,40}):\s+(.+)$/s;
 // The words a save made new, for the page drawn after it.
 let fresh = [];
 
-// The rule of each attribute that is on, to read here and change on the attribute's page.
-function ofAttributes(list) {
-  if (!list.length) return '';
-  const group = sgroup('Attributes', 'Each is kept with its attribute.', list.map((a) => h('div', { class: 'rule', 'data-row': a.key },
-    h('div', { class: 'body' }, h('b', null, a.name), h('div', { class: 's' }, a.rule)),
-    h('a', { class: 'btn small', href: `#/settings/attributes/${a.key}`, 'aria-label': `Edit ${a.name}` }, 'Edit'))));
-  group.classList.add('attr-rules');
-  return group;
+// A run keeps the words it started with, so what stands in their place now is found by the heading. Without
+// one, no other instruction is taken for it.
+function nowFor(old, texts) {
+  if (texts.includes(old)) return old;
+  const head = NAMED.exec(old)?.[1];
+  return (head && texts.find((t) => NAMED.exec(t)?.[1] === head)) || null;
 }
 
-// The rule's words with those that clash marked, the name set apart as in the row.
+// An instruction's words with those that clash marked, the name set apart as in the row.
 function ruleWords(text, quote) {
   const [, name, rest] = NAMED.exec(text) || [];
   const from = quote ? text.indexOf(quote) : -1;
@@ -34,27 +35,26 @@ function ruleWords(text, quote) {
     const b = Math.min(part.length, from + (quote?.length || 0) - start);
     return from < 0 || a >= b ? [part] : [part.slice(0, a), h('mark', null, part.slice(a, b)), part.slice(b)];
   };
-  return name ? [h('b', null, marked(name, 0)), ' ', ...marked(rest, text.length - rest.length)] : marked(text || 'Empty rule', 0);
+  return name ? [h('b', null, marked(name, 0)), ' ', ...marked(rest, text.length - rest.length)] : marked(text || 'Empty instruction', 0);
 }
 
-export async function rules(c, ctx) {
-  const y = keptPlace();
-  const saved = y === null ? [] : fresh;
-  fresh = [];
-  // From Activity: the rule or the clash named, opened once.
-  const wanted = y === null && location.hash.split('/')[3];
-  if (wanted) replace('#/settings/rules');
-  const [r, { attributes }] = await Promise.all([api.get('/api/rules'), api.get('/api/attributes'), loadStyles('settings/rules'), loadStyles('settings/advice')]);
-  const attributeRules = ofAttributes(attributes.filter((a) => a.on));
+// The instructions, drawn into box from what the server holds. y is where the person stood before a save, or
+// null, saved the words that save made new, and wanted what an address from Activity names. going gives the
+// instructions a run is going through, and redraw reads them anew.
+function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw, changed }) {
   const list = r.rules.map((x) => ({ ...x }));
   const was = new Map(r.rules.map((x) => [x.id, x.text]));
   let open = null;
   // A rule nobody touched goes back exactly as it came.
   const sent = () => list.filter((x) => x.text.trim()).map(({ id, text }) => ({ id, text: was.get(id) === text ? text : text.trim() }));
-  const before = JSON.stringify(sent());
+  // What the server holds, which an instruction added at once moves on under changes not saved yet.
+  let before = JSON.stringify(sent());
+  const unsaved = () => JSON.stringify(sent()) !== before;
+  const canCheck = (rule) => Boolean(rule.id) && was.get(rule.id) === rule.text && !going().has(rule.text);
   // Each rule's row as it is drawn, for the clashes to colour.
   const rowOf = new Map();
   const pairs = pairAdvice({
+    noun: 'instruction',
     rules: () => list.map((x) => ({ key: x, text: x.text })),
     change(edits) {
       const earlier = list.map((x) => [x, x.text]);
@@ -94,33 +94,42 @@ export async function rules(c, ctx) {
   });
   // A rule saved on its own has its clash opened under it.
   let lone = saved.length === 1 ? saved[0] : null;
-  const advised = advice('filing', (found) => {
-    pairs.set(found);
-    const rule = lone && list.find((x) => x.text.trim() === lone);
-    if (rule && pairs.show(null, rule)) lone = null;
-  });
-  addCleanup(advised.stop);
-  const bar = savebar(ctx, async () => {
+  let advised;
+  const startAdvice = () => {
+    advised?.stop();
+    advised = advice('filing', (found) => {
+      pairs.set(found);
+      const rule = lone && list.find((x) => x.text.trim() === lone);
+      if (rule && pairs.show(null, rule)) lone = null;
+    }, 'instruction');
+  };
+  startAdvice();
+  // The bar draws a page anew by going to it. Here only the instructions are, so that the box, the runs and the
+  // attributes stand as they are, with whatever is typed in them.
+  const barCtx = Object.create(ctx, { navigate: { value: (hash) => (c.isConnected && hash === location.hash ? redraw() : ctx.navigate(hash)) } });
+  const bar = savebar(barCtx, async () => {
     const rules = sent();
     await api.put('/api/rules', { version: r.version, rules });
     tellCount();
+    // Moving or deleting one asks nothing: only new words can change what is filed.
+    const old = new Set(r.rules.map((x) => x.text.trim()));
+    const made = rules.map((x) => x.text.trim()).filter((t) => !old.has(t));
+    if (made.length) offer(ctx, { subject: { rules: made } });
     // A save that lands after the page was left is not news at the next visit.
     if (!c.isConnected) return;
     noteSaved('filing', r.rules.map((x) => x.text), rules.map((x) => x.text));
-    const old = new Set(r.rules.map((x) => x.text.trim()));
-    fresh = rules.map((x) => x.text.trim()).filter((t) => !old.has(t));
-  }, () => reload(ctx), sent);
+    fresh = made;
+    return made.length ? 'told' : undefined;
+  }, redraw, () => (unsaved() ? sent() : ''));
   // The bar shows itself at any mark, and an empty rule is no change yet.
-  const mark = () => { if (document.querySelector('.savebar:not(.leaving)') || JSON.stringify(sent()) !== before) bar.mark(); };
+  const mark = () => { changed(); if (document.querySelector('.savebar:not(.leaving)') || unsaved()) bar.mark(); };
   // As tall as its words, so that none are cut off on a narrow screen.
   const fit = (el) => { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`; };
-  const fitAll = () => c.querySelectorAll('textarea').forEach(fit);
+  const fitAll = () => box.querySelectorAll('textarea').forEach(fit);
   // A narrower row may hide the words marked in it.
   const resized = () => { fitAll(); pairs.refresh(); };
-  addEventListener('resize', resized);
-  addCleanup(() => removeEventListener('resize', resized));
 
-  const rowAt = (i) => c.querySelectorAll('.rules-list .rule')[i];
+  const rowAt = (i) => box.querySelectorAll('.rules-list .rule')[i];
   const missing = () => r.defaults.filter((d) => !list.some((x) => x.text.trim() === d.trim()));
   // Clear of the app's bar above, by its scroll margin, and of the save bar below.
   const reveal = (el) => {
@@ -130,12 +139,12 @@ export async function rules(c, ctx) {
   const shift = (from, to) => {
     list.splice(to, 0, ...list.splice(from, 1));
     draw();
-    say(`Rule ${from + 1} is now rule ${to + 1}`);
+    say(`Instruction ${from + 1} is now number ${to + 1}`);
   };
   const edit = (rule) => {
     open = rule;
     draw();
-    const field = c.querySelector('.rules-list textarea');
+    const field = box.querySelector('.rules-list textarea');
     field.setSelectionRange(field.value.length, field.value.length);
     field.focus();
   };
@@ -153,13 +162,13 @@ export async function rules(c, ctx) {
     if (list[i] === open) open = null;
     list.splice(i, 1);
     draw();
-    say(`Rule ${i + 1} deleted`);
+    say(`Instruction ${i + 1} deleted`);
     const next = rowAt(Math.min(i, list.length - 1));
     const button = next?.querySelector('.acts > button');
     button?.focus();
     // A phone's closed row shows no buttons.
     if (next && document.activeElement !== button) next.querySelector('.rule-say')?.focus();
-    else if (!next) c.querySelector('.add-rule').focus();
+    else if (!next) askBox.querySelector('textarea').focus();
     mark();
     if (next) reveal(document.activeElement);
   };
@@ -175,7 +184,7 @@ export async function rules(c, ctx) {
     reveal(rowAt(first));
   };
 
-  const offer = (anchor) => {
+  const offerDefaults = (anchor) => {
     const texts = missing();
     openMenu(anchor, [
       { title: 'Defaults not in your list' },
@@ -196,7 +205,7 @@ export async function rules(c, ctx) {
     let line;
     const words = isOpen
       ? h('textarea', {
-        class: 'field', rows: '1', maxlength: r.max_length, 'aria-label': `Rule ${n}`,
+        class: 'field', rows: '1', maxlength: r.max_length, 'aria-label': `Instruction ${n}`,
         // A rule is one line, however many rows it takes to show.
         onkeydown: (e) => {
           if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
@@ -210,25 +219,34 @@ export async function rules(c, ctx) {
           pairs.refresh();
           e.target.closest('.rule').dataset.row = rule.text.trim();
           fit(e.target);
-          c.querySelector('.put-back').hidden = !missing().length;
+          box.querySelector('.put-back').hidden = !missing().length;
+          box.querySelector('.check-filed').hidden = !canCheck(rule);
           mark();
         },
       }, rule.text)
       : h('button', { type: 'button', class: ['rule-say', name && 'named'], onclick: () => edit(rule) },
-        h('span', { class: 'vh' }, `Edit rule ${n}: `),
+        h('span', { class: 'vh' }, `Edit instruction ${n}: `),
         h('span', { class: 'two-lines' }, ruleWords(rule.text)));
     const arrow = (way, to) => h('button', {
-      type: 'button', class: 'icon-btn small', 'data-way': way, 'aria-label': `Move rule ${n} ${way}`,
+      type: 'button', class: 'icon-btn small', 'data-way': way, 'aria-label': `Move instruction ${n} ${way}`,
       disabled: to < 0 || to >= list.length, onclick: () => move(i, to, way),
     }, icon(`chevron-${way}`, 's'));
+    // Saved words can be checked against the documents already filed; unsaved ones are offered that at the save.
+    const check = isOpen && h('button', {
+      type: 'button', class: 'btn small ghost check-filed', hidden: !canCheck(rule),
+      onclick: () => askFiled(ctx, { rules: [rule.text] }),
+    }, 'Check the filed ones too');
+    const notSaved = !isOpen && rule.text.trim() && was.get(rule.id) !== rule.text && was.get(rule.id) !== rule.text.trim();
+    // A default as it came is shown in one line, so that the household's own stand out.
+    const standard = r.defaults.some((d) => d.trim() === rule.text.trim());
     // data-row is what finds this row again once a save has drawn the page anew.
-    const el = h('div', { class: ['rule', isOpen && 'open'], 'data-row': rule.text.trim() },
+    const el = h('div', { class: ['rule', isOpen && 'open', standard && 'standard'], 'data-row': rule.text.trim() },
       h('span', { class: 'grip', 'aria-hidden': 'true', title: 'Drag to move' }, icon('grip', 's')),
       h('span', { class: 'num' }, n),
-      h('div', { class: 'body' }, words),
+      h('div', { class: 'body' }, words, notSaved && h('div', { class: 'not-saved' }, 'Not saved yet'), check),
       h('div', { class: 'acts' },
         h('div', { class: 'updown' }, arrow('up', i - 1), arrow('down', i + 1)),
-        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Delete rule ${n}`, onclick: () => remove(i) }, icon('trash', 's'))));
+        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Delete instruction ${n}`, onclick: () => remove(i) }, icon('trash', 's'))));
     line = advised.attach(el, rule.text, (rewrite) => {
       rule.text = rewrite;
       open = null;
@@ -243,25 +261,118 @@ export async function rules(c, ctx) {
 
   const draw = () => {
     const full = list.length >= r.max;
-    const group = sgroup('Rules', `${list.length} of ${r.max} · where two disagree, the one nearer the top wins`,
-      list.length ? list.map(row) : h('div', { class: 'rule t2' }, 'No rules. The AI files documents by its own judgement.'),
-      h('div', { class: 'put-and-add' },
-        h('button', { type: 'button', class: 'btn ghost small put-back', 'aria-haspopup': 'menu', 'aria-expanded': 'false', hidden: !missing().length, disabled: full, onclick: (e) => offer(e.currentTarget) }, icon('undo', 's'), 'Put back a default'),
-        h('button', { type: 'button', class: 'btn small add-rule', disabled: full, onclick: () => { const rule = { text: '' }; list.unshift(rule); edit(rule); reveal(rowAt(0)); } }, icon('plus', 's'), 'Add rule')));
+    const group = sgroup('Instructions', [
+      h('div', null, 'What the AI follows for every document, whatever the attribute.'),
+      h('div', null, `${list.length} of ${r.max} · where two disagree, the one nearer the top wins`)],
+    list.length ? list.map(row) : h('div', { class: 'rule t2' }, 'None yet. The AI files documents by its own judgement.'),
+    h('div', { class: 'put-and-add' },
+      h('button', { type: 'button', class: 'btn ghost small put-back', 'aria-haspopup': 'menu', 'aria-expanded': 'false', hidden: !missing().length, disabled: full, onclick: (e) => offerDefaults(e.currentTarget) }, icon('undo', 's'), 'Put back a default')));
     group.classList.add('rules-list');
-    c.replaceChildren(head('Classification rules', 'What the AI is told when it files a document. When you save a rule, the AI also checks that it can work.'),
-      group,
-      attributeRules,
-      h('p', { class: 'hint after' },'To apply changed rules to older documents, select them in the Library and choose Read again → File again with AI.'));
+    box.replaceChildren(group);
     fitAll();
     pairs.refresh();
     if (list.length) reorder(group.querySelector('.card'), { onMove: (from, to) => { shift(from, to); mark(); } });
   };
+
+  // An instruction stored by the box goes to the top; every change not saved yet stays as it is, unsaved.
+  const added = (now) => {
+    const made = now.rules.find((x) => x.id === now.added) ?? now.rules[0];
+    noteSaved('filing', r.rules.map((x) => x.text), now.rules.map((x) => x.text));
+    r.version = now.version;
+    r.rules = now.rules;
+    was.set(made.id, made.text);
+    before = JSON.stringify([{ id: made.id, text: made.text }, ...JSON.parse(before)]);
+    list.unshift({ id: made.id, text: made.text });
+    lone = made.text;
+    startAdvice();
+    draw();
+    advised.load();
+    mark();
+  };
   draw();
-  const loaded = advised.load().then(() => {
-    if (!wanted || !c.isConnected) return;
-    const rule = pairs.show(wanted) ?? list.find((x) => String(x.id) === wanted && advised.show(x.text.trim()));
-    if (rule) rowOf.get(rule).el.scrollIntoView({ block: 'start', behavior: 'instant' });
+  return {
+    held: () => ({ version: r.version, stored: r.rules.length, texts: sent().map((x) => x.text), unsaved: unsaved() }),
+    added,
+    resized,
+    stop: () => advised.stop(),
+    // The words a run was started with, or what replaced them, for it to be run again.
+    reworded(run) {
+      const now = r.rules.map((x) => x.text);
+      const found = [...new Set(run.rules.map((old) => nowFor(old, now)).filter(Boolean))];
+      return found.length ? { rules: found } : null;
+    },
+    watched() {
+      const button = box.querySelector('.check-filed');
+      if (button && open) button.hidden = !canCheck(open);
+    },
+    // Once it is on the page.
+    start() {
+      resized();
+      const loaded = advised.load().then(() => {
+        if (!wanted || !c.isConnected) return;
+        const rule = pairs.show(wanted) ?? list.find((x) => String(x.id) === wanted && advised.show(x.text.trim()));
+        if (rule) rowOf.get(rule).el.scrollIntoView({ block: 'start', behavior: 'instant' });
+      });
+      if (y !== null) addCleanup(follow(y, loaded, () => [...box.querySelectorAll('.rules-list .rule')].filter((el) => saved.includes(el.dataset.row))));
+    },
+  };
+}
+
+export async function rules(c, ctx, toAttributes) {
+  const y = keptPlace();
+  const saved = y === null ? [] : fresh;
+  fresh = [];
+  // From Activity: the instruction or the clash named, opened once.
+  const wanted = y === null && location.hash.split('/')[3];
+  if (wanted) replace('#/settings/rules');
+  const askBox = h('div');
+  const rulesBox = h('div');
+  const attrsBox = h('div');
+  let box;
+  const changed = (now) => box?.listsChanged(now);
+  const drawAttributes = () => attributes(attrsBox, ctx, changed);
+  const [r] = await Promise.all([api.get('/api/rules'), drawAttributes()]);
+  // The instructions a run is going through.
+  let going = new Set();
+  let part;
+  const make = (from) => instructions(ctx, { c, box: rulesBox, askBox, going: () => going, redraw, changed, ...from });
+  // After a save, which has kept the place, or a discard.
+  async function redraw() {
+    const at = keptPlace();
+    restorePlace(false);
+    const made = at === null ? [] : fresh;
+    fresh = [];
+    // What is typed now would be lost as the new list is drawn.
+    rulesBox.inert = true;
+    try {
+      const now = await api.get('/api/rules');
+      if (!c.isConnected) return;
+      part.stop();
+      part = make({ r: now, y: at, saved: made });
+      part.start();
+      changed();
+    } catch (e) {
+      rulesBox.replaceChildren(failed(e, redraw));
+    } finally {
+      rulesBox.inert = false;
+    }
+  }
+  part = make({ r, y, saved, wanted });
+  addCleanup(() => part.stop());
+  const resized = () => part.resized();
+  addEventListener('resize', resized);
+  addCleanup(() => removeEventListener('resize', resized));
+  const watched = (runs) => {
+    going = new Set(runs.filter((x) => x.state === 'running' && !x.undone && !x.key).flatMap((x) => x.rules));
+    part.watched();
+  };
+  box = ask(askBox, ctx, {
+    instructions: () => part.held(),
+    added: (now) => part.added(now),
+    attributesChanged: drawAttributes,
   });
-  if (y !== null) addCleanup(follow(y, loaded, () => [...c.querySelectorAll('.rules-list .rule')].filter((el) => saved.includes(el.dataset.row))));
+  c.replaceChildren(head('Classification rules', 'How the AI files your documents.'),
+    askBox, strips(ctx, { onEdit: (run) => part.reworded(run), onChange: watched }), rulesBox, attrsBox);
+  if (toAttributes && y === null) c.querySelector('#attributes').scrollIntoView({ block: 'start', behavior: 'instant' });
+  part.start();
 }

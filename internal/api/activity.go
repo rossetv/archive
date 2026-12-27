@@ -100,6 +100,21 @@ type ChangeRow struct {
 	Undone    bool   `json:"undone,omitempty"`
 	Undo      string `json:"undo,omitempty"`
 	Replaced  bool   `json:"replaced,omitempty"`
+	// Run is the reprocessing the row is about, one of those of its press.
+	Run int64 `json:"run,omitempty"`
+	// Again are the runs of the press that can be taken up.
+	Again []RunAgain `json:"again,omitempty"`
+}
+
+// RunAgain is a run that can be carried on, or whose unanswered documents can
+// be tried again: Do is "carry_on" or "retry", and Rest, Known and Name are
+// those of the Run.
+type RunAgain struct {
+	ID    int64  `json:"id"`
+	Do    string `json:"do"`
+	Name  string `json:"name"`
+	Rest  string `json:"rest"`
+	Known bool   `json:"known"`
 }
 
 // UndoRequest is the body of POST /api/changes/{batch}/undo (perm

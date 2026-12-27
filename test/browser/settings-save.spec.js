@@ -45,8 +45,8 @@ async function open(page, at, title) {
 test('saving classification rules keeps the place, shows the new rule with its verdict, and leaves alone someone who moved on', async ({ page }) => {
   const rows = page.locator('.rules-list .rule');
   const add = async (text) => {
-    await page.getByRole('button', { name: 'Add rule' }).click();
-    const field = page.getByRole('textbox', { name: 'Rule 1', exact: true });
+    await page.getByRole('button', { name: /^Edit instruction 1: / }).click();
+    const field = page.getByRole('textbox', { name: 'Instruction 1', exact: true });
     await field.fill(text);
     await field.press('Enter');
     await save(page);
@@ -56,8 +56,8 @@ test('saving classification rules keeps the place, shows the new rule with its v
   await shownWithVerdict(await add(FIRST));
 
   // No rule's words change.
-  await page.getByRole('button', { name: /^Edit rule 2: / }).click();
-  await page.getByRole('button', { name: 'Delete rule 2', exact: true }).click();
+  await page.getByRole('button', { name: /^Edit instruction 2: / }).click();
+  await page.getByRole('button', { name: 'Delete instruction 2', exact: true }).click();
   await page.evaluate(() => scrollTo(0, 150));
   await save(page);
   await expect(rows.first().locator('.adv-line')).toBeAttached();
@@ -65,7 +65,7 @@ test('saving classification rules keeps the place, shows the new rule with its v
 
   const release = await holdChecks(page);
   const row = await add(SECOND);
-  await expect(row.getByText('Checking this rule…')).toBeInViewport();
+  await expect(row.getByText('Checking this instruction…')).toBeInViewport();
   await page.keyboard.press('Home');
   await expect.poll(() => scrolled(page)).toBe(0);
   release();
@@ -116,14 +116,14 @@ async function lengthen(page, standin) {
 
 test("after saving several rules the first that can't work is shown, unless the person has moved on", async ({ page, standin }) => {
   const rows = page.locator('.rules-list .rule');
-  const field = (n) => page.getByRole('textbox', { name: `Rule ${n}`, exact: true });
-  // Edits the last rule and adds one at the top, and saves from there.
+  const field = (n) => page.getByRole('textbox', { name: `Instruction ${n}`, exact: true });
+  // Edits the last and the first instruction, and saves from there.
   const change = async (last, added) => {
     const n = await rows.count();
-    await page.getByRole('button', { name: new RegExp(`^Edit rule ${n}: `) }).click();
+    await page.getByRole('button', { name: new RegExp(`^Edit instruction ${n}: `) }).click();
     await field(n).fill(last);
     await field(n).press('Enter');
-    await page.getByRole('button', { name: 'Add rule' }).click();
+    await page.getByRole('button', { name: /^Edit instruction 1: / }).click();
     await field(1).fill(added);
     await field(1).press('Enter');
     await toFirst(page);
@@ -133,7 +133,7 @@ test("after saving several rules the first that can't work is shown, unless the 
   await open(page, 'rules', 'Classification rules');
   let release = await holdChecks(page);
   await change(FIRST, THIRD.replace('I scanned', 'we scanned'));
-  await expect(rows.first().getByText('Checking this rule…')).toBeInViewport();
+  await expect(rows.first().getByText('Checking this instruction…')).toBeInViewport();
   await expect(rows.last()).not.toBeInViewport();
   release();
   await expect(rows.last().getByRole('button', { name: 'Can’t work' })).toBeInViewport();
@@ -141,18 +141,18 @@ test("after saving several rules the first that can't work is shown, unless the 
   await page.unroute('**/api/rule-advice/check');
   release = await holdChecks(page);
   await change('Bills: Remind me when a bill is due.', 'Boat: Tag boat papers.');
-  await expect(rows.first().getByText('Checking this rule…')).toBeInViewport();
+  await expect(rows.first().getByText('Checking this instruction…')).toBeInViewport();
   await page.keyboard.press('Shift');
   release();
   await expect(rows.last().getByRole('button', { name: 'Can’t work' })).toBeAttached();
-  await expect(rows.first().getByText('This rule looks good')).toBeAttached();
+  await expect(rows.first().getByText('This instruction looks good')).toBeAttached();
   await expect(rows.first()).toBeInViewport();
   await expect(rows.last()).not.toBeInViewport();
 });
 
 test('a rule that ends with nothing to say does not stop the one that can’t work being shown', async ({ page, standin, expectError }) => {
   const rows = page.locator('.rules-list .rule');
-  const field = (n) => page.getByRole('textbox', { name: `Rule ${n}`, exact: true });
+  const field = (n) => page.getByRole('textbox', { name: `Instruction ${n}`, exact: true });
   const GONE = 'Boat: Tag boat papers.';
   await page.route('**/api/rule-advice/check', (route) => (route.request().postDataJSON().text === GONE
     ? route.fulfill({ status: 404, json: {} })
@@ -161,10 +161,10 @@ test('a rule that ends with nothing to say does not stop the one that can’t wo
   await lengthen(page, standin);
   await open(page, 'rules', 'Classification rules');
   const n = await rows.count();
-  await page.getByRole('button', { name: new RegExp(`^Edit rule ${n}: `) }).click();
+  await page.getByRole('button', { name: new RegExp(`^Edit instruction ${n}: `) }).click();
   await field(n).fill(FIRST);
   await field(n).press('Enter');
-  await page.getByRole('button', { name: 'Add rule' }).click();
+  await page.getByRole('button', { name: /^Edit instruction 1: / }).click();
   await field(1).fill(GONE);
   await field(1).press('Enter');
   await toFirst(page);

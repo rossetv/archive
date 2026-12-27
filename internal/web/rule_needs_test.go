@@ -623,3 +623,22 @@ func TestABackgroundRuleCheckEndsWithTheBackground(t *testing.T) {
 		t.Errorf("not left due: %+v", a)
 	}
 }
+
+func TestAnAddedRuleIsCheckedForClashesAndOriginNever(t *testing.T) {
+	e := judging(t, signRule)
+	var sent []string
+	e.reply = func(message string) string {
+		sent = append(sent, message)
+		return judge(message)
+	}
+	e.ok(t, 200, "PATCH", "/api/attributes/origin", `{"on":true,"name":"Paper or born digital"}`)
+	e.ok(t, 200, "POST", "/api/attributes", `{"name":"Team","kind":"text","rule":"Its name."}`)
+	e.ok(t, 200, "POST", "/api/rules/add", fmt.Sprintf(`{"text":%q,"version":%q}`, spellRule, e.rules(t).Version))
+	e.look()
+	if got := e.pairs(t); len(got) != 1 || got[0].Texts != [2]string{spellRule, signRule} {
+		t.Errorf("pairs = %+v", got)
+	}
+	if len(sent) == 0 || strings.Contains(strings.Join(sent, "\n"), "born digital") {
+		t.Errorf("sent = %v", sent)
+	}
+}

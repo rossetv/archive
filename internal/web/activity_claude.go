@@ -47,6 +47,9 @@ type claudeChange struct {
 	Undo      string `json:"undo,omitempty"`
 	// Replaced: later changes stand over all of it, so there is nothing to undo yet.
 	Replaced bool `json:"replaced,omitempty"`
+	// Run is the reprocessing the row is about, one of those of its press.
+	Run   int64          `json:"run,omitempty"`
+	Again []api.RunAgain `json:"again,omitempty"`
 }
 
 type claudeChanges struct {
@@ -66,6 +69,7 @@ type claudeEntry struct {
 	id       int64 // of a change to documents without a batch
 	list     *taxonomy.Change
 	attr     *attrchange.Change
+	run      *claudeChange // the row of a reprocessing, already worded
 }
 
 func (c claudeEntry) row() string {
@@ -157,7 +161,14 @@ func (d *Docs) peopleChanged(ctx context.Context, p authz.Principal, asked int) 
 	if err != nil {
 		return nil, err
 	}
-	shown, more, ok := pageOf(mergeChanges(nil, lists, attrs), page)
+	runs, err := d.runChanges(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	// First among those of one second: a run is started after what it is about.
+	entries := append(runs, mergeChanges(nil, lists, attrs)...)
+	slices.SortStableFunc(entries, func(a, b claudeEntry) int { return cmp.Compare(b.at, a.at) })
+	shown, more, ok := pageOf(entries, page)
 	if !ok {
 		return nil, nil
 	}
@@ -167,9 +178,117 @@ func (d *Docs) peopleChanged(ctx context.Context, p authz.Principal, asked int) 
 	}
 	out := &api.ChangeList{Rows: []api.ChangeRow{}, More: more}
 	for _, r := range rows {
-		out.Rows = append(out.Rows, api.ChangeRow{ID: r.ID, At: r.At, What: r.What, Documents: r.Documents, Who: r.Who, Undone: r.Undone, Undo: r.Undo})
+		out.Rows = append(out.Rows, api.ChangeRow{ID: r.ID, At: r.At, What: r.What, Documents: r.Documents, Who: r.Who, Undone: r.Undone, Undo: r.Undo, Run: r.Run, Again: r.Again})
 	}
 	return out, nil
+}
+
+// runChanges is a row for each press that reprocessed something p sees.
+func (d *Docs) runChanges(ctx context.Context, p authz.Principal) ([]claudeEntry, error) {
+	if d.Reprocess == nil {
+		return nil, nil
+	}
+	list, err := d.Reprocess.List(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[int64]api.Run{}
+	for _, r := range list {
+		byID[r.ID] = r
+	}
+	var out []claudeEntry
+	seen := map[int64]bool{}
+	for _, r := range list {
+		if seen[r.ID] {
+			continue
+		}
+		members := []api.Run{r}
+		for _, id := range r.Together {
+			if o, ok := byID[id]; ok {
+				members = append(members, o)
+			}
+		}
+		slices.SortFunc(members, func(a, b api.Run) int { return cmp.Compare(a.ID, b.ID) })
+		row := claudeChange{ID: "r" + strconv.FormatInt(members[0].ID, 10), Documents: r.Changed, What: runWords(members), Run: members[0].ID}
+		for _, m := range members {
+			seen[m.ID] = true
+			row.Undone = row.Undone || m.Undone
+			if slices.Contains(m.Can, "undo") {
+				row.Undo = "/api/reprocess/" + strconv.FormatInt(m.ID, 10) + "/undo"
+			}
+			for _, do := range []string{"carry_on", "retry"} {
+				if !m.Undone && slices.Contains(m.Can, do) {
+					name := m.Name
+					// An instruction's run is named by all its words.
+					if m.Key == "" && len(m.Rules) == 1 {
+						name = instructionName(m.Rules[0])
+					}
+					row.Again = append(row.Again, api.RunAgain{ID: m.ID, Do: do, Name: name, Rest: m.Rest, Known: m.Known})
+				}
+			}
+		}
+		// A press that changed nothing p sees says nothing to p, unless it can still be taken up.
+		if r.Changed == 0 && len(row.Again) == 0 {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, members[0].StartedAt)
+		if err != nil {
+			return nil, err
+		}
+		var user int64
+		if err := d.DB.R.QueryRowContext(ctx, `SELECT COALESCE(r.user_id, 0), COALESCE(NULLIF(u.name, ''), u.email, '')
+			FROM reprocess_runs r LEFT JOIN users u ON u.id = r.user_id WHERE r.id = ?`, members[0].ID).Scan(&user, &row.Who); err != nil {
+			return nil, err
+		}
+		out = append(out, claudeEntry{at: at.Unix(), user: user, batch: row.ID, run: &row})
+	}
+	return out, nil
+}
+
+// instructionName is what an instruction is called: the words before its colon,
+// or else its first 40 characters, with a mark where more followed.
+func instructionName(rule string) string {
+	name, _, found := strings.Cut(rule, ":")
+	if !found || strings.TrimSpace(name) == "" {
+		name = rule
+	}
+	name, cut := cleantext.Cut(cleantext.Blanks(name), 40)
+	name = strings.TrimSpace(name)
+	if cut {
+		name += "…"
+	}
+	return "“" + cleantext.PlainQuotes(name) + "”"
+}
+
+// runWords says what the runs of one press did.
+func runWords(runs []api.Run) string {
+	var filled, rules, again []string
+	for _, r := range runs {
+		switch {
+		case r.Key == "" && len(r.Rules) == 1:
+			again = append(again, "by the instruction "+instructionName(r.Rules[0]))
+		case r.Key == "":
+			again = append(again, fmt.Sprintf("by %d instructions", len(r.Rules)))
+		case r.Way == "redo":
+			rules = append(rules, cleantext.Line(r.Name, 200))
+		default:
+			filled = append(filled, cleantext.Line(r.Name, 200))
+		}
+	}
+	for _, name := range rules {
+		again = append(again, "by the rule of "+name)
+	}
+	var out []string
+	if len(filled) > 0 {
+		out = append(out, "Filled in "+strings.Join(filled, " and "))
+	}
+	if len(again) > 0 {
+		out = append(out, "Filed again "+strings.Join(again, " and "))
+	}
+	for i := 1; i < len(out); i++ {
+		out[i] = strings.ToLower(out[i][:1]) + out[i][1:]
+	}
+	return strings.Join(out, " and ")
 }
 
 // pageNeed is the page asked for and how many of the newest changes it takes to
@@ -255,7 +374,7 @@ func (d *Docs) claudeRows(ctx context.Context, p authz.Principal, set attributes
 	var singles []int64
 	for _, c := range entries {
 		switch {
-		case c.list != nil || c.attr != nil:
+		case c.list != nil || c.attr != nil || c.run != nil:
 		case c.batch == "":
 			singles = append(singles, c.id)
 		default:
@@ -293,6 +412,10 @@ func (d *Docs) claudeRows(ctx context.Context, p authz.Principal, set attributes
 			if a.CanUndo {
 				row.Undo = "/api/changes/" + a.Batch + "/undo"
 			}
+			rows = append(rows, row)
+		} else if c.run != nil {
+			row := *c.run
+			row.At = settingsTime(c.at)
 			rows = append(rows, row)
 		} else if row, ok := documents[c.row()]; ok {
 			rows = append(rows, row)

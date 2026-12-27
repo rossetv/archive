@@ -29,11 +29,11 @@ test('leaving a page with unsaved changes asks first', async ({ page }) => {
     return e.defaultPrevented;
   });
   await page.goto('/#/settings/rules');
-  await expect(page.getByRole('button', { name: 'Add rule' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Edit instruction 1: / })).toBeVisible();
   expect(await asksOnClose()).toBe(false);
-  await page.getByRole('button', { name: 'Add rule' }).click();
+  await page.getByRole('button', { name: /^Edit instruction 1: / }).click();
   // Only the open rule is a field, whatever its number.
-  const rule = page.getByRole('textbox', { name: /^Rule \d+$/ });
+  const rule = page.getByRole('textbox', { name: /^Instruction \d+$/ });
   await rule.fill('Not saved yet');
   expect(await asksOnClose()).toBe(true);
 

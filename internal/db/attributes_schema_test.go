@@ -91,18 +91,18 @@ func TestUpgradeMovesADefaultRuleToItsAttributeOnlyWhereTheListStillHoldsIt(t *t
 		full  []string // the attributes that get the whole default as their rule
 		list  int      // rules left in the list
 	}{
-		"a new install":                {nil, fresh, 4},
-		"the People rule as first out": {[]string{`UPDATE classification_rules SET text = ` + older + ` WHERE text LIKE 'People:%'`}, fresh, 4},
+		"a new install":                {nil, fresh, 5},
+		"the People rule as first out": {[]string{`UPDATE classification_rules SET text = ` + older + ` WHERE text LIKE 'People:%'`}, fresh, 5},
 		"a changed Senders rule": {
 			[]string{`UPDATE classification_rules SET text = text || ' Always.' WHERE text LIKE 'Senders:%'`},
-			[]string{"type", "person", "tag"}, 5,
+			[]string{"type", "person", "tag"}, 6,
 		},
 		"a deleted Tags rule and one of their own": {
 			[]string{
 				`DELETE FROM classification_rules WHERE text LIKE 'Tags:%'`,
 				`INSERT INTO classification_rules (position, text) VALUES (1, 'Receipts from Acme Energy are bills.')`,
 			},
-			[]string{"sender", "type", "person"}, 5,
+			[]string{"sender", "type", "person"}, 6,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -154,11 +154,11 @@ func TestAnAliasGoesWithItsValue(t *testing.T) {
 	exec(t, d, `INSERT INTO senders (id, name) VALUES (1, 'Acme Energy'), (2, 'Umbrella Bank')`)
 	exec(t, d, `INSERT INTO types (id, name) VALUES (1, 'Bill')`)
 	exec(t, d, `INSERT INTO attributes (id, key, name, kind, position, made_at) VALUES (20, 'a20', 'Club', 'one', 20, 0)`)
-	exec(t, d, `INSERT INTO attribute_values (id, attribute_id, name) VALUES (1, 20, 'Chess club')`)
+	exec(t, d, `INSERT INTO attribute_values (id, attribute_id, name) VALUES (901, 20, 'Chess club')`)
 	exec(t, d, `INSERT INTO attribute_aliases (attribute_id, name, value_id)
-		SELECT id, 'Acme', 1 FROM attributes WHERE builtin IN ('sender', 'type') OR id = 20`)
+		SELECT id, 'Acme', IIF(id = 20, 901, 1) FROM attributes WHERE builtin IN ('sender', 'type') OR id = 20`)
 	for _, table := range []string{"senders", "attribute_values"} {
-		exec(t, d, `DELETE FROM `+table+` WHERE id = 1`)
+		exec(t, d, `DELETE FROM `+table+` WHERE id IN (1, 901)`)
 	}
 	rows := one[string](t, d, `SELECT group_concat(COALESCE(a.builtin, a.key)) FROM attribute_aliases s JOIN attributes a ON a.id = s.attribute_id`)
 	if rows != "type" {
@@ -172,14 +172,14 @@ func TestADocumentHoldsOneValueOfAOneValueAttribute(t *testing.T) {
 		exec(t, d, q)
 	}
 	exec(t, d, `INSERT INTO attributes (id, key, name, kind, position, made_at) VALUES (20, 'a20', 'Club', 'one', 20, 0)`)
-	exec(t, d, `INSERT INTO attribute_values (id, attribute_id, name) VALUES (1, 20, 'Chess'), (2, 20, 'Judo')`)
-	exec(t, d, `INSERT INTO document_values (document_id, attribute_id, value_id, one) VALUES (1, 20, 1, 1)`)
-	if _, err := d.W.Exec(`INSERT INTO document_values (document_id, attribute_id, value_id, one) VALUES (1, 20, 2, 1)`); err == nil {
+	exec(t, d, `INSERT INTO attribute_values (id, attribute_id, name) VALUES (901, 20, 'Chess'), (902, 20, 'Judo')`)
+	exec(t, d, `INSERT INTO document_values (document_id, attribute_id, value_id, one) VALUES (1, 20, 901, 1)`)
+	if _, err := d.W.Exec(`INSERT INTO document_values (document_id, attribute_id, value_id, one) VALUES (1, 20, 902, 1)`); err == nil {
 		t.Error("a second value was taken")
 	}
 	// Nor can a value stand under another attribute.
 	exec(t, d, `INSERT INTO attributes (id, key, name, kind, position, made_at) VALUES (21, 'a21', 'Team', 'several', 21, 0)`)
-	if _, err := d.W.Exec(`INSERT INTO document_values (document_id, attribute_id, value_id, one) VALUES (1, 21, 2, 0)`); err == nil {
+	if _, err := d.W.Exec(`INSERT INTO document_values (document_id, attribute_id, value_id, one) VALUES (1, 21, 902, 0)`); err == nil {
 		t.Error("another attribute's value was taken")
 	}
 }
@@ -191,8 +191,8 @@ func TestADeletedDocumentLeavesNoRowBehind(t *testing.T) {
 	}
 	for _, q := range []string{
 		`INSERT INTO attributes (id, key, name, kind, position, made_at) VALUES (20, 'a20', 'Club', 'one', 20, 0)`,
-		`INSERT INTO attribute_values (id, attribute_id, name) VALUES (1, 20, 'Chess')`,
-		`INSERT INTO document_values (document_id, attribute_id, value_id, one) VALUES (1, 20, 1, 1)`,
+		`INSERT INTO attribute_values (id, attribute_id, name) VALUES (901, 20, 'Chess')`,
+		`INSERT INTO document_values (document_id, attribute_id, value_id, one) VALUES (1, 20, 901, 1)`,
 		`INSERT INTO document_details (document_id, attribute_id, text) VALUES (1, 20, 'x')`,
 		`INSERT INTO document_by_hand VALUES (1, 20)`,
 		`INSERT INTO attribute_moves (batch, what, document_id) VALUES ('b', 'value', 1)`,

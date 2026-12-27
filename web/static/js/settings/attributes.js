@@ -214,6 +214,8 @@ export async function attributes(el, ctx, changed) {
           await refresh();
           return false;
         }
+        // Somebody who has something unsaved may stay here, and then has to see it in the list.
+        await refresh().catch(() => {});
         ctx.toast(runs ? `${made.name} added` : `${made.name} added for new documents`, { kind: 'ok' });
         ctx.navigate(pageOf(made.key));
         return true;

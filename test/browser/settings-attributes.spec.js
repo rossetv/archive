@@ -330,3 +330,20 @@ test.describe('a new attribute by form', () => {
     await expect(filedRadio(make(page))).not.toBeChecked();
   });
 });
+
+test.describe('a new attribute with something else unsaved', () => {
+  test.use({ ownStandin: true });
+
+  test('is in the list for the person who stays, whose words are kept', async ({ page }) => {
+    await open(page);
+    await page.getByRole('button', { name: /^Edit instruction 1:/ }).click();
+    const words = page.getByRole('textbox', { name: 'Instruction 1', exact: true });
+    await words.fill('Words not saved yet');
+    await typed(page, 'Vehicle', 'The car it is about.');
+    await add(page);
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(row(page, 'Vehicle')).toBeVisible();
+    await expect(page.locator('#attributes')).toContainText(`${(await listed(page)).filter((a) => a.on).length} of up to`);
+    await expect(words).toHaveValue('Words not saved yet');
+  });
+});

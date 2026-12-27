@@ -204,9 +204,10 @@ func (r *Runner) tidy(ctx context.Context) error {
 			}
 		}
 	}
-	// A single call the program stopped during may be billed, so it counts.
+	// A single call the program stopped during may be billed, so only the person
+	// may have it sent again.
 	_, err := r.Service.DB.W.ExecContext(ctx, `UPDATE reprocess_documents
-		SET state = IIF(tries + 1 >= ?, 'unanswered', 'waiting'), tries = tries + 1 WHERE state = 'sent' AND batch_id IS NULL`, mostTries)
+		SET state = 'unanswered', tries = tries + 1 WHERE state = 'sent' AND batch_id IS NULL`)
 	return err
 }
 

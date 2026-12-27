@@ -752,19 +752,16 @@ func TestAtFullPriceDocumentsAreCalledOneAtATimeAfterFiling(t *testing.T) {
 	}
 }
 
-func TestACallCutOffByARestartIsTriedAgainAtMostThreeTimes(t *testing.T) {
+func TestACallCutOffByARestartIsNotSentAgain(t *testing.T) {
 	w, id := full(t, 1)
-	for range 4 {
-		ctx, die := context.WithCancel(context.Background())
-		w.f.call = func(int64) error { die(); return context.Canceled }
-		w.restart()
-		w.r.look(ctx)
-		die()
-	}
+	ctx, die := context.WithCancel(context.Background())
+	defer die()
+	w.f.call = func(int64) error { die(); return context.Canceled }
+	w.r.look(ctx)
 	w.f.call = nil
 	w.restart()
 	w.finish(id)
-	if w.f.calls[1] != 3 || w.docs(id, "unanswered") != 1 {
+	if w.f.calls[1] != 1 || w.docs(id, "unanswered") != 1 {
 		t.Errorf("%d calls, %s", w.f.calls[1], w.state())
 	}
 }

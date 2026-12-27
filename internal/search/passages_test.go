@@ -110,6 +110,10 @@ func TestPassagesKeepRowsAndAddressesOffTheLineBefore(t *testing.T) {
 		"Your policy documents\n1 Example Street": {"Your policy documents"},
 		"Your premium is payable by\n15 May 2025": {"Your premium is payable by 15 May 2025"},
 
+		"03 Acme Energy Direct Debit 128.40\n07 Salary credit 2,314.77\n12 O'Example Plumbing boiler repair 186.00\n21 Hooli Mobile 23.00": nil,
+		"Terms and details\n07 Salary credit 2,314.77":            {"Terms and details"},
+		"Your cover lasts for\n12 months from the day it starts.": {"Your cover lasts for 12 months from the day it starts."},
+
 		"Money in and out\n2025-01-03 Globex Water 12.00":          {"Money in and out"},
 		"Money in and out\n03-Jan Globex Water 12.00":              {"Money in and out"},
 		"Jan 3 Globex Water 12.00":                                 nil,

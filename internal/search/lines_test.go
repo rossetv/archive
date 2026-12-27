@@ -35,7 +35,7 @@ func TestLinesGivesTheLinesThatHelp(t *testing.T) {
 		page int
 		want []string
 	}{
-		{"boiler", 1, 1, []string{"The boiler was checked", "Next boiler service due by 3 March 2027"}},
+		{"boiler", 1, 1, []string{"Next boiler service due by 3 March 2027"}},
 		{"garden", 2, 1, []string{"The garden fence is new", "The garden gate is old"}},
 		{"payslip", 3, 1, []string{"Net pay 2,140.50"}},
 		{"payslip", 4, 0, nil},
@@ -50,11 +50,11 @@ func TestLinesGivesTheLinesThatHelp(t *testing.T) {
 			t.Errorf("%q in %d: page %d %q, want page %d %q", c.q, c.doc, h.Page, shown(h), c.page, c.want)
 		}
 	}
-	got, err := search.Lines(ctx, d.R, "boiler", []int64{1})
+	got, err := search.Lines(ctx, d.R, "garden", []int64{2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h := got[1]; h.More == nil || !slices.Equal(marked(h.More.Text, h.More.Ranges), []string{"boiler"}) {
+	if h := got[2]; h.More == nil || !slices.Equal(marked(h.More.Text, h.More.Ranges), []string{"garden"}) {
 		t.Errorf("second line = %+v", h.More)
 	}
 	// A title's word is not marked in the line that stands in for it.
@@ -105,5 +105,46 @@ func TestHelpfulLineReadsOnlyTheFirstFivePages(t *testing.T) {
 	}
 	if h, ok, err := search.HelpfulLine(ctx, d.R, 2); err != nil || ok {
 		t.Errorf("page six: %+v %v %v", h, ok, err)
+	}
+}
+
+func TestLinesStopsAtALineThatSaysItAll(t *testing.T) {
+	d := open(t)
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "Service record", "Boiler: Initech Combi 28 combination boiler, serial 21-4478-AB, installed 2017.\n"+
+			"Next boiler service due by 15 January 2022.")
+	})
+	got, err := search.Lines(ctx, d.R, "boiler", []int64{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := got[1]; !slices.Equal(shown(h), []string{"Next boiler service due by 15 January 2022"}) {
+		t.Errorf("got %q", shown(h))
+	}
+}
+
+func TestLinesKeepsEachStatementRowApart(t *testing.T) {
+	d := open(t)
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "Current account", "03  Acme Energy  Direct Debit   128.40\n07  Salary credit  2,314.77\n"+
+			"12  O'Example Plumbing boiler repair  186.00\n21  Hooli Mobile  23.00\nClosing balance £767.91")
+		addDoc(t, tx, 2, 1, 1, false, "Current account", "Terms and details\n07 Salary credit 2,314.77\nClosing balance £767.91")
+	})
+	for _, c := range []struct {
+		q    string
+		doc  int64
+		want []string
+	}{
+		{"salary", 1, []string{"07 Salary credit 2,314.77", "Closing balance £767.91"}},
+		{"boiler", 1, []string{"12 O'Example Plumbing boiler repair 186.00", "Closing balance £767.91"}},
+		{"salary", 2, []string{"07 Salary credit 2,314.77", "Closing balance £767.91"}},
+	} {
+		got, err := search.Lines(ctx, d.R, c.q, []int64{c.doc})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h := got[c.doc]; !slices.Equal(shown(h), c.want) {
+			t.Errorf("%q in %d: got %q, want %q", c.q, c.doc, shown(h), c.want)
+		}
 	}
 }

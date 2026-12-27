@@ -291,7 +291,12 @@ func Lines(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit, e
 			continue
 		}
 		slices.SortStableFunc(found, func(a, b pageLine) int { return b.score - a.score })
-		found = found[:min(2, len(found))]
+		keep := min(2, len(found))
+		// A line with the word and an amount or a day needs no other beside it.
+		if worth(found[0].text) >= 2 {
+			keep = 1
+		}
+		found = found[:keep]
 		slices.SortFunc(found, func(a, b pageLine) int { return a.at - b.at })
 		first := found[0].shown()
 		h := Hit{DocID: id, Page: found[0].page, Text: first.Text, Ranges: first.Ranges}

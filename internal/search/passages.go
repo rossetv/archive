@@ -112,9 +112,10 @@ func lineHash(s string) (int64, int) {
 	return int64(h.Sum64()), len(kept) //nolint:gosec // only the bits matter
 }
 
-// statementRow is a line from a date to a sum, as the rows of a statement are.
+// statementRow is a line from a date, or a bare day of the month, to a sum, as
+// the rows of a statement are.
 var statementRow = regexp.MustCompile(`(?i)^(\d{4}[./-]\d{1,2}[./-]\d{1,2}|\d{1,2}([./-]\d{1,2}([./-]\d{2,4})?|[ -]` + month + `([ -]\d{4})?)|` +
-	month + ` \d{1,2}(,? \d{4})?) .*[£€$]?\d[.,]\d\d( ?(cr|dr))?$`)
+	month + ` \d{1,2}(,? \d{4})?|0?[1-9]|[12]\d|3[01]) .*[£€$]?\d[.,]\d\d( ?(cr|dr))?$`)
 
 const month = `(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?)`
 

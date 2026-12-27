@@ -405,19 +405,17 @@ test('a flick is not taken for a stop when the frame that tells of it is slow', 
   await open(page, samples.book);
   await expect(picture(page, 1, 500)).toBeVisible();
   await expect.poll(() => seen.pages.length > 2 && seen.open.size === 0).toBe(true);
-  await page.evaluate(async () => {
-    const frame = () => new Promise(requestAnimationFrame);
+  await page.evaluate(() => new Promise((done) => {
     const to = (n) => window.scrollTo(0, document.querySelectorAll('.slot')[n - 1].offsetTop);
     // Heard after the pages have heard of it, and before they look: longer than the time slow scrolling is judged by.
     addEventListener('scroll', () => {
       const until = performance.now() + 300;
       while (performance.now() < until);
+      // Runs right after they have looked: a frame later could be long enough on a slow machine to be a stop.
+      requestAnimationFrame(() => { to(300); done(); });
     }, { once: true });
     to(100);
-    await frame();
-    await frame();
-    to(300);
-  });
+  }));
   await expect(picture(page, 300, 500)).toBeVisible();
   expect(seen.pages.filter((p) => p > 50 && p < 290)).toEqual([]);
 });

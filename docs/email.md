@@ -2,7 +2,7 @@
 
 Send or forward a document to an address of its own and Archive files it. Archive can also email you once it is filed.
 
-![An email arrives. If your mail provider or Amazon SES confirms the sender, and the sender is on your list, it is filed, and an email tells the Archive user it is filed as, if you switch that on. If not, it is held under Activity for up to 30 days, where an admin files it once, allows the sender or discards it. Mail an admin files gives no email.](images/email.svg)
+![An email arrives. If your mail provider or Amazon SES confirms the sender, and the sender is on your list, it is filed, and an email tells the Archive user it is filed as, if you switch that on. If not, it is held under Activity for up to 30 days, where an admin files it (this email, or the sender from now on) or discards it. Mail an admin files gives no email.](images/email.svg)
 
 Archive takes email in one of two ways, chosen in **Settings, Email inbox**:
 
@@ -44,6 +44,8 @@ A message is held, and nothing is filed, when:
 - it has still failed to file after a day.
 
 Held mail waits under **Activity** for up to 30 days, where an admin files it once, allows the sender or discards it.
+
+On each held message, **File…** asks whether to file **Only this email** or **This sender from now on**, and whom to **File as**; a message that may be forged offers no way to allow its sender. **Discard** throws it away.
 
 ## Confirmation emails
 

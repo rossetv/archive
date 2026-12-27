@@ -85,7 +85,7 @@ To change several documents at once, select them in the Library and press **Deta
 
 ### Digital or scanned
 
-Turn on **Origin**, or ask in the box. Each new document is then **Digital-born** (made on a computer) or **Scanned** (its pages are pictures of paper). Archive reads this from the file, without AI, so it costs nothing. The ones [already filed](#documents-already-filed) get it only if you choose them.
+Turn on **Origin**, or ask in the box. Each new document is then **Digital-born** (made on a computer) or **Scanned** (its pages are pictures of paper). Archive reads this from the file, without AI, so it costs nothing. In the box, **Also the 218 already filed** is chosen beforehand, as it costs nothing, so **and start** fills [those](#documents-already-filed) in too. The switch in the list only offers it, with **Fill in older ones**.
 
 - A scanner's PDF with its own text, or a file with both text and picture pages, counts as digital. A screenshot counts as scanned. A PDF locked with a password stays empty.
 
@@ -110,16 +110,18 @@ Turn on **Account**, and the letters a provider sends about one account come tog
 
 A new instruction or attribute holds for documents filed from then on. To go through the ones you have, choose **Also the 218 already filed** (your number) as you add it:
 
-> **About $0.30** on your own AI key. This is an estimate, at the provider's half price, which can take up to a day.
+> **About $0.30** on your own AI key. This is an estimate, at the provider's half price. It can take up to two days.
+
+With OpenAI it says **It is usually done within a day** instead.
 
 - Archive goes through everything except the Trash, in the background. Values you set by hand stay as they are.
-- A new attribute, or one turned on with its rule unchanged, fills only empty values. A new or edited instruction redoes the details it can change: titles, dates, types, tags, notes and other attributes. An edited rule redoes its attribute. Neither moves a document to another collection; only a collection's own rule decides that.
+- A new attribute, or one turned on with its rule unchanged, fills only empty values. A new or edited instruction redoes the details it can change: titles, dates, types, tags, notes and other attributes. An edited rule redoes its attribute. Neither moves a document to another collection; only a collection's own rule decides that. A redo can also empty an attribute the AI filled in, where the new rule clearly leaves it nothing; where the AI is unsure, the old value stays.
 - After **Add as written**, an edit you save or an attribute you switch on, a message offers the same. Later, open the instruction and press **Check the filed ones too**. An attribute's page has a button, **Fill in older documents** until you edit its rule and then **Check the 218 filed ones too**. **Fill in older documents** in its three dots always fills only empty values.
 - The cost is rough and usually a little high. Without a price for your model it says **Cost not known**, with the tokens it would send. Without the half price, it gives the full price. For an instruction, working it out asks the AI one small question that costs up to about a cent and isn't in the figure.
 - A run that costs money sends about 25 documents first, then the rest. It waits while another run is working on the same details.
-- The page shows the progress, with **Stop**. After Stop, nothing changes until you press **Carry on**; work already sent may still be charged. It also stops by itself when it turns out to cost clearly more than you agreed, and goes on only when you say so.
-- When it ends, **See what changed** shows values before and after for the first few documents, each a link (**Activity** lists them all), and **Undo all** takes back the whole run (also from **Activity**, for 30 days). The instruction or attribute stays. **Try those again** covers documents that got no answer.
-- **Settings, Classification rules** keeps the runs that are going or can be carried on, and the latest result; **Activity** has the others. An attribute's page shows its own. Closing a row loses nothing: **Carry on** and **Try those again** stay in **Activity** and on the attribute's page.
+- The page shows the progress, with **Stop**. After Stop, nothing changes until you press **Carry on**; work already sent may still be charged. It also stops by itself when it turns out to cost clearly more than you agreed, and goes on only when you say so. Editing or deleting the instruction or rule it works from, or turning its attribute off, stops it too; what it changed stays and can be undone.
+- When it ends, **See what changed** shows values before and after for the first few documents, each a link (**Activity** lists them all), and **Undo all** takes back what the run changed, emptied values included (also from **Activity**, for 30 days); values changed or confirmed since stay. The instruction or attribute stays. **Try those again** covers documents that got no answer.
+- **Settings, Classification rules** keeps the runs that are going or can be carried on, and the latest result; **Activity** has the others. An attribute's page shows its own. After you close a row, **Carry on** and **Try those again** stay for 30 days in **Activity**, and for an attribute's run on its page too.
 - If you can't see every collection, the others are gone through too. You are shown the rough cost for all documents, but no count or title of those you can't see.
 
 Until the answers are in, the text of those documents can be held at your AI provider. Archive then deletes it there, also after Stop. It asks OpenAI not to store its answers to any request, everyday filing included; OpenAI's own abuse logs, up to 30 days by default, are not affected.

@@ -587,3 +587,50 @@ func TestAnExceptionClashesOnlyWhileItStandsBelowTheBroaderRule(t *testing.T) {
 		}
 	}
 }
+
+func TestALaterExceptionReplacesAPlainClashAndKeepsWhatWasSaid(t *testing.T) {
+	const (
+		titles    = "Write titles in English."
+		school    = "Letters from the school keep their own language in the title."
+		excepting = "Write titles in English, except letters from the school."
+	)
+	above, below := []string{school, titles}, []string{titles, school}
+	texts := [2]string{titles, school}
+	for name, said := range map[string]string{"nothing": "", "kept": "kept", "answered": "answered"} {
+		d, p := open(t), &provider{answer: Judgement{Verdict: Works}, pairs: []rawPair{asking(1)}}
+		c := p.client(t)
+		ctx := context.Background()
+		checkAt(t, d, c, below, 1) // a plain clash, from the particular rule
+		switch said {
+		case "kept":
+			if _, ok, err := KeepPair(ctx, d, below, texts); !ok || err != nil {
+				t.Fatalf("keep = %v, %v", ok, err)
+			}
+		case "answered":
+			p.reply = reply(offerChange, "", "Letters from the school keep their title.", "")
+			if _, err := Answer(ctx, d, c, "m", below, texts, "As printed", false); err != nil {
+				t.Fatal(err)
+			}
+			p.reply = ""
+		}
+		p.pairs = []rawPair{{With: 1, Kind: "exception_here", Offer: offerChange, NewThere: excepting}}
+		outdate(t, d)
+		checkAt(t, d, c, below, 1)
+
+		if got := pairsOf(t, d, above); len(got) != 0 {
+			t.Errorf("%s: shown with the particular rule above: %+v", name, got)
+		}
+		got := pairsOf(t, d, below)
+		if len(got) != 1 || got[0].Kept != (said == "kept") {
+			t.Fatalf("%s: below = %+v", name, got)
+		}
+		vouched := advised(t, d, []string{excepting})[0].Verdict == Works
+		if said == "answered" {
+			if got[0].Said != "As printed" || got[0].Rewrite[1] == "" || got[0].Rewrite[0] != "" || vouched {
+				t.Errorf("%s: %+v, vouched %v", name, got[0], vouched)
+			}
+		} else if got[0].Question != "" || got[0].Rewrite != [2]string{excepting, ""} || !vouched {
+			t.Errorf("%s: %+v, vouched %v", name, got[0], vouched)
+		}
+	}
+}

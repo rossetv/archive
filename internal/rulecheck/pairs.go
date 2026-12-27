@@ -327,6 +327,8 @@ func asJSON(v any) string {
 }
 
 // savePairs stores the pairs not yet held and vouches for the words they offer.
+// One held as a plain clash becomes the exception a later check finds in it;
+// what a person kept or answered on it stays.
 func savePairs(ctx context.Context, tx *sql.Tx, list List, pairs []pairRow, vouch func(string) []byte, now int64) error {
 	for _, p := range pairs {
 		kind := kindClash
@@ -338,21 +340,27 @@ func savePairs(ctx context.Context, tx *sql.Tx, list List, pairs []pairRow, vouc
 		case p.except[1]:
 			kind = kindExceptionB
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO rule_pairs (list, a, b, kind, quote_a, quote_b, reason,
+		var asked string
+		err := tx.QueryRowContext(ctx, `INSERT INTO rule_pairs (list, a, b, kind, quote_a, quote_b, reason,
 				rewrite_a, rewrite_b, merged, note, question, answers, at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (list, a, b) DO NOTHING`,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (list, a, b) DO UPDATE SET kind = excluded.kind,
+				quote_a = iif(asked = '[]', excluded.quote_a, quote_a), quote_b = iif(asked = '[]', excluded.quote_b, quote_b),
+				reason = iif(asked = '[]', excluded.reason, reason),
+				rewrite_a = iif(asked = '[]', excluded.rewrite_a, rewrite_a), rewrite_b = iif(asked = '[]', excluded.rewrite_b, rewrite_b),
+				merged = iif(asked = '[]', excluded.merged, merged), note = iif(asked = '[]', excluded.note, note),
+				question = iif(asked = '[]', excluded.question, question), answers = iif(asked = '[]', excluded.answers, answers)
+			WHERE kind = ? AND excluded.kind IN (?, ?)
+			RETURNING asked`,
 			list, p.a, p.b, kind, p.quotes[0], p.quotes[1], p.reason,
-			p.rewrite[0], p.rewrite[1], p.merged, p.note, p.first.Question, asJSON(p.first.Answers), now)
-		if err != nil {
-			return err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
+			p.rewrite[0], p.rewrite[1], p.merged, p.note, p.first.Question, asJSON(p.first.Answers), now,
+			kindClash, kindExceptionA, kindExceptionB).Scan(&asked)
 		// What the pair already held offers is what was vouched for.
-		if n == 0 {
+		if errors.Is(err, sql.ErrNoRows) || err == nil && asked != "[]" {
 			continue
+		}
+		if err != nil {
+			return err
 		}
 		if err := vouchOffered(ctx, tx, list, vouch, now, p.rewrite[0], p.rewrite[1], p.merged); err != nil {
 			return err

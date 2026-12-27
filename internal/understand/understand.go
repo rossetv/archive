@@ -272,6 +272,11 @@ func (r *reader) read(n namer, value string, from, to int, meaning bool) (Readin
 			return false, nil
 		})
 	}
+	if wider, err := r.wider(n, filters, chosen, rest); err != nil {
+		return out, err
+	} else if wider != nil {
+		order = append([]func() (bool, error){wider, asRead, asWords}, order[2:]...)
+	}
 	// A single word has each of its names offered by others.
 	if len(r.kept) > 1 {
 		order = append(order, func() (bool, error) { return r.equals(could, score, chosen, filters) })
@@ -316,6 +321,47 @@ func (r *reader) read(n namer, value string, from, to int, meaning bool) (Readin
 		out.Ask = r.ask(out.Choices[0])
 	}
 	return out, nil
+}
+
+// wider is the reading that looks on the pages for the words that named a sender
+// by part of its name, which may be meant of any sender: nil unless it finds more
+// than the sender has, and always in a question.
+func (r *reader) wider(n namer, filters []Name, chosen map[int]Name, rest []int) (func() (bool, error), error) {
+	s := slices.IndexFunc(filters, func(f Name) bool { return f.Key == "sender" })
+	if s < 0 || len(r.kept) < 2 || len(r.a.ByHand("sender")) > 0 || n.complete(filters[s], r.all) || r.asks() {
+		return nil, nil
+	}
+	var at []int
+	for _, i := range r.kept {
+		if f, ok := chosen[i]; !ok || f == filters[s] {
+			at = append(at, i)
+		}
+	}
+	without := slices.Concat(filters[:s], filters[s+1:], r.year)
+	_, narrow, err := r.a.Find(r.ctx, r.join(rest), slices.Concat(filters, r.year))
+	if err != nil {
+		return nil, err
+	}
+	_, wide, err := r.a.Find(r.ctx, r.join(at), without)
+	if err != nil || wide <= narrow {
+		return nil, err
+	}
+	kind := Filters
+	if len(without) == 0 {
+		kind = Words
+	}
+	return func() (bool, error) { return r.add(kind, at, without) }, nil
+}
+
+// asks reports whether a filler word was typed that is neither part of a name
+// nor of how the year was said.
+func (r *reader) asks() bool {
+	for i, w := range r.all {
+		if filler[w.text] && len(r.named[i]) == 0 && (r.year == nil || i < r.said[0] || i > r.said[1]) {
+			return true
+		}
+	}
+	return false
 }
 
 // leaves reports whether n can be read beside the filters set by hand, which

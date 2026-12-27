@@ -231,8 +231,8 @@ func TestANameOfSeveralWordsIsTheOneThatMatchesMostOfThem(t *testing.T) {
 	}}
 	check(t, s, "Acme Bank letter", `filters "" sender=Acme Bank type=Letter`, `words "Acme Bank letter"`)
 	check(t, s, "Sam Zenith Airways", `filters "" person=Sam sender=Zenith Airways`)
-	// Where two match equally, both stay on offer.
-	check(t, s, "Acme letter", `filters "" sender=Acme Insurance type=Letter`, `words "Acme letter"`,
+	// Where two match equally, both stay on offer, after every sender's papers.
+	check(t, s, "Acme letter", `filters "Acme" type=Letter`, `filters "" sender=Acme Insurance type=Letter`,
 		`filters "" sender=Acme Bank type=Letter`)
 }
 
@@ -440,4 +440,24 @@ func TestTheBeginningOfASendersNameIsReadOnlyWhileItMayBeBeingTyped(t *testing.T
 	check(t, s, "insurance homeown", `filters "" type=Insurance sender=`+tenants)
 	// A whole word or its plural names the sender wherever it stands.
 	check(t, s, "tenant insurance", `filters "" sender=`+tenants+` type=Insurance`)
+}
+
+func TestPartOfASendersNameIsFirstLookedForOnEveryPage(t *testing.T) {
+	s := shelf{docs: []doc{
+		{sender: "Umbrella Bank", kind: "Statement", year: "2025", text: "Account"},
+		{sender: "Hooli Credit", kind: "Statement", year: "2025", text: "Your bank account"},
+		{sender: "Hooli Credit", kind: "Statement", year: "2024", text: "Your bank account"},
+		{sender: "Globex Water", kind: "Invoice", year: "2025", text: "Water"},
+	}}
+	check(t, s, "bank statement", `filters "bank" type=Statement`, `filters "" sender=Umbrella Bank type=Statement`)
+	check(t, s, "bank statement 2025", `filters "bank" type=Statement year=2025`,
+		`filters "" sender=Umbrella Bank type=Statement year=2025`)
+	check(t, s, "bank statement last year", `filters "bank" type=Statement year=2025`,
+		`filters "" sender=Umbrella Bank type=Statement year=2025`)
+	// Where the pages hold nobody else's, the sender says more.
+	check(t, s, "globex invoice", `filters "" sender=Globex Water type=Invoice`)
+	check(t, s, "umbrella bank statement", `filters "" sender=Umbrella Bank type=Statement`)
+	check(t, s, "my bank statement", `filters "" sender=Umbrella Bank type=Statement`, `words "bank statement"`)
+	s.hand = map[string][]string{"sender": {"Umbrella Bank"}}
+	check(t, s, "bank statement", `filters "" sender=Umbrella Bank type=Statement`)
 }

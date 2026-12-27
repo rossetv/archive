@@ -168,8 +168,12 @@ func (n namer) called(w string) []Name {
 
 // whole reports whether w is a word of name and the rest of name was typed too.
 func (n namer) whole(name Name, w string, typed []word) bool {
-	words := n.words[slices.Index(n.names, name)]
-	return slices.Contains(words, w) && !slices.ContainsFunc(words, func(t string) bool {
+	return slices.Contains(n.words[slices.Index(n.names, name)], w) && n.complete(name, typed)
+}
+
+// complete reports whether every word of name was typed, connectives aside.
+func (n namer) complete(name Name, typed []word) bool {
+	return !slices.ContainsFunc(n.words[slices.Index(n.names, name)], func(t string) bool {
 		return !connective[t] && !slices.ContainsFunc(typed, func(x word) bool { return x.text == t })
 	})
 }

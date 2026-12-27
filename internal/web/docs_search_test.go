@@ -348,3 +348,21 @@ func TestSearchReadShowsItsDocumentsInTheOrderAskedFor(t *testing.T) {
 		t.Errorf("unknown sort: %d", rec.Code)
 	}
 }
+
+func TestSearchReadingsPutEverySendersPapersFirstOnlyWhereTheyMayBeSeen(t *testing.T) {
+	e, _ := searchEnv(t)
+	e.exec(t, `UPDATE documents SET sender_id = 9002 WHERE id = ?`, e.SamDoc)
+	e.exec(t, `INSERT INTO senders (id, name) VALUES (9004, 'Hooli Mobile')`)
+	e.exec(t, `UPDATE documents SET sender_id = 9004 WHERE id = ?`, e.AlexDoc)
+	e.shelve(t, searchPaper{e.AlexDoc, "2025-03-01", "The water used at the mooring this spring."})
+	byName := func(user int64) bool {
+		got := e.read(t, user, "water spring 2025", "")
+		return len(got.Choices) > 0 && slices.ContainsFunc(got.Choices[0].Filters, func(f understand.Name) bool { return f.Key == "sender" })
+	}
+	if !byName(e.Sam) {
+		t.Error("Sam, who sees one sender's papers only, is not read the sender first")
+	}
+	if byName(e.Alex) {
+		t.Error("Alex, who sees the word on another sender's paper, is read the sender first")
+	}
+}

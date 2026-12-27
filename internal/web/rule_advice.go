@@ -168,6 +168,16 @@ func adviceBody(a rulecheck.Advice) api.RuleAdvice {
 		Kept: a.Kept, Due: a.Due, Failed: a.Failed}
 }
 
+// holdBack gives the advice on what could not be stored as failed and not due: a
+// page checks by itself what is due, which would pay at every visit.
+func (s *ruleAdvice) holdBack(body *api.RuleAdvice, key ruleKey) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unstored[key] {
+		body.Due, body.Failed = false, true
+	}
+}
+
 func (s *ruleAdvice) list(w http.ResponseWriter, r *http.Request) {
 	list := rulecheck.List(r.URL.Query().Get("list"))
 	if !mayAdvise(w, r, list) {
@@ -190,16 +200,11 @@ func (s *ruleAdvice) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := api.RuleAdviceResponse{Ready: ready, NotWorking: fault != "", Fault: fault, Advice: []api.RuleAdvice{}, Pairs: []api.RulePair{}}
-	s.mu.Lock()
 	for _, a := range advice {
 		body := adviceBody(a)
-		// A page checks by itself what is due, which would pay at every visit.
-		if s.unstored[ruleKey{list, strings.TrimSpace(a.Text)}] {
-			body.Due, body.Failed = false, true
-		}
+		s.holdBack(&body, ruleKey{list, strings.TrimSpace(a.Text)})
 		out.Advice = append(out.Advice, body)
 	}
-	s.mu.Unlock()
 	if list == rulecheck.Filing {
 		if _, out.Pairs, err = s.filingPairs(ctx); err != nil {
 			settingsFail(w, err)

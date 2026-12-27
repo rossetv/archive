@@ -425,6 +425,26 @@ func TestOneOfTheFirstRefusedUnbilledStillLeavesTwoBatches(t *testing.T) {
 	}
 }
 
+func TestAfterTheFirstAnswersNoBatchWaitsForAnother(t *testing.T) {
+	w := newWorld(t, 1)
+	// 540 documents: the first few, a full batch and what is left.
+	w.exec(`WITH RECURSIVE n(id) AS (VALUES (2) UNION ALL SELECT id + 1 FROM n WHERE id < 540)
+		INSERT INTO documents (id, collection_id, owner_id, title, status, filename, mime, sha256, size, pages, source, created_at, updated_at)
+		SELECT id, 1, 1, 'Bill', 'ready', 'f.pdf', 'application/pdf', printf('%064d', id), 1, 1, 'upload', 1, 1 FROM n`)
+	w.p.errs[1] = "invalid_request_error"
+	w.p.hold = true
+	w.begin()
+	w.step(context.Background())
+	w.p.end()
+	w.p.set(func() { w.p.hold = true })
+	for range 3 {
+		w.step(context.Background())
+	}
+	if w.p.made() != 3 {
+		t.Errorf("%d batches: %s", w.p.made(), w.state())
+	}
+}
+
 func TestHalfPriceRefusedEndsTheRunWithoutSingleCalls(t *testing.T) {
 	for why, models := range map[string][]string{"no_half_price": {model}, "model_gone": {"claude-other"}} {
 		t.Run(why, func(t *testing.T) {

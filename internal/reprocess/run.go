@@ -144,8 +144,8 @@ func (s *Service) Spend(ctx context.Context, run Run) (Spending, error) {
 	}
 	var sent int
 	err = s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM reprocess_documents WHERE run_id = ? AND state = 'sent'`, run.ID).Scan(&sent)
-	// Some are refused unbilled: with none still out, most of them tell enough, and another small round would take as long.
-	if sent > 0 || run.Billed <= firstAlone/2 {
+	// Some are refused unbilled: with none of them still out, most tell enough, and another small round would take as long.
+	if run.Billed <= firstAlone/2 || sent > 0 && int(run.Billed)+sent <= firstAlone {
 		out.Most = max(0, firstAlone-int(run.Billed)-sent)
 	}
 	return out, err

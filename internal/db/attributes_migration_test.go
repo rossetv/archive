@@ -105,13 +105,14 @@ func TestUpgradeKeepsEveryRow(t *testing.T) {
 	// Alex's library changed the Senders default and deleted the Tags one.
 	rulesAfter := strs(t, d.R, ruleNames)
 	gone := slices.DeleteFunc(slices.Clone(rulesBefore), func(n string) bool { return slices.Contains(rulesAfter, n) })
-	if !slices.Equal(gone, []string{"Document types", "People"}) || len(rulesAfter) != len(rulesBefore)-2 {
+	if !slices.Equal(gone, []string{"Document types", "People"}) || len(rulesAfter) != len(rulesBefore)-1 { // two moved out, one about dates came in
 		t.Errorf("rules gone: %q of %q", gone, rulesBefore)
 	}
 	for _, name := range slices.Sorted(maps.Keys(before)) {
 		was := before[name]
 		is := read(t, d.R, name, was.columns)
 		if name == "classification_rules" {
+			is.rows = slices.DeleteFunc(is.rows, func(r string) bool { return strings.Contains(r, `"Dates in text: `) })
 			was.rows = slices.DeleteFunc(was.rows, func(r string) bool {
 				return strings.Contains(r, `"Document types: `) || strings.Contains(r, `"People: `)
 			})

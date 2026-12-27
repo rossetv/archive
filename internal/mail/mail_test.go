@@ -441,7 +441,7 @@ func TestAcceptAndDropHeld(t *testing.T) {
 	if err != nil || len(held) != 2 || held[0].Files != 1 {
 		t.Fatalf("held = %+v, %v", held, err)
 	}
-	n, err := e.svc.AcceptHeld(ctx, held[0].ID, 2)
+	n, _, err := e.svc.AcceptHeld(ctx, held[0].ID, 2)
 	if err != nil || n != 1 {
 		t.Fatalf("accept = %d, %v", n, err)
 	}

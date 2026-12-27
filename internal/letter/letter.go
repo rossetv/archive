@@ -22,13 +22,17 @@ const (
 	Size    = "size" // over the size limit at the door; worded as Large
 	Damaged = "damaged"
 	Kind    = "kind" // not a kind Archive takes
+	Over    = "over" // past the most files filed of one message at a time
+	// Kept is no file: not all of the message was read or filed, and Name says
+	// where the original is.
+	Kept = "kept"
 )
 
 // File is what is known about one attachment when its message is filed.
 type File struct {
 	Name     string `json:"name"`
 	Document int64  `json:"document"` // 0 when no document was made
-	Was      string `json:"was"`      // Filed, Already, Kind, Size or Damaged
+	Was      string `json:"was"`      // Filed, Already, Kind, Size, Damaged, Over or Kept
 }
 
 // Entry is one file as the email lists it.
@@ -85,8 +89,9 @@ type item struct {
 func Compose(entries []Entry, subject, inbox, base string) Letter {
 	subject = oneLine(subject, subjectLength)
 
-	var filed, already, unread, kinds int
+	var filed, already, unread, kinds, over int
 	var read, rest []Entry
+	var original string
 	for _, e := range entries {
 		switch e.What {
 		case Filed:
@@ -98,6 +103,11 @@ func Compose(entries []Entry, subject, inbox, base string) Letter {
 		case Kind:
 			kinds++
 			rest = append(rest, e)
+		case Over:
+			over++
+			rest = append(rest, e)
+		case Kept:
+			original = oneLine(e.Name, nameLength)
 		default:
 			unread++
 			rest = append(rest, e)
@@ -109,7 +119,11 @@ func Compose(entries []Entry, subject, inbox, base string) Letter {
 	for _, e := range entries {
 		items = append(items, itemOf(e, base))
 	}
-	if len(items) == 0 {
+	var kept string
+	if original != "" {
+		kept = "Not all of your message was read or filed. The original is " + original + ". Send what is missing in another message."
+	}
+	if len(items) == 0 && kept == "" {
 		items = []item{{Line: "Attach a PDF or a photo (JPEG, PNG or HEIC) and send it again."}}
 	}
 
@@ -119,8 +133,8 @@ func Compose(entries []Entry, subject, inbox, base string) Letter {
 	}
 	foot += "to " + oneLine(inbox, nameLength) + "."
 
-	l := Letter{Subject: subjectFor(entries, filed, already, unread, kinds, subject)}
-	lead := leadFor(len(entries), filed, already, unread, kinds)
+	l := Letter{Subject: subjectFor(entries, filed, already, unread, kinds, over, kept != "", subject)}
+	lead := leadFor(len(entries), filed, already, unread, kinds, over, kept != "")
 
 	parts := []string{lead}
 	for _, it := range items {
@@ -132,15 +146,18 @@ func Compose(entries []Entry, subject, inbox, base string) Letter {
 		}
 		parts = append(parts, strings.Join(lines, "\n"))
 	}
+	if kept != "" {
+		parts = append(parts, kept)
+	}
 	l.Text = strings.Join(append(parts, foot), "\n\n") + "\n"
 
 	var b strings.Builder
 	// A strings.Builder takes every write and the data fits the template, so
 	// this cannot fail.
 	_ = page.Execute(&b, struct {
-		Lead, Foot string
-		Items      []item
-	}{lead, foot, items})
+		Lead, Kept, Foot string
+		Items            []item
+	}{lead, kept, foot, items})
 	l.HTML = b.String()
 	return l
 }
@@ -175,6 +192,8 @@ func itemOf(e Entry, base string) item {
 		it.Line = "Not read: it is too large. Send it in smaller parts."
 	case Kind:
 		it.Line = "Archive takes PDFs and photos (JPEG, PNG or HEIC). Save it as a PDF and send it again."
+	case Over:
+		it.Line = "Not filed: the message held too many files. Send it in another message."
 	default:
 		it.Line = "Not read: the file may be damaged. Send it again."
 	}
@@ -187,27 +206,33 @@ func itemOf(e Entry, base string) item {
 // How the subjects subjectFor makes begin.
 const (
 	filedSubject   = "Filed: "
+	partSubject    = "Filed in part: "
 	alreadySubject = "Already in Archive: "
 	nothingSubject = "Nothing filed: "
 )
 
-var ownSubject = regexp.MustCompile(`Filed \d+ of \d+: |` + filedSubject + `|` + alreadySubject + `|` + nothingSubject)
+var ownSubject = regexp.MustCompile(`Filed \d+ of \d+: |` + filedSubject + `|` + partSubject + `|` + alreadySubject + `|` + nothingSubject)
 
 // OwnSubject reports a subject that holds one Compose made, such as a
 // confirmation's own when it is forwarded.
 func OwnSubject(subject string) bool { return ownSubject.MatchString(subject) }
 
-func subjectFor(entries []Entry, filed, already, unread, kinds int, subject string) string {
-	switch failed := unread + kinds; {
+func subjectFor(entries []Entry, filed, already, unread, kinds, over int, kept bool, subject string) string {
+	switch failed := unread + kinds + over; {
+	case filed > 0 && kept:
+		return partSubject + oneOrMany(entries, Filed, filed)
 	case filed > 0 && failed > 0:
 		why := count(failed, "file") + " could not be read"
-		if unread == 0 {
+		switch {
+		case over > 0:
+			why = tooMany(failed)
+		case unread == 0:
 			why = notTaken(kinds)
 		}
 		return "Filed " + strconv.Itoa(filed) + " of " + strconv.Itoa(len(entries)) + ": " + strings.ToLower(why[:1]) + why[1:]
 	case filed > 0:
 		return filedSubject + oneOrMany(entries, Filed, filed)
-	case already > 0 && failed == 0:
+	case already > 0 && failed == 0 && !kept:
 		return alreadySubject + oneOrMany(entries, Already, already)
 	}
 	if subject == "" {
@@ -228,8 +253,13 @@ func oneOrMany(entries []Entry, what string, n int) string {
 	return "Untitled"
 }
 
-func leadFor(n, filed, already, unread, kinds int) string {
-	if kinds == n {
+func leadFor(n, filed, already, unread, kinds, over int, kept bool) string {
+	switch {
+	case kept && n == 0:
+		return "Nothing in your message was filed."
+	case kinds == n && kept:
+		return notTaken(kinds) + "."
+	case kinds == n:
 		return "Your message held nothing Archive can file."
 	}
 	if n == 1 {
@@ -238,6 +268,8 @@ func leadFor(n, filed, already, unread, kinds int) string {
 			return "Your document is filed."
 		case already == 1:
 			return "Your document was already in Archive."
+		case over == 1:
+			return "Your file was not filed: the message held too many."
 		}
 		return "Your file could not be read."
 	}
@@ -258,11 +290,18 @@ func leadFor(n, filed, already, unread, kinds int) string {
 	if kinds > 0 {
 		says = append(says, notTaken(kinds)+".")
 	}
+	if over > 0 {
+		says = append(says, tooMany(over)+": the message held too many.")
+	}
 	return strings.Join(says, " ")
 }
 
 func notTaken(n int) string {
 	return count(n, "file") + are(n, " is not a PDF or photo", " are not PDFs or photos")
+}
+
+func tooMany(n int) string {
+	return count(n, "file") + are(n, " was", " were") + " not filed"
 }
 
 // count is "One file", "Two files", "10 files".
@@ -309,6 +348,7 @@ var page = template.Must(template.New("letter").Parse(`<!doctype html>
 {{else if .Name}}<b style="font-weight:600">{{.Name}}</b>
 {{end}}{{if .Line}}<p style="margin:0;font-size:14px;color:#5c5c63">{{.Line}}</p>
 {{end}}</div>
+{{end}}{{if .Kept}}<p style="margin:0;padding:14px 0;border-top:1px solid #e2e2e6">{{.Kept}}</p>
 {{end}}<p style="margin:0;padding-top:14px;border-top:1px solid #e2e2e6;font-size:13px;color:#5c5c63">{{.Foot}}</p>
 </div>
 </body>

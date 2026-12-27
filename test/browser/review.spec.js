@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, SOON } = require('./support/helpers');
 const { account, answerFirstPages, signIn, ask } = require('./support/session');
 
 // Every test settles documents, so each has an Archive of its own.
@@ -749,7 +749,7 @@ test('a document hidden meanwhile is passed over, without its name', async ({ pa
   await keep(page).click();
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
   await expect(toast(page)).toContainText('no longer here');
-  await expect(toast(page)).not.toContainText('Private letter');
+  await expect(toast(page)).not.toContainText('Private letter', SOON);
 });
 
 test('one message shows at a time', async ({ page, standin }) => {
@@ -1152,7 +1152,7 @@ test('an Undo whose answer was lost is read again once the line is back, and pre
   await expect(toast(page)).toContainText('changes undone');
   await button(toast(page), 'Undo').click();
   await expect.poll(async () => (await read(page, first)).title).not.toBe('First filed');
-  await expect(toast(page)).not.toContainText('changed elsewhere');
+  await expect(toast(page)).not.toContainText('changed elsewhere', SOON);
   expect((await read(page, first)).status).toBe('needs');
 });
 
@@ -1215,7 +1215,7 @@ test('an Undo pressed on the message and again in the bar is sent once', async (
   release();
   await expect(bar(page)).toContainText('The top is cut off');
   expect(sent.length).toBe(new Set(sent).size);
-  await expect(toast(page)).not.toContainText('changed elsewhere');
+  await expect(toast(page)).not.toContainText('changed elsewhere', SOON);
   expect((await read(page, first)).status).toBe('needs');
 });
 
@@ -1418,7 +1418,7 @@ test('an answer typed for a document since moved out of sight is said not to hav
   await field.press('Enter');
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
   await expect(toast(page)).toContainText('That one is no longer here. What you changed was not sent.');
-  await expect(toast(page)).not.toContainText(file);
+  await expect(toast(page)).not.toContainText(file, SOON);
 });
 
 for (const [how, { settle, said, refused = 0 }] of Object.entries({

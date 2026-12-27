@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { openDetails } = require('./support/helpers');
+const { openDetails, SOON } = require('./support/helpers');
 const { account, answerFirstPages, endsSession, signOutFromMenu } = require('./support/session');
 
 test.describe.configure({ mode: 'parallel' });
@@ -122,7 +122,7 @@ test('a second Undo pressed while the first still works is done too', async ({ p
     await page.evaluate((n) => window.finish[n](), name);
     await expect(message(page).filter({ hasText: `${name} restored` })).toBeVisible();
   }
-  await expect(undo).toHaveCount(0);
+  await expect(undo).toHaveCount(0, SOON);
 });
 
 test('the region that reads messages out is there before the first one', async ({ page }) => {
@@ -439,7 +439,7 @@ test('signing out asks first about files still uploading or not sent', async ({ 
   await signOutFromMenu(page);
   await question.getByRole('button', { name: 'Sign out and stop them' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
-  await expect(page.locator('.toast')).toHaveCount(0);
+  await expect(page.locator('.toast')).toHaveCount(0, SOON);
   expect(native).toEqual([]);
 });
 
@@ -497,7 +497,7 @@ test('on a short screen messages take one row over a sheet, and wait their turn'
   await expect(shown.getByRole('button', { name: 'Undo' })).toBeVisible();
   // Once the Undo is gone the next one has its turn, and none has been lost.
   await page.evaluate(() => window.offered.close());
-  await expect(shown).toHaveText('Copied');
+  await expect(shown).toHaveText('Copied', SOON);
   await expect(page.locator('.toast:not(.leaving)').filter({ hasText: 'Upload stopped' })).toHaveCount(1);
 });
 
@@ -511,7 +511,7 @@ test('on a short screen a failure comes before a waiting Undo, which is still th
     upload.update({ kind: 'bad', text: 'a.pdf was not sent', action: { label: 'Close', fn: () => {} } });
   });
   const shown = page.locator('.toast:not(.leaving):visible');
-  await expect(shown).toContainText('a.pdf was not sent');
+  await expect(shown).toContainText('a.pdf was not sent', SOON);
   await shown.getByRole('button', { name: 'Close' }).click();
   await expect(shown.getByRole('button', { name: 'Undo' })).toBeVisible();
 });
@@ -647,8 +647,8 @@ test('undoing a move to Trash says which document, in the message that offered i
   await box.evaluate((el) => { el.dataset.mark = 'first'; });
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('.toast[data-mark] .msg')).toHaveText(`Restored “${title}”`);
-  await expect(page.locator('.toast')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+  await expect(page.locator('.toast')).toHaveCount(1, SOON);
+  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0, SOON);
   // There is nothing left to undo, and the keys say so by doing nothing.
   await page.keyboard.press('Control+z');
 });

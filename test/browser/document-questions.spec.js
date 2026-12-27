@@ -1,6 +1,6 @@
 // The open questions about a document, and their possible answers framed on the paper.
 const { test, expect } = require('./support/fixtures');
-const { openDetails } = require('./support/helpers');
+const { openDetails, SOON } = require('./support/helpers');
 
 test.use({ standinFlags: ['-pages'] });
 test.describe.configure({ mode: 'parallel' });
@@ -247,7 +247,7 @@ test.describe('answering', () => {
     await expect.poll(() => releases.length).toBe(2);
     releases[1]();
     await expect(page.locator('#savepill')).toContainText('Saved');
-    await expect(toast(page)).not.toContainText('null');
+    await expect(toast(page)).not.toContainText('null', SOON);
   });
 
   test('answers that a save before them carried still show as Saved', async ({ page, samples }) => {

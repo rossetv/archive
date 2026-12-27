@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, SOON } = require('./support/helpers');
 const { addDocument } = require('./support/documents');
 
 test.describe.configure({ mode: 'parallel' });
@@ -180,7 +180,7 @@ test('closing a dialog whose request is on the way does not leave its outcome un
   release();
   // Said once, by the page itself.
   await expect(page.locator('.toasts .msg').filter({ hasText: 'Deleted' })).toBeVisible();
-  await expect(page.locator('.toasts .msg').filter({ hasText: /^Done:/ })).toHaveCount(0);
+  await expect(page.locator('.toasts .msg').filter({ hasText: /^Done:/ })).toHaveCount(0, SOON);
 });
 
 // The bar as it is in the same turn as the button that dismisses it was pressed.

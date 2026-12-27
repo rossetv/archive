@@ -85,4 +85,8 @@ async function keepAnswers(page, url) {
   return answers;
 }
 
-module.exports = { keepAnswers, noSidewaysScroll, settled, themed, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };
+// A message leaves by itself after 3.5 s, or 7 s with a button, so a check that one is not there has to end first,
+// or its leaving would pass it.
+const SOON = { timeout: 2_000 };
+
+module.exports = { SOON, keepAnswers, noSidewaysScroll, settled, themed, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };

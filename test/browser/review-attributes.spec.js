@@ -1,6 +1,6 @@
 // What Review, and a document's own page, ask about the household's attributes.
 const { test, expect } = require('./support/fixtures');
-const { openDetails, closeDetails } = require('./support/helpers');
+const { openDetails, closeDetails, SOON } = require('./support/helpers');
 
 // Each test settles the document that waits, or changes what the household records.
 test.use({ ownStandin: true, standinFlags: ['-attributes', 'library'] });
@@ -93,7 +93,7 @@ test('a question about an attribute turned off meanwhile goes, with no error lef
   expectError(400, `/api/documents/${id}`);
   await button(bar(page), '5530 1188').click();
   await expect(bar(page)).not.toContainText('Which account is it for?');
-  await expect(page.locator('.toasts')).not.toContainText('is off');
+  await expect(page.locator('.toasts')).not.toContainText('is off', SOON);
 });
 
 test('the document\'s own page asks the same, and takes the answer', async ({ page }) => {
@@ -205,7 +205,7 @@ test('leaving while a document found settled is being looked into says what was 
   await expect(page).not.toHaveURL(/#\/review/);
   release();
   await expect(page.locator('.toasts')).toContainText('was sorted out meanwhile. What you changed was not sent.');
-  await expect(page.locator('.toasts')).not.toContainText('Not saved');
+  await expect(page.locator('.toasts')).not.toContainText('Not saved', SOON);
 });
 
 test('both numbers the paper prints stay on offer beside the box for another ID', async ({ page }) => {
@@ -418,7 +418,7 @@ test('after a conflict on the document\'s own page, the box holds the typed tag 
   await elsewhere(page, standin, id, { add_tags: [{ name: 'attic' }] });
   await answerAmount();
   await expect(tag.getByRole('combobox')).toHaveValue('shed');
-  await expect(page.locator('.toasts')).not.toContainText('and shed');
+  await expect(page.locator('.toasts')).not.toContainText('and shed', SOON);
 });
 
 // A question about Tags alone, on a document that holds these, asked on Review or on the document's own page.

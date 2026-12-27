@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { searchBox } = require('./support/helpers');
+const { searchBox, SOON } = require('./support/helpers');
 const { newPDF } = require('./support/documents');
 
 const PHONE = { width: 390, height: 844 };
@@ -206,7 +206,7 @@ test('an upload is said to be filed once the list shows it', async ({ page, stan
   await (await chooser).setFiles(newPDF(standin));
   const message = page.locator('.toast:not(.leaving) .msg');
   await expect.poll(() => held, { timeout: 15_000 }).toBeGreaterThan(0);
-  await expect(message.filter({ hasText: 'Filed: ' })).toHaveCount(0);
+  await expect(message.filter({ hasText: 'Filed: ' })).toHaveCount(0, SOON);
   // A list that does not answer holds the message only so long.
   await expect(message).toContainText('Filed: ', { timeout: 10_000 });
   release();

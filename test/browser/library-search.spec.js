@@ -195,3 +195,26 @@ test('a long sender gives way before the warning on a row', async ({ page, isMob
   const meta = rows(page).first().locator('.meta');
   await expect(meta.locator('.look .st-l')).toBeInViewport({ ratio: 1 });
 });
+
+test('on a phone a reading keeps every filter, and a long name stays clear of its label', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.route('**/api/search/read*', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.readings[0].filters = [
+      { key: 'year', value: '2025', name: '2025' },
+      { key: 'sender', value: '1', name: 'Hampshire County Council Revenues and Benefits' },
+      { key: 'type', value: '1', name: 'Notice' },
+    ];
+    await route.fulfill({ response: res, json: body });
+  });
+  const box = await open(page);
+  await box.fill(QUESTION);
+  const what = panel(page).getByRole('option').first().locator('.what');
+  await expect(what.locator('.chip', { hasText: 'Notice' })).toBeInViewport({ ratio: 1 });
+  const clear = await what.locator('.pair', { hasText: 'Sender' }).evaluate((pair) => {
+    const [lead, chip] = [...pair.children].map((el) => el.getBoundingClientRect());
+    return chip.left >= lead.right && chip.right <= pair.parentElement.getBoundingClientRect().right;
+  });
+  expect(clear).toBe(true);
+});

@@ -8,24 +8,46 @@ import (
 	"sync"
 )
 
+// Ask is one structured request, as Classify takes it.
+type Ask struct {
+	System, Rules, User string
+	Schema              json.RawMessage
+}
+
+// Bytes is the length of everything the ask sends for the model to read.
+func (a Ask) Bytes() int { return len(a.System) + len(a.Rules) + len(a.User) + len(a.Schema) }
+
 // Classify runs one structured call: the answer is JSON matching schema.
 // rules is static text; on Anthropic it is cached across calls.
 func (c *Client) Classify(ctx context.Context, model, system, rules, user string, schema json.RawMessage) (json.RawMessage, Usage, error) {
+	a := Ask{System: system, Rules: rules, User: user, Schema: schema}
 	if c.provider == Anthropic {
-		sys := []any{}
-		if system != "" {
-			sys = append(sys, map[string]any{"type": "text", "text": system})
-		}
-		if rules != "" {
-			sys = append(sys, map[string]any{"type": "text", "text": rules, "cache_control": map[string]any{"type": "ephemeral"}})
-		}
-		return c.anthropicStructured(ctx, model, sys, []any{map[string]any{"type": "text", "text": user}}, schema)
+		sys, content := a.anthropic()
+		return c.anthropicStructured(ctx, model, sys, content, schema)
 	}
-	instr := system
-	if rules != "" {
-		instr += "\n\n" + rules
+	instr, content := a.openAI()
+	return c.openAIStructured(ctx, model, instr, content, schema)
+}
+
+// anthropic is the system blocks and the message content of a.
+func (a Ask) anthropic() (system, content []any) {
+	system = []any{}
+	if a.System != "" {
+		system = append(system, map[string]any{"type": "text", "text": a.System})
 	}
-	return c.openAIStructured(ctx, model, instr, []any{map[string]any{"type": "input_text", "text": user}}, schema)
+	if a.Rules != "" {
+		system = append(system, map[string]any{"type": "text", "text": a.Rules, "cache_control": map[string]any{"type": "ephemeral"}})
+	}
+	return system, []any{map[string]any{"type": "text", "text": a.User}}
+}
+
+// openAI is the instructions and the input content of a.
+func (a Ask) openAI() (instructions string, content []any) {
+	instructions = a.System
+	if a.Rules != "" {
+		instructions += "\n\n" + a.Rules
+	}
+	return instructions, []any{map[string]any{"type": "input_text", "text": a.User}}
 }
 
 func (c *Client) anthropicStructured(ctx context.Context, model string, system, content []any, schema json.RawMessage) (json.RawMessage, Usage, error) {
@@ -38,7 +60,7 @@ func (c *Client) anthropicStructured(ctx context.Context, model string, system, 
 		if errors.As(err, &e) {
 			e.Unsent = false // the first ask arrived
 		}
-		u = Usage{u.InputTokens + again.InputTokens, u.OutputTokens + again.OutputTokens, u.CacheRead + again.CacheRead}
+		u = Usage{u.InputTokens + again.InputTokens, u.OutputTokens + again.OutputTokens, u.CacheRead + again.CacheRead, u.CacheWrite + again.CacheWrite}
 	}
 	return raw, u, err
 }
@@ -46,17 +68,26 @@ func (c *Client) anthropicStructured(ctx context.Context, model string, system, 
 // anthropicCall makes one request. broken reports that the provider gave up
 // matching the schema, so the same request may be sent again.
 func (c *Client) anthropicCall(ctx context.Context, model string, system, content []any, schema json.RawMessage) (raw json.RawMessage, u Usage, broken bool, err error) {
+	body, err := c.do(ctx, "POST", "/v1/messages", anthropicRequest(model, system, content, schema))
+	if err != nil {
+		return nil, Usage{}, false, err
+	}
+	return anthropicAnswer(body)
+}
+
+func anthropicRequest(model string, system, content []any, schema json.RawMessage) map[string]any {
 	// Not a forced tool call: current models refuse those with a 400.
-	body, err := c.do(ctx, "POST", "/v1/messages", map[string]any{
+	return map[string]any{
 		"model":         model,
 		"max_tokens":    16000,
 		"system":        system,
 		"messages":      []any{map[string]any{"role": "user", "content": content}},
 		"output_config": map[string]any{"format": map[string]any{"type": "json_schema", "schema": schema}},
-	})
-	if err != nil {
-		return nil, Usage{}, false, err
 	}
+}
+
+// anthropicAnswer reads one message. broken is as anthropicCall says.
+func anthropicAnswer(body []byte) (raw json.RawMessage, u Usage, broken bool, err error) {
 	var r struct {
 		StopReason string `json:"stop_reason"`
 		Content    []struct {
@@ -66,13 +97,15 @@ func (c *Client) anthropicCall(ctx context.Context, model string, system, conten
 		Usage struct {
 			In    int `json:"input_tokens"`
 			Out   int `json:"output_tokens"`
-			Cache int `json:"cache_read_input_tokens"`
+			Read  int `json:"cache_read_input_tokens"`
+			Write int `json:"cache_creation_input_tokens"`
 		} `json:"usage"`
 	}
 	if json.Unmarshal(body, &r) != nil {
 		return nil, Usage{}, false, malformed()
 	}
-	u = Usage{InputTokens: r.Usage.In, OutputTokens: r.Usage.Out, CacheRead: r.Usage.Cache}
+	// Anthropic counts what the cache read and wrote apart from the input.
+	u = Usage{InputTokens: r.Usage.In + r.Usage.Read + r.Usage.Write, OutputTokens: r.Usage.Out, CacheRead: r.Usage.Read, CacheWrite: r.Usage.Write}
 	switch r.StopReason {
 	case "refusal":
 		return nil, u, false, refused()
@@ -94,18 +127,8 @@ func (c *Client) anthropicCall(ctx context.Context, model string, system, conten
 }
 
 func (c *Client) openAIStructured(ctx context.Context, model, instructions string, content []any, schema json.RawMessage) (json.RawMessage, Usage, error) {
-	limit, id := maxOpenAIOutput, c.base+" "+model
-	if takesShortOnly(id) {
-		limit = smallerOpenAIOutput
-	}
-	req := map[string]any{
-		"model":             model,
-		"instructions":      instructions,
-		"max_output_tokens": limit,
-		"input":             []any{map[string]any{"role": "user", "content": content}},
-		"text": map[string]any{"format": map[string]any{
-			"type": "json_schema", "name": "answer", "schema": schema, "strict": true}},
-	}
+	limit, id := c.openAILimit(model)
+	req := openAIRequest(model, instructions, content, schema, limit)
 	body, err := c.do(ctx, "POST", "/v1/responses", req)
 	var refusal *Error
 	// Refused for its length, a request made no answer: the resend is not asked about.
@@ -117,6 +140,33 @@ func (c *Client) openAIStructured(ctx context.Context, model, instructions strin
 	if err != nil {
 		return nil, Usage{}, err
 	}
+	return openAIAnswer(body)
+}
+
+// openAILimit is the answer length to ask for, and the name a refusal of the
+// longer one is remembered under.
+func (c *Client) openAILimit(model string) (limit int, id string) {
+	id = c.base + " " + model
+	if takesShortOnly(id) {
+		return smallerOpenAIOutput, id
+	}
+	return maxOpenAIOutput, id
+}
+
+func openAIRequest(model, instructions string, content []any, schema json.RawMessage, limit int) map[string]any {
+	return map[string]any{
+		"model":             model,
+		"instructions":      instructions,
+		"max_output_tokens": limit,
+		"input":             []any{map[string]any{"role": "user", "content": content}},
+		"text": map[string]any{"format": map[string]any{
+			"type": "json_schema", "name": "answer", "schema": schema, "strict": true}},
+		// Answers are kept for 30 days unless asked not to be.
+		"store": false,
+	}
+}
+
+func openAIAnswer(body []byte) (json.RawMessage, Usage, error) {
 	var r struct {
 		Status     string `json:"status"`
 		Incomplete struct {
@@ -134,13 +184,14 @@ func (c *Client) openAIStructured(ctx context.Context, model, instructions strin
 			Out     int `json:"output_tokens"`
 			Details struct {
 				Cached int `json:"cached_tokens"`
+				Write  int `json:"cache_write_tokens"`
 			} `json:"input_tokens_details"`
 		} `json:"usage"`
 	}
 	if json.Unmarshal(body, &r) != nil {
 		return nil, Usage{}, malformed()
 	}
-	u := Usage{InputTokens: r.Usage.In, OutputTokens: r.Usage.Out, CacheRead: r.Usage.Details.Cached}
+	u := Usage{InputTokens: r.Usage.In, OutputTokens: r.Usage.Out, CacheRead: r.Usage.Details.Cached, CacheWrite: r.Usage.Details.Write}
 	// Cut off for length, however whole what is left of it looks.
 	if r.Status == "incomplete" && r.Incomplete.Reason == "max_output_tokens" {
 		return nil, u, malformed()

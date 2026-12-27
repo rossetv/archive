@@ -420,6 +420,7 @@ function words(run, extra) {
     const why = { key: 'The AI key doesn’t work.', billing: 'There is no credit left at your provider.', down: 'Your provider couldn’t be reached.' }[run.resting];
     return { icon: 'info', title: 'No document got an answer.', line: join(why, restTokens(run, 'Trying those again')) };
   }
+  if (none) return { icon: 'check', title: `Finished: ${name}`, line: join(`${capital(UNSEEN)}.`, again) };
   if (run.way !== 'redo') {
     const filled = run.together.length ? Math.max(0, run.done - run.empty - run.unanswered) : run.changed;
     if (!filled && run.empty && run.empty === run.done - run.unanswered) {

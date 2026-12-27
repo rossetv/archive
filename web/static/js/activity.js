@@ -4,9 +4,10 @@ import { icon } from './icons.js';
 import { addStylesheet, showFirstPage } from './common.js';
 import { health } from './activity/health.js';
 import { held } from './activity/held.js';
-import { lately, PAGE } from './activity/lately.js';
+import { choose, lately, PAGE } from './activity/lately.js';
 import { letter } from './activity/letter.js';
 import { needsLook } from './activity/needs.js';
+import { goTo, keepPlace, keptPlace, nameOf, onPopstate } from './activity/place.js';
 import { A, hold, patch } from './activity/ui.js';
 
 // How long until the next look: soon while something is being read, seldom when idle.
@@ -30,16 +31,37 @@ export async function render(root, params, ctx) {
   }
   // The question before an undo that deletes is drawn as Settings draws it.
   addStylesheet('/css/settings/taxonomy.css');
+  const place = params.mail ? null : keptPlace();
+  const [show, count] = [place?.show ?? 'all', place?.count ?? PAGE];
   A.st = { root, ctx, data: null, timer: null, asked: 0, loading: false, stale: false, pause: 0, warned: warned(ctx.me()?.warnings), waiting: null, reach: new Set(),
     // The chip and how many entries are asked for, those of what is shown, and what a person has opened or closed.
-    show: 'all', count: PAGE, shown: { show: 'all', count: PAGE }, plain: false, open: new Map(), keys: new Map(), mail: params.mail && { id: params.mail } };
+    show, count, shown: { show, count }, plain: false, open: new Map(place?.open), keys: new Map(), mail: params.mail && { id: params.mail },
+    // The place to go back to once the list is drawn, and the row last pressed.
+    place, pressed: null };
+  root.addEventListener('click', (e) => { if (A.st) A.st.pressed = nameOf(e.target) ?? A.st.pressed; }, true);
+  document.addEventListener('click', onActivityLink);
+  addEventListener('popstate', onPopstate);
+  addEventListener('pagehide', keepPlace);
   addEventListener('archive:uploaded', reload);
   addEventListener('focus', back);
   document.addEventListener('visibilitychange', back);
   await load();
 }
 
+// A link to Activity, followed while on it: the whole list again, from the top.
+function onActivityLink(e) {
+  if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !e.target.closest('a[href="#/activity"]')) return;
+  if (!A.st || A.st.mail) return;
+  e.preventDefault();
+  scrollTo(0, 0);
+  choose('all');
+}
+
 export function destroy() {
+  keepPlace();
+  document.removeEventListener('click', onActivityLink);
+  removeEventListener('popstate', onPopstate);
+  removeEventListener('pagehide', keepPlace);
   removeEventListener('archive:uploaded', reload);
   removeEventListener('focus', back);
   document.removeEventListener('visibilitychange', back);
@@ -59,7 +81,8 @@ export async function load() {
   // The same list read again keeps its end, however much has arrived above it. One far shorter than what is asked
   // for has room enough without.
   const had = mine.data?.lately.entries;
-  const from = had && mine.shown.show === wanted.show && had.length > mine.shown.count - PAGE / 2 && had.at(-1)?.at;
+  // Coming back, the end is the one the list had when it was left.
+  const from = had ? mine.shown.show === wanted.show && had.length > mine.shown.count - PAGE / 2 && had.at(-1)?.at : mine.place?.from;
   try {
     // The server's own defaults are not sent.
     const asks = new URLSearchParams(Object.entries(wanted).filter(([k, v]) => v !== (k === 'show' ? 'all' : PAGE)));
@@ -79,6 +102,10 @@ export async function load() {
   if (outdated()) return;
   Object.assign(mine, { data, shown: wanted, loading: false, stale: false, pause: 0 });
   draw();
+  if (mine.place) {
+    goTo(mine.root, mine.place);
+    mine.place = null;
+  }
   later(wait(data));
   if (A.st === mine) await tellShell(mine, data);
 }

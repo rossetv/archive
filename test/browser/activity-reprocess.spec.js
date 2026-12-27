@@ -178,7 +178,10 @@ test('each document that changed is a link to it, and Back returns', async ({ pa
     const { documents } = await press(call);
     await page.goto('/#/activity');
     await openGroups(page);
-    await row(page).getByRole('button', { name: 'See what changed' }).click();
+    const see = row(page).getByRole('button', { name: 'See what changed' });
+    await see.evaluate((el) => scrollBy(0, el.getBoundingClientRect().top - innerHeight * 0.3));
+    const stood = await see.evaluate((el) => el.getBoundingClientRect().top);
+    await see.click();
     const link = page.getByRole('dialog').getByRole('link', { name: documents[0].title, exact: true }).first();
     await link.click();
     await expect(page).toHaveURL(new RegExp(`#/doc/${documents[0].id}$`));
@@ -186,8 +189,7 @@ test('each document that changed is a link to it, and Back returns', async ({ pa
     // Going back before the document is drawn can leave its page on screen.
     await expect(page.getByRole('heading', { name: documents[0].title }).first()).toBeVisible();
     await page.goBack();
-    await openGroups(page);
-    await expect(row(page)).toBeVisible();
+    await expect.poll(async () => Math.abs(await see.evaluate((el) => el.getBoundingClientRect().top) - stood)).toBeLessThan(2);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 });

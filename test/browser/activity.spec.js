@@ -1,6 +1,7 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument, newPDF, filed } = require('./support/documents');
 const { noSidewaysScroll } = require('./support/helpers');
+const { answerFirstPages, endsSession, signIn, signOutFromMenu } = require('./support/session');
 
 test('a new document opens from Activity', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
@@ -155,4 +156,93 @@ test('a day with nothing to do says so, above today’s document', async ({ page
   await page.goto('/#/activity');
   await expect(page.locator('#page .quiet + section h2')).toHaveText('Lately');
   await expect(page.getByRole('link', { name: /Letter 1/ })).toBeVisible();
+});
+
+const entries = (page) => page.locator('.sect[data-key="lately"] [data-key="list"] > *');
+const topOf = (locator) => locator.evaluate((el) => el.getBoundingClientRect().top);
+
+// Activity with older entries loaded, and a document far down it standing in the lower half of the screen.
+async function farDown(page) {
+  await page.goto('/#/activity');
+  await expect(page.getByRole('button', { name: 'Show older' })).toBeVisible();
+  const before = await entries(page).count();
+  await page.getByRole('button', { name: 'Show older' }).click();
+  await expect.poll(() => entries(page).count()).toBeGreaterThan(before);
+  const link = page.locator('.sect[data-key="lately"] a.entry').nth(before + 5);
+  await link.evaluate((el) => scrollBy(0, el.getBoundingClientRect().top - innerHeight * 0.6));
+  return { link, count: await entries(page).count(), top: await topOf(link) };
+}
+
+async function stands(page, { link, count, top }) {
+  await expect(entries(page)).toHaveCount(count);
+  await expect.poll(async () => Math.abs(await topOf(link) - top)).toBeLessThan(2);
+}
+
+test('Back from a document finds Activity as it was left, older entries and all', async ({ page }) => {
+  const left = await farDown(page);
+  // Until the document is drawn, a copy of Activity is still on screen.
+  const drawn = async () => {
+    await expect(page).toHaveURL(/#\/doc\/\d+$/);
+    await expect(entries(page)).toHaveCount(0);
+  };
+  await left.link.click();
+  await drawn();
+  await page.goBack();
+  await stands(page, left);
+  await page.goForward();
+  await drawn();
+  await page.goBack();
+  await stands(page, left);
+});
+
+test('the menu brings Activity back as it was, and pressed on Activity goes to the top with All', async ({ page }) => {
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  await page.goto('/#/activity');
+  await page.getByRole('button', { name: 'Documents', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Documents', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => scrollTo(0, 600));
+  await nav.getByRole('link', { name: 'Library' }).click();
+  await expect(page).toHaveURL(/#\/library$/);
+  await nav.getByRole('link', { name: 'Activity' }).click();
+  await expect(page.getByRole('button', { name: 'Documents', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(500);
+  await nav.getByRole('link', { name: 'Activity' }).click();
+  await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+});
+
+test('Back from a held email finds Activity as it was left', async ({ page, standin }) => {
+  const subject = `Statement ${Date.now()}`;
+  await standin.control('/mail', { from: 'robin@example.net', subject });
+  await expect.poll(async () => (await (await page.request.get('/api/activity')).json()).held.map((m) => m.subject)).toContain(subject);
+  await farDown(page);
+  const link = page.getByRole('link', { name: subject });
+  await link.evaluate((el) => scrollBy(0, el.getBoundingClientRect().top - innerHeight * 0.4));
+  const left = { link, count: await entries(page).count(), top: await topOf(link) };
+  await link.click();
+  await expect(page).toHaveURL(/#\/activity\/\d+$/);
+  await expect(entries(page)).toHaveCount(0);
+  await page.goBack();
+  await stands(page, left);
+});
+
+test.describe('after signing out', () => {
+  test.use({ ownStandin: true });
+
+  test('the next person starts Activity at the top', async ({ page, standin, expectError }) => {
+    await answerFirstPages(page);
+    const left = await farDown(page);
+    await page.evaluate(() => { location.hash = '#/library'; });
+    await expect(page).toHaveURL(/#\/library$/);
+    await endsSession(page);
+    expectError(401, '/api/me');
+    await signOutFromMenu(page);
+    await page.getByRole('link', { name: 'Use email and password' }).click();
+    await signIn(page, standin, 'sam');
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
+    await expect(entries(page).first()).toBeVisible();
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    expect(await entries(page).count()).toBeLessThan(left.count);
+  });
 });

@@ -241,7 +241,7 @@ test.describe('someone who may only view', () => {
   test('finds the chosen order behind a link with none, and behind Activity after a reload', async ({ page }) => {
     // Nothing to review, so Activity offers the list instead.
     await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
-    await page.route('**/api/activity', async (route) => {
+    await page.route('**/api/activity**', async (route) => {
       const response = await route.fetch();
       const json = await response.json();
       await route.fulfill({ response, json: { ...json, needs_look: [{ id: 1, title: 'Letter', file: 'a.pdf', status: 'needs', cause: 'failed' }], needs_look_total: 1 } });

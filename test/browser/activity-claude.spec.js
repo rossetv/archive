@@ -136,3 +136,15 @@ test('a change’s row stays where its Undo was pressed, though a document comes
   await expect(page.locator('a.entry', { hasText: 'Letter back' })).toBeAttached();
   expect(Math.abs(await top(row) - before)).toBeLessThan(2);
 });
+
+test('Back to Activity finds the group still open, and what was being read where it was', async ({ page }) => {
+  await groupAmongDocuments(page);
+  const read = page.locator('a.entry', { hasText: 'Letter 203' });
+  await bringTo(read, 0.5);
+  const before = await top(read);
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(page.locator('.chg-row')).toHaveCount(0);
+  await page.goBack();
+  await expect(page.locator('.chg-row')).toHaveCount(3);
+  await expect.poll(async () => Math.abs(await top(read) - before)).toBeLessThan(2);
+});

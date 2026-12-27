@@ -160,7 +160,7 @@ const keyed = (el, key) => {
   return el;
 };
 
-async function choose(show) {
+export async function choose(show) {
   const mine = A.st;
   if (show === mine.show) return;
   // Another list: there is no reading place in it to hold.

@@ -327,7 +327,9 @@ function words(run, extra) {
   const cost = paid && run.known && run.cost;
   const soFar = cost ? `It cost ${amount(run.cost)} so far.` : '';
   const charged = paid ? 'Work already sent may still be charged.' : '';
-  const goneThrough = `${through} gone through, ${count(run.changed)} changed. What was done stays.`;
+  // With none in sight, a count of none would read as nothing to do.
+  const none = unseen && !run.documents;
+  const goneThrough = `${none ? `${capital(UNSEEN)}.` : `${through} gone through, ${count(run.changed)} changed.`} What was done stays.`;
   const stays = join(goneThrough, soFar, charged);
   const stopped = `Stopped: ${name}`;
   const rest = restTokens(run, 'Carrying on');
@@ -343,7 +345,7 @@ function words(run, extra) {
   }
   if (run.state === 'running') {
     const so = cost ? ` · ${amount(run.cost)} so far` : '';
-    const sofar = !unseen ? through : run.documents ? `${through}, and ${UNSEEN}` : capital(UNSEEN);
+    const sofar = !unseen ? through : none ? capital(UNSEEN) : `${through}, and ${UNSEEN}`;
     const time = !paid ? 'This takes a few minutes, and you can leave this page.'
       : run.within === 'day' ? 'This can take up to two days, and you can leave this page.'
         : run.within === 'usually_day' ? 'This is usually done within a day, and you can leave this page.' : 'You can leave this page.';
@@ -379,7 +381,7 @@ function words(run, extra) {
       return {
         icon: 'info',
         title: 'Stopped: it costs more than estimated',
-        line: join(`${through} gone through.`, cost ? `It cost ${amount(run.cost)} so far${more}` : '', !run.known && run.rest ? `The rest would send about ${run.rest}.` : ''),
+        line: join(none ? `${capital(UNSEEN)}.` : `${through} gone through.`, cost ? `It cost ${amount(run.cost)} so far${more}` : '', !run.known && run.rest ? `The rest would send about ${run.rest}.` : ''),
       };
     }
     default:

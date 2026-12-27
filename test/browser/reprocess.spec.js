@@ -497,7 +497,9 @@ test('a row closed by one person still shows the next its way to carry on', asyn
 test('a run with nothing seen or nothing unanswered in sight still says what is out of sight', async ({ page }) => {
   const running = (id, over) => made({ id, name: `Run ${id}`, state: 'running', unseen: true, done: 0, cost: '$0.10', can: ['stop'], ...over });
   const retry = made({ id: 9, name: 'Team', way: 'redo', unseen: true, documents: 98, done: 98, changed: 2, empty: 0, rest: '$0.01', can: ['retry'] });
-  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [running(7, { documents: 98 }), running(8, { documents: 0 }), retry] } }));
+  const none = { name: 'Team', unseen: true, documents: 0, done: 0, changed: 0, empty: 0, state: 'stopped', can: ['carry_on'] };
+  const stopped = [made({ ...none, id: 10, why: 'person' }), made({ ...none, id: 11, why: 'over_estimate' })];
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [running(7, { documents: 98 }), running(8, { documents: 0 }), retry, ...stopped] } }));
   await home(page);
   await mount(page, { full: false });
   await expect(job(page, 'Filling in Run 7')).toContainText('0 of the 98 documents you can see, and any in collections you can’t see · about $0.10 so far.');
@@ -505,6 +507,10 @@ test('a run with nothing seen or nothing unanswered in sight still says what is 
   await expect(job(page, 'Filling in Run 8')).not.toContainText('0 of the 0');
   await expect(job(page, 'Filling in Run 8')).toContainText('This can take up to two days');
   await expect(job(page, 'Team:')).toContainText('Some in collections you can’t see got no answer.');
+  for (const row of [job(page, 'Stopped: Team'), job(page, 'Stopped: it costs more')]) {
+    await expect(row).toContainText('Any in collections you can’t see.');
+    await expect(row).not.toContainText('0 of the 0');
+  }
   await noSidewaysScroll(page);
 });
 

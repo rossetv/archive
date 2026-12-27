@@ -22,7 +22,6 @@ import (
 
 	"github.com/rossetv/archive/internal/devtools/redoai"
 	"github.com/rossetv/archive/internal/devtools/ruleai"
-	"github.com/rossetv/archive/internal/limits"
 )
 
 var refRe = regexp.MustCompile(`REF-(\d{4})`)
@@ -85,6 +84,63 @@ func (s *aiState) wait(ctx context.Context, slowable bool) (string, bool) {
 	}
 }
 
+// embedState is how the fake answers an embeddings call, apart from the mode,
+// and what was sent to it alone: a search is one input, a document mostly many.
+type embedState struct {
+	mu      sync.Mutex
+	mode    string
+	sent    []string
+	changed chan struct{}
+}
+
+var embeds = &embedState{mode: "ok", changed: make(chan struct{})}
+
+func (s *embedState) set(mode string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mode = mode
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
+func (s *embedState) record(in []string) {
+	if len(in) != 1 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sent = append(s.sent, in[0])
+}
+
+func (s *embedState) list() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string{}, s.sent...)
+}
+
+func (s *embedState) clear() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sent = nil
+}
+
+// wait holds a call while the mode is hang, and says the mode to answer in.
+func (s *embedState) wait(ctx context.Context) (string, bool) {
+	for {
+		s.mu.Lock()
+		mode, changed := s.mode, s.changed
+		s.mu.Unlock()
+		if mode != "hang" {
+			return mode, true
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return mode, false
+		}
+	}
+}
+
 // images collects the base64 page pictures of a request, in order.
 func images(v any, out *[]string) {
 	switch x := v.(type) {
@@ -118,6 +174,19 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 		Input json.RawMessage `json:"input"`
 	}
 	_ = json.Unmarshal(raw, &body)
+	var in []string
+	if r.URL.Path == "/v1/embeddings" {
+		_ = json.Unmarshal(body.Input, &in)
+		embeds.record(in)
+		embed, ok := embeds.wait(r.Context())
+		if !ok {
+			panic(http.ErrAbortHandler)
+		}
+		if embed == "down" {
+			refuseAI(w, 500, "stand-in: search by meaning is down")
+			return
+		}
+	}
 	anthropic := r.Header.Get("x-api-key") != ""
 	mode, ok := fake.wait(r.Context(), r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/messages")
 	if !ok {
@@ -161,13 +230,9 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 		return
 	case "/v1/embeddings":
-		var in []string
-		_ = json.Unmarshal(body.Input, &in)
 		data := []map[string]any{}
-		for i := range in {
-			v := make([]float32, limits.EmbedDims)
-			v[i%limits.EmbedDims] = 1
-			data = append(data, map[string]any{"index": i, "embedding": v})
+		for i, text := range in {
+			data = append(data, map[string]any{"index": i, "embedding": vector(text)})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "usage": map[string]int{"prompt_tokens": 1}})
 		return

@@ -24,6 +24,8 @@ curl -d '{"user":"alex"}' "$CONTROL/totp"       # a sign-in code
 curl -d '{}' "$CONTROL/mail"                    # an email with a document arrives
 curl -d '{"mode":"doubt"}' "$CONTROL/ai"        # ok, slow, doubt, error400, error500, badkey, hang
 curl -d '{"offer":"ask"}' "$CONTROL/ai"         # change, merge, ask: how later checks settle the sample clash
+curl -d '{"embed":"down"}' "$CONTROL/ai"       # ok, down, hang: search by meaning, apart from mode
+curl "$CONTROL/embeds"                          # what was sent to be embedded one at a time, as a search is; POST empties it
 curl -d '{"mode":"down"}' "$CONTROL/mailserver" # ok, down, badpassword
 curl -d '{"kind":"invite"}' "$CONTROL/link"     # invite, recovery, passkey, setup
 curl -d '{}' "$CONTROL/retry"                   # run waiting retries now

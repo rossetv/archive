@@ -96,7 +96,8 @@ async function tellShell(mine, data) {
     if (A.st !== mine) return;
   }
   // What is being read needs nobody, and only someone who may edit can settle what needs a look.
-  const waiting = (mine.ctx.can('edit') ? data.needs_look_total : 0) + data.held.length;
+  const waiting = (mine.ctx.can('edit') ? data.needs_look_total : 0) + data.held.length
+    + (mine.ctx.can('manage_settings') ? data.rules_need.length : 0);
   if (waiting === mine.waiting) return;
   mine.waiting = waiting;
   mine.ctx.setActivityCount(waiting);

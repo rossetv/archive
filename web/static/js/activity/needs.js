@@ -1,5 +1,6 @@
 // Documents that could not be filed without a person, as one pile.
 import { h } from '../dom.js';
+import { icon } from '../icons.js';
 import { showFirstPage, thumb } from '../common.js';
 import { KEY, keyless, openReview, reviewable } from '../review/pile.js';
 import { load } from '../activity.js';
@@ -10,8 +11,28 @@ const plural = (n) => `${n} ${n === 1 ? 'document' : 'documents'}`;
 
 export function needsLook() {
   const { needs_look: rows, needs_look_total: total } = A.st.data;
-  if (!total) return null;
-  return h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, 'Needs a look'), pile(rows, total));
+  // Only someone who may change the rules is told of them.
+  const rules = A.st.ctx.can('manage_settings') ? A.st.data.rules_need : [];
+  if (!total && !rules.length) return null;
+  return h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, 'Needs a look'), total > 0 && pile(rows, total),
+    rules.length > 0 && h('div', { class: 'card list-card rules-need', 'data-box': true }, rules.map(ruleRow)));
+}
+
+// A clash of two classification rules, or a rule of any kind that can't work: what it is called and where it is put right.
+const RULES = {
+  filing: (r) => [r.numbers.length > 1 ? `Rules ${r.numbers[0]} and ${r.numbers[1]} clash` : `Rule ${r.numbers[0]} can’t work`, `#/settings/rules/${r.id}`],
+  collection: (r) => [`Collection rule ${r.numbers[0]} can’t work`, `#/settings/collections/${r.numbers[0]}`],
+  attribute: (r) => [`The rule for ${r.name} can’t work`, `#/settings/attributes/${r.id}`],
+};
+
+function ruleRow(r) {
+  const [title, page] = RULES[r.list](r);
+  const clash = r.numbers.length > 1;
+  const act = clash ? 'Settle' : 'Fix';
+  return h('div', { class: ['li col rule-need', clash ? 'warn' : 'bad'], 'data-key': `${r.list} ${r.id || r.numbers[0]}` },
+    h('span', { class: 'avatar small' }, icon(clash ? 'rules' : 'warning', 's')),
+    h('div', { class: 'grow' }, h('a', { class: 't', href: page }, title), h('div', { class: 's' }, clash ? `${r.reason} For now, rule ${r.numbers[0]} wins.` : r.reason)),
+    h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small', 'aria-label': `${act}: ${title}`, onclick: () => A.st.ctx.navigate(page) }, act)));
 }
 
 const UNSURE = ['doubt', 'no_date', 'no_sender'];

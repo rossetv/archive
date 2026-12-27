@@ -79,7 +79,7 @@ Turn on **Account**, and the letters a provider sends about one account come tog
 
 Each attribute's rule is on its own page. Rules that span several are numbered, plain-language rules in **Settings, Classification rules**; where one of those disagrees with an attribute's rule, it wins. To say which collection documents go to, edit the collection rules in **Settings, Collections**. The filing AI is told today's date (the server's), so a rule may speak of past or future dates.
 
-Where two numbered rules disagree and you do nothing, the one nearer the top wins. A rule that only makes an exception to a broader one, such as for school letters, is no clash: it is followed for the documents it names, wherever it stands. That is not so where the broader rule rules it out with a word such as never, always, every or only: then the two clash.
+Where two numbered rules disagree and you do nothing, the one nearer the top wins. Put a rule that makes an exception to a broader one, such as for school letters, above it: below it, the two are marked as a clash.
 
 When you save a plain-language rule, an attribute's included, the AI checks it:
 

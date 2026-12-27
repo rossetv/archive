@@ -251,6 +251,23 @@ for (const [way, shut] of [
   });
 }
 
+test('a press on the paper closes it, though a sharper picture comes before it is let go', async ({ page, samples }) => {
+  await bill(page, samples);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/documents/${samples.bill}/pages/2?*`, async (route) => { await gate; await route.continue(); });
+  await press(page, leaf(page, 2, 3));
+  await expect(scroller(page)).toBeFocused();
+  const src = () => near(page, 2, 3).getByRole('img').getAttribute('src');
+  const was = await src();
+  await page.mouse.move(...centre(page));
+  await page.mouse.down();
+  release();
+  await expect.poll(src).not.toBe(was);
+  await page.mouse.up();
+  await expect(view(page)).toHaveCount(0);
+});
+
 test('the focus stays inside it', async ({ page, samples, hasTouch }) => {
   test.skip(hasTouch, 'no Tab key, and WebKit does not tab to buttons');
   await bill(page, samples);

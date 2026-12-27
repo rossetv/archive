@@ -22,17 +22,21 @@ export function pictures(doc, store) {
 
   function image(slot, p) {
     const had = slot.face.querySelector('img:not(.page-soft)');
+    // One already on screen is swapped in one go, with no frame between the two. It stays the same element, as a
+    // press on one that is taken away before it is let go is no click.
+    if (had) {
+      had.decoding = 'sync';
+      had.src = p.src;
+      return;
+    }
     const soft = slot.face.querySelector('.page-soft');
-    // One already on screen is swapped in one go, with no frame between the two.
-    const img = h('img', { alt: `Page ${slot.n} of ${doc.pages}`, draggable: 'false', decoding: had ? 'sync' : 'async', src: p.src });
+    const img = h('img', { alt: `Page ${slot.n} of ${doc.pages}`, draggable: 'false', decoding: 'async', src: p.src });
     if (soft && fadeOver(soft, img)) {
       slot.face.replaceChildren(soft, img);
       return;
     }
-    if (!had) {
-      img.classList.add('page-in');
-      img.onanimationend = () => img.classList.remove('page-in');
-    }
+    img.classList.add('page-in');
+    img.onanimationend = () => img.classList.remove('page-in');
     slot.face.replaceChildren(img);
   }
 

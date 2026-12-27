@@ -150,12 +150,14 @@ func TestTheSystemMessageCallsTheUserMessageContent(t *testing.T) {
 	}
 }
 
-func TestStaticPromptNumbersTheRulesInOrderAndSaysTheLaterWins(t *testing.T) {
-	system, rules := StaticPrompt([]string{"Zebra first", "Apple second"})
-	if !strings.Contains(rules, "5. Zebra first\n\n6. Apple second\n") || !strings.Contains(rules, "later one in the list wins") {
+func TestStaticPromptNumbersTheHouseholdsRulesFromTheTopAndSaysTheUpperWins(t *testing.T) {
+	list := []string{"Zebra first", "Apple second"}
+	system, rules := StaticPrompt(list[:2:2])
+	if !strings.Contains(rules, "1. Zebra first\n\n2. Apple second\n\n3. Document types: ") ||
+		!strings.Contains(rules, "nearer the top, the one with the lower number, wins") {
 		t.Errorf("rules = %q", rules)
 	}
-	if !strings.Contains(system, "Follow the rules below") {
+	if !strings.Contains(system, "Follow the rules below") || !strings.Contains(system, "the one with the lower number") {
 		t.Errorf("system = %q", system)
 	}
 }

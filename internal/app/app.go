@@ -769,17 +769,20 @@ func searchFunc(d *db.DB) store.SearchFunc {
 	}
 }
 
-// snippetFunc adapts the keyword snippets to the store's hook; a match only on
-// the title or other details keeps page 0.
+// snippetFunc adapts the helpful lines of a search to the store's hook.
 func snippetFunc(d *db.DB) store.SnippetFunc {
 	return func(ctx context.Context, q string, ids []int64) ([]store.Hit, error) {
-		found, err := search.Snippets(ctx, d.R, q, ids)
+		found, err := search.Lines(ctx, d.R, q, ids)
 		if err != nil {
 			return nil, err
 		}
 		out := make([]store.Hit, 0, len(found))
 		for _, h := range found {
-			out = append(out, store.Hit{DocumentID: h.DocID, Page: h.Page, Text: h.Text, Ranges: h.Ranges})
+			hit := store.Hit{DocumentID: h.DocID, Page: h.Page, Text: h.Text, Ranges: h.Ranges}
+			if h.More != nil {
+				hit.More = &api.Line{Text: h.More.Text, Ranges: h.More.Ranges}
+			}
+			out = append(out, hit)
 		}
 		return out, nil
 	}

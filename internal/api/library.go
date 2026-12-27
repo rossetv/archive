@@ -16,6 +16,16 @@ type Match struct {
 	Text   string   `json:"text"`
 	Ranges [][2]int `json:"ranges"`
 	Page   int      `json:"page"`
+	// More is a second line, of the same page.
+	More *Line `json:"more,omitempty"`
+	// Quote is set where Text is a passage close in meaning, with nothing marked.
+	Quote bool `json:"quote,omitempty"`
+}
+
+// Line is one line of a document, with [start, end) rune ranges to mark.
+type Line struct {
+	Text   string   `json:"text"`
+	Ranges [][2]int `json:"ranges"`
 }
 
 // DocumentRow is one document in a list: Library, arrivals, Activity.
@@ -53,6 +63,8 @@ type DocumentRow struct {
 	URL string `json:"url,omitempty"`
 	// Own is the value of the one attribute that shows on rows.
 	Own *AttributeValue `json:"own,omitempty"`
+	// Amount is what the ready-made Amount attribute holds, if it holds anything.
+	Amount *AmountValue `json:"amount,omitempty"`
 }
 
 // DocumentsResponse answers GET /api/documents (perm view; scoped to the

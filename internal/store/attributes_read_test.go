@@ -662,3 +662,33 @@ func TestTwoPrintedIDsOfDifferentAccountsAreSaidToBeApart(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAmountIsOnARowOnlyWhereItIsFilledIn(t *testing.T) {
+	ctx := context.Background()
+	s := attrStore(t)
+	do(t, s, 1, set("amount", api.AttributeChange{Amount: &api.AmountValue{Figure: "£132.08"}}))
+	// Another attribute is the one shown on rows.
+	run(t, s, "UPDATE attributes SET on_rows = (key = 'due')")
+	amounts := func() map[int64]*api.AmountValue {
+		t.Helper()
+		r, err := s.List(ctx, filer, query.Filter{}, "", "", 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[int64]*api.AmountValue{}
+		for _, d := range r.Documents {
+			if d.Amount != nil {
+				out[d.ID] = d.Amount
+			}
+		}
+		return out
+	}
+	want := map[int64]*api.AmountValue{1: {Figure: "132.08", Currency: "GBP"}}
+	if got := amounts(); !reflect.DeepEqual(got, want) {
+		t.Errorf("amounts %+v", got)
+	}
+	run(t, s, "UPDATE attributes SET enabled = 0 WHERE key = 'amount'")
+	if got := amounts(); len(got) != 0 {
+		t.Errorf("amounts with the attribute off: %+v", got)
+	}
+}

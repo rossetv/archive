@@ -81,23 +81,45 @@ func (s *Store) queryRows(ctx context.Context, p authz.Principal, sqlText string
 	return rows, s.fillOwn(ctx, p, set, rows)
 }
 
-// fillOwn sets on rows the value of the one attribute that shows on them.
+// fillOwn sets on rows the value of the one attribute that shows on them, and
+// the amount.
 func (s *Store) fillOwn(ctx context.Context, p authz.Principal, set attributes.Set, rows []docRow) error {
-	i := slices.IndexFunc(set, func(a attributes.Attribute) bool { return a.OnRows && a.On() && added(a) })
-	if i < 0 || len(rows) == 0 {
+	own, amount := -1, -1
+	var want []attributes.Attribute
+	for i, a := range set {
+		if !a.On() || !added(a) {
+			continue
+		}
+		if a.OnRows && own < 0 {
+			own = i
+		}
+		if a.Key == "amount" {
+			amount = i
+		}
+		if i == own || i == amount {
+			want = append(want, a)
+		}
+	}
+	if len(want) == 0 || len(rows) == 0 {
 		return nil
 	}
 	ids := make([]int64, len(rows))
 	for j, r := range rows {
 		ids[j] = r.ID
 	}
-	values, err := s.values(ctx, p, set, set[i:i+1], ids)
+	values, err := s.values(ctx, p, set, want, ids)
 	if err != nil {
 		return err
 	}
 	for j := range rows {
-		if v, ok := values[rows[j].ID][set[i].ID]; ok {
-			rows[j].Own = &v
+		held := values[rows[j].ID]
+		if own >= 0 {
+			if v, ok := held[set[own].ID]; ok {
+				rows[j].Own = &v
+			}
+		}
+		if amount >= 0 {
+			rows[j].Amount = held[set[amount].ID].Amount
 		}
 	}
 	return nil
@@ -288,7 +310,7 @@ func (s *Store) addMatches(ctx context.Context, q string, rows []docRow) error {
 	}
 	for i := range rows {
 		if h, ok := byDoc[rows[i].ID]; ok {
-			rows[i].Match = &api.Match{Text: h.Text, Ranges: orEmpty(h.Ranges), Page: h.Page}
+			rows[i].Match = &api.Match{Text: h.Text, Ranges: orEmpty(h.Ranges), Page: h.Page, More: h.More}
 		}
 	}
 	return nil
@@ -478,9 +500,45 @@ func (s *Store) rankedMatches(ctx context.Context, where string, args []any, ran
 
 var statusNames = map[string]string{"ready": "Ready", "processing": "Processing", "needs_look": "Needs a look"}
 
+// RowsOf is the rows of the documents among ids that are live and p may see, in
+// the order of ids.
+func (s *Store) RowsOf(ctx context.Context, p authz.Principal, ids []int64) ([]api.DocumentRow, error) {
+	if !p.Has(authz.View) {
+		return nil, ErrForbidden
+	}
+	c, err := idClause("IN", ids)
+	if err != nil {
+		return nil, err
+	}
+	where, args := query.Where(p, query.Filter{Which: authz.Live}, "d", query.FacetNone, c...)
+	rows, err := s.queryRows(ctx, p, "SELECT "+rowSelect+rowFrom+" WHERE "+where, args, false)
+	if err != nil {
+		return nil, err
+	}
+	pos := make(map[int64]int, len(ids))
+	for i, id := range ids {
+		pos[id] = i
+	}
+	slices.SortFunc(rows, func(a, b docRow) int { return pos[a.ID] - pos[b.ID] })
+	return apiRows(rows), nil
+}
+
 // Facets returns the filter choices with counts, each facet ignoring its own
 // selection, over the live documents p may see.
 func (s *Store) Facets(ctx context.Context, p authz.Principal, f query.Filter) (api.FacetsResponse, error) {
+	return s.facets(ctx, p, f)
+}
+
+// FacetsAmong is Facets over only the documents among ids.
+func (s *Store) FacetsAmong(ctx context.Context, p authz.Principal, f query.Filter, ids []int64) (api.FacetsResponse, error) {
+	among, err := idClause("IN", ids)
+	if err != nil {
+		return api.FacetsResponse{}, err
+	}
+	return s.facets(ctx, p, f, among...)
+}
+
+func (s *Store) facets(ctx context.Context, p authz.Principal, f query.Filter, among ...query.Clause) (api.FacetsResponse, error) {
 	var out api.FacetsResponse
 	if !p.Has(authz.View) {
 		return out, ErrForbidden
@@ -491,6 +549,7 @@ func (s *Store) Facets(ctx context.Context, p authz.Principal, f query.Filter) (
 	if err != nil {
 		return out, err
 	}
+	extra = append(extra, among...)
 	where, args := query.Where(p, f, "d", query.FacetNone, extra...)
 	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where, args...).Scan(&out.Total); err != nil {
 		return out, err

@@ -217,12 +217,14 @@ func TestAnAnswerIsCleanedOfWhatCannotBeShown(t *testing.T) {
 
 	many := []string{spell}
 	var raw []rawPair
-	for i := range maxPairs + 2 {
+	// Every other rule of a full list, each named twice: the last is a clash that
+	// must not be lost behind the others.
+	for i := range 39 {
 		many = append(many, strings.Repeat("x", i+1))
 		raw = append(raw, clashing(i+2, spellTitle, ""), clashing(i+2, signTitle, ""))
 	}
-	if got := cleanPairs(raw, many, 0); len(got) != maxPairs || got[1].With != 2 {
-		t.Errorf("of many: %+v", got)
+	if got := cleanPairs(raw, many, 0); len(got) != 39 || got[38].With != 39 || got[38].Rewrite[0] != spellTitle {
+		t.Errorf("of many: %d pairs", len(got))
 	}
 }
 

@@ -23,7 +23,6 @@ import (
 )
 
 const (
-	maxPairs         = 5 // of one check
 	maxQuoteRunes    = 300
 	maxQuestionRunes = 300
 	maxAnswerRunes   = 300 // what a household answers
@@ -185,9 +184,7 @@ func cleanPairs(raw []rawPair, rules []string, i int) []Found {
 		}
 		f.Offer = offer
 		seen[j] = true
-		if out = append(out, f); len(out) == maxPairs {
-			break
-		}
+		out = append(out, f)
 	}
 	return out
 }

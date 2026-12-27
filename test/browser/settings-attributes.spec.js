@@ -346,4 +346,12 @@ test.describe('a new attribute with something else unsaved', () => {
     await expect(page.locator('#attributes')).toContainText(`${(await listed(page)).filter((a) => a.on).length} of up to`);
     await expect(words).toHaveValue('Words not saved yet');
   });
+
+  test('takes no longer a name than the server does', async ({ page }) => {
+    await open(page);
+    await page.getByRole('button', { name: 'New attribute' }).click();
+    const name = make(page).getByRole('textbox', { name: 'Name' });
+    await name.pressSequentially('n'.repeat(45));
+    await expect(name).toHaveValue('n'.repeat(40));
+  });
 });

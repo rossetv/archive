@@ -120,7 +120,7 @@ export async function attributes(el, ctx, changed) {
     let closed = false;
     let timer;
     dialog(ctx, { title: 'New attribute', onClose: () => { closed = true; clearTimeout(timer); } }, (close) => {
-      const name = h('input', { class: 'field', autocomplete: 'off' });
+      const name = h('input', { class: 'field', autocomplete: 'off', maxlength: 40 });
       const kind = h('select', { class: 'field' }, KINDS.map((k) => h('option', { value: k }, kindWords(k).name)));
       const hint = h('p', { class: 'hint', id: 'kind-hint' });
       const sayKind = () => { hint.textContent = `${kindWords(kind.value).hint} You can’t change this later.`; };

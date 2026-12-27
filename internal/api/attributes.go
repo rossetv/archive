@@ -110,6 +110,10 @@ type SettingsAttribute struct {
 	Advice           *RuleAdvice `json:"advice,omitempty"`
 	// Filling is absent unless a fill of older documents runs.
 	Filling *AttributeFilling `json:"filling,omitempty"`
+	// ByArchive means Archive fills it in itself, from the file and without AI.
+	ByArchive bool `json:"by_archive,omitempty"`
+	// Values are Origin's two, digital first.
+	Values []Ref `json:"values,omitempty"`
 }
 
 // AttributeFilling is how far a fill is, over the documents the caller sees:

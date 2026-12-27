@@ -82,6 +82,8 @@ type ChangeRow struct {
 	Undone    bool   `json:"undone,omitempty"`
 	Undo      string `json:"undo,omitempty"`
 	Replaced  bool   `json:"replaced,omitempty"`
+	// Run is the reprocessing the row is about, one of those of its press.
+	Run int64 `json:"run,omitempty"`
 }
 
 // UndoRequest is the body of POST /api/changes/{batch}/undo (perm

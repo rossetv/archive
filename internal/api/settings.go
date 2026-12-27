@@ -234,6 +234,16 @@ type RulesResponse struct {
 	MaxLength int          `json:"max_length"`
 	// Version stands for the rules as read; see RulesRequest.
 	Version string `json:"version"`
+	// Added is the id of the rule POST /api/rules/add put at the top.
+	Added int64 `json:"added,omitempty"`
+}
+
+// AddRuleRequest is the body of POST /api/rules/add, which puts one rule at the
+// top and answers RulesResponse. It is refused 409 as RulesRequest is when
+// Version is old, and 409 "full" when the list has Max rules.
+type AddRuleRequest struct {
+	Text    string `json:"text"`
+	Version string `json:"version"`
 }
 
 // RulesRequest is the body of PUT /api/rules; the answer is RulesResponse. It is

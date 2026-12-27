@@ -1,6 +1,9 @@
 package web
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+)
 
 // sweepLibrary has one row per library route; see sweepCase.
 var sweepLibrary = []sweepCase{
@@ -18,6 +21,12 @@ var sweepLibrary = []sweepCase{
 	}},
 	{Route: "GET /api/facets", Allow: []int{http.StatusOK}, Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "GET", "/api/facets", nil)
+	}},
+	{Route: "GET /api/search/read", Allow: []int{http.StatusOK}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", "/api/search/read?q=acme+energy+bil", nil)
+	}},
+	{Route: "POST /api/search/close", Allow: []int{http.StatusOK}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "POST", "/api/search/close?sender=9001", strings.NewReader(`{"text":"energy bill"}`))
 	}},
 	{Route: "GET /api/arrivals", Allow: []int{http.StatusOK}, Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "GET", "/api/arrivals", nil)

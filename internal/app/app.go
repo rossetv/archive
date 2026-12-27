@@ -244,6 +244,8 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		RateLimit: newLimiter(publicRatePerMinute, a.now).limited}
 	docs := &web.Docs{Store: a.Store, DB: d, Files: a.Files, PDF: a.PDF, Heavy: a.Heavy, Ingest: a.Ingest, Taxonomy: a.Taxonomy, Attributes: attrs,
 		StepUp: passkeys, Rerun: rerunner{a.Pipeline}, Mail: a.Mail, SecLog: seclogs, Warnings: a.warnings, Reprocess: redo}
+	hearing := newMeaning(a.Settings, clients, a.now)
+	docs.Meaning = hearing
 	areas := docs.Areas()
 	areas.Session = web.SessionArea(web.SessionDeps{AuthDeps: authDeps, Health: a.Health, ActivityCount: a.activityCount})
 	areas.Auth = web.AuthArea(authDeps)
@@ -307,7 +309,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	}
 	mcpHandler := mcp.New(mcp.Deps{Handover: hand, Files: a.Files, Heavy: a.Heavy,
 		Verifier: a.mcpAuth, DB: d, Store: a.Store, Taxonomy: a.Taxonomy, Attributes: attrs,
-		Uploads: a.Uploads, Health: a.Health, SecLog: seclogs, Rerun: rerunner{a.Pipeline}, Reprocess: redo, Meaning: a.meaning(clients), Pages: docs.PageJPEG, PublicURL: a.Settings.PublicURL, ClientIP: a.clientIP})
+		Uploads: a.Uploads, Health: a.Health, SecLog: seclogs, Rerun: rerunner{a.Pipeline}, Reprocess: redo, Meaning: a.connectorMeaning(hearing), Pages: docs.PageJPEG, PublicURL: a.Settings.PublicURL, ClientIP: a.clientIP})
 	mux := http.NewServeMux()
 	mcpHandler = a.accessTokenFirst(mcpHandler)
 	mux.Handle("/mcp", mcpHandler)
@@ -594,40 +596,6 @@ func (r rerunner) Rerun(ctx context.Context, p authz.Principal, id int64, what s
 		return store.ErrNotFound
 	}
 	return nil
-}
-
-// meaning builds the meaning search: the question is embedded with the
-// configured model and matched against the stored vectors. It answers
-// mcp.ErrMeaningNotSet while no embedding model or key is set.
-func (a *App) meaning(clients func(context.Context, string) (*ai.Client, error)) mcp.MeaningFunc {
-	return func(ctx context.Context, p authz.Principal, text string, f query.Filter, k int) ([]search.Match, error) {
-		cfg, err := a.Settings.AI(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if cfg.Embed.Provider != string(ai.OpenAI) {
-			return nil, mcp.ErrMeaningNotSet
-		}
-		model := cfg.Embed.Model
-		if model == "" {
-			model = ai.DefaultEmbedModel
-		}
-		c, err := clients(ctx, cfg.Embed.Provider)
-		if errors.Is(err, pipeline.ErrNoKey) {
-			return nil, mcp.ErrMeaningNotSet
-		}
-		if err != nil {
-			return nil, err
-		}
-		vecs, _, err := c.Embed(ctx, model, []string{text})
-		if err != nil {
-			return nil, err
-		}
-		if len(vecs) != 1 {
-			return nil, errors.New("meaning search: no vector returned")
-		}
-		return search.Similar(ctx, a.DB.R, p, f, model, vecs[0], k)
-	}
 }
 
 // activityCount counts the documents waiting for the person to settle them.

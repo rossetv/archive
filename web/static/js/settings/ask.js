@@ -33,7 +33,14 @@ const FAILED = {
 const unanswered = () => ['The AI didn’t answer.'];
 
 const oneLine = (text) => text.trim().replace(/\s*\n\s*/g, ' ');
-const fit = (el) => { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`; };
+// WebKit leaves the placeholder out of scrollHeight, so an empty field is measured with those words in it.
+const fit = (el) => {
+  const empty = !el.value && el.placeholder;
+  if (empty) el.value = el.placeholder;
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+  if (empty) el.value = '';
+};
 const quoted = (text) => `“${text}”`;
 
 function kept() {
@@ -70,7 +77,7 @@ function changes(was, now) {
 }
 
 export function ask(el, ctx, { instructions, added, attributesChanged }) {
-  loadStyles('settings/ask');
+  const styled = loadStyles('settings/ask');
   loadStyles('settings/advice');
   let turn = 0;
   // What stands under the field: '', 'working', 'question', 'card', 'cant', 'failed' or 'refused'.
@@ -104,7 +111,14 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
   }
   const clear = () => { keep(''); field.value = ''; drop(); fit(field); paint(); };
   const back = () => { drop(); paint(); field.focus(); };
-  const show = (now, ...nodes) => { state = now; out.replaceChildren(...nodes); paint(); };
+  const show = (now, ...nodes) => {
+    const at = el.contains(document.activeElement);
+    state = now;
+    out.replaceChildren(...nodes);
+    paint();
+    // What was pressed may have gone, and the keyboard with it.
+    if (at && !el.contains(document.activeElement)) (out.querySelector('button') || field).focus({ preventScroll: true });
+  };
 
   function paint() {
     const text = field.value.trim();
@@ -309,7 +323,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     const leaveOut = (key) => {
       takeOut(key);
       choice.refresh(subjects());
-      btn.focus({ preventScroll: true });
+      (btn.disabled ? card.querySelector('.suggest-foot .btn:not(.primary)') : btn).focus({ preventScroll: true });
       say(title());
     };
 
@@ -412,6 +426,8 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
         stale.replaceChildren('This rule has changed since. Look at it again.', now ? h('p', null, `It now says: ${quoted(now.rule)}`) : '');
         drawDiff();
         choice.refresh(subjects());
+        // A phone's buttons stick over the foot of the card, where this would be hidden.
+        stale.scrollIntoView({ block: 'center' });
         return;
       }
       note.hidden = false;
@@ -472,6 +488,8 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
 
   paint();
   el.replaceChildren(h('section', { class: 'ask' }, h('label', { class: 'ttl', for: 'ask' }, 'What should the AI do with your documents?'), field, help, out));
+  // Measured again once its own padding holds.
   requestAnimationFrame(() => fit(field));
+  styled.then(() => requestAnimationFrame(() => fit(field)));
   api.get('/api/rule-advice?list=filing').then((r) => { noAI = !r.ready; paint(); }, () => {});
 }

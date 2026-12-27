@@ -635,6 +635,8 @@ test('a slow test of the key keeps the button lit, in place and pressed only onc
   expect((await save.boundingBox()).width).toBeGreaterThanOrEqual(width);
   await save.press('Enter');
   await save.click({ force: true });
+  // The page may not have asked yet.
+  await expect.poll(() => tests).toBeGreaterThan(0);
   answer();
   await expect(save).not.toHaveAttribute('aria-disabled');
   expect(tests).toBe(1);

@@ -264,7 +264,7 @@ func TestCarryOnTakesTheFigureSeenAndAgreesTheNewSum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := w.run(id); on.State != "running" || r.Why != "" || r.EndedAt != 0 || r.Estimate != 2_000_000 || r.Tokens != 4_000_000 {
+	if r := w.run(id); on.State != "running" || r.Why != "" || r.EndedAt != 0 || r.Estimate != 1_900_000 || r.Tokens != 3_800_000 {
 		t.Errorf("%+v", r)
 	}
 }
@@ -581,7 +581,7 @@ func TestWhatWasSpentWithNoAnswerIsNotTakenOffTheRest(t *testing.T) {
 	if _, _, err := w.s.Retry(ctx, boss, id, "$0.30"); err != nil {
 		t.Fatal(err)
 	}
-	if r := w.run(id); r.Estimate != 410_600 {
+	if r := w.run(id); r.Estimate != 370_480 {
 		t.Errorf("agreed %d", r.Estimate)
 	}
 }
@@ -603,7 +603,7 @@ func TestWithNoPriceTheTokensStillToSendAreShownAndAgreed(t *testing.T) {
 	if _, _, err := w.s.CarryOn(ctx, boss, id, got.Rest); err != nil {
 		t.Fatal(err)
 	}
-	if r := w.run(id); r.Tokens != 200_000_004 {
+	if r := w.run(id); r.Tokens != 190_000_004 {
 		t.Errorf("agreed %d tokens", r.Tokens)
 	}
 }
@@ -680,6 +680,42 @@ func TestARunTakenUpTakesOverWhatWasQueuedSince(t *testing.T) {
 			}
 			if n := w.count(`SELECT count(*) FROM attribute_fills`); n != 2 {
 				t.Errorf("%d queued", n)
+			}
+		})
+	}
+}
+
+func TestCarryingOnAllowsTheQuarterOnTheRestOnly(t *testing.T) {
+	// One of four documents answered: the other three are expected to take three times as much.
+	for name, c := range map[string]struct {
+		model, spent    string
+		within, outside int64
+	}{
+		"in dollars": {spent: "cost", within: 120_000, outside: 125_000},
+		"in tokens":  {model: "some-model", spent: "input_tokens", within: 1_150_000, outside: 1_200_000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			if c.model != "" {
+				w.f.model = c.model
+			}
+			id := w.start(fillCountry)[0].ID
+			w.answered(id, 100_000, 1)
+			// Twice over: the quarters do not add up.
+			for range 2 {
+				if _, _, err := w.s.CarryOn(ctx, boss, id, w.stop(id).Rest); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for spent, within := range map[int64]bool{c.within: true, c.outside: false} {
+				w.exec(`UPDATE reprocess_runs SET `+c.spent+` = ? WHERE id = ?`, spent, id)
+				got, err := w.s.Spend(ctx, w.run(id))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Within != within {
+					t.Errorf("at %d: %+v", spent, got)
+				}
 			}
 		})
 	}

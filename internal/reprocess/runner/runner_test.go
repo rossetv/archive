@@ -609,7 +609,7 @@ func TestTryingAgainUsesTheAnswerAlreadyPaidFor(t *testing.T) {
 	if _, _, err := w.s.Retry(context.Background(), boss, id, w.rest(id)); err != nil {
 		t.Fatal(err)
 	}
-	if r := w.run(id); r.Estimate != spent+2*perDoc {
+	if r := w.run(id); r.Estimate != spent-spent/5+2*perDoc {
 		t.Errorf("agreed %d after %d spent: the paid answer is counted again", r.Estimate, spent)
 	}
 	w.finish(id)

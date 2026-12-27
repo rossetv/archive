@@ -385,3 +385,33 @@ func TestAFigureIsNotAlwaysAYear(t *testing.T) {
 		t.Errorf("by meaning: got %v, ask %q", got.Choices, got.Ask)
 	}
 }
+
+// counted is a shelf that counts the searches made of it.
+type counted struct {
+	shelf
+	finds *int
+}
+
+func (c counted) Find(ctx context.Context, words string, filters []Name) ([]int64, int, error) {
+	*c.finds++
+	return c.shelf.Find(ctx, words, filters)
+}
+
+func TestNoMoreNamesAreSearchedThanCanBeShown(t *testing.T) {
+	var s shelf
+	for i := range 30 {
+		kind := fmt.Sprintf("Policy %d", i)
+		s.docs = append(s.docs, doc{kind: kind, text: "home"})
+	}
+	// One word goes to each name in turn, and two go through the names that match as well.
+	for _, typed := range []string{"policy", "home policy"} {
+		finds := 0
+		got, err := Read(context.Background(), counted{s, &finds}, typed, now, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Choices) != maxChoices || finds > 5 {
+			t.Errorf("%s: %d choices after %d searches", typed, len(got.Choices), finds)
+		}
+	}
+}

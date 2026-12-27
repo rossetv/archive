@@ -353,6 +353,9 @@ func (r *reader) equals(could map[int][]Name, score map[Name]int, chosen map[int
 						left = append(left, j)
 					}
 				}
+				if r.full() {
+					return found, nil
+				}
 				ok, err := r.add(Filters, left, append(others, r.year...))
 				if err != nil {
 					return false, err
@@ -436,6 +439,9 @@ func (r *reader) join(at []int) string {
 	return b.String()
 }
 
+// full reports whether no further choice could be shown.
+func (r *reader) full() bool { return len(r.found) >= maxChoices }
+
 // add offers a choice unless it finds nothing, or what a choice before it
 // finds. It reports whether it finds anything.
 func (r *reader) add(kind string, at []int, filters []Name) (bool, error) {
@@ -469,6 +475,9 @@ func (r *reader) others(n namer, filters []Name, rest []int) error {
 			names = n.called(r.all[i].text)
 		}
 		for _, name := range names {
+			if r.full() {
+				break
+			}
 			if _, err := r.add(Filters, nil, append([]Name{name}, r.year...)); err != nil {
 				return err
 			}
@@ -522,7 +531,7 @@ func (r *reader) apart(filters []Name, sentence bool) error {
 	}
 	slices.SortStableFunc(each, func(a, b int) int { return total[a] - total[b] })
 	for _, i := range each {
-		if len(r.found) >= maxChoices {
+		if r.full() {
 			break
 		}
 		if _, err := r.add(Words, []int{i}, r.year); err != nil {

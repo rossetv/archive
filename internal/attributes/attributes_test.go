@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -289,7 +290,33 @@ func TestAValueOfOriginIsFoundThroughARenameAMergeAndADeletion(t *testing.T) {
 		t.Errorf("the other one moved: %d", got)
 	}
 	exec(t, d, `DELETE FROM attribute_values WHERE id = 900`)
-	if got := value(false); got == 900 || name(got) != "Paper" || value(false) != got {
+	if got := value(false); got == 900 || name(got) != "On paper" || value(false) != got {
 		t.Errorf("deleted: %d, %q", got, name(got))
+	}
+}
+
+func TestAnUndoneMergeOfTheValuesOfOriginGivesScansTheirOwnBack(t *testing.T) {
+	d := open(t)
+	ctx := context.Background()
+	scan := func() (id int64) {
+		t.Helper()
+		write(t, d, func(tx *sql.Tx) (err error) {
+			id, err = OriginValue(ctx, tx, false)
+			return err
+		})
+		return id
+	}
+	scanned := scan()
+	exec(t, d,
+		`INSERT INTO attribute_aliases (attribute_id, name, value_id) SELECT attribute_id, 'Scanned', id FROM attribute_values WHERE name = 'Digital-born'`,
+		`DELETE FROM attribute_values WHERE name = 'Scanned'`)
+	if merged := scan(); merged == scanned {
+		t.Fatalf("merged: %d", merged)
+	}
+	exec(t, d,
+		`DELETE FROM attribute_aliases WHERE name = 'Scanned'`,
+		fmt.Sprintf(`INSERT INTO attribute_values (id, attribute_id, name) SELECT %d, id, 'Scanned' FROM attributes WHERE key = 'origin'`, scanned))
+	if got := scan(); got != scanned {
+		t.Errorf("after the undo: %d, want %d", got, scanned)
 	}
 }

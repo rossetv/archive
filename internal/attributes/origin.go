@@ -40,7 +40,10 @@ func OriginValue(ctx context.Context, tx *sql.Tx, digital bool) (int64, error) {
 		}
 		err = tx.QueryRowContext(ctx, `SELECT name FROM attribute_values WHERE id = ?`, id).Scan(&now)
 	}
-	if err != nil || id == noted && now == name {
+	// Another id under another name is where a merge leads, which is not noted:
+	// undoing the merge must bring back the value merged away.
+	merged := id != noted && now != name
+	if err != nil || merged || id == noted && now == name {
 		return id, err
 	}
 	// The newest name is noted, to be found by after a merge.

@@ -19,7 +19,7 @@ import (
 
 // Abilities numbers what filing can see and set. Raising it has every rule
 // checked again.
-const Abilities = 2
+const Abilities = 3
 
 // List is a list of rules.
 type List string

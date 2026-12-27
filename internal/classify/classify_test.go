@@ -188,7 +188,7 @@ func TestANewInstallListsTheDefaultsAndAnEmptiedListStaysEmpty(t *testing.T) {
 	}
 	d := open()
 	// The migration's wording is fixed: should a file in rules/ be reworded, expect the old words here.
-	if got := load(d); len(got) != 4 || !slices.Equal(got, Defaults()) {
+	if got := load(d); len(got) != 5 || !slices.Equal(got, Defaults()) {
 		t.Errorf("new install = %q, want %q", got, Defaults())
 	}
 	if _, err := d.W.Exec(`DELETE FROM classification_rules`); err != nil {

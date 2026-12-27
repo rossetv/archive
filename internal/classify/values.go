@@ -63,20 +63,29 @@ func (a *answer) readAdded(raw []byte, in Input) error {
 		if isFive(x) {
 			continue
 		}
-		var g given
-		var into any = &g.s
-		switch x.Kind {
-		case attributes.Several:
-			into = &g.list
-		case attributes.ID, attributes.Amount:
-			into = &g
-		}
-		if err := json.Unmarshal(props[property(x)], into); err != nil {
-			return fmt.Errorf("%s: %w", property(x), err)
+		g, err := readGiven(x, props[property(x)])
+		if err != nil {
+			return err
 		}
 		a.added[x.Key] = g
 	}
 	return nil
+}
+
+// readGiven reads x's property of an answer.
+func readGiven(x attributes.Attribute, raw json.RawMessage) (given, error) {
+	var g given
+	var into any = &g.s
+	switch x.Kind {
+	case attributes.Several:
+		into = &g.list
+	case attributes.ID, attributes.Amount:
+		into = &g
+	}
+	if err := json.Unmarshal(raw, into); err != nil {
+		return given{}, fmt.Errorf("%s: %w", property(x), err)
+	}
+	return g, nil
 }
 
 func (a answer) given(x attributes.Attribute) given {

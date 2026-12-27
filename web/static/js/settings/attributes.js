@@ -5,56 +5,17 @@ import { api, busy } from '../api.js';
 import { openMenu } from '../menu.js';
 import { loadStyles } from '../shell.js';
 import { KINDS, kindWords } from '../attributes.js';
-import { sgroup, toggle, checkbox, dialog, submitter, confirmDialog, holdHere } from './ui.js';
+import { sgroup, toggle, dialog, submitter, holdHere } from './ui.js';
+import { which, offer, dismiss, start } from './reprocess.js';
 import { deleteAttribute } from './attribute-delete.js';
 import { draftAdvice, noteSaved, attributeRule } from './advice.js';
 
 const count = (n) => n.toLocaleString('en-GB');
 const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
 const pageOf = (key) => `#/settings/attributes/${key}`;
-// A fill reads every collection. Somebody who sees only some is told so, never how many documents are in the others.
-const UNSEEN = 'any in collections you can’t see';
-
-const filling = (ctx, name, n) => {
-  if (ctx.me().all_collections) return `Filling in ${name} on ${docs(n)}`;
-  return n ? `Filling in ${name} on ${docs(n)} you can see, and ${UNSEEN}` : `Filling in ${name} on ${UNSEEN}`;
-};
-
-// The offers to fill in still standing, by key, on whichever page made them.
-export const offers = new Map();
-export const forget = (key) => {
-  offers.get(key)?.close();
-  offers.delete(key);
-};
-
-// Asks before a fill, which the household's AI key pays for, with the number of documents it would read that
-// this person sees. ask(desc, run) puts the question, and run() starts the fill.
-export async function offerFill(ctx, { key, name }, ask) {
-  const path = `/api/attributes/${key}/fill`;
-  let waiting;
-  try {
-    ({ documents: waiting } = await api.get(path));
-  } catch (e) {
-    ctx.toast(e.message, { kind: 'bad' });
-    return;
-  }
-  const full = ctx.me().all_collections;
-  const none = `No document is waiting for ${name}.`;
-  if (full && !waiting) {
-    ctx.toast(none, { kind: 'ok' });
-    return;
-  }
-  const paid = 'in the background and with your AI key. Nothing else on them changes.';
-  let desc;
-  if (full) desc = `The AI goes through ${waiting === 1 ? 'the 1 document without it that is' : `the ${count(waiting)} documents without it that are`} already filed, ${paid}`;
-  else if (waiting) desc = `The AI goes through the ${docs(waiting)} you can see without it, and ${UNSEEN}, ${paid}`;
-  else desc = `You can see no document without it. The AI goes through ${UNSEEN}, ${paid}`;
-  ask(desc, async () => {
-    const { documents } = await api.post(path);
-    forget(key);
-    ctx.toast(full && !documents ? none : filling(ctx, name, documents), { kind: 'ok' });
-  });
-}
+// Long enough that a word being typed is not costed letter by letter.
+const PAUSE = 500;
+const NO_COST = 'The cost isn’t shown yet. Wait for it, or choose “New ones from now on”.';
 
 // The drawing each element shows, so that an older one does not write over a newer.
 const drawings = new WeakMap();
@@ -63,7 +24,7 @@ const drawings = new WeakMap();
 export async function attributes(el, ctx) {
   const turn = {};
   drawings.set(el, turn);
-  let [data] = await Promise.all([api.get('/api/attributes'), ...['rules', 'advice', 'attributes'].map((s) => loadStyles(`settings/${s}`))]);
+  let [data] = await Promise.all([api.get('/api/attributes'), ...['rules', 'advice', 'reprocess', 'attributes'].map((s) => loadStyles(`settings/${s}`))]);
   if (drawings.get(el) !== turn) return;
   // The switches with a change on its way.
   const pending = new Set();
@@ -78,20 +39,9 @@ export async function attributes(el, ctx) {
     draw();
   };
 
-  const fill = (a) => offerFill(ctx, a, (desc, run) => confirmDialog(ctx, {
-    title: `Fill in ${a.name} on older documents?`,
-    desc,
-    label: 'Fill in', danger: false,
-  }, async () => {
-    await run();
-    return true;
-  }));
-
+  // Turned on, it fills in for new documents at once; the filed ones are offered, with the cost first.
   const switchedOn = (a) => {
-    const text = `${a.name} is on for new documents`;
-    forget(a.key);
-    if (ctx.me().all_collections && !data.filed) ctx.toast(text, { kind: 'ok' });
-    else offers.set(a.key, ctx.toast(text, { kind: 'ok', sticky: true, dismiss: () => {}, action: { label: 'Fill in older ones', fn: () => fill(a) } }));
+    offer(ctx, { subject: { key: a.key, way: 'fill' }, documents: data.filed, text: `${a.name} is on for new documents`, label: 'Fill in older ones', name: a.name });
   };
 
   const flip = async (a, on, button) => {
@@ -102,14 +52,12 @@ export async function attributes(el, ctx) {
     pending.add(a.key);
     try {
       await api.patch(`/api/attributes/${a.key}`, { on });
+      dismiss(a.key);
       // A failure from here on says nothing of what was just done.
       await ctx.refreshMe().catch(() => {});
       await refresh().catch(() => {});
       if (on) switchedOn(a);
-      else {
-        forget(a.key);
-        ctx.toast(`${a.name} is off. Its values are kept, and come back when you turn it on.`, { kind: 'ok' });
-      }
+      else ctx.toast(`${a.name} is off. Its values are kept, and come back when you turn it on.`, { kind: 'ok' });
     } catch (e) {
       button.setAttribute('aria-checked', String(!on));
       ctx.toast(e.message, { kind: 'bad' });
@@ -152,7 +100,9 @@ export async function attributes(el, ctx) {
       h('a', { class: 'attr-go', href: pageOf(a.key) },
         h('span', { class: 't' }, a.name,
           !a.builtin && h('span', { class: 'badge tiny' }, 'Your own'),
-          only && h('span', { class: 'badge tiny' }, only)),
+          only && h('span', { class: 'badge tiny' }, only),
+          a.on && !a.advice?.kept && a.advice?.verdict === 'improve' && h('span', { class: 'badge tiny accent' }, 'Rule could be better'),
+          a.on && !a.advice?.kept && a.advice?.verdict === 'broken' && h('span', { class: 'badge tiny bad' }, 'Rule can’t work')),
         h('span', { class: 's' }, a.line)),
       h('span', { class: 'n' }, a.documents ? docs(a.documents) : ''),
       h('div', { class: 'acts' },
@@ -160,15 +110,15 @@ export async function attributes(el, ctx) {
         // Deleting could reach files that somebody who sees only some collections does not know of.
         ctx.me().all_collections && h('button', {
           type: 'button', class: 'icon-btn small', title: 'Delete', 'aria-label': `Delete ${a.name}`,
-          onclick: () => deleteAttribute(ctx, a, async () => { forget(a.key); await refresh(); }),
+          onclick: () => deleteAttribute(ctx, a, async () => { dismiss(a.key); await refresh(); }),
         }, icon('trash', 's'))),
       sw);
   };
 
   const create = () => {
-    const filed = data.filed;
     let closed = false;
-    dialog(ctx, { title: 'New attribute', onClose: () => { closed = true; } }, (close) => {
+    let timer;
+    dialog(ctx, { title: 'New attribute', onClose: () => { closed = true; clearTimeout(timer); } }, (close) => {
       const name = h('input', { class: 'field', autocomplete: 'off' });
       const kind = h('select', { class: 'field' }, KINDS.map((k) => h('option', { value: k }, kindWords(k).name)));
       const hint = h('p', { class: 'hint', id: 'kind-hint' });
@@ -177,20 +127,50 @@ export async function attributes(el, ctx) {
       sayKind();
       const rule = h('textarea', { class: 'field', rows: '3' });
       const check = h('div', { class: 'make-check' });
-      const those = filed === 1 ? 'document' : `${count(filed)} documents`;
-      let offered = `Also fill it in on the ${those} already filed`;
-      if (!ctx.me().all_collections) offered = filed ? `${offered} that you can see, and ${UNSEEN}` : `Also fill it in on ${UNSEEN}`;
-      const older = (filed > 0 || !ctx.me().all_collections) && checkbox(offered, 'In the background, with your AI key.', false);
+
+      // Which documents? Asked once there is enough to cost: the name, the kind and the rule.
+      const older = h('div', { class: 'make-older', hidden: true });
+      let choice;
+      let costed = '';
+      const chosen = () => Boolean(!older.hidden && choice?.chosen());
+      const relabel = () => { btn.textContent = chosen() ? choice.label('Add') : 'Add attribute'; };
+      const touched = { toString: () => `Only ${name.value.trim()} is filled in.` };
+      const cost = () => {
+        // Somebody who sees every collection is not asked about documents that are not there.
+        if (ctx.me().all_collections && !data.filed) return;
+        const draft = { name: name.value.trim(), kind: kind.value, rule: rule.value.trim() };
+        const next = draft.name && draft.rule ? JSON.stringify(draft) : '';
+        if (next === costed) return;
+        costed = next;
+        clearTimeout(timer);
+        older.hidden = !next || !choice;
+        relabel();
+        if (!next) return;
+        const subjects = { way: 'fill', draft };
+        choice?.hold();
+        timer = setTimeout(() => {
+          if (closed) return;
+          if (!choice) {
+            choice = which(ctx, { subjects, touched, onchange: () => queueMicrotask(relabel), filed: data.filed });
+            older.append(choice.el);
+          } else choice.refresh(subjects);
+          older.hidden = false;
+          relabel();
+        }, PAUSE);
+      };
+
       const words = () => ({ name: name.value, kind: kind.value, rule: rule.value });
+      const rewrite = (text) => { rule.value = text; cost(); };
       // Keeping the rule is the choice the save waited for, so it is added at once.
-      const advised = draftAdvice(check, words, (rewrite) => { rule.value = rewrite; }, () => { if (!closed) btn.click(); });
+      const advised = draftAdvice(check, words, rewrite, () => { if (!closed) btn.click(); });
       const changed = (e) => {
         e.target.removeAttribute('aria-invalid');
         advised.changed();
+        cost();
       };
       name.addEventListener('input', changed);
       rule.addEventListener('input', changed);
-      kind.addEventListener('change', () => { sayKind(); advised.changed(); });
+      kind.addEventListener('change', () => { sayKind(); advised.changed(); cost(); });
       // A provider may take minutes to answer, and the attribute does not wait for it.
       let skip;
       const skipper = h('button', { type: 'button', class: 'btn ghost small', hidden: true, onclick: () => skip(true) }, 'Add without checking');
@@ -216,18 +196,24 @@ export async function attributes(el, ctx) {
         if (own) throw wrong(name, `“${own}” is one of Archive’s own. Choose another name.`);
         if (data.attributes.some((a) => a.name.toLowerCase() === wanted.toLowerCase())) throw wrong(name, 'There is already an attribute with this name.');
         if (!rule.value.trim()) throw wrong(rule, 'Say what it is, so that the AI knows what to fill in.');
+        // Money is spent only on a cost that was on the screen.
+        const unseen = () => chosen() && !choice.ready();
+        if (unseen()) throw new Error(NO_COST);
         // Nothing is added while a verdict waits for a choice, or once the dialog was dismissed.
         if (!await checked() || closed) return true;
-        const fillIn = older ? older.get() : false;
-        const made = await api.post('/api/attributes', { name: wanted, kind: kind.value, rule: rule.value.trim(), fill: fillIn });
+        if (unseen()) throw new Error(NO_COST);
+        const agreed = chosen() ? choice.agreed() : '';
+        const made = await api.post('/api/attributes', { name: wanted, kind: kind.value, rule: rule.value.trim() });
         noteSaved(attributeRule(made), [], [made.rule]);
         await ctx.refreshMe().catch(() => {});
-        if (closed) {
+        const dismissed = closed;
+        if (!dismissed) close();
+        const runs = agreed ? await start(ctx, [{ key: made.key, way: 'fill' }], agreed) : null;
+        if (dismissed) {
           await refresh();
           return false;
         }
-        close();
-        ctx.toast(fillIn ? filling(ctx, made.name, filed) : `${made.name} added`, { kind: 'ok' });
+        ctx.toast(runs ? `${made.name} added` : `${made.name} added for new documents`, { kind: 'ok' });
         ctx.navigate(pageOf(made.key));
         return true;
       }, { creates: () => name.value.trim() });
@@ -235,7 +221,7 @@ export async function attributes(el, ctx) {
       const field = (label, control) => h('label', null, h('span', { class: 'label' }, label), control);
       return {
         body: [field('Name', name), h('div', { class: 'kind-field' }, field('What goes in it', kind), hint),
-          field('What is it, and when does it apply?', rule), check, older && older.el, note],
+          field('What is it, and when does it apply?', rule), check, older, note],
         foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn],
       };
     });

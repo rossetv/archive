@@ -29,6 +29,8 @@
   .attrs .sgroup-h > div:first-child { flex-basis: 100%; }
   .attrs .put-and-add { flex: 1; }
 }
+/* The dialog's own gap already stands above the line. */
+.make-older .whens { margin-top: 0; }
 /* The verdict stands one gap under the words it is about. */
 label:has(+ .make-check) textarea { display: block; }
 .make-check .adv-line { margin-top: 0; }

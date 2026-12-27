@@ -1,14 +1,14 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll } = require('./support/helpers');
 
-// Five ready-made attributes on, with Account, Team and Club: eight in all.
-test.use({ standinFlags: ['-docs', '12', '-attributes', 'settings'] });
+// Five ready-made attributes on, with Account, Team and Club: eight in all. gpt-6-luna has a price, so the estimates carry one.
+test.use({ standinFlags: ['-attributes', 'settings', '-model', 'gpt-6-luna'] });
 
 const PATH = '/#/settings/attributes';
 
 async function open(page) {
   await page.goto(PATH);
-  await expect(page.getByRole('heading', { level: 1, name: 'Attributes' })).toBeVisible();
+  await expect(page.locator('#attributes')).toBeVisible();
 }
 
 const listed = async (page) => (await (await page.request.get('/api/attributes')).json()).attributes;
@@ -16,12 +16,15 @@ const named = async (page, name) => (await listed(page)).find((a) => a.name === 
 const row = (page, name) => page.locator('.attr', { has: page.getByRole('switch', { name: `Use ${name}`, exact: true }) });
 const flip = (page, name) => page.getByRole('switch', { name: `Use ${name}`, exact: true });
 const make = (page) => page.getByRole('dialog', { name: 'New attribute' });
-const fills = (page) => {
-  const asked = [];
-  // A GET only counts the documents.
-  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/fill')) asked.push(r.url()); });
-  return asked;
+const api = (page, method, path, body) => page.evaluate(async ([m, p, b]) => (await window.appModule('api.js')).api[m](p, b), [method, path, body]);
+// Every start of a reprocessing, as it was sent.
+const starts = (page) => {
+  const sent = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/reprocess') sent.push(r.postDataJSON()); });
+  return sent;
 };
+const older = (page) => page.getByRole('button', { name: 'Fill in older ones' });
+const filedRadio = (scope) => scope.getByRole('radio', { name: /already filed/ });
 
 async function typed(page, name, rule) {
   await page.getByRole('button', { name: 'New attribute' }).click();
@@ -56,41 +59,40 @@ test('the bin only opens the warning, which shows what is lost', async ({ page }
 test.describe('changing attributes', () => {
   test.use({ ownStandin: true });
 
-  test('switching keeps the row in its place, and older documents are filled only when asked', async ({ page }) => {
-    const asked = fills(page);
+  test('a switch works at once and keeps the row, and older documents are filled only after their cost', async ({ page }) => {
+    const sent = starts(page);
     await open(page);
     const names = () => page.locator('.attr [role="switch"]').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
     const before = await names();
 
     await flip(page, 'Type').click();
     await expect(page.getByText('Type is off. Its values are kept').first()).toBeVisible();
-    await expect(flip(page, 'Type')).toHaveAttribute('aria-checked', 'false');
     await expect(row(page, 'Type')).toHaveClass(/\boff\b/);
     expect(await names()).toEqual(before);
     expect((await named(page, 'Type')).on).toBe(false);
 
     await flip(page, 'Due').click();
-    const offer = page.getByRole('button', { name: 'Fill in older ones' });
-    await expect(offer).toBeVisible();
-    expect(asked).toEqual([]);
-    await offer.click();
+    await expect(older(page)).toBeVisible();
+    expect((await named(page, 'Due')).on).toBe(true);
+    await older(page).click();
     const sure = page.getByRole('dialog', { name: 'Fill in Due on older documents?' });
+    await expect(sure).toContainText('on your own AI key. This is an estimate');
     await sure.getByRole('button', { name: 'Cancel' }).click();
-    await expect(sure).toHaveCount(0);
-    expect(asked).toEqual([]);
+    expect(sent).toEqual([]);
 
     await flip(page, 'Due').click();
-    // Said once the change is saved; a press before then is not taken.
+    // Turning off takes the offer with it.
     await expect(page.getByText('Due is off. Its values are kept').first()).toBeVisible();
+    await expect(older(page)).toHaveCount(0);
     await flip(page, 'Due').click();
-    await offer.click();
-    await sure.getByRole('button', { name: 'Fill in' }).click();
-    await expect(page.getByText(/^Filling in Due on \d+ documents?$/).first()).toBeVisible();
-    expect(asked).toHaveLength(1);
+    await older(page).click();
+    await sure.getByRole('button', { name: /^Fill in · (about|less)/ }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].subjects).toEqual([{ key: 'due', way: 'fill' }]);
   });
 
-  test('a new attribute waits for a choice on a rule that could be better, then opens its page', async ({ page }) => {
-    const asked = fills(page);
+  test('a new attribute waits for a choice on a rule that could be better, and is added for new ones only', async ({ page }) => {
+    const sent = starts(page);
     await open(page);
     await page.getByRole('button', { name: 'New attribute' }).click();
     await add(page);
@@ -113,23 +115,87 @@ test.describe('changing attributes', () => {
     expect(suggested).not.toBe('The trip.');
     await add(page);
     await expect(page).toHaveURL(/#\/settings\/attributes\/a\d+$/);
-    await expect(page.getByText('Trip added').first()).toBeVisible();
+    await expect(page.getByText('Trip added for new documents').first()).toBeVisible();
     expect((await named(page, 'Trip')).rule).toBe(suggested);
-    expect(asked).toEqual([]);
+    expect(sent).toEqual([]);
   });
 
-  test('a rule that cannot work can be kept, and the ticked box fills the attribute in', async ({ page }) => {
-    const rule = 'All the teams and clubs the document names.';
+  test('the form asks for the cost once it has enough, and starts only what was seen', async ({ page }) => {
+    const sent = starts(page);
+    const estimates = [];
+    page.on('request', (r) => { if (r.url().endsWith('/api/reprocess/estimate')) estimates.push(r.postDataJSON()); });
+    // Held for good, so that only the cost stands between the press and the attribute.
+    await page.route('**/api/attributes/check', () => {});
     await open(page);
-    await typed(page, 'Teams', rule);
-    await make(page).getByRole('checkbox').click();
-    await add(page);
-    await expect(make(page).getByText('Can’t work')).toBeVisible();
-    const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/attributes'));
-    await make(page).getByRole('button', { name: 'Keep mine' }).click();
-    expect((await sent).postDataJSON()).toMatchObject({ name: 'Teams', kind: 'one', rule, fill: true });
-    await expect(page.getByText(/^Filling in Teams on \d+ documents?$/).first()).toBeVisible();
+    await page.getByRole('button', { name: 'New attribute' }).click();
+    await make(page).getByRole('textbox', { name: 'Name' }).fill('Voyage');
+    await expect(make(page).getByRole('group', { name: 'Which documents?' })).toHaveCount(0);
+    expect(estimates).toEqual([]);
+
+    let free;
+    const held = new Promise((resolve) => { free = resolve; });
+    await page.route('**/api/reprocess/estimate', async (route) => { await held; await route.continue(); });
+    await make(page).getByRole('textbox', { name: /What is it/ }).fill('The voyage.');
+    await expect(make(page).getByRole('radio', { name: 'New ones from now on' })).toBeChecked();
+    await filedRadio(make(page)).check();
+    await make(page).getByRole('button', { name: 'Add and start', exact: true }).click();
+    await expect(make(page).getByRole('alert')).toContainText('The cost isn’t shown yet');
+    expect(await named(page, 'Voyage')).toBeUndefined();
+    free();
+
+    await expect(make(page)).toContainText('on your own AI key. This is an estimate');
+    await expect(make(page)).toContainText('Only Voyage is filled in.');
+    expect(estimates.at(-1).subjects).toEqual([{ way: 'fill', draft: { name: 'Voyage', kind: 'one', rule: 'The voyage.' } }]);
+    await noSidewaysScroll(page);
+    expect(sent).toEqual([]);
+
+    await make(page).getByRole('button', { name: /^Add and start · (about|less)/ }).click();
+    await make(page).getByRole('button', { name: 'Add without checking' }).click();
+    await expect(page).toHaveURL(/#\/settings\/attributes\/a\d+$/);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].subjects).toEqual([{ key: (await named(page, 'Voyage')).key, way: 'fill' }]);
+    expect(sent[0].agreed).toBeTruthy();
+    expect((await api(page, 'get', '/api/reprocess')).runs).toHaveLength(1);
   });
+
+  test('Origin costs nothing to fill in, with an AI key or without one', async ({ page }) => {
+    await open(page);
+    await api(page, 'put', '/api/settings/ai', { openai_key: null });
+    const sent = starts(page);
+    await expect(flip(page, 'Origin')).toHaveAttribute('aria-checked', 'false');
+    await flip(page, 'Origin').click();
+    await older(page).click();
+    const sure = page.getByRole('dialog', { name: 'Fill in Origin on older documents?' });
+    await expect(sure).toContainText('Costs nothing.');
+    await sure.getByRole('button', { name: 'Fill in', exact: true }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].subjects).toEqual([{ key: 'origin', way: 'fill' }]);
+
+    // With no key, the other attributes can't be gone through with AI, and the form says why.
+    await page.getByRole('button', { name: 'New attribute' }).click();
+    await make(page).getByRole('textbox', { name: 'Name' }).fill('Voyage');
+    await make(page).getByRole('textbox', { name: /What is it/ }).fill('The voyage.');
+    await expect(make(page)).toContainText('Needs a working AI key.');
+    await expect(filedRadio(make(page))).toBeDisabled();
+  });
+});
+
+test('the badges say which rules of those on want a look', async ({ page }) => {
+  await page.route('**/api/attributes', async (route) => {
+    const reply = await route.fetch();
+    const body = await reply.json();
+    const advise = (name, verdict, kept = false) => { body.attributes.find((a) => a.name === name).advice = { verdict, kept, reason: 'Words.' }; };
+    advise('Sender', 'improve');
+    advise('Type', 'broken');
+    advise('People', 'broken', true);
+    advise('Due', 'broken');
+    await route.fulfill({ response: reply, json: body });
+  });
+  await open(page);
+  await expect(row(page, 'Sender')).toContainText('Rule could be better');
+  await expect(row(page, 'Type')).toContainText('Rule can’t work');
+  await expect(row(page, 'People')).not.toContainText('Rule');
+  await expect(row(page, 'Due')).not.toContainText('Rule');
 });
 
 test('with twelve on, nothing further is turned on or made', async ({ page }) => {
@@ -141,7 +207,7 @@ test('with twelve on, nothing further is turned on or made', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'New attribute' })).toBeDisabled();
   await expect(flip(page, 'Due')).toBeDisabled();
   await expect(flip(page, 'Type')).toBeEnabled();
-  await expect(page.getByText('Turn one off to add another')).toBeVisible();
+  await expect(page.locator('#attributes')).toContainText('12 of up to 12 on. Turn one off to add another.');
 });
 
 test('a deleted ready-made one is put back from the menu, and unseen or missing collections are not named', async ({ page }) => {
@@ -163,7 +229,7 @@ test('a deleted ready-made one is put back from the menu, and unseen or missing 
   await expect(row(page, 'Club')).toContainText('Only in Sam’s school, another collection');
   await page.getByRole('button', { name: 'Put back a default' }).click();
   await page.getByRole('menuitem', { name: /^Due/ }).click();
-  await expect(page.getByRole('button', { name: 'Fill in older ones' })).toBeVisible();
+  await expect(older(page)).toBeVisible();
   expect(sent).toEqual({ builtin: 'due' });
 });
 
@@ -189,10 +255,12 @@ test('an attribute can be added while the AI has not answered about its rule', a
 });
 
 test.describe('somebody who does not see every collection', () => {
+  test.use({ ownStandin: true });
   const HIDDEN = /collections you can’t see/;
+  const estimate = { documents: 0, unseen: true, nothing: false, rate: 'half', cost: '$0.40', known: true, tokens: 1000, within: 'day', no_key: false, agreed: 'x' };
 
-  // They see `waiting` of the documents a fill would read, and as many filed ones.
-  async function limited(page, waiting) {
+  // They see nothing filed, while others hold documents.
+  test('is offered the unseen documents, told of them and of the whole cost', async ({ page }) => {
     await page.route('**/api/me', async (route) => {
       const res = await route.fetch();
       await route.fulfill({ response: res, json: { ...(await res.json()), all_collections: false } });
@@ -200,44 +268,28 @@ test.describe('somebody who does not see every collection', () => {
     await page.route('**/api/attributes', async (route) => {
       if (route.request().method() !== 'GET') return route.fallback();
       const res = await route.fetch();
-      await route.fulfill({ response: res, json: { ...(await res.json()), filed: waiting } });
+      await route.fulfill({ response: res, json: { ...(await res.json()), filed: 0 } });
     });
-    await page.route('**/api/attributes/*/fill', (route) => route.fulfill({ json: { documents: waiting } }));
-  }
+    await page.route('**/api/reprocess/estimate', (route) => route.fulfill({ json: estimate }));
+    const sent = starts(page);
+    await open(page);
 
-  for (const [waiting, said] of [[0, 'no document'], [12, '12 documents']]) {
-    test(`is asked about a fill, and told of the unseen ones, when they see ${waiting} waiting`, async ({ page }) => {
-      const asked = fills(page);
-      await limited(page, waiting);
-      const team = await named(page, 'Team');
-      await page.goto(`${PATH}/${team.key}`);
-      await page.getByRole('button', { name: 'Actions for Team', exact: true }).click();
-      await page.getByRole('menuitem', { name: 'Fill in older documents' }).click();
-      const sure = page.getByRole('dialog', { name: 'Fill in Team on older documents?' });
-      await expect(sure).toContainText(said);
-      await expect(sure).toContainText(HIDDEN);
-      await noSidewaysScroll(page);
-      expect(asked).toEqual([]);
-      await sure.getByRole('button', { name: 'Fill in' }).click();
-      await expect(page.getByText(/^Filling in Team on .*collections you can’t see/).first()).toBeVisible();
-      expect(asked).toHaveLength(1);
-    });
-  }
+    await flip(page, 'Due').click();
+    await older(page).click();
+    const sure = page.getByRole('dialog', { name: 'Fill in Due on older documents?' });
+    await expect(sure).toContainText(HIDDEN);
+    await expect(sure).toContainText('About $0.40 in all, including any in collections you can’t see.');
+    await noSidewaysScroll(page);
+    await sure.getByRole('button', { name: 'Cancel' }).click();
 
-  test.describe('adding an attribute', () => {
-    test.use({ ownStandin: true });
-
-    test('can fill it in though they see nothing filed, and is told of the unseen ones', async ({ page }) => {
-      await limited(page, 0);
-      await page.route('**/api/attributes/check', () => {});
-      await open(page);
-      await typed(page, 'Voyage', 'The voyage.');
-      await make(page).getByRole('checkbox', { name: HIDDEN }).click();
-      const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/attributes'));
-      await add(page);
-      await make(page).getByRole('button', { name: 'Add without checking' }).click();
-      expect((await sent).postDataJSON()).toMatchObject({ name: 'Voyage', fill: true });
-      await expect(page.getByText(/^Filling in Voyage on .*collections you can’t see/).first()).toBeVisible();
-    });
+    await page.getByRole('button', { name: 'New attribute' }).click();
+    await make(page).getByRole('textbox', { name: 'Name' }).fill('Voyage');
+    await make(page).getByRole('textbox', { name: /What is it/ }).fill('The voyage.');
+    const choice = make(page).getByRole('radio', { name: 'Also those already filed' });
+    await expect(make(page)).toContainText('Any in collections you can’t see.');
+    await choice.check();
+    await expect(make(page).getByRole('button', { name: 'Add and start · about $0.40' })).toBeVisible();
+    await noSidewaysScroll(page);
+    expect(sent).toEqual([]);
   });
 });

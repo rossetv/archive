@@ -906,7 +906,23 @@ test.describe("the AI's advice", () => {
     await expect(page.getByText('no AI is set up')).toHaveCount(0);
   });
 
-  test('a second save during a check keeps both rules just saved', async ({ page, standin }) => {
+  test('a default put back with no AI set up is not said to look good before it is compared', async ({ page, standin }) => {
+    const headers = { 'X-Archive': '1', Origin: new URL(standin.url).origin };
+    const { version, rules } = await rulesOf(page);
+    expect((await page.request.put('/api/rules', { headers, data: { version, rules: [...rules.slice(1), { text: 'Garden: Tag garden club papers.' }] } })).ok()).toBe(true);
+    await page.route('**/api/rule-advice?*', async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...await res.json(), ready: false } });
+    });
+    await open(page);
+    await putBack(page).click();
+    await page.getByRole('menuitem', { name: nameOf(rules[0].text) }).click();
+    await save(page);
+    const back = rowOf(page, rules[0].text);
+    await expect(back.locator('.adv-line')).toHaveText('Not checked yet');
+  });
+
+  test('a second save during a check keeps both rules just saved',async ({ page, standin }) => {
     await open(page);
     await ai(standin, 'hang');
     await add(page, 'Garden: Tag garden club papers.');

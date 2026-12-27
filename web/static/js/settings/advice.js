@@ -162,7 +162,8 @@ export function advice(of, found = () => {}, noun = 'rule') {
     if (e.checking) return { kind: 'checking' };
     if (e.good) return { kind: 'good' };
     // Its old verdict asks nothing of anybody, even when redoing it failed.
-    if (a.verdict === 'works') return { kind: '' };
+    // Unless a check is still due, such as against the other rules, and no AI is set up to make it.
+    if (a.verdict === 'works') return { kind: a.due && !ready && !down ? 'unchecked' : '' };
     // Nothing is checked unasked then, so every rule still to be judged offers it.
     if (down) return { kind: a.failed || (!a.verdict && (a.due || e.wanted)) ? 'failed' : '', a };
     if (!ready) return { kind: e.wanted ? 'noai' : 'unchecked' };
@@ -431,7 +432,7 @@ export function advice(of, found = () => {}, noun = 'rule') {
         const wanted = Boolean(saved);
         // One still under way from before is joined, at no further cost.
         const check = ready && (a.due || flights.has(keyOf(text)) || (wanted && !saved.sent && (a.failed || !a.verdict)));
-        const e = { a, wanted, solo: saved?.solo, good: wanted && !check && a.verdict === 'works' };
+        const e = { a, wanted, solo: saved?.solo, good: wanted && !check && a.verdict === 'works' && !a.due };
         entries.set(text, e);
         if (!check) {
           unfold(text, e);

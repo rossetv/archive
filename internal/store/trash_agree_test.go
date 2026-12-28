@@ -236,12 +236,48 @@ func TestTrashListAndDocumentTellWhenItGoes(t *testing.T) {
 	if d, err := s.Get(ctx, sam, 6); err != nil || !slices.Equal(d.Actions, []string{"restore", "delete_forever"}) {
 		t.Errorf("without trash: %v %v", d.Actions, err)
 	}
+}
 
-	// A removed user leaves the date and no name.
-	run(t, s, "UPDATE documents SET agreed_by = NULL, trashed_by = NULL WHERE id = 1")
+func TestRemovingWhoAgreedKeepsTheDocumentAndTheAgreement(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	run(t, s, "INSERT INTO users (id, email, name, created_at) VALUES (3, 'robin@example.com', 'Robin', 1)")
+	robin := authz.Principal{UserID: 3, Collections: []int64{1}, Perms: authz.View | authz.Trash}
+	claudeTrashed(t, s, robin, 1)
+	if _, err := s.Agree(ctx, robin, []int64{1}); err != nil {
+		t.Fatal(err)
+	}
+	run(t, s, "DELETE FROM users WHERE id = 3")
 	d, err := s.Get(ctx, alex, 1)
-	if err != nil || d.Trash.AgreedAt == "" || d.Trash.AgreedBy != "" || d.Trash.MovedByID != 0 || d.Trash.GoesAt != goes {
-		t.Errorf("removed user: %+v %v", d.Trash, err)
+	if err != nil || d.Trash == nil {
+		t.Fatalf("no longer in the Trash: %+v %v", d.Trash, err)
+	}
+	if at, by := agreedMarks(t, s, 1); at != s.Now().Unix() || by != 0 {
+		t.Errorf("agreement left as %d by %d", at, by)
+	}
+	if d.Trash.AgreedAt == "" || d.Trash.AgreedBy != "" || d.Trash.MovedByID != 0 {
+		t.Errorf("removed user: %+v", d.Trash)
+	}
+}
+
+func TestThrownAwayAgainAfterAnAgreementCountsFromThatMove(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	claudeTrashed(t, s, alex, 1)
+	if _, err := s.Agree(ctx, alex, []int64{1}); err != nil {
+		t.Fatal(err)
+	}
+	later := s.Now().Add(100 * 24 * time.Hour)
+	s.Now = func() time.Time { return later }
+	if err := s.Restore(ctx, everyone, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MoveToTrash(ctx, alex, 1); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.Get(ctx, alex, 1)
+	if want := stamp(later.Add(limits.TrashRetention).Unix()); err != nil || d.Trash == nil || d.Trash.ByClaude || d.Trash.GoesAt != want {
+		t.Errorf("want to go %s: %+v %v", want, d.Trash, err)
 	}
 }
 

@@ -44,7 +44,7 @@ test('two parts of one place are one row, with what is wrong in either, and prob
   ];
   await answer(page, { parts, todo: [{ key: 'claude', text: 'Connect Claude, to find and file documents by asking', link: '#/settings/claude' }] });
   await expect(title(page)).toHaveText('2 things need you');
-  await expect(items(page).locator('b')).toHaveText(['Enter the mail password again.', 'The details could not be read', 'Connect Claude', 'The AI answers']);
+  await expect(items(page).locator('b')).toHaveText(['The saved password can’t be read any more', 'The details could not be read', 'Connect Claude', 'The AI answers']);
   await expect(items(page).first()).toContainText('The emails cannot be sent');
   await expect(items(page).first().getByRole('link', { name: 'Enter it again' })).toBeVisible();
   await noSidewaysScroll(page);
@@ -72,4 +72,28 @@ test('a connection left unused for a month is not told as connected', async ({ p
   await answer(page, { parts: [part('claude', 'info', 'Last used for Alex', { at: '2026-01-05T10:00:00Z' }), part('files', 'ok', 'Closed off')] });
   await expect(title(page)).toHaveText('Everything is working');
   await expect(panel(page)).not.toContainText('Claude is connected');
+});
+
+test('a mail password the mailbox refuses is said as that, with a way to enter it again', async ({ page }) => {
+  await page.route('**/api/settings/mail', async (route) => {
+    const response = await route.fetch();
+    const mail = await response.json();
+    await route.fulfill({ response, json: { ...mail, status: { ...mail.status, state: 'error', message: 'The mailbox refused the login. Check the username and password.' } } });
+  });
+  // The report itself says no more than this of a refused login.
+  await answer(page, { parts: [part('email', 'bad', 'Email can’t connect'), ...well.slice(1)] });
+  const row = items(page).first();
+  await expect(row.locator('b')).toHaveText('The mailbox refused the password');
+  await expect(row).toContainText('New post waits there until it is right.');
+  await row.getByRole('link', { name: 'Enter it again' }).click();
+  await expect(page.getByRole('dialog', { name: 'Email', exact: true }).getByLabel('App password', { exact: true })).toBeVisible();
+});
+
+test('a refused AI key is said without pointing elsewhere, with a way to replace it', async ({ page }) => {
+  await answer(page, { parts: [part('ai', 'bad', 'OpenAI refused the key; replace it in Settings, AI.'), ...well.filter((x) => x.key !== 'ai')] });
+  const row = items(page).first();
+  await expect(row.locator('b')).toHaveText('OpenAI refused the key');
+  await expect(row).toContainText('Documents wait until there is a new one.');
+  await row.getByRole('link', { name: 'Replace the key' }).click();
+  await expect(page.getByRole('dialog', { name: 'AI', exact: true }).getByLabel('OpenAI key', { exact: true })).toBeVisible();
 });

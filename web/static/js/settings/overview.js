@@ -2,6 +2,7 @@
 // however many parts of the health report belong to it.
 import { h } from '../dom.js';
 import * as reads from './reads.js';
+import { held } from './save.js';
 import { dot } from './parts.js';
 import { NAMES, standing } from './board.js';
 import { midSentence } from './ui.js';
@@ -25,11 +26,42 @@ function problems(parts) {
   return by;
 }
 
-function problemRow(where, [worst, ...rest]) {
+// The server's sentences point to a page, which the button does.
+const pageless = (text) => text.replace(/;\s*replace it in Settings, AI/, '').replace(/ (in|under) Settings, AI/, '').replace(/\.$/, '');
+
+// What happened to the mailbox, what it means, and where it is put right. mail is what the Email tile read: the
+// report says a refused password only as not connecting.
+function mailFault(part, mail) {
+  const means = 'New post waits there until it is right.';
+  const said = mail?.status.state === 'error' ? mail.status.message : part.summary;
+  const enter = (title) => ({ title, means, words: 'Enter it again', href: '#/settings/email/password' });
+  const [, secret] = part.summary.match(/^Enter the (?:mail )?(password|secret access key) again/) || [];
+  if (secret) return enter(`The saved ${secret} can’t be read any more`);
+  if (/refused the login/.test(said)) return enter('The mailbox refused the password');
+  if (/access key/.test(said)) return enter(pageless(said));
+  return { title: pageless(said), means, href: '#/settings/email/mailbox' };
+}
+
+function aiFault({ summary }) {
+  const [provider] = summary.match(/OpenAI|Anthropic/) || [];
+  const at = provider ? `#/settings/ai/${provider.toLowerCase()}` : '#/settings/ai';
+  const is = (title, means, words, href = at) => ({ title, means, words, href });
+  if (/^Enter the/.test(summary)) return is(`The saved ${provider} key can’t be read any more`, 'Documents wait until it is entered again.', 'Enter it again');
+  if (/^Add the/.test(summary)) return is(pageless(summary), 'Documents wait until there is one.', 'Add the key');
+  if (/model/.test(summary)) return is(pageless(summary), 'Documents wait, and start again once another model is saved.', 'Choose a model', '#/settings/ai');
+  if (/refused the key|refused this key|key was refused|refused access/.test(summary)) return is(pageless(summary), 'Documents wait until there is a new one.', 'Replace the key');
+  if (/out of credit/.test(summary)) return is(`${provider} is out of credit`, 'Documents wait, and start again once Test finds credit.', undefined, '#/settings/ai');
+  return is(pageless(summary), 'Nothing is lost; documents waiting for the AI are tried again.', undefined, '#/settings/ai');
+}
+
+const FAULTS = { email: mailFault, ai: aiFault };
+
+function problemRow(where, [worst, ...rest], mail) {
   if (where === 'files') return row(worst.state, 'Files are not opened safely', worst.summary);
-  const hint = [worst.explain, ...rest.flatMap((x) => [x.summary, x.explain])].filter(Boolean).join(' ');
-  const words = worst.fault === 'needs_password' ? 'Enter it again' : `Open ${NAMES[where]}`;
-  return row(worst.state, worst.summary, hint || NAMES[where], worst.link && link(words, worst.link, 'primary'));
+  const fault = (worst.state === 'bad' && FAULTS[worst.key]?.(worst, mail)) || { title: pageless(worst.summary) };
+  const { title, means, words = `Open ${NAMES[where]}`, href = worst.link } = fault;
+  const hint = [means, ...rest.map((x) => x.summary)].filter(Boolean).join(' ');
+  return row(worst.state, title, hint, href && link(words, href, 'primary'));
 }
 
 // A sentence of what is left to do is told as what to do, over why.
@@ -64,10 +96,13 @@ async function fill(p) {
   title = standing(told, may).text;
   const parts = told.parts.filter((x) => may(place(x)));
   const wrong = problems(parts);
+  // What the Email tile has read, or is reading now: asked for together, a list is read once.
+  const mail = wrong.has('email') ? held('mail') || await reads.mail().catch(() => undefined) : undefined;
+  if (!p.open) return;
   // What a problem's row already says is not said again as something to set up.
   const left = (told.todo || []).filter((t) => !parts.some((x) => wrong.has(place(x)) && x.summary === t.text));
   p.body.append(h('div', { class: 'sb-one' }, h('div', { class: 'items' },
-    [...wrong].map(([where, found]) => problemRow(where, found)),
+    [...wrong].map(([where, found]) => problemRow(where, found, mail)),
     left.map((t, i) => todoRow(t, !wrong.size && !i)),
     working(parts, wrong))));
 }

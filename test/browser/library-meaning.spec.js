@@ -669,3 +669,46 @@ test('on a phone the line under "Library" says "in meaning" in full, clear of th
   const [button, tools] = await Promise.all([more.boundingBox(), page.locator('#results .lib-tools').boundingBox()]);
   expect(button.x + button.width).toBeLessThanOrEqual(tools.x);
 });
+
+const SERVICE = 'when is the boiler service due';
+const nav = (page, name) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name });
+// Searches for SERVICE and goes on to Activity; gives what was sent to be heard by then.
+const searchedAndGone = async (page, standin) => {
+  const box = await open(page);
+  await box.fill(SERVICE);
+  await expect(close(page).first()).toBeVisible();
+  await box.press('Enter');
+  const heard = await sent(standin);
+  expect(heard).toHaveLength(1);
+  await nav(page, 'Activity').click();
+  await gone(page);
+  return heard;
+};
+
+test('the search the menu brings back after a reload elsewhere sends nothing more', async ({ page, standin }) => {
+  const heard = await searchedAndGone(page, standin);
+  await page.reload();
+  const answered = page.waitForResponse('**/api/search/close*');
+  await nav(page, 'Library').click();
+  await answered;
+  await expect(close(page).first()).toBeVisible();
+  expect(await sent(standin)).toEqual(heard);
+});
+
+test('an entry somebody else left opens without their words, and sends nothing of them', async ({ page, context, standin }) => {
+  const heard = await searchedAndGone(page, standin);
+  // As when another tab has signed out and somebody else has signed in there.
+  await asSomebody(context, standin, 'sam');
+  await page.reload();
+  // Sam has no Activity, and is shown the Library in its place.
+  await expect(rows(page).first()).toBeVisible();
+  const listed = page.waitForRequest((r) => r.url().includes('/api/documents?'));
+  await page.goBack();
+  await listed;
+  // The page left is still up beside the new one for a moment.
+  await expect(page.locator('#results')).toHaveCount(1);
+  await expect(page.locator('#results')).not.toHaveAttribute('aria-busy');
+  await expect(page).toHaveURL(/#\/library$/);
+  await expect(page.locator('#q')).toHaveValue('');
+  expect(await sent(standin)).toEqual(heard);
+});

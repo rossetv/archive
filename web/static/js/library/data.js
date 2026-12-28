@@ -2,7 +2,7 @@
 import { parse, replace } from '../router.js';
 import { clear } from '../dom.js';
 import { drawAll } from '../library.js';
-import { PAGE, SORTS, FACETS, CORE, S, T, M, plain, filterCount, resetFilters, selectionOn, ownFilters, isRange, valuesOf, setRange, addressAmount, pruneFilters, anyBackwards, isBackwards } from './state.js';
+import { PAGE, SORTS, FACETS, CORE, S, T, M, plain, filterCount, resetFilters, dropSearch, selectionOn, ownFilters, isRange, valuesOf, setRange, addressAmount, pruneFilters, anyBackwards, isBackwards } from './state.js';
 import { filterParams } from './filters.js';
 import { patchRow } from './list.js';
 import { cardRows } from './arrivals.js';
@@ -28,7 +28,11 @@ function addressQuery() {
   return p.toString();
 }
 
-function readAddress(text) {
+// The text to ask by meaning and what was said of the words stay with the history entry and the place kept: the address
+// holds only the words left in the box, and the text worked out from those again could differ and be sent a second time.
+const asking = () => ((S.q && S.ask !== null) || S.note ? { person: M.ctx.me()?.user.id, q: S.q, ask: S.ask, note: S.note } : null);
+
+function readAddress(text, asked = history.state?.asked) {
   const p = new URLSearchParams(text);
   const day = (key) => (/^\d{4}-\d{2}-\d{2}$/.test(p.get(key)) ? p.get(key) : '');
   // Read again, as on the way back from a document, the order Show gave is still its.
@@ -58,11 +62,13 @@ function readAddress(text) {
   S.view = p.get('view') === 'grid' ? 'grid' : 'list';
   S.near = Boolean(S.q) && p.get('close') === '1';
   // Words that came with a link have never been read for what to ask by meaning; '' would say there is nothing.
-  const asked = history.state?.asked;
-  const ours = asked?.q === S.q && asked.person === M.ctx.me()?.user.id;
+  const theirs = Boolean(asked) && asked.person !== M.ctx.me()?.user.id;
+  const ours = !theirs && asked?.q === S.q;
   if (ours) S.note = asked.note;
   if (S.q) S.ask = ours ? asked.ask : null;
   if (same) Object.assign(S, { left, ask, note, unheard });
+  // An entry somebody else left: their words stay theirs, and so do the filters made of them.
+  if (theirs) dropSearch();
 }
 
 // An address with a query wins; the bare one brings back what was last chosen. Returns the place to go back to.
@@ -71,7 +77,7 @@ export function openView() {
   const at = location.hash.indexOf('?');
   if (at >= 0) readAddress(location.hash.slice(at + 1));
   else {
-    if (!M.known && place) readAddress(place.query);
+    if (!M.known && place) readAddress(place.query, place.asked);
     // A bare link just followed keeps the visit's order. The first look, and a bare entry gone back to, show the
     // person's own: the place kept may be of an order that was only another address's.
     if (!M.known || M.back) S.sort = getSort();
@@ -90,9 +96,7 @@ export function writeAddress() {
   if (T.unwritten) return;
   const q = addressQuery();
   const hash = q ? '#/library?' + q : '#/library';
-  // The text to ask by meaning and what was said of the words stay with the history entry: the address holds only the
-  // words left in the box, and the text worked out from those again could differ and be sent a second time.
-  const asked = (S.q && S.ask !== null) || S.note ? { person: M.ctx.me()?.user.id, q: S.q, ask: S.ask, note: S.note } : null;
+  const asked = asking();
   if (location.hash !== hash || JSON.stringify(history.state?.asked ?? null) !== JSON.stringify(asked)) replace(hash, { asked });
 }
 
@@ -102,7 +106,7 @@ export function keepPlace() {
   // The first row in view, and how far down the window it stands.
   const read = [...T.main.querySelectorAll('.entry')].find((r) => r.getBoundingClientRect().bottom > 0);
   setPlace({
-    query: addressQuery(), count, y: scrollY, current: T.current,
+    query: addressQuery(), asked: asking(), count, y: scrollY, current: T.current,
     row: read?.dataset.id, top: read?.getBoundingClientRect().top,
     marks: T.marks.filter(([n]) => n < count),
   });

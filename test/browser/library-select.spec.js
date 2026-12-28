@@ -200,6 +200,22 @@ test('a sender is picked from those found, and said', async ({ page }) => {
   await expect(page.locator('.toast .msg')).toHaveText('1 paper now from Globex Water');
 });
 
+test('a kind is said by its own name, never made plural', async ({ page }) => {
+  await open(page);
+  const title = (await cards(page).first().locator('.l-card-title').textContent()).trim();
+  const give = async (...nth) => {
+    await pickCards(page, ...nth);
+    await button(page, 'More').click();
+    await item(page, 'Kind of paper…').click();
+    await item(page, /^Bill\s*\d/).click();
+  };
+  await give(0);
+  await expect(page.locator('.toast .msg')).toHaveText(`“${title}” is now “Bill”`);
+  await button(page, 'Stop selecting').click();
+  await give(0, 1, 2);
+  await expect(page.locator('.toast .msg')).toHaveText('3 papers are now “Bill”');
+});
+
 test('a new sender is not offered beside the stored name written with another apostrophe', async ({ page }) => {
   await page.route('**/api/values/sender**', (route) => route.fulfill({ json: { values: [{ id: 1, name: 'O’Brien José', count: 1 }] } }));
   await open(page);

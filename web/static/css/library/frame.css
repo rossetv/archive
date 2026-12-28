@@ -46,7 +46,8 @@
 }
 
 /* What is open starts a little higher than other screens do. */
-@media (width >= 700px) { .l-at-open .page { padding-top: calc(var(--safe-top) + 84px); } }
+/* Moved by itself, not by the page's padding, which the desk fading behind it stands on too. */
+@media (width >= 700px) { .l-at-open .l-open { position: relative; top: -12px; } }
 /* A phone's account button would lie over "Put away" and take its press. */
 @media (width < 700px) { .l-at-open .top-end { display: none; } }
 

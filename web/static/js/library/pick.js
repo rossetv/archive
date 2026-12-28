@@ -8,7 +8,7 @@ import { attributes, accountText, dateText } from '../attributes.js';
 import { sameName, showFirstPage, thisCentury } from '../common.js';
 import {
   BULK_CAP, fmtN, pageOf, put, title, S, T, M, selectionOn, filterParams, layer, piled, open, plain,
-  CORE, attr, lower, some, oneOf, plural, findWords, readAmount,
+  CORE, attr, lower, some, oneOf, findWords, readAmount,
 } from './state.js';
 import { load } from './data.js';
 import { drawBand } from './band.js';
@@ -461,12 +461,14 @@ function until() {
   return ` until ${day.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
 }
 
+// Who a message is about, with its verb: one paper by its title, where it is the only one that changed.
+function subject(n, ids) {
+  const one = n === 1 && ids.length === 1 && seen.get(ids[0]);
+  return one ? `“${title(one)}” is` : `${papers(n)} ${n === 1 ? 'is' : 'are'}`;
+}
+
 function trash() {
-  bulk({ op: 'trash' }, (n, ids) => {
-    const one = n === 1 && ids.length === 1 && seen.get(ids[0]);
-    const what = one ? `“${title(one)}” is` : `${papers(n)} ${n === 1 ? 'is' : 'are'}`;
-    return `${what} in the Trash${until()}`;
-  }, M.ctx.can('restore'));
+  bulk({ op: 'trash' }, (n, ids) => `${subject(n, ids)} in the Trash${until()}`, M.ctx.can('restore'));
 }
 
 function rerun(what, said) {
@@ -645,12 +647,13 @@ function setOne(at, a, n) {
   const kind = a.builtin === 'type' && ready(a);
   const word = kind ? 'kind' : lower(a.name);
   const label = kind ? 'Kind' : a.name;
+  // A kind's name is the household's own, in any language: it is said as it is.
   const said = {
     sender: (name, c) => `${papers(c)} now from ${name}`,
-    type: (name, c) => `${papers(c)} now ${c === 1 ? some(lower(name)) : plural(lower(name))}`,
+    type: (name, c, ids) => `${subject(c, ids)} now “${name}”`,
   }[a.builtin] || ((name, c) => `${label} set to “${name}” for ${papers(c)}`);
   const cleared = core ? (c) => `${label} taken off ${papers(c)}` : (c) => `${label} cleared for ${papers(c)}`;
-  const set = (v, name, refused, keep) => bulk({ ...change(v), keep }, (c) => said(name, c), true, refused);
+  const set = (v, name, refused, keep) => bulk({ ...change(v), keep }, (c, ids) => said(name, c, ids), true, refused);
   const clear = () => bulk(change(named ? {} : { clear: true }), cleared);
   const heading = `${label} of ${papers(n)}`;
   const hint = ready(a) ? `Find or add a ${word}` : findWords(a);

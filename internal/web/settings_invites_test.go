@@ -306,7 +306,7 @@ func TestAnUnusedGroupMadeForAnInviteIsRemovedByItself(t *testing.T) {
 func TestAnInviteNamingAGroupThatHasGoneSendsNothing(t *testing.T) {
 	e := newSettingsEnv(t)
 	said := e.ok(t, 400, "POST", "/api/invites", `{"name":"Robin","email":"robin@example.com","group_ids":[999]}`)
-	if !strings.Contains(said, "Nothing was sent. Press Create invite link again.") {
+	if !strings.Contains(said, "Nothing was sent. Press Make their link again.") {
 		t.Errorf("said %s", said)
 	}
 	if got := pendingInvites(t, e); len(got) != 0 {

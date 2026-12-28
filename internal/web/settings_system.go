@@ -151,7 +151,7 @@ func passwordFirst(passwordsOn bool) string {
 	if passwordsOn {
 		return "set a password and 6-digit code under Settings, You"
 	}
-	return "turn on Password + 6-digit code under Settings, Sign-in, and save, then set a password and code under Settings, You"
+	return "turn on “With a password and a code” under Settings, Sign-in, then set a password and code under Settings, You"
 }
 
 // gatewayLockout refuses a gateway that would not let this very request back
@@ -308,7 +308,7 @@ func showPasskeyWorks(cur, next settings.SignIn, saverOK bool) string {
 	case cur.Mode != next.Mode:
 		return who + "press Add a passkey under Settings, You and pass the check with " + theirs + " existing passkey, which records that it works here, then save again"
 	case !cur.Passkeys:
-		return "save with passkeys and passwords both on first, then " + who + "sign in with " + theirs + " passkey, then turn passwords off"
+		return "turn passkeys and passwords both on first, then " + who + "sign in with " + theirs + " passkey, then turn passwords off"
 	}
 	return who + "sign in once with " + theirs + " passkey, then save again"
 }
@@ -1058,15 +1058,15 @@ func proxyWarning(r *http.Request, tp settings.TrustedProxies, out api.ProxySett
 	if missing {
 		s := "The header " + headerName(tp.Header) + " did not arrive with this request."
 		if arrived != "" {
-			s = "The header " + headerName(tp.Header) + " did not arrive with this request, but " + arrived + " did: name that one under Address header."
+			s = "The header " + headerName(tp.Header) + " did not arrive with this request, but " + arrived + " did: choose that one under “The header with the visitor’s address”."
 		}
 		said = append(said, s)
 	}
 	switch {
 	case same && !trusted:
-		s := "A proxy seems to be in front, but Archive takes your address to be " + out.Peer + ", the proxy’s own, so everyone behind it looks the same. If that proxy is yours, put " + out.Peer + " under Proxy addresses"
+		s := "A proxy seems to be in front, but Archive takes your address to be " + out.Peer + ", the proxy’s own, so everyone behind it looks the same. If that proxy is yours, put " + out.Peer + " under “Their addresses”"
 		if !named {
-			s += " and " + arrived + " under Address header"
+			s += " and " + arrived + " under “The header with the visitor’s address”"
 		}
 		said = append(said, s+".")
 	case same && !missing:

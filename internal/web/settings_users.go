@@ -503,7 +503,7 @@ func (s *settingsAPI) invite(w http.ResponseWriter, r *http.Request) {
 		groups, err := v.Groups()
 		for _, id := range gids {
 			if !slices.ContainsFunc(groups, func(g auth.Group) bool { return g.ID == id }) {
-				return settingsBad("Nothing was sent. Press Create invite link again.")
+				return settingsBad("Nothing was sent. Press Make their link again.")
 			}
 		}
 		return err

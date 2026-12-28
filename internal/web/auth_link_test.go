@@ -484,7 +484,7 @@ func TestAnOwnerWithPasskeysOnlyIsToldHowToChangeTheAddress(t *testing.T) {
 	says := func(c *http.Cookie, want bool) {
 		t.Helper()
 		rec := e.postFrom("https://new.example.com", "/api/passkeys/begin", "", c)
-		if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, "Settings, Sign-in") || strings.Contains(body, "turn on Password + 6-digit code") != want {
+		if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, "Settings, Sign-in") || strings.Contains(body, "turn on “With a password and a code”") != want {
 			t.Errorf("want the steps %v, got %d %s", want, rec.Code, body[strings.Index(body, "Settings"):])
 		}
 	}

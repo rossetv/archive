@@ -135,6 +135,9 @@ export const panel = {
       return [step, { el: h('div', { class: 'job-box', 'data-job': step }, row, said), row, select, none, tryIt, said }];
     }));
     const note = h('p', { class: 'hint jobs-note', role: 'status' });
+    // A first key has models chosen with it, and so starts paid work: its form says so before the press.
+    const firstPick = () => !chosen('read').provider && !chosen('classify').provider;
+    const warnings = new Set();
 
     const tell = (el, ok, text) => el.replaceChildren(...(text ? [h('span', { class: ['result', !ok && 'bad'] }, dot(ok ? 'ok' : 'bad'), h('span', null, text))] : []));
 
@@ -193,6 +196,7 @@ export const panel = {
       }
       note.textContent = notes.join(' ');
       note.hidden = !notes.length;
+      for (const el of warnings) el.hidden = !firstPick();
     }
 
     async function save(steps, at, from) {
@@ -362,8 +366,11 @@ export const panel = {
             after();
           },
         });
+        const warning = h('small', { class: 'hint', hidden: !firstPick() },
+          'Archive then chooses a model for reading and one for filing, and starts on the documents that wait. This uses your key.');
+        warnings.add(warning);
         form = h('form', { class: 'inline-form', onsubmit: (e) => { e.preventDefault(); bar.querySelector('.btn.primary')?.click(); } },
-          field, h('small', { class: 'hint' }, 'Stored encrypted, and never shown again.'), bar);
+          field, warning, h('small', { class: 'hint' }, 'Stored encrypted, and never shown again.'), bar);
         // The foot's own Cancel turns a page back, and here there is none.
         bar.addEventListener('click', (e) => { if (e.target.closest('.finish button')?.textContent === 'Cancel') { p.clean(form); close(); } });
         el.querySelector('.acts')?.remove();
@@ -414,6 +421,8 @@ export const panel = {
 
     const reindex = h('div', { class: 'reindex', role: 'status' });
     let timer;
+    // The panel was filled anew or closed: an answer still on its way starts no further round.
+    let over = false;
     function paint() {
       const { running, percent } = s.reindex;
       const bar = h('div', { class: 'bar-line', 'aria-hidden': 'true' }, h('i'));
@@ -422,14 +431,15 @@ export const panel = {
     }
     function poll() {
       clearTimeout(timer);
+      if (over) return;
       paint();
       if (!s.reindex.running) return;
       timer = setTimeout(async () => {
         try { s = { ...s, reindex: (await reads.ai()).reindex }; } catch { /* asked again next time */ }
-        if (p.open) poll();
+        poll();
       }, POLL_MS);
     }
-    p.onClose(() => clearTimeout(timer));
+    p.onClose(() => { over = true; clearTimeout(timer); });
 
     function drawAll() {
       drawJobs();

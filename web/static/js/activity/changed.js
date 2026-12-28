@@ -61,6 +61,9 @@ const tilted = (el, tilt) => {
   return el;
 };
 
+// With two things to take up, a note one column wide is taller than a low desk.
+const wide = (c) => c.again?.length > 1;
+
 // One change as a note. On the desk it says less than in "Everything lately".
 export function noteOf(c, tilt, { desk = false } = {}) {
   const when = desk ? shortWhen(c.at) : clock(c.at);
@@ -72,6 +75,7 @@ export function noteOf(c, tilt, { desk = false } = {}) {
   const what = el.querySelector('p');
   Object.assign(what, { id: `changed-${c.id}`, className: 'what' });
   what.dataset.f = `w-${c.id}`;
+  el.classList.toggle('wide', desk && wide(c));
   Object.assign(el.dataset, { key: `n-${c.id}`, k: `n-${c.id}`, change: c.id, as: JSON.stringify([c, act.state, when, desk, tilt]) });
   return el;
 }
@@ -144,11 +148,24 @@ export function stack(changes, { desk = false, tilt = 0, line = whole(changes) }
     h('button', { type: 'button', class: 'btn small ghost dk-hide chg-line', 'data-key': 'hide', 'data-f': `f-${key}`, 'data-act': 'fold', 'aria-expanded': 'true', 'aria-label': `Hide: ${text}`, onclick: set(false) }, 'Hide'));
 }
 
-// n: how many notes there is room for.
+// The newest lines that fit n columns. A wide note takes two, and is kept before the others.
+function fitting(lines, n) {
+  const newest = lines.slice(0, n);
+  const span = (line) => (line.total === 1 && wide(line.changes[0]) ? 2 : 1);
+  let room = n;
+  const kept = new Set([...newest].sort((a, b) => span(b) - span(a)).filter((line) => {
+    if (span(line) > room) return false;
+    room -= span(line);
+    return true;
+  }));
+  return newest.filter((line) => kept.has(line));
+}
+
+// n: how many columns of notes there is room for.
 export function changed(n) {
   const { data } = A.st;
   if (!data.lately.changes) return false;
-  const lines = data.changed.slice(0, n);
+  const lines = fitting(data.changed, n);
   return h('section', { class: 'dk-notes', 'data-box': '', 'data-key': 'notes' },
     h('div', { class: 'dk-line', 'data-key': 'line' }, h('h2', null, 'Changed')),
     lines.length

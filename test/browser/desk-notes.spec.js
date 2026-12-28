@@ -180,6 +180,18 @@ test('a run offers carrying on at its price, what it changed, and its undo', asy
   expect(carried).toEqual([{ rest: '$0.20' }]);
 });
 
+test('a run with two things to take up keeps all of its note on a low desk, which does not move', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const again = [{ id: 12, do: 'carry_on', name: 'Money', rest: '$0.20', known: true }, { id: 12, do: 'retry', name: 'Money', rest: '$0.03', known: true }];
+  await desk(page, [run({ again, who: 'Alex Rivera' }), change('c3', 0, { maker: 2 }), change('c2', 0, { maker: 3 }), change('c1', 0, { maker: 4 })]);
+  const undo = note(page, 'Money').getByRole('button', { name: /^Undo/ });
+  await undo.focus();
+  const wood = page.locator('.dk-top');
+  const [button, box] = [await undo.boundingBox(), await wood.boundingBox()];
+  expect(button.y + button.height).toBeLessThanOrEqual(box.y + box.height);
+  expect(await wood.evaluate((el) => el.scrollTop)).toBe(0);
+});
+
 test('changes made together are one stack, which says what waits inside and opens in the list', async ({ page }) => {
   // A long line comes cut, with a run older than the rest, and says how many it holds.
   const rules = [change('c4', 9, { rule: 'sender' }), change('c3', 8, { rule: 'type', undone: true, undo: undefined }), run({ at: at(7) })];

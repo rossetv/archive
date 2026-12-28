@@ -78,7 +78,8 @@
 }
 @media (width < 900px) {
   .dk-spread, .dk-spread.of-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row dense; gap: 18px 16px; }
-  .sheet-layer:has(> .dk-runsheet) { place-items: stretch; padding: 0; }
+  /* A row left to size itself grows with a long list and takes its foot off the screen. */
+  .sheet-layer:has(> .dk-runsheet) { grid-template-rows: minmax(0, 1fr); place-items: stretch; padding: 0; }
   .sheet-layer > .panel.dk-runsheet { max-width: none; max-height: none; height: 100%; margin: 0; border-radius: 0; }
   .dk-runsheet .dk-x { top: 16px; right: 16px; width: 44px; height: 44px; }
   .dk-runhead { padding: calc(var(--safe-top) + 18px) 76px 14px 16px; }

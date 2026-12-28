@@ -99,7 +99,15 @@ function priced(est, { full, fill, changed: since }) {
 }
 
 const pricedNodes = ({ lines, more }) => [...lines.map((text) => h('p', null, text)), more && h('p', { class: 'rp-more' }, more)].filter(Boolean);
-const working = () => h('p', null, h('span', { class: 'spinner' }), ' Working out the cost…');
+// room, where given, is the estimate whose words will likely stand here: drawn unseen from the stylesheet, so that
+// its height is kept and no price is in the page before there is one.
+const working = (room) => {
+  const note = h('p', null, h('span', { class: 'spinner' }), ' Working out the cost…');
+  if (!room) return note;
+  const { lines, more } = priced({ rate: 'half', cost: '$0.00', known: true, within: 'day', documents: 100 }, room);
+  return h('div', { class: 'rp-wait' }, note,
+    h('div', { class: 'rp-room', 'aria-hidden': 'true' }, ...lines.map((text) => h('p', { 'data-room': String(text) })), h('p', { class: 'rp-more', 'data-room': more })));
+};
 const unworked = (e, again) => [h('p', null, `The cost couldn’t be worked out. ${refusal(e)}`), h('button', { type: 'button', class: 'btn small', onclick: again }, 'Try again')];
 
 // On a button, only where a price is known.
@@ -244,14 +252,14 @@ function question(ctx, subjects, { title, desc, verb = 'Start', keep = 'Only new
     const place = at && h('span', { hidden: true });
     at?.after(place);
     const said = brief ? undefined : byInstruction(subjects) ? `${desc} ${PUT}` : desc;
-    dialog(ctx, { title, desc: said, at: place, onClose: () => { turn += 1; place?.remove(); resolve(agreed); } }, (close) => {
+    const shown = dialog(ctx, { title, desc: said, at: place, onClose: () => { turn += 1; place?.remove(); resolve(agreed); } }, (close) => {
       const impact = h('div', { class: ['impact', 'rp', 'run-impact', brief && 'rp-brief'], role: 'status' });
       const go = h('button', { type: 'button', class: 'btn primary', disabled: true, onclick: () => { agreed = est.agreed; close(); } }, verb);
       const back = h('button', { type: 'button', class: 'btn', onclick: close }, keep);
       const look = async () => {
         const mine = ++turn;
         go.disabled = true;
-        impact.replaceChildren(working());
+        impact.replaceChildren(working(brief && { full, fill, changed: since }));
         let got;
         try {
           got = await estimate(subjects, () => mine === turn);
@@ -273,6 +281,7 @@ function question(ctx, subjects, { title, desc, verb = 'Start', keep = 'Only new
       look();
       return { body: [impact], foot: [back, go] };
     });
+    shown.panel.classList.add('rp-q');
   });
 }
 
@@ -363,7 +372,7 @@ function offerAt(ctx, subjects, { at, text, n, name }) {
   at.after(box);
 
   const look = async () => {
-    cost.replaceChildren(working());
+    cost.replaceChildren(working({ full, fill }));
     go.disabled = true;
     let got;
     try {
@@ -397,7 +406,7 @@ export async function offer(ctx, { subject, documents, text = 'Saved for new doc
   const check = !full || n === undefined ? 'Check filed ones too' : `Check the ${count(n)} filed ${n === 1 ? 'one' : 'ones'} too`;
   offers.set(key, ctx.toast(text, { kind: 'ok', sticky: true, dismiss: () => {}, action: { label: label || check, fn: () => { ask(ctx, subjects, { name }); } } }));
   // Its button's words are long, so a phone puts it under the message; the message box is the newest there is.
-  [...document.querySelectorAll('.toasts > .toast.running:not(.tray, .leaving)')].at(-1)?.classList.add('to-check');
+  [...document.querySelectorAll('.toasts > .toast.running:not(.tray, .leaving)')].at(-1)?.classList.add('rp', 'to-check');
 }
 
 /* ---------- the runs ---------- */
@@ -435,12 +444,12 @@ export async function takeUp(ctx, id, path, body) {
   }
 }
 
-// The words of one row: its title, its line, its icon and which buttons it has.
+// The words of one row: its title, its line, what stands under its bar, and whether it came to its end.
 function words(run, extra) {
   const name = nameOf(run);
   const paid = run.rate !== 'free';
   const unseen = run.unseen;
-  const of = unseen ? `the ${docs(run.documents)} you can see` : docs(run.documents);
+  const of = unseen ? `the ${docs(run.documents)} you can see` : count(run.documents);
   const through = `${count(run.done)} of ${of}`;
   const cost = paid && run.known && run.cost;
   const soFar = cost ? `It cost ${amount(run.cost)} so far.` : '';
@@ -459,51 +468,51 @@ function words(run, extra) {
     const back = extra.undone;
     const before = !back ? 'What had not changed since is as before.'
       : `${unseen ? `${docs(back)} you can see are` : `${docs(back)} ${back === 1 ? 'is' : 'are'}`} as before.`;
-    return { icon: 'undo', title: `Undone: ${name}`, line: `${before} New documents still follow it.` };
+    return { title: `Undone: ${name}`, line: `${before} New documents still follow it.` };
   }
   if (run.state === 'running') {
     const so = cost ? ` · ${amount(run.cost)} so far` : '';
     const sofar = !unseen ? through : none ? capital(UNSEEN) : `${through}, and ${UNSEEN}`;
     const time = !paid ? 'This takes a few minutes, and you can leave this page.'
-      : run.within === 'day' ? 'This can take up to two days, and you can leave this page.'
+      : run.within === 'day' ? 'It can take up to two days, and you can leave this page.'
         : run.within === 'usually_day' ? 'This is usually done within a day, and you can leave this page.' : 'You can leave this page.';
     const resting = {
-      key: ['Waiting: the AI key doesn’t work. ', providers(), '.'],
-      billing: ['Waiting: there is no credit left at your provider. ', providers(), '.'],
-      down: ['Waiting: your provider can’t be reached. It goes on by itself.'],
-      other: ['Waiting for another reprocessing to finish. It goes on by itself.'],
+      key: 'Waiting: the AI key doesn’t work.',
+      billing: 'Waiting: there is no credit left at your provider.',
+      down: 'Waiting: your provider can’t be reached. It goes on by itself.',
+      other: 'Waiting for another reprocessing to finish. It goes on by itself.',
     }[run.resting];
     return {
-      icon: 'spinner',
       title: run.way === 'redo' ? `Checking filed documents: ${name}` : `Filling in ${name}`,
-      line: [`${sofar}${so}. `, ...(resting || [time])],
+      line: join(`${sofar}${so}.`, resting),
+      hint: time,
+      ai: run.resting === 'key' || run.resting === 'billing',
     };
   }
   switch (run.why) {
     case 'rule_changed': {
       const what = run.key ? `The rule of ${name} was changed` : `${subject} changed`;
-      return { icon: 'info', title: stopped, line: join(`${what} while it ran, so it stopped.`, stays), check: true };
+      return { title: stopped, line: join(`${what} while it ran, so it stopped.`, stays), check: true };
     }
     case 'rule_deleted':
     case 'rule_off': {
       const how = run.why === 'rule_off' ? 'turned off' : 'deleted';
       const what = run.key ? `${name} was ${how}` : `${subject} ${how}`;
-      return { icon: 'info', title: stopped, line: join(`${what} while it ran, so it stopped.`, stays) };
+      return { title: stopped, line: join(`${what} while it ran, so it stopped.`, stays) };
     }
     case 'no_half_price':
-      return { icon: 'info', title: stopped, line: 'Your provider doesn’t offer the half price for this model. Nothing more was sent.', check: true };
+      return { title: stopped, line: 'Your provider doesn’t offer the half price for this model. Nothing more was sent.', check: true };
     case 'model_gone':
-      return { icon: 'info', title: stopped, line: 'The AI model it ran on is no longer available.', check: true };
+      return { title: stopped, line: 'The AI model it ran on is no longer available.', check: true };
     case 'over_estimate': {
       const more = run.known && run.rest ? `, and the rest would cost ${amount(run.rest)}.` : '.';
       return {
-        icon: 'info',
-        title: 'Stopped: it costs more than estimated',
-        line: join(none ? `${capital(UNSEEN)}.` : `${through} gone through.`, cost ? `It cost ${amount(run.cost)} so far${more}` : '', !run.known && run.rest ? `The rest would send about ${run.rest}.` : ''),
+        title: stopped,
+        line: join('It costs more than estimated.', none ? `${capital(UNSEEN)}.` : `${through} gone through.`, cost ? `It cost ${amount(run.cost)} so far${more}` : '', !run.known && run.rest ? `The rest would send about ${run.rest}.` : ''),
       };
     }
     default:
-      if (run.state !== 'ended' || run.why) return { icon: 'info', title: stopped, line: join(stays, rest) };
+      if (run.state !== 'ended' || run.why) return { title: stopped, line: join(stays, rest) };
   }
 
   // Done.
@@ -514,27 +523,27 @@ function words(run, extra) {
   const again = join(noAnswer, spent, restTokens(run, 'Trying those again'));
   if (run.unanswered && run.unanswered === run.documents && !run.changed) {
     const why = { key: 'The AI key doesn’t work.', billing: 'There is no credit left at your provider.', down: 'Your provider couldn’t be reached.' }[run.resting];
-    return { icon: 'info', title: 'No document got an answer.', line: join(why, restTokens(run, 'Trying those again')) };
+    return { title: 'No document got an answer.', line: join(why, restTokens(run, 'Trying those again')) };
   }
-  if (none) return { icon: 'check', title: `Finished: ${name}`, line: join(`${capital(UNSEEN)}.`, again) };
+  if (none) return { done: true, title: `Finished: ${name}`, line: join(`${capital(UNSEEN)}.`, again) };
   if (run.way !== 'redo') {
     const filled = run.together.length ? Math.max(0, run.done - run.empty - run.unanswered) : run.changed;
     if (!filled && run.empty && run.empty === run.done - run.unanswered) {
       const looked = run.empty === 1 ? 'document' : docs(run.empty);
-      return { icon: 'check', title: `Nothing for ${name} was found in the ${looked}${unseen ? ' you can see' : ''}`, line: again };
+      return { done: true, title: `Nothing for ${name} was found in the ${looked}${unseen ? ' you can see' : ''}`, line: again };
     }
     const on = docs(filled);
     return {
-      icon: 'check',
+      done: true,
       title: unseen ? `${name} is filled in on ${on} you can see, and ${UNSEEN}` : `${name} is filled in on ${on}`,
       line: join(run.empty ? `On the other ${count(run.empty)} it found none, so they stay empty.` : '', again),
     };
   }
   const stayed = run.documents - run.changed - run.unanswered;
   return {
-    icon: 'check',
-    title: `${name}: ${count(run.changed)} of ${unseen ? of : count(run.documents)} changed`,
-    line: join(stayed > 0 ? `The other ${count(stayed)} stayed as they were.` : '', again),
+    done: true,
+    title: `Checked filed documents: ${name}`,
+    line: join(`${count(run.changed)} of ${of} changed.`, stayed > 0 ? `The other ${count(stayed)} stayed as they were.` : '', again),
   };
 }
 
@@ -542,7 +551,7 @@ function words(run, extra) {
 // instruction was changed under a run; onChange(runs) follows every look.
 export function strips(ctx, { key, onEdit, onChange } = {}) {
   styles();
-  const el = h('div', { class: 'jobs card', hidden: true });
+  const el = h('div', { class: 'rp rp-jobs', hidden: true });
   let runs = [];
   let timer;
   let asked = 0;
@@ -551,6 +560,8 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
   let states = null;
   // Runs just started, whose first row is to be brought into sight.
   let wanted = [];
+  let unread = false;
+  let again;
   // How many an undo put back, which the run's own count does not tell.
   const undone = new Map();
 
@@ -566,34 +577,36 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
 
   const row = (run, newest) => {
     const w = words(run, { undone: undone.get(run.id) });
-    const button = (k, label, fn, cls = 'btn small') => h('button', { type: 'button', class: cls, 'data-k': `${run.id}-${k}`, onclick: (e) => busy(e.currentTarget, fn) }, label);
+    const button = (k, label, fn, cls = '') => h('button', { type: 'button', class: ['btn', 'small', cls], 'data-k': `${run.id}-${k}`, onclick: (e) => busy(e.currentTarget, fn) }, label);
     const running = run.state === 'running' && !run.undone;
     const acts = [];
+    let close;
     if (running) {
-      if (run.can.includes('stop')) acts.push(button('stop', 'Stop', () => act(run, 'stop')));
+      if (run.can.includes('stop')) acts.push(button('stop', 'Stop', () => act(run, 'stop'), 'ghost'));
+      if (w.ai) acts.push(h('a', { class: 'btn small', href: '#/settings/ai', 'data-k': `${run.id}-ai` }, 'Look at the AI'));
     } else {
+      if (!run.undone && run.can.includes('carry_on')) acts.push(button('on', restPress('Carry on', run), () => act(run, 'carry-on', { rest: run.rest })));
+      if (!run.undone && run.can.includes('retry')) acts.push(button('again', restPress('Try those again', run), () => act(run, 'retry', { rest: run.rest }), 'ghost'));
       // What it changed may all be out of sight, where the list still has its Undo.
       if ((run.changed > 0 || run.can.includes('undo')) && !run.undone) acts.push(button('see', 'See what changed', () => changes(ctx, run.id)));
-      if (!run.undone && run.can.includes('carry_on')) acts.push(button('on', restPress('Carry on', run), () => act(run, 'carry-on', { rest: run.rest })));
-      if (!run.undone && run.can.includes('retry')) acts.push(button('again', restPress('Try those again', run), () => act(run, 'retry', { rest: run.rest })));
       // On the attribute's page only the newest run speaks for how things stand now.
       const subject = w.check && !run.undone && (!key || newest) && subjectOf(run);
-      if (subject) acts.push(button('check', seesAll(ctx) ? `Check the ${count(run.documents)} filed ones too` : 'Check filed ones too', () => { ask(ctx, subject, { name: run.name }); }));
+      // The screen may not have read its instructions yet, and says so with undefined.
+      if (subject === undefined && onEdit) unread = true;
+      // The question stands under the rows as a whole, which a later look draws anew.
+      if (subject) acts.push(button('check', seesAll(ctx) ? `Check the ${count(run.documents)} filed ones too` : 'Check filed ones too', () => { ask(ctx, subject, { name: run.name, at: el }); }));
       // The attribute's page goes on offering what can still be taken up, so its row has nothing to close.
       const who = ctx.me().user.id;
-      if (!key || !takeable(run)) acts.push(h('button', { type: 'button', class: 'icon-btn small', 'data-k': `${run.id}-close`, 'aria-label': `Close: ${w.title}`, onclick: () => { keep(who, closed(who).add(run.id)); draw(); onChange?.(runs); } }, icon('close', 's')));
+      if (!key || !takeable(run)) close = h('button', { type: 'button', class: 'round rp-close', 'data-k': `${run.id}-close`, 'aria-label': `Close: ${w.title}`, title: 'Close', onclick: () => { keep(who, closed(who).add(run.id)); draw(); onChange?.(runs); } }, icon('close', 's'));
     }
-    const bar = !run.undone && run.state !== 'ended';
-    // More than the two buttons and the close that fit beside the words.
-    const many = acts.length > 3 || (acts.length === 3 && run.can.includes('retry'));
     return {
       title: w.title,
-      el: h('div', { class: ['job', running ? 'running' : w.icon === 'check' ? 'done' : 'stopped', acts.length === 1 && acts[0].classList.contains('icon-btn') && 'one-act', many && 'many'], 'data-run': run.id },
-        h('span', { class: 'job-i', 'aria-hidden': 'true' }, w.icon === 'spinner' ? h('span', { class: 'spinner' }) : icon(w.icon, 's')),
-        h('div', { class: 'job-w' }, h('b', null, w.title), h('div', { class: 's' }, w.line)),
-        h('div', { class: 'job-a' }, acts),
-        bar && h('div', { class: 'job-bar', role: 'progressbar', 'aria-label': w.title, 'aria-valuemin': '0', 'aria-valuemax': run.documents, 'aria-valuenow': run.done },
-          h('i', { style: `width:${run.documents ? (100 * run.done) / run.documents : 0}%` }))),
+      el: h('div', { class: ['offer', 'job', 'rp-job', running ? 'running' : w.done ? 'done' : 'stopped'], 'data-run': run.id },
+        h('div', { class: 'rp-head' }, h('p', null, h('b', null, w.title), ' ', h('span', null, w.line)), close),
+        running && h('div', { class: 'bar-line', role: 'progressbar', 'aria-label': w.title, 'aria-valuemin': '0', 'aria-valuemax': run.documents, 'aria-valuenow': run.done },
+          h('i', { style: { width: `${run.documents ? (100 * run.done) / run.documents : 0}%` } })),
+        running && h('p', { class: 'rp-more' }, w.hint),
+        acts.length > 0 && h('div', { class: 'acts' }, acts)),
     };
   };
 
@@ -612,7 +625,10 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
     if (next === drawn) return;
     drawn = next;
     const at = el.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+    unread = false;
     const rows = shown.map((r, i) => [r, row(r, i === 0)]);
+    clearTimeout(again);
+    if (unread && !gone) again = setTimeout(() => { drawn = ''; draw(); }, 100);
     el.hidden = !rows.length;
     el.replaceChildren(...rows.map(([, x]) => x.el));
     // A change of state is told; the counts moving under it are not.
@@ -665,6 +681,7 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
   addCleanup(() => {
     gone = true;
     clearTimeout(timer);
+    clearTimeout(again);
     removeEventListener(EVENT, heard);
     document.removeEventListener('visibilitychange', seen);
   });
@@ -687,9 +704,11 @@ function said(out) {
 }
 
 const value = (text) => (text ? text : h('span', { class: 't3' }, 'empty'));
+// What a run was about, as the list in a panel heads it.
+const about = (run) => (run.key ? `${run.way === 'redo' ? 'Checked' : 'Filling in'} ${nameOf(run)}` : `Checked for “${nameOf(run)}”`);
 const changedDocument = (doc) => h('li', null, h('b', null, h('a', { href: `#/doc/${doc.id}` }, doc.title || 'Untitled')), doc.changes.map((c) => h('div', null,
-  h('span', { class: 't3' }, `${c.detail}: `), h('span', { class: 'vh' }, 'was '), c.before ? h('s', null, c.before) : value(''),
-  h('span', { 'aria-hidden': 'true' }, ' → '), h('span', { class: 'vh' }, ', now '), value(c.after))));
+  h('span', { class: 't3 rp-detail' }, `${c.detail}: `), h('span', { class: 'vh' }, 'was '), c.before ? h('s', null, c.before) : value(''),
+  h('span', { 'aria-hidden': 'true' }, ' → '), h('span', { class: 'vh' }, ', now '), h('span', { class: 'rp-after' }, value(c.after)))));
 
 // "What changed" by a run and those of the same press, with the one Undo for all of them. all lists
 // every document, as Activity does; else the first few.
@@ -708,8 +727,10 @@ export async function changes(ctx, id, { all = false, onUndone } = {}) {
   const batch = run ? [run, ...runs.filter((r) => run.together.includes(r.id))] : [];
   const total = Math.max(0, ...batch.map((r) => (r.state === 'ended' ? r.documents : r.done)));
   const none = first.unseen && !first.changed;
-  dialog(ctx, { title: none ? 'What changed' : total ? `${count(first.changed)} of ${count(total)} changed` : `${docs(first.changed)} changed`, desc: batch.map(nameOf).join(' · '), wide: true }, (close) => {
-    const list = h('ul', { class: 'changes' }, first.documents.map(changedDocument));
+  const counted = total ? `${count(first.changed)} of ${count(total)} changed` : `${docs(first.changed)} changed`;
+  const shownIn = dialog(ctx, { title: none ? 'What changed' : counted, desc: batch.map(nameOf).join(' · '), wide: true }, (close) => {
+    // Where all of it is about one detail, a panel need not name it on every line.
+    const list = h('ul', { class: ['rp', 'changes', batch.length === 1 && run.key && 'rp-one'] }, first.documents.map(changedDocument));
     let { next } = first;
     let shown = first.documents.length;
     const more = all && h('button', {
@@ -729,22 +750,34 @@ export async function changes(ctx, id, { all = false, onUndone } = {}) {
       }),
     }, 'Show more');
     const rest = first.changed - shown;
+    const takeBack = () => async () => {
+      try {
+        const out = await api.post(`/api/reprocess/${id}/undo`);
+        close();
+        ctx.toast(said(out), { kind: 'ok' });
+        const whole = out.skipped.every((s) => s.why === 'already restored');
+        changed({ undone: { ids: batch.map((r) => r.id), count: whole ? out.count : undefined } });
+        onUndone?.(out);
+      } catch (e) {
+        if (e.status === 403) { asked?.remove(); undo.hidden = false; undo.replaceWith(h('span', { class: 'undo-all t2' }, 'Some documents are not yours to change')); return; }
+        ctx.toast(refusal(e), { kind: 'bad' });
+        changed();
+      }
+    };
+    let asked;
+    // In a panel the Undo asks first, where it stands: a second question would take the list away.
+    const askFirst = () => {
+      const keepIt = h('button', { type: 'button', class: 'btn small', onclick: () => { asked.remove(); undo.hidden = false; undo.focus(); } }, 'Cancel');
+      const yes = h('button', { type: 'button', class: 'btn small danger', onclick: () => busy(yes, takeBack()) }, 'Undo all');
+      asked = h('div', { class: 'rp-sure', role: 'group', 'aria-label': 'Undo all' },
+        h('p', null, 'Every one of these goes back. What you changed yourself since stays.'), h('div', { class: 'acts' }, yes, keepIt));
+      undo.hidden = true;
+      undo.before(asked);
+      keepIt.focus();
+    };
     const undo = run?.can.includes('undo') && h('button', {
       type: 'button', class: 'btn undo-all',
-      onclick: () => busy(undo, async () => {
-        try {
-          const out = await api.post(`/api/reprocess/${id}/undo`);
-          close();
-          ctx.toast(said(out), { kind: 'ok' });
-          const whole = out.skipped.every((s) => s.why === 'already restored');
-          changed({ undone: { ids: batch.map((r) => r.id), count: whole ? out.count : undefined } });
-          onUndone?.(out);
-        } catch (e) {
-          if (e.status === 403) { undo.replaceWith(h('span', { class: 'undo-all t2' }, 'Some documents are not yours to change')); return; }
-          ctx.toast(refusal(e), { kind: 'bad' });
-          changed();
-        }
-      }),
+      onclick: () => (undo.closest('.asked') ? askFirst() : busy(undo, takeBack())),
     }, icon('undo', 's'), 'Undo all');
     return {
       body: [first.documents.length ? list : h('p', { class: 'hint' }, none ? 'Nothing you can see changed.' : 'Nothing changed.'), more,
@@ -754,4 +787,17 @@ export async function changes(ctx, id, { all = false, onUndone } = {}) {
         h('button', { type: 'button', class: 'btn primary run-done', onclick: close }, 'Done')].filter(Boolean),
     };
   });
+  const foot = shownIn.panel.querySelector('.panel-foot');
+  foot.classList.add('rp-foot');
+  if (!shownIn.panel.matches('.asked')) return;
+  // In a panel it is a page of the side it stands in, with a way back.
+  const sheet = shownIn.panel;
+  sheet.classList.add('rp-page');
+  sheet.setAttribute('aria-label', 'What changed');
+  sheet.querySelector('.panel-head h2').textContent = 'What changed';
+  sheet.querySelector('.desc').textContent = [batch.map(about).join(' · '), !none && counted].filter(Boolean).join(' · ');
+  const turned = sheet.parentElement.previousElementSibling?.querySelector('.go-back');
+  const way = h('button', { type: 'button', class: 'go-back', onclick: () => shownIn.close() }, icon('chevron-left', 's'), turned ? 'Back' : 'All details');
+  sheet.querySelector('.panel-head').prepend(way);
+  way.focus({ preventScroll: true });
 }

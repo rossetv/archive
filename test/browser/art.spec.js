@@ -1,0 +1,39 @@
+// The drawn tray, calendar leaf and labelled folder, put on a page by themselves.
+const { test, expect } = require('./support/fixtures');
+
+test('the tray stays dark in the light theme, its front where each size puts it', async ({ page }) => {
+  await page.goto('/#/library');
+  const drawn = () => page.evaluate(async () => {
+    const { tray } = await import('/js/art.js');
+    document.documentElement.dataset.theme = 'light';
+    return ['', 'long'].map((size) => {
+      const el = tray([], { size, say: { title: 'Nothing here' } });
+      document.body.append(el);
+      const top = el.querySelector('.art-lip').getBoundingClientRect().top - el.getBoundingClientRect().top;
+      const words = getComputedStyle(el.querySelector('h2')).color;
+      el.remove();
+      return { top, words };
+    });
+  });
+  const words = 'rgba(255, 255, 255, 0.92)';
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect(await drawn()).toEqual([{ top: 264, words }, { top: 300, words }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await drawn()).toEqual([{ top: 248, words }, { top: 226, words }]);
+});
+
+test('a leaf says its day, and a folder stands its first page in front', async ({ page }) => {
+  await page.goto('/#/library');
+  const got = await page.evaluate(async () => {
+    const { leaf, bigFolder } = await import('/js/art.js');
+    const { h } = await import('/js/dom.js');
+    const folder = bigFolder({ id: 2, name: 'Car' }, { count: '17 papers', pages: [1, 2, 3, 4].map((n) => h('i', null, n)) });
+    return {
+      large: [...leaf('2027-09-01').children].map((el) => el.textContent),
+      small: [...leaf('2027-09-01', { size: 'small' }).children].map((el) => el.textContent),
+      pages: [...folder.querySelectorAll('.art-page')].map((el) => el.textContent),
+    };
+  });
+  // The last drawn lies on top.
+  expect(got).toEqual({ large: ['September', '1', 'Wednesday'], small: ['Sep', '1'], pages: ['3', '2', '1'] });
+});

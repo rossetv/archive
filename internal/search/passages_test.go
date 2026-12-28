@@ -49,6 +49,20 @@ func TestPassagesAreSentencesPutBackTogether(t *testing.T) {
 	}
 }
 
+func TestASentenceIsNotCutAtAnAbbreviation(t *testing.T) {
+	got := texts(t, "PASSPORT Type P No. A1234567 was issued to Mr. Smith. Write to Dr. Jones of St. Anne’s under Ref. ABC today. "+
+		"The answer is no. Nothing more is owed.")
+	want := []string{
+		"PASSPORT Type P No. A1234567 was issued to Mr. Smith.",
+		"Write to Dr. Jones of St. Anne’s under Ref. ABC today.",
+		"The answer is no.",
+		"Nothing more is owed.",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestPassagesLeaveOutWhatIsNotWorthQuoting(t *testing.T) {
 	for _, line := range []string{
 		"Warranty",

@@ -61,6 +61,9 @@ func sentences(page string) []string {
 	flush := func() {
 		start := 0
 		for _, at := range sentenceEnd.FindAllStringIndex(held, -1) {
+			if abbreviated.MatchString(held[:at[0]+1]) {
+				continue
+			}
 			out = append(out, strings.TrimSpace(held[start:at[0]+1]))
 			start = at[0] + 2
 		}
@@ -87,6 +90,9 @@ func sentences(page string) []string {
 
 // sentenceEnd matches a sentence's end and the first letter of the next.
 var sentenceEnd = regexp.MustCompile(`[.!?] \p{Lu}`)
+
+// abbreviated matches a text whose full stop shortens a word and ends nothing.
+var abbreviated = regexp.MustCompile(`(^|\P{L})(No|NO|Mr|MR|Mrs|MRS|Ms|MS|Dr|DR|St|ST|Ref|REF)\.$`)
 
 func lastRune(s string) rune {
 	r, _ := utf8.DecodeLastRuneInString(s)

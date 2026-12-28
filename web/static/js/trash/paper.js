@@ -76,7 +76,7 @@ export function paper(d, { flat = false, el = h('div'), width = 0, pile = null }
       !flat && restore && h('button', {
         type: 'button', class: 'td-back', 'aria-label': `Put back ${d.title}`, 'aria-busy': busy ? 'true' : null,
         'aria-disabled': busy ? 'true' : null, 'data-key': `put-${d.id}`, onclick: () => putBack([d.id]),
-      }, busy && h('span', { class: 'spinner td-wait', 'aria-hidden': 'true' }), h('span', null, 'Put back')));
+      }, busy && h('span', { class: 'spinner td-ring', 'aria-hidden': 'true' }), h('span', null, 'Put back')));
     el.replaceChildren(turn);
     turn.querySelectorAll('button').forEach((b) => { b.tabIndex = tab; });
     // The ring waits a moment, so that a quick answer shows none.

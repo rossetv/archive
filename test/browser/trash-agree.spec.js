@@ -1,6 +1,6 @@
 // Answering Claude: yes, let go; Undo; and Ask again.
 const { test, expect } = require('./support/fixtures');
-const { trashAs, addAsked, paper, tray, grow, sheet } = require('./support/trash');
+const { trashAs, addAsked, paper, tray, grow, sheet, startPicking } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -222,6 +222,7 @@ test('a Put back while the yes is on its way sends nothing', async ({ page }) =>
 
 test('putting back papers that are not picked leaves the picked ones picked', async ({ page }) => {
   await open(page);
+  await startPicking(page);
   await page.getByRole('checkbox', { name: 'Select Boiler service record Mar 2023' }).click();
   await asks(page).getByRole('button', { name: 'No, put back' }).click();
   await expect(asks(page)).toHaveCount(0);

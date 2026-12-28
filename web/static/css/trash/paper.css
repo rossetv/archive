@@ -29,19 +29,22 @@
   .td-p:hover :is(.td-ck, .td-back) { opacity: 1; }
 }
 .td-p:is(.td-picking, .td-pile) .td-back { display: none; }
-/* A day laid out has no front board for a paper to stand behind. */
-.td-day .td-back { bottom: var(--space-10); }
 
 /* The ring of a paper on its way, once a quick answer has not come. */
-.td-back .td-wait { display: none; border-color: currentColor; border-top-color: transparent; }
+.td-back .td-ring { display: none; border-color: currentColor; border-top-color: transparent; }
 .td-p.td-sending .td-back { background: var(--colour-accent); color: var(--colour-on-accent); opacity: 1; pointer-events: none; }
-.td-p.td-sending .td-back .td-wait { display: block; }
+.td-p.td-sending .td-back .td-ring { display: block; }
 
 /* A finger has no pointing: "Put back" stands on every paper, in words. */
 @media (hover: none) {
   .td-back { left: 6px; height: 34px; background: #3a332c; color: #fff; opacity: 1; }
   .td-back::after { content: ''; position: absolute; inset: -5px -4px; }
   .td-back:hover { background: #3a332c; }
+}
+
+/* A finger cannot see a tick until it is selecting, so its corner is the paper's until then. */
+@media (hover: none) {
+  .td-p:not(.td-picking, .td-on, :has(:focus-visible)) .td-ck { pointer-events: none; opacity: 0; }
 }
 
 /* A phone has less room: a tick stands where Put back stands, so the two are never there at once. */

@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll, openPage, SOON } = require('./support/helpers');
-const { headers, addTrashed, paper, grow, sheet } = require('./support/trash');
+const { headers, addTrashed, paper, grow, sheet, startPicking } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -43,6 +43,7 @@ test('putting the picked back works again after it has been used', async ({ page
   const [one, two] = await addTrashed(page, standin, 2);
   await page.goto('/#/trash');
   for (const { id, title } of [one, two]) {
+    await startPicking(page);
     await tick(page, title).click();
     await page.getByRole('button', { name: 'Put 1 back' }).click();
     await expect(paper(page, id)).toHaveCount(0);
@@ -352,6 +353,7 @@ test('failures of putting back are told after leaving the Trash', async ({ page,
   const release = await holdRestores(page, [docs[1].id]);
   expectError(500, `/api/documents/${docs[1].id}/restore`);
   await page.goto('/#/trash');
+  await startPicking(page);
   for (const { title } of docs) await tick(page, title).click();
   await page.getByRole('button', { name: 'Put 2 back' }).click();
   // While picking, a phone's bar for it stands where the tabs are, so the way there is by the address.
@@ -418,6 +420,7 @@ test('papers are found by name and put back together', async ({ page, standin })
   await search.fill(one.title.replace('Own', 'ówn'));
   await expect(papers).toHaveCount(1);
   await noSidewaysScroll(page);
+  await startPicking(page);
   await tick(page, one.title).click();
   await search.fill(two.title);
   // By its own paper: the one the first search took away may still be fading beside it.
@@ -458,6 +461,7 @@ test('an empty Trash says so once', async ({ page }) => {
 test('putting several back names the one that had already left the Trash', async ({ page, standin, expectError }) => {
   const docs = await addTrashed(page, standin, 3);
   await page.goto('/#/trash');
+  await startPicking(page);
   for (const { title } of docs) await tick(page, title).click();
   await page.request.post(`/api/documents/${docs[1].id}/restore`, { headers: headers(standin) });
   expectError(404, `/api/documents/${docs[1].id}/restore`);
@@ -481,6 +485,7 @@ test('Put back for the picked shows only once something is ticked', async ({ pag
   await page.goto('/#/trash');
   const button = page.getByRole('button', { name: /^Put \d+ back$/ });
   await expect(button).toHaveCount(0);
+  await startPicking(page);
   await tick(page, title).click();
   await expect(button).toBeVisible();
   await tick(page, title).click();
@@ -496,6 +501,7 @@ test('the message about one paper put back opens it, and about several offers no
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(one.title);
 
   await page.goto('/#/trash');
+  await startPicking(page);
   for (const { title } of [two, three]) await tick(page, title).click();
   await page.getByRole('button', { name: 'Put 2 back' }).click();
   const many = page.locator('.toast:not(.leaving)', { hasText: '2 papers are back' });

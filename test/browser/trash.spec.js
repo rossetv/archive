@@ -1,7 +1,7 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
 const { noSidewaysScroll } = require('./support/helpers');
-const { throwAway, addTrashed, paper, grow, sheet } = require('./support/trash');
+const { throwAway, addTrashed, paper, grow, sheet, startPicking } = require('./support/trash');
 
 test('a document thrown away is put back from the Trash', async ({ page, standin }) => {
   const [{ id, title }] = await addTrashed(page, standin);
@@ -106,6 +106,7 @@ test('a look at a document leaves the Trash search and ticks, and signing out dr
   const search = page.getByRole('searchbox', { name: 'Search the Trash' });
   await search.fill(title);
   const tick = page.getByRole('checkbox', { name: `Select ${title}` });
+  await startPicking(page);
   await tick.click();
   await page.evaluate((hash) => { location.hash = hash; }, `#/doc/${id}`);
   await expect(page.getByText(title).first()).toBeVisible();

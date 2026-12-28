@@ -237,4 +237,9 @@ async function trashAs(page, state = '', { count = 11 } = {}) {
   return { papers: () => list };
 }
 
-module.exports = { headers, throwAway, clearTrash, addTrashed, addAsked, paper, tray, sheet, grow, trashAs };
+// A finger has no tick until it is selecting, so a test that ticks starts there first.
+async function startPicking(page) {
+  if (await page.evaluate(() => matchMedia('(hover: none)').matches)) await page.getByRole('button', { name: 'Select', exact: true }).click();
+}
+
+module.exports = { startPicking, headers, throwAway, clearTrash, addTrashed, addAsked, paper, tray, sheet, grow, trashAs };

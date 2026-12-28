@@ -86,11 +86,15 @@ test('a choice of model is saved at once, and each job can be tried', async ({ p
   expect(put.body.embed.model).toBe('text-embedding-3-small');
 
   await standin.control('/ai', { mode: 'error400' });
+  const tried = page.waitForResponse('**/api/settings/ai/try');
   await panel(page).getByRole('button', { name: `Try it: ${FILES}` }).click();
+  expect((await (await tried).request().postDataJSON()).model).toBe('gpt-4.1');
   await expect(job(page, 'classify').getByRole('status')).toContainText('this request is refused on purpose');
   await standin.control('/ai', { mode: 'ok' });
+  // Put back for the tests that follow, which share the stand-in.
+  const back = page.waitForResponse((r) => r.request().method() === 'PUT');
   await menu(page, FILES).selectOption('openai/gpt-5-mini');
-  await expect(panel(page).locator('.saved-mark')).toHaveText('Saved');
+  await (await back).finished();
 });
 
 test('a reading asked for before a save does not put the old model back', async ({ page }) => {
@@ -137,13 +141,14 @@ test('another model for search by meaning is asked about before anything is sent
 
   // Off costs nothing and is not asked about; on again does.
   await menu(page, SEARCHES).selectOption('');
-  // There is nothing to try once the page has the answer that it is off.
+  // Off is nothing to try.
   await expect(panel(page).getByRole('button', { name: `Try it: ${SEARCHES}` })).toBeHidden();
   await expect.poll(() => calls.length).toBe(2);
   expect(calls[1].body.embed).toEqual({ provider: '', model: '' });
   await menu(page, SEARCHES).selectOption('openai/text-embedding-3-small');
   await panel(page).getByRole('group', { name: 'Turn on search by meaning?' }).getByRole('button', { name: 'Turn it on' }).click();
   await expect.poll(() => calls.length).toBe(3);
+  await expect(panel(page).getByRole('button', { name: `Try it: ${SEARCHES}` })).toBeVisible();
   await expect(menu(page, SEARCHES)).toHaveValue('openai/text-embedding-3-small');
 });
 
@@ -226,12 +231,85 @@ test('the saved model stands by its name while the list is held back and when it
   expectError(502, '/api/ai/models');
   expectError(502, '/api/ai/models');
   await page.reload();
-  await expect(panel(page)).toContainText('Couldn’t list models: check the key');
+  await expect(panel(page)).toContainText('Couldn’t refresh the model list.');
   await expect(chosen(page, FILES)).toHaveText('Anthropic · Claude Sonnet 5');
+  await expect(menu(page, FILES).getByRole('option', { name: 'Anthropic · Claude Haiku 4.5' })).toBeAttached();
 
   await page.unroute(lists);
   await save(page, standin, { anthropic_key: null, read: before.read, classify: before.classify, embed: before.embed });
 });
+
+test('the menus are full from the last lists while the provider is asked again', async ({ page, expectError }) => {
+  await page.goto('/#/settings/ai');
+  const mini = menu(page, FILES).getByRole('option', { name: 'OpenAI · gpt-4.1' });
+  await expect(mini).toBeAttached();
+  const added = menu(page, FILES).getByRole('option', { name: 'OpenAI · made-up-later' });
+
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  const later = { id: 'made-up-later', name: 'made-up-later', purposes: ['classify'] };
+  const renamed = { id: 'gpt-5-mini', name: 'another name', purposes: ['read', 'classify'] };
+  await page.route(lists, async (route) => { await held; await route.fulfill({ json: { models: [renamed, later] } }); });
+  await page.reload();
+  await expect(mini).toBeAttached();
+  await expect(chosen(page, FILES)).toHaveText('OpenAI · gpt-5-mini');
+  // A menu somebody is in is left as it is until they leave it.
+  await menu(page, FILES).focus();
+  const listed = page.waitForResponse(lists);
+  answer();
+  await expect(menu(page, READS).getByRole('option', { name: 'OpenAI · gpt-4.1' })).toHaveCount(0);
+  await (await listed).finished();
+  await expect(added).toHaveCount(0);
+  await menu(page, FILES).blur();
+  await expect(added).toBeAttached();
+  await expect(chosen(page, FILES)).toHaveText('OpenAI · gpt-5-mini');
+
+  await page.unroute(lists);
+  await page.route(lists, (route) => route.fulfill({ status: 502, json: { error: 'not answering' } }));
+  expectError(502, '/api/ai/models');
+  await page.reload();
+  await expect(panel(page)).toContainText('Couldn’t refresh the model list.');
+  await expect(added).toBeAttached();
+});
+
+test('a kept list whose key has gone is not used', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('archive-models', JSON.stringify({ anthropic: [{ id: 'claude-kept', name: 'Claude kept', purposes: ['read', 'classify'] }] })));
+  await faked(page, (s) => { s.anthropic_key = { set: false }; });
+  await page.goto('/#/settings/ai');
+  await expect(menu(page, FILES).getByRole('option', { name: 'OpenAI · gpt-4.1' })).toBeAttached();
+  await expect(menu(page, FILES).getByRole('option', { name: /Claude kept/ })).toHaveCount(0);
+});
+
+for (const refused of [false, true]) {
+  const title = refused ? 'a refusal of the first models is told when the panel has been closed' : 'a panel closed right after the first key still ends with both models chosen';
+  test(title, async ({ page, expectError }) => {
+    const { puts, state } = await faked(page, noKeys);
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    await page.route(lists, async (route) => { await held; await route.fallback(); });
+    if (refused) {
+      expectError(400, '/api/settings/ai');
+      await page.route('**/api/settings/ai', (route) => {
+        const body = route.request().method() === 'PUT' && route.request().postDataJSON();
+        return body && body.read ? route.fulfill({ status: 400, json: { error: 'that model is not allowed' } }) : route.fallback();
+      });
+    }
+    await page.goto('/#/settings/ai');
+    await addKey(page, 'openai', 'OpenAI');
+    await expect(key(page, 'openai')).toContainText('Saved.');
+    await page.keyboard.press('Escape');
+    // Gone for good, and not only on its way back into the tile.
+    await expect(page.locator('.spanel')).toHaveCount(0);
+    answer();
+    if (refused) {
+      await expect(page.getByText('Not saved: AI. That model is not allowed').first()).toBeVisible();
+      return;
+    }
+    await expect.poll(() => [state.read.provider, state.classify.provider]).toEqual(['openai', 'openai']);
+    expect(puts).toHaveLength(2);
+    await expect(page.locator('.t-ai')).toContainText('Working');
+  });
+}
 
 test('a saved model nobody has named is waited for, and its id is never shown', async ({ page, expectError }) => {
   await faked(page, (s) => { s.classify = { provider: 'openai', model: 'made-up-model-7' }; });

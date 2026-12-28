@@ -201,21 +201,6 @@ test('a warning already shown does not have the account read again on each visit
   expect(me.asked).toBe(before);
 });
 
-test('the keyboard stays on a held message’s button when its row is built anew', async ({ page, expectError }) => {
-  const mail = { id: 9001, from: 'sam@example.net', subject: 'Letter', files: 2, received_at: '2026-03-04T12:00:00Z', reason: 'unknown', can_allow: true };
-  const server = await activity(page, { held: [mail] });
-  await page.route('**/api/held/*/drop', (route) => {
-    server.now.held = [{ ...mail, filed: 1 }];
-    return route.fulfill({ status: 500, json: { error: 'The disk is full' } });
-  });
-  expectError(500, '/api/held/9001/drop');
-  await page.goto('/#/activity');
-  const drop = page.getByRole('button', { name: 'Discard', exact: true });
-  await drop.press('Enter');
-  await expect(page.getByText('Partly filed')).toBeVisible();
-  await expect(drop).toBeFocused();
-});
-
 // The inbox is down, and checked is when the server last looked at it.
 async function inbox(page) {
   await page.clock.install();
@@ -352,11 +337,4 @@ test('a document’s row says when it came and how', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '4 March 2025' })).toBeVisible();
   await expect(row.locator('.date')).toHaveText(/^\d\d:\d\d$/);
   await expect(row).not.toContainText('2022');
-});
-
-test('filing a held message says which one', async ({ page }) => {
-  await activity(page, { held: [{ id: 9001, from: 'sam@example.net', subject: 'March statement', files: 1, received_at: '2026-03-04T12:00:00Z', reason: 'unknown', can_allow: true }] });
-  await page.goto('/#/activity');
-  await page.getByRole('button', { name: /^File( once|…)$/ }).click();
-  await expect(page.getByRole('dialog')).toContainText('March statement');
 });

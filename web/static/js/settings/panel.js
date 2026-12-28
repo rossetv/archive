@@ -4,9 +4,9 @@
 // what is known to be slow is not awaited, and comes later into a place of its final size.
 //
 //   body, extra        where the area draws; the place beside the title. Two sides: .two with .thing and .side
-//   ctx                the app's, but its sheet() asks inside the panel: use it for dialog(), confirmDialog(),
-//                      showLink() and askLeave(). `at` in their options is the element whose place the question takes;
-//                      without it, it takes the place of the side
+//   ctx                the app's, but its sheet() asks inside the panel: use it for dialog(), confirmDialog()
+//                      and askLeave(). `at` in their options is the element whose place the question takes; without
+//                      it, it takes the place of the side
 //   data               what the tile was last drawn from, if it has come: for a first look while fill() reads
 //   open, name         whether the panel is still there, to ask after waiting; the title
 //   turn(label, build) turns the side marked .side to a page: build(page) returns what stands on it, or draws on page.

@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/alike"
-	"github.com/rossetv/archive/internal/authz"
 )
 
 // PileMin is how many papers alike one person has to see for them to be a pile.
@@ -69,14 +68,6 @@ func parsePiles(keys []string) ([]Pile, error) {
 func PileMember(alias string) string {
 	return alias + ".status <> 'processing' AND " + alias + ".sender_id IS NOT NULL AND " + alias + ".type_id IS NOT NULL AND " +
 		alike.Function + "(" + alias + ".title) <> ''"
-}
-
-// Piled selects the ids of the documents that are in a pile, counted over all
-// that p may see and nothing else: what p may not see makes no pile.
-func Piled(p authz.Principal, which authz.Which) (string, []any) {
-	visible, args := authz.Visible(p, "d", which)
-	return "SELECT x.id FROM (SELECT d.id AS id, COUNT(*) OVER (PARTITION BY d.sender_id, d.type_id, " + alike.Function +
-		"(d.title)) AS n FROM documents d WHERE " + visible + " AND " + PileMember("d") + ") x WHERE x.n >= " + strconv.Itoa(PileMin), args
 }
 
 // pilesSQL is the condition for documents that are in any of the piles.

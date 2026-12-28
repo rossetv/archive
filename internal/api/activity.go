@@ -86,12 +86,14 @@ type LatelyEntry struct {
 
 // LatelyChange is one change. Trash is set for a move to the Trash, Claude
 // where Claude made the change, and Rule, an attribute's key, where the change
-// was to that attribute's rule and nothing else.
+// was to that attribute's rule and nothing else. Maker is the id of the user who
+// made it, left out where their name is: two may share a name.
 type LatelyChange struct {
 	ChangeRow
 	Trash  bool   `json:"trash"`
 	Claude bool   `json:"claude"`
 	Rule   string `json:"rule,omitempty"`
+	Maker  int64  `json:"maker,omitempty"`
 }
 
 // RuleNeed is a rule, or two that clash, waiting for a person. List is

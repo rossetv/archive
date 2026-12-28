@@ -171,9 +171,11 @@ test.describe('a long collection name', () => {
     const bar = page.getByRole('region', { name: 'Unsaved changes' });
     await bar.getByRole('button', { name: 'Save' }).click();
     await expect(bar).toHaveCount(0);
+    // Turned on its side, the box still grows.
+    await page.setViewportSize({ width: 844, height: 390 });
     await page.reload();
     // Listed by name, so it is no longer the first.
-    await expect.poll(() => page.getByRole('textbox', { name: 'Collection name' }).evaluateAll((els) => els.map((el) => el.value))).toContain(long);
+    await expect.poll(() => page.getByRole('textbox', { name: 'Collection name' }).evaluateAll((els) => els.map((el) => [el.tagName, el.value]))).toContainEqual(['TEXTAREA', long]);
   });
 });
 

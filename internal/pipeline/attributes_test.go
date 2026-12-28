@@ -571,6 +571,25 @@ func (e *env) queueFill(t *testing.T, key string) {
 	e.exec(t, `INSERT INTO attribute_fills (attribute_id, document_id) SELECT a.id, d.id FROM attributes a, documents d WHERE a.key = ?`, key)
 }
 
+func TestAFillDoesNotWaitForWorkThatIsBehind(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	first := e.file(t, "Passport of Alex")
+	second := e.file(t, "Warranty of the boiler")
+	e.on(t, "expires")
+	e.fake.set("expires", "2031-05-05")
+	e.jobsIdle(t)
+	e.queueFill(t, "expires")
+	e.exec(t, `INSERT INTO jobs (document_id, kind, state, payload, created_at, updated_at)
+		VALUES (?, 'embed', 'running', '{"behind":true}', 1, 1), (?, 'embed', 'queued', '{"behind":true}', 1, 1)`, first, second)
+	if wait, err := e.p.fillOne(context.Background()); err != nil || wait != 0 {
+		t.Fatalf("wait %v, %v", wait, err)
+	}
+	if got := e.held(t, first, "expires"); got != "2031-05-05" {
+		t.Errorf("expires %q", got)
+	}
+}
+
 func TestFillingOlderDocumentsChangesOnlyTheEmptyValuesOfThatAttribute(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)

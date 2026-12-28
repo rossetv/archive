@@ -93,7 +93,8 @@ export async function collections(c, ctx) {
   const touchRules = () => { rulesDirty = true; bar.mark(); };
 
   // A one-line box cuts a long name off on a phone, so there it is a box that grows with its words.
-  const narrow = matchMedia('(width < 700px)');
+  // A phone, upright or on its side.
+  const narrow = matchMedia('(width < 700px), (height < 500px)');
   const fit = (el) => { if (el.tagName === 'TEXTAREA') { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`; } };
   const nameField = (r) => {
     const attrs = {
@@ -112,7 +113,7 @@ export async function collections(c, ctx) {
     el.value = r.name;
     return el;
   };
-  // A phone turned on its side is wide enough for the other box.
+  // A window resized across that line takes the other box.
   const refit = () => nameFields().forEach((old, i) => {
     let el = old;
     if ((el.tagName === 'TEXTAREA') !== narrow.matches) old.replaceWith(el = nameField(rows[i]));

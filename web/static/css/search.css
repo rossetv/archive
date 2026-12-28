@@ -53,6 +53,10 @@
 @media (width >= 700px) {
   .lib .entry .meta > span.from.long:not(.sep) { min-width: min(20ch, 30%); }
 }
+/* On a phone it goes on down to a few letters, so that the date and a short name beside it stay whole. */
+@media (width < 700px) {
+  .lib .entry .meta > span.from.long:not(.sep) { min-width: 6ch; }
+}
 
 /* Types to start from, side by side on every width. */
 .empty .types { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-12); }
@@ -65,8 +69,13 @@
 /* The panel over the search box, which stands at the foot. Named twice, so that the order of the sheets does not
    matter against the menu's own rules. It appears and goes at once. */
 .drop.search-panel { --glass-tint: var(--glass-tint-solid); z-index: var(--z-bar); bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-8)); min-width: 0; max-width: none; animation: none; transition: none; }
+/* No taller than the room above the bar: what does not fit scrolls. */
+.drop.search-panel { max-height: min(520px, calc(100dvh - var(--safe-top) - var(--safe-bottom) - var(--space-20) - var(--size-bar) - var(--space-8) - var(--space-12))); }
 @media (width < 700px) {
-  .drop.search-panel { bottom: calc(max(var(--safe-bottom), var(--keyboard, 0px)) + var(--space-10) + var(--size-bar-phone) + var(--space-8)); }
+  .drop.search-panel {
+    bottom: calc(max(var(--safe-bottom), var(--keyboard, 0px)) + var(--space-10) + var(--size-bar-phone) + var(--space-8));
+    max-height: min(520px, calc(100dvh - var(--safe-top) - max(var(--safe-bottom), var(--keyboard, 0px)) - var(--space-10) - var(--size-bar-phone) - var(--space-8) - var(--space-12)));
+  }
 }
 /* One row is lit: the pointer lights by moving, so a row under a still one is not. */
 .drop.search-panel .m-item:hover { background-color: transparent; }

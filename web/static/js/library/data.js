@@ -30,7 +30,7 @@ function addressQuery() {
 
 // The text to ask by meaning and what was said of the words stay with the history entry and the place kept: the address
 // holds only the words left in the box, and the text worked out from those again could differ and be sent a second time.
-const asking = () => ((S.q && S.ask !== null) || S.note ? { q: S.q, ask: S.ask, note: S.note } : null);
+const asking = () => ((S.q && S.ask !== null) || S.note ? { q: S.q, ask: S.ask, left: S.left, note: S.note } : null);
 
 function readAddress(text, asked = history.state?.asked) {
   const p = new URLSearchParams(text);
@@ -63,7 +63,7 @@ function readAddress(text, asked = history.state?.asked) {
   S.near = Boolean(S.q) && p.get('close') === '1';
   // Words that came with a link have never been read for what to ask by meaning; '' would say there is nothing.
   const ours = asked?.q === S.q;
-  if (ours) S.note = asked.note;
+  if (ours) Object.assign(S, { note: asked.note, left: asked.left || '' });
   if (S.q) S.ask = ours ? asked.ask : null;
   if (same) Object.assign(S, { left, ask, note, unheard });
 }
@@ -72,7 +72,14 @@ function readAddress(text, asked = history.state?.asked) {
 export function openView() {
   const place = getPlace();
   const at = location.hash.indexOf('?');
-  if (at >= 0) readAddress(location.hash.slice(at + 1));
+  if (at >= 0) {
+    const query = location.hash.slice(at + 1);
+    const asked = history.state?.asked;
+    // The words left in the box may have been taken after the entry was last written: the place, kept as the page
+    // goes, has them.
+    const left = asked && place?.query === query && place.asked?.q === asked.q && place.asked.left;
+    readAddress(query, left ? { ...asked, left } : asked);
+  }
   else {
     if (!M.known && place) readAddress(place.query, place.asked);
     // A bare link just followed keeps the visit's order. The first look, and a bare entry gone back to, show the
@@ -99,6 +106,12 @@ export function writeAddress() {
 
 export function keepPlace() {
   if (!T.lib || !T.loaded || T.left) return;
+  // With a further page, what is close in meaning is out of the list a document steps through: one of them, being
+  // opened, steps through the close ones alone.
+  const at = parse();
+  const opened = at.name === 'doc' && Number(at.params.id);
+  const near = closeDocs();
+  if (T.next && near.some((d) => d.id === opened)) setList({ ids: near.map((d) => d.id), query: T.query, cursor: '', total: near.length });
   const count = T.docs.length;
   // A reload cuts off the requests under way before the page goes: the failure it leaves does not take the place of
   // what is kept of the same list.

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/reprocess"
 )
 
@@ -576,12 +577,11 @@ func (r *Runner) call(ctx context.Context, p *pass, run reprocess.Run) error {
 	if err != nil || len(docs) == 0 {
 		return err
 	}
-	var due bool
-	if err := r.Service.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM jobs WHERE state = 'running' OR state = 'queued' AND run_after <= ?)`,
-		r.now().Unix()).Scan(&due); err != nil {
+	busy, err := jobs.Busy(ctx, r.Service.DB.R, r.now())
+	if err != nil {
 		return err
 	}
-	if due {
+	if busy {
 		p.within(r.Busy)
 		return nil
 	}

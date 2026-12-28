@@ -42,7 +42,7 @@
 /* Moved by translate, it blends only within itself, so it has the paper under its picture. */
 .cut-page { position: absolute; background: var(--colour-paper); }
 .cut-page > img { display: block; width: 100%; mix-blend-mode: multiply; }
-.cut-page > * { mask-image: linear-gradient(#000 var(--fade-from), transparent var(--fade-to)); }
+.cut-page > * { mask-image: linear-gradient(transparent var(--fade-top), #000 var(--fade-clear), #000 var(--fade-from), transparent var(--fade-to)); }
 .cutout > .ask-see.on-page { position: absolute; right: 0; bottom: 0; min-height: var(--size-touch); color: var(--colour-ink-secondary); text-decoration: underline; }
 
 /* The layout: the head, the paper and then the details in one column; where there is room, the page line's gutter,

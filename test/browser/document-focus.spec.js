@@ -83,7 +83,23 @@ test('after the callout’s button has done its work the keyboard is on the page
   await expect(page.locator('#page')).toBeFocused();
 });
 
-test('a turned page is said, to the last one', async ({ page }) => {
+test('the keyboard goes with the notice to a phone’s line and back, as the window changes', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  const { id } = (await seeded(page))[0];
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const doc = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...doc, status: 'needs', fix: 'date', date: '', reason: 'No date was found.' } });
+  });
+  await page.goto(`/#/doc/${id}`);
+  const inNotice = page.locator('.doc-top .callout button').first();
+  await inNotice.focus();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.nav button.ask-line')).toBeFocused();
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expect(inNotice).toBeFocused();
+});
+
+test('a turned page is said, to the last one',async ({ page }) => {
   const doc = await paged(page);
   await page.goto(`/#/doc/${doc.id}`);
   await expect(bar(page).getByRole('status')).toHaveText(`Page 1 of ${doc.pages}`);

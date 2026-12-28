@@ -246,7 +246,7 @@ test('an undo from Activity by somebody with limited sight says that more may be
 
 test('a group closed by hand says that a run in it is stopped, or got no answer', async ({ page }) => {
   const at = '2026-01-05T12:00:00Z';
-  const made = (id, more) => ({ at, change: { id, at, what: `Filled in ${id}`, documents: 1, who: 'Sam', ...more } });
+  const made = (id, more) => ({ at, change: { id, at, what: `Filled in ${id}`, documents: 1, who: 'Sam', maker: 1, ...more } });
   const again = (id, what) => ({ run: id, again: [{ id, do: what, name: NAMES[0], rest: '$0.10', known: true }] });
   const entries = [made('r1', again(1, 'carry_on')), made('r2', again(2, 'retry')), made('p1')];
   await page.route('**/api/activity**', (route) => route.fulfill({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [],
@@ -266,7 +266,7 @@ const answer = (entries, more = false) => ({ json: { processing: [], needs_look:
 
 test('every button of a run in an opened group is within its row, and can be pressed', async ({ page }) => {
   const at = '2026-01-05T12:00:00Z';
-  const run = (id, what, again) => ({ at, change: { id, at, what, documents: 46, who: 'Sam', run: 1, undo: `/api/reprocess/1/undo`,
+  const run = (id, what, again) => ({ at, change: { id, at, what, documents: 46, who: 'Sam', maker: 1, run: 1, undo: `/api/reprocess/1/undo`,
     again: again.map(([n, how, name]) => ({ run: n, id: n, do: how, name, rest: '$0.02', known: true })) } });
   const entries = [run('r1', 'Filled in Meter number', [[1, 'carry_on', 'Meter number']]),
     run('r2', 'Filled in Invoice number and Account number', [[2, 'retry', NAMES[0]], [3, 'retry', NAMES[1]]])];

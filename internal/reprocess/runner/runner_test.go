@@ -771,7 +771,8 @@ func TestAtFullPriceDocumentsAreCalledOneAtATimeAfterFiling(t *testing.T) {
 	if len(w.f.calls) != 0 {
 		t.Fatal("called while a job was due")
 	}
-	w.exec(`DELETE FROM jobs`)
+	// Work that is behind is not waited for.
+	w.exec(`UPDATE jobs SET payload = '{"behind":true}'`)
 	w.r.look(context.Background())
 	if len(w.f.calls) != 1 {
 		t.Fatalf("%d calls in one look", len(w.f.calls))

@@ -199,6 +199,7 @@ async function holdSheet(m) {
   const select = h('select', { class: 'field', 'aria-label': 'File as', 'aria-describedby': 'held-as-hint' }, users.map((u) => h('option', { value: u.id }, u.name)));
   let allow = false;
   let sheet;
+  const whose = h('span', null, 'It');
   const go = h('button', { type: 'button', class: 'btn primary', disabled: !users.length, onclick: () => {
     sheet.close();
     const body = { user_id: Number(select.value) };
@@ -211,6 +212,7 @@ async function holdSheet(m) {
   const choices = mayAllow(m) && ways((always) => {
     allow = always;
     go.textContent = always ? 'Allow and file' : 'File once';
+    whose.textContent = always ? 'Their mail' : 'It';
   });
   const why = WHY[m.reason]?.[1];
   const heading = 'File this email?';
@@ -221,7 +223,7 @@ async function holdSheet(m) {
     ...(m.from || why ? [h('p', { class: 'desc held-text' }, m.from && [h('bdi', null, m.from), '. '], why)] : []),
     h('div', { class: 'panel-body' }, choices, users.length
       ? h('div', null, h('label', null, h('span', { class: 'label' }, 'File as'), select),
-        h('p', { class: 'hint held-as', id: 'held-as-hint' }, 'It is filed with this person’s permissions.',
+        h('p', { class: 'hint held-as', id: 'held-as-hint' }, whose, ' is filed with this person’s permissions.',
           !choices && m.from && ' The sender is not added to Who may send in.'))
       : h('p', { class: 'hint' }, 'Nobody you can choose may add documents.')),
     h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn dlg-cancel', onclick: () => sheet.close() }, 'Cancel'), go));

@@ -231,7 +231,7 @@ test('going Back while a step waits for a save is not undone by the step', async
       }
       if (args[1]?.method !== 'PATCH') return answer;
       window.answered = true;
-      await new Promise((resolve) => { addEventListener('popstate', resolve, { once: true, capture: true }); });
+      await new Promise((resolve) => { window.letInOnBack = () => addEventListener('popstate', resolve, { once: true, capture: true }); });
       return answer;
     };
   }, ids[1]);
@@ -240,6 +240,8 @@ test('going Back while a step waits for a save is not undone by the step', async
   await note.blur();
   await closeDetails(page);
   await expect.poll(() => page.evaluate(() => window.answered)).toBe(true);
+  // Only now: on a phone, closing the sheet of the details has gone a step back as well.
+  await page.evaluate(() => window.letInOnBack());
   await next(page).click();
   await expect.poll(() => page.evaluate(() => window.waiting)).toBe(true);
   await page.goBack();

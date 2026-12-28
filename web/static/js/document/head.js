@@ -93,6 +93,8 @@ export function mountHead({ st, wide, els, onDraw }) {
 
   const paper = matchMedia('print');
   let drawnWide = wide.matches;
+  // The line, where a wider window hid it from under the keyboard before the draw.
+  let fromLine = null;
   const render = () => {
     // Drawn at the paper's width, so that the check once it has printed sees the difference.
     if (paper.matches) drawnWide = wide.matches;
@@ -102,6 +104,10 @@ export function mountHead({ st, wide, els, onDraw }) {
       shutQuestion(st);
       return;
     }
+    // Across a phone's width the notice and the line take each other's place, and the keyboard goes along.
+    const onNotice = document.activeElement.closest('.doc-top .callout');
+    const onLine = !phone.matches && (st.ctx.navLine.contains(document.activeElement) || (fromLine && document.activeElement === document.body));
+    fromLine = null;
     const card = callout();
     // On a phone what asks something is a line on the tabs, so that nothing stands above the page.
     const asks = phone.matches ? kindOf(card) : null;
@@ -114,6 +120,8 @@ export function mountHead({ st, wide, els, onDraw }) {
     }
     // Before the sheet shuts, so that it does not hand the keyboard back to a line that is going.
     setLine(st.ctx.navLine, asks ? askLine(card) : null);
+    const heir = onNotice && asks ? st.ctx.navLine.querySelector('button') : onLine && els.head.querySelector('.callout button');
+    if (heir) heir.focus({ preventScroll: true });
     if (asks !== 'questions' && asks !== 'look') shutQuestion(st);
     // Built only for an open sheet: its piece of the page is a picture to fetch.
     else if (st.asking) {
@@ -129,7 +137,9 @@ export function mountHead({ st, wide, els, onDraw }) {
   // The browser takes the keyboard from what the new width hides before it tells of the width.
   let hidden = null;
   document.addEventListener('focusout', (e) => {
-    if (!paper.matches && wide.matches !== drawnWide && !e.target.getClientRects().length) hidden = e.target;
+    if (paper.matches || e.target.getClientRects().length) return;
+    if (wide.matches !== drawnWide) hidden = e.target;
+    if (!phone.matches && st.ctx.navLine.contains(e.target)) fromLine = e.target;
   }, { capture: true, signal: events.signal });
   const cross = () => {
     // Laid out for paper, the window has the paper's width, which says nothing of the window.

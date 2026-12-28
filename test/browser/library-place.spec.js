@@ -130,6 +130,42 @@ test('leaving the sign-in question from a search forgets it', async ({ page, exp
   expect(await stored(page)).toEqual([]);
 });
 
+// The Library stands for a moment after nobody is signed in, until the address change is heard.
+test('words still waiting are not heard by meaning once the sign-in question is left', async ({ page, expectError }) => {
+  await page.clock.install({ time: 0 });
+  await answerFirstPages(page);
+  await page.goto('/#/library');
+  await expect(rows(page).first()).toBeVisible();
+  const box = await searchBox(page);
+  // Stopped, so that the wait after the last key is still running when the question is left.
+  await page.clock.pauseAt(60_000);
+  let asked = 0;
+  page.on('request', (r) => { if (r.url().includes('/api/search/close')) asked++; });
+  const listed = page.waitForResponse((r) => r.url().includes('/api/documents?') && r.url().includes('q=water'));
+  await box.fill('water');
+  await page.clock.runFor(500);
+  await listed;
+  await expect(page).toHaveURL(/q=water/);
+  await page.context().clearCookies();
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  const leave = page.getByRole('button', { name: 'Leave this page' });
+  await expect(leave).toBeVisible();
+  // The wait ends as it can by itself: nobody is signed in any more, and the router has still to hear of the move.
+  await page.evaluate(async () => {
+    const [{ hurry }, { askingSignIn }] = await Promise.all(['library/meaning.js', 'api.js'].map(window.appModule));
+    addEventListener('popstate', async () => {
+      if (location.hash !== '#/login') return;
+      // In microtasks, which all run before the next task: the one that tells the router.
+      while (askingSignIn()) await null;
+      hurry();
+    });
+  });
+  await leave.click();
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  expect(asked).toBe(0);
+});
+
 // Each signs in: on a stand-in of its own, or together they pass the sign-in limit of one minute.
 test.describe('signing in after a session expired', () => {
   test.use({ ownStandin: true });

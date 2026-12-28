@@ -205,7 +205,11 @@ function counts() {
 
 function toClose() {
   shut();
-  T.main.querySelector('#close')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  const group = T.main.querySelector('#close');
+  if (!group) return;
+  // A row or tile out of sight stands at an estimated height, which would end the scroll short of the group.
+  for (const row of T.main.querySelectorAll('.entry')) row.setAttribute('data-end', '');
+  group.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 // What is close in meaning has come under pages with the words: it and the line under "Library" change in place, and

@@ -1,3 +1,5 @@
+/* In a very large window the bar stays as large as on every other page. */
+.td-page > .bar { zoom: calc(1 / var(--window-scale)); }
 .td-page > .bar.td-find { width: min(468px, calc(100% - var(--space-24) * 2)); }
 /* While picking the bar for it has the foot; a search with words in it stands above. */
 .td-page > .bar.td-find.td-raised { bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-8)); }
@@ -16,10 +18,10 @@
 .td-pick .btn[aria-busy] .spinner { display: block; animation: turn var(--duration-spin) linear infinite, td-late 150ms step-end; }
 @keyframes td-late { from { width: 0; margin-right: calc(var(--space-8) * -1); border-width: 0; } }
 
-/* Room for the messages beside the bar; narrower, they stand above it as everywhere. */
+/* The messages stand beside the bar, and keep that place where there is none; narrower, they stand above it as everywhere. */
 @media (width >= 1280px) {
-  body:where(:has(.td-page > .bar)) .toasts { zoom: var(--window-scale); left: auto; right: max(var(--space-24), calc(50% - 620px)); bottom: calc(var(--safe-bottom) + 26px); align-items: flex-end; }
-  body:where(:has(.td-page > .bar)) .toast { max-width: min(370px, calc(100vw - var(--space-24) * 2)); }
+  body:where(:has(.td-page)) .toasts { left: auto; right: max(var(--space-24), calc(50% - var(--width-column-large) / 2)); bottom: calc(var(--safe-bottom) + 26px); align-items: flex-end; }
+  body:where(:has(.td-page)) .toast { max-width: min(370px, calc(100vw - var(--space-24) * 2)); }
 }
 @media (700px <= width < 1280px) {
   body:where(:has(.td-page > .td-raised)) .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + 2 * var(--size-bar) + var(--space-20)); }

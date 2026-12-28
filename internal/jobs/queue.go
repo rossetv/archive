@@ -56,6 +56,14 @@ func (q *Queue) waitCh() <-chan struct{} {
 // such as work redone on a document that is already finished.
 var Behind = map[string]bool{"behind": true}
 
+// Busy reports whether a job is running or due at now, those behind aside: work
+// that gives way to the queue has no need to give way to them.
+func Busy(ctx context.Context, r db.Queryer, now time.Time) (busy bool, err error) {
+	err = r.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM jobs j WHERE (state = 'running' OR state = 'queued' AND run_after <= ?)
+		AND NOT `+hasKey("j", "behind")+`)`, now.Unix()).Scan(&busy)
+	return busy, err
+}
+
 // Enqueue adds a job for the document, or returns the queued or running job of
 // the same kind, which is no longer behind once asked for without it. With a
 // nil tx it runs in its own transaction and wakes workers; otherwise it joins the caller's transaction and the caller calls

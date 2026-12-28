@@ -19,6 +19,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/store"
 )
 
@@ -190,9 +191,7 @@ func (p *Pipeline) nextFill(ctx context.Context) (f filling, wait time.Duration,
 		}
 	}
 	now := p.Now().Unix()
-	var due bool
-	if err := p.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM jobs WHERE state = 'running' OR state = 'queued' AND run_after <= ?)`,
-		now).Scan(&due); err != nil || due {
+	if busy, err := jobs.Busy(ctx, p.DB.R, p.Now()); err != nil || busy {
 		return f, fillBusy, err
 	}
 	var attribute int64

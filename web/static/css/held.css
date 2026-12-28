@@ -9,6 +9,9 @@
 .dk-pair { display: flex; gap: 6px; margin-top: 10px; }
 :is(.dk-under, .dk-why, .dk-hint).dk-bad { color: var(--colour-bad); }
 
+/* Under the sender, so that a subject of three lines is not under the stamp. */
+.dk-env > span.fg { right: auto; bottom: auto; left: calc(var(--cq) * 5); top: calc(var(--cq) * 15); }
+
 /* In the pile's place. */
 .dk-post-large { position: absolute; inset: 0; }
 .dk-post-large .dk-envs { position: absolute; left: 14px; top: 60px; width: 460px; height: 370px; }
@@ -40,9 +43,9 @@
 
 /* The small envelopes that wait, beside the cross. */
 .dk-minis { position: absolute; top: 20px; right: 80px; z-index: 3; display: flex; align-items: center; gap: 8px; width: 288px; height: 48px; padding: 0 4px; overflow-x: auto; scrollbar-width: none; }
-.dk-mini { flex: none; width: 52px; border-radius: 3px; opacity: .55; transition: opacity var(--duration-quick), translate var(--duration-quick); }
-@media (hover: hover) { .dk-mini:hover { opacity: 1; translate: 0 -2px; } }
-.dk-mini[aria-current] { opacity: 1; box-shadow: 0 0 0 2px var(--dk-wood-up), 0 0 0 4px var(--colour-accent); }
+.dk-minis > .dk-mini { flex: none; width: 52px; border-radius: 3px; opacity: .55; transition: opacity var(--duration-quick), translate var(--duration-quick); }
+@media (hover: hover) { .dk-minis > .dk-mini:hover { opacity: 1; translate: 0 -2px; } }
+.dk-minis > .dk-mini[aria-current] { opacity: 1; box-shadow: 0 0 0 2px var(--dk-wood-up), 0 0 0 4px var(--colour-accent); }
 
 .dk-open.of-mail .dk-col > * { flex: none; }
 .dk-set { margin: 24px 0 10px; font-size: var(--font-size-body); font-weight: 600; }
@@ -66,7 +69,7 @@
 @media (width > 1680px) and (height > 940px) {
   .dk-post .dk-envs > button { --cq-max: 2.92px; }
   .dk-post-large .dk-envs > button { --cq-max: 4.6px; }
-  .dk-mini { --cq-max: .52px; }
+  .dk-minis > .dk-mini { --cq-max: .52px; }
 }
 
 /* ---- a lower window, 900 to 1179, and one column ---- */
@@ -107,8 +110,8 @@
   .dk-error { margin-bottom: 8px; }
 }
 @media (pointer: coarse) {
-  .dk-mini { position: relative; }
-  .dk-mini::after { content: ''; position: absolute; inset: -6px -8px; }
+  .dk-minis > .dk-mini { position: relative; }
+  .dk-minis > .dk-mini::after { content: ''; position: absolute; inset: -6px -8px; }
   .dk-pair .btn { height: var(--size-touch); }
 }
-@media (prefers-reduced-motion: reduce) { .dk-mini, :is(.dk-who, .dk-way) button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dk-minis > .dk-mini, :is(.dk-who, .dk-way) button { transition: none; } }

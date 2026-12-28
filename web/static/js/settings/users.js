@@ -706,6 +706,7 @@ async function fill(p, arg) {
       const name = nameBox.value.trim();
       const to = emailBox.value.trim();
       const chosenOnly = how === 'only' ? [...only] : [];
+      const groups = how === 'groups' ? [...picked] : [];
       const madeFor = JSON.stringify([name, chosenOnly]);
       changes += 1;
       const work = (async () => {
@@ -721,7 +722,7 @@ async function fill(p, arg) {
           own = made = { id: group.id, madeFor };
         }
         try {
-          return await api.post('/api/invites', { name, email: to, group_ids: [...(how === 'groups' ? picked : []), ...(own ? [own.id] : [])] });
+          return await api.post('/api/invites', { name, email: to, group_ids: [...groups, ...(own ? [own.id] : [])] });
         } catch (e) {
           // An invite that may exist keeps the group made for it.
           if (!e.unanswered) {

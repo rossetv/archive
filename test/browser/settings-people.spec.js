@@ -158,6 +158,27 @@ test('a refused invite leaves no group behind', async ({ page, expectError }) =>
   expect((await read(page.request, '/api/groups')).groups).toHaveLength(before);
 });
 
+test('an invite gives what was chosen when its button was pressed', async ({ page }) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/groups', async (route) => {
+    if (route.request().method() === 'POST') await held;
+    return route.fallback();
+  });
+  await page.goto('/#/settings/users/invite');
+  await panel(page).locator('.about .chips .chip:enabled').first().click();
+  const asked = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/groups'));
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/invites'));
+  const answered = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/groups'));
+  await inviteSome(page, 'Devon', 'devon@example.com');
+  await asked;
+  await panel(page).getByRole('button', { name: 'The same as a group' }).click();
+  await expect(panel(page).locator('.about .chips .chip[aria-pressed="true"]')).toHaveCount(1);
+  release();
+  const own = await (await answered).json();
+  expect((await sent).postDataJSON().group_ids).toEqual([own.id]);
+});
+
 test('a recovery link is shown once', async ({ page }) => {
   await page.goto('/#/settings/users');
   await faceOf(page, 'Sam').click();

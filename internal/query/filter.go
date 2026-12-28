@@ -50,7 +50,9 @@ type Filter struct {
 	Senders, Types, Tags, People, Collections []int64
 	Attributes                                []AttributeFilter // read by ParseWith
 	Statuses                                  []string
-	AddedWeek                                 bool // only documents added in the last seven days
+	Piles                                     []Pile // any of them
+	Loose                                     bool   // only documents in no pile, whatever else is chosen
+	AddedWeek                                 bool   // only documents added in the last seven days
 	Which                                     authz.Which
 }
 
@@ -79,6 +81,16 @@ func Parse(v url.Values) (Filter, error) {
 		if *dst, err = parseIDs(name, v[name]); err != nil {
 			return f, err
 		}
+	}
+	if f.Piles, err = parsePiles(v["pile"]); err != nil {
+		return f, err
+	}
+	switch v.Get("loose") {
+	case "":
+	case "1":
+		f.Loose = true
+	default:
+		return f, fmt.Errorf("bad loose %q", v.Get("loose"))
 	}
 	if len(v["year"]) > maxValues {
 		return f, errors.New("too many year values")
@@ -201,6 +213,15 @@ func where(p authz.Principal, f Filter, alias string, skip Facet, extra []Clause
 		for _, t := range f.Tags {
 			and("EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = "+alias+".id AND dt.tag_id = ?)", t)
 		}
+	}
+	if len(f.Piles) > 0 {
+		cond, a := pilesSQL(alias, f.Piles)
+		and("("+cond+")", a...)
+	}
+	if f.Loose {
+		// Not by sender, type and stem: without a sender they compare as NULL.
+		piled, a := Piled(p, f.Which)
+		and("+"+alias+".id NOT IN ("+piled+")", a...)
 	}
 	for _, c := range f.Attributes {
 		cond, a := c.condition(alias)

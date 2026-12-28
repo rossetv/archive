@@ -61,6 +61,14 @@ func ParseWith(v url.Values, set attributes.Set) (Filter, error) {
 			f.Attributes = append(f.Attributes, c)
 		}
 	}
+	// Without senders or types there are no piles. Passing pile= over, as other
+	// choices that are off, would show every document.
+	if !set.On("sender") || !set.On("type") {
+		f.Loose = false
+		if len(f.Piles) > 0 {
+			f.Piles = []Pile{{}}
+		}
+	}
 	return f, nil
 }
 

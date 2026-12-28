@@ -34,7 +34,16 @@ func dbStatuses(in []string) []string {
 }
 
 func (s *Store) queryRows(ctx context.Context, p authz.Principal, sqlText string, args []any, withKey bool) ([]docRow, error) {
-	rs, err := s.db.R.QueryContext(ctx, sqlText, args...)
+	rows, err := scanRows(ctx, s.db.R, p, sqlText, args, withKey)
+	if err != nil {
+		return nil, err
+	}
+	return rows, s.dress(ctx, p, rows)
+}
+
+// scanRows reads the documents of a query of rowSelect, without what dress adds.
+func scanRows(ctx context.Context, q db.Queryer, p authz.Principal, sqlText string, args []any, withKey bool) ([]docRow, error) {
+	rs, err := q.QueryContext(ctx, sqlText, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -50,12 +59,15 @@ func (s *Store) queryRows(ctx context.Context, p authz.Principal, sqlText string
 		}
 		rows = append(rows, r)
 	}
-	if err := errors.Join(rs.Err(), rs.Close()); err != nil {
-		return nil, err
-	}
+	return rows, errors.Join(rs.Err(), rs.Close())
+}
+
+// dress leaves out of rows what is switched off and gives them their tags,
+// people and own values.
+func (s *Store) dress(ctx context.Context, p authz.Principal, rows []docRow) error {
 	set, err := attributes.Load(ctx, s.db.R)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for i := range rows {
 		if !set.On("sender") {
@@ -70,15 +82,15 @@ func (s *Store) queryRows(ctx context.Context, p authz.Principal, sqlText string
 	}
 	if set.On("tag") {
 		if err := s.fillList(ctx, rows, ListFields["tags"], func(r *docRow) *[]api.Ref { return &r.Tags }); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if set.On("person") {
 		if err := s.fillList(ctx, rows, ListFields["person"], func(r *docRow) *[]api.Ref { return &r.People }); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return rows, s.fillOwn(ctx, p, set, rows)
+	return s.fillOwn(ctx, p, set, rows)
 }
 
 // fillOwn sets on rows the value of the one attribute that shows on them, and
@@ -584,6 +596,14 @@ func (s *Store) facets(ctx context.Context, p authz.Principal, f query.Filter, a
 		return out, err
 	}
 	extra = append(extra, among...)
+	if f.Loose {
+		// Every count below would group the whole library again.
+		loose, err := s.looseClause(ctx, p, f.Which)
+		if err != nil {
+			return out, err
+		}
+		f.Loose, extra = false, append(extra, loose...)
+	}
 	where, args := query.Where(p, f, "d", query.FacetNone, extra...)
 	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where, args...).Scan(&out.Total); err != nil {
 		return out, err

@@ -227,9 +227,10 @@ test('a sweep turns to the next paper on a phone', async ({ page, isMobile }) =>
   await open(page);
   await grow(page, CAR);
   await view(page, CAR).locator('.td-full').evaluate((el) => {
-    const touch = (x) => new Touch({ identifier: 1, target: el, clientX: x, clientY: 200 });
-    el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [touch(300)] }));
-    el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches: [touch(180)] }));
+    // WebKit lets no script make a Touch, so plain events carry the points.
+    const touch = (type, points, x) => el.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { [points]: [{ clientX: x, clientY: 200 }] }));
+    touch('touchstart', 'touches', 300);
+    touch('touchend', 'changedTouches', 180);
   });
   await expect(view(page, BOILER)).toBeVisible();
 });

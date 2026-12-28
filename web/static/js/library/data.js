@@ -465,7 +465,7 @@ const has = (list, x) => list.some((y) => nameOf(y) === nameOf(x));
 // new waits until the list is opened, ordered or narrowed anew. gone: whether one the answer lacks has left for
 // certain. mine: whether a new one is there by the person's own doing, which takes its place at once. more: whether
 // further pages follow.
-function stay(have, fresh, gone, mine, more = false) {
+export function stay(have, fresh, gone, mine, more = false) {
   const now = new Map(fresh.map((x) => [nameOf(x), x]));
   const out = have.map((x) => now.get(nameOf(x)) ?? (gone(x) ? null : x)).filter(Boolean);
   fresh.forEach((x, i) => {
@@ -478,7 +478,7 @@ function stay(have, fresh, gone, mine, more = false) {
   return out;
 }
 
-const isMine = (d) => touched.has(d.id);
+export const isMine = (d) => touched.has(d.id);
 
 function stayDocs(dr) {
   const had = T.docs.length;
@@ -549,9 +549,9 @@ export async function load({ more = false, count = 0, marks, quiet = false, hold
   const due = T.covered < 0;
   // The same list again is redrawn around what is already there.
   const same = !more && query === T.query;
-  const still = same && hold && T.loaded && (T.docs.length > 0 || Boolean(T.piles?.piles.length || T.piles?.one_offs.length));
+  const still = same && hold && T.loaded && (T.docs.length > 0 || closeDocs().length > 0 || Boolean(T.piles?.piles.length || T.piles?.one_offs.length));
   // A kept list being checked has had what is close asked for as it was drawn.
-  if (same && !(quiet && T.unchecked)) changedList();
+  if (!more && !(quiet && T.unchecked)) changedList(hold);
   if (T.query && query !== T.query) forgetAnswers();
   // "Show more" keeps the cards too: one built anew would stand at an estimate until it came into view again.
   const before = (same || more) && snapshot();
@@ -593,7 +593,7 @@ export async function load({ more = false, count = 0, marks, quiet = false, hold
       const matched = dr && await matchTicked(dr.documents);
       if (mine !== M.seq) return false;
       T.matched = matched;
-      const known = still && (dr ? dr.documents.some((d) => has(T.docs, d))
+      const known = still && (dr ? !T.docs.length || dr.documents.some((d) => has(T.docs, d))
         : pr.piles.some((p) => has(T.piles.piles, p)) || pr.one_offs.some((d) => has(T.piles.one_offs, d)));
       if (known) {
         if (dr) stayDocs(dr);
@@ -608,7 +608,8 @@ export async function load({ more = false, count = 0, marks, quiet = false, hold
         T.next = dr?.next_cursor || '';
         T.marks = dr?.marks || [];
       }
-      T.matches = dr ? dr.total : fr.total;
+      // While only what is close in meaning is up, a paper with the words that has come since is not spoken of.
+      T.matches = dr ? T.docs.length && dr.total : fr.total;
       T.facets = fr;
       T.arrivals = ar;
       if (ar) M.ctx.setActivityCount(ar.activity_count);

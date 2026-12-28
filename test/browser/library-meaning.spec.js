@@ -48,7 +48,9 @@ const toDocument = async (page, id) => {
 const filed = (page) => page.evaluate(async () => (await window.appModule('library/data.js')).filed());
 // Past what the page does with an answer it has just had.
 const drawn = (page) => page.evaluate(() => new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve))); }));
-const toTrash = (page, id) => page.evaluate(async (doc) => (await fetch(`/api/documents/${doc}/trash`, { method: 'POST', headers: { 'X-Archive': '1', 'X-Requested-With': 'XMLHttpRequest' } })).status, id);
+// As the page's own buttons do.
+const change = (page, method, path, body) => page.evaluate(async ([m, p, b]) => { await (await window.appModule('api.js')).api[m](`/api/documents/${p}`, b); }, [method, path, body]);
+const toTrash = (page, id) => change(page, 'post', `${id}/trash`);
 const ids = (locator) => locator.evaluateAll((all) => all.map((el) => Number(el.dataset.id)));
 
 test('words no page has together come close in meaning, quoted, and are kept for the way back', async ({ page }) => {
@@ -64,12 +66,11 @@ test('words no page has together come close in meaning, quoted, and are kept for
   await toDocument(page, (await ids(close(page)))[0]);
   await page.goBack();
   await expect(close(page).first()).toContainText('Home insurance renewal');
-  // On the way back our own server is asked again, which has the vector.
-  await expect.poll(() => requests).toEqual([HEATING, HEATING]);
+  expect(requests).toEqual([HEATING]);
 
   await page.reload();
   await expect(close(page).first()).toContainText('Home insurance renewal');
-  expect(requests).toEqual([HEATING, HEATING, HEATING]);
+  expect(requests).toEqual([HEATING, HEATING]);
 });
 
 test('words of another language find the English papers', async ({ page }) => {
@@ -154,16 +155,13 @@ test('with no answer the words are searched all the same, and one line says so',
   await expect(close(page)).toHaveCount(0);
 });
 
-test('with no answer on the way back, what has left the Library still leaves what is close in meaning', async ({ page, standin, expectError }) => {
+test('with no answer on the way back, what the person put in the Trash still leaves what is close in meaning', async ({ page, standin }) => {
   const box = await open(page);
   await box.fill(HEATING);
   await expect(close(page).first()).toBeVisible();
-  const [opened, moved, ...rest] = await ids(close(page));
+  const [opened, ...rest] = await ids(close(page));
   await toDocument(page, opened);
-  expect(await toTrash(page, opened)).toBe(204);
-  // As if it had gone to a collection this person cannot see.
-  await page.route(`**/api/documents/${moved}`, (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
-  expectError(404, `/api/documents/${moved}`);
+  await toTrash(page, opened);
   await page.route('**/api/search/close*', (route) => route.fulfill({ json: { state: 'silent', documents: [] } }));
   await fetch(`${standin.info.control}/embeds`, { method: 'POST', signal: AbortSignal.timeout(10_000) });
   const requests = asked(page);
@@ -285,15 +283,14 @@ test('a title corrected on a result’s own page is the one shown on the way bac
   await expect(close(page).first()).toBeVisible();
   const [id] = await ids(close(page));
   await toDocument(page, id);
-  const res = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { title: 'Boiler cover, corrected' } });
-  expect(res.status()).toBe(200);
+  await change(page, 'patch', id, { title: 'Boiler cover, corrected' });
   await fetch(`${standin.info.control}/embeds`, { method: 'POST', signal: AbortSignal.timeout(10_000) });
   await page.goBack();
   await expect(page.locator(`.l-find-under .l-card[data-id="${id}"]`)).toContainText('Boiler cover, corrected');
   expect(await sent(standin)).toEqual([]);
 });
 
-test('a document moved out of reach leaves what is close in meaning, and does not come back with the words', async ({ page, context, standin, playwright }) => {
+test('a document moved out of reach does not come back with the words', async ({ page, context, standin, playwright }) => {
   const alex = await playwright.request.newContext({
     baseURL: standin.url, ignoreHTTPSErrors: true,
     extraHTTPHeaders: { Cookie: `__Host-archive=${standin.info.alex.session}`, 'X-Archive': '1', Origin: standin.url },
@@ -306,21 +303,16 @@ test('a document moved out of reach leaves what is close in meaning, and does no
   const card = (id) => page.locator(`.l-find-under .l-card[data-id="${id}"]`);
   await box.fill(HEATING);
   await expect(close(page).nth(1)).toBeVisible();
-  const [first, second] = await ids(close(page));
+  const [first] = await ids(close(page));
 
   await move(first);
-  // As when an upload has been filed: the list is fetched again with nothing said.
-  await filed(page);
-  await expect(card(first)).toHaveCount(0);
-
-  await move(second);
   await (await searchBox(page)).fill(WARRANTY);
   await expect(close(page).first()).toContainText('Appliance warranty');
   const answered = page.waitForResponse('**/api/search/close*');
   await (await searchBox(page)).fill(HEATING);
   await answered;
   await expect(close(page).first()).toContainText('Home insurance');
-  await expect(card(second)).toHaveCount(0);
+  await expect(card(first)).toHaveCount(0);
   await alex.dispose();
 });
 
@@ -346,6 +338,61 @@ test('with filters on, no page and no answer, what is said still says meaning ga
   await expect(page.locator('.l-find-none')).toContainText('isn’t answering just now');
 });
 
+// Each paper close in meaning and where it stands.
+const lying = (page) => close(page).evaluateAll((all) => all.map((el) => { const r = el.getBoundingClientRect(); return [el.dataset.id, r.x, r.y].map(Math.round).join(); }));
+
+// The list as it is asked for again when an upload has been filed, and what is drawn of it.
+async function news(page) {
+  const listed = page.waitForResponse((r) => r.url().includes('/api/documents?'));
+  await filed(page);
+  await (await listed).finished();
+  await drawn(page);
+}
+
+test('a paper with the words that comes while only close ones are up waits, and moves none of them', async ({ page, standin }) => {
+  const box = await open(page);
+  await box.fill(HEATING);
+  await expect(close(page).first()).toBeVisible();
+  // What the desk gives way with has ended.
+  await page.waitForTimeout(800);
+  const before = await lying(page);
+  const near = await ids(close(page));
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  const other = documents.find((d) => !near.includes(d.id)).id;
+  const res = await page.request.patch(`/api/documents/${other}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { title: HEATING } });
+  expect(res.status()).toBe(200);
+  await news(page);
+  expect(await lying(page)).toEqual(before);
+  await expect(finds(page)).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(`.l-open .l-card[data-id="${other}"]`).first()).toBeVisible();
+  await expect(finds(page)).toHaveCount(1);
+});
+
+test('a paper that comes closer in meaning than one that is up waits until the search is made again', async ({ page }) => {
+  let come = false;
+  await page.context().route(/\/api\/documents\/9001\/(thumb|pages\/)/, (route) => route.fulfill({ status: 204 }));
+  await page.route('**/api/search/close*', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    if (come) json.documents.splice(1, json.documents.length - 1, { ...json.documents[1], id: 9001, title: 'Just in' });
+    await route.fulfill({ response, json });
+  });
+  const box = await open(page);
+  await box.fill(HEATING);
+  await expect(close(page).nth(1)).toBeVisible();
+  await page.waitForTimeout(800);
+  const before = await lying(page);
+  const requests = asked(page);
+  come = true;
+  await news(page);
+  await page.waitForTimeout(300);
+  expect(await lying(page)).toEqual(before);
+  expect(requests).toEqual([]);
+  await page.reload();
+  await expect(close(page).filter({ hasText: 'Just in' })).toBeVisible();
+});
+
 test('an answer asked for earlier that comes after a later one is dropped', async ({ page }) => {
   const box = await open(page);
   await box.fill(HEATING);
@@ -364,10 +411,10 @@ test('an answer asked for earlier that comes after a later one is dropped', asyn
     await route.fulfill({ response });
   });
   const card = page.locator(`.l-find-under .l-card[data-id="${second}"]`);
-  expect(await toTrash(page, first)).toBe(204);
+  await toTrash(page, first);
   await filed(page);
   await fetched.held;
-  expect(await toTrash(page, second)).toBe(204);
+  await toTrash(page, second);
   await filed(page);
   await expect(card).toHaveCount(0);
   const late = page.waitForResponse('**/api/search/close*');

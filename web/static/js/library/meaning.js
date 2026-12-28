@@ -1,7 +1,7 @@
 // What is close in meaning to the search: when it is asked for, what was answered this visit, and what comes of it.
-import { askingSignIn, ENTRY } from '../api.js';
+import { askingSignIn, ENTRY, touched } from '../api.js';
 import { S, T, M } from './state.js';
-import { apiQuery, listed, writeAddress } from './data.js';
+import { apiQuery, listed, writeAddress, stay, isMine } from './data.js';
 import { filterParams } from './filters.js';
 import { learnNames } from './more.js';
 import { fallBack, unread, drawFound as show, say } from './find.js';
@@ -21,7 +21,8 @@ let timer = null;
 let flight = null; // {key, aborter}
 // How many times what is up has been asked for again.
 let refreshes = 0;
-let again = false;
+// Null, or that what is up is to be asked for again: true where it stays as it lies but for what the person did.
+let again = null;
 
 const forget = () => { answers.clear(); silent = ''; };
 addEventListener('archive:signout', forget);
@@ -54,9 +55,9 @@ export function stop() {
   flight = null;
 }
 
-// The list was changed under the search, so what was answered is asked for again, and stands until it comes.
-export function changedList() {
-  again = true;
+// The list was asked for again under the search. By the person: what was answered is too, and stands until it comes.
+export function changedList(hold) {
+  if (again !== false) again = hold;
 }
 
 // What is to be asked for the list as it stands, or null. needs: the words came with the address, and the text to send
@@ -69,7 +70,7 @@ function wanted() {
   const params = filterParams();
   // Only where the list has documents with the words are they left out of the answer.
   if (!T.matches) params.delete('q');
-  return { ask: S.ask, params, key: JSON.stringify([S.ask, String(params)]) };
+  return { ask: S.ask, params, key: JSON.stringify([S.ask, String(filterParams())]) };
 }
 
 function sameHolder() {
@@ -83,6 +84,8 @@ function sameHolder() {
 export function sync() {
   if (!T.lib || !T.loaded || T.busy || T.stale || T.error || !M.ctx.me() || T.query !== apiQuery()) return;
   sameHolder();
+  const hold = again;
+  again = null;
   const want = wanted();
   if (!want) {
     if (T.close) {
@@ -99,10 +102,9 @@ export function sync() {
     else T.close = { key: want.key, state: 'due', documents: [] };
     // What a document steps through follows what is now up.
     listed();
-    // Also what was kept from before the person went elsewhere, where a document may have changed or gone.
-    if (kept && (again || kept.visit !== T.lib)) refresh(want);
-  } else if (again && T.close.state === 'ok') refresh(want);
-  again = false;
+    // Also what was kept from before the person went elsewhere, where they may have changed one of them.
+    if (kept) refresh(want, hold ?? true);
+  } else if (hold !== null && T.close.state === 'ok') refresh(want, hold);
   // Words still being read are not to be sent: what comes of the reading brings it back here.
   if ((T.close.state === 'due' || T.close.state === 'wait') && !timer && !unread()) schedule(want);
 }
@@ -129,18 +131,19 @@ async function post(params, text, signal) {
 // A result close in meaning opens at its page with no words to mark.
 function kept(res) {
   if (res.facets) learnNames(res.facets);
-  return { state: res.state, documents: res.documents.map((d) => ({ ...d, near: true })), facets: res.facets, visit: T.lib };
+  return { state: res.state, documents: res.documents.map((d) => ({ ...d, near: true })), facets: res.facets };
 }
+
+const standing = (key) => answers.get(key) || (T.close?.key === key && T.close);
 
 // Takes out of a kept answer what is in Trash by now, or out of this person's reach. Each document is asked for by
 // itself, so that nothing is sent to be heard by meaning again.
-async function prune(key, mine) {
+async function prune(key, mine, hold) {
   const lib = T.lib;
-  const kept = answers.get(key) || (T.close?.key === key && T.close);
+  const kept = standing(key);
   if (!kept) return;
-  kept.visit = lib;
   const gone = new Set();
-  await Promise.all(kept.documents.map(async (d) => {
+  await Promise.all(kept.documents.filter((d) => !hold || isMine(d)).map(async (d) => {
     try {
       if ((await M.ctx.api.get(`/api/documents/${d.id}`, { ask: false })).in_trash) gone.add(d.id);
     } catch (e) {
@@ -205,17 +208,19 @@ async function send() {
   arrive();
 }
 
-async function refresh(want) {
+// hold: as in load(), and then only what the person did is worth asking for.
+async function refresh(want, hold) {
+  if (hold && !touched.size) return;
   const lib = T.lib;
   const mine = ++refreshes;
-  const standing = answers.get(want.key);
-  if (standing) standing.visit = lib;
   const res = await post(want.params, want.ask);
   // One asked for earlier may come after a later one, and would bring back what has gone since.
   if (left(lib) || mine !== refreshes) return;
   // With no answer, what is kept stands, less what has gone.
-  if (res.state !== 'ok') return prune(want.key, mine);
+  if (res.state !== 'ok') return prune(want.key, mine, hold);
   const got = kept(res);
+  const had = standing(want.key);
+  if (hold && had) got.documents = stay(had.documents, got.documents, isMine, isMine);
   answers.set(want.key, got);
   if (T.close?.key !== want.key || wanted()?.key !== want.key) return;
   const still = new Set(got.documents.concat(T.docs).map((d) => d.id));
@@ -288,8 +293,8 @@ async function followFallback() {
   if (T.lib === lib) follow(keyboardFree());
 }
 
-// The documents close in meaning that are listed, under the words or alone.
-export const closeDocs = () => (S.q && T.close?.state === 'ok' ? T.close.documents : []);
+// The documents close in meaning that are listed, under the words or alone. One that has the words is listed for them.
+export const closeDocs = () => (S.q && T.close?.state === 'ok' ? T.close.documents.filter((d) => !T.docs.some((x) => x.id === d.id)) : []);
 const waiting = () => T.close?.state === 'due' || T.close?.state === 'wait';
 
 // What stands where no page has the words and meaning stands alone: {waiting, documents}, or null.

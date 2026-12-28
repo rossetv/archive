@@ -19,6 +19,8 @@ const READ_KEYS = ['sender', 'type', 'person', 'collection', 'year'];
 // The wait after the last key.
 const REST = 120;
 const NO_ANSWER = 'Search by meaning isn’t answering just now.';
+const LOOKING = 'Looking for what comes close in meaning…';
+const NOTHING_CLOSE = 'Nothing else comes close in meaning.';
 
 // Whether what is in the box is still on its way to being read.
 export const unread = () => Boolean(M.timers.read || T.aborter);
@@ -446,7 +448,12 @@ const quiet = (text) => h('p', { class: 'l-find-quiet' }, text);
 // Below the finds, so that nothing above moves when it comes.
 function close_() {
   const found = meaning.closeDocs();
-  if (!found.length) return T.close?.state === 'silent' && (T.docs.length || meaning.alone()) ? quiet(NO_ANSWER) : null;
+  if (!found.length) {
+    const state = T.close?.state;
+    if (meaning.alone()?.waiting || (T.docs.length && (state === 'due' || state === 'wait'))) return quiet(LOOKING);
+    if (!T.docs.length) return null;
+    return state === 'silent' ? quiet(NO_ANSWER) : state === 'ok' ? quiet(NOTHING_CLOSE) : null;
+  }
   const host = h('div', { class: 'l-card-spread' });
   blocks(host, found, (d) => card(d, { said: d.match?.quote ? `“${d.match.text}”` : undefined }));
   return [h('h2', { class: 'l-find-lab' }, 'Close in meaning', h('span', null, fmtN(found.length))), host];

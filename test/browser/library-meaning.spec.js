@@ -14,6 +14,7 @@ const HEATING = 'cover if the heating breaks';
 const WARRANTY = 'Garantie Spülmaschine';
 const SERVICE = 'when is the boiler service due';
 const NO_ANSWER = 'Search by meaning isn’t answering just now.';
+const LOOKING = 'Looking for what comes close in meaning…';
 
 // A request kept back until it is let go, which makes certain what comes first.
 const gate = () => {
@@ -84,7 +85,7 @@ test('what comes close goes under the finds, and moves no paper above it', async
   await box.fill('salary 2025');
   const first = finds(page).first();
   await expect(first).toBeVisible();
-  await expect(page.locator('.l-find-under')).toBeEmpty();
+  await expect(quiet(page)).toHaveText(LOOKING);
   // What the desk gives way with has ended.
   await page.waitForTimeout(800);
   const before = await first.boundingBox();
@@ -93,6 +94,20 @@ test('what comes close goes under the finds, and moves no paper above it', async
   await expect(close(page).filter({ hasText: 'Payslip' })).not.toHaveCount(0);
   expect(await first.boundingBox()).toEqual(before);
   expect(await first.evaluate((el) => el.kept)).toBe(true);
+});
+
+test('a search no page answers says it is looking, and one with nothing more close says that', async ({ page }) => {
+  const held = gate();
+  await page.route('**/api/search/close*', async (route) => { await held.held; await route.fulfill({ json: { state: 'ok', documents: [] } }); });
+  const box = await open(page);
+  await box.fill('xylophone zebra');
+  await expect(quiet(page)).toHaveText(LOOKING);
+  await expect(finds(page)).toHaveCount(0);
+  held.release();
+  await expect(page.locator('.l-find-none')).toContainText('none comes close in meaning');
+  await (await searchBox(page)).fill('salary 2025');
+  await expect(finds(page).first()).toBeVisible();
+  await expect(quiet(page)).toHaveText('Nothing else comes close in meaning.');
 });
 
 test('the typed words are sent once, and nothing where filters or figures say it all', async ({ page, standin }) => {

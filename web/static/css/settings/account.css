@@ -1,3 +1,29 @@
-/* not yet on the board */
-.self-start { align-self: flex-start; }
-.setup-key { display: block; padding: var(--space-12); border-radius: var(--radius-field); background: var(--colour-field-bg); box-shadow: var(--edge-field); word-break: break-all; user-select: all; }
+.p-account .side { padding-left: var(--space-32); }
+.p-account .me { display: flex; align-items: center; gap: 18px; padding-bottom: var(--space-20); }
+.p-account .me > div { min-width: 0; }
+.p-account .wraps { min-width: 0; overflow-wrap: anywhere; }
+.p-account .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-account .thing > .hint { margin-bottom: var(--space-4); overflow-wrap: anywhere; }
+.p-account .thing > h4 { margin: var(--space-14) 0; }
+.p-account .devices-row { padding: 0 0 var(--space-8) var(--space-10); }
+.p-account .thing > .foot { margin-top: auto; padding-top: var(--space-16); }
+.p-account .side .items > .items:empty { display: none; }
+.p-account .add-passkey { display: flex; }
+.p-account .claude { display: grid; gap: var(--space-10); }
+.p-account .claude:empty { display: none; }
+.p-account .needs { display: block; }
+.p-account .trouble .copy-line { margin-top: var(--space-10); }
+
+/* A row's form opens under it, in line with its words. */
+.p-account .inline-form { display: grid; gap: var(--space-12); width: 100%; min-width: 0; padding: var(--space-4) 0 var(--space-14) 38px; outline: 0; }
+.p-account .qr-line { display: flex; align-items: flex-start; gap: 18px; }
+.p-account .qr-line > div { display: grid; justify-items: start; gap: var(--space-10); min-width: 0; }
+.p-account .qr { flex: none; width: 116px; height: 116px; border-radius: 8px; }
+.p-account .qr-line a { font-size: var(--font-size-callout); }
+.p-account .sb-key { font-family: var(--font-mono); font-size: 15px; letter-spacing: .06em; overflow-wrap: anywhere; user-select: all; }
+
+@media (width < 900px) {
+  .p-account .side { padding-left: var(--space-20); }
+  .p-account .inline-form { padding-left: 0; }
+  .p-account .qr-line { flex-wrap: wrap; }
+}

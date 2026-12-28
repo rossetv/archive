@@ -487,6 +487,20 @@ async function tagsAsked(page, standin, where, more) {
   return { id, asked, box, press, file, fileAgain, takeOff, ends };
 }
 
+test('a suggested tag offered in its place can still be added beside the one held', async ({ page, standin }) => {
+  const id = await plan(page);
+  await elsewhere(page, standin, id, { remove_tags: (await read(page, id)).tags.map((t) => t.id), add_tags: [{ name: 'tax' }] });
+  await asks(page, id, { field: 'tag', others: [{ value: 'bills' }] });
+  await page.goto(`/#/review/${id}`);
+  await readIt(page, button(bar(page), 'bills'));
+  await button(bar(page), 'Something else…').click();
+  await readIt(page, button(bar(page), 'Add another…'));
+  await button(bar(page), 'Add another…').click();
+  await readIt(page, button(bar(page), 'bills'));
+  await button(bar(page), 'bills').click();
+  await expect.poll(async () => (await tagsOf(page, id)).sort()).toEqual(['bills', 'tax']);
+});
+
 for (const where of ['Review', 'the document\'s own page']) {
   test(`where Tags holds one, "Add another…" adds beside "Something else…", on ${where}`, async ({ page, standin }) => {
     const { asked, press, file, ends } = await tagsAsked(page, standin, where, []);

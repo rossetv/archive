@@ -469,11 +469,13 @@ function takesNames(field) {
   return field === 'sender' || field === 'person' || field === 'tag' || kind === 'one' || kind === 'several';
 }
 
-// A name that is a button on the question is not offered again under its box. Numbers and the like stay: they are compared there.
+// A name that is a button on the question is not offered again under its box. While a name is being added it stays, as
+// pressing it on the question replaces; and numbers and the like stay, to be compared there.
 function fresh(name) {
   const was = V.offered;
   const { field } = S.doubt();
-  return !(takesNames(field) && was?.step === S.step && was.field === field && was.values.some((v) => sameName(v, name)));
+  if (!takesNames(field) || S.step.how[field]?.adds) return true;
+  return !(was?.step === S.step && was.field === field && was.values.some((v) => sameName(v, name)));
 }
 const unoffered = (names) => names.filter((c) => fresh(c.dataset.value));
 

@@ -206,6 +206,21 @@ test('a paper already there is offered to be looked at', async ({ page }) => {
   await expect.poll(() => hashOf(page)).toBe(`${OPEN}&paper=1`);
 });
 
+test('several papers already there are listed by Show, each to be opened, and closing the tray ends it', async ({ page }) => {
+  let id = 0;
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ json: { results: [{ document_id: ++id, duplicate: true }] } }) : route.fallback()));
+  await at(page, '#/library');
+  await add(page, { name: 'again.pdf', buffer: Buffer.from('x') }, { name: 'twice.pdf', buffer: Buffer.from('y') });
+  await message(page).filter({ hasText: '2 already here' }).getByRole('button', { name: 'Show' }).click();
+  for (const name of ['again.pdf', 'twice.pdf']) await expect(tray(page).getByRole('link', { name: `Open ${name}` })).toBeVisible();
+  await tray(page).getByRole('button', { name: 'Dismiss' }).click();
+  await expect(tray(page)).toHaveCount(0);
+  await page.locator('.l-desk [data-key^="folder-"]').first().click();
+  await expect.poll(() => hashOf(page)).toContain('collection=');
+  await expect(message(page)).toHaveCount(0);
+});
+
 test('after a reload half-way, what was not sent is said and can be added again', async ({ page }) => {
   await page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? undefined : route.fallback()));
   await at(page, OPEN);

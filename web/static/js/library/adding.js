@@ -265,6 +265,8 @@ function sayProblems() {
   const [one] = bad;
   const many = bad.length > 1;
   const same = bad.every((r) => r.state === 'same');
+  // A single one is said and done with; several stay, for Show to list.
+  const over = same && !many;
   const text = many || same ? words(bad) : `${one.name}: ${one.reason}`;
   const action = many ? { label: 'Show', fn: openTray }
     : same ? { label: 'Look', fn: () => openPaper(one.id) }
@@ -274,15 +276,15 @@ function sayProblems() {
   // The one before is told again here, and nothing else would take it away.
   problem?.close();
   // What is only already here is over; what did not arrive stays until seen to, as in the tray.
-  if (same) queueMicrotask(() => forgetRows(bad));
+  if (over) queueMicrotask(() => forgetRows(bad));
   const handle = toast(text, {
     kind: bad.some((r) => r.state === 'failed') ? 'bad' : '',
     action: action || undefined,
-    sticky: !same,
-    dismiss: same ? undefined : () => forgetRows(bad),
+    sticky: !over,
+    dismiss: over ? undefined : () => forgetRows(bad),
   });
   // One that is over leaves by itself, and is not closed with the rows that went.
-  problem = same ? null : handle;
+  problem = over ? null : handle;
 }
 
 function sayChanges(changed) {

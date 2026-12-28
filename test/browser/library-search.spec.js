@@ -220,7 +220,7 @@ for (const [screen, width] of [['a phone', 360], ['a laptop', 1440]]) test(`on $
   expect(clear).toBe(true);
 });
 
-test('a card leaves its amount to the line under it only where that line says it', async ({ page }) => {
+test('a card keeps its amount whatever the line under it says', async ({ page }) => {
   await page.route('**/api/documents?*', async (route) => {
     const res = await route.fetch();
     const body = await res.json();
@@ -233,7 +233,7 @@ test('a card leaves its amount to the line under it only where that line says it
   await page.goto('/#/library?q=insurance&view=grid');
   await expect(rows(page).nth(0).locator('.own-line')).toHaveText('£412.00');
   await expect(rows(page).nth(1).locator('.match')).toBeVisible();
-  await expect(rows(page).nth(1).locator('.own-line')).toHaveCount(0);
+  await expect(rows(page).nth(1).locator('.own-line')).toHaveText('£412.00');
 });
 
 test('on a row a long sender gives way, and a short name and a person stay whole', async ({ page, isMobile }) => {

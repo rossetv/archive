@@ -532,3 +532,27 @@ for (const area of ['email', 'users', 'account', 'filing', 'claude', 'collection
     }
   });
 }
+
+/* ---------- long titles ---------- */
+
+test('what Claude did to documents with long titles stays on its tile, below the name', async ({ page }) => {
+  await page.route('**/api/connector', async (route) => {
+    const told = await (await route.fetch()).json();
+    const what = ['Changed the collection of Vehicle excise duty reminder for the family estate car', 'Changed the tags of Annual home insurance renewal schedule and policy 2026'];
+    return route.fulfill({ json: { ...told, activity: what.map((x) => ({ ...told.activity[0], what: x })) } });
+  });
+  for (const viewport of [page.viewportSize(), { width: 1440, height: 900 }, { width: 1280, height: 800 }]) {
+    const size = `${viewport.width}x${viewport.height}`;
+    await page.setViewportSize(viewport);
+    await board(page);
+    await expect(tile(page, 'claude').locator('.art-bubble')).toHaveCount(2);
+    const out = await tile(page, 'claude').evaluate((el) => {
+      const [top, bottom] = [el.querySelector('header').getBoundingClientRect().bottom, el.getBoundingClientRect().bottom];
+      return [...el.querySelectorAll('.art-face.art-claude, .art-bubble, .art-bubble *')].map((x) => [x.textContent, x.getBoundingClientRect()])
+        .filter(([, r]) => r.top < top || r.bottom > bottom).map(([text]) => text);
+    });
+    expect(out, size).toEqual([]);
+    // Cut short for the eye alone.
+    await expect(tile(page, 'claude'), size).toContainText('Annual home insurance renewal schedule and policy 2026');
+  }
+});

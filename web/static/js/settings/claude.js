@@ -51,7 +51,10 @@ export const tile = {
     const head = tileHead('Claude', faces(connected(data)));
     if (state.problem) return [head, says(state.problem.summary)];
     if (lately.length) {
-      return [head, talk(...lately.map((a, i) => bubble(a.what, `for ${first(a.for)}, ${ago(a.at)}`, { last: i === lately.length - 1 })))];
+      const said = lately.map((a, i) => bubble(a.what, `for ${first(a.for)}, ${ago(a.at)}`, { last: i === lately.length - 1 }));
+      // On the bubble itself, which leaves the tile as it travels.
+      if (said.length > 1) said.forEach((el) => el.classList.add('of-two'));
+      return [head, talk(...said)];
     }
     return [head, connected(data).length ? says(ASK, 'No changes by me yet') : says('Connect me, then ask “What is in my Archive?”', 'I see only what you can')];
   },

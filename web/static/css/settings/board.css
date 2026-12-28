@@ -142,11 +142,13 @@
 .t-account .me { display: flex; align-items: center; gap: 18px; margin-top: 18px; }
 .t-account .me > div { min-width: 0; }
 .t-account .me b { display: block; font-size: var(--font-size-title-3); font-weight: var(--font-weight-semibold); letter-spacing: var(--letter-spacing-title-2); line-height: 26px; overflow-wrap: anywhere; }
+.t-account .me .sb-quiet { overflow: hidden; text-overflow: ellipsis; }
 .t-account .me + .sb-quiet { margin-top: 18px; }
 .t-account footer { display: flex; align-items: flex-end; justify-content: space-between; margin-top: auto; }
 .t-account .mine { display: grid; gap: var(--space-8); margin-top: 22px; }
 .t-account .mine .row { display: flex; gap: 22px; }
-.t-account .mini { display: grid; justify-items: center; gap: var(--space-8); max-width: 90px; font-size: var(--font-size-footnote); }
+.t-account .mini { max-width: 90px; overflow-x: clip; font-size: var(--font-size-footnote); text-align: center; text-overflow: ellipsis; }
+.t-account .mini .art-folder { margin: 0 auto var(--space-8); }
 
 .t-theme .sky { --step: 44px; position: relative; display: flex; padding: var(--space-4); border-radius: var(--radius-pill); background: var(--colour-field-bg); box-shadow: var(--edge-track); }
 .t-theme .sky button { position: relative; display: grid; place-items: center; width: var(--step); height: var(--step); border-radius: 50%; color: var(--colour-text-secondary); transition: color var(--duration-standard); }
@@ -162,6 +164,16 @@
 /* As tall as the faces that stand beside the name, so that nothing moves when they come. */
 .sboard:not(.small) .t-claude header { min-height: 26px; }
 .t-claude .art-talk { margin: auto 0; }
+/* What it says is as long as a document's title, and the tile is not. */
+.t-claude .art-bubble :is(p, small) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+/* On the line it has in any other bubble, though a box of its own. */
+.t-claude .art-bubble small { position: relative; top: var(--space-2); line-height: calc(var(--font-size-callout) * 1.35); -webkit-line-clamp: 2; }
+.t-claude .art-bubble.of-two small { -webkit-line-clamp: 1; }
+@media (width >= 900px) {
+  :is(.t-users, .t-ai) .sb-quiet, .t-email .came span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .t-claude .art-bubble.of-two p { -webkit-line-clamp: 1; }
+  .t-claude .art-bubble.of-two.art-last p { -webkit-line-clamp: 2; }
+}
 
 .t-collections .shelf { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-10); margin: auto 0; }
 
@@ -208,6 +220,7 @@
   .t-collections .stand > b { margin-top: 9px; }
   .t-users .art-face.art-l { --d: 54px; }
   .sboard .tile:is(.t-users, .t-collections, .t-claude) .inner { padding-block: var(--space-14); }
+  .t-claude .art-bubble.of-two.art-last p { -webkit-line-clamp: 1; }
   .sboard .tile:is(.t-ai, .t-log) .inner { padding-block: var(--space-10); }
 }
 
@@ -269,6 +282,7 @@
   .t-users .art-face.art-l { --d: 54px; }
   .sboard.with-people .t-users .faces { justify-content: space-between; gap: 0; }
   .t-filing .art-pile { flex: none; height: 214px; margin: var(--space-8) var(--space-8) var(--space-6); }
+  .t-filing .art-note p { -webkit-line-clamp: 4; }
   .t-filing .tell { margin: 0; }
   .t-filing .tell .field { height: var(--size-control-sheet); }
   .t-filing .tell .round { width: 38px; height: 38px; }

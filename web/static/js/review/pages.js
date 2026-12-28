@@ -48,7 +48,8 @@ addEventListener('resize', () => document.querySelectorAll('.rv-page').forEach(l
 function sized(sheets, id, doubts) {
   // A sheet zoomed while off screen is looked at again as it comes into view.
   const seen = new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) look(e.target); }));
-  const observer = new ResizeObserver((entries) => entries.forEach(({ target: el }) => {
+  // A picture can size its sheet the moment it is set, which is reported as an error unless the work waits a frame.
+  const observer = new ResizeObserver((entries) => requestAnimationFrame(() => entries.forEach(({ target: el }) => {
     const img = el.querySelector('img:not(.page-soft)');
     if (!img || !el.clientWidth) return;
     if (!img.getAttribute('src')) {
@@ -59,7 +60,7 @@ function sized(sheets, id, doubts) {
       return;
     }
     look(el);
-  }));
+  })));
   sheets.forEach((el) => {
     observer.observe(el);
     seen.observe(el);

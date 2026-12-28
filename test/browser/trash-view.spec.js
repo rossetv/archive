@@ -32,10 +32,27 @@ test('turning stops at the ends, and closing gives the focus to the paper shown 
   await car.getByRole('button', { name: 'Next paper' }).click();
   const boiler = view(page, BOILER);
   await expect(boiler.getByRole('status')).toHaveText(`2 of 11, ${BOILER.title}`);
-  await expect(boiler.getByRole('button', { name: 'Put it back' })).toBeFocused();
+  await expect(boiler.getByRole('button', { name: 'Next paper' })).toBeFocused();
   await boiler.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(nameOf(page, BOILER)).toBeFocused();
+});
+
+test('pressing an arrow again steps on, and at the end does nothing', async ({ page }) => {
+  await open(page);
+  const car = await grow(page, CAR);
+  const sent = [];
+  page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.url()); });
+  await car.getByRole('button', { name: 'Next paper' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(view(page, BOILER)).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(view(page, TAX).getByRole('button', { name: 'Next paper' })).toBeFocused();
+  for (let i = 3; i < 12; i++) await page.keyboard.press('Enter');
+  const last = page.getByRole('dialog');
+  await expect(last.getByText('11 of 11', { exact: true })).toBeVisible();
+  await expect(last.getByRole('button', { name: 'Next paper' })).toBeFocused();
+  expect(sent).toEqual([]);
 });
 
 test('a key held with a modifier is left to the browser', async ({ page }) => {
@@ -125,7 +142,7 @@ test('who may only delete has no Put it back', async ({ page }) => {
 
 test('a yes closes the paper, which the tray then holds', async ({ page }) => {
   await open(page);
-  await nameOf(page, QUOTE).click();
+  await nameOf(page, QUOTE).press('Enter');
   await view(page, QUOTE).getByRole('button', { name: 'Yes, let go' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page).toHaveURL(/#\/trash$/);

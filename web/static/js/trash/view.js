@@ -64,7 +64,8 @@ function keys(e) {
 function arrow(by, name, label) {
   return h('button', {
     type: 'button', class: `icon-btn glass td-arrow td-${name}`, 'aria-label': label, 'data-key': `view-${name}`,
-    onclick: () => turn(by),
+    // Focused by hand, since not every browser focuses a clicked button: pressing again then steps on.
+    onclick: (e) => { e.currentTarget.focus({ preventScroll: true }); turn(by); },
   }, icon(`chevron-${name === 'prev' ? 'left' : 'right'}`));
 }
 
@@ -184,8 +185,10 @@ export function showPaper(id, { from, still: atOnce = false } = {}) {
   view.prev.setAttribute('aria-disabled', String(ids.indexOf(id) <= 0));
   view.next.setAttribute('aria-disabled', String(ids.indexOf(id) >= ids.length - 1));
   const first = () => layer.querySelector('[data-role="first"], .td-answer button, [data-key="view-open"]') || layer;
-  if (turned) first().focus({ preventScroll: true });
+  // Turning leaves the focus on what had it, so that a second press never answers for the next paper unawares.
+  if (opening) first().focus({ preventScroll: true });
   else if (key) (layer.querySelector(`[data-key="${CSS.escape(key)}"]`) || first()).focus({ preventScroll: true });
+  else if (turned) first().focus({ preventScroll: true });
   if (opening && !atOnce) {
     layer.classList.add('td-opening');
     growFrom(view.full, pictureOf(from));

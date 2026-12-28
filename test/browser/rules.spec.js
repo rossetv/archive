@@ -49,6 +49,121 @@ test('words, a move and a deletion each save by themselves, and a deleted line g
   await expect(press(page, 'Put it back')).toHaveCount(0);
 });
 
+// Holds back every save of the list. next() lets the oldest one go, or refuses it, and resolves once it is answered.
+async function holdSaves(page) {
+  const waiting = [];
+  await page.route('**/api/rules', (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    waiting.push(route);
+  });
+  return async (refused) => {
+    await expect.poll(() => waiting.length).toBeGreaterThan(0);
+    const route = waiting.shift();
+    const answer = page.waitForResponse((r) => r.request() === route.request());
+    await (refused ? route.fulfill({ status: 422, json: { error: 'not today' } }) : route.continue());
+    await (await answer).finished();
+  };
+}
+const heading = (text) => text.split(':')[0];
+const headings = (page) => lines(page).evaluateAll((all) => all.map((li) => li.querySelector('.ink-name')?.value ?? li.querySelector('.ink b').textContent));
+
+test('a move still being saved stays on the sheet, and a line deleted then goes back where it had been moved to', async ({ page }) => {
+  await open(page);
+  const before = await texts(page);
+  const next = await holdSaves(page);
+  await line(page, 2).click();
+  await words(page).fill('Changed words.');
+  await press(page, 'Down').click();
+  const moved = [before[0], before[2], `${heading(before[1])}: Changed words.`, ...before.slice(3)];
+  await next();
+  // The words are in, and the move behind them waits for its answer.
+  await expect(page.getByText('Saved', { exact: true }).first()).toBeAttached();
+  expect(await headings(page)).toEqual(moved.map(heading));
+  await press(page, 'Delete').click();
+  await press(page, 'Put it back').click();
+  await expect.poll(() => headings(page)).toEqual(moved.map(heading));
+  for (let i = 0; i < 3; i++) await next();
+  await expect.poll(() => texts(page)).toEqual(moved);
+  expect(await headings(page)).toEqual(moved.map(heading));
+});
+
+test('a move refused goes back, and the deletion pressed after it stays', async ({ page, expectError }) => {
+  await open(page);
+  const before = await texts(page);
+  const next = await holdSaves(page);
+  await line(page, 2).click();
+  await press(page, 'Down').click();
+  await line(page, 1).click();
+  await press(page, 'Delete').click();
+  expectError(422, '/api/rules');
+  await next(true);
+  await expect(page.getByRole('alert')).toHaveText(/not today/i);
+  expect(await headings(page)).toEqual(before.slice(1).map(heading));
+  await next();
+  await expect.poll(() => texts(page)).toEqual(before.slice(1));
+  expect(await headings(page)).toEqual(before.slice(1).map(heading));
+});
+
+test('neighbours deleted together find their order again', async ({ page }) => {
+  await open(page);
+  const before = await texts(page);
+  for (const n of [3, 2]) {
+    await line(page, n).click();
+    await press(page, 'Delete').click();
+  }
+  await press(page, 'Put it back').first().click();
+  await expect(press(page, 'Put it back')).toHaveCount(1);
+  await press(page, 'Put it back').click();
+  await expect.poll(() => texts(page)).toEqual(before);
+  expect(await headings(page)).toEqual(before.map(heading));
+});
+
+test('a line put back whose answer was lost is not added a second time by Try again', async ({ page, expectError }) => {
+  await open(page);
+  const before = await texts(page);
+  await line(page, 2).click();
+  await press(page, 'Delete').click();
+  await expect.poll(() => texts(page)).toHaveLength(before.length - 1);
+  let lost = false;
+  await page.route('**/api/rules', async (route) => {
+    if (lost || route.request().method() !== 'PUT') return route.fallback();
+    lost = true;
+    await route.fetch();
+    return route.abort();
+  });
+  expectError(0, '/api/rules');
+  // The tile behind the panel reads the list again.
+  const read = page.waitForResponse((r) => lost && r.request().method() === 'GET' && r.url().endsWith('/api/rules'));
+  await press(page, 'Put it back').click();
+  await (await read).finished();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  // Saved behind the second try, so that is over once this is in.
+  await line(page, 1).click();
+  await press(page, 'Down').click();
+  const want = [before[1], before[0], ...before.slice(2)];
+  await expect.poll(async () => (await texts(page))[1]).toBe(before[0]);
+  expect(await texts(page)).toEqual(want);
+  expect(await headings(page)).toEqual(want.map(heading));
+});
+
+test('a line put back that is saved late leaves the keyboard in the line being written', async ({ page }) => {
+  await open(page);
+  const before = await texts(page);
+  await line(page, 2).click();
+  await press(page, 'Delete').click();
+  await expect.poll(() => texts(page)).toHaveLength(before.length - 1);
+  const next = await holdSaves(page);
+  await press(page, 'Put it back').click();
+  await line(page, 1).click();
+  await words(page).fill('Half a');
+  await next();
+  await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible();
+  await page.keyboard.type(' sentence.');
+  await expect(words(page)).toHaveValue('Half a sentence.');
+  await expect(words(page)).toBeFocused();
+  expect(await texts(page)).toEqual(before);
+});
+
 // Answered in the server's place, once: a delete that is refused, or one that gets no answer and is refused when tried again.
 for (const lost of [false, true]) {
   test(`a deletion refused${lost ? ' on trying again' : ''} brings the line back and no offer to add it twice`, async ({ page, expectError }) => {

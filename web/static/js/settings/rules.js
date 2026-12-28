@@ -27,8 +27,6 @@ const split = (text) => {
   const [, name, rest] = NAMED.exec(text) || [];
   return name ? { name, rest } : { name: '', rest: text };
 };
-// A rule just put back has no id of its own until the server has answered.
-const indexOf = (rules, r) => rules.findIndex((x) => (r.id ? x.id === r.id : x.text === r.text));
 
 // An instruction's words with those that clash marked.
 function marked(text, quote, at) {
@@ -49,10 +47,9 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
   let list = first.rules;
   let open = null;
   let openNode = null;
-  // Lines deleted while the panel is open, each with what stood beside it, to be put back there.
-  const deleted = [];
+  // Lines deleted while the panel is open, each { line, text, under, over }: what stood below and above it.
+  let deleted = [];
   let puttingBack = false;
-  let pending = 0;
   let going = new Set();
   const rowOf = new Map();
 
@@ -67,20 +64,68 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
   foot.before(settled);
 
   const texts = () => list.map((r) => r.text);
+  const stored = () => held('rules').rules.map((r) => r.text);
 
   /* ---------- saving ---------- */
 
-  // Takes on what the server holds, keeping each line's own object: the advice and the clashes go by it.
+  // The sheet shows what the server holds with the changes not answered yet made on it, oldest first. A change is
+  // (rules) => {…}, made on the sheet as it is pressed and on the newest copy when its turn to be saved comes, so it
+  // finds its lines and their places by indexOf and placeOf, never by a number.
+  let waiting = [];
+  // Each line is one object as long as the sheet is open: the advice, the clashes and the changes go by it. The server
+  // gives a line put back another id, and may give the id of a deleted line to a new one.
+  let byId = new Map(list.map((r) => [r.id, r]));
+  // Lines put on the sheet that have no id yet, with the words they were sent with.
+  let unnumbered = new Map();
+  const indexOf = (rules, line) => rules.findIndex((x) => x === line || byId.get(x.id) === line);
+  const placeOf = (rules, { under, over }) => {
+    const found = (lines) => lines.map((x) => indexOf(rules, x)).filter((i) => i >= 0);
+    return found(under)[0] ?? (found(over).pop() ?? -1) + 1;
+  };
+  const put = (rules, { line, text }, at) => {
+    if (rules !== list) {
+      rules.splice(at, 0, { text });
+      return;
+    }
+    unnumbered.set(line, text);
+    rules.splice(at, 0, Object.assign(line, { id: undefined, text }));
+  };
+  // What stands below and above a line, with the deleted ones where they stood, so that several find their order again.
+  const around = (line) => {
+    const all = [...list];
+    for (const gone of deleted) if (!all.includes(gone.line)) all.splice(placeOf(all, gone), 0, gone.line);
+    const at = all.indexOf(line);
+    return { under: all.slice(at + 1), over: all.slice(0, at) };
+  };
+
+  const show = (change) => {
+    // One that cannot be made is refused, and told of, in its turn.
+    try { change(list); } catch { /* nothing to show */ }
+  };
   const adopt = () => {
-    const now = held('rules').rules;
-    const left = [...list];
-    list = now.map((r) => {
-      let at = left.findIndex((x) => x.id === r.id);
-      if (at < 0) at = left.findIndex((x) => !x.id && x.text === r.text);
-      return at < 0 ? r : Object.assign(left.splice(at, 1)[0], r);
+    const sent = [...unnumbered];
+    unnumbered = new Map();
+    list = held('rules').rules.map((r) => {
+      const at = byId.has(r.id) ? -1 : sent.findIndex(([, text]) => text.trim() === r.text);
+      const line = byId.get(r.id) || (at >= 0 ? sent.splice(at, 1)[0][0] : r);
+      return Object.assign(line, r);
     });
+    byId = new Map(list.map((r) => [r.id, r]));
+    for (const { change } of waiting) show(change);
+  };
+  let drawn = []; // each line on screen with its words
+  // Once a save is answered. An earlier one that got no answer is shown from here on only if the server has it.
+  const landed = () => {
+    waiting = waiting.filter((x) => x.sending);
+    adopt();
     if (open && !list.includes(open)) open = openNode = null;
     changed?.();
+    // Drawn anew only for what differs, or it would take the keyboard, or a line being dragged, from the person.
+    if (list.length !== drawn.length || list.some((r, i) => r !== drawn[i][0] || r.text !== drawn[i][1])) draw();
+    else {
+      openNode?.place(list.indexOf(open));
+      drawFoot();
+    }
   };
 
   // Every wording the advice has been given at this visit, and the one line just saved on its own.
@@ -89,12 +134,14 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
   // New words are checked once. Words that stood here before, as an undo brings back, are read anew: the advice
   // would else take what it last heard of them for today's.
   const check = (before) => {
-    const made = texts().filter((t) => !before.includes(t));
+    const now = stored();
+    // Not what has been deleted or changed again since.
+    const made = now.filter((t) => !before.includes(t) && texts().includes(t));
     if (!made.length) return made;
-    noteSaved('filing', before, texts());
+    noteSaved('filing', before, now);
     if (made.length === 1) [lone] = made;
     if (made.some((t) => judged.has(t))) advised.forget();
-    for (const t of [...before, ...texts()]) judged.add(t);
+    for (const t of [...before, ...now]) judged.add(t);
     advised.load();
     return made;
   };
@@ -105,26 +152,25 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     if (made.length) offer(asking, { subject: { rules: made }, at: p.open ? slot : undefined });
   };
 
-  // change(copy) is made on the newest list; show() draws it here at once. then() follows once it is made, refused()
-  // once it is taken back.
-  const save = async (change, show, before = texts(), then, refused) => {
-    pending += 1;
-    show?.();
+  const save = async (change) => {
+    const mine = { change, sending: true };
+    waiting.push(mine);
+    show(change);
     draw();
-    // Until the first try is over, this one is among those counted; a later "Try again" is not.
-    let counted = 1;
-    const done = () => {
-      if (pending <= counted) {
-        adopt();
-        draw();
-        written(before);
-      }
-      then?.();
-    };
-    const answer = await saveNow(p, 'rules', change, { done, undo: () => { adopt(); refused?.(); draw(); } });
-    counted = 0;
-    pending -= 1;
-    return Boolean(answer);
+    let before;
+    let version;
+    const over = () => { mine.sending = false; landed(); };
+    await saveNow(p, 'rules', (copy) => {
+      // The list may have been read anew since, with ids for lines put back.
+      adopt();
+      // Tried again, it may have been made the first time: then there is nothing left to do, or the server refuses it.
+      before ??= copy.rules.map((r) => r.text);
+      version ??= copy.version;
+      copy.version = version;
+      const was = JSON.stringify(copy.rules);
+      return change(copy.rules) !== false && JSON.stringify(copy.rules) !== was;
+    }, { done: () => { over(); written(before); }, undo: over });
+    mine.sending = false;
   };
 
   /* ---------- the changes ---------- */
@@ -133,98 +179,76 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     const from = list.indexOf(rule);
     if (to === from || to < 0 || to >= list.length) return;
     const next = list.filter((x) => x !== rule);
-    const after = next[to - 1];
-    const under = next[to];
-    save((copy) => {
-      const at = indexOf(copy.rules, rule);
+    const place = { under: next.slice(to), over: next.slice(0, to) };
+    save((rules) => {
+      const at = indexOf(rules, rule);
       if (at < 0) return false;
-      const [line] = copy.rules.splice(at, 1);
-      const beside = under ? indexOf(copy.rules, under) : -1;
-      copy.rules.splice(beside >= 0 ? beside : after ? indexOf(copy.rules, after) + 1 : copy.rules.length, 0, line);
+      const [line] = rules.splice(at, 1);
+      rules.splice(placeOf(rules, place), 0, line);
       return true;
-    }, () => { list = [...next.slice(0, to), rule, ...next.slice(to)]; });
+    });
     if (say_) say(`Line ${from + 1} is now number ${to + 1}`);
   };
 
   const remove = (rule, text) => {
     const at = list.indexOf(rule);
-    const gone = { text, under: list[at + 1], over: list[at - 1] };
-    deleted.push(gone);
+    const gone = { line: rule, text, ...around(rule) };
+    deleted = [...deleted.filter((g) => g.line !== rule), gone];
     open = openNode = null;
     p.at('#/settings/rules');
-    save((copy) => {
-      const i = indexOf(copy.rules, rule);
+    save((rules) => {
+      const i = indexOf(rules, rule);
       if (i < 0) return false;
-      gone.text = copy.rules[i].text;
-      copy.rules.splice(i, 1);
+      // Words typed just before may have been refused: what was stored comes back.
+      if (rules !== list) gone.text = rules[i].text;
+      rules.splice(i, 1);
       return true;
-    }, () => list.splice(at, 1), texts(), undefined, () => {
-      // The line is on the sheet again, so putting it back would add it twice.
-      if (deleted.includes(gone)) deleted.splice(deleted.indexOf(gone), 1);
-    }).then(draw);
+    });
     say(`Line ${at + 1} deleted`);
     [...foot.querySelectorAll('.put-it-back')].pop()?.focus({ preventScroll: true });
   };
 
-  const putBack = (lines, gone) => {
-    let at;
-    const change = (copy) => {
-      if (copy.rules.length + lines.length > max) throw new Error(`You have all ${max} instructions. Delete one to put this back.`);
-      let i = copy.rules.length;
-      if (gone?.under && indexOf(copy.rules, gone.under) >= 0) i = indexOf(copy.rules, gone.under);
-      else if (gone?.over && indexOf(copy.rules, gone.over) >= 0) i = indexOf(copy.rules, gone.over) + 1;
-      copy.rules.splice(i, 0, ...lines.map((text) => ({ text })));
+  // lines are [{ line, text }], put back where the first of them says it stood, or at the end.
+  const putBack = (lines) => {
+    const { line: first, under } = lines[0];
+    save((rules) => {
+      // It never went, as its deletion was refused, or it is back already.
+      if (indexOf(rules, first) >= 0) return false;
+      if (rules.length + lines.length > max) throw new Error(`You have all ${max} instructions. Delete one to put this back.`);
+      const at = under ? placeOf(rules, lines[0]) : rules.length;
+      lines.forEach((x, i) => put(rules, x, at + i));
       return true;
-    };
-    save(change, () => {
-      const under = list.indexOf(gone?.under);
-      const over = list.indexOf(gone?.over);
-      at = under >= 0 ? under : over >= 0 ? over + 1 : list.length;
-      list.splice(at, 0, ...lines.map((text) => ({ text })));
-    }, texts(), () => {
-      if (deleted.includes(gone)) deleted.splice(deleted.indexOf(gone), 1);
-      draw();
-      const row = rowOf.get(list.find((x) => x.text === lines[0]));
-      row?.el.querySelector('.ink')?.focus({ preventScroll: true });
-      row?.el.classList.add('fresh');
-      row?.el.scrollIntoView({ block: 'nearest' });
     });
+    const row = rowOf.get(first);
+    row?.el.querySelector('.ink')?.focus({ preventScroll: true });
+    row?.el.classList.add('fresh');
+    row?.el.scrollIntoView({ block: 'nearest' });
   };
 
   // What the AI thinks should change in a line, and what two lines that clash say in its place.
   const changeWords = (edits) => {
-    const earlier = list.map((r) => [r, r.text]);
-    const before = texts();
-    const apply = (changes) => (copy) => {
-      for (const { rule, text, remove: goes, back } of changes) {
-        if (back) {
-          const at = back.under && indexOf(copy.rules, back.under);
-          copy.rules.splice(at >= 0 ? at : copy.rules.length, 0, { text });
-          continue;
-        }
-        const i = indexOf(copy.rules, rule);
+    const earlier = edits.map(({ key }) => ({ line: key, text: key.text, ...around(key) }));
+    open = openNode = null;
+    save((rules) => {
+      for (const { key, text, remove: goes } of edits) {
+        const i = indexOf(rules, key);
         if (i < 0) throw new Error('One of these lines is gone. Someone else may have deleted it.');
-        if (goes) copy.rules.splice(i, 1);
-        else copy.rules[i].text = text;
+        if (goes) rules.splice(i, 1);
+        else rules[i].text = text;
       }
       return true;
-    };
-    const show = (changes) => () => {
-      for (const { rule, text, remove: goes, back } of changes) {
-        if (back) list.splice(list.indexOf(back.under) >= 0 ? list.indexOf(back.under) : list.length, 0, rule);
-        else if (goes) list.splice(list.indexOf(rule), 1);
-        else rule.text = text;
-      }
-    };
-    const changes = edits.map((e) => ({ rule: e.key, text: e.text, remove: e.remove }));
-    const undo = changes.map(({ rule, remove: goes }) => {
-      const i = earlier.findIndex(([x]) => x === rule);
-      // Above the line that stood below it, so that it stays on its side of the others.
-      return goes ? { rule, text: earlier[i][1], back: { under: earlier[i + 1]?.[0] } } : { rule, text: earlier[i][1] };
     });
-    open = openNode = null;
-    save(apply(changes), show(changes), before);
-    return () => { save(apply(undo), show(undo)); };
+    return () => {
+      save((rules) => {
+        for (const [n, was] of earlier.entries()) {
+          const i = indexOf(rules, was.line);
+          if (i >= 0) rules[i].text = was.text;
+          else if (edits[n].remove) put(rules, was, placeOf(rules, was));
+          else throw new Error('One of these lines is gone. Someone else may have deleted it.');
+        }
+        return true;
+      });
+    };
   };
 
   /* ---------- the advice ---------- */
@@ -264,12 +288,12 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     const line = advised.attach(under, rule.text, (rewrite) => {
       const text = oneLine(rewrite);
       open = openNode = null;
-      save((copy) => {
-        const i = indexOf(copy.rules, rule);
+      save((rules) => {
+        const i = indexOf(rules, rule);
         if (i < 0) throw new Error('This line is gone. Someone else may have deleted it.');
-        copy.rules[i].text = text;
+        rules[i].text = text;
         return true;
-      }, () => { rule.text = text; });
+      });
       rowOf.get(rule)?.el.querySelector('.ink')?.focus({ preventScroll: true });
     });
     under.prepend(pairs.element(rule));
@@ -324,13 +348,14 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     wrap.focus = (o) => words.focus(o);
     let before;
     p.words(wrap, 'rules', (copy, text) => {
+      adopt();
       before = copy.rules.map((x) => x.text);
       const i = indexOf(copy.rules, rule);
       if (i < 0) throw new Error('This line is gone. Someone else may have deleted it.');
       if (!text || copy.rules[i].text === text) return false;
       copy.rules[i].text = text;
       return true;
-    }, () => { adopt(); draw(); written(before); });
+    }, () => { landed(); written(before); });
     // Behind the save just asked for, so it resolves once that is done with.
     wrap.settle = () => post('rules', (copy) => Promise.resolve(copy)).catch(() => null);
     wrap.addEventListener('focusout', (e) => {
@@ -396,11 +421,11 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     const at = foot.contains(document.activeElement) && document.activeElement.textContent;
     foot.replaceChildren(
       ...(!list.length ? [h('p', { class: 'struck' }, 'None yet. The AI files documents by its own judgement.')] : []),
-      ...deleted.map((g) => h('p', { class: 'struck' }, `“${split(g.text).name || 'Note'}” is off the sheet. `, inkButton('Put it back', () => putBack([g.text], g), 'put-it-back'))),
+      ...deleted.filter((g) => !list.includes(g.line)).map((g) => h('p', { class: 'struck' }, `“${split(g.text).name || 'Note'}” is off the sheet. `, inkButton('Put it back', () => putBack([g]), 'put-it-back'))),
       ...(lost.length ? [h('div', { class: 'struck' }, puttingBack
         ? [h('p', null, 'Archive’s own that are not on your sheet:'), h('div', { class: 'ink-acts' },
-          lost.map((d) => inkButton(`+ ${split(d).name || d}`, () => putBack([d]))),
-          lost.length > 1 && lost.length <= room && inkButton(`All ${lost.length}`, () => putBack(lost))),
+          lost.map((d) => inkButton(`+ ${split(d).name || d}`, () => putBack([{ line: {}, text: d }]))),
+          lost.length > 1 && lost.length <= room && inkButton(`All ${lost.length}`, () => putBack(lost.map((d) => ({ line: {}, text: d }))))),
         room < 1 && h('p', null, `You have all ${max}. Delete one to put one back.`)]
         : inkButton('Put back one of Archive’s own', () => { puttingBack = true; drawFoot(); foot.querySelector('.ink-acts button')?.focus({ preventScroll: true }); }))] : []));
     if (at) [...foot.querySelectorAll('button')].find((x) => x.textContent === at)?.focus({ preventScroll: true });
@@ -409,6 +434,7 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
   function draw() {
     const active = document.activeElement;
     const nodes = list.map((r, i) => row(r, i));
+    drawn = list.map((r) => [r, r.text]);
     for (const [key] of rowOf) if (!list.includes(key)) rowOf.delete(key);
     // The line being written is never taken off the page, which would take the keyboard from it.
     const kept = openNode && openNode.parentNode === ol && nodes.includes(openNode) ? openNode : null;
@@ -458,10 +484,9 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     held: () => ({ version: held('rules').version, stored: held('rules').rules.length, texts: texts(), unsaved: false }),
     // An instruction the line on top has stored: the server's own list, which it put at the top.
     added: async (now) => {
-      const before = texts();
+      const before = stored();
       await post('rules', () => Promise.resolve(now));
-      adopt();
-      draw();
+      landed();
       check(before);
       rowOf.get(list[0])?.el.classList.add('fresh');
     },

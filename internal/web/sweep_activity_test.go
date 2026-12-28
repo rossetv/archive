@@ -8,6 +8,9 @@ var sweepActivity = []sweepCase{
 	{Route: "GET /api/activity", Allow: []int{http.StatusOK}, Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "GET", "/api/activity", nil)
 	}},
+	{Route: "POST /api/changes/{batch}/undo", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "POST", "/api/changes/nosuchbatch/undo", nil)
+	}},
 	{Route: "POST /api/held/{id}/accept", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "POST", "/api/held/7/accept", alexBody(`{"user_id":1}`))
 	}},
@@ -16,5 +19,17 @@ var sweepActivity = []sweepCase{
 	}},
 	{Route: "POST /api/held/{id}/drop", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "POST", "/api/held/7/drop", nil)
+	}},
+	{Route: "POST /api/held/{id}/undrop", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "POST", "/api/held/7/undrop", nil)
+	}},
+	{Route: "GET /api/held/{id}/text", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", "/api/held/7/text", nil)
+	}},
+	{Route: "GET /api/held/{id}/files", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", "/api/held/7/files", nil)
+	}},
+	{Route: "GET /api/held/{id}/files/{n}/preview", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", "/api/held/7/files/0/preview", nil)
 	}},
 }

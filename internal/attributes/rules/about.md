@@ -1,0 +1,1 @@
+The one thing of the household the document concerns, such as a vehicle, a home, an appliance or a pet, by a short everyday name such as Car, Flat or Boiler. Not a person, a company or a subject. Leave it empty when it is about no such thing.

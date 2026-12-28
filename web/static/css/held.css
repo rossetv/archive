@@ -1,0 +1,36 @@
+/* Mail held for an admin. */
+.held-hint { margin-top: var(--space-8); }
+/* A row opens its email: the subject's link is stretched over it, and the buttons lie above the link. */
+.held-row { position: relative; }
+.held-row .grow { flex-basis: 0; }
+.held-row .t::after { content: ''; position: absolute; inset: 0; }
+.held-row .acts { position: relative; z-index: 1; flex-wrap: nowrap; margin-left: auto; }
+@media (hover: hover) { .held-row:hover { background-color: var(--colour-fill-hover); } }
+@media (width < 700px) {
+  .held-row .avatar { display: none; }
+  .li.held-row { row-gap: var(--space-10); }
+  .li.col.held-row .acts { flex: none; width: 100%; margin: 0; }
+  .held-row .acts > .btn { flex: 1; }
+}
+.held-row .s, .held-text { overflow-wrap: anywhere; }
+/* The subject is what tells junk from post, so it gets two lines. */
+.li.held-row .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.held-row .nowrap { white-space: nowrap; }
+.panel p.strong { margin-top: var(--space-10); font-weight: var(--font-weight-semibold); }
+.held-row .s.held-why.auth { color: var(--colour-bad); }
+/* The sheet that asks how to file one. */
+.held-ways { display: grid; gap: var(--space-8); }
+.held-ways .choice { padding: var(--space-12) var(--space-14); }
+.held-ways .choice > span:last-child, .held-ways .choice :is(.t, .s) { display: block; }
+.held-as { margin-top: var(--space-6); }
+/* One held email as a page, laid out as a document is; on a phone what decides comes before the pages. */
+@media (width < 1100px) { .letter .doc-side { order: -1; } }
+.letter-back { align-self: flex-start; margin-left: calc(var(--space-14) * -1); }
+.letter-pages figcaption { margin-bottom: var(--space-8); font-size: var(--font-size-callout); overflow-wrap: anywhere; }
+.letter-page { display: block; width: 100%; height: auto; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); }
+.letter .drow .v { overflow-wrap: anywhere; }
+/* A stranger's words: line breaks kept, nothing wider than the column. */
+.letter-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-callout); line-height: var(--line-height-body); }
+.letter-words > * + * { margin-top: var(--space-8); }
+/* Where the words sit above the pages, a long email must not push them out of reach. */
+@media (width < 1100px) { .letter-text { max-height: 50vh; overflow-y: auto; } }

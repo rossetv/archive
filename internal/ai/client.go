@@ -10,9 +10,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/rossetv/archive/internal/health"
 )
 
 // Provider names a supported AI provider.
@@ -27,6 +31,23 @@ const (
 // maxBody caps how much of a response is read.
 const maxBody = 16 << 20
 
+// transport is shared by every client, so calls reuse connections.
+var transport = &http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	TLSHandshakeTimeout:   15 * time.Second,
+	ResponseHeaderTimeout: 5 * time.Minute,
+	MaxIdleConns:          8,
+	MaxIdleConnsPerHost:   4,
+	IdleConnTimeout:       90 * time.Second,
+}
+
+// OutOfCredit and KeyRefusals are what follows the provider's name in the
+// message for an unpaid account or a refused key.
+const OutOfCredit = " is out of credit" //nolint:gosec // words of a message, not a credential
+
+// KeyRefusals ends with the wordings that stored documents may still carry.
+var KeyRefusals = []string{" refused the key", " refused this key", " key was refused", " refused access"}
+
 // Kind says what a caller should do about a failure.
 type Kind int
 
@@ -38,13 +59,41 @@ const (
 	Auth
 	// Permanent: the request or its answer is unusable; retrying will not help.
 	Permanent
+	// Billing: the account is out of credit; retrying will not help.
+	Billing
 )
 
 // Error is a classified failure. Message is safe to show in the UI.
 type Error struct {
-	Kind       Kind
-	Message    string
+	Kind Kind
+	// Message is Summary, then what the provider said of it.
+	Message string
+	// Summary is one sentence: what is wrong and what to do. Fault names the
+	// kind of fix, as health.Status does.
+	Summary    string
+	Fault      string
 	RetryAfter time.Duration // set for Temporary when the provider said how long
+	// NoModel says the model itself was refused, so no request to it can work.
+	NoModel bool
+	// Unsent says no connection was made, so nothing reached the provider.
+	Unsent bool
+	// Lost says the provider may have done the work, and be billing for it, and
+	// its answer did not arrive.
+	Lost bool
+	// BadRequest marks a 400 that blamed neither the model nor the answer's
+	// length, so what was sent may be what the provider would not take.
+	BadRequest bool
+	// Code is the provider's own code or type for a refusal, where it gave one.
+	Code string
+	// TooMany says a batch was refused because too much waits already.
+	TooMany bool
+	why     string
+	// Gone says the batch or file asked for is no longer at the provider.
+	Gone   bool
+	status int
+	asked  string
+	// overCap says the request was refused for the answer length it allowed.
+	overCap bool
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -60,9 +109,12 @@ func KindOf(err error) Kind {
 
 // Usage is the token accounting of one call.
 type Usage struct {
+	// InputTokens is the whole input, what was read from or written to the
+	// cache included.
 	InputTokens  int
 	OutputTokens int
 	CacheRead    int
+	CacheWrite   int
 }
 
 // Model is one entry of a provider's model list.
@@ -70,6 +122,9 @@ type Model struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"display_name"`
 	Embedding   bool   `json:"embedding"`
+	Recommended bool   `json:"recommended"`
+	// NoImages marks a model that cannot read a scanned page.
+	NoImages bool `json:"no_images"`
 }
 
 // Client calls one provider with one key.
@@ -79,6 +134,9 @@ type Client struct {
 	base     string
 	hc       *http.Client
 }
+
+// SameAs reports whether both clients call the same provider with the same key.
+func (c *Client) SameAs(o *Client) bool { return c.provider == o.provider && c.key == o.key }
 
 // Option customises a Client.
 type Option func(*Client)
@@ -99,12 +157,7 @@ func New(provider Provider, apiKey string, opts ...Option) *Client {
 		c.base = "https://api.openai.com"
 	}
 	// No overall timeout: OCR can run for minutes, so the caller's ctx bounds it.
-	c.hc = &http.Client{Transport: &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		TLSHandshakeTimeout:   15 * time.Second,
-		ResponseHeaderTimeout: 5 * time.Minute,
-		MaxIdleConns:          4,
-	}}
+	c.hc = &http.Client{Transport: transport}
 	for _, o := range opts {
 		o(c)
 	}
@@ -115,15 +168,43 @@ func New(provider Provider, apiKey string, opts ...Option) *Client {
 	return c
 }
 
-func (c *Client) name() string {
-	if c.provider == Anthropic {
+// Name is the provider's name as people read it. Every refusal that is about
+// the key or the account begins with it.
+func (p Provider) Name() string {
+	if p == Anthropic {
 		return "Anthropic"
 	}
 	return "OpenAI"
 }
 
-func (c *Client) unavailable() *Error {
-	return &Error{Kind: Temporary, Message: "AI provider unavailable, will retry"}
+func (c *Client) name() string { return c.provider.Name() }
+
+// temporary is a failure that trying again later may get past.
+func temporary(summary string) *Error {
+	return &Error{Kind: Temporary, Message: summary, Summary: summary}
+}
+
+// busy is a temporary failure of the provider's own: documents are tried again
+// by themselves, but a person who asked has to ask again.
+func busy(what string) *Error {
+	e := temporary(what + "; Archive tries again by itself.")
+	e.asked = what + "; try again in a few minutes."
+	return e
+}
+
+// ToAsker is the message for someone whose own request just failed.
+func (e *Error) ToAsker() string {
+	if e.asked != "" {
+		return e.asked
+	}
+	return e.Message
+}
+
+func (c *Client) unreachable(err error) *Error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return temporary(c.name() + " didn’t answer in time; try again in a few minutes.")
+	}
+	return temporary("Archive can’t reach " + c.name() + "; check this server’s internet connection.")
 }
 
 // do sends one request and returns the body of a 2xx answer.
@@ -132,64 +213,164 @@ func (c *Client) do(ctx context.Context, method, path string, reqBody any) ([]by
 	if reqBody != nil {
 		b, err := json.Marshal(reqBody)
 		if err != nil {
-			return nil, &Error{Kind: Permanent, Message: "could not build the AI request"}
+			return nil, unbuilt()
 		}
 		rd = bytes.NewReader(b)
 	}
+	return c.call(ctx, method, path, "application/json", rd)
+}
+
+func unbuilt() *Error {
+	return &Error{Kind: Permanent, Message: "could not build the AI request", Unsent: true}
+}
+
+// call is do for a body that is already bytes, of any type.
+func (c *Client) call(ctx context.Context, method, path, contentType string, rd io.Reader) ([]byte, error) {
+	resp, err := c.open(ctx, method, path, contentType, rd)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := c.read(resp)
+	if err != nil {
+		var e *Error
+		if errors.As(err, &e) {
+			e.Lost = e.Kind == Temporary // the answer broke off; one too large did arrive
+		}
+		return nil, err
+	}
+	return body, nil
+}
+
+func (c *Client) read(resp *http.Response) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err != nil {
+		return nil, c.unreachable(err)
+	}
+	if len(body) > maxBody {
+		return nil, &Error{Kind: Permanent, Message: "AI provider answer was too large"}
+	}
+	return body, nil
+}
+
+// open sends one request and returns a 2xx answer with its body unread.
+func (c *Client) open(ctx context.Context, method, path, contentType string, rd io.Reader) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, rd)
 	if err != nil {
-		return nil, &Error{Kind: Permanent, Message: "could not build the AI request"}
+		return nil, unbuilt()
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	if c.provider == Anthropic {
 		req.Header.Set("x-api-key", c.key)
 		req.Header.Set("anthropic-version", "2023-06-01")
 	} else {
 		req.Header.Set("Authorization", "Bearer "+c.key)
 	}
+	connected := false
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(),
+		&httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected = true }}))
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		// The url error never carries headers, so the key cannot leak here.
-		return nil, c.unavailable()
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
-	if err != nil {
-		return nil, c.unavailable()
-	}
-	if len(body) > maxBody {
-		return nil, &Error{Kind: Permanent, Message: "AI provider answer was too large"}
+		e := c.unreachable(err)
+		e.Unsent, e.Lost = !connected, connected
+		return nil, e
 	}
 	if resp.StatusCode/100 == 2 {
-		return body, nil
+		return resp, nil
 	}
-	return nil, c.statusError(resp, body)
+	defer func() { _ = resp.Body.Close() }()
+	body, err := c.read(resp)
+	if err != nil {
+		return nil, err
+	}
+	e := c.statusError(resp.StatusCode, resp.Header.Get("Retry-After"), body)
+	e.status = resp.StatusCode
+	return nil, e
 }
 
-func (c *Client) statusError(resp *http.Response, body []byte) *Error {
-	code := resp.StatusCode
-	switch {
-	case code == 401 || code == 403:
-		return &Error{Kind: Auth, Message: c.name() + " key was refused"}
-	case code == 429 || code == 529 || code >= 500:
-		e := c.unavailable()
-		if code == 429 {
-			e.Message = c.name() + " rate limit reached, will retry"
+func (c *Client) statusError(code int, retryAfter string, body []byte) *Error {
+	why := c.reason(body)
+	// What a provider says about a key is not passed on.
+	if code == 401 {
+		why = ""
+	}
+	var r providerError
+	_ = json.Unmarshal(body, &r)
+	named, _ := r.Error.Code.(string)
+	if named == "" {
+		named = r.Error.Type
+	}
+	named = maskedKey.ReplaceAllString(named, "[key]")
+	said := func(kind Kind, fault, summary string) *Error {
+		msg := summary
+		if why != "" {
+			msg += " " + c.name() + " said: " + why
 		}
-		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s >= 0 {
+		return &Error{Kind: kind, Fault: fault, Summary: summary, Message: msg, Code: named, why: why}
+	}
+	switch {
+	case outOfCredit(code, body):
+		return said(Billing, health.FaultBilling, c.name()+" is out of credit; add credit at "+c.name()+", then press Test in Settings, AI providers.")
+	case code == 401:
+		return said(Auth, health.FaultKey, c.name()+" refused the key; replace it in Settings, AI providers.")
+	case code == 403:
+		return said(Auth, health.FaultModel, c.name()+" refused this key access; allow it at "+c.name()+", or choose another model in Settings, AI providers.")
+	case code == 429 || code == 529 || code >= 500:
+		e := busy(c.name() + " is having trouble")
+		if code == 429 {
+			e = busy(c.name() + " is limiting requests")
+		}
+		if s, err := strconv.Atoi(retryAfter); err == nil && s >= 0 {
 			e.RetryAfter = time.Duration(s) * time.Second
 		}
+		e.Code, e.why = named, why
 		return e
 	case code == 413:
 		return &Error{Kind: Permanent, Message: "the request was too large for the AI provider"}
-	default:
-		msg := fmt.Sprintf("%s rejected the request (HTTP %d)", c.name(), code)
-		if why := c.reason(body); why != "" {
-			msg += ": " + why
-		}
-		return &Error{Kind: Permanent, Message: msg}
 	}
+	if why == "" {
+		why = fmt.Sprintf("HTTP %d", code)
+	}
+	// Neither maker says by type or code whether a 400 was about the model or
+	// about what it was sent, so only a model that is not there is blamed.
+	if code == 404 || r.Error.Code == "model_not_found" {
+		e := said(Permanent, health.FaultModel, c.modelRefused())
+		e.NoModel = true
+		return e
+	}
+	e := said(Permanent, "", c.name()+" refused this document.")
+	e.overCap = code == 400 && (r.Error.Param == "max_output_tokens" || strings.Contains(r.Error.Message, "max_output_tokens"))
+	e.BadRequest = code == 400 && !e.overCap
+	return e
 }
+
+func (c *Client) modelRefused() string {
+	return c.name() + " refused the request for this model; choose another model in Settings, AI providers."
+}
+
+// providerError is the error object both providers answer a refused request with.
+type providerError struct {
+	Error struct {
+		Type    string `json:"type"`
+		Code    any    `json:"code"`
+		Param   string `json:"param"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// outOfCredit tells an unpaid account from the statuses it hides behind:
+// OpenAI answers as for a rate limit, Anthropic as for a bad request.
+func outOfCredit(code int, body []byte) bool {
+	var r providerError
+	_ = json.Unmarshal(body, &r)
+	return code == 402 || r.Error.Type == "billing_error" || r.Error.Type == "insufficient_quota" ||
+		r.Error.Code == "billing_hard_limit_reached" ||
+		code == 400 && strings.Contains(r.Error.Message, "credit balance is too low")
+}
+
+// maskedKey matches a key, or the part of one a provider echoes back.
+var maskedKey = regexp.MustCompile(`\bsk-[\w*-]+`)
 
 // maxReason caps, in runes, how much of a provider's explanation is shown.
 const maxReason = 200
@@ -197,11 +378,7 @@ const maxReason = 200
 // reason is the provider's own explanation of a refused request, on one line
 // and without the key.
 func (c *Client) reason(body []byte) string {
-	var r struct {
-		Error struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
+	var r providerError
 	if json.Unmarshal(body, &r) != nil {
 		return ""
 	}
@@ -209,6 +386,7 @@ func (c *Client) reason(body []byte) string {
 	if c.key != "" {
 		why = strings.ReplaceAll(why, c.key, "[key]")
 	}
+	why = maskedKey.ReplaceAllString(why, "[key]")
 	if rs := []rune(why); len(rs) > maxReason {
 		why = string(rs[:maxReason]) + "…"
 	}

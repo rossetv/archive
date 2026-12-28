@@ -36,8 +36,8 @@
 
   /* A text field is a well, darker than the page, with a faint edge. */
   --colour-field-bg:             rgb(0 0 0 / 30%);
-  --colour-field-edge:           rgb(255 255 255 / 10%);
-  --colour-field-edge-hover:     rgb(255 255 255 / 18%);
+  --colour-field-edge:           rgb(255 255 255 / 36%);
+  --colour-field-edge-hover:     rgb(255 255 255 / 52%);
 
   /* Native <option> popups ignore translucency. */
   --colour-option-bg:            #222226;
@@ -112,7 +112,7 @@
   --edge-field-invalid:          inset 0 0 0 1px var(--colour-bad), 0 0 0 3px var(--colour-bad-wash);
   --edge-outline:                inset 0 0 0 1px var(--colour-line-strong);
   --edge-track:                  inset 0 0 0 1px var(--colour-line);
-  --edge-check:                  inset 0 0 0 1.5px var(--colour-line-strong);
+  --edge-check:                  inset 0 0 0 1.5px var(--colour-field-edge);
 
   /* ---------- type ---------- */
 
@@ -121,23 +121,23 @@
   --font-mono:     ui-monospace, "SF Mono", sfmono-regular, menlo, monospace;
 
   /* Sizes, largest first. The idle Ask heading is the only display size. */
-  --font-size-display:           40px;
-  --font-size-title-1:           32px;
-  --font-size-title-2:           24px;
-  --font-size-title-3:           20px;
-  --font-size-headline:          17px;
-  --font-size-body:              15px;
-  --font-size-callout:           14px;
-  --font-size-footnote:          13px;
-  --font-size-caption:           12px;
-  --font-size-micro:             11px;
+  --font-size-display:           2.5rem;
+  --font-size-title-1:           2rem;
+  --font-size-title-2:           1.5rem;
+  --font-size-title-3:           1.25rem;
+  --font-size-headline:          1.0625rem;
+  --font-size-body:              0.9375rem;
+  --font-size-callout:           0.875rem;
+  --font-size-footnote:          0.8125rem;
+  --font-size-caption:           0.75rem;
+  --font-size-micro:             0.75rem;
 
   /* iOS zooms into any field set smaller than this, so touch fields use it. */
-  --font-size-field-touch:       16px;
+  --font-size-field-touch:       max(16px, 1rem);
 
   /* On a phone the titles step down one notch. */
-  --font-size-display-phone:     32px;
-  --font-size-title-1-phone:     26px;
+  --font-size-display-phone:     2rem;
+  --font-size-title-1-phone:     1.625rem;
   --font-weight-regular:         400;
   --font-weight-medium:          500;
   --font-weight-semibold:        600;
@@ -259,6 +259,7 @@
   --duration-spin:         800ms;
   --duration-pulse:        1200ms;
   --duration-shimmer:      1600ms;
+  --duration-drift:        20s;
 
   /* A loading indicator fades in only after this, so a fast load never flashes one. */
   --delay-reveal:          300ms;
@@ -299,6 +300,8 @@
 
   --safe-top:     env(safe-area-inset-top, 0px);
   --safe-bottom:  env(safe-area-inset-bottom, 0px);
+  --safe-left:    env(safe-area-inset-left, 0px);
+  --safe-right:   env(safe-area-inset-right, 0px);
 }
 
 /* The sampled spring, where the browser can follow it. */
@@ -339,6 +342,9 @@
 
   /* Steps of the processing meter. */
   --size-meter:            4px;
+
+  /* The amber of glows and the brand mark, which light text's darker accent would muddy. */
+  --colour-glow:           var(--colour-accent);
 }
 
 :root[data-theme='light'] {
@@ -348,7 +354,7 @@
   --colour-text-strong:          #000;
   --colour-text-primary:         rgb(0 0 0 / 88%);
   --colour-text-secondary:       rgb(0 0 0 / 62%);
-  --colour-text-tertiary:        rgb(0 0 0 / 54%);
+  --colour-text-tertiary:        rgb(0 0 0 / 58%);
   --colour-line:                 rgb(0 0 0 / 9%);
   --colour-line-strong:          rgb(0 0 0 / 16%);
   --colour-fill-card:            rgb(255 255 255 / 70%);
@@ -357,19 +363,20 @@
   --colour-fill-strong:          rgb(0 0 0 / 8.5%);
   --colour-fill-pressed:         rgb(0 0 0 / 12%);
   --colour-field-bg:             rgb(255 255 255 / 85%);
-  --colour-field-edge:           rgb(0 0 0 / 14%);
-  --colour-field-edge-hover:     rgb(0 0 0 / 24%);
+  --colour-field-edge:           rgb(0 0 0 / 45%);
+  --colour-field-edge-hover:     rgb(0 0 0 / 60%);
   --colour-option-bg:            #fff;
   --colour-scrim:                rgb(0 0 0 / 28%);
-  --colour-accent:               #a86a08;
-  --colour-accent-hover:         #925b05;
+  --colour-accent:               #8a5300;
+  --colour-accent-hover:         #734500;
+  --colour-glow:                 #c8820f;
   --colour-on-accent:            #fff;
   --colour-accent-wash:          rgb(212 140 30 / 15%);
   --colour-accent-wash-strong:   rgb(212 140 30 / 28%);
   --colour-accent-halo:          rgb(212 140 30 / 24%);
-  --colour-ok:                   #1f8a55;
+  --colour-ok:                   #16683f;
   --colour-ok-wash:              rgb(31 138 85 / 13%);
-  --colour-bad:                  #c8392b;
+  --colour-bad:                  #a82a1e;
   --colour-bad-wash:             rgb(200 57 43 / 11%);
   --colour-bad-wash-strong:      rgb(200 57 43 / 20%);
   --colour-neutral-dot:          rgb(0 0 0 / 40%);
@@ -386,4 +393,24 @@
   --elevation-page:              0 0 0 0.5px rgb(0 0 0 / 18%), 0 2px 4px rgb(0 0 0 / 8%), 0 24px 60px -12px rgb(0 0 0 / 22%);
   --elevation-thumb:             0 0 0 0.5px rgb(0 0 0 / 22%), 0 1px 2px rgb(0 0 0 / 10%), 0 5px 12px -2px rgb(0 0 0 / 14%);
   --colour-paper:                #fffdf8;
+}
+
+/* Paper is white whatever the theme on screen. */
+@media print {
+  :root:root {
+    color-scheme: light;
+    --colour-canvas:          #fff;
+    --colour-bg:              #fff;
+    --colour-text-strong:     #000;
+    --colour-text-primary:    #000;
+    --colour-text-secondary:  #333;
+    --colour-text-tertiary:   #555;
+    --colour-line:            #ccc;
+    --colour-line-strong:     #999;
+    --colour-fill:            transparent;
+    --colour-fill-card:       transparent;
+    --colour-field-bg:        transparent;
+    --colour-accent:          #000;
+    --colour-paper:           #fff;
+  }
 }

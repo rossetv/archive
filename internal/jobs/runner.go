@@ -18,7 +18,7 @@ type Handler func(ctx context.Context, job Job) error
 type kindError struct {
 	err       error
 	permanent bool
-	// giveUpAt, when set, fails the job once this many attempts have been made.
+	// giveUpAt, when set, fails the job at its nth error that carries one.
 	giveUpAt int
 }
 
@@ -41,8 +41,9 @@ func Permanent(err error) error {
 	return &kindError{err: err, permanent: true}
 }
 
-// Limited marks err as worth a few more tries only: the job fails once it has
-// made n attempts, instead of waiting out the full retry schedule. Use it for
+// Limited marks err as worth a few more tries only: the job fails at its nth
+// such error, instead of waiting out the full retry schedule. Tries lost to
+// anything else, such as an outage, do not count. Use it for
 // errors that will not change by waiting.
 func Limited(err error, n int) error {
 	if err == nil {
@@ -50,6 +51,15 @@ func Limited(err error, n int) error {
 	}
 	return &kindError{err: err, giveUpAt: n}
 }
+
+// Parked is the run_after of a job set aside until something brings it back.
+const Parked = 1 << 40
+
+var errPark = errors.New("job parked: its document is in the Trash")
+
+// Park asks for the job to be set aside, without counting an attempt, until its
+// document leaves the Trash; Unpark brings it back.
+func Park() error { return errPark }
 
 // ErrInterrupted ends a job that was running each time the process stopped
 // without finishing it, which suggests the job itself stops the process. A stop
@@ -103,6 +113,10 @@ type Runner struct {
 // handlers have returned. Jobs cancelled mid-way go back to the queue.
 func (r *Runner) Run(ctx context.Context) error {
 	if err := r.Queue.Recover(ctx); err != nil {
+		// Stopped as it started: the next start does this again.
+		if ctx.Err() != nil {
+			return nil
+		}
 		return err
 	}
 	var wg sync.WaitGroup
@@ -133,9 +147,9 @@ func (r *Runner) work(ctx context.Context) {
 			}
 			slog.Error("job claim failed", "err", err)
 			delay = time.Second
-		} else if at, has, nerr := q.nextDue(ctx); nerr == nil && has && at.After(q.now()) {
-			// A job already due that was not claimed waits for a running one: finishing wakes us.
-			delay = at.Sub(q.now())
+		} else if at, has, nerr := q.nextDue(ctx); nerr == nil && has {
+			// A job already due may have come due since the claim, with nothing left to wake us.
+			delay = max(at.Sub(q.now()), time.Second)
 		}
 		var timer <-chan time.Time
 		var t *time.Timer
@@ -168,20 +182,29 @@ func (r *Runner) handle(ctx context.Context, job Job) {
 	}
 	// The outcome is saved even when ctx ended, or the job would be lost.
 	save := context.WithoutCancel(ctx)
+	tries, wait := 0, job.Attempts
+	if giveUpAt(err) > 0 {
+		tries = job.LimitedTries() + 1
+		wait = tries
+	}
 	defer r.Queue.Wake()
 	switch {
+	case errors.Is(err, errPark):
+		job.Attempts--
+		r.finish(save, job, "parked", "", nil)
 	case err == nil:
 		r.finish(save, job, "done", "", nil)
 	case ctx.Err() != nil && !isPermanent(err):
 		job.Attempts-- // a stop is not a failed attempt
 		r.finish(save, job, "queued", "", nil)
-	case isPermanent(err) || job.Attempts >= r.maxAttempts() || (giveUpAt(err) > 0 && job.Attempts >= giveUpAt(err)):
+	case isPermanent(err) || job.Attempts >= r.maxAttempts() || (tries > 0 && tries >= giveUpAt(err)):
 		r.finish(save, job, "failed", err.Error(), nil)
 		if r.OnFailed != nil {
 			r.OnFailed(job, err)
 		}
 	default:
-		next := r.Queue.now().Add(backoff(job.Attempts))
+		next := r.Queue.now().Add(backoff(wait))
+		job.limited = tries
 		r.finish(save, job, "queued", err.Error(), &next)
 		if r.OnRetry != nil {
 			r.OnRetry(job, err, next)
@@ -236,12 +259,19 @@ func (r *Runner) save(ctx context.Context, job Job, state, lastErr string, retry
 	return r.Queue.db.Write(ctx, func(tx *sql.Tx) error {
 		switch {
 		case retryAt != nil:
-			_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'queued', run_after = ?, last_error = ?, updated_at = ? WHERE id = ?`,
-				retryAt.Unix(), lastErr, now, job.ID)
+			_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'queued', run_after = ?, last_error = ?, updated_at = ?,
+				payload = CASE WHEN ?4 > 0 THEN json_set(CASE WHEN json_type(payload) = 'object' THEN payload ELSE '{}' END, '$.limited', ?4) ELSE payload END
+				WHERE id = ?5`, retryAt.Unix(), lastErr, now, job.limited, job.ID)
 			return err
 		case state == "failed":
 			_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'failed', last_error = ?, updated_at = ? WHERE id = ?`,
 				lastErr, now, job.ID)
+			return err
+		case state == "parked":
+			// Looked at in this write: a restore since the handler ran must not be missed.
+			_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'queued', attempts = ?, updated_at = ?,
+				run_after = CASE WHEN EXISTS (SELECT 1 FROM documents d WHERE d.id = jobs.document_id AND d.trashed_at IS NOT NULL) THEN ? ELSE 0 END
+				WHERE id = ?`, job.Attempts, now, Parked, job.ID)
 			return err
 		default:
 			_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = ?, attempts = ?, updated_at = ? WHERE id = ?`, state, job.Attempts, now, job.ID)

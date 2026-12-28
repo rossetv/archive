@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth/passkey"
@@ -12,16 +13,23 @@ import (
 	"github.com/rossetv/archive/internal/pipeline"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/store"
 )
 
 func (d *Docs) document(r *Registry) {
 	r.Handle("GET", "/api/documents/{id}", authz.View, d.get)
 	r.Handle("GET", "/api/documents/{id}/text", authz.View, d.text)
 	r.Handle("GET", "/api/documents/{id}/pages/{n}", authz.View, d.pageImage)
+	r.Handle("GET", "/api/documents/{id}/sizes", authz.View, d.pageSizes)
+	r.Handle("GET", "/api/documents/{id}/matches", authz.View, d.pageMatches)
+	r.Handle("GET", "/api/documents/{id}/review", authz.View, d.review)
+	r.Handle("GET", "/api/documents/{id}/places", authz.View, d.places)
 	r.Handle("GET", "/api/documents/{id}/download", authz.Download, d.download)
+	r.Handle("GET", "/api/documents/{id}/thumb", authz.View, d.thumbImage)
 	r.Handle("PATCH", "/api/documents/{id}", authz.Edit, d.edit)
 	r.Handle("POST", "/api/documents/{id}/rerun", authz.Edit, d.rerun)
 	r.Handle("POST", "/api/documents/{id}/no-date", authz.Edit, d.noDate)
+	r.Handle("POST", "/api/documents/{id}/confirm", authz.Edit, d.confirm)
 	r.Handle("POST", "/api/documents/{id}/trash", authz.Trash, d.trashOne)
 	r.Handle("POST", "/api/documents/{id}/restore", authz.Restore, d.restoreOne)
 	r.Handle("DELETE", "/api/documents/{id}", authz.EmptyTrash, d.deleteForever)
@@ -88,6 +96,20 @@ func (d *Docs) edit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	doc, err := d.Store.Edit(r.Context(), docsPrincipal(r), id, req)
+	if errors.Is(err, store.ErrChanged) {
+		now, gerr := d.Store.Get(r.Context(), docsPrincipal(r), id)
+		if gerr != nil {
+			docsFail(w, gerr)
+			return
+		}
+		JSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "document": now})
+		return
+	}
+	// A refused confirmation is written for the reader.
+	if req.Confirm && errors.Is(err, store.ErrInvalid) {
+		Error(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), store.ErrInvalid.Error()+": "))
+		return
+	}
 	if err != nil {
 		docsFail(w, err)
 		return
@@ -106,6 +128,10 @@ func (d *Docs) undo(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
+	if doc.ID == 0 {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	JSON(w, http.StatusOK, doc)
 }
 
@@ -118,6 +144,25 @@ func (d *Docs) noDate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	doc, err := d.Store.NoDate(r.Context(), docsPrincipal(r), id)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, doc)
+}
+
+func (d *Docs) confirm(w http.ResponseWriter, r *http.Request) {
+	id, ok := docsID(r, "id")
+	if !ok {
+		docsNotFound(w)
+		return
+	}
+	doc, err := d.Store.Confirm(r.Context(), docsPrincipal(r), id)
+	// Confirm's refusals are written for the reader.
+	if errors.Is(err, store.ErrInvalid) {
+		Error(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), store.ErrInvalid.Error()+": "))
+		return
+	}
 	if err != nil {
 		docsFail(w, err)
 		return
@@ -214,6 +259,7 @@ func (d *Docs) deleteForever(w http.ResponseWriter, r *http.Request) {
 		docsFail(w, err)
 		return
 	}
+	d.dropPictures()
 	d.audit(r, seclog.DeletedForever, map[string]any{"document": id})
 	w.WriteHeader(http.StatusNoContent)
 }

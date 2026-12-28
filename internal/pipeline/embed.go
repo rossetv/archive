@@ -41,7 +41,7 @@ func (p *Pipeline) embed(ctx context.Context, job jobs.Job) error {
 	}
 	model := embedModel(cfg)
 	if model == "" {
-		return p.finish(ctx, id, nil, nil, "")
+		return p.finish(ctx, id, nil, nil, nil, "")
 	}
 	c, err := p.client(ctx, settings.AIChoice{Provider: cfg.Embed.Provider, Model: model})
 	if err != nil {
@@ -50,38 +50,65 @@ func (p *Pipeline) embed(ctx context.Context, job jobs.Job) error {
 	if err := p.setStep(ctx, id, stepFiling); err != nil {
 		return err
 	}
-	rows, err := p.DB.R.QueryContext(ctx, `SELECT page, text FROM pages WHERE document_id = ? ORDER BY page`, id)
+	// Title and sender are embedded with each chunk, so that a document is found
+	// by what it is called and who sent it too.
+	var title, sender string
+	if err := p.DB.R.QueryRowContext(ctx, `SELECT d.title, COALESCE(s.name, '') FROM documents d
+		LEFT JOIN senders s ON s.id = d.sender_id WHERE d.id = ?`, id).Scan(&title, &sender); err != nil {
+		return err
+	}
+	var head string
+	for _, s := range []string{title, sender} {
+		if s != "" {
+			head += s + "\n"
+		}
+	}
+	// A batch of texts at a time, the chunks first and then the passages, of
+	// which only the vectors are kept.
+	var chunks []search.Chunk
+	var vecs [][]float32
+	var texts []string
+	send := func() error {
+		if len(texts) == 0 {
+			return nil
+		}
+		err := p.withLimit(ctx, id, cfg, cfg.Embed.Provider, c, func() error {
+			got, _, err := c.Embed(ctx, model, texts)
+			vecs = append(vecs, got...)
+			return err
+		})
+		texts = texts[:0]
+		return err
+	}
+	for ch, err := range search.Chunks(eachPage(ctx, p.DB.R, "pages", id)) {
+		if err != nil {
+			return err
+		}
+		texts = append(texts, head+ch.Text)
+		ch.Text = ""
+		chunks = append(chunks, ch)
+		if len(texts) == ai.EmbedBatch {
+			if err := send(); err != nil {
+				return p.aiFailure(ctx, id, KindEmbed, err)
+			}
+		}
+	}
+	passages, err := search.Passages(eachPage(ctx, p.DB.R, "pages", id))
 	if err != nil {
 		return err
 	}
-	var pt []search.PageText
-	for rows.Next() {
-		var t search.PageText
-		if err := rows.Scan(&t.Page, &t.Text); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		pt = append(pt, t)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return err
-	}
-	chunks := search.Chunks(pt)
-	texts := make([]string, len(chunks))
-	for i, ch := range chunks {
-		texts[i] = ch.Text
-	}
-	var vecs [][]float32
-	if len(texts) > 0 {
-		err = p.withLimit(ctx, cfg.Embed.Provider, func() (err error) {
-			vecs, _, err = c.Embed(ctx, model, texts)
-			return err
-		})
-		if err != nil {
-			return p.aiFailure(ctx, id, KindEmbed, err)
+	for _, ps := range passages {
+		texts = append(texts, ps.Text)
+		if len(texts) == ai.EmbedBatch {
+			if err := send(); err != nil {
+				return p.aiFailure(ctx, id, KindEmbed, err)
+			}
 		}
 	}
-	if err := p.finish(ctx, id, chunks, vecs, model); err != nil {
+	if err := send(); err != nil {
+		return p.aiFailure(ctx, id, KindEmbed, err)
+	}
+	if err := p.finish(ctx, id, chunks, passages, vecs, model); err != nil {
 		return err
 	}
 	// The model may have changed during the call, and a queued re-embed of
@@ -93,37 +120,57 @@ func (p *Pipeline) embed(ctx context.Context, job jobs.Job) error {
 }
 
 // finish stores the vectors (when there are any to store) and marks a
-// processing document, or one waiting out a provider outage, ready.
-func (p *Pipeline) finish(ctx context.Context, id int64, chunks []search.Chunk, vecs [][]float32, model string) error {
+// processing document, or one waiting out a provider outage, ready. One still
+// waiting for the rules asks for a collection instead.
+// vecs holds the chunks' vectors and then the passages'.
+func (p *Pipeline) finish(ctx context.Context, id int64, chunks []search.Chunk, passages []search.Passage, vecs [][]float32, model string) error {
 	return p.DB.Write(ctx, func(tx *sql.Tx) error {
 		if model != "" {
-			if err := search.StoreEmbeddings(ctx, tx, id, model, chunks, vecs); err != nil {
+			n := min(len(chunks), len(vecs))
+			if err := search.StoreEmbeddings(ctx, tx, id, model, chunks, vecs[:n]); err != nil {
+				return err
+			}
+			if err := search.StorePassages(ctx, tx, id, model, passages, vecs[n:]); err != nil {
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'ready', step = '', reason = '', updated_at = ?
+		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = iif(awaiting_rules, 'needs_look', 'ready'),
+				step = iif(awaiting_rules, 'collection', ''), reason = iif(awaiting_rules, 'Choose a collection', ''), ai_blocked = 0, updated_at = ?
 			WHERE id = ? AND (status = 'processing' OR (status = 'needs_look' AND reason = ?))`,
 			p.Now().Unix(), id, reasonProviderDown)
 		return err
 	})
 }
 
-// Reembed queues an embed job for every document that has text but no
-// vectors from the current embedding model, a batch at a time. It is safe to
+// Reembed queues an embed job for every document that has text but no vectors
+// from the current embedding model and of the current kind, a batch at a time. It is safe to
 // call again at any time: a document already queued is not queued twice, and
-// one that is done or in the middle of a rerun chain is not picked.
+// one that is done or in the middle of a rerun chain is not picked. The jobs
+// wait behind all others, so that a new document does not wait for them.
 func (p *Pipeline) Reembed(ctx context.Context) error {
+	return p.reembed(ctx, "")
+}
+
+// reembedFinished embeds the finished documents provider left without vectors,
+// if it is the one that embeds. Those the AI stopped are restarted or left alone.
+func (p *Pipeline) reembedFinished(ctx context.Context, provider ai.Provider) error {
+	return p.reembed(ctx, provider)
+}
+
+// reembed queues the documents with text and no vectors from the current model;
+// when only names a provider, just the finished ones it did not stop.
+func (p *Pipeline) reembed(ctx context.Context, only ai.Provider) error {
 	cfg, err := p.Settings.AI(ctx)
 	if err != nil {
 		return err
 	}
 	model := embedModel(cfg)
-	if model == "" {
+	if model == "" || only != "" && cfg.Embed.Provider != string(only) {
 		return nil
 	}
 	after := int64(0)
 	for {
-		ids, err := p.pending(ctx, model, after, reembedBatch)
+		ids, err := p.pending(ctx, model, only != "", after, reembedBatch)
 		if err != nil || len(ids) == 0 {
 			return err
 		}
@@ -138,7 +185,7 @@ func (p *Pipeline) Reembed(ctx context.Context) error {
 				if busy {
 					continue
 				}
-				if err := p.next(ctx, tx, id, KindEmbed, nil); err != nil {
+				if err := p.next(ctx, tx, id, KindEmbed, jobs.Behind); err != nil {
 					return err
 				}
 			}
@@ -152,12 +199,12 @@ func (p *Pipeline) Reembed(ctx context.Context) error {
 	}
 }
 
-const withText = `EXISTS (SELECT 1 FROM pages g WHERE g.document_id = d.id AND g.text <> '')`
-const withVectors = `EXISTS (SELECT 1 FROM embeddings e WHERE e.document_id = d.id AND e.model = ?)`
+const withText = `EXISTS (SELECT 1 FROM pages g WHERE g.document_id = d.id AND trim(g.text, char(9, 10, 13, 32)) <> '')`
+const withVectors = `EXISTS (SELECT 1 FROM embeddings e WHERE e.document_id = d.id AND e.model = ? AND e.prep = ?)`
 
-func (p *Pipeline) pending(ctx context.Context, model string, after int64, n int) ([]int64, error) {
+func (p *Pipeline) pending(ctx context.Context, model string, finished bool, after int64, n int) ([]int64, error) {
 	rows, err := p.DB.R.QueryContext(ctx, `SELECT d.id FROM documents d WHERE d.id > ? AND `+withText+` AND NOT `+withVectors+`
-		ORDER BY d.id LIMIT ?`, after, model, n)
+		AND (NOT ? OR d.status = 'ready' AND d.ai_blocked = 0) ORDER BY d.id LIMIT ?`, after, model, search.Prep, finished, n)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +222,7 @@ func (p *Pipeline) pending(ctx context.Context, model string, after int64, n int
 
 // ReindexStatus reports the background rebuild of the meaning-search index:
 // whether embed jobs are waiting, and the share of documents with text that
-// already have vectors from the current model.
+// already have vectors from the current model and of the current kind.
 func (p *Pipeline) ReindexStatus(ctx context.Context) (api.Reindex, error) {
 	cfg, err := p.Settings.AI(ctx)
 	if err != nil {
@@ -186,11 +233,12 @@ func (p *Pipeline) ReindexStatus(ctx context.Context) (api.Reindex, error) {
 		return api.Reindex{}, nil
 	}
 	var total, done, queued int
-	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(`+withVectors+`), 0) FROM documents d WHERE `+withText, model).Scan(&total, &done)
+	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(`+withVectors+`), 0) FROM documents d WHERE d.trashed_at IS NULL AND `+withText, model, search.Prep).Scan(&total, &done)
 	if err != nil {
 		return api.Reindex{}, err
 	}
-	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE kind = ? AND state IN ('queued', 'running')`, KindEmbed).Scan(&queued)
+	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs j JOIN documents d ON d.id = j.document_id
+		WHERE j.kind = ? AND j.state IN ('queued', 'running') AND d.trashed_at IS NULL`, KindEmbed).Scan(&queued)
 	if err != nil {
 		return api.Reindex{}, err
 	}

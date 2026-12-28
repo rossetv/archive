@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -69,7 +70,7 @@ func TestDimensionsReadsHeaders(t *testing.T) {
 		"png":  {writeImage(t, "a.png", 40, 30, encPNG), PNG},
 		"heic": {filepath.Join("testdata", "tiny.heic"), HEIC},
 	} {
-		w, h, err := Dimensions(tc.path, tc.kind)
+		w, h, err := Dimensions(context.Background(), nil, tc.path, tc.kind)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -228,5 +229,45 @@ func TestDetectNeedsAHEICBrandNotJustTheContainer(t *testing.T) {
 	}
 	if k, ok := Detect(box("heic")); !ok || k != HEIC {
 		t.Errorf("a HEIC major brand: %q %v", k, ok)
+	}
+}
+
+func TestDimensionsAreThoseOfTheUprightPhoto(t *testing.T) {
+	t.Parallel()
+	for o := 1; o <= 8; o++ {
+		path := jpegWithOrientation(t, 40, 30, o)
+		_, w, h, err := ToJPEG(context.Background(), nil, path, JPEG)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dw, dh, err := Dimensions(context.Background(), nil, path, JPEG); err != nil || dw != w || dh != h {
+			t.Errorf("orientation %d: %dx%d %v, the photo is shown %dx%d", o, dw, dh, err, w, h)
+		}
+	}
+}
+
+func TestFitJPEGKeepsWithinTheSideAndTheBytes(t *testing.T) {
+	t.Parallel()
+	p := writeImage(t, "a.png", 400, 200, encPNG)
+	fit := func(side, most int) (image.Config, int) {
+		data, err := FitJPEG(context.Background(), nil, p, PNG, side, most)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg, len(data)
+	}
+	if cfg, _ := fit(100, 0); cfg.Width != 100 || cfg.Height != 50 {
+		t.Errorf("side: %dx%d", cfg.Width, cfg.Height)
+	}
+	_, whole := fit(4096, 0)
+	if cfg, n := fit(4096, whole/2); n > whole/2 || cfg.Width >= 400 {
+		t.Errorf("bytes: %d of %d at %d wide", n, whole, cfg.Width)
+	}
+	if _, err := FitJPEG(context.Background(), nil, p, PNG, 100, 10); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("impossible size: %v", err)
 	}
 }

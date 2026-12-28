@@ -1,4 +1,6 @@
 {
+  "kind": "ses", "region": "eu-west-1", "bucket": "example-archive-inbox", "folder": "inbox/",
+  "access_key_id": "AKIAIOSFODNN7EXAMPLE", "secret_key": "example-secret-key",
   "server": "mail.example.net", "port": 993, "login": "archive@example.net", "password": "example-app-password",
   "accept_for": "in@archive.example", "read_folder": "INBOX", "processed_folder": "Archive/Processed",
   "require_authenticated_sender": true, "trusted_authserv_id": "mail.example.net",

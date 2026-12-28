@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -44,13 +45,14 @@ func hist(t *testing.T, s *Store, doc int64) (fields []string) {
 
 func TestEditRecordsHistoryAndMarksPersonFields(t *testing.T) {
 	s := newStore(t)
+	s.Now = time.Now // the fixture's 1970 clock would refuse these dates
 	ctx := context.Background()
 	resp, err := s.Edit(ctx, alex, 1, api.PatchRequest{
 		Title:   str("  Winter bill "),
 		Date:    str("2026-02-03"),
 		Sender:  &api.SetRef{Name: "Brand New Ltd"},
 		Type:    &api.SetRef{Name: "Invoice"},
-		Person:  &api.SetRef{Name: "Sam"},
+		People:  &[]api.SetRef{{Name: "Sam"}},
 		Note:    str("check it"),
 		AddTags: []api.SetRef{{Name: "urgent"}},
 		// tag 20 (house) is removed, bills (21) stays
@@ -426,21 +428,86 @@ func TestDeleteForeverNeedsStepUpAndRemovesEverything(t *testing.T) {
 func TestEmptyTrashIsScopedAndNeedsStepUp(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
-	if _, err := s.EmptyTrash(ctx, boss, false); !errors.Is(err, ErrForbidden) {
+	if _, err := s.EmptyTrash(ctx, boss, "", false); !errors.Is(err, ErrForbidden) {
 		t.Errorf("no step-up: %v", err)
 	}
-	if _, err := s.EmptyTrash(ctx, alex, true); !errors.Is(err, ErrForbidden) {
+	if _, err := s.EmptyTrash(ctx, alex, "", true); !errors.Is(err, ErrForbidden) {
 		t.Errorf("no perm: %v", err)
 	}
 	if err := s.MoveToTrash(ctx, alex, 2); err != nil {
 		t.Fatal(err)
 	}
-	n, err := s.EmptyTrash(ctx, boss, true)
+	n, err := s.EmptyTrash(ctx, boss, mark(t, s, boss), true)
 	if err != nil || n != 2 {
 		t.Fatalf("n=%d err=%v", n, err)
 	}
 	if one[int](t, s, "SELECT COUNT(*) FROM documents WHERE id IN (2, 8)") != 0 || one[int](t, s, "SELECT COUNT(*) FROM documents WHERE id = 7") != 1 {
 		t.Error("wrong documents deleted")
+	}
+}
+
+func mark(t *testing.T, s *Store, p authz.Principal) string {
+	t.Helper()
+	m, err := s.TrashMark(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// The store's clock stands still, so what arrives here arrives within the same second.
+func TestEmptyTrashRefusesWhatArrivedSinceTheListing(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	trash := func(id int64) {
+		t.Helper()
+		if err := s.MoveToTrash(ctx, alex, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trash(1)
+	shown := mark(t, s, boss)
+	// As many as before, but not the same ones.
+	if err := s.Restore(ctx, boss, 1); err != nil {
+		t.Fatal(err)
+	}
+	trash(2)
+	var changed *TrashChangedError
+	if _, err := s.EmptyTrash(ctx, boss, shown, true); !errors.As(err, &changed) || changed.Now != 2 {
+		t.Fatalf("after a swap: %v", err)
+	}
+	if one[int](t, s, "SELECT COUNT(*) FROM documents WHERE id IN (2, 8)") != 2 {
+		t.Fatal("a refused emptying deleted something")
+	}
+	// One boss may not see, moved after the listing, is not in the way.
+	shown = mark(t, s, boss)
+	if err := s.MoveToTrash(ctx, authz.Principal{UserID: 2, Collections: []int64{2}, Perms: authz.View | authz.Trash}, 6); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.EmptyTrash(ctx, boss, shown, true); err != nil || n != 2 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+}
+
+// One leaves and an older one comes into sight: as many, and none trashed later than what was listed.
+func TestEmptyTrashRefusesWhatCameIntoSightSinceTheListing(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	if err := s.MoveToTrash(ctx, alex, 1); err != nil {
+		t.Fatal(err)
+	}
+	shown := mark(t, s, boss)
+	if err := s.Restore(ctx, boss, 1); err != nil {
+		t.Fatal(err)
+	}
+	wider := boss
+	wider.Collections = []int64{1, 2}
+	var changed *TrashChangedError
+	if _, err := s.EmptyTrash(ctx, wider, shown, true); !errors.As(err, &changed) {
+		t.Fatalf("err=%v", err)
+	}
+	if one[int](t, s, "SELECT COUNT(*) FROM documents WHERE id IN (7, 8)") != 2 {
+		t.Fatal("a refused emptying deleted something")
 	}
 }
 
@@ -452,7 +519,7 @@ func TestClaudeCannotEmptyTrashOrDeleteForever(t *testing.T) {
 	if err := s.DeleteForever(ctx, c, 8, true); !errors.Is(err, ErrForbidden) {
 		t.Errorf("delete forever: %v", err)
 	}
-	if _, err := s.EmptyTrash(ctx, c, true); !errors.Is(err, ErrForbidden) {
+	if _, err := s.EmptyTrash(ctx, c, "", true); !errors.Is(err, ErrForbidden) {
 		t.Errorf("empty trash: %v", err)
 	}
 	if one[int](t, s, "SELECT COUNT(*) FROM documents WHERE id = 8") != 1 {
@@ -472,5 +539,48 @@ func TestUndoingATrashEntryNeedsTheRestorePermission(t *testing.T) {
 	}
 	if got := one[int](t, s, "SELECT COUNT(*) FROM documents WHERE id = 2 AND trashed_at IS NOT NULL"); got != 1 {
 		t.Errorf("document restored without the restore permission")
+	}
+}
+
+func TestANameGivenByWritingItIsUsedAtOnceAndUndoBringsTheOldOneBack(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	// Sender 40 is on document 3 only, so changing it there leaves it on no document.
+	exec(t, s, "INSERT INTO senders (id, name) VALUES (40, 'Once Used Co')")
+	exec(t, s, "UPDATE documents SET sender_id = 40 WHERE id = 3")
+	doc, err := s.Edit(ctx, alex, 3, api.PatchRequest{Sender: &api.SetRef{Name: "New Co"}})
+	if err != nil || doc.Sender == nil || doc.Sender.Name != "New Co" {
+		t.Fatalf("by name: %+v %v", doc.Sender, err)
+	}
+	if _, err := s.Edit(ctx, alex, 4, api.PatchRequest{Sender: &api.SetRef{ID: doc.Sender.ID}}); err != nil {
+		t.Fatalf("by id, once on a document: %v", err)
+	}
+	if doc, err = s.Undo(ctx, alex, doc.History[0].ID); err != nil || doc.Sender == nil || doc.Sender.ID != 40 {
+		t.Fatalf("undo: %+v %v", doc.Sender, err)
+	}
+}
+
+func TestANameTypedWithLineBreaksOrInvisibleCharactersIsSavedAsOneVisibleLine(t *testing.T) {
+	s := newStore(t)
+	edit := func(name string) int64 {
+		t.Helper()
+		if _, err := s.Edit(context.Background(), alex, 1, api.PatchRequest{Sender: &api.SetRef{Name: name}}); err != nil {
+			t.Fatal(err)
+		}
+		return one[int64](t, s, "SELECT sender_id FROM documents WHERE id = 1")
+	}
+	if id := edit("Acme\n\u200bEnergy\u202e"); id != 10 {
+		t.Errorf("existing sender not found: %d", id)
+	}
+	edit("New\r\n\tCo\u200b")
+	if got := one[string](t, s, "SELECT name FROM senders WHERE id = (SELECT sender_id FROM documents WHERE id = 1)"); got != "New Co" {
+		t.Errorf("name %q", got)
+	}
+	// A name already stored with such a character is still the one found.
+	if _, err := s.db.W.Exec("INSERT INTO senders (id, name) VALUES (500, 'Odd\u200cName')"); err != nil {
+		t.Fatal(err)
+	}
+	if id := edit("Odd\u200cName"); id != 500 {
+		t.Errorf("stored sender not found: %d", id)
 	}
 }

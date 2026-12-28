@@ -2,6 +2,7 @@ package health
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -40,11 +41,32 @@ func TestConcurrentUse(t *testing.T) {
 
 func TestEveryPartHasItsOwnExplanation(t *testing.T) {
 	seen := map[string]bool{}
-	for _, p := range []string{Mail, AIAnthropic, AIOpenAI, Connector, SignIn} {
-		e := Explanation(p)
-		if e == Explanation("nothing") || seen[e] {
+	for _, p := range []string{Mail, AIAnthropic, AIOpenAI, Connector, SignIn, Attributes, Confirmations} {
+		e := Explanation(p, "")
+		if e == Explanation("nothing", "") || seen[e] {
 			t.Errorf("%s has no sentence of its own: %q", p, e)
 		}
 		seen[e] = true
+	}
+}
+
+func TestAnAIExplanationSaysWhatStartsTheWaitingDocumentsAgain(t *testing.T) {
+	for _, part := range []string{AIAnthropic, AIOpenAI} {
+		for fault, want := range map[string]string{FaultBilling: "Test", FaultKey: "new key", FaultModel: "another model", "": "tried again"} {
+			if e := Explanation(part, fault); !strings.Contains(e, want) {
+				t.Errorf("%s with fault %q: %q does not mention %q", part, fault, e, want)
+			}
+		}
+	}
+}
+
+func TestAnAmazonInboxIsNotCalledAMailbox(t *testing.T) {
+	e := Explanation(Mail, FaultAmazon)
+	if !strings.Contains(e, "Amazon") || strings.Contains(e, "mailbox") {
+		t.Errorf("explanation = %q", e)
+	}
+	// Shown under every fault, so it names no cause, and the bucket deletes mail in time.
+	if !strings.Contains(e, "30 days") || strings.Contains(e, "access key") || strings.Contains(e, "Nothing is lost") {
+		t.Errorf("explanation is not true under every fault: %q", e)
 	}
 }

@@ -1,0 +1,8 @@
+{
+  "on": true, "server": "smtp.example.com", "port": 465, "security": "tls",
+  "login": "archive@example.com", "from": "archive@example.com",
+  "password": {"set": true, "set_at": "2026-02-02T10:00:00Z", "needs_reentry": false, "last_status": ""},
+  "public_address": true,
+  "problem": {"at": "2026-12-21T09:44:00Z", "message": "The server refused the login or the password."},
+  "version": "7a3f10c9d6e2b845"
+}

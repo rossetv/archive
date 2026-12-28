@@ -1,4 +1,4 @@
 {"provider": "openai", "models": [
-  {"id": "text-embedding-3-small", "name": "text-embedding-3-small", "purposes": ["embed"]},
+  {"id": "text-embedding-3-small", "name": "text-embedding-3-small", "purposes": ["embed"], "recommended": true},
   {"id": "gpt-4.1-mini", "name": "GPT-4.1 mini", "purposes": ["read", "classify"]}
 ]}

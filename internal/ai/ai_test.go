@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/limits"
 )
@@ -64,7 +65,7 @@ func TestAnthropicOCRRequestAndPages(t *testing.T) {
 	if out[0] != "one" || out[1] != "two" {
 		t.Fatalf("pages = %v", out)
 	}
-	if u != (Usage{10, 5, 7}) {
+	if u != (Usage{17, 5, 7, 0}) {
 		t.Fatalf("usage = %+v", u)
 	}
 	if cap.r.URL.Path != "/v1/messages" || cap.r.Header.Get("x-api-key") != fakeKey || cap.r.Header.Get("anthropic-version") != "2023-06-01" {
@@ -90,7 +91,7 @@ func TestOpenAIOCRRequestAndPages(t *testing.T) {
 	s, cap := serve(t, 200, openAIText(`{"pages":[{"page":1,"text":"one"}]}`), nil)
 	c := New(OpenAI, fakeKey, WithBaseURL(s.URL))
 	out, u, err := c.OCR(context.Background(), "gpt-x", [][]byte{[]byte("a")})
-	if err != nil || out[0] != "one" || u != (Usage{11, 6, 3}) {
+	if err != nil || out[0] != "one" || u != (Usage{11, 6, 3, 0}) {
 		t.Fatalf("out=%v u=%+v err=%v", out, u, err)
 	}
 	if cap.r.URL.Path != "/v1/responses" || cap.r.Header.Get("Authorization") != "Bearer "+fakeKey {
@@ -151,6 +152,9 @@ func TestClassifyOpenAIStrictSchema(t *testing.T) {
 	got, _, err := c.Classify(context.Background(), "m", "sys", "rules", "doc", json.RawMessage(`{"type":"object"}`))
 	if err != nil || string(got) != `{"k":1}` {
 		t.Fatalf("got %s err %v", got, err)
+	}
+	if cap.body["max_output_tokens"] != float64(32000) {
+		t.Fatalf("max_output_tokens = %v", cap.body["max_output_tokens"])
 	}
 	if ins := cap.body["instructions"].(string); !strings.Contains(ins, "sys") || !strings.Contains(ins, "rules") {
 		t.Fatalf("instructions = %q", ins)
@@ -258,6 +262,44 @@ func TestEmbedBatchesAndDimensions(t *testing.T) {
 	}
 }
 
+func TestEmbedEndsABatchByItsLetters(t *testing.T) {
+	var sizes []int
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Input []string `json:"input"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		sizes = append(sizes, len(req.Input))
+		var parts []string
+		for i, in := range req.Input {
+			v := make([]float32, limits.EmbedDims)
+			v[0] = float32(utf8.RuneCountInString(in))
+			b, _ := json.Marshal(v)
+			parts = append(parts, fmt.Sprintf(`{"index":%d,"embedding":%s}`, i, b))
+		}
+		_, _ = io.WriteString(w, `{"data":[`+strings.Join(parts, ",")+`]}`)
+	}))
+	defer s.Close()
+	// Three-byte letters, so that a count of bytes would split sooner; the last is over the sum by itself.
+	lengths := []int{40000, 35000, 1, 80000}
+	in := make([]string, len(lengths))
+	for i, n := range lengths {
+		in[i] = strings.Repeat("\u0e01", n)
+	}
+	out, _, err := New(OpenAI, fakeKey, WithBaseURL(s.URL)).Embed(context.Background(), "", in)
+	if err != nil || len(out) != len(in) {
+		t.Fatalf("len=%d err=%v", len(out), err)
+	}
+	if fmt.Sprint(sizes) != "[2 1 1]" {
+		t.Fatalf("sizes=%v", sizes)
+	}
+	for i, n := range lengths {
+		if out[i][0] != float32(n) {
+			t.Fatalf("vector %d is of another input", i)
+		}
+	}
+}
+
 func TestEmbedWrongDimensionIsPermanent(t *testing.T) {
 	s, _ := serve(t, 200, `{"data":[{"index":0,"embedding":[1,2]}]}`, nil)
 	_, _, err := New(OpenAI, fakeKey, WithBaseURL(s.URL)).Embed(context.Background(), "", []string{"a"})
@@ -281,7 +323,7 @@ func TestListModels(t *testing.T) {
 	}
 	s2, _ := serve(t, 200, `{"data":[{"id":"gpt-5"},{"id":"o3"},{"id":"text-embedding-3-small"},{"id":"whisper-1"},{"id":"gpt-4o-realtime-preview"},{"id":"dall-e-3"},{"id":"omni-moderation-latest"}]}`, nil)
 	ms, err = New(OpenAI, fakeKey, WithBaseURL(s2.URL)).ListModels(context.Background())
-	if err != nil || len(ms) != 3 || !ms[2].Embedding || ms[0].Embedding {
+	if err != nil || len(ms) != 3 || ms[0].ID != "text-embedding-3-small" || !ms[0].Embedding || ms[1].Embedding {
 		t.Fatalf("ms=%v err=%v", ms, err)
 	}
 }
@@ -356,9 +398,10 @@ func TestAnthropicAsksOnceMoreWhenTheAnswerBrokeTheSchema(t *testing.T) {
 	for name, tc := range map[string]struct {
 		answers []string
 		ok      bool
+		input   int
 	}{
-		"second answer fits":  {[]string{broken, anthropicText(`{"k":1}`)}, true},
-		"both answers broken": {[]string{broken, broken}, false},
+		"second answer fits":  {[]string{broken, anthropicText(`{"k":1}`)}, true, 27},
+		"both answers broken": {[]string{broken, broken}, false, 20},
 	} {
 		t.Run(name, func(t *testing.T) {
 			calls := 0
@@ -368,7 +411,7 @@ func TestAnthropicAsksOnceMoreWhenTheAnswerBrokeTheSchema(t *testing.T) {
 			}))
 			defer s.Close()
 			got, u, err := New(Anthropic, fakeKey, WithBaseURL(s.URL)).Classify(context.Background(), "m", "", "", "u", json.RawMessage(`{}`))
-			if calls != 2 || u.InputTokens != 20 {
+			if calls != 2 || u.InputTokens != tc.input {
 				t.Fatalf("%d calls, usage %+v", calls, u)
 			}
 			if tc.ok != (err == nil && string(got) == `{"k":1}`) || !tc.ok && KindOf(err) != Permanent {
@@ -378,13 +421,58 @@ func TestAnthropicAsksOnceMoreWhenTheAnswerBrokeTheSchema(t *testing.T) {
 	}
 }
 
+func TestTheCallerCanForbidAskingASecondTime(t *testing.T) {
+	calls := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"stop_reason":"schema_enforcement_failed","content":[]}`)
+		calls++
+	}))
+	defer s.Close()
+	ctx := WithAskAgain(context.Background(), func() bool { return false })
+	_, _, err := New(Anthropic, fakeKey, WithBaseURL(s.URL)).Classify(ctx, "m", "", "", "u", json.RawMessage(`{}`))
+	if calls != 1 || KindOf(err) != Permanent {
+		t.Fatalf("%d calls, %v", calls, err)
+	}
+}
+
 func TestARejectedRequestSaysWhyWithoutTheKey(t *testing.T) {
 	s, _ := serve(t, 400, `{"type":"error","error":{"type":"invalid_request_error","message":"tool_choice is not\nsupported, key `+fakeKey+` `+strings.Repeat("x", 500)+`"}}`, nil)
 	_, _, err := New(Anthropic, fakeKey, WithBaseURL(s.URL)).Classify(context.Background(), "m", "", "", "u", json.RawMessage(`{}`))
-	if err == nil || !strings.HasPrefix(err.Error(), "Anthropic rejected the request (HTTP 400): tool_choice is not supported, key [key] x") {
+	if err == nil || !strings.HasPrefix(err.Error(), "Anthropic refused this document. Anthropic said: tool_choice is not supported, key [key] x") {
 		t.Fatalf("err = %v", err)
 	}
-	if len(err.Error()) > 300 {
+	// The provider's words are cut off, whatever they run to.
+	if !strings.HasSuffix(err.Error(), "…") || len(err.Error()) > 400 {
 		t.Fatalf("message is %d bytes long", len(err.Error()))
+	}
+}
+
+// A permanent failure is what makes the caller ask for the pages one at a time.
+func TestAReadingCutOffForLengthIsRefusedAndNotAskedAgain(t *testing.T) {
+	whole := `{"pages":[{"page":1,"text":"one"},{"page":2,"text":"tw"}]}`
+	half, _ := json.Marshal(whole[:30])
+	for name, tc := range map[string]struct {
+		provider Provider
+		answer   string
+	}{
+		"anthropic, half an answer": {Anthropic, `{"stop_reason":"max_tokens","content":[{"type":"text","text":` + string(half) + `}]}`},
+		"anthropic, only thinking":  {Anthropic, `{"stop_reason":"max_tokens","content":[{"type":"thinking","thinking":""}]}`},
+		"anthropic, closed answer":  {Anthropic, strings.Replace(anthropicText(whole), "end_turn", "max_tokens", 1)},
+		"openai, half an answer":    {OpenAI, `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","content":[{"type":"output_text","text":` + string(half) + `}]}]}`},
+		"openai, only reasoning":    {OpenAI, `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"reasoning"}]}`},
+		"openai, closed answer":     {OpenAI, strings.Replace(openAIText(whole), "{", `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},`, 1)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var calls atomic.Int32
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				_, _ = io.WriteString(w, tc.answer)
+			}))
+			defer s.Close()
+			out, _, err := New(tc.provider, fakeKey, WithBaseURL(s.URL)).OCR(context.Background(), "m", [][]byte{[]byte("a"), []byte("b")})
+			if out != nil || KindOf(err) != Permanent || calls.Load() != 1 {
+				t.Fatalf("pages %v, err %v, %d calls", out, err, calls.Load())
+			}
+		})
 	}
 }

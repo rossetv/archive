@@ -6,16 +6,102 @@ async function noSidewaysScroll(page) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: 'document width' }).toBeLessThanOrEqual(width);
 }
 
-// The document is wider than the window: for a page known not to fit yet.
-async function overflows(page) {
-  const { width } = page.viewportSize();
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: 'document width' }).toBeGreaterThan(width);
-}
-
 // Every animation that ends has ended; the endless ones (background, spinners) are left running.
 async function settled(page) {
   await page.waitForFunction(() => document.getAnimations()
     .every((a) => a.playState !== 'running' || a.effect.getComputedTiming().endTime === Infinity));
 }
 
-module.exports = { noSidewaysScroll, overflows, settled };
+const showText = (page) => page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Text', exact: true }).click();
+
+// A phone keeps its search box out of sight until a Search is pressed.
+async function searchBox(page) {
+  const box = page.getByRole('combobox', { name: 'Search' });
+  // The foot bar's, or the selection bar's while choosing.
+  const press = page.getByRole('button', { name: 'Search', exact: true });
+  await box.or(press).first().waitFor();
+  // Last, as the bar that the selection's replaces fades out for a moment.
+  if (!await box.isVisible()) await press.last().click();
+  return box;
+}
+
+// A phone's bar has no room for Trash and Settings: the account menu holds them.
+async function openPage(page, name) {
+  if (page.viewportSize().width >= 700) return page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click();
+  await page.getByRole('button', { name: /^Account/ }).click();
+  return page.getByRole('menuitem', { name }).click();
+}
+
+// A wide window shows a document's details beside the paper; on any other, one line above it opens them in a sheet.
+function besidePaper(page) {
+  const { width, height } = page.viewportSize();
+  return width >= 1060 && height >= 500;
+}
+
+// A sheet on its way out still holds its boxes for a moment, beside those of the next.
+const gone = (page) => expect(page.locator('.leaving .doc-sheet')).toHaveCount(0);
+
+// Returns where the details are, opening the sheet first where they are in one.
+async function openDetails(page) {
+  if (besidePaper(page)) return page.getByRole('complementary', { name: 'Details' });
+  const sheet = page.getByRole('dialog', { name: 'Details' });
+  await gone(page);
+  if (!await sheet.isVisible()) await page.getByRole('button', { name: /All details$/ }).click();
+  return sheet;
+}
+
+// Puts a sheet of details away, for what stands behind it. Beside the paper there is nothing to do.
+async function closeDetails(page) {
+  if (besidePaper(page)) return;
+  const sheet = page.getByRole('dialog', { name: 'Details' });
+  if (await sheet.isVisible()) await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await gone(page);
+  // Closing it also takes a step back in history, and the browser can drop a Back pressed before that has landed.
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.overlay))).toBe(false);
+}
+
+// A save is said by the sheet of the details while it is open, and by the page otherwise.
+async function saveSaid(page, word) {
+  const sheet = page.getByRole('dialog', { name: 'Details' });
+  const where = await sheet.isVisible() ? sheet.getByRole('status') : page.locator('#savepill');
+  return where.getByText(word, { exact: true });
+}
+
+// The bodies of every answer the page gets from a matching address. Each is read before the page has it, as the
+// browser throws one away when the page is left.
+async function keepAnswers(page, url) {
+  const answers = [];
+  await page.route(url, (route) => {
+    const answer = (async () => {
+      const response = await route.fetch();
+      const body = await response.text();
+      await route.fulfill({ response });
+      return body;
+    })();
+    answers.push(answer);
+    return answer;
+  });
+  return answers;
+}
+
+// A phone has what a document asks behind a line on its tabs; elsewhere it stands on the page or beside it.
+async function openQuestion(page) {
+  if (page.viewportSize().width >= 700) return;
+  await page.locator('.nav button.ask-line').click();
+  await expect(page.locator('[role="dialog"] .ask-sheet')).toBeVisible();
+  // Past the moment in which a press on a question just shown is ignored.
+  await page.waitForTimeout(400);
+}
+
+// Puts a phone's sheet of the question away, for what stands behind it.
+async function closeQuestion(page) {
+  if (page.viewportSize().width >= 700) return;
+  await page.locator('[role="dialog"]:has(.ask-sheet)').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.locator('.ask-sheet')).toHaveCount(0);
+}
+
+// A message leaves by itself after 3.5 s, or 7 s with a button, so a check that one is not there has to end first,
+// or its leaving would pass it.
+const SOON = { timeout: 2_000 };
+
+module.exports = { SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };

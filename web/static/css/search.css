@@ -1,0 +1,103 @@
+/* What search adds to the Library: the lines under a row, the amount at its side and the groups of results. */
+.lib .entry .match { white-space: normal; }
+.lib .entry .match .sum { font-weight: var(--font-weight-medium); color: var(--colour-text-primary); font-variant-numeric: tabular-nums; }
+.lib .entry .match .gap { color: var(--colour-text-tertiary); }
+/* What came close in meaning is quoted, not marked: none of it is what was typed. */
+.lib .entry .quote { color: var(--colour-text-primary); }
+.lib .entry .side .amount { font-size: var(--font-size-headline); font-weight: var(--font-weight-medium); line-height: var(--line-height-snug); letter-spacing: var(--letter-spacing-headline); color: var(--colour-text-primary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The type reads as the names beside it do. */
+.lib .entry .meta > .kind:not(.sep) { color: inherit; }
+.lib .entry .meta .state { gap: var(--space-4); }
+/* A phone has the amount at the right and leaves the date to the grey line. */
+@media (width < 700px) {
+  .lib .entry > .side.plain:has(.amount) { display: flex; }
+  .lib .entry > .side.plain .date { display: none; }
+}
+
+#close { scroll-margin-top: calc(var(--safe-top) + var(--space-64)); }
+#under > .group { margin-top: var(--space-28); }
+/* The second half of the line under "Library", which goes to what is close in meaning. */
+.to-close { color: var(--colour-accent); }
+.to-close:hover { text-decoration: underline; }
+/* The line under "Library" stays as tall when what is close in meaning comes. Where it names the collections too, what
+   came close has a line of its own and the collections keep to one. */
+.lib .page-head .close-part + .scope { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (width >= 700px) {
+  .lib .page-head .sub:has(.close-part + .scope) { display: flex; flex-wrap: wrap; }
+  .lib .page-head .close-part:has(+ .scope) { order: 1; flex-basis: 100%; min-height: 1lh; }
+  .lib .page-head .close-part:has(+ .scope) > .mid { display: none; }
+  .lib .page-head .close-part + .scope { flex: 1 1 0; min-width: 0; }
+  /* A flex item would drop the space before its dot. */
+  .lib .page-head .close-part + .scope > .mid { white-space: pre; }
+}
+@media (width < 700px) {
+  .lib .close-part { display: block; min-height: 1lh; white-space: nowrap; text-align: left; }
+}
+.looking { display: flex; align-items: center; gap: var(--space-10); min-height: var(--size-touch); margin-top: var(--space-20); color: var(--colour-text-secondary); font-size: var(--font-size-callout); }
+/* The places of what is on its way. A quiet button is a "ghost" too: these are named with what they stand for. */
+:is(.entry, .m-item).ghost { pointer-events: none; }
+:is(.entry, .m-item).ghost .thumb { background: var(--colour-fill); box-shadow: none; }
+:is(.entry, .m-item).ghost .thumb::before, :is(.entry, .m-item).ghost .thumb::after { display: none; }
+:is(.entry, .m-item).ghost i { display: block; height: var(--space-10); width: 60%; border-radius: var(--radius-pill); background: var(--colour-fill); }
+.entry.ghost .text { gap: var(--space-10); }
+.entry.ghost i:first-child { width: 40%; }
+.entry.ghost i:nth-child(2) { width: 25%; }
+.drop.search-panel .m-item .spinner { display: block; }
+.lib .rail { transition: opacity var(--duration-quick) var(--easing-out); }
+/* The grey line: the warning keeps the line's height and is never cut. A long sender gives way first, down to a part
+   that can still be read, then the collection and long or several names. A short name stays whole. */
+.lib .entry .meta > .look { display: flex; }
+.lib .entry .meta > span.from.long:not(.sep) { flex-shrink: 1000000000000; min-width: min(12ch, 35%); }
+.lib .entry .meta > .coll:not(.sep), .lib .entry .meta > .who:is(.several, .long):not(.sep) { flex-shrink: 1000000; }
+.lib .entry .meta > .who:not(.several, .long, .sep) { flex-shrink: 0; min-width: 0; }
+@media (width >= 700px) {
+  .lib .entry .meta > span.from.long:not(.sep) { min-width: min(20ch, 30%); }
+}
+/* On a phone it goes on down to a few letters, so that the date and a short name beside it stay whole. */
+@media (width < 700px) {
+  .lib .entry .meta > span.from.long:not(.sep) { min-width: 6ch; }
+}
+
+/* Types to start from, side by side on every width. */
+.empty .types { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-12); }
+
+.search-note { margin-bottom: var(--space-16); color: var(--colour-text-secondary); }
+.search-note strong { font-weight: var(--font-weight-medium); color: var(--colour-text-primary); }
+/* A row moved to stands clear of the bars. */
+.lib .entry[data-id] { scroll-margin-block: calc(var(--space-96) + var(--space-20)) calc(var(--size-bar) + var(--space-40)); }
+
+/* The panel over the search box, which stands at the foot. Named twice, so that the order of the sheets does not
+   matter against the menu's own rules. It appears and goes at once. */
+.drop.search-panel { --glass-tint: var(--glass-tint-solid); z-index: var(--z-bar); bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-8)); min-width: 0; max-width: none; animation: none; transition: none; }
+/* No taller than the room above the bar: what does not fit scrolls. */
+.drop.search-panel { max-height: min(520px, calc(100dvh - var(--safe-top) - var(--safe-bottom) - var(--space-20) - var(--size-bar) - var(--space-8) - var(--space-12))); }
+@media (width < 700px) {
+  .drop.search-panel {
+    bottom: calc(max(var(--safe-bottom), var(--keyboard, 0px)) + var(--space-10) + var(--size-bar-phone) + var(--space-8));
+    max-height: min(520px, calc(100dvh - var(--safe-top) - max(var(--safe-bottom), var(--keyboard, 0px)) - var(--space-10) - var(--size-bar-phone) - var(--space-8) - var(--space-12)));
+  }
+}
+/* One row is lit: the pointer lights by moving, so a row under a still one is not. */
+.drop.search-panel .m-item:hover { background-color: transparent; }
+.drop.search-panel .m-item[aria-selected='true'] { background-color: var(--colour-fill-strong); }
+.drop.search-panel .m-item > .i { color: var(--colour-text-tertiary); }
+.drop.search-panel .m-item[aria-selected='true'] > .i { color: var(--colour-accent); }
+.drop.search-panel .m-item .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drop.search-panel .m-item .c { flex: none; font-variant-numeric: tabular-nums; }
+/* A long reading takes the lines it needs, so that all that was understood can be read. One line stays as tall as the
+   other rows of the panel. */
+.drop.search-panel .m-item:not(.doc) .what { line-height: calc(var(--size-control-small) + var(--space-4)); white-space: normal; }
+/* A filter's name goes to the next line with its value, which is cut where the line is too short for both. */
+.search-panel .what .pair { display: inline-flex; align-items: center; max-width: 100%;vertical-align: middle; white-space: pre; }
+.search-panel .what .pair .lead { flex: none; }
+.search-panel .what .pair .chip { flex: 0 1 auto; justify-content: flex-start; overflow: hidden; }
+.search-panel .what .pair bdi { overflow: hidden; text-overflow: ellipsis; }
+@media (width < 700px) {
+  .drop.search-panel .m-item:not(.doc) .what { padding-block: var(--space-4); }
+}
+.search-panel .lead { color: var(--colour-text-secondary); }
+.search-panel .what b { font-weight: var(--font-weight-medium); }
+.search-panel .what .chip { display: inline-flex; height: var(--size-control-small); min-width: 0; margin-right: var(--space-6); vertical-align: middle; }
+.search-panel .thumb.tiny { flex: none; width: var(--space-20); }
+.drop.search-panel .m-item .amount { flex: none; font-size: var(--font-size-callout); font-variant-numeric: tabular-nums; }
+.drop.search-panel .m-item.doc .c { min-width: calc(var(--space-64) + var(--space-20)); margin-left: 0; text-align: right; }

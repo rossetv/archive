@@ -40,7 +40,7 @@ func (s *Service) Run(ctx context.Context) {
 		s.log().Error("maintenance: read last run", "err", err)
 	}
 	if !ok || s.now().Sub(last.At) > 24*time.Hour {
-		s.runLogged(ctx)
+		s.runLogged(ctx, true)
 	}
 	for {
 		now := s.now()
@@ -50,13 +50,13 @@ func (s *Service) Run(ctx context.Context) {
 			timer.Stop()
 			return
 		case <-timer.C:
-			s.runLogged(ctx)
+			s.runLogged(ctx, false)
 		}
 	}
 }
 
-func (s *Service) runLogged(ctx context.Context) {
-	if _, err := s.RunOnce(ctx); err != nil {
+func (s *Service) runLogged(ctx context.Context, startUp bool) {
+	if _, err := s.run(ctx, startUp); err != nil {
 		s.log().Error("maintenance run", "err", err)
 	}
 }

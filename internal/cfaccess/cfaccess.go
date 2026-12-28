@@ -35,6 +35,10 @@ const (
 // teamRe only admits Cloudflare's own hosts, so a setting cannot point the server at an internal address.
 var teamRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.cloudflareaccess\.com$`)
 
+// ErrUnreachable marks a token that could not be judged because the team's keys
+// could not be fetched.
+var ErrUnreachable = errors.New("cfaccess: the keys could not be fetched")
+
 // Claims is what Archive needs from a verified token.
 type Claims struct {
 	Email     string
@@ -270,9 +274,12 @@ func (v *Verifier) fetch(ctx context.Context, team string) (map[string]*rsa.Publ
 	}
 	resp, err := v.client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= http.StatusInternalServerError {
+		return nil, fmt.Errorf("%w: status %d", ErrUnreachable, resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("status %d", resp.StatusCode)
 	}
@@ -308,4 +315,19 @@ func (v *Verifier) fetch(ctx context.Context, team string) (map[string]*rsa.Publ
 		return nil, errors.New("no usable key")
 	}
 	return byID, nil
+}
+
+// NormalizeTeam turns what a person types (the bare team name, its host or an
+// address) into the team host. ValidTeam still says whether it is one.
+func NormalizeTeam(team string) string {
+	team = strings.ToLower(strings.TrimSpace(team))
+	if _, after, ok := strings.Cut(team, "://"); ok {
+		team = after
+	}
+	team, _, _ = strings.Cut(team, "/")
+	team = strings.TrimSuffix(team, ".")
+	if team != "" && !strings.Contains(team, ".") {
+		team += ".cloudflareaccess.com"
+	}
+	return team
 }

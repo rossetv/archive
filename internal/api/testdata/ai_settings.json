@@ -4,5 +4,6 @@
   "read": {"provider": "anthropic", "model": "claude-haiku-4-5"},
   "classify": {"provider": "anthropic", "model": "claude-sonnet-4-5"},
   "embed": {"provider": "openai", "model": "text-embedding-3-small"},
-  "reindex": {"running": false, "percent": 100}
+  "reindex": {"running": false, "percent": 100},
+  "version": "0f1e2d3c4b5a6978"
 }

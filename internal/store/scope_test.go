@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -26,6 +27,7 @@ func TestAPersonsEditSettlesADocumentWaitingOnADate(t *testing.T) {
 		"the date": {Date: str("2026-03-04")},
 	} {
 		s := newStore(t)
+		s.Now = time.Now // the fixture's 1970 clock would refuse these dates
 		if _, err := s.Edit(ctx, alex, 9, patch); err != nil {
 			t.Fatal(err)
 		}
@@ -38,6 +40,7 @@ func TestAPersonsEditSettlesADocumentWaitingOnADate(t *testing.T) {
 func TestATitleOnlyEditLeavesADocumentWaitingOnADateOrSender(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
+	s.Now = time.Now // the fixture's 1970 clock would refuse these dates
 	if _, err := s.Edit(ctx, alex, 9, api.PatchRequest{Title: str("Renamed")}); err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +85,7 @@ func TestUndoingTheEditThatSettledADocumentPutsItBackToNeedsALook(t *testing.T) 
 		"sender": {Sender: &api.SetRef{ID: 10}},
 	} {
 		s := newStore(t)
+		s.Now = time.Now // the fixture's 1970 clock would refuse these dates
 		if _, err := s.db.W.Exec("UPDATE documents SET step = ?, doc_date = NULL WHERE id = 9", fix); err != nil {
 			t.Fatal(err)
 		}
@@ -189,13 +193,12 @@ func TestNoDateRefusesWhatIsNotWaitingOnADateOrOutOfScope(t *testing.T) {
 	}
 }
 
-func TestValuesPassedByIDMustBeUsedInScopeOrUnused(t *testing.T) {
+func TestValuesPassedByIDMustBeUsedInScope(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
-	// Sender 11 and tag 22 live only on Sam's private documents; sender 12 is unused.
+	// Sender 11 and tag 22 live only on Sam's private documents.
 	for _, q := range []string{
 		`INSERT INTO tags (id, name) VALUES (22, 'sam-only')`, `INSERT INTO document_tags VALUES (6, 22)`,
-		`INSERT INTO senders (id, name) VALUES (12, 'Fresh Co')`,
 	} {
 		if _, err := s.db.W.Exec(q); err != nil {
 			t.Fatal(err)
@@ -220,8 +223,8 @@ func TestValuesPassedByIDMustBeUsedInScopeOrUnused(t *testing.T) {
 	if got := one[int64](t, s, "SELECT sender_id FROM documents WHERE id = 1"); got != 10 {
 		t.Errorf("sender changed to %d", got)
 	}
-	// Used on a visible document too (tag 21 is on Alex's document 1 and Sam's 6), or unused: allowed.
-	if err := missing(api.PatchRequest{AddTags: []api.SetRef{{ID: 21}}, Sender: &api.SetRef{ID: 12}}); err != nil {
+	// Used on a visible document too (tag 21 is on Alex's document 1 and Sam's 6): allowed.
+	if err := missing(api.PatchRequest{AddTags: []api.SetRef{{ID: 21}}}); err != nil {
 		t.Errorf("allowed ids: %v", err)
 	}
 }
@@ -258,8 +261,8 @@ func TestTotalAndFacetsCoverEveryMatchWhateverTheRankingHookReturns(t *testing.T
 	ctx := context.Background()
 	s := newStore(t)
 	indexNote(t, s, 1, 2, 3)
-	s.Search = func(context.Context, authz.Principal, string, query.Filter) ([]Hit, error) {
-		return []Hit{{DocumentID: 3}}, nil
+	s.Search = func(context.Context, authz.Principal, string, query.Filter) ([]int64, error) {
+		return []int64{3}, nil
 	}
 	f := query.Filter{Q: "x"}
 	for _, sort := range []query.Sort{"", query.SortTitle, query.SortNewest} {
@@ -298,6 +301,7 @@ func TestUndoingAnOrdinaryEditOnADocumentFiledReadyWithoutADateOrSenderStaysRead
 		"sender": {Sender: &api.SetRef{ID: 10}},
 	} {
 		s := newStore(t)
+		s.Now = time.Now // the fixture's 1970 clock would refuse these dates
 		if _, err := s.db.W.Exec("UPDATE documents SET status = 'ready', step = '', reason = '', doc_date = NULL, sender_id = NULL WHERE id = 9"); err != nil {
 			t.Fatal(err)
 		}
@@ -315,5 +319,36 @@ func TestUndoingAnOrdinaryEditOnADocumentFiledReadyWithoutADateOrSenderStaysRead
 		if doc, err = s.Undo(ctx, alex, hid); err != nil || doc.Status != "ready" {
 			t.Errorf("%s after undo: %v %q", fix, err, doc.Status)
 		}
+	}
+}
+
+func TestTypesAreTheTypesFacetsCounts(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	indexNote(t, s, 1, 2, 3, 6, 8)
+	exec(t, s, "INSERT INTO types (id, name) VALUES (700, 'Bill'), (701, 'Letter')")
+	exec(t, s, "UPDATE documents SET type_id = CASE id WHEN 6 THEN 701 ELSE 700 END WHERE id IN (1, 3, 6, 8)")
+	for name, p := range map[string]authz.Principal{"alex": alex, "sam": sam} {
+		for _, f := range []query.Filter{{}, {Q: "x"}, {Q: "x", Types: []int64{999}}, {Q: "nowhere"}, {Collections: []int64{1}}} {
+			all, err := s.Facets(ctx, p, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.Types(ctx, p, f)
+			if err != nil || !slices.Equal(got, all.Type) {
+				t.Errorf("%s, %+v: types %v, facets %v, %v", name, f, got, all.Type, err)
+			}
+		}
+	}
+	// Else the lists above could all be empty.
+	if got, err := s.Types(ctx, alex, query.Filter{Q: "x"}); err != nil || len(got) != 1 {
+		t.Errorf("types %v, %v", got, err)
+	}
+	exec(t, s, "UPDATE attributes SET enabled = 0 WHERE key = 'type'")
+	if got, err := s.Types(ctx, alex, query.Filter{}); err != nil || len(got) != 0 {
+		t.Errorf("types of an attribute that is off: %v, %v", got, err)
+	}
+	if _, err := s.Types(ctx, authz.Principal{UserID: 1, Collections: []int64{1}}, query.Filter{}); !errors.Is(err, ErrForbidden) {
+		t.Errorf("without View: %v", err)
 	}
 }

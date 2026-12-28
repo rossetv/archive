@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -21,6 +22,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/search"
+	"github.com/rossetv/archive/internal/store"
 )
 
 func (e *docsEnv) count(t *testing.T, q string, args ...any) int {
@@ -107,12 +109,15 @@ func TestDocsResponsesFitTheGoldenShapes(t *testing.T) {
 	e.exec(t, `UPDATE documents SET pages = 1 WHERE id = ?`, e.AlexDoc)
 	gone := e.addDoc(t, e.Alex, e.AlexCol, "Old receipt", "application/pdf", strings.Repeat("c", 64))
 	e.trashDoc(t, gone)
+	filed := e.addFile(t, "application/pdf", onePagePDF(200, 280))
 	cases := []struct{ path, golden string }{
 		{"/api/documents", "documents.json"},
 		{"/api/facets", "facets.json"},
 		{"/api/arrivals", "arrivals.json"},
 		{docPath(e.AlexDoc, ""), "document.json"},
 		{docPath(e.AlexDoc, "/text?page=1&q=bill"), "document_text.json"},
+		{docPath(filed, "/sizes"), "sizes.json"},
+		{docPath(e.AlexDoc, "/matches?q=bill"), "matches.json"},
 		{"/api/activity", "activity.json"},
 		{"/api/trash", "trash.json"},
 		{"/api/values/collection", "values.json"},
@@ -278,7 +283,12 @@ func TestDocsEmptyTrashNeedsAGrantAndCounts(t *testing.T) {
 		t.Fatalf("grant for another action: %d", rec.Code)
 	}
 	hdr := e.stepUp(e.Robin, "tok-empty", "empty_trash")
-	rec := e.call(e.Robin, "POST", "/api/trash/empty", nil, hdr...)
+	seen := decodeInto[api.TrashResponse](t, e.call(e.Robin, "GET", "/api/trash", nil)).Seen
+	rec := e.json(e.Robin, "POST", "/api/trash/empty", api.EmptyTrashRequest{Seen: seen})
+	if rec.Code != 403 {
+		t.Fatalf("no grant: %d", rec.Code)
+	}
+	rec = e.call(e.Robin, "POST", "/api/trash/empty", strings.NewReader(`{"seen":"`+seen+`"}`), hdr...)
 	if rec.Code != 200 || decodeInto[api.EmptyTrashResponse](t, rec).Count != 2 {
 		t.Fatalf("empty: %d %s", rec.Code, rec.Body)
 	}
@@ -287,6 +297,46 @@ func TestDocsEmptyTrashNeedsAGrantAndCounts(t *testing.T) {
 	}
 	if e.count(t, `SELECT COUNT(*) FROM documents WHERE id = ?`, e.AlexDoc) != 1 {
 		t.Error("a live document went with the Trash")
+	}
+}
+
+func TestDocsDeletingForGoodTakesThePagePictures(t *testing.T) {
+	e := newDocsEnv(t)
+	trashed := func(title, sha string) int64 {
+		id := e.addDoc(t, e.Alex, e.AlexCol, title, "application/pdf", sha)
+		if err := e.D.Files.CachePage(sha, 1, docsViewVariant, []byte("page")); err != nil {
+			t.Fatal(err)
+		}
+		e.trashDoc(t, id)
+		return id
+	}
+	cached := func(sha string) bool {
+		f, err := e.D.Files.OpenCachedPage(sha, 1, docsViewVariant)
+		if err != nil {
+			return false
+		}
+		_ = f.Close()
+		return true
+	}
+	single, shared, rest := strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64)
+	one := trashed("One", single)
+	trashed("Two", rest)
+	trashed("Copy", shared)
+	e.addDoc(t, e.Alex, e.AlexCol, "Original", "application/pdf", shared)
+
+	hdr := e.stepUp(e.Robin, "tok-one", fmt.Sprintf("delete_forever:%d", one))
+	if rec := e.call(e.Robin, "DELETE", docPath(one, ""), nil, hdr...); rec.Code != 204 {
+		t.Fatalf("delete: %d", rec.Code)
+	}
+	if cached(single) || !cached(rest) {
+		t.Fatalf("after deleting one: its pictures %v, another's %v", cached(single), cached(rest))
+	}
+	seen := decodeInto[api.TrashResponse](t, e.call(e.Robin, "GET", "/api/trash", nil)).Seen
+	if rec := e.call(e.Robin, "POST", "/api/trash/empty", strings.NewReader(`{"seen":"`+seen+`"}`), e.stepUp(e.Robin, "tok-all", "empty_trash")...); rec.Code != 200 {
+		t.Fatalf("empty: %d %s", rec.Code, rec.Body)
+	}
+	if cached(rest) || !cached(shared) {
+		t.Errorf("after emptying: deleted %v, shared %v", cached(rest), cached(shared))
 	}
 }
 
@@ -393,6 +443,87 @@ func TestDocsSingleRerun(t *testing.T) {
 	}
 	if len(e.Rerun.calls) != 1 {
 		t.Errorf("a refused rerun reached the pipeline: %+v", e.Rerun.calls)
+	}
+}
+
+func TestDocsConfirmClearsNeedsALook(t *testing.T) {
+	e := newDocsEnv(t)
+	doubt := func(id int64) {
+		e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'Two dates' WHERE id = ?`, id)
+	}
+	confirm := func(user, id int64) *httptest.ResponseRecorder {
+		return e.call(user, "POST", docPath(id, "/confirm"), nil)
+	}
+	doubt(e.AlexDoc)
+	e.exec(t, `INSERT INTO jobs (document_id, kind, created_at, updated_at) VALUES (?, 'ocr', 1, 1)`, e.AlexDoc)
+	if rec := confirm(e.Alex, e.AlexDoc); rec.Code != 400 || !strings.Contains(rec.Body.String(), "still being read") {
+		t.Errorf("unread document: %d %s", rec.Code, rec.Body)
+	}
+	e.exec(t, `DELETE FROM jobs WHERE document_id = ?`, e.AlexDoc)
+	e.exec(t, `INSERT INTO pages (document_id, page, text, source) VALUES (?, 1, 'Dear Alex', 'layer')`, e.AlexDoc)
+	rec := confirm(e.Alex, e.AlexDoc)
+	if rec.Code != 200 {
+		t.Fatalf("confirm: %d %s", rec.Code, rec.Body)
+	}
+	doc := decodeInto[api.DocumentResponse](t, rec)
+	if doc.Status != "ready" || doc.Reason != "" || len(doc.History) != 1 || doc.History[0].Field != "confirmed" || doc.History[0].Who != "Alex" {
+		t.Errorf("confirmed: %+v", doc)
+	}
+	if rec := confirm(e.Alex, e.AlexDoc); rec.Code != 400 || !strings.Contains(rec.Body.String(), "does not need a look") {
+		t.Errorf("second confirm: %d %s", rec.Code, rec.Body)
+	}
+	doubt(e.AlexDoc)
+	e.trashDoc(t, e.AlexDoc)
+	if rec := confirm(e.Alex, e.AlexDoc); rec.Code != 404 {
+		t.Errorf("trashed: %d", rec.Code)
+	}
+	doubt(e.SamDoc)
+	e.exec(t, `UPDATE groups SET perms = ? WHERE name = ?`, int64(authz.View), "Sam group")
+	if rec := confirm(e.Sam, e.SamDoc); rec.Code != 403 {
+		t.Errorf("without edit: %d", rec.Code)
+	}
+}
+
+func TestDocsPagesInTheTrashAreForThoseWhoMaySeeIt(t *testing.T) {
+	e := newDocsEnv(t)
+	sha := strings.Repeat("7", 64)
+	id := e.addDoc(t, e.Alex, e.AlexCol, "Old receipt", "application/pdf", sha)
+	if err := e.D.Files.CachePage(sha, 1, docsViewVariant, []byte("page")); err != nil {
+		t.Fatal(err)
+	}
+	e.trashDoc(t, id)
+	page := func(user int64) int { return e.call(user, "GET", docPath(id, "/pages/1"), nil).Code }
+	if code := page(e.Robin); code != 200 {
+		t.Errorf("who may see the Trash: %d", code)
+	}
+	e.exec(t, `UPDATE groups SET perms = ? WHERE name = ?`, int64(authz.View), "Robin group")
+	if code := page(e.Robin); code != 404 {
+		t.Errorf("who may not: %d", code)
+	}
+	e.exec(t, `DELETE FROM documents WHERE id = ?`, id)
+	if code := page(e.Alex); code != 404 {
+		t.Errorf("purged: %d", code)
+	}
+}
+
+func TestDocsPageJPEGIsScoped(t *testing.T) {
+	e := newDocsEnv(t)
+	sha := strings.Repeat("8", 64)
+	id := e.addDoc(t, e.Alex, e.AlexCol, "Receipt", "application/pdf", sha)
+	if err := e.D.Files.CachePage(sha, 1, "", []byte("page")); err != nil {
+		t.Fatal(err)
+	}
+	alex := authz.Principal{UserID: e.Alex, Perms: authz.View, Collections: []int64{e.AlexCol}}
+	if got, err := e.D.PageJPEG(context.Background(), alex, id, 1); err != nil || string(got) != "page" {
+		t.Errorf("own page: %q %v", got, err)
+	}
+	for name, c := range map[string]struct {
+		p authz.Principal
+		n int
+	}{"someone else": {authz.Principal{UserID: e.Sam, Perms: authz.View}, 1}, "page zero": {alex, 0}, "past the last": {alex, 2}} {
+		if _, err := e.D.PageJPEG(context.Background(), c.p, id, c.n); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
@@ -505,11 +636,8 @@ func TestDocsPageImageAndDownload(t *testing.T) {
 	if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/jpeg" || !bytes.HasPrefix(rec.Body.Bytes(), []byte{0xff, 0xd8}) {
 		t.Fatalf("page: %d %s %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.Bytes()[:min(8, rec.Body.Len())])
 	}
-	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "max-age=") || strings.Contains(cc, "no-store") {
-		t.Errorf("cache-control %q", cc)
-	}
 	etag := rec.Header().Get("ETag")
-	if _, err := e.D.Files.OpenCachedPage(sha, 1); err != nil {
+	if _, err := e.D.Files.OpenCachedPage(sha, 1, docsViewVariant); err != nil {
 		t.Errorf("page not cached: %v", err)
 	}
 	if again := e.call(e.Alex, "GET", docPath(id, "/pages/1"), nil, "If-None-Match", etag); again.Code != http.StatusNotModified {
@@ -596,19 +724,23 @@ func TestDocsActivity(t *testing.T) {
 	busy := e.addDoc(t, e.Alex, e.AlexCol, "Reading now", "application/pdf", strings.Repeat("5", 64))
 	e.exec(t, `UPDATE documents SET status = 'processing', step = 'text' WHERE id = ?`, busy)
 	got := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil))
-	if len(got.Processing) != 1 || got.Processing[0].ID != busy || len(got.Recent) != 1 || got.Recent[0].ID != e.AlexDoc {
+	if len(got.Processing) != 1 || got.Processing[0].ID != busy || len(got.Lately.Entries) != 1 || got.Lately.Entries[0].Document.ID != e.AlexDoc {
 		t.Errorf("activity: %+v", got)
 	}
-	if len(got.Held) != 1 || got.Held[0].From != "bills@example.com" || len(got.Warnings) != 1 {
-		t.Errorf("held and warnings: %+v", got)
+	if len(got.Warnings) != 1 {
+		t.Errorf("warnings: %+v", got)
 	}
 	if sam := decodeInto[api.ActivityResponse](t, e.call(e.Sam, "GET", "/api/activity", nil)); len(sam.Held) != 0 {
 		t.Errorf("held mail shown to a non-admin: %+v", sam.Held)
 	}
-	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 204 {
-		t.Errorf("accept: %d", rec.Code)
+	grantEverything(t, e.sweepFixture, e.Alex)
+	if held := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil)).Held; len(held) != 1 || held[0].From != "bills@example.com" {
+		t.Errorf("held mail: %+v", held)
 	}
-	if rec := e.call(e.Alex, "POST", "/api/held/7/drop", nil); rec.Code != 204 {
+	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"documents_filed":1}` {
+		t.Errorf("accept: %d %s", rec.Code, rec.Body)
+	}
+	if rec := e.call(e.Alex, "POST", "/api/held/7/drop", nil); rec.Code != 200 {
 		t.Errorf("drop: %d", rec.Code)
 	}
 	if !slices.Equal(e.Held.accepted, []int64{7}) || !slices.Equal(e.Held.dropped, []int64{7}) {
@@ -663,5 +795,147 @@ func TestArrivalsAndActivityCarryTrueTotals(t *testing.T) {
 	act := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil))
 	if arr.ProcessingTotal != 55 || act.ProcessingTotal != 55 || len(arr.Processing) >= 55 {
 		t.Errorf("totals: arrivals %d (%d rows), activity %d", arr.ProcessingTotal, len(arr.Processing), act.ProcessingTotal)
+	}
+}
+
+func TestReviewMarksWhereAValueStandsOnAPDF(t *testing.T) {
+	e := newDocsEnv(t)
+	data := []byte("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+		"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n" +
+		"4 0 obj<</Length 44>>stream\nBT /F1 18 Tf 50 700 Td (Water bill) Tj ET\nendstream endobj\n" +
+		"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
+	sha, _, err := e.D.Files.Put(context.Background(), bytes.NewReader(data), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'retry', doubt = 1, title = 'Water bill', sha256 = ?,
+		doubts = '[{"field":"title","why":"cut off"}]' WHERE id = ?`, sha, e.AlexDoc)
+	e.exec(t, `INSERT OR REPLACE INTO pages (document_id, page, text, source) VALUES (?, 1, 'Water bill', 'layer')`, e.AlexDoc)
+	var r api.ReviewResponse
+	rec := e.call(e.Alex, "GET", alexDocPath(e.sweepFixture, "/review"), nil)
+	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil || len(r.Doubts) != 1 || r.Doubts[0].Guess == nil {
+		t.Fatalf("review: %d %s", rec.Code, rec.Body)
+	}
+	if b := r.Doubts[0].Guess.Box; b == nil || b.W <= 0 || b.Y > 0.2 {
+		t.Errorf("box = %+v", b)
+	}
+}
+
+func TestDocsAnswersAreRefusedWhenWhatWasSeenHasChanged(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'Two dates', doc_date = '2025-06-12' WHERE id = ?`, e.AlexDoc)
+	rec := e.call(e.Alex, "PATCH", docPath(e.AlexDoc, ""), strings.NewReader(`{"date":"2025-06-03","confirm":true,"seen":{"date":"2025-01-01"}}`))
+	var out struct {
+		Document api.DocumentResponse `json:"document"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != 409 {
+		t.Fatalf("stale answer: %d %s", rec.Code, rec.Body)
+	}
+	if out.Document.Date != "2025-06-12" || out.Document.Status != "needs" || len(out.Document.History) != 0 {
+		t.Errorf("changed all the same: %+v", out.Document)
+	}
+}
+
+func TestDocsAnswerAndConfirmationAreSavedTogetherOrNotAtAll(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'Two dates', title = 'Old' WHERE id = ?`, e.AlexDoc)
+	e.exec(t, `INSERT INTO jobs (document_id, kind, created_at, updated_at) VALUES (?, 'ocr', 1, 1)`, e.AlexDoc)
+	const answer = `{"title":"New","confirm":true,"seen":{"title":"Old"}}`
+	rec := e.call(e.Alex, "PATCH", docPath(e.AlexDoc, ""), strings.NewReader(answer))
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "still being read") {
+		t.Fatalf("unread document: %d %s", rec.Code, rec.Body)
+	}
+	doc := decodeInto[api.DocumentResponse](t, e.call(e.Alex, "GET", docPath(e.AlexDoc, ""), nil))
+	if doc.Title != "Old" || len(doc.History) != 0 {
+		t.Errorf("half saved: %+v", doc)
+	}
+	e.exec(t, `DELETE FROM jobs WHERE document_id = ?`, e.AlexDoc)
+	rec = e.call(e.Alex, "PATCH", docPath(e.AlexDoc, ""), strings.NewReader(answer))
+	doc = decodeInto[api.DocumentResponse](t, rec)
+	if rec.Code != 200 || doc.Title != "New" || doc.Status != "ready" || len(doc.History) != 2 {
+		t.Errorf("saved: %d %+v", rec.Code, doc)
+	}
+}
+
+func TestDocsNoDateAnswerSettlesADocumentWaitingForOne(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'date', doc_date = NULL WHERE id = ?`, e.AlexDoc)
+	rec := e.call(e.Alex, "PATCH", docPath(e.AlexDoc, ""), strings.NewReader(`{"date":"","confirm":true,"seen":{"date":""}}`))
+	if doc := decodeInto[api.DocumentResponse](t, rec); rec.Code != 200 || doc.Status != "ready" || len(doc.History) == 0 {
+		t.Errorf("no date: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestDocsAnAnswerToADocumentSettledMeanwhileIsRefused(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `UPDATE documents SET status = 'ready', title = 'Theirs' WHERE id = ?`, e.AlexDoc)
+	rec := e.call(e.Alex, "PATCH", docPath(e.AlexDoc, ""), strings.NewReader(`{"title":"Mine","confirm":true,"seen":{"title":"Theirs"}}`))
+	if rec.Code != 409 {
+		t.Fatalf("answered a settled document: %d %s", rec.Code, rec.Body)
+	}
+	doc := decodeInto[api.DocumentResponse](t, e.call(e.Alex, "GET", docPath(e.AlexDoc, ""), nil))
+	if doc.Title != "Theirs" || len(doc.History) != 0 {
+		t.Errorf("changed all the same: %+v", doc)
+	}
+}
+
+func TestDocsBulkRerunSaysWhatItSkipped(t *testing.T) {
+	e := newDocsEnv(t)
+	busy := e.addDoc(t, e.Alex, e.AlexCol, "Reading now", "application/pdf", strings.Repeat("4", 64))
+	e.exec(t, `UPDATE documents SET status = 'processing', step = 'text' WHERE id = ?`, busy)
+	binned := e.addDoc(t, e.Alex, e.AlexCol, "Binned", "application/pdf", strings.Repeat("5", 64))
+	e.exec(t, `UPDATE documents SET trashed_at = 1 WHERE id = ?`, binned)
+	// Sam's document, made busy, and one that does not exist are neither counted nor named.
+	e.exec(t, `UPDATE documents SET status = 'processing', step = 'text' WHERE id = ?`, e.SamDoc)
+	rec := e.json(e.Alex, "POST", "/api/bulk", api.BulkRequest{IDs: []int64{busy, binned, e.SamDoc, 999999}, Op: "rerun", What: "text"})
+	res := decodeInto[api.BulkResponse](t, rec)
+	want := []api.SkippedDocument{{ID: busy, Why: "being read already"}, {ID: binned, Why: "in Trash"}}
+	if rec.Code != 200 || res.Count != 0 || !slices.Equal(res.Skipped, want) {
+		t.Errorf("rerun: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// A household may have more accounts than one list carries, so those of one sender are asked for by name.
+func TestTheAccountsOfOneSenderAreListedHoweverManyThereAre(t *testing.T) {
+	e := newAttrEnv(t)
+	e.exec(t, `UPDATE attributes SET enabled = 1 WHERE key = 'account'`)
+	e.exec(t, `INSERT INTO senders (id, name) VALUES (1, 'Acme Energy'), (2, 'Globex Water')`)
+	for i := range docsValuesLimit + 1 {
+		doc := e.addDoc(t, e.Alex, e.AlexCol, "Bill", "application/pdf", fmt.Sprintf("%064d", i))
+		sender := 1
+		if i == docsValuesLimit {
+			sender = 2
+		}
+		e.exec(t, `UPDATE documents SET sender_id = ? WHERE id = ?`, sender, doc)
+		e.exec(t, `INSERT INTO attribute_values (id, attribute_id, name) SELECT ?, id, ? FROM attributes WHERE key = 'account'`, 9000+i, fmt.Sprintf("Flat %d", i))
+		e.exec(t, `INSERT INTO attribute_ids (attribute_id, value_id, shown, norm) SELECT id, ?, ?, ? FROM attributes WHERE key = 'account'`,
+			9000+i, fmt.Sprintf("ID%03d", i), fmt.Sprintf("ID%03d", i))
+		e.exec(t, `INSERT INTO document_values (document_id, attribute_id, value_id, one, printed) SELECT ?, id, ?, 1, ? FROM attributes WHERE key = 'account'`,
+			doc, 9000+i, fmt.Sprintf("ID%03d", i))
+	}
+	ids := func(who int64, query string) (out []string) {
+		t.Helper()
+		rec := e.call(who, "GET", "/api/values/account"+query, nil)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", query, rec.Code, rec.Body)
+		}
+		for _, v := range decodeInto[api.ValuesResponse](t, rec).Values {
+			out = append(out, v.IDs...)
+		}
+		return out
+	}
+	last := fmt.Sprintf("ID%03d", docsValuesLimit)
+	if got := ids(e.Alex, "?of=Globex+Water"); !slices.Equal(got, []string{last}) {
+		t.Errorf("of the second sender: %v", got)
+	}
+	if got := ids(e.Alex, "?of=Acme+Energy"); len(got) != docsValuesLimit {
+		t.Errorf("of the first sender: %d", len(got))
+	}
+	if got := ids(e.Alex, ""); len(got) != docsValuesLimit {
+		t.Errorf("with no sender named: %d", len(got))
+	}
+	// Somebody who sees none of those documents is told of none.
+	if got := ids(e.Sam, "?of=Globex+Water"); len(got) != 0 {
+		t.Errorf("Sam: %v", got)
 	}
 }

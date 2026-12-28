@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/secrets"
 )
 
 func newStore(t *testing.T) *Store {
@@ -78,6 +79,62 @@ func TestNormalizePublicURLAcceptsLoopbackOverHTTP(t *testing.T) {
 	for _, in := range []string{"http://192.168.1.5:8080", "http://nas.local"} {
 		if _, err := NormalizePublicURL(in); err == nil {
 			t.Errorf("%s accepted", in)
+		}
+	}
+}
+
+func TestAnInboxOfEachKindSaysWhenItIsSetUpAndWhereItsSecretGoes(t *testing.T) {
+	ses := Mail{Kind: KindSES, SESRegion: "eu-west-1", SESBucket: "example-archive-inbox", SESAccessKeyID: "AKIAIOSFODNN7EXAMPLE"}
+	noRegion, noBucket, noKey := ses, ses, ses
+	noRegion.SESRegion, noBucket.SESBucket, noKey.SESAccessKeyID = "", "", ""
+	for name, tc := range map[string]struct {
+		m                  Mail
+		setUp              bool
+		secret, secretHost string
+	}{
+		"no kind is a mailbox":       {Mail{Host: "imap.example.com"}, true, secrets.MailPassword, "imap.example.com"},
+		"a mailbox without a server": {Mail{Kind: KindIMAP}, false, secrets.MailPassword, ""},
+		"SES":                        {ses, true, secrets.SESSecretKey, "eu-west-1/example-archive-inbox"},
+		"SES without a region":       {noRegion, false, secrets.SESSecretKey, "/example-archive-inbox"},
+		"SES without a bucket":       {noBucket, false, secrets.SESSecretKey, "eu-west-1/"},
+		"SES without a key":          {noKey, false, secrets.SESSecretKey, "eu-west-1/example-archive-inbox"},
+	} {
+		secret, host := tc.m.Secret()
+		if tc.m.SetUp() != tc.setUp || secret != tc.secret || host != tc.secretHost {
+			t.Errorf("%s: set up %v, secret %q for %q", name, tc.m.SetUp(), secret, host)
+		}
+	}
+}
+
+func TestConfirmationsAreReadyOnlyWhenOnAndComplete(t *testing.T) {
+	ctx := context.Background()
+	full := Confirmations{On: true, Host: "smtp.example.com", From: "archive@example.com"}
+	off, noHost, noFrom := full, full, full
+	off.On, noHost.Host, noFrom.From = false, "", ""
+	for name, tc := range map[string]struct {
+		cfg    *Confirmations
+		public string
+		want   bool
+	}{
+		"complete":          {&full, "https://archive.example.com", true},
+		"never set":         {nil, "https://archive.example.com", false},
+		"off":               {&off, "https://archive.example.com", false},
+		"no server":         {&noHost, "https://archive.example.com", false},
+		"no sender":         {&noFrom, "https://archive.example.com", false},
+		"no public address": {&full, "", false},
+	} {
+		s := newStore(t)
+		if tc.cfg != nil {
+			if err := s.Put(ctx, KeyConfirmations, *tc.cfg); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.Put(ctx, KeyPublicURL, tc.public); err != nil {
+			t.Fatal(err)
+		}
+		_, public, ok, err := s.ConfirmationsReady(ctx)
+		if err != nil || ok != tc.want || public != tc.public {
+			t.Errorf("%s: ok %v, public %q, %v", name, ok, public, err)
 		}
 	}
 }

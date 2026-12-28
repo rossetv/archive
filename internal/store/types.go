@@ -19,23 +19,29 @@ type Hit struct {
 	Page       int
 	Text       string
 	Ranges     [][2]int
+	More       *api.Line
 }
 
-// SearchFunc returns the best-ranked hits for q (the implementation caps how
-// many) with each document's matching line. It only orders and annotates: the
-// store counts and facets every match itself. It should apply f before
-// ranking. List still applies scope and filter itself, so a hit outside them
-// is dropped, never shown.
-type SearchFunc func(ctx context.Context, p authz.Principal, q string, f query.Filter) ([]Hit, error)
+// SearchFunc returns every match for q, best first. It only orders: the store
+// counts and facets the matches itself. It should apply f before ranking, and
+// return only documents that match q: List checks scope and filter again, so an
+// id outside them is dropped, never shown, but does not repeat the match.
+type SearchFunc func(ctx context.Context, p authz.Principal, q string, f query.Filter) ([]int64, error)
+
+// SnippetFunc returns the line to show for each of the documents that has one.
+// The store asks only about rows it has already read within scope.
+type SnippetFunc func(ctx context.Context, q string, ids []int64) ([]Hit, error)
 
 // Store reads (and, in other files, writes) documents. Reads use only the
 // reader pool.
 type Store struct {
 	db *db.DB
-	// Search orders best-match results and supplies the matching line; counts and
-	// facets come from the store's own match clause; without it results have no
-	// ranking and no matching line.
-	Search SearchFunc
+	// Search orders best-match results and Snippet supplies their matching line;
+	// counts and facets come from the store's own match clause.
+	Search  SearchFunc
+	Snippet SnippetFunc
+	// Wake, when set, rouses the job queue after a write that gave it work.
+	Wake func()
 	// Now is the clock; it defaults to time.Now.
 	Now func() time.Time
 }
@@ -50,20 +56,23 @@ const (
 	arrivalsMax = 50
 )
 
+// otherCollection stands for a collection the reader may not see, with no id.
+const otherCollection = "another collection"
+
 // statusNeeds is the status name the API uses where the database says needs_look.
 const statusNeeds = "needs"
 
 // rowSelect lists the columns scanRow reads; callers add the key column after it.
 const rowSelect = `d.id, d.title, d.doc_date, d.collection_id, c.name, d.status, d.step, d.reason,
 	d.pages, d.mime, d.filename, d.size, d.source, d.source_detail, d.created_at, d.note, d.trashed_at,
-	d.sender_id, s.name, d.type_id, t.name, d.person_id, pe.name, o.name, o.email`
+	d.sender_id, s.name, d.type_id, t.name, o.name, o.email, d.awaiting_rules,
+	d.ai_blocked, d.doubt, d.missed_pages <> '[]', d.text_cut`
 
 const rowFrom = ` FROM documents d
 	JOIN collections c ON c.id = d.collection_id
 	JOIN users o ON o.id = d.owner_id
 	LEFT JOIN senders s ON s.id = d.sender_id
-	LEFT JOIN types t ON t.id = d.type_id
-	LEFT JOIN people pe ON pe.id = d.person_id`
+	LEFT JOIN types t ON t.id = d.type_id`
 
 var stepNames = []string{"arrived", "text", "classifying", "filing"}
 
@@ -72,6 +81,8 @@ type docRow struct {
 	note      string
 	mime      string
 	trashedAt sql.NullInt64
+	waiting   bool
+	textCut   bool
 	key       string
 }
 
@@ -93,13 +104,16 @@ func scanRow(r scanner, withKey bool) (docRow, error) {
 		doc                                  sql.NullString
 		status, step, reason, source, detail string
 		created                              int64
-		sID, tID, pID                        sql.NullInt64
-		sName, tName, pName                  sql.NullString
+		sID, tID                             sql.NullInt64
+		sName, tName                         sql.NullString
 		owner, email                         string
+		blocked                              int
+		doubt, unread                        bool
 	)
 	dst := []any{&out.ID, &out.Title, &doc, &out.Collection.ID, &out.Collection.Name, &status, &step, &reason,
 		&out.Pages, &out.mime, &out.File, &out.SizeBytes, &source, &detail, &created, &out.note, &out.trashedAt,
-		&sID, &sName, &tID, &tName, &pID, &pName, &owner, &email}
+		&sID, &sName, &tID, &tName, &owner, &email, &out.waiting,
+		&blocked, &doubt, &unread, &out.textCut}
 	if withKey {
 		dst = append(dst, &out.key)
 	}
@@ -107,13 +121,14 @@ func scanRow(r scanner, withKey bool) (docRow, error) {
 		return out, err
 	}
 	out.Date = doc.String
-	out.Sender, out.Type, out.Person = ref(sID, sName), ref(tID, tName), ref(pID, pName)
+	out.Sender, out.Type = ref(sID, sName), ref(tID, tName)
 	out.Photo = strings.HasPrefix(out.mime, "image/")
 	out.AddedAt = stamp(created)
-	out.Tags = []api.Ref{}
+	out.Tags, out.People = []api.Ref{}, []api.Ref{}
 	switch status {
 	case "needs_look":
 		out.Status, out.Reason, out.Fix = statusNeeds, reason, step
+		out.Cause, out.CanRetry = cause(step, reason, blocked, doubt, unread)
 	case "processing":
 		out.Status = status
 		n := -1
@@ -147,8 +162,8 @@ func scanRow(r scanner, withKey bool) (docRow, error) {
 	return out, nil
 }
 
-// fillTags sets the tags of rows, sorted by name, from one query.
-func (s *Store) fillTags(ctx context.Context, rows []docRow) error {
+// fillList sets the values of a list field on rows, sorted by name, from one query.
+func (s *Store) fillList(ctx context.Context, rows []docRow, l ListField, into func(*docRow) *[]api.Ref) error {
 	if len(rows) == 0 {
 		return nil
 	}
@@ -158,9 +173,9 @@ func (s *Store) fillTags(ctx context.Context, rows []docRow) error {
 		byID[rows[i].ID] = &rows[i]
 		args = append(args, rows[i].ID)
 	}
-	//nolint:gosec // only placeholders are spliced in
-	q := `SELECT dt.document_id, t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
-		WHERE dt.document_id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + `) ORDER BY t.name, t.id`
+	//nolint:gosec // names come from a fixed map; only placeholders are spliced in
+	q := "SELECT j.document_id, v.id, v.name FROM " + l.Join + " j JOIN " + l.Table + " v ON v.id = j." + l.Column +
+		" WHERE j.document_id IN (" + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + ") ORDER BY v.name COLLATE " + db.Natural + ", v.id"
 	rs, err := s.db.R.QueryContext(ctx, q, args...)
 	if err != nil {
 		return err
@@ -168,11 +183,12 @@ func (s *Store) fillTags(ctx context.Context, rows []docRow) error {
 	defer func() { _ = rs.Close() }()
 	for rs.Next() {
 		var id int64
-		var t api.Ref
-		if err := rs.Scan(&id, &t.ID, &t.Name); err != nil {
+		var v api.Ref
+		if err := rs.Scan(&id, &v.ID, &v.Name); err != nil {
 			return err
 		}
-		byID[id].Tags = append(byID[id].Tags, t)
+		out := into(byID[id])
+		*out = append(*out, v)
 	}
 	return rs.Err()
 }

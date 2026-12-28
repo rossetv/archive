@@ -3,9 +3,12 @@ package ingest
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -146,7 +149,7 @@ func TestDuplicateScope(t *testing.T) {
 	}
 	// Same user, same scope: the existing document comes back.
 	again, err := s.Ingest(ctx, principal(1, 1), up("b.pdf", pdf("same")))
-	if err != nil || !again.Duplicate || again.DocumentID != first.DocumentID {
+	if err != nil || !again.Duplicate || again.Repeat || again.DocumentID != first.DocumentID {
 		t.Fatalf("again=%+v err=%v", again, err)
 	}
 	// Another user who cannot see collection 1 gets a new document on the same blob.
@@ -178,8 +181,7 @@ func TestIngestKeyIdempotentUnderConcurrency(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			// Different bytes, so only the key can make the second call a repeat.
-			in := up("m.pdf", pdf("mail"+string(rune('a'+i))))
+			in := up("m.pdf", pdf("mail"))
 			in.IngestKey = "mail:<id@example.com>:0"
 			res[i], errs[i] = s.Ingest(context.Background(), principal(1, 1), in)
 		}()
@@ -196,11 +198,14 @@ func TestIngestKeyIdempotentUnderConcurrency(t *testing.T) {
 	if n := count(t, d, `SELECT count(*) FROM documents`); n != 1 {
 		t.Fatalf("documents = %d", n)
 	}
-	// A later repeat takes the early path and still returns the same document.
-	in := up("m.pdf", pdf("mailc"))
+	// A trashed document is no exact copy any more, so only the key makes this a repeat.
+	if _, err := d.W.Exec(`UPDATE documents SET trashed_at = 1`); err != nil {
+		t.Fatal(err)
+	}
+	in := up("m.pdf", pdf("mail"))
 	in.IngestKey = "mail:<id@example.com>:0"
 	again, err := s.Ingest(context.Background(), principal(1, 1), in)
-	if err != nil || !again.Duplicate || again.DocumentID != res[0].DocumentID {
+	if err != nil || !again.Duplicate || !again.Repeat || again.DocumentID != res[0].DocumentID {
 		t.Fatalf("again=%+v err=%v", again, err)
 	}
 }
@@ -312,5 +317,103 @@ func TestIngestWithoutIndexMetaStillIndexesTheRow(t *testing.T) {
 	}
 	if n := count(t, d, `SELECT count(*) FROM fts WHERE fts MATCH 'gasbill'`); n != 1 {
 		t.Fatalf("fts rows = %d", n)
+	}
+}
+
+// The clean-up removes only files it knows were its own, so a failure must not leave one it cannot place.
+func TestAFileWhoseDocumentCouldNotBeMadeIsKnownToTheCleanUp(t *testing.T) {
+	s, d := setup(t)
+	if _, err := d.W.Exec(`CREATE TRIGGER refuse BEFORE INSERT ON documents BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Ingest(context.Background(), principal(1, 1), up("bill.pdf", pdf("a"))); err == nil {
+		t.Fatal("the document was made")
+	}
+	if n := count(t, d, `SELECT count(*) FROM cleanable_files`); n != 1 {
+		t.Errorf("%d files recorded, want 1", n)
+	}
+}
+
+func TestAnUploaderWhoCannotViewIsToldOnlyOfTheirOwnCopies(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	first, err := s.Ingest(ctx, principal(2, 1), up("a.pdf", pdf("same")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	blind := principal(1, 1)
+	blind.Perms = authz.Upload
+	own, err := s.Ingest(ctx, blind, up("b.pdf", pdf("same")))
+	if err != nil || own.Duplicate || own.DocumentID == first.DocumentID {
+		t.Fatalf("another's copy: %+v err=%v", own, err)
+	}
+	again, err := s.Ingest(ctx, blind, up("c.pdf", pdf("same")))
+	if err != nil || !again.Duplicate || again.DocumentID != own.DocumentID {
+		t.Fatalf("own copy: %+v err=%v", again, err)
+	}
+}
+
+func TestOnlyThePromisedFileBecomesADocument(t *testing.T) {
+	s, d := setup(t)
+	want := pdf("promised")
+	sum := sha256.Sum256(want)
+	promised := func(body []byte) Input {
+		in := up("bill.pdf", body)
+		in.Size, in.SHA256 = int64(len(want)), hex.EncodeToString(sum[:])
+		return in
+	}
+	if _, err := s.Ingest(context.Background(), principal(1, 1), promised(pdf("somebody"))); !errors.Is(err, ErrOtherFile) {
+		t.Fatalf("got %v", err)
+	}
+	if n := count(t, d, `SELECT (SELECT count(*) FROM documents) + (SELECT count(*) FROM cleanable_files)`); n != 0 {
+		t.Fatalf("%d rows for a refused file", n)
+	}
+	if res, err := s.Ingest(context.Background(), principal(1, 1), promised(want)); err != nil || res.DocumentID == 0 {
+		t.Fatalf("%+v %v", res, err)
+	}
+}
+
+func TestAPromisedFileIsComparedBeforeItsKindIsLookedAt(t *testing.T) {
+	s, _ := setup(t)
+	// Longer than what the kind is told from, so that the rest is compared too.
+	want := bytes.Repeat([]byte("text "), sniffLen)
+	sum := sha256.Sum256(want)
+	promised := func(body []byte) Input {
+		in := up("bill.pdf", body)
+		in.Size, in.SHA256 = int64(len(want)), hex.EncodeToString(sum[:])
+		return in
+	}
+	other := append(bytes.Clone(want[:len(want)-1]), '!')
+	for _, c := range []struct {
+		body []byte
+		want error
+	}{{other, ErrOtherFile}, {append(bytes.Clone(want), '!'), ErrOtherFile}, {want, ErrUnsupported}} {
+		if _, err := s.Ingest(context.Background(), principal(1, 1), promised(c.body)); !errors.Is(err, c.want) {
+			t.Errorf("%d bytes: got %v, want %v", len(c.body), err, c.want)
+		}
+	}
+}
+
+// A stop between the file taking its place and its document must not leave a file the clean-up cannot place.
+func TestAFileIsKnownToTheCleanUpBeforeItTakesItsPlace(t *testing.T) {
+	s, d := setup(t)
+	body := pdf("a")
+	sum := sha256.Sum256(body)
+	dst, err := s.Files.Path(hex.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A file where the blob's folder goes stops the move.
+	if err := os.MkdirAll(filepath.Dir(filepath.Dir(dst)), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Dir(dst), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Ingest(context.Background(), principal(1, 1), up("bill.pdf", body)); err == nil {
+		t.Fatal("stored")
+	}
+	if n := count(t, d, `SELECT count(*) FROM cleanable_files`); n != 1 {
+		t.Errorf("%d files recorded, want 1", n)
 	}
 }

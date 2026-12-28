@@ -13,6 +13,8 @@ type HealthPart struct {
 	// Fault names a failure the client should treat specially: needs_password.
 	Fault string `json:"fault,omitempty"`
 	Link  string `json:"link"`
+	// At is the time (RFC 3339) of the event the summary tells of, when it tells of one.
+	At string `json:"at,omitempty"`
 }
 
 // User is the signed-in person.
@@ -29,8 +31,11 @@ type User struct {
 // empty_trash, manage_settings, manage_users. Collections are the ones the
 // person can see. Mode is "own" or "sso". Warnings are the parts in a bad
 // state, shown only to people who can manage settings; ActivityCount is
-// the number of documents processing or needing a look. Recovery is true in a
-// recovery session, which may fix sign-in and nothing else.
+// the number of documents needing a look, for those who may edit, plus held
+// mail for those who see it, plus the rules needing a person, for those who
+// may change them. Recovery is true in a recovery session, which may fix
+// sign-in and nothing else. NeedsMethod is true in own mode when the caller
+// has no way to sign in again and this session may still add one.
 type MeResponse struct {
 	User           User         `json:"user"`
 	Perms          []string     `json:"perms"`
@@ -42,6 +47,9 @@ type MeResponse struct {
 	Recovery       bool         `json:"recovery,omitempty"`
 	// LinkSession is true when an admin's passkey link started the session.
 	LinkSession bool `json:"link_session,omitempty"`
+	NeedsMethod bool `json:"needs_method,omitempty"`
+	// Attributes are those on that the caller hears of, in order.
+	Attributes []Attribute `json:"attributes,omitempty"`
 }
 
 // SessionInfo is one sign-in of the caller.
@@ -56,7 +64,9 @@ type SessionInfo struct {
 
 // SessionsResponse answers GET /api/sessions (any signed-in user; own
 // sessions only). DELETE /api/sessions/{id} ends one (204). POST /api/logout
-// ends the current one (204).
+// ends the current one (204), and POST /api/sessions/revoke-others (no body)
+// every one but the current (204). POST /api/logout/cache (anyone) has the
+// browser empty its cache (204), which can hold the answer back for minutes.
 type SessionsResponse struct {
 	Sessions []SessionInfo `json:"sessions"`
 }

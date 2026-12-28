@@ -1,0 +1,1 @@
+{"cannot": "", "question": "", "answers": [], "attribute": {"do": "change", "key": "a12", "name": "Car", "kind": "one", "rule": "The car the document is about.", "was": "The vehicle.", "by_archive": false}, "instruction": "Tag each car document with the car it is about."}

@@ -1,0 +1,6 @@
+{"subjects": [
+  {"key": "a12", "way": "redo"},
+  {"key": "origin", "way": "fill"},
+  {"draft": {"name": "Country of issue", "kind": "one", "rule": "The country that issued the document."}},
+  {"rules": ["Always write in British English."]}
+]}

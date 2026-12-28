@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -42,6 +43,7 @@ type running struct {
 	ctx    context.Context
 	cmd    *exec.Cmd
 	client *http.Client
+	data   string
 	info   struct {
 		URL, Control string
 		Alex         struct{ Email, Password, Session string }
@@ -69,7 +71,7 @@ func start(t *testing.T, data string, args ...string) *running {
 	}
 	// No proxy, and none of the default transport: the wall test replaces that.
 	// The certificate of -tls is made up on the spot.
-	s := &running{t: t, ctx: ctx, cmd: cmd, client: &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}}
+	s := &running{t: t, ctx: ctx, cmd: cmd, data: data, client: &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}}
 	b, err := os.ReadFile(filepath.Join(data, "standin.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -212,6 +214,81 @@ func TestMailStillArrivesAfterARestart(t *testing.T) {
 	arrive(s)
 }
 
+func TestAnEmailThroughTheFakeAmazonIsFiledAndConfirmed(t *testing.T) {
+	t.Parallel()
+	s := start(t, t.TempDir())
+	var info struct {
+		SES  map[string]any
+		SMTP map[string]any
+	}
+	b, err := os.ReadFile(filepath.Join(s.data, "standin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &info); err != nil {
+		t.Fatal(err)
+	}
+	body := func(v map[string]any, more map[string]any) string {
+		maps.Copy(v, more)
+		out, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	var page struct {
+		Senders []struct {
+			Address string
+			User    struct{ ID int64 }
+		}
+	}
+	s.send("GET", s.info.URL+"/api/settings/mail", "", &page)
+	inbox := body(info.SES, map[string]any{"kind": "ses", "require_authenticated_sender": true,
+		"senders": []map[string]any{{"address": page.Senders[0].Address, "user_id": page.Senders[0].User.ID}}})
+	s.send("PUT", s.info.URL+"/api/settings/mail", inbox, nil)
+	sending := body(info.SMTP, map[string]any{"on": true})
+	s.send("PUT", s.info.URL+"/api/settings/confirmations", sending, nil)
+	var tested struct {
+		OK      bool
+		Message string
+	}
+	s.send("POST", s.info.URL+"/api/settings/confirmations/test", "", &tested)
+	if !tested.OK {
+		t.Fatalf("test email: %+v", tested)
+	}
+	s.send("POST", s.info.URL+"/api/settings/mail/test", "", &tested)
+	if !tested.OK {
+		t.Fatalf("test connection: %+v", tested)
+	}
+	type email struct{ Subject, Text string }
+	sent := func(n int) []email {
+		t.Helper()
+		var out []email
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+			s.send("GET", s.info.Control+"/sent", "", &out)
+			if len(out) >= n {
+				return out
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%d emails sent, want %d: %+v", len(out), n, out)
+			}
+			s.send("POST", s.info.Control+"/retry", `{}`, nil)
+		}
+	}
+	s.send("POST", s.info.Control+"/mail", `{"files":["text-pdf","text-pdf","locked"]}`, nil)
+	if got := sent(2)[1]; got.Subject != "Filed 2 of 3: one file could not be read" {
+		t.Errorf("partly filed: %q\n%s", got.Subject, got.Text)
+	}
+	s.send("POST", s.info.Control+"/mail", `{"again":true}`, nil)
+	if got := sent(3)[2]; !strings.Contains(got.Text, "Already in Archive") {
+		t.Errorf("sent again: %q\n%s", got.Subject, got.Text)
+	}
+	s.send("POST", s.info.Control+"/mail", `{"attachment":"word"}`, nil)
+	if got := sent(4)[3]; !strings.HasPrefix(got.Subject, "Nothing filed") {
+		t.Errorf("a Word file: %q\n%s", got.Subject, got.Text)
+	}
+}
+
 func TestAMailServerSavedInTheFolderIsNotDialled(t *testing.T) {
 	// The path without macOS's sandbox, which would hide the dial.
 	t.Setenv("STANDIN_SANDBOXED", "1")
@@ -293,6 +370,9 @@ func TestOnlyTheFakesAnswerOutgoingRequests(t *testing.T) {
 		if got := refused("PUT", "/api/settings/mail", fmt.Sprintf(`{"server":%q}`, server)); got != want {
 			t.Errorf("saving mail server %q: refused = %v", server, got)
 		}
+	}
+	if refused("PUT", "/api/settings/mail", `{"kind":"ses","server":"mail.example.org"}`) {
+		t.Error("saving an Amazon inbox with a mailbox server still typed: refused")
 	}
 	for _, path := range []string{"/api/settings/mail/test", "/api/settings/mail/poll"} {
 		if !refused("POST", path, "") {

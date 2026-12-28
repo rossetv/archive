@@ -1,44 +1,95 @@
 # Backup and restore
 
-## What is backed up
+![Every night Archive copies its database into the backup folder and keeps the last three. Point your own backup tool at the whole /data folder and keep the copy on another machine.](images/backup.svg)
 
-Each night (03:30 by default, a setting) Archive writes a consistent copy of its database, taken while it runs, to:
+The nightly copy is made at 03:30 UTC, as `/data/backup/archive-YYYYMMDD.db`.
 
-```
-/data/backup/archive-YYYYMMDD.db
-```
-
-The last three are kept. A file-level backup of the whole data folder therefore always holds a usable database copy, plus the document files. Back up the key file as well if it lives elsewhere (`ARCHIVE_KEY`); without it, stored AI keys and mailbox passwords must be entered again.
-
-Back up the folder to somewhere other than the machine it runs on, and do not treat the key as separate protection if both go to the same place (see the README).
+The commands below use `alpine`, since the Archive image has no shell. Replace `archive-data` if your volume has another name, or with the folder of a bind mount.
 
 ## Restore
 
-Try this once before you rely on it.
+Try it once before you need it. List the snapshots, then put a date in place of `YYYYMMDD`:
+
+```sh
+docker run --rm -v archive-data:/data alpine ls /data/backup
+```
 
 ```sh
 docker stop archive
-# in the data folder:
-rm -f archive.db-wal archive.db-shm
-cp backup/archive-20260101.db archive.db
+docker run --rm -v archive-data:/data alpine sh -c \
+  'cp /data/backup/archive-YYYYMMDD.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm &&
+   chown 65532:65532 /data/archive.db'
 docker start archive
 ```
 
-The `-wal` and `-shm` files belong to the database you replaced. Left in place, SQLite could apply them to the restored copy, so delete them.
+Documents added after the snapshot are no longer listed, but their files are still there: see the next section.
 
-Documents added after the snapshot are missing from the database. Their files are now unreferenced, and the nightly clean-up moves unreferenced files to `orphans/<ab>/<sha>` in the data folder and deletes them after 30 days. The database no longer knows them, so moving a file back does not bring the document back: upload it again from `orphans/<ab>/<sha>` before then. The log lists each file moved, with its sha and new path.
+Archive refuses to start when its documents are there and `archive.db` is not. That is the time to restore.
 
-The Archive image has no shell, so reach the data folder from another container. With a named volume:
+## Going back past the attributes upgrade
+
+The version that brought [attributes](documents.md#attributes) changes the database when it first starts. If there are documents, it first copies the database to `/data/backup/archive-before-attributes-YYYYMMDD.db`, and does not upgrade if it cannot write the copy. The nightly run removes the copy once it is 30 days old.
+
+**Never start an older version on the upgraded database.** It would open it and write to it. (From this version on, Archive refuses to start on a database that a newer one wrote.)
+
+To go back, restore the copy and run an older image. What was added or changed since the upgrade is lost. If something updates the image for you, stop it first.
 
 ```sh
-docker run --rm -v archive-data:/data alpine ls /data/orphans
-docker run --rm -v archive-data:/data -v "$PWD":/out alpine cp /data/orphans/<ab>/<sha> /out/recovered
+docker stop archive
+docker rm archive
+docker run --rm -v archive-data:/data alpine sh -c \
+  'cp /data/backup/archive-before-attributes-YYYYMMDD.db /data/archive.db && rm -f /data/archive.db-wal /data/archive.db-shm &&
+   chown 65532:65532 /data/archive.db'
 ```
 
-The file has no extension: name the copy with the right one for the file type (`recovered.pdf`, `recovered.jpg`) so it opens and uploads cleanly. Replace `archive-data` with your volume's name (`docker volume ls`). The same two commands with `-v` pointing at a folder work for a bind mount.
+Then run the [install command](../README.md#install) with the dated tag of the version you had, such as `ghcr.io/rossetv/archive:YYYY.MM.DD`, in place of `latest`.
 
-## If the key file is lost
+## Files no document knows
 
-Archive starts with a new key, and what was encrypted with the old one cannot be read: enter the AI keys and the mailbox password again. Authenticator codes are lost too, and a password alone no longer signs anyone in: each person who used one asks an admin for a recovery link, then sets up a new code or a passkey. A key file that exists but has the wrong size is never overwritten: Archive stops and names the file so you can restore it from a backup.
+After a restore, Settings may say that some files belong to no document. Archive never deletes these (they sit in `files/files/<ab>/<sha>`). **Many of them usually means the wrong snapshot**: restore the right one and they sort themselves out at the next nightly clean-up.
 
-To restore on a new machine, copy the data folder (or the snapshot, document files and key file) into place and start the container.
+**To keep them**, copy them out, give each its ending (`.pdf`, `.jpg`) and upload them again:
+
+```sh
+docker run --rm -v archive-data:/data -v "$PWD/recovered":/out -w /data alpine sh -c 'while read -r f; do cp "$f" /out/; done < unknown-files.txt'
+```
+
+**To delete them**, wait for the nightly clean-up after a restore, so that the list is current. This cannot be undone:
+
+```sh
+docker run --rm -v archive-data:/data -w /data alpine sh -c 'while read -r f; do [ "$f" -nt unknown-files.txt ] || rm -f "$f"; done < unknown-files.txt'
+```
+
+The note in Settings goes at the next clean-up.
+
+## Move to another machine
+
+1. On the old machine, pack the volume. The file holds your documents and the key, so keep it private.
+
+   ```sh
+   docker stop archive
+   docker run --rm -v archive-data:/data -v "$PWD":/out alpine sh -c \
+     'umask 077 && tar czf /out/archive-data.tar.gz -C /data . && chown "$0" /out/archive-data.tar.gz' "$(id -u):$(id -g)"
+   ```
+
+2. Copy it to the new machine. Unpack it there **before** Archive first starts:
+
+   ```sh
+   docker run --rm -v archive-data:/data -v "$PWD":/in alpine sh -c \
+     'tar xzf /in/archive-data.tar.gz -C /data && chown -R 65532:65532 /data'
+   ```
+
+3. Run the [install command](../README.md#install). If the address changed, see [Locked out](locked-out.md#your-address-changed).
+
+**Only have a backup copy?** Put its `files/` folder, `archive.key` and newest `archive-YYYYMMDD.db` in one folder, and use this as step 2, on an empty volume:
+
+```sh
+docker run --rm -v archive-data:/data -v "$PWD":/in alpine sh -c \
+  'cp -r /in/files /in/archive.key /data/ && cp /in/archive-YYYYMMDD.db /data/archive.db && chown -R 65532:65532 /data'
+```
+
+## The key file
+
+`archive.key` unlocks the AI keys, email passwords (the Amazon secret access key among them) and authenticator codes in the database. It protects a leaked database, not a leaked `/data` folder, which holds both. To keep them apart, point `ARCHIVE_KEY` at a file on another volume, and back that up too.
+
+**Lost it?** Archive starts with a new one. Enter the AI keys and email passwords again. People who used an authenticator code need a [recovery link](locked-out.md).

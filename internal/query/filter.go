@@ -2,9 +2,6 @@
 // list, the facet counts and keyword search all build their WHERE here, so
 // they always agree, and every one starts from authz.Visible so nothing
 // outside the person's scope is ever counted, listed or ranked.
-//
-// A document with no doc_date counts as dated by its creation day wherever a
-// year, a date range or a date sort is used.
 package query
 
 import (
@@ -43,28 +40,28 @@ const (
 )
 
 // Filter is what the person chose. Within one facet any value matches; across
-// facets all must match; a document needs every selected tag.
+// facets all must match; a document needs every selected tag, but any one of the
+// people.
 type Filter struct {
 	Q                                         string
 	Years                                     []int
 	From, To                                  string // YYYY-MM-DD
 	NoDate                                    bool   // only documents with no date of their own
 	Senders, Types, Tags, People, Collections []int64
+	Attributes                                []AttributeFilter // read by ParseWith
 	Statuses                                  []string
+	AddedWeek                                 bool // only documents added in the last seven days
 	Which                                     authz.Which
 }
+
+// AddedWeekSQL is the condition for documents added in the last seven days.
+func AddedWeekSQL(alias string) string { return alias + ".created_at >= unixepoch() - 7*24*3600" }
 
 // Clause is extra SQL a caller composes into Where, such as a match against
 // the full-text index. Its SQL must use placeholders only.
 type Clause struct {
 	SQL  string
 	Args []any
-}
-
-// dateExpr is the day a document sorts by: its date, else its creation day.
-// Filters and counts use doc_date alone.
-func dateExpr(alias string) string {
-	return "COALESCE(" + alias + ".doc_date, date(" + alias + ".created_at, 'unixepoch'))"
 }
 
 // Parse reads and validates a filter from query-string values.
@@ -126,8 +123,15 @@ func Parse(v url.Values) (Filter, error) {
 	default:
 		return f, fmt.Errorf("bad date %q", v.Get("date"))
 	}
+	switch v.Get("added") {
+	case "":
+	case "7d":
+		f.AddedWeek = true
+	default:
+		return f, fmt.Errorf("bad added %q", v.Get("added"))
+	}
 	if f.From != "" && f.To != "" && f.From > f.To {
-		return f, errors.New("from is after to")
+		return f, errFromAfterTo
 	}
 	return f, nil
 }
@@ -159,6 +163,12 @@ func ids(a []int64) []any {
 	return out
 }
 
+// SeesCollection reports whether p may be told of a collection, and filter or
+// count by it. Seeing a document in it is not enough.
+func SeesCollection(p authz.Principal, id int64) bool {
+	return p.AllCollections || slices.Contains(p.Collections, id)
+}
+
 // Where returns the condition for documents (table alias alias) that p may
 // see and that match f, leaving out the selection of skip. Extra clauses are
 // ANDed on. Every value travels as an argument.
@@ -179,12 +189,22 @@ func where(p authz.Principal, f Filter, alias string, skip Facet, extra []Clause
 	}
 	col(FacetSender, "sender_id", f.Senders)
 	col(FacetType, "type_id", f.Types)
-	col(FacetPerson, "person_id", f.People)
-	col(FacetCollection, "collection_id", f.Collections)
+	if skip != FacetPerson && len(f.People) > 0 {
+		and(alias+".id IN (SELECT document_id FROM document_people WHERE person_id IN ("+marks(len(f.People))+"))", ids(f.People)...)
+	}
+	if skip != FacetCollection && len(f.Collections) > 0 {
+		// A collection p may not see matches nothing, as one that does not exist.
+		seen := slices.DeleteFunc(slices.Clone(f.Collections), func(id int64) bool { return !SeesCollection(p, id) })
+		and(alias+".collection_id IN ("+marks(len(seen))+")", ids(seen)...)
+	}
 	if skip != FacetTag {
 		for _, t := range f.Tags {
 			and("EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = "+alias+".id AND dt.tag_id = ?)", t)
 		}
+	}
+	for _, c := range f.Attributes {
+		cond, a := c.condition(alias)
+		and(cond, a...)
 	}
 	if skip != FacetStatus && len(f.Statuses) > 0 {
 		a := make([]any, len(f.Statuses))
@@ -215,6 +235,9 @@ func where(p authz.Principal, f Filter, alias string, skip Facet, extra []Clause
 		if f.To != "" {
 			and(alias+".doc_date <= ?", f.To)
 		}
+	}
+	if f.AddedWeek {
+		and(AddedWeekSQL(alias))
 	}
 	for _, c := range extra {
 		and("("+c.SQL+")", c.Args...)

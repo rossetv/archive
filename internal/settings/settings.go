@@ -1,5 +1,6 @@
 // Package settings stores the app's settings as JSON values in the database.
-// Secrets (API keys, the mail password) never go here; see internal/secrets.
+// Secrets (API keys, passwords, the SES secret key) never go here; see
+// internal/secrets.
 package settings
 
 import (
@@ -13,6 +14,7 @@ import (
 
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/secrets"
 )
 
 // Setting keys.
@@ -22,6 +24,7 @@ const (
 	KeyTrustedProxies = "trusted_proxies"
 	KeyAI             = "ai"
 	KeyMail           = "mail"
+	KeyConfirmations  = "confirmations"
 )
 
 // Store reads and writes settings.
@@ -51,19 +54,59 @@ func (s *Store) Get(ctx context.Context, key string, v any) (bool, error) {
 
 // Put saves v as the value of key.
 func (s *Store) Put(ctx context.Context, key string, v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
-			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, string(b))
-		return err
+	return s.Change(ctx, func() (map[string]any, error) { return map[string]any{key: v}, nil })
+}
+
+// Change saves what judge returns while nothing else can write, so what it judged
+// still holds when the values are saved. judge must neither write nor use the network.
+func (s *Store) Change(ctx context.Context, judge func() (map[string]any, error)) error {
+	return s.ChangeWith(ctx, func(*sql.Tx) (map[string]any, error) { return judge() })
+}
+
+// ChangeWith is Change for a judge that also writes what belongs with the
+// values, in the same transaction.
+func (s *Store) ChangeWith(ctx context.Context, judge func(*sql.Tx) (map[string]any, error)) error {
+	var values map[string]any
+	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+		var err error
+		if values, err = judge(tx); err != nil {
+			return err
+		}
+		for key, v := range values {
+			b, err := json.Marshal(v)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
+				ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, string(b)); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err == nil && s.OnChange != nil {
-		s.OnChange(ctx, key)
+		for key := range values {
+			s.OnChange(ctx, key)
+		}
 	}
 	return err
+}
+
+// Origin is the scheme, host and port of an address as a browser writes them in
+// an Origin header, which leaves out a default port; "" when it names none.
+func Origin(address string) string {
+	u, err := url.Parse(strings.TrimSpace(address))
+	if err != nil || u.Scheme == "" || u.Hostname() == "" {
+		return ""
+	}
+	host := strings.ToLower(u.Host)
+	switch u.Scheme {
+	case "https":
+		host = strings.TrimSuffix(host, ":443")
+	case "http":
+		host = strings.TrimSuffix(host, ":80")
+	}
+	return u.Scheme + "://" + host
 }
 
 // SignIn modes.
@@ -108,18 +151,44 @@ type AI struct {
 	Embed    AIChoice `json:"embed"`
 }
 
-// Mail holds the non-secret mail settings.
+// The kinds of inbox. An empty Kind means KindIMAP.
+const (
+	KindIMAP = "imap"
+	KindSES  = "ses"
+)
+
+// Mail holds the non-secret mail settings, of both kinds of inbox: saving one
+// kind keeps the fields of the other.
 type Mail struct {
 	Host                 string   `json:"host"`
 	Port                 int      `json:"port"`
 	Security             string   `json:"security"` // "tls", "starttls" or "none"
 	Username             string   `json:"username"`
-	AcceptAddresses      []string `json:"accept_addresses"`
+	AcceptAddresses      []string `json:"accept_addresses"` // the mailbox's as saved; from Store.Mail, those of the kind in use
 	ReadFolder           string   `json:"read_folder"`
 	ProcessedFolder      string   `json:"processed_folder"`
 	IntervalMinutes      int      `json:"interval_minutes"`
 	RequireAuthenticated bool     `json:"require_authenticated"`
 	TrustedAuthservID    string   `json:"trusted_authserv_id"`
+	Kind                 string   `json:"kind"`
+	SESRegion            string   `json:"ses_region"`
+	SESBucket            string   `json:"ses_bucket"`
+	SESFolder            string   `json:"ses_folder"`
+	SESAccessKeyID       string   `json:"ses_access_key_id"`
+	// SESAcceptAddresses is nil while never saved.
+	SESAcceptAddresses []string `json:"ses_accept_addresses"`
+}
+
+// ByKind returns the addresses each kind of inbox accepts, of settings as saved.
+func (m Mail) ByKind() (mailbox, amazon []string) {
+	switch {
+	case m.SESAcceptAddresses != nil || !m.IsSES():
+		return m.AcceptAddresses, m.SESAcceptAddresses
+	// Saved when both kinds shared one list: with no server named, it was Amazon's alone.
+	case m.Host == "":
+		return nil, m.AcceptAddresses
+	}
+	return m.AcceptAddresses, m.AcceptAddresses
 }
 
 // PublicURL returns the public URL, or "" when unset.
@@ -151,9 +220,20 @@ func (s *Store) AI(ctx context.Context) (AI, error) {
 	return v, err
 }
 
-// Mail returns the mail settings with the defaults filled in. Defaults apply
-// only when the key is unset, so an admin can turn the sender check off.
+// Mail returns the mail settings as the inbox in use goes by them. Settings
+// that are to be saved again start from SavedMail instead.
 func (s *Store) Mail(ctx context.Context) (Mail, error) {
+	v, err := s.SavedMail(ctx)
+	if _, amazon := v.ByKind(); v.IsSES() {
+		v.AcceptAddresses = amazon
+	}
+	return v, err
+}
+
+// SavedMail returns the mail settings as saved, with the defaults filled in.
+// Defaults apply only when the key is unset, so an admin can turn the sender
+// check off.
+func (s *Store) SavedMail(ctx context.Context) (Mail, error) {
 	v := Mail{RequireAuthenticated: true}
 	if _, err := s.Get(ctx, KeyMail, &v); err != nil {
 		return v, err
@@ -186,4 +266,54 @@ func NormalizePublicURL(raw string) (string, error) {
 		return "", ErrBadPublicURL
 	}
 	return u.Scheme + "://" + u.Host, nil
+}
+
+// IsSES reports whether mail is read from an Amazon SES bucket.
+func (m Mail) IsSES() bool { return m.Kind == KindSES }
+
+// SetUp reports whether enough is filled in to name an inbox of m's kind.
+func (m Mail) SetUp() bool {
+	if m.IsSES() {
+		return m.SESRegion != "" && m.SESBucket != "" && m.SESAccessKeyID != ""
+	}
+	return m.Host != ""
+}
+
+// Secret names the secret m's kind of inbox uses and the host it is saved for,
+// so that another server, region or bucket is never sent it.
+func (m Mail) Secret() (name, host string) {
+	if m.IsSES() {
+		return secrets.SESSecretKey, m.SESRegion + "/" + m.SESBucket
+	}
+	return secrets.MailPassword, m.Host
+}
+
+// Confirmations says whether Archive emails what became of a message, and
+// through which sending server.
+type Confirmations struct {
+	On       bool   `json:"on"`
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Security string `json:"security"` // "tls", "starttls" or "none"
+	Username string `json:"username"`
+	From     string `json:"from"`
+}
+
+// Confirmations returns the confirmation settings; unset means off.
+func (s *Store) Confirmations(ctx context.Context) (Confirmations, error) {
+	var v Confirmations
+	_, err := s.Get(ctx, KeyConfirmations, &v)
+	return v, err
+}
+
+// ConfirmationsReady also returns the public address the emails link to. ok is
+// true when confirmations are on and have a server, a sender and that address.
+func (s *Store) ConfirmationsReady(ctx context.Context) (cfg Confirmations, public string, ok bool, err error) {
+	if cfg, err = s.Confirmations(ctx); err != nil {
+		return cfg, "", false, err
+	}
+	if public, err = s.PublicURL(ctx); err != nil {
+		return cfg, "", false, err
+	}
+	return cfg, public, cfg.On && cfg.Host != "" && cfg.From != "" && public != "", nil
 }

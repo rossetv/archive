@@ -25,28 +25,128 @@ permissions:
   contents: read
 
 jobs:
+  # The Go tests, in parts that run side by side.
+  go:
+    name: go tests (${{ matrix.part }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # cache: a file that gives the part a module and build cache of its own, beside go.sum.
+        include:
+          - { part: pipeline, cache: internal/taxonomy/kinds.go }
+          - { part: rest, cache: go.mod }
+          - { part: stand-in, cache: internal/devtools/standin/main.go }
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache-dependency-path: |
+            go.sum
+            ${{ matrix.cache }}
+
+      - name: Go tests
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+          # The slowest packages. The rest is whatever is not named here.
+          PIPELINE: ./internal/pipeline ./internal/app ./internal/mail ./internal/store ./internal/taxonomy ./internal/mcp
+        run: |
+          # The tags below leave out the browser tests' stand-in, so its own tests run apart.
+          if [ "$PART" = stand-in ]; then
+            go test -tags dev,nodynamic,wasm2go ./internal/devtools/standin
+            exit
+          fi
+
+          if [ "$PART" = pipeline ]; then
+            packages="$PIPELINE"
+          else
+            # shellcheck disable=SC2086  # one word per package
+            named="$(go list -tags nodynamic,wasm2go $PIPELINE)"
+            packages="$(go list -tags nodynamic,wasm2go ./... | grep -vxF "$named")"
+          fi
+
+          # Without cgo, as the image is built: only then does the sandbox take hold.
+          # shellcheck disable=SC2086
+          CGO_ENABLED=0 go test -tags nodynamic,wasm2go -p 4 $packages
+
+  # The required check: it passes only when every part above passed.
   test:
     name: test
+    needs: go
+    if: always()
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
-        with:
-          go-version-file: go.mod
-          check-latest: true
-
-      - run: go test -tags nodynamic,wasm2go -p 4 ./...
+      - env:
+          RESULT: ${{ needs.go.result }}
+        run: test "$RESULT" = success
 
   browser:
-    name: browser
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    name: browser (${{ matrix.project }} ${{ matrix.shard }})
+    # Four real processor cores. The x64 machines have two, each counted twice, and some are half as fast as others.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    env:
+      PROJECT: ${{ matrix.project }}
+      SHARD: ${{ matrix.shard }}
+      # Node, the browsers and their system packages come with the image, so no leg waits on an Ubuntu mirror.
+      # Its version must be the one test/browser/package-lock.json has for @playwright/test.
+      IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # One line each: legs.js reads them to see that together they run everything.
+        include:
+          - { project: chromium-laptop, shard: 1/6 }
+          - { project: chromium-laptop, shard: 2/6 }
+          - { project: chromium-laptop, shard: 3/6 }
+          - { project: chromium-laptop, shard: 4/6 }
+          - { project: chromium-laptop, shard: 5/6 }
+          - { project: chromium-laptop, shard: 6/6 }
+          - { project: chromium-phone, shard: 1/6 }
+          - { project: chromium-phone, shard: 2/6 }
+          - { project: chromium-phone, shard: 3/6 }
+          - { project: chromium-phone, shard: 4/6 }
+          - { project: chromium-phone, shard: 5/6 }
+          - { project: chromium-phone, shard: 6/6 }
+          - { project: webkit-laptop, shard: 1/12 }
+          - { project: webkit-laptop, shard: 2/12 }
+          - { project: webkit-laptop, shard: 3/12 }
+          - { project: webkit-laptop, shard: 4/12 }
+          - { project: webkit-laptop, shard: 5/12 }
+          - { project: webkit-laptop, shard: 6/12 }
+          - { project: webkit-laptop, shard: 7/12 }
+          - { project: webkit-laptop, shard: 8/12 }
+          - { project: webkit-laptop, shard: 9/12 }
+          - { project: webkit-laptop, shard: 10/12 }
+          - { project: webkit-laptop, shard: 11/12 }
+          - { project: webkit-laptop, shard: 12/12 }
+          - { project: webkit-phone, shard: 1/10 }
+          - { project: webkit-phone, shard: 2/10 }
+          - { project: webkit-phone, shard: 3/10 }
+          - { project: webkit-phone, shard: 4/10 }
+          - { project: webkit-phone, shard: 5/10 }
+          - { project: webkit-phone, shard: 6/10 }
+          - { project: webkit-phone, shard: 7/10 }
+          - { project: webkit-phone, shard: 8/10 }
+          - { project: webkit-phone, shard: 9/10 }
+          - { project: webkit-phone, shard: 10/10 }
 
     steps:
+      # It takes half a minute, in which the steps up to the tests make all else they need. Should it fail, the
+      # step that starts the image fetches it.
+      - name: Start fetching the image with the browsers
+        run: docker pull --quiet "$IMAGE" > /dev/null 2>&1 &
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
@@ -55,31 +155,62 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
+          # A key of its own: under go.sum alone the first job to save fills the cache for all, often
+          # without the stand-in's build.
+          cache-dependency-path: |
+            go.sum
+            test/browser/package-lock.json
 
-      # The test job's tags leave out the stand-in, so its own tests run here.
-      - run: go test -tags dev,nodynamic,wasm2go -p 2 ./internal/devtools/standin
+      - name: Install the test packages
+        working-directory: test/browser
+        timeout-minutes: 4
+        run: timeout -k 10s 90s npm ci || timeout -k 10s 90s npm ci
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
-        with:
-          node-version: 26.15.1
-          cache: npm
-          cache-dependency-path: test/browser/package-lock.json
+      - name: Make the stand-in
+        working-directory: test/browser
+        env:
+          LEGS: ${{ strategy.job-total }}
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          # Fails when the legs together would not run every spec file in every project.
+          node legs.js
+          bin="$(node global-setup.js)"
+          echo "STANDIN_BIN=$bin" >> "$GITHUB_ENV"
+
+      - name: Start the image with the browsers
+        run: |
+          # The runner's own user, which owns the checkout; Chromium needs the host's IPC for memory.
+          docker run --detach --init --name browsers --user "$(id -u):$(id -g)" --ipc=host \
+            --env CI --env HOME=/tmp --env PROJECT --env SHARD --env STANDIN_BIN \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --volume "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --workdir "$GITHUB_WORKSPACE/test/browser" "$IMAGE" sleep infinity
 
       - name: Browser tests
+        id: tests
+        run: docker exec browsers npx playwright test --project="$PROJECT"
+
+      # The job stays red whatever comes of this: it only records what went wrong.
+      - name: Run the failed tests again with a trace
+        if: failure() && steps.tests.outcome == 'failure'
         working-directory: test/browser
+        timeout-minutes: 2
         run: |
-          npm ci
-          npx playwright install --with-deps chromium webkit
-          npx playwright test
+          test -f test-results/.last-run.json
+          # Failed tests are found by name: with no SHARD, no kind of stand-in is made ahead for them.
+          # Interrupted, Playwright still writes its report.
+          docker exec --env SHARD= --env PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report-again browsers \
+            timeout -s INT -k 15s 100s npx playwright test --project="$PROJECT" --last-failed --last-failed-file=test-results/.last-run.json --output=test-results-again --trace=on
 
       - name: Upload the report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: browser-report
+          name: browser-report-${{ matrix.project }}-${{ strategy.job-index }}
           path: |
             test/browser/playwright-report
+            test/browser/playwright-report-again
             test/browser/test-results
+            test/browser/test-results-again
           retention-days: 7
 
   lint:
@@ -116,6 +247,9 @@ jobs:
 
   secrets:
     name: secrets
+    # After the builds, to leave a machine to a browser leg: the account runs 40 jobs at once.
+    needs: build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
 
     steps:
@@ -146,6 +280,9 @@ jobs:
 
   vuln:
     name: vuln
+    # After the builds, to leave a machine to a browser leg: the account runs 40 jobs at once.
+    needs: build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
 
     steps:
@@ -167,7 +304,8 @@ jobs:
 
   dependency-review:
     name: dependency-review
-    if: github.event_name == 'pull_request'
+    needs: build
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
 
     permissions:
@@ -277,10 +415,11 @@ jobs:
   # attach the human tags. Cheap (no build): a registry-side manifest op.
   merge:
     name: merge
-    needs: [build, test, browser, lint, secrets, vuln]
+    needs: [build, go, test, browser, lint, secrets, vuln]
     if: >-
       ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
           && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+          && !contains(needs.*.result, 'skipped')
           && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
 
@@ -300,8 +439,6 @@ jobs:
           pattern: digest-*
           merge-multiple: true
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
-
       - name: Login to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with:
@@ -313,6 +450,7 @@ jobs:
         working-directory: ${{ runner.temp }}/digests
         run: |
           repo="ghcr.io/rossetv/archive"
+          # This only talks to the registry, so the runner's own buildx will do, with no builder set up.
           # Each file is named after a per-arch image digest; combine them into
           # one manifest list under all tags so `docker pull` auto-selects the
           # amd64 or arm64 variant per host.

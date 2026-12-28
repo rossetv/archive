@@ -110,7 +110,7 @@ func TestSortsAndStableCursorPaging(t *testing.T) {
 	s := newStore(t)
 	want := map[query.Sort][]int64{
 		query.SortNewest: {9, 5, 2, 1, 3, 4},
-		query.SortOldest: {4, 3, 1, 2, 5, 9},
+		query.SortOldest: {3, 1, 2, 5, 9, 4},
 		query.SortAdded:  {4, 3, 9, 5, 2, 1},
 		query.SortTitle:  {2, 9, 1, 4, 5, 3},
 	}
@@ -246,7 +246,7 @@ func TestGetShape(t *testing.T) {
 	if !d.History[1].CanUndo || d.History[2].CanUndo || d.History[3].CanUndo || d.History[3].Kind != "created" {
 		t.Errorf("can_undo wrong: %+v", d.History)
 	}
-	if d.History[1].What != "sender changed from Acme Energy to Newer Co" {
+	if d.History[1].What != "Changed sender from Acme Energy to Newer Co" {
 		t.Errorf("what: %q", d.History[1].What)
 	}
 	p, _ := s.Get(context.Background(), alex, 5)
@@ -288,8 +288,13 @@ func TestPageText(t *testing.T) {
 func TestBestFollowsSearchOrderAndDropsOutOfScopeHits(t *testing.T) {
 	s := newStore(t)
 	indexNote(t, s, 1, 2, 3, 6)
-	s.Search = func(_ context.Context, _ authz.Principal, _ string, _ query.Filter) ([]Hit, error) {
-		return []Hit{{DocumentID: 6}, {DocumentID: 3, Page: 1, Text: "gamma line", Ranges: [][2]int{{0, 5}}}, {DocumentID: 1}, {DocumentID: 2}}, nil
+	s.Search = func(_ context.Context, _ authz.Principal, _ string, _ query.Filter) ([]int64, error) {
+		return []int64{6, 3, 1, 2}, nil
+	}
+	var asked []int64
+	s.Snippet = func(_ context.Context, _ string, ids []int64) ([]Hit, error) {
+		asked = ids
+		return []Hit{{DocumentID: 3, Page: 1, Text: "gamma line", Ranges: [][2]int{{0, 5}}}}, nil
 	}
 	f := query.Filter{Q: "x"}
 	if got := listAll(t, s, alex, f, "", 2); !slices.Equal(got, []int64{3, 1, 2}) {
@@ -298,6 +303,9 @@ func TestBestFollowsSearchOrderAndDropsOutOfScopeHits(t *testing.T) {
 	r, _ := s.List(context.Background(), alex, f, "", "", 1)
 	if r.Total != 3 || r.Sort != "best" || r.Documents[0].Match == nil || r.Documents[0].Match.Text != "gamma line" {
 		t.Errorf("%+v", r)
+	}
+	if !slices.Equal(asked, []int64{3}) {
+		t.Errorf("snippets asked for %v, want only the row shown", asked)
 	}
 	if got := listAll(t, s, alex, f, query.SortTitle, 2); !slices.Equal(got, []int64{2, 1, 3}) {
 		t.Errorf("title order within search %v", got)
@@ -318,8 +326,8 @@ func TestFacetCountsFollowTheSearchAndMatchClicks(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
 	indexNote(t, s, 1, 3, 5, 6)
-	s.Search = func(_ context.Context, _ authz.Principal, _ string, _ query.Filter) ([]Hit, error) {
-		return []Hit{{DocumentID: 1}, {DocumentID: 3}, {DocumentID: 5}, {DocumentID: 6}}, nil
+	s.Search = func(_ context.Context, _ authz.Principal, _ string, _ query.Filter) ([]int64, error) {
+		return []int64{1, 3, 5, 6}, nil
 	}
 	f, err := s.Facets(ctx, alex, query.Filter{Q: "x"})
 	if err != nil {
@@ -366,5 +374,33 @@ func TestReadsNeedViewAndTrashNeedsATrashPerm(t *testing.T) {
 	viewOnly := authz.Principal{UserID: 1, Collections: []int64{1}, Perms: authz.View}
 	if _, err := s.Trash(ctx, viewOnly); !errors.Is(err, ErrForbidden) {
 		t.Errorf("Trash without trash perms = %v, want ErrForbidden", err)
+	}
+}
+
+func TestRowsAndFacetsAmongTheIDsStayInScope(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	ids := []int64{3, 6, 8, 1, 999} // 6 is Sam's, 8 is in the Trash
+	rows, err := s.RowsOf(ctx, alex, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int64
+	for _, r := range rows {
+		got = append(got, r.ID)
+	}
+	if !slices.Equal(got, []int64{3, 1}) {
+		t.Errorf("rows %v", got)
+	}
+	f, err := s.FacetsAmong(ctx, alex, query.Filter{}, ids)
+	if err != nil || f.Total != 2 || len(f.Sender) != 1 || f.Sender[0].Count != 1 {
+		t.Errorf("facets %+v, %v", f, err)
+	}
+	if f, err = s.FacetsAmong(ctx, alex, query.Filter{}, nil); err != nil || f.Total != 0 {
+		t.Errorf("among none: %+v, %v", f, err)
+	}
+	noView := authz.Principal{UserID: 1, Collections: []int64{1}}
+	if _, err := s.RowsOf(ctx, noView, ids); !errors.Is(err, ErrForbidden) {
+		t.Errorf("RowsOf = %v", err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -74,6 +75,11 @@ func adminSetup(t *testing.T, s *Service) int64 {
 	return id
 }
 
+func login(s *Service, email, password, code string) (int64, error) {
+	_, id, err := s.PasswordSignIn(ctx, email, password, code, "192.0.2.1", "test")
+	return id, err
+}
+
 // loginUser gives a user a password and TOTP, returning the secret.
 func loginUser(t *testing.T, s *Service, c *clock, id int64) string {
 	t.Helper()
@@ -84,7 +90,7 @@ func loginUser(t *testing.T, s *Service, c *clock, id int64) string {
 	if err != nil || url == "" {
 		t.Fatal(err)
 	}
-	if err := s.ConfirmTOTP(ctx, id, secret, code(t, secret, c.now())); err != nil {
+	if err := s.ConfirmTOTP(ctx, id, secret, code(t, secret, c.now()), 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	c.add(time.Minute) // past the confirm step
@@ -110,8 +116,11 @@ func TestPasswordHashRoundTrip(t *testing.T) {
 	if !okRight || okWrong || okJunk {
 		t.Fatal("verify wrong")
 	}
-	if _, err := HashPassword(ctx, "short"); err == nil {
-		t.Fatal("short password accepted")
+	if _, err := HashPassword(ctx, "eleven-char"); err == nil {
+		t.Fatal("a password of 11 characters accepted")
+	}
+	if _, err := HashPassword(ctx, "twelve-chars"); err != nil {
+		t.Fatal("a password of 12 characters refused:", err)
 	}
 }
 
@@ -125,24 +134,24 @@ func TestLoginErrorsAreGenericAndLockoutResets(t *testing.T) {
 		{"alex@example.com", "wrong horse battery", code(t, secret, c.now())},
 		{"alex@example.com", "correct horse battery", "000000"},
 	} {
-		if _, err := s.PasswordLogin(ctx, tc.email, tc.pw, tc.code, "1.2.3.4"); err != ErrInvalidCredentials {
+		if _, err := login(s, tc.email, tc.pw, tc.code); err != ErrInvalidCredentials {
 			t.Fatalf("err = %v", err)
 		}
 	}
 	// 3 failures so far; a success resets the counter.
-	if got, err := s.PasswordLogin(ctx, "ALEX@example.com", "correct horse battery", code(t, secret, c.now()), ""); err != nil || got != id {
+	if got, err := login(s, "ALEX@example.com", "correct horse battery", code(t, secret, c.now())); err != nil || got != id {
 		t.Fatal(got, err)
 	}
 	c.add(time.Minute)
 	for i := 0; i < limits.LoginFailuresBeforeLock; i++ {
-		_, _ = s.PasswordLogin(ctx, "alex@example.com", "wrong horse battery", "000000", "")
+		_, _ = login(s, "alex@example.com", "wrong horse battery", "000000")
 	}
 	// Locked: even correct credentials fail, with the same error.
-	if _, err := s.PasswordLogin(ctx, "alex@example.com", "correct horse battery", code(t, secret, c.now()), ""); err != ErrInvalidCredentials {
+	if _, err := login(s, "alex@example.com", "correct horse battery", code(t, secret, c.now())); err != ErrInvalidCredentials {
 		t.Fatalf("locked login: %v", err)
 	}
 	c.add(limits.LockDuration + time.Second)
-	if _, err := s.PasswordLogin(ctx, "alex@example.com", "correct horse battery", code(t, secret, c.now()), ""); err != nil {
+	if _, err := login(s, "alex@example.com", "correct horse battery", code(t, secret, c.now())); err != nil {
 		t.Fatalf("after lock: %v", err)
 	}
 }
@@ -153,10 +162,10 @@ func TestFailuresBeforeSuccessDoNotAccumulateAcrossResets(t *testing.T) {
 	secret := loginUser(t, s, c, id)
 	for round := 0; round < 3; round++ {
 		for i := 0; i < limits.LoginFailuresBeforeLock-1; i++ {
-			_, _ = s.PasswordLogin(ctx, "alex@example.com", "bad bad bad bad", "000000", "")
+			_, _ = login(s, "alex@example.com", "bad bad bad bad", "000000")
 		}
 		c.add(time.Minute)
-		if _, err := s.PasswordLogin(ctx, "alex@example.com", "correct horse battery", code(t, secret, c.now()), ""); err != nil {
+		if _, err := login(s, "alex@example.com", "correct horse battery", code(t, secret, c.now())); err != nil {
 			t.Fatalf("round %d: %v", round, err)
 		}
 	}
@@ -167,7 +176,7 @@ func TestTOTPReplayAndSkew(t *testing.T) {
 	id := adminSetup(t, s)
 	secret := loginUser(t, s, c, id)
 	login := func(at time.Time) error {
-		_, err := s.PasswordLogin(ctx, "alex@example.com", "correct horse battery", code(t, secret, at), "")
+		_, err := login(s, "alex@example.com", "correct horse battery", code(t, secret, at))
 		return err
 	}
 	if err := login(c.now().Add(-30 * time.Second)); err != nil { // one step behind
@@ -340,7 +349,7 @@ func TestInviteAcceptCreatesUserWithGroupsOnce(t *testing.T) {
 	if e, err := s.InviteEmail(ctx, link); err != nil || e != "Sam@Example.com" {
 		t.Fatal(e, err)
 	}
-	id, err := s.AcceptInvite(ctx, link, "Sam")
+	id, _, err := s.AcceptInvite(ctx, link, "Sam")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +357,7 @@ func TestInviteAcceptCreatesUserWithGroupsOnce(t *testing.T) {
 	if u.ID != id || len(u.GroupIDs) != 1 || u.GroupIDs[0] != gid {
 		t.Fatalf("user = %+v", u)
 	}
-	if _, err := s.AcceptInvite(ctx, link, "Sam"); err != ErrInvalidLink {
+	if _, _, err := s.AcceptInvite(ctx, link, "Sam"); err != ErrInvalidLink {
 		t.Fatalf("reused invite: %v", err)
 	}
 }
@@ -359,20 +368,20 @@ func TestLastAdminGuard(t *testing.T) {
 	groups, _ := s.ListGroups(ctx)
 	admins := groups[0]
 
-	if err := s.DeleteUser(ctx, id); err != ErrLastAdmin {
+	if err := s.DeleteUser(ctx, id); err != ErrFullAccess {
 		t.Fatalf("delete: %v", err)
 	}
-	if err := s.UpdateUser(ctx, id, "Alex", true); err != ErrLastAdmin {
-		t.Fatalf("disable: %v", err)
+	if err := s.EditUser(ctx, id, "Alex", nil); err != ErrFullAccess {
+		t.Fatalf("edit: %v", err)
 	}
-	if err := s.SetUserGroups(ctx, id, nil); err != ErrLastAdmin {
+	if err := s.SetUserGroups(ctx, id, nil); err != ErrFullAccess {
 		t.Fatalf("groups: %v", err)
 	}
-	if err := s.DeleteGroup(ctx, admins.ID); err != ErrLastAdmin {
+	if err := s.DeleteGroup(ctx, admins.ID); err != ErrFullAccess {
 		t.Fatalf("delete group: %v", err)
 	}
 	admins.Perms = authz.View
-	if err := s.UpdateGroup(ctx, admins); err != ErrLastAdmin {
+	if err := s.UpdateGroup(ctx, admins); err != ErrFullAccess {
 		t.Fatalf("demote group: %v", err)
 	}
 	// Refusals roll back.
@@ -387,8 +396,50 @@ func TestLastAdminGuard(t *testing.T) {
 	if err := s.DeleteUser(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateUser(ctx, sam, "Sam", true); err != ErrLastAdmin {
-		t.Fatalf("disable last: %v", err)
+	if err := s.DeleteUser(ctx, sam); err != ErrFullAccess {
+		t.Fatalf("delete the last: %v", err)
+	}
+}
+
+func TestFullAccessCannotBeGivenUpByItsLastHolder(t *testing.T) {
+	s, _ := newSvc(t)
+	id := adminSetup(t, s)
+	groups, _ := s.ListGroups(ctx)
+	admins := groups[0]
+	for name, less := range map[string]Group{
+		"a permission":    {ID: admins.ID, Name: admins.Name, Perms: EveryPerm &^ authz.EmptyTrash, AllCollections: true},
+		"all collections": {ID: admins.ID, Name: admins.Name, Perms: EveryPerm},
+	} {
+		if err := s.UpdateGroup(ctx, less); err != ErrFullAccess {
+			t.Errorf("giving up %s: %v", name, err)
+		}
+	}
+	// Holding it through two groups is enough.
+	perms, _ := s.CreateGroup(ctx, Group{Name: "Perms", Perms: EveryPerm})
+	cols, _ := s.CreateGroup(ctx, Group{Name: "Collections", AllCollections: true})
+	if err := s.SetUserGroups(ctx, id, []int64{perms, cols}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRestoringFullAccessAddsToAnAdminAndOnlyWhenNobodyHoldsIt(t *testing.T) {
+	s, _ := newSvc(t)
+	id := adminSetup(t, s)
+	if restored, err := s.RestoreFullAccess(ctx); err != nil || restored {
+		t.Fatalf("an owner exists: %v %v", restored, err)
+	}
+	if _, err := s.DB.W.Exec(`UPDATE groups SET perms = ?, all_collections = 0`, int64(authz.View|authz.ManageSettings|authz.ManageUsers)); err != nil {
+		t.Fatal(err)
+	}
+	if restored, err := s.RestoreFullAccess(ctx); err != nil || !restored {
+		t.Fatalf("restore: %v %v", restored, err)
+	}
+	p, err := s.PrincipalFor(ctx, id)
+	if err != nil || p.Perms != EveryPerm || !p.AllCollections {
+		t.Fatalf("principal = %+v %v", p, err)
+	}
+	if u, _ := s.GetUser(ctx, id); len(u.GroupIDs) != 2 {
+		t.Errorf("groups = %v, want the old one kept and one added", u.GroupIDs)
 	}
 }
 
@@ -416,7 +467,7 @@ func TestPrincipalIsUnionOfGroups(t *testing.T) {
 	if p, _ = s.PrincipalFor(ctx, u); !p.AllCollections {
 		t.Fatal("all_collections not carried")
 	}
-	_ = s.UpdateUser(ctx, u, "Sam", true)
+	_, _ = s.DB.W.Exec(`UPDATE users SET disabled = 1 WHERE id = ?`, u)
 	if _, err := s.PrincipalFor(ctx, u); !errors.Is(err, ErrDisabled) {
 		t.Fatalf("disabled: %v", err)
 	}
@@ -447,7 +498,7 @@ func TestParallelWrongGuessesStopAtTheFailureLimit(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _ = s.PasswordLogin(ctx, "alex@example.com", "wrong horse battery", "000000", "")
+			_, _ = login(s, "alex@example.com", "wrong horse battery", "000000")
 		}()
 	}
 	wg.Wait()
@@ -461,7 +512,7 @@ func TestParallelWrongGuessesStopAtTheFailureLimit(t *testing.T) {
 	if failed != 0 || locked == nil {
 		t.Fatalf("failed=%d locked=%v", failed, locked)
 	}
-	if _, err := s.PasswordLogin(ctx, "alex@example.com", "correct horse battery", code(t, secret, c.now()), ""); err != ErrInvalidCredentials {
+	if _, err := login(s, "alex@example.com", "correct horse battery", code(t, secret, c.now())); err != ErrInvalidCredentials {
 		t.Fatalf("locked login: %v", err)
 	}
 }
@@ -475,6 +526,12 @@ func TestLastAdminNeedsBothManagePermissions(t *testing.T) {
 	other, _ := s.CreateGroup(ctx, Group{Name: "Settings", Perms: authz.ManageSettings})
 	sam, _ := s.CreateUser(ctx, "sam@example.com", "Sam")
 	if err := s.SetUserGroups(ctx, sam, []int64{other}); err != nil {
+		t.Fatal(err)
+	}
+	// Nobody holds everything here, so only the rule about administrators applies.
+	admins.Perms = authz.ManageSettings | authz.ManageUsers
+	admins.AllCollections = false
+	if _, err := s.DB.W.Exec(`UPDATE groups SET perms = ?, all_collections = 0 WHERE id = ?`, int64(admins.Perms), admins.ID); err != nil {
 		t.Fatal(err)
 	}
 	admins.Perms = authz.ManageSettings
@@ -592,5 +649,150 @@ func TestNewSessionsLastSessionDaysAndOldOnesKeepTheirOwnLength(t *testing.T) {
 	putSignIn(t, s, 90) // lengthening does not revive the expired one
 	if _, err := s.LookupSession(ctx, short); err != ErrNoSession {
 		t.Fatal("expired session revived")
+	}
+}
+
+func TestANewAuthenticatorCodeClearsTheLock(t *testing.T) {
+	s, c := newSvc(t)
+	id := adminSetup(t, s)
+	loginUser(t, s, c, id)
+	for range limits.LoginFailuresBeforeLock {
+		_, _ = login(s, "alex@example.com", "wrong horse battery", "000000")
+	}
+	secret, _, err := s.BeginTOTP(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ConfirmTOTP(ctx, id, secret, code(t, secret, c.now()), 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	c.add(time.Minute)
+	if _, err := login(s, "alex@example.com", "correct horse battery", code(t, secret, c.now())); err != nil {
+		t.Fatalf("still locked: %v", err)
+	}
+}
+
+func TestIdsOfPeopleAndGroupsGoUpAndAreNeverGivenTwice(t *testing.T) {
+	s, _ := newSvc(t)
+	adminSetup(t, s)
+	add := func(name string) (int64, int64) {
+		u, err := s.CreateUser(ctx, name+"@example.com", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := s.CreateGroup(ctx, Group{Name: name, Perms: authz.View})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u, g
+	}
+	user, group := add("sam")
+	if err := errors.Join(s.DeleteUser(ctx, user), s.DeleteGroup(ctx, group)); err != nil {
+		t.Fatal(err)
+	}
+	if u, g := add("robin"); u <= user || g <= group {
+		t.Errorf("ids %d and %d follow %d and %d", u, g, user, group)
+	}
+}
+
+func TestRecoveryPrefersSomeoneWhoHoldsEverything(t *testing.T) {
+	s, _ := newSvc(t)
+	older := adminSetup(t, s)
+	admins, _ := s.GetUser(ctx, older)
+	owner, err := s.AddUser(ctx, "sam@example.com", "Sam", admins.GroupIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limited, _ := s.CreateGroup(ctx, Group{Name: "Helpers", Perms: authz.ManageSettings | authz.ManageUsers})
+	if err := s.SetUserGroups(ctx, older, []int64{limited}); err != nil {
+		t.Fatal(err)
+	}
+	link, err := s.IssueRecovery(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, err := s.ConsumeLink(ctx, LinkRecovery, link); err != nil || l.UserID != owner {
+		t.Fatalf("recovery is for %d, want %d (%v)", l.UserID, owner, err)
+	}
+}
+
+func TestAnInviteWorksWhileItsMakerMayGrantWhatItGives(t *testing.T) {
+	s, _ := newSvc(t)
+	admin := adminSetup(t, s)
+	gid, _ := s.CreateGroup(ctx, Group{Name: "Family", Perms: authz.View})
+	byAdmin := func(v View) error { v.MadeBy(admin, 0); return nil }
+	link, err := s.IssueNamedInvite(ctx, "Sam", "sam@example.com", []int64{gid}, time.Hour, byAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateGroup(ctx, Group{ID: gid, Name: "Family", Perms: authz.View | authz.Edit}); err != nil {
+		t.Fatal(err)
+	}
+	id, _, err := s.AcceptInvite(ctx, link, "Sam")
+	if err != nil {
+		t.Fatalf("an invite its maker may still grant: %v", err)
+	}
+	if u, err := s.GetUser(ctx, id); err != nil || !slices.Equal(u.GroupIDs, []int64{gid}) {
+		t.Errorf("groups = %v, %v", u.GroupIDs, err)
+	}
+}
+
+func TestAGroupMadeForAnInviteGoesWithItOnceNobodyIsInIt(t *testing.T) {
+	s, c := newSvc(t)
+	adminSetup(t, s)
+	group := func(name string, forInvite bool) int64 {
+		id, err := s.CreateGroup(ctx, Group{Name: name, Perms: authz.View, ForInvite: forInvite})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	invite := func(email string, groups ...int64) int64 {
+		if _, err := s.IssueNamedInvite(ctx, "Sam", email, groups, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		in, err := s.Invites(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return in[len(in)-1].ID
+	}
+	exists := func(id int64) bool {
+		var n int
+		if err := s.DB.R.QueryRow(`SELECT count(*) FROM groups WHERE id = ?`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+
+	own, plain, joined, shared := group("Own", true), group("Plain", false), group("Joined", true), group("Shared", true)
+	if _, err := s.AddUser(ctx, "kim@example.com", "Kim", []int64{joined}); err != nil {
+		t.Fatal(err)
+	}
+	invite("robin@example.com", shared)
+	if err := s.CancelInvite(ctx, invite("sam@example.com", own, plain, joined, shared)); err != nil {
+		t.Fatal(err)
+	}
+	if exists(own) || !exists(plain) || !exists(joined) || !exists(shared) {
+		t.Errorf("after cancelling: own %v, plain %v, joined %v, shared %v", exists(own), exists(plain), exists(joined), exists(shared))
+	}
+
+	replaced := group("Replaced", true)
+	invite("noor@example.com", replaced)
+	later := group("Later", true)
+	renewed := invite("noor@example.com", later)
+	if _, err := s.RenewInvite(ctx, renewed, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if exists(replaced) || !exists(later) {
+		t.Errorf("after replacing and renewing: replaced %v, later %v", exists(replaced), exists(later))
+	}
+
+	c.t = c.t.Add(2 * time.Hour)
+	if _, err := s.Prune(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if exists(later) || exists(shared) || !exists(plain) {
+		t.Errorf("after expiry: later %v, shared %v, plain %v", exists(later), exists(shared), exists(plain))
 	}
 }

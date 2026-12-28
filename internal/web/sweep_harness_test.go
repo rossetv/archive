@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/settings"
 	"github.com/rossetv/archive/internal/taxonomy"
@@ -64,7 +66,7 @@ func sweepAreas(f *sweepFixture) Areas {
 	a := docsSweepAreas(f)
 	a.Session = SessionArea(SessionDeps{AuthDeps: deps})
 	a.Auth = AuthArea(deps)
-	a.Settings = SettingsArea(SettingsDeps{DB: f.DB, Auth: f.Auth, Store: f.Settings, Taxonomy: &taxonomy.Service{DB: f.DB}})
+	a.Settings = SettingsArea(SettingsDeps{DB: f.DB, Auth: f.Auth, Store: f.Settings, Taxonomy: &taxonomy.Service{DB: f.DB}, OAuth: &oauth.Server{DB: f.DB}})
 	return a
 }
 
@@ -156,6 +158,7 @@ func (f *sweepFixture) seedValues(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	connectClaude(t, f, f.Alex)
 	// Alex's document carries a sender, type and tag only he may learn of, and search rows.
 	must(f.DB.Write(ctx, func(tx *sql.Tx) error {
 		for _, q := range []string{
@@ -166,7 +169,10 @@ func (f *sweepFixture) seedValues(t *testing.T) {
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE documents SET sender_id = 9001, type_id = 9001, person_id = 9001 WHERE id = ?`, f.AlexDoc); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE documents SET sender_id = 9001, type_id = 9001 WHERE id = ?`, f.AlexDoc); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO document_people VALUES (?, 9001)`, f.AlexDoc); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO document_tags VALUES (?, 9001)`, f.AlexDoc); err != nil {
@@ -177,7 +183,26 @@ func (f *sweepFixture) seedValues(t *testing.T) {
 		}
 		return search.IndexPages(ctx, tx, f.AlexDoc, []search.PageText{{Page: 1, Text: "energy bill"}})
 	}))
-	f.Secrets = append(f.Secrets, "Acme Energy", "Alex Statement", "alex-only", "Alex Person")
+	// The same for an added attribute: an account on Alex's document, and an
+	// attribute limited to Alex's collection.
+	must(f.DB.Write(ctx, func(tx *sql.Tx) error {
+		for _, q := range []string{
+			// Sender's ready-made line names the stand-in that is secret here.
+			`UPDATE attributes SET line = 'Who it is from' WHERE key = 'sender'`,
+			`UPDATE attributes SET enabled = 1 WHERE key = 'account'`,
+			`INSERT INTO attribute_values (id, attribute_id, name) SELECT 9001, id, 'Alex Holdings' FROM attributes WHERE key = 'account'`,
+			`INSERT INTO attribute_ids (attribute_id, value_id, shown, norm) SELECT id, 9001, '9999 8888', '99998888' FROM attributes WHERE key = 'account'`,
+			`INSERT INTO document_values (document_id, attribute_id, value_id, one, printed) SELECT ` + strconv.FormatInt(f.AlexDoc, 10) + `, id, 9001, 1, '9999 8888' FROM attributes WHERE key = 'account'`,
+			`INSERT INTO attributes (key, name, kind, rule, everywhere, position, made_at) VALUES ('a901', 'Alex Secret Thing', 'text', 'Hidden.', 0, 99, 1)`,
+			`INSERT INTO attribute_collections SELECT id, ` + strconv.FormatInt(f.AlexCol, 10) + ` FROM attributes WHERE key = 'a901'`,
+		} {
+			if _, err := tx.ExecContext(ctx, q); err != nil {
+				return fmt.Errorf("%s: %w", q, err)
+			}
+		}
+		return nil
+	}))
+	f.Secrets = append(f.Secrets, "Acme Energy", "Alex Statement", "alex-only", "Alex Person", "Alex Holdings", "9999 8888", "Alex Secret Thing")
 }
 
 // as builds a same-origin request signed in as the user with that cookie

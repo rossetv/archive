@@ -1,10 +1,18 @@
-// The frame every screen sits in: glass top bar and navigation, menus, sheets, toasts, theme, keyboard.
+// The frame every screen sits in: glass top bar and navigation, theme, keyboard.
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
-import { api, setMode } from './api.js';
-import { navigate } from './router.js';
+import { api, emptyCache, setMode } from './api.js';
+import { navigate, canLeave } from './router.js';
+import { leaveFor, reloadAt } from './steps.js';
+import { openMenu, closeMenu } from './menu.js';
+import { sheet, closeSheet, closeSheetOnMove } from './sheet.js';
+import { toast, host as messageHost } from './toast.js';
+import { openPicker, uploadFiles, listenForUploads, uploading, unsent } from './upload.js';
 
-const state = { me: null, route: { name: '' }, waiting: 0 };
+export { openMenu, closeMenu, sheet, closeSheet, toast, uploadFiles };
+
+const state = { me: null, route: { name: '' }, waiting: 0, searching: null };
+const phone = matchMedia('(width < 700px)');
 const parts = {};
 
 /* ---------- who may do what ---------- */
@@ -20,271 +28,119 @@ export const isAdmin = () => can('manage_settings');
 
 /* ---------- theme ---------- */
 
-const THEME_KEY = 'archive-theme';
+// boot.js holds the choice: 'dark', 'light' or 'system'.
+export const theme = () => window.archiveTheme.get();
+export const setTheme = (t) => window.archiveTheme.set(t);
 
-function chosenTheme() {
-  try {
-    const v = localStorage.getItem(THEME_KEY);
-    return v === 'dark' || v === 'light' ? v : null;
-  } catch { return null; }
+const styles = new Map();
+
+// A link that failed has no sheet, or one whose rules may not be read.
+function loaded(link) {
+  try { return link.sheet.cssRules.length > 0; } catch { return false; }
 }
 
-export function theme() {
-  return chosenTheme() || 'dark';
-}
-
-export function applyTheme() {
-  document.documentElement.dataset.theme = theme();
-}
-
-export function setTheme(t) {
-  try { localStorage.setItem(THEME_KEY, t); } catch { /* private mode: lasts until reload */ }
-  document.documentElement.dataset.theme = t;
-}
-
-/* ---------- menus ---------- */
-
-let menu = null;
-
-export function closeMenu() {
-  if (!menu) return;
-  menu.layer.remove();
-  menu.el.remove();
-  menu.anchor.setAttribute('aria-expanded', 'false');
-  menu.anchor.focus();
-  menu = null;
-}
-
-// items: {label, icon, fn, danger, checked, count} | {sep: true} | {title}. head: a node shown above the items.
-export function openMenu(anchor, items, head) {
-  closeMenu();
-  anchor.setAttribute('aria-expanded', 'true');
-  const layer = h('div', { class: 'menu-layer scrim', onclick: closeMenu });
-  const entries = items.map((it) => {
-    if (it.sep) return h('div', { class: 'm-sep' });
-    if (it.title) return h('div', { class: 'm-title' }, it.title);
-    const radio = it.checked !== undefined;
-    return h('button', {
-      type: 'button',
-      class: ['m-item', it.danger && 'danger'],
-      role: radio ? 'menuitemradio' : 'menuitem',
-      'aria-checked': radio ? String(it.checked) : null,
-      onclick: () => { closeMenu(); if (it.fn) it.fn(); },
-    },
-    radio && h('span', { class: 'ck' }, icon('check')),
-    !radio && it.icon && icon(it.icon),
-    h('span', null, it.label),
-    it.count != null && h('span', { class: 'c' }, it.count));
-  });
-  const el = h('div', { class: 'menu glass solid sheetable pop-in', role: 'menu' }, head, entries);
-  el.addEventListener('keydown', (e) => {
-    const bs = [...el.querySelectorAll('.m-item')];
-    const i = bs.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown') { e.preventDefault(); bs[(i + 1) % bs.length].focus(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length].focus(); }
-    else if (e.key === 'Tab') closeMenu();
-  });
-  document.body.append(layer, el);
-  menu = { layer, el, anchor };
-  const r = anchor.getBoundingClientRect();
-  const left = Math.min(Math.max(12, r.right - el.offsetWidth), innerWidth - el.offsetWidth - 12);
-  let top = r.bottom + 8;
-  let origin = 'top right';
-  if (top + el.offsetHeight > innerHeight - 12) { top = r.top - el.offsetHeight - 8; origin = 'bottom right'; }
-  Object.assign(el.style, { left: left + 'px', top: Math.max(12, top) + 'px' });
-  el.style.setProperty('--origin', origin);
-  (el.querySelector('.m-item[aria-checked="true"]') || el.querySelector('.m-item'))?.focus();
-}
-
-/* ---------- sheets (a centred panel on large screens, a bottom sheet on phones) ---------- */
-
-let top = null;
-
-// content: a node. Returns {close, panel}. onClose runs once however it closes.
-export function sheet(content, { label = '', wide = false, onClose } = {}) {
-  closeSheet();
-  const opener = document.activeElement;
-  const close = () => closeSheet();
-  const panel = h('div', {
-    class: ['panel glass solid', wide && 'wide'], role: 'dialog', 'aria-modal': 'true', 'aria-label': label || null, tabindex: '-1',
-  }, h('div', { class: 'grabber' }), content);
-  const el = h('div', { class: 'overlay' }, h('div', { class: 'scrim', onclick: close }), panel);
-  panel.addEventListener('keydown', (e) => {
-    if (e.key !== 'Tab') return;
-    const f = [...panel.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]')];
-    if (!f.length) { e.preventDefault(); return; }
-    const first = f[0], last = f[f.length - 1];
-    if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-  });
-  document.body.appendChild(el);
-  top = { el, opener, onClose };
-  (panel.querySelector('input,select,textarea,.btn.primary') || panel).focus();
-  return { close, panel };
-}
-
-export function closeSheet() {
-  if (!top) return;
-  const { el, opener, onClose } = top;
-  top = null;
-  el.remove();
-  if (opener && opener.isConnected) opener.focus();
-  if (onClose) onClose();
-}
-
-/* ---------- toast ---------- */
-
-let toastTimer;
-
-export function toast(text, { undo, kind = '', sticky = false } = {}) {
-  document.getElementById('toast')?.remove();
-  const el = h('div', { id: 'toast', class: ['toast glass solid', kind], role: 'status' },
-    h('span', { class: 'dot' }), h('span', { class: 'msg' }, text),
-    undo && h('button', { type: 'button', class: 'btn small', onclick: () => { el.remove(); undo(); } }, 'Undo'));
-  document.body.appendChild(el);
-  clearTimeout(toastTimer);
-  if (!sticky) toastTimer = setTimeout(() => el.remove(), undo ? 7000 : 3500);
-}
-
-/* ---------- upload ---------- */
-
-let picker;
-
-function openPicker() {
-  if (!picker) {
-    // No capture attribute: phones offer the camera and the library, and nothing is forced.
-    picker = h('input', {
-      type: 'file', multiple: true, hidden: true, accept: 'application/pdf,image/jpeg,image/png,image/heic,.heic',
-      onchange: () => {
-        const files = [...picker.files];
-        picker.value = '';
-        if (files.length) dispatchEvent(new CustomEvent('archive:upload', { detail: { files } }));
-      },
-    });
-    document.body.appendChild(picker);
-  }
-  picker.click();
-}
-
-// A screen's own stylesheet, added once the first time it is shown.
+// A screen's own stylesheet, added once the first time it is shown; one that failed is asked for again.
 export function loadStyles(name) {
   const href = `/css/${name}.css`;
-  if (document.querySelector(`link[href="${href}"]`)) return Promise.resolve();
-  return new Promise((resolve) => {
-    const link = h('link', { rel: 'stylesheet', href });
-    link.onload = link.onerror = resolve;
-    document.head.append(link);
-  });
+  if (!styles.has(href)) {
+    const old = document.querySelector(`link[href="${href}"]`);
+    if (old && loaded(old)) return Promise.resolve();
+    styles.set(href, new Promise((resolve) => {
+      // WebKit hands a second link to the same address the first one's failure without asking again.
+      const link = h('link', { rel: 'stylesheet', href: old ? href + '?again' : href });
+      link.onload = resolve;
+      link.onerror = () => { styles.delete(href); link.remove(); resolve(); };
+      // In its old place, so that the order of the rules stays.
+      if (old) old.replaceWith(link);
+      else document.head.append(link);
+    }));
+  }
+  return styles.get(href);
 }
-
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const BIG_BATCH = 5 * 1024 * 1024;
-
-// Lists which files went in and which were refused. Files the server stopped before reaching have no result.
-function uploadReport(files, results, stopped) {
-  const rows = files.map((f, i) => {
-    const r = results[i];
-    if (!r) return { name: f.name, ok: false, text: stopped ? `Not sent: ${stopped.replace(/[.!]+$/, '')}` : 'Not sent: the upload stopped before this file' };
-    if (r.error) return { name: r.name, ok: false, text: r.error };
-    return { name: r.name, ok: true, text: r.duplicate ? 'Already in the archive' : 'Added' };
-  });
-  const bad = rows.filter((r) => !r.ok);
-  rows.sort((a, b) => a.ok - b.ok);
-  document.getElementById('toast')?.remove();
-  clearTimeout(toastTimer);
-  let box;
-  const content = document.createDocumentFragment();
-  content.append(
-    h('div', { class: 'panel-head' }, h('h2', null, 'Some files weren’t added'),
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => box.close() }, icon('close'))),
-    h('div', { class: 'panel-body' }, bad.length > 0 && h('p', { class: 'strong' }, `${bad.length} not sent`), h('ul', { class: 'upload-report' }, rows.map((r) => h('li', { class: r.ok ? 'ok' : 'bad' },
-      icon(r.ok ? 'check' : 'warning', 's'), h('div', null, h('div', { class: 't' }, r.name), h('div', { class: 'fn t2' }, r.text)))))),
-    h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn primary', onclick: () => box.close() }, 'Done')));
-  box = sheet(content, { label: 'Upload results' });
-}
-
-// What the server takes in one file and in one request; larger files and longer lists are refused there.
-const MAX_FILE = 100 * 1024 * 1024;
-const MAX_BATCH = 50;
-
-// Sends files from anywhere in the app. As soon as a request returns, `archive:uploaded` tells the open screen to refresh.
-export async function uploadFiles(files) {
-  if (!can('upload') || !files.length) return;
-  const label = files.length === 1 ? `Uploading ${files[0].name}…` : `Uploading ${files.length} files…`;
-  const big = files.length > 3 || files.reduce((n, f) => n + f.size, 0) > BIG_BATCH;
-  toast(label, { sticky: big });
-  // results lines up with files: a missing entry means the file was not sent.
-  const results = new Array(files.length);
-  const sendable = [];
-  files.forEach((f, i) => {
-    if (f.size > MAX_FILE) results[i] = { name: f.name, error: 'Too large: files over 100 MB can’t be added' };
-    else sendable.push(i);
-  });
-  const batches = [];
-  for (let i = 0; i < sendable.length; i += MAX_BATCH) batches.push(sendable.slice(i, i + MAX_BATCH));
-  let shownPct = -1;
-  let failure = null;
-  let sent = false;
-  for (const [n, batch] of batches.entries()) {
-    const progress = big ? (frac) => {
-      const pct = Math.floor(((n + frac) / batches.length) * 100);
-      if (pct === shownPct || (pct < 100 && pct - shownPct < 5)) return;
-      shownPct = pct;
-      toast(pct >= 100 ? 'Filing…' : `${label.slice(0, -1)} ${pct}%`, { sticky: true });
-    } : undefined;
-    try {
-      const reply = await api.upload('/api/documents', batch.map((i) => files[i]), progress);
-      sent = true;
-      (reply && reply.results || []).forEach((r, k) => { if (k < batch.length) results[batch[k]] = r; });
-    } catch (e) {
-      failure = e;
-      break;
-    }
-  }
-  if (failure && !sent) {
-    toast(failure.message, { kind: 'bad' });
-    if (!results.some(Boolean)) return;
-  }
-  if (sent) {
-    dispatchEvent(new CustomEvent('archive:uploaded'));
-    api.get('/api/me').then(setMe).catch(() => {});
-  }
-  const done = [...results].filter(Boolean);
-  const added = done.filter((r) => r.document_id && !r.duplicate).length;
-  const dupes = done.filter((r) => r.duplicate).length;
-  if (failure || done.length < files.length || done.some((r) => r.error)) {
-    uploadReport(files, results, failure && failure.message);
-    return;
-  }
-  const out = [];
-  if (added) out.push(`${plural(added, 'file', 'files')} added`);
-  if (dupes) out.push(`${dupes} already in the archive`);
-  toast(out.join(', ') || 'Nothing was added', { kind: added ? 'ok' : '' });
-}
-
-const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 
 /* ---------- the frame ---------- */
 
-function signOut() {
-  api.post('/api/logout').catch(() => {}).finally(() => {
-    state.me = null;
-    renderChrome();
-    navigate('#/login');
+// Resolves true to go on; every other way of closing the question keeps the uploads.
+function askToStop(going, lost) {
+  return new Promise((resolve) => {
+    let stop = false;
+    let box;
+    const close = () => box.close();
+    const files = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
+    const was = lost === 1 ? 'was' : 'were';
+    let title = `${files(lost)} ${was} not sent`;
+    if (going) title = `${files(going)} ${going === 1 ? 'is' : 'are'} still uploading${lost ? ` and ${lost} ${was} not sent` : ''}`;
+    const content = document.createDocumentFragment();
+    content.append(
+      h('div', { class: 'panel-head' }, h('h2', null, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close'))),
+      h('p', { class: 'desc' }, going ? 'Signing out stops the upload.' : 'Signing out means choosing them again to send them.'),
+      h('div', { class: 'panel-foot' },
+        h('button', { type: 'button', class: 'btn', onclick: close }, going ? 'Keep uploading' : 'Stay signed in'),
+        h('button', { type: 'button', class: 'btn danger', onclick: () => { stop = true; close(); } }, going ? 'Sign out and stop them' : 'Sign out anyway')));
+    box = sheet(content, { label: title, onClose: () => resolve(stop) });
   });
+}
+
+// The gateway's own sign-out; only there behind one.
+export const GATEWAY_SIGN_OUT = '/cdn-cgi/access/logout';
+
+// The message about a sign-out that failed: one at a time.
+let failure;
+
+export async function signOut(then = '#/login') {
+  const going = uploading();
+  const lost = unsent();
+  if ((going || lost) && !await askToStop(going, lost)) return;
+  // Asked before the session ends: afterwards nothing could be saved, and staying would mean signed out.
+  if (!await canLeave()) return;
+  // A session already over is signed out: no reason to ask to sign in again.
+  try {
+    await api.post('/api/logout', {}, { ask: false });
+  } catch (e) {
+    if (e.status !== 401) {
+      failure?.close();
+      failure = toast('Signing out failed. You’re still signed in.', { kind: 'bad', sticky: true, dismiss: () => {}, action: { label: 'Try again', fn: () => signOut(then) } });
+      return;
+    }
+  }
+  emptyCache();
+  // The next person to sign in here does not carry on someone else's setup.
+  try { localStorage.removeItem('archive-setup'); } catch { /* nothing kept */ }
+  const gateway = state.me?.mode === 'sso';
+  // Stops uploads and drops unsaved changes, and with them their leave-page questions.
+  dispatchEvent(new Event('archive:signout'));
+  state.me = null;
+  renderChrome();
+  // Behind a gateway, ending only our session would sign the person straight back in.
+  if (gateway) {
+    // Back may bring this page out of the browser's cache, with what it showed.
+    addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
+    await leaveFor(GATEWAY_SIGN_OUT);
+  } else await reloadAt(then);
 }
 
 function accountMenu(e) {
   const u = state.me.user || {};
   const t = theme();
   const recovering = Boolean(state.me.recovery);
+  // A phone's bar has no room for these.
+  const rare = phone.matches && !recovering ? [
+    mayTrash() && { label: 'Trash', icon: 'trash', fn: () => navigate('#/trash') },
+    { label: 'Settings', icon: 'settings', fn: () => navigate('#/settings') },
+    { sep: true },
+  ] : [];
   openMenu(e.currentTarget, [
+    ...rare,
     { label: 'Your account', icon: 'user', fn: () => navigate('#/settings/account') },
     recovering && isAdmin() && { label: 'Sign-in', icon: 'key', fn: () => navigate('#/settings/signin') },
-    { label: t === 'dark' ? 'Light appearance' : 'Dark appearance', icon: 'sun', fn: () => { setTheme(t === 'dark' ? 'light' : 'dark'); renderChrome(); } },
     { sep: true },
-    { label: 'Sign out', icon: 'sign-out', fn: signOut },
+    { title: 'Appearance' },
+    { row: 'Appearance', items: [['dark', 'Dark'], ['light', 'Light'], ['system', 'System']].map(([v, label]) => ({ label, checked: t === v, fn: () => setTheme(v) })) },
+    { sep: true },
+    { label: 'Sign out', icon: 'sign-out', fn: () => signOut() },
   ].filter(Boolean), h('div', { class: 'm-head' }, h('div', { class: 'strong' }, u.name || ''), h('div', { class: 'fn t2' }, u.email || '')));
+  // A menu starts on its checked item, which here would skip past the account.
+  document.querySelector('.menu .m-item').focus();
 }
 
 function initials(u) {
@@ -302,11 +158,74 @@ function healthPill() {
     h('span', { class: 'dot' }), h('span', { class: 'lbl health-lbl' }, text), h('span', { class: 'vh' }, text));
 }
 
+const mayTrash = () => can('view') && (can('restore') || can('empty_trash'));
+
+// The Library with the keyboard in its search box, from any page.
+function openSearch() {
+  const there = state.route.name === 'library';
+  // Pressed again while it is held already.
+  if (there && state.searching) return;
+  // Nobody takes it up while the Library is still on its way.
+  if (there && !dispatchEvent(new CustomEvent('archive:search', { cancelable: true }))) return;
+  // A phone raises its keyboard only for a box focused by the press itself: this one holds it until the Library's is there.
+  const hold = h('input', { class: 'vh', type: 'search', 'aria-label': 'Search', style: 'position:fixed;top:0;font-size:16px' });
+  let asking = false;
+  hold.addEventListener('blur', (e) => {
+    if (asking) return;
+    const box = e.relatedTarget;
+    // The page being left asks first: the wish to search waits for the answer.
+    if (box?.closest?.('.overlay')) {
+      asking = true;
+      // A turn later, when the question up is the one canLeave() answers with: asked at once, it puts a second.
+      Promise.resolve().then(canLeave).then((ok) => {
+        asking = false;
+        if (ok) return hold.focus({ preventScroll: true });
+        parts.page.focus({ preventScroll: true });
+        state.searching = null;
+        hold.remove();
+      });
+      return;
+    }
+    state.searching = null;
+    hold.remove();
+    // What was typed before the box was there goes into it, after it has selected what it held.
+    if (box?.id === 'q' && hold.value) {
+      queueMicrotask(() => {
+        box.value = hold.value;
+        box.dispatchEvent(new Event('input'));
+      });
+    }
+  });
+  document.body.append(hold);
+  state.searching = hold;
+  hold.focus({ preventScroll: true });
+  if (!there) navigate('#/library');
+  // Should the Library's code not load, no keyboard is left up over the card that says so.
+  import('./library.js').catch(() => hold.blur());
+}
+
+// Whether the Library is being opened to search it.
+export const searchAsked = () => state.searching !== null;
+
+// One button for the life of the page: an open menu hangs from it across redraws.
+function accountButton(u) {
+  parts.account ||= h('button', { type: 'button', class: 'user-trigger glass', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: accountMenu });
+  parts.account.setAttribute('aria-label', 'Account: ' + (u.name || ''));
+  parts.account.textContent = initials(u);
+  const on = ['trash', 'settings'].includes(state.route.name);
+  parts.account.classList.toggle('on', on);
+  // A phone's bar has no link to these, so the button that leads there says it is the current one.
+  if (on && phone.matches) parts.account.setAttribute('aria-current', 'page');
+  else parts.account.removeAttribute('aria-current');
+  return parts.account;
+}
+
 function renderChrome() {
   const { chrome, nav, entry } = parts;
   const route = state.route.name;
   const entryMode = !state.me || route === 'login' || route === 'setup' || route === 'invite' || route === 'recover';
   document.body.classList.toggle('on-doc', route === 'doc');
+  document.body.classList.toggle('on-review', route === 'review');
   entry.hidden = !entryMode;
   parts.page.hidden = entryMode;
   chrome.hidden = entryMode;
@@ -318,20 +237,68 @@ function renderChrome() {
   topbar.append(h('a', { class: 'brand', href: recovering ? '#/settings/account' : '#/library' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), 'Archive'));
   topbar.append(h('div', { class: 'top-end' },
     !recovering && healthPill(),
-    !recovering && can('upload') && h('button', { type: 'button', class: 'top-tool glass', 'aria-label': 'Upload', onclick: openPicker }, icon('upload', 's'), h('span', { class: 'lbl' }, 'Upload')),
-    h('button', { type: 'button', class: 'user-trigger glass', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'Account: ' + (u.name || ''), onclick: accountMenu }, initials(u))));
+    !recovering && can('upload') && h('button', { type: 'button', class: 'top-tool glass add', 'aria-label': 'Upload', onclick: openPicker }, icon('upload', 's'), h('span', { class: 'lbl' }, 'Upload')),
+    accountButton(u)));
 
   // A recovery session may fix sign-in and nothing else.
-  const tabs = recovering ? [['settings', 'Settings']] : [['library', 'Library'], ['activity', 'Activity']];
-  if (!recovering && can('restore')) tabs.push(['trash', 'Trash']);
+  const tabs = recovering ? [['settings', 'Settings']] : [['library', 'Library']];
+  if (!recovering && can('view')) tabs.push(['activity', 'Activity']);
+  if (!recovering && can('view')) tabs.push(['search', 'Search', openSearch]);
+  if (!recovering && can('upload')) tabs.push(['plus', 'Add', openPicker]);
+  if (!recovering && mayTrash()) tabs.push(['trash', 'Trash']);
   if (!recovering) tabs.push(['settings', 'Settings']);
-  const on = route === 'doc' ? 'library' : route;
-  clear(nav).append(...tabs.map(([k, label]) => h('a', { href: '#/' + k, class: on === k && 'on', 'aria-current': on === k ? 'page' : null },
-    icon(k), h('span', null, label),
-    k === 'activity' && state.waiting > 0 && h('span', { class: 'n', 'aria-label': state.waiting + ' waiting' }, state.waiting))));
+  drawNav(nav, tabs, route === 'doc' ? 'library' : route);
+}
+
+// On a phone the buttons take the place of the pages seldom opened, which the account menu then holds.
+// The tabs stay the same elements from page to page, so that the lit piece can slide and the focus stays.
+function drawNav(nav, tabs, on) {
+  const names = tabs.map(([k]) => k).join();
+  if (nav.dataset.tabs !== names) {
+    nav.dataset.tabs = names;
+    const rare = tabs.length > 1 ? ['trash', 'settings'] : [];
+    const links = tabs.map(([k, label, fn]) => (fn ? h('button', { type: 'button', class: 'phone-only', onclick: fn }, icon(k), h('span', null, label))
+      : h('a', { href: '#/' + k, 'data-tab': k, class: rare.includes(k) && 'wide-only' }, icon(k), h('span', null, label))));
+    // Only the row is emptied: the line above it is a page's to fill.
+    clear(parts.row).append(parts.lit, ...links);
+    // Their sizes change with the window's width and the arrival of a font.
+    for (const a of links) parts.sizes.observe(a);
+  }
+  for (const a of nav.querySelectorAll('a')) {
+    const k = a.dataset.tab;
+    a.classList.toggle('on', on === k);
+    if (on === k) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+    if (k !== 'activity') continue;
+    a.querySelector('.n')?.remove();
+    if (state.waiting > 0) a.append(h('span', { class: 'n', 'aria-label': state.waiting + ' waiting' }, state.waiting));
+  }
+  light();
+}
+
+// Puts the lit piece under the tab that is on; it slides there only from another tab.
+function light() {
+  const { nav, lit } = parts;
+  const a = nav.querySelector('a.on');
+  if (!a?.offsetWidth) {
+    lit.hidden = true;
+    lit.classList.remove('slides');
+    return;
+  }
+  lit.hidden = false;
+  lit.style.width = `${a.offsetWidth}px`;
+  lit.style.transform = `translateX(${a.offsetLeft}px)`;
+  if (lit.classList.contains('slides')) return;
+  // Placed before it may ease.
+  void lit.offsetWidth;
+  lit.classList.add('slides');
 }
 
 export function setActivityCount(n) {
+  // Said by a page that has just asked the server what is new.
+  dispatchEvent(new Event('archive:count'));
+  // A redraw on every poll would be for nothing.
+  if (n === state.waiting) return;
   state.waiting = n;
   if (parts.nav) renderChrome();
 }
@@ -343,36 +310,65 @@ export function setMe(me) {
     setMode(me.mode);
   }
   renderChrome();
+  // A page that marks what is failing marks it again.
+  dispatchEvent(new Event('archive:me'));
 }
 
+const TITLES = {
+  library: 'Library', doc: 'Document', activity: 'Activity', review: 'Review', trash: 'Trash', settings: 'Settings',
+  login: 'Sign in', setup: 'Set up', invite: 'Join', recover: 'Recover access',
+};
+
 export function routeChanged(r) {
+  // The same page drawn again, as after a save, leaves the account menu to whoever opened it.
+  const keep = r.hash === state.route.hash && parts.account?.getAttribute('aria-expanded') === 'true';
   state.route = r;
-  if (state.me && state.me.recovery && !['settings', 'login', 'setup', 'invite', 'recover'].includes(r.name)) location.hash = '#/settings/account';
-  closeMenu();
-  closeSheet();
+  // The document screen replaces its title once it has the document.
+  document.title = TITLES[r.name] ? `${TITLES[r.name]} · Archive` : 'Archive';
+  if (state.me && state.me.recovery && !['settings', 'login', 'setup', 'invite', 'recover'].includes(r.name)) navigate('#/settings/account');
+  if (!keep) closeMenu();
+  closeSheetOnMove();
   renderChrome();
-  parts.page.focus({ preventScroll: true });
+  // A search given up for another page: the box holding the keyboard for it goes.
+  if (r.name !== 'library') state.searching?.blur();
+  if (!keep && !searchAsked() && !document.querySelector('.sheet-layer.overlay')) parts.page.focus({ preventScroll: true });
   scrollTo(0, 0);
 }
 
 function onKey(e) {
   if (e.key === 'Escape') {
-    if (menu) closeMenu();
-    else if (top) closeSheet();
+    if (!closeMenu()) closeSheet();
   } else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const t = e.target;
     if (t.closest && t.closest('input,textarea,select,[contenteditable="true"]')) return;
     e.preventDefault();
-    dispatchEvent(new CustomEvent('archive:search'));
+    if (['library', 'doc'].includes(state.route.name) && !document.querySelector('.menu, .overlay')) openSearch();
+    else dispatchEvent(new CustomEvent('archive:search'));
   }
+}
+
+// The on-screen keyboard covers the foot of the page: the bar goes from under it and the search box rides on it.
+function onKeyboard() {
+  const v = window.visualViewport;
+  // A zoom shortens what is seen too, and pans it, neither of which is a keyboard.
+  const covered = v.scale < 1.01 ? Math.max(0, Math.round(innerHeight - v.height - v.offsetTop)) : 0;
+  const root = document.documentElement;
+  const up = v.scale < 1.01 && innerHeight - v.height > 100;
+  root.style.setProperty('--keyboard', `${covered}px`);
+  // Put away without a word to the page, as by Back on some phones, it takes the search box along.
+  if (root.classList.contains('typing') && !up && v.scale < 1.01) document.querySelector('.bar.finding input:focus')?.blur();
+  root.classList.toggle('typing', up);
 }
 
 // Builds the frame inside #app. Returns the element screens render into and the host for their floating bars.
 export function mount(app) {
-  applyTheme();
-
   parts.top = h('header', { class: 'top' });
   parts.nav = h('nav', { class: 'nav glass', 'aria-label': 'Main' });
+  parts.lit = h('span', { class: 'lit', 'aria-hidden': 'true', hidden: true });
+  parts.navLine = h('div', { class: 'nav-line' });
+  parts.row = h('div', { class: 'tabs-row' });
+  parts.nav.append(parts.navLine, parts.row);
+  parts.sizes = new ResizeObserver(light);
   parts.page = h('main', { class: 'page', id: 'page', tabindex: '-1' });
   parts.barHost = h('div', { id: 'barhost' });
   parts.chrome = h('div', null, h('div', { class: 'fade-top' }), parts.top, parts.nav, h('div', { class: 'fade-bottom' }));
@@ -381,16 +377,17 @@ export function mount(app) {
   parts.entryMain = h('main', { class: 'entry-col rise-in', tabindex: '-1' });
   parts.entry.append(parts.entryMain);
   app.append(parts.chrome, parts.page, parts.entry, parts.barHost);
+  messageHost();
   addEventListener('keydown', onKey);
-  addEventListener('archive:upload', (e) => uploadFiles([...((e.detail && e.detail.files) || [])]));
-  addEventListener('dragover', (e) => { if (state.route.name !== 'library' && hasFiles(e)) e.preventDefault(); });
-  addEventListener('drop', (e) => {
-    if (state.route.name === 'library' || !hasFiles(e)) return;
-    e.preventDefault();
-    uploadFiles([...e.dataTransfer.files]);
-  });
+  // Past the very top, the ground behind the frame hides what scrolls under it.
+  const scrolled = () => document.documentElement.classList.toggle('scrolled', scrollY > 6);
+  addEventListener('scroll', scrolled, { passive: true });
+  scrolled();
+  for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, onKeyboard);
+  phone.addEventListener('change', renderChrome);
+  listenForUploads();
   loadStyles('shell');
-  return { page: parts.page, entryRoot: parts.entryMain, barHost: parts.barHost };
+  return { page: parts.page, entryRoot: parts.entryMain, barHost: parts.barHost, navLine: parts.navLine };
 }
 
 // Login and setup screens render into the centred column; the rest into the page.

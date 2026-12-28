@@ -28,8 +28,9 @@ const (
 
 // cfEnv puts the app in Cloudflare mode with a fake Access key source.
 type cfEnv struct {
-	f   *fixture
-	key *rsa.PrivateKey
+	f     *fixture
+	key   *rsa.PrivateKey
+	certs string
 }
 
 func newCFEnv(t *testing.T) *cfEnv {
@@ -51,7 +52,7 @@ func newCFEnv(t *testing.T) *cfEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &cfEnv{f: f, key: k}
+	return &cfEnv{f: f, key: k, certs: srv.URL}
 }
 
 func (e *cfEnv) token(t *testing.T, aud, email string) string {
@@ -77,6 +78,7 @@ func (e *cfEnv) mcp(token string) int {
 	req.Header.Set("Cf-Access-Jwt-Assertion", token)
 	rec := httptest.NewRecorder()
 	e.f.app.Handler.ServeHTTP(rec, req)
+	e.f.app.mcpAuth.writes.Wait()
 	return rec.Code
 }
 
@@ -87,7 +89,7 @@ func TestCloudflareModeAcceptsOnlyAMCPAudienceTokenOfAnEnabledUser(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.f.app.Auth.UpdateUser(ctx, jo, "Jo", true); err != nil {
+	if _, err := e.f.app.DB.W.Exec(`UPDATE users SET disabled = 1 WHERE id = ?`, jo); err != nil {
 		t.Fatal(err)
 	}
 	for name, tc := range map[string]struct {
@@ -109,14 +111,10 @@ func TestCloudflareModeAcceptsOnlyAMCPAudienceTokenOfAnEnabledUser(t *testing.T)
 	}
 }
 
-func TestCloudflareModeLogsEachPersonsConnectionOncePerDayAndRefusedEmailsOncePerHour(t *testing.T) {
+func TestCloudflareModeLogsAConnectionOnceAndRefusedEmailsOncePerHour(t *testing.T) {
 	e := newCFEnv(t)
 	tok := e.token(t, cfMCP, "alex@example.com")
 	e.mcp(tok)
-	e.mcp(tok)
-	if n := e.f.securityKinds(t, seclog.ClaudeConnected); n != 1 {
-		t.Fatalf("one token used twice logged %d connections", n)
-	}
 	e.mcp(e.token(t, cfMCP, "Alex@example.com")) // a different token, the same person
 	if n := e.f.securityKinds(t, seclog.ClaudeConnected); n != 1 {
 		t.Fatalf("a new token for the same person logged %d connections in all", n)
@@ -124,7 +122,7 @@ func TestCloudflareModeLogsEachPersonsConnectionOncePerDayAndRefusedEmailsOncePe
 	now := time.Now()
 	e.f.app.now = func() time.Time { return now.Add(25 * time.Hour) }
 	e.mcp(tok)
-	if n := e.f.securityKinds(t, seclog.ClaudeConnected); n != 2 {
+	if n := e.f.securityKinds(t, seclog.ClaudeConnected); n != 1 {
 		t.Fatalf("the next day logged %d connections in all", n)
 	}
 	e.f.app.now = func() time.Time { return now }
@@ -134,7 +132,7 @@ func TestCloudflareModeLogsEachPersonsConnectionOncePerDayAndRefusedEmailsOncePe
 	if n := e.f.securityKinds(t, seclog.SignInFailed); n != 1 {
 		t.Fatalf("a refused email logged %d times", n)
 	}
-	if n := e.f.securityKinds(t, seclog.ClaudeConnected); n != 2 {
+	if n := e.f.securityKinds(t, seclog.ClaudeConnected); n != 1 {
 		t.Fatalf("a refused token logged as a connection: %d", n)
 	}
 }
@@ -161,5 +159,28 @@ func TestProtectedResourceMetadataIsServedAtTheMCPSuffixedAddress(t *testing.T) 
 	f.app.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/.well-known/oauth-protected-resource/mcp", nil))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"resource":"https://archive.example.com/mcp"`) {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+}
+
+func TestCloudflareModeCountsConnectingClaudeAsAVisitNotedAtMostHourly(t *testing.T) {
+	e := newCFEnv(t)
+	seen := func() (at int64) {
+		if err := e.f.app.DB.W.QueryRow(`SELECT last_seen_at FROM users WHERE email = 'alex@example.com'`).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	tok := e.token(t, cfMCP, "alex@example.com")
+	e.mcp(tok)
+	if seen() == 0 {
+		t.Fatal("the connection was not noted")
+	}
+	recent := time.Now().Add(-time.Minute).Unix()
+	if _, err := e.f.app.DB.W.Exec(`UPDATE users SET last_seen_at = ?`, recent); err != nil {
+		t.Fatal(err)
+	}
+	e.mcp(tok)
+	if got := seen(); got != recent {
+		t.Errorf("written again within the hour: %d, want %d", got, recent)
 	}
 }

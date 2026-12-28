@@ -55,6 +55,42 @@ export function svg(tag, attrs, ...children) {
   return el;
 }
 
+// The field for a 6-digit code. Codes are often copied with a space in the middle; a
+// maxlength would cut the last digit off, so the digits are picked out as they arrive.
+export function codeField(attrs) {
+  const el = h('input', { class: 'field code', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]{6}', placeholder: '••••••', 'aria-label': 'Code', ...attrs });
+  // Says 'complete' when six digits arrive, once for each new value, so that no code is tried twice by
+  // itself. More than six is not a code, so what is cut down to six is not one either.
+  let told = '';
+  el.addEventListener('input', () => {
+    const all = el.value.replace(/\D/g, '');
+    const digits = all.slice(0, 6);
+    if (digits !== el.value) el.value = digits;
+    if (all.length === 6 && digits !== told) {
+      told = digits;
+      el.dispatchEvent(new Event('complete'));
+    }
+  });
+  return el;
+}
+
+// Gives a group of role=radio buttons the keys of radio buttons: only the chosen one is a tab stop, and the arrows
+// move the choice. Call what it returns after changing which one is checked.
+export function radios(group) {
+  const paint = () => { for (const el of group.children) el.tabIndex = el.getAttribute('aria-checked') === 'true' ? 0 : -1; };
+  group.addEventListener('keydown', (e) => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const all = [...group.children];
+    const next = all[(all.indexOf(e.target.closest('[role=radio]')) + step + all.length) % all.length];
+    next.focus();
+    next.click();
+  });
+  paint();
+  return paint;
+}
+
 export function clear(el) {
   el.replaceChildren();
   return el;

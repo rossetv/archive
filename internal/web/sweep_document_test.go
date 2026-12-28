@@ -42,6 +42,16 @@ func missingDocPath(suffix string) string {
 // empty the Trash, so deleting for good is refused outright (403) or finds
 // nothing (404).
 var sweepDocument = []sweepCase{
+	{Route: "GET /api/documents/{id}/review", Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", alexDocPath(f, "/review"), nil)
+	}, Missing: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", missingDocPath("/review"), nil)
+	}},
+	{Route: "GET /api/documents/{id}/places", Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", alexDocPath(f, "/places"), nil)
+	}, Missing: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", missingDocPath("/places"), nil)
+	}},
 	{Route: "GET /api/documents/{id}", Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "GET", alexDocPath(f, ""), nil)
 	}, Missing: func(f *sweepFixture) *http.Request {
@@ -56,6 +66,21 @@ var sweepDocument = []sweepCase{
 		return f.as(f.Sam, "GET", alexDocPath(f, "/pages/1"), nil)
 	}, Missing: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "GET", missingDocPath("/pages/1"), nil)
+	}},
+	{Route: "GET /api/documents/{id}/sizes", Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", alexDocPath(f, "/sizes"), nil)
+	}, Missing: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", missingDocPath("/sizes"), nil)
+	}},
+	{Route: "GET /api/documents/{id}/matches", Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", alexDocPath(f, "/matches?q=alex"), nil)
+	}, Missing: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", missingDocPath("/matches?q=alex"), nil)
+	}},
+	{Route: "GET /api/documents/{id}/thumb", Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", alexDocPath(f, "/thumb"), nil)
+	}, Missing: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", missingDocPath("/thumb"), nil)
 	}},
 	{Route: "GET /api/documents/{id}/download", Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "GET", alexDocPath(f, "/download"), nil)
@@ -91,6 +116,11 @@ var sweepDocument = []sweepCase{
 		return f.as(f.Sam, "POST", alexDocPath(f, "/no-date"), nil)
 	}, Missing: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "POST", missingDocPath("/no-date"), nil)
+	}},
+	{Route: "POST /api/documents/{id}/confirm", Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "POST", alexDocPath(f, "/confirm"), nil)
+	}, Missing: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "POST", missingDocPath("/confirm"), nil)
 	}},
 	{Route: "POST /api/history/{hid}/undo", Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "POST", fmt.Sprintf("/api/history/%d/undo", alexHistory(f)), nil)

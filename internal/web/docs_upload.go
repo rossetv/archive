@@ -3,7 +3,11 @@ package web
 import (
 	"errors"
 	"io"
+	"log/slog"
+	"mime"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -54,7 +58,8 @@ func (d *Docs) uploadDo(w http.ResponseWriter, r *http.Request) {
 			out.Results = append(out.Results, api.UploadResult{Name: name, Error: "Not sent: too many files in one upload"})
 			continue
 		}
-		res, err := d.Ingest.Ingest(r.Context(), p, ingest.Input{Reader: part, Filename: name, Source: "upload"})
+		src := &sentFile{r: part}
+		res, err := d.Ingest.Ingest(r.Context(), p, ingest.Input{Reader: src, Filename: name, Source: "upload"})
 		if msg := docsUploadRefusal(err); msg != "" {
 			out.Results = append(out.Results, api.UploadResult{Name: name, Error: msg})
 			if errors.Is(err, ingest.ErrTooLarge) {
@@ -62,9 +67,23 @@ func (d *Docs) uploadDo(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
-		if err != nil {
-			docsUploadFail(w, err)
+		if src.err != nil {
+			docsUploadFail(w, src.err)
 			return
+		}
+		if err != nil {
+			slog.Error("web: store an uploaded file", "err", err)
+			status, failed := http.StatusInternalServerError, "Archive could not store the file"
+			if errors.Is(err, ingest.ErrNoSpace) {
+				status, failed = http.StatusInsufficientStorage, docsDiskFull
+			}
+			if len(out.Results) == 0 {
+				Error(w, status, failed)
+				return
+			}
+			// The files before it are stored, and the answer has to say so.
+			out.Results = append(out.Results, api.UploadResult{Name: name, Error: failed})
+			continue
 		}
 		out.Results = append(out.Results, api.UploadResult{Name: name, DocumentID: res.DocumentID, Duplicate: res.Duplicate})
 	}
@@ -73,6 +92,41 @@ func (d *Docs) uploadDo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSON(w, http.StatusOK, out)
+}
+
+const docsDiskFull = "Archive's disk is nearly full"
+
+// docsAttachment is the Content-Disposition of a download. A name outside ASCII,
+// or one a browser would decode (%xx, =?...?=), goes in filename*, with a plain
+// filename beside it.
+func docsAttachment(name string) string {
+	plain := strings.Map(func(r rune) rune {
+		if r < 0x20 || r > 0x7e || r == '%' {
+			return '_'
+		}
+		return r
+	}, name)
+	plain = strings.ReplaceAll(plain, "=?", "=_")
+	disp := mime.FormatMediaType("attachment", map[string]string{"filename": plain})
+	if plain != name {
+		// By hand: FormatMediaType writes filename* only for a name outside ASCII.
+		disp += "; filename*=utf-8''" + strings.ReplaceAll(url.QueryEscape(name), "+", "%20")
+	}
+	return disp
+}
+
+// sentFile keeps a failure to read what was sent, to tell it from one to store it.
+type sentFile struct {
+	r   io.Reader
+	err error
+}
+
+func (f *sentFile) Read(b []byte) (int, error) {
+	n, err := f.r.Read(b)
+	if err != nil && err != io.EOF {
+		f.err = err
+	}
+	return n, err
 }
 
 // docsUploadRefusal is the sentence for a file that was refused on its own

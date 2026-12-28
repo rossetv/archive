@@ -2,8 +2,9 @@
 // Every request must carry a bearer token; the principal it names, marked as
 // acting through Claude, is the only identity a tool ever uses, so each tool
 // sees exactly what that person may see. No tool empties the Trash or deletes
-// a document for good, and none touches settings, users, groups, collections,
-// rules or secrets.
+// a document for good, and none touches users, groups, collections, plain-language
+// rules or secrets. The only settings any changes are the attributes and their
+// rules, each after the person says yes.
 package mcp
 
 import (
@@ -12,15 +13,21 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/files"
+	"github.com/rossetv/archive/internal/handover"
 	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/query"
+	"github.com/rossetv/archive/internal/reprocess"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
@@ -51,23 +58,40 @@ type MeaningFunc func(ctx context.Context, p authz.Principal, text string, f que
 // Deps is what the server needs. Meaning may be nil while no embedding model is
 // set up; meaning searches then answer that they are unavailable.
 type Deps struct {
-	Verifier  Verifier
-	DB        *db.DB
-	Store     *store.Store
-	Taxonomy  *taxonomy.Service
+	Verifier Verifier
+	DB       *db.DB
+	Store    *store.Store
+	Taxonomy *taxonomy.Service
+	// Attributes changes the attributes themselves.
+	Attributes *attrchange.Service
+	// Reprocess goes through filed documents again.
+	Reprocess *reprocess.Service
 	Uploads   *uploadlink.Service
 	Health    *health.Registry
 	SecLog    *seclog.Log
 	Rerun     Rerunner
 	Meaning   MeaningFunc
+	// Pages returns a page of a document p may see as a JPEG, and
+	// store.ErrNotFound for any other.
+	Pages     func(ctx context.Context, p authz.Principal, id int64, page int) ([]byte, error)
 	PublicURL func(ctx context.Context) (string, error)
+	// Now is the clock of a question's expiry and the hourly caps; nil is time.Now.
+	Now func() time.Time
 	// ClientIP names the caller's address for the security log; nil leaves it blank.
 	ClientIP func(*http.Request) string
+	// Handover copies documents to other apps; nil is no tool for it. Files and
+	// Heavy are what it reads and converts them with.
+	Handover *handover.Client
+	Files    *files.Store
+	Heavy    imaging.Heavy
 }
 
 type (
 	principalKey struct{}
 	clientIPKey  struct{}
+	// callerKey holds the HTTP request's context: a tool's own does not end when
+	// the caller goes.
+	callerKey struct{}
 )
 
 func clientIPFrom(ctx context.Context) string {
@@ -78,9 +102,10 @@ func clientIPFrom(ctx context.Context) string {
 // New returns the handler to mount at /mcp.
 func New(d Deps) http.Handler {
 	cache := sdk.NewSchemaCache()
+	g := newGuard()
 	inner := sdk.NewStreamableHTTPHandler(func(r *http.Request) *sdk.Server {
 		p, _ := r.Context().Value(principalKey{}).(authz.Principal)
-		return newServer(d, p, cache)
+		return newServer(d, g, p, cache)
 	}, &sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := authenticate(d.Verifier, w, r)
@@ -89,6 +114,7 @@ func New(d Deps) http.Handler {
 		}
 		p.ViaClaude = true
 		ctx := context.WithValue(r.Context(), principalKey{}, p)
+		ctx = context.WithValue(ctx, callerKey{}, r.Context())
 		if d.ClientIP != nil {
 			ctx = context.WithValue(ctx, clientIPKey{}, d.ClientIP(r))
 		}

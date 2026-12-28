@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
@@ -81,7 +82,12 @@ func (f *fakeRerun) Rerun(_ context.Context, _ authz.Principal, id int64, what s
 	return nil
 }
 
-type fakeHeld struct{ dropped, accepted, allowed []int64 }
+type fakeHeld struct {
+	dropped, accepted, allowed, restored []int64
+	attachments                          [][]byte
+	// givesNothing makes filing held mail file nothing and keep the message.
+	givesNothing bool
+}
 
 func (f *fakeHeld) ListHeld(context.Context) ([]mail.Held, error) {
 	return []mail.Held{{ID: 7, From: "bills@example.com", Subject: "Statement", ReceivedAt: time.Unix(1_700_000_000, 0), Files: 2}}, nil
@@ -90,29 +96,57 @@ func (f *fakeHeld) ListHeld(context.Context) ([]mail.Held, error) {
 // noSuchUser is the id the fake held mail refuses, as the real service does for an unknown user.
 const noSuchUser = 9999
 
-func (f *fakeHeld) AcceptHeld(_ context.Context, id, userID int64) (int, error) {
+func (f *fakeHeld) AcceptHeld(_ context.Context, id, userID int64) (int, bool, error) {
 	if userID == noSuchUser {
-		return 0, mail.ErrNoUser
+		return 0, false, mail.ErrNoUser
 	}
 	f.accepted = append(f.accepted, id)
-	return 1, nil
+	if f.givesNothing {
+		return 0, true, nil
+	}
+	return 1, false, nil
 }
 
-func (f *fakeHeld) DropHeld(_ context.Context, id int64) error {
+func (f *fakeHeld) DropHeld(_ context.Context, id, _ int64) error {
 	f.dropped = append(f.dropped, id)
 	return nil
+}
+
+func (f *fakeHeld) UndropHeld(_ context.Context, id int64) error {
+	f.restored = append(f.restored, id)
+	return nil
+}
+
+func (f *fakeHeld) HeldFiles(context.Context, int64) ([]mail.HeldFile, error) {
+	return []mail.HeldFile{{Name: "statement.pdf", Size: 9}}, nil
+}
+
+func (f *fakeHeld) HeldText(_ context.Context, id int64) (string, bool, error) {
+	if id != 7 {
+		return "", false, mail.ErrUnreadable
+	}
+	return "<b>Dear Alex</b>", true, nil
+}
+
+func (f *fakeHeld) HeldAttachment(_ context.Context, _ int64, n int) ([]byte, error) {
+	if n >= len(f.attachments) {
+		return nil, mail.ErrNotFound
+	}
+	return f.attachments[n], nil
 }
 
 // newTestDocs builds Docs over the fixture's database with files under dir.
 func newTestDocs(f *sweepFixture, dir string) (*Docs, *fakeStepUp, *fakeRerun, *fakeHeld) {
 	fs := files.New(dir)
+	fs.InUse = func(sha string) (bool, error) { return store.FileInUse(context.Background(), f.DB.R, sha) }
 	heavy := imaging.NewHeavy()
 	su, rr, held := newFakeStepUp(), &fakeRerun{}, &fakeHeld{}
 	return &Docs{
 		Store: store.New(f.DB), DB: f.DB, Files: fs, PDF: pdf.New(pdf.WithHeavy(heavy)), Heavy: heavy,
-		Ingest:   &ingest.Service{DB: f.DB, Files: fs, Queue: jobs.NewQueue(f.DB), Now: time.Now, IndexMeta: search.IndexMeta},
-		Taxonomy: &taxonomy.Service{DB: f.DB, Now: time.Now},
-		StepUp:   su, Rerun: rr, Mail: held,
+		Ingest:     &ingest.Service{DB: f.DB, Files: fs, Queue: jobs.NewQueue(f.DB), Now: time.Now, IndexMeta: search.IndexMeta},
+		Taxonomy:   &taxonomy.Service{DB: f.DB, Now: time.Now},
+		Attributes: &attrchange.Service{DB: f.DB, Now: time.Now},
+		StepUp:     su, Rerun: rr, Mail: held,
 	}, su, rr, held
 }
 
@@ -135,6 +169,9 @@ type docsEnv struct {
 	Dir    string
 	Robin  int64
 	robinC *http.Cookie
+	// viewerID and viewerC are set by a test that asks for one.
+	viewerID int64
+	viewerC  *http.Cookie
 }
 
 func newDocsEnv(t *testing.T) *docsEnv {
@@ -173,6 +210,10 @@ func (e *docsEnv) call(user int64, method, path string, body io.Reader, hdr ...s
 	if user == e.Robin {
 		r.Header.Del("Cookie")
 		r.AddCookie(e.robinC)
+	}
+	if e.viewerC != nil && user == e.viewerID {
+		r.Header.Del("Cookie")
+		r.AddCookie(e.viewerC)
 	}
 	for i := 0; i+1 < len(hdr); i += 2 {
 		r.Header.Set(hdr[i], hdr[i+1])

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/emersion/go-message"
 
+	"github.com/rossetv/archive/internal/letter"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
@@ -121,20 +123,20 @@ func TestSenderWithoutUploadPermissionIsHeld(t *testing.T) {
 
 func TestAllowHeldFilesAndAllowsTheSender(t *testing.T) {
 	e := newEnv(t)
-	e.deliver(msg("stranger@example.net", acceptAddr, "a1@example.net", goodAuth, att{name: "x.pdf", mime: "application/pdf", body: pdf("a1")}))
+	e.deliver(msg("stranger@example.net", acceptAddr, "a1@example.net", netAuth, att{name: "x.pdf", mime: "application/pdf", body: pdf("a1")}))
 	e.poll()
 	ctx := context.Background()
 	held, _ := e.svc.ListHeld(ctx)
 	if len(held) != 1 {
 		t.Fatalf("held = %+v", held)
 	}
-	if n, err := e.svc.AllowHeld(ctx, held[0].ID, 2); err != nil || n != 1 {
-		t.Fatalf("allow = %d, %v", n, err)
+	if a, err := e.svc.AllowHeld(ctx, held[0].ID, 2); err != nil || a.Documents != 1 {
+		t.Fatalf("allow = %+v, %v", a, err)
 	}
 	if e.n(`SELECT count(*) FROM mail_senders WHERE address = 'stranger@example.net' AND user_id = 2`) != 1 || e.n(`SELECT count(*) FROM held_mail`) != 0 {
 		t.Fatal("sender not allowed or message still held")
 	}
-	e.deliver(msg("stranger@example.net", acceptAddr, "a2@example.net", goodAuth, att{name: "y.pdf", mime: "application/pdf", body: pdf("a2")}))
+	e.deliver(msg("stranger@example.net", acceptAddr, "a2@example.net", "mx.example.com; dmarc=pass header.from=example.net", att{name: "y.pdf", mime: "application/pdf", body: pdf("a2")}))
 	e.poll()
 	if e.n(`SELECT count(*) FROM documents WHERE owner_id = 2`) != 2 || e.n(`SELECT count(*) FROM held_mail`) != 0 {
 		t.Fatal("later mail from an allowed sender was held")
@@ -150,8 +152,8 @@ func TestAllowingAForgedWildcardSenderDoesNotAllowItsDomain(t *testing.T) {
 	if len(held) != 1 {
 		t.Fatalf("held = %+v", held)
 	}
-	if n, err := e.svc.AllowHeld(ctx, held[0].ID, 2); err != nil || n != 1 {
-		t.Fatalf("allow = %d, %v", n, err)
+	if a, err := e.svc.AllowHeld(ctx, held[0].ID, 2); !errors.Is(err, ErrCannotAllow) || held[0].CanAllow {
+		t.Fatalf("allow = %+v, %v, can_allow %v", a, err, held[0].CanAllow)
 	}
 	if e.n(`SELECT count(*) FROM mail_senders WHERE address LIKE '*%'`) != 0 {
 		t.Fatal("a whole domain was allowed from one message")
@@ -240,7 +242,7 @@ func TestSkippedOutcomesAreListedForAnAdmin(t *testing.T) {
 	run := func(e *env, raw []byte, size int64) {
 		e.deliver(raw)
 		cl, uv := c(e)
-		out, err := e.svc.decide(ctx, cl, cfg(e), size, uv, 1)
+		out, _, err := e.svc.decide(ctx, imapInbox(cl, cfg(e), uv, nil), size, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -250,7 +252,7 @@ func TestSkippedOutcomesAreListedForAnAdmin(t *testing.T) {
 	t.Run("a message over the size limit", func(t *testing.T) {
 		e := newEnv(t)
 		run(e, msg("alex@example.org", acceptAddr, "l1@example.org", goodAuth, att{name: "a.pdf", mime: "application/pdf", body: pdf("l1")}), limits.MaxUploadBytes+1)
-		if got := e.skipped(); len(got) != 1 || got[0].Outcome != "Message too large" || got[0].From != "alex@example.org" {
+		if got := e.skipped(); len(got) != 1 || got[0].Outcome != "Message too large (over 100 MB)" || got[0].From != "alex@example.org" {
 			t.Fatalf("skipped = %+v", got)
 		}
 	})
@@ -291,8 +293,16 @@ func TestAnAttachmentOverTheFileLimitIsListedAndTheRestIsFiled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.file(ctx, p, b.Bytes(), []string{acceptAddr}, "1/1"); err != nil {
+	entity, err := readEntity(b.Bytes())
+	if err != nil {
 		t.Fatal(err)
+	}
+	_, listed, err := e.svc.file(ctx, p, entity, settings.Mail{AcceptAddresses: []string{acceptAddr}}, "1/1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 2 || listed[0] != (letter.File{Name: "big.pdf", Was: letter.Size}) {
+		t.Errorf("files = %+v", listed)
 	}
 	got := e.skipped()
 	if len(got) != 1 || !strings.Contains(got[0].Outcome, "Attachment too large") || !strings.Contains(got[0].Outcome, "big.pdf") {
@@ -300,5 +310,16 @@ func TestAnAttachmentOverTheFileLimitIsListedAndTheRestIsFiled(t *testing.T) {
 	}
 	if e.n(`SELECT count(*) FROM documents WHERE filename = 'ok.pdf'`) != 1 {
 		t.Fatal("the other attachment was not filed")
+	}
+}
+
+func TestMailForAnotherAddressIsNotCountedAsReadToday(t *testing.T) {
+	e := newEnv(t)
+	// A substring match for the server's search, but not the accepted address.
+	e.deliver(msg("alex@example.org", "x"+acceptAddr, "c1@example.org", goodAuth, pdfAtt("a.pdf", "a")))
+	e.deliver(msg("alex@example.org", acceptAddr, "c2@example.org", goodAuth, pdfAtt("b.pdf", "b")))
+	e.poll()
+	if st, err := e.svc.Status(context.Background()); err != nil || st.MessagesToday != 1 {
+		t.Fatalf("read today = %d, %v", st.MessagesToday, err)
 	}
 }

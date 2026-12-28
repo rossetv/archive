@@ -91,7 +91,7 @@ func TestUploadLinkIssuedOverMCPIsRecordedInTheSecurityLog(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
 	f.app.Handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte("/drop/")) {
+	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte("/drop#")) {
 		t.Fatalf("create_upload_link = %d %s", rec.Code, rec.Body)
 	}
 	if n := f.securityKinds(t, seclog.UploadLinkIssued); n != 1 {
@@ -141,7 +141,7 @@ func TestWarningsCarryTheirSecondSentenceForAdminsOnly(t *testing.T) {
 	a := &App{Health: health.New()}
 	a.Health.Set(health.Mail, false, "dial tcp refused")
 	got := a.warnings(context.Background(), authz.Principal{Perms: authz.ManageSettings})
-	if len(got) != 1 || got[0].Explain != health.Explanation(health.Mail) || got[0].Explain == "" {
+	if len(got) != 1 || got[0].Explain != health.Explanation(health.Mail, "") || got[0].Explain == "" {
 		t.Fatalf("admin warnings = %+v", got)
 	}
 	if a.warnings(context.Background(), authz.Principal{Perms: authz.View}) != nil {

@@ -182,7 +182,7 @@ func (e *authEnv) passwordUser(t *testing.T, email, password string) (int64, str
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.auth.ConfirmTOTP(ctx, uid, secret, authTOTPCode(secret, 0)); err != nil {
+	if err := e.auth.ConfirmTOTP(ctx, uid, secret, authTOTPCode(secret, 0), 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	return uid, secret
@@ -331,13 +331,18 @@ func TestSetupWithAPasskeyReturnsRegistrationOptionsForAFreshSession(t *testing.
 		t.Fatalf("no registration options: %s", rec.Body)
 	}
 	c := authCookie(rec, SessionCookie)
-	// The first passkey rides on the fresh sign-in; the same call from an older session is refused.
+	// The first passkey rides on the fresh sign-in; once there is one, another session needs proof.
 	authWantStatus(t, e.do("POST", "/api/passkeys/begin", "", c), 200)
 	old, err := e.auth.CreateSession(context.Background(), 1, auth.KindNormal, "192.0.2.1", "t", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	authWantStatus(t, e.do("POST", "/api/passkeys/begin", "", &http.Cookie{Name: SessionCookie, Value: old}), http.StatusForbidden)
+	stale := &http.Cookie{Name: SessionCookie, Value: old}
+	authWantStatus(t, e.do("POST", "/api/passkeys/begin", "", stale), 200)
+	if _, err := e.db.W.Exec(`INSERT INTO passkeys (user_id, credential_id, public_key, created_at) VALUES (1, x'01', x'02', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	authWantStatus(t, e.do("POST", "/api/passkeys/begin", "", stale), http.StatusForbidden)
 }
 
 func TestSetupRejectsBadInput(t *testing.T) {
@@ -483,7 +488,18 @@ func TestSignOutEndsTheSessionAndClearsTheCookie(t *testing.T) {
 	if got := authCookie(rec, SessionCookie); got == nil || got.MaxAge >= 0 {
 		t.Fatalf("cookie not cleared: %+v", got)
 	}
+	// Chrome holds an answer with this header back, for minutes if its cache is large.
+	if got := rec.Header().Get("Clear-Site-Data"); got != "" {
+		t.Fatalf("sign-out waits for the cache: Clear-Site-Data = %q", got)
+	}
 	authWantStatus(t, e.do("GET", "/api/me", "", c), http.StatusUnauthorized)
+	authWantStatus(t, e.do("POST", "/api/logout", "", c), http.StatusUnauthorized)
+	// The browser keeps page pictures on disk, where the next person at this computer could look.
+	cleared := e.do("POST", "/api/logout/cache", "")
+	authWantStatus(t, cleared, http.StatusNoContent)
+	if got := cleared.Header().Get("Clear-Site-Data"); got != `"cache"` {
+		t.Fatalf("Clear-Site-Data = %q", got)
+	}
 }
 
 func TestMeCarriesWarningsOnlyForAdminsAndTheModeName(t *testing.T) {
@@ -571,6 +587,24 @@ func TestPasswordChangeNeedsARecentSignIn(t *testing.T) {
 	authWantStatus(t, e.do("PUT", "/api/password", body, &http.Cookie{Name: SessionCookie, Value: old}), http.StatusForbidden)
 	authWantStatus(t, e.do("PUT", "/api/password", `{"password":"short"}`, &http.Cookie{Name: SessionCookie, Value: fresh}), http.StatusBadRequest)
 	authWantStatus(t, e.do("PUT", "/api/password", body, &http.Cookie{Name: SessionCookie, Value: fresh}), http.StatusNoContent)
+}
+
+func TestANewPasswordSaysHowManyClaudeConnectionsStay(t *testing.T) {
+	e := newAuthEnv(t)
+	uid, _ := e.passwordUser(t, "mia@example.com", "correct horse battery")
+	if _, err := e.auth.DB.W.Exec(`INSERT INTO oauth_clients (client_id, name, redirect_uris, created_at) VALUES ('c1', 'Claude', '[]', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.auth.DB.W.Exec(`INSERT INTO oauth_tokens (kind, token_hash, family_id, client_id, user_id, expires_at)
+		VALUES ('refresh', 'h', 'f', 'c1', ?, ?)`, uid, int64(1)<<40); err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := e.auth.CreateSession(context.Background(), uid, auth.KindNormal, "192.0.2.1", "t", true)
+	rec := e.do("PUT", "/api/password", `{"password":"another long password"}`, &http.Cookie{Name: SessionCookie, Value: fresh})
+	authWantStatus(t, rec, http.StatusOK)
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"claude_connections":1}` {
+		t.Errorf("answer = %s", got)
+	}
 }
 
 // The sweep rows must run against the real routes, not name routes that are missing.
@@ -766,5 +800,31 @@ func TestInviteKeepsTheNameTheAdminTyped(t *testing.T) {
 	u, err := e.auth.GetUserByEmail(ctx, "sam@example.com")
 	if err != nil || u.Name != "Sam Jones" {
 		t.Errorf("stored name = %q, %v", u.Name, err)
+	}
+}
+
+func TestSetupAndJoiningSignInThoughTheUsedLinkIsClearedAtOnce(t *testing.T) {
+	e := newAuthEnv(t)
+	ctx := context.Background()
+	// As the clean-up of used links would, at the worst moment.
+	if _, err := e.auth.DB.W.Exec(`CREATE TRIGGER clear_used AFTER UPDATE OF used_at ON links BEGIN DELETE FROM links WHERE id = NEW.id; END`); err != nil {
+		t.Fatal(err)
+	}
+	setup, _, err := e.auth.EnsureSetupLink(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const password = `"method":"password","password":"correct horse battery"`
+	rec := e.do("POST", "/api/setup", `{"token":"`+setup+`","name":"Robin","email":"robin@example.com",`+password+`}`)
+	if rec.Code != 200 || authCookie(rec, SessionCookie) == nil {
+		t.Errorf("setting up: %d %s", rec.Code, rec.Body)
+	}
+	invite, err := e.auth.IssueInvite(ctx, "mia@example.com", nil, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = e.do("POST", "/api/invites/"+invite+"/accept", `{`+password+`}`)
+	if rec.Code != 200 || authCookie(rec, SessionCookie) == nil {
+		t.Errorf("joining: %d %s", rec.Code, rec.Body)
 	}
 }

@@ -45,6 +45,8 @@ type AuthDeps struct {
 	SecLog *seclog.Log
 	// Passkeys serves the passkey and step-up routes.
 	Passkeys *passkey.Service
+	// Verifier checks gateway tokens; nil means none is trusted.
+	Verifier Verifier
 	// RateLimit wraps the sign-in routes so one address cannot flood them; nil means no limit.
 	RateLimit func(http.Handler) http.Handler
 	// Now is the clock; nil means time.Now.
@@ -79,7 +81,8 @@ func (d *AuthDeps) log(ctx context.Context, kind string, uid int64, detail map[s
 	if uid != 0 {
 		id = &uid
 	}
-	if err := d.SecLog.Write(ctx, kind, id, ClientIP(ctx), detail); err != nil {
+	// What it tells of has happened, whether or not the browser is still there.
+	if err := d.SecLog.Write(context.WithoutCancel(ctx), kind, id, ClientIP(ctx), detail); err != nil {
 		slog.Error("web: write security log", "err", err)
 	}
 }
@@ -92,7 +95,7 @@ func (d *AuthDeps) logFailed(ctx context.Context, method string) {
 	if d.SecLog == nil {
 		return
 	}
-	if err := d.SecLog.WriteMerged(ctx, seclog.SignInFailed, nil, ClientIP(ctx), map[string]any{"method": method}, failedWindow); err != nil {
+	if err := d.SecLog.WriteMerged(context.WithoutCancel(ctx), seclog.SignInFailed, nil, ClientIP(ctx), map[string]any{"method": method}, failedWindow); err != nil {
 		slog.Error("web: write security log", "err", err)
 	}
 }
@@ -104,6 +107,12 @@ func (d *AuthDeps) startSession(w http.ResponseWriter, r *http.Request, uid int6
 	if err != nil {
 		return err
 	}
+	return d.signedIn(w, r, uid, kind, tok)
+}
+
+// signedIn hands the browser a session already made.
+func (d *AuthDeps) signedIn(w http.ResponseWriter, r *http.Request, uid int64, kind, tok string) error {
+	ctx := r.Context()
 	ttl, err := d.Auth.SessionLifetime(ctx, kind)
 	if err != nil {
 		return err
@@ -113,10 +122,10 @@ func (d *AuthDeps) startSession(w http.ResponseWriter, r *http.Request, uid int6
 	return nil
 }
 
-// startLinkSession signs in the short session a passkey link starts.
-func (d *AuthDeps) startLinkSession(w http.ResponseWriter, r *http.Request, uid int64) error {
+// startLinkSession spends a passkey link and signs in the short session it starts.
+func (d *AuthDeps) startLinkSession(w http.ResponseWriter, r *http.Request, link string) error {
 	ctx := r.Context()
-	tok, err := d.Auth.CreateLinkSession(ctx, uid, ClientIP(ctx), r.UserAgent())
+	tok, uid, err := d.Auth.UsePasskeyLink(ctx, link, ClientIP(ctx), r.UserAgent())
 	if err != nil {
 		return err
 	}

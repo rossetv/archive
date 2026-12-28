@@ -12,12 +12,15 @@ const GLYPHS = {
   'chevron-down': ['M7 10l5 5 5-5'], 'chevron-right': ['M10 7l5 5-5 5'], 'chevron-left': ['M14.5 5.5L8 12l6.5 6.5'], 'chevron-up': ['M7 14l5-5 5 5'],
   sort: ['M8 5v14M4.5 15.5L8 19l3.5-3.5M16 19V5M12.5 8.5L16 5l3.5 3.5'],
   filter: ['M4 7.5h16M7 12h10M10 16.5h4'],
+  expand: ['M14 4.5h5.5V10M19.5 4.5L13.5 10.5M10 19.5H4.5V14M4.5 19.5l6-6'],
+  device: ['M5.5 5h13A1.5 1.5 0 0 1 20 6.5v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 14.5v-8A1.5 1.5 0 0 1 5.5 5z', 'M9 19.5h6M12 16v3.5'],
   document: ['M7 3.5h6.5l5 5V19a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z', 'M13.5 3.5v5h5M8.5 12.5h7M8.5 16h5'],
   copy: ['M6.7 8h6.6a2.2 2.2 0 0 1 2.2 2.2v7.6a2.2 2.2 0 0 1-2.2 2.2H6.7a2.2 2.2 0 0 1-2.2-2.2v-7.6A2.2 2.2 0 0 1 6.7 8z', 'M8.5 8V6.2A2.2 2.2 0 0 1 10.7 4h6.6a2.2 2.2 0 0 1 2.2 2.2v7.6a2.2 2.2 0 0 1-2.2 2.2h-1.8'],
   edit: ['M11.5 5H7a2.5 2.5 0 0 0-2.5 2.5V17A2.5 2.5 0 0 0 7 19.5h9.5A2.5 2.5 0 0 0 19 17v-4.5', 'M17.3 3.7l3 3-7.8 7.8H9.5v-3z'],
   download: ['M12 4v11M7 10.5l5 5 5-5M5 19.5h14'], upload: ['M12 15V4M7 8.5l5-5 5 5M5 19.5h14'],
+  send: ['M20 4.5L10.5 14M20 4.5l-5.5 15.5-4-6-6-4z'],
   trash: ['M5 7h14M10 4.5h4M7 7l.8 11.2a1.5 1.5 0 0 0 1.5 1.3h5.4a1.5 1.5 0 0 0 1.5-1.3L17 7'],
-  more: ['M6 12h.01M12 12h.01M18 12h.01'],
+  more: [ring(5.5, 12, 1.8), ring(12, 12, 1.8), ring(18.5, 12, 1.8)],
   info: [ring(12, 12, 8.5), 'M12 11v5M12 8h.01'],
   warning: ['M10.3 5.2a2 2 0 0 1 3.4 0l7 12.1a2 2 0 0 1-1.7 3H5a2 2 0 0 1-1.7-3z', 'M12 10v4M12 16.8h.01'],
   tag: ['M4 12.2V5.5A1.5 1.5 0 0 1 5.5 4h6.7l7.8 7.8-8.2 8.2z', ring(8.5, 8.5, 1.2)],
@@ -48,7 +51,11 @@ const GLYPHS = {
   rules: ['M4.5 7h9M4.5 12h15M4.5 17h11', ring(17.5, 7, 2)],
 };
 
+// Dots are too small to read as outlines.
+const FILLED = new Set(['more']);
+
 export function icon(name, size = '') {
-  const paths = (GLYPHS[name] || GLYPHS.info).map((d) => svg('path', { d }));
+  const paint = FILLED.has(name) ? { fill: 'currentColor', stroke: 'none' } : {};
+  const paths = (GLYPHS[name] || GLYPHS.info).map((d) => svg('path', { d, ...paint }));
   return svg('svg', { class: ('i ' + size).trim(), viewBox: '0 0 24 24', 'aria-hidden': 'true' }, ...paths);
 }

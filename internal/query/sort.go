@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+
+	"github.com/rossetv/archive/internal/db"
 )
 
 // Sort is the order of a document list.
@@ -43,12 +45,17 @@ func ParseSort(s string, hasQ bool) (Sort, error) {
 // so the last row can make the next cursor. Best has none (rank is computed).
 func KeyExpr(alias string, s Sort) string {
 	switch s {
-	case SortNewest, SortOldest:
-		return dateExpr(alias)
+	// An undated document takes a key past the far end, so those come last in
+	// one group under either date sort.
+	case SortNewest:
+		return "COALESCE(" + alias + ".doc_date, '')"
+	case SortOldest:
+		return "COALESCE(" + alias + ".doc_date, '9999-99-99')"
+	// Never null; wrapped to match its index and no other query's ORDER BY.
 	case SortAdded:
-		return alias + ".created_at"
+		return "COALESCE(" + alias + ".created_at, 0)"
 	case SortTitle:
-		return alias + ".title COLLATE NOCASE"
+		return alias + ".title COLLATE " + db.Natural
 	}
 	return "0"
 }
@@ -115,6 +122,7 @@ func CursorClause(alias string, s Sort, c *Cursor) (string, []any, error) {
 		op = "<"
 	}
 	k := KeyExpr(alias, s)
-	return "(" + k + " " + op + " ? OR (" + k + " = ? AND " + alias + ".id " + op + " ?))",
+	// The first condition alone lets an index seek to the cursor.
+	return k + " " + op + "= ? AND (" + k + " " + op + " ? OR " + alias + ".id " + op + " ?)",
 		[]any{key, key, c.ID}, nil
 }

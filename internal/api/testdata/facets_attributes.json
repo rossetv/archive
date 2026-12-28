@@ -1,0 +1,11 @@
+{
+  "total": 14, "status": [], "year": [], "type": [], "person": [], "sender": [], "tag": [], "collection": [],
+  "no_date": 0, "added_week": 0,
+  "attributes": [
+    {"key": "account", "values": [{"value": "3", "name": "Acme Energy · 1234 5678", "of": "Acme Energy", "id": "1234 5678", "ids": ["1234 5678", "AE-20417"], "count": 14}]},
+    {"key": "about", "values": [{"value": "9", "name": "Boiler", "count": 3}]},
+    {"key": "a12", "values": []},
+    {"key": "amount", "any": true, "currency": "GBP"},
+    {"key": "due"}
+  ]
+}

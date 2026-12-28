@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -233,17 +234,48 @@ func TestLoginReturnsTheUserAndRefusesReplayedCounter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.FinishLogin(ctx, id, au.assert(opts.Response.Challenge.String(), au.handle))
+	got, _, err := s.FinishLogin(ctx, id, au.assert(opts.Response.Challenge.String(), au.handle))
 	if err != nil || got != uid {
 		t.Fatalf("login = %d, %v", got, err)
 	}
-	if _, err := s.FinishLogin(ctx, id, au.assert("x", au.handle)); !errors.Is(err, ErrCeremony) {
+	if _, _, err := s.FinishLogin(ctx, id, au.assert("x", au.handle)); !errors.Is(err, ErrCeremony) {
 		t.Fatalf("ceremony reused: %v", err)
 	}
 
 	opts, id, _ = s.BeginLogin(ctx)
-	if _, err := s.FinishLogin(ctx, id, au.assertAt(opts.Response.Challenge.String(), au.handle, 1)); !errors.Is(err, ErrVerify) {
+	if _, _, err := s.FinishLogin(ctx, id, au.assertAt(opts.Response.Challenge.String(), au.handle, 1)); !errors.Is(err, ErrVerify) {
 		t.Fatalf("counter went back: %v", err)
+	}
+}
+
+func TestAPasskeyKeepsTheHostItWasMadeForAndAUseSetsItRight(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	uid := newUser(t, s, "alex@example.com")
+	au := enroll(t, s, uid, Authorization{Fresh: true})
+	want, _ := url.Parse(origin)
+	host := func() (h string) {
+		if err := s.DB.R.QueryRowContext(ctx, `SELECT host FROM passkeys`).Scan(&h); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	if got := host(); got != want.Hostname() {
+		t.Fatalf("new passkey: host %q", got)
+	}
+	// As a passkey older than the column.
+	if _, err := s.DB.W.Exec(`UPDATE passkeys SET host = ''`); err != nil {
+		t.Fatal(err)
+	}
+	opts, id, err := s.BeginLogin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.FinishLogin(ctx, id, au.assert(opts.Response.Challenge.String(), au.handle)); err != nil {
+		t.Fatal(err)
+	}
+	if got := host(); got != want.Hostname() {
+		t.Errorf("after signing in: host %q", got)
 	}
 }
 
@@ -256,7 +288,7 @@ func TestLoginRefusesWrongSignatureAndDisabledUser(t *testing.T) {
 	opts, id, _ := s.BeginLogin(ctx)
 	forger := *au
 	forger.key, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if _, err := s.FinishLogin(ctx, id, forger.assert(opts.Response.Challenge.String(), au.handle)); !errors.Is(err, ErrVerify) {
+	if _, _, err := s.FinishLogin(ctx, id, forger.assert(opts.Response.Challenge.String(), au.handle)); !errors.Is(err, ErrVerify) {
 		t.Fatalf("forged: %v", err)
 	}
 
@@ -264,7 +296,7 @@ func TestLoginRefusesWrongSignatureAndDisabledUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts, id, _ = s.BeginLogin(ctx)
-	if _, err := s.FinishLogin(ctx, id, au.assert(opts.Response.Challenge.String(), au.handle)); !errors.Is(err, auth.ErrDisabled) {
+	if _, _, err := s.FinishLogin(ctx, id, au.assert(opts.Response.Challenge.String(), au.handle)); !errors.Is(err, auth.ErrDisabled) {
 		t.Fatalf("disabled: %v", err)
 	}
 }
@@ -473,5 +505,44 @@ func TestOnlyOneProoflessCeremonyStoresAPasskey(t *testing.T) {
 	}
 	if list, _ := s.List(ctx, uid); len(list) != 1 {
 		t.Fatalf("passkeys = %v", list)
+	}
+}
+
+func TestAPasskeyForAnotherAddressIsMarkedAndDoesNotBlockANewOne(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	uid := newUser(t, s, "alex@example.com")
+	enroll(t, s, uid, Authorization{Fresh: true})
+	// As after the public address changed.
+	if _, err := s.DB.W.Exec(`UPDATE passkeys SET host = 'old.example.com'`); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := s.List(ctx, uid)
+	if err != nil || len(list) != 1 || !list[0].OtherAddress {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	if _, _, err := s.BeginRegistration(ctx, uid, Authorization{}); !errors.Is(err, ErrNotAuthorized) {
+		t.Fatalf("stale sign-in: %v", err)
+	}
+	enroll(t, s, uid, Authorization{Fresh: true})
+	if list, err = s.List(ctx, uid); err != nil || len(list) != 2 || list[1].OtherAddress {
+		t.Fatalf("after adding: %+v, %v", list, err)
+	}
+}
+
+func TestAnIPPublicAddressStillListsPasskeys(t *testing.T) {
+	s, _ := setup(t)
+	ctx := context.Background()
+	uid := newUser(t, s, "alex@example.com")
+	enroll(t, s, uid, Authorization{Fresh: true})
+	for _, address := range []string{"https://192.168.1.5", "http://127.0.0.1"} {
+		s.PublicURL = func(context.Context) (string, error) { return address, nil }
+		if list, err := s.List(ctx, uid); err != nil || len(list) != 1 || list[0].OtherAddress {
+			t.Fatalf("%s: list = %+v, %v", address, list, err)
+		}
+		if _, _, err := s.BeginLogin(ctx); err == nil {
+			t.Fatalf("%s: a passkey sign-in began", address)
+		}
 	}
 }

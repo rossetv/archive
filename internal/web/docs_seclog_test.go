@@ -35,7 +35,9 @@ func TestEmptyingTheTrashIsLoggedWithTheCountAndWhoDidIt(t *testing.T) {
 	for i, sha := range []string{"1", "2"} {
 		e.trashDoc(t, e.addDoc(t, e.Alex, e.AlexCol, fmt.Sprintf("Trashed %d", i), "application/pdf", strings.Repeat(sha, 64)))
 	}
-	if rec := e.call(e.Robin, "POST", "/api/trash/empty", nil, e.stepUp(e.Robin, "tok", "empty_trash")...); rec.Code != 200 {
+	seen := decodeInto[api.TrashResponse](t, e.call(e.Robin, "GET", "/api/trash", nil)).Seen
+	body := strings.NewReader(`{"seen":"` + seen + `"}`)
+	if rec := e.call(e.Robin, "POST", "/api/trash/empty", body, e.stepUp(e.Robin, "tok", "empty_trash")...); rec.Code != 200 {
 		t.Fatalf("empty: %d", rec.Code)
 	}
 	en := e.entryOf(t, seclog.TrashEmptied)
@@ -46,11 +48,12 @@ func TestEmptyingTheTrashIsLoggedWithTheCountAndWhoDidIt(t *testing.T) {
 
 func TestHeldMailDecisionsAreLoggedWithWhoMadeThem(t *testing.T) {
 	e := newDocsEnv(t)
+	grantEverything(t, e.sweepFixture, e.Alex)
 	e.D.SecLog = seclog.New(e.DB)
-	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 204 {
+	if rec := e.json(e.Alex, "POST", "/api/held/7/accept", api.AcceptHeldRequest{UserID: e.Sam}); rec.Code != 200 {
 		t.Fatalf("accept: %d", rec.Code)
 	}
-	if rec := e.call(e.Alex, "POST", "/api/held/8/drop", nil); rec.Code != 204 {
+	if rec := e.call(e.Alex, "POST", "/api/held/8/drop", nil); rec.Code != 200 {
 		t.Fatalf("drop: %d", rec.Code)
 	}
 	acc, drop := e.entryOf(t, seclog.HeldAccepted), e.entryOf(t, seclog.HeldDropped)

@@ -31,8 +31,8 @@ func fakeAIServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	answer, _ := json.Marshal(map[string]any{
 		"title": "Electricity bill", "date": "2024-03-01", "sender": "Acme Energy", "type": "Bill",
-		"tags": []string{"utilities"}, "person": "Alex", "note": "", "matched_collection_rules": []int64{},
-		"confidence": "high", "reason": "",
+		"tags": []string{"utilities"}, "people": []string{"Alex"}, "note": "", "matched_collection_rules": []int64{},
+		"confidence": "high", "reason": "", "doubts": []any{},
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{
@@ -74,12 +74,16 @@ type fixture struct {
 	alex, sam authz.Principal
 }
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t *testing.T, opts ...func(*Config)) *fixture {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	srv := fakeAIServer(t)
 	data := t.TempDir()
-	a, err := New(ctx, Config{Data: data, AIOptions: []ai.Option{ai.WithBaseURL(srv.URL)}})
+	cfg := Config{Data: data, AIOptions: []ai.Option{ai.WithBaseURL(srv.URL)}}
+	for _, o := range opts {
+		o(&cfg)
+	}
+	a, err := New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,10 +217,10 @@ func TestReindexPutsSenderAndTagsInTheFirstSearchRow(t *testing.T) {
 	ctx := context.Background()
 	err := f.app.DB.Write(ctx, func(tx *sql.Tx) error {
 		for _, q := range []string{
-			`INSERT INTO senders (id, name) VALUES (1, 'Globex Water')`,
-			`INSERT INTO tags (id, name) VALUES (1, 'utilities')`,
-			fmt.Sprintf(`UPDATE documents SET sender_id = 1 WHERE id = %d`, id),
-			fmt.Sprintf(`INSERT INTO document_tags (document_id, tag_id) VALUES (%d, 1)`, id),
+			`INSERT INTO senders (name) VALUES ('Globex Water')`,
+			`INSERT INTO tags (name) VALUES ('plumbing')`,
+			fmt.Sprintf(`UPDATE documents SET sender_id = (SELECT id FROM senders WHERE name = 'Globex Water') WHERE id = %d`, id),
+			fmt.Sprintf(`INSERT INTO document_tags (document_id, tag_id) SELECT %d, id FROM tags WHERE name = 'plumbing'`, id),
 		} {
 			if _, err := tx.ExecContext(ctx, q); err != nil {
 				return err
@@ -227,7 +231,7 @@ func TestReindexPutsSenderAndTagsInTheFirstSearchRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{"Globex", "utilities"} {
+	for _, q := range []string{"Globex", "plumbing"} {
 		if got := f.ids(t, f.alex, q); len(got) != 1 {
 			t.Fatalf("search %q = %v", q, got)
 		}
@@ -264,9 +268,7 @@ func TestUploadLinkFilesOneDocumentForItsCreator(t *testing.T) {
 		t.Fatal(err)
 	}
 	drop := func(token string) *httptest.ResponseRecorder {
-		rec := httptest.NewRecorder()
-		f.app.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/drop/"+token, bytes.NewReader(textPDF("Dropped statement"))))
-		return rec
+		return f.drop(http.MethodPost, "/drop", bytes.NewReader(textPDF("Dropped statement")), token)
 	}
 	if rec := drop(link.Token); rec.Code != http.StatusOK {
 		t.Fatalf("first drop = %d %s", rec.Code, rec.Body)
@@ -322,7 +324,7 @@ func TestRecoverIssuesALinkThatSignsInWhileTheServerRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.Close() }()
-	if _, err := Recover(ctx, Config{Data: dir}); err == nil {
+	if _, _, err := Recover(ctx, Config{Data: dir}); err == nil {
 		t.Fatal("recover with no admin should fail")
 	}
 	tok, _, err := a.Auth.EnsureSetupLink(ctx)
@@ -333,7 +335,7 @@ func TestRecoverIssuesALinkThatSignsInWhileTheServerRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	link, err := Recover(ctx, Config{Data: dir, Addr: ":9999"})
+	link, _, err := Recover(ctx, Config{Data: dir, Addr: ":9999"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,12 +389,12 @@ func TestRecoverBaseOverridesTheLinkAndMustBeAbsoluteHTTP(t *testing.T) {
 	if _, err := a.Auth.CompleteSetup(ctx, tok, "alex@example.com", "Alex"); err != nil {
 		t.Fatal(err)
 	}
-	link, err := Recover(ctx, Config{Data: dir, Base: "https://new.example.com/"})
+	link, _, err := Recover(ctx, Config{Data: dir, Base: "https://new.example.com/"})
 	if err != nil || !strings.HasPrefix(link, "https://new.example.com/#/recover/") {
 		t.Fatalf("link = %q, %v", link, err)
 	}
 	for _, bad := range []string{"new.example.com", "/relative", "ftp://example.com", "javascript:alert(1)"} {
-		if _, err := Recover(ctx, Config{Data: dir, Base: bad}); err == nil {
+		if _, _, err := Recover(ctx, Config{Data: dir, Base: bad}); err == nil {
 			t.Errorf("base %q accepted", bad)
 		}
 	}
@@ -421,5 +423,50 @@ func TestCloudflareModeChecksTheAccessAssertionBeforeTheBearer(t *testing.T) {
 	}
 	if g := call(); g != "Bearer access-jwt" {
 		t.Fatalf("cloudflare mode Authorization = %q", g)
+	}
+}
+
+func TestRecoverGivesAnAdminFullAccessWhenNobodyHoldsIt(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	a, err := New(ctx, Config{Data: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.Close() }()
+	tok, _, err := a.Auth.EnsureSetupLink(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := a.Auth.CompleteSetup(ctx, tok, "alex@example.com", "Alex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.W.Exec(`UPDATE groups SET perms = ?, all_collections = 0`, int64(authz.ManageSettings|authz.ManageUsers)); err != nil {
+		t.Fatal(err)
+	}
+	_, restored, err := Recover(ctx, Config{Data: dir})
+	if err != nil || !restored {
+		t.Fatalf("restored %v, %v", restored, err)
+	}
+	p, err := a.Auth.PrincipalFor(ctx, id)
+	if err != nil || p.Perms != auth.EveryPerm || !p.AllCollections {
+		t.Fatalf("principal = %+v %v", p, err)
+	}
+}
+
+func TestPicturesOfAFileNoDocumentHasAreNotKept(t *testing.T) {
+	a, err := New(context.Background(), Config{Data: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	sha := strings.Repeat("a", 64)
+	if err := a.Files.CachePage(sha, 1, "", []byte("page")); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := a.Files.OpenCachedPage(sha, 1, ""); err == nil {
+		_ = f.Close()
+		t.Error("a picture of a file nothing has was cached")
 	}
 }

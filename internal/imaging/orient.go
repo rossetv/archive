@@ -98,7 +98,19 @@ func orient(src image.Image, o int) image.Image {
 func (v *oriented) ColorModel() color.Model { return v.src.ColorModel() }
 func (v *oriented) Bounds() image.Rectangle { return image.Rect(0, 0, v.w, v.h) }
 
-func (v *oriented) At(x, y int) color.Color {
+func (v *oriented) At(x, y int) color.Color { return v.src.At(v.from(x, y)) }
+
+// RGBA64At lets the scaler read pixels without allocating.
+func (v *oriented) RGBA64At(x, y int) color.RGBA64 {
+	if fast, ok := v.src.(image.RGBA64Image); ok {
+		return fast.RGBA64At(v.from(x, y))
+	}
+	r, g, b, a := v.At(x, y).RGBA()
+	return color.RGBA64{R: uint16(r), G: uint16(g), B: uint16(b), A: uint16(a)} //nolint:gosec // RGBA is 16 bit
+}
+
+// from is the stored pixel shown at x, y.
+func (v *oriented) from(x, y int) (int, int) {
 	b := v.src.Bounds()
 	sw, sh := b.Dx(), b.Dy()
 	var sx, sy int
@@ -118,5 +130,5 @@ func (v *oriented) At(x, y int) color.Color {
 	default: // 8
 		sx, sy = sw-1-y, x
 	}
-	return v.src.At(b.Min.X+sx, b.Min.Y+sy)
+	return b.Min.X + sx, b.Min.Y + sy
 }

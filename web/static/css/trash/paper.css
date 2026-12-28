@@ -30,6 +30,10 @@
   .td-p:hover :is(.td-ck, .td-back) { opacity: 1; }
 }
 .td-p:is(.td-picking, .td-pile) .td-back { display: none; }
+/* Just put back with a mouse: the paper that slid under the pointer was not pointed at. */
+@media (hover: hover) {
+  .td-unmoved .td-p:not(.td-picking, .td-on, .td-sending, :has(:focus-visible)) :is(.td-ck, .td-back) { opacity: 0; pointer-events: none; }
+}
 
 /* The ring of a paper on its way, once a quick answer has not come. */
 .td-back .td-ring { display: none; border-color: currentColor; border-top-color: transparent; }

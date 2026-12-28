@@ -477,7 +477,7 @@ test('a search over a Trash too full to list says it searched only part', async 
   });
   await page.goto('/#/trash');
   await page.getByRole('searchbox', { name: 'Search the Trash' }).fill('nothing like it');
-  await expect(page.locator('.td-searched')).toContainText(/Only the newest [\d,]+ were searched/);
+  await expect(page.getByText(/Only the newest [\d,]+ were searched/)).toBeVisible();
 });
 
 test('Put back for the picked shows only once something is ticked', async ({ page, standin }) => {

@@ -150,7 +150,7 @@ async function prune(key, mine) {
       if (e.status === 403 || e.status === 404) gone.add(d.id);
     }
   }));
-  if (T.lib !== lib || mine !== refreshes || !gone.size) return;
+  if (left(lib) || mine !== refreshes || !gone.size) return;
   const got = { ...kept, documents: kept.documents.filter((d) => !gone.has(d.id)) };
   answers.set(key, got);
   if (T.close?.key !== key) return;
@@ -182,13 +182,17 @@ function inPlace(gone, draw) {
   if (now && scrollY > 0) scrollBy(0, now.getBoundingClientRect().top - top);
 }
 
+// Whether there is nobody to show an answer to: the Library was left, or nobody is signed in, which comes a moment
+// before it is taken down.
+const left = (lib) => !lib || T.lib !== lib || !M.ctx.me();
+
 async function send() {
   // Words typed go nowhere while their sign-in is asked for.
   const held = askingSignIn();
   const visit = T.lib;
   if (held) return held.then((ok) => { if (ok && T.lib === visit) send(); }, () => {});
   const want = wanted();
-  if (!want || !T.lib) return;
+  if (!want || left(T.lib)) return;
   if (want.needs) return readAsk(want);
   if (T.close?.key !== want.key || T.close.state !== 'due') return;
   T.close.state = 'wait';
@@ -197,7 +201,7 @@ async function send() {
   const lib = T.lib;
   flight = { key: want.key, aborter };
   const res = await post(want.params, want.ask, aborter.signal);
-  if (aborter.signal.aborted || T.lib !== lib) return;
+  if (aborter.signal.aborted || left(lib)) return;
   flight = null;
   const got = kept(res);
   if (got.state === 'ok') answers.set(want.key, got);
@@ -217,7 +221,7 @@ async function refresh(want) {
   if (standing) standing.visit = lib;
   const res = await post(want.params, want.ask);
   // One asked for earlier may come after a later one, and would bring back what has gone since.
-  if (T.lib !== lib || mine !== refreshes) return;
+  if (left(lib) || mine !== refreshes) return;
   // With no answer, what is kept stands, less what has gone.
   if (res.state !== 'ok') return prune(want.key, mine);
   const got = kept(res);
@@ -240,7 +244,7 @@ async function readAsk(want) {
     const res = await fetch(`/api/search/read?${filterParams()}`, { signal: aborter.signal, credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
     if (res.ok) data = await res.json();
   } catch { /* shown as no answer */ }
-  if (aborter.signal.aborted || T.lib !== lib) return;
+  if (aborter.signal.aborted || left(lib)) return;
   flight = null;
   if (wanted()?.key !== want.key) return sync();
   S.ask = data?.ask || '';

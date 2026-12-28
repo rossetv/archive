@@ -31,6 +31,23 @@ test('the field says where it looks, and its cross takes the words away', async 
   else await expect(select).toBeVisible();
 });
 
+test('two faces or folders chosen are both named, and the field then names neither', async ({ page, isMobile }) => {
+  const facets = await get(page, '/api/facets');
+  const [a, b] = facets.person;
+  await page.goto(`/#/library?person=${a.value}&person=${b.value}`);
+  await expect(openHead(page)).toHaveText(`${a.name} and ${b.name}’s papers`);
+  await expect(page.locator('#q')).toHaveAttribute('placeholder', `Search ${facets.total} papers`);
+  const [c, d] = await folders(page);
+  await page.goto(`/#/library?collection=${c.id}&collection=${d.id}`);
+  await expect(openHead(page)).toHaveText(`${c.name} and ${d.name}`);
+  await expect(page.locator('#q')).toHaveAttribute('placeholder', `Search ${facets.total} papers`);
+  if (!isMobile) for (const f of [c, d]) await expect(band(page).getByRole('button', { name: f.name, exact: true })).toHaveAttribute('aria-current', 'true');
+  // Piles lie for one folder alone, so an order in piles is not offered.
+  await page.getByRole('button', { name: /^Order:/ }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'As lines' }).or(page.getByRole('menuitem', { name: 'As lines' }))).toBeVisible();
+  await expect(page.getByText('In piles', { exact: true })).toHaveCount(0);
+});
+
 test('a folder pressed in the band takes the place of what is open', async ({ page, isMobile }) => {
   test.skip(isMobile, 'a phone has no band');
   const [all, id] = [await folders(page), await home(page)];

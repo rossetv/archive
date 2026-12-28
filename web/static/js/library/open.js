@@ -40,8 +40,11 @@ function title(at) {
     case 'all': return 'All papers';
     case 'week': return 'In this week';
     case 'year': return `Everything from ${joined([...S.f.year].sort())}`;
-    case 'folder': return folderName(at.id) ?? 'Folder';
-    case 'face': return nameOf('person', at.id) ? `${nameOf('person', at.id)}’s papers` : 'Papers';
+    case 'folder': return joined([...S.f.collection].map((v) => folderName(Number(v))).filter(Boolean)) || 'Folder';
+    case 'face': {
+      const names = joined([...S.f.person].map((v) => nameOf('person', v)).filter(Boolean));
+      return names ? `${names}’s papers` : 'Papers';
+    }
     case 'sender': return chosenNames('sender') || 'Sender';
     case 'type': return chosenNames('type') || 'Kind';
     case 'tag': return capital(chosenNames('tag') || 'tag');
@@ -70,7 +73,7 @@ function orderMenu(e) {
   const at = opened();
   const items = [];
   // Piles lie only for one folder or face, with nothing beside it but years.
-  if ((at.kind === 'folder' || at.kind === 'face') && ordered().every(([k]) => k === at.key || k === 'year' || k === 'date')) {
+  if ((at.kind === 'folder' || at.kind === 'face') && S.f[at.key].size === 1 && ordered().every(([k]) => k === at.key || k === 'year' || k === 'date')) {
     items.push({ label: 'In piles', checked: piled(), fn: () => narrow('view', 'piles') });
   }
   for (const [k, label] of S.q ? [BEST, ...ORDERS] : ORDERS) items.push({ label, checked: !piled() && sorting() === k, fn: () => narrow('sort', k) });

@@ -110,7 +110,9 @@ function drawField() {
   // Words the search still holds are not written over.
   if (!find.holds?.() && T.input.value.trim() !== S.q) T.input.value = S.q;
   const at = opened();
-  const name = at?.kind === 'folder' ? folderName(at.id) : at?.kind === 'face' ? personName(at.id) : null;
+  // Of two folders or faces neither is named: the words look in both.
+  const one = (at?.kind === 'folder' || at?.kind === 'face') && S.f[at.key].size === 1;
+  const name = !one ? null : at.kind === 'folder' ? folderName(at.id) : personName(at.id);
   T.input.placeholder = name ? `Search ${at.kind === 'folder' ? `in ${name}` : `${name}’s papers`}`
     : T.base == null ? 'Search' : `Search ${fmtN(T.base)} ${T.base === 1 ? 'paper' : 'papers'}`;
   T.clearQ.hidden = !T.input.value;
@@ -263,10 +265,11 @@ function button({ key, name, pic, current, fn, from, label, more }) {
 
 function drawDock() {
   const at = opened();
-  const is = (kind, id) => at?.kind === kind && (id === undefined || at.id === id);
+  const chosen = at?.kind === 'folder' || at?.kind === 'face' ? S.f[at.key] : null;
+  const is = (kind, id) => at?.kind === kind && (id === undefined || chosen.has(String(id)));
   const all = folders();
   const faces = people();
-  const state = JSON.stringify([at?.kind, at?.id, all.map((f) => [f.id, f.name, f.count]), faces.map((p) => [p.id, p.name])]);
+  const state = JSON.stringify([at?.kind, chosen && [...chosen], all.map((f) => [f.id, f.name, f.count]), faces.map((p) => [p.id, p.name])]);
   if (state !== drawn) {
     drawn = state;
     const held = dock.contains(document.activeElement) ? document.activeElement.dataset.key : null;

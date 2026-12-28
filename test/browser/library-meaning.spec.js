@@ -771,3 +771,17 @@ test('the count of what comes close leaves the page where it is when the group i
   await page.evaluate(() => new Promise((resolve) => { setTimeout(resolve, 500); }));
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
+
+// How far the group stands from where a scroll to it leaves it.
+const offGroup = (page) => page.locator('#close').evaluate((el) => Math.abs(el.getBoundingClientRect().top - parseFloat(getComputedStyle(el).scrollMarginTop)));
+
+test('the count of what comes close reaches the group past tiles not yet laid out', async ({ page }) => {
+  await page.goto('/#/library?q=your+account&view=grid');
+  await expect(page.locator('#results .sub .to-close')).toBeVisible();
+  const before = await rows(page).count();
+  await page.locator('.more-row button').click();
+  await expect.poll(() => rows(page).count()).toBeGreaterThan(before);
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.locator('#results .sub .to-close').click();
+  await expect.poll(() => offGroup(page)).toBeLessThan(2);
+});

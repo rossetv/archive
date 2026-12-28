@@ -114,11 +114,28 @@ function measured(entries) {
     if (!rec || !width || !rec.blocks.length) continue;
     const tracks = getComputedStyle(rec.blocks[0].el).gridTemplateColumns;
     const cols = tracks === 'none' ? 1 : tracks.split(' ').length;
-    const resized = rec.width && Math.abs(width - rec.width) >= 1;
+    const was = rec.width;
     rec.width = width;
     columns.set(target.className, cols);
-    if (resized || cols !== rec.cols) relay(rec, cols);
+    if (cols !== rec.cols) relay(rec, cols);
+    else if (was && Math.abs(width - was) >= 1) stretch(rec, width / was);
   }
+}
+
+// The paper that was being read, back where it was.
+function hold(rec, was) {
+  if (!was || !(scrollY > 0)) return;
+  const now = rec.host.querySelector(`.l-card[data-id="${was.id}"]`);
+  if (now) scrollBy(0, now.getBoundingClientRect().top - was.top);
+}
+
+// The same rows at a new width: the cards on show follow by themselves, and an emptied block is given the height its
+// cards will about have. Lines are as tall at any width.
+function stretch(rec, by) {
+  if (rec.cols > 1) {
+    for (const b of rec.blocks) if (!b.filled) b.el.style.height = `${parseFloat(b.el.style.height) * by}px`;
+  }
+  hold(rec, anchor);
 }
 
 // Cuts the blocks anew, and holds the paper that was being read where it was.
@@ -136,10 +153,7 @@ function relay(rec, cols) {
   }
   rec.host.replaceChildren(...rec.blocks.map((b) => b.el));
   focus?.focus({ preventScroll: true });
-  if (was && scrollY > 0) {
-    const now = rec.host.querySelector(`.l-card[data-id="${was.id}"]`);
-    if (now) scrollBy(0, now.getBoundingClientRect().top - was.top);
-  }
+  hold(rec, was);
   for (const b of rec.blocks) watch(b.el);
 }
 

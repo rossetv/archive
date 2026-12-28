@@ -113,7 +113,8 @@ func searchFilter(hand query.Filter, words string, filters []understand.Name) qu
 		case "collection":
 			f.Collections = []int64{id}
 		case "year":
-			f.Years = []int{int(id)}
+			year, _ := strconv.Atoi(n.Value)
+			f.Years = []int{year}
 		}
 	}
 	return f

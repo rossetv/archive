@@ -95,7 +95,7 @@ export const panel = {
     // rule: as the server last had it. at: where it last stood, which tells two that say the same apart. draft: what
     // stands in its fields. gone: deleted here.
     let opened = null;
-    let sending = false; // a rule being saved by its button
+    let sending = ''; // which press is saving a rule's words
     let adding = false; // the form for a new collection
     let fresh = -1; // the rule that has just moved or come
     let sought = '';
@@ -181,6 +181,16 @@ export const panel = {
           advised.load();
         },
       });
+    };
+    // One at a time, or a form would save the words it had over those just saved. what tells a second press of the same,
+    // which needs no answer, from another, which is told that nothing came of it.
+    const alone = async (what, send) => {
+      if (sending) {
+        if (sending !== what) p.ctx.toast('Not saved: the change before it was still being saved. Press again.', { kind: 'bad' });
+        return;
+      }
+      sending = what;
+      try { await send(); } finally { sending = ''; }
     };
     // As leaving the panel does, before something typed here is dropped. A second press closes the first question.
     const mayDrop = (beside) => askLeave(p.ctx, 'What you typed here is not saved.', undefined, { at: beside }).answer;
@@ -401,10 +411,7 @@ export const panel = {
           field.toggleAttribute('aria-invalid', Boolean(why));
           if (why) { field.focus(); return; }
           const made = { kind, value: kind === 'uploader' ? '' : value, user: kind === 'uploader' ? { id: who.id, name: who.name } : undefined, collection: { id: Number(into.to) } };
-          // Pressed again while it is on its way, it would be saved twice.
-          if (sending) return;
-          sending = true;
-          done(made, field).finally(() => { sending = false; });
+          alone(`${label} ${said(into)}`, () => done(made, field));
         },
       },
       menu('Kind', KINDS.filter(([k]) => k !== 'uploader' || manage || into.kind === 'uploader'), into.kind,
@@ -505,6 +512,29 @@ export const panel = {
       return { from, to: () => rowAt(whereIs(rules, it.at, it.rule))?.querySelector('.route') };
     };
 
+    // "Use this" under a rule. it: the opened one, or { rule, at } of one that is not.
+    const use = (it) => (rewrite) => alone(`Use ${said(draftOf(it.rule))}`, () => {
+      const was = it.rule;
+      let mine;
+      let rule;
+      let spot;
+      return saveRules((copy) => {
+        mine = copy.rules[placeOf(copy.rules, it.at, it.rule)];
+        mine.value = rewrite;
+      }, {
+        then: (place) => {
+          spot = place(mine);
+          rule = rules[spot];
+        },
+        land: () => {
+          if (opened === it && !changed()) return saved(it);
+          // Another is open by now.
+          if (opened && opened.rule !== rule) return null;
+          return { from: lineOf(was), to: () => (goes.contains(document.activeElement) ? null : rowAt(whereIs(rules, spot, rule))?.querySelector('.value > *, .route')) };
+        },
+      });
+    });
+
     // The open rule's three fields. gone: it is no longer in the list, and what was typed can only be added.
     const openRow = (i, gone) => {
       const it = opened;
@@ -547,15 +577,7 @@ export const panel = {
       if (!gone && it.rule.kind === 'ai') {
         // The verdict is on the words as saved, so it stands only while they do.
         const judged = () => (it.draft.kind === 'ai' && it.draft.value.trim() === it.rule.value.trim() ? it.rule.value : '');
-        const line = advised.attach(li.lastChild, judged(), (rewrite) => {
-          // Pressed before a save has landed, one of the two would undo the other.
-          if (sending) return;
-          sending = true;
-          saveRules((copy) => { copy.rules[placeOf(copy.rules, it.at, it.rule)].value = rewrite; }, {
-            // Another is open by now, or something else was changed in this one.
-            land: () => (opened !== it || changed() ? null : saved(it)),
-          }).finally(() => { sending = false; });
-        });
+        const line = advised.attach(li.lastChild, judged(), use(it));
         for (const type of ['input', 'change']) form.addEventListener(type, () => line.words(judged()));
       }
       return li;
@@ -576,7 +598,7 @@ export const panel = {
         h('div', { class: 'advised' }));
       li.rule = r;
       if (may && r.kind === 'ai') {
-        advised.attach(li.lastChild, r.value, (rewrite) => saveRules((copy) => { copy.rules[placeOf(copy.rules, i, r)].value = rewrite; }));
+        advised.attach(li.lastChild, r.value, use({ rule: r, at: i }));
       }
       return li;
     };

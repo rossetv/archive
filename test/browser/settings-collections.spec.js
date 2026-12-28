@@ -251,6 +251,7 @@ test('the suggestion used in an open rule leaves the collection just picked ther
   await use.click();
   await expect.poll(() => stored(page)).toEqual(['Alpha > Garden', 'Catalogues from seed merchants > Garden']);
   await expect(field).toHaveValue('Catalogues from seed merchants');
+  await expect(field).toBeFocused();
   await ruleForm(page).getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => stored(page)).toEqual(['Alpha > Garden', 'Catalogues from seed merchants > Cellar']);
 });
@@ -572,6 +573,8 @@ test('a deleted rule closes only itself, not the rule opened meanwhile', async (
 });
 
 test('words typed on in a rule after its Save stay when the save lands, and can be saved too', async ({ page }) => {
+  // The words saved first may be gone by the time the server is asked to judge them.
+  await page.route('**/api/rule-advice/check', (route) => route.fulfill({ json: { text: route.request().postDataJSON().text, verdict: 'works' } }));
   await household(page);
   await open(page);
   const { sent, release } = await holdSaves(page);
@@ -604,24 +607,49 @@ test('a name typed on after Add stays when the collection is made', async ({ pag
   await expect(newName(page)).toBeFocused();
 });
 
-test('a suggestion saved late leaves another rule opened meanwhile as it is', async ({ page }) => {
+// Says of the rule Alpha that it can't work.
+const alphaFails = (page) => page.route('**/api/rule-advice?*', (route) => route.fulfill({
+  json: { ready: true, not_working: false, advice: [{ text: 'Alpha', verdict: 'broken', reason: 'It is short.', rewrite: 'Letters about alpha' }] },
+}));
+
+for (const [how, words] of [['with words typed in it', 'Beta, changed'], ['with nothing typed in it', '']]) {
+  test(`a suggestion saved late leaves another rule opened meanwhile, ${how}, as it is`, async ({ page }) => {
+    await household(page, [['ai', 'Alpha', 'Garden'], ['ai', 'Beta', 'Cellar']]);
+    await alphaFails(page);
+    await open(page, 'collections/1');
+    const { sent, release } = await holdSaves(page);
+    await press(page, 'Use this');
+    await expect.poll(() => sent.length).toBe(1);
+    await press(page, 'Change: Beta');
+    if (words) await what(page).fill(words);
+    release();
+    await expect(panelOf(page).getByRole('button', { name: 'Change: Letters about alpha' })).toBeVisible();
+
+    await expect(what(page)).toHaveValue(words || 'Beta');
+    await expect(what(page)).toBeFocused();
+    await press(page, 'Save');
+    await expect.poll(() => stored(page)).toEqual(['Letters about alpha > Garden', `${words || 'Beta'} > Cellar`]);
+  });
+}
+
+test('a Save pressed while the suggestion of the same rule is on its way does not undo it, and says it was not saved', async ({ page }) => {
   await household(page, [['ai', 'Alpha', 'Garden'], ['ai', 'Beta', 'Cellar']]);
-  await page.route('**/api/rule-advice?*', (route) => route.fulfill({
-    json: { ready: true, not_working: false, advice: [{ text: 'Alpha', verdict: 'broken', reason: 'It is short.', rewrite: 'Letters about alpha' }] },
-  }));
-  await open(page, 'collections/1');
+  await alphaFails(page);
+  await open(page);
   const { sent, release } = await holdSaves(page);
   await press(page, 'Use this');
   await expect.poll(() => sent.length).toBe(1);
-  await press(page, 'Change: Beta');
-  await what(page).fill('Beta, changed');
-  release();
-  await expect(panelOf(page).getByRole('button', { name: 'Change: Letters about alpha' })).toBeVisible();
-
-  await expect(what(page)).toHaveValue('Beta, changed');
-  await expect(what(page)).toBeFocused();
+  await press(page, 'Change: Alpha');
+  await ruleForm(page).getByRole('combobox', { name: 'Goes to' }).selectOption({ label: 'Cellar' });
   await press(page, 'Save');
-  await expect.poll(() => stored(page)).toEqual(['Letters about alpha > Garden', 'Beta, changed > Cellar']);
+  await expect(page.locator('.toast')).toContainText('Not saved');
+  release();
+
+  await expect(what(page)).toHaveValue('Letters about alpha');
+  await expect(ruleForm(page).getByRole('combobox', { name: 'Goes to' }).locator('option:checked')).toHaveText('Cellar');
+  await expect.poll(() => stored(page)).toEqual(['Letters about alpha > Garden', 'Beta > Cellar']);
+  await press(page, 'Save');
+  await expect.poll(() => stored(page)).toEqual(['Letters about alpha > Cellar', 'Beta > Cellar']);
 });
 
 test('of two rules that say the same, the one opened is the one changed, also after one above it goes', async ({ page }) => {

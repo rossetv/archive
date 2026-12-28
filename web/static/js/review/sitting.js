@@ -586,7 +586,7 @@ function add(rows) {
 
 // Something else is asked from here on: on is a new object each time.
 function begin() {
-  R.since = performance.now();
+  R.since = R.laid = performance.now();
   R.on = cur() && !R.ended ? { step: cur(), at: cur().at } : null;
 }
 
@@ -629,8 +629,8 @@ function finish(how) {
 // on is the question the answer was drawn for: once another is asked, it is nobody's answer.
 const once = (on, e, fn) => {
   if (!R || !on || on !== R.on || R.loading || R.saving) return false;
-  const age = (e?.timeStamp ?? performance.now()) - R.since;
-  if (age < 350 || (e?.detail > 1 && age < 1000)) return false;
+  const at = e?.timeStamp ?? performance.now();
+  if (at - R.since < 350 || (e?.detail > 1 && at - R.laid < 1000)) return false;
   fn();
   return true;
 };
@@ -1114,6 +1114,7 @@ function edit(replace) {
   const q = doubt();
   if (joinable(q.field)) cur().how[q.field] = pressed(cur().data.doc, q, cur().picks[q.field], undefined, replace);
   R.editing = true;
+  R.laid = performance.now();
   question();
 }
 
@@ -1140,6 +1141,7 @@ function cancel() {
   delete cur().seen[field];
   delete cur().how[field];
   R.editing = false;
+  R.laid = performance.now();
   question();
 }
 
@@ -1160,7 +1162,7 @@ export function open(ctx, view, { rows, total, asked, wanted, ends = false, grou
   };
   R = {
     ctx: { ...ctx, toast }, view, wanted, ends, groups, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false, round: false,
-    problem: null, on: null, seq: 0, since: 0,
+    problem: null, on: null, seq: 0, since: 0, laid: 0,
     get step() { return this.trail[this.pos]; },
     // Those that come after the one on show, in their order.
     get ahead() { return cur() ? ahead(cur()) : waiting(); },
@@ -1219,6 +1221,8 @@ const ACTIONS = {
     sending(() => undo(step, R.ctx), 'Not undone', step);
   },
   suggest,
+  // Other buttons lie under the pointer from here on, with the same question.
+  moved() { R.laid = performance.now(); },
   leaving() {
     if (!typed()) return true;
     // A second ask while the first is still being answered gets the same answer.

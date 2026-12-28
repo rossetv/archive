@@ -163,6 +163,26 @@ test.describe('an action', () => {
     expect(taken).toEqual([false, false, 0, true]);
   });
 
+  test('by the second click of a double click on what put it there is not taken, though the question is an old one', async ({ page }) => {
+    const taken = await page.evaluate(async () => {
+      w.paper(1);
+      await w.open({ ends: true });
+      await new Promise((done) => setTimeout(done, 1100));
+      const { s } = w;
+      const now = (detail) => ({ timeStamp: performance.now() + 50, detail });
+      const second = () => s.answer(s.on, 'Notice', false, now(2));
+      s.edit(s.on, true, now(1));
+      const said = [second()];
+      s.cancel(s.on);
+      said.push(second());
+      await new Promise((done) => setTimeout(done, 1100));
+      s.moved();
+      said.push(second(), w.sent().length, s.answer(s.on, 'Notice', false, now(1)));
+      return said;
+    });
+    expect(taken).toEqual([false, false, false, 0, true]);
+  });
+
   test('saved after the sitting has ended is still said to be filed, in its collection', async ({ page }) => {
     const said = await page.evaluate(async () => {
       w.paper(1, { doubts: [{ field: 'collection', why: '', others: [] }], waiting: true, fix: 'collection' });

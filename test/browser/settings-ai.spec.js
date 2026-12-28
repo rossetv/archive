@@ -398,3 +398,68 @@ test('a rebuild of the search index shows how far it is', async ({ page }) => {
   await page.goto('/#/settings/ai');
   await expect(panel(page)).toContainText('Rebuilding the search index: 42%. Searching for words keeps working.');
 });
+
+test('a first key says before the press what it starts, and no later key does', async ({ page }) => {
+  await faked(page, noKeys);
+  await page.goto('/#/settings/ai');
+  const line = (provider) => key(page, provider).getByText('Archive then chooses a model for reading and one for filing');
+  await key(page, 'openai').getByRole('button', { name: 'Add the OpenAI key' }).click();
+  await expect(line('openai')).toBeVisible();
+  await key(page, 'openai').getByLabel('OpenAI key', { exact: true }).fill('sk-made-up');
+  await key(page, 'openai').getByRole('button', { name: 'Save and test' }).click();
+  await panel(page).getByRole('button', { name: 'Leave it off' }).click();
+
+  await key(page, 'openai').getByRole('button', { name: 'Replace the OpenAI key' }).click();
+  await expect(key(page, 'openai').getByLabel('OpenAI key', { exact: true })).toBeVisible();
+  await expect(line('openai')).toBeHidden();
+  await key(page, 'anthropic').getByRole('button', { name: 'Add the Anthropic key' }).click();
+  await expect(key(page, 'anthropic').getByLabel('Anthropic key', { exact: true })).toBeVisible();
+  await expect(line('anthropic')).toBeHidden();
+});
+
+test('a panel filled anew leaves no older round of asking how far the rebuild is', async ({ page, expectError }) => {
+  const state = await (await page.request.get('/api/settings/ai')).json();
+  state.reindex = { running: true, percent: 42 };
+  let asked = 0;
+  let gate;
+  await page.route('**/api/settings/ai', async (route) => {
+    if (route.request().method() === 'PUT') return route.fulfill({ status: 409, json: { error: 'changed meanwhile', stale: true } });
+    asked += 1;
+    await gate;
+    return route.fulfill({ json: state });
+  });
+  await page.clock.install();
+  await page.goto('/#/settings/ai');
+  await expect(panel(page)).toContainText('42%');
+  await expect(menu(page, FILES).getByRole('option', { name: 'OpenAI · gpt-4.1' })).toBeAttached();
+  await page.clock.pauseAt(Date.now() + 1000);
+  // Time for the page to act on what it was answered.
+  const settled = () => page.waitForTimeout(200);
+
+  let answer;
+  gate = new Promise((resolve) => { answer = resolve; });
+  const before = asked;
+  await page.clock.runFor(5000);
+  await expect.poll(() => asked).toBe(before + 1);
+  expectError(409, '/api/settings/ai');
+  await menu(page, FILES).selectOption('openai/gpt-4.1');
+  // The panel is filled anew while that answer is still on its way, and is done two seconds after it came.
+  let drawn;
+  const held = new Promise((resolve) => { drawn = resolve; });
+  await page.route('**/api/health', async (route) => { await held; await route.fallback(); });
+  await panel(page).getByRole('button', { name: 'Reload' }).click();
+  answer();
+  await settled();
+  await page.clock.runFor(2000);
+  drawn();
+  await settled();
+
+  const from = asked;
+  for (let second = 0; second < 12; second += 1) {
+    await page.clock.runFor(1000);
+    await page.waitForTimeout(50);
+  }
+  // One round asks twice in twelve seconds, and two would ask four times.
+  expect(asked - from).toBeGreaterThan(0);
+  expect(asked - from).toBeLessThanOrEqual(2);
+});

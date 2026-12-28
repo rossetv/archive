@@ -1,5 +1,5 @@
 // The place on Activity to come back to: what was shown, what was open, and where the row last pressed stood.
-import { parse } from '../router.js';
+import { parse, replace } from '../router.js';
 import { getActivity, setActivity } from '../library/context.js';
 import { A } from './ui.js';
 
@@ -13,7 +13,18 @@ export function nameOf(el) {
   return part && row.dataset.key ? `.sect[data-key="${part.dataset.key}"] [data-key="${CSS.escape(row.dataset.key)}"]` : null;
 }
 
-export const keptPlace = () => getActivity();
+// Whether the page's own way back to the list was taken, which adds a history entry like any other link.
+let returning = false;
+export const wayBack = () => { returning = true; };
+
+// The place to go back to, or null for a visit that starts at the top. Every entry Activity is drawn on is marked,
+// which Back, Forward and a reload find again, and a link followed to Activity does not.
+export function arrive() {
+  const back = returning || history.state?.activity;
+  returning = false;
+  replace(location.hash, { activity: true });
+  return back ? getActivity() : null;
+}
 
 export function keepPlace() {
   const mine = A.st;

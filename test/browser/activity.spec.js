@@ -195,18 +195,45 @@ test('Back from a document finds Activity as it was left, older entries and all'
   await stands(page, left);
 });
 
-test('the menu brings Activity back as it was, and pressed on Activity goes to the top with All', async ({ page }) => {
+test('the menu opens Activity fresh with All, while Back and a reload bring it back as it was', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Main' });
+  const chip = (name) => page.getByRole('button', { name, exact: true });
+  const scrolled = () => page.evaluate(() => scrollY);
+  const narrowed = async () => {
+    await expect(chip('Documents')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(scrolled).toBeGreaterThan(500);
+  };
+  const fresh = async () => {
+    await expect(chip('All')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(scrolled).toBe(0);
+  };
+  await page.goto('/#/activity');
+  await chip('Documents').click();
+  await expect(chip('Documents')).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => scrollTo(0, 600));
+  await nav.getByRole('link', { name: 'Library' }).click();
+  await expect(page).toHaveURL(/#\/library$/);
+  await page.goBack();
+  await narrowed();
+  await page.reload();
+  await narrowed();
+  await nav.getByRole('link', { name: 'Library' }).click();
+  await expect(page).toHaveURL(/#\/library$/);
+  await nav.getByRole('link', { name: 'Activity' }).click();
+  await fresh();
+  // What is seen now is what a later Back returns to, also to the earlier visit.
+  await page.goBack();
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/activity$/);
+  await fresh();
+});
+
+test('pressed on Activity, the menu goes to the top with All', async ({ page }) => {
   await page.goto('/#/activity');
   await page.getByRole('button', { name: 'Documents', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Documents', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.evaluate(() => scrollTo(0, 600));
-  await nav.getByRole('link', { name: 'Library' }).click();
-  await expect(page).toHaveURL(/#\/library$/);
-  await nav.getByRole('link', { name: 'Activity' }).click();
-  await expect(page.getByRole('button', { name: 'Documents', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(500);
-  await nav.getByRole('link', { name: 'Activity' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity' }).click();
   await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 });
@@ -224,25 +251,28 @@ test('Back from a held email finds Activity as it was left', async ({ page, stan
   await expect(entries(page)).toHaveCount(0);
   await page.goBack();
   await stands(page, left);
+  // The email's own way back is one too.
+  await link.click();
+  await expect(entries(page)).toHaveCount(0);
+  await page.locator('.letter-back').click();
+  await stands(page, left);
 });
 
 test.describe('after signing out', () => {
   test.use({ ownStandin: true });
 
-  test('the next person starts Activity at the top', async ({ page, standin, expectError }) => {
+  test('the next person finds nothing of where Activity was left', async ({ page, standin, expectError }) => {
+    const kept = () => page.evaluate(() => sessionStorage.getItem('archive-activity'));
     await answerFirstPages(page);
-    const left = await farDown(page);
-    await page.evaluate(() => { location.hash = '#/library'; });
-    await expect(page).toHaveURL(/#\/library$/);
+    await farDown(page);
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' }).click();
+    await expect.poll(kept).not.toBeNull();
     await endsSession(page);
     expectError(401, '/api/me');
     await signOutFromMenu(page);
     await page.getByRole('link', { name: 'Use email and password' }).click();
     await signIn(page, standin, 'sam');
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
-    await expect(entries(page).first()).toBeVisible();
-    expect(await page.evaluate(() => scrollY)).toBe(0);
-    expect(await entries(page).count()).toBeLessThan(left.count);
+    await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toHaveCount(0);
+    expect(await kept()).toBeNull();
   });
 });

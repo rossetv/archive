@@ -7,7 +7,7 @@ import { held } from './activity/held.js';
 import { choose, lately, PAGE } from './activity/lately.js';
 import { letter } from './activity/letter.js';
 import { needsLook } from './activity/needs.js';
-import { goTo, keepPlace, keptPlace, nameOf, onPopstate } from './activity/place.js';
+import { arrive, goTo, keepPlace, nameOf, onPopstate, wayBack } from './activity/place.js';
 import { A, hold, patch } from './activity/ui.js';
 
 // How long until the next look: soon while something is being read, seldom when idle.
@@ -31,14 +31,19 @@ export async function render(root, params, ctx) {
   }
   // The question before an undo that deletes is drawn as Settings draws it.
   addStylesheet('/css/settings/taxonomy.css');
-  const place = params.mail ? null : keptPlace();
+  const place = params.mail ? null : arrive();
   const [show, count] = [place?.show ?? 'all', place?.count ?? PAGE];
   A.st = { root, ctx, data: null, timer: null, asked: 0, loading: false, stale: false, pause: 0, warned: warned(ctx.me()?.warnings), waiting: null, reach: new Set(),
     // The chip and how many entries are asked for, those of what is shown, and what a person has opened or closed.
     show, count, shown: { show, count }, plain: false, open: new Map(place?.open), keys: new Map(), mail: params.mail && { id: params.mail },
     // The place to go back to once the list is drawn, and the row last pressed.
     place, pressed: null };
-  root.addEventListener('click', (e) => { if (A.st) A.st.pressed = nameOf(e.target) ?? A.st.pressed; }, true);
+  root.addEventListener('click', (e) => {
+    if (!A.st) return;
+    A.st.pressed = nameOf(e.target) ?? A.st.pressed;
+    // Only the email's own page links to the list from within.
+    if (toList(e)) wayBack();
+  }, true);
   document.addEventListener('click', onActivityLink);
   addEventListener('popstate', onPopstate);
   addEventListener('pagehide', keepPlace);
@@ -48,10 +53,12 @@ export async function render(root, params, ctx) {
   await load();
 }
 
+// A plain press on a link to the list.
+const toList = (e) => !(e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) && !!e.target.closest('a[href="#/activity"]');
+
 // A link to Activity, followed while on it: the whole list again, from the top.
 function onActivityLink(e) {
-  if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !e.target.closest('a[href="#/activity"]')) return;
-  if (!A.st || A.st.mail) return;
+  if (!toList(e) || !A.st || A.st.mail) return;
   e.preventDefault();
   scrollTo(0, 0);
   choose('all');

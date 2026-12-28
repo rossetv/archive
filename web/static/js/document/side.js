@@ -711,8 +711,8 @@ export function historyList() {
 export function along(status) {
   const here = place();
   return h('div', { class: 'along', 'data-key': 'along' },
-    // In the Trash, the way back is to where one was there.
-    toTrash() ? h('a', { class: 'back', href: kept.at || '#/trash' }, icon('chevron-left', 's'), 'Trash') :
+    // In the Trash, the way back is to this paper there, where it was opened from it.
+    toTrash() ? h('a', { class: 'back', href: kept.at === `#/trash?paper=${st.doc.id}` ? kept.at : '#/trash' }, icon('chevron-left', 's'), 'Trash') :
     h('a', { class: 'back', href: '#/library' }, icon('chevron-left', 's'), 'Library'),
     status,
     here && neighbours(here));

@@ -80,6 +80,10 @@ export async function moveToTrash() {
   });
 }
 
+// What only the flight needs is not waited for longer than this.
+const LATE = 300;
+const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // The paper as a picture of its own, over the page, to be flown somewhere.
 const ghost = (src, at, width) => h('img', { class: 'td-fly', src, alt: '', style: { left: `${at.left}px`, top: `${at.top}px`, width: `${width}px` } });
@@ -105,10 +109,10 @@ function toTrashTab(mine) {
 async function flyHome(mine, d) {
   const folder = d.collection;
   if (!folder) return;
-  const found = await folderCounts.folderOf(mine.ctx, folder).catch(() => null);
   let home = [...document.querySelectorAll('.td-kept .td-fold')].find((el) => el.getClientRects().length);
+  const found = !home && await Promise.race([folderCounts.folderOf(mine.ctx, folder).catch(() => null), pause(LATE)]);
   let rise;
-  if (!home && found) {
+  if (found) {
     home = folderCard(found, { size: 'mid' });
     rise = h('div', { class: 'td-rise', 'aria-hidden': 'true', inert: true }, home);
     document.body.append(rise);
@@ -127,10 +131,11 @@ async function flyHome(mine, d) {
   copy.remove();
   // The count goes up where the folder stands.
   folderCounts.forget();
-  const now = await folderCounts.folderOf(mine.ctx, folder).catch(() => null);
-  const count = home.querySelector('small');
-  if (count && now?.count != null) count.textContent = words.papers(now.count);
-  await new Promise((r) => setTimeout(r, still() ? 900 : 300));
+  folderCounts.folderOf(mine.ctx, folder).then((now) => {
+    const count = home.querySelector('small');
+    if (count && now?.count != null) count.textContent = words.papers(now.count);
+  }, () => {});
+  await pause(still() ? 900 : LATE);
   rise?.remove();
 }
 
@@ -169,17 +174,21 @@ export async function restore() {
         return await reloadRefused(mine, e);
       }
     }
+    // Done: what is left is to show it.
+    clearTimeout(ring);
+    if (mine.ringing) {
+      mine.ringing = false;
+      redraw();
+    }
     if (st === mine) await flyHome(mine, doc);
     folderCounts.forget();
     mine.ctx.toast(words.backOne(doc), { kind: 'ok' });
     mine.ctx.refreshMe();
-    if (st === mine) {
-      await load();
-      // The page stays, now the ordinary one, and the keyboard goes on to what throws it away again.
-      (mine.sheet?.panel ?? mine.root).querySelector('[aria-label="Move to Trash"]')?.focus({ preventScroll: true });
-    }
+    if (st === mine) await load();
   } finally {
     busy(false);
+    // The button pressed has gone with the Trash. Not on to one that acts, which a second Enter would press.
+    if (st === mine && document.activeElement === document.body) document.getElementById('page')?.focus({ preventScroll: true });
   }
 }
 

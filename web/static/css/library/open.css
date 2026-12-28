@@ -80,6 +80,10 @@
 @keyframes l-open-wait { from { opacity: 0; } }
 
 /* ---------- widths ---------- */
+/* A search's words take what they need, and only the rest goes to the gap, which else would halve it with them. */
+@media (width >= 700px) {
+  .l-open-head > .l-find-head:not(.l-find-bare) { flex: 999 1 0; max-width: max-content; }
+}
 /* Narrower than this, overlapping leaves no room for the names: a row to swipe. */
 @media (width < 1000px) {
   .l-open-fan, .l-open-fan.big { display: flex; overflow-x: auto; min-height: 0; margin: 0 calc(-1 * var(--space-16)) 28px; padding: var(--space-20) var(--space-16) 0; scrollbar-width: none; scroll-snap-type: x proximity; }

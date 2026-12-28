@@ -39,9 +39,6 @@ function marked(text, quote, at) {
   return a >= b ? [at.text] : [at.text.slice(0, a), h('mark', null, at.text.slice(a, b)), at.text.slice(b)];
 }
 
-// The name of the page before the sheet, which other modules may still import.
-export function rules() {}
-
 export async function sheet(el, p, { arg, changed, askBox } = {}) {
   // What is asked about after the panel has closed, which takes its own questions with it, is asked over the page.
   const asking = { ...p.ctx, sheet: (content, options) => (p.open ? p.ctx.sheet(content, options) : overlaySheet(content, options)) };
@@ -108,18 +105,25 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     if (made.length) offer(asking, { subject: { rules: made }, at: p.open ? slot : undefined });
   };
 
-  // change(copy) is made on the newest list; show() draws it here at once.
-  const save = async (change, show, before = texts()) => {
+  // change(copy) is made on the newest list; show() draws it here at once. then() follows once it is made.
+  const save = async (change, show, before = texts(), then) => {
     pending += 1;
     show?.();
     draw();
-    const answer = await saveNow(p, 'rules', change, { undo: () => { adopt(); draw(); } });
+    // Until the first try is over, this one is among those counted; a later "Try again" is not.
+    let counted = 1;
+    const done = () => {
+      if (pending <= counted) {
+        adopt();
+        draw();
+        written(before);
+      }
+      then?.();
+    };
+    const answer = await saveNow(p, 'rules', change, { done, undo: () => { adopt(); draw(); } });
+    counted = 0;
     pending -= 1;
-    if (!answer || pending) return Boolean(answer);
-    adopt();
-    draw();
-    written(before);
-    return true;
+    return Boolean(answer);
   };
 
   /* ---------- the changes ---------- */
@@ -173,8 +177,8 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
       const over = list.indexOf(gone?.over);
       at = under >= 0 ? under : over >= 0 ? over + 1 : list.length;
       list.splice(at, 0, ...lines.map((text) => ({ text })));
-    }).then((done) => {
-      if (done && gone) deleted.splice(deleted.indexOf(gone), 1);
+    }, texts(), () => {
+      if (deleted.includes(gone)) deleted.splice(deleted.indexOf(gone), 1);
       draw();
       const row = rowOf.get(list.find((x) => x.text === lines[0]));
       row?.el.querySelector('.ink')?.focus({ preventScroll: true });

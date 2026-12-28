@@ -34,6 +34,17 @@ function startedAgain(restarted) {
   return restarted.documents ? ` ${plural(restarted.documents, 'document', 'documents')} started again.` : '';
 }
 
+// The last list each provider gave, kept in the browser: the menus are full at once while it is asked again.
+const lastLists = {};
+try {
+  const kept = JSON.parse(localStorage.getItem('archive-models'));
+  const model = (m) => typeof m?.id === 'string' && typeof m.name === 'string' && Array.isArray(m.purposes);
+  for (const p of Object.keys(PROVIDERS)) if (Array.isArray(kept?.[p]) && kept[p].every(model)) lastLists[p] = kept[p];
+} catch { /* private mode or not JSON: no lists yet */ }
+const keepLists = () => { try { localStorage.setItem('archive-models', JSON.stringify(lastLists)); } catch { /* lasts until reload */ } };
+// How often each provider's key has changed here: a list asked for before is not kept, whichever panel asked.
+const changes = {};
+
 // The panel is taller while there is something to say above the jobs.
 let tall = false;
 
@@ -64,33 +75,54 @@ export const panel = {
     const names = new Map();
     const learn = () => { for (const [k] of JOBS) if (s[k].name) names.set(`${s[k].provider}/${s[k].model}`, s[k].name); };
     learn();
+    const learnListed = (provider, models) => { for (const m of models) if (!names.has(`${provider}/${m.id}`)) names.set(`${provider}/${m.id}`, m.name); };
     const named = ({ provider, model }) => names.has(`${provider}/${model}`) && `${PROVIDERS[provider]} · ${names.get(`${provider}/${model}`)}`;
 
     /* ---------- the providers' lists ---------- */
 
-    // A provider's models, or 'failed'; nothing yet while it is asked.
+    // A provider's models, or 'failed'; nothing yet while it is asked and none is kept. A kept list whose key has
+    // gone is not used.
     const lists = {};
+    for (const [x, models] of Object.entries(lastLists)) if (usable(x)) { lists[x] = models; learnListed(x, models); }
     const asked = {};
+    // Those whose kept list stands because asking again failed.
+    const stale = new Set();
     // Only a provider with a working key is asked, so a fresh install makes no model calls.
     const list = (provider) => {
+      const then = changes[provider];
       asked[provider] ??= api.get(`/api/ai/models?provider=${provider}`).then((r) => r.models, () => 'failed');
       const mine = asked[provider];
       return mine.then((got) => {
         // A key replaced or removed meanwhile has had its list forgotten.
-        if (asked[provider] !== mine) return 'gone';
-        lists[provider] = got;
-        if (got !== 'failed') for (const m of got) names.set(`${provider}/${m.id}`, m.name);
-        drawJobs();
+        if (asked[provider] !== mine || changes[provider] !== then) return 'gone';
+        if (got !== 'failed') {
+          lists[provider] = lastLists[provider] = got;
+          keepLists();
+          stale.delete(provider);
+          learnListed(provider, got);
+        } else if (lists[provider] && lists[provider] !== 'failed') stale.add(provider);
+        else lists[provider] = 'failed';
+        if (p.open) drawJobs(true);
         return got;
       });
     };
-    const forget = (provider) => { delete asked[provider]; delete lists[provider]; };
+    // A replaced or removed key may offer other models.
+    const forget = (provider) => {
+      changes[provider] = (changes[provider] || 0) + 1;
+      delete asked[provider];
+      delete lists[provider];
+      delete lastLists[provider];
+      stale.delete(provider);
+      keepLists();
+    };
 
     /* ---------- the jobs ---------- */
 
     // Choices that cannot be saved yet: reading and filing are only saved together.
     let pending = {};
-    const chosen = (step) => pending[step] || s[step];
+    // Those on their way, which stand in the menus whatever is read meanwhile.
+    let going = {};
+    const chosen = (step) => going[step] || pending[step] || s[step];
 
     const rows = Object.fromEntries(JOBS.map(([step, title, why]) => {
       const select = h('select', { class: 'field', 'aria-label': title, 'data-now': true });
@@ -123,7 +155,7 @@ export const panel = {
       const value = choice.provider ? `${choice.provider}/${choice.model}` : '';
       const loading = providers.some((x) => !lists[x]);
       const offered = providers.flatMap((x) => (Array.isArray(lists[x]) ? lists[x] : []).filter((m) => m.purposes.includes(step))
-        .map((m) => ({ value: `${x}/${m.id}`, label: `${PROVIDERS[x]} · ${m.name}`, recommended: m.recommended })));
+        .map((m) => ({ value: `${x}/${m.id}`, label: (`${x}/${m.id}` === value && named(choice)) || `${PROVIDERS[x]} · ${m.name}`, recommended: m.recommended })));
       const option = (o) => h('option', { value: o.value, disabled: o.disabled }, o.label);
       const first = [];
       if (step === 'embed') first.push({ value: '', label: OFF });
@@ -143,11 +175,18 @@ export const panel = {
       select.value = value;
     }
 
-    function drawJobs() {
-      JOBS.forEach(drawJob);
+    // What comes late never changes a menu somebody may have open: it is drawn once they have left it.
+    function drawJobs(late) {
+      for (const job of JOBS) {
+        const { select } = rows[job[0]];
+        if (late && select === document.activeElement && [...select.options].some((o) => !o.disabled && !o.selected)) {
+          select.addEventListener('blur', () => drawJob(job), { once: true });
+        } else drawJob(job);
+      }
       const notes = [];
       const failed = Object.keys(PROVIDERS).some((x) => usable(x) && lists[x] === 'failed');
       if (failed && JOBS.some(([k]) => named(chosen(k)) || !chosen(k).provider)) notes.push(`${UNLISTED}.`);
+      if ([...stale].some(usable)) notes.push('Couldn’t refresh the model list.');
       if (Object.keys(pending).length) notes.push('Choose a model for reading and one for filing, and they are saved together.');
       if (!noKeys(s) && !usable('openai') && !chosen('embed').provider) {
         notes.push(`Search by meaning needs OpenAI: ${keyOf(s, 'openai').set ? 'enter its key again' : 'add an OpenAI key'} to turn it on.`);
@@ -157,9 +196,13 @@ export const panel = {
     }
 
     async function save(steps, at, from) {
+      going = { ...going, ...steps };
       const answer = await saveNow(p, 'ai', (copy) => { for (const [k, choice] of Object.entries(steps)) copy[k] = plain(choice); },
-        { at, undo: () => { pending = {}; drawJobs(); } });
+        { at, undo: () => { pending = {}; going = {}; drawJobs(); } });
+      for (const k of Object.keys(steps)) if (going[k] === steps[k]) delete going[k];
       if (!answer) return false;
+      // The panel may have been closed since: the save is made and the tile read anew all the same.
+      if (!p.open) { p.ctx.refreshMe().catch(() => {}); return true; }
       s = answer;
       learn();
       pending = {};
@@ -184,7 +227,7 @@ export const panel = {
     // Another model for search by meaning prepares every document again, which is paid.
     function askEmbed(choice, title, label) {
       confirmDialog(p.ctx, {
-        title, label, danger: false, keep: s.embed.provider ? 'Keep it as it is' : 'Leave it off', at: rows.embed.row,
+        title, label, danger: false, keep: chosen('embed').provider ? 'Keep it as it is' : 'Leave it off', at: rows.embed.row,
         desc: 'Every document is prepared again in the background, which is paid. Searching for words keeps working meanwhile.',
       }, () => { set('embed', choice); });
     }
@@ -196,7 +239,8 @@ export const panel = {
       if (step !== 'embed' || !provider) { set(step, choice); return; }
       // The menu stands as saved until the yes.
       drawJob([step]);
-      askEmbed(choice, s.embed.provider ? 'Use another model for search by meaning?' : 'Turn on search by meaning?', s.embed.provider ? 'Change it' : 'Turn it on');
+      const on = chosen('embed').provider;
+      askEmbed(choice, on ? 'Use another model for search by meaning?' : 'Turn on search by meaning?', on ? 'Change it' : 'Turn it on');
     }
 
     async function tryJob(step) {
@@ -299,16 +343,23 @@ export const panel = {
           test: async (body) => { tried = await api.post('/api/settings/ai/test', { provider, key: body[`${provider}_key`] }); return tried; },
           // A key the provider refuses cannot be saved at all.
           anyway: (result) => !result.refused && !result.error,
-          then(answer) {
+          // What follows from a new key starts with its save, so that closing the panel does not stop it.
+          async put(body) {
+            const answer = await api.put('/api/settings/ai', body);
+            forget(provider);
             s = answer;
+            if (usable(provider)) suggest(provider, first, provider === 'openai' && !hadOpenAI);
+            return answer;
+          },
+          then(answer) {
+            // A choice of models may have been saved since.
+            s = held('ai');
             restarted = answer.restarted;
             field.value = '';
-            forget(provider);
             close();
             tell(said, true, `${tried?.ok ? 'The key works.' : 'Saved.'}${startedAgain(restarted)}`);
             drawAll();
             after();
-            if (usable(provider)) suggest(provider, first, provider === 'openai' && !hadOpenAI);
           },
         });
         form = h('form', { class: 'inline-form', onsubmit: (e) => { e.preventDefault(); bar.querySelector('.btn.primary')?.click(); } },
@@ -385,7 +436,7 @@ export const panel = {
       for (const k of Object.values(keys)) k.draw();
       top.draw();
       poll();
-      for (const x of Object.keys(PROVIDERS)) if (usable(x) && !lists[x]) list(x);
+      for (const x of Object.keys(PROVIDERS)) if (usable(x)) list(x);
     }
 
     // The banner at the top of every page and the line above the board tell how the keys are doing.

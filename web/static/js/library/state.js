@@ -19,7 +19,6 @@ export const SORT_LABEL = { best: 'Best match', newest: 'Newest', oldest: 'Oldes
 export const fmtN = (n) => Number(n || 0).toLocaleString('en-GB');
 export const fmtDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `${d} ${MON3[m - 1]} ${y}`; };
 export const pageOf = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-export const viaText = (v) => (!v ? '' : v.how === 'email' ? `Email from ${v.from}` : v.how === 'upload' ? `Uploaded by ${v.by}` : `Claude, for ${v.for}`);
 // Like append, but takes lists and skips the empty slots of a conditional.
 export function put(el, ...kids) {
   clear(el);

@@ -1,8 +1,8 @@
 // One paper as it lies on the desk or in what is open.
 import { h, svg, mark } from '../dom.js';
-import { fold, reasonText, showFirstPage } from '../common.js';
+import { fold, reasonText, showFirstPage, viaText } from '../common.js';
 import { amountText, attributes, valueText } from '../attributes.js';
-import { S, T, M, title, stepLabel, viaText, layer, piled, opened } from './state.js';
+import { S, T, M, title, stepLabel, layer, piled, opened } from './state.js';
 import { openPaper } from './view.js';
 import { closeDocs } from './meaning.js';
 

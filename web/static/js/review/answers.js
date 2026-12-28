@@ -31,14 +31,22 @@ export const labelOf = (q, at, of) => labelFor(q.field) + (of > 1 ? `, ${at + 1}
 // What an answer is sent as: an account goes by its ID, though it is written with its provider.
 export const valueOf = (c) => c.id ?? c.value;
 
-const candidates = (q) => [q.guess, ...q.others].filter(Boolean);
+const candidates = (q) => [q.guess, ...(q.others ?? [])].filter(Boolean);
 
-// The likeliest answer: what the document has, else, of an attribute, what was read on it.
-export function likeliest(doc, q) {
+// What the document has, else, of an attribute, what was read on it.
+function onDocument(doc, q) {
   const kind = isAdded(q.field) ? attributeOf(q.field).kind : null;
   // An account is offered before the document holds it.
   if (kind === 'id') return q.guess ? valueOf(q.guess) : null;
   return current(doc, q.field) ?? (kind && q.guess ? q.guess.value : null);
+}
+
+// The likeliest answer: that, else, with nothing in the document, the one value suggested.
+export function likeliest(doc, q) {
+  const has = onDocument(doc, q);
+  if (has || current(doc, q.field)) return has;
+  const [one, ...rest] = candidates(q).map(valueOf);
+  return one !== undefined && rest.every((v) => alike(q.field, one, v)) ? one : null;
 }
 
 // Where a typed name can be added to others. People's replaces: they are most often asked about because a name is wrong.
@@ -101,7 +109,8 @@ export function answerButtons(data, q, { collections, pick, other, small }) {
   const adds = joinable(field) && namesIn(likeliest(data.doc, q)).length > (now ? 0 : 1);
   const lone = adds && namesIn(now).length === 1;
   const all = choices(data, q);
-  const likely = likeliest(data.doc, q);
+  // A document's own page, whose buttons are small, puts forward only what is in the document.
+  const likely = (small ? onDocument : likeliest)(data.doc, q);
   const written = (v) => (kind === 'id' ? candidates(q).find((c) => valueOf(c) === v).value : shown(field, v));
   const both = printedIds(q);
   const none = chip(`No ${wordFor(field)}`, null, true);

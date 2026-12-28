@@ -167,8 +167,18 @@ test.describe('on a paper of its own', () => {
     await expect(bar(page).getByRole('status')).toHaveText('');
   });
 
-  test('where no date is likely, the button that asks for another one stands out', async ({ page, standin }) => {
-    await paper(page, standin, [doubt('date', 'The date is missing', ['2026-12-14'])], { date: '' });
+  test('with no date on the paper, the one date suggested is the answer Enter gives', async ({ page, standin }) => {
+    const id = await paper(page, standin, [doubt('date', 'The date is missing', ['2026-12-14'])], { date: '' });
+    await page.goto(`/#/review/${id}`);
+    await readIt(page);
+    await expect(bar(page).locator('[data-main]')).toHaveText('14 December 2026');
+    await expect(bar(page).locator('[data-main]')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await (await page.request.get(`/api/documents/${id}`)).json()).date).toBe('2026-12-14');
+  });
+
+  test('where several dates are suggested, the button that asks for another one stands out', async ({ page, standin }) => {
+    await paper(page, standin, [doubt('date', 'Two dates appear on it', ['2026-12-14', '2026-12-21'])], { date: '' });
     await page.goto('/#/activity');
     await expect(bar(page).locator('[data-main]')).toHaveText('Another date…');
   });

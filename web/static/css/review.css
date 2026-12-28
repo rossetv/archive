@@ -43,7 +43,8 @@
 :is(.rv-look, .rv-under, .rv-strip, .rv-foot, .rv-facts, .rv-bar, .rv-skip, .rv-told, .rv-left, .dk-ask-top)[hidden] { display: none; }
 
 /* ---- the question ---- */
-.rv-bar.dk-ask { max-height: calc(100% - 40px); overflow-y: auto; }
+/* The card's tone over the wood's, so that the edges of the pile do not show through it. */
+.rv-bar.dk-ask { max-height: calc(100% - 40px); overflow-y: auto; background: linear-gradient(var(--dk-card), var(--dk-card)) var(--dk-wood); }
 .rv-q { outline: none; }
 .dk-ask-top > .rv-name { display: flex; min-width: 0; }
 .rv-name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
@@ -161,6 +162,9 @@
 /* ---- one column: grown it is the whole screen, the question at its foot ---- */
 @media (width < 900px) {
   .rv-stage, .rv-under > div, .rv-look { top: 26px; width: calc(100% - 28px); }
+  /* On one line Skip takes what is left; on a line of its own, the answers above share the whole width. */
+  .dk-ask:not(.editing) .rv-answers:has(> .rv-skip:not([hidden])) > * > .btn:not(.rv-skip) { flex: 1 1 auto; }
+  .dk-ask .rv-answers > .rv-skip { flex: 999 0 auto; justify-content: flex-end; }
   .rv-look > span { top: -11px; right: -9px; width: 44px; height: 44px; }
   .dk .dk-pile.dk-grown { display: flex; flex-direction: column; height: calc(100% - var(--rv-kb, 0px)); }
   .dk-grown .rv-stage { flex: 1; margin-top: 76px; }

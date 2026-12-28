@@ -2,7 +2,7 @@
 // beside it the card of details, with what goes through filed documents on it.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { api } from '../api.js';
+import { api, SAVE_LIMIT } from '../api.js';
 import { blankNote, note, pile } from '../art.js';
 import * as ask from './ask.js';
 import * as attributes from './attributes.js';
@@ -39,7 +39,7 @@ async function add(ctx, changed, redraw) {
   const send = () => post('rules', async (copy) => {
     if (copy.rules.length >= copy.max) throw new Error(`You have all ${copy.max} instructions. Delete one to add this.`);
     before = copy.rules.map((x) => x.text);
-    const answer = await api.post('/api/rules/add', { text, version: copy.version });
+    const answer = await api.post('/api/rules/add', { text, version: copy.version }, { timeout: SAVE_LIMIT });
     version = answer.version;
     return answer;
   });

@@ -275,9 +275,14 @@ const thing = (cls, ...kids) => h('span', { class: cls, 'aria-hidden': 'true' },
 
 function button({ key, name, pic, current, fn, from, label, more }) {
   return h('button', {
-    type: 'button', 'data-nav': true, 'data-key': key, title: name, 'aria-label': label, 'aria-current': current ? 'true' : null,
+    type: 'button', 'data-nav': true, 'data-key': key, 'aria-label': label, 'aria-current': current ? 'true' : null,
     'aria-haspopup': more ? 'menu' : null, 'aria-expanded': more ? 'false' : null, 'data-from': from && JSON.stringify(from),
     onclick: (e) => fn(e.currentTarget),
+    // Only for a name that is cut: a label or the name itself says the others.
+    onpointerenter: (e) => {
+      const said = e.currentTarget.lastChild;
+      e.currentTarget.title = said.scrollWidth > said.clientWidth ? name : '';
+    },
   }, pic, h('span', { class: 'l-band-name' }, name));
 }
 

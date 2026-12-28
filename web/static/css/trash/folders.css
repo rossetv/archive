@@ -12,7 +12,7 @@ button.td-fold { cursor: pointer; }
 .td-fold-mid > .art-bigfold { --art-w: 132px; }
 .td-fold-small > .art-bigfold { --art-w: 112px; --art-name-size: var(--font-size-callout); --art-name-line: 18px; --art-count-size: var(--font-size-caption); }
 .td-fold[data-c="0"][data-c] > .art-bigfold { --art-name-size: var(--font-size-callout); --art-name-line: 18px; }
-.td-rise { position: fixed; z-index: 67; right: 0; bottom: 104px; left: 0; display: flex; justify-content: center; gap: var(--space-14); pointer-events: none; }
+.td-rise:not([inert]) { position: fixed; z-index: 67; right: 0; bottom: 104px; left: 0; display: flex; justify-content: center; gap: var(--space-14); pointer-events: none; }
 /* In the menu of all folders. */
 .td-dot { display: inline-block; width: 18px; height: 14px; margin-right: var(--space-12); border-radius: var(--radius-thumb); background: var(--c, #8a857c); vertical-align: -1px; }
 :root[data-theme='light'] .td-dot:not([class*='art-c']) { background: #a19b8f; }

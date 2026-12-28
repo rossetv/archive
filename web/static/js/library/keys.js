@@ -5,7 +5,11 @@ import { away } from './open.js';
 import { end as endPicking, pick, pickPile } from './pick.js';
 import { take } from './find.js';
 import { reveal } from './spread.js';
+import { load } from './data.js';
 import { clearSearch, closePanel, panelOpen } from './band.js';
+
+// Where the keyboard was before it went down to the desk at the foot.
+let came = null;
 
 // The way each moving key goes.
 const WAYS = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1], j: [0, 1], k: [0, -1] };
@@ -68,32 +72,52 @@ function toggle(e, at) {
 const reachable = (el) => !el.closest('[inert]') && el.checkVisibility({ visibilityProperty: true });
 const middle = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
 
-// To the nearest thing that lies that way.
+// To the nearest thing that lies that way. The desk at the foot is fixed over the page, so it is gone to only when
+// nothing in the page lies that way.
 function move(e) {
   const [x, y] = WAYS[e.key];
   const panel = document.activeElement?.closest('.l-band-panel');
   // The paper last on may be so far out of sight that it has left the page.
   if (!panel && !document.activeElement?.closest('[data-nav]') && T.current) reveal(T.current);
-  const all = [...(panel ?? T.lib).querySelectorAll('[data-nav]'), ...(panel ? [] : T.searchEl.querySelectorAll('.l-band-dock [data-nav]'))].filter(reachable);
+  const page = [...(panel ?? T.lib).querySelectorAll('[data-nav]')].filter(reachable);
+  const foot = panel ? [] : [...T.searchEl.querySelectorAll('.l-band-dock [data-nav]')].filter(reachable);
   const from = document.activeElement?.closest('[data-nav]');
+  const atFoot = foot.includes(from);
   let best = null;
-  if (!from || !all.includes(from)) {
+  if (!from || !(atFoot || page.includes(from))) {
+    const all = [...page, ...foot];
     best = all.find((el) => el.dataset.id && Number(el.dataset.id) === T.current) ?? all.find((el) => el.dataset.id) ?? all[0];
+  } else if (atFoot && y < 0 && page.includes(came)) {
+    best = came;
   } else {
-    const [ax, ay] = middle(from);
-    let least = Infinity;
-    for (const el of all) {
-      if (el === from) continue;
-      const [bx, by] = middle(el);
-      const along = (bx - ax) * x + (by - ay) * y;
-      // What lies off to a side counts for more than what lies further on.
-      const score = along + (Math.abs((bx - ax) * y) + Math.abs((by - ay) * x)) * 2.2;
-      if (along > 8 && score < least) { least = score; best = el; }
+    best = nearest(from, atFoot ? foot : page, x, y);
+    // The next papers are still on their way: the keyboard waits for them where it is.
+    if (!best && !atFoot && !panel && y > 0 && layer() === 'open' && T.next && !T.error && !T.unchecked) {
+      e.preventDefault();
+      if (!T.busy) load({ more: true });
+      return;
     }
+    best ??= nearest(from, atFoot ? page : foot, x, y);
+    if (!atFoot && foot.includes(best)) came = from;
   }
   if (!best) return;
   e.preventDefault();
   moveTo(best);
+}
+
+function nearest(from, among, x, y) {
+  const [ax, ay] = middle(from);
+  let best = null;
+  let least = Infinity;
+  for (const el of among) {
+    if (el === from) continue;
+    const [bx, by] = middle(el);
+    const along = (bx - ax) * x + (by - ay) * y;
+    // What lies off to a side counts for more than what lies further on.
+    const score = along + (Math.abs((bx - ax) * y) + Math.abs((by - ay) * x)) * 2.2;
+    if (along > 8 && score < least) { least = score; best = el; }
+  }
+  return best;
 }
 
 export function moveTo(el) {

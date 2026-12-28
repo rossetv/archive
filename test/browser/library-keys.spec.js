@@ -165,3 +165,48 @@ test('a moving key goes back to the paper last on, however far out of sight it w
   await page.keyboard.press('j');
   await expect(first).toBeFocused();
 });
+
+test('j goes down all papers to the last row before the desk at the foot, and k leads back', async ({ page }) => {
+  await page.goto('/#/library?sort=newest');
+  await expect(cards(page).first()).toBeVisible();
+  const hidden = new Set();
+  const press = async () => {
+    await page.keyboard.press('j');
+    return page.evaluate(() => {
+      const el = document.activeElement;
+      const dock = document.querySelector('.l-band-dock');
+      if (dock.contains(el)) return { atFoot: true };
+      const r = el.getBoundingClientRect();
+      // The top bar's height, and where the desk at the foot begins.
+      return { atFoot: false, under: r.top < 60 || r.bottom > dock.getBoundingClientRect().top, key: el.dataset.id || el.dataset.key };
+    });
+  };
+  let last;
+  await expect.poll(async () => {
+    const at = await press();
+    if (!at.atFoot) {
+      last = at.key;
+      if (at.under) hidden.add(at.key);
+    }
+    return at.atFoot;
+  }, { intervals: [20], timeout: 25_000 }).toBe(true);
+  expect([...hidden]).toEqual([]);
+  // Also from the far end of the desk at the foot, which stands under other papers than the one left.
+  await page.evaluate(() => {
+    const x = (el) => el.getBoundingClientRect().left;
+    const from = x(document.activeElement);
+    [...document.querySelectorAll('.l-band-dock [data-nav]')].sort((a, b) => Math.abs(x(b) - from) - Math.abs(x(a) - from))[0].focus();
+  });
+  await page.keyboard.press('k');
+  const back = await page.evaluate(() => {
+    const el = document.activeElement;
+    const from = el.getBoundingClientRect().top;
+    return {
+      key: el.dataset.id || el.dataset.key,
+      below: [...document.querySelectorAll('.l-open [data-nav]')].filter((other) => other.getBoundingClientRect().top > from + el.offsetHeight).length,
+    };
+  });
+  expect(back).toEqual({ key: last, below: 0 });
+  const { ids } = await get(page, '/api/documents/ids?sort=newest');
+  expect(ids.slice(-14).map(String)).toContain(last);
+});

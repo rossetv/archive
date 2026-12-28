@@ -287,7 +287,7 @@ function backward() {
 
 /* ---------- what is asked ---------- */
 
-// Something else is asked from here on.
+// Something else is asked from here on: on is a new object each time.
 function begin() {
   R.since = performance.now();
   R.on = cur() && !R.ended ? { step: cur(), at: cur().at } : null;
@@ -328,9 +328,11 @@ function finish(how) {
 
 // One answer at a time. A press this soon after a question appears was meant for the one before it, which nobody
 // has read yet, and so was the second click of a double click, which a system may allow a long second for.
-const once = (fn) => (e) => {
+// on is the question the answer was drawn for: once another is asked, it is nobody's answer.
+const once = (on, e, fn) => {
+  if (!R || !on || on !== R.on || R.loading || R.saving) return false;
   const age = (e?.timeStamp ?? performance.now()) - R.since;
-  if (R.loading || R.saving || age < 350 || (e?.detail > 1 && age < 1000)) return;
+  if (age < 350 || (e?.detail > 1 && age < 1000)) return false;
   fn();
   return true;
 };
@@ -362,9 +364,9 @@ async function sending(send, failed = 'Not saved', about, again) {
   done();
 }
 
-function summary(picks) {
+function summary(picks, ctx = R.ctx) {
   const text = Object.entries(picks).map(([field, value]) => (field === 'collection'
-    ? R.ctx.me().collections.find((c) => c.id === value)?.name : shown(field, value)));
+    ? ctx.me().collections.find((c) => c.id === value)?.name : shown(field, value)));
   return text.join(', ') || 'As it is';
 }
 
@@ -450,7 +452,7 @@ function submit(step) {
       return;
     }
     const picks = { ...step.picks };
-    Object.assign(step, { done: 'filed', summary: summary(picks), partly: false });
+    Object.assign(step, { done: 'filed', summary: summary(picks, ctx), partly: false });
     step.data.doc = result.doc;
     if (here) forward('filed');
     toastFiled(step, ctx, said(title, picks));
@@ -738,6 +740,12 @@ function edit(replace) {
   question();
 }
 
+function addTheKey() {
+  const step = cur();
+  R.note?.close();
+  addKey(R.ctx, step.docs, () => keyed(step));
+}
+
 function save() {
   const input = R.view.field();
   if (!input) return;
@@ -793,14 +801,24 @@ const ACTIONS = {
     R.round = false;
     visit(waiting()[0], 'back');
   },
-  // e is the event an action comes from, by which a press too early is told. True where the action was taken.
-  answer: (value, byHand, e) => once(() => answer(value, byHand))(e),
-  retry: once(retry),
-  key: once(() => { const step = cur(); R.note?.close(); addKey(R.ctx, step.docs, () => keyed(step)); }),
-  undo() { const step = cur(); message?.close(); sending(() => undo(step, R.ctx), 'Not undone'); },
-  edit: (replace, e) => once(() => edit(replace))(e),
-  save: once(save),
-  cancel,
+  // An action is given the on it was drawn for, and last the event it comes from, by which a press too early is told.
+  // It answers whether it was taken.
+  answer: (on, value, byHand, e) => once(on, e, () => answer(value, byHand)),
+  asIs: (on, e) => once(on, e, () => answer()),
+  retry: (on, e) => once(on, e, retry),
+  key: (on, e) => once(on, e, addTheKey),
+  edit: (on, replace, e) => once(on, e, () => edit(replace)),
+  save: (on, e) => once(on, e, save),
+  cancel(on) {
+    if (on !== R.on || R.loading || R.saving) return false;
+    cancel();
+    return true;
+  },
+  undo(step) {
+    if (R.loading || R.saving) return;
+    message?.close();
+    sending(() => undo(step, R.ctx), 'Not undone', step);
+  },
   suggest,
   leaving() {
     if (!typed()) return true;

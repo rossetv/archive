@@ -1,0 +1,178 @@
+// Going through the papers that need an answer, without a screen: a view that only notes what it is told, and a server
+// made up in the page.
+const { test, expect } = require('./support/fixtures');
+
+test.describe.configure({ mode: 'parallel' });
+
+test.beforeEach(async ({ page }) => {
+  // Neither Activity nor Review: a sitting stands on any screen.
+  await page.goto('/#/trash');
+  await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+  await page.evaluate(async () => {
+    const { api } = await window.appModule('api.js');
+    const sitting = await window.appModule('review/sitting.js');
+    const real = window.fetch;
+    // docs: what the server holds. calls: what it was asked, changes and whole lists alone. gate: what a change waits for.
+    const w = window.w = { docs: new Map(), calls: [], log: [], toasts: [], gate: null, answer: null, admin: true, text: null, words: null };
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    const plain = ({ doubts, ...doc }) => structuredClone(doc);
+
+    w.paper = (id, more) => {
+      const doc = {
+        id, title: `Paper ${id}`, file: `${id}.pdf`, status: 'needs', in_trash: false, actions: ['edit', 'rerun'], cause: 'doubt', can_retry: false, reason: 'Not sure',
+        doubts: [{ field: 'sender', why: 'Not sure', others: [] }], sender: { id: 1, name: 'Acme Energy' }, type: null, date: '2026-01-05',
+        people: [], tags: [], attributes: [], collection: { id: 1, name: 'Home' }, history: [], pages: 1, ...more,
+      };
+      w.docs.set(id, doc);
+      return doc;
+    };
+    w.waiting = () => [...w.docs.values()].filter((d) => d.status === 'needs').sort((a, b) => b.id - a.id).map(plain);
+    w.settle = (id) => { w.docs.get(id).status = 'ready'; };
+
+    window.fetch = async (path, init = {}) => {
+      const url = new URL(path, location.href);
+      const method = init.method || 'GET';
+      const body = init.body && JSON.parse(init.body);
+      const [, id, part] = url.pathname.match(/^\/api\/documents\/(\d+)(?:\/(\w+))?$/) || [];
+      const list = url.pathname === '/api/documents' && url.searchParams.get('status') === 'needs';
+      if (!id && !list && !/^\/api\/(bulk|values|history)/.test(url.pathname)) return real(path, init);
+      if (list) {
+        w.calls.push('list');
+        if (w.listFails) return json({ error: 'The disk is full' }, 500);
+        return json({ documents: w.waiting(), next_cursor: '' });
+      }
+      if (url.pathname.startsWith('/api/values')) return json({ values: [] });
+      const doc = w.docs.get(Number(id));
+      if (method === 'GET') {
+        if (!doc) return json({ error: 'Not found' }, 404);
+        return json(part === 'review' ? { cause: doc.cause, can_retry: doc.can_retry, reason: doc.reason, doubts: doc.doubts } : plain(doc));
+      }
+      w.calls.push({ method, path: url.pathname, body });
+      if (w.gate) await w.gate;
+      const other = w.answer?.({ method, path: url.pathname, body });
+      if (other) return other;
+      if (url.pathname === '/api/bulk') {
+        body.ids.forEach((n) => { w.docs.get(n).status = 'processing'; });
+        return json({ count: body.ids.length });
+      }
+      if (url.pathname.startsWith('/api/history')) {
+        const back = [...w.docs.values()].find((d) => d.history.some((e) => e.id === Number(url.pathname.split('/')[3])));
+        back.status = 'needs';
+        back.history = [];
+        return json({});
+      }
+      if (part === 'rerun') { doc.status = 'processing'; return json({}); }
+      if (body.sender) doc.sender = { id: 2, name: body.sender.name };
+      if (body.title) doc.title = body.title;
+      if (body.collection) doc.collection = { id: body.collection, name: 'Work' };
+      doc.status = 'ready';
+      doc.history = [...doc.history, { id: 1000 + doc.id, kind: 'edit', can_undo: true }];
+      return json(plain(doc));
+    };
+
+    const ctx = {
+      api, me: () => ({ attributes: ['sender', 'type', 'person', 'tag', 'note'].map((key) => ({ key, name: key, kind: 'one', builtin: key })), collections: [{ id: 1, name: 'Home' }, { id: 2, name: 'Work' }] }),
+      can: (right) => right !== 'manage_settings' || w.admin,
+      refreshMe: async () => {}, navigate: () => {},
+      toast(text, more = {}) { w.toasts.push({ text, ...more }); w.log.push(`said ${text}`); return { close() {} }; },
+    };
+    const named = (s) => (s.problem ? 'problem' : s.ended ? 'end' : s.step.docs.map((d) => d.id).join('+') + (s.step.done ? ` ${s.step.done}` : ''));
+    const field = document.createElement('input');
+    const view = {
+      draw() { w.text = null; w.log.push(`drew ${named(sitting.now())}`); view.question(); },
+      question() {
+        const s = sitting.now();
+        w.drawn = named(s);
+        const open = !s.ended && !s.problem && s.editing;
+        if (open !== (w.text !== null)) {
+          field.value = field.defaultValue = '';
+          field.readOnly = false;
+        }
+        if (open && s.kept() !== undefined) field.value = s.kept();
+        w.text = open ? field : null;
+      },
+      progress() {}, mark() {}, busy() {}, loading() {},
+      field: () => w.text,
+      ask: (text) => { w.log.push(`asked ${text}`); return { answer: Promise.resolve(w.leave ?? false), leave() {}, words: document.createElement('p') }; },
+      filed: (step, doc) => { w.log.push(`filed ${doc.id}`); return w.words; },
+    };
+
+    // A press long enough after the question came up.
+    w.late = () => ({ timeStamp: performance.now() + 5000, detail: 1 });
+    w.until = async (test) => {
+      for (let i = 0; i < 400; i++) {
+        if (test()) return;
+        await new Promise((done) => setTimeout(done, 10));
+      }
+      throw new Error(`never: ${test}; ${JSON.stringify(w.log)}`);
+    };
+    w.open = async (opts) => { await sitting.open(ctx, view, opts); return (w.s = sitting.now()); };
+    // What the desk reads: the newest of all that wait.
+    w.list = (count = 50, asked = performance.now()) => ({ rows: w.waiting().slice(0, count), total: w.waiting().length, asked });
+    w.read = async (...of) => { w.s.feed(w.list(...of)); await w.rest(); };
+    // Until everything under way has come back: the made-up server answers at once.
+    w.rest = () => new Promise((done) => setTimeout(done, 60));
+    w.show = () => w.drawn;
+    w.order = () => w.s.steps.map((s) => s.docs.map((d) => d.id).join('+'));
+    w.sent = () => w.calls.filter((c) => c !== 'list');
+    w.lists = () => w.calls.filter((c) => c === 'list').length;
+    w.type = (text) => { w.s.edit(w.s.on, true, w.late()); field.value = text; };
+    // The next change is made but its answer is lost, or never reaches the server.
+    w.lose = (made) => {
+      w.answer = ({ body }) => {
+        w.answer = null;
+        if (made) body.ids.forEach((n) => { w.docs.get(n).status = 'processing'; });
+        throw new TypeError('lost');
+      };
+    };
+  });
+});
+
+test.describe('an action', () => {
+  test('drawn for the question or the paper before sends nothing', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      const { s } = Object.assign(w, { s: null });
+      w.paper(1);
+      w.paper(2, { doubts: [{ field: 'sender', why: '', others: [] }, { field: 'title', why: '', others: [] }] });
+      await w.open({});
+      const first = w.s.on;
+      const taken = [w.s.answer(first, 'Acme', false, w.late())];
+      taken.push(w.s.answer(first, 'Acme', false, w.late()), w.s.asIs(first, w.late()), w.s.edit(first, true, w.late()), w.s.save(first, w.late()));
+      const second = w.s.on;
+      w.s.next();
+      await w.until(() => w.show() === '1');
+      taken.push(w.s.answer(second, 'Rent', false, w.late()), w.s.retry(second, w.late()), w.s.key(second, w.late()), w.s.cancel(second));
+      await w.rest();
+      return { s, taken, sent: w.sent(), show: w.show() };
+    });
+    expect(got.taken).toEqual([true, ...Array(8).fill(false)]);
+    expect(got.sent).toEqual([]);
+    expect(got.show).toBe('1');
+  });
+
+  test('within the first moment, or by the second click of a double click, is not taken', async ({ page }) => {
+    const taken = await page.evaluate(async () => {
+      w.paper(1);
+      await w.open({});
+      const at = (ms, detail = 1) => ({ timeStamp: w.s.since + ms, detail });
+      return [w.s.asIs(w.s.on, at(300)), w.s.asIs(w.s.on, at(900, 2)), w.sent().length, w.s.asIs(w.s.on, at(400))];
+    });
+    expect(taken).toEqual([false, false, 0, true]);
+  });
+
+  test('saved after the sitting has ended is still said to be filed, in its collection', async ({ page }) => {
+    const said = await page.evaluate(async () => {
+      w.paper(1, { doubts: [{ field: 'collection', why: '', others: [] }], waiting: true, fix: 'collection' });
+      await w.open({});
+      let go;
+      w.gate = new Promise((done) => { go = done; });
+      w.s.answer(w.s.on, 2, false, w.late());
+      await w.until(() => w.sent().length);
+      w.s.end();
+      go();
+      await w.until(() => w.toasts.length);
+      return w.toasts[0].text;
+    });
+    expect(said).toMatch(/^Filed/);
+  });
+});

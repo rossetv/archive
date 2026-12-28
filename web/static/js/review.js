@@ -168,7 +168,8 @@ async function offer(typed) {
   const names = await S.suggest(typed);
   if (!names) return;
   const q = S.doubt();
-  const pick = (v, e) => S.answer(v, false, e);
+  const { on } = S;
+  const pick = (v, e) => S.answer(on, v, false, e);
   $('.rv-chips').replaceChildren(...(q.field === 'type' ? chips(names, pick, current(S.step.data.doc, q.field))
     : typed ? chips(names.slice(0, 3), pick) : others(q, pick)));
   measure();
@@ -253,31 +254,31 @@ function peek(e, on) {
 }
 
 function question() {
-  const { step } = S;
+  const { step, on } = S;
   const bar = $('.rv-bar');
   // Another question: from here on the page may move to its place again.
-  if (V.on !== S.on) V.scrolled = false;
-  V.on = S.on;
+  if (V.on !== on) V.scrolled = false;
+  V.on = on;
   const parts = barParts({
     step, data: step.data, edit: S.editing, previous: S.pos > 0, me: V.ctx.me(),
     on: {
       back: backward,
       skip: forward,
-      undo: () => S.undo(),
-      pick: (value, e) => S.answer(value, false, e),
-      asIs: (e) => S.answer(undefined, false, e),
-      retry: (e) => S.retry(e),
-      key: (e) => S.key(e),
+      undo: () => S.undo(step),
+      pick: (value, e) => S.answer(on, value, false, e),
+      asIs: (e) => S.asIs(on, e),
+      retry: (e) => S.retry(on, e),
+      key: (e) => S.key(on, e),
       open: () => V.ctx.navigate('#/doc/' + step.docs[0].id),
       // A second press meant for the question before would open this one to type in.
       edit: (e, replacing) => {
-        if (!S.edit(replacing, e)) return;
+        if (!S.edit(on, replacing, e)) return;
         const q = S.doubt();
         if (q.field === 'type') offer('');
         V.zoomed = frame(sheet(), q, barHeight());
       },
-      cancel: () => S.cancel(),
-      save: (e) => S.save(e),
+      cancel: () => S.cancel(on),
+      save: (e) => S.save(on, e),
       suggest: (e) => offer(e.target.value.trim()),
     },
   });
@@ -324,9 +325,9 @@ function onKey(e) {
   if (e.key === 'Escape') {
     take();
     if (!S.editing) leave();
-    else if (!S.saving) S.cancel();
+    else S.cancel(V.on);
   } else if (typing) {
-    if (e.key === 'Enter' && !e.repeat) { take(); S.save(e); }
+    if (e.key === 'Enter' && !e.repeat) { take(); S.save(V.on, e); }
   } else if (S.ended) {
     if (e.key === 'Enter' && !e.target.closest('button,a')) { take(); leave(); }
     else if (e.key === 'ArrowLeft') backward();

@@ -1,4 +1,5 @@
 // The panel over the search box: what was typed, read as filters and words, to pick one.
+import { askingSignIn } from '../api.js';
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { amountText } from '../attributes.js';
@@ -73,6 +74,12 @@ function keeps(left, q) {
 }
 
 export function read() {
+  // Words typed go nowhere while their sign-in is asked for.
+  const held = askingSignIn();
+  if (held) {
+    held.then((ok) => { if (ok) read(); });
+    return null;
+  }
   abort();
   const q = T.input.value.trim();
   if (!q) return null;

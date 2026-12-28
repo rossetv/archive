@@ -149,6 +149,52 @@ test.describe('signing in after a session expired', () => {
       await expect(page).toHaveURL(q ? /#\/library\?q=water$/ : /#\/library$/);
     });
   }
+
+  // listed: whether the words had been read and only what is close by meaning was still to be asked for.
+  for (const listed of [false, true]) {
+    test(`words waiting to be ${listed ? 'heard by meaning' : 'read'} are sent only once signed in again`, async ({ page, standin, expectError }) => {
+      await answerFirstPages(page);
+      await page.goto('/#/library');
+      await expect(rows(page).first()).toBeVisible();
+      const box = await searchBox(page);
+      const sent = [];
+      page.on('request', (r) => { if (r.url().includes('/api/search/')) sent.push(new URL(r.url()).pathname); });
+      const end = async () => {
+        await page.context().clearCookies();
+        expectError(401, '/api/trash');
+        await ask(page, '/api/trash');
+        await expect(page.getByRole('dialog', { name: 'Sign in again' })).toBeVisible();
+      };
+      if (listed) {
+        // Fetched while signed in, and let in under the question.
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        let fetched;
+        const answered = new Promise((resolve) => { fetched = resolve; });
+        await page.route(/\/api\/documents\?.*q=water/, async (route) => {
+          const response = await route.fetch();
+          fetched();
+          await held;
+          await route.fulfill({ response });
+        });
+        await box.fill('water');
+        await answered;
+        await end();
+        release();
+      } else {
+        await box.fill('water');
+        await end();
+      }
+      const before = sent.length;
+      // Longer than the wait after the last key, at the end of which either would be sent.
+      await page.waitForTimeout(1500);
+      expect(sent.slice(before)).toEqual([]);
+      const wanted = listed ? '/api/search/close' : '/api/search/read';
+      const next = page.waitForRequest((r) => new URL(r.url()).pathname === wanted);
+      await signIn(page.getByRole('dialog', { name: 'Sign in again' }), standin, 'alex');
+      await next;
+    });
+  }
 });
 
 test('a link opened by someone signed out still leads there after signing in', async ({ page, standin, expectError }) => {

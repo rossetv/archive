@@ -62,6 +62,8 @@ export function takeReturn(userId) {
 let askAgain = () => null;
 export const onSignedOut = (fn) => { askAgain = fn; };
 let asking = null;
+// The question of signing in, while it is up: resolves true once somebody is in again.
+export const askingSignIn = () => asking;
 let signIns = 0;
 let writes = 0;
 // Whether a save is held back until someone signs in again.

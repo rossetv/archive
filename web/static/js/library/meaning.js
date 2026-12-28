@@ -1,5 +1,5 @@
 // What is close in meaning to the search: when it is asked for, what was answered this visit, and what comes of it.
-import { ENTRY } from '../api.js';
+import { askingSignIn, ENTRY } from '../api.js';
 import { WIDE, S, T, M } from './state.js';
 import { apiQuery, listed, writeAddress } from './data.js';
 import { filterParams } from './filters.js';
@@ -183,6 +183,9 @@ function inPlace(gone, draw) {
 }
 
 async function send() {
+  // Words typed go nowhere while their sign-in is asked for.
+  const held = askingSignIn();
+  if (held) return held.then((ok) => { if (ok) send(); });
   const want = wanted();
   if (!want || !T.lib) return;
   if (want.needs) return readAsk(want);

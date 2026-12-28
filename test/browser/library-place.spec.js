@@ -159,9 +159,12 @@ test.describe('signing in after a session expired', () => {
   ]) {
     test(name, async ({ page, standin, expectError }) => {
       await answerFirstPages(page);
+      await page.clock.install();
       await page.goto('/#/library');
       await expect(rows(page).first()).toBeVisible();
       const box = await searchBox(page);
+      // The waits after a key run out only where the test lets the time pass.
+      await page.clock.pauseAt(Date.now() + 60_000);
       const sent = [];
       page.on('request', (r) => { if (r.url().includes('/api/search/')) sent.push(new URL(r.url()).pathname); });
       const end = async () => {
@@ -176,24 +179,32 @@ test.describe('signing in after a session expired', () => {
         const held = new Promise((resolve) => { release = resolve; });
         let fetched;
         const answered = new Promise((resolve) => { fetched = resolve; });
+        const facets = page.waitForResponse((r) => r.url().includes('/api/facets?') && r.url().includes('q=water'));
         await page.route(/\/api\/documents\?.*q=water/, async (route) => {
           const response = await route.fetch();
-          fetched();
+          fetched((await response.json()).documents.length);
           await held;
           await route.fulfill({ response });
         });
         await box.fill('water');
-        await answered;
+        // Long enough for the words to be read, and not for them to be heard by meaning.
+        await page.clock.runFor(200);
+        const found = await answered;
+        await facets;
         await end();
         release();
+        await expect(rows(page)).toHaveCount(found);
       } else {
         await box.fill('water');
         await end();
       }
       const before = sent.length;
-      // Longer than the wait after the last key, at the end of which either would be sent.
-      await page.waitForTimeout(1500);
+      // Past the wait after the last key, at the end of which either would be sent.
+      await page.clock.runFor(1500);
+      // Whatever was sent by then has been heard of once a later request is answered.
+      await page.evaluate(() => fetch('/healthz'));
       expect(sent.slice(before)).toEqual([]);
+      await page.clock.resume();
       if (left) {
         // Refused too, and held at the same question.
         expectError(401, '/api/trash');

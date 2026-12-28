@@ -150,9 +150,14 @@ test.describe('signing in after a session expired', () => {
     });
   }
 
-  // listed: whether the words had been read and only what is close by meaning was still to be asked for.
-  for (const listed of [false, true]) {
-    test(`words waiting to be ${listed ? 'heard by meaning' : 'read'} are sent only once signed in again`, async ({ page, standin, expectError }) => {
+  // listed: the words had been read, and only what is close by meaning was still to be asked for.
+  // left: the Library is left while the question is up, so nothing is to be sent at all.
+  for (const [name, listed, left] of [
+    ['words waiting to be read are sent only once signed in again', false, false],
+    ['words waiting to be heard by meaning are sent only once signed in again', true, false],
+    ['words waiting to be read are dropped where the Library was left at the question', false, true],
+  ]) {
+    test(name, async ({ page, standin, expectError }) => {
       await answerFirstPages(page);
       await page.goto('/#/library');
       await expect(rows(page).first()).toBeVisible();
@@ -189,6 +194,15 @@ test.describe('signing in after a session expired', () => {
       // Longer than the wait after the last key, at the end of which either would be sent.
       await page.waitForTimeout(1500);
       expect(sent.slice(before)).toEqual([]);
+      if (left) {
+        // Refused too, and held at the same question.
+        expectError(401, '/api/trash');
+        await page.evaluate(() => { location.hash = '#/trash'; });
+        await signIn(page.getByRole('dialog', { name: 'Sign in again' }), standin, 'alex');
+        await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+        expect(sent.slice(before)).toEqual([]);
+        return;
+      }
       const wanted = listed ? '/api/search/close' : '/api/search/read';
       const next = page.waitForRequest((r) => new URL(r.url()).pathname === wanted);
       await signIn(page.getByRole('dialog', { name: 'Sign in again' }), standin, 'alex');

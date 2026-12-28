@@ -77,7 +77,8 @@ export function read() {
   // Words typed go nowhere while their sign-in is asked for.
   const held = askingSignIn();
   if (held) {
-    held.then((ok) => { if (ok) read(); });
+    const lib = T.lib;
+    held.then((ok) => { if (ok && T.lib === lib) read(); }, () => {});
     return null;
   }
   abort();

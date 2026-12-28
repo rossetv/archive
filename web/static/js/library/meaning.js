@@ -185,7 +185,8 @@ function inPlace(gone, draw) {
 async function send() {
   // Words typed go nowhere while their sign-in is asked for.
   const held = askingSignIn();
-  if (held) return held.then((ok) => { if (ok) send(); });
+  const visit = T.lib;
+  if (held) return held.then((ok) => { if (ok && T.lib === visit) send(); }, () => {});
   const want = wanted();
   if (!want || !T.lib) return;
   if (want.needs) return readAsk(want);

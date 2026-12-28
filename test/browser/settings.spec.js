@@ -198,15 +198,16 @@ test.describe('the board and its panels', () => {
     await at(page, '#/settings/email');
   });
 
-  test('Tab stays inside the open panel', async ({ page }) => {
+  test('Tab stays inside the open panel', async ({ page, browserName }) => {
+    // WebKit on a Mac passes over links and buttons without Option.
+    const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
     await board(page);
     await openTile(page, 'Email');
     const inside = await page.locator('.spanel').getByRole('button').or(page.locator('.spanel').getByRole('switch')).or(page.locator('.spanel').getByRole('link')).count();
     for (let i = 0; i <= inside; i++) {
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(tab);
       await expect(page.locator('.spanel :focus')).toHaveCount(1);
     }
-    // WebKit passes links and buttons over only with its own Tab, which the panel answers at the ends.
     await page.getByRole('heading', { name: 'Email', level: 2 }).last().focus();
     await page.keyboard.press('Shift+Tab');
     await expect(page.locator('.spanel :focus')).toHaveCount(1);

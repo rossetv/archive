@@ -30,7 +30,7 @@ body:has(.td-waiting) > .wait { display: none; }
 .td-day.count { color: var(--colour-text-secondary); font-size: var(--font-size-footnote); font-variant-numeric: tabular-nums; }
 .td-day.count .td-caps { position: absolute; top: 54px; left: 2px; margin: 0; }
 .td-day.slim .td-cap { padding-right: 5px; }
-.td-day.slim .td-cap button { font-size: 12px; line-height: 17px; overflow-wrap: break-word; hyphens: auto; }
+.td-day.slim .td-cap button { font-size: 12px; line-height: 17px; overflow-wrap: normal; hyphens: auto; text-overflow: ellipsis; }
 .td-tip { position: absolute; z-index: 501; top: calc(var(--art-front-top) + 84px); left: 24px; font-size: var(--font-size-callout); font-weight: var(--font-weight-semibold); line-height: 18px; white-space: nowrap; opacity: 0; pointer-events: none; }
 .td-tip span { margin-left: var(--space-8); color: var(--colour-text-secondary); font-weight: var(--font-weight-regular); }
 .td-tip.shown { opacity: 1; }

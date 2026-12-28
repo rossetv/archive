@@ -307,6 +307,10 @@ func (s *Service) dial(ctx context.Context, security, addr string) (c *imapclien
 	if err != nil {
 		stop()
 		if proxied {
+			// The client closes its own end once it hears of the cut, and may tell only of that.
+			if errors.Is(err, net.ErrClosed) && ctx.Err() == nil {
+				err = io.ErrUnexpectedEOF
+			}
 			err = tunnel.Cut(err, fmt.Sprintf("The proxy at HTTPS_PROXY closed the connection during STARTTLS. It may only allow port 993: use port 993 with TLS, or allow %s in the proxy.", addr))
 		}
 		return nil, nil, err

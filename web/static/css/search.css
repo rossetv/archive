@@ -79,7 +79,7 @@
    other rows of the panel. */
 .drop.search-panel .m-item:not(.doc) .what { line-height: calc(var(--size-control-small) + var(--space-4)); white-space: normal; }
 /* A filter's name goes to the next line with its value, which is cut where the line is too short for both. */
-.search-panel .what .pair { display: inline-flex; max-width: 100%; vertical-align: middle; white-space: pre; }
+.search-panel .what .pair { display: inline-flex; align-items: center; max-width: 100%;vertical-align: middle; white-space: pre; }
 .search-panel .what .pair .lead { flex: none; }
 .search-panel .what .pair .chip { flex: 0 1 auto; justify-content: flex-start; overflow: hidden; }
 .search-panel .what .pair bdi { overflow: hidden; text-overflow: ellipsis; }

@@ -157,6 +157,42 @@ test('a paper that arrives changes the first place, and no other box moves', asy
   expect((await boxes(page)).slice(1)).toEqual(before.slice(1));
 });
 
+test('news brings the totals and the piles up to date, and a quiet look asks for neither', async ({ page }) => {
+  let news = false;
+  await deskAs(page, (d) => ({ ...d, folders: d.folders.slice(0, 2), ...(news && { total: d.total + 1 }) }));
+  await page.route('**/api/facets', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: news ? { ...json, total: json.total + 1 } : json });
+  });
+  await page.route('**/api/piles', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: news ? { ...json, piles: json.piles.map((p) => ({ ...p, name: `New ${p.name}` })) } : json });
+  });
+  await page.route('**/api/arrivals', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: news ? { ...json, newest: [{ ...json.newest[0], id: 999999 }] } : json });
+  });
+  const { total } = await (await page.request.get('/api/facets')).json();
+  await page.goto('/#/library');
+  await expect(papers(page).first()).toBeVisible();
+  const asked = [];
+  page.on('request', (r) => { if (/\/api\/(desk|facets|piles|arrivals)/.test(r.url())) asked.push(new URL(r.url()).pathname); });
+  const look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const answered = page.waitForResponse('**/api/arrivals');
+  await look();
+  await answered;
+  expect(asked).toEqual(['/api/arrivals']);
+  news = true;
+  await look();
+  await expect(page.locator('.l-desk [data-key="all"]')).toContainText(`All ${total + 1} papers`);
+  await expect(page.locator('#q')).toHaveAttribute('placeholder', `Search ${total + 1} papers`);
+  // A window too narrow for piles beside the folders has none to bring up to date.
+  for (const pile of await page.locator('.l-desk-pile').all()) await expect(pile).toHaveAccessibleName(/^New /);
+});
+
 test.describe('somebody who may only view one folder', () => {
   test.use({ user: 'robin' });
 

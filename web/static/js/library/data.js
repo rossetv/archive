@@ -512,7 +512,7 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
         piles ? null : fetchDocs(get, params, Math.max(PAGE, count, same || T.picked.size ? T.docs.length : 0), marks),
         get('/api/facets?' + filterParams()),
         isPlain ? get('/api/arrivals') : null,
-        !isPlain && (T.base == null || T.unchecked) ? get('/api/facets') : null,
+        !isPlain && (T.base == null || T.unchecked || covers > T.covered) ? get('/api/facets') : null,
         piles ? get('/api/piles?' + filterParams()) : null,
       ]);
       if (mine !== M.seq) return false;
@@ -759,12 +759,16 @@ async function refreshDesk(a, asked, mine) {
   if (started) T.since = Date.now();
   if (news) {
     try {
-      const desk = await M.ctx.api.get(`/api/desk?today=${today()}`);
+      const [desk, facets] = await Promise.all([M.ctx.api.get(`/api/desk?today=${today()}`), M.ctx.api.get('/api/facets')]);
+      // With three folders or fewer the largest piles stand beside them.
+      const piles = desk.folders.filter((f) => f.count).length <= 3 ? await M.ctx.api.get('/api/piles') : null;
       if (mine !== M.seq || !T.lib) return;
-      T.desk = desk;
+      Object.assign(T, { desk, deskPiles: piles, all: facets, facets, base: facets.total, empty: desk.total === 0 });
+      learnNames(facets);
       seeNewest(desk.newest);
       seeNewest(a.newest);
       redrawDesk();
+      drawBand();
     } catch {
       // What is up stands, and the news is still news next time.
       if (mine === M.seq) Object.assign(T, { deskArrivals: had, deskAsked: hadAsked });

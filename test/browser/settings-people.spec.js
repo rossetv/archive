@@ -603,3 +603,205 @@ test('what a change ended is still told when only trying it again got an answer'
   await panel(page).getByRole('button', { name: 'Try again' }).click();
   await expect(panel(page)).toContainText('1 unused invite ended.');
 });
+
+const folderAt = (one, i) => one.locator('.folder-picker .pick-folder').nth(i);
+const pressed = (on) => ['aria-pressed', String(on)];
+// Holds the answers to the saves at url; each call of the returned function lets the next one through.
+async function holdAnswers(page, url) {
+  const waiting = [];
+  let free = 0;
+  await page.route(url, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    const response = await route.fetch();
+    if (free) free -= 1;
+    else await new Promise((resolve) => { waiting.push(resolve); });
+    return route.fulfill({ response });
+  });
+  return () => { if (waiting.length) waiting.shift()(); else free += 1; };
+}
+
+test('“Everything” taken back leaves a group that opened nothing with nothing', async ({ page, standin, playwright }) => {
+  const g = await as(playwright, standin, 'alex', (api) => group(api, 'Opened nothing'));
+  const one = await openGroup(page, 'Opened nothing');
+  await one.getByRole('button', { name: 'Everything' }).click();
+  await expect.poll(async () => (await serverGroup(page, g.id)).all).toBe(true);
+  await one.getByRole('button', { name: 'Only these' }).click();
+  await expect.poll(() => serverGroup(page, g.id)).toEqual({ all: false, collections: [] });
+  await expect(one).not.toContainText('still opens everything');
+});
+
+for (const [i, next] of ['Try again', 'the next press'].entries()) {
+  test(`a folder whose answer was lost is still open to the group after ${next}`, async ({ page, standin, playwright, expectError }) => {
+    const name = `Lost answer ${i}`;
+    const { g, folders } = await as(playwright, standin, 'alex', async (api) => ({ g: await group(api, name), folders: (await read(api, '/api/groups')).collections }));
+    expectError(0, `/api/groups/${g.id}`);
+    let lost = false;
+    await page.route(`**/api/groups/${g.id}`, async (route) => {
+      if (lost || route.request().postDataJSON().collection_ids.length !== 1) return route.fallback();
+      lost = true;
+      await route.fetch();
+      return route.abort();
+    });
+    const one = await openGroup(page, name);
+    await one.getByRole('button', { name: 'Everything' }).click();
+    await expect.poll(async () => (await serverGroup(page, g.id)).all).toBe(true);
+    await one.getByRole('button', { name: 'Only these' }).click();
+    await folderAt(one, 0).click();
+    await expect(panel(page).getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(folderAt(one, 0)).toHaveAttribute(...pressed(true));
+    if (next === 'Try again') await panel(page).getByRole('button', { name: next }).click();
+    else await folderAt(one, 1).click();
+    await expect(panel(page).getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await quiet(page);
+    await expect(panel(page).getByRole('alert')).toHaveCount(0);
+    const open = folders.slice(0, next === 'Try again' ? 1 : 2).map((c) => c.id);
+    expect(await serverGroup(page, g.id)).toEqual({ all: false, collections: open });
+    await expect(folderAt(one, 0)).toHaveAttribute(...pressed(true));
+  });
+}
+
+test('an earlier answer does not undo what was pressed on a group since', async ({ page, standin, playwright }) => {
+  const { g, folders } = await as(playwright, standin, 'alex', async (api) => ({ g: await group(api, 'Pressed quickly'), folders: (await read(api, '/api/groups')).collections }));
+  const release = await holdAnswers(page, `**/api/groups/${g.id}`);
+  const one = await openGroup(page, 'Pressed quickly');
+  const saves = [];
+  page.on('response', (r) => { if (r.request().method() === 'PATCH') saves.push(r); });
+  await folderAt(one, 0).click();
+  await folderAt(one, 1).click();
+  await one.getByRole('button', { name: 'Download them' }).click();
+  release();
+  await expect.poll(() => saves.length).toBe(1);
+  await quiet(page);
+  for (const it of [folderAt(one, 0), folderAt(one, 1), one.getByRole('button', { name: 'Download them' })]) await expect(it).toHaveAttribute(...pressed(true));
+  for (let i = 0; i < 3; i++) release();
+  await expect.poll(() => serverGroup(page, g.id)).toEqual({ all: false, collections: folders.slice(0, 2).map((c) => c.id) });
+  await expect.poll(async () => (await read(page.request, '/api/groups')).groups.find((x) => x.id === g.id).perms).toContain('download');
+});
+
+test('an earlier answer does not undo what was pressed on a person since', async ({ page, standin, playwright }) => {
+  const { them, two } = await as(playwright, standin, 'alex', async (api) => ({ two: [await group(api, 'Quick one'), await group(api, 'Quick two')], them: await person(api, 'Quick Person', []) }));
+  const release = await holdAnswers(page, `**/api/users/${them.id}`);
+  await page.goto(`/#/settings/users/${them.id}`);
+  const saves = [];
+  page.on('response', (r) => { if (r.request().method() === 'PATCH') saves.push(r); });
+  for (const g of two) await chip(page, g.name).click();
+  release();
+  await expect.poll(() => saves.length).toBe(1);
+  await quiet(page);
+  for (const g of two) await expect(chip(page, g.name)).toHaveAttribute(...pressed(true));
+  release();
+  await expect.poll(async () => (await read(page.request, '/api/users')).users.find((u) => u.id === them.id).groups.map((g) => g.id).sort()).toEqual(two.map((g) => g.id).sort());
+});
+
+for (const { how, twice } of [
+  { how: 'click', twice: (page, x, y) => page.mouse.dblclick(x, y) },
+  { how: 'tap', twice: async (page, x, y) => { await page.touchscreen.tap(x, y); await page.touchscreen.tap(x, y); } },
+]) {
+  test.describe(`a double ${how}`, () => {
+    test.use({ hasTouch: true });
+
+    test('on a folder is one press', async ({ page, standin, playwright }) => {
+      const { g, folders } = await as(playwright, standin, 'alex', async (api) => ({ g: await group(api, `Double ${how}`), folders: (await read(api, '/api/groups')).collections }));
+      const one = await openGroup(page, `Double ${how}`);
+      const sent = writes(page);
+      await folderAt(one, 0).scrollIntoViewIfNeeded();
+      const box = await folderAt(one, 0).boundingBox();
+      const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
+      await twice(page, box.x + box.width / 2, box.y + box.height / 2);
+      await (await saved).finished();
+      await quiet(page);
+      expect(sent).toEqual([`PATCH /api/groups/${g.id}`]);
+      expect(await serverGroup(page, g.id)).toEqual({ all: false, collections: [folders[0].id] });
+    });
+  });
+}
+
+test('“Everything” pressed over the question about narrowing answers it, and saves nothing', async ({ page }) => {
+  const admins = (await read(page.request, '/api/groups')).groups.find((g) => g.all_collections && g.perms.includes('manage_users'));
+  const sent = writes(page);
+  const one = await openGroup(page, admins.name);
+  await one.getByRole('button', { name: 'Only these' }).click();
+  await folderAt(one, 0).click();
+  await expect(panel(page).locator('.asked')).toContainText('Take this from yourself?');
+  await one.getByRole('button', { name: 'Everything' }).click();
+  await expect(panel(page).locator('.asked')).toHaveCount(0);
+  await expect(one.getByRole('button', { name: 'Everything' })).toHaveAttribute(...pressed(true));
+  await quiet(page);
+  expect(sent).toEqual([]);
+});
+
+// Has the page learn that the person signed in may now do only this.
+const nowMay = async (page, perms) => {
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), perms } });
+  });
+  await page.evaluate(async () => {
+    const [{ api }, { setMe }] = await Promise.all([window.appModule('api.js'), window.appModule('shell.js')]);
+    setMe(await api.get('/api/me'));
+  });
+};
+
+test('what is typed stays when somebody else changes your rights, and Settings follows once it is left', async ({ page }) => {
+  await page.goto('/#/settings/users/invite');
+  const name = panel(page).getByRole('textbox', { name: 'Their name' });
+  await name.fill('Half Typed');
+  await nowMay(page, ['view', 'manage_users']);
+  await quiet(page);
+  await expect(name).toHaveValue('Half Typed');
+  await panel(page).getByRole('button', { name: 'Close', exact: true }).click();
+  await panel(page).getByRole('button', { name: 'Leave' }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.locator('.t-email')).toHaveCount(0);
+  await expect(page.locator('.t-users')).toBeVisible();
+});
+
+test('Back leaves Settings at once after a panel went with your rights', async ({ page }) => {
+  await page.goto('/#/trash');
+  await expect(page.getByRole('heading', { name: 'Trash' }).first()).toBeVisible();
+  await page.goto('/#/settings');
+  // Clear of the faces in its middle.
+  await page.getByRole('button', { name: 'Open People' }).click({ position: { x: 14, y: 14 } });
+  await expect(panel(page).locator('.crowd')).toBeVisible();
+  await nowMay(page, ['view']);
+  await expect(page.locator('.t-email')).toHaveCount(0);
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/settings$/);
+  await quiet(page);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/trash$/);
+});
+
+test('a recovery link that came behind a question is told of when the panel closes', async ({ page }) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/users/*/passkey-link', async (route) => { await held; await route.fulfill({ json: { url: 'https://archive.example.com/#/x' } }); });
+  await page.goto('/#/settings/users');
+  await faceOf(page, 'Sam[^,]*').click();
+  await panel(page).getByRole('button', { name: 'Help them back in' }).click();
+  await panel(page).getByRole('button', { name: 'Remove', exact: true }).click();
+  const answered = page.waitForResponse('**/api/users/*/passkey-link');
+  release();
+  await (await answered).finished();
+  await quiet(page);
+  await expect(panel(page).locator('.asked')).toBeVisible();
+  await panel(page).locator('.panel-top').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.locator('.toasts .msg').filter({ hasText: /The link for .+ wasn’t shown/ })).toBeVisible();
+});
+
+test('a name about to be typed keeps its caret when an answer draws the card anew', async ({ page, standin, playwright }) => {
+  const { them, g } = await as(playwright, standin, 'alex', async (api) => ({ g: await group(api, 'Caret group'), them: await person(api, 'Caret', []) }));
+  const release = await holdAnswers(page, `**/api/users/${them.id}`);
+  await page.goto(`/#/settings/users/${them.id}`);
+  await chip(page, g.name).click();
+  const name = panel(page).getByRole('textbox', { name: 'Name' });
+  await name.focus();
+  await name.evaluate((el) => el.setSelectionRange(3, 3));
+  const old = await name.elementHandle();
+  release();
+  await page.waitForFunction((el) => !el.isConnected, old);
+  await expect(name).toBeFocused();
+  await page.keyboard.type('p');
+  await expect(name).toHaveValue('Carpet');
+});

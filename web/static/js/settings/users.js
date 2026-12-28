@@ -159,9 +159,35 @@ async function fill(p, arg) {
   const { ctx } = p;
   const me = ctx.me().user.id;
   const sso = ctx.me().mode === 'sso';
-  let state = await load(ctx);
+  // What the server last said, and the same with every press on top that is not saved yet: that is what is shown.
+  let last = await load(ctx);
+  let state;
   // Changes made here, so that a list read before one of them does not come over it.
   let changes = 0;
+  // Such presses, by resource, in their order: { change, own }. A change says what is wanted, such as this folder open,
+  // so it can be made on any copy and more than once. own: it takes something from the person signed in.
+  const wishes = new Map();
+  // The folders a group opened when it last opened only some, for when "Everything" is taken back.
+  const had = new Map();
+  const wished = (kind, x) => {
+    const copy = structuredClone(x);
+    if (copy.all_collections) copy.before = had.get(x.id);
+    for (const w of wishes.get(`${kind}/${x.id}`) || []) w.change(copy);
+    return copy;
+  };
+  function take(next = last) {
+    last = next;
+    for (const g of last.groups) if (!g.all_collections) had.set(g.id, g.collections);
+    state = { ...last, users: last.users.map((u) => wished('user', u)), groups: last.groups.map((g) => wished('group', g)) };
+  }
+  take();
+  // What a save has answered.
+  function answered(resource, answer) {
+    changes += 1;
+    const [kind, id] = resource.split('/');
+    const list = `${kind}s`;
+    take(answer.name ? { ...last, [list]: last[list].map((x) => (x.id === Number(id) ? answer : x)) } : last);
+  }
 
   const groupOf = (id) => state.groups.find((g) => g.id === id);
   // Whether a group gives something the signed-in person does not have, so they may not give or change it.
@@ -181,8 +207,6 @@ async function fill(p, arg) {
   let asking = null;
   // A group that opens everything, being narrowed: nothing is saved until a folder is pressed.
   let narrowing = null;
-  // The folders a group had before "Everything" was pressed here.
-  const had = new Map();
   let sought = '';
   // The new-group form, or the invitation form.
   let form = null;
@@ -197,6 +221,7 @@ async function fill(p, arg) {
     if (link && !link.seen) notShown(link.name, link.label);
     link = null;
   };
+  p.onClose(dropLink);
 
   // What was typed in a form is asked about before it goes.
   async function mayDrop() {
@@ -243,7 +268,7 @@ async function fill(p, arg) {
     if (!ctx.can('manage_users')) return;
     const next = await load(ctx).catch(() => null);
     if (!next || !p.open || mine !== changes) return;
-    state = next;
+    take(next);
     if (view === 'people' && !known(who)) who = usual();
     drawAll();
   }
@@ -251,50 +276,109 @@ async function fill(p, arg) {
   const spot = h('div', { class: 'sb-spot' });
   const groupSpot = h('div', { class: 'sb-spot' });
 
-  // Saves what a press changed: the question first where it costs something, the server's own question where it asks
-  // for a new way to sign in. change(copy) is made on the newest copy; put() shows it at once, back() takes it away.
-  function commit({ resource, change, cost, put, back, where, at }) {
+  // The places for a reason and for a question, under the chips.
+  const PLACES = { user: [spot, h('span', { class: 'sb-spot' })], group: [groupSpot, h('span', { class: 'sb-spot' })] };
+  const placesOf = (resource) => PLACES[resource.split('/')[0]];
+
+  function unwish(resource) {
+    wishes.delete(resource);
+    take();
+    drawAll();
+  }
+
+  // A press on a person's or a group's chips: the question first where it costs something. change(copy) sets what is
+  // wanted, decided from what was on the screen, and never the opposite of what it finds.
+  function press(resource, change) {
+    // Taken back with its question is what that would have changed.
     asking?.close();
-    const save = async (end) => {
-      changes += 1;
+    const [kind, id] = resource.split('/');
+    const now = state[`${kind}s`].find((x) => x.id === Number(id));
+    if (!now) { drawAll(); return; }
+    const next = structuredClone(now);
+    change(next);
+    if (JSON.stringify(next) === JSON.stringify(now)) { drawAll(); return; }
+    const cost = costs(state, me, kind === 'user' ? { user: now.id, ids: idsOf(next) } : { group: next });
+    const before = wishes.get(resource) || [];
+    const wish = { change, own: cost.perms.length > 0 || cost.allCollections || cost.collections.length > 0 };
+    const go = () => {
+      wishes.set(resource, [...(wishes.get(resource) || []), wish]);
       told = '';
-      put();
+      take();
       drawAll();
-      // Also run by a "Try again" pressed after no answer came.
-      const done = async (answer) => {
-        if (!p.open) return;
-        told = ended(answer);
-        const [kind, id] = resource.split('/');
-        const list = kind === 'user' ? state.users : state.groups;
-        const i = list.findIndex((x) => x.id === Number(id));
-        if (i >= 0 && answer.name) list[i] = answer;
-        drawAll();
-        // What this person may see has changed: Settings is drawn anew by it.
-        if (cost.perms.length || cost.allCollections || cost.collections.length) await ctx.refreshMe().catch(() => {});
-        if (!p.open) return;
-        await again();
-      };
-      await saveNow(p, resource, (copy) => {
-        change(copy);
-        if (end) copy.end_sign_in = true;
+      send(resource);
+    };
+    const q = toll(cost, state.collections);
+    if (!q) { go(); return; }
+    // The chips stand as they would be while it is asked.
+    wishes.set(resource, [...before, wish]);
+    take();
+    drawAll();
+    wishes.set(resource, before);
+    take();
+    ask(placesOf(resource)[1], { ...q, yes: 'Make the change', act: go, leave: drawAll });
+  }
+
+  const going = new Set();
+  const doubted = new Set(); // no answer came to their last save
+  // Saves what is wished of one person or group, all of it at once and one request at a time: what is pressed meanwhile
+  // goes with the next. only: the wishes that somebody has said yes to signing people out for.
+  async function send(resource, only) {
+    if (going.has(resource) || !wishes.get(resource)?.length) return;
+    going.add(resource);
+    const [kind] = resource.split('/');
+    const [where, at] = placesOf(resource);
+    let sent = [];
+    let asSent;
+    const inDoubt = () => {
+      doubted.add(resource);
+      p.unsaved({ again: () => send(resource), resource });
+    };
+    changes += 1;
+    try {
+      // Whether the last one was made has to be known, or the same wishes would look like somebody else's change.
+      if (doubted.has(resource)) {
+        try { await reads[`${kind}s`](); } catch {
+          if (p.open) inDoubt();
+          return;
+        }
+        doubted.delete(resource);
+      }
+      const answer = await saveNow(p, resource, (copy) => {
+        sent = only || [...wishes.get(resource) || []];
+        if (copy.all_collections) copy.before = had.get(copy.id);
+        const was = JSON.stringify(copy);
+        for (const w of sent) w.change(copy);
+        asSent = copy;
+        if (only) copy.end_sign_in = true;
+        return JSON.stringify(copy) !== was;
       }, {
         at: where,
-        done,
-        undo: () => { back(); drawAll(); },
+        undo: () => unwish(resource),
         ask: (e) => {
+          if (e.unanswered) {
+            inDoubt();
+            p.changed('users', 'account');
+            return true;
+          }
           if (!e.newSignIn) return false;
-          ask(at, { title: 'Ask for a new way to sign in?', text: e.message, yes: 'Save and sign them out', act: () => save(true), leave: () => { back(); drawAll(); } });
+          const asked = sent;
+          ask(at, { title: 'Ask for a new way to sign in?', text: e.message, yes: 'Save and sign them out', act: () => send(resource, asked), leave: () => unwish(resource) });
           return true;
         },
       });
-    };
-    const q = toll(cost, state.collections);
-    if (!q) { save(false); return; }
-    // The chips stand as they would be while it is asked.
-    put();
-    drawAll();
-    back();
-    ask(at, { ...q, yes: 'Make the change', act: () => save(false), leave: drawAll });
+      if (!answer) return;
+      wishes.set(resource, (wishes.get(resource) || []).filter((w) => !sent.includes(w)));
+      if (asSent.before) had.set(asSent.id, asSent.before);
+      answered(resource, answer);
+      told = ended(answer) || told;
+      drawAll();
+      // What this person may see has changed: Settings is drawn anew by it.
+      if (sent.some((w) => w.own)) await ctx.refreshMe().catch(() => {});
+    } finally {
+      going.delete(resource);
+    }
+    if (wishes.get(resource)?.length) await send(resource);
+    else if (p.open) await again();
   }
 
   /* ----- people ----- */
@@ -350,8 +434,10 @@ async function fill(p, arg) {
   }
 
   const linkBox = (l) => {
-    l.seen = true;
-    return h('div', { class: 'link-once', role: 'status' }, h('code', null, l.url), copyButton(ctx, l.url), h('p', null, l.text));
+    const el = h('div', { class: 'link-once', role: 'status' }, h('code', null, l.url), copyButton(ctx, l.url), h('p', null, l.text));
+    // Not when it is drawn only to go with the panel in the same moment.
+    requestAnimationFrame(() => { l.seen ||= el.isConnected; });
+    return el;
   };
   const shown = (key) => (link && link.key === key ? link : null);
 
@@ -380,25 +466,13 @@ async function fill(p, arg) {
     type: 'button', class: ['chip', on && 'on'], 'aria-pressed': String(on), 'aria-label': g.name, disabled, onclick: press,
   }, on && icon('check', 's'), h('span', { class: 'cut' }, g.name));
 
-  function regroup(u, g) {
-    const before = u.groups;
-    const on = !before.some((x) => x.id === g.id);
-    const next = (list) => (on ? [...list.filter((x) => x.id !== g.id), { id: g.id, name: g.name }] : list.filter((x) => x.id !== g.id));
-    const cost = costs(state, me, { user: u.id, ids: next(before).map((x) => x.id) });
-    commit({
-      resource: `user/${u.id}`, cost, where: spot, at: chipSpot,
-      change: (copy) => { copy.groups = next(copy.groups); },
-      put: () => { u.groups = next(u.groups); },
-      back: () => { u.groups = before; },
-    });
-  }
-  // A question stands here, under the chips.
-  const chipSpot = h('span', { class: 'sb-spot' });
+  // The list with x in it, or without.
+  const withOne = (list, x, on) => (on ? (list.some((y) => y.id === x.id) ? list : [...list, x]) : list.filter((y) => y.id !== x.id));
 
-  function nameWords(x, field, resource) {
+  function nameWords(field, resource) {
     // The fourth is run once the words are saved.
-    p.words(field, resource, (copy, text) => { copy.name = text; }, () => {
-      x.name = field.value.trim();
+    p.words(field, resource, (copy, text) => { copy.name = text; }, (answer) => {
+      answered(resource, answer);
       field.defaultValue = field.value;
       drawCrowd();
       again();
@@ -431,6 +505,8 @@ async function fill(p, arg) {
     const answer = await api.del(path);
     const said = ended(answer);
     if (said) ctx.toast(said);
+    // It was theirs, and has gone with them.
+    link = null;
     p.changed('users');
     who = '';
     if (!p.open) return;
@@ -462,16 +538,16 @@ async function fill(p, arg) {
     // Behind a gateway there is no link to cancel: they are removed like anybody else.
     const linked = u.invited && !sso;
     const removeLabel = linked ? 'Cancel invite' : 'Remove';
-    const name = locked ? h('h3', { class: 'big wraps' }, u.name) : nameWords(u, nameField('Name', u.name), `user/${u.id}`);
+    const name = locked ? h('h3', { class: 'big wraps' }, u.name) : nameWords(nameField('Name', u.name), `user/${u.id}`);
     return [
       h('div', { class: 'col' },
         name, h('p', { class: 'hint wraps' }, u.email), h('p', { class: 'hint' }, signs(u)),
         h('h4', null, 'Belongs to'),
         h('div', { class: 'chips' }, state.groups.map((g) => {
           const on = u.groups.some((x) => x.id === g.id);
-          return chip(g, on, locked || (!on && beyond(g)), () => regroup(u, g));
+          return chip(g, on, locked || (!on && beyond(g)), () => press(`user/${u.id}`, (copy) => { copy.groups = withOne(copy.groups, { id: g.id, name: g.name }, !on); }));
         })),
-        spot, chipSpot,
+        PLACES.user,
         locked && h('p', { class: 'hint' }, 'They have more than you do, so only someone who has as much can change or remove them.'),
         told && h('p', { class: 'hint', role: 'status' }, told),
         !locked && h('div', { class: 'foot' },
@@ -499,9 +575,9 @@ async function fill(p, arg) {
         const mine = link = { key, name, label: 'New invite link', url: got.url, text: `The old link has stopped working. This one works once, for 7 days. Send it to ${first({ name })} yourself.${sso ? ' Your gateway must also let them in.' : ''}` };
         // A renewed invitation is a new one.
         const next = await load(ctx).catch(() => null);
-        if (!p.open) return notShown(name, 'New invite link');
+        if (!p.open) return;
         const made = next?.invites.find((x) => x.email === i.email);
-        if (next) state = next;
+        if (next) take(next);
         // Somebody else was chosen meanwhile, and they stay chosen.
         if (made && link === mine) {
           who = `invite-${made.id}`;
@@ -649,9 +725,9 @@ async function fill(p, arg) {
       const mine = link = { key: 'invite', name, label: 'New invite link', url: got.url, text: `Works once, for 7 days, and is shown only now. Send it to ${first({ name })} yourself.${sso ? ' Your gateway must also let them in.' : ''}` };
       form = null;
       const next = await load(ctx).catch(() => null);
-      if (!p.open) { notShown(name, 'New invite link'); return; }
+      if (!p.open) return;
       const sent = next?.invites.find((x) => x.email.toLowerCase() === to.toLowerCase());
-      if (next) state = next;
+      if (next) take(next);
       if (sent && link === mine) {
         who = `invite-${sent.id}`;
         mine.key = who;
@@ -706,20 +782,6 @@ async function fill(p, arg) {
     drawAll();
   }
 
-  function setGroup(g, change) {
-    const before = { ...g };
-    const next = { ...g };
-    change(next);
-    const cost = costs(state, me, { group: next });
-    commit({
-      resource: `group/${g.id}`, cost, where: groupSpot, at: groupAsk, change,
-      put: () => change(g),
-      back: () => Object.assign(g, before),
-    });
-  }
-  const groupAsk = h('span', { class: 'sb-spot' });
-
-  const idList = (copy, id) => (copy.collections.some((x) => x.id === id) ? copy.collections.filter((x) => x.id !== id) : [...copy.collections, { id }]);
   const scopes = (g) => [...(ctx.me().all_collections || g?.all_collections ? [['all', 'Everything']] : []), ['some', 'Only these']];
   const permChips = (on, disabled, press) => h('div', { class: 'chips' }, Object.entries(CAN).map(([k, text]) => h('button', {
     type: 'button', class: ['chip', 'small', on(k) && 'on'], 'aria-label': text, 'aria-pressed': String(on(k)), disabled: disabled(k), onclick: () => press(k),
@@ -774,7 +836,7 @@ async function fill(p, arg) {
           form = null;
           making = false;
           chosen = got.id;
-          state.groups.push(got);
+          take({ ...last, groups: [...last.groups, got] });
           drawAll();
           await again();
         });
@@ -801,24 +863,42 @@ async function fill(p, arg) {
     const locked = beyond(g);
     const waiting = state.invites.filter((i) => i.groups.some((x) => x.id === g.id)).length;
     const drafting = narrowing === g.id && g.all_collections;
+    const resource = `group/${g.id}`;
     const scope = (v) => {
+      narrowing = null;
       if (v === 'all') {
-        narrowing = null;
-        if (g.all_collections) return drawAll();
-        had.set(g.id, g.collections);
-        return setGroup(g, (copy) => { copy.all_collections = true; copy.collections = []; });
+        press(resource, (copy) => {
+          if (copy.all_collections) return;
+          copy.before = copy.collections;
+          copy.all_collections = true;
+          copy.collections = [];
+        });
+        return;
       }
-      const before = (had.get(g.id) || []).filter((x) => state.collections.some((c) => c.id === x.id));
-      if (before.length) return setGroup(g, (copy) => { copy.all_collections = false; copy.collections = before; });
-      narrowing = g.id;
-      return drawAll();
+      const back = g.before?.filter((x) => state.collections.some((c) => c.id === x.id));
+      // With no list to put back, or none of it left, a folder has to be chosen first.
+      if (!back || (g.before.length && !back.length)) {
+        narrowing = g.id;
+        drawAll();
+        return;
+      }
+      press(resource, (copy) => {
+        // Narrowed by somebody else meanwhile, it keeps their list.
+        if (!copy.all_collections) return;
+        copy.all_collections = false;
+        copy.collections = back;
+      });
     };
-    const flip = (id) => setGroup(g, (copy) => {
-      copy.collections = copy.all_collections ? [{ id }] : idList(copy, id);
-      copy.all_collections = false;
-    });
+    const flip = (id) => {
+      const on = !g.collections.some((x) => x.id === id);
+      press(resource, (copy) => {
+        // On a group that opens everything it means the folders as they stood here, and this press.
+        copy.collections = withOne(copy.all_collections ? g.collections : copy.collections, { id }, on);
+        copy.all_collections = false;
+      });
+    };
     return [
-      locked ? h('h3', { class: 'big wraps' }, g.name) : nameWords(g, nameField('Group name', g.name), `group/${g.id}`),
+      locked ? h('h3', { class: 'big wraps' }, g.name) : nameWords(nameField('Group name', g.name), `group/${g.id}`),
       h('p', { class: 'hint' }, m.length > 6 ? `${m.slice(0, 5).map(first).join(', ')} and ${m.length - 5} more` : m.map(first).join(', ') || 'Nobody is in it yet'),
       locked && h('p', { class: 'hint' }, 'This group gives more than you have, so only someone who has as much can change it.'),
       told && h('p', { class: 'hint', role: 'status' }, told),
@@ -828,10 +908,11 @@ async function fill(p, arg) {
       g.all_collections && !drafting ? locked && h('p', null, 'Everything')
         : folderPicker(state.collections, (id) => g.collections.some((x) => x.id === id), flip, { disabled: locked }),
       h('h4', null, 'Is allowed to'),
-      permChips((k) => g.perms.includes(k), (k) => locked || !ctx.can(k), (k) => setGroup(g, (copy) => {
-        copy.perms = copy.perms.includes(k) ? copy.perms.filter((x) => x !== k) : [...copy.perms, k];
-      })),
-      groupSpot, groupAsk,
+      permChips((k) => g.perms.includes(k), (k) => locked || !ctx.can(k), (k) => {
+        const on = !g.perms.includes(k);
+        press(resource, (copy) => { copy.perms = on ? [...new Set([...copy.perms, k])] : copy.perms.filter((x) => x !== k); });
+      }),
+      PLACES.group,
       !locked && h('div', { class: 'foot' }, g.members ? h('p', { class: 'hint' }, 'To delete this group, move its people to another one first.')
         : sure('Delete group', {
           title: `Delete “${g.name}”?`,
@@ -843,7 +924,7 @@ async function fill(p, arg) {
           told = ended(answer);
           p.changed('users');
           if (!p.open) return;
-          state.groups = state.groups.filter((x) => x.id !== g.id);
+          take({ ...last, groups: last.groups.filter((x) => x.id !== g.id) });
           chosen = state.groups[0]?.id;
           drawAll();
           await again();

@@ -20,7 +20,10 @@ const IN_PLACE = { translate: '0 0', scale: '1 1', transformOrigin: '0 0' };
 
 export const growFrom = (el, from) => (from ? run(el, [over(el, from), IN_PLACE], { duration: 380, easing: spring() }) : Promise.resolve());
 
-export const shrinkTo = (el, to) => (to ? run(el, [IN_PLACE, over(el, to)], { duration: 260, easing: 'cubic-bezier(.3,0,.2,1)', fill: 'forwards' }) : Promise.resolve());
+let shrinking = Promise.resolve();
+export const shrinkTo = (el, to) => (shrinking = to ? run(el, [IN_PLACE, over(el, to)], { duration: 260, easing: 'cubic-bezier(.3,0,.2,1)', fill: 'forwards' }) : Promise.resolve());
+// Resolves once a grown paper on its way back is in its place.
+export const shrunk = () => shrinking;
 
 // Leans a folder open to take a paper, and keeps it so where the row draws its card anew meanwhile. Returns how to
 // shut it again. flyer: the paper on its way in, which moves along to the new card.

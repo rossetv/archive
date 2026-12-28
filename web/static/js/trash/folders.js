@@ -64,11 +64,23 @@ function parts() {
 
 const press = (id) => () => { kept.folder = kept.folder === id ? null : id; redraw(); };
 
-// A card is made anew only when what it says changes, so that a press leans the folder that stands there.
+// The card that stands there is brought up to date, never replaced, so that a press leans it, it keeps the focus, and a
+// paper on its way into it is not lost.
 function reuse(id, says, make) {
   const have = cards.get(id);
   if (have?.says === says) return have.el;
-  const el = make();
+  let el = make();
+  // The way to all folders holds the list it was made with.
+  if (id !== 'all' && have?.el.tagName === el.tagName) {
+    for (const name of ['aria-label', 'title']) have.el.setAttribute(name, el.getAttribute(name));
+    for (const part of ['.art-held', '.art-cover']) {
+      have.el.querySelector(part).replaceChildren(...el.querySelector(part).childNodes);
+    }
+    el = have.el;
+    // One that has risen for a paper counts it too.
+    const risen = rise?.querySelector(`[data-c="${id}"] small`);
+    if (risen) risen.textContent = el.querySelector('small')?.textContent;
+  }
   cards.set(id, { says, el });
   return el;
 }
@@ -143,7 +155,8 @@ let leave = null;
 function raised(id, el) {
   if (!rise?.isConnected) {
     rise = h('div', { class: 'td-rise', 'aria-hidden': 'true' });
-    document.body.append(rise);
+    // Beside the page, so that it goes when the page does, yet shows while a laid-out day hides the rest of it.
+    row.closest('.td-page').after(rise);
   }
   let up = rise.querySelector(`[data-c="${id}"]`);
   if (!up) {

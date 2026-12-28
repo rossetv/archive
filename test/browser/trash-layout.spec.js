@@ -155,6 +155,118 @@ const nothingLeft = async (page) => {
 };
 const HOUSEHOLD = ['Boiler service record Mar 2023', 'Notice of tax code Feb 2023'];
 
+// How each flight ended: the folder its paper was in then, and whether that leaned open.
+const flights = (page) => page.evaluate(() => {
+  window.landed = [];
+  new MutationObserver((changes) => {
+    for (const flyer of changes.flatMap((c) => [...c.addedNodes]).filter((n) => n.classList?.contains('td-flyer'))) {
+      const { src } = flyer;
+      flyer.getAnimations()[0]?.finished.then(() => {
+        const card = flyer.isConnected && flyer.closest('.td-fold');
+        window.landed.push({ src: src.match(/documents\/(\d+)/)[1], in: card && card.dataset.c, open: Boolean(card && card.querySelector('.art-open')), said: card && card.textContent });
+      });
+    }
+  }).observe(document.body, { subtree: true, childList: true });
+});
+const landed = (page) => page.evaluate(() => window.landed);
+const backButton = (page, title) => page.getByRole('button', { name: `Put back ${title}` });
+
+test('a paper put back lands in its folder, which leans open for it and counts it once it is in', async ({ page }) => {
+  await trashAs(page);
+  await page.goto('/#/trash');
+  const car = folds(page).locator('.td-fold[data-c="2"]');
+  await expect(car).toHaveAttribute('aria-label', 'Car, 17 papers');
+  await flights(page);
+  await backButton(page, 'Car service receipt Jan 2023').click();
+  await expect.poll(() => landed(page)).toEqual([{ src: '90000', in: '2', open: true, said: 'Car17 papers' }]);
+  await expect(car).toHaveAttribute('aria-label', 'Car, 18 papers');
+  await expect(car).toHaveText('Car18 papers');
+  await nothingLeft(page);
+});
+
+test('a paper on its way is not lost when another lands', async ({ page }) => {
+  await trashAs(page);
+  await page.goto('/#/trash');
+  const household = folds(page).locator('.td-fold[data-c="1"]');
+  await expect(household).toHaveAttribute('aria-label', 'Household, 84 papers');
+  await flights(page);
+  await backButton(page, HOUSEHOLD[0]).click();
+  await page.waitForFunction(() => document.querySelector('.td-flyer')?.getAnimations()[0].currentTime > 300);
+  await backButton(page, HOUSEHOLD[1]).click();
+  await expect.poll(() => landed(page)).toMatchObject([{ in: '1', open: true }, { in: '1', open: true }]);
+  await expect(household).toHaveAttribute('aria-label', 'Household, 86 papers');
+  await nothingLeft(page);
+});
+
+test('a paper of a laid-out day flies home too, though the day hides the folders', async ({ page }) => {
+  await trashAs(page);
+  await page.goto('/#/trash');
+  await expect(folds(page).locator('.td-fold').first()).toBeVisible();
+  const day = await page.evaluate(async () => (await window.appModule('trash/words.js')).dayOf(new Date(Date.now() + 30 * 86_400_000).toISOString()));
+  await page.evaluate((d) => { location.hash = `#/trash?day=${d}`; }, day);
+  await expect(page.locator('.td-laid')).toBeVisible();
+  await flights(page);
+  await page.evaluate(() => new MutationObserver(() => {
+    window.counted = document.querySelector('.td-rise small')?.textContent ?? window.counted;
+  }).observe(document.body, { subtree: true, childList: true, characterData: true }));
+  await backButton(page, HOUSEHOLD[0]).click();
+  await expect.poll(() => landed(page)).toMatchObject([{ in: '1', open: true }]);
+  await expect(page.locator('.td-rise')).toHaveCount(0);
+  expect(await page.evaluate(() => window.counted)).toBe('85 papers');
+});
+
+test('leaving while a paper flies leaves nothing of it on the next page', async ({ page }) => {
+  await trashAs(page);
+  await page.goto('/#/trash');
+  await expect(folds(page).locator('.td-fold').first()).toBeVisible();
+  await backButton(page, HOUSEHOLD[0]).click();
+  await expect(page.locator('.td-flyer')).toHaveCount(1);
+  expect(await page.evaluate(() => new Promise((done) => {
+    new MutationObserver((_, watch) => {
+      if (document.querySelector('.td-page')) return;
+      watch.disconnect();
+      done(document.querySelectorAll('.td-flyer, .td-rise').length);
+    }).observe(document.body, { subtree: true, childList: true });
+    location.hash = '#/library';
+  }))).toBe(0);
+});
+
+test.describe('the foot', () => {
+  test.beforeEach(({ page }) => test.skip(page.viewportSize().width < 700, 'sets its own widths'));
+
+  test('with the last paper gone, the message still stands clear of the folders', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await trashAs(page, '', { count: 1 });
+    await page.goto('/#/trash');
+    await backButton(page, 'Car service receipt Jan 2023').click();
+    const message = page.locator('.toast', { hasText: 'is back in Car' });
+    await expect(message).toBeVisible();
+    await expect(page.locator('.td-page > .bar')).toHaveCount(0);
+    const right = await box(page_(page)).then((b) => b.x + b.width);
+    await expect.poll(async () => { const b = await box(message); return b.x + b.width; }).toBeCloseTo(right, 0);
+    const feet = await box(folds(page));
+    expect((await box(message)).y).toBeGreaterThanOrEqual(feet.y + feet.height);
+  });
+
+  test('in a very large window the search bar is as large as in any other, and a message stands clear of it', async ({ page }) => {
+    await at(page, 1440);
+    const bar = page.locator('.td-page > .bar');
+    const size = async () => { const b = await box(bar); return [b.width, b.height].map(Math.round); };
+    const usual = await size();
+    await page.setViewportSize({ width: 2560, height: 1440 });
+    await expect.poll(async () => (await box(page_(page))).width).toBeCloseTo(1640, 0);
+    expect(await size()).toEqual(usual);
+    const middle = await box(bar);
+    expect(middle.x + middle.width / 2).toBeCloseTo(1280, 0);
+    expect(Math.abs(middle.y + middle.height - 1420)).toBeLessThan(3);
+    await backButton(page, HOUSEHOLD[0]).click();
+    const message = page.locator('.toast', { hasText: 'is back in Household' });
+    await expect(message).toBeVisible();
+    await expect.poll(async () => { const b = await box(message); return b.x + b.width; }).toBeCloseTo(2100, 0);
+    expect((await box(message)).x).toBeGreaterThan(middle.x + middle.width);
+  });
+});
+
 test.describe('going home', () => {
   test.beforeEach(({ page }) => test.skip(page.viewportSize().width < 700, 'the folder is in sight on a wide window'));
 
@@ -207,7 +319,6 @@ test.describe('going home', () => {
   test('with less motion the folder shows its edge for a moment, also when its count is drawn anew', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await at(page, 1440);
-    // Drawn anew with the count read again, the card is another element than the one the paper left for.
     await page.route('**/api/facets', async (route) => {
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...await response.json(), collection: [{ value: '1', name: 'Household', count: 85 }] } });

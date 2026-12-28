@@ -58,7 +58,11 @@ const focus = (el) => (el || document.querySelector('.td-page h1'))?.focus({ pre
 // flies any more.
 async function leave(ids, move, landed) {
   const mine = st;
-  if (where().paper && ids.includes(where().paper)) await stepBack();
+  if (where().paper && ids.includes(where().paper)) {
+    await stepBack();
+    // It leaves from its place, so that there are never two of it.
+    await motion.shrunk();
+  }
   if (st !== mine) return;
   const order = papersIn().map((el) => Number(el.dataset.id));
   const gone = ids.map(placeOf).filter(Boolean);
@@ -117,10 +121,7 @@ export async function putBack(ids) {
     }
   }
   todo.forEach((d) => busy.delete(d.id));
-  if (done.length) {
-    ctx.refreshMe();
-    filed.forget();
-  }
+  if (done.length) ctx.refreshMe();
   // Picked papers that were not asked for, or did not come back, keep the picking on.
   if (!error && done.length && [...kept.picked].every((id) => [...done, ...gone].some((d) => d.id === id))) kept.picking = false;
   const reason = error && !unanswered(error) && !error.unanswered ? error.message : '';
@@ -129,6 +130,8 @@ export async function putBack(ids) {
   const tell = () => {
     if (told) return;
     told = true;
+    // The folders count a paper once it is in.
+    if (done.length) filed.forget();
     if (error) {
       const failed = todo.length > 1 ? words.someBack(done.length, todo.length, reason) : words.failedPutBack(todo[0].title, reason);
       ctx.toast(words.withGone(failed, left), { kind: 'bad' });

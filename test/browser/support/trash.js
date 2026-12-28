@@ -143,6 +143,8 @@ async function trashAs(page, state = '', { count = 11 } = {}) {
   const is = (name) => state.split(',').includes(name);
   const made = rows(state.split(','), count);
   let list = made.list;
+  // Put back, which their folders then count.
+  const back = [];
   const unlisted = is('over') ? 240 : 0;
   const json = (route, body, status = 200) => route.fulfill({ status, json: body });
   const find = (id) => list.find((d) => d.id === Number(id));
@@ -156,7 +158,8 @@ async function trashAs(page, state = '', { count = 11 } = {}) {
   await page.route('**/api/facets', async (route) => {
     const response = await route.fetch();
     const counts = [84, 17, 12, 23, 0, 64, 41, 18, 31];
-    await route.fulfill({ response, json: { ...await response.json(), collection: made.collections.map((c, i) => ({ value: String(c.id), name: c.name, count: counts[i] ?? 5 })).filter((c) => c.count) } });
+    const now = (c, i) => (counts[i] ?? 5) + back.filter((d) => d.collection.id === c.id).length;
+    await route.fulfill({ response, json: { ...await response.json(), collection: made.collections.map((c, i) => ({ value: String(c.id), name: c.name, count: now(c, i) })).filter((c) => c.count) } });
   });
   await page.route('**/api/trash', (route) => {
     if (is('loading')) return new Promise(() => {});
@@ -183,6 +186,7 @@ async function trashAs(page, state = '', { count = 11 } = {}) {
       }
       if (is('put-fails')) return json(route, { error: 'Something broke' }, 500);
       list = list.filter((x) => x !== d);
+      back.push(d);
       return route.fulfill({ status: 204 });
     }
     if (rest.startsWith('/thumb')) return route.fulfill(url.searchParams.has('w') ? real.small : real.thumb);

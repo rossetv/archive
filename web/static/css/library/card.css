@@ -83,7 +83,13 @@
 .l-card-lines .l-card-words { display: flex; flex: 1; align-items: center; gap: 20px; min-width: 0; margin: 0; }
 .l-card-lines .l-card-main { display: block; flex: 1; min-width: 0; }
 .l-card-lines .l-card-title { font-size: var(--font-size-headline); line-height: 24px; }
-.l-card-who { display: block; overflow: hidden; font-size: var(--font-size-callout); line-height: 18px; color: var(--colour-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.l-card-who { display: flex; overflow: hidden; font-size: var(--font-size-callout); line-height: 18px; color: var(--colour-text-secondary); white-space: pre; }
+/* Who it came from gives way first, then the people; the type and the folder only once those are gone. */
+.l-card-who > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.l-card-who > .l-card-from { flex-shrink: 3000; min-width: 6em; }
+.l-card-who > .l-card-people { flex-shrink: 1000; }
+.l-card-who > .l-card-whole, .l-card-who > .l-card-folder { flex-shrink: 0; }
+.l-card-who > .l-card-folder { max-width: 45%; }
 .l-card-lines .l-card-found { -webkit-line-clamp: 1; }
 .l-card-lines .l-card-needs { position: static; }
 .l-card-lines .l-card-said { margin: 0; font-size: var(--font-size-callout); text-align: right; }

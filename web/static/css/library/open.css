@@ -6,6 +6,7 @@
 .l-open-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-14); min-height: 44px; }
 .l-open-head h1.title-1 { overflow: hidden; max-width: 640px; min-width: 0; font-weight: var(--font-weight-bold); line-height: 40px; text-overflow: ellipsis; white-space: nowrap; }
 .l-open-count { padding-top: 7px; font-size: var(--font-size-body); color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
+.l-open-count:where([data-stale] *) { visibility: hidden; transition: visibility 0s var(--delay-reveal); }
 .l-open-gap { flex: 1; }
 .l-open-failed { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-4) var(--space-6) var(--space-4) var(--space-16); border-radius: var(--radius-card); background: var(--colour-bad-wash); font-size: var(--font-size-callout); }
 .l-open-failed > .i { flex: none; color: var(--colour-bad); }

@@ -165,9 +165,13 @@ function about(d) {
   const people = busy || (d.people.length === 1 && d.people[0].name === 'Household') ? [] : d.people;
   const folder = !busy && M.ctx.me().collections.length > 1 && d.collection.name !== 'Household'
     && !(at?.kind === 'folder' && at.id === d.collection.id) && d.collection.name;
-  const names = [busy ? viaText(d.via) : d.sender?.name, !busy && d.type?.name, people.map((p) => p.name).join(', '), folder].filter(Boolean);
+  const from = busy ? viaText(d.via) : d.sender?.name;
+  // A short name is never cut: there would be nothing left of it to read.
+  const names = [[from, from?.length > 12 ? 'l-card-from' : 'l-card-whole'], [!busy && d.type?.name],
+    [people.map((p) => p.name).join(', '), 'l-card-people'], [folder, 'l-card-folder']].filter(([name]) => name);
   // Each on its own, so that a right-to-left name does not reorder what stands beside it.
-  return names.length > 0 && h('span', { class: 'l-card-who', title: names.join(' · ') }, names.flatMap((n, i) => [i ? ' · ' : null, h('bdi', null, n)]));
+  return names.length > 0 && h('span', { class: 'l-card-who', title: names.map(([name]) => name).join(' · ') },
+    names.map(([name, cls], i) => h('span', { class: cls }, i > 0 && ' · ', h('bdi', null, name))));
 }
 
 function words(d, lead, said, lines, needs) {

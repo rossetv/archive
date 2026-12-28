@@ -1,7 +1,7 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll, openDetails, openPage, SOON } = require('./support/helpers');
 const { addDocument } = require('./support/documents');
-const { headers, addTrashed, paper, grow, sheet, startPicking, trashAs } = require('./support/trash');
+const { headers, addTrashed, clearTrash, paper, grow, sheet, startPicking, trashAs } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -581,6 +581,8 @@ test('a grown paper that had already left is named by one message', async ({ pag
 });
 
 test('a throwing away undone while its paper is grown says only that it is back', async ({ page, standin }) => {
+  // Alone in the Trash, so that it stands by itself and not in a pile.
+  await clearTrash(page, standin);
   const doc = await addDocument(page, standin);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/#/doc/${doc.id}`);

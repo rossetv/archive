@@ -121,6 +121,19 @@ test('a heading only screen readers hear does not count as the new page', async 
   await expect(page.locator('.leaving-page')).toHaveCount(0);
 });
 
+test('the deeper ground under the frame is only for the Library’s month headings', async ({ page }) => {
+  const ground = () => page.locator('.fade-top').first().evaluate((el) => getComputedStyle(el, '::after').opacity);
+  await page.goto('/#/library');
+  await expect(page.locator('.group-h').first()).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 300));
+  await expect.poll(ground).toBe('1');
+  await page.goto('/#/settings/account');
+  await expect(page.locator('.sgroup-h').first()).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 300));
+  await expect(page.locator('html')).toHaveClass(/scrolled/);
+  await expect.poll(ground).toBe('0');
+});
+
 const fetched = (page) => page.evaluate(() => performance.getEntriesByType('resource').some((e) => e.name.endsWith('/js/document.js')));
 const idle = (page) => page.evaluate(() => new Promise((done) => (window.requestIdleCallback ? requestIdleCallback(done) : setTimeout(done, 1500))));
 
@@ -157,15 +170,9 @@ test.describe('in a short wide window', () => {
 
   test('a panel of the page left stays where it was scrolled', async ({ page }) => {
     await page.goto('/#/library');
-    await expect(page.locator('.l-card').first()).toBeVisible();
-    // No screen of the Library has a panel of its own to scroll, so the page is given one.
-    const rail = page.locator('.probe');
-    await page.evaluate(() => {
-      const panel = Object.assign(document.createElement('div'), { className: 'probe', style: 'height: 100px; overflow-y: auto' });
-      panel.append(Object.assign(document.createElement('div'), { style: 'height: 600px' }));
-      document.getElementById('page').append(panel);
-      panel.scrollTop = 120;
-    });
+    const rail = page.locator('.rail');
+    await expect(rail.getByRole('button').first()).toBeVisible();
+    await rail.evaluate((el) => { el.scrollTop = 120; });
     expect(await rail.evaluate((el) => el.scrollTop)).toBe(120);
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
@@ -175,8 +182,8 @@ test.describe('in a short wide window', () => {
     });
     await stopClock(page);
     await page.getByRole('link', { name: 'Trash' }).click();
-    await expect(page.locator('.leaving-page .probe')).toBeVisible();
-    expect(await page.locator('.leaving-page .probe').evaluate((el) => el.scrollTop)).toBe(120);
+    await expect(page.locator('.leaving-page .rail')).toBeVisible();
+    expect(await page.locator('.leaving-page .rail').evaluate((el) => el.scrollTop)).toBe(120);
     release();
   });
 });
@@ -207,9 +214,9 @@ test('Undo of Trash puts the document back and leaves you where you are', async 
   await openDetails(page);
   await page.getByRole('button', { name: 'Move to Trash' }).click();
   await expect(page.locator('.toast .msg')).toHaveText(`“${title}” moved to Trash`);
-  await expect(page.locator('.l-card', { hasText: title })).toHaveCount(0);
+  await expect(page.locator('.entry', { hasText: title })).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.locator('.l-card', { hasText: title })).toBeVisible();
+  await expect(page.locator('.entry', { hasText: title })).toBeVisible();
   await expect(page).toHaveURL(/#\/library$/);
 });
 

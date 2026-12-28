@@ -33,7 +33,7 @@ export function confirmStepUp(ctx, { action, title, what, run }) {
     };
     const addOne = () => {
       clear(body).append(h('div', { class: 'callout bad' }, icon('warning'), h('div', null, what)),
-        h('p', { class: 'step-error', role: 'alert' }, 'Deleting for good takes a passkey, and you have none that works here. Add one under Your account, and you’ll be brought back.'));
+        h('p', { class: 'step-error', role: 'alert' }, 'Deleting for good takes a passkey, and you have none that works here. Add one under Settings, You, and you’ll be brought back.'));
       clear(foot).append(cancel(), h('a', { class: 'btn primary', href: '#/settings/account', onclick: () => session.set('archive-back', location.hash) }, 'Add a passkey'));
     };
     async function go() {

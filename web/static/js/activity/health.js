@@ -5,7 +5,7 @@ import { act, load } from '../activity.js';
 import { A } from './ui.js';
 
 // Where each part's own page is, and what the person can do from here.
-const PART_PAGE = { mail: ['#/settings/email', 'Open Email inbox'], ai_anthropic: ['#/settings/ai', 'Open AI providers'], ai_openai: ['#/settings/ai', 'Open AI providers'], connector: ['#/settings/claude', 'Open Claude connector'], signin: ['#/settings/signin', 'Open sign-in settings'], confirmations: ['#/settings/confirmations', 'Open Confirmation emails'] };
+const PART_PAGE = { mail: ['#/settings/email', 'Open Email'], ai_anthropic: ['#/settings/ai', 'Open AI'], ai_openai: ['#/settings/ai', 'Open AI'], connector: ['#/settings/claude', 'Open Claude'], signin: ['#/settings/signin', 'Open sign-in settings'], confirmations: ['#/settings/confirmations', 'Open Email'] };
 
 export function health() {
   const bad = A.st.data.warnings.filter((w) => w.state === 'bad');
@@ -17,7 +17,7 @@ export function health() {
     return h('div', { class: 'callout bad', role: 'alert', 'data-key': w.key }, icon('warning'), h('div', null,
       h('strong', null, w.summary || w.title),
       needsPassword
-        ? h('p', { class: 'fn t2' }, 'Enter it in ', h('a', { href }, 'Settings, Email inbox'), '. Nothing is lost; mail will be read once it connects.')
+        ? h('p', { class: 'fn t2' }, 'Enter it in ', h('a', { href }, 'Settings, Email'), '. Nothing is lost; mail will be read once it connects.')
         : w.explain && h('p', { class: 'fn t2' }, w.explain),
       h('div', { class: 'c-actions' },
         h('a', { class: 'btn small', href }, label),

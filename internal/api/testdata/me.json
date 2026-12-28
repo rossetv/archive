@@ -5,7 +5,7 @@
   "collections": [{"id": 1, "name": "Household"}, {"id": 2, "name": "Alex private"}, {"id": 3, "name": "Sam private"}, {"id": 4, "name": "Jo"}],
   "mode": "own",
   "warnings": [
-    {"key": "email", "title": "Email inbox", "state": "bad", "summary": "Can't connect since 09:14", "link": "#/settings/email"}
+    {"key": "email", "title": "Email", "state": "bad", "summary": "Can't connect since 09:14", "link": "#/settings/email"}
   ],
   "activity_count": 4,
   "needs_method": true,

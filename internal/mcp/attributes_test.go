@@ -105,7 +105,7 @@ func TestNoAttributeIsChangedInAnAppThatCannotAsk(t *testing.T) {
 		"fill":     {"fill_attribute", m{"attribute": "Club"}},
 		"undo":     {"undo", m{"batch": made.Batch}},
 	} {
-		if text, isErr := call(t, silent, c.tool, c.args); !isErr || text != "Do this in Archive, Settings, Attributes." {
+		if text, isErr := call(t, silent, c.tool, c.args); !isErr || text != "Do this in Archive, Settings, Filing." {
 			t.Errorf("%s: %v %q", name, isErr, text)
 		}
 	}

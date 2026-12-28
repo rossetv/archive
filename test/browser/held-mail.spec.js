@@ -78,7 +78,7 @@ test('allowing the sender is offered only when it may be trusted', async ({ page
     }
   }
   await expect(dialog).toContainText(`${long}@example.net. It could not be checked that this sender really sent it, so it may be forged.`);
-  await expect(dialog.getByRole('combobox', { name: 'File as' })).toHaveAccessibleDescription('It is filed with this person’s permissions. The sender is not added to Who may send in.');
+  await expect(dialog.getByRole('combobox', { name: 'File as' })).toHaveAccessibleDescription('It is filed with this person’s permissions. The sender is not added to Who can send things in.');
   await noSidewaysScroll(page);
 });
 
@@ -233,7 +233,7 @@ test('allowing a sender and filing once say only what happens', async ({ page })
   await button(row(page, 'Hello'), 'File…').click();
   // Pressing a button of the row does not open the email.
   await expect(page).toHaveURL(/#\/activity$/);
-  await expect(dialog).toContainText('sam@example.net. The sender is not listed under Who may send in.');
+  await expect(dialog).toContainText('sam@example.net. The sender is not listed under Who can send things in.');
   await expect(dialog).toContainText('It is filed with this person’s permissions.');
   await button(dialog, 'File once').click();
   await expect(toast).toContainText('The message gave no document to file, so it stays held');

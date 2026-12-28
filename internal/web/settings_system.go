@@ -149,9 +149,9 @@ func (s *settingsAPI) judgeSignin(r *http.Request, req api.SigninSettings, check
 // passwordFirst is how to get the second way in that a change of address can need.
 func passwordFirst(passwordsOn bool) string {
 	if passwordsOn {
-		return "set a password and 6-digit code under Your account"
+		return "set a password and 6-digit code under Settings, You"
 	}
-	return "turn on Password + 6-digit code under Settings, Sign-in, and save, then set a password and code under Your account"
+	return "turn on Password + 6-digit code under Settings, Sign-in, and save, then set a password and code under Settings, You"
 }
 
 // gatewayLockout refuses a gateway that would not let this very request back
@@ -291,9 +291,9 @@ func (s *settingsAPI) ownLockout(ctx context.Context, cur, next settings.SignIn,
 		return settingsBad("passkeys only work at the address they were made on: before changing the address, " + passwordFirst(cur.PasswordCode) +
 			", and leave that method on. If Archive has already moved, run " + recoverAt(newPub) + " on the server and save the address from that link")
 	case next.Passkeys && s.count(ctx, "SELECT count(*) FROM passkeys WHERE user_id = "+strconv.FormatInt(saver, 10)) > 0:
-		return settingsBad("your passkey was made for another address: under Your account, remove it and add a new one, or add a password with a 6-digit code, then save again")
+		return settingsBad("your passkey was made for another address: under Settings, You, remove it and add a new one, or add a password with a 6-digit code, then save again")
 	}
-	return settingsBad("you would have no way left to sign in: add a passkey, or a password with a 6-digit code, under Your account first")
+	return settingsBad("you would have no way left to sign in: add a passkey, or a password with a 6-digit code, under Settings, You first")
 }
 
 // showPasskeyWorks says how a passkey of unknown host gets its host recorded:
@@ -306,7 +306,7 @@ func showPasskeyWorks(cur, next settings.SignIn, saverOK bool) string {
 	}
 	switch {
 	case cur.Mode != next.Mode:
-		return who + "press Add a passkey under Your account and pass the check with " + theirs + " existing passkey, which records that it works here, then save again"
+		return who + "press Add a passkey under Settings, You and pass the check with " + theirs + " existing passkey, which records that it works here, then save again"
 	case !cur.Passkeys:
 		return "save with passkeys and passwords both on first, then " + who + "sign in with " + theirs + " passkey, then turn passwords off"
 	}
@@ -496,7 +496,7 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 		settingsFail(w, err)
 		return
 	}
-	query := "SELECT h.at, h.field, COALESCE(d.title, ''), COALESCE(u.name, ''), h.old, h.new, h.was_set IS 1 FROM history h JOIN documents d ON d.id = h.document_id LEFT JOIN users u ON u.id = h.user_id WHERE h.via_claude = 1 AND h.field NOT IN (SELECT value FROM json_each(?)) AND " + vis + " ORDER BY h.at DESC, h.id DESC LIMIT 20" //nolint:gosec // vis comes from authz.Visible and binds its values
+	query := "SELECT h.at, h.field, COALESCE(d.title, ''), COALESCE(u.name, ''), COALESCE(u.id, 0), h.old, h.new, h.was_set IS 1 FROM history h JOIN documents d ON d.id = h.document_id LEFT JOIN users u ON u.id = h.user_id WHERE h.via_claude = 1 AND h.field NOT IN (SELECT value FROM json_each(?)) AND " + vis + " ORDER BY h.at DESC, h.id DESC LIMIT 20" //nolint:gosec // vis comes from authz.Visible and binds its values
 	rows, err := s.DB.R.QueryContext(ctx, query, append([]any{jsonList(offFields(set))}, args...)...)
 	if err != nil {
 		settingsFail(w, err)
@@ -504,11 +504,11 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var at int64
+		var at, whoID int64
 		var field, title, who string
 		var old, now sql.NullString
 		var chosen bool
-		if err := rows.Scan(&at, &field, &title, &who, &old, &now, &chosen); err != nil {
+		if err := rows.Scan(&at, &field, &title, &who, &whoID, &old, &now, &chosen); err != nil {
 			settingsFail(w, err)
 			return
 		}
@@ -516,7 +516,7 @@ func (s *settingsAPI) connector(w http.ResponseWriter, r *http.Request) {
 		if chosen && store.SamePeople(field, old, now) {
 			what = store.TookBackAnswer + " on " + title
 		}
-		out.Activity = append(out.Activity, api.ConnectorActivity{At: settingsTime(at), What: what, For: who})
+		out.Activity = append(out.Activity, api.ConnectorActivity{At: settingsTime(at), What: what, For: who, ForID: whoID})
 	}
 	if err := rows.Err(); err != nil {
 		settingsFail(w, err)
@@ -634,7 +634,8 @@ func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	for _, e := range es {
 		group, what := logWords(e)
-		line := api.LogEntry{At: settingsTime(e.At), Who: s.logWho(r.Context(), e), What: what, Kind: group, Where: e.IP,
+		who, whoID := s.logWho(r.Context(), e)
+		line := api.LogEntry{At: settingsTime(e.At), Who: who, WhoID: whoID, What: what, Kind: group, Where: e.IP,
 			Subject: logSubject(e, p), ByClaude: byClaude(e)}
 		if last, ok := e.Detail["last"].(float64); ok {
 			line.LastAt = settingsTime(int64(last))
@@ -651,27 +652,28 @@ func (s *settingsAPI) securityLog(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, out)
 }
 
-// logWho names who did it: the account, else the email that was refused.
-func (s *settingsAPI) logWho(ctx context.Context, e seclog.Entry) string {
+// logWho names who did it: the account, else the email that was refused. id is
+// the account's, 0 where there is none.
+func (s *settingsAPI) logWho(ctx context.Context, e seclog.Entry) (name string, id int64) {
 	if e.UserID != nil {
 		if n := s.userName(ctx, *e.UserID); n != "" {
-			return n
+			return n, *e.UserID
 		}
-		return "A removed user"
+		return "A removed user", 0
 	}
 	if email, _ := e.Detail["email"].(string); email != "" {
-		return email
+		return email, 0
 	}
 	switch {
 	// Whoever sends to an upload link shows no sign-in.
 	case e.Kind == seclog.UploadRefused:
-		return "Not signed in"
+		return "Not signed in", 0
 	case e.Detail["actor"] == "system/CLI":
-		return "The recover command"
+		return "The recover command", 0
 	case e.Detail["expired"] == true:
-		return "Archive"
+		return "Archive", 0
 	}
-	return "Unknown"
+	return "Unknown", 0
 }
 
 // count runs a count query; a failure reads as zero so one card cannot hide the rest.
@@ -721,7 +723,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		todo = append(todo, api.Todo{Key: key, Text: text, Link: "#/settings/" + page})
 	}
 	mailCfg, _ := s.Store.Mail(ctx)
-	email := card("email", "Email inbox", "info", "Not set up yet")
+	email := card("email", "Email", "info", "Not set up yet")
 	var mailState mail.Status
 	if s.Mail != nil {
 		mailState, _ = s.Mail.Status(ctx)
@@ -734,19 +736,19 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case mailCfg.SetUp() && (!pw.Set || pw.NeedsReentry):
-		email = card("email", "Email inbox", "bad", reenter)
+		email = card("email", "Email", "bad", reenter)
 	case failed(health.Mail) != "":
-		email = card("email", "Email inbox", "bad", failed(health.Mail))
+		email = card("email", "Email", "bad", failed(health.Mail))
 	case mailState.Failing > 0 && mailState.State == "error":
 		me, _ := PrincipalFrom(ctx)
-		email = card("email", "Email inbox", "warn", mailMessage(me, mailState))
+		email = card("email", "Email", "warn", mailMessage(me, mailState))
 	case mailCfg.SetUp() && seen(health.Mail):
-		email = card("email", "Email inbox", "ok", "Connected")
+		email = card("email", "Email", "ok", "Connected")
 	case mailCfg.SetUp():
-		email = card("email", "Email inbox", "info", "Not checked yet")
+		email = card("email", "Email", "info", "Not checked yet")
 	}
 
-	confirmations := card("confirmations", "Confirmation emails", "info", "Off")
+	confirmations := card("confirmations", "Email", "info", "Off")
 	if conf, _ := s.Store.Confirmations(ctx); conf.On {
 		confirmations.State, confirmations.Summary = "ok", "On"
 		if msg := failed(health.Confirmations); msg != "" {
@@ -769,7 +771,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	aiCard := card("ai", "AI providers", "info", "No key saved")
+	aiCard := card("ai", "AI", "info", "No key saved")
 	// missing names the first chosen step whose provider has no key; ready, that
 	// every chosen step's provider has answered, or has a key that has been used.
 	missing, ready := "", true
@@ -789,24 +791,24 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case reentry != "":
-		aiCard = card("ai", "AI providers", "bad", "Enter the "+reentry+" key again.")
+		aiCard = card("ai", "AI", "bad", "Enter the "+reentry+" key again.")
 	case failed(health.AIAnthropic, health.AIOpenAI) != "":
-		aiCard = card("ai", "AI providers", "bad", failed(health.AIAnthropic, health.AIOpenAI))
+		aiCard = card("ai", "AI", "bad", failed(health.AIAnthropic, health.AIOpenAI))
 	case missing != "":
-		aiCard = card("ai", "AI providers", "bad", "Add "+missing)
+		aiCard = card("ai", "AI", "bad", "Add "+missing)
 	case len(keyed) == 0:
 	case aiCfg.OCR.Provider == "" || aiCfg.Classify.Provider == "":
-		aiCard = card("ai", "AI providers", "info", "Key saved; no models chosen yet")
+		aiCard = card("ai", "AI", "info", "Key saved; no models chosen yet")
 	case ready:
-		aiCard = card("ai", "AI providers", "ok", "Working")
+		aiCard = card("ai", "AI", "ok", "Working")
 	default:
-		aiCard = card("ai", "AI providers", "info", "Key saved, not tested yet")
+		aiCard = card("ai", "AI", "info", "Key saved, not tested yet")
 	}
 	if aiCard.State != "bad" && len(keyed) > 0 && aiCfg.Embed.Provider != "openai" {
 		aiCard.Summary += "; search by keyword only"
 	}
 
-	claudeCard := card("claude", "Claude connector", "info", "Nobody has connected yet")
+	claudeCard := card("claude", "Claude", "info", "Nobody has connected yet")
 	// Behind a gateway Archive holds no connections, only who Claude has come for.
 	signIn, _ := s.Store.SignIn(ctx)
 	var connected []string
@@ -855,11 +857,11 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 				summary += ", last used by " + lastBy
 			}
 		}
-		claudeCard = card("claude", "Claude connector", state, summary)
+		claudeCard = card("claude", "Claude", state, summary)
 		claudeCard.At = at
 	}
 	if msg := failed(health.Connector); msg != "" {
-		claudeCard = card("claude", "Claude connector", "bad", msg)
+		claudeCard = card("claude", "Claude", "bad", msg)
 	}
 
 	// The count is of the whole archive's files, so only for someone who holds all of it.
@@ -919,6 +921,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		usersSummary += ", " + plural(invites, "invite", "invites") + " waiting"
 	}
 
+	passkeys := 0
 	signinSummary := "Archive's own: passkey, or password + code"
 	if cfg, err := s.Store.SignIn(ctx); err == nil {
 		switch {
@@ -929,8 +932,11 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 		case !cfg.Passkeys:
 			signinSummary = "Archive's own: password + code"
 		}
-		if n := s.count(ctx, `SELECT count(*) FROM passkeys`); cfg.Mode != settings.ModeCloudflare && n > 0 {
-			signinSummary += " · " + plural(n, "passkey", "passkeys")
+		if cfg.Mode != settings.ModeCloudflare {
+			passkeys = s.count(ctx, `SELECT count(*) FROM passkeys`)
+		}
+		if passkeys > 0 {
+			signinSummary += " · " + plural(passkeys, "passkey", "passkeys")
 		}
 	}
 
@@ -953,7 +959,7 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	if n := s.count(ctx, `SELECT count(*) FROM classification_rules`); n > 0 {
 		rules = plural(n, "instruction", "instructions")
 	}
-	attributesCard := card("attributes", "Attributes", "info", "")
+	attributesCard := card("attributes", "Filing", "info", "")
 	if set, err := attributes.Load(ctx, s.DB.R); err == nil {
 		on := 0
 		for _, a := range set {
@@ -980,12 +986,15 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 				if byClaude(es[0]) {
 					joint = " for "
 				}
-				logSummary += joint + s.logWho(ctx, es[0])
+				who, _ := s.logWho(ctx, es[0])
+				logSummary += joint + who
 			}
 		}
 	}
 
-	logCard := card("log", "Security log", "info", logSummary)
+	signinCard := card("signin", "Sign-in", "info", signinSummary)
+	signinCard.Count = passkeys
+	logCard := card("log", "Log", "info", logSummary)
 	logCard.At = logAt
 	// It has no settings page: there is nothing here to set.
 	filesCard := api.HealthPart{Key: "files", Title: "Opening files", State: "ok", Summary: "PDFs and photos are opened closed off from the rest"}
@@ -994,10 +1003,10 @@ func (s *settingsAPI) health(w http.ResponseWriter, r *http.Request) {
 	}
 	JSON(w, http.StatusOK, api.HealthResponse{Parts: []api.HealthPart{
 		email, confirmations, aiCard, claudeCard,
-		card("users", "Users and groups", "info", usersSummary),
+		card("users", "People", "info", usersSummary),
 		card("collections", "Collections", "info", collections),
-		card("signin", "Sign-in", "info", signinSummary),
-		card("rules", "Classification rules", "info", rules),
+		signinCard,
+		card("rules", "Filing", "info", rules),
 		attributesCard,
 		logCard,
 		filesCard,

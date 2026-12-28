@@ -190,6 +190,8 @@ export function shrink() {
   }
   layout();
   clearOfCard();
+  // The desk shows what waits, not what was looked back at.
+  S?.onward();
 }
 
 export const mayLeave = () => S?.leaving() ?? true;

@@ -1189,6 +1189,13 @@ const ACTIONS = {
     keepTyped();
     return backward();
   },
+  // From one that is settled straight to the next that waits, past others that are settled.
+  onward() {
+    if (!cur()?.done || R.ended || R.loading || R.saving) return;
+    const next = nextOpen(cur());
+    if (next) visit(next);
+    else finish();
+  },
   // Tries what could not be read once more.
   reload: () => (cur() ? visit(cur()) : start(R)),
   // An action is given the on it was drawn for, and last the event it comes from, by which a press too early is told.

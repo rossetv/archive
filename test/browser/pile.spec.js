@@ -769,3 +769,29 @@ test('Right goes on, and Enter then gives the main answer of the paper it went t
   await enter(page);
   expect(sent).toEqual([ids[1]]);
 });
+
+test('closed on a paper answered already, the desk asks about the next one that waits', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 3);
+  await page.goto('/#/review');
+  await enter(page);
+  await at(page, `#/review/${ids[1]}`);
+  await button(grown(page), 'Previous').click();
+  await expect(button(bar(page), 'Next')).toBeVisible();
+  await button(grown(page), 'Close').click();
+  await expect(grown(page)).toHaveCount(0);
+  await expect(bar(page).locator('.rv-name')).toHaveText((await read(page, ids[1])).title);
+  await expect(bar(page)).toContainText('What should it be called?');
+  await expect(count(page)).toHaveText('2 left');
+});
+
+test('closed on the last paper, which somebody else has settled, the desk goes on to the letters', async ({ page, standin }) => {
+  const [id] = await papers(page, standin, 1);
+  await page.goto('/#/review');
+  await readIt(page);
+  await settleElsewhere(page, standin, id);
+  await expect(bar(page)).toContainText('already sorted out');
+  await button(grown(page), 'Close').click();
+  await expect(grown(page)).toHaveCount(0);
+  await expect(bar(page)).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Do you want this one?' })).toBeVisible();
+});

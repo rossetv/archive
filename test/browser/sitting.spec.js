@@ -226,3 +226,69 @@ test.describe('the order', () => {
     expect(got).toEqual({ end: ['end', null], show: '1', left: 1 });
   });
 });
+
+test.describe('many for one reason', () => {
+  const alone = ['doubt', 'locked', 'unreadable', 'too_large'];
+  const together = ['no_key', 'key_refused', 'no_credit', 'ai_down', 'ai_refused', 'failed', 'unread_pages', 'no_text'];
+
+  test('are asked about once, for the causes that are not the paper’s own', async ({ page }) => {
+    const got = await page.evaluate(async (causes) => {
+      let id = 0;
+      const groups = {};
+      for (const cause of causes) {
+        w.docs.clear();
+        const can_retry = !/key/.test(cause) && !['doubt', 'locked', 'unreadable', 'too_large'].includes(cause);
+        w.paper(++id, { cause, can_retry });
+        w.paper(++id);
+        w.paper(++id, { cause, can_retry });
+        await w.open({ groups: true });
+        groups[cause] = w.s.steps.map((s) => s.docs.length);
+        w.s.end();
+      }
+      return groups;
+    }, [...alone, ...together]);
+    for (const cause of alone) expect(got[cause], cause).toEqual([1, 1, 1]);
+    for (const cause of together) expect(got[cause], cause).toEqual([2, 1]);
+  });
+
+  test('one that has been read again already is asked about alone, and so is a single one', async ({ page }) => {
+    const order = await page.evaluate(async () => {
+      const again = { cause: 'unread_pages', can_retry: true };
+      w.paper(1, again);
+      w.paper(2, { ...again, retried: true });
+      w.paper(3, { cause: 'failed', can_retry: true });
+      w.paper(4, again);
+      await w.open({ groups: true });
+      return w.order();
+    });
+    expect(order).toEqual(['4+1', '3', '2']);
+  });
+
+  test('all of them are tried again in requests of 500, but for those settled meanwhile', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      for (let id = 1; id <= 502; id++) w.paper(id, { cause: 'ai_down', can_retry: true });
+      await w.open({ ...w.list(600), groups: true });
+      w.settle(7);
+      w.s.retryAll(w.s.on, w.late());
+      await w.until(() => w.toasts.length);
+      return { sent: w.sent().map((c) => [c.path, c.body.op, c.body.what, c.body.ids.length, c.body.ids.includes(7)]), said: w.toasts[0].text, show: w.show() };
+    });
+    expect(got).toEqual({ sent: [['/api/bulk', 'rerun', 'retry', 500, false], ['/api/bulk', 'rerun', 'retry', 1, false]], said: 'Reading 501 documents again', show: 'end' });
+  });
+
+  for (const made of [true, false]) {
+    test(`a try whose answer was lost ${made ? 'after' : 'before'} it arrived is found out, and not sent twice`, async ({ page }) => {
+      const got = await page.evaluate(async (made) => {
+        [1, 2].forEach((id) => w.paper(id, { cause: 'ai_down', can_retry: true }));
+        await w.open({ groups: true });
+        w.lose(made);
+        w.s.retryAll(w.s.on, w.late());
+        await w.until(() => w.toasts.length);
+        return { sent: w.sent().length, said: w.toasts[0].text, left: w.s.left };
+      }, made);
+      expect(got.sent).toBe(1);
+      expect(got.said).toMatch(made ? /^Reading 2 documents again/ : /^Not read again/);
+      expect(got.left).toBe(made ? 0 : 2);
+    });
+  }
+});

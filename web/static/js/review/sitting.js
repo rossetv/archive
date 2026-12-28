@@ -17,7 +17,7 @@ import { composed, joinable, likeliest, pressed } from './answers.js';
 import { fetchAhead } from './pages.js';
 import { askOn, DOUBT, late, LEFT_IN_DOUBT, needsKey, patiently, ran, whenBack } from './pile.js';
 import { addKey } from './sheets.js';
-import { arrived, asAsked, attributeOf, current, file, isMany, isOn, namesIn, onScreen, read, said, settled, shown, takeBack, undoable } from './step.js';
+import { arrived, asAsked, attributeOf, current, file, isMany, isOn, namesIn, onScreen, plural, read, said, settled, shown, takeBack, undoable } from './step.js';
 
 // The sitting on screen; null once the person has left it.
 let R = null;
@@ -38,6 +38,9 @@ const cur = () => R.trail[R.pos];
 const waiting = () => R.steps.filter((s) => !s.done);
 const docsIn = (steps) => steps.reduce((n, s) => n + s.docs.length, 0);
 const nameOf = (s) => s.docs[0].title || s.docs[0].file;
+const calledOf = (s) => (s.group ? plural(s.docs.length, 'document') : `“${nameOf(s)}”`);
+// Asked about by its cause, without reading a document.
+const unopened = (step) => step.key || !!step.group;
 const doubt = () => cur().data?.doubts[cur().at] ?? { field: 'none' };
 
 // Something of the person's is in the open field and not sent: typed, emptied, half typed, or changed and still
@@ -97,33 +100,110 @@ async function mayLeave(mine) {
   return askOn(question, question.words, saved, () => (R === mine && typed() ? lossSaid() : ''));
 }
 
+// Every document that waits, newest first.
+async function everything(ctx) {
+  const rows = [];
+  let cursor = '';
+  do {
+    const page = await ctx.api.get(`/api/documents?status=needs&sort=added&limit=200${cursor && '&cursor=' + encodeURIComponent(cursor)}`);
+    rows.push(...page.documents);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return rows;
+}
+
 async function start(mine, wanted) {
   mine.problem = null;
-  const rows = [];
-  try {
-    let cursor = '';
-    do {
-      const page = await mine.ctx.api.get(`/api/documents?status=needs&sort=added&limit=200${cursor && '&cursor=' + encodeURIComponent(cursor)}`);
-      rows.push(...page.documents);
-      cursor = page.next_cursor;
-    } while (cursor);
-  } catch (e) {
+  let rows;
+  try { rows = await everything(mine.ctx); } catch (e) {
     if (R !== mine) return;
     mine.problem = e;
     draw();
     return;
   }
   if (R !== mine) return;
-  // Someone who cannot change settings cannot give the AI its key, so those documents are not theirs to review.
-  const admin = mine.ctx.can('manage_settings');
-  const step = (docs, key) => ({ docs, key, at: 0, picks: {}, seen: {}, kept: {}, how: {}, typed: new Set(), skips: 0, done: null, undo: [] });
-  R.steps = rows.filter((d) => !needsKey(d)).map((d) => step([d], false));
-  const held = admin ? rows.filter(needsKey) : [];
-  if (held.length) R.steps.push(step(held, true));
+  lay(rows);
   if (!R.steps.length) { finish(); return; }
-  const at = R.steps.findIndex((s) => s.docs.some((d) => d.id === wanted));
-  if (wanted && at < 0) mine.ctx.toast('That one was already sorted out');
-  await visit(R.steps[Math.max(0, at)]);
+  const first = wanted ? pull(wanted) : null;
+  if (wanted && !first) mine.ctx.toast('That one was already sorted out');
+  await visit(first || R.steps[0]);
+}
+
+const newStep = (docs, more) => ({ docs, key: needsKey(docs[0]), group: '', others: false, at: 0, picks: {}, seen: {}, kept: {}, how: {}, typed: new Set(), skips: 0, done: null, undo: [], ...more });
+
+// Someone who cannot change settings cannot give the AI its key, so those documents are not theirs to review.
+const notTheirs = (d) => needsKey(d) && !R.ctx.can('manage_settings');
+
+function lay(rows) {
+  const mine = rows.filter((d) => !notTheirs(d));
+  if (!R.groups) {
+    const held = mine.filter(needsKey);
+    R.steps = mine.filter((d) => !needsKey(d)).map((d) => newStep([d]));
+    if (held.length) R.steps.push(newStep(held));
+    return;
+  }
+  R.steps = mine.map((d) => newStep([d]));
+  gather();
+  R.steps.sort((a, b) => !!b.group - !!a.group);
+  const others = rows.filter(notTheirs);
+  if (others.length) R.steps.push(newStep(others, { others: true }));
+}
+
+/* ---------- many for one reason ---------- */
+
+// Causes that have nothing to do with the document itself.
+const RETRIED_TOGETHER = new Set(['no_credit', 'ai_down', 'ai_refused', 'failed', 'unread_pages', 'no_text']);
+const sharedCause = (d) => (needsKey(d) || d.can_retry && !d.retried && RETRIED_TOGETHER.has(d.cause) ? d.cause : '');
+
+// Something of the person's is on it, sent or not, or in doubt.
+const touched = (step) => step.typed.size > 0 || Object.keys(step.picks).length > 0 || step.undo.length > 0 || !!step.lost || !!step.rerun;
+// Whether a step may change by itself: never the one on show, nor one that is being saved.
+const free = (step) => !step.done && !step.others && !touched(step) && step !== R.about && (R.ended || step !== cur());
+
+// Asks once about documents that wait for the same cause, but for those the person has taken out.
+function gather() {
+  const byCause = new Map();
+  // One whose cause has changed since is asked about by itself.
+  for (const step of R.steps.filter((s) => s.group && free(s))) {
+    const strays = step.docs.filter((d) => sharedCause(d) !== step.group);
+    step.docs = step.docs.filter((d) => !strays.includes(d));
+    R.steps.splice(R.steps.indexOf(step) + 1, 0, ...strays.map((d) => newStep([d])));
+  }
+  drop(R.steps.filter((s) => s.group && !s.docs.length));
+  for (const step of R.steps.filter(free)) {
+    const cause = !R.alone.has(step.docs[0].id) && sharedCause(step.docs[0]);
+    if (cause) byCause.set(cause, [...(byCause.get(cause) || []), step]);
+  }
+  for (const [cause, [first, ...rest]] of byCause) {
+    const docs = [first, ...rest].flatMap((s) => s.docs);
+    const group = docs.length > 1 ? cause : '';
+    if (group || first.group) Object.assign(first, { docs, group, key: needsKey(docs[0]), data: null });
+    drop(rest);
+  }
+}
+
+// The step of the document id. One asked about with others gets a step of its own.
+function pull(id) {
+  const step = R.steps.find((s) => s.docs.some((d) => d.id === id));
+  if (!step?.group || step.done) return step;
+  R.alone.add(id);
+  if (step.docs.length < 2) {
+    step.group = '';
+    return step;
+  }
+  const own = newStep(step.docs.filter((d) => d.id === id));
+  step.docs = step.docs.filter((d) => d.id !== id);
+  R.steps.splice(R.steps.indexOf(step), 0, own);
+  return own;
+}
+
+function apart() {
+  const step = cur();
+  const each = step.docs.map((d) => newStep([d], { skips: step.skips }));
+  step.docs.forEach((d) => R.alone.add(d.id));
+  R.steps.splice(R.steps.indexOf(step), 0, ...each);
+  drop([step]);
+  visit(each[0], 'next');
 }
 
 /* ---------- moving between documents ---------- */
@@ -139,8 +219,8 @@ async function visit(step, how) {
   }
   Object.assign(mine, { editing: false, ended: false, loading: true, problem: null });
   // One read before is shown at once, and looked at again afterwards.
-  const known = !step.done && !step.key && step.data;
-  if (!step.done && !step.key && !known) {
+  const known = !step.done && !unopened(step) && step.data;
+  if (!step.done && !unopened(step) && !known) {
     mine.view.loading();
     mine.view.field()?.setAttribute('readonly', '');
     let data, problem;
@@ -157,7 +237,7 @@ async function visit(step, how) {
   mine.loading = false;
   draw(how);
   const next = nextOpen(step);
-  if (next && !next.key) readAhead(next);
+  if (next && !unopened(next)) readAhead(next);
   if (known) check(step, current);
 }
 
@@ -166,7 +246,7 @@ const take = (step, data) => Object.assign(step, { data, accepts: settles(data.d
 function readAhead(step) {
   fetchAhead(step.docs[0].id);
   // A failure is left for the visit, which reads it then.
-  if (!step.data) read(step.docs[0].id, R.ctx).then((data) => { if (data && !step.data && !step.done) take(step, data); }, () => {});
+  if (!step.data) read(step.docs[0].id, R.ctx).then((data) => { if (data && !step.data && !step.done && !unopened(step)) take(step, data); }, () => {});
 }
 
 // What is on show may have changed or gone since it was read.
@@ -244,7 +324,7 @@ function asHeld(step, doc, sent) {
 function passOver(step, gone, lost) {
   step.done = 'gone';
   // Never seen, or not to be seen any more, there is nothing to stay with.
-  if (!R.ends && !gone && step.data) {
+  if (!R.ends && !gone && (step.data || unopened(step))) {
     R.ctx.refreshMe();
     draw();
     return undefined;
@@ -271,7 +351,10 @@ function drop(steps) {
 
 // The next one still open: in order from here, those not skipped yet first, so skipped ones come round at the end.
 function nextOpen(from) {
-  const left = waiting().filter((s) => s !== from);
+  let left = waiting().filter((s) => s !== from);
+  // What only others can settle comes when nothing of the person's own is left.
+  const mine = left.filter((s) => !s.others);
+  if (mine.length || !from.done) left = mine;
   if (!left.length) return null;
   const least = Math.min(...left.map((s) => s.skips));
   const i = R.steps.indexOf(from);
@@ -316,13 +399,11 @@ function keepTyped() {
 function visitDocument(id) {
   const step = !R.saving && pull(id);
   if (!step) return false;
-  if (step === cur() && !R.ended && !R.problem && (step.data || step.key || step.done)) return true;
+  if (step === cur() && !R.ended && !R.problem && (step.data || unopened(step) || step.done)) return true;
   keepTyped();
   visit(step, 'next');
   return true;
 }
-
-const pull = (id) => R.steps.find((s) => s.docs.some((d) => d.id === id));
 
 function backward() {
   if (R.saving) return false;
@@ -347,7 +428,7 @@ function begin() {
 function kept() {
   const step = cur();
   const { field } = doubt();
-  const value = !step.done && !step.key && step.data ? step.kept[field] : undefined;
+  const value = !step.done && !unopened(step) && step.data ? step.kept[field] : undefined;
   return value === undefined ? undefined : typedPart(field, value);
 }
 
@@ -393,11 +474,13 @@ async function sending(send, failed = 'Not saved', about, again) {
   const mine = R;
   const step = cur();
   mine.saving = true;
+  mine.about = about ?? step;
   mine.view.busy(true);
   const input = R.view.field();
   if (input) input.readOnly = true;
   const done = () => {
     mine.saving = false;
+    mine.about = null;
     if (R === mine) mine.view.busy(false);
   };
   try {
@@ -746,15 +829,18 @@ function retryLater(step) {
   const mine = R;
   step.waiting?.();
   const stillAsked = () => R === mine && !!step.rerun;
+  const name = calledOf(step);
   step.waiting = whenBack(async () => {
     if (!stillAsked()) return;
-    const doc = await mine.ctx.api.get(`/api/documents/${step.docs[0].id}`);
+    const left = step.group ? await stillWaiting(step, mine.ctx) : [];
+    const doc = step.group ? null : await mine.ctx.api.get(`/api/documents/${step.docs[0].id}`);
     if (!stillAsked()) return;
     if (mine.saving || mine.loading) throw new Error('busy');
-    if (!ran(doc, step.rerun.had)) {
+    if (step.group ? left.length : !ran(doc, step.rerun.had)) {
       if (step.rerun.late) throw new Error('still in doubt');
       step.rerun = null;
-      mine.ctx.toast(`Not read again: “${nameOf(step)}”`, { kind: 'bad' });
+      if (step.group) only(step, left);
+      mine.ctx.toast(`Not read again: ${name}`, { kind: 'bad' });
       return;
     }
     Object.assign(step, { done: 'again', rerun: null });
@@ -764,6 +850,61 @@ function retryLater(step) {
     else R.view.progress();
     mine.ctx.toast('Reading it again', { kind: 'ok' });
   });
+}
+
+// One bulk change takes no more.
+const MOST = 500;
+
+const stillWaiting = async (step, ctx) => {
+  const ids = new Set((await everything(ctx)).map((d) => d.id));
+  return step.docs.map((d) => d.id).filter((id) => ids.has(id));
+};
+
+// A group is about these of its documents from here on, which are asked about anew if it is on show.
+function only(step, ids) {
+  if (ids.length === step.docs.length) return;
+  step.docs = step.docs.filter((d) => ids.includes(d.id));
+  if (cur() === step && !R.ended) {
+    begin();
+    question();
+  }
+  R.view.progress();
+}
+
+// As retry, for a group. Those settled elsewhere, or that a lost try has reached, no longer wait: they are not sent.
+function retryAll() {
+  const step = cur();
+  const mine = R;
+  sending(async (stillHere) => {
+    const { ctx } = mine;
+    let ids = await stillWaiting(step, ctx).catch((e) => { throw step.rerun ? e : Object.assign(e, { unanswered: false }); });
+    if (!ids.length && !step.rerun) {
+      if (stillHere()) passSettled(step);
+      return;
+    }
+    const count = ids.length || step.docs.length;
+    while (ids.length) {
+      try {
+        await ctx.api.post('/api/bulk', { op: 'rerun', what: 'retry', ids: ids.slice(0, MOST) });
+        ids = ids.slice(MOST);
+      } catch (e) {
+        const left = e.unanswered ? await stillWaiting(step, ctx).catch(() => null) : ids;
+        if (left && !left.length) break;
+        e.unanswered &&= !left || late(e);
+        if (R === mine) {
+          step.rerun = e.unanswered ? { late: late(e) } : null;
+          only(step, left || ids);
+          if (step.rerun) retryLater(step);
+        }
+        throw e;
+      }
+    }
+    Object.assign(step, { done: 'again', rerun: null });
+    if (!stillHere()) return;
+    ctx.refreshMe();
+    forward('filed');
+    ctx.toast(`Reading ${plural(count, 'document')} again`, { kind: 'ok' });
+  }, 'Not read again');
 }
 
 // The key works: what it was holding up is on its way, if this step is still on the screen.
@@ -828,16 +969,18 @@ export const now = () => R;
 // Resolves once the first step is on show. wanted is the id of the document to begin with.
 // ends: it goes round the skipped ones once and comes to an end, and moves on past a document settled elsewhere.
 // Otherwise they come round until none is left, and one settled elsewhere stays on show, saying so.
-export function open(ctx, view, { wanted, ends = false } = {}) {
+// groups: documents that wait for one same cause are one step, whose group names it; those only others can settle
+// are a last step, with others set, and are not counted.
+export function open(ctx, view, { wanted, ends = false, groups = false } = {}) {
   const toast = (text, opts) => {
     message?.close();
     return (message = ctx.toast(text, opts));
   };
   R = {
-    ctx: { ...ctx, toast }, view, wanted, ends, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false, round: false,
+    ctx: { ...ctx, toast }, view, wanted, ends, groups, alone: new Set(), about: null, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false, round: false,
     problem: null, on: null, seq: 0, since: 0,
     get step() { return this.trail[this.pos]; },
-    get left() { return docsIn(this.steps.filter((s) => !s.done)); },
+    get left() { return docsIn(this.steps.filter((s) => !s.done && !s.others)); },
     ...ACTIONS,
   };
   return start(R, wanted);
@@ -870,6 +1013,9 @@ const ACTIONS = {
   answer: (on, value, byHand, e) => once(on, e, () => answer(value, byHand)),
   asIs: (on, e) => once(on, e, () => answer()),
   retry: (on, e) => once(on, e, retry),
+  // For a group: all of it again, or one by one from here on.
+  retryAll: (on, e) => !!on?.step.group && once(on, e, retryAll),
+  apart: (on, e) => !!on?.step.group && once(on, e, apart),
   key: (on, e) => once(on, e, addTheKey),
   edit: (on, replace, e) => once(on, e, () => edit(replace)),
   save: (on, e) => once(on, e, save),

@@ -95,7 +95,7 @@ test('the document page leads back to where the paper was opened from', async ({
   const { id } = await openNewest(page);
   await view(page).getByRole('link', { name: 'Open' }).click();
   await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
-  await expect(page.locator('.along a.back')).toHaveAttribute('href', '#/library?sort=newest');
+  await expect(page.locator('.along a.back')).toHaveAttribute('href', `#/library?sort=newest&paper=${id}`);
   await page.goBack();
   await expect(view(page)).toBeVisible();
   await expect(count(page)).toHaveText(new RegExp('^2 of '));

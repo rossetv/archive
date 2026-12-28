@@ -196,12 +196,16 @@ export function makePanel(host) {
   }
 
   function sheet(content, { label = '', onClose, at, foot = false } = {}) {
+    if (foot && leaving) return leaving.askedBy(content, onClose);
     if (!foot) question?.close();
     const el = h('div', { class: 'asked offer question', role: 'group', 'aria-label': label || null, tabindex: '-1' }, content);
-    const opener = document.activeElement;
+    let opener = document.activeElement;
     // The act stands first and the safe answer second.
-    const acts = el.querySelector('.panel-foot');
-    acts?.prepend(...acts.querySelectorAll(':scope > .btn:is(.primary, .danger)'));
+    const order = () => {
+      const acts = el.querySelector('.panel-foot');
+      acts?.prepend(...acts.querySelectorAll(':scope > .btn:is(.primary, .danger)'));
+    };
+    order();
     const unput = put(el, { at, foot });
     const safe = () => {
       const start = initialFocus(el);
@@ -218,12 +222,29 @@ export function makePanel(host) {
         const held = el.contains(document.activeElement) || document.activeElement === document.body;
         unput();
         if (held && !gone) giveFocus(opener?.isConnected && opener.getClientRects().length ? opener : title);
-        onClose?.();
+        asker.onClose?.();
         closed();
         // An address asked for meanwhile, now that a phone's step for the question goes.
         setTimeout(() => { if (wanted && !gone) p.at(wanted); });
       },
+      // Asked again while it stands, it stays and answers whoever asked last; the one before is told no.
+      askedBy(next, then) {
+        const before = asker;
+        if (!el.contains(document.activeElement)) opener = document.activeElement;
+        el.replaceChildren(next);
+        order();
+        const mine = handle(then);
+        before.onClose?.();
+        start();
+        return mine;
+      },
     };
+    let asker;
+    const handle = (then) => {
+      const mine = asker = { onClose: then };
+      return { close: () => { if (asker === mine) box.close(); }, panel: el };
+    };
+    const first = handle(onClose);
     if (foot) leaving = box;
     else question = box;
     el.addEventListener('keydown', (e) => onEnter(e, el));
@@ -232,7 +253,7 @@ export function makePanel(host) {
     // Callers may fill the foot after the question is up.
     queueMicrotask(() => { if (document.activeElement === el) start(); });
     cover();
-    return { close: box.close, panel: el };
+    return first;
   }
 
   /* ---------- leaving ---------- */

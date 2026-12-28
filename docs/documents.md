@@ -33,7 +33,7 @@ To tell the AI how to file, open **Settings, Filing** and say it in the box at t
 
 Press Enter, and Archive answers with what it would add, here an attribute called Country of issue. Settings calls an attribute a **detail**; the rest of Archive says attribute, and so does this page. It may suggest an instruction instead, or both, or turning on or changing an attribute you already have. Edit it, choose which documents, and nothing is added until you press **Add** (or **Turn on**, **Change**, **Put back**). It asks a question only when it can't suggest anything without the answer, and says when filing can't do what you ask, such as sending reminders.
 
-**Add as written** adds your words as an instruction, word for word. With no working AI key, that is all the box does. The box on the Filing tile only ever does that.
+**Add as written** adds your words as an instruction, word for word. With no working AI key, that is all the box does. The box on the Filing tile only ever does that, then for a few seconds offers **Also the 218 filed?** (your number) beside **Undo**, which shows the cost before going through [those](#documents-already-filed).
 
 The panel has two parts. **How to file** is the sheet of instructions, which hold for every document. **What it notes on each one**, beside it, lists the attributes, each with a rule of its own. Where an instruction disagrees with an attribute's rule, the instruction wins.
 
@@ -47,7 +47,7 @@ When you save an instruction or an attribute's rule, the AI checks it:
 
 - Two instructions that clash are both marked **Clashes with line N**, with a suggestion. Accept it (**Use this** or **Merge into one**), answer the question it asks instead, or press **Keep both as they are**.
 - Two that ask for the same thing are marked **Says the same as line N**, with one offered for both.
-- An instruction or rule that filing cannot follow says **Can't work** (red) or **Could be better** (amber), with the reason and, where there is one, a suggestion: press **Use this** (**Use this rule** on an attribute's page) or **Keep mine**. An instruction in a clash shows only the clash until you change or keep it.
+- An instruction or rule that filing cannot follow says **Can't work** (red) or **Could be better** (amber), with the reason and, where there is one, a suggestion: press **Use this** (**Use this rule** while you make an attribute of your own) or **Keep mine**. An instruction in a clash shows only the clash until you change or keep it.
 - One the AI has yet to judge says **Not checked yet**, or why its check failed, with **Try again**. Fixed collection rules, such as "email from this address", are not checked.
 
 Clashes and those that can't work also wait in **Activity**, under **Needs a look**, for those who may change settings (for collection rules, who also see every collection).

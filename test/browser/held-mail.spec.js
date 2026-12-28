@@ -249,8 +249,10 @@ test('allowing a sender and filing once say only what happens', async ({ page })
   await page.keyboard.press('ArrowDown');
   await expect(choice(dialog, 'This sender from now on')).toBeChecked();
   await expect(button(dialog, 'File once')).toHaveCount(0);
+  await expect(dialog).toContainText('Their mail is filed with this person’s permissions.');
   await choice(dialog, 'Only this email').click();
   await expect(button(dialog, 'File once')).toBeVisible();
+  await expect(dialog).toContainText('It is filed with this person’s permissions.');
   await choice(dialog, 'This sender from now on').click();
   await expect(choice(dialog, 'This sender from now on')).toContainText('Also files their other held mail and what they send later. Mail that fails the sender check, or cannot be filed whole, stays held.');
   await button(dialog, 'Allow and file').click();

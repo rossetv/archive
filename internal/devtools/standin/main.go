@@ -78,7 +78,7 @@ type options struct {
 	attributes      string
 	model           string
 	rules           string
-	board           bool
+	board, desk     bool
 }
 
 func main() {
@@ -95,6 +95,7 @@ func main() {
 	flag.StringVar(&o.model, "model", "gpt-5-mini", "OpenAI model that files documents; one with a known price, such as gpt-6-luna, shows costs")
 	flag.StringVar(&o.rules, "rules", "", "add numbered rules, two collection rules and an attribute, checked: change, merge or ask (how the clash about amounts is settled), same (two near-duplicates), three (three rules in one clash) or cantwork (a clash and a rule that can't work)")
 	flag.BoolVar(&o.board, "board", false, "make the household that Settings is looked at with, instead of the usual one: Alex, Sam, Robin and someone invited, collections, groups, instructions, emails and what Claude did")
+	flag.BoolVar(&o.desk, "desk", false, "make the household that Activity is looked at with: that of -board, with six papers that wait for an answer, three held emails and changes of the last few days")
 	flag.IntVar(&o.ctl, "control", 0, "control endpoint port (0 picks a free one)")
 	flag.StringVar(&o.ai, "ai", "ok", "fake AI mode after seeding; not ok leaves one document processing or failing")
 	flag.Parse()
@@ -110,8 +111,9 @@ func main() {
 	if o.rules != "" && o.attributes != "" {
 		log.Fatal("-rules and -attributes do not go together")
 	}
+	o.board = o.board || o.desk
 	if o.board && (o.empty || o.attributes != "" || o.rules != "") {
-		log.Fatal("-board does not go with -empty, -attributes or -rules")
+		log.Fatal("-board and -desk do not go with -empty, -attributes or -rules")
 	}
 	sandbox()
 	run(o)
@@ -164,6 +166,9 @@ func run(o options) {
 	if o.board {
 		addBoardPapers()
 	}
+	if o.desk {
+		renameForDesk()
+	}
 	sign := wallOff()
 	creds := loadCredentials(o.data)
 	var aiDelay time.Duration
@@ -190,6 +195,9 @@ func run(o options) {
 	var users int
 	must(a.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&users))
 	fresh := users == 0 && !o.empty
+	if o.desk && !fresh { // a paper tried again after a restart
+		addDeskPapers()
+	}
 	switch {
 	case fresh && o.board:
 		lib.boardPeople(ctx)
@@ -245,11 +253,14 @@ func run(o options) {
 	}
 	must(os.WriteFile(filepath.Join(samples, "duplicate-of-seeded.pdf"), duplicate, 0o600))
 	bigPDF(filepath.Join(samples, bigSample))
+	if o.desk {
+		lib.writeDeskScan(ctx, samples)
+	}
 
 	ctl := &control{a: a, mail: ms, r: lib.render, public: public, totp: creds.TOTP}
 	if seeded {
 		if m, err := a.Settings.SavedMail(ctx); err != nil || m.Host == "" {
-			lib.pointMail(ctx, ms, ctl, ids["alex"], fresh)
+			lib.pointMail(ctx, ms, ctl, ids["alex"], fresh && !o.desk) // the desk has strangers of its own
 		} else if err := a.Mail.Poll(ctx); err != nil {
 			log.Print("first mail poll: ", err)
 		}
@@ -257,6 +268,9 @@ func run(o options) {
 
 	if fresh && o.board {
 		lib.boardLife(ctx, ms, ctl, ids, cfg.AIOptions)
+		if o.desk {
+			lib.deskLife(ctx, ms, ctl, ids)
+		}
 	}
 
 	// Sign-in mode last: in access mode the seeding cookie would stop working.

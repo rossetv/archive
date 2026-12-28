@@ -531,6 +531,22 @@ const openLine = async (page, n) => {
   return page.locator('.sheet-of').getByRole('textbox', { name: 'Instruction', exact: true });
 };
 
+test('an idea the sheet already has is not offered, until its line is deleted', async ({ page }) => {
+  await home(page);
+  const british = page.getByRole('button', { name: 'British English', exact: true });
+  await expect(british).toBeVisible();
+  await box(page).fill(BRITISH);
+  await press(page, 'Add as written');
+  await expect(page.getByRole('button', { name: 'Country of issue', exact: true })).toBeVisible();
+  await expect(british).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Country of issue', exact: true })).toBeVisible();
+  await expect(british).toHaveCount(0);
+  await openLine(page, 1);
+  await press(page, 'Delete');
+  await expect(british).toBeVisible();
+});
+
 test('an answer that arrives while something else is typed takes neither the keyboard nor the next key', async ({ page }) => {
   await home(page);
   const adds = sent(page, '/api/rules/add');

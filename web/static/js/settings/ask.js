@@ -5,13 +5,14 @@ import { api, busy, session, PERSON, SAVE_LIMIT } from '../api.js';
 import { KINDS, kindWords } from '../attributes.js';
 import { say } from './ui.js';
 import { diff } from './clash.js';
-import { post, read } from './save.js';
+import { held, post, read } from './save.js';
 import { which, start, offer } from './reprocess.js';
 
+// The chip, what it asks with, and what tells that an instruction says it already.
 const IDEAS = [
-  ['British English', 'Always write in British English'],
-  ['Country of issue', 'I want all documents to have an attribute with their country of issue'],
-  ['Scanned or digital', 'I want all documents to be classified whether they’re a digital born document, or scanned document'],
+  ['British English', 'Always write in British English', /british english/i],
+  ['Country of issue', 'I want all documents to have an attribute with their country of issue', /country of issue/i],
+  ['Scanned or digital', 'I want all documents to be classified whether they’re a digital born document, or scanned document', /scanned or digital|digital[- ]born/i],
 ];
 const MOST_INSTRUCTIONS = 40;
 // Longer than the server gives the AI.
@@ -158,15 +159,24 @@ export function askLine(el, p, { instructions, added, attributesChanged }) {
     },
   }, label);
 
+  // The ideas the sheet has not got, as it is now.
+  const spare = () => {
+    const texts = instructions()?.texts ?? held('rules')?.rules.map((r) => r.text) ?? [];
+    return IDEAS.filter(([, , said]) => !texts.some((t) => said.test(t)));
+  };
+  let offered = '';
+
   function paint() {
     const text = field.value.trim();
+    const ideas = spare();
+    offered = String(ideas);
     go.setAttribute('aria-label', noAI ? 'Add this instruction' : 'Suggest');
     go.replaceChildren(icon(noAI ? 'plus' : 'sparkle', 's'));
     // Where nothing under the line offers it already.
     const idle = !state || state === 'refused';
     // With nothing typed, ideas to start from; with something typed and nothing standing for it, the way to add it as it is.
     let beside = [];
-    if (!noAI) beside = text && idle ? [writtenButton('Add as written', 'small')] : IDEAS.map(idea);
+    if (!noAI) beside = text && idle ? [writtenButton('Add as written', 'small')] : ideas.map(idea);
     side.replaceChildren(...beside);
     side.hidden = !beside.length;
     let said = [];
@@ -615,13 +625,20 @@ export function askLine(el, p, { instructions, added, attributesChanged }) {
   // A question or a suggestion has no field of its own to count, and would go unasked.
   p.dirty(() => state === 'question' || state === 'card');
 
-  // Nothing is drawn until it is known whether an AI works, so that no button changes under the finger.
-  firstLook(el).then((r) => {
+  // Nothing is drawn until it is known whether an AI works and what the sheet holds, so that no button changes under
+  // the finger.
+  Promise.all([firstLook(el), held('rules') || read('rules').catch(() => {})]).then(([r]) => {
     noAI = r ? !r.ready : false;
     paint();
     el.replaceChildren(root);
   });
 
   // Called when the instructions change, and with the new list when the details do.
-  return { listsChanged: (attributes) => recheck?.(attributes) };
+  return {
+    listsChanged: (attributes) => {
+      recheck?.(attributes);
+      // Drawn anew only for another choice of ideas, or one the keyboard rests on would drop it.
+      if (String(spare()) !== offered) paint();
+    },
+  };
 }

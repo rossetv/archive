@@ -12,7 +12,6 @@
 //                     { text, mark }. A view may do without it.
 // view.ask(text)      asks before typed text is lost: { answer, leave, words }, words being the element with the text
 import { settles } from '../document/callout.js';
-import { uncovered } from '../steps.js';
 import { composed, joinable, likeliest, pressed } from './answers.js';
 import { fetchAhead } from './pages.js';
 import { askOn, DOUBT, late, LEFT_IN_DOUBT, needsKey, patiently, ran, whenBack } from './pile.js';
@@ -46,7 +45,7 @@ const doubt = () => cur().data?.doubts[cur().at] ?? { field: 'none' };
 // Something of the person's is in the open field and not sent: typed, emptied, half typed, or changed and still
 // being worked on.
 const unsent = () => {
-  const input = R?.view.field();
+  const input = !R?.ended && R?.view.field();
   return !!input && (input.value !== input.defaultValue || input.validity.badInput
     || (input === document.activeElement && 'changed' in input.dataset));
 };
@@ -91,7 +90,7 @@ function fresh(step, kept = {}) {
 }
 
 // Settles a step, or takes that back with null. When is kept, so that an older list does not undo it.
-const turn = (step, done, more) => Object.assign(step, { done, turned: performance.now(), undoing: false, ...more });
+const turn = (step, done, more) => Object.assign(step, { done, turned: performance.now(), ...more });
 
 async function mayLeave(mine) {
   const saved = mine.answering;
@@ -386,6 +385,8 @@ function forward(how) {
   // While a save is on its way the screen stays where it is.
   const filed = how === 'filed';
   if (!from || (R.saving && !filed)) return false;
+  // Settled elsewhere, and kept only for what was typed: the person has seen that, and goes on.
+  if (!filed && from.told) turn(from, 'gone');
   // After going back, forward returns to where the person was.
   if (R.pos < R.trail.length - 1 && !filed) { R.pos++; visit(cur(), 'next'); return; }
   if (!filed && !from.done) from.skips++;
@@ -401,8 +402,12 @@ function forward(how) {
 
 // Text typed into the open field stays with its document, whose field opens with it again.
 function keepTyped() {
+  if (!R.saving) stow();
+}
+
+function stow() {
   const step = cur();
-  if (!step?.data || step.done || R.ended || R.loading || R.saving || !R.view.field()) return;
+  if (!step?.data || step.done || R.ended || R.loading || !R.view.field()) return;
   const { field } = doubt();
   if (unsent()) {
     step.kept[field] = R.view.field().value;
@@ -481,13 +486,14 @@ function hear(rows, asked, all) {
       if (!(R.away.get(d.id) > asked)) news.push(d);
     } else if (step.done) {
       // It waits again, unless this list is from before it was settled.
-      if (step === shown || step === R.about || step.undoing || step.turned > asked) continue;
+      if (step === shown || step === R.about || step.turned > asked) continue;
       if (step.group || step.key) {
         takeOut(step, d.id);
         news.push(d);
       } else {
         step.docs = [d];
-        turn(step, null, { data: null });
+        // What took it back then has nothing to do with the answer it gets now.
+        turn(step, null, { data: null, undo: [] });
         fresh(step);
       }
     } else if (free(step) || step.others) {
@@ -568,6 +574,7 @@ function question() {
 // None is left to go to.
 function finish(how) {
   R.ended = true;
+  R.editing = false;
   R.seq++;
   R.loading = false;
   R.problem = null;
@@ -756,19 +763,12 @@ const filing = (step, title, picks) => R.view.filed?.(step, step.data.doc, picks
 
 function toastFiled(step, ctx, words, kind = 'ok') {
   const back = async () => {
+    // It waits again already.
+    if (!step.undo.length) return;
     // One answer or Undo of this sitting is on its way: this one waits for it.
     if (R?.steps.includes(step) && R.saving) return toastFiled(step, ctx, words, kind);
-    // Undo turns back to that document, so what is typed on the one on show is asked about first.
-    // While another loads, the bar still holds what was typed for the answer just saved.
-    let left;
-    if (R?.steps.includes(step) && !R.ended && !R.loading && (unsent() || cur()?.typed.size > 0 && !cur().done)) {
-      if (!await R.view.ask(lossSaid()).answer) return toastFiled(step, ctx, words, kind);
-      // Going back rewrites the address.
-      await uncovered();
-      left = cur();
-    }
     // Nothing else is answered or turned to until the server has, as with the bar's Undo.
-    if (R?.steps.includes(step)) return sending(() => undo(step, ctx, left), 'Not undone', step, back);
+    if (R?.steps.includes(step)) return sending(() => undo(step, ctx), 'Not undone', step, back);
     await undo(step, ctx);
   };
   ctx.toast(words.text, { kind, mark: words.mark, undo: step.undo.length ? back : undefined });
@@ -811,7 +811,6 @@ function undoLater(step, ctx, name, total, slow) {
   const mine = R;
   step.waiting?.();
   const stillFiled = () => R === mine && step.done === 'filed';
-  step.undoing = true;
   step.waiting = whenBack(async () => {
     if (!stillFiled()) return;
     const doc = await ctx.api.get(`/api/documents/${step.docs[0].id}`);
@@ -820,7 +819,6 @@ function undoLater(step, ctx, name, total, slow) {
     const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
     const left = step.undo.filter((id) => !undone.has(id));
     if (left.length === step.undo.length && slow) throw new Error('still in doubt');
-    step.undoing = false;
     if (left.length < step.undo.length) step.partly = true;
     step.undo.splice(0, step.undo.length, ...left);
     const count = total - left.length;
@@ -844,9 +842,8 @@ function reopen(step) {
   else R.view.progress();
 }
 
-// Takes a filed step back, on this screen or after it has been left. left is the step whose typed answers the
-// person has agreed to lose by turning back, and keeps them unless that happens.
-async function undo(step, ctx, left) {
+// Takes a filed step back, on this screen or after it has been left.
+async function undo(step, ctx) {
   const mine = R;
   const seq = mine?.seq;
   const total = step.undo.length;
@@ -882,7 +879,7 @@ async function undo(step, ctx, left) {
     tell();
     return;
   }
-  if (left && left !== step) fresh(left);
+  if (cur() !== step) stow();
   const i = R.trail.lastIndexOf(step);
   R.trail = R.trail.slice(0, i + 1);
   R.pos = i;
@@ -1039,13 +1036,14 @@ function keyed(step) {
 // when they are no longer wanted.
 async function suggest(typed) {
   const mine = R;
+  const { on } = mine;
   const { field } = doubt();
   const seq = mine.asked = (mine.asked || 0) + 1;
   let values = [];
   if (field === 'type' || typed) {
     try { ({ values } = await mine.ctx.api.get(`/api/values/${field}?q=${encodeURIComponent(typed)}`)); } catch { return undefined; }
   }
-  if (R !== mine || mine.asked !== seq || !mine.editing) return undefined;
+  if (R !== mine || mine.asked !== seq || mine.on !== on || !mine.editing) return undefined;
   // An account is answered by one of its IDs, not by its name.
   return values.flatMap((v) => (attributeOf(field).kind === 'id' ? v.ids?.[0] ?? [] : [v.name]));
 }

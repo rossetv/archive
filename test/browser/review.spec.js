@@ -678,23 +678,20 @@ test('a typed first answer counts as typed when leaving', async ({ page, standin
   await expect(page).toHaveURL(new RegExp(`#/review/${id}$`));
 });
 
-test('Undo on the message asks before it loses what is typed on the next document', async ({ page, standin }) => {
+test('Undo on the message loses nothing of what is typed on the next document', async ({ page, standin }) => {
   const [first, second] = await waiting(page, standin, 2);
   for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
   await page.goto(`/#/review/${first}`);
   await read_it(page);
   await (await typeTitle(page, 'First filed')).press('Enter');
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
-  const field = await typeTitle(page, 'Typed, not filed');
+  await typeTitle(page, 'Typed, not filed');
   await button(toast(page), 'Undo').click();
-  await button(question(page), 'Keep editing').click();
-  await expect(question(page)).toHaveCount(0);
-  await expect(field).toHaveValue('Typed, not filed');
-  expect((await read(page, first)).status).toBe('ready');
-  await button(toast(page), 'Undo').click();
-  await button(question(page), 'Leave').click();
   await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
+  await expect(question(page)).toHaveCount(0);
   expect((await read(page, first)).status).toBe('needs');
+  await button(bar(page), 'Skip').click();
+  await expect(bar(page).getByRole('textbox', { name: 'Title' })).toHaveValue('Typed, not filed');
 });
 
 test('keeping a value does not put back a value someone else has corrected', async ({ page, standin, expectError }) => {
@@ -1270,7 +1267,7 @@ test('an Undo that answers after the person has gone on leaves them where they a
 
 const TWO_FIELDS = [doubt('title', 'The top is cut off', null), doubt('sender', 'Two names appear on it', 'Oakridge School', 'Harbour Library')];
 
-// Both ways the Undo can come to nothing once the person has agreed to lose what they typed.
+// Both ways the Undo can come to nothing.
 for (const [name, undoFails] of [
   ['is lost on the way', async (page, expectError) => {
     await page.route('**/api/history/*/undo', (route) => route.abort(), { times: 1 });
@@ -1295,7 +1292,6 @@ for (const [name, undoFails] of [
     await expect(bar(page)).toContainText('Two names appear on it');
     await undoFails(page, expectError, standin, first);
     await button(toast(page), 'Undo').click();
-    await button(question(page), 'Leave').click();
     await expect(toast(page)).toContainText(/Not undone|changed elsewhere/);
     const saved = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith(`/api/documents/${second}`));
     await read_it(page);

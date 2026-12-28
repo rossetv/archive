@@ -56,11 +56,11 @@ test('the settings list shows the page it is on, on a low screen', async ({ page
   }).toBe(true);
 });
 
-test('the pile on Activity asks for the small picture', async ({ page }) => {
+test('the papers that came in on Activity ask for the small picture', async ({ page }) => {
   const asked = [];
   page.on('request', (r) => { if (r.url().includes('/thumb')) asked.push(new URL(r.url()).search); });
   await page.goto('/#/activity');
-  await expect(page.locator('.pile-stack .thumb.has-image').first()).toBeVisible();
+  await expect(page.locator('.dk-came .dk-pg.has-image').first()).toBeVisible();
   expect([...new Set(asked)]).toEqual(['?w=240']);
 });
 

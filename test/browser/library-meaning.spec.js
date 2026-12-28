@@ -492,7 +492,7 @@ const asSomebody = async (context, standin, who) => context.addCookies([{ name: 
 
 // A small picture still on its way at a swap may be asked for as whoever comes after, and is then rightly refused.
 const pictured = async (page) => {
-  await expect(page.locator('.entry .thumb img').first()).toBeAttached();
+  await expect(page.locator('.entry .thumb img, .dk-came .dk-pg img').first()).toBeAttached();
   await page.evaluate(() => Promise.all([...document.images].map((img) => {
     img.loading = 'eager';
     return img.decode().catch(() => {});

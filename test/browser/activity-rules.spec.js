@@ -17,8 +17,6 @@ async function answer(page, change) {
   });
 }
 
-test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-
 test('each instruction or rule that needs a person has a line in Activity, and is counted', async ({ page }) => {
   await page.goto('/#/activity');
   await expect(lines(page).locator('a.t')).toHaveText(TITLES);

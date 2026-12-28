@@ -94,7 +94,8 @@ async function stepTo(id, button) {
   const mine = st;
   if (!await canLeave() || st !== mine) return;
   await uncovered();
-  if (st !== mine) return;
+  // Going back has already put another page's address there, while this one waits for a save.
+  if (st !== mine || location.hash.split('?')[0] !== `#/doc/${mine.id}`) return;
   // Asked already: the router is not to ask again.
   mine.drafts = {};
   const hash = `#/doc/${id}${mine.q ? '?q=' + encodeURIComponent(mine.q) : ''}`;

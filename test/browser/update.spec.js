@@ -14,9 +14,6 @@ const said = (page) => page.locator('.toast:not(.leaving) .msg');
 const go = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);
 const heading = (page, name) => page.getByRole('heading', { name, exact: true });
 
-// An answer may still be on its way through the route as a test ends.
-test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-
 async function open(page, hash) {
   await answerFirstPages(page);
   await page.goto(hash);

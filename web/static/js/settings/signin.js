@@ -255,11 +255,11 @@ async function fill(p, arg) {
     const proxies = held('proxies');
     const sent = proxies.forwarded || {};
     const header = written(proxies.header);
-    const addresses = h('textarea', { class: 'field mono', rows: '3', 'aria-label': 'Proxy addresses', spellcheck: 'false', placeholder: 'One address or range a line' }, proxies.cidrs.join('\n'));
+    const addresses = h('textarea', { class: 'field mono', rows: '3', 'aria-label': 'Their addresses', spellcheck: 'false', placeholder: 'One address or range a line' }, proxies.cidrs.join('\n'));
     const known = !header || HEADERS.includes(header);
     const other = h('input', { class: 'field', value: known ? '' : header, 'aria-label': 'The other header', placeholder: 'Its name', maxlength: 64, spellcheck: 'false', autocomplete: 'off', hidden: known });
     // Never chosen for the person: a proxy that passes on a header it did not write lets a visitor name any address.
-    const names = menu('Address header', [['', 'Choose the header'], ...[...HEADERS, OTHER].map((n) => [n, n])], known ? header : OTHER, (v) => {
+    const names = menu('The header with the visitor’s address', [['', 'Choose the header'], ...[...HEADERS, OTHER].map((n) => [n, n])], known ? header : OTHER, (v) => {
       names.removeAttribute('aria-invalid');
       other.hidden = v !== OTHER;
     }, '', { form: true });
@@ -272,6 +272,7 @@ async function fill(p, arg) {
       addresses.value = proxies.peer;
       if (name) {
         names.set(name);
+        names.removeAttribute('aria-invalid');
         other.hidden = true;
       }
       // Heard by the panel as typed.

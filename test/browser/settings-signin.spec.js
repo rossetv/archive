@@ -151,9 +151,9 @@ test('a proxy is not saved until somebody has said which header names the visito
   await page.route(PROXIES, (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: { ...route.request().postDataJSON(), peer: '127.0.0.1', client_ip: '127.0.0.1', forwarded: {}, version: 'next' } }) : route.fallback()));
   const requests = sent(page);
   await open(page, '/proxies');
-  const header = panel(page).getByRole('combobox', { name: 'Address header' });
+  const header = panel(page).getByRole('combobox', { name: 'The header with the visitor’s address' });
   await expect(header).toHaveValue('');
-  await panel(page).getByRole('textbox', { name: 'Proxy addresses' }).fill('192.0.2.7');
+  await panel(page).getByRole('textbox', { name: 'Their addresses' }).fill('192.0.2.7');
   await press(page, 'Try it and save');
   await expect(panel(page).getByRole('alert')).toContainText('Choose the header');
   await expect(header).toBeFocused();
@@ -213,8 +213,8 @@ test('proxies are saved only once the check has passed', async ({ page }) => {
     ? route.fulfill({ json: { cidrs: [], header: '', peer: '127.0.0.1', client_ip: '203.0.113.9', forwarded: {}, version: 'next' } }) : route.fallback()));
   const requests = sent(page);
   await open(page, '/proxies');
-  await panel(page).getByRole('textbox', { name: 'Proxy addresses' }).fill('192.0.2.7');
-  await panel(page).getByRole('combobox', { name: 'Address header' }).selectOption('X-Real-IP');
+  await panel(page).getByRole('textbox', { name: 'Their addresses' }).fill('192.0.2.7');
+  await panel(page).getByRole('combobox', { name: 'The header with the visitor’s address' }).selectOption('X-Real-IP');
   await press(page, 'Try it and save');
   await expect(panel(page).getByRole('alert')).toContainText('Not from here. Nothing is saved.');
   await expect(button(page, 'Save anyway')).toHaveCount(0);
@@ -234,8 +234,8 @@ test.describe('a proxy in front', () => {
     await expect(panel(page).getByText('A proxy seems to be in front.')).toBeVisible();
     await press(page, 'Look');
     await press(page, 'Fill in from this visit');
-    await expect(panel(page).getByRole('textbox', { name: 'Proxy addresses' })).toHaveValue('127.0.0.1');
-    await expect(panel(page).getByRole('combobox', { name: 'Address header' })).toHaveValue('X-Forwarded-For');
+    await expect(panel(page).getByRole('textbox', { name: 'Their addresses' })).toHaveValue('127.0.0.1');
+    await expect(panel(page).getByRole('combobox', { name: 'The header with the visitor’s address' })).toHaveValue('X-Forwarded-For');
     await noSidewaysScroll(page);
     await press(page, 'Try it and save');
     await expect(panel(page).getByRole('heading', { name: 'How does everyone get in?' })).toBeVisible();
@@ -250,7 +250,7 @@ test('where two proxies named the visitor the nearer one is filled in, written a
   await context.setExtraHTTPHeaders({ 'CF-Connecting-IP': '203.0.113.9', 'X-Real-IP': '203.0.113.9' });
   await answering(page, PROXIES, (p) => ({ ...p, header: 'X-Real-Ip' }));
   await open(page, '/proxies');
-  const header = panel(page).getByRole('combobox', { name: 'Address header' });
+  const header = panel(page).getByRole('combobox', { name: 'The header with the visitor’s address' });
   await expect(header).toHaveValue('X-Real-IP');
   await header.selectOption('X-Forwarded-For');
   await press(page, 'Fill in from this visit');
@@ -285,8 +285,8 @@ test.describe('a change someone else made since the panel was opened', () => {
   test('to the trusted proxies is not undone', async ({ page, standin, expectError }) => {
     expectError(409, '/api/settings/proxies');
     await open(page, '/proxies');
-    await panel(page).getByRole('textbox', { name: 'Proxy addresses' }).fill('192.0.2.12');
-    await panel(page).getByRole('combobox', { name: 'Address header' }).selectOption('X-Forwarded-For');
+    await panel(page).getByRole('textbox', { name: 'Their addresses' }).fill('192.0.2.12');
+    await panel(page).getByRole('combobox', { name: 'The header with the visitor’s address' }).selectOption('X-Forwarded-For');
     await theirs(page, standin, '/api/settings/proxies', (p) => ({ ...p, cidrs: ['192.0.2.11'], header: 'X-Real-IP' }));
     await press(page, 'Try it and save');
     await expect(panel(page).getByText('Someone else changed this')).toBeVisible();

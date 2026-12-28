@@ -11,7 +11,8 @@ const note = (page, name) => page.getByRole('button', { name: `Note the ${name}`
 const own = (page) => page.getByRole('button', { name: 'Something of your own' });
 const posts = (page) => {
   const sent = [];
-  page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname.startsWith('/api/attributes')) sent.push(r.postDataJSON()); });
+  // A check of the rule is paid for, so it counts as sent too.
+  page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname.startsWith('/api/attributes')) sent.push([new URL(r.url()).pathname, r.postDataJSON()]); });
   return sent;
 };
 const listed = async (page) => (await (await page.request.get('/api/attributes')).json()).attributes;
@@ -146,6 +147,90 @@ test.describe('changing what is noted', () => {
     await name.fill('Voyage');
     await add.click();
     await expect(row(page, 'Voyage')).toBeVisible();
-    expect(sent).toEqual([{ name: 'Voyage', kind: 'text', rule: 'The voyage.' }]);
+    expect(sent.filter(([path]) => path === '/api/attributes')).toEqual([['/api/attributes', { name: 'Voyage', kind: 'text', rule: 'The voyage.' }]]);
+  });
+});
+
+// Something of the household's own, whose rule the AI checks before it is added.
+test.describe('a new detail’s rule', () => {
+  test.use({ ownStandin: true });
+
+  const add = (page) => page.getByRole('button', { name: 'Add it' });
+  const rule = (page) => page.getByRole('textbox', { name: 'What should Archive look for?' });
+  const added = (page) => {
+    const sent = [];
+    page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/attributes') sent.push(r.postDataJSON().rule); });
+    return sent;
+  };
+  async function typed(page, words) {
+    await open(page);
+    await own(page).click();
+    await page.getByRole('textbox', { name: 'What is it called?' }).fill('League');
+    await rule(page).fill(words);
+  }
+
+  test('one that can’t work is shown before anything is added, and keeping the words adds it once', async ({ page }) => {
+    const sent = added(page);
+    await typed(page, 'Its place in the league.');
+    await add(page).click();
+    await expect(panel(page)).toContainText('it can’t look up a league table');
+    expect(sent).toEqual([]);
+    // Other words, so what was said of these no longer holds.
+    await rule(page).fill('Its place in the league table.');
+    await expect(panel(page)).not.toContainText('it can’t look up a league table');
+    await add(page).click();
+    await page.getByRole('button', { name: 'Keep mine' }).click();
+    await expect(row(page, 'League')).toBeVisible();
+    expect(sent).toEqual(['Its place in the league table.']);
+  });
+
+  test('the suggestion is put in the field, and added only by the button, without a second check', async ({ page }) => {
+    const sent = added(page);
+    let checks = 0;
+    page.on('request', (r) => { if (r.url().endsWith('/api/attributes/check')) checks += 1; });
+    await typed(page, 'Its place in the league.');
+    await add(page).click();
+    await page.getByRole('button', { name: 'Use this rule' }).click();
+    await expect(rule(page)).toHaveValue('The team the document is about, by its short everyday name.');
+    expect(sent).toEqual([]);
+    await add(page).dblclick();
+    await expect(row(page, 'League')).toBeVisible();
+    expect(sent).toEqual(['The team the document is about, by its short everyday name.']);
+    expect(checks).toBe(1);
+  });
+
+  test('a check that does not answer is passed by, and leaving while it runs adds nothing', async ({ page }) => {
+    const sent = added(page);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    // The first answer comes after the page is left, and the second never does.
+    await page.route('**/api/attributes/check', async (route) => {
+      if (route.request().postDataJSON().rule !== 'The voyage.') return;
+      await held;
+      await route.fulfill({ json: { text: 'The voyage.', verdict: 'works' } });
+    });
+    await typed(page, 'The voyage.');
+    await add(page).click();
+    await page.getByRole('button', { name: 'All details' }).click();
+    await page.getByRole('button', { name: 'Leave', exact: true }).click();
+    await expect(own(page)).toBeVisible();
+    const answered = page.waitForResponse('**/api/attributes/check');
+    release();
+    await answered;
+    await own(page).click();
+    await page.getByRole('textbox', { name: 'What is it called?' }).fill('Voyage');
+    await rule(page).fill('The voyage it is about.');
+    await add(page).click();
+    await page.getByRole('button', { name: 'Add without checking' }).click();
+    await expect(row(page, 'Voyage')).toBeVisible();
+    expect(sent).toEqual(['The voyage it is about.']);
+  });
+
+  test('with no working AI it is added all the same', async ({ page, expectError }) => {
+    await typed(page, 'The voyage.');
+    await page.evaluate(async () => (await window.appModule('api.js')).api.put('/api/settings/ai', { openai_key: null }));
+    expectError(409, '/api/attributes/check');
+    await add(page).click();
+    await expect(row(page, 'League')).toBeVisible();
   });
 });

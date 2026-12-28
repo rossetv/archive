@@ -7,7 +7,7 @@ import { KINDS, kindWords, valueText } from '../attributes.js';
 import { button, labelled, menu, part, textButton } from './parts.js';
 import { read, saveNow } from './save.js';
 import { offer } from './reprocess.js';
-import { noteSaved, attributeRule } from './advice.js';
+import { noteSaved, attributeRule, draftAdvice } from './advice.js';
 import { detailPage } from './attribute.js';
 
 const count = (n) => n.toLocaleString('en-GB');
@@ -173,11 +173,28 @@ export async function details(el, p, { key, changed, runs } = {}) {
     const rule = h('textarea', { class: 'field', rows: 3, maxlength: 1000, placeholder: 'How long the warranty lasts, when the document says' });
     const hint = h('p', { class: 'hint', id: 'kind-hint' });
     const sayKind = (k) => { hint.textContent = `${kindWords(k).hint} You can’t change this later.`; };
-    const kind = menu('It is', ORDER.map((k) => [k, CHOICES[k] || kindWords(k).name]), 'text', sayKind, '', { form: true });
+    let advised;
+    const kind = menu('It is', ORDER.map((k) => [k, CHOICES[k] || kindWords(k).name]), 'text', (k) => { sayKind(k); advised.changed(); }, '', { form: true });
     kind.setAttribute('aria-describedby', 'kind-hint');
     sayKind('text');
     const wrong = h('p', { class: 'warn-line', role: 'alert' });
     let page;
+    const here = () => p.open && page.isConnected;
+    const check = h('div', { class: 'sb-make-check' });
+    // Keeping the rule is the choice the add waited for, so it is made at once.
+    advised = draftAdvice(check, () => ({ name: name.value, kind: kind.value, rule: rule.value }), (text) => { rule.value = text; }, () => { if (here()) add.click(); });
+    // A provider may take minutes to answer, and the detail does not wait for it.
+    let skip;
+    const skipper = button('Add without checking', () => skip(true), 'small ghost');
+    skipper.hidden = true;
+    check.append(skipper);
+    // Resolves to whether to add it: the verdict allows it, or the person will not wait for one.
+    const checked = () => {
+      const skipped = new Promise((done) => { skip = done; });
+      const judged = advised.check();
+      skipper.hidden = false;
+      return Promise.race([judged, skipped]).finally(() => { skipper.hidden = true; });
+    };
     const fail = (field, text) => {
       wrong.textContent = text;
       field.setAttribute('aria-invalid', 'true');
@@ -191,6 +208,13 @@ export async function details(el, p, { key, changed, runs } = {}) {
       if (data.attributes.some((a) => a.name.toLowerCase() === wanted.toLowerCase())) return fail(name, 'There is a detail with that name already.');
       if (!rule.value.trim()) return fail(rule, 'Say what it is, so that the AI knows what to look for.');
       return busy(add, async () => {
+        const allowed = await checked();
+        // Nothing is added once the page is left, nor while it is asked whether to leave it.
+        if (!here() || document.querySelector('.asked[aria-label="Leave without saving?"]:not(.leaving)')) return;
+        if (!allowed) {
+          check.scrollIntoView({ block: 'nearest' });
+          return;
+        }
         const sent = api.post('/api/attributes', { name: wanted, kind: kind.value, rule: rule.value.trim() });
         p.sending(page, sent);
         let made;
@@ -209,11 +233,12 @@ export async function details(el, p, { key, changed, runs } = {}) {
         offerFill(made);
       });
     }, 'primary');
-    for (const f of [name, rule]) f.addEventListener('input', () => { f.removeAttribute('aria-invalid'); wrong.textContent = ''; });
+    for (const f of [name, rule]) f.addEventListener('input', () => { f.removeAttribute('aria-invalid'); wrong.textContent = ''; advised.changed(); });
     page = await p.turn('All details', () => [
       h('h3', { class: 'big' }, 'Something of your own'),
       labelled('What is it called?', name),
       labelled('What should Archive look for?', rule),
+      check,
       labelled('It is', kind), hint,
       wrong,
       h('div', { class: 'sb-foot' }, add, button('Cancel', () => { p.clean(page); p.back(); }, 'ghost')),

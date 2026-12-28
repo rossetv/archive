@@ -18,4 +18,8 @@
 /* The row is one button: what stands on it lets the press through. */
 .p-filing .index-card :is(dt, dd, small, .i) { pointer-events: none; }
 .p-filing .sb-off .sb-words { margin-right: var(--space-12); }
+/* What the AI thinks of a new one's rule; it takes no room while there is nothing to say. */
+.p-filing .sb-make-check { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-8); justify-items: start; }
+.p-filing .sb-make-check:not(:has(.adv-line, .btn:not([hidden]))) { display: none; }
+.p-filing .sb-make-check > div:first-child { justify-self: stretch; min-width: 0; }
 @media (pointer: coarse) { .p-filing .index-card > div { height: 50px; } }

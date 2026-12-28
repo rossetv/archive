@@ -13,6 +13,9 @@
 //   pile(note, how many there are)          the note with others under it; its place gives it a height
 //   claudeMark(), bubble(text, small, { last }), talk(...bubbles)
 //   finger(), print(huge), devices(n), moon()
+//   tray(papers, { size, behind, front, say })
+//   leaf(date, { tone, size, turn })
+//   bigFolder(f, { label, count, pages, size, grey, stacked })
 import { h, svg } from './dom.js';
 import { icon } from './icons.js';
 
@@ -70,3 +73,36 @@ export const print = (huge = false) => h('span', { class: ['art-print', huge && 
 export const devices = (n) => h('span', { class: 'art-devices', 'aria-hidden': 'true', 'data-fly': 'devices' }, h('span', { class: 'art-laptop' }, h('i')), n > 1 && h('span', { class: 'art-phone' }));
 
 export const moon = () => svg('svg', { class: 'i', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: 'M19 14.2A7.6 7.6 0 0 1 9.8 5a7.6 7.6 0 1 0 9.2 9.2z' }));
+
+// A dark box with a front that carries the titles. In this order: `behind`, the papers and `front`, all placed by the
+// caller from the tray's own corner; what comes as `front` lies over the board. Only the box and the board are hidden
+// from a screen reader. size: '' 'long' 'low'. say: { title, text, button } stands in the middle of the front.
+export function tray(papers, { size = '', behind, front, say } = {}) {
+  return h('div', { class: ['art-tray', ...size.split(' ').map((s) => s && `art-${s}`)] },
+    h('span', { class: 'art-well', 'aria-hidden': 'true' }), behind, papers, h('span', { class: 'art-lip', 'aria-hidden': 'true' }), front,
+    say && h('div', { class: ['art-say', !say.title && 'art-line'] }, say.title && h('h2', null, say.title), say.text && h('p', null, say.text), say.button));
+}
+
+const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' });
+const WEEKDAY = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: 'UTC' });
+
+// A leaf off a calendar for a day written YYYY-MM-DD; the caller says the date in words beside it, or in its button's
+// name. tone: 'soon' 'quiet'; size: '' 'small'; turn: degrees.
+export function leaf(date, { tone = 'soon', size = '', turn = 0 } = {}) {
+  const day = new Date(date);
+  const month = MONTH.format(day);
+  return h('span', { class: ['art-leaf', `art-${tone}`, size && `art-${size}`], 'aria-hidden': 'true', style: turn ? { '--art-turn': `${turn}deg` } : null },
+    h('em', null, size === 'small' ? month.slice(0, 3) : month), h('strong', null, day.getUTCDate()),
+    size !== 'small' && h('small', null, WEEKDAY.format(day)));
+}
+
+// A folder with its name and count on the front and up to three pages standing in it, `pages[0]` in front; each is an
+// element of the caller's, such as an img. The caller puts it alone in its button or link and names that ("Car, 17
+// papers"), which gets it the pointed, pressed, focused and chosen (aria-pressed, aria-current) looks; the class
+// art-open leans it to take a paper. size: '' 'main' 'spread'. stacked: more folders behind a grey one.
+export function bigFolder(f, { label = f.name, count = '', pages = [], size = '', grey = false, stacked = false } = {}) {
+  return h('span', { class: ['art-bigfold', size && `art-${size}`, colour(f.id), grey && 'art-grey', stacked && 'art-stacked'], 'aria-hidden': 'true' },
+    h('span', { class: 'art-rear' }),
+    h('span', { class: 'art-held' }, pages.slice(0, 3).map((page, i) => h('span', { class: `art-page art-page-${i + 1}` }, page)).reverse()),
+    h('span', { class: 'art-cover' }, h('b', null, label), count && h('small', null, count)));
+}

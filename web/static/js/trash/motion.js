@@ -6,10 +6,16 @@ const spring = () => token('--easing-spring') || 'ease-out';
 
 const run = (el, frames, opts) => (still() || !el?.animate ? Promise.resolve() : el.animate(frames, opts).finished.then(() => {}, () => {}));
 const rectOf = (x) => (x instanceof Element ? x.getBoundingClientRect() : x);
-// A distance measured on screen is this many times too long as a length inside what a large window has grown.
-const zoomOf = (el) => el.currentCSSZoom || 1;
 
-// The move that puts el over the box of other.
+// How many times larger an element shows than its own lengths say. Not by currentCSSZoom, which some WebKit lacks.
+export function zoomOf(el) {
+  let zoom = 1;
+  for (let n = el; n; n = n.parentElement) zoom *= Number(getComputedStyle(n).zoom) || 1;
+  return zoom;
+}
+
+// The move that puts el over the box of other. A distance measured on screen is too long inside what a large window
+// has grown.
 function over(el, other) {
   const a = el.getBoundingClientRect();
   const b = rectOf(other);

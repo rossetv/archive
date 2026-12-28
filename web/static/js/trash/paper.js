@@ -5,11 +5,12 @@ import { showFirstPage, thumb, pageSrc, pageWidth } from '../common.js';
 import { st, kept, may, redraw } from './state.js';
 import { grow, layOut } from './place.js';
 import { putBack, onItsWay } from './actions.js';
+import { zoomOf } from './motion.js';
 import * as words from './words.js';
 
 // A paper drawn again keeps the picture it has. One wider than a small thumbnail asks for its page instead.
 function picture(d, width) {
-  const shown = width * (document.querySelector('.td-page')?.currentCSSZoom || 1);
+  const shown = width * zoomOf(document.querySelector('.td-page'));
   const wide = shown > 120;
   let el = st.pictures.get(d.id);
   if (!el) st.pictures.set(d.id, el = thumb({ photo: d.photo, type: d.type }));

@@ -94,8 +94,11 @@ export function paper(d, { flat = false, el = h('div'), width = 0, pile = null }
           putBack([d.id]);
         },
       }, busy && h('span', { class: 'spinner td-ring', 'aria-hidden': 'true' }), h('span', null, 'Put back')));
+    // Drawn anew, such as when its pile opens out, a paper keeps the focus it had.
+    const held = el.contains(document.activeElement) && document.activeElement.dataset.key;
     el.replaceChildren(turn);
     turn.querySelectorAll('button').forEach((b) => { b.tabIndex = tab; });
+    if (held) turn.querySelector(`[data-key="${held}"]`)?.focus({ preventScroll: true });
     // The ring waits a moment, so that a quick answer shows none.
     if (busy) setTimeout(() => el.getAttribute('aria-busy') && el.classList.add('td-sending'), 150);
   }

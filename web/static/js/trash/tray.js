@@ -454,8 +454,11 @@ function layout() {
     rove();
     if (view !== v) return;
     const at = document.activeElement;
+    // The paper with the focus may have gone under a pile: the pile is its top.
+    const under = v.papers.contains(at) && at.closest('.td-p[aria-hidden]');
+    if (under) v.papers.querySelector(`.td-p[data-pile="${under.dataset.pile}"]:not([aria-hidden]) .td-face`)?.focus({ preventScroll: true });
     // The week buttons go with the sweeping.
-    if (onWeeks && !sweeps) stops()[0]?.querySelector('.td-face').focus({ preventScroll: true });
+    else if (onWeeks && !sweeps) stops()[0]?.querySelector('.td-face').focus({ preventScroll: true });
     else if (turned && sweeps && v.papers.contains(at)) at.closest('.td-p')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
 }

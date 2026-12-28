@@ -315,3 +315,24 @@ for (const [width, height, days] of [[844, 390, [30, 25, 10, 25, 8, 10, 27, 26, 
     await noSidewaysScroll(page);
   });
 }
+
+test.describe('a tablet turned from upright to lying', () => {
+  test.use({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true });
+
+  test('keeps the focus on its paper', async ({ page }) => {
+    await trashAs(page);
+    await page.goto('/#/trash');
+    // Three papers of a day are a pile while upright.
+    await expect(paper(page, FIRST + 2)).toHaveClass(/td-pile/);
+    await paper(page, FIRST + 2).locator('[data-role="name"]').focus();
+    const on = () => page.evaluate(() => document.activeElement.closest('.td-p')?.dataset.id);
+    const was = await on();
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await expect(page.locator('.td-pile')).toHaveCount(0);
+    expect(await on()).toBe(was);
+    await paper(page, FIRST).locator('[data-role="name"]').focus();
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await expect(paper(page, FIRST + 2)).toHaveClass(/td-pile/);
+    await expect(paper(page, FIRST + 2).locator('[data-role="name"]')).toBeFocused();
+  });
+});

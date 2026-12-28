@@ -646,6 +646,8 @@ export function kindOf(card) {
 
 const noticeTitle = (card) => card.querySelector('strong').textContent.replace(/\.$/, '');
 
+const SHORT_DATE = 'Which date is it?';
+
 // The line a phone has on its tabs for the card, and what a screen reader is told of it.
 export function askLine(card) {
   const kind = kindOf(card);
@@ -664,12 +666,14 @@ export function askLine(card) {
     const { ask } = st;
     const { doubts } = ask.data;
     const heading = counted(ask);
-    text = askOf(doubts[Math.min(ask.at, doubts.length - 1)].field);
+    const { field } = doubts[Math.min(ask.at, doubts.length - 1)];
+    // A phone's line has no room for the date's question in full.
+    text = field === 'date' ? SHORT_DATE : askOf(field);
     // While it is being saved the line says what it said before.
     if (!st.confirming && (doubts.length > 1 || heading === 'Not saved yet')) text = heading;
     said = `Needs a look. ${heading}`;
   } else if (d.fix === 'date' && !d.date && can('edit')) {
-    text = 'What date should it be filed under?';
+    text = SHORT_DATE;
   } else {
     text = noticeTitle(card);
     word = 'Open';

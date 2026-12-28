@@ -87,6 +87,17 @@ test('a list of three stays as large as it was when a fourth arrives', async ({ 
   expect(await inSight(page)).toEqual(before);
 });
 
+test('a list most of which has gone is laid anew, as after a change of folders', async ({ page }) => {
+  const { all, arrive } = await listOf(page, 16);
+  await page.goto(ALL);
+  await expect(cards(page)).toHaveCount(16);
+  const other = all.slice(0, 10).map((d, i) => ({ ...d, id: 5001 + i }));
+  all.splice(0, 15, ...other);
+  await arrive();
+  await expect(count(page)).toHaveText('11 papers');
+  await expect(cards(page)).toHaveCount(11);
+});
+
 test('the first paper of a new year adds no tab while the list is read', async ({ page }) => {
   const { all, arrive } = await listOf(page, 3);
   const years = [{ value: '2025', count: 2 }, { value: '2024', count: 1 }];

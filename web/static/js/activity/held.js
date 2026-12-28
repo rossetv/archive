@@ -49,13 +49,13 @@ async function decide(m, send) {
     ctx.toast('That message is already gone');
   } finally {
     if (A.st) {
-      if (gone) A.st.data.held = A.st.data.held.filter((x) => x.id !== m.id);
+      if (gone && A.st.data) A.st.data.held = A.st.data.held.filter((x) => x.id !== m.id);
       // Filing that fails may still have filed part of the message.
       await load();
     }
     busy.delete(m.id);
   }
-  return !A.st?.data.held.some((x) => x.id === m.id);
+  return !A.st?.data?.held.some((x) => x.id === m.id);
 }
 
 // The server says who may add files. The user list needs a permission an admin may lack; then the admin can only

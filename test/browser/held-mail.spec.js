@@ -115,6 +115,56 @@ test('a drop the server can take back offers Undo', async ({ page }) => {
   await expect(envelope(page, 'Come back')).toBeVisible();
 });
 
+test('Enter held on Discard on the desk discards one letter', async ({ page }) => {
+  const gone = new Set();
+  await holds(page, () => [{ id: 9000, subject: 'First' }, { id: 9001, subject: 'Second' }, { id: 9002, subject: 'Third' }].filter((m) => !gone.has(m.id)));
+  await page.route('**/api/held/*/drop', (route) => {
+    gone.add(Number(route.request().url().split('/').at(-2)));
+    return route.fulfill({ json: { undo: true } });
+  });
+  await page.goto('/#/activity');
+  await expect(post(page)).toBeVisible();
+  await page.waitForTimeout(400);
+  await button(post(page), 'Discard').focus();
+  await page.keyboard.down('Enter');
+  await expect(envelope(page, 'First')).toHaveCount(0);
+  await expect(button(post(page), 'Discard')).toBeFocused();
+  // The key repeats once the next letter's button is old enough to take a press.
+  await page.waitForTimeout(400);
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await page.waitForTimeout(400);
+  expect([...gone]).toEqual([9000]);
+});
+
+test('a discard answered after Activity was left and opened again shows no error', async ({ page }) => {
+  const gone = new Set();
+  await holds(page, () => [{ subject: 'Slow' }].filter(() => !gone.has(9000)));
+  let release;
+  const released = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/held/9000/drop', async (route) => { await released; gone.add(9000); await route.fulfill({ json: { undo: true } }); });
+  await page.goto('/#/activity');
+  await press(page, button(post(page), 'Discard'));
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(page.locator('.dk')).toHaveCount(0);
+  // The desk's first read is still on its way as the answer arrives.
+  let read;
+  const reading = new Promise((resolve) => { read = resolve; });
+  let asked = false;
+  await page.route(/\/api\/activity(\?|$)/, async (route) => {
+    if (!asked) { asked = true; await reading; }
+    await route.fallback();
+  });
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await expect.poll(() => asked).toBe(true);
+  release();
+  await expect(toast(page)).toContainText('Message discarded');
+  read();
+  await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
+  await expect(envelope(page, 'Slow')).toHaveCount(0);
+  await expect(toast(page)).toHaveCount(1);
+});
+
 test('a second drop keeps the first one’s Undo, by keyboard too', async ({ page }) => {
   const gone = new Set();
   await holds(page, () => [{ id: 9000, subject: 'First' }, { id: 9001, subject: 'Second' }].filter((m) => !gone.has(m.id)));
@@ -341,7 +391,7 @@ test('a list of people that fails is said rather than read as nobody, and can be
 test('a press just as the envelopes take the place, or another lies on top, is not taken as theirs', async ({ page }) => {
   let held = [{ id: 9001, subject: 'Next' }];
   await holds(page, () => held);
-  const stub = 'export const mount = () => {}, feed = () => {}, grow = () => {}, shrink = () => {}, move = () => {}, unmount = () => {}, mayLeave = () => true;'
+  const stub = 'export const mount = () => {}, feed = () => {}, grow = () => {}, shrink = () => {}, move = () => {}, unmount = () => {}, mayLeave = () => true, keepClear = () => {};'
     + 'export const lies = () => (window.papers ? "mine" : "");';
   await page.route('**/js/activity/pile.js', (route) => route.fulfill({ contentType: 'text/javascript', body: stub }));
   await page.addInitScript(() => { window.papers = true; });

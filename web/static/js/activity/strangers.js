@@ -34,6 +34,9 @@ const discard = guarded((e) => {
   });
 });
 
+// A held key would discard one letter after another.
+const once = (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); };
+
 const file = (m, kind, main) => h('button', { type: 'button', class: kind, 'data-f': 'mfile', 'data-main': main, onclick: guarded(() => open(m)) }, 'File…');
 const dropIt = (kind, main) => h('button', { type: 'button', class: kind, 'data-f': 'mdrop', 'data-main': main, onclick: discard }, 'Discard');
 
@@ -41,7 +44,7 @@ export function strangers() {
   const letters = lettersOf(A.st);
   const [m] = letters;
   const why = forged(m) ? 'The sender couldn’t be checked' : shortWhy(m);
-  return h('section', { class: 'dk-post', 'data-box': '', 'data-key': 'post' },
+  return h('section', { class: 'dk-post', 'data-box': '', 'data-key': 'post', onkeydown: once },
     h('div', { class: 'dk-line', 'data-key': 'line' }, h('h2', null, 'From strangers'), h('span', { class: 'dk-waiting-n' }, `${letters.length} waiting`)),
     stack(letters, SMALL),
     h('p', { class: ['dk-under', forged(m) && 'dk-bad'], 'data-key': 'why', title: shortWhy(m) }, why),
@@ -53,7 +56,7 @@ export function strangersLarge() {
   const letters = lettersOf(A.st);
   const [m] = letters;
   const bad = forged(m) || m.reason === 'no_document';
-  return h('section', { class: 'dk-post-large', 'data-box': '', 'data-key': 'letters' },
+  return h('section', { class: 'dk-post-large', 'data-box': '', 'data-key': 'letters', onkeydown: once },
     stack(letters, LARGE),
     h('section', { class: 'dk-ask', 'data-key': 'ask', 'data-as': JSON.stringify([m, letters.length]), 'aria-label': 'Needs you' },
       h('div', { class: 'dk-ask-top' }, h('span', null, `${when(m.received_at)} · ${m.files} ${m.files === 1 ? 'file' : 'files'}`),

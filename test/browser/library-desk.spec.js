@@ -116,6 +116,25 @@ test('few folders have the largest piles beside them, and none where there are n
   await noSidewaysScroll(page);
 });
 
+test('a desk said to be from before is asked for again once the archive answers', async ({ page, expectError }) => {
+  await page.goto('/#/library');
+  await expect(papers(page).first()).toBeVisible();
+  expectError(0, '/api/documents');
+  expectError(0, '/api/desk');
+  const lost = /\/api\/(desk|documents)\?/;
+  await page.route(lost, (route) => route.abort());
+  await page.locator('.l-desk [data-key="all"]').click();
+  await expect(page.locator('.l-open').getByRole('button', { name: 'Try again' })).toBeVisible();
+  const asked = page.waitForEvent('requestfailed', (r) => r.url().includes('/api/desk'));
+  await page.goBack();
+  await asked;
+  const before = page.getByText('The desk below is from before.');
+  await expect(before).toBeVisible();
+  await page.unroute(lost);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(before).toHaveCount(0);
+});
+
 test('a paper that arrives changes the first place, and no other box moves', async ({ page }) => {
   const { documents } = await (await page.request.get('/api/documents?sort=oldest&limit=1')).json();
   const late = { ...documents[0], title: 'Gas certificate', added_at: new Date().toISOString() };

@@ -116,6 +116,30 @@ test('a refused file is said with its reason, and offered no retry', async ({ pa
   await expect(message(page)).toHaveCount(0);
 });
 
+test('a second failure takes the place of the first one’s message', async ({ page, expectError }) => {
+  expectError(0, '/api/documents');
+  expectError(0, '/api/documents');
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? route.abort() : route.fallback()));
+  await at(page, OPEN);
+  await add(page, { name: 'first.pdf', buffer: Buffer.from('x') });
+  await expect(message(page).filter({ hasText: 'first.pdf' })).toBeVisible();
+  await add(page, { name: 'second.pdf', buffer: Buffer.from('y') });
+  await expect(message(page).filter({ hasText: '2 ' })).toBeVisible();
+  await expect(message(page)).toHaveCount(1);
+});
+
+test('Look still opens the paper once the Library is left', async ({ page }) => {
+  await answer(page, { document_id: 1, duplicate: true });
+  await at(page, OPEN);
+  await add(page, { name: 'again.pdf', buffer: Buffer.from('x') });
+  await expect(message(page).filter({ hasText: 'already in the archive' })).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await expect(page.locator('.l-frame')).toHaveCount(0);
+  await message(page).getByRole('button', { name: 'Look' }).click();
+  await expect.poll(() => hashOf(page)).toBe('#/library?paper=1');
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
 test('a paper already there is offered to be looked at', async ({ page }) => {
   await answer(page, { document_id: 1, duplicate: true });
   await at(page, OPEN);

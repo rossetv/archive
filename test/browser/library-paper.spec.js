@@ -116,6 +116,19 @@ test('the last of the list has nowhere further to go', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Next paper' })).toBeDisabled();
 });
 
+test('at either end of the list the keyboard goes to the other arrow', async ({ page }) => {
+  const { sender } = await get(page, '/api/facets');
+  await page.goto(`/#/library?sender=${sender.find((s) => s.count === 2).value}`);
+  await cards(page).first().click();
+  const next = page.getByRole('button', { name: 'Next paper' });
+  const previous = page.getByRole('button', { name: 'Previous paper' });
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await expect(previous).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(next).toBeFocused();
+});
+
 test('a link to a paper that is not there says so', async ({ page, expectError }) => {
   expectError(404, '/api/documents/999999');
   await page.goto('/#/library?sort=newest&paper=999999');

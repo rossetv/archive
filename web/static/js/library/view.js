@@ -19,6 +19,11 @@ const spring = () => getComputedStyle(document.documentElement).getPropertyValue
 const rectOf = (x) => (x?.getBoundingClientRect ? x.getBoundingClientRect() : x ?? null);
 
 export function openPaper(id, { among = [], from } = {}) {
+  // A message about a paper can outlast the Library.
+  if (!T.lib) {
+    location.hash = `#/library?paper=${Number(id)}`;
+    return Promise.resolve(true);
+  }
   T.among = among.map((d) => d.id);
   T.from = rectOf(from?.querySelector?.('.l-card-page') ?? from);
   S.paper = Number(id);
@@ -194,8 +199,12 @@ function controls() {
   const list = listOf(v.id);
   const at = list ? list.ids.indexOf(v.id) : -1;
   v.count.textContent = list ? `${fmtN(at + 1)} of ${fmtN(Math.max(list.total, list.ids.length))}` : '';
+  const turns = [v.prev, v.next];
+  const on = turns.indexOf(document.activeElement);
   v.prev.disabled = !(list && at > 0);
   v.next.disabled = !(list && (at < list.ids.length - 1 || (list.live && T.next)));
+  // An arrow that goes off under the keyboard would leave it nowhere in the dialog.
+  if (turns[on]?.disabled) (turns[1 - on].disabled ? v.cross : turns[1 - on]).focus({ preventScroll: true });
   if (!list || list.kept) return;
   const next = { ids: list.ids, query: list.live ? T.query || '' : '', cursor: list.live ? T.next || '' : '', total: list.total };
   if (JSON.stringify(getList()) !== JSON.stringify(next)) setList(next);

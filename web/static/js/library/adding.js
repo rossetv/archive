@@ -121,9 +121,6 @@ export function slot() {
 // The ids of the papers in that place, which the other places leave out.
 export const arriving = () => (held()?.ids || []).filter(Boolean);
 
-// The list's listeners call this when files have been sent; the rows have said it by then.
-export function uploaded() {}
-
 /* ---------- papers that came another way ---------- */
 
 function noteOthers() {
@@ -248,6 +245,8 @@ function sayProblems() {
       : one.retry ? { label: 'Try again', fn: retryUploads }
         : one.lost && can('upload') ? { label: 'Add again', fn: openPicker }
           : null;
+  // The one before is told again here, and nothing else would take it away.
+  problem?.close();
   // What is only already here is over; what did not arrive stays until seen to, as in the tray.
   if (same) queueMicrotask(() => forgetRows(bad));
   const handle = toast(text, {

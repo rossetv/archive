@@ -48,7 +48,7 @@ export function drawDesk() {
   redrawDesk();
 }
 
-// what: 'desk', 'arrivals', 'facets' or 'piles', whose answer has come. Each redraws all that is up.
+// Draws all that is up with what has been answered so far.
 export function redrawDesk() {
   // An answer can come after the session has ended, with the page still up.
   if (!T.deskEl || !M.ctx.me()) return;

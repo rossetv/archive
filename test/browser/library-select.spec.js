@@ -350,6 +350,48 @@ test.describe('against the server itself', () => {
     await expect(bar(page)).toHaveCount(0);
   });
 
+  test('a pile’s ids that did not come are asked for at the next refresh', async ({ page, standin, expectError }) => {
+    const headers = { 'X-Archive': '1', Origin: standin.url };
+    const three = (await (await page.request.get('/api/documents?limit=60')).json()).documents.slice(0, 3);
+    for (const d of three) {
+      const change = { title: 'Water bill', sender: { name: 'Globex Water' }, type: { name: 'Bill' }, seen: { title: d.title, sender: d.sender?.name ?? '', type: d.type?.name ?? '' } };
+      const res = await page.request.patch(`/api/documents/${d.id}`, { headers, data: change });
+      expect(res.ok(), await res.text()).toBe(true);
+    }
+    const pile = (await (await page.request.get('/api/piles')).json()).piles.find((p) => p.name === 'Water bill');
+    await page.goto(`/#/library?collection=${three[0].collection.id}&view=piles`);
+    await expect(page.locator('.l-open [data-key]').first()).toBeVisible();
+    await run(page, 'pickPile', pile);
+    await expect(button(page, 'Tag')).toHaveAttribute('aria-disabled', 'false');
+
+    const lost = /\/api\/documents\/ids\?/;
+    expectError(0, '/api/documents/ids');
+    await page.route(lost, (route) => route.abort());
+    const load = (options) => page.evaluate((o) => window.appModule('./library/data.js').then((m) => m.load(o)), options);
+    await load();
+    await expect(bar(page)).toContainText('not shown here');
+    await expect(button(page, 'Tag')).toHaveAttribute('aria-disabled', 'true');
+    await page.unroute(lost);
+    await load({ quiet: true });
+    await expect(button(page, 'Tag')).toHaveAttribute('aria-disabled', 'false');
+    await expect(bar(page).getByText('not shown here')).toBeHidden();
+  });
+
+  test('a change whose answer is lost is said to be perhaps made, and the list asked again', async ({ page, expectError }) => {
+    expectError(0, '/api/bulk');
+    await page.unroute('**/api/bulk');
+    await page.route('**/api/bulk', async (route) => {
+      await route.fetch();
+      await route.abort();
+    });
+    await open(page);
+    await pickCards(page, 0);
+    const id = await idOf(cards(page).first());
+    await button(page, 'Trash').click();
+    await expect(page.locator('.toast').filter({ hasText: 'it may or may not have been saved' })).toBeVisible();
+    await expect(page.locator(`.l-open .l-card[data-id="${id}"]`)).toHaveCount(0);
+  });
+
   test('papers put in the Trash and brought back lie where they were', async ({ page }) => {
     await page.unroute('**/api/bulk');
     await open(page);

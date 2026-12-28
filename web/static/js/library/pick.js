@@ -191,7 +191,7 @@ export async function matchTicked(docs) {
 }
 
 // What lies in piles comes with no list, so the picks outside the one-offs are asked for here.
-async function heal() {
+export async function heal() {
   const lib = T.lib;
   const one = T.piles?.one_offs || [];
   if (healing || T.matched || T.busy || T.unchecked || !piled() || !T.piles || noIds) return;
@@ -434,7 +434,7 @@ async function bulk(body, message, undo = true, refused) {
             forgetMatched();
             if (T.lib) load();
             M.ctx.refreshMe();
-          } catch (e) { M.ctx.toast(e.message, { kind: 'bad' }); }
+          } catch (e) { failed(e); }
         } : undefined,
       });
     }
@@ -447,11 +447,20 @@ async function bulk(body, message, undo = true, refused) {
     await load();
     if (held && T.lib === lib) keepKeyboard(at);
   } catch (e) {
-    M.ctx.toast(e.message, { kind: 'bad' });
+    await failed(e);
   } finally {
     busy = false;
-    if (T.lib === lib) drawPicked();
+    drawPicked();
   }
+}
+
+// Says why a change did not go through. One whose answer was lost may have been made, so the list is asked again.
+function failed(e) {
+  M.ctx.toast(e.unanswered ? 'No answer came back, so it may or may not have been saved.' : e.message, { kind: 'bad' });
+  if (!e.unanswered || !T.lib) return;
+  forgetMatched();
+  M.ctx.refreshMe();
+  return load();
 }
 
 // The day what is thrown away now goes for good, where the server says how long it is kept.

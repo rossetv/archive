@@ -10,7 +10,7 @@ import { learnNames } from './more.js';
 import { drawBand } from './band.js';
 import { drawPaper } from './view.js';
 import { setList, getPlace, setPlace, setAnswer, getAnswer, setDesk, getDesk, getSort } from './context.js';
-import { matchTicked, awaitingIds, end as endPicking } from './pick.js';
+import { matchTicked, awaitingIds, heal, end as endPicking } from './pick.js';
 import { closeDocs, changedList, forgetAnswers, sync } from './meaning.js';
 import { reveal } from './spread.js';
 
@@ -582,6 +582,7 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
   if (quiet && answer() === was) {
     // What is close in meaning may have changed though the list has not.
     sync();
+    heal();
     schedule();
     catchUp();
     return true;
@@ -615,15 +616,15 @@ async function loadDesk({ quiet = false } = {}) {
   clearTimeout(M.timers.poll);
   dim(false);
   const get = (path) => M.ctx.api.get(path, T.unchecked ? { ask: false } : undefined);
-  const part = async (path, keep, what) => {
+  const part = async (path, keep) => {
     const v = await get(path);
     if (mine === M.seq && T.lib) {
       keep(v);
-      redrawDesk(what);
+      redrawDesk();
     }
     return v;
   };
-  const desk = part(`/api/desk?today=${today()}`, (v) => { T.desk = v; T.loaded = true; T.error = ''; T.empty = v.total === 0; seeNewest(v.newest); }, 'desk');
+  const desk = part(`/api/desk?today=${today()}`, (v) => { T.desk = v; T.loaded = true; T.error = ''; T.empty = v.total === 0; seeNewest(v.newest); });
   // With three folders or fewer the largest piles stand beside them.
   const few = (M.ctx.me().collections?.length ?? Infinity) <= 3 || desk.then((d) => d.folders.filter((f) => f.count).length <= 3, () => false);
   // When the arrivals on show were asked for, so that nobody takes an older answer for news.
@@ -631,9 +632,9 @@ async function loadDesk({ quiet = false } = {}) {
   try {
     await Promise.all([
       desk,
-      part('/api/arrivals', (v) => { T.deskArrivals = v; T.deskAsked = asked; seeNewest(v.newest); M.ctx.setActivityCount(v.activity_count); }, 'arrivals'),
-      part('/api/facets', (v) => { T.all = T.facets = v; T.base = v.total; learnNames(v); }, 'facets'),
-      Promise.resolve(few).then((yes) => (yes ? part('/api/piles', (v) => { T.deskPiles = v; }, 'piles') : (T.deskPiles = null))),
+      part('/api/arrivals', (v) => { T.deskArrivals = v; T.deskAsked = asked; seeNewest(v.newest); M.ctx.setActivityCount(v.activity_count); }),
+      part('/api/facets', (v) => { T.all = T.facets = v; T.base = v.total; learnNames(v); }),
+      Promise.resolve(few).then((yes) => (yes ? part('/api/piles', (v) => { T.deskPiles = v; }) : (T.deskPiles = null))),
     ]);
     if (mine !== M.seq || !T.lib) return false;
     T.unchecked = false;
@@ -719,7 +720,7 @@ function newOnDesk(a) {
 async function refresh() {
   if (T.busy) return;
   // The arrivals alone cannot confirm a kept answer, nor bring a part of the desk that never came.
-  if (T.unchecked || (layer() === 'desk' && (!T.desk || !T.all))) return load({ quiet: true });
+  if (T.unchecked || (layer() === 'desk' && (!T.desk || !T.all || T.error))) return load({ quiet: true });
   const mine = M.seq;
   let a;
   const asked = performance.now();
@@ -743,6 +744,7 @@ async function refresh() {
   T.docs = T.docs.map((d) => (fresh.has(d.id) ? { ...fresh.get(d.id), match: d.match } : d));
   const same = unchanged(before);
   for (const d of rows()) if (!same.has(d.id)) patchRow(d);
+  heal();
   schedule();
 }
 
@@ -753,7 +755,7 @@ async function refreshDesk(a, asked, mine) {
   const started = a.processing.some((d) => !had?.processing.some((p) => p.id === d.id));
   T.deskArrivals = a;
   T.deskAsked = asked;
-  redrawDesk('arrivals');
+  redrawDesk();
   if (started) T.since = Date.now();
   if (news) {
     try {
@@ -762,7 +764,7 @@ async function refreshDesk(a, asked, mine) {
       T.desk = desk;
       seeNewest(desk.newest);
       seeNewest(a.newest);
-      redrawDesk('desk');
+      redrawDesk();
     } catch {
       // What is up stands, and the news is still news next time.
       if (mine === M.seq) Object.assign(T, { deskArrivals: had, deskAsked: hadAsked });

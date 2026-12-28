@@ -1,11 +1,10 @@
 // What is close in meaning to the search: when it is asked for, what was answered this visit, and what comes of it.
 import { askingSignIn, ENTRY } from '../api.js';
-import { WIDE, S, T, M } from './state.js';
+import { S, T, M } from './state.js';
 import { apiQuery, listed, writeAddress } from './data.js';
 import { filterParams } from './filters.js';
 import { learnNames } from './more.js';
-import { redrawOpen } from './open.js';
-import { closeIn, fallBack, unread } from './find.js';
+import { fallBack, unread, drawFound as show, say } from './find.js';
 import { drawBand } from './band.js';
 import { moveTo } from './keys.js';
 
@@ -98,7 +97,6 @@ export function sync() {
     if (kept) T.close = { key: want.key, ...kept };
     else if (want.ask && silent === want.ask) T.close = { key: want.key, state: 'silent', documents: [] };
     else T.close = { key: want.key, state: 'due', documents: [] };
-    told();
     // What a document steps through follows what is now up.
     listed();
     // Also what was kept from before the person went elsewhere, where a document may have changed or gone.
@@ -156,7 +154,6 @@ async function prune(key, mine) {
   if (gone.has(T.current)) T.current = null;
   inPlace(gone, () => {
     T.close = { key, ...got };
-    told();
     show();
   });
   listed();
@@ -250,24 +247,14 @@ async function readAsk(want) {
   show();
 }
 
-// The panel's first reading is by meaning: its count and documents are what came for the text alone.
-function told() {
-  const first = T.answer?.data.readings[0];
-  if (first?.kind !== 'meaning' || S.q !== first.words || T.close.state === 'due' || T.close.state === 'wait') return;
-  T.answer.close = T.close;
-  closeIn();
-}
-
-const show = () => redrawOpen(new Set(T.docs.map((d) => d.id)));
-
 // gone: the documents that were up and are no longer.
 function arrive(gone = new Set()) {
   // Not set up after all: nothing on the screen speaks of meaning.
   if (T.close.state === 'off') S.near = false;
-  told();
   if (T.docs.length) {
     inPlace(gone, show);
     listed();
+    say();
     return;
   }
   const nothing = T.close.state !== 'off' && !T.close.documents.length;
@@ -276,7 +263,7 @@ function arrive(gone = new Set()) {
   inPlace(gone, show);
   drawBand();
   listed();
-  closeIn();
+  say();
   follow(free);
 }
 
@@ -291,7 +278,7 @@ function follow(free) {
   const row = T.follow && free && T.openEl.querySelector('.l-card[data-id]');
   if (!row) return;
   T.follow = false;
-  if (innerWidth >= WIDE || matchMedia('(hover: hover) and (pointer: fine)').matches) moveTo(row);
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) moveTo(row);
 }
 
 // The next reading's list may still be on its way.

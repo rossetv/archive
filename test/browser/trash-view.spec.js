@@ -234,3 +234,32 @@ test('a sweep turns to the next paper on a phone', async ({ page, isMobile }) =>
   });
   await expect(view(page, BOILER)).toBeVisible();
 });
+
+// Where the shrinking page ends up against its place as that stands when it is aimed: 0 when it lands on it.
+const landing = (page, id) => page.evaluate((paperId) => new Promise((resolve) => {
+  const layer = document.querySelector('.td-view');
+  new MutationObserver((_, watch) => {
+    if (!layer.classList.contains('td-closing')) return;
+    watch.disconnect();
+    const full = layer.querySelector('.td-full');
+    const shrink = full.getAnimations().at(-1);
+    shrink.pause();
+    shrink.currentTime = shrink.effect.getTiming().duration - 0.01;
+    const a = full.getBoundingClientRect();
+    const place = document.querySelector(`.td-tray .td-p[data-id="${paperId}"]`);
+    const b = place.querySelector('.thumb').getBoundingClientRect();
+    resolve({ off: Math.round(Math.abs(a.x - b.x) + Math.abs(a.y - b.y)), inside: a.left >= -20 && a.right <= innerWidth + 20 });
+  }).observe(layer, { attributes: true, attributeFilter: ['class'] });
+  layer.querySelector('[aria-label="Close"]').click();
+}), id);
+
+test('a paper turned to far along a swept tray shrinks to its place in sight', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'the tray of this list sweeps on a phone only');
+  await open(page);
+  await grow(page, CAR);
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('dialog').getByText('9 of 11', { exact: true })).toBeVisible();
+  const end = await landing(page, Number(new URL(page.url()).hash.split('paper=')[1]));
+  expect(end).toEqual({ off: 0, inside: true });
+});
+

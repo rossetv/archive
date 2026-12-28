@@ -162,3 +162,15 @@ test('a change’s note stays where its Undo was pressed, though a document come
   await expect(page.locator('.dk-doc[data-k="doc-999"]')).toBeAttached();
   expect(Math.abs(await middle(row) - before)).toBeLessThan(2);
 });
+
+test('Back to Activity finds the group still open, and what was being read where it was', async ({ page }) => {
+  await groupAmongDocuments(page);
+  await bringTo(page.locator('.dk-doc[data-k="doc-214"]'), 0.5);
+  const held = page.locator(`.dk-doc[data-k="${await read(page)}"]`);
+  const before = await middle(held);
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(page.locator('.chg-row')).toHaveCount(0);
+  await page.goBack();
+  await expect(page.locator('.chg-row')).toHaveCount(3);
+  await expect.poll(async () => Math.abs(await middle(held) - before)).toBeLessThan(2);
+});

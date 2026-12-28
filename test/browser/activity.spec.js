@@ -223,6 +223,21 @@ async function stands(page, { link, top }) {
   await expect.poll(async () => Math.abs(await topOf(link) - top)).toBeLessThan(2);
 }
 
+test('Back to Activity finds the list as it was left, older entries and all', async ({ page }) => {
+  const left = await farDown(page);
+  const gone = async () => {
+    await away(page);
+    await expect(page.locator('.dk')).toHaveCount(0);
+  };
+  await gone();
+  await page.goBack();
+  await stands(page, left);
+  await page.goForward();
+  await expect(page.locator('.dk')).toHaveCount(0);
+  await page.goBack();
+  await stands(page, left);
+});
+
 test('a paper opened from the list closes back to where it was being read', async ({ page }) => {
   const left = await farDown(page);
   const doc = { ...letter(145, '10:00').document, people: [], tags: [] };
@@ -233,6 +248,31 @@ test('a paper opened from the list closes back to where it was being read', asyn
   await expect(page.locator('.of-paper')).toHaveCount(0);
   await stands(page, left);
   await expect(left.link).toBeFocused();
+});
+
+test('the list comes back as it was on Back and a reload, and opened anew it starts at the top with All', async ({ page }) => {
+  await answer(page, [...letters(30), edit('a', '09:00')]);
+  await openList(page);
+  await chip(page, 'Papers').click();
+  await expect(chip(page, 'Papers')).toHaveAttribute('aria-pressed', 'true');
+  await expect(cards(page)).toHaveCount(30);
+  await list(page).evaluate((el) => { el.scrollTop = 400; });
+  const narrowed = async () => {
+    await expect(chip(page, 'Papers')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => scrolled(page)).toBeGreaterThan(300);
+  };
+  await away(page);
+  await expect(page.locator('.dk')).toHaveCount(0);
+  await page.goBack();
+  await narrowed();
+  await page.reload();
+  await narrowed();
+  await away(page);
+  await expect(page.locator('.dk')).toHaveCount(0);
+  await nav(page).getByRole('link', { name: 'Activity' }).click();
+  await page.getByRole('button', { name: 'Everything lately' }).click();
+  await expect(chip(page, 'All')).toHaveAttribute('aria-pressed', 'true');
+  expect(await scrolled(page)).toBe(0);
 });
 
 test('left at the very top, the list comes back at the top, with what has arrived since', async ({ page }) => {

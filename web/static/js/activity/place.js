@@ -57,8 +57,9 @@ export function goTo(root, { y, rows }, box = null) {
 export const ours = (next) => Boolean(next.route) && ['activity', 'review'].includes(next.name);
 
 // Back and Forward move the old page's scroll before it is taken down, so the place is kept here, ahead of that.
-export function onPopstate() {
+// keep: keeps every place that stands, the desk's and the open list's.
+export function onPopstate(keep) {
   if (ours(parse())) return;
-  keepPlace();
+  keep();
   if (A.st) A.st.left = true;
 }

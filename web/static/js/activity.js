@@ -34,6 +34,7 @@ function back() {
   else if (!A.st.loading) load();
 }
 const redraw = () => { if (A.st?.data) draw(); };
+const leaving = () => onPopstate(keepPlaces);
 
 /* ---------- the screen ---------- */
 
@@ -63,7 +64,7 @@ export async function render(root, params, ctx) {
   root.addEventListener('click', (e) => { if (A.st) A.st.pressed = nameOf(e.target) ?? A.st.pressed; }, true);
   document.addEventListener('click', onActivityLink);
   document.addEventListener('keydown', onEscape);
-  addEventListener('popstate', onPopstate);
+  addEventListener('popstate', leaving);
   addEventListener('pagehide', keepPlaces);
   addEventListener('archive:uploaded', reload);
   addEventListener('focus', back);
@@ -79,7 +80,7 @@ export function destroy() {
   keepPlaces();
   document.removeEventListener('click', onActivityLink);
   document.removeEventListener('keydown', onEscape);
-  removeEventListener('popstate', onPopstate);
+  removeEventListener('popstate', leaving);
   removeEventListener('pagehide', keepPlaces);
   removeEventListener('archive:uploaded', reload);
   removeEventListener('focus', back);

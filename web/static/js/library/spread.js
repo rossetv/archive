@@ -235,7 +235,8 @@ function byMonth(total) {
 // options: as card() takes them.
 export function spread(docs, options) {
   const lines = S.view === 'lines';
-  const total = docs === T.docs ? T.matches : docs.length;
+  // A list keeps the look it was opened with, however many papers join it while it is read.
+  const total = docs === T.docs ? T.laid ?? T.matches : docs.length;
   // What is close in meaning is all alike.
   const plain = lines || Boolean(docs[0]?.match?.quote);
   const months = !plain && byMonth(total);

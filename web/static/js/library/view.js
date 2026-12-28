@@ -9,7 +9,7 @@ import { MOTION, still, grow, shrink } from './fly.js';
 import { T, M, S, MONTHS, title, pageOf, fmtN, open, layer } from './state.js';
 import { docQuery } from './card.js';
 import { closeDocs } from './meaning.js';
-import { load } from './data.js';
+import { load, placed } from './data.js';
 import { placeOf, redrawDesk } from './desk.js';
 import { reveal } from './spread.js';
 import { note, asking } from './note.js';
@@ -177,13 +177,13 @@ function rowOf(id) {
 function listOf(id) {
   const among = T.among;
   // What a card of what is open passes: its papers so far, and perhaps what is close in meaning after them.
-  const open = layer() === 'open' && among.slice(0, T.docs.length).every((x, i) => T.docs[i]?.id === x);
+  const open = layer() === 'open' && among.length > 0 && among[0] === T.docs[0]?.id;
   let list = null;
   if (among.includes(id) && !open) list = { ids: among, total: among.length, live: false };
   else if (layer() === 'open' && T.docs.some((d) => d.id === id)) {
     const close = T.next ? [] : closeDocs();
     const ids = [...new Set(T.docs.concat(close).map((d) => d.id))];
-    list = { ids, total: T.matches + close.length, live: true };
+    list = { ids, total: placed() + close.length, live: true };
   } else if (among.includes(id)) list = { ids: among, total: among.length, live: false };
   else {
     const kept = getList();

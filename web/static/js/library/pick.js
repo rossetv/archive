@@ -10,7 +10,7 @@ import {
   BULK_CAP, fmtN, pageOf, put, title, S, T, M, selectionOn, filterParams, layer, piled, open, plain,
   CORE, attr, lower, some, oneOf, findWords, readAmount,
 } from './state.js';
-import { load } from './data.js';
+import { load, recount } from './data.js';
 import { drawBand, searchOverPicking } from './band.js';
 import { send } from './fly.js';
 import { closeDocs } from './meaning.js';
@@ -219,6 +219,7 @@ export async function heal() {
 
 // After a change the ids fetched before may name papers that have left.
 function forgetMatched() {
+  recount();
   if (!T.matched) return;
   T.matched.old = true;
   drawPicked();
@@ -227,13 +228,13 @@ function forgetMatched() {
 /* ---------- the bar ---------- */
 
 // All is every match of the words and filters, and what is shown as close in meaning.
-const total = () => ((piled() || T.next) && !noIds ? T.matches + closeDocs().length : shownIds().length);
+const total = () => ((piled() || T.next || T.waiting?.size) && !noIds ? T.matches + closeDocs().length : shownIds().length);
 
 async function pickAll() {
   if (T.unchecked) return;
   const lib = T.lib;
   const listed = T.docs;
-  if ((piled() || T.next) && !noIds) {
+  if ((piled() || T.next || T.waiting?.size) && !noIds) {
     try {
       const all = await fetchMatched(S.sort);
       // Ids for filters that have changed since would leave the actions waiting.

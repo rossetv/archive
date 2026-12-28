@@ -2,7 +2,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { T, M, S, fmtN, lower, put, opened, ordered, piled, open, narrow, takeOff, putAway } from './state.js';
-import { load, apiQuery } from './data.js';
+import { load, apiQuery, placed } from './data.js';
 import { card } from './card.js';
 import { spread, reveal } from './spread.js';
 import { piles, pileName } from './piles.js';
@@ -215,7 +215,7 @@ function listed() {
   return [
     h('div', { class: 'l-open-list' }, spread(T.docs)),
     T.next && !T.stale && h('button', { type: 'button', class: 'btn l-open-more', 'data-key': 'more', onclick: () => load({ more: true }) },
-      `Show ${fmtN(Math.min(60, T.matches - T.docs.length))} more`),
+      `Show ${fmtN(Math.min(60, placed() - T.docs.length))} more`),
   ];
 }
 

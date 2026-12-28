@@ -13,6 +13,7 @@ const ALL = '/#/library?sort=newest';
 const list = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem('archive-list'))?.value ?? { ids: [] });
 const order = (page) => page.getByRole('button', { name: /^Order: / });
 const goto = (page, hash) => page.evaluate((to) => { location.hash = to; }, hash);
+const counted = (page, n) => expect(page.locator('.l-open-count')).toHaveText(`${n} papers`);
 const heading = (page, name) => page.getByRole('heading', { level: 1, name, exact: true });
 
 async function away(page, screen = 'settings/account') {
@@ -377,12 +378,12 @@ for (const view of ['', 'lines']) {
     all.unshift({ ...all[3], id: 1999, title: 'Just in' });
     now.processing = [...now.processing, arriving(all[1], 5001, 'Also on its way')];
     await hidden(page, false);
-    await expect.poll(async () => (await list(page)).ids).toContain(1999);
+    await counted(page, 131);
     await expect(read).toBeFocused();
     await expect.poll(async () => Math.abs(await topOf(read) - before)).toBeLessThanOrEqual(1);
   });
 
-  test(`a paper moving down the list takes nothing being read in ${how} with it`, async ({ page }) => {
+  test(`a paper refiled further down the list stays where it is being read in ${how}`, async ({ page }) => {
     const all = await longList(page);
     const now = { processing: [arriving(all[0], 5000, 'On its way')] };
     await arrivals(page, now);
@@ -390,15 +391,15 @@ for (const view of ['', 'lines']) {
     await showAll(page);
     const moving = all[30];
     await scrolledTo(page, moving.id);
-    const y = await page.evaluate(() => scrollY);
+    const before = await topOf(card(page, moving.id));
     // Refiled to the far end, seen with the next change of what is arriving.
     all.splice(30, 1);
-    all.splice(110, 0, { ...moving, date: '2001-01-01' });
+    all.splice(110, 0, { ...moving, title: 'Refiled', date: '2001-01-01' });
     now.processing = [...now.processing, arriving(all[1], 5001, 'Also on its way')];
     await hidden(page, false);
-    await expect.poll(async () => (await list(page)).ids.indexOf(moving.id)).toBe(110);
-    // By no more than the papers that came and went.
-    expect(Math.abs(await page.evaluate(() => scrollY) - y)).toBeLessThan(200);
+    await expect(card(page, moving.id)).toContainText('Refiled');
+    expect((await list(page)).ids.indexOf(moving.id)).toBe(30);
+    await expect.poll(async () => Math.abs(await topOf(card(page, moving.id)) - before)).toBeLessThanOrEqual(1);
   });
 }
 
@@ -481,7 +482,7 @@ test('a refresh behind the open order menu leaves the focus its way back', async
   all.unshift({ ...all[3], id: 1999, title: 'Just in' });
   now.processing = [...now.processing, arriving(all[1], 5001, 'Also on its way')];
   await hidden(page, false);
-  await expect(card(page, 1999)).toBeVisible();
+  await counted(page, all.length);
   await page.keyboard.press('Escape');
   await expect(order(page)).toBeFocused();
 });

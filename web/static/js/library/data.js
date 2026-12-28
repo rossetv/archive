@@ -240,6 +240,8 @@ export function commit({ desk = false } = {}) {
   // The last choice taken off leaves all papers; only a search's words cleared go back to the desk.
   if (!desk && !S.all && !ordered().length && hadChoices(T.want)) S.all = true;
   writeAddress();
+  // The same opened once more, as from the message of an upload, is opened anew.
+  if (T.waiting?.size && T.paper === S.paper) T.shown = null;
   return apply();
 }
 M.commit = commit;
@@ -258,6 +260,9 @@ export function apply(opts) {
   layerClasses();
   if (key !== T.shown) {
     T.shown = key;
+    // Opened, ordered or narrowed anew: what waited stands in its place, and a list that lacks it is not drawn again.
+    if (T.waiting?.size && at === 'desk') T.query = null;
+    T.waiting = new Set();
     if (at !== was) {
       // What another search showed is not drawn as this one's.
       if (at === 'open' && T.query !== apiQuery()) Object.assign(T, { docs: [], matches: 0, next: '', piles: null, loaded: false, query: null, error: '' });
@@ -285,7 +290,7 @@ export function keepPlace() {
   const opened = at.name === 'doc' && Number(at.params.id);
   const near = closeDocs();
   if (T.next && near.some((d) => d.id === opened)) setList({ ids: near.map((d) => d.id), query: T.query, cursor: '', total: near.length });
-  const count = T.docs.length;
+  const count = T.docs.length + (T.waiting?.size || 0);
   // A reload cuts off the requests under way before the page goes: the failure it leaves does not take the place of
   // what is kept of the same list.
   if (T.error && !count && getPlace()?.query === addressQuery(null)) return;
@@ -343,7 +348,7 @@ export function onPopstate() {
 
 /* ---------- the kept answer ---------- */
 
-const KEPT = ['docs', 'matches', 'next', 'marks', 'facets', 'arrivals', 'base', 'all', 'query', 'piles'];
+const KEPT = ['docs', 'matches', 'waiting', 'laid', 'next', 'marks', 'facets', 'arrivals', 'base', 'all', 'query', 'piles'];
 
 export function apiQuery() {
   if (piled()) return `piles?${filterParams()}`;
@@ -376,7 +381,7 @@ export function restore() {
 function dropKept() {
   setAnswer('', null);
   setDesk(null);
-  Object.assign(T, { unchecked: false, loaded: false, docs: [], matches: 0, next: '', marks: [], facets: null, arrivals: null, base: null, all: null, piles: null, desk: null, deskArrivals: null, deskAsked: null, deskPiles: null });
+  Object.assign(T, { unchecked: false, loaded: false, docs: [], waiting: new Set(), matches: 0, next: '', marks: [], facets: null, arrivals: null, base: null, all: null, piles: null, desk: null, deskArrivals: null, deskAsked: null, deskPiles: null });
   clear(T.openEl);
   drawAll();
 }
@@ -390,7 +395,7 @@ export function listed() {
     return setList({ ids, query: '', cursor: '', total: ids.length });
   }
   const close = T.next ? [] : closeDocs();
-  setList({ ids: joined(trayRows(), T.docs.concat(close)).map((d) => d.id), query: T.query, cursor: T.next || '', total: T.matches + close.length });
+  setList({ ids: joined(trayRows(), T.docs.concat(close)).map((d) => d.id), query: T.query, cursor: T.next || '', total: placed() + close.length });
 }
 
 // A page can start on a document the one before ended with, when the list changed between them.
@@ -401,7 +406,8 @@ function joined(have, more) {
 
 // marks: [rows before it, cursor] pairs kept from an earlier load of this list, which let its pages be asked for
 // side by side. The answer carries its own.
-async function fetchDocs(get, params, count, marks = []) {
+// grown: what is known to be the total, where as many more are wanted as there are new ones.
+async function fetchDocs(get, params, count, marks = [], grown = Infinity) {
   const ask = (cursor, limit) => {
     const q = new URLSearchParams(params);
     q.set('limit', String(Math.min(limit, MOST)));
@@ -427,6 +433,7 @@ async function fetchDocs(get, params, count, marks = []) {
   note();
   // A page fits only where the one before it ends where it did last time: the list may have changed since.
   for (let i = 1; i < pages.length && out.next_cursor === starts[i][1]; i++) add(pages[i]);
+  count += Math.max(0, out.total - grown);
   while (out.next_cursor && out.documents.length < count) add(await ask(out.next_cursor, count - out.documents.length));
   return out;
 }
@@ -437,6 +444,76 @@ function leftOut(facets) {
   const lacks = (key) => !facets.attributes?.some((a) => a.key === key);
   return Object.keys(S.r).some(lacks) || Object.entries(S.f).some(([k, set]) => set.size > 0
     && (CORE.includes(k) ? !facets[k]?.length : !FACETS.includes(k) && lacks(k)));
+}
+
+// How many papers of what is open have a place in its list: those that wait for one are only counted.
+export const placed = () => T.matches - (T.waiting?.size || 0);
+
+// The totals of the whole Library are asked for again with the next answer: something was changed or filed.
+export const recount = () => { T.covered = -1; };
+
+// Whether the years have a row above the papers.
+const years = (f) => (f?.year?.length || 0) + (f?.no_date > 0 ? 1 : 0) > 1 || S.f.year.size > 0 || S.noDate;
+
+const nameOf = (x) => x.id ?? x.key;
+
+// The place in items of the last one in sight: -1 with none, past them all where something that follows them is seen.
+function lastSeen(items, selector) {
+  const at = new Map(items.map((x, i) => [String(nameOf(x)), i]));
+  let last = -1;
+  for (const el of T.openEl.querySelectorAll(selector)) {
+    const { top, bottom } = el.getBoundingClientRect();
+    if (bottom > 0 && top < innerHeight) last = Math.max(last, at.get(el.dataset.id ?? el.dataset.key) ?? Infinity);
+  }
+  return last;
+}
+
+// A new answer for what is on screen, laid so that nothing in sight moves: what was there keeps its order, what is new
+// goes in only below the last one in sight, and the ids of the rest are put in waiting. cut: the answer ends before the
+// list does.
+function lay(have, fresh, last, waiting, cut = false) {
+  const at = new Map(have.map((x, i) => [nameOf(x), i]));
+  const now = new Map(fresh.map((x) => [nameOf(x), x]));
+  // Those after it may only have been pushed past the end of the answer.
+  const end = (cut ? at.get(nameOf(fresh.at(-1))) : null) ?? Infinity;
+  const after = new Map();
+  const held = [];
+  let before = -1;
+  for (const x of fresh) {
+    const i = at.get(nameOf(x));
+    if (i !== undefined) before = i;
+    else if (before < last) held.push(nameOf(x));
+    else after.set(before, [...(after.get(before) || []), x]);
+  }
+  const out = [...(after.get(-1) || [])];
+  have.forEach((x, i) => {
+    const same = now.get(nameOf(x)) ?? (i > end && x);
+    if (same) out.push(same);
+    out.push(...(after.get(i) || []));
+  });
+  if (!out.length) return fresh;
+  for (const id of held) waiting.add(id);
+  return out;
+}
+
+// The same for a folder in piles. Any paper more in the row of one-offs would move the others in it.
+function layPiles(have, fresh, waiting) {
+  const known = new Set(have.piles.map((p) => p.key));
+  // A one-off that has become part of a pile stays where it is, and the pile waits.
+  const alone = new Set(have.one_offs.map((d) => d.id));
+  const grown = fresh.piles.filter((p) => !known.has(p.key) && p.papers.some((id) => alone.has(id)));
+  const inGrown = new Set(grown.flatMap((p) => p.papers));
+  const now = new Set(fresh.one_offs.map((d) => d.id));
+  const stay = have.one_offs.filter((d) => inGrown.has(d.id) && !now.has(d.id));
+  const rest = have.one_offs.filter((d) => !stay.includes(d));
+  const laid = lay(rest, fresh.one_offs, Infinity, waiting, fresh.loose > fresh.one_offs.length);
+  const place = new Map(have.one_offs.map((d, i) => [d.id, i]));
+  const oneOffs = laid.concat(stay).sort((a, b) => (place.get(a.id) ?? Infinity) - (place.get(b.id) ?? Infinity));
+  for (const p of grown) waiting.add(p.key);
+  const piles = lay(have.piles, fresh.piles.filter((p) => !grown.includes(p)), lastSeen(have.piles, '.l-open-pile'), waiting);
+  // The row has no heading of its own while it is all there is: one would push it down.
+  const bare = !have.piles.length && have.loose <= have.one_offs.length;
+  return { ...fresh, piles, one_offs: oneOffs, loose: bare ? oneOffs.length : fresh.loose };
 }
 
 const rows = () => T.docs.concat(T.arrivals ? T.arrivals.processing.concat(T.arrivals.needs_look) : [], T.piles?.one_offs || []);
@@ -461,12 +538,13 @@ function setStale(on) {
 function forgetRefused() {
   setAnswer('', null);
   setDesk(null);
-  Object.assign(T, { docs: [], next: '', facets: null, arrivals: null, base: null, all: null, piles: null, desk: null, deskArrivals: null, deskAsked: null, deskPiles: null });
+  Object.assign(T, { docs: [], waiting: new Set(), next: '', facets: null, arrivals: null, base: null, all: null, piles: null, desk: null, deskArrivals: null, deskAsked: null, deskPiles: null });
 }
 
 // count: how many documents to bring back. quiet: a background refresh, which leaves the screen alone if it fails.
+// hold: nothing in sight is to move, as in a quiet one: what brings it is news, and not a change of the person's.
 // Resolves true once the answer is on screen.
-export async function load({ more = false, count = 0, marks, quiet = false } = {}) {
+export async function load({ more = false, count = 0, marks, quiet = false, hold = quiet } = {}) {
   if (!T.lib) return false;
   if (layer() === 'desk') return loadDesk({ quiet });
   if (more && piled()) return false;
@@ -474,6 +552,7 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
   // it brings the whole list.
   if (more && (awaitingIds() || T.unchecked)) {
     more = false;
+    hold = true;
     count = T.docs.length + PAGE;
   }
   const mine = ++M.seq;
@@ -484,14 +563,16 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
   const query = apiQuery();
   const piles = piled();
   const params = new URLSearchParams(query);
+  const due = T.covered < 0;
   // The same list again is redrawn around what is already there.
   const same = !more && query === T.query;
+  const still = same && hold && T.loaded && (T.docs.length > 0 || Boolean(T.piles?.piles.length || T.piles?.one_offs.length));
   // A kept list being checked has had what is close asked for as it was drawn.
   if (same && !(quiet && T.unchecked)) changedList();
   if (T.query && query !== T.query) forgetAnswers();
   // "Show more" keeps the cards too: one built anew would stand at an estimate until it came into view again.
   const before = (same || more) && snapshot();
-  const answer = () => JSON.stringify([T.docs, T.matches, T.next, T.facets, T.arrivals, T.base, T.matched, T.error, T.piles]);
+  const answer = () => JSON.stringify([T.docs, T.matches, T.next, T.facets, T.arrivals, T.base, T.all, T.matched, T.error, T.piles]);
   const was = quiet && answer();
   if (!quiet) T.seen = '';
   if (!quiet) dim(true);
@@ -504,14 +585,14 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
       if (mine !== M.seq) return false;
       T.docs = joined(T.docs, dr.documents);
       T.next = dr.next_cursor;
-      if (T.next) T.marks.push([T.docs.length, T.next]);
+      if (T.next) T.marks.push([T.docs.length + T.waiting.size, T.next]);
     } else {
       // While a kept list is up, a refusal has to take it away before anyone is asked to sign in.
       const get = (path) => M.ctx.api.get(path, T.unchecked ? { ask: false } : undefined);
       const isPlain = !S.q && !filterCount();
       const [dr, fr, ar, base, pr] = await Promise.all([
         // Rows that are ticked stay loaded.
-        piles ? null : fetchDocs(get, params, Math.max(PAGE, count, same || T.picked.size ? T.docs.length : 0), marks),
+        piles ? null : fetchDocs(get, params, Math.max(PAGE, count, same || T.picked.size ? T.docs.length + T.waiting.size : 0), marks, still ? T.matches : Infinity),
         get('/api/facets?' + filterParams()),
         isPlain ? get('/api/arrivals') : null,
         !isPlain && (T.base == null || T.unchecked || covers > T.covered) ? get('/api/facets') : null,
@@ -524,16 +605,28 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
         const had = filterCount();
         prune();
         // The server passed over what has gone: the list is asked for again without it.
-        if (filterCount() < had) return load({ count, marks, quiet });
+        if (filterCount() < had) return load({ count, marks, quiet, hold });
       }
       const matched = dr && await matchTicked(dr.documents);
       if (mine !== M.seq) return false;
       T.matched = matched;
-      T.docs = dr?.documents || [];
+      if (still) {
+        const waiting = new Set();
+        if (dr) T.docs = lay(T.docs, dr.documents, lastSeen(T.docs, '.l-card[data-id]'), waiting, Boolean(dr.next_cursor));
+        else T.piles = layPiles(T.piles, pr, waiting);
+        T.waiting = waiting;
+        // A row of years coming in above would push the papers down.
+        if (!years(T.facets)) Object.assign(fr, { year: T.facets?.year, no_date: T.facets?.no_date });
+      } else {
+        const came = dr?.documents || [];
+        T.waiting = new Set(dr ? came.map((d) => d.id).filter((id) => T.waiting.has(id)) : []);
+        T.docs = came.filter((d) => !T.waiting.has(d.id));
+        T.piles = pr;
+      }
       T.matches = dr ? dr.total : fr.total;
+      if (!still) T.laid = placed();
       T.next = dr?.next_cursor || '';
       T.marks = dr?.marks || [];
-      T.piles = pr;
       T.facets = fr;
       T.arrivals = ar;
       if (ar) M.ctx.setActivityCount(ar.activity_count);
@@ -544,7 +637,8 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
       learnNames(fr);
       if (isPlain) T.base = fr.total;
       else if (base) T.base = base.total;
-      T.covered = covers;
+      // Totals that fell due while this was on its way are still to be asked for.
+      if (due || T.covered >= 0) T.covered = covers;
     }
     T.error = '';
     T.noAccess = false;
@@ -635,7 +729,7 @@ async function loadDesk({ quiet = false } = {}) {
     await Promise.all([
       desk,
       part('/api/arrivals', (v) => { T.deskArrivals = v; T.deskAsked = asked; seeNewest(v.newest); M.ctx.setActivityCount(v.activity_count); }),
-      part('/api/facets', (v) => { T.all = T.facets = v; T.base = v.total; learnNames(v); }),
+      part('/api/facets', (v) => { if (v.total !== T.base) T.query = null; T.all = T.facets = v; T.base = v.total; learnNames(v); }),
       Promise.resolve(few).then((yes) => (yes ? part('/api/piles', (v) => { T.deskPiles = v; }) : (T.deskPiles = null))),
     ]);
     if (mine !== M.seq || !T.lib) return false;
@@ -683,7 +777,7 @@ function catchUp() {
 // News of documents added. A load under way is not cut short, which would lose the press that asked for it.
 export function added(opts) {
   T.news++;
-  if (!T.busy) load(opts);
+  if (!T.busy) load({ hold: true, ...opts });
 }
 
 const arriving = (a) => JSON.stringify([a.processing_total, a.needs_look_total, a.processing.map((d) => d.id), a.needs_look.map((d) => d.id)]);
@@ -738,7 +832,10 @@ async function refresh() {
   T.loaded = true;
   M.ctx.setActivityCount(a.activity_count);
   if (layer() === 'desk') return refreshDesk(a, asked, mine);
-  if (outdated(a)) return load({ quiet: true });
+  if (outdated(a)) {
+    recount();
+    return load({ quiet: true });
+  }
   const before = snapshot();
   const fresh = new Map(a.processing.concat(a.needs_look).map((d) => [d.id, d]));
   if (T.arrivals) T.arrivals = a;
@@ -769,6 +866,8 @@ async function refreshDesk(a, asked, mine) {
       learnNames(facets);
       seeNewest(desk.newest);
       seeNewest(a.newest);
+      // What was open before the news is asked for afresh when it is opened again.
+      T.query = null;
       redrawDesk();
       drawBand();
     } catch {
@@ -782,6 +881,7 @@ async function refreshDesk(a, asked, mine) {
 // An upload has been seen filed. A fetch already under way brings it without another.
 export function filed() {
   T.since = Date.now();
+  recount();
   if (!T.busy) return load({ quiet: true });
 }
 

@@ -1,0 +1,180 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="658" viewBox="0 0 830 658" role="img" aria-label="What a person throws away stands in the Trash tray for 30 days and is then deleted by the nightly clean-up. What Claude throws away has no date: a note asks whether it can go, and a person’s yes starts the 30 days, which can be undone until they end. A no, or one press on Put back, returns a paper to its folder. Claude cannot say yes itself: Archive refuses it. Deleting now needs a passkey."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.play{opacity:0;animation:7.8s linear infinite}
+@keyframes k0{0%,6.41%{opacity:0}8.97%,13.84%{opacity:1}16.4%,100%{opacity:0}}@keyframes k1{0%,12.56%{opacity:0;stroke-dashoffset:58}12.81%{opacity:1;stroke-dashoffset:58}15.94%,19.78%{opacity:1;stroke-dashoffset:0}23.63%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,12.56%{transform:translate(138px,192px);opacity:0}12.94%{transform:translate(138px,192px);opacity:1}15.94%{transform:translate(138px,250px);opacity:1}18.5%,100%{transform:translate(138px,250px);opacity:0}}@keyframes k3{0%,15.94%{opacity:0}18.5%,23.37%{opacity:1}25.93%,100%{opacity:0}}@keyframes k4{0%,22.09%{opacity:0;stroke-dashoffset:96}22.35%{opacity:1;stroke-dashoffset:96}26.02%,29.87%{opacity:1;stroke-dashoffset:0}33.71%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k5{0%,22.09%{transform:translate(84px,386px);opacity:0}22.47%{transform:translate(84px,386px);opacity:1}26.02%{transform:translate(84px,482px);opacity:1}28.59%,100%{transform:translate(84px,482px);opacity:0}}@keyframes k6{0%,26.02%{opacity:0}28.59%,33.46%{opacity:1}36.02%,100%{opacity:0}}@keyframes k7{0%,37.3%{opacity:0}39.86%,44.73%{opacity:1}47.29%,100%{opacity:0}}@keyframes k8{0%,43.45%{opacity:0;stroke-dashoffset:58}43.71%{opacity:1;stroke-dashoffset:58}46.85%,50.69%{opacity:1;stroke-dashoffset:0}54.53%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k9{0%,43.45%{transform:translate(692px,192px);opacity:0}43.83%{transform:translate(692px,192px);opacity:1}46.85%{transform:translate(692px,250px);opacity:1}49.41%,100%{transform:translate(692px,250px);opacity:0}}@keyframes k10{0%,46.85%{opacity:0}49.41%,54.28%{opacity:1}56.84%,100%{opacity:0}}@keyframes k11{0%,53%{opacity:0;stroke-dashoffset:49}53.25%{opacity:1;stroke-dashoffset:49}56.25%,60.09%{opacity:1;stroke-dashoffset:0}63.94%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k12{0%,53%{transform:translate(578px,296px);opacity:0}53.38%{transform:translate(578px,296px);opacity:1}56.25%{transform:translate(529px,296px);opacity:1}58.81%,100%{transform:translate(529px,296px);opacity:0}}@keyframes k13{0%,56.25%{opacity:0}58.81%,63.68%{opacity:1}66.24%,100%{opacity:0}}@keyframes k14{0%,62.4%{opacity:0;stroke-dashoffset:49}62.66%{opacity:1;stroke-dashoffset:49}65.65%,69.5%{opacity:1;stroke-dashoffset:0}73.34%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k15{0%,62.4%{transform:translate(301px,318px);opacity:0}62.78%{transform:translate(301px,318px);opacity:1}65.65%{transform:translate(252px,318px);opacity:1}68.22%,100%{transform:translate(252px,318px);opacity:0}}@keyframes k16{0%,65.65%{opacity:0}68.22%,73.09%{opacity:1}75.65%,100%{opacity:0}}@keyframes k17{0%,76.93%{opacity:0}79.49%,84.36%{opacity:1}86.92%,100%{opacity:0}}@keyframes k18{0%,83.08%{opacity:0;stroke-dashoffset:18}83.34%{opacity:1;stroke-dashoffset:18}85.9%,89.74%{opacity:1;stroke-dashoffset:0}93.59%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k19{0%,83.08%{transform:translate(415px,192px);opacity:0}83.47%{transform:translate(415px,192px);opacity:1}85.9%{transform:translate(415px,210px);opacity:1}88.46%,100%{transform:translate(415px,210px);opacity:0}}@keyframes k20{0%,6.41%{opacity:0}8.97%,33.46%{opacity:1}36.02%,100%{opacity:0}}@keyframes k21{0%,37.3%{opacity:0}39.86%,73.09%{opacity:1}75.65%,100%{opacity:0}}@keyframes k22{0%,76.93%{opacity:0}79.49%,87.18%{opacity:1}89.74%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="657" rx="14" class="page"/>
+<text x="24" y="40" textLength="379.4" class="f-title c-ink">What happens to a paper in the Trash</text>
+<text x="24" y="63" textLength="608.9" class="f-sub c-quiet">What you throw away goes after 30 days. What Claude throws away waits for a person’s yes.</text>
+<circle cx="29" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k20">
+<circle cx="29" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="43" y="90" textLength="251.9" class="f-label c-grey">You throw one away: 30 days, then it goes.</text>
+<circle cx="325.9" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k21">
+<circle cx="325.9" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="339.9" y="90" textLength="269.7" class="f-label c-grey">Claude throws one away: it waits for your yes.</text>
+<circle cx="29" cy="105.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k22">
+<circle cx="29" cy="105.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="43" y="110" textLength="190" class="f-label c-grey">Claude tries to say yes: refused.</text>
+<g transform="translate(0 48)">
+<rect x="24" y="89.5" width="228" height="104" rx="10" class="shade"/>
+<rect x="24" y="88" width="228" height="104" rx="10" class="card"/>
+<rect x="36" y="125" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 130.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="7.8" r="4"/><path d="M4.4 20.4a7.6 7.6 0 0 1 15.2 0"/></g>
+<text x="76" y="119.8" textLength="110.8" class="f-bold c-ink">You throw it away</text>
+<text x="76" y="136.3" textLength="124.9" class="f-small c-quiet">The paper goes to the</text>
+<text x="76" y="152.8" textLength="136" class="f-small c-quiet">Trash with the day it will</text>
+<text x="76" y="169.3" textLength="63.8" class="f-small c-quiet">be deleted.</text>
+<rect x="301" y="89.5" width="228" height="104" rx="10" class="shade"/>
+<rect x="301" y="88" width="228" height="104" rx="10" class="tint-blue marked"/>
+<rect x="313" y="125" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(318.4 130.4) scale(0.8)" class="icon s-white"><rect x="4.4" y="8" width="15.2" height="11" rx="2.8"/><path d="M12 8V4.4M9 12.6v1.6M15 12.6v1.6M2.4 12.4v3M21.6 12.4v3"/></g>
+<text x="353" y="119.8" textLength="130" class="f-bold c-ink">Claude can’t say yes</text>
+<text x="353" y="136.3" textLength="144.9" class="f-small c-quiet">Nor can it delete for good</text>
+<text x="353" y="152.8" textLength="145" class="f-small c-quiet">or empty the Trash. It can</text>
+<text x="353" y="169.3" textLength="125.9" class="f-small c-quiet">only put a paper back.</text>
+<rect x="578" y="89.5" width="228" height="104" rx="10" class="shade"/>
+<rect x="578" y="88" width="228" height="104" rx="10" class="card"/>
+<rect x="590" y="125" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(595.4 130.4) scale(0.8)" class="icon s-white"><rect x="4.4" y="8" width="15.2" height="11" rx="2.8"/><path d="M12 8V4.4M9 12.6v1.6M15 12.6v1.6M2.4 12.4v3M21.6 12.4v3"/></g>
+<text x="630" y="119.8" textLength="138.4" class="f-bold c-ink">Claude throws it away</text>
+<text x="630" y="136.3" textLength="124.9" class="f-small c-quiet">The paper goes to the</text>
+<text x="630" y="152.8" textLength="118.8" class="f-small c-quiet">Trash with no date. It</text>
+<text x="630" y="169.3" textLength="104.3" class="f-small c-quiet">waits for a person.</text>
+<rect x="24" y="251.5" width="228" height="136" rx="10" class="shade"/>
+<rect x="24" y="250" width="228" height="136" rx="10" class="card marked"/>
+<rect x="36" y="303" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 308.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="12" r="8.6"/><path d="M12 7v5.2l3.4 2"/></g>
+<text x="76" y="306" textLength="91" class="f-bold c-ink">The Trash tray</text>
+<text x="76" y="322.5" textLength="140.9" class="f-small c-quiet">Each paper stands at the</text>
+<text x="76" y="339" textLength="145.3" class="f-small c-quiet">day it goes, until that day.</text>
+<rect x="301" y="251.5" width="228" height="136" rx="10" class="shade"/>
+<rect x="301" y="250" width="228" height="136" rx="10" class="tint-blue marked"/>
+<rect x="313" y="303" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(318.4 308.4) scale(0.8)" class="icon s-white"><path d="M5.2 12.6l4.4 4.4 9.2-9.8"/></g>
+<text x="353" y="297.8" textLength="79.1" class="f-bold c-ink">“Yes, let go”</text>
+<text x="353" y="314.3" textLength="128.6" class="f-small c-quiet">The 30 days start now,</text>
+<text x="353" y="330.8" textLength="126.5" class="f-small c-quiet">from the yes. It can be</text>
+<text x="353" y="347.3" textLength="126.3" class="f-small c-quiet">undone until they end.</text>
+<rect x="578" y="251.5" width="228" height="136" rx="10" class="shade"/>
+<rect x="578" y="250" width="228" height="136" rx="10" class="tint-blue marked"/>
+<rect x="590" y="303" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(595.4 308.4) scale(0.8)" class="icon s-white"><path d="M8.6 9a3.5 3.5 0 1 1 5 3.2c-1 .5-1.6 1.2-1.6 2.5M12 18.4h.01"/></g>
+<text x="630" y="281.3" textLength="114.4" class="f-bold c-ink">“Can these 2 go?”</text>
+<text x="630" y="297.8" textLength="134.6" class="f-small c-quiet">Claude’s note. A person</text>
+<text x="630" y="314.3" textLength="85.5" class="f-small c-quiet">who may throw</text>
+<text x="630" y="330.8" textLength="141" class="f-small c-quiet">documents away can say</text>
+<text x="630" y="347.3" textLength="122.9" class="f-small c-quiet">yes; one who may put</text>
+<text x="630" y="363.8" textLength="126.5" class="f-small c-quiet">them back can say no.</text>
+<rect x="24" y="483.5" width="228" height="104" rx="10" class="shade"/>
+<rect x="24" y="482" width="228" height="104" rx="10" class="card marked"/>
+<rect x="36" y="519" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 524.4) scale(0.8)" class="icon s-white"><path d="M6 16.6V11a6 6 0 0 1 12 0v5.6l1.6 1.6H4.4zM10 20.6h4"/></g>
+<text x="76" y="513.8" textLength="130.5" class="f-bold c-ink">The nightly clean-up</text>
+<text x="76" y="530.3" textLength="143.5" class="f-small c-quiet">Deletes papers whose 30</text>
+<text x="76" y="546.8" textLength="130.3" class="f-small c-quiet">days are over. Claude’s</text>
+<text x="76" y="563.3" textLength="109.8" class="f-small c-quiet">count from the yes.</text>
+<rect x="301" y="483.5" width="228" height="104" rx="10" class="shade"/>
+<rect x="301" y="482" width="228" height="104" rx="10" class="card"/>
+<rect x="313" y="519" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(318.4 524.4) scale(0.8)" class="icon s-white"><rect x="5" y="10.8" width="14" height="9.6" rx="2.2"/><path d="M8.2 10.8V7.7a3.8 3.8 0 0 1 7.6 0v3.1M12 14.6v2.2"/></g>
+<text x="353" y="513.8" textLength="70.4" class="f-bold c-ink">Delete now</text>
+<text x="353" y="530.3" textLength="136.8" class="f-small c-quiet">A person with a passkey</text>
+<text x="353" y="546.8" textLength="119.8" class="f-small c-quiet">deletes one paper, or</text>
+<text x="353" y="563.3" textLength="141.6" class="f-small c-quiet">empties the whole Trash.</text>
+<rect x="578" y="483.5" width="228" height="104" rx="10" class="shade"/>
+<rect x="578" y="482" width="228" height="104" rx="10" class="card marked"/>
+<rect x="590" y="519" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(595.4 524.4) scale(0.8)" class="icon s-white"><path d="M3.4 6h6l2 2.4h9.2v10.8H3.4z"/></g>
+<text x="630" y="513.8" textLength="55.4" class="f-bold c-ink">Put back</text>
+<text x="630" y="530.3" textLength="136.8" class="f-small c-quiet">The paper is in its folder</text>
+<text x="630" y="546.8" textLength="125.6" class="f-small c-quiet">again, from the tray or</text>
+<text x="630" y="563.3" textLength="110.4" class="f-small c-quiet">from Claude’s note.</text>
+<path d="M138 192L138 250" class="line"/>
+<path d="M134.4 245.2L138 250L141.6 245.2" class="line"/>
+<text x="150" y="225" textLength="124.8" class="f-small c-quiet">a date, 30 days ahead</text>
+<path d="M692 192L692 250" class="line"/>
+<path d="M688.4 245.2L692 250L695.6 245.2" class="line"/>
+<text x="704" y="225" textLength="42.6" class="f-small c-quiet">no date</text>
+<path d="M415 192V210" class="line"/>
+<circle cx="415" cy="219" r="9" class="solid-grey"/>
+<g transform="translate(409 213) scale(0.5)" class="icon s-white"><path d="M6.8 6.8l10.4 10.4M17.2 6.8L6.8 17.2"/></g>
+<text x="432" y="223" textLength="87.7" class="f-small c-quiet">Archive refuses</text>
+<path d="M578 296L529 296" class="line"/>
+<path d="M533.8 292.4L529 296L533.8 299.6" class="line"/>
+<text x="553.5" y="287" text-anchor="middle" textLength="19.4" class="f-small c-quiet">yes</text>
+<path d="M529 346L578 346" class="line"/>
+<path d="M573.2 342.4L578 346L573.2 349.6" class="line"/>
+<text x="553.5" y="337" text-anchor="middle" textLength="28.5" class="f-small c-quiet">undo</text>
+<path d="M301 318L252 318" class="line"/>
+<path d="M256.8 314.4L252 318L256.8 321.6" class="line"/>
+<text x="276.5" y="309" text-anchor="middle" textLength="35.1" class="f-small c-quiet">a date</text>
+<path d="M84 386L84 482" class="line"/>
+<path d="M80.4 477.2L84 482L87.6 477.2" class="line"/>
+<text x="96" y="438" textLength="38.7" class="f-small c-quiet">day 30</text>
+<path d="M174 386L174 443Q174 452 183 452L406 452Q415 452 415 461L415 482" class="line"/>
+<path d="M411.4 477.2L415 482L418.6 477.2" class="line"/>
+<path d="M210 386L210 409Q210 418 219 418L609 418Q618 418 618 427L618 482" class="line"/>
+<path d="M614.4 477.2L618 482L621.6 477.2" class="line"/>
+<text x="412" y="411" text-anchor="middle" textLength="130.5" class="f-small c-quiet">one press on the paper</text>
+<text x="186" y="445" textLength="198.8" class="f-small c-quiet">“Delete for good” or “Empty Trash”</text>
+<path d="M678 386L678 482" class="line"/>
+<path d="M674.4 477.2L678 482L681.6 477.2" class="line"/>
+<text x="690" y="438" textLength="83.1" class="f-small c-quiet">“No, put back”</text>
+<g class="play" style="animation-name:k0">
+<rect x="23" y="87" width="230" height="106" rx="11" class="ring l-grey"/>
+</g>
+<path d="M138 192L138 250" stroke-dasharray="58" class="play hot l-grey" style="animation-name:k1"/>
+<g class="play" style="animation-name:k2"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k3">
+<rect x="23" y="249" width="230" height="138" rx="11" class="ring l-blue"/>
+</g>
+<path d="M84 386L84 482" stroke-dasharray="96" class="play hot l-grey" style="animation-name:k4"/>
+<g class="play" style="animation-name:k5"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k6">
+<rect x="23" y="481" width="230" height="106" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k7">
+<rect x="577" y="87" width="230" height="106" rx="11" class="ring l-grey"/>
+</g>
+<path d="M692 192L692 250" stroke-dasharray="58" class="play hot l-grey" style="animation-name:k8"/>
+<g class="play" style="animation-name:k9"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k10">
+<rect x="577" y="249" width="230" height="138" rx="11" class="ring l-blue"/>
+</g>
+<path d="M578 296L529 296" stroke-dasharray="49" class="play hot l-blue" style="animation-name:k11"/>
+<g class="play" style="animation-name:k12"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k13">
+<rect x="300" y="249" width="230" height="138" rx="11" class="ring l-blue"/>
+</g>
+<path d="M301 318L252 318" stroke-dasharray="49" class="play hot l-blue" style="animation-name:k14"/>
+<g class="play" style="animation-name:k15"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k16">
+<rect x="23" y="249" width="230" height="138" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k17">
+<rect x="300" y="87" width="230" height="106" rx="11" class="ring l-blue"/>
+</g>
+<path d="M415 192L415 210" stroke-dasharray="18" class="play hot l-grey" style="animation-name:k18"/>
+<g class="play" style="animation-name:k19"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<rect x="467.9" y="77" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="477.9" y="92.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="160.9" y="239" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="170.9" y="254.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="467.9" y="239" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="477.9" y="254.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="744.9" y="239" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="754.9" y="254.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="160.9" y="471" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="170.9" y="486.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="714.9" y="471" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="724.9" y="486.2" textLength="51" class="f-label c-blue">changed</text>
+</g>
+</svg>

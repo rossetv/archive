@@ -23,8 +23,6 @@ let view = null;
 // A paper answered for from here, whose closing is on its way.
 let leaving = null;
 
-export const viewed = () => view?.id ?? null;
-
 // The order of the tray, Claude's last, or of the day the paper was opened from. Fixed on opening, so that a paper
 // whose answer changes keeps its number.
 function through(id) {
@@ -184,7 +182,7 @@ export function showPaper(id, { from, still: atOnce = false } = {}) {
   side.replaceChildren(...words(d, ids).filter(Boolean));
   view.prev.setAttribute('aria-disabled', String(ids.indexOf(id) <= 0));
   view.next.setAttribute('aria-disabled', String(ids.indexOf(id) >= ids.length - 1));
-  const first = () => layer.querySelector('[data-role="first"], .td-answer button, [data-key="view-open"]') || layer;
+  const first = () => layer.querySelector('[data-role="first"], .td-answer [data-answer="No, put back"], [data-key="view-open"]') || layer;
   // Turning leaves the focus on what had it, so that a second press never answers for the next paper unawares.
   if (opening) first().focus({ preventScroll: true });
   else if (key) (layer.querySelector(`[data-key="${CSS.escape(key)}"]`) || first()).focus({ preventScroll: true });

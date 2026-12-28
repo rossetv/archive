@@ -140,6 +140,17 @@ test('who may only delete has no Put it back', async ({ page }) => {
   await expect(car.getByRole('button', { name: 'Delete for good…' })).toBeVisible();
 });
 
+test('who may agree but not put back is not put on Yes, so that Enter twice agrees to nothing', async ({ page }) => {
+  await trashAs(page);
+  await page.route('**/api/me', async (route) => {
+    const me = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...me, perms: me.perms.filter((p) => p !== 'restore') } });
+  });
+  await page.goto('/#/trash');
+  await page.locator('.td-ask .td-face').first().press('Enter');
+  await expect(view(page, QUOTE).getByRole('button', { name: 'Open' })).toBeFocused();
+});
+
 test('a yes closes the paper, which the tray then holds', async ({ page }) => {
   await open(page);
   await nameOf(page, QUOTE).press('Enter');

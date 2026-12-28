@@ -350,7 +350,7 @@ test('a very large window holds the same desk larger, as wide as the header', as
   await page.goto('/#/library');
   await expect(papers(page).first()).toBeVisible();
   // The page keeps a gutter for its scrollbar, where the system draws one that takes room.
-  const room = await page.evaluate(() => document.documentElement.clientWidth);
+  const room = await page.evaluate(() => document.body.getBoundingClientRect().width);
   expect(await box('.l-desk')).toMatchObject({ x: (room - 1240) / 2, y: 84, width: 1240 });
   expect((await box('.l-desk-main .art-bigfold')).width).toBe(224);
 

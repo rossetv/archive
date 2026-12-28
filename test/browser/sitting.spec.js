@@ -195,3 +195,34 @@ test('two answers to one paper go in one save, and the view hears of the filing 
   expect(got.log.indexOf('filed 2')).toBeLessThan(got.log.indexOf('drew 1'));
   expect(got.toast).toMatchObject({ text: 'Filed in Home', mark: 'folder', undo: true });
 });
+
+test.describe('the order', () => {
+  test('text typed stays with its paper while another is looked at', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      [1, 2].forEach((id) => w.paper(id));
+      await w.open({});
+      w.type('Northw');
+      w.s.visit(1);
+      await w.until(() => w.show() === '1');
+      const asks = w.s.leaving() !== true;
+      const other = w.text;
+      w.s.visit(2);
+      await w.until(() => w.show() === '2');
+      return { asks, other, text: w.text.value, unknown: w.s.visit(99) };
+    });
+    expect(got).toEqual({ asks: true, other: null, text: 'Northw', unknown: false });
+  });
+
+  test('the last answer ends it, and its Undo puts the paper back on top', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      w.paper(1);
+      await w.open({});
+      w.s.asIs(w.s.on, w.late());
+      await w.until(() => w.toasts.length);
+      const end = [w.show(), w.s.on];
+      await w.toasts[0].undo();
+      return { end, show: w.show(), left: w.s.left };
+    });
+    expect(got).toEqual({ end: ['end', null], show: '1', left: 1 });
+  });
+});

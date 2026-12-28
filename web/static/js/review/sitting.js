@@ -243,13 +243,30 @@ function asHeld(step, doc, sent) {
 // hidden from this person is not named, and lost says that answers of theirs for it go with it.
 function passOver(step, gone, lost) {
   step.done = 'gone';
-  R.trail.splice(R.pos, 1);
-  R.pos--;
+  // Never seen, or not to be seen any more, there is nothing to stay with.
+  if (!R.ends && !gone && step.data) {
+    R.ctx.refreshMe();
+    draw();
+    return undefined;
+  }
+  const next = nextOpen(step);
+  if (R.ends) {
+    R.trail.splice(R.pos, 1);
+    R.pos--;
+  } else drop([step]);
   if (gone && lost) R.ctx.toast('That one is no longer here. What you changed was not sent.', { kind: 'bad' });
   else R.ctx.toast(gone ? 'That one is no longer here' : `“${nameOf(step)}” was already sorted out`);
   R.ctx.refreshMe();
-  const next = nextOpen(step);
   return next ? visit(next, 'next') : finish('next');
+}
+
+// Takes steps out of the sitting; the one on show may be among them only where another is turned to at once.
+function drop(steps) {
+  const stays = (s) => !steps.includes(s);
+  const before = R.trail.slice(0, R.pos + 1).filter(stays);
+  R.steps = R.steps.filter(stays);
+  R.trail = R.trail.filter(stays);
+  R.pos = before.length - 1;
 }
 
 // The next one still open: in order from here, those not skipped yet first, so skipped ones come round at the end.
@@ -273,10 +290,39 @@ function forward(how) {
   let next = nextOpen(from);
   const last = R.trail[R.trail.length - 1];
   if (filed && last !== from && !last.done) next = last;
-  if (!next || (!filed && next.skips > 1)) { finish(how); return; }
-  if (!filed && next.skips === 1 && !R.round) { R.round = true; R.note = R.ctx.toast('Back to what you skipped'); }
+  // The only one left stays where it is.
+  if (!next && !filed && !from.done && !R.ends) return false;
+  if (!next || (R.ends && !filed && next.skips > 1)) { finish(how); return; }
+  if (R.ends && !filed && next.skips === 1 && !R.round) { R.round = true; R.note = R.ctx.toast('Back to what you skipped'); }
   visit(next, how);
 }
+
+// Text typed into the open field stays with its document, whose field opens with it again.
+function keepTyped() {
+  const step = cur();
+  if (!step?.data || step.done || R.ended || R.loading || R.saving || !R.view.field()) return;
+  const { field } = doubt();
+  if (unsent()) {
+    step.kept[field] = R.view.field().value;
+    step.typed.add(field);
+    delete step.picks[field];
+  } else if (field in step.kept) {
+    delete step.kept[field];
+    step.typed.delete(field);
+  }
+}
+
+// Turns to the document id, whatever is on show. False where it is not here, or a save is on its way.
+function visitDocument(id) {
+  const step = !R.saving && pull(id);
+  if (!step) return false;
+  if (step === cur() && !R.ended && !R.problem && (step.data || step.key || step.done)) return true;
+  keepTyped();
+  visit(step, 'next');
+  return true;
+}
+
+const pull = (id) => R.steps.find((s) => s.docs.some((d) => d.id === id));
 
 function backward() {
   if (R.saving) return false;
@@ -780,13 +826,15 @@ function cancel() {
 export const now = () => R;
 
 // Resolves once the first step is on show. wanted is the id of the document to begin with.
-export function open(ctx, view, { wanted } = {}) {
+// ends: it goes round the skipped ones once and comes to an end, and moves on past a document settled elsewhere.
+// Otherwise they come round until none is left, and one settled elsewhere stays on show, saying so.
+export function open(ctx, view, { wanted, ends = false } = {}) {
   const toast = (text, opts) => {
     message?.close();
     return (message = ctx.toast(text, opts));
   };
   R = {
-    ctx: { ...ctx, toast }, view, wanted, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false, round: false,
+    ctx: { ...ctx, toast }, view, wanted, ends, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false, round: false,
     problem: null, on: null, seq: 0, since: 0,
     get step() { return this.trail[this.pos]; },
     get left() { return docsIn(this.steps.filter((s) => !s.done)); },
@@ -800,8 +848,15 @@ const ACTIONS = {
   unsaved: typed,
   doubt,
   kept,
-  next: () => forward('next'),
-  previous: backward,
+  visit: visitDocument,
+  next() {
+    keepTyped();
+    return forward('next');
+  },
+  previous() {
+    keepTyped();
+    return backward();
+  },
   // Tries what could not be read once more.
   reload: () => (cur() ? visit(cur()) : start(R, R.wanted)),
   // Goes through those that were skipped once more.

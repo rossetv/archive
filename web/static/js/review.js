@@ -60,7 +60,7 @@ export async function render(root, params, ctx) {
   view.addEventListener('pointerout', (e) => { if (e.pointerType === 'mouse') peek(e, false); });
   view.addEventListener('focusin', (e) => peek(e, true));
   view.addEventListener('focusout', (e) => peek(e, false));
-  const started = sitting.open(ctx, { draw, question, progress, mark: show, field: () => V && $('#rv-input'), busy, loading, ask }, { wanted: Number(params.id) });
+  const started = sitting.open(ctx, { draw, question, progress, mark: show, field: () => V && $('#rv-input'), busy, loading, ask }, { wanted: Number(params.id), ends: true });
   S = sitting.now();
   await started;
 }

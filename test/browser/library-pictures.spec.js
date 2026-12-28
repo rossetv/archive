@@ -173,6 +173,9 @@ test('with 1,200 papers no more than 1,000 are in the page, and nothing in sight
     unpainted.replaceSync('.l-card { visibility: hidden; }');
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, unpainted];
   });
+  // The walk starts at the top: the jump there from the foot is no step of it, and is filled in its own time.
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(card(page, 1000)).toBeAttached();
   const all = await walk(page);
   expect(all.seen).toBe(1200);
   expect(all.most).toBeLessThanOrEqual(1000);

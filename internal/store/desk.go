@@ -74,21 +74,14 @@ func (s *Store) Desk(ctx context.Context, p authz.Principal, today string) (api.
 	return out, nil
 }
 
-// coming sets the dates from today on of every date attribute that is on and
-// that p hears of.
+// coming sets the dates from today on of every date attribute that is on, read
+// from the papers p may see.
 func (s *Store) coming(ctx context.Context, p authz.Principal, set attributes.Set, today string, out *api.DeskResponse) error {
-	heard := map[int64]attributes.Attribute{}
+	dated := map[int64]attributes.Attribute{}
 	ids := []int64{}
 	for _, a := range set {
-		if !a.On() || a.Kind != attributes.Date || !added(a) {
-			continue
-		}
-		ok, err := HearsKey(ctx, s.db.R, p, a)
-		if err != nil {
-			return err
-		}
-		if ok {
-			heard[a.ID], ids = a, append(ids, a.ID)
+		if a.On() && a.Kind == attributes.Date && added(a) {
+			dated[a.ID], ids = a, append(ids, a.ID)
 		}
 	}
 	if len(ids) == 0 {
@@ -114,7 +107,7 @@ func (s *Store) coming(ctx context.Context, p authz.Principal, set attributes.Se
 			if err := scan(&doc, &attribute, &date); err != nil {
 				return err
 			}
-			a := heard[attribute]
+			a := dated[attribute]
 			docs = append(docs, doc)
 			out.Coming = append(out.Coming, api.Coming{Document: api.DocumentRow{ID: doc}, Key: a.Key, Name: a.Name, Date: date})
 			return nil

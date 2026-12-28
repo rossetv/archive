@@ -5,6 +5,7 @@ import { amountText } from '../attributes.js';
 import { showFirstPage, pageSrc } from '../common.js';
 import { openMenu, can } from '../shell.js';
 import { openPicker } from '../upload.js';
+import { session } from '../api.js';
 import { tray, leaf, bigFolder, face, others } from '../art.js';
 import { T, M, S, fmtN, fmtDate, title, pageOf, layer, open } from './state.js';
 import { openPaper } from './view.js';
@@ -48,7 +49,8 @@ export function drawDesk() {
 
 // what: 'desk', 'arrivals', 'facets' or 'piles', whose answer has come. Each redraws all that is up.
 export function redrawDesk() {
-  if (!T.deskEl) return;
+  // An answer can come after the session has ended, with the page still up.
+  if (!T.deskEl || !M.ctx.me()) return;
   if (!ui || ui.root !== T.deskEl) {
     ui = build();
     const body = h('div', { class: 'l-desk-body' }, ui.head, ui.top, ui.bottom);
@@ -127,6 +129,23 @@ const lab = (text, ...more) => h('h2', { class: 'l-desk-lab' }, text, ...more);
 const button = (name, key, attrs, ...kids) => h('button', { type: 'button', class: name, 'data-key': key, 'data-nav': true, ...attrs }, ...kids);
 
 /* ---------- folders and faces ---------- */
+
+// The ids as the desk last answered them: what stands while it is asked again must not move when it does.
+const ORDER = 'archive-order';
+addEventListener('archive:signout', () => session.drop(ORDER));
+
+function keepOrder({ folders, people }) {
+  const ids = (list) => list.map((x) => x.id);
+  session.set(ORDER, JSON.stringify({ person: M.ctx.me().user.id, folders: ids(folders), people: ids(people) }));
+}
+
+// Those it does not know go last.
+export function asLast(kind, list) {
+  const kept = JSON.parse(session.get(ORDER) || 'null');
+  const order = kept?.person === M.ctx.me().user.id ? kept[kind] : [];
+  const at = (x) => (order.indexOf(x.id) + 1 || Infinity);
+  return [...list].sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)));
+}
 
 function folderButton(f, i, known) {
   const spread = stacked();
@@ -416,12 +435,13 @@ function render() {
   if (T.noAccess) parts = { left: [noAccess()], soon: [] };
   else if (!d) {
     parts = waiting();
-    folders = M.ctx.me().collections || [];
-    people = (T.facets?.person || []).map((p) => ({ id: Number(p.value), name: p.name }));
+    folders = asLast('folders', M.ctx.me().collections || []);
+    people = asLast('people', (T.facets?.person || []).map((p) => ({ id: Number(p.value), name: p.name })));
   } else {
     known = true;
     folders = d.folders;
     people = d.people;
+    keepOrder(d);
     const soon = !nothing && d.coming.length ? comingPart(d) : [];
     parts = nothing ? emptyParts() : { left: trayParts(soon.length > 0), soon };
   }

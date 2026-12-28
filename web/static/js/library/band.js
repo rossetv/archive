@@ -9,7 +9,7 @@ import * as find from './find.js';
 import { changed } from './filters.js';
 import { openMore } from './more.js';
 import { picking, start, end } from './pick.js';
-import { placeOf } from './desk.js';
+import { placeOf, asLast } from './desk.js';
 import { still } from './fly.js';
 
 // The most tags the panel offers.
@@ -70,7 +70,8 @@ function left(e) {
 }
 
 export function drawBand() {
-  if (!T.searchEl) return;
+  // An answer can come after the session has ended, with the page still up.
+  if (!T.searchEl || !M.ctx.me()) return;
   // With no document to see there is nothing to search.
   const none = Boolean(T.noAccess || T.empty);
   const failed = Boolean(T.error && !T.desk && layer() === 'desk');
@@ -199,15 +200,15 @@ function drawPanel() {
 
 const countOf = (id) => Number(T.all?.collection?.find((v) => Number(v.value) === id)?.count || 0);
 
-// As the desk gives them, or by their papers where it has not been asked yet.
+// As the desk gives them, or as it last gave them; by their papers where it never has.
 function folders() {
-  return T.desk?.folders ?? (M.ctx.me().collections || []).map((c) => ({ id: c.id, name: c.name, count: countOf(c.id) })).sort((a, b) => b.count - a.count);
+  return T.desk?.folders ?? asLast('folders', (M.ctx.me().collections || []).map((c) => ({ id: c.id, name: c.name, count: countOf(c.id) })).sort((a, b) => b.count - a.count));
 }
 
 // Whoever is signed in first.
 function people() {
   if (!attr('person')) return [];
-  const list = T.desk?.people ?? (T.all?.person || []).map((v) => ({ id: Number(v.value), name: v.name, count: v.count }));
+  const list = T.desk?.people ?? asLast('people', (T.all?.person || []).map((v) => ({ id: Number(v.value), name: v.name, count: v.count })));
   const mine = String(M.ctx.me().user.name || '').toLowerCase();
   const me = (p) => mine === p.name.toLowerCase() || mine.startsWith(`${p.name.toLowerCase()} `);
   return [...list].sort((a, b) => me(b) - me(a));

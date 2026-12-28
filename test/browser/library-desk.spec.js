@@ -167,3 +167,43 @@ test('a failed later read keeps the desk and says it is from before', async ({ p
   await expect(page.getByRole('alert')).toContainText('The desk below is from before.');
   await expect(papers(page).first()).toBeVisible();
 });
+
+test('while the desk is asked again, folders and faces stand in the order it last gave', async ({ page }) => {
+  const keys = (selector) => page.locator(selector).evaluateAll((all) => all.map((el) => el.dataset.key));
+  let first = true;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const answered = [];
+  await page.route('**/api/desk*', async (route) => {
+    if (!first) await held;
+    const response = await route.fetch();
+    const desk = await response.json();
+    // Not alphabetical; the first answer lacks one folder, and has one that is gone by the next.
+    const folders = [...desk.folders].reverse();
+    if (first) answered.push(...folders.map((f) => f.id), ...desk.people.map((p) => p.id).reverse());
+    const missing = first ? folders.pop() : null;
+    if (missing) folders.push({ id: 99, name: 'Boat', count: 2, papers: [] });
+    await route.fulfill({ response, json: { ...desk, folders, people: [...desk.people].reverse() } });
+  });
+  await page.goto('/#/library');
+  await expect(papers(page).first()).toBeVisible();
+  const folders = await keys('.l-desk-folder');
+  const faces = await keys('.l-desk-face');
+  const known = folders.filter((k) => k !== 'folder-99');
+  first = false;
+  await page.reload();
+  await expect(page.locator('.l-desk-ghost-1')).toBeAttached();
+  await expect(page.locator('.l-desk-face')).toHaveCount(faces.length);
+  const waiting = await keys('.l-desk-folder');
+  expect(waiting.slice(0, known.length)).toEqual(known);
+  expect(waiting).toHaveLength(known.length + 1);
+  expect(await keys('.l-desk-face')).toEqual(faces);
+  // The band of something open, where the desk has not been asked, stands the same way.
+  await page.goto(`/#/library?collection=${answered[0]}`);
+  await page.reload();
+  await expect.poll(() => keys('.l-band [data-key^="face-"]')).toEqual(faces);
+  expect((await keys('.l-band [data-key^="folder-"]')).slice(0, known.length)).toEqual(known);
+  release();
+  await page.evaluate(() => dispatchEvent(new Event('archive:signout')));
+  expect(await page.evaluate(() => sessionStorage.getItem('archive-order'))).toBeNull();
+});

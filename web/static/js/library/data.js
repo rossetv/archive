@@ -154,8 +154,8 @@ export function move(params, fresh) {
   // The router has just put the page at its top: what was in sight stays.
   if (from.query === to.query) scrollTo(0, y);
   else if (!to.query) scrollTo(0, T.deskY);
-  // And has taken the focus, which someone typing keeps.
-  if (focus?.isConnected && T.barHost.contains(focus)) focus.focus({ preventScroll: true });
+  // And has taken the focus, which someone typing keeps, and so does the large paper.
+  if (focus?.isConnected && (T.barHost.contains(focus) || T.viewEl.contains(focus))) focus.focus({ preventScroll: true });
   T.moved?.();
 }
 

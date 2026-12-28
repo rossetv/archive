@@ -49,6 +49,15 @@ test('a paper opened by the keyboard keeps the focus in the large view', async (
   await expect(card).toBeFocused();
 });
 
+test('the words of a large paper can be selected, and a press on them leaves Close alone', async ({ page }) => {
+  await openNewest(page);
+  await expect(page.getByRole('button', { name: 'Close' })).toBeFocused();
+  const when = page.locator('.l-view-when');
+  await when.click({ clickCount: 3 });
+  expect((await page.evaluate(() => getSelection().toString())).trim()).toBe((await when.innerText()).trim());
+  await expect(page.getByRole('button', { name: 'Close' })).not.toBeFocused();
+});
+
 test('Next and Previous take the place of the address, and Back closes', async ({ page }) => {
   const { id } = await openNewest(page);
   const ids = await cards(page).evaluateAll((all) => all.map((el) => Number(el.dataset.id)));

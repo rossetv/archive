@@ -97,8 +97,6 @@ function build(host) {
   for (const el of [T.deskEl, T.openEl]) v.watch.observe(el, { childList: true, subtree: true });
   v.keys = new AbortController();
   document.addEventListener('keydown', onKey, { signal: v.keys.signal });
-  // The router puts the focus on the page as the address changes, which is behind this.
-  document.addEventListener('focusin', (e) => { if (e.target.contains(v.box)) v.cross.focus({ preventScroll: true }); }, { signal: v.keys.signal });
   M.stops.push(drop);
   v.cross.focus({ preventScroll: true });
 }

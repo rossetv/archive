@@ -130,8 +130,17 @@ test.describe('on a wide window', () => {
     const paged = async (n) => {
       await expect(counter(page)).toHaveText(`${n} of 48`);
       await expect(line(page)).not.toBeFocused();
+      const from = await page.evaluate(() => scrollY);
+      const moved = () => page.evaluate((y) => scrollY - y, from);
       await page.keyboard.press('PageDown');
+      // Once it rests: the counter still says the old page while the scroll is under way.
+      await expect.poll(async () => {
+        const by = await moved();
+        await page.waitForTimeout(200);
+        return by > 0 && by === await moved();
+      }).toBe(true);
       // A window's height on, not ten pages.
+      expect(await moved()).toBeLessThan(await page.evaluate(() => innerHeight));
       await expect(counter(page)).toHaveText(new RegExp(`^(${n}|${n + 1}) of 48$`));
     };
     await press(page, 31, 48);

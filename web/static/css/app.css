@@ -56,7 +56,10 @@ code, kbd { font-family: var(--font-mono); font-size: max(0.92em, var(--font-siz
 .visit { display: contents; }
 
 /* ---------- Background ---------- */
-.bg { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+/* It paints nothing itself. Seen as visible, it and the fade at the foot cover more than the window for WebKit on
+   Linux, where Page Down then goes to the end of the page. */
+.bg { position: fixed; inset: 0; overflow: hidden; visibility: hidden; pointer-events: none; z-index: 0; }
+.bg > * { visibility: visible; }
 .bg .near, .bg .far { position: absolute; top: 44%; left: 50%; border-radius: 50%; }
 .bg .near {
   width: 1280px; height: 860px; translate: -50% -50%;

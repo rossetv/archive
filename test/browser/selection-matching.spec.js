@@ -4,8 +4,9 @@ const { test, expect } = require('./support/fixtures');
 test.use({ standinFlags: ['-docs', '40'], ownStandin: true });
 test.describe.configure({ mode: 'parallel' });
 
-const bar = (page) => page.getByRole('toolbar', { name: 'Selection' });
-const rows = (page) => page.locator('#results .entry');
+const bar = (page) => page.getByRole('toolbar', { name: 'Picked papers' });
+const cards = (page) => page.locator('.l-open .l-card[data-id]');
+const call = (page, module, fn, ...args) => page.evaluate(([m, f, a]) => window.appModule(`./library/${m}.js`).then((x) => { x[f](...a); }), [module, fn, args]);
 
 const post = async (page, standin, data) => {
   const res = await page.request.post('/api/bulk', { headers: { 'X-Archive': '1', Origin: standin.url }, data });
@@ -19,15 +20,21 @@ async function openTagged(page, standin) {
   await post(page, standin, { ids, op: 'add_tag', value: { name: 'Batch' } });
   const { values } = await (await page.request.get('/api/values/tag?q=Batch')).json();
   await page.goto(`/#/library?tag=${values[0].id}`);
-  await expect(rows(page)).toHaveCount(60);
+  await expect(cards(page)).toHaveCount(60);
   return { ids, tag: values[0].id };
 }
 
-async function selectAllMatching(page, total) {
-  await page.getByRole('button', { name: 'Select', exact: true }).click();
-  await bar(page).getByRole('button', { name: /documents$|^None yet$/ }).click();
-  await page.getByRole('menuitem', { name: `Select all ${total} matching` }).click();
-  await expect(bar(page)).toContainText(`${total} selected`);
+const more = async (page) => bar(page).getByRole('button', { name: 'More' }).click();
+
+// Picks the first paper, then every match.
+async function pickAll(page, total) {
+  await call(page, 'pick', 'start');
+  await cards(page).first().click();
+  if (page.viewportSize().width < 700) {
+    await more(page);
+    await page.getByRole('menuitem', { name: `Pick all ${total}` }).click();
+  } else await bar(page).getByRole('button', { name: `All ${total}` }).click();
+  await expect(bar(page)).toContainText(`${total} picked`);
 }
 
 // What the next action would reach, without doing it.
@@ -37,75 +44,18 @@ async function reached(page) {
     ids = route.request().postDataJSON().ids;
     return route.fulfill({ json: { batch: 'b1', count: 0 } });
   });
-  await bar(page).getByRole('button', { name: 'Read again' }).click();
+  await more(page);
   await page.getByRole('menuitem', { name: 'File again with AI' }).click();
   await expect.poll(() => ids).toBeTruthy();
   await page.unroute('**/api/bulk');
   return ids;
 }
 
-const sortBy = async (page, button, name) => {
-  await page.locator('.lib-tools').getByRole('button', { name: button }).click();
-  await page.getByRole('menuitemradio', { name }).click();
+const newTag = async (page, name) => {
+  await bar(page).getByRole('button', { name: 'Tag' }).click();
+  await page.getByRole('searchbox', { name: 'New tag' }).fill(name);
+  await page.getByRole('menuitem', { name: `Add “${name}”` }).click();
 };
-
-test('undoing an action leaves every match selected', async ({ page, standin }) => {
-  const { ids } = await openTagged(page, standin);
-  await selectAllMatching(page, ids.length);
-  await bar(page).getByRole('button', { name: 'Tag' }).click();
-  await page.getByRole('menuitem', { name: 'Find or add a tag…' }).click();
-  await page.getByRole('dialog').getByRole('searchbox').fill('Extra');
-  await page.getByRole('dialog').getByRole('button', { name: 'New tag “Extra”' }).click();
-  // The action has drawn its own list before the undo starts.
-  await expect(bar(page).getByRole('button', { name: 'Tag' })).toHaveAttribute('aria-busy', 'false');
-  const asked = [];
-  page.on('request', (r) => { if (r.url().includes('/api/documents/ids')) asked.push(r.url()); });
-  await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByRole('status').getByText(`Undone for ${ids.length} documents`)).toBeVisible();
-  await expect.poll(() => asked.length).toBe(1);
-  await expect(bar(page).getByText('hidden by filters')).toBeHidden();
-  expect(await reached(page)).toHaveLength(ids.length);
-});
-
-test('Show brings back every document the filters hid', async ({ page, standin }) => {
-  const { ids } = await openTagged(page, standin);
-  await selectAllMatching(page, ids.length);
-  await bar(page).getByRole('button', { name: 'Tag' }).click();
-  await page.getByRole('menuitem', { name: 'Remove a tag…' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /^Batch/ }).click();
-  await expect(bar(page)).toContainText(`${ids.length} hidden by filters`);
-  await bar(page).getByRole('button', { name: 'Show', exact: true }).click();
-  await expect(rows(page).first()).toBeVisible();
-  await expect(bar(page).getByText(/hidden by filters|not shown/)).toBeHidden();
-  expect(await reached(page)).toHaveLength(ids.length);
-});
-
-test('a new sort keeps the ticks past the first page', async ({ page, standin }) => {
-  await openTagged(page, standin);
-  await page.locator('.more-row button').click();
-  await expect.poll(() => rows(page).count()).toBeGreaterThan(60);
-  await page.getByRole('button', { name: 'Select', exact: true }).click();
-  for (const n of [0, 60, 61]) await rows(page).nth(n).getByRole('checkbox').click();
-  await sortBy(page, 'Newest', 'Oldest first');
-  await expect(page).toHaveURL(/sort=oldest/);
-  await expect(page.locator('.lib-tools').getByRole('button', { name: 'Oldest' })).toBeVisible();
-  await expect(bar(page)).toContainText('3 selected');
-  await expect(bar(page).getByText(/hidden by filters|not shown/)).toBeHidden();
-  expect(await reached(page)).toHaveLength(3);
-});
-
-test('a document refiled since it was selected is hidden after a reload, not acted on', async ({ page, standin }) => {
-  const { ids, tag } = await openTagged(page, standin);
-  await selectAllMatching(page, ids.length);
-  const gone = ids.at(-1);
-  await post(page, standin, { ids: [gone], op: 'remove_tag', value: { id: tag } });
-  await sortBy(page, 'Newest', 'Title A–Z');
-  await expect(bar(page)).toContainText('1 hidden by filters');
-  expect(await reached(page)).not.toContain(gone);
-});
-
-// The list reloads on its own, as when a document arrives.
-const reload = (page) => page.evaluate(() => { window.appModule('./library/data.js').then((m) => m.load()); });
 
 // Keeps each request for the matching ids until the test lets it go.
 async function holdIds(page) {
@@ -115,34 +65,68 @@ async function holdIds(page) {
 }
 
 const toolButtons = async (page, disabled) => {
-  for (const name of ['Tag', 'Details', 'Read again', 'Trash']) await expect(bar(page).getByRole('button', { name, exact: true })).toHaveAttribute('aria-disabled', disabled);
+  for (const name of ['Tag', 'Move', 'For', 'Trash']) await expect(bar(page).getByRole('button', { name, exact: true })).toHaveAttribute('aria-disabled', disabled);
 };
 
-const newTag = async (page, name) => {
-  await bar(page).getByRole('button', { name: 'Tag' }).click();
-  await page.getByRole('menuitem', { name: 'Find or add a tag…' }).click();
-  await page.getByRole('dialog').getByRole('searchbox').fill(name);
-  await page.getByRole('dialog').getByRole('button', { name: `New tag “${name}”` }).click();
-};
+// The list reloads on its own, as when a document arrives.
+const reload = (page) => page.evaluate(() => { window.appModule('./library/data.js').then((m) => m.load()); });
+const hidden = (page) => bar(page).getByText('not shown here');
 
-test('a reload while the selection menu is open leaves "all matching" whole', async ({ page, standin }) => {
+test('undoing an action leaves every match picked', async ({ page, standin }) => {
   const { ids } = await openTagged(page, standin);
-  await page.getByRole('button', { name: 'Select', exact: true }).click();
-  await bar(page).getByRole('button', { name: /documents$|^None yet$/ }).click();
-  const all = page.getByRole('menuitem', { name: `Select all ${ids.length} matching` });
-  await expect(all).toBeVisible();
-  const loaded = page.waitForResponse((r) => r.url().includes('/api/facets'));
-  await reload(page);
-  await loaded;
-  await all.click();
-  await expect(bar(page)).toContainText(`${ids.length} selected`);
-  await expect(bar(page).getByText(/hidden by filters|not shown/)).toBeHidden();
+  await pickAll(page, ids.length);
+  await newTag(page, 'Extra');
+  // The action has drawn its own list before the undo starts.
+  await expect(bar(page).getByRole('button', { name: 'Tag' })).toHaveAttribute('aria-busy', 'false');
+  const asked = [];
+  page.on('request', (r) => { if (r.url().includes('/api/documents/ids')) asked.push(r.url()); });
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('status').getByText(`Undone for ${ids.length} papers`)).toBeVisible();
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(hidden(page)).toBeHidden();
   expect(await reached(page)).toHaveLength(ids.length);
+});
+
+test('Show brings back every paper the filters hid', async ({ page, standin }) => {
+  const { ids } = await openTagged(page, standin);
+  await pickAll(page, ids.length);
+  await more(page);
+  await page.getByRole('menuitem', { name: 'Remove a tag…' }).click();
+  await page.getByRole('menuitem', { name: /^Batch/ }).click();
+  await expect(bar(page)).toContainText(`${ids.length} not shown here`);
+  await bar(page).getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(cards(page).first()).toBeVisible();
+  await expect(hidden(page)).toBeHidden();
+  expect(await reached(page)).toHaveLength(ids.length);
+});
+
+test('a new sort keeps the picks past the first page', async ({ page, standin }) => {
+  await openTagged(page, standin);
+  await page.getByRole('button', { name: /^Show \d+ more$/ }).click();
+  await expect.poll(() => cards(page).count()).toBeGreaterThan(60);
+  await call(page, 'pick', 'start');
+  for (const n of [0, 60, 61]) await cards(page).nth(n).click();
+  await call(page, 'state', 'narrow', 'sort', 'oldest');
+  await expect(page).toHaveURL(/sort=oldest/);
+  await expect(bar(page).getByRole('button', { name: 'Tag' })).toHaveAttribute('aria-disabled', 'false');
+  await expect(bar(page)).toContainText('3 picked');
+  await expect(hidden(page)).toBeHidden();
+  expect(await reached(page)).toHaveLength(3);
+});
+
+test('a paper refiled since it was picked is hidden after a reload, not acted on', async ({ page, standin }) => {
+  const { ids, tag } = await openTagged(page, standin);
+  await pickAll(page, ids.length);
+  const gone = ids.at(-1);
+  await post(page, standin, { ids: [gone], op: 'remove_tag', value: { id: tag } });
+  await call(page, 'state', 'narrow', 'sort', 'title');
+  await expect(bar(page)).toContainText('1 not shown here');
+  expect(await reached(page)).not.toContain(gone);
 });
 
 test('nothing can be acted on until the ids after an Undo have arrived', async ({ page, standin }) => {
   const { ids } = await openTagged(page, standin);
-  await selectAllMatching(page, ids.length);
+  await pickAll(page, ids.length);
   await newTag(page, 'Extra');
   await toolButtons(page, 'false');
   const held = await holdIds(page);
@@ -155,7 +139,7 @@ test('nothing can be acted on until the ids after an Undo have arrived', async (
 
 test('a reload that overtakes an action keeps the buttons waiting for its ids', async ({ page, standin }) => {
   const { ids } = await openTagged(page, standin);
-  await selectAllMatching(page, ids.length);
+  await pickAll(page, ids.length);
   const held = await holdIds(page);
   await newTag(page, 'Extra');
   await expect.poll(() => held.length).toBe(1);
@@ -169,7 +153,7 @@ test('a reload that overtakes an action keeps the buttons waiting for its ids', 
   expect(await reached(page)).toHaveLength(ids.length);
 });
 
-test('a tick pushed past the most ids given by an arrival still counts', async ({ page, standin }) => {
+test('a pick pushed past the most ids given by an arrival still counts', async ({ page, standin }) => {
   const { ids } = await openTagged(page, standin);
   // At most 65 ids, as the server gives at most 500; one newer document once it has arrived.
   let arrived = false;
@@ -178,85 +162,76 @@ test('a tick pushed past the most ids given by an arrival still counts', async (
     const newer = arrived && !route.request().url().includes('sort=oldest') ? [999999] : [];
     await route.fulfill({ json: { ids: newer.concat(json.ids).slice(0, 65), total: json.total + newer.length } });
   });
-  await page.getByRole('button', { name: 'Select', exact: true }).click();
-  await bar(page).getByRole('button', { name: /documents$|^None yet$/ }).click();
-  await page.getByRole('menuitem', { name: `Select first 65 of ${ids.length} matching` }).click();
+  await call(page, 'pick', 'start');
+  await cards(page).first().click();
+  if (page.viewportSize().width < 700) {
+    await more(page);
+    await page.getByRole('menuitem', { name: `Pick all ${ids.length}` }).click();
+  } else await bar(page).getByRole('button', { name: `All ${ids.length}` }).click();
+  await expect(bar(page)).toContainText('65 picked');
   arrived = true;
   const asked = page.waitForResponse((r) => r.url().includes('/api/documents/ids'));
   await reload(page);
   await asked;
   await expect(bar(page).getByRole('button', { name: 'Tag' })).toHaveAttribute('aria-disabled', 'false');
-  await expect(bar(page).getByText(/hidden by filters|not shown/)).toBeHidden();
+  await expect(hidden(page)).toBeHidden();
   expect(await reached(page)).toHaveLength(65);
 });
 
-test('ticks on documents the arrivals card leaves out still count', async ({ page }) => {
-  const { documents } = await (await page.request.get('/api/documents?limit=200')).json();
-  await page.goto('/#/library');
-  await expect(page.locator('.more-row')).toBeVisible();
-  await selectAllMatching(page, documents.length);
-  // Only the ticks past the first page stay.
-  await rows(page).getByRole('checkbox').evaluateAll((boxes) => boxes.forEach((b) => b.click()));
-  const far = await reached(page);
-  expect(far.length).toBeGreaterThan(0);
-  // All of them need a look, behind the four the card has room for.
-  await page.route('**/api/arrivals', async (route) => {
-    const json = await (await route.fetch()).json();
-    const look = documents.filter((d) => !far.includes(d.id)).slice(0, 4).concat(documents.filter((d) => far.includes(d.id))).map((d) => ({ ...d, status: 'needs' }));
-    await route.fulfill({ json: { ...json, processing: [], processing_total: 0, needs_look: look, needs_look_total: look.length } });
-  });
-  await reload(page);
-  await expect(page.getByRole('region', { name: 'Arriving and needing a look' })).toContainText(`${far.length + 4} need a look`);
-  await expect(bar(page).getByText(/hidden by filters|not shown/)).toBeHidden();
-  expect(await reached(page)).toHaveLength(far.length);
-});
-
 test('ids that arrive after the filters have changed leave the actions usable', async ({ page, standin }) => {
-  await openTagged(page, standin);
-  await page.getByRole('button', { name: 'Select', exact: true }).click();
-  await rows(page).nth(0).getByRole('checkbox').click();
+  const { tag } = await openTagged(page, standin);
+  await call(page, 'pick', 'start');
+  await cards(page).nth(0).click();
   const held = await holdIds(page);
-  await bar(page).getByRole('button', { name: '1 selected' }).click();
+  if (page.viewportSize().width < 700) {
+    await more(page);
+    await page.getByRole('menuitem', { name: /^Pick all / }).click();
+  } else await bar(page).getByRole('button', { name: /^All \d+$/ }).click();
   await expect.poll(() => held.length).toBe(1);
   const loaded = page.waitForResponse((r) => r.url().includes('/api/arrivals'));
-  await page.getByRole('button', { name: 'Remove Batch' }).click();
+  await call(page, 'state', 'takeOff', 'tag', tag);
   await loaded;
-  await expect(page.locator('.active-chips')).toHaveCount(0);
   await held[0].continue();
-  await expect(page.getByRole('menuitem', { name: 'Clear selection' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await rows(page).nth(1).getByRole('checkbox').click();
-  await expect(bar(page)).toContainText('2 selected');
+  await expect(bar(page)).toContainText('1 picked');
+  await cards(page).nth(1).click();
+  await expect(bar(page)).toContainText('2 picked');
   await toolButtons(page, 'false');
 });
 
-test('redrawing the list never drops the keyboard focus', async ({ page, standin }) => {
-  await openTagged(page, standin);
-  const press = async (control) => {
-    await control.focus();
-    await page.keyboard.press('Enter');
-  };
-  const tools = page.locator('.lib-tools');
+// Word finds, more than are loaded, with papers close in meaning under them.
+async function wordsAndClose(page) {
+  await page.route('**/library/state.js', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/PAGE = \d+/, 'PAGE = 3') });
+  });
+  await page.goto('/#/library?q=pay');
+  const close = page.locator('.l-find-under .l-card').first();
+  await expect(close).toBeVisible();
+  await call(page, 'pick', 'start');
+  await close.click();
+  await expect(bar(page)).toContainText('1 picked');
+  return { close, id: Number(await close.getAttribute('data-id')) };
+}
 
-  await press(page.locator('.more-row button'));
-  await expect(page.locator('.more-row')).toHaveCount(0);
-  await expect(rows(page).nth(60)).toBeFocused();
+test('a paper picked among what is close in meaning is reached, also once the list is asked again', async ({ page }) => {
+  const { id } = await wordsAndClose(page);
+  const { type } = await (await page.request.get(`/api/documents/${id}`)).json();
+  // Its own kind, so that it is still close in the list that follows.
+  await call(page, 'state', 'narrow', 'type', type.id);
+  await expect(page.locator(`.l-find-under .l-card[data-id="${id}"]`)).toHaveClass(/\bpicked\b/);
+  await expect(bar(page).getByRole('button', { name: 'Tag' })).toHaveAttribute('aria-disabled', 'false');
+  await expect(hidden(page)).toBeHidden();
+  expect(await reached(page)).toEqual([id]);
+});
 
-  await press(tools.getByRole('button', { name: 'Grid' }));
-  await expect(tools.getByRole('button', { name: 'Grid' })).toBeFocused();
-
-  await press(tools.getByRole('button', { name: 'Newest' }));
-  await page.getByRole('menuitemradio', { name: 'Oldest first' }).press('Enter');
-  await expect(tools.getByRole('button', { name: 'Oldest' })).toBeFocused();
-
-  await press(page.getByRole('button', { name: 'Remove Batch' }));
-  await expect(page.locator('.active-chips')).toHaveCount(0);
-  // The last chip taken off leaves the keyboard on the current row, or on the first where none is marked, as on a
-  // phone. Here the current row is the first.
-  await expect(rows(page).first()).toBeFocused();
-
-  await page.goto('/#/library?status=ready&sort=oldest');
-  await press(page.getByRole('button', { name: 'Clear all' }));
-  await expect(page.locator('.active-chips')).toHaveCount(0);
-  await expect(tools.getByRole('button', { name: 'Oldest' })).toBeFocused();
+test('picking all takes the word finds, not what is close in meaning', async ({ page }) => {
+  const { close } = await wordsAndClose(page);
+  const { ids, total } = await (await page.request.get('/api/documents/ids?q=pay')).json();
+  if (page.viewportSize().width < 700) {
+    await more(page);
+    await page.getByRole('menuitem', { name: `Pick all ${total}` }).click();
+  } else await bar(page).getByRole('button', { name: `All ${total}` }).click();
+  await expect(bar(page)).toContainText(`${total} picked`);
+  await expect(close).not.toHaveClass(/\bpicked\b/);
+  expect((await reached(page)).sort()).toEqual([...ids].sort());
 });

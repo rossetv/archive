@@ -1,10 +1,9 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll, searchBox } = require('./support/helpers');
+const { noSidewaysScroll } = require('./support/helpers');
 
 test.describe.configure({ mode: 'parallel' });
 
 let sent;
-let rows;
 
 test.beforeEach(async ({ page }) => {
   // The bulk call is answered here, so that the documents other tests read stay as they are.
@@ -14,21 +13,31 @@ test.beforeEach(async ({ page }) => {
     sent.push(body);
     return route.fulfill({ json: { batch: 'b1', count: body.ids.length } });
   });
-  rows = page.locator('#results .entry');
 });
 
-const open = async (page) => {
-  await page.goto('/#/library');
-  await expect(rows.first()).toBeVisible();
-};
-const idOf = async (row) => Number(await row.getAttribute('data-id'));
-const bar = (page) => page.getByRole('toolbar', { name: 'Selection' });
-const rerun = async (page) => {
-  await bar(page).getByRole('button', { name: 'Read again' }).click();
-  await page.getByRole('menuitem', { name: 'File again with AI' }).click();
-};
+const cards = (page) => page.locator('.l-open .l-card[data-id]');
+const bar = (page) => page.getByRole('toolbar', { name: 'Picked papers' });
+const button = (page, name) => bar(page).getByRole('button', { name, exact: true });
+const item = (page, name) => page.getByRole('menuitem', { name });
+// The one open now: one just closed is still fading.
+const menu = (page) => page.locator('.menu[role=menu]');
+const idOf = async (card) => Number(await card.getAttribute('data-id'));
+const run = (page, name, ...args) => page.evaluate(([fn, a]) => window.appModule('./library/pick.js').then((m) => m[fn](...a)), [name, args]);
 
-// A page of three rows, so that there is more to load than the list holds, and a total of the test's choosing.
+const open = async (page, hash = '/#/library?sort=newest') => {
+  await page.goto(hash);
+  await expect(cards(page).first()).toBeVisible();
+};
+// While picking a press picks.
+const pickCards = async (page, ...nth) => {
+  await run(page, 'start');
+  for (const n of nth) await cards(page).nth(n).click();
+};
+const rerun = async (page) => {
+  await button(page, 'More').click();
+  await item(page, 'File again with AI').click();
+};
+// A page of three, so that there is more than the list holds, and a total of the test's choosing.
 const moreToLoad = async (page, total) => {
   await page.route('**/library/state.js', async (route) => {
     const response = await route.fetch();
@@ -40,174 +49,89 @@ const moreToLoad = async (page, total) => {
   });
 };
 
-// A touch screen shows the tick boxes only once selecting.
-const selectFirst = async (page, hasTouch) => {
-  if (hasTouch) await page.getByRole('button', { name: 'Select', exact: true }).click();
-};
+test('a press picks, Shift picks up to it, and Escape ends', async ({ page }) => {
+  await open(page);
+  await pickCards(page, 0);
+  await cards(page).nth(2).click({ modifiers: ['Shift'] });
+  await expect(bar(page)).toContainText('3 picked');
+  await expect(page.locator('.l-card.picked')).toHaveCount(3);
+  await expect(page).not.toHaveURL(/paper=/);
+  await noSidewaysScroll(page);
+  await page.keyboard.press('Escape');
+  await expect(bar(page)).toHaveCount(0);
+  await expect(page.locator('.l-card.picked')).toHaveCount(0);
+});
 
-test('a tick that the filters hide is said and not acted on', async ({ page, hasTouch }) => {
+test('a pick that the filters hide is said and not acted on', async ({ page }) => {
   const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
   const bill = documents.find((d) => d.type?.name === 'Bill');
   const other = documents.find((d) => d.type && d.type.name !== 'Bill');
   await open(page);
-  await selectFirst(page, hasTouch);
-  for (const d of [bill, other]) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
-  await page.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
-  if (page.viewportSize().width < 700) await expect(page.getByRole('button', { name: 'Filters, 1 on' })).toBeVisible();
+  await run(page, 'start');
+  for (const d of [bill, other]) await page.locator(`.l-open .l-card[data-id="${d.id}"]`).click();
+  await page.evaluate((id) => window.appModule('./library/state.js').then((m) => m.narrow('type', id)), bill.type.id);
 
-  await expect(bar(page)).toContainText('2 selected');
-  await expect(bar(page)).toContainText('1 hidden by filters');
-  if (page.viewportSize().width >= 700) await expect(page.getByRole('combobox', { name: 'Search' })).toBeVisible();
+  await expect(bar(page)).toContainText('2 picked');
+  await expect(bar(page)).toContainText('1 not shown here');
   await noSidewaysScroll(page);
   await rerun(page);
   await expect.poll(() => sent.map((b) => b.ids)).toEqual([[bill.id]]);
-  // The selection outlives the action.
-  await expect(bar(page)).toContainText('2 selected');
+  // The picks outlive the action.
+  await expect(bar(page)).toContainText('2 picked');
 
-  await bar(page).getByRole('button', { name: 'Show', exact: true }).click();
-  await expect(bar(page).getByRole('button', { name: 'Show', exact: true })).toBeHidden();
+  await button(page, 'Show').click();
+  await expect(bar(page).getByText('not shown here')).toBeHidden();
 });
 
-test('Shift ticks a range and the focus stays on the tick', async ({ page }) => {
+test('Drop forgets the picks that are not shown', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  const bill = documents.find((d) => d.type?.name === 'Bill');
+  const other = documents.find((d) => d.type && d.type.name !== 'Bill');
   await open(page);
-  const tick = (n) => rows.nth(n).getByRole('checkbox');
-  await tick(1).focus();
-  await page.keyboard.press('Space');
-  await expect(tick(1)).toBeFocused();
-  await tick(3).click({ modifiers: ['Shift'] });
-  await expect(bar(page)).toContainText('3 selected');
-  await expect(rows.locator('[aria-checked="true"]')).toHaveCount(3);
+  await run(page, 'start');
+  for (const d of [bill, other]) await page.locator(`.l-open .l-card[data-id="${d.id}"]`).click();
+  await page.evaluate((id) => window.appModule('./library/state.js').then((m) => m.narrow('type', id)), bill.type.id);
+  await button(page, 'Drop').click();
+  await expect(bar(page)).toContainText('1 picked');
+  await expect(bar(page).getByText('not shown here')).toBeHidden();
 });
 
-// Whether a press in the middle of el would reach it, once nothing on screen is moving.
-const onTop = (el) => el.evaluate(async (node) => {
-  await Promise.all([...document.querySelectorAll('.drop, .toast')].flatMap((n) => n.getAnimations()).map((a) => a.finished.catch(() => {})));
-  const r = node.getBoundingClientRect();
-  return node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-});
+for (const days of [30, undefined]) {
+  test(`what is thrown away is said to be in the Trash${days ? ' until the day it goes' : ', with no date while none is told'}`, async ({ page }) => {
+    await page.route('**/api/me', async (route) => {
+      const json = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...json, trash_days: days } });
+    });
+    await open(page);
+    const until = days ? ` until ${await page.evaluate((n) => {
+      const day = new Date();
+      day.setDate(day.getDate() + n);
+      return day.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+    }, days)}` : '';
+    const title = (await cards(page).first().locator('.l-card-title').textContent()).trim();
+    await pickCards(page, 0);
+    await button(page, 'Trash').click();
+    await expect(page.locator('.toast .msg')).toHaveText(`“${title}” is in the Trash${until}`);
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
 
-test('a menu opens above a message, not under it', async ({ page, hasTouch }) => {
+    await pickCards(page, 0, 1, 2);
+    await button(page, 'Trash').click();
+    await expect(page.locator('.toast .msg')).toHaveText(`3 papers are in the Trash${until}`);
+  });
+}
+
+test('what was skipped follows the message, and only what went is counted', async ({ page }) => {
+  await page.route('**/api/bulk', (route) => {
+    const { ids } = route.request().postDataJSON();
+    return route.fulfill({ json: { batch: 'b1', count: ids.length - 1, skipped: [{ id: ids[0], why: 'being read already' }] } });
+  });
   await open(page);
-  await selectFirst(page, hasTouch);
-  await rows.first().getByRole('checkbox').click();
-  await page.evaluate(async () => (await window.appModule('toast.js')).toast('12 documents moved to the Household collection', { undo: () => {} }));
-  for (const size of [{ width: 844, height: 390 }, { width: 1440, height: 900 }]) {
-    await page.setViewportSize(size);
-    await bar(page).getByRole('button', { name: 'Details' }).click();
-    for (const item of await page.getByRole('menuitem').all()) expect(await onTop(item), `${await item.textContent()} at ${size.width}`).toBe(true);
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('menu')).toHaveCount(0);
-  }
+  await pickCards(page, 0, 1, 2);
+  await button(page, 'Trash').click();
+  await expect(page.locator('.toast .msg')).toHaveText(/^2 papers are in the Trash until \d+ \w+; 1 is being read already$/);
 });
 
-test('nothing is set until a value is chosen', async ({ page, hasTouch }) => {
-  await open(page);
-  await selectFirst(page, hasTouch);
-  await rows.first().getByRole('checkbox').click();
-
-  await bar(page).getByRole('button', { name: 'Details' }).click();
-  await page.getByRole('menuitem', { name: 'Collection…' }).click();
-  const sheet = page.getByRole('dialog');
-  await expect(sheet.getByRole('button', { name: 'Set collection' })).toBeDisabled();
-  await sheet.getByRole('button', { name: 'Cancel' }).click();
-
-  await bar(page).getByRole('button', { name: 'Details' }).click();
-  await page.getByRole('menuitem', { name: 'Sender…' }).click();
-  await sheet.getByRole('searchbox').fill('globex');
-  await sheet.getByRole('button', { name: /^Globex Water/ }).click();
-  await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]).toMatchObject({ op: 'set_sender', value: { id: expect.any(Number) } });
-});
-
-test('every match can be selected, not only the rows loaded', async ({ page, hasTouch }) => {
-  await moreToLoad(page, 900);
-  const far = Array.from({ length: 500 }, (_, i) => 10_000 + i);
-  await page.route('**/api/documents/ids?*', (route) => route.fulfill({ json: { ids: far, total: 900 } }));
-  await open(page);
-  await selectFirst(page, hasTouch);
-  await rows.first().getByRole('checkbox').click();
-  await bar(page).getByRole('button', { name: '1 selected' }).click();
-  await page.getByRole('menuitem', { name: 'Select first 500 of 900 matching' }).click();
-  await expect(bar(page)).toContainText('500 selected');
-  await expect(bar(page).getByText('not shown')).toBeHidden();
-  await rerun(page);
-  await expect.poll(() => sent[0]?.ids).toEqual(far);
-});
-
-test('a server that cannot list every match offers only what is shown', async ({ page, hasTouch, expectError }) => {
-  expectError(404, '/api/documents/ids');
-  await moreToLoad(page, 900);
-  await page.route('**/api/documents/ids?*', (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
-  await open(page);
-  await selectFirst(page, hasTouch);
-  await rows.first().getByRole('checkbox').click();
-  await bar(page).getByRole('button', { name: '1 selected' }).click();
-  await expect(page.getByRole('menuitem', { name: /^Select all \d+ shown/ })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: /matching/ })).toHaveCount(0);
-});
-
-test('the keyboard ticks the focused row, ends the selection and follows the grid', async ({ page }) => {
-  await open(page);
-  await rows.first().focus();
-  await page.keyboard.press('j');
-  await rows.nth(3).focus();
-  await page.keyboard.press('x');
-  await expect(rows.nth(3).getByRole('checkbox')).toBeChecked();
-  await expect(bar(page)).toContainText('1 selected');
-  await rows.nth(4).focus();
-  await page.keyboard.press('Enter');
-  await expect(bar(page)).toContainText('2 selected');
-  await page.keyboard.press('Escape');
-  await expect(bar(page)).toHaveCount(0);
-
-  await page.getByRole('button', { name: 'Grid' }).click();
-  const cards = page.locator('#results .cards .entry');
-  await cards.first().focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(cards.nth(1)).toBeFocused();
-  const tops = await cards.evaluateAll((els) => els.map((el) => el.offsetTop));
-  const columns = tops.filter((t) => t === tops[0]).length;
-  await page.keyboard.press('ArrowDown');
-  await expect(cards.nth(1 + columns)).toBeFocused();
-});
-
-test('the Search key of a touch keyboard shows the results and puts the keyboard away', async ({ page, isMobile }) => {
-  test.skip(!isMobile, 'with a mouse or trackpad Enter goes on to the first result');
-  await open(page);
-  const search = await searchBox(page);
-  await search.fill('invoice');
-  await search.press('Enter');
-  // A phone puts the box itself away with the keyboard.
-  await expect(page.locator('#q')).not.toBeFocused();
-  await expect(page.getByText('With your words')).toBeVisible();
-  await expect(page).toHaveURL(/#\/library\?q=invoice/);
-});
-
-test('Enter in the search box stands on the first result, and Enter again opens it', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'a touch keyboard only shows the results');
-  await open(page);
-  const search = await searchBox(page);
-  await search.fill('invoice');
-  await search.press('Enter');
-  await expect(rows.first()).toBeFocused();
-  const id = await idOf(rows.first());
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(new RegExp(`#/doc/${id}\\b`));
-});
-
-test('Enter in the search box asks for its results once', async ({ page, isMobile }) => {
-  await open(page);
-  const asked = [];
-  page.on('request', (r) => { if (r.url().includes('/api/documents?') && r.url().includes('q=')) asked.push(r.url()); });
-  const search = await searchBox(page);
-  await search.fill('invoice');
-  await search.press('Enter');
-  if (isMobile) await expect(page.getByText('With your words')).toBeVisible();
-  else await expect(rows.first()).toBeFocused();
-  expect(asked).toHaveLength(1);
-});
-
-test('the bar keeps its names and sends an action once while it works', async ({ page }) => {
+test('an action is sent once while it works, and the bar keeps its names', async ({ page }) => {
   let release;
   const held = new Promise((r) => { release = r; });
   await page.route('**/api/bulk', async (route) => {
@@ -216,13 +140,11 @@ test('the bar keeps its names and sends an action once while it works', async ({
     await route.fulfill({ json: { batch: 'b1', count: 1 } });
   });
   await open(page);
-  await expect(page.getByRole('button', { name: 'Select', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Select', exact: true }).click();
-  await rows.first().click();
-  const id = await idOf(rows.first());
-  for (const name of ['Tag', 'Details', 'Read again', 'Trash']) await expect(bar(page).getByRole('button', { name, exact: true })).toBeVisible();
+  await pickCards(page, 0);
+  const id = await idOf(cards(page).first());
+  for (const name of ['Tag', 'Move', 'For', 'Trash', 'More', 'Stop selecting']) await expect(button(page, name)).toBeVisible();
   await noSidewaysScroll(page);
-  const trash = bar(page).getByRole('button', { name: 'Trash' });
+  const trash = button(page, 'Trash');
   await trash.click();
   await expect(trash).toHaveAttribute('aria-busy', 'true');
   await trash.click({ force: true });
@@ -231,30 +153,208 @@ test('the bar keeps its names and sends an action once while it works', async ({
   expect(sent).toEqual([{ ids: [id], op: 'trash' }]);
 });
 
+test('every match can be picked, up to 500', async ({ page, expectError }) => {
+  await moreToLoad(page, 501);
+  const far = Array.from({ length: 500 }, (_, i) => 10_000 + i);
+  await page.route('**/api/documents/ids?*', (route) => route.fulfill({ json: { ids: far, total: 501 } }));
+  // The last four picked are shown in the bar, and these are no papers of this server's.
+  for (const id of far.slice(-4)) expectError(404, `/api/documents/${id}/thumb`);
+  await open(page);
+  await pickCards(page, 0);
+  // A phone has it first under the dots.
+  if (page.viewportSize().width < 700) {
+    await button(page, 'More').click();
+    await item(page, 'Pick the first 500 of 501').click();
+  } else await button(page, 'First 500 of 501').click();
+  await expect(bar(page)).toContainText('500 picked');
+  await expect(bar(page).getByText('not shown here')).toBeHidden();
+  await rerun(page);
+  await expect.poll(() => sent[0]?.ids).toEqual(far);
+});
+
+test('a server that cannot list every match picks only what is shown', async ({ page, expectError }) => {
+  expectError(404, '/api/documents/ids');
+  await moreToLoad(page, 900);
+  await page.route('**/api/documents/ids?*', (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
+  await open(page);
+  await pickCards(page, 0);
+  if (page.viewportSize().width >= 700) await button(page, 'First 500 of 900').click();
+  else {
+    await button(page, 'More').click();
+    await item(page, 'Pick the first 500 of 900').click();
+  }
+  await expect(bar(page)).toContainText(`${await cards(page).count()} picked`);
+  await expect(bar(page)).not.toContainText('900');
+});
+
+test('a sender is picked from those found, and said', async ({ page }) => {
+  await open(page);
+  await pickCards(page, 0);
+  await button(page, 'More').click();
+  await item(page, 'Who sent them…').click();
+  await expect(menu(page)).toContainText('Sender of 1 paper');
+  await page.getByRole('searchbox', { name: 'Find or add a sender' }).fill('globex');
+  await item(page, /^Globex Water/).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ op: 'set_sender', value: { id: expect.any(Number) } });
+  await expect(page.locator('.toast .msg')).toHaveText('1 paper now from Globex Water');
+});
+
+test('a new sender is not offered beside the stored name written with another apostrophe', async ({ page }) => {
+  await page.route('**/api/values/sender**', (route) => route.fulfill({ json: { values: [{ id: 1, name: 'O’Brien José', count: 1 }] } }));
+  await open(page);
+  await pickCards(page, 0);
+  await button(page, 'More').click();
+  await item(page, 'Who sent them…').click();
+  const field = page.getByRole('searchbox', { name: 'Find or add a sender' });
+  const asked = (q) => page.waitForResponse((r) => new URL(r.url()).searchParams.get('q') === q);
+  let answer = asked("o'brien josé");
+  await field.fill("o'brien josé");
+  await answer;
+  await expect(item(page, /O’Brien José/)).toBeVisible();
+  await expect(item(page, /^Add “/)).toHaveCount(0);
+  // An accent is part of the name, as the server has it.
+  answer = asked("O'Brien Jose");
+  await field.fill("O'Brien Jose");
+  await answer;
+  await expect(item(page, /^Add “/)).toBeVisible();
+});
+
+test('a new tag is typed and given', async ({ page }) => {
+  await open(page);
+  await pickCards(page, 0, 1);
+  await button(page, 'Tag').click();
+  await page.getByRole('searchbox', { name: 'New tag' }).fill('Keep');
+  await item(page, 'Add “Keep”').click();
+  await expect.poll(() => sent[0]).toMatchObject({ op: 'add_tag', value: { name: 'Keep' } });
+  await expect(page.locator('.toast .msg')).toHaveText('Tagged 2 papers “Keep”');
+});
+
+test('Move takes a folder, and is not offered with only one', async ({ page }) => {
+  await open(page);
+  await pickCards(page, 0);
+  await button(page, 'Move').click();
+  const folder = page.getByRole('menuitem').first();
+  const name = (await folder.textContent()).trim();
+  await folder.click();
+  await expect.poll(() => sent[0]).toMatchObject({ op: 'set_collection', value: { id: expect.any(Number) } });
+  await expect(page.locator('.toast .msg')).toHaveText(`Moved 1 paper to ${name}`);
+
+  await page.route('**/api/me', async (route) => {
+    const json = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...json, collections: json.collections.slice(0, 1) } });
+  });
+  await page.reload();
+  await expect(cards(page).first()).toBeVisible();
+  await pickCards(page, 0);
+  await expect(button(page, 'Tag')).toBeVisible();
+  await expect(button(page, 'Move')).toHaveCount(0);
+});
+
+test('a finger held picks, and the press that follows does not open', async ({ page, hasTouch }) => {
+  test.skip(!hasTouch, 'a finger is a touch screen’s');
+  await open(page);
+  const card = cards(page).first();
+  await card.dispatchEvent('pointerdown', { pointerType: 'touch', bubbles: true });
+  await expect(bar(page)).toContainText('1 picked');
+  await card.dispatchEvent('pointerup', { pointerType: 'touch', bubbles: true });
+  await card.dispatchEvent('click', { bubbles: true, cancelable: true });
+  await expect(bar(page)).toContainText('1 picked');
+  await expect(page).not.toHaveURL(/paper=/);
+});
+
+// How the bar is animated in the very turn that ends the picking.
+const leaving = (page) => page.evaluate(() => {
+  document.querySelector('.l-pick [aria-label="Stop selecting"]').click();
+  const el = document.querySelector('.l-pick');
+  return el && `${getComputedStyle(el).animationName}, ${el.inert ? 'inert' : 'live'}`;
+});
+
+for (const motion of ['no-preference', 'reduce']) {
+  test(`an ended picking's bar goes out of reach at once, with motion ${motion}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: motion });
+    await open(page);
+    await pickCards(page, 0);
+    await expect(bar(page)).toBeVisible();
+    if (motion === 'reduce') {
+      expect(await leaving(page)).toMatch(/, inert$/);
+      await expect(page.locator('.l-pick')).toBeHidden();
+    } else expect(await leaving(page)).toBe('fade-out, inert');
+    // Begun again at once: a new bar, which works.
+    await pickCards(page, 0);
+    await button(page, 'Stop selecting').click();
+    await expect(page.locator('.l-pick')).toHaveCount(0);
+  });
+}
+
+test.describe('view only', () => {
+  test.use({ user: 'robin' });
+
+  test('nothing is picked, and a press opens', async ({ page }) => {
+    await open(page);
+    await run(page, 'start');
+    await expect(bar(page)).toHaveCount(0);
+    await cards(page).first().click();
+    await expect(page).toHaveURL(/paper=\d+/);
+  });
+});
+
 test.describe('against the server itself', () => {
   test.use({ ownStandin: true });
 
-  test('a sender or type can be taken off many documents at once, and Undo gives them back', async ({ page, hasTouch }) => {
+  test('a pile is picked whole, stays picked over a reload, and goes to the folder asked for', async ({ page, standin }) => {
+    const headers = { 'X-Archive': '1', Origin: standin.url };
+    const three = (await (await page.request.get('/api/documents?limit=60')).json()).documents.slice(0, 3);
+    for (const d of three) {
+      const change = { title: 'Water bill', sender: { name: 'Globex Water' }, type: { name: 'Bill' }, seen: { title: d.title, sender: d.sender?.name ?? '', type: d.type?.name ?? '' } };
+      const res = await page.request.patch(`/api/documents/${d.id}`, { headers, data: change });
+      expect(res.ok(), await res.text()).toBe(true);
+    }
+    const { piles } = await (await page.request.get('/api/piles')).json();
+    const pile = piles.find((p) => p.name === 'Water bill');
+    const at = three[0].collection.id;
+    const query = new URLSearchParams({ collection: at, pile: pile.key });
+    const { ids } = await (await page.request.get(`/api/documents/ids?${query}`)).json();
+    await page.goto(`/#/library?collection=${at}&view=piles`);
+    await expect(page.locator('.l-open [data-key]').first()).toBeVisible();
+
+    await run(page, 'pickPile', pile);
+    await expect(bar(page)).toContainText(`${ids.length} picked`);
+    await expect(page.locator(`.l-open [data-key="${pile.key}"]`)).toHaveClass(/\bpicked\b/);
+    await expect(bar(page).getByText('not shown here')).toBeHidden();
+
+    await page.evaluate(() => window.appModule('./library/data.js').then((m) => m.load()));
+    await expect(button(page, 'Tag')).toHaveAttribute('aria-disabled', 'false');
+    await expect(bar(page).getByText('not shown here')).toBeHidden();
+    await rerun(page);
+    await expect.poll(() => [...(sent[0]?.ids ?? [])].sort()).toEqual([...ids].sort());
+
+    // Pressed again, it is put back.
+    await run(page, 'pickPile', pile);
+    await expect(bar(page)).toHaveCount(0);
+  });
+
+  test('a sender or kind can be taken off several papers at once, and Undo gives them back', async ({ page }) => {
     await page.unroute('**/api/bulk');
     const read = async () => (await (await page.request.get('/api/documents?limit=60')).json()).documents;
     const two = (await read()).filter((d) => d.sender && d.type).slice(0, 2);
     expect(two).toHaveLength(2);
     const held = async (kind) => (await read()).filter((d) => two.some((t) => t.id === d.id)).map((d) => d[kind]?.name ?? null);
     await open(page);
-    await selectFirst(page, hasTouch);
-    for (const d of two) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
-    for (const [kind, label] of [['sender', 'Sender'], ['type', 'Type']]) {
+    await run(page, 'start');
+    for (const d of two) await page.locator(`.l-open .l-card[data-id="${d.id}"]`).click();
+    for (const [kind, name, line] of [['sender', 'No sender', 'Who sent them…'], ['type', 'No kind', 'Kind of paper…']]) {
       const before = await held(kind);
-      await bar(page).getByRole('button', { name: 'Details' }).click();
-      await page.getByRole('menuitem', { name: `${label}…` }).click();
-      await page.getByRole('dialog').getByRole('button', { name: `No ${kind}`, exact: true }).click();
+      await button(page, 'More').click();
+      await item(page, line).click();
+      await item(page, name).click();
       await expect.poll(() => held(kind)).toEqual([null, null]);
-      await page.locator('.toast', { hasText: `${label} cleared for 2 documents` }).getByRole('button', { name: 'Undo' }).click();
+      await page.locator('.toast', { hasText: `${kind === 'sender' ? 'Sender' : 'Kind'} taken off 2 papers` }).getByRole('button', { name: 'Undo' }).click();
       await expect.poll(() => held(kind)).toEqual(before);
     }
   });
 
-  test('a person is added to and taken off several documents, keeping anyone else they name', async ({ page, hasTouch, standin }) => {
+  test('a person is added to and taken off several papers, keeping anyone else they name', async ({ page, standin }) => {
     await page.unroute('**/api/bulk');
     const read = async () => (await (await page.request.get('/api/documents?limit=60')).json()).documents;
     const two = (await read()).slice(0, 2);
@@ -268,148 +368,46 @@ test.describe('against the server itself', () => {
       return two.map((t) => all.find((d) => d.id === t.id).people.map((p) => p.name).sort().join(', '));
     };
     await open(page);
-    await selectFirst(page, hasTouch);
-    for (const d of two) await page.getByRole('checkbox', { name: `Select ${d.title}`, exact: true }).click();
-    const people = async (item) => {
-      await bar(page).getByRole('button', { name: 'Details' }).click();
-      await page.getByRole('menuitem', { name: item }).click();
-    };
-    const undo = (said) => page.locator('.toast', { hasText: said }).getByRole('button', { name: 'Undo' }).click();
-    const dialog = page.getByRole('dialog');
+    await run(page, 'start');
+    for (const d of two) await page.locator(`.l-open .l-card[data-id="${d.id}"]`).click();
 
-    await people('Add person…');
-    await dialog.getByRole('searchbox').fill('Sam Example');
-    await dialog.getByRole('button', { name: 'New person “Sam Example”' }).click();
+    await button(page, 'For').click();
+    await item(page, 'Add someone…').click();
+    await page.getByRole('searchbox', { name: 'Find or add a person' }).fill('Sam Example');
+    await item(page, 'Add “Sam Example”').click();
     await expect.poll(names).toEqual(['Alex Example, Sam Example', 'Sam Example']);
+    await expect(page.locator('.toast .msg')).toHaveText('2 papers now also for Sam Example');
 
-    // Either of the chosen people, and a document naming both comes once.
-    const { values } = await (await page.request.get('/api/values/person')).json();
-    const ids = ['Alex Example', 'Sam Example'].map((n) => values.find((v) => v.name === n).id);
-    const found = async (...chosen) => (await (await page.request.get(`/api/documents?limit=60${chosen.map((id) => `&person=${id}`).join('')}`)).json()).documents.map((d) => d.id).sort();
-    const both = two.map((d) => d.id).sort();
-    expect(await found(ids[0])).toEqual([two[0].id]);
-    expect(await found(ids[1])).toEqual(both);
-    expect(await found(...ids)).toEqual(both);
-
-    await people('Remove person…');
-    await dialog.getByRole('button', { name: /^Sam Example/ }).click();
+    await button(page, 'More').click();
+    await item(page, 'Remove a person…').click();
+    await item(page, /^Sam Example/).click();
     await expect.poll(names).toEqual(['Alex Example', '']);
-    await undo('Person “Sam Example” removed from 2 documents');
+    await page.locator('.toast', { hasText: 'Sam Example taken off 2 papers' }).getByRole('button', { name: 'Undo' }).click();
     await expect.poll(names).toEqual(['Alex Example, Sam Example', 'Sam Example']);
   });
 });
 
-// How the selection bar is animated in the very turn that ends the selection.
-const leaving = (page) => page.evaluate(() => {
-  document.querySelector('.selection [aria-label="End selection"]').click();
-  const bar = document.querySelector('.selection');
-  return bar && `${getComputedStyle(bar).animationName}, ${bar.inert ? 'inert' : 'live'}`;
-});
-
-for (const [motion, left] of [['no-preference', 'fade-out, inert'], ['reduce', 'none']]) {
-  test(`an ended selection's bar goes out of reach at once, with motion ${motion}`, async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: motion });
-    await page.goto('/#/library');
-    const select = page.getByRole('button', { name: 'Select', exact: true });
-    await select.click();
-    const toolbar = page.getByRole('toolbar', { name: 'Selection' });
-    await expect(toolbar).toBeVisible();
-    if (motion === 'reduce') {
-      expect(await leaving(page)).toMatch(/, inert$/);
-      await expect(page.locator('.selection')).toBeHidden();
-    } else expect(await leaving(page)).toBe(left);
-    // Begun again at once: a new bar, which works.
-    await select.click();
-    await expect(toolbar).toBeVisible();
-    await toolbar.getByRole('button', { name: 'End selection' }).click();
-    await expect(page.locator('.selection')).toHaveCount(0);
+test.describe('with the whole page in', () => {
+  test('Select in the bar, a tick and Done pick and end', { tag: '@together' }, async ({ page, isMobile }) => {
+    test.skip(isMobile, 'a phone has no Select: picking starts with a finger held');
+    await open(page);
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await cards(page).first().getByRole('checkbox').click();
+    await expect(cards(page).first().getByRole('checkbox')).toHaveAttribute('aria-checked', 'true');
+    await expect(bar(page)).toContainText('1 picked');
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(bar(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Select', exact: true })).toBeFocused();
   });
-}
 
-test('on a low screen the search bar steps aside while choosing, and the list stays where it was', async ({ page }) => {
-  await page.setViewportSize({ width: 844, height: 390 });
-  await open(page);
-  await page.evaluate(() => scrollTo(0, 500));
-  const search = page.getByRole('search');
-  await page.getByRole('button', { name: 'Select', exact: true }).click();
-  await expect(bar(page)).toBeVisible();
-  await expect(search).toBeHidden();
-  const at = await page.evaluate(() => scrollY);
-  await page.keyboard.press('Escape');
-  await expect(bar(page)).toHaveCount(0);
-  await expect(search).toBeVisible();
-  expect(await page.evaluate(() => scrollY)).toBe(at);
-});
-
-test('on a low screen the search can still be changed while choosing', async ({ page, hasTouch }) => {
-  await page.setViewportSize({ width: 844, height: 390 });
-  const { documents } = await (await page.request.get('/api/documents?limit=1')).json();
-  await open(page);
-  await page.getByRole('button', { name: 'Select', exact: true }).click();
-  await rows.first().getByRole('checkbox').click();
-  await bar(page).getByRole('button', { name: 'Search' }).click();
-  const box = page.getByRole('combobox', { name: 'Search' });
-  await expect(box).toBeFocused();
-  await expect(bar(page)).toBeHidden();
-  await box.fill(documents[0].title);
-  await expect(page.getByText('With your words')).toBeVisible();
-  // Its own buttons are pressed without the bar going from under them.
-  await page.getByRole('button', { name: 'Clear search' }).click();
-  await expect(page.getByText('With your words')).toHaveCount(0);
-  await expect(box).toBeFocused();
-  // A sheet opened from the search gives the keyboard back to it.
-  await page.getByRole('button', { name: /^Filters/ }).click();
-  await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(box).toBeFocused();
-  // Escape shuts the panel, then empties the search, and once more goes back to the selection.
-  await box.fill('water');
-  await expect(page.getByRole('listbox', { name: 'What to show' })).toBeVisible();
-  await box.press('Escape');
-  await box.press('Escape');
-  await expect(box).toHaveValue('');
-  await expect(box).toBeFocused();
-  await box.press('Escape');
-  await expect(bar(page).getByRole('button', { name: '1 selected' })).toBeFocused();
-  await expect(box).toBeHidden();
-});
-
-test('ticks made under Best match are still counted once the search is cleared', async ({ page, hasTouch }) => {
-  const { documents } = await (await page.request.get('/api/documents?sort=title&limit=200')).json();
-  // Three rows to a page, so that the ticked document is not among those the cleared list loads.
-  await moreToLoad(page, documents.length);
-  await open(page);
-  await page.getByRole('button', { name: /^Sort: / }).click();
-  await page.getByRole('menuitemradio', { name: 'Title A–Z' }).click();
-  await (await searchBox(page)).fill(documents.at(-1).title);
-  await expect(page.getByText('With your words')).toBeVisible();
-  await page.getByRole('button', { name: 'Sort: Title' }).click();
-  await page.getByRole('menuitemradio', { name: 'Best match' }).click();
-  await expect(page).toHaveURL(/sort=best/);
-  await selectFirst(page, hasTouch);
-  await rows.and(page.locator(`[data-id="${documents.at(-1).id}"]`)).getByRole('checkbox').click();
-  const asked = page.waitForResponse(/\/api\/documents\/ids\?/);
-  await page.getByRole('button', { name: 'Clear search' }).click();
-  expect((await asked).status()).toBe(200);
-});
-
-test('a new sender is not offered beside the stored name written with another apostrophe', async ({ page, hasTouch }) => {
-  await page.route('**/api/values/sender**', (route) => route.fulfill({ json: { values: [{ id: 1, name: 'O’Brien José', count: 1 }] } }));
-  await open(page);
-  await selectFirst(page, hasTouch);
-  await rows.first().getByRole('checkbox').click();
-  await bar(page).getByRole('button', { name: 'Details' }).click();
-  await page.getByRole('menuitem', { name: 'Sender…' }).click();
-  const finder = page.getByRole('dialog');
-  const asked = (q) => page.waitForResponse((r) => new URL(r.url()).searchParams.get('q') === q);
-  let answer = asked("o'brien josé");
-  await finder.getByRole('searchbox').fill("o'brien josé");
-  await answer;
-  await expect(finder.getByRole('button', { name: /O’Brien José/ })).toBeVisible();
-  await expect(finder.getByRole('button', { name: /New sender/ })).toHaveCount(0);
-  // An accent is part of the name, as the server has it.
-  answer = asked("O'Brien Jose");
-  await finder.getByRole('searchbox').fill("O'Brien Jose");
-  await answer;
-  await expect(finder.getByRole('button', { name: /New sender/ })).toBeVisible();
+  test('picks stay while their papers leave the page', { tag: '@together' }, async ({ page }) => {
+    await open(page);
+    await run(page, 'start');
+    await cards(page).first().click();
+    const id = await idOf(cards(page).first());
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    await page.evaluate(() => scrollTo(0, 0));
+    await expect(page.locator(`.l-card[data-id="${id}"]`)).toHaveClass(/\bpicked\b/);
+    await expect(bar(page)).toContainText('1 picked');
+  });
 });

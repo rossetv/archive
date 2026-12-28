@@ -1,1 +1,54 @@
-.l-pick { display: flex; gap: var(--space-8); }
+/* Picking several: the bar over the search, its menus, and what a picked paper looks like. */
+
+.l-pick.bar { bottom: calc(var(--safe-bottom) + 92px); flex-direction: column; height: auto; min-height: var(--size-bar); max-width: min(900px, calc(100% - 2 * var(--space-24))); padding: 0 var(--space-6) 0 var(--space-16); gap: 0; }
+.l-pick.bar:has(.l-pick-note:not([hidden])) { border-radius: var(--radius-toast); }
+.l-pick.leaving { pointer-events: none; animation: fade-out var(--duration-exit) var(--easing-in) forwards; }
+.l-pick-row { display: flex; align-items: center; gap: var(--space-2); height: var(--size-bar); max-width: 100%; }
+.l-pick-hand { display: flex; padding: 0 var(--space-8) 0 var(--space-4); }
+.l-pick-hand > span { display: block; flex: none; width: 24px; margin-right: -9px; aspect-ratio: 210 / 297; overflow: hidden; border-radius: 2px; background: var(--colour-paper); box-shadow: var(--elevation-thumb); }
+.l-pick-hand > span:nth-child(odd) { rotate: -6deg; }
+.l-pick-hand > span:nth-child(even) { rotate: 5deg; }
+.l-pick-hand img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.l-pick-count { margin-right: var(--space-6); padding-left: var(--space-8); font-weight: var(--font-weight-semibold); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.l-pick-all[hidden] { display: none; }
+.l-pick .tool[aria-disabled='true'], .l-pick .icon-btn[aria-disabled='true'] { opacity: 0.45; cursor: default; }
+.l-pick-row .icon-btn { width: var(--size-touch); height: var(--size-touch); flex: none; }
+.l-pick-note { display: flex; align-items: center; justify-content: center; gap: var(--space-4); padding-top: var(--space-6); font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
+.l-pick-note[hidden] { display: none; }
+
+/* A phone's menu is a sheet as wide as the screen. */
+@media (width >= 700px) {
+  .l-pick-menu.drop { width: 236px; }
+  .l-pick-menu.drop:has(.l-pick-finder .field) { width: 292px; }
+}
+.l-pick-menu .m-item > span:has(> .art-folder) { display: flex; align-items: center; gap: var(--space-10); min-width: 0; overflow-wrap: anywhere; }
+.l-pick-finder .m-new { display: flex; gap: var(--space-8); padding: var(--space-6) var(--space-8); }
+.l-pick-finder .field { flex: 1; min-width: 0; }
+.l-pick-finder .step-error { padding: 0 var(--space-12); }
+.l-pick-results { display: grid; gap: var(--space-2); max-height: 40vh; overflow-y: auto; }
+.l-pick-results .m-item { min-width: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .l-pick.leaving { display: none; }
+}
+
+/* Too narrow for the names: the icons stay, each named for a screen reader. */
+@media (width < 1000px) { .l-pick-hand { display: none; } }
+@media (width < 860px) {
+  .l-pick .tool:not(.l-pick-all) .lbl { display: none; }
+  .l-pick .tool:not(.l-pick-all) { padding: 0 var(--space-10); }
+}
+
+/* There the small desk stands above the search, and the bar above that. */
+@media (700px <= width < 1000px) { .l-pick.bar { bottom: calc(var(--safe-bottom) + 156px); } }
+
+/* On a phone the bar takes the place of the one at the foot. */
+@media (width < 700px) {
+  .l-pick.bar { bottom: calc(var(--safe-bottom) + var(--space-10)); z-index: calc(var(--z-bar) + 12); width: calc(100% - var(--space-24)); max-width: calc(100% - var(--space-24)); height: auto; min-height: var(--size-bar-phone); padding: 0 var(--space-4) 0 var(--space-12); }
+  .l-pick-row { width: 100%; height: var(--size-bar-phone); justify-content: space-between; gap: 0; }
+  .l-pick-all, .l-pick .sep { display: none; }
+  .l-pick-count { margin: 0; padding: 0; }
+  .l-pick .tool { min-width: var(--size-touch); padding: 0; }
+  .l-pick:where(.typing *) { visibility: hidden; }
+}
+@media (width < 380px) { .l-pick .tool, .l-pick-row .icon-btn { min-width: 38px; width: 38px; } }

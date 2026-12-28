@@ -30,6 +30,8 @@ let moved = null; // what a change reached, until the list says whether that is 
 let noIds = false; // the server cannot list every match
 let el = null;
 let parts = null;
+let jump = null; // the way to the bar, which stands after the whole page
+let from = null; // where the keyboard was when it came to that
 let watcher = null;
 const seen = new Map(); // picked papers as last loaded, by id: their pictures, titles and names
 const inPile = new Map(); // the ids of a pile picked, by its key, under the filters in `inPileFor`
@@ -72,10 +74,34 @@ function redraw() {
 
 export function start() {
   if (!M.ctx.can('edit') || T.unchecked) return;
+  // A phone's Select hides as picking starts, and would leave the keyboard nowhere.
+  const hides = document.activeElement?.matches('.l-pick-select:focus-visible');
   // A search still holding the keyboard would keep the bar out of sight.
   T.input?.blur();
   T.selecting = true;
   redraw();
+  if (hides) {
+    from = T.orderButton;
+    jump.focus({ preventScroll: true });
+  }
+}
+
+const toBar = () => [parts.all, ...parts.tools, parts.cross].find((b) => b.checkVisibility({ visibilityProperty: true }))?.focus({ preventScroll: true });
+
+// From a picked paper Tab goes to the way to the bar first, and from there on as it would have.
+export function tab(e) {
+  if (!selectionOn() || !el || el.inert) return;
+  const at = document.activeElement;
+  if (at === jump) {
+    // Shift goes back to where it came from; Tab goes on past a paper, and to the button beside a Select that hid.
+    const stay = e.shiftKey || from === T.orderButton;
+    from?.focus({ preventScroll: true });
+    if (stay && document.activeElement === from) e.preventDefault();
+  } else if (!e.shiftKey && at?.matches('.l-card.picked')) {
+    e.preventDefault();
+    from = at;
+    jump.focus({ preventScroll: true });
+  }
 }
 
 export function pick(id, range = false) {
@@ -136,7 +162,7 @@ function keepKeyboard(at, shown) {
   const now = document.activeElement;
   // A bar on its way out may still hold it.
   if (now !== document.body && !(el?.inert && el.contains(now))) return;
-  if (el?.isConnected && !el.inert) return [parts.all, ...parts.tools, parts.cross].find((b) => !b.hidden).focus({ preventScroll: true });
+  if (el?.isConnected && !el.inert) return toBar();
   const ids = shownIds();
   if (!toPaper(ids[Math.min(at, ids.length - 1)], shown)) (T.openEl?.querySelector('h1') || T.selectBtn)?.focus({ preventScroll: true });
 }
@@ -384,6 +410,7 @@ function dismiss() {
   if (!old || old.inert) return;
   old.inert = true;
   old.classList.add('leaving');
+  jump.remove();
   const gone = () => old.remove();
   old.addEventListener('animationend', gone);
   setTimeout(gone, 250);
@@ -413,7 +440,9 @@ export function drawPicked() {
   if (!el || el.inert || !T.barHost.contains(el)) {
     el?.remove();
     el = build();
-    T.barHost.append(el);
+    jump?.remove();
+    jump = h('button', { type: 'button', class: 'btn primary l-pick-jump', tabindex: '-1', onclick: toBar }, 'To the picking bar');
+    T.barHost.append(jump, el);
   }
   heal();
   if (letGo()) return;

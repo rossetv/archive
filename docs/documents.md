@@ -16,13 +16,13 @@ The details are beside the page; on a phone, press the line under the title. Ope
 
 ## Check
 
-When Archive is not sure, can hardly read a scan or finds no date, the document waits under **Needs a look**. Press **Review** and answer one question at a time. What you set by hand is never overwritten.
+When Archive is not sure, can hardly read a scan or finds no date, the document waits on the pile in **Activity**. Answer there, one question at a time, or press the paper to see it large. What you set by hand is never overwritten.
 
 Or open the document: its questions are with its details, and where Archive knows where it read an answer, a frame on the page shows it. On a phone a question is one line above the tabs; press **Answer** for the answers, one question at a time.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/review-dark.webp">
-  <img alt="Review shows the page with the sender marked, asks who it is from and offers the answers as buttons" src="images/review-light.webp">
+  <img alt="A paper grown large in Activity: its page with the sender marked, and beside it the question who it is from, the answers as buttons and the paper’s details" src="images/review-light.webp">
 </picture>
 
 ## Classification rules
@@ -50,7 +50,7 @@ When you save an instruction or an attribute's rule, the AI checks it:
 - An instruction or rule that filing cannot follow says **Can't work** (red) or **Could be better** (amber). Open it for the reason and, where there is one, a suggestion: press **Use this instruction** (or **Use this rule**) and save, or **Keep mine**. An instruction in a clash shows only the clash until you change or keep it.
 - One the AI has yet to judge says **Not checked yet**, or why its check failed, with **Try again**. Fixed collection rules, such as "email from this address", are not checked.
 
-Clashes and those that can't work also wait in **Activity**, under **Needs a look**, for those who may change settings (for collection rules, who also see every collection).
+Clashes and those that can't work also wait in **Activity**, as a note on the pile, for those who may change settings (for collection rules, who also see every collection).
 
 The check never blocks a save. It uses your own AI key and the model you chose for filing. It goes on after you leave the page, covers what you already have once after an update that changes what it checks, and tries again later where the AI did not answer. Instructions that did not pass are checked again after you turn an attribute on or off or add one. Default instructions left as shipped are not compared with each other, except when you put one back. It is an AI's judgement and can be wrong.
 
@@ -69,7 +69,7 @@ On an attribute's own page you can:
 
 - rename it and reword its rule, ready-made ones included;
 - limit it to some collections, under **Where it applies**. The AI fills it in only there;
-- choose **Ask me**, so that a document waits under **Needs a look** when the AI is unsure, or **Leave it empty**;
+- choose **Ask me**, so that a document waits for your answer in **Activity** when the AI is unsure, or **Leave it empty**;
 - rename, merge and delete the names in its list. Archive remembers a merged or renamed name, so you do not merge it twice;
 - merge it into another attribute of the same kind that is on (one name can also go into several names).
 
@@ -103,7 +103,7 @@ Turn on **Account**, and the letters a provider sends about one account come tog
 
 - On scans and photos, Archive draws no frame around the ID it read.
 - A scanner's PDF with its own text layer counts as digital: a misread ID becomes a new account without a question. Merge the two.
-- If a provider's letters all print two numbers, filling in filed documents leaves Account empty on them until you answer for one in **Review**. Then run it again.
+- If a provider's letters all print two numbers, filling in filed documents leaves Account empty on them until you answer for one in **Activity**. Then run it again.
 - Amounts are not converted between currencies: filtering from 50 to 200 compares the figures.
 
 ## Documents already filed

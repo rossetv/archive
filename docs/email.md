@@ -45,9 +45,9 @@ A message is held, and nothing is filed, when:
 - your mail provider, or Amazon, does not confirm who sent it (SPF, DKIM or DMARC), or the lines of its header end in different ways, so that this cannot be relied on. **Turn away forged senders**, under **Trust**, switches this check off; do that only if your provider adds no such results. It is one setting for both kinds of inbox, so keep it on with Amazon SES and look at it when you change the kind;
 - it has still failed to file after a day.
 
-Held mail waits under **Activity** for up to 30 days, where an admin files it once, allows the sender or discards it. A message with more than 50 files stays there after the first 50 are filed: file it once more for the next 50.
+Held mail waits in **Activity**, as envelopes, for up to 30 days, where an admin files it once, allows the sender or discards it. A message with more than 50 files stays there after the first 50 are filed: file it once more for the next 50.
 
-On each held message, **File…** asks whether to file **Only this email** or **This sender from now on**, and whom to **File as**; a message that may be forged offers no way to allow its sender. **Discard** throws it away.
+Press **File…** on an envelope to open the email. Choose whom to **File as** and, under **Next time**, **Only this email** or **This sender from now on**; a message that may be forged offers no way to allow its sender. **Discard** throws it away.
 
 ## Confirmation emails
 

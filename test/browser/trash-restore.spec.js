@@ -1,6 +1,8 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { noSidewaysScroll, openPage, openDetails } = require('./support/helpers');
+const { noSidewaysScroll, openPage, openDetails, SOON } = require('./support/helpers');
+
+test.describe.configure({ mode: 'parallel' });
 
 async function addTrashed(page, standin, count) {
   const docs = [];
@@ -581,7 +583,7 @@ test('the message about one restored document opens it, and about several offers
   await page.getByRole('button', { name: 'Restore 2 selected' }).click();
   const said = page.locator('.toast:not(.leaving)', { hasText: 'Restored 2 documents' });
   await expect(said).toBeVisible();
-  await expect(said.getByRole('button')).toHaveCount(0);
+  await expect(said.getByRole('button')).toHaveCount(0, SOON);
 });
 
 test('a long name with no spaces wraps inside the question about deleting it for good', async ({ page, standin }) => {

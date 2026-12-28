@@ -1,6 +1,8 @@
 const { test, expect } = require('./support/fixtures');
 const { searchBox } = require('./support/helpers');
 
+test.describe.configure({ mode: 'parallel' });
+
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUQAAAABJRU5ErkJggg==', 'base64');
 const rows = (page) => page.locator('#results .entry');
 

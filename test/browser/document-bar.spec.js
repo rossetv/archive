@@ -3,6 +3,7 @@
 const { test, expect } = require('./support/fixtures');
 
 test.use({ standinFlags: ['-pages'] });
+test.describe.configure({ mode: 'parallel' });
 
 const bar = (page) => page.getByRole('toolbar', { name: 'Document' });
 const counter = (page) => page.locator('.bar.doc .at .count');

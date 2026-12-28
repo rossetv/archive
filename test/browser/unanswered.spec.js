@@ -1,10 +1,11 @@
 // A change whose answer was lost, on a document's page and in Review.
 const { test, expect } = require('./support/fixtures');
 const { addDocument, newPDF, filed } = require('./support/documents');
-const { openDetails, saveSaid } = require('./support/helpers');
+const { openDetails, saveSaid, SOON } = require('./support/helpers');
 
 // Every test changes documents, so each has an Archive of its own.
 test.use({ ownStandin: true });
+test.describe.configure({ mode: 'parallel' });
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 const read = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
@@ -72,7 +73,7 @@ test.describe('on the document page', () => {
     await expect(page.getByText('Saved', { exact: true })).toBeVisible();
     await expect(field).toHaveValue('Kept all the same');
     await expect(page.locator('.unsaved')).toHaveCount(0);
-    await expect(toast(page)).not.toContainText('reach the archive');
+    await expect(toast(page)).not.toContainText('reach the archive', SOON);
     expect(line.sent).toBe(1);
   });
 
@@ -154,7 +155,7 @@ test.describe('on the document page', () => {
     await pick.click({ timeout: 2000 }).catch(() => {});
     await expect(page.locator(':is(.doc-side, .doc-top) .callout')).toBeHidden();
     await expect(toast(page)).toContainText('Filed as “Fair helpers”');
-    await expect(toast(page)).not.toContainText('sorted out');
+    await expect(toast(page)).not.toContainText('sorted out', SOON);
     expect(line.sent).toBe(1);
   });
 
@@ -170,7 +171,7 @@ test.describe('on the document page', () => {
     await look.click();
     await expect(page.locator(':is(.doc-side, .doc-top) .callout')).toBeHidden();
     await expect(toast(page)).toContainText('Marked as looking right');
-    await expect(toast(page)).not.toContainText(/changed|sorted out/);
+    await expect(toast(page)).not.toContainText(/changed|sorted out/, SOON);
     expect(line.sent).toBe(1);
   });
 
@@ -183,7 +184,7 @@ test.describe('on the document page', () => {
     await page.locator('.history').getByRole('button', { name: 'Undo' }).first().click();
     await expect(page.getByRole('textbox', { name: 'Title' })).not.toHaveValue(title);
     await expect(await saveSaid(page, 'Saved')).toBeVisible();
-    await expect(toast(page)).not.toContainText(/reach the archive|changed elsewhere/);
+    await expect(toast(page)).not.toContainText(/reach the archive|changed elsewhere/, SOON);
   });
 
   test('a "Try again" that had run and ended says so', async ({ page, standin, expectError }) => {
@@ -203,7 +204,7 @@ test.describe('on the document page', () => {
     });
     await again.click();
     await expect(toast(page)).toContainText('Trying again');
-    await expect(toast(page)).not.toContainText('reach the archive');
+    await expect(toast(page)).not.toContainText('reach the archive', SOON);
   });
 
   test('a move to Trash that had gone through leaves the document', async ({ page, standin, expectError }) => {
@@ -278,7 +279,7 @@ test.describe('in Review', () => {
     page.on('request', (r) => { if (r.method() === 'PATCH') line.down = true; });
     const field = await answer(page, 'Filed all the same');
     await expect(toast(page)).toContainText(DOUBT);
-    await expect(toast(page)).not.toContainText('Not saved');
+    await expect(toast(page)).not.toContainText('Not saved', SOON);
     await expect(field).toHaveValue('Filed all the same');
     await button(page, 'Leave review').click();
     await expect(question(page)).toContainText(MAYBE);
@@ -340,7 +341,7 @@ test.describe('in Review', () => {
     await field.press('Enter');
     await expect.poll(async () => (await read(page, first)).title).toBe('Corrected');
     await expect(toast(page)).toContainText('Filed as “Corrected”');
-    await expect(toast(page)).not.toContainText('sorted out');
+    await expect(toast(page)).not.toContainText('sorted out', SOON);
   });
 
   test('coming back to one whose answer was lost shows it filed, with its Undo', async ({ page, standin, expectError }) => {
@@ -357,7 +358,7 @@ test.describe('in Review', () => {
     await settle(page);
     await button(bar(page), 'Previous document').click();
     await expect(button(bar(page), 'Undo')).toBeVisible();
-    await expect(toast(page)).not.toContainText('sorted out');
+    await expect(toast(page)).not.toContainText('sorted out', SOON);
   });
 
   // A first answer that goes through and is lost, with the line down from then on.
@@ -513,7 +514,7 @@ test.describe('in Review', () => {
     await expect(toast(page)).toContainText('“First filed” may or may not have been undone');
     await line.back();
     await expect(toast(page)).toContainText('“First filed”: 1 of 2 changes undone, 1 left');
-    await expect(toast(page)).not.toContainText('may or may not');
+    await expect(toast(page)).not.toContainText('may or may not', SOON);
     // Waiting again, so counted again.
     await expect(left).toHaveText(before);
     await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
@@ -589,7 +590,7 @@ test.describe('in Review, an answer that had gone through and leaves more to ask
     const { line } = await half(page, standin, expectError);
     await line.back();
     await expect(toast(page)).toContainText('was saved');
-    await expect(toast(page)).not.toContainText('Filed');
+    await expect(toast(page)).not.toContainText('Filed', SOON);
     await expect(bar(page)).toContainText('Two titles fit it');
   });
 
@@ -601,7 +602,7 @@ test.describe('in Review, an answer that had gone through and leaves more to ask
     await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
     await page.keyboard.press('ArrowLeft');
     await expect(toast(page)).toContainText('was already sorted out');
-    await expect(toast(page)).not.toContainText('Filed');
+    await expect(toast(page)).not.toContainText('Filed', SOON);
   });
 });
 

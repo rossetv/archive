@@ -4,6 +4,8 @@ const { test, expect } = require('./support/fixtures');
 const { filed } = require('./support/documents');
 const { openDetails, closeDetails } = require('./support/helpers');
 
+test.describe.configure({ mode: 'parallel' });
+
 // The seeded document with twelve pages.
 async function longDocument(page) {
   const { documents } = await (await page.request.get('/api/documents?limit=60')).json();

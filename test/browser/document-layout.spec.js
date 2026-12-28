@@ -2,6 +2,7 @@
 const { test, expect } = require('./support/fixtures');
 
 test.use({ standinFlags: ['-pages'] });
+test.describe.configure({ mode: 'parallel' });
 
 const leaf = (page, n, of = 48) => page.getByRole('group', { name: `Page ${n} of ${of}`, exact: true });
 const counter = (page) => page.locator('.bar.doc .at .count');
@@ -123,16 +124,22 @@ test('Back from page 17 is one step to the list where it was left, and Forward a
   const restoration = () => page.evaluate(() => history.scrollRestoration);
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, samples.agreement);
   await expect.poll(restoration).toBe('manual');
+  // Until it has taken its own shape, a landscape one, what is on it is still to move.
+  await expect.poll(() => leaf(page, 17).evaluate((el) => el.offsetHeight / el.offsetWidth)).toBeLessThan(1);
   await leaf(page, 17).evaluate((el) => el.scrollIntoView({ behavior: 'instant' }));
   await expect(page).toHaveURL(/page=17/);
-  // Part of the way down it, once that has been kept.
-  const kept = () => page.evaluate(() => JSON.stringify(history.state.spot?.at ?? null));
-  await expect.poll(kept).toContain('"n":17');
-  const before = await kept();
+  await expect(page.getByRole('img', { name: 'Page 17 of 48', exact: true })).toBeVisible();
+  // Part of the way down it.
   await page.evaluate(() => scrollBy(0, 300));
   await expect.poll(() => topOf(page, 17)).toBeLessThan(0);
   const spot = await topOf(page, 17);
-  await expect.poll(kept).not.toBe(before);
+  // How far the spot kept for Back is from where it was on the screen.
+  await expect.poll(() => page.evaluate(() => {
+    const { at } = history.state.spot ?? {};
+    if (!at) return Infinity;
+    const r = document.querySelectorAll('.leaf')[at.n - 1].getBoundingClientRect();
+    return Math.abs(r.top + at.fy * r.height + at.over - at.y);
+  })).toBeLessThanOrEqual(1);
   // On a short window the next page fills more of it by now.
   const said = await counter(page).textContent();
 

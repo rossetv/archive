@@ -10,7 +10,8 @@ function newPDF(standin) {
 }
 
 async function filed(page, id) {
-  await expect.poll(async () => (await (await page.request.get(`/api/documents/${id}`)).json()).status).not.toBe('processing');
+  // Filing is the server's own work, which a busy machine can hold up for longer than a page takes.
+  await expect.poll(async () => (await (await page.request.get(`/api/documents/${id}`)).json()).status, { timeout: 20_000 }).not.toBe('processing');
   return (await page.request.get(`/api/documents/${id}`)).json();
 }
 

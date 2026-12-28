@@ -59,6 +59,8 @@ export const canLeave = () => active?.mod.canLeave?.() ?? true;
 // Rewrites the address of the screen on show: the entry keeps its place in history, and Back knows where to return.
 // more: what the screen keeps in the entry's state.
 export function replace(hash, more) {
+  // Going back has already put another screen's address there, while this one waits for a save.
+  if (active && parse().name !== active.name) return;
   history.replaceState(more ? { ...history.state, ...more } : history.state, '', hash);
   // Or a link back to the address as it was before would look like no change.
   steps.heard();

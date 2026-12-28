@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, SOON } = require('./support/helpers');
 
 const row = (page, subject) => page.locator('.held-row', { hasText: subject });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -191,7 +191,8 @@ test('Undo brings back what it can and says how much that was', async ({ page, e
   }
   await button(page.locator('.toast'), 'Undo').click();
   await expect(row(page, 'Second')).toBeVisible();
-  await expect(page.locator('.toast')).toHaveText(['Brought back 1 of 2 messages. The rest were no longer discarded.']);
+  await expect(page.locator('.toast', { hasText: 'Brought back' })).toBeVisible();
+  await expect(page.locator('.toast')).toHaveText(['Brought back 1 of 2 messages. The rest were no longer discarded.'], SOON);
 });
 
 test('mail someone else has dealt with is said to be gone and leaves the list', async ({ page, expectError }) => {

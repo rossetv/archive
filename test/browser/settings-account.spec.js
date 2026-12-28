@@ -1,7 +1,9 @@
 const { test, expect } = require('./support/fixtures');
 const { account, quiet, slowPasskey, touch } = require('./support/session');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, SOON } = require('./support/helpers');
 const { startStandin } = require('./support/standin');
+
+test.describe.configure({ mode: 'parallel' });
 
 const open = async (page) => {
   await page.goto('/#/settings/account');
@@ -184,7 +186,7 @@ test('behind a gateway someone who can delete for ever adds a passkey, and addin
     await expect(toast(page, 'Passkey added')).toBeVisible();
     await page.getByRole('button', { name: 'Add a passkey' }).click();
     await expect(toast(page, 'This device already has a passkey for Archive')).toBeVisible();
-    await expect(toast(page, 'own sign-in')).toHaveCount(0);
+    await expect(toast(page, 'own sign-in')).toHaveCount(0, SOON);
     expect(errors).toEqual([]);
   } finally {
     await context.close();

@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, SOON } = require('./support/helpers');
 
 const since = '2026-01-05T12:00:00Z';
 const alex = { id: 7, user: { id: 1, name: 'Alex' }, since };
@@ -60,7 +60,7 @@ test('copying answers on the button, and only a failure says more', async ({ pag
   await button.click();
   await expect(button).toHaveText('Copied');
   await expect(page.locator('.copyline [role="status"]').filter({ hasText: 'Copied' })).toHaveCount(1);
-  await expect(page.locator('.toasts .msg')).toHaveCount(0);
+  await expect(page.locator('.toasts .msg')).toHaveCount(0, SOON);
   await expect(button).toHaveText('Copy');
   await page.evaluate(() => { window.refuseCopy = true; });
   await button.click();

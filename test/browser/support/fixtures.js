@@ -1,29 +1,13 @@
 // Every spec imports test and expect from here: a signed-in page on its own made-up Archive, and a
 // failure for any page error, console error, CSP violation or request that leaves the machine.
 const base = require('@playwright/test');
-const { startStandin } = require('./standin');
+const { drawOne } = require('./draw-one');
+const { kind, startStandin } = require('./standin');
 
-const start = (flags) => startStandin(['-docs', '12', ...flags]);
+// The first to ask for a kind of stand-in waits while it is built, the largest for a minute on a busy machine.
+const BUILT = 120_000;
 
-// On CI, WebKit can draw no frame for seconds on the first document of a run, and a page's picture is asked for only
-// once it does. This draws one, by looking only, so that no test is the one that waits.
-async function drawOne(browser, standin) {
-  const context = await browser.newContext({ ignoreHTTPSErrors: true });
-  try {
-    const { info, url } = standin;
-    if (info.mode === 'access') await context.setExtraHTTPHeaders({ 'Cf-Access-Jwt-Assertion': info.alex.access_jwt });
-    else await context.addCookies([{ name: '__Host-archive', value: info.alex.session, domain: new URL(url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
-    const page = await context.newPage();
-    const drawn = (selector) => page.waitForFunction((s) => [...document.querySelectorAll(s)].some((img) => img.naturalWidth > 0), selector, { timeout: 60_000 });
-    await page.goto(`${url}/#/library`);
-    await drawn('.thumb img');
-    const { documents } = await (await page.request.get(`${url}/api/documents`)).json();
-    await page.goto(`${url}/#/doc/${documents[0].id}`);
-    await drawn('.reader img');
-  } finally {
-    await context.close();
-  }
-}
+const start = (flags) => startStandin(kind(flags));
 
 // WebKit logs a module still loading as its page is left in the same words as a broken one. It is let off only
 // where the main frame went to another document then, and no script of that page went wrong in any other way.
@@ -72,7 +56,7 @@ const test = base.test.extend({
     if (shared) await (await shared).stop();
   }, { scope: 'worker' }],
 
-  // Making a stand-in's data takes seconds, so the next test's is started while this one runs.
+  // A stand-in takes a moment to start, so the next test's is started while this one runs.
   freshStandin: [async ({ standinFlags }, use) => {
     let next;
     await use(() => {
@@ -92,16 +76,16 @@ const test = base.test.extend({
   }, { scope: 'worker' }],
 
   // Once in each worker's browser, before its first test. An empty Archive has nothing to draw.
-  warmed: [async ({ browser, standinFlags, sharedStandin }, use) => {
-    if (!standinFlags.includes('-empty')) await drawOne(browser, await sharedStandin());
+  warmed: [async ({ browser, browserName, standinFlags, sharedStandin }, use) => {
+    if (browserName === 'webkit' && !standinFlags.includes('-empty')) await drawOne(browser, await sharedStandin());
     await use();
-  }, { scope: 'worker', auto: true, timeout: 60_000 }],
+  }, { scope: 'worker', auto: true, timeout: BUILT }],
 
   standin: [async ({ ownStandin, sharedStandin, freshStandin }, use) => {
     const standin = await (ownStandin ? freshStandin() : sharedStandin());
     await use(standin);
     if (ownStandin) await standin.stop();
-  }, { timeout: 60_000 }],
+  }, { timeout: BUILT }],
 
   // Long, mixed and tall documents, for a file that says test.use({ standinFlags: ['-pages'] }). Their ids by
   // name: bill (3 pages, "standing charge" on 2 and 3), agreement (48 pages, 17 and 31 landscape), receipt (one
@@ -132,7 +116,7 @@ const test = base.test.extend({
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   },
 
-  context: async ({ context, standin, user, expectedErrors }, use) => {
+  context: async ({ context, browserName, standin, user, expectedErrors }, use) => {
     const problems = [];
     const { hostname } = new URL(standin.url);
 
@@ -144,8 +128,16 @@ const test = base.test.extend({
     await context.addInitScript(() => {
       // The app's scripts live under a hash of the release; any other address would load a second copy.
       window.appModule = (name) => import(new URL(name, document.querySelector('script[type=module]').src).href);
+      // The glow behind the page drifts into place for longer than most tests last. With no graphics chip, painting it
+      // anew all the while kept the machine busy, so here it starts in its place.
+      const settled = new CSSStyleSheet();
+      settled.replaceSync(':root { --duration-drift: 0s }');
+      document.adoptedStyleSheets.push(settled);
       addEventListener('securitypolicyviolation', (e) => window.reportViolation(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`));
     });
+    // With no graphics chip, WebKit holds the page for up to ten seconds to draw the cross-fade of a new theme. The theme
+    // then changes at once, as in a browser that has no cross-fades. Chromium's tests keep the fade.
+    if (process.env.CI && browserName === 'webkit') await context.addInitScript(() => { delete Document.prototype.startViewTransition; });
     context.on('weberror', (e) => problems.push({ text: `page error: ${e.error().stack || e.error().message}` }));
     context.on('console', (m) => {
       if (m.type() === 'error') problems.push({ text: m.text(), url: m.location().url, page: m.page(), at: Date.now() });

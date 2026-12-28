@@ -2,6 +2,8 @@ const { test, expect } = require('./support/fixtures');
 const { searchBox } = require('./support/helpers');
 const { answerFirstPages, endsSession, signIn, signOutFromMenu, ask } = require('./support/session');
 
+test.describe.configure({ mode: 'parallel' });
+
 const rows = (page) => page.locator('#results .entry');
 const row = (page, title) => page.locator('#results').getByRole('link', { name: title, exact: true });
 const billChip = (page) => page.getByRole('button', { name: /^Bill\s*\d+$/ });
@@ -18,7 +20,8 @@ async function longList(page) {
   const all = Array.from({ length: 130 }, (_, i) => (documents[i]
     || { ...documents[i % documents.length], id: 1000 + i, title: `Letter ${i}`, status: 'ready' }));
   // The made-up ones have no file: they are answered as a document with no picture is.
-  await page.route(/\/api\/documents\/1\d{3}\/thumb(\?|$)/, (route) => route.fulfill({ status: 204 }));
+  // On the context, which still answers while the page's own routes are taken away as the test ends.
+  await page.context().route(/\/api\/documents\/1\d{3}\/thumb(\?|$)/, (route) => route.fulfill({ status: 204 }));
   await page.route(/\/api\/documents\?/, (route) => {
     const q = new URL(route.request().url()).searchParams;
     const from = Number(q.get('cursor') || 0);
@@ -94,7 +97,16 @@ const search = (page) => page.getByRole('searchbox', { name: 'Search' });
 async function searched(page) {
   await answerFirstPages(page);
   await page.goto('/#/library');
-  await (await searchBox(page)).fill('water');
+  // A phone's Search pressed before the list is there is not heard.
+  await expect(rows(page).first()).toBeVisible();
+  const box = await searchBox(page);
+  // Both are waited for: one still on its way as the session ends is refused, which the browser logs.
+  const found = ['/api/documents', '/api/facets'].map((path) => page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === path && url.searchParams.get('q') === 'water';
+  }));
+  await box.fill('water');
+  await Promise.all(found);
   await expect(page).toHaveURL(/q=water/);
 }
 
@@ -170,6 +182,70 @@ test('coming back finds the pages loaded and the place in them, also after a rel
   await expect(rows(page)).toHaveCount(130);
   await stillThere();
 });
+
+test('a reload before the list come back to has been checked keeps its pages', async ({ page }) => {
+  await longList(page);
+  await page.goto('/#/library');
+  await showAll(page);
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await expect(rows(page)).toHaveCount(0);
+  // The check is still waiting for its answer as the page goes.
+  let hold = true;
+  await page.route(/\/api\/documents\?/, (route) => (hold ? undefined : route.fallback()));
+  const asked = page.waitForRequest(/\/api\/documents\?/);
+  await page.goBack();
+  await expect(rows(page)).toHaveCount(130);
+  await asked;
+  hold = false;
+  await page.reload();
+  await expect(rows(page)).toHaveCount(130);
+});
+
+test('a search cleared just before a reload does not come back', async ({ page }) => {
+  await page.goto('/#/library?q=zzzzqq');
+  await expect(page.locator('#q')).toHaveValue('zzzzqq');
+  await expect(page.getByRole('button', { name: 'Clear search' }).first()).toBeVisible();
+  // Leaves this search as the place kept.
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Clear search' }).first()).toBeVisible();
+  let hold = true;
+  await page.route(/\/api\/documents\?/, (route) => (hold ? undefined : route.fallback()));
+  const asked = page.waitForRequest(/\/api\/documents\?/);
+  await page.getByRole('button', { name: 'Clear search' }).first().click();
+  await asked;
+  await expect(page).toHaveURL(/#\/library$/);
+  hold = false;
+  await page.reload();
+  await expect(rows(page).first()).toBeVisible();
+  await expect(page).toHaveURL(/#\/library$/);
+  await expect(page.locator('#q')).toHaveValue('');
+});
+
+for (const [how, width] of [['the Search button', 390], ['the / key', 1280]]) {
+  test(`${how} pressed before the Library is there opens its search, with what was typed meanwhile`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    let arrive;
+    const arrived = new Promise((done) => { arrive = done; });
+    await page.route('**/js/library.js', async (route) => { await arrived; await route.continue(); });
+    // WebKit counts the held script as part of the page's loading.
+    await page.goto('/#/library?type=1', { waitUntil: 'commit' });
+    if (width < 700) {
+      const search = page.getByRole('button', { name: 'Search', exact: true });
+      await search.click();
+      // And again, as where a press on a button leaves the focus alone.
+      await search.evaluate((el) => el.click());
+    } else {
+      await expect(page.getByRole('button', { name: /^Account:/ })).toBeVisible();
+      await page.keyboard.press('/');
+    }
+    await page.keyboard.type('wat');
+    arrive();
+    await expect(page.locator('#q')).toBeFocused();
+    await expect(page.locator('#q')).toHaveValue('wat');
+    // The filter that came with the address is still on.
+    await expect(page).toHaveURL(/type=1/);
+  });
+}
 
 test('the refresh keeps pages, focus and scroll, and stops while the tab is hidden', async ({ page }) => {
   const all = await longList(page);

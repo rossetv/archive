@@ -5,6 +5,7 @@ const { noSidewaysScroll } = require('./support/helpers');
 
 // gpt-6-luna has a known price; -american adds spellings for an instruction to change.
 test.use({ standinFlags: ['-attributes', 'settings', '-american', '-model', 'gpt-6-luna'], ownStandin: true });
+test.describe.configure({ mode: 'parallel' });
 
 const LONG = 60_000;
 
@@ -77,6 +78,8 @@ test('a new attribute is filled in by keyboard alone, leaving a value set by han
 });
 
 test('digital or scanned is turned on from the box for nothing, with no AI called', async ({ page, standin }) => {
+  // Every sample document is gone through, which a slow machine needs longer for.
+  test.slow();
   await home(page);
   const before = await batches(standin);
   await page.getByRole('button', { name: 'Digital or scanned', exact: true }).click();

@@ -1,6 +1,8 @@
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
-const { account, endsSession, signOutFromMenu } = require('./support/session');
+const { account, answerFirstPages, endsSession, signOutFromMenu } = require('./support/session');
+
+test.describe.configure({ mode: 'parallel' });
 
 // The message on screen; the status role also reads each one out and marks loading.
 const message = (page) => page.locator('.toast:not(.leaving) .msg');
@@ -50,8 +52,8 @@ test('Show on the filing message lists the new documents first, from a search an
   const ids = await add();
   await expect(page).toHaveURL(/#\/library\?sort=added$/);
   // The page being left fades out as a copy, search box and all.
+  await expect(page.locator('#barhost #q')).toHaveValue('');
   await expect(page.locator('.leaving-page')).toHaveCount(0);
-  await expect(page.locator('#q')).toHaveValue('');
   for (const id of ids) await expect(page.locator(`#results .entry[data-id="${id}"]`)).toBeInViewport();
   await page.evaluate(() => scrollTo(0, 2000));
   await add();
@@ -175,9 +177,10 @@ test('a file pasted outside a text field is added, and words or a paste into a f
   await page.goto('/#/library');
   await expect(account(page)).toBeVisible();
   await paste(page.locator('body'), 'words');
-  await paste(page.locator('#q'), 'file');
+  await paste(page.locator('#q'), { name: 'field', text: {} });
   await paste(page.locator('body'), 'file');
-  await expect(tray(page)).toContainText('pasted.pdf');
+  // Files are sent one at a time in the order taken, so one wrongly taken before would be here too.
+  await expect.poll(() => sent).toContain('pasted.pdf');
   expect(sent).toEqual(['pasted.pdf']);
 });
 
@@ -195,6 +198,7 @@ test('a picture that comes with copied words is left, and a copied picture or fi
     await paste(page.locator('body'), { name, text });
     if (name !== 'cells') await expect(tray(page)).toContainText(`${name}.pdf`);
   }
+  await expect.poll(() => sent).toContain('finder.pdf');
   expect(sent).toEqual(['web.pdf', 'safari.pdf', 'finder.pdf']);
 });
 
@@ -206,14 +210,14 @@ test('nothing is pasted or dropped onto an open dialog', async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: 'Open dialog' });
   await expect(dialog).toBeVisible();
   await paste(page.locator('body'), 'file');
-  await drag(page, 'dragenter');
+  await drag(page, 'dragenter', 'over-dialog');
   await expect(veil(page)).toHaveCount(0);
-  await drag(page, 'drop');
+  await drag(page, 'drop', 'over-dialog');
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await drag(page, 'dragenter');
   await drag(page, 'drop');
-  await expect(tray(page)).toContainText('dragged.pdf');
+  await expect.poll(() => sent).toContain('dragged.pdf');
   expect(sent).toEqual(['dragged.pdf']);
 });
 
@@ -224,9 +228,9 @@ test('a picture dragged from the page is not added again, and a drag from outsid
   await expect(picture).toBeVisible();
   for (const ending of ['dragend', 'pointermove']) {
     await picture.dispatchEvent('dragstart');
-    await drag(page, 'dragenter');
+    await drag(page, 'dragenter', 'from-page');
     await expect(veil(page)).toHaveCount(0);
-    await drag(page, 'drop');
+    await drag(page, 'drop', 'from-page');
     // A row redrawn during the drag takes its dragend with it: moving the pointer afterwards says it is over.
     if (ending === 'dragend') await picture.dispatchEvent('dragend');
     else await page.mouse.move(5, 300);
@@ -234,7 +238,7 @@ test('a picture dragged from the page is not added again, and a drag from outsid
   await drag(page, 'dragenter');
   await expect(veil(page)).toHaveCount(1);
   await drag(page, 'drop');
-  await expect(tray(page)).toContainText('dragged.pdf');
+  await expect.poll(() => sent).toContain('dragged.pdf');
   expect(sent).toEqual(['dragged.pdf']);
 });
 
@@ -250,11 +254,11 @@ test('a file already in the archive is said to be', async ({ page, standin }) =>
 });
 
 // A file held over the window, as the browser reports it.
-const drag = (page, type) => page.evaluate((kind) => {
+const drag = (page, type, name = 'dragged') => page.evaluate(([kind, file]) => {
   const data = new DataTransfer();
-  data.items.add(new File(['%PDF dragged'], 'dragged.pdf', { type: 'application/pdf' }));
+  data.items.add(new File(['%PDF dragged'], `${file}.pdf`, { type: 'application/pdf' }));
   document.body.dispatchEvent(new DragEvent(kind, { dataTransfer: data, bubbles: true, cancelable: true }));
-}, type);
+}, [type, name]);
 const veil = (page) => page.getByRole('heading', { name: 'Drop to add to Archive' });
 
 // Changing pages takes the sign away, and goto may return before the page has heard of the change.
@@ -385,6 +389,7 @@ test('signing out drops the stored files', async ({ page, expectError }) => {
   await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
     ? route.fulfill({ status: 500, json: { error: 'disk full' } }) : route.fallback()));
   expectError(500, '/api/documents');
+  await answerFirstPages(page);
   await page.goto('/#/library');
   await expect(account(page)).toBeVisible();
   await page.evaluate(async () => (await window.appModule('upload.js')).uploadFiles([new File(['x'], 'mine.pdf')]));

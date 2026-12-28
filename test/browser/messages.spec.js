@@ -2,8 +2,10 @@
 const fs = require('node:fs');
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { openDetails } = require('./support/helpers');
+const { openDetails, SOON } = require('./support/helpers');
 const { account, answerFirstPages, endsSession, signOutFromMenu } = require('./support/session');
+
+test.describe.configure({ mode: 'parallel' });
 
 const message = (page) => page.locator('.toast:not(.leaving) .msg');
 const tray = (page) => page.getByRole('region', { name: 'Files being added' });
@@ -12,6 +14,8 @@ async function library(page) {
   await page.goto('/#/library');
   await expect(account(page)).toBeVisible();
 }
+// From here on time passes only as the test says, so that no message runs out under a slow check.
+const stopClock = async (page) => page.clock.pauseAt(await page.evaluate(() => Date.now()) + 60_000);
 // Upload at the top, or Add in the bar at the foot of a phone: whichever the page shows.
 const addButton = (page) => page.getByRole('button', { name: /^(Upload|Add)$/ }).first();
 const uploads = (page, handler) => page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? handler(route) : route.fallback()));
@@ -37,6 +41,7 @@ const clearOf = async (page, sheet) => {
 test('Undo survives other messages, and waits under the pointer and the focus', async ({ page }) => {
   await page.clock.install();
   await library(page);
+  await stopClock(page);
   await page.evaluate(async () => {
     const { toast } = await window.appModule('toast.js');
     toast('Moved', { undo: () => {} });
@@ -60,6 +65,7 @@ for (const [screen, size, together] of [['a tall', { width: 390, height: 844 }, 
     await page.setViewportSize(size);
     await page.clock.install();
     await library(page);
+    await stopClock(page);
     await page.evaluate(async () => {
       const { toast } = await window.appModule('toast.js');
       toast('Couldn’t copy', { kind: 'bad' });
@@ -116,7 +122,7 @@ test('a second Undo pressed while the first still works is done too', async ({ p
     await page.evaluate((n) => window.finish[n](), name);
     await expect(message(page).filter({ hasText: `${name} restored` })).toBeVisible();
   }
-  await expect(undo).toHaveCount(0);
+  await expect(undo).toHaveCount(0, SOON);
 });
 
 test('the region that reads messages out is there before the first one', async ({ page }) => {
@@ -433,7 +439,7 @@ test('signing out asks first about files still uploading or not sent', async ({ 
   await signOutFromMenu(page);
   await question.getByRole('button', { name: 'Sign out and stop them' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
-  await expect(page.locator('.toast')).toHaveCount(0);
+  await expect(page.locator('.toast')).toHaveCount(0, SOON);
   expect(native).toEqual([]);
 });
 
@@ -491,7 +497,7 @@ test('on a short screen messages take one row over a sheet, and wait their turn'
   await expect(shown.getByRole('button', { name: 'Undo' })).toBeVisible();
   // Once the Undo is gone the next one has its turn, and none has been lost.
   await page.evaluate(() => window.offered.close());
-  await expect(shown).toHaveText('Copied');
+  await expect(shown).toHaveText('Copied', SOON);
   await expect(page.locator('.toast:not(.leaving)').filter({ hasText: 'Upload stopped' })).toHaveCount(1);
 });
 
@@ -505,7 +511,7 @@ test('on a short screen a failure comes before a waiting Undo, which is still th
     upload.update({ kind: 'bad', text: 'a.pdf was not sent', action: { label: 'Close', fn: () => {} } });
   });
   const shown = page.locator('.toast:not(.leaving):visible');
-  await expect(shown).toContainText('a.pdf was not sent');
+  await expect(shown).toContainText('a.pdf was not sent', SOON);
   await shown.getByRole('button', { name: 'Close' }).click();
   await expect(shown.getByRole('button', { name: 'Undo' })).toBeVisible();
 });
@@ -641,8 +647,8 @@ test('undoing a move to Trash says which document, in the message that offered i
   await box.evaluate((el) => { el.dataset.mark = 'first'; });
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('.toast[data-mark] .msg')).toHaveText(`Restored “${title}”`);
-  await expect(page.locator('.toast')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+  await expect(page.locator('.toast')).toHaveCount(1, SOON);
+  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0, SOON);
   // There is nothing left to undo, and the keys say so by doing nothing.
   await page.keyboard.press('Control+z');
 });

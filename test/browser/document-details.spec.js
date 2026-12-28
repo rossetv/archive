@@ -2,6 +2,7 @@
 const { test, expect } = require('./support/fixtures');
 
 test.use({ standinFlags: ['-pages'] });
+test.describe.configure({ mode: 'parallel' });
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 390, height: 844 };

@@ -1,0 +1,77 @@
+// Shares the spec files out over the CI jobs of a project by how long they take, since
+// Playwright's own shards are even in the number of tests and not in time.
+// Run with no arguments, it checks that the jobs in ci.yml leave no spec file out.
+const fs = require('node:fs');
+const path = require('node:path');
+const times = require('./times.json');
+
+const specFiles = () => fs.readdirSync(__dirname, { recursive: true })
+  .filter((file) => file.endsWith('.spec.js') && !file.startsWith('node_modules'))
+  .sort();
+
+// The kinds of stand-in a file starts, as written in it.
+const kinds = (file) => {
+  const flags = [...fs.readFileSync(path.join(__dirname, file), 'utf8').matchAll(/standinFlags: (\[[^\]]*\])/g)];
+  return flags.length ? flags.map((found) => found[1].replaceAll("'", '"')) : ['[]'];
+};
+// About how long a job takes to build a kind, which it does once: files of one kind are cheaper together.
+const BUILD = 20;
+
+// The jobs of a project, longest file first, each into the job that then has the least to do.
+function share(project, of) {
+  const files = specFiles();
+  const known = files.map((file) => times[file]?.[project]).filter((time) => time !== undefined);
+  const mean = known.reduce((sum, time) => sum + time, 0) / known.length || 1;
+  const seconds = (file) => times[file]?.[project] ?? mean;
+
+  const jobs = Array.from({ length: of }, () => ({ files: [], seconds: 0, kinds: new Set() }));
+  for (const file of files.sort((a, b) => seconds(b) - seconds(a))) {
+    const own = kinds(file);
+    const after = (job) => job.seconds + seconds(file) + BUILD * own.filter((kind) => !job.kinds.has(kind)).length;
+    const job = jobs.reduce((least, next) => (after(next) < after(least) ? next : least));
+    job.seconds = after(job);
+    job.files.push(file);
+    own.forEach((kind) => job.kinds.add(kind));
+  }
+  return jobs;
+}
+
+// Job "2/6" of a project.
+function job(project, shard) {
+  const [, at, of] = /^(\d+)\/(\d+)$/.exec(shard) || [];
+  if (!(+at >= 1 && +at <= +of)) throw new Error(`SHARD is "${shard}", not a job such as 2/6`);
+  return share(project, +of)[at - 1];
+}
+
+const testMatch = (project, shard) => job(project, shard).files.map((file) => `**/${file}`);
+
+module.exports = { job, share, testMatch };
+
+// Asks the config what Playwright will be given for each job, rather than trusting the sums above.
+function check() {
+  const workflow = fs.readFileSync(path.join(__dirname, '../../.github/workflows/ci.yml'), 'utf8');
+  const legs = [...workflow.matchAll(/^ *- \{ project: ([\w-]+), shard: (\d+)\/(\d+) \}$/gm)];
+  if (process.env.LEGS && legs.length !== Number(process.env.LEGS)) throw new Error('not every leg was read');
+
+  const config = (shard) => {
+    process.env.SHARD = shard;
+    delete require.cache[require.resolve('./playwright.config.js')];
+    return require('./playwright.config.js');
+  };
+
+  for (const { name } of config('').projects) {
+    const own = legs.filter((leg) => leg[1] === name);
+    const shards = own.map(([, , at, of]) => `${at}/${of}`).sort();
+    const all = own.map((_, i) => `${i + 1}/${own.length}`).sort();
+    if (!own.length || String(shards) !== String(all)) throw new Error(`the legs of ${name} do not run all of it`);
+
+    const matches = shards.flatMap((shard) => {
+      const loaded = config(shard);
+      return [loaded.projects.find((project) => project.name === name).testMatch ?? loaded.testMatch].flat();
+    });
+    const wrong = specFiles().filter((file) => matches.filter((glob) => path.matchesGlob(file, glob)).length !== 1);
+    if (wrong.length) throw new Error(`the legs of ${name} do not run each of these exactly once: ${wrong.join(', ')}`);
+  }
+}
+
+if (require.main === module) check();

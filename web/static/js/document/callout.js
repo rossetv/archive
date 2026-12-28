@@ -349,7 +349,9 @@ function typedAnswer(field) {
   const placeholder = ({ title: 'Title', note: 'Note' }[field] ?? { id: 'ID', amount: 'Amount', text: '' }[kind]) ?? (ask.how[field]?.adds ? 'Add a name' : 'Name');
   const input = h('input', { class: 'field compact auto', 'aria-label': askOf(field), 'data-field': `answer-${field}`, maxlength: '300', autocomplete: 'off',
     ...(date ? { type: 'date', ...(kind && { min: '1900-01-01', max: '2199-12-31' }) } : { type: 'text', list: listed && list.id, placeholder, inputmode: kind === 'amount' && 'decimal' }) });
-  input.value = ask.typed[field] || '';
+  // Not for nothing: a value has WebKit build the box before its list is there. It then builds it again under the
+  // keyboard, and a letter typed at that moment is lost.
+  if (ask.typed[field]) input.value = ask.typed[field];
   // On its way: a redraw need not keep the box for the typing in it.
   if (mine.confirming) input.dataset.done = 'true';
   const suggest = () => {

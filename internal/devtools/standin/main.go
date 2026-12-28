@@ -158,6 +158,14 @@ func run(o options) {
 	}
 	sign := wallOff()
 	creds := loadCredentials(o.data)
+	var aiDelay time.Duration
+	if o.ai == "slow" {
+		aiDelay = 10 * time.Minute
+	}
+	left := o.ai != "ok" && creds.AI == o.ai
+	if left { // from the start, or the document left behind would be filed
+		fake.set(o.ai, aiDelay)
+	}
 	aiSrv := httptest.NewServer(http.HandlerFunc(fakeAI))
 	ms := mailbox(creds.Mail)
 	// One client for every job: the app makes a transport per AI client, whose idle
@@ -168,6 +176,8 @@ func run(o options) {
 	must(err)
 	done := make(chan error, 1)
 
+	samples := filepath.Join(o.data, "samples")
+	again := creds.Made != 0
 	lib := &library{a: a, creds: creds, public: public, render: renderer{eng: a.PDF, dir: o.data}}
 	var users int
 	must(a.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&users))
@@ -181,23 +191,21 @@ func run(o options) {
 		// The fake servers live on fresh ports each start, so re-point them.
 		ch := settings.AIChoice{Provider: "openai", Model: "gpt-5-mini"}
 		must(a.Settings.Put(ctx, settings.KeyPublicURL, public))
-		must(a.Secrets.Set(ctx, secrets.OpenAIKey, secrets.OpenAIHost, creds.AIKey))
+		// Saved again, a key that works would read as never tried.
+		if key, err := a.Secrets.Use(ctx, secrets.OpenAIKey, secrets.OpenAIHost); err != nil || key != creds.AIKey {
+			must(a.Secrets.Set(ctx, secrets.OpenAIKey, secrets.OpenAIHost, creds.AIKey))
+		}
 		filing := settings.AIChoice{Provider: "openai", Model: o.model}
 		if !slices.ContainsFunc(openAIModels, func(m [2]string) bool { return m[0] == o.model }) {
 			openAIModels = append(openAIModels, [2]string{o.model})
 		}
-		must(a.Settings.Put(ctx, settings.KeyAI, settings.AI{OCR: ch, Classify: filing, Embed: settings.AIChoice{Provider: "openai", Model: "text-embedding-3-small"}}))
+		steps := settings.AI{OCR: ch, Classify: filing, Embed: settings.AIChoice{Provider: "openai", Model: "text-embedding-3-small"}}
+		// Saved again, the same choice would still have the attributes' form tried anew.
+		if saved, err := a.Settings.AI(ctx); err != nil || saved != steps {
+			must(a.Settings.Put(ctx, settings.KeyAI, steps))
+		}
 	}
-	// Before Run, whose poller dials the saved server by itself: a copy of a real
-	// install's folder must not have its mailbox read. The other saved addresses
-	// are safe without this: AI goes to the fake, Access only through the proxy.
-	m, err := a.Settings.Mail(ctx)
-	must(err)
-	if !onThisMachine(m.Host) {
-		log.Printf("outgoing REFUSED the saved mail server %q: taken out of the settings", m.Host)
-		m.Host = ""
-		must(a.Settings.Put(ctx, settings.KeyMail, m))
-	}
+	lib.resume(ctx, ms)
 	go func() { done <- a.Run(ctx) }()
 	if fresh {
 		if o.attributes != "" {
@@ -219,14 +227,19 @@ func run(o options) {
 	if seeded {
 		duplicate = pagesPDF(makePaper(tenancy, 12).Pages, nil, "")
 	}
-	writeSamples(ctx, lib.render, filepath.Join(o.data, "samples"), duplicate)
+	if !again {
+		drawSamples(ctx, lib.render, samples)
+	}
+	must(os.WriteFile(filepath.Join(samples, "duplicate-of-seeded.pdf"), duplicate, 0o600))
+	bigPDF(filepath.Join(samples, bigSample))
 
 	ctl := &control{a: a, mail: ms, r: lib.render, public: public, totp: creds.TOTP}
 	if seeded {
-		lib.pointMail(ctx, ms, ctl, ids["alex"], fresh)
-	} else if m, err := a.Settings.Mail(ctx); err == nil && m.Host == "127.0.0.1" {
-		m.Port = ms.port
-		must(a.Settings.Put(ctx, settings.KeyMail, m))
+		if m, err := a.Settings.SavedMail(ctx); err != nil || m.Host == "" {
+			lib.pointMail(ctx, ms, ctl, ids["alex"], fresh)
+		} else if err := a.Mail.Poll(ctx); err != nil {
+			log.Print("first mail poll: ", err)
+		}
 	}
 
 	// Sign-in mode last: in access mode the seeding cookie would stop working.
@@ -238,13 +251,10 @@ func run(o options) {
 		must(a.Settings.Put(ctx, settings.KeySignIn, si))
 	}
 
-	info := map[string]any{"url": public, "mode": o.mode, "password": creds.Password, "imap": ms.addr, "ai": aiSrv.URL,
-		"samples": filepath.Join(o.data, "samples"), "documents": lib.counts(ctx)}
+	info := map[string]any{"url": public, "mode": o.mode, "password": creds.Password, "imap": ms.addr, "ai": aiSrv.URL, "samples": samples}
 	for who, id := range ids {
 		email := who + "@example.com"
-		tok, err := a.Auth.CreateSession(ctx, id, auth.KindNormal, "127.0.0.1", "standin", true)
-		must(err)
-		info[who] = map[string]string{"email": email, "password": creds.Password, "totp_secret": creds.TOTP[who], "session": tok, "access_jwt": sign(email)}
+		info[who] = map[string]string{"email": email, "password": creds.Password, "totp_secret": creds.TOTP[who], "session": lib.session(ctx, who, id), "access_jwt": sign(email)}
 	}
 	if o.pages && seeded {
 		info["page_samples"] = lib.pageSampleIDs(ctx)
@@ -254,13 +264,16 @@ func run(o options) {
 	info["smtp"] = map[string]any{"server": smtpHost, "port": 465, "security": "tls", "login": smtpFrom, "password": smtpPass, "from": smtpFrom}
 	info["control"] = ctl.serve(o.ctl)
 	if o.empty {
-		tok, created, err := a.Auth.EnsureSetupLink(ctx)
-		must(err)
-		if created {
+		if !ctl.works(ctx, auth.LinkSetup, creds.Links[auth.LinkSetup]) {
+			tok, _, err := a.Auth.EnsureSetupLink(ctx)
+			must(err)
+			creds.Links[auth.LinkSetup] = tok
+		}
+		if tok := creds.Links[auth.LinkSetup]; tok != "" { // none once somebody has signed up
 			info["setup_link"] = public + "/#/setup/" + tok
 		}
 	} else if seeded {
-		info["links"] = ctl.links(ctx, ids)
+		info["links"] = ctl.links(ctx, ids, creds.Links)
 	}
 
 	handler := guardMail(a.Handler, a.Settings.Mail)
@@ -273,28 +286,27 @@ func run(o options) {
 		tl.StartTLS()
 		defer tl.Close()
 	}
-	if o.ai != "ok" && seeded {
-		var delay time.Duration
-		if o.ai == "slow" {
-			delay = 10 * time.Minute
-		}
-		fake.set(o.ai, delay)
+	if o.ai != "ok" && seeded && !left {
+		fake.set(o.ai, aiDelay)
 		msg, _, err := ctl.message(ctx, mailRequest{Subject: "Just arrived"})
 		must(err)
-		ms.append(msg)
+		ms.append(inbox, msg)
+		creds.Arrived = append(creds.Arrived, msg)
 		a.Mail.Trigger()
 		time.Sleep(3 * time.Second)
 	}
+	info["documents"] = lib.counts(ctx)
+	creds.Made, creds.AI, creds.Health = time.Now().Unix(), o.ai, a.Health.Snapshot()
+	creds.save(o.data)
 	info["seed_seconds"] = time.Since(began).Seconds()
 	j, err := json.MarshalIndent(info, "", "  ")
 	must(err)
-	// Renamed into place, so it is whole as soon as it exists.
-	must(os.WriteFile(infoPath+".tmp", j, 0o600))
-	must(os.Rename(infoPath+".tmp", infoPath))
+	writeWhole(infoPath, j)
 	log.Printf("ready %s documents=%v", public, info["documents"])
 	fmt.Printf("ready %s\n", public)
 	<-ctx.Done()
 	_ = srv.Close()
 	<-done
 	_ = a.Close()
+	_ = os.Remove(filepath.Join(samples, bigSample)) // a copy of the folder would carry it whole
 }

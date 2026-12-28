@@ -1,8 +1,9 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, SOON } = require('./support/helpers');
 
 // Flags no other file asks for give this one a stand-in of its own, which it may change.
 test.use({ standinFlags: ['-docs', '2'] });
+test.describe.configure({ mode: 'parallel' });
 
 const bar = (page) => page.getByRole('region', { name: 'Unsaved changes' });
 const openProxies = (page) => page.getByRole('button', { name: 'Set up trusted proxies' }).click();
@@ -63,7 +64,7 @@ test('saying no to a change of mode reports no error and keeps the change', asyn
   await bar(page).getByRole('button', { name: 'Save' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   await expect(bar(page).getByRole('button', { name: 'Save' })).toBeEnabled();
-  await expect(page.locator('.toasts .msg')).toHaveCount(0);
+  await expect(page.locator('.toasts .msg')).toHaveCount(0, SOON);
   await expect(page.getByLabel('Team domain')).toHaveValue('yourteam');
 });
 

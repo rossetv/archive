@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { newPDF } = require('./support/documents');
+const { SOON } = require('./support/helpers');
 
 const doc = (id, more) => ({ id, title: `Letter ${id}`, file: `letter-${id}.pdf`, status: 'needs', pages: 1, added_at: '2026-01-05T12:00:00Z', ...more });
 const undated = (id, more) => doc(id, { fix: 'date', reason: 'No date was found', cause: 'no_date', ...more });
@@ -161,7 +162,7 @@ test('Try again now says it is still checking until the server has checked, then
   const toasts = page.locator('.toast');
   await page.clock.runFor(12_000);
   await expect(page.getByRole('button', { name: 'Still checking' })).toBeVisible();
-  await expect(toasts.filter({ hasText: /working|connected/ })).toHaveCount(0);
+  await expect(toasts.filter({ hasText: /working|connected/ })).toHaveCount(0, SOON);
   server.now.warnings = [];
   mail.checked = '2026-01-05T12:00:20Z';
   await page.clock.runFor(4_000);

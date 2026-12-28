@@ -2,6 +2,7 @@ const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll } = require('./support/helpers');
 
 test.use({ standinFlags: ['-attributes', 'settings'] });
+test.describe.configure({ mode: 'parallel' });
 
 const all = async (page) => (await (await page.request.get('/api/attributes')).json()).attributes;
 const byName = async (page, name) => (await all(page)).find((a) => a.name === name);

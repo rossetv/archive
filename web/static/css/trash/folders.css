@@ -1,3 +1,7 @@
 .td-folds { display: flex; flex-wrap: wrap; gap: var(--space-16); margin-block: var(--space-24); }
-.td-fold { min-height: var(--size-touch); padding-inline: var(--space-16); border: 0; border-radius: var(--radius-field); background: var(--colour-fill); color: inherit; font: inherit; cursor: pointer; }
-.td-fold[aria-pressed="true"] { box-shadow: 0 0 0 var(--space-2) var(--colour-accent); }
+.td-fold { display: block; flex: none; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+button.td-fold { cursor: pointer; }
+.td-fold-big > .art-bigfold { --art-w: 200px; --art-name-size: var(--font-size-title-3); --art-name-line: 28px; --art-count-size: var(--font-size-callout); }
+.td-fold-mid > .art-bigfold { --art-w: 132px; }
+.td-fold-small > .art-bigfold { --art-w: 112px; --art-name-size: var(--font-size-callout); --art-name-line: 18px; --art-count-size: var(--font-size-caption); }
+.td-fold[data-c="0"] > .art-bigfold { --art-name-size: var(--font-size-callout); --art-name-line: 18px; }

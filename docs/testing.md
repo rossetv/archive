@@ -57,7 +57,7 @@ A list or a count has to come within 250 ms.
 
 ## In CI
 
-GitHub runs the browser tests in several jobs for each browser and screen size. `test/browser/legs.js` shares the spec files out among them by how long each took, as `times.json` records it, and keeps files that start the same kind of stand-in together; a new file runs too. When one browser job takes clearly longer than the rest, run `node test/browser/times.js <run id> <run id>` with the ids of two or more green runs, and commit the new `times.json`. Some of GitHub's machines are a third faster than others, and more than one run lets the script take that out.
+GitHub runs the browser tests in several jobs for each browser and screen size. `test/browser/legs.js` shares the spec files out among them by how long each took, as `times.json` records it, and keeps files that start the same kind of stand-in together; a new file runs too. When one browser job takes clearly longer than the rest, run `node test/browser/times.js <run id> <run id>` with the ids of two or more green runs, and commit the new `times.json`. Some of GitHub's machines are a third faster than others, and more than one run lets the script take that out. The script needs a recent [GitHub CLI](https://cli.github.com), signed in. How many jobs each browser and screen size gets is set by hand in `.github/workflows/ci.yml`.
 
 Passing tests leave no trace, since recording one doubles what a test costs. When a job fails, its report on the run's page has what each failed test found on the page, and a trace from running those tests once more. The job stays red even if they pass then. On your own machine, add `--trace on`.
 

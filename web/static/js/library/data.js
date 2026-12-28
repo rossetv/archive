@@ -336,7 +336,7 @@ export function apiQuery() {
 export function keepAnswer() {
   const whole = T.lib && T.loaded && !T.error;
   if (layer() === 'open') setAnswer(T.query, whole && Object.fromEntries(KEPT.map((k) => [k, T[k]])));
-  if (T.desk && !T.error) setDesk({ desk: T.desk, arrivals: T.deskArrivals, piles: T.deskPiles, facets: T.all, base: T.base });
+  if (T.desk && !T.error) setDesk({ desk: T.desk, arrivals: T.deskArrivals, asked: T.deskAsked, piles: T.deskPiles, facets: T.all, base: T.base });
 }
 
 // Draws what was kept for what is now asked for, and says whether there was any. It has still to be checked.
@@ -344,7 +344,7 @@ export function restore() {
   const desk = layer() === 'desk';
   const kept = desk ? getDesk() : getAnswer(apiQuery());
   if (!kept) return false;
-  if (desk) Object.assign(T, { desk: kept.desk, deskArrivals: kept.arrivals, deskPiles: kept.piles, all: kept.facets, facets: kept.facets, base: kept.base });
+  if (desk) Object.assign(T, { desk: kept.desk, deskArrivals: kept.arrivals, deskAsked: kept.asked, deskPiles: kept.piles, all: kept.facets, facets: kept.facets, base: kept.base });
   else Object.assign(T, kept);
   Object.assign(T, { loaded: true, unchecked: true, layer: layer(), shown: addressQuery(null) });
   drawAll();
@@ -356,7 +356,7 @@ export function restore() {
 function dropKept() {
   setAnswer('', null);
   setDesk(null);
-  Object.assign(T, { unchecked: false, loaded: false, docs: [], matches: 0, next: '', marks: [], facets: null, arrivals: null, base: null, all: null, piles: null, desk: null, deskArrivals: null, deskPiles: null });
+  Object.assign(T, { unchecked: false, loaded: false, docs: [], matches: 0, next: '', marks: [], facets: null, arrivals: null, base: null, all: null, piles: null, desk: null, deskArrivals: null, deskAsked: null, deskPiles: null });
   clear(T.openEl);
   drawAll();
 }
@@ -441,7 +441,7 @@ function setStale(on) {
 function forgetRefused() {
   setAnswer('', null);
   setDesk(null);
-  Object.assign(T, { docs: [], next: '', facets: null, arrivals: null, base: null, all: null, piles: null, desk: null, deskArrivals: null, deskPiles: null });
+  Object.assign(T, { docs: [], next: '', facets: null, arrivals: null, base: null, all: null, piles: null, desk: null, deskArrivals: null, deskAsked: null, deskPiles: null });
 }
 
 // count: how many documents to bring back. quiet: a background refresh, which leaves the screen alone if it fails.
@@ -604,10 +604,12 @@ async function loadDesk({ quiet = false } = {}) {
   const desk = part(`/api/desk?today=${today()}`, (v) => { T.desk = v; T.loaded = true; T.error = ''; T.empty = v.total === 0; seeNewest(v.newest); }, 'desk');
   // With three folders or fewer the largest piles stand beside them.
   const few = (M.ctx.me().collections?.length ?? Infinity) <= 3 || desk.then((d) => d.folders.filter((f) => f.count).length <= 3, () => false);
+  // When the arrivals on show were asked for, so that nobody takes an older answer for news.
+  const asked = performance.now();
   try {
     await Promise.all([
       desk,
-      part('/api/arrivals', (v) => { T.deskArrivals = v; seeNewest(v.newest); M.ctx.setActivityCount(v.activity_count); }, 'arrivals'),
+      part('/api/arrivals', (v) => { T.deskArrivals = v; T.deskAsked = asked; seeNewest(v.newest); M.ctx.setActivityCount(v.activity_count); }, 'arrivals'),
       part('/api/facets', (v) => { T.all = T.facets = v; T.base = v.total; learnNames(v); }, 'facets'),
       Promise.resolve(few).then((yes) => (yes ? part('/api/piles', (v) => { T.deskPiles = v; }, 'piles') : (T.deskPiles = null))),
     ]);
@@ -698,6 +700,7 @@ async function refresh() {
   if (T.unchecked || (layer() === 'desk' && (!T.desk || !T.all))) return load({ quiet: true });
   const mine = M.seq;
   let a;
+  const asked = performance.now();
   try {
     a = await M.ctx.api.get('/api/arrivals');
   } catch (e) {
@@ -709,7 +712,7 @@ async function refresh() {
   if (mine !== M.seq || !T.lib) return;
   T.loaded = true;
   M.ctx.setActivityCount(a.activity_count);
-  if (layer() === 'desk') return refreshDesk(a, mine);
+  if (layer() === 'desk') return refreshDesk(a, asked, mine);
   if (outdated(a)) return load({ quiet: true });
   const before = snapshot();
   const fresh = new Map(a.processing.concat(a.needs_look).map((d) => [d.id, d]));
@@ -721,11 +724,13 @@ async function refresh() {
   schedule();
 }
 
-async function refreshDesk(a, mine) {
+async function refreshDesk(a, asked, mine) {
   const had = T.deskArrivals;
+  const hadAsked = T.deskAsked;
   const news = newOnDesk(a);
   const started = a.processing.some((d) => !had?.processing.some((p) => p.id === d.id));
   T.deskArrivals = a;
+  T.deskAsked = asked;
   redrawDesk('arrivals');
   if (started) T.since = Date.now();
   if (news) {
@@ -738,7 +743,7 @@ async function refreshDesk(a, mine) {
       redrawDesk('desk');
     } catch {
       // What is up stands, and the news is still news next time.
-      if (mine === M.seq) T.deskArrivals = had;
+      if (mine === M.seq) Object.assign(T, { deskArrivals: had, deskAsked: hadAsked });
     }
   }
   schedule();

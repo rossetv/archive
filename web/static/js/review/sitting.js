@@ -9,7 +9,9 @@
 // view.busy(on)       a save is on its way
 // view.loading()      the next step is being read, until the next draw
 // view.filed(step, doc, picks)  a paper was filed, before the next one is asked about; it may answer the message for it,
-//                     { text, mark }. A view may do without it.
+//                     { text, mark, undone }; undone is called should the filing be taken back.
+// view.wrong(text)    an answer to the step on show was refused or lost: true where the view says so itself. It may
+//                     do without it. With no text, what it said no longer holds.
 // view.ask(text)      asks before typed text is lost: { answer, leave, words }, words being the element with the text
 import { settles } from '../document/callout.js';
 import { composed, joinable, likeliest, pressed } from './answers.js';
@@ -22,14 +24,23 @@ import { arrived, asAsked, attributeOf, current, file, isMany, isOn, namesIn, on
 let R = null;
 // The message of this sitting now showing: a new one takes its place.
 let message;
-const LOSE = 'What you typed is not saved. If you leave, it is lost.';
 // What leaving would lose, or may not have been kept.
 const lossSaid = () => {
   if (R.steps.some((s) => !s.done && s.lost)) return LEFT_IN_DOUBT;
   // Nothing typed is waiting but what is on its way.
   const sending = R.answering && R.steps.every((s) => s.done || s === cur() || !s.typed.size);
-  return sending ? 'Your answer is still being saved. If that fails, it is lost.' : LOSE;
+  return sending ? 'Your answer is still being saved. If that fails, it is lost.' : unsentSaid();
 };
+// By its words where it is one, else by how many there are.
+function unsentSaid() {
+  const kept = R.steps.filter((s) => !s.done).flatMap((s) => [...s.typed].map((field) => [s, field, s.picks[field] ?? s.kept[field]]));
+  const here = unsent() && R.view.field().value.trim();
+  const { field } = doubt();
+  const all = unsent() ? [...kept.filter(([s, f]) => s !== cur() || f !== field), [cur(), field, here]] : kept;
+  const [, only, value] = all[0];
+  if (all.length === 1 && value) return `“${shown(only, value)}” is not sent yet.`;
+  return `${plural(all.length, 'answer')} ${all.length === 1 ? 'is' : 'are'} not sent yet.`;
+}
 // The question about leaving while it is open.
 let leaving = null;
 
@@ -116,7 +127,6 @@ async function everything(ctx) {
 
 // The rows of a list that holds them all; the newest of a longer one are not enough to start with.
 async function start(mine, { rows, total, asked } = {}) {
-  const { wanted } = mine;
   mine.problem = null;
   mine.reading = true;
   if (!rows || rows.length < total) rows = null;
@@ -132,6 +142,7 @@ async function start(mine, { rows, total, asked } = {}) {
   Object.assign(mine, { reading: false, ready: true });
   lay(rows);
   if (!R.steps.length) { finish(); return; }
+  const { wanted } = mine;
   const first = wanted ? pull(wanted) : null;
   if (wanted && !first) mine.ctx.toast('That one was already sorted out');
   await visit(first || R.steps[0]);
@@ -367,18 +378,17 @@ function drop(steps) {
   R.pos = before.length - 1;
 }
 
-// The next one still open: in order from here, those not skipped yet first, so skipped ones come round at the end.
-function nextOpen(from) {
+// Those still open after this one: in order from here, those not skipped yet first, so skipped ones come round at the end.
+function ahead(from) {
   let left = waiting().filter((s) => s !== from);
   // What only others can settle comes when nothing of the person's own is left.
   const mine = left.filter((s) => !s.others);
   if (mine.length || !from.done) left = mine;
-  if (!left.length) return null;
-  const least = Math.min(...left.map((s) => s.skips));
+  const open = new Set(left);
   const i = R.steps.indexOf(from);
-  const round = R.steps.slice(i + 1).concat(R.steps.slice(0, i + 1));
-  return round.find((s) => left.includes(s) && s.skips === least);
+  return R.steps.slice(i + 1).concat(R.steps.slice(0, i + 1)).filter((s) => open.has(s)).sort((a, b) => a.skips - b.skips);
 }
+const nextOpen = (from) => ahead(from)[0] ?? null;
 
 function forward(how) {
   const from = cur();
@@ -419,9 +429,13 @@ function stow() {
   }
 }
 
-// Turns to the document id, whatever is on show. False where it is not here, or a save is on its way.
-function visitDocument(id) {
-  const step = !R.saving && pull(id);
+// Turns to a step, or to the document of an id, whatever is on show. False where it is not here, or a save is on its way.
+function turnTo(which) {
+  if (!R.ready) {
+    R.wanted = which;
+    return true;
+  }
+  const step = !R.saving && (R.steps.includes(which) ? which : pull(which));
   if (!step) return false;
   if (step === cur() && !R.ended && !R.problem && (step.data || unopened(step) || step.done)) return true;
   keepTyped();
@@ -435,8 +449,12 @@ function backward() {
     if (R.pos >= 0) visit(cur(), 'back');
     return;
   }
-  if (R.pos < 1) return;
-  R.pos--;
+  if (R.pos < 1) {
+    // They go round this way too.
+    const last = !R.ends && cur() && ahead(cur()).at(-1);
+    if (!last) return false;
+    R.trail.unshift(last);
+  } else R.pos--;
   visit(cur(), 'back');
 }
 
@@ -493,7 +511,7 @@ function hear(rows, asked, all) {
       } else {
         step.docs = [d];
         // What took it back then has nothing to do with the answer it gets now.
-        turn(step, null, { data: null, undo: [] });
+        turn(step, null, { data: null, undo: [], undone: null });
         fresh(step);
       }
     } else if (free(step) || step.others) {
@@ -595,9 +613,14 @@ const once = (on, e, fn) => {
   return true;
 };
 
+// Says that an answer to step came to nothing: where it was given while that is on show, else in a message.
+function failed(mine, step, text) {
+  if (R !== mine || mine.ended || cur() !== step || !mine.view.wrong?.(text)) mine.ctx.toast(text, { kind: 'bad' });
+}
+
 // Runs a save; the screen stays as it is, with what was typed, until the server has it.
 // about is the step the save is of, where that is not the one on show; again is offered if it fails.
-async function sending(send, failed = 'Not saved', about, again) {
+async function sending(send, not = 'Not saved', about, again) {
   const mine = R;
   const step = cur();
   mine.saving = true;
@@ -619,7 +642,9 @@ async function sending(send, failed = 'Not saved', about, again) {
     if (e.status === 404 && R === mine && !mine.ended && cur() === step && (about ?? step) === step) return passOver(step, true, unsent() || theirs(step));
     // While another document loads, the field still shows what is already saved.
     if (input && !mine.loading) input.readOnly = false;
-    mine.ctx.toast(e.unanswered ? e.said || DOUBT : `${failed}: ${e.message || 'something went wrong'}`, { kind: 'bad', undo: again });
+    const text = e.unanswered ? e.said || DOUBT : `${not}: ${e.message || 'something went wrong'}`;
+    if (about) mine.ctx.toast(text, { kind: 'bad', undo: again });
+    else failed(mine, step, text);
   }
   done();
 }
@@ -740,10 +765,15 @@ function settleLater(step) {
       // The server may yet do what the gateway gave up on.
       if (step.lost.late) throw new Error('still in doubt');
       step.lost = null;
-      mine.ctx.toast(`Not saved: “${nameOf(step)}”`, { kind: 'bad' });
+      failed(mine, step, `Not saved: “${nameOf(step)}”`);
       return;
     }
-    if (holding(sent)) { notSent(step, sent); return; }
+    if (holding(sent)) {
+      // No longer in doubt.
+      if (cur() === step) mine.view.wrong?.('');
+      notSent(step, sent);
+      return;
+    }
     const title = nameOf(step);
     asHeld(step, doc, sent);
     if (step.done) {
@@ -759,7 +789,19 @@ function settleLater(step) {
 }
 
 // The view hears of a filing first, and may word it.
-const filing = (step, title, picks) => R.view.filed?.(step, step.data.doc, picks) || { text: said(title, picks) };
+function filing(step, title, picks) {
+  const words = { text: said(title, picks), ...R.view.filed?.(step, step.data.doc, picks) };
+  step.undone = words.undone;
+  return words;
+}
+
+// What was filed waits again, by the person's own Undo.
+function backAgain(step) {
+  turn(step, null, { data: null });
+  fresh(step);
+  step.undone?.();
+  step.undone = null;
+}
 
 function toastFiled(step, ctx, words, kind = 'ok') {
   const back = async () => {
@@ -834,8 +876,7 @@ function undoLater(step, ctx, name, total, slow) {
 }
 
 function reopen(step) {
-  turn(step, null, { data: null });
-  fresh(step);
+  backAgain(step);
   R.ctx.refreshMe();
   if (cur() === step && !R.ended) visit(step, 'undo');
   else if (R.ended) finish();
@@ -863,8 +904,7 @@ async function undo(step, ctx) {
   }
   if (doc && doc.status !== 'needs') return showLatest(step, ctx, doc, refused);
   const tell = () => ctx.toast(refused || 'Undone', { kind: refused && 'bad' });
-  turn(step, null, { data: null });
-  fresh(step);
+  backAgain(step);
   ctx.refreshMe();
   if (!R?.steps.includes(step)) {
     // Activity and the Library read again when told something changed.
@@ -958,7 +998,7 @@ function retryLater(step) {
       if (step.rerun.late) throw new Error('still in doubt');
       step.rerun = null;
       if (step.group) only(step, left);
-      mine.ctx.toast(`Not read again: ${name}`, { kind: 'bad' });
+      failed(mine, step, `Not read again: ${name}`);
       return;
     }
     turn(step, 'again', { rerun: null });
@@ -1100,6 +1140,8 @@ export function open(ctx, view, { rows, total, asked, wanted, ends = false, grou
     ctx: { ...ctx, toast }, view, wanted, ends, groups, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false, round: false,
     problem: null, on: null, seq: 0, since: 0,
     get step() { return this.trail[this.pos]; },
+    // Those that come after the one on show, in their order.
+    get ahead() { return cur() ? ahead(cur()) : waiting(); },
     get left() { return docsIn(this.steps.filter((s) => !s.done && !s.others)); },
     ...ACTIONS,
   };
@@ -1112,7 +1154,7 @@ const ACTIONS = {
   doubt,
   kept,
   feed,
-  visit: visitDocument,
+  visit: turnTo,
   next() {
     keepTyped();
     return forward('next');

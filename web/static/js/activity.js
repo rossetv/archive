@@ -48,11 +48,11 @@ export async function render(root, params, ctx) {
   const place = arrive();
   const { settled, ...kept } = place ?? {};
   if (parse().name === 'review') cameFrom();
-  A.st = { ctx, root: h('div', { class: 'dk' }), desk: null, own: null, data: null, timer: null, asked: 0, loading: false, stale: false, pause: 0,
+  A.st = { ctx, root: h('div', { class: 'dk' }), desk: null, own: null, pile: null, data: null, timer: null, asked: 0, loading: false, stale: false, pause: 0,
     warned: warned(ctx.me()?.warnings), waiting: null,
     // What "Everything lately" shows and how many entries are asked for, those of what is shown, and what a person has opened or closed.
     show: 'all', count: PAGE, from: null, shown: { show: 'all', count: PAGE }, open: new Map(),
-    // What has grown open, the topmost last; what stands in the pile's place, and since when.
+    // The pile, and what holds it with its scrim; what has grown open, the topmost last; what stands in the pile's place, and since when.
     grown: [], stands: null, since: 0,
     // How much this person has settled; the place as last kept, and the thing last pressed.
     settled: settled || 0, kept, pressed: null };
@@ -167,7 +167,9 @@ function open({ kind, params }, { over, fresh, quiet }) {
   const part = PARTS[kind];
   // Not for this person, or gone, which the part has then said.
   if (kind === 'pile' ? !ctx.can('edit') : part.opens?.(params) === false) {
-    mine.grown.length ? close() : home();
+    // A step made for it is taken back.
+    if (history.state?.desk) history.back();
+    else home();
     return;
   }
   const at = document.activeElement;
@@ -176,8 +178,8 @@ function open({ kind, params }, { over, fresh, quiet }) {
   if (kind === 'pile') {
     mine.grown.push(view);
     mine.own.hidden = false;
-    const from = mine.stands === 'pile' ? mine.own.firstChild : null;
-    view.pile = growInPlace(mine.own.firstChild, { label: 'Papers that need you', shut: close, still: quiet || !from }, () => pile.grow(params, from));
+    const from = mine.stands === 'pile' ? mine.pile : null;
+    view.pile = growInPlace(mine.pile, { label: 'Papers that need you', shut: close, still: quiet || !from }, () => pile.grow(params, from));
     rest();
     enterPile();
     return;
@@ -199,7 +201,7 @@ function open({ kind, params }, { over, fresh, quiet }) {
 
 // The keyboard goes to the field where one is open, else to the main answer.
 function enterPile() {
-  const box = A.st.own.firstChild;
+  const box = A.st.pile;
   const at = document.activeElement;
   if (box.contains(at) && at.matches('input, select, textarea')) return;
   const to = [...box.querySelectorAll('input:not([type=hidden]), [data-main]')].find((el) => el.getClientRects().length);
@@ -227,7 +229,7 @@ function shutTo(n, atOnce = false) {
     if (kind === 'lately') Object.assign(mine, { show: 'all', count: PAGE, from: null });
     rest();
     // Not from under somebody who has gone on elsewhere.
-    const lost = !at || at === document.body || at.id === 'page' || !at.isConnected || !at.getClientRects().length || view.box?.contains(at);
+    const lost = !at || at === document.body || at.id === 'page' || !at.isConnected || !at.getClientRects().length || at === mine.pile || view.box?.contains(at);
     if (lost && !atOnce) giveBack(view);
   }
 }
@@ -238,8 +240,8 @@ function giveBack({ kind, part, params, opener, name }) {
   const top = mine.grown.at(-1);
   const within = top?.box ?? mine.desk;
   const can = (el) => el?.isConnected && el.getClientRects().length > 0 && !el.closest('[inert]') && el;
-  if (kind === 'pile' && can(mine.own)) {
-    const field = [...mine.own.querySelectorAll('input:not([type=hidden])')].find(can);
+  if (kind === 'pile' && can(mine.pile)) {
+    const field = [...mine.pile.querySelectorAll('input:not([type=hidden])')].find(can);
     if (field) { field.focus({ preventScroll: true }); return; }
   }
   const from = part?.from(params, within);
@@ -297,6 +299,7 @@ export function turnTo(hash) {
 
 // Opens "Everything lately", with what it shows and the group spread out in it.
 export function openLately({ show: what = 'all', group } = {}) {
+  if (!A.st) return;
   A.st.wish = { show: what, open: group ? [[group, true]] : [] };
   A.st.ctx.navigate('#/activity/lately');
 }
@@ -446,8 +449,9 @@ function draw(asked) {
   const { data, root, stands } = mine;
   if (mine.own && asked !== undefined && !mine.stale) pile.feed(data, asked);
   if (!mine.own) {
-    mine.own = h('div', { class: 'dk-own', 'data-own': '', 'data-key': 'pile' }, h('div', { class: 'dk-pile' }));
-    pile.mount(mine.own.firstChild, mine.ctx);
+    mine.pile = h('div', { class: 'dk-pile' });
+    mine.own = h('div', { class: 'dk-own', 'data-own': '', 'data-key': 'pile' }, mine.pile);
+    pile.mount(mine.pile, mine.ctx);
     pile.feed(data, asked);
   }
   const fresh = drawDesk(mine.own);

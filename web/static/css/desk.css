@@ -149,7 +149,7 @@ html:has(#page .dk[data-open]) { overflow: hidden; }
   .dk-head { display: block; height: auto; margin-bottom: 16px; }
   .dk-state { margin-top: 2px; font-size: var(--font-size-callout); }
   .dk-state.old { justify-content: space-between; }
-  .dk-state.old .btn { flex: none; }
+  .dk-state.old .btn { flex: none; margin-block: calc(var(--space-12) * -1); }
   /* To both edges, and on under the bar at the foot. */
   .dk-top { min-height: calc(100dvh - var(--safe-top) - 84px); margin-inline: calc(var(--space-16) * -1); padding-bottom: calc(var(--safe-bottom) + 120px); border-radius: var(--radius-modal) var(--radius-modal) 0 0; }
 }

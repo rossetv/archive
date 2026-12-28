@@ -23,12 +23,12 @@ function trap(e, box) {
   if (e.key !== 'Tab') return;
   const all = [...box.querySelectorAll(TABBED)].filter((el) => el.tabIndex >= 0 && seen(el) && !el.closest('[inert]'));
   if (!all.length) { e.preventDefault(); return; }
-  const [first, last] = [all[0], all.at(-1)];
-  const at = document.activeElement;
-  if (e.shiftKey ? at === first || at === box : at === last) {
-    e.preventDefault();
-    (e.shiftKey ? last : first).focus();
-  }
+  const i = all.indexOf(document.activeElement);
+  // Within a date it goes from the day to the month.
+  if (all[i]?.type === 'date') return;
+  // Every step, as Safari by itself passes over buttons and leaves the panel.
+  e.preventDefault();
+  all.at(e.shiftKey ? Math.max(i, 0) - 1 : (i + 1) % all.length).focus();
 }
 
 // The second click of a double click that opened something is not a press beside it.

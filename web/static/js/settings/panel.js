@@ -141,6 +141,14 @@ export function makePanel(host) {
     if (e.target.closest?.(PRESSED)) touch(e);
   }, true);
   for (const type of ['focusin', 'pointerdown', 'keydown']) shell.addEventListener(type, note, true);
+
+  // Safari leaves a pressed button unfocused, so what to return to is the button itself, until something else is done.
+  let press = null;
+  shell.addEventListener('click', (e) => { press = e.target.closest?.('button'); }, true);
+  const unpress = () => { press = null; };
+  const inputs = ['pointerdown', 'keydown'];
+  inputs.forEach((type) => addEventListener(type, unpress, true));
+  const returnTo = () => (press?.isConnected && !document.activeElement?.matches(FIELDS) ? press : document.activeElement);
   shell.addEventListener('change', (e) => { last = e.target; }, true);
   for (const type of ['input', 'change']) shell.addEventListener(type, touch, true);
 
@@ -199,7 +207,7 @@ export function makePanel(host) {
     if (foot && leaving) return leaving.askedBy(content, onClose);
     if (!foot) question?.close();
     const el = h('div', { class: 'asked offer question', role: 'group', 'aria-label': label || null, tabindex: '-1' }, content);
-    let opener = document.activeElement;
+    let opener = returnTo();
     // The act stands first and the safe answer second.
     const order = () => {
       const acts = el.querySelector('.panel-foot');
@@ -299,6 +307,8 @@ export function makePanel(host) {
   async function turn(label, build) {
     const side = shownSide();
     if (!side) throw new Error('No side to turn.');
+    // Read before a question about the page in between is answered with a press of its own.
+    const opener = returnTo();
     if (pages.length && !await mayLeave(side)) return null;
     if (gone || !side.isConnected) return null;
     question?.close();
@@ -306,7 +316,7 @@ export function makePanel(host) {
     const el = h('div', { class: [...side.classList].filter((c) => c !== 'turned').join(' ') }, way);
     el.classList.add('turned');
     // Turned to by its own address, the way back leads to the area's.
-    pages.push({ el, side, opener: document.activeElement, hash: filling ? host.plain() : location.hash });
+    pages.push({ el, side, opener, hash: filling ? host.plain() : location.hash });
     side.hidden = true;
     side.after(el);
     body.classList.add('turned-away');
@@ -615,6 +625,7 @@ export function makePanel(host) {
       removeEventListener('focusin', onStray);
       removeEventListener('resize', resized);
       guards.forEach((type) => removeEventListener(type, warn));
+      inputs.forEach((type) => removeEventListener(type, unpress, true));
       clearTimeout(slow);
       clearTimeout(unsay);
     },

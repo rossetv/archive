@@ -1,45 +1,26 @@
 /* What the desk is drawn with: letterbox, notes, envelopes, folders, faces. */
 
-/* The colours and the handwriting, carried by each thing so that it can lie anywhere. */
-:is(.dk, .dk-layer, .dk-fly, .dk-folder, .dk-tab, .dk-face, .dk-note, .dk-pack, .dk-env, .dk-box, .dk-doc) {
-  --c1: #d9a04a; --c2: #7e9fc4; --c3: #cf8168; --c4: #86ab8b; --c5: #a98cb8; --c6: #b7a888;
-  --hand: 'Bradley Hand', 'Noteworthy', 'Segoe Print', 'Comic Neue', cursive;
+/* Carried by each thing that casts it, so that it can lie anywhere. */
+:is(.dk, .dk-layer, .dk-fly, .dk-note, .dk-pack, .dk-env, .dk-box, .dk-doc) {
   --dk-lift: 0 1px 2px rgb(0 0 0 / 35%), 0 10px 22px -8px rgb(0 0 0 / 60%);
 }
-:root[data-theme='light'] :is(.dk, .dk-layer, .dk-fly, .dk-folder, .dk-tab, .dk-face, .dk-note, .dk-pack, .dk-env, .dk-box, .dk-doc) {
-  --c1: #cf8f2e; --c2: #6f96c4; --c3: #cb7a60; --c4: #6f9a76; --c5: #a07fb0; --c6: #a5946f;
+:root[data-theme='light'] :is(.dk, .dk-layer, .dk-fly, .dk-note, .dk-pack, .dk-env, .dk-box, .dk-doc) {
   --dk-lift: 0 1px 2px rgb(60 45 20 / 16%), 0 10px 22px -8px rgb(60 45 20 / 32%);
 }
-:is(.dk-face, .dk-tab, .dk-folder).c1 { --c: var(--c1); }
-:is(.dk-face, .dk-tab, .dk-folder).c2 { --c: var(--c2); }
-:is(.dk-face, .dk-tab, .dk-folder).c3 { --c: var(--c3); }
-:is(.dk-face, .dk-tab, .dk-folder).c4 { --c: var(--c4); }
-:is(.dk-face, .dk-tab, .dk-folder).c5 { --c: var(--c5); }
-:is(.dk-face, .dk-tab, .dk-folder).c6 { --c: var(--c6); }
 
-/* ---- faces ---- */
-.dk-face { display: inline-grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--c, var(--colour-fill-strong)); color: #17130b; font-size: 9.5px; font-weight: 700; line-height: 1; letter-spacing: 0; }
-.dk-face.dk-s { width: 22px; height: 22px; }
-.dk-face.dk-l { width: 32px; height: 32px; font-size: 12px; }
-.dk-face.claude { background: #3a2d1b; color: #f0b04a; }
-.dk-face.claude svg { width: 15px; height: 15px; }
+/* ---- faces and folders, drawn by art.css: what the desk adds ---- */
+.dk-face.art-claude { background: #3a2d1b; color: #f0b04a; }
+.dk-face.art-claude svg { width: 15px; height: 15px; }
 .dk-face:is(.btn > .dk-face) { margin-left: -8px; }
 .dk-face:is(.btn.primary > .dk-face) { box-shadow: 0 0 0 1.5px var(--colour-on-accent); }
-
-/* ---- folders ---- */
-.dk-folder { position: relative; display: block; flex: none; width: 34px; height: 25px; margin: 3px 4px 0 -4px; border-radius: 4px; background: color-mix(in srgb, var(--c, var(--colour-neutral-dot)) 68%, #000); }
-.dk-folder::before { content: ''; position: absolute; left: 0; top: -4px; width: 14px; height: 6px; border-radius: 3px 3px 0 0; background: inherit; }
-.dk-folder::after { content: ''; position: absolute; inset: 5px 0 0; border-radius: 3px 3px 4px 4px; background: var(--c, var(--colour-neutral-dot)); }
-.dk-folder.dk-mid { width: 44px; height: 32px; margin: 0; }
-.dk-tab { position: relative; flex: none; width: 11px; height: 8px; border-radius: 1.5px 2px 2px; background: var(--c, var(--colour-neutral-dot)); }
-.dk-tab::before { content: ''; position: absolute; left: 0; top: -2px; width: 5px; height: 3px; border-radius: 1px 1px 0 0; background: inherit; }
+.dk-folder.art-xs { margin: 3px 4px 0 -4px; }
 
 /* ---- a sheet of paper, and a paper's card ---- */
 .dk-pg { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 210 / 297; overflow: hidden; border-radius: 2px; background: #e4dfd3; color: #8a8376; box-shadow: var(--elevation-thumb); }
-.dk-pg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: #f3f0e8; }
+.dk-pg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: var(--colour-paper); }
 .dk-pg.wide-page img { object-fit: contain; object-position: center; }
 .dk-pg.has-image > svg { visibility: hidden; }
-.dk-pg.dk-reading { background: #f3f0e8; }
+.dk-pg.dk-reading { background: var(--colour-paper); }
 .dk-doc { display: block; min-width: 0; text-align: left; border-radius: 4px; }
 .dk-doc .dk-pg { transition: translate var(--duration-standard) var(--easing-spring); }
 @media (hover: hover) { button.dk-doc:hover .dk-pg { translate: 0 -4px; } }
@@ -58,8 +39,8 @@ button.dk-doc:active .dk-pg { translate: 0 -1px; }
 .dk-chute .dk-pg { box-shadow: none; }
 .dk-chute .dk-in::after { content: ''; position: absolute; inset: 0 0 auto; height: 34px; background: linear-gradient(transparent, rgb(240 176 74 / 42%)); border-bottom: 1.5px solid var(--colour-glow); animation: dk-scan 2.4s ease-in-out infinite alternate; }
 @keyframes dk-scan { from { translate: 0 -34px; } to { translate: 0 120px; } }
-.dk-letters { position: relative; z-index: -1; height: 54px; margin-top: -10px; padding-top: 27px; border-radius: 13px; background: #26231f; box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), inset 0 0 0 1px rgb(255 255 255 / 6%), var(--dk-lift); text-align: center; text-transform: uppercase; font-size: 11px; line-height: 14px; font-weight: 700; letter-spacing: .17em; color: #d9b06a; }
-.dk-letters::before { content: ''; position: absolute; left: 14px; right: 14px; top: 8px; height: 9px; border-radius: 6px; background: #060504; }
+.dk-letters { position: relative; z-index: -1; height: 54px; margin-top: -10px; padding-top: 27px; border-radius: 13px; background: var(--box); box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), inset 0 0 0 1px rgb(255 255 255 / 6%), var(--dk-lift); text-align: center; text-transform: uppercase; font-size: 11px; line-height: 14px; font-weight: 700; letter-spacing: .17em; color: var(--box-word); }
+.dk-letters::before { content: ''; position: absolute; left: 14px; right: 14px; top: 8px; height: 9px; border-radius: 6px; background: var(--box-slot); }
 .dk-box .dk-cap { text-align: center; }
 .dk-box .dk-cap small { justify-content: center; color: var(--colour-accent); white-space: normal; }
 .dk-steps { display: flex; justify-content: center; gap: 4px; margin-top: 8px; }
@@ -89,13 +70,13 @@ button.dk-doc:active .dk-pg { translate: 0 -1px; }
 
 /* ---- notes ---- */
 .dk-tone-claude { --n0: #f3d98f; }
-.dk-tone-instruction { --n0: #f4d58c; }
-.dk-tone-c1 { --n0: #e9b98c; }
-.dk-tone-c2 { --n0: #b7cbe0; }
-.dk-tone-c3 { --n0: #dfab9a; }
-.dk-tone-c4 { --n0: #b5d0b8; }
-.dk-tone-c5 { --n0: #cdb8d8; }
-.dk-tone-c6 { --n0: #d8cbb0; }
+.dk-tone-instruction { --n0: var(--note); }
+.dk-tone-art-c1 { --n0: #e9b98c; }
+.dk-tone-art-c2 { --n0: #b7cbe0; }
+.dk-tone-art-c3 { --n0: #dfab9a; }
+.dk-tone-art-c4 { --n0: #b5d0b8; }
+.dk-tone-art-c5 { --n0: #cdb8d8; }
+.dk-tone-art-c6 { --n0: #d8cbb0; }
 .dk-note { position: relative; display: flex; flex-direction: column; min-height: 224px; padding: 16px 14px 10px; border-radius: 2px 2px 14px; background: var(--n0); color: #2b2417; box-shadow: var(--dk-lift); rotate: var(--r, 0deg); }
 .dk-note p { flex: 1; overflow-wrap: anywhere; font-family: var(--hand); font-size: 18px; font-weight: 600; font-synthesis: weight; line-height: 1.2; }
 .dk-notes .dk-note { min-width: 0; }

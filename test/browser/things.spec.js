@@ -25,7 +25,7 @@ test('a person or a collection has the colour its id has in Settings', async ({ 
   await page.goto('/#/library');
   await draw(page, (t) => [t.face({ id: 8, name: 'Sam' }), t.folder({ id: 2 }, 'mark')]);
   // Settings counts six colours round, so id 8 and id 2 are the second.
-  for (const thing of ['.dk-face', '.dk-tab']) {
+  for (const thing of ['.dk-face', '.dk-tab .art-back']) {
     await expect(page.locator(`#drawn ${thing}`)).toHaveCSS('background-color', 'rgb(126, 159, 196)');
   }
 });

@@ -3,19 +3,13 @@
 import { h, svg } from '../dom.js';
 import { icon } from '../icons.js';
 import { showFirstPage } from '../common.js';
+import { colour, face as drawnFace, folder as drawnFolder } from '../art.js';
 
-// The class of a person's or a collection's colour, given by its id.
-export const colour = (id) => (id > 0 ? `c${1 + ((id - 1) % 6)}` : '');
+export { colour };
 
 // What the letterbox says at each step the server counts.
 export const STEPS = ['Just arrived', 'Reading it', 'Working out what it is', 'Putting it away'];
 const OUT = ['62%', '38%', '16%', '3%'];
-
-function initials(name) {
-  const words = String(name || '?').trim().split(/\s+/);
-  const letters = [words[0], ...(words.length > 1 ? [words[words.length - 1]] : [])].map((w) => Array.from(w)[0] || '');
-  return letters.join('').toUpperCase();
-}
 
 // A time of today, else the day: "Yesterday", a weekday, or the date.
 export function shortWhen(iso, now = new Date()) {
@@ -28,15 +22,23 @@ export function shortWhen(iso, now = new Date()) {
   return at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: at.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
 }
 
+const FACES = { s: 'xxs', m: 'xs', l: 'sm' };
+const FOLDERS = { small: 'xs', mid: 'sm', mark: 'mark' };
+
 // size: 's' on a note, 'm' in a button, 'l' under "File as". A picture: what is pressed says the name itself.
 export function face(person, size = 'm') {
-  if (person.claude) return h('span', { class: ['dk-face', `dk-${size}`, 'claude'], 'aria-hidden': 'true' }, icon('sparkle', 's'));
-  return h('span', { class: ['dk-face', `dk-${size}`, colour(person.id)], 'aria-hidden': 'true' }, person.initials || initials(person.name));
+  if (person.claude) return h('span', { class: ['art-face', `art-${FACES[size]}`, 'art-claude', 'dk-face'], 'aria-hidden': 'true' }, icon('sparkle', 's'));
+  const el = drawnFace(person, FACES[size], { fly: false });
+  el.classList.add('dk-face');
+  return el;
 }
 
-// size: 'small' in a message, 'mid' to press in a question, 'mark' the flat one before a time.
-export const folder = (collection, size = 'small') =>
-  h('span', { class: [size === 'mark' ? 'dk-tab' : 'dk-folder', `dk-${size}`, colour(collection?.id)], 'aria-hidden': 'true' });
+// size: 'small' in a message, 'mid' to press in a question, 'mark' the flat one before a time. It shows no paper.
+export function folder(collection, size = 'small') {
+  const el = drawnFolder({ id: collection?.id }, FOLDERS[size], { fly: false });
+  el.classList.add(size === 'mark' ? 'dk-tab' : 'dk-folder');
+  return el;
+}
 
 const lock = () => svg('svg', { class: 'i l', viewBox: '0 0 24 24', 'aria-hidden': 'true' },
   svg('path', { d: 'M6.5 11h11a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 18.5v-6A1.5 1.5 0 0 1 6.5 11z' }),

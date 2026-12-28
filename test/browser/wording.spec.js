@@ -32,7 +32,6 @@ test('what the Trash says', async ({ page }) => {
       w.emptyLine(11, 11, 2), w.emptyLine(11, 11, 1), w.emptyLine(3, 3, 0),
       w.emptyLine(1240, 1000, 2), w.emptyLine(1240, 1000, 1), w.emptyLine(1240, 1000, 0),
       w.wasGone([long]).length < 100, w.inDays(0), w.inDays(1), w.inDays(30),
-      w.sectionOf(22), w.sectionOf(21), w.sectionOf(14), w.sectionOf(7),
     ];
   });
   expect(said).toEqual([
@@ -52,7 +51,6 @@ test('what the Trash says', async ({ page }) => {
     'This empties the Trash, also the 240 papers not listed here and the one Claude asks about. It can’t be undone.',
     'This empties the Trash, also the 240 papers not listed here. It can’t be undone.',
     true, 'today', 'tomorrow', 'in 30 days',
-    'A month left', '3 weeks', '2 weeks', 'Last week',
   ]);
 });
 

@@ -33,7 +33,6 @@ export const shortDay = (iso) => fmtDate(dayOf(iso)).replace(/ \d{4}$/, '');
 
 export const inDays = (left) => (left === 0 ? 'today' : left === 1 ? 'tomorrow' : `in ${left} days`);
 export const daysLeft = (left) => (left === 0 ? 'goes today' : left === 1 ? '1 day left' : `${left} days left`);
-export const sectionOf = (left) => (left >= 22 ? 'A month left' : left >= 15 ? '3 weeks' : left >= 8 ? '2 weeks' : 'Last week');
 
 // "today at 21:10", "yesterday at 21:10" or "26 Dec at 21:10".
 export function since(iso) {

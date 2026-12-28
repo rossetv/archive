@@ -109,3 +109,63 @@ test('in a very large window the pile grows from its paper, and its mark lies on
   const flying = await onScreen(page.locator('.dk-fly'));
   flying.forEach((v, i) => expect(Math.abs(v - was[i]), `${flying} for ${was}`).toBeLessThan(20));
 });
+
+test('in a very large window the next and previous page come to the top of the sheet, and the label names them', async ({ page, samples }) => {
+  await page.setViewportSize(LARGE);
+  await rows(page, (docs) => docs.filter((d) => d.id === samples.certificate));
+  // Longer than it is, so that the second page is not where the scrolling ends.
+  await page.route(`**/api/documents/${samples.certificate}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), pages: 4 } });
+  });
+  await page.route(`**/api/documents/${samples.certificate}/pages/{3,4}*`, async (route) => {
+    await route.fulfill({ response: await route.fetch({ url: route.request().url().replace(/pages\/\d/, 'pages/1') }) });
+  });
+  await page.goto(`/#/review/${samples.certificate}`);
+  const sheet = page.locator('.dk-pile .rv-sheet');
+  const sheets = sheet.locator('.rv-page');
+  const label = page.locator('.rv-pageno span');
+  await expect(sheets).toHaveCount(4);
+  await expect(label).toHaveText('Page 1 of 4');
+  // How far a page's top stands below the sheet's, past the room left above it.
+  const off = (n) => async () => {
+    const [top, at] = await Promise.all([onScreen(sheet), onScreen(sheets.nth(n))]);
+    return Math.abs(at[1] - top[1] - 16 * MOST);
+  };
+
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect.poll(off(1)).toBeLessThan(3);
+  await expect(label).toHaveText('Page 2 of 4');
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect.poll(off(2)).toBeLessThan(3);
+  await expect(label).toHaveText('Page 3 of 4');
+  await page.getByRole('button', { name: 'Previous page' }).click();
+  await expect.poll(off(1)).toBeLessThan(3);
+  await expect(label).toHaveText('Page 2 of 4');
+
+  // A page that starts just above the middle of the sheet is the one on show.
+  await sheet.evaluate((el) => {
+    const [box, third] = [el, el.querySelectorAll('.rv-page')[2]].map((n) => n.getBoundingClientRect());
+    el.scrollTop += (third.top - box.top - box.height * 0.45) / el.currentCSSZoom;
+  });
+  await expect(label).toHaveText('Page 3 of 4');
+});
+
+test('in a very large window the paper on the desk slides up just clear of the card', async ({ page, samples }) => {
+  await page.setViewportSize(LARGE);
+  await rows(page, (docs) => docs.filter((d) => d.id === samples.certificate));
+  await page.goto('/#/activity');
+  const marks = page.locator('.dk-pile .rv-page[data-big] .rv-mark.shown');
+  await expect(marks.first()).toBeVisible();
+  // Far enough down the page to lie under the card, which is looked at again when the window says it changed.
+  await marks.evaluateAll((all) => {
+    all.forEach((m) => { m.style.top = '70%'; });
+    dispatchEvent(new Event('resize'));
+  });
+  await expect.poll(async () => {
+    const bottoms = await marks.evaluateAll((all) => all.map((m) => m.getBoundingClientRect().bottom));
+    const [, card] = await onScreen(page.locator('.dk-pile .rv-bar'));
+    const slid = await page.locator('.dk-pile .rv-pages').evaluate((el) => el.style.translate);
+    return { slid: slid !== '', room: Math.round((card - Math.max(...bottoms)) / MOST) };
+  }).toEqual({ slid: true, room: 28 });
+});

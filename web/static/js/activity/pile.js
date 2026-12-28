@@ -13,7 +13,7 @@ import { facts } from '../review/sheets.js';
 import * as sitting from '../review/sitting.js';
 import { attributeOf, current, isAdded, plural, said } from '../review/step.js';
 import { askLeave } from '../settings/ui.js';
-import { fly, pictureOf, rect } from './motion.js';
+import { fly, pictureOf, rect, zoomOf } from './motion.js';
 import { folder, sheet as paperOf } from './things.js';
 import { A, settled } from './ui.js';
 
@@ -484,7 +484,7 @@ function paged() {
   const el = V && sheet();
   if (!el || !V.grown || V.pager.hidden) return;
   const all = [...el.querySelectorAll('.rv-page')];
-  const middle = rect(el).top + el.clientHeight / 2;
+  const middle = rect(el).top + el.clientHeight * zoomOf(el) / 2;
   const at = Math.max(0, all.findLastIndex((p) => rect(p).top <= middle));
   const [back, label, on] = V.pager.children;
   label.textContent = `Page ${at + 1} of ${all.length}`;
@@ -498,7 +498,7 @@ function turnPage(by) {
   const to = el?.querySelectorAll('.rv-page')[V.at + by];
   if (!to) return;
   V.scrolled = true;
-  el.scrollTo({ top: el.scrollTop + rect(to).top - rect(el).top - 16, behavior: calm() ? 'auto' : 'smooth' });
+  el.scrollTo({ top: el.scrollTop + (rect(to).top - rect(el).top) / zoomOf(el) - 16, behavior: calm() ? 'auto' : 'smooth' });
 }
 
 // Shows on the page which value is meant.
@@ -530,8 +530,9 @@ function clearOfCard() {
   if (!pages) return;
   pages.style.translate = '';
   const places = () => [...pages.querySelectorAll('[data-big] .rv-mark.shown')].map(rect).filter((r) => r.width);
-  const over = Math.max(...places().map((r) => r.bottom)) + CLEAR - rect(V.bar).top;
-  if (places().length && over > 0) pages.style.translate = `0 ${-Math.round(over)}px`;
+  const zoom = zoomOf(pages);
+  const over = Math.max(...places().map((r) => r.bottom)) + CLEAR * zoom - rect(V.bar).top;
+  if (places().length && over > 0) pages.style.translate = `0 ${-Math.round(over / zoom)}px`;
   // An instruction's note lies over the paper, and moves to the other edge when the place asked about is under it.
   const note = V.box.closest('.dk-main')?.querySelector('.dk-clash');
   if (!note) return;

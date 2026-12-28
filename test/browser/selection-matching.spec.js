@@ -102,8 +102,11 @@ test('Show brings back every paper the filters hid', async ({ page, standin }) =
 
 test('a new sort keeps the picks past the first page', async ({ page, standin }) => {
   await openTagged(page, standin);
-  await page.getByRole('button', { name: /^Show \d+ more$/ }).click();
-  await expect.poll(() => cards(page).count()).toBeGreaterThan(60);
+  // The next page comes by itself as the end comes near, which takes "Show more" away, also from under a press.
+  await expect.poll(async () => {
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    return cards(page).count();
+  }).toBeGreaterThan(60);
   await call(page, 'pick', 'start');
   // By id: a card far out of sight leaves the page, so that a press on the nth card can miss on a phone's long list.
   const three = await cards(page).evaluateAll((all) => [0, 60, 61].map((n) => Number(all[n].dataset.id)));
@@ -206,6 +209,8 @@ async function wordsAndClose(page) {
     const response = await route.fetch();
     await route.fulfill({ response, body: (await response.text()).replace(/PAGE = \d+/, 'PAGE = 3') });
   });
+  // No further page of the finds comes: one that did, while a paper is pressed, would redraw it under the press.
+  await page.route(/\/api\/documents\?.*cursor=/, () => {});
   await page.goto('/#/library?q=pay');
   const close = page.locator('.l-find-under .l-card').first();
   await expect(close).toBeVisible();

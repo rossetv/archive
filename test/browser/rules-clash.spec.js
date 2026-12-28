@@ -208,7 +208,8 @@ test.describe('a clash the AI asks about', () => {
     await standin.control('/ai', { mode: 'error500' });
     await expect(row(page, 3)).toContainText('but the AI didn’t answer.', { timeout: 30_000 });
     await expect(own(page)).toHaveValue('As the paper has it');
-    const again = page.getByRole('button', { name: 'Try again' });
+    // The check of line 9 that the page makes as it opens may meet the same fault, and has a button of its own.
+    const again = row(page, 3).getByRole('button', { name: 'Try again' });
     await expect(again).toBeFocused();
 
     await standin.control('/ai', { mode: 'ok' });

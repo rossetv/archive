@@ -269,6 +269,8 @@ test('typed words are asked about on leaving and are still there after a reload'
   await press(page, 'Close');
   await press(page, 'Keep editing');
   await expect(box(page)).toHaveValue('Call it what the letter calls it');
+  // On a phone the question's own step in the history goes back now, which would cancel a reload.
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.overlay))).toBe(false);
   page.once('dialog', (d) => d.accept());
   await page.reload();
   await expect(box(page)).toHaveValue('Call it what the letter calls it');

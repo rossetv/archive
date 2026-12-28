@@ -34,12 +34,13 @@ import { icon } from '../icons.js';
 import { replace } from '../router.js';
 import { cover, uncovered } from '../steps.js';
 import { closed, focusBack, initialFocus, join, onEnter } from '../sheet.js';
-import { addCleanup, destroy as cleanUp, holdHere, say } from './ui.js';
+import { addCleanup, destroy as cleanUp, holdHere, say, sentence } from './ui.js';
 import { fit } from './grow.js';
 import { leaveQuestion, words as keepWords } from './save.js';
 
 const SLOW_MS = 333; // a save quicker than this is not told of
 const SAVED_MS = 1600;
+export const GRANT_MS = 1000; // for the step back that follows a yes
 const WAIT_MS = 3000; // for a save on its way, before leaving asks
 
 const FIELDS = 'input, select, textarea';
@@ -70,7 +71,7 @@ join({ open: () => Boolean(top?.asking()), back: () => top?.stay() });
 
 // host: { area, name, ctx, spec() the area's `panel`, ready() resolves once its module and styles are there, data(),
 // close(), go(area, arg), follow(href, p), changed(areas), plain() the area's own address, folding() a step of history
-// on its way }.
+// on its way, arg(hash) what of the area an address names }.
 export function makePanel(host) {
   const { ctx } = host;
   let gone = false;
@@ -123,6 +124,7 @@ export function makePanel(host) {
     if (e.target.closest?.(PRESSED)) touch(e);
   }, true);
   for (const type of ['focusin', 'pointerdown', 'keydown']) shell.addEventListener(type, note, true);
+  shell.addEventListener('change', (e) => { last = e.target; }, true);
   for (const type of ['input', 'change']) shell.addEventListener(type, touch, true);
 
   const mine = (el, where) => where.contains(el) && (el === shell || shell.contains(el));
@@ -208,7 +210,7 @@ export function makePanel(host) {
     if (foot) leaving = box;
     else question = box;
     el.addEventListener('keydown', (e) => onEnter(e, el));
-    const start = () => { const to = safe(); to.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' }); };
+    const start = () => { const to = safe(); to.focus({ preventScroll: true }); el.scrollIntoView({ block: el.offsetHeight > body.clientHeight ? 'start' : 'nearest' }); };
     start();
     // Callers may fill the foot after the question is up.
     queueMicrotask(() => { if (document.activeElement === el) start(); });
@@ -314,7 +316,7 @@ export function makePanel(host) {
 
   let line = null;
   // A save that is out of date or got no answer stands under the head, over what was typed, which stays.
-  function unsaved({ stale, again, undo }) {
+  function unsaved({ stale, again, undo, resource }) {
     hush();
     line?.remove();
     const drop = () => { line?.remove(); line = null; };
@@ -326,6 +328,7 @@ export function makePanel(host) {
         act('Try again', () => { title.focus({ preventScroll: true }); again(); }), act('Show what Archive holds', () => refill(), 'small ghost')];
     line = h('div', { class: 'notice', role: 'alert' }, icon('warning'), h('p', null, h('b', null, lead), ' ', text), h('div', { class: 'acts' }, acts));
     head.after(line);
+    line.of = resource;
   }
 
   const reasons = new Map();
@@ -335,7 +338,7 @@ export function makePanel(host) {
     reasons.delete(el);
     if (!text) return;
     hush();
-    const why = h('p', { class: 'warn-line', role: 'alert' }, text);
+    const why = h('p', { class: 'warn-line', role: 'alert' }, typeof text === 'string' ? sentence(text) : text);
     reasons.set(el, why);
     if (el) el.after(why);
     else (shownSide() || body.querySelector('.sb-one') || body).prepend(why);
@@ -396,8 +399,10 @@ export function makePanel(host) {
       const over = () => onWay.delete(form);
       sent.then(over, over);
     },
-    saved() {
+    // Of what: a line about an earlier save of the same is out of date with it.
+    saved(resource) {
       if (gone) return;
+      if (resource && line?.of === resource) { line.remove(); line = null; }
       clearTimeout(slow);
       tell('Saved', true);
       say('Saved');
@@ -422,7 +427,7 @@ export function makePanel(host) {
     line = null;
   };
 
-  const failedBody = (e) => h('div', { class: 'sb-one' }, h('div', { class: 'empty', role: 'alert' }, h('h2', null, 'This didn’t load'), h('p', null, e.message || 'Something went wrong.'),
+  const failedBody = (e) => h('div', { class: 'sb-one' }, h('div', { class: 'empty', role: 'alert' }, h('h2', null, 'This didn’t load'), h('p', null, sentence(e.message || 'Something went wrong.')),
     h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => (e.reload ? location.reload() : refill()) }, 'Try again'))));
 
   let ready = null; // the body on show, once one has been filled
@@ -492,8 +497,8 @@ export function makePanel(host) {
       came();
     }
   }
-  let lastArg;
-  const refill = (arg = lastArg) => { lastArg = arg; return fill(arg); };
+  // The address says what is shown, also where the area has led it since.
+  const refill = () => fill(host.arg(wanted || location.hash));
 
   /* ---------- keys, links ---------- */
 
@@ -534,10 +539,10 @@ export function makePanel(host) {
   const view = {
     p, area: host.area, scrim, shell, face, title,
     size: () => ({ width: spec('width') || 900, height: spec('height') || 640 }),
-    fill: refill,
+    fill,
     mayLeave,
     // The step that follows a yes does not ask again; should none follow, the next one does.
-    grant() { granted = true; setTimeout(() => { granted = false; }, 1000); },
+    grant() { granted = true; setTimeout(() => { granted = false; }, GRANT_MS); },
     asking: () => leaving || question,
     stay: () => (leaving || question)?.close(),
     // Out of the way of whatever comes next; the element is grow.js's to take away.

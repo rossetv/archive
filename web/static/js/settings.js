@@ -7,7 +7,7 @@ import { fold, parse, replace } from './router.js';
 import { uncovered } from './steps.js';
 import { destroy as cleanUp } from './settings/ui.js';
 import { makeBoard, NAMES } from './settings/board.js';
-import { makePanel } from './settings/panel.js';
+import { GRANT_MS, makePanel } from './settings/panel.js';
 import { grow, shrink } from './settings/grow.js';
 
 const AREAS = {
@@ -95,6 +95,7 @@ export async function render(root, params, ctx) {
 
   let view = null;
   let folding = null; // a step of history being taken back
+  let left = null; // the panel whose step back is on its way
   const set = (next) => { view = mine.view = next; };
 
   async function open(area, arg) {
@@ -107,6 +108,7 @@ export async function render(root, params, ctx) {
       },
       data: () => board.data(area),
       plain: () => addressOf(area),
+      arg: (hash) => { const to = target(parse(hash).params); return to.area === area ? to.arg : undefined; },
       folding: () => folding,
       changed: (areas) => board.changed(...areas),
       close: () => leave(),
@@ -176,9 +178,12 @@ export async function render(root, params, ctx) {
     while (old.asking()) old.stay();
     await folding;
     await uncovered();
-    if (view !== old) return;
+    if (view !== old || left === old) return;
     if (history.state?.board) {
       old.grant();
+      left = old;
+      // For as long as the step may go unasked.
+      setTimeout(() => { if (left === old) left = null; }, GRANT_MS);
       history.back();
       return;
     }
@@ -205,8 +210,21 @@ export async function render(root, params, ctx) {
     open(area, arg);
   }
 
+  // The second press of a double click belongs to where the first was, not to what that has put under it.
+  let pressed = null;
+  const onPress = (e) => {
+    const where = e.target.closest('.spanel, .sb-scrim, .board-wrap');
+    if (e.detail < 2) pressed = where;
+    else if (where !== pressed) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  };
+  addEventListener('click', onPress, true);
+
   mine.move = move;
   mine.stop = () => {
+    removeEventListener('click', onPress, true);
     board.stop();
     if (!view) return;
     view.shut();

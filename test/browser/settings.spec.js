@@ -32,14 +32,18 @@ const AREAS = {
         const folder = h('input', { class: 'field', value: mail.read_folder });
         return [parts.labelled('Folder', folder), serverForm(p, 'mail', {
           fields: (copy) => { copy.read_folder = folder.value; return folder.value ? {} : { missing: 'Name a folder.', at: folder }; },
-          test: async () => (folder.value === 'Refused' ? { ok: false, message: 'There is no such folder.' } : { ok: true }),
+          test: async () => ({ ok: !/^Re/.test(folder.value), message: folder.value === 'Refused' ? 'there is no such folder' : 'mail.example.com said no' }),
           anyway: () => true, done: 'Connected, and saved.' })];
       });
       p.body.append(h('div', { class: 'two' }, h('div', { class: 'thing' }, 'The letterbox'), h('div', { class: 'side' },
         parts.switchRow('Turn away forged senders', '', forged),
         parts.button('Change', mailbox),
+        parts.menu('Every', [['5', '5 minutes'], ['10', '10 minutes'], ['30', '30 minutes']], mail.interval_minutes,
+          (value) => saveNow(p, 'mail', (copy) => { copy.interval_minutes = Number(value); })),
+        parts.button('Save the instructions', () => saveNow(p, 'rules', () => {})),
         parts.button('More', (e) => p.ctx.menu(e.currentTarget, [{ label: 'One', fn() {} }])),
         parts.sure(p, 'Forget', { title: 'Forget it?', desc: 'It is gone then.' }, () => { document.title = 'Forgotten'; }),
+        parts.sure(p, 'Tell all', { title: 'Tell it all?', desc: 'There is a lot to say about this. '.repeat(80) }, () => {}),
         h('p', null, h('a', { href: '#/settings/log' }, 'See the log')))));
       if (arg === 'confirmations') await mailbox();
     } };`,
@@ -49,7 +53,11 @@ const AREAS = {
       const one = (await reads.users()).users.find((x) => String(x.id) === arg);
       p.body.append(h('div', { class: 'sb-one' },
         p.words(parts.nameField('Name', one.name), 'user/' + one.id, (copy, text) => { copy.name = text; }, (answer) => { window.followed = [...(window.followed || []), answer.name]; }),
-        parts.button('Choose Robin', () => p.at('#/settings/users/3'))));
+        parts.button('Choose Robin', async () => {
+          const robin = (await reads.users()).users.find((x) => x.id === 3);
+          p.body.replaceChildren(h('div', { class: 'sb-one' }, p.words(parts.nameField('Name', robin.name), 'user/3', (copy, text) => { copy.name = text; })));
+          p.at('#/settings/users/3');
+        })));
     } };`,
   collections: `
     ${plain('collections').replace(/export const panel[\s\S]*/, '')}
@@ -139,6 +147,45 @@ test.describe('the board and its panels', () => {
       await onBoard(page);
       await expect(tile(page, 'Log')).toBeFocused();
     }
+  });
+
+  test('a double click on the cross closes the panel and stays in Settings', async ({ page }) => {
+    await page.goto('/#/library');
+    await page.evaluate(() => { location.hash = '#/settings'; });
+    await expect(tile(page, 'Log')).toBeVisible();
+    await openTile(page, 'Log');
+    await page.getByRole('button', { name: 'Close', exact: true }).dblclick();
+    await onBoard(page);
+    await settled(page);
+    await onBoard(page);
+  });
+
+  test('the second press of a double click does not reach what the first has put there', async ({ page }) => {
+    test.skip(isPhone(page), 'A finger’s second press comes with the first’s place, and a phone’s panel leaves nothing beside it.');
+    const second = async (x, y) => {
+      await page.mouse.move(x, y);
+      await page.mouse.down({ clickCount: 2 });
+      await page.mouse.up({ clickCount: 2 });
+    };
+    await board(page);
+    await settled(page);
+    const email = await tile(page, 'Email').boundingBox();
+    await page.mouse.click(email.x + 5, email.y + 60);
+    await expect(panel(page, 'Email')).toBeVisible();
+    await second(email.x + 5, email.y + 60);
+    await at(page, '#/settings/email');
+    await expect(panel(page, 'Email')).toBeVisible();
+    await settled(page);
+    await expect(panel(page, 'Email')).toBeVisible();
+
+    const cross = await page.getByRole('button', { name: 'Close', exact: true }).boundingBox();
+    const [x, y] = [cross.x + cross.width / 2, cross.y + cross.height / 2];
+    await page.mouse.click(x, y);
+    await onBoard(page);
+    // One of the tiles is there now, or this would prove nothing.
+    expect(await page.evaluate(([a, b]) => Boolean(document.elementFromPoint(a, b).closest('.tile')), [x, y])).toBe(true);
+    await second(x, y);
+    await onBoard(page);
   });
 
   test('Forward opens it again, and Back from another panel put in its place leads to the board', async ({ page }) => {
@@ -240,6 +287,19 @@ test.describe('the board and its panels', () => {
     await press(asked, 'Forget');
     await expect(asked).toHaveCount(0);
     expect(await page.title()).toBe('Forgotten');
+  });
+
+  test('a question taller than the window shows its title first, and its buttons stand under its words', async ({ page }) => {
+    await board(page);
+    await openTile(page, 'Email');
+    await press(page, 'Tell all');
+    const asked = page.getByRole('group', { name: 'Tell it all?' });
+    await expect(asked.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await expect(asked.getByRole('heading', { name: 'Tell it all?' })).toBeInViewport({ ratio: 1 });
+    const under = await asked.evaluate((el) => el.querySelector('.panel-foot').getBoundingClientRect().top >= el.querySelector('.desc').getBoundingClientRect().bottom);
+    expect(under).toBe(true);
+    await press(asked, 'Cancel');
+    await expect(asked).toHaveCount(0);
   });
 
   test('with reduced motion nothing moves', async ({ page }) => {
@@ -401,6 +461,101 @@ test.describe('saving', () => {
     await expect(page.locator('.saved-mark.on')).toHaveCount(0);
   });
 
+  // Lets a save through, or gives it the next of these answers.
+  async function answers(page, path, ...list) {
+    await page.route(`**${path}`, (route) => {
+      if (route.request().method() === 'GET' || !list.length) return route.fallback();
+      const next = list.shift();
+      return next === 'lost' ? route.abort() : route.fulfill(next);
+    });
+  }
+  const REFUSED = { status: 422, json: { error: 'not today' } };
+
+  test('the reason for a refusal goes once the same control has been saved', async ({ page, expectError }) => {
+    expectError(422, '/api/settings/mail');
+    await answers(page, '/api/settings/mail', REFUSED);
+    await board(page);
+    await openTile(page, 'Email');
+    await forged(page).click();
+    await expect(page.getByRole('alert')).toHaveText(/not today/i);
+    await forged(page).click();
+    await expect(page.locator('.saved-mark.on')).toBeVisible();
+    await expect(page.locator('.warn-line')).toHaveCount(0);
+  });
+
+  test('a list to choose from has its refusal beside it, not beside what was pressed before', async ({ page, expectError }) => {
+    expectError(422, '/api/settings/mail');
+    await answers(page, '/api/settings/mail', REFUSED);
+    await board(page);
+    await openTile(page, 'Email');
+    await press(page, 'More');
+    await page.keyboard.press('Escape');
+    const every = page.getByRole('combobox', { name: 'Every' });
+    await every.selectOption((await every.inputValue()) === '5' ? '30' : '5');
+    await expect(page.getByRole('alert')).toHaveText(/not today/i);
+    expect(await page.getByRole('alert').evaluate((el) => el.previousElementSibling.getAttribute('aria-label'))).toBe('Every');
+  });
+
+  test('"No answer came back" goes when a later save of the same thing works, and not of another', async ({ page, expectError }) => {
+    expectError(0, '/api/settings/mail');
+    await answers(page, '/api/settings/mail', 'lost');
+    await board(page);
+    await openTile(page, 'Email');
+    await forged(page).click();
+    await expect(page.getByRole('alert')).toContainText('No answer came back');
+    await press(page, 'Save the instructions');
+    await expect(page.locator('.saved-mark.on')).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('No answer came back');
+    await forged(page).click();
+    await expect(page.locator('.spanel .notice')).toHaveCount(0);
+  });
+
+  test('Reload shows what the address names, not what the panel was opened with', async ({ page, expectError }) => {
+    expectError(409, '/api/users/3');
+    await answers(page, '/api/users/3', { status: 409, json: { error: 'changed', stale: true } });
+    await board(page);
+    await openTile(page, 'People');
+    const name = page.getByRole('textbox', { name: 'Name' });
+    await press(page, 'Choose Robin');
+    await at(page, '#/settings/users/3');
+    await expect(name).toHaveValue(/^Robin/);
+    await name.fill('Robin Example');
+    await name.press('Enter');
+    await expect(page.getByRole('alert')).toContainText('Someone else changed this');
+    await press(page, 'Reload');
+    await expect(name).toHaveValue(/^Robin(?! Example)/);
+    await at(page, '#/settings/users/3');
+  });
+
+  test('a form left while it is being saved has its refusal told, and is not said to be still there', async ({ page, expectError }) => {
+    for (const [answer, status, words] of [[REFUSED, 422, /^Not saved: Email\. Not today/i], ['lost', 0, /^No answer: Email\./]]) {
+      await test.step(String(status), async () => {
+        expectError(status, '/api/settings/mail');
+        let go;
+        const held = new Promise((resolve) => { go = resolve; });
+        await page.route('**/api/settings/mail', async (route) => {
+          if (route.request().method() !== 'PUT') return route.fallback();
+          await held;
+          return answer === 'lost' ? route.abort() : route.fulfill(answer);
+        });
+        await board(page);
+        await openTile(page, 'Email');
+        await halfTyped(page);
+        await press(page, 'Test and save');
+        await expect(page.getByText('Saving…').first()).toBeVisible();
+        await press(panel(page, 'Email'), 'Email');
+        await press(question(page), 'Leave');
+        await expect(page.getByLabel('Folder')).toHaveCount(0);
+        go();
+        await expect(page.getByRole('status').getByText(words)).toBeAttached();
+        await expect(page.locator('.spanel .notice')).toHaveCount(0);
+        await page.unroute('**/api/settings/mail');
+        await page.reload();
+        await page.goto('/#/library');
+      });
+    }
+  });
+
   test('somebody else’s change is not written over: it is told, and Reload shows theirs', async ({ page, standin, expectError }) => {
     expectError(409, '/api/settings/mail');
     const sent = saves(page, '/api/settings/mail');
@@ -526,6 +681,10 @@ test.describe('saving', () => {
     await expect(page.getByRole('alert')).toHaveText('Name a folder.');
     await expect(folder).toBeFocused();
 
+    // What begins with a name keeps it as it is; any other reason begins as a sentence does.
+    await folder.fill('Relayed');
+    await press(page, 'Test and save');
+    await expect(page.getByRole('alert')).toHaveText('mail.example.com said no. Nothing is saved.');
     await folder.fill('Refused');
     await press(page, 'Test and save');
     await expect(page.getByRole('alert')).toHaveText('There is no such folder. Nothing is saved.');

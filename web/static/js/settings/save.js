@@ -31,7 +31,7 @@
 //   words(p, field, resource, change, after)   is p.words()
 import { h } from '../dom.js';
 import { api } from '../api.js';
-import { askLeave, say } from './ui.js';
+import { askLeave, say, sentence } from './ui.js';
 
 const SOURCES = {
   mail: ['/api/settings/mail'], confirmations: ['/api/settings/confirmations'], signin: ['/api/settings/signin'], proxies: ['/api/settings/proxies'],
@@ -224,17 +224,17 @@ const TILES = {
 };
 const tilesOf = (resource) => TILES[split(resource)[0]];
 
-const later = (text) => (text ? ` ${text.charAt(0).toUpperCase()}${text.slice(1)}` : '');
+const later = (text) => (text ? ` ${sentence(text)}` : '');
 
-// What is said of a save that did not work. again() sends the same once more.
-function tell(p, e, { at, undo, again }) {
-  if (!p.open) {
+// What is said of a save that did not work. again() sends the same once more; there: what it was made on still is.
+function tell(p, e, { resource, at, undo, again, there = p.open }) {
+  if (!there) {
     const why = e.stale ? ' Someone else changed it while you were here, so yours was dropped.' : later(e.message);
     p.ctx.toast(e.unanswered ? `No answer: ${p.name}. It may or may not have been saved.` : `Not saved: ${p.name}.${why}`, { kind: 'bad', sticky: true, dismiss: () => {} });
     return;
   }
-  if (e.unanswered) p.unsaved({ again });
-  else if (e.stale) p.unsaved({ stale: true, undo });
+  if (e.unanswered) p.unsaved({ again, resource });
+  else if (e.stale) p.unsaved({ stale: true, undo, resource });
   else {
     undo?.();
     p.refuse(e.message, at);
@@ -245,12 +245,13 @@ export async function saveNow(p, resource, change, { undo, at = p.pressed, send:
   const done = p.saving();
   try {
     const answer = await save(resource, change, put);
-    p.saved();
+    p.saved(resource);
+    p.refuse('', at);
     p.changed(...tilesOf(resource));
     return answer;
   } catch (e) {
     if (p.open && ask?.(e)) return null;
-    tell(p, e, { at, undo, again: () => saveNow(p, resource, change, { undo, at, send: put, ask }) });
+    tell(p, e, { resource, at, undo, again: () => saveNow(p, resource, change, { undo, at, send: put, ask }) });
     // It may have been made all the same.
     if (e.unanswered) p.changed(...tilesOf(resource));
     return null;
@@ -287,14 +288,15 @@ export function words(p, field, resource, change, after) {
       try { after?.(answer); } catch (e) { console.error(e); }
       it.refused = null;
       p.settle(field);
-      p.saved();
+      p.saved(resource);
+      p.refuse('', field);
       p.changed(...tilesOf(resource));
       return true;
     } catch (e) {
       it.refused = now;
       it.doubt = Boolean(e.unanswered);
       if (!e.unanswered && !e.stale) field.setAttribute('aria-invalid', 'true');
-      tell(p, e, { at: field, again: () => { it.refused = null; it.keep(); } });
+      tell(p, e, { resource, at: field, again: () => { it.refused = null; it.keep(); } });
       if (e.unanswered) p.changed(...tilesOf(resource));
       return false;
     } finally {
@@ -324,7 +326,7 @@ export function serverForm(p, resource, o) {
   // What is tested is what is saved: the page takes nothing between the two.
   const hold = (on) => { for (const el of bar.parentElement?.children || []) if (el !== bar && !el.matches('.go-back')) el.inert = on; };
   const button = (label, press, kind) => h('button', { type: 'button', class: ['btn', kind], onclick: press }, label);
-  const result = (tone, text) => h('p', { class: ['result', tone === 'bad' && 'bad'], role: tone === 'bad' ? 'alert' : 'status' }, h('span', { class: ['dot', tone] }), h('span', null, text));
+  const result = (tone, text) => h('p', { class: ['result', tone === 'bad' && 'bad'], role: tone === 'bad' ? 'alert' : 'status' }, h('span', { class: ['dot', tone] }), h('span', null, tone === 'bad' ? sentence(text) : text));
   const show = (...nodes) => {
     // The button pressed goes, and the keyboard would go with it.
     const mine = bar.contains(document.activeElement);
@@ -380,15 +382,17 @@ export function serverForm(p, resource, o) {
     try {
       answer = await sent;
     } catch (e) {
-      if (p.open && !e.unanswered && !e.stale) { rest(e.message); return; }
-      if (alive()) rest();
-      tell(p, e, { again: () => { if (alive()) { hold(true); run(() => store(anyway)); } } });
+      if (alive()) {
+        if (!e.unanswered && !e.stale) { rest(e.message); return; }
+        rest();
+      }
+      tell(p, e, { resource, there: alive(), again: () => { if (alive()) { hold(true); run(() => store(anyway)); } } });
       return;
     }
     p.changed(...tilesOf(resource));
     if (!p.open) return;
     p.clean(bar.parentElement);
-    p.saved();
+    p.saved(resource);
     show(result('ok', anyway ? 'Saved.' : words_.done));
     setTimeout(() => {
       if (!alive()) return;

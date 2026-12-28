@@ -90,8 +90,9 @@ export function checkbox(label, sub, on, onchange) {
   return { el: h('label', { class: 'checkline' }, box, h('span', null, label, sub && h('small', null, sub))), get: () => box.getAttribute('aria-checked') === 'true' };
 }
 
-// A server's reason starts in lower case.
-const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+// A server's reason starts in lower case, and is shown as a sentence. One that starts with an address, a name in quotes
+// or a code keeps it as it is.
+export const sentence = (text) => text.replace(/^[a-z](?=[a-z’']*(?:[,.:;!?]?\s|[,.:;!?]?$))/, (c) => c.toUpperCase());
 export const notice = (text) => h('p', { class: 'alert', role: 'alert' }, sentence(text));
 
 export function failed(e, retry) {

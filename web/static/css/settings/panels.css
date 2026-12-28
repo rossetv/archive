@@ -152,7 +152,7 @@
 .spanel .asked .desc { margin: -10px 0 0; padding: 0; color: inherit; font-size: inherit; line-height: inherit; overflow-wrap: anywhere; }
 .spanel .asked .panel-body { display: grid; gap: var(--space-10); margin: 0; padding: 0; overflow: visible; }
 .spanel .asked .panel-body:not(:has(> :not(:empty))) { display: none; }
-.spanel .asked .panel-foot { display: flex; flex-flow: row wrap; justify-content: flex-start; gap: var(--space-8); margin: 0; padding: 0; border: 0; box-shadow: none; background: none; }
+.spanel .asked .panel-foot { position: static; display: flex; flex-flow: row wrap; justify-content: flex-start; gap: var(--space-8); margin: 0; padding: 0; border: 0; box-shadow: none; background: none; }
 .spanel .asked .panel-foot .btn { flex: none; width: auto; height: var(--size-control); padding: 0 var(--space-16); font-size: var(--font-size-body); }
 .spanel .asked .panel-foot .btn:not(.primary, .danger, :hover) { background: none; }
 .spanel .asked .panel-foot .btn.danger { background: var(--colour-bad-wash-strong); color: var(--colour-text-primary); }

@@ -265,6 +265,11 @@ test('a dialog waiting behind a menu is there after the menu has led elsewhere',
 
 test('a dialog closed while it is still arriving leaves from where it is', async ({ page }) => {
   await visit(page, 'library');
+  // The way in that the fixtures take out of every page.
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--motion-modal-scale', '0.94');
+    document.documentElement.style.setProperty('--motion-sheet-offset', '100%');
+  });
   await open(page, 'form');
   const jump = await page.locator('.panel').evaluate(async (panel) => {
     for (const a of panel.getAnimations()) { a.pause(); a.currentTime = 20; }

@@ -263,3 +263,17 @@ test('a paper turned to far along a swept tray shrinks to its place in sight', a
   expect(end).toEqual({ off: 0, inside: true });
 });
 
+test('on an upright tablet both ways out of a grown paper are on the screen', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has them at its foot');
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await trashAs(page, 'long');
+  // A page as long as a scan of A4, under a title of several lines.
+  await page.route(`**/api/documents/${CAR.id}/pages/**`, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="210" height="297"/>' }));
+  await page.goto(`/#/trash?paper=${CAR.id}`);
+  const car = page.getByRole('dialog');
+  await expect(car.locator('.td-home > *')).toBeVisible();
+  await expect(car.locator('.td-home > *')).toBeVisible();
+  await expect(car.getByRole('button', { name: 'Put it back' })).toBeInViewport({ ratio: 1 });
+  await expect(car.getByRole('button', { name: 'Open' })).toBeInViewport({ ratio: 1 });
+});
+

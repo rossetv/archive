@@ -664,8 +664,10 @@ function claudeNote(d) {
 }
 
 function leafRow(d) {
-  return h('div', { class: 'td-say-goes', 'data-key': 'goes', onclick: (e) => { if (e.target.closest('button')) st.answered = 'agreed'; } },
-    goes(row(d), { size: 'large', from: { ctx: st.ctx, papers: [row(d)] } }));
+  const when = goes(row(d), { size: 'large', from: { ctx: st.ctx, papers: [row(d)] } });
+  // Can take the focus after a yes.
+  when.tabIndex = -1;
+  return h('div', { class: 'td-say-goes', 'data-key': 'goes', onclick: (e) => { if (e.target.closest('button')) st.answered = 'agreed'; } }, when);
 }
 
 // The folder it was filed in, a picture here and not a way to narrow anything.
@@ -696,7 +698,10 @@ function keptHere(d) {
     queueMicrotask(() => {
       const at = document.activeElement;
       // The redraw may have handed the keyboard to whatever stands where the answer was.
-      if (st === mine && (at === document.body || at.id === 'page' || at.closest('.td-kept'))) (find('.td-kept .td-home .btn') ?? find('.td-kept button'))?.focus({ preventScroll: true });
+      if (st !== mine || !(at === document.body || at.id === 'page' || at.closest('.td-kept'))) return;
+      // After a yes, no button: a second Enter would take the yes back.
+      const next = asks ? find('.td-kept .td-home .btn') ?? find('.td-kept button') : find('.td-kept .td-goes');
+      next?.focus({ preventScroll: true });
     });
   }
   return h('div', { class: 'td-kept', role: 'status', 'data-key': 'callout' },

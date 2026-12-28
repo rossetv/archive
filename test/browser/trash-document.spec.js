@@ -382,7 +382,7 @@ for (const [width, height] of [[390, 844], [800, 900], [1440, 900]]) {
       if (width < 1060) await expect(page.getByRole('toolbar', { name: 'Document' })).toContainText('Can this one go?');
       await expect(page.locator('.td-kept').getByRole('button', { name: 'Put it back' })).toHaveCount(0);
       await page.locator('.td-kept').getByRole('button', { name: 'Yes, let go' }).click();
-      await expect(page.locator('.td-kept').getByRole('button', { name: 'Put it back' })).toBeFocused();
+      await expect(page.locator('.td-kept .td-goes')).toBeFocused();
     }
     await expect(said(page, 'goes on')).toBeVisible();
     const kept = await head(page);
@@ -748,3 +748,19 @@ test('an “Ask again” answered with nothing, the paper out of reach, does not
   await doc.button.click();
   await expect(only(page)).toHaveText('1 was already decided on.');
 });
+
+test('a second Enter after a yes by keyboard does not take it back', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addAsked(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/#/doc/${id}`);
+  const kept = page.locator('.td-kept');
+  await kept.getByRole('button', { name: 'Yes, let go' }).press('Enter');
+  await expect(kept.locator('.td-goes')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(kept.getByRole('button', { name: 'Ask again whether this paper can go' })).toBeVisible();
+  const doc = await (await page.request.get(`/api/documents/${id}`)).json();
+  expect(doc.in_trash).toBe(true);
+  expect(doc.trash.agreed_at).toBeTruthy();
+});
+

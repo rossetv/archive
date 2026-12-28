@@ -14,6 +14,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"flag"
@@ -81,6 +82,7 @@ type options struct {
 	household, few  bool
 	noPiles         bool
 	many            int
+	trash           int
 }
 
 func main() {
@@ -100,6 +102,7 @@ func main() {
 	flag.BoolVar(&o.few, "few", false, "like -household with twenty papers, two folders and two piles")
 	flag.BoolVar(&o.noPiles, "no-piles", false, "with -few, no three papers alike")
 	flag.IntVar(&o.many, "many", 0, "like -household with this many papers, written straight into the database")
+	flag.IntVar(&o.trash, "trash", 0, "with -household or -many, this many papers in the Trash; -household -trash 11 are those the Trash page is designed with")
 	flag.IntVar(&o.ctl, "control", 0, "control endpoint port (0 picks a free one)")
 	flag.StringVar(&o.ai, "ai", "ok", "fake AI mode after seeding; not ok leaves one document processing or failing")
 	flag.Parse()
@@ -115,7 +118,7 @@ func main() {
 	if o.rules != "" && o.attributes != "" {
 		log.Fatal("-rules and -attributes do not go together")
 	}
-	if err := o.homeFlags(); err != nil {
+	if err := cmp.Or(o.homeFlags(), o.trashFlags()); err != nil {
 		log.Fatal(err)
 	}
 	sandbox()
@@ -228,6 +231,7 @@ func run(o options) {
 	if fresh {
 		if o.madeHome() {
 			lib.homeFiles(ctx, o, papers, ids["alex"], cfg.AIOptions)
+			lib.throwAway(ctx, o, ids)
 		} else if o.attributes != "" {
 			lib.household(ctx, o.attributes, o.docs, ids["alex"], cfg.AIOptions)
 		} else {

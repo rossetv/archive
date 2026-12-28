@@ -335,6 +335,13 @@
   --width-side:            372px;
   --width-shell-max:       1640px;
 
+  /* In a very large window a page's content stands larger than drawn: 1 up to 1680 wide or 940 high, then evenly with
+     whichever side gives less. As a zoom it stops where the 1240px column is as wide as the header; --window-scale-free
+     goes on, for what has the window to itself. */
+  --window-scale-free:     max(1, min(tan(atan2(100vw, 1680px)), tan(atan2(100dvh, 940px))));
+  --window-scale:          min(var(--window-scale-free), tan(atan2(var(--width-shell-max), 1240px)));
+  --width-column-large:    calc(1240px * var(--window-scale));
+
   /* A row picked by keyboard or shown in the preview pane. */
   --colour-row-current:    rgb(255 255 255 / 7%);
 

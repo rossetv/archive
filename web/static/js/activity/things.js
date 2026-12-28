@@ -96,7 +96,7 @@ export function note({ text, by, when, tone, stop, more, undone }, act) {
   return h('article', { class: ['dk-note', `dk-tone-${shade}`, undone && 'undone'] },
     h('p', { title: text }, h('bdi', null, text)),
     by && h('div', { class: 'dk-by' }, face(by, 's'),
-      h('span', null, h('bdi', null, by.name), h('br'), when, stop && [' ', h('em', null, stop)], more && ` · ${more}`)),
+      h('span', null, h('bdi', { class: 'dk-who', title: by.name }, by.name), h('br'), when, stop && [' ', h('em', null, stop)], more && ` · ${more}`)),
     act || (undone && h('div', { class: 'dk-gone' }, 'Undone')));
 }
 

@@ -91,6 +91,9 @@ button.dk-doc:active .dk-pg { translate: 0 -1px; }
 .dk-pack > .dk-note { z-index: 1; }
 .dk-by { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: var(--font-size-caption); line-height: 1.25; color: #4f4430; }
 .dk-by > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+/* A very long name stops at two lines; the line break after it has then nothing left to do. */
+.dk-by .dk-who { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.dk-by .dk-who + br { display: none; }
 .dk-by em { font-style: normal; font-weight: 600; color: #7d2a0d; }
 .dk-nb { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 5px; height: 30px; margin: 10px -4px 0; border-radius: 15px; background: rgb(43 36 23 / 11%); color: #2b2417; font-size: var(--font-size-footnote); font-weight: 600; text-decoration: none; transition: background-color var(--duration-quick), scale var(--duration-quick); }
 @media (hover: hover) { .dk-nb:hover { background: rgb(43 36 23 / 21%); } }

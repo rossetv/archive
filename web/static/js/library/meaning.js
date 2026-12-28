@@ -179,7 +179,8 @@ function inPlace(gone, draw) {
   const top = row?.getBoundingClientRect().top;
   draw();
   const now = row && T.main.querySelector(`.entry[data-id="${row.dataset.id}"]`);
-  if (now && scrollY > 0) scrollBy(0, now.getBoundingClientRect().top - top);
+  // Rounded here: WebKit rounds down, and one draw after another would add up to more than a pixel.
+  if (now && scrollY > 0) scrollBy(0, Math.round(now.getBoundingClientRect().top - top));
 }
 
 // Whether there is nobody to show an answer to: the Library was left, or nobody is signed in, which comes a moment

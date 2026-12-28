@@ -353,11 +353,11 @@ func (r *reader) wider(n namer, filters []Name, chosen map[int]Name, rest []int)
 	return func() (bool, error) { return r.add(kind, at, without) }, nil
 }
 
-// asks reports whether a filler word was typed that is neither part of a name
-// nor of how the year was said.
+// asks reports whether a filler word was typed that is neither a connective,
+// part of a name nor of how the year was said.
 func (r *reader) asks() bool {
 	for i, w := range r.all {
-		if filler[w.text] && len(r.named[i]) == 0 && (r.year == nil || i < r.said[0] || i > r.said[1]) {
+		if filler[w.text] && !connective[w.text] && len(r.named[i]) == 0 && (r.year == nil || i < r.said[0] || i > r.said[1]) {
 			return true
 		}
 	}

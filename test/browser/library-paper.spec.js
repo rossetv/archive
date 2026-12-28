@@ -123,14 +123,16 @@ test('a paper that has gone since the list was made is stepped past', async ({ p
 
 test('stepping goes on past the papers first loaded', async ({ page }) => {
   const { total } = await get(page, '/api/documents?sort=newest&limit=1');
+  // The next papers are kept back, so that they can neither come in the middle of the press nor before the step.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(/\/api\/documents\?.*cursor=/, async (route) => { await held; await route.continue(); });
   await page.goto('/#/library?sort=title');
   await expect(cards(page).first()).toBeVisible();
-  // A tap is lost when more papers arrive in the middle of it, so those this one brings near are let in first.
-  await cards(page).nth(59).scrollIntoViewIfNeeded();
-  await expect.poll(() => cards(page).count()).toBeGreaterThan(60);
   await cards(page).nth(59).click();
   await expect(count(page)).toHaveText(`60 of ${total}`);
   await page.getByRole('button', { name: 'Next paper' }).click();
+  release();
   await expect(count(page)).toHaveText(`61 of ${total}`);
 });
 

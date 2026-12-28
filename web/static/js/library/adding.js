@@ -39,6 +39,12 @@ let steps = null;
 let problem = null;
 let problems = new Set();
 
+function dropProblem() {
+  problem?.close();
+  problem = null;
+  problems = new Set();
+}
+
 const isShown = () => Boolean(T.lib) && parse().name === 'library' && Boolean(me()) && can('view') && !T.noAccess;
 const atDesk = () => layer() === 'desk' && !S.paper;
 
@@ -246,12 +252,7 @@ function sayStepsOver(shown) {
 // What did not arrive, said in today's words with what can be done about it.
 function sayProblems() {
   const bad = rows.filter((r) => ['failed', 'skipped', 'same'].includes(r.state));
-  if (!bad.length) {
-    problem?.close();
-    problem = null;
-    problems = new Set();
-    return;
-  }
+  if (!bad.length) return dropProblem();
   if (filesOnWay().length || bad.every((r) => problems.has(r))) return;
   problems = new Set(bad);
   const [one] = bad;
@@ -304,9 +305,8 @@ addEventListener('archive:rows', (e) => {
   for (const r of fresh) batch.add(r);
   if (!isShown()) {
     steps?.handle.close();
-    problem?.close();
-    steps = problem = null;
-    problems = new Set();
+    steps = null;
+    dropProblem();
     return;
   }
   if (fresh.length) landed = null;
@@ -321,8 +321,9 @@ addEventListener('archive:rows', (e) => {
   e.preventDefault();
   if (fresh.length) fly();
   sayStepsOver(true);
+  // The tray tells of them while it is up, and once it goes the message is owed again.
+  if (e.detail.asked) return dropProblem();
   sayProblems();
-  if (e.detail.asked) return;
   sayChanges(changed);
   // Let go once said, so that the tray does not tell it again elsewhere.
   if (!rows.some((r) => PENDING.has(r.state))) {

@@ -117,6 +117,48 @@ test('a refused file is said with its reason, and offered no retry', async ({ pa
   await expect(message(page)).toHaveCount(0);
 });
 
+test('files that failed are still told of after a folder and Back, and Retry sends them', async ({ page, standin, expectError }) => {
+  expectError(400, '/api/documents');
+  expectError(400, '/api/documents');
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ status: 400, json: { error: 'that file is damaged' } }) : route.fallback()));
+  const files = [newPDF(standin), newPDF(standin)];
+  await at(page, '#/library');
+  await add(page, ...files);
+  const told = message(page).filter({ hasText: '2 not added' });
+  await told.getByRole('button', { name: 'Show' }).click();
+  await expect(tray(page)).toBeVisible();
+  await page.locator('.l-desk [data-key^="folder-"]').first().click();
+  await expect.poll(() => hashOf(page)).toContain('collection=');
+  await expect(told).toHaveCount(1);
+  await page.goBack();
+  await expect.poll(() => hashOf(page)).toBe('#/library');
+  await expect(told).toHaveCount(1);
+  await told.getByRole('button', { name: 'Show' }).click();
+  for (const { name } of files) await expect(tray(page).getByRole('listitem').filter({ hasText: name })).toContainText('That file is damaged');
+  await page.unroute('**/api/documents');
+  const sent = [];
+  await page.route('**/api/documents', (route) => {
+    if (route.request().method() === 'POST') sent.push(route.request().postDataBuffer()?.toString().match(/filename="([^"]+)"/)?.[1]);
+    return route.fallback();
+  });
+  await tray(page).getByRole('button', { name: 'Retry 2 files' }).click();
+  await expect.poll(() => [...sent].sort()).toEqual(files.map((f) => f.name).sort());
+  await expect(told).toHaveCount(0);
+});
+
+test('a file over the limit, added on the desk, is named with its size and the limit', async ({ page }) => {
+  await at(page, '#/library');
+  await page.evaluate(async () => {
+    const { uploadFiles } = await window.appModule('upload.js');
+    const big = new File(['%PDF'], 'big.pdf', { type: 'application/pdf' });
+    // The size alone is read before sending; a real file this large would only slow the test.
+    Object.defineProperty(big, 'size', { value: 120 * 1024 * 1024 });
+    uploadFiles([big]);
+  });
+  await expect(message(page)).toContainText('big.pdf: Too large: 120.0 MB. The limit is 100 MB a file.');
+});
+
 test('a second failure takes the place of the first one’s message', async ({ page, expectError }) => {
   expectError(0, '/api/documents');
   expectError(0, '/api/documents');

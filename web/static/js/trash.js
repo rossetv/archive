@@ -24,6 +24,8 @@ let moving = false;
 // The day laid out, which a paper opened from it closes back into.
 let laid = null;
 let hash = '';
+// The reading of the list on its way, if any.
+let reading = null;
 // On a phone emptying stands at the page's end, and comes last for the keyboard too.
 const narrow = matchMedia('(width < 700px)');
 
@@ -51,7 +53,16 @@ export async function render(root, params, ctx) {
   narrow.addEventListener('change', placeEmpty);
   onChange(() => { moving = true; redraw(); moving = false; });
   redraw();
-  await load();
+  addEventListener('archive:uploaded', reread);
+  reading = load();
+  await reading;
+}
+
+// Something changed elsewhere in the app, such as by an Undo on a message. A read on its way may answer with what was
+// there before.
+function reread() {
+  const mine = st;
+  reading = reading.then(() => { if (st === mine) return load(); });
 }
 
 function placeEmpty() {
@@ -65,6 +76,7 @@ export function move(params, fresh) {
 }
 
 export function destroy() {
+  removeEventListener('archive:uploaded', reread);
   narrow.removeEventListener('change', placeEmpty);
   hidePaper({ still: true });
   if (location.hash.startsWith('#/doc/')) kept.at = hash;

@@ -32,6 +32,9 @@ export async function rerun(what, message) {
   load();
 }
 
+// Has whatever screen is open now, such as a list or the Trash, read again.
+const elsewhere = () => dispatchEvent(new CustomEvent('archive:uploaded'));
+
 export async function moveToTrash() {
   const mine = st;
   const { api, navigate, toast, refreshMe, can: allowed } = mine.ctx;
@@ -57,12 +60,13 @@ export async function moveToTrash() {
     delete mine.ask;
     toTrashTab(mine);
     navigate('#/library');
-  }
+  } else elsewhere();
   refreshMe();
   folderCounts.forget();
   const doc = { title: mine.doc.title || mine.doc.file, collection: mine.doc.collection };
   const until = new Date(Date.now() + mine.ctx.me().trash_days * 86_400_000).toISOString();
   const note = toast(words.thrownAway(doc.title, until), {
+    kind: 'ok',
     undo: allowed('restore')
       ? () => api.post(`/api/documents/${encodeURIComponent(id)}/restore`).then(() => {
         // The message that offered it says so, unless another has taken its place meanwhile.
@@ -71,10 +75,8 @@ export async function moveToTrash() {
         if (note.shown()) note.update(said);
         else toast(said.text, said);
         refreshMe();
-        // Whatever is open now shows it again: a list, the Trash, or the document itself.
-        dispatchEvent(new CustomEvent('archive:uploaded'));
-        if (location.hash === '#/trash') navigate(location.hash);
-        else if (st?.id === id) return load();
+        elsewhere();
+        if (st?.id === id) return load();
       }).catch(problem)
       : undefined,
   });
@@ -104,12 +106,18 @@ function toTrashTab(mine) {
     { duration: 560, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' }).finished.then(() => copy.remove(), () => copy.remove());
 }
 
+// Whether all of it can be seen: neither scrolled away nor under a bar.
+function inView(el) {
+  const { left, right, top, bottom, width } = el.getBoundingClientRect();
+  return width > 0 && [top + 1, bottom - 1].every((y) => el.contains(document.elementFromPoint((left + right) / 2, y)));
+}
+
 // Put back: a copy of the page flies into its folder, which leans open and counts it. A folder out of sight, such as a
 // phone's, rises at the foot for it.
 async function flyHome(mine, d) {
   const folder = d.collection;
   if (!folder) return;
-  let home = [...document.querySelectorAll('.td-kept .td-fold')].find((el) => el.getClientRects().length);
+  let home = [...document.querySelectorAll('.td-kept .td-fold')].find(inView);
   const found = !home && await Promise.race([folderCounts.folderOf(mine.ctx, folder).catch(() => null), pause(LATE)]);
   let rise;
   if (found) {
@@ -185,6 +193,7 @@ export async function restore() {
     mine.ctx.toast(words.backOne(doc), { kind: 'ok' });
     mine.ctx.refreshMe();
     if (st === mine) await load();
+    else elsewhere();
   } finally {
     busy(false);
     // The button pressed has gone with the Trash. Not on to one that acts, which a second Enter would press.
@@ -227,6 +236,7 @@ export async function deleteForever() {
   if (done) {
     // The person may have gone elsewhere while it ran.
     if (st === mine) ctx.navigate('#/trash');
+    else elsewhere();
     ctx.toast(deletedWords(gone, lost), { kind: 'ok' });
   } else if (failed && st === mine) await load();
 }

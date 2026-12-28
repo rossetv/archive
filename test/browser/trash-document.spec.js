@@ -2,7 +2,7 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
 const { openDetails, closeDetails } = require('./support/helpers');
-const { addTrashed, addAsked, headers, throwAway, grow, sheet } = require('./support/trash');
+const { addTrashed, addAsked, headers, throwAway, grow, paper, sheet } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -537,6 +537,67 @@ test('throwing away from the page says until when, and the Undo turns it into th
   await expect(page.locator('.toast').getByRole('button', { name: 'Open' })).toBeVisible();
   expect(await inTrash(page, id)).toBe(false);
 });
+
+for (const grown of [false, true]) {
+  test(`an Undo pressed in the Trash takes the paper off it${grown ? ', also while it is grown' : ''}`, async ({ page, standin }) => {
+    const [other] = await addTrashed(page, standin, 1);
+    const doc = await addDocument(page, standin);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/#/doc/${doc.id}`);
+    await openDetails(page);
+    await page.getByRole('button', { name: 'Move to Trash' }).click();
+    await expect(said(page, 'is in the Trash until')).toBeVisible();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Trash' }).click();
+    await expect(paper(page, doc.id)).toBeVisible();
+    if (grown) await grow(page, doc);
+    await page.keyboard.press('Control+z');
+    await expect(said(page, 'is back in')).toBeVisible();
+    await expect(paper(page, doc.id)).toHaveCount(0);
+    await expect(paper(page, other.id)).toBeVisible();
+    await expect(page.locator('.td-head').getByRole('status')).toHaveText('1 paper');
+    await expect(page).toHaveURL(/#\/trash$/);
+  });
+}
+
+test('a put back that ends once the person is in the Trash takes the paper off it', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/#/doc/${id}`);
+  const release = await holdRestores(page);
+  await page.locator('.td-kept').getByRole('button', { name: 'Put it back' }).click();
+  await page.evaluate(() => { location.hash = '#/trash'; });
+  await expect(paper(page, id)).toBeVisible();
+  release();
+  await expect(said(page, 'is back in')).toBeVisible();
+  await expect(paper(page, id)).toHaveCount(0);
+});
+
+for (const scrolled of [false, true]) {
+  test(`a paper put back flies to ${scrolled ? 'a folder that rises, where its own is scrolled away' : 'its own folder, where that is in view'}`, async ({ page, standin }) => {
+    await page.setViewportSize({ width: 900, height: 900 });
+    const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+    const { id } = documents.find((d) => d.pages === 12 && !d.photo);
+    await throwAway(page, standin, [id]);
+    await page.goto(`/#/doc/${id}`);
+    const folder = page.locator('.td-kept .td-fold');
+    await expect(folder).toBeInViewport({ ratio: 1 });
+    if (scrolled) {
+      await page.locator('.reader img').first().evaluate((el) => el.scrollIntoView({ block: 'end' }));
+      await expect(folder).not.toBeInViewport();
+    }
+    // Which folder the paper went into, noted as it does: it is gone again at once.
+    await page.evaluate(() => {
+      window.took = [];
+      new MutationObserver((all) => all.flatMap((m) => [...m.addedNodes]).forEach((n) => {
+        if (n.matches?.('.td-flyer')) window.took.push(n.closest('.td-rise') ? 'risen' : 'own');
+      })).observe(document.body, { childList: true, subtree: true });
+    });
+    await page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Put it back' }).click();
+    await expect(said(page, 'is back in')).toBeVisible();
+    expect([...new Set(await page.evaluate(() => window.took))]).toEqual([scrolled ? 'risen' : 'own']);
+  });
+}
 
 const current = (page, name) => expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name })).toHaveAttribute('aria-current', 'page');
 

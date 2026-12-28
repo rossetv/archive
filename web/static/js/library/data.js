@@ -91,6 +91,14 @@ const withoutPaper = (query) => {
   return p.toString();
 };
 
+// Drops what names an attribute that is off, so that it goes from the address too. With nothing else chosen, all
+// papers stay open rather than the desk, whose address would still name it.
+function prune() {
+  const had = isOpen();
+  pruneFilters();
+  if (had && !isOpen()) S.all = true;
+}
+
 // Reads the address into S. Returns the place to go back to, if it is of what is now open.
 export function openView() {
   const at = location.hash.indexOf('?');
@@ -102,7 +110,7 @@ export function openView() {
   const left = asked && place?.query === withoutPaper(query) && place.asked?.q === asked.q && place.asked.left;
   readAddress(query, left ? { ...asked, left } : asked);
   // What an earlier visit or an old link picked may be of an attribute that has since gone.
-  pruneFilters();
+  prune();
   return place && place.query === addressQuery(null) ? place : null;
 }
 
@@ -134,7 +142,7 @@ export function move(params, fresh) {
   T.expect = null;
   if (!ours) {
     readAddress(hash.split('?')[1] || '');
-    pruneFilters();
+    prune();
     // Back has no press to move from.
     T.from = null;
   }
@@ -494,7 +502,7 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
         await M.ctx.refreshMe();
         if (mine !== M.seq) return false;
         const had = filterCount();
-        pruneFilters();
+        prune();
         // The server passed over what has gone: the list is asked for again without it.
         if (filterCount() < had) return load({ count, marks, quiet });
       }

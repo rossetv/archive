@@ -23,6 +23,9 @@ const explained = (w, cls) => (needsPassword(w)
 
 const tryButton = (cls) => h('button', { type: 'button', class: ['btn', cls], 'data-act': 'check', 'data-f': 'try', 'aria-disabled': A.st.checking ? 'true' : false, onclick: checkMail }, checkLabel());
 
+// The large one in the pile's place says it all, and has the buttons.
+const standsAlone = () => A.st.stands === 'trouble';
+
 function acts(w, main) {
   const [href, label] = PART_PAGE[w.key] || [w.link || '#/settings', 'Open settings'];
   return h('div', { class: 'dk-acts' },
@@ -35,6 +38,8 @@ export function trouble() {
   queueMicrotask(paint);
   const bad = problems();
   if (!bad.length) return null;
+  // Nothing beside the large one, not even that nothing needs anybody.
+  if (standsAlone() && bad.length === 1) return h('span', { 'data-key': 'untold' });
   const said = bad.length === 1 ? headline(bad[0]) : `${bad.length} things need attention`;
   return h('button', { type: 'button', class: 'dk-state bad', 'data-key': 'problem', 'data-f': 'wrong', 'data-as': said, 'aria-haspopup': 'dialog', onclick: (e) => openWrong(e.currentTarget) },
     icon('warning', 's'), h('span', null, said));
@@ -48,8 +53,9 @@ export function troubleLarge() {
 
 // What goes under a letterbox that says the inbox cannot connect.
 export function mailActs() {
-  const w = problems().find((p) => p.key === 'mail');
-  if (!w) return [];
+  const bad = problems();
+  const w = bad.find((p) => p.key === 'mail');
+  if (!w || (standsAlone() && w === bad[0])) return null;
   return [
     needsPassword(w) ? h('a', { class: 'btn small', href: '#/settings/email', 'data-f': 'try' }, 'Enter the password') : tryButton('small'),
     h('button', { type: 'button', class: 'btn small ghost', 'data-f': 'wrong2', 'aria-haspopup': 'dialog', onclick: (e) => openWrong(e.currentTarget) }, 'What to do'),

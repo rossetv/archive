@@ -70,7 +70,6 @@ test('a failed refresh keeps what is shown, says so, and recovers', async ({ pag
   server.status = 200;
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(page.getByText('Couldn’t refresh')).toHaveCount(0);
-  await expect(problem(page, mailDown.summary)).toBeVisible();
 });
 
 test('an idle page looks again after half a minute, and not while hidden', async ({ page }) => {
@@ -127,30 +126,34 @@ test('a missing password is to be entered, not tried again', async ({ page }) =>
   await expect(alone(page).getByRole('button', { name: 'Try again now' })).toHaveCount(0);
 });
 
-test('a letterbox is given what to do about an inbox that cannot connect', async ({ page }) => {
-  const server = await activity(page, { warnings: [mailDown] });
+test('the letterbox says what to do about an inbox that cannot connect', async ({ page }) => {
+  const server = await activity(page, { warnings: [mailDown], held: [letter(1)] });
   await page.goto('/#/activity');
-  await expect(alone(page)).toBeVisible();
-  const given = () => page.evaluate(async () => {
-    const { mailActs } = await window.appModule('activity/trouble.js');
-    const box = Object.assign(document.createElement('div'), { id: 'given' });
-    box.append(...mailActs());
-    document.getElementById('given')?.remove();
-    document.querySelector('.dk').prepend(box);
-    return [...box.children].map((el) => el.textContent);
-  });
-  expect(await given()).toEqual(['Try again now', 'What to do']);
-  await page.locator('#given').getByRole('button', { name: 'What to do' }).click();
+  const given = page.locator('.dk-came .dk-boxacts');
+  await expect(given.locator(':scope > *')).toHaveText(['Try again now', 'What to do']);
+  await given.getByRole('button', { name: 'What to do' }).click();
   await expect(panel(page)).toContainText(mailDown.explain);
   await page.keyboard.press('Escape');
   server.now.warnings = [{ ...mailDown, fault: 'needs_password' }];
   await comeBack(page);
-  await expect(alone(page).getByRole('link', { name: 'Settings, Email' })).toBeVisible();
-  expect(await given()).toEqual(['Enter the password', 'What to do']);
-  server.now.warnings = [keyRefused];
+  await expect(given.locator(':scope > *')).toHaveText(['Enter the password', 'What to do']);
+});
+
+test('a problem that stands alone is said once, with one place to act on it', async ({ page }) => {
+  const server = await activity(page, { warnings: [mailDown] });
+  await page.goto('/#/activity');
+  const box = page.locator('.dk-came .dk-box');
+  await expect(alone(page)).toBeVisible();
+  await expect(box).toContainText('Email can’t connect');
+  await expect(box.getByRole('button')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Try again now' })).toHaveCount(1);
+  await expect(page.locator('.dk-head')).toHaveText('Activity');
+  await expect(page.locator('.top .health')).toBeHidden();
+  // The large one shows only the first of several, so the line counts them.
+  server.now.warnings = [mailDown, keyRefused];
   await comeBack(page);
-  await expect(alone(page)).toContainText(keyRefused.summary);
-  expect(await given()).toEqual([]);
+  await expect(problem(page, '2 things need attention')).toBeVisible();
+  await expect(box.getByRole('button')).toHaveCount(0);
 });
 
 test('a refresh that changes a problem keeps the keyboard on what it was on', async ({ page }) => {
@@ -162,10 +165,12 @@ test('a refresh that changes a problem keeps the keyboard on what it was on', as
   await comeBack(page);
   await expect(alone(page).getByRole('heading')).toHaveText('Email inbox refused the login');
   await expect(again).toBeFocused();
-  await problem(page, 'Email inbox refused the login').focus();
   server.now.warnings = [mailDown, keyRefused];
   await comeBack(page);
-  await expect(problem(page, '2 things need attention')).toBeFocused();
+  await problem(page, '2 things need attention').focus();
+  server.now.warnings = [mailDown, keyRefused, { key: 'connector', state: 'bad', summary: 'Claude cannot connect' }];
+  await comeBack(page);
+  await expect(problem(page, '3 things need attention')).toBeFocused();
 });
 
 test('one request brings the screen and its badge, and a warning that appears reaches the line and the pill', async ({ page }) => {
@@ -270,7 +275,7 @@ test('an upload made while scrolled down does not move what is being read', asyn
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: /^(Upload|Add)$/ }).click();
   await (await chooser).setFiles(newPDF(standin));
-  await expect(problem(page, mailDown.summary)).toBeAttached();
+  await expect(alone(page)).toBeAttached();
   await expect.poll(async () => Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
 });
 

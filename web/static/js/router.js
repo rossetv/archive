@@ -1,6 +1,8 @@
-// Hash routes. A screen module exports render(root, params, ctx) and, optionally, destroy(), canLeave()
-// (a boolean or a promise of one, asked before another page replaces it) and move(params, fresh): it then stays
-// on screen when the address changes to another of its own. fresh: a new step in history, not a step along it.
+// Hash routes. A screen module exports render(root, params, ctx) and, optionally, destroy(), canLeave(next)
+// (a boolean or a promise of one, asked before another address replaces it; next as parse() gives it, none when
+// signing out) and move(params, fresh): it then stays on screen when the address changes to another of its own,
+// one behind the ? or of another route with the same source included. fresh: a new step in history, not a step
+// along it.
 import { h } from './dom.js';
 import { lost, session } from './api.js';
 import { loadFresh, updated, updatedCard } from './update.js';
@@ -57,6 +59,9 @@ export const navigate = (hash) => steps.navigate(hash);
 // What the screen on show says to being left for good, as by signing out.
 export const canLeave = () => active?.mod.canLeave?.() ?? true;
 
+// Whether next is another address of the screen on show.
+const own = (next) => Boolean(next.route) && next.route.source === active?.route?.source;
+
 // Rewrites the address of the screen on show: the entry keeps its place in history, and Back knows where to return.
 // more: what the screen keeps in the entry's state.
 export function replace(hash, more) {
@@ -65,7 +70,12 @@ export function replace(hash, more) {
   history.replaceState(more ? { ...history.state, ...more } : history.state, '', hash);
   // Or a link back to the address as it was before would look like no change.
   steps.heard();
-  if (active?.name === parse(hash).name) active.hash = location.hash;
+  const next = parse();
+  if (active?.name === next.name) active.hash = location.hash;
+  else if (own(next)) {
+    Object.assign(active, next);
+    started.onChange(next, true);
+  }
 }
 
 export const current = () => (active ? { name: active.name, params: active.params } : null);
@@ -90,7 +100,7 @@ async function go() {
   if (active?.mod.canLeave && ctx.me()) {
     const move = steps.deciding(entry - shown);
     let ok = false;
-    try { ok = await active.mod.canLeave(); } catch (e) { console.error(e); }
+    try { ok = await active.mod.canLeave(next); } catch (e) { console.error(e); }
     if (mine !== token) return move.drop();
     if (!ok) return move.stay();
     await move.leave();
@@ -99,8 +109,8 @@ async function go() {
   }
   shown = entry;
   // Not once signed out, or while a page is on its way in: that one is drawn as ever.
-  if (active?.mod.move && !held && ctx.me() && next.route && next.route === active.route) {
-    Object.assign(active, { params: next.params, hash: next.hash });
+  if (active?.mod.move && !held && ctx.me() && own(next)) {
+    Object.assign(active, next);
     started.onChange(next, true);
     active.mod.move(next.params, opened);
     return;

@@ -1,5 +1,6 @@
 // What the Library puts under a hand: every answer on a note, the tick of each paper, a phone's Select, and the flight of an answered one.
 const { test, expect } = require('./support/fixtures');
+const { newPDF } = require('./support/documents');
 
 // A test answers a question, so each has an Archive of its own.
 test.use({ standinFlags: ['-household'], ownStandin: true });
@@ -110,4 +111,46 @@ test('an answer beside a large paper sends nothing across the screen', async ({ 
   await sam.click();
   await expect(page.locator('.toasts').getByText('Filed in Car, for Sam')).toBeVisible();
   expect(await page.evaluate(() => window.flights)).toBe(0);
+});
+
+// A flying copy is added to the body, out of reach of any press. Each is stopped where it ends, and kept.
+const watchFlights = (page) => page.evaluate(() => {
+  window.flights = [];
+  new MutationObserver((changes) => changes.forEach((c) => c.addedNodes.forEach((n) => {
+    if (!n.inert || n.style.position !== 'fixed') return;
+    const flight = n.getAnimations()[0];
+    flight.pause();
+    flight.currentTime = flight.effect.getTiming().duration;
+    window.flights.push(n);
+  }))).observe(document.body, { childList: true });
+});
+
+test('a paper moved from a list ends inside its folder', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has no folders in sight to move to');
+  await page.goto('/#/library?sort=newest');
+  await page.locator('.l-open .l-card').first().focus();
+  await page.keyboard.press('x');
+  await watchFlights(page);
+  await page.getByRole('toolbar', { name: 'Picked papers' }).getByRole('button', { name: 'Move' }).click();
+  await page.getByRole('menuitem', { name: 'Car' }).click();
+  await expect.poll(() => page.evaluate(() => window.flights.length)).toBe(1);
+  const out = await page.evaluate(() => {
+    const paper = window.flights[0].getBoundingClientRect();
+    const folder = [...document.querySelectorAll('.l-band-dock [data-key^="folder-"]')].find((el) => el.textContent.includes('Car')).getBoundingClientRect();
+    return Math.max(folder.left - paper.left, paper.right - folder.right, folder.top - paper.top, paper.bottom - folder.bottom);
+  });
+  expect(out).toBeLessThanOrEqual(1);
+});
+
+test('a paper filed while a large one is read sends nothing across it', async ({ page, standin }) => {
+  await standin.control('/ai', { mode: 'slow', delayMs: 2500 });
+  const file = newPDF(standin);
+  await page.goto('/#/library');
+  await expect(page.locator('.l-desk-asked')).toBeVisible();
+  await page.evaluate(async ({ name, bytes }) => (await window.appModule('upload.js')).uploadFiles([new File([new Uint8Array(bytes)], name, { type: 'application/pdf' })]), { name: file.name, bytes: [...file.buffer] });
+  await page.locator('.l-desk-asked').click();
+  await expect(page.locator('.l-note[data-at="view"]')).toBeVisible();
+  await watchFlights(page);
+  await expect(page.locator('.toasts').getByText(' is filed in ')).toBeVisible({ timeout: 30_000 });
+  expect(await page.evaluate(() => window.flights.length)).toBe(0);
 });

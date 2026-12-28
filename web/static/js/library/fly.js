@@ -66,7 +66,7 @@ export function send(el, to, motion = MOTION.send) {
   copy.removeAttribute('data-nav');
   copy.inert = true;
   copy.setAttribute('aria-hidden', 'true');
-  Object.assign(copy.style, { position: 'fixed', top: `${box.top}px`, left: `${box.left}px`, width: `${box.width}px`, height: `${box.height}px`, margin: '0', zIndex: '1000', pointerEvents: 'none' });
+  Object.assign(copy.style, { position: 'fixed', top: `${box.top}px`, left: `${box.left}px`, width: `${box.width}px`, height: `${box.height}px`, margin: '0', zIndex: '1000', pointerEvents: 'none', transformOrigin: '50% 50%' });
   document.body.append(copy);
   // Half as wide as where it goes, so that it ends inside it.
   const end = toward(copy, rect);

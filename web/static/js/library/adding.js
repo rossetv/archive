@@ -197,11 +197,12 @@ function fly() {
 
 /* ---------- what became of them ---------- */
 
-// A copy goes to the folder: from the paper where the desk shows it, else from "Just in". One not drawn takes none.
+// A copy goes to the folder: from the paper where the desk shows it, else from "Just in". One not drawn takes none,
+// nor does one that lies behind a large paper.
 export function intoFolder(folder, paper, motion = MOTION.filed) {
   const to = !folder ? null : atDesk() ? placeOf({ folder }) : inBand(`folder-${folder}`);
   const source = atDesk() ? paper : justIn();
-  if (source && inSight(to)) send(source, to, motion);
+  if (source && !S.paper && inSight(to)) send(source, to, motion);
 }
 
 function arrived(d, name) {

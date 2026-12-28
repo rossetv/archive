@@ -509,7 +509,17 @@ for (const [who, lacking, answered] of [
     const bar = page.getByRole('toolbar', { name: 'Document' });
     await expect(bar).toContainText('Can this one go?');
     const answer = bar.getByRole('button', { name: 'Answer' });
-    if (!answered) return expect(answer).toHaveCount(0);
+    if (!answered) {
+      await expect(answer).toHaveCount(0);
+      // A phone's line still opens the sheet, which says who decides.
+      await page.setViewportSize({ width: 390, height: 844 });
+      const line = page.locator('.nav-line').getByRole('button', { name: /Can this one go\?/ });
+      await expect(line).toBeVisible();
+      await expect(line).not.toContainText('Answer');
+      await line.click();
+      await expect(page.getByRole('dialog', { name: 'Claude asks' })).toContainText('has to answer');
+      return;
+    }
     await answer.click();
     await expect(answers(page.locator('.td-kept'))).toBeFocused();
   });

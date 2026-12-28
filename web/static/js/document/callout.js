@@ -733,7 +733,8 @@ export function askLine(card) {
   }
   if (kind === 'claude') {
     return [h('button', { type: 'button', class: 'ask-line', 'data-key': 'ask', 'aria-haspopup': 'dialog', onclick: () => openQuestion() },
-      h('span', { class: 'dot warn', 'aria-hidden': 'true' }), h('span', { class: 't' }, 'Can this one go?'), ' ', h('span', { class: 'go-ask' }, 'Answer')),
+      h('span', { class: 'dot warn', 'aria-hidden': 'true' }), h('span', { class: 't' }, 'Can this one go?'),
+      (st.ctx.can('restore') || st.ctx.can('trash')) && [' ', h('span', { class: 'go-ask' }, 'Answer')]),
     h('span', { class: 'vh', role: 'status' }, IN_TRASH)];
   }
   let text;

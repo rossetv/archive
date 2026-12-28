@@ -9,8 +9,9 @@ const page_ = (page) => page.locator('.td-page');
 const folds = (page) => page.locator('.td-folds');
 const ask = (page) => page.getByRole('region', { name: 'Claude asks' });
 
-// The width a page has in its window, which is less where a scrollbar takes room.
-const room = (page) => page.evaluate(() => document.documentElement.clientWidth);
+// The width a page has in its window, which is less where a scrollbar takes room. Not clientWidth: it leaves out the
+// room kept for a scrollbar that is not shown.
+const room = (page) => page.evaluate(() => document.body.getBoundingClientRect().width);
 
 // The page once its folders stand, at a window of this width.
 async function at(page, width, state = '') {

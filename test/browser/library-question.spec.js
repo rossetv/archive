@@ -1,0 +1,211 @@
+// The question on a paper, on the desk and beside the paper shown large.
+const { test, expect } = require('./support/fixtures');
+
+// Every test answers or changes a paper, so each has an Archive of its own.
+test.use({ standinFlags: ['-household'], ownStandin: true });
+
+const note = (page) => page.locator('.l-note-paper');
+const question = (page) => page.locator('.l-note-q');
+const answer = (page, name) => note(page).getByRole('button', { name, exact: true });
+const toast = (page, text) => page.locator('.toasts').getByText(text);
+
+// A press that comes as the question does was meant for the one before, and is not taken.
+const read = async (page) => {
+  await expect(page.locator('.l-note[aria-busy]')).toHaveCount(0);
+  await page.waitForTimeout(400);
+};
+
+async function press(page, name) {
+  await expect(answer(page, name)).toBeVisible();
+  await read(page);
+  await answer(page, name).click();
+}
+
+// The newest of the three, a scan with no date, is put off until the one wanted is in front.
+async function goTo(page, title) {
+  await page.goto('/#/library');
+  await expect(note(page)).toBeVisible();
+  for (let i = 0; i < 3 && !await page.getByRole('link', { name: `Look at ${title}` }).isVisible(); i++) await press(page, 'Not now');
+  await expect(page.getByRole('link', { name: `Look at ${title}` })).toBeVisible();
+}
+
+const patches = (page) => {
+  const sent = [];
+  page.on('request', (r) => { if (r.method() === 'PATCH') sent.push(r.postDataJSON()); });
+  return sent;
+};
+
+const get = (page, path) => page.evaluate(async (p) => (await window.appModule('api.js')).api.get(p), path);
+const waiting = async (page) => (await get(page, '/api/documents?status=needs')).documents;
+
+// A paper that comes while the desk is up goes to the end, so it has to wait already as the desk is first drawn.
+async function mailWaits(page, standin, files, cause) {
+  await page.goto('/#/trash');
+  await standin.control('/mail', { files });
+  await expect.poll(async () => (await waiting(page)).map((d) => d.cause)).toContain(cause);
+}
+
+test('pressing an answer files the paper, says where, and brings the next question', async ({ page }) => {
+  await goTo(page, 'Service plan');
+  await expect(question(page)).toHaveText('Is this for Alex or Sam?');
+  await expect(note(page)).toContainText('1 of 3');
+  await press(page, 'Sam');
+  await expect(toast(page, 'Filed in Car, for Sam')).toBeVisible();
+  await expect(question(page)).not.toHaveText('Is this for Alex or Sam?');
+  await expect(note(page)).toContainText('1 of 2');
+});
+
+test('two doubts on one paper are answered together and taken back by one Undo', async ({ page }) => {
+  await page.route('**/api/documents/*/review', async (route) => {
+    const response = await route.fetch();
+    const review = await response.json();
+    if (review.doubts[0]?.field === 'date') review.doubts = [{ field: 'sender', why: '', guess: null, others: [] }, ...review.doubts];
+    await route.fulfill({ response, json: review });
+  });
+  const sent = patches(page);
+  await goTo(page, 'Scan 27 December');
+  await expect(question(page)).toHaveText('Who is it from, and when?');
+  await note(page).getByLabel('From', { exact: true }).fill('Corner Hardware');
+  await note(page).getByLabel('Date', { exact: true }).fill('2026-12-27');
+  await press(page, 'Save');
+  await expect(toast(page, /^Filed in Household, from Corner Hardware, 27 December 2026$/)).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ sender: { name: 'Corner Hardware' }, date: '2026-12-27', confirm: true });
+  await page.locator('.toasts').getByRole('button', { name: 'Undo' }).click();
+  await expect(question(page)).toHaveText('Who is it from, and when?');
+  const [scan] = (await waiting(page)).filter((d) => d.title === 'Scan 27 December');
+  expect([scan.sender, scan.date]).toEqual([undefined, undefined]);
+});
+
+test('a paper answered by somebody else meanwhile is not saved over', async ({ page }) => {
+  await goTo(page, 'Service plan');
+  const [plan] = (await waiting(page)).filter((d) => d.title === 'Service plan');
+  await page.evaluate(async (id) => {
+    const { api } = await window.appModule('api.js');
+    await api.patch(`/api/documents/${id}`, { confirm: true, seen: {} });
+  }, plan.id);
+  const sent = patches(page);
+  await press(page, 'Sam');
+  await expect(note(page).getByRole('alert')).toHaveText(/was sorted out meanwhile/);
+  expect(sent).toEqual([]);
+  expect((await get(page, `/api/documents/${plan.id}`)).people.map((p) => p.name)).toEqual(['Alex']);
+});
+
+test('an answer whose reply is lost is looked up, not sent twice', async ({ page, expectError }) => {
+  await goTo(page, 'Service plan');
+  const sent = patches(page);
+  await page.route('**/api/documents/*', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    await route.fetch();
+    expectError(0, new URL(route.request().url()).pathname);
+    return route.abort();
+  });
+  await press(page, 'Sam');
+  await expect(toast(page, 'Filed in Car, for Sam')).toBeVisible();
+  expect(sent).toHaveLength(1);
+});
+
+test('a refusal stands on the note with the question', async ({ page, expectError }) => {
+  await goTo(page, 'Service plan');
+  await page.route('**/api/documents/*', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    expectError(400, new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 400, json: { error: 'That name is too long' } });
+  });
+  await press(page, 'Sam');
+  await expect(note(page).getByRole('alert')).toHaveText('Not saved: That name is too long');
+  await expect(question(page)).toHaveText('Is this for Alex or Sam?');
+});
+
+test('answered beside the large paper, that paper stays and no longer asks', async ({ page }) => {
+  await goTo(page, 'Service plan');
+  await page.getByRole('link', { name: 'Look at Service plan' }).click();
+  const view = page.getByRole('dialog', { name: 'Service plan' });
+  await expect(view.locator('.l-note-q')).toHaveText('Is this for Alex or Sam?');
+  await expect(view.locator('.l-note-foot')).toHaveCount(0);
+  await read(page);
+  await view.getByRole('button', { name: 'Sam', exact: true }).click();
+  await expect(toast(page, 'Filed in Car, for Sam')).toBeVisible();
+  await expect(view.locator('.l-note-paper')).toBeHidden();
+  await expect(view.getByRole('button', { name: /^Sam/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(note(page)).toContainText('1 of 2');
+});
+
+test('what is typed outlasts an opened folder, and leaving the Library asks', async ({ page }) => {
+  await goTo(page, 'Scan 27 December');
+  await note(page).getByLabel('Date', { exact: true }).fill('2026-12-20');
+  await page.getByRole('button', { name: /^Household, / }).click();
+  await expect(page).toHaveURL(/collection=/);
+  await page.getByRole('button', { name: 'Put away' }).click();
+  await expect(note(page).getByLabel('Date', { exact: true })).toHaveValue('2026-12-20');
+  await page.getByRole('link', { name: /^Activity/ }).first().click();
+  const ask = page.getByRole('dialog', { name: 'Leave without saving?' });
+  await ask.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(note(page).getByLabel('Date', { exact: true })).toHaveValue('2026-12-20');
+});
+
+test('after the last answer the note says all is filed, until the person comes again', async ({ page }) => {
+  await goTo(page, 'Service plan');
+  await press(page, 'Sam');
+  await expect(question(page)).toHaveText(/amount|date/);
+  await goTo(page, 'Refund letter');
+  await press(page, '£18.20');
+  await expect(question(page)).toHaveText(/date/);
+  await expect(note(page)).toContainText('The last one');
+  await note(page).getByLabel('Date', { exact: true }).fill('2026-12-27');
+  await press(page, 'Save');
+  await expect(page.getByText('Everything is filed.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Nothing to answer' })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.l-desk-paper').first()).toBeVisible();
+  await expect(page.getByText('Everything is filed.')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Nothing to answer' })).toHaveCount(0);
+});
+
+test('an answer by the keyboard leaves the focus on the next one', async ({ page }) => {
+  await goTo(page, 'Service plan');
+  await read(page);
+  await answer(page, 'Sam').focus();
+  await page.keyboard.press('Enter');
+  await expect(question(page)).not.toHaveText('Is this for Alex or Sam?');
+  await expect(note(page).locator('.l-note-opts :is(button, input)').first()).toBeFocused();
+});
+
+test('a locked file can be put in Trash from its note, and brought back', async ({ page, standin }) => {
+  await mailWaits(page, standin, ['locked'], 'locked');
+  await page.goto('/#/library');
+  await expect(question(page)).toHaveText('This file is locked');
+  await expect(page.getByRole('heading', { name: 'Needs a hand' })).toBeVisible();
+  await expect(answer(page, 'Fill it in')).toBeVisible();
+  await press(page, 'Trash');
+  await expect(toast(page, /moved to Trash$/)).toBeVisible();
+  await expect(question(page)).not.toHaveText('This file is locked');
+  await page.locator('.toasts').getByRole('button', { name: 'Undo' }).click();
+  await expect(note(page)).toContainText('1 of 4');
+});
+
+test('a refused key is one note for all it holds up', async ({ page, standin }) => {
+  await page.goto('/#/trash');
+  await standin.control('/ai', { mode: 'badkey' });
+  await mailWaits(page, standin, ['text-pdf'], 'key_refused');
+  await page.goto('/#/library');
+  for (let i = 0; i < 4 && await question(page).textContent() !== 'The AI key was refused'; i++) await press(page, 'Not now');
+  await expect(question(page)).toHaveText('The AI key was refused');
+  await expect(note(page)).toContainText('1 paper is waiting');
+  await expect(answer(page, 'Replace the key')).toBeVisible();
+  await expect(answer(page, 'Not now')).toHaveCount(0);
+});
+
+test.describe('for someone who may only view', () => {
+  test.use({ user: 'robin' });
+
+  test('there is no question, and none is asked for', async ({ page }) => {
+    const asked = [];
+    page.on('request', (r) => { if (r.url().endsWith('/review')) asked.push(r.url()); });
+    await page.goto('/#/library');
+    await expect(page.locator('.l-desk-paper').first()).toBeVisible();
+    await expect(page.locator('.l-note-paper')).toHaveCount(0);
+    expect(asked).toEqual([]);
+  });
+});

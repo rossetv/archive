@@ -1,1 +1,49 @@
-.l-note:not([hidden]) { display: block; }
+/* The note with the question, stuck to its paper in the tray or lying beside the large one. */
+.l-note-paper { display: block; padding: 18px 18px 14px; border-radius: 3px 3px 12px 3px; background: linear-gradient(170deg, color-mix(in srgb, var(--note) 80%, #f9e0a0), var(--note)); color: var(--note-ink); box-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 16px 28px -10px rgb(0 0 0 / 65%); }
+.l-note .l-note-paper:where([data-theme='light'] *) { box-shadow: 0 1px 2px rgb(0 0 0 / 22%), 0 14px 24px -10px rgb(40 30 10 / 45%); }
+.l-note[data-at='desk'] .l-note-paper { rotate: 1.6deg; }
+.l-note-q { margin: 0 0 14px; font-family: var(--hand); font-size: 23px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.l-note-why { margin: -4px 0 14px; font-size: var(--font-size-callout); line-height: 19px; overflow-wrap: anywhere; }
+.l-note-opts { display: grid; gap: var(--space-8); }
+.l-note .l-note-opt { display: flex; gap: 10px; align-items: center; width: 100%; min-height: 40px; padding: 0 12px 0 6px; border-radius: var(--radius-pill); background: rgb(43 36 21 / 10%); color: var(--note-ink); font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); text-align: left; overflow-wrap: anywhere; transition: background-color var(--duration-quick), transform var(--duration-quick); }
+.l-note .l-note-plain { justify-content: center; padding: 0 12px; text-align: center; font-variant-numeric: tabular-nums; }
+.l-note .l-note-go { justify-content: center; padding: 0 12px; background: var(--note-ink); color: #f7dc97; text-align: center; }
+.l-note .l-note-opt:active { transform: scale(var(--motion-press-scale)); }
+@media (hover: hover) {
+  .l-note .l-note-opt:hover { background: rgb(43 36 21 / 20%); }
+  .l-note .l-note-go:hover { background: #000; }
+}
+.l-note .l-note-paper :focus-visible { outline-color: var(--note-ink); }
+.l-note[aria-busy] .l-note-opt { cursor: default; }
+.l-note .l-note-opt[data-waiting]::after { content: ''; flex: none; width: var(--size-spinner-small); height: var(--size-spinner-small); margin-left: auto; border: var(--size-spinner-stroke) solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; border-radius: 50%; animation: turn var(--duration-spin) linear infinite; }
+.l-note .l-note-go[data-waiting]::after, .l-note .l-note-plain[data-waiting]::after { margin-left: 0; }
+@media (prefers-reduced-motion: reduce) { .l-note .l-note-opt[data-waiting]::after { animation: none; } }
+.l-note label { display: grid; gap: 3px; font-size: var(--font-size-footnote); }
+.l-note .l-note-field { width: 100%; height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: rgb(255 255 255 / 55%); color: var(--note-ink); font-size: var(--font-size-callout); color-scheme: light; box-shadow: inset 0 0 0 1px rgb(43 36 21 / 22%); }
+.l-note .l-note-field[aria-invalid] { box-shadow: inset 0 0 0 2px #8f1f14; }
+.l-note-refused { margin-top: var(--space-8); color: #8f1f14; font-size: var(--font-size-footnote); line-height: 17px; overflow-wrap: anywhere; }
+.l-note-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; color: color-mix(in srgb, var(--note-ink) 78%, transparent); font-size: var(--font-size-footnote); }
+.l-note .l-note-later { position: relative; border-radius: 4px; color: var(--note-ink); font-weight: var(--font-weight-semibold); }
+.l-note .l-note-later::after { content: ''; position: absolute; inset: -12px; }
+@media (hover: hover) { .l-note .l-note-later:hover { text-decoration: underline; } }
+
+/* A longer note starts higher on its paper. */
+.l-note[data-at='desk'].l-note-form { margin-top: -34px; }
+.l-note[data-at='desk'].l-note-form .l-note-paper { padding-top: 14px; }
+.l-note[data-at='desk'].l-note-hard { margin-top: -20px; }
+.l-note-form .l-note-q { margin-bottom: 8px; font-size: 20px; }
+.l-note[data-at='view'] .l-note-q { font-size: 24px; }
+
+/* Where the tray's note would stand with nothing to ask. */
+.l-note-done { display: grid; justify-items: start; gap: 4px; color: var(--colour-text-secondary); }
+.l-note-done .i { color: var(--colour-ok); }
+
+@media (pointer: coarse) { .l-note .l-note-opt, .l-note .l-note-field { min-height: 44px; } }
+@media (max-width: 699px) {
+  .l-note-paper { padding: 14px 14px 12px; }
+  .l-note-q { font-size: 21px; }
+  .l-note .l-note-opt, .l-note .l-note-field { min-height: 44px; }
+  .l-note .l-note-field { font-size: 16px; }
+  .l-note[data-at='desk'].l-note-form { margin-top: -30px; }
+  .l-note[data-at='desk'].l-note-hard { margin-top: -20px; }
+}

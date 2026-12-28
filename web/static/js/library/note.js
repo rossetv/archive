@@ -1,21 +1,440 @@
-// The question on a paper.
+// The question on a paper, on the desk and beside the paper shown large. It is a view on the review's sitting, which
+// holds the answers, saves and undos them.
 import { h } from '../dom.js';
+import { icon } from '../icons.js';
+import { face } from '../art.js';
+import { api } from '../api.js';
+import { askLeave } from '../settings/ui.js';
+import { askOf, choices, valueOf } from '../review/answers.js';
+import * as sitting from '../review/sitting.js';
+import { asAsked, attributeOf, isAdded, longDate, plural, shown, wordFor } from '../review/step.js';
+import { openReview } from '../review/pile.js';
+import { T, M, S, layer } from './state.js';
+import { redrawDesk } from './desk.js';
+import * as view from './view.js';
+
+// The causes Review words itself.
+const HEADLINE = {
+  no_text: 'No text could be read', unreadable: 'This file can’t be read', too_large: 'Too large to read', ai_refused: 'The AI wouldn’t read it',
+};
 
 // One box for the whole visit: whoever draws around it moves or hides it, and never empties or redraws it.
 let box = null;
+// The sitting of this visit, and what was typed for a paper's form, by the paper.
+let sit = null;
+let drafts = new Map();
+// What is drawn, so that a redraw with nothing new leaves what is being typed alone.
+let drawn = '';
+// The paper shown large, and whether the desk has nothing left to say.
+let viewed = 0;
+let settled = false;
+// The question the buttons on the note were drawn for, as the sitting names it.
+let on = null;
+// What the person pressed, and for which step: the server's words about it stand on the note.
+let pressed = null;
+let refused = '';
+let answeringAll = false;
+let waitTimer = 0;
+let queued = false;
+let refocus = null;
+let waited = null;
+
+const can = (right) => M.ctx.can(right);
+const waiting = () => sit.steps.filter((s) => !s.done && !s.others);
+const inputs = () => [...(box?.querySelectorAll('input') ?? [])];
+const dirty = (input) => input.value !== input.defaultValue || input.validity.badInput;
+const paperOf = (step) => step.docs[0];
 
 // The paper in front, its place ("1 of 3") and those behind it, or null.
-export const asking = () => null;
+export function asking() {
+  const step = sit?.step;
+  if (!step || sit.ended || !step.docs.length || !can('edit')) return null;
+  const after = sit.steps.indexOf(step);
+  const rest = [...sit.steps.slice(after + 1), ...sit.steps.slice(0, after)].filter((s) => !s.done && !s.others && s.docs.length);
+  const open = waiting().length;
+  return { paper: paperOf(step), place: open > 1 ? `1 of ${open}` : 'The last one', behind: [...step.docs.slice(1), ...rest.map(paperOf)] };
+}
 
 // at: 'desk' or 'view', one of them at a time.
-export function note(d, { at = 'desk' } = {}) {
-  box ||= h('div', { class: 'l-note', hidden: true });
+export function note(d, { at = 'desk', settled: done = false } = {}) {
+  box ||= h('div', { class: 'l-note', hidden: true, onkeydown: onKey });
   box.dataset.at = at;
+  if (at === 'view') viewed = d.id;
+  else settled = done;
+  if (at === 'view' && can('edit')) turnTo(d);
+  render();
   return box;
 }
 
+// The paper beside which the note stands is the one to ask about.
+function turnTo(d) {
+  if (!sit) return start(undefined, d.id);
+  if (!sit.ready) return sit.visit(d.id);
+  if (sit.step?.docs.some((x) => x.id === d.id) || !waiting().some((s) => s.docs.some((x) => x.id === d.id))) return undefined;
+  return sit.visit(d.id);
+}
+
 // What needs a look has changed.
-export function feed() {}
+export function feed() {
+  const list = T.deskArrivals;
+  if (!list || !can('edit')) return;
+  const read = { rows: list.needs_look, total: list.needs_look_total, asked: T.deskAsked ?? performance.now() };
+  if (sit) sit.feed(read);
+  else if (read.total) start(read);
+}
 
 // Whether the Library may be left.
-export const leaving = () => true;
+export const leaving = () => sit?.leaving() ?? true;
+
+const beforeUnload = (e) => {
+  // Not once the page has been emptied for someone else.
+  if (!M.ctx.me() || !box?.isConnected || !sit?.unsaved()) return;
+  e.preventDefault();
+  e.returnValue = '';
+};
+
+function start(read, wanted) {
+  addEventListener('beforeunload', beforeUnload);
+  addEventListener('archive:unsaved', beforeUnload);
+  M.stops.push(stop);
+  const ctx = { ...M.ctx, toast };
+  sitting.open(ctx, seen, { ...read, wanted });
+  sit = sitting.now();
+}
+
+function stop() {
+  removeEventListener('beforeunload', beforeUnload);
+  removeEventListener('archive:unsaved', beforeUnload);
+  clearTimeout(waitTimer);
+  if (sit && sitting.now() === sit) sit.end();
+  sit = box = on = pressed = refocus = waited = null;
+  drafts = new Map();
+  drawn = refused = '';
+  settled = answeringAll = false;
+}
+
+// A message about what was just pressed stands under the answers, where it is in sight.
+function toast(text, opts = {}) {
+  const here = pressed && sit?.step === pressed && opts.kind !== 'ok' && !opts.undo && box && !box.hidden && box.checkVisibility();
+  if (!here) return M.ctx.toast(text, opts);
+  refused = text;
+  refocus = null;
+  render();
+  return { close() {}, shown: () => false, update() {} };
+}
+
+/* ---------- what the sitting calls ---------- */
+
+function changed() {
+  sit = sitting.now();
+  if (!sit.loading && !sit.saving) box?.removeAttribute('aria-busy');
+  on = sit.on;
+  render();
+  redraw();
+}
+
+const seen = {
+  draw: changed,
+  question: changed,
+  progress: changed,
+  mark() {},
+  // A refusal or a lost answer stands under the answers it was about.
+  wrong(text) {
+    if (!box || box.hidden || !box.checkVisibility()) return false;
+    refused = text;
+    refocus = null;
+    render();
+    return true;
+  },
+  // While every answer of a form is handed over, there is no field to write one into.
+  field() {
+    if (answeringAll) return null;
+    const all = inputs();
+    return all.find(dirty) ?? all[0] ?? null;
+  },
+  busy(is) {
+    clearTimeout(waitTimer);
+    if (!box) return;
+    for (const input of inputs()) input.readOnly = is;
+    if (!is) {
+      box.removeAttribute('aria-busy');
+      box.querySelector('[data-waiting]')?.removeAttribute('data-waiting');
+      // Counts, the tray and the paper on show are not what they were.
+      dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] }));
+      if (box.dataset.at === 'view') view.answered?.();
+      return;
+    }
+    const button = waited;
+    waitTimer = setTimeout(() => { box?.setAttribute('aria-busy', 'true'); button?.setAttribute('data-waiting', ''); }, 300);
+  },
+  // What is up is the paper before, and takes no answer.
+  loading() { box?.setAttribute('aria-busy', 'true'); },
+  filed(step, doc, picks) {
+    drafts.delete(paperOf(step).id);
+    pressed = null;
+    const folder = M.ctx.me().collections.length > 1 ? ` in ${doc.collection.name}` : '';
+    return { text: `Filed${folder}${said(picks)}` };
+  },
+  ask(text) {
+    const words = h('span', null, text);
+    return { ...askLeave(M.ctx, words), words };
+  },
+};
+
+function said(picks) {
+  const parts = Object.entries(picks).filter(([field]) => field !== 'collection').map(([field, value]) => {
+    if (field === 'person') return `for ${shown(field, value)}`;
+    if (field === 'sender') return value ? `from ${value}` : shown(field, value);
+    if (field === 'date') return value ? longDate(value) : 'without a date';
+    return shown(field, value);
+  });
+  return parts.length ? `, ${parts.join(', ')}` : '';
+}
+
+/* ---------- the desk around it ---------- */
+
+// After the sitting has finished what it was doing: the desk draws around the note, and focus follows the question.
+function redraw() {
+  if (queued) return;
+  queued = true;
+  queueMicrotask(() => {
+    queued = false;
+    if (!T.lib || !sit) return;
+    if (layer() === 'desk' && !S.paper) redrawDesk();
+    follow();
+  });
+}
+
+function follow() {
+  if (!refocus || !box) return;
+  const { step, at } = refocus;
+  if (!sit.ended && sit.step === step && step.at === at) return;
+  if (sit.loading) return;
+  const next = !box.hidden && box.querySelector('.l-note-opts :is(button, input), .l-note-next');
+  if (!next && !sit.ended) return;
+  refocus = null;
+  if (next) return next.focus();
+  T.deskEl?.querySelector('.l-desk-paper')?.focus();
+}
+
+/* ---------- drawing ---------- */
+
+function render() {
+  if (!box) return;
+  const at = box.dataset.at;
+  const step = sit?.step;
+  const here = step && !sit.ended && step.docs.length && (at === 'desk' || step.docs.some((d) => d.id === viewed));
+  if (!here) return rest(at === 'desk' && settled && (!sit || sit.ended));
+  // Read, the question; unread, what is up stays until it has come.
+  if (!step.done && !step.key && !step.data && !sit.problem) return undefined;
+  const foot = at === 'desk' && !step.key ? footOf() : null;
+  const sig = JSON.stringify([at, step.docs.map((d) => d.id), step.at, step.done, step.key, step.data ? asAsked(step.data) : null, sit.problem?.message, refused]);
+  box.hidden = false;
+  if (sig !== drawn) {
+    drawn = sig;
+    paint(step);
+  }
+  // The count changes by itself, and the buttons in the foot are not typed into.
+  const paper = box.firstElementChild;
+  paper.querySelector('.l-note-foot')?.remove();
+  if (foot) paper.append(foot);
+  return undefined;
+}
+
+// Nothing to ask: all filed, or nothing to show.
+function rest(done) {
+  const sig = done ? 'done' : '';
+  box.hidden = !done;
+  if (sig === drawn) return;
+  drawn = sig;
+  box.classList.remove('l-note-form', 'l-note-hard');
+  box.replaceChildren(...(done ? [h('div', { class: 'l-note-done', role: 'status' }, icon('check'), h('span', null, 'Everything is filed.'))] : []));
+}
+
+function footOf() {
+  const n = waiting().length;
+  return h('div', { class: 'l-note-foot' }, h('span', null, n > 1 ? `1 of ${n}` : 'The last one'),
+    n > 1 && h('button', { type: 'button', class: 'l-note-later', 'data-nav': true, onclick: () => sit.next() }, 'Not now'));
+}
+
+// A press the sitting takes: what to show the wait on, and where focus goes when it is answered.
+function act(e, fn) {
+  const before = [pressed, refocus];
+  waited = e.currentTarget;
+  refocus = box.contains(document.activeElement) ? { step: sit.step, at: sit.step.at } : null;
+  pressed = sit.step;
+  refused = '';
+  if (!fn()) [pressed, refocus] = before;
+}
+
+const button = (text, fn, more = '', attrs = {}) => h('button', { type: 'button', class: `l-note-opt${more ? ` l-note-${more}` : ''}`, 'data-nav': true, onclick: (e) => act(e, () => fn(e)), ...attrs }, ...[text].flat());
+const pickButton = (text, value, more = 'plain') => button(text, (e) => sit.answer(on, value, false, e), more);
+const goButton = (text, fn) => button(text, fn, 'go');
+const toReview = (text, step, more = 'go') => button(text, () => { openReview(M.ctx.navigate, paperOf(step).id); return false; }, more);
+const trash = (step) => can('trash') && button('Trash', () => { putInTrash(step); return false; }, 'plain');
+
+function paint(step) {
+  const { title, why, opts, form, hard } = content(step);
+  box.classList.toggle('l-note-form', !!form);
+  box.classList.toggle('l-note-hard', !!hard);
+  const paper = h('div', { class: 'l-note-paper', role: 'group', 'aria-labelledby': 'l-note-q' },
+    h('p', { class: 'l-note-q', id: 'l-note-q' }, title),
+    why && h('p', { class: 'l-note-why' }, why),
+    h('div', { class: 'l-note-opts' }, opts),
+    refused && h('p', { class: 'l-note-refused', role: 'alert' }, refused));
+  box.replaceChildren(paper);
+}
+
+function content(step) {
+  if (step.done) return { title: 'Sorted out', why: 'There is nothing left to settle.', opts: [button('Next', () => sit.next(), 'go l-note-next')] };
+  if (step.key) return keyNote(step);
+  if (!step.data) return { title: 'This paper didn’t load', why: sit.problem.message, hard: true, opts: [button('Try again', () => { sit.reload(); return false; }, 'go')] };
+  const { data } = step;
+  const q = data.doubts[step.at];
+  if (q.field === 'none' || q.field === 'read') return hardNote(step, q);
+  if (q.field === 'collection') return folderNote(step);
+  const rest = data.doubts.slice(step.at);
+  if (rest.every((d) => bare(data, d))) return formNote(step, rest);
+  if (bare(data, q)) return formNote(step, [q]);
+  return choiceNote(step, q);
+}
+
+function keyNote(step) {
+  const n = step.docs.length;
+  const refusedKey = step.docs.every((d) => d.cause === 'key_refused');
+  return {
+    title: refusedKey ? 'The AI key was refused' : 'There is no AI key',
+    why: `${plural(n, 'paper')} ${n === 1 ? 'is' : 'are'} waiting, as nothing can read them. One key files them all.`,
+    hard: true,
+    opts: [goButton(refusedKey ? 'Replace the key' : 'Add the key', (e) => sit.key(on, e))],
+  };
+}
+
+function hardNote(step, q) {
+  const { review } = step.data;
+  const cause = review.cause;
+  const retry = review.can_retry && goButton('Try again', (e) => sit.retry(on, e));
+  const fill = (more) => toReview('Fill it in', step, more);
+  const note = (title, why, ...opts) => ({ title, why, opts: opts.filter(Boolean), hard: true });
+  if (cause === 'locked') return note('This file is locked', 'It has a password, so nothing can read it. Add it again without one, or fill it in yourself.', fill('go'), trash(step));
+  if (cause === 'no_credit') return note('The AI account has no credit', 'Top it up with the provider, then try again.', retry || fill('go'));
+  if (cause === 'ai_down' || cause === 'failed') return note(cause === 'failed' ? 'Filing it failed' : 'The AI didn’t answer', 'Trying again often helps.', retry, fill(retry ? 'plain' : 'go'));
+  if (cause in HEADLINE) return note(HEADLINE[cause], 'Fill it in yourself, and it is filed like any other.', fill('go'), trash(step));
+  if (cause === 'unread_pages' || q.field === 'read') {
+    return note('Some pages weren’t read', 'The rest is filed as it should be.', retry, step.accepts && button('Leave it so', (e) => sit.asIs(on, e), retry ? 'plain' : 'go'));
+  }
+  return note('Is this right?', q.why, step.accepts && goButton('Looks right', (e) => sit.asIs(on, e)), toReview('Something else…', step, 'plain'));
+}
+
+function folderNote(step) {
+  const now = step.data.doc.collection.id;
+  const folders = M.ctx.me().collections;
+  const mine = folders.find((c) => c.id === now);
+  return {
+    title: 'Where does it belong?',
+    opts: [mine && pickButton(`Keep in ${mine.name}`, mine.id, 'go'), ...folders.filter((c) => c !== mine).map((c) => pickButton(c.name, c.id))].filter(Boolean),
+  };
+}
+
+const bare = (data, q) => (q.field === 'date' || q.field === 'sender') && choices(data, q).length < 2;
+
+function choiceNote(step, q) {
+  const { data } = step;
+  const all = choices(data, q);
+  if (q.field === 'person' && all.length === 2) {
+    return { title: `Is this for ${all[0]} or ${all[1]}?`, opts: all.map((name) => personButton(name)) };
+  }
+  const idKind = isAdded(q.field) && attributeOf(q.field).kind === 'id';
+  const candidates = [q.guess, ...q.others].filter(Boolean);
+  const written = (v) => (idKind ? candidates.find((c) => valueOf(c) === v)?.value ?? v : shown(q.field, v));
+  if (all.length === 2 && isAdded(q.field)) {
+    const word = attributeOf(q.field).builtin ? wordFor(q.field).toLowerCase() : wordFor(q.field);
+    return { title: `Is the ${word}…`, opts: all.map((v) => pickButton(written(v), v)) };
+  }
+  return { title: askOf(q.field), opts: [...all.slice(0, 3).map((v) => pickButton(written(v), v)), toReview('Something else…', step, 'plain')] };
+}
+
+function personButton(name) {
+  const id = T.desk?.people.find((p) => p.name === name)?.id ?? 0;
+  return button([face({ id, name }, 's', { fly: false }), h('span', null, name)], (e) => sit.answer(on, name, false, e), 'person');
+}
+
+// Who it is from and when, where nothing is offered to pick between.
+function formNote(step, doubts) {
+  const { data } = step;
+  const id = paperOf(step).id;
+  const draft = drafts.get(id) ?? {};
+  const fields = doubts.map((q) => {
+    const date = q.field === 'date';
+    const guess = choices(data, q)[0] ?? '';
+    const input = h('input', {
+      class: 'l-note-field', 'data-field': q.field, 'data-nav': true, ...(date ? { type: 'date' } : { type: 'text', autocomplete: 'off', list: 'l-note-senders' }),
+      value: guess, required: true,
+      oninput: (e) => {
+        e.target.dataset.changed = '';
+        e.target.removeAttribute('aria-invalid');
+        drafts.set(id, { ...drafts.get(id), [q.field]: e.target.value });
+      },
+    });
+    if (q.field in draft) input.value = draft[q.field];
+    return { q, label: h('label', null, date ? 'Date' : 'From', input), input };
+  });
+  const both = doubts.length === 2;
+  const title = both ? 'Who is it from, and when?' : askOf(doubts[0].field);
+  const save = (e) => {
+    const wrong = fields.find(({ input }) => !input.value.trim() || !input.validity.valid);
+    if (wrong) {
+      wrong.input.setAttribute('aria-invalid', 'true');
+      wrong.input.focus();
+      return false;
+    }
+    const answers = fields.map(({ input }) => [input.value.trim(), input.value !== input.defaultValue]);
+    if (!both) return sit.answer(on, ...answers[0], e);
+    answeringAll = true;
+    try { return sit.answerAll(on, answers, e); } finally { answeringAll = false; }
+  };
+  const senders = fields.some(({ q }) => q.field === 'sender') && h('datalist', { id: 'l-note-senders' }, (T.facets?.sender ?? []).map((s) => h('option', { value: s.name })));
+  // From before when, whichever the server asked first; the answers go in its order.
+  const labels = [...fields].sort((a, b) => (a.q.field === 'sender' ? -1 : 1) - (b.q.field === 'sender' ? -1 : 1)).map((f) => f.label);
+  return { title, form: true, opts: [...labels, senders, button('Save', save, 'go l-note-save')].filter(Boolean) };
+}
+
+function onKey(e) {
+  if (e.key !== 'Enter' || e.repeat || !e.target.matches('input')) return;
+  e.preventDefault();
+  box.querySelector('.l-note-save')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+}
+
+/* ---------- Trash ---------- */
+
+async function putInTrash(step) {
+  const doc = paperOf(step);
+  const name = `“${doc.title || doc.file}”`;
+  const path = `/api/documents/${doc.id}`;
+  try {
+    await api.post(path + '/trash');
+  } catch (e) {
+    // A lost answer may have been a yes.
+    const now = (e.unanswered || e.status === 404) && await api.get(path).catch(() => null);
+    if (!now?.in_trash) return M.ctx.toast(`Not moved to Trash: ${e.message}`, { kind: 'bad' });
+  }
+  sit?.drop(doc.id);
+  M.ctx.refreshMe();
+  dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] }));
+  M.ctx.toast(`${name} moved to Trash`, {
+    undo: can('restore') ? () => api.post(path + '/restore').then(() => {
+      M.ctx.toast(`Restored ${name}`, { kind: 'ok' });
+      M.ctx.refreshMe();
+      dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] }));
+      return askAgain();
+    }).catch((e) => M.ctx.toast(e.message, { kind: 'bad' })) : undefined,
+  });
+  return undefined;
+}
+
+// The desk tells of a change in what waits only, and may not have seen this one go.
+async function askAgain() {
+  const asked = performance.now();
+  const list = await api.get('/api/arrivals');
+  sit?.feed({ rows: list.needs_look, total: list.needs_look_total, asked });
+}

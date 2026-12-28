@@ -655,7 +655,7 @@ test('undoing a move to Trash says which document, in the message that offered i
   const box = page.locator('.toast', { has: page.getByRole('button', { name: 'Undo' }) });
   await box.evaluate((el) => { el.dataset.mark = 'first'; });
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.locator('.toast[data-mark] .msg')).toHaveText(`Restored “${title}”`);
+  await expect(page.locator('.toast[data-mark] .msg')).toContainText(`“${title}” is back in `);
   await expect(page.locator('.toast')).toHaveCount(1, SOON);
   await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0, SOON);
   // There is nothing left to undo, and the keys say so by doing nothing.

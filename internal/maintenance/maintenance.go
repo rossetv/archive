@@ -224,8 +224,9 @@ func (s *Service) snapshot(ctx context.Context, keep bool) (string, error) {
 	return fmt.Sprintf("%s, removed %d old", done, removed), nil
 }
 
-// purgeTrash deletes for good what a person trashed before the retention.
-// What Claude trashed waits for a person to empty the Trash.
+// purgeTrash deletes for good what a person trashed before the retention, and
+// what Claude trashed once the retention has passed since a person agreed.
+// Without that agreement it stays, however old.
 func (s *Service) purgeTrash(ctx context.Context) (string, error) {
 	cutoff := s.now().Add(-limits.TrashRetention).Unix()
 	total := 0
@@ -234,8 +235,9 @@ func (s *Service) purgeTrash(ctx context.Context) (string, error) {
 		err := s.DB.Write(ctx, func(tx *sql.Tx) error {
 			n = 0
 			rows, err := tx.QueryContext(ctx, `SELECT id FROM documents
-				WHERE trashed_at IS NOT NULL AND trashed_at < ? AND trashed_via_claude = 0
-				ORDER BY id LIMIT ?`, cutoff, purgeBatch)
+				WHERE trashed_at IS NOT NULL AND ((trashed_via_claude = 0 AND trashed_at < ?)
+					OR (trashed_via_claude = 1 AND agreed_at IS NOT NULL AND agreed_at < ?))
+				ORDER BY id LIMIT ?`, cutoff, cutoff, purgeBatch)
 			if err != nil {
 				return err
 			}

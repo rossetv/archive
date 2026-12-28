@@ -182,7 +182,7 @@ test('a locked file can be put in Trash from its note, and brought back', async 
   await expect(page.getByRole('heading', { name: 'Needs a hand' })).toBeVisible();
   await expect(answer(page, 'Fill it in')).toBeVisible();
   await press(page, 'Trash');
-  await expect(toast(page, /moved to Trash$/)).toBeVisible();
+  await expect(toast(page, /is in the Trash until \d+ \w+$/)).toBeVisible();
   await expect(question(page)).not.toHaveText('This file is locked');
   await page.locator('.toasts').getByRole('button', { name: 'Undo' }).click();
   await expect(note(page)).toContainText('1 of 4');

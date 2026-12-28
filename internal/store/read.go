@@ -797,8 +797,19 @@ func (s *Store) Get(ctx context.Context, p authz.Principal, id int64) (api.Docum
 		InTrash:     inTrash,
 		Waiting:     r.waiting,
 		TextCut:     r.textCut,
-		Actions:     actions(p, inTrash, r.Status),
 	}
+	if inTrash {
+		var m trashMarks
+		err := s.db.R.QueryRowContext(ctx, "SELECT "+trashColumns+" FROM documents d"+trashJoins+" WHERE d.id = ?", id).Scan(m.dest()...)
+		if err != nil {
+			return api.DocumentResponse{}, err
+		}
+		if m.trashed.Valid {
+			move, _ := m.move()
+			resp.Trash = &move
+		}
+	}
+	resp.Actions = actions(p, inTrash, r.Status, resp.Trash)
 	set, err := attributes.Load(ctx, s.db.R)
 	if err != nil {
 		return api.DocumentResponse{}, err
@@ -865,7 +876,7 @@ func (s *Store) seeAll(ctx context.Context, p authz.Principal, set attributes.Se
 	return out, nil
 }
 
-func actions(p authz.Principal, inTrash bool, status string) []string {
+func actions(p authz.Principal, inTrash bool, status string, trash *api.TrashMove) []string {
 	out := []string{}
 	add := func(perm authz.Perm, name string) {
 		if p.Has(perm) {
@@ -875,6 +886,13 @@ func actions(p authz.Principal, inTrash bool, status string) []string {
 	if inTrash {
 		add(authz.Restore, "restore")
 		add(authz.EmptyTrash, "delete_forever")
+		if trash != nil && trash.ByClaude && !p.ViaClaude {
+			if trash.AgreedAt == "" {
+				add(authz.Trash, "agree")
+			} else {
+				add(authz.Trash, "ask_again")
+			}
+		}
 		return out
 	}
 	add(authz.View, "view")
@@ -965,7 +983,7 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 		return "Moved to Trash"
 	}
 	if field == fieldRestored {
-		return "Taken out of the Trash"
+		return "Put back"
 	}
 	if field == "confirmed" {
 		return "Marked as looking right"

@@ -54,3 +54,36 @@ test('a long name takes two lines of the front at most, and the count stays wher
   expect(got.map((m) => m.lines)).toEqual([1, 2]);
   expect(got[1].count).toBeCloseTo(got[0].count, 0);
 });
+
+test('the small sizes of a face, a folder, the letterbox and a note are the ones asked for', async ({ page }) => {
+  await page.goto('/#/library');
+  const got = await page.evaluate(async () => {
+    const { face, folder, letterbox, note } = await import('/js/art.js');
+    const measure = (el) => {
+      document.body.append(el);
+      const size = [el.offsetWidth, el.offsetHeight];
+      el.remove();
+      return size;
+    };
+    const box = letterbox(null, { size: 'small' });
+    document.body.append(box);
+    const plate = box.querySelector('.art-plate').offsetHeight;
+    box.remove();
+    const small = note({ text: 'For now, instruction 2 wins.' }, { size: 'small' });
+    document.body.append(small);
+    const writing = getComputedStyle(small.querySelector('p')).fontSize;
+    small.remove();
+    return {
+      faces: ['xxs', 'xs', 'sm'].map((size) => measure(face({ id: 1, name: 'Alex' }, size))),
+      folders: ['xs', 'sm', 'mark'].map((size) => measure(folder({ id: 2 }, size))),
+      letterbox: [measure(letterbox(null, { size: 'small' })), plate, measure(letterbox(null))],
+      writing,
+    };
+  });
+  expect(got).toEqual({
+    faces: [[22, 22], [24, 24], [32, 32]],
+    folders: [[34, 25], [44, 32], [11, 8]],
+    letterbox: [[184, 172], 54, [380, 246]],
+    writing: '18px',
+  });
+});

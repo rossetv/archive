@@ -9,6 +9,7 @@ import { askOf, choices, valueOf } from '../review/answers.js';
 import * as sitting from '../review/sitting.js';
 import { asAsked, attributeOf, isAdded, longDate, plural, shown, wordFor } from '../review/step.js';
 import { openReview } from '../review/pile.js';
+import * as words from '../trash/words.js';
 import { T, M, S, layer } from './state.js';
 import { redrawDesk } from './desk.js';
 import { intoFolder } from './adding.js';
@@ -459,7 +460,6 @@ function onKey(e) {
 
 async function putInTrash(step) {
   const doc = paperOf(step);
-  const name = `“${doc.title || doc.file}”`;
   const path = `/api/documents/${doc.id}`;
   try {
     await api.post(path + '/trash');
@@ -474,9 +474,12 @@ async function putInTrash(step) {
   sit?.drop(doc.id);
   M.ctx.refreshMe();
   dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] }));
-  M.ctx.toast(`${name} moved to Trash`, {
+  const filed = { title: doc.title || doc.file, collection: doc.collection };
+  const until = new Date(Date.now() + M.ctx.me().trash_days * 86_400_000).toISOString();
+  M.ctx.toast(words.thrownAway(filed.title, until), {
+    kind: 'ok',
     undo: can('restore') ? () => api.post(path + '/restore').then(() => {
-      M.ctx.toast(`Restored ${name}`, { kind: 'ok' });
+      M.ctx.toast(words.backOne(filed), { kind: 'ok' });
       M.ctx.refreshMe();
       dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] }));
       return askAgain();

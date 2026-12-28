@@ -581,6 +581,31 @@ func TestTheLogSaysAnUploadsCollectionWasNotThere(t *testing.T) {
 	}
 }
 
+func TestTheLogNamesWhatWasAgreedToOnlyToThoseWhoSeeEverything(t *testing.T) {
+	ids := make([]any, 22)
+	for i := range ids {
+		ids[i] = float64(i + 4)
+	}
+	all := authz.Principal{AllCollections: true, Perms: authz.View}
+	part := authz.Principal{Collections: []int64{1}, Perms: authz.View}
+	for _, kind := range []string{seclog.TrashAgreed, seclog.TrashAskedAgain} {
+		few := seclog.Entry{Kind: kind, Detail: map[string]any{"count": float64(3), "ids": ids[:3]}}
+		many := seclog.Entry{Kind: kind, Detail: map[string]any{"count": float64(22), "ids": ids}}
+		if got := logSubject(few, all); got != "3 documents: 4, 5, 6" {
+			t.Errorf("%s: %q", kind, got)
+		}
+		if got := logSubject(many, all); got != "22 documents: 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 and 12 more" {
+			t.Errorf("%s: %q", kind, got)
+		}
+		if got := logSubject(many, part); got != "" {
+			t.Errorf("%s told someone who does not see everything %q", kind, got)
+		}
+		if group, what := logWords(few); group != "trash" || what == kind {
+			t.Errorf("%s: %s %q", kind, group, what)
+		}
+	}
+}
+
 func TestMeTellsHowLongTheTrashKeeps(t *testing.T) {
 	e := newAuthEnv(t)
 	token, _, _ := e.auth.EnsureSetupLink(context.Background())

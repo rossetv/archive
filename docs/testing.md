@@ -51,6 +51,8 @@ For a household to look at the Library with, add one of these (none with `-attri
 | `-few -no-piles` | the same number, no three alike |
 | `-many 10000` | that many papers, written straight into the database |
 
+To look at the Trash, add `-trash` to `-household` or `-many`. With `-household`, `-trash 11` adds the eleven papers the Trash page is designed with and throws them away, `-trash 8` all of today and `-trash 20` more spread over the thirty days. With `-many`, papers already there are thrown away (`-many 1200 -trash 1100`). The days left count from the day the data is made.
+
 For instructions that clash, add `-rules` (not with `-attributes`): `change`, `merge` or `ask` (how the sample clash is settled), `same` (two that say the same), `three` (three in one clash) or `cantwork` (a clash with one that can't work).
 
 To [go through filed documents](documents.md#documents-already-filed), start the stand-in with `-model gpt-6-luna`, which has a price, so costs show. `curl -d '{"batch":"hold"}' "$CONTROL/ai"` holds the half-price work: `go` (the default), `hold`, `refuse` (no half price), `toomany` or `lose` (the next reply is lost). `{"noanswer":4}` leaves the next 4 documents without an answer. It also refuses, on purpose, a made-up document whose `REF` number is a multiple of 19, so filling in the sample documents ends with a few that got no answer.

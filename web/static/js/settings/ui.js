@@ -519,7 +519,7 @@ export const reload = (ctx) => ctx.navigate(location.hash);
 
 export const PERM_LABELS = {
   view: 'View', download: 'Download', upload: 'Upload', edit: 'Edit details', trash: 'Move to Trash',
-  restore: 'Restore from Trash', empty_trash: 'Empty the Trash', manage_settings: 'Change settings', manage_users: 'Manage people',
+  restore: 'Put back from Trash', empty_trash: 'Empty the Trash', manage_settings: 'Change settings', manage_users: 'Manage people',
 };
 
 // Only what may be done is shown.

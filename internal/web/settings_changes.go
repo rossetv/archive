@@ -25,7 +25,7 @@ type logCollection struct {
 // permWords are the permissions as the group screen names them.
 var permWords = map[string]string{
 	"view": "View", "download": "Download", "upload": "Upload", "edit": "Edit details", "trash": "Move to Trash",
-	"restore": "Restore from Trash", "empty_trash": "Empty the Trash", "manage_settings": "Change settings", "manage_users": "Manage people",
+	"restore": "Put back from Trash", "empty_trash": "Empty the Trash", "manage_settings": "Change settings", "manage_users": "Manage people",
 }
 
 // without gives what is in a and not in b.

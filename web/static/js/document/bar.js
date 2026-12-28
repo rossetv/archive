@@ -9,6 +9,8 @@ import { layer } from './keys.js';
 import { beingRead, pageless, setMode } from './reader.js';
 import { st, can, fail } from './state.js';
 import { restore } from './actions.js';
+import * as words from '../trash/words.js';
+import { inTrashWords } from './callout.js';
 import { matches } from './words.js';
 
 // The step button last pressed, for the next document to give the focus back to.
@@ -111,10 +113,24 @@ function tool(label, key, glyph, onclick, more) {
   return h('button', { type: 'button', class: 'tool', 'aria-label': label, title: key ? `${label} (${key})` : label, onclick, ...more }, icon(glyph, 's'));
 }
 
-async function restoreHere() {
-  await restore();
-  // The button has gone with the Trash, and would take the keyboard with it.
-  if (document.activeElement === document.body) document.getElementById('page')?.focus({ preventScroll: true });
+// What the pill over the bar says of a paper in the Trash, where the details are not beside the page.
+function trashedPill(d) {
+  if (d.trash?.by_claude && !d.trash.agreed_at) {
+    return [h('span', { class: 'in-trash row-flex' }, h('span', { class: 'dot warn', 'aria-hidden': 'true' }), 'Can this one go?'),
+      // As the note has it, which gives a button to each of these.
+      (st.ctx.can('restore') || st.ctx.can('trash')) && h('button', { type: 'button', class: 'btn primary small', onclick: toTheNote }, 'Answer')];
+  }
+  const soon = words.daysTo(d.trash.goes_at) <= 7;
+  return [h('span', { class: ['in-trash row-flex', soon && 'td-soon'] }, icon('trash', 's'), inTrashWords(d)),
+    can('restore') && h('button', { type: 'button', class: 'btn primary small', 'aria-busy': st.ringing && 'true', 'aria-disabled': st.restoring && 'true', onclick: restore },
+      st.ringing && h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Put it back')];
+}
+
+// The note stands above the pages: it is brought back into sight and given the keyboard.
+function toTheNote() {
+  const note = st.root.querySelector('.td-kept .td-note button');
+  note?.scrollIntoView({ block: 'center' });
+  note?.focus({ preventScroll: true });
 }
 
 const numbered = () => [h('b', null, String(st.page)), h('span', { class: 'of' }, ` of ${st.doc.pages}`)];
@@ -189,10 +205,7 @@ export function drawBar() {
   // At the top of a phone the tools and the place read are two pills; elsewhere one bar holds everything.
   const next = h('div', { class: narrow ? 'bar doc' : 'bar glass dense fit doc', role: 'toolbar', 'aria-label': 'Document' },
     // Seen however far the pages are read, where no details stand beside them. A phone says it on its tabs.
-    !narrow && d.in_trash && h('span', { class: 'trashed row-flex' },
-      h('span', { class: 'in-trash row-flex' }, icon('trash', 's'), 'In Trash'),
-      can('restore') && h('button', { type: 'button', class: 'btn primary small in-trash-restore', 'aria-busy': st.restoring && 'true', 'aria-disabled': st.restoring && 'true', onclick: restoreHere },
-        st.restoring ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : icon('restore', 's'), 'Restore')),
+    !narrow && d.in_trash && h('span', { class: 'trashed row-flex' }, trashedPill(d)),
     narrow ? [
       (seg || enlarge) && h('div', { class: 'doc-tools glass dense' }, seg, enlarge),
       (at || sought) && h('div', { class: 'doc-where glass dense' }, at, sought),

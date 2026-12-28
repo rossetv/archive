@@ -150,6 +150,28 @@ test('going back while the next page waits shows the page again', async ({ page,
   release();
 });
 
+test.describe('in a short wide window', () => {
+  test.use({ viewport: { width: 1440, height: 500 }, isMobile: false, hasTouch: false });
+
+  test('a panel of the page left stays where it was scrolled', async ({ page }) => {
+    const { documents } = await (await page.request.get('/api/documents')).json();
+    const [from, to] = documents.filter((d) => d.status === 'ready');
+    await page.goto(`/#/doc/${from.id}`);
+    const panel = page.locator('.doc-side');
+    // Its details have arrived once it has more to show than fits.
+    await expect.poll(() => panel.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThanOrEqual(120);
+    await panel.evaluate((el) => { el.scrollTop = 120; });
+    expect(await panel.evaluate((el) => el.scrollTop)).toBe(120);
+    // A page that draws nothing until its document is read, so the one left stays.
+    const release = await holdDocument(page, to.id);
+    await stopClock(page);
+    await page.evaluate((doc) => { location.hash = `#/doc/${doc}`; }, to.id);
+    await expect(page.locator('.leaving-page .doc-side')).toBeVisible();
+    expect(await page.locator('.leaving-page .doc-side').evaluate((el) => el.scrollTop)).toBe(120);
+    release();
+  });
+});
+
 test('turning the page before the first has come leaves no stand-in under the next', async ({ page }) => {
   await page.goto('/#/library?sort=newest');
   const { documents } = await (await page.request.get('/api/documents')).json();
@@ -176,7 +198,7 @@ test('Undo of Trash puts the document back and leaves you where you are', async 
   await page.goto(`/#/doc/${id}`);
   await openDetails(page);
   await page.getByRole('button', { name: 'Move to Trash' }).click();
-  await expect(page.locator('.toast .msg')).toHaveText(`“${title}” moved to Trash`);
+  await expect(page.locator('.toast .msg')).toContainText(`“${title}” is in the Trash until `);
   await expect(page.locator('.l-card', { hasText: title })).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('.l-card', { hasText: title })).toBeVisible();

@@ -23,8 +23,6 @@
 
 /* A very large window: the page's parts stand larger, all of them alike. tokens.css says by how much. */
 .l-at-desk .l-desk, .l-at-open .l-desk, .l-at-open .l-open { zoom: var(--window-scale); }
-/* WebKit zooms the least height of a box shaped by its width a second time, which drew the folders' papers too long. */
-.l-at-desk .art-page, .l-at-open .art-page { min-height: 0; }
 /* The desk in small takes the same width, and stays its own size, as the search beside it does. */
 .l-at-open .l-band-dock { width: min(var(--width-column-large), calc(100% - var(--space-24) * 2)); }
 
@@ -46,6 +44,26 @@
 @media (width >= 700px) { .l-at-open .l-open { position: relative; top: -12px; } }
 /* A phone's account button would lie over "Put away" and take its press. */
 @media (width < 700px) { .l-at-open .top-end { display: none; } }
+
+/* Suggestions alone (the line then begins with one) stand on the heading’s line where there is room, so that the finds do not move down for
+   them. The head comes apart into one line of text, and what does not fit there takes the next by itself. Put away is
+   given a width: the first to float stands furthest right, so it is set there by hand. */
+@media (width >= 1000px) {
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) { --away: 118px; line-height: 44px; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head,
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head > .l-find-head { display: contents; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head > .l-find-head > * { display: inline-block; position: relative; vertical-align: top; line-height: 44px; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head > .l-find-head > h1.title-1 { top: 2px; overflow: clip; line-height: 40px; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head > .l-find-head > .l-find-count { top: 3px; margin: 0 var(--space-24) 0 var(--space-14); padding: 0; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head > .l-open-gap { display: none; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head > .l-open-order { float: right; margin: var(--space-4) calc(var(--away) + var(--space-14)) 0 var(--space-14); }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head > .l-open-away { position: absolute; top: var(--space-4); right: 0; width: var(--away); }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-find-line { display: inline-flex; position: relative; top: 7px; align-self: auto; gap: var(--space-14); margin: 0; vertical-align: top; line-height: 20px; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-find-line > .l-find-link { font-weight: var(--font-weight-regular); }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-find-line > .l-find-link + .l-find-link::before { content: '·' / ''; position: absolute; right: 100%; width: var(--space-14); color: var(--colour-text-tertiary); text-align: center; pointer-events: none; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-years,
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-years ~ * { clear: both; }
+}
 
 /* There the small desk stands over the search: the last row of papers must end above it. */
 @media (700px <= width < 1000px) { .l-at-open .page { padding-bottom: calc(var(--safe-bottom) + 176px); } }

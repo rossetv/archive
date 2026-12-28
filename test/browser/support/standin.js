@@ -121,7 +121,9 @@ async function serve(data, flags) {
   };
   const stop = async () => {
     await quit();
-    fs.rmSync(data, { recursive: true, force: true });
+    // A program it started may still write for a moment. rmSync would not wait for it: it counts the
+    // pause between its tries in whole seconds, so the default 100 ms is none.
+    await fs.promises.rm(data, { recursive: true, force: true, maxRetries: 5 });
   };
 
   for (;;) {

@@ -142,3 +142,12 @@ test('the page never scrolls sideways, however narrow', async ({ page }) => {
     await noSidewaysScroll(page);
   }
 });
+
+test('papers past their day are counted, picked and laid out with today’s', async ({ page }) => {
+  // Enough of them for a phone to pile them too.
+  await open(page, [-1, -1, ...Array(28).fill(0)]);
+  const pile = tray(page).locator('.td-p[data-pile]:not([aria-hidden]) .td-face');
+  await expect(pile).toHaveAttribute('aria-label', /^30 papers/);
+  await pile.press('Enter');
+  await expect(page.locator('.td-laid .td-p')).toHaveCount(30);
+});

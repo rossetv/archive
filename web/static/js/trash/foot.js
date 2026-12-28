@@ -35,8 +35,15 @@ function stopPicking() {
   if (held) select.focus();
 }
 
+// The papers on screen: a laid-out day's where there is one.
+function onScreen() {
+  const { day } = where();
+  const laid = day === 'claude' ? asked() : days().find((d) => d.day === day)?.papers;
+  return (laid?.length ? laid : shown()).map((d) => d.id);
+}
+
 function toggleAll() {
-  const visible = shown().map((d) => d.id);
+  const visible = onScreen();
   const every = visible.every((id) => kept.picked.has(id));
   visible.forEach((id) => (every ? kept.picked.delete(id) : kept.picked.add(id)));
   redraw();
@@ -106,7 +113,7 @@ function holdUp() {
 }
 
 function drawPick() {
-  const visible = shown().map((d) => d.id);
+  const visible = onScreen();
   const every = visible.length > 0 && visible.every((id) => kept.picked.has(id));
   const hidden = [...kept.picked].filter((id) => !visible.includes(id)).length;
   const n = kept.picked.size;

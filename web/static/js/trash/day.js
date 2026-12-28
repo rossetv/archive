@@ -2,10 +2,10 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtDate } from '../common.js';
-import { st, kept, may, asked, days, toggle, redraw } from './state.js';
+import { st, kept, may, asked, days, toggle } from './state.js';
 import { where, stepBack, grow } from './place.js';
 import { onItsWay } from './actions.js';
-import { paper } from './paper.js';
+import { paper, toggleAll } from './paper.js';
 import { question } from './ask.js';
 import * as words from './words.js';
 
@@ -30,10 +30,10 @@ function build(day) {
   const title = h('h1', { class: 'title-1' });
   const count = h('span', { class: 'td-count' });
   const all = may('restore') && button({ class: 'btn ghost td-all', 'data-key': 'day-all' }, 'check', 'Select all');
-  if (all) all.onclick = pickAll;
+  if (all) all.onclick = () => toggleAll(view.ids);
   const grid = h('div', { class: 'td-grid' });
   const note = h('div', { class: 'td-daynote' });
-  const root = h('div', { class: ['td-day', 'td-laid', trayOf === st && 'td-fresh'], 'data-day': day },
+  const root = h('div', { class: ['td-laid', trayOf === st && 'td-fresh'], 'data-day': day },
     h('div', { class: 'td-dayhead' }, title, count, all, button({ class: 'btn td-away', 'data-key': 'day-away', onclick: away }, 'close', 'Put away')),
     note, grid);
   grid.addEventListener('focusin', (e) => {
@@ -42,14 +42,6 @@ function build(day) {
   });
   grid.addEventListener('keydown', keys);
   return { st, day, root, title, count, grid, note, cells: new Map(), ids: [], fresh: trayOf === st };
-}
-
-// Picks every paper of the day, or none where all of them are picked.
-function pickAll() {
-  const every = view.ids.every((id) => kept.picked.has(id));
-  view.ids.forEach((id) => (every ? kept.picked.delete(id) : kept.picked.add(id)));
-  if (kept.picked.size) kept.picking = true;
-  redraw();
 }
 
 // One Tab stop for all the papers: the current paper, its tick and its Put back.
@@ -84,11 +76,7 @@ function cell(d) {
     view.cells.set(d.id, c = { sheet, el: h('div', { class: 'td-cell' }, sheet, h('div', { class: 'td-cap' }, name, h('i', null, known))) });
   }
   const hot = c.sheet.classList.contains('td-hot');
-  const sheet = paper(d, { el: c.sheet, width: 160 });
-  if (sheet !== c.sheet) {
-    c.sheet.replaceWith(sheet);
-    c.sheet = sheet;
-  }
+  paper(d, { el: c.sheet, width: 160 });
   c.sheet.classList.toggle('td-hot', hot);
   // Its flight home must not be cut off at the edge of a cell that is only drawn when near.
   if (onItsWay(d.id)) c.el.classList.add('td-flies');
@@ -151,9 +139,12 @@ export function drawDay() {
   return view.root;
 }
 
+// Ahead of the listeners that close a menu or a sheet, which would otherwise be gone by the time this looks for one.
+// A key in the search, and a picking, have their own turn first.
 addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (!view?.root.isConnected || where().paper || document.querySelector('.overlay, .menu')) return;
+  if (e.target.type === 'search' || (kept.picking && may('restore'))) return;
   e.preventDefault();
   away();
-});
+}, true);

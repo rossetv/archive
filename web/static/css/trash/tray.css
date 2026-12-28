@@ -1,7 +1,9 @@
 /* The long tray: the Library's box, with index cards for the weeks and a leaf for each day on its front. */
 .td-desk { --td-tab: #75623f; --td-tab-line: #a98d5b; position: relative; }
-.art-tray.td-tray { --art-front-z: 500; display: block; min-width: 100%; margin: 0; padding: 0; gap: 0; border-radius: 0; background: none; }
+.art-tray.td-tray { --art-front-z: 500; min-width: 100%; }
 .td-behind, .td-papers, .td-onfront { display: contents; }
+/* The tray says for itself that it waits: the frame's spinner would lie over it. */
+body:has(.td-waiting) > .wait { display: none; }
 
 .td-card { position: absolute; bottom: 104px; border-radius: 0 9px 0 0; background: linear-gradient(#3b3222, #231d15 75%); box-shadow: inset 0 2px 0 var(--td-tab-line), 0 -6px 14px -8px rgb(0 0 0 / 60%); }
 .td-card.soon { box-shadow: inset 0 2px 0 #f0b04a, 0 -6px 14px -8px rgb(0 0 0 / 60%); }

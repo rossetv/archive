@@ -76,12 +76,15 @@ export function shown() {
   });
 }
 
+// A paper past its day goes today, so that it is one of today's papers wherever they are counted or laid out.
+export const goingDay = (iso) => dayOf(daysTo(iso) ? iso : new Date().toISOString());
+
 // The papers that have a day to go, those with most days left first.
 export function days() {
   const by = new Map();
   for (const d of shown()) {
     if (!d.goes_at) continue;
-    const day = dayOf(d.goes_at);
+    const day = goingDay(d.goes_at);
     if (!by.has(day)) by.set(day, { day, left: daysTo(d.goes_at), papers: [] });
     by.get(day).papers.push(d);
   }

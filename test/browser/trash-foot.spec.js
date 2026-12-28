@@ -1,6 +1,6 @@
 // The bar at the foot of the Trash: its search, and what is picked.
 const { test, expect } = require('./support/fixtures');
-const { addTrashed, trashAs, paper } = require('./support/trash');
+const { addTrashed, trashAs, paper, startPicking } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -70,6 +70,7 @@ test('All takes what is shown, None lets it go, and the cross stops picking', as
 
 test('papers a search hides are counted and go back with the rest', async ({ page }) => {
   const made = await open(page);
+  await startPicking(page);
   await tick(page, CAR).click();
   await tick(page, TAX).click();
   await expect(bar(page)).toContainText('2 picked');
@@ -92,6 +93,7 @@ test('the bar holds a ring until the last is back, and a second press sends noth
     await held;
     await route.fallback();
   });
+  await startPicking(page);
   await tick(page, CAR).click();
   await tick(page, TAX).click();
   const put = bar(page).getByRole('button', { name: 'Put 2 back' });
@@ -105,6 +107,7 @@ test('the bar holds a ring until the last is back, and a second press sends noth
 
 test('Escape leaves picking, and there is no bar once the Trash is empty', async ({ page }) => {
   const made = await open(page);
+  await startPicking(page);
   await tick(page, CAR).click();
   await expect(bar(page)).toBeVisible();
   await page.keyboard.press('Escape');
@@ -121,6 +124,7 @@ test('Escape leaves picking, and there is no bar once the Trash is empty', async
 
 test('a message does not cover the bar', async ({ page, expectError }) => {
   await open(page);
+  await startPicking(page);
   await tick(page, CAR).click();
   await tick(page, TAX).click();
   await page.route('**/api/documents/90002/restore', (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
@@ -135,4 +139,18 @@ test('a message does not cover the bar', async ({ page, expectError }) => {
     const b = await bar(page).boundingBox();
     return a && b && (a.x + a.width <= b.x || a.x >= b.x + b.width || a.y + a.height <= b.y);
   }).toBe(true);
+});
+
+test('All on a laid-out day picks that day and no other', async ({ page }) => {
+  await open(page);
+  const day = await page.evaluate(async () => (await import('/js/trash/words.js')).dayOf(new Date(Date.now() + 30 * 86_400_000).toISOString()));
+  await page.goto(`/#/trash?day=${day}`);
+  const laid = page.locator('.td-laid');
+  await expect(laid.locator('.td-p')).toHaveCount(3);
+  // A phone has no bar over a day until something is picked, so the day's own Select all starts it.
+  await laid.getByRole('button', { name: 'Select all' }).click();
+  await tick(page, BOILER).click();
+  await bar(page).getByRole('button', { name: 'All 3' }).click();
+  await expect(bar(page)).toContainText('3 picked');
+  await expect(bar(page)).not.toContainText('not shown');
 });

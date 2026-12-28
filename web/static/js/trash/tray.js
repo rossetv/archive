@@ -1,7 +1,7 @@
 // The long tray: each paper at the day it goes, the most days left on the left, and what stands in it while there
 // are none to show.
 import { h, clear } from '../dom.js';
-import { st, kept, may, load, redraw, days, unlisted, searching } from './state.js';
+import { st, kept, may, load, redraw, days, unlisted, searching, goingDay } from './state.js';
 import { layOut } from './place.js';
 import { paper, toggleAll } from './paper.js';
 import { focusSearch } from './foot.js';
@@ -128,7 +128,8 @@ function build() {
     if (p && !p.contains(e.relatedTarget)) point(mine, p, false);
   });
   mine.observer = new ResizeObserver(([entry]) => {
-    if (view === mine && st && st === mine.st && Math.abs(entry.contentRect.width - mine.width) > 0.5) layout();
+    // Not while a laid-out day has its place: drawing the tray then would take its pictures back.
+    if (el.isConnected && view === mine && st && st === mine.st && Math.abs(entry.contentRect.width - mine.width) > 0.5) layout();
   });
   mine.observer.observe(el);
   return mine;
@@ -144,7 +145,7 @@ function point(v, p, on) {
   const id = Number(p.dataset.id);
   v.front.querySelectorAll(`[data-for="${id}"]`).forEach((b) => b.classList.toggle('td-hot', on));
   const d = on ? v.st.rows.find((r) => r.id === id) : null;
-  const day = d && [...v.days.values()].find((el) => el.dataset.day === words.dayOf(d.goes_at));
+  const day = d && [...v.days.values()].find((el) => el.dataset.day === goingDay(d.goes_at));
   const crowded = day?.classList.contains('count');
   v.tip.classList.toggle('shown', Boolean(crowded));
   if (!crowded) return;

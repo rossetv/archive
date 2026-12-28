@@ -128,3 +128,29 @@ test('the day stands again after a look at one of its documents', async ({ page 
   await expect(page).toHaveURL(new RegExp(`day=${day}$`));
   await expect(laidPapers(page)).toHaveCount(count);
 });
+
+test('the papers keep their pictures once the day has taken the tray’s place', async ({ page }) => {
+  await open(page);
+  const { count } = await layOutFirstPile(page);
+  // Past the next frames, when the tray that has gone is told its new size.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 50)))));
+  await expect(laid(page).locator('.td-face > .thumb')).toHaveCount(count);
+});
+
+test('Escape in the account menu leaves the day laid out', async ({ page }) => {
+  await open(page);
+  await layOutFirstPile(page);
+  await page.getByRole('button', { name: /^Account:/ }).click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(laid(page)).toBeVisible();
+});
+
+test('saying no to all of them by keyboard from their own day leaves the focus on the heading', async ({ page }) => {
+  await open(page, '', { count: 11 });
+  await page.goto('/#/trash?day=claude');
+  await laid(page).getByRole('button', { name: 'No, put back' }).press('Enter');
+  await expect(laid(page)).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeFocused();
+});

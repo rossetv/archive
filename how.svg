@@ -1,0 +1,222 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="970" viewBox="0 0 830 970" role="img" aria-label="How the desk works. You press, type or answer. In the browser, the desk lays out what the server sends in one go, the question note saves and files a paper, what is open holds still while papers arrive, and a message with Try again stands where no answer comes. On the server, the desk’s answer, piles and search hold only papers that the rules let this person see."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.play{opacity:0;animation:8s linear infinite}
+@keyframes k0{0%,6.27%{opacity:0}8.77%,10.03%{opacity:1}12.53%,100%{opacity:0}}@keyframes k1{0%,8.77%{opacity:0;stroke-dashoffset:254}9.02%{opacity:1;stroke-dashoffset:254}11.53%,15.29%{opacity:1;stroke-dashoffset:0}19.05%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,8.77%{transform:translate(480px,156px);opacity:0}9.15%{transform:translate(480px,156px);opacity:1}11.53%{transform:translate(480px,410px);opacity:1}14.04%,100%{transform:translate(480px,410px);opacity:0}}@keyframes k3{0%,11.53%{opacity:0}14.04%,15.29%{opacity:1}17.79%,100%{opacity:0}}@keyframes k4{0%,14.04%{opacity:0;stroke-dashoffset:54}14.29%{opacity:1;stroke-dashoffset:54}16.54%,20.3%{opacity:1;stroke-dashoffset:0}24.06%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k5{0%,14.04%{transform:translate(550px,832px);opacity:0}14.41%{transform:translate(550px,832px);opacity:1}16.54%{transform:translate(550px,778px);opacity:1}19.05%,100%{transform:translate(550px,778px);opacity:0}}@keyframes k6{0%,16.54%{opacity:0}19.05%,20.3%{opacity:1}22.81%,100%{opacity:0}}@keyframes k7{0%,19.05%{opacity:0;stroke-dashoffset:80}19.3%{opacity:1;stroke-dashoffset:80}21.55%,25.31%{opacity:1;stroke-dashoffset:0}29.07%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k8{0%,19.05%{transform:translate(550px,616px);opacity:0}19.42%{transform:translate(550px,616px);opacity:1}21.55%{transform:translate(550px,536px);opacity:1}24.06%,100%{transform:translate(550px,536px);opacity:0}}@keyframes k9{0%,21.55%{opacity:0}24.06%,25.94%{opacity:1}28.45%,100%{opacity:0}}@keyframes k10{0%,29.7%{opacity:0}32.21%,33.46%{opacity:1}35.96%,100%{opacity:0}}@keyframes k11{0%,32.21%{opacity:0;stroke-dashoffset:80}32.46%{opacity:1;stroke-dashoffset:80}34.96%,38.72%{opacity:1;stroke-dashoffset:0}42.48%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k12{0%,32.21%{transform:translate(675px,156px);opacity:0}32.58%{transform:translate(675px,156px);opacity:1}34.96%{transform:translate(675px,236px);opacity:1}37.47%,100%{transform:translate(675px,236px);opacity:0}}@keyframes k13{0%,34.96%{opacity:0}37.47%,39.35%{opacity:1}41.85%,100%{opacity:0}}@keyframes k14{0%,38.1%{opacity:0;stroke-dashoffset:470}38.35%{opacity:1;stroke-dashoffset:470}43.11%,46.87%{opacity:1;stroke-dashoffset:0}50.63%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k15{0%,38.1%{transform:translate(696px,362px);opacity:0}38.47%{transform:translate(696px,362px);opacity:1}43.11%{transform:translate(696px,832px);opacity:1}45.61%,100%{transform:translate(696px,832px);opacity:0}}@keyframes k16{0%,43.11%{opacity:0}45.61%,46.87%{opacity:1}49.37%,100%{opacity:0}}@keyframes k17{0%,50.63%{opacity:0}53.13%,54.39%{opacity:1}56.89%,100%{opacity:0}}@keyframes k18{0%,53.13%{opacity:0;stroke-dashoffset:54}53.38%{opacity:1;stroke-dashoffset:54}56.27%,60.03%{opacity:1;stroke-dashoffset:0}63.78%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k19{0%,53.13%{transform:translate(281px,832px);opacity:0}53.51%{transform:translate(281px,832px);opacity:1}56.27%{transform:translate(281px,778px);opacity:1}58.77%,100%{transform:translate(281px,778px);opacity:0}}@keyframes k20{0%,56.27%{opacity:0}58.77%,60.65%{opacity:1}63.16%,100%{opacity:0}}@keyframes k21{0%,59.4%{opacity:0;stroke-dashoffset:80}59.65%{opacity:1;stroke-dashoffset:80}62.16%,65.91%{opacity:1;stroke-dashoffset:0}69.67%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k22{0%,59.4%{transform:translate(281px,616px);opacity:0}59.77%{transform:translate(281px,616px);opacity:1}62.16%{transform:translate(281px,536px);opacity:1}64.66%,100%{transform:translate(281px,536px);opacity:0}}@keyframes k23{0%,62.16%{opacity:0}64.66%,67.79%{opacity:1}70.3%,100%{opacity:0}}@keyframes k24{0%,71.55%{opacity:0}74.06%,75.94%{opacity:1}78.45%,100%{opacity:0}}@keyframes k25{0%,74.69%{opacity:0;stroke-dashoffset:230.2}74.94%{opacity:1;stroke-dashoffset:230.2}79.07%,82.83%{opacity:1;stroke-dashoffset:0}86.59%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k26{0%,74.69%{transform:translate(462px,410px);opacity:0}75.06%{transform:translate(462px,410px);opacity:1}77.13%{transform:translate(462px,291px);opacity:1}77.26%{transform:translate(459.8px,284.3px);opacity:1}77.38%{transform:translate(453px,282px);opacity:1}79.07%{transform:translate(356px,282px);opacity:1}81.58%,100%{transform:translate(356px,282px);opacity:0}}@keyframes k27{0%,79.07%{opacity:0}81.58%,84.71%{opacity:1}87.22%,100%{opacity:0}}@keyframes k28{0%,83.46%{opacity:0;stroke-dashoffset:80}83.71%{opacity:1;stroke-dashoffset:80}86.22%,89.97%{opacity:1;stroke-dashoffset:0}93.73%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k29{0%,83.46%{transform:translate(180px,236px);opacity:0}83.83%{transform:translate(180px,236px);opacity:1}86.22%{transform:translate(180px,156px);opacity:1}88.72%,100%{transform:translate(180px,156px);opacity:0}}@keyframes k30{0%,86.22%{opacity:0}88.72%,90.6%{opacity:1}93.11%,100%{opacity:0}}@keyframes k31{0%,6.27%{opacity:0}8.77%,25.94%{opacity:1}28.45%,100%{opacity:0}}@keyframes k32{0%,29.7%{opacity:0}32.21%,46.87%{opacity:1}49.37%,100%{opacity:0}}@keyframes k33{0%,50.63%{opacity:0}53.13%,67.79%{opacity:1}70.3%,100%{opacity:0}}@keyframes k34{0%,71.55%{opacity:0}74.06%,90.6%{opacity:1}93.11%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="969" rx="14" class="page"/>
+<text x="24" y="40" textLength="206.3" class="f-title c-ink">How the desk works</text>
+<text x="24" y="63" textLength="487.5" class="f-sub c-quiet">What you press opens where it stands, and nothing moves while you read.</text>
+<circle cx="29" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k31">
+<circle cx="29" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="43" y="90" textLength="121.9" class="f-label c-grey">You open the Library</text>
+<circle cx="195.9" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k32">
+<circle cx="195.9" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="209.9" y="90" textLength="238.4" class="f-label c-grey">You answer a question: the paper is filed</text>
+<circle cx="479.4" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k33">
+<circle cx="479.4" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="493.4" y="90" textLength="272" class="f-label c-grey">A paper arrives while you read: nothing moves</text>
+<circle cx="29" cy="105.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k34">
+<circle cx="29" cy="105.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="43" y="110" textLength="225.4" class="f-label c-grey">The server does not answer: it says so</text>
+<g transform="translate(0 48)">
+<rect x="24" y="204" width="782" height="350" rx="14" class="tint-grey"/>
+<rect x="24" y="588" width="782" height="318" rx="14" class="tint-grey"/>
+<rect x="40" y="99.5" width="750" height="58" rx="10" class="shade"/>
+<rect x="40" y="98" width="750" height="58" rx="10" class="card"/>
+<rect x="52" y="112" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(57.4 117.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="7.8" r="4"/><path d="M4.4 20.4a7.6 7.6 0 0 1 15.2 0"/></g>
+<text x="92" y="123.3" textLength="23.5" class="f-bold c-ink">You</text>
+<text x="92" y="139.8" textLength="522.1" class="f-small c-quiet">Press a folder, a face or a paper, type in the search field, or answer the question on the note.</text>
+<rect x="40" y="237.5" width="316" height="92" rx="10" class="shade"/>
+<rect x="40" y="236" width="316" height="92" rx="10" class="card marked"/>
+<rect x="52" y="267" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(57.4 272.4) scale(0.8)" class="icon s-white"><path d="M6.8 6.8l10.4 10.4M17.2 6.8L6.8 17.2"/></g>
+<text x="92" y="261.8" textLength="149.5" class="f-bold c-ink">When no answer comes</text>
+<text x="92" y="278.3" textLength="222.3" class="f-small c-quiet">The first time: “The Library didn’t load”.</text>
+<text x="92" y="294.8" textLength="216.4" class="f-small c-quiet">Later, what was there stays up, said to</text>
+<text x="92" y="311.3" textLength="87.5" class="f-small c-quiet">be from before.</text>
+<rect x="560" y="237.5" width="230" height="126" rx="10" class="shade"/>
+<rect x="560" y="236" width="230" height="126" rx="10" class="tint-blue marked"/>
+<rect x="572" y="284" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(577.4 289.4) scale(0.8)" class="icon s-white"><path d="M8.6 9a3.5 3.5 0 1 1 5 3.2c-1 .5-1.6 1.2-1.6 2.5M12 18.4h.01"/></g>
+<text x="612" y="270.5" textLength="114.1" class="f-bold c-ink">The question note</text>
+<text x="612" y="287" textLength="133.3" class="f-small c-quiet">Asks what Review asks,</text>
+<text x="612" y="303.5" textLength="124.3" class="f-small c-quiet">on the paper itself. An</text>
+<text x="612" y="320" textLength="148.5" class="f-small c-quiet">answer saves and files the</text>
+<text x="612" y="336.5" textLength="124" class="f-small c-quiet">paper, with one Undo.</text>
+<rect x="40" y="411.5" width="316" height="126" rx="10" class="shade"/>
+<rect x="40" y="410" width="316" height="126" rx="10" class="tint-blue marked"/>
+<rect x="52" y="458" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(57.4 463.4) scale(0.8)" class="icon s-white"><path d="M3.4 6h6l2 2.4h9.2v10.8H3.4z"/></g>
+<text x="92" y="444.5" textLength="82.2" class="f-bold c-ink">What is open</text>
+<text x="92" y="461" textLength="192.5" class="f-small c-quiet">A folder, a pile, a person or what a</text>
+<text x="92" y="477.5" textLength="215.9" class="f-small c-quiet">search found, laid out where it stands.</text>
+<text x="92" y="494" textLength="224.7" class="f-small c-quiet">A paper that arrives moves nothing: it is</text>
+<text x="92" y="510.5" textLength="207" class="f-small c-quiet">there when you next open the folder.</text>
+<rect x="446" y="411.5" width="208" height="126" rx="10" class="shade"/>
+<rect x="446" y="410" width="208" height="126" rx="10" class="tint-blue marked"/>
+<rect x="458" y="458" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(463.4 463.4) scale(0.8)" class="icon s-white"><rect x="3.6" y="3.6" width="7" height="7" rx="1.6"/><rect x="13.4" y="3.6" width="7" height="7" rx="1.6"/><rect x="3.6" y="13.4" width="7" height="7" rx="1.6"/><rect x="13.4" y="13.4" width="7" height="7" rx="1.6"/></g>
+<text x="498" y="444.5" textLength="57.8" class="f-bold c-ink">The desk</text>
+<text x="498" y="461" textLength="126" class="f-small c-quiet">Asks for all it shows at</text>
+<text x="498" y="477.5" textLength="105.3" class="f-small c-quiet">once. A new paper</text>
+<text x="498" y="494" textLength="112" class="f-small c-quiet">takes the tray’s first</text>
+<text x="498" y="510.5" textLength="117.5" class="f-small c-quiet">place; the rest stays.</text>
+<rect x="40" y="617.5" width="150" height="162" rx="10" class="shade"/>
+<rect x="40" y="616" width="150" height="162" rx="10" class="card"/>
+<text x="54" y="668.5" textLength="44.1" class="f-bold c-ink">Search</text>
+<text x="54" y="685" textLength="89.7" class="f-small c-quiet">Finds papers by</text>
+<text x="54" y="701.5" textLength="92.7" class="f-small c-quiet">their words first,</text>
+<text x="54" y="718" textLength="102.7" class="f-small c-quiet">and those close in</text>
+<text x="54" y="734.5" textLength="87.7" class="f-small c-quiet">meaning below.</text>
+<rect x="206" y="617.5" width="150" height="162" rx="10" class="shade"/>
+<rect x="206" y="616" width="150" height="162" rx="10" class="tint-blue marked"/>
+<text x="220" y="652" textLength="30.3" class="f-bold c-ink">Piles</text>
+<text x="220" y="668.5" textLength="110.5" class="f-small c-quiet">Clip regular post by</text>
+<text x="220" y="685" textLength="100.8" class="f-small c-quiet">themselves: three</text>
+<text x="220" y="701.5" textLength="82.9" class="f-small c-quiet">or more of one</text>
+<text x="220" y="718" textLength="94.1" class="f-small c-quiet">sender and kind,</text>
+<text x="220" y="734.5" textLength="98.2" class="f-small c-quiet">titles alike but for</text>
+<text x="220" y="751" textLength="50.3" class="f-small c-quiet">the date.</text>
+<rect x="446" y="617.5" width="208" height="162" rx="10" class="shade"/>
+<rect x="446" y="616" width="208" height="162" rx="10" class="tint-blue marked"/>
+<text x="460" y="676.8" textLength="117.3" class="f-bold c-ink">The desk’s answer</text>
+<text x="460" y="693.3" textLength="161.8" class="f-small c-quiet">All in one go: what just came</text>
+<text x="460" y="709.8" textLength="157.7" class="f-small c-quiet">in, the dates coming up, the</text>
+<text x="460" y="726.3" textLength="130.6" class="f-small c-quiet">folders and the people.</text>
+<rect x="40" y="833.5" width="750" height="58" rx="10" class="shade"/>
+<rect x="40" y="832" width="750" height="58" rx="10" class="card"/>
+<rect x="52" y="846" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(57.4 851.4) scale(0.8)" class="icon s-white"><path d="M12 3l7.6 2.8v5.6c0 4.5-3.1 7.8-7.6 9.6-4.5-1.8-7.6-5.1-7.6-9.6V5.8zM8.6 12l2.5 2.5 4.4-4.7"/></g>
+<text x="92" y="857.3" textLength="197.7" class="f-bold c-ink">The rules on who may see what</text>
+<text x="92" y="873.8" textLength="458.4" class="f-small c-quiet">Every paper, count, date, folder and name passes through them, for each person.</text>
+<path d="M480 156L480 410" class="line"/>
+<path d="M476.4 405.2L480 410L483.6 405.2" class="line"/>
+<text x="492" y="184" textLength="128.9" class="f-small c-quiet">what you press or type</text>
+<path d="M675 156L675 236" class="line"/>
+<path d="M671.4 231.2L675 236L678.6 231.2" class="line"/>
+<text x="687" y="184" textLength="68.5" class="f-small c-quiet">your answer</text>
+<path d="M574 410L574 362" class="line"/>
+<path d="M570.4 366.8L574 362L577.6 366.8" class="line"/>
+<text x="586" y="386" textLength="92.6" class="f-small c-quiet">a paper in doubt</text>
+<path d="M696 362L696 832" class="line"/>
+<path d="M692.4 827.2L696 832L699.6 827.2" class="line"/>
+<text x="708" y="640" textLength="72.1" class="f-small c-quiet">your answer:</text>
+<text x="708" y="656.5" textLength="67" class="f-small c-quiet">the paper is</text>
+<text x="708" y="673" textLength="85.5" class="f-small c-quiet">saved and filed</text>
+<path d="M446 490L356 490" class="line"/>
+<path d="M360.8 486.4L356 490L360.8 493.6" class="line"/>
+<text x="401" y="464" text-anchor="middle" textLength="45.8" class="f-small c-quiet">a folder,</text>
+<text x="401" y="480.5" text-anchor="middle" textLength="62.5" class="f-small c-quiet">your words</text>
+<path d="M462 410L462 291Q462 282 453 282L356 282" class="line"/>
+<path d="M360.8 278.4L356 282L360.8 285.6" class="line"/>
+<text x="409" y="273" text-anchor="middle" textLength="57.7" class="f-small c-quiet">no answer</text>
+<path d="M180 410L180 328" class="line"/>
+<path d="M176.4 332.8L180 328L183.6 332.8" class="line"/>
+<text x="192" y="373" textLength="57.7" class="f-small c-quiet">no answer</text>
+<path d="M180 236L180 156" class="line"/>
+<path d="M176.4 160.8L180 156L183.6 160.8" class="line"/>
+<text x="192" y="184" textLength="190.5" class="f-small c-quiet">what went wrong, and “Try again”</text>
+<path d="M166 616L166 536" class="line"/>
+<path d="M162.4 540.8L166 536L169.6 540.8" class="line"/>
+<text x="178" y="575" textLength="74" class="f-small c-quiet">what it found</text>
+<path d="M281 616L281 536" class="line"/>
+<path d="M277.4 540.8L281 536L284.6 540.8" class="line"/>
+<text x="293" y="575" textLength="102.6" class="f-small c-quiet">piles and one-offs</text>
+<path d="M550 616L550 536" class="line"/>
+<path d="M546.4 540.8L550 536L553.6 540.8" class="line"/>
+<text x="562" y="575" textLength="105.4" class="f-small c-quiet">tray, dates, folders</text>
+<path d="M166 832L166 778" class="line"/>
+<path d="M162.4 782.8L166 778L169.6 782.8" class="line"/>
+<text x="154" y="809" text-anchor="end" textLength="112.7" class="f-small c-quiet">papers you may see</text>
+<path d="M281 832L281 778" class="line"/>
+<path d="M277.4 782.8L281 778L284.6 782.8" class="line"/>
+<text x="293" y="809" textLength="112.7" class="f-small c-quiet">papers you may see</text>
+<path d="M550 832L550 778" class="line"/>
+<path d="M546.4 782.8L550 778L553.6 782.8" class="line"/>
+<text x="562" y="809" textLength="112.7" class="f-small c-quiet">papers you may see</text>
+<g class="play" style="animation-name:k0">
+<rect x="39" y="97" width="752" height="60" rx="11" class="ring l-grey"/>
+</g>
+<path d="M480 156L480 410" stroke-dasharray="254" class="play hot l-blue" style="animation-name:k1"/>
+<g class="play" style="animation-name:k2"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k3">
+<rect x="39" y="831" width="752" height="60" rx="11" class="ring l-grey"/>
+</g>
+<path d="M550 832L550 778" stroke-dasharray="54" class="play hot l-grey" style="animation-name:k4"/>
+<g class="play" style="animation-name:k5"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k6">
+<rect x="445" y="615" width="210" height="164" rx="11" class="ring l-blue"/>
+</g>
+<path d="M550 616L550 536" stroke-dasharray="80" class="play hot l-blue" style="animation-name:k7"/>
+<g class="play" style="animation-name:k8"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k9">
+<rect x="445" y="409" width="210" height="128" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k10">
+<rect x="39" y="97" width="752" height="60" rx="11" class="ring l-grey"/>
+</g>
+<path d="M675 156L675 236" stroke-dasharray="80" class="play hot l-blue" style="animation-name:k11"/>
+<g class="play" style="animation-name:k12"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k13">
+<rect x="559" y="235" width="232" height="128" rx="11" class="ring l-blue"/>
+</g>
+<path d="M696 362L696 832" stroke-dasharray="470" class="play hot l-blue" style="animation-name:k14"/>
+<g class="play" style="animation-name:k15"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k16">
+<rect x="39" y="831" width="752" height="60" rx="11" class="ring l-grey"/>
+</g>
+<g class="play" style="animation-name:k17">
+<rect x="39" y="831" width="752" height="60" rx="11" class="ring l-grey"/>
+</g>
+<path d="M281 832L281 778" stroke-dasharray="54" class="play hot l-grey" style="animation-name:k18"/>
+<g class="play" style="animation-name:k19"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k20">
+<rect x="205" y="615" width="152" height="164" rx="11" class="ring l-blue"/>
+</g>
+<path d="M281 616L281 536" stroke-dasharray="80" class="play hot l-blue" style="animation-name:k21"/>
+<g class="play" style="animation-name:k22"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k23">
+<rect x="39" y="409" width="318" height="128" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k24">
+<rect x="445" y="409" width="210" height="128" rx="11" class="ring l-blue"/>
+</g>
+<path d="M462 410L462 291Q462 282 453 282L356 282" stroke-dasharray="230.2" class="play hot l-blue" style="animation-name:k25"/>
+<g class="play" style="animation-name:k26"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k27">
+<rect x="39" y="235" width="318" height="94" rx="11" class="ring l-blue"/>
+</g>
+<path d="M180 236L180 156" stroke-dasharray="80" class="play hot l-blue" style="animation-name:k28"/>
+<g class="play" style="animation-name:k29"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k30">
+<rect x="39" y="97" width="752" height="60" rx="11" class="ring l-grey"/>
+</g>
+<rect x="40" y="193" width="114.7" height="22" rx="11" class="on-page"/>
+<text x="50" y="208.2" textLength="84.6" class="f-label c-grey">In the browser</text>
+<rect x="40" y="577" width="109.4" height="22" rx="11" class="on-page"/>
+<text x="50" y="592.2" textLength="79.8" class="f-label c-grey">On the server</text>
+<rect x="264.9" y="225" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="274.9" y="240.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="728.9" y="225" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="738.9" y="240.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="294.9" y="399" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="304.9" y="414.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="592.9" y="399" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="602.9" y="414.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="294.9" y="605" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="304.9" y="620.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="592.9" y="605" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="602.9" y="620.2" textLength="24.2" class="f-label c-blue">new</text>
+</g>
+</svg>

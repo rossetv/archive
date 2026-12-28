@@ -52,6 +52,8 @@ function check() {
   const workflow = fs.readFileSync(path.join(__dirname, '../../.github/workflows/ci.yml'), 'utf8');
   const legs = [...workflow.matchAll(/^ *- \{ project: ([\w-]+), shard: (\d+)\/(\d+) \}$/gm)];
   if (process.env.LEGS && legs.length !== Number(process.env.LEGS)) throw new Error('not every leg was read');
+  const filtered = workflow.split('\n').some((line) => line.includes('playwright test') && /\s(--grep|-g)/.test(line));
+  if (filtered) throw new Error('ci.yml filters the tests Playwright runs by name, so the legs do not run them all');
 
   const config = (shard) => {
     process.env.SHARD = shard;
@@ -67,7 +69,11 @@ function check() {
 
     const matches = shards.flatMap((shard) => {
       const loaded = config(shard);
-      return [loaded.projects.find((project) => project.name === name).testMatch ?? loaded.testMatch].flat();
+      const own = loaded.projects.find((project) => project.name === name);
+      for (const key of ['testIgnore', 'grep', 'grepInvert']) {
+        if ((own[key] ?? loaded[key]) !== undefined) throw new Error(`${key} leaves tests of ${name} out of its legs`);
+      }
+      return [own.testMatch ?? loaded.testMatch].flat();
     });
     const wrong = specFiles().filter((file) => matches.filter((glob) => path.matchesGlob(file, glob)).length !== 1);
     if (wrong.length) throw new Error(`the legs of ${name} do not run each of these exactly once: ${wrong.join(', ')}`);

@@ -714,3 +714,51 @@ for (const view of ['list', 'grid']) {
     await stillThere();
   });
 }
+
+// The Library's code, held on its way until let in, or answered as not there.
+async function slowLibrary(page) {
+  let arrive;
+  const arrived = new Promise((done) => { arrive = done; });
+  await page.route('**/js/library.js', async (route) => {
+    if (await arrived === 'lost') await route.fulfill({ status: 404 });
+    else await route.continue();
+  });
+  return (how) => arrive(how);
+}
+
+test('the box holding the keyboard for a search goes when the Library cannot load', async ({ page, expectError }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const arrive = await slowLibrary(page);
+  await page.goto('/#/activity');
+  // What the page itself says of the failure.
+  await page.evaluate(() => { console.error = () => {}; });
+  // WebKit asks again for what failed.
+  expectError(404, '/js/library.js');
+  expectError(404, '/js/library.js');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  const box = page.getByRole('searchbox', { name: 'Search' });
+  await expect(box).toBeFocused();
+  // No answer, so that the card is not reloaded away.
+  await page.route('**/healthz', () => {});
+  arrive('lost');
+  await expect(page.getByRole('heading', { name: 'Can’t reach the archive' })).toBeVisible();
+  await expect(box).toHaveCount(0);
+});
+
+test('a search given up for another page leaves no box holding the keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  const arrive = await slowLibrary(page);
+  await page.goto('/#/activity');
+  const [{ id }] = (await (await page.request.get('/api/documents?limit=1')).json()).documents;
+  await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, id);
+  await expect(page.getByRole('textbox', { name: 'Title' })).toBeVisible();
+  await page.keyboard.press('/');
+  const box = page.getByRole('searchbox', { name: 'Search' });
+  await expect(box).toBeFocused();
+  // The Library is being opened: Back any sooner is a move that never left.
+  await expect(page).toHaveTitle(/^Library/);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+  await expect(box).toHaveCount(0);
+  arrive();
+});

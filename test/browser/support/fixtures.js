@@ -113,6 +113,8 @@ const test = base.test.extend({
   // A route handler may still be fetching when a test's body ends, which would fail a test that passed.
   page: async ({ page }, use) => {
     await use(page);
+    // What the page asks for from here on gets no answer: past the test's own routes the server might refuse it.
+    await page.context().route('**', () => {});
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   },
 

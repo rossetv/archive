@@ -38,7 +38,6 @@ test('a document the AI refused is in the pile, and Retry all files it, leaving 
 
 test.describe('someone who may only view, after an update', () => {
   test.use({ user: 'robin' });
-  test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
   test('"Show in the Library" keeps its filter across the reload on the way', async ({ page }) => {
     let release = '';

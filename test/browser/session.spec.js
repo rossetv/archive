@@ -344,7 +344,7 @@ test('switching to the gateway in Settings makes signing out end its session too
   await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
 });
 
-test('the account menu stays open when a save draws the page again under it', async ({ page }) => {
+test('the account menu stays open when a save draws the page again under it', async ({ page, isMobile }) => {
   let answer;
   const held = new Promise((resolve) => { answer = resolve; });
   await page.route('**/api/rules', async (route) => {
@@ -355,6 +355,7 @@ test('the account menu stays open when a save draws the page again under it', as
   await page.goto('/#/settings/rules');
   await page.getByRole('button', { name: /^Change line 3:/ }).click();
   await page.locator('.p-filing').getByRole('button', { name: 'Down', exact: true }).click();
+  if (isMobile) await closePanel(page);
   await account(page).click();
   // A save also asks who is signed in, and draws the bar anew with the answer.
   await page.evaluate(() => { window.barDrawn = new Promise((done) => addEventListener('archive:me', () => done(), { once: true })); });
@@ -384,8 +385,15 @@ async function unsavedInvite(page) {
 }
 
 const leaveQuestion = (page) => page.getByRole('group', { name: 'Leave without saving?' });
+const closePanel = (page) => page.getByRole('button', { name: 'Close', exact: true }).click();
+// A panel fills a phone's screen, over the account menu: there it is closed first, and closing asks the question.
+const startLeaving = (page, isMobile) => (isMobile ? closePanel(page) : signOutFromMenu(page));
+async function leave(page, isMobile) {
+  await leaveQuestion(page).getByRole('button', { name: 'Leave' }).click();
+  if (isMobile) await signOutFromMenu(page);
+}
 
-test('signing out with unsaved settings asks first, and staying keeps the session and the changes', async ({ page, expectError }) => {
+test('signing out with unsaved settings asks first, and staying keeps the session and the changes', async ({ page, expectError, isMobile }) => {
   await endsSession(page);
   expectError(401, '/api/me');
   const sent = [];
@@ -393,29 +401,29 @@ test('signing out with unsaved settings asks first, and staying keeps the sessio
   const native = [];
   page.on('dialog', (d) => { native.push(d.type()); d.dismiss(); });
   await unsavedInvite(page);
-  await signOutFromMenu(page);
+  await startLeaving(page, isMobile);
   await leaveQuestion(page).getByRole('button', { name: 'Keep editing' }).click();
   await expect(leaveQuestion(page)).toHaveCount(0);
   await expect(invitedName(page)).toHaveValue('Not saved yet');
   expect(sent).toEqual([]);
-  await signOutFromMenu(page);
-  await leaveQuestion(page).getByRole('button', { name: 'Leave' }).click();
+  await startLeaving(page, isMobile);
+  await leave(page, isMobile);
   await expect(signInHeading(page)).toBeVisible();
   await expect(leaveQuestion(page)).toHaveCount(0);
   expect(native).toEqual([]);
 });
 
-test('behind a gateway, signing out with unsaved settings asks before ending either session', async ({ page }) => {
+test('behind a gateway, signing out with unsaved settings asks before ending either session', async ({ page, isMobile }) => {
   await behindAGateway(page);
   let ended = false;
   await page.route('**/api/logout', (route) => { ended = true; return route.fulfill({ status: 204 }); });
   await page.route('**/cdn-cgi/access/logout', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Gateway signed out</h1>' }));
   await unsavedInvite(page);
-  await signOutFromMenu(page);
+  await startLeaving(page, isMobile);
   await leaveQuestion(page).getByRole('button', { name: 'Keep editing' }).click();
   expect(ended).toBe(false);
-  await signOutFromMenu(page);
-  await leaveQuestion(page).getByRole('button', { name: 'Leave' }).click();
+  await startLeaving(page, isMobile);
+  await leave(page, isMobile);
   await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
   expect(ended).toBe(true);
 });
@@ -424,6 +432,9 @@ test('someone else signing in over unsaved settings never sees them, and is not 
   const native = [];
   page.on('dialog', (d) => { native.push(d.type()); d.dismiss(); });
   await unsavedInvite(page);
+  // A read of the board still on its way would be refused without the cookie.
+  await expect(page.locator('.board .tile')).not.toHaveCount(0);
+  await expect(page.locator('.board .tile.waiting')).toHaveCount(0);
   await page.context().clearCookies();
   expectError(401, '/api/trash');
   await ask(page, '/api/trash');

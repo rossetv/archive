@@ -44,6 +44,7 @@ const AREAS = {
           (value) => saveNow(p, 'mail', (copy) => { copy.interval_minutes = Number(value); })),
         parts.button('Save the instructions', () => saveNow(p, 'rules', () => {})),
         parts.button('More', (e) => p.ctx.menu(e.currentTarget, [{ label: 'One', fn() {} }])),
+        parts.button('Drop', () => confirmDialog(p.ctx, { title: 'Drop it?', desc: 'It is gone then.', label: 'Drop' }, () => {})),
         parts.sure(p, 'Forget', { title: 'Forget it?', desc: 'It is gone then.' }, () => { document.title = 'Forgotten'; }),
         parts.sure(p, 'Tell all', { title: 'Tell it all?', desc: 'There is a lot to say about this. '.repeat(80) }, () => {}),
         h('p', null, h('a', { href: '#/settings/log' }, 'See the log')))));
@@ -305,6 +306,11 @@ test.describe('the board and its panels', () => {
     await expect(asked).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Forget' })).toBeFocused();
     await expect(panel(page, 'Email')).toBeVisible();
+
+    // A button that does not take the keyboard itself, which Safari gives no button that is pressed.
+    await press(page, 'Drop');
+    await press(page.getByRole('group', { name: 'Drop it?' }), 'Cancel');
+    await expect(page.getByRole('button', { name: 'Drop', exact: true })).toBeFocused();
 
     await press(page, 'Forget');
     await press(asked, 'Forget');

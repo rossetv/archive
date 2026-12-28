@@ -168,6 +168,27 @@ test('an empty list says what there is none of, and without changes to see there
   await expect(page.locator('.of-lately .seg')).toHaveCount(0);
 });
 
+test('a change older than today says its clock time in the list, spread out too, and only its day on the desk', async ({ page }) => {
+  const changes = [edit('a', '11:20', { maker: 2 }), edit('b', '11:12'), edit('c', '11:11')];
+  const server = await answer(page, changes);
+  server.more = { changed: [{ changes: [changes[0].change], total: 1, undone: 0, first: changes[0].change }] };
+  await page.goto('/#/activity');
+  await expect(page.locator('.dk-notes [data-change="a"] .dk-by')).not.toContainText(/\d\d:\d\d/);
+  await openList(page);
+  const said = page.locator('.of-lately [data-change] .dk-by > span:last-child');
+  await expect(said).toHaveText([/^Alex\s*11:20$/]);
+  await page.getByRole('button', { name: /^Show 2/ }).click();
+  await expect(said).toHaveText([/^Alex\s*11:20$/, /^Alex\s*11:12$/, /^Alex\s*11:11$/]);
+});
+
+test('a paper on its way says how it came', async ({ page }) => {
+  const server = await answer(page, []);
+  const coming = (id, via) => ({ id, file: `scan-${id}.pdf`, status: 'processing', step: 1, added_at: new Date().toISOString(), via });
+  server.more = { processing: [coming(1, { how: 'upload', by: 'Sam' }), coming(2, { how: 'email' })], processing_total: 2 };
+  await openList(page);
+  await expect(cards(page)).toContainText(['Uploaded by Sam', 'By email']);
+});
+
 test('"Show older" adds below what was there, which stays where it stood', async ({ page }) => {
   const server = await answer(page, letters(40));
   await openList(page);

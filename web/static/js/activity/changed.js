@@ -63,7 +63,7 @@ const tilted = (el, tilt) => {
 
 // One change as a note. On the desk it says less than in "Everything lately".
 export function noteOf(c, tilt, { desk = false } = {}) {
-  const when = shortWhen(c.at);
+  const when = desk ? shortWhen(c.at) : clock(c.at);
   const stop = stops(c).join(', ');
   const more = !desk && c.documents > 1 && !c.what.includes(` ${c.documents}`) ? `${c.documents} papers` : '';
   const undone = c.undone;

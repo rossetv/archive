@@ -764,3 +764,15 @@ test('a second Enter after a yes by keyboard does not take it back', async ({ pa
   expect(doc.trash.agreed_at).toBeTruthy();
 });
 
+test('a paper of a hidden collection put back from its page is back in its collection', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), collection: { id: 0, name: 'another collection' } } });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/#/doc/${id}`);
+  await page.locator('.td-kept').getByRole('button', { name: 'Put it back' }).click();
+  await expect(said(page, 'is back in')).toContainText('is back in its collection');
+});

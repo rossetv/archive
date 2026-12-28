@@ -65,8 +65,17 @@ export function getAnswer(query) {
   return answer?.query === query ? answer.value : null;
 }
 
+// The desk's answers, kept the same way beside the list's.
+let desk = null;
+export const setDesk = (value) => { desk = value && holder() ? { holder: holder(), value } : null; };
+export function getDesk() {
+  if (desk && desk.holder !== holder()) desk = null;
+  return desk?.value ?? null;
+}
+
 export function forget() {
   answer = null;
+  desk = null;
   clearList();
   session.drop(PLACE);
   session.drop(ACTIVITY);

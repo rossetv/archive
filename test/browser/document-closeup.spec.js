@@ -279,8 +279,8 @@ test('the focus stays inside it', async ({ page, samples, hasTouch }) => {
 });
 
 test('on a phone Back closes it, and no empty step is left; a wide window takes no step', async ({ page, samples, hasTouch }) => {
-  await page.goto('/#/library');
-  await expect(page.locator('.thumb').first()).toBeVisible();
+  await page.goto('/#/library?sort=newest');
+  await expect(page.locator('.l-card img').first()).toBeVisible();
   await bill(page, samples);
   const url = page.url();
   const steps = await page.evaluate(() => history.length);

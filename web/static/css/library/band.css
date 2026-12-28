@@ -1,0 +1,5 @@
+.l-band { position: fixed; z-index: var(--z-bar); left: 50%; bottom: calc(var(--safe-bottom) + var(--space-20)); translate: -50% 0; display: flex; align-items: center; gap: var(--space-8); width: min(468px, calc(100vw - 2 * var(--space-16))); padding: var(--space-6) var(--space-12); border-radius: var(--radius-toast); background: var(--colour-canvas); box-shadow: var(--elevation-page); }
+.l-band[hidden] { display: none; }
+.l-band-find { display: flex; flex: 1; align-items: center; gap: var(--space-8); min-width: 0; }
+.l-band-find input { flex: 1; min-width: 0; min-height: var(--size-touch); border: 0; background: none; color: inherit; font: inherit; font-size: max(16px, 1em); }
+@media (width < 700px) { .l-band { bottom: calc(var(--safe-bottom) + 88px); } }

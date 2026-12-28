@@ -1,7 +1,7 @@
 // The list's own listeners, among them the news of files added from anywhere.
 import { T, M } from './state.js';
 import { added, filed } from './data.js';
-import { uploaded } from './arrivals.js';
+import { uploaded } from './adding.js';
 import { otherTabs } from '../upload.js';
 
 export function listen(target, type, fn, opts) {

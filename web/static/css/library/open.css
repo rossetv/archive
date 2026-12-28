@@ -1,0 +1,3 @@
+.l-open:not([hidden]) { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-16); }
+.l-open-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); align-self: stretch; }
+.l-open-piles { display: flex; flex-wrap: wrap; gap: var(--space-12); }

@@ -1,7 +1,7 @@
 // What the Library holds, shared by its modules.
 import { clear } from '../dom.js';
 import { ENTRY } from '../api.js';
-import { getSort } from './context.js';
+import { getSort, setSort } from './context.js';
 import { attributes, byKey } from '../attributes.js';
 
 export const PAGE = 60;
@@ -28,9 +28,15 @@ export function put(el, ...kids) {
 }
 export const title = (d) => d.title || d.file;
 
-// Kept between visits so coming back from a document finds the same search and filters.
+// What the address says, kept between visits so that coming back from a document finds it again.
 export const S = {
-  q: '', sort: null, view: 'list', from: '', to: '', noDate: false,
+  // view: '' for pictures, 'lines' or 'piles'. paper: the id of the paper shown large.
+  q: '', sort: null, view: '', from: '', to: '', noDate: false, paper: null,
+  // The piles asked for, and whether the one-offs alone are.
+  pile: new Set(), loose: false,
+  // All papers, brought out by their order alone; and the filters in the order of the address, so that what was
+  // opened stays first.
+  all: false, order: [],
   // The values picked, by facet or by the key of an attribute, and the dates and amounts asked for, by key.
   f: Object.fromEntries(FACETS.map((k) => [k, new Set()])),
   r: {},
@@ -43,7 +49,8 @@ export const S = {
   shown: false, // the order is the one the arrivals card's Show gave
 };
 export const T = {}; // what the current visit holds
-export const M = { ctx: null, seq: 0, timers: {}, stops: [] }; // what changes under the screen's modules
+// What changes under the screen's modules. commit: set by data.js, which writes the address and draws from it.
+export const M = { ctx: null, seq: 0, timers: {}, stops: [], commit: () => Promise.resolve(false) };
 
 // Best match is an order of one search: without one, the person's own comes back.
 export function leaveBest() {
@@ -61,11 +68,15 @@ export function resetFilters() {
   S.shown = false;
   dropSearch();
   clearPicks();
+  S.all = false;
+  S.order = [];
 }
 
 export function clearPicks() {
   S.from = ''; S.to = ''; S.noDate = false;
   for (const set of Object.values(S.f)) set.clear();
+  S.pile.clear();
+  S.loose = false;
   S.r = {};
   S.made = [];
 }
@@ -196,22 +207,18 @@ export const findWords = (a) => (takesArticle(a) ? `Find ${some(oneOf(a))}` : `F
 // The address carries the plain figure already read, whose dot is the decimal mark.
 export const addressAmount = (text) => (/^-?\d{1,12}(\.\d{1,3})?$/.test(text) ? text : readAmount(text));
 
-// An entry gone back to has a state; one a link has just made has none yet.
-addEventListener('popstate', () => { M.back = history.state !== null; });
-
 // Signing out and a session that has ended lead to an entry page: whoever comes next starts clean.
 addEventListener('hashchange', () => {
   // An address's own order lasts until the person goes to another section; a document is part of the visit.
   if (!/^#\/(library|doc|review)\b/.test(location.hash)) S.sort = getSort();
   if (!ENTRY.test(location.hash)) return;
   resetFilters();
-  Object.assign(S, { sort: null, view: 'list', finds: {}, more: new Set(), fold: new Map() });
-  M.known = false;
+  Object.assign(S, { sort: null, view: '', paper: null, finds: {}, more: new Set(), fold: new Map() });
 });
 
 export const filterCount = () => Object.values(S.f).reduce((n, set) => n + set.size, 0)
   + Object.values(S.r).reduce((n, r) => n + Boolean(r.from) + Boolean(r.to), 0)
-  + (S.from ? 1 : 0) + (S.to ? 1 : 0) + (S.noDate ? 1 : 0);
+  + (S.from ? 1 : 0) + (S.to ? 1 : 0) + (S.noDate ? 1 : 0) + S.pile.size + (S.loose ? 1 : 0);
 export const plain = () => !S.q && !filterCount();
 export const effectiveSort = () => S.sort || (S.q ? 'best' : 'newest');
 
@@ -219,3 +226,163 @@ export const effectiveSort = () => S.sort || (S.q ? 'best' : 'newest');
 export const foundNothing = () => !T.matches && Boolean(S.q || filterCount());
 
 export const selectionOn = () => T.selecting || T.picked.size > 0;
+
+/* ---------- what is chosen, and what is open ---------- */
+
+export function filterParams() {
+  const p = new URLSearchParams();
+  if (S.q) p.set('q', S.q);
+  const own = ownFilters();
+  for (const k of [...FACETS, ...own.filter((a) => !isRange(a)).map((a) => a.key)]) for (const v of S.f[k] || []) p.append(k, v);
+  for (const { key } of own.filter(isRange)) {
+    for (const end of ['from', 'to']) if (S.r[key]?.[end]) p.set(`${key}.${end}`, S.r[key][end]);
+  }
+  if (S.from) p.set('from', S.from);
+  if (S.to) p.set('to', S.to);
+  if (S.noDate) p.set('date', 'none');
+  for (const key of S.pile) p.append('pile', key);
+  if (S.loose) p.set('loose', '1');
+  return p;
+}
+
+// Keys with one value, which stay where they are when their value changes.
+const SINGLE = ['q', 'from', 'to', 'date', 'loose'];
+
+// The filters as [key, value], in the order of the address: what was opened first, then what narrows it.
+export function ordered() {
+  const left = [...filterParams()];
+  const out = [];
+  for (const [k, v] of S.order) {
+    const i = left.findIndex(([a, b]) => a === k && (b === v || SINGLE.includes(k)));
+    if (i >= 0) out.push(...left.splice(i, 1));
+  }
+  return out.concat(left);
+}
+
+export const isOpen = () => S.all || ordered().length > 0;
+export const layer = () => (isOpen() ? 'open' : 'desk');
+
+const KINDS = { q: 'words', collection: 'folder', person: 'face', added: 'week', pile: 'pile', sender: 'sender', type: 'type', tag: 'tag', year: 'year' };
+const NUMBERED = ['folder', 'face', 'sender', 'type', 'tag'];
+
+// What is open, {kind, id, key}, or null on the desk.
+export function opened() {
+  if (S.all) return { kind: 'all', id: null, key: null };
+  const pairs = ordered();
+  const first = pairs.find(([k]) => k !== 'loose');
+  if (!first) return pairs.length ? { kind: 'all', id: null, key: null } : null;
+  const [key, value] = first;
+  const kind = KINDS[key] || 'chosen';
+  return { kind, id: NUMBERED.includes(kind) ? Number(value) : value, key };
+}
+
+// Whether what is open lies in piles: one folder or face, with nothing beside it but years or No date.
+export function piled() {
+  const at = opened();
+  if (S.view !== 'piles' || (at?.kind !== 'folder' && at?.kind !== 'face')) return false;
+  return ordered().every(([k, v]) => (k === at.key && v === String(at.id)) || k === 'year' || k === 'date');
+}
+
+function add(key, value) {
+  const end = /^(.*)\.(from|to)$/.exec(key);
+  if (key === 'q') S.q = value;
+  else if (key === 'pile') S.pile.add(value);
+  else if (key === 'loose') S.loose = true;
+  else if (key === 'date') S.noDate = true;
+  else if (key === 'from' || key === 'to') S[key] = value;
+  else if (end) setRange(end[1], end[2], value);
+  else valuesOf(key).add(value);
+}
+
+function remove(key, value) {
+  const end = /^(.*)\.(from|to)$/.exec(key);
+  S.made = S.made.filter(([k, v]) => k !== key || (value !== undefined && v !== value));
+  if (key === 'q') Object.assign(S, { q: '', left: '', ask: '', note: null, near: false, unheard: false });
+  else if (key === 'loose') S.loose = false;
+  else if (key === 'date') S.noDate = false;
+  else if (key === 'from' || key === 'to') S[key] = '';
+  else if (end) setRange(end[1], end[2], '');
+  else if (value === undefined) (key === 'pile' ? S.pile : valuesOf(key)).clear();
+  else (key === 'pile' ? S.pile : valuesOf(key)).delete(value);
+  if (!S.q) leaveBest();
+}
+
+// The body says which layer is up, for the rules that no single part owns; what lies beneath cannot be reached.
+export function layerClasses() {
+  const paper = Boolean(S.paper);
+  const open = layer() === 'open';
+  const list = document.body.classList;
+  list.toggle('l-at-desk', !open);
+  list.toggle('l-at-open', open);
+  list.toggle('l-at-view', paper);
+  list.toggle('l-picking', selectionOn());
+  if (T.deskEl) T.deskEl.inert = open || paper;
+  if (T.openEl) {
+    T.openEl.inert = paper;
+    T.openEl.hidden = !open;
+  }
+  // The large view is modal: nothing of the band is reached from it.
+  if (T.searchEl) T.searchEl.inert = paper;
+}
+
+const rectOf = (from) => (from?.getBoundingClientRect ? from.getBoundingClientRect() : from ?? null);
+
+// Takes the place of what is open, or opens over the desk: a folder, a face, a pile, a sender and the like.
+// filters: {key: value or values}, and `sort` or `view` where the caller says one; {} is all papers.
+// from: the element or rectangle the press came from.
+export function open(filters = {}, from) {
+  const { sort, view, ...chosen } = filters;
+  const pairs = Object.entries(chosen).flatMap(([k, v]) => [v].flat().map((x) => [k, String(x)]));
+  const lines = S.view === 'lines';
+  resetFilters();
+  Object.assign(T, { from: rectOf(from), current: null });
+  S.paper = null;
+  S.order = pairs;
+  for (const [k, v] of pairs) add(k, v);
+  S.all = !pairs.length;
+  S.sort = sort ?? getSort();
+  S.view = view ?? (lines ? 'lines' : '');
+  // A folder or a face pressed lies in piles until an order has been picked.
+  if (!sort && view === undefined && pairs.length === 1 && ['collection', 'person'].includes(pairs[0][0]) && !getSort()) S.view = 'piles';
+  return M.commit();
+}
+
+// Adds to what is chosen. A year or No date takes the place of the one before. 'sort' and 'view' set the order and
+// the view: a picked order holds for the visit, and picking piles forgets it.
+export function narrow(key, value) {
+  value = String(value);
+  if (key === 'sort') {
+    // Best match is for its search alone, and is not remembered.
+    if (value === 'best') S.sort = getSort() ? 'best' : null;
+    else { S.sort = value; setSort(value); }
+    if (S.view === 'piles') S.view = '';
+  } else if (key === 'view') {
+    S.view = value;
+    if (value === 'piles') { S.sort = null; setSort(null); }
+  } else {
+    if (key === 'year' || key === 'date') { valuesOf('year').clear(); S.noDate = false; }
+    if (key === 'pile') S.pile.clear();
+    const at = S.order.find(([k]) => k === key);
+    // In the place of the one it replaces, so that what was opened stays first.
+    if (at && (key === 'year' || key === 'pile')) at[1] = value;
+    S.made = S.made.filter(([k, v]) => k !== key || v !== value);
+    add(key, value);
+  }
+  T.current = null;
+  return M.commit();
+}
+
+// Takes one choice off; with none left, all papers are open. Without a value, the whole of that key.
+export function takeOff(key, value) {
+  remove(key, value === undefined ? undefined : String(value));
+  T.current = null;
+  return M.commit();
+}
+
+// Back to the desk.
+export function putAway() {
+  resetFilters();
+  Object.assign(S, { all: false, paper: null, order: [], sort: getSort() });
+  T.from = null;
+  return M.commit({ desk: true });
+}

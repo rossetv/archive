@@ -1,0 +1,57 @@
+/* What no one part of the Library owns: its colours, the desk behind what is open, and where messages stand. */
+
+.l-at-desk, .l-at-open, .l-at-view {
+  --lip: color-mix(in srgb, var(--colour-accent) 7%, #1c1c1f);
+  --tray-top: #08080a;
+  --tray-foot: #111113;
+  --tray-ink: rgb(255 255 255 / 92%);
+  --tray-quiet: rgb(255 255 255 / 66%);
+  --tray-step: #f0b04a;
+  --tab: #75623f;
+  --tab-ink: #fff6e2;
+  --tab-over: #8b754c;
+  --tab-line: #a98d5b;
+  --tab-on: var(--colour-accent);
+  --tab-on-ink: var(--colour-on-accent);
+  --leaf: #f3f0e8;
+  --leaf-head: #f0b04a;
+  --leaf-head-ink: #191204;
+}
+/* The tray stays dark in both themes. */
+.l-at-desk:where([data-theme='light'] *), .l-at-open:where([data-theme='light'] *), .l-at-view:where([data-theme='light'] *) {
+  --lip: #26231f;
+  --tray-top: #16130f;
+  --tray-foot: #1d1a16;
+  --tab: #e3d2ac;
+  --tab-ink: #3d2f12;
+  --tab-over: #d8c293;
+  --tab-line: #b99a60;
+  --tab-on: #f0b04a;
+  --tab-on-ink: #191204;
+}
+
+.l-at-desk .l-frame, .l-at-open .l-frame { position: relative; }
+
+/* The desk behind what is open: out of the way, but still in the page. */
+.l-at-desk .l-desk, .l-at-open .l-desk {
+  transition: opacity var(--duration-standard) var(--easing-out), transform var(--duration-sheet) var(--easing-spring), visibility 0s;
+}
+.l-at-open .l-desk {
+  position: absolute; inset: 0 0 auto; max-height: 100dvh; overflow: hidden;
+  opacity: 0; visibility: hidden; transform: scale(.94); transform-origin: top center;
+  transition: opacity var(--duration-standard) var(--easing-out), transform var(--duration-sheet) var(--easing-spring), visibility 0s var(--duration-sheet);
+}
+@media (prefers-reduced-motion: reduce) {
+  .l-at-desk .l-desk, .l-at-open .l-desk { transition: none; }
+}
+
+/* Messages: by the search on the desk, under the large paper's buttons, over the picking bar, else over the search.
+   A sheet or menu still sends them to the top. */
+@media (width >= 1288px) {
+  .l-at-desk .toasts { left: calc(50% + 254px); right: var(--space-16); bottom: calc(var(--safe-bottom) + 26px); align-items: flex-start; }
+  .l-at-view .toasts { left: 50%; right: var(--space-16); bottom: calc(var(--safe-bottom) + 26px); }
+}
+.l-picking .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + 2 * var(--size-bar) + var(--space-24)); }
+@media (width < 700px) {
+  .l-at-desk .toasts, .l-at-open .toasts, .l-at-view .toasts, .l-picking .toasts { bottom: calc(var(--safe-bottom) + 84px); }
+}

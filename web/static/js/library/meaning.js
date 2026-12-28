@@ -3,11 +3,10 @@ import { askingSignIn, ENTRY } from '../api.js';
 import { WIDE, S, T, M } from './state.js';
 import { apiQuery, listed, writeAddress } from './data.js';
 import { filterParams } from './filters.js';
-import { learnNames, drawRail } from './rail.js';
-import { drawMain, drawUnder } from './main-view.js';
-import { drawPreview, markShown } from './preview.js';
-import { closeIn, fallBack, unread } from './panel.js';
-import { drawBar } from './bar.js';
+import { learnNames } from './more.js';
+import { redrawOpen } from './open.js';
+import { closeIn, fallBack, unread } from './find.js';
+import { drawBand } from './band.js';
 import { moveTo } from './keys.js';
 
 // The wait after the last key.
@@ -158,27 +157,21 @@ async function prune(key, mine) {
   inPlace(gone, () => {
     T.close = { key, ...got };
     told();
-    if (T.docs.length) drawUnder();
-    else {
-      drawMain();
-      drawRail();
-    }
+    show();
   });
-  drawPreview();
-  markShown();
   listed();
 }
 
 // Draws, and scrolls by what the row being read has moved.
 function inPlace(gone, draw) {
-  const seen = [...T.main.querySelectorAll('.entry[data-id]')].filter((r) => {
+  const seen = [...T.openEl.querySelectorAll('.l-card[data-id]')].filter((r) => {
     const box = r.getBoundingClientRect();
     return !gone.has(Number(r.dataset.id)) && box.bottom > 0 && box.top < innerHeight;
   });
   const row = seen.find((r) => r.contains(document.activeElement)) || seen[0];
   const top = row?.getBoundingClientRect().top;
   draw();
-  const now = row && T.main.querySelector(`.entry[data-id="${row.dataset.id}"]`);
+  const now = row && T.openEl.querySelector(`.l-card[data-id="${row.dataset.id}"]`);
   // Rounded here: WebKit rounds down, and one draw after another would add up to more than a pixel.
   if (now && scrollY > 0) scrollBy(0, Math.round(now.getBoundingClientRect().top - top));
 }
@@ -254,8 +247,7 @@ async function readAsk(want) {
   T.close = null;
   // Rows already up stay as they are: what comes goes under them.
   if (T.docs.length) return sync();
-  drawMain();
-  drawRail();
+  show();
 }
 
 // The panel's first reading is by meaning: its count and documents are what came for the text alone.
@@ -266,7 +258,7 @@ function told() {
   closeIn();
 }
 
-const show = () => { if (T.docs.length) drawUnder(); else { drawMain(); drawRail(); } };
+const show = () => redrawOpen(new Set(T.docs.map((d) => d.id)));
 
 // gone: the documents that were up and are no longer.
 function arrive(gone = new Set()) {
@@ -274,22 +266,16 @@ function arrive(gone = new Set()) {
   if (T.close.state === 'off') S.near = false;
   told();
   if (T.docs.length) {
-    inPlace(gone, drawUnder);
-    if (gone.size) drawPreview();
+    inPlace(gone, show);
     listed();
     return;
   }
   const nothing = T.close.state !== 'off' && !T.close.documents.length;
   if (nothing && S.near && fallBack()) return followFallback();
   const free = keyboardFree();
-  inPlace(gone, () => {
-    drawMain();
-    drawRail();
-  });
-  drawPreview();
-  drawBar();
+  inPlace(gone, show);
+  drawBand();
   listed();
-  markShown();
   closeIn();
   follow(free);
 }
@@ -297,12 +283,12 @@ function arrive(gone = new Set()) {
 // Whether the keyboard is where it may be moved from. The search box counts: typing there ends the wait (typed).
 function keyboardFree() {
   const at = document.activeElement;
-  return at === document.body || at === T.input || T.main.contains(at);
+  return at === document.body || at === T.input || T.openEl.contains(at);
 }
 
 // Enter was pressed with nothing come yet: the keyboard goes to the first of it.
 function follow(free) {
-  const row = T.follow && free && T.main.querySelector('.entry[data-id]');
+  const row = T.follow && free && T.openEl.querySelector('.l-card[data-id]');
   if (!row) return;
   T.follow = false;
   if (innerWidth >= WIDE || matchMedia('(hover: hover) and (pointer: fine)').matches) moveTo(row);

@@ -528,3 +528,22 @@ test('Back from a document finds what was open, the scroll and how much was sett
   await expect.poll(() => page.evaluate(() => Math.round(scrollY))).toBe(150);
   expect(await page.evaluate(async () => (await window.appModule('activity/ui.js')).A.st.settled)).toBe(1);
 });
+
+test('on a phone, what arrives above what is in view does not move it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  const server = await desk(page, { needs_look_total: 1 });
+  await page.goto('/#/activity');
+  const heading = page.getByRole('heading', { name: 'Changed' });
+  // Room below, so that what is above the changes can be scrolled out of view.
+  await heading.evaluate((el) => {
+    document.body.style.paddingBottom = '100vh';
+    scrollBy(0, el.getBoundingClientRect().top - 40);
+  });
+  const top = () => heading.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const before = await top();
+  server.now = { ...server.now, held: [letter(1)] };
+  await comeBack(page);
+  // The strangers' letters come in above the changes.
+  await expect(page.getByRole('heading', { name: 'From strangers' })).toHaveCount(1);
+  expect(await top()).toBe(before);
+});

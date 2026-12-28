@@ -142,7 +142,8 @@ export function hold(shown, change, box = null) {
   // Failing that, what is first in view. Rows before headings: what is added under one must not push them down.
   const inView = scrolled ? [ROWS, HEADS].flatMap((what) => [...shown.querySelectorAll(what)])
     .filter((el) => !inside(el) && inSight(box, el.getBoundingClientRect().top)) : [];
-  const seen = scrolled ? [...reading(shown, box), ...inView].map((el) => {
+  // What has no box of its own, such as one that only wraps, measures 0 wherever it is.
+  const seen = scrolled ? [...reading(shown, box), ...inView].filter((el) => el.getClientRects().length).map((el) => {
     // One built anew is known by its name.
     const name = el.dataset.k && `[data-k="${CSS.escape(el.dataset.k)}"]`;
     return [() => (el.isConnected ? el : name && shown.querySelector(name)), el.getBoundingClientRect().top];

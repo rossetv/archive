@@ -147,18 +147,23 @@ export async function putBack(ids) {
 }
 
 // from: what the answer is given from, where no Trash is on screen: { ctx, papers }.
-const here = () => ({ ctx: st.ctx, papers: st.rows });
+const here = () => ({ ctx: st.ctx, papers: st.rows, listed: true });
 
-// Reads the list again and redraws what shows it, or has the screen on show do so.
+// How these papers stand now, or null where that cannot be read. The Trash reads its list; a document's page its own
+// paper, which someone who may only throw away may read, and the list not.
+async function look(todo, from) {
+  if (from.listed) return api.get('/api/trash').then((list) => list.documents, () => null);
+  const rows = await Promise.all(todo.map((id) => api.get(`/api/documents/${id}`).then(
+    (d) => d.in_trash && { ...d.trash, id, title: d.title || d.file },
+    (e) => (e.status === 404 ? false : null))));
+  return rows.includes(null) ? null : rows.filter(Boolean);
+}
+
+// Brings what shows the papers up to date, or has the screen on show do so.
 async function refreshed() {
-  if (st) {
-    const list = await api.get('/api/trash').catch(() => null);
-    await load();
-    redraw();
-    return list;
-  }
-  dispatchEvent(new CustomEvent('archive:uploaded'));
-  return api.get('/api/trash').catch(() => null);
+  if (!st) return dispatchEvent(new CustomEvent('archive:uploaded'));
+  await load();
+  redraw();
 }
 
 async function decide(path, todo) {
@@ -193,14 +198,15 @@ export async function agree(ids, from = here()) {
   }
   ctx.refreshMe();
   if (lost) {
-    const list = await refreshed();
-    if (!list) {
+    const rows = await look(todo, from);
+    await refreshed();
+    if (!rows) {
       ctx.toast(words.yesUnheard(), { kind: 'bad' });
       return;
     }
-    const now = list.documents.filter((d) => todo.includes(d.id) && d.agreed_at);
+    const now = rows.filter((d) => todo.includes(d.id) && d.agreed_at);
     if (now.length) ctx.toast(words.goesOn(now, now[0].goes_at), { kind: 'ok' });
-    else if (list.documents.some((d) => todo.includes(d.id))) ctx.toast(words.STILL_ASKS, { kind: 'bad' });
+    else if (rows.some((d) => todo.includes(d.id))) ctx.toast(words.STILL_ASKS, { kind: 'bad' });
     else ctx.toast(words.wasGone(named(todo).map((d) => d.title)), { kind: '' });
     return;
   }
@@ -232,16 +238,18 @@ export async function askAgain(ids, from = here()) {
     lost = true;
   }
   ctx.refreshMe();
-  const list = await refreshed();
-  // Nothing was heard either way: the yes may still stand.
-  if (!list && !done.length) {
-    ctx.toast(words.mayStillGo(todo.length), { kind: 'bad' });
-    return;
-  }
   // What the answer does not name may have been deleted, or put back, meanwhile.
   const rest = todo.filter((id) => !done.includes(id));
-  const rows = new Map((list?.documents || []).map((d) => [d.id, d]));
-  const gone = list ? rest.filter((id) => !rows.has(id)) : [];
+  const now = rest.length ? await look(rest, from) : [];
+  await refreshed();
+  if (!now && !done.length) {
+    // Where nothing was heard, the yes may still stand.
+    if (lost) ctx.toast(words.mayStillGo(todo.length), { kind: 'bad' });
+    else ctx.toast(words.decidedOn(todo.length), { kind: '' });
+    return;
+  }
+  const rows = new Map((now || []).map((d) => [d.id, d]));
+  const gone = now ? rest.filter((id) => !rows.has(id)) : [];
   const agreed = rest.filter((id) => rows.get(id)?.agreed_at);
   const back = done.length + rest.length - gone.length - agreed.length;
   const titlesOf = gone.map((id) => titles.get(id) || 'That paper');

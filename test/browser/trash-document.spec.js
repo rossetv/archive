@@ -437,8 +437,9 @@ test('an “Ask again” that comes after the paper is gone says so', async ({ p
   await expect(again).toBeVisible();
   // Deleted for good meanwhile.
   await page.route('**/api/trash/ask-again', (route) => route.fulfill({ json: { ids: [] } }));
-  await page.route('**/api/trash', (route) => route.fulfill({ json: { documents: [], waiting: 0, seen: '' } }));
   await page.route(`**/api/documents/${id}`, (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
+  // Asked once for the message, once for the page.
+  expectError(404, `/api/documents/${id}`);
   expectError(404, `/api/documents/${id}`);
   await again.click();
   await expect(said(page, 'was no longer in the Trash')).toBeVisible();
@@ -489,4 +490,135 @@ test('the bar lights Trash while the open document lies there, and Library once 
   // A phone's bar has no Trash to light.
   await page.setViewportSize({ width: 390, height: 844 });
   await current(page, 'Library');
+});
+
+// Someone who may throw papers away and nothing else in the Trash: they may not read its list.
+async function onlyThrows(page, id) {
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    const me = await response.json();
+    await route.fulfill({ response, json: { ...me, perms: me.perms.filter((p) => !['restore', 'empty_trash'].includes(p)) } });
+  });
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, actions: json.actions.filter((a) => !['restore', 'delete_forever'].includes(a)) } });
+  });
+  await page.route('**/api/trash', (route) => route.fulfill({ status: 403, json: { error: 'your groups do not let you' } }));
+}
+
+// Claude's paper, open on its page before such a person.
+async function askedPage(page, standin, expectError, { agreed = false } = {}) {
+  const [doc] = await addAsked(page, standin, 1);
+  expectError(404, `/api/documents/${doc.id}/pages/1`);
+  if (agreed) expect((await page.request.post('/api/trash/agree', { data: { ids: [doc.id] }, headers: headers(standin) })).ok()).toBe(true);
+  await onlyThrows(page, doc.id);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/#/doc/${doc.id}`);
+  const kept = page.locator('.td-kept');
+  const name = agreed ? 'Ask again whether this paper can go' : 'Yes, let go';
+  const button = kept.getByRole('button', { name });
+  await expect(button).toBeVisible();
+  return { ...doc, button, origin: new URL(page.url()).origin };
+}
+
+// The server never gets it, or does and its answer is lost.
+const lose = (page, path, { done = false } = {}) => page.route(`**${path}`, async (route) => {
+  if (done) await route.fetch();
+  await route.abort();
+});
+// From here on the paper cannot be read: once for the message, once for the page.
+async function paperAway(page, expectError, { id, origin }) {
+  await page.route(`**/api/documents/${id}`, (route) => route.abort());
+  expectError(0, `${origin}/api/documents/${id}`);
+  expectError(0, `${origin}/api/documents/${id}`);
+}
+// Deleted for good by someone else.
+async function paperGone(page, expectError, { id }) {
+  await page.route(`**/api/documents/${id}`, (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
+  expectError(404, `/api/documents/${id}`);
+  expectError(404, `/api/documents/${id}`);
+}
+const only = (page) => page.locator('.toast .msg');
+const monthOn = () => new Date(Date.now() + 30 * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+
+test('a lost yes that counted says when the paper goes', async ({ page, standin, expectError }) => {
+  const doc = await askedPage(page, standin, expectError);
+  await lose(page, '/api/trash/agree', { done: true });
+  expectError(0, '/api/trash/agree');
+  await doc.button.click();
+  await expect(only(page)).toHaveText(`“${doc.title}” goes on ${monthOn()}`);
+});
+
+test('a lost yes that did not count says the question still stands', async ({ page, standin, expectError }) => {
+  const doc = await askedPage(page, standin, expectError);
+  await lose(page, '/api/trash/agree');
+  expectError(0, '/api/trash/agree');
+  await doc.button.click();
+  await expect(only(page)).toHaveText('No answer came back. Claude’s question still stands.');
+});
+
+test('a lost yes with the paper out of reach claims nothing', async ({ page, standin, expectError }) => {
+  const doc = await askedPage(page, standin, expectError);
+  await lose(page, '/api/trash/agree', { done: true });
+  expectError(0, '/api/trash/agree');
+  await paperAway(page, expectError, doc);
+  await doc.button.click();
+  await expect(only(page)).toHaveText('No answer came back, so your yes may or may not have counted.');
+});
+
+test('a lost yes to a paper somebody else has put back says it is out of the Trash', async ({ page, standin, expectError }) => {
+  const doc = await askedPage(page, standin, expectError);
+  expect((await page.request.post(`/api/documents/${doc.id}/restore`, { headers: headers(standin) })).ok()).toBe(true);
+  await lose(page, '/api/trash/agree');
+  expectError(0, '/api/trash/agree');
+  await doc.button.click();
+  await expect(only(page)).toHaveText(/^“.+” was no longer in the Trash$/);
+});
+
+for (const [when, done, words] of [
+  ['that counted says the question is back', true, /^Claude’s question is back$/],
+  ['that did not count says the paper still goes', false, /^No answer came back\. It still goes on \d+ \w+\.$/],
+]) {
+  test(`a lost “Ask again” ${when}`, async ({ page, standin, expectError }) => {
+    const doc = await askedPage(page, standin, expectError, { agreed: true });
+    await lose(page, '/api/trash/ask-again', { done });
+    expectError(0, '/api/trash/ask-again');
+    await doc.button.click();
+    await expect(only(page)).toHaveText(words);
+  });
+}
+
+test('a lost Undo of a yes, with the paper out of reach, warns that it may still go', async ({ page, standin, expectError }) => {
+  const doc = await askedPage(page, standin, expectError);
+  await doc.button.click();
+  await expect(said(page, 'goes on')).toBeVisible();
+  await lose(page, '/api/trash/ask-again');
+  expectError(0, '/api/trash/ask-again');
+  await paperAway(page, expectError, doc);
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect(said(page, 'No answer came back, so the paper may still go.')).toBeVisible();
+});
+
+test('an “Ask again” of a paper deleted meanwhile says it is gone', async ({ page, standin, expectError }) => {
+  const doc = await askedPage(page, standin, expectError, { agreed: true });
+  await page.route('**/api/trash/ask-again', (route) => route.fulfill({ json: { ids: [] } }));
+  await paperGone(page, expectError, doc);
+  await doc.button.click();
+  await expect(only(page)).toHaveText(/^“.+” was no longer in the Trash$/);
+});
+
+test('an “Ask again” somebody else made first says the question is back', async ({ page, standin, expectError }) => {
+  const doc = await askedPage(page, standin, expectError, { agreed: true });
+  expect((await page.request.post('/api/trash/ask-again', { data: { ids: [doc.id] }, headers: headers(standin) })).ok()).toBe(true);
+  await doc.button.click();
+  await expect(only(page)).toHaveText('Claude’s question is back');
+});
+
+test('an “Ask again” answered with nothing, the paper out of reach, does not say no answer came', async ({ page, standin, expectError }) => {
+  const doc = await askedPage(page, standin, expectError, { agreed: true });
+  await page.route('**/api/trash/ask-again', (route) => route.fulfill({ json: { ids: [] } }));
+  await paperAway(page, expectError, doc);
+  await doc.button.click();
+  await expect(only(page)).toHaveText('1 was already decided on.');
 });

@@ -104,6 +104,22 @@ test('as lines, a paper keeps the slip that says it needs a look', async ({ page
   await expect(card(page, 1000).locator('.l-card-needs')).toBeVisible();
 });
 
+test('as lines, a paper says who it is from and for, but not the Household or the folder that is open', async ({ page }) => {
+  const household = { id: 2, name: 'Alex Example' };
+  const car = { id: 9, name: 'Car' };
+  await show(page, [
+    { type: { id: 1, name: 'Bill' }, people: [household], collection: car },
+    { type: undefined, people: [{ id: 3, name: 'Household' }], collection: { id: 2, name: 'Household' } },
+  ], '/#/library?sort=newest&view=lines');
+  await expect(card(page, 1000).locator('.l-card-who')).toHaveText('Acme Energy · Bill · Alex Example · Car');
+  await expect(card(page, 1001).locator('.l-card-who')).toHaveText('Acme Energy');
+  // As high with a line of names as with one name.
+  const heights = await page.locator('.l-open .l-card-line').evaluateAll((all) => all.map((el) => el.offsetHeight));
+  expect(heights[0]).toBe(heights[1]);
+  await page.evaluate(() => { location.hash = '#/library?collection=9&view=lines'; });
+  await expect(card(page, 1000).locator('.l-card-who')).toHaveText('Acme Energy · Bill · Alex Example');
+});
+
 test('the tick is out of the way until pointed at, and a touch screen waits for the picking', async ({ page, hasTouch }) => {
   await show(page, [{}, {}, {}, {}]);
   const tick = card(page, 1001).locator('[role="checkbox"]');

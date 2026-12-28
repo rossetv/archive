@@ -219,11 +219,13 @@ export function spread(docs, options) {
     for (const el of rec.host.querySelectorAll('.l-card')) old.set(Number(el.dataset.id), el);
   }
   const among = docs === T.docs ? undefined : docs;
+  // A line leaves out the folder that is open.
+  const open = lines && opened()?.key;
   const come = [];
   let drawing = true;
   lay(host, docs, (d, i, all) => {
     const large = few || (lead && i === 0);
-    const drawn = JSON.stringify([d, large, options?.said, lines, S.q, T.picked.has(d.id), M.ctx.can('edit')]);
+    const drawn = JSON.stringify([d, large, options?.said, lines, open, S.q, T.picked.has(d.id), M.ctx.can('edit')]);
     let el = old.get(d.id);
     if (el?.drawnAs !== drawn || el.querySelector('[data-lost]')) {
       el = card(d, { ...options, lead: large, among });

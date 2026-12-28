@@ -2,7 +2,7 @@
 import { h, svg, mark } from '../dom.js';
 import { fold, reasonText, showFirstPage } from '../common.js';
 import { amountText, attributes, valueText } from '../attributes.js';
-import { S, T, M, title, stepLabel, layer, piled } from './state.js';
+import { S, T, M, title, stepLabel, viaText, layer, piled, opened } from './state.js';
 import { openPaper } from './view.js';
 import { closeDocs } from './meaning.js';
 
@@ -157,7 +157,20 @@ function extra(d) {
   return { text: d.own.date ? `${attributes(M.ctx).find((a) => a.key === key).name} ${shortDate(d.own.date)}` : value };
 }
 
-function words(d, lead, said, inside) {
+// Who a paper is from and for, on a line: the sender, or how it came while it is read, its type, the people and the
+// folder. The Household alone says nothing, and neither does the folder that is open.
+function about(d) {
+  const busy = d.status === 'processing';
+  const at = opened();
+  const people = busy || (d.people.length === 1 && d.people[0].name === 'Household') ? [] : d.people;
+  const folder = !busy && M.ctx.me().collections.length > 1 && d.collection.name !== 'Household'
+    && !(at?.kind === 'folder' && at.id === d.collection.id) && d.collection.name;
+  const names = [busy ? viaText(d.via) : d.sender?.name, !busy && d.type?.name, people.map((p) => p.name).join(', '), folder].filter(Boolean);
+  // Each on its own, so that a right-to-left name does not reorder what stands beside it.
+  return names.length > 0 && h('span', { class: 'l-card-who', title: names.join(' · ') }, names.flatMap((n, i) => [i ? ' · ' : null, h('bdi', null, n)]));
+}
+
+function words(d, lead, said, lines, needs) {
   const shown = d.status === 'processing' ? {} : extra(d);
   // A long value of the household's is cut before the sender and the date are.
   const second = said ?? (d.status === 'processing'
@@ -165,10 +178,12 @@ function words(d, lead, said, inside) {
     : [lead && d.sender?.name, d.date ? shortDate(d.date) : 'No date', shown.text && h('span', { class: 'l-card-extra', title: shown.text }, shown.text)]
       .filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x])));
   const plain = !S.q || d.near || d.match?.quote;
+  const name = h('span', { class: ['l-card-title', !d.title && 'l-card-untitled'] }, plain ? title(d) : marked(title(d)));
+  const date = h('span', { class: ['l-card-said', d.status === 'processing' && 'l-card-step'] }, second);
+  const line = found(d, shown.amount);
+  // A line has room to say more, under the title.
   return h('span', { class: 'l-card-words' },
-    h('span', { class: ['l-card-title', !d.title && 'l-card-untitled'] }, plain ? title(d) : marked(title(d))),
-    h('span', { class: ['l-card-said', d.status === 'processing' && 'l-card-step'] }, second),
-    found(d, shown.amount), inside);
+    lines ? [h('span', { class: 'l-card-main' }, name, about(d), line), needs, date] : [name, date, line]);
 }
 
 /* ---------- the card ---------- */
@@ -204,7 +219,7 @@ export function card(d, { lead = false, said, style, among } = {}) {
   },
   h('span', { class: 'l-card-sheet' }, page, !lines && needs, M.ctx.can('edit') && tick(d)),
   // A line has no corner to hang the slip on.
-  words(d, lead, said, lines && needs));
+  words(d, lead, said, lines, needs));
   el.among = among;
   el.drawn = { doc: d, lead, said, style };
   return el;

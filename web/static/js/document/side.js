@@ -8,7 +8,7 @@ import { beingRead, pageless } from './reader.js';
 import { halfAnswered } from './callout.js';
 import { confirmDialog } from '../settings/ui.js';
 import { st, url, can, patch, save, value, discard, pill, canEdit, textOf, setOf, SET_KEY } from './state.js';
-import { undo, rerun, moveToTrash, restore, deleteForever } from './actions.js';
+import { undo, rerun, moveToTrash, restore, deleteForever, libraryAddress } from './actions.js';
 import { DOUBT } from '../review/pile.js';
 import { attributes, byKey, dateText, accountText, valueText } from '../attributes.js';
 
@@ -710,7 +710,7 @@ export function historyList() {
 export function along(status) {
   const here = place();
   return h('div', { class: 'along', 'data-key': 'along' },
-    h('a', { class: 'back', href: '#/library' }, icon('chevron-left', 's'), 'Library'),
+    h('a', { class: 'back', href: libraryAddress() }, icon('chevron-left', 's'), 'Library'),
     status,
     here && neighbours(here));
 }

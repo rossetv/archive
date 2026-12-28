@@ -197,11 +197,15 @@ function fly() {
 
 /* ---------- what became of them ---------- */
 
-function arrived(d, name) {
-  const folder = d.collection?.id;
+// A copy goes to the folder: from the paper where the desk shows it, else from "Just in". One not drawn takes none.
+export function intoFolder(folder, paper, motion = MOTION.filed) {
   const to = !folder ? null : atDesk() ? placeOf({ folder }) : inBand(`folder-${folder}`);
-  const source = atDesk() ? box?.querySelector('.l-add-stand') : justIn();
-  if (source && inSight(to)) send(source, to, MOTION.filed);
+  const source = atDesk() ? paper : justIn();
+  if (source && inSight(to)) send(source, to, motion);
+}
+
+function arrived(d, name) {
+  intoFolder(d.collection?.id, box?.querySelector('.l-add-stand'));
   toast(filedWords(d, name), { action: { label: 'Look', fn: () => openPaper(d.id, { among: [d], from: box?.querySelector('.l-add-stand') }) } });
 }
 

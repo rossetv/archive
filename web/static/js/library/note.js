@@ -11,6 +11,8 @@ import { asAsked, attributeOf, isAdded, longDate, plural, shown, wordFor } from 
 import { openReview } from '../review/pile.js';
 import { T, M, S, layer } from './state.js';
 import { redrawDesk } from './desk.js';
+import { intoFolder } from './adding.js';
+import { MOTION, still } from './fly.js';
 import * as view from './view.js';
 
 // The causes Review words itself.
@@ -40,6 +42,8 @@ let waitTimer = 0;
 let queued = false;
 let refocus = null;
 let waited = null;
+// A paper has been answered on the desk, and the next one is yet to be lifted into its place.
+let lift = false;
 
 const can = (right) => M.ctx.can(right);
 const waiting = () => sit.steps.filter((s) => !s.done && !s.others);
@@ -192,6 +196,10 @@ const seen = {
   // What is up is the paper before, and takes no answer.
   loading() { box?.setAttribute('aria-busy', 'true'); },
   filed(step, doc, picks) {
+    // The answered paper is still up, and it is what goes to the folder.
+    const paper = T.deskEl?.querySelector(`.l-desk-asked[data-id="${doc.id}"] .l-desk-page`);
+    intoFolder(doc.collection.id, paper, MOTION.send);
+    lift = Boolean(paper);
     drafts.delete(paperOf(step).id);
     pressed = null;
     const folder = M.ctx.me().collections.length > 1 ? ` in ${doc.collection.name}` : '';
@@ -222,9 +230,20 @@ function redraw() {
   queueMicrotask(() => {
     queued = false;
     if (!T.lib || !sit) return;
-    if (layer() === 'desk' && !S.paper) redrawDesk();
+    if (layer() === 'desk' && !S.paper) {
+      redrawDesk();
+      if (lift) rise();
+    }
+    lift = false;
     follow();
   });
+}
+
+// The next paper asked about comes up from a little below, turning straight.
+function rise() {
+  if (still()) return;
+  const easing = getComputedStyle(document.documentElement).getPropertyValue(MOTION.rise.ease).trim() || 'ease-out';
+  T.deskEl?.querySelector('.l-desk-asked')?.animate([{ transform: `translateY(${MOTION.rise.by}px) rotate(3deg)`, opacity: 0.3 }, {}], { duration: MOTION.rise.ms, easing });
 }
 
 function follow() {

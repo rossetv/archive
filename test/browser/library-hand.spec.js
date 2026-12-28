@@ -1,4 +1,4 @@
-// What the Library puts under a hand: every answer on a note, the tick of each paper, and a phone's Select.
+// What the Library puts under a hand: every answer on a note, the tick of each paper, a phone's Select, and the flight of an answered one.
 const { test, expect } = require('./support/fixtures');
 
 // A test answers a question, so each has an Archive of its own.
@@ -62,3 +62,27 @@ test('Select in the head of a folder starts a phone picking', async ({ page, isM
   await page.locator('.l-open-fan .l-card .l-card-page').first().click({ position: { x: 40, y: 120 } });
   await expect(page.locator('.l-pick-count')).toHaveText('1 picked');
 });
+
+for (const [motion, flights] of [['no-preference', 1], ['reduce', 0]]) {
+  test(`an answered paper flies to its folder, with motion ${motion}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: motion });
+    await page.goto('/#/library');
+    for (let i = 0; i < 3; i++) {
+      await expect(page.locator('.l-note[aria-busy]')).toHaveCount(0);
+      if (await note(page).getByRole('button', { name: 'Sam', exact: true }).isVisible()) break;
+      await page.waitForTimeout(400);
+      await note(page).getByRole('button', { name: 'Not now' }).click();
+    }
+    await page.evaluate(() => {
+      window.flights = 0;
+      new MutationObserver((changes) => changes.forEach((c) => c.addedNodes.forEach((n) => {
+        if (n.classList?.contains('l-desk-page')) window.flights += 1;
+      }))).observe(document.body, { childList: true });
+    });
+    // A press that comes as the question does was meant for the one before, and is not taken.
+    await page.waitForTimeout(400);
+    await note(page).getByRole('button', { name: 'Sam', exact: true }).click();
+    await expect(page.locator('.toasts').getByText('Filed in Car, for Sam')).toBeVisible();
+    expect(await page.evaluate(() => window.flights)).toBe(flights);
+  });
+}

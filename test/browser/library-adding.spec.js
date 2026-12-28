@@ -152,10 +152,11 @@ test.describe('on the desk', () => {
     const file = newPDF(standin);
     await at(page, '#/library');
     await expect(page.locator('.l-desk .art-bigfold').first()).toBeVisible();
-    const first = await page.locator('.l-desk .l-card').first().boundingBox();
+    // The tray's first place: a paper with a question stands as a card of its own, before the tray.
+    const first = await page.locator('.l-desk-paper').first().boundingBox();
     const all = await others(page);
     // The arriving paper lies over the first place, so that place's own paper is the one box to go.
-    const before = all.toSpliced(all.findIndex((box) => box.startsWith('l-card')), 1);
+    const before = all.toSpliced(all.findIndex((box) => box.startsWith('l-card l-desk-paper')), 1);
     await add(page, file);
     const place = page.locator('.l-add-slot');
     await expect(place).toContainText('Being read');

@@ -39,6 +39,10 @@ const asks = (page) => page.route('**/js/library/note.js', (route) => route.fulf
 }));
 
 test('without a question the tray holds what just came in, larger, and dates lie beside it', async ({ page }) => {
+  await page.route('**/api/arrivals', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), needs_look: [], needs_look_total: 0 } });
+  });
   await page.goto('/#/library');
   await expect(lab(page, /^Just in/)).toBeVisible();
   await expect(lab(page, /question|answer/)).toHaveCount(0);

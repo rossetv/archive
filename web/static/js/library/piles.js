@@ -11,6 +11,9 @@ import { picking, pickPile } from './pick.js';
 const names = new Map();
 addEventListener('hashchange', () => { if (ENTRY.test(location.hash)) names.clear(); });
 
+// Who is to be told of a name that is still on its way.
+const waiting = new Map();
+
 const remember = (list) => { for (const p of list) names.set(p.key, p.name); };
 
 // The stem of the key, capitalised, stands until the server has said the name.
@@ -23,11 +26,14 @@ const fromKey = (key) => {
 export function pileName(key, ready) {
   if (!names.has(key)) {
     names.set(key, fromKey(key));
+    const told = new Set();
+    waiting.set(key, told);
     M.ctx.api.get(`/api/piles?${new URLSearchParams({ pile: key })}`).then((r) => {
       remember(r.piles);
-      if (T.lib) ready();
-    }, () => names.delete(key));
+      if (T.lib) for (const call of told) call();
+    }, () => names.delete(key)).finally(() => waiting.delete(key));
   }
+  waiting.get(key)?.add(ready);
   return names.get(key);
 }
 

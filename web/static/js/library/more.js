@@ -9,6 +9,8 @@ import { amountText, dateText } from '../attributes.js';
 import { FACETS, CORE, S, T, M, fmtN, fmtDate, put, attr, ownFilters, isRange, setRange, readAmount, filterCount, anyBackwards, backwards, valuesOf, ordered, layer, takeOff, clearPicks, findWords, takesArticle, lower, plural, filterParams } from './state.js';
 import { toggle, changed } from './filters.js';
 import { facets as shown } from './meaning.js';
+import { pileName } from './piles.js';
+import { redrawOpen } from './open.js';
 
 /* ---------- the names, and what the other parts ask ---------- */
 
@@ -52,12 +54,6 @@ function nameOf(k, value) {
 
 /* ---------- what is chosen ---------- */
 
-// A pile's key is sender, type and the title without its date, which may hold dots of its own.
-const pileName = (key) => {
-  const stem = key.split('.').slice(2).join('.');
-  return stem.charAt(0).toUpperCase() + stem.slice(1);
-};
-
 const signOf = (currency) => (currency ? amountText({ figure: '0', currency }).replace('0.00', '').trim() : '');
 const money = (figure, currency) => amountText({ figure, currency }).replace(/\.00$/, '');
 
@@ -76,7 +72,7 @@ function said([k, v]) {
   if (k === 'to') return { text: `Until ${fmtDate(v)}` };
   if (k === 'date') return { text: 'No date' };
   if (k === 'loose') return { text: 'One-offs' };
-  if (k === 'pile') return { text: pileName(v) };
+  if (k === 'pile') return { text: pileName(v, redrawOpen) };
   const range = /^(.*)\.(from|to)$/.exec(k);
   if (range) {
     const a = ownFilters().find((x) => x.key === range[1]);

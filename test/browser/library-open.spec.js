@@ -48,6 +48,8 @@ test('a pile’s link opened afresh is headed by the name the server gives it', 
   await expect(cards(page).first()).toBeVisible();
   answer();
   await expect(heading(page)).toHaveText('ACME Energy bill');
+  await expect(page.getByRole('button', { name: 'Take off ACME Energy bill' })).toBeVisible();
+  await expect(page.locator('#q')).toHaveAttribute('placeholder', 'Search in ACME Energy bill');
 });
 
 test('a year tab narrows to its year, and pressed again comes off', async ({ page }) => {

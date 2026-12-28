@@ -105,6 +105,9 @@ func TestHouseholdMakesTheOneTheLibraryIsDrawnWith(t *testing.T) {
 	}
 	var ready []string
 	for _, d := range s.list("sort=added").Documents {
+		if d.Via.How == "email" && d.Via.From == "" {
+			t.Errorf("%s came by email from nobody", d.Title)
+		}
 		if d.Status == "ready" && len(ready) < 3 {
 			ready = append(ready, d.Title)
 		}

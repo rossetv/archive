@@ -218,12 +218,16 @@ test('the picking bar is one Tab and Enter from a picked paper, and Tab goes on 
   const jump = page.getByRole('button', { name: 'To the picking bar' });
   const bar = page.getByRole('toolbar', { name: 'Picked papers' });
   await cards(page).first().focus();
+  // Where a plain Tab goes from there differs between browsers.
+  await page.keyboard.press('Tab');
+  const next = await page.evaluateHandle(() => document.activeElement);
+  await cards(page).first().focus();
   await page.keyboard.press('x');
   await page.keyboard.press('Tab');
   await expect(jump).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(cards(page).nth(1)).toBeFocused();
-  await page.keyboard.press('Shift+Tab');
+  await expect.poll(() => next.evaluate((el) => el === document.activeElement)).toBe(true);
+  await cards(page).first().focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await expect(bar.locator(':focus')).toHaveCount(1);

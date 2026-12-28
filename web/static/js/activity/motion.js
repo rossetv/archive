@@ -1,0 +1,84 @@
+// How things on the desk move: where each was, and where it is now. With reduced motion they stand there at once.
+export const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+export const spring = () => getComputedStyle(document.documentElement).getPropertyValue('--easing-spring').trim() || 'ease-out';
+export const rect = (el) => el.getBoundingClientRect();
+
+// Lets el come from the rectangle it had, or that another thing has, to where it stands.
+export function slide(el, from, ms = 420) {
+  if (still.matches) return undefined;
+  const to = rect(el);
+  if (!to.width || !from.width) return undefined;
+  const size = from.width / to.width;
+  const pinned = Math.abs(size - 1) > 0.001 ? { transformOrigin: '0 0' } : {};
+  return el.animate([
+    { ...pinned, transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${size})` },
+    { ...pinned, transform: 'none' },
+  ], { duration: ms, easing: spring() });
+}
+
+// Runs change, and lets every thing in root named by data-k that has moved slide to its new place, a new one come
+// in, and one that lies at another angle (.dk-turn, whose thing says it in data-r) turn. root is asked for again after.
+export function flip(change, root = () => document.querySelector('#page .dk-desk')) {
+  if (still.matches) { change(); return; }
+  const things = () => [...(root()?.querySelectorAll('[data-k]') ?? [])].filter((el) => el.getClientRects().length);
+  const was = new Map(things().map((el) => [el.dataset.k, [rect(el), el.dataset.r]]));
+  change();
+  for (const el of things()) {
+    const [from, angle] = was.get(el.dataset.k) ?? [];
+    if (!from) {
+      // On a desk that was empty nothing is new.
+      if (was.size) el.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: spring() });
+      continue;
+    }
+    const to = rect(el);
+    if (Math.abs(from.left - to.left) + Math.abs(from.top - to.top) + Math.abs(from.width - to.width) > 1) slide(el, from, 520);
+    const turn = el.querySelector('.dk-turn');
+    if (turn && angle !== undefined && angle !== el.dataset.r) turn.animate([{ rotate: `${angle}deg` }, { rotate: `${el.dataset.r}deg` }], { duration: 420, easing: spring() });
+  }
+}
+
+// A picture of el that takes no part in the page, over el or in a place of its own.
+export function pictureOf(el) {
+  const copy = el.cloneNode(true);
+  copy.inert = true;
+  copy.setAttribute('aria-hidden', 'true');
+  for (const n of [copy, ...copy.querySelectorAll('*')]) for (const name of ['id', 'role', 'data-k', 'data-f', 'data-key', 'data-main', 'autofocus']) n.removeAttribute(name);
+  // A copy starts a box's scrolling over.
+  const copies = copy.querySelectorAll('*');
+  [...el.querySelectorAll('*')].forEach((n, i) => {
+    if (n.scrollTop || n.scrollLeft) requestAnimationFrame(() => { copies[i].scrollTop = n.scrollTop; copies[i].scrollLeft = n.scrollLeft; });
+  });
+  return copy;
+}
+
+function leave(from, frames, timing) {
+  const at = rect(from);
+  const copy = pictureOf(from);
+  copy.classList.add('dk-fly');
+  Object.assign(copy.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px` });
+  document.body.append(copy);
+  return copy.animate(frames(at), timing).finished.catch(() => {}).finally(() => copy.remove());
+}
+
+// A picture of from flies to `to`, such as the mark of a message, and is gone there. Both have to be on the page.
+export function fly(from, to, end = 0.2) {
+  if (!from?.isConnected || !to?.isConnected || still.matches) return undefined;
+  const there = rect(to);
+  return leave(from, (at) => {
+    const size = there.width * 0.62 / at.width;
+    const x = there.left + there.width * 0.19 - at.left;
+    const y = there.top - 6 - at.top;
+    return [
+      { transform: 'none', opacity: 1 },
+      { transform: `translate(${x * 0.7}px, ${y * 0.62}px) scale(${0.45 + size / 2}) rotate(3deg)`, opacity: 1, offset: 0.55 },
+      { transform: `translate(${x}px, ${y}px) scale(${size})`, opacity: end },
+    ];
+  }, { duration: 620, easing: 'cubic-bezier(.4, .1, .3, 1)' });
+}
+
+// A picture of from goes left and fades: skipped, or thrown away. To be called while it is still there.
+export function away(from) {
+  if (!from?.isConnected || still.matches) return undefined;
+  return leave(from, () => [{ transform: 'none', opacity: 1 }, { transform: 'translate(-70px, 24px) rotate(-5deg)', opacity: 0 }], { duration: 280, easing: 'ease-out' });
+}

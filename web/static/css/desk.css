@@ -1,1 +1,158 @@
-/* The desk of Activity: what lies where, and what grows open on it. */
+/* The desk of Activity: the wood, what stands where on it, and what grows open over it. */
+.dk {
+  --dk-wood: #211c17; --dk-wood-up: #29231e; --dk-glow: rgb(240 176 74 / 15%);
+  --dk-edge: inset 0 0 0 1px rgb(255 255 255 / 7%), inset 0 1px 0 rgb(255 255 255 / 9%), 0 30px 60px -30px #000;
+  --dk-card: rgb(35 31 28 / 97%); --dk-card-lift: 0 2px 4px rgb(0 0 0 / 40%), 0 18px 44px -8px rgb(0 0 0 / 75%);
+  --dk-well: radial-gradient(600px 500px at 50% 30%, rgb(240 176 74 / 9%), transparent), #1a1613;
+  --dk-scrim: rgb(6 5 5 / 66%); --dk-open-edge: inset 0 0 0 1px rgb(255 255 255 / 10%), 0 30px 80px rgb(0 0 0 / 60%);
+}
+:root[data-theme='light'] .dk {
+  --dk-wood: #e6ddcd; --dk-wood-up: #faf8f3; --dk-glow: rgb(255 246 224 / 80%);
+  --dk-edge: inset 0 0 0 1px rgb(60 45 20 / 9%), inset 0 1px 0 rgb(255 255 255 / 60%), 0 30px 60px -34px rgb(60 45 20 / 45%);
+  --dk-card: rgb(255 253 248 / 98%); --dk-card-lift: 0 2px 4px rgb(60 45 20 / 12%), 0 18px 44px -8px rgb(60 45 20 / 38%);
+  --dk-well: radial-gradient(600px 500px at 50% 30%, rgb(255 246 224 / 80%), transparent), #ebe3d5;
+  --dk-scrim: rgb(244 243 239 / 68%); --dk-open-edge: inset 0 0 0 1px rgb(60 45 20 / 9%), 0 30px 80px rgb(60 45 20 / 30%);
+}
+/* No transform, filter, containment or stacking context from here down to the pile: grown, it is fixed to the window. */
+.dk-desk { width: min(1240px, 100%); margin-inline: auto; }
+.dk h2 { font-size: var(--font-size-headline); letter-spacing: var(--letter-spacing-headline); line-height: 24px; }
+
+/* ---- the head ---- */
+.dk-head { display: flex; align-items: center; justify-content: space-between; height: 40px; margin-bottom: 14px; }
+.dk-state { display: flex; align-items: center; gap: var(--space-8); font-size: var(--font-size-body); color: var(--colour-text-secondary); }
+.dk-state > i { flex: none; width: var(--size-status-dot); height: var(--size-status-dot); border-radius: 50%; background: var(--colour-accent); }
+.dk-state.ok > i { background: var(--colour-ok); }
+.dk-state.old .btn { margin-right: calc(var(--space-14) * -1); color: var(--colour-text-primary); }
+
+/* ---- the wood ---- */
+.dk-top { position: relative; height: 678px; border-radius: var(--radius-modal); overflow: hidden; background: radial-gradient(720px 620px at 270px 250px, var(--dk-glow), transparent 72%), var(--dk-wood); box-shadow: var(--dk-edge); }
+.dk-main { position: absolute; left: 32px; top: 0; bottom: 0; width: 488px; }
+.dk-side { position: absolute; left: 568px; right: 32px; top: 24px; bottom: 24px; display: flex; flex-direction: column; }
+.dk-came { flex: none; height: 302px; }
+.dk-low { display: flex; flex: 1; gap: 40px; min-height: 0; }
+.dk-post { flex: none; width: 292px; }
+.dk-notes { flex: 1; min-width: 0; }
+.dk-line { display: flex; align-items: center; justify-content: space-between; height: 32px; margin-bottom: 10px; }
+.dk-line .btn { margin-right: calc(var(--space-14) * -1); color: var(--colour-text-secondary); }
+@media (hover: hover) { .dk-line .btn:hover { color: var(--colour-text-primary); } }
+
+/* Where the pile lies: grown, its scrim stands before it. */
+.dk-own { display: contents; }
+.dk-pile { position: absolute; inset: 0; }
+
+/* While the first answer is on its way, and when it does not come. */
+.dk-main > .wait { position: absolute; }
+body:has(#page .dk-main > .wait) > .wait { display: none; }
+.dk-main.dk-whole { left: 0; right: 0; width: auto; }
+.dk-fail { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--space-8); padding: var(--space-24); text-align: center; color: var(--colour-text-secondary); }
+.dk-fail h2 { margin-top: var(--space-8); font-size: var(--font-size-title-2); line-height: 1.2; letter-spacing: var(--letter-spacing-title-2); color: var(--colour-text-strong); }
+.dk-fail p { max-width: 400px; overflow-wrap: anywhere; }
+.dk-fail .btn { margin-top: var(--space-12); }
+
+/* ---- the card with a question, and what stands alone in the pile's place ---- */
+.dk-ask { position: absolute; left: 0; right: 0; bottom: 20px; z-index: 9; padding: 18px 20px 20px; border-radius: 22px; background: var(--dk-card); box-shadow: var(--glass-edge), var(--dk-card-lift); }
+.dk-ask-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
+.dk-ask-top > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-q:is(h2) { margin-top: 8px; font-size: var(--font-size-title-2); font-weight: var(--font-weight-semibold); line-height: 1.2; letter-spacing: var(--letter-spacing-title-2); color: var(--colour-text-strong); overflow-wrap: anywhere; }
+.dk-why { margin-top: 4px; font-size: var(--font-size-callout); line-height: 1.4; color: var(--colour-text-secondary); overflow-wrap: anywhere; }
+.dk-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+.dk-acts .btn { height: 40px; max-width: 100%; }
+.dk-clear { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; padding-bottom: 14px; text-align: center; }
+.dk-clear > h2 { margin-top: 26px; font-size: var(--font-size-display); line-height: 1.1; letter-spacing: var(--letter-spacing-display); color: var(--colour-text-strong); }
+.dk-clear > p { margin-top: 10px; font-size: var(--font-size-headline); color: var(--colour-text-secondary); }
+
+/* ---- what has grown open ---- */
+.dk-layer { position: fixed; inset: 0; z-index: 25; }
+.dk-layer.leaving { pointer-events: none; }
+.dk-dim { position: fixed; inset: 0; z-index: 25; background: var(--dk-scrim); }
+.dk-layer > .dk-dim { z-index: auto; }
+/* Over another that is open, the one beneath has its scrim already. */
+.dk-layer ~ .dk-layer > .dk-dim { background: none; }
+.dk-open, .dk-pile.dk-grown {
+  position: fixed; inset: 92px auto auto 50%; width: 1240px; max-width: calc(100% - 48px); height: 730px; margin-left: max(-620px, calc(24px - 50%));
+  overflow: hidden; border-radius: var(--radius-modal); background: var(--dk-wood-up); box-shadow: var(--dk-open-edge); outline: none;
+}
+.dk-pile.dk-grown { z-index: 25; }
+.dk-pile.dk-grown.leaving { pointer-events: none; }
+.dk-body { display: grid; grid-template-columns: minmax(0, 1fr) 400px; height: 100%; }
+.dk-open.lately .dk-body { display: flex; flex-direction: column; }
+.dk-x { position: absolute; right: 22px; top: 22px; z-index: 3; width: 40px; height: 40px; background: var(--colour-fill); }
+.dk-well { overflow-y: auto; overscroll-behavior: contain; padding: 36px 0 60px; background: var(--dk-well); }
+.dk-well > .dk-big { width: 640px; margin: 0 auto; }
+.dk-col { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; padding: 84px 36px 28px; }
+.dk-col h2 { font-size: 28px; line-height: 1.15; letter-spacing: var(--letter-spacing-title); color: var(--colour-text-strong); text-wrap: balance; overflow-wrap: anywhere; }
+.dk-col .dk-why { margin-top: 10px; font-size: var(--font-size-body); }
+.dk-col .dk-acts.tall { flex-direction: column; align-items: stretch; margin-top: 24px; }
+.dk-col .dk-acts.tall > .btn { height: 48px; font-size: var(--font-size-headline); }
+.dk-facts { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px 12px; margin-top: auto; padding-top: 24px; font-size: var(--font-size-callout); line-height: 1.35; }
+.dk-facts dt { color: var(--colour-text-tertiary); }
+.dk-facts dd { display: flex; align-items: center; gap: 7px; min-width: 0; overflow-wrap: anywhere; }
+/* The desk under it does not scroll along. */
+html:has(#page .dk[data-open]) { overflow: hidden; }
+
+/* A picture of a thing on its way, over everything. */
+.dk-fly { position: fixed; z-index: 90; margin: 0; pointer-events: none; transform-origin: 0 0; }
+
+/* ---- a lower window, down to 768: everything gives a little ---- */
+@media (width >= 900px) and (height < 862px) {
+  .dk-top { height: clamp(612px, 100dvh - 184px, 678px); }
+  .dk-side { top: 18px; bottom: 16px; }
+  .dk-came { height: 284px; }
+  .dk-post { width: 240px; }
+  .dk-line { margin-bottom: 6px; }
+  .dk-open, .dk-pile.dk-grown { top: 76px; height: min(730px, 100dvh - 92px); }
+  .dk-col { padding-top: 76px; }
+}
+
+/* ---- 900 to 1179 ---- */
+@media (900px <= width < 1180px) {
+  .dk-main { left: 24px; width: 40%; }
+  .dk-side { left: calc(40% + 56px); right: 24px; }
+  .dk-low { gap: 24px; }
+  .dk-post { width: 212px; }
+  .dk-body { grid-template-columns: minmax(0, 1fr) 360px; }
+  .dk-col { padding-inline: 28px; }
+  .dk-well > .dk-big { width: calc(100% - 56px); }
+}
+
+/* ---- one column: a phone, and a window narrower than 900 ---- */
+@media (width < 900px) {
+  .dk-desk { max-width: 560px; }
+  .dk-top { height: auto; padding: 0 16px 28px; overflow: clip; background: radial-gradient(420px 460px at 50% 200px, var(--dk-glow), transparent 72%), var(--dk-wood); }
+  .dk-main, .dk-side { position: relative; inset: auto; width: auto; }
+  .dk-main { height: 500px; margin: 0 -6px; }
+  .dk-main:is(.dk-has-pile, .dk-has-letters) { height: 560px; }
+  .dk-main.dk-whole { left: auto; right: auto; }
+  .dk-ask { bottom: 0; padding: 16px 16px 18px; }
+  .dk-q:is(h2) { font-size: 22px; }
+  .dk-clear > h2 { margin-top: 20px; font-size: var(--font-size-title-1); }
+  .dk-came { height: auto; margin-top: 32px; }
+  .dk-low { display: block; }
+  .dk-post { width: auto; margin-top: 32px; }
+  .dk-notes { margin-top: 32px; }
+
+  .dk-open, .dk-pile.dk-grown { inset: 0; width: 100%; max-width: none; height: 100%; margin: 0; border-radius: 0; }
+  .dk-body { display: flex; flex-direction: column; }
+  .dk-x { top: 16px; right: 16px; width: 44px; height: 44px; }
+  .dk-well { flex: 1; min-height: 0; padding: 74px 0 24px; }
+  .dk-well > .dk-big { width: min(640px, 100% - 32px); }
+  .dk-col { flex: none; max-height: 68%; padding: 18px 16px calc(var(--safe-bottom) + 12px); box-shadow: 0 -1px 0 var(--colour-line), 0 -18px 40px -18px rgb(0 0 0 / 50%); }
+  .dk-col h2 { font-size: 22px; }
+  .dk-col .dk-why { margin-top: 4px; font-size: var(--font-size-callout); }
+  .dk-col .dk-acts.tall { flex-direction: row; margin-top: 14px; }
+  .dk-col .dk-acts.tall > .btn { flex: 1 1 auto; height: 44px; font-size: var(--font-size-body); }
+  .dk-facts { gap: 8px 12px; margin-top: 0; padding-top: 16px; }
+}
+/* A wider paper is longer, and the pile must hold it. */
+@media (480px <= width < 900px) { .dk-main:is(.dk-has-pile, .dk-has-letters) { height: 780px; } }
+@media (width < 700px) {
+  .dk-head { display: block; height: auto; margin-bottom: 16px; }
+  .dk-state { margin-top: 2px; font-size: var(--font-size-callout); }
+  .dk-state.old { justify-content: space-between; }
+  .dk-state.old .btn { flex: none; }
+  /* To both edges, and on under the bar at the foot. */
+  .dk-top { min-height: calc(100dvh - var(--safe-top) - 84px); margin-inline: calc(var(--space-16) * -1); padding-bottom: calc(var(--safe-bottom) + 120px); border-radius: var(--radius-modal) var(--radius-modal) 0 0; }
+}
+
+/* ---- a finger ---- */
+@media (pointer: coarse) { .dk-acts .btn, .dk-line .btn { height: var(--size-touch); } }

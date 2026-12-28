@@ -2,26 +2,15 @@
 
 .l-at-desk, .l-at-open, .l-at-view {
   --lip: color-mix(in srgb, var(--colour-accent) 7%, #1c1c1f);
-  --tray-top: #08080a;
-  --tray-foot: #111113;
-  --tray-ink: rgb(255 255 255 / 92%);
-  --tray-quiet: rgb(255 255 255 / 66%);
-  --tray-step: #f0b04a;
   --tab: #75623f;
   --tab-ink: #fff6e2;
   --tab-over: #8b754c;
   --tab-line: #a98d5b;
   --tab-on: var(--colour-accent);
   --tab-on-ink: var(--colour-on-accent);
-  --leaf: #f3f0e8;
-  --leaf-head: #f0b04a;
-  --leaf-head-ink: #191204;
 }
-/* The tray stays dark in both themes. */
 .l-at-desk:where([data-theme='light'] *), .l-at-open:where([data-theme='light'] *), .l-at-view:where([data-theme='light'] *) {
   --lip: #26231f;
-  --tray-top: #16130f;
-  --tray-foot: #1d1a16;
   --tab: #e3d2ac;
   --tab-ink: #3d2f12;
   --tab-over: #d8c293;

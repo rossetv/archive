@@ -75,7 +75,7 @@ test('a choice of model is saved at once, and each job can be tried', async ({ p
   }
 
   await menu(page, FILES).selectOption('openai/gpt-4.1');
-  await expect(panel(page).locator('.saved-mark')).toHaveText('Saved');
+  await expect(panel(page).locator('.saved-mark.on:not(.busy)')).toHaveText('Saved');
   // An answer is about the model that was asked.
   await expect(job(page, 'classify').locator('.said')).toHaveText('');
   const put = calls.at(-1);
@@ -113,7 +113,7 @@ test('a reading asked for before a save does not put the old model back', async 
   await panel(page).getByRole('button', { name: `Try it: ${READS}` }).click();
   await reading;
   await menu(page, FILES).selectOption('openai/gpt-4.1');
-  await expect(panel(page).locator('.saved-mark')).toHaveText('Saved');
+  await expect(panel(page).locator('.saved-mark.on:not(.busy)')).toHaveText('Saved');
   const late = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith('/api/settings/ai'));
   answer();
   await (await late).finished();
@@ -136,7 +136,7 @@ test('another model for search by meaning is asked about before anything is sent
 
   await menu(page, SEARCHES).selectOption(large);
   await question.getByRole('button', { name: 'Change it' }).click();
-  await expect(panel(page).locator('.saved-mark')).toHaveText('Saved');
+  await expect(panel(page).locator('.saved-mark.on:not(.busy)')).toHaveText('Saved');
   expect(calls.map((c) => c.body.embed.model)).toEqual(['text-embedding-3-large']);
 
   // Off costs nothing and is not asked about; on again does.
@@ -481,7 +481,7 @@ test('a model saved only on trying again is the one Try it tries', async ({ page
   await page.goto('/#/settings/ai');
   await menu(page, FILES).selectOption('openai/gpt-4.1');
   await panel(page).getByRole('button', { name: 'Try again' }).click();
-  await expect(panel(page).locator('.saved-mark')).toHaveText('Saved');
+  await expect(panel(page).locator('.saved-mark.on:not(.busy)')).toHaveText('Saved');
   await panel(page).getByRole('button', { name: `Try it: ${FILES}` }).click();
   await expect.poll(() => tried.map((t) => t.model)).toEqual(['gpt-4.1']);
 });

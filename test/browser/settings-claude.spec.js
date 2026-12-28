@@ -120,7 +120,7 @@ test('Claude Code is allowed with the sign-in settings as they are, version and 
   expect(sent.version).toBe(before.version);
   expect(sent.allow_loopback_redirects).toBe(true);
   expect(sent.public_url).toBe(before.public_url);
-  await expect(panel(page).locator('.saved-mark.on')).toBeVisible();
+  await expect(panel(page).locator('.saved-mark.on:not(.busy)')).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
 });
 

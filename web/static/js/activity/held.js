@@ -8,7 +8,7 @@ import { A, count, focusNear } from './ui.js';
 
 // Why a message is held: in a few words for its row, and in full.
 const WHY = {
-  unknown: ['Not an allowed sender', 'The sender is not listed under Who may send in.'],
+  unknown: ['Not an allowed sender', 'The sender is not listed under Who can send things in.'],
   auth: ['May be forged: the sender couldn’t be checked', 'It could not be checked that this sender really sent it, so it may be forged.'],
   no_upload: ['Its person may not upload', 'The person this sender’s mail is filed for may not upload documents.'],
   failed: ['Filing it failed', 'Filing it failed.'],
@@ -179,7 +179,7 @@ function ways(picked) {
     picked(always);
   } }, h('span', { class: 'radio' }), h('span', null, h('span', { class: 't' }, title), h('span', { class: 's' }, words)));
   const group = h('div', { class: 'held-ways', role: 'radiogroup', 'aria-label': 'What to file' },
-    way(false, 'Only this email', 'The sender is not added to Who may send in.'),
+    way(false, 'Only this email', 'The sender is not added to Who can send things in.'),
     way(true, 'This sender from now on', 'Also files their other held mail and what they send later. Mail that fails the sender check, or cannot be filed whole, stays held.'));
   const paint = radios(group);
   return group;
@@ -224,7 +224,7 @@ async function holdSheet(m) {
     h('div', { class: 'panel-body' }, choices, users.length
       ? h('div', null, h('label', null, h('span', { class: 'label' }, 'File as'), select),
         h('p', { class: 'hint held-as', id: 'held-as-hint' }, whose, ' is filed with this person’s permissions.',
-          !choices && m.from && ' The sender is not added to Who may send in.'))
+          !choices && m.from && ' The sender is not added to Who can send things in.'))
       : h('p', { class: 'hint' }, 'Nobody you can choose may add documents.')),
     h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn dlg-cancel', onclick: () => sheet.close() }, 'Cancel'), go));
   sheet = ctx.sheet(content, { label: heading });

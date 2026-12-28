@@ -730,7 +730,9 @@ export async function changes(ctx, id, { all = false, onUndone } = {}) {
   const total = Math.max(0, ...batch.map((r) => (r.state === 'ended' ? r.documents : r.done)));
   const none = first.unseen && !first.changed;
   const counted = total ? `${count(first.changed)} of ${count(total)} changed` : `${docs(first.changed)} changed`;
-  const shownIn = dialog(ctx, { title: none ? 'What changed' : counted, desc: batch.map(nameOf).join(' · '), wide: true }, (close) => {
+  // The Undo's question goes with the list it stands in.
+  let asked;
+  const shownIn = dialog(ctx, { title: none ? 'What changed' : counted, desc: batch.map(nameOf).join(' · '), wide: true, onClose: () => asked?.close() }, (close) => {
     // Where all of it is about one detail, a panel need not name it on every line.
     const list = h('ul', { class: ['rp', 'changes', batch.length === 1 && run.key && 'rp-one'] }, first.documents.map(changedDocument));
     let { next } = first;
@@ -752,7 +754,29 @@ export async function changes(ctx, id, { all = false, onUndone } = {}) {
       }),
     }, 'Show more');
     const rest = first.changed - shown;
-    const takeBack = () => async () => {
+    // In a panel the Undo asks first, where it stands. It asks the panel, so that Esc and a phone's Back answer it
+    // and not the list: in the panel's second place, as a question in the first would take the list away.
+    const askFirst = () => {
+      let el;
+      const restore = () => {
+        el.remove();
+        undo.hidden = false;
+        undo.focus();
+      };
+      const answer = () => { asked.close(); restore(); };
+      const keepIt = h('button', { type: 'button', class: 'btn small', onclick: answer }, 'Cancel');
+      const yes = h('button', { type: 'button', class: 'btn small danger', onclick: () => { answer(); busy(undo, takeBack); } }, 'Undo all');
+      asked = ctx.sheet([h('p', null, 'Every one of these goes back. What you changed yourself since stays.'), h('div', { class: 'acts' }, yes, keepIt)],
+        { label: 'Undo all', foot: true, onClose: () => { if (el) restore(); } });
+      el = asked.panel;
+      // The place it was given stays empty: the question stands where its button did.
+      el.parentElement.hidden = true;
+      el.classList.add('rp-sure');
+      undo.hidden = true;
+      undo.before(el);
+      keepIt.focus();
+    };
+    const takeBack = async () => {
       try {
         const out = await api.post(`/api/reprocess/${id}/undo`);
         close();
@@ -761,25 +785,14 @@ export async function changes(ctx, id, { all = false, onUndone } = {}) {
         changed({ undone: { ids: batch.map((r) => r.id), count: whole ? out.count : undefined } });
         onUndone?.(out);
       } catch (e) {
-        if (e.status === 403) { asked?.remove(); undo.hidden = false; undo.replaceWith(h('span', { class: 'undo-all t2' }, 'Some documents are not yours to change')); return; }
+        if (e.status === 403) { undo.replaceWith(h('span', { class: 'undo-all t2' }, 'Some documents are not yours to change')); return; }
         ctx.toast(refusal(e), { kind: 'bad' });
         changed();
       }
     };
-    let asked;
-    // In a panel the Undo asks first, where it stands: a second question would take the list away.
-    const askFirst = () => {
-      const keepIt = h('button', { type: 'button', class: 'btn small', onclick: () => { asked.remove(); undo.hidden = false; undo.focus(); } }, 'Cancel');
-      const yes = h('button', { type: 'button', class: 'btn small danger', onclick: () => busy(yes, takeBack()) }, 'Undo all');
-      asked = h('div', { class: 'rp-sure', role: 'group', 'aria-label': 'Undo all' },
-        h('p', null, 'Every one of these goes back. What you changed yourself since stays.'), h('div', { class: 'acts' }, yes, keepIt));
-      undo.hidden = true;
-      undo.before(asked);
-      keepIt.focus();
-    };
     const undo = run?.can.includes('undo') && h('button', {
       type: 'button', class: 'btn undo-all',
-      onclick: () => (undo.closest('.asked') ? askFirst() : busy(undo, takeBack())),
+      onclick: () => (undo.closest('.asked') ? askFirst() : busy(undo, takeBack)),
     }, icon('undo', 's'), 'Undo all');
     return {
       body: [first.documents.length ? list : h('p', { class: 'hint' }, none ? 'Nothing you can see changed.' : 'Nothing changed.'), more,

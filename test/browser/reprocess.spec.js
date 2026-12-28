@@ -787,3 +787,71 @@ test('with nothing filed, new words saved on the sheet bring up no message over 
   await page.waitForTimeout(1500);
   expect(await messages(page).count()).toBe(0);
 });
+
+test.describe('the question before “Undo all” in a panel', () => {
+  const list = (page) => question(page, 'What changed');
+  const asked = (page) => page.getByRole('group', { name: 'Undo all' });
+  async function askedOf(page) {
+    await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [made({ way: 'redo', name: 'Team', changed: 1, can: ['undo'] })] } }));
+    const changes = { changed: 1, unseen: false, next: '', documents: [{ id: 1, title: 'School fees', changes: [{ detail: 'Team', before: 'Under-12s', after: 'Seniors' }] }] };
+    await page.route('**/api/reprocess/7/changes*', (r) => r.fulfill({ json: changes }));
+    const undos = [];
+    await page.route('**/api/reprocess/7/undo', (r) => { undos.push(r); return r.fulfill({ json: { count: 1, unseen: false, skipped: [] } }); });
+    await home(page);
+    await job(page, '1 of 218 changed').getByRole('button', { name: 'See what changed' }).click();
+    await list(page).getByRole('button', { name: 'Undo all' }).click();
+    await expect(asked(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
+    return undos;
+  }
+  async function stayed(page) {
+    await expect(asked(page)).toHaveCount(0);
+    await expect(list(page).locator('.changes li')).toContainText('School fees');
+    await expect(list(page).getByRole('button', { name: 'Undo all' })).toBeFocused();
+  }
+
+  test('Esc answers the question alone, and the next Esc turns the list back', async ({ page }) => {
+    const undos = await askedOf(page);
+    await page.keyboard.press('Escape');
+    await stayed(page);
+    await page.keyboard.press('Escape');
+    await expect(list(page)).toHaveCount(0);
+    await expect(panel(page)).toBeVisible();
+    expect(undos).toHaveLength(0);
+  });
+
+  test('Back on a phone answers the question alone', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'elsewhere Back leaves the panel');
+    const undos = await askedOf(page);
+    await page.evaluate(() => { history.back(); });
+    await stayed(page);
+    await expect(panel(page)).toBeVisible();
+    expect(undos).toHaveLength(0);
+  });
+
+  test('a list turned back while it asks leaves no question behind for Esc to answer', async ({ page }) => {
+    const undos = await askedOf(page);
+    await list(page).getByRole('button', { name: /^(All details|Back)$/ }).click();
+    await expect(list(page)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toHaveCount(0);
+    expect(undos).toHaveLength(0);
+  });
+
+  test('Esc after the yes does not stop it: it is undone once and said', async ({ page }) => {
+    await askedOf(page);
+    let go;
+    const held = new Promise((resolve) => { go = resolve; });
+    const sent = [];
+    await page.route('**/api/reprocess/7/undo', async (r) => {
+      sent.push(r);
+      await held;
+      await r.fulfill({ json: { count: 1, unseen: false, skipped: [] } });
+    });
+    await asked(page).getByRole('button', { name: 'Undo all' }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    await page.keyboard.press('Escape');
+    go();
+    await expect(page.locator('.toasts .msg').filter({ hasText: /^Put back 1 document$/ })).toBeVisible();
+    expect(sent).toHaveLength(1);
+  });
+});

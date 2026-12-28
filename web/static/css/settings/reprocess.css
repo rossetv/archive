@@ -79,7 +79,7 @@
 .rp-page .rp-foot.rp-foot { display: flex; flex-flow: row wrap; justify-content: space-between; align-items: center; gap: var(--space-8); background: none; }
 .rp-page .rp-foot .run-done { display: none; }
 .rp-page .rp-foot > .undo-all { order: -1; margin-right: 0; }
-.rp-page .rp-sure { display: grid; flex-basis: 100%; gap: var(--space-10); font-size: var(--font-size-callout); line-height: 20px; }
+.rp-page .rp-sure.asked.offer { display: grid; padding: 0; border-radius: 0; background: none; flex-basis: 100%; gap: var(--space-10); font-size: var(--font-size-callout); line-height: 20px; }
 
 /* What is asked from a line of the sheet stands above the paper, in line with it. */
 .rp.rp-offer:is(:where(.p-filing .sheet-box) > *), .rp-q.asked:is(:where(.p-filing .sheet-box) > *) { margin: 18px var(--space-12) 0 36px; }

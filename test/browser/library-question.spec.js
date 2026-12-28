@@ -170,6 +170,9 @@ test('an answer by the keyboard leaves the focus on the next one', async ({ page
   await page.keyboard.press('Enter');
   await expect(question(page)).not.toHaveText('Is this for Alex or Sam?');
   await expect(note(page).locator('.l-note-opts :is(button, input)').first()).toBeFocused();
+  await read(page);
+  await note(page).getByRole('button', { name: 'Not now' }).press('Enter');
+  await expect(note(page).locator('.l-note-opts :is(button, input)').first()).toBeFocused();
 });
 
 test('a locked file can be put in Trash from its note, and brought back', async ({ page, standin }) => {
@@ -185,7 +188,91 @@ test('a locked file can be put in Trash from its note, and brought back', async 
   await expect(note(page)).toContainText('1 of 4');
 });
 
-test('a refused key is one note for all it holds up', async ({ page, standin }) => {
+test('a double click on Trash takes one paper, not the next one unread', async ({ page, standin }) => {
+  await mailWaits(page, standin, ['locked', 'locked'], 'locked');
+  await expect.poll(async () => (await waiting(page)).filter((d) => d.cause === 'locked').length).toBe(2);
+  await page.goto('/#/library');
+  await expect(answer(page, 'Trash')).toBeVisible();
+  await read(page);
+  const sent = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/trash')) sent.push(r.url()); });
+  await page.evaluate(async () => {
+    const trash = () => [...document.querySelectorAll('.l-note-opts button')].find((b) => b.textContent === 'Trash');
+    const second = () => trash().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+    const first = trash();
+    first.click();
+    second();
+    while (!trash() || trash() === first) await new Promise((done) => setTimeout(done, 10));
+    second();
+  });
+  await waiting(page);
+  expect(sent).toHaveLength(1);
+});
+
+test('the second click of the double click that opens a paper large answers nothing', async ({ page }) => {
+  await goTo(page, 'Service plan');
+  const sent = patches(page);
+  // Long enough for the question itself to be an old one.
+  await page.waitForTimeout(1100);
+  await page.getByRole('link', { name: 'Look at Service plan' }).click();
+  const sam = page.getByRole('dialog', { name: 'Service plan' }).getByRole('button', { name: 'Sam', exact: true });
+  await sam.dispatchEvent('click', { detail: 2 });
+  await waiting(page);
+  expect(sent).toEqual([]);
+});
+
+// The scan asks who it is from as well as when.
+async function twoFields(page) {
+  await page.route('**/api/documents/*/review', async (route) => {
+    const response = await route.fetch();
+    const review = await response.json();
+    if (review.doubts[0]?.field === 'date') review.doubts = [...review.doubts, { field: 'sender', why: '', guess: null, others: [] }];
+    await route.fulfill({ response, json: review });
+  });
+  await goTo(page, 'Scan 27 December');
+  await expect(question(page)).toHaveText('Who is it from, and when?');
+}
+
+test('a refused Save leaves both fields, and the name can be put right', async ({ page, expectError }) => {
+  await twoFields(page);
+  const sent = patches(page);
+  await page.route('**/api/documents/*', (route) => {
+    if (route.request().method() !== 'PATCH' || sent.length > 1) return route.fallback();
+    expectError(400, new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 400, json: { error: 'That name is too long' } });
+  });
+  const from = note(page).getByLabel('From', { exact: true });
+  await from.fill('Corner Hardware and Sons');
+  await note(page).getByLabel('Date', { exact: true }).fill('2026-12-27');
+  await press(page, 'Save');
+  await expect(note(page).getByRole('alert')).toBeVisible();
+  await expect(note(page).getByLabel('Date', { exact: true })).toHaveValue('2026-12-27');
+  await expect(from).toHaveValue('Corner Hardware and Sons');
+  await from.fill('Corner Hardware');
+  await press(page, 'Save');
+  await expect(toast(page, /^Filed in Household.*from Corner Hardware/)).toBeVisible();
+  expect(sent[1]).toMatchObject({ sender: { name: 'Corner Hardware' }, date: '2026-12-27' });
+});
+
+test('a name typed on the form of two is named on leaving, and comes back where it was', async ({ page }) => {
+  await twoFields(page);
+  await note(page).getByLabel('From', { exact: true }).fill('Corner Hardware');
+  const leave = async () => {
+    await page.getByRole('link', { name: /^Activity/ }).first().click();
+    const ask = page.getByRole('dialog', { name: 'Leave without saving?' });
+    await expect(ask).toContainText('“Corner Hardware” is not sent yet.');
+    await ask.getByRole('button', { name: 'Keep editing' }).click();
+  };
+  await leave();
+  await press(page, 'Not now');
+  await expect(question(page)).not.toHaveText('Who is it from, and when?');
+  await leave();
+  for (let i = 0; i < 3 && await question(page).textContent() !== 'Who is it from, and when?'; i++) await press(page, 'Not now');
+  await expect(note(page).getByLabel('From', { exact: true })).toHaveValue('Corner Hardware');
+  await expect(note(page).getByLabel('Date', { exact: true })).toHaveValue('');
+});
+
+test('a refused key is one note for all it holds up',async ({ page, standin }) => {
   await page.goto('/#/trash');
   await standin.control('/ai', { mode: 'badkey' });
   await mailWaits(page, standin, ['text-pdf'], 'key_refused');

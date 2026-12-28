@@ -34,6 +34,8 @@ let on = null;
 let pressed = null;
 let refused = '';
 let answeringAll = false;
+// A save is on its way. The sitting may say more than once that it has ended.
+let saving = false;
 let waitTimer = 0;
 let queued = false;
 let refocus = null;
@@ -58,6 +60,8 @@ export function asking() {
 // at: 'desk' or 'view', one of them at a time.
 export function note(d, { at = 'desk', settled: done = false } = {}) {
   box ||= h('div', { class: 'l-note', hidden: true, onkeydown: onKey });
+  // The note moves between the desk and the large paper, so other buttons lie under the pointer.
+  if (box.dataset.at !== at) sit?.moved();
   box.dataset.at = at;
   if (at === 'view') viewed = d.id;
   else settled = done;
@@ -110,7 +114,7 @@ function stop() {
   sit = box = on = pressed = refocus = waited = null;
   drafts = new Map();
   drawn = refused = '';
-  settled = answeringAll = false;
+  settled = answeringAll = saving = false;
 }
 
 // A message about what was just pressed stands under the answers, where it is in sight.
@@ -118,8 +122,8 @@ function toast(text, opts = {}) {
   const here = pressed && sit?.step === pressed && opts.kind !== 'ok' && !opts.undo && box && !box.hidden && box.checkVisibility();
   if (!here) return M.ctx.toast(text, opts);
   refused = text;
-  refocus = null;
   render();
+  follow();
   return { close() {}, shown: () => false, update() {} };
 }
 
@@ -142,8 +146,8 @@ const seen = {
   wrong(text) {
     if (!box || box.hidden || !box.checkVisibility()) return false;
     refused = text;
-    refocus = null;
     render();
+    follow();
     return true;
   },
   // While every answer of a form is handed over, there is no field to write one into.
@@ -154,11 +158,14 @@ const seen = {
   },
   busy(is) {
     clearTimeout(waitTimer);
+    const ended = saving && !is;
+    saving = is;
     if (!box) return;
     for (const input of inputs()) input.readOnly = is;
     if (!is) {
       box.removeAttribute('aria-busy');
       box.querySelector('[data-waiting]')?.removeAttribute('data-waiting');
+      if (!ended) return;
       // Counts, the tray and the paper on show are not what they were.
       dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] }));
       if (box.dataset.at === 'view') view.answered?.();
@@ -208,7 +215,8 @@ function redraw() {
 function follow() {
   if (!refocus || !box) return;
   const { step, at } = refocus;
-  if (!sit.ended && sit.step === step && step.at === at) return;
+  // The same question can be drawn anew under the focus, which then has nowhere to be.
+  if (!sit.ended && sit.step === step && step.at === at && document.activeElement !== document.body) return;
   if (sit.loading) return;
   const next = !box.hidden && box.querySelector('.l-note-opts :is(button, input), .l-note-next');
   if (!next && !sit.ended) return;
@@ -254,7 +262,7 @@ function rest(done) {
 function footOf() {
   const n = waiting().length;
   return h('div', { class: 'l-note-foot' }, h('span', null, n > 1 ? `1 of ${n}` : 'The last one'),
-    n > 1 && h('button', { type: 'button', class: 'l-note-later', 'data-nav': true, onclick: () => sit.next() }, 'Not now'));
+    n > 1 && h('button', { type: 'button', class: 'l-note-later', 'data-nav': true, onclick: (e) => act(e, () => sit.press(on, () => sit.next(), e)) }, 'Not now'));
 }
 
 // A press the sitting takes: what to show the wait on, and where focus goes when it is answered.
@@ -270,8 +278,11 @@ function act(e, fn) {
 const button = (text, fn, more = '', attrs = {}) => h('button', { type: 'button', class: `l-note-opt${more ? ` l-note-${more}` : ''}`, 'data-nav': true, onclick: (e) => act(e, () => fn(e)), ...attrs }, ...[text].flat());
 const pickButton = (text, value, more = 'plain') => button(text, (e) => sit.answer(on, value, false, e), more);
 const goButton = (text, fn) => button(text, fn, 'go');
-const toReview = (text, step, more = 'go') => button(text, () => { openReview(M.ctx.navigate, paperOf(step).id); return false; }, more);
-const trash = (step) => can('trash') && button('Trash', () => { putInTrash(step); return false; }, 'plain');
+// A button for what is not an answer. A press meant for another question, or a second click, does nothing.
+const other = (text, fn, more) => button(text, (e) => sit.press(on, fn, e), more);
+const toReview = (text, step, more = 'go') => other(text, () => openReview(M.ctx.navigate, paperOf(step).id), more);
+// The first click also counts as a move, for a second one that comes before the paper has gone.
+const trash = (step) => can('trash') && other('Trash', () => { sit.moved(); putInTrash(step); }, 'plain');
 
 function paint(step) {
   const { title, why, opts, form, hard } = content(step);
@@ -286,9 +297,9 @@ function paint(step) {
 }
 
 function content(step) {
-  if (step.done) return { title: 'Sorted out', why: 'There is nothing left to settle.', opts: [button('Next', () => sit.next(), 'go l-note-next')] };
+  if (step.done) return { title: 'Sorted out', why: 'There is nothing left to settle.', opts: [other('Next', () => sit.next(), 'go l-note-next')] };
   if (step.key) return keyNote(step);
-  if (!step.data) return { title: 'This paper didn’t load', why: sit.problem.message, hard: true, opts: [button('Try again', () => { sit.reload(); return false; }, 'go')] };
+  if (!step.data) return { title: 'This paper didn’t load', why: sit.problem.message, hard: true, opts: [other('Try again', () => sit.reload(), 'go')] };
   const { data } = step;
   const q = data.doubts[step.at];
   if (q.field === 'none' || q.field === 'read') return hardNote(step, q);
@@ -416,7 +427,10 @@ async function putInTrash(step) {
   } catch (e) {
     // A lost answer may have been a yes.
     const now = (e.unanswered || e.status === 404) && await api.get(path).catch(() => null);
-    if (!now?.in_trash) return M.ctx.toast(`Not moved to Trash: ${e.message}`, { kind: 'bad' });
+    if (!now?.in_trash) {
+      refocus = null;
+      return M.ctx.toast(`Not moved to Trash: ${e.message}`, { kind: 'bad' });
+    }
   }
   sit?.drop(doc.id);
   M.ctx.refreshMe();

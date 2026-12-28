@@ -34,9 +34,9 @@ const lossSaid = () => {
 // By its words where it is one, else by how many there are.
 function unsentSaid() {
   const kept = R.steps.filter((s) => !s.done).flatMap((s) => [...s.typed].map((field) => [s, field, s.picks[field] ?? s.kept[field]]));
-  const here = unsent() && R.view.field().value.trim();
-  const { field } = doubt();
-  const all = unsent() ? [...kept.filter(([s, f]) => s !== cur() || f !== field), [cur(), field, here]] : kept;
+  const here = unsent() && R.view.field();
+  const field = here && fieldOf(here);
+  const all = here ? [...kept.filter(([s, f]) => s !== cur() || f !== field), [cur(), field, here.value.trim()]] : kept;
   const [, only, value] = all[0];
   if (all.length === 1 && value) return `“${shown(only, value)}” is not sent yet.`;
   return `${plural(all.length, 'answer')} ${all.length === 1 ? 'is' : 'are'} not sent yet.`;
@@ -52,6 +52,8 @@ const calledOf = (s) => (s.group ? plural(s.docs.length, 'document') : `“${nam
 // Asked about by its cause, without reading a document.
 const unopened = (step) => step.key || !!step.group;
 const doubt = () => cur().data?.doubts[cur().at] ?? { field: 'none' };
+// A form has a field for each of its questions, and says which one an input is for.
+const fieldOf = (input) => input.dataset.field || doubt().field;
 
 // Something of the person's is in the open field and not sent: typed, emptied, half typed, or changed and still
 // being worked on.
@@ -69,7 +71,7 @@ const typedPart = (field, value) => String((isMany(field) ? namesIn(value).pop()
 // holds the answers of theirs that have reached the server, if any have.
 function holding(sent) {
   const input = R.view.field();
-  const typedSince = unsent() && (input.validity.badInput || !sent || input.value.trim() !== typedPart(doubt().field, sent[doubt().field]));
+  const typedSince = unsent() && (input.validity.badInput || !sent || input.value.trim() !== typedPart(fieldOf(input), sent[fieldOf(input)]));
   return typedSince || Object.entries(cur().picks).some(([field, value]) => sent?.[field] !== value);
 }
 
@@ -294,7 +296,7 @@ async function check(step, stillHere) {
   }
   if (asAsked(data) === asAsked(before)) return;
   const touched = unsent() || Object.keys(step.picks).length > 0;
-  const typedNow = unsent() && { [doubt().field]: R.view.field().value };
+  const typedNow = unsent() && { [fieldOf(R.view.field())]: R.view.field().value };
   // After a lost answer the change may be the person's own.
   const own = step.lost || step.rerun;
   fresh(step, { ...typedOn(step), ...typedNow });
@@ -444,9 +446,10 @@ function keepTyped() {
 function stow() {
   const step = cur();
   if (!step?.data || step.done || R.ended || R.loading || !R.view.field()) return;
-  const { field } = doubt();
+  const input = R.view.field();
+  const field = fieldOf(input);
   if (unsent()) {
-    step.kept[field] = R.view.field().value;
+    step.kept[field] = input.value;
     step.typed.add(field);
     delete step.picks[field];
   } else if (field in step.kept) {
@@ -681,24 +684,28 @@ function summary(picks, ctx = R.ctx) {
   return text.join(', ') || 'As it is';
 }
 
+// Takes in what was answered to q, one of the step on show's questions. Nothing is sent yet.
+function record(q, value, byHand) {
+  const step = cur();
+  if (q.field === 'none' || q.field === 'read') return;
+  // Given with the box open, a name does what the button that opened it said.
+  if (!R.editing) delete step.how[q.field];
+  else if (value && step.how[q.field]) value = composed(step.data.doc, q, step.how[q.field], value);
+  step.picks[q.field] = value;
+  step.seen[q.field] = current(step.data.doc, q.field) ?? '';
+  step.typed[byHand ? 'add' : 'delete'](q.field);
+  delete step.kept[q.field];
+  const input = R.view.field();
+  // A suggestion taken with the field open is what the field says from here on, and is not something typed.
+  if (input && !byHand) {
+    input.value = input.defaultValue = typedPart(q.field, value);
+    delete input.dataset.changed;
+  }
+}
+
 function answer(value, byHand) {
   const step = cur();
-  const q = doubt();
-  if (q.field !== 'none' && q.field !== 'read') {
-    // Given with the box open, a name does what the button that opened it said.
-    if (!R.editing) delete step.how[q.field];
-    else if (value && step.how[q.field]) value = composed(step.data.doc, q, step.how[q.field], value);
-    step.picks[q.field] = value;
-    step.seen[q.field] = current(step.data.doc, q.field) ?? '';
-    step.typed[byHand ? 'add' : 'delete'](q.field);
-    delete step.kept[q.field];
-    const input = R.view.field();
-    // A suggestion taken with the field open is what the field says from here on, and is not something typed.
-    if (input && !byHand) {
-      input.value = input.defaultValue = typedPart(q.field, value);
-      delete input.dataset.changed;
-    }
-  }
+  record(doubt(), value, byHand);
   if (step.at < step.data.doubts.length - 1) {
     step.at++;
     R.editing = false;
@@ -707,6 +714,13 @@ function answer(value, byHand) {
     R.view.mark();
     return;
   }
+  submit(step);
+}
+
+// All that is still asked, from one press. The step stays where it is, so that a save that fails leaves every field up.
+function answerEach(answers) {
+  const step = cur();
+  answers.forEach(([value, byHand], i) => record(step.data.doubts[step.at + i], value, byHand));
   submit(step);
 }
 
@@ -1205,7 +1219,9 @@ const ACTIONS = {
   answer: (on, value, byHand, e) => once(on, e, () => answer(value, byHand)),
   // Every answer the document still asks for, as [value, byHand] each, from one press: one save.
   answerAll: (on, answers, e) => on?.at + answers.length === on?.step.data?.doubts.length
-    && once(on, e, () => answers.forEach(([value, byHand]) => answer(value, byHand))),
+    && once(on, e, () => answerEach(answers)),
+  // A press on something that is not an answer, told the same way.
+  press: (on, fn, e) => once(on, e, fn),
   drop: (id) => remove(id),
   asIs: (on, e) => once(on, e, () => answer()),
   retry: (on, e) => once(on, e, retry),

@@ -72,6 +72,48 @@ test('going back to the desk shows it at once, before it is checked', async ({ p
   await expect(folders.first()).toBeVisible();
 });
 
+test.describe('the desk on a phone, with a question up', () => {
+  test.use({ viewport: { width: 390, height: 700 } });
+
+  // The place is put back over a few frames.
+  const settled = (page) => page.evaluate(() => new Promise((done) => {
+    const frame = (n) => (n ? requestAnimationFrame(() => frame(n - 1)) : done(scrollY));
+    frame(6);
+  }));
+
+  for (const [by, go, back] of [
+    ['a paper’s page', async (page) => {
+      const id = await page.locator('.l-desk-asked').getAttribute('data-id');
+      await page.evaluate((paper) => { location.hash = `#/library?paper=${paper}`; }, id);
+      await page.getByRole('dialog').getByRole('link', { name: 'Open', exact: true }).click();
+      await expect(page.locator('.doc-title')).toBeVisible();
+    }, async (page) => {
+      await page.goBack();
+      await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }],
+    ['Activity', async (page) => {
+      await page.evaluate(() => { location.hash = '#/activity'; });
+      await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
+    }, (page) => page.goBack()],
+  ]) {
+    test(`Back from ${by} leaves the desk where it stood`, async ({ page }) => {
+      await page.goto('/#/library');
+      const note = page.locator('.l-desk .l-note-paper');
+      for (const y of [300, 800]) {
+        await expect(note).toBeVisible();
+        await page.waitForLoadState('networkidle');
+        await page.evaluate((to) => scrollTo(0, to), y);
+        expect(await settled(page)).toBe(y);
+        await go(page);
+        await back(page);
+        await expect(note).toBeVisible();
+        expect(Math.abs(await settled(page) - y)).toBeLessThanOrEqual(1);
+      }
+    });
+  }
+});
+
 test('a kept list is not shown for another search', async ({ page }) => {
   await page.goto(ALL);
   await expect(rows(page).first()).toBeVisible();

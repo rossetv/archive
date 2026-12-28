@@ -6,7 +6,7 @@ import { clear } from '../dom.js';
 import { drawAll } from '../library.js';
 import { PAGE, SORTS, FACETS, CORE, S, T, M, filterCount, resetFilters, selectionOn, ownFilters, isRange, valuesOf, setRange, addressAmount, pruneFilters, anyBackwards, isBackwards, filterParams, ordered, isOpen, layer, piled, layerClasses } from './state.js';
 import { patchRow } from './card.js';
-import { trayRows, redrawDesk } from './desk.js';
+import { trayRows, redrawDesk, questionLeft } from './desk.js';
 import { learnNames } from './more.js';
 import { drawBand } from './band.js';
 import { drawPaper } from './view.js';
@@ -360,7 +360,7 @@ export function apiQuery() {
 export function keepAnswer() {
   const whole = T.lib && T.loaded && !T.error;
   if (layer() === 'open') setAnswer(T.query, whole && Object.fromEntries(KEPT.map((k) => [k, T[k]])));
-  if (T.desk && !T.error) setDesk({ desk: T.desk, arrivals: T.deskArrivals, asked: T.deskAsked, piles: T.deskPiles, facets: T.all, base: T.base });
+  if (T.desk && !T.error) setDesk({ desk: T.desk, arrivals: T.deskArrivals, asked: T.deskAsked, piles: T.deskPiles, held: questionLeft(), facets: T.all, base: T.base });
 }
 
 // Draws what was kept for what is now asked for, and says whether there was any. It has still to be checked.
@@ -368,7 +368,7 @@ export function restore() {
   const desk = layer() === 'desk';
   const kept = desk ? getDesk() : getAnswer(apiQuery());
   if (!kept) return false;
-  if (desk) Object.assign(T, { desk: kept.desk, deskArrivals: kept.arrivals, deskAsked: kept.asked, deskPiles: kept.piles, all: kept.facets, facets: kept.facets, base: kept.base });
+  if (desk) Object.assign(T, { desk: kept.desk, deskArrivals: kept.arrivals, deskAsked: kept.asked, deskPiles: kept.piles, deskHeld: kept.held, all: kept.facets, facets: kept.facets, base: kept.base });
   else Object.assign(T, kept);
   Object.assign(T, { loaded: true, unchecked: true, layer: layer(), shown: addressQuery(null) });
   drawAll();
@@ -380,7 +380,7 @@ export function restore() {
 function dropKept() {
   setAnswer('', null);
   setDesk(null);
-  Object.assign(T, { unchecked: false, loaded: false, docs: [], matches: 0, next: '', marks: [], facets: null, arrivals: null, base: null, all: null, piles: null, desk: null, deskArrivals: null, deskAsked: null, deskPiles: null });
+  Object.assign(T, { unchecked: false, loaded: false, docs: [], matches: 0, next: '', marks: [], facets: null, arrivals: null, base: null, all: null, piles: null, desk: null, deskArrivals: null, deskAsked: null, deskPiles: null, deskHeld: null });
   clear(T.openEl);
   drawAll();
 }

@@ -61,11 +61,18 @@ export function asking() {
   return { paper: paperOf(step), place: open > 1 ? `1 of ${open}` : 'The last one', behind: [...step.docs.slice(1), ...rest.map(paperOf)] };
 }
 
+// Whether what waits is still to be read, so that nobody knows yet what is asked.
+export const awaited = () => can('edit') && (sit ? !sit.ready : T.deskArrivals?.needs_look_total > 0);
+
 // at: 'desk' or 'view', one of them at a time.
 export function note(d, { at = 'desk', settled: done = false } = {}) {
   box ||= h('div', { class: 'l-note', hidden: true, onkeydown: onKey });
   // The note moves between the desk and the large paper, so other buttons lie under the pointer.
-  if (box.dataset.at !== at) sit?.moved();
+  if (box.dataset.at !== at) {
+    sit?.moved();
+    // Its place on the desk stays as tall as it was, so that what lies below does not move.
+    if (at === 'view' && box.parentNode) box.parentNode.style.minHeight = getComputedStyle(box.parentNode).height;
+  }
   box.dataset.at = at;
   if (at === 'view') viewed = d.id;
   else settled = done;
@@ -84,13 +91,13 @@ function turnTo(d) {
   return sit.visit(d.id);
 }
 
-// What needs a look has changed.
-export function feed() {
+// What needs a look has changed. first: the paper to begin with, if it still waits.
+export function feed(first) {
   const list = T.deskArrivals;
   if (!list || !can('edit')) return;
   const read = { rows: list.needs_look, total: list.needs_look_total, asked: T.deskAsked ?? performance.now() };
   if (sit) sit.feed(read);
-  else if (read.total) start(read);
+  else if (read.total) start(read, read.rows.some((d) => d.id === first) ? first : undefined);
 }
 
 // Whether the Library may be left.

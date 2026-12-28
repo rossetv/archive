@@ -154,6 +154,7 @@ test('Back from page 17 is one step to the list where it was left, and Forward a
   }).toPass();
   await page.goBack();
   await expect(page).toHaveURL(/#\/library$/);
+  await expect(page.locator('.l-note-paper')).toBeVisible();
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(left);
   await page.goForward();
   await there();

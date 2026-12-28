@@ -75,14 +75,16 @@
 .drop.search-panel .m-item[aria-selected='true'] > .i { color: var(--colour-accent); }
 .drop.search-panel .m-item .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drop.search-panel .m-item .c { flex: none; font-variant-numeric: tabular-nums; }
-/* A phone gives a long reading the lines it takes, so that all that was understood can be read. */
+/* A long reading takes the lines it needs, so that all that was understood can be read. One line stays as tall as the
+   other rows of the panel. */
+.drop.search-panel .m-item:not(.doc) .what { line-height: calc(var(--size-control-small) + var(--space-4)); white-space: normal; }
+/* A filter's name goes to the next line with its value, which is cut where the line is too short for both. */
+.search-panel .what .pair { display: inline-flex; max-width: 100%; vertical-align: middle; white-space: pre; }
+.search-panel .what .pair .lead { flex: none; }
+.search-panel .what .pair .chip { flex: 0 1 auto; justify-content: flex-start; overflow: hidden; }
+.search-panel .what .pair bdi { overflow: hidden; text-overflow: ellipsis; }
 @media (width < 700px) {
-  .drop.search-panel .m-item:not(.doc) .what { padding-block: var(--space-4); line-height: calc(var(--size-control-small) + var(--space-4)); white-space: normal; }
-  /* A filter's name goes to the next line with its value, which is cut where the line is too short for both. */
-  .search-panel .what .pair { display: inline-flex; max-width: 100%; vertical-align: middle; white-space: pre; }
-  .search-panel .what .pair .lead { flex: none; }
-  .search-panel .what .pair .chip { flex: 0 1 auto; justify-content: flex-start; overflow: hidden; }
-  .search-panel .what .pair bdi { overflow: hidden; text-overflow: ellipsis; }
+  .drop.search-panel .m-item:not(.doc) .what { padding-block: var(--space-4); }
 }
 .search-panel .lead { color: var(--colour-text-secondary); }
 .search-panel .what b { font-weight: var(--font-weight-medium); }

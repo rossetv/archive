@@ -196,8 +196,8 @@ test('a long sender gives way before the warning on a row', async ({ page, isMob
   await expect(meta.locator('.look .st-l')).toBeInViewport({ ratio: 1 });
 });
 
-test('on a phone a reading keeps every filter, and a long name stays clear of its label', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 780 });
+for (const [screen, width] of [['a phone', 360], ['a laptop', 1440]]) test(`on ${screen} a reading keeps every filter, and a long name stays clear of its label`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
   await page.route('**/api/search/read*', async (route) => {
     const res = await route.fetch();
     const body = await res.json();

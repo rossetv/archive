@@ -744,8 +744,11 @@ function oneField(at, a, heading, set, clear) {
 function moreMenu(at) {
   const n = sendable().length;
   const search = phone() ? [{ label: 'Search', icon: 'search', fn: () => searchOverPicking(at) }] : [];
-  // A phone's menu also leads to the search, so it opens with nothing to act on.
-  if (search.length && (waiting() || !n)) return openAt(at, search);
+  // A phone has no room on the bar for All, so it stands here.
+  const all = phone() && !parts.all.hidden
+    ? [{ label: total() > BULK_CAP ? `Pick the first ${fmtN(BULK_CAP)} of ${fmtN(total())}` : `Pick all ${fmtN(total())}`, icon: 'check', fn: pickAll }] : [];
+  // A phone's menu also leads to the search and to all of them, so it opens with nothing to act on.
+  if (search.length && (waiting() || !n)) return openAt(at, [...search, ...(waiting() ? [] : all)]);
   // Who sent them and their kind first, then the household's own as they come.
   const rank = (a) => ({ sender: 0, type: 1 }[a.builtin] ?? 2);
   const single = bulkable().filter((a) => a.kind !== 'several').sort((a, b) => rank(a) - rank(b)).map((a) => ({
@@ -764,11 +767,10 @@ function moreMenu(at) {
       { label: `Remove ${oneOf(a)}…`, icon: 'close', fn: () => removeSeveral(at, a, n) },
     ]),
   ].filter(Boolean);
-  const all = phone() && !parts.all.hidden;
   openAt(at, [
     ...search,
-    ...(search.length && !all ? [{ sep: true }] : []),
-    ...(all ? [{ label: total() > BULK_CAP ? `Pick the first ${fmtN(BULK_CAP)} of ${fmtN(total())}` : `Pick all ${fmtN(total())}`, icon: 'check', fn: pickAll }, { sep: true }] : []),
+    ...(search.length && !all.length ? [{ sep: true }] : []),
+    ...(all.length ? [...all, { sep: true }] : []),
     ...single,
     ...(single.length && taking.length ? [{ sep: true }] : []),
     ...taking,

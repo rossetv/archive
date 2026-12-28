@@ -64,6 +64,15 @@ test('Select in the head of a folder starts a phone picking', async ({ page, isM
   await expect(page.locator('.l-pick-count')).toHaveText('1 picked');
 });
 
+test('a phone picking has Pick all under More before any paper is picked', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a wider screen has All in the bar');
+  await page.goto('/#/library?sort=newest');
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await page.getByRole('toolbar', { name: 'Picked papers' }).getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: /^Pick all \d+$/ }).click();
+  await expect(page.locator('.l-pick-count')).toHaveText(/^[1-9]\d* picked$/);
+});
+
 for (const [motion, flights] of [['no-preference', 1], ['reduce', 0]]) {
   test(`an answered paper flies to its folder, with motion ${motion}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: motion });

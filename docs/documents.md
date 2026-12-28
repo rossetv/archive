@@ -14,7 +14,7 @@ Press a folder or a face for its papers: one-offs, and regular post in piles. A 
 
 Press a paper to see it large; **Open** goes to its page.
 
-To act on several, press **Select** in what is open (beside the search field; on a phone, at its top), or `x`, or hold a finger on a paper. While picking, press a pile to pick all of it, or **All** and its number for everything there, up to 500.
+To act on several, press **Select** in what is open (beside the search field; on a phone, at its top), or `x`, or hold a finger on a paper. While picking, press a pile to pick all of it, or **All** and its number (on a phone, **Pick all** under **More**) for everything there, up to 500.
 
 Keys: `/` searches, the arrows or J and K move between papers, Enter opens one and Esc steps back.
 

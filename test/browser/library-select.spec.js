@@ -605,7 +605,7 @@ for (const [what, paged] of [['what is loaded', false], ['more than is loaded', 
     await expect(page.locator('.l-find-under .l-card')).toHaveCount(2);
     await run(page, 'start');
     const count = hits.total + 2;
-    // A phone has it first under the dots, once a paper is picked.
+    // A phone has it first under the dots.
     if (page.viewportSize().width >= 700) await button(page, `All ${count}`).click();
     else {
       await cards(page).first().click();

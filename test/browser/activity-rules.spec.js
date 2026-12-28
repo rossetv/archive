@@ -43,8 +43,7 @@ test('a line’s title and button lead to its rule', async ({ page }) => {
   expect(collection.numbers).toEqual([2]);
   for (const [i, title] of TITLES.entries()) await expect(page.getByRole('link', { name: title })).toHaveAttribute('href', to[i]);
   await page.getByRole('button', { name: `Settle: ${TITLES[0]}` }).click();
-  // The rules page takes the clash out of the address as it opens it, so what is open says where the button led.
-  const settle = page.getByRole('button', { name: 'Clashes with instruction 5' });
+  const settle = page.getByRole('button', { name: 'Clashes with line 5' });
   await expect(settle).toHaveAttribute('aria-expanded', 'true');
   await expect(settle).toBeInViewport();
   await page.goto('/#/activity');
@@ -52,25 +51,20 @@ test('a line’s title and button lead to its rule', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`${to[3]}$`));
 });
 
-test('a clash that cannot be read says so, and Try again opens it', async ({ page, expectError }) => {
+test('a clash that cannot be read says so', async ({ page, expectError }) => {
   const [clash] = (await activity(page)).rules_need;
-  // The box above the list reads the advice too.
+  // The line on top and the sheet both read the advice.
   expectError(500, '/api/rule-advice');
   expectError(500, '/api/rule-advice');
-  let down = true;
-  await page.route('**/api/rule-advice?*', (route) => (down ? route.fulfill({ status: 500, json: {} }) : route.continue()));
+  await page.route('**/api/rule-advice?*', (route) => route.fulfill({ status: 500, json: {} }));
   await page.goto(`/#/settings/rules/${clash.id}`);
   await expect(page.locator('.toast')).toContainText('couldn’t be read');
-  await expect(page).toHaveURL(/#\/settings\/rules$/);
-  down = false;
-  await page.locator('.toast').getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByRole('button', { name: 'Clashes with instruction 5' })).toHaveAttribute('aria-expanded', 'true');
 });
 
-for (const [what, id] of [['clash', '998-999'], ['instruction', '999']]) {
-  test(`the ${what} of an address that waits no more is said to be settled`, async ({ page }) => {
+for (const [what, id, said] of [['clash', '998-999', 'That clash is settled already.'], ['line', '999', 'That line is gone.']]) {
+  test(`the ${what} of an address that waits no more is said to be gone`, async ({ page }) => {
     await page.goto(`/#/settings/rules/${id}`);
-    await expect(page.locator('.toast')).toHaveText(`That ${what} is settled already.`);
+    await expect(page.locator('.toast')).toHaveText(said);
   });
 }
 
@@ -84,15 +78,16 @@ async function counting(page) {
   return count;
 }
 
-// The rules page with one instruction that could not work, whose check is to be tried again.
+// Filing with one instruction that could not work, whose check is to be tried again.
 async function oneBroken(page) {
   const { rules: [{ text }] } = await (await page.request.get('/api/rules')).json();
   await page.route('**/api/rule-advice?*', (route) => route.fulfill({
     json: { ready: true, advice: [{ text, verdict: 'broken', reason: 'An old reason.', failed: true }], pairs: [] },
   }));
   await page.goto('/#/settings/rules');
-  await page.locator('.rules-list .rule').first().getByRole('button', { name: 'Can’t work' }).click();
+  await expect(tryAgain(page)).toBeVisible();
 }
+const tryAgain = (page) => page.locator('.sheet-of li.sb-line').first().getByRole('button', { name: 'Try again' });
 
 const works = (route) => route.fulfill({ json: { text: route.request().postDataJSON().text, verdict: 'works', pairs: [] } });
 
@@ -104,7 +99,7 @@ test('an instruction that works again lowers the number', async ({ page }) => {
   });
   await oneBroken(page);
   await expect(badge(page)).toHaveAccessibleName('1 waiting');
-  await page.getByRole('button', { name: 'Try again' }).click();
+  await tryAgain(page).click();
   await expect(badge(page)).toHaveCount(0);
 });
 
@@ -119,10 +114,10 @@ test('a check that ends after its page was left lowers the number', async ({ pag
   });
   await oneBroken(page);
   const asked = page.waitForRequest((r) => r.url().endsWith('/api/rule-advice/check'));
-  await page.getByRole('button', { name: 'Try again' }).click();
+  await tryAgain(page).click();
   await asked;
   await page.evaluate(() => { location.hash = '#/settings/account'; });
-  await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Filing' })).toHaveCount(0);
   await expect(badge(page)).toHaveAccessibleName('1 waiting');
   release();
   await expect(badge(page)).toHaveCount(0);

@@ -1,33 +1,33 @@
-// The box that takes a request in plain words, and what the AI suggests for it.
+// The line that takes a request in plain words, and what the AI suggests for it.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy, session, PERSON, SAVE_LIMIT } from '../api.js';
-import { loadStyles } from '../shell.js';
 import { KINDS, kindWords } from '../attributes.js';
-import { say, addCleanup } from './ui.js';
+import { say } from './ui.js';
 import { diff } from './clash.js';
+import { post, read } from './save.js';
 import { which, start, offer } from './reprocess.js';
 
 const IDEAS = [
   ['British English', 'Always write in British English'],
   ['Country of issue', 'I want all documents to have an attribute with their country of issue'],
-  ['Digital or scanned', 'I want all documents to be classified whether they’re a digital born document, or scanned document'],
+  ['Scanned or digital', 'I want all documents to be classified whether they’re a digital born document, or scanned document'],
 ];
 const MOST_INSTRUCTIONS = 40;
 // Longer than the server gives the AI.
 const ANSWER_LIMIT = 90_000;
-// An add is given as long as any save: the box is dead while one is on its way.
+// An add is given as long as any save: the line is dead while one is on its way.
 const LIMIT = { timeout: SAVE_LIMIT };
 // What was typed outlives the page, for the person who typed it.
 const KEPT = 'archive-ask';
+const WORDS = 'Tell Archive how to file, in your own words';
 const WORKING = 'Working out what to add…';
 const ALL_FULL = 'You have all 40 instructions. Delete one to add this.';
-const SAVE_FIRST = 'Your saved list still has all 40 instructions. Press Save first, then add this.';
-const STALE = 'Your instructions have changed since this page was opened, so this press added nothing. Reload the page to see them.';
-const UNANSWERED = 'No answer came back, so it may or may not have been added. Reload the page and look at the list before you try again.';
+const CHANGED = 'Your instructions changed while you were here, so this press added nothing. Press again to add it.';
+const UNANSWERED = 'No answer came back, so it may or may not have been added. Look at the sheet before you try again.';
 const ORIGIN = 'Digital-born when the file was made on a computer, Scanned when its pages are pictures of paper. Archive sees this in the file itself. A scanner’s PDF that carries its own text counts as Digital-born.';
 const VERB = { add: 'Add', turn_on: 'Turn on', put_back: 'Put back', change: 'Change' };
-const providers = () => h('a', { href: '#/settings/ai' }, 'Settings, AI providers');
+const providers = () => h('a', { href: '#/settings/ai' }, 'Settings, AI');
 // Why the AI gave no answer, as the pages that check a rule word it.
 const FAILED = {
   busy: () => ['Archive is busy.'],
@@ -37,13 +37,9 @@ const FAILED = {
 const unanswered = () => ['The AI didn’t answer.'];
 
 const oneLine = (text) => text.trim().replace(/\s*\n\s*/g, ' ');
-// WebKit leaves the placeholder out of scrollHeight, so an empty field is measured with those words in it.
 const fit = (el) => {
-  const empty = !el.value && el.placeholder;
-  if (empty) el.value = el.placeholder;
   el.style.height = 'auto';
   el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
-  if (empty) el.value = '';
 };
 const quoted = (text) => `“${text}”`;
 
@@ -80,11 +76,15 @@ function changes(was, now) {
   return lines;
 }
 
-export function ask(el, ctx, { instructions, added, attributesChanged }) {
-  const styled = loadStyles('settings/ask');
-  loadStyles('settings/advice');
+// The page this was part of is gone; nothing is left that calls it.
+export function ask() {
+  return { listsChanged() {} };
+}
+
+export function askLine(el, p, { instructions, added, attributesChanged }) {
+  const ctx = p.ctx;
   let turn = 0;
-  // What stands under the field: '', 'working', 'question', 'card', 'cant', 'failed' or 'refused'.
+  // What stands under the line: '', 'working', 'question', 'card', 'cant', 'failed' or 'refused'.
   let state = '';
   let noAI = false;
   let asked = [];
@@ -96,22 +96,27 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
   let requested = '';
   let touchedCard = false;
 
-  const field = h('textarea', {
-    class: 'field', id: 'ask', rows: '1', maxlength: 1000, 'aria-describedby': 'ask-help',
-    placeholder: 'Say it in your own words, such as “Always write in British English”',
-    oninput: () => { keep(field.value); fit(field); moved(); },
-    onkeydown: (e) => {
-      if (e.isComposing || e.key !== 'Enter') return;
-      e.preventDefault();
-      // What stands may have been typed into, which asking again would replace.
-      if (!field.value.trim() || state === 'card' || touchedCard) return;
-      if (noAI) asWritten(); else request();
-    },
-  }, kept());
-  const help = h('div', { class: 'ask-help', id: 'ask-help' });
-  const out = h('div', { class: 'ask-out' });
+  const field = h('input', {
+    class: 'field', type: 'text', maxlength: 1000, autocomplete: 'off', 'aria-label': WORDS, placeholder: WORDS,
+    oninput: () => { keep(field.value); moved(); },
+    onkeydown: (e) => { if (e.key === 'Enter' && e.isComposing) e.preventDefault(); },
+  });
+  field.value = kept();
+  const go = h('button', { type: 'submit', class: 'round amber' });
+  const side = h('div', { class: 'ideas' });
+  const hint = h('p', { class: 'hint wide' });
+  const out = h('div', { class: 'proposal-host' });
+  const form = h('form', { class: 'tell', onsubmit: (e) => { e.preventDefault(); submit(); } }, field, go);
+  const root = h('section', { class: 'tell-line' }, form, side, hint, out);
 
-  // Takes away what is under the field; a request on its way is forgotten.
+  function submit() {
+    if (!field.value.trim()) { field.focus(); return; }
+    // What stands may have been typed into, which asking again would replace.
+    if (state === 'card' || state === 'working' || touchedCard) return;
+    if (noAI) asWritten(); else request();
+  }
+
+  // Takes away what is under the line; a request on its way is forgotten.
   function drop() {
     turn += 1;
     clearTimeout(timer);
@@ -121,12 +126,12 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     touchedCard = false;
     out.replaceChildren();
   }
-  // Other words in the box. A suggestion or an answer somebody typed stays, or their changes would go with one key.
+  // Other words in the line. A suggestion or an answer somebody typed stays, or their changes would go with one key.
   function moved() {
     if (state && !touchedCard) drop();
     paint();
   }
-  const clear = () => { keep(''); field.value = ''; drop(); fit(field); paint(); };
+  const clear = () => { keep(''); field.value = ''; drop(); paint(); p.clean(el); };
   const back = () => { drop(); paint(); field.focus(); };
   const show = (now, ...nodes) => {
     const at = el.contains(document.activeElement);
@@ -137,49 +142,66 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     if (at && !el.contains(document.activeElement)) (out.querySelector('button') || field).focus({ preventScroll: true });
   };
 
+  const button = (label, press, kind = 'small ghost') => h('button', { type: 'button', class: `btn ${kind}`, onclick: press }, label);
+  const writtenButton = (label = 'Add it as written', kind) => button(label, (e) => busy(e.currentTarget, asWritten), kind);
+  const idea = ([label, words]) => h('button', {
+    type: 'button', class: 'chip small',
+    onclick: () => {
+      field.value = words;
+      keep(words);
+      // A card that was typed into stays, and says how to be rid of it.
+      if (touchedCard) { paint(); field.focus(); return; }
+      drop();
+      request();
+    },
+  }, label);
+
   function paint() {
     const text = field.value.trim();
-    if (!text) {
-      help.replaceChildren(...(noAI ? [h('span', null, 'No AI is working, so what you write is added as an instruction, word for word. Set one up in ', providers(), '.')]
-        : [h('span', null, 'Try'), ...IDEAS.map(([label, words]) => h('button', {
-          type: 'button', class: 'chip small',
-          onclick: () => { field.value = words; keep(words); fit(field); moved(); field.focus(); },
-        }, label))]));
-      return;
-    }
-    if (state && state !== 'failed' && state !== 'refused') {
-      const stays = state === 'question' ? 'press “Never mind” on the question. Your answer to it is dropped.' : 'press “Not now” on the suggestion. Your changes to it are dropped.';
-      help.replaceChildren(...(touchedCard && text !== requested ? [h('span', null, `To ask about these words, ${stays}`)] : []));
-      return;
-    }
-    help.replaceChildren(
-      h('span', null, noAI ? ['No AI is working. Set one up in ', providers(), '.'] : 'You see what it suggests before anything is added.'),
-      h('div', { class: 'ask-acts' },
-        h('button', { type: 'button', class: ['btn small', noAI ? 'primary' : 'ghost'], onclick: (e) => busy(e.currentTarget, asWritten) }, 'Add as written'),
-        !noAI && !state && h('button', { type: 'button', class: 'btn primary small', onclick: () => request() }, 'Suggest')));
+    go.setAttribute('aria-label', noAI ? 'Add this instruction' : 'Suggest');
+    go.replaceChildren(icon(noAI ? 'plus' : 'sparkle', 's'));
+    // Where nothing under the line offers it already.
+    const idle = !state || state === 'refused';
+    // With nothing typed, ideas to start from; with something typed and nothing standing for it, the way to add it as it is.
+    let beside = [];
+    if (!noAI) beside = text && idle ? [writtenButton('Add as written', 'small')] : IDEAS.map(idea);
+    side.replaceChildren(...beside);
+    side.hidden = !beside.length;
+    let said = [];
+    if (noAI) said = ['No AI is working, so what you write is added word for word. ', h('button', { type: 'button', class: 'sb-words', onclick: () => p.go('ai') }, 'Set one up')];
+    else if (touchedCard && text && text !== requested) said = [`To ask about these words, press “${state === 'question' ? 'Never mind” on the question. Your answer to it is dropped.' : 'Not now” on the suggestion. Your changes to it are dropped.'}`];
+    hint.replaceChildren(...said);
+    hint.hidden = !said.length;
   }
 
   // Whether an answer may take the keyboard: not from somebody who has gone on to something else, whose next
   // space would press a button. Nothing focused is what a pressed button that has gone leaves.
-  const waitedFor = () => document.activeElement === document.body || el.firstElementChild.contains(document.activeElement);
+  const waitedFor = () => document.activeElement === document.body || root.contains(document.activeElement);
 
   // Nothing here can be pressed or typed while what was pressed is stored. Returns what lifts that again.
   function hold() {
-    const section = el.firstElementChild;
     const at = document.activeElement;
-    section.inert = true;
+    root.inert = true;
     return (ours = true) => {
-      section.inert = false;
+      root.inert = false;
       if (ours && at?.isConnected && document.activeElement === document.body) at.focus({ preventScroll: true });
     };
   }
 
-  // Why one more instruction cannot be added. The server counts what is stored, so a deletion not saved yet
-  // makes no room.
   const noRoom = () => {
-    const { texts, stored } = instructions();
-    if (stored >= MOST_INSTRUCTIONS && texts.length < MOST_INSTRUCTIONS) return SAVE_FIRST;
-    return Math.max(stored, texts.length) >= MOST_INSTRUCTIONS ? ALL_FULL : '';
+    const held = instructions();
+    return Math.max(held?.stored ?? 0, held?.texts.length ?? 0) >= MOST_INSTRUCTIONS ? ALL_FULL : '';
+  };
+
+  // One instruction at the top, in its turn with every other save of the list.
+  const addInstruction = (text) => post('rules', (held) => api.post('/api/rules/add', { text, version: held.version }, LIMIT))
+    // The list this page holds is out of date: the next press goes with the new one.
+    .catch(async (e) => { if (e.stale) await read('rules').catch(() => {}); throw e; });
+
+  const wording = (e) => {
+    if (e.unanswered) return UNANSWERED;
+    if (e.stale) return CHANGED;
+    return e.message.toLowerCase() === 'full' ? ALL_FULL : e.message;
   };
 
   // Adds the typed words as an instruction, and offers the filed documents as a save does.
@@ -191,35 +213,34 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     const release = hold();
     let ours;
     try {
-      const now = await api.post('/api/rules/add', { text, version: instructions().version }, LIMIT);
+      const now = await addInstruction(text);
       // Asked before the list is drawn anew, which drops the keyboard of somebody typing in it.
       ours = waitedFor();
-      added(now);
+      added?.(now);
     } catch (e) {
       release();
-      refused(wording(e));
+      if (!p.open) ctx.toast(`Not added: ${text}`, { kind: 'bad' });
+      else if (e.stale) p.unsaved({ stale: true });
+      else if (e.unanswered) p.unsaved({ again: asWritten });
+      else refused(wording(e));
       return;
     } finally {
       writing = false;
     }
     release(ours);
     clear();
+    p.saved();
+    p.changed('filing');
     if (ours) field.focus({ preventScroll: true });
-    offer(ctx, { subject: { rules: [text] }, text: 'Added for new documents' });
+    offer(ctx, { subject: { rules: [text] }, text: 'Added for new documents', at: root });
   }
 
-  const wording = (e) => {
-    if (e.unanswered) return UNANSWERED;
-    if (e.stale) return STALE;
-    return e.message.toLowerCase() === 'full' ? ALL_FULL : e.message;
-  };
-  const refused = (text) => { drop(); show('refused', h('p', { class: 'alert', role: 'alert' }, text)); };
+  const refused = (text) => { drop(); show('refused', h('p', { class: 'result bad', role: 'alert' }, h('span', { class: 'dot bad' }), text)); };
 
-  const waiting = () => h('div', { class: 'card ask-wait' }, h('span', { class: 'spinner' }), WORKING,
-    h('button', { type: 'button', class: 'btn ghost small', onclick: back }, 'Cancel'));
+  const waiting = () => h('p', { class: 'result', role: 'status' }, h('span', { class: 'dot busy' }), WORKING, writtenButton(), button('Never mind', back));
 
   async function request() {
-    // An answer goes with the words its question was about, whatever the box says by now.
+    // An answer goes with the words its question was about, whatever the line says by now.
     const text = asked.length ? requested : field.value.trim();
     if (!text) return;
     requested = text;
@@ -252,18 +273,17 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
   }
 
   function failed(fault) {
-    const words = (FAILED[fault] || unanswered)();
-    show('failed', h('div', { class: 'adv-line bad ask-failed', role: 'alert' }, icon('warning', 's'), h('span', null, words, ' ',
-      h('button', { type: 'button', class: 'adv-retry', onclick: () => request() }, 'Try again'))));
+    show('failed', h('p', { class: 'result bad', role: 'alert' }, h('span', { class: 'dot bad' }), h('span', null, (FAILED[fault] || unanswered)()),
+      button('Try again', () => request(), 'small'), writtenButton()));
   }
 
-  const cantLine = (text) => h('div', { class: 'card ask-wait cant', role: 'status' }, icon('info', 's'), h('span', null, text));
+  const cantLine = (text) => h('p', { class: 'result', role: 'status' }, icon('info', 's'), h('span', null, text));
   function cant(text) {
-    show('cant', cantLine(text));
+    const line = cantLine(text);
+    line.append(writtenButton(), button('Never mind', back));
+    show('cant', line);
     say(text);
   }
-
-  const lead = (title) => h('div', { class: 'adv-line warn' }, icon('sparkle', 's'), title);
 
   function question({ question: words, answers }) {
     const own = h('input', { class: 'field', 'aria-label': 'Your own answer', placeholder: 'In your own words', maxlength: 1000 });
@@ -271,19 +291,14 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       asked = [...asked, { question: words, answer }];
       request();
     };
-    const send = h('button', { type: 'button', class: 'btn', disabled: true, onclick: () => reply(own.value.trim()) }, 'Answer');
+    const send = h('button', { type: 'submit', class: 'btn small', disabled: true }, 'Answer');
     own.addEventListener('input', () => { send.disabled = !own.value.trim(); touchedCard = !send.disabled; paint(); });
-    own.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || e.isComposing) return;
-      e.preventDefault();
-      if (own.value.trim()) reply(own.value.trim());
-    });
-    const head = h('h2', { class: 'ask-q-ttl', tabindex: '-1' }, words);
+    const head = h('p', { class: 'ask-q', tabindex: '-1' }, h('b', null, 'One question first. '), words);
     const take = waitedFor();
-    show('question', h('section', { class: 'card ask-card', 'aria-label': 'A question' }, lead(h('b', null, 'One question first')), head,
-      h('div', { class: 'ask-options' }, answers.map((a) => h('button', { type: 'button', class: 'chip', onclick: () => reply(a) }, a))),
-      h('div', { class: 'ask-own' }, own, send),
-      h('div', { class: 'suggest-foot' }, h('button', { type: 'button', class: 'btn ghost small', onclick: back }, 'Never mind'))));
+    show('question', h('section', { class: 'offer ask-card', 'aria-label': 'A question' }, head,
+      h('div', { class: 'chips' }, answers.map((a) => h('button', { type: 'button', class: 'chip small', onclick: () => reply(a) }, a)),
+        h('form', { class: 'add-line own', onsubmit: (e) => { e.preventDefault(); if (own.value.trim()) reply(own.value.trim()); } }, own, send),
+        writtenButton(), button('Never mind', back))));
     if (take) head.focus({ preventScroll: true });
     say(words);
   }
@@ -328,18 +343,18 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     const title = () => {
       const a = parts.attribute;
       let subject = '';
-      if (a) subject = a.do === 'add' ? 'an attribute' : { turn_on: `turn on ${attribute.name}`, put_back: `put back ${attribute.name}`, change: `change the rule of ${attribute.name}` }[a.do];
+      if (a) subject = a.do === 'add' ? 'a detail' : { turn_on: `turn on ${attribute.name}`, put_back: `put back ${attribute.name}`, change: `change the rule of ${attribute.name}` }[a.do];
       return `Suggested: ${[subject, parts.instruction && 'an instruction'].filter(Boolean).join(' and ')}`;
     };
     const verb = () => (parts.attribute ? VERB[parts.attribute.do] : 'Add');
     const blocked = () => {
       const a = parts.attribute;
       if (a?.do === 'change' && !ruleChanged(a)) return `The rule is as it was, so there is nothing to change.${parts.instruction ? ' Leave it out to add the instruction.' : ''}`;
-      if (a && a.do !== 'change' && !stored?.on && list.on >= list.most) return `Twelve attributes are on already. Turn one off to ${a.do === 'add' ? 'add this' : 'turn this on'}.`;
+      if (a && a.do !== 'change' && !stored?.on && list.on >= list.most) return `Twelve details are on already. Turn one off to ${a.do === 'add' ? 'add this' : 'turn this on'}.`;
       return parts.instruction ? noRoom() : '';
     };
 
-    const note = h('p', { class: 'alert', role: 'alert', hidden: true });
+    const note = h('p', { class: 'result bad', role: 'alert', hidden: true });
     // What the note was last told of the lists, so that a failure it shows since is not wiped.
     let fullSaid = '';
     const tellFull = () => {
@@ -349,13 +364,11 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       note.textContent = full;
       note.hidden = !full;
     };
-    const btn = h('button', { type: 'button', class: 'btn primary' });
+    const btn = h('button', { type: 'button', class: 'btn primary small' });
     const relabel = () => {
       if (!choice || adding) return;
       btn.textContent = choice.label(verb());
       btn.disabled = Boolean(blocked()) || !choice.ready();
-      // How far the choice has to stay from the foot of a phone's screen, under which the buttons stick.
-      foot.parentElement?.style.setProperty('--foot', `${foot.offsetHeight}px`);
     };
 
     // The cost holds for the words it was worked out from: it is asked for again a second after the last key.
@@ -368,12 +381,12 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       timer = setTimeout(() => { if (complete()) choice.refresh(subjects()); }, 1000);
     };
 
-    const labelled = (text, control, hint) => h('label', null, h('span', { class: 'label' }, text), control, hint && h('span', { class: 'hint' }, hint));
+    const labelled = (text, control, small) => h('label', { class: 'labelled' }, h('span', null, text), control, small && h('small', null, small));
     const grow = (value, attrs) => h('textarea', { class: 'field grow', rows: '1', maxlength: 1000, ...attrs }, value);
     const pieces = {};
     const piece = (key, badge, body) => {
       pieces[key] = h('div', { class: 'piece' },
-        attribute && instruction && h('div', { class: 'piece-h' }, h('span', { class: 'badge accent' }, badge),
+        attribute && instruction && h('div', { class: 'piece-h' }, h('h4', null, badge),
           h('button', { type: 'button', class: 'btn ghost small', 'aria-label': `Leave out: ${badge}`, onclick: () => leaveOut(key) }, 'Leave out')),
         body);
       return pieces[key];
@@ -382,7 +395,6 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       delete parts[key];
       pieces[key].remove();
       card.querySelector('.piece-h')?.remove();
-      card.querySelector('.adv-line b').textContent = title();
       tellFull();
     };
     // While the button waits the keyboard rests on the card, where Enter drops nothing.
@@ -401,28 +413,29 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       const a = parts.attribute;
       diffed.replaceChildren(...(ruleChanged(a) && a.rule.trim() ? changes(oneLine(a.was), oneLine(a.rule)).map((line) => h('p', { class: 'hint' }, line)) : []));
     };
-    const stale = h('div', { class: 'alert', role: 'alert', hidden: true });
+    const stale = h('div', { class: 'result bad', role: 'alert', hidden: true });
 
     const attributePiece = () => {
       const a = parts.attribute;
-      const name = () => h('input', { class: 'field', value: a.name, maxlength: 40, 'data-f': 'name', oninput: (e) => { a.name = e.target.value; if (a.by_archive) return; edited(); } });
-      const rule = () => grow(a.rule, { 'data-f': 'rule', maxlength: 1000, oninput: (e) => { a.rule = e.target.value; fit(e.target); drawDiff(); edited(); } });
+      const name = () => h('input', { class: 'field compact', value: a.name, maxlength: 40, 'data-f': 'name', oninput: (e) => { a.name = e.target.value; if (a.by_archive) return; edited(); } });
+      const rule = () => grow(a.rule, { 'data-f': 'rule', oninput: (e) => { a.rule = e.target.value; fit(e.target); drawDiff(); edited(); } });
       if (!existing) {
-        const kind = h('select', { class: 'field', onchange: (e) => { a.kind = e.target.value; edited(); } }, KINDS.map((k) => h('option', { value: k, selected: k === a.kind }, kindWords(k).name)));
-        return piece('attribute', 'New attribute', [
-          h('div', { class: 'two' }, labelled('Name', name()), labelled('What goes in it', kind, 'You can’t change this later.')),
+        const kind = h('select', { class: 'field compact', onchange: (e) => { a.kind = e.target.value; edited(); } }, KINDS.map((k) => h('option', { value: k, selected: k === a.kind }, kindWords(k).name)));
+        return piece('attribute', 'A new detail', [
+          !instruction && h('h4', null, 'A new detail'),
+          h('div', { class: 'form' }, labelled('Name', name()), labelled('What goes in it', kind, 'You can’t change this later.')),
           labelled('Rule', rule())]);
       }
       const on = a.do === 'change';
       const gone = a.do === 'put_back';
       const body = [
         h('p', { class: 'known' }, h('b', null, a.name), stored?.builtin && h('span', null, stored.line), h('span', { class: 'badge tiny' }, on ? 'On' : gone ? 'Deleted' : 'Off')),
-        h('p', { class: 'hint' }, on ? 'You have this attribute already, so its rule changes and no second one is added.'
-          : gone ? 'You had this attribute and deleted it. It comes back, so no second one is added.'
-            : 'You have this attribute already. It is only turned off, so no second one is added.')];
+        h('p', { class: 'hint' }, on ? 'You have this detail already, so its rule changes and no second one is added.'
+          : gone ? 'You had this detail and deleted it. It comes back, so no second one is added.'
+            : 'You have this detail already. It is only turned off, so no second one is added.')];
       if (a.by_archive) {
-        const value = (i) => h('input', { class: 'field', value: a.names[i] ?? '', maxlength: 60, 'data-f': `value${i}`, oninput: (e) => { a.names[i] = e.target.value; } });
-        body.push(labelled('Name', name()), a.values.length === 2 && h('div', { class: 'two' }, labelled('Is either', value(0)), labelled('Or', value(1))), h('p', { class: 'hint' }, ORIGIN));
+        const value = (i) => h('input', { class: 'field compact', value: a.names[i] ?? '', maxlength: 60, 'data-f': `value${i}`, oninput: (e) => { a.names[i] = e.target.value; } });
+        body.push(labelled('Name', name()), a.values.length === 2 && h('div', { class: 'form' }, labelled('Is either', value(0)), labelled('Or', value(1))), h('p', { class: 'hint' }, ORIGIN));
       } else {
         drawDiff();
         body.push(labelled('Rule', rule()), diffed, stale);
@@ -433,15 +446,15 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
     const nodes = [];
     if (attribute) nodes.push(attributePiece());
     if (instruction) {
-      nodes.push(piece('instruction', 'New instruction', [
-        grow(instruction, { 'aria-label': 'Instruction', 'data-f': 'instruction', oninput: (e) => { parts.instruction.text = e.target.value; fit(e.target); edited(); } }),
+      nodes.push(piece('instruction', 'A new instruction', [
+        h('div', { class: 'ask-note' }, grow(instruction, { class: 'note-edit', 'aria-label': 'Instruction', 'data-f': 'instruction', oninput: (e) => { parts.instruction.text = e.target.value; fit(e.target); edited(); } })),
         h('p', { class: 'hint' }, 'Goes to the top of your list, so it wins where two disagree.')]));
     }
 
-    const foot = h('div', { class: 'suggest-foot' });
     choice = which(ctx, { subjects: subjects(), touched, onchange: relabel });
-    foot.append(note, btn, h('button', { type: 'button', class: 'btn', onclick: back }, 'Not now'));
-    const card = h('section', { class: 'card ask-card', tabindex: '-1', 'aria-label': 'What the AI suggests' }, lead(h('b', null, title())), nodes, choice.el, foot);
+    const card = h('section', { class: 'proposal ask-card', tabindex: '-1', 'aria-label': 'What the AI suggests' },
+      h('div', { class: 'proposal-what' }, nodes),
+      h('div', { class: 'proposal-side' }, choice.el, note, h('div', { class: 'acts' }, btn, writtenButton('Use my own words'), button('Not now', back))));
 
     const empty = () => {
       const a = parts.attribute;
@@ -451,7 +464,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       return wanted.find(([, text]) => !text.trim());
     };
 
-    // Stores what is in the card, the attribute first. Each part stored leaves the card, so that a press after a
+    // Stores what is in the card, the detail first. Each part stored leaves the card, so that a press after a
     // failure adds only what is still missing.
     async function store(made) {
       const a = parts.attribute;
@@ -480,20 +493,22 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
         made.way = way(a);
         made.attribute.do = verbed;
         takeOut('attribute');
-        attributesChanged();
-        // The documents offer what /api/me last said. Not waited for: the box is held meanwhile.
+        attributesChanged?.();
+        p.changed('filing');
+        // The documents offer what /api/me last said. Not waited for: the line is held meanwhile.
         ctx.refreshMe().catch(() => {});
       }
       if (parts.instruction) {
         const text = oneLine(parts.instruction.text);
-        const now = await api.post('/api/rules/add', { text, version: instructions().version }, LIMIT);
+        const now = await addInstruction(text);
         made.ours = waitedFor();
-        added(now);
+        added?.(now);
+        p.changed('filing');
         made.instruction = text;
       }
     }
 
-    // What became of an attribute that is stored, where the rest was not.
+    // What became of a detail that is stored, where the rest was not.
     const stands = (a) => `${a.name.trim()}${{ add: ' is added', turn_on: ' is on', put_back: ' is back', change: '’s rule is changed' }[a.do]}`;
 
     async function problem(e, made) {
@@ -506,7 +521,6 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
         drawDiff();
         tellFull();
         choice.refresh(subjects());
-        // A phone's buttons stick over the foot of the card, where this would be hidden.
         if (waitedFor()) stale.scrollIntoView({ block: 'center' });
         return;
       }
@@ -541,10 +555,10 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
         release();
         // The button waits for its cost again, which would drop the keyboard to the page.
         if (onButton && btn.disabled && [btn, document.body].includes(document.activeElement)) hand();
-        // The attribute is stored, and a next press would add the instruction only: its filling is offered.
+        // The detail is stored, and a next press would add the instruction only: its filling is offered.
         if (filed && made.attribute) {
           const a = made.attribute;
-          offer(ctx, { subject: { key: a.key, way: made.way }, text: `${stands(a)}, but nothing was started on the filed documents`, name: a.name.trim() });
+          offer(ctx, { subject: { key: a.key, way: made.way }, text: `${stands(a)}, but nothing was started on the filed documents`, name: a.name.trim(), at: root });
         }
         return;
       }
@@ -553,6 +567,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       // Words typed since this was asked are not part of what was added.
       if (field.value.trim() === requested) clear();
       else { drop(); paint(); }
+      p.saved();
       if (ours) field.focus({ preventScroll: true });
       const a = made.attribute;
       let what = 'Instruction added';
@@ -564,7 +579,7 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
       const run = [];
       if (a) run.push({ key: a.key, way: made.way });
       if (made.instruction) run.push({ rules: [made.instruction] });
-      if (!await start(ctx, run, agreed)) offer(ctx, { subject: run, text: `${what}, but nothing was started on the filed documents`, name: a?.name.trim() });
+      if (!await start(ctx, run, agreed)) offer(ctx, { subject: run, text: `${what}, but nothing was started on the filed documents`, name: a?.name.trim(), at: root });
     }
     btn.addEventListener('click', () => busy(btn, press));
 
@@ -594,15 +609,19 @@ export function ask(el, ctx, { instructions, added, attributesChanged }) {
 
   const resized = () => el.querySelectorAll('textarea').forEach(fit);
   addEventListener('resize', resized);
-  addCleanup(() => { turn += 1; clearTimeout(timer); removeEventListener('resize', resized); });
+  p.onClose(() => { turn += 1; clearTimeout(timer); removeEventListener('resize', resized); });
+  // A question or a suggestion has no field of its own to count, and would go unasked.
+  p.dirty(() => state === 'question' || state === 'card');
 
-  paint();
-  el.replaceChildren(h('section', { class: 'ask' }, h('label', { class: 'ttl', for: 'ask' }, 'What should the AI do with your documents?'), field, help, out));
-  // Measured again once its own padding holds.
-  requestAnimationFrame(() => fit(field));
-  styled.then(() => requestAnimationFrame(() => fit(field)));
-  api.get('/api/rule-advice?list=filing').then((r) => { noAI = !r.ready; paint(); }, () => {});
+  // Nothing is drawn until it is known whether an AI works, so that no button changes under the finger.
+  el.classList.add('waiting');
+  const draw = () => {
+    el.classList.remove('waiting');
+    paint();
+    el.replaceChildren(root);
+  };
+  api.get('/api/rule-advice?list=filing').then((r) => { noAI = !r.ready; draw(); }, draw);
 
-  // Called when the instructions change, and with the new list when the attributes do.
+  // Called when the instructions change, and with the new list when the details do.
   return { listsChanged: (attributes) => recheck?.(attributes) };
 }

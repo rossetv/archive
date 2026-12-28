@@ -1,55 +1,98 @@
-/* not yet on the board */
-/* The box, what it suggests and what it asks. */
-.ask { margin-top: var(--space-28); }
-.ask > .ttl { display: block; margin-bottom: var(--space-10); font-size: var(--font-size-headline); font-weight: var(--font-weight-semibold); line-height: var(--line-height-snug); letter-spacing: var(--letter-spacing-headline); }
-.ask > textarea.field { display: block; min-height: 48px; padding: var(--space-12) var(--space-16); overflow: hidden; resize: none; }
-.ask textarea.grow { min-height: var(--size-control-large); overflow: hidden; resize: none; }
-.ask-help { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin-top: var(--space-10); font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); }
-.ask-help:empty { display: none; }
-.ask-help:not(:has(.chip)) { min-height: var(--size-control-small); }
-.ask a { text-decoration: underline; text-underline-offset: 0.2em; }
-.ask-acts { display: flex; gap: var(--space-8); margin-left: auto; }
-.ask-out:not(:empty) { margin-top: var(--space-12); }
-.ask-out > * + * { margin-top: var(--space-12); }
-.ask-wait { display: flex; align-items: center; gap: var(--space-10); min-height: 56px; padding: var(--space-8) var(--space-16); color: var(--colour-text-secondary); font-size: var(--font-size-callout); }
-.ask-wait .btn { margin-left: auto; }
-.ask-wait > svg { flex: none; }
-.ask-failed { color: var(--colour-bad); }
-.ask-card { padding: var(--space-12) var(--space-20) var(--space-20); scroll-margin: var(--space-96) 0; --tint: color-mix(in srgb, var(--colour-accent) 10%, transparent); background-image: linear-gradient(var(--tint), var(--tint)); box-shadow: inset 3px 0 0 var(--colour-accent); }
-.ask-card > .adv-line { margin-top: var(--space-4); }
-.ask-card > .adv-line b { flex: 1; }
-.ask-q-ttl { margin-top: var(--space-16); font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
-.ask-q-ttl:focus { outline: none; }
-.ask-card .label { display: block; margin-bottom: var(--space-6); }
-.ask-card .hint { display: block; margin-top: var(--space-6); }
-.piece .alert { margin-top: var(--space-12); }
-.piece { margin-top: var(--space-12); overflow-wrap: anywhere; }
-.piece + .piece { margin-top: var(--space-20); padding-top: var(--space-20); border-top: 1px solid var(--colour-line); }
-.piece-h { display: flex; align-items: center; gap: var(--space-8); min-height: var(--size-control-small); margin-bottom: var(--space-10); }
-.piece-h .btn { margin-left: auto; }
-.piece > label, .piece > .two { margin-top: var(--space-12); }
-.piece > label { display: block; }
-.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-12); }
-.two > label { display: block; min-width: 0; }
-.known { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-8); }
-.known b { font-weight: var(--font-weight-semibold); }
-.known span:not(.badge) { font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
-.suggest-foot { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-16); }
-/* Why a button is greyed stays with it, also where the buttons stick. */
-.suggest-foot > .alert { flex-basis: 100%; }
-.ask-options { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-10); }
-.ask-options .chip { height: auto; min-height: var(--size-control); padding-block: var(--space-6); white-space: normal; text-align: start; }
-.ask-own { display: flex; gap: var(--space-8); margin-top: var(--space-8); }
-.ask-own .field { flex: 1; min-width: 0; height: var(--size-control); }
-.ask-own .btn { height: var(--size-control); }
-@media (pointer: coarse) { .ask-options .chip, .ask-own :is(.btn, .field) { min-height: var(--size-touch); } }
+/* The line on top of Filing, what it asks and suggests, and the clashes marked on the sheet. */
+.p-filing .tell-box.waiting:empty { display: block; height: 64px; }
+.p-filing .tell-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); }
+.p-filing .tell-line .tell { flex: 1 1 320px; margin: 0; }
+.p-filing .tell-line .tell .field { height: var(--size-control-sheet); padding-right: 54px; padding-left: var(--space-20); border-radius: 24px; font-size: var(--font-size-headline); }
+.p-filing .tell-line .tell .round { top: 6px; right: 6px; width: 36px; height: 36px; }
+.p-filing .ideas { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.p-filing .ideas[hidden], .p-filing .tell-line > .hint[hidden] { display: none; }
+.p-filing .tell-line > .hint { flex-basis: 100%; max-width: none; }
+.p-filing .proposal-host { display: grid; flex-basis: 100%; gap: var(--space-8); max-height: min(54vh, 500px); overflow-y: auto; }
+.p-filing .proposal-host:empty { display: none; }
+.p-filing .proposal-host > .result { flex-wrap: wrap; }
+.p-filing .proposal-host a { text-decoration: underline; text-underline-offset: .2em; }
+
+/* One question first. */
+.p-filing .ask-q:focus { outline: none; }
+.p-filing .ask-card .chips { align-items: center; }
+.p-filing .ask-card .own { flex: 1 1 260px; }
+.p-filing .ask-card .own .field { flex: 1; min-width: 0; height: var(--size-control); }
+
+/* What is suggested: the words on the left, which documents on the right. */
+.p-filing .proposal { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); align-items: start; gap: var(--space-28); padding: var(--space-10) var(--space-4) var(--space-6); }
+.p-filing .proposal:focus { outline: none; }
+.p-filing .proposal-what, .p-filing .proposal-side, .p-filing .piece { display: grid; align-content: start; gap: var(--space-10); min-width: 0; }
+.p-filing .proposal-side { justify-items: start; }
+.p-filing .piece + .piece { padding-top: var(--space-10); border-top: 1px solid var(--colour-line); }
+.p-filing .piece-h { display: flex; align-items: center; justify-content: space-between; gap: var(--space-10); }
+.p-filing .known { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-8); }
+.p-filing .known span { color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
+.p-filing .proposal textarea.grow, .p-filing .proposal textarea.note-edit { overflow: hidden; resize: none; }
+.p-filing .proposal textarea.grow { min-height: var(--size-control-large); }
+.p-filing .ask-note { padding: var(--space-16) var(--space-20); border-radius: 4px; background: var(--note); box-shadow: 0 14px 28px -12px rgb(0 0 0 / 65%); }
+.p-filing .note-edit { display: block; width: 100%; border: 0; background: none; color: var(--note-ink); font-family: var(--hand); font-size: 19px; font-synthesis: weight; font-weight: var(--font-weight-medium); line-height: 1.32; outline: 0; }
+.p-filing .ask-note:focus-within { box-shadow: var(--edge-field-focus); }
+.p-filing .ask-diff:empty, .p-filing .proposal-side > .result[hidden] { display: none; }
+.p-filing .proposal-side > .result { align-items: flex-start; }
+
+/* Which documents: two words side by side, and under them what the chosen one means. */
+.p-filing .tell-box .proposal .whens { display: flex; flex-wrap: wrap; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.p-filing .proposal .whens legend { float: none; width: 100%; margin-bottom: var(--space-6); }
+.p-filing .proposal .when { display: contents; }
+.p-filing .proposal .when input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+.p-filing .proposal .when > span { display: contents; }
+.p-filing .proposal .when > span > b { padding: var(--space-6) var(--space-14); background: var(--colour-field-bg); box-shadow: var(--edge-track); font-size: var(--font-size-callout); cursor: pointer; }
+.p-filing .proposal .when:first-of-type > span > b { border-radius: var(--radius-pill) 0 0 var(--radius-pill); }
+.p-filing .proposal .when:last-of-type > span > b { border-radius: 0 var(--radius-pill) var(--radius-pill) 0; }
+.p-filing .proposal .when input:checked + span > b { background: var(--colour-accent); color: var(--colour-on-accent); }
+.p-filing .proposal .when input:focus-visible + span > b { outline: 2px solid var(--colour-accent); outline-offset: 2px; }
+.p-filing .proposal .when.off > span > b { cursor: default; opacity: var(--opacity-disabled); }
+.p-filing .proposal .when small { display: none; order: 2; width: 100%; margin-top: var(--space-8); }
+.p-filing .proposal .when.off small, .p-filing .proposal .when input:checked + span small { display: block; }
+.p-filing .proposal .when-again { order: 3; margin: var(--space-8) 0 0; }
+.p-filing .proposal .whens[hidden] { display: none; }
+
+/* A clash, on the paper. */
+.p-filing .clash-slot:empty { display: none; }
+.p-filing .clash-mark { display: block; min-height: 24px; color: var(--ink-clash); font-size: var(--font-size-footnote); font-weight: var(--font-weight-semibold); text-align: left; text-decoration: underline wavy 1px; text-underline-offset: 4px; }
+.p-filing .clash-mark.kept { color: var(--colour-ink-secondary); font-weight: var(--font-weight-regular); text-decoration: none; }
+.p-filing .clash-mark.kept:hover { text-decoration: underline; }
+.p-filing .clash-advice { display: grid; gap: var(--space-8); margin-top: var(--space-8); padding: var(--space-10) 0 var(--space-2) var(--space-14); border-left: 3px solid var(--ink-marker); color: var(--colour-ink); font-size: var(--font-size-callout); line-height: 20px; }
+.p-filing .clash-quote, .p-filing .clash-note, .p-filing .clash-busy, .p-filing .clash-done { color: var(--colour-ink-secondary); }
+.p-filing .clash-quote > span { display: inline-block; margin-right: var(--space-10); }
+.p-filing .clash-quote mark { padding: 1px 2px; border-radius: 2px; background: var(--colour-mark); color: var(--colour-ink); }
+.p-filing .clash-ask { font-weight: var(--font-weight-semibold); }
+.p-filing .clash-busy { display: flex; align-items: center; gap: var(--space-8); font-size: var(--font-size-footnote); }
+.p-filing .clash-busy .dot { background: var(--ink-marker); }
+.p-filing .clash-instead { padding: var(--space-8) var(--space-12); border-radius: 6px; background: rgb(240 176 74 / 24%); overflow-wrap: anywhere; }
+.p-filing .clash-instead > span { color: var(--colour-ink-secondary); }
+.p-filing .clash-acts { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-14); }
+.p-filing :is(.clash-acts, .clash-own, .clash-done, .clash-failed) button { min-height: 24px; border-radius: 3px; color: var(--ink-link); font-size: var(--font-size-footnote); font-weight: var(--font-weight-semibold); }
+.p-filing :is(.clash-acts, .clash-own, .clash-done, .clash-failed) button:hover:not(:disabled) { text-decoration: underline; }
+.p-filing :is(.clash-acts, .clash-own) button:disabled { opacity: .4; }
+.p-filing .clash-failed button { margin-left: var(--space-8); }
+.p-filing .clash-failed a { text-decoration: underline; }
+.p-filing .clash-own { display: flex; align-items: center; gap: var(--space-12); }
+.p-filing .clash-own input { flex: 1; min-width: 0; height: 32px; border: 0; border-bottom: 1px solid var(--colour-ink-secondary); border-radius: 0; background: none; color: var(--colour-ink); font-size: var(--font-size-callout); }
+.p-filing .clash-own input::placeholder { color: var(--colour-ink-secondary); opacity: 1; }
+.p-filing .clash-foot:empty { display: none; }
+/* The sheet gives no room under a line that has only a clash on it. */
+.p-filing .sheet-of .sb-line .under-line:has(.clash-mark, .clash-done, .clash-note) { padding-bottom: var(--space-14); }
+.p-filing .clash-done { font-size: var(--font-size-footnote); }
+
+@media (width < 900px) {
+  .p-filing .proposal-host { max-height: none; overflow: visible; }
+  .p-filing .proposal { grid-template-columns: 1fr; gap: var(--space-16); }
+}
 @media (width < 700px) {
-  .ask-card { padding: var(--space-16); }
-  /* The buttons stay in reach under a long suggestion, over the navigation and the keyboard. */
-  .ask-card:has(.whens) .suggest-foot { position: sticky; bottom: max(var(--safe-bottom) + 80px, var(--keyboard, 0px)); z-index: 1; margin: var(--space-8) calc(var(--space-16) * -1) calc(var(--space-16) * -1) calc(3px - var(--space-16)); padding: var(--space-12) var(--space-16) var(--space-12) calc(var(--space-16) - 3px); border-top: 1px solid var(--colour-line); border-radius: 0 0 var(--radius-card) 0; background: linear-gradient(var(--tint), var(--tint)), linear-gradient(var(--colour-fill-card), var(--colour-fill-card)), var(--colour-bg); }
-  .ask-card:has(.whens) .suggest-foot .btn { height: auto; min-height: var(--size-touch); padding-inline: var(--space-10); }
-  .ask-card:has(.whens) .suggest-foot .primary { flex: 1; min-width: 0; line-height: var(--line-height-snug); white-space: normal; }
-  .ask-card .suggest-foot .btn:not(.primary) { flex: none; }
-  .ask-card .when { scroll-margin-bottom: calc(max(var(--safe-bottom) + 80px, var(--keyboard, 0px)) + var(--foot, 80px) + var(--space-8)); }
-  .piece > .two { grid-template-columns: 1fr; }
+  .p-filing .tell-box.waiting:empty { height: 54px; }
+  .p-filing .tell-line .tell { flex-basis: 100%; }
+  .p-filing .tell-box .proposal .whens { flex-direction: column; align-items: flex-start; gap: var(--space-6); }
+  .p-filing .proposal .when:is(:first-of-type, :last-of-type) > span > b { border-radius: var(--radius-pill); }
+}
+@media (pointer: coarse) {
+  .p-filing .tell-line .field, .p-filing .proposal .field, .p-filing .note-edit, .p-filing .ask-card .field, .p-filing .clash-own input { font-size: 16px; }
+  .p-filing .clash-own input { height: var(--size-touch); }
+  .p-filing .clash-mark, .p-filing :is(.clash-acts, .clash-own, .clash-done, .clash-failed) button { min-height: var(--size-touch); }
+  .p-filing .proposal .when > span > b { min-height: var(--size-touch); line-height: 32px; }
 }

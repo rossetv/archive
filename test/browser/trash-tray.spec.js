@@ -295,3 +295,15 @@ test('a second press where a paper was just put back with the mouse puts no othe
   await page.mouse.move(at[0] + 4, at[1]);
   await expect(paper(page, FIRST + 1).locator('.td-back')).toHaveCSS('opacity', '1');
 });
+
+test('a paper reached by Next in a grown paper opened by its address is brought into sight on Close', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'A finger’s');
+  await trashAs(page, '', { count: 20 });
+  await page.goto(`/#/trash?paper=${FIRST}`);
+  const next = page.getByRole('button', { name: 'Next paper' });
+  for (let i = 0; i < 9; i++) await next.tap();
+  await page.getByRole('button', { name: 'Close' }).tap();
+  const focused = tray(page).locator('[data-role="name"]:focus');
+  await expect(focused).toHaveCount(1);
+  await expect(focused).toBeInViewport({ ratio: 0.6 });
+});

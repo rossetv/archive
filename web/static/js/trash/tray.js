@@ -472,10 +472,10 @@ function rove() {
 }
 
 // A paper under a finger or a pointer stays there: one that moved as it took the focus would miss the press.
-let pressing = false;
-document.addEventListener('mousedown', () => {
-  pressing = true;
-  setTimeout(() => { pressing = false; });
+let pressed = null;
+document.addEventListener('mousedown', (e) => {
+  pressed = e.target.closest?.(PAPERS);
+  setTimeout(() => { pressed = null; });
 }, true);
 
 document.addEventListener('focusin', (e) => {
@@ -488,7 +488,8 @@ document.addEventListener('focusin', (e) => {
   }
   current = p.dataset.id;
   rove();
-  if (view?.sweeps && !pressing) p.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const under = pressed && (p === pressed || (p.dataset.pile && p.dataset.pile === pressed.dataset.pile));
+  if (view?.sweeps && !under) p.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 });
 
 document.addEventListener('keydown', (e) => {

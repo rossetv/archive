@@ -228,6 +228,41 @@ test.describe('changing', () => {
     await expect.poll(unsaved).toBe(false);
   });
 
+  // Down, held while what the names wait for is answered, and up.
+  async function pressAcross(page, target, answer) {
+    await target.hover();
+    await page.mouse.down();
+    await answer();
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+  }
+
+  test('one press on another name opens it, though the first is refused before it is let go', async ({ page, expectError }) => {
+    await openSenders(page);
+    const [first, second] = await senders(page);
+    expectError(422, `/api/taxonomy/sender/${first.id}/rename`);
+    await page.route('**/rename', (route) => route.fulfill({ status: 422, json: { error: 'not today' } }));
+    await named(page, first.name).click();
+    await page.keyboard.type('First renamed');
+    const refused = page.waitForResponse('**/rename');
+    await pressAcross(page, named(page, second.name), async () => (await refused).finished());
+    await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(second.name);
+  });
+
+  test('one press on another name opens it, though the names are read anew before it is let go', async ({ page }) => {
+    await openSenders(page);
+    const [first, second] = await senders(page);
+    const release = await held(page, '**/api/taxonomy/sender');
+    const read = page.waitForResponse('**/api/taxonomy/sender');
+    await named(page, first.name).click();
+    await page.keyboard.type('First renamed');
+    const asked = page.waitForRequest('**/api/taxonomy/sender');
+    await page.keyboard.press('Enter');
+    await asked;
+    await pressAcross(page, named(page, second.name), async () => { release(); await (await read).finished(); });
+    await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(second.name);
+  });
+
   test('a name typed whole before an earlier rename lands is saved as it is left', async ({ page }) => {
     await openSenders(page);
     const [first, second] = await senders(page);

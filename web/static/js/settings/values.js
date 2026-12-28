@@ -6,6 +6,7 @@ import { api, busy } from '../api.js';
 import { fold } from '../common.js';
 import { button, iconButton, menu, part, textButton } from './parts.js';
 import { dialog, submitter, notice, failed } from './ui.js';
+import { released } from './save.js';
 import { seesTrash, docs, DEFAULTS } from './attribute-delete.js';
 
 // What the ready-made lists are called, and one and several of what they hold.
@@ -125,6 +126,8 @@ export async function values(p, detail, { changed }) {
     } catch (e) {
       wrong = e;
     }
+    // The rows are drawn anew.
+    await released();
     if (mine !== asked || !p.open) return false;
     error = wrong;
     if (got) {
@@ -241,7 +244,7 @@ export async function values(p, detail, { changed }) {
     if (!typed && !(isId && all.find((v) => v.id === id)?.own)) { input.value = it.sent; p.settle(input); return; }
     it.sent = typed;
     it.refused = null;
-    const sent = (renaming.get(id) || Promise.resolve()).catch(() => {}).then(() => api.post(`${base}/${id}/rename`, { name: typed }));
+    const sent = (renaming.get(id) || Promise.resolve()).catch(() => {}).then(() => api.post(`${base}/${id}/rename`, { name: typed })).finally(released);
     renaming.set(id, sent);
     p.sending(input, sent);
     try {

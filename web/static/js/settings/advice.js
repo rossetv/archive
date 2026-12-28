@@ -6,6 +6,7 @@ import { api, busy } from '../api.js';
 import { toast } from '../toast.js';
 import { loadStyles } from '../shell.js';
 import { say } from './ui.js';
+import { released } from './save.js';
 
 const LABEL = { broken: 'Can’t work', improve: 'Could be better' };
 const TONE = { broken: 'bad', improve: 'warn' };
@@ -294,6 +295,8 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
     paintAll();
     if (e.wanted && !quiet(text)) say(`Checking ${numberOf(text) ? `${noun} ${numberOf(text)}` : `your ${noun}`}…`);
     const { a, status } = await ask(keyOf(text), source, text);
+    // What is said of a rule moves all that is under it.
+    await released();
     e.checking = false;
     if (a) {
       e.a = a;

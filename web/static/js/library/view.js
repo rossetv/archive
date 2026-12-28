@@ -1,10 +1,26 @@
-// One paper, large.
-import { h, clear } from '../dom.js';
-import { T, M, S, title } from './state.js';
+// One paper, large: it grows from its place over the desk or over what is open, and goes back.
+import { h, svg, clear } from '../dom.js';
+import { icon } from '../icons.js';
+import { face, folder } from '../art.js';
+import { amountText, attributes } from '../attributes.js';
+import { pageSrc, pageWidth, standIn } from '../common.js';
+import { getList, setList } from './context.js';
+import { MOTION, still, grow, shrink } from './fly.js';
+import { T, M, S, MONTHS, title, pageOf, fmtN, open, layer } from './state.js';
+import { docQuery } from './card.js';
+import { closeDocs } from './meaning.js';
+import { load } from './data.js';
+import { placeOf } from './desk.js';
+import { reveal } from './spread.js';
+import { note, asking } from './note.js';
+
+const EASE_BACK = MOTION.back.ease;
+const spring = () => getComputedStyle(document.documentElement).getPropertyValue('--easing-spring').trim() || 'ease-out';
+const rectOf = (x) => (x?.getBoundingClientRect ? x.getBoundingClientRect() : x ?? null);
 
 export function openPaper(id, { among = [], from } = {}) {
   T.among = among.map((d) => d.id);
-  T.from = from?.getBoundingClientRect ? from.getBoundingClientRect() : from ?? null;
+  T.from = rectOf(from?.querySelector?.('.l-card-page') ?? from);
   S.paper = Number(id);
   return M.commit();
 }
@@ -15,27 +31,413 @@ export function closePaper() {
   return M.commit();
 }
 
-// The paper whose view is up, to give it the focus back.
-let shown = null;
+// The view on screen, or null. It lasts while there is a paper, and its parts are filled anew for each.
+let up = null;
 
 export function drawPaper() {
   const host = T.viewEl;
   if (!host) return;
   const id = S.paper;
-  const was = shown;
-  shown = id;
-  if (!id) {
-    clear(host);
-    if (was) (T.openEl.hidden ? T.deskEl : T.openEl).querySelector(`.l-card[data-id="${was}"]`)?.focus({ preventScroll: true });
-    return;
+  if (!id) return leave();
+  // A view left over from an earlier visit to the Library stands in a host that has gone.
+  if (up && up.host !== host) drop();
+  const fresh = !up;
+  if (fresh) build(host);
+  show(id, up.way);
+  up.way = 0;
+  if (fresh) arrive();
+}
+
+/* ---------- the frame of the view ---------- */
+
+function build(host) {
+  clear(host);
+  const opener = document.activeElement;
+  const turn = (by, name, glyph) => h('button', { type: 'button', class: ['icon-btn', 'glass', 'l-view-turn', by < 0 ? 'l-view-prev' : 'l-view-next'], 'aria-label': name, 'data-nav': true, disabled: true, onclick: () => step(by) }, icon(glyph));
+  const v = {
+    host, opener, id: null, way: 0, gone: new Set(), left: false, doc: null, row: null, pile: null, paged: '', error: '',
+    count: h('span', { class: 'l-view-count', 'aria-live': 'polite' }),
+    cross: h('button', { type: 'button', class: 'icon-btn l-view-cross', 'aria-label': 'Close', 'data-nav': true, onclick: () => closePaper() }, icon('close')),
+    title: h('h2', { id: 'l-view-title' }),
+    when: h('p', { class: 'l-view-when' }),
+    fee: h('p', { class: 'l-view-fee' }),
+    // The note's box comes and goes here, so this is never emptied.
+    ask: h('div', { class: 'l-view-ask' }),
+    facts: h('div', { class: 'l-view-facts' }),
+    paper: h('div', { class: 'l-view-full' }),
+    prev: turn(-1, 'Previous paper', 'chevron-left'),
+    next: turn(1, 'Next paper', 'chevron-right'),
+  };
+  v.veil = h('div', { class: 'l-view-veil', onclick: () => closePaper() });
+  v.side = h('div', { class: 'l-view-side' }, h('div', { class: 'l-view-top' }, v.count, v.cross), v.title, v.when, v.fee, v.ask, v.facts);
+  v.box = h('div', { class: 'l-view-box', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'l-view-title' },
+    v.veil, h('div', { class: 'l-view-mid' }, v.prev, v.paper, v.next, v.side));
+  swipe(v.paper);
+  host.append(v.box);
+  up = v;
+  // The page beneath stays where it was.
+  document.documentElement.style.overflow = 'hidden';
+
+  // Everything outside the view is out of reach, but for the messages.
+  v.held = [];
+  for (let el = T.lib; el && el !== document.body; el = el.parentElement) {
+    for (const other of el.parentElement.children) {
+      if (other === el || other.inert || other.matches('.toasts')) continue;
+      other.inert = true;
+      v.held.push(other);
+    }
   }
-  const name = h('h2', { id: 'l-view-title' }, 'Loading');
-  const link = h('a', { class: 'btn', href: `#/doc/${id}` }, 'Open');
-  const cross = h('button', { type: 'button', class: 'btn', 'data-nav': true, onclick: () => closePaper() }, 'Close');
-  const box = h('div', { class: 'l-view-box', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'l-view-title' }, name, link, cross);
-  host.replaceChildren(box);
-  cross.focus({ preventScroll: true });
+  // The list may arrive, and the counts with it, after the paper is up.
+  v.watch = new MutationObserver(() => { if (up === v) { controls(); fill(); } });
+  for (const el of [T.deskEl, T.openEl]) v.watch.observe(el, { childList: true, subtree: true });
+  v.keys = new AbortController();
+  document.addEventListener('keydown', onKey, { signal: v.keys.signal });
+  M.stops.push(drop);
+  v.cross.focus({ preventScroll: true });
+}
+
+// Gives the page its reach back.
+function release(v) {
+  v.watch.disconnect();
+  v.keys.abort();
+  document.documentElement.style.overflow = '';
+  for (const el of v.held) el.inert = false;
+  homeNote(v);
+}
+
+// Takes the view down at once, as the Library is left.
+function drop() {
+  if (!up) return;
+  const v = up;
+  up = null;
+  release(v);
+  v.box.remove();
+}
+
+function arrive() {
+  const v = up;
+  const from = T.from;
+  T.from = null;
+  if (!from || still()) return;
+  grow(v.paper, from);
+  v.veil.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION.beside.ground, easing: 'ease' });
+  for (const el of [v.side, v.prev, v.next]) el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.3 }, { opacity: 1 }], { duration: MOTION.beside.words, easing: 'ease' });
+}
+
+// The element of a paper in the layer beneath.
+const placeFor = (id) => (layer() === 'desk' ? placeOf({ paper: id }) ?? reveal(id) : reveal(id));
+
+function leave() {
+  if (!up) return;
+  const v = up;
+  up = null;
+  release(v);
+  // A press that opened something else does not put the paper back where it was.
+  const instant = v.left || still();
+  const place = v.left ? null : placeFor(v.id);
+  const back = place ?? (v.opener?.isConnected && v.opener !== document.body ? v.opener : null);
+  if (!v.left) back?.focus({ preventScroll: true });
+  const rect = rectOf(place?.querySelector('.l-card-page') ?? place);
+  if (instant) return v.box.remove();
+  v.box.classList.add('l-view-leaving');
+  v.box.inert = true;
+  v.title.removeAttribute('id');
+  const out = { duration: MOTION.back.ms, easing: 'ease', fill: 'forwards' };
+  for (const el of [v.side, v.prev, v.next]) el.animate([{ opacity: 0 }, { opacity: 0 }], out);
+  v.veil.animate([{ opacity: 1 }, { opacity: 0 }], out);
+  const seen = rect && rect.bottom > 60 && rect.top < innerHeight;
+  const moved = seen ? shrink(v.paper, rect)
+    : v.paper.animate([{ opacity: 1 }, { opacity: 0, transform: `translateY(${MOTION.sink.by}px)` }], { duration: MOTION.sink.ms, easing: EASE_BACK, fill: 'forwards' }).finished.catch(() => {});
+  moved.then(() => v.box.remove());
+}
+
+/* ---------- which paper, and the list it is in ---------- */
+
+// The row of a paper in whatever the Library holds, which has the words that matched in a search.
+function rowOf(id) {
+  const lists = [T.docs, closeDocs(), T.piles?.one_offs, T.desk?.newest, T.deskArrivals?.needs_look, T.deskArrivals?.processing, T.desk?.coming?.map((c) => c.document)];
+  for (const list of lists) {
+    const found = list?.find((d) => d.id === id);
+    if (found) return found;
+  }
+  return null;
+}
+
+// The list the paper was opened from: {ids, total, live}, or null where it was opened from none. A live one is what
+// is open, which grows as further pages are asked for.
+function listOf(id) {
+  const among = T.among;
+  // What a card of what is open passes: its papers so far, and perhaps what is close in meaning after them.
+  const open = layer() === 'open' && among.slice(0, T.docs.length).every((x, i) => T.docs[i]?.id === x);
+  let list = null;
+  if (among.includes(id) && !open) list = { ids: among, total: among.length, live: false };
+  else if (layer() === 'open' && T.docs.some((d) => d.id === id)) {
+    const close = T.next ? [] : closeDocs();
+    const ids = [...new Set(T.docs.concat(close).map((d) => d.id))];
+    list = { ids, total: T.matches + close.length, live: true };
+  } else if (among.includes(id)) list = { ids: among, total: among.length, live: false };
+  else {
+    const kept = getList();
+    if (kept?.ids.includes(id)) list = { ids: kept.ids, total: kept.cursor ? kept.total : kept.ids.length, live: false, kept: true };
+  }
+  if (!list) return null;
+  const gone = up ? list.ids.filter((x) => up.gone.has(x) && x !== id).length : 0;
+  if (gone) list = { ...list, ids: list.ids.filter((x) => x === id || !up.gone.has(x)), total: list.total - gone };
+  return list;
+}
+
+// The place in the list and the arrows, and the list kept for the document page to step through.
+function controls() {
+  const v = up;
+  const list = listOf(v.id);
+  const at = list ? list.ids.indexOf(v.id) : -1;
+  v.count.textContent = list ? `${fmtN(at + 1)} of ${fmtN(Math.max(list.total, list.ids.length))}` : '';
+  v.prev.disabled = !(list && at > 0);
+  v.next.disabled = !(list && (at < list.ids.length - 1 || (list.live && T.next)));
+  if (!list || list.kept) return;
+  const next = { ids: list.ids, query: list.live ? T.query || '' : '', cursor: list.live ? T.next || '' : '', total: list.total };
+  if (JSON.stringify(getList()) !== JSON.stringify(next)) setList(next);
+}
+
+async function step(by) {
+  const v = up;
+  if (!v || v.walking) return;
+  let list = listOf(v.id);
+  if (!list) return;
+  let at = list.ids.indexOf(v.id) + by;
+  if (at < 0) return;
+  if (at >= list.ids.length) {
+    if (!list.live || !T.next) return;
+    v.walking = true;
+    const ok = await load({ more: true });
+    v.walking = false;
+    if (!ok || up !== v) return;
+    list = listOf(v.id);
+    at = list.ids.indexOf(v.id) + by;
+  }
+  const id = list.ids[at];
+  if (id === undefined) return;
+  v.way = by;
+  S.paper = id;
+  M.commit();
+}
+
+function onKey(e) {
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (document.querySelector('.menu, .overlay') || e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  const by = { ArrowLeft: -1, p: -1, ArrowRight: 1, n: 1 }[e.key];
+  if (!by) return;
+  e.preventDefault();
+  step(by);
+}
+
+function swipe(el) {
+  let from = null;
+  el.addEventListener('touchstart', (e) => { from = e.touches.length === 1 ? e.touches[0] : null; }, { passive: true });
+  el.addEventListener('touchend', (e) => {
+    if (!from) return;
+    const to = e.changedTouches[0];
+    const [dx, dy] = [to.clientX - from.clientX, to.clientY - from.clientY];
+    from = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+  }, { passive: true });
+}
+
+/* ---------- the paper and its words ---------- */
+
+function show(id, way) {
+  const v = up;
+  const same = v.id === id;
+  v.id = id;
+  if (!same) Object.assign(v, { doc: null, row: rowOf(id), pile: null, error: '' });
+  controls();
+  fill();
+  if (way && !still()) v.paper.animate([{ transform: `translateX(${way * MOTION.turn.by}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: MOTION.turn.ms, easing: spring() });
+  if (!same) ask(v, id, way);
+}
+
+function ask(v, id, way) {
   M.ctx.api.get(`/api/documents/${id}`).then((d) => {
-    if (box.isConnected) name.textContent = title(d);
-  }, (e) => { if (box.isConnected) name.textContent = e.message; });
+    if (up !== v || v.id !== id) return;
+    if (d.in_trash && way) return passOver(v, id, way);
+    v.doc = d;
+    v.error = '';
+    fill();
+    if (d.in_trash || !d.sender || !d.type) return;
+    M.ctx.api.get(`/api/piles?of=${id}`).then((r) => {
+      if (up !== v || v.id !== id) return;
+      v.pile = r.piles[0] ?? null;
+      fill();
+    }, () => {});
+  }, (e) => {
+    if (up !== v || v.id !== id) return;
+    const gone = e.status === 404 || e.status === 403;
+    if (gone && way) return passOver(v, id, way);
+    v.error = gone ? 'gone' : e.message;
+    fill();
+  });
+}
+
+// One that has left since the list was made is stepped past.
+function passOver(v, id, way) {
+  v.gone.add(id);
+  const list = listOf(id);
+  const at = list ? list.ids.indexOf(id) + way : -1;
+  if (list?.ids[at] === undefined) {
+    v.error = 'gone';
+    return fill();
+  }
+  v.way = way;
+  S.paper = list.ids[at];
+  M.commit();
+}
+
+// The words matched in a search are on this page.
+const pageOfMatch = (row) => row?.match?.page || 1;
+
+function picture(v, d) {
+  const page = pageOfMatch(v.row);
+  const shown = d && d.status !== 'processing' && d.cause !== 'locked' && d.pages > 0;
+  const key = `${v.id} ${d?.pages || 0} ${shown ? page : d?.cause || d?.status || ''}`;
+  if (v.paged === key) return;
+  v.paged = key;
+  const sheet = h('div', { class: 'l-view-paper', 'aria-hidden': 'true' });
+  const pages = d?.pages || 0;
+  v.paper.replaceChildren(...[pages > 2 && h('span', { class: 'l-view-under l-view-under-2', 'aria-hidden': 'true' }),
+    pages > 1 && h('span', { class: 'l-view-under', 'aria-hidden': 'true' }), sheet].filter(Boolean));
+  if (d?.cause === 'locked') sheet.append(padlock());
+  if (!shown) return;
+  if (page === 1) {
+    const soft = standIn(v.id);
+    if (soft) sheet.append(soft);
+  }
+  const img = h('img', { alt: '', src: pageSrc(v.id, page, pageWidth(sheet.clientWidth || v.paper.clientWidth || 548)) });
+  img.onload = () => sheet.querySelector('.page-soft')?.remove();
+  img.onerror = () => img.remove();
+  sheet.append(img);
+}
+
+const padlock = () => svg('svg', { class: 'l-view-lock', viewBox: '0 0 24 24' }, svg('path', { d: 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6zM12 14.5v2' }));
+
+const longDate = (iso) => { const [y, m, day] = iso.split('-').map(Number); return `${day} ${MONTHS[m - 1]} ${y}`; };
+
+function came(d) {
+  const how = { email: 'by email', upload: 'as an upload', claude: 'through Claude' }[d.via?.how];
+  if (!how || !d.added_at) return null;
+  const at = new Date(d.added_at);
+  const days = Math.round((new Date(new Date().toDateString()) - new Date(at.toDateString())) / 86400000);
+  const day = days === 0 ? 'today' : days === 1 ? 'yesterday'
+    : `${at.getDate()} ${MONTHS[at.getMonth()].slice(0, 3)}${at.getFullYear() === new Date().getFullYear() ? '' : ` ${at.getFullYear()}`}`;
+  return h('p', { class: 'l-view-came' }, `Came ${how}, ${day}`);
+}
+
+const keyOf = (builtin) => attributes(M.ctx).find((a) => a.builtin === builtin)?.key;
+
+// The amount, and the date it is due while that is still to come.
+function fee(d) {
+  const amount = d.amount || d.attributes?.find((a) => a.key === keyOf('amount'))?.amount;
+  let due = d.attributes?.find((a) => a.key === keyOf('due'))?.date;
+  let name = 'Due';
+  if (!due && d.own?.kind === 'date') {
+    due = d.own.date;
+    name = attributes(M.ctx).find((a) => a.key === d.own.key)?.name || name;
+  }
+  if (due && due < new Date().toLocaleDateString('sv')) due = null;
+  return [amount && amountText(amount), due && h('small', { class: !amount && 'l-view-alone' }, `${name} ${longDate(due).replace(/ \d{4}$/, '')}`)].filter(Boolean);
+}
+
+// A row that brings out all such papers of the whole Library; the number beside it is how many that is.
+function goes(key, pic, name, count, filters) {
+  return h('button', { type: 'button', class: 'l-view-go', 'data-nav': true, 'data-key': key, onclick: (e) => go(filters, e.currentTarget) },
+    h('span', { class: 'l-view-pic' }, pic), h('span', { class: 'l-view-name' }, name), h('small', null, count > 1 ? pageOf(count, 'paper', 'papers') : ''), icon('chevron-right', 's'));
+}
+
+function go(filters, el) {
+  up.left = true;
+  const from = el.getBoundingClientRect();
+  open(filters, from).then(() => {
+    if (document.activeElement !== document.body) return;
+    const head = T.openEl.querySelector('h1');
+    head?.setAttribute('tabindex', '-1');
+    head?.focus({ preventScroll: true });
+  });
+}
+
+// How many papers of the whole Library have it; undefined while that is not known.
+const total = (facet, id) => T.all?.[facet]?.find((x) => x.value === String(id))?.count;
+
+function rows(v, d) {
+  const out = [];
+  if (d.sender) out.push(goes('sender', h('span', { class: 'l-view-mark' }, icon('user', 's')), d.sender.name, total('sender', d.sender.id), { sender: d.sender.id }));
+  for (const p of d.people || []) out.push(goes(`person-${p.id}`, face(p, 'm', { fly: false }), p.name, total('person', p.id), { person: p.id }));
+  const c = d.collection;
+  if (c?.id && M.ctx.me()?.collections?.length > 1) {
+    const n = total('collection', c.id);
+    out.push(goes('folder', folder({ id: c.id, documents: n }, 'small', { fly: false }), c.name, n, { collection: c.id }));
+  }
+  if (v.pile) {
+    const first = v.pile.papers[0];
+    out.push(goes('pile', h('span', { class: 'l-view-pile' }, first && h('img', { alt: '', src: `/api/documents/${first}/thumb?w=240`, loading: 'lazy' })), 'The pile it is in', v.pile.count, { pile: v.pile.key }));
+  }
+  return out;
+}
+
+// Puts into the view what is known of the paper, keeping the focus where it was.
+function fill() {
+  const v = up;
+  const d = v.doc ?? v.row;
+  if (v.error && !v.doc) return failed(v, d);
+  if (!d) {
+    v.title.textContent = 'Loading';
+    v.facts.replaceChildren();
+    v.when.textContent = '';
+    v.fee.replaceChildren();
+    picture(v, null);
+    return homeNote(v);
+  }
+  const can = (p) => M.ctx.can(p);
+  const facts = () => [
+    h('div', { class: 'l-view-goes' }, rows(v, d)),
+    d.tags?.length > 0 && h('div', { class: 'l-view-tags' }, d.tags.map((t) => h('button', { type: 'button', class: 'chip small', 'data-nav': true, 'data-key': `tag-${t.id}`, onclick: (e) => go({ tag: t.id }, e.currentTarget) }, t.name))),
+    h('div', { class: 'l-view-do' },
+      can('download') && !d.in_trash && h('a', { class: 'btn primary large', href: `/api/documents/${v.id}/download`, download: '', 'data-nav': true, 'data-key': 'download' }, icon('download', 's'), 'Download'),
+      h('a', { class: ['btn', 'large', !can('download') && 'primary'], href: `#/doc/${v.id}${docQuery(v.row || d)}`, 'data-nav': true, 'data-key': 'open' }, 'Open')),
+    came(d),
+  ].filter(Boolean);
+  const when = d.status === 'processing' ? 'Being read'
+    : d.in_trash ? 'In Trash'
+      : [d.date ? longDate(d.date) : 'No date', d.pages > 0 && pageOf(d.pages, 'page', 'pages')].filter(Boolean).join(' · ');
+  const money = fee(d);
+  v.title.textContent = title(d);
+  v.when.textContent = when;
+  v.fee.replaceChildren(...money);
+  picture(v, d);
+  const wanted = facts();
+  const same = wanted.length === v.facts.children.length && wanted.every((el, i) => el.isEqualNode(v.facts.children[i]));
+  if (!same) {
+    const at = v.facts.contains(document.activeElement) && document.activeElement.dataset.key;
+    v.facts.replaceChildren(...wanted);
+    if (at) v.facts.querySelector(`[data-key="${at}"]`)?.focus({ preventScroll: true });
+  }
+  // The question of one that needs a look stands here too.
+  if (v.doc && v.doc.status === 'needs' && can('edit')) v.ask.append(note(v.doc, { at: 'view' }));
+  else homeNote(v);
+}
+
+function failed(v, d) {
+  homeNote(v);
+  const gone = v.error === 'gone';
+  v.title.textContent = gone ? 'This paper isn’t here' : d ? title(d) : 'This paper didn’t load';
+  v.when.textContent = gone ? 'It may have been moved to Trash, or deleted.' : v.error;
+  v.fee.replaceChildren();
+  v.facts.replaceChildren(...(gone ? [] : [h('div', { class: 'l-view-do' }, h('button', { type: 'button', class: 'btn large', 'data-nav': true, onclick: () => { v.error = ''; fill(); ask(v, v.id, 0); } }, 'Try again'))]));
+  picture(v, gone ? null : d);
+}
+
+// The note is the Library's one box: what borrows it puts it back where it was.
+function homeNote(v) {
+  const box = v.ask.firstElementChild;
+  if (!box) return;
+  note(asking()?.paper ?? null, { at: 'desk' });
+  T.deskEl?.querySelector('.l-desk-note')?.append(box);
 }

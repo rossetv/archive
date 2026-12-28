@@ -10,8 +10,8 @@
 // view.loading()      the next step is being read, until the next draw
 // view.filed(step, doc, picks)  a paper was filed, before the next one is asked about; it may answer the message for it,
 //                     { text, mark, undone }; undone is called should the filing be taken back.
-// view.wrong(text)    an answer to the step on show was refused or lost: true where the view says so itself. It may
-//                     do without it. With no text, what it said no longer holds.
+// view.wrong(text, again)  an answer to the step on show was refused or lost: true where the view says so itself. It may
+//                     do without it. With no text, what it said no longer holds. again: whether again() can give it anew.
 // view.ask(text)      asks before typed text is lost: { answer, leave, words }, words being the element with the text
 import { settles } from '../document/callout.js';
 import { composed, joinable, likeliest, pressed } from './answers.js';
@@ -62,8 +62,12 @@ const unsent = () => {
     || (input === document.activeElement && 'changed' in input.dataset));
 };
 
-// What the field's box holds for an answer: of several names the typed one, which is last.
-const typedPart = (field, value) => String((isMany(field) ? namesIn(value).pop() : value) ?? '');
+// What the field's box holds for an answer: of several names the typed one, which is last. Two IDs of one account fit
+// in no box.
+const typedPart = (field, value) => {
+  const text = String((isMany(field) ? namesIn(value).pop() : value) ?? '');
+  return text.includes('\n') ? '' : text;
+};
 
 // Whether moving on by itself would lose or leave behind something of the person's on the step on show. sent
 // holds the answers of theirs that have reached the server, if any have.
@@ -612,7 +616,7 @@ const once = (on, e, fn) => {
 
 // Says that an answer to step came to nothing: where it was given while that is on show, else in a message.
 function failed(mine, step, text) {
-  if (R !== mine || mine.ended || cur() !== step || !mine.view.wrong?.(text)) mine.ctx.toast(text, { kind: 'bad' });
+  if (R !== mine || mine.ended || cur() !== step || !mine.view.wrong?.(text, !!mine.on && mine.tried === mine.on)) mine.ctx.toast(text, { kind: 'bad' });
 }
 
 // Runs a save; the screen stays as it is, with what was typed, until the server has it.
@@ -677,6 +681,7 @@ function answer(value, byHand) {
 
 function submit(step) {
   const mine = R;
+  mine.tried = mine.on;
   mine.answering = sending(async (stillHere) => {
     const ctx = R.ctx;
     const title = nameOf(step);
@@ -734,6 +739,14 @@ function submit(step) {
     if (here) forward('filed');
     toastFiled(step, ctx, words);
   }).finally(() => { mine.answering = null; });
+}
+
+// Gives the answers that came to nothing once more, unless the open box has been changed since.
+function tryAgain() {
+  const input = R.view.field();
+  const { field } = doubt();
+  if (input && 'changed' in input.dataset && (input.validity.badInput || input.value.trim() !== typedPart(field, cur().picks[field]))) save();
+  else submit(cur());
 }
 
 // Whether something the save named is no longer an attribute that is on.
@@ -937,6 +950,7 @@ function showLatest(step, ctx, doc, text) {
 
 function retry() {
   const step = cur();
+  R.tried = null;
   sending(async (stillHere) => {
     const path = `/api/documents/${step.docs[0].id}`;
     const { api } = R.ctx;
@@ -1024,6 +1038,7 @@ function only(step, ids) {
 function retryAll() {
   const step = cur();
   const mine = R;
+  mine.tried = null;
   sending(async (stillHere) => {
     const { ctx } = mine;
     let ids = await stillWaiting(step, ctx).catch((e) => { throw step.rerun ? e : Object.assign(e, { unanswered: false }); });
@@ -1100,8 +1115,8 @@ function save() {
   answer(value, input.value !== input.defaultValue);
 }
 
-// Gives up on the field, and on anything typed into it.
-function cancel() {
+// Gives up on the answer to what is asked, typed or picked, and so on trying it again.
+function forget() {
   const { field } = doubt();
   cur().typed.delete(field);
   delete cur().kept[field];
@@ -1109,8 +1124,23 @@ function cancel() {
   delete cur().seen[field];
   delete cur().how[field];
   R.editing = false;
+  R.tried = null;
+}
+
+function cancel() {
+  forget();
   R.laid = performance.now();
   question();
+}
+
+// Back to an earlier question of the same document, which is asked anew. What is typed for this one waits.
+function change(at) {
+  stow();
+  cur().at = at;
+  forget();
+  begin();
+  question();
+  R.view.mark();
 }
 
 /* ---------- what the view calls ---------- */
@@ -1129,7 +1159,9 @@ export function open(ctx, view, { rows, total, asked, wanted, groups = false } =
   };
   R = {
     ctx: { ...ctx, toast }, view, wanted, groups, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false,
-    problem: null, on: null, seq: 0, since: 0, laid: 0,
+    problem: null, on: null,
+    // The question whose answer was sent last, while that can be sent again.
+    tried: null, seq: 0, since: 0, laid: 0,
     get step() { return this.trail[this.pos]; },
     // Those that come after the one on show, in their order.
     get ahead() { return cur() ? ahead(cur()) : waiting(); },
@@ -1167,9 +1199,15 @@ const ACTIONS = {
   key: (on, e) => once(on, e, addTheKey),
   edit: (on, replace, e) => once(on, e, () => edit(replace)),
   save: (on, e) => once(on, e, save),
+  again: (on, e) => on === R?.tried && once(on, e, tryAgain),
   cancel(on) {
     if (on !== R.on || R.loading || R.saving) return false;
     cancel();
+    return true;
+  },
+  change(on, at) {
+    if (on !== R.on || R.loading || R.saving) return false;
+    change(at);
     return true;
   },
   undo(step) {

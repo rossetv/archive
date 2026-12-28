@@ -67,12 +67,13 @@ export function mount(box, ctx) {
   // The paper first: it is what is seen in both sizes. The two under it are only drawn.
   part.under = h('div', { class: 'rv-under', 'aria-hidden': 'true' });
   box.append(part.stage, part.under, part.look, part.strip, part.bar);
-  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, again: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, keyFor: null, keyed: null, changed: -Infinity, group: 0 };
+  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, keyFor: null, keyed: null, changed: -Infinity, group: 0 };
   const mine = V;
   part.bar.addEventListener('click', (e) => {
-    // The second click of a double click on "Change" was not meant for what it brought back.
+    // The second click of a double click on "Change" was not meant for what it brought back. While a paper is looked up,
+    // Enter still reaches the button it is on.
     const soon = performance.now() - mine.changed < 350;
-    if ((!S || S.loading || S.saving || soon) && !e.target.closest('.rv-leave, .rv-told, a')) { e.preventDefault(); e.stopPropagation(); }
+    if ((!S || V.search || S.loading || S.saving || soon) && !e.target.closest('.rv-leave, .rv-told, a')) { e.preventDefault(); e.stopPropagation(); }
   }, true);
   addEventListener('keydown', onKey, true);
   addEventListener('resize', onResize);
@@ -320,24 +321,17 @@ function unread(step, problem) {
 function question() {
   const { step, on } = S;
   // Another question: from here on the page may move to its place again.
-  if (V.on !== on) {
-    V.scrolled = false;
-    V.again = null;
-  }
+  if (V.on !== on) V.scrolled = false;
   V.on = on;
-  // What is tried again after a failure is the answer given last.
-  const give = (act) => (e) => { V.again = act; act(e); };
-  const pick = picking(on);
   fill(barParts({
     step, data: step.data, edit: S.editing, me: V.ctx.me(), by: step.by,
     on: {
       skip: forward,
       undo: () => S.undo(step),
-      pick,
-      asIs: give((e) => S.asIs(on, e)),
-      // These are pressed again themselves.
-      retry: (e) => { V.again = null; S.retry(on, e); },
-      retryAll: (e) => { V.again = null; S.retryAll(on, e); },
+      pick: (value, e) => S.answer(on, value, false, e),
+      asIs: (e) => S.asIs(on, e),
+      retry: (e) => S.retry(on, e),
+      retryAll: (e) => S.retryAll(on, e),
       apart: (e) => S.apart(on, e),
       key: (e) => { V.keyFor = step; S.key(on, e); },
       change,
@@ -352,7 +346,7 @@ function question() {
         V.typing = false;
       },
       cancel: () => S.cancel(on),
-      save: give((e) => S.save(on, e)),
+      save: (e) => S.save(on, e),
       suggest: (e) => offer(e.target.value.trim()),
     },
   }));
@@ -415,18 +409,12 @@ function opened(input, had) {
 // So many names under the box at most.
 const NAMES = 6;
 
-// Tried again after a failure, a picked value counts as the open box has it: it may have been typed over since.
-const picking = (on) => (value, e) => {
-  V.again = (at) => (V.field.querySelector('input') ? S.save(on, at) : S.answer(on, value, false, at));
-  S.answer(on, value, false, e);
-};
-
 async function offer(typed) {
   const names = await S.suggest(typed);
   if (!names || !V) return;
   const q = S.doubt();
   const { on } = S;
-  const pick = picking(on);
+  const pick = (value, e) => S.answer(on, value, false, e);
   if (q.field === 'type') {
     V.chips.replaceChildren(...chips(names, pick, current(S.step.data.doc, q.field)), ...V.extras);
     return;
@@ -452,12 +440,7 @@ async function offer(typed) {
 
 // Back to a question of this paper's that was answered, which is asked again.
 function change(i) {
-  const { on, step } = S;
-  if (S.saving) return;
-  V.changed = performance.now();
-  step.at = i;
-  S.cancel(on);
-  show();
+  if (S.change(S.on, i)) V.changed = performance.now();
 }
 
 // The key field stands where the answers were.
@@ -672,15 +655,20 @@ function unsay() {
   clear(V.wrong);
 }
 
-// An answer came to nothing: said under the answers, where it can be given again. False where that is out of sight.
-function wrong(text) {
-  const { again } = V;
+// An answer came to nothing: said under the answers, where it can be given again. False where that is out of reach.
+function wrong(text, again) {
   unsay();
+  const { on } = S;
+  const button = text && again && h('button', { type: 'button', class: 'btn small', onclick: (e) => S.again(on, e) }, 'Try again');
+  if (text) put(V.wrong, h('p', { role: 'alert' }, text), button);
+  // From the question, where unsay() left it, Enter would give the main answer.
+  if (document.activeElement === V.q) (button || V.field.querySelector('input'))?.focus({ preventScroll: true });
   if (!text) return true;
-  V.wrong.append(h('p', { role: 'alert' }, text));
-  if (again) V.wrong.append(h('button', { type: 'button', class: 'btn small', onclick: again }, 'Try again'));
-  return !V.box.closest('[inert], [hidden]');
+  return !outOfReach();
 }
+
+// Something lies over the pile, or its card waits for a paper to be looked up.
+const outOfReach = () => Boolean(V.bar.closest('[inert], [hidden]'));
 
 // Somebody's answer has filed the paper, which leaves for the folder in the message.
 function filed(step, doc, picks) {
@@ -707,7 +695,7 @@ function flyTo(to) {
 // Asks before what is typed is lost, in the place of the answers. Where they are out of reach, in a dialog.
 function ask(text) {
   const words = h('p', null, text);
-  if (V.box.closest('[inert], [hidden]')) return { ...askLeave(V.ctx, words), words };
+  if (outOfReach()) return { ...askLeave(V.ctx, words), words };
   const { bar } = V;
   let done;
   const answer = new Promise((resolve) => { done = resolve; });
@@ -749,7 +737,7 @@ function forward(pressed) {
 function backward(pressed) {
   if (S.saving) return false;
   // The question of this paper answered before comes first.
-  if (S.step?.at > 0 && !S.step.done && !S.unsent()) {
+  if (S.step?.at > 0 && !S.step.done && (pressed || !S.unsent())) {
     change(S.step.at - 1);
     // Nothing turned, so a swiped page goes back where it was.
     return false;
@@ -779,8 +767,8 @@ function tell() {
 /* ---------- keys and the window ---------- */
 
 function onKey(e) {
-  // On the desk only while the keyboard is in the pile.
-  if (!S || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('.overlay, .menu') || !(V.grown || V.box.contains(e.target))) return;
+  // On the desk only while the keyboard is in the pile. While a paper is looked up, what is still on show takes none.
+  if (!S || V.search || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('.overlay, .menu') || !(V.grown || V.box.contains(e.target))) return;
   const typing = e.target.matches?.('input');
   // The key and the search among collections are theirs to handle.
   if (e.target.closest?.('.rv-key, .rv-find')) return;
@@ -797,11 +785,7 @@ function onKey(e) {
     take();
     S.cancel(V.on);
   } else if (typing) {
-    if (e.key === 'Enter') {
-      take();
-      V.again = (at) => S.save(V.on, at);
-      S.save(V.on, e);
-    }
+    if (e.key === 'Enter') { take(); S.save(V.on, e); }
   } else if (S.ended || S.pos < 0) {
     // Nothing is on show.
   } else if (e.key === 'ArrowRight') { take(); forward(); }

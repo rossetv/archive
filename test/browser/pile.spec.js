@@ -5,7 +5,7 @@ const { newPDF, filed } = require('./support/documents');
 const { bar, rows, leaving, leave, small } = require('./support/pile');
 
 // Every test settles documents, so each has an Archive of its own.
-test.use({ ownStandin: true });
+test.use({ ownStandin: true, standinFlags: ['-attributes', 'library'] });
 test.describe.configure({ mode: 'parallel' });
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
@@ -290,20 +290,20 @@ test('the second click of a double click on the paper answers nothing', async ({
   expect((await read(page, first)).status).toBe('needs');
 });
 
-// Refuses the first change to a paper, and lets the later ones through. Returns the changes sent.
-async function refused(page, id, expectError) {
+// Refuses the first changes to a paper, and lets the later ones through. Returns the changes sent.
+async function refused(page, id, expectError, times = 1) {
   const sent = [];
-  expectError(500, `/api/documents/${id}`);
+  for (let i = 0; i < times; i++) expectError(500, `/api/documents/${id}`);
   await page.route(`**/api/documents/${id}`, (route) => {
     if (route.request().method() !== 'PATCH') return route.fallback();
     sent.push(route.request().postDataJSON());
-    return sent.length > 1 ? route.continue() : route.fulfill({ status: 500, json: { error: 'The disk is full' } });
+    return sent.length > times ? route.continue() : route.fulfill({ status: 500, json: { error: 'The disk is full' } });
   });
   return sent;
 }
 
-const asks = (page, id, doubt) => page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
-  json: { cause: 'doubt', can_retry: false, reason: 'Not sure', doubts: [{ why: 'Not sure', guess: null, others: [], ...doubt }] },
+const asks = (page, id, ...doubts) => page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+  json: { cause: 'doubt', can_retry: false, reason: 'Not sure', doubts: doubts.map((doubt) => ({ why: 'Not sure', guess: null, others: [], ...doubt })) },
 }));
 
 test('what is typed over a name that was refused is what is tried again, and the keyboard stays', async ({ page, standin, expectError }) => {
@@ -336,6 +336,120 @@ test('a type that was refused can be tried again', async ({ page, standin, expec
   await expect(count(page)).toHaveText('1 left');
   expect(sent).toHaveLength(2);
   expect(sent[1]).toEqual(sent[0]);
+});
+
+test('an answer the open box cannot show is tried again as it was given', async ({ page, standin, expectError }) => {
+  const [first, second] = await papers(page, standin, 2);
+  await asks(page, first, { field: 'account', guess: { value: '5530 1188', page: 1 }, others: [{ value: 'SM-44019', page: 1 }] });
+  await asks(page, second, { field: 'date' });
+  const both = await refused(page, first, expectError);
+  const none = await refused(page, second, expectError);
+  await page.goto('/#/activity');
+  const refuse = async (opens, answer) => {
+    await readIt(page);
+    await button(bar(page), opens).click();
+    await button(bar(page), answer).click();
+    await expect(bar(page)).toContainText('Not saved: The disk is full');
+    // Nothing stands there that "File it" would send as something else.
+    await expect(bar(page).locator('#rv-input')).toHaveValue('');
+    await button(bar(page), 'Try again').click();
+  };
+  await refuse('Another ID…', 'Both, it is one account');
+  await expect(count(page)).toHaveText('1 left');
+  await refuse('Add a date…', 'No date');
+  await expect(bar(page)).toBeHidden();
+  expect(both.map((s) => s.attributes.account)).toEqual(Array(2).fill({ ids: ['5530 1188', 'SM-44019'] }));
+  expect(none.map((s) => s.date)).toEqual(['', '']);
+});
+
+test('"Try again" can be pressed again and again by the keyboard', async ({ page, standin, expectError }) => {
+  const [first] = await papers(page, standin, 2);
+  const sent = await refused(page, first, expectError, 2);
+  await page.goto('/#/review');
+  await type(page, 'Mine');
+  await field(page).press('Enter');
+  await button(bar(page), 'Try again').press('Enter');
+  await expect.poll(() => sent.length).toBe(2);
+  await expect(button(bar(page), 'Try again')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(count(page)).toHaveText('1 left');
+  expect(sent.map((s) => s.title)).toEqual(['Mine', 'Mine', 'Mine']);
+});
+
+const SENDER_AND_TITLE = [{ field: 'sender', others: [{ value: 'Globex Gas' }] }, { field: 'title' }];
+
+test('"Previous" goes from text typed for the second question to the first, and the text waits', async ({ page, standin }) => {
+  const [id] = await papers(page, standin, 1);
+  await asks(page, id, ...SENDER_AND_TITLE);
+  await page.goto('/#/review');
+  await readIt(page);
+  await button(bar(page), 'Globex Gas').click();
+  await type(page, 'Summer fair');
+  await button(grown(page), 'Previous').click();
+  await expect(bar(page)).toContainText('Who is it from?');
+  await readIt(page);
+  await button(bar(page), 'Globex Gas').click();
+  await expect(field(page)).toHaveValue('Summer fair');
+});
+
+test('an answer that was lost is not offered to the question gone back to', async ({ page, standin, expectError }) => {
+  const [id] = await papers(page, standin, 1);
+  await asks(page, id, ...SENDER_AND_TITLE);
+  let down = false;
+  for (let i = 0; i < 9; i++) expectError(0, `/api/documents/${id}`);
+  await page.route(`**/api/documents/${id}`, (route) => {
+    down ||= route.request().method() === 'PATCH';
+    return down ? route.abort() : route.fallback();
+  });
+  await page.goto('/#/activity');
+  await readIt(page);
+  await button(bar(page), 'Globex Gas').click();
+  await type(page, 'Summer fair');
+  await field(page).press('Enter');
+  await expect(button(bar(page), 'Try again')).toBeVisible();
+  await button(bar(page), 'Change Sender: Globex Gas').click();
+  await expect(bar(page)).toContainText('Who is it from?');
+  down = false;
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await expect(bar(page)).toContainText('Not saved');
+  await expect(button(bar(page), 'Try again')).toHaveCount(0);
+});
+
+// Opens a paper the pile has not heard of, and holds the list it is looked up in. Returns what lets that go.
+async function lookedUp(page, id, come) {
+  let go;
+  const gate = new Promise((resolve) => { go = resolve; });
+  await page.route(/\/api\/activity(\?|$)/, async (route) => { await gate; return route.fallback(); });
+  const asked = page.waitForRequest(/\/api\/activity(\?|$)/);
+  await page.evaluate((wanted) => { location.hash = `#/review/${wanted}`; }, id);
+  await asked;
+  return () => { come(); go(); };
+}
+
+test('while a paper is looked up, no key answers for the one it takes the place of', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 2);
+  let come = false;
+  await rows(page, (docs) => docs.filter((d) => ids.includes(d.id) && (come || d.id !== ids[0])));
+  await page.goto(`/#/review/${ids[1]}`);
+  await readIt(page);
+  const go = await lookedUp(page, ids[0], () => { come = true; });
+  await page.keyboard.press('Enter');
+  const sends = await page.evaluate(() => document.querySelector('.rv-bar').hasAttribute('aria-busy'));
+  expect(sends).toBe(false);
+  go();
+  await expect(small(page).and(page.locator('[aria-current]'))).toHaveAccessibleName((await read(page, ids[0])).title);
+  expect((await read(page, ids[1])).status).toBe('needs');
+});
+
+test('the question about leaving can be answered while a paper is looked up', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 2);
+  await rows(page, (docs) => docs.filter((d) => d.id === ids[1]));
+  await page.goto(`/#/review/${ids[1]}`);
+  await type(page, 'Summer fair');
+  await lookedUp(page, ids[0], () => {});
+  await leave(page);
+  await button(page, 'Leave').click();
+  await at(page, '#/library');
 });
 
 test('an answer refused while something is open over the desk is said in a message', async ({ page, standin, expectError }) => {

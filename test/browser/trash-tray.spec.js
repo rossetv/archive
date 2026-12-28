@@ -307,3 +307,11 @@ test('a paper reached by Next in a grown paper opened by its address is brought 
   await expect(focused).toHaveCount(1);
   await expect(focused).toBeInViewport({ ratio: 0.6 });
 });
+
+for (const [width, height, days] of [[844, 390, [30, 25, 10, 25, 8, 10, 27, 26, 26]], [1000, 700, [23, 28, 23, 29, 25, 30, 30]]]) {
+  test(`days clumped into piles never scroll the page sideways at ${width} wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, days);
+    await noSidewaysScroll(page);
+  });
+}

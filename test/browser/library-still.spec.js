@@ -87,6 +87,23 @@ test('a list of three stays as large as it was when a fourth arrives', async ({ 
   expect(await inSight(page)).toEqual(before);
 });
 
+test('the first paper of a new year adds no tab while the list is read', async ({ page }) => {
+  const { all, arrive } = await listOf(page, 3);
+  const years = [{ value: '2025', count: 2 }, { value: '2024', count: 1 }];
+  await page.route('**/api/facets?*', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), year: years, no_date: 0 } });
+  });
+  await page.goto(ALL);
+  const tabs = page.locator('.l-open-tab');
+  await expect(tabs).toHaveText(['2025', '2024']);
+  years.unshift({ value: '2026', count: 1 });
+  all.unshift({ ...all[0], id: 5001, title: 'Just in' });
+  await arrive();
+  await expect(count(page)).toHaveText('4 papers');
+  await expect(tabs).toHaveText(['2025', '2024']);
+});
+
 test('All on a list shown whole picks what is drawn, and not a paper that came since', async ({ page }) => {
   const { all, arrive } = await listOf(page, 16);
   await page.goto(ALL);

@@ -454,9 +454,6 @@ export const behind = () => T.matches - (T.piles ? T.laid : placed());
 // The totals of the whole Library are asked for again with the next answer: something was changed or filed.
 export const recount = () => { T.covered = -1; };
 
-// Whether the years have a row above the papers.
-const years = (f) => (f?.year?.length || 0) + (f?.no_date > 0 ? 1 : 0) > 1 || S.f.year.size > 0 || S.noDate;
-
 const nameOf = (x) => x.id ?? x.key;
 
 const has = (list, x) => list.some((y) => nameOf(y) === nameOf(x));
@@ -598,8 +595,6 @@ export async function load({ more = false, count = 0, marks, quiet = false, hold
       if (known) {
         if (dr) stayDocs(dr);
         else T.piles = stayPiles(T.piles, pr);
-        // The row of years above the papers neither comes nor goes.
-        if (years(T.facets) !== years(fr)) Object.assign(fr, { year: T.facets?.year, no_date: T.facets?.no_date });
       } else {
         T.docs = dr?.documents || [];
         T.piles = pr;
@@ -610,7 +605,8 @@ export async function load({ more = false, count = 0, marks, quiet = false, hold
       }
       // While only what is close in meaning is up, a paper with the words that has come since is not spoken of.
       T.matches = dr ? T.docs.length && dr.total : fr.total;
-      T.facets = fr;
+      // The year tabs stay as they are too: a new one would push the others along.
+      T.facets = known ? { ...fr, year: T.facets?.year, no_date: T.facets?.no_date } : fr;
       T.arrivals = ar;
       if (ar) M.ctx.setActivityCount(ar.activity_count);
       T.query = query;

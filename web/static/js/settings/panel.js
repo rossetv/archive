@@ -1,5 +1,8 @@
 // The inside of an open panel, and what each area gets as `p` in panel.fill(p, arg).
 //
+// Nothing drawn on the body shows before fill() has resolved, so it resolves once all is there that opens with the panel:
+// what is known to be slow is not awaited, and comes later into a place of its final size.
+//
 //   body, extra        where the area draws; the place beside the title. Two sides: .two with .thing and .side
 //   ctx                the app's, but its sheet() asks inside the panel: use it for dialog(), confirmDialog(),
 //                      showLink() and askLeave(). `at` in their options is the element whose place the question takes;
@@ -77,7 +80,7 @@ export function makePanel(host) {
 
   const title = h('h2', { id: 'panel-title', tabindex: '-1' });
   const sub = h('p');
-  const extra = h('div', { class: 'head-extra' });
+  let extra = h('div', { class: 'head-extra' });
   // Its words stand there unseen from the start, so that nothing beside it moves when they show.
   const mark = h('span', { class: 'saved-mark', 'aria-hidden': 'true' }, icon('check', 's'), 'Saved');
   const newBody = () => h('div', { class: 'body spage' });
@@ -343,7 +346,7 @@ export function makePanel(host) {
 
   const p = {
     get body() { return body; },
-    extra,
+    get extra() { return extra; },
     ctx: { ...ctx, sheet },
     get data() { return host.data(); },
     get open() { return !gone; },
@@ -422,34 +425,48 @@ export function makePanel(host) {
   const failedBody = (e) => h('div', { class: 'sb-one' }, h('div', { class: 'empty', role: 'alert' }, h('h2', null, 'This didn’t load'), h('p', null, e.message || 'Something went wrong.'),
     h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => (e.reload ? location.reload() : refill()) }, 'Try again'))));
 
+  let ready = null; // the body on show, once one has been filled
+  const wait = h('div', { class: 'filling', role: 'status' }, h('span', { class: 'spinner big' }), h('span', { class: 'vh' }, 'Loading'));
+
+  // The `p` of one filling. Filled anew meanwhile, what it still draws goes on what was thrown away with it, and it
+  // turns no page and rewrites no address of the next.
+  function ownOf(turnNow, into, beside) {
+    const old = () => turnNow !== turnOf;
+    return Object.create(p, Object.getOwnPropertyDescriptors({
+      body: into,
+      extra: beside,
+      turn: async (label, build) => (old() ? null : turn(label, build)),
+      at: (hash) => { if (!old()) p.at(hash); },
+      dirty: (fn, where) => { if (!old()) p.dirty(fn, where); },
+    }));
+  }
+
   // Resolves once what the area reads is there, or is told to have failed.
   async function fill(arg) {
     const mineNow = ++turnOf;
-    const old = body.childNodes.length ? body : null;
-    if (old) holdHere();
+    if (ready) holdHere();
     forget();
-    if (old) {
-      // What stood there stays until the next is drawn, over which it lies.
-      body = newBody();
-      body.style.top = `${old.offsetTop}px`;
-      body.classList.add('coming');
-      old.classList.remove('spage');
-      old.inert = true;
-      old.after(body);
-    }
+    // What stood there stays until all of the next is there, which lies over it.
+    if (body !== ready) body.remove();
+    const into = body = newBody();
+    const beside = h('div', { class: 'head-extra' });
+    into.classList.add('coming');
+    if (ready) {
+      into.style.top = `${ready.offsetTop}px`;
+      ready.classList.remove('spage');
+      ready.inert = true;
+      ready.after(into);
+    } else face.append(into, wait);
     const came = () => {
-      watch.disconnect();
-      old?.remove();
-      body.classList.remove('coming');
-      body.style.top = '';
+      if (mineNow !== turnOf) return;
+      ready?.remove();
+      ready = into;
+      extra.replaceWith(beside);
+      extra = beside;
+      into.classList.remove('coming');
+      into.style.top = '';
       wait.remove();
     };
-    const wait = h('div', { class: 'filling', role: 'status' }, h('span', { class: 'spinner big' }), h('span', { class: 'vh' }, 'Loading'));
-    if (!old) face.append(wait);
-    const watch = new MutationObserver(came);
-    watch.observe(body, { childList: true });
-    extra.replaceChildren();
-    const into = body;
     filling = true;
     try {
       name();
@@ -457,21 +474,23 @@ export function makePanel(host) {
       if (mineNow !== turnOf || gone) return;
       name();
       fit(view);
-      await host.spec().fill(p, arg);
+      await host.spec().fill(ownOf(mineNow, into, beside), arg);
     } catch (e) {
       if (mineNow !== turnOf || gone) return;
       // What the server said is told in the panel.
       if (!(e instanceof ApiError)) console.error(e);
       forget();
+      beside.replaceChildren();
       into.replaceChildren(failedBody(e));
     } finally {
       if (mineNow === turnOf) filling = false;
+      // A title or a height may go by what was read, and is there with it.
+      if (mineNow === turnOf && !gone) {
+        name();
+        fit(view);
+      }
       came();
     }
-    if (mineNow !== turnOf || gone) return;
-    // A title or a height may go by what was read.
-    name();
-    fit(view);
   }
   let lastArg;
   const refill = (arg = lastArg) => { lastArg = arg; return fill(arg); };

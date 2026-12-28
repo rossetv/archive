@@ -32,8 +32,9 @@
 
 /* ---------- its two sides ---------- */
 .spanel .body { display: flex; flex: 1; flex-direction: column; min-height: 0; max-width: none; }
-/* Drawn anew, it lies over what stood there until it has something to show. */
-.spanel .body.coming { position: absolute; right: 0; bottom: 0; left: 0; opacity: 0; }
+/* Shown once all of it is there. Drawn anew, it lies over what stood there until then. */
+.spanel .body.coming { opacity: 0; pointer-events: none; }
+.spanel .body + .body.coming { position: absolute; right: 0; bottom: 0; left: 0; }
 .spanel .filling { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .spanel .filling .spinner { animation: turn var(--duration-spin) linear infinite, fade-in var(--duration-quick) linear var(--delay-reveal) backwards; }
 .spanel :is(.sb-one, .side, .thing) { display: flex; flex-direction: column; min-width: 0; overflow-y: auto; scrollbar-color: var(--colour-line-strong) transparent; scrollbar-width: thin; }

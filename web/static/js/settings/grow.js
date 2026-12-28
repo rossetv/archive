@@ -35,8 +35,10 @@ function fly(view, from, to, clip, ms, root) {
   const layer = h('div', { class: ['sb-flight', root], 'aria-hidden': 'true' });
   view.stage.append(layer);
   const seen = new Set();
-  const there = [...to.querySelectorAll('[data-fly]')];
-  for (const a of from.querySelectorAll('[data-fly]')) {
+  // What a panel has not shown yet neither leaves nor arrives.
+  const shown = (where) => [...where.querySelectorAll('[data-fly]')].filter((x) => !x.closest('.coming'));
+  const there = shown(to);
+  for (const a of shown(from)) {
     const b = !seen.has(a.dataset.fly) && there.find((x) => x.dataset.fly === a.dataset.fly);
     if (!b) continue;
     seen.add(a.dataset.fly);

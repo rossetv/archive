@@ -542,6 +542,134 @@ test.describe('saving', () => {
   });
 });
 
+test.describe('complete at once', () => {
+  // The page's own requests are held here by name, and answered when the test says so.
+  const hold = (page, ...names) => page.evaluate((all) => {
+    window.held = Object.fromEntries(all.map((name) => { let free; const answer = new Promise((resolve) => { free = resolve; }); return [name, Object.assign(answer, { free })]; }));
+  }, names);
+  const free = (page, name, value) => page.evaluate(([n, v]) => { window.held[n].free(v); }, [name, value]);
+  const area = (page, name, body) => page.route(new RegExp(`/js/settings/${name}\\.js$`), (route) => route.fulfill({ contentType: 'text/javascript', body: IMPORTS + body }));
+  const told = (page, name) => page.locator(`[data-tile="${name}"]`);
+  // Everything the board is made of has been read by then, so that only what a test holds is slow.
+  const again = async (page) => {
+    await page.evaluate(() => { location.hash = '#/settings'; });
+    await expect(page.locator('.board')).toBeVisible();
+  };
+  const away = async (page) => {
+    await board(page);
+    await expect(page.locator('.tile.waiting')).toHaveCount(0);
+    await page.evaluate(() => { location.hash = '#/trash'; });
+    await expect(page.locator('.board')).toHaveCount(0);
+  };
+  const slowLog = (page) => area(page, 'log', `
+    export const tile = { open: 'Open Log', load: () => window.held?.log ?? 'First', draw: (data) => [parts.tileHead('Log'), parts.quiet(data)] };
+    export const panel = { title: 'Log', fill: async (p) => { p.body.append(h('div', { class: 'sb-one' }, parts.button('Save', () => p.changed('log')))); } };`);
+  const places = (page) => page.locator('.tile').evaluateAll((all) => all.map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); }));
+
+  test('the quick tiles are drawn together, whenever each has its answer', async ({ page }) => {
+    const names = ['users', 'claude', 'collections', 'signin', 'ai'];
+    for (const [i, name] of names.entries()) {
+      await area(page, name, `export const tile = { open: 'Open', load: () => new Promise((resolve) => { setTimeout(resolve, ${i * 40}); }), draw: () => [parts.tileHead('${TITLES[name]}'), parts.quiet('Drawn')] };`);
+    }
+    await away(page);
+    await page.evaluate((all) => {
+      window.seen = new Set();
+      const look = () => {
+        if (document.querySelector('.board')) window.seen.add(all.filter((name) => document.querySelector(`[data-tile="${name}"]`).textContent.includes('Drawn')).length);
+        requestAnimationFrame(look);
+      };
+      look();
+    }, names);
+    await again(page);
+    await expect.poll(() => page.evaluate(() => window.seen.has(5))).toBe(true);
+    expect(await page.evaluate(() => [...window.seen].filter((n) => n > 0))).toEqual([5]);
+  });
+
+  test('a slow tile holds up no other, stands with its name, and nothing moves when it comes', async ({ page }) => {
+    await slowLog(page);
+    await away(page);
+    await hold(page, 'log');
+    await again(page);
+    await expect(told(page, 'claude')).toContainText('Drawn');
+    await expect(told(page, 'log')).toHaveText('Log');
+    const before = await places(page);
+    await free(page, 'log', 'Late');
+    await expect(told(page, 'log')).toContainText('Late');
+    expect(await places(page)).toEqual(before);
+  });
+
+  test('after a save a tile keeps what it showed until the new answer is there', async ({ page }) => {
+    await slowLog(page);
+    await board(page);
+    await expect(told(page, 'log')).toContainText('First');
+    await openTile(page, 'Log');
+    await hold(page, 'log');
+    await press(page, 'Save');
+    await press(page, 'Close');
+    await onBoard(page);
+    await expect(told(page, 'log')).toHaveText('LogFirst');
+    await free(page, 'log', 'Second');
+    await expect(told(page, 'log')).toHaveText('LogSecond');
+  });
+
+  test('neither the line at the top nor a tile says that all is well before that is known', async ({ page }) => {
+    await area(page, 'ai', `
+      export const tile = { open: 'Open AI', draw: (data, { state }) => [parts.tileHead('AI'), parts.quiet(state.problem ? 'Stopped' : 'Working')] };`);
+    await away(page);
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    await page.route('**/api/health', async (route) => {
+      await held;
+      await route.fulfill({ json: { parts: [{ key: 'ai', title: 'AI', state: 'bad', summary: '' }], todo: [] } });
+    });
+    await again(page);
+    // Of this one the health report says nothing, so it does not wait.
+    await expect(told(page, 'account')).toContainText('Drawn');
+    await expect(told(page, 'ai')).toHaveText('AI');
+    await expect(page.locator('.health-line')).toBeHidden();
+    answer();
+    await expect(told(page, 'ai')).toContainText('Stopped');
+    await expect(page.locator('.health-line')).toHaveText('The AI has stopped');
+  });
+
+  test('a panel shows its inside once all of it is there, and a spinner only when that takes long', async ({ page }) => {
+    await area(page, 'log', `${plain('log').replace(/export const panel[\s\S]*/, '')}
+      export const panel = { title: 'Log', fill: async (p) => { p.body.append(h('p', null, 'One half')); await window.held?.fill; p.body.append(h('p', null, 'The other')); } };`);
+    await board(page);
+    const inside = page.locator('.spanel .body');
+    await hold(page, 'fill');
+    await tile(page, 'Log').click({ position: { x: 14, y: 14 } });
+    await expect(panel(page, 'Log')).toBeVisible();
+    // It waits before it shows itself.
+    expect(await page.locator('.filling .spinner').evaluate((el) => el.getAnimations().find((a) => a.animationName === 'fade-in').effect.getTiming().delay)).toBeGreaterThan(0);
+    await expect(inside).toHaveText('One half');
+    await expect(inside).toHaveCSS('opacity', '0');
+    await free(page, 'fill');
+    await expect(inside).toHaveText('One halfThe other');
+    await expect(inside).toHaveCSS('opacity', '1');
+    await expect(page.locator('.filling')).toHaveCount(0);
+  });
+
+  test('a panel sent on to something else while it fills shows that alone', async ({ page }) => {
+    await area(page, 'log', `${plain('log').replace(/export const panel[\s\S]*/, '')}
+      export const panel = { title: 'Log', fill: async (p, arg) => { await window.held[arg]; p.extra.append(arg); p.body.append(h('p', null, arg)); } };`);
+    await board(page);
+    for (const order of [['first', 'second'], ['second', 'first']]) {
+      await hold(page, 'first', 'second');
+      await page.evaluate(() => { location.hash = '#/settings/log/first'; });
+      await expect(panel(page, 'Log')).toBeVisible();
+      await page.evaluate(() => { location.hash = '#/settings/log/second'; });
+      await at(page, '#/settings/log/second');
+      for (const name of order) await free(page, name);
+      await expect(page.locator('.spanel .filling')).toHaveCount(0);
+      await expect(page.locator('.spanel .body')).toHaveText('second');
+      await expect(page.locator('.spanel .head-extra')).toHaveText('second');
+      await page.keyboard.press('Escape');
+      await onBoard(page);
+    }
+  });
+});
+
 test.describe('something does not load', () => {
   test('a tile says so and still opens; a panel says why, and Try again fills it', async ({ page, expectError }) => {
     expectError(500, '/api/settings/mail');

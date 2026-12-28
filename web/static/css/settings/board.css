@@ -246,6 +246,15 @@
   .sboard .tile { flex: 1 0 100%; min-height: 98px; }
   .sboard .tile:is(.t-ai, .t-log) { flex: 1 0 40%; }
   .sboard .tile .inner { gap: var(--space-14); height: auto; min-height: inherit; }
+  /* Rows take the height of what is in them, so a tile not drawn yet keeps the place it mostly needs. */
+  .t-email.waiting { min-height: 474px; }
+  .t-users.waiting { min-height: 190px; }
+  .t-filing.waiting { min-height: 394px; }
+  .t-collections.waiting { min-height: 331px; }
+  .t-claude.waiting { min-height: 194px; }
+  .sboard.small .t-claude.waiting { min-height: 130px; }
+  .sboard.small .t-account.waiting { min-height: 348px; }
+  .sboard.recovering .t-account.waiting { min-height: 256px; }
   .t-email.tile .inner { gap: 0; padding: 18px var(--space-20); }
   .t-email .art-letterbox { width: 100%; max-width: 380px; height: 228px; margin-top: var(--space-8); }
   :is(.t-email, .p-email) .art-letter { left: calc(50% - 122px); }

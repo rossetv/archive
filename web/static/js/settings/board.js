@@ -6,13 +6,14 @@
 //   open(arg)          opens the panel, at arg
 //   redraw(data)       draws the tile again, with what was read or with other data
 //   changed(...areas)  has those tiles, the Log's and the line at the top read anew: after a save made on the tile
-// Each tile asks for itself: one that fails or is slow holds up no other, and still opens.
+// Each tile asks for itself: one that fails or is slow holds up no other, and still opens. Until it is drawn, and until
+// the next answer, it stands as it was: the first time with its name alone, in the size it will have.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { loadStyles, signOut } from '../shell.js';
 import { say } from './ui.js';
 import * as reads from './reads.js';
-import { tileHead } from './parts.js';
+import { quiet, tileHead } from './parts.js';
 
 export const NAMES = {
   email: 'Email', users: 'People', account: 'You', theme: 'Theme', filing: 'Filing', claude: 'Claude', collections: 'Collections',
@@ -56,21 +57,48 @@ export function standing({ parts, todo = [] }, may = () => true) {
 
 const NOTHING = { problem: null, todo: [] };
 
+// The quick tiles are drawn together: the first wait this long for the others.
+const TOGETHER_MS = 300;
+// A tile says how its area stands, so none says it before that is known, short of an answer that never comes.
+const STANDING_MS = 2000;
+const after = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+// Of these the health report says nothing.
+const PRIVATE = ['account', 'theme'];
+
 // kind: '' for the whole board, else 'small', 'small with-people' or 'recovering'. module(area) resolves to the area's.
 export function makeBoard(ctx, { shown, kind, module, open }) {
   const full = !kind;
   let state = {};
   const tiles = new Map();
 
+  let known;
+  const standingKnown = new Promise((resolve) => { known = resolve; });
+  const came = new Set();
+  let all;
+  const allCame = new Promise((resolve) => { all = resolve; });
+  let together;
+  // Resolves once a tile may be drawn for the first time.
+  const first = (area) => {
+    came.add(area);
+    if (came.size === tiles.size) all();
+    return together;
+  };
+  // The name stands where it will.
+  const nameAlone = (area) => {
+    if (area === 'theme' || (area === 'account' && full)) return h('div', { class: 'say' }, h('h2', null, NAMES[area]), quiet('\u00a0'));
+    return [tileHead(NAMES[area]), area === 'signin' && quiet('\u00a0')];
+  };
+
   function makeTile(area) {
     const opens = area !== 'theme' && h('button', { type: 'button', class: 'open', 'aria-label': `Open ${NAMES[area]}`, 'aria-haspopup': 'dialog', onclick: () => open(area) });
-    const el = h('article', { class: `tile t-${area}`, 'data-tile': area }, opens, h('div', { class: 'inner' }, tileHead(NAMES[area])));
+    const el = h('article', { class: `tile t-${area} waiting`, 'data-tile': area }, opens, h('div', { class: 'inner' }, nameAlone(area)));
     const it = { area, el, data: undefined, mod: null, turn: 0 };
     const show = (nodes) => {
       const inner = el.querySelector(':scope > .inner');
       const at = inner.contains(document.activeElement) && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent);
       const next = h('div', { class: 'inner' }, nodes);
       inner.replaceWith(next);
+      el.classList.remove('waiting');
       // Drawn again, it keeps the keyboard's place.
       if (at) ([...next.querySelectorAll('button, input, a[href]')].find((x) => (x.getAttribute('aria-label') || x.textContent) === at) || opens || null)?.focus({ preventScroll: true });
     };
@@ -89,14 +117,23 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
           opens.hidden = !panel;
           opens.setAttribute('aria-label', tile?.open || `Open ${NAMES[area]}`);
         }
-        if (!tile) return;
+        if (!tile) {
+          el.classList.remove('waiting');
+          first(area);
+          return;
+        }
         const [data] = await Promise.all([tile.load?.(ctx), ...(panel?.styles || []).map((s) => loadStyles(`settings/${s}`))]);
+        if (!it.came) {
+          if (full && !PRIVATE.includes(area)) await standingKnown;
+          await first(area);
+        }
         // A later answer is newer.
         if (mine !== it.turn) return;
         it.failed = false;
         it.came = true;
         it.draw(data);
       } catch (e) {
+        await first(area);
         if (mine !== it.turn) return;
         console.warn(e);
         it.failed = true;
@@ -116,7 +153,7 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
     if (!full) return;
     const mine = ++asked;
     let told;
-    try { told = await reads.health(); } catch { return; } // what was said stays, and the next look tries again
+    try { told = await reads.health(); } catch { known(); return; } // what was said stays, and the next look tries again
     if (mine !== asked) return;
     const { tone, text, by } = standing(told, (area) => area !== 'users' || ctx.can('manage_users'));
     line.hidden = false;
@@ -125,6 +162,7 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
     const before = state;
     state = by;
     for (const it of tiles.values()) if (JSON.stringify(before[it.area]) !== JSON.stringify(by[it.area])) it.draw();
+    known();
   }
   // Who is signed in is read again whenever something may have been mended or broken.
   addEventListener('archive:me', look);
@@ -163,7 +201,12 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
     from: (area) => (area === 'overview' ? line : tiles.get(area)?.el),
     door: (area) => (area === 'overview' ? line : tiles.get(area)?.el.querySelector(':scope > .open')),
     data: (area) => tiles.get(area)?.data,
-    load() { tiles.forEach((it) => it.load()); look(); },
+    load() {
+      together ||= Promise.race([allCame, after(TOGETHER_MS)]);
+      after(STANDING_MS).then(known);
+      tiles.forEach((it) => it.load());
+      look();
+    },
     stop() {
       removeEventListener('archive:me', look);
       narrow.removeEventListener('change', order);

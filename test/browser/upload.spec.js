@@ -331,9 +331,12 @@ test('the drop sign fades away, and goes at once where motion is reduced', async
     data.items.add(new File(['x'], 'a.pdf'));
     for (const type of ['dragenter', 'dragleave']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true }));
     const sign = document.querySelector('.drop-veil');
-    return sign && { display: getComputedStyle(sign).display, motion: sign.getAnimations().map((a) => a.animationName) };
+    // The style, not getAnimations(): WebKit may start an animation only with the next frame.
+    return sign && { display: getComputedStyle(sign).display, motion: getComputedStyle(sign).animationName };
   });
-  expect((await leaving()).motion).toContain('fade-out');
+  expect((await leaving()).motion).toBe('fade-out');
+  // A name with no keyframes behind it would move nothing.
+  expect(await page.evaluate(() => [...document.styleSheets].some((s) => [...s.cssRules].some((r) => r.name === 'fade-out')))).toBe(true);
   await expect(page.locator('.drop-veil')).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect((await leaving()).display).toBe('none');

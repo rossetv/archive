@@ -200,6 +200,8 @@ function openSearch() {
   state.searching = hold;
   hold.focus({ preventScroll: true });
   if (!there) navigate('#/library');
+  // Should the Library's code not load, no keyboard is left up over the card that says so.
+  import('./library.js').catch(() => hold.blur());
 }
 
 // Whether the Library is being opened to search it.
@@ -325,6 +327,8 @@ export function routeChanged(r) {
   if (!keep) closeMenu();
   closeSheetOnMove();
   renderChrome();
+  // A search given up for another page: the box holding the keyboard for it goes.
+  if (r.name !== 'library') state.searching?.blur();
   if (!keep && !searchAsked() && !document.querySelector('.sheet-layer.overlay')) parts.page.focus({ preventScroll: true });
   scrollTo(0, 0);
 }

@@ -49,6 +49,33 @@ test('words, a move and a deletion each save by themselves, and a deleted line g
   await expect(press(page, 'Put it back')).toHaveCount(0);
 });
 
+test('an instruction deleted while it waits its turn to be checked is not asked about', async ({ page }) => {
+  // All still to be checked, which is done a few at a time.
+  await page.route('**/api/rule-advice?list=filing', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, ready: true, advice: body.advice.map((a) => ({ ...a, verdict: '', due: true })) } });
+  });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const asked = [];
+  await page.route('**/api/rule-advice/check', async (route) => {
+    asked.push(route.request().postDataJSON().text);
+    await gate;
+    await route.fulfill({ json: { verdict: 'works' } });
+  });
+  await open(page);
+  const before = await texts(page);
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
+  await line(page, before.length - 1).click();
+  await press(page, 'Delete').click();
+  await expect.poll(() => texts(page)).toHaveLength(before.length - 1);
+  release();
+  // The one below it has its turn later, so by then the deleted one has had its own.
+  await expect.poll(() => asked).toContain(before.at(-1));
+  expect(asked).not.toContain(before.at(-2));
+});
+
 // Holds back every save of the list. next() lets the oldest one go, or refuses it, and resolves once it is answered.
 async function holdSaves(page) {
   const waiting = [];

@@ -448,6 +448,12 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
       paintAll();
       pump();
     },
+    // Words no longer in the list are asked about no more: a check of them would be refused.
+    only(texts) {
+      const there = new Set(texts.map((text) => text.trim()));
+      for (const text of entries.keys()) if (!there.has(text)) entries.delete(text);
+      queue.splice(0, queue.length, ...queue.filter((text) => entries.has(text)));
+    },
     stop() { stopped = true; },
   };
 }

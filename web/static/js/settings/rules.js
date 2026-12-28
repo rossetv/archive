@@ -135,6 +135,7 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
   // would else take what it last heard of them for today's.
   const check = (before) => {
     const now = stored();
+    advised.only(now);
     // Not what has been deleted or changed again since.
     const made = now.filter((t) => !before.includes(t) && texts().includes(t));
     if (!made.length) return made;

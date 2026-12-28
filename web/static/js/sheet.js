@@ -10,6 +10,9 @@ const DISMISS_PX = 80;
 
 let top = null;
 const waiting = [];
+// The questions that a screen asks inside itself: to a phone's Back and a held Enter they are one more sheet.
+let within = { open: () => false, back: () => {} };
+export function join(questions) { within = questions; }
 
 // content: a node. Returns {close, panel}. onClose runs once however it closes.
 // queue: wait for the open dialog or menu instead of replacing it, for sheets nobody asked for.
@@ -47,7 +50,7 @@ export function sheet(content, { label = '', wide = false, onClose, queue = fals
     if (box === top && document.activeElement === document.body) panel.focus({ preventScroll: true });
   }).observe(panel, { childList: true, subtree: true });
 
-  if (queue && (top || menuOpen())) waiting.push(box);
+  if (queue && (top || menuOpen() || within.open())) waiting.push(box);
   else {
     closeMenu();
     closeSheet();
@@ -85,14 +88,14 @@ export function closeSheetOnMove() {
 }
 
 // The first field; without one the main button, or the safe one where the main button destroys.
-function initialFocus(panel) {
+export function initialFocus(panel) {
   const field = panel.querySelector('input:not([type=hidden],[hidden],:disabled),select:not(:disabled),textarea:not(:disabled)');
   if (field) return field;
   const safe = panel.querySelector('.panel-foot .btn.danger') ? '.panel-foot .btn:not(.danger,.primary)' : '.btn.primary';
   return panel.querySelector(safe) || panel;
 }
 
-function onEnter(e, panel) {
+export function onEnter(e, panel) {
   if (e.key !== 'Enter' || e.repeat || e.isComposing || e.defaultPrevented || e.target.form) return;
   if (!e.target.matches('input:not([type=checkbox],[type=radio],[type=file],[type=button],[type=submit])')) return;
   // A destructive button answers Enter only where there is no main one.
@@ -113,7 +116,7 @@ function trapTab(e, panel) {
 
 // A held Enter must not go on to press whatever a dialog or menu puts under it.
 addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && e.repeat && (top || menuOpen()) && e.target.tagName !== 'TEXTAREA') e.preventDefault();
+  if (e.key === 'Enter' && e.repeat && (top || menuOpen() || within.open()) && e.target.tagName !== 'TEXTAREA') e.preventDefault();
 }, true);
 
 /* ---------- shared with menus ---------- */
@@ -170,13 +173,17 @@ export function draggable(el, handles, dismiss, keep = () => false) {
 // Waits a turn: what closed may at once open something else.
 export function closed() {
   setTimeout(() => {
-    if (top || menuOpen()) return;
+    if (top || menuOpen() || within.open()) return;
     if (waiting.length) show(waiting.shift());
     else uncover();
   });
 }
 
 attach({
-  open: () => top !== null || menuOpen(),
-  back: () => { if (!closeMenu()) closeSheet(); },
+  open: () => top !== null || menuOpen() || within.open(),
+  back: () => {
+    if (closeMenu()) return;
+    if (top) closeSheet();
+    else within.back();
+  },
 });

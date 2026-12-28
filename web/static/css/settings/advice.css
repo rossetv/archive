@@ -3,10 +3,6 @@
 .adv-line > :is(svg, .spinner, b) { flex: none; }
 .adv-line b { font-weight: var(--font-weight-semibold); }
 .adv-line .cut { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
-/* A small icon's class is also that of a row's second line, whose space, size and colour it must not take. */
-.adv-line:is(.rule .body .adv-line) > svg { margin-top: 0; font-size: inherit; }
-/* No stronger than the tones below, which colour the icon of a warning. */
-.adv-line:where(.rule .body *) > svg:first-child { color: inherit; }
 .adv-line.bad > :is(b, svg:first-child) { color: var(--colour-bad); }
 .adv-line.warn > :is(b, svg:first-child) { color: var(--colour-accent); }
 .adv-line.good { color: var(--colour-ok); }
@@ -24,8 +20,8 @@
 @media (hover: hover) { .adv-line:is(button):hover .cut { color: var(--colour-text-primary); } .adv-retry:hover { text-decoration: underline; } }
 @media (pointer: coarse) { .adv-line:is(button) { min-height: var(--size-touch); margin-top: 0; } .adv-acts .adv-retry { min-width: var(--size-touch); min-height: var(--size-touch); }
   /* In a sentence, the target grows round the words, or their line would grow with it. */
-  .adv-retry:is(.adv-line *, .clash-said *, .clash-fix *) { position: relative; }
-  .adv-retry:is(.adv-line *, .clash-said *, .clash-fix *)::after { content: ''; position: absolute; inset: calc((100% - var(--size-touch)) / 2) min(0%, calc((100% - var(--size-touch)) / 2)); }
+  .adv-retry:is(.adv-line *) { position: relative; }
+  .adv-retry:is(.adv-line *)::after { content: ''; position: absolute; inset: calc((100% - var(--size-touch)) / 2) min(0%, calc((100% - var(--size-touch)) / 2)); }
 }
 .adv { margin-top: var(--space-8); font-size: var(--font-size-callout); line-height: var(--line-height-body); }
 .adv p { margin: 0; }
@@ -33,32 +29,5 @@
 .adv-fix { padding: var(--space-10) var(--space-12); border-radius: var(--radius-field); background: var(--colour-field-bg); box-shadow: var(--edge-outline); }
 .adv .adv-more { margin-top: var(--space-6); font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); }
 .adv-acts { display: flex; flex-wrap: wrap; gap: var(--space-8); margin: var(--space-12) 0 var(--space-4); }
-
-/* Two rules that clash. */
-.adv .clash-says { display: grid; grid-template-columns: auto 1fr; gap: var(--space-6) var(--space-10); margin: 0 0 var(--space-10); }
-.adv .clash-says :is(dt, dd) { margin: 0; }
-.adv .clash-says .badge, .adv .clash-fix .badge { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.adv .clash-fix { display: grid; grid-template-columns: auto 1fr; gap: var(--space-10); }
-.adv .clash-fix + .clash-fix { margin-top: var(--space-8); }
-.adv .clash-fix ins { border-radius: var(--radius-thumb); background-color: var(--colour-accent-wash-strong); text-decoration: none; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-.adv .clash-fix [tabindex='-1']:focus:not(:focus-visible) { outline: none; }
-/* Scrolled into view, a line clears the bar above and the save bar below. */
-.adv-line:is(.clash-slot > *), .adv:is(.clash-slot > *) { scroll-margin: calc(var(--safe-top) + var(--space-64)) 0 calc(var(--safe-bottom) + var(--size-bar) + var(--space-24)); }
-/* Scrolled into view, the buttons clear the save bar too. */
-.adv .clash-says ~ .adv-acts { scroll-margin-bottom: calc(var(--safe-bottom) + var(--size-bar) + var(--space-24)); }
-.adv .clash-fix del { color: var(--colour-text-tertiary); }
-.adv .clash-said { margin-top: var(--space-10); }
-/* A rule in two clashes: the next line stands clear of the open proposal above it. */
+/* The next line stands clear of the open proposal above it. */
 .adv:not([hidden]) + .adv-line { margin-top: var(--space-16); }
-.adv .clash-failed { margin-top: var(--space-12); }
-/* On a phone what follows from the clash takes a line of its own, or it would be cut to a few letters. */
-@media (width < 700px) { .adv-line.clash-line { flex-wrap: wrap; row-gap: 0; } .adv-line.clash-line > .cut { order: 1; flex-basis: 100%; } }
-.adv .clash-ask { margin-top: var(--space-16); font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
-.adv .clash-answers { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-10); }
-.adv .clash-answers .chip { height: auto; min-height: var(--size-control); padding-block: var(--space-6); white-space: normal; text-align: start; }
-.adv .clash-own { display: flex; gap: var(--space-8); margin-top: var(--space-8); }
-.adv .clash-own .field { flex: 1; min-width: 0; }
-.adv .clash-own .btn { height: var(--size-control); }
-/* Side by side the field would show half its hint on a phone. */
-@media (width < 700px) { .adv .clash-own { flex-wrap: wrap; } .adv .clash-own .field { flex-basis: 100%; } }
-@media (pointer: coarse) { .adv .clash-answers .chip, .adv .clash-own .btn { min-height: var(--size-touch); } }

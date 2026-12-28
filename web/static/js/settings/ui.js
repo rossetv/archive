@@ -68,8 +68,8 @@ export function leaveRows(page) {
 /* ---------- the keyboard's place ---------- */
 
 const CONTROLS = 'button,input,select,textarea,a[href],summary,[tabindex="0"]';
-// One that is not shown, such as a phone's closed rule's arrows, cannot take the focus.
-const controls = (el) => [...el.querySelectorAll(CONTROLS)].filter((x) => !x.matches(':disabled') && x.getClientRects().length);
+// One that is not shown, such as one in a closed fold, cannot take the focus.
+const controls = (el) => [...el.querySelectorAll(CONTROLS)].filter((x) => !x.matches(':disabled') && x.checkVisibility({ visibilityProperty: true }));
 const nameOf = (el) => el.getAttribute('aria-label') || el.textContent;
 const ROWS = 'tr,.rule';
 // What tells a row from the others after it has been drawn anew.

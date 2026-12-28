@@ -55,8 +55,8 @@ const nameOf = (el) => el?.querySelector('[data-role="name"]');
 const focus = (el) => (el || document.querySelector('.td-page h1'))?.focus({ preventScroll: true });
 
 // Takes the papers off the page: they fly home, the rest close up and the focus goes on. landed: called once nothing
-// flies any more.
-async function leave(ids, move, landed) {
+// flies any more. alsoGone: papers that have left the Trash by another hand, which get no focus.
+async function leave(ids, move, landed, alsoGone = []) {
   const mine = st;
   if (where().paper && ids.includes(where().paper)) {
     await stepBack();
@@ -86,9 +86,11 @@ async function leave(ids, move, landed) {
     mine.phase = 'loading';
     await load();
   } else redraw();
-  if (held && !where().paper && first >= 0) {
-    const stays = (id) => !ids.includes(id);
-    const next = order.slice(first).find(stays) ?? order.slice(0, first).reverse().find(stays);
+  if (held && !where().paper) {
+    const stays = (id) => !ids.includes(id) && !alsoGone.includes(id);
+    // A search may have hidden all that left: then the first on screen.
+    const next = (first >= 0 ? order.slice(first).find(stays) ?? order.slice(0, first).reverse().find(stays) : null)
+      ?? papersIn().map((el) => Number(el.dataset.id)).find(stays);
     focus(nameOf(there ? placeOf(next) : unmoved(placeOf(next))));
   }
   // The mark is of what was listed, which has just changed; and more may have been waiting beyond it.
@@ -159,7 +161,7 @@ export async function putBack(ids) {
   }
   redraw();
   if (done.length) {
-    await leave(done.map((d) => d.id), flyHome, tell);
+    await leave(done.map((d) => d.id), flyHome, tell, gone.map((d) => d.id));
     tell();
   }
   // Someone else got there first: show what is really in the Trash. A grown paper that was named as gone is closed

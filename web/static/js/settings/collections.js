@@ -52,9 +52,10 @@ const ruleText = (r) => {
   return r.value;
 };
 const sameRule = (a, b) => a.kind === b.kind && a.collection.id === b.collection.id && (a.kind === 'uploader' ? a.user?.id === b.user?.id : a.value === b.value);
-// Where the rule is in the newest list, which may not be where it stood on screen.
+// Where the rule is in a list, which may not be where it stood: there, if it still is, as two can say the same.
+const whereIs = (list, i, r) => (list[i] && sameRule(list[i], r) ? i : list.findIndex((x) => sameRule(x, r)));
 function placeOf(list, i, r) {
-  const at = list[i] && sameRule(list[i], r) ? i : list.findIndex((x) => sameRule(x, r));
+  const at = whereIs(list, i, r);
   if (at < 0) throw new Error('This rule is gone. Someone else may have changed it.');
   return at;
 }
@@ -91,9 +92,9 @@ export const panel = {
     const asked = /^in-(\d+)$/.exec(arg);
     let at = (asked && find(Number(asked[1]))) ? Number(asked[1]) : (usual() || list()[0])?.id;
     // The rule opened in place is known by what it says, never by where it stands: the list changes under it.
-    let opened = null; // as the server had it when it was opened
-    let hint = -1; // where it last stood, which tells two that say the same apart
-    let draft = null; // what stands in its fields
+    // rule: as the server last had it. at: where it last stood, which tells two that say the same apart. draft: what
+    // stands in its fields. gone: deleted here.
+    let opened = null;
     let sending = false; // a rule being saved by its button
     let adding = false; // the form for a new collection
     let fresh = -1; // the rule that has just moved or come
@@ -105,10 +106,7 @@ export const panel = {
     p.onClose(advised.stop);
 
     const root = h('div', { class: 'sb-all' });
-    const openAt = () => {
-      if (!opened) return -1;
-      return rules[hint] && sameRule(rules[hint], opened) ? hint : rules.findIndex((x) => sameRule(x, opened));
-    };
+    const openAt = () => (!opened || opened.gone ? -1 : whereIs(rules, opened.at, opened.rule));
     // Words being typed are not drawn over.
     const drawOne = () => {
       const a = document.activeElement;
@@ -119,7 +117,10 @@ export const panel = {
     const drawChosen = () => { drawOne(); slot.draw(); };
     const draw = () => { shelf.draw(); drawChosen(); goes.draw(); };
     // After a save: what the server holds now, which is also what the next save says it started from.
-    const again = async () => {
+    // By now the person may be typing elsewhere, or on in the same form. So all that a save closes or moves is done by
+    // land(), in one go with the drawing, from what stands there then. It returns { from, to } for the keyboard, which
+    // goes to to() only from nowhere, from the title or from the part that was acted on.
+    const again = async (land) => {
       let both;
       try {
         both = await Promise.all([reads.collections(), reads.collectionRules()]);
@@ -128,22 +129,46 @@ export const panel = {
       }
       if (!p.open || !root.isConnected) return;
       [cols, { rules }] = both;
+      const next = land?.();
+      const held = document.activeElement;
+      const follows = next && (held === document.body || held.id === 'panel-title' || next.from?.contains(held));
       if (!find(at)) at = (usual() || list()[0])?.id;
       if (!find(add.to)) add.to = addTo();
       draw();
+      fresh = -1;
+      if (follows) next.to()?.focus();
     };
 
-    // then() runs before the page is drawn anew, also when the save only lands by "Try again".
-    const saveRules = (change, { at: beside, then } = {}) => {
+    // then(place) runs as soon as it is saved, before any other save is made; place(r) is where a rule of the copy is
+    // now. land() is again()'s. Both run also when the save only lands by "Try again".
+    const saveRules = (change, { at: beside, then, land } = {}) => {
       const before = aiTexts(rules);
-      return saveNow(p, 'collection-rules', change, {
+      let version;
+      let was;
+      let now;
+      return saveNow(p, 'collection-rules', (copy) => {
+        // Tried again, it may have been made the first time: the server refuses it then, and does not make it twice.
+        version ??= copy.version;
+        copy.version = version;
+        was = [...copy.rules];
+        const changes = change(copy);
+        // Those of somebody removed go with any save.
+        now = copy.rules.filter((r) => !r.user_removed);
+        return changes;
+      }, {
         at: beside,
         done: async (answer) => {
           noteSaved('collection', before, aiTexts(answer.rules));
           tellCount();
           rules = answer.rules;
-          then?.();
-          await again();
+          const place = (r) => now.indexOf(r);
+          const mine = opened && !opened.gone && was[opened.at];
+          if (mine && sameRule(mine, opened.rule)) {
+            if (place(mine) < 0) opened.gone = true;
+            else opened.at = place(mine);
+          }
+          then?.(place);
+          await again(land);
           advised.load();
         },
       });
@@ -191,6 +216,8 @@ export const panel = {
       ];
     });
 
+    const chosen = () => shelf.querySelector('[aria-pressed="true"]');
+
     /* ---------- the chosen one ---------- */
 
     function newOne() {
@@ -217,14 +244,17 @@ export const panel = {
         await saveNow(p, 'collections', (copy) => { copy.collections.push({ name: text }); }, {
           at: name,
           done: async (answer) => {
-            p.clean(form);
             cols = answer;
-            adding = false;
-            const made = answer.collections.find((f) => f.name.toLowerCase() === text.toLowerCase());
-            if (made) at = made.id;
-            p.at(`#/settings/collections/in-${at}`);
-            await again();
-            shelf.querySelector('[aria-pressed="true"]')?.focus();
+            await again(() => {
+              // Left meanwhile, or typed on in for another.
+              if (!form.isConnected || name.value.trim() !== text) return null;
+              p.clean(form);
+              adding = false;
+              const made = list().find((f) => f.name.toLowerCase() === text.toLowerCase());
+              if (made) at = made.id;
+              p.at(`#/settings/collections/in-${at}`);
+              return { from: form, to: chosen };
+            });
           },
         });
         busy = false;
@@ -255,11 +285,18 @@ export const panel = {
           at: el,
           done: async (answer) => {
             cols = answer;
-            at = answer.default_id || answer.collections[0]?.id;
             tellCount();
-            p.at(`#/settings/collections/in-${at}`);
-            await again();
-            shelf.querySelector('[aria-pressed="true"]')?.focus();
+            // Its rules went with it.
+            const stays = (r) => r.collection.id !== f.id;
+            if (opened) opened.at = rules.slice(0, opened.at).filter(stays).length;
+            rules = rules.filter(stays);
+            await again(() => {
+              if (at === f.id) {
+                at = (usual() || list()[0])?.id;
+                p.at(`#/settings/collections/in-${at}`);
+              }
+              return { from: slot, to: chosen };
+            });
           },
         });
       });
@@ -369,22 +406,21 @@ export const panel = {
     }
 
     const draftOf = (r) => ({ kind: r.kind, value: r.value || '', user: r.user ? String(r.user.id) : '', to: r.collection.id });
-    const changed = () => Boolean(opened) && JSON.stringify({ ...draft, to: Number(draft.to) }) !== JSON.stringify(draftOf(opened));
+    const said = (d) => JSON.stringify([d.kind, d.value.trim(), d.user, Number(d.to)]);
+    const changed = () => Boolean(opened) && said(opened.draft) !== said(draftOf(opened.rule));
     p.dirty(() => changed() || Boolean(add.value.trim()));
 
     const rowAt = (i) => goes.querySelectorAll('.routes > li:not(.lost)')[i];
-    const close = () => { opened = null; draft = null; };
-    const openRule = async (i) => {
-      const r = rules[i];
+    // The line that says it on screen, wherever that stands.
+    const lineOf = (r) => [...goes.querySelectorAll('.routes > li')].find((li) => li.rule && sameRule(li.rule, r));
+    const openRule = async (i, r) => {
       if (changed()) {
         if (!await mayDrop()) { goes.querySelector('li.open .value > *')?.focus(); return; }
         p.clean(goes.querySelector('li.open'));
       }
-      const now = rules.findIndex((x) => sameRule(x, r));
+      const now = whereIs(rules, i, r);
       if (now < 0) return;
-      opened = rules[now];
-      hint = now;
-      draft = draftOf(opened);
+      opened = { rule: rules[now], at: now, draft: draftOf(rules[now]), gone: false };
       p.at(`#/settings/collections/${now + 1}`);
       goes.draw();
       goes.querySelector('li.open .value > *')?.focus();
@@ -392,47 +428,58 @@ export const panel = {
     const shut = () => {
       p.clean(goes.querySelector('li.open'));
       const was = openAt();
-      close();
+      opened = null;
       p.at(`#/settings/collections/in-${at}`);
       goes.draw();
       rowAt(was)?.querySelector('.route')?.focus();
     };
 
     // A press finds the rule by what it says, in whatever order the newest list has.
-    const move = async (i, d) => {
-      const r = rules[i];
-      const mine = openAt() === i;
-      fresh = i + d;
-      await saveRules((copy) => {
+    const move = (i, d, r) => {
+      let to = i;
+      return saveRules((copy) => {
         const from = placeOf(copy.rules, i, r);
-        const to = from + d;
-        if (to < 0 || to >= copy.rules.length) return false;
+        to = from + d;
+        if (to < 0 || to >= copy.rules.length) { to = from; return false; }
         [copy.rules[from], copy.rules[to]] = [copy.rules[to], copy.rules[from]];
         return true;
-      }, { then: () => { if (mine) hint = i + d; } });
-      fresh = -1;
-      // Moved to an end, the button pressed has gone.
-      if (!goes.contains(document.activeElement)) rowAt(i + d)?.querySelector('.route, button')?.focus();
+      }, {
+        land: () => {
+          fresh = to;
+          // Moved to an end, the button pressed has gone.
+          return { from: lineOf(r), to: () => (goes.contains(document.activeElement) ? null : rowAt(to)?.querySelector('.route, button')) };
+        },
+      });
     };
-    const drop = (i) => {
-      const r = rules[i];
-      const mine = openAt() === i;
+    const drop = (i, r) => {
       const to = find(r.collection.id)?.name || r.collection.name;
       confirmDialog(p.ctx, { title: 'Delete this rule?', desc: `${ruleText(r)}, which goes to ${to}.`, label: 'Delete it', keep: 'Cancel' }, () => {
+        const open = opened;
+        const words = open && said(open.draft);
+        const lost = open?.gone;
         // The question closes first: the save redraws what it stands on.
-        saveRules((copy) => { copy.rules.splice(placeOf(copy.rules, i, r), 1); }, { then: () => { if (mine) close(); } })
-          .then((ok) => { if (ok) rowAt(Math.min(i, rules.length - 1))?.querySelector('.route')?.focus(); });
+        saveRules((copy) => { copy.rules.splice(placeOf(copy.rules, i, r), 1); }, {
+          land: () => {
+            const from = lineOf(r);
+            // Only the one deleted closes, and not over words typed in it since.
+            if (opened?.gone && !(opened === open && lost)) {
+              if (opened === open ? said(opened.draft) !== words : changed()) return null;
+              opened = null;
+            }
+            return { from, to: () => rowAt(Math.min(i, rules.length - 1))?.querySelector('.route') };
+          },
+        });
       });
     };
 
     const arrows = (r, i, both) => {
       const text = ruleText(r);
       const labelledBy = (name) => `${name}: ${text}`;
-      const up = iconButton(labelledBy('Move up'), 'chevron-up', () => move(i, -1), i ? '' : 'off');
-      const down = iconButton(labelledBy('Move down'), 'chevron-down', () => move(i, 1), i < rules.length - 1 ? '' : 'off');
+      const up = iconButton(labelledBy('Move up'), 'chevron-up', () => move(i, -1, r), i ? '' : 'off');
+      const down = iconButton(labelledBy('Move down'), 'chevron-down', () => move(i, 1, r), i < rules.length - 1 ? '' : 'off');
       up.title = 'Move up';
       down.title = 'Move down';
-      const del = iconButton(labelledBy('Delete'), 'trash', () => drop(i));
+      const del = iconButton(labelledBy('Delete'), 'trash', () => drop(i, r));
       del.title = 'Delete';
       return both ? [up, down, del] : [i > 0 && up, del];
     };
@@ -442,44 +489,63 @@ export const panel = {
 
     // The open rule's three fields. gone: it is no longer in the list, and what was typed can only be added.
     const openRow = (i, gone) => {
-      const target = opened;
-      const finish = () => { if (opened === target) { close(); p.at(`#/settings/collections/in-${at}`); } };
-      const form = ruleForm(draft, gone ? 'Add' : 'Save', async (made, field) => {
-        const el = field.closest('form');
+      const it = opened;
+      const form = ruleForm(it.draft, gone ? 'Add' : 'Save', async (made, field) => {
+        const sent = said(it.draft);
         let lost = false;
-        const ok = await saveRules((copy) => {
-          if (gone) { copy.rules.unshift(made); return true; }
+        let saved;
+        await saveRules((copy) => {
+          if (gone) { copy.rules.unshift(made); saved = made; return true; }
           try {
-            copy.rules[placeOf(copy.rules, hint, target)] = made;
+            saved = copy.rules[placeOf(copy.rules, it.at, it.rule)];
           } catch (e) {
             lost = true;
             throw e;
           }
+          Object.assign(saved, made, { user_removed: false });
           return true;
-        }, { at: field, then: () => { p.clean(el); finish(); fresh = i; } });
+        }, {
+          at: field,
+          then: (place) => {
+            it.at = place(saved);
+            it.rule = rules[it.at];
+            it.gone = false;
+          },
+          land: () => {
+            fresh = whereIs(rules, it.at, it.rule);
+            // Another is open by now, or more was typed in this one.
+            if (opened !== it || said(it.draft) !== sent) return null;
+            const from = goes.querySelector('li.open');
+            opened = null;
+            p.clean(from);
+            p.at(`#/settings/collections/in-${at}`);
+            return { from, to: () => rowAt(whereIs(rules, it.at, it.rule))?.querySelector('.route') };
+          },
+        });
         // Gone from the newest list: show that, with what was typed.
         if (lost) await again();
-        fresh = -1;
-        if (ok) rowAt(rules.findIndex((x) => sameRule(x, made)))?.querySelector('.route')?.focus();
-      }, target);
-      return h('li', { class: ['open', gone && 'lost'] },
+      }, it.rule);
+      const li = h('li', { class: ['open', gone && 'lost'] },
         gone && h('p', { class: 'warn-line', role: 'alert' }, 'This rule is gone: it was changed or deleted. What you typed is still here, and Add puts it in as a new rule.'),
         form, h('div', { class: 'acts' }, !gone && arrows(rules[i], i, true), button('Cancel', shut, 'small ghost')), h('div', { class: 'advised' }));
+      li.rule = it.rule;
+      return li;
     };
 
     const row = (r, i) => {
       if (openAt() === i) {
-        hint = i;
+        opened.at = i;
         return openRow(i, false);
       }
       const note = may && wrong(r);
       const li = h('li', { class: fresh === i ? 'fresh' : null },
-        may ? h('button', { type: 'button', class: 'route', 'aria-label': `Change: ${ruleText(r)}`, onclick: () => openRule(i) },
+        may ? h('button', { type: 'button', class: 'route', 'aria-label': `Change: ${ruleText(r)}`, onclick: () => openRule(i, r) },
           h('span', { class: 'wraps' }, ruleText(r)), note && h('small', { class: 'warnish' }, note))
           : h('span', { class: 'route' }, h('span', { class: 'wraps' }, ruleText(r)), r.user_removed && h('small', { class: 'warnish' }, 'This person was removed.')),
         h('span', { class: 'dest' }, dest(find(r.collection.id) || r.collection)),
         may && h('span', { class: 'tools' }, arrows(r, i, false)),
         h('div', { class: 'advised' }));
+      li.rule = r;
       if (may && r.kind === 'ai') {
         advised.attach(li.lastChild, r.value, (rewrite) => saveRules((copy) => { copy.rules[placeOf(copy.rules, i, r)].value = rewrite; }));
       }
@@ -496,25 +562,27 @@ export const panel = {
         }, 'bare')
         : h('span', { class: 'cut' }, usual()?.name || 'another collection');
       const rows = rules.map(row);
-      if (opened && openAt() < 0) rows.splice(Math.max(0, Math.min(hint, rows.length)), 0, openRow(hint, true));
+      if (opened && openAt() < 0) rows.splice(Math.min(opened.at, rows.length), 0, openRow(opened.at, true));
       return [
         h('div', { class: 'side-head' }, h('h3', { class: 'big' }, 'What goes where'), h('span', { class: 'hint' }, 'The higher one wins')),
         h('ol', { class: 'routes' }, rows,
           h('li', { class: 'else' }, h('span', { class: 'route' }, 'Everything else'),
             h('span', { class: 'dest' }, usual() && folder(art(usual()), 'small', { fly: false }), other))),
         may && !opened && list().length > 0 && ruleForm(add, 'Add', async (made, field) => {
-          const form = field.closest('form');
-          const ok = await saveRules((copy) => { copy.rules.unshift(made); }, {
+          const { user } = add;
+          await saveRules((copy) => { copy.rules.unshift(made); }, {
             at: field,
-            then: () => {
-              p.clean(form);
-              // What was typed meanwhile is another rule.
-              if (add.value.trim() === made.value) { add.value = ''; add.user = ''; }
+            land: () => {
               fresh = 0;
+              const from = goes.querySelector(':scope > form');
+              // What was typed meanwhile is another rule.
+              if (add.value.trim() !== made.value || add.user !== user) return null;
+              add.value = '';
+              add.user = '';
+              if (from) p.clean(from);
+              return { from, to: () => goes.querySelector(':scope > form .value > *') };
             },
           });
-          fresh = -1;
-          if (ok) goes.querySelector('.route-add .value > *')?.focus();
         }),
         rules.length > 0 && h('p', { class: 'hint' }, 'A change here is for new documents. For those already filed, select them in the Library and choose Read again, then File again with AI.'),
       ];
@@ -523,9 +591,7 @@ export const panel = {
     // A number is how Activity names a rule.
     const wanted = /^\d+$/.test(arg) ? Number(arg) - 1 : -1;
     if (may && rules[wanted]) {
-      opened = rules[wanted];
-      hint = wanted;
-      draft = draftOf(opened);
+      opened = { rule: rules[wanted], at: wanted, draft: draftOf(rules[wanted]), gone: false };
     }
     goes.draw();
     shelf.draw();

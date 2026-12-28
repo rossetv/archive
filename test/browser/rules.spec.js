@@ -241,7 +241,6 @@ test('a rule held at an edge scrolls the page as fast on a slow screen as on a q
   await open(page);
   await toList(page);
   const from = await scrolledTo(page);
-  const grip = await middle(page.locator('.rules-list .grip').first());
   // Frames are drawn only when asked for, each as long after the last as the test says.
   await page.evaluate(() => {
     let waiting = new Map();
@@ -259,9 +258,12 @@ test('a rule held at an edge scrolls the page as fast on a slow screen as on a q
     };
   });
   const scrolled = async (count, ms) => {
-    // A press straight after the page has been scrolled back can be lost on a busy machine.
+    // A press can be lost on a busy machine, so each try lets go, scrolls back and finds the handle anew.
     await expect(async () => {
+      await page.keyboard.press('Escape');
       await page.mouse.up();
+      await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), from);
+      const grip = await middle(page.locator('.rules-list .grip').first());
       await page.mouse.move(grip.x, grip.y);
       await page.mouse.down();
       await page.mouse.move(grip.x, 470, { steps: 3 });
@@ -273,9 +275,6 @@ test('a rule held at an edge scrolls the page as fast on a slow screen as on a q
       window.draw(n, each);
       return scrollY - start;
     }, [count, ms]);
-    await page.keyboard.press('Escape');
-    await page.mouse.up();
-    await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), from);
     return by;
   };
   const slow = await scrolled(6, 50);

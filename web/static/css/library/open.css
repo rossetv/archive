@@ -8,6 +8,8 @@
 .l-open-count { padding-top: 7px; font-size: var(--font-size-body); color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
 .l-open-count:where([data-stale] *) { visibility: hidden; transition: visibility 0s var(--delay-reveal); }
 .l-open-gap { flex: 1; }
+/* Dropped to the count's line without making the head taller. */
+.l-open-head .l-open-new { position: relative; top: 4px; color: var(--colour-accent); font-variant-numeric: tabular-nums; }
 /* Where nothing is found the heading has the line to itself beside Put away. */
 .l-open-head:has(> .l-find-bare) > :is(.l-open-gap, .l-open-order, .l-pick-select) { display: none; }
 .l-open-failed { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-4) var(--space-6) var(--space-4) var(--space-16); border-radius: var(--radius-card); background: var(--colour-bad-wash); font-size: var(--font-size-callout); }
@@ -90,6 +92,10 @@
 @media (width < 700px) {
   .l-open-head { flex-wrap: nowrap; gap: var(--space-8); }
   .l-open-head:has(.l-open-failed) { flex-wrap: wrap; }
+  /* The head has no room for it: it hangs beneath, in the space above the tabs, and moves nothing. */
+  .l-open-head { position: relative; }
+  .l-open-head .l-open-new { position: absolute; top: 100%; right: 0; height: 22px; min-height: 0; padding: 0 var(--space-8); line-height: 22px; }
+  .l-open-new::after { content: ''; position: absolute; inset: -10px -4px; }
   .l-open-head > * { flex: none; }
   .l-open-head > .l-open-gap { flex: 1; }
   .l-open-head > .l-find-head { flex: 1 1 auto; min-width: 0; }

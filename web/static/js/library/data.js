@@ -347,7 +347,7 @@ export function onPopstate() {
 
 /* ---------- the kept answer ---------- */
 
-const KEPT = ['docs', 'matches', 'laid', 'next', 'marks', 'facets', 'arrivals', 'base', 'all', 'query', 'piles'];
+const KEPT = ['docs', 'matches', 'laid', 'next', 'marks', 'facets', 'arrivals', 'base', 'all', 'query', 'piles', 'waiting'];
 
 export function apiQuery() {
   if (piled()) return `piles?${filterParams()}`;
@@ -554,7 +554,7 @@ export async function load({ more = false, count = 0, marks, quiet = false, hold
   if (T.query && query !== T.query) forgetAnswers();
   // "Show more" keeps the cards too: one built anew would stand at an estimate until it came into view again.
   const before = (same || more) && snapshot();
-  const answer = () => JSON.stringify([T.docs, T.matches, T.next, T.facets, T.arrivals, T.base, T.all, T.matched, T.error, T.piles]);
+  const answer = () => JSON.stringify([T.docs, T.matches, T.next, T.facets, T.arrivals, T.base, T.all, T.matched, T.error, T.piles, T.waiting]);
   const was = quiet && answer();
   if (!quiet) T.seen = '';
   if (!quiet) dim(true);
@@ -611,6 +611,7 @@ export async function load({ more = false, count = 0, marks, quiet = false, hold
         T.next = dr?.next_cursor || '';
         T.marks = dr?.marks || [];
       }
+      T.waiting = known && dr && T.docs.length ? waitingIn(dr.documents, T.docs, T.next) : 0;
       // While only what is close in meaning is up, a paper with the words that has come since is not spoken of.
       T.matches = dr ? T.docs.length && dr.total : fr.total;
       // The year tabs stay as they are too: a new one would push the others along.

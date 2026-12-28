@@ -143,6 +143,13 @@ function failure() {
     T.retry && h('button', { type: 'button', class: 'btn small', 'data-key': 'retry', onclick: T.retry }, 'Try again'));
 }
 
+// Lays the list as it now is, from its top, where those that came since were kept out of it.
+async function layAnew(e) {
+  const ring = e.detail === 0;
+  scrollTo(0, 0);
+  if (await load()) T.openEl.querySelector('h1')?.focus({ preventScroll: true, focusVisible: ring });
+}
+
 /* ---------- what stands under the head ---------- */
 
 // A folder, a face or this week alone needs no chip: the heading says it.
@@ -286,6 +293,7 @@ export function redrawOpen(keep) {
         h('h1', { class: ['title-1', names && 'l-open-many'], tabindex: '-1', 'data-key': 'heading' }, name),
         settled && !T.stale && h('span', { class: 'l-open-count' }, papers(T.matches)),
       ],
+      settled && !T.stale && !inpiles && T.waiting > 0 && h('button', { type: 'button', class: 'btn ghost small l-open-new', 'data-nav': true, 'data-key': 'new', onclick: layAnew }, `${fmtN(T.waiting)} new`),
       h('span', { class: 'l-open-gap' }),
       T.error && held && failure(),
       M.ctx.can('edit') && h('button', { type: 'button', class: 'btn ghost l-pick-select', 'data-nav': true, 'data-key': 'pick', onclick: start }, 'Select'),

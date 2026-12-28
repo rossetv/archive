@@ -285,7 +285,7 @@ export const panel = {
       const provider = providerOf(m.server);
       const every = m.interval_minutes || 10;
       const words = now.ses ? `Archive collects post from Amazon every ${every} minutes.`
-        : `Archive checks ${provider === 'Another' ? 'a mailbox' : `a ${provider} mailbox`} every ${every} minutes.`;
+        : `Archive checks ${provider === 'Another' ? 'a mailbox' : `${provider === 'iCloud' ? 'an' : 'a'} ${provider} mailbox`} every ${every} minutes.`;
       const last = m.last_check_at && midSentence(m.last_check_at);
       const small = now.failing ? last && `Last tried ${last}`
         : [seesAll && m.status.messages_today > 0 && `${m.status.messages_today} read today`, m.status.state === 'ok' && m.status.message].filter(Boolean).join(' · ')

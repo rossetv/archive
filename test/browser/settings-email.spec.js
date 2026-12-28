@@ -147,6 +147,16 @@ test.describe('saved', () => {
   });
 });
 
+test('the mailbox’s provider is named with the article it takes', async ({ page }) => {
+  let server = 'imap.mail.me.com';
+  await inbox(page, (mail) => { Object.assign(mail, { kind: 'imap', server }); });
+  await open(page);
+  await expect(panel(page)).toContainText('Archive checks an iCloud mailbox every');
+  server = 'imap.gmail.com';
+  await page.reload();
+  await expect(panel(page)).toContainText('Archive checks a Gmail mailbox every');
+});
+
 test('adding an address is not offered to someone who cannot see every collection', async ({ page }) => {
   await page.route('**/api/me', async (route) => {
     const response = await route.fetch();

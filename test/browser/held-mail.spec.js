@@ -29,6 +29,14 @@ async function holds(page, rows, { words = { text: '' }, files = [], also = () =
   await page.route('**/api/held/*/files', (route) => route.fulfill({ json: { files } }));
 }
 
+// Whether papers lie on the pile, and so whether the envelopes are the small stack or stand in its place.
+async function papersLie(page, lie) {
+  const stub = 'export const mount = () => {}, feed = () => {}, grow = () => {}, shrink = () => {}, move = () => {}, unmount = () => {}, mayLeave = () => true, keepClear = () => {};'
+    + 'export const lies = () => (window.papers ? "mine" : "");';
+  await page.route('**/js/activity/pile.js', (route) => route.fulfill({ contentType: 'text/javascript', body: stub }));
+  await page.addInitScript((papers) => { window.papers = papers; }, lie);
+}
+
 const arrives = async (page, standin, subject) => {
   await standin.control('/mail', { from: 'robin@example.net', subject });
   let mail;
@@ -390,10 +398,7 @@ test('a list of people that fails is said rather than read as nobody, and can be
 test('a press just as the envelopes take the place, or another lies on top, is not taken as theirs', async ({ page }) => {
   let held = [{ id: 9001, subject: 'Next' }];
   await holds(page, () => held);
-  const stub = 'export const mount = () => {}, feed = () => {}, grow = () => {}, shrink = () => {}, move = () => {}, unmount = () => {}, mayLeave = () => true, keepClear = () => {};'
-    + 'export const lies = () => (window.papers ? "mine" : "");';
-  await page.route('**/js/activity/pile.js', (route) => route.fulfill({ contentType: 'text/javascript', body: stub }));
-  await page.addInitScript(() => { window.papers = true; });
+  await papersLie(page, true);
   let drops = 0;
   await page.route('**/api/held/*/drop', (route) => { drops++; return route.fulfill({ json: { undo: true } }); });
   await page.goto('/#/activity');
@@ -416,6 +421,68 @@ test('a press just as the envelopes take the place, or another lies on top, is n
   });
   await expect(envelope(page, 'Another')).toBeVisible();
   expect(drops).toBe(0);
+});
+
+for (const [where, papers, box] of [['small stack', true, '.dk-post'], ['large envelopes', false, '.dk-post-large']]) {
+  test(`an email that arrives lies beneath the one being read on the ${where}, and Discard and File… act on that one`, async ({ page }) => {
+    let held = [{ id: 9000, subject: 'Being read' }];
+    await holds(page, () => held);
+    await papersLie(page, papers);
+    const drops = [];
+    await page.route('**/api/held/*/drop', (route) => {
+      const id = Number(route.request().url().split('/').at(-2));
+      drops.push(id);
+      held = held.filter((m) => m.id !== id);
+      return route.fulfill({ json: { undo: true } });
+    });
+    await page.goto('/#/activity');
+    const letters = page.locator(box);
+    const top = letters.locator('.dk-envs button').first();
+    await expect(top).toHaveAccessibleName(/Being read/);
+    held = [{ id: 9001, subject: 'Newcomer' }, ...held];
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+    await expect(letters.locator('.dk-waiting-n')).toContainText('2');
+    await expect(top).toHaveAccessibleName(/Being read/);
+
+    await press(page, button(letters, 'File…'));
+    await expect(panel(page).getByRole('heading', { name: 'Being read' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toHaveCount(0);
+    await press(page, button(letters, 'Discard'));
+    await expect(top).toHaveAccessibleName(/Newcomer/);
+    expect(drops).toEqual([9000]);
+  });
+}
+
+test('an email that arrived beneath another lies on top once Activity is left and opened again', async ({ page }) => {
+  let held = [{ id: 9000, subject: 'Being read' }];
+  await holds(page, () => held);
+  await page.goto('/#/activity');
+  const top = post(page).locator('.dk-envs button').first();
+  await expect(top).toHaveAccessibleName(/Being read/);
+  held = [{ id: 9001, subject: 'Newcomer' }, ...held];
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(page.locator('.dk')).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await expect(top).toHaveAccessibleName(/Newcomer/);
+});
+
+test('the next email starts at the first person, whoever the one before was filed as', async ({ page }) => {
+  let held = [{ id: 9000, subject: 'One' }, { id: 9001, subject: 'Two' }];
+  await holds(page, () => held);
+  await page.route('**/api/users', (route) => route.fulfill({ json: { users: ['Alex', 'Sam'].map((name, i) => ({ id: i + 1, name, may_upload: true })) } }));
+  let as;
+  await page.route('**/api/held/9000/accept', (route) => {
+    as = route.request().postDataJSON().user_id;
+    held = held.slice(1);
+    return route.fulfill({ json: { documents_filed: 1 } });
+  });
+  await page.goto('/#/activity/9000');
+  await radio(panel(page), 'Sam').click();
+  await press(page, button(panel(page), 'File once'));
+  await expect(panel(page).getByRole('heading', { name: 'Two' })).toBeVisible();
+  expect(as).toBe(2);
+  await expect(radio(panel(page), 'Alex')).toBeChecked();
 });
 
 test('a long subject with no spaces is not cut off on the desk or opened', async ({ page }) => {

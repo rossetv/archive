@@ -15,7 +15,7 @@ import { flip } from './activity/motion.js';
 import * as paper from './activity/paper.js';
 import * as pile from './activity/pile.js';
 import { arrive, goTo, keepPlace, mark, nameOf, onPopstate, ours } from './activity/place.js';
-import { A, hold, middle, narrow, newlyThere, PAGE, patch, REACHABLE } from './activity/ui.js';
+import { A, hold, lettersOf, middle, narrow, newlyThere, PAGE, patch, REACHABLE } from './activity/ui.js';
 
 // How long until the next look: soon while something is being read, seldom when idle.
 const BUSY_MS = 4000;
@@ -55,6 +55,8 @@ export async function render(root, params, ctx) {
     show: 'all', count: PAGE, from: null, shown: { show: 'all', count: PAGE }, open: new Map(),
     // The pile, and what holds it with its scrim; what has grown open, the topmost last; what stands in the pile's place, and since when.
     grown: [], stands: null, since: 0,
+    // The held email on top.
+    letter: undefined,
     // How much this person has settled; the place as last kept, and the thing last pressed.
     settled: settled || 0, kept, pressed: null };
   const mine = A.st;
@@ -467,7 +469,7 @@ function draw(asked) {
   }
   const fresh = drawDesk(mine.own);
   // Another thing in the pile's place, another envelope on top, or a new note pushing the others along.
-  const top = `${mine.stands} ${data.held[0]?.id ?? ''} ${data.changed?.[0]?.first.id ?? ''}`;
+  const top = `${mine.stands} ${lettersOf(mine)[0]?.id ?? ''} ${data.changed?.[0]?.first.id ?? ''}`;
   if (top !== mine.top) newlyThere();
   mine.top = top;
   const main = mine.desk.querySelector('.dk-main');

@@ -21,9 +21,8 @@ const stack = (letters, { turns, up }) => h('div', { class: 'dk-envs', 'data-box
   style: `bottom:${up[i]}px;z-index:${3 - i}`, 'aria-label': spoken(m), onclick: () => open(m),
 }, h('span', { class: 'dk-turn', style: `rotate:${turns[i]}deg` }, envelope(m)))));
 
-const discard = guarded((e) => {
+const discard = (m) => guarded((e) => {
   const button = e.currentTarget;
-  const m = lettersOf(A.st)[0];
   const shown = button.closest('.dk-post, .dk-post-large')?.querySelector(`[data-k="env-${m.id}"] .dk-env`);
   return busy(button, async () => {
     try {
@@ -38,7 +37,7 @@ const discard = guarded((e) => {
 const once = (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); };
 
 const file = (m, kind, main) => h('button', { type: 'button', class: kind, 'data-f': 'mfile', 'data-main': main, onclick: guarded(() => open(m)) }, 'File…');
-const dropIt = (kind, main) => h('button', { type: 'button', class: kind, 'data-f': 'mdrop', 'data-main': main, onclick: discard }, 'Discard');
+const dropIt = (m, kind, main) => h('button', { type: 'button', class: kind, 'data-f': 'mdrop', 'data-main': main, onclick: discard(m) }, 'Discard');
 
 export function strangers() {
   const letters = lettersOf(A.st);
@@ -48,7 +47,7 @@ export function strangers() {
     h('div', { class: 'dk-line', 'data-key': 'line' }, h('h2', null, 'From strangers'), h('span', { class: 'dk-waiting-n' }, `${letters.length} waiting`)),
     stack(letters, SMALL),
     h('p', { class: ['dk-under', forged(m) && 'dk-bad'], 'data-key': 'why', title: shortWhy(m) }, why),
-    h('div', { class: 'dk-pair', 'data-key': 'pair', 'data-as': JSON.stringify(m) }, file(m, 'btn small'), dropIt('btn small ghost')));
+    h('div', { class: 'dk-pair', 'data-key': 'pair', 'data-as': JSON.stringify(m) }, file(m, 'btn small'), dropIt(m, 'btn small ghost')));
 }
 
 // In the pile's place. What the envelope on top asks, as a card with its two answers.
@@ -65,5 +64,5 @@ export function strangersLarge() {
       h('p', { class: ['dk-why', forged(m) && 'dk-bad'] }, shortWhy(m)),
       h('div', { class: 'dk-acts' },
         file(m, bad ? 'btn' : 'btn primary', !bad),
-        dropIt(bad ? 'btn primary' : 'btn', bad))));
+        dropIt(m, bad ? 'btn primary' : 'btn', bad))));
 }

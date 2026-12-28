@@ -12,8 +12,15 @@ export const PAGE = 30;
 export const narrow = matchMedia('(width < 900px)');
 export const middle = matchMedia('(900px <= width < 1180px)');
 
-// Held mail is in no collection yet, so only someone who sees them all is shown it.
-export const lettersOf = ({ ctx, data }) => (ctx.isAdmin() && ctx.me().all_collections !== false ? data.held : []);
+// Held mail, the top one first. That one stays on top for as long as it is held, since it is being read: what arrives
+// lies beneath it. It is in no collection yet, so only someone who sees them all is shown it.
+export function lettersOf(st) {
+  const { ctx, data } = st;
+  if (!ctx.isAdmin() || ctx.me().all_collections === false) return [];
+  const top = data.held.find((m) => m.id === st.letter) ?? data.held[0];
+  st.letter = top?.id;
+  return top ? [top, ...data.held.filter((m) => m !== top)] : [];
+}
 export const rulesOf = ({ ctx, data }) => (ctx.can('manage_settings') ? data.rules_need : []);
 
 // Drops a press meant for what stood there a moment ago: one that comes sooner than anybody reads, or the second

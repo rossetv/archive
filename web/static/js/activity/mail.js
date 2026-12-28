@@ -36,7 +36,7 @@ export const part = {
     body.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); });
     // The two buttons are drawn once, so that one at work stays so however often what stands around it is redrawn.
     const press = (f, fn) => h('button', { type: 'button', 'data-f': f, onclick: guarded(fn) });
-    view = { body, well, col, users: undefined, as: undefined, send: press('file', sendIt), bin: press('discard', discardIt) };
+    view = { body, well, col, users: undefined, send: press('file', sendIt), bin: press('discard', discardIt) };
     show(id);
     asked();
   },
@@ -66,7 +66,7 @@ export const part = {
 };
 
 function show(id) {
-  Object.assign(view, { id, m: found(id), way: 'once', error: '', painted: undefined });
+  Object.assign(view, { id, m: found(id), way: 'once', as: undefined, error: '', painted: undefined });
   const { m } = view;
   const words = h('div', { class: 'dk-words' });
   const letter = h('article', { class: 'dk-letter', 'aria-label': 'The email' },

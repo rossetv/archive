@@ -225,7 +225,8 @@ export async function agree(ids, from = here()) {
       return;
     }
     const now = rows.filter((d) => todo.includes(d.id) && d.agreed_at);
-    if (now.length) ctx.toast(words.goesOn(now, now[0].goes_at), { kind: 'ok' });
+    const undo = may('trash', ctx) && { undo: () => askAgain(now.map((d) => d.id), from) };
+    if (now.length) ctx.toast(words.goesOn(now, now[0].goes_at), { kind: 'ok', ...undo });
     else if (rows.some((d) => todo.includes(d.id))) ctx.toast(words.STILL_ASKS, { kind: 'bad' });
     else ctx.toast(words.wasGone(named(todo).map((d) => d.title)), { kind: '' });
     return;

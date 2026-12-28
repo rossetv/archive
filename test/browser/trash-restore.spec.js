@@ -538,3 +538,18 @@ test('a long name with no spaces wraps inside the question about deleting it for
     }), `${width}x${height}`).toBe(true);
   }
 });
+
+test('a yes whose answer was lost can still be undone', async ({ page, expectError }) => {
+  const made = await trashAs(page);
+  // The yes counts, and its answer never arrives.
+  await page.route('**/api/trash/agree', (route) => {
+    const at = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    for (const d of made.papers().filter((x) => route.request().postDataJSON().ids.includes(x.id))) Object.assign(d, { agreed_at: new Date().toISOString(), goes_at: at, days_left: 30 });
+    return route.abort();
+  });
+  expectError(0, '/api/trash/agree');
+  await page.goto('/#/trash');
+  await page.getByRole('button', { name: /^Yes, let/ }).click();
+  await page.locator('.toast', { hasText: 'go on' }).getByRole('button', { name: 'Undo' }).click();
+  await expect(said(page, 'Claude’s question is back')).toBeVisible();
+});

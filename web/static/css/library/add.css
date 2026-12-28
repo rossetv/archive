@@ -1,1 +1,45 @@
-.l-add { display: block; }
+/* A paper on its way in, in the tray's first place. It stands where the tray puts it: the paper behind the front, the
+   words on it. */
+
+.l-add-slot { position: absolute; top: 0; bottom: 0; z-index: auto; width: 140px; text-align: left; }
+.l-add-slot .l-add-press { position: absolute; inset: 0; width: 100%; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.l-add-slot .l-add-press:focus-visible { outline: none; }
+.l-add-slot .l-add-stand { position: absolute; top: 82px; left: -4px; display: block; width: 152px; rotate: -2.4deg; transition: rotate var(--duration-standard) var(--easing-spring), translate var(--duration-standard) var(--easing-spring); }
+.l-add-slot .l-add-press:hover .l-add-stand { rotate: 0deg; translate: 0 -14px; }
+.l-add-slot .l-add-press:focus-visible :is(.l-add-sheet, .l-add-page) { outline: var(--focus-ring); outline-offset: 3px; }
+.l-add-slot.l-add-landing .l-add-stand { visibility: hidden; }
+.l-add-slot .l-add-cap { position: absolute; top: 280px; right: 4px; left: 2px; z-index: 6; display: block; }
+.l-add-slot .l-add-cap b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--colour-text-primary); font-size: var(--font-size-callout); font-weight: var(--font-weight-semibold); line-height: 18px; overflow-wrap: anywhere; }
+.l-add-slot .l-add-cap i { display: block; margin-top: 2px; color: var(--colour-text-secondary); font-size: var(--font-size-footnote); font-style: normal; line-height: 18px; }
+.l-add-slot .l-add-cap i.l-add-step { color: var(--colour-accent); }
+/* On its way the name keeps to one line, so that Cancel has room on the front under the step. */
+.l-add-slot.l-add-going .l-add-cap b { -webkit-line-clamp: 1; }
+.l-add-slot .l-add-cancel { position: absolute; top: 320px; left: 2px; z-index: 6; border: 0; padding: 0; background: none; color: var(--colour-text-secondary); font: inherit; font-size: var(--font-size-footnote); text-decoration: underline; cursor: pointer; }
+
+/* A blank sheet, and a page once it has been read. */
+.l-add-sheet, .l-add-page { display: block; aspect-ratio: 210 / 297; overflow: hidden; border-radius: 2px; background: var(--colour-paper); box-shadow: var(--elevation-thumb); }
+.l-add-sheet { position: relative; display: flex; flex-direction: column; gap: 9%; padding: 16% 13%; }
+.l-add-sheet i { height: 4px; flex: none; border-radius: 2px; background: var(--colour-ink-line); }
+.l-add-sheet i:first-child { width: 55%; height: 7px; }
+.l-add-sheet i:last-child { width: 40%; }
+.l-add-page img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
+.l-add-flying { position: fixed; z-index: var(--z-toast); transform-origin: 0 0; pointer-events: none; }
+
+.l-add-reading::after { content: ''; position: absolute; top: 0; right: 0; left: 0; height: 26%; border-bottom: 2px solid var(--colour-accent); background: linear-gradient(transparent, color-mix(in srgb, var(--colour-accent) 45%, transparent)); animation: l-add-scan 1000ms ease-in-out infinite alternate; }
+@keyframes l-add-scan { from { transform: translateY(-100%); } to { transform: translateY(290%); } }
+
+/* The tray with no question holds larger papers. */
+.l-add-slot.l-add-roomy { width: 200px; }
+.l-add-slot.l-add-roomy .l-add-stand { top: 22px; width: 218px; }
+.l-add-slot.l-add-roomy .l-add-cap b { font-size: var(--font-size-body); }
+
+@media (width < 700px) {
+  .l-add-slot { width: 108px; }
+  .l-add-slot .l-add-stand { top: 0; left: -2px; width: 116px; }
+  .l-add-slot .l-add-cap { top: 138px; }
+  .l-add-slot .l-add-cancel { top: 172px; min-width: var(--size-touch); min-height: var(--size-touch); text-align: left; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .l-add-slot .l-add-stand { transition: none; }
+  .l-add-reading::after { opacity: 0; animation: none; }
+}

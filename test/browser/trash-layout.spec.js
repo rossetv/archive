@@ -237,6 +237,22 @@ test('a paper of a laid-out day flies home too, though the day hides the folders
   expect(await page.evaluate(() => window.counted)).toBe('85 papers');
 });
 
+test('a folder that rose for a paper stays until it is in, however slowly the machine flies it', async ({ page }) => {
+  await trashAs(page);
+  await page.goto('/#/trash?day=claude');
+  await expect(page.locator('.td-laid')).toBeVisible();
+  await flights(page);
+  await page.evaluate(() => new MutationObserver((_, watch) => {
+    const flyer = document.querySelector('.td-rise .td-flyer');
+    if (!flyer) return;
+    watch.disconnect();
+    flyer.getAnimations()[0].playbackRate = 0.5;
+  }).observe(document.body, { subtree: true, childList: true }));
+  await backButton(page, 'Car insurance quote Nov 2026').click();
+  await expect.poll(() => landed(page)).toMatchObject([{ in: '2', open: true }]);
+  await expect(page.locator('.td-rise')).toHaveCount(0);
+});
+
 test('leaving while a paper flies leaves nothing of it on the next page', async ({ page }) => {
   await trashAs(page);
   await page.goto('/#/trash');

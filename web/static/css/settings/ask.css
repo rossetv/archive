@@ -29,27 +29,31 @@
 .p-filing .known span { color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
 .p-filing .proposal textarea.grow, .p-filing .proposal textarea.note-edit { overflow: hidden; resize: none; }
 .p-filing .proposal textarea.grow { min-height: var(--size-control-large); }
-.p-filing .ask-note { padding: var(--space-16) var(--space-20); border-radius: 4px; background: var(--note); box-shadow: 0 14px 28px -12px rgb(0 0 0 / 65%); }
+.p-filing .ask-note { padding: var(--space-16) var(--space-20); border-radius: 4px; background: var(--note); box-shadow: 0 14px 28px -12px rgb(0 0 0 / 65%); transform: rotate(-1.2deg); }
 .p-filing .note-edit { display: block; width: 100%; border: 0; background: none; color: var(--note-ink); font-family: var(--hand); font-size: 19px; font-synthesis: weight; font-weight: var(--font-weight-medium); line-height: 1.32; outline: 0; }
 .p-filing .ask-note:focus-within { box-shadow: var(--edge-field-focus); }
 .p-filing .ask-diff:empty, .p-filing .proposal-side > .result[hidden] { display: none; }
 .p-filing .proposal-side > .result { align-items: flex-start; }
 
-/* Which documents: two words side by side, and under them what the chosen one means. */
-.p-filing .tell-box .proposal .whens { display: flex; flex-wrap: wrap; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+/* Which documents: the grey pill of the other choices, and under it what the chosen one means. Each word and its
+   note stand together in the page, so the pill's track is a box of its own behind the two words. */
+.p-filing .tell-box .proposal .whens { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)) 1fr; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.p-filing .proposal .whens::before { content: ''; grid-area: 1 / 1 / 2 / 3; border-radius: var(--radius-pill); background: var(--colour-field-bg); box-shadow: var(--edge-track); }
 .p-filing .proposal .whens legend { float: none; width: 100%; margin-bottom: var(--space-6); }
 .p-filing .proposal .when { display: contents; }
 .p-filing .proposal .when input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
 .p-filing .proposal .when > span { display: contents; }
-.p-filing .proposal .when > span > b { padding: var(--space-6) var(--space-14); background: var(--colour-field-bg); box-shadow: var(--edge-track); font-size: var(--font-size-callout); cursor: pointer; }
-.p-filing .proposal .when:first-of-type > span > b { border-radius: var(--radius-pill) 0 0 var(--radius-pill); }
-.p-filing .proposal .when:last-of-type > span > b { border-radius: 0 var(--radius-pill) var(--radius-pill) 0; }
-.p-filing .proposal .when input:checked + span > b { background: var(--colour-accent); color: var(--colour-on-accent); }
+.p-filing .proposal .when > span > b { position: relative; display: flex; grid-row: 1; align-items: center; justify-content: center; min-height: calc(var(--size-control) - 2 * var(--space-2)); margin: var(--space-2); padding: var(--space-4) var(--space-14); border-radius: var(--radius-pill); color: var(--colour-text-secondary); font-size: var(--font-size-callout); line-height: 17px; text-align: center; text-wrap: balance; cursor: pointer; transition: color var(--duration-quick) var(--easing-out), background-color var(--duration-standard) var(--easing-spring); }
+.p-filing .proposal .when > span > b::after { content: ''; position: absolute; inset: min(0%, calc((100% - var(--size-touch)) / 2)) 0; }
+.p-filing .proposal .when:first-of-type > span > b { grid-column: 1; margin-right: 0; }
+.p-filing .proposal .when:last-of-type > span > b { grid-column: 2; margin-left: 0; }
+@media (hover: hover) { .p-filing .proposal .when:not(.off) > span > b:hover { color: var(--colour-text-primary); } }
+.p-filing .proposal .when input:checked + span > b { background: var(--colour-fill-pressed); box-shadow: var(--elevation-raised); color: var(--colour-text-primary); }
 .p-filing .proposal .when input:focus-visible + span > b { outline: 2px solid var(--colour-accent); outline-offset: 2px; }
 .p-filing .proposal .when.off > span > b { cursor: default; opacity: var(--opacity-disabled); }
-.p-filing .proposal .when small { display: none; order: 2; width: 100%; margin-top: var(--space-8); }
+.p-filing .proposal .when small { display: none; grid-column: 1 / -1; margin-top: var(--space-8); }
 .p-filing .proposal .when.off small, .p-filing .proposal .when input:checked + span small { display: block; }
-.p-filing .proposal .when-again { order: 3; margin: var(--space-8) 0 0; }
+.p-filing .proposal .when-again { grid-column: 1 / -1; justify-self: start; margin: var(--space-8) 0 0; }
 .p-filing .proposal .whens[hidden] { display: none; }
 
 /* A clash, on the paper. */
@@ -86,12 +90,10 @@
 }
 @media (width < 700px) {
   .p-filing .tell-line .tell { flex-basis: 100%; }
-  .p-filing .tell-box .proposal .whens { flex-direction: column; align-items: flex-start; gap: var(--space-6); }
-  .p-filing .proposal .when:is(:first-of-type, :last-of-type) > span > b { border-radius: var(--radius-pill); }
+  .p-filing .proposal .when > span > b { padding-inline: var(--space-8); }
 }
 @media (pointer: coarse) {
   .p-filing .tell-line .field, .p-filing .proposal .field, .p-filing .note-edit, .p-filing .ask-card .field, .p-filing .clash-own input { font-size: 16px; }
   .p-filing .clash-own input { height: var(--size-touch); }
   .p-filing .clash-mark, .p-filing :is(.clash-acts, .clash-own, .clash-done, .clash-failed) button { min-height: var(--size-touch); }
-  .p-filing .proposal .when > span > b { min-height: var(--size-touch); line-height: 32px; }
 }

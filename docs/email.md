@@ -47,7 +47,7 @@ A message is held, and nothing is filed, when:
 
 Held mail waits in **Activity**, as envelopes, for up to 30 days, where an admin files it once, allows the sender or discards it. A message with more than 50 files stays there after the first 50 are filed: file it once more for the next 50.
 
-Press **File…** on an envelope to open the email. Choose whom to **File as** and, under **Next time**, **Only this email** or **This sender from now on**; a message that may be forged offers no way to allow its sender. **Discard** throws it away.
+Press an envelope, or **File…** for the one on top, to open the email. Choose whom to **File as** and, under **Next time**, **Only this email** or **This sender from now on**; a message that may be forged offers no way to allow its sender. **Discard** throws it away.
 
 ## Confirmation emails
 

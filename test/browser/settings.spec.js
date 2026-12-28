@@ -261,6 +261,27 @@ test.describe('the board and its panels', () => {
     await expect(page.locator('.spanel :focus')).toHaveCount(1);
   });
 
+  test('Tab and Shift+Tab stay inside a panel that ends in something folded or hidden', async ({ page, browserName }) => {
+    const alt = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+' : '';
+    await page.route(/\/js\/settings\/log\.js$/, (route) => route.fulfill({
+      contentType: 'text/javascript',
+      body: `${IMPORTS}${plain('log').replace(/export const panel[\s\S]*/, '')}
+        export const panel = { title: 'Log', fill: async (p) => {
+          p.body.append(h('div', { class: 'sb-one' }, h('details', null, h('summary', null, 'The rest'), parts.button('Folded', () => {})),
+            h('div', { style: 'visibility: hidden' }, parts.button('Hidden', () => {}))));
+        } };`,
+    }));
+    await board(page);
+    await openTile(page, 'Log');
+    const first = panel(page, 'Log').getByRole('button', { name: 'Close' });
+    const last = page.locator('.spanel summary');
+    await last.focus();
+    await page.keyboard.press(`${alt}Tab`);
+    await expect(first).toBeFocused();
+    await page.keyboard.press(`${alt}Shift+Tab`);
+    await expect(last).toBeFocused();
+  });
+
   test('Esc closes an open menu alone', async ({ page }) => {
     await board(page);
     await openTile(page, 'Email');

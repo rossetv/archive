@@ -543,7 +543,7 @@ export function makePanel(host) {
       else if (!e.repeat) p.close();
       return;
     }
-    const all = [...shell.querySelectorAll(FOCUSABLE)].filter((x) => !x.disabled && x.tabIndex >= 0 && x.getClientRects().length && !x.closest('[inert]'));
+    const all = [...shell.querySelectorAll(FOCUSABLE)].filter((x) => !x.disabled && x.tabIndex >= 0 && x.checkVisibility({ visibilityProperty: true }) && !x.closest('[inert]'));
     if (!all.length) return;
     const now = document.activeElement;
     const first = all[0];

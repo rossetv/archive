@@ -130,7 +130,8 @@ test('the household’s own details are told, and a page that did not load can b
   let fail = true;
   expectError(500, `/api/documents/${id}/pages/1`);
   await page.route(`**/api/documents/${id}/pages/1?*`, (route) => (fail ? route.fulfill({ status: 500 }) : route.continue()));
-  await page.goto(`/#/library?paper=${id}`);
+  // Over the list: the desk beneath would ask for this page's picture too.
+  await page.goto(`/#/library?sort=newest&paper=${id}`);
   await expect(page.locator('.l-view-details, .l-view-fee').filter({ hasText: name })).toBeVisible();
   await expect(view(page).getByText('This page didn’t load.')).toBeVisible();
   fail = false;
@@ -153,7 +154,7 @@ test('one paper of a pile, the next, its document and back', { tag: '@together' 
   const { piles } = await get(page, `/api/piles?collection=${home}`);
   const pile = piles.find((p) => p.name === 'Electricity bill');
   await page.goto('/#/library');
-  await page.locator(`[data-key="folder-${home}"]`).click();
+  await page.locator(`.l-desk [data-key="folder-${home}"]`).click();
   await page.locator(`[data-key="${pile.key}"]`).click();
   const card = cards(page).nth(1);
   await card.click();
@@ -172,4 +173,73 @@ test('one paper of a pile, the next, its document and back', { tag: '@together' 
   const third = Number(new URLSearchParams(opened.split('?')[1]).get('paper'));
   await page.keyboard.press('Escape');
   await expect(page.locator(`.l-open .l-card[data-id="${third}"]`)).toBeFocused();
+});
+
+test('a date of the household’s that has passed is told among the details', async ({ page }) => {
+  const { attributes } = await get(page, '/api/me');
+  const due = attributes.find((a) => a.builtin === 'due');
+  const { documents: [doc, other] } = await get(page, '/api/documents?sort=newest&limit=2');
+  const passed = '2020-03-04';
+  const answer = (id, change) => page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), ...change } });
+  });
+  await answer(doc.id, { own: null, attributes: [{ key: due.key, date: passed }] });
+  await answer(other.id, { own: { kind: 'date', key: 'expires', date: passed }, attributes: [{ key: 'expires', date: passed }] });
+  for (const [id, name] of [[doc.id, due.name], [other.id, 'expires']]) {
+    await page.goto(`/#/library?paper=${id}`);
+    await expect(page.locator('.l-view-details dt').filter({ hasText: new RegExp(name, 'i') })).toBeVisible();
+    await expect(page.locator('.l-view-details dd').filter({ hasText: '4 Mar 2020' })).toBeVisible();
+    await expect(page.locator('.l-view-fee small')).toHaveCount(0);
+  }
+});
+
+test('closing a paper over the desk puts the question that came meanwhile on the desk', async ({ page }) => {
+  await page.route('**/js/library/note.js', (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: `
+      import { redrawDesk } from './desk.js';
+      let front = null;
+      const box = document.createElement('div');
+      box.textContent = 'A question';
+      window.ask = (paper) => { front = { paper, place: '1 of 1', behind: [] }; redrawDesk('note'); };
+      export const asking = () => front;
+      export const note = () => box;
+      export const feed = () => {};
+      export const leaving = () => true;
+    `,
+  }));
+  const { documents: [doc] } = await get(page, '/api/documents?sort=oldest&limit=1');
+  // By its own address, where closing is no step Back that would draw the desk anyway.
+  await page.goto(`/#/library?paper=${doc.id}`);
+  await expect(view(page)).toBeVisible();
+  await expect(page.locator('.l-desk-paper').first()).toBeAttached();
+  await page.evaluate((paper) => window.ask(paper), doc);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(view(page)).toHaveCount(0);
+  await expect(page.locator('.l-desk-note')).toContainText('A question');
+});
+
+test('once its question is answered the paper on show is read again, the focus kept', async ({ page }) => {
+  await page.route('**/js/library/note.js', (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: `
+      import { answered } from './view.js';
+      window.answered = answered;
+      export const asking = () => null;
+      export const note = () => document.createElement('div');
+      export const feed = () => {};
+      export const leaving = () => true;
+    `,
+  }));
+  const { id } = await openNewest(page);
+  const download = view(page).getByRole('link', { name: 'Download' });
+  await download.focus();
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), title: 'Gas certificate' } });
+  });
+  await page.evaluate(() => window.answered());
+  await expect(view(page)).toHaveAccessibleName('Gas certificate');
+  await expect(download).toBeFocused();
 });

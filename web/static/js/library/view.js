@@ -10,7 +10,7 @@ import { T, M, S, MONTHS, title, pageOf, fmtN, open, layer } from './state.js';
 import { docQuery } from './card.js';
 import { closeDocs } from './meaning.js';
 import { load } from './data.js';
-import { placeOf } from './desk.js';
+import { placeOf, redrawDesk } from './desk.js';
 import { reveal } from './spread.js';
 import { note, asking } from './note.js';
 
@@ -132,6 +132,8 @@ function leave() {
   const v = up;
   up = null;
   release(v);
+  // What the desk left alone while the paper was up, the note's box first of all, is drawn now.
+  if (layer() === 'desk') redrawDesk();
   // A press that opened something else does not put the paper back where it was.
   const instant = v.left || still();
   const place = v.left ? null : placeFor(v.id);
@@ -256,6 +258,11 @@ function show(id, way) {
   if (!same) ask(v, id, way);
 }
 
+// The paper on show is read again, as after its question is answered beside it.
+export function answered() {
+  if (up) ask(up, up.id, 0);
+}
+
 function ask(v, id, way) {
   M.ctx.api.get(`/api/documents/${id}`).then((d) => {
     if (up !== v || v.id !== id) return;
@@ -347,22 +354,27 @@ function came(d) {
 
 const keyOf = (builtin) => attributes(M.ctx).find((a) => a.builtin === builtin)?.key;
 
-// The amount, and the date it is due while that is still to come.
+// The date it is due, or the household's own shown on rows, while that is still to come: {key, name, date}, or null.
+function coming(d) {
+  let key = keyOf('due');
+  let date = d.attributes?.find((a) => a.key === key)?.date;
+  let name = 'Due';
+  if (!date && d.own?.kind === 'date') {
+    ({ key, date } = d.own);
+    name = attributes(M.ctx).find((a) => a.key === key)?.name || name;
+  }
+  return date && date >= new Date().toLocaleDateString('sv') ? { key, name, date } : null;
+}
+
 function fee(d) {
   const amount = d.amount || d.attributes?.find((a) => a.key === keyOf('amount'))?.amount;
-  let due = d.attributes?.find((a) => a.key === keyOf('due'))?.date;
-  let name = 'Due';
-  if (!due && d.own?.kind === 'date') {
-    due = d.own.date;
-    name = attributes(M.ctx).find((a) => a.key === d.own.key)?.name || name;
-  }
-  if (due && due < new Date().toLocaleDateString('sv')) due = null;
-  return [amount && amountText(amount), due && h('small', { class: !amount && 'l-view-alone' }, `${name} ${longDate(due).replace(/ \d{4}$/, '')}`)].filter(Boolean);
+  const due = coming(d);
+  return [amount && amountText(amount), due && h('small', { class: !amount && 'l-view-alone' }, `${due.name} ${longDate(due.date).replace(/ \d{4}$/, '')}`)].filter(Boolean);
 }
 
 // What else is held of it, but for what stands above.
 function details(d) {
-  const said = [keyOf('amount'), keyOf('due'), d.own?.kind === 'date' && !d.attributes?.some((a) => a.key === keyOf('due')) && d.own.key];
+  const said = [keyOf('amount'), coming(d)?.key];
   const list = (d.attributes || []).filter((a) => !said.includes(a.key) && valueText(a));
   return list.length > 0 && h('dl', { class: 'l-view-details' }, list.map((a) => [
     h('dt', null, attributes(M.ctx).find((x) => x.key === a.key)?.name || a.key), h('dd', null, valueText(a))]));

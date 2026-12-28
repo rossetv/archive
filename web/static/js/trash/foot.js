@@ -1,56 +1,183 @@
 // The bar at the foot: search, and what is picked.
 import { h, clear } from '../dom.js';
-import { st, kept, may, redraw, shown } from './state.js';
-import { putBack } from './actions.js';
+import { icon } from '../icons.js';
+import { label } from '../attributes.js';
+import { showFirstPage, thumb } from '../common.js';
+import { st, kept, may, redraw, shown, days, asked } from './state.js';
+import { where, grow } from './place.js';
+import { putBack, onItsWay } from './actions.js';
+import { placeOf } from './tray.js';
 import * as words from './words.js';
 
-let bar = null;
-let input;
-let rest;
+const wide = matchMedia('(width >= 700px)');
+wide.addEventListener('change', () => redraw());
 
-function build() {
-  input = h('input', { class: 'field compact', type: 'search', 'aria-label': 'Search the Trash', 'data-key': 'search' });
-  input.addEventListener('input', () => { kept.query = input.value; redraw(); });
-  rest = h('div', { class: 'td-bar-rest' });
-  bar = h('div', { class: 'td-foot' }, input, rest);
+let find, input, wipe, slash, select, sep;
+let pick, hand, count, unseen, all, put, inHand;
+// The search was asked for while picking, which otherwise has the foot to itself.
+let called = false;
+// The bar's own Put back is on its way.
+let sending = false;
+
+const tool = (props, ...children) => h('button', { type: 'button', class: 'tool', ...props }, ...children);
+
+function setQuery(value) {
+  kept.query = value;
+  input.value = value;
+  redraw();
 }
 
-export const focusSearch = () => input?.focus();
+function stopPicking() {
+  const held = pick.contains(document.activeElement) || document.activeElement === document.body;
+  kept.picking = false;
+  kept.picked.clear();
+  redraw();
+  if (held) select.focus();
+}
 
-function picking() {
+function toggleAll() {
   const visible = shown().map((d) => d.id);
-  const all = visible.length > 0 && visible.every((id) => kept.picked.has(id));
-  const hidden = [...kept.picked].filter((id) => !visible.includes(id)).length;
-  const toggleAll = () => {
-    visible.forEach((id) => (all ? kept.picked.delete(id) : kept.picked.add(id)));
+  const every = visible.every((id) => kept.picked.has(id));
+  visible.forEach((id) => (every ? kept.picked.delete(id) : kept.picked.add(id)));
+  redraw();
+}
+
+async function putPicked() {
+  if (sending) return;
+  sending = true;
+  try {
+    await putBack([...kept.picked]);
+  } finally {
+    sending = false;
     redraw();
-  };
+  }
+}
+
+function build() {
+  input = h('input', { type: 'search', 'aria-label': 'Search the Trash', autocomplete: 'off', spellcheck: 'false', 'data-key': 'search' });
+  input.addEventListener('input', () => { kept.query = input.value; redraw(); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setQuery('');
+      input.blur();
+    } else if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      const first = days()[0]?.papers[0] ?? asked()[0];
+      if (first) grow(first.id, placeOf(first.id)?.querySelector('[data-role="name"]'));
+    }
+  });
+  wipe = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Clear search', onclick: () => { setQuery(''); input.focus(); } }, icon('close', 's'));
+  slash = h('span', { class: 'kbd-hint', 'aria-hidden': 'true' }, '/');
+  sep = h('span', { class: 'sep' });
+  select = tool({ 'data-key': 'select', onclick: () => { kept.picking = true; redraw(); all.focus(); } }, icon('check', 's'), h('span', { class: 'lbl' }, 'Select'));
+  find = h('div', { class: 'bar glass td-find', role: 'search' }, h('label', { class: 'find' }, icon('search'), input), wipe, slash, sep, select);
+  find.addEventListener('focusout', (e) => {
+    if (find.contains(e.relatedTarget) || !called) return;
+    called = false;
+    lay();
+  });
+
+  hand = h('span', { class: 'td-hand', 'aria-hidden': 'true' });
+  count = h('span', null);
+  unseen = h('i', null);
+  all = tool({ 'data-key': 'all', onclick: toggleAll });
+  put = h('button', { type: 'button', class: 'btn primary', 'data-key': 'put-picked', onclick: putPicked });
+  pick = h('div', { class: 'bar glass solid td-picked td-pick', role: 'toolbar', 'aria-label': 'Picked papers' },
+    hand, h('span', { class: 'td-sel', 'aria-live': 'polite' }, count, unseen), all, h('span', { class: 'sep' }), put,
+    h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Stop picking', 'data-key': 'stop', onclick: stopPicking }, icon('close', 's')));
+}
+
+export function focusSearch() {
+  if (!find?.isConnected) return;
+  called = true;
+  lay();
+  input.focus();
+}
+
+// The last four picked, as small first pages.
+function holdUp() {
+  const last = [...kept.picked].slice(-4).map((id) => st.rows.find((d) => d.id === id)).filter(Boolean);
+  const ids = last.map((d) => d.id).join();
+  hand.hidden = !last.length;
+  if (ids === inHand) return;
+  inHand = ids;
+  clear(hand).append(...last.map((d) => showFirstPage(thumb({ photo: d.photo, type: d.type }), d, 240)));
+}
+
+function drawPick() {
+  const visible = shown().map((d) => d.id);
+  const every = visible.length > 0 && visible.every((id) => kept.picked.has(id));
+  const hidden = [...kept.picked].filter((id) => !visible.includes(id)).length;
   const n = kept.picked.size;
-  const busy = [...kept.picked].some((id) => document.querySelector(`.td-p[data-id="${id}"][aria-busy]`)) ? 'true' : null;
-  return h('div', { class: 'td-picked', role: 'toolbar', 'aria-label': 'Picked papers' },
-    h('span', null, `${n} picked`),
-    h('button', { type: 'button', class: 'btn small', 'data-key': 'all', onclick: toggleAll }, all ? 'None' : `All ${visible.length}`),
-    n > 0 && h('button', {
-      type: 'button', class: 'btn small', 'data-key': 'put-picked', 'aria-busy': busy, 'aria-disabled': busy,
-      onclick: () => putBack([...kept.picked]),
-    }, busy && h('span', { class: 'spinner', 'aria-hidden': 'true' }), `Put ${n} back`),
-    hidden > 0 && h('span', null, `${hidden} not shown`),
-    h('button', {
-      type: 'button', class: 'btn ghost small', 'aria-label': 'Stop picking', 'data-key': 'stop',
-      onclick: () => { kept.picking = false; kept.picked.clear(); redraw(); },
-    }, '×'));
+  const busy = sending && [...kept.picked].some(onItsWay) ? 'true' : null;
+  holdUp();
+  count.textContent = n ? `${words.num(n)} picked` : 'Press the papers you want';
+  unseen.textContent = hidden ? `${words.num(hidden)} not shown` : '';
+  all.hidden = !visible.length;
+  all.textContent = every ? 'None' : `All ${words.num(visible.length)}`;
+  put.disabled = !n;
+  put.removeAttribute('aria-busy');
+  if (busy) put.setAttribute('aria-busy', busy);
+  put.setAttribute('aria-disabled', String(Boolean(busy || !n)));
+  clear(put).append(h('span', { class: 'spinner', 'aria-hidden': 'true' }), n ? `Put ${words.num(n)} back` : 'Put back');
+}
+
+// What the search goes by. A name somebody chose may be a proper noun, so only a default one reads as a common word.
+function goesBy() {
+  const own = ['sender', 'type'].map((key) => label(st.ctx, key)).filter(Boolean)
+    .map((name) => (name === 'Sender' || name === 'Type' ? name.toLowerCase() : name));
+  return `Search by ${['title', ...own, 'date', 'folder'].join(', ')} or who threw it away`;
+}
+
+const picking = () => kept.picking && may('restore');
+
+// What depends on picking and on the width, without drawing the page again.
+function lay() {
+  const above = wide.matches && picking();
+  find.hidden = above && !kept.query && !called;
+  find.classList.toggle('td-raised', above && !find.hidden);
+  find.classList.toggle('td-choosing', picking());
 }
 
 export function drawFoot() {
-  if (!bar) build();
-  if (st.phase === 'loading' || st.phase === 'failed' || st.phase === 'empty') return null;
+  if (!find) build();
+  const page = document.querySelector('.td-page');
+  if (!page || st.phase === 'loading' || st.phase === 'failed' || st.phase === 'empty') {
+    find.remove();
+    pick.remove();
+    return null;
+  }
   if (input.value !== kept.query) input.value = kept.query;
   input.placeholder = words.searchHint(st.rows.length);
-  clear(rest);
-  if (may('restore')) {
-    rest.append(kept.picking ? picking() : h('button', {
-      type: 'button', class: 'btn small', 'data-key': 'select', onclick: () => { kept.picking = true; redraw(); },
-    }, 'Select'));
-  }
-  return bar;
+  input.title = goesBy();
+  wipe.hidden = !kept.query;
+  slash.hidden = Boolean(kept.query);
+  sep.hidden = select.hidden = !may('restore');
+  lay();
+
+  const held = document.activeElement;
+  const mine = find.contains(held) || pick.contains(held);
+  const from = find.parentElement;
+  // At the end of the page, where Tab comes to it last; on a phone the search stands under the heading instead.
+  if (wide.matches && find.parentElement !== page) page.insertBefore(find, pick.parentElement === page ? pick : null);
+  if (picking()) {
+    drawPick();
+    if (pick.parentElement !== page) page.append(pick);
+  } else pick.remove();
+  // A box that changes its place at the other width loses the focus, which is given back.
+  if (mine && (wide.matches ? from !== page : from === page)) queueMicrotask(() => { if (held.isConnected && document.activeElement === document.body) held.focus({ preventScroll: true }); });
+  return wide.matches ? null : find;
 }
+
+// "/" comes as an event that cannot be refused; the Search tab's can, and goes to the Library.
+addEventListener('archive:search', (e) => {
+  if (!e.cancelable && st && !where().paper && !document.querySelector('.overlay, .menu')) focusSearch();
+});
+// Escape leaves picking. Ahead of the other listeners, which can then see that it is taken.
+addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || !st || !picking() || !pick?.isConnected) return;
+  if (e.target === input || where().paper || document.querySelector('.overlay, .menu')) return;
+  e.preventDefault();
+  stopPicking();
+}, true);

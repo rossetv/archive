@@ -10,7 +10,8 @@ const add = (page, ...files) => page.evaluate(async (list) => (await window.appM
   files.map((f) => ({ name: f.name, bytes: [...f.buffer] })));
 const at = async (page, hash) => {
   await page.goto(`/${hash}`);
-  await expect(account(page)).toBeVisible();
+  // A phone hides the account button while something is open, so what is open is told by its papers.
+  await expect(hash === OPEN ? page.locator('.l-open .l-card').first() : account(page)).toBeVisible();
 };
 const hashOf = (page) => page.evaluate(() => location.hash);
 const OPEN = '#/library?sort=newest';

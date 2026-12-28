@@ -577,7 +577,13 @@ for (const [what, paged] of [['what is loaded', false], ['more than is loaded', 
     await expect(page.locator('.l-find-under .l-card')).toHaveCount(2);
     await run(page, 'start');
     const count = hits.total + 2;
-    await button(page, `All ${count}`).click();
+    // A phone has it first under the dots, once a paper is picked.
+    if (page.viewportSize().width >= 700) await button(page, `All ${count}`).click();
+    else {
+      await cards(page).first().click();
+      await button(page, 'More').click();
+      await item(page, `Pick all ${count}`).click();
+    }
     await expect(bar(page).locator('.l-pick-count')).toHaveText(`${count} picked`);
     await rerun(page);
     await expect.poll(() => sent[0]?.ids.length).toBe(count);

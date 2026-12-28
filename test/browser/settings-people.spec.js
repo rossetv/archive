@@ -50,7 +50,7 @@ async function inviteSome(page, name, email) {
   await form.getByRole('textbox', { name: 'Their email' }).fill(email);
   await panel(page).getByRole('button', { name: 'Only some collections' }).click();
   await panel(page).locator('.folder-picker .pick-folder').first().click();
-  await form.getByRole('button', { name: 'Make their link' }).click();
+  await panel(page).getByRole('button', { name: 'Make their link' }).click();
 }
 
 test('an invite names what its person sees, shows its link once, and can be renewed and cancelled', async ({ page }) => {
@@ -79,6 +79,63 @@ test('an invite names what its person sees, shows its link once, and can be rene
   await panel(page).locator('.asked').getByRole('button', { name: 'Cancel invite' }).click();
   await expect(faceOf(page, 'Nora')).toHaveCount(0);
   expect((await read(page.request, '/api/groups')).groups.map((g) => g.name)).not.toContain('Shared with Nora');
+});
+
+test('on a narrow screen the button for an invite comes after what they may see', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto('/#/settings/users/invite');
+  const make = panel(page).getByRole('button', { name: 'Make their link' });
+  const last = panel(page).locator('.about .chips .chip').last();
+  await expect(make).toBeVisible();
+  expect((await make.boundingBox()).y).toBeGreaterThan((await last.boundingBox()).y);
+  expect(await make.evaluate((el) => Boolean([...document.querySelectorAll('.about .chip')].at(-1).compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+});
+
+test('an invite says that it opens nothing for as long as nothing is chosen', async ({ page }) => {
+  await page.goto('/#/settings/users/invite');
+  const make = panel(page).getByRole('button', { name: 'Make their link' });
+  const nothing = panel(page).getByText('They can’t open anything yet.');
+  await expect(nothing).toBeVisible();
+  await expect(make).toBeEnabled();
+  await panel(page).locator('.about .chips .chip:enabled').first().click();
+  await expect(nothing).toBeHidden();
+  await panel(page).getByRole('button', { name: 'Only some collections' }).click();
+  await expect(nothing).toBeVisible();
+  await panel(page).locator('.folder-picker .pick-folder').first().click();
+  await expect(nothing).toBeHidden();
+});
+
+test.describe('leaving a half-typed invite', () => {
+  const asked = (page) => panel(page).getByRole('group', { name: 'Leave without saving?' });
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/#/settings/users/invite');
+    await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Half Typed');
+    await faceOf(page, 'Sam').click();
+    await expect(asked(page)).toHaveCount(1);
+  });
+
+  test('asks once, and leads to the face pressed last', async ({ page }) => {
+    await faceOf(page, 'Alex').click();
+    await expect(asked(page)).toHaveCount(1);
+    await asked(page).getByRole('button', { name: 'Keep editing' }).click();
+    await expect(asked(page)).toHaveCount(0);
+    await expect(panel(page).getByRole('textbox', { name: 'Their name' })).toHaveValue('Half Typed');
+    await faceOf(page, 'Alex').click();
+    await faceOf(page, 'Sam').click();
+    await asked(page).getByRole('button', { name: 'Leave' }).click();
+    await expect(faceOf(page, 'Sam')).toHaveAttribute('aria-pressed', 'true');
+    await expect(asked(page)).toHaveCount(0);
+  });
+
+  test('asks once when the panel is closed after a face was pressed', async ({ page }) => {
+    const close = panel(page).locator('.panel-top').getByRole('button', { name: 'Close' });
+    await close.click();
+    await asked(page).getByRole('button', { name: 'Keep editing' }).click();
+    await expect(asked(page)).toHaveCount(0);
+    await close.click();
+    await asked(page).getByRole('button', { name: 'Leave' }).click();
+    await expect(panel(page)).toHaveCount(0);
+  });
 });
 
 test('a slow list of groups shows nothing of a person until it has come', async ({ page }) => {

@@ -22,6 +22,11 @@
 .p-users .col > :is(.title-field, .big) + .hint, .p-users .col > .hint + .hint:not([role]) { margin-top: -10px; }
 .p-users .col > .seg, .p-users .one-group > .seg, .p-users .sb-new > .seg { align-self: flex-start; }
 .p-users .foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin-top: auto; padding-top: var(--space-16); }
+/* An invite's button comes after both halves, and stands under the first. */
+.p-users .about:has(> .foot) { grid-template-rows: 1fr auto; row-gap: var(--space-12); }
+.p-users .about:has(> .foot) > .col + .col { grid-area: 1 / 2 / span 2; }
+.p-users .about > .foot { grid-area: 2 / 1; }
+.p-users .about > .foot .hint { flex: 1; min-width: 0; }
 .p-users .big { overflow-wrap: anywhere; }
 .p-users .sb-spot:empty { display: none; }
 .p-users .sb-what { display: grid; gap: var(--space-12); }
@@ -58,6 +63,11 @@
   .p-users .groups { grid-template-columns: 270px minmax(0, 1fr); }
 }
 
+/* Here the body has none of the space at its foot that a phone's has, and the question would be cut off by it. */
+@media (700px <= width < 900px) {
+  .p-users .body > .finish-area { bottom: -24px; }
+}
+
 @media (width < 900px) {
   .p-users :is(.people-view, .about, .groups) { display: block; }
   .p-users :is(.about, .group-list, .one-group) { overflow: visible; }
@@ -71,6 +81,7 @@
   .p-users .about .col { padding: var(--space-16) var(--space-20) var(--space-24); }
   .p-users .about .col + .col, .p-users .one-group { border-top: 1px solid var(--colour-line); }
   .p-users .foot { margin-top: 0; }
+  .p-users .about > .foot { padding: 0 var(--space-20) var(--space-24); }
   .p-users .group-list { display: grid; padding: var(--space-16) var(--space-20); }
   .p-users .one-group { padding: var(--space-16) var(--space-20) var(--space-24); }
 }

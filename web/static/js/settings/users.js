@@ -672,12 +672,17 @@ async function fill(p, arg) {
       ? [h('div', { class: 'chips' }, state.groups.map((g) => chip(g, picked.has(g.id), beyond(g), () => {
         if (!picked.delete(g.id)) picked.add(g.id);
         what.draw();
-      }))), !picked.size && h('p', { class: 'hint' }, 'With no group they can sign in, but see nothing.')]
-      : [folderPicker(state.collections, (id) => only.has(id), (id) => { if (!only.delete(id)) only.add(id); }),
+        weigh();
+      })))]
+      : [folderPicker(state.collections, (id) => only.has(id), (id) => { if (!only.delete(id)) only.add(id); weigh(); }),
         h('p', { class: 'hint' }, 'They can read the documents in these, and nothing else.')]));
-    const send = h('button', { type: 'submit', class: 'btn primary' }, 'Make their link');
+    // Its button comes after the choice, outside the form, so that Enter in the choice's own search sends nothing.
+    const send = h('button', { type: 'submit', form: 'sb-invite', class: 'btn primary', 'aria-describedby': 'sb-invite-nothing' }, 'Make their link');
+    const nothing = h('p', { class: 'hint', id: 'sb-invite-nothing' });
+    const weigh = () => { nothing.textContent = (how === 'groups' ? picked : only).size ? '' : 'They can’t open anything yet.'; };
+    weigh();
     const el = h('form', {
-      class: 'col', novalidate: true, onsubmit: (e) => {
+      id: 'sb-invite', class: 'col', novalidate: true, onsubmit: (e) => {
         e.preventDefault();
         busy(send, () => invite());
       },
@@ -685,7 +690,7 @@ async function fill(p, arg) {
     h('label', { class: 'labelled' }, h('span', null, 'Their name'), nameBox),
     h('label', { class: 'labelled' }, h('span', null, 'Their email'), emailBox, h('small', null, 'It can’t be changed later.')),
     h('p', { class: 'hint' }, sso ? 'They get a one-time link to join, and sign in through your gateway.' : 'They get a one-time link to set up their own passkey or password.'),
-    bad, h('div', { class: 'foot' }, send));
+    bad);
 
     form = { el, typed: () => Boolean(nameBox.value.trim() || emailBox.value.trim() || picked.size || only.size) };
 
@@ -762,8 +767,8 @@ async function fill(p, arg) {
     }
 
     return [el, h('div', { class: 'col' }, h('h4', null, 'What may they see?'),
-      ctx.can('view') && choice('What may they see?', [['groups', 'The same as a group'], ['only', 'Only some collections']], how, (v) => { how = v; what.draw(); }, { form: true }),
-      what)];
+      ctx.can('view') && choice('What may they see?', [['groups', 'The same as a group'], ['only', 'Only some collections']], how, (v) => { how = v; what.draw(); weigh(); }, { form: true }),
+      what), h('div', { class: 'foot' }, send, nothing)];
   }
 
   let invited = null; // the invitation form as drawn, which a list read anew leaves as typed

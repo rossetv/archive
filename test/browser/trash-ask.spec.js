@@ -70,7 +70,7 @@ test('a search that hides one of two asks about the other and sends one id', asy
   expect(sent).toEqual([CAR]);
 });
 
-test('"No, put back" sends each paper the note stands for and moves the focus to the next one', async ({ page }) => {
+test('"No, put back" sends each paper the note stands for and moves the focus to the next one', async ({ page, isMobile }) => {
   await trashAs(page);
   const restored = [];
   page.on('request', (r) => { const m = r.url().match(/\/api\/documents\/(\d+)\/restore$/); if (m) restored.push(Number(m[1])); });
@@ -80,6 +80,8 @@ test('"No, put back" sends each paper the note stands for and moves the focus to
   expect(restored.sort()).toEqual([CAR, MOBILE]);
   // Claude's papers were the last ones, so the last one in sight is next.
   await expect(names(page).and(page.locator(':focus'))).toBeInViewport({ ratio: 0.9 });
+  // Where the tray is whole, that is the very last paper.
+  if (!isMobile) await expect(names(page).last()).toBeFocused();
 });
 
 // Sweeps the tray to `left` pixels, and returns how to ask where it stands.

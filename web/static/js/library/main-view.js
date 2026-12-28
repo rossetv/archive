@@ -196,7 +196,7 @@ function counts() {
   // With the collections named too the line is long, so what comes close has one of its own, there while it is asked for.
   const held = scope && !near && T.docs.length && S.q && T.close && T.close.state !== 'off';
   return [T.base != null && h('span', { class: 'n-of' }, of ? [`${fmtN(n)} of ${fmtN(T.base)}`, h('span', { class: 'noun' }, T.base === 1 ? ' document' : ' documents')] : all),
-    // A phone has this on a line of its own, and leaves "in meaning" to the heading it goes to.
+    // A phone has this on a line of its own, and where that is too narrow leaves "in meaning" to the heading.
     (close > 0 || held) && h('span', { class: 'close-part' }, close > 0 && [h('span', { class: 'mid' }, ' · '),
       h('button', { type: 'button', class: 'to-close', 'data-key': 'to-close', 'aria-label': `${fmtN(close)} more close in meaning`, onclick: toClose },
         `${fmtN(close)} more close`, h('span', { class: 'noun' }, ' in meaning'))]),

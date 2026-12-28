@@ -132,7 +132,8 @@ As you type, a panel offers ways to read it; pick one, or press Enter. Names of 
 
 With an OpenAI key, added in **Settings, AI providers**, documents **Close in meaning** follow those **With your words**, so that "car insurance" finds a "motor policy". OpenAI is then sent:
 
-- the words left once some became filters, once for each search, when you pause or press Enter;
+- the words left once some became filters, once for each search, when you pause, press Enter or open a link to a search;
+- the question, each time Claude searches by meaning;
 - each document's text, with its title and sender.
 
 Without a key, none of this is sent. Anthropic alone gives word search only.

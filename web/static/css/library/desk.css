@@ -114,8 +114,8 @@
 .l-desk-heap > .l-desk-heap-2 { transform: rotate(4deg); filter: brightness(.86); }
 .l-desk-heap > .l-desk-heap-3 { transform: rotate(-3.5deg); filter: brightness(.78); }
 .l-desk-clip { position: absolute; top: -7px; left: 50%; width: 34px; height: 15px; margin-left: -17px; border-radius: 3px 3px 2px 2px; background: linear-gradient(#54545c, #2a2a2f); box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%), 0 2px 4px rgb(0 0 0 / 50%); }
-.l-desk-pile .l-desk-cap { display: block; margin-top: var(--space-12); }
-.l-desk-pile .l-desk-cap b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Room for a name of two lines under every pile, so that the piles stay level. */
+.l-desk-pile .l-desk-cap { display: block; height: 56px; margin-top: var(--space-12); }
 .l-desk-pile:focus-visible { outline: none; }
 .l-desk-pile:focus-visible .l-desk-heap-1 { outline: var(--focus-ring); outline-offset: 3px; }
 @media (hover: hover) {

@@ -31,7 +31,7 @@
 .sheet-layer > .panel:is(.dk-runsheet, .dk-noted) { animation: none !important; }
 .sheet-layer > .panel:is(.dk-runsheet, .dk-noted) > .grabber { display: none; }
 
-.sheet-layer > .panel.dk-runsheet { max-width: 860px; max-height: min(730px, 100dvh - 108px); padding: 0; overflow: hidden; background: #29231e; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%), 0 30px 80px rgb(0 0 0 / 60%); }
+.sheet-layer > .panel.dk-runsheet { max-width: 860px; max-height: min(730px, 100dvh - 108px); padding: 0; overflow: clip; background: #29231e; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%), 0 30px 80px rgb(0 0 0 / 60%); }
 :root[data-theme='light'] .sheet-layer > .panel.dk-runsheet { background: #faf8f3; box-shadow: inset 0 0 0 1px rgb(60 45 20 / 9%), 0 30px 80px rgb(60 45 20 / 30%); }
 .dk-runhead { flex: none; padding: 22px 84px 14px 36px; }
 .dk-runhead h2 { font-size: 28px; line-height: 1.2; letter-spacing: var(--letter-spacing-title); color: var(--colour-text-strong); overflow-wrap: anywhere; }
@@ -100,5 +100,5 @@
   .dk-runbody a { display: flex; align-items: center; min-height: 44px; }
   .dk-more, .dk-hide, .dk-moreb { min-height: 44px; }
   /* "and N more" keeps its look, and is as high to press as a button. */
-  .dk-note small.rv-rest button::after { inset: -11px 0 -15px; }
+  .dk-note small.rv-rest button::after { inset: -4px 0 -23px; }
 }

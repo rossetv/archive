@@ -26,7 +26,7 @@ async function openGroups(page) {
   while (await shut.count()) await shut.first().click();
 }
 
-const row = (page, text) => page.locator('[data-change]', { hasText: text });
+const row = (page, text) => page.locator('.of-lately [data-change]', { hasText: text });
 const said = (page, text) => page.getByRole('status').filter({ hasText: text });
 
 async function home(page) {
@@ -36,7 +36,7 @@ async function home(page) {
 }
 
 async function activity(page) {
-  await page.goto('/#/activity');
+  await page.goto('/#/activity/lately');
   await openGroups(page);
 }
 
@@ -81,7 +81,7 @@ test('a new attribute is filled in by keyboard alone, leaving a value set by han
   await noSidewaysScroll(page);
 
   await activity(page);
-  await expect(row(page, 'Filled in Account number')).toContainText(`${run.changed} document`);
+  await expect(row(page, 'Filled in Account number')).toContainText(`${run.changed} papers`);
 });
 
 test('digital or scanned is turned on from the box for nothing, with no AI called', async ({ page, standin }) => {

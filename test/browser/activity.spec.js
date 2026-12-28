@@ -7,33 +7,39 @@ test.describe.configure({ mode: 'parallel' });
 
 test('a new document opens from Activity', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
-  await page.goto('/#/activity');
-  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
+  await page.goto('/#/activity/lately');
   await noSidewaysScroll(page);
-  await page.getByRole('link', { name: title }).click();
+  await page.locator('.of-lately').getByRole('button', { name: title }).click();
+  await page.getByRole('link', { name: 'Open the document' }).click();
   await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
 });
 
-test('a document the AI refused is in the pile, and Retry all files it, leaving a doubted one', async ({ page, standin }) => {
-  const file = newPDF(standin);
-  let id;
+test('documents the AI refused are one question, and Retry all files them, leaving a doubted one', async ({ page, standin }) => {
+  const ids = [];
   await standin.control('/ai', { mode: 'error400' });
   try {
-    const added = await page.request.post('/api/documents', { headers: { 'X-Archive': '1', Origin: standin.url }, multipart: { files: file } });
-    id = (await added.json()).results[0].document_id;
-    expect((await filed(page, id)).status).toBe('needs');
+    for (let n = 0; n < 2; n++) {
+      const added = await page.request.post('/api/documents', { headers: { 'X-Archive': '1', Origin: standin.url }, multipart: { files: newPDF(standin) } });
+      ids.push((await added.json()).results[0].document_id);
+      expect((await filed(page, ids[n])).status).toBe('needs');
+    }
   } finally {
     await standin.control('/ai', { mode: 'ok' });
   }
 
   await page.goto('/#/activity');
+  const all = page.getByRole('button', { name: 'Retry all 2' });
+  await expect(all).toBeVisible();
+  // A press that comes sooner than anybody reads is dropped.
+  await page.waitForTimeout(400);
   const asked = page.waitForRequest('**/api/bulk');
-  await page.getByRole('button', { name: 'Retry all' }).click();
+  await all.click();
   // The seeded document waits on a doubt, which reading again would pay to ask about twice.
-  expect((await asked).postDataJSON()).toEqual({ op: 'rerun', what: 'retry', ids: [id] });
-  await expect(page.locator('.toasts')).toContainText('Trying 1 document again');
-  await expect(page.getByRole('button', { name: 'Retry all' })).toHaveCount(0);
-  expect((await filed(page, id)).status).toBe('ready');
+  const sent = (await asked).postDataJSON();
+  expect({ ...sent, ids: [...sent.ids].sort((a, b) => a - b) }).toEqual({ op: 'rerun', what: 'retry', ids });
+  await expect(page.locator('.toasts')).toContainText('2 documents again');
+  await expect(all).toHaveCount(0);
+  for (const id of ids) await expect.poll(async () => (await filed(page, id)).status).toBe('ready');
 });
 
 test.describe('someone who may only view, after an update', () => {
@@ -51,7 +57,7 @@ test.describe('someone who may only view, after an update', () => {
     // Registered last, so that it is asked first.
     await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
     await page.goto('/#/activity');
-    const show = page.getByRole('button', { name: 'Show in the Library' });
+    const show = page.getByRole('link', { name: 'Show in the Library' });
     await expect(show).toBeVisible();
     release = '0000000000000000';
     await page.evaluate(async () => (await window.appModule('api.js')).api.get('/api/me'));
@@ -73,7 +79,7 @@ test.describe('someone who may only view', () => {
       await route.fulfill({ response, json: { ...json, needs_look: [{ id: 1, title: 'Letter', file: 'a.pdf', status: 'needs', cause: 'doubt' }], needs_look_total: 1, needs_look_causes: { doubt: 1 } } });
     });
     await page.goto('/#/activity');
-    await expect(page.getByText('Someone who may edit can settle it')).toBeVisible();
+    await expect(page.getByText(/Someone who may edit can settle/)).toBeVisible();
     await expect(page.getByText('It takes a few seconds')).toHaveCount(0);
   });
 
@@ -86,7 +92,7 @@ test.describe('someone who may only view', () => {
       await route.fulfill({ response, json: { ...json, needs_look: [{ id: 1, title: 'Letter', file: 'a.pdf', status: 'needs', cause: 'failed', can_retry: true }], needs_look_total: 1, retry_ids: [1] } });
     });
     await page.goto('/#/activity');
-    await expect(page.getByRole('button', { name: 'Show in the Library' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Show in the Library' })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Review|Retry all/ })).toHaveCount(0);
     await expect(page.getByRole('navigation').getByLabel(/waiting/)).toHaveCount(0);
   });
@@ -98,7 +104,7 @@ const letter = (id, time, day) => ({ at: at(time, day), document: { id, title: `
 
 // Activity with made-up entries, which a test may change between two looks, cut as the server cuts them.
 async function answer(page, entries, more) {
-  const server = { entries, more, asked: [] };
+  const server = { entries, more, changes: true, asked: [] };
   await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
   await page.route(/\/api\/activity(\?|$)/, (route) => {
     const asks = new URL(route.request().url()).searchParams;
@@ -106,173 +112,152 @@ async function answer(page, entries, more) {
     const count = Number(asks.get('count') || 30);
     server.asked.push([show, count]);
     const of = server.entries.filter((e) => show === 'all' || (show === 'changes') === !!e.change);
-    return route.fulfill({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [], processing_total: 0, needs_look_total: 0, ...server.more,
-      lately: { entries: of.slice(0, count), more: of.length > count, changes: true } } });
+    return route.fulfill({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [], came: [], changed: [], new: false, processing_total: 0, needs_look_total: 0, ...server.more,
+      lately: { entries: of.slice(0, count), more: of.length > count, changes: server.changes } } });
   });
   return server;
 }
 
-const groups = (page) => page.locator('button.chg-line .what');
+const openList = (page) => page.goto('/#/activity/lately');
+const list = (page) => page.locator('.of-lately .dk-days');
+const cards = (page) => page.locator('.of-lately .dk-doc');
+const card = (page, id) => page.locator(`.of-lately .dk-doc[data-k="doc-${id}"]`);
+const chip = (page, name) => page.getByRole('button', { name, exact: true });
+const nav = (page) => page.getByRole('navigation', { name: 'Main' });
+const topOf = (locator) => locator.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+const scrolled = (page) => list(page).evaluate((el) => el.scrollTop);
+const comeBack = (page) => page.evaluate(() => dispatchEvent(new Event('focus')));
+const away = (page) => page.evaluate(() => { location.hash = '#/library'; });
+const letters = (n, from = 100) => Array.from({ length: n }, (_, i) => letter(from + i, '10:00'));
 
 test('a document between two changes does not split their line, and another person’s change does', async ({ page }) => {
   await answer(page, [edit('a', '11:20'), letter(1, '11:19'), edit('b', '11:12'), edit('c', '11:11', { maker: 2 }), edit('d', '11:10'), edit('e', '10:59')]);
-  await page.goto('/#/activity');
-  await expect(groups(page)).toHaveText(['2 changes in Settings']);
-  await expect(page.locator('button.chg-line span.s')).toHaveText('Alex · 11:12 to 11:20');
+  await openList(page);
+  await expect(page.locator('.dk-pack .what')).toHaveText(['2 changes in Settings']);
+  await expect(page.locator('.dk-pack .dk-by > span:last-child')).toHaveText(/^Alex\s*11:12 to 11:20$/);
   // By another of the same name, between them; and more than ten minutes apart.
-  await expect(page.locator('[data-change]')).toHaveText([/Change c/, /Change d/, /Change e/]);
+  await expect(page.locator('.of-lately [data-change]')).toHaveText([/Change c/, /Change d/, /Change e/]);
 });
 
-test('the three buttons choose what the list holds', async ({ page }) => {
-  await answer(page, [edit('a', '11:00'), letter(1, '10:00')], { processing: [{ id: 2, file: 'arriving.pdf', status: 'processing', added_at: at('12:00') }], processing_total: 1 });
-  await page.goto('/#/activity');
-  const rows = page.locator('.entry, [data-change]');
-  await expect(rows).toHaveText([/arriving\.pdf/, /Change a/, /Letter 1/]);
-  await page.getByRole('button', { name: 'Documents', exact: true }).click();
-  await expect(rows).toHaveText([/arriving\.pdf/, /Letter 1/]);
-  await expect(page.getByRole('button', { name: 'Documents', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Changes', exact: true }).click();
-  await expect(rows).toHaveText([/Change a/]);
+test('the three buttons choose what the list holds, and in one column a day’s papers come before its changes', async ({ page, isMobile }) => {
+  const server = await answer(page, [edit('a', '11:00'), letter(1, '10:00')]);
+  server.more = { processing: [{ id: 2, file: 'arriving.pdf', status: 'processing', step: 1, added_at: new Date().toISOString() }], processing_total: 13 };
+  await openList(page);
+  const things = page.locator('.of-lately :is(.dk-doc, [data-change])');
+  await expect(things).toHaveText(isMobile ? [/arriving\.pdf.*Reading it/, /Letter 1/, /Change a/] : [/arriving\.pdf.*Reading it/, /Change a/, /Letter 1/]);
+  await expect(list(page)).toContainText('And 12 more are arriving');
+  await chip(page, 'Papers').click();
+  await expect(things).toHaveText([/arriving\.pdf/, /Letter 1/]);
+  await expect(chip(page, 'Papers')).toHaveAttribute('aria-pressed', 'true');
+  await chip(page, 'Changes').click();
+  await expect(things).toHaveText([/Change a/]);
+  await noSidewaysScroll(page);
+});
+
+test('an empty list says what there is none of, and without changes to see there is no filter', async ({ page }) => {
+  const server = await answer(page, []);
+  await openList(page);
+  await expect(list(page)).toContainText('Nothing has been filed yet.');
+  await chip(page, 'Changes').click();
+  await expect(list(page)).toContainText('Nothing has been changed yet.');
+  server.changes = false;
+  await comeBack(page);
+  await expect(page.locator('.of-lately .seg')).toHaveCount(0);
 });
 
 test('"Show older" adds below what was there, which stays where it stood', async ({ page }) => {
-  const server = await answer(page, Array.from({ length: 40 }, (_, i) => letter(100 + i, '10:00')));
-  await page.goto('/#/activity');
+  const server = await answer(page, letters(40));
+  await openList(page);
   const older = page.getByRole('button', { name: 'Show older' });
   await older.scrollIntoViewIfNeeded();
-  const last = page.getByRole('link', { name: /Letter 129/ });
-  const top = () => last.evaluate((el) => Math.round(el.getBoundingClientRect().top));
-  const before = await top();
+  const before = await topOf(card(page, 129));
   await older.focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('a.entry')).toHaveCount(40);
-  expect(await top()).toBe(before);
+  await expect(cards(page)).toHaveCount(40);
+  expect(await topOf(card(page, 129))).toBe(before);
   await expect(older).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /Letter 130/ })).toBeFocused();
+  await expect(card(page, 130)).toBeFocused();
   expect(server.asked.at(-1)).toEqual(['all', 60]);
 });
 
-test('a day with nothing to do says so, above today’s document', async ({ page }) => {
-  await answer(page, [letter(1, '09:00')]);
-  await page.goto('/#/activity');
-  await expect(page.locator('#page .quiet + section h2')).toHaveText('Lately');
-  await expect(page.getByRole('link', { name: /Letter 1/ })).toBeVisible();
+test('a paper’s card says its day and time, and opened it says how it came', async ({ page }) => {
+  const added = '2025-03-04T12:00:00Z';
+  const doc = { ...letter(5, '12:00').document, added_at: added, date: '2022-02-02', people: [], tags: [], via: { how: 'upload', by: 'Robin' } };
+  await answer(page, [{ at: added, document: doc }]);
+  await page.route('**/api/documents/5', (route) => route.fulfill({ json: doc }));
+  await page.route('**/api/documents/5/pages/**', (route) => route.fulfill({ status: 204 }));
+  await openList(page);
+  await expect(page.getByRole('heading', { name: '4 March 2025' })).toBeVisible();
+  await expect(card(page, 5)).toHaveText(/^Letter 5\d\d:\d\d$/);
+  await card(page, 5).click();
+  await expect(page.locator('.of-paper')).toContainText('Uploaded by Robin');
 });
 
-const entries = (page) => page.locator('.sect[data-key="lately"] [data-key="list"] > *');
-const topOf = (locator) => locator.evaluate((el) => el.getBoundingClientRect().top);
+test('a paper that has since arrived does not move what is being read', async ({ page }) => {
+  const server = await answer(page, letters(30));
+  await openList(page);
+  await card(page, 110).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await card(page, 110).evaluate((el) => { el.dataset.kept = 'yes'; });
+  const before = await topOf(card(page, 110));
+  server.entries = [...letters(12, 1), ...server.entries];
+  await comeBack(page);
+  await expect(card(page, 1)).toBeAttached();
+  expect(Math.abs(await topOf(card(page, 110)) - before)).toBeLessThan(2);
+  // Brought up to date, not built anew: its picture is not asked for again.
+  await expect(card(page, 110)).toHaveAttribute('data-kept', 'yes');
+});
 
-// Activity with older entries loaded, and a document far down it standing in the lower half of the screen.
+// The list with older entries loaded, and a paper far down it standing in the middle.
 async function farDown(page) {
-  await page.goto('/#/activity');
-  await expect(page.getByRole('button', { name: 'Show older' })).toBeVisible();
-  const before = await entries(page).count();
+  const server = await answer(page, letters(70));
+  await openList(page);
   await page.getByRole('button', { name: 'Show older' }).click();
-  await expect.poll(() => entries(page).count()).toBeGreaterThan(before);
-  const link = page.locator('.sect[data-key="lately"] a.entry').nth(before + 5);
-  await link.evaluate((el) => scrollBy(0, el.getBoundingClientRect().top - innerHeight * 0.6));
-  return { link, count: await entries(page).count(), top: await topOf(link) };
+  await expect(cards(page)).toHaveCount(60);
+  const link = card(page, 145);
+  await link.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  return { server, link, top: await topOf(link) };
 }
 
-async function stands(page, { link, count, top }) {
-  await expect(entries(page)).toHaveCount(count);
+async function stands(page, { link, top }) {
+  await expect(cards(page)).toHaveCount(60);
   await expect.poll(async () => Math.abs(await topOf(link) - top)).toBeLessThan(2);
 }
 
-test('Back from a document finds Activity as it was left, older entries and all', async ({ page }) => {
+test('a paper opened from the list closes back to where it was being read', async ({ page }) => {
   const left = await farDown(page);
-  // Until the document is drawn, a copy of Activity is still on screen.
-  const drawn = async () => {
-    await expect(page).toHaveURL(/#\/doc\/\d+$/);
-    await expect(entries(page)).toHaveCount(0);
-  };
+  const doc = { ...letter(145, '10:00').document, people: [], tags: [] };
+  await page.route('**/api/documents/145', (route) => route.fulfill({ json: doc }));
+  await page.route('**/api/documents/145/pages/**', (route) => route.fulfill({ status: 204 }));
   await left.link.click();
-  await drawn();
-  await page.goBack();
+  await page.getByRole('button', { name: 'Back to lately' }).click();
+  await expect(page.locator('.of-paper')).toHaveCount(0);
   await stands(page, left);
-  await page.goForward();
-  await drawn();
-  await page.goBack();
-  await stands(page, left);
+  await expect(left.link).toBeFocused();
 });
 
-test('the menu opens Activity fresh with All, while Back and a reload bring it back as it was', async ({ page }) => {
-  const nav = page.getByRole('navigation', { name: 'Main' });
-  const chip = (name) => page.getByRole('button', { name, exact: true });
-  const scrolled = () => page.evaluate(() => scrollY);
-  const narrowed = async () => {
-    await expect(chip('Documents')).toHaveAttribute('aria-pressed', 'true');
-    await expect.poll(scrolled).toBeGreaterThan(500);
-  };
-  const fresh = async () => {
-    await expect(chip('All')).toHaveAttribute('aria-pressed', 'true');
-    await expect.poll(scrolled).toBe(0);
-  };
-  await page.goto('/#/activity');
-  await chip('Documents').click();
-  await expect(chip('Documents')).toHaveAttribute('aria-pressed', 'true');
-  await page.evaluate(() => scrollTo(0, 600));
-  await nav.getByRole('link', { name: 'Library' }).click();
-  await expect(page).toHaveURL(/#\/library$/);
+test('left at the very top, the list comes back at the top, with what has arrived since', async ({ page }) => {
+  const server = await answer(page, letters(20));
+  await openList(page);
+  await expect(card(page, 100)).toBeVisible();
+  await away(page);
+  await expect(page.locator('.dk')).toHaveCount(0);
+  server.entries = [...letters(3, 1), ...server.entries];
   await page.goBack();
-  await narrowed();
-  await page.reload();
-  await narrowed();
-  await nav.getByRole('link', { name: 'Library' }).click();
-  await expect(page).toHaveURL(/#\/library$/);
-  await nav.getByRole('link', { name: 'Activity' }).click();
-  await fresh();
-  // What is seen now is what a later Back returns to, also to the earlier visit.
-  await page.goBack();
-  await expect(page.locator('#results .entry').first()).toBeVisible();
-  await page.goBack();
-  await expect(page).toHaveURL(/#\/activity$/);
-  await fresh();
-});
-
-test('left at the very top, Activity comes back at the top, with what has arrived since', async ({ page }) => {
-  const server = await answer(page, Array.from({ length: 20 }, (_, i) => letter(100 + i, '10:00')));
-  await page.goto('/#/activity');
-  await expect(page.getByRole('link', { name: /Letter 100/ })).toBeVisible();
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' }).click();
-  // Gone once the Library is drawn, not as soon as the address says so.
-  await expect(page.locator('a.entry')).toHaveCount(0);
-  server.entries = [letter(1, '11:00'), letter(2, '11:00'), letter(3, '11:00'), ...server.entries];
-  await page.goBack();
-  await expect(page.getByRole('link', { name: /Letter 1\b/ })).toBeInViewport();
+  await expect(card(page, 1)).toBeInViewport();
   // Rows are put back where they stood over a few frames.
   await page.evaluate(() => new Promise((done) => { let n = 6; const next = () => (n-- ? requestAnimationFrame(next) : done()); next(); }));
-  expect(await page.evaluate(() => scrollY)).toBe(0);
+  expect(await scrolled(page)).toBe(0);
 });
 
-test('pressed on Activity, the menu goes to the top with All', async ({ page }) => {
-  await page.goto('/#/activity');
-  await page.getByRole('button', { name: 'Documents', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Documents', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.evaluate(() => scrollTo(0, 600));
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity' }).click();
-  await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
-});
+test.describe('someone who may not see the changes', () => {
+  test.use({ user: 'robin' });
 
-test('Back from a held email finds Activity as it was left', async ({ page, standin }) => {
-  const subject = `Statement ${Date.now()}`;
-  await standin.control('/mail', { from: 'robin@example.net', subject });
-  await expect.poll(async () => (await (await page.request.get('/api/activity')).json()).held.map((m) => m.subject)).toContain(subject);
-  await farDown(page);
-  const link = page.getByRole('link', { name: subject });
-  await link.evaluate((el) => scrollBy(0, el.getBoundingClientRect().top - innerHeight * 0.4));
-  const left = { link, count: await entries(page).count(), top: await topOf(link) };
-  await link.click();
-  await expect(page).toHaveURL(/#\/activity\/\d+$/);
-  await expect(entries(page)).toHaveCount(0);
-  await page.goBack();
-  await stands(page, left);
-  // The email's own way back is one too.
-  await link.click();
-  await expect(entries(page)).toHaveCount(0);
-  await page.locator('.letter-back').click();
-  await stands(page, left);
+  test('is listed the papers, with no filter and no note', async ({ page }) => {
+    await openList(page);
+    await expect(cards(page).first()).toBeVisible();
+    await expect(page.locator('.of-lately .seg')).toHaveCount(0);
+    await expect(page.locator('.of-lately .dk-note')).toHaveCount(0);
+  });
 });
 
 test.describe('after signing out', () => {
@@ -282,7 +267,7 @@ test.describe('after signing out', () => {
     const kept = () => page.evaluate(() => sessionStorage.getItem('archive-activity'));
     await answerFirstPages(page);
     await farDown(page);
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' }).click();
+    await away(page);
     await expect.poll(kept).not.toBeNull();
     await endsSession(page);
     expectError(401, '/api/me');

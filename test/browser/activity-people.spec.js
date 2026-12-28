@@ -3,6 +3,8 @@ const { noSidewaysScroll } = require('./support/helpers');
 
 test.use({ standinFlags: ['-attributes', 'settings'], ownStandin: true });
 
+const openList = (page) => page.goto('/#/activity/lately');
+
 async function send(page, standin, method, path, data) {
   const res = await page.request.fetch(path, { method, data, headers: { 'X-Archive': '1', Origin: standin.url } });
   expect(res.ok(), `${method} ${path}: ${res.status()}`).toBe(true);
@@ -14,7 +16,7 @@ const byName = async (page, name) => (await all(page)).find((a) => a.name === na
 const names = async (page) => (await all(page)).map((a) => a.name);
 const accounts = async (page) => (await (await page.request.get('/api/values/account')).json());
 
-const change = (page, what) => page.locator('[data-change]', { hasText: what });
+const change = (page, what) => page.locator('.of-lately [data-change]', { hasText: what });
 const said = (page, text) => page.locator('.toasts .msg').filter({ hasText: text });
 
 // Changes made close together are one line: each is opened, so that every change is in the page.
@@ -39,10 +41,10 @@ test('a deleted Sender is undone here, and the senders and the accounts’ names
   await send(page, standin, 'DELETE', `/api/attributes/${key}?confirm=1`);
   expect(await names(page)).not.toContain('Sender');
 
-  await page.goto('/#/activity');
+  await openList(page);
   await openGroups(page);
   const row = change(page, 'Deleted the attribute ‘Sender’');
-  await expect(row).toContainText(/\d\d:\d\d · \d+ documents/);
+  await expect(row).toContainText(/\d\d:\d\d · \d+ papers/);
   await noSidewaysScroll(page);
   // What the app knows of the attributes is asked for again.
   const asked = page.waitForRequest('**/api/me');
@@ -59,7 +61,7 @@ test('a merge of Club into Team is undone here', async ({ page, standin }) => {
   const [club, team] = [await byName(page, 'Club'), await byName(page, 'Team')];
   await send(page, standin, 'POST', `/api/attributes/${club.key}/merge`, { into: team.key });
 
-  await page.goto('/#/activity');
+  await openList(page);
   await openGroups(page);
   await change(page, 'Merged the attribute ‘Club’ into ‘Team’').getByRole('button', { name: 'Undo' }).click();
   await expect(said(page, 'Took the attribute ‘Club’ out of ‘Team’ again')).toBeVisible();
@@ -70,7 +72,7 @@ test('a merge of Club into Team is undone here', async ({ page, standin }) => {
 test('undoing an add that documents carry shows what they lose, and only the red button deletes', async ({ page, standin, expectError }) => {
   await page.goto('/#/library');
   await addWithValue(page, standin);
-  await page.goto('/#/activity');
+  await openList(page);
   await openGroups(page);
   const sent = [];
   page.on('request', (r) => { if (r.url().endsWith('/undo')) sent.push(r.postDataJSON()); });
@@ -103,25 +105,27 @@ test('an undo that is refused says why, and the row stays', async ({ page, stand
   const { key } = await byName(page, 'Club');
   await send(page, standin, 'PATCH', `/api/attributes/${key}`, { name: 'Society' });
   await send(page, standin, 'PATCH', `/api/attributes/${key}`, { name: 'Circle' });
-  await page.goto('/#/activity');
+  await openList(page);
   await openGroups(page);
   const row = change(page, 'Renamed the attribute ‘Club’ to ‘Society’');
   const asked = page.waitForRequest('**/undo').then((r) => expectError(409, new URL(r.url()).pathname));
   await row.getByRole('button', { name: 'Undo' }).click();
   await asked;
   await expect(said(page, 'Undo the later change to “Circle” first')).toBeVisible();
-  await expect(row.getByRole('button', { name: 'Undo' })).toBeVisible();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // The server says no for good, so its sentence takes the button's place.
+  await expect(row).toContainText('Undo the later change to “Circle” first');
+  await expect(row.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+  await expect(page.locator('.sheet-layer')).toHaveCount(0);
 });
 
-const answered = (change) => ({ processing: [], needs_look: [], held: [], warnings: [], rules_need: [], processing_total: 0, needs_look_total: 0,
+const answered = (change) => ({ processing: [], needs_look: [], held: [], warnings: [], rules_need: [], came: [], changed: [], processing_total: 0, needs_look_total: 0,
   lately: { entries: [{ at: change.at, change }], more: false, changes: true } });
 
 test('a change on no document says no count', async ({ page }) => {
-  const change = { id: 'c1', at: '2026-01-05T12:00:00Z', what: 'Turned off ‘Due’', documents: 0, who: 'Sam' };
+  const change = { id: 'c1', at: new Date().toISOString(), what: 'Turned off ‘Due’', documents: 0, who: 'Sam' };
   await page.route('**/api/activity**', (route) => route.fulfill({ json: answered(change) }));
-  await page.goto('/#/activity');
-  await expect(page.locator('[data-change] .s')).toHaveText(/^Sam · \d\d:\d\d$/);
+  await openList(page);
+  await expect(page.locator('.of-lately [data-change] .dk-by > span:last-child')).toHaveText(/^Sam\s*\d\d:\d\d$/);
 });
 
 test('an undo answered after leaving Activity is still said, and the attributes are read again', async ({ page }) => {
@@ -133,12 +137,12 @@ test('an undo answered after leaving Activity is still said, and the attributes 
     await held;
     await route.fulfill({ json: { message: 'Brought back the attribute ‘Sender’' } });
   });
-  await page.goto('/#/activity');
+  await openList(page);
   const asked = page.waitForRequest('**/api/changes/p1/undo');
   await page.getByRole('button', { name: 'Undo' }).click();
   await asked;
   await page.evaluate(() => { location.hash = '#/library'; });
-  await expect(page.locator('.list-card')).toHaveCount(0);
+  await expect(page.locator('.dk')).toHaveCount(0);
   const read = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/me');
   answer();
   await read;
@@ -164,17 +168,19 @@ test('five rules changed one after another are one line, each with its own Undo,
     json.lately.entries = json.lately.entries.filter((e) => !earlier.has(e.change?.id));
     await route.fulfill({ response, json });
   });
-  await page.goto('/#/activity');
+  await openList(page);
   const line = page.locator('button.chg-line');
-  await expect(line.locator('.what')).toHaveText('Changed the rules of 5 attributes');
+  const pile = page.locator('.of-lately .dk-pack');
+  await expect(pile.locator('.what')).toHaveText('Changed the rules of 5 attributes');
   await expect(line).toContainText('Show 5');
   await line.click();
   const second = page.locator('.chg-row').nth(1);
   await second.getByRole('button', { name: 'Undo' }).click();
   await expect(second).toContainText('Undone');
   await expect(second.locator('[data-act="undo"]')).toBeFocused();
-  await expect(line).toContainText('1 undone');
-  await expect(line.locator('.what')).toHaveText('Changed the rules of 5 attributes');
   await expect(line).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('.chg-row').getByRole('button', { name: 'Undo' })).toHaveCount(4);
+  await line.click();
+  await expect(pile).toContainText('1 undone');
+  await expect(pile.locator('.what')).toHaveText('Changed the rules of 5 attributes');
 });

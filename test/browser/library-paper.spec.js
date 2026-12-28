@@ -162,6 +162,21 @@ test('a link to a paper that is not there says so', async ({ page, expectError }
   await expect(view(page)).toHaveCount(0);
 });
 
+test('a link to a large paper over a search opens at the page its words are on', async ({ page }) => {
+  const { documents: [first] } = await get(page, '/api/documents?q=bill&limit=1');
+  await page.route(/\/api\/documents\?/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const d of json.documents) if (d.id === first.id) d.match = { ...d.match, page: 3 };
+    // Late, so that the large view is up before the list is.
+    await new Promise((done) => setTimeout(done, 500));
+    await route.fulfill({ response, json });
+  });
+  await page.context().route(`**/api/documents/${first.id}/pages/3?*`, (route) => route.fulfill({ status: 204 }));
+  await page.goto(`/#/library?q=bill&paper=${first.id}`);
+  await expect(view(page).getByRole('link', { name: 'Open' })).toHaveAttribute('href', `#/doc/${first.id}?page=3&q=bill`);
+});
+
 test('the household’s own details are told, and a page that did not load can be asked for again', async ({ page, expectError }) => {
   const { coming } = await get(page, '/api/desk?today=2000-01-01');
   const { document: { id }, name } = coming.find((c) => c.name === 'Appointment');

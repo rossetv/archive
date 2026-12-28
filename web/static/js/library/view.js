@@ -93,7 +93,8 @@ function build(host) {
     }
   }
   // The list may arrive, and the counts with it, after the paper is up.
-  v.watch = new MutationObserver(() => { if (up === v) { controls(); fill(); } });
+  // Its row, with the page the words are on, may be in the list alone.
+  v.watch = new MutationObserver(() => { if (up === v) { v.row = rowOf(v.id) ?? v.row; controls(); fill(); } });
   for (const el of [T.deskEl, T.openEl]) v.watch.observe(el, { childList: true, subtree: true });
   v.keys = new AbortController();
   document.addEventListener('keydown', onKey, { signal: v.keys.signal });

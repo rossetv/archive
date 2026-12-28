@@ -571,6 +571,8 @@ test.describe('saving', () => {
 
   const forged = (page) => page.getByRole('switch', { name: 'Turn away forged senders' });
   const isOn = async (page) => (await forged(page).getAttribute('aria-checked')) === 'true';
+  // The same mark says "Saving…" while a slow save is on its way, and what follows would be ahead of it.
+  const savedMark = (page) => page.locator('.saved-mark.on:not(.busy)');
   // Somebody else saves meanwhile, so that the version the page has read is an old one.
   async function changedElsewhere(page, standin, last) {
     const { version, interval_minutes: every } = await (await page.request.get('/api/settings/mail')).json();
@@ -584,7 +586,7 @@ test.describe('saving', () => {
     await openTile(page, 'Email');
     const was = await isOn(page);
     await forged(page).click();
-    await expect(page.locator('.saved-mark.on')).toHaveText('Saved');
+    await expect(savedMark(page)).toHaveText('Saved');
     await expect(page.getByRole('status').getByText('Saved', { exact: true })).toBeAttached();
     expect(sent.map((x) => x.require_authenticated_sender)).toEqual([!was]);
     expect(sent[0].version).toBeTruthy();
@@ -635,7 +637,7 @@ test.describe('saving', () => {
     await forged(page).click();
     await expect(page.getByRole('alert')).toHaveText(/not today/i);
     await forged(page).click();
-    await expect(page.locator('.saved-mark.on')).toBeVisible();
+    await expect(savedMark(page)).toBeVisible();
     await expect(page.locator('.warn-line')).toHaveCount(0);
   });
 
@@ -660,7 +662,7 @@ test.describe('saving', () => {
     await forged(page).click();
     await expect(page.getByRole('alert')).toContainText('No answer came back');
     await press(page, 'Save the instructions');
-    await expect(page.locator('.saved-mark.on')).toBeVisible();
+    await expect(savedMark(page)).toBeVisible();
     await expect(page.getByRole('alert')).toContainText('No answer came back');
     await forged(page).click();
     await expect(page.locator('.spanel .notice')).toHaveCount(0);
@@ -718,7 +720,7 @@ test.describe('saving', () => {
     await board(page);
     await openTile(page, 'Email');
     await forged(page).click();
-    await expect(page.locator('.saved-mark.on')).toBeVisible();
+    await expect(savedMark(page)).toBeVisible();
     await changedElsewhere(page, standin, sent[0]);
     const theirs = await isOn(page);
 
@@ -729,7 +731,7 @@ test.describe('saving', () => {
     await expect(page.locator('.spanel .notice')).toHaveCount(0);
     await expect.poll(() => isOn(page)).toBe(theirs);
     await forged(page).click();
-    await expect(page.locator('.saved-mark.on')).toBeVisible();
+    await expect(savedMark(page)).toBeVisible();
   });
 
   // A page with a form, on which a switch of its own can be pressed.
@@ -758,7 +760,7 @@ test.describe('saving', () => {
     await page.getByLabel('Folder').fill('Mine');
     // One's own save beside it is no reason to refuse the form.
     await press(page, 'Every 45 minutes');
-    await expect(page.locator('.saved-mark.on')).toBeVisible();
+    await expect(savedMark(page)).toBeVisible();
     await press(page, 'Test and save');
     await expect(page.getByRole('button', { name: 'Change' })).toBeVisible();
     expect(sent.map((x) => x.read_folder).at(-1)).toBe('Mine');
@@ -780,7 +782,7 @@ test.describe('saving', () => {
     await openTile(page, 'Log');
     await press(page, 'Change');
     await press(page, 'Every 45 minutes');
-    await expect(page.locator('.saved-mark.on')).toBeVisible();
+    await expect(savedMark(page)).toBeVisible();
     await press(page, 'Log');
     await changedElsewhere(page, standin, { ...sent.at(-1), read_folder: 'Theirs' });
     await page.evaluate(() => window.readAnew());

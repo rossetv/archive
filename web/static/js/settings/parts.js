@@ -1,7 +1,7 @@
 // What every panel and tile of Settings is put together from. All return an element, unless they say otherwise.
 //   tileHead(name, aside)                       the head of a tile; aside(tone, ...text): what stands at its right
 //   quiet(...text), dot(tone)                   a small grey line; a dot: 'ok' 'warn' 'bad' 'busy'
-//   part(cls, draw)                             an element with .draw(): drawn again, it keeps the keyboard's place by name
+//   part(cls, draw)                             an element with .draw(): drawn again, it keeps the keyboard's place, by name, and the caret
 //   button(label, press, kind, glyph), iconButton(label, glyph, press, cls), textButton(label, press, cls)
 //   toggle(label, on, change, { form })         the switch; .set(on) puts it back without calling change
 //   choice(label, [[value, text]], now, change, { form })   some words side by side; .set(value)
@@ -35,10 +35,16 @@ const named = (el) => el?.getAttribute('aria-label') || el?.textContent;
 export function part(cls, draw) {
   const el = h('div', { class: cls });
   el.draw = () => {
-    const held = el.contains(document.activeElement) && named(document.activeElement);
+    const was = document.activeElement;
+    const held = el.contains(was) && named(was);
+    // Null for what has no caret, such as a number or an email address.
+    const { selectionStart: from, selectionEnd: to, selectionDirection: way } = was || {};
     el.replaceChildren(h('div', null, draw()));
     el.replaceChildren(...el.firstChild.childNodes);
-    if (held) [...el.querySelectorAll('button, input, select, textarea, a[href], summary')].find((x) => named(x) === held)?.focus({ preventScroll: true });
+    const now = held && [...el.querySelectorAll('button, input, select, textarea, a[href], summary')].find((x) => named(x) === held);
+    if (!now) return;
+    now.focus({ preventScroll: true });
+    if (typeof from === 'number' && typeof now.selectionStart === 'number') now.setSelectionRange(from, to, way);
   };
   el.draw();
   return el;

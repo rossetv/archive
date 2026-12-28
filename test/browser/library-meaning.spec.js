@@ -760,18 +760,6 @@ test('a tab gone back to after somebody else signed in starts afresh, and sends 
   expect(await sent(standin)).toEqual(heard);
 });
 
-test('the count of what comes close leaves the page where it is when the group is already in sight', async ({ page }) => {
-  // Tall enough to show the group, and short enough to leave the page something to scroll.
-  await page.setViewportSize({ width: 1440, height: 1270 });
-  await page.goto('/#/library?q=passport');
-  await expect(close(page)).toHaveCount(1);
-  await expect(page.locator('#close .group-h')).toBeInViewport({ ratio: 1 });
-  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeGreaterThan(20);
-  await page.locator('#results .sub .to-close').click();
-  await page.evaluate(() => new Promise((resolve) => { setTimeout(resolve, 500); }));
-  expect(await page.evaluate(() => scrollY)).toBe(0);
-});
-
 test('the count of what comes close reaches the group past tiles not yet laid out', async ({ page }) => {
   await page.goto('/#/library?q=your+account&view=grid');
   await expect(page.locator('#results .sub .to-close')).toBeVisible();

@@ -207,11 +207,6 @@ function toClose() {
   shut();
   const group = T.main.querySelector('#close');
   if (!group) return;
-  // With its heading already in sight, above the search bar, a scroll would only take the title away.
-  const { top } = group.getBoundingClientRect();
-  // Zero while a selection's bar stands in for the search bar.
-  const foot = T.searchEl.getBoundingClientRect().top || innerHeight;
-  if (top >= 0 && top + group.firstElementChild.offsetHeight <= foot) return;
   // A row or tile out of sight stands at an estimated height, which would end the scroll short of the group.
   for (const row of T.main.querySelectorAll('.entry')) row.setAttribute('data-end', '');
   group.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });

@@ -306,6 +306,8 @@ test('the page shown before a gateway sign-out is loaded again if Back brings it
   await page.goto('/#/library');
   await signOutFromMenu(page);
   await expect.poll(() => left).toBe(true);
+  // The Library's code can arrive only now, with nobody signed in: it asks for nothing and does not throw.
+  expect(await page.evaluate(async () => (await window.appModule('library/data.js')).load())).toBe(false);
   const again = page.waitForEvent('load');
   await page.evaluate(() => { setTimeout(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))); });
   await again;

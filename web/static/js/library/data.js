@@ -530,7 +530,8 @@ function forgetRefused() {
 // hold: what is on screen stays as it lies, as in a quiet one: it is news that brings the answer.
 // Resolves true once the answer is on screen.
 export async function load({ more = false, count = 0, marks, quiet = false, hold = quiet } = {}) {
-  if (!T.lib) return false;
+  // Signed out behind a gateway, the page stays up with nobody to ask for.
+  if (!T.lib || !M.ctx.me()) return false;
   if (layer() === 'desk') return loadDesk({ quiet });
   if (more && piled()) return false;
   // "Show more" asks for no ids: while they are awaited, or a kept list is unchecked, that comes first.

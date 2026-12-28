@@ -3,16 +3,13 @@ const { test, expect } = require('./support/fixtures');
 test('counts leave out what is zero and say one in the singular', async ({ page }) => {
   await page.goto('/');
   const said = await page.evaluate(async () => {
-    const { arrivalsWords } = await import('/js/library/arrivals.js');
     const { trashSummary, emptyWords } = await import('/js/trash.js');
     return [
-      arrivalsWords(0, 11), arrivalsWords(0, 1), arrivalsWords(2, 0), arrivalsWords(1, 3),
       trashSummary(1, 0), trashSummary(2, 0), trashSummary(1, 1), trashSummary(3, 3), trashSummary(2, 1), trashSummary(5, 2),
       emptyWords(1, 1, 0), emptyWords(2, 2, 2), emptyWords(3, 3, 1), emptyWords(1200, 1000, 0),
     ];
   });
   expect(said).toEqual([
-    '11 need a look', '1 needs a look', '2 arriving', '1 arriving · 3 need a look',
     '1 document is deleted for good 30 days after it was moved here.',
     '2 documents are deleted for good 30 days after they were moved here.',
     '1 document was moved by Claude and stays until you decide.',

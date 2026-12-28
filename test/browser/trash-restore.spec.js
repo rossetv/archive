@@ -595,7 +595,8 @@ test('a throwing away undone while its paper is grown says only that it is back'
   await expect(view).toHaveCount(0);
   await expect(paper(page, doc.id)).toHaveCount(0);
   await expect(said(page, 'is back')).toBeVisible();
-  await expect(said(page, 'That paper is no longer')).toHaveCount(0);
+  await quiet(page);
+  expect(await said(page, 'That paper is no longer').count()).toBe(0);
 });
 
 test('putting back the last paper of a swept tray keeps the focus in the tray and the page still', async ({ page }) => {

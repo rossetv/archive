@@ -25,6 +25,13 @@ async function open(page, name) {
   return key;
 }
 
+const senders = async (page) => (await (await page.request.get('/api/taxonomy/sender')).json()).values;
+const named = (page, name) => page.getByRole('button', { name: `Change ${name}`, exact: true });
+async function openSenders(page) {
+  await page.goto('/#/settings/attributes/sender');
+  await expect(page.getByRole('heading', { name: 'Senders it knows' })).toBeVisible();
+}
+
 // Holds an answer back until it is let go.
 async function held(page, url) {
   let release;
@@ -154,6 +161,44 @@ test.describe('changing', () => {
     await nameField(page).fill('Squad');
     await nameField(page).press('Enter');
     await expect.poll(async () => (await all(page)).find((a) => a.key === key).name).toBe('Squad');
+  });
+
+  test('a name being typed keeps every letter, its caret and its place as unsaved while an earlier rename lands', async ({ page }) => {
+    await openSenders(page);
+    const [first, second] = await senders(page);
+    const field = page.getByRole('textbox', { name: 'Name', exact: true });
+    const unsaved = () => page.evaluate(() => !dispatchEvent(new Event('archive:unsaved', { cancelable: true })));
+    const stored = async (id) => (await senders(page)).find((v) => v.id === id).name;
+    const release = await held(page, '**/rename');
+    await named(page, first.name).click();
+    await page.keyboard.type('First renamed');
+    await named(page, second.name).click();
+    await page.keyboard.type('Second named');
+    for (let i = 0; i < 'named'.length; i += 1) await page.keyboard.press('ArrowLeft');
+    release();
+    await expect(named(page, 'First renamed')).toBeVisible();
+    await expect(field).toHaveValue('Second named');
+    expect(await unsaved()).toBe(true);
+    await page.keyboard.type('re');
+    await expect(field).toHaveValue('Second renamed');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => stored(second.id)).toBe('Second renamed');
+    expect(await stored(first.id)).toBe('First renamed');
+    await expect.poll(unsaved).toBe(false);
+  });
+
+  test('a name typed whole before an earlier rename lands is saved as it is left', async ({ page }) => {
+    await openSenders(page);
+    const [first, second] = await senders(page);
+    const release = await held(page, '**/rename');
+    await named(page, first.name).click();
+    await page.keyboard.type('First renamed');
+    await named(page, second.name).click();
+    await page.keyboard.type('Second renamed');
+    release();
+    await expect(named(page, 'First renamed')).toBeVisible();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect.poll(async () => (await senders(page)).find((v) => v.id === second.id).name).toBe('Second renamed');
   });
 
   test('a detail is deleted only after what its documents lose is shown, and by its own button', async ({ page }) => {

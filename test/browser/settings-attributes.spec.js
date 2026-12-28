@@ -230,6 +230,30 @@ test.describe('a new detail’s rule', () => {
     expect(sent).toEqual(['The voyage it is about.']);
   });
 
+  test('a name corrected while the rule is checked is the one it is added under', async ({ page }) => {
+    const sent = posts(page);
+    await page.route('**/api/attributes/check', () => {});
+    await typed(page, 'The voyage.');
+    await add(page).click();
+    await expect(page.getByRole('button', { name: 'Add without checking' })).toBeVisible();
+    await page.getByRole('textbox', { name: 'What is it called?' }).selectText();
+    await page.keyboard.type('Regatta');
+    await page.getByRole('button', { name: 'Add without checking' }).click();
+    await expect(row(page, 'Regatta')).toBeVisible();
+    expect(sent.filter(([path]) => path === '/api/attributes')).toEqual([['/api/attributes', { name: 'Regatta', kind: 'text', rule: 'The voyage.' }]]);
+  });
+
+  test('a name changed to one already there while the rule is checked is told of, and nothing is added', async ({ page }) => {
+    const sent = added(page);
+    await page.route('**/api/attributes/check', () => {});
+    await typed(page, 'The voyage.');
+    await add(page).click();
+    await page.getByRole('textbox', { name: 'What is it called?' }).fill('Team');
+    await page.getByRole('button', { name: 'Add without checking' }).click();
+    await expect(panel(page).getByRole('alert')).toContainText('There is a detail with that name already.');
+    expect(sent).toEqual([]);
+  });
+
   test('with no working AI it is added all the same', async ({ page, expectError }) => {
     await typed(page, 'The voyage.');
     await page.evaluate(async () => (await window.appModule('api.js')).api.put('/api/settings/ai', { openai_key: null }));

@@ -199,13 +199,19 @@ export async function details(el, p, { key, changed, runs } = {}) {
       field.setAttribute('aria-invalid', 'true');
       field.focus();
     };
-    const add = button('Add it', () => {
-      const wanted = name.value.trim();
-      const own = OWN.find((n) => n.toLowerCase() === wanted.toLowerCase());
-      if (!wanted) return fail(name, 'Give it a name.');
+    // What stands in the fields, or nothing once it is told what is wrong with it.
+    const filled = () => {
+      const made = { name: name.value.trim(), kind: kind.value, rule: rule.value.trim() };
+      const same = (n) => n.toLowerCase() === made.name.toLowerCase();
+      const own = OWN.find(same);
+      if (!made.name) return fail(name, 'Give it a name.');
       if (own) return fail(name, `“${own}” is one of Archive’s own. Choose another name.`);
-      if (data.attributes.some((a) => a.name.toLowerCase() === wanted.toLowerCase())) return fail(name, 'There is a detail with that name already.');
-      if (!rule.value.trim()) return fail(rule, 'Say what it is, so that the AI knows what to look for.');
+      if (data.attributes.some((a) => same(a.name))) return fail(name, 'There is a detail with that name already.');
+      if (!made.rule) return fail(rule, 'Say what it is, so that the AI knows what to look for.');
+      return made;
+    };
+    const add = button('Add it', () => {
+      if (!filled()) return undefined;
       return busy(add, async () => {
         const allowed = await checked();
         // Nothing is added once the page is left, nor while it is asked whether to leave it.
@@ -214,7 +220,10 @@ export async function details(el, p, { key, changed, runs } = {}) {
           check.scrollIntoView({ block: 'nearest' });
           return;
         }
-        const sent = api.post('/api/attributes', { name: wanted, kind: kind.value, rule: rule.value.trim() });
+        // Read anew: they may have been corrected during the check.
+        const wanted = filled();
+        if (!wanted) return;
+        const sent = api.post('/api/attributes', wanted);
         p.sending(page, sent);
         let made;
         try {

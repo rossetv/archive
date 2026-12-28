@@ -512,6 +512,25 @@ test('a name being changed takes all that is typed while an added rule is saved'
   await expect.poll(() => stored(page)).toEqual(['Wine lists > Cellar', 'Seed catalogues > Allotment']);
 });
 
+test('a rule typed at once after a rename says exactly what was typed', async ({ page }) => {
+  await household(page);
+  await open(page);
+  const panel = panelOf(page);
+  await page.route('**/api/**', async (route) => { await new Promise((go) => { setTimeout(go, 250); }); await route.fallback(); });
+  await panel.getByRole('button', { name: /^Garden/ }).click();
+  await panel.getByRole('textbox', { name: 'Name of the collection' }).fill('Allotment');
+  const form = panel.locator('form.route-add');
+  const rule = form.getByRole('textbox', { name: 'What it is' });
+  await rule.click();
+  await page.keyboard.type('Letters about the allotment', { delay: 60 });
+
+  await expect(panel.getByRole('button', { name: /^Allotment/ })).toBeVisible();
+  await expect(rule).toHaveValue('Letters about the allotment');
+  await form.getByRole('combobox', { name: 'Goes to' }).selectOption({ label: 'Allotment' });
+  await form.getByRole('button', { name: 'Add' }).click();
+  await expect.poll(() => stored(page)).toContain('Letters about the allotment > Allotment');
+});
+
 test('a deleted rule closes only itself, not the rule opened meanwhile', async ({ page }) => {
   await household(page, [['ai', 'Alpha', 'Garden'], ['ai', 'Beta', 'Cellar']]);
   await open(page);

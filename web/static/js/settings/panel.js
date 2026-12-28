@@ -23,7 +23,7 @@
 //   changed(...areas)  has those tiles, the Log's and the line at the top read anew
 //   refuse(text, at)   a reason in red beside the element at; '' takes it away
 //   onClose(fn)        runs once, when the panel closes or is filled anew. addCleanup() of ui.js does the same
-//   settle(field), saving(), sending(), unsaved(), pressed   are for save.js
+//   settle(field), saving(), sending(), unsaved(), pressed, focus(el)   are for save.js
 //
 // Unsaved work is counted here and not in the areas: what is typed or chosen in a field, and in a switch, tick or
 // row of choices, counts until it is put back or gone, but for searches, files, and what carries data-now because it
@@ -33,7 +33,7 @@ import { ApiError } from '../api.js';
 import { icon } from '../icons.js';
 import { replace } from '../router.js';
 import { cover, uncovered } from '../steps.js';
-import { closed, focusBack, initialFocus, join, onEnter } from '../sheet.js';
+import { closed, initialFocus, join, onEnter } from '../sheet.js';
 import { addCleanup, destroy as cleanUp, holdHere, say, sentence } from './ui.js';
 import { fit } from './grow.js';
 import { drawnAnew, leaveQuestion, words as keepWords } from './save.js';
@@ -68,6 +68,23 @@ const counted = (target) => {
 // The panel on show, whose questions a phone's Back answers.
 let top = null;
 join({ open: () => Boolean(top?.asking()), back: () => top?.stay() });
+
+// Whether a menu or a dialog lies over the panel: it has the keyboard then.
+const covered = () => Boolean(document.querySelector('.menu, .overlay, dialog[open]'));
+let owed = null; // what in the panel gets the keyboard once nothing does: { el, how }
+function giveFocus(el, how = { preventScroll: true }) {
+  if (!covered()) { el.focus(how); return; }
+  const waiting = owed;
+  owed = { el, how };
+  if (waiting) return;
+  new MutationObserver((changes, observer) => {
+    if (covered()) return;
+    observer.disconnect();
+    const to = owed;
+    owed = null;
+    if (top) (top.shell.contains(to.el) ? to.el : top.title).focus(to.how);
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'open'] });
+}
 
 // host: { area, name, ctx, spec() the area's `panel`, ready() resolves once its module and styles are there, data(),
 // close(), go(area, arg), follow(href, p), changed(areas), plain() the area's own address, folding() a step of history
@@ -200,7 +217,7 @@ export function makePanel(host) {
         el.classList.add('leaving');
         const held = el.contains(document.activeElement) || document.activeElement === document.body;
         unput();
-        if (held && !gone) focusBack(opener?.isConnected && opener.getClientRects().length ? opener : title, true);
+        if (held && !gone) giveFocus(opener?.isConnected && opener.getClientRects().length ? opener : title);
         onClose?.();
         closed();
         // An address asked for meanwhile, now that a phone's step for the question goes.
@@ -210,7 +227,7 @@ export function makePanel(host) {
     if (foot) leaving = box;
     else question = box;
     el.addEventListener('keydown', (e) => onEnter(e, el));
-    const start = () => { const to = safe(); to.focus({ preventScroll: true }); el.scrollIntoView({ block: el.offsetHeight > body.clientHeight ? 'start' : 'nearest' }); };
+    const start = () => { giveFocus(safe()); el.scrollIntoView({ block: el.offsetHeight > body.clientHeight ? 'start' : 'nearest' }); };
     start();
     // Callers may fill the foot after the question is up.
     queueMicrotask(() => { if (document.activeElement === el) start(); });
@@ -246,7 +263,7 @@ export function makePanel(host) {
       if (gone) return true;
       if (!how) return ask(where, all.then((oks) => (oks.every(Boolean) && !unsavedIn(where)) || (going.some((w) => w.doubt) && 'doubt')));
       const first = going[how.indexOf(false)];
-      if (first) { first.field.focus(); return false; }
+      if (first) { giveFocus(first.field, {}); return false; }
     }
     const sent = [...onWay].find(([form]) => where.contains(form));
     if (sent) return ask(where, sent[1].then(() => true, (e) => (e.unanswered ? 'doubt' : false)));
@@ -276,7 +293,7 @@ export function makePanel(host) {
     const lay = (made) => { if (made) el.append(...h('div', null, made).childNodes); };
     const made = build(el);
     if (!(made instanceof Promise)) lay(made);
-    if (!el.contains(document.activeElement)) way.focus({ preventScroll: true });
+    if (!el.contains(document.activeElement)) giveFocus(way);
     // One that cannot be drawn says why in its place, and can be tried again.
     const come = async (making) => {
       try { lay(await making); } catch (e) {
@@ -307,7 +324,7 @@ export function makePanel(host) {
     void page.side.offsetWidth;
     page.side.classList.add('turned');
     p.at(page.hash);
-    focusBack(page.opener?.isConnected && page.opener.getClientRects().length ? page.opener : title, true);
+    giveFocus(page.opener?.isConnected && page.opener.getClientRects().length ? page.opener : title);
     return true;
   }
 
@@ -367,6 +384,7 @@ export function makePanel(host) {
     get open() { return !gone; },
     get name() { return title.textContent || host.name; },
     get pressed() { return last; },
+    focus(el, how) { if (!gone) giveFocus(el, how); },
     turn,
     back,
     at(hash) {
@@ -516,7 +534,7 @@ export function makePanel(host) {
   /* ---------- keys, links ---------- */
 
   const onKey = (e) => {
-    if ((e.key !== 'Escape' && e.key !== 'Tab') || e.isComposing || document.querySelector('.menu, .overlay, dialog[open]')) return;
+    if ((e.key !== 'Escape' && e.key !== 'Tab') || e.isComposing || covered()) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -538,6 +556,10 @@ export function makePanel(host) {
   };
   addEventListener('keydown', onKey, true);
 
+  // A dialog that closes gives the page the keyboard where what had it has gone, and the page is behind the panel.
+  const onStray = (e) => { if (e.target.id === 'page' && !covered()) title.focus({ preventScroll: true }); };
+  addEventListener('focusin', onStray);
+
   shell.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const href = e.target.closest('a[href^="#/settings"]:not([target])')?.getAttribute('href');
@@ -557,6 +579,8 @@ export function makePanel(host) {
     // The step that follows a yes does not ask again; should none follow, the next one does.
     grant() { granted = true; setTimeout(() => { granted = false; }, GRANT_MS); },
     asking: () => leaving || question,
+    // Opened, it has the keyboard, on what its filling has chosen or else on its title.
+    arrive() { if (!shell.contains(document.activeElement) && !shell.contains(owed?.el)) giveFocus(title); },
     stay: () => (leaving || question)?.close(),
     // Out of the way of whatever comes next; the element is grow.js's to take away.
     shut() {
@@ -567,6 +591,7 @@ export function makePanel(host) {
       if (top === view) top = null;
       forget();
       removeEventListener('keydown', onKey, true);
+      removeEventListener('focusin', onStray);
       removeEventListener('resize', resized);
       guards.forEach((type) => removeEventListener(type, warn));
       clearTimeout(slow);

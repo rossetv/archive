@@ -138,7 +138,7 @@ export async function render(root, params, ctx) {
     }
     board.el.inert = true;
     grow(next, board.from(area));
-    if (!next.shell.contains(document.activeElement)) next.title.focus({ preventScroll: true });
+    next.arrive();
   }
 
   function shut(atOnce) {

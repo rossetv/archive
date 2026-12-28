@@ -389,7 +389,7 @@ export function serverForm(p, resource, o) {
         rest(missing.missing);
         marked = missing.at;
         marked?.setAttribute('aria-invalid', 'true');
-        marked?.focus();
+        if (marked) p.focus(marked, {});
         return;
       }
       if (!o.test) { await consider({ ok: true }, false); return; }
@@ -408,7 +408,7 @@ export function serverForm(p, resource, o) {
     show(!anyway && o.test && result('ok', words_.found || got.message || 'It works.'),
       h('div', { class: 'offer question', role: 'group', 'aria-label': q.title }, h('p', null, h('b', null, q.title), h('br'), q.text),
         h('div', { class: 'acts' }, button(q.yes, () => run(() => store(anyway)), q.danger ? 'danger' : 'primary'), safe)));
-    safe.focus({ preventScroll: true });
+    p.focus(safe);
   }
 
   async function store(anyway) {

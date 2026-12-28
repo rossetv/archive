@@ -344,6 +344,75 @@ test.describe('the board and its panels', () => {
   });
 });
 
+test.describe('a dialog over the panel', () => {
+  // One that nobody asked for waits for what is open, here the account's menu, and comes up as that closes.
+  const come = (page) => page.evaluate(async () => {
+    const { sheet } = await window.appModule('sheet.js');
+    sheet(document.createElement('p'), { label: 'Report', queue: true });
+  });
+  async function dialogOver(page, lead) {
+    await page.getByRole('button', { name: /^Account:/ }).click();
+    await come(page);
+    await lead();
+    await expect(page.locator('.spanel:not(.unseen)')).toBeVisible();
+    await settled(page);
+  }
+  const report = (page) => page.getByRole('dialog', { name: 'Report' });
+
+  test('has the keyboard while it is up, and the panel has it after', async ({ page }) => {
+    await board(page);
+    await dialogOver(page, () => page.getByRole('menuitem', { name: 'You', exact: true }).click());
+    await expect(report(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(report(page)).toHaveCount(0);
+    await expect(panel(page, 'You').getByRole('heading', { name: 'You' })).toBeFocused();
+  });
+
+  test('keeps it over a panel that opens at a page, whose way back has it after', async ({ page }) => {
+    await board(page);
+    await dialogOver(page, () => page.evaluate(() => { location.hash = '#/settings/confirmations'; }));
+    await expect(page.getByLabel('Folder')).toBeAttached();
+    await expect(report(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(panel(page, 'Email').getByRole('button', { name: 'Email', exact: true })).toBeFocused();
+  });
+
+  test('keeps it when a form’s test ends in a question, whose safe answer has it after', async ({ page }) => {
+    await page.route(/\/js\/settings\/log\.js$/, (route) => route.fulfill({
+      contentType: 'text/javascript',
+      body: `${IMPORTS}${plain('log').replace(/export const panel[\s\S]*/, '')}
+        export const panel = { title: 'Log', fill: async (p) => {
+          await reads.mail();
+          p.body.append(h('div', { class: 'two' }, h('div', { class: 'side' }, serverForm(p, 'mail', {
+            fields: () => ({}), test: () => new Promise((resolve) => { window.tested = () => resolve({ ok: true }); }),
+            ask: () => ({ title: 'Move?', text: 'It moves.', yes: 'Move', no: 'Stay here' }) }))));
+        } };`,
+    }));
+    await board(page);
+    await openTile(page, 'Log');
+    await press(page, 'Test and save');
+    await expect.poll(() => page.evaluate(() => Boolean(window.tested))).toBe(true);
+    await come(page);
+    await page.evaluate(() => window.tested());
+    await expect(page.getByRole('group', { name: 'Move?' })).toBeAttached();
+    await expect(report(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Stay here' })).toBeFocused();
+  });
+
+  test('leaves it in the panel though what had it there has been drawn anew', async ({ page }) => {
+    await board(page);
+    await openTile(page, 'Email');
+    await page.getByRole('button', { name: 'More', exact: true }).focus();
+    await come(page);
+    await expect(report(page)).toBeFocused();
+    await page.locator('.spanel .side').evaluate((el) => { el.replaceChildren(el.cloneNode(true)); });
+    await page.keyboard.press('Escape');
+    await expect(report(page)).toHaveCount(0);
+    await expect(panel(page, 'Email').getByRole('heading', { name: 'Email' })).toBeFocused();
+  });
+});
+
 test.describe('leaving with something typed', () => {
   test('every way out asks in the panel, and what was typed stays after "Keep editing"', async ({ page }) => {
     await board(page);

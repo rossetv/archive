@@ -132,7 +132,6 @@ const button = (name, key, attrs, ...kids) => h('button', { type: 'button', clas
 
 // The ids as the desk last answered them: what stands while it is asked again must not move when it does.
 const ORDER = 'archive-order';
-addEventListener('archive:signout', () => session.drop(ORDER));
 
 function keepOrder({ folders, people }) {
   const ids = (list) => list.map((x) => x.id);

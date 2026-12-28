@@ -81,6 +81,7 @@ export function forget() {
   session.drop(ACTIVITY);
   session.drop(SORT);
   session.drop(SPOT);
+  session.drop('archive-order');
   session.drop(PERSON);
   // What one recovery finished says nothing of the next.
   session.drop('archive-secured');

@@ -42,7 +42,8 @@ const sheet = (page) => page.locator('.sheet-layer [role="dialog"]');
 
 // Grows a paper and returns it.
 async function grow(page, { id, title }) {
-  await paper(page, id).locator('[data-role="name"]').click();
+  // Near its left edge: a paper beside it may lie over its middle.
+  await paper(page, id).locator('[data-role="name"]').click({ position: { x: 20, y: 50 } });
   const view = page.getByRole('dialog', { name: title });
   await expect(view).toBeVisible();
   return view;

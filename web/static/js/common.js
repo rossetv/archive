@@ -62,7 +62,7 @@ export function thumb(d, extra) {
 const PAGE_WIDTHS = [480, 800, 1200, 1600, 2400];
 export const pageWidth = (css) => PAGE_WIDTHS.find((w) => w >= Math.round(css * Math.max(1, devicePixelRatio))) ?? 2400;
 export const pageSrc = (id, n, width) => `/api/documents/${id}/pages/${n}?w=${width}`;
-export const widthOf = (img) => Number(new URLSearchParams(img?.getAttribute('src')?.split('?')[1]).get('w'));
+const widthOf = (img) => Number(new URLSearchParams(img?.getAttribute('src')?.split('?')[1]).get('w'));
 
 // Gives a page's picture that is too coarse a sharper one, once that has arrived. then runs when it shows.
 export function sharpen(img, css, then, to = pageWidth(css)) {

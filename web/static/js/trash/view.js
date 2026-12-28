@@ -43,24 +43,12 @@ function turn(by) {
   turnTo(to);
 }
 
-// Tab goes round inside the dialog, as in a sheet.
-function wrap(e) {
-  const stops = [...view.layer.querySelectorAll('button, a[href], [tabindex="0"]')]
-    .filter((el) => !el.disabled && el.tabIndex >= 0 && el.checkVisibility({ visibilityProperty: true }));
-  const [first, last] = [stops[0], stops.at(-1)];
-  const at = document.activeElement;
-  if (e.shiftKey ? at !== first && at !== view.layer : at !== last) return;
-  e.preventDefault();
-  (e.shiftKey ? last : first)?.focus();
-}
-
 // Heard before the page's own keys, which close a sheet or a menu: while one is open over the paper, its Escape is its.
 function keys(e) {
   // A held Enter that opened the paper must not press what has the focus now.
   if (e.key === 'Enter' && e.repeat) return e.preventDefault();
   // A sheet or a menu over it has its own keys.
   if (e.defaultPrevented || document.querySelector('.overlay') || menuOpen()) return;
-  if (e.key === 'Tab' && !(e.altKey || e.ctrlKey || e.metaKey)) return wrap(e);
   // With a modifier a key is the browser's: Alt or Cmd with Left goes Back.
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (e.key === 'Escape') stepBack();

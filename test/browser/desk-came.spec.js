@@ -78,11 +78,15 @@ test('a failing inbox has the letterbox say so with no paper on its way', async 
   await expect(box(page)).toContainText('Nothing is lost');
 });
 
-test('an Archive nothing has come into has an empty letterbox and no list to open', async ({ page }) => {
-  await desk(page, { new: true });
+test('an Archive nothing has come into has an empty letterbox and no list to open, and a row with nothing to show says so', async ({ page }) => {
+  const server = await desk(page, { new: true });
   await page.goto('/#/activity');
   await expect(box(page)).toContainText('Nothing has come in yet');
   await expect(page.getByRole('button', { name: 'Everything lately' })).toHaveCount(0);
+
+  server.now = { ...server.now, new: false };
+  await comeBack(page);
+  await expect(page.locator('.dk-came .dk-none-yet')).toHaveText('Nothing has come in yet.');
 });
 
 test('who is shown no changes has a second row of papers', async ({ page, isMobile }) => {

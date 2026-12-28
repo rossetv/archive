@@ -123,6 +123,8 @@ export function came() {
   return h('section', { class: ['dk-came', busy && 'busy', fresh && 'fresh'], 'data-box': '', 'data-key': 'came' },
     h('div', { class: 'dk-line', 'data-box': '', 'data-key': 'line' }, h('h2', { 'data-key': 'name' }, 'Came in'),
       !fresh && h('button', { type: 'button', class: 'btn small ghost', 'data-key': 'lately', 'data-f': 'lately', onclick: () => openLately() }, 'Everything lately', icon('chevron-right', 's'))),
-    row('row', null, busy && box(mail), first.map((d) => lying(d, 'row'))),
+    busy || first.length
+      ? row('row', null, busy && box(mail), first.map((d) => lying(d, 'row')))
+      : h('p', { class: 'dk-none-yet', 'data-key': 'none' }, 'Nothing has come in yet.'),
     next.length > 0 && row('row2', 'dk-row2', next.map((d) => lying(d, 'row2'))));
 }

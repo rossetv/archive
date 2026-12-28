@@ -274,6 +274,7 @@ test('Esc twice at once on a pasted link ends on the desk, with Archive still th
 
 test('the last word cleared and a letter typed at once leave the search open, one Back from the desk', async ({ page }) => {
   await goto(page, '');
+  await page.keyboard.press('/');
   await page.locator('#q').fill('bill');
   await expect.poll(() => hash(page)).toContain('q=bill');
   await page.locator('#q').evaluate((box) => {
@@ -334,7 +335,9 @@ test('back from a document, the paper stands over the list where it was', async 
     return card.dataset.id;
   });
   const card = page.locator(`.l-open .l-card[data-id="${id}"]`);
-  await card.click();
+  // By its centre: a click of the card's own would scroll the page to it first.
+  const box = await card.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(view(page)).toBeVisible();
   expect(await page.evaluate(() => scrollY)).toBe(500);
   await paperIsAStep(page);

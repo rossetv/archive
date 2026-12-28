@@ -56,6 +56,8 @@ async function closeDetails(page) {
   const sheet = page.getByRole('dialog', { name: 'Details' });
   if (await sheet.isVisible()) await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   await gone(page);
+  // Closing it also takes a step back in history, and the browser can drop a Back pressed before that has landed.
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.overlay))).toBe(false);
 }
 
 // A save is said by the sheet of the details while it is open, and by the page otherwise.

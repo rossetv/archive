@@ -4,7 +4,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
 import { button, choice, folderPicker, labelled, menu, nameField, part, quiet, toggle } from './parts.js';
-import { held, read, saveNow } from './save.js';
+import { held, read, released, saveNow } from './save.js';
 import { ask, dismiss, offer, strips } from './reprocess.js';
 import { advice, attributeRule, noteSaved } from './advice.js';
 import { deleteAttribute, seesTrash, senderWord, unnamed } from './attribute-delete.js';
@@ -132,16 +132,16 @@ export async function detailPage(side, p, key, { changed }) {
   const draw = () => {
     advisor?.stop();
     advised.replaceChildren();
-    advisor = advice(attributeRule(a));
+    const source = attributeRule(a);
+    // A verdict makes the page longer.
+    advisor = advice({ ...source, check: (text) => source.check(text).finally(released) }, undefined, 'rule', { flat: true });
     line = advisor.attach(advised, rule.value, (rewrite) => {
       rule.value = rewrite;
       rule.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     });
     const held = a.advice;
     if (held?.verdict === 'works' && !held.due && !held.failed) advisor.accept(a.rule.trim());
-    const mine = advisor;
-    // The page has one rule, so what is wrong with it is told at once.
-    mine.load().then(() => mine.show(a.rule.trim()));
+    advisor.load();
   };
   rule.addEventListener('input', () => { line.words(rule.value); paintFoot(); });
   let typed = rule.value;

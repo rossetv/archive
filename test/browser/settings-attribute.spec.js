@@ -121,7 +121,7 @@ test.describe('changing', () => {
     await rule(page).fill(text);
     await rule(page).press('Enter');
     await expect.poll(async () => (await byName(page, 'Team')).rule).toBe(text);
-    await expect(page.locator('.adv-line.good')).toContainText('This rule looks good');
+    await expect(page.getByText('Your rule: This rule looks good')).toBeAttached();
     await expect(page.getByRole('button', { name: /Check .*filed/ }).first()).toBeVisible();
   });
 
@@ -137,6 +137,33 @@ test.describe('changing', () => {
     await expect(page.getByRole('button', { name: 'Ask me' })).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(async () => (await byName(page, 'Team')).ask).toBe(true);
     await expect(page.getByRole('group', { name: 'Saved for new documents' })).toBeInViewport({ ratio: 0.99 });
+  });
+
+  test('advice on a rule stands open with what can be done, and a press goes on under it as it comes', async ({ page }) => {
+    await page.route('**/api/attributes/check', async (route) => {
+      await gate;
+      await route.fulfill({ json: { text: 'The team.', verdict: 'improve', reason: 'It is short.', rewrite: 'The sports team named in it.' } });
+    });
+    let come;
+    const gate = new Promise((resolve) => { come = resolve; });
+    await open(page, 'Team');
+    await rule(page).fill('The team.');
+    await rule(page).press('Enter');
+    await expect(page.getByRole('group', { name: 'Saved for new documents' }).getByRole('button', { name: 'Check them' })).toBeEnabled();
+    const ask = page.getByRole('button', { name: 'Ask me' });
+    const checked = page.waitForResponse('**/api/attributes/check');
+    await ask.hover();
+    await page.mouse.down();
+    come();
+    await (await checked).finished();
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+    await expect(ask).toHaveAttribute('aria-pressed', 'true');
+    const advice = page.locator('.sb-advised');
+    await expect(advice).toContainText('It is short.');
+    await expect(advice.getByRole('button', { name: 'Keep mine' })).toBeVisible();
+    await advice.getByRole('button', { name: 'Use this' }).click();
+    await expect.poll(async () => (await byName(page, 'Team')).rule).toBe('The sports team named in it.');
   });
 
   test('once the rule is edited, filling the empty ones stays beside checking them all, each its own way', async ({ page }) => {

@@ -4,6 +4,12 @@
 .p-filing .sb-rule-box, .p-filing .sb-where { gap: var(--space-10); }
 .p-filing .sb-advised:not(:has(> :not(:empty))) { display: none; }
 .p-filing .sb-advised { min-width: 0; }
+.p-filing .sb-advised .adv { margin: 0; padding: var(--space-14) var(--space-16); border-radius: 16px; background: var(--colour-accent-wash); line-height: 20px; }
+.p-filing .sb-advised .adv > * + * { margin-top: var(--space-10); }
+.p-filing .sb-advised .adv-fix { padding: 0; background: none; box-shadow: none; }
+.p-filing .sb-advised .adv-acts { margin-bottom: 0; }
+.p-filing .sb-advised .adv-acts .btn.primary { background: var(--colour-fill-strong); color: var(--colour-text-primary); }
+.p-filing .sb-advised .adv-acts .btn:not(.primary, :hover) { background: none; }
 .p-filing .sb-pair { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); min-height: 36px; }
 .p-filing .sb-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
 

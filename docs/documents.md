@@ -8,11 +8,15 @@ On a phone, **Trash** and **Settings** are under your initials.
 
 ## Browse
 
-The **Library** is a desk. Its tray holds the papers that have just come in and a question on a note; press an answer. **Coming up** lists what is due in the next 60 days, by Due, Expires or a date attribute of your own, where one is on. There are folders, one per collection, faces for people, and a search field at the foot.
+The **Library** is a desk. Its tray holds the papers that have just come in and a question on a note; press an answer. **Coming up** shows the next dates from today on, by Due, Expires or a date attribute of your own, where one is on: three at first, and **All** shows up to 50 (on a phone, swipe through them). There are folders, one per collection, faces for people, **All … papers, newest first**, and a search field at the foot.
 
-Press a folder or a face for its papers: one-offs, and regular post in piles. A pile is three or more papers of one sender and type whose titles are alike but for their date; Archive makes piles by itself. **Put away** brings back the desk.
+Press a folder or a face for its papers: one-offs, and regular post in piles. A pile is three or more papers of one sender and type whose titles are alike but for their date; Archive makes piles by itself, and a pile opens newest first. **Put away** brings back the desk. What is open holds still: papers that come in meanwhile are counted in its heading at once, and shown when you next open it.
 
-Press a paper to see it large; **Open** goes to its page. To act on several, press **Select** (or `x`, or hold a finger on one).
+Press a paper to see it large; **Open** goes to its page.
+
+To act on several, press **Select** in what is open (beside the search field; on a phone, at its top), or `x`, or hold a finger on a paper. While picking, press a pile to pick all of it, or **All** and its number for everything there, up to 500.
+
+Keys: `/` searches, the arrows or J and K move between papers, Enter opens one and Esc steps back.
 
 ## Read
 
@@ -24,7 +28,7 @@ The details are beside the page; on a phone, press the line under the title. Ope
 
 ## Check
 
-When Archive is not sure, can hardly read a scan or finds no date, the document waits under **Needs a look**. Press **Review** and answer one question at a time. What you set by hand is never overwritten.
+When Archive is not sure, can hardly read a scan or finds no date, the document needs a look: answer its note on the desk, or open **Activity** and press **Review** for one question at a time. What you set by hand is never overwritten.
 
 Or open the document: its questions are with its details, and where Archive knows where it read an answer, a frame on the page shows it. On a phone a question is one line above the tabs; press **Answer** for the answers, one question at a time.
 
@@ -136,7 +140,7 @@ Until the answers are in, the text of those documents can be held at your AI pro
 
 ## Find
 
-Press `/` or the search field, and papers come out as you type. Names of senders, people and types, and a year, become filters: "how much did I pay for water last year" is your water company and last year. Where your words can be read another way, that is offered under the heading. Take a filter off with its cross, or press **Clear all**. A misspelt word is put right, and the page says so.
+Press `/` or the search field, and papers come out as you type. With a folder or a face open, it looks in there; **Look everywhere** widens it. Names of senders, people and types, and a year, become filters: "how much did I pay for water last year" is your water company and last year. Where your words can be read another way, that is offered under the heading. Take a filter off with its cross, or press **Clear all**. A misspelt word is put right, and the page says so.
 
 Before you type, the field offers kinds of paper, tags and **More ways to choose**: senders, dates, amounts and more.
 

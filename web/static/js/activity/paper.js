@@ -68,7 +68,7 @@ function write() {
     h('div', { class: 'dk-acts tall' },
       problem && h('button', { type: 'button', class: 'btn', 'data-f': 'again', onclick: read }, 'Try again'),
       h('a', { class: 'btn primary', href: `#/doc/${id}`, 'data-f': 'open', 'data-main': '' }, 'Open the document'),
-      listed && h('button', { type: 'button', class: 'btn ghost', 'data-f': 'back', onclick: close }, icon('chevron-left', 's'), 'Back to lately')),
+      listed && h('button', { type: 'button', class: 'btn', 'data-f': 'back', onclick: close }, icon('chevron-left', 's'), 'Back to lately')),
     shown && facts(shown),
   ].filter(Boolean));
   if (at) (col.querySelector(`[data-f="${at}"]`) ?? col.querySelector('[data-main]')).focus({ preventScroll: true });

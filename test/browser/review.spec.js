@@ -288,7 +288,7 @@ test('another sender keeps the other candidates until something is typed', async
   await read_it(page);
   await button(bar(page), 'Someone else…').click();
   const field = bar(page).getByRole('textbox', { name: 'Sender' });
-  await expect(field).toHaveAttribute('placeholder', 'Type a name');
+  await expect(field).toHaveAttribute('placeholder', 'A name');
   const other = button(bar(page), 'Oakridge School');
   await expect(other).toBeVisible();
   await field.fill('Zzz');

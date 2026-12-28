@@ -194,6 +194,15 @@ test.describe('on a paper of its own', () => {
     await expect(line(page)).toHaveText(/^1 paper .*you$|^1 paper and/);
   });
 
+  test('one that could not be read can still be looked at, though that is not what Enter gives', async ({ page, standin }) => {
+    const id = await paper(page, standin, []);
+    await page.route('**/api/documents/*/review', (route) => route.fulfill({ json: { cause: 'ai_down', can_retry: true, reason: 'AI provider unavailable', doubts: [] } }));
+    await page.goto('/#/activity');
+    await expect(bar(page).locator('[data-main]')).toHaveText('Try again');
+    await button(bar(page), 'Open the document').click();
+    await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+  });
+
   test('once the last is answered the cup says how much was settled', async ({ page, standin }) => {
     await paper(page, standin, [TWO[0]]);
     await page.goto('/#/activity');

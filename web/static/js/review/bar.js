@@ -170,7 +170,9 @@ function asked({ step, data, edit, on, me }, q) {
       ask: field === 'read' ? `Page ${q.page} can’t be read` : HEADLINE[review.cause] || 'It needs a look',
       answers: [
         retry ? primary('Try again', on.retry) : accept ? primary('File it as it is', on.asIs) : primary('Open the document', on.open),
-        retry && accept && button('File it as it is', on.asIs)],
+        retry && accept && button('File it as it is', on.asIs),
+        // Where nothing above opens it, the paper can still be looked at.
+        (retry || accept) && button('Open the document', on.open)],
     };
   }
   const label = labelOf(q, step.at, data.doubts.length);
@@ -183,7 +185,7 @@ function asked({ step, data, edit, on, me }, q) {
       ...(date ? { type: 'date' } : { type: 'text', autocomplete: 'off', enterkeyhint: 'done', inputmode: kind === 'amount' && 'decimal' }),
       ...(kind === 'date' && { min: '1900-01-01', max: '2199-12-31' }),
       value: named ? '' : step.picks[field] ?? current(doc, field) ?? '',
-      placeholder: named ? (kind === 'id' ? 'Type an ID' : step.how[field]?.adds ? 'Add a name' : 'Type a name') : null,
+      placeholder: named ? (kind === 'id' ? 'An ID' : step.how[field]?.adds ? 'Another name' : 'A name') : null,
       oninput: named ? on.suggest : null,
     });
     const kept = step.kept[field] !== undefined;

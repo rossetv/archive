@@ -236,7 +236,7 @@ test('a name typed into a question about Tags joins those the document holds, as
   await page.goto(`/#/review/${id}`);
   await readIt(page, button(bar(page), 'Add another…'));
   await button(bar(page), 'Add another…').click();
-  await expect(bar(page).getByRole('textbox')).toHaveAttribute('placeholder', 'Add a name');
+  await expect(bar(page).getByRole('textbox')).toHaveAttribute('placeholder', 'Another name');
   await bar(page).getByRole('textbox').fill('car, plan');
   await button(bar(page), 'File it').click();
   await expect.poll(async () => (await read(page, id)).status).toBe('ready');

@@ -46,7 +46,7 @@ For a household to look at the Library with, add one of these (none with `-attri
 
 | Flag | Household |
 |---|---|
-| `-desk` | 148 papers in five folders, with dates coming up and three questions. Robin may only view Household |
+| `-household` | 148 papers in five folders, with dates coming up and three questions. Robin may only view Household |
 | `-few` | 20 papers in two folders, with two piles of alike papers |
 | `-few -no-piles` | the same number, no three alike |
 | `-many 10000` | that many papers, written straight into the database |

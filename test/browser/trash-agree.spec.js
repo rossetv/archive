@@ -149,7 +149,8 @@ test('a refused passkey says that nothing was deleted', async ({ page, expectErr
   expectError(403, '/api/stepup/finish');
   await page.getByRole('button', { name: 'Empty Trash…' }).click();
   await page.getByRole('button', { name: 'Confirm with passkey' }).click();
-  await expect(sheet(page).getByRole('heading')).toHaveText('Your passkey wasn’t accepted');
+  await expect(sheet(page).getByRole('heading')).toHaveText('Delete 11 papers for good?');
+  await expect(sheet(page).getByRole('alert')).toContainText('Your passkey wasn’t accepted');
   await expect(sheet(page).getByRole('alert')).toContainText('Nothing was deleted.');
 });
 

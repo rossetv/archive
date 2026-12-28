@@ -24,8 +24,8 @@ export function confirmStepUp(ctx, { action, title, what, body: going, run }) {
     const head = h('h2', { class: going ? 'td-ask-title' : null }, title);
     if (going && what) going.querySelector('p').prepend(h('strong', null, what), ' ');
     const warning = () => (going || h('div', { class: 'callout bad' }, icon('warning'), h('div', null, what)));
-    const failed = (text) => h('div', { class: 'passkey-wait td-wait', role: 'alert' },
-      h('div', { class: 'passkey-ring bad' }, icon('passkey', 'xl')), h('p', null, text));
+    const failed = (what, more) => h('div', { class: 'passkey-wait td-wait', role: 'alert' },
+      h('div', { class: 'passkey-ring bad' }, icon('passkey', 'xl')), h('strong', null, what), h('p', null, more));
     const body = h('div', { class: 'panel-body' });
     const foot = h('div', { class: 'panel-foot' });
     const cancel = () => h('button', { type: 'button', class: 'btn', onclick: () => sheet.close() }, 'Cancel');
@@ -38,8 +38,7 @@ export function confirmStepUp(ctx, { action, title, what, body: going, run }) {
     const ask = (problem, refused) => {
       if (desc) desc.hidden = false;
       const drawn = going && refused;
-      head.textContent = drawn ? 'Your passkey wasn’t accepted' : title;
-      if (drawn) clear(body).append(failed(sent ? problem : `Nothing was deleted. ${problem}`));
+      if (drawn) clear(body).append(failed('Your passkey wasn’t accepted', sent ? problem : `Nothing was deleted. ${problem}`));
       else clear(body).append(warning());
       if (problem && !drawn) body.append(h('p', { class: 'step-error', role: 'alert' }, problem));
       const again = h('button', { type: 'button', class: ['btn', drawn ? 'primary' : 'danger'], onclick: go }, icon('passkey', 's'), problem ? 'Try again' : 'Confirm with passkey');
@@ -47,8 +46,7 @@ export function confirmStepUp(ctx, { action, title, what, body: going, run }) {
       if (drawn) again.focus();
     };
     const addOne = () => {
-      if (going) head.textContent = 'You have no passkey yet';
-      if (going) clear(body).append(failed('Deleting for good needs one. Adding it takes a minute, and brings you back here.'));
+      if (going) clear(body).append(failed('You have no passkey yet', 'Deleting for good needs one. Adding it takes a minute, and brings you back here.'));
       else clear(body).append(warning(), h('p', { class: 'step-error', role: 'alert' }, 'Deleting for good takes a passkey, and you have none that works here. Add one under Your account, and you’ll be brought back.'));
       const add = h('a', { class: 'btn primary', href: '#/settings/account', onclick: () => session.set('archive-back', location.hash) }, going && icon('passkey', 's'), 'Add a passkey');
       clear(foot).append(cancel(), add);
@@ -56,7 +54,6 @@ export function confirmStepUp(ctx, { action, title, what, body: going, run }) {
     };
     async function go() {
       if (desc) desc.hidden = true;
-      head.textContent = title;
       waiting(false, 'Waiting for your passkey', 'Use your fingerprint, face or security key when your device asks.');
       clear(foot).append(cancel());
       let token;

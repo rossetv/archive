@@ -124,8 +124,9 @@ export const deleteAllTitle = (n) => `Delete ${papers(n)} for good?`;
 export const ONE_LINE = 'This can’t be undone.';
 // listed: how many the list holds, which may be fewer than all there are.
 export function emptyLine(total, listed, waiting) {
-  if (total > listed) return `This empties the Trash, also the ${papers(total - listed)} not listed here and any Claude asks about. It can’t be undone.`;
-  if (waiting) return `This empties the Trash, the ${num(waiting)} Claude asks about too. It can’t be undone.`;
+  const asked = waiting && `the ${waiting === 1 ? 'one' : num(waiting)} Claude asks about`;
+  if (total > listed) return `This empties the Trash, also the ${papers(total - listed)} not listed here${asked ? ` and ${asked}` : ''}. It can’t be undone.`;
+  if (asked) return `This empties the Trash, ${asked} too. It can’t be undone.`;
   return 'This empties the Trash. It can’t be undone.';
 }
 export const NOTHING_DELETED = 'The Trash changed since you were asked, so nothing was deleted.';

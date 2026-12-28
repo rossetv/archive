@@ -29,7 +29,8 @@ test('what the Trash says', async ({ page }) => {
       w.count(11, 11), w.count(11, 2), w.waitingFor(1, true), w.waitingFor(2, false),
       w.searchHint(1000), w.onlyNewest(1000), ...w.more(240),
       w.deleteTitle('Car receipt'), w.deleteAllTitle(1240),
-      w.emptyLine(11, 11, 2), w.emptyLine(3, 3, 0), w.emptyLine(1240, 1000, 2),
+      w.emptyLine(11, 11, 2), w.emptyLine(11, 11, 1), w.emptyLine(3, 3, 0),
+      w.emptyLine(1240, 1000, 2), w.emptyLine(1240, 1000, 1), w.emptyLine(1240, 1000, 0),
       w.wasGone([long]).length < 100, w.inDays(0), w.inDays(1), w.inDays(30),
       w.sectionOf(22), w.sectionOf(21), w.sectionOf(14), w.sectionOf(7),
     ];
@@ -45,8 +46,11 @@ test('what the Trash says', async ({ page }) => {
     '11 papers', '2 of 11 papers', '1 waits for you', '2 wait for an answer',
     'Search 1,000 papers', 'Only the newest 1,000 were searched.', '240 more', 'not listed here',
     'Delete “Car receipt” for good?', 'Delete 1,240 papers for good?',
-    'This empties the Trash, the 2 Claude asks about too. It can’t be undone.', 'This empties the Trash. It can’t be undone.',
-    'This empties the Trash, also the 240 papers not listed here and any Claude asks about. It can’t be undone.',
+    'This empties the Trash, the 2 Claude asks about too. It can’t be undone.',
+    'This empties the Trash, the one Claude asks about too. It can’t be undone.', 'This empties the Trash. It can’t be undone.',
+    'This empties the Trash, also the 240 papers not listed here and the 2 Claude asks about. It can’t be undone.',
+    'This empties the Trash, also the 240 papers not listed here and the one Claude asks about. It can’t be undone.',
+    'This empties the Trash, also the 240 papers not listed here. It can’t be undone.',
     true, 'today', 'tomorrow', 'in 30 days',
     'A month left', '3 weeks', '2 weeks', 'Last week',
   ]);

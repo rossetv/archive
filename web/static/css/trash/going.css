@@ -12,6 +12,5 @@
 
 /* The sheet around it: a long title, and a passkey that was refused or is missing. */
 .td-ask-title { min-width: 0; overflow-wrap: anywhere; }
-.td-wait { gap: var(--space-16); }
 .td-wait .passkey-ring.bad { background: var(--colour-bad-wash); color: var(--colour-bad); }
 .td-wait p { line-height: var(--line-height-body); color: var(--colour-text-secondary); overflow-wrap: anywhere; }

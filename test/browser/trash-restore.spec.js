@@ -73,7 +73,7 @@ test('Empty Trash waits for a paper being put back, also after leaving and comin
   await expect(empty).toBeDisabled();
   await expect(paper(page, id)).toHaveAttribute('aria-busy', 'true');
   await noSidewaysScroll(page);
-  await openPage(page, 'Library');
+  await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
   await expect(paper(page, id)).toHaveCount(0);
   await openPage(page, 'Trash');
   await expect(putBack(page, title)).toHaveAttribute('aria-busy', 'true');
@@ -90,7 +90,7 @@ test('a paper whose putting back fails after coming back is left ready to press'
   await page.goto('/#/trash');
   const button = putBack(page, title);
   await button.click();
-  await openPage(page, 'Library');
+  await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
   await expect(paper(page, id)).toHaveCount(0);
   await openPage(page, 'Trash');
   await expect(button).toHaveAttribute('aria-busy', 'true');
@@ -354,7 +354,8 @@ test('failures of putting back are told after leaving the Trash', async ({ page,
   await page.goto('/#/trash');
   for (const { title } of docs) await tick(page, title).click();
   await page.getByRole('button', { name: 'Put 2 back' }).click();
-  await openPage(page, 'Library');
+  // While picking, a phone's bar for it stands where the tabs are, so the way there is by the address.
+  await page.evaluate(() => { location.hash = '#/library'; });
   await expect(page.getByRole('heading', { name: 'Trash' })).toHaveCount(0);
   release();
   await expect(page.locator('.toasts')).toContainText('1 of 2 papers is back. Something broke');

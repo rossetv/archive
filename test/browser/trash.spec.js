@@ -45,7 +45,8 @@ test('deleting for good with no passkey leads to adding one, and back', async ({
   const view = await grow(page, doc);
   await view.getByRole('button', { name: 'Delete for good…' }).click();
   await page.getByRole('button', { name: 'Confirm with passkey' }).click();
-  await expect(sheet(page).getByRole('heading')).toHaveText('You have no passkey yet');
+  await expect(sheet(page).getByRole('heading')).toHaveText(`Delete “${doc.title}” for good?`);
+  await expect(sheet(page).getByRole('alert')).toContainText('You have no passkey yet');
   await page.getByRole('link', { name: 'Add a passkey' }).click();
   await expect(page).toHaveURL(/#\/settings\/account$/);
   await page.getByRole('button', { name: 'Add a passkey' }).click();

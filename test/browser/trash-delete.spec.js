@@ -110,5 +110,5 @@ test('no connection while the passkey is checked is not called a refusal', async
   await empty(page);
   await confirm(page);
   await expect(sheet(page).getByRole('alert')).toContainText('Can’t reach the archive.');
-  await expect(sheet(page).getByRole('heading')).toHaveText('Delete 11 papers for good?');
+  await expect(sheet(page)).not.toContainText('wasn’t accepted');
 });

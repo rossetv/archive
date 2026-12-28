@@ -108,6 +108,19 @@ const without = {
   'only-throw': ['restore', 'empty_trash'],
 };
 
+// The pictures of the oldest document that has one. The newest may be one a test has just added, still without.
+async function borrowed(page) {
+  const picture = async (path) => {
+    const response = await page.request.get(path);
+    return response.status() === 200 && { status: 200, contentType: 'image/jpeg', body: await response.body() };
+  };
+  for (let id = 1; id <= 40; id++) {
+    const thumb = await picture(`/api/documents/${id}/thumb`);
+    if (thumb) return { id, thumb, small: await picture(`/api/documents/${id}/thumb?w=240`), page: await picture(`/api/documents/${id}/pages/1?w=800`) };
+  }
+  throw new Error('no document with a picture to borrow');
+}
+
 // state: names of states.js, joined by a comma, such as 'agreed,last-day'. count: how many papers, 11 as drawn.
 // Answers the Trash's own requests from a list held here, so that pressing works as on a server.
 async function trashAs(page, state = '', { count = 11 } = {}) {
@@ -135,12 +148,9 @@ async function trashAs(page, state = '', { count = 11 } = {}) {
     const waiting = list.filter((d) => d.by_claude && !d.agreed_at).length;
     return json(route, { documents: list, total: list.length + unlisted || undefined, waiting, seen: `seen-${list.length}` });
   });
-  // A made-up paper's pictures and page are a real document's.
-  let real;
-  const stand = async () => {
-    real ??= (await (await page.request.get('/api/documents?limit=1')).json()).documents[0].id;
-    return real;
-  };
+  // A made-up paper's pictures and page are a real document's, read before the page asks for any, so that none is
+  // still on its way from the server as a test ends.
+  const real = await borrowed(page);
   await page.route(/\/api\/documents\/9\d{4}(\/.*)?(\?.*)?$/, async (route) => {
     const url = new URL(route.request().url());
     const [, id, rest = ''] = url.pathname.match(/\/api\/documents\/(\d+)(\/.*)?$/);
@@ -159,11 +169,10 @@ async function trashAs(page, state = '', { count = 11 } = {}) {
       list = list.filter((x) => x !== d);
       return route.fulfill({ status: 204 });
     }
-    if (rest.startsWith('/thumb') || rest.startsWith('/pages')) {
-      return route.fulfill({ response: await route.fetch({ url: url.href.replace(`/documents/${id}`, `/documents/${await stand()}`) }) });
-    }
+    if (rest.startsWith('/thumb')) return route.fulfill(url.searchParams.has('w') ? real.small : real.thumb);
+    if (rest.startsWith('/pages')) return route.fulfill(real.page);
     if (!d) return json(route, { error: 'not found' }, 404);
-    const response = await route.fetch({ url: url.href.replace(`/documents/${id}`, `/documents/${await stand()}`) });
+    const response = await route.fetch({ url: url.href.replace(`/documents/${id}`, `/documents/${real.id}`) });
     const { moved_by, moved_by_id, by_claude, moved_at, agreed_at, agreed_by, goes_at } = d;
     return route.fulfill({
       response,

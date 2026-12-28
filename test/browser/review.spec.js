@@ -244,7 +244,8 @@ test('a pile is gone through with a yes, another value, a skip and an undo', asy
   expect((await read(page, second)).sender.name).toBe('Oakridge School');
   await button(toast(page), 'Undo').click();
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
-  await expect(bar(page)).toContainText('No sender');
+  await expect(button(bar(page), 'Oakridge School')).toBeVisible();
+  await expect(bar(page).locator('.rv-facts')).toContainText('FromNone');
   const undone = await read(page, second);
   expect([undone.status, undone.sender]).toEqual(['needs', undefined]);
 
@@ -403,7 +404,7 @@ test('a missing AI key is added without leaving, and a wrong one is kept to corr
   await expect(bar(page)).toContainText('1 paper can’t be read without one');
   await read_it(page);
   await button(bar(page), 'Add the key').click();
-  const dialog = page.getByRole('dialog', { name: /key$/ });
+  const dialog = bar(page).getByRole('group', { name: /key$/ });
   const key = dialog.getByLabel('Key', { exact: true });
   await key.fill('not-a-real-key');
   await button(dialog, 'Save and test').click();
@@ -785,7 +786,7 @@ async function keys(page, saved) {
 async function saveKey(page, heading) {
   await read_it(page);
   await button(bar(page), 'Add the key').click();
-  const dialog = page.getByRole('dialog', { name: heading });
+  const dialog = bar(page).getByRole('group', { name: heading });
   await dialog.getByLabel('Key', { exact: true }).fill('not-a-real-key');
   await button(dialog, 'Save and test').click();
 }
@@ -1535,7 +1536,7 @@ const named = async (page, id) => (await read(page, id)).people.map((p) => p.nam
 
 test('everyone a document names is offered together first, and keeps them all', async ({ page, standin }) => {
   const id = await askWho(page, standin);
-  await expect(bar(page).locator('.rv-chips button')).toHaveText(['Alex Example and Sam Example', 'Alex Example', 'Sam Example', 'Tamsin Verrin', 'Someone else…', 'No person']);
+  await expect(bar(page).locator('.rv-chips button')).toHaveText(['Alex Example and Sam Example', 'Alex Example', 'Sam Example', 'Tamsin Verrin', 'Someone else…']);
   await expect(keep(page)).toHaveText('Alex Example and Sam Example');
   await expect(page.locator('.rv-sheet:not(.leaving) .rv-mark.cur')).toHaveCount(2);
   await keep(page).click();
@@ -1552,6 +1553,8 @@ test('one of several people chosen is left alone on the document', async ({ page
 
 test('“No person” empties a named document and can be undone', async ({ page, standin }) => {
   const id = await askWho(page, standin);
+  // Nobody at all is said in the box.
+  await button(bar(page), 'Someone else…').click();
   await button(bar(page), 'No person').click();
   await expect.poll(async () => (await read(page, id)).status).toBe('ready');
   expect(await named(page, id)).toEqual([]);
@@ -1620,6 +1623,7 @@ for (const [said, there] of [['Alex Example and Sam Example', ['Alex Example', '
     const lines = async () => (await read(page, id)).history.filter((e) => e.field === 'person').length;
     const before = await lines();
     const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith(`/api/documents/${id}`));
+    if (!there.length) await button(bar(page), 'Someone else…').click();
     await button(bar(page), said).click();
     expect((await sent).postDataJSON()).toMatchObject({ people: there.map((n) => ({ name: n })), seen: { people: there }, confirm: true });
     await expect.poll(async () => (await read(page, id)).status).toBe('ready');
@@ -1627,7 +1631,7 @@ for (const [said, there] of [['Alex Example and Sam Example', ['Alex Example', '
     expect(await lines()).toBe(there.length ? before : before + 1);
     await button(toast(page), 'Undo').click();
     await expect.poll(async () => (await read(page, id)).status).toBe('needs');
-    await expect(button(bar(page), said)).toBeVisible();
+    await expect(button(bar(page), there.length ? said : 'Someone else…')).toBeVisible();
     expect(await named(page, id)).toEqual(there);
   });
 }

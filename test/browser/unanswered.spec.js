@@ -326,7 +326,7 @@ test.describe('in Review', () => {
     }));
     await page.goto(`/#/review/${id}`);
     await settle(page);
-    await button(bar(page), 'No date').click();
+    await button(bar(page), '12 June 2025').click();
     await expect(bar(page)).toContainText('The top is cut off');
     await settle(page);
     await secondClick(page, button(bar(page), 'Something else…'));
@@ -551,7 +551,7 @@ test.describe('in Review', () => {
     await losing(page, standin, expectError, '**/api/settings/ai', { method: 'PUT' });
     await settle(page);
     await button(bar(page), 'Add the key').click();
-    const sheet = page.getByRole('dialog', { name: /key$/ });
+    const sheet = bar(page).getByRole('group', { name: /key$/ });
     await sheet.getByLabel('Key').fill('made-up');
     await button(sheet, 'Save and test').click();
     await expect(sheet).toContainText(DOUBT);

@@ -17,39 +17,50 @@ async function answer(page, change) {
   });
 }
 
-test('each instruction or rule that needs a person has a line in Activity, and is counted', async ({ page }) => {
+test('the first instruction or rule that needs a person is a note, with how many more, and all are counted', async ({ page }) => {
   await page.goto('/#/activity');
-  await expect(lines(page).locator('a.t')).toHaveText(TITLES);
-  await expect(lines(page).first().locator('div.s')).toHaveText(/\. For now, instruction 3 wins\.$/);
+  await expect(lines(page)).toContainText(TITLES[0]);
+  await expect(lines(page)).toContainText('For now, instruction 3 wins.');
+  await expect(lines(page)).toContainText(`and ${TITLES.length - 1} more`);
+  await expect(page.locator('.dk-state')).toContainText(`${TITLES.length} instructions`);
   const { needs_look_total: documents, held } = await activity(page);
   await expect(badge(page)).toHaveAccessibleName(`${documents + held.length + TITLES.length} waiting`);
   await noSidewaysScroll(page);
 });
 
-test('the rules still need a look when no document does', async ({ page }) => {
+test('the note stands in the pile\u2019s place when no document and no letter waits', async ({ page }) => {
+  await page.route('**/api/documents?status=needs*', (route) => route.fulfill({ json: { documents: [], total: 0, next_cursor: '' } }));
   await answer(page, (json) => ({ ...json, needs_look: [], needs_look_total: 0, held: [] }));
   await page.goto('/#/activity');
-  await expect(page.getByRole('heading', { name: 'Needs a look' })).toBeVisible();
-  await expect(lines(page)).toHaveCount(TITLES.length);
-  await expect(page.getByText('Nothing needs you')).toHaveCount(0);
+  await expect(page.locator('.dk-alone')).toContainText(TITLES[0]);
+  await expect(page.getByRole('heading', { name: 'Nothing needs you' })).toHaveCount(0);
   await expect(badge(page)).toHaveAccessibleName(`${TITLES.length} waiting`);
 });
 
-test('a line’s title and button lead to its rule', async ({ page }) => {
-  await page.goto('/#/activity');
-  await expect(lines(page)).toHaveCount(TITLES.length);
+test('each note\u2019s button leads to its rule', async ({ page }) => {
   const [clash, rule, collection, attribute] = (await activity(page)).rules_need;
   const to = [`#/settings/rules/${clash.id}`, `#/settings/rules/${rule.id}`, `#/settings/collections/2`, `#/settings/attributes/${attribute.id}`];
   expect(collection.numbers).toEqual([2]);
-  for (const [i, title] of TITLES.entries()) await expect(page.getByRole('link', { name: title })).toHaveAttribute('href', to[i]);
-  await page.getByRole('button', { name: `Settle: ${TITLES[0]}` }).click();
+  let first = 0;
+  await answer(page, (json) => ({ ...json, rules_need: json.rules_need.slice(first) }));
+  for (const [i, title] of TITLES.entries()) {
+    first = i;
+    await page.goto('/#/settings/account');
+    await page.goto('/#/activity');
+    await expect(lines(page).getByRole('link', { name: `${i ? 'Fix' : 'Settle'}: ${title}` })).toHaveAttribute('href', to[i]);
+  }
+  // A press this soon after the note came is meant for what lay there before.
+  await page.waitForTimeout(400);
+  await page.getByRole('link', { name: `Fix: ${TITLES[3]}` }).click();
+  await expect(page).toHaveURL(new RegExp(`${to[3]}$`));
+  first = 0;
+  await page.goto('/#/activity');
+  await page.waitForTimeout(400);
+  await page.getByRole('link', { name: `Settle: ${TITLES[0]}` }).click();
   // The rules page takes the clash out of the address as it opens it, so what is open says where the button led.
   const settle = page.getByRole('button', { name: 'Clashes with instruction 5' });
   await expect(settle).toHaveAttribute('aria-expanded', 'true');
   await expect(settle).toBeInViewport();
-  await page.goto('/#/activity');
-  await page.getByRole('button', { name: `Fix: ${TITLES[3]}` }).click();
-  await expect(page).toHaveURL(new RegExp(`${to[3]}$`));
 });
 
 test('a clash that cannot be read says so, and Try again opens it', async ({ page, expectError }) => {
@@ -137,14 +148,13 @@ test('the number is read again when the window comes back into view', async ({ p
   await expect(badge(page)).toHaveAccessibleName('4 waiting');
 });
 
-test('a refresh that settles one line leaves the keyboard on another', async ({ page }) => {
+test('a refresh that settles one brings the next, though the keyboard was on it', async ({ page }) => {
   await page.goto('/#/activity');
-  const fix = page.getByRole('button', { name: `Fix: ${TITLES[1]}` });
-  await fix.focus();
+  await lines(page).getByRole('link').focus();
   await answer(page, (json) => ({ ...json, rules_need: json.rules_need.slice(1) }));
   await page.evaluate(() => { dispatchEvent(new Event('archive:uploaded')); });
-  await expect(lines(page)).toHaveCount(TITLES.length - 1);
-  await expect(fix).toBeFocused();
+  await expect(lines(page)).toContainText(TITLES[1]);
+  await expect(lines(page)).toContainText(`and ${TITLES.length - 2} more`);
 });
 
 for (const user of ['sam', 'robin']) {
@@ -153,7 +163,7 @@ for (const user of ['sam', 'robin']) {
 
     test('is shown no rule and is not counted as owing one', async ({ page }) => {
       await page.goto('/#/activity');
-      await expect(page.getByRole('heading', { name: 'Lately' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Came in' })).toBeVisible();
       await expect(lines(page)).toHaveCount(0);
       await expect(page.getByText(/clash|can’t work/)).toHaveCount(0);
       const me = await (await page.request.get('/api/me')).json();

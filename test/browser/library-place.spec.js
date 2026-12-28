@@ -438,7 +438,7 @@ test.describe('someone who may only view', () => {
     await page.evaluate(() => { location.hash = '#/activity'; });
     await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
     await page.reload();
-    await page.getByRole('button', { name: 'Show in the Library' }).click();
+    await page.getByRole('link', { name: 'Show in the Library' }).click();
     // Nothing this person may see needs a look, so there is no sort button: the address says the order.
     await expect(page).toHaveURL(/sort=title/);
     await page.evaluate(() => { location.hash = '#/library?year=2025'; });

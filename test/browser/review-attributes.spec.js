@@ -36,10 +36,12 @@ test('two printed numbers are framed, and "Both" puts them on one account', asyn
   await expect(bar(page)).toContainText('Which account is it for?');
   await expect(bar(page)).toContainText('Two numbers are printed on it.');
   await expect(bar(page).locator('[data-main]')).toHaveText('5530 1188');
-  for (const name of ['SM-44019', 'Another ID…', 'No account', 'Skip']) await expect(button(bar(page), name)).toBeVisible();
+  for (const name of ['SM-44019', 'Another ID…', 'Skip']) await expect(button(bar(page), name)).toBeVisible();
   await expect(page.locator('.rv-sheet:not(.leaving) .rv-mark.shown')).toHaveCount(2);
   await expect(filled(page)).toHaveCount(1);
   await readIt(page, bar(page));
+  await button(bar(page), 'Another ID…').click();
+  await expect(button(bar(page), 'No account')).toBeVisible();
   const both = button(bar(page), 'Both, it is one account');
   await both.focus();
   await expect(filled(page)).toHaveCount(2);
@@ -76,8 +78,9 @@ test('a question with no reason and nothing to offer is answered by typing', asy
   await expect(bar(page)).toContainText('What goes under “Amount”?');
   await expect(bar(page).locator('.rv-lab')).toHaveText('Amount');
   await expect(bar(page).locator('.rv-why')).toHaveCount(0);
-  await readIt(page, button(bar(page), 'No Amount'));
+  await readIt(page, button(bar(page), 'Type an amount…'));
   await button(bar(page), 'Type an amount…').click();
+  await expect(button(bar(page), 'No Amount')).toBeVisible();
   await bar(page).getByRole('textbox', { name: 'Amount' }).fill('£12.50');
   await button(bar(page), 'File it').click();
   await expect.poll(async () => (await read(page, id)).attributes?.find((v) => v.key === 'amount')?.amount).toEqual({ figure: '12.50', currency: 'GBP' });
@@ -165,7 +168,10 @@ test('an answer about Tags does not take off a tag added while the question stoo
   const id = await plan(page);
   await asks(page, id, { field: 'tag' });
   await page.goto(`/#/review/${id}`);
-  await readIt(page, button(bar(page), 'No tags'));
+  const opener = bar(page).locator('.rv-chips button').filter({ hasText: /^(Something else|Type a name|Add another)/ }).first();
+  await readIt(page, opener);
+  await opener.click();
+  await expect(button(bar(page), 'No tags')).toBeVisible();
   const had = await tagsOf(page, id);
   await elsewhere(page, standin, id, { add_tags: [{ name: 'spare' }] });
   await button(bar(page), 'No tags').click();
@@ -444,6 +450,15 @@ async function tagsAsked(page, standin, where, more) {
   const asked = own ? page.locator('.callout [data-key="q-tag"]') : bar(page);
   const box = asked.getByRole(own ? 'combobox' : 'textbox');
   const press = async (name) => {
+    // On the pile, where another button opens the box, adding a name waits inside it.
+    if (!own && name === 'Add another…') {
+      const opener = button(asked, 'Something else…');
+      await expect(asked.locator('.rv-chips button').first()).toBeVisible();
+      if (await opener.isVisible()) {
+        await readIt(page, opener);
+        await opener.click();
+      }
+    }
     await readIt(page, button(asked, name));
     await button(asked, name).click();
   };

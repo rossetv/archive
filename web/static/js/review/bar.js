@@ -3,6 +3,8 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { reasonText } from '../common.js';
 import { looksRightButton } from '../document/callout.js';
+import { S as library } from '../library/state.js';
+import { folder } from '../activity/things.js';
 import { answerButtons, askOf, labelOf, valueOf } from './answers.js';
 import { attributeOf, current, isAdded, labelFor, plural, said, shown } from './step.js';
 
@@ -18,7 +20,20 @@ const chip = (text, onclick, more) => h('button', { type: 'button', class: ['chi
 const button = (text, onclick, kind, more) => h('button', { type: 'button', class: ['btn', kind], onclick, ...more }, text);
 const primary = (text, onclick) => button(text, onclick, 'primary', { 'data-main': true });
 const link = (text, href, kind) => h('a', { class: ['btn', kind], href }, text);
-export const inLibrary = () => link('Show in the Library', '#/library?status=needs');
+export const inLibrary = () => h('a', { class: 'btn', href: '#/library?status=needs', onclick: showInLibrary }, 'Show in the Library');
+
+// The address carries the filter and the order chosen, so that both outlast a reload made on the way there.
+function showInLibrary(e) {
+  if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  import('../library.js').then((lib) => {
+    lib.showNeedsLook();
+    const q = new URLSearchParams({ status: 'needs' });
+    if (library.sort) q.set('sort', library.sort);
+    if (library.view === 'grid') q.set('view', 'grid');
+    location.hash = `#/library?${q}`;
+  });
+}
 
 export const chips = (values, pick, now) => values.map((v) => chip(v, (e) => pick(v, e), { value: v, now: v === now }));
 
@@ -43,8 +58,9 @@ const nameOf = (d) => d.title || d.file;
 // The page asked about and which question it is, where there are several.
 const where = (doc, q, at, of) => [doc.pages > 1 && q.page && `page ${q.page} of ${doc.pages}`, of > 1 && `question ${at + 1} of ${of}`];
 
-// What is asked: title (of the paper), label, ask, why, now (what is saved already), field, answers (or, while
-// something else is typed or picked, chips) and acts. on holds what each answer does.
+// What is asked: title (of the paper), label, ask, why, given (answered already), now (what is saved already), field,
+// answers (or, while something else is typed or picked, chips and the extras that stay under them), shelf (the other
+// collections) and acts. on holds what each answer does.
 export function barParts(args) {
   const { step, data, on } = args;
   if (step.done) return settledParts(args);
@@ -52,14 +68,27 @@ export function barParts(args) {
   const name = step.picks.title || nameOf(data.doc);
   const q = data.doubts[step.at];
   const page = q.page || q.guess?.page || q.others?.find((c) => c.page)?.page;
-  return { title: [name, ...where(data.doc, { page }, step.at, data.doubts.length)].filter(Boolean).join(' · '), why: q.why, ...asked(args, q) };
+  return { title: [name, ...where(data.doc, { page }, step.at, data.doubts.length)].filter(Boolean).join(' · '), why: q.why, given: given(args), ...asked(args, q) };
 }
 
-function settledParts({ step, data, on }) {
+// What this paper has been asked already, each with a way back to it.
+function given({ step, data, on, me }) {
+  return data.doubts.slice(0, step.at).flatMap((q, i) => {
+    const value = step.picks[q.field];
+    if (value === undefined) return [];
+    const what = q.field === 'collection' ? me.collections?.find((c) => c.id === value)?.name ?? '' : shown(q.field, value);
+    const label = `${labelFor(q.field)}: ${what}`;
+    return [h('div', { class: 'rv-given' }, icon('check', 's'), h('span', null, label),
+      h('button', { type: 'button', class: 'btn ghost small', 'aria-label': `Change ${label}`, onclick: () => on.change(i) }, 'Change'))];
+  });
+}
+
+function settledParts({ step, data, on, by }) {
   const next = primary('Next', on.skip);
   const { id } = step.docs[0];
   if (step.done === 'gone') {
-    return { title: nameOf(step.docs[0]), label: 'Settled', ask: 'This one is already sorted out', why: 'Your answer was not needed.',
+    return { title: nameOf(step.docs[0]), label: 'Settled', ask: by ? `${by.who} settled this one` : 'This one is already sorted out',
+      why: by?.how ? `${by.how}. Your answer was not needed.` : 'Your answer was not needed.',
       answers: [next, !step.group && !step.key && link('Open the document', '#/doc/' + id)] };
   }
   const title = step.group || step.key ? plural(step.docs.length, 'paper') : nameOf(data?.doc ?? step.docs[0]);
@@ -72,21 +101,56 @@ function groupParts({ docs, key, group, others }, on) {
   const n = docs.length;
   const papers = plural(n, 'paper');
   const [title, apart] = [papers, group && button('One by one', on.apart)];
-  if (others) return { title: 'Waiting', ask: `${papers} ${n === 1 ? 'waits' : 'wait'} for an admin`, why: 'An admin can add the AI key in Settings.', answers: [inLibrary()] };
+  if (others) return { title: 'Waiting', label: 'Waiting', ask: `${papers} ${n === 1 ? 'waits' : 'wait'} for an admin`, why: 'An admin can add the AI key in Settings.', answers: [inLibrary()] };
   if (key) {
     const refused = docs.every((d) => d.cause === 'key_refused');
     const provider = ['OpenAI', 'Anthropic'].find((name) => docs[0].reason?.includes(name)) ?? 'The provider';
     return {
-      title, ask: refused ? 'The AI key was refused' : 'There is no AI key',
+      title, label: 'AI key', ask: refused ? 'The AI key was refused' : 'There is no AI key',
       why: `${refused ? `${provider} refused the key, so ${papers} can’t be read. One new key files` : `${papers} can’t be read without one. One key files`} ${n === 1 ? 'it' : 'them all'}.`,
       answers: [primary(refused ? 'Replace the key' : 'Add the key', on.key), apart],
     };
   }
   const credit = group === 'no_credit';
   return {
-    title, ask: TOGETHER[group], why: credit ? reasonText(docs[0].reason) : `It happened to ${papers}. Nothing is lost.`,
+    title, label: 'Not finished', ask: TOGETHER[group], why: credit ? reasonText(docs[0].reason) : `It happened to ${papers}. Nothing is lost.`,
     answers: [primary(`Retry all ${n}`, on.retryAll), credit && link('Open AI providers', '#/settings/ai'), apart],
   };
+}
+
+const ADD_ANOTHER = 'Add another…';
+// So many other candidates beside the likeliest.
+const OTHERS = 3;
+// More collections than this are looked through by name.
+const SHELF = 12;
+
+// The answers that stand on the card, and those that wait in the box: none, both, and one more name beside those
+// there. Where nothing else opens the box, adding one does.
+function parts(data, q, me, on) {
+  const all = answerButtons(data, q, { collections: me.collections || [], pick: on.pick, other: on.edit }).filter(Boolean);
+  const none = (b) => 'none' in b.dataset;
+  const both = (b) => b.textContent.startsWith('Both, it is one');
+  const opens = (b) => !b.hasAttribute('data-value') && !none(b) && b.textContent !== ADD_ANOTHER;
+  const inBox = (b) => none(b) || both(b) || b.textContent === ADD_ANOTHER && all.some(opens);
+  let others = 0;
+  const answers = all.filter((b) => !inBox(b) && (q.field === 'collection' || !b.hasAttribute('data-value') || 'main' in b.dataset || ++others <= OTHERS));
+  return { answers, extras: all.filter(inBox) };
+}
+
+// The other collections as folders to press.
+function shelfOf(buttons, collections) {
+  for (const b of buttons) {
+    b.className = 'rv-coll';
+    b.prepend(folder(collections.find((c) => String(c.id) === b.dataset.value), 'mid'));
+  }
+  const shelf = h('div', { class: 'rv-shelf', role: 'group', 'aria-label': 'Another collection' }, buttons);
+  if (buttons.length <= SHELF) return shelf;
+  shelf.classList.add('many');
+  const find = h('input', {
+    class: 'field rv-find', type: 'search', placeholder: 'Find', 'aria-label': 'Find a collection',
+    oninput: () => { for (const b of buttons) b.hidden = !b.textContent.toLowerCase().includes(find.value.trim().toLowerCase()); },
+  });
+  return [find, shelf];
 }
 
 function asked({ step, data, edit, on, me }, q) {
@@ -122,13 +186,16 @@ function asked({ step, data, edit, on, me }, q) {
       oninput: named ? on.suggest : null,
     });
     const kept = step.kept[field] !== undefined;
+    const { extras } = parts(data, q, me, on);
     return {
       label, ask: askOf(field), field: input, now: kept && `Saved now: ${shown(field, current(doc, field))}`,
-      chips: named && !kept ? others(q, on.pick) : [],
+      chips: named && !kept ? others(q, on.pick) : [], extras: extras.filter((b) => b.textContent !== ADD_ANOTHER || !step.how[field]?.adds),
       acts: [field !== 'type' && primary('File it', on.save), button('Cancel', on.cancel, 'ghost')],
     };
   }
-  const answers = answerButtons(data, q, { collections: me.collections || [], pick: on.pick, other: on.edit });
-  for (const b of answers) if (b?.matches?.('.chip')) b.className = 'btn';
-  return { label, ask: askOf(field), answers };
+  const { answers } = parts(data, q, me, on);
+  for (const b of answers) if (b.matches('.chip')) b.className = 'btn';
+  if (field !== 'collection') return { label, ask: askOf(field), answers };
+  const [keep, folders] = [answers.filter((b) => 'main' in b.dataset), answers.filter((b) => !('main' in b.dataset))];
+  return { label, ask: askOf(field), answers: keep, shelf: shelfOf(folders, me.collections) };
 }

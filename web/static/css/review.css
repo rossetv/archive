@@ -40,6 +40,9 @@
 /* ---- the question ---- */
 .rv-bar.dk-ask { max-height: calc(100% - 40px); overflow-y: auto; }
 .rv-q { outline: none; }
+.dk-ask-top > .rv-name { display: flex; min-width: 0; }
+.rv-name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.rv-name > span + span { flex: none; white-space: pre; }
 .rv-left { flex: none; margin: -5px -10px -5px 0; padding: 5px 10px; border-radius: var(--radius-pill); font-variant-numeric: tabular-nums; transition: background-color var(--duration-quick) var(--easing-spring); }
 @media (hover: hover) { .rv-left:hover { background: var(--colour-fill); color: var(--colour-text-primary); } }
 .dk-ask .rv-lab { display: none; }
@@ -66,15 +69,45 @@
 .rv-wrong p { min-width: 0; overflow-wrap: anywhere; }
 .rv-wrong .btn { flex: none; }
 :is(.rv-now, .rv-wrong):empty { display: none; }
-.rv-problem { color: var(--colour-bad); }
+.rv-problem { flex: 1 0 100%; font-size: var(--font-size-footnote); color: var(--colour-bad); overflow-wrap: anywhere; }
 .rv-problem:empty { display: none; }
+/* What this paper has been asked already. */
+.rv-given { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 6px 4px 6px 12px; border-radius: 12px; background: var(--colour-fill-card); font-size: var(--font-size-callout); }
+.rv-given + .rv-given { margin-top: 6px; }
+.rv-given > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rv-given > svg { flex: none; color: var(--colour-ok); }
+.dk-col .rv-given + .rv-given { margin-top: 6px; }
+.rv-new { margin-top: 10px; font-size: var(--font-size-footnote); line-height: 1.4; color: var(--colour-text-secondary); overflow-wrap: anywhere; }
+/* It stays in the page while empty, so that what comes into it is read out. */
+.rv-new:empty { margin: 0; }
+.rv-hold { min-height: 40px; }
+/* The other collections, as folders to press. */
+.rv-shelf { display: grid; flex: 1 0 100%; order: 2; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0 -8px; }
+.rv-answers > .rv-skip { order: 1; }
+/* In a column a share of the whole would be of its height. */
+.tall .rv-shelf, .tall .rv-find { flex: none; }
+.rv-shelf.many { max-height: 264px; overflow-y: auto; overscroll-behavior: contain; }
+.rv-coll { display: grid; justify-items: center; align-content: start; gap: 8px; padding: 14px 4px 8px; border-radius: 12px; font-size: var(--font-size-footnote); line-height: 1.25; overflow-wrap: anywhere; transition: background-color var(--duration-quick), scale var(--duration-quick); }
+.rv-coll[hidden] { display: none; }
+@media (hover: hover) { .rv-coll:hover { background: var(--colour-fill); } }
+.rv-coll:active { scale: .97; }
+.rv-coll .art-folder { --w: 44px; height: 32px; margin: 0; }
+.rv-find { flex: 1 0 100%; order: 2; height: 40px; }
+/* The key's box, in the answers' place. */
+.rv-key { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rv-key .field { flex: 1 0 100%; min-width: 0; height: 40px; }
+.tall .rv-key .field { height: 48px; }
+.rv-hint { flex: 1 0 100%; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); }
+/* Which page of a long paper is on show. */
+.rv-pageno { position: absolute; bottom: 16px; left: 50%; z-index: 2; display: flex; align-items: center; gap: 4px; translate: -50% 0; padding: 4px; border-radius: 24px; background: var(--glass-tint-solid); box-shadow: var(--glass-edge), var(--elevation-float); font-size: var(--font-size-footnote); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rv-pageno[hidden], .dk-pile:not(.dk-grown) .rv-pageno { display: none; }
 .rv-bar[aria-busy='true'] .rv-answers, .rv-skip[aria-busy] { opacity: var(--opacity-disabled); }
 /* Asked before what is typed is lost. */
 .rv-leave { margin-top: 20px; padding: 16px; border-radius: 16px; background: var(--colour-accent-wash); font-size: var(--font-size-callout); line-height: 20px; }
 .rv-leave b { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
 .rv-leave p { margin-top: 2px; color: var(--colour-text-secondary); overflow-wrap: anywhere; }
 .rv-leave .dk-acts { margin-top: 12px; }
-.asked :is(.rv-answers, .rv-now, .rv-wrong) { display: none; }
+.asked :is(.rv-answers, .rv-given, .rv-now, .rv-new, .rv-wrong) { display: none; }
 
 /* ---- grown: the pages at the left, the question beside them ---- */
 .dk-pile.dk-grown { display: grid; grid-template-columns: minmax(0, 1fr) 400px; }
@@ -142,6 +175,9 @@
 /* A finger. */
 @media (pointer: coarse) {
   .rv-answers .btn, .rv-chips .chip, .rv-foot .btn, .rv-wrong .btn { min-height: var(--size-touch); }
+  .rv-pageno .icon-btn { width: var(--size-touch); height: var(--size-touch); }
+  .rv-given .btn { min-height: var(--size-touch); }
+  .rv-key .field, .rv-find { height: var(--size-touch); font-size: var(--font-size-field-touch); }
   .rv-field .field { height: var(--size-touch); font-size: var(--font-size-field-touch); }
   .rv-left { min-height: var(--size-touch); margin-block: -14px; }
   .rv-pip::after { content: ''; position: absolute; inset: -6px -8px; }

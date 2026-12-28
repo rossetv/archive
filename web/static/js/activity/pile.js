@@ -2,6 +2,7 @@
 // and shows the sitting, which asks and saves; growing gives it another layout and draws nothing anew.
 import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
+import { reasonText, sameName, when } from '../common.js';
 import { parse, replace, waiting } from '../router.js';
 import { close, load, redraw } from '../activity.js';
 import { likeliest } from '../review/answers.js';
@@ -10,7 +11,7 @@ import { calm, doubtPage, frame, gestures, goTo, mark, pagesOf, placeOf, swap } 
 import { cameFrom, reviewable } from '../review/pile.js';
 import { facts } from '../review/sheets.js';
 import * as sitting from '../review/sitting.js';
-import { current, plural } from '../review/step.js';
+import { attributeOf, current, isAdded, plural, said } from '../review/step.js';
 import { askLeave } from '../settings/ui.js';
 import { fly, pictureOf, rect } from './motion.js';
 import { folder, sheet as paperOf } from './things.js';
@@ -45,7 +46,13 @@ export function mount(box, ctx) {
     field: h('div', { class: 'rv-field' }),
     acts: h('div', { class: 'rv-acts' }),
     skip: press('Skip', forward, { class: 'btn ghost rv-skip' }),
+    given: h('div', { class: 'rv-givens' }),
     now: h('p', { class: 'rv-now' }),
+    hint: h('p', { class: 'rv-new', role: 'status' }),
+    pager: h('div', { class: 'rv-pageno', hidden: true },
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Previous page', onclick: () => turnPage(-1) }, icon('chevron-up', 's')),
+      h('span', null),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Next page', onclick: () => turnPage(1) }, icon('chevron-down', 's'))),
     wrong: h('div', { class: 'rv-wrong' }),
     facts: h('div', { class: 'rv-facts', id: 'rv-facts' }),
     back: press([icon('chevron-left', 's'), 'Previous'], backward),
@@ -56,14 +63,16 @@ export function mount(box, ctx) {
   part.answers = h('div', { class: 'rv-answers' }, part.chips, part.field, part.acts, part.skip);
   part.foot = h('div', { class: 'rv-foot' }, part.back, part.told, part.fwd);
   part.bar = h('section', { class: 'rv-bar', 'aria-label': 'What needs a look', hidden: true }, part.head,
-    h('div', { class: 'rv-body' }, part.q, part.answers, part.now, part.wrong, part.facts), part.foot);
+    h('div', { class: 'rv-body' }, part.q, part.given, part.answers, part.now, part.hint, part.wrong, part.facts), part.foot);
   // The paper first: it is what is seen in both sizes. The two under it are only drawn.
   part.under = h('div', { class: 'rv-under', 'aria-hidden': 'true' });
   box.append(part.stage, part.under, part.look, part.strip, part.bar);
-  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, again: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '' };
+  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, again: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, keyFor: null, keyed: null, changed: -Infinity, group: 0 };
   const mine = V;
   part.bar.addEventListener('click', (e) => {
-    if ((!S || S.loading || S.saving) && !e.target.closest('.rv-leave, .rv-told, a')) { e.preventDefault(); e.stopPropagation(); }
+    // The second click of a double click on "Change" was not meant for what it brought back.
+    const soon = performance.now() - mine.changed < 350;
+    if ((!S || S.loading || S.saving || soon) && !e.target.closest('.rv-leave, .rv-told, a')) { e.preventDefault(); e.stopPropagation(); }
   }, true);
   addEventListener('keydown', onKey, true);
   addEventListener('resize', onResize);
@@ -80,7 +89,11 @@ export function mount(box, ctx) {
     back: backward,
     tap: (point) => { if (S.step.data) V.zoomed = frame(sheet(), S.doubt(), { smooth: true, point: V.zoomed ? false : point }); },
   });
-  part.stage.addEventListener('scroll', (e) => { if (V.grown && e.target.matches('.rv-sheet')) mine.place = placeOf(e.target); }, true);
+  part.stage.addEventListener('scroll', (e) => {
+    if (!V.grown || !e.target.matches('.rv-sheet')) return;
+    mine.place = placeOf(e.target);
+    paged();
+  }, true);
   // Their own scrolling; from then on only an answer or a button of theirs moves the page.
   for (const type of ['wheel', 'touchmove', 'pointerdown']) part.stage.addEventListener(type, () => { mine.scrolled = true; }, { passive: true });
   part.bar.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') peek(e, true); });
@@ -104,7 +117,7 @@ function begin(list) {
   const { name, params } = parse();
   // What was settled or taken back changes what the rest of the desk says.
   const { refreshMe } = V.ctx;
-  const ctx = { ...V.ctx, refreshMe: () => { load(); return refreshMe(); } };
+  const ctx = { ...V.ctx, refreshMe: () => { load(); return refreshMe(); }, keyBox };
   sitting.open(ctx, { draw, question, progress, mark: show, field: () => V && V.field.querySelector('input'), busy, loading, ask, filed, wrong },
     { ...list, wanted: name === 'review' && Number(params.id), groups: true });
   S = sitting.now();
@@ -119,6 +132,7 @@ export function grow(params) {
   if (S.ended) { shut(); return; }
   move(params);
   if (sheet() && S.step?.data) V.zoomed = frame(sheet(), S.doubt());
+  requestAnimationFrame(paged);
 }
 
 export function move({ id }) {
@@ -174,7 +188,9 @@ function layout() {
   bar.classList.toggle('dk-ask', !grown);
   bar.classList.toggle('dk-col', grown);
   answers.classList.toggle('tall', grown);
-  strip.hidden = known.hidden = foot.hidden = !grown;
+  strip.hidden = known.hidden = !grown;
+  // One that is done is left by "Next".
+  foot.hidden = !grown || Boolean(S?.step?.done && !S.ended);
   head.hidden = under.hidden = grown;
   skip.hidden = grown || !V.skips;
   V.look.hidden = grown || !V.looks;
@@ -218,6 +234,10 @@ function draw(how) {
   S = sitting.now();
   const { step } = S;
   loaded();
+  // One sent to be read again goes back to the letterbox.
+  if (how && V.shown && V.shown !== step && V.shown.done === 'again') flyTo(document.querySelector('.dk-box .dk-chute, .dk-came'));
+  V.shown = step;
+  V.keyFor = V.keyed = null;
   if (S.ended) {
     clear(V.stage);
     clear(V.field);
@@ -244,6 +264,8 @@ function draw(how) {
     }
     // What is left waits for somebody else.
     if (V.grown && step.others && how) shut();
+    pages();
+    if (step.done === 'gone') whoSettled(step);
   }
   address();
   progress();
@@ -270,7 +292,7 @@ function question() {
   const give = (act) => (e) => { V.again = act; act(e); };
   const pick = (value, e) => give((at) => S.answer(on, value, false, at))(e);
   fill(barParts({
-    step, data: step.data, edit: S.editing, me: V.ctx.me(),
+    step, data: step.data, edit: S.editing, me: V.ctx.me(), by: step.by,
     on: {
       skip: forward,
       undo: () => S.undo(step),
@@ -280,7 +302,8 @@ function question() {
       retry: (e) => { V.again = null; S.retry(on, e); },
       retryAll: (e) => { V.again = null; S.retryAll(on, e); },
       apart: (e) => S.apart(on, e),
-      key: (e) => S.key(on, e),
+      key: (e) => { V.keyFor = step; S.key(on, e); },
+      change,
       open: () => V.ctx.navigate('#/doc/' + step.docs[0].id),
       // A second press meant for the question before would open this one to type in.
       edit: (e, replacing) => {
@@ -298,7 +321,7 @@ function question() {
   }));
 }
 
-function fill({ title = '', label, ask: asked, why, bad, now, chips: offered, field, answers, acts }) {
+function fill({ title = '', label, ask: asked, why, bad, given, now, chips: offered, extras = [], field, answers, shelf, acts }) {
   const { bar, box } = V;
   const at = document.activeElement;
   // The keyboard goes on to the new question only from this one, or in the grown pile, where there is nothing else.
@@ -306,22 +329,36 @@ function fill({ title = '', label, ask: asked, why, bad, now, chips: offered, fi
   const { step } = S;
   bar.hidden = false;
   bar.classList.toggle('editing', Boolean(field));
-  V.name.textContent = title;
+  named(title);
   V.skips = Boolean(step && !step.done && !step.others && S.ahead.length);
   V.looks = Boolean(step && !step.others && !bad);
   V.look.setAttribute('aria-label', `See ${title.split(' · ')[0]} larger`);
   put(V.q, label ? h('p', { class: 'rv-lab' }, label) : null, h('h2', { class: 'dk-q' }, asked), why ? h('p', { class: 'dk-why rv-why', role: bad && 'alert' }, why) : null);
-  put(V.chips, ...(offered ?? answers));
+  V.group = step?.docs.length ?? 0;
+  if (step) back();
+  V.extras = extras;
+  const key = step && V.keyed && V.keyFor === step ? V.keyed : null;
+  bar.classList.toggle('editing', Boolean(field || key));
+  put(V.given, ...(key ? [] : given ?? []));
+  put(V.chips, ...(key ? [key] : [...(offered ?? answers), ...extras, shelf].flat()));
   put(V.field, field);
   put(V.acts, ...(acts ?? []));
   V.now.textContent = now || '';
+  V.hint.textContent = '';
   clear(V.wrong);
   put(V.facts, step?.data && !bad ? facts(V.ctx, step.data.doc, step.done ? '' : S.doubt().field) : null);
   V.told.hidden = !V.facts.firstChild;
   layout();
   clearOfCard();
-  if (field) opened(field, had);
+  if (key) key.querySelector('input').focus({ preventScroll: true });
+  else if (field) opened(field, had);
   else if (had) (V.chips.querySelector('[data-main]') ?? V.q).focus({ preventScroll: true });
+}
+
+// A long title gives way; which page and which question it is stay whole.
+function named(title) {
+  const [, name, where] = title.match(/^(.*?)((?: · (?:page|question) \d+ of \d+)*)$/s);
+  put(V.name, h('span', null, name), where && h('span', null, where));
 }
 
 function opened(input, had) {
@@ -330,10 +367,16 @@ function opened(input, had) {
   if (kept !== undefined) input.value = kept;
   if (!had) return;
   input.focus({ preventScroll: !V.typing });
-  if (input.type === 'text') input.select();
+  if (input.type === 'text') {
+    input.select();
+    if (!input.value) offer('');
+  }
   // With a mouse the calendar would open over the question; the field takes typing and has its own icon.
   else if (matchMedia('(pointer: coarse)').matches) try { input.showPicker(); } catch { /* some browsers only open it from a tap on the field */ }
 }
+
+// So many names under the box at most.
+const NAMES = 6;
 
 async function offer(typed) {
   const names = await S.suggest(typed);
@@ -344,8 +387,95 @@ async function offer(typed) {
     V.again = (at) => S.save(on, at);
     S.answer(on, v, false, e);
   };
-  V.chips.replaceChildren(...(q.field === 'type' ? chips(names, pick, current(S.step.data.doc, q.field))
-    : typed ? chips(names.slice(0, 3), pick) : others(q, pick)));
+  if (q.field === 'type') {
+    V.chips.replaceChildren(...chips(names, pick, current(S.step.data.doc, q.field)), ...V.extras);
+    return;
+  }
+  const kind = isAdded(q.field) ? attributeOf(q.field).kind : null;
+  const named = q.field === 'sender' || q.field === 'person' || q.field === 'tag' || kind === 'one' || kind === 'several';
+  V.hint.textContent = '';
+  if (typed) {
+    V.chips.replaceChildren(...chips(names.slice(0, NAMES), pick));
+    if (named && !names.some((n) => sameName(n, typed))) V.hint.textContent = `“${typed}” would be a new name.`;
+    return;
+  }
+  const suggested = others(q, pick);
+  V.chips.replaceChildren(...suggested, ...V.extras);
+  if (!named) return;
+  // With the box still empty, the names most used here stand beside what the document suggests.
+  const usual = await V.ctx.api.get(`/api/values/${q.field}?q=`).then((r) => r.values.map((v) => v.name), () => []);
+  if (!V || S.on !== on || !S.editing || V.field.querySelector('input')?.value) return;
+  const had = [...suggested.map((c) => c.textContent), likeliest(S.step.data.doc, q) ?? ''];
+  const more = usual.filter((n) => !had.some((v) => sameName(v, n))).slice(0, Math.max(0, NAMES - suggested.length));
+  V.chips.replaceChildren(...suggested, ...chips(more, pick), ...V.extras);
+}
+
+// Back to a question of this paper's that was answered, which is asked again.
+function change(i) {
+  const { on, step } = S;
+  if (S.saving) return;
+  V.changed = performance.now();
+  step.at = i;
+  S.cancel(on);
+  show();
+}
+
+// The key field stands where the answers were.
+function keyBox(el) {
+  if (!V) return;
+  if (el && (!S.step || S.step !== V.keyFor)) return;
+  V.keyed = el;
+  if (!el) V.keyFor = null;
+  question();
+  if (!el) V.chips.querySelector('[data-main]')?.focus({ preventScroll: true });
+}
+
+// Who settled the one on show, and how, where somebody else did: said in place of only that it is sorted out.
+async function whoSettled(step) {
+  if (step.by !== undefined || !step.data) return;
+  step.by = null;
+  const doc = await V.ctx.api.get(`/api/documents/${step.docs[0].id}`).catch(() => null);
+  const had = new Set(step.data.doc.history.map((e) => e.id));
+  const last = doc?.history.find((e) => !had.has(e.id) && !e.undone);
+  if (!last || last.who === V.ctx.me().user.name && !last.by_claude) return;
+  const field = step.data.doubts[step.at]?.field;
+  const value = field && field !== 'none' && field !== 'read' && field !== 'collection' ? current(doc, field) : null;
+  const how = value ? said(doc.title || doc.file, { [field]: value }) : doc.collection?.name ? `Filed in ${doc.collection.name}` : '';
+  step.by = { who: last.by_claude ? 'Claude' : last.who, how: how && `${how}, ${when(last.at).replace(/^Today/, 'today')}` };
+  if (V && S?.step === step && step.done === 'gone' && !S.ended) question();
+}
+
+/* ---------- the pages of a long paper ---------- */
+
+// Which page is on show, under the well, where there are several.
+function pages() {
+  const all = V.stage.querySelectorAll('.rv-page').length;
+  V.pager.hidden = all < 2;
+  if (all < 2) return;
+  V.stage.append(V.pager);
+  // Once the pages have their places.
+  requestAnimationFrame(paged);
+}
+
+function paged() {
+  const el = V && sheet();
+  if (!el || !V.grown || V.pager.hidden) return;
+  const all = [...el.querySelectorAll('.rv-page')];
+  const middle = rect(el).top + el.clientHeight / 2;
+  const at = Math.max(0, all.findLastIndex((p) => rect(p).top <= middle));
+  const [back, label, on] = V.pager.children;
+  label.textContent = `Page ${at + 1} of ${all.length}`;
+  back.disabled = at === 0;
+  on.disabled = at === all.length - 1;
+  V.at = at;
+}
+
+function turnPage(by) {
+  const el = sheet();
+  const to = el?.querySelectorAll('.rv-page')[V.at + by];
+  if (!to) return;
+  V.scrolled = true;
+  el.scrollTo({ top: el.scrollTop + rect(to).top - rect(el).top - 16, behavior: calm() ? 'auto' : 'smooth' });
 }
 
 // Shows on the page which value is meant.
@@ -359,7 +489,7 @@ function show(value) {
 }
 
 function peek(e, on) {
-  const chip = S && !S.ended && !S.editing && !S.loading && !S.saving && e.target.closest?.('.rv-chips [data-value]');
+  const chip = S && !S.ended && !S.loading && !S.saving && e.target.closest?.('.rv-chips [data-value]');
   if (!chip) return;
   if (on) show(chip.dataset.value);
   else mark(V.stage, S.doubt().field, String(likeliest(S.step.data.doc, S.doubt())));
@@ -376,22 +506,38 @@ function clearOfCard() {
   const pages = !V.grown && sheet()?.querySelector('.rv-pages');
   if (!pages) return;
   pages.style.translate = '';
-  const places = [...pages.querySelectorAll('[data-big] .rv-mark.shown')].map(rect).filter((r) => r.width);
-  const over = Math.max(...places.map((r) => r.bottom)) + CLEAR - rect(V.bar).top;
-  if (places.length && over > 0) pages.style.translate = `0 ${-Math.round(over)}px`;
+  const places = () => [...pages.querySelectorAll('[data-big] .rv-mark.shown')].map(rect).filter((r) => r.width);
+  const over = Math.max(...places().map((r) => r.bottom)) + CLEAR - rect(V.bar).top;
+  if (places().length && over > 0) pages.style.translate = `0 ${-Math.round(over)}px`;
+  // An instruction's note lies over the paper, and moves to the other edge when the place asked about is under it.
+  const note = V.box.closest('.dk-main')?.querySelector('.dk-clash');
+  if (!note) return;
+  note.classList.remove('left');
+  const n = rect(note);
+  note.classList.toggle('left', places().some((r) => r.left < n.right && r.right > n.left && r.top < n.bottom && r.bottom > n.top));
 }
+
+// The same, for a note that has just been laid on the pile.
+export const keepClear = () => { if (V) clearOfCard(); };
 
 // What is left has changed: the count, the papers underneath and the small ones.
 function progress() {
   if (!S?.steps) return;
+  // Some of a group were settled elsewhere: the number in the question goes down with them.
+  if (S.step?.group && !S.step.done && !S.saving && V.group && V.group !== S.step.docs.length) question();
   const n = S.left;
   const left = n ? `${n} left` : 'All done';
   if (V.left.textContent !== left) V.left.textContent = left;
   const next = S.ahead;
   V.fwd.disabled = Boolean(S.step) && !S.step.done && !next.length;
-  V.back.disabled = S.pos < 1 && !next.length;
+  back();
   lay(next.map((s) => s.docs[0]), S.step && !alone(S.step) ? S.step.docs.slice(1) : []);
   small(next);
+}
+
+// There is something to go back to: a paper, or a question of this one's.
+function back() {
+  V.back.disabled = S.pos < 1 && !S.ahead.length && !(S.step?.at > 0);
 }
 
 // The two papers under the top one: of the same question first.
@@ -441,7 +587,7 @@ function onlyLooked({ rows, total }) {
   V.name.textContent = 'Waiting';
   V.left.hidden = true;
   V.bar.setAttribute('aria-label', 'Waiting');
-  clear(V.q).append(h('h2', { class: 'dk-q' }, `${plural(total, 'paper')} ${total === 1 ? 'waits' : 'wait'} for someone else`), h('p', { class: 'dk-why' }, 'Someone who may edit can settle them.'));
+  clear(V.q).append(h('h2', { class: 'dk-q' }, `${plural(total, 'paper')} ${total === 1 ? 'waits' : 'wait'} for someone else`), h('p', { class: 'dk-why' }, `Someone who may edit can settle ${total === 1 ? 'it' : 'them'}.`));
   clear(V.chips).append(inLibrary());
   layout();
 }
@@ -457,8 +603,19 @@ function busy(on) {
 
 function loading() {
   loaded();
+  S = sitting.now();
+  if (V.bar.hidden && S.step) holding(S.step.docs[0]);
   for (const b of [V.skip, V.fwd]) b.setAttribute('aria-busy', 'true');
   V.slow = setTimeout(() => V.stage.append(waiting()), 400);
+}
+
+// Until the first question has been read, the card stands at its height with what the list said of the paper.
+function holding(doc) {
+  V.bar.hidden = false;
+  V.name.textContent = doc.title || doc.file;
+  put(V.q, h('h2', { class: 'dk-q' }, '\u00a0'), h('p', { class: 'dk-why rv-why' }, reasonText(doc.reason) || '\u00a0'));
+  put(V.chips, h('span', { class: 'rv-hold' }));
+  layout();
 }
 
 function loaded() {
@@ -481,18 +638,22 @@ function wrong(text) {
 function filed(step, doc, picks) {
   settled(1);
   const folderOf = folder(doc.collection);
-  const page = S.step === step && !S.ended && V.stage.querySelector('[data-big]');
-  if (page && !calm() && page.getClientRects().length) {
-    const at = rect(page);
-    const copy = pictureOf(page, (c) => {
-      c.classList.add('dk-fly');
-      Object.assign(c.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px` });
-      document.body.append(c);
-    });
-    // The message comes with the next paper, right after this.
-    requestAnimationFrame(() => { fly(copy, folderOf); copy.remove(); });
-  }
+  // The message comes with the next paper, right after this.
+  if (S.step === step && !S.ended) flyTo(folderOf);
   return { text: filedAs(step.docs[0].title || step.docs[0].file, picks, doc), mark: folderOf, undone: () => settled(-1) };
+}
+
+// A picture of the paper on show leaves for to, once that is on screen.
+function flyTo(to) {
+  const page = V.stage.querySelector('[data-big]');
+  if (!page || !to || calm() || !page.getClientRects().length) return;
+  const at = rect(page);
+  const copy = pictureOf(page, (c) => {
+    c.classList.add('dk-fly');
+    Object.assign(c.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px` });
+    document.body.append(c);
+  });
+  requestAnimationFrame(() => { fly(copy, to); copy.remove(); });
 }
 
 // Asks before what is typed is lost, in the place of the answers. Where they are out of reach, in a dialog.
@@ -538,6 +699,12 @@ function forward() {
 
 function backward() {
   if (S.saving) return false;
+  // The question of this paper answered before comes first.
+  if (S.step?.at > 0 && !S.step.done && !S.unsent()) {
+    change(S.step.at - 1);
+    // Nothing turned, so a swiped page goes back where it was.
+    return false;
+  }
   return S.unsent() ? turn(-1) : S.previous();
 }
 
@@ -566,6 +733,8 @@ function onKey(e) {
   // On the desk only while the keyboard is in the pile.
   if (!S || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('.overlay, .menu') || !(V.grown || V.box.contains(e.target))) return;
   const typing = e.target.matches?.('input');
+  // The key and the search among collections are theirs to handle.
+  if (e.target.closest?.('.rv-key, .rv-find')) return;
   const pressed = e.target.closest?.('button, a');
   const take = () => { e.preventDefault(); e.stopPropagation(); };
   if (V.grown && SCROLL_KEYS.includes(e.key)) V.scrolled = true;

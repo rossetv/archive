@@ -1,16 +1,13 @@
 // Adding the missing AI key, and what is known of the paper being asked about.
 import { h } from '../dom.js';
-import { icon } from '../icons.js';
 import { viaText, when } from '../common.js';
 import { current, isAdded, longDate, plural, shown } from './step.js';
 import { attributes, valueText } from '../attributes.js';
 import { folder } from '../activity/things.js';
 import { DOUBT } from './pile.js';
 
-const sheetHead = (title, close) => h('div', { class: 'panel-head' }, h('h2', null, title),
-  h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close')));
-
-// Asked here, so that nobody has to leave to put it right.
+// Asked here, so that nobody has to leave to put it right. ctx.keyBox(box) stands it in the question's place,
+// ctx.keyBox(null) takes it away.
 export async function addKey(ctx, docs, onWorks) {
   const asked = location.hash;
   let s;
@@ -36,11 +33,14 @@ export async function addKey(ctx, docs, onWorks) {
   const provider = s[stage].provider;
   const label = labelOf(provider);
   const title = `${s[provider + '_key'].set ? 'Replace' : 'Add'} the ${label} key`;
-  const input = h('input', { class: 'field mono', type: 'password', autocomplete: 'off', spellcheck: 'false' });
-  const problem = h('p', { class: 'hint rv-problem', role: 'alert' });
-  let box;
-  const save = h('button', { type: 'button', class: 'btn primary', onclick: async () => {
+  const input = h('input', { class: 'field mono', type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Key', placeholder: `Paste the ${label} key` });
+  const problem = h('p', { class: 'rv-problem', role: 'alert' });
+  const save = h('button', { type: 'submit', class: 'btn primary' }, 'Save and test');
+  const close = () => ctx.keyBox(null);
+  const send = async (e) => {
+    e.preventDefault();
     const key = input.value.trim();
+    input.removeAttribute('aria-invalid');
     if (!key) { input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
     if (save.disabled) return;
     save.disabled = true;
@@ -51,13 +51,14 @@ export async function addKey(ctx, docs, onWorks) {
       if (!test.ok) throw new Error(test.message || 'The key didn’t work.');
     } catch (e) {
       problem.textContent = e.unanswered ? DOUBT : e.message;
+      input.setAttribute('aria-invalid', 'true');
       save.disabled = false;
       return;
     }
     // A document with text needs no reading; otherwise both keys have to be there.
     const other = stage === 'read' ? 'classify' : 'read';
     const still = s[other].provider !== provider && missing(other) && !(other === 'read' && docs.length === 1 && await hasText());
-    box.close();
+    close();
     ctx.refreshMe();
     if (still) {
       ctx.toast(`The key works. ${other === 'read' ? 'Reading' : 'Filing'} still needs the ${labelOf(s[other].provider)} key`);
@@ -65,14 +66,13 @@ export async function addKey(ctx, docs, onWorks) {
     }
     onWorks();
     ctx.toast(`The key works. ${plural(docs.length, 'document')} on the way`, { kind: 'ok' });
-  } }, 'Save and test');
-  const content = document.createDocumentFragment();
-  content.append(
-    sheetHead(title, () => box.close()),
-    h('p', { class: 'desc' }, 'It is stored encrypted and never shown again. You can change it later in Settings, AI.'),
-    h('div', { class: 'panel-body' }, h('label', null, h('span', { class: 'label' }, 'Key'), input), problem),
-    h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => box.close() }, 'Cancel'), save));
-  box = ctx.sheet(content, { label: title });
+  };
+  ctx.keyBox(h('form', {
+    class: 'rv-key', role: 'group', 'aria-label': title, onsubmit: send,
+    // Escape closes the box and no more.
+    onkeydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } },
+  }, input, save, h('button', { type: 'button', class: 'btn ghost', onclick: close }, 'Cancel'),
+  problem, h('p', { class: 'rv-hint' }, 'Stored encrypted and never shown again.')));
 }
 
 // What is known of a paper, beside its page: only what is on, by the names the household has. asked is the field in doubt.

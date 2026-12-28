@@ -4,10 +4,14 @@ import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { folder, face } from '../art.js';
 import { openMenu } from '../menu.js';
-import { T, S, M, fmtN, pageOf, attr, layer, opened, isOpen, open, narrow, selectionOn, layerClasses } from './state.js';
+import { T, S, M, fmtN, pageOf, attr, layer, opened, ordered, isOpen, open, narrow, selectionOn, layerClasses } from './state.js';
 import * as find from './find.js';
 import { changed } from './filters.js';
 import { openMore } from './more.js';
+import { nameOf } from './open.js';
+import { pileName } from './piles.js';
+import { facets as shownFacets } from './meaning.js';
+import { moveTo } from './keys.js';
 import { picking, start, end } from './pick.js';
 import { placeOf, asLast } from './desk.js';
 import { still } from './fly.js';
@@ -45,6 +49,14 @@ export function band() {
       else openPanel();
     },
     onkeydown: (e) => {
+      // Words that stand in the field leave Down to what was found: Up goes to the panel, which lies above.
+      if (e.key === 'ArrowUp' && T.input.value) {
+        e.preventDefault();
+        openPanel(true);
+        if (panelOpen()) moveTo(panel.querySelector('[data-nav]'));
+      }
+      // Not over what Enter goes on to.
+      if (e.key === 'Enter' && T.input.value) closePanel();
       if (!over || e.key !== 'Escape') return;
       // Leaves the search, and only that: the page's Escape would end the picking.
       e.preventDefault();
@@ -57,7 +69,7 @@ export function band() {
       if (!quiet) openPanel();
       quiet = false;
     },
-    onclick: () => openPanel(),
+    onclick: () => openPanel(true),
   });
   T.clearQ = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Clear search', onclick: () => clearSearch() }, icon('close', 's'));
   hint = h('span', { class: 'kbd-hint', 'aria-hidden': 'true' }, '/');
@@ -109,12 +121,7 @@ export function drawBand() {
 function drawField() {
   // Words the search still holds are not written over.
   if (!find.holds?.() && T.input.value.trim() !== S.q) T.input.value = S.q;
-  const at = opened();
-  // Of two folders or faces neither is named: the words look in both.
-  const one = (at?.kind === 'folder' || at?.kind === 'face') && S.f[at.key].size === 1;
-  const name = !one ? null : at.kind === 'folder' ? folderName(at.id) : personName(at.id);
-  T.input.placeholder = name ? `Search ${at.kind === 'folder' ? `in ${name}` : `${name}’s papers`}`
-    : T.base == null ? 'Search' : `Search ${fmtN(T.base)} ${T.base === 1 ? 'paper' : 'papers'}`;
+  T.input.placeholder = where();
   T.clearQ.hidden = !T.input.value;
   hint.hidden = Boolean(T.input.value) || isOpen();
   bar.classList.toggle('finding', Boolean(S.q) || bar.contains(document.activeElement));
@@ -126,6 +133,25 @@ function drawField() {
 }
 
 /* ---------- the field ---------- */
+
+// Where words typed now would be looked for: among what was chosen by hand, as the filters a search made go with it.
+function where() {
+  const chosen = ordered().filter(([k, v]) => k !== 'q' && !S.made.some(([a, b]) => a === k && b === v));
+  if (!chosen.length) return T.base == null ? 'Search' : `Search ${fmtN(T.base)} ${T.base === 1 ? 'paper' : 'papers'}`;
+  // A pile is the name of what is open, also within its folder or face.
+  const piles = chosen.filter(([k]) => k === 'pile');
+  const [key, value] = piles.length === 1 && chosen.every(([k]) => ['pile', 'collection', 'person'].includes(k)) ? piles[0]
+    : chosen.length === 1 ? chosen[0] : [];
+  if (key === 'year') return `Search in ${value}`;
+  if (key === 'added') return 'Search this week’s papers';
+  if (key === 'person' && personName(Number(value))) return `Search ${personName(Number(value))}’s papers`;
+  const name = key === 'pile' ? pileName(value, drawBand)
+    : key === 'collection' ? folderName(Number(value))
+      : ['sender', 'type', 'tag'].includes(key) && nameOf(key, value);
+  if (name) return `Search in ${name}`;
+  if (!T.matches || T.stale) return 'Search';
+  return T.matches === 1 ? 'Search this paper' : `Search these ${fmtN(T.matches)} papers`;
+}
 
 // An empty archive has no search box: the press is answered, and the keyboard is not left on nothing.
 function nothingToSearch() {
@@ -178,8 +204,9 @@ function cancel() {
 
 export const panelOpen = () => Boolean(panel && !panel.hidden);
 
-export function openPanel() {
-  if (!panel.hidden || T.input.value || selectionOn() || T.searchEl.hidden) return;
+// asked: by a press or a key, which also opens it over words; by itself it stays off what they found.
+export function openPanel(asked = false) {
+  if (!panel.hidden || (!asked && T.input.value) || selectionOn() || T.searchEl.hidden) return;
   drawPanel();
   panel.hidden = false;
   T.input.setAttribute('aria-expanded', 'true');
@@ -199,7 +226,7 @@ export function closePanel() {
 
 // The kinds and tags of what is open, or on the desk of everything.
 function choices(key) {
-  const facets = (layer() === 'open' && T.facets) || T.all;
+  const facets = (layer() === 'open' && shownFacets()) || T.all;
   return (attr(key) && facets?.[key] || []).filter((v) => v.count && !S.f[key].has(v.value));
 }
 
@@ -218,8 +245,8 @@ function drawPanel() {
     type: 'button', class: 'chip small', 'data-nav': true, 'data-key': `${key}:${v.value}`, onclick: (e) => pickChoice(key, v.value, e.currentTarget),
   }, v.name)))];
   panel.replaceChildren(...[
-    group('Or pick a kind of paper', 'type', choices('type')),
-    group('Or a tag', 'tag', choices('tag').sort((a, b) => b.count - a.count).slice(0, TAGS)),
+    group(T.input.value ? 'Kind of paper' : 'Or pick a kind of paper', 'type', choices('type')),
+    group(T.input.value ? 'Tag' : 'Or a tag', 'tag', choices('tag').sort((a, b) => b.count - a.count).slice(0, TAGS)),
     h('button', {
       type: 'button', class: 'l-band-more', 'data-nav': true, 'data-key': 'more',
       onclick: () => {

@@ -36,16 +36,50 @@ test('two faces or folders chosen are both named, and the field then names neith
   const [a, b] = facets.person;
   await page.goto(`/#/library?person=${a.value}&person=${b.value}`);
   await expect(openHead(page)).toHaveText(`${a.name} and ${b.name}’s papers`);
-  await expect(page.locator('#q')).toHaveAttribute('placeholder', `Search ${facets.total} papers`);
+  expect(await openHead(page).evaluate((el) => el.scrollWidth - el.clientWidth), 'nothing of the names is cut').toBe(0);
+  await expect(page.locator('#q')).toHaveAttribute('placeholder', /^Search these \d+ papers$/);
   const [c, d] = await folders(page);
   await page.goto(`/#/library?collection=${c.id}&collection=${d.id}`);
   await expect(openHead(page)).toHaveText(`${c.name} and ${d.name}`);
-  await expect(page.locator('#q')).toHaveAttribute('placeholder', `Search ${facets.total} papers`);
+  await expect(page.locator('#q')).toHaveAttribute('placeholder', /^Search these \d+ papers$/);
   if (!isMobile) for (const f of [c, d]) await expect(band(page).getByRole('button', { name: f.name, exact: true })).toHaveAttribute('aria-current', 'true');
   // Piles lie for one folder alone, so an order in piles is not offered.
   await page.getByRole('button', { name: /^Order:/ }).click();
   await expect(page.getByRole('menuitemradio', { name: 'As lines' }).or(page.getByRole('menuitem', { name: 'As lines' }))).toBeVisible();
   await expect(page.getByText('In piles', { exact: true })).toHaveCount(0);
+});
+
+test('a press or Up on a field that holds words offers the ways to narrow them, which stay', async ({ page, isMobile }) => {
+  await page.goto('/#/library');
+  const box = await searchBox(page);
+  await box.fill('insurance');
+  await expect(page.locator('.l-open .l-card').first()).toBeVisible();
+  await expect(panel(page)).toBeHidden();
+  if (!isMobile) {
+    await box.press('ArrowUp');
+    await expect(panel(page).locator('[data-nav]').first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toBeHidden();
+    await box.press('e');
+    await box.press('Backspace');
+  }
+  await box.click();
+  const tag = panel(page).locator('[data-key^="tag:"]').first();
+  const value = (await tag.getAttribute('data-key')).slice(4);
+  await tag.click();
+  await expect.poll(() => hash(page)).toContain(`tag=${value}`);
+  expect(await hash(page)).toContain('q=insurance');
+});
+
+test('the field names what words would be looked for in', async ({ page }) => {
+  const [sender] = (await get(page, '/api/facets')).sender;
+  const id = await home(page);
+  const field = page.locator('#q');
+  for (const [query, hint] of [['added=7d', 'Search this week’s papers'], [`sender=${sender.value}`, `Search in ${sender.name}`],
+    ['year=2025', 'Search in 2025'], [`collection=${id}&year=2025`, /^Search these \d+ papers$/]]) {
+    await page.goto(`/#/library?${query}`);
+    await expect(field, query).toHaveAttribute('placeholder', hint);
+  }
 });
 
 test('a folder pressed in the band takes the place of what is open', async ({ page, isMobile }) => {

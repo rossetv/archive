@@ -1,0 +1,88 @@
+/* The drawn things of art.js, on whichever screen has them. Nothing here touches a class without art- before it, and where
+   a thing stands is the screen's own. */
+
+.art-c1 { --c: var(--c1); }
+.art-c2 { --c: var(--c2); }
+.art-c3 { --c: var(--c3); }
+.art-c4 { --c: var(--c4); }
+.art-c5 { --c: var(--c5); }
+.art-c6 { --c: var(--c6); }
+
+/* ---------- faces ---------- */
+.art-face { --d: 40px; display: inline-grid; flex: none; place-items: center; width: var(--d); height: var(--d); border-radius: 50%; background-color: var(--c, var(--colour-fill-strong)); color: var(--on-face); font-size: calc(var(--d) * .36); font-weight: var(--font-weight-semibold); letter-spacing: -.01em; line-height: 1; user-select: none; box-shadow: inset 0 1px 0 rgb(255 255 255 / 28%), inset 0 -10px 18px -10px rgb(0 0 0 / 28%); }
+.art-face.art-s { --d: 26px; }
+.art-face.art-l { --d: 60px; }
+.art-face.art-xl { --d: 76px; }
+.art-face.art-waiting { border: 1.5px dashed color-mix(in srgb, var(--c) 75%, transparent); background: none; color: var(--c); box-shadow: none; }
+:root[data-theme='light'] .art-face.art-waiting { color: color-mix(in srgb, var(--c) 62%, #000); }
+.art-face.art-plus { background: var(--colour-fill); color: var(--colour-text-primary); box-shadow: none; }
+.art-face.art-claude { background: var(--colour-accent-wash); color: var(--colour-accent); box-shadow: none; }
+.art-face.art-rest { background: var(--colour-fill-strong); color: var(--colour-text-primary); box-shadow: none; }
+
+/* ---------- folders ---------- */
+.art-folder { --w: 85px; position: relative; isolation: isolate; display: block; flex: none; width: var(--w); height: calc(var(--w) * .82); }
+.art-folder.art-big { --w: 112px; }
+.art-folder.art-mid { --w: 58px; }
+.art-folder.art-small { --w: 30px; }
+.art-folder > span { position: absolute; transition: transform var(--duration-standard) var(--easing-spring); }
+.art-folder .art-back { inset: 10% 0 4%; border-radius: calc(var(--w) * .08); background: color-mix(in srgb, var(--c) 72%, #000); }
+.art-folder .art-back::before { content: ''; position: absolute; top: -11%; left: 0; width: 42%; height: 30%; border-radius: calc(var(--w) * .07) calc(var(--w) * .09) 0 0; background: inherit; }
+.art-folder .art-sheet { top: 8%; right: 9%; left: 9%; height: 60%; border-radius: 2px; background: var(--colour-paper); box-shadow: 0 0 0 .5px rgb(0 0 0 / 25%); }
+.art-folder .art-sheet-1 { top: 14%; z-index: 1; }
+.art-folder .art-sheet-2 { background: #e8e3d7; transform: translateY(5%) rotate(2deg); }
+.art-folder .art-sheet-3 { background: #ded8ca; transform: translateY(2%) rotate(-2.5deg); }
+.art-folder .art-front { inset: 30% 0 0; z-index: 2; border-radius: calc(var(--w) * .08); background: var(--c); box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%), 0 8px 16px -8px rgb(0 0 0 / 60%); transform-origin: bottom; }
+.art-heap { display: grid; place-items: center; }
+.art-heap i { position: absolute; inset: 14% 0 0; border-radius: 7px; background: var(--colour-fill); box-shadow: var(--edge-outline); }
+.art-heap i:first-child { inset: 4% 8% 12%; }
+.art-heap > b { position: relative; margin-top: 10%; font-size: var(--font-size-headline); font-weight: var(--font-weight-semibold); }
+
+/* ---------- the letterbox ---------- */
+.art-letterbox { position: relative; flex: none; width: 380px; height: 246px; }
+/* The slot stands in front of the paper's foot, so the letter goes into it. */
+.art-mouth { position: absolute; inset: 0 0 51px; z-index: 1; overflow: hidden; }
+.art-plate { position: absolute; right: 0; bottom: 0; left: 0; z-index: 0; height: 74px; border-radius: 16px; background: var(--box); box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%), inset 0 0 0 1px rgb(255 255 255 / 6%), 0 16px 30px -14px rgb(0 0 0 / 70%); }
+.art-slot { position: absolute; top: 17px; right: 34px; left: 34px; height: 12px; border-radius: 6px; background: var(--box-slot); box-shadow: inset 0 2px 4px #000, 0 1px 0 rgb(255 255 255 / 10%); }
+.art-flap { position: absolute; right: 0; bottom: 13px; left: 0; color: var(--box-word); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); letter-spacing: .2em; text-align: center; text-indent: .2em; text-transform: uppercase; }
+.art-letter { position: absolute; top: 20px; left: 66px; width: 248px; height: 330px; padding: 22px var(--space-24); border-radius: 3px; background: var(--colour-paper); color: var(--colour-ink); box-shadow: 0 10px 30px -8px rgb(0 0 0 / 60%); line-height: 1.45; transform: rotate(-2.2deg); transform-origin: 50% 60%; }
+.art-letter :is(b, strong, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.art-letter b { font-size: 17px; font-weight: var(--font-weight-semibold); letter-spacing: -.02em; }
+.art-letter strong { margin: var(--space-12) 0 5px; font-size: 12.5px; font-weight: var(--font-weight-semibold); }
+.art-letter span { color: var(--colour-ink-secondary); font-size: 12px; }
+.art-letter i { display: block; height: 5px; margin-top: 9px; border-radius: 3px; background: var(--colour-ink-line); }
+.art-letter i:first-of-type { margin-top: var(--space-14); }
+.art-letter i.art-short { width: 60%; }
+
+/* ---------- notes ---------- */
+.art-pile { position: relative; }
+.art-note, .art-under { position: absolute; inset: 0; border-radius: 4px; background: var(--note); box-shadow: 0 14px 28px -12px rgb(0 0 0 / 65%); }
+.art-under.art-under-1 { background: var(--note-under); transform: rotate(2.6deg); }
+.art-under.art-under-2 { background: var(--note-last); transform: rotate(-4deg); }
+.art-note { padding: var(--space-24) 22px; overflow: hidden; color: var(--note-ink); font-family: var(--hand); font-synthesis: weight; transform: rotate(-1.2deg); }
+.art-note b { display: block; margin-bottom: var(--space-8); font-size: 25px; line-height: 1.1; overflow-wrap: anywhere; }
+.art-note p { display: -webkit-box; overflow: hidden; font-size: 22px; font-weight: var(--font-weight-medium); line-height: 1.32; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
+
+/* ---------- what Claude says, the devices, the fingerprint ---------- */
+.art-talk { display: flex; align-items: flex-end; gap: var(--space-10); }
+.art-said { display: grid; justify-items: start; gap: var(--space-6); min-width: 0; }
+.art-bubble { max-width: 100%; padding: var(--space-8) var(--space-16); border-radius: 18px; background: var(--colour-fill); font-size: var(--font-size-callout); line-height: 1.35; overflow-wrap: anywhere; }
+.art-bubble.art-last { border-bottom-left-radius: 5px; background: var(--colour-fill-strong); }
+.art-bubble.art-last p { font-size: var(--font-size-headline); letter-spacing: var(--letter-spacing-headline); }
+.art-bubble small { color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
+.art-devices { position: relative; display: block; flex: none; width: 92px; height: 56px; }
+.art-laptop { position: absolute; top: 2px; left: 0; width: 72px; height: 46px; border: 2px solid var(--colour-text-secondary); border-radius: 6px 6px 2px 2px; background: var(--colour-accent-wash); }
+.art-laptop::after { content: ''; position: absolute; right: -9px; bottom: -7px; left: -9px; height: 5px; border-radius: 1px 1px 5px 5px; background: var(--colour-text-secondary); }
+.art-devices .art-phone { position: absolute; top: 14px; right: 0; width: 24px; height: 42px; border: 2px solid var(--colour-text-primary); border-radius: 6px; background: var(--glass-tint-solid); }
+.art-devices .art-phone::after { content: ''; position: absolute; right: 6px; bottom: 3px; left: 6px; height: 2px; border-radius: 1px; background: var(--colour-text-secondary); }
+.art-print { color: var(--colour-accent); }
+.art-finger { display: block; width: 74px; height: 82px; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linecap: round; }
+.art-huge .art-finger { width: 164px; height: 182px; }
+
+/* ---------- motion ---------- */
+@keyframes art-letter-in { from { transform: translateY(-240px) rotate(3deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .art-letterbox.art-taking .art-letter { transform: translateY(210px) rotate(0); transition: transform 700ms var(--easing-in); }
+  .art-letterbox.art-arriving .art-letter { animation: art-letter-in 620ms var(--easing-spring) both; }
+  .art-letterbox.art-waiting .art-slot { animation: pulse var(--duration-pulse) ease infinite; }
+}
+@media (prefers-reduced-motion: reduce) { .art-folder > span { transition: none; } }

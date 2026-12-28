@@ -110,7 +110,7 @@ for (const name of ['library', 'document', 'activity', 'review', 'trash']) {
 }
 
 // Settings imports each page only when it opens, so a mistyped import or a missing export would otherwise wait for a visitor.
-const SHARED = ['ui', 'clash', 'connect', 'saved', 'secret', 'attribute-delete', 'reprocess', 'settings', 'board', 'grow', 'panel', 'save', 'art', 'parts', 'reads'];
+const SHARED = ['ui', 'clash', 'connect', 'saved', 'secret', 'attribute-delete', 'reprocess', 'settings', 'board', 'grow', 'panel', 'save', 'parts', 'reads'];
 async function settingsModulesLoad() {
   const js = join(staticDir, 'js');
   for (const f of [...walk(join(js, 'settings'), '.js'), join(js, 'settings.js')]) {

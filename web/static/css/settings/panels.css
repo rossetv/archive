@@ -107,16 +107,16 @@
 .spanel .item b { font-weight: var(--font-weight-medium); }
 .spanel .item div > span { color: var(--colour-text-secondary); font-size: var(--font-size-footnote); line-height: 18px; }
 .spanel .item div > span.bad { color: var(--colour-bad); }
-.spanel .item > .sb-face { --d: 36px; }
+.spanel .item > .art-face { --d: 36px; }
 .spanel .glyph { display: grid; flex: none; place-items: center; width: 24px; color: var(--colour-text-secondary); }
 .spanel .keys { display: flex; flex-wrap: wrap; gap: var(--space-12) var(--space-10); }
 .spanel .keys > .hint.more { align-self: center; }
 .spanel .pick-folder { display: grid; justify-items: center; gap: var(--space-8); width: 82px; padding: var(--space-10) var(--space-2) var(--space-8); border-radius: 14px; font-size: var(--font-size-footnote); line-height: 16px; }
 .spanel .pick-folder > span:last-child { display: -webkit-box; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.spanel .pick-folder .folder { transition: opacity var(--duration-standard), filter var(--duration-standard); }
-.spanel .pick-folder[aria-pressed='false'] .folder { filter: grayscale(.9); opacity: .32; }
+.spanel .pick-folder .art-folder { transition: opacity var(--duration-standard), filter var(--duration-standard); }
+.spanel .pick-folder[aria-pressed='false'] .art-folder { filter: grayscale(.9); opacity: .32; }
 .spanel .pick-folder:not(:disabled):hover { background: var(--colour-fill-hover); }
-.spanel .pick-folder[aria-pressed='false']:not(:disabled):hover .folder { opacity: .8; }
+.spanel .pick-folder[aria-pressed='false']:not(:disabled):hover .art-folder { opacity: .8; }
 .spanel .pick-folder:not(:disabled):active { transform: scale(.96); }
 .spanel .pick-folder:disabled { cursor: default; }
 .spanel .folder-picker { display: grid; gap: var(--space-10); min-width: 0; }
@@ -210,7 +210,7 @@
   .spanel .side > .seg { height: auto; }
   .spanel .side > .seg button { flex: 1 1 auto; height: auto; min-height: var(--size-control); padding-block: var(--space-6); line-height: 17px; white-space: normal; }
   .spanel .finish-area { bottom: calc(-40px - var(--safe-bottom)); margin: 0 -20px -24px; padding: var(--space-14) var(--space-20) var(--space-24); }
-  .spanel .huge .finger { width: 92px; height: 102px; }
+  .spanel .art-huge .art-finger { width: 92px; height: 102px; }
 }
 @media (width < 700px) {
   .sboard .sb-scrim { z-index: 50; }

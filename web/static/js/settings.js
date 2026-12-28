@@ -70,7 +70,7 @@ export function move(params, fresh) { screen?.move(target(params), fresh); }
 export async function render(root, params, ctx) {
   const mine = screen = { view: null, move: (to) => { mine.first = to; }, first: target(params), stop() {} };
   const { kind, shown } = tilesFor(ctx);
-  await Promise.all(['settings', 'settings/board', 'settings/panels'].map(loadStyles));
+  await Promise.all(['settings', 'art', 'settings/board', 'settings/panels'].map(loadStyles));
   if (screen !== mine) return;
 
   const mods = new Map();

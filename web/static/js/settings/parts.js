@@ -23,7 +23,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { confirmDialog, say } from './ui.js';
-import { folder } from './art.js';
+import { folder } from '../art.js';
 
 export const dot = (tone) => h('span', { class: ['dot', tone] });
 export const tileHead = (name, ...aside) => h('header', null, h('h2', null, name), aside);

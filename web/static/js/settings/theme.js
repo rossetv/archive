@@ -1,7 +1,7 @@
 // The theme's tile: all of it is on the tile, so it has no panel. The choice is this browser's own.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { moon } from './art.js';
+import { moon } from '../art.js';
 
 const CHOICES = [['dark', 'Dark', moon], ['light', 'Light', () => icon('sun')], ['system', 'Like my device', () => icon('device')]];
 

@@ -345,6 +345,37 @@
 
   /* The amber of glows and the brand mark, which light text's darker accent would muddy. */
   --colour-glow:           var(--colour-accent);
+
+  /* ---------- the drawn things (art.css) ---------- */
+
+  /* The colours of people and of collections, and the text on them. */
+  --c1:                    #d9a04a;
+  --c2:                    #7e9fc4;
+  --c3:                    #cf8168;
+  --c4:                    #86ab8b;
+  --c5:                    #a98cb8;
+  --c6:                    #b7a888;
+  --on-face:               #17130b;
+
+  /* Handwriting: the device's own fonts. */
+  --hand:                  'Bradley Hand', 'Noteworthy', 'Segoe Print', 'Comic Neue', cursive;
+
+  /* The letterbox, the notes, and what is written in colour on paper keep their colours in the light theme. */
+  --box:                   #26231f;
+  --box-slot:              #060504;
+  --box-word:              #d9b06a;
+  --note:                  #f4d58c;
+  --note-under:            #e6c377;
+  --note-last:             #d3ae60;
+  --note-ink:              #2b2210;
+  --ink-link:              #7a4b00;
+  --ink-delete:            #a82a1e;
+  --ink-clash:             #9a3412;
+  --ink-marker:            #c8820f;
+  --ink-ring:              #a86a00;
+  --ink-wash:              rgb(240 176 74 / 14%);
+  --ink-wash-open:         rgb(240 176 74 / 18%);
+  --ink-wash-strong:       rgb(240 176 74 / 24%);
 }
 
 :root[data-theme='light'] {
@@ -393,6 +424,12 @@
   --elevation-page:              0 0 0 0.5px rgb(0 0 0 / 18%), 0 2px 4px rgb(0 0 0 / 8%), 0 24px 60px -12px rgb(0 0 0 / 22%);
   --elevation-thumb:             0 0 0 0.5px rgb(0 0 0 / 22%), 0 1px 2px rgb(0 0 0 / 10%), 0 5px 12px -2px rgb(0 0 0 / 14%);
   --colour-paper:                #fffdf8;
+  --c1:                          #cf8f2e;
+  --c2:                          #6f96c4;
+  --c3:                          #cb7a60;
+  --c4:                          #6f9a76;
+  --c5:                          #a07fb0;
+  --c6:                          #a5946f;
 }
 
 /* Paper is white whatever the theme on screen. */

@@ -2,7 +2,7 @@
 import { h, svg, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { face, folder } from '../art.js';
-import { amountText, attributes } from '../attributes.js';
+import { amountText, attributes, valueText } from '../attributes.js';
 import { pageSrc, pageWidth, standIn } from '../common.js';
 import { getList, setList } from './context.js';
 import { MOTION, still, grow, shrink } from './fly.js';
@@ -311,9 +311,23 @@ function picture(v, d) {
     const soft = standIn(v.id);
     if (soft) sheet.append(soft);
   }
-  const img = h('img', { alt: '', src: pageSrc(v.id, page, pageWidth(sheet.clientWidth || v.paper.clientWidth || 548)) });
-  img.onload = () => sheet.querySelector('.page-soft')?.remove();
-  img.onerror = () => img.remove();
+  load1(sheet, pageSrc(v.id, page, pageWidth(sheet.clientWidth || v.paper.clientWidth || 548)));
+}
+
+// The page's picture, with a way to ask again where it did not come.
+function load1(sheet, src) {
+  const img = h('img', { alt: '', src });
+  img.onload = () => {
+    sheet.querySelector('.page-soft')?.remove();
+    sheet.removeAttribute('aria-hidden');
+  };
+  img.onerror = () => {
+    img.remove();
+    sheet.removeAttribute('aria-hidden');
+    const again = h('button', { type: 'button', class: 'btn small', 'data-nav': true, onclick: () => { failed.remove(); load1(sheet, src); } }, 'Try again');
+    const failed = h('div', { class: 'l-view-unloaded', role: 'alert' }, h('p', null, 'This page didn’t load.'), again);
+    sheet.append(failed);
+  };
   sheet.append(img);
 }
 
@@ -344,6 +358,14 @@ function fee(d) {
   }
   if (due && due < new Date().toLocaleDateString('sv')) due = null;
   return [amount && amountText(amount), due && h('small', { class: !amount && 'l-view-alone' }, `${name} ${longDate(due).replace(/ \d{4}$/, '')}`)].filter(Boolean);
+}
+
+// What else is held of it, but for what stands above.
+function details(d) {
+  const said = [keyOf('amount'), keyOf('due'), d.own?.kind === 'date' && !d.attributes?.some((a) => a.key === keyOf('due')) && d.own.key];
+  const list = (d.attributes || []).filter((a) => !said.includes(a.key) && valueText(a));
+  return list.length > 0 && h('dl', { class: 'l-view-details' }, list.map((a) => [
+    h('dt', null, attributes(M.ctx).find((x) => x.key === a.key)?.name || a.key), h('dd', null, valueText(a))]));
 }
 
 // A row that brings out all such papers of the whole Library; the number beside it is how many that is.
@@ -399,6 +421,7 @@ function fill() {
   const facts = () => [
     h('div', { class: 'l-view-goes' }, rows(v, d)),
     d.tags?.length > 0 && h('div', { class: 'l-view-tags' }, d.tags.map((t) => h('button', { type: 'button', class: 'chip small', 'data-nav': true, 'data-key': `tag-${t.id}`, onclick: (e) => go({ tag: t.id }, e.currentTarget) }, t.name))),
+    details(d),
     h('div', { class: 'l-view-do' },
       can('download') && !d.in_trash && h('a', { class: 'btn primary large', href: `/api/documents/${v.id}/download`, download: '', 'data-nav': true, 'data-key': 'download' }, icon('download', 's'), 'Download'),
       h('a', { class: ['btn', 'large', !can('download') && 'primary'], href: `#/doc/${v.id}${docQuery(v.row || d)}`, 'data-nav': true, 'data-key': 'open' }, 'Open')),
@@ -406,7 +429,7 @@ function fill() {
   ].filter(Boolean);
   const when = d.status === 'processing' ? 'Being read'
     : d.in_trash ? 'In Trash'
-      : [d.date ? longDate(d.date) : 'No date', d.pages > 0 && pageOf(d.pages, 'page', 'pages')].filter(Boolean).join(' · ');
+      : [d.date ? longDate(d.date) : 'No date', d.pages > 0 && pageOf(d.pages, 'page', 'pages'), d.type?.name].filter(Boolean).join(' · ');
   const money = fee(d);
   v.title.textContent = title(d);
   v.when.textContent = when;

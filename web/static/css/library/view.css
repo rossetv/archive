@@ -52,6 +52,11 @@
 .l-view .l-view-pile { display: block; width: 24px; aspect-ratio: 210 / 297; overflow: hidden; background: var(--colour-paper); box-shadow: var(--elevation-thumb); }
 .l-view .l-view-pile img { display: block; width: 100%; }
 .l-view .l-view-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.l-view .l-view-details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 16px 0 0; font-size: var(--font-size-callout); }
+.l-view .l-view-details dt { color: var(--colour-text-secondary); }
+.l-view .l-view-details dd { margin: 0; overflow-wrap: anywhere; }
+.l-view .l-view-unloaded { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-12); color: var(--colour-ink); }
+.l-view .l-view-unloaded .btn { background-color: var(--colour-ink-line); color: var(--colour-ink); }
 .l-view .l-view-do { display: flex; gap: 8px; margin-top: 24px; }
 .l-view .l-view-came { margin: auto 0 0; padding-top: 16px; font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
 

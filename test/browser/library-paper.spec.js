@@ -24,6 +24,7 @@ test('a paper opens large and closing it gives the focus back to it', async ({ p
   const d = await get(page, `/api/documents/${id}`);
   const { total } = await get(page, '/api/documents?sort=newest&limit=1');
   await expect(view(page)).toHaveAccessibleName(d.title);
+  await expect(page.locator('.l-view-when')).toContainText(d.type.name);
   await expect(count(page)).toHaveText(`2 of ${total}`);
   expect(await address(page)).toBe(`#/library?sort=newest&paper=${id}`);
   await expect(view(page).getByRole('link', { name: 'Open' })).toHaveAttribute('href', `#/doc/${id}`);
@@ -121,6 +122,21 @@ test('a link to a paper that is not there says so', async ({ page, expectError }
   await expect(page.getByRole('heading', { name: 'This paper isn’t here' })).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(view(page)).toHaveCount(0);
+});
+
+test('the household’s own details are told, and a page that did not load can be asked for again', async ({ page, expectError }) => {
+  const { coming } = await get(page, '/api/desk?today=2000-01-01');
+  const { document: { id }, name } = coming.find((c) => c.name === 'Appointment');
+  let fail = true;
+  expectError(500, `/api/documents/${id}/pages/1`);
+  await page.route(`**/api/documents/${id}/pages/1?*`, (route) => (fail ? route.fulfill({ status: 500 }) : route.continue()));
+  await page.goto(`/#/library?paper=${id}`);
+  await expect(page.locator('.l-view-details, .l-view-fee').filter({ hasText: name })).toBeVisible();
+  await expect(view(page).getByText('This page didn’t load.')).toBeVisible();
+  fail = false;
+  await view(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('.l-view-paper img')).toBeVisible();
+  await expect(view(page).getByText('This page didn’t load.')).toHaveCount(0);
 });
 
 test('a paper out of sight as it closes keeps its focus', async ({ page }) => {

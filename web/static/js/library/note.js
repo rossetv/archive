@@ -196,9 +196,9 @@ const seen = {
   // What is up is the paper before, and takes no answer.
   loading() { box?.setAttribute('aria-busy', 'true'); },
   filed(step, doc, picks) {
-    // The answered paper is still up, and it is what goes to the folder.
-    const paper = T.deskEl?.querySelector(`.l-desk-asked[data-id="${doc.id}"] .l-desk-page`);
-    intoFolder(doc.collection.id, paper, MOTION.send);
+    // The answered paper is still up, and it is what goes to the folder. Beside a large paper nothing is in sight to go.
+    const paper = box?.dataset.at === 'desk' && T.deskEl?.querySelector(`.l-desk-asked[data-id="${doc.id}"] .l-desk-page`);
+    if (paper) intoFolder(doc.collection.id, paper, MOTION.send);
     lift = Boolean(paper);
     drafts.delete(paperOf(step).id);
     pressed = null;

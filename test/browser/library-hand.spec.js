@@ -86,3 +86,28 @@ for (const [motion, flights] of [['no-preference', 1], ['reduce', 0]]) {
     expect(await page.evaluate(() => window.flights)).toBe(flights);
   });
 }
+
+test('an answer beside a large paper sends nothing across the screen', async ({ page }) => {
+  await page.goto('/#/library');
+  const sam = note(page).getByRole('button', { name: 'Sam', exact: true });
+  for (let i = 0; i < 3; i++) {
+    await expect(page.locator('.l-note[aria-busy]')).toHaveCount(0);
+    if (await sam.isVisible()) break;
+    await page.waitForTimeout(400);
+    await note(page).getByRole('button', { name: 'Not now' }).click();
+  }
+  await page.locator('.l-desk-asked').click();
+  await expect(page.locator('.l-note[data-at="view"]')).toBeVisible();
+  // A flying copy is added to the body, out of reach of any press.
+  await page.evaluate(() => {
+    window.flights = 0;
+    new MutationObserver((changes) => changes.forEach((c) => c.addedNodes.forEach((n) => {
+      if (n.inert && n.style.position === 'fixed') window.flights += 1;
+    }))).observe(document.body, { childList: true });
+  });
+  // A press that comes as the question does was meant for the one before, and is not taken.
+  await page.waitForTimeout(400);
+  await sam.click();
+  await expect(page.locator('.toasts').getByText('Filed in Car, for Sam')).toBeVisible();
+  expect(await page.evaluate(() => window.flights)).toBe(0);
+});

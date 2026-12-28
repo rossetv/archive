@@ -68,11 +68,13 @@ export function send(el, to, motion = MOTION.send) {
   copy.setAttribute('aria-hidden', 'true');
   Object.assign(copy.style, { position: 'fixed', top: `${box.top}px`, left: `${box.left}px`, width: `${box.width}px`, height: `${box.height}px`, margin: '0', zIndex: '1000', pointerEvents: 'none' });
   document.body.append(copy);
+  // Half as wide as where it goes, so that it ends inside it.
   const end = toward(copy, rect);
+  end.scale = String(Number(end.scale) / 2);
   // Raised half way, which makes it an arc.
   const [x, y] = end.translate.split(' ').map(parseFloat);
   const half = { translate: `${x / 2}px ${y / 2 - Math.min(120, Math.abs(x) / 3)}px`, scale: String((1 + Number(end.scale)) / 2) };
-  return run(copy, [HOME, half, { ...end, opacity: 0.4 }], motion, { fill: 'forwards' }).finally(() => copy.remove());
+  return run(copy, [{ ...HOME, opacity: 1 }, { ...half, opacity: 1 }, { ...end, opacity: 1, offset: 0.92 }, { ...end, opacity: 0 }], motion, { fill: 'forwards' }).finally(() => copy.remove());
 }
 
 // el grows from the place `from` to its own.

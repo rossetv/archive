@@ -1,6 +1,7 @@
 // What the parts of the Activity screen share.
 import { h } from '../dom.js';
 import { getActivity, setActivity } from '../library/context.js';
+import { zoomOf } from './motion.js';
 
 // The screen as it is now shown; st is null once the person has left it.
 export const A = { st: null };
@@ -116,9 +117,10 @@ const inside = (el) => el.parentElement?.closest('[data-own]');
 
 // What scrolls: a box, or the window when none is given.
 const topOf = (box) => (box ? box.getBoundingClientRect().top : 0);
-const heightOf = (box) => (box ? box.clientHeight : innerHeight);
+const heightOf = (box) => (box ? box.clientHeight * zoomOf(box) : innerHeight);
 export const scrolledBy = (box) => (box ? box.scrollTop : scrollY);
-export const scrollOn = (box, by) => (box ?? window).scrollBy(0, by);
+// by is as measured on screen.
+export const scrollOn = (box, by) => (box ?? window).scrollBy(0, by / zoomOf(box));
 // Whether something at top stands in what the box shows.
 export const inSight = (box, top) => top >= topOf(box) && top < topOf(box) + heightOf(box);
 

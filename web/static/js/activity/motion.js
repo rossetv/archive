@@ -4,6 +4,9 @@ export const still = matchMedia('(prefers-reduced-motion: reduce)');
 export const spring = () => getComputedStyle(document.documentElement).getPropertyValue('--easing-spring').trim() || 'ease-out';
 export const rect = (el) => el.getBoundingClientRect();
 
+// What el is drawn at. What a script measures on screen is that much more than what it sets inside.
+export const zoomOf = (el) => el?.currentCSSZoom || 1;
+
 // Lets el come from the rectangle it had, or that another thing has, to where it stands.
 export function slide(el, from, ms = 420) {
   if (still.matches) return undefined;
@@ -11,8 +14,9 @@ export function slide(el, from, ms = 420) {
   if (!to.width || !from.width) return undefined;
   const size = from.width / to.width;
   const pinned = Math.abs(size - 1) > 0.001 ? { transformOrigin: '0 0' } : {};
+  const zoom = zoomOf(el);
   return el.animate([
-    { ...pinned, transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${size})` },
+    { ...pinned, transform: `translate(${(from.left - to.left) / zoom}px, ${(from.top - to.top) / zoom}px) scale(${size})` },
     { ...pinned, transform: 'none' },
   ], { duration: ms, easing: spring() });
 }
@@ -45,6 +49,15 @@ export function pictureOf(el, put) {
   copy.setAttribute('aria-hidden', 'true');
   for (const n of [copy, ...copy.querySelectorAll('*')]) for (const name of ['id', 'role', 'data-k', 'data-f', 'data-key', 'data-main', 'name', 'autofocus']) n.removeAttribute(name);
   put(copy);
+  // Laid outside what made el large, it is made as large itself, and placed by what was measured on screen.
+  const zoom = zoomOf(el);
+  if (zoom !== zoomOf(copy.parentElement)) {
+    copy.style.zoom = zoom;
+    for (const side of ['left', 'top', 'width']) if (copy.style[side]) copy.style[side] = `${parseFloat(copy.style[side]) / zoom}px`;
+    // What bounds its lettering went by where it lay.
+    const bounded = copy.querySelectorAll('.dk-env, .rv-page');
+    el.querySelectorAll('.dk-env, .rv-page').forEach((n, i) => bounded[i].style.setProperty('--cq-max', getComputedStyle(n).getPropertyValue('--cq-max')));
+  }
   // A copy starts a box's scrolling over, and scrolls only where it lies.
   const copies = copy.querySelectorAll('*');
   [...el.querySelectorAll('*')].forEach((n, i) => {
@@ -67,10 +80,11 @@ function leave(from, frames, timing) {
 export function fly(from, to, end = 0.2) {
   if (!from?.isConnected || !to?.isConnected || still.matches) return undefined;
   const there = rect(to);
+  const zoom = zoomOf(from);
   return leave(from, (at) => {
     const size = there.width * 0.62 / at.width;
-    const x = there.left + there.width * 0.19 - at.left;
-    const y = there.top - 6 - at.top;
+    const x = (there.left + there.width * 0.19 - at.left) / zoom;
+    const y = (there.top - at.top) / zoom - 6;
     return [
       { transform: 'none', opacity: 1 },
       { transform: `translate(${x * 0.7}px, ${y * 0.62}px) scale(${0.45 + size / 2}) rotate(3deg)`, opacity: 1, offset: 0.55 },

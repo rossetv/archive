@@ -3,7 +3,7 @@
 // activity.js's.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { pictureOf, rect, slide, spring, still } from './motion.js';
+import { pictureOf, rect, slide, spring, still, zoomOf } from './motion.js';
 
 const OPEN_MS = 400;
 const CLOSE_MS = 280;
@@ -11,8 +11,8 @@ const BACK = 'cubic-bezier(.3, .1, .2, 1)';
 
 const TABBED = 'a[href], button:not(:disabled), input:not(:disabled, [type=hidden]), select:not(:disabled), textarea:not(:disabled), [tabindex]';
 
-// The rectangle a, as a cut into one that stands at b.
-const hole = (a, b) => `inset(${[a.top - b.top, b.right - a.right, b.bottom - a.bottom, a.left - b.left].map((n) => `${Math.max(0, n)}px`).join(' ')} round 14px)`;
+// The rectangle a, as a cut into one that stands at b and is drawn zoom times as large.
+const hole = (a, b, zoom) => `inset(${[a.top - b.top, b.right - a.right, b.bottom - a.bottom, a.left - b.left].map((n) => `${Math.max(0, n) / zoom}px`).join(' ')} round 14px)`;
 const whole = (el) => `inset(0px round ${getComputedStyle(el).borderTopLeftRadius || '0px'})`;
 
 // The picture that is in both sizes: marked with data-big, else the page or the envelope of what lies on the desk.
@@ -47,7 +47,7 @@ export function panel({ kind, label, shut }) {
 function uncover(view, a, page) {
   const { box, dim } = view;
   view.moves = [dim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240 })];
-  if (a) view.moves.push(box.animate([{ clipPath: hole(a, rect(box)) }, { clipPath: whole(box) }], { duration: OPEN_MS, easing: spring() }));
+  if (a) view.moves.push(box.animate([{ clipPath: hole(a, rect(box), zoomOf(box)) }, { clipPath: whole(box) }], { duration: OPEN_MS, easing: spring() }));
   const big = page && pictured(box);
   if (big) view.moves.push(slide(big, page, OPEN_MS));
 }
@@ -57,7 +57,7 @@ function cover(picture, at, b, dim, done) {
   const edge = whole(picture);
   dim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' });
   picture.animate(b
-    ? [{ clipPath: edge, opacity: 1 }, { opacity: 1, offset: 0.6 }, { clipPath: hole(b, at), opacity: 0 }]
+    ? [{ clipPath: edge, opacity: 1 }, { opacity: 1, offset: 0.6 }, { clipPath: hole(b, at, zoomOf(picture)), opacity: 0 }]
     : [{ opacity: 1 }, { opacity: 0 }], { duration: CLOSE_MS, easing: BACK, fill: 'forwards' }).finished.catch(() => {}).finally(done);
 }
 

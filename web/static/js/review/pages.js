@@ -1,7 +1,7 @@
 // The pages of the paper on top of the pile: where the doubt is on them, how close they are shown, and how they move.
 import { h, svg } from '../dom.js';
 import { icon } from '../icons.js';
-import { away, spring } from '../activity/motion.js';
+import { away, spring, zoomOf } from '../activity/motion.js';
 import { fadeOver, pageSrc, pageWidth, sharpen, standIn } from '../common.js';
 
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -16,8 +16,9 @@ const CLOSEST = 1.75;
 let ahead;
 
 export function fetchAhead(id) {
-  const column = document.querySelector('.rv-sheet .rv-pages')?.clientWidth;
-  if (!column) return;
+  const pages = document.querySelector('.rv-sheet .rv-pages');
+  if (!pages?.clientWidth) return;
+  const column = pages.clientWidth * zoomOf(pages);
   // Most open whole; one opened close on its doubt gets its sharper picture then.
   const image = new Image();
   image.src = pageSrc(id, 1, pageWidth(column));
@@ -37,7 +38,7 @@ function closeness(doubts, column, room) {
 function look(el) {
   const img = el.querySelector('img:not(.page-soft)');
   const r = el.getBoundingClientRect();
-  if (img?.getAttribute('src') && r.bottom > 0 && r.top < innerHeight) sharpen(img, el.clientWidth);
+  if (img?.getAttribute('src') && r.bottom > 0 && r.top < innerHeight) sharpen(img, el.clientWidth * zoomOf(el));
 }
 
 // A window moved to a screen of another density keeps its size, which no observer of sizes sees.
@@ -54,7 +55,7 @@ function sized(sheets, id, doubts) {
       const n = Number(el.dataset.page) || 1;
       // Once the column has been widened, its own width is the one shown.
       const k = !grown(el) || el.parentNode.style.width ? 1 : closeness(doubts, el.clientWidth, el.closest('.rv-sheet').clientWidth);
-      img.src = pageSrc(id, n, pageWidth(el.clientWidth * k));
+      img.src = pageSrc(id, n, pageWidth(el.clientWidth * zoomOf(el) * k));
       return;
     }
     look(el);
@@ -82,11 +83,12 @@ function boxes(doubts, page) {
 // A page taking its real height, above what is on screen, leaves that where it is.
 function keepingPlace(el, grow) {
   const sheet = el.closest('.rv-sheet');
-  const middle = sheet && sheet.getBoundingClientRect().top + sheet.clientHeight / 2;
+  const zoom = zoomOf(sheet);
+  const middle = sheet && sheet.getBoundingClientRect().top + sheet.clientHeight * zoom / 2;
   const seen = sheet && [...sheet.querySelectorAll('.rv-page')].find((p) => p.getBoundingClientRect().bottom > middle);
   const was = seen?.getBoundingClientRect().top;
   grow();
-  const by = seen ? seen.getBoundingClientRect().top - was : 0;
+  const by = seen ? (seen.getBoundingClientRect().top - was) / zoom : 0;
   if (by) sheet.scrollTop += by;
 }
 
@@ -165,20 +167,22 @@ export function frame(sheet, q, { smooth, point } = {}) {
     const rects = marks.filter((m) => m.parentNode === page).map((m) => m.getBoundingClientRect());
     box = { l: Math.min(...rects.map((r) => r.left)), r: Math.max(...rects.map((r) => r.right)), t: Math.min(...rects.map((r) => r.top)), b: Math.max(...rects.map((r) => r.bottom)) };
   }
+  // What is measured on screen is that much more than what is set inside.
+  const zoom = zoomOf(sheet);
   let k = 1;
-  if (phone() && box && point !== false) k = Math.min(1.75, (sheet.clientWidth - 40) / (box.r - box.l), (free * 0.8) / (box.b - box.t));
+  if (phone() && box && point !== false) k = Math.min(1.75, (sheet.clientWidth - 40) * zoom / (box.r - box.l), (free * 0.8) * zoom / (box.b - box.t));
   if (!(k >= 1.15)) k = 1;
   if (k > 1) {
-    const centre = ((box.l + box.r) / 2 - base.left) * k;
-    const width = base.width * k;
+    const centre = ((box.l + box.r) / 2 - base.left) / zoom * k;
+    const width = base.width / zoom * k;
     const x = Math.max(sheet.clientWidth - 16 - width, Math.min(16, sheet.clientWidth / 2 - centre));
     pages.style.setProperty('width', width + 'px');
     pages.style.setProperty('margin-left', x + 'px');
   }
   if (point === false) sheet.scrollTop = 0;
   else if (box) {
-    const middle = ((box.t + box.b) / 2 - base.top) * k + base.top - edge + sheet.scrollTop;
-    const fits = !phone() && box.b - edge + sheet.scrollTop < sheet.clientHeight - 60;
+    const middle = (((box.t + box.b) / 2 - base.top) * k + base.top - edge) / zoom + sheet.scrollTop;
+    const fits = !phone() && (box.b - edge) / zoom + sheet.scrollTop < sheet.clientHeight - 60;
     sheet.scrollTop = fits ? 0 : Math.max(0, middle - sheet.clientHeight / 3);
   } else {
     sheet.scrollTop = target && doubtPage(q) > 1 ? target.offsetTop - 4 : 0;
@@ -186,7 +190,7 @@ export function frame(sheet, q, { smooth, point } = {}) {
   if (smooth && !calm()) {
     const now = pages.getBoundingClientRect();
     if (Math.abs(now.width - was.width) > 1 || Math.abs(now.top - was.top) > 1) {
-      pages.animate([{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px) scale(${was.width / now.width})` }, { transform: 'none' }],
+      pages.animate([{ transform: `translate(${(was.left - now.left) / zoom}px, ${(was.top - now.top) / zoom}px) scale(${was.width / now.width})` }, { transform: 'none' }],
         { duration: 250, easing: spring() });
     }
   }
@@ -194,7 +198,7 @@ export function frame(sheet, q, { smooth, point } = {}) {
 }
 
 // Where a sheet's clear part starts, under the buttons at the top.
-const clearTop = (sheet) => sheet.getBoundingClientRect().top + parseFloat(getComputedStyle(sheet).paddingTop);
+const clearTop = (sheet) => sheet.getBoundingClientRect().top + parseFloat(getComputedStyle(sheet).paddingTop) * zoomOf(sheet);
 
 // The page at the top of the screen and how far down it that is, which a turned screen keeps.
 export function placeOf(sheet) {
@@ -208,7 +212,7 @@ export function placeOf(sheet) {
 export function goTo(sheet, place) {
   if (!place || !sheet.contains(place.page)) return;
   const r = place.page.getBoundingClientRect();
-  sheet.scrollTop += r.top + place.down * r.height - clearTop(sheet);
+  sheet.scrollTop += (r.top + place.down * r.height - clearTop(sheet)) / zoomOf(sheet);
 }
 
 // Puts content in the place of the page on show. how: 'next' has that one leave to the left and 'filed' has been seen
@@ -248,7 +252,7 @@ export function gestures(stage, { active, canBack, next, back, tap }) {
     if (!g.on && !zoomed() && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3) { g.on = true; stage.setPointerCapture(e.pointerId); }
     if (!g.on) return;
     g.dx = dx;
-    g.el.style.transform = `translateX(${dx > 0 && !canBack() ? dx * 0.2 : dx}px)`;
+    g.el.style.transform = `translateX(${(dx > 0 && !canBack() ? dx * 0.2 : dx) / zoomOf(g.el)}px)`;
   });
   const end = (e) => {
     if (!g) return;

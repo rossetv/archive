@@ -21,7 +21,12 @@
 .rv-mark.shown { display: block; }
 .rv-page.loading .rv-mark { display: none; }
 /* In proportion to the page, so that it looks the same in both sizes. */
-.rv-mark.cur { background-color: var(--colour-mark); outline-color: transparent; box-shadow: 0 0 0 .5cqw var(--colour-mark), 0 0 0 .95cqw var(--colour-accent); }
+.rv-mark.cur { --cq: min(1cqw, var(--cq-max, 1cqw)); background-color: var(--colour-mark); outline-color: transparent; box-shadow: 0 0 0 calc(var(--cq) * .5) var(--colour-mark), 0 0 0 calc(var(--cq) * .95) var(--colour-accent); }
+/* WebKit counts cqw in screen pixels where the page is zoomed, which the page's width as drawn bounds. */
+@media (width > 1680px) and (height > 940px) {
+  .dk-pile .rv-page { --cq-max: 4.6px; }
+  .dk-grown .rv-page { --cq-max: 6.4px; }
+}
 /* A locked file, or one that could not be opened. */
 .rv-page.blank { display: grid; place-content: center; aspect-ratio: 1 / var(--paper-ratio); background-color: #e4dfd3; color: #8a8376; }
 /* Printed on the same paper as the one on top. */
@@ -57,7 +62,7 @@
 .rv-answers.tall .btn { min-height: 48px; border-radius: 24px; font-size: var(--font-size-headline); }
 /* The box in the answers' place. */
 .editing .rv-answers { flex-direction: row; align-items: center; margin-top: 14px; }
-.editing .rv-chips:not(:empty) { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 8px; max-height: 30vh; overflow-y: auto; }
+.editing .rv-chips:not(:empty) { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 8px; max-height: calc(30vh / var(--window-scale)); overflow-y: auto; }
 .rv-chips .chip { max-width: 100%; height: auto; min-height: var(--size-control); padding-block: var(--space-6); white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .rv-chips .chip .t { line-height: var(--line-height-snug); }
 .rv-field .field { flex: 1; min-width: 0; height: 40px; }

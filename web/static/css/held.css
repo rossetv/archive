@@ -58,6 +58,14 @@
 .dk-error { margin-bottom: 12px; font-size: var(--font-size-callout); line-height: 1.4; color: var(--colour-bad); overflow-wrap: anywhere; }
 .dk-open.of-mail .dk-col .dk-mailacts { margin-top: 0; }
 
+/* WebKit counts cqw, which an envelope is drawn in, in screen pixels where the page is zoomed. Each is bounded by the
+   width it is drawn at. */
+@media (width > 1680px) and (height > 940px) {
+  .dk-post .dk-envs > button { --cq-max: 2.92px; }
+  .dk-post-large .dk-envs > button { --cq-max: 4.6px; }
+  .dk-mini { --cq-max: .52px; }
+}
+
 /* ---- a lower window, 900 to 1179, and one column ---- */
 @media (width >= 900px) and (height < 862px) {
   .dk-post .dk-envs { height: 184px; }

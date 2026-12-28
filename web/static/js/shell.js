@@ -247,12 +247,25 @@ function renderChrome() {
   if (!recovering && can('upload')) tabs.push(['plus', 'Add', openPicker]);
   if (!recovering && mayTrash()) tabs.push(['trash', 'Trash']);
   if (!recovering) tabs.push(['settings', 'Settings']);
-  drawNav(nav, tabs, route === 'doc' ? 'library' : route);
+  drawNav(nav, tabs);
+}
+
+// The tab to light. A document lies under Trash where its line above the title leads back there, which is so only
+// for whoever may open the Trash. A phone's bar has no Trash.
+function tabOn() {
+  const route = state.route.name;
+  if (route !== 'doc') return route;
+  if (phone.matches) return 'library';
+  const back = parts.page.querySelector('.along .back');
+  if (back) return back.getAttribute('href').startsWith('#/trash') ? 'trash' : 'library';
+  // Not drawn yet: the light stays where it is, so that it does not slide away and back.
+  const gone = parts.page.querySelector('.column > .empty');
+  return (!gone && parts.nav.querySelector('a.on')?.dataset.tab) || 'library';
 }
 
 // On a phone the buttons take the place of the pages seldom opened, which the account menu then holds.
 // The tabs stay the same elements from page to page, so that the lit piece can slide and the focus stays.
-function drawNav(nav, tabs, on) {
+function drawNav(nav, tabs) {
   const names = tabs.map(([k]) => k).join();
   if (nav.dataset.tabs !== names) {
     nav.dataset.tabs = names;
@@ -264,14 +277,19 @@ function drawNav(nav, tabs, on) {
     // Their sizes change with the window's width and the arrival of a font.
     for (const a of links) parts.sizes.observe(a);
   }
-  for (const a of nav.querySelectorAll('a')) {
-    const k = a.dataset.tab;
-    a.classList.toggle('on', on === k);
-    if (on === k) a.setAttribute('aria-current', 'page');
+  const activity = nav.querySelector('a[data-tab="activity"]');
+  activity?.querySelector('.n')?.remove();
+  if (state.waiting > 0) activity?.append(h('span', { class: 'n', 'aria-label': state.waiting + ' waiting' }, state.waiting));
+  mark();
+}
+
+function mark() {
+  const on = tabOn();
+  for (const a of parts.nav.querySelectorAll('a')) {
+    const lit = a.dataset.tab === on;
+    a.classList.toggle('on', lit);
+    if (lit) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
-    if (k !== 'activity') continue;
-    a.querySelector('.n')?.remove();
-    if (state.waiting > 0) a.append(h('span', { class: 'n', 'aria-label': state.waiting + ' waiting' }, state.waiting));
   }
   light();
 }
@@ -385,6 +403,9 @@ export function mount(app) {
   scrolled();
   for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, onKeyboard);
   phone.addEventListener('change', renderChrome);
+  // A document moves into or out of the Trash with its page still open.
+  new MutationObserver(() => { if (state.route.name === 'doc' && tabOn() !== parts.nav.querySelector('a.on')?.dataset.tab) mark(); })
+    .observe(parts.page, { childList: true, subtree: true, attributeFilter: ['href'] });
   listenForUploads();
   loadStyles('shell');
   return { page: parts.page, entryRoot: parts.entryMain, barHost: parts.barHost, navLine: parts.navLine };

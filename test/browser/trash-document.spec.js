@@ -2,7 +2,7 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
 const { openDetails, closeDetails } = require('./support/helpers');
-const { addTrashed, addAsked, headers, grow, sheet } = require('./support/trash');
+const { addTrashed, addAsked, headers, throwAway, grow, sheet } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -470,4 +470,23 @@ test('throwing away from the page says until when, and the Undo turns it into th
   await expect(said(page, `“${title}” is back in `)).toBeVisible();
   await expect(page.locator('.toast').getByRole('button', { name: 'Open' })).toBeVisible();
   expect(await inTrash(page, id)).toBe(false);
+});
+
+const current = (page, name) => expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name })).toHaveAttribute('aria-current', 'page');
+
+test('the bar lights Trash while the open document lies there, and Library once it is out', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/#/doc/${id}`);
+  await current(page, 'Trash');
+  await page.locator('.td-kept').getByRole('button', { name: 'Put it back' }).click();
+  await current(page, 'Library');
+  // Thrown away elsewhere, with the page still open.
+  await throwAway(page, standin, [id]);
+  await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
+  await current(page, 'Trash');
+  // A phone's bar has no Trash to light.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await current(page, 'Library');
 });

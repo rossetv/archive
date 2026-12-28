@@ -332,11 +332,10 @@ test('"/" after a search takes its words as a whole, so what is typed replaces t
   const found = page.waitForResponse((r) => new URL(r.url()).searchParams.has('q'));
   await (await searchBox(page)).fill('records');
   await found;
-  const [{ id }] = await seeded(page);
-  await page.evaluate((to) => { location.hash = `#/doc/${to}`; }, id);
-  await expect(bar(page)).toBeVisible();
-  await page.keyboard.press('/');
   const box = page.getByRole('combobox', { name: 'Search' });
+  // Out of the box, as someone who has gone on to look at what was found.
+  await box.blur();
+  await page.keyboard.press('/');
   await expect(box).toBeFocused();
   await expect(box).toHaveValue('records');
   await page.keyboard.type('rent');

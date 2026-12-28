@@ -788,6 +788,22 @@ test('with nothing filed, new words saved on the sheet bring up no message over 
   expect(await messages(page).count()).toBe(0);
 });
 
+// A row drawn again under a finger takes no press.
+for (const [state, over, unread] of [
+  ['finished', {}, false],
+  ['stopped by a changed instruction not yet read', { key: '', name: BRITISH, rules: [BRITISH], state: 'stopped', why: 'rule_changed' }, true],
+]) {
+  test(`the row of a run ${state} stays in place while nothing about it changes`, async ({ page }) => {
+    await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [made({ way: 'redo', ...over })] } }));
+    if (unread) await page.route('**/api/rules', () => {});
+    await page.goto('/#/settings/rules');
+    const close = await page.locator('.job').getByRole('button', { name: /^Close/ }).elementHandle();
+    // There is nothing to wait for but time: several times as long as the shortest wait before a row could be drawn again.
+    await page.waitForTimeout(500);
+    expect(await close.evaluate((el) => el.isConnected)).toBe(true);
+  });
+}
+
 test.describe('the question before “Undo all” in a panel', () => {
   const list = (page) => question(page, 'What changed');
   const asked = (page) => page.getByRole('group', { name: 'Undo all' });

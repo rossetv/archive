@@ -565,7 +565,8 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
   let states = null;
   // Runs just started, whose first row is to be brought into sight.
   let wanted = [];
-  let unread = false;
+  // Rows whose instructions the screen has not read yet.
+  let unread = [];
   let again;
   // How many an undo put back, which the run's own count does not tell.
   const undone = new Map();
@@ -595,9 +596,9 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
       // What it changed may all be out of sight, where the list still has its Undo.
       if ((run.changed > 0 || run.can.includes('undo')) && !run.undone) acts.push(button('see', 'See what changed', () => changes(ctx, run.id)));
       // On the attribute's page only the newest run speaks for how things stand now.
-      const subject = w.check && !run.undone && (!key || newest) && subjectOf(run);
+      const subject = w.check && !run.undone && (!key || newest) ? subjectOf(run) : null;
       // The screen may not have read its instructions yet, and says so with undefined.
-      if (subject === undefined && onEdit) unread = true;
+      if (subject === undefined && onEdit) unread.push(run);
       // The question stands under the rows as a whole, which a later look draws anew.
       if (subject) acts.push(button('check', seesAll(ctx) ? `Check the ${count(run.documents)} filed ones too` : 'Check filed ones too', () => { ask(ctx, subject, { name: run.name, at: el }); }));
       // The attribute's page goes on offering what can still be taken up, so its row has nothing to close.
@@ -630,10 +631,10 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
     if (next === drawn) return;
     drawn = next;
     const at = el.contains(document.activeElement) ? document.activeElement.dataset.k : null;
-    unread = false;
+    unread = [];
     const rows = shown.map((r, i) => [r, row(r, i === 0)]);
     clearTimeout(again);
-    if (unread && !gone) again = setTimeout(() => { drawn = ''; draw(); }, 100);
+    if (unread.length && !gone) again = setTimeout(lookAgain, 100);
     el.hidden = !rows.length;
     el.replaceChildren(...rows.map(([, x]) => x.el));
     // A change of state is told; the counts moving under it are not.
@@ -644,6 +645,13 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
     }
     states = now;
     if (at) (el.querySelector(`[data-k="${at}"]`) || el.querySelector(`[data-run="${at.split('-')[0]}"] button`) || el.querySelector('button'))?.focus({ preventScroll: true });
+  }
+
+  // Drawn again only once there is something to add: a row replaced meanwhile takes no press.
+  function lookAgain() {
+    if (unread.every((run) => subjectOf(run) === undefined)) { again = setTimeout(lookAgain, 100); return; }
+    drawn = '';
+    draw();
   }
 
   // The row and not the list: the middle of a long one is older rows, and the middle of the screen is clear of the bars.

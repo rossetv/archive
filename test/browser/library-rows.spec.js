@@ -197,9 +197,12 @@ test('a row keeps its names after a visit to Settings', async ({ page, isMobile 
     await page.goto(`/#/settings/${settingsPage}`);
     await expect(page.locator('.spage h1')).toBeVisible();
     await page.goto('/#/library');
-    await patch(page, named);
     const meta = row(page, first.id).locator('.meta');
-    await expect(meta.locator('> span', { hasText: 'Acme Energy' }), `after ${settingsPage}`).toBeVisible();
-    await expect(meta.locator('> .coll:not(.sep)'), `after ${settingsPage}`).toBeVisible();
+    // The Library may not be drawn yet, and its own answer puts back a row patched before it.
+    await expect(async () => {
+      await patch(page, named);
+      await expect(meta.locator('> span', { hasText: 'Acme Energy' }), `after ${settingsPage}`).toBeVisible({ timeout: 1000 });
+      await expect(meta.locator('> .coll:not(.sep)'), `after ${settingsPage}`).toBeVisible({ timeout: 1000 });
+    }).toPass();
   }
 });

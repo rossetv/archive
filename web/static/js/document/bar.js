@@ -361,9 +361,10 @@ function update(old, next) {
   while (old.childNodes.length > wanted.length) old.lastChild.remove();
 }
 
-// What a phone's top row gives up, in turn, where it does not fit: how many pages, Enlarge, the words sought,
-// while a page number is typed the tools, and at last the single row.
-const GIVE_WAY = ['short', 'bare', 'wordless', 'typing', 'wrapped'];
+// What a phone's top row gives up, in turn, where it does not fit: the warning beside the account button (Activity
+// says it too), how many pages, Enlarge, the words sought, while a page number is typed the tools, and at last
+// the single row.
+const GIVE_WAY = ['unwarned', 'short', 'bare', 'wordless', 'typing', 'wrapped'];
 
 // On a wide screen the bar stays inside the reader's column, where its controls fit there.
 export function placeBar() {

@@ -318,7 +318,25 @@ test('on a phone 320 wide nothing of the bar is cut off, with a search and a cou
   await fits();
 });
 
-test('a long title unfolding and folding again moves nothing that is being read', async ({ page, samples }) => {
+test('on a phone the warning beside the account button gives way before anything of the bar', async ({ page, isMobile, samples }) => {
+  test.skip(!isMobile, 'a phone’s width');
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.route('**/api/me', async (route) => {
+    const answer = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...answer, warnings: [{ key: 'llm', title: 'AI', state: 'bad', summary: 'The AI provider refuses the key' }] } });
+  });
+  const warning = page.locator('.top .health');
+  await open(page, samples.agreement);
+  await expect(counter(page)).toHaveText('1 of 48');
+  await expect(pressed(page, 'Enlarge')).toBeVisible();
+  await expect(warning).toBeHidden();
+  // Where there is room for both, it stays.
+  await page.goto(`/#/doc/${samples.receipt}`);
+  await expect(pressed(page, 'Enlarge')).toBeVisible();
+  await expect(warning).toBeVisible();
+});
+
+test('a long title unfolding and folding again moves nothing that is being read',async ({ page, samples }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route(`**/api/documents/${samples.bill}`, async (route) => {
     const response = await route.fetch();

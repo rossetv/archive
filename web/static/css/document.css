@@ -14,6 +14,9 @@
 .callout > div, .btn.keep { min-width: 0; }
 .btn.keep { flex: 0 1 auto; }
 .btn.keep span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A phone's bar with no room beside the warning next to the account button: the warning gives way, with its room. */
+body:has(.bar.doc.unwarned) { --top-used: calc(var(--size-touch) + var(--space-8)); }
+body:has(.bar.doc.unwarned) .top .health { display: none; }
 /* A phone's line on the tabs, which holds the question or says the document is in the Trash. */
 .nav .ask-host { display: flex; flex: 1; min-width: 0; }
 .nav .ask-line { display: flex; flex: 1; flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--space-10); min-width: 0; padding: 0 var(--space-12) 0 var(--space-16); border-radius: 0; font-size: var(--font-size-callout); font-weight: var(--font-weight-semibold); line-height: var(--line-height-body); letter-spacing: 0; color: var(--colour-text-primary); }

@@ -443,7 +443,7 @@ test.describe('many for one reason', () => {
       await w.until(() => w.toasts.length);
       return { sent: w.sent().map((c) => [c.path, c.body.op, c.body.what, c.body.ids.length, c.body.ids.includes(7)]), said: w.toasts[0].text, show: w.show() };
     });
-    expect(got).toEqual({ sent: [['/api/bulk', 'rerun', 'retry', 500, false], ['/api/bulk', 'rerun', 'retry', 1, false]], said: 'Reading 501 documents again', show: 'end' });
+    expect(got).toEqual({ sent: [['/api/bulk', 'rerun', 'retry', 500, false], ['/api/bulk', 'rerun', 'retry', 1, false]], said: 'Trying 501 documents again', show: 'end' });
   });
 
   for (const made of [true, false]) {
@@ -457,7 +457,7 @@ test.describe('many for one reason', () => {
         return { sent: w.sent().length, said: w.toasts[0].text, left: w.s.left };
       }, made);
       expect(got.sent).toBe(1);
-      expect(got.said).toMatch(made ? /^Reading 2 documents again/ : /^Not read again/);
+      expect(got.said).toMatch(made ? /^Trying 2 documents again/ : /^Not read again/);
       expect(got.left).toBe(made ? 0 : 2);
     });
   }

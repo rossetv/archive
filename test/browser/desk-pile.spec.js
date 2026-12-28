@@ -38,7 +38,7 @@ test('Retry all covers the papers older than the rows the desk was sent', async 
   await expect(bar(page)).toContainText('It happened to 60 papers. Nothing is lost.');
   await page.waitForTimeout(400);
   await button(bar(page), 'Retry all 60').click();
-  await expect(page.locator('.toasts')).toContainText('Reading 60 documents again');
+  await expect(page.locator('.toasts')).toContainText('Trying 60 documents again');
   expect(sent).toMatchObject({ op: 'rerun', what: 'retry' });
   expect(sent.ids.sort((a, b) => a - b)).toEqual(docs.map((d) => d.id));
 });

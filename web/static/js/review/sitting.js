@@ -1067,7 +1067,7 @@ function retryAll() {
     if (!stillHere()) return;
     ctx.refreshMe();
     forward('filed');
-    ctx.toast(`Reading ${plural(count, 'document')} again`, { kind: 'ok' });
+    ctx.toast(`Trying ${plural(count, 'document')} again`, { kind: 'ok' });
   }, 'Not read again');
 }
 

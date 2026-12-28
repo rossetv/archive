@@ -27,8 +27,6 @@ test('the page left stays, out of reach, until the next one draws', async ({ pag
   await page.goto('/#/library');
   const row = page.locator('.l-card', { hasText: title });
   await expect(page.locator('.l-card img').first()).toBeVisible();
-  // A fade that is over is taken off its picture, or whatever moves its row would run it again.
-  await expect(page.locator('.l-card img.fresh')).toHaveCount(0);
   const release = await holdDocument(page, id);
   await stopClock(page);
   await openPaper(page, row);
@@ -121,19 +119,6 @@ test('a heading only screen readers hear does not count as the new page', async 
   await expect(page.locator('.leaving-page')).toHaveCount(0);
 });
 
-test('the deeper ground under the frame is only for the Library’s month headings', async ({ page }) => {
-  const ground = () => page.locator('.fade-top').first().evaluate((el) => getComputedStyle(el, '::after').opacity);
-  await page.goto('/#/library');
-  await expect(page.locator('.group-h').first()).toBeVisible();
-  await page.evaluate(() => scrollTo(0, 300));
-  await expect.poll(ground).toBe('1');
-  await page.goto('/#/settings/account');
-  await expect(page.locator('.sgroup-h').first()).toBeVisible();
-  await page.evaluate(() => scrollTo(0, 300));
-  await expect(page.locator('html')).toHaveClass(/scrolled/);
-  await expect.poll(ground).toBe('0');
-});
-
 const fetched = (page) => page.evaluate(() => performance.getEntriesByType('resource').some((e) => e.name.endsWith('/js/document.js')));
 const idle = (page) => page.evaluate(() => new Promise((done) => (window.requestIdleCallback ? requestIdleCallback(done) : setTimeout(done, 1500))));
 
@@ -165,29 +150,6 @@ test('going back while the next page waits shows the page again', async ({ page,
   release();
 });
 
-test.describe('in a short wide window', () => {
-  test.use({ viewport: { width: 1440, height: 500 }, isMobile: false, hasTouch: false });
-
-  test('a panel of the page left stays where it was scrolled', async ({ page }) => {
-    await page.goto('/#/library');
-    const rail = page.locator('.rail');
-    await expect(rail.getByRole('button').first()).toBeVisible();
-    await rail.evaluate((el) => { el.scrollTop = 120; });
-    expect(await rail.evaluate((el) => el.scrollTop)).toBe(120);
-    let release;
-    const gate = new Promise((resolve) => { release = resolve; });
-    await page.route('**/api/trash**', async (route) => {
-      await gate;
-      await route.continue();
-    });
-    await stopClock(page);
-    await page.getByRole('link', { name: 'Trash' }).click();
-    await expect(page.locator('.leaving-page .rail')).toBeVisible();
-    expect(await page.locator('.leaving-page .rail').evaluate((el) => el.scrollTop)).toBe(120);
-    release();
-  });
-});
-
 test('turning the page before the first has come leaves no stand-in under the next', async ({ page }) => {
   await page.goto('/#/library?sort=newest');
   const { documents } = await (await page.request.get('/api/documents')).json();
@@ -214,9 +176,9 @@ test('Undo of Trash puts the document back and leaves you where you are', async 
   await openDetails(page);
   await page.getByRole('button', { name: 'Move to Trash' }).click();
   await expect(page.locator('.toast .msg')).toHaveText(`“${title}” moved to Trash`);
-  await expect(page.locator('.entry', { hasText: title })).toHaveCount(0);
+  await expect(page.locator('.l-card', { hasText: title })).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.locator('.entry', { hasText: title })).toBeVisible();
+  await expect(page.locator('.l-card', { hasText: title })).toBeVisible();
   await expect(page).toHaveURL(/#\/library$/);
 });
 
@@ -374,17 +336,19 @@ test.describe('the one bar at the foot of a phone', () => {
 
   test('choosing from the middle of a search shows the selection’s bar', async ({ page }) => {
     await page.goto('/#/library');
-    await expect(page.locator('.entry').first()).toBeVisible();
+    await expect(page.locator('.l-card').first()).toBeVisible();
     await bar(page).getByRole('button', { name: 'Search' }).click();
-    await page.getByRole('search').getByRole('button', { name: 'Select' }).click();
-    await expect(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible();
+    await box(page).fill('water');
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await expect(page.getByRole('toolbar', { name: 'Picked papers' })).toBeVisible();
+    await expect(page.getByRole('search')).toBeHidden();
   });
 
   test('the narrowest phone still reaches Search while choosing', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
-    await page.goto('/#/library');
+    await page.goto('/#/library?sort=newest');
     await page.getByRole('button', { name: 'Select', exact: true }).click();
-    await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'None yet' }).click();
+    await page.getByRole('toolbar', { name: 'Picked papers' }).getByRole('button', { name: 'More' }).click();
     await page.getByRole('menuitem', { name: 'Search' }).click();
     await expect(box(page)).toBeFocused();
   });

@@ -1,5 +1,4 @@
 // What the parts of the Activity screen share.
-import { h } from '../dom.js';
 import { getActivity, setActivity } from '../library/context.js';
 import { zoomOf } from './motion.js';
 
@@ -35,8 +34,6 @@ export function settled(by) {
   else if (getActivity()) setActivity({ ...getActivity(), settled: add(getActivity().settled) });
 }
 
-export const count = (text) => h('span', { class: 'fn t3 count-note' }, text);
-
 const key = (el) => el.dataset.key || `${el.tagName} ${el.className}`;
 const typing = (el) => el.contains(document.activeElement) && document.activeElement.matches('input');
 // In use: the person is on it, or has typed something that has not been sent.
@@ -45,7 +42,7 @@ const inUse = (el) => el.contains(document.activeElement) || [...el.querySelecto
 export const REACHABLE = 'a[href], button:not(:disabled)';
 
 // Gives the keyboard to what now stands where the thing it was on stood, or failing that before it.
-export function focusNear(shown, at) {
+function focusNear(shown, at) {
   const all = [...shown.children];
   let to = [...all.slice(at), ...all.slice(0, at).reverse()]
     .map((el) => (el.matches(REACHABLE) ? el : el.querySelector(REACHABLE))).find(Boolean);
@@ -91,7 +88,7 @@ export function patch(shown, fresh) {
   let lost = -1;
   [...shown.children].forEach((el, i) => {
     if (kept.has(el) || typing(el)) return;
-    if (el.matches('a.entry, .dk-doc') && el === document.activeElement) rowGone = true;
+    if (el.matches('.dk-doc') && el === document.activeElement) rowGone = true;
     else if (el.contains(document.activeElement)) lost = i;
     el.remove();
   });
@@ -111,8 +108,7 @@ export function patch(shown, fresh) {
 }
 
 // The rows that hold a place. What has its own drawing is one thing, whatever is in it.
-const ROWS = '.li, a.entry, .chg-line, .chg-row, [data-k], [data-own]';
-const HEADS = 'h2, .lately-day';
+const ROWS = '.chg-line, .chg-row, [data-k], [data-own]';
 const inside = (el) => el.parentElement?.closest('[data-own]');
 
 // What scrolls: a box, or the window when none is given.
@@ -124,17 +120,13 @@ export const scrollOn = (box, by) => (box ?? window).scrollBy(0, by / zoomOf(box
 // Whether something at top stands in what the box shows.
 export const inSight = (box, top) => top >= topOf(box) && top < topOf(box) + heightOf(box);
 
-// What stands in the middle of the screen is what is being read. An open group is followed wherever it goes, by
-// the row there or else as a whole, and a document is held even where a group above it moves.
+// What stands in the middle of the screen is what is being read.
 function reading(shown, box) {
   const { x, width } = shown.getBoundingClientRect();
   const at = document.elementFromPoint(x + width / 2, topOf(box) + heightOf(box) / 2);
   if (!at || !shown.contains(at)) return [];
-  const own = at.closest('[data-own]');
-  if (own) return [own];
-  const group = at.closest('.chg');
-  const open = group?.querySelector(':scope > [aria-expanded="true"]');
-  return (open ? [at.closest('.chg-row'), group] : [at.closest('a.entry, [data-k]')]).filter(Boolean);
+  const found = at.closest('[data-own]') ?? at.closest('[data-k]');
+  return found ? [found] : [];
 }
 
 // Runs a change to the screen with what is being read left where it is. The browser's own scroll anchoring
@@ -142,7 +134,7 @@ function reading(shown, box) {
 export function hold(shown, change, box = null) {
   const scrolled = scrolledBy(box) > 0;
   // Failing that, what is first in view. Rows before headings: what is added under one must not push them down.
-  const inView = scrolled ? [ROWS, HEADS].flatMap((what) => [...shown.querySelectorAll(what)])
+  const inView = scrolled ? [ROWS, 'h2'].flatMap((what) => [...shown.querySelectorAll(what)])
     .filter((el) => !inside(el) && inSight(box, el.getBoundingClientRect().top)) : [];
   // What has no box of its own, such as one that only wraps, measures 0 wherever it is.
   const seen = scrolled ? [...reading(shown, box), ...inView].filter((el) => el.getClientRects().length).map((el) => {

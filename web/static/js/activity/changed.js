@@ -13,21 +13,15 @@ const SHOWN = 8;
 
 const clock = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
-function dayName(at, now) {
-  if (at.toDateString() === now.toDateString()) return 'Today';
-  const year = at.getFullYear() === now.getFullYear() ? undefined : 'numeric';
-  return at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year });
-}
-
 // The entries, newest first, as days of lines: a document is one, and so is a run of changes by one maker, at most
 // ten minutes from one to the next. Only another maker's change splits a run, so it stands where its newest change does.
-export function days(entries, now = new Date()) {
+export function days(entries) {
   const out = [];
   let last;
   for (const e of entries) {
     const at = new Date(e.at);
     const date = at.toDateString();
-    if (out.at(-1)?.date !== date) out.push({ date, name: dayName(at, now), lines: [] });
+    if (out.at(-1)?.date !== date) out.push({ date, lines: [] });
     const day = out.at(-1);
     if (e.document) {
       day.lines.push({ document: e.document });

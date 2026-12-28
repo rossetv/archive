@@ -70,8 +70,6 @@ button.dk-doc:active .dk-pg { translate: 0 -1px; }
 .dk-env .pm { right: calc(var(--cq) * 14); top: calc(var(--cq) * 6); width: calc(var(--cq) * 19); height: calc(var(--cq) * 19); border: calc(var(--cq) * .5) solid rgb(42 37 29 / 38%); border-radius: 50%; }
 .dk-env .pm::after { content: ''; position: absolute; inset: calc(var(--cq) * 2.2); border: calc(var(--cq) * .4) solid rgb(42 37 29 / 34%); border-radius: 50%; }
 .dk-env .fg { right: calc(var(--cq) * 5); bottom: calc(var(--cq) * 25); padding: calc(var(--cq) * 1.2) calc(var(--cq) * 2.4); border: calc(var(--cq) * .7) solid #b4442f; border-radius: calc(var(--cq) * 1.4); color: #b4442f; font-size: calc(var(--cq) * 4.4); font-weight: 800; letter-spacing: .05em; text-transform: uppercase; rotate: -7deg; opacity: .88; }
-@media (hover: hover) { .dk-stack > button:hover .dk-env { filter: brightness(1.05); } }
-.dk-stack > button:focus-visible { outline-offset: 2px; }
 
 /* ---- notes ---- */
 .dk-tone-claude { --n0: #f3d98f; }

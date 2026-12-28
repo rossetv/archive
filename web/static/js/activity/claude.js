@@ -11,7 +11,7 @@ import { grow, shrink } from './grow.js';
 import { sheet } from './things.js';
 import { A, guarded } from './ui.js';
 
-export const plural = (n) => (n === 1 ? '1 document' : `${n} documents`);
+const plural = (n) => (n === 1 ? '1 document' : `${n} documents`);
 
 // What is left to take up in a run.
 export function stops(r) {

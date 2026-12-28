@@ -1,6 +1,6 @@
 /* Everything that came in or changed lately: one column, day by day. */
 
-.dk-lhead { display: flex; flex: none; justify-content: flex-start; align-items: center; gap: 24px; padding: 22px 84px 14px 36px; }
+.dk-lhead { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 24px; padding: 22px 84px 14px 36px; }
 .dk-lhead h2 { font-size: 28px; line-height: 40px; letter-spacing: var(--letter-spacing-title); color: var(--colour-text-strong); }
 .dk-days { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; padding: 6px 36px 40px; }
 .dk-day { display: grid; grid-template-columns: 128px minmax(0, 1fr); padding: 26px 0; border-top: 1px solid var(--colour-line); }

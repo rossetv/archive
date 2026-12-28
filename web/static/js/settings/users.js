@@ -260,11 +260,26 @@ async function fill(p, arg) {
       told = '';
       put();
       drawAll();
-      const answer = await saveNow(p, resource, (copy) => {
+      // Also run by a "Try again" pressed after no answer came.
+      const done = async (answer) => {
+        if (!p.open) return;
+        told = ended(answer);
+        const [kind, id] = resource.split('/');
+        const list = kind === 'user' ? state.users : state.groups;
+        const i = list.findIndex((x) => x.id === Number(id));
+        if (i >= 0 && answer.name) list[i] = answer;
+        drawAll();
+        // What this person may see has changed: Settings is drawn anew by it.
+        if (cost.perms.length || cost.allCollections || cost.collections.length) await ctx.refreshMe().catch(() => {});
+        if (!p.open) return;
+        await again();
+      };
+      await saveNow(p, resource, (copy) => {
         change(copy);
         if (end) copy.end_sign_in = true;
       }, {
         at: where,
+        done,
         undo: () => { back(); drawAll(); },
         ask: (e) => {
           if (!e.newSignIn) return false;
@@ -272,17 +287,6 @@ async function fill(p, arg) {
           return true;
         },
       });
-      if (!answer || !p.open) return;
-      told = ended(answer);
-      const [kind, id] = resource.split('/');
-      const list = kind === 'user' ? state.users : state.groups;
-      const i = list.findIndex((x) => x.id === Number(id));
-      if (i >= 0 && answer.name) list[i] = answer;
-      drawAll();
-      // What this person may see has changed: Settings is drawn anew by it.
-      if (cost.perms.length || cost.allCollections || cost.collections.length) await ctx.refreshMe().catch(() => {});
-      if (!p.open) return;
-      await again();
     };
     const q = toll(cost, state.collections);
     if (!q) { save(false); return; }

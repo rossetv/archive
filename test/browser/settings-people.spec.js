@@ -585,3 +585,21 @@ test.describe('taking your own rights away', () => {
     expect((await read(page.request, '/api/me')).perms || []).not.toContain('manage_settings');
   });
 });
+
+test('what a change ended is still told when only trying it again got an answer', async ({ page, standin, playwright, expectError }) => {
+  const [extra, one] = await as(playwright, standin, 'alex', async (api) => {
+    const first = await group(api, 'Retry first', {});
+    return [await group(api, 'Retry second', {}), await person(api, 'Retry Person', [first.id])];
+  });
+  expectError(0, `/api/users/${one.id}`);
+  let lost = false;
+  await page.route(`**/api/users/${one.id}`, async (route) => {
+    if (!lost) { lost = true; return route.abort(); }
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...await response.json(), invites_ended: 1 } });
+  });
+  await page.goto(`/#/settings/users/${one.id}`);
+  await chip(page, extra.name).click();
+  await panel(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(panel(page)).toContainText('1 unused invite ended.');
+});

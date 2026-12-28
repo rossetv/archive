@@ -175,7 +175,7 @@ export async function values(p, detail, { changed }) {
     const many = vs.length > 1;
     confirm({
       title: `Delete ${calledAll(vs)}?`, at, yes: 'Delete', keep: 'Keep', danger: true, impact: () => reach(vs), extra: listed(vs),
-      text: (i) => `${many ? 'They are' : 'It is'} cleared from ${affected(ctx, i)}, which keep everything else. This can’t be undone.`,
+      text: (i) => `${many ? 'They are' : 'It is'} cleared from ${affected(ctx, i).replace(/,$/, '')}, which keep everything else. This can’t be undone.`,
     }, async () => {
       if (many) await api.post(`${base}/delete`, { ids: vs.map((v) => v.id) });
       else await api.del(`${base}/${vs[0].id}`);

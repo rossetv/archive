@@ -218,6 +218,8 @@ export async function detailPage(side, p, key, { changed }) {
     .sort((x, y) => Boolean(x.builtin) - Boolean(y.builtin));
 
   const fill = button('Fill in older documents', () => ask(ctx, { key, way: a.rule_edited ? 'redo' : 'fill' }, { name: a.name, at: fill }), 'small');
+  // Once the rule is edited the button beside it goes through everything, at a higher cost: this one fills only the empty.
+  const older = button('Fill in older ones', () => ask(ctx, { key, way: 'fill' }, { name: a.name, at: older }), 'small ghost');
   const merge = button('Merge into another…', () => chooseTarget(), 'small ghost');
   const remove = button('Delete', () => deleteAttribute(ctx, { key, builtin: a.builtin, name: a.name, kind: a.kind, on: a.on }, gone, { p, at: foot }), 'small ghost');
   const paintFoot = () => {
@@ -225,9 +227,10 @@ export async function detailPage(side, p, key, { changed }) {
       : !counted ? 'Check filed ones too' : `Check the ${count(all.filed)} filed ${all.filed === 1 ? 'one' : 'ones'} too`;
     // A stopped run's row may offer the same, and one such button is enough.
     fill.hidden = !a.on || running || (counted && !all.filed) || rule.value !== typed || Boolean(jobs.querySelector('[data-k$="-check"]'));
+    older.hidden = !a.rule_edited || !a.on || running || (counted && !all.filed);
     merge.hidden = !(full && !a.by_archive && targets().length);
     remove.hidden = !full;
-    foot.hidden = fill.hidden && merge.hidden && remove.hidden;
+    foot.hidden = fill.hidden && older.hidden && merge.hidden && remove.hidden;
   };
 
   const gone = async (what) => {
@@ -326,7 +329,7 @@ export async function detailPage(side, p, key, { changed }) {
   const list = LISTED.includes(a.kind) && await values(p, () => a, { changed: () => recount() });
   if (!here()) return;
 
-  foot.append(fill, merge, remove);
+  foot.append(fill, older, merge, remove);
   paintHead();
   paintFoot();
   if (!a.by_archive) draw();

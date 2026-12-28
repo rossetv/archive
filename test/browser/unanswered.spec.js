@@ -217,19 +217,19 @@ test.describe('on the document page', () => {
     await openDetails(page);
     await button(page, 'Move to Trash').click();
     await expect(page).toHaveURL(/#\/library/);
-    await expect(toast(page)).toContainText('moved to Trash');
+    await expect(toast(page)).toContainText('is in the Trash until');
   });
 
-  test('a Restore that had gone through says so', async ({ page, standin, expectError }) => {
+  test('a put back that had gone through says so', async ({ page, standin, expectError }) => {
     const { id } = await addDocument(page, standin);
     expect((await page.request.post(`/api/documents/${id}/trash`, { headers: headers(standin) })).ok()).toBe(true);
     await page.goto(`/#/doc/${id}`);
     await losing(page, standin, expectError, `**/api/documents/${id}/restore`, { method: 'POST' });
-    // A phone has Restore on its tabs.
-    const notice = page.locator(page.viewportSize().width < 700 ? '.nav-line' : ':is(.doc-side, .doc-top) .callout');
-    await notice.getByRole('button', { name: 'Restore' }).click();
-    await expect(toast(page)).toContainText('Restored');
-    await expect(notice.getByRole('button', { name: 'Restore' })).toHaveCount(0);
+    // A phone has it on its tabs.
+    const notice = page.locator(page.viewportSize().width < 700 ? '.nav-line' : ':is(.doc-side, .doc-top) .td-kept');
+    await notice.getByRole('button', { name: 'Put it back' }).click();
+    await expect(toast(page)).toContainText('is back in');
+    await expect(notice.getByRole('button', { name: 'Put it back' })).toHaveCount(0);
   });
 });
 

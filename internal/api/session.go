@@ -50,6 +50,8 @@ type MeResponse struct {
 	// LinkSession is true when an admin's passkey link started the session.
 	LinkSession bool `json:"link_session,omitempty"`
 	NeedsMethod bool `json:"needs_method,omitempty"`
+	// TrashDays is how long a document stays in the Trash once it is to go.
+	TrashDays int `json:"trash_days"`
 	// Attributes are those on that the caller hears of, in order.
 	Attributes []Attribute `json:"attributes,omitempty"`
 }

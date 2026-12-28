@@ -182,14 +182,12 @@ test.describe('in a short wide window', () => {
     await expect(rail.getByRole('button').first()).toBeVisible();
     await rail.evaluate((el) => { el.scrollTop = 120; });
     expect(await rail.evaluate((el) => el.scrollTop)).toBe(120);
-    let release;
-    const gate = new Promise((resolve) => { release = resolve; });
-    await page.route('**/api/trash**', async (route) => {
-      await gate;
-      await route.continue();
-    });
+    const { documents } = await (await page.request.get('/api/documents')).json();
+    const { id } = documents.find((d) => d.status === 'ready');
+    // A page that draws nothing until its document is read, so the one left stays.
+    const release = await holdDocument(page, id);
     await stopClock(page);
-    await page.getByRole('link', { name: 'Trash' }).click();
+    await page.evaluate((doc) => { location.hash = `#/doc/${doc}`; }, id);
     await expect(page.locator('.leaving-page .rail')).toBeVisible();
     expect(await page.locator('.leaving-page .rail').evaluate((el) => el.scrollTop)).toBe(120);
     release();
@@ -221,7 +219,7 @@ test('Undo of Trash puts the document back and leaves you where you are', async 
   await page.goto(`/#/doc/${id}`);
   await openDetails(page);
   await page.getByRole('button', { name: 'Move to Trash' }).click();
-  await expect(page.locator('.toast .msg')).toHaveText(`“${title}” moved to Trash`);
+  await expect(page.locator('.toast .msg')).toContainText(`“${title}” is in the Trash until `);
   await expect(page.locator('.entry', { hasText: title })).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('.entry', { hasText: title })).toBeVisible();

@@ -8,7 +8,8 @@ import { beingRead, pageless } from './reader.js';
 import { halfAnswered } from './callout.js';
 import { confirmDialog } from '../settings/ui.js';
 import { st, url, can, patch, save, value, discard, pill, canEdit, textOf, setOf, SET_KEY } from './state.js';
-import { undo, rerun, moveToTrash, restore, deleteForever } from './actions.js';
+import { undo, rerun, moveToTrash, deleteForever } from './actions.js';
+import { kept } from '../trash/state.js';
 import { DOUBT } from '../review/pile.js';
 import { attributes, byKey, dateText, accountText, valueText } from '../attributes.js';
 
@@ -710,10 +711,15 @@ export function historyList() {
 export function along(status) {
   const here = place();
   return h('div', { class: 'along', 'data-key': 'along' },
+    // In the Trash, the way back is to this paper there, where it was opened from it.
+    toTrash() ? h('a', { class: 'back', href: kept.at === `#/trash?paper=${st.doc.id}` ? kept.at : '#/trash' }, icon('chevron-left', 's'), 'Trash') :
     h('a', { class: 'back', href: '#/library' }, icon('chevron-left', 's'), 'Library'),
     status,
     here && neighbours(here));
 }
+
+// The Trash is open to those who may put back or delete for good.
+const toTrash = () => st.doc?.in_trash && st.ctx.can('view') && (st.ctx.can('restore') || st.ctx.can('empty_trash'));
 
 function neighbours({ list, at }) {
   // A list fetched to its end is as long as it is; before that, the count the server gave.
@@ -732,8 +738,7 @@ function neighbours({ list, at }) {
 function rarer() {
   const d = st.doc;
   if (d.in_trash) {
-    return [can('restore') && { label: 'Restore', icon: 'restore', fn: restore },
-      can('delete_forever') && { label: 'Delete for good…', icon: 'trash', danger: true, fn: deleteForever }].filter(Boolean);
+    return can('delete_forever') ? [{ label: 'Delete for good…', icon: 'trash', danger: true, fn: deleteForever }] : [];
   }
   // Where no page came of it, there is nothing to read again, whatever its status now says.
   if (!can('rerun') || (!beingRead(d) && pageless(d))) return [];

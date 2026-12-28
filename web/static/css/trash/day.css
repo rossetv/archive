@@ -1,0 +1,41 @@
+/* A day laid out: it takes the page's place, heading and all, but for the bar at the foot. */
+.td-page:has(.td-laid) > :not(.td-slot:has(.td-laid), .td-find, .td-picked) { display: none; }
+
+.td-dayhead { display: flex; align-items: center; gap: var(--space-14); min-height: var(--size-touch); }
+.td-dayhead h1 { min-width: 0; line-height: 40px; }
+.td-dayhead .td-count { flex: 1; padding-top: 7px; color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
+
+.td-daynote:not(:empty) { width: 100%; max-width: 320px; margin-top: var(--space-28); }
+
+/* The note stays clear of a paper that rises under it. */
+.td-daynote:not(:empty) + .td-grid { padding-top: var(--space-14); }
+.td-laid .td-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 26px var(--space-24); margin-top: var(--space-28); }
+.td-laid .td-p { position: relative; width: 100%; }
+.td-laid .td-back { bottom: var(--space-10); }
+.td-laid .td-face { scroll-margin-block: 120px; }
+.td-laid .td-cap { margin-top: 11px; }
+/* A :has() within :has() is dropped, so the focus is asked about beside the pointing. */
+.td-laid .td-cell:has(.td-p:is(.td-hot, :hover), .td-p :focus-visible) .td-cap button { color: var(--colour-accent); }
+
+/* Hundreds of one day: only what is near is drawn. The room around a cell keeps a risen paper whole. */
+.td-many .td-cell:not(.td-flies) { margin: -18px -6px -8px; padding: 18px 6px 8px; content-visibility: auto; contain-intrinsic-size: auto 280px; }
+.td-flies { position: relative; z-index: 60; }
+
+@media (700px <= width < 1288px) { .td-laid .td-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (700px <= width < 1000px) { .td-laid .td-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* A phone: the count and the buttons stand under the title, which leaves the account button its corner. */
+@media (width < 700px) {
+  .td-dayhead { flex-wrap: wrap; gap: var(--space-12) var(--space-8); }
+  .page .td-dayhead h1 { width: 100%; padding-right: 60px; }
+  .td-dayhead .td-count { padding-top: 0; font-size: var(--font-size-callout); }
+  .td-dayhead .btn { height: var(--size-touch); }
+  .td-dayhead .td-away { width: var(--size-touch); padding: 0; }
+  .td-away span { display: none; }
+  .td-daynote:not(:empty) { max-width: none; margin-top: var(--space-16); }
+  .td-laid .td-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-24) var(--space-16); margin-top: var(--space-14); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .td-laid.td-fresh { animation: fade-in var(--duration-standard) var(--easing-out) both; }
+}

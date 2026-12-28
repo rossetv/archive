@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/rossetv/archive/internal/auth"
@@ -161,11 +162,29 @@ func logSubject(e seclog.Entry, p authz.Principal) string {
 	return subject + changes
 }
 
+// listedIDs is how many documents a line of the log names one by one.
+const listedIDs = 10
+
+// listedDocuments says how many documents an entry is about and which.
+func listedDocuments(count int, ids any) string {
+	all, _ := ids.([]any)
+	var named []string
+	for _, id := range all[:min(len(all), listedIDs)] {
+		n, _ := id.(float64)
+		named = append(named, strconv.Itoa(int(n)))
+	}
+	out := plural(count, "document", "documents") + ": " + strings.Join(named, ", ")
+	if more := len(all) - listedIDs; more > 0 {
+		out += fmt.Sprintf(" and %d more", more)
+	}
+	return out
+}
+
 func logTarget(e seclog.Entry, seesAll bool) string {
 	str := func(key string) string { s, _ := e.Detail[key].(string); return s }
 	num := func(key string) int { n, _ := e.Detail[key].(float64); return int(n) }
 	// Counts, ids and list value names may come from documents the reader cannot see.
-	if !seesAll && (e.Kind == seclog.DeletedForever || e.Kind == seclog.TrashEmptied || e.Kind == seclog.UploadLinkUsed || e.Detail["setting"] == "taxonomy") {
+	if !seesAll && (e.Kind == seclog.DeletedForever || e.Kind == seclog.TrashEmptied || e.Kind == seclog.TrashAgreed || e.Kind == seclog.TrashAskedAgain || e.Kind == seclog.UploadLinkUsed || e.Detail["setting"] == "taxonomy") {
 		return ""
 	}
 	switch e.Kind {
@@ -205,6 +224,8 @@ func logTarget(e seclog.Entry, seesAll bool) string {
 		if _, ok := e.Detail["count"]; ok {
 			return plural(num("count"), "document", "documents")
 		}
+	case seclog.TrashAgreed, seclog.TrashAskedAgain:
+		return listedDocuments(num("count"), e.Detail["ids"])
 	case seclog.SettingChanged:
 		if str("setting") == "reprocess" && str("figure") != "" {
 			return str("name") + ", " + str("figure")

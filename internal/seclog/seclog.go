@@ -25,6 +25,8 @@ const (
 	UserChanged      = "user_changed"
 	UploadLinkIssued = "upload_link_issued"
 	TrashEmptied     = "trash_emptied"
+	TrashAgreed      = "trash_agreed"
+	TrashAskedAgain  = "trash_asked_again"
 	HeldAccepted     = "held_accepted"
 	HeldDropped      = "held_dropped"
 	HeldRestored     = "held_restored"

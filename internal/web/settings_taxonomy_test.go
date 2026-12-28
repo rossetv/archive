@@ -86,24 +86,24 @@ func TestACollectionWithOnlyTrashedDocumentsSaysSoAndWhatToDo(t *testing.T) {
 		}
 	}
 	rec := e.do(e.f.Alex, "PUT", "/api/collections", fmt.Sprintf(`{"version":"%s","collections":[{"id":%d,"name":"Sam household"}],"default_id":%d}`, got.Version, e.f.SamCol, e.f.SamCol))
-	if rec.Code != 409 || !strings.Contains(rec.Body.String(), `1 document in Trash; restore and move it"`) {
+	if rec.Code != 409 || !strings.Contains(rec.Body.String(), `1 document in Trash; put it back and move it"`) {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }
 
 func TestACollectionsTrashRefusalOffersOnlyWhatTheCallerCanDo(t *testing.T) {
-	const has, others = "Alex household still has ", "someone who can restore and move "
+	const has, others = "Alex household still has ", "someone who can put "
 	for _, c := range []struct {
 		name string
 		lack authz.Perm
 		add  authz.Perm
 		want string
 	}{
-		{"no Trash rights", authz.Trash | authz.Restore | authz.EmptyTrash, 0, has + "documents in Trash; " + others + "them, or empty the Trash, has to do it"},
-		{"may only move to Trash", authz.Restore | authz.EmptyTrash, 0, has + "1 document in Trash; " + others + "it, or empty the Trash, has to do it"},
-		{"may restore but not move", authz.Edit | authz.EmptyTrash, 0, has + "1 document in Trash; " + others + "it, or empty the Trash, has to do it"},
-		{"may restore and move", authz.EmptyTrash, 0, has + `1 document in Trash; restore and move it"`},
-		{"may do either", 0, authz.EmptyTrash, has + `1 document in Trash; restore and move it, or empty the Trash"`},
+		{"no Trash rights", authz.Trash | authz.Restore | authz.EmptyTrash, 0, has + "documents in Trash; " + others + "them back and move them, or empty the Trash, has to do it"},
+		{"may only move to Trash", authz.Restore | authz.EmptyTrash, 0, has + "1 document in Trash; " + others + "it back and move it, or empty the Trash, has to do it"},
+		{"may put back but not move", authz.Edit | authz.EmptyTrash, 0, has + "1 document in Trash; " + others + "it back and move it, or empty the Trash, has to do it"},
+		{"may put back and move", authz.EmptyTrash, 0, has + `1 document in Trash; put it back and move it"`},
+		{"may do either", 0, authz.EmptyTrash, has + `1 document in Trash; put it back and move it, or empty the Trash"`},
 		{"may only empty", authz.Restore, authz.EmptyTrash, has + `1 document in Trash; empty the Trash"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {

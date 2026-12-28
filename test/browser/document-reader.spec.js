@@ -70,11 +70,14 @@ test('the bar stays in place as the page read changes, with every control named 
   }
 });
 
+// What the server says of one that lies in the Trash.
+const moved = () => ({ moved_by: 'Alex', moved_by_id: 1, by_claude: false, moved_at: new Date().toISOString(), goes_at: new Date(Date.now() + 30 * 86_400_000).toISOString() });
+
 test('a document trashed while still being read shows its pages', async ({ page }) => {
   const { id } = await longDocument(page);
   await page.route(`**/api/documents/${id}`, async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), status: 'processing', in_trash: true } });
+    await route.fulfill({ response, json: { ...await response.json(), status: 'processing', in_trash: true, trash: moved() } });
   });
   await page.goto(`/#/doc/${id}`);
   await expect(pageImage(page, 1)).toBeVisible();

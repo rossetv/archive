@@ -14,6 +14,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"flag"
@@ -79,6 +80,10 @@ type options struct {
 	model           string
 	rules           string
 	board, desk     bool
+	household, few  bool
+	noPiles         bool
+	many            int
+	trash           int
 }
 
 func main() {
@@ -96,6 +101,11 @@ func main() {
 	flag.StringVar(&o.rules, "rules", "", "add numbered rules, two collection rules and an attribute, checked: change, merge or ask (how the clash about amounts is settled), same (two near-duplicates), three (three rules in one clash) or cantwork (a clash and a rule that can't work)")
 	flag.BoolVar(&o.board, "board", false, "make the household that Settings is looked at with, instead of the usual one: Alex, Sam, Robin and someone invited, collections, groups, instructions, emails and what Claude did")
 	flag.BoolVar(&o.desk, "desk", false, "make the household that Activity is looked at with: that of -board, with six papers that wait for an answer, three held emails and changes of the last few days")
+	flag.BoolVar(&o.household, "household", false, "make the household the Library is looked at with, instead of the usual one: 148 papers in five folders, three of them with a question")
+	flag.BoolVar(&o.few, "few", false, "like -household with twenty papers, two folders and two piles")
+	flag.BoolVar(&o.noPiles, "no-piles", false, "with -few, no three papers alike")
+	flag.IntVar(&o.many, "many", 0, "like -household with this many papers, written straight into the database")
+	flag.IntVar(&o.trash, "trash", 0, "with -household or -many, this many papers in the Trash; -household -trash 11 are those the Trash page is designed with")
 	flag.IntVar(&o.ctl, "control", 0, "control endpoint port (0 picks a free one)")
 	flag.StringVar(&o.ai, "ai", "ok", "fake AI mode after seeding; not ok leaves one document processing or failing")
 	flag.Parse()
@@ -112,8 +122,11 @@ func main() {
 		log.Fatal("-rules and -attributes do not go together")
 	}
 	o.board = o.board || o.desk
-	if o.board && (o.empty || o.attributes != "" || o.rules != "") {
-		log.Fatal("-board and -desk do not go with -empty, -attributes or -rules")
+	if o.board && (o.empty || o.attributes != "" || o.rules != "" || o.madeHome()) {
+		log.Fatal("-board and -desk do not go with -empty, -attributes, -rules, -household, -few or -many")
+	}
+	if err := cmp.Or(o.homeFlags(), o.trashFlags()); err != nil {
+		log.Fatal(err)
 	}
 	sandbox()
 	run(o)
@@ -163,11 +176,16 @@ func run(o options) {
 	if offer := ruleai.Offer(o.rules); offer == ruleai.Merge || offer == ruleai.Ask {
 		fake.setOffer(offer)
 	}
+	var papers []homePaper
 	if o.board {
 		addBoardPapers()
 	}
 	if o.desk {
 		renameForDesk()
+	}
+	if o.household || o.few {
+		papers = homePapers(o, time.Now())
+		addHomePapers(papers)
 	}
 	sign := wallOff()
 	creds := loadCredentials(o.data)
@@ -201,6 +219,8 @@ func run(o options) {
 	switch {
 	case fresh && o.board:
 		lib.boardPeople(ctx)
+	case fresh && o.madeHome():
+		lib.homeUsers(ctx, o.few)
 	case fresh:
 		lib.seed(ctx, cfg)
 	}
@@ -229,6 +249,9 @@ func run(o options) {
 	if fresh {
 		if o.board {
 			lib.boardFiles(ctx, o.docs, ids, cfg.AIOptions)
+		} else if o.madeHome() {
+			lib.homeFiles(ctx, o, papers, ids["alex"], cfg.AIOptions)
+			lib.throwAway(ctx, o, ids)
 		} else if o.attributes != "" {
 			lib.household(ctx, o.attributes, o.docs, ids["alex"], cfg.AIOptions)
 		} else {
@@ -260,7 +283,8 @@ func run(o options) {
 	ctl := &control{a: a, mail: ms, r: lib.render, public: public, totp: creds.TOTP}
 	if seeded {
 		if m, err := a.Settings.SavedMail(ctx); err != nil || m.Host == "" {
-			lib.pointMail(ctx, ms, ctl, ids["alex"], fresh && !o.desk) // the desk has strangers of its own
+			// Strangers' mail would add to the count beside Activity, and the desk has its own.
+			lib.pointMail(ctx, ms, ctl, ids["alex"], fresh && !o.madeHome() && !o.desk)
 		} else if err := a.Mail.Poll(ctx); err != nil {
 			log.Print("first mail poll: ", err)
 		}

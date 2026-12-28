@@ -20,8 +20,8 @@ const kinds = (file) => {
   const flags = [...fs.readFileSync(path.join(__dirname, file), 'utf8').matchAll(/standinFlags: (\[[^\]]*\])/g)];
   return flags.length ? flags.map((found) => found[1].replaceAll("'", '"')) : ['[]'];
 };
-// About how long a job takes to build a kind, which it does once: files of one kind are cheaper together.
-const BUILD = 20;
+// About what a kind costs a job, in seconds of one worker: it is built once, and every worker starts anew for it.
+const BUILD = 40;
 
 // The jobs of a project, longest file first, each into the job that then has the least to do.
 function share(project, of) {

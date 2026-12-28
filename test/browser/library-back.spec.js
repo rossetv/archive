@@ -307,3 +307,13 @@ test.describe('signing in from an address', () => {
     });
   }
 });
+
+test('the Library link of a document opened from a paper large leads back to it', async ({ page }) => {
+  await page.goto(ALL);
+  await rows(page).first().click();
+  const large = page.getByRole('dialog');
+  await large.getByRole('link', { name: 'Open', exact: true }).click();
+  await page.getByRole('link', { name: 'Library', exact: true }).and(page.locator('.back')).click();
+  await expect(large).toBeVisible();
+  await expect(page).toHaveURL(/paper=\d+/);
+});

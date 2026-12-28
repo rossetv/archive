@@ -522,3 +522,64 @@ test('a paper pressed among what a phone’s search found is picked too', async 
   await cards(page).nth(1).tap();
   await expect(bar(page)).toContainText('2 picked');
 });
+
+test.describe('by keyboard, against the server itself', () => {
+  test.use({ ownStandin: true });
+  test.skip(({ isMobile }) => isMobile, 'keys are a keyboard’s');
+
+  test('a paper put in the Trash hands the keyboard to the one in its place, the one before, then the heading', async ({ page, standin }) => {
+    await page.unroute('**/api/bulk');
+    const headers = { 'X-Archive': '1', Origin: standin.url };
+    for (const d of (await (await page.request.get('/api/documents?limit=60')).json()).documents.slice(0, 3)) {
+      const change = { sender: { name: 'Initrode Post' }, seen: { sender: d.sender?.name ?? '' } };
+      const res = await page.request.patch(`/api/documents/${d.id}`, { headers, data: change });
+      expect(res.ok(), await res.text()).toBe(true);
+    }
+    const { sender } = await (await page.request.get('/api/facets')).json();
+    await open(page, `/#/library?sort=newest&sender=${sender.find((s) => s.name === 'Initrode Post').value}`);
+    await expect(cards(page)).toHaveCount(3);
+    const [a, b, c] = await cards(page).evaluateAll((all) => all.map((el) => el.dataset.id));
+    const card = (id) => page.locator(`.l-open .l-card[data-id="${id}"]`);
+    const trash = async (id) => {
+      await card(id).focus();
+      await page.keyboard.press('x');
+      await button(page, 'Trash').focus();
+      await page.keyboard.press('Enter');
+      await expect(card(id)).toHaveCount(0);
+    };
+    await trash(b);
+    await expect(card(c)).toBeFocused();
+    await trash(c);
+    await expect(card(a)).toBeFocused();
+    await trash(a);
+    const heading = page.locator('.l-open h1');
+    await expect(heading).toBeFocused();
+    await page.keyboard.press('Control+z');
+    await expect(card(a)).toBeVisible();
+    await expect(heading).toBeFocused();
+    // Undone by its button, which goes with the press.
+    await trash(a);
+    await page.getByRole('button', { name: 'Undo' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(card(a)).toBeFocused();
+  });
+});
+
+for (const [what, paged] of [['what is loaded', false], ['more than is loaded', true]]) {
+  test(`All takes what comes close in meaning too, over ${what}`, async ({ page }) => {
+    const all = (await (await page.request.get('/api/documents?limit=60')).json()).documents;
+    const hits = await (await page.request.get('/api/documents?q=water&limit=60')).json();
+    const near = all.filter((d) => !hits.documents.some((h) => h.id === d.id)).slice(0, 2);
+    await page.route(/\/api\/search\/read/, (route) => route.fulfill({ json: { ask: 'water' } }));
+    await page.route(/\/api\/search\/close/, (route) => route.fulfill({ json: { state: 'ok', documents: near.map((d) => ({ ...d, match: { quote: 'a passage', page: 1 } })) } }));
+    if (paged) await moreToLoad(page, hits.total);
+    await open(page, '/#/library?q=water');
+    await expect(page.locator('.l-find-under .l-card')).toHaveCount(2);
+    await run(page, 'start');
+    const count = hits.total + 2;
+    await button(page, `All ${count}`).click();
+    await expect(bar(page).locator('.l-pick-count')).toHaveText(`${count} picked`);
+    await rerun(page);
+    await expect.poll(() => sent[0]?.ids.length).toBe(count);
+  });
+}

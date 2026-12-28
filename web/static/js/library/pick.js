@@ -14,6 +14,8 @@ import { load } from './data.js';
 import { drawBand, searchOverPicking } from './band.js';
 import { send } from './fly.js';
 import { closeDocs } from './meaning.js';
+import { moveTo } from './keys.js';
+import { reveal } from './spread.js';
 import { nameParts } from './more.js';
 import { listen } from './drop.js';
 
@@ -119,13 +121,23 @@ export async function pickPile(pile) {
   redraw();
 }
 
-// What had the focus on the bar is gone: the bar takes it back where it stays, else the paper now at that place,
-// else Select.
-function keepKeyboard(at) {
-  if (document.activeElement !== document.body) return;
+// A paper the keyboard is sent to. shown: the keys brought it there, so it is scrolled clear of the bars.
+function toPaper(id, shown) {
+  const card = id && reveal(id);
+  if (shown && card) moveTo(card);
+  else card?.focus({ preventScroll: true });
+  return Boolean(card);
+}
+
+// What had the focus on the bar is gone: the bar takes it back where it stays, else the paper now at that place or
+// the last, else the heading.
+function keepKeyboard(at, shown) {
+  const now = document.activeElement;
+  // A bar on its way out may still hold it.
+  if (now !== document.body && !(el?.inert && el.contains(now))) return;
   if (el?.isConnected && !el.inert) return [parts.all, ...parts.tools, parts.cross].find((b) => !b.hidden).focus({ preventScroll: true });
-  const all = cards();
-  (all[Math.min(at, all.length - 1)] || T.selectBtn)?.focus({ preventScroll: true });
+  const ids = shownIds();
+  if (!toPaper(ids[Math.min(at, ids.length - 1)], shown)) (T.openEl?.querySelector('h1') || T.selectBtn)?.focus({ preventScroll: true });
 }
 
 export function end() {
@@ -214,9 +226,8 @@ function forgetMatched() {
 
 /* ---------- the bar ---------- */
 
-// What the words and filters match; what comes close in meaning is picked only by hand.
-const found = () => (piled() ? shownIds() : T.docs.map((d) => d.id));
-const total = () => ((piled() || T.next) && !noIds ? T.matches : found().length);
+// All is every match of the words and filters, and what is shown as close in meaning.
+const total = () => ((piled() || T.next) && !noIds ? T.matches + closeDocs().length : shownIds().length);
 
 async function pickAll() {
   if (T.unchecked) return;
@@ -228,7 +239,7 @@ async function pickAll() {
       // Ids for filters that have changed since would leave the actions waiting.
       if (T.lib !== lib || all.query !== String(filterParams())) return;
       T.matched = all;
-      T.picked = new Set(all.ids.slice(0, BULK_CAP));
+      T.picked = new Set([...all.ids, ...closeDocs().map((d) => d.id)].slice(0, BULK_CAP));
       // The list was loaded again meanwhile, so the ids are asked again too.
       if (T.docs !== listed) { forgetMatched(); load(); }
       return redraw();
@@ -237,7 +248,7 @@ async function pickAll() {
       noIds = true;
     }
   }
-  add(found());
+  add(shownIds());
   redraw();
 }
 
@@ -382,7 +393,7 @@ export function drawPicked() {
   drawHand();
   parts.num.textContent = `${fmtN(n)} picked`;
   parts.all.textContent = allLabel();
-  parts.all.hidden = !total() || (matched()?.ids || found()).filter((id) => T.picked.has(id)).length >= Math.min(total(), BULK_CAP);
+  parts.all.hidden = !total() || [...new Set([...(matched()?.ids || []), ...shownIds()])].filter((id) => T.picked.has(id)).length >= Math.min(total(), BULK_CAP);
   parts.note.hidden = healing || n === can;
   parts.hidden.textContent = `${fmtN(n - can)} not shown here`;
   parts.show.hidden = plain();
@@ -404,7 +415,8 @@ async function bulk(body, message, undo = true, refused) {
   const lib = T.lib;
   // Where the keyboard goes back to, should the bar go with what it acted on.
   const held = el.contains(document.activeElement);
-  const at = Math.max(0, cards().findIndex((c) => ids.includes(Number(c.dataset.id))));
+  const keyed = held && document.activeElement.matches(':focus-visible');
+  const at = Math.max(0, shownIds().findIndex((id) => ids.includes(id)));
   busy = true;
   drawPicked();
   try {
@@ -432,8 +444,12 @@ async function bulk(body, message, undo = true, refused) {
               : u.count ? `Undone for ${papers(u.count)}` : 'Nothing left to undo';
             M.ctx.toast(done, { kind: u.count ? 'ok' : '' });
             forgetMatched();
-            if (T.lib) load();
             M.ctx.refreshMe();
+            // Its button goes with the press: the keyboard goes to the first of what came back.
+            const pressed = document.activeElement?.closest('.toast');
+            const shown = pressed?.querySelector(':focus-visible');
+            if (T.lib) await load();
+            if (pressed && T.lib) toPaper(shownIds().find((id) => ids.includes(id)), shown);
           } catch (e) { failed(e); }
         } : undefined,
       });
@@ -445,7 +461,7 @@ async function bulk(body, message, undo = true, refused) {
     forgetMatched();
     drawBand();
     await load();
-    if (held && T.lib === lib) keepKeyboard(at);
+    if (held && T.lib === lib) keepKeyboard(at, keyed);
   } catch (e) {
     await failed(e);
   } finally {

@@ -182,7 +182,6 @@
   .spanel :is(.sb-one, .side) > .big:not(:first-child, .go-back + *) { margin-top: var(--space-12); }
   .spanel .turned-away :is(.thing, .tell-box) { display: none; }
   .p-filing .tell-box { padding: var(--space-6) var(--space-16) 0; }
-  .p-filing .body .thing { padding: 0; }
   /* What is wrong stands above everything else. */
   .spanel .two:has(> .side:not([hidden]) > .trouble) { display: flex; flex-direction: column; }
   .spanel .two > .side:has(> .trouble) { order: -1; }

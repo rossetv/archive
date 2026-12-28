@@ -47,7 +47,7 @@ for (const [f, text] of styles) {
 }
 
 // A sheet of Settings stays loaded for the life of the page, so each of its rules keeps to a root of Settings, or to a
-// name of its own where it serves another screen too. A page not yet on the board is not loaded, and waits.
+// name of its own where it serves another screen too.
 const ROOT = String.raw`\.(?:sboard|spanel|sb-stage|[tp]-(?:account|users|collections|ai|email|claude|signin|log|overview|filing|theme)|adv[\w-]*|rp[\w-]*|impact|samples)(?![\w-])`;
 const ROOTED = new RegExp(`^(?::root(?:\\[data-theme='\\w+'\\])?\\s+)?(?:${ROOT}|:is\\(${ROOT}(?:,\\s*${ROOT})*\\))`);
 // Splits at the commas that stand in no bracket.
@@ -81,7 +81,6 @@ function strays(css) {
 }
 for (const f of [join(staticDir, 'css', 'settings.css'), ...walk(join(staticDir, 'css', 'settings'), '.css')]) {
   const css = readFileSync(f, 'utf8');
-  if (css.startsWith('/* not yet on the board */')) continue;
   for (const [line, one] of strays(css)) problems.push(`${relative(root, f)}:${line}: "${one}" would style other screens too: start it with .sboard, .spanel, .t-<area> or .p-<area>`);
 }
 
@@ -110,16 +109,18 @@ for (const name of ['library', 'document', 'activity', 'review', 'trash']) {
 }
 
 // Settings imports each page only when it opens, so a mistyped import or a missing export would otherwise wait for a visitor.
-const SHARED = ['ui', 'clash', 'connect', 'saved', 'secret', 'attribute-delete', 'reprocess', 'settings', 'board', 'grow', 'panel', 'save', 'parts', 'reads'];
+// The modules that are no area of their own: what areas share, the parts of Filing's panel, and what the board is made of.
+const SHARED = ['ui', 'connect', 'secret', 'attribute-delete', 'reprocess', 'advice', 'values', 'ask', 'clash', 'rules', 'attributes', 'attribute',
+  'confirmations', 'reorder',
+  'settings', 'board', 'grow', 'panel', 'save', 'parts', 'reads'];
 async function settingsModulesLoad() {
   const js = join(staticDir, 'js');
   for (const f of [...walk(join(js, 'settings'), '.js'), join(js, 'settings.js')]) {
     const name = basename(f, '.js');
     try {
       const mod = await import(pathToFileURL(f).href);
-      // An area exports its tile or its panel; one not yet on the board a function of its own name.
-      // The others hold what areas share, or what the board is made of; they are no area of their own.
-      if (!SHARED.includes(name) && !mod.tile && !mod.panel && typeof mod[name] !== 'function') problems.push(`${relative(root, f)}: exports neither a tile nor a panel`);
+      // An area exports its tile or its panel.
+      if (!SHARED.includes(name) && !mod.tile && !mod.panel) problems.push(`${relative(root, f)}: exports neither a tile nor a panel`);
     } catch (e) {
       problems.push(`${relative(root, f)}: ${e.message}`);
     }

@@ -1,12 +1,9 @@
 /* What the shared parts of ui.js need in a panel, beside the styles in app.css. */
 .spanel .field.auto { width: auto; min-width: 0; max-width: 100%; }
 .spanel .field.mono { font-family: var(--font-mono); }
-.spanel .nowrap { white-space: nowrap; }
 .spanel .find { max-width: 280px; }
 /* A hint may name a server or bucket too long for a phone. */
 .spanel .hint { overflow-wrap: anywhere; }
 .spanel .dlg-note:empty { display: none; }
-/* A page that takes nothing while its save runs looks it, after long enough to be noticed. */
-.spanel .spage[inert] { opacity: .5; transition: opacity var(--duration-quick) var(--easing-out) 333ms; }
 /* The rows of a tab or filter just left: faded only once the wait is long enough to be noticed. */
 .spanel .outgoing { opacity: 0; transition: opacity var(--duration-quick) linear var(--delay-reveal); }

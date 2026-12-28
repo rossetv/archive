@@ -222,8 +222,20 @@ export async function render(root, params, ctx) {
   };
   addEventListener('click', onPress, true);
 
+  // What this person may see can change under them, and then the whole of it is drawn again, as the address says.
+  const allowed = JSON.stringify(tilesFor(ctx));
+  const onMe = () => queueMicrotask(() => {
+    if (screen !== mine || !ctx.me() || JSON.stringify(tilesFor(ctx)) === allowed) return;
+    destroy();
+    board.el.remove();
+    stage.remove();
+    render(root, parse(location.hash).params, ctx);
+  });
+  addEventListener('archive:me', onMe);
+
   mine.move = move;
   mine.stop = () => {
+    removeEventListener('archive:me', onMe);
     removeEventListener('click', onPress, true);
     board.stop();
     if (!view) return;

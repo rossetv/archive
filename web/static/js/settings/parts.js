@@ -63,7 +63,11 @@ export function toggle(label, on, change, { form = false } = {}) {
 export function choice(label, options, now, change, { form = false } = {}) {
   const el = h('div', { class: 'seg', role: 'group', 'aria-label': label, 'data-now': !form });
   el.set = (value) => { [...el.children].forEach((b, i) => b.setAttribute('aria-pressed', String(options[i][0] === value))); };
-  el.append(...options.map(([value, text]) => h('button', { type: 'button', onclick: () => { el.set(value); change(value); } }, text)));
+  el.append(...options.map(([value, text]) => h('button', {
+    type: 'button',
+    // Pressed again it changes nothing, and must not save as if it had.
+    onclick: (e) => { if (e.currentTarget.getAttribute('aria-pressed') !== 'true') { el.set(value); change(value); } },
+  }, text)));
   el.set(now);
   return el;
 }

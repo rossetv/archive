@@ -4,8 +4,8 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
 import { face, folder, inviteFace, others } from '../art.js';
-import { askLeave, dialog, midSentence, plural } from './ui.js';
-import { button, choice, copyButton, folderPicker, nameField, part, quiet, sure, tileHead } from './parts.js';
+import { askLeave, dialog, midSentence, plural, submitter } from './ui.js';
+import { button, choice, copyButton, folderPicker, nameField, part, quiet, tileHead } from './parts.js';
 import * as reads from './reads.js';
 import { saveNow } from './save.js';
 
@@ -179,6 +179,10 @@ async function fill(p, arg) {
   let link = null; // shown once: kept only while the face it was made for stays chosen
   let told = ''; // what a change ended, under the group
   let asking = null;
+  // A group that opens everything, being narrowed: nothing is saved until a folder is pressed.
+  let narrowing = null;
+  // The folders a group had before "Everything" was pressed here.
+  const had = new Map();
   let sought = '';
   // The new-group form, or the invitation form.
   let form = null;
@@ -187,6 +191,12 @@ async function fill(p, arg) {
   const address = () => p.at(`#/settings/users${view === 'groups' ? '/groups' : who ? `/${who}` : ''}`);
 
   const notShown = (name, label) => ctx.toast(`The link for ${name} wasn’t shown. Use ${label} under People.`, { kind: 'bad', sticky: true, dismiss: () => {} });
+
+  // A link that goes before it was ever on the screen is told of.
+  const dropLink = () => {
+    if (link && !link.seen) notShown(link.name, link.label);
+    link = null;
+  };
 
   // What was typed in a form is asked about before it goes.
   async function mayDrop() {
@@ -212,6 +222,18 @@ async function fill(p, arg) {
       body: [],
       foot: [button('Keep it as it was', close), button(yes, () => { said = true; close(); act(); }, kind)],
     }));
+  }
+
+  // A button that asks in its own place first. The question stands among what is drawn, so nothing is drawn anew until
+  // it is answered.
+  function sure(label, { title, desc, yes, keep = 'Cancel' }, act) {
+    const el = button(label, () => {
+      asking = dialog(p.ctx, { title, desc, at: el, onClose: () => { asking = null; drawAll(); } }, (close) => {
+        const { note, btn } = submitter(yes, async () => { await act(); close(); }, { danger: true });
+        return { body: [note], foot: [button(keep, close), btn] };
+      });
+    }, 'ghost small');
+    return el;
   }
 
   /* ----- saving ----- */
@@ -257,7 +279,9 @@ async function fill(p, arg) {
       const i = list.findIndex((x) => x.id === Number(id));
       if (i >= 0 && answer.name) list[i] = answer;
       drawAll();
-      if (cost.perms.includes('manage_users')) { p.close(); return; }
+      // What this person may see has changed: Settings is drawn anew by it.
+      if (cost.perms.length || cost.allCollections || cost.collections.length) await ctx.refreshMe().catch(() => {});
+      if (!p.open) return;
       await again();
     };
     const q = toll(cost, state.collections);
@@ -309,8 +333,8 @@ async function fill(p, arg) {
     asking?.close();
     if (!await mayDrop()) return;
     dropForm();
+    dropLink();
     who = key;
-    link = null;
     told = '';
     address();
     drawCrowd();
@@ -321,7 +345,10 @@ async function fill(p, arg) {
     if (key === 'invite') card.querySelector('input')?.focus();
   }
 
-  const linkBox = (l) => h('div', { class: 'link-once', role: 'status' }, h('code', null, l.url), copyButton(ctx, l.url), h('p', null, l.text));
+  const linkBox = (l) => {
+    l.seen = true;
+    return h('div', { class: 'link-once', role: 'status' }, h('code', null, l.url), copyButton(ctx, l.url), h('p', null, l.text));
+  };
   const shown = (key) => (link && link.key === key ? link : null);
 
   // What the groups let somebody open and do.
@@ -413,9 +440,9 @@ async function fill(p, arg) {
       try {
         const got = await api.post(`/api/users/${u.id}/passkey-link`);
         if (!p.open || who !== key || view !== 'people') return notShown(whole(u), 'Help them back in');
-        link = { key, url: got.url, text: `Works once, for 24 hours, and is shown only now. Send it to ${first(u)} yourself: it lets them add a passkey, set up a new authenticator and set a new password.` };
+        link = { key, name: whole(u), label: 'Help them back in', url: got.url, text: `Works once, for 24 hours, and is shown only now. Send it to ${first(u)} yourself: it lets them add a passkey, set up a new authenticator and set a new password.` };
         p.changed('users');
-        card.draw();
+        drawAll();
         card.querySelector('.copy')?.focus();
       } catch (e) {
         if (!p.open) return notShown(whole(u), 'Help them back in');
@@ -446,7 +473,7 @@ async function fill(p, arg) {
         !locked && h('div', { class: 'foot' },
           shown(String(u.id)) ? linkBox(link) : [
             helpBack(u),
-            sure(p, removeLabel, {
+            sure(removeLabel, {
               title: linked ? `Cancel the invite for ${whole(u)}?` : `Remove ${whole(u)}?`,
               desc: [linked ? 'The link stops working.' : `${mine ? 'You lose' : `${first(u)} loses`} access at once. Their documents stay. Rules on the Collections page about what they add stop applying.`, ...removal(u)].join(' '),
               yes: linked ? 'Cancel invite' : `Remove ${first(u)}`, keep: 'Keep it',
@@ -465,15 +492,16 @@ async function fill(p, arg) {
         const got = await api.post(`/api/invites/${i.id}/renew`);
         p.changed('users');
         if (!p.open || who !== key || view !== 'people') return notShown(name, 'New invite link');
-        link = { key, url: got.url, text: `The old link has stopped working. This one works once, for 7 days. Send it to ${first({ name })} yourself.${sso ? ' Your gateway must also let them in.' : ''}` };
+        const mine = link = { key, name, label: 'New invite link', url: got.url, text: `The old link has stopped working. This one works once, for 7 days. Send it to ${first({ name })} yourself.${sso ? ' Your gateway must also let them in.' : ''}` };
         // A renewed invitation is a new one.
         const next = await load(ctx).catch(() => null);
         if (!p.open) return notShown(name, 'New invite link');
         const made = next?.invites.find((x) => x.email === i.email);
-        if (made) {
-          state = next;
+        if (next) state = next;
+        // Somebody else was chosen meanwhile, and they stay chosen.
+        if (made && link === mine) {
           who = `invite-${made.id}`;
-          link.key = who;
+          mine.key = who;
           address();
         }
         drawAll();
@@ -507,7 +535,7 @@ async function fill(p, arg) {
         !locked && h('div', { class: 'foot' },
           shown(key) ? linkBox(link) : [
             renew(i),
-            sure(p, 'Cancel invite', {
+            sure('Cancel invite', {
               title: `Cancel the invite for ${name}?`,
               desc: ['The link stops working.', own.length && `${quoted(own.map((g) => g.name))}, made for this invite, is deleted.`].filter(Boolean).join(' '),
               yes: 'Cancel invite', keep: 'Keep it',
@@ -614,15 +642,15 @@ async function fill(p, arg) {
       if (!p.open || form?.el !== el) { notShown(name, 'New invite link'); return; }
       p.clean(el);
       p.saved();
-      link = { key: 'invite', url: got.url, text: `Works once, for 7 days, and is shown only now. Send it to ${first({ name })} yourself.${sso ? ' Your gateway must also let them in.' : ''}` };
+      const mine = link = { key: 'invite', name, label: 'New invite link', url: got.url, text: `Works once, for 7 days, and is shown only now. Send it to ${first({ name })} yourself.${sso ? ' Your gateway must also let them in.' : ''}` };
       form = null;
       const next = await load(ctx).catch(() => null);
       if (!p.open) { notShown(name, 'New invite link'); return; }
       const sent = next?.invites.find((x) => x.email.toLowerCase() === to.toLowerCase());
       if (next) state = next;
-      if (sent) {
+      if (sent && link === mine) {
         who = `invite-${sent.id}`;
-        link.key = who;
+        mine.key = who;
         address();
       }
       drawAll();
@@ -668,6 +696,7 @@ async function fill(p, arg) {
     asking?.close();
     if (!await mayDrop()) return;
     dropForm();
+    narrowing = null;
     chosen = id;
     told = '';
     drawAll();
@@ -767,25 +796,40 @@ async function fill(p, arg) {
     const m = members(g.id);
     const locked = beyond(g);
     const waiting = state.invites.filter((i) => i.groups.some((x) => x.id === g.id)).length;
+    const drafting = narrowing === g.id && g.all_collections;
+    const scope = (v) => {
+      if (v === 'all') {
+        narrowing = null;
+        if (g.all_collections) return drawAll();
+        had.set(g.id, g.collections);
+        return setGroup(g, (copy) => { copy.all_collections = true; copy.collections = []; });
+      }
+      const before = (had.get(g.id) || []).filter((x) => state.collections.some((c) => c.id === x.id));
+      if (before.length) return setGroup(g, (copy) => { copy.all_collections = false; copy.collections = before; });
+      narrowing = g.id;
+      return drawAll();
+    };
+    const flip = (id) => setGroup(g, (copy) => {
+      copy.collections = copy.all_collections ? [{ id }] : idList(copy, id);
+      copy.all_collections = false;
+    });
     return [
       locked ? h('h3', { class: 'big wraps' }, g.name) : nameWords(g, nameField('Group name', g.name), `group/${g.id}`),
       h('p', { class: 'hint' }, m.length > 6 ? `${m.slice(0, 5).map(first).join(', ')} and ${m.length - 5} more` : m.map(first).join(', ') || 'Nobody is in it yet'),
       locked && h('p', { class: 'hint' }, 'This group gives more than you have, so only someone who has as much can change it.'),
       told && h('p', { class: 'hint', role: 'status' }, told),
       h('h4', null, 'Can open'),
-      !locked && choice('Can open', scopes(g), g.all_collections ? 'all' : 'some', (v) => setGroup(g, (copy) => {
-        copy.all_collections = v === 'all';
-        if (v === 'some') copy.collections = [];
-      })),
-      g.all_collections ? locked && h('p', null, 'Everything')
-        : folderPicker(state.collections, (id) => g.collections.some((x) => x.id === id), (id) => setGroup(g, (copy) => { copy.collections = idList(copy, id); }), { disabled: locked }),
+      !locked && choice('Can open', scopes(g), g.all_collections && !drafting ? 'all' : 'some', scope),
+      drafting && h('p', { class: 'hint', role: 'status' }, 'This group still opens everything until you choose a folder.'),
+      g.all_collections && !drafting ? locked && h('p', null, 'Everything')
+        : folderPicker(state.collections, (id) => g.collections.some((x) => x.id === id), flip, { disabled: locked }),
       h('h4', null, 'Is allowed to'),
       permChips((k) => g.perms.includes(k), (k) => locked || !ctx.can(k), (k) => setGroup(g, (copy) => {
         copy.perms = copy.perms.includes(k) ? copy.perms.filter((x) => x !== k) : [...copy.perms, k];
       })),
       groupSpot, groupAsk,
       !locked && h('div', { class: 'foot' }, g.members ? h('p', { class: 'hint' }, 'To delete this group, move its people to another one first.')
-        : sure(p, 'Delete group', {
+        : sure('Delete group', {
           title: `Delete “${g.name}”?`,
           desc: waiting ? `No one is in it. ${plural(waiting, 'unused invite includes', 'unused invites include')} it and will no longer give it.` : 'No one is in it.',
           yes: 'Delete group',
@@ -816,7 +860,7 @@ async function fill(p, arg) {
 
   function drawAll() {
     // A question stands among what would be drawn anew.
-    if (asking) return;
+    if (asking || !p.open) return;
     if (view === 'people') {
       drawCrowd();
       // The form keeps what is typed.
@@ -834,7 +878,8 @@ async function fill(p, arg) {
     if (!await mayDrop()) { switcher.set(view); return; }
     dropForm();
     view = v;
-    link = null;
+    narrowing = null;
+    dropLink();
     told = '';
     address();
     show(true);

@@ -449,3 +449,139 @@ test('a group changed meanwhile is not used again', async ({ page, playwright, s
   const sent = invites.find((i) => i.email === 'max.again@example.com');
   expect(sent.groups.map((g) => g.id)).not.toContain(changed);
 });
+
+const serverGroup = async (page, id) => {
+  const g = (await read(page.request, '/api/groups')).groups.find((x) => x.id === id);
+  return { all: g.all_collections, collections: g.collections.map((c) => c.id) };
+};
+const openGroup = async (page, name) => {
+  await page.goto('/#/settings/users/groups');
+  await panel(page).getByRole('button', { name, exact: true }).click();
+  return panel(page).locator('.one-group');
+};
+
+test('pressing the chosen “Only these” again takes nothing from the group', async ({ page, standin, playwright }) => {
+  const g = await as(playwright, standin, 'alex', async (api) => group(api, 'Keeps its folder', { collection_ids: [(await read(api, '/api/groups')).collections[0].id] }));
+  const sent = writes(page);
+  const one = await openGroup(page, 'Keeps its folder');
+  await one.getByRole('button', { name: 'Only these' }).click();
+  await quiet(page);
+  expect(sent).toEqual([]);
+  expect(await serverGroup(page, g.id)).toEqual({ all: false, collections: g.collections.map((c) => c.id) });
+});
+
+test('“Only these” saves nothing until a folder is pressed', async ({ page, standin, playwright }) => {
+  const g = await as(playwright, standin, 'alex', (api) => group(api, 'Opens everything', { all_collections: true }));
+  const sent = writes(page);
+  const one = await openGroup(page, 'Opens everything');
+  await one.getByRole('button', { name: 'Only these' }).click();
+  await expect(one).toContainText('still opens everything until you choose a folder');
+  await quiet(page);
+  expect(sent).toEqual([]);
+  expect(await serverGroup(page, g.id)).toEqual({ all: true, collections: [] });
+  const folder = one.locator('.folder-picker .pick-folder').first();
+  await folder.click();
+  await expect(folder).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await serverGroup(page, g.id)).all).toBe(false);
+  expect((await serverGroup(page, g.id)).collections).toHaveLength(1);
+});
+
+test('“Everything” pressed by mistake and taken back leaves the group what it had', async ({ page, standin, playwright }) => {
+  const g = await as(playwright, standin, 'alex', async (api) => group(api, 'Pressed by mistake', { collection_ids: [(await read(api, '/api/groups')).collections[0].id] }));
+  const one = await openGroup(page, 'Pressed by mistake');
+  await one.getByRole('button', { name: 'Everything' }).click();
+  await expect.poll(async () => (await serverGroup(page, g.id)).all).toBe(true);
+  await one.getByRole('button', { name: 'Only these' }).click();
+  await expect.poll(() => serverGroup(page, g.id)).toEqual({ all: false, collections: g.collections.map((c) => c.id) });
+});
+
+// Holds the next list of people once the link has been made, until the returned function is called.
+async function holdLists(page, link) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let wanted = false;
+  page.on('response', (r) => { if (r.url().includes(link) && r.request().method() === 'POST') wanted = true; });
+  await page.route('**/api/users', async (route) => {
+    if (wanted) await held;
+    await route.continue();
+  });
+  return release;
+}
+
+for (const { what, link, start } of [
+  {
+    what: 'a new invite', link: '/api/invites', start: async (page) => {
+      await panel(page).getByRole('button', { name: 'Invite someone' }).click();
+      await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Gone Meanwhile');
+      await panel(page).getByRole('textbox', { name: 'Their email' }).fill('gone.meanwhile@example.com');
+      await panel(page).getByRole('button', { name: 'Make their link' }).click();
+    },
+  },
+  {
+    what: 'a renewed invite', link: '/renew', start: async (page) => {
+      await faceOf(page, 'Renewed Meanwhile').click();
+      await panel(page).getByRole('button', { name: 'New invite link' }).click();
+    },
+  },
+]) {
+  test(`${what} whose face is left before it is shown says so`, async ({ page, standin, playwright }) => {
+    if (link === '/renew') {
+      await as(playwright, standin, 'alex', async (api) => made(await api.post('/api/invites', { data: { name: 'Renewed Meanwhile', email: 'renewed.meanwhile@example.com', group_ids: [] } })));
+    }
+    const release = await holdLists(page, link);
+    await page.goto('/#/settings/users');
+    const answered = page.waitForResponse((r) => r.url().includes(link) && r.request().method() === 'POST');
+    await start(page);
+    await (await answered).finished();
+    await faceOf(page, 'Sam').click();
+    release();
+    await expect(page.locator('.toasts .msg').filter({ hasText: /The link for .+ wasn’t shown/ })).toBeVisible();
+    await expect(faceOf(page, 'Sam')).toHaveAttribute('aria-pressed', 'true');
+  });
+}
+
+test('a question asked while a chip is still saving stays, and Escape answers it', async ({ page, standin, playwright }) => {
+  const { them, g } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Slow Saver', []), g: await group(api, 'Slow group') }));
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/users/${them.id}`, async (route) => { await held; await route.continue(); });
+  await page.goto(`/#/settings/users/${them.id}`);
+  const saving = page.waitForRequest(`**/api/users/${them.id}`);
+  await chip(page, g.name).click();
+  await saving;
+  await panel(page).getByRole('button', { name: /^(Remove|Cancel invite)$/ }).click();
+  const answered = page.waitForResponse(`**/api/users/${them.id}`);
+  release();
+  await (await answered).finished();
+  await quiet(page);
+  await expect(panel(page).locator('.asked')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel(page).locator('.asked')).toHaveCount(0);
+  await expect(panel(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toHaveCount(0);
+});
+
+test.describe('taking your own rights away', () => {
+  test.use({ ownStandin: true });
+
+  test('draws Settings anew as what you may now see', async ({ page, standin, playwright, expectError }) => {
+    // What the old board still reads after the save is refused: the rights are gone by then.
+    for (const path of ['security-log', 'users', 'invites', 'groups', 'health']) expectError(403, `/api/${path}`);
+    const { alex, admins } = await as(playwright, standin, 'alex', async (api) => {
+      const { users, groups } = await listed(api);
+      const full = groups.find((g) => g.all_collections && g.perms.includes('manage_users'));
+      const sam = users.find((u) => u.email.startsWith('sam'));
+      await patchUser(api, sam.id, [...sam.groups.map((x) => x.id), full.id]);
+      return { alex: users.find((u) => u.email.startsWith('alex')), admins: full };
+    });
+    await page.goto(`/#/settings/users/${alex.id}`);
+    await chip(page, admins.name).click();
+    await panel(page).locator('.asked').getByRole('button', { name: 'Make the change' }).click();
+    await expect(page.locator('.t-email')).toHaveCount(0);
+    await expect(page.locator('.t-account')).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(page.getByText('Didn’t load')).toHaveCount(0);
+    expect((await read(page.request, '/api/me')).perms || []).not.toContain('manage_settings');
+  });
+});

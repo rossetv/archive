@@ -5,8 +5,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const times = require('./times.json');
 
-const specFiles = () => fs.readdirSync(__dirname, { recursive: true })
-  .filter((file) => file.endsWith('.spec.js') && !file.startsWith('node_modules'))
+// Not in what is installed or what a run writes: folders come and go there while a worker reads this.
+const passedOver = /^(node_modules|test-results|playwright-report)/;
+const specFiles = () => fs.readdirSync(__dirname, { withFileTypes: true })
+  .filter((entry) => !(entry.isDirectory() && passedOver.test(entry.name)))
+  .flatMap((entry) => (entry.isDirectory()
+    ? fs.readdirSync(path.join(__dirname, entry.name), { recursive: true }).map((file) => path.join(entry.name, file))
+    : [entry.name]))
+  .filter((file) => file.endsWith('.spec.js'))
   .sort();
 
 // The kinds of stand-in a file starts, as written in it.

@@ -381,7 +381,8 @@ export function redrawMain(keep) {
   // An old row put back takes its focus again.
   if (at?.isConnected) at.focus({ preventScroll: true });
   const now = read && listRows(main).find((r) => r.dataset.id === read.dataset.id);
-  if (now) scrollBy(0, now.getBoundingClientRect().top - top);
+  // Rounded here: WebKit rounds down, and one draw after another would add up to more than a pixel.
+  if (now) scrollBy(0, Math.round(now.getBoundingClientRect().top - top));
 }
 
 // The arrivals card's rows come and go on their own.

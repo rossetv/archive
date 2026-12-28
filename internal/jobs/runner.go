@@ -113,6 +113,10 @@ type Runner struct {
 // handlers have returned. Jobs cancelled mid-way go back to the queue.
 func (r *Runner) Run(ctx context.Context) error {
 	if err := r.Queue.Recover(ctx); err != nil {
+		// Stopped as it started: the next start does this again.
+		if ctx.Err() != nil {
+			return nil
+		}
 		return err
 	}
 	var wg sync.WaitGroup

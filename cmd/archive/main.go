@@ -222,6 +222,12 @@ const uploadCut = shutdownTimeout - 2*time.Second
 func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler, bodyWait time.Duration, cutUploads func()) error {
 	reqCtx, cancelReqs := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelReqs()
+	// The connections that have sent nothing yet, such as those a browser opens
+	// ahead of need. Shutdown waits for them longer than all of shutdownTimeout,
+	// though it no longer serves what they send, so they are closed as it begins.
+	var mu sync.Mutex
+	unused := map[net.Conn]bool{}
+	stopping := false
 	srv := &http.Server{
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -237,8 +243,26 @@ func serveUntilDone(ctx context.Context, ln net.Listener, h http.Handler, bodyWa
 			if s == http.StateActive {
 				_ = c.SetReadDeadline(time.Now().Add(bodyWait))
 			}
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case s != http.StateNew:
+				delete(unused, c)
+			case stopping:
+				_ = c.Close()
+			default:
+				unused[c] = true
+			}
 		},
 	}
+	srv.RegisterOnShutdown(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		stopping = true
+		for c := range unused {
+			_ = c.Close()
+		}
+	})
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	select {

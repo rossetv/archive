@@ -74,6 +74,8 @@ async function leave(ids, move, landed, alsoGone = []) {
   // The reader is at a single paper in sight. Under Claude's question, or with picked papers, they may have swept the
   // tray elsewhere.
   const there = gone.length === 1 && inSight(gone[0], true);
+  const run = gone[0]?.closest('.td-papers') && gone[0].closest('.td-run');
+  const swept = run && run.scrollWidth > run.clientWidth;
   if (move) await move(gone);
   landed?.();
   if (st !== mine) return;
@@ -91,7 +93,10 @@ async function leave(ids, move, landed, alsoGone = []) {
     // A search may have hidden all that left: then the first on screen.
     const next = (first >= 0 ? order.slice(first).find(stays) ?? order.slice(0, first).reverse().find(stays) : null)
       ?? papersIn().map((el) => Number(el.dataset.id)).find(stays);
-    focus(nameOf(there ? placeOf(next) : unmoved(placeOf(next))));
+    let to = placeOf(next);
+    // From a swept tray to Claude's paper under it, the page would jump.
+    if (swept && !to?.closest('.td-papers')) to = [...document.querySelectorAll('.td-papers .td-p[data-id]')].filter((el) => inSight(el)).pop() ?? to;
+    focus(nameOf(there ? to : unmoved(to)));
   }
   // The mark is of what was listed, which has just changed; and more may have been waiting beyond it.
   await load();

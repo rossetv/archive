@@ -595,3 +595,16 @@ test('a throwing away undone while its paper is grown says only that it is back'
   await expect(said(page, 'is back')).toBeVisible();
   await expect(said(page, 'That paper is no longer')).toHaveCount(0);
 });
+
+test('putting back the last paper of a swept tray keeps the focus in the tray and the page still', async ({ page }) => {
+  await trashAs(page);
+  await page.goto('/#/trash');
+  const run = page.locator('.td-run');
+  await expect(paper(page, 90010)).toBeVisible();
+  test.skip(!await run.evaluate((el) => el.scrollWidth > el.clientWidth), 'Only a swept tray');
+  await run.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+  await putBack(page, 'Mobile phone invoice Oct 2022').click();
+  await expect(paper(page, 90010)).toHaveCount(0);
+  await expect(paper(page, 90009).locator('[data-role="name"]')).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});

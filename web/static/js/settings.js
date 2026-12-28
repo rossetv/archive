@@ -26,6 +26,8 @@ const AREAS = {
 
 const BOARD = '#/settings';
 const FILING = ['rules', 'attributes', 'taxonomy'];
+const TWICE_MS = 400; // two taps on the same place within this are a double one
+const SAME_PX = 20;
 
 // Which panel an address names, and what of it: the rest of the address. For Filing that is the whole of it.
 function target({ page, key }) {
@@ -168,6 +170,7 @@ export async function render(root, params, ctx) {
     await uncovered();
     if (screen !== mine) return;
     replace(addressOf(area, arg));
+    if (outdated) { redraw(); return; }
     if (view) view.fill(arg);
     else open(area, arg);
   }
@@ -188,10 +191,16 @@ export async function render(root, params, ctx) {
       return;
     }
     replace(BOARD);
-    shut();
+    if (outdated) redraw();
+    else shut();
   }
 
   function move({ area, arg }, fresh) {
+    if (outdated) {
+      if (fresh && area) fold().then(redraw);
+      else redraw();
+      return;
+    }
     if (!area || !opens(area)) {
       if (location.hash !== BOARD) replace(BOARD);
       if (view) shut();
@@ -210,12 +219,18 @@ export async function render(root, params, ctx) {
     open(area, arg);
   }
 
-  // The second press of a double click belongs to where the first was, not to what that has put under it.
+  // The second press of a double click belongs to where the first was, not to what that has put under it. On a button
+  // that is on or off it is no press of its own: it would undo the first.
   let pressed = null;
+  let before = null;
   const onPress = (e) => {
     const where = e.target.closest('.spanel, .sb-scrim, .board-wrap');
-    if (e.detail < 2) pressed = where;
-    else if (where !== pressed) {
+    // Not every browser counts a finger's taps.
+    const second = e.detail > 1 || (e.pointerType === 'touch' && before?.pointerType === 'touch'
+      && e.timeStamp - before.timeStamp < TWICE_MS && Math.hypot(e.clientX - before.clientX, e.clientY - before.clientY) < SAME_PX);
+    before = e;
+    if (!second) pressed = where;
+    else if (where !== pressed || e.target.closest('[aria-pressed]')) {
       e.preventDefault();
       e.stopImmediatePropagation();
     }
@@ -224,13 +239,28 @@ export async function render(root, params, ctx) {
 
   // What this person may see can change under them, and then the whole of it is drawn again, as the address says.
   const allowed = JSON.stringify(tilesFor(ctx));
+  // An open panel they may still use is left first where something typed in it would be lost. The board is out of reach
+  // behind it.
+  let outdated = false;
   const onMe = () => queueMicrotask(() => {
-    if (screen !== mine || !ctx.me() || JSON.stringify(tilesFor(ctx)) === allowed) return;
+    if (screen !== mine || !ctx.me()) return;
+    const now = tilesFor(ctx);
+    outdated = JSON.stringify(now) !== allowed;
+    if (!outdated) return;
+    const still = view && (view.area === 'overview' ? !now.kind : now.shown.includes(view.area));
+    if (!still || dispatchEvent(new Event('archive:unsaved', { cancelable: true }))) redraw();
+  });
+  async function redraw() {
+    if (screen !== mine) return;
+    // Its step back to the board is on its way already.
+    const closing = view && left === view;
     destroy();
     board.el.remove();
     stage.remove();
-    render(root, parse(location.hash).params, ctx);
-  });
+    await render(root, parse(location.hash).params, ctx);
+    // The panel went, and its step in history goes with it, or Back would lead from the board to the board.
+    if (!closing && location.hash === BOARD && history.state?.board) await fold();
+  }
   addEventListener('archive:me', onMe);
 
   mine.move = move;

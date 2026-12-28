@@ -39,8 +39,8 @@ export function toggleAll(ids) {
 }
 
 // el: a paper drawn before, to be brought up to date. width: how wide it stands, where that is known.
-// pile: { ids, left, day, top } for a paper of a day closed up into a pile. flat: without its pick and its Put
-// back, as under Claude's question.
+// pile: { ids, left, day, top } for a paper of a day closed up into a pile. flat: without its Put back, and with its
+// tick only while papers are being picked, as under Claude’s question.
 export function paper(d, { flat = false, el = h('div'), width = 0, pile = null } = {}) {
   const ids = pile ? pile.ids : [d.id];
   const picked = ids.every((id) => kept.picked.has(id));
@@ -71,7 +71,7 @@ export function paper(d, { flat = false, el = h('div'), width = 0, pile = null }
     const tab = el.querySelector('button')?.tabIndex ?? 0;
     const turn = h('div', { class: 'td-turn' },
       h('button', { type: 'button', class: 'td-face', 'aria-label': name, title: pile ? null : d.title, 'data-role': 'name', 'data-key': `name-${d.id}`, onclick: press }),
-      !flat && restore && h('button', {
+      restore && (!flat || picking) && h('button', {
         type: 'button', class: 'check td-ck', role: 'checkbox', 'aria-checked': String(picked),
         'aria-label': `Select ${pile ? name : d.title}`, 'data-key': `tick-${d.id}`, onclick: () => toggleAll(ids),
       }, icon('check', 's')),

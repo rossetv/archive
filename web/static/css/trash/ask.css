@@ -51,6 +51,8 @@
   .td-ask { width: 100%; min-height: 218px; }
   .td-asked .td-p { width: 112px; }
   .td-asked .td-p + .td-p { left: 28px; }
+  /* The paper beneath shows its whole tick. */
+  .td-asked .td-picking + .td-picking { left: 38px; }
   .td-ask .art-note.td-note { width: 262px; margin-right: var(--space-2); padding: var(--space-16) var(--space-14) var(--space-12); }
   .td-ask .td-note .td-which { gap: var(--space-6); min-height: 26px; font-size: var(--font-size-footnote); }
 }

@@ -100,7 +100,25 @@ test('the focus goes to the first paper that stepped in, and after Undo to the f
   await expect(asks(page).locator(`.td-p[data-id="${CAR}"] [data-role="name"]`)).toBeFocused();
 });
 
-test('both answers wait while one is on its way', async ({ page }) => {
+test('while picking, Claude’s papers have a tick that presses and takes the keyboard, and no Put back', async ({ page }) => {
+  await trashAs(page);
+  await open(page);
+  const tick = (id) => asks(page).locator(`.td-p[data-id="${id}"]`).getByRole('checkbox');
+  await expect(asks(page).getByRole('checkbox')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await expect(tick(CAR)).toHaveAccessibleName(/^Select /);
+  await expect(tick(CAR)).toHaveAttribute('aria-checked', 'false');
+  // The paper itself, pressed through its own tick.
+  await tick(MOBILE).click();
+  await expect(tick(MOBILE)).toHaveAttribute('aria-checked', 'true');
+  await tick(CAR).focus();
+  await page.keyboard.press('Space');
+  await expect(tick(CAR)).toHaveAttribute('aria-checked', 'true');
+  await expect(tick(CAR)).toBeFocused();
+  await expect(asks(page).getByRole('button', { name: /^Put back/ })).toHaveCount(0);
+});
+
+test('both answers wait while one is on its way',async ({ page }) => {
   await trashAs(page);
   let release;
   const held = new Promise((resolve) => { release = resolve; });

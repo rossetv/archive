@@ -54,6 +54,21 @@ test('a picture is asked for only near the window, and none for a locked file', 
   await expect(card(page, 1059).locator('img')).toBeAttached();
 });
 
+test('a paper still flying in is asked for at the width it is laid out at', async ({ page }) => {
+  const asked = await pictures(page);
+  await madeUp(page, 3);
+  await page.goto('/#/library');
+  // Drawn as small as a paper is on its way from what was pressed.
+  await page.evaluate(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('.l-card { scale: .2; }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    location.hash = '#/library?sort=newest';
+  });
+  await expect(card(page, 1000).locator('img')).toBeAttached();
+  expect(asked.filter((u) => u.startsWith('1000/'))).toEqual(['1000/thumb']);
+});
+
 test('a paper with no picture is asked for once, however often its card is drawn', async ({ page }) => {
   const asked = await pictures(page, { status: 204 });
   const [first] = await madeUp(page, 3);

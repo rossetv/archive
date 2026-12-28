@@ -4,6 +4,7 @@ import { fold, reasonText, showFirstPage, viaText } from '../common.js';
 import { amountText, attributes, valueText } from '../attributes.js';
 import { S, T, M, title, stepLabel, layer, piled, opened } from './state.js';
 import { openPaper } from './view.js';
+import { zoomOf } from './fly.js';
 import { closeDocs } from './meaning.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -51,10 +52,12 @@ function ask(box) {
   const width = had.get(`${box.doc.id}/${box.dataset.kind}`);
   if (width) return load(box, width);
   near ??= new IntersectionObserver((entries) => {
-    for (const e of entries) {
-      if (!e.isIntersecting) continue;
-      near.unobserve(e.target);
-      load(e.target, wanted(e.boundingClientRect.width));
+    // The width it is laid out at: a paper still flying in is drawn smaller than it will be. All are read before
+    // any picture goes in, so that the page is laid out once.
+    const seen = entries.filter((e) => e.isIntersecting).map((e) => [e.target, e.target.offsetWidth * zoomOf(e.target)]);
+    for (const [target, width] of seen) {
+      near.unobserve(target);
+      load(target, wanted(width));
     }
   }, { rootMargin: NEAR });
   near.observe(box);

@@ -5,7 +5,7 @@
   "processing_total": 1,
   "needs_look_total": 1,
   "needs_look": [
-    {"id": 1777, "title": "Health plan annual statement", "people": [], "collection": {"id": 2, "name": "Alex private"}, "tags": [], "pages": 3, "status": "needs", "reason": "Couldn't read the date", "fix": "date", "photo": false, "file": "cityhealth-2026.pdf", "size_bytes": 262144, "via": {"how": "upload", "by": "Alex"}, "added_at": "2026-12-20T16:40:00Z"}
+    {"id": 1777, "title": "Health plan annual statement", "people": [], "collection": {"id": 2, "name": "Alex private"}, "tags": [], "pages": 3, "status": "needs", "reason": "Couldn't read the date", "fix": "date", "cause": "unread_pages", "can_retry": true, "retried": true, "photo": false, "file": "cityhealth-2026.pdf", "size_bytes": 262144, "via": {"how": "upload", "by": "Alex"}, "added_at": "2026-12-20T16:40:00Z"}
   ],
   "held": [
     {"id": 1, "from": "billing@brightwater-energy.example", "subject": "Your December bill is ready", "files": 1, "received_at": "2026-12-21T08:02:00Z", "reason": "unknown", "can_allow": true, "filed": 1},
@@ -27,5 +27,12 @@
     ],
     "more": true,
     "changes": true
-  }
+  },
+  "came": [
+    {"id": 1902, "title": "Greenleaf Market receipt — 18 Dec 2026", "date": "2026-12-18", "sender": {"id": 15, "name": "Greenleaf Market"}, "type": {"id": 6, "name": "Receipt"}, "people": [{"id": 1, "name": "Household"}], "collection": {"id": 1, "name": "Household"}, "tags": [{"id": 24, "name": "shopping"}], "pages": 1, "status": "ready", "photo": true, "file": "IMG_4466.HEIC", "size_bytes": 2468864, "via": {"how": "claude", "for": "Sam"}, "added_at": "2026-12-18T17:20:00Z"}
+  ],
+  "changed": [
+    {"id": "b1", "at": "2026-12-20T20:12:00Z", "what": "Changed the rule of the attribute “Amount”", "documents": 0, "who": "Alex", "undo": "/api/changes/b1/undo", "trash": false, "claude": true, "rule": "amount"}
+  ],
+  "new": false
 }

@@ -51,8 +51,10 @@ type DocumentRow struct {
 	// "no_collection", "unread_pages", "no_text", "no_key", "key_refused",
 	// "no_credit", "ai_down", "ai_refused", "too_large", "locked",
 	// "unreadable" or "failed". CanRetry is set when reading it again may help.
-	Cause     string `json:"cause,omitempty"`
-	CanRetry  bool   `json:"can_retry,omitempty"`
+	Cause    string `json:"cause,omitempty"`
+	CanRetry bool   `json:"can_retry,omitempty"`
+	// Retried is set once a person has had its unread pages read again.
+	Retried   bool   `json:"retried,omitempty"`
 	Photo     bool   `json:"photo"`
 	File      string `json:"file"`
 	SizeBytes int64  `json:"size_bytes"`

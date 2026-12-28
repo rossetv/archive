@@ -48,7 +48,8 @@ type DropHeldResponse struct {
 // callers with manage_settings only; Warnings as in MeResponse. RulesNeed is
 // filled for callers with manage_settings, collection rules only for those of
 // them who see every collection: clashes first, then filing, collection and
-// attribute rules that can't work, each by place.
+// attribute rules that can't work, each by place. Came and Changed are read
+// apart from Lately, so that neither papers nor changes push the other out.
 type ActivityResponse struct {
 	Processing []DocumentRow `json:"processing"`
 	NeedsLook  []DocumentRow `json:"needs_look"`
@@ -63,6 +64,13 @@ type ActivityResponse struct {
 	Warnings  []HealthPart `json:"warnings"`
 	RulesNeed []RuleNeed   `json:"rules_need"`
 	Lately    Lately       `json:"lately"`
+	// Came are the newest ready documents.
+	Came []DocumentRow `json:"came"`
+	// Changed are the newest changes, whole groups, up to four lines of the page.
+	Changed []LatelyChange `json:"changed"`
+	// New is set only while the whole archive, in the Trash or out of the reader's
+	// reach too, holds no document, change or held mail.
+	New bool `json:"new"`
 }
 
 // Lately is what happened, newest first: the newest ?count= documents and

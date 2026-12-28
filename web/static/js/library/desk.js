@@ -2,7 +2,7 @@
 import { h, svg } from '../dom.js';
 import { icon } from '../icons.js';
 import { amountText } from '../attributes.js';
-import { showFirstPage, pageSrc } from '../common.js';
+import { showFirstPage, pageSrc, pageWidth } from '../common.js';
 import { openMenu, can } from '../shell.js';
 import { openPicker } from '../upload.js';
 import { session } from '../api.js';
@@ -85,19 +85,24 @@ function kept(key, shows, make) {
 
 /* ---------- pieces ---------- */
 
-// A page of a paper, at the width it is shown.
-function picture(id, shown) {
+// The width to ask for, for a box this many CSS pixels wide on this screen: a first page is kept ready at 240 and 480.
+function fileFor(css) {
+  const need = css * Math.max(1, devicePixelRatio);
+  return need <= 240 ? 240 : need <= 480 ? 480 : pageWidth(css);
+}
+
+function picture(id, file) {
   const box = h('span', { class: 'l-desk-picture' });
-  if (shown <= 240) showFirstPage(box, { id }, 240);
-  else box.append(h('img', { alt: '', decoding: 'async', loading: 'lazy', src: pageSrc(id, 1, shown), onerror: (e) => e.currentTarget.remove() }));
+  if (file <= 480) showFirstPage(box, { id }, file);
+  else box.append(h('img', { alt: '', decoding: 'async', loading: 'lazy', src: pageSrc(id, 1, file), onerror: (e) => e.currentTarget.remove() }));
   return box;
 }
 
-function sheet(doc, shown) {
+function sheet(doc, file) {
   const el = h('span', { class: ['l-desk-page', doc.cause === 'locked' && 'l-desk-locked'], 'aria-hidden': 'true' });
   if (doc.cause === 'locked') {
     el.append(svg('svg', { class: 'l-desk-lock', viewBox: '0 0 24 24' }, svg('path', { d: 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6zM12 14.5v2' })));
-  } else if (doc.status !== 'processing') el.append(picture(doc.id, shown));
+  } else if (doc.status !== 'processing') el.append(picture(doc.id, file));
   return el;
 }
 
@@ -151,10 +156,13 @@ function folderButton(f, i, known) {
   const size = i === 0 ? 'main' : spread ? 'spread' : '';
   const count = !known ? ' ' : f.count ? pageOf(f.count, 'paper', 'papers') : 'Empty';
   const papers = known ? f.papers : [];
-  return kept(`folder-${f.id}`, [f.name, count, papers, size, spread], () => button(`l-desk-folder${i ? '' : ' l-desk-main'}`, `folder-${f.id}`, {
+  // A spread folder's pages take 42% of it: the first folder is as wide as the column, the others half or a third.
+  const column = Math.min(640, width() - 32);
+  const file = fileFor(!spread ? (i ? 115 : 175) : .42 * (i ? column / (phone() ? 2 : 3) : column));
+  return kept(`folder-${f.id}`, [f.name, count, papers, size, spread, file], () => button(`l-desk-folder${i ? '' : ' l-desk-main'}`, `folder-${f.id}`, {
     'aria-label': known ? `${f.name}, ${f.count ? count : 'empty'}` : f.name,
     onclick: (e) => open({ collection: f.id }, e.currentTarget),
-  }, bigFolder(f, { count, size, pages: papers.map((id) => picture(id, size === 'main' || spread ? 480 : 240)) })));
+  }, bigFolder(f, { count, size, pages: papers.map((id) => picture(id, file)) })));
 }
 
 function moreFolders(all, rest) {
@@ -207,7 +215,7 @@ function piles(folders) {
     'aria-label': `${p.name}, pile of ${fmtN(p.count)}`, onclick: (e) => open({ pile: p.key }, e.currentTarget.firstChild),
   },
   h('span', { class: 'l-desk-heap', 'aria-hidden': 'true' },
-    [2, 1, 0].map((i) => p.papers[i] && h('span', { class: `l-desk-heap-${i + 1}` }, picture(p.papers[i], 240))),
+    [2, 1, 0].map((i) => p.papers[i] && h('span', { class: `l-desk-heap-${i + 1}` }, picture(p.papers[i], fileFor(112)))),
     h('span', { class: 'l-desk-clip' })),
   h('span', { class: 'l-desk-cap' }, h('b', null, p.name), h('i', null, pageOf(p.count, 'paper', 'papers'))))));
 }
@@ -244,10 +252,11 @@ function comingPart(d) {
 function paperSlot(row, x, among, fresh, roomy, width) {
   const said = fresh && T.desk.folders.length > 1 ? `In ${row.collection.name}` : came(row.added_at);
   const i = Math.round(x);
-  const el = kept(`in-${row.id}`, [title(row), said, roomy, phone()], () => h('a', {
+  const file = fileFor(roomy ? 218 : phone() ? 116 : 152);
+  const el = kept(`in-${row.id}`, [title(row), said, roomy, phone(), file], () => h('a', {
     class: ['l-card', 'l-desk-paper', roomy && 'l-desk-roomy'], href: `#/doc/${row.id}`, 'data-id': row.id, 'data-key': `in-${row.id}`, 'data-nav': true,
   },
-  h('span', { class: 'l-desk-stand' }, sheet(row, roomy || phone() ? 480 : 240)),
+  h('span', { class: 'l-desk-stand' }, sheet(row, file)),
   h('span', { class: 'l-desk-cap' }, h('b', null, title(row)), h('i', null, said))));
   el.onclick = press(row.id, among, (a) => a.firstChild.firstChild);
   el.style.setProperty('left', `${i}px`);
@@ -260,10 +269,11 @@ function askGroup(front) {
   const behind = front.behind || [];
   const among = [doc, ...behind];
   const said = [doc.sender?.name, T.desk.folders.length > 1 && doc.collection?.name].filter(Boolean).join(' · ');
-  const hold = kept(`ask-${doc.id}`, [title(doc), doc.cause, behind.slice(0, 2).map((d) => d.id)], () => h('div', { class: 'l-desk-hold' },
-    behind.slice(0, 2).map((d, i) => h('span', { class: `l-desk-back l-desk-back-${i + 1}` }, sheet(d, 480))),
+  const file = fileFor(stacked() ? 206 : 250);
+  const hold = kept(`ask-${doc.id}`, [title(doc), doc.cause, behind.slice(0, 2).map((d) => d.id), file], () => h('div', { class: 'l-desk-hold' },
+    behind.slice(0, 2).map((d, i) => h('span', { class: `l-desk-back l-desk-back-${i + 1}` }, sheet(d, 240))),
     h('a', { class: 'l-card l-desk-asked', href: `#/doc/${doc.id}`, 'data-id': doc.id, 'data-key': `ask-${doc.id}`, 'data-nav': true, 'aria-label': `Look at ${title(doc)}` },
-      sheet(doc, 800))));
+      sheet(doc, file))));
   hold.lastChild.onclick = press(doc.id, among, (a) => a.firstChild);
   const cap = kept(`ask-cap-${doc.id}`, [title(doc), said], () => h('span', { class: 'l-desk-cap l-desk-ask-cap' }, h('b', null, title(doc)), h('i', null, said)));
   return [hold, cap];

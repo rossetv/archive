@@ -49,6 +49,19 @@ test('without a question the tray holds what just came in, larger, and dates lie
   await noSidewaysScroll(page);
 });
 
+test('the desk has no page drawn for it, and a paper opened from the tray has its picture at once', async ({ page }) => {
+  const drawn = [];
+  page.on('request', (r) => { if (r.url().includes('/pages/')) drawn.push(r.url()); });
+  await page.goto('/#/library');
+  await expect(papers(page).first().locator('.has-image')).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(drawn).toEqual([]);
+  // Held, so that only what the desk already has can show.
+  await page.route('**/pages/**', () => {});
+  await papers(page).first().click();
+  await expect(page.locator('.l-view-paper .page-soft')).toBeVisible();
+});
+
 test('with a question the paper asked about stands first, and fewer come in beside it', async ({ page }) => {
   await asks(page);
   await page.goto('/#/library');

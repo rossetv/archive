@@ -4,7 +4,7 @@ import { icon } from './icons.js';
 import { addStylesheet } from './common.js';
 import { replace } from './router.js';
 import { st, kept, open, close, load, redraw, shown, searching, may } from './trash/state.js';
-import { where, takeFrom, onChange, arrived } from './trash/place.js';
+import { where, takeFrom, onChange, arrived, abandon } from './trash/place.js';
 import { empty, anyRestoring } from './trash/actions.js';
 import { drawTray } from './trash/tray.js';
 import { drawDay } from './trash/day.js';
@@ -70,10 +70,9 @@ function check() {
   if (st.phase === 'loading' || st.phase === 'failed') return;
   const { paper, day } = where();
   if (paper && !st.rows.some((d) => d.id === paper)) {
-    replace('#/trash');
-    st.ctx.toast(words.NOT_THERE);
+    if (abandon()) st.ctx.toast(words.NOT_THERE);
   } else if (day && !paper && !st.rows.some((d) => (day === 'claude' ? d.by_claude && !d.agreed_at : d.goes_at && words.dayOf(d.goes_at) === day))) {
-    replace('#/trash');
+    abandon();
   }
 }
 

@@ -35,19 +35,44 @@ export function turnTo(id) {
 
 export const layOut = (day) => navigate(`#/trash?day=${day}`);
 
+// A step back that has been asked for and has not landed, which a second close shares.
+let pending = null;
+
 // Resolves once the page shows what was under.
-export async function stepBack() {
-  if (!where().paper && !where().day) return;
+export function stepBack() {
+  if (!where().paper && !where().day) return Promise.resolve();
+  pending ??= back();
+  return pending;
+}
+
+async function back() {
   await uncovered();
   if (history.state?.over) {
     await new Promise((resolve) => {
       landed = resolve;
+      addEventListener('popstate', () => { pending = null; }, { once: true });
       history.back();
     });
   } else {
+    pending = null;
     replace('#/trash');
     arrived();
   }
+}
+
+// What the address names is not there: leaves it at once, so that the page can be drawn. A step that opened it
+// is taken back too, or the first Back would do nothing. False while a close is already leaving it.
+export function abandon() {
+  if (pending) return false;
+  const { over, overlay, n } = history.state || {};
+  replace('#/trash');
+  // Under a sheet the step on top is the sheet's.
+  if (over && !overlay) {
+    // The entry beneath has the same address, so the router hears nothing and still counts from this one.
+    addEventListener('popstate', () => { if (location.hash === '#/trash') history.replaceState({ ...history.state, n }, ''); }, { once: true });
+    history.back();
+  }
+  return true;
 }
 
 // The screen calls this once the address has changed and it is drawn.

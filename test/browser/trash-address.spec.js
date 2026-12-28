@@ -4,6 +4,7 @@ const { trashAs, paper, tray, grow, sheet } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
+const said = (page, text) => page.locator('.toast .msg', { hasText: text });
 const BOILER = { id: 90001, title: 'Boiler service record Mar 2023' };
 const TAX = { id: 90002, title: 'Notice of tax code Feb 2023' };
 const view = (page, { title }) => page.getByRole('dialog', { name: title });
@@ -125,4 +126,55 @@ test('Escape closes a grown paper, and a paper put back from it leaves the focus
   await expect(paper(page, BOILER.id)).toHaveCount(0);
   await expect(page).toHaveURL(plain);
   await expect(paper(page, TAX.id).locator('[data-role="name"]')).toBeFocused();
+});
+
+// With a page before the Trash, so that a step too many or too few shows.
+async function openAfterLibrary(page) {
+  const made = await trashAs(page);
+  await page.goto('/');
+  await page.goto('/#/trash');
+  await expect(tray(page).locator('.td-p').first()).toBeVisible();
+  return made;
+}
+
+async function backLeaves(page) {
+  await page.goBack();
+  await expect(page).not.toHaveURL(/#\/trash/);
+}
+
+test('a day that empties takes its step with it', async ({ page }) => {
+  await openAfterLibrary(page);
+  const day = await dayIn(page, 24);
+  await tray(page).locator(`.td-day[data-day="${day}"] .td-leaf`).click();
+  await page.getByRole('button', { name: 'Put back Appointment letter Nov 2022' }).click();
+  await expect(page).toHaveURL(plain);
+  await expect(page.getByRole('button', { name: 'Put away' })).toHaveCount(0);
+  await backLeaves(page);
+});
+
+test('a grown paper that has gone takes its step with it', async ({ page }) => {
+  const made = await openAfterLibrary(page);
+  const car = { id: 90003, title: 'Car insurance quote Nov 2026' };
+  await page.route('**/api/trash/agree', (route) => {
+    const list = made.papers();
+    list.splice(list.findIndex((d) => d.id === car.id), 1);
+    return route.fulfill({ json: { ids: [], goes_at: '2027-01-27T12:00:00Z' } });
+  });
+  await grow(page, car);
+  await view(page, car).getByRole('button', { name: 'Yes, let go' }).click();
+  await expect(said(page, 'That paper is no longer in the Trash')).toBeVisible();
+  await expect(page).toHaveURL(plain);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await backLeaves(page);
+});
+
+test('two closes in the same instant take one step', async ({ page }) => {
+  await openAfterLibrary(page);
+  await grow(page, BOILER);
+  await view(page, BOILER).getByRole('button', { name: 'Close' }).evaluate((close) => { close.click(); close.click(); });
+  await expect(view(page, BOILER)).toHaveCount(0);
+  // Long enough for a second step to have landed.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+  await expect(page).toHaveURL(plain);
+  await backLeaves(page);
 });

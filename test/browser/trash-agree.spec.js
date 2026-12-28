@@ -167,3 +167,62 @@ test('what Claude moved is agreed to, taken back and put back on the server', as
   await asks(page).getByRole('button', { name: 'No, put back' }).click();
   await expect(paper(page, doc.id)).toHaveCount(0);
 });
+
+// From here on the list cannot be read again either: once for the message, once for the page.
+async function listAway(page, expectError) {
+  await page.route('**/api/trash', (route) => route.abort());
+  expectError(0, '/api/trash');
+  expectError(0, '/api/trash');
+}
+
+test('a yes with Archive out of reach claims nothing about the papers', async ({ page, expectError }) => {
+  await open(page);
+  await page.route('**/api/trash/agree', (route) => route.abort());
+  await listAway(page, expectError);
+  expectError(0, '/api/trash/agree');
+  await yes(page).click();
+  await expect(page.locator('.toast.bad .msg')).toHaveText('No answer came back, so your yes may or may not have counted.');
+});
+
+test('an Undo with Archive out of reach warns that the papers may still go', async ({ page, expectError }) => {
+  await open(page);
+  await yes(page).click();
+  await expect(asks(page)).toHaveCount(0);
+  await page.route('**/api/trash/ask-again', (route) => route.abort());
+  await listAway(page, expectError);
+  expectError(0, '/api/trash/ask-again');
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.toast.bad .msg')).toHaveText('No answer came back, so the papers may still go.');
+  await expect(said(page, 'question is back')).toHaveCount(0);
+});
+
+test('a Put back while the yes is on its way sends nothing', async ({ page }) => {
+  await open(page);
+  let restores = 0;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/trash/agree', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.route('**/api/documents/*/restore', (route) => {
+    restores++;
+    return route.fallback();
+  });
+  // Claude's papers laid out have a Put back of their own each.
+  await page.goto('/#/trash?day=claude');
+  await yes(page).click();
+  await expect(paper(page, CAR.id).first()).toHaveAttribute('aria-busy', 'true');
+  await page.getByRole('button', { name: `Put back ${CAR.title}` }).click({ force: true });
+  release();
+  await expect(asks(page)).toHaveCount(0);
+  expect(restores).toBe(0);
+});
+
+test('putting back papers that are not picked leaves the picked ones picked', async ({ page }) => {
+  await open(page);
+  await page.getByRole('checkbox', { name: 'Select Boiler service record Mar 2023' }).click();
+  await asks(page).getByRole('button', { name: 'No, put back' }).click();
+  await expect(asks(page)).toHaveCount(0);
+  await expect(page.getByRole('toolbar', { name: 'Picked papers' })).toContainText('1 picked');
+});

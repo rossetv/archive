@@ -88,7 +88,9 @@ export function backMany(list) {
 export const UNREACHABLE = 'Archive couldn’t be reached.';
 // reason: the server's own sentence, or none where nothing was heard from it.
 export const failedPutBack = (title, reason) => `Couldn’t put back ${quoted(title)}. ${reason || UNREACHABLE}`;
-export const someBack = (done, all, reason) => `${done} of ${papers(all)} ${done === 1 ? 'is' : 'are'} back. ${reason || 'Archive couldn’t be reached for the rest.'}`;
+export const someBack = (done, all, reason) => (done
+  ? `${done} of ${papers(all)} ${done === 1 ? 'is' : 'are'} back. ${reason || 'Archive couldn’t be reached for the rest.'}`
+  : `Couldn’t put back ${papers(all)}. ${reason || UNREACHABLE}`);
 export const wasGone = (titles) => (titles.length === 1 ? `${quoted(titles[0])} was` : `${titles.length} were`) + ' no longer in the Trash';
 export const withGone = (message, gone) => (gone.length ? `${join(message, wasGone(gone))}.` : message);
 
@@ -98,6 +100,8 @@ export const decidedOn = (n) => `${n} ${n === 1 ? 'was' : 'were'} already decide
 export const stillGoes = (iso) => `No answer came back. It still goes on ${longDay(dayOf(iso))}.`;
 export const STILL_ASKS = 'No answer came back. Claude’s question still stands.';
 export const QUESTION_BACK = 'Claude’s question is back';
+export const yesUnheard = () => 'No answer came back, so your yes may or may not have counted.';
+export const mayStillGo = (n) => `No answer came back, so the ${n === 1 ? 'paper' : 'papers'} may still go.`;
 
 export const thrownAway = (title, iso) => `${quoted(title)} is in the Trash until ${longDay(dayOf(iso))}`;
 export const deleted = (n) => (n == null ? 'Deleted for good' : n === 0 ? 'The Trash is empty now' : `${papers(n)} deleted for good`);

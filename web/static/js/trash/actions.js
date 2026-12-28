@@ -93,7 +93,7 @@ const flyHome = (els) => motion.goHome(els, (el) => {
 export async function putBack(ids) {
   const mine = st;
   const { ctx } = mine;
-  const todo = mine.rows.filter((d) => ids.includes(d.id) && !busy.has(d.id));
+  const todo = mine.rows.filter((d) => ids.includes(d.id) && !onItsWay(d.id));
   if (!todo.length) return;
   todo.forEach((d) => busy.add(d.id));
   redraw();
@@ -118,7 +118,8 @@ export async function putBack(ids) {
     ctx.refreshMe();
     filed.forget();
   }
-  if (!error && done.length) kept.picking = false;
+  // Picked papers that were not asked for, or did not come back, keep the picking on.
+  if (!error && done.length && [...kept.picked].every((id) => [...done, ...gone].some((d) => d.id === id))) kept.picking = false;
   const reason = error && !unanswered(error) && !error.unanswered ? error.message : '';
   const left = gone.map((d) => d.title);
   if (error) {
@@ -193,9 +194,13 @@ export async function agree(ids, from = here()) {
   ctx.refreshMe();
   if (lost) {
     const list = await refreshed();
-    const now = list?.documents.filter((d) => todo.includes(d.id) && d.agreed_at) || [];
+    if (!list) {
+      ctx.toast(words.yesUnheard(), { kind: 'bad' });
+      return;
+    }
+    const now = list.documents.filter((d) => todo.includes(d.id) && d.agreed_at);
     if (now.length) ctx.toast(words.goesOn(now, now[0].goes_at), { kind: 'ok' });
-    else if (list?.documents.some((d) => todo.includes(d.id))) ctx.toast(words.STILL_ASKS, { kind: 'bad' });
+    else if (list.documents.some((d) => todo.includes(d.id))) ctx.toast(words.STILL_ASKS, { kind: 'bad' });
     else ctx.toast(words.wasGone(named(todo).map((d) => d.title)), { kind: '' });
     return;
   }
@@ -228,6 +233,11 @@ export async function askAgain(ids, from = here()) {
   }
   ctx.refreshMe();
   const list = await refreshed();
+  // Nothing was heard either way: the yes may still stand.
+  if (!list && !done.length) {
+    ctx.toast(words.mayStillGo(todo.length), { kind: 'bad' });
+    return;
+  }
   // What the answer does not name may have been deleted, or put back, meanwhile.
   const rest = todo.filter((id) => !done.includes(id));
   const rows = new Map((list?.documents || []).map((d) => [d.id, d]));

@@ -363,7 +363,9 @@ function cards() {
 function markCard(c) {
   const on = T.picked.has(Number(c.dataset.id));
   c.classList.toggle('picked', on);
-  c.querySelector('[role="checkbox"]')?.setAttribute('aria-checked', String(on));
+  const box = c.querySelector('[role="checkbox"]');
+  box?.setAttribute('aria-checked', String(on));
+  box?.classList.toggle('l-pick-box', selectionOn());
 }
 
 // A pile is picked when all its papers are.

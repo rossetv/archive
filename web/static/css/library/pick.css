@@ -21,8 +21,8 @@
 
 /* A tick not yet made lies on the print: small and light, edged so that it stands off white paper, and pressed as
    wide as the larger one. On a line it lies beside the print instead. */
-.l-card:not(.l-card-line) .l-card-tick.check[aria-checked='false'] { left: 10px; top: 10px; width: 16px; height: 16px; background-color: rgb(255 255 255 / 92%); box-shadow: inset 0 0 0 1.5px rgb(0 0 0 / 45%), 0 1px 4px rgb(0 0 0 / 35%); }
-.l-card:not(.l-card-line) .l-card-tick.check[aria-checked='false']::after { inset: -14px; }
+.l-pick-box.check[aria-checked='false']:not(.l-card-line *) { left: 10px; top: 10px; width: 16px; height: 16px; background-color: rgb(255 255 255 / 92%); box-shadow: inset 0 0 0 1.5px rgb(0 0 0 / 45%), 0 1px 4px rgb(0 0 0 / 35%); }
+.l-pick-box.check[aria-checked='false']:not(.l-card-line *)::after { inset: -14px; }
 
 /* Papers in a row overlap: each tick lies with its own paper, under the ones over it. */
 .l-pick-slot .l-card-tick.check { z-index: auto; }

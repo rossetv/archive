@@ -75,6 +75,23 @@ test('a move the screen refuses puts the address and the history back', async ({
   await heard(page, ['leave for #/one', 'move {} #/one']);
 });
 
+test('refused after the screen has itself stepped back and rewritten the address, Back stays on that entry', async ({ page }) => {
+  await open(page);
+  const entry = () => page.evaluate(() => [location.hash, history.state?.n]);
+  const [, first] = await entry();
+  await go(page, '#/one/5');
+  await heard(page, ['leave for #/one/5', 'move {"id":"5"} #/one/5 fresh']);
+  await page.evaluate(() => new Promise((resolve) => {
+    addEventListener('popstate', () => { window.router.replace('#/one/3'); resolve(); }, { once: true });
+    history.back();
+  }));
+  expect(await entry()).toEqual(['#/one/3', first]);
+  await page.evaluate(() => { window.may = false; });
+  await page.goBack();
+  await heard(page, ['leave for #/library']);
+  await expect.poll(entry).toEqual(['#/one/3', first]);
+});
+
 test('two routes of one source are one screen, whose name, title and params follow', async ({ page }) => {
   await open(page);
   await go(page, '#/two/7');

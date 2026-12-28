@@ -63,7 +63,7 @@ export const tile = {
 };
 
 export const panel = {
-  title: 'AI', sub: 'Archive pays for the AI with your own keys.', width: 900, height: () => (tall ? 700 : 560), styles: ['ai'],
+  title: 'AI', sub: 'Archive pays for the AI with your own keys.', width: 900, height: () => (tall ? 700 : 600), styles: ['ai'],
 
   async fill(p, arg) {
     const health = () => reads.health().then((r) => r.parts.find((x) => x.key === 'ai'), () => undefined);

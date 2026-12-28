@@ -541,7 +541,8 @@ test('nothing waiting its turn is asked for once the pages are covered', async (
   release();
   await expect(picture(page, 100, 500)).toBeVisible();
   await expect.poll(() => seen.open.size).toBe(0);
-  expect(seen.pages.length).toBe(2);
+  // By page: with a route set, Playwright turns the browser's cache off, and Chromium asks again for a picture it has.
+  expect(new Set(seen.pages).size).toBe(2);
 });
 
 test('a page’s new height waits while the scroll goes on, though no finger is down', async ({ page, samples, expectError }) => {

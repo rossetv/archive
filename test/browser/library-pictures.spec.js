@@ -6,7 +6,8 @@ test.describe.configure({ mode: 'parallel' });
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUQAAAABJRU5ErkJggg==', 'base64');
 const rows = (page) => page.locator('#results .entry');
 
-// Answers every picture with a dot, and returns the addresses asked for, as "1/thumb?w=240".
+// Answers every picture with a dot, and returns the addresses asked for, as "1/thumb?w=240". Playwright turns the
+// browser's cache off for a page with a route, so Chromium asks again for a picture that is drawn anew.
 async function pictures(page) {
   const asked = [];
   await page.route(/\/api\/documents\/\d+\/(thumb|pages\/)/, (route) => {
@@ -75,10 +76,12 @@ test.describe('a window that grows', () => {
     await page.setViewportSize({ width: 320, height: 700 });
     await expect.poll(() => widths(asked)).toEqual(['?w=240', '']);
     await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.locator('#results .cards .thumb.has-image')).toHaveCount(2);
+    expect(thumbs(asked).filter((u) => u === '1000/thumb?w=240')).toHaveLength(1);
     await page.getByRole('button', { name: 'List' }).click();
     await page.getByRole('button', { name: 'Grid' }).click();
     await expect(page.locator('#results .cards .thumb.has-image')).toHaveCount(2);
-    expect(thumbs(asked).filter((u) => u === '1000/thumb?w=240')).toHaveLength(1);
+    expect(widths(asked)).toEqual(['?w=240', '']);
   });
 
   test('the preview asks for the page at the width it shows', async ({ page }) => {
@@ -228,33 +231,55 @@ test.describe('the preview as its window grows', () => {
 test.describe('the preview as another document is chosen', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  for (const [name, small] of [['its small picture', true], ['blank paper', false]]) {
-    test(`shows ${name} and nothing of the one before until its page comes`, async ({ page }) => {
-      const picture = { contentType: 'image/png', body: PNG };
-      let held;
-      await madeUp(page, 2);
-      await page.route(/\/thumb/, (route) => route.fulfill(small ? picture : { status: 204 }));
-      await page.route(/\/1000\/pages\//, (route) => route.fulfill(picture));
-      await page.route(/\/1001\/pages\//, (route) => { held = route; });
-      await page.goto('/#/library');
-      if (small) await expect(page.locator('#results .thumb.has-image')).toHaveCount(2);
-      const preview = page.getByRole('complementary', { name: 'Preview' });
-      // A picture fading in counts as shown.
-      const shown = () => preview.locator('.paper.shot img').evaluateAll(async (all) => {
-        await Promise.allSettled(all.flatMap((i) => i.getAnimations()).map((a) => a.finished));
-        return all.filter((i) => getComputedStyle(i).opacity !== '0').map((i) => i.getAttribute('src').split('?')[0]);
-      });
-      await expect(preview.getByRole('img', { name: 'Page 1 of Letter 0' })).toBeVisible();
+  // With no route set: the small picture is the row's, which the browser has only while its cache is on.
+  test('shows its small picture and nothing of the one before until its page comes', async ({ page }) => {
+    await page.goto('/#/library');
+    const preview = page.getByRole('complementary', { name: 'Preview' });
+    await expect(preview.locator('.paper.shot img.ready')).toBeVisible();
+    const before = await preview.locator('.paper.shot').getAttribute('data-src');
+    const id = await page.locator('#results .entry:not(.current)', { has: page.locator('.thumb.has-image') }).first().getAttribute('data-id');
+    expect(before).not.toContain(`/${id}/`);
 
-      await page.locator('#results .entry[data-id="1001"]').click();
-      await expect(preview.getByRole('heading', { name: 'Letter 1' })).toBeVisible();
-      await expect.poll(() => Boolean(held)).toBe(true);
-      expect(await shown()).toEqual(small ? ['/api/documents/1001/thumb'] : []);
+    // What the preview shows of the other document, at every change from the first.
+    await page.evaluate((from) => {
+      window.states = [];
+      new MutationObserver(() => {
+        const paper = document.querySelector('.paper.shot');
+        if (!paper || paper.dataset.src === from) return;
+        window.states.push([...paper.querySelectorAll('img')].filter((i) => getComputedStyle(i).opacity !== '0').map((i) => i.getAttribute('src').split('?')[0]));
+      }).observe(document.body, { childList: true, subtree: true });
+    }, before);
+    await page.locator(`#results .entry[data-id="${id}"]`).click();
+    await expect(preview.locator(`.paper.shot img.ready[src^="/api/documents/${id}/pages/"]`)).toBeVisible();
+    const states = await page.evaluate(() => window.states);
+    expect(states[0]).toEqual([`/api/documents/${id}/thumb`]);
+    expect(states.flat().filter((src) => !src.startsWith(`/api/documents/${id}/`))).toEqual([]);
+  });
 
-      await held.fulfill(picture);
-      await expect.poll(shown).toEqual(['/api/documents/1001/pages/1']);
+  test('shows blank paper and nothing of the one before until its page comes', async ({ page }) => {
+    const picture = { contentType: 'image/png', body: PNG };
+    let held;
+    await madeUp(page, 2);
+    await page.route(/\/thumb/, (route) => route.fulfill({ status: 204 }));
+    await page.route(/\/1000\/pages\//, (route) => route.fulfill(picture));
+    await page.route(/\/1001\/pages\//, (route) => { held = route; });
+    await page.goto('/#/library');
+    const preview = page.getByRole('complementary', { name: 'Preview' });
+    // A picture fading in counts as shown.
+    const shown = () => preview.locator('.paper.shot img').evaluateAll(async (all) => {
+      await Promise.allSettled(all.flatMap((i) => i.getAnimations()).map((a) => a.finished));
+      return all.filter((i) => getComputedStyle(i).opacity !== '0').map((i) => i.getAttribute('src').split('?')[0]);
     });
-  }
+    await expect(preview.getByRole('img', { name: 'Page 1 of Letter 0' })).toBeVisible();
+
+    await page.locator('#results .entry[data-id="1001"]').click();
+    await expect(preview.getByRole('heading', { name: 'Letter 1' })).toBeVisible();
+    await expect.poll(() => Boolean(held)).toBe(true);
+    expect(await shown()).toEqual([]);
+
+    await held.fulfill(picture);
+    await expect.poll(shown).toEqual(['/api/documents/1001/pages/1']);
+  });
 });
 
 test('a list that arrives once nobody is signed in is not drawn', async ({ page }) => {

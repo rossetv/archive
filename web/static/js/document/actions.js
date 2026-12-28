@@ -104,7 +104,7 @@ function toTrashTab(mine) {
 // phone's, rises at the foot for it.
 async function flyHome(mine, d) {
   const folder = d.collection;
-  if (still() || !folder) return;
+  if (!folder) return;
   const found = await folderCounts.folderOf(mine.ctx, folder).catch(() => null);
   let home = [...document.querySelectorAll('.td-kept .td-fold')].find((el) => el.getClientRects().length);
   let rise;
@@ -121,19 +121,16 @@ async function flyHome(mine, d) {
   const copy = wide
     ? ghost(page.currentSrc || page.src, { left: a.right - 240, top: Math.max(70, f.top - 40) }, 220)
     : ghost(page.currentSrc || page.src, { left: a.left, top: Math.max(70, a.top) }, a.width);
-  document.body.append(copy);
-  const lean = home.querySelector('.art-bigfold');
-  const opening = setTimeout(() => lean?.classList.add('art-open'), 250);
+  // With less motion the folder only shows its edge, and no copy stands over the page.
+  if (!still()) document.body.append(copy);
   await motion.goHome([copy], () => home);
-  clearTimeout(opening);
   copy.remove();
-  lean?.classList.remove('art-open');
   // The count goes up where the folder stands.
   folderCounts.forget();
   const now = await folderCounts.folderOf(mine.ctx, folder).catch(() => null);
   const count = home.querySelector('small');
   if (count && now?.count != null) count.textContent = words.papers(now.count);
-  await new Promise((r) => setTimeout(r, 300));
+  await new Promise((r) => setTimeout(r, still() ? 900 : 300));
   rise?.remove();
 }
 

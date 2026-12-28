@@ -162,7 +162,9 @@
 :is(.t-filing, .p-filing) .tell { position: relative; margin-top: var(--space-12); }
 :is(.t-filing, .p-filing) .tell .field { height: 42px; padding-right: 44px; padding-left: var(--space-16); border-radius: var(--radius-pill); text-overflow: ellipsis; }
 :is(.t-filing, .p-filing) .tell .round { position: absolute; top: 5px; right: 5px; }
-.t-filing .undo { display: flex; justify-content: space-between; }
+/* Where the tile is too narrow for the words and both presses, the presses go under the words, side by side still. */
+.t-filing .undo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: var(--space-16); }
+.t-filing .presses { display: flex; gap: var(--space-16); }
 
 /* As tall as the faces that stand beside the name, so that nothing moves when they come. */
 .sboard:not(.small) .t-claude header { min-height: 26px; }

@@ -597,3 +597,21 @@ test('what is on a tile travels into its panel when the reads take 150ms, also w
     });
   }
 });
+
+test('an instruction added on the tile can be asked of the filed documents, with its cost and nothing started', async ({ page, standin }) => {
+  await board(page);
+  const filing = tile(page, 'filing');
+  const field = filing.getByRole('textbox', { name: 'Tell Archive how to file' });
+  await field.fill('Garden: Tag garden club papers.');
+  await field.press('Enter');
+  const also = filing.getByRole('button', { name: /^Also the \d+ filed\?$/ });
+  await filing.getByRole('button', { name: 'Undo' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(also).toBeFocused();
+  await also.press('Enter');
+  const question = dialog(page).getByRole('group', { name: /^Check the \d+ documents already filed\?$/ });
+  await expect(question.getByRole('status')).toContainText(/about \$|less than|cost isn’t known/i);
+  await expect(question.getByRole('button', { name: 'Start' })).toBeEnabled();
+  await expect(question).toBeInViewport();
+  expect((await json(page, standin, '/api/reprocess')).runs).toEqual([]);
+});

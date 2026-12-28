@@ -247,13 +247,13 @@ test("the tile adds on top of somebody else's change, and undoes nothing once th
   expect(await texts(page)).toContain('Mine, second.');
 });
 
-test('the offer to undo goes after seven seconds', async ({ page }) => {
+test('the offer to undo goes after twelve seconds', async ({ page }) => {
   await page.clock.install();
   await page.goto('/#/settings');
   await tileField(page).fill('Added a while ago.');
   await tileField(page).press('Enter');
   await expect(page.getByText('On top of the pile.')).toBeVisible();
-  await page.clock.fastForward(7_000);
+  await page.clock.fastForward(12_000);
   await expect(page.getByText('On top of the pile.')).toBeHidden();
 });
 

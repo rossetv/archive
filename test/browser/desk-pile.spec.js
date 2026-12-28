@@ -198,4 +198,11 @@ test.describe('on a paper of its own', () => {
     await expect(bar(page)).toContainText('Sam Okafor settled this one');
     await expect(bar(page)).toContainText('Filed from Globex Water, just now. Your answer was not needed.');
   });
+
+  test('a paper whose sender’s address is unknown is said to have come by email', async ({ page, standin }) => {
+    const id = await paper(page, standin, [TWO[0]], { via: { how: 'email' } });
+    await page.goto(`/#/review/${id}`);
+    await expect(grown(page)).toContainText('by email');
+    await expect(grown(page)).not.toContainText('undefined');
+  });
 });

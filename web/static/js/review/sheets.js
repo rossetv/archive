@@ -98,5 +98,5 @@ export function facts(ctx, doc, asked) {
     row('tag', named('tag', 'Tags'), doc.tags.map((t) => t.name).join(', ')),
     row('', 'File', doc.file),
     row('collection', 'Collection', collection && [folder(collection, 'mark'), h('span', null, collection.name)]),
-    row('', 'Came in', `${when(doc.added_at)}, ${viaText(doc.via).replace(/^(Email|Uploaded)/, (w) => w.toLowerCase())}`));
+    row('', 'Came in', `${when(doc.added_at)}, ${viaText(doc.via).replace(/^(Email|By|Uploaded)/, (w) => w.toLowerCase())}`));
 }

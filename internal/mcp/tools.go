@@ -122,7 +122,7 @@ func newServer(d Deps, g *guard, p authz.Principal, cache *sdk.SchemaCache) *sdk
 	add(t, s, "delete_value", "Delete a list value", fmt.Sprintf("Delete a value of a list attribute such as a sender, type, tag or person (id), or up to %d of one kind (ids); documents lose it. Give them all in one call: the person is asked first, once for each call. undo takes it back. Needs administrator rights.", listMost), destructive, t.deleteValue)
 	add(t, s, "create_upload_link", "Get an upload link", fmt.Sprintf("Get a one-time link to send one file to Archive (PDF, JPEG, PNG or HEIC, up to %d MB). For a file in your code sandbox give filename, size_bytes (`wc -c < FILE`) and sha256 (`sha256sum FILE`): the link takes that exact file, and the upload must begin within %d minutes. Without size_bytes and sha256 the link is one for another app to send with, for %d minutes. Returns the link and what to do with it; filing goes on after the upload, so follow it with get_documents until the status is no longer processing.", t.maxUpload()>>20, int(limits.PublicLinkTTL.Minutes()), int(limits.UploadLinkTTL.Minutes())), additive, t.uploadLink)
 	t.addCopy(s)
-	add(t, s, "get_health", "Check Archive's health", "Read the status of Archive's parts (email inbox, Anthropic AI, OpenAI AI). Administrators also get the reason a part is failing.", readOnly, t.health)
+	add(t, s, "get_health", "Check Archive's health", "Read the status of Archive's parts (email, Anthropic AI, OpenAI AI). Administrators also get the reason a part is failing.", readOnly, t.health)
 	return s
 }
 
@@ -1841,7 +1841,7 @@ func (t *tools) checkCollection(ctx context.Context, id int64) error {
 
 // healthParts are the parts a health report always lists, checked or not.
 var healthParts = map[string]string{
-	health.Mail: "Email inbox", health.AIAnthropic: "Anthropic AI", health.AIOpenAI: "OpenAI AI",
+	health.Mail: "Email", health.AIAnthropic: "Anthropic AI", health.AIOpenAI: "OpenAI AI",
 }
 
 type partOut struct {

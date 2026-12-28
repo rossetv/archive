@@ -3,6 +3,9 @@ const { testMatch } = require('./legs');
 
 const laptop = { viewport: { width: 1440, height: 900 } };
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+// The stand-in's certificate is made up, and Chromium starts a request anew at each certificate error: with every
+// connection busy loading pictures it gives up after 32 starts.
+const chromium = { browserName: 'chromium', launchOptions: { args: ['--ignore-certificate-errors'] } };
 
 module.exports = defineConfig({
   testDir: '.',
@@ -18,8 +21,8 @@ module.exports = defineConfig({
   // A trace of every test doubles what each costs the machine, so CI runs what failed again to record it.
   use: { trace: 'off' },
   projects: [
-    { name: 'chromium-laptop', use: { browserName: 'chromium', ...laptop } },
-    { name: 'chromium-phone', use: { browserName: 'chromium', ...phone } },
+    { name: 'chromium-laptop', use: { ...chromium, ...laptop } },
+    { name: 'chromium-phone', use: { ...chromium, ...phone } },
     { name: 'webkit-laptop', use: { browserName: 'webkit', ...laptop } },
     { name: 'webkit-phone', use: { browserName: 'webkit', ...phone } },
     // SHARD, such as "2/6", is one CI job's share of each project's files (see legs.js).

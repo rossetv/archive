@@ -719,7 +719,7 @@ func TestDocsValues(t *testing.T) {
 func TestDocsActivity(t *testing.T) {
 	e := newDocsEnv(t)
 	e.D.Warnings = func(context.Context, authz.Principal) []api.HealthPart {
-		return []api.HealthPart{{Key: "email", Title: "Email inbox", State: "bad", Summary: "refused", Link: "#/settings/email"}}
+		return []api.HealthPart{{Key: "email", Title: "Email", State: "bad", Summary: "refused", Link: "#/settings/email"}}
 	}
 	busy := e.addDoc(t, e.Alex, e.AlexCol, "Reading now", "application/pdf", strings.Repeat("5", 64))
 	e.exec(t, `UPDATE documents SET status = 'processing', step = 'text' WHERE id = ?`, busy)

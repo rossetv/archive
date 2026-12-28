@@ -36,7 +36,7 @@ type Status struct {
 }
 
 var failMessages = map[string]string{
-	Mail:          "Email inbox can't connect",
+	Mail:          "Email can't connect",
 	AIAnthropic:   "The Anthropic key or service isn't working",
 	AIOpenAI:      "The OpenAI key or service isn't working",
 	Connector:     "The Claude connector isn't working",
@@ -106,7 +106,7 @@ func Explanation(part, fault string) string {
 	if m, ok := explanations[part]; ok {
 		return m
 	}
-	return "Open its page in Settings to see what is wrong."
+	return "Open its tile in Settings to see what is wrong."
 }
 
 // Registry is safe for concurrent use.

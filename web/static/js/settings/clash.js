@@ -1,7 +1,6 @@
-// Two rules that clash, or say the same: what is said under each of the two, and the proposal that settles it.
-// A part of its own: it is given the rules and draws itself, and knows nothing of the page that shows it.
+// Two lines that clash, or say the same: the mark under each of the two, and the proposal that settles it.
+// A part of its own: it is given the lines and draws itself, and knows nothing of the sheet that shows it.
 import { h } from '../dom.js';
-import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
 import { loadStyles } from '../shell.js';
 import { toast } from '../toast.js';
@@ -11,7 +10,7 @@ import { tellCount } from './advice.js';
 // Longer than the server gives the AI.
 const ANSWER_LIMIT = 90_000;
 
-const providers = () => h('a', { href: '#/settings/ai' }, 'Settings, AI providers');
+const providers = () => h('a', { href: '#/settings/ai' }, 'Settings, AI');
 // Why an answer brought no suggestion, after “You said …, but”.
 const FAILED = {
   busy: () => ['Archive is busy. '],
@@ -20,10 +19,6 @@ const FAILED = {
   noai: () => ['no AI is set up. Set one up in ', providers(), '. '],
 };
 const unanswered = () => ['the AI didn’t answer. '];
-// A run of unchanged words is cut only where that saves a line or more.
-const LONG = 14;
-const KEPT_WORDS = 7;
-
 const words = (s) => s.match(/\S+\s*/g) || [];
 // What a new wording changes, word by word: runs of words that stay (''), go ('del') or come ('ins').
 export function diff(from, to) {
@@ -49,6 +44,11 @@ let parts = 0;
 const stored = (s) => s.replace(/[^\P{Cc}\t\n\v\f\r\u0085]|[\p{Cf}\p{Cs}\p{Variation_Selector}\uFFFD]/gu, '').replace(/[\s\u0085]+/g, ' ').trim();
 // Where the two cannot both be on screen, the line wins over what follows it.
 const inView = (el) => el?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+// What scrolls a line: the sheet, the panel on a phone, or the page.
+const scroller = (el) => {
+  for (let at = el.parentElement; at; at = at.parentElement) if (at.scrollHeight > at.clientHeight && /auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
+  return document.scrollingElement;
+};
 
 // Answers on their way, by the two rules' words: the page may be left and drawn anew before one lands.
 // One that failed stays until a page has shown that.
@@ -57,25 +57,26 @@ const underWay = new Map();
 const drafts = new Map();
 const nameOf = (p) => JSON.stringify([...p.texts].sort());
 
-// rules() gives [{ key, text }] in the order that now stands; a key is anything that stays the rule's own.
-// change([{ key, text }, { key, remove: true }]) changes them there and returns what puts them back.
+// rules() gives [{ key, text }] in the order that now stands; a key is anything that stays the line's own.
+// change([{ key, text }, { key, remove: true }]) changes and saves them there, and returns what puts them back.
 // shown(key, { tone, open, quote, only }) says how the rule is to stand out: tone is 'clash' or '', open while its
 // proposal is, and quote the words of it that clash. only: it is in a clash neither settled nor kept, so nothing
 // else is said of it yet.
-export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
-  const working = `Working out new ${noun}s…`;
-  const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
-  const listed = (ns) => (ns.length > 1 ? `${noun}s ${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}` : `${noun} ${ns[0]}`);
+export function pairAdvice({ rules, change, shown = () => {} }) {
+  const working = 'Working out new lines…';
+  const listed = (ns) => (ns.length > 1 ? `lines ${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}` : `line ${ns[0]}`);
   loadStyles('settings/advice');
   const part = ++parts;
   let pairs = [];
   let open = null; // { pair, key }: the proposal in view, and the rule it is under
   const slots = new Map();
+  // Where "Put the wording back" stands once the sheet has asked for it: under the sheet, not under the line.
+  let below = null;
   // One on its way as this page is drawn may land before the server's pairs, read before that, reach it.
   const before = new Map(underWay);
   const onPage = () => [...slots.values()].some((s) => s.el.isConnected);
 
-  const at =(key) => rules().findIndex((r) => r.key === key);
+  const at = (key) => rules().findIndex((r) => r.key === key);
   const number = (key) => at(key) + 1;
   const textOf = (key) => rules()[at(key)]?.text.trim();
   const other = (p, key) => p.keys.find((k) => k !== key);
@@ -104,13 +105,13 @@ export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
     const pressed = () => slots.get(key).el.querySelector(`[data-k="${p.id}"]`);
     const was = pressed().getBoundingClientRect().top;
     paint();
-    scrollBy({ top: pressed().getBoundingClientRect().top - was, behavior: 'instant' });
+    scroller(pressed()).scrollBy({ top: pressed().getBoundingClientRect().top - was, behavior: 'instant' });
     if (!open) return;
-    inView(slots.get(key).el.querySelector('.adv-acts'));
+    inView(slots.get(key).el.querySelector('.clash-acts'));
     inView(pressed());
   };
 
-  // Both rules change where they are shown; nothing is stored until the page saves them.
+  // Both lines change and are saved there; the way back stands until a word of them is typed over.
   const use = (p, key) => {
     const [first, second] = inOrder(p);
     const n = [number(first), number(second)];
@@ -119,10 +120,7 @@ export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
     open = null;
     const edits = merged ? [{ key: first, text: merged }, { key: second, remove: true }]
       : p.keys.filter((k) => newText(p, k)).map((k) => ({ key: k, text: newText(p, k) }));
-    const settled = { words: () => {
-      if (merged) return `Two ${noun}s are now this one.`;
-      return edits.length > 1 ? null : 'Changed.';
-    }, texts: edits };
+    const settled = { texts: edits };
     p.settled = settled;
     const back = change(edits);
     settled.undo = (from) => {
@@ -132,15 +130,15 @@ export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
       else change(edits.filter((e) => textOf(e.key) === e.text.trim()).map((e) => ({ key: e.key, text: old.get(e.key) })));
       paint();
       // Where the clash is not shown again, the place under the rule takes the keyboard.
-      const el = slots.get(from)?.el;
+      const el = slots.get(from)?.el || below;
       const to = el?.querySelector(`[data-k="${p.id}"]`) || el;
       to?.focus({ preventScroll: true });
-      // change() showed the upper rule, which may have left this one off screen.
+      // The upper line was shown, which may have left this one off screen.
       inView(to);
-      say(merged ? `Both ${noun}s are back` : 'Your wording is back');
+      say(merged ? 'Both lines are back' : 'Your wording is back');
     };
     paint();
-    say(merged ? `${Noun}s ${n[0]} and ${n[1]} are now one ${noun}. Not saved yet.` : `${edits.length > 1 ? `${Noun}s ${n[0]} and ${n[1]}` : `${Noun} ${number(edits[0].key)}`} changed. Not saved yet.`);
+    say(merged ? `Lines ${n[0]} and ${n[1]} are now one line.` : `${edits.length > 1 ? `Lines ${n[0]} and ${n[1]}` : `Line ${number(edits[0].key)}`} changed.`);
     focus(edits.some((e) => e.key === key && !e.remove) ? key : edits[0].key, 'undo');
   };
 
@@ -166,7 +164,7 @@ export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
       pairs = pairs.filter((x) => x !== p);
       open = null;
       paint();
-      toast(`One of these ${noun}s has changed since, so the suggestion is gone.`);
+      toast('One of these lines has changed since, so the suggestion is gone.');
     }
     return true;
   };
@@ -183,7 +181,7 @@ export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
     tellCount();
     if (!onPage()) return;
     paint();
-    say(`You kept both ${noun}s`);
+    say('You kept both lines');
     focus(key, p.id);
   };
 
@@ -245,102 +243,82 @@ export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
     paint();
   };
 
-  const tag = (key) => h('span', { class: 'badge accent tiny' }, `${Noun} ${number(key)}`);
   const quoted = (text) => `“${text}”`;
+  const ink = (label, k, press, attrs) => h('button', { type: 'button', 'data-k': k, onclick: press, ...attrs }, label);
+  const keepBoth = (p, key) => !p.kept && ink('Keep both as they are', 'keep', (e) => busy(e.currentTarget, () => keep(p, key)), { disabled: p.working });
 
-  const question = (p) => {
-    const field = h('input', { class: 'field', type: 'text', maxlength: 300, 'data-k': 'field', 'aria-label': 'Your answer', placeholder: 'In your own words', value: p.typed || '' });
-    const send = h('button', { type: 'submit', class: 'btn small', disabled: !p.typed?.trim() }, 'Answer');
+  const question = (p, key) => {
+    const field = h('input', { type: 'text', maxlength: 300, 'data-k': 'field', 'aria-label': 'Your answer', placeholder: 'Or answer in your own words', value: p.typed || '' });
+    const send = h('button', { type: 'submit', disabled: !p.typed?.trim() }, 'Answer');
     field.oninput = () => { p.typed = field.value; drafts.set(nameOf(p), p.typed); send.disabled = !field.value.trim(); };
     return [
-      h('div', { class: 'clash-ask' }, p.question),
-      h('div', { class: 'clash-answers' }, p.answers.map((text, i) => h('button', { type: 'button', class: 'chip', 'data-k': `answer-${i}`, onclick: () => answer(p, text) }, text))),
+      h('p', { class: 'clash-ask' }, p.question),
+      h('div', { class: 'clash-acts' }, p.answers.map((text, i) => ink(text, `answer-${i}`, () => answer(p, text))), keepBoth(p, key)),
       h('form', { class: 'clash-own', onsubmit: (e) => { e.preventDefault(); if (field.value.trim()) answer(p, field.value.trim()); } }, field, send),
-      p.failed && h('div', { class: 'adv-line clash-failed', role: 'status' }, icon('info', 's'), h('span', null, `You said ${quoted(p.said)}, but `, (FAILED[p.failed] || unanswered)(),
-        h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: () => answer(p, p.said) }, 'Try again'))),
+      p.failed && h('p', { class: 'clash-failed', role: 'status' }, `You said ${quoted(p.said)}, but `, (FAILED[p.failed] || unanswered)(), ink('Try again', 'retry', () => answer(p, p.said))),
     ];
   };
 
-  // What changes is always read in full. A long run of words that stay is cut, and one press shows it.
-  const reworded = (p, key) => {
-    const runs = diff(textOf(key), newText(p, key));
-    const text = `text-${p.keys.indexOf(key)}`;
-    // With most words changed, old and new mixed could not be read.
-    const stay = runs.filter((r) => !r.tag).reduce((n, r) => n + words(r.text).length, 0);
-    if (stay * 2 < words(textOf(key)).length) return h('div', { tabindex: '-1', 'data-k': text }, h('del', null, textOf(key)), h('br'), h('ins', null, newText(p, key)));
-    const last = runs.at(-1);
-    const count = words(last.text).length;
-    const cut = !last.tag && count > LONG && !p.whole?.has(key);
-    return h('div', { tabindex: '-1', 'data-k': `text-${p.keys.indexOf(key)}` }, runs.map(({ tag: t, text }) => {
-      if (t) return [h(t, null, text.trimEnd()), ' '];
-      if (!cut || text !== last.text) return text;
-      return [`${words(text).slice(0, KEPT_WORDS).join('').trimEnd().replace(/[,.;:]$/, '')} … `,
-        h('button', { type: 'button', class: 'adv-retry', 'data-k': `text-${p.keys.indexOf(key)}`, 'aria-label': `Show the rest of ${noun} ${number(key)}`, onclick: () => { (p.whole ||= new Set()).add(key); paint(); } }, 'Show the rest')];
-    }));
-  };
-
-  const proposal = (p) => {
+  const proposal = (p, key) => {
     const [first, second] = inOrder(p);
-    const said = p.said && p.first && h('p', { class: 'clash-said' }, `You said ${quoted(p.said)}. `,
-      h('button', { type: 'button', class: 'adv-retry', 'data-k': 'again', onclick: () => askAgain(p) }, 'Answer again'));
-    if (p.merged) {
-      return [said, h('div', { class: 'adv-k' }, `Suggested: one ${noun} in place of both`),
-        h('div', { class: 'adv-fix' }, p.merged),
-        h('p', { class: 'adv-more' }, `It becomes ${noun} ${number(first)}, and ${noun} ${number(second)} goes.`)];
-    }
-    return [said, h('div', { class: 'adv-k' }, 'Suggested changes'),
-      [first, second].map((k) => h('div', { class: 'adv-fix clash-fix' }, tag(k), newText(p, k) ? reworded(p, k) : h('div', { class: 't2' }, 'Stays as it is.'))),
-      p.note && h('p', { class: 'adv-more' }, p.note)];
+    const n = (k) => `Line ${number(k)}`;
+    const would = p.merged
+      ? [h('p', { class: 'clash-instead' }, h('span', null, 'One line would do: '), quoted(p.merged)),
+        h('p', { class: 'clash-note' }, `It becomes line ${number(first)}, and line ${number(second)} goes.`)]
+      : [[first, second].filter((k) => newText(p, k)).map((k) => h('p', { class: 'clash-instead', tabindex: '-1', 'data-k': `text-${p.keys.indexOf(k)}` },
+        h('span', null, `${n(k)} would say: `), quoted(newText(p, k)))),
+      p.note && h('p', { class: 'clash-note' }, p.note)];
+    return [p.said && h('p', { class: 'clash-note' }, `You said ${quoted(p.said)}.`), would,
+      h('div', { class: 'clash-acts' },
+        ink(p.merged ? 'Merge into one' : 'Use this', 'use', () => use(p, key)),
+        p.said && p.first && ink('Answer again', 'again', () => askAgain(p)),
+        keepBoth(p, key))];
   };
 
   const panel = (p, key, id) => {
     const [first] = inOrder(p);
-    const changes = !p.merged && p.rewrite.filter(Boolean).length;
-    const only = changes === 1 && p.keys.find((k) => newText(p, k));
-    return h('div', { class: 'adv', id },
-      h('dl', { class: 'clash-says' }, inOrder(p).map((k) => [h('dt', null, tag(k), h('span', { class: 'vh' }, ' says')), h('dd', null, quoted(quoteOf(p, k)))])),
-      h('p', null, p.reason, ' ', h('span', { class: 't2' }, p.same ? 'If you do nothing, both stay and nothing goes wrong.'
-        : `If you do nothing, ${noun} ${number(first)} wins, because it is nearer the top.`)),
-      p.working ? [h('div', { class: 'clash-ask' }, p.question), h('p', { class: 'clash-said' }, `You said ${quoted(p.said)}.`), h('div', { class: 'adv-line' }, h('span', { class: 'spinner' }), working)]
-        : p.question ? question(p) : proposal(p),
-      h('div', { class: 'adv-acts' },
-        !p.question && h('button', { type: 'button', class: 'btn primary small', 'data-k': 'use', onclick: () => use(p, key) },
-          p.merged ? `Merge into one ${noun}` : only ? `Change ${noun} ${number(only)}` : `Change both ${noun}s`),
-        !p.kept && h('button', { type: 'button', class: ['btn small', p.question && 'ghost'], 'data-k': 'keep', disabled: p.working, onclick: (e) => busy(e.currentTarget, () => keep(p, key)) }, 'Keep both as they are')));
+    return h('div', { class: 'clash-advice', id },
+      inOrder(p).map((k) => h('p', { class: 'clash-quote' }, h('span', null, `Line ${number(k)}`), '“', h('mark', null, quoteOf(p, k)), '”')),
+      h('p', null, p.reason, ' ', p.same ? 'If you do nothing, both stay and nothing goes wrong.'
+        : `If you do nothing, line ${number(first)} wins, because it is nearer the top.`),
+      p.working ? [h('p', { class: 'clash-ask' }, p.question), h('p', { class: 'clash-note' }, `You said ${quoted(p.said)}.`), h('p', { class: 'clash-busy' }, h('span', { class: 'dot busy' }), working), h('div', { class: 'clash-acts' }, keepBoth(p, key))]
+        : p.question ? question(p, key) : proposal(p, key));
   };
 
   const line = (p, key) => {
     const mine = open?.pair === p && open.key === key;
     const n = number(other(p, key));
-    const wins = `${Noun} ${number(inOrder(p)[0])} wins`;
     const id = `clash-${part}-${p.id}-${p.keys.indexOf(key)}`;
     const quiet = p.kept && !mine;
-    let more = p.same ? `One ${noun} would do` : `${wins}, unless changed`;
-    if (p.working) more = working;
-    else if (p.failed) more = 'No suggestion yet';
-    return [h('button', { type: 'button', class: ['adv-line', !quiet && 'warn clash-line'], 'data-k': p.id, 'aria-expanded': String(mine), 'aria-controls': id, onclick: () => toggle(p, key) },
-      quiet ? [icon('info', 's'), h('span', null, `You kept this and ${noun} ${n} as they are.${p.same ? '' : ` ${wins}.`}`)]
-        : [icon('sparkle', 's'), h('b', null, p.same ? `Says the same as ${noun} ${n}` : `Clashes with ${noun} ${n}`), !mine && h('span', { class: 'cut' }, more)],
-      icon(mine ? 'chevron-up' : 'chevron-down', 's')),
-    mine ? panel(p, key, id) : h('div', { id, hidden: true })];
+    let label = p.same ? `Says the same as line ${n}` : `Clashes with line ${n}`;
+    if (quiet) label = `You kept this and line ${n} as they are.${p.same ? '' : ` Line ${number(inOrder(p)[0])} wins.`}`;
+    return [h('button', { type: 'button', class: ['clash-mark', quiet && 'kept'], 'data-k': p.id, 'aria-expanded': String(mine), 'aria-controls': id, onclick: () => toggle(p, key) }, label),
+      mine ? panel(p, key, id) : h('div', { id, hidden: true })];
   };
+
+  // Once used, while what it put there still stands.
+  const holds = (p) => p.settled?.texts.some((e) => !e.remove && textOf(e.key) === e.text.trim());
+  const putBack = (p, key) => h('p', { class: 'clash-done' }, 'Changed. ', ink('Put the wording back', 'undo', () => p.settled.undo(key)));
 
   const settledLine = (p, key) => {
     const edit = p.settled?.texts.find((e) => e.key === key);
-    // Words typed over it since are no longer the suggestion.
-    if (!edit || edit.remove || edit.text.trim() !== textOf(key)) return null;
-    const partner = p.settled.texts.find((e) => e.key !== key);
-    // A partner deleted since has no number.
-    const together = () => (at(partner.key) < 0 ? 'Changed.' : `Changed together with ${noun} ${number(partner.key)}.`);
-    return h('div', { class: 'adv-line good' }, icon('check', 's'), h('span', null, p.settled.words() || together(), ' Not saved yet. ',
-      h('button', { type: 'button', class: 'adv-retry', 'data-k': 'undo', onclick: () => p.settled.undo(key) }, 'Undo')));
+    if (below || !edit || edit.remove || edit.text.trim() !== textOf(key)) return null;
+    return putBack(p, key);
   };
 
   const nodes = (key) => {
     const mine = pairs.filter((p) => p.keys.includes(key)).sort((a, b) => at(other(a, key)) - at(other(b, key)));
     const stale = mine.filter((p) => here(p) && !live(p) && !p.settled && !p.same && !p.kept).map((p) => number(other(p, key)));
     return [mine.map((p) => settledLine(p, key)), mine.filter(live).map((p) => line(p, key)),
-      stale.length > 0 && h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, `The clash with ${listed(stale)} is checked again when you save.`))];
+      stale.length > 0 && h('p', { class: 'clash-note' }, `The clash with ${listed(stale)} is checked again once this is saved.`)];
+  };
+
+  const drawBelow = () => {
+    if (!below) return;
+    const done = pairs.filter(holds);
+    const had = below.contains(document.activeElement);
+    below.replaceChildren(...done.map((p) => putBack(p, p.settled.texts.find((e) => !e.remove).key)));
+    if (had) below.querySelector('[data-k="undo"]')?.focus({ preventScroll: true });
   };
 
   const draw = (key, slot) => {
@@ -355,7 +333,7 @@ export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
     // The control pressed has been drawn anew, or has gone.
     // While an answer is worked out the element itself holds the keyboard, so that the answer's button can take it.
     const find = (sel) => slot.el.querySelector(sel);
-    const to = find(`[data-k="${had.dataset.k}"]`) || find('[data-k="use"]') || find('[data-k="retry"]') || (!find('.spinner') && (find('[data-k="answer-0"]') || find('[data-k]'))) || slot.el;
+    const to = find(`[data-k="${had.dataset.k}"]`) || find('[data-k="use"]') || find('[data-k="retry"]') || (!find('.dot.busy') && (find('[data-k="answer-0"]') || find('[data-k]'))) || slot.el;
     to.focus({ preventScroll: true });
     if (caret !== null && to.matches('input')) to.setSelectionRange(caret, caret);
   };
@@ -373,6 +351,7 @@ export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
       const only = pairs.some((p) => p.keys.includes(key) && here(p) && !p.same && !p.kept && !p.settled);
       shown(key, { only, tone: lit || inOpen ? 'clash' : '', open: inOpen, quote: inOpen ? quoteOf(open.pair, key) : '' });
     }
+    drawBelow();
   }
 
   return {
@@ -403,13 +382,18 @@ export function pairAdvice({ rules, change, shown = () => {}, noun = 'rule' }) {
       pairs = [...next, ...pairs.filter((p) => (p.settled || p.working) && !next.includes(p))];
       paint();
     },
-    // What to put under a rule. It draws itself again whenever something it says has changed.
+    // What to put under the sheet: the way back from a wording that was taken. Without it, that stands under the line.
+    foot() {
+      below = h('div', { class: 'clash-foot', tabindex: '-1' });
+      return below;
+    },
+    // What to put under a line. It draws itself again whenever something it says has changed.
     element(key) {
       const el = h('div', { class: 'clash-slot', tabindex: '-1' });
       slots.set(key, { el });
       return el;
     },
-    // To be called once the elements are on the page, and whenever rules were edited, moved, added or removed there.
+    // To be called once the elements are on the page, and whenever lines were edited, moved, added or removed there.
     refresh() {
       paint();
       slots.forEach((slot) => { slot.drawn = true; });

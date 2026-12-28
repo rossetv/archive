@@ -2,6 +2,7 @@
 import { h } from '../dom.js';
 import { api, busy } from '../api.js';
 import { dialog, submitter, notice } from './ui.js';
+import { saveNow } from './save.js';
 
 // The names the ready-made ones start with, by builtin.
 export const DEFAULTS = { sender: 'Sender', type: 'Type', person: 'People', tag: 'Tags', note: 'Note', account: 'Account', amount: 'Amount', due: 'Due', expires: 'Expires', about: 'About', number: 'Number' };
@@ -45,14 +46,15 @@ export function lossLines(ctx, i, { word, holds, noun, sender = 'sender' }) {
   ].filter(Boolean);
 }
 
-// attribute is {key, builtin, name, on}. after('deleted' | 'off') draws what follows.
-export function deleteAttribute(ctx, attribute, after) {
+// attribute is {key, builtin, name, on}. after('deleted' | 'off') draws what follows. p is the panel it is asked in,
+// and at the element whose place the question takes there.
+export function deleteAttribute(ctx, attribute, after, { p, at }) {
   const { key, name } = attribute;
   const path = `/api/attributes/${key}`;
   // A name somebody chose may be a proper noun, so only a default one reads as a common word.
   const word = name === DEFAULTS[attribute.builtin] ? name.toLowerCase() : name;
 
-  dialog(ctx, { title: `Delete “${name}”?`, desc: 'It is cleared from its documents, which keep everything else.' }, (close) => {
+  dialog(ctx, { title: `Delete “${name}”?`, desc: 'It is cleared from its documents, which keep everything else.', at }, (close) => {
     const done = async (what, text) => {
       close();
       ctx.toast(text, { kind: 'ok' });
@@ -61,23 +63,18 @@ export function deleteAttribute(ctx, attribute, after) {
       await after(what);
       return true;
     };
-    const { note, btn } = submitter('Delete', async () => {
+    const { note, btn } = submitter(`Delete ${name}`, async () => {
       await api.del(`${path}?confirm=1`);
       return done('deleted', `${name} deleted. You can undo this in Activity.`);
     }, { danger: true });
+    // Its label holds a name of any length.
+    btn.classList.add('sb-long');
     btn.disabled = true;
-    const impact = h('div', { class: 'impact', role: 'status' }, h('span', { class: 'spinner' }));
-    const hint = h('p', { class: 'hint' }, 'You can undo this in Activity for 30 days.');
+    const impact = h('div', { class: 'sb-loss', role: 'status' }, h('span', { class: 'spinner' }));
+    const hint = h('p', null, 'You can undo this in Activity for 30 days.');
     const off = h('button', {
-      type: 'button', class: 'adv-retry', onclick: () => busy(off, async () => {
-        note.replaceChildren();
-        try {
-          await api.patch(path, { on: false });
-        } catch (e) {
-          note.append(notice(e.message));
-          return;
-        }
-        await done('off', `${name} is off. Its values are kept, and come back when you turn it on.`);
+      type: 'button', class: 'sb-words', onclick: () => busy(off, async () => {
+        await saveNow(p, `attribute/${key}`, (copy) => { copy.on = false; }, { done: () => done('off', `${name} is off. Its values are kept, and come back when you turn it on.`) });
       }),
     }, 'turn it off instead');
 
@@ -85,9 +82,13 @@ export function deleteAttribute(ctx, attribute, after) {
       const total = i.documents + (i.in_trash || 0);
       const noun = attribute.kind === 'id' ? 'account' : attribute.builtin === 'sender' && name === DEFAULTS.sender ? 'sender' : 'name';
       const holds = ['date', 'amount', 'text'].includes(attribute.kind) && name;
-      impact.replaceChildren(...lossLines(ctx, i, { word: () => word, holds, noun, sender: senderWord([attribute]) }));
+      const lines = lossLines(ctx, i, { word: () => word, holds, noun, sender: senderWord([attribute]) });
+      // Those two names are Activity's own.
+      for (const line of lines) if (line.matches('.samples')) line.className = 'sb-titles';
+      impact.replaceChildren(...lines);
       if (attribute.on !== false && total > 0) hint.append(' To stop filling it in and keep what is there, ', off, '.');
       btn.disabled = false;
+      impact.closest('.asked')?.scrollIntoView({ block: 'nearest' });
     }).catch((e) => {
       impact.replaceChildren(notice(`Couldn’t see what would be lost, so nothing can be deleted. ${e.message}`));
     });

@@ -1,0 +1,319 @@
+/* The board and its tiles. What is drawn on them is in art.css. */
+
+/* ---------- what is new beside Archive's tokens ---------- */
+.sboard, .spanel {
+  --plate: rgb(255 255 255 / 5%); --plate-up: rgb(255 255 255 / 7.5%);
+  --radius-tile: 24px;
+}
+:root[data-theme='light'] .sboard, :root[data-theme='light'] .spanel {
+  --plate: rgb(255 255 255 / 72%); --plate-up: rgb(255 255 255 / 95%);
+}
+
+/* ---------- the board ---------- */
+/* The page's own padding is for a list that scrolls under the bar; the board starts and ends closer. */
+.sboard.board-wrap { width: min(1240px, 100%); margin: calc(var(--space-8) * -1) auto -36px; }
+.sboard .board-head { display: flex; align-items: center; justify-content: space-between; height: 44px; margin-bottom: var(--space-12); }
+.sboard .health-line { display: inline-flex; align-items: center; gap: var(--space-8); height: var(--size-control); margin-right: calc(var(--space-14) * -1); padding: 0 var(--space-14); border-radius: var(--radius-pill); font-size: var(--font-size-callout); color: var(--colour-text-secondary); transition: background-color var(--duration-quick), color var(--duration-quick); }
+.sboard .health-line:hover { background: var(--colour-fill); color: var(--colour-text-primary); }
+.sboard .health-line.bad { margin-right: 0; background: var(--colour-bad-wash); color: var(--colour-bad); }
+.sboard .health-line.bad:hover { background: var(--colour-bad-wash-strong); }
+.sboard .health-line.warn { margin-right: 0; background: var(--colour-accent-wash); color: var(--colour-accent); }
+.sboard .health-line.warn:hover { background: var(--colour-accent-wash-strong); }
+.sboard .health-line.away { visibility: hidden; }
+
+.sboard .board {
+  display: grid; gap: var(--space-16); height: 676px;
+  grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(6, minmax(0, 1fr));
+  grid-template-areas:
+    'email email email email email users users users users account account account'
+    'email email email email email users users users users theme theme theme'
+    'email email email email email filing filing filing claude claude claude claude'
+    'email email email email email filing filing filing claude claude claude claude'
+    'coll coll coll coll coll filing filing filing sign sign ai ai'
+    'coll coll coll coll coll filing filing filing sign sign log log';
+}
+.sboard .board.no-people {
+  grid-template-areas:
+    'email email email email email filing filing filing claude claude claude claude'
+    'email email email email email filing filing filing claude claude claude claude'
+    'email email email email email filing filing filing account account account account'
+    'email email email email email filing filing filing theme theme theme theme'
+    'coll coll coll coll coll sign sign sign ai ai ai ai'
+    'coll coll coll coll coll sign sign sign log log log log';
+}
+.t-email { grid-area: email; }
+.t-users { grid-area: users; }
+.t-account { grid-area: account; }
+.t-theme { grid-area: theme; }
+.t-filing { grid-area: filing; }
+.t-claude { grid-area: claude; }
+.t-collections { grid-area: coll; }
+.t-signin { grid-area: sign; }
+.t-ai { grid-area: ai; }
+.t-log { grid-area: log; }
+
+.sboard:is(.small, .recovering) { width: min(880px, 100%); }
+.sboard:is(.small, .recovering) .board { height: auto; }
+.sboard.small .board { grid-template-rows: 144px 212px; grid-template-areas: 'account account account account account account account theme theme theme theme theme' 'account account account account account account account claude claude claude claude claude'; }
+.sboard.with-people .board { grid-template-rows: 144px 212px 212px; grid-template-areas: 'account account account account account account account theme theme theme theme theme' 'account account account account account account account claude claude claude claude claude' 'users users users users users users users users users users users users'; }
+.sboard.recovering .board { grid-template-rows: 144px 144px; grid-template-areas: 'account account account account account account account sign sign sign sign sign' 'account account account account account account account theme theme theme theme theme'; }
+.sboard.recovering .board:not(:has(.t-signin)) { grid-template-areas: 'account account account account account account account theme theme theme theme theme' 'account account account account account account account theme theme theme theme theme'; }
+.sboard .recovering-note { display: flex; align-items: center; gap: var(--space-12); margin-bottom: var(--space-16); padding: var(--space-12) var(--space-14) var(--space-12) 18px; border-radius: 18px; background: var(--colour-accent-wash); font-size: var(--font-size-callout); line-height: 20px; }
+.sboard .recovering-note > span { flex: 1; }
+.sboard .recovering-note > .i { color: var(--colour-accent); }
+
+/* ---------- a tile ---------- */
+.sboard .tile { position: relative; min-width: 0; border-radius: var(--radius-tile); background-color: var(--plate); box-shadow: var(--elevation-card); transition: background-color var(--duration-standard) var(--easing-out), transform var(--duration-standard) var(--easing-spring), box-shadow var(--duration-standard) var(--easing-out); }
+.sboard .tile > .open { position: absolute; inset: 0; border-radius: inherit; }
+.sboard .tile > .open:focus-visible { outline-offset: 3px; }
+/* A press beside the tile's own buttons goes to the one that covers it. */
+.sboard .tile .inner { position: relative; display: flex; flex-direction: column; height: 100%; padding: 18px var(--space-20); pointer-events: none; }
+.sboard .tile .inner :is(button, input, select, form, a) { pointer-events: auto; }
+@media (hover: hover) {
+  .sboard .tile:has(> .open:not([hidden])):hover { background-color: var(--plate-up); box-shadow: var(--elevation-card), 0 18px 40px -18px rgb(0 0 0 / 60%); transform: translateY(-2px); }
+}
+.sboard .tile:has(> .open:active) { transform: scale(.985); }
+/* Its panel is on its way. */
+.sboard .tile.pressed:has(> .open:not([hidden])) { background-image: linear-gradient(var(--colour-fill), var(--colour-fill)); transform: scale(.985); }
+.sboard .health-line.pressed { background-image: linear-gradient(var(--colour-fill), var(--colour-fill)); }
+.sboard .tile.away { visibility: hidden; }
+.sboard .tile header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); min-height: 22px; }
+.sboard .tile h2 { font-size: var(--font-size-headline); letter-spacing: var(--letter-spacing-headline); line-height: 22px; }
+:is(.sboard, .spanel) .sb-quiet, :is(.sboard, .spanel) .aside { font-size: var(--font-size-footnote); line-height: 18px; color: var(--colour-text-secondary); }
+:is(.sboard, .spanel) .aside { display: inline-flex; align-items: center; gap: var(--space-8); }
+.sboard .aside.bad, .sboard .state.bad { color: var(--colour-bad); }
+.sboard .sb-quiet .dot { display: inline-block; margin-right: var(--space-4); }
+.sboard .sb-quiet.warnish { display: flex; align-items: center; gap: var(--space-8); }
+:is(.sboard, .spanel) .warnish { color: var(--colour-accent); }
+:is(.sboard, .spanel) .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.sboard, .spanel) .wraps { min-width: 0; overflow-wrap: anywhere; }
+.sboard .say { display: grid; gap: var(--space-2); }
+
+:is(.sboard, .spanel) .round { position: relative; display: inline-grid; flex: none; place-items: center; width: var(--size-control-small); height: var(--size-control-small); border-radius: 50%; color: var(--colour-text-secondary); transition: background-color var(--duration-quick), color var(--duration-quick), transform var(--duration-quick); }
+:is(.sboard, .spanel) .round:hover { background-color: var(--colour-fill-pressed); color: var(--colour-text-primary); }
+:is(.sboard, .spanel) .round:active { transform: scale(.94); }
+:is(.sboard, .spanel) .round:disabled { opacity: var(--opacity-disabled); }
+:is(.sboard, .spanel) .round.amber { background-color: var(--colour-accent); color: var(--colour-on-accent); }
+:is(.sboard, .spanel) .round.amber:hover { background-color: var(--colour-accent-hover); }
+:is(.sboard, .spanel) .sb-words { position: relative; border-radius: var(--space-4); color: var(--colour-accent); font-weight: var(--font-weight-medium); }
+:is(.sboard, .spanel) .sb-words:hover { text-decoration: underline; text-underline-offset: .2em; }
+:is(.sboard, .spanel) .sb-words:active { opacity: .7; }
+
+/* ---------- people, and what stands under a folder ---------- */
+:is(.sboard, .spanel) .overlap { display: inline-flex; gap: 0; }
+:is(.sboard, .spanel) .overlap .art-face { outline: 2px solid var(--colour-bg); }
+:is(.sboard, .spanel) .overlap .art-face + .art-face { margin-left: -7px; }
+:is(.sboard, .spanel) .who { display: grid; justify-items: center; gap: var(--space-8); width: 68px; border-radius: 16px; font-size: var(--font-size-footnote); line-height: 16px; color: var(--colour-text-primary); }
+:is(.sboard, .spanel) .who > span:not(.art-face) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.sboard, .spanel) .who .art-face { transition: transform var(--duration-standard) var(--easing-spring), background-color var(--duration-quick); }
+:is(.sboard, .spanel) .who:hover .art-face { transform: translateY(-3px); }
+:is(.sboard, .spanel) .who:active .art-face { transform: scale(.95); }
+:is(.sboard, .spanel) .who:hover .art-plus { background: var(--colour-accent); color: var(--colour-on-accent); }
+:is(.sboard, .spanel) .who:hover .art-rest { background: var(--colour-fill-pressed); }
+
+:is(.sboard, .spanel) .stand { display: grid; justify-items: center; min-width: 0; border-radius: 12px; font-size: var(--font-size-footnote); line-height: 17px; }
+:is(.sboard, .spanel) .stand > b { max-width: 100%; margin-top: var(--space-12); overflow: hidden; font-weight: var(--font-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+:is(.sboard, .spanel) .stand > span:last-child { color: var(--colour-text-secondary); }
+:is(.sboard, .spanel) .stand:hover .art-front { transform: perspective(300px) rotateX(-16deg); }
+:is(.sboard, .spanel) .stand:hover .art-sheet { transform: translateY(-8%); }
+
+/* ---------- where the letterbox and the notes stand ---------- */
+:is(.sboard, .spanel) .art-letterbox { margin: var(--space-2) auto 0; }
+:is(.sboard, .spanel) .art-pile { flex: 1; margin: 22px var(--space-6) var(--space-20); }
+
+/* ---------- each tile ---------- */
+.t-email.tile { overflow: hidden; background-color: color-mix(in srgb, var(--colour-glow) 7%, var(--plate)); }
+@media (hover: hover) { .t-email.t-email.tile:hover { background-color: color-mix(in srgb, var(--colour-glow) 9%, var(--plate-up)); } }
+.t-email.tile .inner { padding: var(--space-20) var(--space-24); }
+.t-email .came { display: grid; gap: 1px; margin-top: var(--space-14); text-align: center; }
+.t-email .came b { overflow: hidden; font-size: var(--font-size-headline); font-weight: var(--font-weight-semibold); letter-spacing: var(--letter-spacing-headline); text-overflow: ellipsis; white-space: nowrap; }
+.t-email .came span { color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
+.t-email footer { display: flex; align-items: center; gap: var(--space-8); margin-top: auto; }
+.t-email footer.centre { justify-content: center; }
+.t-email footer .btn { height: var(--size-control); padding: 0 var(--space-14); font-size: var(--font-size-callout); }
+.t-email .sendto { display: grid; flex: 1; min-width: 0; }
+.t-email .sendto span { color: var(--colour-text-secondary); font-size: var(--font-size-footnote); line-height: 18px; }
+.t-email .sendto b { overflow: hidden; font-size: var(--font-size-title-3); font-weight: var(--font-weight-semibold); letter-spacing: var(--letter-spacing-title-2); line-height: 26px; text-overflow: ellipsis; white-space: nowrap; }
+.t-email .fault { display: grid; flex: 1; min-width: 0; color: var(--colour-text-secondary); font-size: var(--font-size-footnote); line-height: 18px; }
+.t-email .fault b { color: var(--colour-bad); font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); line-height: 21px; }
+
+.t-users .faces { display: flex; justify-content: space-between; margin: auto -4px; }
+.sboard.with-people .t-users .faces { justify-content: flex-start; gap: var(--space-28); }
+
+.sboard .tile:is(.t-account, .t-theme) .inner { flex-direction: row; align-items: center; justify-content: space-between; }
+.sboard:is(.small, .recovering) .t-account .inner { flex-direction: column; align-items: stretch; justify-content: flex-start; padding: var(--space-20) var(--space-24); }
+.t-account .me { display: flex; align-items: center; gap: 18px; margin-top: 18px; }
+.t-account .me > div { min-width: 0; }
+.t-account .me b { display: block; font-size: var(--font-size-title-3); font-weight: var(--font-weight-semibold); letter-spacing: var(--letter-spacing-title-2); line-height: 26px; overflow-wrap: anywhere; }
+.t-account .me .sb-quiet { overflow: hidden; text-overflow: ellipsis; }
+.t-account .me + .sb-quiet { margin-top: 18px; }
+.t-account footer { display: flex; align-items: flex-end; justify-content: space-between; margin-top: auto; }
+.t-account .mine { display: grid; gap: var(--space-8); margin-top: 22px; }
+.t-account .mine .row { display: flex; gap: 22px; }
+.t-account .mini { max-width: 90px; overflow-x: clip; font-size: var(--font-size-footnote); text-align: center; text-overflow: ellipsis; }
+.t-account .mini .art-folder { margin: 0 auto var(--space-8); }
+
+.t-theme .sky { --step: 44px; position: relative; display: flex; padding: var(--space-4); border-radius: var(--radius-pill); background: var(--colour-field-bg); box-shadow: var(--edge-track); }
+.t-theme .sky button { position: relative; display: grid; place-items: center; width: var(--step); height: var(--step); border-radius: 50%; color: var(--colour-text-secondary); transition: color var(--duration-standard); }
+.t-theme .sky button:hover { color: var(--colour-text-primary); }
+.t-theme .sky button[aria-pressed='true'] { color: var(--colour-on-accent); }
+.t-theme .knob { position: absolute; top: var(--space-4); left: var(--space-4); width: var(--step); height: var(--step); border-radius: 50%; background: var(--colour-accent); box-shadow: var(--elevation-knob); transform: translateX(calc(var(--at) * var(--step))); }
+
+:is(.t-filing, .p-filing) .tell { position: relative; margin-top: var(--space-12); }
+:is(.t-filing, .p-filing) .tell .field { height: 42px; padding-right: 44px; padding-left: var(--space-16); border-radius: var(--radius-pill); text-overflow: ellipsis; }
+:is(.t-filing, .p-filing) .tell .round { position: absolute; top: 5px; right: 5px; }
+/* Where the tile is too narrow for the words and both presses, the presses go under the words, side by side still. */
+.t-filing .undo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: var(--space-16); }
+.t-filing .presses { display: flex; gap: var(--space-16); }
+
+/* As tall as the faces that stand beside the name, so that nothing moves when they come. */
+.sboard:not(.small) .t-claude header { min-height: 26px; }
+.t-claude .art-talk { margin: auto 0; }
+/* What it says is as long as a document's title, and the tile is not. */
+.t-claude .art-bubble :is(p, small) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+/* On the line it has in any other bubble, though a box of its own. */
+.t-claude .art-bubble small { position: relative; top: var(--space-2); line-height: calc(var(--font-size-callout) * 1.35); -webkit-line-clamp: 2; }
+.t-claude .art-bubble.of-two small { -webkit-line-clamp: 1; }
+@media (width >= 900px) {
+  :is(.t-users, .t-ai) .sb-quiet, .t-email .came span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .t-claude .art-bubble.of-two p { -webkit-line-clamp: 1; }
+  .t-claude .art-bubble.of-two.art-last p { -webkit-line-clamp: 2; }
+}
+
+.t-collections .shelf { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-10); margin: auto 0; }
+
+.t-signin.tile .inner { padding-inline: var(--space-16); }
+.t-signin header { padding-left: var(--space-4); }
+.t-signin .art-print { margin: auto; }
+.t-signin .sb-quiet { text-align: center; }
+.sboard.recovering .t-signin .inner { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+.sboard.recovering .t-signin header { align-self: end; }
+.sboard.recovering .t-signin .art-print { grid-row: 1 / 3; grid-column: 2; margin: 0; }
+.sboard.recovering .t-signin .sb-quiet { padding-left: var(--space-4); text-align: left; }
+
+.sboard .tile:is(.t-ai, .t-log) .inner { justify-content: space-between; padding: var(--space-14) 18px; }
+.t-ai .state { display: flex; align-items: center; gap: var(--space-8); color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
+.t-log .sb-quiet { display: -webkit-box; overflow: hidden; letter-spacing: -.01em; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
+/* ---------- motion ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .t-theme .knob { transition: transform var(--duration-standard) var(--easing-spring); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sboard .tile, :is(.sboard, .spanel) .who .art-face { transition: none; }
+  .sboard .tile.tile:is(:hover, .pressed, :has(> .open:active)), :is(.sboard, .spanel) :is(.who:hover .art-face, .who:active .art-face, .round:active, .stand:hover .art-front) { transform: none; }
+}
+
+/* ---------- a lower window: the board gives way a little before it scrolls ---------- */
+@media (width >= 1180px) and (height < 890px) {
+  .sboard:not(.small, .recovering) .board { height: clamp(588px, 100dvh - 214px, 676px); }
+}
+@media (width >= 1180px) and (height < 860px) {
+  .t-email.tile .inner { padding-block: var(--space-16); }
+  .t-email .art-letterbox { height: 190px; }
+  .t-email .art-plate { height: 62px; }
+  .t-email .art-mouth { bottom: 41px; }
+  .t-email .art-slot { top: 15px; }
+  .t-email .art-flap { bottom: 9px; }
+  .t-email .art-letter { top: 14px; padding-top: var(--space-16); }
+  .t-email .came { margin-top: var(--space-10); }
+  .t-filing .art-pile { margin: var(--space-14) var(--space-6); }
+  .t-filing .art-note { padding: 18px var(--space-20); }
+  .t-filing .art-note p { font-size: 20px; -webkit-line-clamp: 5; }
+  .t-signin .art-finger { width: 58px; height: 64px; }
+  .t-collections .art-folder { --w: 74px; }
+  .t-collections .stand > b { margin-top: 9px; }
+  .t-users .art-face.art-l { --d: 54px; }
+  .sboard .tile:is(.t-users, .t-collections, .t-claude) .inner { padding-block: var(--space-14); }
+  .t-claude .art-bubble.of-two.art-last p { -webkit-line-clamp: 1; }
+  .sboard .tile:is(.t-ai, .t-log) .inner { padding-block: var(--space-10); }
+}
+
+/* ---------- between a phone and a laptop ---------- */
+@media (900px <= width < 1180px) {
+  .sboard:not(.small, .recovering) .board {
+    height: auto; grid-template-rows: none; grid-auto-rows: minmax(98px, auto);
+    grid-template-areas:
+      'email email email email email email users users users users users users'
+      'email email email email email email users users users users users users'
+      'email email email email email email account account account theme theme theme'
+      'email email email email email email ai ai ai log log log'
+      'filing filing filing filing coll coll coll coll coll coll coll coll'
+      'filing filing filing filing coll coll coll coll coll coll coll coll'
+      'filing filing filing filing claude claude claude claude claude sign sign sign'
+      'filing filing filing filing claude claude claude claude claude sign sign sign';
+  }
+  .sboard:not(.small, .recovering) .board.no-people {
+    grid-template-areas:
+      'email email email email email email claude claude claude claude claude claude'
+      'email email email email email email claude claude claude claude claude claude'
+      'email email email email email email account account account theme theme theme'
+      'email email email email email email ai ai ai log log log'
+      'filing filing filing filing coll coll coll coll coll coll coll coll'
+      'filing filing filing filing coll coll coll coll coll coll coll coll'
+      'filing filing filing filing sign sign sign sign sign sign sign sign'
+      'filing filing filing filing sign sign sign sign sign sign sign sign';
+  }
+  .sboard:not(.small, .recovering) .t-theme .sky { --step: 36px; }
+  .t-account .art-devices { margin-left: -14px; transform: scale(.8); transform-origin: right; }
+  .t-email .art-letterbox { width: min(380px, 100%); }
+}
+
+/* ---------- a phone, and a narrow tablet: one column that scrolls ---------- */
+@media (width < 900px) {
+  .sboard.board-wrap, .sboard.board-wrap:is(.small, .recovering) { width: min(560px, 100%); }
+  .sboard.board-wrap .board.board { display: flex; flex-flow: row wrap; gap: var(--space-12); height: auto; }
+  .sboard .tile { flex: 1 0 100%; min-height: 98px; }
+  .sboard .tile:is(.t-ai, .t-log) { flex: 1 0 40%; }
+  .sboard .tile .inner { gap: var(--space-14); height: auto; min-height: inherit; }
+  /* Rows take the height of what is in them, so a tile not drawn yet keeps the place it mostly needs. */
+  .t-email.waiting { min-height: 474px; }
+  .t-users.waiting { min-height: 190px; }
+  .t-filing.waiting { min-height: 394px; }
+  .t-collections.waiting { min-height: 331px; }
+  .t-claude.waiting { min-height: 194px; }
+  .sboard.small .t-claude.waiting { min-height: 130px; }
+  .sboard.small .t-account.waiting { min-height: 348px; }
+  .sboard.recovering .t-account.waiting { min-height: 256px; }
+  .t-email.tile .inner { gap: 0; padding: 18px var(--space-20); }
+  .t-email .art-letterbox { width: 100%; max-width: 380px; height: 228px; margin-top: var(--space-8); }
+  :is(.t-email, .p-email) .art-letter { left: calc(50% - 122px); }
+  .t-email footer { flex-wrap: wrap; margin-top: var(--space-20); }
+  .t-email footer > :is(.sendto, .fault) { flex: 1 0 100%; margin-bottom: var(--space-6); }
+  .t-email footer .btn { flex: 1; height: var(--size-touch); }
+  .t-email footer.centre .btn { flex: 0 1 240px; }
+  .t-users .faces { margin: var(--space-4) -4px; }
+  .t-users .who { width: 58px; }
+  .t-users .art-face.art-l { --d: 54px; }
+  .sboard.with-people .t-users .faces { justify-content: space-between; gap: 0; }
+  .t-filing .art-pile { flex: none; height: 214px; margin: var(--space-8) var(--space-8) var(--space-6); }
+  .t-filing .art-note p { -webkit-line-clamp: 4; }
+  .t-filing .tell { margin: 0; }
+  .t-filing .tell .field { height: var(--size-control-sheet); }
+  .t-filing .tell .round { width: 38px; height: 38px; }
+  .t-collections .shelf { grid-template-columns: repeat(3, 1fr); gap: var(--space-20) var(--space-10); margin: var(--space-4) 0; }
+  .t-signin.tile.tile .inner { display: flex; flex-flow: row wrap; align-items: center; }
+  .t-signin.tile header { flex: 0 0 auto; align-self: center; }
+  .t-signin.tile .sb-quiet { order: 2; padding: 0; }
+  .sboard.recovering .t-signin .sb-quiet { flex: 1; }
+  .t-signin.tile .art-print { order: 3; margin: 0 var(--space-4) 0 auto; }
+  .t-signin .art-finger { width: 48px; height: 54px; }
+  .sboard:is(.small, .recovering) .t-account .me { margin-top: var(--space-4); }
+  .t-account .mine { margin-top: var(--space-8); }
+  .t-account .mine .row { justify-content: space-between; gap: var(--space-10); }
+  .sboard .recovering-note { flex-wrap: wrap; }
+  .sboard .recovering-note > span { flex: 1 0 200px; }
+}
+@media (width < 700px) {
+  .sboard.board-wrap { margin-top: calc(88px - var(--space-14)); margin-bottom: calc(var(--space-40) * -1); }
+  .sboard .board-head { margin-bottom: var(--space-10); }
+  .sboard .board-head .title-1 { padding-right: 0; }
+  .sboard .health-line { margin-right: 0; padding: 0 var(--space-10); font-size: var(--font-size-footnote); }
+}
+
+/* A finger needs 44px, whatever the thing measures. */
+@media (pointer: coarse) {
+  :is(.sboard, .spanel) :is(.round, .sb-words)::after { content: ''; position: absolute; inset: min(0px, calc((100% - var(--size-touch)) / 2)); }
+  :is(.sboard, .spanel) .sb-words { min-height: var(--size-control-small); }
+  .sboard .health-line { height: var(--size-touch); }
+}

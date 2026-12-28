@@ -20,6 +20,6 @@ Passkeys work only at the hostname they were made on. After a move:
    docker exec archive /archive recover --base https://new.example.com
    ```
 
-2. Open it, choose **Sign-in** in the account menu, change the public address and save.
-3. Add a new passkey under **Your account**.
-4. Send a recovery link to anyone else who had only a passkey: **Settings, Users and groups**, their name.
+2. Open it, choose **Sign-in** in the account menu, press **Move** beside the old address, enter the new one and press **Try it and move**.
+3. Add a new passkey under **You**, also in the account menu.
+4. Send a recovery link to anyone else who had only a passkey: **Settings, People**, the person, **Help them back in**.

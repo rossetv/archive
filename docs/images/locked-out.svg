@@ -72,7 +72,7 @@
 <rect x="422" y="221" width="36" height="36" rx="10.08" class="b-you" />
 <g transform="translate(428.48 227.48) scale(0.96)" class="i s-white"><circle cx="9" cy="8.4" r="3.5"/><path d="M2.8 19.6c.6-3.8 3-5.6 6.2-5.6s5.6 1.8 6.2 5.6M15.6 5.2a3.5 3.5 0 0 1 0 6.4M17.8 14.6c1.9.8 3 2.5 3.4 5"/></g>
 <text x="468" y="235.5" textLength="176.09" class="f-b c-ink">Ask them for a recovery link</text>
-<text x="468" y="252" textLength="219.76" class="f-s c-quiet">Settings, Users and groups, your name</text>
+<text x="468" y="252" textLength="267.59" class="f-s c-quiet">Settings, People, your name, Help them back in</text>
 <path d="M340,131L410,131" class="ln"/>
 <path d="M405.2 134.6L410 131L405.2 127.4" class="ln"/>
 <text x="375" y="123" text-anchor="middle" textLength="14.67" class="f-sb c-quiet">no</text>

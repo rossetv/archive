@@ -1,20 +1,57 @@
-.field.narrow { max-width: 120px; }
-.mail-status .status, .mail-skipped .body { min-width: 0; overflow-wrap: anywhere; }
-.senders select.field { max-width: 14rem; }
-@media (width < 900px) {
-  .senders, .senders tbody { display: block; }
-  .senders thead { display: none; }
-  .senders tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-8); padding: var(--space-12); }
-  .senders tr + tr { border-top: 1px solid var(--colour-line); }
-  .senders td { min-width: 0; padding: 0; border: 0; }
-  .senders td:first-child .field { width: 100%; }
-  .senders td[colspan] { grid-column: 1 / -1; }
-  .senders td.num { grid-area: 1 / 2; }
-  .senders td.as { display: flex; grid-area: 2 / 1 / 3 / -1; align-items: center; gap: var(--space-8); overflow-wrap: anywhere; }
-  .senders td.as::before { content: 'Files as'; flex: none; color: var(--colour-text-tertiary); }
-  .senders select.field { max-width: 100%; }
+/* What Email alone has, on its tile and in its panel. The tile's frame is in board.css, the panel's in panels.css. */
+
+.t-email .foot-line { margin-top: auto; }
+.t-email .fault.todo b { color: var(--colour-text-primary); }
+
+/* ---------- the letter and the address ---------- */
+.p-email .thing { padding-top: var(--space-8); }
+.p-email .art-letterbox { width: 364px; height: 300px; }
+.p-email .art-letter { top: var(--space-24); left: 58px; }
+.p-email .came { display: grid; gap: 1px; margin-top: var(--space-14); text-align: center; }
+.p-email .came b { overflow: hidden; font-size: var(--font-size-headline); font-weight: var(--font-weight-semibold); letter-spacing: var(--letter-spacing-headline); text-overflow: ellipsis; white-space: nowrap; }
+.p-email .came span { color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
+.p-email .address { display: grid; justify-items: center; margin: var(--space-24) 0 var(--space-16); }
+.p-email .address span { color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
+.p-email .address b { max-width: 100%; font-size: var(--font-size-title-2); font-weight: var(--font-weight-semibold); letter-spacing: var(--letter-spacing-title-2); line-height: 32px; overflow-wrap: anywhere; text-align: center; }
+.p-email .post .btn { height: var(--size-control); padding: 0 var(--space-14); font-size: var(--font-size-callout); }
+.p-email .thing .warn-line { text-align: center; }
+.p-email .skipped { align-self: center; max-width: 100%; margin-top: auto; padding-top: var(--space-20); }
+.p-email .skipped summary { margin: 0 auto; }
+.p-email .skipped ul { list-style: none; }
+.p-email .skipped li { display: grid; padding: var(--space-4) 0; font-size: var(--font-size-footnote); overflow-wrap: anywhere; }
+.p-email .skipped li b { font-weight: var(--font-weight-medium); }
+.p-email .skipped li span { color: var(--colour-text-secondary); }
+
+/* ---------- who may send, and the switches ---------- */
+.p-email .side { gap: var(--space-14); }
+.p-email .who-sends { display: grid; gap: 18px; margin-top: 18px; }
+.p-email .senders { display: grid; gap: 18px; }
+.p-email .sender { display: flex; gap: var(--space-14); }
+.p-email .sender > div { display: grid; flex: 1; gap: var(--space-6); min-width: 0; }
+.p-email .sender b { font-weight: var(--font-weight-semibold); }
+.p-email .sender .chip { max-width: 100%; font-weight: var(--font-weight-regular); }
+.p-email .sb-said { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-4) var(--space-14); padding-top: var(--space-10); color: var(--colour-text-secondary); font-size: var(--font-size-callout); overflow-wrap: anywhere; }
+.p-email .sb-said.problem { color: var(--colour-bad); }
+.p-email .sb-said small { flex-basis: 100%; color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
+
+/* ---------- where the post arrives, and how emails are sent ---------- */
+.p-email .labelled small.warnish { color: var(--colour-accent); }
+.p-email .how .rule { display: flex; gap: var(--space-12); padding: var(--space-8) 0; border: 0; }
+.p-email .how .rule .num { flex: none; width: 14px; padding: 0; color: var(--colour-accent); font-size: var(--font-size-callout); font-weight: var(--font-weight-semibold); }
+.p-email .how .rule .body { flex: 1; min-width: 0; padding: 0; font-size: var(--font-size-callout); line-height: 20px; overflow-wrap: anywhere; }
+.p-email .how .rule .body .s { margin-top: var(--space-4); color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
+.p-email .how .rule .body .btn { margin-top: var(--space-8); text-decoration: none; }
+
+@media (900px <= width < 1180px) {
+  .p-email .art-letterbox { width: 324px; }
+  .p-email .art-letter { left: 38px; }
 }
-.tech summary { min-height: var(--size-touch); line-height: var(--size-touch); margin: 0 var(--space-16); border-top: 1px solid var(--colour-line); cursor: pointer; color: var(--colour-accent); }
-@media (width < 700px) { .srow .control > .secret { flex-basis: 100%; } }
-.how + .srow, .kind { border-top: 1px solid var(--colour-line); }
-.rule .body a.btn { text-decoration: none; }
+@media (width < 900px) {
+  .p-email .thing { padding-top: var(--space-16); }
+  .p-email .art-letterbox { width: 100%; max-width: 364px; height: 268px; margin-inline: auto; }
+  .p-email .art-letter { left: calc(50% - 122px); }
+  .p-email .skipped { margin-top: 0; }
+}
+@media (width < 700px) {
+  .p-email .post .btn { flex: 1; height: var(--size-touch); }
+}

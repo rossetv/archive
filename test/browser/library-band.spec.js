@@ -71,15 +71,20 @@ test('a press or Up on a field that holds words offers the ways to narrow them, 
   expect(await hash(page)).toContain('q=insurance');
 });
 
-test('the field names what words would be looked for in', async ({ page }) => {
-  const [sender] = (await get(page, '/api/facets')).sender;
+test('the field names a folder, and says how many papers it searches of anything else open', async ({ page }) => {
+  const { sender: [sender], tag: [tag] } = await get(page, '/api/facets');
   const id = await home(page);
   const field = page.locator('#q');
-  for (const [query, hint] of [['added=7d', 'Search this week’s papers'], [`sender=${sender.value}`, `Search in ${sender.name}`],
-    ['year=2025', 'Search in 2025'], [`collection=${id}&year=2025`, /^Search these \d+ papers$/]]) {
+  await page.goto(`/#/library?collection=${id}`);
+  await expect(field).toHaveAttribute('placeholder', 'Search in Household');
+  for (const query of ['added=7d', `sender=${sender.value}`, `tag=${tag.value}`, 'year=2025', `collection=${id}&year=2025`]) {
+    const { total } = await get(page, `/api/documents?limit=1&${query}`);
     await page.goto(`/#/library?${query}`);
-    await expect(field, query).toHaveAttribute('placeholder', hint);
+    await expect(field, query).toHaveAttribute('placeholder', `Search these ${total} papers`);
   }
+  await page.goto(`/#/library?collection=${id}&view=piles`);
+  await page.locator('.l-open-pile').first().click();
+  await expect(field).toHaveAttribute('placeholder', /^Search these \d+ papers$/);
 });
 
 test('a folder pressed in the band takes the place of what is open', async ({ page, isMobile }) => {

@@ -8,8 +8,6 @@ import { T, S, M, fmtN, pageOf, attr, layer, opened, ordered, isOpen, open, narr
 import * as find from './find.js';
 import { changed } from './filters.js';
 import { openMore } from './more.js';
-import { nameOf } from './open.js';
-import { pileName } from './piles.js';
 import { facets as shownFacets } from './meaning.js';
 import { moveTo } from './keys.js';
 import { picking, start, end } from './pick.js';
@@ -138,18 +136,12 @@ function drawField() {
 function where() {
   const chosen = ordered().filter(([k, v]) => k !== 'q' && !S.made.some(([a, b]) => a === k && b === v));
   if (!chosen.length) return T.base == null ? 'Search' : `Search ${fmtN(T.base)} ${T.base === 1 ? 'paper' : 'papers'}`;
-  // A pile is the name of what is open, also within its folder or face.
-  const piles = chosen.filter(([k]) => k === 'pile');
-  const [key, value] = piles.length === 1 && chosen.every(([k]) => ['pile', 'collection', 'person'].includes(k)) ? piles[0]
-    : chosen.length === 1 ? chosen[0] : [];
-  if (key === 'year') return `Search in ${value}`;
-  if (key === 'added') return 'Search this week’s papers';
-  if (key === 'person' && personName(Number(value))) return `Search ${personName(Number(value))}’s papers`;
-  const name = key === 'pile' ? pileName(value, drawBand)
-    : key === 'collection' ? folderName(Number(value))
-      : ['sender', 'type', 'tag'].includes(key) && nameOf(key, value);
-  if (name) return `Search in ${name}`;
-  if (!T.matches || T.stale) return 'Search';
+  // Only a folder is named: the name of anything else can read as a slip.
+  const [[key, value]] = chosen;
+  const folderOpen = chosen.length === 1 && key === 'collection' && folderName(Number(value));
+  if (folderOpen) return `Search in ${folderOpen}`;
+  // Beside filters a search made, fewer papers are listed than the next words are looked for in.
+  if (!T.matches || T.stale || S.made.length) return 'Search';
   return T.matches === 1 ? 'Search this paper' : `Search these ${fmtN(T.matches)} papers`;
 }
 
@@ -278,7 +270,6 @@ function people() {
 }
 
 const folderName = (id) => (M.ctx.me().collections || []).find((c) => c.id === id)?.name;
-const personName = (id) => people().find((p) => p.id === id)?.name;
 
 const thing = (cls, ...kids) => h('span', { class: cls, 'aria-hidden': 'true' }, kids);
 

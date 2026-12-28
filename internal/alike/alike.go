@@ -54,8 +54,17 @@ func remembered(title string) string {
 	return stem
 }
 
-// Name is title with its date taken out, the letters as they were.
+// Name is title with its date taken out, the letters as they were. A title that
+// is only a date is its own name.
 func Name(title string) string {
+	if name := undated(title); name != "" {
+		return name
+	}
+	return title
+}
+
+// undated is title without its dates, which may leave nothing.
+func undated(title string) string {
 	for {
 		cut := cut(title)
 		if cut == title {
@@ -68,7 +77,7 @@ func Name(title string) string {
 // Stem is Name folded, for comparing titles. An empty stem is alike with
 // nothing. Stem(Stem(t)) equals Stem(t).
 func Stem(title string) string {
-	s := fold(Name(title))
+	s := fold(undated(title))
 	for {
 		next := fold(cut(s))
 		if next == s {
@@ -99,6 +108,7 @@ func set(words string) map[string]bool {
 // Every word below is as fold gives it.
 var (
 	// The months in English, German, French, Spanish, Italian, Portuguese and Dutch.
+	//nolint:misspell // words of other languages
 	fullMonths = set(`january february march april may june july august september october november december
 		januar janner februar marz mai juni juli oktober dezember
 		janvier fevrier mars avril juin juillet aout septembre octobre novembre decembre
@@ -112,14 +122,35 @@ var (
 	nameMonths = set(`march may june april august mai julio avril mars marco mayo`)
 	// A title that holds one of these is about regular post, so that a month at
 	// its end is a date even where the word is also a name.
+	//nolint:misspell // words of other languages
 	postWords = set(`bill payslip statement invoice receipt newsletter premium facture paie bulletin releve
 		factura nomina extracto recibo bolletta cedolino fatura factuur loonstrook`)
 	// And these end such a word in German and Dutch.
 	postEndings = []string{"rechnung", "abrechnung", "auszug", "beitrag", "rekening", "strook"}
 	numberSigns = set(`n no nr num number numero`)
-	// A number after one of these is a number, not a year.
+	// A number after one of these is a number, not a year. A yearly paper that
+	// this keeps out of its pile is a lesser harm than two things in one.
+	//nolint:misspell // words of other languages
 	numbering = set(`n no nr num number numero º invoice inv rechnung rechnungsnr facture factura fattura
-		fatura factuur order ref reference bestellung commande pedido ordine`)
+		fatura factuur order ref reference bestellung commande pedido ordine
+		receipt ticket claim case confirmation booking reservation account customer client member membership
+		policy contract agreement certificate permit licence license application request quote quotation
+		estimate voucher coupon serial tracking shipment delivery parcel consignment transaction payment
+		code id pin meter room flat apartment unit box locker seat incident form file slip docket
+		bon kassenbon vorgang aktenzeichen az konto kto kunde police gutschein buchung reservierung lieferung
+		sendung zahlung fall akte mitglied
+		recu quittance billet dossier compte contrat livraison colis paiement devis attestation certificat
+		sinistre demande reclamation
+		recibo boleto billete expediente confirmacion reserva cuenta cliente contrato poliza entrega envio
+		paquete pago presupuesto vale siniestro reclamacion solicitud certificado comprobante albaran
+		ricevuta scontrino biglietto pratica conferma prenotazione conto contratto polizza consegna spedizione
+		pacco pagamento preventivo buono sinistro reclamo richiesta certificato
+		talao bilhete processo confirmacao conta apolice encomenda orcamento reclamacao pedido certidao comprovativo
+		bonnetje kwitantie kaartje dossier zaak bevestiging reservering boeking rekening klant polis levering
+		zending pakket betaling offerte schade aanvraag certificaat`)
+	// And these end such a word in German and Dutch.
+	numberingEndings = []string{"nummer", "nr", "bestatigung", "bevestiging", "beleg", "quittung", "schein",
+		"vertrag", "antrag", "auftrag", "ticket"}
 	// The small words that lead to a date.
 	leading = set(`for of from to until till in on as dated period the per fur vom von bis im am zum ab seit
 		zeitraum monat jahr das des der den pour de du d en le au a depuis periode para del desde hasta el
@@ -185,8 +216,8 @@ type atom struct {
 	bare     bool // a day without its month
 }
 
-// numeric is YYYY-MM-DD, YYYY-MM, DD.MM.YYYY, DD/MM/YYYY, MM/YYYY or a range
-// of years written as one, at token i.
+// numeric is YYYY-MM-DD, YYYY-MM, DD.MM.YYYY, MM.YYYY (the last two also with
+// slashes or hyphens) or a range of years written as one, at token i.
 func (t tokens) numeric(i int) (atom, bool) {
 	// sep reports whether token j is a separator glued to what is on both sides.
 	sep := func(j int) string {
@@ -208,11 +239,12 @@ func (t tokens) numeric(i int) (atom, bool) {
 		if first != "." && len(t.at(i+2)) == 2 && t.number(i+2, (year+1)%100, (year+1)%100) {
 			return atom{from: i, to: i + 3, sure: true}, true
 		}
-	case first == "." || first == "/":
+	case first != "":
 		if t.number(i, 1, 31) && t.number(i+2, 1, 12) && second == first && t.year(i+4) {
 			return atom{from: i, to: i + 5, sure: true, day: true}, true
 		}
-		if len(t.at(i)) == 2 && t.number(i, 1, 12) && t.year(i+2) {
+		// One digit, or a hyphen, after a word for a number is that number.
+		if len(t.at(i)) <= 2 && t.number(i, 1, 12) && t.year(i+2) && (len(t.at(i)) == 2 && first != "-" || !t.ledByNumbering(i)) {
 			return atom{from: i, to: i + 3, sure: true}, true
 		}
 	}
@@ -297,11 +329,17 @@ func (t tokens) numbered(i int) bool {
 			}
 		}
 	}
+	return t.ledByNumbering(i)
+}
+
+// ledByNumbering reports whether the word before token i says a number follows.
+func (t tokens) ledByNumbering(i int) bool {
 	j := i - 1
 	for slices.Contains([]string{".", ":", "-", "°", "º"}, t.at(j)) {
 		j--
 	}
-	return t.at(j) == "#" || numbering[t.at(j)]
+	s := t.at(j)
+	return s == "#" || numbering[s] || slices.ContainsFunc(numberingEndings, func(end string) bool { return strings.HasSuffix(s, end) })
 }
 
 // atoms are the pieces of dates, in order.
@@ -426,9 +464,7 @@ func tidy(s string) string {
 	for {
 		t := strings.Trim(s, trimmed)
 		t = strings.TrimSuffix(t, "(")
-		if strings.HasPrefix(t, ")") {
-			t = t[1:]
-		}
+		t = strings.TrimPrefix(t, ")")
 		if t == s {
 			return s
 		}

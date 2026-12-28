@@ -372,3 +372,56 @@ auto | Rinnovo polizza auto 2024
 auto | Rinnovo polizza auto 2025
 auto | Rinnovo polizza auto del 2026
 - | Constatazione amichevole
+
+@ Kiosk Lantern | Receipt
+- | Receipt 2041
+- | Receipt 2042
+- | Receipt 2043
+- | Ticket 1987
+- | Ticket 1988
+- | Ticket 1989
+- | Claim 2050
+- | Claim 2051
+- | Claim 2052
+- | Order confirmation 2041
+- | Order confirmation 2042
+- | Order confirmation 2043
+
+@ Versand Nordheim | Schreiben
+- | Auftragsbestätigung 2041
+- | Auftragsbestätigung 2042
+- | Auftragsbestätigung 2043
+- | Quittung 2041
+- | Quittung 2042
+- | Quittung 2043
+
+@ Comptoir Lumen | Reçu
+- | Reçu 2041
+- | Reçu 2042
+- | Reçu 2043
+
+@ Bazar Vega | Comprobante
+- | Expediente 2041
+- | Expediente 2042
+- | Expediente 2043
+
+@ Bottega Ferri | Ricevuta
+- | Ricevuta 2041
+- | Ricevuta 2042
+- | Ricevuta 2043
+
+@ Loja do Vale | Comprovativo
+- | Processo 2041
+- | Processo 2042
+- | Processo 2043
+
+@ Winkel Zeedorp | Bon
+- | Kwitantie 2041
+- | Kwitantie 2042
+- | Kwitantie 2043
+
+@ Kestrel Bank | Loan statement
+loan | Loan statement 1/2025
+loan | Loan statement 2/2025
+loan | Loan statement 03-2025
+loan | Loan statement 4-2025

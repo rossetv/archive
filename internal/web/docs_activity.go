@@ -279,8 +279,7 @@ func firstLines(changes []claudeEntry, most int) ([][]claudeEntry, bool) {
 	return lines, false
 }
 
-// stillOpen holds of a history entry h that is neither undone nor replaced, as
-// claudeDocuments has it.
+// stillOpen holds of a history entry h that is neither undone nor replaced.
 const stillOpen = `h.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND o.undone_at IS NULL)`
 
 // undoneAmong names those of the changes that are undone, as claudeRows would

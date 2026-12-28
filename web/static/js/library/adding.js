@@ -346,6 +346,8 @@ if (typeof MutationObserver === 'function') {
     if (now === was) return;
     was = now;
     if (!now.includes('l-at-desk')) landed = null;
+    // The messages are placed from this sheet too, which names them by a class of its own.
+    document.querySelector('.toasts')?.classList.add('l-add-messages');
     redraw();
   }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 }

@@ -46,6 +46,6 @@
 
 /* By the search on the desk a message ends where the desk does: the box begins 254px right of the middle. */
 @media (width >= 1288px) {
-  .l-at-desk .toasts { right: max(var(--space-16), 50% - var(--width-column-large) / 2); }
-  .l-at-desk .toast { max-width: min(var(--width-toast-max), var(--width-column-large) / 2 - 254px); }
+  .l-add-messages.toasts:where(.l-at-desk *) { right: max(var(--space-16), 50% - var(--width-column-large) / 2); }
+  .l-add-messages > .toast:where(.l-at-desk *) { max-width: min(var(--width-toast-max), var(--width-column-large) / 2 - 254px); }
 }

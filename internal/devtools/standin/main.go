@@ -78,6 +78,9 @@ type options struct {
 	attributes      string
 	model           string
 	rules           string
+	desk, few       bool
+	noPiles         bool
+	many            int
 }
 
 func main() {
@@ -93,6 +96,10 @@ func main() {
 	flag.BoolVar(&o.american, "american", false, "add a few documents with American spellings")
 	flag.StringVar(&o.model, "model", "gpt-5-mini", "OpenAI model that files documents; one with a known price, such as gpt-6-luna, shows costs")
 	flag.StringVar(&o.rules, "rules", "", "add numbered rules, two collection rules and an attribute, checked: change, merge or ask (how the clash about amounts is settled), same (two near-duplicates), three (three rules in one clash) or cantwork (a clash and a rule that can't work)")
+	flag.BoolVar(&o.desk, "desk", false, "make the household the Library is looked at with, instead of the usual one: 148 papers in five folders, three of them with a question")
+	flag.BoolVar(&o.few, "few", false, "like -desk with twenty papers, two folders and two piles")
+	flag.BoolVar(&o.noPiles, "no-piles", false, "with -few, no three papers alike")
+	flag.IntVar(&o.many, "many", 0, "like -desk with this many papers, written straight into the database")
 	flag.IntVar(&o.ctl, "control", 0, "control endpoint port (0 picks a free one)")
 	flag.StringVar(&o.ai, "ai", "ok", "fake AI mode after seeding; not ok leaves one document processing or failing")
 	flag.Parse()
@@ -107,6 +114,9 @@ func main() {
 	}
 	if o.rules != "" && o.attributes != "" {
 		log.Fatal("-rules and -attributes do not go together")
+	}
+	if err := o.deskFlags(); err != nil {
+		log.Fatal(err)
 	}
 	sandbox()
 	run(o)
@@ -156,6 +166,11 @@ func run(o options) {
 	if offer := ruleai.Offer(o.rules); offer == ruleai.Merge || offer == ruleai.Ask {
 		fake.setOffer(offer)
 	}
+	var papers []deskPaper
+	if o.desk || o.few {
+		papers = deskPapers(o, time.Now())
+		addDeskPapers(papers)
+	}
 	sign := wallOff()
 	creds := loadCredentials(o.data)
 	var aiDelay time.Duration
@@ -182,7 +197,10 @@ func run(o options) {
 	var users int
 	must(a.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&users))
 	fresh := users == 0 && !o.empty
-	if fresh {
+	switch {
+	case fresh && o.deskHome():
+		lib.deskUsers(ctx, o.few)
+	case fresh:
 		lib.seed(ctx, cfg)
 	}
 	ids := lib.userIDs(ctx)
@@ -208,7 +226,9 @@ func run(o options) {
 	lib.resume(ctx, ms)
 	go func() { done <- a.Run(ctx) }()
 	if fresh {
-		if o.attributes != "" {
+		if o.deskHome() {
+			lib.deskFiles(ctx, o, papers, ids["alex"], cfg.AIOptions)
+		} else if o.attributes != "" {
 			lib.household(ctx, o.attributes, o.docs, ids["alex"], cfg.AIOptions)
 		} else {
 			lib.fill(ctx, o.docs, ids["alex"])
@@ -236,7 +256,8 @@ func run(o options) {
 	ctl := &control{a: a, mail: ms, r: lib.render, public: public, totp: creds.TOTP}
 	if seeded {
 		if m, err := a.Settings.SavedMail(ctx); err != nil || m.Host == "" {
-			lib.pointMail(ctx, ms, ctl, ids["alex"], fresh)
+			// Strangers' mail would add to the count beside Activity.
+			lib.pointMail(ctx, ms, ctl, ids["alex"], fresh && !o.deskHome())
 		} else if err := a.Mail.Poll(ctx); err != nil {
 			log.Print("first mail poll: ", err)
 		}

@@ -33,8 +33,9 @@ export function keepPlace() {
     const box = mine.root.querySelector(name)?.getBoundingClientRect();
     return box && box.bottom > 0 && box.top < innerHeight ? [name, box.top] : null;
   };
-  // The row pressed, then others in view, one of which holds the place should that one have gone.
-  const rows = [mine.pressed, ...[...mine.root.querySelectorAll(ROWS)].map(nameOf)].filter(Boolean)
+  // The row pressed, then others in view, one of which holds the place should that one have gone. At the very top,
+  // where WebKit may give a fraction, no row is held: what has arrived since is to be seen.
+  const rows = scrollY < 1 ? [] : [mine.pressed, ...[...mine.root.querySelectorAll(ROWS)].map(nameOf)].filter(Boolean)
     .map(inView).filter(Boolean).slice(0, 5);
   setActivity({ show: mine.shown.show, count: mine.shown.count, from: mine.data.lately.entries.at(-1)?.at, open: [...mine.open], y: scrollY, rows });
 }

@@ -228,6 +228,21 @@ test('the menu opens Activity fresh with All, while Back and a reload bring it b
   await fresh();
 });
 
+test('left at the very top, Activity comes back at the top, with what has arrived since', async ({ page }) => {
+  const server = await answer(page, Array.from({ length: 20 }, (_, i) => letter(100 + i, '10:00')));
+  await page.goto('/#/activity');
+  await expect(page.getByRole('link', { name: /Letter 100/ })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' }).click();
+  // Gone once the Library is drawn, not as soon as the address says so.
+  await expect(page.locator('a.entry')).toHaveCount(0);
+  server.entries = [letter(1, '11:00'), letter(2, '11:00'), letter(3, '11:00'), ...server.entries];
+  await page.goBack();
+  await expect(page.getByRole('link', { name: /Letter 1\b/ })).toBeInViewport();
+  // Rows are put back where they stood over a few frames.
+  await page.evaluate(() => new Promise((done) => { let n = 6; const next = () => (n-- ? requestAnimationFrame(next) : done()); next(); }));
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
 test('pressed on Activity, the menu goes to the top with All', async ({ page }) => {
   await page.goto('/#/activity');
   await page.getByRole('button', { name: 'Documents', exact: true }).click();

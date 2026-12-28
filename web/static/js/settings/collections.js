@@ -21,9 +21,9 @@ const MANY = 12;
 
 const documents = (n) => `${n.toLocaleString('en-GB')} ${n === 1 ? 'document' : 'documents'}`;
 const art = (f) => ({ id: f.id, name: f.name, documents: f.documents });
-// The usual one first, then those with most documents; with five or fewer the order is the server's.
+// The usual one first, then those with most documents. The same number, or none told, leaves the server's order.
 function shelfOrder(list, usual) {
-  return [...list].sort((a, b) => (b.id === usual) - (a.id === usual) || (list.length > 5 ? b.documents - a.documents : 0));
+  return [...list].sort((a, b) => (b.id === usual) - (a.id === usual) || b.documents - a.documents);
 }
 
 export const tile = {
@@ -78,6 +78,7 @@ export const panel = {
     const list = () => cols.collections;
     const find = (id) => list().find((f) => f.id === id);
     const usual = () => find(cols.default_id);
+    const shelved = () => shelfOrder(list(), cols.default_id);
     // Mail arrives at these addresses only, so no other can match a rule.
     const accepted = mail ? (mail.kind === 'ses' ? mail.ses_accept_for : mail.accept_for).split(',').map((a) => a.trim().toLowerCase()).filter(Boolean) : [];
     const people = manage ? users.users : [];
@@ -90,7 +91,7 @@ export const panel = {
     });
 
     const asked = /^in-(\d+)$/.exec(arg);
-    let at = (asked && find(Number(asked[1]))) ? Number(asked[1]) : (usual() || list()[0])?.id;
+    let at = (asked && find(Number(asked[1]))) ? Number(asked[1]) : shelved()[0]?.id;
     // The rule opened in place is known by what it says, never by where it stands: the list changes under it.
     // rule: as the server last had it. at: where it last stood, which tells two that say the same apart. draft: what
     // stands in its fields. gone: deleted here.
@@ -99,7 +100,7 @@ export const panel = {
     let adding = false; // the form for a new collection
     let fresh = -1; // the rule that has just moved or come
     let sought = '';
-    const addTo = () => (list()[1] || list()[0])?.id;
+    const addTo = () => (shelved()[1] || shelved()[0])?.id;
     const add = { kind: 'ai', value: '', user: '', to: addTo() };
 
     const advised = advice('collection', undefined, 'rule', { flat: true });
@@ -132,7 +133,7 @@ export const panel = {
       const next = land?.();
       const held = document.activeElement;
       const follows = next && (held === document.body || held.id === 'panel-title' || next.from?.contains(held));
-      if (!find(at)) at = (usual() || list()[0])?.id;
+      if (!find(at)) at = shelved()[0]?.id;
       if (!find(add.to)) add.to = addTo();
       draw();
       fresh = -1;
@@ -218,7 +219,7 @@ export const panel = {
     }
     const counts = ctx.can('view');
     const shelf = part('shelf big-shelf', () => {
-      const found = shelfOrder(list(), cols.default_id).filter((f) => f.name.toLowerCase().includes(sought));
+      const found = shelved().filter((f) => f.name.toLowerCase().includes(sought));
       return [
         found.map((f) => h('button', {
           type: 'button', class: 'stand', 'aria-label': counts ? `${f.name}, ${documents(f.documents)}` : f.name,
@@ -311,7 +312,7 @@ export const panel = {
             rules = rules.filter(stays);
             await again(() => {
               if (at === f.id) {
-                at = (usual() || list()[0])?.id;
+                at = shelved()[0]?.id;
                 p.at(`#/settings/collections/in-${at}`);
               }
               return { from: slot, to: chosen };

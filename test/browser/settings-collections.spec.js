@@ -79,6 +79,20 @@ test('deleting a collection lists the rules that point to it, and only a yes del
   await expect.poll(() => stored(page)).toEqual(['Wine lists > Cellar']);
 });
 
+test('the usual collection stands first, then the fullest, on the board and in the panel', async ({ page }) => {
+  const all = [['Allotment', 0], ['Car', 17], ['Household', 3], ['Medical', 17], ['School', 23]];
+  await page.route('**/api/collections', (route) => route.fulfill({
+    json: { version: 'x', default_id: 3, collections: all.map(([name, documents], i) => ({ id: i + 1, name, documents, seen_by: [] })) },
+  }));
+  const order = ['Household', 'School', 'Car', 'Medical', 'Allotment'];
+  await page.goto('/#/settings');
+  await expect(page.locator('.board .shelf .stand b')).toHaveText(order);
+  await open(page);
+  await expect(panelOf(page).locator('.big-shelf .stand b')).toHaveText([...order, 'New']);
+  // A new rule goes to the first that is not the usual one.
+  await expect(ruleForm(page).getByRole('combobox', { name: 'Goes to' }).locator('option:checked')).toHaveText('School');
+});
+
 test('the usual collection and one with documents have no Delete', async ({ page }) => {
   await household(page);
   await open(page);

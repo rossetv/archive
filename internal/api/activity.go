@@ -68,8 +68,8 @@ type ActivityResponse struct {
 	Came []DocumentRow `json:"came"`
 	// Changed are the four newest lines of changes, newest first.
 	Changed []ChangedLine `json:"changed"`
-	// New is set only while the whole archive, in the Trash or out of the reader's
-	// reach too, holds no document, change or held mail.
+	// New is set only for an admin who sees every collection, and only while the archive
+	// holds no document, change or held mail.
 	New bool `json:"new"`
 }
 

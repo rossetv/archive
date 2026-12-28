@@ -475,8 +475,9 @@ test.describe('a later list', () => {
       w.gate = new Promise((done) => { go = done; });
       w.s.asIs(w.s.on, w.late());
       await w.until(() => w.sent().length);
-      w.s.feed({ rows: w.waiting().filter((d) => d.id !== 2), total: 1, asked: performance.now() });
-      await w.rest();
+      // The server has it already, though its answer has not come.
+      w.settle(2);
+      await w.read();
       const during = w.show();
       go();
       await w.until(() => w.toasts.length);

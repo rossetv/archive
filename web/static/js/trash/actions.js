@@ -54,8 +54,9 @@ const papersIn = () => [...document.querySelectorAll('.td-p[data-id]')];
 const nameOf = (el) => el?.querySelector('[data-role="name"]');
 const focus = (el) => (el || document.querySelector('.td-page h1'))?.focus({ preventScroll: true });
 
-// Takes the papers off the page: they fly home, the rest close up and the focus goes on.
-async function leave(ids, move) {
+// Takes the papers off the page: they fly home, the rest close up and the focus goes on. landed: called once nothing
+// flies any more.
+async function leave(ids, move, landed) {
   const mine = st;
   if (where().paper && ids.includes(where().paper)) await stepBack();
   if (st !== mine) return;
@@ -63,8 +64,10 @@ async function leave(ids, move) {
   const gone = ids.map(placeOf).filter(Boolean);
   const at = document.activeElement;
   const first = order.findIndex((id) => ids.includes(id));
-  const held = at === document.body || !at.isConnected || gone.some((el) => el.contains(at)) || at.closest('.td-picked');
+  // The bar of picked papers and the note over Claude's day go with the last of them.
+  const held = at === document.body || !at.isConnected || gone.some((el) => el.contains(at)) || at.closest('.td-picked, .td-daynote');
   if (move) await move(gone);
+  landed?.();
   if (st !== mine) return;
   mine.waiting -= mine.rows.filter((d) => ids.includes(d.id) && d.by_claude && !d.agreed_at).length;
   mine.rows = mine.rows.filter((d) => !ids.includes(d.id));
@@ -122,17 +125,24 @@ export async function putBack(ids) {
   if (!error && done.length && [...kept.picked].every((id) => [...done, ...gone].some((d) => d.id === id))) kept.picking = false;
   const reason = error && !unanswered(error) && !error.unanswered ? error.message : '';
   const left = gone.map((d) => d.title);
-  if (error) {
-    const failed = todo.length > 1 ? words.someBack(done.length, todo.length, reason) : words.failedPutBack(todo[0].title, reason);
-    ctx.toast(words.withGone(failed, left), { kind: 'bad' });
-  } else if (!done.length) {
-    ctx.toast(words.wasGone(left), { kind: '' });
-  } else {
-    const open = todo.length === 1 && ctx.can('view') && { label: 'Open', fn: () => navigate(`#/doc/${done[0].id}`) };
-    const said = done.length > 1 ? words.backMany(done) : words.backOne(done[0]);
-    ctx.toast(words.withGone(said, left), { kind: 'ok', ...(open && { action: open }) });
-  }
+  let told = false;
+  const tell = () => {
+    if (told) return;
+    told = true;
+    if (error) {
+      const failed = todo.length > 1 ? words.someBack(done.length, todo.length, reason) : words.failedPutBack(todo[0].title, reason);
+      ctx.toast(words.withGone(failed, left), { kind: 'bad' });
+    } else if (!done.length) {
+      ctx.toast(words.wasGone(left), { kind: '' });
+    } else {
+      const open = todo.length === 1 && ctx.can('view') && { label: 'Open', fn: () => navigate(`#/doc/${done[0].id}`) };
+      const said = done.length > 1 ? words.backMany(done) : words.backOne(done[0]);
+      ctx.toast(words.withGone(said, left), { kind: 'ok', ...(open && { action: open }) });
+    }
+  };
   gone.forEach((d) => kept.picked.delete(d.id));
+  // Where nothing flies it is said at once; else once the paper has landed, also if the page has been left.
+  if (!done.length || st !== mine) tell();
   if (!st) return;
   // The Trash was opened again while this ran: its list may still hold what has now left.
   if (st !== mine) {
@@ -141,7 +151,10 @@ export async function putBack(ids) {
     return;
   }
   redraw();
-  if (done.length) await leave(done.map((d) => d.id), flyHome);
+  if (done.length) {
+    await leave(done.map((d) => d.id), flyHome, tell);
+    tell();
+  }
   // Someone else got there first: show what is really in the Trash.
   if (st === mine && gone.length) await load();
 }

@@ -49,6 +49,7 @@ test.describe('the frame', () => {
 
   test('with nothing to ask, the folders take the whole width at their larger size', async ({ page }) => {
     await at(page, 1440, 'agreed');
+    await expect(page.locator('.td-tray .td-p').first()).toBeVisible();
     await expect(ask(page)).toHaveCount(0);
     const col = await box(page_(page));
     const first = await box(folds(page).locator('.td-fold').first());
@@ -90,6 +91,8 @@ test.describe('the frame', () => {
 
 test('on a phone the question stands over the folders, two across, and emptying comes last', async ({ page }) => {
   await at(page, 390);
+  // The folders are drawn with their names before the list is read.
+  await expect(page.getByRole('button', { name: 'Empty Trash…' })).toBeVisible();
   const a = await box(ask(page));
   const f = await box(folds(page));
   const [one, two] = await Promise.all([0, 1].map((i) => box(folds(page).locator('.td-fold').nth(i))));
@@ -98,6 +101,8 @@ test('on a phone the question stands over the folders, two across, and emptying 
   expect(one.y).toBe(two.y);
   expect(two.x).toBeGreaterThan(one.x + one.width);
   expect(empty.y).toBeGreaterThanOrEqual(f.y + f.height);
+  // Last for the keyboard too.
+  expect(await page.getByRole('button', { name: 'Empty Trash…' }).evaluate((el) => el === el.parentElement.lastElementChild)).toBe(true);
   await noSidewaysScroll(page);
 });
 
@@ -162,6 +167,20 @@ test.describe('going home', () => {
     await expect.poll(() => page.evaluate(() => window.seen.most)).toBe(2);
     await nothingLeft(page);
     expect(await page.evaluate(() => window.seen)).toEqual({ most: 2, shutWhileFlying: 0, inFront: 0, landedWhileOpen: true });
+  });
+
+  test('the message waits for the paper to land, and is said also when the page is left meanwhile', async ({ page }) => {
+    await at(page, 1440);
+    const said = page.locator('.toast .msg', { hasText: 'is back in Household' });
+    await page.getByRole('button', { name: `Put back ${HOUSEHOLD[0]}` }).click();
+    await expect(page.locator('.td-flyer')).toHaveCount(1);
+    expect(await said.count()).toBe(0);
+    await expect(said).toBeVisible();
+    await nothingLeft(page);
+    await page.getByRole('button', { name: `Put back ${HOUSEHOLD[1]}` }).click();
+    await expect(page.locator('.td-flyer')).toHaveCount(1);
+    await page.evaluate(() => { location.hash = '#/library'; });
+    await expect(said.filter({ hasText: HOUSEHOLD[1] })).toBeVisible();
   });
 
   test('with less motion the folder shows its edge for a moment, also when its count is drawn anew', async ({ page }) => {

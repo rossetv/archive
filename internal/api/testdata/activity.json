@@ -32,7 +32,7 @@
     {"id": 1902, "title": "Greenleaf Market receipt — 18 Dec 2026", "date": "2026-12-18", "sender": {"id": 15, "name": "Greenleaf Market"}, "type": {"id": 6, "name": "Receipt"}, "people": [{"id": 1, "name": "Household"}], "collection": {"id": 1, "name": "Household"}, "tags": [{"id": 24, "name": "shopping"}], "pages": 1, "status": "ready", "photo": true, "file": "IMG_4466.HEIC", "size_bytes": 2468864, "via": {"how": "claude", "for": "Sam"}, "added_at": "2026-12-18T17:20:00Z"}
   ],
   "changed": [
-    {"id": "b1", "at": "2026-12-20T20:12:00Z", "what": "Changed the rule of the attribute “Amount”", "documents": 0, "who": "Alex", "undo": "/api/changes/b1/undo", "trash": false, "claude": true, "rule": "amount"}
+    {"changes": [{"id": "b1", "at": "2026-12-20T20:12:00Z", "what": "Changed the rule of the attribute “Amount”", "documents": 0, "who": "Alex", "undo": "/api/changes/b1/undo", "trash": false, "claude": true, "rule": "amount"}], "total": 1, "undone": 0, "first": {"id": "b1", "at": "2026-12-20T20:12:00Z"}}
   ],
   "new": false
 }

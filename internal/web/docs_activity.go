@@ -24,10 +24,12 @@ const (
 	latelyMost  = 1 << 20
 )
 
-// What the answer holds of the newest papers, and of the newest lines of changes.
+// What the answer holds of the newest papers, of the newest lines of changes,
+// and of the changes of each such line.
 const (
 	cameCount    = 10
 	changedLines = 4
+	changedMost  = 50
 )
 
 // Changes one maker made this close together are one line of the page.
@@ -114,27 +116,22 @@ func (d *Docs) holdsNothing(ctx context.Context) (bool, error) {
 type newest struct {
 	lately  api.Lately
 	came    []api.DocumentRow
-	changed []api.LatelyChange
+	changed []api.ChangedLine
 }
 
-// lately merges the newest documents and the newest changes p may see, count
+// newest is the newest documents and changes p may see, merged as lately, count
 // of them or, where from is set, all of them since that second if those are more.
 // The older changes that belong to the last group of changes among those follow.
-// show keeps one kind where it is "documents" or "changes".
-func (d *Docs) lately(ctx context.Context, p authz.Principal, show string, count int, from int64) (api.Lately, error) {
-	out, err := d.newest(ctx, p, show, count, from)
-	return out.lately, err
-}
-
-// newest is lately, and the newest documents and lines of changes whatever show,
-// count and from say.
+// show keeps one kind of lately where it is "documents" or "changes"; came and
+// changed, the newest documents and lines of changes, are whatever it and count
+// and from say.
 func (d *Docs) newest(ctx context.Context, p authz.Principal, show string, count int, from int64) (newest, error) {
 	if count <= 0 {
 		count = latelyCount
 	}
 	count = min(count, latelyMost)
 	out := api.Lately{Entries: []api.LatelyEntry{}}
-	all := newest{lately: out, came: []api.DocumentRow{}, changed: []api.LatelyChange{}}
+	all := newest{lately: out, came: []api.DocumentRow{}, changed: []api.ChangedLine{}}
 	set, err := attributes.Load(ctx, d.DB.R)
 	if err != nil {
 		return all, err
@@ -193,9 +190,26 @@ func (d *Docs) newest(ctx context.Context, p authz.Principal, show string, count
 		}
 		lines, further = firstLines(changes[:min(len(changes), limit)], changedLines)
 	}
-	changed := changes[:lines]
+	// Of a long line the newest are worded, and any run, which may wait to be
+	// carried on. The rest are only counted.
+	var listed, rest []claudeEntry
+	sent := make([][]claudeEntry, len(lines))
+	for i, line := range lines {
+		for n, c := range line {
+			if n < changedMost || c.run != nil {
+				sent[i] = append(sent[i], c)
+			} else {
+				rest = append(rest, c)
+			}
+		}
+		listed = append(listed, sent[i]...)
+	}
+	undone, err := d.undoneAmong(ctx, where, args, rest)
+	if err != nil {
+		return all, err
+	}
 
-	rows, err := d.claudeRows(ctx, p, set, where, args, slices.Concat(shown, changed))
+	rows, err := d.claudeRows(ctx, p, set, where, args, slices.Concat(shown, listed))
 	if err != nil {
 		return all, err
 	}
@@ -209,9 +223,24 @@ func (d *Docs) newest(ctx context.Context, p authz.Principal, show string, count
 			out.Entries[at[i]] = api.LatelyEntry{At: change.At, Change: &change}
 		}
 	}
-	for _, c := range changed {
-		if row, ok := worded[c.row()]; ok {
-			all.changed = append(all.changed, latelyChange(c, row))
+	for i, line := range lines {
+		first := line[len(line)-1]
+		out := api.ChangedLine{Total: len(line), First: api.ChangedFirst{ID: first.row(), At: settingsTime(first.at)}}
+		for _, c := range sent[i] {
+			if row, ok := worded[c.row()]; ok {
+				out.Changes = append(out.Changes, latelyChange(c, row))
+				if row.Undone {
+					out.Undone++
+				}
+			}
+		}
+		for _, c := range line {
+			if undone[c.row()] {
+				out.Undone++
+			}
+		}
+		if out.Changes != nil {
+			all.changed = append(all.changed, out)
 		}
 	}
 	// A change that went while it was being read leaves no gap.
@@ -233,18 +262,68 @@ func latelyChange(c claudeEntry, row claudeChange) api.LatelyChange {
 	return out
 }
 
-// firstLines counts the changes, newest first, that make up the first most lines
-// of the page, and reports whether a further line follows them.
-func firstLines(changes []claudeEntry, most int) (int, bool) {
-	for i := range changes {
-		if i == 0 || !together(changes[i-1], changes[i]) {
-			if most == 0 {
-				return i, true
-			}
-			most--
+// firstLines splits the changes, newest first, into the first most lines of the
+// page, and reports whether a further line follows them.
+func firstLines(changes []claudeEntry, most int) ([][]claudeEntry, bool) {
+	var lines [][]claudeEntry
+	start := 0
+	for i := 1; i <= len(changes); i++ {
+		if i < len(changes) && together(changes[i-1], changes[i]) {
+			continue
+		}
+		lines, start = append(lines, changes[start:i]), i
+		if len(lines) == most {
+			return lines, i < len(changes)
 		}
 	}
-	return len(changes), false
+	return lines, false
+}
+
+// stillOpen holds of a history entry h that is neither undone nor replaced, as
+// claudeDocuments has it.
+const stillOpen = `h.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND o.undone_at IS NULL)`
+
+// undoneAmong names those of the changes that are undone, as claudeRows would
+// say it, without wording them. where and args are claudeScope's.
+func (d *Docs) undoneAmong(ctx context.Context, where string, args []any, entries []claudeEntry) (map[string]bool, error) {
+	out := map[string]bool{}
+	var batches []string
+	var singles []int64
+	for _, c := range entries {
+		switch {
+		case c.list != nil:
+			out[c.row()] = c.list.Undone
+		case c.attr != nil:
+			out[c.row()] = c.attr.Undone
+		case c.batch == "":
+			singles = append(singles, c.id)
+		default:
+			batches = append(batches, c.batch)
+		}
+	}
+	if len(batches)+len(singles) == 0 {
+		return out, nil
+	}
+	//nolint:gosec // fixed text, and claudeScope's condition, which binds its values
+	rows, err := d.DB.R.QueryContext(ctx, `SELECT COALESCE(h.batch, 'h' || h.id)
+		FROM history h CROSS JOIN documents d ON d.id = h.document_id
+		WHERE h.id IN (SELECT value FROM json_each(?) UNION ALL SELECT id FROM history WHERE batch IN (SELECT value FROM json_each(?)))
+			AND `+where+`
+		GROUP BY COALESCE(h.batch, h.id)
+		HAVING SUM(h.undone_at IS NOT NULL) > 0 AND COUNT(CASE WHEN `+stillOpen+` THEN 1 END) = 0`,
+		append([]any{jsonList(singles), jsonList(batches)}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 // latelyMerged is documents and changes as one list, newest first. A change's

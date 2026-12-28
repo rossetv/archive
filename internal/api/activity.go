@@ -66,11 +66,28 @@ type ActivityResponse struct {
 	Lately    Lately       `json:"lately"`
 	// Came are the newest ready documents.
 	Came []DocumentRow `json:"came"`
-	// Changed are the newest changes, whole groups, up to four lines of the page.
-	Changed []LatelyChange `json:"changed"`
+	// Changed are the four newest lines of changes, newest first.
+	Changed []ChangedLine `json:"changed"`
 	// New is set only while the whole archive, in the Trash or out of the reader's
 	// reach too, holds no document, change or held mail.
 	New bool `json:"new"`
+}
+
+// ChangedLine is a line of changes by one maker, close in time. Changes are its
+// 50 newest, newest first, and after them any older run, which may wait to be
+// carried on. Total, Undone and First, its oldest change, are of the whole line
+// as far as the reader may hear of it.
+type ChangedLine struct {
+	Changes []LatelyChange `json:"changes"`
+	Total   int            `json:"total"`
+	Undone  int            `json:"undone"`
+	First   ChangedFirst   `json:"first"`
+}
+
+// ChangedFirst names a change and says when it was made.
+type ChangedFirst struct {
+	ID string `json:"id"`
+	At string `json:"at"`
 }
 
 // Lately is what happened, newest first: the newest ?count= documents and

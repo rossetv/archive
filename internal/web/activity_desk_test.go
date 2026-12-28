@@ -45,9 +45,9 @@ func TestDeskKeepsItsPapersUnderManyChanges(t *testing.T) {
 	if len(got.Came) != 10 || got.Came[0].Title != "Bill11" {
 		t.Errorf("came: %d %+v", len(got.Came), got.Came)
 	}
-	// One maker, seconds apart: one line, given whole.
-	if len(got.Changed) != 40 {
-		t.Errorf("changed: %d", len(got.Changed))
+	// One maker, seconds apart: one line.
+	if len(got.Changed) != 1 || got.Changed[0].Total != 40 || len(got.Changed[0].Changes) != 40 {
+		t.Errorf("changed: %+v", got.Changed)
 	}
 }
 
@@ -62,9 +62,17 @@ func TestDeskKeepsFourLinesOfChangesUnderManyPapers(t *testing.T) {
 	}
 	got := e.activityAnswer(t, e.Alex, "?count=2")
 	want := []string{"0.0", "0.1", "1.0", "1.1", "2.0", "2.1", "3.0", "3.1"}
-	if names := changeNotes(got.Changed); !slices.Equal(names, want) {
+	if names := changeNotes(lineChanges(got.Changed)); !slices.Equal(names, want) {
 		t.Errorf("changed: %q", names)
 	}
+}
+
+func lineChanges(lines []api.ChangedLine) []api.LatelyChange {
+	out := []api.LatelyChange{}
+	for _, l := range lines {
+		out = append(out, l.Changes...)
+	}
+	return out
 }
 
 func changeNotes(changes []api.LatelyChange) []string {
@@ -73,6 +81,92 @@ func changeNotes(changes []api.LatelyChange) []string {
 		l.Entries = append(l.Entries, api.LatelyEntry{Change: &changes[i]})
 	}
 	return notes(l)
+}
+
+// undo takes back the change of the batch, as its Undo does.
+func (e *docsEnv) undo(t *testing.T, batch string) {
+	t.Helper()
+	e.exec(t, `UPDATE history SET undone_at = 1 WHERE batch = ?`, batch)
+}
+
+func TestDeskCutsALongLineAndCountsTheWhole(t *testing.T) {
+	e := newDocsEnv(t)
+	for i := range int64(60) {
+		e.claudeEdit(t, e.AlexDoc, e.Alex, deskNoon-i, fmt.Sprint("n", i))
+	}
+	// One among the newest and two beyond them.
+	for _, batch := range []string{"n3", "n55", "n59"} {
+		e.undo(t, batch)
+	}
+	got := e.activityAnswer(t, e.Alex, "").Changed
+	if len(got) != 1 {
+		t.Fatalf("lines: %+v", got)
+	}
+	line := got[0]
+	if len(line.Changes) != 50 || line.Changes[0].ID != "n0" || line.Changes[49].ID != "n49" {
+		t.Errorf("changes: %d %q", len(line.Changes), changeNotes(line.Changes))
+	}
+	want := api.ChangedFirst{ID: "n59", At: settingsTime(deskNoon - 59)}
+	if line.Total != 60 || line.Undone != 3 || line.First != want {
+		t.Errorf("total %d, undone %d, first %+v", line.Total, line.Undone, line.First)
+	}
+}
+
+func TestDeskCountsAsUndoneOnlyWhatNothingStandsFor(t *testing.T) {
+	e := newDocsEnv(t)
+	for i := range int64(55) {
+		e.claudeEdit(t, e.AlexDoc, e.Alex, deskNoon-i, fmt.Sprint("n", i))
+	}
+	// Beyond the newest: one change replaced by a later one, and one only partly undone.
+	e.exec(t, `UPDATE history SET field = 'title' WHERE batch NOT IN ('n53', 'n54')`)
+	e.undo(t, "n52")
+	e.exec(t, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch, undone_at)
+		SELECT document_id, at, user_id, via_claude, 'date', old, new, batch, 1 FROM history WHERE batch = 'n54'`)
+	if line := e.activityAnswer(t, e.Alex, "").Changed[0]; line.Total != 55 || line.Undone != 1 {
+		t.Errorf("total %d, undone %d", line.Total, line.Undone)
+	}
+}
+
+func TestDeskCountsOfALineOnlyWhatTheReaderMayHearOf(t *testing.T) {
+	e := newDocsEnv(t)
+	// Newest and oldest, and many between, are of a paper Robin does not see.
+	for i := range int64(130) {
+		doc := e.SamDoc
+		if i%2 == 1 && i < 129 {
+			doc = e.AlexDoc
+		}
+		e.claudeEdit(t, doc, e.Alex, deskNoon-i, fmt.Sprint("n", i))
+		e.undo(t, fmt.Sprint("n", i))
+	}
+	reader := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.AlexCol}}
+	got, err := e.D.newest(context.Background(), reader, "", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := got.changed[0]
+	want := api.ChangedFirst{ID: "n127", At: settingsTime(deskNoon - 127)}
+	if len(line.Changes) != 50 || line.Total != 64 || line.Undone != 64 || line.First != want {
+		t.Errorf("%d changes, total %d, undone %d, first %+v", len(line.Changes), line.Total, line.Undone, line.First)
+	}
+}
+
+func TestDeskKeepsARunBehindTheNewestOfItsLine(t *testing.T) {
+	e := newReprocessEnv(t)
+	run := e.press(t, "Money: amounts in words")
+	e.wrote(t, run.ID, e.AlexDoc)
+	e.ok(t, 200, "POST", fmt.Sprintf("/api/reprocess/%d/stop", run.ID), "")
+	e.exec(t, `UPDATE reprocess_runs SET via_claude = 1`)
+	started := time.Now().Unix()
+	for i := range int64(60) {
+		e.claudeEdit(t, e.AlexDoc, e.Alex, started+1+i, fmt.Sprint("n", i))
+	}
+	line := e.activityAnswer(t, e.Alex, "").Changed[0]
+	if len(line.Changes) != 51 || line.Changes[50].Run != run.ID || len(line.Changes[50].Again) == 0 {
+		t.Fatalf("changes: %d, last %+v", len(line.Changes), line.Changes[len(line.Changes)-1])
+	}
+	if line.Total != 61 || line.First.ID != line.Changes[50].ID {
+		t.Errorf("total %d, first %+v", line.Total, line.First)
+	}
 }
 
 func TestDeskShowsEachReaderWhatLatelyDoesAndNoMore(t *testing.T) {
@@ -94,14 +188,15 @@ func TestDeskShowsEachReaderWhatLatelyDoesAndNoMore(t *testing.T) {
 		{"a member who may look", authz.Principal{UserID: e.Robin, Collections: []int64{e.AlexCol}, Perms: authz.View}, false},
 	}
 	for _, r := range readers {
-		documents, err := e.D.lately(ctx, r.p, "documents", 1000, 0)
+		byDocument, err := e.D.newest(ctx, r.p, "documents", 1000, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		changes, err := e.D.lately(ctx, r.p, "changes", 1000, 0)
+		byChange, err := e.D.newest(ctx, r.p, "changes", 1000, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
+		documents, changes := byDocument.lately, byChange.lately
 		var wantCame []api.DocumentRow
 		for _, x := range documents.Entries[:min(len(documents.Entries), 10)] {
 			wantCame = append(wantCame, *x.Document)
@@ -119,7 +214,7 @@ func TestDeskShowsEachReaderWhatLatelyDoesAndNoMore(t *testing.T) {
 			if a, b := asJSON(got.came), asJSON(wantCame); a != b {
 				t.Errorf("%s, show %q, came:\n%s\nwant\n%s", r.name, show, a, b)
 			}
-			if a, b := asJSON(got.changed), asJSON(wantChanged); a != b {
+			if a, b := asJSON(lineChanges(got.changed)), asJSON(wantChanged); a != b {
 				t.Errorf("%s, show %q, changed:\n%s\nwant\n%s", r.name, show, a, b)
 			}
 			if s := asJSON(got.came) + asJSON(got.changed); !r.all && (strings.Contains(s, "Secret") || strings.Contains(s, "secret")) {

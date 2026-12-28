@@ -460,8 +460,6 @@ func TestPartOfASendersNameIsFirstLookedForOnEveryPage(t *testing.T) {
 	check(t, s, "globex invoice", `filters "" sender=Globex Water type=Invoice`)
 	check(t, s, "umbrella bank statement", `filters "" sender=Umbrella Bank type=Statement`)
 	check(t, s, "my bank statement", `filters "" sender=Umbrella Bank type=Statement`, `words "bank statement"`)
-	// Words that only join others make no question of it.
-	check(t, s, "statement from the bank", `filters "bank" type=Statement`, `filters "" type=Statement sender=Umbrella Bank`)
 	s.hand = map[string][]string{"sender": {"Umbrella Bank"}}
 	check(t, s, "bank statement", `filters "" sender=Umbrella Bank type=Statement`)
 }

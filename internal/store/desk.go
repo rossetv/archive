@@ -175,18 +175,19 @@ func (s *Store) deskFolders(ctx context.Context, p authz.Principal, out *api.Des
 	if err != nil {
 		return err
 	}
-	err = eachRow(ctx, s.db.R, "SELECT x.collection_id, x.id FROM (SELECT d.collection_id, d.id, ROW_NUMBER() OVER (PARTITION BY d.collection_id ORDER BY "+
-		query.OrderBy("d", query.SortNewest)+") AS n FROM documents d WHERE "+where+" AND "+hasPicture+") x WHERE x.n <= "+
-		strconv.Itoa(pilePictures)+" ORDER BY x.collection_id, x.n", args, func(scan func(...any) error) error {
-		var folder, id int64
-		err := scan(&folder, &id)
-		if f := at[folder]; f != nil {
-			f.Papers = append(f.Papers, id)
+	// A folder at a time, so that each stops at its third picture: ranking them all together sorts every paper.
+	// The + keeps SQLite from reading the whole folder by its index and sorting that.
+	for i := range out.Folders {
+		f := &out.Folders[i]
+		if f.Count == 0 {
+			continue
 		}
-		return err
-	})
-	if err != nil {
-		return err
+		ids, err := s.queryIDs(ctx, "SELECT d.id FROM documents d WHERE "+where+" AND +d.collection_id = ? AND "+hasPicture+
+			" ORDER BY "+query.OrderBy("d", query.SortNewest)+" LIMIT "+strconv.Itoa(pilePictures), append(slices.Clip(args), f.ID))
+		if err != nil {
+			return err
+		}
+		f.Papers = append(f.Papers, ids...)
 	}
 	slices.SortStableFunc(out.Folders, func(a, b api.DeskFolder) int {
 		switch {

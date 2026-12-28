@@ -1,0 +1,259 @@
+// The Collections panel: the folders, who opens each, and the rules that say what goes into which.
+const { test, expect } = require('./support/fixtures');
+const { noSidewaysScroll } = require('./support/helpers');
+
+// Every test changes collections or rules, so each has an Archive of its own.
+test.use({ standinFlags: ['-docs', '13'], ownStandin: true });
+test.describe.configure({ mode: 'parallel' });
+
+const panelOf = (page) => page.getByRole('dialog', { name: 'Collections', exact: true });
+const rows = (page) => panelOf(page).locator('.routes > li:not(.else)');
+const ruleForm = (page) => panelOf(page).locator('li.open form, form.route-add');
+
+async function call(page, method, path, data) {
+  const res = await page.request.fetch(path, { method, data, headers: { 'X-Archive': '1', Origin: new URL(page.url()).origin } });
+  expect(res.status(), `${method} ${path}`).toBeLessThan(300);
+  return res.status() === 204 ? null : res.json();
+}
+const stored = async (page) => (await call(page, 'GET', '/api/collection-rules')).rules.map((r) => `${r.value} > ${r.collection.name}`);
+const collectionsNow = (page) => call(page, 'GET', '/api/collections');
+
+async function open(page, address = 'collections') {
+  await page.goto(`/#/settings/${address}`);
+  await expect(panelOf(page).locator('.routes')).toBeVisible();
+}
+// Household is the usual one; Garden and Cellar are empty, and Garden takes what is about plants.
+async function household(page, rules = [['ai', 'Seed catalogues', 'Garden']]) {
+  await page.goto('/#/library');
+  const { collections, default_id: usual, version } = await collectionsNow(page);
+  const made = await call(page, 'PUT', '/api/collections', {
+    version, default_id: usual, collections: [...collections.map(({ id, name }) => ({ id, name })), { name: 'Garden' }, { name: 'Cellar' }],
+  });
+  const id = (name) => made.collections.find((c) => c.name === name).id;
+  await call(page, 'PUT', '/api/collection-rules', {
+    version: made.version, rules: rules.map(([kind, value, name]) => ({ kind, value, collection_id: id(name) })),
+  });
+  return id;
+}
+async function addRule(page, text, into) {
+  const form = panelOf(page).locator('form.route-add');
+  await form.getByRole('textbox', { name: 'What it is' }).fill(text);
+  await form.getByRole('combobox', { name: 'Goes to' }).selectOption({ label: into });
+  await form.getByRole('button', { name: 'Add' }).click();
+}
+
+test('a rule added after someone else changed the collections is not saved over theirs, and what was typed stays', async ({ page, expectError }) => {
+  await household(page);
+  expectError(409, '/api/collection-rules');
+  await open(page);
+  const { collections, default_id: usual, version } = await collectionsNow(page);
+  await call(page, 'PUT', '/api/collections', {
+    version, default_id: usual, collections: [...collections.map(({ id, name }) => ({ id, name })), { name: 'Attic' }],
+  });
+
+  await addRule(page, 'Invoices for timber', 'Garden');
+
+  await expect(panelOf(page).getByRole('alert')).toContainText('Someone else changed this');
+  await expect(panelOf(page).locator('form.route-add').getByRole('textbox', { name: 'What it is' })).toHaveValue('Invoices for timber');
+  await expect.poll(() => stored(page)).toEqual(['Seed catalogues > Garden']);
+});
+
+test('deleting a collection lists the rules that point to it, and only a yes deletes it with them', async ({ page }) => {
+  await household(page, [['ai', 'Seed catalogues', 'Garden'], ['sender', '*@nursery.example.com', 'Garden'], ['ai', 'Wine lists', 'Cellar']]);
+  await open(page);
+  const panel = panelOf(page);
+  await panel.getByRole('button', { name: /^Garden/ }).click();
+  await panel.getByRole('button', { name: 'Delete', exact: true }).click();
+
+  const question = panel.getByRole('group', { name: 'Delete Garden?' });
+  await expect(question).toContainText('Seed catalogues');
+  await expect(question).toContainText('Post from *@nursery.example.com');
+  await expect(question).not.toContainText('Wine lists');
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  expect((await collectionsNow(page)).collections.map((c) => c.name)).toContain('Garden');
+
+  await panel.getByRole('button', { name: 'Delete', exact: true }).click();
+  await question.getByRole('button', { name: 'Delete it' }).click();
+  await expect(panel.getByRole('button', { name: /^Garden/ })).toHaveCount(0);
+  await expect(rows(page)).toHaveText([/Wine lists/]);
+  await expect.poll(() => stored(page)).toEqual(['Wine lists > Cellar']);
+});
+
+test('the usual collection and one with documents have no Delete', async ({ page }) => {
+  await household(page);
+  await open(page);
+  const panel = panelOf(page);
+  await expect(panel.getByText('Anything that fits nowhere else goes here.')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
+
+  const { collections, default_id: usual } = await collectionsNow(page);
+  const full = collections.find((c) => c.id !== usual && c.documents > 0);
+  await panel.getByRole('button', { name: new RegExp(`^${full.name}, `) }).click();
+  await expect(panel.getByText('It can be deleted once it’s empty, in the Trash too.')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
+});
+
+test('someone who does not see every collection gets them read only, without the names of the others', async ({ page, context, standin }) => {
+  const id = await household(page, [['ai', 'Seed catalogues', 'Garden'], ['ai', 'Wine lists', 'Cellar']]);
+  const made = await call(page, 'POST', '/api/groups', { name: 'Gardeners', perms: ['view', 'manage_settings'], all_collections: false, collection_ids: [id('Garden')] });
+  const sam = (await call(page, 'GET', '/api/users')).users.find((u) => u.name.startsWith('Sam'));
+  await call(page, 'PATCH', `/api/users/${sam.id}`, { name: sam.name, email: sam.email, group_ids: [made.id], version: sam.version });
+  const [cookie] = await context.cookies();
+  await context.addCookies([{ ...cookie, value: standin.info.sam.session }]);
+  // The first page of a person new to this tab is the library, whatever was asked for.
+  await page.goto('about:blank');
+  await page.goto('/#/library');
+  await expect(page.getByRole('button', { name: 'Account: Sam' })).toBeVisible();
+  await open(page);
+
+  const panel = panelOf(page);
+  await expect(panel.getByText('There may be files you cannot see')).toBeVisible();
+  await expect(panel.getByRole('button', { name: /^Garden/ })).toBeVisible();
+  await expect(rows(page)).toHaveText([/Seed catalogues/]);
+  await expect(panel).not.toContainText(/Cellar|Wine lists/);
+  await expect(panel.getByRole('textbox')).toHaveCount(0);
+  await expect(panel.getByRole('combobox')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: /^(New collection|Delete|Add$|Change|Move )/ })).toHaveCount(0);
+});
+
+test('the rows and the rule targets follow a rename, which saves on leaving the field', async ({ page }) => {
+  await household(page);
+  await open(page);
+  const panel = panelOf(page);
+  await panel.getByRole('button', { name: /^Garden/ }).click();
+  await panel.getByRole('textbox', { name: 'Name of the collection' }).fill('Allotment');
+  await panel.getByRole('textbox', { name: 'Name of the collection' }).press('Enter');
+
+  await expect(panel.getByRole('button', { name: /^Allotment/ })).toBeVisible();
+  await expect(rows(page).first()).toContainText('Allotment');
+  await expect.poll(() => stored(page)).toEqual(['Seed catalogues > Allotment']);
+});
+
+test('a name already taken keeps the panel open with the words in the field', async ({ page, expectError }) => {
+  await household(page);
+  expectError(400, '/api/collections');
+  await open(page);
+  const panel = panelOf(page);
+  await panel.getByRole('button', { name: /^Garden/ }).click();
+  await panel.getByRole('textbox', { name: 'Name of the collection' }).fill('Cellar');
+  await panel.getByRole('button', { name: 'Close' }).click();
+
+  await expect(panel.getByRole('alert')).toContainText('its own name');
+  await expect(panel.getByRole('textbox', { name: 'Name of the collection' })).toHaveValue('Cellar');
+});
+
+test('a new collection is named before it is made, and takes a rule at once', async ({ page }) => {
+  await household(page);
+  await open(page);
+  const panel = panelOf(page);
+  const before = (await collectionsNow(page)).collections.length;
+  await panel.getByRole('button', { name: 'New collection' }).click();
+  await panel.locator('.new-one').getByRole('button', { name: 'Add' }).click();
+  await expect(panel.locator('.new-one')).toContainText('Every collection needs a name.');
+  expect((await collectionsNow(page)).collections).toHaveLength(before);
+
+  await panel.locator('.new-one').getByRole('textbox', { name: 'Name' }).fill('Attic');
+  await panel.locator('.new-one').getByRole('button', { name: 'Add' }).click();
+  await expect(panel.getByRole('button', { name: /^Attic/ })).toHaveAttribute('aria-pressed', 'true');
+  await addRule(page, 'Boxes in the loft', 'Attic');
+  await expect(rows(page).first()).toContainText('Boxes in the loft');
+  await expect.poll(() => stored(page)).toEqual(['Boxes in the loft > Attic', 'Seed catalogues > Garden']);
+});
+
+test('a rule is changed only by its Save, and Cancel puts it back', async ({ page }) => {
+  await household(page);
+  await open(page);
+  const panel = panelOf(page);
+  await panel.getByRole('button', { name: 'Change: Seed catalogues' }).click();
+  await ruleForm(page).getByRole('textbox', { name: 'What it is' }).fill('Bulb orders');
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await expect(panel.getByRole('group', { name: 'Leave without saving?' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Keep editing' }).click();
+
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(() => stored(page)).toEqual(['Seed catalogues > Garden']);
+
+  await panel.getByRole('button', { name: 'Change: Seed catalogues' }).click();
+  await ruleForm(page).getByRole('textbox', { name: 'What it is' }).fill('Bulb orders');
+  await ruleForm(page).getByRole('button', { name: 'Save' }).click();
+  await expect(rows(page)).toHaveText([/Bulb orders/]);
+  await expect.poll(() => stored(page)).toEqual(['Bulb orders > Garden']);
+});
+
+test('rules move and are deleted as each is pressed, and the keyboard stays on them', async ({ page }) => {
+  await household(page, [['ai', 'Alpha', 'Garden'], ['ai', 'Beta', 'Cellar'], ['ai', 'Gamma', 'Garden']]);
+  await open(page);
+  const panel = panelOf(page);
+  await panel.getByRole('button', { name: 'Move up: Gamma' }).press('Enter');
+  await expect(rows(page)).toHaveText([/Alpha/, /Gamma/, /Beta/]);
+  await expect(panel.getByRole('button', { name: 'Move up: Gamma' })).toBeFocused();
+  await panel.getByRole('button', { name: 'Delete: Alpha' }).press('Enter');
+  await expect(rows(page)).toHaveText([/Gamma/, /Beta/]);
+  await expect(rows(page).first().locator(':focus')).toHaveCount(1);
+  await expect.poll(() => stored(page)).toEqual(['Gamma > Garden', 'Beta > Cellar']);
+});
+
+test('a sender rule that is no address is refused in words, and a domain is read back', async ({ page }) => {
+  await household(page, []);
+  await open(page);
+  const form = panelOf(page).locator('form.route-add');
+  await form.getByRole('combobox', { name: 'Kind' }).selectOption({ label: 'Post from' });
+  await addRule(page, 'nursery', 'Garden');
+  await expect(form.getByText('or *@example.com')).toBeVisible();
+  await addRule(page, '*@nursery.example.com', 'Garden');
+  await expect(rows(page)).toHaveText([/Post from \*@nursery\.example\.com/]);
+  await expect.poll(() => stored(page)).toEqual(['*@nursery.example.com > Garden']);
+});
+
+test('a rule that can never match, or whose person is gone, says so', async ({ page }) => {
+  await household(page, []);
+  await page.route('**/api/collection-rules', (route) => route.fulfill({
+    json: {
+      version: 'x',
+      rules: [{ kind: 'recipient', value: 'other@example.com', collection: { id: 1, name: 'Household' } },
+        { kind: 'uploader', user: { id: 99, name: 'Pat' }, user_removed: true, collection: { id: 1, name: 'Household' } }],
+    },
+  }));
+  await open(page);
+  await expect(rows(page).first()).toContainText('Never matches');
+  await expect(rows(page).nth(1)).toContainText('This person was removed');
+});
+
+test('a written rule’s advice is offered under it, and using it saves those words', async ({ page }) => {
+  await household(page);
+  await page.route('**/api/rule-advice?*', (route) => route.fulfill({
+    json: { ready: true, not_working: false, advice: [{ text: 'Seed catalogues', verdict: 'improve', reason: 'It is short.', rewrite: 'Catalogues from seed merchants' }] },
+  }));
+  await open(page);
+  await expect(panelOf(page)).toContainText('Catalogues from seed merchants');
+  await panelOf(page).getByRole('button', { name: 'Use this' }).click();
+  await expect.poll(() => stored(page)).toEqual(['Catalogues from seed merchants > Garden']);
+  await expect(rows(page).locator('.route')).toHaveText('Catalogues from seed merchants');
+});
+
+test('an address with a number opens that rule', async ({ page }) => {
+  await household(page, [['ai', 'Alpha', 'Garden'], ['ai', 'Beta', 'Cellar']]);
+  await open(page, 'collections/2');
+  await expect(ruleForm(page).getByRole('textbox', { name: 'What it is' })).toHaveValue('Beta');
+});
+
+test('nothing made up is shown while the rules are slow to come', async ({ page }) => {
+  await household(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/collection-rules', async (route) => { await held; await route.continue(); });
+  await page.goto('/#/settings/collections');
+  await expect(panelOf(page)).toBeVisible();
+  await expect(panelOf(page).getByText('Everything else')).toHaveCount(0);
+  await expect(panelOf(page).getByRole('button', { name: /documents|Empty/ })).toHaveCount(0);
+  release();
+  await expect(rows(page)).toHaveText([/Seed catalogues/]);
+});
+
+test('the panel does not scroll sideways, and the folders name who may open them', async ({ page }) => {
+  await household(page);
+  await open(page);
+  await expect(panelOf(page).getByText('Who can open it')).toBeVisible();
+  await expect(panelOf(page).locator('.openers')).toContainText('Alex');
+  await noSidewaysScroll(page);
+});

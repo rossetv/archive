@@ -204,6 +204,12 @@ function paint() {
   bin.textContent = 'Discard';
   send.toggleAttribute('data-main', !bad);
   bin.toggleAttribute('data-main', bad);
+  // Where the choices lie out of sight under the two buttons, which is on a phone.
+  const will = () => {
+    const as = Array.isArray(users) && users.find((u) => u.id === view.as);
+    return as && h('button', { type: 'button', class: 'dk-will', 'data-f': 'will', onclick: showChoices },
+      'Will be filed as ', h('bdi', null, as.name), always ? ', and this sender from now on' : ', only this email');
+  };
   clear(col).append(...[
     strip,
     h('h2', null, ask(m)),
@@ -216,12 +222,19 @@ function paint() {
       h('button', { type: 'button', class: 'btn ghost small', 'data-f': 'reload', onclick: load }, 'Try again')),
     h('div', { class: 'dk-mail-foot' },
       error && h('p', { class: 'dk-error', role: 'alert' }, error),
+      will(),
       h('div', { class: 'dk-acts tall dk-mailacts' }, send, bin)),
     h('p', { class: 'dk-hint dk-final' }, 'Filing can’t be undone. Discarding can, for a few seconds.'),
   ].flat().filter(Boolean));
   col.scrollTop = top;
   strip.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (f) col.querySelector(`[data-f="${CSS.escape(f)}"]`)?.focus({ preventScroll: true });
+}
+
+// Brings "File as" and what follows it to the top, the keyboard on who is chosen.
+function showChoices() {
+  view.col.querySelector('.dk-set').scrollIntoView({ block: 'start' });
+  view.col.querySelector('.dk-who [aria-checked="true"], select')?.focus({ preventScroll: true });
 }
 
 // One request at a time; then the next, where this one has gone. A refusal is said over the buttons, which stay.

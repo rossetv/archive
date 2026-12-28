@@ -295,6 +295,24 @@ test('an opened email shows its words as text and its attachments as pictures', 
   await expect(files).toContainText('No preview of this file');
 });
 
+test('on a phone the bar says as whom an email will be filed and for how long, and leads to the choices', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await holds(page, () => [{ subject: 'Hello' }], { words: { text: 'A line of the email.\n'.repeat(30) } });
+  await page.goto('/#/activity/9000');
+  const who = panel(page).getByRole('radiogroup', { name: 'File as' });
+  const name = (await who.getByRole('radio').first().locator('bdi').textContent()).trim();
+  const will = panel(page).getByRole('button', { name: /^Will be filed/ });
+  await expect(will).toHaveText(`Will be filed as ${name}, only this email`);
+  await expect(who).not.toBeInViewport();
+  await ready(page);
+  await will.click();
+  await expect(who).toBeInViewport({ ratio: 1 });
+  const choices = await who.boundingBox();
+  expect(choices.y + choices.height).toBeLessThanOrEqual((await will.boundingBox()).y);
+  await radio(panel(page), 'This sender from now on').click();
+  await expect(will).toHaveText(`Will be filed as ${name}, and this sender from now on`);
+});
+
 test('an email with no words and nothing with it says both', async ({ page }) => {
   await holds(page, () => [{ subject: 'Bare', files: 0 }]);
   await page.goto('/#/activity/9000');

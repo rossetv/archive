@@ -316,4 +316,7 @@ test('the Library link of a document opened from a paper large leads back to it'
   await page.getByRole('link', { name: 'Library', exact: true }).and(page.locator('.back')).click();
   await expect(large).toBeVisible();
   await expect(page).toHaveURL(/paper=\d+/);
+  await page.goBack();
+  await expect(large).toHaveCount(0);
+  await expect(page).toHaveURL(/sort=newest$/);
 });

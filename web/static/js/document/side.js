@@ -712,11 +712,18 @@ addEventListener('hashchange', (e) => {
   if (location.hash.startsWith('#/doc/') && /^#\/library\?(.*&)?paper=/.test(was)) history.replaceState({ ...history.state, large: was }, '');
 });
 
+// The large paper is the entry beneath, so a plain press steps back to it: a new entry would leave Back coming here.
+function backToLarge(e) {
+  if (st.doc.in_trash || !history.state?.large || history.state.overlay || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  history.back();
+}
+
 // The way back to the list and along it, kept apart from whatever moves inside the document.
 export function along(status) {
   const here = place();
   return h('div', { class: 'along', 'data-key': 'along' },
-    h('a', { class: 'back', href: (!st.doc.in_trash && history.state?.large) || libraryAddress() }, icon('chevron-left', 's'), 'Library'),
+    h('a', { class: 'back', href: (!st.doc.in_trash && history.state?.large) || libraryAddress(), onclick: backToLarge }, icon('chevron-left', 's'), 'Library'),
     status,
     here && neighbours(here));
 }

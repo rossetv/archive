@@ -7,4 +7,11 @@
 .td-minis { display: flex; padding: var(--space-4) 0; }
 .td-minis > span { flex: 0 1 36px; min-width: 0; }
 .td-minis > span:last-child { flex: none; }
-.td-minis .thumb { width: 44px; border-radius: 2px; }
+/* Its own layer, or a page before it paints over its shadow. */
+.td-minis .thumb { width: 44px; border-radius: 2px; isolation: isolate; }
+
+/* The sheet around it: a long title, and a passkey that was refused or is missing. */
+.td-ask-title { min-width: 0; overflow-wrap: anywhere; }
+.td-wait { gap: var(--space-16); }
+.td-wait .passkey-ring.bad { background: var(--colour-bad-wash); color: var(--colour-bad); }
+.td-wait p { line-height: var(--line-height-body); color: var(--colour-text-secondary); overflow-wrap: anywhere; }

@@ -33,7 +33,6 @@ const asks = (page) => page.route('**/js/library/note.js', (route) => route.fulf
     });
     export const asking = () => front;
     export const note = () => box;
-    export const awaited = () => false;
     export const feed = () => {};
     export const leaving = () => true;
   `,

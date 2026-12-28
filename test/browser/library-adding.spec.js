@@ -194,6 +194,28 @@ test.describe('on the desk', () => {
     await expect(tray(page)).toHaveCount(0);
   });
 
+  test('a paper that comes by email after an upload takes the first place from it', async ({ page, standin }) => {
+    const late = (list) => [{ ...list[0], id: 9001, title: 'Sent by email', added_at: '2099-01-01T00:00:00Z' }, ...list.slice(0, 4)];
+    let mail = false;
+    await page.context().route(/\/api\/documents\/9001\/(thumb|pages\/)/, (route) => route.fulfill({ status: 204 }));
+    for (const path of ['**/api/desk*', '**/api/arrivals']) {
+      await page.route(path, async (route) => {
+        const response = await route.fetch();
+        const json = await response.json();
+        await route.fulfill({ response, json: mail ? { ...json, newest: late(json.newest) } : json });
+      });
+    }
+    await at(page, '#/library');
+    await expect(page.locator('.l-desk-paper').first()).toBeVisible();
+    await add(page, newPDF(standin));
+    const place = page.locator('.l-add-slot');
+    await expect(place).toContainText(/In |Filed/, { timeout: 30_000 });
+    mail = true;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page.locator('.l-desk-paper').first()).toContainText('Sent by email');
+    await expect(place).toHaveCount(0);
+  });
+
   test('several at once are counted, and a press on the place opens the tray with them', async ({ page, standin }) => {
     await page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? undefined : route.fallback()));
     await at(page, '#/library');

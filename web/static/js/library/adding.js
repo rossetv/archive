@@ -25,6 +25,8 @@ const told = new WeakMap();
 let batch = new Set();
 // The paper just filed, held in the place for the rest of the visit to the desk: {id, title, collection, cause}.
 let landed = null;
+// Every paper that has been held there.
+const wasHeld = new Set();
 // Papers being read that this tab did not send, such as those that came by email.
 let elsewhere = new Map();
 let box = null;
@@ -110,6 +112,7 @@ function draw(now) {
 // The tray's first place while something is on its way, or null. One element, updated where it stands.
 export function slot() {
   noteOthers();
+  letGo();
   const now = held();
   inPlace = Boolean(now);
   if (!now) return null;
@@ -123,6 +126,16 @@ export const arriving = () => (held()?.ids || []).filter(Boolean);
 
 /* ---------- papers that came another way ---------- */
 
+function hold(d) {
+  landed = d;
+  wasHeld.add(d.id);
+}
+
+// The place goes to a paper that came in after the one held there.
+function letGo() {
+  if (landed && T.desk?.newest.some((d) => d.added_at > landed.added_at && !wasHeld.has(d.id))) landed = null;
+}
+
 function noteOthers() {
   const list = T.deskArrivals?.processing;
   if (!list) return;
@@ -133,7 +146,7 @@ function noteOthers() {
   if (!done.length) return;
   const newest = [...(T.deskArrivals.newest || []), ...(T.desk?.newest || [])];
   for (const d of done.map((id) => newest.find((x) => x.id === id)).filter(Boolean)) {
-    landed = d;
+    hold(d);
     queueMicrotask(() => arrived(d, d.title));
   }
 }
@@ -293,7 +306,7 @@ addEventListener('archive:rows', (e) => {
   }
   if (fresh.length) landed = null;
   // Before the place is drawn, which it now fills.
-  if (atDesk()) landed = changed.findLast((r) => r.state === 'filed' && r.doc)?.doc ?? landed;
+  if (atDesk()) for (const r of changed) if (r.state === 'filed' && r.doc) hold(r.doc);
   // The place comes and goes with the desk, which is drawn again only then.
   const desk = atDesk();
   if (desk && (Boolean(held()) !== inPlace || (inPlace && !box?.isConnected))) redrawDesk('arrivals');

@@ -354,8 +354,8 @@ seeded.describe('links for someone who has an account already', () => {
     await page.getByRole('button', { name: 'Save password' }).click();
     await expect(page.getByRole('heading', { name: 'Password saved' })).toBeVisible();
     await page.getByRole('button', { name: 'I still have my code' }).click();
-    await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
-    await expect(page.getByText('You’re set. Sign out, then sign in to see your documents.')).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'You' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'You' }).getByText('Sign out, then sign in to see your documents.')).toBeVisible();
   });
 
   seeded('a new code alone from a recovery link is not called being set', async ({ page, standin, expectError }) => {
@@ -364,16 +364,16 @@ seeded.describe('links for someone who has an account already', () => {
     await page.goto(url);
     await page.getByRole('button', { name: 'Set up a new authenticator code' }).click();
     await confirmCode(page);
-    await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'You' })).toBeVisible();
     await expect(page.getByText('Once you have added a way to sign in')).toBeVisible();
-    await expect(page.getByText('You’re set.')).toHaveCount(0);
+    await expect(page.getByText('You can sign in again')).toBeHidden();
   });
 
   seeded('the recover command’s link lands on the account, where passkeys are', async ({ page, standin, expectError }) => {
     expectError(401, '/api/me');
     const { url } = await standin.control('/link', { kind: 'recovery' });
     await page.goto(url);
-    await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'You' })).toBeVisible();
   });
 });
 
@@ -545,7 +545,7 @@ seeded('a new code from a recovery link does not leave someone without a passwor
   await page.getByRole('radio', { name: /Password \+ 6-digit code/ }).click();
   await page.getByLabel('Password', { exact: true }).fill(standin.info.password);
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'You' })).toBeVisible();
 });
 
 seeded('a person with only a passkey who sets a password goes on to set up the code', async ({ page, standin, context, expectError }) => {

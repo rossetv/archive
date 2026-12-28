@@ -8,7 +8,7 @@ const LIST = /\/api\/documents\?/;
 
 async function leave(page) {
   await page.evaluate(() => { location.hash = '#/settings/account'; });
-  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'You' })).toBeVisible();
 }
 
 // Holds every later request for the list until answer() is called, which fulfils them as `how` says.

@@ -6,6 +6,7 @@ test('no page runs off the side on a narrow phone, a phone on its side or a very
   for (const hash of ['library', `doc/${id}`, 'activity', 'trash', 'settings/users']) {
     await page.goto(`/#/${hash}`);
     await expect(page.locator('#page h1, #page .doc-title').first()).toBeVisible();
+    if (hash === 'settings/users') await expect(page.getByRole('dialog', { name: 'People' })).toContainText('Invite');
     for (const [width, height] of [[360, 740], [844, 390], [2560, 1440]]) {
       await page.setViewportSize({ width, height });
       await noSidewaysScroll(page);
@@ -42,18 +43,6 @@ test('the filter choices fade at their foot while more follow, until the last is
   await expect(choices).toHaveCSS('mask-image', /linear-gradient/);
   await choices.evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await expect(choices).toHaveCSS('mask-image', 'none');
-});
-
-test('the settings list shows the page it is on, on a low screen', async ({ page }) => {
-  await page.setViewportSize({ width: 844, height: 390 });
-  await page.goto('/#/settings/rules');
-  const list = page.getByRole('navigation', { name: 'Settings' });
-  const here = list.getByRole('link', { name: 'Classification rules' });
-  await expect(here).toBeVisible();
-  await expect.poll(async () => {
-    const [outer, inner] = await Promise.all([list, here].map((l) => l.boundingBox()));
-    return inner.y >= outer.y && inner.y + inner.height <= outer.y + outer.height;
-  }).toBe(true);
 });
 
 test('the pile on Activity asks for the small picture', async ({ page }) => {

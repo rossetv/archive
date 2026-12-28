@@ -2,8 +2,10 @@
 const { test, expect } = require('./support/fixtures');
 const { answerFirstPages, endsSession, signIn, signOutFromMenu, boardRead } = require('./support/session');
 
-const rows = (page) => page.locator('#results .entry');
-const row = (page, id) => page.locator(`#results .entry[data-id="${id}"]`);
+const rows = (page) => page.locator('.l-open .l-card');
+const row = (page, id) => page.locator(`.l-open .l-card[data-id="${id}"]`);
+const ALL = '/#/library?sort=newest';
+const desk = (page) => page.locator('.l-desk .l-card').first();
 const LIST = /\/api\/documents\?/;
 
 async function leave(page) {
@@ -30,7 +32,7 @@ const without = (id) => async (route) => {
 const ids = async (page) => rows(page).evaluateAll((els) => els.map((el) => Number(el.dataset.id)));
 
 test('going back shows the list at once, then takes out what has gone without moving the page', async ({ page }) => {
-  await page.goto('/#/library');
+  await page.goto(ALL);
   await expect(rows(page).first()).toBeVisible();
   await page.evaluate(() => scrollTo(0, 300));
   const shown = await ids(page);
@@ -41,6 +43,11 @@ test('going back shows the list at once, then takes out what has gone without mo
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(200);
   await expect(page.locator('.wait')).toHaveCount(0);
 
+  // The place is put back over a few frames, which must be over before the focus below moves the page.
+  await page.evaluate(() => new Promise((done) => {
+    const frame = (n) => (n ? requestAnimationFrame(() => frame(n - 1)) : done());
+    frame(5);
+  }));
   // Focused while the answer is still on its way, and not to be ticked before it.
   const kept = row(page, shown[4]);
   await kept.focus();
@@ -55,8 +62,60 @@ test('going back shows the list at once, then takes out what has gone without mo
   await expect(kept).toHaveClass(/picked/);
 });
 
-test('a kept list is not shown for another search', async ({ page }) => {
+test('going back to the desk shows it at once, before it is checked', async ({ page }) => {
   await page.goto('/#/library');
+  const folders = page.locator('.l-desk [data-key^="folder-"]');
+  await expect(folders.first()).toBeVisible();
+  await leave(page);
+  await page.route(/\/api\/desk\?/, () => {});
+  await page.goBack();
+  await expect(folders.first()).toBeVisible();
+});
+
+test.describe('the desk on a phone, with a question up', () => {
+  test.use({ viewport: { width: 390, height: 700 } });
+
+  // The place is put back over a few frames.
+  const settled = (page) => page.evaluate(() => new Promise((done) => {
+    const frame = (n) => (n ? requestAnimationFrame(() => frame(n - 1)) : done(scrollY));
+    frame(6);
+  }));
+
+  for (const [by, go, back] of [
+    ['a paper’s page', async (page) => {
+      const id = await page.locator('.l-desk-asked').getAttribute('data-id');
+      await page.evaluate((paper) => { location.hash = `#/library?paper=${paper}`; }, id);
+      await page.getByRole('dialog').getByRole('link', { name: 'Open', exact: true }).click();
+      await expect(page.locator('.doc-title')).toBeVisible();
+    }, async (page) => {
+      await page.goBack();
+      await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }],
+    ['Activity', async (page) => {
+      await page.evaluate(() => { location.hash = '#/activity'; });
+      await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
+    }, (page) => page.goBack()],
+  ]) {
+    test(`Back from ${by} leaves the desk where it stood`, async ({ page }) => {
+      await page.goto('/#/library');
+      const note = page.locator('.l-desk .l-note-paper');
+      for (const y of [300, 800]) {
+        await expect(note).toBeVisible();
+        await page.waitForLoadState('networkidle');
+        await page.evaluate((to) => scrollTo(0, to), y);
+        expect(await settled(page)).toBe(y);
+        await go(page);
+        await back(page);
+        await expect(note).toBeVisible();
+        expect(Math.abs(await settled(page) - y)).toBeLessThanOrEqual(1);
+      }
+    });
+  }
+});
+
+test('a kept list is not shown for another search', async ({ page }) => {
+  await page.goto(ALL);
   await expect(rows(page).first()).toBeVisible();
   await leave(page);
   const server = await holdList(page);
@@ -64,11 +123,12 @@ test('a kept list is not shown for another search', async ({ page }) => {
   await expect(page.locator('#q')).toHaveValue('zzzz');
   await expect(rows(page)).toHaveCount(0);
   server.answer();
-  await expect(page.getByRole('heading', { name: /Nothing matches/ })).toBeVisible();
+  await expect(page.locator('.l-open h1')).toContainText('zzzz');
+  await expect(rows(page)).toHaveCount(0);
 });
 
 test('a refused refresh takes the kept list away and forgets it', async ({ page, expectError }) => {
-  await page.goto('/#/library');
+  await page.goto(ALL);
   await expect(rows(page).first()).toBeVisible();
   await leave(page);
   const server = await holdList(page);
@@ -99,7 +159,7 @@ test('"Show more" before the kept list is checked brings the whole list afresh',
     return route.fulfill({ json: { documents: all.slice(from, to), total: all.length, next_cursor: to < all.length ? String(to) : '' } });
   };
   await page.route(LIST, serve);
-  await page.goto('/#/library');
+  await page.goto(ALL);
   await expect(rows(page).first()).toBeVisible();
   await leave(page);
   await page.unroute(LIST);
@@ -110,16 +170,14 @@ test('"Show more" before the kept list is checked brings the whole list afresh',
   await page.route(LIST, (route) => (asked++ ? serve(route) : undefined));
   await page.goBack();
   await expect(row(page, gone)).toHaveCount(1);
-  await page.getByRole('button', { name: /^Show \d+ more$/ }).click();
+  await page.locator('.l-open-more').click();
   await expect(row(page, gone)).toHaveCount(0);
 });
-
-const preview = (page) => page.getByRole('complementary', { name: 'Preview' });
 
 test('a session ended elsewhere takes the kept list away before asking to sign in', async ({ page, expectError }) => {
   await answerFirstPages(page);
   await endsSession(page);
-  await page.goto('/#/library');
+  await page.goto(ALL);
   await expect(rows(page).first()).toBeVisible();
   await leave(page);
   await boardRead(page);
@@ -129,11 +187,10 @@ test('a session ended elsewhere takes the kept list away before asking to sign i
   await page.goBack();
   await expect(page.getByRole('dialog', { name: 'Sign in again' })).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
-  await expect(preview(page).getByRole('heading')).toHaveCount(0);
 });
 
 test('a kept list that cannot be checked is taken away, with a way to try again', async ({ page, expectError }) => {
-  await page.goto('/#/library');
+  await page.goto(ALL);
   await expect(rows(page).first()).toBeVisible();
   await leave(page);
   const server = await holdList(page);
@@ -143,14 +200,13 @@ test('a kept list that cannot be checked is taken away, with a way to try again'
   server.answer((route) => route.fulfill({ status: 500, json: { error: 'Something went wrong' } }));
   await expect(page.getByRole('heading', { name: 'The library didn’t load' })).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
-  await expect(preview(page).getByRole('heading')).toHaveCount(0);
   await page.unroute(LIST);
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(rows(page).first()).toBeVisible();
 });
 
 test('a list refused as signed out is not kept for later', async ({ page, expectError }) => {
-  await page.goto('/#/library');
+  await page.goto(ALL);
   await expect(rows(page).first()).toBeVisible();
   // Behind a gateway there is no signing in again here, and the page stays.
   await page.route('**/api/login/next', (route) => route.fulfill({ json: { mode: 'sso' } }));
@@ -168,7 +224,7 @@ test('a list refused as signed out is not kept for later', async ({ page, expect
 });
 
 test('a recovery session is shown no kept list', async ({ page }) => {
-  await page.goto('/#/library');
+  await page.goto(ALL);
   await expect(rows(page).first()).toBeVisible();
   await leave(page);
   await holdList(page);
@@ -176,7 +232,7 @@ test('a recovery session is shown no kept list', async ({ page }) => {
     const shell = await window.appModule('shell.js');
     shell.setMe({ ...shell.me(), recovery: true });
     window.drawn = 0;
-    new MutationObserver(() => { window.drawn += document.querySelectorAll('#results .entry').length; })
+    new MutationObserver(() => { window.drawn += document.querySelectorAll('.l-open .l-card').length; })
       .observe(document.getElementById('page'), { childList: true, subtree: true });
     location.hash = '#/library';
   });
@@ -239,7 +295,7 @@ test.describe('signing in from an address', () => {
     ['typed after signing out', async (page, expectError) => {
       expectError(401, '/api/me');
       await page.goto('/#/library');
-      await expect(rows(page).first()).toBeVisible();
+      await expect(desk(page)).toBeVisible();
       await signOutFromMenu(page);
       await expect(page.getByRole('link', { name: 'Use email and password' })).toBeVisible();
       await page.evaluate(() => { location.hash = '#/library?q=invoice'; });
@@ -259,6 +315,11 @@ test.describe('signing in from an address', () => {
       await expect(page).toHaveURL(/#\/library\?q=invoice$/);
       await heard;
       expectError(401, '/api/me');
+      // A phone has its account button on the desk alone; what was asked for there is answered first.
+      if (page.viewportSize().width < 700) {
+        await page.getByRole('button', { name: 'Put away' }).click();
+        await page.waitForLoadState('networkidle');
+      }
       await signOutFromMenu(page);
       // The page loads anew: its place in history is read once that is done.
       await expect(page.getByRole('link', { name: 'Use email and password' })).toBeVisible();
@@ -280,7 +341,7 @@ test.describe('signing in from an address', () => {
       await endsSession(page);
       expectError(401, '/api/me');
       await page.goto('/#/library');
-      await expect(rows(page).first()).toBeVisible();
+      await expect(desk(page)).toBeVisible();
       await signOutFromMenu(page);
       await expect(page.getByRole('link', { name: 'Use email and password' })).toBeVisible();
       await openIt(page, expectError);
@@ -289,4 +350,14 @@ test.describe('signing in from an address', () => {
       await expect(page).toHaveURL(/#\/library\?q=invoice$/);
     });
   }
+});
+
+test('the Library link of a document opened from a paper large leads back to it', async ({ page }) => {
+  await page.goto(ALL);
+  await rows(page).first().click();
+  const large = page.getByRole('dialog');
+  await large.getByRole('link', { name: 'Open', exact: true }).click();
+  await page.getByRole('link', { name: 'Library', exact: true }).and(page.locator('.back')).click();
+  await expect(large).toBeVisible();
+  await expect(page).toHaveURL(/paper=\d+/);
 });

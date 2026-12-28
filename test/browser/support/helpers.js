@@ -25,6 +25,19 @@ async function searchBox(page) {
   return box;
 }
 
+// A press on a paper of the Library shows it large, and Open there leads to its own page.
+async function openPaper(page, paper) {
+  await paper.click();
+  await page.getByRole('dialog').getByRole('link', { name: 'Open', exact: true }).click();
+}
+
+// Every way to choose that has no place of its own is in a sheet, opened from under the search field.
+async function openChoices(page) {
+  await (await searchBox(page)).click();
+  await page.getByRole('button', { name: 'More ways to choose' }).click();
+  return page.getByRole('dialog', { name: 'Choose papers' });
+}
+
 // A phone's bar has no room for Trash and Settings: the account menu holds them.
 async function openPage(page, name) {
   if (page.viewportSize().width >= 700) return page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click();
@@ -104,4 +117,4 @@ async function closeQuestion(page) {
 // or its leaving would pass it.
 const SOON = { timeout: 2_000 };
 
-module.exports = { SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };
+module.exports = { SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openChoices, openPaper, openPage, besidePaper, openDetails, closeDetails, saveSaid };

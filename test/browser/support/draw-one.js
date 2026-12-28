@@ -8,8 +8,8 @@ async function drawOne(browser, standin) {
     else await context.addCookies([{ name: '__Host-archive', value: info.alex.session, domain: new URL(url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
     const page = await context.newPage();
     const drawn = (selector) => page.waitForFunction((s) => [...document.querySelectorAll(s)].some((img) => img.naturalWidth > 0), selector, { timeout: 60_000 });
-    await page.goto(`${url}/#/library`);
-    await drawn('.thumb img');
+    await page.goto(`${url}/#/library?sort=newest`);
+    await drawn('.l-card img');
     const { documents } = await (await page.request.get(`${url}/api/documents`)).json();
     await page.goto(`${url}/#/doc/${documents[0].id}`);
     await drawn('.reader img');

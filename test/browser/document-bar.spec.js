@@ -1,6 +1,7 @@
 // The bar at the foot of a document and every key of its page: what is being read, typing a page to go to, the
 // words searched for, and on a phone the bars making way for the paper.
 const { test, expect } = require('./support/fixtures');
+const { openPaper } = require('./support/helpers');
 
 test.use({ standinFlags: ['-pages'] });
 test.describe.configure({ mode: 'parallel' });
@@ -240,8 +241,8 @@ test('no key acts while typing, with a menu open, with a modifier or on the page
 });
 
 test('N and P, like the arrows, step through the list the document came from', async ({ page }) => {
-  await page.goto('/#/library');
-  await page.locator('#results .entry').nth(1).press('Enter');
+  await page.goto('/#/library?sort=newest');
+  await openPaper(page, page.locator('.l-card').nth(1));
   await expect(bar(page)).toBeVisible();
   const opened = page.url();
   await page.keyboard.press('n');
@@ -395,8 +396,8 @@ test('tabbing from the paper into the details leaves the reader on their page', 
   test.skip(hasTouch, 'no Tab key, and WebKit does not tab to buttons');
   // Or the page is still on its way to page 3 as the keys are pressed.
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/#/library');
-  await page.locator('#results .entry', { hasText: 'Tenancy agreement' }).press('Enter');
+  await page.goto('/#/library?sort=newest');
+  await openPaper(page, page.locator('.l-card', { hasText: 'Tenancy agreement' }));
   await goTo(page).click();
   await box(page).fill('3');
   await box(page).press('Enter');

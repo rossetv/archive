@@ -18,8 +18,8 @@ test.describe('on a phone', () => {
 
   test('the bar is one row with the view in it, and the download is with the details', async ({ page }) => {
     const { id } = await paged(page);
-    await page.goto('/#/library');
-    await expect(page.locator('.entry[data-id]').first()).toBeVisible();
+    await page.goto('/#/library?sort=newest');
+    await expect(page.locator('.l-card img').first()).toBeVisible();
     await page.goto(`/#/doc/${id}`);
     await expect(bar(page).getByRole('status')).toHaveText('Page 1 of 12');
     expect((await bar(page).boundingBox()).height).toBeLessThanOrEqual(52);

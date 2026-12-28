@@ -245,7 +245,7 @@ test('a trashed document reached from the list keeps its bar on one row at 700 w
   await page.goto('/#/library');
   const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
   const { id } = documents.find((d) => d.pages === 12 && !d.photo);
-  await page.locator('#results .entry').first().waitFor();
+  await page.locator('.l-card').first().waitFor();
   await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 2 }), [id, documents.find((d) => d.id !== id).id]);
   await page.evaluate((wanted) => { location.hash = `#/doc/${wanted}`; }, id);
   const bar = page.getByRole('toolbar', { name: 'Document' });

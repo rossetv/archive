@@ -85,8 +85,8 @@ test('a document trashed while still being read shows its pages', async ({ page 
 });
 
 test('previous and next follow the list the document was opened from', async ({ page }) => {
-  await page.goto('/#/library');
-  const row = page.locator('.entry[data-id]').nth(1);
+  await page.goto('/#/library?sort=newest');
+  const row = page.locator('.l-card[data-id]').nth(1);
   await expect(row).toBeVisible();
   const id = Number(await row.getAttribute('data-id'));
   const ids = await page.evaluate(async () => (await window.appModule('library/context.js')).getList().ids);
@@ -136,7 +136,7 @@ test('a refused Back after going to another page asks only once', async ({ page,
   await page.route(`**/api/documents/${doc.id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
   expectError(500, `/api/documents/${doc.id}`);
   await page.goto('/#/library');
-  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await expect(page.locator('.l-card').first()).toBeVisible();
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, doc.id);
   const panel = await openDetails(page);
   const note = page.getByRole('textbox', { name: 'Note' });

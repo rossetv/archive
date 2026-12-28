@@ -22,8 +22,8 @@ async function open(page, id, size) {
 }
 
 async function listed(page, ids) {
-  await page.goto('/#/library');
-  await page.locator('#results .entry').first().waitFor();
+  await page.goto('/#/library?sort=newest');
+  await page.locator('.l-card img').first().waitFor();
   await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: ids.length }), ids);
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, ids[0]);
 }

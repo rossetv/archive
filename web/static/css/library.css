@@ -1,17 +1,4 @@
-/* Library additions on top of app.css: the real page in the preview and the empty archive. */
-.paper.shot { padding: 0; overflow: hidden; }
-.paper.shot { position: relative; }
-.paper.shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; }
-.paper.shot.wide-page img { object-fit: contain; object-position: center; }
-.paper.shot img:not(.ready) { opacity: 0; }
-.paper.shot.has-image img[alt=""] { opacity: 1; }
-.paper.shot img.fresh { animation: fade-in var(--duration-quick) var(--easing-out); }
-.shot-wait { position: absolute; inset: 0; margin: auto; border-color: color-mix(in srgb, var(--colour-ink) 15%, transparent); border-top-color: var(--colour-ink); animation: turn var(--duration-spin) linear infinite, fade-in var(--duration-quick) var(--easing-out) var(--delay-reveal) both; }
-.shot-failed { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-12); padding: var(--space-16); text-align: center; color: var(--colour-ink); }
-.shot-failed .btn { color: var(--colour-ink); background-color: color-mix(in srgb, var(--colour-ink) 10%, transparent); }
-.dz-title { color: var(--colour-text-primary); }
-.paper.shot img { mix-blend-mode: multiply; }
-
+/* The first page's picture over a drawn thumbnail, and the text in the search field. */
 /* The first page, over the drawn thumbnail once it has loaded: its top on a portrait sheet, all of it
    when it is wider than tall. White is the paper in the picture, dimmed where the screen is dark. */
 .thumb img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; object-position: top; background-color: #fff; opacity: 0; }
@@ -19,88 +6,8 @@
 .thumb.wide-page img { object-fit: contain; object-position: center; }
 :root[data-theme='dark'] .thumb img { filter: brightness(0.9); }
 @media (prefers-reduced-motion: no-preference) { .thumb img.fresh { animation: fade-in var(--duration-standard) var(--easing-out); } }
-/* Under a page, the title and one quiet line. */
-.lib .cards .entry .text > .meta, .lib .cards .entry .text > .side { display: block; max-width: 100%; overflow: hidden; font-size: var(--font-size-footnote); text-overflow: ellipsis; white-space: nowrap; }
-.lib .cards .entry .meta > .day { display: inline; }
-.lib .cards .entry .meta > .day + .sep { display: inline; margin-inline: var(--space-4); }
-.lib .cards .entry .check { top: -4px; left: -4px; }
-.lib .entry .match-page { font-size: var(--font-size-caption); color: var(--colour-text-tertiary); }
 
-/* The sort button stays beside the title, and on a phone is its icon. */
-.lib .page-head { flex-wrap: nowrap; }
-.lib .page-head > :first-child { min-width: 0; }
-.lib .lib-tools { flex: none; }
-.lib .page-head .n-of { white-space: nowrap; }
-@media (width < 700px) {
-  .lib .page-head .n-of .noun, .lib .page-head .mid { display: none; }
-  /* What came close is said in full where the column beside the buttons has the room. */
-  .lib .page-head { column-gap: 0; }
-  .lib .page-head > :first-child { flex: 1; container-type: inline-size; }
-  @container (width < 161px) { .lib .close-part .noun { display: none; } }
-  .lib .page-head .scope { display: block; }
-  /* Beside the count, clear of the account button over them. */
-  .lib .page-head { margin-bottom: var(--space-12); }
-  .lib .page-head .sub { display: flex; flex-direction: column; justify-content: center; min-height: var(--size-touch); margin-top: var(--space-10); }
-  .lib.selecting .select { visibility: hidden; }
-  .lib .lib-tools :is(.sort, .select) { width: var(--size-touch); height: var(--size-touch); padding: 0; justify-content: center; }
-  .lib .lib-tools .sort .lbl { display: none; }
-}
-
-/* A tapped row stays hovered on a touch screen, and the box is for selecting; a keyboard shows it on its row. */
-@media (hover: none) {
-  .lib:not(.selecting) .entry:hover .check:not([aria-checked='true']) { opacity: 0; }
-  /* A box nobody can see takes no tap, so the tap opens the document. */
-  .lib:not(.selecting) .entry:not(:focus-visible) .check:not([aria-checked='true'], :focus-visible) { pointer-events: none; }
-}
-.lib .entry:focus-visible .check, .lib .entry .check:focus-visible { opacity: 1; transform: none; }
-
-/* A tile has room for the words that a phone's row leaves to the triangle. */
-.lib .cards .entry .st-l { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
 #barhost .bar input, #barhost .bar input::placeholder { text-overflow: ellipsis; }
 
 /* The bars float over pages and their captions, which must not read through them. */
 #barhost .bar.in-list { --glass-tint: var(--glass-tint-dense); }
-
-/* "No date" is wider than a year. */
-.facet [data-key='date:none'] { grid-column: span 2; white-space: nowrap; }
-
-/* A grid search shows where the words were found, and a phone shows enough of a title to tell two apart. */
-.lib .cards .entry .match { display: -webkit-box; overflow-wrap: anywhere; }
-@media (width < 700px) {
-  .lib .entry .ttl { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
-  .lib .entry .meta .coll { display: none; }
-}
-
-/* Old rows are no answer to the new search. Held back like the dimming, so a quick answer shows nothing. */
-#results[data-stale] :is(.page-head .sub, .group-h .t3, .group-h.best, .more-row) { visibility: hidden; transition: visibility 0s var(--delay-reveal); }
-
-/* A search or filter can fail far down the old rows: its message follows, opaque over them. */
-#results .callout.stale { position: sticky; top: calc(var(--safe-top) + var(--space-64) + var(--space-8)); z-index: 3; background: linear-gradient(var(--colour-bad-wash), var(--colour-bad-wash)), var(--colour-bg); }
-
-/* A very long sender gives way before the collection is squeezed to nothing and leaves its dot behind. */
-.lib .entry .meta > .coll:not(.sep) { min-width: 6ch; }
-/* Several names can be longer than the row, and are cut before the sender is. */
-.lib .entry .meta > .several:not(.sep) { flex-shrink: 100; min-width: 6ch; }
-/* The attribute that shows on rows is not cut to make room; one too long for any row still is. */
-.lib .entry .meta > .own:not(.sep) { flex: none; max-width: min(100%, 24ch); font-variant-numeric: tabular-nums; }
-.lib .cards .entry .meta > .own:not(.sep) { max-width: none; }
-.lib .cards .entry .own-line { margin-top: 0; }
-/* Before a date, its attribute's name: cut short before the date is. */
-.lib .entry .meta .own-name { display: inline-block; max-width: 10ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
-/* On a phone several or long names and a long value give way before the sender, the value only down to a few words. A
-   short name stays whole. */
-@media (width < 700px) {
-  .lib .entry .meta > .who:is(.several, .long):not(.sep) { flex-shrink: 1000; }
-  .lib .entry .meta > .who.long:not(.several, .sep) { min-width: 4ch; }
-  .lib .entry .meta > .own.long:not(.sep) { flex: 0 100 auto; min-width: 10ch; }
-}
-
-/* A row or tile out of sight is neither laid out nor painted. Until it has been seen a row stands at the height
-   of its thumbnail, which is what nearly every row has. Nothing of it may reach past its box, which clips. */
-.lib .entry { content-visibility: auto; contain-intrinsic-size: auto var(--size-thumb) auto calc(var(--size-thumb) * var(--paper-ratio)); }
-.lib .cards .entry { contain-intrinsic-size: auto var(--size-thumb) auto var(--tile-height, 360px); }
-.lib .entry[data-end] { content-visibility: visible; }
-.lib .entry:has(.match) { contain-intrinsic-size: auto var(--size-thumb) auto calc(var(--size-thumb) * var(--paper-ratio) + var(--space-20)); }
-
-/* A link on a line of its own on the first-run cards is pressed with a finger. */
-@media (pointer: coarse) { .welcome a.cl { display: inline-flex; align-items: center; align-self: flex-start; min-height: var(--size-touch); } }

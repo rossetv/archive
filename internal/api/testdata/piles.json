@@ -1,0 +1,9 @@
+{
+  "piles": [
+    {"key": "11.3.electricity bill", "name": "Electricity bill", "sender": {"id": 11, "name": "Acme Energy"}, "type": {"id": 3, "name": "Bill"}, "count": 24, "latest": "2026-12-14", "papers": [1904, 1872, 1840]}
+  ],
+  "one_offs": [
+    {"id": 1761, "title": "Boiler warranty", "date": "2026-02-11", "people": [], "collection": {"id": 1, "name": "Household"}, "tags": [], "pages": 1, "status": "ready", "photo": false, "file": "warranty.pdf", "size_bytes": 88512, "via": {"how": "upload", "by": "Alex"}, "added_at": "2026-02-12T08:00:00Z"}
+  ],
+  "loose": 12
+}

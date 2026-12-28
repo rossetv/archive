@@ -65,6 +65,8 @@ export function replace(hash, more) {
   history.replaceState(more ? { ...history.state, ...more } : history.state, '', hash);
   // Or a link back to the address as it was before would look like no change.
   steps.heard();
+  // After a step of our own back, this is an entry the router was not told it is on.
+  shown = history.state?.n ?? shown;
   if (active?.name === parse(hash).name) active.hash = location.hash;
 }
 

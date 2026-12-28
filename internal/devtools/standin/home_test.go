@@ -64,10 +64,10 @@ func titles(docs []api.DocumentRow) (out []string) {
 	return out
 }
 
-func TestDeskMakesTheHouseholdTheLibraryIsDrawnWith(t *testing.T) {
+func TestHouseholdMakesTheOneTheLibraryIsDrawnWith(t *testing.T) {
 	t.Parallel()
 	// The browser tests ask every stand-in for twelve documents of the usual kind.
-	s := start(t, t.TempDir(), "-desk", "-docs", "12")
+	s := start(t, t.TempDir(), "-household", "-docs", "12")
 	// Gone before its folder is removed, or it writes into it meanwhile.
 	defer s.stop()
 

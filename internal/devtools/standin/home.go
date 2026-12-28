@@ -2,8 +2,8 @@
 
 package main
 
-// The household the -desk, -few and -many flags make, to look at the Library
-// with. -desk and -few file their papers as any other; -many writes them into
+// The household the -household, -few and -many flags make, to look at the Library
+// with. -household and -few file their papers as any other; -many writes them into
 // the database, as filing ten thousand would take hours.
 
 import (
@@ -35,8 +35,8 @@ import (
 // today is set from the day the household is made.
 var madeUpToday = time.Date(2026, time.December, 28, 0, 0, 0, 0, time.UTC)
 
-// The folders of -desk, in the order their colours go by; -few has the first two.
-var deskFolders = []string{"Household", "Car", "Medical", "Sam’s school", "Allotment"}
+// The folders of -household, in the order their colours go by; -few has the first two.
+var homeFolders = []string{"Household", "Car", "Medical", "Sam’s school", "Allotment"}
 
 const (
 	home = iota
@@ -46,9 +46,9 @@ const (
 	allotment
 )
 
-var deskPeopleNames = []string{"Alex", "Sam", "Robin"}
+var homePeopleNames = []string{"Alex", "Sam", "Robin"}
 
-type deskPaper struct {
+type homePaper struct {
 	title, date, sender, kind string
 	people                    []string
 	col                       int
@@ -59,28 +59,28 @@ type deskPaper struct {
 	needs                     string // the question it waits with, if any
 }
 
-func (d deskPaper) file() string {
+func (d homePaper) file() string {
 	slug := strings.FieldsFunc(strings.ToLower(d.title), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	return strings.Join(slug, "-") + ".pdf"
 }
 
-func (o options) deskHome() bool { return o.desk || o.few || o.many > 0 }
+func (o options) madeHome() bool { return o.household || o.few || o.many > 0 }
 
-// deskFlags refuses flags that do not go together.
-func (o options) deskFlags() error {
+// homeFlags refuses flags that do not go together.
+func (o options) homeFlags() error {
 	n := 0
-	for _, on := range []bool{o.desk, o.few, o.many > 0} {
+	for _, on := range []bool{o.household, o.few, o.many > 0} {
 		if on {
 			n++
 		}
 	}
 	switch {
 	case n > 1:
-		return fmt.Errorf("-desk, -few and -many do not go together")
+		return fmt.Errorf("-household, -few and -many do not go together")
 	case o.noPiles && !o.few:
 		return fmt.Errorf("-no-piles goes with -few")
 	case n == 1 && (o.empty || o.attributes != "" || o.rules != ""):
-		return fmt.Errorf("-desk, -few and -many do not go with -empty, -attributes or -rules")
+		return fmt.Errorf("-household, -few and -many do not go with -empty, -attributes or -rules")
 	}
 	return nil
 }
@@ -94,10 +94,10 @@ func pounds(v float64) string {
 	return "£" + whole + "." + cents
 }
 
-// deskPapers are the 148 papers of -desk, or the twenty of -few, newest first.
-func deskPapers(o options, today time.Time) []deskPaper {
-	var out []deskPaper
-	add := func(title, date, sender, kind string, col int, who []string, p deskPaper) {
+// homePapers are the 148 papers of -household, or the twenty of -few, newest first.
+func homePapers(o options, today time.Time) []homePaper {
+	var out []homePaper
+	add := func(title, date, sender, kind string, col int, who []string, p homePaper) {
 		p.title, p.date, p.sender, p.kind, p.col, p.people = title, date, sender, kind, col, who
 		p.pages = max(p.pages, 1)
 		out = append(out, p)
@@ -119,11 +119,11 @@ func deskPapers(o options, today time.Time) []deskPaper {
 				if y == 2026 && m == 12 {
 					amount, due = "£132.08", today.AddDate(0, 0, 7).Format(time.DateOnly)
 				}
-				add("Electricity bill "+month, iso(y, m, 11), "Acme Energy", "Bill", home, alex, deskPaper{tags: utilities, pages: 2, amount: amount, due: due,
+				add("Electricity bill "+month, iso(y, m, 11), "Acme Energy", "Bill", home, alex, homePaper{tags: utilities, pages: 2, amount: amount, due: due,
 					text: "electricity used kWh standing charge meter reading direct debit account number 1234 5678"})
 			}
 			if m == 4 || m == 10 {
-				add("Water bill "+month, iso(y, m, 2), "Globex Water", "Bill", home, sam, deskPaper{tags: utilities, amount: pounds(188 + wobble(40)), due: iso(y, m, 26),
+				add("Water bill "+month, iso(y, m, 2), "Globex Water", "Bill", home, sam, homePaper{tags: utilities, amount: pounds(188 + wobble(40)), due: iso(y, m, 26),
 					text: "water and wastewater meter reading leak"})
 			}
 			if y == 2026 {
@@ -131,35 +131,35 @@ func deskPapers(o options, today time.Time) []deskPaper {
 				if m%2 == 1 {
 					who = alex
 				}
-				add("Mobile bill "+month, iso(y, m, 7), "Hooli Mobile", "Bill", home, who, deskPaper{tags: []string{"phone"}, amount: pounds(19 + wobble(6)),
+				add("Mobile bill "+month, iso(y, m, 7), "Hooli Mobile", "Bill", home, who, homePaper{tags: []string{"phone"}, amount: pounds(19 + wobble(6)),
 					text: "data calls texts allowance monthly plan"})
 			}
 			if y >= 2025 && !(y == 2026 && m == 12) {
-				add("Payslip "+month, iso(y, m, 25), "Soylent Foods Ltd", "Payslip", home, alex, deskPaper{tags: []string{"work"}, amount: pounds(2410 + wobble(60)),
+				add("Payslip "+month, iso(y, m, 25), "Soylent Foods Ltd", "Payslip", home, alex, homePaper{tags: []string{"work"}, amount: pounds(2410 + wobble(60)),
 					text: "gross pay net pay income tax national insurance pension salary"})
 			}
 			if (y >= 2025 || m == 12) && m%3 == 0 {
-				add("Bank statement "+month, iso(y, m, 27), "Umbrella Bank", "Statement", home, both, deskPaper{tags: []string{"banking"}, pages: 4,
+				add("Bank statement "+month, iso(y, m, 27), "Umbrella Bank", "Statement", home, both, homePaper{tags: []string{"banking"}, pages: 4,
 					text: "current account paid in paid out balance interest"})
 			}
 		}
 		year, since := strconv.Itoa(y), float64(y-2021)
-		add("Home insurance "+year, iso(y, 3, 3), "Initech Insurance", "Insurance", home, both, deskPaper{tags: []string{"home", "renewal"}, pages: 12, amount: pounds(214 + since*11.4),
+		add("Home insurance "+year, iso(y, 3, 3), "Initech Insurance", "Insurance", home, both, homePaper{tags: []string{"home", "renewal"}, pages: 12, amount: pounds(214 + since*11.4),
 			text: "buildings and contents policy schedule boiler and heating cover excess renewal"})
-		add("Car insurance "+year, iso(y, 6, 14), "Initech Insurance", "Insurance", car, alex, deskPaper{tags: []string{"car", "renewal"}, pages: 8, amount: pounds(388 - since*9.2),
+		add("Car insurance "+year, iso(y, 6, 14), "Initech Insurance", "Insurance", car, alex, homePaper{tags: []string{"car", "renewal"}, pages: 8, amount: pounds(388 - since*9.2),
 			text: "certificate of motor insurance named driver excess no claims"})
-		add("MOT certificate "+year, iso(y, 9, 18), "Stark Motors", "Certificate", car, alex, deskPaper{tags: []string{"car"},
+		add("MOT certificate "+year, iso(y, 9, 18), "Stark Motors", "Certificate", car, alex, homePaper{tags: []string{"car"},
 			text: "MOT test pass mileage advisory tyres brakes expiry"})
-		add("Council tax "+year, iso(y, 3, 12), "Example Council", "Bill", home, both, deskPaper{tags: []string{"home", "tax"}, pages: 2, amount: pounds(1688 + since*71),
+		add("Council tax "+year, iso(y, 3, 12), "Example Council", "Bill", home, both, homePaper{tags: []string{"home", "tax"}, pages: 2, amount: pounds(1688 + since*71),
 			text: "council tax band C instalments"})
-		add("Boiler service "+year, iso(y, 10, 21), "O’Example Plumbing", "Certificate", home, sam, deskPaper{tags: []string{"home"}, amount: pounds(85 + since*4),
+		add("Boiler service "+year, iso(y, 10, 21), "O’Example Plumbing", "Certificate", home, sam, homePaper{tags: []string{"home"}, amount: pounds(85 + since*4),
 			text: "boiler serviced gas safety flue pressure next service heating"})
-		add("Tax code "+year, iso(y, 2, 20), "Wayne Tax Office", "Notice", home, alex, deskPaper{tags: []string{"tax"}, pages: 2,
+		add("Tax code "+year, iso(y, 2, 20), "Wayne Tax Office", "Notice", home, alex, homePaper{tags: []string{"tax"}, pages: 2,
 			text: "your tax code 1257L for the tax year employer"})
 	}
 
 	letter := func(title, date, sender, kind string, col int, who []string, tags string, pages int, amount, text string) {
-		add(title, date, sender, kind, col, who, deskPaper{tags: strings.Fields(tags), pages: pages, amount: amount, text: text})
+		add(title, date, sender, kind, col, who, homePaper{tags: strings.Fields(tags), pages: pages, amount: amount, text: text})
 	}
 	letter("Museum trip, 21 January", "2026-12-18", "Example School", "Letter", school, sam, "school", 1, "", "trip coach packed lunch consent slip return by 12 January")
 	out[len(out)-1].due = today.AddDate(0, 0, 15).Format(time.DateOnly)
@@ -199,8 +199,8 @@ func deskPapers(o options, today time.Time) []deskPaper {
 	out[len(out)-1].needs = "Is the amount £18.20 or £182.00?"
 
 	// One without a date stands as the day before today.
-	at := func(d deskPaper) string { return cmp.Or(d.date, "2026-12-27") }
-	slices.SortStableFunc(out, func(a, b deskPaper) int { return strings.Compare(at(b), at(a)) })
+	at := func(d homePaper) string { return cmp.Or(d.date, "2026-12-27") }
+	slices.SortStableFunc(out, func(a, b homePaper) int { return strings.Compare(at(b), at(a)) })
 
 	if o.few {
 		out = fewPapers(out, o.noPiles)
@@ -212,15 +212,15 @@ var fewTitles = regexp.MustCompile(`^(Electricity bill (Dec|Sep|Jun) 2026|Mobile
 
 // fewPapers are twenty, in two folders, of Alex and Sam, with two piles of
 // three; noPiles swaps one of each for another paper, so that no three are alike.
-func fewPapers(all []deskPaper, noPiles bool) []deskPaper {
+func fewPapers(all []homePaper, noPiles bool) []homePaper {
 	swap := map[string]string{"Electricity bill Jun 2026": "Tax code 2026", "Mobile bill Oct 2026": "Paint and brushes"}
-	var out []deskPaper
+	var out []homePaper
 	for _, d := range all {
 		if !fewTitles.MatchString(d.title) {
 			continue
 		}
 		if other, ok := swap[d.title]; ok && noPiles {
-			d = all[slices.IndexFunc(all, func(p deskPaper) bool { return p.title == other })]
+			d = all[slices.IndexFunc(all, func(p homePaper) bool { return p.title == other })]
 		}
 		d.people = slices.DeleteFunc(slices.Clone(d.people), func(p string) bool { return p == "Robin" })
 		out = append(out, d)
@@ -228,8 +228,8 @@ func fewPapers(all []deskPaper, noPiles bool) []deskPaper {
 	return out
 }
 
-// addDeskPapers makes the fake AI know how to file the papers.
-func addDeskPapers(papers []deskPaper) {
+// addHomePapers makes the fake AI know how to file the papers.
+func addHomePapers(papers []homePaper) {
 	for _, d := range papers {
 		f := filing(d.title, d.date, d.sender, d.kind, d.people, "", d.tags...)
 		if d.amount != "" {
@@ -265,7 +265,7 @@ var brands = map[string]string{
 
 // drawn prints a paper's sender, title, date and amount, and the words a search
 // is to find it by.
-func (d deskPaper) drawn() []byte {
+func (d homePaper) drawn() []byte {
 	plain := func(s string) string { return strings.ReplaceAll(s, "’", "'") }
 	printed := "No date"
 	if t, err := time.Parse(time.DateOnly, d.date); err == nil {
@@ -303,9 +303,9 @@ func (d deskPaper) drawn() []byte {
 	return sheetsPDF(sheets)
 }
 
-// deskUsers makes Alex, who owns everything, Sam, who may change the papers, and
+// homeUsers makes Alex, who owns everything, Sam, who may change the papers, and
 // Robin, who may only view the Household folder.
-func (l *library) deskUsers(ctx context.Context, few bool) {
+func (l *library) homeUsers(ctx context.Context, few bool) {
 	tok, _, err := l.a.Auth.EnsureSetupLink(ctx)
 	must(err)
 	alex, err := l.a.Auth.CompleteSetup(ctx, tok, "alex@example.com", "Alex")
@@ -326,7 +326,7 @@ func (l *library) deskUsers(ctx context.Context, few bool) {
 
 	var first int64 // the folder a new install has
 	must(l.a.DB.R.QueryRowContext(ctx, `SELECT id FROM collections WHERE is_default`).Scan(&first))
-	names := deskFolders
+	names := homeFolders
 	if few {
 		names = names[:2]
 	}
@@ -352,9 +352,9 @@ func (l *library) deskUsers(ctx context.Context, few bool) {
 	join("robin", auth.Group{Name: "Viewers", Perms: authz.View, Collections: l.cols[:1]})
 }
 
-// deskFiles makes the details and files the papers, or writes many of them;
+// homeFiles makes the details and files the papers, or writes many of them;
 // a.Run must be running.
-func (l *library) deskFiles(ctx context.Context, o options, papers []deskPaper, alex int64, opts []ai.Option) {
+func (l *library) homeFiles(ctx context.Context, o options, papers []homePaper, alex int64, opts []ai.Option) {
 	p, err := l.a.Auth.PrincipalFor(ctx, alex)
 	must(err)
 	attrs := &attrchange.Service{DB: l.a.DB}
@@ -369,7 +369,7 @@ func (l *library) deskFiles(ctx context.Context, o options, papers []deskPaper, 
 	must(err)
 
 	// Made first, so that the faces have their colours in the order drawn.
-	who := deskPeopleNames
+	who := homePeopleNames
 	if o.few {
 		who = who[:2]
 	}
@@ -447,7 +447,7 @@ func (l *library) manyPapers(ctx context.Context, n int, alex int64) {
 		}{
 			{"types", kinds, &typeIDs},
 			{"tags", []string{"home", "utilities", "banking", "car", "health", "school", "tax", "work"}, &tagIDs},
-			{"people", deskPeopleNames, &peopleIDs},
+			{"people", homePeopleNames, &peopleIDs},
 		} {
 			for _, name := range r.names {
 				id, err := ref(r.table, name)

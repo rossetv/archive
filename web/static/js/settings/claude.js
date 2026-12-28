@@ -6,7 +6,7 @@ import { bubble, face, talk } from '../art.js';
 import * as reads from './reads.js';
 import { saveNow } from './save.js';
 import { copyButton, fold, part, switchRow, textButton, tileHead, toggle } from './parts.js';
-import { confirmDialog, date } from './ui.js';
+import { confirmDialog, date, dialog, submitter } from './ui.js';
 import { ago } from './log.js';
 
 const GUIDE = 'https://github.com/rossetv/archive/blob/main/docs/cloudflare.md';
@@ -80,7 +80,7 @@ function steps(p, { url, mode }, admin) {
   ];
 }
 
-// A row for each person, or one for all who share a connection, which can then only be ended for all of them.
+// A row for each person, or one for all who share a connection, which asks for whom to end it.
 function rows(p, k, me, { admin, draw }) {
   const gateway = k.mode === 'sso';
   const gone = (keep) => {
@@ -116,13 +116,29 @@ function rows(p, k, me, { admin, draw }) {
     const el = h('div', { class: 'item wrap' },
       h('span', { class: 'overlap', 'aria-hidden': 'true' }, group.map((x) => face(x.user, 'm', { fly: false }))),
       h('div', null, h('b', { title: all }, short), h('span', null, usedLine(group[0]))),
-      end({
-        words: 'Disconnect everybody', at: () => el, title: 'Disconnect everybody on this connection?',
-        desc: `${all} share it. Claude stops working for all of them at once, until they connect again.`,
-        path: `/api/connector/clients/${group[0].id}`, keep: (y) => y.id !== group[0].id,
-      }));
+      h('button', { type: 'button', class: 'btn ghost small', 'aria-label': `Disconnect ${all}`, onclick: () => whom(group, el) }, 'Disconnect'));
     return el;
   };
+  const whom = (group, at) => dialog(p.ctx, { title: 'Who should Claude stop working for?', at }, (close) => {
+    const path = `/api/connector/clients/${group[0].id}`;
+    const choice = (words, url, keep) => submitter(words, async () => {
+      await api.del(url);
+      close();
+      gone(keep);
+    }, { danger: true });
+    const choices = [
+      ...group.map((x) => choice(x.user.name, `${path}/users/${x.user.id}`, (y) => y !== x)),
+      choice('Everybody', path, (y) => y.id !== group[0].id),
+    ];
+    return {
+      body: [
+        h('p', null, 'One person: Claude stops working for them at once, until they connect again.'),
+        h('p', null, 'Everybody: Claude stops working for all of them at once, until they connect again.'),
+        ...choices.map((c) => c.note),
+      ],
+      foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), ...choices.map((c) => c.btn)],
+    };
+  });
   if (gateway) return (admin ? k.recent || [] : [k.connection].filter(Boolean)).map(one);
   const groups = new Map();
   for (const x of k.clients) groups.set(x.id, [...(groups.get(x.id) || []), x]);

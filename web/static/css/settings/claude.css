@@ -9,3 +9,5 @@
 .p-claude .items .item > .btn { margin-left: auto; }
 .p-claude .items .item > div:first-of-type b { overflow-wrap: anywhere; }
 .p-claude .art-talk { margin: 0; }
+.p-claude .asked .panel-foot .btn { max-width: 100%; height: auto; min-height: var(--size-control); padding-block: var(--space-4); overflow-wrap: anywhere; white-space: normal; }
+@media (pointer: coarse) { .p-claude .asked .panel-foot .btn { min-height: var(--size-touch); } }

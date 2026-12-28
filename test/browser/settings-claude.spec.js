@@ -37,19 +37,42 @@ test('disconnecting one person leaves the others', async ({ page }) => {
   await noSidewaysScroll(page);
 });
 
-test('a shared connection is one row, and disconnecting it says it ends for all of them', async ({ page }) => {
-  const deleted = await open(page, { clients: [alex, { ...sam, id: 7 }] });
+const together = [alex, { ...sam, id: 7 }];
+const WHOM = 'Who should Claude stop working for?';
+const asked = async (page) => {
+  const deleted = await open(page, { clients: together });
   const row = panel(page).locator('.item');
   await expect(row).toHaveCount(1);
   await expect(row).toContainText('Alex Rowe and Sam Featherstonehaugh-Worthington');
-  await expect(row.getByRole('button', { name: /^Disconnect (?!everybody)/ })).toHaveCount(0);
-  await press(row, 'Disconnect everybody');
-  const ask = question(page, 'Disconnect everybody on this connection?');
+  await press(row, 'Disconnect Alex Rowe and Sam Featherstonehaugh-Worthington');
+  return { deleted, ask: question(page, WHOM) };
+};
+
+test('one of two on a shared connection is disconnected, and the other stays', async ({ page }) => {
+  const { deleted, ask } = await asked(page);
+  await expect(ask).toContainText('Claude stops working for them at once, until they connect again.');
+  await press(ask, 'Sam Featherstonehaugh-Worthington');
+  await expect(panel(page).getByRole('button', { name: 'Disconnect Alex Rowe', exact: true })).toBeVisible();
+  await expect(panel(page).locator('.item b')).toHaveText(['Alex Rowe']);
+  await expect(ask).toHaveCount(0);
+  expect(deleted).toEqual(['/api/connector/clients/7/users/2']);
+});
+
+test('a shared connection is ended for everybody, once it says it ends for all of them', async ({ page }) => {
+  const { deleted, ask } = await asked(page);
   await expect(ask).toContainText('Claude stops working for all of them at once, until they connect again.');
-  await expect(ask).toContainText('Alex Rowe and Sam Featherstonehaugh-Worthington');
-  await press(ask, 'Disconnect everybody');
+  await press(ask, 'Everybody');
   await expect(panel(page).getByText('Nobody has connected yet.')).toBeVisible();
   expect(deleted).toEqual(['/api/connector/clients/7']);
+});
+
+test('the way out of the question disconnects nobody', async ({ page }) => {
+  const { deleted, ask } = await asked(page);
+  await expect(ask.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(ask).toHaveCount(0);
+  await expect(panel(page).locator('.item b')).toHaveText(['Alex Rowe and Sam Featherstonehaugh-Worthington']);
+  expect(deleted).toEqual([]);
 });
 
 test('more names than fit end in how many more, all of them in the title', async ({ page }) => {

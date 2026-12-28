@@ -1,6 +1,7 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
 const { openDetails, closeDetails } = require('./support/helpers');
+const { clearTrash } = require('./support/trash');
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 
@@ -52,6 +53,7 @@ test('a refused save keeps what was typed beside the newer values, to send again
 });
 
 async function addTrashed(page, standin) {
+  await clearTrash(page, standin);
   const doc = await addDocument(page, standin);
   const res = await page.request.post(`/api/documents/${doc.id}/trash`, { headers: headers(standin) });
   expect(res.ok(), await res.text()).toBe(true);
@@ -95,10 +97,10 @@ test('Empty Trash asks again when more has come into the Trash since it was list
   await confirm.click();
 
   await expect(dialog).toContainText('nothing was deleted');
-  await expect(dialog.getByRole('heading')).toHaveText(`Delete ${total} documents for good?`);
-  await expect(page.locator('.li', { hasText: later.title })).toHaveCount(1);
+  await expect(dialog.getByRole('heading')).toHaveText(`Delete ${total} papers for good?`);
+  await expect(page.locator(`.td-p[data-id="${later.id}"]`)).toHaveCount(1);
   await confirm.click();
-  await expect(page.locator('.toasts')).toContainText('2 documents deleted for good');
+  await expect(page.locator('.toasts')).toContainText('2 papers deleted for good');
   expect(sent[0].seen).toBeTruthy();
   expect(sent[1].seen).not.toBe(sent[0].seen);
 });
@@ -114,15 +116,15 @@ test('a refused Empty Trash says that nothing was deleted when the list has not 
   await expect(page.getByRole('dialog')).toContainText('nothing was deleted');
 });
 
-test('after a Restore the page empties by what it now lists', async ({ page, standin }) => {
+test('after a paper is put back the page empties by what it now lists', async ({ page, standin }) => {
   const sent = await fakeEmptying(page, [{ json: { count: 1 } }]);
   await addTrashed(page, standin);
   const { id, title } = await addTrashed(page, standin);
   await page.goto('/#/trash');
   const again = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/trash');
-  await page.locator('.li', { hasText: title }).getByRole('button', { name: 'Restore' }).click();
+  await page.getByRole('button', { name: `Put back ${title}` }).click();
   await (await again).finished();
-  await expect(page.locator(`a[href="#/doc/${id}"]`)).toHaveCount(0);
+  await expect(page.locator(`.td-p[data-id="${id}"]`)).toHaveCount(0);
   await page.getByRole('button', { name: 'Empty Trash…' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm with passkey' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -152,7 +154,7 @@ test('a refused Empty Trash shows the swapped document before it asks again', as
   await fakeEmptying(page, [refusal]);
   const gone = await addTrashed(page, standin);
   await page.goto('/#/trash');
-  const row = ({ id }) => page.locator(`a[href="#/doc/${id}"]`);
+  const row = ({ id }) => page.locator(`.td-p[data-id="${id}"]`);
   await expect(row(gone)).toBeVisible();
   // As many as before, but not the same ones.
   const restored = await page.request.post(`/api/documents/${gone.id}/restore`, { headers: headers(standin) });

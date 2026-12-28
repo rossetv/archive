@@ -1,0 +1,67 @@
+/* A paper standing in the Trash: its first page, its tick and its Put back. Whoever places it gives it a width. */
+.td-p { display: block; width: 124px; }
+.td-turn { position: relative; transform: rotate(var(--td-r, 0deg)); transform-origin: 50% 90%; }
+.td-face { position: relative; display: block; width: 100%; aspect-ratio: 210 / 297; padding: 0; overflow: hidden; border: 0; border-radius: 3px; background: var(--colour-paper); box-shadow: var(--elevation-thumb); cursor: pointer; }
+/* Its picture's own layers stay under the paleness. */
+.td-face > .thumb { isolation: isolate; position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
+/* The ink goes first, as on an old receipt; the shape stays. */
+.td-face::after { content: ''; position: absolute; inset: 0; background: #c3bdb0; opacity: var(--td-pale, 0); pointer-events: none; }
+.td-face:active { filter: brightness(.95); }
+.td-face:focus-visible { outline: var(--focus-ring); outline-offset: 3px; }
+.td-p.td-on .td-face { outline: 3px solid var(--colour-accent); }
+
+/* Pointed at, focused, picked or on its way: it stands straight, rises and loses its paleness. */
+.td-p:is(.td-hot, .td-on, .td-sending, :has(:focus-visible)) .td-face::after { opacity: 0; }
+.td-p:is(.td-hot, .td-on, .td-sending, :has(:focus-visible)) .td-turn { transform: translateY(-14px); }
+@media (hover: hover) {
+  .td-p:hover .td-face::after { opacity: 0; }
+  .td-p:hover .td-turn { transform: translateY(-14px); }
+  /* Keeps the pointer's hold on a paper that has just risen from under it. */
+  .td-p:hover::after { content: ''; position: absolute; top: 100%; right: 0; left: 0; height: 16px; }
+}
+
+.td-p .td-ck { position: absolute; z-index: 2; top: 8px; left: 8px; padding: 0; border: 0; background: rgb(20 20 24 / 82%); box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 75%); opacity: 0; }
+.td-p .td-ck[aria-checked='true'] { background: var(--colour-accent); box-shadow: 0 1px 4px rgb(0 0 0 / 40%); }
+.td-back { position: absolute; z-index: 2; bottom: 64px; left: 8px; display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 var(--space-12); border: 0; border-radius: var(--radius-pill); background: var(--colour-accent); box-shadow: 0 4px 12px rgb(0 0 0 / 40%); color: var(--colour-on-accent); font: var(--font-weight-semibold) var(--font-size-footnote) / 1 var(--font-text); white-space: nowrap; opacity: 0; cursor: pointer; }
+.td-back:hover { background: var(--colour-accent-hover); }
+.td-back:active { transform: scale(var(--motion-press-scale)); }
+.td-p:is(.td-hot, :has(:focus-visible)) :is(.td-ck, .td-back), .td-p:is(.td-picking, .td-on) .td-ck { opacity: 1; }
+@media (hover: hover) {
+  .td-p:hover :is(.td-ck, .td-back) { opacity: 1; }
+}
+.td-p:is(.td-picking, .td-pile) .td-back { display: none; }
+
+/* The ring of a paper on its way, once a quick answer has not come. */
+.td-back .td-ring { display: none; border-color: currentColor; border-top-color: transparent; }
+.td-p.td-sending .td-back { background: var(--colour-accent); color: var(--colour-on-accent); opacity: 1; pointer-events: none; }
+.td-p.td-sending .td-back .td-ring { display: block; }
+
+/* A finger has no pointing: "Put back" stands on every paper, in words. */
+@media (hover: none) {
+  .td-back { left: 6px; height: 34px; background: #3a332c; color: #fff; opacity: 1; }
+  .td-back::after { content: ''; position: absolute; inset: -5px -4px; }
+  .td-back:hover { background: #3a332c; }
+}
+
+/* A finger cannot see a tick until it is selecting, so its corner is the paper's until then. */
+@media (hover: none) {
+  .td-p:not(.td-picking, .td-on, :has(:focus-visible)) .td-ck { pointer-events: none; opacity: 0; }
+}
+
+/* A phone has less room: a tick stands where Put back stands, so the two are never there at once. */
+@media (width < 700px) {
+  .td-p:not(.td-on).td-hot .td-turn { transform: rotate(var(--td-r, 0deg)); }
+  .td-p .td-ck { top: 6px; left: 6px; width: 28px; height: 28px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .td-turn { transition: transform var(--duration-standard) var(--easing-spring); }
+  .td-face::after { transition: opacity var(--duration-standard) var(--easing-out); }
+  .td-p .td-ck, .td-back { transition: opacity var(--duration-quick) var(--easing-out), background-color var(--duration-quick), transform var(--duration-quick); }
+}
+/* Nothing travels: an amber edge answers instead. */
+@media (prefers-reduced-motion: reduce) {
+  .td-p:is(.td-hot, .td-on, .td-sending, :has(:focus-visible), :hover) .td-turn { transform: rotate(var(--td-r, 0deg)); }
+  .td-p:is(.td-hot, :has(:focus-visible), :hover) .td-face { box-shadow: 0 0 0 2px var(--colour-accent), var(--elevation-page); }
+  .td-back:active { transform: none; }
+}

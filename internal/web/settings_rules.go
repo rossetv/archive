@@ -217,13 +217,13 @@ func seesEverything(p authz.Principal) bool { return p.AllCollections && p.Has(a
 func clearingTrash(p authz.Principal, them string) string {
 	var can []string
 	if p.Has(authz.Restore) && p.Has(authz.Edit) {
-		can = append(can, "restore and move "+them)
+		can = append(can, "put "+them+" back and move "+them)
 	}
 	if p.Has(authz.EmptyTrash) {
 		can = append(can, "empty the Trash")
 	}
 	if !p.Has(authz.View) || len(can) == 0 {
-		return "someone who can restore and move " + them + ", or empty the Trash, has to do it"
+		return "someone who can put " + them + " back and move " + them + ", or empty the Trash, has to do it"
 	}
 	return strings.Join(can, ", or ")
 }

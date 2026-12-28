@@ -105,7 +105,7 @@ export function mountHead({ st, wide, els, onDraw }) {
       return;
     }
     // Across a phone's width the notice and the line take each other's place, and the keyboard goes along.
-    const onNotice = document.activeElement.closest('.doc-top .callout');
+    const onNotice = document.activeElement.closest('.doc-top :is(.callout, .td-kept)');
     const onLine = !phone.matches && (st.ctx.navLine.contains(document.activeElement) || (fromLine && document.activeElement === document.body));
     fromLine = null;
     const card = callout();
@@ -120,9 +120,9 @@ export function mountHead({ st, wide, els, onDraw }) {
     }
     // Before the sheet shuts, so that it does not hand the keyboard back to a line that is going.
     setLine(st.ctx.navLine, asks ? askLine(card) : null);
-    const heir = onNotice && asks ? st.ctx.navLine.querySelector('button') : onLine && els.head.querySelector('.callout button');
+    const heir = onNotice && asks ? st.ctx.navLine.querySelector('button') : onLine && els.head.querySelector('.callout button, .td-kept button');
     if (heir) heir.focus({ preventScroll: true });
-    if (asks !== 'questions' && asks !== 'look') shutQuestion(st);
+    if (!['questions', 'look', 'claude'].includes(asks)) shutQuestion(st);
     // Built only for an open sheet: its piece of the page is a picture to fetch.
     else if (st.asking) {
       const content = askSheet(card);

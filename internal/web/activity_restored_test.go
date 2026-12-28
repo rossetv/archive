@@ -35,7 +35,7 @@ func TestActivityShowsARestoreOnlyToThoseWhoMayHearOfTheTrash(t *testing.T) {
 		t.Errorf("Sam, who sees none of it: %s", whats(rows))
 	}
 	d, err := e.D.Store.Get(ctx, claude, e.AlexDoc)
-	if err != nil || d.History[0].What != "Taken out of the Trash" || d.History[0].CanUndo {
+	if err != nil || d.History[0].What != "Put back" || d.History[0].CanUndo {
 		t.Errorf("history: %+v %v", d.History, err)
 	}
 }

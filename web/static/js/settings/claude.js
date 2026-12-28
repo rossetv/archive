@@ -155,7 +155,9 @@ async function fill(p) {
   const sw = admin && toggle('Allow Claude Code on the same computer', signin.allow_loopback_redirects, (on) => saveNow(p, 'signin', (copy) => { copy.allow_loopback_redirects = on; }, { undo: () => sw.set(!on), at: sw }));
   const left = h('div', { class: 'side' }, h('h3', { class: 'big' }, 'Connect yours'),
     ready ? steps(p, k, admin) : h('p', { class: 'hint' }, 'Claude can’t be connected yet: an admin has to set Archive up for it first.'),
-    h('p', { class: 'hint' }, 'Claude can do what you can do with documents: search, read, upload, edit details, move to Trash and restore. It can also change the details noted on them and their names, and asks before it changes a detail itself. It never changes any other setting or user, or empties the Trash.'),
+    h('p', { class: 'hint' }, 'Claude can do what you can do with documents: search, read, upload, edit details, move to Trash and restore. ', admin
+      ? 'It can also change the details noted on them and their names, and asks before it changes a detail itself. It never changes any other setting or user, or empties the Trash.'
+      : 'It never changes any setting or user, or empties the Trash.'),
     admin && fold('For whoever runs the server', switchRow('Allow Claude Code on the same computer', 'Lets Claude Code, which listens on a local port, connect. Leave it off unless you use it.', sw)));
 
   const right = part('side', () => {

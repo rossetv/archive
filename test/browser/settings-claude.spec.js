@@ -99,6 +99,8 @@ test('a person who may not change settings sees their own connection, and nobody
   await expect(panel(page)).not.toContainText('Alex');
   await expect(panel(page)).not.toContainText('MOT certificate');
   await expect(panel(page).getByRole('switch')).toHaveCount(0);
+  await expect(panel(page)).toContainText('move to Trash and restore. It never changes any setting or user');
+  await expect(panel(page)).not.toContainText('the details noted on them');
   expect(asked).toBe(0);
   await context.close();
 });
@@ -144,6 +146,7 @@ test('the tile says what Claude did and for whom, and the panel has the address 
   await expect(tile.getByRole('img', { name: 'Connected: Alex Rowe and Sam Featherstonehaugh-Worthington' })).toBeVisible();
   await page.getByRole('button', { name: 'Open Claude' }).click({ position: { x: 14, y: 14 } });
   await expect(panel(page).locator('.howto .copy-line code')).toHaveText(['https://archive.example.com/mcp']);
+  await expect(panel(page)).toContainText('change the details noted on them and their names');
   await panel(page).getByText('More about these steps').click();
   await expect(panel(page).getByRole('button', { name: 'Copy archive.example.com' })).toBeVisible();
   const copy = panel(page).getByRole('button', { name: 'Copy https://archive.example.com/mcp' });

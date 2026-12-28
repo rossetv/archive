@@ -254,13 +254,60 @@ test('a refused Save leaves both fields, and the name can be put right', async (
   expect(sent[1]).toMatchObject({ sender: { name: 'Corner Hardware' }, date: '2026-12-27' });
 });
 
+// The line drops as the first change is made: its answer is lost, and every reading after it, until the line is back.
+async function lineDrops(page, expectError) {
+  let down = false;
+  let dropped = false;
+  await page.route('**/api/documents/*', async (route) => {
+    const change = route.request().method() === 'PATCH';
+    if (change && !dropped) {
+      await route.fetch();
+      dropped = down = true;
+    }
+    if (!down) return route.fallback();
+    expectError(0, new URL(route.request().url()).pathname);
+    return route.abort();
+  });
+  return async () => {
+    down = false;
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+  };
+}
+
+test('what was said of a lost answer goes with its paper', async ({ page, expectError }) => {
+  await goTo(page, 'Service plan');
+  const back = await lineDrops(page, expectError);
+  await press(page, 'Sam');
+  await expect(note(page).getByRole('alert')).toContainText('No answer came back');
+  await back();
+  await expect(toast(page, 'Filed in Car, for Sam')).toBeVisible();
+  await expect(question(page)).not.toHaveText('Is this for Alex or Sam?');
+  await expect(note(page)).toContainText('1 of 2');
+  await expect(note(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('a second field changed after a lost answer is not dropped without a word', async ({ page, expectError }) => {
+  await twoFields(page);
+  const date = note(page).getByLabel('Date', { exact: true });
+  await note(page).getByLabel('From', { exact: true }).fill('Corner Hardware');
+  await date.fill('2026-12-27');
+  const back = await lineDrops(page, expectError);
+  await press(page, 'Save');
+  await expect(note(page).getByRole('alert')).toContainText('No answer came back');
+  await date.fill('2026-12-20');
+  await back();
+  await expect(note(page).getByRole('alert')).toContainText('What you changed since was not sent.');
+  await expect(date).toHaveValue('2026-12-20');
+  await expect(date).toBeFocused();
+});
+
 test('a name typed on the form of two is named on leaving, and comes back where it was', async ({ page }) => {
   await twoFields(page);
   await note(page).getByLabel('From', { exact: true }).fill('Corner Hardware');
-  const leave = async () => {
+  const leave = async (said = '“Corner Hardware” is not sent yet.') => {
     await page.getByRole('link', { name: /^Activity/ }).first().click();
     const ask = page.getByRole('dialog', { name: 'Leave without saving?' });
-    await expect(ask).toContainText('“Corner Hardware” is not sent yet.');
+    await expect(ask).toContainText(said);
     await ask.getByRole('button', { name: 'Keep editing' }).click();
   };
   await leave();
@@ -270,9 +317,14 @@ test('a name typed on the form of two is named on leaving, and comes back where 
   for (let i = 0; i < 3 && await question(page).textContent() !== 'Who is it from, and when?'; i++) await press(page, 'Not now');
   await expect(note(page).getByLabel('From', { exact: true })).toHaveValue('Corner Hardware');
   await expect(note(page).getByLabel('Date', { exact: true })).toHaveValue('');
+  await note(page).getByLabel('Date', { exact: true }).fill('2026-12-20');
+  await leave('2 answers are not sent yet.');
+  await press(page, 'Not now');
+  await expect(question(page)).not.toHaveText('Who is it from, and when?');
+  await leave('2 answers are not sent yet.');
 });
 
-test('a refused key is one note for all it holds up',async ({ page, standin }) => {
+test('a refused key is one note for all it holds up', async ({ page, standin }) => {
   await page.goto('/#/trash');
   await standin.control('/ai', { mode: 'badkey' });
   await mailWaits(page, standin, ['text-pdf'], 'key_refused');
@@ -282,6 +334,47 @@ test('a refused key is one note for all it holds up',async ({ page, standin }) =
   await expect(note(page)).toContainText('1 paper is waiting');
   await expect(answer(page, 'Replace the key')).toBeVisible();
   await expect(answer(page, 'Not now')).toHaveCount(0);
+  // Closed without a key, it does not pull the person back to the note later.
+  await read(page);
+  await answer(page, 'Replace the key').press('Enter');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.evaluate(() => {
+    document.activeElement.blur();
+    document.querySelector('.l-note').addEventListener('focusin', () => { window.pulled = true; });
+  });
+  await page.evaluate(async () => {
+    const { api } = await window.appModule('api.js');
+    const [held] = (await api.get('/api/documents?status=needs')).documents.filter((d) => d.cause === 'key_refused');
+    await api.post(`/api/documents/${held.id}/trash`);
+    dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] }));
+  });
+  await expect(question(page)).toHaveText('Sorted out');
+  expect(await page.evaluate(() => window.pulled)).toBeUndefined();
+});
+
+test.describe('for someone who may not change settings', () => {
+  test.use({ user: 'sam' });
+
+  test('papers held up by the key are shown, with who can help', async ({ page }) => {
+    let cause = 'no_key';
+    await page.route(/\/api\/(arrivals|documents\?status=needs)/, async (route) => {
+      const response = await route.fetch();
+      const list = await response.json();
+      (list.needs_look ?? list.documents).forEach((d) => { d.cause = cause; });
+      await route.fulfill({ response, json: list });
+    });
+    await page.goto('/#/library');
+    await expect(question(page)).toHaveText('There is no AI key');
+    await expect(note(page)).toContainText('3 papers are waiting');
+    await expect(note(page)).toContainText('An admin can add it in Settings.');
+    await expect(note(page).getByRole('button')).toHaveCount(0);
+    await expect(page.locator('.l-desk-asked')).toBeVisible();
+    cause = 'key_refused';
+    await page.reload();
+    await expect(question(page)).toHaveText('The AI key was refused');
+    await expect(note(page)).toContainText('An admin can replace it in Settings.');
+    await expect(note(page).getByRole('button')).toHaveCount(0);
+  });
 });
 
 test.describe('for someone who may only view', () => {

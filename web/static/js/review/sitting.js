@@ -6,6 +6,7 @@
 // view.progress()     what is left has changed, and nothing on show
 // view.mark()         the value that is meant, on the page
 // view.field()        the input that is open, or null
+// view.fields()       every input that is open, for a view that shows more than one; it may do without it
 // view.busy(on)       a save is on its way
 // view.loading()      the next step is being read, until the next draw
 // view.filed(step, doc, picks)  a paper was filed, before the next one is asked about; it may answer the message for it,
@@ -34,9 +35,8 @@ const lossSaid = () => {
 // By its words where it is one, else by how many there are.
 function unsentSaid() {
   const kept = R.steps.filter((s) => !s.done).flatMap((s) => [...s.typed].map((field) => [s, field, s.picks[field] ?? s.kept[field]]));
-  const here = unsent() && R.view.field();
-  const field = here && fieldOf(here);
-  const all = here ? [...kept.filter(([s, f]) => s !== cur() || f !== field), [cur(), field, here.value.trim()]] : kept;
+  const here = fields().filter(unsentIn).map((input) => [cur(), fieldOf(input), input.value.trim()]);
+  const all = [...kept.filter(([s, f]) => s !== cur() || !here.some(([, field]) => field === f)), ...here];
   const [, only, value] = all[0];
   if (all.length === 1 && value) return `“${shown(only, value)}” is not sent yet.`;
   return `${plural(all.length, 'answer')} ${all.length === 1 ? 'is' : 'are'} not sent yet.`;
@@ -55,14 +55,14 @@ const doubt = () => cur().data?.doubts[cur().at] ?? { field: 'none' };
 // A form has a field for each of its questions, and says which one an input is for.
 const fieldOf = (input) => input.dataset.field || doubt().field;
 
-// Something of the person's is in the open field and not sent: typed, emptied, half typed, or changed and still
+// The open fields. While the next paper loads, they still show what is already saved.
+const fields = () => (!R || R.ended || R.loading ? [] : R.view.fields?.() ?? [R.view.field()].filter(Boolean));
+
+// Something of the person's is in the field and not sent: typed, emptied, half typed, or changed and still
 // being worked on.
-const unsent = () => {
-  // While the next paper loads, the field still shows what is already saved.
-  const input = !R?.ended && !R?.loading && R?.view.field();
-  return !!input && (input.value !== input.defaultValue || input.validity.badInput
-    || (input === document.activeElement && 'changed' in input.dataset));
-};
+const unsentIn = (input) => input.value !== input.defaultValue || input.validity.badInput
+  || (input === document.activeElement && 'changed' in input.dataset);
+const unsent = () => fields().some(unsentIn);
 
 // What the field's box holds for an answer: of several names the typed one, which is last.
 const typedPart = (field, value) => String((isMany(field) ? namesIn(value).pop() : value) ?? '');
@@ -70,8 +70,9 @@ const typedPart = (field, value) => String((isMany(field) ? namesIn(value).pop()
 // Whether moving on by itself would lose or leave behind something of the person's on the step on show. sent
 // holds the answers of theirs that have reached the server, if any have.
 function holding(sent) {
-  const input = R.view.field();
-  const typedSince = unsent() && (input.validity.badInput || !sent || input.value.trim() !== typedPart(fieldOf(input), sent[fieldOf(input)]));
+  // One changed back to what was suggested differs from what was sent, too.
+  const typedSince = fields().some((input) => (unsentIn(input) || 'changed' in input.dataset)
+    && (input.validity.badInput || !sent || input.value.trim() !== typedPart(fieldOf(input), sent[fieldOf(input)])));
   return typedSince || Object.entries(cur().picks).some(([field, value]) => sent?.[field] !== value);
 }
 
@@ -160,7 +161,12 @@ const newStep = (docs, more) => ({ docs, key: needsKey(docs[0]), group: '', othe
 const notTheirs = (d) => needsKey(d) && !R.ctx.can('manage_settings');
 
 function lay(rows) {
-  const mine = rows.filter((d) => !notTheirs(d));
+  layOut(rows.filter((d) => !notTheirs(d)));
+  const others = R.others ? rows.filter(notTheirs) : [];
+  if (others.length) R.steps.push(newStep(others, { others: true }));
+}
+
+function layOut(mine) {
   if (!R.groups) {
     const held = mine.filter(needsKey);
     R.steps = mine.filter((d) => !needsKey(d)).map((d) => newStep([d]));
@@ -170,8 +176,6 @@ function lay(rows) {
   R.steps = mine.map((d) => newStep([d]));
   gather();
   R.steps.sort((a, b) => !!b.group - !!a.group);
-  const others = rows.filter(notTheirs);
-  if (others.length) R.steps.push(newStep(others, { others: true }));
 }
 
 /* ---------- many for one reason ---------- */
@@ -296,7 +300,7 @@ async function check(step, stillHere) {
   }
   if (asAsked(data) === asAsked(before)) return;
   const touched = unsent() || Object.keys(step.picks).length > 0;
-  const typedNow = unsent() && { [fieldOf(R.view.field())]: R.view.field().value };
+  const typedNow = Object.fromEntries(fields().filter(unsentIn).map((input) => [fieldOf(input), input.value]));
   // After a lost answer the change may be the person's own.
   const own = step.lost || step.rerun;
   fresh(step, { ...typedOn(step), ...typedNow });
@@ -445,16 +449,17 @@ function keepTyped() {
 
 function stow() {
   const step = cur();
-  if (!step?.data || step.done || R.ended || R.loading || !R.view.field()) return;
-  const input = R.view.field();
-  const field = fieldOf(input);
-  if (unsent()) {
-    step.kept[field] = input.value;
-    step.typed.add(field);
-    delete step.picks[field];
-  } else if (field in step.kept) {
-    delete step.kept[field];
-    step.typed.delete(field);
+  if (!step?.data || step.done) return;
+  for (const input of fields()) {
+    const field = fieldOf(input);
+    if (unsentIn(input)) {
+      step.kept[field] = input.value;
+      step.typed.add(field);
+      delete step.picks[field];
+    } else if (field in step.kept) {
+      delete step.kept[field];
+      step.typed.delete(field);
+    }
   }
 }
 
@@ -545,7 +550,7 @@ function hear(rows, asked, all) {
       }
     } else if (free(step) || step.others) {
       // Whose it is to settle goes by its cause, which may have changed.
-      if (step.others === (R.groups && notTheirs(d))) step.docs = step.docs.map((old) => (old.id === d.id ? d : old));
+      if (step.others === (R.others && notTheirs(d))) step.docs = step.docs.map((old) => (old.id === d.id ? d : old));
       else {
         takeOut(step, d.id);
         news.push(d);
@@ -581,7 +586,7 @@ function leaveOut(listed, asked, shown) {
 }
 
 function add(rows) {
-  const theirs = R.groups ? rows.filter(notTheirs) : [];
+  const theirs = R.others ? rows.filter(notTheirs) : [];
   const last = R.steps.find((s) => s.others);
   const steps = rows.filter((d) => !notTheirs(d)).map((d) => newStep([d]));
   R.steps.splice(last ? R.steps.indexOf(last) : R.steps.length, 0, ...steps);
@@ -1172,15 +1177,15 @@ export const now = () => R;
 // first, total how many there are and asked when they were asked for, as in feed(): with fewer rows, or none, the whole list is read. wanted is the id of the document to begin with.
 // ends: it goes round the skipped ones once and comes to an end, and moves on past a document settled elsewhere.
 // Otherwise they come round until none is left, and one settled elsewhere stays on show, saying so.
-// groups: documents that wait for one same cause are one step, whose group names it; those only others can settle
-// are a last step, with others set, and are not counted.
-export function open(ctx, view, { rows, total, asked, wanted, ends = false, groups = false } = {}) {
+// groups: documents that wait for one same cause are one step, whose group names it.
+// others: those only others can settle are a last step, with others set, and are not counted. Without it they are left out.
+export function open(ctx, view, { rows, total, asked, wanted, ends = false, groups = false, others = groups } = {}) {
   const toast = (text, opts) => {
     message?.close();
     return (message = ctx.toast(text, opts));
   };
   R = {
-    ctx: { ...ctx, toast }, view, wanted, ends, groups, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false, round: false,
+    ctx: { ...ctx, toast }, view, wanted, ends, groups, others, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false, round: false,
     problem: null, on: null, seq: 0, since: 0, laid: 0,
     get step() { return this.trail[this.pos]; },
     // Those that come after the one on show, in their order.

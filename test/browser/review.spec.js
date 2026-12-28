@@ -713,7 +713,7 @@ test('the bar of the question before does nothing while the next document loads'
   for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
   const release = await hold(page, `**/api/documents/${second}`, 'GET');
   await page.goto(`/#/review/${first}`);
-  await expect(bar(page)).toBeVisible();
+  await expect(button(bar(page), 'Something else…')).toBeVisible();
   await page.keyboard.press('ArrowRight');
   await button(bar(page), 'Something else…').click();
   await expect(bar(page).getByRole('textbox')).toHaveCount(0);

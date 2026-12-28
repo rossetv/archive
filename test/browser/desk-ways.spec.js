@@ -133,7 +133,7 @@ test('the upload tray opens the pile at its file, and leads back to the Library 
 });
 
 for (const [name, path] of [['the Library', () => '/library'], ['a document', (id) => `/doc/${id}`]]) {
-  test(`opened from ${name}, nothing pressed while the pile asks about leaving answers it`, async ({ page, standin }) => {
+  test(`opened from ${name}, nothing pressed while the pile asks about leaving answers it`, async ({ page, standin, isMobile }) => {
     const [id] = await asked(page, standin, 1);
     const from = `#${path(id)}`;
     await page.goto(`/${from}`);
@@ -152,7 +152,8 @@ for (const [name, path] of [['the Library', () => '/library'], ['a document', (i
     // Past the moment in which a second press is taken for the first one.
     await page.waitForTimeout(1100);
     await cross(page);
-    await page.locator('.dk-dim').click({ position: { x: 5, y: 300 } });
+    // On a phone the grown pile is the whole screen, with nothing dim beside it to press.
+    if (!isMobile) await page.locator('.dk-dim').click({ position: { x: 5, y: 300 } });
     await page.locator('.nav a[href="#/activity"]').first().evaluate((a) => a.click());
     await at(page, from);
     await expect(leaving(page)).toBeVisible();

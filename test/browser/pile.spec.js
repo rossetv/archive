@@ -799,6 +799,12 @@ test('closed on the last paper, which somebody else has settled, the desk goes o
 
 test('"Skip" comes and goes on the desk with the other papers, and leaves the keyboard and the answers alone', async ({ page, standin }) => {
   const ids = await papers(page, standin, 2);
+  // An answer short enough that "Skip" has room beside the answers on a phone as well. The file's name, which
+  // is offered otherwise, sends it to a line of its own there, and the answers move to make that line.
+  for (const id of ids) {
+    const renamed = await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { title: 'Gas' } });
+    expect(renamed.ok(), await renamed.text()).toBe(true);
+  }
   let come = false;
   await rows(page, (docs) => docs.filter((d) => d.id === ids[0] || (come && d.id === ids[1])));
   await page.goto('/#/activity');
@@ -806,14 +812,17 @@ test('"Skip" comes and goes on the desk with the other papers, and leaves the ke
   const skip = button(bar(page), 'Skip');
   await expect(skip).toBeHidden();
   const answer = bar(page).locator('[data-main]');
+  await expect(answer).toHaveText('Gas');
   await answer.focus();
-  const lay = await answer.boundingBox();
+  // Whole pixels: beside "Skip" an answer on a phone takes a sliver of the room left over.
+  const place = async () => Object.fromEntries(Object.entries(await answer.boundingBox()).map(([side, px]) => [side, Math.round(px)]));
+  const lay = await place();
   come = true;
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   await expect(count(page)).toHaveText('2 left');
   await expect(skip).toBeVisible();
   await expect(answer).toBeFocused();
-  expect(await answer.boundingBox()).toEqual(lay);
+  expect(await place()).toEqual(lay);
   await settleElsewhere(page, standin, ids[1]);
   await expect(count(page)).toHaveText('1 left');
   await expect(skip).toBeHidden();

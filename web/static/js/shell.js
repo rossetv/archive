@@ -150,7 +150,7 @@ function initials(u) {
 
 function healthPill() {
   // Activity says it itself, at the head of its page.
-  if (state.route.name === 'activity') return null;
+  if (['activity', 'review'].includes(state.route.name)) return null;
   const w = state.me.warnings || [];
   if (!w.length) return null;
   const one = w.length === 1;
@@ -227,7 +227,6 @@ function renderChrome() {
   const route = state.route.name;
   const entryMode = !state.me || route === 'login' || route === 'setup' || route === 'invite' || route === 'recover';
   document.body.classList.toggle('on-doc', route === 'doc');
-  document.body.classList.toggle('on-review', route === 'review');
   entry.hidden = !entryMode;
   parts.page.hidden = entryMode;
   chrome.hidden = entryMode;

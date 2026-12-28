@@ -66,7 +66,7 @@ await recoverStaysPut();
 
 // Linking the screens catches a mistyped import between their modules; the frame needs these globals to load.
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
-for (const name of ['library', 'document', 'activity', 'review', 'trash']) {
+for (const name of ['library', 'document', 'activity', 'trash']) {
   await import(pathToFileURL(join(staticDir, 'js', `${name}.js`)).href).catch((e) => problems.push(`web/static/js/${name}.js: ${e.message}`));
 }
 

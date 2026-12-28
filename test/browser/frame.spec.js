@@ -112,18 +112,20 @@ test('stepping to the next document answers at once and keeps this one until tha
 });
 
 test('a heading only screen readers hear does not count as the new page', async ({ page }) => {
-  await page.goto('/#/activity');
-  await expect(page.getByRole('heading', { name: 'Activity', level: 1 })).toBeVisible();
-  let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  await page.route('**/api/documents?status=needs&sort=added**', async (route) => {
-    await gate;
-    await route.continue();
-  });
-  await page.evaluate(() => { location.hash = '#/review'; });
-  await expect(page.locator('#page .rv')).toBeAttached();
+  // A screen that has no more than its hidden heading until what it asked for has come.
+  await page.route('**/js/trash.js', (route) => route.fulfill({ contentType: 'text/javascript', body: `
+    export async function render(root) {
+      root.innerHTML = '<h1 class="vh">Trash</h1>';
+      await new Promise((resolve) => { window.release = resolve; });
+      root.innerHTML = '<h1>Trash</h1>';
+    }
+    export const destroy = () => {};` }));
+  await page.goto('/#/library');
+  await expect(page.locator('.group-h').first()).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/trash'; });
+  await expect(page.locator('#page h1.vh')).toBeAttached();
   await expect(page.locator('.leaving-page')).toHaveCount(1);
-  release();
+  await page.evaluate(() => window.release());
   await expect(page.locator('.leaving-page')).toHaveCount(0);
 });
 

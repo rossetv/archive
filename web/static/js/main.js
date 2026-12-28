@@ -7,8 +7,10 @@ import { forget, nowFor } from './library/context.js';
 // Each screen is its own module, loaded when first visited.
 register('library', () => import('./library.js'));
 register('doc/:id', () => import('./document.js'));
-register('activity/:what?/:id?', () => import('./activity.js'));
-register('review/:id?', () => import('./review.js'));
+// The pile of papers grown large is Activity too, by an address of its own.
+const activity = () => import('./activity.js');
+register('activity/:what?/:id?', activity);
+register('review/:id?', activity);
 register('trash', () => import('./trash.js'));
 register('settings/:page?/:key?', () => import('./settings.js'));
 register('login/:step?', () => import('./signin.js'));

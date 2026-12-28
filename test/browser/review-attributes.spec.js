@@ -1,5 +1,6 @@
 // What Review, and a document's own page, ask about the household's attributes.
 const { test, expect } = require('./support/fixtures');
+const { bar, leave } = require('./support/pile');
 const { openDetails, closeDetails, openQuestion, closeQuestion, SOON } = require('./support/helpers');
 
 // Each test settles the document that waits, or changes what the household records.
@@ -8,7 +9,6 @@ test.describe.configure({ mode: 'parallel' });
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 const read = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
-const bar = (page) => page.getByRole('region', { name: 'What needs a look' });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const filled = (page) => page.locator('.rv-sheet:not(.leaving) .rv-mark.cur');
 
@@ -74,7 +74,8 @@ test('a question with no reason and nothing to offer is answered by typing', asy
   await asks(page, id, { field: 'amount' });
   await page.goto(`/#/review/${id}`);
   await expect(bar(page)).toContainText('What goes under “Amount”?');
-  await expect(bar(page).locator('.rv-why')).toHaveText('Amount');
+  await expect(bar(page).locator('.rv-lab')).toHaveText('Amount');
+  await expect(bar(page).locator('.rv-why')).toHaveCount(0);
   await readIt(page, button(bar(page), 'No Amount'));
   await button(bar(page), 'Type an amount…').click();
   await bar(page).getByRole('textbox', { name: 'Amount' }).fill('£12.50');
@@ -206,7 +207,7 @@ test('leaving while a document found settled is being looked into says what was 
   const asked = page.waitForRequest('**/api/me');
   await button(bar(page), '5530 1188').click();
   await asked;
-  await page.getByRole('button', { name: 'Leave review' }).click();
+  await leave(page);
   await expect(page).not.toHaveURL(/#\/review/);
   release();
   await expect(page.locator('.toasts')).toContainText('was sorted out meanwhile. What you changed was not sent.');
@@ -332,7 +333,7 @@ test('a name typed over one that held a failed save does not take a held tag off
   await button(bar(page), 'Add another…').click();
   await bar(page).getByRole('textbox').fill('GAS');
   await button(bar(page), 'File it').click();
-  await expect(page.locator('.toasts')).toContainText('Not saved');
+  await expect(bar(page)).toContainText('Not saved');
   await bar(page).getByRole('textbox').fill('shed');
   await button(bar(page), 'File it').click();
   await expect.poll(async () => (await read(page, id)).status).toBe('ready');

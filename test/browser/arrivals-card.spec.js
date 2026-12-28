@@ -39,8 +39,7 @@ test('the card leads into going through the documents that need a look', async (
   const { card } = await showCard(page, { arriving: 0, needs: 2 });
   await card.getByRole('button', { name: 'Review 2' }).click();
   await expect(page).toHaveURL(/#\/review/);
-  await expect(page.getByRole('button', { name: 'Leave review' })).toBeVisible();
-  await page.getByRole('button', { name: 'Leave review' }).click();
+  await page.getByRole('dialog', { name: 'Papers that need you' }).getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page).toHaveURL(/#\/library$/);
 });
 

@@ -1,20 +1,618 @@
-// The pile: the papers that need an answer, one element in two sizes, on the desk and grown over it.
-import { A } from './ui.js';
+// The pile: the papers that need an answer, one element in two sizes, on the desk and grown over it. It is mounted once
+// and shows the sitting, which asks and saves; growing gives it another layout and draws nothing anew.
+import { h, clear } from '../dom.js';
+import { icon } from '../icons.js';
+import { parse, replace, waiting } from '../router.js';
+import { close, load, redraw } from '../activity.js';
+import { likeliest } from '../review/answers.js';
+import { barParts, chips, filedAs, inLibrary, others } from '../review/bar.js';
+import { calm, doubtPage, frame, gestures, goTo, mark, pagesOf, placeOf, swap } from '../review/pages.js';
+import { cameFrom, reviewable } from '../review/pile.js';
+import { facts } from '../review/sheets.js';
+import * as sitting from '../review/sitting.js';
+import { current, plural } from '../review/step.js';
+import { askLeave } from '../settings/ui.js';
+import { fly, pictureOf, rect } from './motion.js';
+import { folder, sheet as paperOf } from './things.js';
+import { A, settled } from './ui.js';
+
+// The pile on screen; null once the person has left Activity.
+let V = null;
+// The sitting it shows; null for somebody who may not answer.
+let S = null;
+
+const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
+// How the two papers under the top one lie.
+const ANGLES = [2.2, -1.7];
+// How far above the card the place asked about stays.
+const CLEAR = 28;
+// So many small papers at most.
+const PIPS = 7;
+
+const put = (el, ...children) => clear(el).append(...children.filter(Boolean));
+const press = (label, onclick, more) => h('button', { type: 'button', class: 'btn ghost', onclick, ...more }, label);
 
 // Called once, when the desk is first drawn. box stays where it is in the document until unmount().
-export function mount(box, ctx) {}
+export function mount(box, ctx) {
+  const part = {
+    stage: h('div', { class: 'rv-stage' }),
+    look: h('button', { type: 'button', class: 'rv-look', 'data-f': 'pile', hidden: true, onclick: open }, h('span', null, icon('expand', 's'))),
+    strip: h('nav', { class: 'rv-strip', 'aria-label': 'The pile', hidden: true }),
+    name: h('span', { class: 'rv-name' }),
+    left: h('button', { type: 'button', class: 'rv-left', 'data-f': 'count', onclick: open }),
+    q: h('div', { class: 'rv-q', tabindex: '-1', 'aria-live': 'polite' }),
+    chips: h('div', { class: 'rv-chips' }),
+    field: h('div', { class: 'rv-field' }),
+    acts: h('div', { class: 'rv-acts' }),
+    skip: press('Skip', forward, { class: 'btn ghost rv-skip' }),
+    now: h('p', { class: 'rv-now' }),
+    wrong: h('div', { class: 'rv-wrong' }),
+    facts: h('div', { class: 'rv-facts', id: 'rv-facts' }),
+    back: press([icon('chevron-left', 's'), 'Previous'], backward),
+    told: press('Details', tell, { class: 'btn ghost rv-told', 'aria-expanded': 'false', 'aria-controls': 'rv-facts' }),
+    fwd: press(['Skip', icon('chevron-right', 's')], forward, { class: 'btn ghost rv-skip' }),
+  };
+  part.head = h('div', { class: 'dk-ask-top' }, part.name, part.left);
+  part.answers = h('div', { class: 'rv-answers' }, part.chips, part.field, part.acts, part.skip);
+  part.foot = h('div', { class: 'rv-foot' }, part.back, part.told, part.fwd);
+  part.bar = h('section', { class: 'rv-bar', 'aria-label': 'What needs a look', hidden: true }, part.head,
+    h('div', { class: 'rv-body' }, part.q, part.answers, part.now, part.wrong, part.facts), part.foot);
+  // The paper first: it is what is seen in both sizes. The two under it are only drawn.
+  part.under = h('div', { class: 'rv-under', 'aria-hidden': 'true' });
+  box.append(part.stage, part.under, part.look, part.strip, part.bar);
+  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, again: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '' };
+  const mine = V;
+  part.bar.addEventListener('click', (e) => {
+    if ((!S || S.loading || S.saving) && !e.target.closest('.rv-leave, .rv-told, a')) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  addEventListener('keydown', onKey, true);
+  addEventListener('resize', onResize);
+  addEventListener('beforeunload', beforeUnload);
+  // Asked before a session that has ended is left.
+  addEventListener('archive:unsaved', beforeUnload);
+  window.visualViewport?.addEventListener('resize', onKeyboard);
+  mine.sizes = new ResizeObserver(() => { if (V === mine) clearOfCard(); });
+  mine.sizes.observe(part.bar);
+  gestures(part.stage, {
+    active: () => V.grown && S && !S.ended && S.pos >= 0 && !S.saving,
+    canBack: () => S.pos > 0 || S.ahead.length > 0 || S.unsent(),
+    next: forward,
+    back: backward,
+    tap: (point) => { if (S.step.data) V.zoomed = frame(sheet(), S.doubt(), { smooth: true, point: V.zoomed ? false : point }); },
+  });
+  part.stage.addEventListener('scroll', (e) => { if (V.grown && e.target.matches('.rv-sheet')) mine.place = placeOf(e.target); }, true);
+  // Their own scrolling; from then on only an answer or a button of theirs moves the page.
+  for (const type of ['wheel', 'touchmove', 'pointerdown']) part.stage.addEventListener(type, () => { mine.scrolled = true; }, { passive: true });
+  part.bar.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') peek(e, true); });
+  part.bar.addEventListener('pointerout', (e) => { if (e.pointerType === 'mouse') peek(e, false); });
+  part.bar.addEventListener('focusin', (e) => peek(e, true));
+  part.bar.addEventListener('focusout', (e) => peek(e, false));
+}
+
 // After each read of /api/activity. asked: performance.now() as it was asked for.
-export function feed(data, asked) {}
-// params: { id } of the paper asked for, if any. from: its place on the desk, or null.
-export function grow(params, from) {}
-export function shrink() {}
-export function move(params) {}
-export const mayLeave = () => true;
-export function unmount() {}
+export function feed(data, asked) {
+  const list = { rows: data.needs_look, total: data.needs_look_total, asked };
+  V.feeding = true;
+  if (!V.ctx.can('edit')) onlyLooked(list);
+  else if (S) S.feed(list);
+  else begin(list);
+  V.feeding = false;
+  V.lies = lies();
+}
+
+function begin(list) {
+  const { name, params } = parse();
+  // What was settled or taken back changes what the rest of the desk says.
+  const { refreshMe } = V.ctx;
+  const ctx = { ...V.ctx, refreshMe: () => { load(); return refreshMe(); } };
+  sitting.open(ctx, { draw, question, progress, mark: show, field: () => V && V.field.querySelector('input'), busy, loading, ask, filed, wrong },
+    { ...list, wanted: name === 'review' && Number(params.id), groups: true });
+  S = sitting.now();
+}
+
+// params: { id } of the paper asked for, if any.
+export function grow(params) {
+  V.grown = true;
+  V.from = cameFrom();
+  layout();
+  if (!S) return;
+  if (S.ended) { shut(); return; }
+  move(params);
+  if (sheet() && S.step?.data) V.zoomed = frame(sheet(), S.doubt());
+}
+
+export function move({ id }) {
+  if (!S) return;
+  if (id && !S.visit(id) && !S.saving) S.ctx.toast('That one was already sorted out');
+  address();
+}
+
+export function shrink() {
+  V.grown = false;
+  V.zoomed = V.scrolled = false;
+  const el = sheet();
+  if (el) {
+    el.style.transform = '';
+    el.scrollTop = 0;
+    el.querySelector('.rv-pages')?.removeAttribute('style');
+  }
+  layout();
+  clearOfCard();
+}
+
+export const mayLeave = () => S?.leaving() ?? true;
+
+export function unmount() {
+  removeEventListener('keydown', onKey, true);
+  removeEventListener('resize', onResize);
+  removeEventListener('beforeunload', beforeUnload);
+  removeEventListener('archive:unsaved', beforeUnload);
+  window.visualViewport?.removeEventListener('resize', onKeyboard);
+  clearTimeout(V.slow);
+  V.sizes.disconnect();
+  if (S && V.grown && V.from && location.hash === V.from) tellCount();
+  S?.end();
+  V = S = null;
+}
 
 // Whose the papers on it are: 'mine', 'others' or ''.
 export function lies() {
   const { data, ctx } = A.st;
-  if (!data.needs_look_total) return '';
-  return ctx.can('edit') ? 'mine' : 'others';
+  if (!S?.ready) {
+    if (!data.needs_look_total) return '';
+    return reviewable(data.needs_look_causes, data.needs_look_total, ctx.can) ? 'mine' : 'others';
+  }
+  if (S.ended) return '';
+  return S.step?.others ? 'others' : 'mine';
+}
+
+/* ---------- its two sizes ---------- */
+
+function layout() {
+  const { grown, box, bar, strip, head, foot, skip, facts: known, under, answers } = V;
+  box.classList.toggle('told', grown && V.told.getAttribute('aria-expanded') === 'true');
+  bar.classList.toggle('dk-ask', !grown);
+  bar.classList.toggle('dk-col', grown);
+  answers.classList.toggle('tall', grown);
+  strip.hidden = known.hidden = foot.hidden = !grown;
+  head.hidden = under.hidden = grown;
+  skip.hidden = grown || !V.skips;
+  V.look.hidden = grown || !V.looks;
+}
+
+function open() {
+  const { step } = S;
+  V.ctx.navigate(alone(step) ? '#/review/' + step.docs[0].id : '#/review');
+}
+
+// Whether a step is about one paper, which then has an address.
+const alone = (step) => !step.group && !step.key && !step.others;
+
+// Only the grown pile has an address, and only while the person is still on it.
+function address() {
+  if (!V.grown || !S?.step || S.ended || parse().name !== 'review') return;
+  const hash = alone(S.step) ? '#/review/' + S.step.docs[0].id : '#/review';
+  if (location.hash !== hash) replace(hash);
+}
+
+// Nothing is left on it for this person.
+function shut() {
+  if (V.from && !S.steps.length) V.ctx.toast('Nothing needs a look');
+  close();
+}
+
+function tellCount() {
+  const n = (done) => S.steps.filter((s) => s.done === done).reduce((sum, s) => sum + s.docs.length, 0);
+  const [filedNow, again] = [n('filed'), n('again')];
+  const reading = `${again} ${again === 1 ? 'is' : 'are'} being read again`;
+  if (filedNow) V.ctx.toast(`${plural(filedNow, 'paper')} filed${again ? `, ${reading}` : ''}`, { kind: 'ok' });
+  else if (again) V.ctx.toast(`${plural(again, 'paper')} ${again === 1 ? 'is' : 'are'} being read again`, { kind: 'ok' });
+}
+
+/* ---------- drawing ---------- */
+
+const sheet = () => V.stage.querySelector('.rv-sheet');
+
+function draw(how) {
+  // The first one can be drawn before open() has returned.
+  S = sitting.now();
+  const { step } = S;
+  loaded();
+  if (S.ended) {
+    clear(V.stage);
+    clear(V.field);
+    if (V.grown) shut();
+  } else if (S.problem) {
+    swap(V.stage, pagesOf({ pages: 0 }, []));
+    fill(unread(step, S.problem));
+  } else {
+    if (step.skips && how === 'next' && !V.round) {
+      V.round = true;
+      S.ctx.toast('Back to what you skipped');
+    }
+    const [doc, doubts] = step.data ? [step.data.doc, step.data.doubts] : [{ ...step.docs[0], pages: Math.min(1, step.docs[0].pages) }, [{}]];
+    swap(V.stage, pagesOf(doc, doubts), how, !V.grown && angleOf(step));
+    question();
+    show();
+    // The doubt is found once its page has a size; pages that load after that one move nothing.
+    for (const img of V.stage.querySelectorAll('img:not(.page-soft)')) {
+      img.addEventListener('load', () => {
+        if (!V || S?.step !== step || !img.isConnected || V.scrolled) return;
+        const target = V.stage.querySelector(`[data-page="${doubtPage(S.doubt())}"]`);
+        if (!target || target === img.closest('.rv-page') || target.classList.contains('loading')) settle();
+      }, { once: true });
+    }
+    // What is left waits for somebody else.
+    if (V.grown && step.others && how) shut();
+  }
+  address();
+  progress();
+  // What lies here has changed: the desk is drawn from it.
+  const now = lies();
+  if (now === V.lies) return;
+  V.lies = now;
+  if (!V.feeding) redraw();
+}
+
+function unread(step, problem) {
+  const again = h('button', { type: 'button', class: 'btn primary', 'data-main': true, onclick: () => S.reload() }, 'Try again');
+  if (!step) return { ask: 'The papers can’t be shown', why: problem.message, answers: [again], bad: true };
+  const name = step.docs[0].title || step.docs[0].file;
+  return { title: name, ask: `“${name}” couldn’t be loaded.`, why: problem.message, answers: [again], bad: true };
+}
+
+function question() {
+  const { step, on } = S;
+  // Another question: from here on the page may move to its place again.
+  if (V.on !== on) V.scrolled = false;
+  V.on = on;
+  // What is tried again after a failure is the answer given last.
+  const give = (act) => (e) => { V.again = act; act(e); };
+  const pick = (value, e) => give((at) => S.answer(on, value, false, at))(e);
+  fill(barParts({
+    step, data: step.data, edit: S.editing, me: V.ctx.me(),
+    on: {
+      skip: forward,
+      undo: () => S.undo(step),
+      pick,
+      asIs: give((e) => S.asIs(on, e)),
+      // These are pressed again themselves.
+      retry: (e) => { V.again = null; S.retry(on, e); },
+      retryAll: (e) => { V.again = null; S.retryAll(on, e); },
+      apart: (e) => S.apart(on, e),
+      key: (e) => S.key(on, e),
+      open: () => V.ctx.navigate('#/doc/' + step.docs[0].id),
+      // A second press meant for the question before would open this one to type in.
+      edit: (e, replacing) => {
+        V.typing = true;
+        if (S.edit(on, replacing, e)) {
+          if (S.doubt().field === 'type') offer('');
+          if (V.grown) V.zoomed = frame(sheet(), S.doubt());
+        }
+        V.typing = false;
+      },
+      cancel: () => S.cancel(on),
+      save: give((e) => S.save(on, e)),
+      suggest: (e) => offer(e.target.value.trim()),
+    },
+  }));
+}
+
+function fill({ title = '', label, ask: asked, why, bad, now, chips: offered, field, answers, acts }) {
+  const { bar, box } = V;
+  const at = document.activeElement;
+  // The keyboard goes on to the new question only from this one, or in the grown pile, where there is nothing else.
+  const had = V.typing || bar.contains(at) || (V.grown && !at?.closest('.dk-x, .overlay') && (box.contains(at) || at === document.body || at?.id === 'page'));
+  const { step } = S;
+  bar.hidden = false;
+  bar.classList.toggle('editing', Boolean(field));
+  V.name.textContent = title;
+  V.skips = Boolean(step && !step.done && !step.others && S.ahead.length);
+  V.looks = Boolean(step && !step.others && !bad);
+  V.look.setAttribute('aria-label', `See ${title.split(' · ')[0]} larger`);
+  put(V.q, label ? h('p', { class: 'rv-lab' }, label) : null, h('h2', { class: 'dk-q' }, asked), why ? h('p', { class: 'dk-why rv-why', role: bad && 'alert' }, why) : null);
+  put(V.chips, ...(offered ?? answers));
+  put(V.field, field);
+  put(V.acts, ...(acts ?? []));
+  V.now.textContent = now || '';
+  clear(V.wrong);
+  put(V.facts, step?.data && !bad ? facts(V.ctx, step.data.doc, step.done ? '' : S.doubt().field) : null);
+  V.told.hidden = !V.facts.firstChild;
+  layout();
+  clearOfCard();
+  if (field) opened(field, had);
+  else if (had) (V.chips.querySelector('[data-main]') ?? V.q).focus({ preventScroll: true });
+}
+
+function opened(input, had) {
+  input.addEventListener('input', () => { input.dataset.changed = ''; });
+  const kept = S.kept();
+  if (kept !== undefined) input.value = kept;
+  if (!had) return;
+  input.focus({ preventScroll: !V.typing });
+  if (input.type === 'text') input.select();
+  // With a mouse the calendar would open over the question; the field takes typing and has its own icon.
+  else if (matchMedia('(pointer: coarse)').matches) try { input.showPicker(); } catch { /* some browsers only open it from a tap on the field */ }
+}
+
+async function offer(typed) {
+  const names = await S.suggest(typed);
+  if (!names || !V) return;
+  const q = S.doubt();
+  const { on } = S;
+  const pick = (v, e) => {
+    V.again = (at) => S.save(on, at);
+    S.answer(on, v, false, e);
+  };
+  V.chips.replaceChildren(...(q.field === 'type' ? chips(names, pick, current(S.step.data.doc, q.field))
+    : typed ? chips(names.slice(0, 3), pick) : others(q, pick)));
+}
+
+// Shows on the page which value is meant.
+function show(value) {
+  const { step } = S;
+  if (!step.data) return;
+  const q = S.doubt();
+  const meant = step.done ? step.picks[q.field] : value ?? likeliest(step.data.doc, q);
+  mark(V.stage, step.done ? '' : q.field, meant == null ? undefined : String(meant));
+  if (value === undefined) settle();
+}
+
+function peek(e, on) {
+  const chip = S && !S.ended && !S.editing && !S.loading && !S.saving && e.target.closest?.('.rv-chips [data-value]');
+  if (!chip) return;
+  if (on) show(chip.dataset.value);
+  else mark(V.stage, S.doubt().field, String(likeliest(S.step.data.doc, S.doubt())));
+}
+
+// Brings the place asked about into sight.
+function settle() {
+  if (V.grown && !S.editing && !S.ended && S.step.data) V.zoomed = frame(sheet(), S.doubt());
+  clearOfCard();
+}
+
+// On the desk the page slides up from under the card, as far as the place asked about needs.
+function clearOfCard() {
+  const pages = !V.grown && sheet()?.querySelector('.rv-pages');
+  if (!pages) return;
+  pages.style.translate = '';
+  const places = [...pages.querySelectorAll('[data-big] .rv-mark.shown')].map(rect).filter((r) => r.width);
+  const over = Math.max(...places.map((r) => r.bottom)) + CLEAR - rect(V.bar).top;
+  if (places.length && over > 0) pages.style.translate = `0 ${-Math.round(over)}px`;
+}
+
+// What is left has changed: the count, the papers underneath and the small ones.
+function progress() {
+  if (!S?.steps) return;
+  const n = S.left;
+  const left = n ? `${n} left` : 'All done';
+  if (V.left.textContent !== left) V.left.textContent = left;
+  const next = S.ahead;
+  V.fwd.disabled = Boolean(S.step) && !S.step.done && !next.length;
+  V.back.disabled = S.pos < 1 && !next.length;
+  lay(next.map((s) => s.docs[0]), S.step && !alone(S.step) ? S.step.docs.slice(1) : []);
+  small(next);
+}
+
+// The two papers under the top one: of the same question first.
+function lay(next, same) {
+  const docs = [...same, ...next].slice(0, ANGLES.length);
+  const now = docs.map((d) => d.id).join();
+  if (V.beneath === now) return;
+  V.beneath = now;
+  V.under.replaceChildren(...docs.map((d, i) => h('div', { 'data-doc': d.id, style: { rotate: `${ANGLES[i]}deg` } }, paperOf(d, { width: 460 }))).reverse());
+}
+const angleOf = (step) => parseFloat(V.under.querySelector(`[data-doc="${step.docs[0].id}"]`)?.style.rotate) || 0;
+
+function small(next) {
+  const all = S.steps.filter((s) => !s.others && (s.done !== 'gone' || s === S.step));
+  let shown = all;
+  if (all.length > PIPS) {
+    const last = all.filter((s) => s.done && s !== S.step).sort((a, b) => b.turned - a.turned).slice(0, 1);
+    const some = new Set([...last, S.step, ...next, ...all.toReversed()].filter((s) => all.includes(s)).slice(0, PIPS - 1));
+    shown = all.filter((s) => some.has(s));
+  }
+  const rest = S.left - shown.filter((s) => !s.done).reduce((sum, s) => sum + s.docs.length, 0);
+  const now = JSON.stringify([rest, shown.map((s) => [s.docs[0].id, s.docs.length, s.done, s === S.step])]);
+  if (V.pips === now) return;
+  V.pips = now;
+  const inside = V.strip.contains(document.activeElement);
+  V.strip.replaceChildren(...shown.map((s) => {
+    const [doc] = s.docs;
+    const done = s.done === 'filed' || s.done === 'again';
+    const name = s.docs.length > 1 ? plural(s.docs.length, 'paper') : doc.title || doc.file;
+    return h('button', { type: 'button', class: 'rv-pip', 'aria-label': name + (done ? ', done' : ''), 'aria-current': s === S.step && !S.ended && 'true', onclick: () => S.visit(s) },
+      paperOf(doc), done && h('span', { class: 'tick' }, icon('check')));
+  }), ...(rest > 0 ? [h('span', { class: 'rv-more' }, `+${rest}`)] : []));
+  if (inside) V.strip.querySelector('[aria-current]')?.focus({ preventScroll: true });
+}
+
+// For somebody who may not answer: how many papers wait, and where they are.
+function onlyLooked({ rows, total }) {
+  const now = JSON.stringify([total, rows.slice(0, 3).map((d) => d.id)]);
+  if (V.waits === now || !total) return;
+  V.waits = now;
+  const [top, ...next] = rows;
+  const page = paperOf(top, { width: 460 });
+  page.dataset.big = '';
+  V.stage.replaceChildren(h('div', { class: 'rv-sheet' }, h('div', { class: 'rv-pages' }, page)));
+  lay(next, []);
+  V.bar.hidden = false;
+  V.name.textContent = 'Waiting';
+  V.left.hidden = true;
+  V.bar.setAttribute('aria-label', 'Waiting');
+  clear(V.q).append(h('h2', { class: 'dk-q' }, `${plural(total, 'paper')} ${total === 1 ? 'waits' : 'wait'} for someone else`), h('p', { class: 'dk-why' }, 'Someone who may edit can settle them.'));
+  clear(V.chips).append(inLibrary());
+  layout();
+}
+
+/* ---------- what the sitting tells ---------- */
+
+function busy(on) {
+  if (on) {
+    clear(V.wrong);
+    V.bar.setAttribute('aria-busy', 'true');
+  } else V.bar.removeAttribute('aria-busy');
+}
+
+function loading() {
+  loaded();
+  for (const b of [V.skip, V.fwd]) b.setAttribute('aria-busy', 'true');
+  V.slow = setTimeout(() => V.stage.append(waiting()), 400);
+}
+
+function loaded() {
+  clearTimeout(V.slow);
+  V.stage.querySelector(':scope > .wait')?.remove();
+  for (const b of [V.skip, V.fwd]) b.removeAttribute('aria-busy');
+}
+
+// An answer came to nothing: said under the answers, where it can be given again.
+function wrong(text) {
+  const { again } = V;
+  clear(V.wrong);
+  if (!text) return true;
+  V.wrong.append(h('p', { role: 'alert' }, text));
+  if (again) V.wrong.append(h('button', { type: 'button', class: 'btn small', onclick: again }, 'Try again'));
+  return true;
+}
+
+// Somebody's answer has filed the paper, which leaves for the folder in the message.
+function filed(step, doc, picks) {
+  settled(1);
+  const folderOf = folder(doc.collection);
+  const page = S.step === step && !S.ended && V.stage.querySelector('[data-big]');
+  if (page && !calm() && page.getClientRects().length) {
+    const at = rect(page);
+    const copy = pictureOf(page, (c) => {
+      c.classList.add('dk-fly');
+      Object.assign(c.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px` });
+      document.body.append(c);
+    });
+    // The message comes with the next paper, right after this.
+    requestAnimationFrame(() => { fly(copy, folderOf); copy.remove(); });
+  }
+  return { text: filedAs(step.docs[0].title || step.docs[0].file, picks, doc), mark: folderOf, undone: () => settled(-1) };
+}
+
+// Asks before what is typed is lost, in the place of the answers. Where they are out of reach, in a dialog.
+function ask(text) {
+  const words = h('p', null, text);
+  if (V.box.closest('[inert], [hidden]')) return { ...askLeave(V.ctx, words), words };
+  const { bar } = V;
+  let done;
+  const answer = new Promise((resolve) => { done = resolve; });
+  const end = (go) => {
+    el.remove();
+    bar.classList.remove('asked');
+    if (V) V.asked = null;
+    if (!go && V) (V.field.querySelector('input') ?? V.chips.querySelector('[data-main]') ?? V.q).focus();
+    done(go);
+  };
+  const keep = h('button', { type: 'button', class: 'btn primary', onclick: () => end(false) }, 'Keep editing');
+  const el = h('div', { class: 'rv-leave', role: 'group', 'aria-label': 'Leave without filing?' }, h('b', null, 'Leave without filing?'), words,
+    h('div', { class: 'dk-acts' }, keep, h('button', { type: 'button', class: 'btn', onclick: () => end(true) }, 'Leave')));
+  V.asked = end;
+  bar.classList.add('asked');
+  V.answers.before(el);
+  keep.focus();
+  return { answer, leave: () => end(true), words };
+}
+
+// A reload, closing the tab or leaving an ended session goes past mayLeave.
+function beforeUnload(e) {
+  // Not once the page has been emptied for someone else.
+  if (!V.ctx.me() || !V.box.isConnected || !S?.unsaved()) return;
+  e.preventDefault();
+  e.returnValue = '';
+}
+
+/* ---------- going from paper to paper ---------- */
+
+function forward() {
+  // While a save is on its way the screen stays where it is.
+  if (S.saving) return false;
+  // One settled elsewhere has nothing left to stay for.
+  return S.unsent() && !S.step.told ? turn(1) : S.next();
+}
+
+function backward() {
+  if (S.saving) return false;
+  return S.unsent() ? turn(-1) : S.previous();
+}
+
+// While the field holds something not sent, a turn goes through this document's pages, so the text stays.
+function turn(by) {
+  const el = sheet();
+  if (!V.grown || !el) return false;
+  const tops = [...el.querySelectorAll('.rv-page')].map((p) => p.offsetTop - 4);
+  const to = by > 0 ? tops.find((t) => t > el.scrollTop + 1) : tops.findLast((t) => t < el.scrollTop - 1);
+  if (to === undefined) return false;
+  el.style.transform = '';
+  V.scrolled = true;
+  el.scrollTo({ top: Math.max(0, to), behavior: calm() ? 'auto' : 'smooth' });
+  return undefined;
+}
+
+// On a phone, where the column has no room for them.
+function tell() {
+  V.told.setAttribute('aria-expanded', String(V.told.getAttribute('aria-expanded') !== 'true'));
+  layout();
+}
+
+/* ---------- keys and the window ---------- */
+
+function onKey(e) {
+  // On the desk only while the keyboard is in the pile.
+  if (!S || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('.overlay, .menu') || !(V.grown || V.box.contains(e.target))) return;
+  const typing = e.target.matches?.('input');
+  const pressed = e.target.closest?.('button, a');
+  const take = () => { e.preventDefault(); e.stopPropagation(); };
+  if (V.grown && SCROLL_KEYS.includes(e.key)) V.scrolled = true;
+  // Held down, it would answer the next question too.
+  if (e.key === 'Enter' && e.repeat) take();
+  else if (V.asked) {
+    if (e.key === 'Escape') { take(); V.asked(false); }
+  } else if (e.key === 'Escape') {
+    // What is typed goes back to the desk with the pile; there the next one closes the field.
+    if (!S.editing || (V.grown && !S.saving && S.unsent())) return;
+    take();
+    S.cancel(V.on);
+  } else if (typing) {
+    if (e.key === 'Enter') {
+      take();
+      V.again = (at) => S.save(V.on, at);
+      S.save(V.on, e);
+    }
+  } else if (S.ended || S.pos < 0) {
+    // Nothing is on show.
+  } else if (e.key === 'ArrowRight') { take(); forward(); }
+  else if (e.key === 'ArrowLeft') { take(); backward(); }
+  else if (!V.grown) {
+    // The rest is the button's, or scrolls the desk.
+  } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { take(); sheet()?.scrollBy({ top: e.key === 'ArrowDown' ? 120 : -120, behavior: calm() ? 'auto' : 'smooth' }); }
+  else if (e.key === 'Enter' && !pressed) { take(); V.chips.querySelector('[data-main]')?.click(); }
+}
+
+function onResize() {
+  if (!S || S.ended || S.pos < 0 || !sheet()) return;
+  const turned = innerWidth !== V.width;
+  V.width = innerWidth;
+  if (!V.grown) { clearOfCard(); return; }
+  // A phone resizes as its toolbar or keyboard comes and goes, under a finger that is scrolling.
+  if (!V.scrolled && !S.editing) settle();
+  else if (turned) {
+    const { place } = V;
+    sheet().querySelector('.rv-pages')?.removeAttribute('style');
+    V.zoomed = false;
+    goTo(sheet(), place);
+  }
+}
+
+// The on-screen keyboard covers the foot of the window, so the grown pile ends above it.
+function onKeyboard() {
+  const v = window.visualViewport;
+  // A zoom shortens what is seen too, and pans it, neither of which is a keyboard.
+  const panned = v.scale < 1.01 ? v.offsetTop : 0;
+  V.box.style.setProperty('--rv-kb', Math.max(0, Math.round(innerHeight - v.height * v.scale - panned)) + 'px');
 }

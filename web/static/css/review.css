@@ -1,37 +1,11 @@
-/* Going through the documents that need a look: one page at a time, its doubt in a bar at the foot. */
-body.on-review { overflow: hidden; }
-body.on-review #app .top:not(.static), body.on-review #app .nav, body.on-review #app > div > .fade-top, body.on-review #app > div > .fade-bottom { display: none; }
-body.on-review #app .page { padding: 0; }
+/* The pile of papers that need an answer, in its two sizes: on the desk, and grown over it (.dk-grown). Its card and
+   its column share their looks with the rest of the desk, in desk.css. */
 
-.rv { position: fixed; inset: 0; }
-.rv-top { position: fixed; top: calc(var(--safe-top) + var(--space-16)); right: max(var(--space-28), var(--safe-right), 50% - var(--width-shell-max) / 2); left: max(var(--space-28), var(--safe-left), 50% - var(--width-shell-max) / 2); z-index: var(--z-nav); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: var(--size-touch); pointer-events: none; }
-.rv-top > * { pointer-events: auto; }
-.rv-top > :last-child { justify-self: end; }
-.rv-round { position: relative; display: grid; place-items: center; width: var(--size-control-large); height: var(--size-control-large); border-radius: 50%; color: var(--colour-text-primary); }
-.rv-round[hidden] { display: none; }
-.rv-round::after { content: ''; position: absolute; inset: -2px; }
-.rv-round:hover { background-color: var(--glass-tint-solid); }
-.rv-prog { display: flex; flex-direction: column; align-items: center; gap: var(--space-6); font-size: var(--font-size-footnote); font-weight: var(--font-weight-medium); color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
-.rv-segs { display: flex; gap: 3px; width: min(320px, 46vw); }
-.rv-segs i { flex: 1; height: var(--size-meter); border-radius: 2px; background: var(--colour-fill-pressed); transition: background-color var(--duration-standard) var(--easing-out); }
-.rv-segs i.here { background: var(--colour-text-primary); }
-.rv-segs i.done { background: var(--colour-accent); }
-.rv-segs.one { overflow: hidden; border-radius: 2px; background: var(--colour-fill-pressed); }
-.rv-segs.one i { flex: none; transition: width var(--duration-standard) var(--easing-out); }
-.rv-prog[hidden] { display: none; }
-
-/* The page scrolls down; a finger moving sideways turns to the next one. */
-.rv-stage { position: absolute; inset: 0; overflow: hidden; touch-action: pan-y pinch-zoom; }
-.rv-stage.zoomed { touch-action: auto; }
-.rv-stage > .wait { position: absolute; inset: 0; display: grid; place-content: center; }
-.rv-sheet { position: absolute; inset: 0; overflow: hidden auto; padding: calc(var(--safe-top) + var(--space-96)) 0 calc(var(--rv-bar, 90px) + var(--space-64)); scrollbar-width: none; will-change: transform; }
-/* The pages keep their own place as they load, the same way in every browser. */
-.rv-sheet { overflow-anchor: none; }
-.rv-sheet::-webkit-scrollbar { display: none; }
-.rv-sheet.leaving { pointer-events: none; }
-.rv-pages { position: relative; display: flex; flex-direction: column; gap: var(--space-24); width: min(700px, 100% - 2 * var(--space-24)); margin-inline: auto; transform-origin: 0 0; }
-@media (width >= 1600px) { .rv-pages { width: 820px; } }
-.rv-page { position: relative; flex: none; margin: 0; padding: 0; aspect-ratio: auto; overflow: hidden; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); isolation: isolate; }
+/* ---- the paper ---- */
+.rv-stage { position: absolute; left: 14px; top: 32px; z-index: 2; width: 460px; pointer-events: none; }
+.dk-pile:not(.dk-grown) .rv-page:not([data-big]) { display: none; }
+.rv-pages { position: relative; display: flex; flex-direction: column; gap: var(--space-24); margin-inline: auto; transform-origin: 0 0; }
+.rv-page { position: relative; container-type: inline-size; flex: none; margin: 0; padding: 0; aspect-ratio: auto; overflow: hidden; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); isolation: isolate; }
 .rv-page img { display: block; width: 100%; height: auto; user-select: none; mix-blend-mode: multiply; }
 .rv-pic { display: grid; align-items: start; mix-blend-mode: multiply; }
 .rv-pic > img { grid-area: 1 / 1; }
@@ -43,120 +17,146 @@ body.on-review #app .page { padding: 0; }
 .rv-page.loading:has(.page-soft) { aspect-ratio: auto; }
 .rv-page.loading img.page-soft { height: auto; }
 .rv-nopage { padding: var(--space-24); color: var(--colour-ink-secondary); text-align: center; }
-.rv-mark { position: absolute; display: none; border-radius: 3px; outline: 1px solid var(--colour-ink-secondary); outline-offset: 2px; mix-blend-mode: multiply; pointer-events: none; transition: background-color var(--duration-quick) var(--easing-out), outline-color var(--duration-quick) var(--easing-out); }
+.rv-mark { position: absolute; display: none; border-radius: 3px; outline: 1px solid var(--colour-ink-secondary); outline-offset: 2px; mix-blend-mode: multiply; pointer-events: none; transition: background-color var(--duration-quick) var(--easing-out), outline-color var(--duration-quick) var(--easing-out), box-shadow var(--duration-quick) var(--easing-out); }
 .rv-mark.shown { display: block; }
 .rv-page.loading .rv-mark { display: none; }
-.rv-mark.cur { background-color: var(--colour-mark); outline: 2px solid var(--colour-accent); }
+/* In proportion to the page, so that it looks the same in both sizes. */
+.rv-mark.cur { background-color: var(--colour-mark); outline-color: transparent; box-shadow: 0 0 0 .5cqw var(--colour-mark), 0 0 0 .95cqw var(--colour-accent); }
+/* A locked file, or one that could not be opened. */
+.rv-page.blank { display: grid; place-content: center; aspect-ratio: 1 / var(--paper-ratio); background-color: #e4dfd3; color: #8a8376; }
+/* Printed on the same paper as the one on top. */
+:is(.rv-stage, .rv-under, .rv-pip) .dk-pg.has-image { background: var(--colour-paper); }
+:is(.rv-stage, .rv-under, .rv-pip) .dk-pg img { mix-blend-mode: multiply; }
+.rv-under > div { position: absolute; left: 14px; top: 32px; z-index: 1; width: 460px; }
 
-/* Documents held up by one thing, answered once. */
-.rv-fan { position: relative; width: min(420px, 66vw); aspect-ratio: 1 / var(--paper-ratio); margin: var(--space-24) auto 0; }
-.rv-fan .paper { position: absolute; inset: 0; padding: 0; overflow: hidden; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); transform-origin: 50% 110%; isolation: isolate; }
-.rv-fan img { display: block; width: 100%; mix-blend-mode: multiply; }
-.rv-fan .paper:nth-child(1) { z-index: 2; transform: rotate(-3.2deg); }
-.rv-fan .paper:nth-child(2) { z-index: 1; transform: rotate(3.4deg); }
-.rv-fan .paper:nth-child(3) { transform: rotate(7deg); }
+/* All of it opens the pile; the round button at its corner says so. */
+.rv-look { position: absolute; left: 14px; top: 32px; z-index: 3; width: 460px; aspect-ratio: 210 / 297; border-radius: var(--radius-page); }
+.rv-look:focus-visible { outline-offset: 5px; }
+.rv-look > span { position: absolute; top: -13px; right: -13px; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #3a332c; color: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / 40%); transition: background-color var(--duration-quick) var(--easing-spring), scale var(--duration-quick) var(--easing-spring); }
+:root[data-theme='light'] .rv-look > span { background: #fffdf8; color: #2b2417; box-shadow: 0 2px 8px rgb(60 45 20 / 30%); }
+@media (hover: hover) { :root .rv-look:hover > span { background: var(--colour-accent); color: var(--colour-on-accent); scale: 1.08; } }
+:is(.rv-look, .rv-under, .rv-strip, .rv-foot, .rv-facts, .rv-bar, .rv-skip, .rv-told, .rv-left, .dk-ask-top)[hidden] { display: none; }
 
-/* The doubt and its answers. The main button never moves from one document to the next. */
-.rv-bar { position: fixed; bottom: calc(var(--safe-bottom) + var(--space-20) + var(--rv-kb, 0px)); left: 50%; z-index: var(--z-bar); display: grid; grid-template: 'q acts' auto 'chips chips' auto / minmax(0, 1fr) auto; align-items: center; gap: var(--space-12) var(--space-20); width: min(700px, 100% - 2 * var(--space-24)); padding: var(--space-12) var(--space-14) var(--space-12) var(--space-24); border-radius: var(--radius-modal); translate: -50% 0; animation: fade-in var(--duration-standard) var(--easing-out) both, rise-in var(--duration-standard) var(--easing-spring) both; }
-.rv-bar[hidden] { display: none; }
-.rv-q { grid-area: q; min-width: 0; outline: none; }
-.rv-name { margin-bottom: var(--space-2); overflow: hidden; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
-.rv-name span { font-weight: var(--font-weight-medium); color: var(--colour-text-primary); }
-.rv-why { font-size: var(--font-size-callout); line-height: var(--line-height-snug); color: var(--colour-text-secondary); text-wrap: pretty; }
-.rv-why b { margin-right: var(--space-4); font-weight: var(--font-weight-medium); color: var(--colour-accent); }
-.rv-val { margin-top: var(--space-2); font-family: var(--font-display); font-size: var(--font-size-title-3); font-weight: var(--font-weight-semibold); line-height: var(--line-height-snug); letter-spacing: var(--letter-spacing-title-2); color: var(--colour-text-strong); overflow-wrap: anywhere; text-wrap: balance; }
-.rv-val .field { max-width: 340px; margin: var(--space-4) 0 0 -4px; font-family: var(--font-text); font-weight: var(--font-weight-regular); letter-spacing: 0; }
-.rv-chips { grid-area: chips; display: flex; flex-wrap: wrap; gap: var(--space-8); min-width: 0; max-height: 30vh; overflow-y: auto; margin-left: -4px; padding: var(--space-2) 0; }
-.rv-chips:empty { display: none; }
-.rv-chips .chip { position: relative; max-width: 100%; overflow: hidden; }
-.rv-chips .chip .t { overflow: hidden; line-height: var(--line-height-body); text-overflow: ellipsis; white-space: nowrap; }
+/* ---- the question ---- */
+.rv-bar.dk-ask { max-height: calc(100% - 40px); overflow-y: auto; }
+.rv-q { outline: none; }
+.rv-left { flex: none; margin: -5px -10px -5px 0; padding: 5px 10px; border-radius: var(--radius-pill); font-variant-numeric: tabular-nums; transition: background-color var(--duration-quick) var(--easing-spring); }
+@media (hover: hover) { .rv-left:hover { background: var(--colour-fill); color: var(--colour-text-primary); } }
+.dk-ask .rv-lab { display: none; }
+.dk-col .rv-lab { margin-bottom: 8px; font-size: var(--font-size-callout); font-weight: var(--font-weight-semibold); color: var(--colour-accent); }
+.dk-col .dk-q:is(h2) { margin-top: 0; font-size: 28px; line-height: 1.15; letter-spacing: var(--letter-spacing-title); }
+.rv-answers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+.rv-answers > :is(.rv-chips, .rv-field, .rv-acts) { display: contents; }
 /* An answer is read before it is pressed, so a long one wraps. */
-.rv-chips :is(.chip, .btn), .answers :is(.chip, .btn.primary) { height: auto; min-height: var(--size-control); padding-block: var(--space-6); white-space: normal; text-align: start; overflow-wrap: anywhere; }
-:is(.rv-chips, .answers) .chip .t { line-height: var(--line-height-snug); white-space: normal; }
-.rv-chips .btn.primary { min-width: 132px; max-width: 100%; }
-/* One line is still a pill; several lines keep their words out of the corners. */
-.rv-chips :is(.chip, .btn) { border-radius: var(--radius-modal); }
-.rv-acts { grid-area: acts; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-4); }
-.rv-acts .btn.primary { min-width: 132px; height: var(--size-control-large); margin-left: var(--space-4); }
-.rv-bar[aria-busy='true'] .rv-acts, .rv-bar[aria-busy='true'] .rv-chips > *, .rv-acts .btn[aria-busy] { opacity: var(--opacity-disabled); }
-.rv-swap { animation: fade-in var(--duration-quick) var(--easing-out) both; }
-@media (width >= 1100px) {
-  .rv-bar { grid-template: 'q chips acts' auto / minmax(0, 360px) minmax(0, 1fr) auto; column-gap: var(--space-28); width: min(1060px, 100% - 2 * var(--space-24)); min-height: 76px; }
-  .rv-chips:empty { display: flex; }
-}
-/* The main button stays the same distance from the foot, however tall the question is. */
-@media (width >= 700px) {
-  .rv-bar { padding-bottom: var(--space-16); }
-  .rv-acts, .rv-chips { align-self: end; }
-}
-/* Chips below the question stop short of the buttons, so that they do not push them up. */
-@media (700px <= width < 1100px) {
-  .rv-bar:where(:not(.editing)) { grid-template-areas: 'q acts' 'chips acts'; }
-}
-@media (width < 700px) {
-  .rv-top { top: calc(var(--safe-top) + var(--space-10)); right: var(--space-16); left: var(--space-16); }
-  .rv-round { width: var(--size-touch); height: var(--size-touch); }
-  .rv-sheet { padding-top: calc(var(--safe-top) + var(--space-64)); }
-  .rv-pages { width: calc(100% - 2 * var(--space-16)); }
-  .rv-bar { grid-template: 'q' auto 'chips' auto 'acts' auto / minmax(0, 1fr); bottom: calc(var(--safe-bottom) + var(--space-10) + var(--rv-kb, 0px)); width: calc(100% - var(--space-24)); padding: var(--space-16); row-gap: var(--space-12); border-radius: var(--radius-sheet); }
-  .rv-chips { margin-left: 0; }
-  .rv-chips .chip { min-height: var(--size-touch); }
-  .rv-chips .btn.primary { flex: 1 0 100%; min-height: var(--size-control-sheet); font-size: var(--font-size-headline); text-align: center; }
-  .rv-bar.editing .rv-chips { max-height: 44vh; }
-  .rv-val .field { max-width: none; margin-left: 0; }
-  .rv-acts .btn { height: var(--size-control-sheet); }
-  .rv-acts .icon-btn { width: var(--size-touch); height: var(--size-touch); margin-left: -6px; }
-  .rv-acts .btn.primary { flex: 1; height: var(--size-control-sheet); font-size: var(--font-size-headline); }
-}
-/* Skip takes what is left of the last line of answers, so that the page keeps the room. */
-@media (width < 700px) and (height >= 500px) {
-  .rv-bar:not(.editing, .tall, [hidden]) { display: flex; flex-wrap: wrap; gap: var(--space-8); max-height: 70dvh; overflow-y: auto; }
-  .rv-bar:not(.editing, .tall) .rv-q { flex: 1 0 100%; margin-bottom: var(--space-4); }
-  .rv-bar:not(.editing, .tall) .rv-chips { display: contents; }
-  .rv-bar:not(.editing, .tall) .rv-acts { flex: 1 0 auto; }
-}
-/* On a phone on its side a bar at the foot would cover half the page, so it stands in a column beside it. */
-@media (orientation: landscape) and (height < 500px) and (width < 1100px) {
-  body.on-review { --rv-side: min(300px, 36vw); }
-  /* The end of the pile has no bar, and takes the whole width. */
-  .rv:not(:has(> .rv-bar[hidden])) > :is(.rv-stage, .fade-top) { right: calc(var(--rv-side) + var(--safe-right)); }
-  .rv-stage { left: var(--safe-left); }
-  .rv-top { top: calc(var(--safe-top) + var(--space-8)); right: calc(var(--rv-side) + var(--safe-right) + var(--space-12)); left: max(var(--space-12), var(--safe-left)); }
-  .rv-round { width: var(--size-touch); height: var(--size-touch); }
-  .rv-sheet { padding: calc(var(--safe-top) + var(--space-64)) 0 var(--space-16); }
-  /* Nothing floats over the foot of the page here. */
-  .rv > .fade-bottom { display: none; }
-  .rv > .fade-top { height: calc(var(--safe-top) + var(--space-64)); background: linear-gradient(var(--colour-bg) calc(var(--safe-top) + 50px), transparent); }
-  .rv-pages { width: min(700px, 100% - 2 * var(--space-16)); }
-  .rv-bar { top: calc(var(--safe-top) + var(--space-8)); right: max(var(--space-8), var(--safe-right)); bottom: calc(var(--safe-bottom) + var(--space-8) + var(--rv-kb, 0px)); left: auto; grid-template: 'q' minmax(max-content, 1fr) 'chips' minmax(var(--size-touch), auto) 'acts' auto / minmax(0, 1fr); width: calc(var(--rv-side) - var(--space-8)); padding: var(--space-12); row-gap: var(--space-12); overflow-y: auto; border-radius: var(--radius-sheet); translate: none; }
-  .rv-q { align-self: stretch; }
-  /* The answers scroll, so that what is under them stays on screen. */
-  /* With no answers to show, their row would still take the room a keyboard leaves. */
-  .rv-bar:has(> .rv-chips:empty) { grid-template-rows: minmax(max-content, 1fr) 0 auto; }
-  .rv-chips { align-self: stretch; align-content: flex-start; min-height: 0; max-height: none; margin-left: 0; overflow-y: auto; }
-  .rv-chips .chip { min-height: var(--size-touch); }
-  .rv-chips .btn.primary { flex: 1 0 100%; min-height: var(--size-control-sheet); text-align: center; }
-  .rv-val .field { max-width: none; margin-left: 0; }
-  .rv-acts { flex-wrap: wrap; }
-  .rv-acts .btn { height: var(--size-control-sheet); }
-  .rv-acts .icon-btn { width: var(--size-touch); height: var(--size-touch); }
-  .rv-acts .btn.primary { flex: 1; height: var(--size-control-sheet); margin-left: 0; }
-}
-:where(body.on-review) .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + var(--rv-bar, 90px) + var(--space-12)); }
-body.on-review .toast.behind { display: none; }
-@media (orientation: landscape) and (height < 500px) and (width < 1100px) {
-  :where(body.on-review) .toasts { right: calc(var(--rv-side) + var(--safe-right)); bottom: calc(var(--safe-bottom) + var(--space-12)); }
-}
-
-.rv-end { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--space-8); padding: var(--space-24); text-align: center; }
-.rv-end .passkey-ring { margin-bottom: var(--space-12); }
-.rv-end h2 { outline: none; }
-.rv-end p { max-width: 34ch; text-wrap: balance; }
-.rv-end .actions { display: flex; flex-flow: row wrap; justify-content: center; margin-top: var(--space-20); }
-
-.rv-flag { align-self: center; margin-left: var(--space-8); color: var(--colour-accent); }
+.rv-answers .btn { height: auto; min-height: 40px; max-width: 100%; padding-block: var(--space-6); border-radius: 20px; white-space: normal; overflow-wrap: anywhere; }
+.rv-answers > .rv-skip { margin: 0 -8px 0 auto; color: var(--colour-text-secondary); }
+.rv-answers.tall { flex-direction: column; align-items: stretch; margin-top: 24px; }
+.rv-answers.tall .btn { min-height: 48px; border-radius: 24px; font-size: var(--font-size-headline); }
+/* The box in the answers' place. */
+.editing .rv-answers { flex-direction: row; align-items: center; margin-top: 14px; }
+.editing .rv-chips:not(:empty) { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 8px; max-height: 30vh; overflow-y: auto; }
+.rv-chips .chip { max-width: 100%; height: auto; min-height: var(--size-control); padding-block: var(--space-6); white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.rv-chips .chip .t { line-height: var(--line-height-snug); }
+.rv-field .field { flex: 1; min-width: 0; height: 40px; }
+.editing .rv-answers.tall .btn { min-height: 40px; border-radius: 20px; font-size: var(--font-size-body); }
+.tall .rv-field .field { flex: 1 0 100%; height: 48px; margin-top: 8px; }
+.editing .rv-answers > .rv-skip { display: none; }
+.rv-now { margin-top: 12px; font-size: var(--font-size-footnote); line-height: 1.4; color: var(--colour-text-secondary); overflow-wrap: anywhere; }
+.rv-wrong { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: var(--font-size-callout); line-height: 1.4; color: var(--colour-bad); }
+.rv-wrong p { min-width: 0; overflow-wrap: anywhere; }
+.rv-wrong .btn { flex: none; }
+:is(.rv-now, .rv-wrong):empty { display: none; }
 .rv-problem { color: var(--colour-bad); }
 .rv-problem:empty { display: none; }
+.rv-bar[aria-busy='true'] .rv-answers, .rv-skip[aria-busy] { opacity: var(--opacity-disabled); }
+/* Asked before what is typed is lost. */
+.rv-leave { margin-top: 20px; padding: 16px; border-radius: 16px; background: var(--colour-accent-wash); font-size: var(--font-size-callout); line-height: 20px; }
+.rv-leave b { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
+.rv-leave p { margin-top: 2px; color: var(--colour-text-secondary); overflow-wrap: anywhere; }
+.rv-leave .dk-acts { margin-top: 12px; }
+.asked :is(.rv-answers, .rv-now, .rv-wrong) { display: none; }
+
+/* ---- grown: the pages at the left, the question beside them ---- */
+.dk-pile.dk-grown { display: grid; grid-template-columns: minmax(0, 1fr) 400px; }
+.dk-grown .rv-stage { position: relative; inset: auto; z-index: auto; width: auto; min-height: 0; overflow: hidden; background: var(--dk-well); touch-action: pan-y pinch-zoom; pointer-events: auto; }
+.dk-grown .rv-stage.zoomed { touch-action: auto; }
+.rv-stage > .wait { position: absolute; inset: 0; display: grid; place-content: center; }
+/* The pages keep their own place as they load, the same way in every browser. */
+.dk-grown .rv-sheet { position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain; overflow-anchor: none; padding: 36px 0 60px; scrollbar-width: none; will-change: transform; }
+.dk-grown .rv-sheet::-webkit-scrollbar { display: none; }
+.dk-grown .rv-pages { width: min(640px, 100% - 56px); }
+.rv-bar.dk-col { min-height: 0; overflow: hidden; }
+.dk-col .rv-body { display: flex; flex: 1; flex-direction: column; min-height: 0; margin: -4px -36px; padding: 4px 36px; overflow-y: auto; overscroll-behavior: contain; }
+.dk-col .rv-body > * { flex: none; }
+.dk-col .rv-facts { margin-top: auto; }
+.rv-facts a { color: inherit; }
+@media (hover: hover) { .rv-facts a:hover { text-decoration: underline; } }
+.rv-foot { display: flex; flex: none; justify-content: space-between; margin: 20px -14px 0; }
+.rv-told { display: none; }
+.rv-strip { position: absolute; top: 24px; right: 84px; z-index: 3; display: flex; align-items: center; gap: 8px; width: 280px; height: 40px; }
+.rv-pip { position: relative; flex: none; width: 28px; border-radius: 3px; transition: translate var(--duration-quick) var(--easing-spring); }
+.rv-pip .dk-pg { border-radius: 3px; opacity: .55; transition: opacity var(--duration-quick) var(--easing-spring); }
+.rv-pip .dk-pg > svg { width: 14px; height: 14px; }
+@media (hover: hover) { .rv-pip:hover { translate: 0 -2px; } .rv-pip:hover .dk-pg { opacity: 1; } }
+.rv-pip:active { translate: 0 -1px; }
+.rv-pip:focus-visible { outline-offset: 6px; }
+.rv-pip[aria-current] { box-shadow: 0 0 0 2px var(--dk-wood-up), 0 0 0 4px var(--colour-accent); }
+.rv-pip[aria-current] .dk-pg { opacity: 1; }
+.rv-pip .tick { position: absolute; right: -5px; bottom: -5px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--colour-ok); color: #0b2417; }
+:root[data-theme='light'] .rv-pip .tick { color: #fff; }
+.rv-pip .tick svg { width: 12px; height: 12px; stroke-width: 3; }
+.rv-more { font-size: var(--font-size-footnote); font-variant-numeric: tabular-nums; color: var(--colour-text-secondary); }
+
+@media (width < 1180px) {
+  .dk-ask .rv-answers { gap: 6px; }
+  .dk-ask .rv-answers .btn { padding-inline: 15px; }
+}
+@media (900px <= width < 1180px) {
+  .rv-stage, .rv-under > div, .rv-look { left: 8px; width: calc(100% - 16px); }
+  .dk-pile.dk-grown { grid-template-columns: minmax(0, 1fr) 360px; }
+  .dk-col .rv-body { margin-inline: -28px; padding-inline: 28px; }
+  .rv-strip { right: 76px; width: 256px; }
+}
+
+/* ---- one column: grown it is the whole screen, the question at its foot ---- */
+@media (width < 900px) {
+  .rv-stage, .rv-under > div, .rv-look { top: 26px; width: calc(100% - 28px); }
+  .rv-look > span { top: -11px; right: -9px; width: 44px; height: 44px; }
+  .dk .dk-pile.dk-grown { display: flex; flex-direction: column; height: calc(100% - var(--rv-kb, 0px)); }
+  .dk-grown .rv-stage { flex: 1; margin-top: 76px; }
+  .dk-grown .rv-sheet { padding: 20px 0 24px; }
+  .dk-grown .rv-pages { width: min(640px, 100% - 32px); }
+  .rv-strip { top: 14px; right: 72px; left: 12px; gap: 16px; width: auto; height: 48px; padding: 0 4px; overflow-x: auto; scrollbar-width: none; }
+  .dk-grown::before { content: ''; position: absolute; inset: 0 0 auto; z-index: 2; height: 76px; background: var(--dk-wood-up); box-shadow: 0 1px 0 var(--colour-line); }
+  .rv-bar.dk-col { z-index: 1; background: var(--dk-wood-up); }
+  .dk-col .rv-body { margin: -4px -16px; padding: 4px 16px; }
+  .dk-col .rv-lab { margin-bottom: 4px; }
+  .dk-col .dk-q:is(h2) { font-size: 22px; }
+  .rv-answers.tall { flex-direction: row; align-items: center; margin-top: 14px; }
+  .rv-answers.tall .btn { flex: 1 1 auto; min-height: 44px; border-radius: 22px; font-size: var(--font-size-body); }
+  .editing .rv-answers.tall .btn { flex: none; min-height: 44px; border-radius: 22px; }
+  .rv-foot { margin: 8px -10px 0; }
+  .rv-told:not([hidden]) { display: inline-flex; }
+  .dk-grown:not(.told) .rv-facts { display: none; }
+}
+/* A finger. */
+@media (pointer: coarse) {
+  .rv-answers .btn, .rv-chips .chip, .rv-foot .btn, .rv-wrong .btn { min-height: var(--size-touch); }
+  .rv-field .field { height: var(--size-touch); font-size: var(--font-size-field-touch); }
+  .rv-left { min-height: var(--size-touch); margin-block: -14px; }
+  .rv-pip::after { content: ''; position: absolute; inset: -6px -8px; }
+}
+/* On a phone on its side a question at the foot would leave no page, so it stands in a column beside it. */
+@media (orientation: landscape) and (height < 500px) and (width < 1100px) {
+  .dk .dk-pile.dk-grown { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) min(300px, 36vw); top: 0; height: calc(100% - var(--rv-kb, 0px)); padding: 0 var(--safe-right) 0 var(--safe-left); }
+  .dk-grown .rv-stage { margin-top: 0; }
+  .dk-grown::before { display: none; }
+  .rv-bar.dk-col { max-height: none; padding: 68px 16px calc(var(--safe-bottom) + 8px); box-shadow: -1px 0 0 var(--colour-line); }
+  .dk-col .rv-body { margin: -4px -16px; padding: 4px 16px; }
+  .rv-strip { left: auto; right: calc(var(--safe-right) + 72px); width: calc(min(300px, 36vw) - 88px); }
+}
+
+/* ---- where the same is asked elsewhere: the document's page and the Library ---- */
 .arrivals-head .btn.primary { margin-left: auto; }
 .callout .c-actions { flex-wrap: wrap; }
 .c-ask { margin-top: var(--space-4); font-weight: var(--font-weight-semibold); color: var(--colour-text-primary); }
@@ -166,4 +166,3 @@ body.on-review .toast.behind { display: none; }
 .answers .btn.primary { min-height: var(--size-control-small); padding-block: var(--space-4); }
 .answers[aria-busy] { opacity: var(--opacity-disabled); }
 @media (pointer: coarse) { .answers :is(.chip.small, .btn.primary) { min-height: var(--size-touch); } }
-@media (prefers-reduced-motion: reduce) { .rv-swap, .rv-bar { animation: none; } }

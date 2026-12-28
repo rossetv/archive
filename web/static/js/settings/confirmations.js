@@ -21,11 +21,11 @@ export function confirmations(p, data, toSend) {
       toSend(true);
       return;
     }
-    const answer = await saveNow(p, 'confirmations', (copy) => { copy.on = on; }, { undo: () => toggle.set(!on) });
-    if (answer) {
+    const done = (answer) => {
       data.conf = answer;
-      draw();
-    }
+      if (p.open) draw();
+    };
+    await saveNow(p, 'confirmations', (copy) => { copy.on = on; }, { done, undo: () => toggle.set(!on) });
   });
 
   function test(button) {

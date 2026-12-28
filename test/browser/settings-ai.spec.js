@@ -463,3 +463,25 @@ test('a panel filled anew leaves no older round of asking how far the rebuild is
   expect(asked - from).toBeGreaterThan(0);
   expect(asked - from).toBeLessThanOrEqual(2);
 });
+
+test('a model saved only on trying again is the one Try it tries', async ({ page, expectError }) => {
+  await faked(page, () => {});
+  expectError(0, '/api/settings/ai');
+  let lost = false;
+  await page.route('**/api/settings/ai', (route) => {
+    if (route.request().method() !== 'PUT' || lost) return route.fallback();
+    lost = true;
+    return route.abort();
+  });
+  const tried = [];
+  await page.route('**/api/settings/ai/try', (route) => {
+    tried.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true, message: 'It works.' } });
+  });
+  await page.goto('/#/settings/ai');
+  await menu(page, FILES).selectOption('openai/gpt-4.1');
+  await panel(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(panel(page).locator('.saved-mark')).toHaveText('Saved');
+  await panel(page).getByRole('button', { name: `Try it: ${FILES}` }).click();
+  await expect.poll(() => tried.map((t) => t.model)).toEqual(['gpt-4.1']);
+});

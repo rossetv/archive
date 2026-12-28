@@ -199,22 +199,26 @@ export const panel = {
       for (const el of warnings) el.hidden = !firstPick();
     }
 
-    async function save(steps, at, from) {
+    // then() follows a save, while the panel is still there.
+    async function save(steps, at, from, then) {
       going = { ...going, ...steps };
-      const answer = await saveNow(p, 'ai', (copy) => { for (const [k, choice] of Object.entries(steps)) copy[k] = plain(choice); },
-        { at, undo: () => { pending = {}; going = {}; drawJobs(); } });
-      for (const k of Object.keys(steps)) if (going[k] === steps[k]) delete going[k];
-      if (!answer) return false;
-      // The panel may have been closed since: the save is made and the tile read anew all the same.
-      if (!p.open) { p.ctx.refreshMe().catch(() => {}); return true; }
-      s = answer;
-      learn();
-      pending = {};
-      if (from) tell(rows[from].said, true, startedAgain(answer.restarted).trim());
-      drawJobs();
-      poll();
-      after();
-      return true;
+      const settle = () => { for (const k of Object.keys(steps)) if (going[k] === steps[k]) delete going[k]; };
+      const done = (answer) => {
+        settle();
+        // The panel may have been closed since: the save is made and the tile read anew all the same.
+        if (!p.open) { p.ctx.refreshMe().catch(() => {}); return; }
+        s = answer;
+        learn();
+        pending = {};
+        if (from) tell(rows[from].said, true, startedAgain(answer.restarted).trim());
+        drawJobs();
+        poll();
+        after();
+        then?.();
+      };
+      await saveNow(p, 'ai', (copy) => { for (const [k, choice] of Object.entries(steps)) copy[k] = plain(choice); },
+        { at, done, undo: () => { pending = {}; going = {}; drawJobs(); } });
+      settle();
     }
 
     function set(step, choice) {
@@ -313,13 +317,14 @@ export const panel = {
 
       function remove(row) {
         confirmDialog(p.ctx, { title: `Remove the ${label} key?`, desc: 'Steps that use it stop working until you add another key.', label: 'Remove', at: row }, async () => {
-          const answer = await saveNow(p, 'ai', (copy) => { copy[`${provider}_key`] = null; }, { at: row });
-          if (!answer) return;
-          s = answer;
-          forget(provider);
-          tell(said, true, '');
-          drawAll();
-          after();
+          const done = (answer) => {
+            s = answer;
+            forget(provider);
+            tell(said, true, '');
+            drawAll();
+            after();
+          };
+          await saveNow(p, 'ai', (copy) => { copy[`${provider}_key`] = null; }, { at: row, done });
         });
       }
 
@@ -393,13 +398,17 @@ export const panel = {
         const m = fit.find((x) => x.recommended) || fit[0];
         return m && { provider, model: m.id };
       };
+      const thenSearch = () => {
+        const embed = offerSearch && best('embed');
+        if (embed && p.open && !s.embed.provider && s.read.provider && s.classify.provider) askEmbed(embed, 'Turn on search by meaning?', 'Turn it on');
+      };
       if (first && !s.read.provider && !s.classify.provider && !Object.keys(pending).length) {
         const read = best('read');
         const classify = best('classify');
-        if (!read || !classify || !await save({ read, classify })) return;
+        if (read && classify) await save({ read, classify }, undefined, undefined, thenSearch);
+        return;
       }
-      const embed = offerSearch && best('embed');
-      if (embed && p.open && !s.embed.provider && s.read.provider && s.classify.provider) askEmbed(embed, 'Turn on search by meaning?', 'Turn it on');
+      thenSearch();
     }
 
     /* ---------- what is wrong, and what is being done ---------- */

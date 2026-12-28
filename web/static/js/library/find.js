@@ -2,7 +2,7 @@
 import { askingSignIn } from '../api.js';
 import { h } from '../dom.js';
 import { drawAll } from '../library.js';
-import { fmtN, S, T, M, attr, ordered, opened, leaveBest, dropSearch, open } from './state.js';
+import { fmtN, S, T, M, attr, clearPicks, ordered, opened, leaveBest, dropSearch, open } from './state.js';
 import { commit, writeAddress, addressQuery } from './data.js';
 import { changed, clearAll, filterParams } from './filters.js';
 import * as meaning from './meaning.js';
@@ -380,11 +380,13 @@ function others() {
   });
 }
 
-// How many papers anywhere have the words, asked only where something else narrows them. Null until it is known.
+// How many papers anywhere answer the search, asked only where something else narrows it. Null until it is known.
+// Where the words all became filters, the search is those.
 function elsewhere() {
-  if (T.else?.q !== S.q || T.else.lib !== T.lib || T.else.base !== T.base) {
-    const asked = (T.else = { q: S.q, lib: T.lib, base: T.base, total: null });
-    M.ctx.api.get(`/api/documents?${new URLSearchParams({ q: S.q, limit: '1' })}`, { ask: false }).then((r) => {
+  const search = new URLSearchParams(S.q ? { q: S.q } : S.made).toString();
+  if (T.else?.search !== search || T.else.lib !== T.lib || T.else.base !== T.base) {
+    const asked = (T.else = { search, lib: T.lib, base: T.base, total: null });
+    M.ctx.api.get(`/api/documents?${search}&limit=1`, { ask: false }).then((r) => {
       if (T.else !== asked || T.lib !== asked.lib) return;
       asked.total = r.total;
       drawFound();
@@ -393,19 +395,32 @@ function elsewhere() {
   return T.else.total;
 }
 
+// The filters chosen by hand go, and those the words became stay: with no words left, they are the search.
+function everywhereRead() {
+  const made = S.made;
+  clearPicks();
+  for (const [k, v] of made) S.f[k].add(v);
+  S.made = made;
+  changed();
+}
+
 export function line() {
   if (!searching()) return null;
   let kids = null;
   if (!nothing()) {
-    const filters = chips();
-    const narrowed = S.q && placed().length;
-    const far = narrowed && T.loaded && !T.stale && T.matches ? elsewhere() : 0;
+    // Those chosen by hand stand first: only what follows was understood from the words.
+    const hand = new Set(placed().map(([k, v]) => `off:${k}:${v}`));
+    const all = chips();
+    const picked = all.filter((c) => hand.has(c.querySelector('[data-key]')?.dataset.key));
+    const rest = all.filter((c) => !picked.includes(c));
+    const far = hand.size && T.loaded && !T.stale && (!S.q || T.matches) ? elsewhere() : 0;
     kids = [
       note(),
-      !S.q && filters.length > 0 && h('span', null, 'Understood as'),
-      filters,
+      picked,
+      !S.q && rest.length > 0 && h('span', null, 'Understood as'),
+      rest,
       others(),
-      far > T.matches && link(`Look everywhere, ${papers(far)}`, clearAll),
+      far > T.matches && link(`Look everywhere, ${papers(far)}`, S.q ? clearAll : everywhereRead),
     ];
   }
   return h('div', { class: 'l-find l-find-line' }, kids);

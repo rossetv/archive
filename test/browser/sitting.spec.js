@@ -824,3 +824,16 @@ test.describe('a later list', () => {
     expect(show).toEqual(['problem', '1']);
   });
 });
+
+test('papers that start waiting for the key join the one step it has', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    w.paper(1);
+    w.paper(2, { cause: 'no_key' });
+    await w.open({});
+    w.paper(3, { cause: 'no_key' });
+    w.paper(4, { cause: 'no_key' });
+    await w.read();
+    return w.order();
+  });
+  expect(got).toEqual(['1', '2+4+3']);
+});

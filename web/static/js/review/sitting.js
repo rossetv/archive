@@ -587,7 +587,13 @@ function leaveOut(listed, asked, shown) {
 function add(rows) {
   const theirs = R.others ? rows.filter(notTheirs) : [];
   const last = R.steps.find((s) => s.others);
-  const steps = rows.filter((d) => !notTheirs(d)).map((d) => newStep([d]));
+  const mine = rows.filter((d) => !notTheirs(d));
+  // As they are laid out: without groups, one step holds all that waits for the key.
+  const held = R.groups ? [] : mine.filter(needsKey);
+  const steps = mine.filter((d) => !held.includes(d)).map((d) => newStep([d]));
+  const key = R.steps.find((s) => s.key && !s.done && !s.others);
+  if (key) key.docs.push(...held);
+  else if (held.length) steps.push(newStep(held));
   R.steps.splice(last ? R.steps.indexOf(last) : R.steps.length, 0, ...steps);
   if (last) last.docs.push(...theirs);
   else if (theirs.length) R.steps.push(newStep(theirs, { others: true }));

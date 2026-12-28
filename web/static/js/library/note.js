@@ -275,7 +275,10 @@ function render() {
   box.hidden = false;
   if (sig !== drawn) {
     drawn = sig;
+    // A paper that joins those the key holds up draws the note anew under whoever stands on its button.
+    const onKey = step.key && box.querySelector('.l-note-go') === document.activeElement;
     paint(step);
+    if (onKey) box.querySelector('.l-note-go')?.focus({ preventScroll: true });
   }
   // The count changes by itself, and the buttons in the foot are not typed into.
   const paper = box.firstElementChild;

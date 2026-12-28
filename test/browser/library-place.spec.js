@@ -602,6 +602,37 @@ test('Back and then Forward to the Library finds the place again', async ({ page
   expect((await list(page)).ids).toHaveLength(130);
 });
 
+test('the paper being read stays put as the window widens and on the way back up', async ({ page }) => {
+  await page.setViewportSize({ width: 1010, height: 600 });
+  const all = await longList(page);
+  // Taller than those further down, so that what the first ones take can only be guessed from there.
+  for (const d of all.slice(0, 60)) d.title = 'A letter about the boiler, the roof and the garden wall';
+  await page.goto(ALL);
+  await showAll(page);
+  await expect(card(page, all[0].id)).toHaveCount(0);
+  const stillThere = await reading(page);
+  // The place is noted a moment after the scrolling has settled, which nothing on the page says.
+  await page.waitForTimeout(150);
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await stillThere();
+  const moved = await page.evaluate(async () => {
+    const top = (el) => el.getBoundingClientRect().top;
+    let most = 0;
+    while (scrollY > 0) {
+      const el = [...document.querySelectorAll('.l-open .l-card')].find((c) => c.getBoundingClientRect().bottom > 0);
+      const by = Math.min(200, scrollY);
+      const to = top(el) + by;
+      scrollBy(0, -by);
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))));
+      most = Math.max(most, Math.abs(top(el) - to));
+    }
+    return most;
+  });
+  // A scroll position rounds to a pixel, and so does what is put right.
+  expect(moved).toBeLessThan(2);
+  await expect(card(page, all[0].id)).toBeInViewport();
+});
+
 test('a right-to-left name stands on its own in a line', async ({ page }) => {
   const all = await longList(page);
   all[0] = { ...all[0], status: 'ready', date: '2026-01-02', sender: { id: 1, name: 'שלום' } };

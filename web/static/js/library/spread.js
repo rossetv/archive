@@ -66,17 +66,37 @@ function empty(rec, b, height) {
   remember(rec, b, height);
 }
 
+// As its own style would say it, which a zoom does not change.
+const heightOf = (b) => b.el.getBoundingClientRect().height / zoomOf(b.el);
+
+// The first block with papers in sight.
+function inSight() {
+  for (const rec of laid) {
+    for (const { el, filled } of rec.blocks) {
+      const { top, bottom } = el.getBoundingClientRect();
+      if (filled && bottom > 0 && top < innerHeight) return { el, top };
+    }
+  }
+  return null;
+}
+
 function seen(entries) {
+  const coming = [];
   const going = [];
   for (const { target, isIntersecting } of entries) {
     const at = blockOf.get(target);
     if (!at || !target.isConnected) continue;
-    if (isIntersecting) fill(at.rec, at.b);
-    else if (at.b.filled && !held(target)) going.push(at);
+    if (isIntersecting && !at.b.filled) coming.push(at);
+    else if (!isIntersecting && at.b.filled && !held(target)) going.push(at);
   }
   // All are measured before any is changed. One that is not on show has no height to keep.
-  const tall = going.map(({ b }) => b.el.getBoundingClientRect().height / zoomOf(b.el));
+  const tall = going.map(({ b }) => heightOf(b));
+  const was = coming.length ? inSight() : null;
   going.forEach(({ rec, b }, i) => { if (tall[i]) empty(rec, b, tall[i]); });
+  for (const { rec, b } of coming) fill(rec, b);
+  // One that stood at an estimate moves what is below it, and not every browser holds the view.
+  const off = was ? was.el.getBoundingClientRect().top - was.top : 0;
+  if (Math.abs(off) >= 1) scrollBy(0, off);
 }
 
 function watch(el) {
@@ -118,7 +138,7 @@ function measured(entries) {
     rec.width = width;
     columns.set(target.className, cols);
     if (cols !== rec.cols) relay(rec, cols);
-    else if (was && Math.abs(width - was) >= 1) stretch(rec, width / was);
+    else if (was && Math.abs(width - was) >= 1) stretch(rec);
   }
 }
 
@@ -130,10 +150,12 @@ function hold(rec, was) {
 }
 
 // The same rows at a new width: the cards on show follow by themselves, and an emptied block is given the height its
-// cards will about have. Lines are as tall at any width.
-function stretch(rec, by) {
-  if (rec.cols > 1) {
-    for (const b of rec.blocks) if (!b.filled) b.el.style.height = `${parseFloat(b.el.style.height) * by}px`;
+// papers have in a filled one, rather than the first, whose large paper takes more room.
+function stretch(rec) {
+  const full = rec.blocks.find((b, i) => b.filled && i > 0) ?? rec.blocks[0];
+  if (full.filled) {
+    const each = heightOf(full) / (full.to - full.from);
+    for (const b of rec.blocks) if (!b.filled) b.el.style.height = `${each * (b.to - b.from)}px`;
   }
   hold(rec, anchor);
 }
@@ -282,18 +304,20 @@ export function reveal(id) {
 function note() {
   clearTimeout(timer);
   timer = setTimeout(() => {
-    anchor = null;
+    let first = null;
     for (const rec of laid) {
-      if (!rec.host.isConnected) continue;
+      const { width } = rec.host.getBoundingClientRect();
+      if (!width) continue;
+      // Already at a new width that is still to be answered: what is in sight now is not what was being read.
+      if (rec.width && Math.abs(width - rec.width) >= 1) return;
+      if (first) continue;
       const b = rec.blocks.find((x) => x.filled && x.el.getBoundingClientRect().bottom > 0);
       const el = b && [...b.el.querySelectorAll('.l-card')].find((c) => c.getBoundingClientRect().bottom > 0);
       if (!el) continue;
       const { top } = el.getBoundingClientRect();
-      if (top < innerHeight) {
-        anchor = { id: el.dataset.id, top };
-        return;
-      }
+      if (top < innerHeight) first = { id: el.dataset.id, top };
     }
+    anchor = first;
   }, 100);
 }
 

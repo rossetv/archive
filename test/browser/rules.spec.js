@@ -49,6 +49,28 @@ test('words, a move and a deletion each save by themselves, and a deleted line g
   await expect(press(page, 'Put it back')).toHaveCount(0);
 });
 
+// Answered in the server's place, once: a delete that is refused, or one that gets no answer and is refused when tried again.
+for (const lost of [false, true]) {
+  test(`a deletion refused${lost ? ' on trying again' : ''} brings the line back and no offer to add it twice`, async ({ page, expectError }) => {
+    await open(page);
+    const before = await texts(page);
+    if (lost) expectError(0, '/api/rules');
+    expectError(422, '/api/rules');
+    let asked = 0;
+    await page.route('**/api/rules', (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      asked += 1;
+      return lost && asked === 1 ? route.abort() : route.fulfill({ status: 422, json: { error: 'not today' } });
+    });
+    await line(page, 1).click();
+    await press(page, 'Delete').click();
+    if (lost) await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('alert')).toHaveText(/not today/i);
+    await expect(lines(page)).toHaveCount(before.length);
+    await expect(press(page, 'Put it back')).toHaveCount(0);
+  });
+}
+
 for (const way of ['the close button', 'Escape']) {
   test(`closing by ${way} keeps the words typed into a line`, async ({ page }) => {
     await open(page);

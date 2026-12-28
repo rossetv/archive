@@ -105,8 +105,9 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     if (made.length) offer(asking, { subject: { rules: made }, at: p.open ? slot : undefined });
   };
 
-  // change(copy) is made on the newest list; show() draws it here at once. then() follows once it is made.
-  const save = async (change, show, before = texts(), then) => {
+  // change(copy) is made on the newest list; show() draws it here at once. then() follows once it is made, refused()
+  // once it is taken back.
+  const save = async (change, show, before = texts(), then, refused) => {
     pending += 1;
     show?.();
     draw();
@@ -120,7 +121,7 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
       }
       then?.();
     };
-    const answer = await saveNow(p, 'rules', change, { done, undo: () => { adopt(); draw(); } });
+    const answer = await saveNow(p, 'rules', change, { done, undo: () => { adopt(); refused?.(); draw(); } });
     counted = 0;
     pending -= 1;
     return Boolean(answer);
@@ -157,7 +158,10 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
       gone.text = copy.rules[i].text;
       copy.rules.splice(i, 1);
       return true;
-    }, () => list.splice(at, 1)).then((done) => { if (!done && list.includes(rule)) deleted.splice(deleted.indexOf(gone), 1); draw(); });
+    }, () => list.splice(at, 1), texts(), undefined, () => {
+      // The line is on the sheet again, so putting it back would add it twice.
+      if (deleted.includes(gone)) deleted.splice(deleted.indexOf(gone), 1);
+    }).then(draw);
     say(`Line ${at + 1} deleted`);
     [...foot.querySelectorAll('.put-it-back')].pop()?.focus({ preventScroll: true });
   };

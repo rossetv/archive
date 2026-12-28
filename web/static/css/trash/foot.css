@@ -18,7 +18,7 @@
 
 /* Room for the messages beside the bar; narrower, they stand above it as everywhere. */
 @media (width >= 1280px) {
-  body:where(:has(.td-page > .bar)) .toasts { left: auto; right: max(var(--space-24), calc(50% - 620px)); bottom: calc(var(--safe-bottom) + 26px); align-items: flex-end; }
+  body:where(:has(.td-page > .bar)) .toasts { zoom: var(--window-scale); left: auto; right: max(var(--space-24), calc(50% - 620px)); bottom: calc(var(--safe-bottom) + 26px); align-items: flex-end; }
   body:where(:has(.td-page > .bar)) .toast { max-width: min(370px, calc(100vw - var(--space-24) * 2)); }
 }
 @media (700px <= width < 1280px) {

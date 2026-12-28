@@ -6,12 +6,15 @@ const spring = () => token('--easing-spring') || 'ease-out';
 
 const run = (el, frames, opts) => (still() || !el?.animate ? Promise.resolve() : el.animate(frames, opts).finished.then(() => {}, () => {}));
 const rectOf = (x) => (x instanceof Element ? x.getBoundingClientRect() : x);
+// A distance measured on screen is this many times too long as a length inside what a large window has grown.
+const zoomOf = (el) => el.currentCSSZoom || 1;
 
 // The move that puts el over the box of other.
 function over(el, other) {
   const a = el.getBoundingClientRect();
   const b = rectOf(other);
-  return { translate: `${b.left - a.left}px ${b.top - a.top}px`, scale: `${b.width / a.width || 1} ${b.height / a.height || 1}`, transformOrigin: '0 0' };
+  const zoom = zoomOf(el);
+  return { translate: `${(b.left - a.left) / zoom}px ${(b.top - a.top) / zoom}px`, scale: `${b.width / a.width || 1} ${b.height / a.height || 1}`, transformOrigin: '0 0' };
 }
 const IN_PLACE = { translate: '0 0', scale: '1 1', transformOrigin: '0 0' };
 
@@ -54,9 +57,10 @@ async function fly(el, fold, delay) {
   const f = art.getBoundingClientRect();
   if (!a.width || !f.width) return;
   const src = (sheet.matches('img') ? sheet : sheet.querySelector('img'))?.src;
+  const zoom = zoomOf(art);
   const flyer = h(src ? 'img' : 'div', {
     class: 'td-flyer', ...(src && { src, alt: '' }),
-    style: { left: `${a.left - f.left}px`, top: `${a.top - f.top}px`, width: `${a.width}px`, height: `${a.height}px` },
+    style: { left: `${(a.left - f.left) / zoom}px`, top: `${(a.top - f.top) / zoom}px`, width: `${a.width / zoom}px`, height: `${a.height / zoom}px` },
   });
   el.style.visibility = 'hidden';
   art.append(flyer);
@@ -68,8 +72,8 @@ async function fly(el, fold, delay) {
   const cut = Math.max(0, 1 - (f.height * 0.86) / (a.height * scale)) * 100;
   const flight = flyer.animate([
     { transform: 'none', clipPath: 'inset(0 0 0% 0)', easing: 'cubic-bezier(.45,0,.2,1)' },
-    { transform: `translate(${across}px, ${above}px) scale(${scale}) rotate(-2deg)`, clipPath: 'inset(0 0 0% 0)', offset: 0.62, easing: 'cubic-bezier(.4,0,.3,1)' },
-    { transform: `translate(${across}px, ${inside}px) scale(${scale})`, clipPath: `inset(0 0 ${cut}% 0)` },
+    { transform: `translate(${across / zoom}px, ${above / zoom}px) scale(${scale}) rotate(-2deg)`, clipPath: 'inset(0 0 0% 0)', offset: 0.62, easing: 'cubic-bezier(.4,0,.3,1)' },
+    { transform: `translate(${across / zoom}px, ${inside / zoom}px) scale(${scale})`, clipPath: `inset(0 0 ${cut}% 0)` },
   ], { duration: 860, delay, fill: 'both' });
   let shut;
   const opening = setTimeout(() => { shut = lean(fold, flyer); }, delay + 250);

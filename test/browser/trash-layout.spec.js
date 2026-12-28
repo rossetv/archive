@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll } = require('./support/helpers');
-const { trashAs } = require('./support/trash');
+const { trashAs, tray } = require('./support/trash');
 
 test.use({ standinFlags: ['-household', '-trash', '11'] });
 
@@ -167,6 +167,28 @@ test.describe('going home', () => {
     await expect.poll(() => page.evaluate(() => window.seen.most)).toBe(2);
     await nothingLeft(page);
     expect(await page.evaluate(() => window.seen)).toEqual({ most: 2, shutWhileFlying: 0, inFront: 0, landedWhileOpen: true });
+  });
+
+  test('in a very large window the desk is larger, and a paper sets off from where it stands', async ({ page }) => {
+    await at(page, 2560);
+    await page.setViewportSize({ width: 2560, height: 1440 });
+    await expect.poll(async () => (await box(page_(page))).width).toBeCloseTo(1640, 0);
+    const paper = tray(page).locator('.td-p', { has: page.getByRole('button', { name: `Put back ${HOUSEHOLD[0]}` }) });
+    await paper.hover({ position: { x: 60, y: 120 } });
+    await page.evaluate(() => new MutationObserver((_, watch) => {
+      const flyer = document.querySelector('.td-flyer');
+      if (!flyer) return;
+      watch.disconnect();
+      window.setOff = flyer.getBoundingClientRect().toJSON();
+    }).observe(document.body, { subtree: true, childList: true }));
+    // Where it stands risen, which is where it leaves from.
+    const stood = await paper.locator('.td-face').evaluate(async (el) => {
+      await Promise.all(el.parentElement.getAnimations().map((a) => a.finished));
+      return el.getBoundingClientRect().toJSON();
+    });
+    await paper.getByRole('button', { name: /^Put back / }).click();
+    const setOff = await (await page.waitForFunction(() => window.setOff)).jsonValue();
+    for (const side of ['x', 'y', 'width']) expect(Math.abs(setOff[side] - stood[side])).toBeLessThan(6);
   });
 
   test('the message waits for the paper to land, and is said also when the page is left meanwhile', async ({ page }) => {

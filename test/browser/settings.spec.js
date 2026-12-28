@@ -10,7 +10,7 @@ const IMPORTS = `
   import * as parts from './parts.js';
   import * as reads from './reads.js';
   import { confirmDialog } from './ui.js';
-  import { saveNow, serverForm } from './save.js';
+  import { held, post, saveNow, serverForm } from './save.js';
 `;
 const TITLES = { email: 'Email', users: 'People', account: 'You', claude: 'Claude', collections: 'Collections', signin: 'Sign-in', ai: 'AI', log: 'Log', overview: 'How things stand' };
 const plain = (area) => `
@@ -26,6 +26,7 @@ const AREAS = {
     };
     export const panel = { title: 'Email', width: 1080, height: 730, fill: async (p, arg) => {
       const mail = await reads.mail();
+      window.readAnew = reads.mail;
       const forged = parts.toggle('Turn away forged senders', mail.require_authenticated_sender,
         (on) => saveNow(p, 'mail', (copy) => { copy.require_authenticated_sender = on; }, { undo: () => forged.set(!on) }));
       const mailbox = () => p.turn('Email', () => {
@@ -576,6 +577,115 @@ test.describe('saving', () => {
     await expect(page.locator('.saved-mark.on')).toBeVisible();
   });
 
+  // A page with a form, on which a switch of its own can be pressed.
+  const formOn = (page, from) => page.route(/\/js\/settings\/log\.js$/, (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: `${IMPORTS}${plain('log').replace(/export const panel[\s\S]*/, '')}
+      export const panel = { title: 'Log', fill: async (p) => {
+        const read = await reads.mail();
+        window.readAnew = reads.mail;
+        p.body.append(h('div', { class: 'two' }, h('div', { class: 'side' }, parts.button('Change', () => p.turn('Log', () => {
+          const folder = h('input', { class: 'field', value: ${from}.read_folder });
+          return [parts.labelled('Folder', folder),
+            parts.button('Every 45 minutes', () => saveNow(p, 'mail', (copy) => { copy.interval_minutes = 45; })),
+            serverForm(p, 'mail', { fields: (copy) => { copy.read_folder = folder.value; } })];
+        })))));
+      } };`,
+  }));
+
+  test('a form goes by what its page was drawn from, though a tile has read somebody else’s change since', async ({ page, standin, expectError }) => {
+    expectError(409, '/api/settings/mail');
+    const sent = saves(page, '/api/settings/mail');
+    await formOn(page, 'read');
+    await board(page);
+    await openTile(page, 'Log');
+    await press(page, 'Change');
+    await page.getByLabel('Folder').fill('Mine');
+    // One's own save beside it is no reason to refuse the form.
+    await press(page, 'Every 45 minutes');
+    await expect(page.locator('.saved-mark.on')).toBeVisible();
+    await press(page, 'Test and save');
+    await expect(page.getByRole('button', { name: 'Change' })).toBeVisible();
+    expect(sent.map((x) => x.read_folder).at(-1)).toBe('Mine');
+
+    await press(page, 'Change');
+    await page.getByLabel('Folder').fill('Mine again');
+    await changedElsewhere(page, standin, { ...sent.at(-1), read_folder: 'Theirs' });
+    await page.evaluate(() => window.readAnew());
+    await press(page, 'Test and save');
+    await expect(page.getByRole('alert')).toContainText('Someone else changed this');
+    await expect(page.getByLabel('Folder')).toHaveValue('Mine again');
+    expect((await (await page.request.get('/api/settings/mail')).json()).read_folder).toBe('Theirs');
+  });
+
+  test('a page drawn from what is held now is saved, though the panel was filled before somebody else’s change', async ({ page, standin }) => {
+    const sent = saves(page, '/api/settings/mail');
+    await formOn(page, "held('mail')");
+    await board(page);
+    await openTile(page, 'Log');
+    await press(page, 'Change');
+    await press(page, 'Every 45 minutes');
+    await expect(page.locator('.saved-mark.on')).toBeVisible();
+    await press(page, 'Log');
+    await changedElsewhere(page, standin, { ...sent.at(-1), read_folder: 'Theirs' });
+    await page.evaluate(() => window.readAnew());
+    await press(page, 'Change');
+    await expect(page.getByLabel('Folder')).toHaveValue('Theirs');
+    await page.getByLabel('Folder').fill('Mine');
+    await press(page, 'Test and save');
+    await expect(page.getByRole('button', { name: 'Change' })).toBeVisible();
+    expect(sent.at(-1).read_folder).toBe('Mine');
+  });
+
+  test('a request that gets no answer does not hold up the saves after it for ever', async ({ page, expectError }) => {
+    expectError(0, '/api/settings/mail');
+    await page.clock.install();
+    // The browser's own limit on a request does not go by the page's clock.
+    await page.addInitScript(() => {
+      AbortSignal.timeout = (ms) => { const it = new AbortController(); setTimeout(() => it.abort(), ms); return it.signal; };
+    });
+    let silent = true;
+    await page.route('**/api/settings/mail', (route) => (silent ? undefined : route.fallback()));
+    await page.route(/\/js\/settings\/log\.js$/, (route) => route.fulfill({
+      contentType: 'text/javascript',
+      body: `${IMPORTS}${plain('log').replace(/export const panel[\s\S]*/, '')}
+        export const panel = { title: 'Log', fill: async (p) => { p.body.append(h('div', { class: 'sb-one' },
+          parts.button('Add an instruction', () => { post('rules', () => new Promise(() => {})); }),
+          parts.button('Every 45 minutes', () => saveNow(p, 'mail', (copy) => { copy.interval_minutes = 45; })))); } };`,
+    }));
+    const sent = saves(page, '/api/settings/mail');
+    await board(page);
+    await openTile(page, 'Log');
+    // What it is made from is read first, and that read gets no answer.
+    const asked = page.waitForRequest('**/api/settings/mail');
+    await press(page, 'Every 45 minutes');
+    await asked;
+    await page.clock.fastForward(61_000);
+    await expect(page.locator('.warn-line')).toBeVisible();
+    expect(sent).toEqual([]);
+
+    silent = false;
+    await press(page, 'Add an instruction');
+    await press(page, 'Every 45 minutes');
+    // Longer than anything that is meant to take long.
+    await page.clock.fastForward(181_000);
+    await expect.poll(() => sent.length).toBe(1);
+  });
+
+  test('a field said to be missing is not marked any more once it is filled in and tried', async ({ page }) => {
+    await board(page);
+    await openTile(page, 'Email');
+    await press(page, 'Change');
+    const folder = page.getByLabel('Folder');
+    await folder.fill('');
+    await press(page, 'Test and save');
+    await expect(folder).toHaveAttribute('aria-invalid', 'true');
+    await folder.fill('Refused');
+    await press(page, 'Test and save');
+    await expect(page.getByRole('alert')).toContainText('There is no such folder');
+    await expect(folder).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
   test('a save without an answer is not said to be saved, and trying again does not make it twice', async ({ page, expectError }) => {
     expectError(0, '/api/settings/mail');
     expectError(409, '/api/settings/mail');
@@ -852,6 +962,29 @@ test.describe('something does not load', () => {
     await press(page, 'Try again');
     await expect(page.getByRole('switch', { name: 'Turn away forged senders' })).toBeVisible();
   });
+});
+
+test('a turned page that does not load says why, and Try again draws it', async ({ page, expectError }) => {
+  expectError(500, '/api/settings/ai');
+  let broken = true;
+  await page.route('**/api/settings/ai', (route) => (broken ? route.fulfill({ status: 500, json: { error: 'the disk is full' } }) : route.fallback()));
+  await page.route(/\/js\/settings\/log\.js$/, (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: `${IMPORTS}${plain('log').replace(/export const panel[\s\S]*/, '')}
+      export const panel = { title: 'Log', fill: async (p) => { p.body.append(h('div', { class: 'two' }, h('div', { class: 'side' },
+        parts.button('Turn', () => p.turn('Log', async (el) => { el.append(h('p', null, 'Half of it')); await reads.ai(); return h('p', null, 'All of it'); }))))); } };`,
+  }));
+  await board(page);
+  await openTile(page, 'Log');
+  await press(page, 'Turn');
+  await expect(page.getByRole('alert')).toContainText('The disk is full');
+  await expect(page.getByText('Half of it')).toHaveCount(0);
+  broken = false;
+  await press(page, 'Try again');
+  await expect(page.getByText('All of it')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await press(panel(page, 'Log'), 'Log');
+  await expect(page.getByRole('button', { name: 'Turn' })).toBeVisible();
 });
 
 test.describe('the line at the top', () => {

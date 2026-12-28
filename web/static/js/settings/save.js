@@ -30,7 +30,7 @@
 //                    fn(copy) makes it, in its turn. Its answer is kept as the resource. Throws what fn throws
 //   words(p, field, resource, change, after)   is p.words()
 import { h } from '../dom.js';
-import { api } from '../api.js';
+import { api, SAVE_LIMIT } from '../api.js';
 import { askLeave, say, sentence } from './ui.js';
 
 const SOURCES = {
@@ -124,7 +124,7 @@ function build(resource, copy, was) {
 const PATHS = { user: '/api/users/', group: '/api/groups/', attribute: '/api/attributes/' };
 function send(resource, body) {
   const [kind, id] = split(resource);
-  return id === undefined ? api.put(SOURCES[kind][0], body) : api.patch(PATHS[kind] + id, body, { timeout: 60_000 });
+  return id === undefined ? api.put(SOURCES[kind][0], body) : api.patch(PATHS[kind] + id, body, { timeout: SAVE_LIMIT });
 }
 
 /* ---------- what was read ---------- */
@@ -138,11 +138,33 @@ const SHARES = { collections: FILING, 'collection-rules': FILING, group: FILING,
 let saves = 0;
 const savedAt = new Map();
 
+// What the open panel, and each form in it, was drawn from: { resource, version }. A form sends that version, however
+// often the resource is read again meanwhile, so that the server refuses it once somebody else has changed it.
+const drawn = new Set();
+const drawnOf = (resource) => [...drawn].find((x) => x.resource === resource && !x.form);
+function draws(resource, version) {
+  const it = drawnOf(resource);
+  if (it) it.version = version;
+  else drawn.add({ resource, version });
+}
+// A panel is filled anew.
+export const drawnAnew = () => drawn.clear();
+// One's own save takes them along.
+function follow(resource, sent, version) {
+  for (const it of drawn) if (it.resource === resource && it.version === sent) it.version = version;
+}
+
+const copyOf = (resource) => structuredClone(kept.get(resource));
 function keep(resource, data) {
   kept.set(resource, structuredClone(data));
   old.delete(resource);
+  if (!drawnOf(resource)) draws(resource, data.version);
+  follow(resource, undefined, data.version);
 }
-export const held = (resource) => structuredClone(kept.get(resource));
+export function held(resource) {
+  if (kept.has(resource)) draws(resource, kept.get(resource).version);
+  return copyOf(resource);
+}
 
 const asking = new Map();
 export function read(name) {
@@ -151,11 +173,14 @@ export function read(name) {
   // One asked for before a save may answer with what stood before it.
   if (going?.since === since) return going.answer;
   const [path, kind, rows] = SOURCES[name];
-  const answer = api.get(path).then((got) => {
+  const answer = api.get(path, { timeout: SAVE_LIMIT }).then((got) => {
     // What a save has answered meanwhile is newer than this.
     const newer = (resource) => (savedAt.get(resource) ?? 0) > since;
     if (!rows) { if (!newer(name)) keep(name, got); } else for (const [id, one] of rows(got)) if (!newer(`${kind}/${id}`)) keep(`${kind}/${id}`, one);
     return got;
+  }, (e) => {
+    // Nothing of a save has been sent yet, whatever became of this.
+    throw Object.assign(e, { unanswered: false });
   }).finally(() => { if (asking.get(name)?.answer === answer) asking.delete(name); });
   asking.set(name, { since, answer });
   return answer;
@@ -164,8 +189,7 @@ export function read(name) {
 async function newest(resource) {
   if (!kept.has(resource) || old.has(resource)) {
     const [kind] = split(resource);
-    // Nothing of the save has been sent yet, whatever becomes of this.
-    await read(LISTS[kind] || kind).catch((e) => { throw Object.assign(e, { unanswered: false }); });
+    await read(LISTS[kind] || kind);
   }
   if (!kept.has(resource)) throw new Error('This is gone. Someone else may have deleted it.');
   return kept.get(resource);
@@ -173,17 +197,24 @@ async function newest(resource) {
 
 /* ---------- one at a time ---------- */
 
+// Longer than any request that is meant to take long. One without an answer by then is not cut off: the next no longer
+// wait for it.
+const LINE_MS = 180_000;
 let line = Promise.resolve();
 function turn(fn) {
   const mine = line.then(fn);
-  line = mine.catch(() => {});
+  line = line.then(() => new Promise((next) => {
+    const late = setTimeout(next, LINE_MS);
+    mine.catch(() => {}).then(() => { clearTimeout(late); next(); });
+  }));
   return mine;
 }
 
-function answered(resource, answer) {
+function answered(resource, answer, sent) {
   const [kind, id] = split(resource);
   saves += 1;
   savedAt.set(resource, saves);
+  follow(resource, sent, answer?.version);
   // An answer without what was saved leaves it to be read again.
   if (answer && (id === undefined ? answer.version : 'name' in answer)) keep(resource, answer);
   else old.add(resource);
@@ -192,29 +223,30 @@ function answered(resource, answer) {
   if (kind === 'collections') for (const name of kept.keys()) if (name.startsWith('group/')) { savedAt.set(name, saves); old.add(name); }
 }
 
-const save = (resource, change, put) => turn(async () => {
-  const was = await newest(resource);
+// from: what the form saved was drawn from.
+async function made(resource, change, from) {
+  const was = { ...await newest(resource), ...(from?.version && { version: from.version }) };
   const copy = structuredClone(was);
-  if (change(copy) === false) return held(resource);
-  const body = build(resource, copy, was);
-  if (!Object.keys(body).length) return held(resource);
+  return change(copy) === false ? {} : build(resource, copy, was);
+}
+
+const save = (resource, change, put, from) => turn(async () => {
+  const body = await made(resource, change, from);
+  if (!Object.keys(body).length) return copyOf(resource);
   const answer = await (put ? put(body) : send(resource, body));
-  answered(resource, answer);
+  answered(resource, answer, body.version);
   return answer;
 });
 
 export const post = (resource, fn) => turn(async () => {
-  const answer = await fn(structuredClone(await newest(resource)));
-  answered(resource, answer);
+  const was = await newest(resource);
+  const { version } = was;
+  const answer = await fn(structuredClone(was));
+  answered(resource, answer, version);
   return answer;
 });
 
-export async function request(resource, change) {
-  const was = await newest(resource);
-  const copy = structuredClone(was);
-  change(copy);
-  return build(resource, copy, was);
-}
+export const request = (resource, change) => made(resource, (copy) => { change(copy); });
 
 /* ---------- from a panel ---------- */
 
@@ -335,6 +367,9 @@ export function serverForm(p, resource, o) {
     if (mine) (bar.querySelector('button') || bar).focus({ preventScroll: true });
   };
   const alive = () => p.open && bar.isConnected;
+  const from = { resource, version: (drawnOf(resource) || kept.get(resource))?.version, form: true };
+  drawn.add(from);
+  let marked = null; // the field said to be missing
 
   function rest(why, failed) {
     hold(false);
@@ -344,15 +379,17 @@ export function serverForm(p, resource, o) {
   }
 
   function press() {
+    marked?.removeAttribute('aria-invalid');
     let missing;
     // Read once to see whether all is there; the request itself is made in its turn.
     const seen = (copy) => { missing = o.fields(copy); return undefined; };
     run(async () => {
-      const body = await request(resource, seen);
+      const body = await made(resource, seen, from);
       if (missing?.missing) {
         rest(missing.missing);
-        missing.at?.setAttribute('aria-invalid', 'true');
-        missing.at?.focus();
+        marked = missing.at;
+        marked?.setAttribute('aria-invalid', 'true');
+        marked?.focus();
         return;
       }
       if (!o.test) { await consider({ ok: true }, false); return; }
@@ -376,7 +413,7 @@ export function serverForm(p, resource, o) {
 
   async function store(anyway) {
     show(result('busy', 'Saving…'));
-    const sent = save(resource, (copy) => { o.fields(copy); }, o.put);
+    const sent = save(resource, (copy) => { o.fields(copy); }, o.put, from);
     p.sending(bar.parentElement, sent);
     let answer;
     try {

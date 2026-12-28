@@ -36,7 +36,7 @@ import { cover, uncovered } from '../steps.js';
 import { closed, focusBack, initialFocus, join, onEnter } from '../sheet.js';
 import { addCleanup, destroy as cleanUp, holdHere, say, sentence } from './ui.js';
 import { fit } from './grow.js';
-import { leaveQuestion, words as keepWords } from './save.js';
+import { drawnAnew, leaveQuestion, words as keepWords } from './save.js';
 
 const SLOW_MS = 333; // a save quicker than this is not told of
 const SAVED_MS = 1600;
@@ -277,7 +277,19 @@ export function makePanel(host) {
     const made = build(el);
     if (!(made instanceof Promise)) lay(made);
     if (!el.contains(document.activeElement)) way.focus({ preventScroll: true });
-    if (made instanceof Promise) lay(await made);
+    // One that cannot be drawn says why in its place, and can be tried again.
+    const come = async (making) => {
+      try { lay(await making); } catch (e) {
+        if (gone || !el.isConnected) return;
+        if (!(e instanceof ApiError)) console.error(e);
+        el.replaceChildren(way, failed(e, () => {
+          el.replaceChildren(way);
+          way.focus({ preventScroll: true });
+          come(Promise.resolve().then(() => build(el)));
+        }));
+      }
+    };
+    if (made instanceof Promise) await come(made);
     return el;
   }
 
@@ -427,8 +439,8 @@ export function makePanel(host) {
     line = null;
   };
 
-  const failedBody = (e) => h('div', { class: 'sb-one' }, h('div', { class: 'empty', role: 'alert' }, h('h2', null, 'This didn’t load'), h('p', null, sentence(e.message || 'Something went wrong.')),
-    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => (e.reload ? location.reload() : refill()) }, 'Try again'))));
+  const failed = (e, again) => h('div', { class: 'empty', role: 'alert' }, h('h2', null, 'This didn’t load'), h('p', null, sentence(e.message || 'Something went wrong.')),
+    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => (e.reload ? location.reload() : again()) }, 'Try again')));
 
   let ready = null; // the body on show, once one has been filled
   const wait = h('div', { class: 'filling', role: 'status' }, h('span', { class: 'spinner big' }), h('span', { class: 'vh' }, 'Loading'));
@@ -451,6 +463,7 @@ export function makePanel(host) {
     const mineNow = ++turnOf;
     if (ready) holdHere();
     forget();
+    drawnAnew();
     // What stood there stays until all of the next is there, which lies over it.
     if (body !== ready) body.remove();
     const into = body = newBody();
@@ -486,7 +499,7 @@ export function makePanel(host) {
       if (!(e instanceof ApiError)) console.error(e);
       forget();
       beside.replaceChildren();
-      into.replaceChildren(failedBody(e));
+      into.replaceChildren(h('div', { class: 'sb-one' }, failed(e, refill)));
     } finally {
       if (mineNow === turnOf) filling = false;
       // A title or a height may go by what was read, and is there with it.

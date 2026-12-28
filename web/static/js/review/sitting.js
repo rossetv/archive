@@ -2,7 +2,9 @@
 // lost. It draws nothing and knows no address: the view it is given shows what is asked and holds the field.
 //
 // view.draw(how)      the step on show anew, the end, or the problem in the way of either
-// view.question()     the question alone, on the same page
+// view.question(how)  the question alone, on the same page
+//                     how is 'filed' only where the answer the person has just given leads to what is asked now, and
+//                     'late' where one of theirs is found to have arrived after all.
 // view.progress()     what is left has changed, and nothing on show
 // view.mark()         the value that is meant, on the page
 // view.field()        the input that is open, or null
@@ -396,7 +398,7 @@ const nextOpen = (from) => ahead(from)[0] ?? null;
 function forward(how) {
   const from = cur();
   // While a save is on its way the screen stays where it is.
-  const filed = how === 'filed';
+  const filed = how === 'filed' || how === 'late';
   if (!from || (R.saving && !filed)) return false;
   // Settled elsewhere, and kept only for what was typed: the person has seen that, and goes on.
   if (!filed && from.told) turn(from, 'gone');
@@ -586,9 +588,9 @@ function draw(how) {
   R.view.draw(how);
 }
 
-function question() {
+function question(how) {
   reopenField();
-  R.view.question();
+  R.view.question(how);
 }
 
 // None is left to go to.
@@ -672,7 +674,7 @@ function answer(value, byHand) {
     step.at++;
     R.editing = false;
     begin();
-    question();
+    question('filed');
     R.view.mark();
     return;
   }
@@ -729,7 +731,7 @@ function submit(step) {
       // One more thing to ask, such as which collection it goes to.
       fresh(step);
       step.data = null;
-      if (here) await visit(step);
+      if (here) await visit(step, 'filed');
       return;
     }
     const picks = { ...step.picks };
@@ -782,7 +784,7 @@ function settleLater(step) {
     asHeld(step, doc, sent);
     if (step.done) {
       const words = filing(step, title, sent);
-      forward('filed');
+      forward('late');
       toastFiled(step, mine.ctx, words);
       return;
     }
@@ -1009,7 +1011,7 @@ function retryLater(step) {
     turn(step, 'again', { rerun: null });
     mine.ctx.refreshMe();
     if (mine.ended) finish();
-    else if (cur() === step) forward('filed');
+    else if (cur() === step) forward('late');
     else R.view.progress();
     mine.ctx.toast('Reading it again', { kind: 'ok' });
   });
@@ -1071,11 +1073,12 @@ function retryAll() {
   }, 'Not read again');
 }
 
-// The key works: what it was holding up is on its way, if this step is still on the screen.
+// The key works: what it was holding up is on its way, if this step is still on the screen. The person has been free
+// to do something else while it was tried.
 function keyed(step) {
   if (R?.steps.includes(step)) {
     turn(step, 'again');
-    if (cur() === step) forward('filed');
+    if (cur() === step) forward('late');
   }
 }
 // The values the archive knows for what is typed, so that no second spelling of the same name is made; undefined

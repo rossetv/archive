@@ -67,7 +67,7 @@ export function mount(box, ctx) {
   // The paper first: it is what is seen in both sizes. The two under it are only drawn.
   part.under = h('div', { class: 'rv-under', 'aria-hidden': 'true' });
   box.append(part.stage, part.under, part.look, part.strip, part.bar);
-  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, keyFor: null, keyed: null, changed: -Infinity, group: 0 };
+  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, asks: null, ready: false, due: 1 };
   const mine = V;
   part.bar.addEventListener('click', (e) => {
     // The second click of a double click on "Change" was not meant for what it brought back. While a paper is looked up,
@@ -130,8 +130,9 @@ export function grow(params) {
   V.from = cameFrom();
   layout();
   if (!S) return;
-  S.moved();
-  move(params);
+  moved();
+  V.ready = true;
+  readied(() => move(params));
   if (sheet() && S.step?.data) V.zoomed = frame(sheet(), S.doubt());
   requestAnimationFrame(paged);
 }
@@ -171,13 +172,15 @@ function found() {
   if (!V.search) return;
   V.search = null;
   V.bar.inert = false;
+  // What is still on show is not what was asked for.
+  if (onPage() || V.bar.contains(document.activeElement)) toQuestion();
   if (!S.loading) loaded();
 }
 
 export function shrink() {
   V.grown = false;
   found();
-  S?.moved();
+  if (S) moved();
   V.zoomed = V.scrolled = false;
   const el = sheet();
   if (el) {
@@ -271,6 +274,7 @@ function draw(how) {
   loaded();
   // One sent to be read again goes back to the letterbox.
   if (how && V.shown && V.shown !== step && V.shown.done === 'again') flyTo(document.querySelector('.dk-box .dk-chute, .dk-came'));
+  const more = how === 'filed' && V.shown === step;
   V.shown = step;
   V.keyFor = V.keyed = null;
   if (S.ended) {
@@ -286,8 +290,9 @@ function draw(how) {
       S.ctx.toast('Back to what you skipped');
     }
     const [doc, doubts] = step.data ? [step.data.doc, step.data.doubts] : [{ ...step.docs[0], pages: Math.min(1, step.docs[0].pages) }, [{}]];
-    swap(V.stage, pagesOf(doc, doubts), how, !V.grown && angleOf(step));
-    question();
+    // One more question about the same paper leaves its page alone.
+    swap(V.stage, pagesOf(doc, doubts), more ? undefined : how, !V.grown && angleOf(step));
+    question(how);
     show();
     // The doubt is found once its page has a size; pages that load after that one move nothing.
     for (const img of V.stage.querySelectorAll('img:not(.page-soft)')) {
@@ -318,7 +323,7 @@ function unread(step, problem) {
   return { title: name, ask: `“${name}” couldn’t be loaded.`, why: problem.message, answers: [again], bad: true };
 }
 
-function question() {
+function question(how) {
   const { step, on } = S;
   // Another question: from here on the page may move to its place again.
   if (V.on !== on) V.scrolled = false;
@@ -349,15 +354,17 @@ function question() {
       save: (e) => S.save(on, e),
       suggest: (e) => offer(e.target.value.trim()),
     },
-  }));
+  }), how);
 }
 
-function fill({ title = '', label, ask: asked, why, bad, given, now, chips: offered, extras = [], field, answers, shelf, acts }) {
-  const { bar, box } = V;
+function fill({ title = '', label, ask: asked, why, bad, given, now, chips: offered, extras = [], field, answers, shelf, acts }, how) {
+  const { bar } = V;
   const at = document.activeElement;
-  // The keyboard goes on to the new question only from this one, or in the grown pile, where there is nothing else.
-  const had = V.typing || bar.contains(at) || (V.grown && !at?.closest('.dk-x, .overlay') && (box.contains(at) || at === document.body || at?.id === 'page'));
+  const had = V.typing || V.box.contains(at) || onPage();
   const { step } = S;
+  // Still typing the same answer, though what is asked was read anew.
+  const typing = field && at?.id === 'rv-input' && V.asks === step && at.getAttribute('aria-label') === field.getAttribute('aria-label');
+  V.asks = step;
   bar.hidden = false;
   bar.classList.toggle('editing', Boolean(field));
   named(title);
@@ -366,7 +373,7 @@ function fill({ title = '', label, ask: asked, why, bad, given, now, chips: offe
   V.look.setAttribute('aria-label', `See ${title.split(' · ')[0]} larger`);
   put(V.q, label ? h('p', { class: 'rv-lab' }, label) : null, h('h2', { class: 'dk-q' }, asked), why ? h('p', { class: 'dk-why rv-why', role: bad && 'alert' }, why) : null);
   V.group = step?.docs.length ?? 0;
-  if (step) back();
+  if (step) ways();
   V.extras = extras;
   const key = step && V.keyed && V.keyFor === step ? V.keyed : null;
   bar.classList.toggle('editing', Boolean(field || key));
@@ -381,12 +388,55 @@ function fill({ title = '', label, ask: asked, why, bad, given, now, chips: offe
   V.told.hidden = !V.facts.firstChild;
   layout();
   clearOfCard();
-  // A second Enter on "Skip" or "Previous" goes on again: on the main answer it would settle a paper nobody has looked at.
-  const stays = [V.back, V.fwd, V.skip].includes(at) && at.matches(':focus-visible') && !at.disabled && !at.closest('[hidden]');
-  if (key) key.querySelector('input').focus({ preventScroll: true });
-  else if (stays) { if (field) opened(field, false); }
-  else if (field) opened(field, had);
-  else if (had) (V.chips.querySelector('[data-main]') ?? V.q).focus({ preventScroll: true });
+  // The control that has the keyboard keeps it while it stands. Where it has gone, the keyboard goes on to the answer
+  // only if the person's own answer, an arrow key or opening the pile led here: after anything else an Enter may be
+  // meant for what was there before. A settled paper, and one that could not be read, have nothing to answer.
+  const stays = !V.typing && stands(at);
+  V.ready = !stays && Boolean(V.typing || typing || step?.done || bad || how === 'filed' || V.due >= S.seq);
+  V.due = 0;
+  const main = V.chips.querySelector('[data-main]');
+  if (field) opened(field, had && V.ready);
+  if (stays) at.focus({ preventScroll: true });
+  else if (key) key.querySelector('input').focus({ preventScroll: true });
+  else if (had && !(V.ready && (field || main))) toQuestion();
+  else if (had && !field) main.focus({ preventScroll: true });
+}
+
+/* ---------- where the keyboard is ---------- */
+
+// In the grown pile the keyboard may be on nothing in particular: the bare page counts as the pile, as there is nothing else.
+const onPage = () => V.grown && [document.body, V.box, document.getElementById('page')].includes(document.activeElement);
+
+// Whether el, a control of the pile, can still be pressed.
+const stands = (el) => el !== V.q && el !== V.box && V.box.contains(el) && !el.disabled && el.getClientRects().length > 0;
+
+// On the question itself Enter answers nothing, and the next Tab leads to the answers.
+function toQuestion() {
+  V.ready = false;
+  V.q.focus({ preventScroll: true });
+}
+
+// The pointer and the keyboard are on something else from here on, though the question is an old one. A second press
+// that comes at once was meant for what they were on before.
+function moved() {
+  S.moved();
+  V.since = performance.now();
+}
+
+// Makes a change that may take away or switch off what the keyboard is on.
+function keeping(change) {
+  const stood = stands(document.activeElement);
+  change();
+  if (stood && !stands(document.activeElement)) toQuestion();
+}
+
+// Turns to a paper, or opens the pile at one, with nothing pressed that Enter could be meant for again.
+function readied(turn) {
+  const { seq } = S;
+  V.due = seq + 1;
+  turn();
+  // Nothing new comes of it, now or once it has been read.
+  if (S.seq === seq && S.ready && !S.loading) V.due = 0;
 }
 
 // A long title gives way; which page and which question it is stay whole.
@@ -419,27 +469,29 @@ async function offer(typed) {
   const { on } = S;
   const pick = (value, e) => S.answer(on, value, false, e);
   if (q.field === 'type') {
-    V.chips.replaceChildren(...chips(names, pick, current(S.step.data.doc, q.field)), ...V.extras);
+    suggest(...chips(names, pick, current(S.step.data.doc, q.field)), ...V.extras);
     return;
   }
   const kind = isAdded(q.field) ? attributeOf(q.field).kind : null;
   const named = q.field === 'sender' || q.field === 'person' || q.field === 'tag' || kind === 'one' || kind === 'several';
   V.hint.textContent = '';
   if (typed) {
-    V.chips.replaceChildren(...chips(names.slice(0, NAMES), pick));
+    suggest(...chips(names.slice(0, NAMES), pick));
     if (named && !names.some((n) => sameName(n, typed))) V.hint.textContent = `“${typed}” would be a new name.`;
     return;
   }
   const suggested = others(q, pick);
-  V.chips.replaceChildren(...suggested, ...V.extras);
+  suggest(...suggested, ...V.extras);
   if (!named) return;
   // With the box still empty, the names most used here stand beside what the document suggests.
   const usual = await V.ctx.api.get(`/api/values/${q.field}?q=`).then((r) => r.values.map((v) => v.name), () => []);
   if (!V || S.on !== on || !S.editing || V.field.querySelector('input')?.value) return;
   const had = [...suggested.map((c) => c.textContent), likeliest(S.step.data.doc, q) ?? ''];
   const more = usual.filter((n) => !had.some((v) => sameName(v, n))).slice(0, Math.max(0, NAMES - suggested.length));
-  V.chips.replaceChildren(...suggested, ...chips(more, pick), ...V.extras);
+  suggest(...suggested, ...chips(more, pick), ...V.extras);
 }
+// They may come while the keyboard is on one of those they take the place of.
+const suggest = (...names) => keeping(() => V.chips.replaceChildren(...names));
 
 // Back to a question of this paper's that was answered, which is asked again.
 function change(i) {
@@ -453,7 +505,6 @@ function keyBox(el) {
   V.keyed = el;
   if (!el) V.keyFor = null;
   question();
-  if (!el) V.chips.querySelector('[data-main]')?.focus({ preventScroll: true });
 }
 
 // Who settled the one on show, and how, where somebody else did: said in place of only that it is sorted out.
@@ -491,8 +542,10 @@ function paged() {
   const at = Math.max(0, all.findLastIndex((p) => rect(p).top <= middle));
   const [back, label, on] = V.pager.children;
   label.textContent = `Page ${at + 1} of ${all.length}`;
-  back.disabled = at === 0;
-  on.disabled = at === all.length - 1;
+  keeping(() => {
+    back.disabled = at === 0;
+    on.disabled = at === all.length - 1;
+  });
   V.at = at;
 }
 
@@ -559,14 +612,16 @@ function progress() {
   // The last group is somebody else's: nothing is "done" while it waits.
   V.left.hidden = !S.step || Boolean(S.step.others);
   const next = S.ahead;
-  V.fwd.disabled = Boolean(S.step) && !S.step.done && !next.length;
-  back();
   lay(next.map((s) => s.docs[0]), S.step && !alone(S.step) ? S.step.docs.slice(1) : []);
-  small(next);
+  keeping(() => {
+    ways();
+    small(next);
+  });
 }
 
-// There is something to go back to: a paper, or a question of this one's.
-function back() {
+// Whether there is something to go on to, and to go back to: a paper, or a question of this one's.
+function ways() {
+  V.fwd.disabled = Boolean(S.step) && !S.step.done && !S.ahead.length;
   V.back.disabled = S.pos < 1 && !S.ahead.length && !(S.step?.at > 0);
 }
 
@@ -655,11 +710,7 @@ function loaded() {
   for (const b of [V.skip, V.fwd]) b.removeAttribute('aria-busy');
 }
 
-// The keyboard stays in the pile when the button it is on goes.
-function unsay() {
-  if (V.wrong.contains(document.activeElement)) V.q.focus({ preventScroll: true });
-  clear(V.wrong);
-}
+const unsay = () => keeping(() => clear(V.wrong));
 
 // An answer came to nothing: said under the answers, where it can be given again. False where that is out of reach.
 function wrong(text, again) {
@@ -667,8 +718,8 @@ function wrong(text, again) {
   const { on } = S;
   const button = text && again && h('button', { type: 'button', class: 'btn small', onclick: (e) => S.again(on, e) }, 'Try again');
   if (text) put(V.wrong, h('p', { role: 'alert' }, text), button);
-  // From the question, where unsay() left it, Enter would give the main answer.
-  if (document.activeElement === V.q) (button || V.field.querySelector('input'))?.focus({ preventScroll: true });
+  // From the page Enter would give the main answer, which need not be the one that was refused.
+  if (document.activeElement === V.q || (button && onPage())) (button || V.field.querySelector('input'))?.focus({ preventScroll: true });
   if (!text) return true;
   return !outOfReach();
 }
@@ -709,7 +760,12 @@ function ask(text) {
     el.remove();
     bar.classList.remove('asked');
     if (V) V.asked = null;
-    if (!go && V) (V.field.querySelector('input') ?? V.chips.querySelector('[data-main]') ?? V.q).focus();
+    if (!go && V) {
+      moved();
+      const input = V.field.querySelector('input');
+      if (input) input.focus();
+      else toQuestion();
+    }
     done(go);
   };
   const keep = h('button', { type: 'button', class: 'btn primary', onclick: () => end(false) }, 'Keep editing');
@@ -782,7 +838,7 @@ function onKey(e) {
   const take = () => { e.preventDefault(); e.stopPropagation(); };
   if (V.grown && SCROLL_KEYS.includes(e.key)) V.scrolled = true;
   // Held down, it would answer the next question too.
-  if (e.key === 'Enter' && e.repeat) take();
+  if (e.key === 'Enter' && (e.repeat || performance.now() - V.since < 350)) take();
   else if (V.asked) {
     if (e.key === 'Escape') { take(); V.asked(false); }
   } else if (e.key === 'Escape') {
@@ -794,12 +850,12 @@ function onKey(e) {
     if (e.key === 'Enter') { take(); S.save(V.on, e); }
   } else if (S.ended || S.pos < 0) {
     // Nothing is on show.
-  } else if (e.key === 'ArrowRight') { take(); forward(); }
-  else if (e.key === 'ArrowLeft') { take(); backward(); }
+  } else if (e.key === 'ArrowRight') { take(); readied(() => forward()); }
+  else if (e.key === 'ArrowLeft') { take(); readied(() => backward()); }
   else if (!V.grown) {
     // The rest is the button's, or scrolls the desk.
   } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { take(); sheet()?.scrollBy({ top: e.key === 'ArrowDown' ? 120 : -120, behavior: calm() ? 'auto' : 'smooth' }); }
-  else if (e.key === 'Enter' && !pressed) { take(); V.chips.querySelector('[data-main]')?.click(); }
+  else if (e.key === 'Enter' && !pressed && V.ready) { take(); V.chips.querySelector('[data-main]')?.click(); }
 }
 
 function onResize() {

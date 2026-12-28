@@ -1,5 +1,7 @@
 // The pile of papers that need an answer: one element, on the desk and grown over it. What it asks and saves is in
 // review.spec.js and sitting.spec.js.
+const fs = require('node:fs');
+const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
 const { bar, rows, leaving, leave, small } = require('./support/pile');
@@ -550,4 +552,220 @@ test('Enter twice on "Skip" skips two papers and files neither', async ({ page, 
   await page.keyboard.press('Enter');
   await at(page, `#/review/${ids[2]}`);
   expect(changes).toBe(0);
+});
+
+// The ids of the papers that the page sends an answer for, in turn.
+function answers(page) {
+  const sent = [];
+  page.on('request', (r) => { if (r.method() === 'PATCH') sent.push(Number(r.url().split('/').at(-1))); });
+  return sent;
+}
+
+// Enter wherever the keyboard is, once the question on show has been there long enough to be answered.
+async function enter(page) {
+  await readIt(page);
+  await page.keyboard.press('Enter');
+  // Long enough for an answer to have been sent.
+  await readIt(page);
+}
+
+const settleElsewhere = async (page, standin, id) => {
+  expect((await page.request.post(`/api/documents/${id}/confirm`, { headers: headers(standin) })).ok()).toBe(true);
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+};
+
+// What may bring another question on show, or take away what the keyboard is on, and is no answer. waits: how many
+// papers there are; go opens the pile and does it, and gives the ids of those that were answered on the way.
+const strays = {
+  '"Next" on a paper looked back at': { waits: 3, go: async (page, ids) => {
+    await enter(page);
+    await at(page, `#/review/${ids[1]}`);
+    await button(grown(page), 'Previous').press('Enter');
+    await button(bar(page), 'Next').press('Enter');
+    await at(page, `#/review/${ids[1]}`);
+    return [ids[0]];
+  } },
+  'somebody else settling the only other paper, with the keyboard on "Skip"': { waits: 2, go: async (page, ids, standin) => {
+    await page.keyboard.press('Tab');
+    await button(grown(page), 'Skip').focus();
+    await settleElsewhere(page, standin, ids[1]);
+    await expect(count(page)).toHaveText('1 left');
+    return [];
+  } },
+  '"Skip" onto the last paper, where it can be pressed no more': { waits: 2, go: async (page, ids, standin) => {
+    await type(page, 'Summer fair');
+    await settleElsewhere(page, standin, ids[0]);
+    await expect(toast(page)).toContainText('sorted out meanwhile');
+    await button(grown(page), 'Skip').press('Enter');
+    await at(page, `#/review/${ids[1]}`);
+    return [];
+  } },
+  'a click on "Skip"': { waits: 3, go: async (page, ids) => {
+    await button(grown(page), 'Skip').click();
+    await at(page, `#/review/${ids[1]}`);
+    return [];
+  } },
+  '"Undo" in the pile': { waits: 2, go: async (page, ids) => {
+    await enter(page);
+    await at(page, `#/review/${ids[1]}`);
+    await button(grown(page), 'Previous').press('Enter');
+    await button(bar(page), 'Undo').press('Enter');
+    await expect(count(page)).toHaveText('2 left');
+    return [ids[0]];
+  } },
+  '"Cancel" of what was typed': { waits: 2, go: async (page) => {
+    await type(page, 'Summer fair');
+    await button(bar(page), 'Cancel').press('Enter');
+    await expect(field(page)).toHaveCount(0);
+    return [];
+  } },
+  'looking for a paper that was sorted out': { waits: 2, go: async (page) => {
+    await page.evaluate(() => { location.hash = '#/review/999999'; });
+    await expect(toast(page)).toContainText('already sorted out');
+    return [];
+  } },
+  'the paper changing while it is looked at': { waits: 2, go: async (page, ids) => {
+    await button(grown(page), 'Skip').click();
+    await at(page, `#/review/${ids[1]}`);
+    await readIt(page);
+    await asks(page, ids[0], { field: 'title', why: 'Two titles fit it' });
+    const looked = page.waitForResponse(`**/api/documents/${ids[0]}/review`);
+    await page.keyboard.press('ArrowLeft');
+    await looked;
+    await expect(bar(page)).toContainText('Two titles fit it');
+    return [];
+  } },
+};
+for (const [what, { waits, go }] of Object.entries(strays)) {
+  test(`Enter after ${what} files nothing, and the keyboard is still in the pile`, async ({ page, standin }) => {
+    const ids = await papers(page, standin, waits);
+    const sent = answers(page);
+    await page.goto('/#/review');
+    await readIt(page);
+    const meant = await go(page, ids, standin);
+    await expect(grown(page).locator(':focus')).toBeVisible();
+    await enter(page);
+    expect(sent).toEqual(meant);
+  });
+}
+
+test('Enter meant for an AI key files nothing where an earlier key turns out to work meanwhile', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 2);
+  const sent = answers(page);
+  const go = await trying(page, ids, { ok: true });
+  await button(grown(page), 'Skip').click();
+  await at(page, `#/review/${ids[1]}`);
+  await small(page).nth(0).click();
+  await expect(bar(page)).toContainText('There is no AI key');
+  await readIt(page);
+  await button(bar(page), 'Add the key').click();
+  await bar(page).getByLabel('Key', { exact: true }).fill('another-made-up-key');
+  go();
+  await at(page, `#/review/${ids[1]}`);
+  await enter(page);
+  expect(sent).toEqual([]);
+});
+
+test('Enter twice on "Previous" at the second question of the only paper stays at the first', async ({ page, standin }) => {
+  const [id] = await papers(page, standin, 1);
+  await asks(page, id, { field: 'title' }, { field: 'sender' });
+  await page.goto('/#/review');
+  await enter(page);
+  await expect(bar(page)).toContainText('Who is it from?');
+  await button(grown(page), 'Previous').press('Enter');
+  await expect(bar(page)).toContainText('What should it be called?');
+  await enter(page);
+  await expect(bar(page)).toContainText('What should it be called?');
+  await expect(grown(page).locator(':focus-visible')).toBeVisible();
+});
+
+test('Enter on "Next page" at the last page files nothing', async ({ page, standin }) => {
+  await standin.control('/ai', { mode: 'error400' });
+  const buffer = fs.readFileSync(path.join(standin.info.samples, 'born-digital-12pages.pdf'));
+  const added = await page.request.post('/api/documents', { headers: headers(standin), multipart: { files: { name: 'long.pdf', mimeType: 'application/pdf', buffer } } });
+  const [{ document_id: id }] = (await added.json()).results;
+  await filed(page, id);
+  await asks(page, id, { field: 'title' });
+  await rows(page, (docs) => docs.filter((d) => d.id === id));
+  const sent = answers(page);
+  await page.goto('/#/review');
+  await readIt(page);
+  const next = page.getByRole('button', { name: 'Next page' });
+  await next.press('Enter');
+  await page.locator('.rv-sheet').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(next).toBeDisabled();
+  await enter(page);
+  expect(sent).toEqual([]);
+  await expect(grown(page).locator(':focus')).toBeVisible();
+});
+
+test('a second Enter at once on what makes the paper larger files nothing', async ({ page, standin }) => {
+  await papers(page, standin, 2);
+  const sent = answers(page);
+  await page.goto('/#/activity');
+  await readIt(page);
+  // Pressed from inside the page the moment the main answer has the keyboard, whatever the machine is busy with.
+  await page.evaluate(() => {
+    const press = () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    document.addEventListener('focusin', (e) => {
+      // The browser presses the button unless the key was taken.
+      if (e.target.matches('.dk-grown [data-main]') && press()) e.target.click();
+    });
+  });
+  await larger(page).press('Enter');
+  await expect(bar(page).locator('[data-main]')).toBeFocused();
+  await readIt(page);
+  expect(sent).toEqual([]);
+});
+
+test('Enter after an answer was refused gives that one again, not the main answer', async ({ page, standin, expectError }) => {
+  const [id] = await papers(page, standin, 2);
+  await asks(page, id, { field: 'title', others: [{ value: 'Summer fair' }] });
+  expectError(500, `/api/documents/${id}`);
+  const { sent, go } = await held(page, id);
+  await page.goto('/#/review');
+  await readIt(page);
+  await button(bar(page), 'Summer fair').click();
+  // Safari gives a button that is clicked no keyboard.
+  await page.evaluate(() => document.activeElement.blur());
+  go((route) => (sent.length > 1 ? route.continue() : route.fulfill({ status: 500, json: { error: 'The disk is full' } })));
+  await expect(bar(page)).toContainText('The disk is full');
+  await enter(page);
+  expect(sent).toEqual(['Summer fair', 'Summer fair']);
+});
+
+test('Enter, Enter, Enter files three papers by their main answers', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 3);
+  const sent = answers(page);
+  await page.goto('/#/review');
+  for (const id of ids) {
+    await at(page, `#/review/${id}`);
+    await readIt(page);
+    await page.keyboard.press('Enter');
+  }
+  await at(page, '#/activity');
+  expect(sent).toEqual(ids);
+});
+
+test('typed and sent with Enter, the next paper takes Enter for its main answer', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 3);
+  const sent = answers(page);
+  await page.goto('/#/review');
+  await type(page, 'Summer fair');
+  await field(page).press('Enter');
+  await at(page, `#/review/${ids[1]}`);
+  await enter(page);
+  expect(sent).toEqual(ids.slice(0, 2));
+});
+
+test('Right goes on, and Enter then gives the main answer of the paper it went to', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 3);
+  const sent = answers(page);
+  await page.goto('/#/review');
+  await readIt(page);
+  await page.keyboard.press('ArrowRight');
+  await at(page, `#/review/${ids[1]}`);
+  await expect(bar(page).locator('[data-main]:focus-visible')).toHaveCount(1);
+  await enter(page);
+  expect(sent).toEqual([ids[1]]);
 });

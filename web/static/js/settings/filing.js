@@ -1,5 +1,5 @@
-// Filing's tile and panel. The panel is four modules in one frame: the line on top, what goes through filed documents,
-// the sheet of instructions, and beside them the card of details.
+// Filing's tile and panel. The panel is four modules in one frame: the line on top, the sheet of instructions, and
+// beside it the card of details, with what goes through filed documents on it.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
@@ -133,7 +133,7 @@ export const panel = {
     const runs = h('div', { class: 'runs' });
     const sheet = h('div', { class: 'sheet-box' });
     const details = h('div', { class: 'side details' });
-    p.body.append(askBox, h('div', { class: 'two filing' }, h('div', { class: 'thing' }, runs, sheet), details));
+    p.body.append(askBox, h('div', { class: 'two filing' }, h('div', { class: 'thing' }, sheet), details));
 
     // The parts call each other, and one may answer before the next is there.
     let line;
@@ -142,7 +142,7 @@ export const panel = {
     const changed = (now) => { line?.listsChanged?.(now); p.changed('filing'); };
     const drawn = Promise.all([
       Promise.resolve(rules.sheet?.(sheet, p, { arg: rule, changed, askBox })).then((it) => { list = it; }),
-      Promise.resolve(attributes.details?.(details, p, { key, changed })).then((it) => { card = it; }),
+      Promise.resolve(attributes.details?.(details, p, { key, changed, runs })).then((it) => { card = it; }),
     ]);
     line = ask.askLine?.(askBox, p, {
       instructions: () => list?.held(),

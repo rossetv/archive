@@ -22,7 +22,9 @@ const ORDER = ['text', ...KINDS.filter((k) => k !== 'text')];
 // Kept for the modules that import it until they are gone.
 export async function attributes() {}
 
-export async function details(el, p, { key, changed } = {}) {
+// runs is what goes through the filed documents. It stands under the list and is never moved, so that a redraw takes
+// nothing from a question asked in it.
+export async function details(el, p, { key, changed, runs } = {}) {
   let data;
   // Not read yet: nothing is said of an example until it is.
   let examples = null;
@@ -47,7 +49,6 @@ export async function details(el, p, { key, changed } = {}) {
     return true;
   };
 
-  const host = h('div', { class: 'card-of' });
   const anchor = h('span', { hidden: true });
   // The offer to fill in stands under the anchor, and stays over a redraw.
   const offers = h('div', { class: 'sb-offers' }, anchor);
@@ -108,15 +109,15 @@ export async function details(el, p, { key, changed } = {}) {
       icon('chevron-right', 's'));
   };
 
-  const draw = () => {
-    const on = data.attributes.filter((a) => a.on);
+  const noted = () => [
+    h('div', { class: 'side-head' }, h('h3', { class: 'big' }, 'What it notes on each one'), h('span', { class: 'hint' }, `${data.on} of up to ${data.most}`)),
+    h('dl', { class: 'index-card' }, data.attributes.filter((a) => a.on).map(row)),
+  ];
+  const could = () => {
     const off = data.attributes.filter((a) => !a.on);
     const full = data.on >= data.most;
     const kept = off.filter((a) => a.documents);
     return [
-      h('div', { class: 'side-head' }, h('h3', { class: 'big' }, 'What it notes on each one'), h('span', { class: 'hint' }, `${data.on} of up to ${data.most}`)),
-      h('dl', { class: 'index-card' }, on.map(row)),
-      offers,
       h('h4', null, 'It could also note'),
       full && h('p', { class: 'hint' }, 'Twelve are on already. Turn one off to add another.'),
       h('div', { class: 'chips' },
@@ -136,7 +137,10 @@ export async function details(el, p, { key, changed } = {}) {
     ];
   };
 
-  const card = part('card-of', () => (data ? draw() : []));
+  const list = part('sb-noted', () => (data ? noted() : []));
+  const rest = part('sb-could', () => (data ? could() : []));
+  const card = h('div', { class: 'card-of' }, list, offers, runs, rest);
+  card.draw = () => { list.draw(); rest.draw(); };
   // Redrawn under a turned page, the row that opened it would no longer be there to give the keyboard back to.
   card.redraw = () => {
     if (el.hidden) stale = true;

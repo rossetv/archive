@@ -1,5 +1,7 @@
 /* Filing's card: what the AI notes on each document. */
-.p-filing .card-of { display: flex; flex-direction: column; gap: 22px; }
+.p-filing .card-of, .p-filing .sb-noted, .p-filing .sb-could { display: flex; flex-direction: column; gap: 22px; }
+/* No runs, no gap. */
+.p-filing .card-of > .runs:not(:has(> :not([hidden]))) { display: none; }
 .p-filing .sb-offers { display: grid; gap: 22px; }
 .p-filing .sb-offers:not(:has(> :not([hidden]))) { display: none; }
 .p-filing .index-card > div { position: relative; display: flex; align-items: center; gap: var(--space-12); height: 46px; border-top: 1px solid var(--colour-line); }

@@ -45,6 +45,8 @@ let refocus = null;
 let waited = null;
 // A paper has been answered on the desk, and the next one is yet to be lifted into its place.
 let lift = false;
+// The sheet that asks for the AI's key.
+let keySheet = null;
 
 const can = (right) => M.ctx.can(right);
 const waiting = () => sit.steps.filter((s) => !s.done && !s.others);
@@ -114,7 +116,7 @@ function start(read, wanted) {
   addEventListener('beforeunload', beforeUnload);
   addEventListener('archive:unsaved', beforeUnload);
   M.stops.push(stop);
-  const ctx = { ...M.ctx, toast };
+  const ctx = { ...M.ctx, toast, keyBox };
   sitting.open(ctx, seen, { ...read, wanted, others: true });
   sit = sitting.now();
 }
@@ -124,7 +126,7 @@ function stop() {
   removeEventListener('archive:unsaved', beforeUnload);
   clearTimeout(waitTimer);
   if (sit && sitting.now() === sit) sit.end();
-  sit = box = on = pressed = refocus = waited = null;
+  sit = box = on = pressed = refocus = waited = keySheet = null;
   drafts = new Map();
   drawn = refused = '';
   settled = answeringAll = saving = false;
@@ -148,6 +150,18 @@ function tell(text) {
   if (input) input.focus();
   else follow();
   refocus = null;
+}
+
+// The key's form, in a sheet of its own; null takes it away.
+function keyBox(form) {
+  if (!form) return keySheet?.close();
+  const title = form.getAttribute('aria-label');
+  const content = document.createDocumentFragment();
+  content.append(h('div', { class: 'panel-head' }, h('h2', null, title),
+    h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => keySheet.close() }, icon('close'))),
+  h('div', { class: 'panel-body' }, form));
+  keySheet = M.ctx.sheet(content, { label: title });
+  return undefined;
 }
 
 /* ---------- what the sitting calls ---------- */

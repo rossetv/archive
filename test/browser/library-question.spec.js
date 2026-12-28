@@ -352,6 +352,34 @@ test('a refused key is one note for all it holds up', async ({ page, standin }) 
   expect(await page.evaluate(() => window.pulled)).toBeUndefined();
 });
 
+test('a missing key can be added from the note, after closing its form once', async ({ page }) => {
+  await page.route(/\/api\/(arrivals|documents\?status=needs)/, async (route) => {
+    const response = await route.fetch();
+    const list = await response.json();
+    (list.needs_look ?? list.documents).forEach((d) => { d.cause = 'no_key'; });
+    await route.fulfill({ response, json: list });
+  });
+  await page.route('**/api/settings/ai', async (route) => {
+    if (route.request().method() !== 'GET') return route.fulfill({ json: {} });
+    const response = await route.fetch();
+    const settings = await response.json();
+    settings.anthropic_key.set = settings.openai_key.set = false;
+    return route.fulfill({ response, json: settings });
+  });
+  await page.route('**/api/settings/ai/test', (route) => route.fulfill({ json: { ok: true } }));
+  await page.goto('/#/library');
+  const form = page.getByRole('dialog', { name: /^Add the .+ key$/ });
+  await press(page, 'Add the key');
+  await expect(form.getByRole('heading')).toBeVisible();
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(form).toHaveCount(0);
+  await press(page, 'Add the key');
+  await form.getByLabel('Key', { exact: true }).fill('made-up-key');
+  await form.getByRole('button', { name: 'Save and test' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(toast(page, 'The key works.')).toBeVisible();
+});
+
 test.describe('for someone who may not change settings', () => {
   test.use({ user: 'sam' });
 

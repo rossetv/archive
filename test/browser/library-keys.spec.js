@@ -86,7 +86,7 @@ test('x picks a paper, Shift x up to here, and Escape stops picking before it pu
   await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
   await cards(page).nth(2).focus();
   await page.keyboard.press('Shift+X');
-  await expect(page.getByText('3 picked')).toBeVisible();
+  await expect(page.locator('.l-pick-count')).toHaveText('3 picked');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Select', exact: true })).toBeVisible();
   await expect.poll(() => hash(page)).toContain('sort=newest');
@@ -110,4 +110,58 @@ test('Enter before the words are read takes what they turn out to say', { tag: '
   await page.keyboard.press('Enter');
   await expect.poll(() => hash(page)).toContain('year=2025');
   await expect(cards(page).first()).toBeFocused();
+});
+
+const shown = (locator) => locator.evaluate((el) => el.matches(':focus-visible'));
+
+test('put away by keyboard shows the place it lands on, and by mouse does not', async ({ page }) => {
+  const id = await home(page);
+  const folder = page.locator(`.l-desk [data-key="folder-${id}"]`);
+  const away = page.getByRole('button', { name: 'Put away' });
+  await page.goto('/#/library');
+  await folder.click();
+  await away.click();
+  await expect(folder).toBeFocused();
+  expect(await shown(folder)).toBe(false);
+  await folder.click();
+  await away.focus();
+  await page.keyboard.press('Enter');
+  await expect(folder).toBeFocused();
+  expect(await shown(folder)).toBe(true);
+});
+
+test('Escape puts away as the button does: the papers shrink back and the folder is focused', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const id = await home(page);
+  const folder = page.locator(`.l-desk [data-key="folder-${id}"]`);
+  await page.goto('/#/library');
+  await folder.click();
+  await expect(cards(page).first()).toBeVisible();
+  await page.evaluate(() => {
+    window.stowed = 0;
+    new MutationObserver((list) => {
+      for (const m of list) for (const el of m.addedNodes) if (el.style?.position === 'fixed' && el.getAttribute('aria-hidden')) window.stowed += 1;
+    }).observe(document.body, { childList: true });
+  });
+  await page.keyboard.press('Escape');
+  await expect(folder).toBeFocused();
+  expect(await shown(folder)).toBe(true);
+  expect(await page.evaluate(() => window.stowed)).toBeGreaterThan(0);
+});
+
+test('a moving key goes back to the paper last on, however far out of sight it was', async ({ page }) => {
+  // How far off a card must be to leave the page goes by the window's height.
+  await page.setViewportSize({ width: 1280, height: 240 });
+  await page.goto('/#/library?sort=newest');
+  await expect(cards(page).first()).toBeVisible();
+  // A second page of them, so that the first can leave.
+  await page.evaluate(async () => (await window.appModule('library/data.js')).load({ more: true }));
+  await expect.poll(() => cards(page).count()).toBeGreaterThan(60);
+  await page.keyboard.press('j');
+  const id = await page.evaluate(() => document.activeElement.dataset.id);
+  const first = page.locator(`.l-open .l-card[data-id="${id}"]`);
+  await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, document.body.scrollHeight); });
+  await expect(first).toHaveCount(0);
+  await page.keyboard.press('j');
+  await expect(first).toBeFocused();
 });

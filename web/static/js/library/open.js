@@ -4,7 +4,7 @@ import { icon } from '../icons.js';
 import { T, M, S, fmtN, lower, put, opened, ordered, piled, open, narrow, takeOff, putAway } from './state.js';
 import { load, apiQuery } from './data.js';
 import { card } from './card.js';
-import { spread } from './spread.js';
+import { spread, reveal } from './spread.js';
 import { piles, pileName } from './piles.js';
 import { chips } from './more.js';
 import { found, line, under } from './find.js';
@@ -109,8 +109,8 @@ function stow(to) {
 }
 
 // The router gives the focus to the page as it hears of a new address, so what is focused here is focused once more.
-function focusAfterMove(target) {
-  const focus = () => target()?.focus({ preventScroll: true, focusVisible: false });
+function focusAfterMove(target, ring = false) {
+  const focus = () => target()?.focus({ preventScroll: true, focusVisible: ring });
   focus();
   const again = (e) => {
     if (e.target.id !== 'page') return;
@@ -122,12 +122,13 @@ function focusAfterMove(target) {
   setTimeout(stop, 1000);
 }
 
-function away() {
+// byKeys: the keyboard was used, so the place it lands on is shown.
+export function away(byKeys) {
   const at = opened();
   const what = at?.kind === 'folder' || at?.kind === 'face' ? { [at.kind]: at.id } : 'all';
   stow(placeOf(what) ?? placeOf('all'));
   putAway();
-  focusAfterMove(() => placeOf(what) ?? placeOf('all'));
+  focusAfterMove(() => placeOf(what) ?? placeOf('all'), byKeys);
 }
 
 function failure() {
@@ -291,7 +292,7 @@ export function redrawOpen(keep) {
       h('span', { class: 'l-open-gap' }),
       T.error && held && failure(),
       orderButton(),
-      h('button', { type: 'button', class: 'btn l-open-away', 'data-nav': true, 'data-key': 'away', 'aria-label': 'Put away', onclick: away },
+      h('button', { type: 'button', class: 'btn l-open-away', 'data-nav': true, 'data-key': 'away', 'aria-label': 'Put away', onclick: (e) => away(e.detail === 0) },
         icon('close', 's'), h('span', { class: 'l-open-lbl' }, 'Put away'))),
     lineUnder(searching),
     // Until a list has answered, the years at hand are those of the whole Library.
@@ -303,7 +304,7 @@ export function redrawOpen(keep) {
     const was = old.get(fresh.dataset.id);
     if (was && keep.has(Number(fresh.dataset.id)) && was.className === fresh.className) fresh.replaceWith(was);
   }
-  const again = key ? el.querySelector(`[data-key="${CSS.escape(key)}"]`) : id && el.querySelector(`.l-card[data-id="${id}"]`);
+  const again = key ? el.querySelector(`[data-key="${CSS.escape(key)}"]`) : id && reveal(Number(id));
   if (again) again.focus({ preventScroll: true });
   // A press that opened this lands on its heading, as what was pressed has gone.
   else if (T.from && !S.paper && (document.activeElement === document.body || T.deskEl.contains(document.activeElement))) {

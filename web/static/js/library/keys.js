@@ -1,8 +1,10 @@
 // The keys of the Library. `/` comes from the shell, and Ctrl or Cmd with Z is the message's own.
-import { T, S, M, layer, putAway, selectionOn } from './state.js';
+import { T, S, M, layer, selectionOn } from './state.js';
 import { closePaper } from './view.js';
+import { away } from './open.js';
 import { end as endPicking, pick, pickPile } from './pick.js';
 import { take } from './find.js';
+import { reveal } from './spread.js';
 import { clearSearch, closePanel, panelOpen } from './band.js';
 
 // The way each moving key goes.
@@ -36,7 +38,7 @@ function escape(e, typing) {
   else if (selectionOn()) endPicking();
   else if (typing && !inBox) return;
   else if (S.q || S.made.length || (inBox && T.input.value)) clearSearch();
-  else if (layer() === 'open') putAway();
+  else if (layer() === 'open') away(true);
   else if (inBox) T.input.blur();
   else return;
   e.preventDefault();
@@ -55,7 +57,7 @@ function searchKey(e) {
 function toggle(e, at) {
   if (!M.ctx.can('edit')) return;
   const pile = at?.dataset.key && T.piles?.piles.find((p) => p.key === at.dataset.key);
-  const card = at?.closest('.l-card[data-id]') ?? (T.current && T.lib.querySelector(`.l-card[data-id="${T.current}"]`));
+  const card = at?.closest('.l-card[data-id]') ?? (T.current && reveal(T.current));
   if (!pile && !card) return;
   e.preventDefault();
   if (pile) return pickPile(pile);
@@ -70,6 +72,8 @@ const middle = (el) => { const r = el.getBoundingClientRect(); return [r.left + 
 function move(e) {
   const [x, y] = WAYS[e.key];
   const panel = document.activeElement?.closest('.l-band-panel');
+  // The paper last on may be so far out of sight that it has left the page.
+  if (!panel && !document.activeElement?.closest('[data-nav]') && T.current) reveal(T.current);
   const all = [...(panel ?? T.lib).querySelectorAll('[data-nav]'), ...(panel ? [] : T.searchEl.querySelectorAll('.l-band-dock [data-nav]'))].filter(reachable);
   const from = document.activeElement?.closest('[data-nav]');
   let best = null;

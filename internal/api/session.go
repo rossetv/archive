@@ -15,6 +15,8 @@ type HealthPart struct {
 	Link  string `json:"link"`
 	// At is the time (RFC 3339) of the event the summary tells of, when it tells of one.
 	At string `json:"at,omitempty"`
+	// Count is how many passkeys are in use, on the signin part alone.
+	Count int `json:"count,omitempty"`
 }
 
 // User is the signed-in person.

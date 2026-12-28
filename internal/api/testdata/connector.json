@@ -5,7 +5,7 @@
     {"id": 2, "user": {"id": 2, "name": "Sam Moreno"}, "since": "2026-12-18T22:15:00Z"}
   ],
   "activity": [
-    {"at": "2026-12-21T08:51:00Z", "what": "Uploaded IMG_4471.HEIC", "for": "Sam"},
-    {"at": "2026-12-20T20:10:00Z", "what": "Changed the type of Atlas laptop receipt to Receipt", "for": "Alex"}
+    {"at": "2026-12-21T08:51:00Z", "what": "Uploaded IMG_4471.HEIC", "for": "Sam", "for_id": 2},
+    {"at": "2026-12-20T20:10:00Z", "what": "Changed the type of Atlas laptop receipt to Receipt", "for": "Alex", "for_id": 1}
   ]
 }

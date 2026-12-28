@@ -2,7 +2,7 @@
   "url": "https://archive.example/mcp",
   "clients": [],
   "activity": [
-    {"at": "2026-12-21T08:51:00Z", "what": "Uploaded IMG_4471.HEIC", "for": "Sam"}
+    {"at": "2026-12-21T08:51:00Z", "what": "Uploaded IMG_4471.HEIC", "for": "Sam", "for_id": 2}
   ],
   "mode": "sso",
   "recent": [

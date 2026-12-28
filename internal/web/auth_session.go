@@ -44,13 +44,13 @@ func SessionArea(d SessionDeps) Area {
 
 // healthPartInfo says how a health part is shown: its card key, title and settings link.
 var healthPartInfo = map[string][3]string{
-	health.Mail:          {"email", "Email inbox", "#/settings/email"},
-	health.Confirmations: {"confirmations", "Confirmation emails", "#/settings/confirmations"},
-	health.AIAnthropic:   {"ai", "AI provider", "#/settings/ai"},
-	health.AIOpenAI:      {"ai", "AI provider", "#/settings/ai"},
-	health.Connector:     {"claude", "Claude connection", "#/settings/claude"},
+	health.Mail:          {"email", "Email", "#/settings/email"},
+	health.Confirmations: {"confirmations", "Email", "#/settings/confirmations"},
+	health.AIAnthropic:   {"ai", "AI", "#/settings/ai"},
+	health.AIOpenAI:      {"ai", "AI", "#/settings/ai"},
+	health.Connector:     {"claude", "Claude", "#/settings/claude"},
 	health.SignIn:        {"signin", "Sign-in", "#/settings/signin"},
-	health.Attributes:    {"attributes", "Attributes", "#/settings/attributes"},
+	health.Attributes:    {"attributes", "Filing", "#/settings/attributes"},
 }
 
 // WarningLink is the settings page of a health part, or Settings when it has none of its own.

@@ -47,6 +47,8 @@ type Value struct {
 type TestResult struct {
 	OK      bool   `json:"ok"`
 	Message string `json:"message"`
+	// Refused is set by an AI key test when saving that key would be refused.
+	Refused bool `json:"refused,omitempty"`
 	// Restarted is set by an AI key test that lets reading resume.
 	Restarted *Restarted `json:"restarted,omitempty"`
 }

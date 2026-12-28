@@ -14,6 +14,7 @@ import (
 
 type logLine struct {
 	Who      string `json:"who"`
+	WhoID    int64  `json:"who_id"`
 	What     string `json:"what"`
 	Subject  string `json:"subject"`
 	ByClaude bool   `json:"by_claude"`
@@ -47,10 +48,10 @@ func TestSecurityLogNamesWhoWasRefusedAndWhatWasChanged(t *testing.T) {
 	write(seclog.DeletedForever, &e.f.Alex, map[string]any{"document": 12})
 	got := e.latest(t, 5)
 	want := []logLine{
-		{Who: "Alex", What: "Deleted a document forever", Subject: "document 12"},
+		{Who: "Alex", WhoID: e.f.Alex, What: "Deleted a document forever", Subject: "document 12"},
 		{Who: "The recover command", What: "Made a recovery link"},
-		{Who: "Alex", What: "Made an upload link by Claude", ByClaude: true},
-		{Who: "Alex", What: "Invited someone", Subject: "sam@example.com"},
+		{Who: "Alex", WhoID: e.f.Alex, What: "Made an upload link by Claude", ByClaude: true},
+		{Who: "Alex", WhoID: e.f.Alex, What: "Invited someone", Subject: "sam@example.com"},
 		{Who: "robin@example.com", What: "A sign-in failed"},
 	}
 	for i := range want {
@@ -164,7 +165,7 @@ func TestSecurityLogSaysWhatWasSentByUploadLinkAndWhyOneWasRefused(t *testing.T)
 		{Who: "Not signed in", What: "120 uploads with an unknown, used or expired link were refused", Subject: "from more than one address", LastAt: settingsTime(1767270660)},
 		{Who: "Not signed in", What: "An upload was refused", Subject: "it could not be accepted"},
 		{Who: "Not signed in", What: "An upload was refused", Subject: "too many tries from one address"},
-		{Who: "Alex", What: "Used an upload link", Subject: "document 12"},
+		{Who: "Alex", WhoID: e.f.Alex, What: "Used an upload link", Subject: "document 12"},
 	}
 	for i := range want {
 		if got[i] != want[i] {

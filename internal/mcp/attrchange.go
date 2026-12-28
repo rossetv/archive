@@ -31,7 +31,7 @@ import (
 // the person first, and refused where it cannot be.
 
 const (
-	inSettings = "Do this in Archive, Settings, Attributes."
+	inSettings = "Do this in Archive, Settings, Filing."
 	undoable   = " You can undo this in Activity for 30 days."
 	noFill     = "Nothing is filled in on documents already filed: fill_attribute does that, if the person asks for it."
 )
@@ -527,7 +527,7 @@ func (t *tools) fillAttribute(ctx context.Context, in fillAttributeIn) (any, err
 		return none, nil
 	}
 	if est.NoKey {
-		return nil, badInput("No AI key works, so older documents cannot be filled in. Set one up in Settings, AI providers.")
+		return nil, badInput("No AI key works, so older documents cannot be filled in. Set one up in Settings, AI.")
 	}
 	does := "The AI goes through "
 	if est.Rate == "free" {

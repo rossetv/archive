@@ -308,4 +308,7 @@ func TestActivityInSettingsSaysClaudeTookBackAnAnswerAboutPeople(t *testing.T) {
 	if len(got.Activity) != 1 || got.Activity[0].What != "Took back the answer about people on "+alexTitle {
 		t.Errorf("listed %+v", got.Activity)
 	}
+	if got.Activity[0].For != "Alex" || got.Activity[0].ForID != e.f.Alex {
+		t.Errorf("for %+v", got.Activity[0])
+	}
 }

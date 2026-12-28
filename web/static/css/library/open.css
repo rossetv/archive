@@ -113,7 +113,9 @@
 
   .l-open-fan, .l-open-fan.big { --p: 196px; }
   .l-open-piles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px 20px; margin-top: var(--space-14); }
-  .l-open-cap b { font-size: var(--font-size-footnote); }
+  /* Room for two lines of a name, the same under every pile so that a row stays level. */
+  .l-open-cap { height: 58px; }
+  .l-open-cap b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; flex: none; font-size: var(--font-size-footnote); white-space: normal; overflow-wrap: anywhere; }
   .l-open-blanks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; }
 }
 

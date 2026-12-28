@@ -282,6 +282,8 @@ async function fill(p, arg) {
 
   function unwish(resource) {
     wishes.delete(resource);
+    doubted.delete(resource);
+    showDoubt();
     take();
     drawAll();
   }
@@ -320,28 +322,45 @@ async function fill(p, arg) {
 
   const going = new Set();
   const doubted = new Set(); // no answer came to their last save
+  // The panel's own line about a save gives way to the next one and goes with a name that is saved. This one stands for
+  // as long as a press may be unsaved and is not on its way.
+  let doubt = null;
+  function showDoubt() {
+    doubt?.remove();
+    doubt = null;
+    const left = [...doubted].filter((x) => !going.has(x));
+    if (!left.length || !p.open) return;
+    const names = left.map((x) => {
+      const [kind, id] = x.split('/');
+      const one = state[`${kind}s`].find((y) => y.id === Number(id));
+      return one && whole(one);
+    }).filter(Boolean);
+    const act = (label, fn, kind) => button(label, () => {
+      document.getElementById('panel-title')?.focus({ preventScroll: true });
+      fn();
+    }, kind);
+    doubt = h('div', { class: 'notice', role: 'alert' }, icon('warning'),
+      h('p', null, h('b', null, 'No answer came back.'), ` What you pressed${names.length ? ` for ${andList(names)}` : ''} may or may not have been saved.`),
+      h('div', { class: 'acts' }, act('Try again', () => left.forEach((x) => send(x)), 'small'),
+        act('Show what Archive holds', () => { left.forEach(unwish); again(); }, 'small ghost')));
+    p.body.before(doubt);
+  }
+  p.onClose(() => doubt?.remove());
   // Saves what is wished of one person or group, all of it at once and one request at a time: what is pressed meanwhile
   // goes with the next. only: the wishes that somebody has said yes to signing people out for.
   async function send(resource, only) {
     if (going.has(resource) || !wishes.get(resource)?.length) return;
     going.add(resource);
+    showDoubt();
     const [kind] = resource.split('/');
     const [where, at] = placesOf(resource);
     let sent = [];
     let asSent;
-    const inDoubt = () => {
-      doubted.add(resource);
-      p.unsaved({ again: () => send(resource), resource });
-    };
     changes += 1;
     try {
       // Whether the last one was made has to be known, or the same wishes would look like somebody else's change.
       if (doubted.has(resource)) {
-        try { await reads[`${kind}s`](); } catch {
-          if (p.open) inDoubt();
-          return;
-        }
-        doubted.delete(resource);
+        try { await reads[`${kind}s`](); } catch { return; }
       }
       const answer = await saveNow(p, resource, (copy) => {
         sent = only || [...wishes.get(resource) || []];
@@ -353,20 +372,24 @@ async function fill(p, arg) {
         return JSON.stringify(copy) !== was;
       }, {
         at: where,
-        undo: () => unwish(resource),
         ask: (e) => {
           if (e.unanswered) {
-            inDoubt();
+            doubted.add(resource);
             p.changed('users', 'account');
+            // Or a name saved next would meet this save as somebody else's.
+            again();
             return true;
           }
-          if (!e.newSignIn) return false;
+          doubted.delete(resource);
+          // Refused, it is off the screen at once: the line that says so may give way to another.
+          if (!e.newSignIn) { unwish(resource); return false; }
           const asked = sent;
           ask(at, { title: 'Ask for a new way to sign in?', text: e.message, yes: 'Save and sign them out', act: () => send(resource, asked), leave: () => unwish(resource) });
           return true;
         },
       });
       if (!answer) return;
+      doubted.delete(resource);
       wishes.set(resource, (wishes.get(resource) || []).filter((w) => !sent.includes(w)));
       if (asSent.before) had.set(asSent.id, asSent.before);
       answered(resource, answer);
@@ -376,6 +399,7 @@ async function fill(p, arg) {
       if (sent.some((w) => w.own)) await ctx.refreshMe().catch(() => {});
     } finally {
       going.delete(resource);
+      showDoubt();
     }
     if (wishes.get(resource)?.length) await send(resource);
     else if (p.open) await again();

@@ -103,11 +103,11 @@ test('a refused invite leaves no group behind', async ({ page, expectError }) =>
 
 test('a recovery link is shown once', async ({ page }) => {
   await page.goto('/#/settings/users');
-  await faceOf(page, 'Sam[^,]*').click();
+  await faceOf(page, 'Sam').click();
   await panel(page).getByRole('button', { name: 'Help them back in' }).click();
   await expect(panel(page).locator('.link-once code')).toContainText('/setup/link/');
   await faceOf(page, 'Alex[^,]*').click();
-  await faceOf(page, 'Sam[^,]*').click();
+  await faceOf(page, 'Sam').click();
   await expect(panel(page).getByRole('button', { name: 'Help them back in' })).toBeVisible();
   await expect(panel(page).locator('.link-once')).toHaveCount(0);
 });
@@ -357,7 +357,7 @@ test('a group change that ends invites says how many under the group', async ({ 
 
 for (const { name, path, label, choose } of [
   { name: 'a renewed invite', path: '**/api/invites/*/renew', label: 'New invite link', choose: 'Late Invite' },
-  { name: 'a recovery link', path: '**/api/users/*/passkey-link', label: 'Help them back in', choose: 'Sam[^,]*' },
+  { name: 'a recovery link', path: '**/api/users/*/passkey-link', label: 'Help them back in', choose: 'Sam' },
 ]) {
   test(`${name} opens no link after the panel is closed`, async ({ page }) => {
     let release;
@@ -652,10 +652,10 @@ for (const [i, next] of ['Try again', 'the next press'].entries()) {
     if (next === 'Try again') await panel(page).getByRole('button', { name: next }).click();
     else await folderAt(one, 1).click();
     await expect(panel(page).getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    const open = folders.slice(0, next === 'Try again' ? 1 : 2).map((c) => c.id);
+    await expect.poll(() => serverGroup(page, g.id)).toEqual({ all: false, collections: open });
     await quiet(page);
     await expect(panel(page).getByRole('alert')).toHaveCount(0);
-    const open = folders.slice(0, next === 'Try again' ? 1 : 2).map((c) => c.id);
-    expect(await serverGroup(page, g.id)).toEqual({ all: false, collections: open });
     await expect(folderAt(one, 0)).toHaveAttribute(...pressed(true));
   });
 }
@@ -695,11 +695,14 @@ test('an earlier answer does not undo what was pressed on a person since', async
 
 for (const { how, twice } of [
   { how: 'click', twice: (page, x, y) => page.mouse.dblclick(x, y) },
-  { how: 'tap', twice: async (page, x, y) => { await page.touchscreen.tap(x, y); await page.touchscreen.tap(x, y); } },
+  // As a browser that counts no taps tells of them, and with no time between them for a busy machine to stretch.
+  {
+    how: 'tap', twice: (page, x, y) => page.evaluate(([clientX, clientY]) => {
+      for (let i = 0; i < 2; i++) document.elementFromPoint(clientX, clientY).dispatchEvent(new PointerEvent('click', { bubbles: true, cancelable: true, pointerType: 'touch', detail: 1, clientX, clientY }));
+    }, [x, y]),
+  },
 ]) {
   test.describe(`a double ${how}`, () => {
-    test.use({ hasTouch: true });
-
     test('on a folder is one press', async ({ page, standin, playwright }) => {
       const { g, folders } = await as(playwright, standin, 'alex', async (api) => ({ g: await group(api, `Double ${how}`), folders: (await read(api, '/api/groups')).collections }));
       const one = await openGroup(page, `Double ${how}`);
@@ -777,7 +780,7 @@ test('a recovery link that came behind a question is told of when the panel clos
   const held = new Promise((resolve) => { release = resolve; });
   await page.route('**/api/users/*/passkey-link', async (route) => { await held; await route.fulfill({ json: { url: 'https://archive.example.com/#/x' } }); });
   await page.goto('/#/settings/users');
-  await faceOf(page, 'Sam[^,]*').click();
+  await faceOf(page, 'Sam').click();
   await panel(page).getByRole('button', { name: 'Help them back in' }).click();
   await panel(page).getByRole('button', { name: 'Remove', exact: true }).click();
   const answered = page.waitForResponse('**/api/users/*/passkey-link');
@@ -804,4 +807,106 @@ test('a name about to be typed keeps its caret when an answer draws the card ane
   await expect(name).toBeFocused();
   await page.keyboard.type('p');
   await expect(name).toHaveValue('Carpet');
+});
+
+// Loses the first save at each of these addresses. landed: it reaches the server all the same.
+async function loseFirst(page, urls, landed = false) {
+  const lost = new Set();
+  await page.route(/\/api\/(users|groups)\/\d+$/, async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (route.request().method() !== 'PATCH' || !urls.includes(pathname) || lost.has(pathname)) return route.fallback();
+    lost.add(pathname);
+    if (landed) await route.fetch();
+    return route.abort();
+  });
+}
+const again = (page) => panel(page).getByRole('button', { name: 'Try again' });
+const groupsOf = async (page, id) => (await read(page.request, '/api/users')).users.find((u) => u.id === id).groups.map((g) => g.id).sort();
+
+for (const [i, between] of [false, true].entries()) {
+  test(`two people whose answers were lost are both saved by trying again${between ? ', also after another press on one' : ''}`, async ({ page, standin, playwright, expectError }) => {
+    const { one, two, g, other } = await as(playwright, standin, 'alex', async (api) => ({
+      one: await person(api, `Early${i} Lost`, []), two: await person(api, `Later${i} Lost`, []), g: await group(api, `Lost twice ${i}`), other: await group(api, `Lost other ${i}`),
+    }));
+    for (const u of [one, two]) expectError(0, `/api/users/${u.id}`);
+    await loseFirst(page, [one, two].map((u) => `/api/users/${u.id}`));
+    await page.goto(`/#/settings/users/${one.id}`);
+    await chip(page, g.name).click();
+    await expect(again(page)).toBeVisible();
+    await faceOf(page, `Later${i}[^,]*`).click();
+    const second = page.waitForEvent('requestfailed', (r) => r.url().endsWith(`/users/${two.id}`));
+    await chip(page, g.name).click();
+    await second;
+    if (between) {
+      await chip(page, other.name).click();
+      await expect.poll(() => groupsOf(page, two.id)).toEqual([g.id, other.id].sort());
+      await quiet(page);
+      await expect(panel(page).getByRole('alert')).toContainText(one.name);
+    }
+    await again(page).click();
+    await expect.poll(() => groupsOf(page, one.id)).toEqual([g.id]);
+    await expect.poll(async () => (await groupsOf(page, two.id)).includes(g.id)).toBe(true);
+    await expect(again(page)).toHaveCount(0);
+  });
+}
+
+for (const landed of [true, false]) {
+  test(`a group renamed after a lost answer still says that the press may not be saved, when it was${landed ? '' : ' not'}`, async ({ page, standin, playwright, expectError }) => {
+    const [before, after] = [`Before rename ${landed}`, `After rename ${landed}`];
+    const { g, folders } = await as(playwright, standin, 'alex', async (api) => ({ g: await group(api, before), folders: (await read(api, '/api/groups')).collections }));
+    expectError(0, `/api/groups/${g.id}`);
+    await loseFirst(page, [`/api/groups/${g.id}`], landed);
+    const one = await openGroup(page, before);
+    await folderAt(one, 0).click();
+    await expect(again(page)).toBeVisible();
+    await quiet(page);
+    const name = one.getByRole('textbox', { name: 'Group name' });
+    await name.fill(after);
+    await name.press('Enter');
+    await expect.poll(async () => (await read(page.request, '/api/groups')).groups.find((x) => x.id === g.id).name).toBe(after);
+    await quiet(page);
+    await expect(folderAt(one, 0)).toHaveAttribute(...pressed(true));
+    await again(page).click();
+    await expect.poll(() => serverGroup(page, g.id)).toEqual({ all: false, collections: [folders[0].id] });
+    await expect(again(page)).toHaveCount(0);
+  });
+}
+
+test('a press refused because somebody else changed the person is taken off the screen at once', async ({ page, standin, playwright, expectError }) => {
+  const { them, mine, theirs } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Stale Person', []), mine: await group(api, 'Stale mine'), theirs: await group(api, 'Stale theirs') }));
+  expectError(409, `/api/users/${them.id}`);
+  await page.goto(`/#/settings/users/${them.id}`);
+  await expect(chip(page, mine.name)).toBeVisible();
+  await as(playwright, standin, 'alex', (api) => patchUser(api, them.id, [theirs.id]));
+  await chip(page, mine.name).click();
+  await expect(panel(page).getByRole('alert')).toContainText('Someone else changed this');
+  await expect(chip(page, mine.name)).toHaveAttribute(...pressed(false));
+});
+
+test('“Only these” puts back the folders another admin has chosen since', async ({ page, standin, playwright }) => {
+  const { g, folders } = await as(playwright, standin, 'alex', async (api) => {
+    const folders = (await read(api, '/api/groups')).collections;
+    await group(api, 'Read by a press here');
+    return { folders, g: await group(api, 'Narrowed by another', { collection_ids: [folders[0].id] }) };
+  });
+  const theyChoose = (data) => as(playwright, standin, 'alex', async (api) => {
+    const now = (await read(api, '/api/groups')).groups.find((x) => x.id === g.id);
+    await made(await api.patch(`/api/groups/${g.id}`, { data: { name: now.name, perms: now.perms, version: now.version, all_collections: false, collection_ids: [], ...data } }));
+  });
+  const one = await openGroup(page, 'Narrowed by another');
+  await one.getByRole('button', { name: 'Everything' }).click();
+  await expect.poll(async () => (await serverGroup(page, g.id)).all).toBe(true);
+  // A press on another group has the lists read again.
+  const seen = async (name, scope) => {
+    await panel(page).getByRole('button', { name: 'Read by a press here', exact: true }).click();
+    await one.getByRole('button', { name }).click();
+    await panel(page).getByRole('button', { name: 'Narrowed by another', exact: true }).click();
+    await expect(one.getByRole('button', { name: scope })).toHaveAttribute(...pressed(true));
+  };
+  await theyChoose({ collection_ids: [folders[1].id] });
+  await seen('Download them', 'Only these');
+  await theyChoose({ all_collections: true });
+  await seen('Add new ones', 'Everything');
+  await one.getByRole('button', { name: 'Only these' }).click();
+  await expect.poll(() => serverGroup(page, g.id)).toEqual({ all: false, collections: [folders[1].id] });
 });

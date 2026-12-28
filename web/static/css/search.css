@@ -53,6 +53,10 @@
 @media (width >= 700px) {
   .lib .entry .meta > span.from.long:not(.sep) { min-width: min(20ch, 30%); }
 }
+/* On a phone it goes on down to a few letters, so that the date and a short name beside it stay whole. */
+@media (width < 700px) {
+  .lib .entry .meta > span.from.long:not(.sep) { min-width: 6ch; }
+}
 
 /* Types to start from, side by side on every width. */
 .empty .types { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-12); }

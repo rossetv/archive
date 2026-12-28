@@ -290,13 +290,17 @@ test.describe('answering on the document’s page', () => {
       const res = await route.fetch();
       await route.fulfill({ response: res, json: { ...await res.json(), sender: { id: 1, name: 'The Mutual Friendly Society of Homeowners, Tenants and Allotment Holders of Example Valley' } } });
     });
-    const { callout } = await asked(page, [{ field: 'sender', why: 'Hard to read', others: [] }]);
+    await asked(page, [{ field: 'sender', why: 'Hard to read', others: [] }]);
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 844 });
+      // A phone has the notice in a sheet behind a line on its tabs; a wide window has it beside the paper.
+      if (width < 700 && !await page.locator('.ask-sheet').isVisible()) await openQuestion(page);
+      const callout = page.locator(width < 700 ? '.ask-sheet .callout' : '.doc-side .callout');
       // Crossing between narrow and wide moves the notice a moment after the window has its new size.
       await expect(async () => {
         const edge = await callout.evaluate((el) => el.getBoundingClientRect().right);
         expect(edge).toBeGreaterThan(0);
+        expect(edge).toBeLessThanOrEqual(width);
         for (const button of await callout.getByRole('button').all()) expect(await button.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(edge);
       }).toPass();
     }

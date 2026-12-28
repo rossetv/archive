@@ -159,7 +159,6 @@ function hold(root) {
   const { padding } = getComputedStyle(root);
   const el = layer(root.cloneNode(false), 'leaving-page');
   el.removeAttribute('id');
-  el.classList.toggle('was-scrolled', scrollY > 6);
   Object.assign(el.style, { position: 'fixed', top: `${top}px`, left: `${left}px`, width: `${width}px`, margin: '0', padding });
   // A copy starts a box's scrolling over.
   const inside = [...root.querySelectorAll('*')];

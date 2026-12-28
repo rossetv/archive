@@ -63,11 +63,6 @@
   .p-users .groups { grid-template-columns: 270px minmax(0, 1fr); }
 }
 
-/* Here the body has none of the space at its foot that a phone's has, and the question would be cut off by it. */
-@media (700px <= width < 900px) {
-  .p-users .body > .finish-area { bottom: -24px; }
-}
-
 @media (width < 900px) {
   .p-users :is(.people-view, .about, .groups) { display: block; }
   .p-users :is(.about, .group-list, .one-group) { overflow: visible; }

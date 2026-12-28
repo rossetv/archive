@@ -13,7 +13,6 @@ import { folders, folderOf } from './filed.js';
 import { placeOf } from './tray.js';
 import { growFrom, shrinkTo } from './motion.js';
 
-const PAPER = 548;
 const SWEEP = 70;
 const phone = () => matchMedia('(width < 700px)').matches;
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -77,8 +76,9 @@ function fullPaper(d, way) {
     page.classList.add('td-in');
   };
   page.onerror = () => page.remove();
-  page.src = pageSrc(d.id, 1, pageWidth(PAPER));
   box.append(page);
+  // Asked for once it stands, as wide as it is shown.
+  queueMicrotask(() => { page.src = pageSrc(d.id, 1, pageWidth(box.clientWidth * (box.currentCSSZoom || 1))); });
   return box;
 }
 

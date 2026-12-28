@@ -1,14 +1,16 @@
 // A paper: its first page, which can be pressed, picked and put back. A pile is the top paper of one day's.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { showFirstPage, thumb, pageSrc } from '../common.js';
+import { showFirstPage, thumb, pageSrc, pageWidth } from '../common.js';
 import { st, kept, may, redraw } from './state.js';
 import { grow, layOut } from './place.js';
 import { putBack, onItsWay } from './actions.js';
 import * as words from './words.js';
 
 // A paper drawn again keeps the picture it has. One wider than a small thumbnail asks for its page instead.
-function picture(d, wide) {
+function picture(d, width) {
+  const shown = width * (document.querySelector('.td-page')?.currentCSSZoom || 1);
+  const wide = shown > 120;
   let el = st.pictures.get(d.id);
   if (!el) st.pictures.set(d.id, el = thumb({ photo: d.photo, type: d.type }));
   if (wide && !el.dataset.wide) {
@@ -23,7 +25,7 @@ function picture(d, wide) {
       img.remove();
       showFirstPage(el, d, 240);
     };
-    img.src = pageSrc(d.id, 1, 480);
+    img.src = pageSrc(d.id, 1, pageWidth(shown));
     el.append(img);
   } else if (!wide && !el.dataset.wide && !el.dataset.width) showFirstPage(el, d, 240);
   return el;
@@ -45,7 +47,7 @@ export function paper(d, { flat = false, el = h('div'), width = 0, pile = null }
   const busy = ids.some(onItsWay);
   const restore = may('restore');
   const picking = restore && kept.picking;
-  const pic = picture(d, width > 120);
+  const pic = picture(d, width);
   const signature = JSON.stringify([d, pile, picked, busy, restore, picking, flat]);
 
   if (el.dataset.signature !== signature) {

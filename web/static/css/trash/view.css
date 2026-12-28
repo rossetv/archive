@@ -8,7 +8,8 @@
 .td-view .td-arrow[aria-disabled='true'] { opacity: 0.3; cursor: default; }
 
 .td-view .td-full { position: relative; width: 100%; aspect-ratio: 210 / 297; overflow: hidden; border-radius: 2px; background: var(--colour-paper); box-shadow: var(--elevation-page); }
-.td-view .td-full .thumb { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border-radius: 0; box-shadow: none; }
+/* Its picture's own layers stay under the page that comes over it. */
+.td-view .td-full .thumb { isolation: isolate; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border-radius: 0; box-shadow: none; }
 .td-view .td-full .thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .td-view .td-pageimg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; opacity: 0; }
 .td-view .td-pageimg.td-in { opacity: 1; }

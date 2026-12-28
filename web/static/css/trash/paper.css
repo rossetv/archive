@@ -2,7 +2,8 @@
 .td-p { display: block; width: 124px; }
 .td-turn { position: relative; transform: rotate(var(--td-r, 0deg)); transform-origin: 50% 90%; }
 .td-face { position: relative; display: block; width: 100%; aspect-ratio: 210 / 297; padding: 0; overflow: hidden; border: 0; border-radius: 3px; background: var(--colour-paper); box-shadow: var(--elevation-thumb); cursor: pointer; }
-.td-face > .thumb { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
+/* Its picture's own layers stay under the paleness. */
+.td-face > .thumb { isolation: isolate; position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
 /* The ink goes first, as on an old receipt; the shape stays. */
 .td-face::after { content: ''; position: absolute; inset: 0; background: #c3bdb0; opacity: var(--td-pale, 0); pointer-events: none; }
 .td-face:active { filter: brightness(.95); }

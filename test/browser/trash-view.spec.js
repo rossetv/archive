@@ -38,6 +38,58 @@ test('turning stops at the ends, and closing gives the focus to the paper shown 
   await expect(nameOf(page, BOILER)).toBeFocused();
 });
 
+// What lies on top in the middle of the grown page.
+const seen = (page) => page.locator('.td-full').evaluate((el) => {
+  const b = el.getBoundingClientRect();
+  return document.elementFromPoint(b.x + b.width / 2, b.y + Math.min(b.height, innerHeight - b.y) / 2)?.className;
+});
+
+test('a grown paper shows its page, and so does the next, not the small picture', async ({ page }) => {
+  await open(page);
+  await grow(page, CAR);
+  await expect.poll(() => seen(page)).toBe('td-pageimg td-in');
+  await page.keyboard.press('ArrowRight');
+  await expect(view(page, BOILER)).toBeVisible();
+  await expect.poll(() => seen(page)).toBe('td-pageimg td-in');
+});
+
+test('in a very large window the page is fetched as large as it is shown', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone is never that large');
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await open(page);
+  await nameOf(page, CAR).press('Enter');
+  await expect(view(page, CAR)).toBeVisible();
+  expect(await page.locator('.td-full').evaluate((el) => {
+    const asked = Number(new URL(el.querySelector('.td-pageimg').src).searchParams.get('w'));
+    return asked >= el.clientWidth * (el.currentCSSZoom || 1) * devicePixelRatio;
+  })).toBe(true);
+});
+
+test('a paper pales as its day nears, over its picture, and no more once it has the focus', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'taking a picture there breaks the page’s own policy');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  // The one with ten days left.
+  const near = paper(page, 90008);
+  await near.scrollIntoViewIfNeeded();
+  await expect(near.locator('.thumb')).toHaveClass(/has-image/);
+  // A patch well inside it, since its rounded corners show the paleness wherever that lies.
+  const looks = async () => {
+    const { x, y } = await near.boundingBox();
+    return (await page.screenshot({ clip: { x: x + 50, y: y + 60, width: 20, height: 20 } })).toString('base64');
+  };
+  const unpaled = async () => {
+    const was = await near.evaluate((el) => el.style.getPropertyValue('--td-pale'));
+    await near.evaluate((el) => el.style.setProperty('--td-pale', '0'));
+    const look = await looks();
+    await near.evaluate((el, pale) => el.style.setProperty('--td-pale', pale), was);
+    return look;
+  };
+  expect(await looks()).not.toBe(await unpaled());
+  await near.locator('.td-face').press('Shift');
+  await expect.poll(async () => await looks() === await unpaled()).toBe(true);
+});
+
 test('pressing an arrow again steps on, and at the end does nothing', async ({ page }) => {
   await open(page);
   const car = await grow(page, CAR);

@@ -341,7 +341,7 @@ function asHeld(step, doc, sent) {
     step.data = null;
     return;
   }
-  turn(step, 'filed', { picks: { ...sent }, summary: summary(sent), partly: false });
+  turn(step, 'filed', { picks: { ...sent }, partly: false });
   step.data.doc = doc;
 }
 
@@ -350,19 +350,14 @@ function asHeld(step, doc, sent) {
 function passOver(step, gone, lost) {
   turn(step, 'gone');
   // Never seen, or not to be seen any more, there is nothing to stay with.
-  if (!R.ends && !gone && (step.data || unopened(step))) {
+  if (!gone && (step.data || unopened(step))) {
     R.ctx.refreshMe();
     draw();
     return undefined;
   }
   const next = nextOpen(step);
-  if (R.ends) {
-    R.trail.splice(R.pos, 1);
-    R.pos--;
-  } else {
-    step.docs.forEach((d) => R.away.set(d.id, step.turned));
-    drop([step]);
-  }
+  step.docs.forEach((d) => R.away.set(d.id, step.turned));
+  drop([step]);
   if (gone && lost) R.ctx.toast('That one is no longer here. What you changed was not sent.', { kind: 'bad' });
   else R.ctx.toast(gone ? 'That one is no longer here' : `“${nameOf(step)}” was already sorted out`);
   R.ctx.refreshMe();
@@ -404,9 +399,8 @@ function forward(how) {
   const last = R.trail[R.trail.length - 1];
   if (filed && last !== from && !last.done) next = last;
   // The only one left stays where it is.
-  if (!next && !filed && !from.done && !R.ends) return false;
-  if (!next || (R.ends && !filed && next.skips > 1)) { finish(how); return; }
-  if (R.ends && !filed && next.skips === 1 && !R.round) { R.round = true; R.note = R.ctx.toast('Back to what you skipped'); }
+  if (!next && !filed && !from.done) return false;
+  if (!next) { finish(how); return; }
   visit(next, how);
 }
 
@@ -451,7 +445,7 @@ function backward() {
   }
   if (R.pos < 1) {
     // They go round this way too.
-    const last = !R.ends && cur() && ahead(cur()).at(-1);
+    const last = cur() && ahead(cur()).at(-1);
     if (!last) return false;
     R.trail.unshift(last);
   } else R.pos--;
@@ -596,7 +590,6 @@ function finish(how) {
   R.seq++;
   R.loading = false;
   R.problem = null;
-  R.note?.close();
   draw(how);
 }
 
@@ -647,12 +640,6 @@ async function sending(send, not = 'Not saved', about, again) {
     else failed(mine, step, text);
   }
   done();
-}
-
-function summary(picks, ctx = R.ctx) {
-  const text = Object.entries(picks).map(([field, value]) => (field === 'collection'
-    ? ctx.me().collections.find((c) => c.id === value)?.name : shown(field, value)));
-  return text.join(', ') || 'As it is';
 }
 
 function answer(value, byHand) {
@@ -737,7 +724,7 @@ function submit(step) {
       return;
     }
     const picks = { ...step.picks };
-    turn(step, 'filed', { summary: summary(picks, ctx), partly: false });
+    turn(step, 'filed', { partly: false });
     step.data.doc = result.doc;
     const words = R === mine ? filing(step, title, picks) : { text: said(title, picks) };
     if (here) forward('filed');
@@ -937,7 +924,6 @@ function showLatest(step, ctx, doc, text) {
   }
   step.data.doc = doc;
   step.picks = Object.fromEntries(Object.keys(step.picks).map((field) => [field, current(doc, field)]));
-  step.summary = summary(step.picks);
   if (cur() === step && !R.ended) {
     question();
     R.view.mark();
@@ -1097,7 +1083,6 @@ function edit(replace) {
 
 function addTheKey() {
   const step = cur();
-  R.note?.close();
   addKey(R.ctx, step.docs, () => keyed(step));
 }
 
@@ -1127,17 +1112,16 @@ export const now = () => R;
 
 // Resolves once the first step is on show, which may come before it returns. rows are the documents that wait, newest
 // first, total how many there are and asked when they were asked for, as in feed(): with fewer rows, or none, the whole list is read. wanted is the id of the document to begin with.
-// ends: it goes round the skipped ones once and comes to an end, and moves on past a document settled elsewhere.
-// Otherwise they come round until none is left, and one settled elsewhere stays on show, saying so.
+// Skipped ones come round until none is left, and one settled elsewhere stays on show, saying so.
 // groups: documents that wait for one same cause are one step, whose group names it; those only others can settle
 // are a last step, with others set, and are not counted.
-export function open(ctx, view, { rows, total, asked, wanted, ends = false, groups = false } = {}) {
+export function open(ctx, view, { rows, total, asked, wanted, groups = false } = {}) {
   const toast = (text, opts) => {
     message?.close();
     return (message = ctx.toast(text, opts));
   };
   R = {
-    ctx: { ...ctx, toast }, view, wanted, ends, groups, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false, round: false,
+    ctx: { ...ctx, toast }, view, wanted, groups, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false,
     problem: null, on: null, seq: 0, since: 0,
     get step() { return this.trail[this.pos]; },
     // Those that come after the one on show, in their order.
@@ -1165,12 +1149,6 @@ const ACTIONS = {
   },
   // Tries what could not be read once more.
   reload: () => (cur() ? visit(cur()) : start(R)),
-  // Goes through those that were skipped once more.
-  again() {
-    R.steps.forEach((s) => { s.skips = 0; });
-    R.round = false;
-    visit(waiting()[0], 'back');
-  },
   // An action is given the on it was drawn for, and last the event it comes from, by which a press too early is told.
   // It answers whether it was taken.
   answer: (on, value, byHand, e) => once(on, e, () => answer(value, byHand)),

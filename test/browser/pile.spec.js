@@ -315,7 +315,8 @@ test('what is typed over a name that was refused is what is tried again, and the
   await page.goto('/#/activity');
   await readIt(page);
   await button(bar(page), 'Someone else…').click();
-  await button(bar(page), 'Globex Gas').press('Enter');
+  await bar(page).getByRole('textbox').fill('Globex Gas');
+  await button(bar(page), 'File it').press('Enter');
   await expect(bar(page)).toContainText('Not saved: The disk is full');
   await bar(page).getByRole('textbox').fill('Northwind');
   await button(bar(page), 'Try again').press('Enter');

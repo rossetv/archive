@@ -281,20 +281,20 @@ test('a reason stored with advice to open the document is shown without it', asy
   await expect(bar(page)).toContainText('OpenAI refused this document. OpenAI said: nope');
 });
 
-test('another sender keeps the other candidates until something is typed', async ({ page, standin }) => {
+test('the box for another sender does not offer again what the question offered', async ({ page, standin }) => {
   const [id] = await waiting(page, standin, 1);
   await doubts(page, id, [doubt('sender', 'Someone else signed it', null, 'Oakridge School')]);
   await page.goto(`/#/review/${id}`);
   await read_it(page);
+  const offered = await bar(page).locator('.rv-chips [data-value]').evaluateAll((all) => all.map((b) => b.dataset.value));
+  expect(offered).toContain('Oakridge School');
+  const { values } = await (await page.request.get('/api/values/sender?q=')).json();
+  const usual = values.map((v) => v.name).find((n) => !offered.includes(n));
   await button(bar(page), 'Someone else…').click();
-  const field = bar(page).getByRole('textbox', { name: 'Sender' });
-  await expect(field).toHaveAttribute('placeholder', 'A name');
-  const other = button(bar(page), 'Oakridge School');
-  await expect(other).toBeVisible();
-  await field.fill('Zzz');
-  await expect(other).toBeHidden();
-  await field.fill('');
-  await expect(other).toBeVisible();
+  await expect(bar(page).getByRole('textbox', { name: 'Sender' })).toHaveAttribute('placeholder', 'A name');
+  await expect(button(bar(page), usual)).toBeVisible();
+  await expect(button(bar(page), 'No sender')).toBeVisible();
+  for (const name of offered) await expect(button(bar(page), name)).toHaveCount(0);
 });
 
 test('with nothing suggested, the types in use are each one press away', async ({ page, standin }) => {

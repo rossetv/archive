@@ -381,8 +381,9 @@ function fill({ title = '', label, ask: asked, why, bad, given, now, chips: offe
   const key = step && V.keyed && V.keyFor === step ? V.keyed : null;
   bar.classList.toggle('editing', Boolean(field || key));
   put(V.given, ...(key ? [] : given ?? []));
-  put(V.chips, ...(key ? [key] : [...(offered ?? answers), ...extras, shelf].flat()));
+  put(V.chips, ...(key ? [key] : [...(field ? unoffered(offered) : offered ?? answers), ...extras, shelf].flat()));
   put(V.field, field);
+  if (!field && !key && step?.data && !step.done) V.offered = { step, field: S.doubt()?.field, values: [...V.chips.querySelectorAll('[data-value]')].map((b) => b.dataset.value) };
   put(V.acts, ...(acts ?? []));
   V.now.textContent = now || '';
   V.hint.textContent = '';
@@ -462,6 +463,20 @@ function opened(input, had) {
   else if (matchMedia('(pointer: coarse)').matches) try { input.showPicker(); } catch { /* some browsers only open it from a tap on the field */ }
 }
 
+// Whether what is asked for is a name, of which the most used ones are offered.
+function takesNames(field) {
+  const kind = isAdded(field) ? attributeOf(field).kind : null;
+  return field === 'sender' || field === 'person' || field === 'tag' || kind === 'one' || kind === 'several';
+}
+
+// A name that is a button on the question is not offered again under its box. Numbers and the like stay: they are compared there.
+function fresh(name) {
+  const was = V.offered;
+  const { field } = S.doubt();
+  return !(takesNames(field) && was?.step === S.step && was.field === field && was.values.some((v) => sameName(v, name)));
+}
+const unoffered = (names) => names.filter((c) => fresh(c.dataset.value));
+
 // So many names under the box at most.
 const NAMES = 6;
 
@@ -475,22 +490,21 @@ async function offer(typed) {
     suggest(...chips(names, pick, current(S.step.data.doc, q.field)), ...V.extras);
     return;
   }
-  const kind = isAdded(q.field) ? attributeOf(q.field).kind : null;
-  const named = q.field === 'sender' || q.field === 'person' || q.field === 'tag' || kind === 'one' || kind === 'several';
+  const named = takesNames(q.field);
   V.hint.textContent = '';
   if (typed) {
     suggest(...chips(names.slice(0, NAMES), pick));
     if (named && !names.some((n) => sameName(n, typed))) V.hint.textContent = `“${typed}” would be a new name.`;
     return;
   }
-  const suggested = others(q, pick);
+  const suggested = unoffered(others(q, pick));
   suggest(...suggested, ...V.extras);
   if (!named) return;
   // With the box still empty, the names most used here stand beside what the document suggests.
   const usual = await V.ctx.api.get(`/api/values/${q.field}?q=`).then((r) => r.values.map((v) => v.name), () => []);
   if (!V || S.on !== on || !S.editing || V.field.querySelector('input')?.value) return;
   const had = [...suggested.map((c) => c.textContent), likeliest(S.step.data.doc, q) ?? ''];
-  const more = usual.filter((n) => !had.some((v) => sameName(v, n))).slice(0, Math.max(0, NAMES - suggested.length));
+  const more = usual.filter((n) => fresh(n) && !had.some((v) => sameName(v, n))).slice(0, Math.max(0, NAMES - suggested.length));
   suggest(...suggested, ...chips(more, pick), ...V.extras);
 }
 // They may come while the keyboard is on one of those they take the place of.

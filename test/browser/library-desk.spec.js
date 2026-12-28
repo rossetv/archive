@@ -220,3 +220,72 @@ test('while the desk is asked again, folders and faces stand in the order it las
   await page.evaluate(() => dispatchEvent(new Event('archive:signout')));
   expect(await page.evaluate(() => sessionStorage.getItem('archive-order'))).toBeNull();
 });
+
+// Middle and width, as the screen shows them.
+const onScreen = (locator) => locator.evaluate((el) => {
+  const r = el.getBoundingClientRect();
+  return [r.x + r.width / 2, r.y + r.height / 2, r.width];
+});
+const near = (got, want, what) => got.forEach((v, i) => expect(Math.abs(v - want[i]), `${what}: ${got} for ${want}`).toBeLessThan(4));
+
+test('a very large window holds the same desk larger, as wide as the header', async ({ page }) => {
+  test.skip(!wide(page), 'only a large window grows');
+  const box = (selector) => page.locator(selector).first().boundingBox();
+  await page.goto('/#/library');
+  await expect(papers(page).first()).toBeVisible();
+  expect(await box('.l-desk')).toMatchObject({ x: 100, y: 84, width: 1240 });
+  expect((await box('.l-desk-main .art-bigfold')).width).toBe(224);
+
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  const head = await box('.top');
+  await expect.poll(async () => (await box('.l-desk')).width).toBeCloseTo(head.width, 0);
+  const desk = await box('.l-desk');
+  expect(desk.x).toBeCloseTo(head.x, 0);
+  expect((await box('.l-desk-main .art-bigfold')).width).toBeCloseTo((224 * 1640) / 1240, 0);
+  expect(desk.y + desk.height).toBeLessThan((await box('.l-band-bar')).y);
+  await noSidewaysScroll(page);
+});
+
+test('in a very large window papers come out of their folder, and one opened goes back to its place', async ({ page }) => {
+  test.skip(!wide(page), 'only a large window grows');
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await page.goto('/#/library');
+  await expect(papers(page).first()).toBeVisible();
+  // Every flight is held where it starts.
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    window.flights = [];
+    Element.prototype.animate = function held(...args) {
+      const flight = animate.apply(this, args);
+      flight.pause();
+      window.flights.push([this, flight]);
+      return flight;
+    };
+  });
+  const flying = (selector) => expect.poll(() => page.evaluate((s) => window.flights.some(([el]) => el.matches(s)), selector)).toBe(true);
+  const land = () => page.evaluate(() => window.flights.splice(0).forEach(([, flight]) => flight.finish()));
+
+  const folder = page.locator('.l-desk-main');
+  const from = await onScreen(folder);
+  await folder.click();
+  await flying('.l-open-slot');
+  const slot = page.locator('.l-open-slot').first();
+  near((await onScreen(slot)).slice(0, 2), from.slice(0, 2), 'out of the folder');
+  await page.mouse.move(1, 1);
+  await land();
+
+  const sheet = slot.locator('.l-card-page');
+  const place = await onScreen(sheet);
+  await slot.locator('.l-card').evaluate((el) => el.click());
+  await flying('.l-view-full');
+  const paper = page.locator('.l-view-full');
+  near(await onScreen(paper), place, 'grows from its place');
+  await land();
+
+  await page.keyboard.press('Escape');
+  await flying('.l-view-full');
+  await page.evaluate(() => window.flights.forEach(([, flight]) => { flight.currentTime = flight.effect.getComputedTiming().endTime - 0.01; }));
+  near(await onScreen(paper), place, 'goes back to it');
+  await land();
+  await expect(paper).toHaveCount(0);
+});

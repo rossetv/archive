@@ -4,6 +4,7 @@ import { ENTRY } from '../api.js';
 import { showFirstPage } from '../common.js';
 import { T, M, fmtN, narrow } from './state.js';
 import { blocks } from './spread.js';
+import { zoomOf } from './fly.js';
 import { picking, pickPile } from './pick.js';
 
 // The names of the piles the server has named to this person, by key: a pile opened has no name in its list.
@@ -32,7 +33,8 @@ export function pileName(key, ready) {
 
 function sheet(cls, id) {
   const el = h('span', { class: ['l-open-sheet', cls] });
-  if (id) showFirstPage(el, { id }, 240);
+  // A pile is 112 wide at its narrowest, and that much more where the page stands larger.
+  if (id) showFirstPage(el, { id }, 112 * zoomOf(T.openEl) * devicePixelRatio > 240 ? 480 : 240);
   return el;
 }
 

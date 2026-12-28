@@ -3,7 +3,7 @@
 import { h } from '../dom.js';
 import { S, T, M, MONTHS, opened } from './state.js';
 import { card, forget, patched } from './card.js';
-import { MOTION, still } from './fly.js';
+import { MOTION, still, zoomOf } from './fly.js';
 
 const SIZE = 60;
 // How many windows above and below the one in sight stay filled.
@@ -75,7 +75,7 @@ function seen(entries) {
     else if (at.b.filled && !held(target)) going.push(at);
   }
   // All are measured before any is changed. One that is not on show has no height to keep.
-  const tall = going.map(({ b }) => b.el.getBoundingClientRect().height);
+  const tall = going.map(({ b }) => b.el.getBoundingClientRect().height / zoomOf(b.el));
   going.forEach(({ rec, b }, i) => { if (tall[i]) empty(rec, b, tall[i]); });
 }
 

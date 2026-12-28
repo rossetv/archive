@@ -10,8 +10,9 @@
 
 /* The paper is as wide as the window's height and width let it be, up to its drawn size. */
 .l-view .l-view-mid {
-  --paper-w: min(548px, calc((100dvh - 125px) * 210 / 297), calc(100vw - 570px));
-  position: relative; display: grid; grid-template-columns: 44px var(--paper-w) 44px 372px; column-gap: 26px;
+  --words: calc(372px * var(--window-scale));
+  --paper-w: min(548px * var(--window-scale-free), (100dvh - 125px) * 210 / 297, 100vw - 198px - var(--words));
+  position: relative; display: grid; grid-template-columns: 44px var(--paper-w) 44px var(--words); column-gap: 26px;
   align-content: center; align-items: center; justify-content: center; min-height: 100%; padding: 66px 0 0; pointer-events: none;
 }
 .l-view .l-view-mid > * { pointer-events: auto; }
@@ -28,7 +29,7 @@
 .l-view .l-view-under:where([data-theme='light'] *) { background: #ece8de; }
 .l-view .l-view-under-2:where([data-theme='light'] *) { background: #ddd8cc; }
 
-.l-view .l-view-side { display: flex; flex-direction: column; align-self: stretch; min-width: 0; padding-left: 6px; }
+.l-view .l-view-side { display: flex; flex-direction: column; align-self: stretch; min-width: 0; padding-left: 6px; zoom: var(--window-scale); }
 .l-view .l-view-top { display: flex; align-items: center; justify-content: space-between; margin: 0 -8px 18px 0; font-size: var(--font-size-callout); color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
 .l-view h2 { margin: 0; font-size: 1.75rem; font-weight: var(--font-weight-bold); line-height: 1.18; letter-spacing: var(--letter-spacing-title); overflow-wrap: anywhere; }
 .l-view .l-view-when { margin: 8px 0 0; color: var(--colour-text-secondary); }

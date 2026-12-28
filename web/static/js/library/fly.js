@@ -1,5 +1,8 @@
 // The Library's motion. With reduced motion asked for, each ends at once.
 
+// What el is drawn at. What a script measures on screen is that much more than what it sets inside.
+export const zoomOf = (el) => el?.currentCSSZoom || 1;
+
 // Lengths in ms and curves; a name of a token is read from the stylesheet as it is used.
 export const MOTION = {
   // A folder, face or pile opens: each paper comes from its middle, `each` after the one before, `most` at most.
@@ -32,8 +35,9 @@ function run(el, frames, { ms, ease }, more) {
 // What moves el's middle to the middle of rect, and what scales it to rect's width.
 function toward(el, rect) {
   const box = el.getBoundingClientRect();
+  const zoom = zoomOf(el);
   return {
-    translate: `${rect.left + rect.width / 2 - box.left - box.width / 2}px ${rect.top + rect.height / 2 - box.top - box.height / 2}px`,
+    translate: `${(rect.left + rect.width / 2 - box.left - box.width / 2) / zoom}px ${(rect.top + rect.height / 2 - box.top - box.height / 2) / zoom}px`,
     scale: String(rect.width / (box.width || 1)),
   };
 }

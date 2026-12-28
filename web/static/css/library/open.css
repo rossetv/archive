@@ -35,7 +35,8 @@
 .l-open-fan { --p: 186px; display: grid; justify-content: start; container-type: inline-size; min-height: calc(var(--p) * 1.414 + 66px); margin: 18px 0 26px; }
 .l-open-fan.big { --p: 316px; }
 .l-open-fan.alone { margin-top: var(--space-32); }
-.l-open-slot { --step: min(calc(var(--p) + 24px), calc((100cqw - var(--p)) / max(var(--n) - 1, 1))); grid-area: 1 / 1; position: relative; align-self: start; width: var(--p); margin-left: calc(var(--i) * var(--step)); }
+/* WebKit counts cqw in screen pixels where the page is zoomed, so the column's width bounds it. */
+.l-open-slot { --step: min(calc(var(--p) + 24px), calc((min(100cqw, 1240px) - var(--p)) / max(var(--n) - 1, 1))); grid-area: 1 / 1; position: relative; align-self: start; width: var(--p); margin-left: calc(var(--i) * var(--step)); }
 .l-open-slot:hover, .l-open-slot:has(:focus-visible) { z-index: 8; }
 .l-open-slot > .l-card { width: 100%; }
 .l-open-slot .l-card-page { transform: translateY(var(--y)) rotate(var(--r)); transform-origin: 50% 110%; transition: transform var(--duration-standard) var(--easing-spring); }

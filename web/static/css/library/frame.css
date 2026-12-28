@@ -21,12 +21,19 @@
 
 .l-at-desk .l-frame, .l-at-open .l-frame { position: relative; }
 
+/* A very large window: the page's parts stand larger, all of them alike. tokens.css says by how much. */
+.l-at-desk .l-desk, .l-at-open .l-desk, .l-at-open .l-open { zoom: var(--window-scale); }
+/* WebKit zooms the least height of a box shaped by its width a second time, which drew the folders' papers too long. */
+.l-at-desk .art-page, .l-at-open .art-page { min-height: 0; }
+/* The desk in small takes the same width, and stays its own size, as the search beside it does. */
+.l-at-open .l-band-dock { width: min(var(--width-column-large), calc(100% - var(--space-24) * 2)); }
+
 /* The desk behind what is open: out of the way, but still in the page. */
 .l-at-desk .l-desk, .l-at-open .l-desk {
   transition: opacity var(--duration-standard) var(--easing-out), transform var(--duration-sheet) var(--easing-spring), visibility 0s;
 }
 .l-at-open .l-desk {
-  position: absolute; inset: 0 0 auto; max-height: 100dvh; overflow: hidden;
+  position: absolute; inset: 0 0 auto; max-height: calc(100dvh / var(--window-scale)); overflow: hidden;
   opacity: 0; visibility: hidden; transform: scale(.94); transform-origin: top center;
   transition: opacity var(--duration-standard) var(--easing-out), transform var(--duration-sheet) var(--easing-spring), visibility 0s var(--duration-sheet);
 }

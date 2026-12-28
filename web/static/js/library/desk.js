@@ -11,6 +11,7 @@ import { T, M, S, fmtN, fmtDate, title, pageOf, layer, open } from './state.js';
 import { openPaper } from './view.js';
 import { note, asking, feed } from './note.js';
 import { slot, arriving } from './adding.js';
+import { zoomOf } from './fly.js';
 
 const PLACES = 5;
 const phone = () => innerWidth < 700;
@@ -18,7 +19,7 @@ const phone = () => innerWidth < 700;
 const stacked = () => innerWidth < 1000;
 const width = () => document.documentElement.clientWidth;
 // A phone's viewport can change under a page without its width inside the scrollbar doing so.
-const sizes = () => `${innerWidth} ${width()}`;
+const sizes = () => `${innerWidth} ${width()} ${zoomOf(T.deskEl)}`;
 
 // What this visit to the desk has laid out. Elements are kept, so that an answer redraws only what changed.
 let ui = null;
@@ -86,7 +87,8 @@ function kept(key, shows, make) {
 /* ---------- pieces ---------- */
 
 // The width to ask for, for a box this many CSS pixels wide on this screen: a first page is kept ready at 240 and 480.
-function fileFor(css) {
+function fileFor(drawn) {
+  const css = drawn * zoomOf(T.deskEl);
   const need = css * Math.max(1, devicePixelRatio);
   return need <= 240 ? 240 : need <= 480 ? 480 : pageWidth(css);
 }

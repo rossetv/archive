@@ -65,6 +65,22 @@ const after = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 // Of these the health report says nothing.
 const PRIVATE = ['account', 'theme'];
 
+// In a narrow window a row is as tall as what is in it, so this device keeps how tall each tile last was at a width, and
+// nothing of what it says: { who, at: [[width, { area: height }]] }, the width seen last at the end. Without it the style
+// sheet's heights stand.
+const HEIGHTS = 'archive-tiles';
+const WIDTHS = 4; // upright, on its side, and a window or two
+function heightsOf(who) {
+  try {
+    const all = JSON.parse(localStorage.getItem(HEIGHTS));
+    if (all?.who === who) return new Map(all.at);
+  } catch { /* private mode, or not ours */ }
+  return new Map();
+}
+function keepHeights(who, at) {
+  try { localStorage.setItem(HEIGHTS, JSON.stringify({ who, at: [...at] })); } catch { /* the next opening goes by the style sheet */ }
+}
+
 // kind: '' for the whole board, else 'small', 'small with-people' or 'recovering'. module(area) resolves to the area's.
 export function makeBoard(ctx, { shown, kind, module, open }) {
   const full = !kind;
@@ -98,7 +114,7 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
       const at = inner.contains(document.activeElement) && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent);
       const next = h('div', { class: 'inner' }, nodes);
       inner.replaceWith(next);
-      el.classList.remove('waiting');
+      stand(it, false);
       // Drawn again, it keeps the keyboard's place.
       if (at) ([...next.querySelectorAll('button, input, a[href]')].find((x) => (x.getAttribute('aria-label') || x.textContent) === at) || opens || null)?.focus({ preventScroll: true });
     };
@@ -118,7 +134,7 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
           opens.setAttribute('aria-label', tile?.open || `Open ${NAMES[area]}`);
         }
         if (!tile) {
-          el.classList.remove('waiting');
+          stand(it, false);
           first(area);
           return;
         }
@@ -144,6 +160,28 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
     return it;
   }
   shown.forEach(makeTile);
+
+  /* ---------- how tall they were ---------- */
+
+  const who = ctx.me().user?.id;
+  const heights = heightsOf(who);
+  function stand(it, waiting = it.el.classList.contains('waiting')) {
+    it.el.classList.toggle('waiting', waiting);
+    const last = waiting && narrow.matches && heights.get(innerWidth)?.[it.area];
+    it.el.style.minHeight = last ? `${last}px` : '';
+  }
+  function measure() {
+    if (!narrow.matches || !el.isConnected) return;
+    const now = [...tiles.values()].filter((it) => it.came && !it.failed && it.el.offsetHeight).map((it) => [it.area, it.el.offsetHeight]);
+    if (!now.length) return;
+    const next = { ...heights.get(innerWidth), ...Object.fromEntries(now) };
+    heights.delete(innerWidth);
+    heights.set(innerWidth, next);
+    if (heights.size > WIDTHS) heights.delete(heights.keys().next().value);
+    keepHeights(who, heights);
+  }
+  const measured = new ResizeObserver(measure);
+  tiles.forEach((it) => measured.observe(it.el));
 
   /* ---------- how things stand ---------- */
 
@@ -181,6 +219,7 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
     const at = document.activeElement;
     const list = narrow.matches ? [...shown].sort((a, b) => ((!full && b === 'account') - (!full && a === 'account')) || NARROW.indexOf(a) - NARROW.indexOf(b)) : shown;
     grid.append(...list.map((area) => tiles.get(area).el));
+    tiles.forEach((it) => stand(it));
     if (grid.contains(at)) at.focus({ preventScroll: true });
   };
   order();
@@ -210,6 +249,9 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
     stop() {
       removeEventListener('archive:me', look);
       narrow.removeEventListener('change', order);
+      measured.disconnect();
+      // Left before it was told of what has just been drawn.
+      measure();
       tiles.forEach((it) => { it.turn += 1; });
     },
   };

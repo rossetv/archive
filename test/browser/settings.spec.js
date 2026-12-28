@@ -867,6 +867,37 @@ test.describe('complete at once', () => {
     expect(await places(page)).toEqual(before);
   });
 
+  test('on a phone a tile waits in the height it had last time, whoever else has signed in since', async ({ page }) => {
+    test.skip(!isPhone(page), 'On a wider window the rows have the same height whatever is in them.');
+    await area(page, 'users', `
+      export const tile = { open: 'Open People', load: () => window.held?.users ?? 'First',
+        draw: (data) => [parts.tileHead('People'), ...Array.from({ length: 14 }, () => parts.quiet(data))] };`);
+    await away(page);
+    await hold(page, 'users');
+    await again(page);
+    await expect(told(page, 'collections')).toContainText('Drawn');
+    await expect(told(page, 'users')).toHaveText('People');
+    const before = await places(page);
+    await free(page, 'users', 'Late');
+    await expect(told(page, 'users')).toContainText('Late');
+    expect(await places(page)).toEqual(before);
+
+    await page.evaluate(() => { location.hash = '#/trash'; });
+    await expect(page.locator('.board')).toHaveCount(0);
+    // Nothing of what the tiles say is kept, and somebody else's heights are not used.
+    const keptAs = await page.evaluate(() => localStorage.getItem('archive-tiles'));
+    expect(keptAs).toMatch(/^[\w{}[\]":,]+$/);
+    expect(keptAs).not.toMatch(/People|Late|First/);
+    await page.evaluate(() => {
+      const all = JSON.parse(localStorage.getItem('archive-tiles'));
+      localStorage.setItem('archive-tiles', JSON.stringify({ ...all, who: all.who + 1 }));
+    });
+    await hold(page, 'users');
+    await again(page);
+    await expect(told(page, 'collections')).toContainText('Drawn');
+    expect((await told(page, 'users').boundingBox()).height).toBeLessThan(before[1][3]);
+  });
+
   test('after a save a tile keeps what it showed until the new answer is there', async ({ page }) => {
     await slowLog(page);
     await board(page);

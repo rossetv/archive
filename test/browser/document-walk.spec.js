@@ -207,3 +207,42 @@ test('a step taken once the slow save lands leaves the focus on the page, not on
   await page.keyboard.press('Enter');
   await onDocument(page, ids[1]);
 });
+
+test('going Back while a step waits for a save is not undone by the step', async ({ page }) => {
+  const ids = (await seeded(page)).slice(0, 2);
+  await page.goto('/#/library');
+  await page.locator('#results .entry').first().waitFor();
+  await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 2 }), ids);
+  await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, ids[0]);
+  await openDetails(page);
+  // The save's answer is let in at the very moment of going back.
+  await page.evaluate((second) => {
+    const fetched = window.fetch;
+    window.fetch = async (...args) => {
+      const answer = await fetched(...args);
+      if (args[0] === `/api/documents/${second}`) {
+        const read = answer.json.bind(answer);
+        answer.json = async () => {
+          const body = await read();
+          // A task later, when the step has had the document and waits for the save.
+          setTimeout(() => { window.waiting = true; });
+          return body;
+        };
+      }
+      if (args[1]?.method !== 'PATCH') return answer;
+      window.answered = true;
+      await new Promise((resolve) => { addEventListener('popstate', resolve, { once: true, capture: true }); });
+      return answer;
+    };
+  }, ids[1]);
+  const note = page.getByRole('textbox', { name: 'Note' });
+  await note.fill('Saved on the way out');
+  await note.blur();
+  await closeDetails(page);
+  await expect.poll(() => page.evaluate(() => window.answered)).toBe(true);
+  await next(page).click();
+  await expect.poll(() => page.evaluate(() => window.waiting)).toBe(true);
+  await page.goBack();
+  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await expect(page).toHaveURL(/#\/library$/);
+});

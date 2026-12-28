@@ -146,6 +146,7 @@ function shelfOf(buttons, collections) {
   const shelf = h('div', { class: 'rv-shelf', role: 'group', 'aria-label': 'Another collection' }, buttons);
   if (buttons.length <= SHELF) return shelf;
   shelf.classList.add('many');
+  for (const b of buttons) b.title = b.textContent;
   const find = h('input', {
     class: 'field rv-find', type: 'search', placeholder: 'Find', 'aria-label': 'Find a collection',
     oninput: () => { for (const b of buttons) b.hidden = !b.textContent.toLowerCase().includes(find.value.trim().toLowerCase()); },

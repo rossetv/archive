@@ -91,7 +91,9 @@
 .rv-answers > .rv-skip { order: 1; }
 /* In a column a share of the whole would be of its height. */
 .tall .rv-shelf, .tall .rv-find { flex: none; }
-.rv-shelf.many { max-height: 264px; overflow-y: auto; overscroll-behavior: contain; }
+/* A name stops at two lines, and the height takes three rows of them, so that no name is cut at the foot. */
+.rv-shelf.many { max-height: 293px; overflow-y: auto; overscroll-behavior: contain; }
+.rv-shelf.many .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .rv-coll { display: grid; justify-items: center; align-content: start; gap: 8px; padding: 14px 4px 8px; border-radius: 12px; font-size: var(--font-size-footnote); line-height: 1.25; overflow-wrap: anywhere; transition: background-color var(--duration-quick), scale var(--duration-quick); }
 .rv-coll[hidden] { display: none; }
 @media (hover: hover) { .rv-coll:hover { background: var(--colour-fill); } }

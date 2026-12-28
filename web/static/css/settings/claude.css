@@ -1,6 +1,11 @@
-/* not yet on the board */
-.badge.client { padding-block: var(--space-2); line-height: var(--line-height-snug); white-space: normal; max-width: 100%; height: auto; min-height: 22px; overflow-wrap: anywhere; }
-.value { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-10); }
-.rule .body { overflow-wrap: anywhere; }
-.connected + .srow { border-top: 1px solid var(--colour-line); }
-.rule .body a { text-decoration: underline; }
+.p-claude .howto { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-14); list-style: none; counter-reset: s; }
+.p-claude .howto > li { position: relative; min-width: 0; padding-left: 36px; line-height: 22px; counter-increment: s; }
+.p-claude .howto > li::before { content: counter(s); position: absolute; top: 0; left: 0; color: var(--colour-accent); font-weight: var(--font-weight-semibold); }
+.p-claude .howto .hint { margin-top: var(--space-6); }
+.p-claude .more-steps { display: grid; gap: var(--space-8); color: var(--colour-text-secondary); font-size: var(--font-size-callout); line-height: 20px; list-style: none; }
+.p-claude .more-steps .copy-line { color: var(--colour-text-primary); }
+.p-claude .items .overlap .art-face { --d: 36px; }
+.p-claude .items .item > div:first-of-type { flex-basis: 170px; }
+.p-claude .items .item > .btn { margin-left: auto; }
+.p-claude .items .item > div:first-of-type b { overflow-wrap: anywhere; }
+.p-claude .art-talk { margin: 0; }

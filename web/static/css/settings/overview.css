@@ -1,9 +1,3 @@
-/* not yet on the board */
-.overview .card .headline { overflow-wrap: anywhere; }
-@media (width >= 700px) { .overview a.card.account { display: none; } }
-.overview .card .headline.status { color: var(--colour-text-primary); }
-.rule.todo { align-items: center; min-height: var(--size-touch); color: inherit; }
-.rule.todo:hover { background-color: var(--colour-fill-hover); text-decoration: none; }
-.rule.todo .body { padding-top: 0; }
-.rule.todo .i { flex: none; color: var(--colour-text-tertiary); }
-.sgroup:has(.todo) { margin-bottom: var(--space-28); }
+.p-overview .item.wants { min-height: 66px; }
+.p-overview .item > div:first-of-type b { overflow-wrap: anywhere; }
+.p-overview .item .btn { flex: none; }

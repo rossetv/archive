@@ -145,6 +145,12 @@ test.describe('on a paper of its own', () => {
     await expect(bar(page).getByRole('status')).toHaveText('');
   });
 
+  test('where no date is likely, the button that asks for another one stands out', async ({ page, standin }) => {
+    await paper(page, standin, [doubt('date', 'The date is missing', ['2026-12-14'])], { date: '' });
+    await page.goto('/#/activity');
+    await expect(bar(page).locator('[data-main]')).toHaveText('Another date…');
+  });
+
   test('a collection is a folder to press', async ({ page, standin }) => {
     const id = await paper(page, standin, [], { waiting: true });
     const { collection } = await (await page.request.get(`/api/documents/${id}`)).json();

@@ -7,7 +7,7 @@ const ASK = {
   type: 'What kind of paper is it?', date: 'What date should it be filed under?', sender: 'Who is it from?',
   title: 'What should it be called?', person: 'Who is it about?', collection: 'Where does it belong?',
 };
-const OTHER = { sender: 'Someone else…', person: 'Someone else…' };
+const OTHER = { sender: 'Someone else…', person: 'Someone else…', date: 'Another date…' };
 const ADD = { date: 'Add a date…', title: 'Add a title…' };
 // Per kind of attribute: what opens the box, beside other answers and where there are none.
 const TYPE_ONE = {
@@ -111,7 +111,7 @@ export function answerButtons(data, q, { collections, pick, other, small }) {
     ...all.map((v) => (likely !== null && (v === likely || isAdded(field) && alike(field, v, likely)) ? main(written(v), (e) => pick(v, e), v) : chip(written(v), v))),
     both.length > 0 && chip(`Both, it is one ${wordFor(field)}`, both.join('\n')),
     adds && chip('Add another…', null, true, (e) => other(e, false)),
-    (!adds || lone) && (!all.length ? main(first, (e) => other(e, true)) : chip(another, null, true, (e) => other(e, true))),
+    (!adds || lone) && (likely === null ? main(all.length ? another : first, (e) => other(e, true)) : chip(another, null, true, (e) => other(e, true))),
     (field === 'date' || isMany(field) || !now || isAdded(field)) && none,
   ];
 }

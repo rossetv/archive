@@ -347,8 +347,8 @@ test('"/" on the page of a document found by a search goes back to the finds wit
   const found = page.waitForResponse((r) => new URL(r.url()).searchParams.has('q'));
   await (await searchBox(page)).fill('records');
   await found;
-  // The finds are on screen once their address says so.
-  await expect(page).toHaveURL(/q=records/);
+  // A search left before its finds are up is not one to go back to.
+  await expect(page.locator('.l-open .l-card').first()).toBeVisible();
   const [{ id }] = await seeded(page);
   await page.evaluate((to) => { location.hash = `#/doc/${to}`; }, id);
   await expect(bar(page)).toBeVisible();

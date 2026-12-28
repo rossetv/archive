@@ -26,7 +26,8 @@ export function confirmStepUp(ctx, { action, title, what, body: going, run }) {
     let sheet;
     const desc = !going && h('p', { class: 'desc' }, 'This can’t be undone, and Claude can’t do it for you. Archive asks for your passkey to be sure it’s you.');
     const head = h('h2', { class: going ? 'td-ask-title' : null }, title);
-    if (going && what) going.querySelector('p').prepend(h('strong', null, what), ' ');
+    const why = going && what ? h('strong', null, what) : null;
+    if (why) going.querySelector('p').prepend(why, ' ');
     const warning = () => (going || h('div', { class: 'callout bad' }, icon('warning'), h('div', null, what)));
     const failed = (what, more) => h('div', { class: 'passkey-wait td-wait', role: 'alert' },
       h('div', { class: 'passkey-ring bad' }, icon('passkey', 'xl')), h('strong', null, what), h('p', null, more));
@@ -77,6 +78,9 @@ export function confirmStepUp(ctx, { action, title, what, body: going, run }) {
       // From here the answer is run's own, whether or not the sheet stays open.
       running = true;
       sent = true;
+      // It told of the Trash before this delete, which may now have changed it.
+      why?.nextSibling?.remove();
+      why?.remove();
       try {
         await run(token, () => shut);
       } catch (e) {

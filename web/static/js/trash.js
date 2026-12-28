@@ -26,6 +26,8 @@ let laid = null;
 let hash = '';
 // The reading of the list on its way, if any.
 let reading = null;
+// Set while the list is read after something this person did elsewhere in the app, which its own message has told.
+let told = false;
 // On a phone emptying stands at the page's end, and comes last for the keyboard too.
 const narrow = matchMedia('(width < 700px)');
 
@@ -60,9 +62,15 @@ export async function render(root, params, ctx) {
 
 // Something changed elsewhere in the app, such as by an Undo on a message. A read on its way may answer with what was
 // there before.
-function reread() {
+function reread(e) {
   const mine = st;
-  reading = reading.then(() => { if (st === mine) return load(); });
+  reading = reading.then(async () => {
+    if (st !== mine) return;
+    // An upload says what it added, and takes nothing out of the Trash.
+    told = !e.detail;
+    await load();
+    told = false;
+  });
 }
 
 function placeEmpty() {
@@ -90,7 +98,7 @@ function check() {
   if (st.phase === 'loading' || st.phase === 'failed') return;
   const { paper, day } = where();
   if (paper && !st.rows.some((d) => d.id === paper)) {
-    if (abandon()) st.ctx.toast(words.NOT_THERE);
+    if (abandon() && !told) st.ctx.toast(words.NOT_THERE);
   } else if (day && !paper && !(day === 'claude' ? asked().length : days().some((d) => d.day === day))) {
     abandon();
   }

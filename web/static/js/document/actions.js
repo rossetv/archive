@@ -9,6 +9,7 @@ import { folderCard } from '../trash/folders.js';
 import { going } from '../trash/going.js';
 import * as motion from '../trash/motion.js';
 import { load, draw } from '../document.js';
+import { libraryAddress } from '../library/context.js';
 import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, deletedWords } from '../trash.js';
 import { st, url, save, doubt, patch, setPill } from './state.js';
 import { answers, find, known, land, landed } from './callout.js';
@@ -59,7 +60,7 @@ export async function moveToTrash() {
     mine.drafts = {};
     delete mine.ask;
     toTrashTab(mine);
-    navigate('#/library');
+    navigate(libraryAddress());
   } else elsewhere();
   refreshMe();
   folderCounts.forget();
@@ -419,7 +420,7 @@ export function undo(entry) {
     toast('Undone');
     if (st === mine) {
       mine.drafts = {};
-      navigate('#/library');
+      navigate(libraryAddress());
     }
     return mine.doc;
   }, (d) => d.history.some((h) => h.id === entry.id && h.undone))

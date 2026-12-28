@@ -6,17 +6,29 @@ Press **Upload** (**Add** on a phone), drop files on the page, [send them from C
 
 On a phone, **Trash** and **Settings** are under your initials.
 
+## Browse
+
+The **Library** is a desk. Its tray holds the papers that have just come in and a question on a note; press an answer. **Coming up** shows the next dates from today on, by Due, Expires or a date attribute of your own, where one is on: three at first, and **All** shows up to 50 (on a phone, swipe through them). There are folders, one per collection, faces for people, **All … papers, newest first**, and a search field at the foot.
+
+Press a folder or a face for its papers: one-offs, and regular post in piles. A pile is three or more papers of one sender and type whose titles are alike but for their date; Archive makes piles by itself, and a pile opens newest first. **Put away** brings back the desk. What is open holds still: papers that come in meanwhile are counted in its heading at once, and shown when you next open it.
+
+Press a paper to see it large; **Open** goes to its page.
+
+To act on several, press **Select** in what is open (beside the search field; on a phone, at its top), or `x`, or hold a finger on a paper. While picking, press a pile to pick all of it, or **All** and its number for everything there, up to 500.
+
+Keys: `/` searches, the arrows or J and K move between papers, Enter opens one and Esc steps back.
+
 ## Read
 
 Scroll from the first page to the last. Press a page to enlarge it, and press it again to go back. **Pages** and **Text** are in the bar at the foot; on a phone they are at the top, with **Enlarge** and the page number.
 
 To jump to a page, press the page number and type one, or use the line beside the page. On a phone, drag the handle that shows at the edge as you scroll through more than three pages. Left and Right move a page at a time. Opened from a search, you can also step through the matches, in the text.
 
-The details are beside the page; on a phone, press the line under the title. Opened from a list, the arrows above the title, or N and P, go to the previous and next document. Reload, or come back with your browser's Back, and you are where you were.
+The details are beside the page; on a phone, press the line under the title. Opened from the Library, the arrows above the title, or N and P, go to the previous and next document. Reload, or come back with your browser's Back, and you are where you were.
 
 ## Check
 
-When Archive is not sure, can hardly read a scan or finds no date, the document waits on the pile in **Activity**. Answer there, one question at a time, or press the paper to see it large. What you set by hand is never overwritten.
+When Archive is not sure, can hardly read a scan or finds no date, the document needs a look: answer the note on it on the Library’s desk, or work through the pile in **Activity**, one question at a time, pressing the paper to see it large. What you set by hand is never overwritten.
 
 Or open the document: its questions are with its details, and where Archive knows where it read an answer, a frame on the page shows it. On a phone a question is one line above the tabs; press **Answer** for the answers, one question at a time.
 
@@ -79,9 +91,9 @@ Turning an attribute off hides its values and keeps them for when you turn it on
 
 Deleting or merging an attribute shows first what your documents lose. You can undo it in **Activity** for 30 days. After that, a deleted ready-made attribute can be brought back, empty, with **Put back a default**.
 
-The Library filters by lists, accounts, dates and amounts; search finds free text. Beside Sender, Type and People, one more attribute can show on each row (**Show on rows**; Amount does at first). In the list an amount stands at the right, above the date, whether or not it is that one.
+The Library filters by lists, accounts, dates and amounts; search finds free text. One more attribute can show beside each paper's date (**Show on rows**; Amount does at first). **As lines**, in the order menu, shows the sender, type and people too.
 
-To change several documents at once, select them in the Library and press **Details** (Tags has its own button). Every attribute but Note can be changed this way: one that holds a single value is set or cleared, and one that holds several names has a name added or removed. All the documents get the same value; an amount typed without a currency takes the one those documents already share, else, where none has an amount, the one you use most. Where they use different currencies, type one with the amount. Where an attribute does not apply to a document’s collection and the document has no value for it, nothing is put on that document.
+To change several documents at once, [pick them](#browse) in the Library: tags are under **Tag**, people under **For**, the other attributes under the three dots. Every attribute but Note can be changed this way: one that holds a single value is set or cleared, and one that holds several names has a name added or removed. All the documents get the same value; an amount typed without a currency takes the one those documents already share, else, where none has an amount, the one you use most. Where they use different currencies, type one with the amount. Where an attribute does not apply to a document’s collection and the document has no value for it, nothing is put on that document.
 
 ### Digital or scanned
 
@@ -128,9 +140,11 @@ Until the answers are in, the text of those documents can be held at your AI pro
 
 ## Find
 
-As you type, a panel offers ways to read it; pick one, or press Enter. Names of senders, people and types, and a year, become filters: "how much did I pay for water last year" is your water company and last year. Take a filter off with its cross, or press **Clear all**. A misspelt word is put right, and the list says so.
+Press `/` or the search field, and papers come out as you type. With a folder or a face open, it looks in there; **Look everywhere** widens it. Names of senders, people and types, and a year, become filters: "how much did I pay for water last year" is your water company and last year. Where your words can be read another way, that is offered under the heading. Take a filter off with its cross, or press **Clear all**. A misspelt word is put right, and the page says so.
 
-With an OpenAI key, added in **Settings, AI providers**, documents **Close in meaning** follow those **With your words**, so that "car insurance" finds a "motor policy". OpenAI is then sent:
+Before you type, the field offers kinds of paper, tags and **More ways to choose**: senders, dates, amounts and more.
+
+With an OpenAI key, added in **Settings, AI providers**, documents **Close in meaning** follow those with your words, so that "car insurance" finds a "motor policy". OpenAI is then sent:
 
 - the words left once some became filters, once for each search, when you pause, press Enter or open a link to a search;
 - the question, each time Claude searches by meaning;

@@ -136,6 +136,9 @@ type ArrivalsResponse struct {
 	// who may edit, plus held mail for those who see it, plus the rules needing a
 	// person, for those who may change them.
 	ActivityCount int `json:"activity_count"`
+	// Newest are up to five ready documents, the latest added first, by which
+	// one that was filed between two asks is seen.
+	Newest []DocumentRow `json:"newest"`
 }
 
 // UploadResult is the outcome for one uploaded file: DocumentID when it was

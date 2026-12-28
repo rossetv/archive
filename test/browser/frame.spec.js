@@ -1,7 +1,7 @@
 // The frame and the way through: moving between pages, the account menu and undoing from a message.
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { openPage, openDetails } = require('./support/helpers');
+const { openPage, openDetails, openPaper, searchBox, openChoices } = require('./support/helpers');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -22,24 +22,16 @@ async function stopClock(page) {
   await page.clock.pauseAt(new Date('2026-06-01T12:00:05'));
 }
 
-// A wide window shows the row in the preview first, and opens it from there.
-async function open(page, row) {
-  await row.click();
-  if (page.viewportSize().width >= 1100) await page.locator('.preview').getByRole('link', { name: 'Open' }).click();
-}
-
 test('the page left stays, out of reach, until the next one draws', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto('/#/library');
-  const row = page.locator('.entry', { hasText: title });
-  await expect(page.locator('.entry .thumb.has-image').first()).toBeVisible();
-  // A fade that is over is taken off its picture, or whatever moves its row would run it again.
-  await expect(page.locator('.entry img.fresh')).toHaveCount(0);
+  const row = page.locator('.l-card', { hasText: title });
+  await expect(page.locator('.l-card img').first()).toBeVisible();
   const release = await holdDocument(page, id);
   await stopClock(page);
-  await open(page, row);
+  await openPaper(page, row);
   const old = page.locator('.leaving-page');
-  await expect(old.locator('.entry', { hasText: title })).toBeVisible();
+  await expect(old.locator('.l-card', { hasText: title })).toBeVisible();
   await expect(old).toHaveAttribute('inert', '');
   // Nor does anything in it play its way in a second time.
   expect(await old.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.animationName === 'fade-in').length)).toBe(0);
@@ -53,11 +45,11 @@ test('the page left stays, out of reach, until the next one draws', async ({ pag
 test('a page slow to draw keeps the old one, under a spinner', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto('/#/library');
-  const row = page.locator('.entry', { hasText: title });
+  const row = page.locator('.l-card', { hasText: title });
   await expect(row).toBeVisible();
   const release = await holdDocument(page, id);
   await stopClock(page);
-  await open(page, row);
+  await openPaper(page, row);
   // Only once the move has begun is there a timer for the clock to run.
   await expect(page.locator('.leaving-page')).toHaveCount(1);
   await page.clock.runFor(2000);
@@ -71,7 +63,7 @@ test('a page slow to draw keeps the old one, under a spinner', async ({ page, st
 test('the old page goes in the same frame as the new one shows', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto('/#/library');
-  const row = page.locator('.entry', { hasText: title });
+  const row = page.locator('.l-card', { hasText: title });
   await expect(row).toBeVisible();
   // What the first frame with the new page in it holds.
   await page.evaluate(() => new MutationObserver((changes, watch) => {
@@ -82,13 +74,13 @@ test('the old page goes in the same frame as the new one shows', async ({ page, 
       window.seen = { old: document.querySelectorAll('.leaving-page').length, opacity: getComputedStyle(main).opacity, moving: main.getAnimations().length };
     });
   }).observe(document.getElementById('page'), { childList: true, subtree: true }));
-  await open(page, row);
+  await openPaper(page, row);
   await expect.poll(() => page.evaluate(() => window.seen)).toEqual({ old: 0, opacity: '1', moving: 0 });
 });
 
 test('stepping to the next document answers at once and keeps this one until that draws', async ({ page }) => {
-  await page.goto('/#/library');
-  await page.locator('#results .entry').nth(1).press('Enter');
+  await page.goto('/#/library?sort=newest');
+  await openPaper(page, page.locator('.l-card').nth(1));
   // The page on its way out keeps its own, so only the one in place is looked at.
   const next = page.locator('#page .along').getByRole('button', { name: 'Next document' });
   await expect(next).toBeVisible();
@@ -129,19 +121,6 @@ test('a heading only screen readers hear does not count as the new page', async 
   await expect(page.locator('.leaving-page')).toHaveCount(0);
 });
 
-test('the deeper ground under the frame is only for the Library’s month headings', async ({ page }) => {
-  const ground = () => page.locator('.fade-top').first().evaluate((el) => getComputedStyle(el, '::after').opacity);
-  await page.goto('/#/library');
-  await expect(page.locator('.group-h').first()).toBeVisible();
-  await page.evaluate(() => scrollTo(0, 300));
-  await expect.poll(ground).toBe('1');
-  await page.goto('/#/settings/account');
-  await expect(page.locator('.sgroup-h').first()).toBeVisible();
-  await page.evaluate(() => scrollTo(0, 300));
-  await expect(page.locator('html')).toHaveClass(/scrolled/);
-  await expect.poll(ground).toBe('0');
-});
-
 const fetched = (page) => page.evaluate(() => performance.getEntriesByType('resource').some((e) => e.name.endsWith('/js/document.js')));
 const idle = (page) => page.evaluate(() => new Promise((done) => (window.requestIdleCallback ? requestIdleCallback(done) : setTimeout(done, 1500))));
 
@@ -153,7 +132,7 @@ test('the document page’s code is fetched before anyone opens one', async ({ p
 test('it is left alone when the browser asks to save data', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
   await page.goto('/#/library');
-  await expect(page.locator('.entry').first()).toBeVisible();
+  await expect(page.locator('.l-card').first()).toBeVisible();
   await idle(page);
   expect(await fetched(page)).toBe(false);
 });
@@ -161,14 +140,14 @@ test('it is left alone when the browser asks to save data', async ({ page }) => 
 test('going back while the next page waits shows the page again', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto('/#/library');
-  const row = page.locator('.entry', { hasText: title });
+  const row = page.locator('.l-card', { hasText: title });
   await expect(row).toBeVisible();
   const release = await holdDocument(page, id);
   await stopClock(page);
-  await open(page, row);
+  await openPaper(page, row);
   await expect(page.locator('.leaving-page')).toHaveCount(1);
   await page.goBack();
-  await expect(page.locator('#page .entry', { hasText: title })).toBeVisible();
+  await expect(page.locator('#page .l-card', { hasText: title })).toBeVisible();
   await expect(page.locator('.leaving-page')).toHaveCount(0);
   release();
 });
@@ -177,29 +156,31 @@ test.describe('in a short wide window', () => {
   test.use({ viewport: { width: 1440, height: 500 }, isMobile: false, hasTouch: false });
 
   test('a panel of the page left stays where it was scrolled', async ({ page }) => {
-    await page.goto('/#/library');
-    const rail = page.locator('.rail');
-    await expect(rail.getByRole('button').first()).toBeVisible();
-    await rail.evaluate((el) => { el.scrollTop = 120; });
-    expect(await rail.evaluate((el) => el.scrollTop)).toBe(120);
     const { documents } = await (await page.request.get('/api/documents')).json();
-    const { id } = documents.find((d) => d.status === 'ready');
+    const [from, to] = documents.filter((d) => d.status === 'ready');
+    await page.goto(`/#/doc/${from.id}`);
+    const panel = page.locator('.doc-side');
+    // Its details have arrived once it has more to show than fits.
+    await expect.poll(() => panel.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThanOrEqual(120);
+    await panel.evaluate((el) => { el.scrollTop = 120; });
+    expect(await panel.evaluate((el) => el.scrollTop)).toBe(120);
     // A page that draws nothing until its document is read, so the one left stays.
-    const release = await holdDocument(page, id);
+    const release = await holdDocument(page, to.id);
     await stopClock(page);
-    await page.evaluate((doc) => { location.hash = `#/doc/${doc}`; }, id);
-    await expect(page.locator('.leaving-page .rail')).toBeVisible();
-    expect(await page.locator('.leaving-page .rail').evaluate((el) => el.scrollTop)).toBe(120);
+    await page.evaluate((doc) => { location.hash = `#/doc/${doc}`; }, to.id);
+    await expect(page.locator('.leaving-page .doc-side')).toBeVisible();
+    expect(await page.locator('.leaving-page .doc-side').evaluate((el) => el.scrollTop)).toBe(120);
     release();
   });
 });
 
 test('turning the page before the first has come leaves no stand-in under the next', async ({ page }) => {
-  await page.goto('/#/library');
+  await page.goto('/#/library?sort=newest');
   const { documents } = await (await page.request.get('/api/documents')).json();
   const { id } = documents.find((d) => d.pages > 1 && d.status === 'ready');
-  await page.locator(`.entry[data-id="${id}"]`).scrollIntoViewIfNeeded();
-  await expect(page.locator(`.entry[data-id="${id}"] .thumb.has-image`)).toBeVisible();
+  await page.locator(`.l-card[data-id="${id}"]`).scrollIntoViewIfNeeded();
+  // The stand-in is made of the card's picture, so that has to have arrived.
+  await expect(page.locator(`.l-card[data-id="${id}"] .has-image`)).toBeVisible();
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
   await page.route('**/pages/**', async (route) => {
@@ -220,9 +201,9 @@ test('Undo of Trash puts the document back and leaves you where you are', async 
   await openDetails(page);
   await page.getByRole('button', { name: 'Move to Trash' }).click();
   await expect(page.locator('.toast .msg')).toContainText(`“${title}” is in the Trash until `);
-  await expect(page.locator('.entry', { hasText: title })).toHaveCount(0);
+  await expect(page.locator('.l-card', { hasText: title })).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.locator('.entry', { hasText: title })).toBeVisible();
+  await expect(page.locator('.l-card', { hasText: title })).toBeVisible();
   await expect(page).toHaveURL(/#\/library$/);
 });
 
@@ -363,7 +344,7 @@ test.describe('the one bar at the foot of a phone', () => {
 
   test('the search box rides on the keyboard, and goes with it', async ({ page }) => {
     await page.goto('/#/library');
-    await expect(page.locator('.entry').first()).toBeVisible();
+    await expect(page.locator('.l-card').first()).toBeVisible();
     await bar(page).getByRole('button', { name: 'Search' }).click();
     // No test can raise a phone's keyboard, so what it covers is told to the page.
     const keyboard = (covered) => page.evaluate((px) => {
@@ -380,36 +361,29 @@ test.describe('the one bar at the foot of a phone', () => {
 
   test('choosing from the middle of a search shows the selection’s bar', async ({ page }) => {
     await page.goto('/#/library');
-    await expect(page.locator('.entry').first()).toBeVisible();
+    await expect(page.locator('.l-card').first()).toBeVisible();
     await bar(page).getByRole('button', { name: 'Search' }).click();
-    await page.getByRole('search').getByRole('button', { name: 'Select' }).click();
-    await expect(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible();
+    await box(page).fill('water');
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await expect(page.getByRole('toolbar', { name: 'Picked papers' })).toBeVisible();
+    await expect(page.getByRole('search')).toBeHidden();
   });
 
   test('the narrowest phone still reaches Search while choosing', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
-    await page.goto('/#/library');
+    await page.goto('/#/library?sort=newest');
     await page.getByRole('button', { name: 'Select', exact: true }).click();
-    await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'None yet' }).click();
+    await page.getByRole('toolbar', { name: 'Picked papers' }).getByRole('button', { name: 'More' }).click();
     await page.getByRole('menuitem', { name: 'Search' }).click();
     await expect(box(page)).toBeFocused();
   });
 
-  test('the Filters chip has the focus again when its sheet has changed the list', async ({ page }) => {
-    await page.goto('/#/library');
-    await page.getByRole('button', { name: 'Filters' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Filters' });
+  test('the search field has the focus again when the sheet of choices has changed the list', async ({ page }) => {
+    await page.goto('/#/library?sort=newest');
+    const sheet = await openChoices(page);
     await sheet.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
-    await expect(page.locator('.filters-chip')).toHaveAccessibleName('Filters, 1 on');
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.filters-chip')).toBeFocused();
-  });
-
-  test('Clear all takes off the search that is shown as a chip', async ({ page }) => {
-    await page.goto('/#/library?q=water');
-    await page.locator('.kinds').getByRole('button', { name: /^Bill/ }).click();
-    await page.getByRole('button', { name: 'Clear all' }).click();
-    await expect(page.getByRole('button', { name: 'Clear search' })).toHaveCount(0);
-    await expect(page).toHaveURL(/#\/library$/);
+    await sheet.locator('[data-key="show"]').click();
+    await expect(page.getByRole('button', { name: 'Take off Bill' })).toBeVisible();
+    await expect(box(page)).toBeFocused();
   });
 });

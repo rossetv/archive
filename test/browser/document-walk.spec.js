@@ -10,8 +10,9 @@ const onDocument = (page, id) => expect(page).toHaveURL(new RegExp(`#/doc/${id}$
 const seeded = async (page) => (await (await page.request.get('/api/documents?limit=60')).json()).documents.map((d) => d.id);
 
 test('stepping takes the place of the address, so Back returns to the list', async ({ page }) => {
-  await page.goto('/#/library');
-  await page.locator('#results .entry').nth(1).press('Enter');
+  await page.goto('/#/library?sort=newest');
+  await page.locator('.l-open .l-card').nth(1).press('Enter');
+  await page.getByRole('dialog').getByRole('link', { name: 'Open' }).click();
   await expect(next(page)).toBeVisible();
   const opened = page.url();
   const entries = await page.evaluate(() => history.length);
@@ -19,15 +20,16 @@ test('stepping takes the place of the address, so Back returns to the list', asy
   await expect(page).not.toHaveURL(opened);
   expect(await page.evaluate(() => history.length)).toBe(entries);
   await page.goBack();
-  await expect(page).toHaveURL(/#\/library$/);
+  // The paper opened, large, over the list it was opened from.
+  await expect(page).toHaveURL(/#\/library\?sort=newest&paper=\d+$/);
 });
 
 test('a change that was not saved is asked about once before stepping', async ({ page, expectError }) => {
   const [first, second] = await seeded(page);
   await page.route(`**/api/documents/${first}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500 }) : route.fallback()));
   expectError(500, `/api/documents/${first}`);
-  await page.goto('/#/library');
-  await page.locator('#results .entry').first().waitFor();
+  await page.goto('/#/library?sort=newest');
+  await page.locator('.l-open .l-card').first().waitFor();
   await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 2 }), [first, second]);
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, first);
   const note = page.getByRole('textbox', { name: 'Note' });
@@ -57,8 +59,8 @@ async function openUnsaved(page, expectError, at) {
   const ids = (await seeded(page)).slice(0, 2);
   await page.route(`**/api/documents/${ids[at]}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500 }) : route.fallback()));
   expectError(500, `/api/documents/${ids[at]}`);
-  await page.goto('/#/library');
-  await page.locator('#results .entry').first().waitFor();
+  await page.goto('/#/library?sort=newest');
+  await page.locator('.l-open .l-card').first().waitFor();
   await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 2 }), ids);
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, ids[at]);
   const panel = await openDetails(page);
@@ -81,13 +83,13 @@ for (const [name, at, go, to] of [
     await go(page);
     await question(page).getByRole('button', { name: 'Leave' }).click();
     await expect(question(page)).toHaveCount(0);
-    if (to === undefined) return expect(page).toHaveURL(/#\/library$/);
+    if (to === undefined) return expect(page).toHaveURL(/#\/library\?sort=newest$/);
     await onDocument(page, ids[to]);
     await openDetails(page);
     await expect(page.getByRole('textbox', { name: 'Note' })).not.toHaveValue('Keep me');
     await closeDetails(page);
     await page.goBack();
-    await expect(page).toHaveURL(/#\/library$/);
+    await expect(page).toHaveURL(/#\/library\?sort=newest$/);
   });
 }
 
@@ -107,8 +109,8 @@ test('the question names every change that would be lost', async ({ page, expect
 
 // A list of the seeded documents, stored as the Library stores one, with the first of them opened.
 async function walkList(page, list) {
-  await page.goto('/#/library');
-  await page.locator('#results .entry').first().waitFor();
+  await page.goto('/#/library?sort=newest');
+  await page.locator('.l-open .l-card').first().waitFor();
   await page.evaluate(async (list) => (await window.appModule('library/context.js')).setList(list), list);
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, list.ids[0]);
   await expect(next(page)).toBeVisible();
@@ -188,8 +190,8 @@ test('a step taken once the slow save lands leaves the focus on the page, not on
     await gate;
     await route.continue();
   });
-  await page.goto('/#/library');
-  await page.locator('#results .entry').first().waitFor();
+  await page.goto('/#/library?sort=newest');
+  await page.locator('.l-open .l-card').first().waitFor();
   await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 3 }), ids);
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, ids[0]);
   const note = page.getByRole('textbox', { name: 'Note' });
@@ -210,8 +212,8 @@ test('a step taken once the slow save lands leaves the focus on the page, not on
 
 test('going Back while a step waits for a save is not undone by the step', async ({ page }) => {
   const ids = (await seeded(page)).slice(0, 2);
-  await page.goto('/#/library');
-  await page.locator('#results .entry').first().waitFor();
+  await page.goto('/#/library?sort=newest');
+  await page.locator('.l-open .l-card').first().waitFor();
   await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 2 }), ids);
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, ids[0]);
   await openDetails(page);
@@ -245,6 +247,6 @@ test('going Back while a step waits for a save is not undone by the step', async
   await next(page).click();
   await expect.poll(() => page.evaluate(() => window.waiting)).toBe(true);
   await page.goBack();
-  await expect(page.locator('#results .entry').first()).toBeVisible();
-  await expect(page).toHaveURL(/#\/library$/);
+  await expect(page.locator('.l-open .l-card').first()).toBeVisible();
+  await expect(page).toHaveURL(/#\/library\?sort=newest$/);
 });

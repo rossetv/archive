@@ -331,9 +331,7 @@
 
 :root {
   /* Layout widths for the wider screens the base set left empty. */
-  --width-rail:            236px;
   --width-list:            780px;
-  --width-preview:         400px;
   --width-side:            372px;
   --width-shell-max:       1640px;
 

@@ -117,8 +117,8 @@ test('someone else signing in over the page gets a fresh one, with no leave ques
 
 test('leaving the question goes to sign-in, which forgets the last search and comes back to the same page', async ({ page, standin, expectError }) => {
   const stored = () => page.evaluate(() => ['archive-list', 'archive-place'].filter((k) => sessionStorage.getItem(k) !== null));
-  await page.goto('/#/library');
-  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await page.goto('/#/library?sort=newest');
+  await expect(page.locator('.l-card').first()).toBeVisible();
   await halfTyped(page);
   expect(await stored()).toEqual(['archive-list', 'archive-place']);
   await page.context().clearCookies();
@@ -306,6 +306,8 @@ test('the page shown before a gateway sign-out is loaded again if Back brings it
   await page.goto('/#/library');
   await signOutFromMenu(page);
   await expect.poll(() => left).toBe(true);
+  // The Library's code can arrive only now, with nobody signed in: it asks for nothing and does not throw.
+  expect(await page.evaluate(async () => (await window.appModule('library/data.js')).load())).toBe(false);
   const again = page.waitForEvent('load');
   await page.evaluate(() => { setTimeout(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))); });
   await again;

@@ -8,7 +8,7 @@ async function openTrash(page, handler) {
   // Or the code fetched ahead for the document page would, on a slow machine, bring the script in before it is held.
   await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
   await page.goto('/#/library');
-  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await expect(page.locator('.l-card').first()).toBeVisible();
   await page.route('**/js/trash.js', handler, { times: 1 });
   const asked = page.waitForRequest('**/js/trash.js');
   await page.evaluate(() => { location.hash = '#/trash'; });

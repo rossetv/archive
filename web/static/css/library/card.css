@@ -1,0 +1,108 @@
+/* One paper. */
+.l-card { position: relative; display: block; width: 9.5rem; min-width: 0; color: inherit; scroll-margin: 96px 0 120px; }
+.l-card:hover { text-decoration: none; }
+.l-card:focus-visible { outline: none; }
+.l-card.picked .l-card-page { --r: 0deg; --y: -5px; outline: 3px solid var(--colour-accent); }
+.l-card:focus-visible .l-card-page { outline: var(--focus-ring); outline-offset: 3px; }
+.l-card-sheet { position: relative; display: block; }
+.l-card-page { position: relative; display: block; aspect-ratio: 210 / 297; overflow: hidden; border-radius: 2px; background: var(--colour-paper); box-shadow: var(--elevation-thumb); transform: translateY(var(--y, 0px)) rotate(var(--r, 0deg)); transform-origin: 50% 110%; transition: transform var(--duration-standard) var(--easing-spring), box-shadow var(--duration-standard); }
+.l-card-page img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.l-card:hover .l-card-page { --y: -5px; --r: 0deg; box-shadow: var(--elevation-page); }
+.l-card:active .l-card-page { transform: translateY(-2px) scale(.99); }
+
+.l-card-blank { display: flex; flex-direction: column; gap: 9%; padding: 16% 13%; }
+.l-card-blank i { flex: none; height: 4px; border-radius: 2px; background: rgb(38 35 29 / 20%); }
+.l-card-blank i:first-child { width: 55%; height: 7px; }
+.l-card-blank i:last-child { width: 40%; }
+.l-card-blank:has(.l-card-lock) { align-items: center; justify-content: center; padding: 0; }
+.l-card-lock { width: 30%; fill: none; stroke: #6a6357; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.l-card-reading::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 26%; background: linear-gradient(transparent, rgb(240 176 74 / 45%)); border-bottom: 2px solid var(--colour-accent); animation: l-card-scan 1000ms ease-in-out infinite alternate; }
+@keyframes l-card-scan { to { transform: translateY(285%); } }
+
+.l-card-words { display: block; margin-top: 11px; }
+.l-card-title, .l-card-found { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.l-card-title { font-size: var(--font-size-callout); font-weight: var(--font-weight-semibold); line-height: 19px; color: var(--colour-text-primary); }
+.l-card-untitled { color: var(--colour-text-secondary); font-family: var(--font-mono); }
+.l-card-said { display: block; margin-top: 2px; font-size: var(--font-size-footnote); line-height: 18px; color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.l-card-step { color: var(--colour-accent); }
+.l-card-extra { display: inline-block; overflow: hidden; max-width: 100%; vertical-align: bottom; text-overflow: ellipsis; white-space: nowrap; }
+.l-card-found { font-size: var(--font-size-footnote); line-height: 18px; color: var(--colour-text-secondary); }
+.l-card-lead .l-card-title { font-size: var(--font-size-title-3); line-height: 26px; letter-spacing: var(--letter-spacing-title-2); }
+.l-card-lead .l-card-said { margin-top: 3px; font-size: var(--font-size-body); line-height: 21px; }
+
+.l-card-needs { position: absolute; z-index: 4; right: -5px; top: -7px; padding: 5px 9px 6px; border-radius: 2px 2px 7px 2px; background: var(--note); color: var(--note-ink); font-size: 12px; font-weight: var(--font-weight-semibold); line-height: 14px; rotate: 3deg; box-shadow: 0 3px 8px rgb(0 0 0 / 45%); }
+
+.l-card-tick.check { position: absolute; z-index: 9; left: 8px; top: 8px; background-color: rgb(20 20 24 / 82%); box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 75%); opacity: 0; pointer-events: none; transition: opacity var(--duration-quick); }
+.l-card-tick.check[aria-checked='true'] { background-color: var(--colour-accent); box-shadow: 0 1px 4px rgb(0 0 0 / 40%); }
+.l-card:hover .l-card-tick.check, .l-card:focus-visible .l-card-tick.check { opacity: 1; pointer-events: auto; }
+/* Nothing hovers under a finger: there the ticks wait for the picking. */
+@media (hover: none), (width < 700px) {
+  .l-card:hover .l-card-tick.check { opacity: 0; pointer-events: none; }
+}
+.l-card .l-card-tick.check:is(body.l-picking *) { opacity: 1; pointer-events: auto; }
+
+/* The spread. It is cut into blocks, each a grid like the one it stands in. */
+/* The browser would follow a card that leaves this list for the next, and scroll with it. Heights are kept, so there
+   is nothing for it to correct. */
+.l-card-blocks.l-card-blocks { display: flex; flex-direction: column; flex-wrap: nowrap; overflow-anchor: none; }
+.l-card-block { display: grid; grid-template-columns: inherit; gap: inherit; align-items: start; }
+.l-card-block .l-card { width: auto; }
+.l-card-spread { align-self: stretch; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 26px 24px; }
+.l-card-spread .l-card-lead { grid-column: span 2; grid-row: span 2; }
+.l-card-few { grid-template-columns: repeat(3, minmax(0, 330px)); gap: 48px; }
+.l-card-few .l-card-lead { grid-column: auto; grid-row: auto; }
+.l-card-months { row-gap: 30px; }
+.l-card-cell { min-width: 0; }
+.l-card-mon { display: block; height: 30px; margin: 0 -24px 14px 0; border-bottom: 1px solid var(--colour-line-strong); font-size: var(--font-size-callout); font-weight: var(--font-weight-semibold); line-height: 20px; white-space: nowrap; }
+@media (width >= 1288px) {
+  .l-card-months .l-card-cell:nth-child(7n) .l-card-mon { margin-right: 0; }
+}
+@media (1000px <= width < 1288px) {
+  .l-card-spread { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .l-card-months .l-card-cell:nth-child(5n) .l-card-mon { margin-right: 0; }
+}
+@media (700px <= width < 1000px) {
+  .l-card-spread { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .l-card-months .l-card-cell:nth-child(4n) .l-card-mon { margin-right: 0; }
+}
+@media (width < 700px) {
+  .l-card-spread { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; }
+  .l-card-spread .l-card-lead { grid-column: auto; grid-row: auto; }
+  .l-card-mon { margin-right: -16px; }
+  .l-card-months .l-card-cell:nth-child(2n) .l-card-mon { margin-right: 0; }
+}
+
+/* As lines. */
+.l-card-lines.l-card-spread { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.l-card-lines .l-card { display: flex; align-items: center; gap: 18px; padding: 10px 12px 10px 44px; border-bottom: 1px solid var(--colour-line); }
+.l-card-lines .l-card:hover { background: var(--colour-fill-hover); }
+.l-card-lines .l-card-sheet { flex: none; position: static; width: 40px; }
+.l-card-lines .l-card-page { transform: none; }
+.l-card-lines .l-card:hover .l-card-page { box-shadow: var(--elevation-thumb); }
+.l-card-lines .l-card-tick.check { left: 12px; top: calc(50% - var(--size-check) / 2); }
+.l-card-lines .l-card-words { display: flex; flex: 1; align-items: center; gap: 20px; min-width: 0; margin: 0; }
+.l-card-lines .l-card-main { display: block; flex: 1; min-width: 0; }
+.l-card-lines .l-card-title { font-size: var(--font-size-headline); line-height: 24px; }
+.l-card-who { display: flex; overflow: hidden; font-size: var(--font-size-callout); line-height: 18px; color: var(--colour-text-secondary); white-space: pre; }
+/* Who it came from gives way first, then the people; the type and the folder only once those are gone. */
+.l-card-who > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.l-card-who > .l-card-from { flex-shrink: 3000; min-width: 6em; }
+.l-card-who > .l-card-people { flex-shrink: 1000; }
+.l-card-who > .l-card-whole, .l-card-who > .l-card-folder { flex-shrink: 0; }
+.l-card-who > .l-card-folder { max-width: 45%; }
+.l-card-lines .l-card-found { -webkit-line-clamp: 1; }
+.l-card-lines .l-card-needs { position: static; }
+.l-card-lines .l-card-said { margin: 0; font-size: var(--font-size-callout); text-align: right; }
+@media (width < 700px) {
+  .l-card-lines .l-card { padding-left: 4px; }
+  .l-card-lines .l-card-words { display: block; }
+  .l-card-lines .l-card-said { text-align: left; }
+  .l-card-lines .l-card-needs { display: inline-block; margin-top: 4px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .l-card-page { transition: box-shadow var(--duration-standard); }
+  .l-card:hover .l-card-page { --y: 0px; }
+  .l-card:active .l-card-page { transform: none; }
+  .l-card-reading::after { display: none; }
+}

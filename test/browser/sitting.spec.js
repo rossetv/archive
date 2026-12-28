@@ -219,6 +219,56 @@ test('two answers to one paper go in one save, and the view hears of the filing 
   expect(got.toast).toMatchObject({ text: 'Filed in Home', mark: 'folder', undo: true });
 });
 
+test('every answer a paper still asks for goes from one press, and none where one is missing', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    w.paper(1, { doubts: [{ field: 'sender', why: '', others: [] }, { field: 'title', why: '', others: [] }] });
+    await w.open({});
+    const short = w.s.answerAll(w.s.on, [['Northwind', true]], w.late());
+    const all = w.s.answerAll(w.s.on, [['Northwind', true], ['Rent', true]], w.late());
+    await w.until(() => w.toasts.length);
+    return { short, all, sent: w.sent() };
+  });
+  expect(got).toMatchObject({ short: false, all: true });
+  expect(got.sent).toHaveLength(1);
+  expect(got.sent[0].body).toMatchObject({ sender: { name: 'Northwind' }, title: 'Rent' });
+});
+
+test('a paper put in Trash goes without a word, and only a list asked for afterwards brings it back', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    [1, 2].forEach((id) => w.paper(id));
+    await w.open({});
+    const old = w.list();
+    await w.rest();
+    w.docs.get(2).in_trash = true;
+    const taken = w.s.drop(2);
+    await w.until(() => w.show() === '1');
+    w.s.feed(old);
+    const gone = w.order();
+    w.docs.get(2).in_trash = false;
+    await w.read();
+    return { taken, gone, back: w.order(), show: w.show(), said: w.toasts.length };
+  });
+  expect(got).toEqual({ taken: true, gone: ['1'], back: ['1', '2'], show: '1', said: 0 });
+});
+
+test('the last paper put in Trash ends it, and none goes while an answer is on its way', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    [1, 2].forEach((id) => w.paper(id));
+    await w.open({});
+    let go;
+    w.gate = new Promise((done) => { go = done; });
+    w.s.asIs(w.s.on, w.late());
+    await w.until(() => w.sent().length);
+    const during = w.s.drop(1);
+    go();
+    await w.until(() => w.toasts.length);
+    w.docs.get(1).in_trash = true;
+    w.s.drop(1);
+    return { during, show: w.show(), left: w.s.left };
+  });
+  expect(got).toEqual({ during: false, show: 'end', left: 0 });
+});
+
 test.describe('the order', () => {
   test('skipped papers come round again and again, and the only one left stays', async ({ page }) => {
     const got = await page.evaluate(async () => {

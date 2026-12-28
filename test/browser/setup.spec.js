@@ -796,5 +796,5 @@ firstStart('a new Archive takes its first admin and first document before any re
     (await chooser).setFiles(newPDF(standin)),
   ]);
   const [{ document_id: id }] = (await response.json()).results;
-  await expect(page.locator(`#results .entry[data-id="${id}"]`).first()).toBeVisible();
+  await expect(page.locator(`.l-card[data-id="${id}"]`).first()).toBeVisible();
 });

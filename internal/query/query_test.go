@@ -414,6 +414,19 @@ func TestParseRejectsBadInput(t *testing.T) {
 	}
 }
 
+func TestAPileKeyIsReadBackAsWritten(t *testing.T) {
+	want := query.Pile{Sender: 11, Type: 3, Stem: "rechnung nr. 5"}
+	if f := parse(t, "pile="+url.QueryEscape(want.Key())+"&pile="+url.QueryEscape(want.Key())+"&loose=1"); !reflect.DeepEqual(f.Piles, []query.Pile{want}) || !f.Loose {
+		t.Errorf("%+v", f)
+	}
+	for _, q := range []string{"pile=11", "pile=11.3.", "pile=-1.3.bill", "pile=11.3." + strings.Repeat("a", 401), "loose=0"} {
+		v, _ := url.ParseQuery(q)
+		if _, err := query.Parse(v); err == nil {
+			t.Errorf("%.40q accepted", q)
+		}
+	}
+}
+
 func TestFiveThousandDocumentsAnswerQuickly(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow")

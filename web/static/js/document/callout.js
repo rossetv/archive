@@ -7,7 +7,7 @@ import { st, url, can, value, patch, SET_KEY } from './state.js';
 import { draw } from '../document.js';
 import { takeDate, unsaved, keepPlace } from './side.js';
 import { answer, chooseCollection, rerun, restore, noDate, looksRight } from './actions.js';
-import { answerButtons, askOf, composed, joinable, pressed, valueOf } from '../review/answers.js';
+import { answerButtons, askOf, composed, joinable, pressed, settles, valueOf } from '../review/answers.js';
 import { needsKey, openReview } from '../review/pile.js';
 import { alike, attributeOf, changes, current, isAdded, isMany, isOn, namesIn, onScreen, read, shown, wire } from '../review/step.js';
 import { framesOf, setQuestions } from './marks.js';
@@ -18,12 +18,6 @@ import * as words from '../trash/words.js';
 import { question as claudeQuestion, goes } from '../trash/ask.js';
 import { folderCard } from '../trash/folders.js';
 import * as folderCounts from '../trash/filed.js';
-
-// The reason a document carries while its reading job waits to try the AI again.
-const PROVIDER_DOWN = 'AI provider unavailable, will retry';
-
-// Whether the server takes "Looks right" for a document that needs a look, and no other answer says the same.
-export const settles = (d) => !d.waiting && d.reason !== PROVIDER_DOWN && !(d.fix === 'date' && !d.date);
 
 export const looksRightButton = (onclick, { busy, small = true } = {}) => h('button', {
   type: 'button', class: ['btn primary confirm', small && 'small'], 'aria-busy': busy && 'true', 'aria-disabled': busy && 'true', onclick,
@@ -664,8 +658,10 @@ function claudeNote(d) {
 }
 
 function leafRow(d) {
-  return h('div', { class: 'td-say-goes', 'data-key': 'goes', onclick: (e) => { if (e.target.closest('button')) st.answered = 'agreed'; } },
-    goes(row(d), { size: 'large', from: { ctx: st.ctx, papers: [row(d)] } }));
+  const when = goes(row(d), { size: 'large', from: { ctx: st.ctx, papers: [row(d)] } });
+  // Can take the focus after a yes.
+  when.tabIndex = -1;
+  return h('div', { class: 'td-say-goes', 'data-key': 'goes', onclick: (e) => { if (e.target.closest('button')) st.answered = 'agreed'; } }, when);
 }
 
 // The folder it was filed in, a picture here and not a way to narrow anything.
@@ -696,7 +692,10 @@ function keptHere(d) {
     queueMicrotask(() => {
       const at = document.activeElement;
       // The redraw may have handed the keyboard to whatever stands where the answer was.
-      if (st === mine && (at === document.body || at.id === 'page' || at.closest('.td-kept'))) (find('.td-kept .td-home .btn') ?? find('.td-kept button'))?.focus({ preventScroll: true });
+      if (st !== mine || !(at === document.body || at.id === 'page' || at.closest('.td-kept'))) return;
+      // After a yes, no button: a second Enter would take the yes back.
+      const next = asks ? find('.td-kept .td-home .btn') ?? find('.td-kept button') : find('.td-kept .td-goes');
+      next?.focus({ preventScroll: true });
     });
   }
   return h('div', { class: 'td-kept', role: 'status', 'data-key': 'callout' },

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attributes"
@@ -25,6 +26,8 @@ func (d *Docs) library(r *Registry) {
 	r.Handle("GET", "/api/documents/ids", authz.View, d.ids)
 	r.Handle("GET", "/api/facets", authz.View, d.facets)
 	r.Handle("GET", "/api/arrivals", authz.View, d.arrivals)
+	r.Handle("GET", "/api/desk", authz.View, d.desk)
+	r.Handle("GET", "/api/piles", authz.View, d.piles)
 	r.Handle("GET", "/api/search/read", authz.View, d.searchRead)
 	r.Handle("POST", "/api/search/close", authz.View, d.searchCloseTo)
 }
@@ -116,11 +119,50 @@ func (d *Docs) facets(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, out)
 }
 
+func (d *Docs) desk(w http.ResponseWriter, r *http.Request) {
+	// The reader's day: the server's clock may be in another zone.
+	today := r.URL.Query().Get("today")
+	if _, err := time.Parse(time.DateOnly, today); err != nil {
+		Error(w, http.StatusBadRequest, "bad today")
+		return
+	}
+	out, err := d.Store.Desk(r.Context(), docsPrincipal(r), today)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+func (d *Docs) piles(w http.ResponseWriter, r *http.Request) {
+	f, ok := d.filter(w, r)
+	if !ok {
+		return
+	}
+	var of int64
+	if s := r.URL.Query().Get("of"); s != "" {
+		var err error
+		if of, err = strconv.ParseInt(s, 10, 64); err != nil || of <= 0 {
+			Error(w, http.StatusBadRequest, "bad of")
+			return
+		}
+	}
+	out, err := d.Store.Piles(r.Context(), docsPrincipal(r), f, of)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, out)
+}
+
 func (d *Docs) arrivals(w http.ResponseWriter, r *http.Request) {
 	p := docsPrincipal(r)
 	out, err := d.Store.Arrivals(r.Context(), p)
 	if err == nil {
 		out.ProcessingTotal, _, err = d.Store.ArrivalCounts(r.Context(), p)
+	}
+	if err == nil {
+		out.Newest, err = d.Store.Newest(r.Context(), p)
 	}
 	if err == nil {
 		var waiting store.Waiting

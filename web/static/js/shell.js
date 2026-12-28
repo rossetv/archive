@@ -7,6 +7,7 @@ import { leaveFor, reloadAt } from './steps.js';
 import { openMenu, closeMenu } from './menu.js';
 import { sheet, closeSheet, closeSheetOnMove } from './sheet.js';
 import { toast, host as messageHost } from './toast.js';
+import { libraryAddress } from './library/context.js';
 import { openPicker, uploadFiles, listenForUploads, uploading, unsent } from './upload.js';
 
 export { openMenu, closeMenu, sheet, closeSheet, toast, uploadFiles };
@@ -201,7 +202,8 @@ function openSearch() {
   document.body.append(hold);
   state.searching = hold;
   hold.focus({ preventScroll: true });
-  if (!there) navigate('#/library');
+  // From a document's page, to where its way back to the Library leads.
+  if (!there) navigate(state.route.name === 'doc' ? libraryAddress() : '#/library');
   // Should the Library's code not load, no keyboard is left up over the card that says so.
   import('./library.js').catch(() => hold.blur());
 }

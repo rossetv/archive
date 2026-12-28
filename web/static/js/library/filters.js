@@ -1,23 +1,10 @@
-// The chosen filters: the query they make, and what a change of them does.
-import { FACETS, S, T, clearPicks, isRange, ownFilters, valuesOf } from './state.js';
-import { drawBar } from './bar.js';
-import { load } from './data.js';
+// What a change of the chosen filters does.
+import { S, T, M, clearPicks, valuesOf } from './state.js';
+import { drawBand } from './band.js';
 import { getSort } from './context.js';
-import { changedByHand } from './panel.js';
+import { changedByHand } from './find.js';
 
-export function filterParams() {
-  const p = new URLSearchParams();
-  if (S.q) p.set('q', S.q);
-  const own = ownFilters();
-  for (const k of [...FACETS, ...own.filter((a) => !isRange(a)).map((a) => a.key)]) for (const v of S.f[k] || []) p.append(k, v);
-  for (const { key } of own.filter(isRange)) {
-    for (const end of ['from', 'to']) if (S.r[key]?.[end]) p.set(`${key}.${end}`, S.r[key][end]);
-  }
-  if (S.from) p.set('from', S.from);
-  if (S.to) p.set('to', S.to);
-  if (S.noDate) p.set('date', 'none');
-  return p;
-}
+export { filterParams } from './state.js';
 
 export function toggle(k, v) {
   const s = valuesOf(k);
@@ -36,6 +23,8 @@ export function changed() {
     S.shown = false;
   }
   T.current = null;
-  drawBar();
-  load().then(() => { if (T.onFilters) T.onFilters(); });
+  const loaded = M.commit();
+  drawBand();
+  loaded.then(() => { if (T.onFilters) T.onFilters(); });
+  return loaded;
 }

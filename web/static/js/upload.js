@@ -3,13 +3,13 @@ import { h } from './dom.js';
 import { icon } from './icons.js';
 import { api, session } from './api.js';
 import { can, me, setMe } from './shell.js';
-import { navigate } from './router.js';
+import { navigate, parse } from './router.js';
 import { uncovered } from './steps.js';
 import { leave, closeSheet } from './sheet.js';
 import { announce, toast, clearToasts } from './toast.js';
 import { drawTray, fold, progress, words, STATES } from './tray.js';
 import { needsKey, openReview } from './review/pile.js';
-import { getPlace, setPlace } from './library/context.js';
+import { setPlace } from './library/context.js';
 
 // Carries what was added to the other tabs; a channel does not hear itself, so this tab is not told twice.
 let channel;
@@ -114,6 +114,21 @@ function drop(some) {
 
 /* ---------- the tray ---------- */
 
+// Whether the person asked, where the Library tells of the files itself, to see the tray all the same.
+let asked = false;
+
+export function openTray() {
+  asked = true;
+  changed();
+  fold(true);
+}
+
+export const cancelUploads = () => cancel(rows);
+export const retryUploads = () => retry(rows.filter(canRetry));
+export const forgetRows = (some) => drop(some);
+// Nothing to redraw with no files, and doing it anyway would drop what a reload kept before it is read.
+export const redraw = () => { if (rows.length) changed(); };
+
 const review = (d) => can('edit') && (can('manage_settings') || !needsKey(d));
 
 function act(r) {
@@ -140,7 +155,10 @@ function changed() {
   if (rows.some((r) => waiting(r) || canRetry(r))) addEventListener('beforeunload', warnLeaving);
   else removeEventListener('beforeunload', warnLeaving);
   const busy = rows.some((r) => waiting(r) || (r.state === 'read' && !r.slow));
-  drawTray(rows, { act, main: main(), dismiss: !busy && (() => drop(rows)), gone: () => drop(rows) });
+  if (!rows.length) asked = false;
+  // The Library shows the files where they land, and says so by taking the event.
+  const taken = !dispatchEvent(new CustomEvent('archive:rows', { cancelable: true, detail: { rows, asked } }));
+  drawTray(taken && !asked ? [] : rows, { act, main: main(), dismiss: !busy && (() => drop(rows)), gone: () => drop(rows) });
   keep();
 }
 
@@ -182,10 +200,8 @@ function sayAll() {
 
 const turn = () => new Promise((resolve) => setTimeout(resolve));
 
-// The Library with the latest additions first and no search or filter in the way, at its top, in the view last used.
-async function showAdded() {
-  const last = location.hash.startsWith('#/library') ? location.hash : getPlace()?.query;
-  const hash = `#/library?sort=added${last?.includes('view=grid') ? '&view=grid' : ''}`;
+// The Library with the latest additions first and no search or filter in the way, at its top.
+export async function showAdded() {
   closeSheet();
   await uncovered();
   // What the closing sheet left unwritten is written first, or it would take the place of the new address. That
@@ -195,7 +211,9 @@ async function showAdded() {
   // At the top before leaving, so that no place further down is kept for the same address.
   scrollTo(0, 0);
   setPlace(null);
-  navigate(hash);
+  if (parse().name !== 'library') return navigate('#/library?sort=added');
+  const { open } = await import('./library/state.js');
+  return open({ sort: 'added' });
 }
 
 const GAPS = [2000, 4000, 8000, 15000, 30000, 60000];
@@ -244,7 +262,7 @@ async function ask(answered) {
       if (d.in_trash || (d.unseen && r.state === 'needs')) rows = rows.filter((other) => other !== r);
       // Filed where this person can't see it.
       else if (d.unseen) Object.assign(r, { state: 'added', answered: false });
-      else Object.assign(r, { state: stateOf(d), answered: r.answered || (r.state === 'needs' && stateOf(d) === 'filed'), title: d.title || r.name, cause: d.cause, slow: false });
+      else Object.assign(r, { state: stateOf(d), doc: d, answered: r.answered || (r.state === 'needs' && stateOf(d) === 'filed'), title: d.title || r.name, cause: d.cause, slow: false });
     }
     changed();
     if (rows.length && !rows.some((r) => waiting(r) || r.state === 'read')) sayAll();
@@ -285,7 +303,7 @@ function hearNews() {
   addEventListener('archive:uploaded', (e) => { if (!e.detail) ask(true); });
   // The badge changed, or Activity has just read what is being filed.
   for (const news of ['archive:count', 'archive:looked']) addEventListener(news, () => { if (rows.some((r) => r.slow)) ask(); });
-  addEventListener('hashchange', () => { fold(false); ask(); });
+  addEventListener('hashchange', () => { asked = false; fold(false); ask(); if (rows.length) changed(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ask(); });
 }
 
@@ -298,7 +316,7 @@ async function sendOne(row) {
   Object.assign(row, { state: 'send', part: 0 });
   changed();
   try {
-    const reply = await api.upload('/api/documents', [row.file], { signal: row.abort.signal, onProgress: (part) => { row.part = part; progress(rows); } });
+    const reply = await api.upload('/api/documents', [row.file], { signal: row.abort.signal, onProgress: (part) => { row.part = part; progress(rows); dispatchEvent(new Event('archive:progress')); } });
     const result = reply?.results?.[0];
     if (!result) throw new Error('The archive didn’t say what happened to this file.');
     if (result.error) return Object.assign(row, { state: 'failed', reason: sentence(result.error) });
@@ -438,8 +456,9 @@ function dropSign() {
     e.preventDefault();
     // Entering a child is reported before leaving its parent, so only a count says when the window is left.
     if (depth++ === 0) {
+      const onDesk = parse().name === 'library';
       veil = h('div', { class: 'drop-veil' }, h('div', { class: 'card glass solid' }, icon('upload', 'xl'),
-        h('h2', { class: 'title-2' }, 'Drop to add to Archive'), h('p', { class: 't2' }, 'Each file is read and filed on its own.')));
+        h('h2', { class: 'title-2' }, onDesk ? 'Drop it on the desk' : 'Drop to add to Archive'), h('p', { class: 't2' }, onDesk ? 'Archive reads it and files it' : 'Each file is read and filed on its own.')));
       document.body.appendChild(veil);
     }
   });

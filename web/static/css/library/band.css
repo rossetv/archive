@@ -1,0 +1,78 @@
+/* The foot of the Library: the field, its panel, and the desk in small on either side while something is open. */
+
+.l-band .l-band-bar .l-band-cancel { display: none; }
+@media (width >= 700px) {
+  .l-band .l-band-bar { width: min(468px, calc(100% - var(--space-24) * 2)); }
+}
+
+/* ---------- the desk in small ---------- */
+
+.l-band-shade { position: fixed; inset: auto 0 0; z-index: var(--z-content); height: 132px; background: linear-gradient(transparent, var(--colour-bg) 52px); pointer-events: none; opacity: 0; transition: opacity var(--duration-standard); }
+.l-band-shade:where(.l-at-open *) { opacity: 1; }
+.l-band-dock { position: fixed; bottom: calc(var(--safe-bottom) + var(--space-16)); left: 50%; z-index: var(--z-bar); display: flex; justify-content: space-between; align-items: flex-end; width: min(1240px, calc(100% - var(--space-24) * 2)); height: 64px; translate: -50% 0; visibility: hidden; pointer-events: none; }
+.l-band-dock:where(.l-at-open *) { visibility: visible; }
+.l-band-dock > div { display: flex; align-items: flex-end; min-width: 0; max-width: calc(50% - 232px); margin-inline: -6px; }
+.l-band-dock button { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: end; gap: var(--space-6); flex: 0 1 auto; min-width: 48px; height: 64px; padding: 0 6px 2px; border-radius: var(--radius-row); color: var(--colour-text-secondary); font-size: var(--font-size-caption); line-height: 16px; white-space: nowrap; pointer-events: auto; }
+.l-band-dock:where(.l-at-open *) button { transition: color var(--duration-quick); }
+.l-band-name { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+.l-band-dock button > :first-child { transition: transform var(--duration-standard) var(--easing-spring); }
+@media (hover: hover) {
+  .l-band-dock button:hover { color: var(--colour-text-primary); }
+  .l-band-dock button:hover > :first-child { transform: translateY(-3px); }
+}
+.l-band-dock button[aria-current] { color: var(--colour-accent); font-weight: var(--font-weight-semibold); }
+.l-band-dock button[aria-current] > :first-child { transform: translateY(-5px) scale(1.08); }
+.l-band-dock .art-folder { --w: 40px; }
+.l-band-dock button[aria-current] .art-front { transform: perspective(120px) rotateX(-22deg); }
+.l-band-dock .art-face { --d: 36px; }
+.l-band-tray { position: relative; width: 40px; height: 33px; }
+.l-band-tray::before { content: ''; position: absolute; top: 0; left: 7px; width: 26px; height: 26px; border-radius: 2px; background: var(--colour-paper); rotate: -3deg; }
+.l-band-tray::after { content: ''; position: absolute; inset: 15px 0 0; border-radius: 4px 4px 7px 7px; background: color-mix(in srgb, var(--lip) 78%, #fff); box-shadow: inset 0 1px 0 rgb(255 255 255 / 25%); }
+.l-band-all { position: relative; width: 28px; height: 36px; }
+.l-band-all i { position: absolute; inset: 0 1px; border-radius: 2px; background: var(--colour-paper); box-shadow: 0 0 0 .5px rgb(0 0 0 / 50%); }
+.l-band-all i:nth-child(1) { background: #d5cfbf; rotate: 8deg; }
+.l-band-all i:nth-child(2) { background: #e5e0d4; rotate: -5deg; }
+.l-band-rest { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-circle); background: var(--colour-fill-strong); color: var(--colour-text-primary); font-size: var(--font-size-callout); font-weight: var(--font-weight-semibold); }
+.l-band-tray:where([data-theme='light'] *)::after { background: #3a352e; }
+.l-band-tray:where([data-theme='light'] *)::before { box-shadow: 0 0 0 1px rgb(0 0 0 / 22%); }
+
+/* ---------- the panel of the empty field ---------- */
+
+.l-band-panel { position: fixed; bottom: calc(var(--safe-bottom) + 88px); left: 50%; z-index: calc(var(--z-bar) + 2); width: min(560px, calc(100% - var(--space-24))); max-height: calc(100dvh - var(--safe-bottom) - 180px); overflow-y: auto; padding: var(--space-20) 22px 22px; border-radius: var(--radius-toast); translate: -50% 0; --origin: bottom center; }
+.l-band-panel h3 { margin: var(--space-16) 0 var(--space-10); color: var(--colour-text-secondary); font-family: var(--font-text); font-size: var(--font-size-footnote); font-weight: var(--font-weight-medium); }
+.l-band-panel h3:first-child { margin-top: 0; }
+.l-band-panel div { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.l-band-more { display: block; margin-top: 18px; color: var(--colour-accent); font-size: var(--font-size-callout); }
+@media (hover: hover) { .l-band-more:hover { text-decoration: underline; } }
+
+/* ---------- narrower ---------- */
+
+/* The names give way, and the bar narrows as much as the two sides need. */
+@media (width < 1288px) {
+  .l-band-dock .l-band-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (1000px <= width < 1288px) {
+  .l-band .l-band-bar { width: clamp(280px, calc(100vw - 688px), 468px); }
+  .l-band-dock > div { max-width: 320px; }
+}
+/* No room beside the bar: the desk in small stands over it. */
+@media (700px <= width < 1000px) {
+  .l-band-dock { bottom: calc(var(--safe-bottom) + 84px); }
+  .l-band-dock > div { max-width: none; }
+  .l-band-shade { height: 196px; }
+  .l-band-panel { bottom: calc(var(--safe-bottom) + 88px); }
+}
+@media (width < 700px) {
+  .l-band-dock, .l-band-shade { display: none; }
+  .l-band .l-band-bar .l-band-cancel { display: flex; }
+  .l-band .l-band-bar .sep, .l-band .l-band-bar .l-band-pick, .l-band .l-band-bar .kbd-hint { display: none; }
+  .l-band .l-band-bar:where(.l-picking *, .l-at-view *):not(.over) { visibility: hidden; }
+  .l-band-panel { bottom: calc(max(var(--safe-bottom), var(--keyboard, 0px)) + 76px); max-height: calc(100dvh - max(var(--safe-bottom), var(--keyboard, 0px)) - 120px); padding: 18px; }
+  .l-band-panel .chip { height: 40px; }
+  .l-band-more { min-height: var(--size-touch); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .l-band-shade, .l-band-dock:where(.l-at-open *) button, .l-band-dock button > :first-child { transition: none; }
+  .l-band-dock button:hover:not([aria-current]) > :first-child { transform: none; }
+}

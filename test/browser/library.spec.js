@@ -2,57 +2,22 @@ const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll, searchBox } = require('./support/helpers');
 
 let docs;
-let entry;
+
+// Few papers and no three alike: what a household has before any pile makes itself.
+test.use({ standinFlags: ['-few', '-no-piles'] });
 
 test.beforeEach(async ({ page }) => {
   docs = (await (await page.request.get('/api/documents?limit=60')).json()).documents;
-  entry = (title) => page.locator('#results').getByRole('link', { name: title, exact: true }).first();
-  await page.goto('/#/library');
 });
 
-test('the documents are listed', async ({ page }) => {
-  await expect(entry(docs[0].title)).toBeVisible();
+const card = (page, title) => page.locator('.l-open .l-card').filter({ hasText: title }).first();
+const order = (page) => page.getByRole('button', { name: /^Order: / });
+
+test('all papers are laid out', async ({ page }) => {
+  await page.goto('/#/library?sort=newest');
+  await expect(page.locator('.l-open h1')).toHaveText('All papers');
+  await expect(card(page, docs[0].title)).toBeVisible();
   await noSidewaysScroll(page);
-});
-
-test('search finds a document and leaves out the rest', async ({ page }) => {
-  const wanted = docs.find((d) => d.sender && d.sender.name === 'Initech Insurance');
-  const other = docs.find((d) => d.sender && d.sender.name === 'Globex Water');
-  await (await searchBox(page)).fill(wanted.title);
-  await expect(page.getByText('With your words')).toBeVisible();
-  await expect(entry(wanted.title)).toBeVisible();
-  await expect(entry(other.title)).toHaveCount(0);
-});
-
-test('the words searched for are marked letter for letter, however they are typed', async ({ page }) => {
-  // The server's search is not on trial: it answers with one title made for this.
-  const made = { ...docs[0], title: 'Søren Łódź Cafe\u0301 Straße 5', match: null };
-  await page.route('**/api/documents?q=*', (route) => route.fulfill({ json: { documents: [made], total: 1, next_cursor: '' } }));
-  const marks = page.locator('#results .entry mark');
-  for (const [typed, marked] of [['soren lodz cafe strasse', ['Søren', 'Łódź', 'Cafe\u0301', 'Straße']], ['lod stras 5', ['Łód', 'Straß', '5']]]) {
-    await (await searchBox(page)).fill(typed);
-    await expect(marks).toHaveText(marked);
-  }
-});
-
-test('a type filter narrows the list', async ({ page }) => {
-  const bill = docs.find((d) => d.type && d.type.name === 'Bill');
-  const other = docs.find((d) => d.type && d.type.name !== 'Bill');
-  // The rail on a wide window, the row of chips on a narrow one.
-  await page.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
-  await expect(page.locator('#results .page-head').getByText(/\d+ of \d+ documents/)).toBeVisible();
-  await expect(entry(bill.title)).toBeVisible();
-  await expect(entry(other.title)).toHaveCount(0);
-});
-
-test('the list turns into a grid and back', async ({ page }) => {
-  const grid = page.locator('#results .cards');
-  await page.getByRole('button', { name: 'Grid' }).click();
-  await expect(grid.getByRole('link').first()).toBeVisible();
-  await noSidewaysScroll(page);
-  await page.getByRole('button', { name: 'List', exact: true }).click();
-  await expect(grid).toHaveCount(0);
-  await expect(entry(docs[0].title)).toBeVisible();
 });
 
 test('the Activity badge follows the count that comes with the arrivals', async ({ page }) => {
@@ -61,42 +26,56 @@ test('the Activity badge follows the count that comes with the arrivals', async 
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), activity_count: count } });
   });
-  // A reload while the first load is still importing its screen fails that import, which WebKit logs.
-  await expect(entry(docs[0].title)).toBeVisible();
-  await page.reload();
+  await page.goto('/#/library?sort=newest');
   await expect(page.getByLabel('7 waiting').first()).toBeVisible();
+  // A reload while the first load is still importing its screen fails that import, which WebKit logs.
+  await expect(card(page, docs[0].title)).toBeVisible();
   count = 0;
   await page.reload();
-  await expect(entry(docs[0].title)).toBeVisible();
+  await expect(card(page, docs[0].title)).toBeVisible();
   await expect(page.getByLabel(/\d+ waiting/)).toHaveCount(0);
 });
 
-test('the search box counts no documents before the count is known', async ({ page }) => {
+test('the search box counts no papers before the count is known', async ({ page }) => {
   // A phone's box never counts them.
   await page.setViewportSize({ width: 1280, height: 900 });
-  await expect(entry(docs[0].title)).toBeVisible();
   let answer;
   const held = new Promise((resolve) => { answer = resolve; });
   await page.route(/\/api\/facets\b/, async (route) => { await held; await route.continue(); });
-  await page.reload();
+  await page.goto('/#/library?sort=newest');
   await expect(page.locator('#q')).toHaveAttribute('placeholder', 'Search');
   answer();
-  await expect(page.locator('#q')).toHaveAttribute('placeholder', /^Search \d+ documents$/);
+  await expect(page.locator('#q')).toHaveAttribute('placeholder', /^Search \d+ papers$/);
 });
 
 test('Best match for one search leaves the order the person chose', async ({ page }) => {
-  await page.goto('/#/library');
-  await page.getByRole('button', { name: /^Sort: / }).click();
-  await page.getByRole('menuitemradio', { name: 'Title A–Z' }).click();
-  const box = await searchBox(page);
-  await box.fill('water');
-  await expect(page.getByText('With your words')).toBeVisible();
-  await page.getByRole('button', { name: 'Sort: Title' }).click();
-  await page.getByRole('menuitemradio', { name: 'Best match' }).click();
+  await page.goto('/#/library?sort=newest');
+  await order(page).click();
+  await page.getByRole('menuitemradio', { name: 'Title, A to Z' }).click();
+  await (await searchBox(page)).fill('water');
+  await expect(page).toHaveURL(/q=water/);
+  await order(page).click();
+  await page.getByRole('menuitemradio', { name: 'Best match first' }).click();
   await expect(page).toHaveURL(/sort=best/);
   // The address alone brings the same order back.
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Sort: Best match' })).toBeVisible();
+  await expect(order(page)).toHaveAccessibleName('Order: Best match first');
   await page.getByRole('button', { name: 'Clear search' }).click();
-  await expect(page.getByRole('button', { name: 'Sort: Title' })).toBeVisible();
+  await expect(page).not.toHaveURL(/q=water/);
+  await page.evaluate(() => { location.hash = '#/library?type=1'; });
+  await expect(order(page)).toHaveAccessibleName('Order: Title, A to Z');
+});
+
+test('with no piles a folder is its one-offs, and the button brings out all of them', async ({ page }) => {
+  const get = async (path) => (await page.request.get(path)).json();
+  const home = (await get('/api/me')).collections.find((c) => c.name === 'Household').id;
+  const { total } = await get(`/api/documents?collection=${home}&limit=1`);
+  expect(total).toBeGreaterThan(8);
+  await page.goto(`/#/library?collection=${home}&view=piles`);
+  await expect(page.locator('.l-open-fan .l-card')).toHaveCount(8);
+  await expect(page.locator('.l-open-count')).toHaveText(`${total} papers`);
+  await expect(page.getByRole('heading', { name: 'Regular post' })).toHaveCount(0);
+  await page.getByRole('button', { name: `All ${total}`, exact: true }).click();
+  await expect(page.locator('.l-open .l-card')).toHaveCount(total);
+  await expect(page).toHaveURL(/loose=1/);
 });

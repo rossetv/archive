@@ -14,6 +14,11 @@ async function library(page) {
   await page.goto('/#/library');
   await expect(account(page)).toBeVisible();
 }
+// Where the tray tells of the files added, and nothing else asks about them: the Library has its own place and messages.
+async function trash(page) {
+  await page.goto('/#/trash');
+  await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+}
 // From here on time passes only as the test says, so that no message runs out under a slow check.
 const stopClock = async (page) => page.clock.pauseAt(await page.evaluate(() => Date.now()) + 60_000);
 // Upload at the top, or Add in the bar at the foot of a phone: whichever the page shows.
@@ -131,7 +136,7 @@ test('the region that reads messages out is there before the first one', async (
 });
 
 test('a running upload warns before the page is left, and Cancel keeps what was sent', async ({ page }) => {
-  await library(page);
+  await trash(page);
   const warns = () => page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
   let asked = 0;
   await uploads(page, (route) => (asked++ ? undefined : route.fulfill(results({ name: 'a.pdf', document_id: 1, duplicate: true }))));
@@ -148,7 +153,7 @@ test('a running upload warns before the page is left, and Cancel keeps what was 
 });
 
 test('cancelling after a file was refused still names it, and Retry sends it with the rest', async ({ page, expectError }) => {
-  await library(page);
+  await trash(page);
   const asked = [];
   let down = true;
   await uploads(page, (route) => {
@@ -171,7 +176,7 @@ test('cancelling after a file was refused still names it, and Retry sends it wit
 });
 
 test('a file deleted after it was picked is named, and the others are still sent', async ({ page, expectError }, testInfo) => {
-  await library(page);
+  await trash(page);
   const paths = ['a.pdf', 'b.pdf', 'c.pdf'].map((n) => testInfo.outputPath(n));
   for (const p of paths) fs.writeFileSync(p, `%PDF ${p}`);
   let asked = 0;
@@ -198,7 +203,7 @@ test('a file deleted after it was picked is named, and the others are still sent
 });
 
 test('an upload refused while the server restarts says the archive cannot be reached', async ({ page, expectError }) => {
-  await library(page);
+  await trash(page);
   await uploads(page, (route) => route.fulfill({ status: 502, body: 'Bad Gateway' }));
   expectError(502, '/api/documents');
   await pick(page, ['a.pdf']);
@@ -235,7 +240,7 @@ test('a message never covers an open sheet, and its Undo stays reachable', async
 });
 
 test('files that could not be sent are kept, and only those are retried', async ({ page, expectError }) => {
-  await library(page);
+  await trash(page);
   const asked = [];
   let down = true;
   await uploads(page, (route) => {
@@ -260,7 +265,7 @@ test('files that could not be sent are kept, and only those are retried', async 
 });
 
 test('a dropped folder uploads what it holds and names what was skipped', async ({ page }) => {
-  await library(page);
+  await trash(page);
   const asked = [];
   await uploads(page, (route) => { asked.push(nameIn(route)); return route.fulfill(results({ name: asked.at(-1), document_id: 1, duplicate: true })); });
   await page.evaluate(async () => {
@@ -282,7 +287,7 @@ test('a dropped folder uploads what it holds and names what was skipped', async 
 
 test('a filed document is announced by its title, asking only while the page is visible', async ({ page }) => {
   await page.clock.install();
-  await library(page);
+  await trash(page);
   let asked = 0;
   await uploads(page, (route) => route.fulfill(results({ name: 'a.pdf', document_id: 9001 })));
   await page.route('**/api/documents/9001', (route) => route.fulfill({ json: { id: 9001, status: ++asked < 2 ? 'processing' : 'ready', title: 'Water bill', file: 'a.pdf' } }));
@@ -303,7 +308,7 @@ test('a filed document is announced by its title, asking only while the page is 
 
 test('other news while a check is on its way does not make a second one', async ({ page }) => {
   await page.clock.install();
-  await library(page);
+  await trash(page);
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   let asked = 0;
@@ -316,7 +321,11 @@ test('other news while a check is on its way does not make a second one', async 
   await pick(page, ['a.pdf']);
   await expect(message(page)).toHaveText('Reading a.pdf…');
   const hear = (names) => page.evaluate((list) => {
-    for (const name of list) (name === 'visibilitychange' ? document : window).dispatchEvent(new Event(name));
+    for (const name of list) {
+      // Listeners read where a change of address came from, so this one says.
+      const event = name === 'hashchange' ? new HashChangeEvent(name, { oldURL: location.href, newURL: location.href }) : new Event(name);
+      (name === 'visibilitychange' ? document : window).dispatchEvent(event);
+    }
   }, names);
   await hear(['visibilitychange']);
   await expect.poll(() => asked).toBe(1);
@@ -331,7 +340,7 @@ test('other news while a check is on its way does not make a second one', async 
 
 test('an answer heard while a check is on its way is checked once more', async ({ page }) => {
   await page.clock.install();
-  await library(page);
+  await trash(page);
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   let asked = 0;
@@ -354,7 +363,7 @@ test('an answer heard while a check is on its way is checked once more', async (
 
 test('the app stops asking about files that are never filed', async ({ page }) => {
   await page.clock.install();
-  await library(page);
+  await trash(page);
   let id = 100;
   let asked = 0;
   await uploads(page, (route) => route.fulfill(results({ name: nameIn(route), document_id: ++id })));
@@ -372,7 +381,7 @@ test('the app stops asking about files that are never filed', async ({ page }) =
 
 test('documents that are filed are reported while others are still being read', async ({ page }) => {
   await page.clock.install();
-  await library(page);
+  await trash(page);
   let id = 200;
   await uploads(page, (route) => route.fulfill(results({ name: nameIn(route), document_id: ++id })));
   await page.route('**/api/documents?sort=added&limit=100', (route) => route.fulfill({
@@ -387,7 +396,7 @@ test('documents that are filed are reported while others are still being read', 
 });
 
 test('a screen reader is told when files start on their way', async ({ page }) => {
-  await library(page);
+  await trash(page);
   await uploads(page, () => undefined);
   await pick(page, ['a.pdf', 'b.pdf']);
   await expect(page.locator('body > .vh[role="status"]')).toHaveText('Uploading 2 files…');
@@ -395,7 +404,7 @@ test('a screen reader is told when files start on their way', async ({ page }) =
 
 test('a file still being read is seen to be filed when Activity next looks', async ({ page }) => {
   await page.clock.install();
-  await library(page);
+  await trash(page);
   let status = 'processing';
   await uploads(page, (route) => route.fulfill(results({ name: 'a.pdf', document_id: 9001 })));
   await page.route('**/api/documents/9001', (route) => route.fulfill({ json: { id: 9001, status, title: 'Water bill' } }));
@@ -411,7 +420,7 @@ test('a file still being read is seen to be filed when Activity next looks', asy
 
 test('signing out asks first about files still uploading or not sent', async ({ page, expectError, isMobile }) => {
   await answerFirstPages(page);
-  await library(page);
+  await trash(page);
   let fails = true;
   await uploads(page, (route) => (fails ? route.fulfill({ status: 500, json: { error: 'disk full' } }) : undefined));
   expectError(500, '/api/documents');
@@ -555,7 +564,7 @@ test('on a short screen many messages do not run off its top', async ({ page }) 
 });
 
 test('a file over the limit is named with its size and the limit before anything is sent', async ({ page }) => {
-  await library(page);
+  await trash(page);
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   await uploads(page, async (route) => { await held; return route.fulfill(results({ name: 'a.pdf', document_id: 1, duplicate: true })); });
@@ -574,7 +583,7 @@ test('a file over the limit is named with its size and the limit before anything
 });
 
 test('a file too large for something in front of Archive is called so, and only the others are offered again', async ({ page, expectError }) => {
-  await library(page);
+  await trash(page);
   await uploads(page, (route) => (nameIn(route) === 'a.pdf'
     ? route.fulfill({ status: 413, contentType: 'text/html', body: '<h1>413 Payload Too Large</h1>' })
     : route.fulfill({ status: 400, json: { error: 'that file is damaged' } })));
@@ -594,7 +603,7 @@ test('a file too large for something in front of Archive is called so, and only 
 
 test('a document moved to Trash while watched is no longer called still being read', async ({ page }) => {
   await page.clock.install();
-  await library(page);
+  await trash(page);
   let id = 300;
   await uploads(page, (route) => route.fulfill(results({ name: nameIn(route), document_id: ++id })));
   let asked = 0;
@@ -612,7 +621,7 @@ test('a document moved to Trash while watched is no longer called still being re
 
 test('the message saying files were added becomes the one saying they were filed', async ({ page }) => {
   await page.clock.install();
-  await library(page);
+  await trash(page);
   let id = 400;
   await uploads(page, (route) => route.fulfill(results({ name: nameIn(route), document_id: ++id })));
   await page.route('**/api/documents?sort=added&limit=100', (route) => route.fulfill({
@@ -630,7 +639,7 @@ test('the message saying files were added becomes the one saying they were filed
 });
 
 test('the results say how many were left out once, and which were never sent', async ({ page, expectError }) => {
-  await library(page);
+  await trash(page);
   await uploads(page, (route) => route.fulfill({ status: 500, json: { error: 'disk full' } }));
   expectError(500, '/api/documents');
   await pick(page, ['a.pdf', 'b.pdf']);

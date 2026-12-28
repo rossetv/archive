@@ -168,7 +168,8 @@
 .art-bigfold.art-stacked .art-rear { box-shadow: 5px -5px 0 -1px #57534c, 10px -10px 0 -2px #46433d; }
 .art-held { inset: 0; clip-path: inset(-60% -20% 2px -20%); }
 .art-page { position: absolute; top: 0; left: var(--art-left); width: var(--art-page-width); aspect-ratio: 210 / 297; overflow: hidden; border-radius: 2px; background: var(--colour-paper); box-shadow: var(--elevation-thumb); transform: translateY(var(--art-y)) rotate(var(--art-r)); }
-.art-page > * { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
+/* Out of flow, or a picture's own height stretches the sheet in WebKit on a zoomed page. */
+.art-page > * { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
 .art-page-1 { --art-left: var(--art-left-1); --art-y: 4px; --art-r: -1.2deg; }
 .art-page-2 { --art-left: var(--art-left-2); --art-y: -5px; --art-r: 3deg; }
 .art-page-3 { --art-left: var(--art-left-3); --art-y: -9px; --art-r: -4deg; }

@@ -8,6 +8,7 @@
 // view.progress()     what is left has changed, and nothing on show
 // view.mark()         the value that is meant, on the page
 // view.field()        the input that is open, or null
+// view.fields()       every input that is open, for a view that shows more than one; it may do without it
 // view.busy(on)       a save is on its way
 // view.loading()      the next step is being read, until the next draw
 // view.filed(step, doc, picks)  a paper was filed, before the next one is asked about; it may answer the message for it,
@@ -17,8 +18,7 @@
 // view.wrong(text, again)  an answer to the step on show was refused or lost: true where the view says so itself. It may
 //                     do without it. With no text, what it said no longer holds. again: whether again() can give it anew.
 // view.ask(text)      asks before typed text is lost: { answer, leave, words }, words being the element with the text
-import { settles } from '../document/callout.js';
-import { composed, joinable, likeliest, pressed } from './answers.js';
+import { composed, joinable, likeliest, pressed, settles } from './answers.js';
 import { fetchAhead } from './pages.js';
 import { askOn, DOUBT, late, LEFT_IN_DOUBT, needsKey, patiently, ran, whenBack } from './pile.js';
 import { addKey } from './sheets.js';
@@ -38,9 +38,8 @@ const lossSaid = () => {
 // By its words where it is one, else by how many there are.
 function unsentSaid() {
   const kept = R.steps.filter((s) => !s.done).flatMap((s) => [...s.typed].map((field) => [s, field, s.picks[field] ?? s.kept[field]]));
-  const here = unsent() && R.view.field().value.trim();
-  const { field } = doubt();
-  const all = unsent() ? [...kept.filter(([s, f]) => s !== cur() || f !== field), [cur(), field, here]] : kept;
+  const here = fields().filter(unsentIn).map((input) => [cur(), fieldOf(input), input.value.trim()]);
+  const all = [...kept.filter(([s, f]) => s !== cur() || !here.some(([, field]) => field === f)), ...here];
   const [, only, value] = all[0];
   if (all.length === 1 && value) return `“${shown(only, value)}” is not sent yet.`;
   return `${plural(all.length, 'answer')} ${all.length === 1 ? 'is' : 'are'} not sent yet.`;
@@ -56,15 +55,17 @@ const calledOf = (s) => (s.group ? plural(s.docs.length, 'document') : `“${nam
 // Asked about by its cause, without reading a document.
 const unopened = (step) => step.key || !!step.group;
 const doubt = () => cur().data?.doubts[cur().at] ?? { field: 'none' };
+// A form has a field for each of its questions, and says which one an input is for.
+const fieldOf = (input) => input.dataset.field || doubt().field;
 
-// Something of the person's is in the open field and not sent: typed, emptied, half typed, or changed and still
+// The open fields. While the next paper loads, they still show what is already saved.
+const fields = () => (!R || R.ended || R.loading ? [] : R.view.fields?.() ?? [R.view.field()].filter(Boolean));
+
+// Something of the person's is in the field and not sent: typed, emptied, half typed, or changed and still
 // being worked on.
-const unsent = () => {
-  // While the next paper loads, the field still shows what is already saved.
-  const input = !R?.ended && !R?.loading && R?.view.field();
-  return !!input && (input.value !== input.defaultValue || input.validity.badInput
-    || (input === document.activeElement && 'changed' in input.dataset));
-};
+const unsentIn = (input) => input.value !== input.defaultValue || input.validity.badInput
+  || (input === document.activeElement && 'changed' in input.dataset);
+const unsent = () => fields().some(unsentIn);
 
 // What the field's box holds for an answer: of several names the typed one, which is last. Two IDs of one account fit
 // in no box.
@@ -76,8 +77,9 @@ const typedPart = (field, value) => {
 // Whether moving on by itself would lose or leave behind something of the person's on the step on show. sent
 // holds the answers of theirs that have reached the server, if any have.
 function holding(sent) {
-  const input = R.view.field();
-  const typedSince = unsent() && (input.validity.badInput || !sent || input.value.trim() !== typedPart(doubt().field, sent[doubt().field]));
+  // One changed back to what was suggested differs from what was sent, too.
+  const typedSince = fields().some((input) => (unsentIn(input) || 'changed' in input.dataset)
+    && (input.validity.badInput || !sent || input.value.trim() !== typedPart(fieldOf(input), sent[fieldOf(input)])));
   return typedSince || Object.entries(cur().picks).some(([field, value]) => sent?.[field] !== value);
 }
 
@@ -166,7 +168,12 @@ const newStep = (docs, more) => ({ docs, key: needsKey(docs[0]), group: '', othe
 const notTheirs = (d) => needsKey(d) && !R.ctx.can('manage_settings');
 
 function lay(rows) {
-  const mine = rows.filter((d) => !notTheirs(d));
+  layOut(rows.filter((d) => !notTheirs(d)));
+  const others = R.others ? rows.filter(notTheirs) : [];
+  if (others.length) R.steps.push(newStep(others, { others: true }));
+}
+
+function layOut(mine) {
   if (!R.groups) {
     const held = mine.filter(needsKey);
     R.steps = mine.filter((d) => !needsKey(d)).map((d) => newStep([d]));
@@ -176,8 +183,6 @@ function lay(rows) {
   R.steps = mine.map((d) => newStep([d]));
   gather();
   R.steps.sort((a, b) => !!b.group - !!a.group);
-  const others = rows.filter(notTheirs);
-  if (others.length) R.steps.push(newStep(others, { others: true }));
 }
 
 /* ---------- many for one reason ---------- */
@@ -312,7 +317,7 @@ async function check(step, stillHere) {
   }
   if (asAsked(data) === asAsked(before)) return;
   const touched = unsent() || Object.keys(step.picks).length > 0;
-  const typedNow = unsent() && { [doubt().field]: R.view.field().value };
+  const typedNow = Object.fromEntries(fields().filter(unsentIn).map((input) => [fieldOf(input), input.value]));
   // After a lost answer the change may be the person's own.
   const own = step.lost || step.rerun;
   fresh(step, { ...typedOn(step), ...typedNow });
@@ -365,6 +370,28 @@ function asHeld(step, doc, sent) {
   }
   turn(step, 'filed', { picks: { ...sent }, partly: false });
   step.data.doc = doc;
+}
+
+// Takes out a document the person has just put in Trash, without a word. A list asked for from here on may bring it
+// back, as after that is undone.
+function remove(id) {
+  const step = R.steps.find((s) => s.docs.some((d) => d.id === id));
+  if (R.saving || !step || step.done) return false;
+  R.away.set(id, performance.now());
+  step.docs = step.docs.filter((d) => d.id !== id);
+  const shown = step === cur() && !R.ended;
+  if (step.docs.length) {
+    if (shown) { begin(); question(); }
+    R.view.progress();
+    return true;
+  }
+  step.waiting?.();
+  const next = shown && nextOpen(step);
+  drop([step]);
+  if (!shown) R.view.progress();
+  else if (next) visit(next, 'next');
+  else finish('next');
+  return true;
 }
 
 // Somebody else settled it, or it is gone: said in a word, and the next one comes. One that is gone or
@@ -433,15 +460,17 @@ function keepTyped() {
 
 function stow() {
   const step = cur();
-  if (!step?.data || step.done || R.ended || R.loading || !R.view.field()) return;
-  const { field } = doubt();
-  if (unsent()) {
-    step.kept[field] = R.view.field().value;
-    step.typed.add(field);
-    delete step.picks[field];
-  } else if (field in step.kept) {
-    delete step.kept[field];
-    step.typed.delete(field);
+  if (!step?.data || step.done) return;
+  for (const input of fields()) {
+    const field = fieldOf(input);
+    if (unsentIn(input)) {
+      step.kept[field] = input.value;
+      step.typed.add(field);
+      delete step.picks[field];
+    } else if (field in step.kept) {
+      delete step.kept[field];
+      step.typed.delete(field);
+    }
   }
 }
 
@@ -532,7 +561,7 @@ function hear(rows, asked, all) {
       }
     } else if (free(step) || step.others) {
       // Whose it is to settle goes by its cause, which may have changed.
-      if (step.others === (R.groups && notTheirs(d))) step.docs = step.docs.map((old) => (old.id === d.id ? d : old));
+      if (step.others === (R.others && notTheirs(d))) step.docs = step.docs.map((old) => (old.id === d.id ? d : old));
       else {
         takeOut(step, d.id);
         news.push(d);
@@ -568,7 +597,7 @@ function leaveOut(listed, asked, shown) {
 }
 
 function add(rows) {
-  const theirs = R.groups ? rows.filter(notTheirs) : [];
+  const theirs = R.others ? rows.filter(notTheirs) : [];
   const last = R.steps.find((s) => s.others);
   const steps = rows.filter((d) => !notTheirs(d)).map((d) => newStep([d]));
   R.steps.splice(last ? R.steps.indexOf(last) : R.steps.length, 0, ...steps);
@@ -664,24 +693,28 @@ async function sending(send, not = 'Not saved', about, again) {
   done();
 }
 
+// Takes in what was answered to q, one of the step on show's questions. Nothing is sent yet.
+function record(q, value, byHand) {
+  const step = cur();
+  if (q.field === 'none' || q.field === 'read') return;
+  // Given with the box open, a name does what the button that opened it said.
+  if (!R.editing) delete step.how[q.field];
+  else if (value && step.how[q.field]) value = composed(step.data.doc, q, step.how[q.field], value);
+  step.picks[q.field] = value;
+  step.seen[q.field] = current(step.data.doc, q.field) ?? '';
+  step.typed[byHand ? 'add' : 'delete'](q.field);
+  delete step.kept[q.field];
+  const input = R.view.field();
+  // A suggestion taken with the field open is what the field says from here on, and is not something typed.
+  if (input && !byHand) {
+    input.value = input.defaultValue = typedPart(q.field, value);
+    delete input.dataset.changed;
+  }
+}
+
 function answer(value, byHand) {
   const step = cur();
-  const q = doubt();
-  if (q.field !== 'none' && q.field !== 'read') {
-    // Given with the box open, a name does what the button that opened it said.
-    if (!R.editing) delete step.how[q.field];
-    else if (value && step.how[q.field]) value = composed(step.data.doc, q, step.how[q.field], value);
-    step.picks[q.field] = value;
-    step.seen[q.field] = current(step.data.doc, q.field) ?? '';
-    step.typed[byHand ? 'add' : 'delete'](q.field);
-    delete step.kept[q.field];
-    const input = R.view.field();
-    // A suggestion taken with the field open is what the field says from here on, and is not something typed.
-    if (input && !byHand) {
-      input.value = input.defaultValue = typedPart(q.field, value);
-      delete input.dataset.changed;
-    }
-  }
+  record(doubt(), value, byHand);
   if (step.at < step.data.doubts.length - 1) {
     step.at++;
     R.editing = false;
@@ -690,6 +723,13 @@ function answer(value, byHand) {
     R.view.mark();
     return;
   }
+  submit(step);
+}
+
+// All that is still asked, from one press. The step stays where it is, so that a save that fails leaves every field up.
+function answerEach(answers) {
+  const step = cur();
+  answers.forEach(([value, byHand], i) => record(step.data.doubts[step.at + i], value, byHand));
   submit(step);
 }
 
@@ -1165,15 +1205,15 @@ export const now = () => R;
 // Resolves once the first step is on show, which may come before it returns. rows are the documents that wait, newest
 // first, total how many there are and asked when they were asked for, as in feed(): with fewer rows, or none, the whole list is read. wanted is the id of the document to begin with.
 // Skipped ones come round until none is left, and one settled elsewhere stays on show, saying so.
-// groups: documents that wait for one same cause are one step, whose group names it; those only others can settle
-// are a last step, with others set, and are not counted.
-export function open(ctx, view, { rows, total, asked, wanted, groups = false } = {}) {
+// groups: documents that wait for one same cause are one step, whose group names it.
+// others: those only others can settle are a last step, with others set, and are not counted. Without it they are left out.
+export function open(ctx, view, { rows, total, asked, wanted, groups = false, others = groups } = {}) {
   const toast = (text, opts) => {
     message?.close();
     return (message = ctx.toast(text, opts));
   };
   R = {
-    ctx: { ...ctx, toast }, view, wanted, groups, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false,
+    ctx: { ...ctx, toast }, view, wanted, groups, others, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false,
     problem: null, on: null,
     // The question whose answer was sent last, while that can be sent again.
     tried: null, seq: 0, since: 0, laid: 0,
@@ -1213,6 +1253,12 @@ const ACTIONS = {
   // An action is given the on it was drawn for, and last the event it comes from, by which a press too early is told.
   // It answers whether it was taken.
   answer: (on, value, byHand, e) => once(on, e, () => answer(value, byHand)),
+  // Every answer the document still asks for, as [value, byHand] each, from one press: one save.
+  answerAll: (on, answers, e) => on?.at + answers.length === on?.step.data?.doubts.length
+    && once(on, e, () => answerEach(answers)),
+  // A press on something that is not an answer, told the same way.
+  press: (on, fn, e) => once(on, e, fn),
+  drop: (id) => remove(id),
   asIs: (on, e) => once(on, e, () => answer()),
   retry: (on, e) => once(on, e, retry),
   // For a group: all of it again, or one by one from here on.

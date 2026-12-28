@@ -72,6 +72,12 @@ go test -tags perf -run Perf -v ./test                 # lists, counts and searc
 
 A list or a count has to come within 250 ms.
 
+To time the Library's screens and scrolling with 10,000 documents, beside another commit (`origin/main` if you name none), after `npm ci` in `test/browser`:
+
+```bash
+cd test/browser && node library-many.perf.js <commit>
+```
+
 ## In CI
 
 GitHub runs the browser tests in several jobs for each browser and screen size. `test/browser/legs.js` shares the spec files out among them by how long each took, as `times.json` records it, and keeps files that start the same kind of stand-in together; a new file runs too. When one browser job takes clearly longer than the rest, run `node test/browser/times.js <run id> <run id>` with the ids of two or more green runs, and commit the new `times.json`. Some of GitHub's machines are a third faster than others, and more than one run lets the script take that out. The script needs a recent [GitHub CLI](https://cli.github.com), signed in. How many jobs each browser and screen size gets is set by hand in `.github/workflows/ci.yml`.

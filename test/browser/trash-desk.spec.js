@@ -31,7 +31,7 @@ test('by keyboard a paper is reached, turned, grown and put back, and another ha
 });
 
 // The computed look of what another screen is made of.
-const looks = (page) => page.evaluate(() => [...document.querySelectorAll('h1, h2, .btn, .entry, .bar, .thumb, .nav a')].slice(0, 60)
+const looks = (page) => page.evaluate(() => [...document.querySelectorAll('h1, h2, .btn, .l-card, .bar, .thumb, .nav a')].slice(0, 60)
   .map((el) => {
     const s = getComputedStyle(el);
     // A picture may still come in between the two looks.
@@ -42,13 +42,13 @@ test('the Trash leaves the look of the Library as it was', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await trashAs(page);
   await page.goto('/#/library');
-  await expect(page.locator('.entry').first()).toBeVisible();
+  await expect(page.locator('.l-card').first()).toBeVisible();
   const before = await looks(page);
   await page.evaluate(() => { location.hash = '#/trash'; });
   await expect(tray(page).locator('.td-p').first()).toBeVisible();
   await page.evaluate(() => { location.hash = '#/library'; });
   await expect(page.locator('.td-page')).toHaveCount(0);
-  await expect(page.locator('.entry').first()).toBeVisible();
+  await expect(page.locator('.l-card').first()).toBeVisible();
   await expect.poll(() => looks(page)).toEqual(before);
 });
 

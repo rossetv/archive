@@ -90,6 +90,27 @@ async function settingsModulesLoad() {
   }
 }
 await settingsModulesLoad();
+
+// The Library's screen imports only what it calls, so each of its parts is loaded by itself too.
+for (const name of ['state', 'data', 'filters', 'context', 'drop', 'fly', 'desk', 'note', 'open', 'piles', 'card', 'spread', 'band', 'keys', 'find', 'meaning', 'view', 'pick', 'more', 'adding']) {
+  await import(pathToFileURL(join(staticDir, 'js', 'library', `${name}.js`)).href).catch((e) => problems.push(`web/static/js/library/${name}.js: ${e.message}`));
+}
+
+// A sheet once loaded stays, and other screens have bare rules for the same words: each rule of a part's sheet starts
+// with the part's own root, and the frame's with a class of the layer.
+for (const f of walk(join(staticDir, 'css', 'library'), '.css')) {
+  const part = basename(f, '.css');
+  const own = part === 'frame' ? /^\.l-(at-desk|at-open|at-view|picking)(?!\w)/ : new RegExp(`^\\.l-${part}(?!\\w)`);
+  const css = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
+  for (const [, head] of css.matchAll(/([^{}]+)\{/g)) {
+    const selectors = head.trim();
+    if (selectors.startsWith('@')) continue;
+    // Commas inside :where() and the like separate no rules.
+    for (const one of selectors.split(/,(?![^(]*\))/)) {
+      if (!own.test(one.trim())) problems.push(`${relative(root, f)}: "${one.trim()}" does not start with its part's root`);
+    }
+  }
+}
 if (problems.length) {
   console.error(problems.join('\n'));
   process.exit(1);

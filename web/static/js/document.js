@@ -14,7 +14,7 @@ import { mountCloseup } from './document/closeup.js';
 import { mountMarks } from './document/marks.js';
 import { mountHead, shutQuestion } from './document/head.js';
 import { ownScroll } from './steps.js';
-import { takeSpot } from './library/context.js';
+import { libraryAddress, takeSpot } from './library/context.js';
 import { askLeave } from './settings/ui.js';
 
 // Where the details stand beside the paper. The style sheet says the same.
@@ -181,7 +181,7 @@ function missing(problem) {
     h('h2', null, problem ? 'This document can’t be shown' : 'This document isn’t here'),
     h('p', null, problem || 'It may have moved to a collection you can’t see, or been deleted.'),
     lost.length > 0 && h('p', { role: 'alert' }, `${unsure ? 'What you typed may not have been saved' : 'What you typed was not saved'}: ${lost.map((text) => `“${text}”`).join(', ')}`),
-    h('div', { class: 'actions' }, h('a', { class: 'btn', href: '#/library' }, 'Back to Library')))));
+    h('div', { class: 'actions' }, h('a', { class: 'btn', href: libraryAddress() }, 'Back to Library')))));
   clear(st.ctx.barHost);
 }
 

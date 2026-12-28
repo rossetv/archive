@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
-const { noSidewaysScroll, SOON } = require('./support/helpers');
+const { noSidewaysScroll, openQuestion, SOON } = require('./support/helpers');
 const { account, answerFirstPages, signIn, ask } = require('./support/session');
 
 // Every test settles documents, so each has an Archive of its own.
@@ -1204,7 +1204,8 @@ test('an Undo whose answer was lost after Review was left still shows on the doc
   await loseAnUndo(page, expectError);
   await button(toast(page), 'Undo').click();
   // What the server holds once the first entry has gone back.
-  await expect(page.getByRole('main')).toContainText('The AI couldn’t read this one.');
+  await openQuestion(page);
+  await expect(page.locator('.callout')).toContainText('The AI couldn’t read this one.');
 });
 
 // Files the first document by its title and holds the Undo pressed on the message, from the next one on.

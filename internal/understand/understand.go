@@ -343,7 +343,7 @@ func (r *reader) wider(n namer, filters []Name, chosen map[int]Name, rest []int)
 		return nil, err
 	}
 	_, wide, err := r.a.Find(r.ctx, r.join(at), without)
-	if err != nil || wide <= narrow {
+	if err != nil || narrow == 0 || wide <= narrow {
 		return nil, err
 	}
 	kind := Filters

@@ -461,3 +461,12 @@ func TestPartOfASendersNameIsFirstLookedForOnEveryPage(t *testing.T) {
 	s.hand = map[string][]string{"sender": {"Umbrella Bank"}}
 	check(t, s, "bank statement", `filters "" sender=Umbrella Bank type=Statement`)
 }
+
+func TestASenderWithNothingUnderTheFiltersLeavesTheWordsAsTyped(t *testing.T) {
+	s := shelf{docs: []doc{
+		{sender: "Acme Energy", kind: "Bill", text: "Your statement"},
+		{sender: "Umbrella Bank", kind: "Statement", text: "Acme Energy direct debit"},
+	}}
+	check(t, s, "energy statement", `words "energy statement"`,
+		`filters "energy statement" type=Bill`, `filters "energy statement" type=Statement`)
+}

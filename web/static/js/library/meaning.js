@@ -247,9 +247,9 @@ async function readAsk(want) {
   if (!S.ask) S.near = false;
   else writeAddress();
   T.close = null;
+  sync();
   // Rows already up stay as they are: what comes goes under them.
-  if (T.docs.length) return sync();
-  show();
+  if (!T.docs.length) show();
 }
 
 // gone: the documents that were up and are no longer.

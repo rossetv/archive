@@ -329,6 +329,15 @@ test('a reload sends nothing more to be heard by meaning, though the address hol
   expect(await sent(standin)).toEqual(heard);
 });
 
+test('a link to a search by meaning shows what comes close, also once one of them is put in the Trash on its page', async ({ page }) => {
+  await page.goto(`/#/library?q=${encodeURIComponent(HEATING)}&close=1`);
+  await expect(close(page).first()).toContainText('Home insurance renewal');
+  const [first, ...rest] = await ids(close(page));
+  await toDocument(page, first);
+  await page.getByRole('button', { name: 'Move to Trash' }).click();
+  await expect.poll(() => ids(close(page))).toEqual(rest);
+});
+
 test('with filters on, no page and no answer, what is said still says meaning gave none', async ({ page, standin }) => {
   await standin.control('/ai', { embed: 'down' });
   await page.goto('/#/library?year=2025');

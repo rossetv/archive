@@ -25,6 +25,8 @@ const GHOSTS = [[24, 200], [262, 186], [500, 170], [738, 140], [976, 112]];
 const GHOSTS_PHONE = [[18, 112], [142, 108], [266, 104]];
 
 const phone = () => matchMedia('(width < 700px)').matches;
+// An engine may make up a mouse's pointing on a screen that has none.
+const points = (e) => e.pointerType !== 'touch' && matchMedia('(hover: hover)').matches;
 const widthAt = (n, size) => (90 + 124 * (n / DAYS)) * size;
 
 // Under this a day has no room for a title, only for a count.
@@ -124,7 +126,7 @@ function build() {
   const mine = { st, el, tray: tr, run, weeks, starts, cards, tabs, rest, restCap, tip, papers, front, searched, shown: new Map(), days: new Map(), say: null, ghosts: [], settled: false, sweeps: false, width: 0 };
 
   run.addEventListener('scroll', () => lightWeek(mine), { passive: true });
-  tr.addEventListener('pointerover', (e) => point(mine, e.target.closest('.td-p'), e.pointerType !== 'touch'));
+  tr.addEventListener('pointerover', (e) => point(mine, e.target.closest('.td-p'), points(e)));
   tr.addEventListener('pointerout', (e) => {
     const p = e.target.closest('.td-p');
     if (p && !p.contains(e.relatedTarget)) point(mine, p, false);
@@ -202,7 +204,7 @@ const wraps = (name) => name.split(/(?<=_)|(?=\.\w+$)/).flatMap((part, i) => (i 
 const title = (d, small) => h('button', {
   type: 'button', tabindex: '-1', 'data-for': d.id, title: d.title,
   onclick: (e) => (may('restore') && (kept.picking || e.metaKey || e.ctrlKey) ? toggleAll([d.id]) : placeOf(d.id)?.querySelector('.td-face').click()),
-  onpointerenter: (e) => e.pointerType !== 'touch' && placeOf(d.id)?.classList.add('td-hot'),
+  onpointerenter: (e) => points(e) && placeOf(d.id)?.classList.add('td-hot'),
   onpointerleave: () => placeOf(d.id)?.classList.remove('td-hot'),
 }, small ?? wraps(d.title));
 

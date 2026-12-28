@@ -336,3 +336,15 @@ test.describe('a tablet turned from upright to lying', () => {
     await expect(paper(page, FIRST + 2).locator('[data-role="name"]')).toBeFocused();
   });
 });
+
+test.describe('a screen that cannot hover', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('turns no title amber for a pointer the engine makes up', async ({ page }) => {
+    await trashAs(page);
+    await page.goto('/#/trash');
+    await expect(paper(page, FIRST)).toBeVisible();
+    await paper(page, FIRST).locator('.td-face').dispatchEvent('pointerover', { pointerType: 'mouse' });
+    await expect(tray(page).locator(`.td-cap button[data-for="${FIRST}"]`)).not.toHaveClass(/td-hot/);
+  });
+});

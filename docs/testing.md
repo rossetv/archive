@@ -67,4 +67,5 @@ Passing tests leave no trace, since recording one doubles what a test costs. Whe
 - Change only documents the test added (`addDocument` in `support/documents.js`), or put them back.
 - A test that changes shared settings asks for its own stand-in: see `support/fixtures.js`.
 - Never sign out a seeded session. Later tests use it.
+- A file with `test.describe.configure({ mode: 'parallel' })` runs its tests on several stand-ins, so none may count on what an earlier one changed.
 - A new `@playwright/test` version needs the same version of the image in `.github/workflows/ci.yml`.

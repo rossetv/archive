@@ -109,16 +109,18 @@ jobs:
       matrix:
         # One line each: legs.js reads them to see that together they run everything.
         include:
-          - { project: chromium-laptop, shard: 1/5 }
-          - { project: chromium-laptop, shard: 2/5 }
-          - { project: chromium-laptop, shard: 3/5 }
-          - { project: chromium-laptop, shard: 4/5 }
-          - { project: chromium-laptop, shard: 5/5 }
-          - { project: chromium-phone, shard: 1/5 }
-          - { project: chromium-phone, shard: 2/5 }
-          - { project: chromium-phone, shard: 3/5 }
-          - { project: chromium-phone, shard: 4/5 }
-          - { project: chromium-phone, shard: 5/5 }
+          - { project: chromium-laptop, shard: 1/6 }
+          - { project: chromium-laptop, shard: 2/6 }
+          - { project: chromium-laptop, shard: 3/6 }
+          - { project: chromium-laptop, shard: 4/6 }
+          - { project: chromium-laptop, shard: 5/6 }
+          - { project: chromium-laptop, shard: 6/6 }
+          - { project: chromium-phone, shard: 1/6 }
+          - { project: chromium-phone, shard: 2/6 }
+          - { project: chromium-phone, shard: 3/6 }
+          - { project: chromium-phone, shard: 4/6 }
+          - { project: chromium-phone, shard: 5/6 }
+          - { project: chromium-phone, shard: 6/6 }
           - { project: webkit-laptop, shard: 1/11 }
           - { project: webkit-laptop, shard: 2/11 }
           - { project: webkit-laptop, shard: 3/11 }

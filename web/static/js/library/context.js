@@ -39,6 +39,12 @@ export const getPlace = () => kept(PLACE);
 export const setActivity = (place) => keep(ACTIVITY, place);
 export const getActivity = () => kept(ACTIVITY);
 
+// The Library as it was left: the bare address is the desk.
+export function libraryAddress() {
+  const query = getPlace()?.query;
+  return query ? `#/library?${query}` : '#/library';
+}
+
 // The order last picked in the sort menu, or null.
 export const setSort = (sort) => keep(SORT, sort);
 export const getSort = () => kept(SORT) ?? null;

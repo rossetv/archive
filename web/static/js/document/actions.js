@@ -2,7 +2,7 @@
 import { confirmStepUp } from '../stepup.js';
 import { byKey } from '../attributes.js';
 import { load, draw } from '../document.js';
-import { getPlace } from '../library/context.js';
+import { libraryAddress } from '../library/context.js';
 import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, deletedWords } from '../trash.js';
 import { st, url, save, doubt, patch, setPill } from './state.js';
 import { answers, find, known, land, landed } from './callout.js';
@@ -10,12 +10,6 @@ import { DOUBT, late, ran } from '../review/pile.js';
 import { arrived, entriesSince, file, onScreen, said as filed, takeBack, undoable } from '../review/step.js';
 
 const said = (e) => (e.unanswered ? DOUBT : e.message || 'Something went wrong');
-
-// The Library as it was left: the bare address is the desk.
-export function libraryAddress() {
-  const query = getPlace()?.query;
-  return query ? `#/library?${query}` : '#/library';
-}
 
 export async function rerun(what, message) {
   const mine = st;

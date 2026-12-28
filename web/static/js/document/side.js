@@ -8,7 +8,8 @@ import { beingRead, pageless } from './reader.js';
 import { halfAnswered } from './callout.js';
 import { confirmDialog } from '../settings/ui.js';
 import { st, url, can, patch, save, value, discard, pill, canEdit, textOf, setOf, SET_KEY } from './state.js';
-import { undo, rerun, moveToTrash, restore, deleteForever, libraryAddress } from './actions.js';
+import { undo, rerun, moveToTrash, restore, deleteForever } from './actions.js';
+import { libraryAddress } from '../library/context.js';
 import { DOUBT } from '../review/pile.js';
 import { attributes, byKey, dateText, accountText, valueText } from '../attributes.js';
 

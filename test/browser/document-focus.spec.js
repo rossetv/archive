@@ -341,3 +341,22 @@ test('"/" after a search takes its words as a whole, so what is typed replaces t
   await page.keyboard.type('rent');
   await expect(box).toHaveValue('rent');
 });
+
+test('"/" on the page of a document found by a search goes back to the finds with their words selected', async ({ page }) => {
+  await page.goto('/#/library');
+  const found = page.waitForResponse((r) => new URL(r.url()).searchParams.has('q'));
+  await (await searchBox(page)).fill('records');
+  await found;
+  // The finds are on screen once their address says so.
+  await expect(page).toHaveURL(/q=records/);
+  const [{ id }] = await seeded(page);
+  await page.evaluate((to) => { location.hash = `#/doc/${to}`; }, id);
+  await expect(bar(page)).toBeVisible();
+  await page.keyboard.press('/');
+  await expect(page).toHaveURL(/#\/library\?q=records/);
+  const box = page.getByRole('combobox', { name: 'Search' });
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('records');
+  await page.keyboard.type('rent');
+  await expect(box).toHaveValue('rent');
+});

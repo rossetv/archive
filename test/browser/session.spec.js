@@ -1,6 +1,6 @@
 // Signing in, signing out, and a session or a server that goes away under an open page.
 const { test, expect } = require('./support/fixtures');
-const { account, answerFirstPages, signIn, endsSession, signOutFromMenu, ask, behindAGateway } = require('./support/session');
+const { account, answerFirstPages, signIn, endsSession, signOutFromMenu, ask, behindAGateway, boardRead } = require('./support/session');
 const { totp } = require('./support/totp');
 const { addDocument } = require('./support/documents');
 const { openDetails, closeDetails } = require('./support/helpers');
@@ -382,6 +382,7 @@ const invitedName = (page) => page.getByRole('textbox', { name: 'Their name' });
 async function unsavedInvite(page) {
   await page.goto('/#/settings/users/invite');
   await invitedName(page).fill('Not saved yet');
+  await boardRead(page);
 }
 
 const leaveQuestion = (page) => page.getByRole('group', { name: 'Leave without saving?' });
@@ -432,9 +433,6 @@ test('someone else signing in over unsaved settings never sees them, and is not 
   const native = [];
   page.on('dialog', (d) => { native.push(d.type()); d.dismiss(); });
   await unsavedInvite(page);
-  // A read of the board still on its way would be refused without the cookie.
-  await expect(page.locator('.board .tile')).not.toHaveCount(0);
-  await expect(page.locator('.board .tile.waiting')).toHaveCount(0);
   await page.context().clearCookies();
   expectError(401, '/api/trash');
   await ask(page, '/api/trash');
@@ -462,6 +460,7 @@ test.describe('leaving a page whose session has ended', () => {
     'a change on a settings page': async (page) => {
       await page.goto('/#/settings/signin/address');
       await page.getByLabel('Public address').fill('https://elsewhere.example.com');
+      await boardRead(page);
     },
     'a name typed into an invitation': unsavedInvite,
     'a save waiting for the sign-in': async (page) => {

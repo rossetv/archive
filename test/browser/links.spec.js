@@ -1,5 +1,6 @@
 // The pages behind one-time links, seen by someone signed out.
 const { test, expect } = require('./support/fixtures');
+const { boardRead } = require('./support/session');
 
 test.use({ user: null });
 
@@ -160,6 +161,7 @@ test.describe('in a tab whose session has ended', () => {
       const claim = `/api/passkey-link/${url.split('/').pop()}`;
       await page.goto('/#/settings/account');
       await expect(page.getByRole('dialog', { name: 'You' })).toBeVisible();
+      await boardRead(page);
       await context.clearCookies();
       // Asking who is signed in gets no answer the first time, which must leave the link unused.
       expectError(0, '/api/me');

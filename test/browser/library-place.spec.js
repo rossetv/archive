@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { searchBox } = require('./support/helpers');
-const { answerFirstPages, endsSession, signIn, signOutFromMenu, ask } = require('./support/session');
+const { answerFirstPages, endsSession, signIn, signOutFromMenu, ask, boardRead } = require('./support/session');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -113,6 +113,10 @@ async function searched(page) {
 test('signing out forgets the last search', async ({ page, expectError }) => {
   await leftLibrary(page);
   expect(await stored(page)).toEqual(KEPT);
+  // A phone's panel covers the menu. Closing it would load the list again, so on to the board.
+  await page.evaluate(() => { location.hash = '#/settings'; });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await boardRead(page);
   await endsSession(page);
   expectError(401, '/api/me');
   await signOutFromMenu(page);

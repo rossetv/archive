@@ -1,4 +1,6 @@
 // The account button, signing in with password and code, and ways for a session to end.
+const { expect } = require('@playwright/test');
+
 const account = (page) => page.getByRole('button', { name: /^Account:/ });
 
 // scope is the page, or the "Sign in again" dialog over it.
@@ -14,6 +16,12 @@ async function signIn(scope, standin, who) {
 
 // A page picture still on its way as a session ends is refused, and the browser logs that. Call before the page loads.
 const answerFirstPages = (page) => page.route('**/api/documents/*/{thumb*,pages/*}', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>' }));
+
+// A read of Settings still on its way as the session ends is refused, which the browser logs.
+async function boardRead(page) {
+  await expect(page.locator('.board .tile')).not.toHaveCount(0);
+  await expect(page.locator('.board .tile.waiting, .spanel .filling')).toHaveCount(0);
+}
 
 // The server's answer to sign-out, made up: the worker's tests share their sessions, so none is really ended.
 async function endsSession(page, status = 204) {
@@ -58,7 +66,7 @@ const quiet = (page) => page.evaluate(async () => {
   await fetch('/healthz');
 });
 
-module.exports = { account, answerFirstPages, signIn, endsSession, signOutFromMenu, ask, behindAGateway, slowPasskey, touch, quiet };
+module.exports = { account, answerFirstPages, signIn, endsSession, signOutFromMenu, ask, behindAGateway, slowPasskey, touch, quiet, boardRead };
 
 // The server's answer about who is signed in says a gateway does the signing in.
 async function behindAGateway(page) {

@@ -445,7 +445,7 @@ async function fill(p, arg) {
         told && h('p', { class: 'hint', role: 'status' }, told),
         !locked && h('div', { class: 'foot' },
           shown(String(u.id)) ? linkBox(link) : [
-            !sso && helpBack(u),
+            helpBack(u),
             sure(p, removeLabel, {
               title: linked ? `Cancel the invite for ${whole(u)}?` : `Remove ${whole(u)}?`,
               desc: [linked ? 'The link stops working.' : `${mine ? 'You lose' : `${first(u)} loses`} access at once. Their documents stay. Rules on the Collections page about what they add stop applying.`, ...removal(u)].join(' '),

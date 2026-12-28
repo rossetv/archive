@@ -14,6 +14,7 @@
 .p-filing .sb-line:not(.open) { user-select: none; -webkit-user-select: none; }
 .p-filing .sb-line:not(.open) > .num { cursor: grab; }
 .p-filing .ink-box { min-width: 0; }
+.p-filing .grip { display: none; }
 .p-filing .ink { display: block; width: 100%; padding: 11px 0 var(--space-12); color: inherit; text-align: left; overflow-wrap: anywhere; }
 .p-filing .ink b { display: block; font-family: var(--hand); font-synthesis: weight; font-size: 21px; line-height: 26px; }
 .p-filing .ink > span:last-child { display: block; color: var(--colour-ink-secondary); font-size: var(--font-size-callout); line-height: 20px; }
@@ -65,6 +66,12 @@
 @media (pointer: coarse) {
   .p-filing .ink-acts button, .p-filing .struck button, .p-filing .sheet-of .adv-acts button, .p-filing .sheet-of .adv-retry { min-width: var(--size-touch); min-height: var(--size-touch); }
   .p-filing .ink-name { min-height: var(--size-touch); }
+  /* What a finger drags a closed line by. It alone holds the page still. */
+  .p-filing .sb-line:not(.open) { grid-template-columns: 54px minmax(0, 1fr) var(--size-touch); padding-right: var(--space-8); }
+  .p-filing .grip { display: grid; place-items: center; align-self: start; width: var(--size-touch); height: var(--size-touch); margin-top: var(--space-8); color: var(--colour-ink-secondary); touch-action: none; -webkit-touch-callout: none; }
+  /* Dots are too small at the outlines' own weight. */
+  .p-filing .grip .i { stroke-width: 2.4; }
+  .p-filing .sb-line.dragged .grip { color: var(--ink-link); }
 }
 @media (width < 700px) {
   .spanel.p-filing .two.filing > .thing { padding: 0; }
@@ -75,4 +82,7 @@
   .p-filing .struck { padding-right: var(--space-16); padding-left: 40px; }
   .p-filing .ink-acts { gap: var(--space-4) var(--space-20); }
   .p-filing .ink-text { font-size: 16px; }
+}
+@media (width < 700px) and (pointer: coarse) {
+  .p-filing .sb-line:not(.open) { grid-template-columns: 40px minmax(0, 1fr) var(--size-touch); }
 }

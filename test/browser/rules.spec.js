@@ -185,7 +185,7 @@ test('an address naming a line opens it for writing', async ({ page }) => {
 });
 
 test('a line dragged with the mouse stays where it was dropped', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.use.hasTouch, 'a finger scrolls; Up and Down move a line there');
+  test.skip(testInfo.project.use.hasTouch, 'a finger drags by the grip, tried below');
   await open(page);
   const before = await texts(page);
   const from = await lines(page).nth(0).boundingBox();
@@ -195,6 +195,31 @@ test('a line dragged with the mouse stays where it was dropped', async ({ page }
   await page.mouse.move(from.x + 100, to.y + to.height - from.height + 30, { steps: 8 });
   await page.mouse.up();
   await expect.poll(() => texts(page)).toEqual([before[1], before[2], before[0], ...before.slice(3)]);
+});
+
+test('a finger drags a line by its grip, and a drag the browser takes back moves nothing', async ({ page, browserName }, testInfo) => {
+  test.skip(!testInfo.project.use.hasTouch || browserName !== 'chromium', 'only Chromium can be given real touches');
+  await open(page);
+  const before = await texts(page);
+  const sent = [];
+  page.on('request', (r) => { if (r.method() === 'PUT' && r.url().endsWith('/api/rules')) sent.push(r.url()); });
+  const touches = await page.context().newCDPSession(page);
+  const touch = (type, x, y) => touches.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
+  const drag = async (end) => {
+    const grip = await lines(page).first().locator('.grip').boundingBox();
+    const below = await lines(page).nth(1).boundingBox();
+    const x = grip.x + grip.width / 2;
+    const y = grip.y + grip.height / 2;
+    await touch('touchStart', x, y);
+    for (let i = 1; i <= 8; i++) await touch('touchMove', x, y + ((below.height + 12) * i) / 8);
+    await touch(end, x, y);
+  };
+  await drag('touchCancel');
+  await expect(lines(page).first().locator('b')).toHaveText(before[0].split(':')[0]);
+  expect(sent).toHaveLength(0);
+  await drag('touchEnd');
+  await expect.poll(() => texts(page)).toEqual([before[1], before[0], ...before.slice(2)]);
+  expect(sent).toHaveLength(1);
 });
 
 test('a list emptied says so, and takes Archive’s own back at once', async ({ page, standin }) => {

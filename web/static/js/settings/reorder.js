@@ -1,5 +1,5 @@
-// The lines of a list, moved by dragging them with a mouse or a pen. A finger scrolls the page instead: the open
-// line's Up and Down move it there.
+// The lines of a list, moved by dragging them: with a mouse or a pen anywhere on a line, with a finger by the grip a
+// closed line shows on a touch screen. Elsewhere on the line a finger scrolls the page.
 
 // How near the window's top or bottom scrolls it: clear of the app's bar and a phone's nav.
 const EDGE = 110;
@@ -12,7 +12,8 @@ export function reorder(list, { onMove }) {
   // A property, so that calling again after a redraw replaces the handler instead of adding one.
   list.onpointerdown = (down) => {
     const row = down.target.closest('.sb-line');
-    if (!row || row.matches('.open') || down.target.closest('.under-line') || down.pointerType === 'touch' || !down.isPrimary || down.button !== 0) return;
+    const finger = down.pointerType === 'touch' && !down.target.closest('.grip');
+    if (!row || row.matches('.open') || down.target.closest('.under-line') || finger || !down.isPrimary || down.button !== 0) return;
     // A press is still a press until the pointer has gone somewhere.
     const move = (e) => {
       if (e.pointerId !== down.pointerId || Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) <= SLOP) return;
@@ -92,7 +93,8 @@ function drag(list, row, down, onMove) {
       end(row.isConnected);
     },
     pointercancel: () => end(false),
-    lostpointercapture: () => end(false),
+    // The one a finger's press gives its first target passes through here as the row takes over.
+    lostpointercapture: (e) => { if (e.target === row) end(false); },
   };
   const handle = (e) => { if (e.pointerId === down.pointerId) on[e.type](e); };
 

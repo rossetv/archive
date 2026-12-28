@@ -1,5 +1,5 @@
 // The sheet of filing instructions: every change saves by itself, the whole list with its version.
-import { h } from '../dom.js';
+import { h, svg } from '../dom.js';
 import { sheet as overlaySheet } from '../sheet.js';
 import { say } from './ui.js';
 import * as reads from './reads.js';
@@ -368,6 +368,8 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     return li;
   };
 
+  const gripDots = () => svg('svg', { class: 'i s', viewBox: '0 0 24 24' }, svg('path', { d: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01' }));
+
   const row = (rule, i) => {
     if (rule === open) {
       openNode ||= openRow(rule);
@@ -380,7 +382,8 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     const span = h('span', null, rest);
     const li = h('li', { class: 'sb-line' }, h('span', { class: 'num' }, i + 1), h('div', { class: 'ink-box' },
       h('button', { type: 'button', class: 'ink', onclick: () => openLine(rule) }, h('span', { class: 'vh' }, `Change line ${i + 1}: `), b, span),
-      h('div', { class: 'under-line' })));
+      h('div', { class: 'under-line' })),
+      h('span', { class: 'grip', 'aria-hidden': 'true', title: 'Drag to move' }, gripDots()));
     rowOf.set(rule, { el: li, words: [b, span], line: attachAdvice(li, rule) });
     return li;
   };

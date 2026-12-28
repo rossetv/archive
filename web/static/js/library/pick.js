@@ -92,14 +92,14 @@ export function pick(id, range = false) {
   redraw();
 }
 
-// A pile is picked whole, its ids from the server; pressed when all are picked, it is put back.
+// A pile is picked whole, its ids from the server; pressed when all of it is picked, or as much as fits, it is put back.
 export async function pickPile(pile) {
   if (!M.ctx.can('edit') || T.unchecked) return;
   const lib = T.lib;
   const query = String(filterParams());
   if (inPileFor !== query) { inPile.clear(); inPileFor = query; }
   let ids = inPile.get(pile.key);
-  if (ids?.every((id) => T.picked.has(id))) {
+  if (ids?.every((id) => T.picked.has(id)) || (T.picked.size >= BULK_CAP && ids?.some((id) => T.picked.has(id)))) {
     for (const id of ids) T.picked.delete(id);
     if (!T.picked.size) T.selecting = false;
     return redraw();

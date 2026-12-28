@@ -172,6 +172,18 @@ test('every match can be picked, up to 500', async ({ page, expectError }) => {
   await expect.poll(() => sent[0]?.ids).toEqual(far);
 });
 
+test('a pile of more than 500 is put back when pressed again', async ({ page, expectError }) => {
+  const far = Array.from({ length: 501 }, (_, i) => 10_000 + i);
+  await page.route('**/api/documents/ids?*', (route) => route.fulfill({ json: { ids: far, total: 501 } }));
+  // The last four picked are shown in the bar, and these are no papers of this server's.
+  for (const id of far.slice(496, 500)) expectError(404, `/api/documents/${id}/thumb`);
+  await open(page);
+  await run(page, 'pickPile', { key: 'long' });
+  await expect(bar(page)).toContainText('500 picked');
+  await run(page, 'pickPile', { key: 'long' });
+  await expect(bar(page)).toHaveCount(0);
+});
+
 test('a server that cannot list every match picks only what is shown', async ({ page, expectError }) => {
   expectError(404, '/api/documents/ids');
   await moreToLoad(page, 900);

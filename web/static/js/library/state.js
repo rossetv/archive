@@ -27,10 +27,20 @@ export function put(el, ...kids) {
 }
 export const title = (d) => d.title || d.file;
 
+// The order given to what is open, by a link or the menu, and the pile it was given in: a pile pressed there, or one
+// taken off, has its own.
+let given = { sort: null, pile: '' };
+const pileOpen = () => [...S.pile].join('\n');
+// Without one, a pile lies newest first; all else, and a search in a pile too, has the order last picked.
+const usual = () => (S.pile.size && !S.q ? 'newest' : getSort());
+
 // What the address says, kept between visits so that coming back from a document finds it again.
 export const S = {
   // view: '' for pictures, 'lines' or 'piles'. paper: the id of the paper shown large.
-  q: '', sort: null, view: '', from: '', to: '', noDate: false, paper: null,
+  q: '', view: '', from: '', to: '', noDate: false, paper: null,
+  // The order, or null where none was picked. Set to null, it is the usual one again.
+  get sort() { return (given.pile === pileOpen() && given.sort) || usual(); },
+  set sort(sort) { given = { sort: sort === usual() ? null : sort, pile: pileOpen() }; },
   // The piles asked for, and whether the one-offs alone are.
   pile: new Set(), loose: false,
   // All papers, brought out by their order alone; and the filters in the order of the address, so that what was
@@ -51,9 +61,9 @@ export const T = {}; // what the current visit holds
 // What changes under the screen's modules. commit: set by data.js, which writes the address and draws from it.
 export const M = { ctx: null, seq: 0, timers: {}, stops: [], commit: () => Promise.resolve(false) };
 
-// Best match is an order of one search: without one, the person's own comes back.
+// Best match is an order of one search: without one, the usual order comes back.
 export function leaveBest() {
-  if (S.sort === 'best') S.sort = getSort();
+  if (S.sort === 'best') S.sort = null;
 }
 
 // The words go, and the filters they made.
@@ -209,7 +219,7 @@ export const addressAmount = (text) => (/^-?\d{1,12}(\.\d{1,3})?$/.test(text) ? 
 // Signing out and a session that has ended lead to an entry page: whoever comes next starts clean.
 addEventListener('hashchange', () => {
   // An address's own order lasts until the person goes to another section; a document is part of the visit.
-  if (!/^#\/(library|doc|review)\b/.test(location.hash)) S.sort = getSort();
+  if (!/^#\/(library|doc|review)\b/.test(location.hash)) S.sort = null;
   if (!ENTRY.test(location.hash)) return;
   resetFilters();
   Object.assign(S, { sort: null, view: '', paper: null, finds: {}, more: new Set(), fold: new Map() });
@@ -339,7 +349,7 @@ export function open(filters = {}, from) {
   S.order = pairs;
   for (const [k, v] of pairs) add(k, v);
   S.all = !pairs.length;
-  S.sort = sort ?? getSort();
+  S.sort = sort ?? null;
   S.view = view ?? (lines ? 'lines' : '');
   // A folder or a face pressed lies in piles, whatever order was picked for another list.
   if (!sort && view === undefined && pairs.length === 1 && ['collection', 'person'].includes(pairs[0][0])) S.view = 'piles';
@@ -347,7 +357,7 @@ export function open(filters = {}, from) {
 }
 
 // Adds to what is chosen. A year or No date takes the place of the one before. 'sort' and 'view' set the order and
-// the view: a picked order holds for the visit, for lists and searches.
+// the view: a picked order holds for the visit, for all papers, lists and searches.
 export function narrow(key, value) {
   value = String(value);
   if (key === 'sort') {
@@ -384,7 +394,7 @@ export function takeOff(key, value) {
 // Back to the desk.
 export function putAway() {
   resetFilters();
-  Object.assign(S, { all: false, paper: null, order: [], sort: getSort() });
+  Object.assign(S, { all: false, paper: null, order: [], sort: null });
   T.from = null;
   return M.commit({ desk: true });
 }

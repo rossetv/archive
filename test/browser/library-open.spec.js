@@ -84,6 +84,39 @@ test('an order lays the piles out, "In piles" brings them back and "As lines" la
   expect(await hash(page)).toContain('view=lines');
 });
 
+test('a pile pressed lies newest first whatever order was picked, and one picked in it holds there', async ({ page }) => {
+  const [pile] = (await get(page, `/api/piles?collection=${await household(page)}`)).piles;
+  const listed = async (sort) => (await get(page, `/api/documents?${new URLSearchParams({ pile: pile.key, sort })}`)).documents.map((d) => d.id);
+  const newest = await listed('newest');
+  const oldest = await listed('oldest');
+  expect(newest).not.toEqual(oldest);
+  const pick = async (name) => {
+    await order(page).click();
+    await page.getByRole('menuitemradio', { name }).click();
+    await expect(order(page)).toHaveText(name);
+  };
+  await page.goto('/#/library?sort=newest');
+  await pick('Oldest first');
+  await page.getByRole('button', { name: 'Put away' }).click();
+  await page.getByRole('button', { name: /^Household, / }).click();
+  await page.locator(`.l-open-pile[data-key="${pile.key}"]`).click();
+  await expect.poll(() => ids(cards(page))).toEqual(newest);
+  await page.reload();
+  await expect.poll(() => ids(cards(page))).toEqual(newest);
+
+  await pick('Oldest first');
+  await expect.poll(() => ids(cards(page))).toEqual(oldest);
+  await page.reload();
+  await expect.poll(() => ids(cards(page))).toEqual(oldest);
+
+  // Without the pile, the folder has the order picked for lists.
+  await page.getByRole('button', { name: `Take off ${pile.name}` }).click();
+  await expect(heading(page)).toHaveText('Household');
+  await order(page).click();
+  await page.getByRole('menuitemradio', { name: 'As lines' }).click();
+  await expect(order(page)).toHaveText('Oldest first');
+});
+
 test('a press on a folder lands on its heading, and "Put away" on the folder', async ({ page }) => {
   await page.goto('/#/library');
   const folder = page.getByRole('button', { name: /^Household, / });

@@ -9,7 +9,7 @@ import { trayRows, redrawDesk } from './desk.js';
 import { learnNames } from './more.js';
 import { drawBand } from './band.js';
 import { drawPaper } from './view.js';
-import { setList, getPlace, setPlace, setAnswer, getAnswer, setDesk, getDesk, getSort } from './context.js';
+import { setList, getPlace, setPlace, setAnswer, getAnswer, setDesk, getDesk } from './context.js';
 import { matchTicked, awaitingIds, heal, end as endPicking } from './pick.js';
 import { closeDocs, changedList, forgetAnswers, sync } from './meaning.js';
 import { reveal } from './spread.js';
@@ -73,9 +73,8 @@ function readAddress(text, asked = history.state?.asked) {
   S.order = [...p].filter(([k]) => !['sort', 'view', 'made', 'close', 'paper'].includes(k)).map(([k, v]) => [k, k === 'q' ? v.trim() : v]);
   // 'grid' was the old name of pictures.
   S.view = ['lines', 'piles'].includes(p.get('view')) ? p.get('view') : '';
-  // An address with no order of its own means the person's, but for piles, which have none.
   const best = S.q && p.get('sort') === 'best';
-  S.sort = best || SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : S.view === 'piles' ? null : getSort();
+  S.sort = best || SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : null;
   S.near = Boolean(S.q) && p.get('close') === '1';
   S.paper = /^[1-9]\d{0,14}$/.test(p.get('paper')) ? Number(p.get('paper')) : null;
   // Words that came with a link have never been read for what to ask by meaning; '' would say there is nothing.

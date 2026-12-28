@@ -87,7 +87,7 @@ test('a paper reached by its pile says it is in one', async ({ page }) => {
   await expect(row).toContainText(pile.name);
   await expect(row).toContainText(`${pile.count} papers`);
   await row.click();
-  expect(await address(page)).toBe(`#/library?pile=${encodeURIComponent(pile.key).replace(/%20/g, '+')}`);
+  expect(await address(page)).toBe(`#/library?pile=${encodeURIComponent(pile.key).replace(/%20/g, '+')}&sort=newest`);
   await expect(cards(page)).toHaveCount(Math.min(pile.count, 60));
 });
 

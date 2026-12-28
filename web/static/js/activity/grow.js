@@ -39,7 +39,7 @@ const cross = (shut) => h('button', { type: 'button', class: 'icon-btn dk-x', 'd
 export function panel({ kind, label, shut }) {
   const dim = scrim(shut);
   const body = h('div', { class: 'dk-body' });
-  const box = h('section', { class: `dk-open ${kind}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': label, tabindex: '-1' }, body, cross(shut));
+  const box = h('section', { class: `dk-open of-${kind}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': label, tabindex: '-1' }, body, cross(shut));
   box.addEventListener('keydown', (e) => trap(e, box));
   return { layer: h('div', { class: 'dk-layer' }, dim, box), dim, box, body };
 }
@@ -106,7 +106,7 @@ export function growInPlace(box, { label, shut, still: quiet = false }, change) 
 export function shrinkInPlace({ box, dim, x, keys, moves }, change, { atOnce = false } = {}) {
   stop({ moves });
   const at = rect(box);
-  const picture = !atOnce && !still.matches && pictureOf(box);
+  const picture = !atOnce && !still.matches && pictureOf(box, (copy) => { copy.classList.add('leaving'); box.after(copy); });
   box.removeEventListener('keydown', keys);
   for (const name of ['role', 'aria-modal', 'aria-label', 'tabindex']) box.removeAttribute(name);
   box.classList.remove('dk-grown');
@@ -114,8 +114,6 @@ export function shrinkInPlace({ box, dim, x, keys, moves }, change, { atOnce = f
   change();
   if (!picture) { dim.remove(); return; }
   dim.style.pointerEvents = 'none';
-  picture.classList.add('leaving');
-  box.after(picture);
   const to = pictured(box) ?? box;
   cover(picture, at, seen(to) ? rect(to) : null, dim, () => { picture.remove(); dim.remove(); });
 }

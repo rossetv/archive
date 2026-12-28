@@ -75,7 +75,7 @@ body:has(#page .dk-main > .wait) > .wait { display: none; }
 .dk-pile.dk-grown { z-index: 25; }
 .dk-pile.dk-grown.leaving { pointer-events: none; }
 .dk-body { display: grid; grid-template-columns: minmax(0, 1fr) 400px; height: 100%; }
-.dk-open.lately .dk-body { display: flex; flex-direction: column; }
+.dk-open.of-lately .dk-body { display: flex; flex-direction: column; }
 .dk-x { position: absolute; right: 22px; top: 22px; z-index: 3; width: 40px; height: 40px; background: var(--colour-fill); }
 .dk-well { overflow-y: auto; overscroll-behavior: contain; padding: 36px 0 60px; background: var(--dk-well); }
 .dk-well > .dk-big { width: 640px; margin: 0 auto; }

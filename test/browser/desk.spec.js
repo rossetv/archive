@@ -28,7 +28,7 @@ const nothing = { processing: [], needs_look: [], processing_total: 0, needs_loo
 
 // Activity as `server.now` has it, which a test may change between two reads.
 async function desk(page, more) {
-  const server = { now: { ...nothing, ...more }, status: 200, asked: 0 };
+  const server = { now: { ...nothing, ...more }, status: 200, error: 'Something broke', asked: 0 };
   await page.route('**/js/activity/pile.js', (route) => route.fulfill({ contentType: 'text/javascript', body: PILE }));
   // The pile's own address belongs to the desk.
   await page.route('**/js/main.js', async (route) => {
@@ -39,7 +39,7 @@ async function desk(page, more) {
   });
   await page.route('**/api/activity**', (route) => {
     server.asked++;
-    return route.fulfill({ status: server.status, json: server.status === 200 ? server.now : { error: 'Something broke' } });
+    return route.fulfill({ status: server.status, json: server.status === 200 ? server.now : { error: server.error } });
   });
   await page.route('**/api/held/*/text', (route) => route.fulfill({ json: { text: 'Hello' } }));
   await page.route('**/api/held/*/files', (route) => route.fulfill({ json: { files: [] } }));
@@ -112,7 +112,7 @@ test('each address opens what it names, and closing it leads to the desk and not
   await desk(page, { needs_look_total: 2, held: [letter(7)] });
   await page.goto('/#/library');
   const paper = await paperId(page);
-  for (const [hash, kind] of [['#/activity/7', '.mail'], ['#/activity/lately', '.lately'], [`#/activity/paper/${paper}`, '.paper'], ['#/review', '.dk-grown']]) {
+  for (const [hash, kind] of [['#/activity/7', '.of-mail'], ['#/activity/lately', '.of-lately'], [`#/activity/paper/${paper}`, '.of-paper'], ['#/review', '.dk-grown']]) {
     await go(page, '#/library');
     await expect(page).toHaveTitle('Library · Archive');
     await go(page, hash);
@@ -149,14 +149,14 @@ test('a paper opened from the list closes back to it, by Back and by its cross, 
   await expect(open(page)).toHaveCount(2);
   await page.goBack();
   await expect(open(page)).toHaveCount(1);
-  await expect(open(page).and(page.locator('.lately'))).toBeVisible();
+  await expect(open(page).and(page.locator('.of-lately'))).toBeVisible();
   await page.goForward();
-  await expect(open(page).and(page.locator('.paper'))).toBeVisible();
+  await expect(open(page).and(page.locator('.of-paper'))).toBeVisible();
   await page.reload();
-  await expect(open(page).and(page.locator('.paper'))).toBeVisible();
-  await open(page).and(page.locator('.paper')).getByRole('button', { name: 'Close' }).click();
+  await expect(open(page).and(page.locator('.of-paper'))).toBeVisible();
+  await open(page).and(page.locator('.of-paper')).getByRole('button', { name: 'Close' }).click();
   await at(page, '#/activity/lately');
-  await expect(open(page).and(page.locator('.lately'))).toBeVisible();
+  await expect(open(page).and(page.locator('.of-lately'))).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
   await at(page, '#/activity');
   await expect(open(page)).toHaveCount(0);
@@ -252,6 +252,12 @@ test('the pile grows where it lies: its field keeps the text, the keyboard and t
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(field).toBeFocused();
   await expect(field).toHaveValue('Globex Gas');
+  // Nor is it lost while the keyboard is elsewhere.
+  await lately(page).focus();
+  const asked = server.asked;
+  await comeBack(page);
+  await expect.poll(() => page.evaluate(() => window.fed.length)).toBeGreaterThan(asked);
+  await expect(field).toHaveValue('Globex Gas');
 });
 
 test('leaving Activity asks the pile, moving within it does not, and what is refused can still be closed', async ({ page }) => {
@@ -344,9 +350,16 @@ test('a first read that fails says why, and trying again opens what was asked fo
   await expect(page.getByRole('heading', { name: 'Activity can’t be shown' })).toBeVisible();
   await expect(page.getByText('Something broke')).toBeVisible();
   await expect(title(page)).toBeVisible();
+  // The keyboard stays on the button, which is drawn anew each time.
+  const again = page.getByRole('button', { name: 'Try again' });
+  expectError(500, '/api/activity');
+  server.error = 'Still broken';
+  await again.press('Enter');
+  await expect(page.getByText('Still broken')).toBeVisible();
+  await expect(again).toBeFocused();
   server.status = 200;
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(open(page).and(page.locator('.lately'))).toBeVisible();
+  await expect(open(page).and(page.locator('.of-lately'))).toBeVisible();
   await expect(page.getByText('Activity can’t be shown')).toHaveCount(0);
 });
 
@@ -417,6 +430,8 @@ test('Back from a document finds what was open, the scroll and how much was sett
   await go(page, '#/activity');
   await expect(title(page)).toBeVisible();
   await page.evaluate(async () => {
+    // Not by the browser's own help, which not every page is long enough for in time.
+    history.scrollRestoration = 'manual';
     (await window.appModule('activity/ui.js')).settled(1);
     scrollTo(0, 150);
   });
@@ -425,7 +440,7 @@ test('Back from a document finds what was open, the scroll and how much was sett
   await go(page, `#/doc/${paper}`);
   await expect(title(page)).toHaveCount(0);
   await page.goBack();
-  await expect(open(page).and(page.locator('.paper'))).toBeVisible();
+  await expect(open(page).and(page.locator('.of-paper'))).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(open(page)).toHaveCount(0);
   await at(page, '#/activity');

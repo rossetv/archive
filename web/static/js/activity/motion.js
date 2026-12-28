@@ -38,26 +38,28 @@ export function flip(change, root = () => document.querySelector('#page .dk-desk
   }
 }
 
-// A picture of el that takes no part in the page, over el or in a place of its own.
-export function pictureOf(el) {
+// A picture of el that takes no part in the page; put lays it down.
+export function pictureOf(el, put) {
   const copy = el.cloneNode(true);
   copy.inert = true;
   copy.setAttribute('aria-hidden', 'true');
-  for (const n of [copy, ...copy.querySelectorAll('*')]) for (const name of ['id', 'role', 'data-k', 'data-f', 'data-key', 'data-main', 'autofocus']) n.removeAttribute(name);
-  // A copy starts a box's scrolling over.
+  for (const n of [copy, ...copy.querySelectorAll('*')]) for (const name of ['id', 'role', 'data-k', 'data-f', 'data-key', 'data-main', 'name', 'autofocus']) n.removeAttribute(name);
+  put(copy);
+  // A copy starts a box's scrolling over, and scrolls only where it lies.
   const copies = copy.querySelectorAll('*');
   [...el.querySelectorAll('*')].forEach((n, i) => {
-    if (n.scrollTop || n.scrollLeft) requestAnimationFrame(() => { copies[i].scrollTop = n.scrollTop; copies[i].scrollLeft = n.scrollLeft; });
+    if (n.scrollTop || n.scrollLeft) Object.assign(copies[i], { scrollTop: n.scrollTop, scrollLeft: n.scrollLeft });
   });
   return copy;
 }
 
 function leave(from, frames, timing) {
   const at = rect(from);
-  const copy = pictureOf(from);
-  copy.classList.add('dk-fly');
-  Object.assign(copy.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px` });
-  document.body.append(copy);
+  const copy = pictureOf(from, (picture) => {
+    picture.classList.add('dk-fly');
+    Object.assign(picture.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px` });
+    document.body.append(picture);
+  });
   return copy.animate(frames(at), timing).finished.catch(() => {}).finally(() => copy.remove());
 }
 

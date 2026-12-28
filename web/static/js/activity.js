@@ -195,8 +195,10 @@ function open({ kind, params }, { over, fresh, quiet }) {
   if (!quiet) grow(view, from, { over });
   if (!view.box.contains(document.activeElement)) view.box.focus({ preventScroll: true });
   if (kind !== 'lately') return;
-  if (mine.show !== mine.shown.show || mine.count !== mine.shown.count || mine.from) load();
-  else backInList();
+  const { shown } = mine;
+  if (mine.show !== shown.show || mine.count !== shown.count || (mine.from && mine.from !== shown.from)) { load(); return; }
+  mine.from = null;
+  backInList();
 }
 
 // The keyboard goes to the field where one is open, else to the main answer.
@@ -207,6 +209,9 @@ function enterPile() {
   const to = [...box.querySelectorAll('input:not([type=hidden]), [data-main]')].find((el) => el.getClientRects().length);
   (to ?? box).focus({ preventScroll: true });
 }
+
+// Out of sight and reach where something else has its place, but never taken out.
+const hidePile = () => { A.st.own.hidden = A.st.stands !== 'pile' && !viewOf('pile'); };
 
 // Closes what is open until n are left.
 function shutTo(n, atOnce = false) {
@@ -220,7 +225,7 @@ function shutTo(n, atOnce = false) {
     newlyThere();
     if (kind === 'pile') {
       shrinkInPlace(view.pile, () => pile.shrink(), { atOnce });
-      mine.own.hidden = mine.stands !== 'pile';
+      hidePile();
     } else {
       const within = mine.grown.at(-1)?.box ?? mine.desk;
       shrink(view, part.from(params, within), { over, atOnce });
@@ -378,7 +383,7 @@ export async function load() {
   }
   if (outdated()) return;
   const first = !mine.data;
-  Object.assign(mine, { data, shown: wanted, from: null, loading: false, stale: false, pause: 0 });
+  Object.assign(mine, { data, shown: { ...wanted, from }, from: null, loading: false, stale: false, pause: 0 });
   draw(at);
   if (first) {
     if (mine.kept.desk) goTo(mine.desk, mine.kept.desk);
@@ -422,11 +427,13 @@ async function tellShell(mine, data) {
 
 function unreadable(e) {
   const mine = A.st;
+  const again = mine.root.contains(document.activeElement);
   const failed = emptyDesk(h('div', { class: 'dk-fail', role: 'alert' }, icon('warning', 'xl'),
     h('h2', null, 'Activity can’t be shown'), h('p', null, e.message),
     h('button', { type: 'button', class: 'btn', onclick: load }, 'Try again')), true);
   clear(mine.root).append(failed);
   mine.desk = failed;
+  if (again) failed.querySelector('.btn').focus({ preventScroll: true });
 }
 
 // True when it worked; the screen is then read again, if the person is still on it.
@@ -461,15 +468,17 @@ function draw(asked) {
   mine.top = top;
   const main = mine.desk.querySelector('.dk-main');
   const inMain = main?.contains(document.activeElement);
+  const retried = stands === null && root.contains(document.activeElement);
   if (stands === null) {
     clear(root).append(fresh);
     mine.desk = fresh;
   } else {
     // The pile itself stays where it is: what the new drawing holds in its place is thrown away.
-    flip(() => hold(mine.desk, () => { patch(mine.desk, fresh); mine.own.hidden = mine.stands !== 'pile' && !viewOf('pile'); }));
+    flip(() => hold(mine.desk, () => { patch(mine.desk, fresh); hidePile(); }));
   }
-  mine.own.hidden = mine.stands !== 'pile' && !viewOf('pile');
+  hidePile();
   rest();
+  if (retried) heading().focus({ preventScroll: true });
   // The keyboard goes on to what took the place of what it was on.
   if (inMain && !mine.grown.length && (document.activeElement === document.body || !document.activeElement?.getClientRects().length)) {
     const can = [...main.querySelectorAll(`[data-main], ${REACHABLE}`)].filter((el) => el.getClientRects().length);

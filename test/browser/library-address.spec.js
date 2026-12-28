@@ -364,3 +364,20 @@ test('a link between two amounts or dates asks for the same papers', async ({ pa
   expect(list.at(-1).get('due.to')).toBe('2030-01-01');
   expect((await opened(page)).kind).toBe('chosen');
 });
+
+test('Keep editing keeps the address, after "Put away" has stepped back', async ({ page }) => {
+  const { id: home } = await folder(page);
+  await goto(page, '');
+  await page.locator(`[data-key="folder-${home}"]`).click();
+  await expect(openHead(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Put away' }).click();
+  await expect(desk(page)).toBeVisible();
+  await at(page, /^#\/library$/);
+
+  await page.evaluate(() => { location.hash = '#/settings/rules'; });
+  await page.getByRole('button', { name: /^Edit instruction 1: / }).click();
+  await page.getByRole('textbox', { name: 'Instruction 1', exact: true }).fill('Bills: Tag boat papers.');
+  await page.goBack();
+  await page.getByRole('button', { name: 'Keep editing' }).click();
+  await expect.poll(() => hash(page)).toBe('#/settings/rules');
+});

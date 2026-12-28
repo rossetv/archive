@@ -389,3 +389,18 @@ test.describe('for someone who may only view', () => {
     expect(asked).toEqual([]);
   });
 });
+
+test('a paper brought back from Trash with no answer is not said to have failed', async ({ page, standin, expectError }) => {
+  await mailWaits(page, standin, ['locked'], 'locked');
+  await page.goto('/#/library');
+  await expect(question(page)).toHaveText('This file is locked');
+  await press(page, 'Trash');
+  await expect(toast(page, /moved to Trash$/)).toBeVisible();
+  await page.route('**/api/documents/*/restore', async (route) => {
+    await route.fetch();
+    expectError(0, new URL(route.request().url()).pathname);
+    return route.abort();
+  });
+  await page.locator('.toasts').getByRole('button', { name: 'Undo' }).click();
+  await expect(toast(page, 'No answer came back, so it may or may not have been saved.')).toBeVisible();
+});

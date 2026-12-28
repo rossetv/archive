@@ -480,7 +480,7 @@ async function putInTrash(step) {
       M.ctx.refreshMe();
       dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] }));
       return askAgain();
-    }).catch((e) => M.ctx.toast(e.message, { kind: 'bad' })) : undefined,
+    }).catch((e) => M.ctx.toast(e.unanswered ? 'No answer came back, so it may or may not have been saved.' : e.message, { kind: 'bad' })) : undefined,
   });
   return undefined;
 }

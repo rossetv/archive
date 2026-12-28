@@ -1,1 +1,95 @@
-/* The notes of what changed. */
+/* The notes of what changed: where they lie on the desk, and what grows from them. */
+
+.dk-spread { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 20px; padding-top: 4px; }
+.dk-spread.of-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.dk-none-yet { padding-top: 6px; font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
+/* The group spread out in a list is laid out by the list. */
+.dk-unstacked { display: contents; }
+.dk-more, .dk-hide { align-self: center; }
+/* A price or a name may take the button's words to a second line, which it grows for. */
+.dk-note .dk-nb { height: auto; min-height: 30px; padding: 4px 6px; line-height: 1.2; text-align: center; }
+
+/* The list's older rules for a change and its button must not reach the notes. */
+.dk-note.chg-row { display: flex; flex-direction: column; align-items: stretch; gap: 0; min-height: 224px; padding: 16px 14px 10px; border-top: 0; }
+.dk-note.chg-row p.what { font-size: 18px; font-weight: 600; }
+.dk-nb.chg-line { width: auto; padding-block: 0; border-radius: 15px; text-align: center; color: #2b2417; }
+.dk-hide.chg-line { width: auto; padding-block: 0; }
+
+/* ---- what a run changed, and the question before an undo that deletes ---- */
+.sheet-layer:has(> .dk-runsheet) { place-items: start center; padding-top: 92px; }
+.sheet-layer:has(> .dk-noted) { place-items: start center; padding-top: 150px; }
+.sheet-layer:has(> :is(.dk-runsheet, .dk-noted)) > .scrim { background: rgb(6 5 5 / 66%); }
+:root[data-theme='light'] .sheet-layer:has(> :is(.dk-runsheet, .dk-noted)) > .scrim { background: rgb(244 243 239 / 68%); }
+.sheet-layer > .panel:is(.dk-runsheet, .dk-noted) { animation: none !important; }
+.sheet-layer > .panel:is(.dk-runsheet, .dk-noted) > .grabber { display: none; }
+
+.sheet-layer > .panel.dk-runsheet { max-width: 860px; max-height: min(730px, 100dvh - 108px); padding: 0; overflow: hidden; background: #29231e; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%), 0 30px 80px rgb(0 0 0 / 60%); }
+:root[data-theme='light'] .sheet-layer > .panel.dk-runsheet { background: #faf8f3; box-shadow: inset 0 0 0 1px rgb(60 45 20 / 9%), 0 30px 80px rgb(60 45 20 / 30%); }
+.dk-runhead { flex: none; padding: 22px 84px 14px 36px; }
+.dk-runhead h2 { font-size: 28px; line-height: 1.2; letter-spacing: var(--letter-spacing-title); color: var(--colour-text-strong); overflow-wrap: anywhere; }
+.dk-runhead .dk-why { margin-top: 2px; }
+.dk-runbody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 36px 40px; }
+.dk-runbody ul { list-style: none; }
+.dk-runbody li { display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 16px; min-height: 64px; padding: 8px 0; border-top: 1px solid var(--colour-line); }
+.dk-runbody li:first-child { border-top: 0; }
+.dk-runbody a { font-weight: 500; color: var(--colour-text-primary); overflow-wrap: anywhere; }
+.dk-ba { overflow-wrap: anywhere; }
+.dk-ba > span { display: block; }
+.dk-ba > span + span { margin-top: 6px; }
+.dk-ba small { display: block; font-size: var(--font-size-caption); color: var(--colour-text-secondary); }
+.dk-ba s { color: var(--colour-text-secondary); }
+.dk-ba b { font-weight: 600; }
+.dk-moreb { margin: 12px 0 0 50px; }
+.dk-runfoot { display: flex; flex: none; flex-wrap: wrap; gap: 8px; padding: 14px 36px 20px; border-top: 1px solid var(--colour-line); }
+.dk-runfoot > span:not([class]) { flex: 1; }
+
+.sheet-layer > .panel.dk-noted { max-width: 440px; max-height: calc(100dvh - 166px); padding: 30px 30px 24px; border-radius: 2px 2px 26px; background: var(--n0); box-shadow: 0 30px 80px rgb(0 0 0 / 55%); color: #2b2417; font-size: var(--font-size-body); line-height: 1.45; }
+.dk-noted .panel-head h2 { font-size: var(--font-size-title-2); line-height: 1.2; letter-spacing: var(--letter-spacing-title-2); color: #2b2417; }
+.dk-noted .panel-head .icon-btn { width: 40px; height: 40px; margin: -8px -8px 0 0; background: rgb(43 36 23 / 11%); color: #2b2417; }
+.dk-noted .desc { margin: 8px 0 14px; font-family: var(--hand); font-size: 20px; font-weight: 600; font-synthesis: weight; line-height: 1.2; color: #2b2417; overflow-wrap: anywhere; }
+.dk-noted .panel-body { gap: 10px; margin-top: 0; }
+.dk-noted .impact { gap: 10px; padding: 0; background: none; font-size: var(--font-size-body); }
+.dk-noted .samples { padding-left: 18px; list-style: disc; font-size: var(--font-size-body); color: #2b2417; }
+.dk-noted .samples li { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+/* "and 11 more" reads as the list's last line. */
+.dk-noted .impact > .fn { display: list-item; margin: -10px 0 0 18px; font-size: var(--font-size-body); color: #2b2417; }
+.dk-noted .hint { font-size: var(--font-size-footnote); color: #4f4430; }
+.dk-noted .alert { color: #7d2a0d; }
+.sheet-layer > .dk-noted > .panel-foot { position: static; justify-content: flex-end; margin: 18px 0 0; padding: 0; background: none; }
+.dk-noted .panel-foot .btn { flex: none; height: 40px; min-height: 0; padding: 0 20px; border-radius: 20px; font-size: var(--font-size-callout); font-weight: 600; background: rgb(43 36 23 / 11%); color: #2b2417; }
+.dk-noted .panel-foot .btn.danger { background: #a82a1e; color: #fff; }
+@media (hover: hover) {
+  .dk-noted .panel-foot .btn:hover { background: rgb(43 36 23 / 21%); }
+  .dk-noted .panel-foot .btn.danger:hover { background: #8e2217; }
+}
+.dk-noted :focus-visible { outline-color: #2b2417; }
+
+@media (900px <= width < 1180px) {
+  .dk-spread { gap: 14px; }
+  .dk-spread.of-4 { gap: 10px; }
+  .dk-note.chg-row p.what { font-size: 16px; }
+}
+@media (width < 900px) {
+  .dk-spread, .dk-spread.of-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
+  .sheet-layer:has(> .dk-runsheet) { place-items: stretch; padding: 0; }
+  .sheet-layer > .panel.dk-runsheet { max-width: none; max-height: none; height: 100%; margin: 0; border-radius: 0; }
+  .dk-runsheet .dk-x { top: 16px; right: 16px; width: 44px; height: 44px; }
+  .dk-runhead { padding: calc(var(--safe-top) + 18px) 76px 14px 16px; }
+  .dk-runhead h2 { font-size: 22px; }
+  .dk-runbody { padding: 0 16px 40px; }
+  .dk-runbody li { grid-template-columns: 34px minmax(0, 1fr); }
+  .dk-ba { grid-column: 2; margin-top: -8px; }
+  .dk-runfoot { padding: 12px 16px calc(var(--safe-bottom) + 12px); }
+  .dk-runfoot > span:not([class]) { display: none; }
+  .dk-runfoot .btn { flex: 1; height: 44px; }
+}
+@media (width < 700px) {
+  .sheet-layer:has(> .dk-noted) { place-items: start center; padding: 96px 16px 16px; }
+  .sheet-layer > .panel.dk-noted { max-width: 440px; max-height: calc(100dvh - 112px); border-radius: 2px 2px 26px; }
+}
+@media (pointer: coarse) {
+  .dk-note .dk-nb { min-height: 44px; }
+  .dk-noted .panel-foot .btn { height: 44px; border-radius: 22px; }
+  .dk-runbody a { display: flex; align-items: center; min-height: 44px; }
+  .dk-more, .dk-hide, .dk-moreb { min-height: 44px; }
+}

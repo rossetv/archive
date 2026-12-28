@@ -297,19 +297,37 @@ export function keepPlace() {
   });
 }
 
-// Puts the paper that was being read back where it stood. Cards out of sight stand at an estimated height, so the
-// height scrolled to may not hold the same one, and those coming into view take their own on the next frames.
+// Puts a paper where it stood in the window. Cards out of sight stand at an estimated height, and those coming into
+// view take their own on the next frames.
+function settle(id, top) {
+  const lib = T.lib;
+  const hold = (frames) => {
+    const read = T.lib === lib && reveal(id);
+    if (!read) return;
+    const off = read.getBoundingClientRect().top - top;
+    // Whole pixels, as WebKit rounds a scroll down and the shortfalls would add up over redraws.
+    if (Math.abs(off) >= 1) scrollBy(0, Math.round(off));
+    if (frames) requestAnimationFrame(() => hold(frames - 1));
+  };
+  hold(3);
+}
+
+// Puts the paper that was being read back where it stood: the height scrolled to may not hold the same one.
 export function goTo(place) {
   scrollTo(0, place.y);
-  const lib = T.lib;
-  const settle = (frames) => {
-    const read = T.lib === lib && place.row && reveal(Number(place.row));
-    if (!read) return;
-    const off = read.getBoundingClientRect().top - place.top;
-    if (Math.abs(off) >= 1) scrollBy(0, off);
-    if (frames) requestAnimationFrame(() => settle(frames - 1));
-  };
-  settle(3);
+  if (place.row) settle(Number(place.row), place.top);
+}
+
+// The paper the keyboard is on, else the first in sight, of those a redraw leaves as they were: one that moved or was
+// refiled would take the page with it.
+function beingRead(same) {
+  if (layer() !== 'open' || scrollY <= 0) return null;
+  const seen = [...T.openEl.querySelectorAll('.l-card[data-id]')].filter((el) => {
+    const box = el.getBoundingClientRect();
+    return same.has(Number(el.dataset.id)) && box.bottom > 0 && box.top < innerHeight;
+  });
+  const el = seen.find((c) => c.contains(document.activeElement)) || seen[0];
+  return el && { id: Number(el.dataset.id), top: el.getBoundingClientRect().top };
 }
 
 // Back and Forward move the old page's scroll before it is taken down, so the place is kept here, ahead of that.
@@ -568,7 +586,11 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
     catchUp();
     return true;
   }
-  drawAll(before && !T.error ? unchanged(before) : null);
+  const keep = before && !T.error ? unchanged(before) : null;
+  // More papers come below what is read, and a scroll then would stop a finger's momentum.
+  const read = keep && !more && beingRead(keep);
+  drawAll(keep);
+  if (read) settle(read.id, read.top);
   schedule();
   catchUp();
   return !T.error;

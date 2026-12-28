@@ -1,8 +1,14 @@
 // One paper as it lies on the desk or in what is open.
-import { h, mark } from '../dom.js';
-import { showFirstPage } from '../common.js';
-import { S, T, M, title, fmtDate } from './state.js';
+import { h, svg, mark } from '../dom.js';
+import { fold, reasonText, showFirstPage } from '../common.js';
+import { amountText, attributes, valueText } from '../attributes.js';
+import { S, T, M, title, stepLabel, layer, piled } from './state.js';
 import { openPaper } from './view.js';
+import { closeDocs } from './meaning.js';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// How near the window a picture is asked for.
+const NEAR = '700px';
 
 // Opening a search result carries the search words, so the document opens with the match marked. One close in meaning
 // has none to mark.
@@ -14,21 +20,193 @@ export function docQuery(d) {
   return text ? '?' + text : '';
 }
 
+const shortDate = (iso) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${d} ${MONTHS[m - 1]}${y === new Date().getFullYear() ? '' : ` ${y}`}`;
+};
+
+/* ---------- the picture of the first page ---------- */
+
+// The width had of each picture, which is put in at once: a card drawn anew does not flash blank.
+const had = new Map();
+let near;
+
+// What covers the box: the small picture up to 120 px, and the large page where 480 px would be stretched.
+function wanted(width) {
+  if (width <= 120) return 240;
+  return width > 240 && width * devicePixelRatio > 560 ? 800 : 480;
+}
+
+function load(box, width) {
+  const d = box.doc;
+  had.set(`${d.id}/${box.dataset.kind}`, width);
+  if (width <= 480) return showFirstPage(box, d, width);
+  const img = h('img', { alt: '', decoding: 'async', src: `/api/documents/${d.id}/pages/1?w=${width}` });
+  img.onload = () => box.classList.add('has-image');
+  img.onerror = () => { img.remove(); showFirstPage(box, d, 480); };
+  return box.append(img);
+}
+
+function ask(box) {
+  const width = had.get(`${box.doc.id}/${box.dataset.kind}`);
+  if (width) return load(box, width);
+  near ??= new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      near.unobserve(e.target);
+      load(e.target, wanted(e.boundingClientRect.width));
+    }
+  }, { rootMargin: NEAR });
+  near.observe(box);
+}
+
+// A card that leaves the page is no longer waited on.
+export function forget(el) {
+  for (const box of el.querySelectorAll('.l-card-page')) near?.unobserve(box);
+}
+
+addEventListener('online', () => {
+  for (const box of document.querySelectorAll('.l-card-page[data-lost]')) showFirstPage(box, box.doc);
+});
+
+const LOCK = 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6zM12 14.5v2';
+
+// The first page, or the blank sheet where there is no picture to be had.
+function sheet(d, lead, lines) {
+  const busy = d.status === 'processing';
+  const locked = d.cause === 'locked';
+  const page = h('span', { class: ['l-card-page', (busy || locked) && 'l-card-blank', busy && 'l-card-reading'], 'aria-hidden': 'true' });
+  if (locked) page.append(svg('svg', { class: 'l-card-lock', viewBox: '0 0 24 24' }, svg('path', { d: LOCK })));
+  else if (busy) page.append(...Array.from({ length: 6 }, () => h('i')));
+  else {
+    page.doc = d;
+    page.dataset.kind = lines ? 'line' : lead ? 'lead' : 'card';
+    ask(page);
+  }
+  return page;
+}
+
+/* ---------- what is written under it ---------- */
+
+const WORD = /[\p{L}\p{N}]/u;
+
+const searched = () => fold(S.q).split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+
+// Whether the title says every word searched for, so that no line of the page need show them.
+const says = (text) => {
+  const has = fold(text).split(/[^\p{L}\p{N}']+/u);
+  return searched().every((word) => has.some((w) => w.startsWith(word)));
+};
+
+// The title with the words searched for marked, where a word of it starts with one.
+function marked(text) {
+  // One letter may fold to two (ß) or none (a combining accent): each folded one remembers its own place.
+  const folded = [];
+  const at = [];
+  const runes = Array.from(text);
+  runes.forEach((c, i) => { for (const f of fold(c)) { folded.push(f); at.push(i); } });
+  const ranges = [];
+  for (const word of searched()) {
+    const need = Array.from(word);
+    folded.forEach((_, i) => {
+      if ((i && WORD.test(folded[i - 1])) || !need.every((c, j) => folded[i + j] === c)) return;
+      let end = at[i + need.length - 1] + 1;
+      while (end < runes.length && !fold(runes[end])) end++;
+      ranges.push([at[i], end]);
+    });
+  }
+  return mark(text, ranges);
+}
+
+// Two short lines are kept of the words found: they start a few words before the first match.
+function fromMatch(m) {
+  if (!m.ranges?.length) return m;
+  const runes = Array.from(m.text);
+  const first = Math.min(...m.ranges.map(([start]) => start));
+  const lead = runes.slice(0, first).join('').match(/(\S+\s+){0,2}\S*$/)[0];
+  const cut = first - Array.from(lead).length;
+  if (cut <= 1) return m;
+  return { text: `…${runes.slice(cut).join('')}`, ranges: m.ranges.map(([start, end]) => [start - cut + 1, end - cut + 1]) };
+}
+
+// The line of the page the words stand in. One that says only the amount shown above again is left out.
+function found(d, shownAmount) {
+  const m = d.match;
+  if (!m || d.near) return null;
+  if (S.q && !m.quote && says(title(d))) return null;
+  if (m.quote) return h('span', { class: 'l-card-found' }, `“${m.text.replace(/\.$/, '')}”`);
+  let lines = [m, m.more].filter(Boolean);
+  if (shownAmount) {
+    const figure = amountText(shownAmount).replace(/^\D*/, '').replaceAll('.', '\\.');
+    const sum = new RegExp(`(?<![\\d.,])${figure}(?![\\d]|[.,]\\d)`, 'g');
+    lines = lines.filter((l) => l.ranges?.length || l.text.search(sum) < 0 || /\d/.test(l.text.replace(sum, '')));
+  }
+  const line = lines.find((l) => l.ranges?.length) || lines[0];
+  if (!line) return null;
+  const { text, ranges } = fromMatch(line);
+  return h('span', { class: 'l-card-found' }, m.page > 1 && h('span', { class: 'l-card-at' }, `Page ${m.page} · `), mark(text, ranges));
+}
+
+// What stands where the amount does: the attribute the household shows on its papers, the amount at first.
+function extra(d) {
+  const key = attributes(M.ctx).find((a) => a.on_rows)?.key ?? 'amount';
+  if (key === 'amount') return { amount: d.amount, text: d.amount && amountText(d.amount) };
+  if (d.own?.key !== key) return {};
+  const value = d.own.account ? d.own.account.id : valueText(d.own);
+  // A date alone does not say which one it is.
+  return { text: d.own.date ? `${attributes(M.ctx).find((a) => a.key === key).name} ${shortDate(d.own.date)}` : value };
+}
+
+function words(d, lead, said, inside) {
+  const shown = d.status === 'processing' ? {} : extra(d);
+  // A long value of the household's is cut before the sender and the date are.
+  const second = said ?? (d.status === 'processing'
+    ? stepLabel(d)
+    : [lead && d.sender?.name, d.date ? shortDate(d.date) : 'No date', shown.text && h('span', { class: 'l-card-extra', title: shown.text }, shown.text)]
+      .filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x])));
+  const plain = !S.q || d.near || d.match?.quote;
+  return h('span', { class: 'l-card-words' },
+    h('span', { class: ['l-card-title', !d.title && 'l-card-untitled'] }, plain ? title(d) : marked(title(d))),
+    h('span', { class: ['l-card-said', d.status === 'processing' && 'l-card-step'] }, second),
+    found(d, shown.amount), inside);
+}
+
+/* ---------- the card ---------- */
+
+function tick(d) {
+  return h('button', {
+    type: 'button', class: 'check l-card-tick', role: 'checkbox', tabindex: '-1', 'aria-checked': String(T.picked.has(d.id)), 'aria-label': `Select ${title(d)}`,
+  }, svg('svg', { class: 'i s', viewBox: '0 0 24 24' }, svg('path', { d: 'M5.5 12.5l4.2 4.2L18.5 7.5' })));
+}
+
+// The papers shown where this one lies: on the desk the newest, in piles the one-offs.
+function onShow() {
+  if (layer() === 'desk') return T.desk?.newest ?? [];
+  return piled() ? T.piles?.one_offs ?? [] : T.docs.concat(closeDocs());
+}
+
 // lead: the large first one. said: a line to say instead of its date and sender. style: as h() takes it.
-export function card(d, { lead = false, said, style } = {}) {
-  const page = h('span', { class: 'l-card-page', 'aria-hidden': 'true' });
+// among: the list the large paper steps through, else what is shown around it.
+export function card(d, { lead = false, said, style, among } = {}) {
+  const lines = S.view === 'lines';
+  const needs = d.status === 'needs' && h('span', { class: 'l-card-needs', title: reasonText(d.reason) || 'Needs a look' }, 'Needs a look');
+  const page = sheet(d, lead, lines);
   const el = h('a', {
-    class: ['l-card', lead && 'l-card-lead'], href: `#/doc/${d.id}${docQuery(d)}`, 'data-id': d.id, 'data-nav': true, style,
+    class: ['l-card', lead && 'l-card-lead', lines && 'l-card-line', T.picked.has(d.id) && 'picked'],
+    href: `#/doc/${d.id}${docQuery(d)}`, 'data-id': d.id, 'data-nav': true, style,
     onclick: (e) => {
+      // A press on the tick is the picking's, and never follows the link.
+      if (e.target.closest('.l-card-tick')) return e.preventDefault();
       if (e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
       e.preventDefault();
-      openPaper(d.id, { among: T.docs, from: el });
+      openPaper(d.id, { among: el.among ?? onShow(), from: page });
     },
-  }, page,
-  h('span', { class: 'l-card-title' }, mark(title(d), [])),
-  h('span', { class: 'l-card-said' }, said ?? [d.date && fmtDate(d.date), d.sender?.name].filter(Boolean).join(' · ')),
-  d.status === 'needs' && h('span', { class: 'l-card-needs' }, 'Needs a look'));
-  showFirstPage(page, d, 240);
+  },
+  h('span', { class: 'l-card-sheet' }, page, !lines && needs, M.ctx.can('edit') && tick(d)),
+  // A line has no corner to hang the slip on.
+  words(d, lead, said, lines && needs));
+  el.among = among;
+  el.drawn = { doc: d, lead, said, style };
   return el;
 }
 
@@ -36,10 +214,16 @@ export function card(d, { lead = false, said, style } = {}) {
 export function patchRow(d) {
   // A reply can come after the session has ended, with the page still up.
   if (!M.ctx.me()) return;
+  for (const change of patched) change(d);
   for (const old of T.lib?.querySelectorAll(`.l-card[data-id="${d.id}"]`) || []) {
-    const fresh = card(d, { lead: old.classList.contains('l-card-lead') });
-    const focused = document.activeElement === old;
+    const fresh = card(d, { ...old.drawn, among: old.among });
+    const at = document.activeElement;
+    const focus = at === old ? fresh : old.contains(at) ? fresh.querySelector('.l-card-tick') : null;
+    forget(old);
     old.replaceWith(fresh);
-    if (focused) fresh.focus({ preventScroll: true });
+    focus?.focus({ preventScroll: true });
   }
 }
+
+// Told of every change of a paper, for those that have left the page and will be drawn again.
+export const patched = new Set();

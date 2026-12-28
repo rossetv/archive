@@ -222,6 +222,24 @@ test('on a laid-out day Escape leaves the search for that day, and again puts th
   await expect(page.locator('.td-laid')).toHaveCount(0);
 });
 
+test('on a laid-out day Enter in the search grows a paper of that day, and closing it goes back to that paper', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'A phone has no search over a day');
+  await open(page);
+  // A word of the boiler's sender too, which stands further left in the tray.
+  await search(page).fill('example');
+  await expect(paper(page, BOILER.id)).toBeVisible();
+  await expect(paper(page, LETTER.id)).toBeVisible();
+  await page.goto(`/#/trash?day=${await dayIn(page, 24)}`);
+  await expect(face(page, LETTER)).toBeFocused();
+  await search(page).press('Enter');
+  const grown = page.getByRole('dialog', { name: LETTER.title });
+  await expect(grown).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(grown).toHaveCount(0);
+  await expect(page.locator('.td-laid')).toBeVisible();
+  await expect(face(page, LETTER)).toBeFocused();
+});
+
 test('Escape in the search goes to the paper found, or to the first where nothing was', async ({ page }) => {
   await open(page);
   await search(page).fill('appointment');

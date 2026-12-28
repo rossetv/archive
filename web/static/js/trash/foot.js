@@ -39,7 +39,7 @@ function stopPicking() {
   else if (on && document.activeElement === document.body) nameOf({ id: on })?.focus();
 }
 
-const firstFound = () => days()[0]?.papers[0] ?? asked()[0];
+const firstFound = () => laidOut()[0] ?? days()[0]?.papers[0] ?? asked()[0];
 const nameOf = (d) => d && placeOf(d.id)?.querySelector('[data-role="name"]');
 
 // The papers of the day laid out, if one is.
@@ -50,7 +50,7 @@ function laidOut() {
 
 // Clears the search and gives the keyboard the paper that was found, or the first where none was.
 function leaveSearch() {
-  const found = laidOut()[0] ?? firstFound();
+  const found = firstFound();
   setQuery('');
   if (picking() && wide.matches) return void seek.focus();
   const to = found ?? firstFound();

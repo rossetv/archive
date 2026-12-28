@@ -104,7 +104,7 @@ test('a search no page answers says it is looking, and one with nothing more clo
   await expect(quiet(page)).toHaveText(LOOKING);
   await expect(finds(page)).toHaveCount(0);
   held.release();
-  await expect(page.locator('.l-find-none')).toContainText('none comes close in meaning');
+  await expect(page.locator('.l-find-none')).toContainText('No page says it or means it.');
   await (await searchBox(page)).fill('salary 2025');
   await expect(finds(page).first()).toBeVisible();
   await expect(quiet(page)).toHaveText('Nothing else comes close in meaning.');

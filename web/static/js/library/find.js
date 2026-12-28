@@ -414,12 +414,11 @@ function startFrom(value) {
 }
 
 // What is said where no page has it: what became of asking by meaning, or without that, what to try.
-function noneSaid(types) {
+function noneSaid() {
   if (T.close?.state === 'silent') return 'No page says it, and search by meaning isn’t answering just now.';
-  if (T.close?.state === 'ok') return `No page says it, and none comes close in meaning. ${types ? 'Try who sent it, or start from a kind of paper.' : 'Try saying it another way.'}`;
-  // Nothing is said of a sender or a kind where that attribute is off.
-  const tries = [attr('sender') && 'try who sent it', types && 'start from a kind of paper'].filter(Boolean).join(', or ');
-  return `No page says it.${tries && ` ${tries[0].toUpperCase()}${tries.slice(1)}.`}`;
+  // Nothing is said of a sender where that attribute is off.
+  const tip = attr('sender') ? 'Try fewer words, or the name of who sent it.' : 'Try fewer words.';
+  return `No page says it${T.close?.state === 'ok' ? ' or means it' : ''}. ${tip}`;
 }
 
 function none() {
@@ -436,7 +435,7 @@ function none() {
   }
   const types = !narrowed && attr('type') ? (T.all?.type || []).filter((v) => v.count) : [];
   return [
-    h('p', null, noneSaid(types.length > 0)),
+    h('p', null, noneSaid()),
     types.length > 0 && h('div', { class: 'l-find-starts', role: 'group', 'aria-label': 'Kinds of paper' },
       types.map((v) => h('button', { type: 'button', class: 'chip', 'data-nav': true, onclick: () => startFrom(v.value) }, v.name))),
     clear,

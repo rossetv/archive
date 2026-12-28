@@ -51,6 +51,27 @@ test('a line’s title and button lead to its rule', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`${to[3]}$`));
 });
 
+test.describe('a collection rule that can’t work', () => {
+  test.use({ ownStandin: true });
+
+  test('opens from Activity with what is wrong, and its suggestion is saved on that rule', async ({ page }) => {
+    const rules = async () => (await (await page.request.get('/api/collection-rules')).json()).rules.map((r) => [r.value, r.collection.name]);
+    await page.goto('/#/activity');
+    const before = await rules();
+    const { advice } = await (await page.request.get('/api/rule-advice?list=collection')).json();
+    const { reason, rewrite } = advice.find((a) => a.text === before[1][0]);
+    await page.getByRole('button', { name: `Fix: ${TITLES[2]}` }).click();
+    const rule = page.getByRole('dialog', { name: 'Collections', exact: true }).locator('.routes > li').nth(1);
+    await expect(rule.getByRole('textbox', { name: 'What it is' })).toHaveValue(before[1][0]);
+    await expect(rule).toContainText('Can’t work.');
+    await expect(rule).toContainText(reason);
+    await expect(rule.getByRole('button', { name: 'Keep mine' })).toBeInViewport();
+    await rule.getByRole('button', { name: 'Use this' }).click();
+    await expect(rule.getByRole('button', { name: `Change: ${rewrite}` })).toBeVisible();
+    expect(await rules()).toEqual(before.map((r, i) => (i === 1 ? [rewrite, r[1]] : r)));
+  });
+});
+
 test('a clash that cannot be read says so, and Try again opens it', async ({ page, expectError }) => {
   const [clash] = (await activity(page)).rules_need;
   // The line on top, the sheet and the tile behind them read the advice.

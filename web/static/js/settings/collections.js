@@ -140,8 +140,9 @@ export const panel = {
     };
 
     // then(place) runs as soon as it is saved, before any other save is made; place(r) is where a rule of the copy is
-    // now. land() is again()'s. Both run also when the save only lands by "Try again".
-    const saveRules = (change, { at: beside, then, land } = {}) => {
+    // now. land() is again()'s. Both run also when the save only lands by "Try again". from: the opened rule whose own
+    // fields are being saved.
+    const saveRules = (change, { at: beside, then, land, from } = {}) => {
       const before = aiTexts(rules);
       let version;
       let was;
@@ -150,7 +151,7 @@ export const panel = {
         // Tried again, it may have been made the first time: the server refuses it then, and does not make it twice.
         version ??= copy.version;
         copy.version = version;
-        was = [...copy.rules];
+        was = copy.rules.map((r) => ({ r, before: { ...r } }));
         const changes = change(copy);
         // Those of somebody removed go with any save.
         now = copy.rules.filter((r) => !r.user_removed);
@@ -163,9 +164,17 @@ export const panel = {
           rules = answer.rules;
           const place = (r) => now.indexOf(r);
           const mine = opened && !opened.gone && was[opened.at];
-          if (mine && sameRule(mine, opened.rule)) {
-            if (place(mine) < 0) opened.gone = true;
-            else opened.at = place(mine);
+          if (mine && sameRule(mine.before, opened.rule)) {
+            const to = place(mine.r);
+            if (to < 0) opened.gone = true;
+            else {
+              // What was not touched in its fields follows the rule.
+              const old = draftOf(opened.rule);
+              const next = draftOf(rules[to]);
+              if (opened !== from) for (const k of Object.keys(next)) if (String(opened.draft[k]) === String(old[k])) opened.draft[k] = next[k];
+              opened.at = to;
+              opened.rule = rules[to];
+            }
           }
           then?.(place);
           await again(land);
@@ -487,27 +496,37 @@ export const panel = {
     const dest = (to) => [to && folder({ id: to.id, documents: find(to.id)?.documents ?? 1 }, 'small', { fly: false }),
       h('span', { class: 'cut', title: to?.name }, to?.name || 'another collection')];
 
+    // Closes the one opened, once it is saved.
+    const saved = (it) => {
+      const from = goes.querySelector('li.open');
+      opened = null;
+      p.clean(from);
+      p.at(`#/settings/collections/in-${at}`);
+      return { from, to: () => rowAt(whereIs(rules, it.at, it.rule))?.querySelector('.route') };
+    };
+
     // The open rule's three fields. gone: it is no longer in the list, and what was typed can only be added.
     const openRow = (i, gone) => {
       const it = opened;
       const form = ruleForm(it.draft, gone ? 'Add' : 'Save', async (made, field) => {
         const sent = said(it.draft);
         let lost = false;
-        let saved;
+        let mine;
         await saveRules((copy) => {
-          if (gone) { copy.rules.unshift(made); saved = made; return true; }
+          if (gone) { copy.rules.unshift(made); mine = made; return true; }
           try {
-            saved = copy.rules[placeOf(copy.rules, it.at, it.rule)];
+            mine = copy.rules[placeOf(copy.rules, it.at, it.rule)];
           } catch (e) {
             lost = true;
             throw e;
           }
-          Object.assign(saved, made, { user_removed: false });
+          Object.assign(mine, made, { user_removed: false });
           return true;
         }, {
           at: field,
+          from: it,
           then: (place) => {
-            it.at = place(saved);
+            it.at = place(mine);
             it.rule = rules[it.at];
             it.gone = false;
           },
@@ -515,11 +534,7 @@ export const panel = {
             fresh = whereIs(rules, it.at, it.rule);
             // Another is open by now, or more was typed in this one.
             if (opened !== it || said(it.draft) !== sent) return null;
-            const from = goes.querySelector('li.open');
-            opened = null;
-            p.clean(from);
-            p.at(`#/settings/collections/in-${at}`);
-            return { from, to: () => rowAt(whereIs(rules, it.at, it.rule))?.querySelector('.route') };
+            return saved(it);
           },
         });
         // Gone from the newest list: show that, with what was typed.
@@ -529,6 +544,20 @@ export const panel = {
         gone && h('p', { class: 'warn-line', role: 'alert' }, 'This rule is gone: it was changed or deleted. What you typed is still here, and Add puts it in as a new rule.'),
         form, h('div', { class: 'acts' }, !gone && arrows(rules[i], i, true), button('Cancel', shut, 'small ghost')), h('div', { class: 'advised' }));
       li.rule = it.rule;
+      if (!gone && it.rule.kind === 'ai') {
+        // The verdict is on the words as saved, so it stands only while they do.
+        const judged = () => (it.draft.kind === 'ai' && it.draft.value.trim() === it.rule.value.trim() ? it.rule.value : '');
+        const line = advised.attach(li.lastChild, judged(), (rewrite) => {
+          // Pressed before a save has landed, one of the two would undo the other.
+          if (sending) return;
+          sending = true;
+          saveRules((copy) => { copy.rules[placeOf(copy.rules, it.at, it.rule)].value = rewrite; }, {
+            // Another is open by now, or something else was changed in this one.
+            land: () => (opened !== it || changed() ? null : saved(it)),
+          }).finally(() => { sending = false; });
+        });
+        for (const type of ['input', 'change']) form.addEventListener(type, () => line.words(judged()));
+      }
       return li;
     };
 

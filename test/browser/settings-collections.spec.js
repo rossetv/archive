@@ -233,6 +233,28 @@ test('a written rule’s advice is offered under it, and using it saves those wo
   await expect(rows(page).locator('.route')).toHaveText('Catalogues from seed merchants');
 });
 
+test('the suggestion used in an open rule leaves the collection just picked there to be saved', async ({ page }) => {
+  await household(page, [['ai', 'Alpha', 'Garden'], ['ai', 'Seed catalogues', 'Garden']]);
+  await page.route('**/api/rule-advice?*', (route) => route.fulfill({
+    json: { ready: true, not_working: false, advice: [{ text: 'Seed catalogues', verdict: 'broken', reason: 'It is short.', rewrite: 'Catalogues from seed merchants' }] },
+  }));
+  await open(page);
+  const use = panelOf(page).getByRole('button', { name: 'Use this' });
+  await panelOf(page).getByRole('button', { name: 'Change: Seed catalogues' }).click();
+  const field = ruleForm(page).getByRole('textbox', { name: 'What it is' });
+  await expect(use).toBeVisible();
+  // Words of one's own are not what was judged.
+  await field.fill('Seeds');
+  await expect(use).toHaveCount(0);
+  await field.fill('Seed catalogues');
+  await ruleForm(page).getByRole('combobox', { name: 'Goes to' }).selectOption({ label: 'Cellar' });
+  await use.click();
+  await expect.poll(() => stored(page)).toEqual(['Alpha > Garden', 'Catalogues from seed merchants > Garden']);
+  await expect(field).toHaveValue('Catalogues from seed merchants');
+  await ruleForm(page).getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => stored(page)).toEqual(['Alpha > Garden', 'Catalogues from seed merchants > Cellar']);
+});
+
 test('an address with a number opens that rule', async ({ page }) => {
   await household(page, [['ai', 'Alpha', 'Garden'], ['ai', 'Beta', 'Cellar']]);
   await open(page, 'collections/2');
@@ -580,6 +602,26 @@ test('a name typed on after Add stays when the collection is made', async ({ pag
 
   await expect(newName(page)).toHaveValue('Attic boxes');
   await expect(newName(page)).toBeFocused();
+});
+
+test('a suggestion saved late leaves another rule opened meanwhile as it is', async ({ page }) => {
+  await household(page, [['ai', 'Alpha', 'Garden'], ['ai', 'Beta', 'Cellar']]);
+  await page.route('**/api/rule-advice?*', (route) => route.fulfill({
+    json: { ready: true, not_working: false, advice: [{ text: 'Alpha', verdict: 'broken', reason: 'It is short.', rewrite: 'Letters about alpha' }] },
+  }));
+  await open(page, 'collections/1');
+  const { sent, release } = await holdSaves(page);
+  await press(page, 'Use this');
+  await expect.poll(() => sent.length).toBe(1);
+  await press(page, 'Change: Beta');
+  await what(page).fill('Beta, changed');
+  release();
+  await expect(panelOf(page).getByRole('button', { name: 'Change: Letters about alpha' })).toBeVisible();
+
+  await expect(what(page)).toHaveValue('Beta, changed');
+  await expect(what(page)).toBeFocused();
+  await press(page, 'Save');
+  await expect.poll(() => stored(page)).toEqual(['Letters about alpha > Garden', 'Beta, changed > Cellar']);
 });
 
 test('of two rules that say the same, the one opened is the one changed, also after one above it goes', async ({ page }) => {

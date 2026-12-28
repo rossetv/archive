@@ -246,14 +246,17 @@ test.describe('the preview as another document is chosen', () => {
       new MutationObserver(() => {
         const paper = document.querySelector('.paper.shot');
         if (!paper || paper.dataset.src === from) return;
-        window.states.push([...paper.querySelectorAll('img')].filter((i) => getComputedStyle(i).opacity !== '0').map((i) => i.getAttribute('src').split('?')[0]));
+        const shown = [...paper.querySelectorAll('img')].filter((i) => getComputedStyle(i).opacity !== '0').map((i) => i.getAttribute('src').split('?')[0]);
+        window.states.push({ come: Boolean(paper.querySelector('img.ready')), shown });
       }).observe(document.body, { childList: true, subtree: true });
     }, before);
     await page.locator(`#results .entry[data-id="${id}"]`).click();
     await expect(preview.locator(`.paper.shot img.ready[src^="/api/documents/${id}/pages/"]`)).toBeVisible();
+    await expect(preview.locator('.paper.shot img')).toHaveCount(1);
     const states = await page.evaluate(() => window.states);
-    expect(states[0]).toEqual([`/api/documents/${id}/thumb`]);
-    expect(states.flat().filter((src) => !src.startsWith(`/api/documents/${id}/`))).toEqual([]);
+    expect(states[0].come).toBe(false);
+    for (const { shown } of states.filter((s) => !s.come)) expect(shown).toEqual([`/api/documents/${id}/thumb`]);
+    expect(states.flatMap((s) => s.shown).filter((src) => !src.startsWith(`/api/documents/${id}/`))).toEqual([]);
   });
 
   test('shows blank paper and nothing of the one before until its page comes', async ({ page }) => {

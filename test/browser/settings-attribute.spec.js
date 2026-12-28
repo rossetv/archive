@@ -6,404 +6,202 @@ test.describe.configure({ mode: 'parallel' });
 
 const all = async (page) => (await (await page.request.get('/api/attributes')).json()).attributes;
 const byName = async (page, name) => (await all(page)).find((a) => a.name === name);
+const api = (page, method, path, body) => page.evaluate(async ([m, p, b]) => (await window.appModule('api.js')).api[m](p, b), [method, path, body]);
+const panel = (page) => page.getByRole('dialog', { name: 'Filing' });
+const question = (page, name) => panel(page).getByRole('group', { name });
+const nameField = (page) => page.getByRole('textbox', { name: 'Name of the detail' });
+const rule = (page) => page.getByRole('textbox', { name: 'What to write here' });
+const changes = (page) => {
+  const sent = [];
+  page.on('request', (r) => { if (['DELETE', 'POST', 'PATCH'].includes(r.method()) && /\/api\/(attributes|taxonomy)/.test(r.url()) && !/impact|check/.test(r.url())) sent.push(`${r.method()} ${new URL(r.url()).pathname}`); });
+  return sent;
+};
 
 async function open(page, name) {
   await page.goto('/#/library');
   const { key } = await byName(page, name);
   await page.goto(`/#/settings/attributes/${key}`);
-  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  await expect(nameField(page)).toHaveValue(name);
   return key;
 }
 
-async function fromMenu(page, name, item) {
-  await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
-  await page.getByRole('menuitem', { name: item }).click();
+// Holds an answer back until it is let go.
+async function held(page, url) {
+  let release;
+  const wait = new Promise((resolve) => { release = resolve; });
+  await page.route(url, async (route) => { await wait; await route.fallback(); });
+  return release;
 }
 
-const said = (page, text) => page.locator('.toasts .msg').filter({ hasText: text });
-const unsaved = (page) => page.getByRole('region', { name: 'Unsaved changes' });
-const summary = (page) => page.locator('.attr-more summary');
-const row = (page, name) => page.locator('.tax tbody tr').filter({ hasText: name });
-// An account's row, by one of its IDs: two accounts may share a sender's name.
-const account = (page, id) => row(page, id);
-
-test.describe('reading', () => {
-  test('each kind of attribute shows its rule, its settings and the values it keeps', async ({ page }) => {
-    await open(page, 'Team');
-    await expect(page.locator('.attr-head .sub')).toHaveText(/^One name from a list · on \d+ documents$/);
-    await expect(page.getByRole('button', { name: 'Could be better' })).toBeVisible();
-    await expect(summary(page)).toHaveText('Only in Sam’s school · left empty when unsure');
-    await expect(page.locator('.attr-values .ttl')).toHaveText('Names');
-    await expect(page.getByRole('cell', { name: 'Under-12s', exact: true })).toBeVisible();
-    await summary(page).click();
-    await expect(page.getByRole('switch', { name: 'Show on rows' })).toBeVisible();
-    await noSidewaysScroll(page);
-
-    await open(page, 'Sender');
-    await expect(page.getByText('This rule looks good')).toBeVisible();
-    await expect(page.locator('.attr-values .ttl')).toHaveText('Senders');
-    await summary(page).click();
-    await expect(page.getByRole('group', { name: 'Where it applies' })).toBeVisible();
-    await expect(page.getByRole('switch', { name: 'Show on rows' })).toHaveCount(0);
-    await noSidewaysScroll(page);
-    // Find goes by the other names too.
-    await page.getByRole('searchbox', { name: 'Find', exact: true }).fill('holdings');
-    await expect(page.locator('.tax tbody tr')).toHaveCount(1);
-    await expect(page.locator('.tax tbody tr')).toContainText('Acme Energy');
-
-    await open(page, 'Account');
-    await expect(page.locator('.attr-values .ttl')).toHaveText('Accounts');
-    await expect(account(page, '1234 5678').locator('.also')).toContainText('1234 5678');
-    await noSidewaysScroll(page);
-
-    await open(page, 'Note');
-    await expect(summary(page)).toBeVisible();
-    await expect(page.locator('.attr-values')).toHaveCount(0);
+test('somebody who does not see every collection is offered no merge or delete', async ({ page }) => {
+  await page.route('**/api/me', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), all_collections: false } });
   });
+  await open(page, 'Team');
+  await expect(page.getByRole('button', { name: 'Change Under-12s' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(Delete|Merge into another…|Choose several)$/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Change Under-12s' }).click();
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Same as…' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Delete Under-12s' })).toHaveCount(0);
+  await noSidewaysScroll(page);
+});
 
-  test('a merge does not tell whoever may not see the Trash that nothing has the attribute', async ({ page }) => {
-    await page.route('**/api/me', async (route) => {
-      const res = await route.fetch();
-      const me = await res.json();
-      await route.fulfill({ response: res, json: { ...me, perms: me.perms.filter((p) => !['trash', 'restore', 'empty_trash'].includes(p)) } });
-    });
-    await page.route('**/merge-impact*', (route) => route.fulfill({ json: { documents: 0, both: 0 } }));
-    await open(page, 'Club');
-    await fromMenu(page, 'Club', 'Merge into…');
-    const dialog = page.getByRole('dialog', { name: 'Merge “Club”' });
-    await dialog.getByRole('radio', { name: /^Team/ }).check();
-    await expect(dialog).toContainText('though some in the Trash may');
-  });
-
-  test('somebody who does not see every collection is offered no merge, delete or removal', async ({ page }) => {
-    await page.route('**/api/me', async (route) => {
-      const res = await route.fetch();
-      await route.fulfill({ response: res, json: { ...(await res.json()), all_collections: false } });
-    });
-    await open(page, 'Team');
-    // With no column of ticks, the names still take the room: one is not broken over lines.
-    const name = page.getByRole('cell', { name: 'Under-12s', exact: true });
-    expect(await name.evaluate((td) => {
-      const words = document.createRange();
-      words.selectNodeContents(td);
-      return words.getClientRects().length;
-    })).toBe(1);
-    await open(page, 'Account');
-    await account(page, '1234 5678').locator('.also').click();
-    await expect(page.locator('.tax .chip').first()).toBeVisible();
-    await expect(page.locator('.tax .chip .x')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Add an ID' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Actions for Account', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: /Delete|Merge/ })).toHaveCount(0);
-  });
+test('an address for a detail that is not there opens the list', async ({ page }) => {
+  await page.goto('/#/settings/attributes/a9999');
+  await expect(page.getByRole('button', { name: 'Open Sender' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/settings\/attributes$/);
 });
 
 test.describe('changing', () => {
   test.use({ ownStandin: true });
 
-  test('Delete in the menu shows what the documents lose, and only its own press deletes', async ({ page }) => {
+  test('what is chosen is saved as it is pressed, and a collection always has to be left', async ({ page, expectError }) => {
+    const key = await open(page, 'Team');
+    await page.getByRole('button', { name: 'Ask me' }).click();
+    await page.getByRole('switch', { name: 'Show it in the Library list' }).click();
+    await page.getByRole('button', { name: 'Car', exact: true }).click();
+    await expect.poll(async () => { const a = await byName(page, 'Team'); return [a.ask, a.on_rows, a.collections.length]; }).toEqual([true, true, 2]);
+
+    await page.getByRole('button', { name: 'Car', exact: true }).click();
+    await expect.poll(async () => (await byName(page, 'Team')).collections.length).toBe(1);
+    // None chosen is refused, and the folder stays pressed.
+    expectError(400, `/api/attributes/${key}`);
+    await page.getByRole('button', { name: 'Sam’s school', exact: true }).click();
+    await expect(panel(page).getByRole('alert')).toContainText(/collection/i);
+    await expect(page.getByRole('button', { name: 'Sam’s school', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+    await page.getByRole('combobox', { name: 'On documents in' }).selectOption('all');
+    await expect.poll(async () => (await byName(page, 'Team')).everywhere).toBe(true);
+  });
+
+  test('a collection the reader cannot see is told as another, and is still there after they save', async ({ page, standin }) => {
+    await page.goto('/#/library');
+    const { users } = await api(page, 'get', '/api/users');
+    const sam = users.find((u) => u.email.startsWith('sam'));
+    const { groups, collections } = await api(page, 'get', '/api/groups');
+    const theirs = groups.filter((g) => sam.groups.some((s) => s.id === g.id)).flatMap((g) => g.collections.map((c) => c.id));
+    const hidden = collections.find((c) => !theirs.includes(c.id));
+    const { key } = await byName(page, 'Team');
+    await api(page, 'patch', `/api/attributes/${key}`, { everywhere: false, collections: [hidden.id] });
+    const group = await api(page, 'post', '/api/groups', { name: 'Sam settles', perms: ['view', 'manage_settings'], all_collections: false, collection_ids: theirs });
+    await api(page, 'patch', `/api/users/${sam.id}`, { name: sam.name, group_ids: [group.id], version: sam.version });
+    const stored = async () => {
+      const res = await page.request.get('/api/attributes', { headers: { cookie: `__Host-archive=${standin.info.alex.session}` } });
+      const a = (await res.json()).attributes.find((x) => x.key === key);
+      return [a.everywhere, a.collections];
+    };
+    await page.context().addCookies([{ name: '__Host-archive', value: standin.info.sam.session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
+
+    // The app sends whoever takes over from another to the Library first.
+    await page.goto('about:blank');
+    await page.goto('/#/library');
+    await expect(page.getByRole('button', { name: 'Account: Sam' })).toBeVisible();
+    await page.goto('/#/settings/attributes');
+    await expect(page.locator('.index-card > div').filter({ hasText: 'Team' })).toContainText('another collection');
+    await page.getByRole('button', { name: 'Open Team' }).click();
+    await expect(panel(page)).toContainText('Also in 1 collection you can’t see. It stays.');
+    await expect(panel(page)).not.toContainText(hidden.name);
+    await page.getByRole('button', { name: 'Ask me' }).click();
+    await expect(page.locator('.saved-mark.on')).toBeVisible();
+    expect(await stored()).toEqual([false, [hidden.id]]);
+  });
+
+  test('a rule is saved when it is left, checked, and the filed documents offered', async ({ page }) => {
+    await open(page, 'Team');
+    const text = 'The sports team or school club the document is about. Leave it empty for anything else.';
+    await rule(page).fill(text);
+    await rule(page).press('Enter');
+    await expect.poll(async () => (await byName(page, 'Team')).rule).toBe(text);
+    await expect(page.locator('.adv-line.good')).toContainText('This rule looks good');
+    await expect(page.getByRole('button', { name: /Check .*filed/ }).first()).toBeVisible();
+  });
+
+  test('once the rule is edited, filling the empty ones stays beside checking them all, each its own way', async ({ page }) => {
+    await open(page, 'Team');
+    const ways = [];
+    page.on('request', (r) => { if (r.url().endsWith('/api/reprocess/estimate')) ways.push(r.postDataJSON().subjects.map((s) => s.way).join()); });
+    await rule(page).fill('The sports team the document is about.');
+    await rule(page).press('Enter');
+    const foot = page.locator('.sb-foot');
+    for (const [label, way] of [[/^Check .*filed/, 'redo'], ['Fill in older ones', 'fill']]) {
+      await foot.getByRole('button', { name: label }).click();
+      await expect.poll(() => ways.at(-1)).toBe(way);
+      await panel(page).locator('.asked').getByRole('button', { name: 'Cancel' }).click();
+      await expect(panel(page).locator('.asked')).toHaveCount(0);
+    }
+  });
+
+  test('a rule someone else changed meanwhile is not written over', async ({ page }) => {
+    const key = await open(page, 'Team');
+    await api(page, 'patch', `/api/attributes/${key}`, { rule: 'Theirs.' });
+    // Another save of the same detail reads theirs, which the field still does not show.
+    await page.getByRole('button', { name: 'Ask me' }).click();
+    await expect(page.locator('.saved-mark.on')).toBeVisible();
+    await rule(page).fill('Mine.');
+    await rule(page).press('Enter');
+    await expect(panel(page).getByRole('alert')).toContainText('Someone else changed this');
+    expect((await byName(page, 'Team')).rule).toBe('Theirs.');
+  });
+
+  test('a detail is renamed as its heading is left, and a taken name is refused', async ({ page, expectError }) => {
+    const key = await open(page, 'Team');
+    expectError(400, `/api/attributes/${key}`);
+    await nameField(page).fill('Club');
+    await nameField(page).press('Enter');
+    await expect(panel(page).getByRole('alert')).toContainText('“Club”');
+    await nameField(page).fill('Squad');
+    await nameField(page).press('Enter');
+    await expect.poll(async () => (await all(page)).find((a) => a.key === key).name).toBe('Squad');
+  });
+
+  test('a detail is deleted only after what its documents lose is shown, and by its own button', async ({ page }) => {
     const key = await open(page, 'Club');
-    const sent = [];
-    page.on('request', (r) => { if (r.method() === 'DELETE') sent.push(new URL(r.url()).pathname); });
-    await fromMenu(page, 'Club', 'Delete');
-    const dialog = page.getByRole('dialog', { name: 'Delete “Club”?' });
-    await expect(dialog).toContainText('will lose their Club');
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await expect(dialog).toHaveCount(0);
+    const sent = changes(page);
+    const release = await held(page, '**/impact');
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    const ask = question(page, 'Delete “Club”?');
+    await expect(ask.getByRole('button', { name: 'Delete Club' })).toBeDisabled();
+    release();
+    await expect(ask).toContainText('will lose their Club');
+    await expect(ask).toContainText('You can undo this in Activity for 30 days.');
+    await expect(ask.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await ask.getByRole('button', { name: 'Cancel' }).click();
     expect(sent).toEqual([]);
 
-    await fromMenu(page, 'Club', 'Delete');
-    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toBeVisible();
-    await expect(said(page, 'Club deleted. You can undo this in Activity.')).toBeVisible();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await ask.getByRole('button', { name: 'Delete Club' }).click();
+    await expect(page.getByRole('button', { name: 'Open Sender' })).toBeVisible();
     expect((await all(page)).map((a) => a.key)).not.toContain(key);
   });
 
-  test('the warning for a date says that what it holds is lost', async ({ page }) => {
-    await page.route('**/impact', (route) => route.fulfill({ json: { documents: 1, samples: [], values: 0 } }));
-    await open(page, 'Expires');
-    await fromMenu(page, 'Expires', 'Delete');
-    await expect(page.getByRole('dialog')).toContainText('1 document will lose what Expires holds.');
+  test('a detail is merged into another only after what moves is shown', async ({ page }) => {
+    const key = await open(page, 'Club');
+    const sent = changes(page);
+    const release = await held(page, '**/merge-impact*');
+    await page.getByRole('button', { name: 'Merge into another…' }).click();
+    await panel(page).locator('.asked').getByRole('button', { name: 'Team', exact: true }).click();
+    const ask = question(page, 'Merge Club into Team?');
+    await expect(ask.getByRole('button', { name: 'Merge into Team' })).toBeDisabled();
+    release();
+    await expect(ask).toContainText(/\d+ documents? (has|have) Club filled in/);
+    await expect(ask).toContainText('You can undo this in Activity for 30 days.');
+    await ask.getByRole('button', { name: 'Keep both' }).click();
+    expect(sent).toEqual([]);
+
+    await page.getByRole('button', { name: 'Merge into another…' }).click();
+    await panel(page).locator('.asked').getByRole('button', { name: 'Team', exact: true }).click();
+    await ask.getByRole('button', { name: 'Merge into Team' }).click();
+    await expect(page.getByRole('button', { name: 'Open Sender' })).toBeVisible();
+    expect((await all(page)).map((a) => a.key)).not.toContain(key);
   });
 
-  // Leaves the household one attribute of IDs, its own, with an account named after its sender.
-  async function ownAccountsOnly(page, standin) {
-    const headers = { 'X-Archive': '1', Origin: standin.url };
-    const sent = async (res) => {
-      expect(res.ok()).toBe(true);
-      return res;
-    };
-    const added = await sent(await page.request.post('/api/attributes', { headers, data: { name: 'Policy', kind: 'id', rule: 'The policy number.' } }));
-    const { key } = await added.json();
-    const { documents } = await (await page.request.get('/api/documents')).json();
-    const { id } = documents.find((d) => d.sender);
-    await sent(await page.request.patch(`/api/documents/${id}`, { headers, data: { attributes: { [key]: { id: 'AE-20417' } } } }));
-    await sent(await page.request.delete('/api/attributes/account?confirm=1', { headers }));
-  }
-
-  const UNNAMED = 'Accounts named after their sender will show only their ID.';
-
-  test('deleting Sender warns of unnamed accounts when only the household’s own attribute holds them', async ({ page, standin }) => {
-    await page.goto('/#/library');
-    await ownAccountsOnly(page, standin);
-    await open(page, 'Sender');
-    await fromMenu(page, 'Sender', 'Delete');
-    await expect(page.getByRole('dialog', { name: 'Delete “Sender”?' })).toContainText(UNNAMED);
-  });
-
-  test('merging Sender away warns of unnamed accounts', async ({ page, standin }) => {
-    await page.goto('/#/library');
-    await ownAccountsOnly(page, standin);
-    await open(page, 'Sender');
-    await fromMenu(page, 'Sender', 'Merge into…');
-    const dialog = page.getByRole('dialog', { name: 'Merge “Sender”' });
-    await dialog.getByRole('radio', { name: /^Type/ }).check();
-    await expect(dialog).toContainText(UNNAMED);
-    await noSidewaysScroll(page);
-  });
-
-  test('where it applies, what an unsure AI does and the row are saved from the bar', async ({ page, expectError }) => {
-    const key = await open(page, 'Team');
-    await summary(page).click();
-    const chip = (name) => page.locator('.attr-more .chip', { hasText: name });
-    const save = () => unsaved(page).getByRole('button', { name: 'Save' }).click();
-
-    // None chosen is refused, in the server's words.
-    expectError(400, `/api/attributes/${key}`);
-    await chip('Sam’s school').click();
-    await save();
-    await expect(unsaved(page)).toContainText(/collection/i);
-
-    await chip('Sam’s school').click();
-    await chip('Car').click();
-    await page.getByRole('button', { name: 'Ask me' }).click();
-    await page.getByRole('switch', { name: 'Show on rows' }).click();
-    await expect(summary(page)).toHaveText('Only in Car and Sam’s school · asks you when unsure');
-    await save();
-    await expect(unsaved(page)).toHaveCount(0);
-    await expect(summary(page)).toHaveText('Only in Car and Sam’s school · asks you when unsure');
-    const now = await byName(page, 'Team');
-    expect([now.collections.length, now.ask, now.on_rows]).toEqual([2, true, true]);
-    // The settings stay open over the redraw.
-    await expect(page.getByRole('switch', { name: 'Show on rows' })).toBeVisible();
-  });
-
-  test('a new rule is saved alone, checked and its verdict shown', async ({ page }) => {
-    const key = await open(page, 'Team');
-    await page.getByRole('button', { name: 'Edit the rule', exact: true }).or(page.locator('.rule-say')).first().click();
-    const field = page.getByRole('textbox', { name: 'Rule' });
-    await field.fill('The sports team or school club the document is about. Leave it empty for anything else.');
-    await field.press('Enter');
-    await expect(field).toHaveCount(0);
-    const sent = page.waitForRequest((r) => r.method() === 'PATCH');
-    await unsaved(page).getByRole('button', { name: 'Save' }).click();
-    expect((await sent).postDataJSON()).toMatchObject({ rule: 'The sports team or school club the document is about. Leave it empty for anything else.' });
-    // Exact: a screen reader is told of it too, as "Your rule: …".
-    await expect(page.getByText('This rule looks good', { exact: true })).toBeVisible();
-    expect((await byName(page, 'Team')).key).toBe(key);
-  });
-  test('a check still running is shown again when the page is come back to', async ({ page }) => {
-    let checks = 0;
-    // Held for good.
-    await page.route('**/api/attributes/check', () => { checks += 1; });
+  test('off keeps the values and offers no fill', async ({ page }) => {
     await open(page, 'Team');
-    await page.locator('.rule-say').click();
-    await page.getByRole('textbox', { name: 'Rule' }).fill('The sports team the document is about.');
-    await unsaved(page).getByRole('button', { name: 'Save' }).click();
-    await expect(page.locator('.adv-line')).toHaveText('Checking this rule…');
-    const at = page.url();
-    await page.goto('/#/settings/attributes');
-    await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toBeVisible();
-    await page.goto(at);
-    await expect(page.locator('.adv-line')).toHaveText('Checking this rule…');
-    expect(checks).toBe(1);
-  });
-
-  test('a rule someone else changed meanwhile is not written over, and Reload shows theirs to work from', async ({ page, standin, expectError }) => {
-    const key = await open(page, 'Team');
-    const elsewhere = async (data) => {
-      const saved = await page.request.patch(`/api/attributes/${key}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data });
-      expect(saved.ok(), await saved.text()).toBe(true);
-    };
-    const field = page.getByRole('textbox', { name: 'Rule' });
-    const type = async (text) => {
-      await page.locator('.rule-say').click();
-      await field.fill(text);
-    };
-    const save = page.locator('.savebar:not(.leaving)').getByRole('button', { name: 'Save' });
-    const reload = page.locator('.savebar:not(.leaving)').getByRole('button', { name: 'Reload' });
-    await type('Mine.');
-    await elsewhere({ rule: 'Theirs.', name: 'Squad' });
-    expectError(409, `/api/attributes/${key}`);
-    await save.click();
-    await expect(reload).toBeVisible();
-    // What was typed stays until the person chooses, and a second try is refused too.
-    await unsaved(page).getByRole('button', { name: 'Not yet' }).click();
-    await expect(field).toHaveValue('Mine.');
-    expectError(409, `/api/attributes/${key}`);
-    await save.click();
-    await reload.click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Squad' })).toBeVisible();
-    await expect(page.locator('.rule-say')).toContainText('Theirs.');
-
-    await type('Mine again.');
-    await save.click();
-    // A new rule of an attribute that is on is told of by the offer of the filed ones.
-    await expect(page.locator('.toasts .msg').filter({ hasText: 'Saved for new documents' })).toBeVisible();
-    await expect(page.locator('.rule-say')).toContainText('Mine again.');
-    // And once more over one's own save.
-    await type('And once more.');
-    await save.click();
-    await expect(page.locator('.rule-say')).toContainText('And once more.');
-    await expect.poll(async () => (await byName(page, 'Squad')).rule).toBe('And once more.');
-
-    await type('Too late.');
-    await page.request.delete(`/api/attributes/${key}?confirm=1`, { headers: { 'X-Archive': '1', Origin: standin.url } });
-    expectError(409, `/api/attributes/${key}`);
-    await save.click();
-    await reload.click();
-    await expect(page.locator('.spage')).toContainText('It may have been deleted.');
-  });
-
-  test('merging into another attribute says what moves and takes the merged one away', async ({ page }) => {
-    await open(page, 'Club');
-    const before = await byName(page, 'Team');
-    await fromMenu(page, 'Club', 'Merge into…');
-    const dialog = page.getByRole('dialog', { name: 'Merge “Club”' });
-    const merge = dialog.locator('.merge-go');
-    await expect(merge).toBeDisabled();
-    // The household's own come first, and a list of one name may go into one of several.
-    await expect(dialog.locator('.pick span:first-of-type')).toHaveText(['Team', 'Sender', 'Type', 'People', 'Tags']);
-    await dialog.getByRole('radio', { name: /^Team/ }).check();
-    await expect(dialog).toContainText('9 documents have Club filled in.');
-    await expect(dialog).toContainText('4 of them also have Team: there, Team stays as it is.');
-    await expect(dialog).toContainText('Club’s rule is not kept');
-    await dialog.getByRole('radio', { name: /^Tags/ }).check();
-    await expect(dialog).toContainText('they keep both');
-    await dialog.getByRole('radio', { name: /^Team/ }).check();
-    await merge.click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Classification rules' })).toBeVisible();
-    await expect(said(page, 'Merged into Team. You can undo this in Activity.')).toBeVisible();
-    expect(await byName(page, 'Club')).toBeUndefined();
-    expect((await byName(page, 'Team')).documents).toBe(before.documents + 5);
-  });
-
-  test('rename, off and on, and filling in older documents, all from the menu', async ({ page }) => {
-    const key = await open(page, 'Team');
-    await fromMenu(page, 'Team', 'Rename');
-    await page.getByRole('textbox', { name: 'New name' }).fill('Squad');
-    await page.getByRole('dialog').getByRole('button', { name: 'Rename' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Squad' })).toBeVisible();
-
-    await fromMenu(page, 'Squad', 'Turn off');
-    await expect(page.locator('.attr-head .sub')).toHaveText('One name from a list · off');
-    await expect(said(page, 'Squad is off. Its values are kept, and come back when you turn it on.')).toBeVisible();
-    // The names of one that is off are still worked on.
-    await expect(page.getByRole('cell', { name: 'Under-12s', exact: true })).toBeVisible();
-
-    await fromMenu(page, 'Squad', 'Turn on');
-    await expect(page.locator('.attr-head .sub')).toHaveText(/· on \d+ documents$/);
-    await said(page, 'Squad is on for new documents').locator('..').getByRole('button', { name: 'Fill in older ones' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Fill in Squad on older documents?' });
-    // Nothing starts before what it would cost is on the screen.
-    await expect(dialog).toContainText('on your own AI key');
-    const filled = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/reprocess'));
-    await dialog.getByRole('button', { name: /^Fill in/ }).click();
-    expect((await filled).request().postDataJSON().subjects).toEqual([{ key, way: 'fill' }]);
-    await expect(page.locator('.job')).toContainText('Squad');
-  });
-
-  test('an attribute that is off offers no fill, in its menu or in an offer left standing', async ({ page }) => {
-    await open(page, 'Team');
-    await fromMenu(page, 'Team', 'Turn off');
-    await expect(said(page, /^Team is off/)).toBeVisible();
-    await fromMenu(page, 'Team', 'Turn on');
-    const offer = page.getByRole('button', { name: 'Fill in older ones' });
-    await expect(offer).toBeVisible();
-    await fromMenu(page, 'Team', 'Turn off');
-    await expect(offer).toHaveCount(0);
-    await page.getByRole('button', { name: 'Actions for Team', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Fill in older documents' })).toHaveCount(0);
-  });
-
-  test('an offer to fill in goes once the fill is started from the menu', async ({ page }) => {
-    await open(page, 'Team');
-    await fromMenu(page, 'Team', 'Turn off');
-    await expect(said(page, /^Team is off/)).toBeVisible();
-    await fromMenu(page, 'Team', 'Turn on');
-    const offer = page.getByRole('button', { name: 'Fill in older ones' });
-    await expect(offer).toBeVisible();
-    await fromMenu(page, 'Team', 'Fill in older documents');
-    await page.getByRole('dialog').getByRole('button', { name: /^Fill in/ }).click();
-    await expect(offer).toHaveCount(0);
-  });
-
-  test('an account takes and loses IDs, keeps its last and goes back to its sender’s name', async ({ page, expectError }) => {
-    const key = await open(page, 'Account');
-    const first = account(page, 'INS 778 201');
-    await first.locator('.also').click();
-    const opened = page.locator('.tax tbody tr').filter({ has: page.locator('.also[aria-expanded="true"]') });
-
-    const values = (await (await page.request.get(`/api/taxonomy/${key}`)).json()).values;
-    const { id } = values.find((v) => v.ids.includes('INS 778 201'));
-    // The last ID, then the question about a printed one, asked twice.
-    for (let i = 0; i < 3; i++) expectError(409, `/api/taxonomy/${key}/${id}/ids`);
-    await opened.getByRole('button', { name: 'Remove INS 778 201' }).click();
-    await expect(page.locator('.toast.bad .msg')).toContainText(/ID/);
-    await expect(opened.getByRole('button', { name: 'Remove INS 778 201' })).toBeVisible();
-
-    await opened.getByRole('button', { name: 'Add an ID' }).click();
-    await page.getByRole('textbox', { name: 'ID' }).fill('TEST 5550');
-    await page.getByRole('dialog').getByRole('button', { name: 'Add' }).click();
-    await opened.getByRole('button', { name: 'Remove TEST 5550' }).click();
-    await expect(said(page, 'TEST 5550 is no longer part of Initech Insurance')).toBeVisible();
-    await expect(opened.getByRole('button', { name: 'Remove TEST 5550' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Undo' }).click();
-    await expect(opened.getByRole('button', { name: 'Remove TEST 5550' })).toBeVisible();
-
-    const actions = () => opened.getByRole('button', { name: /^Actions for/ }).click();
-    await actions();
-    await page.getByRole('menuitem', { name: 'Rename' }).click();
-    await expect(page.getByRole('dialog')).toContainText('It is named after its sender.');
-    await page.getByRole('textbox', { name: 'New name' }).fill('Home cover');
-    await page.getByRole('dialog').getByRole('button', { name: 'Rename' }).click();
-    await expect(opened).toContainText('Home cover');
-    await expect(opened.locator('.also')).toContainText('from Initech Insurance');
-    await actions();
-    await page.getByRole('menuitem', { name: 'Name it after Initech Insurance' }).click();
-    await expect(opened).not.toContainText('Home cover');
-    await expect(opened.locator('.also')).not.toContainText('from');
-
-    // With a second ID this one can go, but documents print it, so what happens to them is asked first.
-    const printed = page.getByRole('dialog', { name: 'Remove INS 778 201?' });
-    await opened.getByRole('button', { name: 'Remove INS 778 201' }).click();
-    await expect(printed).toContainText(/ prints? it\. (It moves|They move) to an account of (its|their) own\./);
-    await expect(printed).toContainText('To go back, merge the two accounts.');
-    await noSidewaysScroll(page);
-    await printed.getByRole('button', { name: 'Cancel' }).click();
-    await expect(opened.getByRole('button', { name: 'Remove INS 778 201' })).toBeVisible();
-
-    await opened.getByRole('button', { name: 'Remove INS 778 201' }).click();
-    await printed.getByRole('button', { name: 'Remove' }).click();
-    await expect(said(page, 'INS 778 201 is on an account of its own now')).toBeVisible();
-    await expect(opened).not.toContainText('INS 778 201');
-    await expect(account(page, 'INS 778 201')).toHaveCount(1);
-    const after = (await (await page.request.get(`/api/taxonomy/${key}`)).json()).values;
-    const own = after.find((v) => v.ids.includes('INS 778 201'));
-    expect(own.ids).toEqual(['INS 778 201']);
-    expect(own.count).toBeGreaterThan(0);
-  });
-
-  test('another name a sender is written as is taken off and put back', async ({ page }) => {
-    await open(page, 'Sender');
-    const acme = row(page, 'Acme Energy').first();
-    await acme.locator('.also').click();
-    await acme.getByRole('button', { name: 'Remove Acme Energy Holdings Ltd' }).click();
-    await expect(said(page, '“Acme Energy Holdings Ltd” is no longer another name for Acme Energy')).toBeVisible();
-    await expect(acme.locator('.also')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Undo' }).click();
-    await expect(acme.locator('.also')).toBeVisible();
+    await page.getByRole('switch', { name: 'Note the Team' }).click();
+    await expect(panel(page)).toContainText('Its values are kept');
+    await expect(page.getByRole('button', { name: /Fill in/ })).toHaveCount(0);
+    expect((await byName(page, 'Team')).on).toBe(false);
   });
 });

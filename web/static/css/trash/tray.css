@@ -13,6 +13,8 @@ body:has(.td-waiting) > .wait { display: none; }
 .td-tray .td-p, .td-tray .td-gone { position: absolute; }
 .td-tray .td-gone { display: block; }
 
+.td-searched.hint { margin: var(--space-8) 0 var(--space-12); }
+
 /* ---------- on the front ---------- */
 .td-tray .td-day { position: absolute; z-index: 501; top: calc(var(--art-front-top) - 14px); display: block; }
 .td-when { display: flex; align-items: flex-end; gap: 7px; height: 46px; color: var(--colour-text-secondary); font-size: var(--font-size-footnote); line-height: 18px; white-space: nowrap; }
@@ -22,7 +24,8 @@ body:has(.td-waiting) > .wait { display: none; }
 .td-caps { display: flex; margin-top: 9px; }
 .td-cap { flex: none; padding-right: var(--space-8); }
 .td-cap button { display: -webkit-box; overflow: hidden; max-width: 100%; padding: 0; border: 0; border-radius: var(--radius-small); background: none; color: inherit; font: var(--font-weight-semibold) var(--font-size-callout) / 18px var(--font-text); text-align: left; overflow-wrap: anywhere; cursor: pointer; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-.td-cap button:is(.td-hot, :hover) { color: var(--colour-accent); }
+.td-cap button.td-hot { color: var(--colour-accent); }
+@media (hover: hover) { .td-cap button:hover { color: var(--colour-accent); } }
 .td-cap i { display: block; overflow: hidden; margin-top: var(--space-2); color: var(--colour-text-secondary); font-size: var(--font-size-footnote); font-style: normal; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
 .td-day.count { color: var(--colour-text-secondary); font-size: var(--font-size-footnote); font-variant-numeric: tabular-nums; }
 .td-day.count .td-caps { position: absolute; top: 54px; left: 2px; margin: 0; }
@@ -58,21 +61,24 @@ body:has(.td-waiting) > .wait { display: none; }
 :root[data-theme='light'] :is(.td-tab, .td-weeks button):not(.soon) { color: #3d2f12; }
 :root[data-theme='light'] .td-ghost { background: #efe6cd; }
 
-/* ---------- a phone: the weeks are buttons, and the tray is swept sideways ---------- */
-.td-weeks { display: none; }
+/* ---------- a phone, or a tablet with many papers: the weeks are buttons, and the tray is swept sideways ---------- */
+.td-desk:not(.td-sweeps) .td-weeks, .td-sweeps .td-tab { display: none; }
+.td-weeks { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; align-items: end; height: 44px; margin-top: var(--space-12); margin-bottom: -18px; border-bottom: 2px solid var(--td-tab-line); }
+.td-weeks button { position: relative; height: 36px; padding: 0; border: 0; border-radius: 9px 9px 0 0; background: var(--td-tab); color: #fff6e2; font: var(--font-weight-semibold) var(--font-size-footnote) / 1 var(--font-text); filter: brightness(.74); cursor: pointer; }
+.td-weeks button::before { content: ''; position: absolute; inset: -8px 0 0; }
+.td-weeks button.soon { background: #f0b04a; color: #191204; }
+.td-weeks button[aria-pressed='true'] { height: 43px; filter: none; }
+:root[data-theme='light'] .td-weeks button { filter: brightness(.9) saturate(.8); }
+:root[data-theme='light'] .td-weeks button[aria-pressed='true'] { filter: none; }
+.td-broken .td-weeks { visibility: hidden; }
+.td-sweeps { --td-edge: 24px; }
+.td-sweeps .td-run { margin: 0 calc(-1 * var(--td-edge)); padding: 12px var(--td-edge) 36px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+.td-sweeps .td-run::-webkit-scrollbar { display: none; }
+.td-still .td-run { overflow: hidden; }
+/* A wide window's page leaves room of its own under the tray. */
+@media (width >= 700px) { .td-sweeps .td-run { margin-bottom: -24px; } }
 @media (width < 700px) {
-  .td-weeks { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; align-items: end; height: 44px; margin-top: var(--space-12); margin-bottom: -18px; border-bottom: 2px solid var(--td-tab-line); }
-  .td-weeks button { position: relative; height: 36px; padding: 0; border: 0; border-radius: 9px 9px 0 0; background: var(--td-tab); color: #fff6e2; font: var(--font-weight-semibold) var(--font-size-footnote) / 1 var(--font-text); filter: brightness(.74); cursor: pointer; }
-  .td-weeks button::before { content: ''; position: absolute; inset: -8px 0 0; }
-  .td-weeks button.soon { background: #f0b04a; color: #191204; }
-  .td-weeks button[aria-pressed='true'] { height: 43px; filter: none; }
-  :root[data-theme='light'] .td-weeks button { filter: brightness(.9) saturate(.8); }
-  :root[data-theme='light'] .td-weeks button[aria-pressed='true'] { filter: none; }
-  .td-broken .td-weeks { visibility: hidden; }
-  .td-tab { display: none; }
-  .td-run { margin: 0 -16px; padding: 12px 16px 36px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
-  .td-run::-webkit-scrollbar { display: none; }
-  .td-still .td-run { overflow: hidden; }
+  .td-sweeps { --td-edge: 16px; }
   .td-cap button { line-height: 17px; }
 }
 
@@ -80,7 +86,6 @@ body:has(.td-waiting) > .wait { display: none; }
   .td-settled .td-tray .td-p { transition: left 560ms var(--easing-spring), top 560ms var(--easing-spring), width 560ms var(--easing-spring); }
   .td-settled .td-card { transition: left 560ms var(--easing-spring), width 560ms var(--easing-spring), height 560ms var(--easing-spring); }
   .td-settled .td-tab { transition: left 560ms var(--easing-spring), top 560ms var(--easing-spring); }
-  .td-settled .td-day { transition: left 560ms var(--easing-spring); }
   .td-cap button { transition: color var(--duration-quick); }
   .td-tip { transition: opacity var(--duration-quick); }
 }

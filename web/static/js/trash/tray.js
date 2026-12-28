@@ -27,10 +27,13 @@ const GHOSTS_PHONE = [[18, 112], [142, 108], [266, 104]];
 const phone = () => matchMedia('(width < 700px)').matches;
 const widthAt = (n, size) => (90 + 124 * (n / DAYS)) * size;
 
+// Under this a day has no room for a title, only for a count.
+const TITLE = 66;
+
 // Where the days stand in `room` pixels, given how many papers each holds: beside one another while there is room,
 // closed up into piles when there is not, and each day the same room when there are too many days even for that.
-export function measure(counts, room, small, close = false) {
-  const size = small ? 0.74 : 1;
+// sweeps: the tray is as long as its papers need.
+export function measure(counts, room, size, sweeps, close = false) {
   const wideOf = (n) => widthAt(n, size);
   const sunk = 34 * size;
   const cardTop = (s) => wideOf(s.from) * RATIO - sunk + 12;
@@ -49,11 +52,12 @@ export function measure(counts, room, small, close = false) {
     return a + Math.max(tabs[i], mine.reduce((sum, n) => sum + f(n), 0) + g * (s.from - s.to + 1 - mine.length));
   }, 0);
 
-  // A phone's tray is as long as its papers need. Over 24 of them, a day is a pile there too.
-  if (small) {
+  // Over 24 papers, a day of a swept tray is a pile too. Larger papers than a phone's show more of themselves.
+  if (sweeps) {
     const piles = total > 24;
     const each = piles ? 5 : 112;
-    const wide = (n) => (piles ? 116 + 5 * (Math.min(counts.get(n), 5) - 1) : 118 + 112 * (counts.get(n) - 1));
+    const last = (n) => (size < 1 ? 118 : Math.max(118, wideOf(n) * 0.78));
+    const wide = (n) => last(n) + (piles ? 5 * (Math.min(counts.get(n), 5) - 1) - 2 : 112 * (counts.get(n) - 1));
     return { most: piles ? 5 : Infinity, k: 1, g: Math.max(0, Math.min(4, (room - sumUp(wide, 0)) / 26)), tabs, stepOf: () => each, wide };
   }
 
@@ -62,7 +66,7 @@ export function measure(counts, room, small, close = false) {
   let step = more ? (room - base) / more : 0;
   let most = Infinity;
   if (step < 98 && more && !close) {
-    const tight = measure(counts, room, small, true);
+    const tight = measure(counts, room, size, false, true);
     if (tight.most === Infinity) return tight;
   }
   if (more && step < 98) {
@@ -115,7 +119,7 @@ function build() {
   }, s.short)));
   const searched = h('p', { class: 'td-searched hint' });
   const el = h('div', { class: 'td-desk' }, weeks, run, searched);
-  const mine = { st, el, tray: tr, run, weeks, starts, cards, tabs, rest, restCap, tip, papers, front, searched, shown: new Map(), days: new Map(), say: null, ghosts: [], settled: false, width: 0 };
+  const mine = { st, el, tray: tr, run, weeks, starts, cards, tabs, rest, restCap, tip, papers, front, searched, shown: new Map(), days: new Map(), say: null, ghosts: [], settled: false, sweeps: false, width: 0 };
 
   run.addEventListener('scroll', () => lightWeek(mine), { passive: true });
   tr.addEventListener('pointerover', (e) => point(mine, e.target.closest('.td-p'), e.pointerType !== 'touch'));
@@ -123,7 +127,7 @@ function build() {
     const p = e.target.closest('.td-p');
     if (p && !p.contains(e.relatedTarget)) point(mine, p, false);
   });
-  tr.addEventListener('focusin', (e) => point(mine, e.target.closest('.td-p'), true));
+  tr.addEventListener('focusin', (e) => e.target.matches(':focus-visible') && point(mine, e.target.closest('.td-p'), true));
   tr.addEventListener('focusout', (e) => {
     const p = e.target.closest('.td-p');
     if (p && !p.contains(e.relatedTarget)) point(mine, p, false);
@@ -185,14 +189,23 @@ const title = (d, small) => h('button', {
   onpointerleave: () => placeOf(d.id)?.classList.remove('td-hot'),
 }, small ?? d.title);
 
-// The leaf of a day, its days left and, under them, the titles.
-function drawDay(v, n, { day, papers }, x, step, vis, wide, withLeaf) {
+const appear = (el) => {
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
+};
+
+// The leaf of a day, its days left and, under them, the titles. Given another place, they come up there while the
+// papers slide: sliding too, a title that breaks its lines anew would lie over the next.
+function drawDay(v, n, { day, papers }, x, step, vis, wide, withLeaf, comesUp) {
   let el = v.days.get(n);
   if (!el) v.days.set(n, el = h('div', { class: 'td-day' }));
-  const dense = wide < 66;
+  const dense = wide < TITLE;
   const slim = !dense && wide < 100;
   el.className = ['td-day', n <= 7 && 'soon', dense && 'count', slim && 'slim'].filter(Boolean).join(' ');
   el.dataset.day = day;
+  const now = { x: String(Math.round(x)), widths: `${Math.round(wide)} ${vis > 1 && Math.round(step)}` };
+  const moved = el.dataset.x !== now.x;
+  const reset = el.dataset.widths !== now.widths;
+  Object.assign(el.dataset, now);
   el.style.left = `${x}px`;
   const each = vis === papers.length && (vis === 1 ? !dense : step >= 98);
   const last = wide - (vis - 1) * step;
@@ -210,7 +223,9 @@ function drawDay(v, n, { day, papers }, x, step, vis, wide, withLeaf) {
       h('button', { type: 'button', tabindex: '-1', onclick: () => layOut(day) }, words.papers(papers.length)),
       !slim && h('i', null, pileLine(papers)));
   }
-  clear(el).append(when, h('div', { class: 'td-caps', 'aria-hidden': 'true' }, caps));
+  const under = h('div', { class: 'td-caps', 'aria-hidden': 'true' }, caps);
+  clear(el).append(when, under);
+  if (v.settled && comesUp && (moved || reset)) appear(moved ? el : under);
   return el;
 }
 
@@ -262,7 +277,7 @@ function drawSay(v) {
 }
 
 function lightWeek(v) {
-  if (!phone()) return;
+  if (!v.sweeps) return;
   const { run, starts, weeks } = v;
   const end = run.scrollLeft >= run.scrollWidth - run.clientWidth - 4;
   const at = end && run.scrollLeft ? 3 : Math.max(0, starts.filter((x) => x <= run.scrollLeft + 40).length - 1);
@@ -276,16 +291,34 @@ function layout() {
   const lip = small ? 226 : 300;
   const sunk = 34 * size;
   const pad = small ? 16 : 24;
-  // The strip is what is measured: on a phone the tray itself is as long as its papers.
+  // The desk is what is measured: a swept tray is as long as its papers.
+  const resized = v.width !== v.el.clientWidth;
   v.width = v.el.clientWidth;
-  const room = v.run.clientWidth ? v.run.clientWidth - (small ? 32 : 0) : Math.min(1240, innerWidth - 2 * (small ? 16 : 24));
+  const room = v.width || Math.min(1240, innerWidth - 2 * pad);
   const loaded = st.phase !== 'loading' && st.phase !== 'failed';
   const by = loaded ? byLeft() : new Map();
   const counts = loaded ? new Map([...by].map(([n, { papers }]) => [n, papers.length])) : SAMPLE;
   const missing = loaded && !searching() ? unlisted() : 0;
   const restAt = Math.max(0, Math.min(DAYS, ...by.keys()) - 4);
   const restWidth = missing ? widthAt(restAt, size) : 0;
-  const m = measure(counts, room - 2 * pad - (missing ? restWidth + 8 : 0), small);
+  const inner = room - 2 * pad - (missing ? restWidth + 8 : 0);
+  let sweeps = small;
+  let m = measure(counts, inner, size, sweeps);
+  // A narrow window whose days have no room for a title sweeps too. While the list is read again it stays as it is.
+  if (!small && matchMedia('(width < 1060px)').matches && (st.phase === 'loading' ? v.sweeps : m.k < 1 && m.wide() < TITLE)) {
+    sweeps = true;
+    m = measure(counts, inner, size, sweeps);
+  }
+  const turned = v.settled && sweeps !== v.sweeps;
+  const onWeeks = v.weeks.contains(document.activeElement);
+  v.sweeps = sweeps;
+  v.el.classList.toggle('td-sweeps', sweeps);
+  // Another form of the tray comes in at once: papers sliding from one to the other would come from nowhere.
+  if (turned) {
+    v.settled = false;
+    v.el.classList.remove('td-settled');
+    appear(v.run);
+  }
 
   let x = pad;
   let z = 10;
@@ -323,12 +356,12 @@ function layout() {
           Object.assign(el.style, { left: `${x + j * step}px`, top: `${lip + sunk - w * RATIO}px`, width: `${w}px`, zIndex: String(z + j) });
           el.style.setProperty('--td-r', `${TILT[(tilt + j) % 8] * (step < 98 && vis > 1 ? 0.5 : 1)}deg`);
           el.style.setProperty('--td-pale', ((1 - n / DAYS) * 0.42).toFixed(2));
-          if (!had && v.settled && !matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
+          if (!had && v.settled) appear(el);
         });
         z += vis;
         tilt += vis;
         const withLeaf = x - leafEnd > 8;
-        dayEls.push(drawDay(v, n, day, x, step, vis, wide, withLeaf));
+        dayEls.push(drawDay(v, n, day, x, step, vis, wide, withLeaf, !resized));
         usedDays.add(n);
         if (withLeaf) leafEnd = x + 44;
       }
@@ -341,7 +374,7 @@ function layout() {
       x += restWidth + 8;
     }
     if (m.k === 1) x = Math.max(x, start + m.tabs[si]);
-    if (si === 3 && small) width = Math.max(room, x + pad);
+    if (si === 3 && sweeps) width = Math.max(room, x + pad);
     v.starts[si] = start - pad;
     const right = si === 3 ? width - pad : x;
     Object.assign(v.cards[si].style, { left: `${start - 6}px`, width: `${Math.max(0, right - start) + 2}px`, height: `${top + 20}px`, zIndex: String(1 + si) });
@@ -381,15 +414,22 @@ function layout() {
   v.searched.textContent = v.searched.hidden ? '' : words.onlyNewest(st.rows.length);
 
   // Where there is something to say on the front, the tray keeps to the screen, so that the words are on it.
-  const swept = small && (st.phase === 'ready' || st.phase === 'loading');
+  const swept = sweeps && (st.phase === 'ready' || st.phase === 'loading');
   v.tray.style.width = swept && width > room ? `${width}px` : '';
-  v.el.classList.toggle('td-still', small && !swept);
+  v.el.classList.toggle('td-still', sweeps && !swept);
   v.el.classList.toggle('td-broken', st.phase === 'failed');
   v.el.classList.toggle('td-waiting', st.phase === 'loading');
   lightWeek(v);
   // What moves does so only once it stood somewhere.
   if (!v.settled && v.el.isConnected && loaded) requestAnimationFrame(() => requestAnimationFrame(() => { v.settled = true; v.el.classList.add('td-settled'); }));
-  queueMicrotask(rove);
+  queueMicrotask(() => {
+    rove();
+    if (view !== v) return;
+    const at = document.activeElement;
+    // The week buttons go with the sweeping.
+    if (onWeeks && !sweeps) stops()[0]?.querySelector('.td-face').focus({ preventScroll: true });
+    else if (turned && sweeps && v.papers.contains(at)) at.closest('.td-p')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
 }
 
 export function drawTray() {
@@ -425,7 +465,7 @@ document.addEventListener('focusin', (e) => {
   }
   current = p.dataset.id;
   rove();
-  if (phone()) p.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (view?.sweeps) p.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 });
 
 document.addEventListener('keydown', (e) => {

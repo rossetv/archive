@@ -31,9 +31,12 @@ async function pictures(page) {
   await page.route(/\/api\/documents\/9\d{4}\/(thumb|pages)\b/, (route) => route.fulfill({ contentType: 'image/png', body: PNG }));
 }
 
-async function open(page, days, { total } = {}) {
+// first: the title of the first paper, where it must be told from the rest.
+async function open(page, days, { total, first } = {}) {
   await pictures(page);
-  await page.route('**/api/trash', (route) => route.fulfill({ json: { documents: rows(days), total: total ?? days.length, waiting: 0, seen: 's' } }));
+  const documents = rows(days);
+  if (first) documents[0].title = first;
+  await page.route('**/api/trash', (route) => route.fulfill({ json: { documents, total: total ?? days.length, waiting: 0, seen: 's' } }));
   await page.goto('/#/trash');
   await expect(tray(page)).toBeVisible();
 }
@@ -150,4 +153,71 @@ test('papers past their day are counted, picked and laid out with today’s', as
   await expect(pile).toHaveAttribute('aria-label', /^30 papers/);
   await pile.press('Enter');
   await expect(page.locator('.td-laid .td-p')).toHaveCount(30);
+});
+
+test('an upright tablet sweeps a tray too full for titles, and shows it whole again once there is room', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await open(page, Array.from({ length: 20 }, (_, i) => 30 - Math.floor(i * 1.5)), { first: 'Tent poles' });
+  const weeks = page.getByRole('group', { name: 'Days left' });
+  await expect(tray(page).locator('.td-cap button')).toHaveCount(20);
+  await noSidewaysScroll(page);
+  const last = paper(page, FIRST + 19);
+  await expect(last).not.toBeInViewport();
+  await weeks.getByRole('button', { name: 'Last week' }).click();
+  await expect(last).toBeInViewport({ ratio: 0.6 });
+  await expect(weeks.getByRole('button', { name: 'Last week' })).toHaveAttribute('aria-pressed', 'true');
+  // The arrows go round the end, and the first paper comes into sight.
+  await last.locator('[data-role="name"]').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(paper(page, FIRST)).toBeInViewport({ ratio: 0.6 });
+
+  const search = page.getByRole('searchbox', { name: 'Search the Trash' });
+  await search.fill('tent');
+  await expect(weeks).toBeHidden();
+  await expect(tray(page).locator('.td-p')).toHaveCount(1);
+  await expect(search).toBeFocused();
+  await search.fill('');
+  await expect(weeks).toBeVisible();
+
+  // Wide enough, it is whole, and what had the focus does not lose it to nothing.
+  await weeks.getByRole('button', { name: 'Last week' }).focus();
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await expect(weeks).toBeHidden();
+  await expect(tray(page).locator('.td-p button:focus')).toHaveCount(1);
+});
+
+test('titles never lie over each other while the papers close up', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'A phone’s papers keep their widths');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await trashAs(page);
+  await page.goto('/#/trash');
+  await expect(page.locator('.td-settled')).toBeVisible();
+  await page.evaluate(() => {
+    window.over = new Set();
+    const look = () => {
+      const all = [...document.querySelectorAll('.td-cap button')].map((b) => ({ text: b.textContent, box: b.getBoundingClientRect() }));
+      all.forEach((a, i) => all.slice(i + 1).forEach((b) => {
+        if (a.box.left < b.box.right - 1 && b.box.left < a.box.right - 1) window.over.add(`${a.text} / ${b.text}`);
+      }));
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await tray(page).getByRole('button', { name: 'Put back Under-12s fixtures 17 Nov 2026' }).click();
+  await expect(tray(page).locator('.td-cap')).toHaveCount(8);
+  await page.locator('.td-tray').evaluate((el) => Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  expect(await page.evaluate(() => [...window.over])).toEqual([]);
+});
+
+test('the title of the next paper turns amber for the keyboard, not after a press', async ({ page }) => {
+  await trashAs(page);
+  await page.goto('/#/trash');
+  const titleOf = (i) => tray(page).locator(`.td-cap button[data-for="${FIRST + i}"]`);
+  await tray(page).getByRole('button', { name: 'Put back Under-12s fixtures 17 Nov 2026' }).click();
+  await page.mouse.move(0, 0);
+  await expect(paper(page, FIRST + 7).locator('[data-role="name"]')).toBeFocused();
+  const plain = await titleOf(10).evaluate((el) => getComputedStyle(el).color);
+  await expect(titleOf(7)).toHaveCSS('color', plain);
+  await page.keyboard.press('ArrowRight');
+  await expect(titleOf(8)).not.toHaveCSS('color', plain);
 });

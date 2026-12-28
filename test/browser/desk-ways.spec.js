@@ -1,0 +1,183 @@
+// The ways into the desk and the grown pile from elsewhere, and where each leads back to.
+const { test, expect } = require('./support/fixtures');
+const { newPDF, filed } = require('./support/documents');
+const { bar, rows } = require('./support/pile');
+const { answerFirstPages, signIn } = require('./support/session');
+const { openQuestion } = require('./support/helpers');
+
+// Papers are added and settled, so each test has an Archive of its own.
+test.use({ ownStandin: true });
+test.describe.configure({ mode: 'parallel' });
+
+const grown = (page) => page.getByRole('dialog', { name: 'Papers that need you' });
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const at = (page, hash) => expect.poll(() => page.evaluate(() => location.hash)).toBe(hash);
+const desk = (page) => page.getByRole('heading', { level: 1, name: 'Activity' });
+const cross = (page) => button(grown(page), 'Close').click();
+
+// Papers the AI could not read, so that they wait for a look.
+async function unread(page, standin, count) {
+  const headers = { 'X-Archive': '1', Origin: standin.url };
+  await standin.control('/ai', { mode: 'error400' });
+  const ids = [];
+  for (let i = 0; i < count; i++) {
+    const added = await page.request.post('/api/documents', { headers, multipart: { files: newPDF(standin) } });
+    const [{ document_id: id }] = (await added.json()).results;
+    await filed(page, id);
+    ids.push(id);
+  }
+  await standin.control('/ai', { mode: 'ok' });
+  return ids;
+}
+
+// The same, waiting over a doubt, and the pile holds nothing else. Each is asked for its title unless ask is false.
+async function asked(page, standin, count, { ask = true } = {}) {
+  const ids = await unread(page, standin, count);
+  const doubts = ask ? [{ field: 'title', why: 'The top is cut off', guess: null, others: [] }] : [];
+  for (const id of ids) {
+    await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({ json: { cause: 'doubt', can_retry: false, reason: 'Not sure', doubts } }));
+    // The document's own page words what waits by its cause.
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const response = await route.fetch();
+      const doc = await response.json();
+      await route.fulfill({ response, json: doc.status === 'needs' ? { ...doc, cause: 'doubt', can_retry: false } : doc });
+    });
+  }
+  await rows(page, (docs) => docs.filter((d) => ids.includes(d.id)));
+  return ids;
+}
+
+async function answer(page, title) {
+  await expect(bar(page)).toBeVisible();
+  // A press this soon after a question appears is ignored.
+  await page.waitForTimeout(400);
+  await button(bar(page), 'Something else…').click();
+  const field = bar(page).getByRole('textbox', { name: 'Title' });
+  await field.fill(title);
+  await field.press('Enter');
+}
+
+test('the Library’s card opens the pile, which Back and the last answer lead out of to the Library', async ({ page, standin }) => {
+  await asked(page, standin, 2);
+  await page.goto('/#/library');
+  const review = page.getByRole('button', { name: /^Review \d+$/ });
+  await review.click();
+  await expect(grown(page)).toBeVisible();
+  await page.goBack();
+  await expect(grown(page)).toHaveCount(0);
+  await at(page, '#/library');
+
+  await review.click();
+  await answer(page, 'First');
+  await expect(bar(page)).toContainText('1 left');
+  await answer(page, 'Second');
+  await at(page, '#/library');
+  await expect(page.locator('.toasts')).toContainText('2 papers filed');
+});
+
+test('a document’s questions open the pile at it, and closing or answering leads back to the document', async ({ page, standin }) => {
+  const [id] = await asked(page, standin, 1);
+  await page.goto(`/#/doc/${id}`);
+  const review = button(page, 'Review');
+  const press = async () => {
+    await openQuestion(page);
+    await expect(review).toBeVisible();
+    // A press this soon after the questions appear is ignored.
+    await page.waitForTimeout(400);
+    await review.click();
+  };
+  await press();
+  await at(page, `#/review/${id}`);
+  await cross(page);
+  await at(page, `#/doc/${id}`);
+
+  await press();
+  await answer(page, 'Summer fair');
+  await at(page, `#/doc/${id}`);
+  await expect(page.locator('.toasts')).toContainText('1 paper filed');
+});
+
+test('a document’s notice of why it waits opens the pile at it, and leads back', async ({ page, standin }) => {
+  const [id] = await asked(page, standin, 1, { ask: false });
+  await page.goto(`/#/doc/${id}`);
+  await openQuestion(page);
+  await button(page, 'Review').click();
+  await expect(grown(page)).toBeVisible();
+  await at(page, `#/review/${id}`);
+  await cross(page);
+  await expect(grown(page)).toHaveCount(0);
+  await at(page, `#/doc/${id}`);
+});
+
+test('the upload tray opens the pile at its file, and leads back to the Library or to the desk', async ({ page, standin }) => {
+  await standin.control('/ai', { mode: 'error400' });
+  await page.goto('/#/library');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: /^(Upload|Add)$/ }).first().click();
+  await (await chooser).setFiles(newPDF(standin));
+  const review = page.getByRole('link', { name: /^Review / });
+  await review.click();
+  await expect(grown(page)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/^#\/review\/\d+$/);
+  await cross(page);
+  await at(page, '#/library');
+
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await expect(desk(page)).toBeVisible();
+  await review.click();
+  await expect(grown(page)).toBeVisible();
+  await page.goBack();
+  await expect(grown(page)).toHaveCount(0);
+  await at(page, '#/activity');
+});
+
+test.describe('an old link opened signed out', () => {
+  test.use({ user: null });
+
+  const links = {
+    Activity: async () => ['#/activity', async (page) => expect(desk(page)).toBeVisible()],
+    'a held email': async (page, standin) => {
+      const { session } = standin.info.alex;
+      const cookie = { Cookie: `__Host-archive=${session}` };
+      const { held } = await (await page.request.get('/api/activity', { headers: cookie })).json();
+      return [`#/activity/${held[0].id}`, async () => expect(page.getByRole('dialog').getByText(held[0].subject).first()).toBeVisible()];
+    },
+    Review: async () => ['#/review', async (page) => expect(grown(page)).toBeVisible()],
+    'Review at one document': async (page, standin) => {
+      const cookie = { Cookie: `__Host-archive=${standin.info.alex.session}` };
+      const { documents } = await (await page.request.get('/api/documents?status=needs', { headers: cookie })).json();
+      // Not the one Review would open by itself.
+      const { id } = documents.at(-1);
+      return [`#/review/${id}`, async () => { await expect(grown(page)).toBeVisible(); await at(page, `#/review/${id}`); }];
+    },
+  };
+
+  for (const [name, link] of Object.entries(links)) {
+    test(`${name} opens after signing in, and closes to the desk`, async ({ page, standin, expectError }) => {
+      await answerFirstPages(page);
+      expectError(401, '/api/me');
+      const [hash, shows] = await link(page, standin);
+      await page.goto(`/${hash}`);
+      await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+      await page.getByRole('link', { name: 'Use email and password' }).click();
+      await signIn(page, standin, 'alex');
+      await shows(page);
+      if (hash === '#/activity') return;
+      await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+      await at(page, '#/activity');
+      await expect(desk(page)).toBeVisible();
+    });
+  }
+});
+
+test('the Library’s card with nothing to review leads to the desk, and Back returns to the Library', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=1')).json();
+  const arriving = documents.map((d) => ({ ...d, status: 'processing' }));
+  await page.route('**/api/arrivals', (route) => route.fulfill({ json: { processing: arriving, processing_total: 1, needs_look: [], needs_look_total: 0 } }));
+  await page.goto('/#/library');
+  await page.locator('.arrivals').getByRole('link', { name: 'Activity' }).click();
+  await expect(desk(page)).toBeVisible();
+  await page.goBack();
+  await at(page, '#/library');
+});

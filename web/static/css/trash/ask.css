@@ -34,3 +34,23 @@
 .td-goes p span { display: block; }
 .td-goes .td-again { gap: var(--space-6); margin-top: var(--space-10); }
 .td-unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- under "Claude asks": two of the papers, and the note lying on them ---------- */
+.td-ask { position: relative; isolation: isolate; display: flow-root; width: 412px; max-width: 100%; min-height: 210px; margin: var(--space-28) auto 0; }
+.td-ask h2 { position: absolute; top: 0; left: 0; margin: 0; font-size: var(--font-size-headline); line-height: 24px; letter-spacing: var(--letter-spacing-headline); }
+.td-asked { position: absolute; top: 38px; left: 0; }
+.td-asked .td-p { position: absolute; top: 0; left: 0; width: 124px; --td-r: -4deg; }
+.td-asked .td-p + .td-p { top: -4px; left: 50px; --td-r: 2.5deg; }
+.td-asked .td-p:only-child { top: -2px; left: 20px; }
+.td-ask .art-note.td-note { z-index: 40; width: 280px; margin: 30px 0 0 auto; transform: rotate(1.6deg); }
+.td-ask .art-note.td-note:has(.td-else) { margin-top: var(--space-8); padding-top: var(--space-14); }
+.td-ask .td-note:has(.td-else) .td-q { margin-bottom: var(--space-6); }
+.td-ask .td-note:has(.td-else) .td-opts { margin-top: var(--space-8); }
+@media (width >= 1288px) { .td-ask { margin-right: 0; } }
+@media (width < 700px) {
+  .td-ask { width: 100%; min-height: 218px; }
+  .td-asked .td-p { width: 112px; }
+  .td-asked .td-p + .td-p { left: 28px; }
+  .td-ask .art-note.td-note { width: 262px; margin-right: var(--space-2); padding: var(--space-16) var(--space-14) var(--space-12); }
+  .td-ask .td-note .td-which { gap: var(--space-6); min-height: 26px; font-size: var(--font-size-footnote); }
+}

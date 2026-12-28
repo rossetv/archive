@@ -2,7 +2,7 @@
 import { h } from '../dom.js';
 import { asked, kept, may, st, toggle } from './state.js';
 import { agree, askAgain, putBack, onItsWay } from './actions.js';
-import { grow, layOut } from './place.js';
+import { grow, layOut, where } from './place.js';
 import { paper } from './paper.js';
 import { face, leaf } from './things.js';
 import * as words from './words.js';
@@ -132,11 +132,12 @@ export function goes(d, { size = 'large', from } = {}) {
   return box;
 }
 
+// A day laid out takes the desk's place, and Claude's own day has the answers with it.
 export function drawAsk() {
   const papers = asked();
-  if (!papers.length) return null;
+  if (!papers.length || where().day) return null;
   return h('section', { class: 'td-ask', 'aria-label': 'Claude asks' },
     h('h2', null, 'Claude asks'),
-    h('div', { class: 'td-asked' }, papers.slice(0, 2).map((d) => paper(d, { flat: true }))),
+    h('div', { class: 'td-asked' }, papers.slice(0, 2).map((d) => paper(d, { flat: true, width: 124 }))),
     question(papers));
 }

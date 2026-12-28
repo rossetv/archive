@@ -158,6 +158,36 @@ test('a refresh that settles one brings the next, though the keyboard was on it'
   await expect(lines(page)).toContainText(`and ${TITLES.length - 2} more`);
 });
 
+test('"and 2 more" turns the note to each instruction in turn, by key, and a refresh keeps the one on show', async ({ page }) => {
+  let from = 0;
+  await answer(page, (json) => ({ ...json, rules_need: json.rules_need.slice(from, 3) }));
+  const [, second, third] = (await activity(page)).rules_need;
+  await page.goto('/#/activity');
+  const more = lines(page).getByRole('button', { name: 'and 2 more' });
+  await more.focus();
+  for (const [title, act, href] of [[TITLES[1], 'Fix', `#/settings/rules/${second.id}`], [TITLES[2], 'Fix', '#/settings/collections/2']]) {
+    await page.keyboard.press('Enter');
+    await expect(lines(page)).toContainText(title);
+    await expect(more).toBeFocused();
+    await expect(lines(page).getByRole('link', { name: `${act}: ${title}` })).toHaveAttribute('href', href);
+  }
+  await page.keyboard.press('Enter');
+  await expect(lines(page).getByRole('link', { name: `Settle: ${TITLES[0]}` })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(lines(page)).toContainText(TITLES[2]);
+  // The first is settled elsewhere: the third stays.
+  from = 1;
+  await page.evaluate(() => { dispatchEvent(new Event('archive:uploaded')); });
+  await expect(lines(page).getByRole('button', { name: 'and 1 more' })).toBeVisible();
+  await expect(lines(page)).toContainText(TITLES[2]);
+  // A press this soon after the note came is meant for what lay there before.
+  await page.waitForTimeout(400);
+  await lines(page).getByRole('link', { name: `Fix: ${TITLES[2]}` }).click();
+  await expect(page).toHaveURL(/#\/settings\/collections\/2$/);
+  expect(third.numbers).toEqual([2]);
+});
+
 for (const user of ['sam', 'robin']) {
   test.describe(`${user}, who may not change rules`, () => {
     test.use({ user });

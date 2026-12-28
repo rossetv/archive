@@ -1,10 +1,11 @@
 // What can stand in the pile's place besides papers and envelopes, and the instruction's note that lies on the pile.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
+import { redraw } from '../activity.js';
 import { openPicker } from '../upload.js';
 import { keepClear } from './pile.js';
 import { cup } from './things.js';
-import { A, guarded, rulesOf } from './ui.js';
+import { A, guarded, newlyThere, rulesOf } from './ui.js';
 
 // A clash of two instructions, or an instruction or rule that can't work: what it is called and where it is put right.
 const RULES = {
@@ -13,12 +14,34 @@ const RULES = {
   attribute: (r) => [`The rule for ${r.name} can’t work`, `#/settings/attributes/${r.id}`],
 };
 
-// What names the first of them, so that the next one is another note, even under the keyboard.
-const keyOf = ([r]) => `rule ${r.list} ${r.id || r.numbers[0]}`;
+// What names one of them, so that the next one is another note, even under the keyboard.
+const keyOf = (r) => `rule ${r.list} ${r.id || r.numbers[0]}`;
 
-// The first of them, and how many more wait behind it.
+// The one on show: the one turned to while it still waits, else the first.
+function shown() {
+  const rules = rulesOf(A.st);
+  const at = Math.max(0, rules.findIndex((r) => keyOf(r) === A.st.rule));
+  A.st.rule = keyOf(rules[at]);
+  return { rules, at, r: rules[at] };
+}
+
+// What a note was built from: it is drawn again when that changes, under the keyboard too.
+const builtFrom = (look) => { const { rules, r } = shown(); return JSON.stringify([look, rules.length, r]); };
+
+// Turns the note to the next one, round and round.
+function turn() {
+  const { rules, at } = shown();
+  A.st.rule = keyOf(rules[(at + 1) % rules.length]);
+  // What was meant for this note is not to land on the next.
+  newlyThere();
+  redraw();
+  document.querySelector('.rule-need [data-f="more"]')?.focus({ preventScroll: true });
+}
+
+// One of them, and how many more wait behind it.
 function noteOf(cls) {
-  const [r, ...more] = rulesOf(A.st);
+  const { rules, r } = shown();
+  const more = rules.length - 1;
   const [title, page] = RULES[r.list](r);
   const clash = r.numbers.length > 1;
   const act = clash ? 'Settle' : 'Fix';
@@ -28,12 +51,12 @@ function noteOf(cls) {
     e.preventDefault();
     guarded(() => A.st.ctx.navigate(page))(e);
   };
-  return h('article', { class: ['dk-note', 'rule-need', cls], 'data-key': keyOf([r]) },
+  return h('article', { class: ['dk-note', 'rule-need', cls], 'data-key': keyOf(r), 'data-as': builtFrom(cls) },
     h('b', null, h('bdi', null, title)),
     h('p', null, h('bdi', null, r.reason)),
     clash && h('small', null, `For now, instruction ${r.numbers[0]} wins.`),
     h('a', { class: ['dk-nb', cls !== 'dk-clash' && 'strong'], href: page, 'data-f': 'rule', 'aria-label': `${act}: ${title}`, onclick: go }, act),
-    more.length > 0 && h('small', { class: 'rv-rest' }, `and ${more.length} more`));
+    more > 0 && h('small', { class: 'rv-rest' }, h('button', { type: 'button', 'data-f': 'more', onclick: turn }, `and ${more} more`)));
 }
 
 const clear = (what, look, ...inside) => h('section', { class: ['dk-clear', look], 'data-key': what }, inside);
@@ -54,7 +77,7 @@ function firstPaper() {
 
 // what: 'rule', an instruction alone; 'new', an Archive nothing has come into; 'cup', nothing needs anybody.
 export function rest(what) {
-  if (what === 'rule') return h('section', { class: 'dk-alone', 'data-key': keyOf(rulesOf(A.st)) }, noteOf());
+  if (what === 'rule') return h('section', { class: 'dk-alone', 'data-key': keyOf(shown().r), 'data-as': builtFrom('alone') }, noteOf());
   return what === 'new' ? firstPaper() : nothing();
 }
 

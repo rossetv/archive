@@ -14,6 +14,9 @@
 .dk-alone .dk-note small { font-size: var(--font-size-body); color: #4f4430; overflow-wrap: anywhere; }
 .dk-alone .dk-note .dk-nb { min-height: 44px; margin: 18px 0 0; border-radius: 22px; font-size: var(--font-size-body); }
 .dk-alone .dk-note > small.rv-rest { margin-top: 12px; font-size: var(--font-size-footnote); text-align: center; }
+.dk-note .rv-rest button { position: relative; }
+.dk-note .rv-rest button::after { content: ''; position: absolute; inset: -8px 0; }
+@media (hover: hover) { .dk-note .rv-rest button:hover { text-decoration: underline; } }
 
 /* ---- a new Archive ---- */
 .dk-space { display: grid; place-items: center; width: 230px; aspect-ratio: 210 / 297; border: 2px dashed var(--colour-line-strong); border-radius: 6px; color: var(--colour-text-tertiary); rotate: -2deg; }

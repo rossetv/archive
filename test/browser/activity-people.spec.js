@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, ready } = require('./support/helpers');
 
 test.use({ standinFlags: ['-attributes', 'settings'], ownStandin: true });
 
@@ -48,6 +48,7 @@ test('a deleted Sender is undone here, and the senders and the accounts’ names
   await noSidewaysScroll(page);
   // What the app knows of the attributes is asked for again.
   const asked = page.waitForRequest('**/api/me');
+  await ready(page);
   await row.getByRole('button', { name: 'Undo' }).click();
   await asked;
   await expect(said(page, 'Brought back the attribute ‘Sender’')).toBeVisible();
@@ -63,6 +64,7 @@ test('a merge of Club into Team is undone here', async ({ page, standin }) => {
 
   await openList(page);
   await openGroups(page);
+  await ready(page);
   await change(page, 'Merged the attribute ‘Club’ into ‘Team’').getByRole('button', { name: 'Undo' }).click();
   await expect(said(page, 'Took the attribute ‘Club’ out of ‘Team’ again')).toBeVisible();
   expect((await byName(page, 'Club')).documents).toBe(club.documents);
@@ -80,6 +82,7 @@ test('undoing an add that documents carry shows what they lose, and only the red
   const dialog = page.getByRole('dialog', { name: 'Undo and delete?' });
 
   const refused = () => page.waitForRequest('**/undo').then((r) => expectError(409, new URL(r.url()).pathname));
+  await ready(page);
   let asked = refused();
   await undo.click();
   await asked;
@@ -109,6 +112,7 @@ test('an undo that is refused says why, and the row stays', async ({ page, stand
   await openGroups(page);
   const row = change(page, 'Renamed the attribute ‘Club’ to ‘Society’');
   const asked = page.waitForRequest('**/undo').then((r) => expectError(409, new URL(r.url()).pathname));
+  await ready(page);
   await row.getByRole('button', { name: 'Undo' }).click();
   await asked;
   await expect(said(page, 'Undo the later change to “Circle” first')).toBeVisible();
@@ -139,6 +143,7 @@ test('an undo answered after leaving Activity is still said, and the attributes 
   });
   await openList(page);
   const asked = page.waitForRequest('**/api/changes/p1/undo');
+  await ready(page);
   await page.getByRole('button', { name: 'Undo' }).click();
   await asked;
   await page.evaluate(() => { location.hash = '#/library'; });
@@ -175,6 +180,7 @@ test('five rules changed one after another are one line, each with its own Undo,
   await expect(line).toContainText('Show 5');
   await line.click();
   const second = page.locator('.chg-row').nth(1);
+  await ready(page);
   await second.getByRole('button', { name: 'Undo' }).click();
   await expect(second).toContainText('Undone');
   await expect(second.locator('[data-act="undo"]')).toBeFocused();

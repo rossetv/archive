@@ -15,7 +15,7 @@ export function mount(b) {
   window.fed = [];
 }
 export const feed = (data, asked) => window.fed.push(asked);
-export const grow = () => {}, shrink = () => {}, move = () => {}, unmount = () => {};
+export const grow = () => {}, shrink = () => {}, move = () => {}, unmount = () => {}, keepClear = () => {};
 export const mayLeave = () => window.mayLeave?.() ?? true;
 export const lies = () => (!A.st.data.needs_look_total ? '' : A.st.ctx.can('edit') ? 'mine' : 'others');
 `;

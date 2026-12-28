@@ -1,7 +1,7 @@
 // From the box to Activity: what somebody asks for in plain words, what happens to the documents already filed, and
 // where it is read back and undone.
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, ready } = require('./support/helpers');
 
 // gpt-6-luna has a known price; -american adds spellings for an instruction to change.
 test.use({ standinFlags: ['-attributes', 'settings', '-american', '-model', 'gpt-6-luna'], ownStandin: true });
@@ -152,6 +152,7 @@ test('a run is stopped part way and undone in Activity, and its instruction stay
 
   await activity(page);
   const listed = row(page, 'Filed again by the instruction “Keep titles short');
+  await ready(page);
   await listed.getByRole('button', { name: 'Undo' }).click();
   await expect(listed).toContainText('Undone');
   await home(page);

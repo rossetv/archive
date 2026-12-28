@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
-const { noSidewaysScroll, SOON } = require('./support/helpers');
+const { noSidewaysScroll, ready, SOON } = require('./support/helpers');
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const radio = (scope, name) => scope.getByRole('radio', { name: new RegExp(`^${name}`) });
@@ -9,10 +9,9 @@ const panel = (page) => page.getByRole('dialog', { name: 'Held mail' });
 const envelope = (page, subject) => page.getByRole('button', { name: `Open “${subject}”` });
 const toast = (page) => page.locator('.toast');
 
-// What has just come into its place drops a press for a moment, as it was meant for what stood there before.
 const press = async (page, target, key) => {
   await expect(target).toBeVisible();
-  await page.waitForTimeout(400);
+  await ready(page);
   if (key) await target.press(key);
   else await target.click();
 };
@@ -124,16 +123,16 @@ test('Enter held on Discard on the desk discards one letter', async ({ page }) =
   });
   await page.goto('/#/activity');
   await expect(post(page)).toBeVisible();
-  await page.waitForTimeout(400);
+  await ready(page);
   await button(post(page), 'Discard').focus();
   await page.keyboard.down('Enter');
   await expect(envelope(page, 'First')).toHaveCount(0);
   await expect(button(post(page), 'Discard')).toBeFocused();
   // The key repeats once the next letter's button is old enough to take a press.
-  await page.waitForTimeout(400);
+  await ready(page);
   await page.keyboard.down('Enter');
   await page.keyboard.up('Enter');
-  await page.waitForTimeout(400);
+  await ready(page);
   expect([...gone]).toEqual([9000]);
 });
 

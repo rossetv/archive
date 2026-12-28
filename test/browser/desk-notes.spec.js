@@ -2,7 +2,7 @@
 const { test, expect } = require('./support/fixtures');
 const { connectClaude } = require('./support/claude');
 const { addDocument } = require('./support/documents');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, ready } = require('./support/helpers');
 
 const at = (minute) => `2026-01-05T12:${String(minute).padStart(2, '0')}:00Z`;
 const change = (id, minute, more) => ({ id, at: at(minute), what: `Renamed tag ‘${id}’`, documents: 0, who: 'Alex', maker: 1, undo: `/api/changes/${id}/undo`, claude: false, ...more });
@@ -24,8 +24,6 @@ async function desk(page, changed, entries = []) {
 
 const note = (page, what) => page.locator('.dk-notes .dk-note', { hasText: what });
 const said = (page, text) => page.locator('.toasts .msg').filter({ hasText: text });
-// What has just come into its place drops a press for a moment, as it was meant for what stood there before.
-const ready = (page) => page.waitForTimeout(400);
 
 // Opens what `first` names and presses the others the moment they are there, as a second click or tap would. Gives
 // what each then says of being at work.

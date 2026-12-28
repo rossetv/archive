@@ -104,4 +104,7 @@ async function closeQuestion(page) {
 // or its leaving would pass it.
 const SOON = { timeout: 2_000 };
 
-module.exports = { SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };
+// What has just come into its place on Activity drops a press for a moment, as it was meant for what stood there before.
+const ready = (page) => page.waitForTimeout(400);
+
+module.exports = { ready, SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };

@@ -1,7 +1,7 @@
 const { test, expect } = require('./support/fixtures');
 const { connectClaude } = require('./support/claude');
 const { addDocument } = require('./support/documents');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, ready } = require('./support/helpers');
 
 const openList = (page) => page.goto('/#/activity/lately');
 
@@ -25,6 +25,7 @@ test('what Claude changed is listed on Activity, and Undo takes it back', async 
   const trashed = page.locator('.of-lately [data-change]', { hasText: `Moved ‘${title}’ to Trash` });
   await expect(page.locator('.of-lately [data-change]', { hasText: `Set sender to ‘${name}’` })).toBeVisible();
   await noSidewaysScroll(page);
+  await ready(page);
   await trashed.getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('.toasts')).toContainText('Brought back 1 document from Trash');
   await expect(trashed).toContainText('Undone');
@@ -158,6 +159,7 @@ test('a change’s note stays where its Undo was pressed, though a document come
   const row = page.locator('.chg-row', { hasText: 'Set sender on c0' });
   await bringTo(row, 0.4);
   const before = await middle(row);
+  await ready(page);
   await row.getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('.dk-doc[data-k="doc-999"]')).toBeAttached();
   expect(Math.abs(await middle(row) - before)).toBeLessThan(2);

@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, ready } = require('./support/helpers');
 
 // gpt-6-luna has a known price, and a run changes values, so each test has a stand-in of its own.
 test.use({ standinFlags: ['-attributes', 'settings', '-model', 'gpt-6-luna'], ownStandin: true });
@@ -92,6 +92,7 @@ test('the row’s Undo leaves a value changed since, and says so', async ({ page
     await call('PATCH', `/api/documents/${both.id}`, { attributes: { [keys[0]]: { id: 'BY-HAND-1' } } });
     await openList(page);
     await openGroups(page);
+    await ready(page);
     await row(page).getByRole('button', { name: 'Undo' }).click();
     // The document put back in part is counted and named, and both are true of it.
     await expect(toast(page, `Put back ${documents.length} documents. 1 has a later change, which stays`)).toBeVisible();
@@ -131,6 +132,7 @@ test('somebody with limited sight is told only of what they see, and nothing unt
     for (const [n, doc] of seen.entries()) {
       await call('PATCH', `/api/documents/${doc.id}`, { attributes: Object.fromEntries(keys.map((key) => [key, { id: `BY-HAND-${n}` }])) });
     }
+    await ready(page);
     await row(page).getByRole('button', { name: 'Undo' }).click();
     await expect(toast(page, 'Nothing you can see was put back')).toBeVisible();
     expect(await filled(call, keys)).toEqual([seen.length, seen.length]);
@@ -162,6 +164,7 @@ test('a closed row leaves the rules page only: the attribute and Activity still 
     await noSidewaysScroll(page);
     await standin.control('/ai', { batch: 'go' });
     const carry = line.getByRole('button', { name: /^Carry on · (about|less than) / });
+    await ready(page);
     await carry.focus();
     await page.keyboard.press('Enter');
     // Its row is gone while it has changed nothing, so where it went is said, and the keyboard keeps a place.
@@ -218,6 +221,7 @@ for (const [what, answer] of [['takes the press', null], ['refuses it', { status
       // A refused press leaves the row and its button, or finds them gone.
       if (answer) expectError(409, `/api/reprocess/${run.id}/retry`);
       await page.route('**/api/reprocess/*/retry', (route) => (answer ? route.fulfill(answer) : route.continue({ url: route.request().url().replace(/retry$/, 'carry-on') })));
+      await ready(page);
       await again.focus();
       await page.keyboard.press('Enter');
       if (answer) {
@@ -240,6 +244,7 @@ test('an undo from Activity by somebody with limited sight says that more may be
     await page.route('**/api/reprocess/*/undo', (r) => r.fulfill({ json: { count: 46, unseen: true, skipped: [] } }));
     await openList(page);
     await openGroups(page);
+    await ready(page);
     await row(page).getByRole('button', { name: 'Undo' }).click();
     await expect(toast(page, 'Put back 46 documents, and any in collections you can’t see')).toBeVisible();
   });

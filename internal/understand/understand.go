@@ -298,7 +298,7 @@ func (r *reader) read(n namer, value string, from, to int, meaning bool) (Readin
 		err = r.others(n, filters, rest)
 	case len(r.kept) > 0:
 		out.Whole = false
-		err = r.apart(filters, sentence)
+		err = r.apart(n, filters, sentence)
 	}
 	if err != nil {
 		return out, err
@@ -591,11 +591,27 @@ func (r *reader) others(n namer, filters []Name, rest []int) error {
 }
 
 // apart are what can be offered where no document has all the words: the
-// filters alone, then each word on its own, the rarest first.
-func (r *reader) apart(filters []Name, sentence bool) error {
+// filters alone, then each word on its own, the rarest first; of a single word,
+// the collections called so.
+func (r *reader) apart(n namer, filters []Name, sentence bool) error {
 	if len(filters) > 0 {
 		if _, err := r.add(Filters, nil, slices.Concat(filters, r.year)); err != nil {
 			return err
+		}
+	}
+	if len(r.kept) == 1 {
+		// The other names a word could be are among the filters already.
+		names, err := r.matching(n, r.kept[0])
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
+			if name.Key != "collection" || r.full() {
+				continue
+			}
+			if _, err := r.add(Filters, nil, append([]Name{name}, r.year...)); err != nil {
+				return err
+			}
 		}
 	}
 	if len(r.kept) < 2 {

@@ -95,7 +95,7 @@ export function question(papers, { size = 'page', by = false, from } = {}) {
     h('h3', { class: 'td-q' }, title),
     !by && h('ul', { class: 'td-whiches' },
       papers.slice(0, papers.length > 2 ? 1 : 2).map(named),
-      papers.length > 2 && h('li', null, h('button', { type: 'button', class: 'td-which', onclick: () => layOut('claude') }, `and ${papers.length - 1} more`))),
+      papers.length > 2 && h('li', null, h('button', { type: 'button', class: 'td-which', 'data-key': `${size}-more`, onclick: () => layOut('claude') }, `and ${papers.length - 1} more`))),
     by && papers.length === 1 && h('p', { class: 'td-by' },
       `Claude${papers[0].moved_by_id ? `, for ${papers[0].moved_by}` : ''}, ${words.since(papers[0].moved_at)}. It stays until somebody decides.`),
     (restore || trash) && h('div', { class: ['td-opts', !(restore && trash) && 'td-one'] },

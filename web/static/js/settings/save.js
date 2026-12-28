@@ -31,6 +31,8 @@
 //   post(resource, fn)   for a request of another form that needs the version, such as adding one instruction:
 //                    fn(copy) makes it, in its turn. Its answer is kept as the resource. Throws what fn throws
 //   words(p, field, resource, change, after)   is p.words()
+//   released()       await it before moving what is on the page: it is there at once, or once a press going on has done
+//                    what it was aimed at. Every save waits for it before it answers
 import { h } from '../dom.js';
 import { api, SAVE_LIMIT } from '../api.js';
 import { askLeave, say, sentence } from './ui.js';
@@ -197,6 +199,49 @@ async function newest(resource) {
   return kept.get(resource);
 }
 
+/* ---------- a press going on ---------- */
+
+// The click comes this long after a finger is lifted at most; often there is none.
+const CLICK_MS = 400;
+let pressing = null; // the pointer that is down, or 'key'
+let behind = [];
+let ending = null; // the wait for the click of a press that is lifted
+
+function letGo() {
+  press(null);
+  const all = behind;
+  behind = [];
+  for (const go of all) go();
+}
+function press(by) {
+  clearTimeout(ending);
+  ending = null;
+  pressing = by;
+}
+// After ms, unless a click comes first.
+function lifted(ms) {
+  if (pressing === null) return;
+  clearTimeout(ending);
+  ending = setTimeout(letGo, ms);
+}
+export const released = () => (pressing === null ? undefined : new Promise((go) => { behind.push(go); }));
+
+const PRESSES = {
+  pointerdown: (e) => { if (e.isPrimary && !e.button) press(e.pointerId); },
+  pointerup: (e) => { if (e.pointerId === pressing) lifted(CLICK_MS); },
+  // Enter clicks on its way down, Space on its way up.
+  keydown: (e) => { if (e.key === ' ' && e.target.closest?.('button')) press('key'); },
+  keyup: (e) => { if (pressing === 'key' && e.key === ' ') lifted(CLICK_MS); },
+  // Once its own handlers have run.
+  click: () => lifted(0),
+  // The rest are presses that end without a click, some without being lifted here.
+  pointercancel: letGo,
+  contextmenu: letGo,
+  pointermove: (e) => { if (e.pointerId === pressing && !e.buttons && !ending) lifted(CLICK_MS); },
+  blur: (e) => { if (e.target === window) letGo(); },
+};
+for (const [type, on] of Object.entries(PRESSES)) addEventListener(type, on, true);
+
 /* ---------- one at a time ---------- */
 
 // Longer than any request that is meant to take long. One without an answer by then is not cut off: the next no longer
@@ -233,11 +278,16 @@ async function made(resource, change, from) {
 }
 
 const save = (resource, change, put, from) => turn(async () => {
-  const body = await made(resource, change, from);
-  if (!Object.keys(body).length) return copyOf(resource);
-  const answer = await (put ? put(body) : send(resource, body));
-  answered(resource, answer, body.version);
-  return answer;
+  try {
+    const body = await made(resource, change, from);
+    if (!Object.keys(body).length) return copyOf(resource);
+    const answer = await (put ? put(body) : send(resource, body));
+    answered(resource, answer, body.version);
+    return answer;
+  } finally {
+    // The press that left a field sent this, and what follows moves and redraws what it is aimed at.
+    await released();
+  }
 });
 
 export const post = (resource, fn) => turn(async () => {

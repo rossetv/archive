@@ -145,11 +145,20 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     advised.load();
     return made;
   };
+  // The offer stays at the top of what is in sight, so the line in hand is brought out from under it.
+  const uncover = () => {
+    const box = slot.nextElementSibling;
+    const line = openNode || document.activeElement.closest('.sb-line');
+    if (!line || !box.matches('.rp-offer')) return;
+    const { top, bottom } = line.getBoundingClientRect();
+    const over = box.getBoundingClientRect();
+    if (top < over.bottom && bottom > over.top) line.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  };
   // And offered for the documents already filed; a move or a delete is neither.
   const written = (before) => {
     tellCount();
     const made = check(before);
-    if (made.length) offer(asking, { subject: { rules: made }, at: p.open ? slot : undefined });
+    if (made.length) offer(asking, { subject: { rules: made }, at: p.open ? slot : undefined }).then(uncover);
   };
 
   const save = async (change) => {
@@ -433,6 +442,7 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
 
   function draw() {
     const active = document.activeElement;
+    const [near] = active?.matches('button.ink') ? [...rowOf].find(([, x]) => x.el.contains(active)) || [] : [];
     const nodes = list.map((r, i) => row(r, i));
     drawn = list.map((r) => [r, r.text]);
     for (const [key] of rowOf) if (!list.includes(key)) rowOf.delete(key);
@@ -445,6 +455,7 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
       kept.after(...nodes.slice(at + 1));
     } else ol.replaceChildren(...nodes);
     if (kept?.contains(active) && document.activeElement !== active) active.focus({ preventScroll: true });
+    else if (near && near !== open) rowOf.get(near)?.el.querySelector('.ink').focus({ preventScroll: true });
     headCount.textContent = list.length > WARNED_FROM ? `${list.length} of ${max} · the higher line wins` : 'The higher line wins';
     openNode?.querySelectorAll('textarea').forEach(fit);
     pairs.refresh();

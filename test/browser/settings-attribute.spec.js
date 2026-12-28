@@ -125,6 +125,20 @@ test.describe('changing', () => {
     await expect(page.getByRole('button', { name: /Check .*filed/ }).first()).toBeVisible();
   });
 
+  test('one press after typing the rule does what it is aimed at, though the rule is saved before it is let go', async ({ page }) => {
+    await open(page, 'Team');
+    await rule(page).fill('The sports team the document is about.');
+    const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes('/api/attributes/'));
+    await page.getByRole('button', { name: 'Ask me' }).hover();
+    await page.mouse.down();
+    await (await saved).finished();
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+    await expect(page.getByRole('button', { name: 'Ask me' })).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => (await byName(page, 'Team')).ask).toBe(true);
+    await expect(page.getByRole('group', { name: 'Saved for new documents' })).toBeInViewport({ ratio: 0.99 });
+  });
+
   test('once the rule is edited, filling the empty ones stays beside checking them all, each its own way', async ({ page }) => {
     await open(page, 'Team');
     const ways = [];

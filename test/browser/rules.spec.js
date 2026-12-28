@@ -359,6 +359,108 @@ test('new words are offered for the documents already filed, and a move is not',
   await expect(offer).toHaveCount(1);
 });
 
+// Down, held for as long as a person does while what the press sent is answered, and up.
+async function slowPress(page, target) {
+  const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/api/rules'));
+  await target.hover();
+  await page.mouse.down();
+  await (await saved).finished();
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+}
+
+test('one press on Done closes the line, though its words are saved before the button is let go', async ({ page }) => {
+  await open(page);
+  await line(page, 2).click();
+  await words(page).fill('Changed words.');
+  await slowPress(page, press(page, 'Done'));
+  await expect(words(page)).toHaveCount(0);
+  await expect(line(page, 2)).toContainText('Changed words.');
+});
+
+test('one press on Down moves the line, though its words are saved before the button is let go', async ({ page }) => {
+  await open(page);
+  const before = await texts(page);
+  await line(page, 2).click();
+  await words(page).fill('Changed words.');
+  await slowPress(page, press(page, 'Down'));
+  await expect.poll(() => texts(page)).toEqual([before[0], before[2], `${heading(before[1])}: Changed words.`, ...before.slice(3)]);
+});
+
+test('one press on another line opens it, though the words of the first are saved before it is let go', async ({ page }) => {
+  await open(page);
+  const before = await texts(page);
+  await line(page, 1).click();
+  await words(page).fill('Changed words.');
+  await slowPress(page, line(page, 3));
+  await expect(words(page)).toHaveValue(before[2].replace(/^[^:]+: /, ''));
+});
+
+test('a finger’s press does what it was aimed at when an earlier save is answered under it', async ({ page, browserName }, testInfo) => {
+  test.skip(!testInfo.project.use.hasTouch || browserName !== 'chromium', 'only Chromium can be given real touches');
+  await open(page);
+  const before = await texts(page);
+  const next = await holdSaves(page);
+  await line(page, 1).click();
+  await words(page).fill('Changed words.');
+  await page.getByRole('heading', { name: 'How to file' }).click();
+  const { x, y, width, height } = await line(page, 3).boundingBox();
+  const touches = await page.context().newCDPSession(page);
+  await touches.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + width / 2, y: y + height / 2 }] });
+  await next();
+  await page.waitForTimeout(150);
+  await touches.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(words(page)).toHaveValue(before[2].replace(/^[^:]+: /, ''));
+});
+
+test('the keyboard stays on the line it has gone to when the words it left are saved', async ({ page }) => {
+  await open(page);
+  const before = await texts(page);
+  const next = await holdSaves(page);
+  await line(page, 2).click();
+  await words(page).fill('Changed words.');
+  await line(page, 3).focus();
+  await next();
+  await expect(page.getByRole('button', { name: /^Check the \d+ filed ones too$/ })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(words(page)).toHaveValue(before[2].replace(/^[^:]+: /, ''));
+});
+
+test('a press that ends without a click holds no save back', async ({ page }) => {
+  await open(page);
+  await line(page, 2).click();
+  await words(page).fill('Changed words.');
+  await page.evaluate(() => {
+    const down = (pointerId) => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, pointerId, buttons: 1 }));
+    down(77);
+    document.body.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, isPrimary: true, pointerId: 77 }));
+    // Let go outside the window, which nobody tells of: the next move has no button down.
+    down(78);
+    document.body.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, isPrimary: true, pointerId: 78, buttons: 0 }));
+  });
+  await words(page).press('Enter');
+  await expect(words(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Check the \d+ filed ones too$/ })).toBeVisible();
+});
+
+test('the offer for the filed documents is in sight after a change far down, and off the line being changed', async ({ page, standin }) => {
+  await theirs(page, standin, () => Array.from({ length: 15 }, (_, i) => ({ text: `Line ${i + 1}: File the papers of kind ${i + 1} by the year they were sent, and name them after who sent them.` })));
+  await open(page);
+  await line(page, 12).click();
+  await words(page).fill('Changed words.');
+  // As far up as it goes, where the offer comes.
+  await words(page).evaluate((el) => el.closest('.sb-line').scrollIntoView({ block: 'start' }));
+  await press(page, 'Down').click();
+  const offer = page.getByRole('group', { name: 'Saved for new documents' });
+  await expect(offer).toBeInViewport({ ratio: 0.99 });
+  await expect(words(page)).toBeInViewport({ ratio: 0.99 });
+  await expect(press(page, 'Done')).toBeInViewport({ ratio: 0.99 });
+  await expect.poll(async () => {
+    const [over, under] = await Promise.all([offer.boundingBox(), page.locator('.p-filing .sb-line.open').boundingBox()]);
+    return over.y + over.height <= under.y;
+  }).toBe(true);
+});
+
 test.describe("the AI's advice", () => {
   const REMIND = 'Remind me before a bill is due.';
   const advice = (page, n) => lines(page).nth(n - 1).locator('.adv');

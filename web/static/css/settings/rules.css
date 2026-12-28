@@ -8,6 +8,10 @@
 .p-filing .sheet-of :focus-visible { outline-color: #a86a00; outline-offset: -2px; }
 .p-filing .offer-slot:empty { display: none; }
 .p-filing .offer-slot { margin: 18px var(--space-12) 0 36px; }
+/* The offer stays in sight however far down the changed line is, and a line brought into view stops below it. */
+.p-filing .sheet-box > .rp-offer { position: sticky; top: var(--space-8); z-index: 3; background: linear-gradient(var(--colour-accent-wash) 0 0), var(--panel); }
+.p-filing .rp-offer { scroll-margin-bottom: var(--space-16); }
+.p-filing .sheet-box:has(> .rp-offer:not([hidden])) .sheet-of * { scroll-margin-top: 150px; }
 
 .p-filing .sb-line { position: relative; display: grid; grid-template-columns: 54px minmax(0, 1fr); padding-right: 26px; border-top: 1px solid var(--colour-ink-line); }
 .p-filing .sb-line > .num { padding-top: var(--space-14); color: var(--colour-ink-secondary); font-size: var(--font-size-footnote); font-variant-numeric: tabular-nums; text-align: center; }

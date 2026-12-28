@@ -4,6 +4,7 @@ import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
 import { loadStyles } from '../shell.js';
 import { addCleanup, dialog, say } from './ui.js';
+import { released } from './save.js';
 
 const STAYS = 'Values you set by hand stay as they are.';
 // An instruction redoes details, and somebody may expect that to file a document elsewhere.
@@ -390,6 +391,7 @@ function offerAt(ctx, subjects, { at, text, n, name }) {
     go.disabled = what.stuck;
   };
   if (!asks) look();
+  box.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   return { close: leave };
 }
 
@@ -403,6 +405,7 @@ export async function offer(ctx, { subject, documents, text = 'Saved for new doc
   // With nothing filed there is nothing to offer, and a panel has said "Saved" itself.
   if (full && n === 0) { if (!at) ctx.toast(text, { kind: 'ok' }); return; }
   const key = subjects[0].key || 'rules';
+  if (at) await released();
   dismiss(key);
   if (at) { offers.set(key, offerAt(ctx, subjects, { at, text, n, name })); return; }
   const check = !full || n === undefined ? 'Check filed ones too' : `Check the ${count(n)} filed ${n === 1 ? 'one' : 'ones'} too`;

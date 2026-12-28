@@ -94,7 +94,7 @@ test.describe('changing what is noted', () => {
     await open(page);
     await note(page, 'Due').click();
     await expect(row(page, 'Due')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Fill in/ }).first()).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Due is on for new documents' })).toBeInViewport({ ratio: 0.99 });
     expect((await listed(page)).find((a) => a.name === 'Due').on).toBe(true);
     expect(starts).toEqual([]);
   });
@@ -152,6 +152,7 @@ test.describe('changing what is noted', () => {
     const offered = page.getByRole('group', { name: 'Voyage is on for new documents' });
     await expect(offered).toContainText(/Fill in the \d+ filed ones too\?.*\$\d/);
     await expect(offered.getByRole('button', { name: 'Fill in' })).toBeEnabled();
+    await expect(offered).toBeInViewport({ ratio: 0.99 });
   });
 });
 

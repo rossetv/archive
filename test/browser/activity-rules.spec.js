@@ -53,9 +53,8 @@ test('a line’s title and button lead to its rule', async ({ page }) => {
 
 test('a clash that cannot be read says so', async ({ page, expectError }) => {
   const [clash] = (await activity(page)).rules_need;
-  // The line on top and the sheet both read the advice.
-  expectError(500, '/api/rule-advice');
-  expectError(500, '/api/rule-advice');
+  // The line on top, the sheet and the tile behind them read the advice.
+  for (let read = 0; read < 3; read += 1) expectError(500, '/api/rule-advice');
   await page.route('**/api/rule-advice?*', (route) => route.fulfill({ status: 500, json: {} }));
   await page.goto(`/#/settings/rules/${clash.id}`);
   await expect(page.locator('.toast')).toContainText('couldn’t be read');

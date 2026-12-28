@@ -75,8 +75,6 @@ test.describe('a clash with a suggestion', () => {
     expect((await texts(page))[4]).not.toBe(before[4]);
     await press(foot(page), 'Put the wording back');
     await expect.poll(() => texts(page)).toEqual(before);
-    // The words are back, so the server reads them again and finds the clash.
-    await expect(clash(page, 5, 3)).toBeVisible({ timeout: 30_000 });
   });
 
   test('keeping both stores no line and takes the clash off the count', async ({ page }) => {

@@ -4,6 +4,7 @@
 .p-filing .tell-line .tell { flex: 1 1 320px; margin: 0; }
 .p-filing .tell-line .tell .field { height: var(--size-control-sheet); padding-right: 54px; padding-left: var(--space-20); border-radius: 24px; font-size: var(--font-size-headline); }
 .p-filing .tell-line .tell .round { top: 6px; right: 6px; width: 36px; height: 36px; }
+.p-filing .tell-box > .rp-offer { margin-top: var(--space-10); }
 .p-filing .ideas { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .p-filing .ideas[hidden], .p-filing .tell-line > .hint[hidden] { display: none; }
 .p-filing .tell-line > .hint { flex-basis: 100%; max-width: none; }

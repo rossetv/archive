@@ -23,6 +23,8 @@ const filed = (page) => card(page).getByRole('radio', { name: /^Also/ });
 const chooseFiled = (page) => card(page).getByText(/^Also (the|those)/).click();
 const chooseNew = (page) => card(page).getByText('New ones from now on', { exact: true }).click();
 const toast = (page, text) => page.locator('.toasts .toast').filter({ hasText: text });
+// An offer to go through the filed documents stands under the line.
+const offered = (page, text) => page.locator('.rp-offer').filter({ hasText: text });
 const press = (page, name) => page.getByRole('button', { name, exact: true }).click();
 
 async function home(page) {
@@ -214,8 +216,7 @@ test('a start that is refused keeps what was added, says so and offers the filed
   await chooseFiled(page);
   await expect(main(page)).toHaveText(/and start/);
   await main(page).click();
-  await expect(toast(page, 'Country of issue added, but nothing was started on the filed documents')).toBeVisible();
-  await expect(page.getByRole('button', { name: /filed ones? too$/ })).toBeVisible();
+  await expect(offered(page, 'Country of issue added, but nothing was started on the filed documents').getByRole('button', { name: 'Fill in' })).toBeVisible();
   expect(await byName(page, 'Country of issue')).toHaveLength(1);
 });
 
@@ -333,7 +334,7 @@ test('with no known price the cost is said to be unknown and the button carries 
   });
   await request(page, COUNTRY);
   await chooseFiled(page);
-  await expect(card(page).getByText('Cost not known:')).toBeVisible();
+  await expect(card(page).getByText('The cost isn’t known:')).toBeVisible();
   await expect(main(page)).toHaveText('Add and start');
 });
 
@@ -391,7 +392,7 @@ test('where the instruction of two parts is not stored, the filling of the attri
   expectError(500, '/api/rules/add');
   await main(page).click();
   await expect(card(page).getByRole('alert')).toContainText('Car is added, but the instruction isn’t.');
-  await expect(toast(page, 'Car is added, but nothing was started on the filed documents').getByRole('button', { name: /filed ones? too$/ })).toBeVisible();
+  await expect(offered(page, 'Car is added, but nothing was started on the filed documents').getByRole('button', { name: 'Fill in' })).toBeVisible();
   expect(starts).toEqual([]);
 });
 
@@ -511,7 +512,7 @@ test('an attribute turned on without its instruction is said to be on', async ({
   await expect(main(page)).toHaveText(/and start/);
   await main(page).click();
   await expect(card(page).getByRole('alert')).toContainText('Due is on, but the instruction isn’t added.');
-  await expect(toast(page, 'Due is on, but nothing was started on the filed documents')).toBeVisible();
+  await expect(offered(page, 'Due is on, but nothing was started on the filed documents')).toBeVisible();
 });
 
 // A line of the sheet, opened for writing.
@@ -523,10 +524,10 @@ const openLine = async (page, n) => {
 test('an answer that arrives while something else is typed takes neither the keyboard nor the next key', async ({ page }) => {
   await home(page);
   const adds = sent(page, '/api/rules/add');
-  for (const [words, arrived] of [[BRITISH, card(page)], ['sort out the car stuff', page.getByRole('region', { name: 'A question' })]]) {
+  for (const [line, words, arrived] of [[1, BRITISH, card(page)], [2, 'sort out the car stuff', page.getByRole('region', { name: 'A question' })]]) {
     const free = await hold(page, '**/api/rule-request');
     await request(page, words);
-    const typing = await openLine(page, 1);
+    const typing = await openLine(page, line);
     await typing.fill('One');
     free();
     await expect(arrived).toBeVisible();

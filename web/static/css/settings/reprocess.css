@@ -66,8 +66,10 @@
 .rp-page.asked .panel-head h2 { margin-top: var(--space-20); font-size: var(--font-size-title-3); line-height: 24px; }
 .rp-page.asked .desc { margin: -10px 0 0; color: var(--colour-text-secondary); font-size: var(--font-size-callout); }
 .rp-page.asked .panel-body { flex: 1 0 auto; align-content: start; }
-.rp-page .rp.changes li { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(60%); gap: 0 var(--space-16); padding: 11px 0; border-top: 1px solid var(--colour-line); }
+.rp-page .rp.changes li { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(60%); gap: 0 var(--space-16); align-items: center; padding: 11px 0; border-top: 1px solid var(--colour-line); }
 .rp-page .rp.changes b { grid-row: 1 / span 9; font-weight: var(--font-weight-regular); }
+/* Beside one change the name stands on its line, which a finger's taller link would otherwise drop below. */
+.rp-page .rp.changes b:has(+ div:last-child) { grid-row: 1; }
 .rp-page .rp.changes b a { text-decoration: none; }
 .rp-page .rp.changes li > div { grid-column: 2; text-align: right; color: var(--colour-text-secondary); }
 .rp-page .rp.changes .rp-after { color: var(--colour-text-primary); font-weight: var(--font-weight-semibold); }

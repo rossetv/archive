@@ -70,7 +70,7 @@ function costWords(est) {
 }
 
 // The same beside a question: a short line, and what is said beneath it. changed: it is not what was agreed to.
-function priced(est, { full, fill, changed: since }) {
+function priced(est, { full, fill, changed: since, total }) {
   const empty = full && !est.documents && !est.nothing;
   const said = (line) => ({ stuck: true, lines: [line], more: '' });
   if (est.nothing) return said(NOTHING);
@@ -93,7 +93,7 @@ function priced(est, { full, fill, changed: since }) {
   }
   return {
     stuck: false,
-    lines: [!full && seenWords(est.documents), full && fill && `${docs(est.documents)} without it.`, since ? `The cost has changed: ${price}. Start?` : `${price}.`].filter(Boolean),
+    lines: [!full && seenWords(est.documents), full && fill && est.documents !== total && `${docs(est.documents)} without it.`, since ? `The cost has changed: ${price}. Start?` : `${price}.`].filter(Boolean),
     more: `${more} ${fill ? 'Only empty ones are filled.' : 'What the AI filled in before may change or be emptied.'} ${STAYS_ALL}`,
   };
 }
@@ -372,7 +372,7 @@ function offerAt(ctx, subjects, { at, text, n, name }) {
   at.after(box);
 
   const look = async () => {
-    cost.replaceChildren(working({ full, fill }));
+    cost.replaceChildren(working({ full, fill, total: 100 }));
     go.disabled = true;
     let got;
     try {
@@ -383,7 +383,8 @@ function offerAt(ctx, subjects, { at, text, n, name }) {
     }
     if (!got) return;
     est = got;
-    const what = priced(est, { full, fill });
+    // The question already names how many are filed.
+    const what = priced(est, { full, fill, total: n });
     cost.replaceChildren(...pricedNodes(what));
     go.hidden = what.stuck;
     go.disabled = what.stuck;

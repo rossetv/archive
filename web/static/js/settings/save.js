@@ -10,12 +10,14 @@
 //
 //   read(name)       reads a resource, or 'users', 'groups', 'attributes', and keeps it; resolves to the answer
 //   held(resource)   a copy of what was last read or saved, or undefined
-//   saveNow(p, resource, change, { undo, at, send, ask })
+//   saveNow(p, resource, change, { undo, at, send, ask, done })
 //                    for what saves by itself. Shows "Saving…" and "Saved" in the panel, and has the tiles read anew.
 //                    Resolves to the server's answer, or to null when it is not saved, which is told already: refused,
 //                    undo() puts the control back and the reason stands beside at (else the control last pressed).
 //                    A refusal that asks for something, such as a new way to sign in, is the caller's when
 //                    ask(error) returns true: nothing is told then, and it resolves to null.
+//                    done(answer) is what follows a save: awaited once it is made, also by a "Try again" pressed after no
+//                    answer came, whose answer nobody else receives. It runs although the panel is closed meanwhile.
 //   serverForm(p, resource, { … })   the foot of a page of server settings, which one press tests and saves:
 //     fields(copy)     puts what is typed on the copy; returns { missing: 'Why', at: field } when something is missing
 //     test(body)       tries the request that would be saved; resolves to { ok, message, … }. Leave out for no test
@@ -273,23 +275,26 @@ function tell(p, e, { resource, at, undo, again, there = p.open }) {
   }
 }
 
-export async function saveNow(p, resource, change, { undo, at = p.pressed, send: put, ask } = {}) {
-  const done = p.saving();
+export async function saveNow(p, resource, change, { undo, at = p.pressed, send: put, ask, done } = {}) {
+  const over = p.saving();
+  let answer;
   try {
-    const answer = await save(resource, change, put);
+    answer = await save(resource, change, put);
     p.saved(resource);
     p.refuse('', at);
     p.changed(...tilesOf(resource));
-    return answer;
   } catch (e) {
     if (p.open && ask?.(e)) return null;
-    tell(p, e, { resource, at, undo, again: () => saveNow(p, resource, change, { undo, at, send: put, ask }) });
+    tell(p, e, { resource, at, undo, again: () => saveNow(p, resource, change, { undo, at, send: put, ask, done }) });
     // It may have been made all the same.
     if (e.unanswered) p.changed(...tilesOf(resource));
     return null;
   } finally {
-    done();
+    over();
   }
+  // It is saved, whatever goes wrong in what follows it.
+  try { await done?.(answer); } catch (e) { console.error(e); }
+  return answer;
 }
 
 // after(answer) runs each time what was typed is saved, with what the server said.

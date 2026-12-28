@@ -337,7 +337,7 @@ test.describe('with papers on the pile', () => {
       el.setSelectionRange(3, 3);
       window.was = el;
     });
-    const state = () => field.evaluate((el) => ({ same: el === window.was, text: el.value, cursor: el.selectionStart, focused: el === document.activeElement, top: Math.round(el.getBoundingClientRect().top) }));
+    const state = () => field.evaluate((el) => ({ same: el === window.was, text: el.value, cursor: el.selectionStart, focused: el === document.activeElement, top: el.getBoundingClientRect().top }));
     const before = await state();
     expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
 
@@ -346,6 +346,10 @@ test.describe('with papers on the pile', () => {
     await expect(bar.getByText('2 left')).toBeVisible();
     await expect(bar).toContainText(first.file);
     await expect(bar).not.toContainText(newer.file);
-    expect(await state()).toEqual(before);
+    const { top, ...after } = await state();
+    const { top: topBefore, ...held } = before;
+    expect(after).toEqual(held);
+    // WebKit scrolls by whole pixels, so the field may sit a fraction off where it was.
+    expect(Math.abs(top - topBefore)).toBeLessThan(1);
   });
 });

@@ -148,6 +148,6 @@ Archive files what people you list send or forward to an address of its own, thr
 
 ![A deleted document stays in the Trash for 30 days, then its file is set aside for 30 more, then it is gone. Delete for good and Empty Trash skip the first 30 days. What Claude moved to the Trash waits for your answer: Yes, let go starts its 30 days.](images/deleted.svg)
 
-What you throw away stays in the Trash for 30 days, and one press on **Put back** returns it. What Claude moved there waits for your answer. **Yes, let go** starts its 30 days and needs no passkey; until they end you can undo it, with **Undo** in the message or **Ask again** on the document in the Trash or on its own page. Claude can't answer through its connection to Archive.
+What you throw away stays in the Trash for 30 days, and one press on **Put back** returns it. What Claude moved there waits for your answer. **Yes, let go** starts its 30 days and needs no passkey; until they end you can undo it, with **Undo** in the message or **Ask again** on the document in the Trash or on its own page. Claude can't say yes to it, only put the document back.
 
 Deleting a document now, or emptying the Trash, needs a passkey.

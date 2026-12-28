@@ -6,7 +6,7 @@ Claude can search, read, look at pages, edit, trash, put back and undo, and [cop
 
 Changing an attribute needs the right to change settings, and deleting or merging one also needs you to see every collection. An app that cannot ask you is refused.
 
-It cannot change users or other settings, empty the Trash or delete a document for good. What it moved to the Trash waits for your answer, which Claude can't give through its connection to Archive.
+It cannot change users or other settings, empty the Trash or delete a document for good. What it moved to the Trash waits for your answer: Claude can't say yes to it, only put the document back.
 
 ## Connect
 

@@ -187,9 +187,9 @@ func TestNames(t *testing.T) {
 	}
 	for typed, want := range map[string][]string{
 		// A word in three senders' names names none of them.
-		"office": {`words "office"`},
-		"hoo":    {`words "hoo"`, `filters "" sender=Hooli Office`},
-		"car":    {`words "car"`, `filters "" collection=2`},
+		"office":  {`words "office"`},
+		"hoo":     {`words "hoo"`, `filters "" sender=Hooli Office`},
+		"car":     {`words "car"`, `filters "" collection=2`},
 		"medical": {`filters "" collection=3`},
 		// A collection is offered beside a single word only.
 		"hooli car": {`words "hooli car"`},

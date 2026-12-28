@@ -1023,7 +1023,7 @@ test('the picture the list had stands in for a page on its way', async ({ page, 
   const [id] = await waiting(page, standin, 1);
   await doubts(page, id, ONE_FIELD);
   await page.goto('/#/library?sort=added');
-  await expect(page.locator(`[data-id="${id}"] .thumb.has-image`)).toBeVisible();
+  await expect(page.locator(`.l-open .l-card[data-id="${id}"] .has-image`)).toBeVisible();
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
   await page.route(`**/documents/${id}/pages/**`, async (route) => {

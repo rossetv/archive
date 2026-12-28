@@ -5,6 +5,8 @@ test.skip(({ browserName }) => browserName !== 'webkit', 'only WebKit reports a 
 
 // Asks for the Trash screen from the Library, with its script answered by the handler, once.
 async function openTrash(page, handler) {
+  // Or the code fetched ahead for the document page would, on a slow machine, bring the script in before it is held.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
   await page.goto('/#/library');
   await expect(page.locator('#results .entry').first()).toBeVisible();
   await page.route('**/js/trash.js', handler, { times: 1 });
@@ -13,19 +15,23 @@ async function openTrash(page, handler) {
   await asked;
 }
 
-test('a script still loading as its page is left is no failure', async ({ page }) => {
-  // The real script, held until the page that asked for it has been left.
-  let release;
-  const left = new Promise((resolve) => { release = resolve; });
-  await openTrash(page, async (route) => {
-    await left;
-    await route.continue().catch(() => {});
-  });
-  const logged = page.waitForEvent('console', (m) => m.text().includes('Importing a module script failed'));
-  await page.reload();
-  await logged;
-  release();
-  await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+test('a script still loading as its page is left is no failure', async ({ context }) => {
+  // Now and then WebKit says nothing of it, which would check nothing: then another page is left.
+  for (let logged = false; !logged;) {
+    const page = await context.newPage();
+    page.on('console', (m) => { logged ||= m.text().includes('Importing a module script failed'); });
+    // The real script, held until the page that asked for it has been left.
+    let release;
+    const left = new Promise((resolve) => { release = resolve; });
+    await openTrash(page, async (route) => {
+      await left;
+      await route.continue().catch(() => {});
+    });
+    await page.reload();
+    release();
+    await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+    await page.close();
+  }
 });
 
 test('a script that fails while its page stays is a failure', async ({ page }) => {

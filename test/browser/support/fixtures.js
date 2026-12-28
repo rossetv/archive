@@ -131,9 +131,10 @@ const test = base.test.extend({
       // The app's scripts live under a hash of the release; any other address would load a second copy.
       window.appModule = (name) => import(new URL(name, document.querySelector('script[type=module]').src).href);
       // The glow behind the page drifts into place for longer than most tests last. With no graphics chip, painting it
-      // anew all the while kept the machine busy, so here it starts in its place.
+      // anew all the while kept the machine busy, so here it starts in its place. So do menus, dialogs and sheets: on a
+      // slow machine one still growing moves its buttons between a click's press and its release, and nothing is clicked.
       const settled = new CSSStyleSheet();
-      settled.replaceSync(':root { --duration-drift: 0s }');
+      settled.replaceSync(':root { --duration-drift: 0s; --motion-pop-scale: 1; --motion-modal-scale: 1; --motion-sheet-offset: 0% }');
       document.adoptedStyleSheets.push(settled);
       addEventListener('securitypolicyviolation', (e) => window.reportViolation(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`));
     });

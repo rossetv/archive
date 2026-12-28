@@ -144,10 +144,11 @@ func (d *Docs) lately(ctx context.Context, p authz.Principal, show string, count
 		if !ok {
 			continue
 		}
+		maker := c.user
 		if c.nameless {
-			row.Who = ""
+			row.Who, maker = "", 0
 		}
-		change := &api.LatelyChange{ChangeRow: changeRow(row), Trash: row.Trash, Claude: c.claude}
+		change := &api.LatelyChange{ChangeRow: changeRow(row), Trash: row.Trash, Claude: c.claude, Maker: maker}
 		if a := c.attr; a != nil && a.Action == "edit" && a.New.Rule != nil && a.New == (attrchange.Patch{Rule: a.New.Rule}) {
 			change.Rule = a.Key
 		}

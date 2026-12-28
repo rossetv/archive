@@ -138,6 +138,14 @@ func TestLatelySaysWhoMadeAChangeAndWhichChangedARuleAlone(t *testing.T) {
 		if x.Change.Claude {
 			claude = append(claude, x.Change.What)
 		}
+		// One person alone uses Claude here, so theirs say nobody.
+		want := e.Alex
+		if x.Change.Claude {
+			want = 0
+		}
+		if x.Change.Maker != want {
+			t.Errorf("maker of %q: %d, want %d", x.Change.What, x.Change.Maker, want)
+		}
 	}
 	if len(rules) != 1 || rules[0] != key+": Changed the rule of the attribute ‘Colour’" {
 		t.Errorf("rules: %q", rules)

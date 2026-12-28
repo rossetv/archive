@@ -38,8 +38,8 @@ export function days(entries, now = new Date()) {
       continue;
     }
     const c = e.change;
-    // Claude's come with no name where one person alone uses it. Any other two with no name may not be one person's.
-    const maker = c.claude || c.who ? JSON.stringify([c.claude, c.who]) : null;
+    // Claude's come with no maker where one person alone uses it. Any other two with none may not be one person's.
+    const maker = c.claude || c.maker ? JSON.stringify([c.claude, c.maker]) : null;
     if (maker && last && last.maker === maker && last.date === date && last.at - at <= TOGETHER_MS) {
       last.line.changes.push(c);
       last.at = at;

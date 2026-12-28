@@ -94,7 +94,7 @@ test.describe('someone who may only view', () => {
 });
 
 const at = (time, day = '05') => new Date(`2026-01-${day}T${time}:00`).toISOString();
-const edit = (id, time, more) => ({ at: at(time), change: { id, at: at(time), what: `Change ${id}`, documents: 0, who: 'Alex', claude: false, undo: `/api/changes/${id}/undo`, ...more } });
+const edit = (id, time, more) => ({ at: at(time), change: { id, at: at(time), what: `Change ${id}`, documents: 0, who: 'Alex', maker: 1, claude: false, undo: `/api/changes/${id}/undo`, ...more } });
 const letter = (id, time, day) => ({ at: at(time, day), document: { id, title: `Letter ${id}`, file: `letter-${id}.pdf`, status: 'ready', pages: 1, added_at: at(time, day) } });
 
 // Activity with made-up entries, which a test may change between two looks, cut as the server cuts them.
@@ -116,11 +116,11 @@ async function answer(page, entries, more) {
 const groups = (page) => page.locator('button.chg-line .what');
 
 test('a document between two changes does not split their line, and another person’s change does', async ({ page }) => {
-  await answer(page, [edit('a', '11:20'), letter(1, '11:19'), edit('b', '11:12'), edit('c', '11:11', { who: 'Sam' }), edit('d', '11:10'), edit('e', '10:59')]);
+  await answer(page, [edit('a', '11:20'), letter(1, '11:19'), edit('b', '11:12'), edit('c', '11:11', { maker: 2 }), edit('d', '11:10'), edit('e', '10:59')]);
   await page.goto('/#/activity');
   await expect(groups(page)).toHaveText(['2 changes in Settings']);
   await expect(page.locator('button.chg-line span.s')).toHaveText('Alex · 11:12 to 11:20');
-  // By another, between them; and more than ten minutes apart.
+  // By another of the same name, between them; and more than ten minutes apart.
   await expect(page.locator('[data-change]')).toHaveText([/Change c/, /Change d/, /Change e/]);
 });
 

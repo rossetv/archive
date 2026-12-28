@@ -35,6 +35,20 @@ test('a paper opens large and closing it gives the focus back to it', async ({ p
   expect(await address(page)).toBe('#/library?sort=newest');
 });
 
+test('a paper opened by the keyboard keeps the focus in the large view', async ({ page }) => {
+  await page.goto('/#/library?sort=newest');
+  const card = cards(page).nth(1);
+  await card.focus();
+  // The router moves the focus once the address has changed, so that is waited for.
+  await page.evaluate(() => { window.moved = new Promise((done) => addEventListener('hashchange', () => setTimeout(done, 200), { once: true })); });
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => window.moved);
+  await expect(page.getByRole('button', { name: 'Close' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(view(page)).toHaveCount(0);
+  await expect(card).toBeFocused();
+});
+
 test('Next and Previous take the place of the address, and Back closes', async ({ page }) => {
   const { id } = await openNewest(page);
   const ids = await cards(page).evaluateAll((all) => all.map((el) => Number(el.dataset.id)));
@@ -68,7 +82,9 @@ test('a paper reached by its pile says it is in one', async ({ page }) => {
   const [pile] = (await get(page, '/api/piles')).piles;
   const [first] = pile.papers;
   await page.goto(`/#/library?paper=${first}`);
-  const row = view(page).getByRole('button', { name: /The pile it is in/ });
+  // Seen as the pile's own name, and heard as a pile.
+  const row = view(page).getByRole('button', { name: `${pile.name}, pile of ${pile.count}` });
+  await expect(row).toContainText(pile.name);
   await expect(row).toContainText(`${pile.count} papers`);
   await row.click();
   expect(await address(page)).toBe(`#/library?pile=${encodeURIComponent(pile.key).replace(/%20/g, '+')}`);

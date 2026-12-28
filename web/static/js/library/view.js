@@ -97,6 +97,8 @@ function build(host) {
   for (const el of [T.deskEl, T.openEl]) v.watch.observe(el, { childList: true, subtree: true });
   v.keys = new AbortController();
   document.addEventListener('keydown', onKey, { signal: v.keys.signal });
+  // The router puts the focus on the page as the address changes, which is behind this.
+  document.addEventListener('focusin', (e) => { if (e.target.contains(v.box)) v.cross.focus({ preventScroll: true }); }, { signal: v.keys.signal });
   M.stops.push(drop);
   v.cross.focus({ preventScroll: true });
 }
@@ -390,8 +392,8 @@ function details(d) {
 }
 
 // A row that brings out all such papers of the whole Library; the number beside it is how many that is.
-function goes(key, pic, name, count, filters) {
-  return h('button', { type: 'button', class: 'l-view-go', 'data-nav': true, 'data-key': key, onclick: (e) => go(filters, e.currentTarget) },
+function goes(key, pic, name, count, filters, label) {
+  return h('button', { type: 'button', class: 'l-view-go', 'aria-label': label, 'data-nav': true, 'data-key': key, onclick: (e) => go(filters, e.currentTarget) },
     h('span', { class: 'l-view-pic' }, pic), h('span', { class: 'l-view-name' }, name), h('small', null, count > 1 ? pageOf(count, 'paper', 'papers') : ''), icon('chevron-right', 's'));
 }
 
@@ -411,7 +413,7 @@ const total = (facet, id) => T.all?.[facet]?.find((x) => x.value === String(id))
 
 function rows(v, d) {
   const out = [];
-  if (d.sender) out.push(goes('sender', h('span', { class: 'l-view-mark' }, icon('user', 's')), d.sender.name, total('sender', d.sender.id), { sender: d.sender.id }));
+  if (d.sender) out.push(goes('sender', h('span', { class: 'l-view-mark', 'aria-hidden': 'true' }, [...d.sender.name][0].toUpperCase()), d.sender.name, total('sender', d.sender.id), { sender: d.sender.id }));
   for (const p of d.people || []) out.push(goes(`person-${p.id}`, face(p, 'm', { fly: false }), p.name, total('person', p.id), { person: p.id }));
   const c = d.collection;
   if (c?.id && M.ctx.me()?.collections?.length > 1) {
@@ -419,8 +421,10 @@ function rows(v, d) {
     out.push(goes('folder', folder({ id: c.id, documents: n }, 'small', { fly: false }), c.name, n, { collection: c.id }));
   }
   if (v.pile) {
-    const first = v.pile.papers[0];
-    out.push(goes('pile', h('span', { class: 'l-view-pile' }, first && h('img', { alt: '', src: `/api/documents/${first}/thumb?w=240`, loading: 'lazy' })), 'The pile it is in', v.pile.count, { pile: v.pile.key }));
+    const { key, name, count, papers: [first] } = v.pile;
+    out.push(goes('pile', h('span', { class: 'l-view-pile' }, first && h('img', { alt: '', src: `/api/documents/${first}/thumb?w=240`, loading: 'lazy' })), name, count, { pile: key },
+      // The name alone would not say that it is a pile.
+      `${name}, pile of ${fmtN(count)}`));
   }
   return out;
 }

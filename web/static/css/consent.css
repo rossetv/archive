@@ -59,5 +59,11 @@
     --elevation-page:              0 0 0 0.5px rgb(0 0 0 / 18%), 0 2px 4px rgb(0 0 0 / 8%), 0 24px 60px -12px rgb(0 0 0 / 22%);
     --elevation-thumb:             0 0 0 0.5px rgb(0 0 0 / 22%), 0 1px 2px rgb(0 0 0 / 10%), 0 5px 12px -2px rgb(0 0 0 / 14%);
     --colour-paper:                #fffdf8;
+    --c1:                          #cf8f2e;
+    --c2:                          #6f96c4;
+    --c3:                          #cb7a60;
+    --c4:                          #6f9a76;
+    --c5:                          #a07fb0;
+    --c6:                          #a5946f;
   }
 }

@@ -393,7 +393,7 @@ func TestARecoverySessionAtTheNewAddressMovesArchiveThere(t *testing.T) {
 	}
 	move := `{"mode":"own","passkeys":true,"password_code":false,"public_url":"https://docs.example.com"}`
 	code, out := e.from("https://docs.example.com", "PUT", "/api/settings/signin", move)
-	if code != 400 || !strings.Contains(out, "turn on Password + 6-digit code") || !strings.Contains(out, "archive recover --base https://docs.example.com") {
+	if code != 400 || !strings.Contains(out, "turn on “With a password and a code”") || !strings.Contains(out, "archive recover --base https://docs.example.com") {
 		t.Errorf("an ordinary session: %d %s", code, out)
 	}
 	tok, err := e.f.Auth.CreateSession(ctx, e.f.Alex, auth.KindRecovery, "192.0.2.1", "test", false)

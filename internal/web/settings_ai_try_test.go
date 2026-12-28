@@ -1,10 +1,15 @@
 package web
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,12 +17,14 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/secrets"
 )
 
 // tryEnv is a settings area whose provider answers real calls, or refuses them all with refuse.
 type tryEnv struct {
 	*settingsEnv
 	calls  []string
+	keys   []string // the key of every request made to the provider
 	refuse int
 	why    string
 }
@@ -27,7 +34,17 @@ func newTryEnv(t *testing.T) *tryEnv {
 	e := &tryEnv{settingsEnv: newSettingsEnv(t)}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
+		key := r.Header.Get("x-api-key") + strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		e.keys = append(e.keys, key)
 		if r.URL.Path == "/v1/models" {
+			// A key says by its name how its listing is answered; the reason echoes it.
+			for word, status := range map[string]int{"revoked": http.StatusUnauthorized, "forbidden": http.StatusForbidden, "unpaid": http.StatusPaymentRequired} {
+				if strings.Contains(key, word) {
+					w.WriteHeader(status)
+					_, _ = w.Write([]byte(`{"error":{"message":"no entry for ` + key + `"}}`))
+					return
+				}
+			}
 			_, _ = w.Write([]byte(`{"data":[{"id":"model-a"}]}`))
 			return
 		}
@@ -246,5 +263,104 @@ func TestASuccessfulTestOrTryEndsARunOfRefusals(t *testing.T) {
 			t.Errorf("%s: %d refused in a row", name, n)
 		}
 		e.health.Proved(health.AIOpenAI)
+	}
+}
+
+// savedState is all a test of a typed key must leave as it was.
+func (e *tryEnv) savedState(t *testing.T) string {
+	t.Helper()
+	ctx := context.Background()
+	var out []any
+	for _, name := range []string{secrets.AnthropicKey, secrets.OpenAIKey} {
+		st, err := e.deps.Secrets.Status(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, st)
+	}
+	entries, _, err := e.deps.Log.List(ctx, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%+v, health %+v, %d restarts, %d log lines", out, e.health.Snapshot(), e.restarts, len(entries))
+}
+
+func TestATypedKeyIsTriedInPlaceOfTheSavedOneAndChangesNothing(t *testing.T) {
+	e := newTryEnv(t)
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"read":{"provider":"openai","model":"m"},"classify":{"provider":"openai","model":"m"}}`)
+	e.health.SetFailed(health.AIOpenAI, health.FaultKey, "the saved key was refused", "")
+	var logged bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	state := e.savedState(t)
+	for _, c := range []struct {
+		key     string
+		refuse  int
+		ok      bool
+		refused bool
+		says    string
+	}{
+		{key: "typed-good", ok: true, says: "The key works."},
+		{key: "typed-revoked", refused: true, says: "OpenAI refused the key; check that all of it was copied. Any saved key is unchanged."},
+		{key: "typed-forbidden", refused: true, says: "refused this key access"},
+		{key: "typed-unpaid", says: "out of credit"},
+		{key: "typed-good", refuse: http.StatusUnauthorized, says: "refused the key"},
+		{key: "typed-good", refuse: http.StatusTooManyRequests, says: "try again"},
+	} {
+		e.keys, e.refuse = nil, c.refuse
+		out := e.ok(t, 200, "POST", "/api/settings/ai/test", `{"provider":"openai","key":" `+c.key+` "}`)
+		var res api.TestResult
+		if err := json.Unmarshal([]byte(out), &res); err != nil {
+			t.Fatal(err)
+		}
+		if res.OK != c.ok || res.Refused != c.refused || !strings.Contains(res.Message, c.says) || res.Restarted != nil {
+			t.Errorf("%s with %d: %+v", c.key, c.refuse, res)
+		}
+		if strings.Contains(out, c.key) {
+			t.Errorf("the typed key is in the answer: %s", out)
+		}
+		if len(e.keys) == 0 || slices.ContainsFunc(e.keys, func(k string) bool { return k != c.key }) {
+			t.Errorf("%s: the provider was asked with %v", c.key, e.keys)
+		}
+		if got := e.savedState(t); got != state {
+			t.Errorf("%s with %d changed\n%s\nto\n%s", c.key, c.refuse, state, got)
+		}
+	}
+	if saved, err := e.deps.Secrets.Use(context.Background(), secrets.OpenAIKey, secrets.OpenAIHost); err != nil || saved != "sk-two" {
+		t.Errorf("the saved key is now %q (%v)", saved, err)
+	}
+	if strings.Contains(logged.String(), "typed-") {
+		t.Errorf("a typed key is logged: %s", logged.String())
+	}
+}
+
+func TestATestWithABlankOrNullKeyIsNotATestOfTheSavedOne(t *testing.T) {
+	e := newTryEnv(t)
+	e.keys = nil
+	for _, key := range []string{`""`, `"  "`, `null`} {
+		e.ok(t, 400, "POST", "/api/settings/ai/test", `{"provider":"openai","key":`+key+`}`)
+	}
+	e.ok(t, 400, "POST", "/api/settings/ai/test", `{"provider":"nobody","key":"typed-good"}`)
+	if len(e.keys) != 0 {
+		t.Errorf("the provider was asked with %v", e.keys)
+	}
+}
+
+func TestRefusedIsSaidExactlyWhereSavingTheKeyIsRefused(t *testing.T) {
+	e := newTryEnv(t)
+	for key, refused := range map[string]bool{"typed-good": false, "typed-revoked": true, "typed-forbidden": true, "typed-unpaid": false} {
+		res := e.post(t, "/api/settings/ai/test", `{"provider":"openai","key":"`+key+`"}`)
+		saving := e.do(e.f.Alex, "PUT", "/api/settings/ai", `{"openai_key":"`+key+`"}`).Code
+		if res.Refused != refused || (saving == 400) != refused {
+			t.Errorf("%s: refused %v, saving answers %d", key, res.Refused, saving)
+		}
+	}
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"openai_key":"sk-good"}`)
+	if err := e.deps.Secrets.Set(context.Background(), secrets.OpenAIKey, secrets.OpenAIHost, "sk-revoked"); err != nil {
+		t.Fatal(err)
+	}
+	if res := e.post(t, "/api/settings/ai/test", `{"provider":"openai"}`); res.OK || !res.Refused {
+		t.Errorf("a saved key that is refused: %+v", res)
 	}
 }

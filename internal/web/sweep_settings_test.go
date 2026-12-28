@@ -75,6 +75,8 @@ var sweepSettings = []sweepCase{
 	settingsRow("PUT /api/settings/mail", "PUT", "/api/settings/mail"),
 	settingsRow("POST /api/settings/mail/test", "POST", "/api/settings/mail/test"),
 	settingsRow("POST /api/settings/mail/poll", "POST", "/api/settings/mail/poll"),
+	settingsRow("GET /api/settings/letter", "GET", "/api/settings/letter"),
+	settingsRow("GET /api/attributes/examples", "GET", "/api/attributes/examples"),
 	settingsRow("GET /api/settings/confirmations", "GET", "/api/settings/confirmations"),
 	settingsRow("PUT /api/settings/confirmations", "PUT", "/api/settings/confirmations"),
 	settingsRow("POST /api/settings/confirmations/test", "POST", "/api/settings/confirmations/test"),

@@ -42,6 +42,8 @@ It starts with the mailbox saved and confirmation emails off. To try the Amazon 
 
 For sample data with [attributes](documents.md#attributes), add `-attributes settings` (Team and Club, two of the household's own, beside Account) or `-attributes library` (every ready-made attribute on). Give each its own `-data` folder.
 
+For a household to look at Settings with, add `-board` to a `-data` folder of its own (not with `-attributes`, `-rules` or `-empty`): five collections, Alex, Sam and Robin, someone invited, instructions, a letter that came by email and a newer one in Medical, which Sam can't see, and two changes by Claude.
+
 For a household to look at the Library with, add one of these (none with `-attributes`, `-rules` or `-empty`; `-docs` is ignored). What is due and what came in this week is counted from the day the data is made, so start with a new `-data` folder when it has gone stale.
 
 | Flag | Household |

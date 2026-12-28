@@ -1,395 +1,602 @@
+// You: your tile, and the panel where your own ways in, your browsers and your Claude are.
 import { h, codeField } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy, passkey, recoverCommand, session } from '../api.js';
-import { loadStyles, signOut } from '../shell.js';
+import { signOut } from '../shell.js';
 import { qrSvg } from '../qr.js';
-import { date, midSentence, dateTime, srow, sgroup, head, seg, dialog, submitter, confirmDialog, permBadges, addCleanup, say, copyline } from './ui.js';
-import { connectSteps } from './connect.js';
+import * as art from '../art.js';
+import { date, midSentence, dateTime, say, dialog, confirmDialog, PERM_LABELS } from './ui.js';
+import * as reads from './reads.js';
+import { button, textButton, item, sure, copyButton, tileHead } from './parts.js';
 
-// qrSvg throws when the text is too long for a code (a very long email); the key and link still work.
-const qrBox = (uri) => {
-  try { return h('div', { class: 'qr-box' }, qrSvg(uri, 'QR code for your authenticator app')); }
-  catch { return h('p', { class: 't2 cl' }, 'Too long for a QR code; type the key into your app.'); }
-};
-
-function sessionRows(ctx, list, signedOut) {
-  return list.map((s) => h('div', { class: 'rule' },
-    h('span', { class: 'avatar small' }, icon('device', 's')),
-    h('div', { class: 'body' }, s.device || 'Unknown device', s.current && [' ', h('span', { class: 'badge tiny accent' }, 'This device')],
-      h('div', { class: 's' }, [s.ip, `signed in ${midSentence(s.created_at)}`, `last seen ${midSentence(s.last_seen_at)}`].filter(Boolean).join(' · '))),
-    h('div', { class: 'acts' }, !s.current && h('button', {
-      type: 'button', class: 'btn ghost small',
-      // Several rows can name the same device.
-      'aria-label': `Sign out ${s.device || 'Unknown device'}, signed in ${midSentence(s.created_at)}, last seen ${midSentence(s.last_seen_at)}`,
-      onclick: (e) => {
-        const at = [...e.currentTarget.closest('.rule').parentNode.querySelectorAll('.acts button')].indexOf(e.currentTarget);
-        return busy(e.currentTarget, async () => {
-          try { await api.del('/api/sessions/' + s.id); await signedOut(at); } catch (err) { ctx.toast(err.message, { kind: 'bad' }); }
-        });
-      },
-    }, 'Sign out'))));
-}
-
-// The person's own Claude connections, and how to make one. Draws nothing where Claude cannot be connected.
-function claudeSection(ctx, box, { mode, clients, set_up: setUp, url, connection }) {
-  let list = clients;
-  const row = (x) => h('div', { class: 'rule' },
-    h('span', { class: 'avatar small claude' }, icon('sparkle', 's')),
-    h('div', { class: 'body' }, `Connected since ${date(x.since)}`,
-      h('div', { class: 's' }, x.last_used_at ? `Last used ${midSentence(x.last_used_at)}` : 'Not used yet')),
-    h('div', { class: 'acts' }, h('button', {
-      type: 'button', class: 'btn ghost small',
-      onclick: () => confirmDialog(ctx, {
-        title: 'Disconnect Claude?', desc: 'Claude stops working with your documents at once. To connect it again, sign in from Claude.', label: 'Disconnect',
-      }, async () => {
-        await api.del('/api/me/claude/' + x.id);
-        list = list.filter((y) => y !== x);
-        draw();
-      }),
-    }, 'Disconnect')));
-  const steps = setUp ? [sgroup('Connect Claude', 'Claude acts as you: it sees and changes what you can.', h('details', { class: 'how' }, h('summary', null, 'How to connect Claude'), connectSteps(ctx, { url, mode })))] : [];
-  const draw = () => {
-    let rows = list.map(row);
-    if (mode === 'sso') {
-      const note = (text) => h('div', { class: 'rule' }, h('div', { class: 'body t2' }, text));
-      rows = [];
-      if (connection) {
-        rows = [h('div', { class: 'rule' },
-          h('span', { class: 'avatar small claude' }, icon('sparkle', 's')),
-          h('div', { class: 'body' }, `Connected since ${date(connection.since)}`, h('div', { class: 's' }, `Last used ${midSentence(connection.at)}`))),
-        note('Archive can’t end this connection: remove Archive from Claude’s connectors, and end your session at your gateway.')];
-      } else if (setUp) {
-        rows = [note('Claude has not connected yet.')];
-      }
-    }
-    box.replaceChildren(...(rows.length ? [sgroup('Claude', '', rows)] : []), ...steps);
-  };
-  draw();
-}
-
-const THEMES = [['dark', 'Dark'], ['light', 'Light'], ['system', 'System']];
 // api.js's words for a browser that refuses to register a passkey it already holds.
 const HELD = 'This device already has a passkey for Archive.';
+const STALE = 'For your safety this needs a recent sign-in. Sign out, sign in again, then try again.';
+const DOUBT = 'No answer came back, so it may or may not have been saved.';
+const why = (e) => (e.unanswered ? DOUBT : e.message);
+
+// What was made while the person was on a recovery link: only a whole way in says they are set, since a password or a
+// code from before may be the half they lost.
+const made = new Set();
+addEventListener('archive:signout', () => made.clear());
+
+// Passkey or password sign-in that is on, and whether it can be said that the person can get back in.
+// What is assumed where it cannot be told how people sign in.
+const UNKNOWN = { passkeys: true, password_code: true, unknown: true };
+const how = () => api.get('/api/login/next').then((n) => n, () => UNKNOWN);
+
+// It may understate, never overstate: what was made here has still to be there, and known to sign people in.
+function whole(on, { passkeys = [], has_password: password, has_code: code }) {
+  const secured = session.get('archive-secured');
+  const byPasskey = on.passkeys && passkeys.some((k) => !k.other_address) && (made.has('passkey') || secured);
+  const byCode = on.password_code && password && code && ((made.has('password') && made.has('code')) || secured);
+  return !on.unknown && Boolean(byPasskey || byCode);
+}
+
+// Came by a link and has nothing to sign in with yet: half a way in leaves them stranded once they sign out.
+const bare = (me, on, keys) => Boolean(me.recovery) && !whole(on, keys)
+  && !(keys.passkeys || []).some((k) => !k.other_address) && !(keys.has_password && keys.has_code);
+
+/* ---------- the tile ---------- */
+
+const signedInOn = (n) => (n > 1 ? `Signed in on ${n} devices` : 'Signed in here only');
+
+export const tile = {
+  open: 'Open You',
+  load: async (ctx) => {
+    const me = ctx.me();
+    // A link session is refused the list of browsers.
+    if (me.recovery || me.link_session) {
+      const [on, keys] = await Promise.all([how(), reads.passkeys()]);
+      return { on, keys };
+    }
+    return { sessions: (await reads.sessions()).sessions || [] };
+  },
+  draw: (data, { ctx, small, open }) => {
+    const me = ctx.me();
+    const who = () => h('div', { class: 'me' }, art.face(me.user, 'xl', { fly: false }),
+      h('div', null, h('b', null, me.user.name), h('p', { class: 'sb-quiet' }, me.user.email)));
+    if (data.keys) {
+      let state = null;
+      if (data.keys.no_way_in || bare(me, data.on, data.keys)) state = 'You have no way to sign in yet';
+      else if (whole(data.on, data.keys)) state = 'You can sign in again';
+      return [tileHead('You'), who(), state && h('p', { class: 'sb-quiet' }, state),
+        h('footer', null, button('Add a way to sign in', () => open(), 'primary'))];
+    }
+    const n = data.sessions.length;
+    if (!small) return [h('div', { class: 'say' }, h('h2', null, 'You'), h('p', { class: 'sb-quiet' }, signedInOn(n))), art.devices(n)];
+    const folders = me.collections.slice(0, 4);
+    return [tileHead('You'), who(),
+      h('div', { class: 'mine' }, h('p', { class: 'sb-quiet' }, 'You can open'),
+        // Who is signed in names their collections but not how full they are.
+        folders.length ? h('div', { class: 'row' }, folders.map((f) => h('span', { class: 'mini' }, art.folder({ ...f, documents: 1 }, 'mid', { fly: false }), f.name)))
+          : h('p', { class: 'sb-quiet' }, me.all_collections ? 'Everything' : 'Nothing yet')),
+      h('footer', null, h('p', { class: 'sb-quiet' }, signedInOn(n)), art.devices(n))];
+  },
+};
+
+/* ---------- a recent sign-in ---------- */
 
 // A passkey made for another address cannot pass a check here.
 const usable = async () => (await api.get('/api/passkeys')).passkeys.some((k) => !k.other_address);
 
+const gatewayOut = () => h('a', { class: 'btn primary', href: '/cdn-cgi/access/logout' }, 'Sign out of the gateway');
+
+// Turns a page of the side that says why a recent sign-in is wanted. Behind a gateway only its own sign-out ends the
+// sign-in, so an old one gets the link to it.
+function signAgain(p, gateway) {
+  const desc = gateway ? 'This needs a recent sign-in. Sign out of your gateway, sign in again, then try again.' : STALE;
+  return p.turn('You', () => [
+    h('h3', { class: 'big' }, 'Sign in again'),
+    h('p', { class: 'hint', role: 'alert' }, desc),
+    h('div', { class: 'acts' }, gateway ? gatewayOut() : button('Sign out', (e) => busy(e.currentTarget, () => signOut()), 'primary')),
+  ]);
+}
+
+// The page that stands in for a fresh sign-in: a check with a passkey, asked for by a press. Resolves to the
+// request options that prove it, or null where the person turned back or there is nothing to check with.
+async function proof(p, action, asked, gateway) {
+  const can = await usable();
+  if (!p.open) return null;
+  if (!can) {
+    await signAgain(p, gateway);
+    return null;
+  }
+  let done;
+  const answer = new Promise((resolve) => { done = resolve; });
+  const said = h('p', { class: 'warn-line', role: 'alert' });
+  const gate = h('div', { class: 'acts' });
+  let watch;
+  const page = await p.turn('You', () => [
+    h('h3', { class: 'big' }, 'Confirm it’s you'),
+    h('p', { class: 'hint' }, asked),
+    said, gate,
+  ]);
+  if (!page) return null;
+  const stop = (value) => { watch?.disconnect(); done(value); };
+  watch = new MutationObserver(() => { if (!page.isConnected) stop(null); });
+  watch.observe(page.parentNode, { childList: true });
+  p.onClose(() => stop(null));
+  const confirm = button('Confirm with passkey', () => busy(confirm, async () => {
+    said.textContent = '';
+    gate.querySelector('a')?.remove();
+    try {
+      const check = await api.post('/api/stepup/begin', { action });
+      if (!page.isConnected) return;
+      const credential = await passkey(check.options);
+      // Turned back while the passkey was being checked: the change is not sent.
+      if (!page.isConnected) return;
+      const grant = await api.post('/api/stepup/finish', { ceremony: check.ceremony, credential });
+      if (!page.isConnected) return;
+      watch.disconnect();
+      await p.back();
+      done({ headers: { 'X-Archive-Stepup': grant.token } });
+    } catch (e) {
+      // Only the check was lost: the change itself was never sent.
+      said.textContent = gateway ? STALE : e.message;
+      if (gateway) gate.append(gatewayOut());
+    }
+  }), 'primary');
+  gate.append(confirm);
+  confirm.focus();
+  return answer;
+}
+
+// Runs call; where the server wants a recent sign-in, a page asks for it and call runs again with the proof.
+// Resolves to whether call was made and accepted; a refusal of it throws.
+async function recently(p, { action, asked, gateway }, call) {
+  try {
+    return { value: await call() };
+  } catch (e) {
+    if (e.status !== 403) throw e;
+  }
+  const opts = await proof(p, action, asked, gateway);
+  return opts && p.open ? { value: await call(opts) } : null;
+}
+
+/* ---------- the rows of how you get in ---------- */
+
 // Tells a password manager whose secret it is saving.
 const username = (email) => h('input', { class: 'vh', type: 'email', autocomplete: 'username', name: 'email', value: email, readonly: true, tabindex: '-1', 'aria-hidden': 'true' });
 
-const STALE = 'For your safety this needs a recent sign-in. Sign out, sign in again, then try again.';
-
-// Behind a gateway only its own sign-out ends the sign-in, so an old one gets the link to it.
-function report(ctx, e, gateway) {
-  if (e.message !== STALE) return ctx.toast(e.message, { kind: 'bad' });
-  const desc = gateway ? 'This needs a recent sign-in. Sign out of your gateway, sign in again, then try again.' : STALE;
-  dialog(ctx, { title: 'Sign in again', desc }, (close) => ({
-    body: [],
-    foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
-      gateway ? h('a', { class: 'btn primary', href: '/cdn-cgi/access/logout' }, 'Sign out of the gateway')
-        : h('button', { type: 'button', class: 'btn primary', onclick: (e2) => busy(e2.currentTarget, () => signOut()) }, 'Sign out')],
-  }));
-}
-
-// Changing how you sign in needs a recent sign-in. When the server refuses, a passkey check
-// stands in for it; someone with no passkey has to sign in again. Behind a gateway a fresh sign-in
-// also stands in for a check that fails, as it does with a passkey made for another address.
-async function recently(action, call, gateway, gone) {
-  try {
-    return await call();
-  } catch (e) {
-    if (e.status !== 403) throw e;
-    if (!(await usable())) throw new Error(STALE);
-    let grant;
-    try {
-      const check = await api.post('/api/stepup/begin', { action });
-      if (gone?.()) throw new Error('Cancelled.');
-      const credential = await passkey(check.options);
-      // Cancelled while the passkey was being checked.
-      if (gone?.()) throw new Error('Cancelled.');
-      grant = await api.post('/api/stepup/finish', { ceremony: check.ceremony, credential });
-    } catch (failed) {
-      // Only the check was lost: the change itself was never sent.
-      throw gateway && !gone?.() ? new Error(STALE) : Object.assign(failed, { unanswered: false });
-    }
-    return call({ headers: { 'X-Archive-Stepup': grant.token } });
-  }
-}
-
-// gone says the page has been left, after which nothing is opened.
-function totpDialog(ctx, redraw, gateway, gone) {
-  const code = codeField();
-  return recently('reset_code', (opts) => api.post('/api/totp/begin', undefined, opts), gateway, gone).then((t) => !gone() && dialog(ctx, { title: 'Set up your code', desc: 'Use an authenticator app. A new code replaces the old one once you confirm it.' }, (close) => {
-    const { note, btn } = submitter('Confirm', async () => {
-      await api.post('/api/totp/confirm', { code: code.value });
+// A row that can open a form under itself. rest() sets what it says while closed; while open it keeps what is typed.
+function factor(p, glyph, title) {
+  const state = h('span');
+  const act = button('', () => {}, 'small ghost');
+  const row = item(glyph, title, null, act);
+  row.querySelector(':scope > div').append(state);
+  row.classList.add('wrap');
+  let form = null;
+  const close = () => {
+    if (!form) return;
+    p.clean(form);
+    form.remove();
+    form = null;
+    act.hidden = !act.dataset.label;
+  };
+  return {
+    el: row,
+    act,
+    get isOpen() { return Boolean(form); },
+    rest(text, label, note) {
+      state.textContent = text;
+      row.querySelector(':scope .needs')?.remove();
+      if (note) row.querySelector(':scope > div').append(h('span', { class: 'needs' }, note));
+      act.dataset.label = label || '';
+      act.textContent = label || '';
+      act.hidden = !label || Boolean(form);
+    },
+    // Puts a form in the row. submit(form) sends it; what it throws is told under the fields.
+    open(fields, yes, submit) {
       close();
-      ctx.toast('Authenticator code saved', { kind: 'ok' });
-      await redraw();
-      return true;
-    });
-    return {
-      body: [
-        h('p', { class: 't2 cl' }, 'Scan the code with your app, or choose “enter a setup key” and type this key.'),
-        qrBox(t.uri),
-        h('code', { class: 'setup-key mono' }, t.secret.match(/.{1,4}/g).join(' ')),
-        h('a', { class: 'btn small self-start', href: t.uri }, 'Open in authenticator app'),
-        username(ctx.me().user.email),
-        h('label', null, h('span', { class: 'label' }, 'Then enter the 6-digit code it shows'), code), note],
-      foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn],
-    };
-    // The first field is the hidden user name.
-  })).then((shown) => {
-    if (!shown) return;
-    const { panel } = shown;
-    const body = panel.querySelector('.panel-body');
-    for (const el of [panel, body]) el.scrollTop = 0;
-    // Going to a box that is out of sight would scroll past what is to be scanned.
-    const foot = panel.querySelector('.panel-foot');
-    // The foot's padding is see-through, so what is under it alone still shows.
-    const fold = Math.min(...[panel, body].map((el) => el.getBoundingClientRect().bottom), foot.getBoundingClientRect().top + parseFloat(getComputedStyle(foot).paddingTop));
-    (code.getBoundingClientRect().bottom <= fold ? code : panel).focus({ preventScroll: true });
-  }).catch((e) => { if (!gone()) report(ctx, e, gateway); });
+      const said = h('p', { class: 'warn-line', role: 'alert' });
+      const send = h('button', { type: 'submit', class: 'btn small primary' }, yes);
+      form = h('form', {
+        class: 'inline-form rise-in', tabindex: '-1', novalidate: true,
+        onsubmit: (e) => {
+          e.preventDefault();
+          said.textContent = '';
+          busy(send, async () => {
+            try { await submit(form); } catch (err) { said.textContent = why(err); said.scrollIntoView({ block: 'nearest' }); }
+          });
+        },
+      }, fields, said, h('div', { class: 'acts' }, send, button('Cancel', () => { close(); act.focus(); }, 'small ghost')));
+      act.hidden = true;
+      row.append(form);
+      return form;
+    },
+    close,
+  };
 }
 
-function passwordDialog(ctx, has, redraw, gateway) {
-  const desc = 'At least 12 characters. It goes with your authenticator code. Your other browsers are signed out; a connected Claude stays connected.';
-  const secret = h('input', { class: 'field', type: 'password', autocomplete: 'new-password', minlength: '12', 'aria-label': 'New password' });
-  dialog(ctx, { title: has ? 'Change your password' : 'Set your password', desc }, (close) => {
-    const { note, btn } = submitter('Save', async () => {
-      try {
-        await recently('change_password', (opts) => api.put('/api/password', { password: secret.value }, opts), gateway, () => btn.closest('[inert]'));
-      } catch (e) {
-        if (!gateway || e.message !== STALE) throw e;
-        close();
-        report(ctx, e, gateway);
-        return;
-      }
-      close();
-      ctx.toast('Password saved. A connected Claude stays connected.', { kind: 'ok' });
-      await redraw();
-      return true;
-    });
-    return {
-      body: [username(ctx.me().user.email), h('label', null, h('span', { class: 'label' }, 'New password'), secret), note],
-      foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn],
-    };
-  });
-  // The first field is the hidden user name.
-  secret.focus();
-}
+// qrSvg throws when the text is too long for a code (a very long email); the key and link still work.
+const qrBox = (uri) => {
+  try { return qrSvg(uri, 'QR code for your authenticator app'); }
+  catch { return h('p', { class: 'hint' }, 'Too long for a QR code; type the key into your app.'); }
+};
 
-// Another passkey needs a check with one that works here; without one it rides on a fresh
-// sign-in, and a recovery session is how someone who lost every passkey gets back in.
-// readies says that passkeys will sign this person in once own sign-in is on.
-async function addPasskey(ctx, redraw, gateway, readies, gone) {
-  let checked = false;
-  try {
-    let opts;
-    if (!ctx.me().recovery && await usable()) {
-      const check = await api.post('/api/stepup/begin', { action: 'add_passkey' });
-      if (gone()) return;
-      const credential = await passkey(check.options);
-      const grant = await api.post('/api/stepup/finish', { ceremony: check.ceremony, credential });
-      opts = { headers: { 'X-Archive-Stepup': grant.token } };
-      checked = true;
-    }
-    const begin = await api.post('/api/passkeys/begin', undefined, opts);
-    if (gone()) return;
-    const credential = await passkey(begin.options);
-    await api.post('/api/passkeys/finish', { ceremony: begin.ceremony, credential, name: '' });
-    ctx.toast('Passkey added', { kind: 'ok' });
-    await redraw();
-  } catch (e) {
-    // The check just made has recorded that the passkey this device holds works here.
-    if (e.message === HELD) {
-      ctx.toast(checked && readies ? 'This device already has a passkey for Archive, and it is now ready for own sign-in' : HELD, { kind: 'ok' });
-      await redraw();
-      return;
-    }
-    if (gone()) return;
-    // What to do about a refusal is too long for a passing message.
-    if (e.status === 409) {
-      dialog(ctx, { title: 'The passkey wasn’t added', desc: e.message }, (close) => ({
-        body: [], foot: [h('button', { type: 'button', class: 'btn primary', onclick: close }, 'Done')],
-      }));
-      return;
-    }
-    // A 403 here means the sign-in is old, which the server's wording does not say.
-    report(ctx, e.status === 403 ? new Error(STALE) : e, gateway);
-  }
-}
+/* ---------- the panel ---------- */
 
-// Every read the Account page makes. A passkey-link session reaches only the first list, and a
-// test calls each of them in such a session, so a read added anywhere else cannot slip in.
+export const panel = {
+  title: 'You',
+  width: 980,
+  height: 660,
+  styles: ['account'],
+  fill: account,
+};
+
+// Every read the panel makes. A passkey-link session reaches only the first list, and a test calls each of them in
+// such a session, so a read added anywhere else cannot slip in.
 const ACCOUNT_READS = {
   link: ['/api/login/next', '/api/passkeys'],
   full: ['/api/sessions', '/api/me/claude'],
 };
 
-export async function account(c, ctx) {
+async function account(p) {
+  const ctx = p.ctx;
   const me = ctx.me();
-  const gone = () => !c.isConnected;
+  if (!me.recovery) made.clear();
   // The page that sent someone here to make a passkey, to go back to once there is one.
   const back = session.get('archive-back');
   session.drop('archive-back');
+  const link = me.link_session;
   const read = (path) => {
-    // A link session is refused the rest: draw nothing for it rather than fail the page.
+    // A link session is refused the rest: draw nothing for it rather than fail the panel.
     if (me.link_session && !ACCOUNT_READS.link.includes(path)) return Promise.resolve({});
     return api.get(path);
   };
+  // A link session is refused the list of browsers and the connections, a recovery one the connections.
+  const [on, first, browsers, claude] = await Promise.all([
+    read('/api/login/next').then((n) => n, () => UNKNOWN), read('/api/passkeys'),
+    link ? null : read('/api/sessions'), link || me.recovery ? null : read('/api/me/claude'),
+  ]);
+  if (!p.open) return;
+
   const own = me.mode !== 'sso' || Boolean(me.recovery);
-  const manages = !me.link_session && me.perms.includes('manage_settings');
+  const manages = !link && me.perms.includes('manage_settings');
   const gateway = !own;
   // Behind a gateway, whoever can switch it off needs a way in of their own first.
   const preparing = gateway && manages;
   // Deleting for good asks for a passkey, however the person signs in.
-  const deletes = !me.link_session && me.perms.includes('empty_trash');
-  const on = await read('/api/login/next').then((n) => n, () => ({ passkeys: true, password_code: true, unknown: true }));
+  const deletes = !link && me.perms.includes('empty_trash');
   const passkeysOn = preparing || deletes || (own && on.passkeys);
   const passwords = preparing || (own && on.password_code);
   const u = me.user;
-  const names = me.all_collections ? ['Everything'] : me.collections.map((x) => x.name);
-  c.append(head('Your account'));
-  // A recovery session opens settings and nothing else, which the page would not otherwise say.
-  const leave = h('button', { type: 'button', class: 'btn', onclick: (e) => busy(e.currentTarget, () => signOut()) }, icon('sign-out', 's'), 'Sign out');
-  const recovering = h('div', { class: 'body' }, me.mode === 'sso'
-    ? 'This link only opens your own settings. Once your gateway signs you in again, sign out here to see your documents.'
-    : 'This link only opens your own settings. Once you have added a way to sign in, sign out and sign in with it to see your documents.');
-  const unset = recovering.textContent;
-  if (me.recovery) c.append(h('div', { class: 'card rule recovering' }, recovering, h('div', { class: 'acts' }, leave)));
-  // What was made here: only a whole way in says the person is set, since a password or a code from before
-  // may be the half they lost.
-  const made = new Set();
-  const stranded = h('div', { class: 'card rule recovering', hidden: true }, h('div', { class: 'body' },
-    'You have no way to sign in yet, so once you sign out you can’t get back in. Ask an admin for a recovery link before you do; if you are the only admin, run this on the server:',
-    copyline(ctx, recoverCommand(), 'recovery command')));
-  c.append(stranded);
-  // What adds a way in, all of which the server would refuse someone stranded.
-  const adding = [];
-  const addsAWay = (n) => { adding.push(n); return n; };
-  // A recovery session is refused Users and groups.
-  const renames = !me.recovery && me.perms.includes('manage_users');
-  const profile = sgroup('Profile', '', [
-      srow('Name', h('span', null, u.name), renames ? h('a', { href: '#/settings/users' }, 'Change it under Users and groups') : 'An admin can change it.'),
-      srow('Email', h('span', { class: 't2' }, u.email), 'It can’t be changed. A new address needs a new invite.'),
-      srow('Groups', h('div', { class: 'row-flex' }, (u.groups || []).map((g) => h('span', { class: 'badge' }, g)))),
-      srow('Can see', h('div', { class: 'row-flex' }, names.map((n) => h('span', { class: 'badge' }, n)))),
-      srow('Can do', h('div', { class: 'row-flex' }, permBadges(me.perms))),
-    ]);
-  const themes = seg(THEMES, ctx.theme(), 'Theme', (v) => ctx.setTheme(v));
-  // The account menu and another tab change it too.
-  const paint = () => [...themes.children].forEach((b, i) => b.setAttribute('aria-pressed', String(THEMES[i][0] === ctx.theme())));
-  addEventListener('archive-theme', paint);
-  addCleanup(() => removeEventListener('archive-theme', paint));
-  const about = [profile, sgroup('Appearance', '', srow('Theme', themes))];
-  // Someone on a recovery link came for the sign-in sections, so those go first.
-  if (!me.recovery) c.append(...about);
-  const keys = h('div');
-  const sessions = h('div');
-  let keysGroup;
-  let hasPassword = false;
-  const setPassword = h('button', { type: 'button', class: 'btn small', onclick: () => passwordDialog(ctx, hasPassword, () => { made.add('password'); return Promise.all([drawKeys(), !me.link_session && drawSessions()]); }, gateway) }, 'Set password');
-  const setCode = h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, () => totpDialog(ctx, () => { made.add('code'); return drawKeys(); }, gateway, gone)) }, 'Set up');
-  const needsCode = h('div', { class: 's', hidden: true }, 'It only works together with an authenticator code: set one up below.');
-  const drawKeys = async () => {
-    const { passkeys = [], has_password: password, has_code: code, no_way_in: noWayIn } = await read('/api/passkeys');
-    stranded.hidden = !noWayIn;
-    // It may understate, never overstate: what was made here has still to be there, and known to sign people in.
-    const secured = session.get('archive-secured');
-    const byPasskey = on.passkeys && passkeys.some((k) => !k.other_address) && (made.has('passkey') || secured);
-    const byCode = on.password_code && password && code && ((made.has('password') && made.has('code')) || secured);
-    const whole = !on.unknown && (byPasskey || byCode);
-    recovering.textContent = me.recovery && me.mode !== 'sso' && !noWayIn && whole ? 'You’re set. Sign out, then sign in to see your documents.' : unset;
-    for (const n of adding) n.hidden = Boolean(noWayIn);
-    hasPassword = Boolean(password);
-    setPassword.textContent = hasPassword ? 'Change password' : 'Set password';
-    needsCode.hidden = !hasPassword || Boolean(code);
-    setCode.textContent = code ? 'Replace' : 'Set up';
-    // With passkeys off and none saved the section has nothing to offer.
-    keysGroup.hidden = !passkeysOn && !passkeys.length;
-    keys.replaceChildren(...(passkeys.length ? passkeys.map((k) => h('div', { class: 'rule' },
-      h('span', { class: 'avatar small' }, icon('passkey', 's')),
-      h('div', { class: 'body' }, k.name, h('div', { class: 's' }, k.other_address && 'Made for another address, so it can’t be used here · ',
-        `Added ${dateTime(k.added_at)}${k.last_used_at ? ` · used ${midSentence(k.last_used_at)}` : ' · never used'}`)),
-      !me.link_session && !noWayIn && h('div', { class: 'acts' }, h('button', {
-        type: 'button', class: 'btn ghost small',
-        onclick: () => confirmDialog(ctx, { title: `Remove “${k.name}”?`, desc: k.only_way
-          ? 'It is your only way to sign in: once you sign out, you need a recovery link from an admin to get back in.'
-          : 'Archive will no longer accept it.', label: 'Remove' }, async (btn) => {
-          try {
-            await recently('remove_passkey', (opts) => api.del('/api/passkeys/' + k.id, undefined, opts), gateway, () => btn.closest('[inert]'));
-          } catch (e) {
-            if (!gateway || e.message !== STALE) throw e;
-            // After this dialog has closed itself, or it would take the new one with it.
-            setTimeout(() => { if (!gone()) report(ctx, e, gateway); });
-            return;
-          }
-          // What made the person set may be the one just removed.
-          made.delete('passkey');
-          session.drop('archive-secured');
-          await drawKeys();
-        }),
-      }, 'Remove')))) : [h('div', { class: 'rule t2' }, 'No passkeys yet.')]));
-  };
-  const drawSessions = async () => {
-    const { sessions: list = [] } = await read('/api/sessions');
-    sessions.replaceChildren(...sessionRows(ctx, list, signedOut));
-    elsewhere.hidden = !list.some((s) => !s.current);
-  };
-  const signedOut = async (at) => {
+  let keys = first;
+
+  /* ----- who you are ----- */
+
+  const all = Object.keys(PERM_LABELS).every((x) => me.perms.includes(x));
+  const names = me.collections.map((x) => x.name);
+  let opens = `You can open ${me.all_collections ? 'everything' : names.join(', ') || 'nothing yet'}.`;
+  if (me.all_collections && all) opens = 'You can open and change everything.';
+  const may = Object.keys(PERM_LABELS).filter((x) => me.perms.includes(x)).map((x) => PERM_LABELS[x].toLowerCase());
+  // A recovery session is refused People.
+  const renames = !me.recovery && !link && me.perms.includes('manage_users');
+
+  const left = h('div', { class: 'thing' },
+    h('div', { class: 'me' }, art.face(u, 'xl'),
+      h('div', null, h('h3', { class: 'big wraps' }, u.name), h('p', { class: 'hint wraps' }, u.email), h('p', { class: 'hint' }, opens),
+        u.groups?.length ? h('p', { class: 'hint wraps' }, `Groups: ${u.groups.join(', ')}.`) : null)),
+    !(me.all_collections && all) && h('p', { class: 'hint may' }, may.length ? `You may: ${may.join(', ')}.` : 'You may only look around.'),
+    h('p', { class: 'hint' }, renames ? textButton('Change your name in People', () => p.go('users', String(u.id))) : 'An admin can change your name.'),
+    h('p', { class: 'hint email-note' }, 'Your email can’t be changed: a new address needs a new invite.'));
+
+  /* ----- where you are signed in ----- */
+
+  const heading = h('h4', { tabindex: '-1' }, 'Where you’re signed in');
+  const devicesAt = h('div', { class: 'devices-row' });
+  const list = h('div', { class: 'items' });
+  const elsewhere = sure(p, 'Sign out everywhere else', {
+    title: 'Sign out everywhere else?',
+    desc: `Every other browser signed in as you is signed out; this one stays. It does not disconnect Claude, remove your passkeys or change your password. Unused links for adding a passkey or getting back in stop working.${gateway ? ' Your gateway’s own sign-in is not ended.' : ''}`,
+    kind: 'small',
+  }, async () => {
+    await api.post('/api/sessions/revoke-others');
     await drawSessions();
-    say('Signed out');
-    const left = sessions.querySelectorAll('.acts button');
-    const heading = signedIn.querySelector('.ttl');
-    heading.tabIndex = -1;
-    (left[Math.min(at, left.length - 1)] || heading).focus();
-  };
-  const elsewhere = h('button', {
-    type: 'button', class: 'btn small', hidden: true,
-    onclick: () => confirmDialog(ctx, {
-      title: 'Sign out everywhere else?',
-      desc: `Every other browser signed in as you is signed out; this one stays. It does not disconnect Claude, remove your passkeys or change your password. Unused links for adding a passkey or getting back in stop working.${gateway ? ' Your gateway’s own sign-in is not ended.' : ''}`,
-      label: 'Sign out everywhere else',
-    }, async () => {
-      await api.post('/api/sessions/revoke-others');
-      ctx.toast('Signed out everywhere else', { kind: 'ok' });
-      await drawSessions();
-      return true;
-    }),
-  }, 'Sign out everywhere else');
-  if (preparing) c.append(h('p', { class: 'hint after' }, 'Your password and your code here are for when Archive’s own sign-in is on. Until then your gateway signs you in.'));
-  let purpose = 'Sign in with your fingerprint, face or a security key. No password to remember.';
-  if (gateway && !deletes) purpose = 'For signing in once Archive’s own sign-in is on.';
-  else if (gateway || !on.passkeys) purpose = 'Your fingerprint, face or a security key confirms it is you before documents are deleted for good.';
-  const added = async () => {
-    made.add('passkey');
+    heading.focus();
+    p.saved();
+    say('Signed out everywhere else');
+    p.changed('account');
+    return true;
+  });
+  const here = own && button('Sign out here', (e) => busy(e.currentTarget, () => signOut()), 'small ghost');
+  function paintSessions(sessions) {
+    devicesAt.replaceChildren(art.devices(sessions.length));
+    list.replaceChildren(...sessions.map((s) => {
+      const name = s.device || 'Unknown device';
+      const seen = s.current ? 'This device' : `Last seen ${midSentence(s.last_seen_at)}`;
+      const act = !s.current && button('Sign out', () => busy(act, async () => {
+        const at = [...list.querySelectorAll('.btn')].indexOf(act);
+        try { await api.del('/api/sessions/' + s.id); } catch (e) { p.refuse(why(e), act); return; }
+        await drawSessions();
+        const next = list.querySelectorAll('.btn');
+        (next[Math.min(at, next.length - 1)] || heading).focus();
+        p.saved();
+        say('Signed out');
+        p.changed('account');
+      }), 'small ghost');
+      // Several rows can name the same device.
+      if (act) act.setAttribute('aria-label', `Sign out ${name}, signed in ${midSentence(s.created_at)}, last seen ${midSentence(s.last_seen_at)}`);
+      return h('div', { class: 'item' }, h('div', null, h('b', { class: 'cut', title: name }, name),
+        h('span', null, [seen, `signed in ${midSentence(s.created_at)}`, s.ip].filter(Boolean).join(' · '))), act);
+    }));
+    elsewhere.hidden = !sessions.some((s) => !s.current);
+  }
+  async function drawSessions() {
+    const { sessions = [] } = await read('/api/sessions');
+    paintSessions(sessions);
+  }
+  const signedIn = [heading, devicesAt, list];
+  if (!link) paintSessions(browsers.sessions || []);
+  if (!me.link_session) left.append(...signedIn);
+  left.append(h('div', { class: 'acts foot' }, !link && elsewhere, here));
+
+  /* ----- how you get in ----- */
+
+  const side = h('div', { class: 'side' });
+  const stranded = h('div', { class: 'trouble' }, icon('warning'), h('div', null,
+    h('p', null, h('b', null, 'You have no way to sign in yet.'), h('span', { class: 'told' })),
+    h('div', { class: 'copy-line' }, h('code', null, recoverCommand()), (() => {
+      const copy = copyButton(ctx, recoverCommand());
+      copy.setAttribute('aria-label', 'Copy recovery command');
+      return copy;
+    })())));
+  const setUp = h('div', { class: 'offer' }, h('p', null, h('b', null, 'You can sign in again'), h('br'), 'Sign out, then sign in to see your documents.'),
+    h('div', { class: 'acts' }, button('Sign out', (e) => busy(e.currentTarget, () => signOut()), 'small primary')));
+  const keyTitle = h('h3', { class: 'big', tabindex: '-1' }, 'How you get in');
+  let purpose = null;
+  if (preparing) purpose = `Your gateway signs you in. A passkey, password and code here are for when Archive’s own sign-in is on.${deletes ? ' A passkey also confirms it is you before documents are deleted for good.' : ''}`;
+  else if (gateway && !deletes) purpose = 'For signing in once Archive’s own sign-in is on.';
+  else if (deletes && (gateway || !on.passkeys)) purpose = 'Your fingerprint, face or a security key confirms it is you before documents are deleted for good.';
+  const passkeyList = h('div', { class: 'items' });
+  const password = factor(p, 'key', 'Password');
+  const code = factor(p, 'device', 'Authenticator code');
+  const items = h('div', { class: 'items' }, passkeyList, passwords && password.el, (own || preparing) && code.el);
+  // A form is only told of as being saved while its request is out, not while a check is asked for.
+  const sending = (el, request) => { p.sending(el.querySelector('form'), request); return request; };
+  const addBtn = button('Add a passkey', () => addPasskey(), 'small', 'plus');
+  const addWrap = h('div', { class: 'add-passkey' }, addBtn);
+  const purposeLine = purpose && h('p', { class: 'hint' }, purpose);
+
+  function paintKeys() {
+    const { passkeys = [], has_password: hasPassword, has_code: hasCode, no_way_in: noWayIn } = keys;
+    const full = whole(on, keys);
+    const none = bare(me, on, keys);
+    // Only there while it is true: on a phone the side that holds it goes first.
+    if (noWayIn || none) side.prepend(stranded);
+    else stranded.remove();
+    stranded.querySelector('.told').textContent = noWayIn
+      ? ' Once you sign out you can’t get back in. Ask an admin for a recovery link before you do; if you are the only admin, run this on the server:'
+      : ' Once you sign out you can’t get back in. Add one below, or ask an admin for a recovery link. If you are the only admin, run this on the server:';
+    setUp.hidden = !(me.recovery && me.mode !== 'sso' && !noWayIn && full);
+    // With passkeys off and none saved there is nothing to offer.
+    const showKeys = passkeysOn || passkeys.length > 0;
+    const rows = [];
+    if (showKeys && !passkeys.length) rows.push(item('passkey', 'No passkeys yet', 'Your fingerprint, face or a security key. No password to remember.'));
+    if (showKeys) {
+      rows.push(...passkeys.map((k) => {
+        const act = !link && !noWayIn && button('Remove', () => removePasskey(k, act), 'small ghost');
+        if (act) act.setAttribute('aria-label', `Remove ${k.name}`);
+        const meta = `${k.other_address ? 'Made for another address, so it can’t be used here · ' : ''}Added ${dateTime(k.added_at)}${k.last_used_at ? ` · used ${midSentence(k.last_used_at)}` : ' · never used'}`;
+        const row = item('passkey', k.name, meta, act || null);
+        row.classList.add('wrap');
+        return row;
+      }));
+    }
+    passkeyList.replaceChildren(...rows);
+    if (!password.isOpen) {
+      password.rest(hasPassword ? 'Saved' : 'Not set. It works together with a code.', noWayIn ? '' : hasPassword ? 'Change' : 'Set',
+        hasPassword && !hasCode ? 'It only works together with an authenticator code: set one up below.' : '');
+      password.act.setAttribute('aria-label', hasPassword ? 'Change password' : 'Set password');
+    }
+    if (!code.isOpen) {
+      code.rest(hasCode ? 'Set up on your phone' : 'Not set up', noWayIn ? '' : hasCode ? 'Replace' : 'Set up');
+      code.act.setAttribute('aria-label', hasCode ? 'Replace authenticator code' : 'Set up authenticator code');
+    }
+    addWrap.hidden = !passkeysOn || Boolean(noWayIn);
+    // In a recovery with nothing to sign in with, this is the way on.
+    addBtn.classList.toggle('primary', none);
+    const nothing = !showKeys && !passwords && !(own || preparing);
+    keyTitle.hidden = nothing;
+    if (purposeLine) purposeLine.hidden = nothing;
+  }
+  async function drawKeys() {
+    keys = await read('/api/passkeys');
+    if (p.open) paintKeys();
+  }
+  const changed = () => { p.saved(); p.changed('account'); };
+
+  password.act.addEventListener('click', () => {
+    const secret = h('input', { class: 'field', type: 'password', autocomplete: 'new-password', minlength: '12', 'aria-label': 'New password' });
+    const form = password.open([username(u.email), h('label', { class: 'labelled' }, h('span', null, 'A new password'), secret,
+      h('small', null, 'At least 12 characters. It goes with your authenticator code. Your other browsers are signed out; a connected Claude stays connected.'))],
+    'Save it', async () => {
+      const sent = await recently(p, { action: 'change_password', asked: 'Changing your password needs a recent sign-in. A check with your passkey stands in for it.', gateway },
+        (opts) => sending(password.el, api.put('/api/password', { password: secret.value }, opts)));
+      if (!sent || !p.open) return;
+      made.add('password');
+      password.close();
+      await Promise.all([drawKeys(), !me.link_session && drawSessions()]);
+      password.act.focus();
+      changed();
+    });
+    secret.focus({ preventScroll: true });
+    form.scrollIntoView({ block: 'nearest' });
+  });
+
+  code.act.addEventListener('click', () => busy(code.act, async () => {
+    let begun;
+    try {
+      begun = await recently(p, { action: 'reset_code', asked: 'A new authenticator code needs a recent sign-in. A check with your passkey stands in for it.', gateway },
+        (opts) => api.post('/api/totp/begin', undefined, opts));
+    } catch (e) {
+      p.refuse(why(e), code.el);
+      return;
+    }
+    if (!begun || !p.open) return;
+    const t = begun.value;
+    const field = codeField();
+    const form = code.open([
+      h('div', { class: 'qr-line' }, qrBox(t.uri), h('div', null,
+        h('p', { class: 'hint' }, 'Scan this with your authenticator app, or type this key into it. Then enter the 6 digits it shows. The old code works until you do.'),
+        h('code', { class: 'sb-key' }, t.secret.match(/.{1,4}/g).join(' ')),
+        h('a', { href: t.uri }, 'Open in authenticator app'))),
+      username(u.email), field,
+    ], 'Confirm', async () => {
+      await sending(code.el, api.post('/api/totp/confirm', { code: field.value }));
+      if (!p.open) return;
+      made.add('code');
+      code.close();
+      await drawKeys();
+      code.act.focus();
+      changed();
+    });
+    // Where it all fits it stands in the middle; else from its top, so that the code to scan is not scrolled past.
+    code.el.scrollIntoView({ block: code.el.offsetHeight < side.clientHeight ? 'center' : 'start' });
+    (field.getBoundingClientRect().bottom <= Math.min(innerHeight, side.getBoundingClientRect().bottom) ? field : form).focus({ preventScroll: true });
+  }));
+
+  // A removal ends what may have made the person set.
+  async function removed() {
+    made.delete('passkey');
+    session.drop('archive-secured');
     await drawKeys();
-    if (back && !gone()) ctx.navigate(back);
-  };
-  const add = passkeysOn && h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, () => addPasskey(ctx, added, gateway, preparing && on.passkeys, gone)) }, icon('plus', 's'), 'Add a passkey');
-  keysGroup = sgroup('Passkeys', purpose, keys, add && addsAWay(add));
-  c.append(keysGroup);
-  if (passwords) {
-    c.append(addsAWay(sgroup('Password', 'For signing in with your email address.', h('div', { class: 'rule' },
-      h('div', { class: 'body' }, 'Your password', needsCode),
-      h('div', { class: 'acts' }, setPassword)))));
+    if (!p.open) return;
+    (passkeyList.querySelector('.btn') || keyTitle).focus();
+    changed();
   }
-  if (own || preparing) {
-    c.append(addsAWay(sgroup('Authenticator code', 'The 6-digit code that goes with a password.', h('div', { class: 'rule' },
-      h('div', { class: 'body' }, 'Set up or replace your authenticator code'),
-      h('div', { class: 'acts' }, setCode)))));
+  function removePasskey(k, act) {
+    confirmDialog(ctx, {
+      title: `Remove “${k.name}”?`,
+      desc: k.only_way ? 'It is your only way to sign in: once you sign out, you need a recovery link from an admin to get back in.' : 'Archive will no longer accept it.',
+      label: 'Remove', at: act,
+    }, async () => {
+      try {
+        await api.del('/api/passkeys/' + k.id);
+      } catch (e) {
+        if (e.status !== 403) throw e;
+        // Once this question has closed, so that the page does not close it over again.
+        setTimeout(async () => {
+          if (!p.open) return;
+          try {
+            const opts = await proof(p, 'remove_passkey', 'Removing a passkey needs a recent sign-in. A check with a passkey stands in for it.', gateway);
+            if (!opts) return;
+            await api.del('/api/passkeys/' + k.id, undefined, opts);
+            await removed();
+          } catch (err) { p.refuse(why(err), act); }
+        });
+        return;
+      }
+      await removed();
+      return true;
+    });
   }
-  if (me.recovery) c.append(...about);
-  const signedIn = sgroup('Where you’re signed in', '', sessions, elsewhere);
-  if (!me.link_session) c.append(signedIn);
-  const claude = h('div');
-  c.append(claude);
-  if (own && !me.recovery) c.append(h('div', { class: 'after' }, leave));
-  // A recovery session is refused the connections.
-  const drawClaude = async () => {
-    // The steps are laid out as on the Claude page.
-    const [mine] = await Promise.all([read('/api/me/claude'), loadStyles('settings/claude')]);
-    claudeSection(ctx, claude, mine);
+
+  // Another passkey needs a check with one that works here; without one it rides on a fresh sign-in, and a recovery
+  // session is how someone who lost every passkey gets back in.
+  function addPasskey() {
+    return busy(addBtn, async () => {
+      let opts;
+      let checked = false;
+      p.refuse('', addWrap);
+      const added = async () => {
+        made.add('passkey');
+        await drawKeys();
+        if (back && p.open) ctx.navigate(back);
+      };
+      try {
+        if (!me.recovery && await usable()) {
+          opts = await proof(p, 'add_passkey', 'Before another passkey is added, confirm with one you already have.', gateway);
+          if (!opts) return;
+          checked = true;
+        }
+        const begin = await api.post('/api/passkeys/begin', undefined, opts);
+        if (!p.open) return;
+        const credential = await passkey(begin.options);
+        await api.post('/api/passkeys/finish', { ceremony: begin.ceremony, credential, name: '' });
+        // The browser's own dialog outlives the panel: what it made is told of wherever the person now is.
+        if (!p.open) {
+          made.add('passkey');
+          p.changed('account');
+          ctx.toast('Passkey added', { kind: 'ok' });
+          return;
+        }
+        changed();
+        say('Passkey added');
+        await added();
+      } catch (e) {
+        if (!p.open) return;
+        // The check just made has recorded that the passkey this device holds works here.
+        if (e.message === HELD) {
+          ctx.toast(checked && preparing && on.passkeys ? 'This device already has a passkey for Archive, and it is now ready for own sign-in' : HELD, { kind: 'ok' });
+          await added();
+          return;
+        }
+        // What to do about it is too long for a passing message.
+        if (e.status === 409) {
+          dialog(ctx, { title: 'The passkey wasn’t added', desc: e.message, at: addWrap }, (close) => ({
+            body: [], foot: [h('button', { type: 'button', class: 'btn primary', onclick: close }, 'Done')],
+          }));
+          return;
+        }
+        // A 403 here means the sign-in is old, which the server's wording does not say.
+        if (e.status === 403) { await signAgain(p, gateway); return; }
+        p.refuse(why(e), addWrap);
+      }
+    });
+  }
+
+  side.append(setUp,
+    ...[me.recovery && me.mode === 'sso' && h('p', { class: 'hint' }, 'This link only opens your own settings. Once your gateway signs you in again, sign out here to see your documents.'),
+      keyTitle, purposeLine, items, addWrap].filter(Boolean));
+  paintKeys();
+
+  /* ----- your Claude ----- */
+
+  if (claude) side.append(claudeSection(p, claude));
+
+  p.body.replaceChildren(h('div', { class: 'two' }, left, side));
+  // Sent here to add one: it is where they are looking.
+  if (back && passkeysOn) addBtn.scrollIntoView({ block: 'nearest' });
+}
+
+// The person's own connections. Nothing at all where Claude cannot be connected.
+function claudeSection(p, { mode, set_up: setUp, clients, connection }) {
+  const me = p.ctx.me();
+  const box = h('div', { class: 'claude' });
+  let list = clients;
+  const row = (since, last, act) => item(art.face(me.user, 'm', { fly: false }), me.user.name,
+    `Connected since ${date(since)} · ${last ? `last used ${midSentence(last)}` : 'not used yet'}`, act);
+  const note = (text) => h('p', { class: 'hint' }, text);
+  const draw = () => {
+    let inside = list.map((x) => {
+      const act = sure(p, 'Disconnect', {
+        title: 'Disconnect Claude?', desc: 'Claude stops working with your documents at once. To connect it again, sign in from Claude.',
+      }, async () => {
+        await api.del('/api/me/claude/' + x.id);
+        list = list.filter((y) => y !== x);
+        draw();
+        box.querySelector('h4')?.focus();
+        p.saved();
+        p.changed('claude');
+        return true;
+      });
+      const item_ = row(x.since, x.last_used_at, act);
+      item_.classList.add('wrap');
+      return item_;
+    });
+    // Behind a gateway Archive holds no connection of its own to end.
+    if (mode === 'sso' && connection) {
+      inside = [row(connection.since, connection.at, null),
+        note('Archive can’t end this connection: remove Archive from Claude’s connectors, and end your session at your gateway.')];
+    } else if (!inside.length && setUp) {
+      inside = [h('p', { class: 'hint' }, mode === 'sso' ? 'Claude has not connected yet. ' : 'Not connected. ', textButton('How to connect it', () => p.go('claude')))];
+    } else if (inside.length && setUp) {
+      inside.push(h('p', { class: 'hint' }, textButton('How to connect it', () => p.go('claude'))));
+    }
+    box.replaceChildren(...(inside.length ? [h('h4', { tabindex: '-1' }, 'Your Claude'), ...inside] : []));
   };
-  await Promise.all([drawKeys(), !me.link_session && drawSessions(), !me.recovery && drawClaude()]);
+  draw();
+  return box;
 }

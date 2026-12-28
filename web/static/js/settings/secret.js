@@ -1,32 +1,60 @@
-// The row of a secret that is typed in a dialog and afterwards only said to be there.
+// A secret in a form: never shown, only said to be there, and replaced or removed by typing or pressing.
 import { h } from '../dom.js';
-import { date, dialog } from './ui.js';
+import { icon } from '../icons.js';
+import { date } from './ui.js';
+import { textButton } from './parts.js';
 
-// saved is the server's SecretStatus. noun is what the row calls the secret in running words. moved returns the
-// warning for a saved secret that no longer fits what is typed, or ''. value() is undefined to keep the saved
-// secret, null to remove it, or the string that replaces it. Call draw() when moved() may answer differently.
-export function secretRow(ctx, { label, noun, dialogTitle, field, button, saved, hint, moved, onchange }) {
-  let value;
-  const row = h('div', { class: 'srow' });
-  const set = (next) => { value = next; onchange(); draw(); };
-  const ask = () => dialog(ctx, { title: dialogTitle, desc: 'It is used once you save this page, stored encrypted and never shown again.' }, (close) => {
-    const typed = h('input', { class: 'field mono', type: 'password', autocomplete: 'off' });
-    return { body: [h('label', null, h('span', { class: 'label' }, field), typed)], foot: [
-      h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'),
-      h('button', { type: 'button', class: 'btn primary', onclick: () => { if (typed.value) { set(typed.value); close(); } } }, button)] };
-  });
-  const draw = () => {
-    const warning = saved.set && value === undefined && moved?.();
-    const word = value === null ? 'Will be removed when you save'
-      : value !== undefined ? `Will be ${saved.set ? 'replaced' : 'saved'} when you save`
-        : saved.set ? `Saved ${date(saved.set_at)}` : `No ${noun} saved`;
-    row.replaceChildren(h('div', { class: 'head' }, h('span', null, label)),
-      h('div', { class: 'control' }, h('div', { class: 'secret' }, h('span', { class: 'masked' }, word)),
-        h('button', { type: 'button', class: 'btn small', onclick: ask }, saved.set || value !== undefined ? 'Replace' : 'Set'),
-        // One typed where none is saved is dropped again; a saved one is removed by the save.
-        (value === undefined ? saved.set : value !== null) && h('button', { type: 'button', class: 'btn ghost small', onclick: () => set(saved.set ? null : undefined) }, 'Remove')),
-      h('p', { class: 'hint', role: warning ? 'alert' : null }, warning || (saved.needs_reentry && value === undefined ? 'It needs to be entered again.' : hint)));
+// saved is the server's SecretStatus. moved() is the warning for a saved secret that no longer fits what is typed, or
+// ''. value() is undefined to keep the saved secret, null to remove it, or the text that replaces it. Call check()
+// when moved() may answer differently. reset() forgets what was typed or pressed.
+export function secretField({ label, saved, moved, hint = 'Never shown again.' }) {
+  const el = h('div', { class: 'labelled' });
+  let typed; // the field while it is shown
+  let removed = false;
+  let value = '';
+  const note = h('small');
+  const say = () => {
+    const warning = saved.set && !value ? moved?.() : '';
+    note.textContent = warning || (saved.needs_reentry ? 'Saved, but it needs to be entered again.' : hint);
+    note.className = warning ? 'warnish' : '';
+    if (warning) note.setAttribute('role', 'alert');
+    else note.removeAttribute('role');
   };
-  draw();
-  return { row, value: () => value, draw };
+  const field = () => {
+    typed = h('input', {
+      class: 'field', type: 'password', 'aria-label': label, autocomplete: 'off', placeholder: saved.set ? 'Type the new one' : '',
+      oninput: () => { value = typed.value; say(); },
+    });
+    value = '';
+    el.replaceChildren(h('span', null, label), typed, note);
+    say();
+  };
+  const kept = () => {
+    typed = null;
+    const press = (text, on) => textButton(text, () => { on(); el.querySelector('input, button')?.focus(); });
+    const line = h('div', { class: 'kept' }, !removed && !saved.needs_reentry && icon('check', 's'),
+      removed ? 'Removed when you save' : saved.needs_reentry ? 'Needs to be entered again' : `Saved ${date(saved.set_at)}`,
+      h('span', { class: 'kept-acts' }, removed
+        ? press('Keep it', () => { removed = false; kept(); })
+        : [press('Replace', () => { field(); typed.focus(); }), press('Remove', () => { removed = true; kept(); })]));
+    el.replaceChildren(h('span', null, label), line);
+    if (saved.needs_reentry && !removed) el.append(h('small', null, 'Saved, but it needs to be entered again.'));
+  };
+  // Whether the saved one can stand as it is.
+  const fits = () => saved.set && (removed || !moved?.());
+  const check = () => {
+    if (typed) {
+      // Typed text is never thrown away: an empty field goes back to the saved line once it fits again.
+      if (!value && fits() && saved.set && !saved.needs_reentry) kept();
+      else say();
+    } else if (!fits() && !removed) field();
+  };
+  if (fits()) kept();
+  else field();
+  return {
+    el, check,
+    value: () => (removed ? null : value || undefined),
+    type() { if (!typed) { removed = false; field(); } typed.focus(); },
+    reset() { removed = false; value = ''; if (typed) typed.value = ''; },
+  };
 }

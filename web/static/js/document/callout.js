@@ -60,7 +60,7 @@ const phone = () => matchMedia('(width < 700px)').matches;
 function keyNotice(missing) {
   const what = missing ? 'No AI key is set yet.' : 'The AI key was refused.';
   if (!st.ctx.can('manage_settings')) return `${what} An admin needs to set it up. `;
-  return [`${what} Set it up in `, h('a', { href: '#/settings/ai' }, 'Settings, AI providers'), '. '];
+  return [`${what} Set it up in `, h('a', { href: '#/settings/ai' }, 'Settings, AI'), '. '];
 }
 
 const CHANGED = 'Not saved: this document was changed meanwhile.';

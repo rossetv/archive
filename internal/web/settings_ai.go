@@ -54,10 +54,17 @@ func (s *settingsAPI) aiResponse(ctx context.Context) (api.AISettingsResponse, e
 	if err != nil {
 		return api.AISettingsResponse{}, err
 	}
+	names, err := s.Store.AIModelNames(ctx)
+	if err != nil {
+		return api.AISettingsResponse{}, err
+	}
+	step := func(c settings.AIChoice) api.AIStep {
+		return api.AIStep{Provider: c.Provider, Model: c.Model, Name: names[c.Provider+"/"+c.Model]}
+	}
 	out := api.AISettingsResponse{
-		Read:     api.AIStep{Provider: cfg.OCR.Provider, Model: cfg.OCR.Model},
-		Classify: api.AIStep{Provider: cfg.Classify.Provider, Model: cfg.Classify.Model},
-		Embed:    api.AIStep{Provider: cfg.Embed.Provider, Model: cfg.Embed.Model},
+		Read:     step(cfg.OCR),
+		Classify: step(cfg.Classify),
+		Embed:    step(cfg.Embed),
 		Reindex:  api.Reindex{Percent: 100},
 		Version:  versionOf(cfg),
 	}
@@ -99,8 +106,14 @@ func (s *settingsAPI) refusedKey(ctx context.Context, u api.SecretUpdate, p prov
 	if !u.Present || u.Value == nil {
 		return nil
 	}
+	return keyRefusal(s.newClient(p, strings.TrimSpace(*u.Value)).CheckKey(ctx), p)
+}
+
+// keyRefusal is why a key that CheckKey answered with err may not be saved, or
+// nil when it may.
+func keyRefusal(err error, p provider) error {
 	var ae *ai.Error
-	if err := s.newClient(p, strings.TrimSpace(*u.Value)).CheckKey(ctx); errors.As(err, &ae) && ae.Kind == ai.Auth {
+	if errors.As(err, &ae) && ae.Kind == ai.Auth {
 		why := ae.Message
 		if ae.Fault == health.FaultKey {
 			why = p.id.Name() + " refused the key; check that all of it was copied."
@@ -129,6 +142,7 @@ func (s *settingsAPI) putAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	req.Read.Name, req.Classify.Name, req.Embed.Name = "", "", ""
 	// A request with no step choices only changes keys, so a fresh install can save a key first.
 	keysOnly := req.Read == (api.AIStep{}) && req.Classify == (api.AIStep{}) && req.Embed == (api.AIStep{})
 	var read, cls, emb settings.AIChoice
@@ -259,13 +273,14 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), tryTimeout)
 	defer cancel()
-	c, p, err := s.client(ctx, req.Provider)
-	if err == nil {
-		err = c.CheckKey(ctx)
+	if req.Key.Present {
+		s.testTypedKey(ctx, w, req)
+		return
 	}
-	// Listing models costs nothing, so it cannot show that an account has credit.
+	c, p, err := s.client(ctx, req.Provider)
+	var refusal error
 	if err == nil {
-		err = s.tryConfigured(ctx, c, p)
+		refusal, err = s.tryKey(ctx, c, p)
 	}
 	var ae *apiErr
 	if errors.As(err, &ae) {
@@ -279,7 +294,7 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 	if err != nil || !s.modelFault(p.part) || s.modelsSet(ctx, p) < 2 {
 		s.heard(r.Context(), p, err)
 	}
-	res := api.TestResult{OK: err == nil, Message: "The key works."}
+	res := api.TestResult{OK: err == nil, Message: "The key works.", Refused: refusal != nil}
 	if err != nil {
 		res.Message = aiMessage(err)
 	} else {
@@ -287,6 +302,42 @@ func (s *settingsAPI) testAI(w http.ResponseWriter, r *http.Request) {
 		s.rules.look()
 	}
 	JSON(w, http.StatusOK, res)
+}
+
+// testTypedKey tries a key that is not saved. It changes nothing: what is heard
+// of the provider with it says nothing of the saved key.
+func (s *settingsAPI) testTypedKey(ctx context.Context, w http.ResponseWriter, req api.AITestRequest) {
+	p, ok := providers[req.Provider]
+	if !ok {
+		settingsFail(w, settingsBad("unknown provider"))
+		return
+	}
+	var key string
+	if req.Key.Value != nil {
+		key = strings.TrimSpace(*req.Key.Value)
+	}
+	if key == "" {
+		settingsFail(w, settingsBad("the key is empty"))
+		return
+	}
+	refusal, err := s.tryKey(ctx, s.newClient(p, key), p)
+	res := api.TestResult{OK: err == nil, Message: "The key works."}
+	switch {
+	case refusal != nil:
+		res.Message, res.Refused = refusal.Error(), true
+	case err != nil:
+		res.Message = aiMessage(err)
+	}
+	JSON(w, http.StatusOK, res)
+}
+
+// tryKey makes the calls that test a key. refusal says why saving it would be refused.
+func (s *settingsAPI) tryKey(ctx context.Context, c *ai.Client, p provider) (refusal, err error) {
+	if err = c.CheckKey(ctx); err != nil {
+		return keyRefusal(err, p), err
+	}
+	// Listing models costs nothing, so it cannot show that an account has credit.
+	return nil, s.tryConfigured(ctx, c, p)
 }
 
 // tryConfigured makes one real call with the cheapest step set to use p, if any is.
@@ -484,6 +535,7 @@ func (s *settingsAPI) models(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := api.ModelsResponse{Provider: r.URL.Query().Get("provider"), Models: []api.Model{}}
+	names := settings.AIModelNames{}
 	for _, m := range ms {
 		purposes := []string{"read", "classify"}
 		switch {
@@ -493,6 +545,11 @@ func (s *settingsAPI) models(w http.ResponseWriter, r *http.Request) {
 			purposes = []string{"classify"}
 		}
 		out.Models = append(out.Models, api.Model{ID: m.ID, Name: m.DisplayName, Purposes: purposes, Recommended: m.Recommended})
+		names[out.Provider+"/"+m.ID] = m.DisplayName
+	}
+	// The list is answered all the same: only a later opening goes without the names.
+	if err := s.Store.KeepAIModelNames(r.Context(), names); err != nil {
+		slog.Error("web: keep the models' names", "err", err)
 	}
 	JSON(w, http.StatusOK, out)
 }

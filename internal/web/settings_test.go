@@ -25,6 +25,7 @@ import (
 	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
+	"github.com/rossetv/archive/internal/settings"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
 
@@ -198,6 +199,10 @@ func TestSettingsGetsFollowTheContractShapes(t *testing.T) {
 	e.ok(t, 200, "PUT", "/api/settings/mail", `{"server":"mail.example.net","port":993,"login":"archive@example.net","password":"mail-pass","accept_for":"in@archive.example","read_folder":"INBOX","processed_folder":"Archive/Processed","require_authenticated_sender":true,"trusted_authserv_id":"mail.example.net","senders":[{"address":"alex@example.com","user_id":`+itoa(e.f.Alex)+`}]}`)
 	e.ok(t, 200, "PUT", "/api/collection-rules", `{"rules":[{"kind":"recipient","value":"in@archive.example","collection_id":`+itoa(e.f.AlexCol)+`},{"kind":"uploader","user_id":`+itoa(e.f.Sam)+`,"collection_id":`+itoa(e.f.SamCol)+`}]}`)
 	e.putRules(t, 200, newRules("Write in British English.")...)
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"read":{"provider":"anthropic","model":"a"},"classify":{"provider":"anthropic","model":"a"},"embed":{"provider":"openai","model":"e"}}`)
+	if err := e.f.Settings.KeepAIModelNames(ctx, settings.AIModelNames{"anthropic/a": "A", "openai/e": "E"}); err != nil {
+		t.Fatal(err)
+	}
 	e.mail.status = mail.Status{State: "ok", CheckedAt: time.Date(2026, 12, 21, 9, 44, 0, 0, time.UTC), MessagesToday: 3,
 		RecentSkipped: []mail.Skipped{{At: time.Date(2026, 12, 21, 8, 10, 0, 0, time.UTC), From: "bills@example.com", Subject: "Statement", Outcome: "Message too large"}}, SkippedMore: 3}
 	e.claude.clients = []oauth.Client{{ID: 1, UserID: e.f.Alex, Since: 1700000000, LastUsed: 1700001000}}
@@ -222,7 +227,7 @@ func TestSettingsGetsFollowTheContractShapes(t *testing.T) {
 		{"mail_settings.json", "/api/settings/mail", []string{".status.checked_at"}},
 		{"connector.json", "/api/connector", nil},
 		{"security_log.json", "/api/security-log", nil},
-		{"health.json", "/api/health", []string{".todo", ".todo[].key", ".todo[].text", ".todo[].link"}},
+		{"health.json", "/api/health", []string{".todo", ".todo[].key", ".todo[].text", ".todo[].link", ".parts[].count"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

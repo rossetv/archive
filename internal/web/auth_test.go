@@ -516,7 +516,7 @@ func TestMeCarriesWarningsOnlyForAdminsAndTheModeName(t *testing.T) {
 	authSameShape(t, me, "me.json", 3)
 	var mr api.MeResponse
 	authDecodeInto(t, me, &mr)
-	if mr.Mode != "own" || mr.ActivityCount != 3 || len(mr.Warnings) != 1 || mr.Warnings[0].Summary != "Email inbox can't connect" || mr.User.Initials != "AM" {
+	if mr.Mode != "own" || mr.ActivityCount != 3 || len(mr.Warnings) != 1 || mr.Warnings[0].Summary != "Email can't connect" || mr.User.Initials != "AM" {
 		t.Fatalf("me: %+v", mr)
 	}
 

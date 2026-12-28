@@ -1,0 +1,16 @@
+{
+  "letter": {
+    "id": 41,
+    "title": "Electricity bill Dec 2026",
+    "sender": {"id": 3, "name": "Acme Energy"},
+    "by": {"id": 1, "name": "Alex"},
+    "when": "2026-12-01T13:52:00Z",
+    "collection": {"id": 1, "name": "Household"},
+    "lines": [
+      {"key": "account", "kind": "id", "account": {"value_id": 7, "of": "Acme Energy", "id": "1234 5678"}},
+      {"key": "amount", "kind": "amount", "amount": {"figure": "84.20", "currency": "EUR"}},
+      {"key": "due", "kind": "date", "date": "2026-12-15"}
+    ]
+  },
+  "reading": true
+}

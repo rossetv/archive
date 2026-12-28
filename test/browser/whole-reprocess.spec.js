@@ -14,11 +14,17 @@ const runs = async (page) => (await api(page, 'get', '/api/reprocess')).runs;
 const byName = async (page, name) => (await api(page, 'get', '/api/attributes')).attributes.find((a) => a.name === name);
 const batches = async (standin) => (await (await fetch(`${standin.info.control}/batches`)).json()).batches;
 
-const box = (page) => page.getByRole('textbox', { name: 'What should the AI do with your documents?' });
+const panel = (page) => page.getByRole('dialog', { name: 'Filing' });
+const box = (page) => page.getByRole('textbox', { name: 'Tell Archive how to file, in your own words' });
 const card = (page) => page.getByRole('region', { name: 'What the AI suggests' });
-const main = (page) => card(page).locator('.suggest-foot .btn.primary');
-const filed = (page) => card(page).getByRole('radio', { name: /already filed/ });
-const job = (page, text) => page.locator('.job').filter({ hasText: text });
+const main = (page) => card(page).locator('.acts .btn.primary');
+const filed = (page) => card(page).getByRole('radio', { name: /^Also/ });
+// The radios stand unseen: their words are what a person presses.
+const chooseFiled = (page) => card(page).getByText(/^Also (the|those)/).click();
+const job = (page, text) => page.locator('.job').filter({ hasText: text, visible: true });
+const line = (page, n) => panel(page).getByRole('button', { name: new RegExp(`^Change line ${n}:`) });
+// The first words of the open line are its own heading, the rest what it says.
+const words = (page) => panel(page).locator('li.open textarea').last();
 // Changes made close together are one line: each is opened, so that every change is in the page.
 async function openGroups(page) {
   await expect(page.locator('.lately-head')).toBeVisible();
@@ -32,7 +38,7 @@ const said = (page, text) => page.getByRole('status').filter({ hasText: text });
 async function home(page) {
   await page.goto('/#/settings/rules');
   await expect(box(page)).toBeVisible();
-  await expect(page.locator('.rules-list .rule').first()).toBeVisible();
+  await expect(panel(page).locator('.sheet-of ol > li').first()).toBeVisible();
 }
 
 async function activity(page) {
@@ -47,7 +53,7 @@ test('a new attribute is filled in by keyboard alone, leaving a value set by han
   await page.keyboard.type('I want all documents to have an attribute with their country of issue');
   await page.keyboard.press('Enter');
   await expect(main(page)).toBeFocused();
-  await expect(said(page, 'Suggested: an attribute: Country of issue')).toHaveCount(1);
+  await expect(said(page, ': Country of issue. Change it, or press')).toHaveCount(1);
 
   // The stand-in's documents print no country, so the attribute is named after a number they do print.
   await card(page).getByLabel('Name', { exact: true }).fill('Account number');
@@ -89,8 +95,7 @@ test('digital or scanned is turned on from the box for nothing, with no AI calle
   test.slow();
   await home(page);
   const before = await batches(standin);
-  await page.getByRole('button', { name: 'Digital or scanned', exact: true }).click();
-  await box(page).press('Enter');
+  await page.getByRole('button', { name: 'Scanned or digital', exact: true }).click();
   await expect(card(page).getByText('Costs nothing.')).toBeVisible();
   await expect(filed(page)).toBeChecked();
   await expect(main(page)).toHaveText('Turn on and start');
@@ -109,21 +114,21 @@ test('a reworded instruction says its cost before anything is sent, and then red
   await home(page);
   const starts = [];
   page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/reprocess') starts.push(r.url()); });
-  await page.locator('.rule-say').nth(3).click();
-  await page.locator('.rules-list textarea').fill('Titles: Always write in British English.');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  const offer = page.locator('.toasts .toast').filter({ hasText: 'Saved for new documents' });
+  await line(page, 4).click();
+  await words(page).fill('Always write in British English.');
+  await panel(page).getByRole('button', { name: 'Done' }).click();
+  const offer = page.getByRole('group', { name: 'Saved for new documents' });
   await offer.getByRole('button', { name: /filed ones? too$/ }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('button', { name: /^Start · (about|less than) \$/ })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Only new ones' }).click();
-  await expect(dialog).toHaveCount(0);
+  const asked = panel(page).getByRole('group', { name: /documents already filed\?$/ });
+  await expect(asked).toContainText(/(About|Less than) \$\d/);
+  await asked.getByRole('button', { name: 'Cancel' }).click();
+  await expect(asked).toHaveCount(0);
   expect(starts).toEqual([]);
 
-  await page.locator('.rule-say').nth(3).click();
-  await page.getByRole('button', { name: 'Check the filed ones too' }).click();
-  await dialog.getByRole('button', { name: /^Start · / }).click();
-  await expect(job(page, /Titles: \d+ of \d+ changed/)).toBeVisible({ timeout: LONG });
+  await line(page, 4).click();
+  await panel(page).getByRole('button', { name: 'Check filed ones too' }).click();
+  await asked.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(job(page, 'Checked filed documents: Titles')).toContainText(/\d+ of \d+ changed/, { timeout: LONG });
   const [run] = await runs(page);
   expect(run.changed).toBeGreaterThan(0);
 
@@ -136,7 +141,7 @@ test('a run is stopped part way and undone in Activity, and its instruction stay
   await home(page);
   await box(page).fill('Keep titles short');
   await box(page).press('Enter');
-  await filed(page).check();
+  await chooseFiled(page);
   await expect(main(page)).toHaveText(/^Add and start · /);
   await main(page).click();
   // The first 25 go first, and what is sent after them is held.
@@ -156,7 +161,7 @@ test('a run is stopped part way and undone in Activity, and its instruction stay
   await expect(listed).toContainText('Undone');
   await home(page);
   await expect(job(page, 'Undone: Keep titles short')).toContainText('New documents still follow it.');
-  await expect(page.locator('.rules-list .rule').first()).toContainText('Keep titles short');
+  await expect(line(page, 1)).toContainText('Keep titles short');
 });
 
 test('a start from the box brings the new run’s row into sight, among others that can be carried on', async ({ page, standin }) => {
@@ -172,7 +177,7 @@ test('a start from the box brings the new run’s row into sight, among others t
   await home(page);
   await box(page).fill('Always write in British English');
   await box(page).press('Enter');
-  await filed(page).check();
+  await chooseFiled(page);
   await expect(main(page)).toHaveText(/^Add and start · /);
   await main(page).click();
   const started = job(page, 'Checking filed documents: ');

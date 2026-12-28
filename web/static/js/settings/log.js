@@ -1,75 +1,136 @@
+// The security log: its tile says the last thing that happened, its panel lists who did what.
 import { h } from '../dom.js';
-import { api, busy } from '../api.js';
-import { when, head, leaveRows, failed } from './ui.js';
+import { busy } from '../api.js';
+import { face } from '../art.js';
+import * as reads from './reads.js';
+import { tileHead, quiet } from './parts.js';
+import { date, leaveRows, midSentence } from './ui.js';
 
-const LOG_KINDS = [['', 'All'], ['signin', 'Sign-ins'], ['settings', 'Settings'], ['users', 'Users'], ['upload_links', 'Upload links'], ['trash', 'Trash'], ['claude', 'Claude']];
+const KINDS = [['', 'All'], ['signin', 'Sign-ins'], ['settings', 'Settings'], ['users', 'People'], ['upload_links', 'Links'], ['trash', 'Trash'], ['claude', 'Claude']];
 const CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
-let logKind = '';
+const SHORT = new Intl.DateTimeFormat('en-GB', { weekday: 'short' });
+const LONG = new Intl.DateTimeFormat('en-GB', { weekday: 'long' });
+const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 
-export async function log(c, ctx) {
-  const body = h('tbody');
-  const more = h('div', { class: 'more' });
+// How many days of the reader's calendar ago.
+function daysAgo(d) {
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+  return Math.round((day(new Date()) - day(d)) / 86_400_000);
+}
+
+// "today 08:40", "yesterday 21:10", "Sat 11:26", then the date.
+export function ago(iso) {
+  const d = new Date(iso);
+  const n = daysAgo(d);
+  if (n > 6) return midSentence(iso);
+  return `${n === 0 ? 'today' : n === 1 ? 'yesterday' : SHORT.format(d)} ${CLOCK.format(d)}`;
+}
+
+function heading(iso) {
+  const d = new Date(iso);
+  const n = daysAgo(d);
+  if (n === 0) return 'Today';
+  if (n === 1) return 'Yesterday';
+  if (n < 7) return LONG.format(d);
+  return d.getFullYear() === new Date().getFullYear() ? DAY.format(d) : date(iso);
+}
+
+export const tile = {
+  open: 'Open Log',
+  load: async () => (await reads.log('limit=1')).entries[0] || null,
+  draw: (last) => {
+    const time = last && h('time', { class: 'aside', datetime: last.at }, daysAgo(new Date(last.at)) === 0 ? CLOCK.format(new Date(last.at)) : heading(last.at));
+    return [tileHead('Log', time), quiet(last ? last.what : 'Nothing logged here yet.')];
+  },
+};
+
+let kind = '';
+
+async function fill(p) {
+  const list = h('div', { class: 'log-list' });
+  const more = h('div');
   let cursor = '';
   let drawn = 0;
   let back = () => {};
-  // The filter whose rows are in the table, and whether any read has put them there.
-  let shown = logKind;
-  let filled = false;
-  const press = () => kinds.querySelectorAll('button').forEach((b, i) => {
-    const on = LOG_KINDS[i][0] === logKind;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-pressed', String(on));
-  });
+  // The filter whose rows are on show.
+  let shown = kind;
+  let day = '';
+  let rows;
+
+  const row = (e) => {
+    const who = e.who_id ? face({ id: e.who_id, name: e.who }, 's', { fly: false }) : h('span', { class: 'art-face art-s art-plus', 'aria-hidden': 'true' }, '?');
+    who.title = e.who;
+    // A line that counts an hour's refusals also says when the last one was.
+    const detail = [e.last_at && `last at ${CLOCK.format(new Date(e.last_at))}`, e.subject].filter(Boolean).join(', ');
+    return h('li', null, h('time', { datetime: e.at }, CLOCK.format(new Date(e.at))), who,
+      h('div', null, h('b', null, e.what), detail && h('small', null, detail)),
+      h('span', null, [e.who, e.where].filter(Boolean).join(' · ')));
+  };
+  const add = (entries) => {
+    for (const e of entries) {
+      const at = heading(e.at);
+      if (at !== day) {
+        day = at;
+        rows = h('ul');
+        list.append(h('h4', null, at), rows);
+      }
+      rows.append(row(e));
+    }
+  };
+
   const load = async (append) => {
     const mine = ++drawn;
-    const kind = logKind;
+    const wanted = kind;
     const q = new URLSearchParams({ limit: '50' });
-    if (kind) q.set('kind', kind);
+    if (wanted) q.set('kind', wanted);
     if (append && cursor) q.set('cursor', cursor);
     let r;
     try {
-      r = await api.get('/api/security-log?' + q);
+      r = await reads.log(q.toString());
     } catch (e) {
       if (mine !== drawn) return;
       back();
-      // With no rows to go back to, the failure takes their place.
-      if (!filled) {
-        const retry = () => { back = leaveRows(c); load(false); };
-        body.replaceChildren(h('tr', null, h('td', { colspan: '4' }, failed(e, retry))));
-        return;
-      }
       // The chip goes back to the rows still there, which "Show more" carries on from.
-      logKind = shown;
+      kind = shown;
       press();
       throw e;
     }
     // A filter pressed since has the list.
-    if (mine !== drawn) return;
+    if (mine !== drawn || !p.open) return;
     back();
-    shown = kind;
-    filled = true;
-    if (!append) body.replaceChildren();
-    // A line that counts an hour's refusals also says when the last one was.
-    const detail = (e) => [e.last_at && `last at ${CLOCK.format(new Date(e.last_at))}`, e.subject].filter(Boolean).join(', ');
-    body.append(...r.entries.map((e) => h('tr', null,
-      h('td', { class: 't2 when' }, when(e.at)),
-      h('td', null, e.what, detail(e) && h('div', { class: 't2' }, detail(e)), h('div', { class: 't3 on-phone' }, [e.who, e.where].filter(Boolean).join(' · '))),
-      h('td', { class: 'hide-phone t2' }, h('div', { class: 'unbroken' }, e.who)), h('td', { class: 'hide-phone t3' }, h('div', { class: 'unbroken' }, e.where)))));
-    if (!body.children.length) body.append(h('tr', null, h('td', { class: 't2', colspan: '4' }, 'Nothing logged here yet.')));
+    shown = wanted;
+    if (!append) {
+      list.replaceChildren();
+      day = '';
+    }
+    add(r.entries);
+    if (!list.children.length) list.append(h('p', { class: 'hint' }, wanted ? 'Nothing like that yet.' : 'Nothing logged here yet.'));
     cursor = r.next_cursor;
-    more.replaceChildren(...(cursor ? [h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, () => load(true).catch((err) => ctx.toast(err.message, { kind: 'bad' }))) }, 'Show more')] : []));
+    const held = more.contains(document.activeElement);
+    const next = cursor && h('button', { type: 'button', class: 'btn small', onclick: (ev) => busy(ev.currentTarget, () => load(true).catch(failed)) }, 'Show more');
+    more.replaceChildren(...(next ? [next] : []));
+    if (held) next?.focus({ preventScroll: true });
   };
-  const kinds = h('div', { class: 'kinds' }, LOG_KINDS.map(([k, l]) => h('button', {
-    type: 'button', class: ['chip small', logKind === k && 'on'], 'aria-pressed': String(logKind === k),
+  const failed = (e) => p.ctx.toast(e.message, { kind: 'bad' });
+
+  const press = () => chips.querySelectorAll('button').forEach((b, i) => {
+    const on = KINDS[i][0] === kind;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+  const chips = h('div', { class: 'chips kinds', role: 'group', 'aria-label': 'Show' }, KINDS.map(([k, label]) => h('button', {
+    type: 'button', class: 'chip small',
     onclick: () => {
-      logKind = k;
+      kind = k;
       press();
-      back = leaveRows(c);
-      load(false).catch((err) => ctx.toast(err.message, { kind: 'bad' }));
+      back = leaveRows(one);
+      load(false).catch(failed);
     },
-  }, l)));
-  c.append(head('Security log', 'Sign-ins, setting and user changes, upload links, Trash emptied and Claude connections.'), kinds,
-    h('div', { class: 'card' }, h('table', { class: 'tbl log' },
-      h('thead', null, h('tr', null, h('th', null, 'When'), h('th', null, 'What'), h('th', { class: 'hide-phone' }, 'Who'), h('th', { class: 'hide-phone' }, 'From'))), body)), more);
+  }, label)));
+  const one = h('div', { class: 'sb-one' }, chips, list, more);
+  press();
   await load(false);
+  p.body.append(one);
 }
+
+export const panel = { title: 'Log', sub: 'Who did what, for the last year.', width: 820, height: 700, styles: ['log'], fill };

@@ -1,374 +1,417 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, settled } = require('./support/helpers');
 
-// Five ready-made attributes on, with Account, Team and Club: eight in all. gpt-6-luna has a price, so the estimates carry one.
+// Five ready-made details on, with Account, Team and Club: eight in all.
 test.use({ standinFlags: ['-attributes', 'settings', '-model', 'gpt-6-luna'] });
 test.describe.configure({ mode: 'parallel' });
 
-const PATH = '/#/settings/attributes';
-
-async function open(page) {
-  await page.goto(PATH);
-  await expect(page.locator('#attributes')).toBeVisible();
-}
-
-const listed = async (page) => (await (await page.request.get('/api/attributes')).json()).attributes;
-const named = async (page, name) => (await listed(page)).find((a) => a.name === name);
-const row = (page, name) => page.locator('.attr', { has: page.getByRole('switch', { name: `Use ${name}`, exact: true }) });
-const flip = (page, name) => page.getByRole('switch', { name: `Use ${name}`, exact: true });
-const make = (page) => page.getByRole('dialog', { name: 'New attribute' });
-const api = (page, method, path, body) => page.evaluate(async ([m, p, b]) => (await window.appModule('api.js')).api[m](p, b), [method, path, body]);
-// Every start of a reprocessing, as it was sent.
-const starts = (page) => {
+const panel = (page) => page.getByRole('dialog', { name: 'Filing' });
+const row = (page, name) => page.locator('.index-card > div', { has: page.getByRole('button', { name: `Open ${name}`, exact: true }) });
+const note = (page, name) => page.getByRole('button', { name: `Note the ${name}`, exact: true });
+const own = (page) => page.getByRole('button', { name: 'Something of your own' });
+const posts = (page) => {
   const sent = [];
-  page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/reprocess') sent.push(r.postDataJSON()); });
+  // A check of the rule is paid for, so it counts as sent too.
+  page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname.startsWith('/api/attributes')) sent.push([new URL(r.url()).pathname, r.postDataJSON()]); });
   return sent;
 };
-const older = (page) => page.getByRole('button', { name: 'Fill in older ones' });
-const filedRadio = (scope) => scope.getByRole('radio', { name: /already filed/ });
+const listed = async (page) => (await (await page.request.get('/api/attributes')).json()).attributes;
 
-async function typed(page, name, rule) {
-  await page.getByRole('button', { name: 'New attribute' }).click();
-  await make(page).getByRole('textbox', { name: 'Name' }).fill(name);
-  await make(page).getByRole('textbox', { name: /What is it/ }).fill(rule);
-}
-const add = (page) => make(page).getByRole('button', { name: 'Add attribute' }).click();
-
-test('one list shows every attribute, and a name leads to its page', async ({ page }) => {
-  await open(page);
-  await expect(page.locator('.attr')).toHaveCount((await listed(page)).length);
-  await expect(row(page, 'Team')).toContainText('Your own');
-  await expect(row(page, 'Team')).toContainText('Only in Sam’s school');
-  await expect(row(page, 'Sender')).not.toContainText('Your own');
-  await noSidewaysScroll(page);
-  await row(page, 'Sender').getByRole('link', { name: /^Sender/ }).click();
-  await expect(page).toHaveURL(/#\/settings\/attributes\/sender$/);
-});
-
-test('the bin only opens the warning, which shows what is lost', async ({ page }) => {
-  const deletes = [];
-  page.on('request', (r) => { if (r.method() === 'DELETE') deletes.push(r.url()); });
-  await open(page);
-  await page.getByRole('button', { name: 'Delete Sender' }).click();
-  const warning = page.getByRole('dialog', { name: 'Delete “Sender”?' });
-  await expect(warning).toContainText('will lose their sender');
-  await warning.getByRole('button', { name: 'Cancel' }).click();
+async function open(page) {
+  await page.goto('/#/settings/attributes');
   await expect(row(page, 'Sender')).toBeVisible();
-  expect(deletes).toEqual([]);
+}
+
+// Changes what the list answers, for this page only.
+const listing = (page, change) => page.route('**/api/attributes', async (route) => {
+  if (route.request().method() !== 'GET') return route.fallback();
+  const reply = await route.fetch();
+  const body = await reply.json();
+  change(body);
+  await route.fulfill({ response: reply, json: body });
 });
 
-test.describe('changing attributes', () => {
-  test.use({ ownStandin: true });
-
-  test('a switch works at once and keeps the row, and older documents are filled only after their cost', async ({ page }) => {
-    const sent = starts(page);
-    await open(page);
-    const names = () => page.locator('.attr [role="switch"]').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
-    const before = await names();
-
-    await flip(page, 'Type').click();
-    await expect(page.getByText('Type is off. Its values are kept').first()).toBeVisible();
-    await expect(row(page, 'Type')).toHaveClass(/\boff\b/);
-    expect(await names()).toEqual(before);
-    expect((await named(page, 'Type')).on).toBe(false);
-
-    await flip(page, 'Due').click();
-    await expect(older(page)).toBeVisible();
-    expect((await named(page, 'Due')).on).toBe(true);
-    await older(page).click();
-    const sure = page.getByRole('dialog', { name: 'Fill in Due on older documents?' });
-    await expect(sure).toContainText('on your own AI key. This is an estimate');
-    await sure.getByRole('button', { name: 'Cancel' }).click();
-    expect(sent).toEqual([]);
-
-    await flip(page, 'Due').click();
-    // Turning off takes the offer with it.
-    await expect(page.getByText('Due is off. Its values are kept').first()).toBeVisible();
-    await expect(older(page)).toHaveCount(0);
-    await flip(page, 'Due').click();
-    await older(page).click();
-    await sure.getByRole('button', { name: /^Fill in · (about|less)/ }).click();
-    await expect.poll(() => sent.length).toBe(1);
-    expect(sent[0].subjects).toEqual([{ key: 'due', way: 'fill' }]);
-  });
-
-  test('a new attribute waits for a choice on a rule that could be better, and is added for new ones only', async ({ page }) => {
-    const sent = starts(page);
-    await open(page);
-    await page.getByRole('button', { name: 'New attribute' }).click();
-    await add(page);
-    await expect(make(page).getByRole('alert')).toHaveText('Enter a name.');
-    await make(page).getByRole('textbox', { name: 'Name' }).fill('team');
-    await add(page);
-    await expect(make(page).getByRole('alert')).toHaveText('There is already an attribute with this name.');
-    await make(page).getByRole('textbox', { name: 'Name' }).fill('Trip');
-    await add(page);
-    await expect(make(page).getByRole('alert')).toContainText('Say what it is');
-
-    await make(page).getByRole('textbox', { name: /What is it/ }).fill('The trip.');
-    await add(page);
-    await expect(make(page).getByRole('button', { name: 'Use this rule' })).toBeVisible();
-    expect(await named(page, 'Trip')).toBeUndefined();
-
-    await make(page).getByRole('button', { name: 'Use this rule' }).click();
-    await expect(make(page).getByText('This rule looks good')).toBeVisible();
-    const suggested = await make(page).getByRole('textbox', { name: /What is it/ }).inputValue();
-    expect(suggested).not.toBe('The trip.');
-    await add(page);
-    await expect(page).toHaveURL(/#\/settings\/attributes\/a\d+$/);
-    await expect(page.getByText('Trip added for new documents').first()).toBeVisible();
-    expect((await named(page, 'Trip')).rule).toBe(suggested);
-    expect(sent).toEqual([]);
-  });
-
-  test('the form asks for the cost once it has enough, and starts only what was seen', async ({ page }) => {
-    const sent = starts(page);
-    const estimates = [];
-    page.on('request', (r) => { if (r.url().endsWith('/api/reprocess/estimate')) estimates.push(r.postDataJSON()); });
-    // Held for good, so that only the cost stands between the press and the attribute.
-    await page.route('**/api/attributes/check', () => {});
-    await open(page);
-    await page.getByRole('button', { name: 'New attribute' }).click();
-    await make(page).getByRole('textbox', { name: 'Name' }).fill('Voyage');
-    await expect(make(page).getByRole('group', { name: 'Which documents?' })).toHaveCount(0);
-    expect(estimates).toEqual([]);
-
-    let free;
-    const held = new Promise((resolve) => { free = resolve; });
-    await page.route('**/api/reprocess/estimate', async (route) => { await held; await route.continue(); });
-    await make(page).getByRole('textbox', { name: /What is it/ }).fill('The voyage.');
-    await expect(make(page).getByRole('radio', { name: 'New ones from now on' })).toBeChecked();
-    await filedRadio(make(page)).check();
-    await make(page).getByRole('button', { name: 'Add and start', exact: true }).click();
-    await expect(make(page).getByRole('alert')).toContainText('The cost isn’t shown yet');
-    expect(await named(page, 'Voyage')).toBeUndefined();
-    free();
-
-    await expect(make(page)).toContainText('on your own AI key. This is an estimate');
-    await expect(make(page)).toContainText('Only Voyage is filled in.');
-    expect(estimates.at(-1).subjects).toEqual([{ way: 'fill', draft: { name: 'Voyage', kind: 'one', rule: 'The voyage.' } }]);
-    await noSidewaysScroll(page);
-    expect(sent).toEqual([]);
-
-    await make(page).getByRole('button', { name: /^Add and start · (about|less)/ }).click();
-    await make(page).getByRole('button', { name: 'Add without checking' }).click();
-    await expect(page).toHaveURL(/#\/settings\/attributes\/a\d+$/);
-    expect(sent).toHaveLength(1);
-    expect(sent[0].subjects).toEqual([{ key: (await named(page, 'Voyage')).key, way: 'fill' }]);
-    expect(sent[0].agreed).toBeTruthy();
-    expect((await api(page, 'get', '/api/reprocess')).runs).toHaveLength(1);
-  });
-
-  test('Origin costs nothing to fill in, with an AI key or without one', async ({ page }) => {
-    await open(page);
-    await api(page, 'put', '/api/settings/ai', { openai_key: null });
-    const sent = starts(page);
-    await expect(flip(page, 'Origin')).toHaveAttribute('aria-checked', 'false');
-    await flip(page, 'Origin').click();
-    await older(page).click();
-    const sure = page.getByRole('dialog', { name: 'Fill in Origin on older documents?' });
-    await expect(sure).toContainText('Costs nothing.');
-    await sure.getByRole('button', { name: 'Fill in', exact: true }).click();
-    await expect.poll(() => sent.length).toBe(1);
-    expect(sent[0].subjects).toEqual([{ key: 'origin', way: 'fill' }]);
-
-    // With no key, the other attributes can't be gone through with AI, and the form says why.
-    await page.getByRole('button', { name: 'New attribute' }).click();
-    await make(page).getByRole('textbox', { name: 'Name' }).fill('Voyage');
-    await make(page).getByRole('textbox', { name: /What is it/ }).fill('The voyage.');
-    await expect(make(page)).toContainText('Needs a working AI key.');
-    await expect(filedRadio(make(page))).toBeDisabled();
-  });
-});
-
-test('the badges say which rules of those on want a look', async ({ page }) => {
-  await page.route('**/api/attributes', async (route) => {
-    const reply = await route.fetch();
-    const body = await reply.json();
-    const advise = (name, verdict, kept = false) => { body.attributes.find((a) => a.name === name).advice = { verdict, kept, reason: 'Words.' }; };
-    advise('Sender', 'improve');
-    advise('Type', 'broken');
-    advise('People', 'broken', true);
-    advise('Due', 'broken');
-    await route.fulfill({ response: reply, json: body });
+test('each detail that is on has the example the server gave, and those off stand below', async ({ page }) => {
+  await page.route('**/api/attributes/examples', (route) => route.fulfill({ json: { examples: { sender: { key: 'sender', kind: 'one', refs: [{ id: 1, name: 'Acme Energy' }] } } } }));
+  await listing(page, (body) => {
+    body.attributes.find((a) => a.name === 'Sender').advice = { verdict: 'improve', reason: 'Words.' };
+    body.attributes.find((a) => a.name === 'People').advice = { verdict: 'broken', kept: true, reason: 'Words.' };
   });
   await open(page);
-  await expect(row(page, 'Sender')).toContainText('Rule could be better');
-  await expect(row(page, 'Type')).toContainText('Rule can’t work');
-  await expect(row(page, 'People')).not.toContainText('Rule');
-  await expect(row(page, 'Due')).not.toContainText('Rule');
+  await expect(row(page, 'Sender')).toContainText('Acme Energy');
+  await expect(row(page, 'Sender').getByRole('img', { name: 'its rule could be better' })).toBeVisible();
+  await expect(row(page, 'People').getByRole('img')).toHaveCount(0);
+  await expect(row(page, 'Type')).toContainText('Nothing yet');
+  await expect(note(page, 'Due')).toBeVisible();
+  await expect(row(page, 'Due')).toHaveCount(0);
+  await noSidewaysScroll(page);
+});
+
+test('the list does not wait for the examples, says nothing of them until they come, and stays put', async ({ page }) => {
+  let come;
+  const held = new Promise((resolve) => { come = resolve; });
+  await page.route('**/api/attributes/examples', async (route) => {
+    await held;
+    await route.fulfill({ json: { examples: { type: { key: 'type', kind: 'one', refs: [{ id: 1, name: 'Bill' }] } } } });
+  });
+  await open(page);
+  await expect(panel(page).getByText('Nothing yet')).toHaveCount(0);
+  // The panel has grown to its place.
+  await settled(page);
+  const before = await row(page, 'Club').boundingBox();
+  come();
+  await expect(row(page, 'Type')).toContainText('Bill');
+  expect(await row(page, 'Club').boundingBox()).toEqual(before);
 });
 
 test('with twelve on, nothing further is turned on or made', async ({ page }) => {
-  await page.route('**/api/attributes', async (route) => {
-    const reply = await route.fetch();
-    await route.fulfill({ response: reply, json: { ...await reply.json(), on: 12 } });
-  });
+  await listing(page, (body) => { body.on = 12; });
   await open(page);
-  await expect(page.getByRole('button', { name: 'New attribute' })).toBeDisabled();
-  await expect(flip(page, 'Due')).toBeDisabled();
-  await expect(flip(page, 'Type')).toBeEnabled();
-  await expect(page.locator('#attributes')).toContainText('12 of up to 12 on. Turn one off to add another.');
+  await expect(note(page, 'Due')).toBeDisabled();
+  await expect(own(page)).toBeDisabled();
+  await expect(panel(page)).toContainText('Turn one off to add another.');
 });
 
-test('a deleted ready-made one is put back from the menu, and unseen or missing collections are not named', async ({ page }) => {
-  await page.route('**/api/attributes', async (route) => {
-    const reply = await route.fetch();
-    const body = await reply.json();
-    const of = (name) => body.attributes.find((a) => a.name === name);
-    of('Team').collections = [];
-    of('Club').other_collections = 2;
-    await route.fulfill({ response: reply, json: { ...body, put_back: [{ builtin: 'due', name: 'Due' }] } });
-  });
+test('a deleted ready-made one is put back', async ({ page }) => {
+  await listing(page, (body) => { body.put_back = [{ builtin: 'due', name: 'Due' }]; });
   let sent;
   await page.route('**/api/attributes/put-back', async (route) => {
     sent = route.request().postDataJSON();
     await route.fulfill({ json: { key: 'due', builtin: 'due', name: 'Due', on: true } });
   });
   await open(page);
-  await expect(row(page, 'Team')).toContainText('In no collection');
-  await expect(row(page, 'Club')).toContainText('Only in Sam’s school, another collection');
-  await page.getByRole('button', { name: 'Put back a default' }).click();
-  await page.getByRole('menuitem', { name: /^Due/ }).click();
-  await expect(older(page)).toBeVisible();
-  expect(sent).toEqual({ builtin: 'due' });
+  await page.getByRole('button', { name: 'Put back Due' }).click();
+  await expect.poll(() => sent).toEqual({ builtin: 'due' });
+  await expect(page.getByRole('button', { name: /Fill in/ }).first()).toBeVisible();
 });
 
-test('a name of Archive’s own is refused before the AI is asked about the rule', async ({ page }) => {
-  const checks = [];
-  page.on('request', (r) => { if (r.url().endsWith('/api/attributes/check')) checks.push(r); });
-  await open(page);
-  await typed(page, 'title', 'The title.');
-  await add(page);
-  await expect(make(page).getByRole('alert')).toContainText('one of Archive’s own');
-  expect(checks).toEqual([]);
-});
-
-test('an attribute can be added while the AI has not answered about its rule', async ({ page }) => {
-  // Held for good.
-  await page.route('**/api/attributes/check', () => {});
-  await open(page);
-  await typed(page, 'Voyage', 'The voyage.');
-  await add(page);
-  await make(page).getByRole('button', { name: 'Add without checking' }).click();
-  await expect(page).toHaveURL(/#\/settings\/attributes\/a\d+$/);
-  expect((await named(page, 'Voyage')).rule).toBe('The voyage.');
-});
-
-test.describe('somebody who does not see every collection', () => {
-  test.use({ ownStandin: true });
-  const HIDDEN = /collections you can’t see/;
-  const estimate = { documents: 0, unseen: true, nothing: false, rate: 'half', cost: '$0.40', known: true, tokens: 1000, within: 'day', no_key: false, agreed: 'x' };
-
-  // They see nothing filed, while others hold documents.
-  test('is offered the unseen documents, told of them and of the whole cost', async ({ page }) => {
-    await page.route('**/api/me', async (route) => {
-      const res = await route.fetch();
-      await route.fulfill({ response: res, json: { ...(await res.json()), all_collections: false } });
-    });
-    await page.route('**/api/attributes', async (route) => {
-      if (route.request().method() !== 'GET') return route.fallback();
-      const res = await route.fetch();
-      await route.fulfill({ response: res, json: { ...(await res.json()), filed: 0 } });
-    });
-    await page.route('**/api/reprocess/estimate', (route) => route.fulfill({ json: estimate }));
-    const sent = starts(page);
-    await open(page);
-
-    await flip(page, 'Due').click();
-    await older(page).click();
-    const sure = page.getByRole('dialog', { name: 'Fill in Due on older documents?' });
-    await expect(sure).toContainText(HIDDEN);
-    await expect(sure).toContainText('About $0.40 in all, including any in collections you can’t see.');
-    await noSidewaysScroll(page);
-    await sure.getByRole('button', { name: 'Cancel' }).click();
-
-    await page.getByRole('button', { name: 'New attribute' }).click();
-    await make(page).getByRole('textbox', { name: 'Name' }).fill('Voyage');
-    await make(page).getByRole('textbox', { name: /What is it/ }).fill('The voyage.');
-    const choice = make(page).getByRole('radio', { name: 'Also those already filed' });
-    await expect(make(page)).toContainText('Any in collections you can’t see.');
-    await choice.check();
-    await expect(make(page).getByRole('button', { name: 'Add and start · about $0.40' })).toBeVisible();
-    await noSidewaysScroll(page);
-    expect(sent).toEqual([]);
-  });
-});
-
-test.describe('a new attribute by form', () => {
+test.describe('changing what is noted', () => {
   test.use({ ownStandin: true });
 
-  test('cancelled while it is being added starts nothing on the filed documents', async ({ page }) => {
+  test('a detail is turned on by one press, and the filed documents are only offered', async ({ page }) => {
+    const starts = [];
+    page.on('request', (r) => { if (new URL(r.url()).pathname === '/api/reprocess' && r.method() === 'POST') starts.push(r); });
     await open(page);
-    const sent = starts(page);
-    await typed(page, 'Voyage', 'The voyage.');
-    await filedRadio(make(page)).check();
-    const button = make(page).getByRole('button', { name: /^Add and start/ });
-    await expect(button).toBeVisible();
-    let free;
-    const held = new Promise((resolve) => { free = resolve; });
-    await page.route('**/api/attributes', async (route) => {
-      if (route.request().method() !== 'POST') return route.fallback();
-      await held;
-      return route.fallback();
+    await note(page, 'Due').click();
+    await expect(row(page, 'Due')).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Due is on for new documents' })).toBeInViewport({ ratio: 0.99 });
+    expect((await listed(page)).find((a) => a.name === 'Due').on).toBe(true);
+    expect(starts).toEqual([]);
+  });
+
+  test('what goes through filed documents stands on the card under the list, once, also after a detail’s page', async ({ page, standin }) => {
+    await open(page);
+    const { key } = (await listed(page)).find((x) => x.name === 'Team');
+    await standin.control('/ai', { batch: 'hold' });
+    await page.evaluate(async (subjects) => {
+      const { api } = await window.appModule('api.js');
+      const { agreed } = await api.post('/api/reprocess/estimate', { subjects });
+      await api.post('/api/reprocess', { subjects, agreed });
+    }, [{ key, way: 'fill' }]);
+    await page.reload();
+    const stop = panel(page).getByRole('button', { name: 'Stop' });
+    const onCard = page.locator('.side.details .card-of').getByRole('button', { name: 'Stop' });
+    const under = () => onCard.evaluate((el) => {
+      const after = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const card = el.closest('.card-of');
+      return [after(card.querySelector('.index-card'), el), after(el, card.querySelector('h4'))];
     });
-    const made = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/attributes');
-    await button.click();
-    await made;
-    await page.keyboard.press('Escape');
-    await expect(make(page)).toHaveCount(0);
-    free();
-    await expect(row(page, 'Voyage')).toBeVisible();
-    expect(sent).toEqual([]);
+    await expect(onCard).toBeVisible();
+    await expect(stop).toHaveCount(1);
+    expect(await under()).toEqual([true, true]);
+
+    await page.getByRole('button', { name: 'Open Club' }).click();
+    await expect(page.getByRole('textbox', { name: 'Name of the detail' })).toHaveValue('Club');
+    await expect(stop).toBeHidden();
+    await page.getByRole('button', { name: 'All details' }).click();
+    await expect(onCard).toBeVisible();
+    await expect(stop).toHaveCount(1);
   });
 
-  test('with no AI key the filed documents cannot be chosen', async ({ page }) => {
+  test('something of your own is not sent under a name of Archive’s or a taken one, and is added under another', async ({ page }) => {
+    const sent = posts(page);
     await open(page);
-    await api(page, 'put', '/api/settings/ai', { openai_key: null });
-    await typed(page, 'Voyage', 'The voyage.');
-    await expect(make(page)).toContainText('Needs a working AI key.');
-    await expect(filedRadio(make(page))).toBeDisabled();
-    await expect(filedRadio(make(page))).not.toBeChecked();
-  });
-});
-
-test.describe('a new attribute with something else unsaved', () => {
-  test.use({ ownStandin: true });
-
-  test('is in the list for the person who stays, whose words are kept', async ({ page }) => {
-    await open(page);
-    await page.getByRole('button', { name: /^Edit instruction 1:/ }).click();
-    const words = page.getByRole('textbox', { name: 'Instruction 1', exact: true });
-    await words.fill('Words not saved yet');
-    await typed(page, 'Vehicle', 'The car it is about.');
-    await add(page);
-    await page.getByRole('button', { name: 'Keep editing' }).click();
-    await expect(row(page, 'Vehicle')).toBeVisible();
-    await expect(page.locator('#attributes')).toContainText(`${(await listed(page)).filter((a) => a.on).length} of up to`);
-    await expect(words).toHaveValue('Words not saved yet');
-  });
-
-  test('takes no longer a name than the server does', async ({ page }) => {
-    await open(page);
-    await page.getByRole('button', { name: 'New attribute' }).click();
-    const name = make(page).getByRole('textbox', { name: 'Name' });
+    await own(page).click();
+    const name = page.getByRole('textbox', { name: 'What is it called?' });
+    const rule = page.getByRole('textbox', { name: 'What should Archive look for?' });
+    const add = page.getByRole('button', { name: 'Add it' });
     await name.pressSequentially('n'.repeat(45));
     await expect(name).toHaveValue('n'.repeat(40));
+    await rule.fill('The voyage.');
+    for (const [typed, said] of [['title', 'one of Archive’s own'], ['team', 'a detail with that name already']]) {
+      await name.fill(typed);
+      await add.click();
+      await expect(panel(page).getByRole('alert')).toContainText(said);
+    }
+    expect(sent).toEqual([]);
+    await name.fill('Voyage');
+    await add.click();
+    await expect(row(page, 'Voyage')).toBeVisible();
+    expect(sent.filter(([path]) => path === '/api/attributes')).toEqual([['/api/attributes', { name: 'Voyage', kind: 'text', rule: 'The voyage.' }]]);
+    // The filed documents are offered, with what it would cost.
+    const offered = page.getByRole('group', { name: 'Voyage is on for new documents' });
+    await expect(offered).toContainText(/Fill in the \d+ filed ones too\?.*\$\d/);
+    await expect(offered.getByRole('button', { name: 'Fill in' })).toBeEnabled();
+    await expect(offered).toBeInViewport({ ratio: 0.99 });
   });
 });
 
-test('a manager of every collection who may not view documents is still asked which documents', async ({ page }) => {
-  await page.route('**/api/me', async (route) => {
-    const res = await route.fetch();
-    const me = await res.json();
-    await route.fulfill({ response: res, json: { ...me, perms: me.perms.filter((p) => p !== 'view') } });
+// Something of the household's own, whose rule the AI checks before it is added.
+test.describe('a new detail’s rule', () => {
+  test.use({ ownStandin: true });
+
+  const add = (page) => page.getByRole('button', { name: 'Add it' });
+  const rule = (page) => page.getByRole('textbox', { name: 'What should Archive look for?' });
+  const added = (page) => {
+    const sent = [];
+    page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/attributes') sent.push(r.postDataJSON().rule); });
+    return sent;
+  };
+  async function typed(page, words) {
+    await open(page);
+    await own(page).click();
+    await page.getByRole('textbox', { name: 'What is it called?' }).fill('League');
+    await rule(page).fill(words);
+  }
+
+  test('one that can’t work is shown before anything is added, and keeping the words adds it once', async ({ page }) => {
+    const sent = added(page);
+    await typed(page, 'Its place in the league.');
+    await add(page).click();
+    await expect(panel(page)).toContainText('it can’t look up a league table');
+    expect(sent).toEqual([]);
+    // Other words, so what was said of these no longer holds.
+    await rule(page).fill('Its place in the league table.');
+    await expect(panel(page)).not.toContainText('it can’t look up a league table');
+    await add(page).click();
+    await page.getByRole('button', { name: 'Keep mine' }).click();
+    await expect(row(page, 'League')).toBeVisible();
+    expect(sent).toEqual(['Its place in the league table.']);
   });
-  // Without the right to view them, none is counted.
-  await page.route('**/api/attributes', async (route) => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...await res.json(), filed: 0 } });
+
+  test('the suggestion is put in the field, and added only by the button, without a second check', async ({ page }) => {
+    const sent = added(page);
+    let checks = 0;
+    page.on('request', (r) => { if (r.url().endsWith('/api/attributes/check')) checks += 1; });
+    await typed(page, 'Its place in the league.');
+    await add(page).click();
+    await page.getByRole('button', { name: 'Use this rule' }).click();
+    await expect(rule(page)).toHaveValue('The team the document is about, by its short everyday name.');
+    expect(sent).toEqual([]);
+    await add(page).dblclick();
+    await expect(row(page, 'League')).toBeVisible();
+    expect(sent).toEqual(['The team the document is about, by its short everyday name.']);
+    expect(checks).toBe(1);
   });
-  await open(page);
-  await typed(page, 'Vehicle', 'The car it is about.');
-  await expect(filedRadio(make(page))).toBeVisible();
+
+  test('a check that does not answer is passed by, and leaving while it runs adds nothing', async ({ page }) => {
+    const sent = added(page);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    // The first answer comes after the page is left, and the second never does.
+    await page.route('**/api/attributes/check', async (route) => {
+      if (route.request().postDataJSON().rule !== 'The voyage.') return;
+      await held;
+      await route.fulfill({ json: { text: 'The voyage.', verdict: 'works' } });
+    });
+    await typed(page, 'The voyage.');
+    await add(page).click();
+    await page.getByRole('button', { name: 'All details' }).click();
+    await page.getByRole('button', { name: 'Leave', exact: true }).click();
+    await expect(own(page)).toBeVisible();
+    const answered = page.waitForResponse('**/api/attributes/check');
+    release();
+    await answered;
+    await own(page).click();
+    await page.getByRole('textbox', { name: 'What is it called?' }).fill('Voyage');
+    await rule(page).fill('The voyage it is about.');
+    await add(page).click();
+    await page.getByRole('button', { name: 'Add without checking' }).click();
+    await expect(row(page, 'Voyage')).toBeVisible();
+    expect(sent).toEqual(['The voyage it is about.']);
+  });
+
+  test('a name corrected while the rule is checked is the one it is added under', async ({ page }) => {
+    const sent = posts(page);
+    await page.route('**/api/attributes/check', () => {});
+    await typed(page, 'The voyage.');
+    await add(page).click();
+    await expect(page.getByRole('button', { name: 'Add without checking' })).toBeVisible();
+    await page.getByRole('textbox', { name: 'What is it called?' }).selectText();
+    await page.keyboard.type('Regatta');
+    await page.getByRole('button', { name: 'Add without checking' }).click();
+    await expect(row(page, 'Regatta')).toBeVisible();
+    expect(sent.filter(([path]) => path === '/api/attributes')).toEqual([['/api/attributes', { name: 'Regatta', kind: 'text', rule: 'The voyage.' }]]);
+  });
+
+  test('a name changed to one already there while the rule is checked is told of, and nothing is added', async ({ page }) => {
+    const sent = added(page);
+    await page.route('**/api/attributes/check', () => {});
+    await typed(page, 'The voyage.');
+    await add(page).click();
+    await page.getByRole('textbox', { name: 'What is it called?' }).fill('Team');
+    await page.getByRole('button', { name: 'Add without checking' }).click();
+    await expect(panel(page).getByRole('alert')).toContainText('There is a detail with that name already.');
+    expect(sent).toEqual([]);
+  });
+
+  test('with no working AI it is added all the same', async ({ page, expectError }) => {
+    await typed(page, 'The voyage.');
+    await page.evaluate(async () => (await window.appModule('api.js')).api.put('/api/settings/ai', { openai_key: null }));
+    expectError(409, '/api/attributes/check');
+    await add(page).click();
+    await expect(row(page, 'League')).toBeVisible();
+  });
+});
+
+// On a detail's own page, where much is saved as it is pressed.
+test.describe('a detail’s page on a slow line', () => {
+  test.use({ ownStandin: true });
+
+  const stored = async (page, name) => (await listed(page)).find((a) => a.name === name);
+  async function openDetail(page, name) {
+    await open(page);
+    const { key } = await stored(page, name);
+    await page.goto(`/#/settings/attributes/${key}`);
+    await expect(page.getByRole('textbox', { name: 'Name of the detail' })).toHaveValue(name);
+    return key;
+  }
+  // Holds every save of a detail until it is let go, in the order they were sent.
+  async function holding(page) {
+    const waiting = [];
+    await page.route('**/api/attributes/*', async (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      await new Promise((release) => { waiting.push(release); });
+      return route.fallback();
+    });
+    return waiting;
+  }
+
+  test('folders ticked one after another all stay ticked, and are all saved', async ({ page }) => {
+    await openDetail(page, 'Team');
+    const waiting = await holding(page);
+    const folder = (name) => page.getByRole('button', { name, exact: true });
+    await folder('Car').click();
+    await folder('Household').click();
+    await expect.poll(() => waiting.length).toBe(1);
+    waiting[0]();
+    // The first is answered, and the second is on its way.
+    await expect.poll(() => waiting.length).toBe(2);
+    await expect(folder('Household')).toHaveAttribute('aria-pressed', 'true');
+    await folder('Medical').click();
+    waiting[1]();
+    await expect.poll(() => waiting.length).toBe(3);
+    waiting[2]();
+    await expect.poll(async () => (await stored(page, 'Team')).collections.length).toBe(4);
+    for (const name of ['Car', 'Household', 'Medical', 'Sam’s school']) await expect(folder(name)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('a switch pressed again is not put back by the first answer', async ({ page }) => {
+    await openDetail(page, 'Team');
+    const waiting = await holding(page);
+    const used = page.getByRole('switch', { name: 'Note the Team' });
+    await used.click();
+    await used.click();
+    await expect.poll(() => waiting.length).toBe(1);
+    waiting[0]();
+    await expect.poll(() => waiting.length).toBe(2);
+    await expect(used).toHaveAttribute('aria-checked', 'true');
+    waiting[1]();
+    await expect.poll(async () => (await stored(page, 'Team')).on).toBe(true);
+  });
+
+  test('a detail deleted after its name and rule were edited goes without a word of somebody else’s change', async ({ page }) => {
+    const key = await openDetail(page, 'Club');
+    await page.getByRole('textbox', { name: 'Name of the detail' }).fill('Society');
+    await page.getByRole('textbox', { name: 'Name of the detail' }).press('Enter');
+    await page.getByRole('textbox', { name: 'What to write here' }).fill('The society it comes from.');
+    await page.getByRole('textbox', { name: 'What to write here' }).press('Enter');
+    await expect.poll(async () => (await stored(page, 'Society'))?.rule).toBe('The society it comes from.');
+    const after = [];
+    page.on('request', (r) => { if (r.method() === 'PATCH' && r.url().includes(key)) after.push(r.postDataJSON()); });
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('button', { name: 'Delete Society' }).click();
+    await expect(row(page, 'Sender')).toBeVisible();
+    await expect(panel(page)).not.toContainText('Someone else changed this');
+    expect(after).toEqual([]);
+    expect((await listed(page)).map((a) => a.key)).not.toContain(key);
+  });
+
+  test('a number typed for an account and not added is asked about before the panel closes', async ({ page }) => {
+    await openDetail(page, 'Account');
+    await page.locator('.names button').first().click();
+    await page.getByRole('button', { name: 'Add a number' }).click();
+    await page.getByRole('textbox', { name: 'ID' }).fill('9999 0000');
+    await panel(page).getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(panel(page)).toContainText('Leave without saving?');
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page.getByRole('textbox', { name: 'ID' })).toHaveValue('9999 0000');
+
+    // Nor is it dropped when the row is drawn anew, as after its name is changed.
+    const going = new Set();
+    page.on('request', (r) => going.add(r));
+    for (const done of ['requestfinished', 'requestfailed']) page.on(done, (r) => going.delete(r));
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Our supplier');
+    await page.getByRole('textbox', { name: 'Name', exact: true }).press('Enter');
+    await expect(page.locator('.saved-mark.on:not(.busy)')).toBeVisible();
+    await expect.poll(() => going.size).toBe(0);
+    await expect(page.getByRole('textbox', { name: 'ID' })).toHaveValue('9999 0000');
+  });
+
+  test('a name that is refused is asked about when the panel is left before its field', async ({ page, expectError }) => {
+    await openDetail(page, 'Sender');
+    const [first, other] = (await (await page.request.get('/api/taxonomy/sender')).json()).values;
+    await page.locator('.names button').first().click();
+    const field = page.getByRole('textbox', { name: 'Name', exact: true });
+    await field.fill(other.name);
+    expectError(409, `/api/taxonomy/sender/${first.id}/rename`);
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toContainText('Leave without saving?');
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(field).toHaveValue(other.name);
+  });
+
+  test('a name typed back while the one before is on its way is the one that stands', async ({ page }) => {
+    await openDetail(page, 'Sender');
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route('**/rename', async (route) => { await held; return route.fallback(); });
+    const [first] = (await (await page.request.get('/api/taxonomy/sender')).json()).values;
+    await page.locator('.names button').first().click();
+    const field = page.getByRole('textbox', { name: 'Name', exact: true });
+    let sent = 0;
+    page.on('response', (r) => { if (r.url().endsWith('/rename')) sent += 1; });
+    await field.fill('Another Company');
+    await field.press('Enter');
+    await field.fill(first.name);
+    await field.press('Enter');
+    release();
+    await expect.poll(() => sent).toBe(2);
+    await expect.poll(async () => (await (await page.request.get('/api/taxonomy/sender')).json()).values.find((v) => v.id === first.id).name).toBe(first.name);
+  });
+
+  test('a save that got through only by Try again is shown, on the card and on the page', async ({ page, expectError }) => {
+    await open(page);
+    // The first save of each gets no answer.
+    const lost = new Set();
+    await page.route('**/api/attributes/*', async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (route.request().method() !== 'PATCH' || lost.has(pathname)) return route.fallback();
+      lost.add(pathname);
+      return route.abort();
+    });
+    expectError(0, '/api/attributes/due');
+    await note(page, 'Due').click();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(row(page, 'Due')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Fill in/ }).first()).toBeVisible();
+
+    const { key } = await stored(page, 'Team');
+    expectError(0, `/api/attributes/${key}`);
+    await page.getByRole('button', { name: 'Open Team' }).click();
+    await page.getByRole('button', { name: 'Ask me' }).click();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(async () => (await stored(page, 'Team')).ask).toBe(true);
+    await expect(page.getByRole('button', { name: 'Ask me' })).toHaveAttribute('aria-pressed', 'true');
+  });
 });

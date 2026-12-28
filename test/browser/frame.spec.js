@@ -246,21 +246,8 @@ test('a page left while it was still loading draws nothing later', async ({ page
   });
   account();
   await expect(page.locator('.leaving-page')).toHaveCount(0);
-  await expect(page.locator('.spage h1')).toHaveText(['Your account']);
-});
-
-test('discarding a change and leaving at once shows only the page gone to', async ({ page }) => {
-  await page.goto('/#/settings/rules');
-  await page.getByRole('button', { name: /^Edit instruction 3: / }).click();
-  await page.getByRole('button', { name: 'Move instruction 3 down' }).click();
-  await expect(page.getByRole('button', { name: 'Discard' })).toBeVisible();
-  // In one turn, so that the page is still being drawn afresh as it is left.
-  await page.evaluate(() => {
-    [...document.querySelectorAll('button')].find((b) => b.textContent === 'Discard').click();
-    location.hash = '#/settings/account';
-  });
-  await expect(page.locator('.spage h1')).toHaveText(['Your account']);
-  await expect(page.locator('.leaving-page')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'You' })).toContainText('How you get in');
+  await expect(page.locator('.spanel')).toHaveCount(1);
 });
 
 test('without View there is no Activity tab, its address says why, and nothing offers to open a document', async ({ page }) => {

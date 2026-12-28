@@ -26,7 +26,8 @@
 .dk-letter .dk-note-under { margin-top: var(--space-8); font-size: var(--font-size-footnote); color: var(--colour-ink-secondary); }
 .dk-with { display: grid; align-content: start; gap: 24px; width: 290px; margin-top: 46px; }
 .dk-with figure { min-width: 0; rotate: 1.2deg; }
-.dk-with img { display: block; width: 100%; height: auto; aspect-ratio: auto 210 / 297; border-radius: 3px; background: var(--colour-paper); box-shadow: var(--elevation-thumb); }
+.dk-att { display: block; isolation: isolate; overflow: hidden; border-radius: 3px; background: var(--colour-paper); box-shadow: var(--elevation-thumb); }
+.dk-with img { display: block; width: 100%; height: auto; aspect-ratio: auto 210 / 297; mix-blend-mode: multiply; }
 .dk-with figcaption { margin-top: 10px; overflow-wrap: anywhere; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); text-align: center; }
 .dk-with > .dk-note-under { color: var(--colour-text-secondary); font-size: var(--font-size-callout); }
 .dk-with > .btn { justify-self: start; }

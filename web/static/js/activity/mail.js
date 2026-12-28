@@ -91,8 +91,8 @@ function attachment(m, f, n) {
   const name = f.name || 'Unnamed file';
   // loading comes before src: set after it, WebKit asks for the picture at once, and some versions then once more.
   const image = h('img', { loading: 'lazy', src: `/api/held/${m.id}/files/${n}/preview`, alt: `First page of ${name}`,
-    onerror: () => image.replaceWith(h('div', { class: 'dk-none' }, icon('document', 'l'), 'No preview of this file')) });
-  return h('figure', null, image, h('figcaption', null, h('bdi', null, name)));
+    onerror: () => image.parentNode.replaceWith(h('div', { class: 'dk-none' }, icon('document', 'l'), 'No preview of this file')) });
+  return h('figure', null, h('span', { class: 'dk-att' }, image), h('figcaption', null, h('bdi', null, name)));
 }
 
 // Fills box from the server, saying so while it waits and offering another go when it fails.

@@ -3,88 +3,193 @@ const { noSidewaysScroll, keepAnswers } = require('./support/helpers');
 
 test.describe.configure({ mode: 'parallel' });
 
-const open = async (page) => {
-  await page.goto('/#/settings/email');
-  await expect(page.getByRole('heading', { level: 1, name: 'Email inbox' })).toBeVisible();
+const panel = (page) => page.getByRole('dialog', { name: 'Email' });
+const tile = (page) => page.locator('.tile.t-email');
+const press = (page, name) => panel(page).getByRole('button', { name, exact: true }).click();
+const field = (page, name) => panel(page).getByRole('textbox', { name, exact: true });
+const addresses = (page) => panel(page).locator('.sender .chip .cut');
+const forged = (page) => panel(page).getByRole('switch', { name: 'Turn away forged senders' });
+const result = (page) => panel(page).locator('.finish-area .result');
+const open = async (page, address = '/#/settings/email') => {
+  await page.goto(address);
+  await expect(panel(page)).toBeVisible();
 };
+const mailbox = async (page) => {
+  await open(page, '/#/settings/email/mailbox');
+  await expect(panel(page).getByRole('heading', { name: 'Where does the post arrive?' })).toBeVisible();
+};
+// The bodies of the saves of the inbox the page sends.
+const saves = (page) => {
+  const sent = [];
+  page.on('request', (r) => { if (r.method() === 'PUT' && new URL(r.url()).pathname === '/api/settings/mail') sent.push(r.postDataJSON()); });
+  return sent;
+};
+// Answers the inbox, as saved, changed by fn.
+const inbox = (page, fn) => page.route('**/api/settings/mail', async (route) => {
+  const res = await route.fetch();
+  const body = await res.json();
+  fn(body);
+  await route.fulfill({ response: res, json: body });
+});
 
 test('long addresses, names and subjects fit the window', async ({ page }) => {
   const long = 'averyveryverylongunbrokenmailboxnameindeed'.repeat(3);
-  await page.route('**/api/settings/mail', async (route) => {
-    const res = await route.fetch();
-    const body = await res.json();
+  await inbox(page, (body) => {
     body.senders = [{ address: `${long}@example.com`, user: { id: 1, name: long } }];
     body.recent_skipped = [{ at: '2026-03-01T12:00:00Z', from: `${long}@example.com`, subject: long, outcome: 'held' }];
-    Object.assign(body, { server: `${long}.example.com`, password: { ...body.password, set: true } });
-    await route.fulfill({ response: res, json: body });
+    Object.assign(body, { server: `${long}.example.com`, accept_for: `${long}@example.com`, password: { ...body.password, set: true } });
   });
   await open(page);
-  await expect(page.getByRole('textbox', { name: 'Sender address' })).toHaveValue(`${long}@example.com`);
-  await expect(page.getByRole('combobox', { name: 'Files as' })).toBeVisible();
-  // The warning names the server the saved password is for.
-  await page.getByRole('textbox', { name: 'Server', exact: true }).fill('imap.example.com');
-  await expect(page.getByRole('alert')).toContainText(long);
+  await expect(addresses(page)).toHaveText(`${long}@example.com`);
+  await panel(page).getByText('1 email left out this week').click();
+  await noSidewaysScroll(page);
+  await press(page, 'Change');
+  await press(page, 'iCloud');
+  await expect(panel(page).getByRole('alert')).toContainText(long);
   await noSidewaysScroll(page);
 });
 
-test('a button worked from the keyboard keeps the focus', async ({ page }) => {
-  await open(page);
-  const button = page.getByRole('button', { name: 'Test connection' });
-  await button.press('Enter');
-  await expect(page.locator('.mail-status [role="status"]')).toContainText('Connected to the mailbox.');
-  await expect(button).toBeFocused();
+test('a mailbox that fails its test saves nothing, and saving it anyway says only that it is saved', async ({ page }) => {
+  const sent = saves(page);
+  await mailbox(page);
+  await field(page, 'Then move the email to').fill('Kept');
+  await panel(page).getByText('Rarely needed').waitFor();
+  await field(page, 'Folder to read').fill('Nowhere');
+  await press(page, 'Test and save');
+  await expect(result(page)).toContainText('Nothing is saved.');
+  expect(sent).toHaveLength(0);
 });
 
-// Nothing here is saved, so the other tests' stand-in keeps its mailbox.
-test('Test connection tries what is on the page before it is saved', async ({ page }) => {
-  await open(page);
-  const button = page.getByRole('button', { name: 'Test connection' });
-  const result = page.locator('.mail-status [role="status"]');
-  await button.click();
-  await expect(result).toContainText('Connected to the mailbox.');
-  await page.getByRole('textbox', { name: 'Folder to read' }).fill('Nowhere');
-  await button.click();
-  await expect(result).toContainText('folder could not be opened');
+test.describe('saved', () => {
+  test.use({ ownStandin: true });
+
+  test('an address is added for a person and removed again, and the switch beside it sends none of a half-typed one', async ({ page }) => {
+    const sent = saves(page);
+    await open(page);
+    // The panel is there before what it lists has been read.
+    await expect(addresses(page)).not.toHaveCount(0);
+    const before = await addresses(page).count();
+    const add = field(page, 'Another address');
+    await add.fill('robin');
+    await press(page, 'Add');
+    await expect(panel(page)).toContainText('Enter a whole address');
+    expect(sent).toHaveLength(0);
+
+    // Half typed, it is neither sent by the switch beside it nor lost without asking.
+    await add.fill('half@example');
+    await forged(page).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].senders).toHaveLength(before);
+    await panel(page).getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(panel(page).getByRole('group', { name: 'Leave without saving?' })).toBeVisible();
+    await press(page, 'Keep editing');
+
+    await add.fill('*@Example.ORG');
+    await panel(page).getByRole('combobox', { name: 'Files as' }).selectOption({ label: 'Sam' });
+    await press(page, 'Add');
+    await expect(addresses(page)).toHaveCount(before + 1);
+    await expect(panel(page).locator('.sender', { hasText: 'Sam' })).toContainText('*@example.org');
+    await press(page, 'Remove *@example.org');
+    await expect(addresses(page)).toHaveCount(before);
+    const stored = await (await page.request.get('/api/settings/mail')).json();
+    expect(stored.senders.map((s) => s.address)).not.toContain('*@example.org');
+  });
+
+  test('an address whose first save got no answer shows as added once trying again works', async ({ page, expectError }) => {
+    expectError(0, '/api/settings/mail');
+    let lost = false;
+    await page.route('**/api/settings/mail', (route) => {
+      if (route.request().method() !== 'PUT' || lost) return route.fallback();
+      lost = true;
+      return route.abort();
+    });
+    await open(page);
+    const add = field(page, 'Another address');
+    await add.fill('robin@example.com');
+    await press(page, 'Add');
+    await press(page, 'Try again');
+    await expect(addresses(page).filter({ hasText: 'robin@example.com' })).toBeVisible();
+    await expect(add).toHaveValue('');
+  });
+
+  test('a new server says the saved password goes, and asks before it is dropped', async ({ page, expectError }) => {
+    // A test without the password is refused, once for each press.
+    expectError(400, '/api/settings/mail/test');
+    expectError(400, '/api/settings/mail/test');
+    const sent = saves(page);
+    // The stand-in reaches no server but its own, so what another one would be sent is answered here.
+    const stored = await (await page.request.get('/api/settings/mail')).json();
+    await page.route('**/api/settings/mail', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: stored }) : route.fallback()));
+    await mailbox(page);
+    await expect(panel(page).getByText(/^Saved \d/)).toBeVisible();
+    await field(page, 'Its incoming (IMAP) server').fill('imap.example.org');
+    await expect(panel(page).getByRole('alert')).toContainText('New server: enter the password again.');
+    await press(page, 'Test and save');
+    await expect(result(page)).toContainText('Nothing is saved.');
+    await press(page, 'Save anyway');
+    const question = panel(page).getByRole('group', { name: 'Save without the password?' });
+    await expect(question).toContainText('is removed');
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    expect(sent).toHaveLength(0);
+
+    await press(page, 'Test and save');
+    await press(page, 'Save anyway');
+    await question.getByRole('button', { name: 'Save anyway' }).click();
+    await expect(panel(page).getByText('Saved.', { exact: true })).toBeVisible();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toHaveProperty('password');
+  });
+
+  test('a mailbox that passes its test is saved and the page turns back', async ({ page }) => {
+    await mailbox(page);
+    await panel(page).getByRole('spinbutton', { name: 'Check every … minutes' }).fill('15');
+    await press(page, 'Test and save');
+    await expect(panel(page).getByText('Connected, and saved.')).toBeVisible();
+    await expect(panel(page)).toContainText('every 15 minutes.');
+  });
 });
 
-test('a new server asks for the password again and the port follows the security', async ({ page }) => {
+test('the mailbox’s provider is named with the article it takes', async ({ page }) => {
+  let server = 'imap.mail.me.com';
+  await inbox(page, (mail) => { Object.assign(mail, { kind: 'imap', server }); });
   await open(page);
-  const port = page.getByRole('spinbutton', { name: 'Port' });
+  await expect(panel(page)).toContainText('Archive checks an iCloud mailbox every');
+  server = 'imap.gmail.com';
+  await page.reload();
+  await expect(panel(page)).toContainText('Archive checks a Gmail mailbox every');
+});
+
+test('adding an address is not offered to someone who cannot see every collection', async ({ page }) => {
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), all_collections: false } });
+  });
+  await open(page);
+  await expect(panel(page)).toContainText('Only someone who manages people and sees every collection can add an address.');
+  await expect(field(page, 'Another address')).toHaveCount(0);
+});
+
+test('the port follows the security choice unless one was chosen by hand', async ({ page }) => {
+  await mailbox(page);
+  const port = panel(page).getByRole('textbox', { name: 'Port' });
+  const security = panel(page).getByRole('combobox', { name: 'Security' });
   // The stand-in's mail server is on a port of its own, so the folded fields start open.
   await port.fill('993');
-  await page.getByRole('combobox', { name: 'Security' }).selectOption('starttls');
+  await security.selectOption('starttls');
   await expect(port).toHaveValue('143');
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('textbox', { name: 'Server', exact: true }).fill('imap.example.org');
-  await expect(page.getByRole('alert')).toContainText('enter the password again');
-});
-
-test('Check now says how the check ended', async ({ page, standin }) => {
-  await open(page);
-  const button = page.getByRole('button', { name: 'Check now' });
-  const result = page.locator('.mail-status [role="status"]');
-  await button.click();
-  await expect(result).toHaveText('Nothing new.');
-  await standin.control('/mailserver', { mode: 'down' });
-  await button.click();
-  await expect(result).toContainText('Could not reach the mail server');
-  await expect(page.locator('.mail-status').first()).not.toContainText('Connected');
-  await standin.control('/mailserver', { mode: 'ok' });
+  await port.fill('2525');
+  await security.selectOption('tls');
+  await expect(port).toHaveValue('2525');
 });
 
 test('rarely changed fields are folded away unless one of them is not the usual', async ({ page }) => {
   let changed = {};
-  await page.route('**/api/settings/mail', async (route) => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), port: 143, security: 'none', read_folder: 'INBOX', trusted_authserv_id: '', recent_skipped: [], ...changed } });
-  });
-  await open(page);
-  const folder = page.getByRole('textbox', { name: 'Folder to read' });
+  await inbox(page, (body) => Object.assign(body, { port: 143, security: 'none', read_folder: 'INBOX', trusted_authserv_id: '', recent_skipped: [] }, changed));
+  await mailbox(page);
+  const folder = field(page, 'Folder to read');
   await expect(folder).toBeHidden();
-  await expect(page.getByText('Recently skipped')).toHaveCount(0);
-  await page.getByText('Technical details').click();
+  await panel(page).getByText('Rarely needed').click();
   await expect(folder).toBeVisible();
-
   for (const odd of [{ port: 1143 }, { read_folder: 'Documents' }, { trusted_authserv_id: 'mx.example.com' }]) {
     changed = odd;
     await page.reload();
@@ -92,261 +197,108 @@ test('rarely changed fields are folded away unless one of them is not the usual'
   }
 });
 
-test('a password that can no longer be read is asked for only until a new one is typed', async ({ page }) => {
-  await page.route('**/api/settings/mail', async (route) => {
+test('a password that can no longer be read says so, on the panel and the tile', async ({ page }) => {
+  await inbox(page, (body) => { body.password = { ...body.password, needs_reentry: true }; });
+  await page.goto('/#/settings');
+  await expect(tile(page)).toContainText('can’t be read any more');
+  await tile(page).getByRole('button', { name: 'Enter it again' }).click();
+  await expect(panel(page)).toContainText('it needs to be entered again');
+});
+
+test('the tile waits for the letter rather than saying there is none', async ({ page }) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/settings/letter', async (route) => { await held; await route.continue(); });
+  await page.goto('/#/settings');
+  await expect(tile(page)).toBeVisible();
+  await expect(tile(page)).not.toContainText(/No letterbox|Nothing has come in|Send documents to/);
+  release();
+  await expect(tile(page)).toContainText('Send documents to');
+});
+
+test('Check now says how it ended, keeps the keyboard, and tells of a mailbox that is out of reach', async ({ page, standin }) => {
+  await open(page);
+  const button = panel(page).getByRole('button', { name: /Check now|Checking|Nothing new|new letter/ });
+  await button.press('Enter');
+  await expect(button).toHaveText('Nothing new');
+  await expect(button).toBeFocused();
+  await standin.control('/mailserver', { mode: 'down' });
+  await expect(button).toHaveText('Check now');
+  await button.click();
+  await expect(panel(page).locator('.trouble')).toContainText('Could not reach the mail server');
+  await standin.control('/mailserver', { mode: 'ok' });
+});
+
+test('a letter still being read is waited for and then drops into the box', async ({ page }) => {
+  let pressed = false;
+  let asked = 0;
+  await page.route('**/api/settings/letter', async (route) => {
     const res = await route.fetch();
     const body = await res.json();
-    await route.fulfill({ response: res, json: { ...body, password: { ...body.password, needs_reentry: true } } });
+    // What the check asks finds one still being read, and after that it is there.
+    if (pressed) asked += 1;
+    if (asked === 1) return route.fulfill({ response: res, json: { ...body, reading: true } });
+    if (asked > 1) {
+      body.letter = { id: 999, title: 'A made-up letter', by: { id: 1, name: 'Alex Example' }, when: new Date().toISOString(), collection: { id: 1, name: 'Household' }, lines: [] };
+      body.reading = false;
+    }
+    return route.fulfill({ response: res, json: body });
   });
   await open(page);
-  const asked = page.getByText('It needs to be entered again.');
-  await expect(asked).toBeVisible();
-  await page.getByRole('button', { name: 'Replace', exact: true }).click();
-  await page.getByRole('dialog').getByLabel('New password').fill('made-up');
-  await page.getByRole('button', { name: 'Use this password' }).click();
-  await expect(page.getByText('Will be replaced when you save')).toBeVisible();
-  await expect(asked).toHaveCount(0);
-});
-
-test('a save is done although who is signed in is never answered', async ({ page }) => {
-  await page.goto('/#/settings/email');
-  const login = page.getByRole('textbox', { name: 'Email address or login' });
-  await expect(login).toBeVisible();
-  await page.route('**/api/me', () => {});
-  await page.route('**/api/settings/mail', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.continue()));
-  await login.fill('docs@example.com');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Recorded in the security log' })).toBeVisible();
-  await expect(page.locator('.spage')).not.toHaveAttribute('inert');
-});
-
-// Saves give up after a minute by the test's clock; the browser's own time limit does not follow it.
-async function testClock(page) {
-  await page.clock.install();
-  await page.addInitScript(() => {
-    AbortSignal.timeout = (ms) => {
-      const c = new AbortController();
-      setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
-      return c.signal;
-    };
-  });
-}
-
-// Never answers the saves to a path.
-const unanswered = (page, path) => page.route(path, (route) => (route.request().method() === 'PUT' ? undefined : route.fallback()));
-
-test('a mail password whose save got no answer stays to be saved, and is said to be in doubt', async ({ page, expectError }) => {
-  await testClock(page);
-  expectError(0, '/api/settings/mail');
-  await unanswered(page, '**/api/settings/mail');
-  await page.goto('/#/settings/email');
-  await page.getByRole('button', { name: /^(Set|Replace)$/ }).click();
-  await page.getByRole('dialog').getByLabel('Password').fill('made-up');
-  await page.getByRole('button', { name: 'Use this password' }).click();
-  const sent = page.waitForRequest((r) => r.method() === 'PUT');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await sent;
-  await page.clock.runFor(61_000);
-  await expect(page.locator('.savebar')).toContainText('may or may not have been saved');
-  await expect(page.getByText('Will be replaced when you save')).toBeVisible();
-});
-
-const choose = (page, name) => page.getByRole('radio', { name }).click();
-const field = (page, name) => page.getByRole('textbox', { name, exact: true });
-const result = (page) => page.locator('.mail-status [role="status"]');
-const stateRow = (page) => page.locator('.mail-status').first();
-const stateLabel = (page) => stateRow(page).locator('.head span');
-const testConnection = (page) => page.getByRole('button', { name: 'Test connection' }).click();
-
-async function typeSecret(page, button, label, secret, use) {
-  await page.getByRole('button', { name: button, exact: true }).click();
-  await page.getByRole('dialog').getByLabel(label).fill(secret);
-  await page.getByRole('button', { name: use }).click();
-  // The dialog holds what was typed until it has gone.
-  await expect(page.locator('input[type=password]')).toHaveCount(0);
-}
-
-// Everything the page holds, what is folded or typed too, but for the other choice's own card.
-const words = (page, { savedMailbox } = {}) => page.evaluate((savedMailbox) => {
-  const body = document.body.cloneNode(true);
-  body.querySelector('[data-kind="imap"]').remove();
-  // Until the change is saved, the status row is named for what is still saved.
-  if (savedMailbox) body.querySelector('.mail-status .head').remove();
-  return [body.textContent, ...[...document.querySelectorAll('input, textarea')].flatMap((x) => [x.value, x.placeholder])].join('\n');
-}, savedMailbox);
-
-async function noMailbox(page, when, allow) {
-  expect(await words(page, allow), when).not.toMatch(/mailbox/i);
-}
-
-test('changing the kind and back keeps what was typed, and leaves nothing to save', async ({ page }) => {
-  await open(page);
-  await expect(page.getByRole('radio', { name: 'Mailbox (IMAP)' })).toBeChecked();
-  const accept = field(page, 'Addresses to accept');
-  const mailbox = await accept.inputValue();
-  await choose(page, 'Amazon SES');
-  await expect(field(page, 'Server')).toHaveCount(0);
-  await expect(accept).toHaveValue('');
-  await field(page, 'Bucket').fill('example-archive-inbox');
-  await accept.fill('docs@inbox.example.com');
-  await choose(page, 'Mailbox (IMAP)');
-  await expect(field(page, 'Server')).not.toHaveValue('');
-  await expect(accept).toHaveValue(mailbox);
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
-  await choose(page, 'Amazon SES');
-  await expect(field(page, 'Bucket')).toHaveValue('example-archive-inbox');
-  await expect(accept).toHaveValue('docs@inbox.example.com');
-});
-
-test('the two kinds of inbox work from the keyboard as radio buttons do', async ({ page }) => {
-  await open(page);
-  const mailbox = page.getByRole('radio', { name: 'Mailbox (IMAP)' });
-  const amazon = page.getByRole('radio', { name: 'Amazon SES' });
-  await expect(amazon).toHaveAttribute('tabindex', '-1');
-  await mailbox.press('ArrowDown');
-  await expect(amazon).toBeChecked();
-  await expect(amazon).toBeFocused();
-  await expect(mailbox).toHaveAttribute('tabindex', '-1');
-  await amazon.press('ArrowDown');
-  await expect(mailbox).toBeChecked();
-});
-
-test('a test of the mailbox is not left beside the Amazon choice', async ({ page }) => {
-  await open(page);
-  await testConnection(page);
-  await expect(result(page)).toContainText('Connected to the mailbox.');
-  await choose(page, 'Amazon SES');
-  await expect(result(page)).toHaveText('');
-});
-
-test('an answer about the mailbox that comes after Amazon SES is picked is not shown', async ({ page }) => {
-  await open(page);
-  let answer;
-  const held = new Promise((r) => { answer = r; });
-  await page.route('**/api/settings/mail/test', async (route) => { await held; await route.continue(); });
-  const button = page.getByRole('button', { name: 'Test connection' });
-  await button.click();
-  await choose(page, 'Amazon SES');
-  answer();
-  await expect(button).toBeEnabled();
-  await expect(result(page)).toHaveText('');
-});
-
-test('the status row and Check now speak of the saved mailbox while Amazon SES is only picked', async ({ page }) => {
-  await open(page);
-  await choose(page, 'Amazon SES');
-  await expect(stateLabel(page)).toHaveText('Mailbox');
-  // The reads that would end the check are never answered, so what it says meanwhile stays.
-  let begun = false;
-  await page.route('**/api/settings/mail/poll', (route) => { begun = true; return route.continue(); });
-  await page.route('**/api/settings/mail', (route) => (begun ? undefined : route.continue()));
-  await page.getByRole('button', { name: 'Check now' }).click();
-  await expect(result(page)).toHaveText('Checking the mailbox…');
-});
-
-test('before an inbox is set up, the status row is named for the kind picked', async ({ page }) => {
-  await page.route('**/api/settings/mail', async (route) => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), server: '', bucket: '' } });
-  });
-  await open(page);
-  await choose(page, 'Amazon SES');
-  await expect(stateLabel(page)).toHaveText('Inbox');
-  await expect(stateRow(page)).toContainText('Not set up yet.');
-});
-
-test('an Amazon inbox saved half way through the steps is not set up yet', async ({ page }) => {
-  await page.route('**/api/settings/mail', async (route) => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), kind: 'ses', bucket: 'example-inbox', region: '', access_key_id: '' } });
-  });
-  await open(page);
-  await expect(stateRow(page)).toContainText('Not set up yet.');
+  pressed = true;
+  await press(page, 'Check now');
+  await expect(panel(page).locator('.came b')).toHaveText('A made-up letter');
+  await expect(panel(page).locator('.art-letter strong')).toHaveText('A made-up letter');
 });
 
 test('the template downloads from the steps', async ({ page }) => {
-  await open(page);
-  await choose(page, 'Amazon SES');
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download the template' }).click()]);
+  await mailbox(page);
+  await press(page, 'Amazon SES, at my own domain');
+  const [download] = await Promise.all([page.waitForEvent('download'), panel(page).getByRole('link', { name: 'Download the template' }).click()]);
   expect(download.suggestedFilename()).toBe('archive-inbox.yaml');
   expect(require('node:fs').readFileSync(await download.path(), 'utf8')).toContain('AWS::S3::Bucket');
-});
-
-test('the last group says whether confirmation emails are on and leads to them', async ({ page }) => {
-  let on = false;
-  await page.route('**/api/settings/mail', async (route) => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), confirmations: on } });
-  });
-  await open(page);
-  const group = page.locator('.sgroup').filter({ hasText: 'An email once a document is filed' });
-  await expect(group).toContainText('Off');
-  await expect(group.getByRole('link', { name: 'Set up' })).toHaveAttribute('href', '#/settings/confirmations');
-  on = true;
-  await page.reload();
-  await expect(group).toContainText('On');
-  await expect(group.getByRole('link', { name: 'Change' })).toHaveAttribute('href', '#/settings/confirmations');
 });
 
 test.describe('with Amazon SES', () => {
   test.use({ ownStandin: true });
 
-  test('is set up, checked and put right, and never shows a secret or calls the inbox a mailbox', async ({ page, standin }) => {
+  test('is set up, checked and put right, never shows a secret, and does not call the inbox a mailbox', async ({ page, standin }) => {
     test.slow();
     const { ses, mail } = standin.info;
     const answers = await keepAnswers(page, '**/api/**');
     const noSecret = async (when) => {
       expect(answers.length, when).toBeGreaterThan(0);
-      for (const secret of [ses.secret_key, mail.password]) {
-        expect(await words(page), when).not.toContain(secret);
-        expect((await Promise.all(answers)).join('\n'), when).not.toContain(secret);
-      }
+      const shown = await page.evaluate(() => [...document.querySelectorAll('input:not([type=password]), textarea')].map((x) => x.value).join('\n'));
+      const everything = [await page.content(), shown, ...await Promise.all(answers)].join('\n');
+      for (const secret of [ses.secret_key, mail.password]) expect(everything, when).not.toContain(secret);
     };
     const count = async () => (await (await page.request.get('/api/documents')).json()).total;
 
-    await open(page);
-    await choose(page, 'Amazon SES');
-    const steps = page.locator('details.how');
+    await mailbox(page);
+    await press(page, 'Amazon SES, at my own domain');
+    const steps = panel(page).locator('details.how');
     await expect(steps).toHaveAttribute('open', '');
-    await expect(page.locator('.sub').first()).toContainText('from this inbox');
-    await expect(stateLabel(page)).toHaveText('Mailbox');
-    await noMailbox(page, 'just chosen', { savedMailbox: true });
-    await testConnection(page);
-    await expect(result(page)).toContainText('Fill in the region, the bucket and the key first.');
-    await noMailbox(page, 'a test with nothing filled in', { savedMailbox: true });
-
-    for (const [name, value] of [['AWS region', ses.region], ['Bucket', ses.bucket], ['Folder in the bucket', ses.folder], ['Access key ID', ses.access_key_id], ['Addresses to accept', ses.accept_for]]) await field(page, name).fill(value);
-    await typeSecret(page, 'Set', 'Secret access key', ses.secret_key, 'Use this key');
-    await expect(page.getByText('Will be saved when you save')).toBeVisible();
+    for (const [name, value] of [['AWS region', ses.region], ['Bucket', ses.bucket], ['Folder in the bucket', ses.folder], ['Access key ID', ses.access_key_id], ['Addresses it accepts', ses.accept_for]]) await field(page, name).fill(value);
+    await panel(page).getByLabel('Secret access key', { exact: true }).fill(ses.secret_key);
     await noSecret('typed');
-    await testConnection(page);
-    await expect(result(page)).toContainText('Archive can open the bucket.');
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-
-    await expect(page.getByText(/^Saved \d/)).toBeVisible();
-    await expect(steps).not.toHaveAttribute('open', '');
-    await expect(stateLabel(page)).toHaveText('Inbox');
+    await press(page, 'Test and save');
+    await expect(panel(page).getByText('Connected, and saved.')).toBeVisible();
+    await expect(panel(page).getByText(/^Archive collects post from Amazon/)).toBeVisible();
     await noSecret('saved');
-    await noMailbox(page, 'saved');
-    await choose(page, 'Mailbox (IMAP)');
-    await expect(stateLabel(page)).toHaveText('Inbox');
-    await expect(field(page, 'Addresses to accept')).toHaveValue(mail.accept_for);
-    await choose(page, 'Amazon SES');
 
     const before = await count();
     await standin.control('/mail');
-    await page.getByRole('button', { name: 'Check now' }).click();
-    await expect(result(page)).toContainText(/new messages? read|Nothing new/);
+    await press(page, 'Check now');
     await expect.poll(count).toBe(before + 1);
-    await expect(stateRow(page)).toContainText('Connected');
+    await expect(panel(page).getByRole('button', { name: /new letter|Nothing new/ })).toBeVisible();
     await standin.control('/mail', { files: ['word'] });
     await expect(async () => {
       await page.reload();
-      await expect(page.getByText('Recently skipped')).toBeVisible({ timeout: 1000 });
+      await expect(panel(page).getByText(/left out this week/)).toBeVisible({ timeout: 1000 });
     }).toPass();
-    await noMailbox(page, 'mail read and skipped');
-    await noSecret('mail read');
+    expect(await panel(page).textContent()).not.toMatch(/mailbox/i);
 
+    await press(page, 'Change');
     for (const [mode, sentence] of [
       ['badkey', 'Amazon doesn’t know this access key ID.'],
       ['badsecret', 'This secret access key does not belong to this access key ID.'],
@@ -356,31 +308,17 @@ test.describe('with Amazon SES', () => {
       ['down', 'Can’t reach Amazon.'],
     ]) {
       await standin.control('/amazon', { mode });
-      await testConnection(page);
+      await press(page, 'Test and save');
       await expect(result(page), mode).toContainText(sentence);
-      await noMailbox(page, mode);
     }
-
-    await standin.control('/amazon', { mode: 'denied' });
-    await page.getByRole('button', { name: 'Check now' }).click();
-    await expect(result(page)).toContainText('open the bucket');
-    await expect(stateRow(page)).toContainText(/open the bucket\. · last checked/);
-    await expect(page.locator('.snav a[data-page="email"] .dot')).toHaveCount(1);
-    await noMailbox(page, 'a failed check');
-    await noSecret('a failed check');
     await standin.control('/amazon', { mode: 'ok' });
 
-    const alert = page.getByRole('alert');
+    const alert = panel(page).getByRole('alert');
     await field(page, 'Bucket').fill(`${ses.bucket}-2`);
-    await expect(alert).toHaveText(`New bucket: enter the secret access key again. The saved one is only for ${ses.bucket} and is removed when you save.`);
-    await field(page, 'AWS region').fill('eu-central-1');
-    await expect(alert).toContainText('New bucket');
+    await expect(alert.filter({ hasText: 'New bucket' })).toHaveText(`New bucket: enter the secret access key again. The saved one is only for ${ses.bucket} and is removed when you save.`);
     await field(page, 'Bucket').fill(ses.bucket);
-    await expect(alert).toHaveText(`New region: enter the secret access key again. The saved one is only for ${ses.bucket} in ${ses.region} and is removed when you save.`);
-    await noMailbox(page, 'another region');
-    await typeSecret(page, 'Replace', 'Secret access key', ses.secret_key, 'Use this key');
-    await expect(alert).toHaveCount(0);
-    await expect(page.getByText('Will be replaced when you save')).toBeVisible();
-    await noSecret('replaced');
+    await field(page, 'AWS region').fill('eu-central-1');
+    await expect(alert.filter({ hasText: 'New region' })).toHaveText(`New region: enter the secret access key again. The saved one is only for ${ses.bucket} in ${ses.region} and is removed when you save.`);
+    await noSecret('another region');
   });
 });

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -67,7 +68,7 @@ func TestHealthShowsFixedSentencesAndKeepsDetailOnTheAIPage(t *testing.T) {
 		t.Fatalf("%d cards, want 11", len(h.Parts))
 	}
 	for _, p := range h.Parts {
-		if p.Key == "email" && (p.State != "bad" || p.Summary != "Email inbox can't connect") {
+		if p.Key == "email" && (p.State != "bad" || p.Summary != "Email can't connect") {
 			t.Errorf("email card = %+v", p)
 		}
 	}
@@ -320,5 +321,42 @@ func TestHealthSaysWhetherFilesAreOpenedClosedOff(t *testing.T) {
 		if !strings.Contains(h.Parts[i].Summary, m) {
 			t.Errorf("%q does not say %q", h.Parts[i].Summary, m)
 		}
+	}
+}
+
+func TestTheSignInCardCountsThePasskeysInUseAndNoOtherCardCounts(t *testing.T) {
+	e := newSettingsEnv(t)
+	for _, id := range []string{"one", "two"} {
+		if _, err := e.f.DB.W.Exec(`INSERT INTO passkeys (user_id, credential_id, public_key, created_at) VALUES (?, ?, x'01', 0)`, e.f.Alex, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	verifier, token := fakeAccess(t)
+	e.h = New(Deps{Auth: e.f.Auth, Settings: e.f.Settings, Verifier: verifier, Static: testShell()}, Routes(Areas{Settings: SettingsArea(e.deps)}))
+	counts := func(token string) (out map[string]int) {
+		out = map[string]int{}
+		code, body := e.call(e.f.AlexCookie, token, "GET", "/api/health", "")
+		var h api.HealthResponse
+		if err := json.Unmarshal([]byte(body), &h); err != nil || code != http.StatusOK {
+			t.Fatalf("health = %d %s", code, body)
+		}
+		for _, p := range h.Parts {
+			if p.Count != 0 {
+				out[p.Key] = p.Count
+			}
+		}
+		return out
+	}
+	if got := counts(""); len(got) != 1 || got["signin"] != 2 {
+		t.Errorf("counts %v", got)
+	}
+	// Behind a gateway no passkey is in use.
+	if err := e.f.Settings.Change(context.Background(), func() (map[string]any, error) {
+		return map[string]any{settings.KeySignIn: settings.SignIn{Mode: settings.ModeCloudflare, CFTeamDomain: lockTeam, WebAudience: "web"}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := counts(token("alex@example.com", "web")); len(got) != 0 {
+		t.Errorf("behind a gateway, counts %v", got)
 	}
 }

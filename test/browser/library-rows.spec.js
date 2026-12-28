@@ -250,7 +250,7 @@ test('a row keeps its names after a visit to Settings', async ({ page, isMobile 
   // Settings' styles stay loaded once its pages have been seen.
   for (const settingsPage of ['attributes', 'collections', 'rules']) {
     await page.goto(`/#/settings/${settingsPage}`);
-    await expect(page.locator('.spage h1')).toBeVisible();
+    await expect(page.locator('.spanel')).toBeVisible();
     await page.goto('/#/library');
     const meta = row(page, first.id).locator('.meta');
     // The Library may not be drawn yet, and its own answer puts back a row patched before it.

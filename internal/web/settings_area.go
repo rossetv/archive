@@ -159,6 +159,9 @@ func (set *Settings) Area() Area {
 		r.Handle("POST", "/api/settings/mail/test", ms, s.testMail)
 		r.Handle("POST", "/api/settings/mail/poll", ms, s.pollMail)
 
+		r.Handle("GET", "/api/settings/letter", ms, s.lastLetter)
+		r.Handle("GET", "/api/attributes/examples", ms, s.attributeExamples)
+
 		r.Handle("GET", "/api/settings/confirmations", ms, s.getConfirmations)
 		r.Handle("PUT", "/api/settings/confirmations", ms, s.putConfirmations)
 		r.Handle("POST", "/api/settings/confirmations/test", ms, s.testConfirmations)

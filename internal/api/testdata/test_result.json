@@ -1,1 +1,1 @@
-{"ok": false, "message": "The key was rejected (401)."}
+{"ok": false, "refused": true, "message": "The key was rejected (401)."}

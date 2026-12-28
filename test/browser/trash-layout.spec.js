@@ -220,7 +220,8 @@ test('a paper on its way is not lost when another lands', async ({ page }) => {
   await expect(household).toHaveAttribute('aria-label', 'Household, 84 papers');
   await flights(page);
   await backButton(page, HOUSEHOLD[0]).click();
-  await page.waitForFunction(() => document.querySelector('.td-flyer')?.getAnimations()[0].currentTime > 300);
+  // Moved along rather than watched: a flight can end between two looks.
+  await page.waitForFunction(() => { const [flight] = document.querySelector('.td-flyer')?.getAnimations() || []; if (flight) flight.currentTime = Math.max(flight.currentTime, 300); return flight; });
   await backButton(page, HOUSEHOLD[1]).click();
   await expect.poll(() => landed(page)).toMatchObject([{ in: '1', open: true }, { in: '1', open: true }]);
   await expect(household).toHaveAttribute('aria-label', 'Household, 86 papers');

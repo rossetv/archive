@@ -155,6 +155,9 @@ type LinkResponse struct {
 type AIStep struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
+	// Name is what the provider called the model when last listed, to show it by.
+	// It is in answers alone: a request's is ignored.
+	Name string `json:"name,omitempty"`
 }
 
 // Reindex reports the background rebuild of the meaning-search index.
@@ -190,9 +193,11 @@ type AISettingsRequest struct {
 }
 
 // AITestRequest is the body of POST /api/settings/ai/test; the answer is a
-// TestResult. Provider is "anthropic" or "openai".
+// TestResult. Provider is "anthropic" or "openai". With Key, that key is tried
+// in place of the saved one and nothing is changed; a null or empty one is refused.
 type AITestRequest struct {
-	Provider string `json:"provider"`
+	Provider string       `json:"provider"`
+	Key      SecretUpdate `json:"key,omitzero"`
 }
 
 // Model is a model a provider offers. Purposes are read, classify, embed.
@@ -559,6 +564,8 @@ type ConnectorActivity struct {
 	At   string `json:"at"`
 	What string `json:"what"`
 	For  string `json:"for"`
+	// ForID is absent where it was for no account.
+	ForID int64 `json:"for_id,omitempty"`
 }
 
 // ConnectorResponse answers GET /api/connector (perm manage_settings).
@@ -604,6 +611,7 @@ type ConnectorRecent struct {
 type LogEntry struct {
 	At       string `json:"at"`
 	Who      string `json:"who"`
+	WhoID    int64  `json:"who_id,omitempty"` // absent where Who is no account
 	What     string `json:"what"`
 	Kind     string `json:"kind"`
 	Where    string `json:"where"`

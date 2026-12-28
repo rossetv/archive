@@ -219,7 +219,7 @@ func TestEachKindOfInboxKeepsItsOwnMailAddresses(t *testing.T) {
 		r.Kind, r.AcceptFor = settings.KindSES, "docs@inbox.example.com"
 		r.Region, r.Bucket, r.AccessKeyID = "eu-west-1", "example-inbox", "AKIAEXAMPLE"
 	}, e))
-	if !strings.Contains(out, "docs@inbox.example.com") || !strings.Contains(out, "Change Send from") {
+	if !strings.Contains(out, "docs@inbox.example.com") || !strings.Contains(out, "Change “They come from”") {
 		t.Errorf("the refusal does not say what to change: %s", out)
 	}
 	check("after the refusal", "docs@example.com", "docs@inbox.example.com", "docs@example.com")

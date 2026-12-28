@@ -53,7 +53,7 @@ export function confirmStepUp(ctx, { action, title, what, body: going, run }) {
     // elsewhere: there is one, made for another address.
     const addOne = (elsewhere) => {
       if (going) clear(body).append(failed(elsewhere ? 'You have no passkey that works here' : 'You have no passkey yet', 'Deleting for good needs one. Adding it takes a minute, and brings you back here.'));
-      else clear(body).append(warning(), h('p', { class: 'step-error', role: 'alert' }, 'Deleting for good takes a passkey, and you have none that works here. Add one under Your account, and you’ll be brought back.'));
+      else clear(body).append(warning(), h('p', { class: 'step-error', role: 'alert' }, 'Deleting for good takes a passkey, and you have none that works here. Add one under Settings, You, and you’ll be brought back.'));
       const add = h('a', { class: 'btn primary', href: '#/settings/account', onclick: () => session.set('archive-back', location.hash) }, going && icon('passkey', 's'), 'Add a passkey');
       clear(foot).append(cancel(), add);
       if (going) add.focus();

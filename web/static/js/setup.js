@@ -571,7 +571,7 @@ async function setup(root, token, ctx) {
       root.append(h('p', { class: 'eyebrow' }, 'Step 5 of 6'), h('h1', { class: 'entry-title' }, 'What should the AI fill in?'),
         h('p', { class: 'lede' }, 'Every document gets a title, a date and a collection. Tick the other attributes you want on yours.'),
         h('div', { class: 'entry-form' }, card(true), card(false, 'Handy for some homes'),
-          h('p', { class: 'hint' }, 'You can change this later in Settings → Attributes, and make attributes of your own.'),
+          h('p', { class: 'hint' }, 'You can change this later in Settings → Filing, and make attributes of your own.'),
           note, h('div', { class: 'actions' }, next)));
     }, 5);
   };
@@ -714,7 +714,7 @@ async function passkeyLink(root, link, ctx) {
     // Reloading mid-way: the link is spent but its session is still signed in, so offer the choices again.
     const live = e.status === 404 && ctx.me() && ctx.me().recovery;
     if (!live) {
-      if (e.status === 404) return notice(root, 'This link is invalid or has expired', 'A recovery link works once. Ask an admin to make you a new one (Settings → Users and groups → your name → Recovery link).');
+      if (e.status === 404) return notice(root, 'This link is invalid or has expired', 'A recovery link works once. Ask an admin to make you a new one (Settings → People → your name → Help them back in).');
       return notice(root, 'This link isn’t working', e.message);
     }
   }
@@ -764,8 +764,8 @@ async function passkeyLink(root, link, ctx) {
     redraw(root);
     notice(root, 'You still need a password', noWayIn
       ? ['Your code is saved, but it only works together with a password, so you can’t sign in yet. Ask an admin for a new recovery link to set one; if you are the only admin, run this on the server:', keyRow(recoverCommand())]
-      : 'Your code is saved, but it only works together with a password. You can set one under Your account.',
-    h('a', { class: 'btn primary', href: '#/settings/account' }, 'Your account'));
+      : 'Your code is saved, but it only works together with a password. You can set one under Settings, You.',
+    h('a', { class: 'btn primary', href: '#/settings/account' }, 'Settings, You'));
   };
   // Someone with no way in must not be told to sign in again.
   const why = async (e) => (e.status === 403 && (await api.get('/api/passkeys')).no_way_in ? TOO_LATE : e.message);
@@ -809,7 +809,7 @@ async function passkeyLink(root, link, ctx) {
     root.append(h('p', { class: 'eyebrow' }, 'Your sign-in'), h('h1', { class: 'entry-title' }, 'Password saved'),
       h('p', { class: 'lede' }, 'You’ll sign in with it and the 6-digit code from your authenticator app. Other browsers were signed out.'),
       h('div', { class: 'entry-form' },
-        connections > 0 && h('p', { class: 'hint' }, 'Claude stays connected: a new password doesn’t disconnect it. An admin can, in Settings → Claude connector.'),
+        connections > 0 && h('p', { class: 'hint' }, 'Claude stays connected: a new password doesn’t disconnect it. An admin can, in Settings → Claude.'),
         after, keep, code));
     keep.focus();
   };

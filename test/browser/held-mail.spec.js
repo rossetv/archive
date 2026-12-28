@@ -396,6 +396,71 @@ test('more people than fit as faces are chosen from a list', async ({ page }) =>
   await expect(panel(page).getByRole('combobox', { name: 'File as' }).locator('option')).toHaveText(users.map((u) => u.name));
 });
 
+test('on a phone the person chosen from the list is the one the bar names and the email is filed as', async ({ page, expectError }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let held = [{ id: 9000, subject: 'One' }, { id: 9001, subject: 'Two' }];
+  await holds(page, () => held, { words: { text: 'A line of the email.\n'.repeat(30) } });
+  const users = ['Alex Rivera', 'Sam Rivera', 'Kim Lee', 'Lee Park', 'Pat Moss', 'Jo Marsh'].map((name, i) => ({ id: i + 1, name, may_upload: true }));
+  await page.route('**/api/users', (route) => route.fulfill({ json: { users } }));
+  const sent = [];
+  let answer;
+  await page.route('**/api/held/9000/accept', async (route) => {
+    sent.push(users.find((u) => u.id === route.request().postDataJSON().user_id).name);
+    await new Promise((resolve) => { answer = resolve; });
+    await route.fulfill({ status: 403, json: { error: 'this person may not add documents, so choose someone else' } });
+  });
+  expectError(403, '/api/held/9000/accept');
+  await page.goto('/#/activity/9000');
+  const open = panel(page);
+  const list = open.getByRole('combobox', { name: 'File as' });
+  const will = open.getByRole('button', { name: /^Will be filed/ });
+  const scrolled = () => page.locator('.of-mail .dk-body').evaluate((el) => el.scrollTop);
+  await expect(will).toHaveText('Will be filed as Alex Rivera, only this email');
+  await ready(page);
+  await will.click();
+  await expect(list).toBeFocused();
+  const at = await scrolled();
+  expect(at).toBeGreaterThan(0);
+  await list.selectOption('Jo Marsh');
+  await expect(will).toHaveText('Will be filed as Jo Marsh, only this email');
+  await expect(list).toBeFocused();
+  expect(await scrolled()).toBe(at);
+
+  // The desk is read again, and what it says of this email has changed.
+  held = [{ ...held[0], filed: 1 }, held[1]];
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(open.getByRole('heading', { name: 'File the rest?' })).toBeVisible();
+  await expect(will).toHaveText('Will be filed as Jo Marsh, only this email');
+  await expect(list).toHaveValue('6');
+  await expect(list).toBeFocused();
+  expect(await scrolled()).toBe(at);
+
+  // A choice made while it is being filed cannot change as whom, so it is not shown as if it did.
+  await press(page, button(open, 'File once'));
+  await expect.poll(() => sent).toEqual(['Jo Marsh']);
+  await list.selectOption('Sam Rivera');
+  await expect(list).toHaveValue('6');
+  await expect(will).toHaveText('Will be filed as Jo Marsh, only this email');
+  for (const [id, heading] of [[9001, 'File this email?'], [9000, 'File the rest?']]) {
+    await page.evaluate((to) => { location.hash = `#/activity/${to}`; }, id);
+    await expect(open.getByRole('heading', { name: heading })).toBeVisible();
+  }
+  await expect(will).toHaveText('Will be filed as Jo Marsh, only this email');
+  held = [{ ...held[0], filed: 2 }, held[1]];
+  answer();
+  await expect(open.getByRole('alert')).toContainText('choose someone else');
+  await expect(open.locator('.dk-why')).toContainText('2 papers are in the archive');
+  // The refusal was about the person before.
+  await list.selectOption('Sam Rivera');
+  await expect(will).toHaveText('Will be filed as Sam Rivera, only this email');
+  await expect(open.getByRole('alert')).toHaveCount(0);
+
+  await page.evaluate(() => { location.hash = '#/activity/9001'; });
+  await expect(open.getByRole('heading', { name: 'Two' })).toBeVisible();
+  await expect(list).toHaveValue('1');
+  await expect(will).toHaveText('Will be filed as Alex Rivera, only this email');
+});
+
 test('with nobody who may add documents, filing is off', async ({ page }) => {
   await holds(page, () => [{ subject: 'Alone' }]);
   await page.route('**/api/users', (route) => route.fulfill({ json: { users: [] } }));

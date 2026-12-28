@@ -248,15 +248,17 @@ function rise() {
 
 function follow() {
   if (!refocus || !box) return;
-  const { step, at } = refocus;
+  const { step, at, keys } = refocus;
   // The same question can be drawn anew under the focus, which then has nowhere to be.
   if (!sit.ended && sit.step === step && step.at === at && document.activeElement !== document.body) return;
   if (sit.loading) return;
   const next = !box.hidden && box.querySelector('.l-note-opts :is(button, input), .l-note-next');
   if (!next && !sit.ended && !sit.step?.others) return;
   refocus = null;
-  if (next) return next.focus();
-  T.deskEl?.querySelector('.l-desk-paper')?.focus();
+  if (!next) return T.deskEl?.querySelector('.l-desk-paper')?.focus();
+  // A field focused after a tap would raise a phone's keyboard over the question.
+  if (next.matches('input') && !keys) return box.firstElementChild.focus({ preventScroll: true });
+  next.focus();
 }
 
 /* ---------- drawing ---------- */
@@ -308,7 +310,8 @@ function footOf() {
 function act(e, fn, opens) {
   const before = [pressed, refocus];
   waited = e.currentTarget;
-  refocus = !opens && box.contains(document.activeElement) ? { step: sit.step, at: sit.step.at } : null;
+  // A click that a key made counts no clicks.
+  refocus = !opens && box.contains(document.activeElement) ? { step: sit.step, at: sit.step.at, keys: e.detail === 0 } : null;
   pressed = sit.step;
   refused = '';
   if (!fn()) [pressed, refocus] = before;
@@ -327,7 +330,7 @@ function paint(step) {
   const { title, why, opts, form, hard } = content(step);
   box.classList.toggle('l-note-form', !!form);
   box.classList.toggle('l-note-hard', !!hard);
-  const paper = h('div', { class: 'l-note-paper', role: 'group', 'aria-labelledby': 'l-note-q' },
+  const paper = h('div', { class: 'l-note-paper', role: 'group', 'aria-labelledby': 'l-note-q', tabindex: '-1' },
     h('p', { class: 'l-note-q', id: 'l-note-q' }, title),
     why && h('p', { class: 'l-note-why' }, why),
     h('div', { class: 'l-note-opts' }, opts),

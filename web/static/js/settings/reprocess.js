@@ -8,6 +8,7 @@ import { addCleanup, dialog, say } from './ui.js';
 const STAYS = 'Values you set by hand stay as they are.';
 // An instruction redoes details, and somebody may expect that to file a document elsewhere.
 const PUT = 'No document moves to another collection; only a collection’s own rule decides that.';
+const STAYS_ALL = 'What you set by hand stays, and nothing changes collection.';
 const byInstruction = (subjects) => subjects.some((s) => s.rules);
 const NOTHING = 'This instruction can’t change anything on documents already filed.';
 const UNSEEN = 'any in collections you can’t see';
@@ -60,13 +61,46 @@ function costWords(est) {
   if (est.no_key) return ['Needs a working AI key. Set one up in ', providers(), '.'];
   const day = DAY[est.within];
   if (!est.known) {
-    return [h('b', null, 'Cost not known: '),
-      `Archive has no price for the model you use. It would send about ${tokens(est.tokens)} tokens on your own AI key.${day ? ` ${day}.` : ''}`];
+    return [h('b', null, `The cost isn’t known: about ${tokens(est.tokens)} tokens. `),
+      `Archive has no price for the model you use, and would send them on your own AI key.${day ? ` ${day}.` : ''}`];
   }
   const rate = day ? `, at the provider’s half price. ${day}` : '';
   return [h('b', null, capital(amount(est.cost))),
     est.unseen ? ` in all, including ${UNSEEN}. This is an estimate${rate}.` : ` on your own AI key. This is an estimate${rate}.`];
 }
+
+// The same beside a question: a short line, and what is said beneath it. changed: it is not what was agreed to.
+function priced(est, { full, fill, changed: since }) {
+  const empty = full && !est.documents && !est.nothing;
+  const said = (line) => ({ stuck: true, lines: [line], more: '' });
+  if (est.nothing) return said(NOTHING);
+  if (empty) return said(fill ? `No document is waiting for ${fill}.` : 'No document is filed yet.');
+  if (est.no_key && est.rate !== 'free') return said(['Needs a working AI key. Set one up in ', providers(), '.']);
+  const day = DAY[est.within];
+  const many = `about ${tokens(est.tokens)} tokens`;
+  let price;
+  let more;
+  if (est.rate === 'free') {
+    price = since ? 'it costs nothing now' : 'Costs nothing';
+    more = 'Archive can tell from the files themselves, so no AI is needed.';
+  } else if (!est.known) {
+    price = since ? `it isn’t known: ${many}` : `The cost isn’t known: ${many}`;
+    more = `Archive has no price for the model you use, and would send them on your own AI key.${day ? ` ${day}.` : ''}`;
+  } else {
+    price = since ? amount(est.cost) : capital(amount(est.cost));
+    const whose = est.unseen ? `In all, including ${UNSEEN}` : 'On your own AI key';
+    more = `${whose}. This is an estimate${day ? `, at the provider’s half price. ${day}` : ''}.`;
+  }
+  return {
+    stuck: false,
+    lines: [!full && seenWords(est.documents), full && fill && `${docs(est.documents)} without it.`, since ? `The cost has changed: ${price}. Start?` : `${price}.`].filter(Boolean),
+    more: `${more} ${fill ? 'Only empty ones are filled.' : 'What the AI filled in before may change or be emptied.'} ${STAYS_ALL}`,
+  };
+}
+
+const pricedNodes = ({ lines, more }) => [...lines.map((text) => h('p', null, text)), more && h('p', { class: 'rp-more' }, more)].filter(Boolean);
+const working = () => h('p', null, h('span', { class: 'spinner' }), ' Working out the cost…');
+const unworked = (e, again) => [h('p', null, `The cost couldn’t be worked out. ${refusal(e)}`), h('button', { type: 'button', class: 'btn small', onclick: again }, 'Try again')];
 
 // On a button, only where a price is known.
 const figure = (est) => (est && est.rate !== 'free' && est.known && est.cost ? ` · ${amount(est.cost)}` : '');
@@ -113,7 +147,7 @@ export function which(ctx, { subjects, touched, onchange, filed: known }) {
   const old = radio('old');
   fresh.title.textContent = 'New ones from now on';
   fresh.words.textContent = 'The documents already filed stay as they are.';
-  const el = h('fieldset', { class: 'whens' }, h('legend', { class: 'label' }, 'Which documents?'), fresh.el, old.el, again);
+  const el = h('fieldset', { class: 'rp whens' }, h('legend', { class: 'label' }, 'Which documents?'), fresh.el, old.el, again);
 
   const unaskable = () => byInstruction(subs);
   const free = () => est?.rate === 'free';
@@ -127,13 +161,12 @@ export function which(ctx, { subjects, touched, onchange, filed: known }) {
     const unseen = !full;
     old.title.textContent = unseen ? 'Also those already filed' : `Also the ${n === undefined ? 'documents' : count(n)} already filed`;
     const lead = unseen && n !== undefined ? `${seenWords(n)} ` : '';
-    const put = byInstruction(subs) && !est?.nothing && !(est?.no_key && !free()) && h('span', { class: 'stays-put' }, PUT);
     old.words.replaceChildren(...[lead,
       est?.nothing ? NOTHING
-        : est ? [costWords(est), est.no_key && !free() ? '' : ` ${free() || !touched ? '' : `${touched} `}${STAYS}`]
+        : est ? [costWords(est), est.no_key && !free() ? '' : ` ${free() || !touched ? '' : `${touched} `}${STAYS_ALL}`]
           : asking ? [h('span', { class: 'spinner' }), ' Working out the cost…']
             : error ? error
-              : `Choose this to see what it would cost. ${STAYS}`, put].flat(Infinity).filter(Boolean));
+              : `Choose this to see what it would cost. ${STAYS_ALL}`].flat(Infinity).filter(Boolean));
     old.input.disabled = blocked();
     old.el.classList.toggle('off', blocked());
     old.input.checked = chosen();
@@ -198,42 +231,44 @@ export function which(ctx, { subjects, touched, onchange, filed: known }) {
 
 /* ---------- the question ---------- */
 
-// Shows what it would take and resolves with what was agreed, or '' where nothing is to start.
-function question(ctx, subjects, { title, desc, verb = 'Start', keep = 'Only new ones', fill }) {
+// Shows what it would take and resolves with what was agreed, or '' where nothing is to start. With at, or
+// for a cost that changed, it says the price in a line; at is the element it stands under.
+function question(ctx, subjects, { title, desc, verb = 'Start', keep = 'Only new ones', fill, at, changed: since }) {
   styles();
   return new Promise((resolve) => {
     let agreed = '';
     let turn = 0;
     let est = null;
     const full = seesAll(ctx);
-    const said = byInstruction(subjects) ? `${desc} ${PUT}` : desc;
-    dialog(ctx, { title, desc: said, onClose: () => { turn += 1; resolve(agreed); } }, (close) => {
-      const impact = h('div', { class: 'impact run-impact', role: 'status' });
+    const brief = Boolean(at || since);
+    const place = at && h('span', { hidden: true });
+    at?.after(place);
+    const said = brief ? undefined : byInstruction(subjects) ? `${desc} ${PUT}` : desc;
+    dialog(ctx, { title, desc: said, at: place, onClose: () => { turn += 1; place?.remove(); resolve(agreed); } }, (close) => {
+      const impact = h('div', { class: ['impact', 'rp', 'run-impact', brief && 'rp-brief'], role: 'status' });
       const go = h('button', { type: 'button', class: 'btn primary', disabled: true, onclick: () => { agreed = est.agreed; close(); } }, verb);
       const back = h('button', { type: 'button', class: 'btn', onclick: close }, keep);
       const look = async () => {
         const mine = ++turn;
         go.disabled = true;
-        impact.replaceChildren(h('p', null, h('span', { class: 'spinner' }), ' Working out the cost…'));
+        impact.replaceChildren(working());
         let got;
         try {
           got = await estimate(subjects, () => mine === turn);
         } catch (e) {
           if (mine !== turn) return;
-          impact.replaceChildren(h('p', null, `The cost couldn’t be worked out. ${refusal(e)}`), h('button', { type: 'button', class: 'btn small', onclick: () => { back.focus(); look(); } }, 'Try again'));
+          impact.replaceChildren(...unworked(e, () => { back.focus(); look(); }));
           return;
         }
         if (!got || mine !== turn) return;
         est = got;
-        const empty = full && !est.documents && !est.nothing;
-        const lines = est.nothing ? [NOTHING]
-          : empty ? [fill ? `No document is waiting for ${fill}.` : 'No document is filed yet.']
-            : [!full && seenWords(est.documents), full && fill && `${docs(est.documents)} without it.`, costWords(est)].filter(Boolean);
-        impact.replaceChildren(...lines.map((text) => h('p', null, text)));
-        const stuck = est.nothing || empty || (est.no_key && est.rate !== 'free');
-        go.hidden = stuck;
-        go.disabled = stuck;
-        go.textContent = `${verb}${figure(est)}`;
+        const what = priced(est, { full, fill, changed: since });
+        const lines = brief || what.stuck ? pricedNodes(what)
+          : [!full && seenWords(est.documents), full && fill && `${docs(est.documents)} without it.`, costWords(est)].filter(Boolean).map((text) => h('p', null, text));
+        impact.replaceChildren(...lines);
+        go.hidden = what.stuck;
+        go.disabled = what.stuck;
+        go.textContent = brief ? verb : `${verb}${figure(est)}`;
       };
       look();
       return { body: [impact], foot: [back, go] };
@@ -242,7 +277,7 @@ function question(ctx, subjects, { title, desc, verb = 'Start', keep = 'Only new
 }
 
 // "Check the 218 documents already filed?", or with a fill, the same asked of the attribute called name.
-export async function ask(ctx, subject, { name } = {}) {
+export async function ask(ctx, subject, { name, at } = {}) {
   const subjects = [subject].flat();
   const fill = subjects.every((s) => s.way === 'fill') && name;
   const full = seesAll(ctx);
@@ -251,17 +286,18 @@ export async function ask(ctx, subject, { name } = {}) {
   const agreed = await question(ctx, subjects, fill ? {
     title: `Fill in ${name} on older documents?`,
     desc: `${who} goes through the documents already filed that don’t have it, in the background. Nothing else on them changes. ${STAYS}`,
-    verb: 'Fill in', keep: 'Cancel', fill: name,
+    verb: 'Fill in', keep: 'Cancel', fill: name, at,
   } : {
     title: n === undefined ? 'Check the documents already filed?' : `Check the ${docs(n)} already filed?`,
     desc: `The AI looks at each one for this change only, in the background, and changes only what it affects. ${STAYS}`,
+    at, keep: at ? 'Cancel' : undefined,
   });
-  return agreed ? start(ctx, subjects, agreed) : null;
+  return agreed ? start(ctx, subjects, agreed, { at }) : null;
 }
 
 // Starts what was agreed, and answers the runs, or null where nothing started. An estimate that no
-// longer holds is worked out again, shown and asked about.
-export async function start(ctx, subjects, agreed) {
+// longer holds is worked out again, shown and asked about, under at where that is given.
+export async function start(ctx, subjects, agreed, { at } = {}) {
   let token = agreed;
   while (token) {
     try {
@@ -275,7 +311,7 @@ export async function start(ctx, subjects, agreed) {
         changed();
         return null;
       }
-      token = await question(ctx, subjects, { title: 'The estimate has changed', desc: 'Nothing was started. This is what it would take now.', keep: 'Don’t start' });
+      token = await question(ctx, subjects, { title: 'Nothing was started', keep: 'Don’t start', changed: true, at });
     }
   }
   return null;
@@ -290,8 +326,66 @@ export function dismiss(key) {
   offers.delete(key);
 }
 
-// A word in passing after a save, which costs one press to take up and none to leave.
-export async function offer(ctx, { subject, documents, text = 'Saved for new documents', label, name }) {
+// The offer in the page, under at. An attribute's cost is counted at once. An instruction's asks the AI a paid
+// question, so it is worked out only on the press.
+function offerAt(ctx, subjects, { at, text, n, name }) {
+  const full = seesAll(ctx);
+  const fill = subjects.every((s) => s.way === 'fill') && name;
+  const asks = byInstruction(subjects);
+  const many = full && n !== undefined ? `${count(n)} ` : '';
+  const check = `Check ${many ? 'the ' : ''}${many}filed ${n === 1 && many ? 'one' : 'ones'} too`;
+  const wording = fill ? `Fill in the ${many}filed ones too?` : `${check}?`;
+  // An instruction's offer has no cost to keep room for.
+  const cost = h('div', { class: asks ? 'rp-cost rp-none' : 'rp-cost', role: 'status' });
+  const box = h('div', { class: 'rp offer rp-offer', role: 'group', 'aria-label': text },
+    h('p', null, h('b', null, `${text}.`), ' ', wording), cost);
+  // Never twice for one press: the first answer takes the box away.
+  const leave = () => {
+    const held = box.contains(document.activeElement) || document.activeElement === document.body;
+    box.remove();
+    if (held && at.isConnected) at.focus({ preventScroll: true });
+  };
+  let est;
+  const go = h('button', {
+    type: 'button', class: 'btn small primary', disabled: !asks,
+    onclick: async () => {
+      if (go.disabled) return;
+      go.disabled = true;
+      box.hidden = true;
+      if (asks) await ask(ctx, subjects, { name, at: box });
+      else await start(ctx, subjects, est.agreed, { at: box });
+      box.hidden = false;
+      leave();
+    },
+  }, asks ? check : fill ? 'Fill in' : 'Check them');
+  const no = h('button', { type: 'button', class: 'btn small ghost', onclick: leave }, 'No need');
+  box.append(h('div', { class: 'acts' }, go, no));
+  at.after(box);
+
+  const look = async () => {
+    cost.replaceChildren(working());
+    go.disabled = true;
+    let got;
+    try {
+      got = await estimate(subjects, () => box.isConnected);
+    } catch (e) {
+      cost.replaceChildren(...unworked(e, look));
+      return;
+    }
+    if (!got) return;
+    est = got;
+    const what = priced(est, { full, fill });
+    cost.replaceChildren(...pricedNodes(what));
+    go.hidden = what.stuck;
+    go.disabled = what.stuck;
+  };
+  if (!asks) look();
+  return { close: leave };
+}
+
+// A word in passing after a save, which costs one press to take up and none to leave. With at, it stands
+// under that element instead of as a message.
+export async function offer(ctx, { subject, documents, text = 'Saved for new documents', label, name, at }) {
   styles();
   const subjects = [subject].flat();
   const full = seesAll(ctx);
@@ -299,6 +393,7 @@ export async function offer(ctx, { subject, documents, text = 'Saved for new doc
   if (full && n === 0) { ctx.toast(text, { kind: 'ok' }); return; }
   const key = subjects[0].key || 'rules';
   dismiss(key);
+  if (at) { offers.set(key, offerAt(ctx, subjects, { at, text, n, name })); return; }
   const check = !full || n === undefined ? 'Check filed ones too' : `Check the ${count(n)} filed ${n === 1 ? 'one' : 'ones'} too`;
   offers.set(key, ctx.toast(text, { kind: 'ok', sticky: true, dismiss: () => {}, action: { label: label || check, fn: () => { ask(ctx, subjects, { name }); } } }));
   // Its button's words are long, so a phone puts it under the message; the message box is the newest there is.

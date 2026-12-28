@@ -1,22 +1,30 @@
-/* not yet on the board */
 /* Which documents, the runs' rows and what they changed. */
-.whens { margin: var(--space-20) 0 0; padding: var(--space-20) 0 0; border: 0; border-top: 1px solid var(--colour-line); min-width: 0; }
-.whens[hidden] { display: none; }
-.whens legend { float: left; width: 100%; }
+.rp.whens { margin: var(--space-20) 0 0; padding: var(--space-20) 0 0; border: 0; border-top: 1px solid var(--colour-line); min-width: 0; }
+.rp.whens[hidden] { display: none; }
+.spanel .rp.whens { padding: var(--space-14) var(--space-16); border: 0; border-radius: 16px; background: var(--colour-accent-wash); }
+.rp.whens legend { float: left; width: 100%; }
 .when { clear: both; display: flex; align-items: flex-start; gap: var(--space-12); padding: var(--space-8) 0; cursor: pointer; }
 .when input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--colour-accent); }
 .when > span { min-width: 0; }
 .when > span > b { display: block; }
 .when b { font-weight: var(--font-weight-medium); }
 .when small { display: block; margin-top: var(--space-2); font-size: var(--font-size-footnote); line-height: var(--line-height-body); color: var(--colour-text-secondary); }
-.when small .spinner, .impact .spinner { display: inline-block; vertical-align: middle; }
+.when small .spinner, .rp.impact .spinner { display: inline-block; vertical-align: middle; }
 .when.off { cursor: default; }
 .when.off b { color: var(--colour-text-tertiary); }
 .when-again { margin-left: var(--space-32); }
 /* The box the settings pages put a consequence in, for the pages that load no other. */
 .run-impact { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-12) var(--space-14); border-radius: var(--radius-row); background: var(--colour-fill); font-size: var(--font-size-callout); overflow-wrap: anywhere; }
-.stays-put { display: block; }
-.when a, .job a, .impact a { text-decoration: underline; text-underline-offset: 0.2em; }
+.rp a:not(.btn) { text-decoration: underline; text-underline-offset: 0.2em; }
+.rp-more { font-size: var(--font-size-footnote); color: var(--colour-text-secondary); }
+/* Beside a question in a panel the price stands on the question's own wash, with no box of its own. */
+.rp.run-impact.rp-brief { padding: 0; background: none; font-size: inherit; }
+/* The offer under what was just changed, and the choice of which documents, in the look of an offer. */
+/* A cost comes late: its room is kept, so that nothing below moves when it does. */
+.rp-offer .rp-cost, .rp.run-impact.rp-brief { display: grid; align-content: start; gap: var(--space-6); min-height: 86px; }
+.rp-offer .rp-cost.rp-none { display: none; }
+.rp-offer[hidden] { display: none; }
+.rp-cost .spinner, .rp-brief .spinner { vertical-align: middle; display: inline-block; }
 
 .jobs { margin-top: var(--space-20); }
 .jobs[hidden] { display: none; }

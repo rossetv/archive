@@ -229,11 +229,13 @@ test('text typed for one paper waits there while another is looked at', async ({
   await papers(page, standin, 2);
   await page.goto('/#/review');
   await type(page, 'Summer fair');
-  await small(page).nth(1).click();
+  await button(grown(page), 'Skip').click();
   await expect(small(page).nth(1)).toHaveAttribute('aria-current', 'true');
   await expect(field(page)).toHaveCount(0);
   await small(page).nth(0).click();
   await expect(field(page)).toHaveValue('Summer fair');
+  await button(grown(page), 'Previous').click();
+  await expect(small(page).nth(1)).toHaveAttribute('aria-current', 'true');
 });
 
 test('an answer drawn for a paper that is asked about anew after an Undo files nothing by itself', async ({ page, standin }) => {
@@ -247,7 +249,126 @@ test('an answer drawn for a paper that is asked about anew after an Undo files n
   await button(toast(page), 'Undo').click();
   await expect(count(page)).toHaveText('2 left');
   await readIt(page);
-  await page.evaluate(() => window.old.click());
+  const sends = await page.evaluate(() => { window.old.click(); return document.querySelector('.rv-bar').hasAttribute('aria-busy'); });
+  expect(sends).toBe(false);
   await expect(count(page)).toHaveText('2 left');
   expect((await read(page, first)).status).toBe('needs');
+});
+
+for (const [what, count] of [['while another lies on top', 2], ['while none lies there', 1]]) {
+  test(`a paper that came in since the pile last heard is the one that opens, ${what}`, async ({ page, standin }) => {
+    const ids = await papers(page, standin, count);
+    let come = false;
+    await rows(page, (docs) => docs.filter((d) => ids.includes(d.id) && (come || d.id !== ids[0])));
+    await page.goto('/#/activity');
+    await expect(page.getByRole('heading', { name: 'Activity', level: 1 })).toBeVisible();
+    await expect(bar(page)).toBeVisible({ visible: count > 1 });
+    come = true;
+    await page.evaluate((id) => { location.hash = `#/review/${id}`; }, ids[0]);
+    const { title } = await read(page, ids[0]);
+    await expect(small(page).and(page.locator('[aria-current]'))).toHaveAccessibleName(title);
+    await expect(bar(page)).toContainText('What should it be called?');
+    await at(page, `#/review/${ids[0]}`);
+    await expect(toast(page)).not.toContainText('already sorted out');
+  });
+}
+
+test('the second click of a double click on the paper answers nothing', async ({ page, standin }) => {
+  const [first] = await papers(page, standin, 2);
+  await page.goto('/#/activity');
+  await readIt(page);
+  await page.waitForTimeout(1000);
+  await larger(page).click();
+  await expect(grown(page)).toBeVisible();
+  const sends = await page.evaluate(() => {
+    const bar = document.querySelector('.rv-bar');
+    bar.querySelector('[data-main]').dispatchEvent(new MouseEvent('click', { detail: 2, bubbles: true }));
+    return bar.hasAttribute('aria-busy');
+  });
+  expect(sends).toBe(false);
+  await expect(count(page)).toHaveText('2 left');
+  expect((await read(page, first)).status).toBe('needs');
+});
+
+// Refuses the first change to a paper, and lets the later ones through. Returns the changes sent.
+async function refused(page, id, expectError) {
+  const sent = [];
+  expectError(500, `/api/documents/${id}`);
+  await page.route(`**/api/documents/${id}`, (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    sent.push(route.request().postDataJSON());
+    return sent.length > 1 ? route.continue() : route.fulfill({ status: 500, json: { error: 'The disk is full' } });
+  });
+  return sent;
+}
+
+const asks = (page, id, doubt) => page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+  json: { cause: 'doubt', can_retry: false, reason: 'Not sure', doubts: [{ why: 'Not sure', guess: null, others: [], ...doubt }] },
+}));
+
+test('what is typed over a name that was refused is what is tried again, and the keyboard stays', async ({ page, standin, expectError }) => {
+  const [first] = await papers(page, standin, 2);
+  await asks(page, first, { field: 'sender', others: [{ value: 'Globex Gas' }] });
+  const sent = await refused(page, first, expectError);
+  await page.goto('/#/activity');
+  await readIt(page);
+  await button(bar(page), 'Someone else…').click();
+  await button(bar(page), 'Globex Gas').press('Enter');
+  await expect(bar(page)).toContainText('Not saved: The disk is full');
+  await bar(page).getByRole('textbox').fill('Northwind');
+  await button(bar(page), 'Try again').press('Enter');
+  await expect(toast(page)).toContainText('Northwind');
+  expect(sent.map((s) => s.sender.name)).toEqual(['Globex Gas', 'Northwind']);
+  await expect(bar(page)).toContainText('What should it be called?');
+  await expect(bar(page).locator(':focus')).toHaveCount(1);
+});
+
+test('a type that was refused can be tried again', async ({ page, standin, expectError }) => {
+  const [first] = await papers(page, standin, 2);
+  await asks(page, first, { field: 'type' });
+  const sent = await refused(page, first, expectError);
+  await page.goto('/#/activity');
+  await readIt(page);
+  await button(bar(page), 'Something else…').click();
+  await button(bar(page), 'Statement').click();
+  await expect(bar(page)).toContainText('Not saved: The disk is full');
+  await button(bar(page), 'Try again').click();
+  await expect(count(page)).toHaveText('1 left');
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual(sent[0]);
+});
+
+test('an answer refused while something is open over the desk is said in a message', async ({ page, standin, expectError }) => {
+  const [first] = await papers(page, standin, 2);
+  expectError(500, `/api/documents/${first}`);
+  const { sent, go } = await held(page, first);
+  await page.goto('/#/activity');
+  await type(page, 'Mine');
+  await field(page).press('Enter');
+  await expect.poll(() => sent.length).toBe(1);
+  await page.getByRole('button', { name: 'Everything lately' }).click();
+  await expect(page.locator('.of-lately')).toBeVisible();
+  go((route) => route.fulfill({ status: 500, json: { error: 'The disk is full' } }));
+  await expect(toast(page)).toContainText('Not saved: The disk is full');
+});
+
+test('papers that cannot be read are not said to be done', async ({ page, standin, expectError }) => {
+  const ids = await papers(page, standin, 2);
+  // The desk hears of the newest alone, so the whole list is asked for.
+  await page.route(/\/api\/activity(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, needs_look: json.needs_look.filter((d) => d.id === ids[0]), needs_look_total: 2 } });
+  });
+  let broken = true;
+  expectError(500, '/api/documents');
+  await page.route('**/api/documents?status=needs*', (route) => (broken ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
+  await page.goto('/#/activity');
+  await expect(bar(page)).toContainText('The papers can’t be shown');
+  await expect(bar(page)).toContainText('The disk is full');
+  await expect(count(page)).toBeHidden();
+  broken = false;
+  await button(bar(page), 'Try again').click();
+  await expect(bar(page)).toContainText('What should it be called?');
+  await expect(count(page)).toHaveText('2 left');
 });

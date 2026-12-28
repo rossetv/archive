@@ -129,7 +129,7 @@ export function grow(params) {
   V.from = cameFrom();
   layout();
   if (!S) return;
-  if (S.ended) { shut(); return; }
+  S.moved();
   move(params);
   if (sheet() && S.step?.data) V.zoomed = frame(sheet(), S.doubt());
   requestAnimationFrame(paged);
@@ -137,12 +137,46 @@ export function grow(params) {
 
 export function move({ id }) {
   if (!S) return;
-  if (id && !S.visit(id) && !S.saving) S.ctx.toast('That one was already sorted out');
+  found();
+  if (S.ended || (id && !S.visit(id) && !S.saving)) find(id);
+  else address();
+}
+
+// What the pile does not hold may have come in since it last heard: the list is read again before that is given up.
+async function find(id) {
+  const mine = V;
+  const search = mine.search = {};
+  // Nothing on it is what was asked for.
+  mine.bar.inert = true;
+  if (S.ended) mine.bar.hidden = true;
+  mine.slow = setTimeout(() => mine.stage.append(waiting()), 400);
+  // Another read may have taken the place of this one.
+  do await load(); while (V === mine && mine.search === search && A.st.loading);
+  if (V !== mine || mine.search !== search) return;
+  found();
+  const unread = A.st.stale;
+  if (unread) S.ctx.toast('The papers can’t be shown', { kind: 'bad' });
+  if (S.ended) {
+    if (unread) close();
+    else shut();
+    return;
+  }
+  if (id && !S.visit(id) && !S.saving && !unread) S.ctx.toast('That one was already sorted out');
   address();
+  if (S.step?.data) settle();
+}
+
+function found() {
+  if (!V.search) return;
+  V.search = null;
+  V.bar.inert = false;
+  if (!S.loading) loaded();
 }
 
 export function shrink() {
   V.grown = false;
+  found();
+  S?.moved();
   V.zoomed = V.scrolled = false;
   const el = sheet();
   if (el) {
@@ -286,11 +320,14 @@ function unread(step, problem) {
 function question() {
   const { step, on } = S;
   // Another question: from here on the page may move to its place again.
-  if (V.on !== on) V.scrolled = false;
+  if (V.on !== on) {
+    V.scrolled = false;
+    V.again = null;
+  }
   V.on = on;
   // What is tried again after a failure is the answer given last.
   const give = (act) => (e) => { V.again = act; act(e); };
-  const pick = (value, e) => give((at) => S.answer(on, value, false, at))(e);
+  const pick = picking(on);
   fill(barParts({
     step, data: step.data, edit: S.editing, me: V.ctx.me(), by: step.by,
     on: {
@@ -378,15 +415,18 @@ function opened(input, had) {
 // So many names under the box at most.
 const NAMES = 6;
 
+// Tried again after a failure, a picked value counts as the open box has it: it may have been typed over since.
+const picking = (on) => (value, e) => {
+  V.again = (at) => (V.field.querySelector('input') ? S.save(on, at) : S.answer(on, value, false, at));
+  S.answer(on, value, false, e);
+};
+
 async function offer(typed) {
   const names = await S.suggest(typed);
   if (!names || !V) return;
   const q = S.doubt();
   const { on } = S;
-  const pick = (v, e) => {
-    V.again = (at) => S.save(on, at);
-    S.answer(on, v, false, e);
-  };
+  const pick = picking(on);
   if (q.field === 'type') {
     V.chips.replaceChildren(...chips(names, pick, current(S.step.data.doc, q.field)), ...V.extras);
     return;
@@ -528,6 +568,8 @@ function progress() {
   const n = S.left;
   const left = n ? `${n} left` : 'All done';
   if (V.left.textContent !== left) V.left.textContent = left;
+  // Without a list nobody knows.
+  V.left.hidden = !S.step;
   const next = S.ahead;
   V.fwd.disabled = Boolean(S.step) && !S.step.done && !next.length;
   back();
@@ -596,7 +638,7 @@ function onlyLooked({ rows, total }) {
 
 function busy(on) {
   if (on) {
-    clear(V.wrong);
+    unsay();
     V.bar.setAttribute('aria-busy', 'true');
   } else V.bar.removeAttribute('aria-busy');
 }
@@ -624,14 +666,20 @@ function loaded() {
   for (const b of [V.skip, V.fwd]) b.removeAttribute('aria-busy');
 }
 
-// An answer came to nothing: said under the answers, where it can be given again.
+// The keyboard stays in the pile when the button it is on goes.
+function unsay() {
+  if (V.wrong.contains(document.activeElement)) V.q.focus({ preventScroll: true });
+  clear(V.wrong);
+}
+
+// An answer came to nothing: said under the answers, where it can be given again. False where that is out of sight.
 function wrong(text) {
   const { again } = V;
-  clear(V.wrong);
+  unsay();
   if (!text) return true;
   V.wrong.append(h('p', { role: 'alert' }, text));
   if (again) V.wrong.append(h('button', { type: 'button', class: 'btn small', onclick: again }, 'Try again'));
-  return true;
+  return !V.box.closest('[inert], [hidden]');
 }
 
 // Somebody's answer has filed the paper, which leaves for the folder in the message.
@@ -690,14 +738,15 @@ function beforeUnload(e) {
 
 /* ---------- going from paper to paper ---------- */
 
-function forward() {
+// Pressed, both turn to another paper, where what is typed waits; swiped or by the keys, first through the pages.
+function forward(pressed) {
   // While a save is on its way the screen stays where it is.
   if (S.saving) return false;
   // One settled elsewhere has nothing left to stay for.
-  return S.unsent() && !S.step.told ? turn(1) : S.next();
+  return !pressed && S.unsent() && !S.step.told ? turn(1) : S.next();
 }
 
-function backward() {
+function backward(pressed) {
   if (S.saving) return false;
   // The question of this paper answered before comes first.
   if (S.step?.at > 0 && !S.step.done && !S.unsent()) {
@@ -705,7 +754,7 @@ function backward() {
     // Nothing turned, so a swiped page goes back where it was.
     return false;
   }
-  return S.unsent() ? turn(-1) : S.previous();
+  return !pressed && S.unsent() ? turn(-1) : S.previous();
 }
 
 // While the field holds something not sent, a turn goes through this document's pages, so the text stays.

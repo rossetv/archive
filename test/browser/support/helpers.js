@@ -91,8 +91,15 @@ async function openQuestion(page) {
   await page.waitForTimeout(400);
 }
 
+// Puts a phone's sheet of the question away, for what stands behind it.
+async function closeQuestion(page) {
+  if (page.viewportSize().width >= 700) return;
+  await page.locator('[role="dialog"]:has(.ask-sheet)').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.locator('.ask-sheet')).toHaveCount(0);
+}
+
 // A message leaves by itself after 3.5 s, or 7 s with a button, so a check that one is not there has to end first,
 // or its leaving would pass it.
 const SOON = { timeout: 2_000 };
 
-module.exports = { SOON, openQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };
+module.exports = { SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };

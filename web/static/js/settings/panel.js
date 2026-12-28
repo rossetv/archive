@@ -12,7 +12,8 @@
 //   at(hash)           rewrites the address, never a new step in history. Turning back undoes it for a page
 //   go(area, arg)      puts another panel in this one's place; arg is the rest of its address, such as '5' or 'in-3'
 //   close()            closes it, asking first where something typed is not saved
-//   words(field, resource, change)   saves what is typed in field when it is left or on Enter: change(copy, text)
+//   words(field, resource, change, after)   saves what is typed in field when it is left or on Enter:
+//                      change(copy, text), and after(answer) once it is saved, for what else shows the same words
 //   clean(where)       what was typed is dealt with, in one element or everywhere
 //   dirty(fn)          fn() says whether something else would be lost, for as long as the page it is said on stands
 //   saved()            shows and says "Saved". saveNow() and the like do it themselves
@@ -361,8 +362,8 @@ export function makePanel(host) {
     },
     async go(area, arg) { if (await mayLeave() && !gone) host.go(area, arg); },
     async close() { if (await mayLeave() && !gone) host.close(); },
-    words(field, resource, change) {
-      const it = keepWords(p, field, resource, change);
+    words(field, resource, change, saved) {
+      const it = keepWords(p, field, resource, change, saved);
       kept.add(it);
       return field;
     },

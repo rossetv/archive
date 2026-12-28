@@ -48,7 +48,7 @@ const AREAS = {
     export const panel = { title: 'People', width: 1080, height: 730, fill: async (p, arg = '2') => {
       const one = (await reads.users()).users.find((x) => String(x.id) === arg);
       p.body.append(h('div', { class: 'sb-one' },
-        p.words(parts.nameField('Name', one.name), 'user/' + one.id, (copy, text) => { copy.name = text; }),
+        p.words(parts.nameField('Name', one.name), 'user/' + one.id, (copy, text) => { copy.name = text; }, (answer) => { window.followed = [...(window.followed || []), answer.name]; }),
         parts.button('Choose Robin', () => p.at('#/settings/users/3'))));
     } };`,
   collections: `
@@ -483,6 +483,9 @@ test.describe('saving', () => {
     await onBoard(page);
     const { users } = await (await page.request.get('/api/users')).json();
     expect(users.find((x) => x.id === 2).name).toBe('Sam Example');
+    // What else shows the name is told, once, with the answer.
+    const told = () => page.evaluate(() => window.followed);
+    expect(await told()).toEqual(['Sam Example']);
 
     expectError(400, '/api/users/2');
     await openTile(page, 'People');
@@ -490,6 +493,7 @@ test.describe('saving', () => {
     await press(page, 'Close');
     await expect(page.getByRole('alert')).toBeVisible();
     await expect(name).toBeFocused();
+    expect(await told()).toEqual(['Sam Example']);
     await at(page, '#/settings/users');
     // Told once: the next way out asks.
     await press(page, 'Close');
@@ -529,6 +533,8 @@ test.describe('saving', () => {
     expect(sent).toEqual([]);
 
     await press(page, 'Save anyway');
+    // Not that it is connected, which the test has just denied.
+    await expect(page.locator('.result')).toHaveText('Saved.');
     await expect(page.getByRole('button', { name: 'Change' })).toBeFocused();
     expect(sent.map((x) => x.read_folder)).toEqual(['Refused']);
     await page.keyboard.press('Escape');

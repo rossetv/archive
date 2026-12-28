@@ -22,12 +22,13 @@
 //     ask(result, { anyway })   { title, text, yes, no } to ask first, or nothing
 //     put(body)        saves in another way than the resource's own
 //     anyway(result)   whether a failed test may be saved all the same
-//     label, busy, found, done   the words on the button, while testing, over the question, and once saved
+//     label, busy, found, done   the words on the button, while testing, over the question, and once saved; what was
+//                      saved anyway ends with "Saved." and never with done, which may tell of a test that passed
 //     then(answer)     once saved; else the page turns back
 //   request(resource, change)   the body a save would send, for a test of one's own. Sends nothing
 //   post(resource, fn)   for a request of another form that needs the version, such as adding one instruction:
 //                    fn(copy) makes it, in its turn. Its answer is kept as the resource. Throws what fn throws
-//   words(p, field, resource, change)   is p.words()
+//   words(p, field, resource, change, after)   is p.words()
 import { h } from '../dom.js';
 import { api } from '../api.js';
 import { askLeave, say } from './ui.js';
@@ -258,7 +259,8 @@ export async function saveNow(p, resource, change, { undo, at = p.pressed, send:
   }
 }
 
-export function words(p, field, resource, change) {
+// after(answer) runs each time what was typed is saved, with what the server said.
+export function words(p, field, resource, change, after) {
   const typed = () => field.value.trim();
   const it = {
     field, was: typed(), going: null, refused: null, doubt: false,
@@ -279,8 +281,10 @@ export function words(p, field, resource, change) {
     field.removeAttribute('aria-invalid');
     const done = p.saving();
     try {
-      await save(resource, (copy) => change(copy, now));
+      const answer = await save(resource, (copy) => change(copy, now));
       it.was = now;
+      // It is saved, whatever goes wrong in what follows it.
+      try { after?.(answer); } catch (e) { console.error(e); }
       it.refused = null;
       p.settle(field);
       p.saved();
@@ -360,15 +364,15 @@ export function serverForm(p, resource, o) {
 
   async function consider(got, anyway) {
     const q = o.ask?.(got, { anyway });
-    if (!q) { await store(); return; }
+    if (!q) { await store(anyway); return; }
     const safe = button(q.no || 'Cancel', () => rest(), 'ghost');
     show(!anyway && o.test && result('ok', words_.found || got.message || 'It works.'),
       h('div', { class: 'offer question', role: 'group', 'aria-label': q.title }, h('p', null, h('b', null, q.title), h('br'), q.text),
-        h('div', { class: 'acts' }, button(q.yes, () => run(store), q.danger ? 'danger' : 'primary'), safe)));
+        h('div', { class: 'acts' }, button(q.yes, () => run(() => store(anyway)), q.danger ? 'danger' : 'primary'), safe)));
     safe.focus({ preventScroll: true });
   }
 
-  async function store() {
+  async function store(anyway) {
     show(result('busy', 'Saving…'));
     const sent = save(resource, (copy) => { o.fields(copy); }, o.put);
     p.sending(bar.parentElement, sent);
@@ -378,14 +382,14 @@ export function serverForm(p, resource, o) {
     } catch (e) {
       if (p.open && !e.unanswered && !e.stale) { rest(e.message); return; }
       if (alive()) rest();
-      tell(p, e, { again: () => { if (alive()) { hold(true); run(store); } } });
+      tell(p, e, { again: () => { if (alive()) { hold(true); run(() => store(anyway)); } } });
       return;
     }
     p.changed(...tilesOf(resource));
     if (!p.open) return;
     p.clean(bar.parentElement);
     p.saved();
-    show(result('ok', words_.done));
+    show(result('ok', anyway ? 'Saved.' : words_.done));
     setTimeout(() => {
       if (!alive()) return;
       hold(false);

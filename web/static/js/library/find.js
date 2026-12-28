@@ -390,12 +390,13 @@ export function line() {
   if (!searching()) return null;
   let kids = null;
   if (!nothing()) {
+    const filters = chips();
     const narrowed = S.q && placed().length;
     const far = narrowed && T.loaded && !T.stale && T.matches ? elsewhere() : 0;
     kids = [
       note(),
-      !S.q && h('span', null, 'Understood as'),
-      chips(),
+      !S.q && filters.length > 0 && h('span', null, 'Understood as'),
+      filters,
       others(),
       far > T.matches && link(`Look everywhere, ${papers(far)}`, clearAll),
     ];
@@ -452,7 +453,7 @@ function close_() {
 }
 
 export function under() {
-  if (!S.q) return null;
+  if (!S.q && !S.unheard) return null;
   let kids;
   if (nothing()) kids = h('div', { class: 'l-find-none' }, none());
   else kids = T.docs.length && S.unheard ? quiet(NO_ANSWER) : close_();

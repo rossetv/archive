@@ -95,7 +95,7 @@ test('what comes close goes under the finds, and moves no paper above it', async
   expect(await first.evaluate((el) => el.kept)).toBe(true);
 });
 
-test('the typed words are sent once, and nothing where filters or figures say it all', { tag: '@together' }, async ({ page, standin }) => {
+test('the typed words are sent once, and nothing where filters or figures say it all', async ({ page, standin }) => {
   await open(page);
   // A phone puts its box away after Enter, so it is called up each time.
   const box = () => searchBox(page);
@@ -381,7 +381,7 @@ test('a tab gone back to after somebody else signed in starts afresh, and sends 
   expect(await sent(standin)).toEqual(heard);
 });
 
-test.describe('with the whole page', { tag: '@together' }, () => {
+test.describe('with the whole page', () => {
   test('with no answer, a search that becomes a filter alone still says so, until it is cleared', async ({ page, standin }) => {
     await standin.control('/ai', { embed: 'down' });
     const box = await open(page);
@@ -400,8 +400,10 @@ test.describe('with the whole page', { tag: '@together' }, () => {
     await expect(line(page)).toContainText('insurance');
     // The other filter of the same words stays.
     await page.getByRole('button', { name: 'Take off Insurance' }).click();
-    await expect(page.getByRole('button', { name: 'Take off Alex' })).toBeVisible();
-    await expect(line(page)).not.toContainText('insurence');
+    // A face on its own is told by the heading, with no chip to speak of.
+    await expect(page.locator('.l-find-head h1')).toHaveText('Alex’s papers');
+    await expect(page).toHaveURL(/person=/);
+    await expect(line(page)).not.toContainText(/insurence|Understood as/);
   });
 
   test('Enter ahead of the answer leaves the keyboard on the first paper once it comes', async ({ page, isMobile }) => {

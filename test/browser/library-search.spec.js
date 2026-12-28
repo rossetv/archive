@@ -37,7 +37,7 @@ test('a misspelt word is put right and said', async ({ page }) => {
   await expect(finds(page).first()).toBeVisible();
 });
 
-test('in a folder the words look in there, and can be looked for everywhere', { tag: '@together' }, async ({ page }) => {
+test('in a folder the words look in there, and can be looked for everywhere', async ({ page }) => {
   await page.goto('/#/library?sort=newest');
   const { collections } = await (await page.request.get('/api/me')).json();
   let folder;
@@ -111,25 +111,26 @@ test.describe('for somebody who sees one collection', () => {
   });
 });
 
-test.describe('with the whole page', { tag: '@together' }, () => {
+test.describe('with the whole page', () => {
   test('understood words are said, and a filter of theirs can be taken off', async ({ page }) => {
     const box = await open(page);
-    await box.fill('water 2025');
-    await expect(heading(page)).toHaveText('Globex Water, 2025');
+    await box.fill('insurance 2025');
+    await expect(heading(page)).toHaveText('Insurance, 2025');
     await expect(line(page)).toContainText('Understood as');
-    await expect(line(page).getByRole('button', { name: /^Or papers that say “water 2025”$/ })).toBeVisible();
+    await expect(line(page).getByRole('button', { name: /^Or papers that say “insurance”$/ })).toBeVisible();
     const narrow = await count(page).textContent();
     await chip(page, '2025').click();
-    await expect(heading(page)).toHaveText('Globex Water');
+    await expect(heading(page)).toHaveText('Insurance');
     await expect(count(page)).not.toHaveText(narrow);
   });
 
   test('another reading of the words, pressed, is what is shown', async ({ page }) => {
     const box = await open(page);
-    await box.fill('water');
-    await line(page).getByRole('button', { name: /^Only from Globex Water/ }).click();
-    await expect(heading(page)).toHaveText('Globex Water');
-    await expect(box).toHaveValue('');
+    await box.fill('bank');
+    await line(page).getByRole('button', { name: /^Only from Umbrella Bank/ }).click();
+    await expect(heading(page)).toHaveText('Umbrella Bank');
+    // A phone puts its field away with the search, so it is opened again.
+    await expect(await searchBox(page)).toHaveValue('');
   });
 
   test('after a reload a search’s own filters still go with the next search', async ({ page }) => {

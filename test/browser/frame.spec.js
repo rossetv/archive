@@ -155,7 +155,8 @@ test('turning the page before the first has come leaves no stand-in under the ne
   const { documents } = await (await page.request.get('/api/documents')).json();
   const { id } = documents.find((d) => d.pages > 1 && d.status === 'ready');
   await page.locator(`.l-card[data-id="${id}"]`).scrollIntoViewIfNeeded();
-  await expect(page.locator(`.l-card[data-id="${id}"] img`)).toBeVisible();
+  // The stand-in is made of the card's picture, so that has to have arrived.
+  await expect(page.locator(`.l-card[data-id="${id}"] .has-image`)).toBeVisible();
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
   await page.route('**/pages/**', async (route) => {

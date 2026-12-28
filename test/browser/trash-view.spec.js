@@ -1,0 +1,155 @@
+// A grown paper: turning, closing, and the answers each person may give from it.
+const { test, expect } = require('./support/fixtures');
+const { trashAs, paper, tray, grow, sheet } = require('./support/trash');
+
+test.describe.configure({ mode: 'parallel' });
+// Pictures still loading are dropped with the page, before the answers made up for them are taken away.
+test.afterEach(({ page }) => page.goto('about:blank'));
+
+const CAR = { id: 90000, title: 'Car service receipt Jan 2023' };
+const BOILER = { id: 90001, title: 'Boiler service record Mar 2023' };
+const TAX = { id: 90002, title: 'Notice of tax code Feb 2023' };
+// Claude's in the drawing, and agreed to in the state of that name.
+const QUOTE = { id: 90003, title: 'Car insurance quote Nov 2026' };
+
+const view = (page, { title }) => page.getByRole('dialog', { name: title });
+const nameOf = (page, { id }) => paper(page, id).locator('[data-role="name"]');
+
+async function open(page, state, hash = '#/trash') {
+  const made = await trashAs(page, state);
+  await page.goto(`/${hash}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+  return made;
+}
+
+test('turning stops at the ends, and closing gives the focus to the paper shown last', async ({ page }) => {
+  await open(page);
+  const car = await grow(page, CAR);
+  await expect(car.getByText('1 of 11')).toBeVisible();
+  await expect(car.getByRole('button', { name: 'Previous paper' })).toBeDisabled();
+  await page.keyboard.press('ArrowLeft');
+  await expect(car).toBeVisible();
+  await car.getByRole('button', { name: 'Next paper' }).click();
+  const boiler = view(page, BOILER);
+  await expect(boiler.getByRole('status')).toHaveText(`2 of 11, ${BOILER.title}`);
+  await expect(boiler.getByRole('button', { name: 'Put it back' })).toBeFocused();
+  await boiler.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(nameOf(page, BOILER)).toBeFocused();
+});
+
+test('a key held with a modifier is left to the browser', async ({ page }) => {
+  await open(page);
+  const car = await grow(page, CAR);
+  for (const held of ['Alt', 'Control', 'Meta', 'Shift']) {
+    await page.keyboard.press(`${held}+ArrowRight`);
+    await page.keyboard.press(`${held}+Escape`);
+  }
+  await page.keyboard.press('ArrowRight');
+  await expect(view(page, BOILER).getByText('2 of 11', { exact: true })).toBeVisible();
+  await expect(car).toHaveCount(0);
+});
+
+test('turning out of a laid-out day stays in that day', async ({ page }) => {
+  await open(page);
+  await tray(page).locator('.td-day').first().locator('.td-leaf').click();
+  await expect(page.getByRole('button', { name: 'Put away' })).toBeVisible();
+  await grow(page, TAX);
+  await expect(view(page, TAX).getByText('3 of 3')).toBeVisible();
+  await expect(view(page, TAX).getByRole('button', { name: 'Next paper' })).toBeDisabled();
+});
+
+test('Escape closes the passkey sheet first, and Cancel leaves the paper there', async ({ page }) => {
+  await open(page);
+  const car = await grow(page, CAR);
+  const remove = car.getByRole('button', { name: 'Delete for good…' });
+  await remove.click();
+  await expect(sheet(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(car).toBeVisible();
+  await remove.click();
+  await sheet(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(car).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('a held Enter that opened a paper does not put it back', async ({ page }) => {
+  const made = await open(page);
+  await nameOf(page, CAR).focus();
+  await page.keyboard.down('Enter');
+  await expect(view(page, CAR).getByRole('button', { name: 'Put it back' })).toBeFocused();
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(view(page, CAR)).toBeVisible();
+  expect(made.papers().map((d) => d.id)).toContain(CAR.id);
+});
+
+test('asking again about an agreed paper puts the question where the date was', async ({ page }) => {
+  await open(page, 'agreed');
+  const quote = await grow(page, QUOTE);
+  await expect(quote.getByText('Claude moved it, for Sam. Alex said yes on')).toBeVisible();
+  const number = await quote.getByText(/^\d+ of 11$/).textContent();
+  await quote.getByRole('button', { name: 'Ask again whether this paper can go' }).click();
+  await expect(quote.getByRole('button', { name: 'No, put back' })).toBeFocused();
+  await expect(quote.getByText('Claude moved it')).toHaveCount(0);
+  await expect(quote.getByText(number, { exact: true })).toBeVisible();
+  await expect(page.locator('.toast .msg')).toHaveText('Claude’s question is back');
+});
+
+test('who may not throw away is not offered to ask again', async ({ page }) => {
+  await open(page, 'agreed,only-restore');
+  const quote = await grow(page, QUOTE);
+  await expect(quote.getByText('said yes on')).toBeVisible();
+  await expect(quote.getByRole('button', { name: /Ask again/ })).toHaveCount(0);
+  await expect(quote.getByRole('button', { name: 'Delete for good…' })).toHaveCount(0);
+  await expect(quote.getByRole('button', { name: 'Put it back' })).toBeVisible();
+});
+
+test('a yes from somebody since removed says Somebody', async ({ page }) => {
+  const made = await trashAs(page, 'agreed');
+  delete made.papers().find((d) => d.id === QUOTE.id).agreed_by;
+  await page.goto(`/#/trash?paper=${QUOTE.id}`);
+  await expect(view(page, QUOTE).getByText('Somebody said yes on')).toBeVisible();
+});
+
+test('who may only delete has no Put it back', async ({ page }) => {
+  await open(page, 'only-delete');
+  const car = await grow(page, CAR);
+  await expect(car.getByRole('button', { name: 'Put it back' })).toHaveCount(0);
+  await expect(car.getByRole('button', { name: 'Open' })).toBeFocused();
+  await expect(car.getByRole('button', { name: 'Delete for good…' })).toBeVisible();
+});
+
+test('a yes closes the paper, which the tray then holds', async ({ page }) => {
+  await open(page);
+  await nameOf(page, QUOTE).click();
+  await view(page, QUOTE).getByRole('button', { name: 'Yes, let go' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/trash$/);
+  await expect(tray(page).locator(`.td-p[data-id="${QUOTE.id}"] [data-role="name"]`)).toBeFocused();
+});
+
+test('a paper somebody else took meanwhile closes', async ({ page, expectError }) => {
+  expectError(404, `/api/documents/${CAR.id}/restore`);
+  await open(page, 'gone');
+  const car = await grow(page, CAR);
+  await car.getByRole('button', { name: 'Put it back' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/trash$/);
+  await expect(paper(page, CAR.id)).toHaveCount(0);
+});
+
+test('a sweep turns to the next paper on a phone', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a sweep turns on a phone only');
+  await open(page);
+  await grow(page, CAR);
+  await view(page, CAR).locator('.td-full').evaluate((el) => {
+    const touch = (x) => new Touch({ identifier: 1, target: el, clientX: x, clientY: 200 });
+    el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [touch(300)] }));
+    el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches: [touch(180)] }));
+  });
+  await expect(view(page, BOILER)).toBeVisible();
+});

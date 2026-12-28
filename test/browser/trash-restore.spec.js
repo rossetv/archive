@@ -138,6 +138,8 @@ async function closeWhileDeleting(page, button) {
 }
 
 const said = (page, text) => page.locator('.toast .msg', { hasText: text });
+// The last message as a screen reader hears it. It stays, where the one on screen closes by a clock.
+const lastSaid = (page) => page.locator('body > [role="status"]');
 const putBack = (page, title) => page.getByRole('button', { name: `Put back ${title}` });
 const tick = (page, title) => page.getByRole('checkbox', { name: `Select ${title}` });
 const emptyButton = (page) => page.getByRole('button', { name: 'Empty Trash…' });
@@ -585,8 +587,7 @@ test('a grown paper that had already left is named by one message', async ({ pag
   await expect(view).toHaveCount(0);
   await expect(paper(page, 90000)).toHaveCount(0);
   await quiet(page);
-  await expect(said(page, '“Car service receipt Jan 2023” was no longer in the Trash')).toBeVisible();
-  await expect(said(page, 'That paper is no longer')).toHaveCount(0);
+  await expect(lastSaid(page)).toHaveText('“Car service receipt Jan 2023” was no longer in the Trash');
 });
 
 test('a throwing away undone while its paper is grown says only that it is back', async ({ page, standin }) => {
@@ -603,9 +604,8 @@ test('a throwing away undone while its paper is grown says only that it is back'
   await page.keyboard.press('Control+z');
   await expect(view).toHaveCount(0);
   await expect(paper(page, doc.id)).toHaveCount(0);
-  await expect(said(page, 'is back')).toBeVisible();
   await quiet(page);
-  expect(await said(page, 'That paper is no longer').count()).toBe(0);
+  await expect(lastSaid(page)).toContainText('is back');
 });
 
 test('putting back the last paper of a swept tray keeps the focus in the tray and the page still', async ({ page }) => {

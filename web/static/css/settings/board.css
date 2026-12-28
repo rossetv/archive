@@ -159,6 +159,8 @@
 :is(.t-filing, .p-filing) .tell .round { position: absolute; top: 5px; right: 5px; }
 .t-filing .undo { display: flex; justify-content: space-between; }
 
+/* As tall as the faces that stand beside the name, so that nothing moves when they come. */
+.sboard:not(.small) .t-claude header { min-height: 26px; }
 .t-claude .art-talk { margin: auto 0; }
 
 .t-collections .shelf { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-10); margin: auto 0; }

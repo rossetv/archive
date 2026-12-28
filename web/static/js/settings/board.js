@@ -172,7 +172,8 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
   }
   function measure() {
     if (!narrow.matches || !el.isConnected) return;
-    const now = [...tiles.values()].filter((it) => it.came && !it.failed && it.el.offsetHeight).map((it) => [it.area, it.el.offsetHeight]);
+    // To the fraction of a pixel, or what stands below a waiting tile lands beside where it will.
+    const now = [...tiles.values()].filter((it) => it.came && !it.failed && it.el.offsetHeight).map((it) => [it.area, parseFloat(getComputedStyle(it.el).height)]);
     if (!now.length) return;
     const next = { ...heights.get(innerWidth), ...Object.fromEntries(now) };
     heights.delete(innerWidth);

@@ -53,7 +53,7 @@ test('signing out from a document with an unsaved change asks once', async ({ pa
   await endsSession(page);
   expectError(401, '/api/me');
   await signOutFromMenu(page);
-  await leaveQuestion(page).getByRole('button', { name: 'Leave' }).click();
+  await page.getByRole('dialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Leave' }).click();
   await expect(signInHeading(page)).toBeVisible();
   expect(native).toEqual([]);
 });

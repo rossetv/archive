@@ -367,6 +367,15 @@ async function panels(page, areas) {
   }
 }
 
+// A page takes its shape from its sizes or its picture, whichever comes first, and the two can round a pixel apart:
+// a line whose top and height alone are that pixel off reads as the one before.
+const withinAPixel = (now, before) => now.map((line, i) => {
+  const box = /^(\S+ -?\d+,)(-?\d+)(,\d+,)(\d+)( .*)$/s;
+  const [a, b] = [box.exec(line), box.exec(before[i] ?? '')];
+  const same = a && b && [1, 3, 5].every((k) => a[k] === b[k]) && [2, 4].every((k) => Math.abs(a[k] - b[k]) <= 1);
+  return same ? before[i] : line;
+});
+
 test('neither the Library nor a document looks any different after Settings', async ({ page, standin }) => {
   test.slow();
   const { documents } = await json(page, standin, '/api/documents?limit=1');
@@ -377,7 +386,7 @@ test('neither the Library nor a document looks any different after Settings', as
   await drawn(page);
   await panels(page, ['email', 'users', 'account', 'rules', 'claude', 'collections', 'signin', 'ai', 'log', 'overview']);
   expect(await library(page)).toEqual(before.library);
-  expect(await reading(page, id)).toEqual(before.document);
+  expect(withinAPixel(await reading(page, id), before.document)).toEqual(before.document);
 });
 
 test('the board and its panels look the same after the rest of Archive as on a fresh load', async ({ page, standin }) => {

@@ -1,0 +1,2 @@
+.td-ask { margin-top: var(--space-28); }
+.td-note { display: grid; justify-items: start; gap: var(--space-8); margin-top: var(--space-12); padding: var(--space-16); border-radius: var(--radius-card); background: var(--colour-accent-wash); overflow-wrap: anywhere; }

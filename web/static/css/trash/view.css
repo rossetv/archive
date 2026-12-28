@@ -1,0 +1,4 @@
+.td-view { position: fixed; inset: 0; z-index: calc(var(--z-modal) - 1); overflow-y: auto; display: grid; align-content: start; justify-items: center; gap: var(--space-16); padding: var(--space-24); background: var(--colour-bg); }
+.td-view .td-words { display: grid; gap: var(--space-12); width: min(100%, 480px); overflow-wrap: anywhere; }
+.td-view .td-page-picture .thumb { width: min(60vw, 280px); height: auto; aspect-ratio: 210 / 297; }
+.td-view .td-turn { display: flex; gap: var(--space-8); }

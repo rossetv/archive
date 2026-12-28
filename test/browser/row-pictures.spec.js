@@ -60,7 +60,7 @@ test.describe('the Trash', () => {
     const { id, title } = await addDocument(page, standin);
     expect((await page.request.post(`/api/documents/${id}/trash`, { headers: { 'X-Archive': '1', Origin: standin.url } })).ok()).toBe(true);
     await page.goto('/#/trash');
-    await expect(page.locator('.li', { hasText: title }).locator('.thumb.has-image img')).toHaveAttribute('src', `/api/documents/${id}/thumb?w=240`);
+    await expect(page.locator(`.td-p[data-id="${id}"] .thumb.has-image img`)).toHaveAttribute('src', `/api/documents/${id}/thumb?w=240`);
 
     const viewer = await playwright.request.newContext({ ignoreHTTPSErrors: true, extraHTTPHeaders: { Cookie: `__Host-archive=${standin.info.robin.session}` } });
     expect((await viewer.get(`${standin.url}/api/me`)).status()).toBe(200);

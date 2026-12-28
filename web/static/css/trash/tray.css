@@ -1,0 +1,4 @@
+.td-tray { display: grid; gap: var(--space-16); padding: var(--space-16); border-radius: var(--radius-card); background: var(--colour-fill); }
+.td-tray.td-loading .td-none { opacity: 0; animation: fade-in var(--duration-quick) var(--delay-reveal) forwards; }
+.td-tray .td-leaf { justify-self: start; min-height: var(--size-touch); border: 0; background: none; color: var(--colour-text-secondary); font: inherit; cursor: pointer; }
+.td-tray .td-day { display: grid; gap: var(--space-8); }

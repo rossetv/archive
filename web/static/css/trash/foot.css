@@ -1,0 +1,3 @@
+.td-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin-block: var(--space-12); }
+.td-foot input { flex: 1; min-width: 0; }
+.td-picked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }

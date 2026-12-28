@@ -1,0 +1,3 @@
+.td-folds { display: flex; flex-wrap: wrap; gap: var(--space-16); margin-block: var(--space-24); }
+.td-fold { min-height: var(--size-touch); padding-inline: var(--space-16); border: 0; border-radius: var(--radius-field); background: var(--colour-fill); color: inherit; font: inherit; cursor: pointer; }
+.td-fold[aria-pressed="true"] { box-shadow: 0 0 0 var(--space-2) var(--colour-accent); }

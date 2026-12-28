@@ -1,29 +1,5 @@
-/* The button's place does not depend on how long the sentence is. */
-.trash-head { flex-direction: column; align-items: flex-start; }
-.trash-head > :first-child { min-width: 0; }
-@media (width >= 700px) {
-  .trash-head { flex-direction: row; flex-wrap: nowrap; }
-  .trash-head > .btn { flex: none; }
-}
-.trash-list .who:has(> .badge) { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-6); }
-.li .s.moved { margin-top: var(--space-2); }
-.li .s .soon { color: var(--colour-bad); }
-.trash-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8); margin-block: var(--space-12); padding-inline: var(--space-16); }
-.trash-all { display: flex; align-items: center; gap: var(--space-14); min-height: var(--size-touch); cursor: pointer; font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
-.trash-none { padding: var(--space-24) var(--space-16); }
-input + .trash-list { margin-top: var(--space-12); }
-.trash-list .open { display: flex; flex: 1; align-items: center; gap: var(--space-14); min-width: 0; min-height: var(--size-touch); color: inherit; text-decoration: none; }
-.trash-list .open:hover .t { text-decoration: underline; }
-.trash-list .open .grow { display: block; }
-.trash-list > .li.leaving { animation: fade-out var(--duration-exit) var(--easing-in) forwards; }
-.trash-list > .li.sliding { animation: trash-slide var(--duration-standard) var(--easing-spring); }
-@keyframes trash-slide { from { transform: translateY(var(--slide-from)); } }
-@media (width < 700px) { .trash-list .li.col:has(> .check) .acts { padding-left: calc(var(--size-check) + var(--space-14)); } }
-@media (prefers-reduced-motion: reduce) { .trash-list > .li.sliding { animation: none; } }
-.trash-list .btn[aria-busy] .i, .trash-bar .btn[aria-busy] .i { display: none; }
-.trash-bar .check:disabled { opacity: var(--opacity-disabled); }
-/* Nothing ticked leaves its place empty, so the row keeps its height. */
-.trash-bar .btn:disabled { visibility: hidden; }
-.trash-bar .btn:not(:disabled) { animation: fade-in var(--duration-quick) var(--easing-out); }
-/* A row being restored says so in place of who moved it, so nothing changes size. */
-.trash-list .li:not(:has(.restore[aria-busy])) .going, .trash-list .li:has(.restore[aria-busy]) .who { display: none; }
+.td-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-12); margin-bottom: var(--space-16); }
+.td-head .td-n, .td-head .td-state { color: var(--colour-text-secondary); }
+.td-head .td-state { flex: 1; min-width: 0; text-align: right; }
+@media (width >= 700px) { .td-head { flex-wrap: nowrap; } .td-head > .btn { flex: none; } }
+.td-head h1:focus { outline: none; }

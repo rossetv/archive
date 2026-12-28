@@ -1,0 +1,5 @@
+.td-p { display: flex; align-items: center; gap: var(--space-8); }
+.td-p .td-name { display: flex; flex: 1; align-items: center; gap: var(--space-12); min-width: 0; min-height: var(--size-touch); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.td-p .td-title { min-width: 0; overflow-wrap: anywhere; }
+.td-p .td-under { color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
+.td-p.td-picked-paper { box-shadow: 0 0 0 var(--space-2) var(--colour-accent); border-radius: var(--radius-row); }

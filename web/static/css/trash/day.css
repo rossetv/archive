@@ -1,0 +1,2 @@
+.td-day h2 { font-size: var(--font-size-title-3); }
+.td-day .td-grid { display: grid; gap: var(--space-8); }

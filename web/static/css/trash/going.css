@@ -1,0 +1,2 @@
+.td-going { overflow-wrap: anywhere; }
+.panel:has(.td-going) h2 { overflow-wrap: anywhere; min-width: 0; }

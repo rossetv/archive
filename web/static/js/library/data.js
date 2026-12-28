@@ -91,10 +91,13 @@ const withoutPaper = (query) => {
   return p.toString();
 };
 
+// Whether an address asks for anything to be open, whatever comes of it: a filter of an attribute that is off is not
+// even read.
+const names = (query) => [...new URLSearchParams(query)].some(([k, v]) => v && !['paper', 'made', 'close', 'sort', 'view'].includes(k));
+
 // Drops what names an attribute that is off, so that it goes from the address too. With nothing else chosen, all
 // papers stay open rather than the desk, whose address would still name it.
-function prune() {
-  const had = isOpen();
+function prune(had = isOpen()) {
   pruneFilters();
   if (had && !isOpen()) S.all = true;
 }
@@ -110,7 +113,7 @@ export function openView() {
   const left = asked && place?.query === withoutPaper(query) && place.asked?.q === asked.q && place.asked.left;
   readAddress(query, left ? { ...asked, left } : asked);
   // What an earlier visit or an old link picked may be of an attribute that has since gone.
-  prune();
+  prune(names(query));
   return place && place.query === addressQuery(null) ? place : null;
 }
 
@@ -141,8 +144,9 @@ export function move(params, fresh) {
   const ours = T.expect === hash;
   T.expect = null;
   if (!ours) {
-    readAddress(hash.split('?')[1] || '');
-    prune();
+    const query = hash.split('?')[1] || '';
+    readAddress(query);
+    prune(names(query));
     // Or the next change would take the choices just left as taken off, and open all papers.
     T.want = addressQuery();
     // Back has no press to move from.

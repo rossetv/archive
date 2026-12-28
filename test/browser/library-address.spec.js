@@ -114,6 +114,12 @@ test('each address shows what it says', async ({ page }) => {
   await expect(openHead(page)).toHaveText(name);
 });
 
+test('a link whose only filter is of an attribute since switched off opens all papers', async ({ page }) => {
+  await goto(page, 'switched_off=3');
+  await expect(openHead(page)).toHaveText('All papers');
+  await expect.poll(() => hash(page)).toBe('#/library?sort=newest');
+});
+
 test('a folder pressed lies in piles, one named in an address is a list, after a reload too', async ({ page }) => {
   const { id: home } = await folder(page);
   await goto(page, '');

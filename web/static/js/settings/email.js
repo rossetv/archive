@@ -275,8 +275,7 @@ export const panel = {
 
     const senders = sendersSection(p, data, people);
     const forged = parts.toggle('Turn away forged senders', mail.require_authenticated_sender, async (on) => {
-      const saved = await saveNow(p, 'mail', (copy) => { copy.require_authenticated_sender = on; }, { undo: () => forged.set(!on) });
-      if (saved) data.mail = saved;
+      await saveNow(p, 'mail', (copy) => { copy.require_authenticated_sender = on; }, { undo: () => forged.set(!on), done: (saved) => { data.mail = saved; } });
     });
     const standing = parts.part('standing', () => {
       const m = data.mail;
@@ -344,13 +343,15 @@ function sendersSection(p, data, people) {
     });
   });
 
-  async function remove(address, at) {
-    const saved = await saveNow(p, 'mail', (copy) => { copy.senders = copy.senders.filter((x) => x.address !== address); }, { at });
-    if (!saved) return;
-    data.mail = saved;
-    list.draw();
-    say(`${address} removed`);
-    if (!document.activeElement || document.activeElement === document.body) (field.isConnected ? field : list.querySelector('.x'))?.focus({ preventScroll: true });
+  function remove(address, at) {
+    const done = (saved) => {
+      data.mail = saved;
+      if (!p.open) return;
+      list.draw();
+      say(`${address} removed`);
+      if (!document.activeElement || document.activeElement === document.body) (field.isConnected ? field : list.querySelector('.x'))?.focus({ preventScroll: true });
+    };
+    return saveNow(p, 'mail', (copy) => { copy.senders = copy.senders.filter((x) => x.address !== address); }, { at, done });
   }
 
   const field = h('input', { class: 'field', placeholder: 'Another address', 'aria-label': 'Another address', inputmode: 'email', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false', title: 'An address, or *@example.com for everyone at a domain' });
@@ -363,7 +364,8 @@ function sendersSection(p, data, people) {
     class: 'add-line', novalidate: true,
     onsubmit: async (e) => {
       e.preventDefault();
-      let address = field.value.trim().toLowerCase();
+      const typed = field.value;
+      let address = typed.trim().toLowerCase();
       if (address.startsWith('@')) address = `*${address}`;
       const refuse = (text) => {
         field.setAttribute('aria-invalid', 'true');
@@ -372,15 +374,19 @@ function sendersSection(p, data, people) {
       };
       if (!/^(\*|[^\s@]+)@[^\s@]+\.[^\s@]+$/.test(address)) return refuse('Enter a whole address, or *@example.com for everyone at a domain.');
       if (data.mail.senders.some((s) => s.address === address)) return refuse('That address is in the list already.');
-      const saved = await saveNow(p, 'mail', (copy) => { copy.senders.push({ address, user: { id: Number(as) } }); }, { at: add });
-      if (!saved) return undefined;
-      data.mail = saved;
-      field.value = '';
-      p.clean(form);
-      list.draw();
-      say(`Let in ${address}`);
-      field.focus({ preventScroll: true });
-      return undefined;
+      const done = (saved) => {
+        data.mail = saved;
+        if (!p.open) return;
+        // Something else may have been typed while the answer was missing.
+        if (field.value === typed) {
+          field.value = '';
+          p.clean(form);
+        }
+        list.draw();
+        say(`Let in ${address}`);
+        field.focus({ preventScroll: true });
+      };
+      return saveNow(p, 'mail', (copy) => { copy.senders.push({ address, user: { id: Number(as) } }); }, { at: add, done });
     },
     oninput: () => { field.removeAttribute('aria-invalid'); wrong.textContent = ''; },
   }, field, h('span', null, 'files as'), who, add);

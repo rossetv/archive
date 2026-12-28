@@ -93,6 +93,23 @@ test.describe('saved', () => {
     expect(stored.senders.map((s) => s.address)).not.toContain('*@example.org');
   });
 
+  test('an address whose first save got no answer shows as added once trying again works', async ({ page, expectError }) => {
+    expectError(0, '/api/settings/mail');
+    let lost = false;
+    await page.route('**/api/settings/mail', (route) => {
+      if (route.request().method() !== 'PUT' || lost) return route.fallback();
+      lost = true;
+      return route.abort();
+    });
+    await open(page);
+    const add = field(page, 'Another address');
+    await add.fill('robin@example.com');
+    await press(page, 'Add');
+    await press(page, 'Try again');
+    await expect(addresses(page).filter({ hasText: 'robin@example.com' })).toBeVisible();
+    await expect(add).toHaveValue('');
+  });
+
   test('a new server says the saved password goes, and asks before it is dropped', async ({ page, expectError }) => {
     // A test without the password is refused, once for each press.
     expectError(400, '/api/settings/mail/test');

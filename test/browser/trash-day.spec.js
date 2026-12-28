@@ -166,3 +166,10 @@ test('a day laid out by a pointer has no keyboard ring, and the keys bring it', 
   await expect(laid(page).locator('.td-face:focus-visible')).toHaveCount(1);
 });
 
+test('the sender and date under a paper of a day are not cut off', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the case is a laptop’s');
+  await open(page, '', { count: 300 });
+  await layOutFirstPile(page);
+  const cut = await laid(page).locator('.td-cap i').evaluateAll((all) => all.filter((i) => i.scrollWidth > i.clientWidth).map((i) => i.textContent));
+  expect(cut).toEqual([]);
+});

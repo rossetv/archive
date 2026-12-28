@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, openChoices } = require('./support/helpers');
 
 test('no page runs off the side on a narrow phone, a phone on its side or a very wide screen', async ({ page }) => {
   const { documents: [{ id }] } = await (await page.request.get('/api/documents?status=ready&limit=1')).json();
@@ -16,16 +16,16 @@ test('no page runs off the side on a narrow phone, a phone on its side or a very
 test('the filters on a low screen open at their title', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await page.goto('/#/library');
-  await page.getByRole('button', { name: /^Filters/ }).click();
-  await expect(page.getByRole('button', { name: /^Show [\d,]+ documents?$/ })).toBeFocused();
-  await expect.poll(() => page.locator('.filters > .panel-body').evaluate((body) => body.scrollTop)).toBe(0);
+  const sheet = await openChoices(page);
+  await expect(sheet.getByRole('button', { name: 'Close' })).toBeFocused();
+  await expect.poll(() => page.locator('.l-more-body').evaluate((body) => body.scrollTop)).toBe(0);
 });
 
 test('a search that finds nothing says so above the search bar on a low screen', async ({ page }) => {
   await page.setViewportSize({ width: 740, height: 360 });
   await page.goto('/#/library');
   await page.getByRole('combobox').first().fill('zzzqqq');
-  const heading = page.getByRole('heading', { name: /Nothing matches/ });
+  const heading = page.getByRole('heading', { name: /^Nothing says/ });
   const help = page.getByText('No page says it');
   const bar = page.getByRole('search');
   await expect.poll(async () => {
@@ -37,8 +37,8 @@ test('a search that finds nothing says so above the search bar on a low screen',
 test('the filter choices fade at their foot while more follow, until the last is reached', async ({ page }) => {
   await page.setViewportSize({ width: 740, height: 360 });
   await page.goto('/#/library');
-  await page.getByRole('button', { name: /^Filters/ }).click();
-  const choices = page.locator('.filters > .panel-body');
+  await openChoices(page);
+  const choices = page.locator('.l-more-body');
   await expect(choices).toHaveCSS('mask-image', /linear-gradient/);
   await choices.evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await expect(choices).toHaveCSS('mask-image', 'none');

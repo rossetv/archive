@@ -119,7 +119,7 @@ test('the panel is scrolled by itself when the details are taller than the windo
 test('Back from page 17 is one step to the list where it was left, and Forward and a reload come back to the same spot', async ({ page, samples }) => {
   await page.setViewportSize({ width: page.viewportSize().width, height: 500 });
   await page.goto('/#/library');
-  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await expect(page.locator('.l-card').first()).toBeVisible();
   await page.evaluate(() => scrollBy(0, 200));
   const left = await page.evaluate(() => scrollY);
   expect(left).toBeGreaterThan(0);
@@ -199,9 +199,9 @@ test('a reload while still scrolling comes back to the page and the spot scrolle
   // For that reload alone: once the tab has been elsewhere, a link to a page opens that page.
   await page.goto('about:blank');
   await page.goto('/#/library');
-  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await expect(page.locator('.l-card').first()).toBeVisible();
   await page.reload();
-  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await expect(page.locator('.l-card').first()).toBeVisible();
   await page.evaluate((id) => { location.hash = `#/doc/${id}?page=3`; }, samples.agreement);
   await expect(counter(page)).toHaveText('3 of 48');
 });
@@ -356,7 +356,7 @@ test('leaving a 500-page document shows the list at once and asks for no page ag
   page.on('request', (r) => { // Page 1 is what the list's own preview shows.
     if (/\/pages\/(?!1\?)\d+\?/.test(r.url())) asked.push(r.url()); });
   await page.evaluate(() => { location.hash = '#/library'; });
-  await expect(page.locator('#results')).toBeVisible();
+  await expect(page.locator('.l-card').first()).toBeVisible();
   await expect(page.locator('.leaving-page')).toHaveCount(0);
   expect(asked).toEqual([]);
 });

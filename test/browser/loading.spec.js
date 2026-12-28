@@ -36,15 +36,15 @@ const ofLibrary = (name) => name === 'library' || (name.startsWith('library/') &
 
 test('the Library’s modules are asked for before it is known who is signed in, once someone has been', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await expect(page.locator('.l-card').first()).toBeVisible();
   const asked = scripts(page);
   let answer;
   const held = new Promise((resolve) => { answer = resolve; });
   await page.route('**/api/me', async (route) => { await held; await route.fallback(); });
   await page.reload();
-  await expect.poll(() => asked).toEqual(expect.arrayContaining(['library', 'library/list']));
+  await expect.poll(() => asked).toEqual(expect.arrayContaining(['library', 'library/desk']));
   answer();
-  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await expect(page.locator('.l-card').first()).toBeVisible();
 });
 
 test.describe('signed out', () => {

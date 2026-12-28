@@ -42,6 +42,5 @@
   .td-page .td-ask { margin-top: -6px; }
   .td-page .td-folds.td-alone { margin-top: var(--space-8); }
   /* Emptying the Trash stands at the very end. */
-  .td-head > .btn { position: absolute; right: 0; bottom: 0; left: 0; width: max-content; height: var(--size-touch); margin-inline: auto; padding: 0 var(--space-20); }
-  .td-page:not(:has(.td-laid)):has(.td-head > .btn:not([hidden])) { padding-bottom: calc(var(--size-touch) + 34px); }
+  .td-page > .td-empty { height: var(--size-touch); margin: 34px auto 0; padding: 0 var(--space-20); }
 }

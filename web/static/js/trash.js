@@ -3,7 +3,7 @@ import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { addStylesheet } from './common.js';
 import { replace } from './router.js';
-import { st, kept, open, close, load, redraw, shown, searching, may } from './trash/state.js';
+import { st, kept, open, close, load, redraw, shown, searching, may, days, asked } from './trash/state.js';
 import { where, takeFrom, onChange, arrived, abandon } from './trash/place.js';
 import { empty, anyRestoring } from './trash/actions.js';
 import { drawTray } from './trash/tray.js';
@@ -24,6 +24,8 @@ let moving = false;
 // The day laid out, which a paper opened from it closes back into.
 let laid = null;
 let hash = '';
+// On a phone emptying stands at the page's end, and comes last for the keyboard too.
+const narrow = matchMedia('(width < 700px)');
 
 export async function render(root, params, ctx) {
   addStylesheet('/css/trash.css');
@@ -39,16 +41,21 @@ export async function render(root, params, ctx) {
   ui = {
     n: h('span', { class: 'td-n', role: 'status' }),
     state: h('span', { class: 'td-state' }),
-    empty: may('empty') && h('button', { type: 'button', class: 'btn danger', 'data-key': 'empty', onclick: () => empty() }, icon('trash', 's'), h('span', null, 'Empty Trash…')),
+    empty: may('empty') && h('button', { type: 'button', class: 'btn td-empty', 'data-key': 'empty', onclick: () => empty() }, 'Empty Trash…'),
     desk: slot(), ask: slot(), folders: slot(), foot: slot(),
   };
-  ui.page = h('div', { class: 'column wide td-page' },
-    h('div', { class: 'td-head' }, h('h1', { class: 'title-1', tabindex: '-1' }, 'Trash'), ui.n, ui.state, ui.empty),
-    ui.foot, ui.desk, ui.ask, ui.folders);
+  ui.head = h('div', { class: 'td-head' }, h('h1', { class: 'title-1', tabindex: '-1' }, 'Trash'), ui.n, ui.state);
+  ui.page = h('div', { class: 'column wide td-page' }, ui.head, ui.foot, ui.desk, ui.ask, ui.folders);
   root.append(ui.page);
+  placeEmpty();
+  narrow.addEventListener('change', placeEmpty);
   onChange(() => { moving = true; redraw(); moving = false; });
   redraw();
   await load();
+}
+
+function placeEmpty() {
+  if (ui?.empty) (narrow.matches ? ui.page : ui.head).append(ui.empty);
 }
 
 export function move(params, fresh) {
@@ -58,6 +65,7 @@ export function move(params, fresh) {
 }
 
 export function destroy() {
+  narrow.removeEventListener('change', placeEmpty);
   hidePaper({ still: true });
   if (location.hash.startsWith('#/doc/')) kept.at = hash;
   close();
@@ -71,7 +79,7 @@ function check() {
   const { paper, day } = where();
   if (paper && !st.rows.some((d) => d.id === paper)) {
     if (abandon()) st.ctx.toast(words.NOT_THERE);
-  } else if (day && !paper && !st.rows.some((d) => (day === 'claude' ? d.by_claude && !d.agreed_at : d.goes_at && words.dayOf(d.goes_at) === day))) {
+  } else if (day && !paper && !(day === 'claude' ? asked().length : days().some((d) => d.day === day))) {
     abandon();
   }
 }

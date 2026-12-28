@@ -64,7 +64,7 @@ test('a paper out of a laid-out day closes into that day', async ({ page }) => {
   await expect(view(page, BOILER)).toBeVisible();
   await view(page, BOILER).getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL(new RegExp(`#/trash\\?day=${day}$`));
-  await expect(page.locator(`.td-day[data-day="${day}"]`)).toBeVisible();
+  await expect(page.locator(`.td-laid[data-day="${day}"]`)).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(plain);
   await expect(page.getByRole('button', { name: 'Put away' })).toHaveCount(0);
@@ -144,8 +144,8 @@ async function backLeaves(page) {
 
 test('a day that empties takes its step with it', async ({ page }) => {
   await openAfterLibrary(page);
-  const day = await dayIn(page, 24);
-  await tray(page).locator(`.td-day[data-day="${day}"] .td-leaf`).click();
+  await page.goto(`/#/trash?day=${await dayIn(page, 24)}`);
+  await expect(page.getByRole('button', { name: 'Put away' })).toBeVisible();
   await page.getByRole('button', { name: 'Put back Appointment letter Nov 2022' }).click();
   await expect(page).toHaveURL(plain);
   await expect(page.getByRole('button', { name: 'Put away' })).toHaveCount(0);
@@ -177,4 +177,14 @@ test('two closes in the same instant take one step', async ({ page }) => {
   await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
   await expect(page).toHaveURL(plain);
   await backLeaves(page);
+});
+
+test('a search that leaves nothing of a laid-out day steps back to the Trash', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has no search over a day');
+  await open(page);
+  await page.goto(`/#/trash?day=${await dayIn(page, 24)}`);
+  await expect(page.getByRole('button', { name: 'Put away' })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search the Trash' }).fill('Car insurance');
+  await expect(page).toHaveURL(plain);
+  await expect(page.getByRole('region', { name: 'Claude asks' })).toBeVisible();
 });

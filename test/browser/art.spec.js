@@ -37,3 +37,20 @@ test('a leaf says its day, and a folder stands its first page in front', async (
   // The last drawn lies on top.
   expect(got).toEqual({ large: ['September', '1', 'Wednesday'], small: ['Sep', '1'], pages: ['3', '2', '1'] });
 });
+
+test('a long name takes two lines of the front at most, and the count stays where it was', async ({ page }) => {
+  await page.goto('/#/library');
+  const got = await page.evaluate(async () => {
+    const { bigFolder } = await import('/js/art.js');
+    return ['Car', 'Insurance and warranties of the house and of the garden'].map((name) => {
+      const el = bigFolder({ id: 2, name }, { count: '17 papers' });
+      document.body.append(el);
+      const box = (tag) => el.querySelector(`.art-cover ${tag}`).getBoundingClientRect();
+      const measured = { lines: box('b').height / 22, count: box('small').bottom - el.getBoundingClientRect().top };
+      el.remove();
+      return measured;
+    });
+  });
+  expect(got.map((m) => m.lines)).toEqual([1, 2]);
+  expect(got[1].count).toBeCloseTo(got[0].count, 0);
+});

@@ -411,3 +411,12 @@ test('with more dates than were sent the toggle says how many of how many it bri
   await page.goto('/#/library');
   await expect(page.getByRole('button', { name: 'Next 5 of 63' })).toBeVisible();
 });
+
+test('with nothing in the tray but the paper asked about, there is no Just in', async ({ page }) => {
+  await asks(page);
+  await deskAs(page, (d) => ({ ...d, newest: [], added_week: 1 }));
+  await page.goto('/#/library');
+  await expect(lab(page, 'A quick question')).toBeVisible();
+  await expect(lab(page, /^Just in/)).toHaveCount(0);
+  await expect(page.locator('.l-desk-low-tray')).toHaveCount(0);
+});

@@ -369,20 +369,22 @@ function trayParts(dates) {
 
   const slots = justIn(mode, dates);
   const week = weekButton();
+  // The one paper that just came may be the one asked about, and then there is none to head.
+  const came = slots.some(Boolean);
   if (!stacked()) {
     fill(ui.groups.ask, front ? askGroup(front) : []);
     fill(ui.groups.in, slots);
     fill(ui.lowGroup);
     ui.main.classList.remove('l-desk-empty-tray');
-    const labs = kept('labs', [heading, T.desk.added_week], () => h('div', { class: ['l-desk-labs', !heading && 'l-desk-one'] }, heading && lab(heading), lab('Just in', week)));
+    const labs = kept('labs', [heading, T.desk.added_week, came], () => h('div', { class: ['l-desk-labs', !heading && 'l-desk-one'] }, heading && lab(heading), came && lab('Just in', week)));
     return [labs, ui.main];
   }
   fill(ui.groups.ask, front ? askGroup(front) : []);
   fill(ui.groups.in);
   fill(ui.lowGroup, slots);
   const askLab = heading && kept('ask-lab', [heading], () => lab(heading));
-  const inLab = kept('in-lab', [T.desk.added_week], () => lab('Just in', week));
-  return [askLab, mode !== 'none' && ui.main, inLab, ui.low];
+  const inLab = came && kept('in-lab', [T.desk.added_week], () => lab('Just in', week));
+  return [askLab, mode !== 'none' && ui.main, inLab, came && ui.low];
 }
 
 /* ---------- the states ---------- */

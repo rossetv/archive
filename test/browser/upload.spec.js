@@ -191,9 +191,10 @@ test('the drop sign goes when a drag leaves for nowhere, however many it was tol
 test.describe('someone who may only view', () => {
   test.use({ user: 'robin' });
 
-  test('is shown no drop sign', async ({ page }) => {
+  test('is shown no Upload and no drop sign', async ({ page }) => {
     await page.goto('/#/activity');
     await expect(account(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^(Upload|Add)$/ })).toHaveCount(0);
     await drag(page, 'dragenter');
     await expect(veil(page)).toHaveCount(0);
   });

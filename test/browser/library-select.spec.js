@@ -350,6 +350,19 @@ test.describe('against the server itself', () => {
     await expect(bar(page)).toHaveCount(0);
   });
 
+  test('papers put in the Trash and brought back lie where they were', async ({ page }) => {
+    await page.unroute('**/api/bulk');
+    await open(page);
+    await expect(cards(page).nth(5)).toBeVisible();
+    const first = async () => (await cards(page).evaluateAll((all) => all.map((el) => el.dataset.id))).slice(0, 6);
+    const before = await first();
+    await pickCards(page, 1, 2, 3);
+    await button(page, 'Trash').click();
+    await expect(cards(page).nth(1)).toHaveAttribute('data-id', before[4]);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(first).toEqual(before);
+  });
+
   test('a sender or kind can be taken off several papers at once, and Undo gives them back', async ({ page }) => {
     await page.unroute('**/api/bulk');
     const read = async () => (await (await page.request.get('/api/documents?limit=60')).json()).documents;

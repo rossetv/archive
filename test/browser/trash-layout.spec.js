@@ -100,3 +100,27 @@ test('on a phone the question stands over the folders, two across, and emptying 
   expect(empty.y).toBeGreaterThanOrEqual(f.y + f.height);
   await noSidewaysScroll(page);
 });
+
+test('the folder of a paper has its first pages, read once for the page and the paper', async ({ page }) => {
+  await page.goto('/#/library');
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+  const read = await page.evaluate(async () => {
+    const filed = await window.appModule('trash/filed.js');
+    filed.forget();
+    const asked = [];
+    const ctx = {
+      me: () => ({ collections: [{ id: 2, name: 'Car' }] }),
+      api: {
+        get: async (url) => {
+          asked.push(url);
+          return url === '/api/facets' ? { collection: [{ value: '2', count: 5 }] } : { documents: [{ id: 1 }, { id: 2 }, { id: 3 }] };
+        },
+      },
+    };
+    await filed.folders(ctx, [2]);
+    const folder = await filed.folderOf(ctx, { id: 2, name: 'Car' });
+    filed.forget();
+    return { pages: folder.papers.length, lists: asked.filter((u) => u.startsWith('/api/documents')).length };
+  });
+  expect(read).toEqual({ pages: 3, lists: 1 });
+});

@@ -40,5 +40,5 @@ export async function folders(ctx, onShow = []) {
 export async function folderOf(ctx, collection) {
   if (!collection) return null;
   if (collection.id == null) return { id: 0, name: collection.name, count: null, papers: [] };
-  return (await folders(ctx)).find((f) => f.id === collection.id) || { id: collection.id, name: collection.name, count: null, papers: [] };
+  return (await folders(ctx, [collection.id])).find((f) => f.id === collection.id) || { id: collection.id, name: collection.name, count: null, papers: [] };
 }

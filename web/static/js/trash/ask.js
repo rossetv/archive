@@ -34,9 +34,12 @@ function show(box) {
 
 const showAll = (ids) => document.querySelectorAll(`[data-ids="${ids}"]`).forEach(show);
 
-async function send(box, answer, act) {
+async function send(button, answer, act) {
+  const box = button.closest('[data-ids]');
   const { ids } = box.dataset;
   if (sending.has(ids) || covered(box).some(onItsWay)) return;
+  // Safari gives a pressed button no focus, and what follows moves the focus on from the button.
+  button.focus({ preventScroll: true });
   const sent = { answer, ring: false };
   sending.set(ids, sent);
   showAll(ids);
@@ -46,7 +49,7 @@ async function send(box, answer, act) {
     showAll(ids);
   }, RING_AFTER);
   try {
-    await act();
+    await act(box);
   } finally {
     sending.delete(ids);
     showAll(ids);
@@ -89,7 +92,7 @@ export function question(papers, { size = 'page', by = false, from } = {}) {
   const trash = may('trash', ctx);
   const answer = (label, act) => h('button', {
     type: 'button', class: 'btn td-opt', 'data-answer': label, 'data-key': `${size}-${label}`,
-    onclick: (e) => { const box = e.currentTarget.closest('[data-ids]'); send(box, label, () => act(box)); },
+    onclick: (e) => send(e.currentTarget, label, act),
   }, label);
   const box = h('div', { class: ['art-note', 'td-note', `td-note-${size}`], role: 'group', 'aria-label': title, 'data-ids': ids.join(',') },
     h('h3', { class: 'td-q' }, title),
@@ -126,7 +129,7 @@ export function goes(d, { size = 'large', from } = {}) {
       h('p', null, whoAndWhen(d).map((line) => h('span', null, line))),
       d.agreed_at && may('trash', from?.ctx || st?.ctx) && h('button', {
         type: 'button', class: 'btn small td-again', 'aria-label': 'Ask again whether this paper can go', 'data-answer': 'Ask again',
-        'data-key': `${size}-again`, onclick: (e) => send(e.currentTarget.closest('[data-ids]'), 'Ask again', () => askAgain([d.id], from)),
+        'data-key': `${size}-again`, onclick: (e) => send(e.currentTarget, 'Ask again', () => askAgain([d.id], from)),
       }, 'Ask again')));
   show(box);
   return box;

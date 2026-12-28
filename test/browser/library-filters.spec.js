@@ -16,17 +16,22 @@ async function facets(page, change) {
   });
 }
 
-// The panel over the field, opened over whatever the address shows: all papers, newest first, at first.
-async function choose(page, query = '?sort=newest') {
-  const counted = page.waitForResponse((r) => r.url().includes('/api/facets'));
-  await page.goto(`/#/library${query}`);
-  await counted;
+// The panel over the field, opened over whatever the address shows.
+async function openPanel(page) {
   await page.evaluate(async () => (await window.appModule('library/more.js')).openMore(document.getElementById('q')));
   const panel = page.getByRole('dialog', { name: 'Choose papers' });
   await expect(panel.getByRole('heading', { name: 'Date on the paper' })).toBeVisible();
   // While it slides in, two boxes read one after the other can be of different moments.
   await panel.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   return panel;
+}
+
+// The same over an address, gone to first: all papers, newest first, unless told otherwise.
+async function choose(page, query = '?sort=newest') {
+  const counted = page.waitForResponse((r) => r.url().includes('/api/facets'));
+  await page.goto(`/#/library${query}`);
+  await counted;
+  return openPanel(page);
 }
 
 const part = (panel, key) => panel.locator(`[data-group="${key}"]`);
@@ -151,7 +156,8 @@ test('from the desk, nothing chosen shows all the papers, and what is chosen is 
   await expect(page).toHaveURL(/#\/library\?sort=newest$/);
   await page.goBack();
   await expect(page).toHaveURL(/#\/library$/);
-  panel = await choose(page, '');
+  // Going to the address already shown would load the page anew in WebKit.
+  panel = await openPanel(page);
   const [type] = (await get(page, '/api/facets')).type;
   await part(panel, 'type').getByRole('button', { name: new RegExp(`^${type.name}`) }).click();
   await show(panel).click();

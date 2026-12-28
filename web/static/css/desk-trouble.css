@@ -1,1 +1,45 @@
 /* What is wrong, and what to do about it. */
+
+/* ---- in the line at the top right ---- */
+button.dk-state.bad { max-width: 100%; min-height: 36px; padding: 0 var(--space-14) 0 var(--space-12); border-radius: var(--radius-pill); background: var(--colour-bad-wash); color: var(--colour-bad); font-size: var(--font-size-callout); font-weight: var(--font-weight-semibold); text-align: left; overflow-wrap: anywhere; transition: background-color var(--duration-quick); }
+@media (hover: hover) { button.dk-state.bad:hover { background: var(--colour-bad-wash-strong); } }
+button.dk-state.bad > .i { flex: none; }
+
+/* ---- alone, in the pile's place ---- */
+.dk-clear.dk-trouble { padding-inline: 20px; }
+.dk-bang { display: grid; place-items: center; width: 112px; height: 112px; border-radius: 50%; background: var(--colour-bad-wash); color: var(--colour-bad); }
+.dk-bang > .i { width: 52px; height: 52px; }
+.dk-clear.dk-trouble > h2 { max-width: 440px; font-size: var(--font-size-title-1); overflow-wrap: anywhere; }
+.dk-clear.dk-trouble > p { max-width: 400px; font-size: var(--font-size-body); line-height: 1.45; overflow-wrap: anywhere; }
+.dk-trouble > p a { color: var(--colour-accent); }
+.dk-trouble > .dk-acts { justify-content: center; }
+
+/* ---- the panel, a sheet in the desk's looks ---- */
+.sheet-layer.dk-wronglayer { place-items: start center; padding: 92px var(--space-24) var(--space-24); }
+.dk-wronglayer > .scrim { background: var(--dk-scrim); }
+.dk-wronglayer > .panel.dk-wrongpanel { display: block; width: 100%; max-width: 560px; max-height: calc(100dvh - 116px); padding: 0; border-radius: var(--radius-modal); background: var(--dk-wood-up); box-shadow: var(--dk-open-edge); backdrop-filter: none; animation: none !important; }
+.dk-wronglayer .grabber { display: none; }
+.dk-wrong { padding: 32px 36px 34px; }
+.dk-wrong section + section { margin-top: 26px; padding-top: 26px; border-top: 1px solid var(--colour-line); }
+.dk-wronglayer .dk-wrong h2 { padding-right: 44px; font-size: var(--font-size-title-2); line-height: 1.2; letter-spacing: var(--letter-spacing-title-2); color: var(--colour-text-strong); overflow-wrap: anywhere; }
+.dk-wrong .dk-why { margin-top: 8px; font-size: var(--font-size-body); }
+.dk-wrong .dk-why a { color: var(--colour-accent); }
+.dk-wrong .dk-acts { margin-top: 20px; }
+
+/* ---- the slot, while the inbox is being checked ---- */
+.dk-box:has([data-act="check"][aria-disabled="true"]) .dk-letters::before { animation: pulse var(--duration-pulse) ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .dk-box .dk-letters::before { animation: none !important; } }
+
+@media (width < 900px) {
+  .sheet-layer.dk-wronglayer { padding-inline: var(--space-16); }
+  .dk-wronglayer > .panel.dk-wrongpanel { max-width: 440px; }
+  .dk-wrong { padding: 24px 22px 26px; }
+}
+@media (width < 700px) {
+  button.dk-state.bad { min-height: var(--size-touch); margin: 6px 0 0 -4px; }
+  .sheet-layer.dk-wronglayer { padding-top: 96px; }
+}
+@media (pointer: coarse) {
+  button.dk-state.bad { min-height: var(--size-touch); }
+  .dk-wronglayer .dk-x { width: var(--size-touch); height: var(--size-touch); }
+}

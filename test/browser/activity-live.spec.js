@@ -1,3 +1,4 @@
+// The desk kept up to date, and what it says when something is wrong.
 const { test, expect } = require('./support/fixtures');
 const { newPDF } = require('./support/documents');
 const { SOON } = require('./support/helpers');
@@ -5,7 +6,9 @@ const { SOON } = require('./support/helpers');
 const doc = (id, more) => ({ id, title: `Letter ${id}`, file: `letter-${id}.pdf`, status: 'needs', pages: 1, added_at: '2026-01-05T12:00:00Z', ...more });
 const undated = (id, more) => doc(id, { fix: 'date', reason: 'No date was found', cause: 'no_date', ...more });
 const reading = (id) => doc(id, { title: '', status: 'processing', step: 1, via: { how: 'upload', by: 'Robin' } });
+const letter = (id) => ({ id, from: 'sam@example.net', subject: `Letter ${id}`, files: 1, received_at: '2026-03-04T12:00:00Z', reason: 'unknown', can_allow: true });
 const mailDown = { key: 'mail', state: 'bad', summary: 'Email inbox can’t connect', explain: 'The server did not answer.' };
+const keyRefused = { key: 'ai_anthropic', state: 'bad', summary: 'The Anthropic key isn’t working', explain: 'Anthropic refused the key.' };
 // The same part as /api/me names it.
 const meMailDown = { key: 'email', title: 'Email', state: 'bad', summary: mailDown.summary };
 
@@ -23,7 +26,7 @@ const lately = (documents) => ({ entries: documents.map((d) => ({ at: d.added_at
 
 // Answers /api/activity from `now`, which a test may change between two refreshes.
 async function activity(page, more) {
-  const server = { now: { processing: [], needs_look: [], recent: [], held: [], warnings: [], rules_need: [], ...more }, asked: 0, status: 200 };
+  const server = { now: { processing: [], needs_look: [], recent: [], held: [], warnings: [], rules_need: [], came: [], changed: [], new: false, ...more }, asked: 0, status: 200 };
   // Made-up documents have no file to picture. On the context, which still answers for one asked for as the test ends.
   await page.context().route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
   await page.route('**/api/activity**', (route) => {
@@ -35,47 +38,51 @@ async function activity(page, more) {
   return server;
 }
 
-const review = (page, n) => page.getByRole('button', { name: `Review ${n}`, exact: true });
-
 const comeBack = (page) => page.evaluate(() => dispatchEvent(new Event('focus')));
 const hide = (page, hidden) => page.evaluate((h) => {
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => h });
   document.dispatchEvent(new Event('visibilitychange'));
 }, hidden);
+const line = (page) => page.locator('.dk-state');
+const problem = (page, name) => page.getByRole('button', { name, exact: true });
+const panel = (page) => page.getByRole('dialog', { name: 'What is wrong' });
+// The pile's place, when a problem is all there is.
+const alone = (page) => page.locator('.dk-trouble');
 
-test('a refresh brings the pile up to date', async ({ page }) => {
-  const server = await activity(page, { needs_look: [undated(1)] });
+test('a refresh brings the desk up to date', async ({ page }) => {
+  const server = await activity(page, { held: [letter(1)] });
   await page.goto('/#/activity');
-  await expect(review(page, 1)).toBeVisible();
-  server.now.needs_look = [undated(2), undated(1)];
+  await expect(line(page)).toHaveText('1 letter needs you');
+  server.now.held = [letter(2), letter(1)];
   await comeBack(page);
-  await expect(review(page, 2)).toBeVisible();
+  await expect(line(page)).toHaveText('2 letters need you');
 });
 
 test('a failed refresh keeps what is shown, says so, and recovers', async ({ page, expectError }) => {
-  const server = await activity(page, { needs_look: [undated(1)] });
+  const server = await activity(page, { warnings: [mailDown] });
   await page.goto('/#/activity');
-  await expect(review(page, 1)).toBeVisible();
+  await expect(alone(page)).toBeVisible();
   server.status = 500;
   expectError(500, '/api/activity');
   await comeBack(page);
   await expect(page.getByText('Couldn’t refresh')).toBeVisible();
-  await expect(review(page, 1)).toBeVisible();
+  await expect(alone(page)).toBeVisible();
   server.status = 200;
-  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(page.getByText('Couldn’t refresh')).toHaveCount(0);
+  await expect(problem(page, mailDown.summary)).toBeVisible();
 });
 
 test('an idle page looks again after half a minute, and not while hidden', async ({ page }) => {
   await page.clock.install();
   const server = await activity(page);
   await page.goto('/#/activity');
-  await expect(page.getByText('Nothing needs you')).toBeVisible();
+  await expect(line(page)).toHaveText('All settled');
   await page.clock.runFor(20_000);
   expect(server.asked).toBe(1);
-  server.now.needs_look = [undated(1)];
+  server.now.held = [letter(1)];
   await page.clock.runFor(11_000);
-  await expect(review(page, 1)).toBeVisible();
+  await expect(line(page)).toHaveText('1 letter needs you');
   await hide(page, true);
   const before = server.asked;
   await page.clock.runFor(180_000);
@@ -84,17 +91,85 @@ test('an idle page looks again after half a minute, and not while hidden', async
   await expect.poll(() => server.asked).toBe(before + 1);
 });
 
-test('what is arriving is the first entry, under what needs a person, and one button offers to add', async ({ page }) => {
-  await activity(page, { needs_look: [undated(1)], processing: [reading(2)] });
+test('a problem is told in place of what needs the person, and pressing it says what to do', async ({ page }) => {
+  await activity(page, { held: [letter(1)], warnings: [mailDown] });
   await page.goto('/#/activity');
-  await expect(page.locator('#page h2')).toHaveText(['Needs a look', 'Lately']);
-  await expect(page.locator('#page .entry').first()).toContainText('Arriving · Uploaded by Robin');
-  await expect(page.getByRole('button', { name: /^(Upload|Add)$/ })).toHaveCount(1);
+  await expect(line(page)).toHaveText(mailDown.summary);
+  await problem(page, mailDown.summary).click();
+  await expect(panel(page)).toContainText(mailDown.explain);
+  await expect(panel(page).getByRole('link', { name: 'Open Email' })).toHaveAttribute('href', '#/settings/email');
+  await expect(panel(page).getByRole('button', { name: 'Try again now' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toHaveCount(0);
+  await expect(problem(page, mailDown.summary)).toBeFocused();
 });
 
-test('one request brings the screen and its badge, and a warning that appears reaches the pill', async ({ page }) => {
-  const held = [{ id: 9001, from: 'sam@example.net', subject: 'Letter', files: 1, received_at: '2026-03-04T12:00:00Z', reason: 'unknown', can_allow: true }];
-  const server = await activity(page, { processing: [reading(2)], needs_look: [undated(1)], held, processing_total: 3, needs_look_total: 2 });
+test('several problems are counted, and the open list follows what a refresh finds', async ({ page }) => {
+  const server = await activity(page, { warnings: [mailDown, keyRefused] });
+  await page.goto('/#/activity');
+  await problem(page, '2 things need attention').click();
+  await expect(panel(page).getByRole('heading')).toHaveText([mailDown.summary, keyRefused.summary]);
+  await expect(panel(page).getByRole('link', { name: 'Open AI' })).toHaveAttribute('href', '#/settings/ai');
+  server.now.warnings = [keyRefused];
+  await comeBack(page);
+  await expect(panel(page).getByRole('heading')).toHaveText([keyRefused.summary]);
+  server.now.warnings = [];
+  await comeBack(page);
+  await expect(panel(page)).toHaveCount(0);
+  await expect(line(page)).toHaveText('All settled');
+  await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeFocused();
+});
+
+test('a missing password is to be entered, not tried again', async ({ page }) => {
+  await activity(page, { warnings: [{ ...mailDown, fault: 'needs_password' }] });
+  await page.goto('/#/activity');
+  await expect(alone(page).getByRole('link', { name: 'Settings, Email' })).toHaveAttribute('href', '#/settings/email');
+  await expect(alone(page).getByRole('button', { name: 'Try again now' })).toHaveCount(0);
+});
+
+test('a letterbox is given what to do about an inbox that cannot connect', async ({ page }) => {
+  const server = await activity(page, { warnings: [mailDown] });
+  await page.goto('/#/activity');
+  await expect(alone(page)).toBeVisible();
+  const given = () => page.evaluate(async () => {
+    const { mailActs } = await window.appModule('activity/trouble.js');
+    const box = Object.assign(document.createElement('div'), { id: 'given' });
+    box.append(...mailActs());
+    document.getElementById('given')?.remove();
+    document.querySelector('.dk').prepend(box);
+    return [...box.children].map((el) => el.textContent);
+  });
+  expect(await given()).toEqual(['Try again now', 'What to do']);
+  await page.locator('#given').getByRole('button', { name: 'What to do' }).click();
+  await expect(panel(page)).toContainText(mailDown.explain);
+  await page.keyboard.press('Escape');
+  server.now.warnings = [{ ...mailDown, fault: 'needs_password' }];
+  await comeBack(page);
+  await expect(alone(page).getByRole('link', { name: 'Settings, Email' })).toBeVisible();
+  expect(await given()).toEqual(['Enter the password', 'What to do']);
+  server.now.warnings = [keyRefused];
+  await comeBack(page);
+  await expect(alone(page)).toContainText(keyRefused.summary);
+  expect(await given()).toEqual([]);
+});
+
+test('a refresh that changes a problem keeps the keyboard on what it was on', async ({ page }) => {
+  const server = await activity(page, { warnings: [mailDown] });
+  await page.goto('/#/activity');
+  const again = alone(page).getByRole('button', { name: 'Try again now' });
+  await again.focus();
+  server.now.warnings = [{ ...mailDown, summary: 'Email inbox refused the login' }];
+  await comeBack(page);
+  await expect(alone(page).getByRole('heading')).toHaveText('Email inbox refused the login');
+  await expect(again).toBeFocused();
+  await problem(page, 'Email inbox refused the login').focus();
+  server.now.warnings = [mailDown, keyRefused];
+  await comeBack(page);
+  await expect(problem(page, '2 things need attention')).toBeFocused();
+});
+
+test('one request brings the screen and its badge, and a warning that appears reaches the line and the pill', async ({ page }) => {
+  const server = await activity(page, { processing: [reading(2)], needs_look: [undated(1)], held: [letter(9001)], processing_total: 3, needs_look_total: 2 });
   let others = 0;
   await page.route('**/api/arrivals', (route) => { others++; return route.continue(); });
   await page.goto('/#/activity');
@@ -102,8 +177,10 @@ test('one request brings the screen and its badge, and a warning that appears re
   await meWarns(page, [meMailDown]);
   server.now.warnings = [mailDown];
   await comeBack(page);
-  await expect(page.locator('.top .health')).toContainText(mailDown.summary);
+  await expect(problem(page, mailDown.summary)).toBeVisible();
   expect(others).toBe(0);
+  await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
+  await expect(page.locator('.top .health')).toContainText(mailDown.summary);
 });
 
 test('a warning already shown does not have the account read again on each visit', async ({ page }) => {
@@ -122,16 +199,6 @@ test('a warning already shown does not have the account read again on each visit
   // The badge is set only after the warnings have been compared.
   await expect(nav.getByLabel('8 waiting')).toBeVisible();
   expect(me.asked).toBe(before);
-});
-
-test('the keyboard stays on Review when the count changes', async ({ page }) => {
-  // Retry all stands before Review, so the first button of the new card is the wrong one.
-  const server = await activity(page, { needs_look: [undated(1)], retry_ids: [1] });
-  await page.goto('/#/activity');
-  await review(page, 1).focus();
-  server.now.needs_look = [undated(2), undated(1)];
-  await comeBack(page);
-  await expect(review(page, 2)).toBeFocused();
 });
 
 test('the keyboard stays on a held message’s button when its row is built anew', async ({ page, expectError }) => {
@@ -157,7 +224,7 @@ async function inbox(page) {
   await page.route('**/api/settings/mail', (route) => route.fulfill({ json: { status: { state: 'error', checked_at: mail.checked } } }));
   await page.route('**/api/settings/mail/poll', (route) => route.fulfill({ status: 204 }));
   await page.goto('/#/activity');
-  await page.getByRole('button', { name: 'Try again now' }).click();
+  await alone(page).getByRole('button', { name: 'Try again now' }).click();
   return { server, mail };
 }
 
@@ -165,12 +232,13 @@ test('Try again now says it is still checking until the server has checked, then
   const { server, mail } = await inbox(page);
   const toasts = page.locator('.toast');
   await page.clock.runFor(12_000);
-  await expect(page.getByRole('button', { name: 'Still checking' })).toBeVisible();
+  await expect(alone(page).getByRole('button', { name: 'Still checking' })).toHaveAttribute('aria-disabled', 'true');
   await expect(toasts.filter({ hasText: /working|connected/ })).toHaveCount(0, SOON);
   server.now.warnings = [];
   mail.checked = '2026-01-05T12:00:20Z';
   await page.clock.runFor(4_000);
   await expect(toasts.filter({ hasText: 'The inbox is connected' })).toBeVisible();
+  await expect(line(page)).toHaveText('All settled');
 });
 
 test('a check that never ends is given up on in words', async ({ page }) => {
@@ -180,46 +248,67 @@ test('a check that never ends is given up on in words', async ({ page }) => {
     await page.clock.runFor(3_000);
     await expect(page.locator('.toast').filter({ hasText: 'taking a long time' })).toBeVisible({ timeout: 50 });
   }).toPass({ intervals: [50] });
-  await expect(page.getByRole('button', { name: 'Try again now' })).toBeVisible();
+  await expect(alone(page).getByRole('button', { name: 'Try again now' })).toBeVisible();
+});
+
+test('leaving while the inbox is being checked breaks nothing', async ({ page }) => {
+  await activity(page, { warnings: [mailDown] });
+  await page.route('**/api/settings/mail', (route) => route.fulfill({ json: { status: { state: 'error', checked_at: '2026-01-05T12:00:00Z' } } }));
+  let answer;
+  const sent = new Promise((resolve) => page.route('**/api/settings/mail/poll', (route) => {
+    answer = () => route.fulfill({ status: 204 });
+    resolve();
+  }));
+  await page.goto('/#/activity');
+  await alone(page).getByRole('button', { name: 'Try again now' }).click();
+  await sent;
+  await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
+  await expect(page.getByRole('heading', { name: 'Activity' })).toHaveCount(0);
+  await answer();
+  await expect(page.locator('.toasts')).toContainText('Checking the inbox now');
 });
 
 test('an upload made while scrolled down does not move what is being read', async ({ page, standin }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const server = await activity(page, { recent: Array.from({ length: 30 }, (_, i) => doc(100 + i, { status: 'ready' })) });
+  // Short, so that the desk scrolls with little on it.
+  await page.setViewportSize({ width: 390, height: 500 });
+  const server = await activity(page);
   await page.goto('/#/activity');
-  const row = page.locator('a.entry', { hasText: 'Letter 112' });
-  await row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-  const top = () => row.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const read = page.getByRole('heading', { name: 'Came in' });
+  await read.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  const top = () => read.evaluate((el) => Math.round(el.getBoundingClientRect().top));
   const before = await top();
+  // What the upload's own read finds is taller at the top than what was there.
   server.now.processing = [reading(2)];
+  server.now.warnings = [mailDown];
   // A real upload: it is after one that the browser stops holding the place by itself.
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: /^(Upload|Add)$/ }).click();
   await (await chooser).setFiles(newPDF(standin));
-  await expect(page.getByText('letter-2.pdf')).toBeAttached();
-  await expect.poll(top).toBe(before);
+  await expect(problem(page, mailDown.summary)).toBeAttached();
+  await expect.poll(async () => Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
 });
 
 test('an older answer arriving last does not replace a newer one', async ({ page }) => {
-  const server = await activity(page, { needs_look: [undated(1)] });
+  const server = await activity(page, { held: [letter(1)] });
   await page.goto('/#/activity');
-  await expect(review(page, 1)).toBeVisible();
+  await expect(line(page)).toHaveText('1 letter needs you');
   const held = [];
   await page.route('**/api/activity**', (route) => { held.push(route); });
-  const answer = (route, needs) => route.fulfill({ json: { ...server.now, needs_look: needs, needs_look_total: needs.length, processing_total: 0, lately: lately([]) } });
+  const answer = (route, letters) => route.fulfill({ json: { ...server.now, held: letters, processing_total: 0, needs_look_total: 0, lately: lately([]) } });
   const look = () => page.evaluate(() => dispatchEvent(new Event('archive:uploaded')));
   await look();
   await expect.poll(() => held.length).toBe(1);
   await look();
   await expect.poll(() => held.length).toBe(2);
-  await answer(held[1], [undated(1), undated(2), undated(3)]);
-  await expect(review(page, 3)).toBeVisible();
+  await answer(held[1], [letter(3), letter(2), letter(1)]);
+  await expect(line(page)).toHaveText('3 letters need you');
   const late = page.waitForResponse('**/api/activity**');
-  await answer(held[0], [undated(1), undated(2)]);
+  await answer(held[0], [letter(2), letter(1)]);
   await (await late).finished();
   // Another round trip, so the page has handled the late answer.
   await page.evaluate(() => fetch('/api/me'));
-  await expect(review(page, 3)).toBeVisible();
+  await expect(line(page)).toHaveText('3 letters need you');
 });
 
 // The newest fifty rows, none of which says anything about the rest.
@@ -253,49 +342,6 @@ test('one document the AI was not asked about needs a look', async ({ page }) =>
   await activity(page, { needs_look: [doc(1, { cause: 'locked' })], needs_look_causes: { locked: 1 } });
   await page.goto('/#/activity');
   await expect(page.getByText('1 needs a look')).toBeVisible();
-});
-
-test('leaving while an action is still running breaks nothing', async ({ page }) => {
-  await activity(page, { needs_look: [doc(1, { cause: 'failed', can_retry: true })], retry_ids: [1] });
-  let answer;
-  const sent = new Promise((resolve) => page.route('**/api/bulk', (route) => {
-    answer = () => route.fulfill({ json: { batch: 'b', count: 1 } });
-    resolve();
-  }));
-  await page.goto('/#/activity');
-  await page.getByRole('button', { name: 'Retry all' }).click();
-  await sent;
-  await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
-  await expect(page.getByRole('heading', { name: 'Activity' })).toHaveCount(0);
-  await answer();
-  await expect(page.locator('.toasts')).toContainText('Trying 1 document again');
-});
-
-test('a section shows only when it has something, and the keyboard stays on the page when one goes', async ({ page, expectError }) => {
-  const mail = { id: 9001, from: 'sam@example.net', subject: 'Letter', files: 1, received_at: '2026-03-04T12:00:00Z', reason: 'unknown', can_allow: true };
-  const server = await activity(page, { recent: [doc(5, { status: 'ready' })] });
-  await page.route('**/api/held/9001/drop', (route) => {
-    server.now.held = [];
-    return route.fulfill({ json: { undo: true } });
-  });
-  await page.goto('/#/activity');
-  const quiet = page.getByText('Nothing needs you. New documents file themselves.');
-  const headings = page.getByRole('heading', { name: /^(Needs a look|Held mail)/ });
-  await expect(quiet).toBeVisible();
-  await expect(headings).toHaveCount(0);
-  server.now.held = [mail];
-  await comeBack(page);
-  await expect(headings).toHaveText([/^Held mail/]);
-  await expect(quiet).toHaveCount(0);
-  await page.getByRole('button', { name: 'Discard', exact: true }).press('Enter');
-  await expect(quiet).toBeVisible();
-  await expect(headings).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /Letter 5/ })).toBeFocused();
-  server.status = 500;
-  expectError(500, '/api/activity');
-  await comeBack(page);
-  await expect(page.getByText('Couldn’t refresh')).toBeVisible();
-  await expect(quiet).toHaveCount(0);
 });
 
 test('a document’s row says when it came and how', async ({ page }) => {

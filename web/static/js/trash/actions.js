@@ -162,8 +162,12 @@ export async function putBack(ids) {
     await leave(done.map((d) => d.id), flyHome, tell);
     tell();
   }
-  // Someone else got there first: show what is really in the Trash.
-  if (st === mine && gone.length) await load();
+  // Someone else got there first: show what is really in the Trash. A grown paper that was named as gone is closed
+  // first, or the page would say a second time that it is not there.
+  if (st === mine && gone.length) {
+    if (gone.some((d) => d.id === where().paper)) await stepBack();
+    await load();
+  }
 }
 
 // from: what the answer is given from, where no Trash is on screen: { ctx, papers }.

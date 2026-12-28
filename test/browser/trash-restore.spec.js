@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll, openPage, SOON } = require('./support/helpers');
+const { noSidewaysScroll, openDetails, openPage, SOON } = require('./support/helpers');
+const { addDocument } = require('./support/documents');
 const { headers, addTrashed, paper, grow, sheet, startPicking, trashAs } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
@@ -564,4 +565,33 @@ test('a list that cannot be read after a put back leaves a very full Trash on th
   await expect(page.locator('.toast.bad')).toBeVisible();
   await expect(paper(page, 90000)).toHaveCount(0);
   await expect(paper(page, 90001)).toBeVisible();
+});
+
+test('a grown paper that had already left is named by one message', async ({ page, expectError }) => {
+  await trashAs(page, 'gone');
+  expectError(404, '/api/documents/90000/restore');
+  await page.goto('/#/trash');
+  const view = await grow(page, { id: 90000, title: 'Car service receipt Jan 2023' });
+  await view.getByRole('button', { name: 'Put it back' }).click();
+  await expect(view).toHaveCount(0);
+  await expect(paper(page, 90000)).toHaveCount(0);
+  await quiet(page);
+  await expect(said(page, '“Car service receipt Jan 2023” was no longer in the Trash')).toBeVisible();
+  await expect(said(page, 'That paper is no longer')).toHaveCount(0);
+});
+
+test('a throwing away undone while its paper is grown says only that it is back', async ({ page, standin }) => {
+  const doc = await addDocument(page, standin);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/#/doc/${doc.id}`);
+  await openDetails(page);
+  await page.getByRole('button', { name: 'Move to Trash' }).click();
+  await expect(said(page, 'is in the Trash until')).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Trash' }).click();
+  const view = await grow(page, doc);
+  await page.keyboard.press('Control+z');
+  await expect(view).toHaveCount(0);
+  await expect(paper(page, doc.id)).toHaveCount(0);
+  await expect(said(page, 'is back')).toBeVisible();
+  await expect(said(page, 'That paper is no longer')).toHaveCount(0);
 });

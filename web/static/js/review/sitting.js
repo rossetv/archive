@@ -14,8 +14,7 @@
 // view.wrong(text)    an answer to the step on show was refused or lost: true where the view says so itself. It may
 //                     do without it. With no text, what it said no longer holds.
 // view.ask(text)      asks before typed text is lost: { answer, leave, words }, words being the element with the text
-import { settles } from '../document/callout.js';
-import { composed, joinable, likeliest, pressed } from './answers.js';
+import { composed, joinable, likeliest, pressed, settles } from './answers.js';
 import { fetchAhead } from './pages.js';
 import { askOn, DOUBT, late, LEFT_IN_DOUBT, needsKey, patiently, ran, whenBack } from './pile.js';
 import { addKey } from './sheets.js';

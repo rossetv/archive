@@ -553,3 +553,15 @@ test('a yes whose answer was lost can still be undone', async ({ page, expectErr
   await page.locator('.toast', { hasText: 'go on' }).getByRole('button', { name: 'Undo' }).click();
   await expect(said(page, 'Claude’s question is back')).toBeVisible();
 });
+
+test('a list that cannot be read after a put back leaves a very full Trash on the page', async ({ page, expectError }) => {
+  await trashAs(page, 'over');
+  await page.goto('/#/trash');
+  await expect(paper(page, 90001)).toBeVisible();
+  await page.route('**/api/trash', (route) => route.fulfill({ status: 500, json: { error: 'Archive couldn’t be reached.' } }));
+  expectError(500, '/api/trash');
+  await putBack(page, 'Car service receipt Jan 2023').click();
+  await expect(page.locator('.toast.bad')).toBeVisible();
+  await expect(paper(page, 90000)).toHaveCount(0);
+  await expect(paper(page, 90001)).toBeVisible();
+});

@@ -81,8 +81,8 @@ async function leave(ids, move, landed) {
   mine.rows = mine.rows.filter((d) => !ids.includes(d.id));
   mine.total = Math.max(mine.total - ids.length, mine.rows.length);
   ids.forEach((id) => kept.picked.delete(id));
-  // More were waiting beyond the listed ones.
-  if (mine.total > mine.rows.length) {
+  // With none of the listed ones left, there is nothing to show until those beyond them come.
+  if (!mine.rows.length && mine.total) {
     mine.phase = 'loading';
     await load();
   } else redraw();
@@ -91,7 +91,7 @@ async function leave(ids, move, landed) {
     const next = order.slice(first).find(stays) ?? order.slice(0, first).reverse().find(stays);
     focus(nameOf(there ? placeOf(next) : unmoved(placeOf(next))));
   }
-  // The mark is of what was listed, which has just changed.
+  // The mark is of what was listed, which has just changed; and more may have been waiting beyond it.
   await load();
 }
 

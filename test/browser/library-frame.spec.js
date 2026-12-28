@@ -38,6 +38,17 @@ test('Household opens in piles, with its one-offs', async ({ page }) => {
   await expect.poll(() => ids(cards(page))).toEqual(answer.one_offs.map((d) => d.id));
 });
 
+test('a pile pressed lower down stands at its heading', async ({ page }) => {
+  await page.setViewportSize({ width: page.viewportSize().width, height: 420 });
+  await page.goto(`/#/library?collection=${await household(page)}&view=piles`);
+  const pile = page.locator('.l-open-pile').last();
+  await pile.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await pile.click();
+  await expect(page.locator('.l-open-count')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+});
+
 test('a pile’s link, opened afresh, brings out its papers', async ({ page }) => {
   const home = await household(page);
   const [pile] = (await get(page, `/api/piles?collection=${home}`)).piles;

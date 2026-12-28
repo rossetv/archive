@@ -156,7 +156,7 @@ test('what was opened stays first, and what narrows it comes after', async ({ pa
   await expect.poll(() => hash(page)).toBe('#/library?sort=newest');
 });
 
-test('an order picked holds for the visit, "In piles" forgets it, and a link keeps its own', async ({ page }) => {
+test('an order picked holds for lists, a folder pressed lies in piles all the same, and a link keeps its own', async ({ page }) => {
   const [first, second] = (await get(page, '/api/me')).collections;
   const list = listAsked(page);
   await goto(page, `collection=${first.id}`);
@@ -164,15 +164,20 @@ test('an order picked holds for the visit, "In piles" forgets it, and a link kee
   await expect.poll(() => list.at(-1).get('sort')).toBe('oldest');
 
   await state(page, 'open', { collection: (second ?? first).id });
-  await expect.poll(() => hash(page)).toBe(`#/library?collection=${(second ?? first).id}&sort=oldest`);
+  await expect.poll(() => hash(page)).toBe(`#/library?collection=${(second ?? first).id}&sort=oldest&view=piles`);
+  await state(page, 'open', {});
+  await expect.poll(() => list.at(-1).get('sort')).toBe('oldest');
 
   await goto(page, `collection=${first.id}&sort=title`);
   await expect.poll(() => list.at(-1).get('sort')).toBe('title');
   await state(page, 'open', { collection: first.id });
-  await expect.poll(() => hash(page)).toBe(`#/library?collection=${first.id}&sort=oldest`);
+  await expect.poll(() => hash(page)).toBe(`#/library?collection=${first.id}&sort=oldest&view=piles`);
 
+  // Picked in the folder, it lays that one out as a list; In piles brings the piles back and forgets nothing.
+  await state(page, 'narrow', 'sort', 'title');
+  await expect.poll(() => hash(page)).toBe(`#/library?collection=${first.id}&sort=title`);
   await state(page, 'narrow', 'view', 'piles');
-  await expect.poll(() => hash(page)).toBe(`#/library?collection=${first.id}&view=piles`);
+  await expect.poll(() => hash(page)).toBe(`#/library?collection=${first.id}&sort=title&view=piles`);
   await state(page, 'open', { person: (await facetsOf(page)).person[0].value });
   await expect.poll(() => hash(page)).toContain('view=piles');
 });

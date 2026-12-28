@@ -341,13 +341,13 @@ export function open(filters = {}, from) {
   S.all = !pairs.length;
   S.sort = sort ?? getSort();
   S.view = view ?? (lines ? 'lines' : '');
-  // A folder or a face pressed lies in piles until an order has been picked.
-  if (!sort && view === undefined && pairs.length === 1 && ['collection', 'person'].includes(pairs[0][0]) && !getSort()) S.view = 'piles';
+  // A folder or a face pressed lies in piles, whatever order was picked for another list.
+  if (!sort && view === undefined && pairs.length === 1 && ['collection', 'person'].includes(pairs[0][0])) S.view = 'piles';
   return M.commit();
 }
 
 // Adds to what is chosen. A year or No date takes the place of the one before. 'sort' and 'view' set the order and
-// the view: a picked order holds for the visit, and picking piles forgets it.
+// the view: a picked order holds for the visit, for lists and searches.
 export function narrow(key, value) {
   value = String(value);
   if (key === 'sort') {
@@ -357,10 +357,13 @@ export function narrow(key, value) {
     if (S.view === 'piles') S.view = '';
   } else if (key === 'view') {
     S.view = value;
-    if (value === 'piles') { S.sort = null; setSort(null); }
   } else {
     if (key === 'year' || key === 'date') { valuesOf('year').clear(); S.noDate = false; }
-    if (key === 'pile') S.pile.clear();
+    if (key === 'pile') {
+      S.pile.clear();
+      // Pressed from further down, its heading would be left above the window.
+      scrollTo(0, 0);
+    }
     const at = S.order.find(([k]) => k === key);
     // In the place of the one it replaces, so that what was opened stays first.
     if (at && (key === 'year' || key === 'pile')) at[1] = value;

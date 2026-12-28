@@ -99,9 +99,10 @@ test('someone who does not see every collection gets them read only, without the
   const sam = (await call(page, 'GET', '/api/users')).users.find((u) => u.name.startsWith('Sam'));
   await call(page, 'PATCH', `/api/users/${sam.id}`, { name: sam.name, email: sam.email, group_ids: [made.id], version: sam.version });
   const [cookie] = await context.cookies();
+  // Alex's library is still fetching its thumbnails, which the server would refuse Sam.
+  await page.goto('about:blank');
   await context.addCookies([{ ...cookie, value: standin.info.sam.session }]);
   // The first page of a person new to this tab is the library, whatever was asked for.
-  await page.goto('about:blank');
   await page.goto('/#/library');
   await expect(page.getByRole('button', { name: 'Account: Sam' })).toBeVisible();
   await open(page);

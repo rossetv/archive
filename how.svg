@@ -1,0 +1,206 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="724" viewBox="0 0 830 724" role="img" aria-label="How the new Settings works. You open the board. Its tiles are filled from the server’s settings and the last letter. A tile grows into a panel and closes back to the board; in it, each detail has an example. An everyday setting saves by itself. A server setting is tested, then saved; when it is refused, nothing is saved and what you typed stays. A problem shows on its tile and at the top right, and one press leads to the field."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.play{opacity:0;animation:8s linear infinite}
+@keyframes k0{0%,6.25%{opacity:0}8.75%,10.63%{opacity:1}13.13%,100%{opacity:0}}@keyframes k1{0%,9.38%{opacity:0;stroke-dashoffset:80}9.63%{opacity:1;stroke-dashoffset:80}11.88%,15.63%{opacity:1;stroke-dashoffset:0}19.38%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,9.38%{transform:translate(372px,232px);opacity:0}9.75%{transform:translate(372px,232px);opacity:1}11.88%{transform:translate(372px,312px);opacity:1}14.37%,100%{transform:translate(372px,312px);opacity:0}}@keyframes k3{0%,11.88%{opacity:0}14.37%,16.25%{opacity:1}18.75%,100%{opacity:0}}@keyframes k4{0%,15%{opacity:0;stroke-dashoffset:298.5}15.25%{opacity:1;stroke-dashoffset:298.5}18.75%,22.5%{opacity:1;stroke-dashoffset:0}26.25%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k5{0%,15%{transform:translate(350px,430px);opacity:0}15.38%{transform:translate(350px,430px);opacity:1}15.68%{transform:translate(350px,457px);opacity:1}15.76%{transform:translate(347.8px,463.8px);opacity:1}15.84%{transform:translate(341px,466px);opacity:1}18.19%{transform:translate(133px,466px);opacity:1}18.27%{transform:translate(126.3px,468.3px);opacity:1}18.35%{transform:translate(124px,475px);opacity:1}18.75%{transform:translate(124px,510px);opacity:1}21.25%,100%{transform:translate(124px,510px);opacity:0}}@keyframes k6{0%,18.75%{opacity:0}21.25%,25%{opacity:1}27.5%,100%{opacity:0}}@keyframes k7{0%,23.75%{opacity:0;stroke-dashoffset:1228.7}24%{opacity:1;stroke-dashoffset:1228.7}30.63%,34.38%{opacity:1;stroke-dashoffset:0}38.13%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k8{0%,23.75%{transform:translate(124px,614px);opacity:0}24.13%{transform:translate(124px,614px);opacity:1}24.26%{transform:translate(124px,641px);opacity:1}24.3%{transform:translate(126.3px,647.8px);opacity:1}24.34%{transform:translate(133px,650px);opacity:1}27.88%{transform:translate(800px,650px);opacity:1}27.91%{transform:translate(806.8px,647.8px);opacity:1}27.95%{transform:translate(809px,641px);opacity:1}30.49%{transform:translate(809px,161px);opacity:1}30.52%{transform:translate(806.8px,154.3px);opacity:1}30.56%{transform:translate(800px,152px);opacity:1}30.63%{transform:translate(788px,152px);opacity:1}33.13%,100%{transform:translate(788px,152px);opacity:0}}@keyframes k9{0%,30.63%{opacity:0}33.13%,34.38%{opacity:1}36.88%,100%{opacity:0}}@keyframes k10{0%,33.13%{opacity:0;stroke-dashoffset:74}33.38%{opacity:1;stroke-dashoffset:74}35.63%,39.38%{opacity:1;stroke-dashoffset:0}43.13%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k11{0%,33.13%{transform:translate(596px,142px);opacity:0}33.5%{transform:translate(596px,142px);opacity:1}35.63%{transform:translate(522px,142px);opacity:1}38.13%,100%{transform:translate(522px,142px);opacity:0}}@keyframes k12{0%,35.63%{opacity:0}38.13%,40.63%{opacity:1}43.13%,100%{opacity:0}}@keyframes k13{0%,44.38%{opacity:0}46.88%,50%{opacity:1}52.5%,100%{opacity:0}}@keyframes k14{0%,48.75%{opacity:0;stroke-dashoffset:74}49%{opacity:1;stroke-dashoffset:74}51.25%,55%{opacity:1;stroke-dashoffset:0}58.75%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k15{0%,48.75%{transform:translate(522px,546px);opacity:0}49.13%{transform:translate(522px,546px);opacity:1}51.25%{transform:translate(596px,546px);opacity:1}53.75%,100%{transform:translate(596px,546px);opacity:0}}@keyframes k16{0%,51.25%{opacity:0}53.75%,58.75%{opacity:1}61.25%,100%{opacity:0}}@keyframes k17{0%,57.5%{opacity:0;stroke-dashoffset:74}57.75%{opacity:1;stroke-dashoffset:74}60%,63.75%{opacity:1;stroke-dashoffset:0}67.5%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k18{0%,57.5%{transform:translate(596px,590px);opacity:0}57.88%{transform:translate(596px,590px);opacity:1}60%{transform:translate(522px,590px);opacity:1}62.5%,100%{transform:translate(522px,590px);opacity:0}}@keyframes k19{0%,60%{opacity:0}62.5%,65%{opacity:1}67.5%,100%{opacity:0}}@keyframes k20{0%,68.75%{opacity:0}71.25%,73.13%{opacity:1}75.63%,100%{opacity:0}}@keyframes k21{0%,71.88%{opacity:0;stroke-dashoffset:278.2}72.13%{opacity:1;stroke-dashoffset:278.2}76.25%,80%{opacity:1;stroke-dashoffset:0}83.75%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k22{0%,71.88%{transform:translate(306px,212px);opacity:0}72.25%{transform:translate(306px,212px);opacity:1}74.74%{transform:translate(133px,212px);opacity:1}74.84%{transform:translate(126.3px,214.3px);opacity:1}74.94%{transform:translate(124px,221px);opacity:1}76.25%{transform:translate(124px,312px);opacity:1}78.75%,100%{transform:translate(124px,312px);opacity:0}}@keyframes k23{0%,76.25%{opacity:0}78.75%,83.75%{opacity:1}86.25%,100%{opacity:0}}@keyframes k24{0%,82.5%{opacity:0;stroke-dashoffset:82}82.75%{opacity:1;stroke-dashoffset:82}85%,88.75%{opacity:1;stroke-dashoffset:0}92.5%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k25{0%,82.5%{transform:translate(224px,371px);opacity:0}82.88%{transform:translate(224px,371px);opacity:1}85%{transform:translate(306px,371px);opacity:1}87.5%,100%{transform:translate(306px,371px);opacity:0}}@keyframes k26{0%,85%{opacity:0}87.5%,91.25%{opacity:1}93.75%,100%{opacity:0}}@keyframes k27{0%,6.25%{opacity:0}8.75%,40.63%{opacity:1}43.13%,100%{opacity:0}}@keyframes k28{0%,44.38%{opacity:0}46.88%,65%{opacity:1}67.5%,100%{opacity:0}}@keyframes k29{0%,68.75%{opacity:0}71.25%,91.25%{opacity:1}93.75%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="723" rx="14" class="page"/>
+<text x="24" y="40" textLength="290.6" class="f-title c-ink">How the new Settings works</text>
+<text x="24" y="63" textLength="521.8" class="f-sub c-quiet">Everyday settings save by themselves. The mailbox and AI keys are tested first.</text>
+<circle cx="29" cy="85.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k27">
+<circle cx="29" cy="85.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="43" y="90" textLength="267.4" class="f-label c-blue">A setting saves itself, and the board shows it.</text>
+<circle cx="341.4" cy="85.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k28">
+<circle cx="341.4" cy="85.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="355.4" y="90" textLength="332.9" class="f-label c-blue">A mailbox password is refused, and still there to correct.</text>
+<circle cx="29" cy="105.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k29">
+<circle cx="29" cy="105.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="43" y="110" textLength="328.4" class="f-label c-blue">The mailbox stops working: one press leads to the field.</text>
+<g transform="translate(0 48)">
+<rect x="24" y="101.5" width="200" height="88" rx="10" class="shade"/>
+<rect x="24" y="100" width="200" height="88" rx="10" class="card"/>
+<rect x="36" y="110.5" width="26" height="26" rx="7.3" class="solid-grey"/>
+<g transform="translate(40.7 115.2) scale(0.693)" class="icon s-white"><circle cx="12" cy="7.8" r="4"/><path d="M4.4 20.4a7.6 7.6 0 0 1 15.2 0"/></g>
+<text x="71" y="128" textLength="23.5" class="f-bold c-ink">You</text>
+<text x="36" y="155.5" textLength="108.1" class="f-small c-quiet">Open Settings on a</text>
+<text x="36" y="172" textLength="121.6" class="f-small c-quiet">computer or a phone.</text>
+<rect x="306" y="101.5" width="216" height="132" rx="10" class="shade"/>
+<rect x="306" y="100" width="216" height="132" rx="10" class="tint-blue marked"/>
+<rect x="318" y="116" width="26" height="26" rx="7.3" class="solid-blue"/>
+<g transform="translate(322.7 120.7) scale(0.693)" class="icon s-white"><rect x="3.6" y="3.6" width="7" height="7" rx="1.6"/><rect x="13.4" y="3.6" width="7" height="7" rx="1.6"/><rect x="3.6" y="13.4" width="7" height="7" rx="1.6"/><rect x="13.4" y="13.4" width="7" height="7" rx="1.6"/></g>
+<text x="353" y="133.5" textLength="64.2" class="f-bold c-ink">The board</text>
+<text x="318" y="161" textLength="156.8" class="f-small c-quiet">Each tile asks for itself, so a</text>
+<text x="318" y="177.5" textLength="168.6" class="f-small c-quiet">slow or failed one holds up no</text>
+<text x="318" y="194" textLength="138.1" class="f-small c-quiet">other. Quick tiles appear</text>
+<text x="318" y="210.5" textLength="110.7" class="f-small c-quiet">together, complete.</text>
+<rect x="596" y="101.5" width="192" height="120" rx="10" class="shade"/>
+<rect x="596" y="100" width="192" height="120" rx="10" class="card"/>
+<rect x="608" y="110" width="26" height="26" rx="7.3" class="solid-grey"/>
+<g transform="translate(612.7 114.7) scale(0.693)" class="icon s-white"><ellipse cx="12" cy="6.4" rx="7.6" ry="2.9"/><path d="M4.4 6.4v11.2c0 1.6 3.4 2.9 7.6 2.9s7.6-1.3 7.6-2.9V6.4M4.4 12c0 1.6 3.4 2.9 7.6 2.9s7.6-1.3 7.6-2.9"/></g>
+<text x="643" y="127.5" textLength="67.5" class="f-bold c-ink">The server</text>
+<text x="608" y="155" textLength="135.8" class="f-small c-quiet">Keeps the settings, with</text>
+<text x="608" y="171.5" textLength="126.8" class="f-small c-quiet">the same permissions,</text>
+<text x="608" y="188" textLength="102.5" class="f-small c-quiet">limits and refusals</text>
+<text x="608" y="204.5" textLength="56.5" class="f-small c-quiet">as before.</text>
+<rect x="24" y="313.5" width="200" height="118" rx="10" class="shade"/>
+<rect x="24" y="312" width="200" height="118" rx="10" class="tint-blue marked"/>
+<rect x="36" y="329.3" width="26" height="26" rx="7.3" class="solid-blue"/>
+<g transform="translate(40.7 333.9) scale(0.693)" class="icon s-white"><path d="M6 16.6V11a6 6 0 0 1 12 0v5.6l1.6 1.6H4.4zM10 20.6h4"/></g>
+<text x="71" y="346.8" textLength="101.4" class="f-bold c-ink">What needs you</text>
+<text x="36" y="374.3" textLength="157.8" class="f-small c-quiet">A problem shows on its own</text>
+<text x="36" y="390.8" textLength="132.9" class="f-small c-quiet">tile and at the top right,</text>
+<text x="36" y="407.3" textLength="107.1" class="f-small c-quiet">with what to press.</text>
+<rect x="306" y="313.5" width="216" height="118" rx="10" class="shade"/>
+<rect x="306" y="312" width="216" height="118" rx="10" class="tint-blue marked"/>
+<rect x="318" y="329.3" width="26" height="26" rx="7.3" class="solid-blue"/>
+<g transform="translate(322.7 333.9) scale(0.693)" class="icon s-white"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="353" y="346.8" textLength="62" class="f-bold c-ink">The panel</text>
+<text x="318" y="374.3" textLength="152.4" class="f-small c-quiet">Grows out of its tile. One is</text>
+<text x="318" y="390.8" textLength="165" class="f-small c-quiet">open at a time, and it asks its</text>
+<text x="318" y="407.3" textLength="95.5" class="f-small c-quiet">questions inside.</text>
+<rect x="596" y="313.5" width="192" height="118" rx="10" class="shade"/>
+<rect x="596" y="312" width="192" height="118" rx="10" class="tint-blue marked"/>
+<rect x="608" y="321" width="26" height="26" rx="7.3" class="solid-blue"/>
+<g transform="translate(612.7 325.7) scale(0.693)" class="icon s-white"><path d="M2.8 12c4.6-7.2 13.8-7.2 18.4 0-4.6 7.2-13.8 7.2-18.4 0z"/><circle cx="12" cy="12" r="2.7"/></g>
+<text x="643" y="338.5" textLength="88.1" class="f-bold c-ink">The last letter</text>
+<text x="608" y="366" textLength="139.8" class="f-small c-quiet">And an example for each</text>
+<text x="608" y="382.5" textLength="88.7" class="f-small c-quiet">detail: from real</text>
+<text x="608" y="399" textLength="140.4" class="f-small c-quiet">documents you may see,</text>
+<text x="608" y="415.5" textLength="105.8" class="f-small c-quiet">with no AI request.</text>
+<rect x="24" y="511.5" width="200" height="104" rx="10" class="shade"/>
+<rect x="24" y="510" width="200" height="104" rx="10" class="card marked"/>
+<rect x="36" y="528.5" width="26" height="26" rx="7.3" class="solid-blue"/>
+<g transform="translate(40.7 533.2) scale(0.693)" class="icon s-white"><path d="M3.6 8h16.8M3.6 16h16.8M7 5.4v5.2M15.4 13.4v5.2"/></g>
+<text x="71" y="546" textLength="125.9" class="f-bold c-ink">An everyday setting</text>
+<text x="36" y="573.5" textLength="115.1" class="f-small c-quiet">Saves by itself when</text>
+<text x="36" y="590" textLength="155.7" class="f-small c-quiet">changed, and says “Saved”.</text>
+<rect x="306" y="511.5" width="216" height="104" rx="10" class="shade"/>
+<rect x="306" y="510" width="216" height="104" rx="10" class="card marked"/>
+<rect x="318" y="520.3" width="26" height="26" rx="7.3" class="solid-blue"/>
+<g transform="translate(322.7 524.9) scale(0.693)" class="icon s-white"><rect x="5" y="10.8" width="14" height="9.6" rx="2.2"/><path d="M8.2 10.8V7.7a3.8 3.8 0 0 1 7.6 0v3.1M12 14.6v2.2"/></g>
+<text x="353" y="537.8" textLength="100.5" class="f-bold c-ink">A server setting</text>
+<text x="318" y="565.3" textLength="141.5" class="f-small c-quiet">The mailbox or an AI key:</text>
+<text x="318" y="581.8" textLength="123.8" class="f-small c-quiet">tested and saved with</text>
+<text x="318" y="598.3" textLength="58.9" class="f-small c-quiet">one press.</text>
+<rect x="596" y="511.5" width="192" height="104" rx="10" class="shade"/>
+<rect x="596" y="510" width="192" height="104" rx="10" class="card marked"/>
+<rect x="608" y="520.3" width="26" height="26" rx="7.3" class="solid-blue"/>
+<g transform="translate(612.7 524.9) scale(0.693)" class="icon s-white"><path d="M6.8 6.8l10.4 10.4M17.2 6.8L6.8 17.2"/></g>
+<text x="643" y="537.8" textLength="114.2" class="f-bold c-ink">When it is refused</text>
+<text x="608" y="565.3" textLength="145.1" class="f-small c-quiet">Nothing is saved. You see</text>
+<text x="608" y="581.8" textLength="104.1" class="f-small c-quiet">why, and what you</text>
+<text x="608" y="598.3" textLength="69" class="f-small c-quiet">typed stays.</text>
+<path d="M224 142L306 142" class="line"/>
+<path d="M301.2 138.4L306 142L301.2 145.6" class="line"/>
+<text x="265" y="133" text-anchor="middle" textLength="39" class="f-small c-quiet">open it</text>
+<path d="M596 142L522 142" class="line"/>
+<path d="M526.8 138.4L522 142L526.8 145.6" class="line"/>
+<text x="559" y="133" text-anchor="middle" textLength="45.4" class="f-small c-quiet">settings</text>
+<path d="M596 345L568 345Q559 345 559 336L559 215Q559 206 550 206L522 206" class="line"/>
+<path d="M526.8 202.4L522 206L526.8 209.6" class="line"/>
+<path d="M596 402L522 402" class="line"/>
+<path d="M526.8 398.4L522 402L526.8 405.6" class="line"/>
+<text x="559" y="393" text-anchor="middle" textLength="53.5" class="f-small c-quiet">examples</text>
+<text x="571" y="262" textLength="51.6" class="f-small c-quiet">the letter</text>
+<path d="M306 212L133 212Q124 212 124 221L124 312" class="line"/>
+<path d="M120.4 307.2L124 312L127.6 307.2" class="line"/>
+<text x="136" y="262" textLength="56.5" class="f-small c-quiet">a problem</text>
+<path d="M372 232L372 312" class="line"/>
+<path d="M368.4 307.2L372 312L375.6 307.2" class="line"/>
+<text x="360" y="276" text-anchor="end" textLength="61.6" class="f-small c-quiet">press a tile</text>
+<path d="M456 312L456 232" class="line"/>
+<path d="M452.4 236.8L456 232L459.6 236.8" class="line"/>
+<text x="444" y="276" text-anchor="end" textLength="40.7" class="f-small c-quiet">close it</text>
+<path d="M224 371L306 371" class="line"/>
+<path d="M301.2 367.4L306 371L301.2 374.6" class="line"/>
+<text x="265" y="345" text-anchor="middle" textLength="58.9" class="f-small c-quiet">one press,</text>
+<text x="265" y="361" text-anchor="middle" textLength="61" class="f-small c-quiet">to the field</text>
+<path d="M350 430L350 457Q350 466 341 466L133 466Q124 466 124 475L124 510" class="line"/>
+<path d="M120.4 505.2L124 510L127.6 505.2" class="line"/>
+<text x="136" y="456" textLength="148.6" class="f-small c-quiet">a switch, a name, a choice</text>
+<path d="M414 430L414 510" class="line"/>
+<path d="M410.4 505.2L414 510L417.6 505.2" class="line"/>
+<text x="426" y="474" textLength="150.5" class="f-small c-quiet">a password or a key, typed</text>
+<path d="M522 546L596 546" class="line"/>
+<path d="M591.2 542.4L596 546L591.2 549.6" class="line"/>
+<text x="559" y="537" text-anchor="middle" textLength="43.1" class="f-small c-quiet">refused</text>
+<path d="M596 590L522 590" class="line"/>
+<path d="M526.8 586.4L522 590L526.8 593.6" class="line"/>
+<text x="559" y="581" text-anchor="middle" textLength="51.6" class="f-small c-quiet">correct it</text>
+<path d="M414 614L414 650" class="line"/>
+<path d="M124 614L124 641Q124 650 133 650L800 650Q809 650 809 641L809 161Q809 152 800 152L788 152" class="line"/>
+<path d="M792.8 148.4L788 152L792.8 155.6" class="line"/>
+<text x="136" y="640" textLength="103.3" class="f-small c-quiet">the change, saved</text>
+<text x="426" y="640" textLength="127.5" class="f-small c-quiet">the test passed: saved</text>
+<g class="play" style="animation-name:k0">
+<rect x="305" y="99" width="218" height="134" rx="11" class="ring l-blue"/>
+</g>
+<path d="M372 232L372 312" stroke-dasharray="80" class="play hot l-blue" style="animation-name:k1"/>
+<g class="play" style="animation-name:k2"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k3">
+<rect x="305" y="311" width="218" height="120" rx="11" class="ring l-blue"/>
+</g>
+<path d="M350 430L350 457Q350 466 341 466L133 466Q124 466 124 475L124 510" stroke-dasharray="298.5" class="play hot l-blue" style="animation-name:k4"/>
+<g class="play" style="animation-name:k5"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k6">
+<rect x="23" y="509" width="202" height="106" rx="11" class="ring l-blue"/>
+</g>
+<path d="M124 614L124 641Q124 650 133 650L800 650Q809 650 809 641L809 161Q809 152 800 152L788 152" stroke-dasharray="1228.7" class="play hot l-blue" style="animation-name:k7"/>
+<g class="play" style="animation-name:k8"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k9">
+<rect x="595" y="99" width="194" height="122" rx="11" class="ring l-grey"/>
+</g>
+<path d="M596 142L522 142" stroke-dasharray="74" class="play hot l-blue" style="animation-name:k10"/>
+<g class="play" style="animation-name:k11"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k12">
+<rect x="305" y="99" width="218" height="134" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k13">
+<rect x="305" y="509" width="218" height="106" rx="11" class="ring l-blue"/>
+</g>
+<path d="M522 546L596 546" stroke-dasharray="74" class="play hot l-blue" style="animation-name:k14"/>
+<g class="play" style="animation-name:k15"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k16">
+<rect x="595" y="509" width="194" height="106" rx="11" class="ring l-blue"/>
+</g>
+<path d="M596 590L522 590" stroke-dasharray="74" class="play hot l-blue" style="animation-name:k17"/>
+<g class="play" style="animation-name:k18"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k19">
+<rect x="305" y="509" width="218" height="106" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k20">
+<rect x="305" y="99" width="218" height="134" rx="11" class="ring l-blue"/>
+</g>
+<path d="M306 212L133 212Q124 212 124 221L124 312" stroke-dasharray="278.2" class="play hot l-blue" style="animation-name:k21"/>
+<g class="play" style="animation-name:k22"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k23">
+<rect x="23" y="311" width="202" height="120" rx="11" class="ring l-blue"/>
+</g>
+<path d="M224 371L306 371" stroke-dasharray="82" class="play hot l-blue" style="animation-name:k24"/>
+<g class="play" style="animation-name:k25"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k26">
+<rect x="305" y="311" width="218" height="120" rx="11" class="ring l-blue"/>
+</g>
+<rect x="460.9" y="89" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="470.9" y="104.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="162.9" y="301" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="172.9" y="316.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="460.9" y="301" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="470.9" y="316.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="726.9" y="301" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="736.9" y="316.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="132.9" y="499" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="142.9" y="514.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="430.9" y="499" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="440.9" y="514.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="696.9" y="499" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="706.9" y="514.2" textLength="51" class="f-label c-blue">changed</text>
+</g>
+</svg>

@@ -198,15 +198,12 @@ function pileLine(list) {
   return list.some((d) => d.agreed_at) ? 'for different reasons' : movedOn(list[0]);
 }
 
-// Where a file's name may break: after an underscore and before its ending.
-const wraps = (name) => name.split(/(?<=_)|(?=\.\w+$)/).flatMap((part, i) => (i ? [h('wbr'), part] : [part]));
-
 const title = (d, small) => h('button', {
   type: 'button', tabindex: '-1', 'data-for': d.id, title: d.title,
   onclick: (e) => (may('restore') && (kept.picking || e.metaKey || e.ctrlKey) ? toggleAll([d.id]) : placeOf(d.id)?.querySelector('.td-face').click()),
   onpointerenter: (e) => points(e) && placeOf(d.id)?.classList.add('td-hot'),
   onpointerleave: () => placeOf(d.id)?.classList.remove('td-hot'),
-}, small ?? wraps(d.title));
+}, small ?? d.title);
 
 const appear = (el) => {
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });

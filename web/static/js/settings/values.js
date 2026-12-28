@@ -73,6 +73,8 @@ export async function values(p, detail, { changed }) {
   let anchor = null; // the last row ticked by itself, where a range starts
   let asked = 0;
   let question = null;
+  let number = ''; // what is typed for a new one, over any redraw
+  const renaming = new Map(); // by value: a rename waits for the one before, or the older could land last
   const picked = new Set();
 
   const find = h('input', { class: 'field compact find', type: 'search', 'aria-label': 'Find' });
@@ -213,19 +215,23 @@ export async function values(p, detail, { changed }) {
     if (await load()) await changed();
   };
 
-  const rename = async (v, input) => {
+  // last.sent is what was last sent for the field, which may be newer than the row it was drawn from.
+  const rename = async (v, input, last) => {
     const typed = input.value.trim();
-    const was = isId ? v.own || v.of || '' : v.name;
+    const was = last.sent;
     if (typed === was) return;
     // An account's name left empty goes back to its sender's.
     if (!typed && !(isId && v.own)) { input.value = was; p.settle(input); return; }
-    const sent = api.post(`${base}/${v.id}/rename`, { name: typed });
+    last.sent = typed;
+    const sent = (renaming.get(v.id) || Promise.resolve()).catch(() => {}).then(() => api.post(`${base}/${v.id}/rename`, { name: typed }));
+    renaming.set(v.id, sent);
     p.sending(input.parentElement, sent);
     try {
       await sent;
     } catch (e) {
+      last.sent = was;
       if (!p.open) return;
-      if (e.unanswered) p.unsaved({ again: () => rename(v, input) });
+      if (e.unanswered) p.unsaved({ again: () => rename(v, input, last) });
       else p.refuse(capital(e.message), input.parentElement);
       return;
     }
@@ -250,7 +256,7 @@ export async function values(p, detail, { changed }) {
   };
 
   const addNumber = (v) => {
-    const id = h('input', { class: 'field compact', 'aria-label': 'ID', placeholder: 'A number, such as 1234 5678' });
+    const id = h('input', { class: 'field compact', value: number, 'aria-label': 'ID', placeholder: 'A number, such as 1234 5678', oninput: () => { number = id.value; } });
     const add = button('Add', () => busy(add, async () => {
       if (!id.value.trim()) { id.focus(); return; }
       try {
@@ -263,15 +269,17 @@ export async function values(p, detail, { changed }) {
       p.saved();
       p.changed('filing');
       adding = null;
+      number = '';
       if (await load()) await changed();
     }), 'small');
-    return [h('div', { class: 'add-line' }, id, add, button('Cancel', () => { adding = null; draw(); }, 'small ghost')),
+    return [h('div', { class: 'add-line' }, id, add, button('Cancel', () => { adding = null; number = ''; draw(); }, 'small ghost')),
       h('p', { class: 'hint' }, `Documents that carry it are filed under ${called(v)} too. Spaces and dashes make no difference.`)];
   };
 
   const open = (v) => {
     editing = v.id;
     adding = null;
+    number = '';
     draw();
     list.querySelector('.sb-editing input')?.select();
   };
@@ -279,7 +287,8 @@ export async function values(p, detail, { changed }) {
   const editRow = (v) => {
     const also = (isId ? v.ids : v.also) || [];
     const input = h('input', { class: 'field compact', value: isId ? v.own || v.of || '' : v.name, placeholder: isId ? v.ids[0] : '', maxlength: 200, 'aria-label': 'Name' });
-    input.addEventListener('change', () => rename(v, input));
+    const last = { sent: input.value };
+    input.addEventListener('change', () => rename(v, input, last));
     const box = h('div');
     const others = all.filter((x) => x.id !== v.id);
     const same = full && others.length > 0 && menu('Same as…', [['', 'Same as…'], ...others.map((x) => [String(x.id), called(x)])], '', (id) => {
@@ -288,7 +297,7 @@ export async function values(p, detail, { changed }) {
       if (into) merge([v], into, box);
     }, 'compact auto');
     box.append(...[
-      h('div', { class: 'sb-edit' }, input, same,
+      h('div', { class: 'sb-edit', 'data-now': true }, input, same,
         full && iconButton(`Delete ${called(v)}`, 'trash', () => remove([v], box)),
         iconButton('Done', 'check', () => { editing = null; draw(); })),
       also.length > 0 && h('div', { class: 'sb-also' }, h('span', { class: 'hint' }, isId ? 'Its numbers' : 'Also written as'),
@@ -307,7 +316,7 @@ export async function values(p, detail, { changed }) {
     const second = isId ? [(v.ids || []).join(' · '), v.own && v.of && `from ${v.of}`].filter(Boolean).join(' · ') : (v.also?.length ? `also ${v.also.join(', ')}` : '');
     if (picking) {
       return h('li', null, h('button', {
-        type: 'button', role: 'checkbox', 'aria-checked': String(picked.has(v.id)), 'aria-label': called(v),
+        type: 'button', role: 'checkbox', 'data-now': true, 'aria-checked': String(picked.has(v.id)), 'aria-label': called(v),
         // Shift would select the words between the two clicks.
         onmousedown: (e) => { if (e.shiftKey) e.preventDefault(); },
         onclick: (e) => {
@@ -360,7 +369,7 @@ export async function values(p, detail, { changed }) {
         : 'Names show here when they are used only on documents you can see. Someone who can view every collection sees all of them.'),
       picking && bar(shown),
       sought && !shown.length && h('p', { class: 'hint' }, 'Nothing matches.'),
-      shown.length > 0 && h('ul', { class: 'names', 'data-now': true }, shown.slice(0, showAll ? undefined : AT_A_TIME).map((v) => row(v, shown))),
+      shown.length > 0 && h('ul', { class: 'names' }, shown.slice(0, showAll ? undefined : AT_A_TIME).map((v) => row(v, shown))),
       !showAll && shown.length > AT_A_TIME && button(`Show all ${count(shown.length)}`, () => { showAll = true; draw(); }, 'small ghost'),
     ];
   }

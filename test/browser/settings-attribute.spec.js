@@ -104,7 +104,7 @@ test.describe('changing', () => {
     await expect(panel(page)).toContainText('Also in 1 collection you can’t see. It stays.');
     await expect(panel(page)).not.toContainText(hidden.name);
     await page.getByRole('button', { name: 'Ask me' }).click();
-    await expect(page.locator('.saved-mark.on')).toBeVisible();
+    await expect(page.locator('.saved-mark.on:not(.busy)')).toBeVisible();
     expect(await stored()).toEqual([false, [hidden.id]]);
   });
 
@@ -138,7 +138,7 @@ test.describe('changing', () => {
     await api(page, 'patch', `/api/attributes/${key}`, { rule: 'Theirs.' });
     // Another save of the same detail reads theirs, which the field still does not show.
     await page.getByRole('button', { name: 'Ask me' }).click();
-    await expect(page.locator('.saved-mark.on')).toBeVisible();
+    await expect(page.locator('.saved-mark.on:not(.busy)')).toBeVisible();
     await rule(page).fill('Mine.');
     await rule(page).press('Enter');
     await expect(panel(page).getByRole('alert')).toContainText('Someone else changed this');

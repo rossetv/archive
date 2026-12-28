@@ -19,9 +19,6 @@ const CHOICES = { text: 'A few words', id: 'A number that comes back' };
 // A few words first: it is what a new one starts as.
 const ORDER = ['text', ...KINDS.filter((k) => k !== 'text')];
 
-// Kept for the modules that import it until they are gone.
-export async function attributes() {}
-
 // runs is what goes through the filed documents. It stands under the list and is never moved, so that a redraw takes
 // nothing from a question asked in it.
 export async function details(el, p, { key, changed, runs } = {}) {
@@ -73,12 +70,14 @@ export async function details(el, p, { key, changed, runs } = {}) {
     return all > 1 ? `${all} collections` : seen[0] || 'another collection';
   };
 
-  const turnOn = async (a, chip) => {
-    const got = await saveNow(p, `attribute/${a.key}`, (c) => { c.on = true; }, { at: chip });
-    if (!got) return;
-    await reread();
-    offerFill(got);
-  };
+  // done also runs where it is Try again that gets the save through.
+  const turnOn = (a, chip) => saveNow(p, `attribute/${a.key}`, (c) => { c.on = true; }, {
+    at: chip,
+    done: async (got) => {
+      await reread();
+      if (p.open) offerFill(got);
+    },
+  });
 
   const putBack = async (ready, chip) => {
     let a;

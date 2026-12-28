@@ -234,3 +234,142 @@ test.describe('a new detail’s rule', () => {
     await expect(row(page, 'League')).toBeVisible();
   });
 });
+
+// On a detail's own page, where much is saved as it is pressed.
+test.describe('a detail’s page on a slow line', () => {
+  test.use({ ownStandin: true });
+
+  const stored = async (page, name) => (await listed(page)).find((a) => a.name === name);
+  async function openDetail(page, name) {
+    await open(page);
+    const { key } = await stored(page, name);
+    await page.goto(`/#/settings/attributes/${key}`);
+    await expect(page.getByRole('textbox', { name: 'Name of the detail' })).toHaveValue(name);
+    return key;
+  }
+  // Holds every save of a detail until it is let go, in the order they were sent.
+  async function holding(page) {
+    const waiting = [];
+    await page.route('**/api/attributes/*', async (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      await new Promise((release) => { waiting.push(release); });
+      return route.fallback();
+    });
+    return waiting;
+  }
+
+  test('folders ticked one after another all stay ticked, and are all saved', async ({ page }) => {
+    await openDetail(page, 'Team');
+    const waiting = await holding(page);
+    const folder = (name) => page.getByRole('button', { name, exact: true });
+    await folder('Car').click();
+    await folder('Household').click();
+    await expect.poll(() => waiting.length).toBe(1);
+    waiting[0]();
+    // The first is answered, and the second is on its way.
+    await expect.poll(() => waiting.length).toBe(2);
+    await expect(folder('Household')).toHaveAttribute('aria-pressed', 'true');
+    await folder('Medical').click();
+    waiting[1]();
+    await expect.poll(() => waiting.length).toBe(3);
+    waiting[2]();
+    await expect.poll(async () => (await stored(page, 'Team')).collections.length).toBe(4);
+    for (const name of ['Car', 'Household', 'Medical', 'Sam’s school']) await expect(folder(name)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('a switch pressed again is not put back by the first answer', async ({ page }) => {
+    await openDetail(page, 'Team');
+    const waiting = await holding(page);
+    const used = page.getByRole('switch', { name: 'Note the Team' });
+    await used.click();
+    await used.click();
+    await expect.poll(() => waiting.length).toBe(1);
+    waiting[0]();
+    await expect.poll(() => waiting.length).toBe(2);
+    await expect(used).toHaveAttribute('aria-checked', 'true');
+    waiting[1]();
+    await expect.poll(async () => (await stored(page, 'Team')).on).toBe(true);
+  });
+
+  test('a detail deleted after its name and rule were edited goes without a word of somebody else’s change', async ({ page }) => {
+    const key = await openDetail(page, 'Club');
+    await page.getByRole('textbox', { name: 'Name of the detail' }).fill('Society');
+    await page.getByRole('textbox', { name: 'Name of the detail' }).press('Enter');
+    await page.getByRole('textbox', { name: 'What to write here' }).fill('The society it comes from.');
+    await page.getByRole('textbox', { name: 'What to write here' }).press('Enter');
+    await expect.poll(async () => (await stored(page, 'Society'))?.rule).toBe('The society it comes from.');
+    const after = [];
+    page.on('request', (r) => { if (r.method() === 'PATCH' && r.url().includes(key)) after.push(r.postDataJSON()); });
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('button', { name: 'Delete Society' }).click();
+    await expect(row(page, 'Sender')).toBeVisible();
+    await expect(panel(page)).not.toContainText('Someone else changed this');
+    expect(after).toEqual([]);
+    expect((await listed(page)).map((a) => a.key)).not.toContain(key);
+  });
+
+  test('a number typed for an account and not added is asked about before the panel closes', async ({ page }) => {
+    await openDetail(page, 'Account');
+    await page.locator('.names button').first().click();
+    await page.getByRole('button', { name: 'Add a number' }).click();
+    await page.getByRole('textbox', { name: 'ID' }).fill('9999 0000');
+    await panel(page).getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(panel(page)).toContainText('Leave without saving?');
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page.getByRole('textbox', { name: 'ID' })).toHaveValue('9999 0000');
+
+    // Nor is it dropped when the row is drawn anew, as after its name is changed.
+    const going = new Set();
+    page.on('request', (r) => going.add(r));
+    for (const done of ['requestfinished', 'requestfailed']) page.on(done, (r) => going.delete(r));
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Our supplier');
+    await page.getByRole('textbox', { name: 'Name', exact: true }).press('Enter');
+    await expect(page.locator('.saved-mark.on:not(.busy)')).toBeVisible();
+    await expect.poll(() => going.size).toBe(0);
+    await expect(page.getByRole('textbox', { name: 'ID' })).toHaveValue('9999 0000');
+  });
+
+  test('a name typed back while the one before is on its way is the one that stands', async ({ page }) => {
+    await openDetail(page, 'Sender');
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route('**/rename', async (route) => { await held; return route.fallback(); });
+    const [first] = (await (await page.request.get('/api/taxonomy/sender')).json()).values;
+    await page.locator('.names button').first().click();
+    const field = page.getByRole('textbox', { name: 'Name', exact: true });
+    let sent = 0;
+    page.on('response', (r) => { if (r.url().endsWith('/rename')) sent += 1; });
+    await field.fill('Another Company');
+    await field.press('Enter');
+    await field.fill(first.name);
+    await field.press('Enter');
+    release();
+    await expect.poll(() => sent).toBe(2);
+    await expect.poll(async () => (await (await page.request.get('/api/taxonomy/sender')).json()).values.find((v) => v.id === first.id).name).toBe(first.name);
+  });
+
+  test('a save that got through only by Try again is shown, on the card and on the page', async ({ page, expectError }) => {
+    await open(page);
+    // The first save of each gets no answer.
+    const lost = new Set();
+    await page.route('**/api/attributes/*', async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (route.request().method() !== 'PATCH' || lost.has(pathname)) return route.fallback();
+      lost.add(pathname);
+      return route.abort();
+    });
+    expectError(0, '/api/attributes/due');
+    await note(page, 'Due').click();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(row(page, 'Due')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Fill in/ }).first()).toBeVisible();
+
+    const { key } = await stored(page, 'Team');
+    expectError(0, `/api/attributes/${key}`);
+    await page.getByRole('button', { name: 'Open Team' }).click();
+    await page.getByRole('button', { name: 'Ask me' }).click();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(async () => (await stored(page, 'Team')).ask).toBe(true);
+    await expect(page.getByRole('button', { name: 'Ask me' })).toHaveAttribute('aria-pressed', 'true');
+  });
+});

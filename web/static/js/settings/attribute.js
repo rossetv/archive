@@ -4,7 +4,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
 import { button, choice, folderPicker, labelled, menu, nameField, part, quiet, toggle } from './parts.js';
-import { read, saveNow } from './save.js';
+import { held, read, saveNow } from './save.js';
 import { ask, dismiss, offer, strips } from './reprocess.js';
 import { advice, attributeRule, noteSaved } from './advice.js';
 import { deleteAttribute, seesTrash, senderWord, unnamed } from './attribute-delete.js';
@@ -17,9 +17,6 @@ const NO_ROWS = ['sender', 'type', 'person', 'tag', 'note'];
 
 const count = (n) => n.toLocaleString('en-GB');
 const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
-
-// Kept for the modules that import it until they are gone.
-export async function attribute() {}
 
 export async function detailPage(side, p, key, { changed }) {
   const resource = `attribute/${key}`;
@@ -40,6 +37,40 @@ export async function detailPage(side, p, key, { changed }) {
   const anchor = h('span', { hidden: true });
   const offers = h('div', { class: 'sb-offers' }, anchor);
 
+  // What was chosen and is still on its way, by field: an earlier answer is not put over it.
+  const going = new Map();
+  const take = (got) => {
+    const chosen = Object.fromEntries([...going.keys()].map((k) => [k, a[k]]));
+    a = { ...got, ...chosen };
+  };
+  // Shows next at once and saves it. Once nothing more is on its way for a field, it shows what the server holds.
+  // show() draws the control after either outcome; done(answer) follows a save, also one that Try again got through.
+  const choose = async (next, change, { at, undo, show, done }) => {
+    a = { ...a, ...next };
+    for (const k of Object.keys(next)) going.set(k, (going.get(k) || 0) + 1);
+    let waiting = true;
+    const answered = () => {
+      if (waiting) {
+        waiting = false;
+        for (const k of Object.keys(next)) {
+          if (going.get(k) > 1) going.set(k, going.get(k) - 1);
+          else going.delete(k);
+        }
+      }
+      const stands = held(resource);
+      if (stands) take(stands);
+      if (here()) show();
+    };
+    await saveNow(p, resource, change, {
+      at, undo,
+      done: async (got) => {
+        answered();
+        if (here()) await done(got);
+      },
+    });
+    if (waiting) answered();
+  };
+
   /* ---------- the name, and on or off ---------- */
 
   const name = nameField('Name of the detail', a.name, { maxlength: 40 });
@@ -55,9 +86,13 @@ export async function detailPage(side, p, key, { changed }) {
     used.disabled = !a.on && all.on >= all.most;
     off.hidden = a.on;
   };
-  p.words(name, resource, (copy, text) => { copy.name = text; }, (now) => {
+  // What each field held when it was last saved, and what is on its way there.
+  let named = name.value;
+  let naming;
+  p.words(name, resource, (copy, text) => { naming = text; copy.name = text; }, (now) => {
+    named = naming;
     if (!here() || now.name === a.name) return;
-    a = now;
+    take(now);
     name.title = now.name;
     paintHead();
     list?.renamed();
@@ -69,17 +104,20 @@ export async function detailPage(side, p, key, { changed }) {
     ctx.refreshMe().then(changed, () => {});
   });
 
-  const turn = async (on) => {
-    const got = await saveNow(p, resource, (copy) => { copy.on = on; }, { at: used, undo: () => used.set(!on) });
-    if (!got || !here()) return;
-    a = got;
-    if (on) a.rule_edited = false;
-    all.on += on ? 1 : -1;
-    dismiss(key);
-    paintHead();
-    paintFoot();
-    await changed();
-    if (on) offer(ctx, { subject: { key, way: 'fill' }, documents: all.filed, text: `${a.name} is on for new documents`, label: 'Fill in older ones', name: a.name, at: anchor });
+  const turn = (on) => {
+    const show = () => used.set(a.on);
+    return choose({ on }, (copy) => { copy.on = on; }, {
+      at: used, undo: show, show,
+      done: async () => {
+        if (on) a.rule_edited = false;
+        all.on += on ? 1 : -1;
+        dismiss(key);
+        paintHead();
+        paintFoot();
+        await changed();
+        if (on && a.on) offer(ctx, { subject: { key, way: 'fill' }, documents: all.filed, text: `${a.name} is on for new documents`, label: 'Fill in older ones', name: a.name, at: anchor });
+      },
+    });
   };
 
   /* ---------- the rule, with what the AI thinks of it ---------- */
@@ -106,19 +144,20 @@ export async function detailPage(side, p, key, { changed }) {
     mine.load().then(() => mine.show(a.rule.trim()));
   };
   rule.addEventListener('input', () => { line.words(rule.value); paintFoot(); });
-  // What the field held when it was last saved.
   let typed = rule.value;
+  let typing;
 
   if (!a.by_archive) {
     p.words(rule, resource, (copy, text) => {
       if (copy.rule !== seen) throw Object.assign(new Error('The rule changed.'), { stale: true });
+      typing = text;
       copy.rule = text.replace(/\s*\n\s*/g, ' ');
     }, (now) => {
       if (!here()) return;
       const was = seen;
-      typed = rule.value;
+      typed = typing;
       seen = now.rule;
-      a = now;
+      take(now);
       paintFoot();
       if (now.rule === was) return;
       noteSaved(attributeRule(a), [was], [a.rule]);
@@ -132,30 +171,26 @@ export async function detailPage(side, p, key, { changed }) {
 
   /* ---------- the settings under it ---------- */
 
-  const unsure = !a.by_archive && choice('When it isn’t sure', [['ask', 'Ask me'], ['leave', 'Leave it empty']], a.ask ? 'ask' : 'leave', async (v) => {
-    const was = a.ask;
-    const got = await saveNow(p, resource, (copy) => { copy.ask = v === 'ask'; }, { at: unsure, undo: () => unsure.set(was ? 'ask' : 'leave') });
-    if (got) { a = got; changed(); }
+  const unsure = !a.by_archive && choice('When it isn’t sure', [['ask', 'Ask me'], ['leave', 'Leave it empty']], a.ask ? 'ask' : 'leave', (v) => {
+    const show = () => unsure.set(a.ask ? 'ask' : 'leave');
+    choose({ ask: v === 'ask' }, (copy) => { copy.ask = v === 'ask'; }, { at: unsure, undo: show, show, done: changed });
   });
 
-  // Sends what is chosen. Those the reader cannot see are the server's to keep.
-  const place = async (next, at) => {
-    const was = { everywhere: a.everywhere, collections: a.collections };
-    a = { ...a, ...next };
+  // Sends what is chosen, as a change to the newest list. Those the reader cannot see are the server's to keep.
+  const place = (next, change, at) => {
+    choose(next, change, { at, show: () => where.draw(), done: changed });
     where.draw();
-    const got = await saveNow(p, resource, (copy) => { Object.assign(copy, next); }, { at });
-    if (got) a = got;
-    else a = { ...a, ...was };
-    where.draw();
-    if (got) changed();
   };
   // Choosing only some starts with what was chosen before, else with the first, as none at all is refused.
-  const some = (v) => (v === 'some' ? place({ everywhere: false, collections: a.collections.length || others() ? a.collections : cols.slice(0, 1).map((x) => x.id) }, whereMenu)
-    : place({ everywhere: true }, whereMenu));
+  const starting = (chosen) => (chosen.length || others() ? chosen : cols.slice(0, 1).map((x) => x.id));
+  const some = (v) => (v === 'some'
+    ? place({ everywhere: false, collections: starting(a.collections) }, (copy) => { copy.everywhere = false; copy.collections = starting(copy.collections || []); }, whereMenu)
+    : place({ everywhere: true }, (copy) => { copy.everywhere = true; }, whereMenu));
   const whereMenu = menu('On documents in', [['all', 'Every collection'], ['some', 'Only some']], a.everywhere ? 'all' : 'some', some, 'auto compact');
   const picker = folderPicker(cols, (id) => a.collections.includes(id), (id) => {
-    const on = a.collections.includes(id);
-    place({ everywhere: false, collections: on ? a.collections.filter((x) => x !== id) : [...a.collections, id] }, picker);
+    const on = !a.collections.includes(id);
+    const put = (chosen) => [...chosen.filter((x) => x !== id), ...(on ? [id] : [])];
+    place({ everywhere: false, collections: put(a.collections) }, (copy) => { copy.everywhere = false; copy.collections = put(copy.collections || []); }, picker);
   });
   const where = {
     el: h('div', { class: 'sb-where' }, h('div', { class: 'sb-pair' }, h('span', null, 'On documents in'), whereMenu)),
@@ -173,9 +208,9 @@ export async function detailPage(side, p, key, { changed }) {
   const showWhere = cols.length > 1 || !a.everywhere || !full;
   if (showWhere) where.draw();
 
-  const rows = !NO_ROWS.includes(a.builtin) && toggle('Show it in the Library list', a.on_rows, async (on) => {
-    const got = await saveNow(p, resource, (copy) => { copy.on_rows = on; }, { at: rows, undo: () => rows.set(!on) });
-    if (got) { a = got; changed(); }
+  const rows = !NO_ROWS.includes(a.builtin) && toggle('Show it in the Library list', a.on_rows, (on) => {
+    const show = () => rows.set(a.on_rows);
+    choose({ on_rows: on }, (copy) => { copy.on_rows = on; }, { at: rows, undo: show, show, done: changed });
   });
 
   /* ---------- going through the filed documents again ---------- */
@@ -226,7 +261,7 @@ export async function detailPage(side, p, key, { changed }) {
     fill.textContent = !a.rule_edited ? 'Fill in older documents'
       : !counted ? 'Check filed ones too' : `Check the ${count(all.filed)} filed ${all.filed === 1 ? 'one' : 'ones'} too`;
     // A stopped run's row may offer the same, and one such button is enough.
-    fill.hidden = !a.on || running || (counted && !all.filed) || rule.value !== typed || Boolean(jobs.querySelector('[data-k$="-check"]'));
+    fill.hidden = !a.on || running || (counted && !all.filed) || rule.value.trim() !== typed.trim() || Boolean(jobs.querySelector('[data-k$="-check"]'));
     older.hidden = !a.rule_edited || !a.on || running || (counted && !all.filed);
     merge.hidden = !(full && !a.by_archive && targets().length);
     remove.hidden = !full;
@@ -246,8 +281,8 @@ export async function detailPage(side, p, key, { changed }) {
     dismiss(key);
     p.changed('filing');
     // What is typed is dropped with it, so that leaving asks nothing and saves nothing.
-    name.value = name.defaultValue;
-    rule.value = rule.defaultValue;
+    name.value = named;
+    rule.value = typed;
     await p.back();
     await changed();
   };

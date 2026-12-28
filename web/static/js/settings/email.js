@@ -231,7 +231,12 @@ export const panel = {
     const side = h('div', { class: 'side' });
 
     const { box, came, button } = letterPlace(ctx, data, {
-      changed: () => { troubled(); standing.draw(); },
+      changed: () => {
+        troubled();
+        standing.draw();
+        // On a phone what is wrong stands above the button that found it.
+        trouble?.scrollIntoView({ block: 'nearest' });
+      },
       failed: (message, at) => p.refuse(message, at),
     });
     let shownAddress;

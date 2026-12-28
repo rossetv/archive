@@ -54,10 +54,17 @@ func (s *settingsAPI) aiResponse(ctx context.Context) (api.AISettingsResponse, e
 	if err != nil {
 		return api.AISettingsResponse{}, err
 	}
+	names, err := s.Store.AIModelNames(ctx)
+	if err != nil {
+		return api.AISettingsResponse{}, err
+	}
+	step := func(c settings.AIChoice) api.AIStep {
+		return api.AIStep{Provider: c.Provider, Model: c.Model, Name: names[c.Provider+"/"+c.Model]}
+	}
 	out := api.AISettingsResponse{
-		Read:     api.AIStep{Provider: cfg.OCR.Provider, Model: cfg.OCR.Model},
-		Classify: api.AIStep{Provider: cfg.Classify.Provider, Model: cfg.Classify.Model},
-		Embed:    api.AIStep{Provider: cfg.Embed.Provider, Model: cfg.Embed.Model},
+		Read:     step(cfg.OCR),
+		Classify: step(cfg.Classify),
+		Embed:    step(cfg.Embed),
 		Reindex:  api.Reindex{Percent: 100},
 		Version:  versionOf(cfg),
 	}
@@ -135,6 +142,7 @@ func (s *settingsAPI) putAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	req.Read.Name, req.Classify.Name, req.Embed.Name = "", "", ""
 	// A request with no step choices only changes keys, so a fresh install can save a key first.
 	keysOnly := req.Read == (api.AIStep{}) && req.Classify == (api.AIStep{}) && req.Embed == (api.AIStep{})
 	var read, cls, emb settings.AIChoice
@@ -527,6 +535,7 @@ func (s *settingsAPI) models(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := api.ModelsResponse{Provider: r.URL.Query().Get("provider"), Models: []api.Model{}}
+	names := settings.AIModelNames{}
 	for _, m := range ms {
 		purposes := []string{"read", "classify"}
 		switch {
@@ -536,6 +545,11 @@ func (s *settingsAPI) models(w http.ResponseWriter, r *http.Request) {
 			purposes = []string{"classify"}
 		}
 		out.Models = append(out.Models, api.Model{ID: m.ID, Name: m.DisplayName, Purposes: purposes, Recommended: m.Recommended})
+		names[out.Provider+"/"+m.ID] = m.DisplayName
+	}
+	// The list is answered all the same: only a later opening goes without the names.
+	if err := s.Store.KeepAIModelNames(r.Context(), names); err != nil {
+		slog.Error("web: keep the models' names", "err", err)
 	}
 	JSON(w, http.StatusOK, out)
 }

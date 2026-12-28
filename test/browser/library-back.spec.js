@@ -251,8 +251,11 @@ test.describe('signing in from an address', () => {
       await expect(page).toHaveURL(/#\/login$/);
       const then = await position(page);
       await page.getByRole('link', { name: 'Use email and password' }).click();
+      // Still on its way at the sign-out, the search by meaning would be refused, which the browser logs.
+      const heard = page.waitForResponse('**/api/search/close*');
       await signIn(page, standin, 'sam');
       await expect(page).toHaveURL(/#\/library\?q=invoice$/);
+      await heard;
       expectError(401, '/api/me');
       await signOutFromMenu(page);
       // The page loads anew: its place in history is read once that is done.

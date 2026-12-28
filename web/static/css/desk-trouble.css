@@ -31,6 +31,7 @@ button.dk-state.bad > .i { flex: none; }
 @media (prefers-reduced-motion: reduce) { .dk-box .dk-letters::before { animation: none !important; } }
 
 @media (width < 900px) {
+  .dk-box.still .dk-boxacts { flex-wrap: wrap; }
   .sheet-layer.dk-wronglayer { padding-inline: var(--space-16); }
   .dk-wronglayer > .panel.dk-wrongpanel { max-width: 440px; }
   .dk-wrong { padding: 24px 22px 26px; }

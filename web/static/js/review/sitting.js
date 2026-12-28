@@ -56,7 +56,8 @@ const doubt = () => cur().data?.doubts[cur().at] ?? { field: 'none' };
 // Something of the person's is in the open field and not sent: typed, emptied, half typed, or changed and still
 // being worked on.
 const unsent = () => {
-  const input = !R?.ended && R?.view.field();
+  // While the next paper loads, the field still shows what is already saved.
+  const input = !R?.ended && !R?.loading && R?.view.field();
   return !!input && (input.value !== input.defaultValue || input.validity.badInput
     || (input === document.activeElement && 'changed' in input.dataset));
 };
@@ -86,7 +87,7 @@ const theirs = (step) => step.typed.size > 0 || changed(step);
 // Somebody else settled the document on show. What of the person's is not sent holds the screen, and is told
 // once: what they do next moves on.
 function hold(step) {
-  step.told = true;
+  step.told = performance.now();
   notSent(step);
 }
 
@@ -95,9 +96,12 @@ const passSettled = (step) => (!step.told && (unsent() || theirs(step)) ? hold(s
 // A typed answer to a document's first question is not saved until its last one is answered.
 const typed = () => unsent() || !!R && R.steps.some((s) => !s.done && s.typed.size > 0);
 
+// The typed answers of a step that are not saved, each as its field holds it.
+const typedOn = (step) => Object.fromEntries([...step.typed].map((f) => [f, step.picks[f] ?? step.kept[f]]));
+
 // kept holds typed answers that were not saved, which their fields open with again.
 function fresh(step, kept = {}) {
-  Object.assign(step, { at: 0, picks: {}, seen: {}, kept, typed: new Set(Object.keys(kept)), lost: null, rerun: null, told: false });
+  Object.assign(step, { at: 0, picks: {}, seen: {}, kept, typed: new Set(Object.keys(kept)), lost: null, rerun: null, told: 0 });
 }
 
 // Settles a step, or takes that back with null. When is kept, so that an older list does not undo it.
@@ -293,7 +297,7 @@ async function check(step, stillHere) {
   const typedNow = unsent() && { [doubt().field]: R.view.field().value };
   // After a lost answer the change may be the person's own.
   const own = step.lost || step.rerun;
-  fresh(step, { ...Object.fromEntries([...step.typed].map((f) => [f, step.picks[f] ?? step.kept[f]])), ...typedNow });
+  fresh(step, { ...typedOn(step), ...typedNow });
   take(step, data);
   R.editing = false;
   draw();
@@ -522,6 +526,8 @@ function hear(rows, asked, all) {
   for (const d of rows) {
     R.seen.set(d.id, Math.max(asked, R.seen.get(d.id) ?? 0));
     const step = stepOf.get(d.id);
+    // Put back to wait since the person was told that it was settled.
+    if (step?.told < asked) step.told = 0;
     if (!step) {
       if (!(R.away.get(d.id) > asked)) news.push(d);
     } else if (step.done) {
@@ -532,9 +538,7 @@ function hear(rows, asked, all) {
         news.push(d);
       } else {
         step.docs = [d];
-        // What took it back then has nothing to do with the answer it gets now.
-        turn(step, null, { data: null, undo: [], undone: null });
-        fresh(step);
+        backAgain(step, !!step.partly);
       }
     } else if (free(step) || step.others) {
       // Whose it is to settle goes by its cause, which may have changed.
@@ -718,7 +722,7 @@ function submit(step) {
     } catch (e) {
       // Turned off or deleted while it was asked about: the question goes with it, and nothing was saved.
       if (e.status === 400 && await gone(step)) {
-        fresh(step, Object.fromEntries([...step.typed].filter(isOn).map((f) => [f, step.picks[f] ?? step.kept[f]])));
+        fresh(step, Object.fromEntries(Object.entries(typedOn(step)).filter(([f]) => isOn(f))));
         step.data = null;
         if (stillHere()) await visit(step);
         return;
@@ -730,7 +734,7 @@ function submit(step) {
       }
       // Unless it has been settled altogether, which is met below.
       if (await read(step.docs[0].id, ctx).catch(() => {}) !== null) {
-        fresh(step, Object.fromEntries([...step.typed].map((f) => [f, step.picks[f] ?? step.kept[f]])));
+        fresh(step, typedOn(step));
         step.data = null;
         if (stillHere()) await visit(step);
         if (step.done !== 'gone') ctx.toast(`“${title}” was changed meanwhile, so nothing was saved`);
@@ -817,12 +821,13 @@ function filing(step, title, picks) {
   return words;
 }
 
-// What was filed waits again, by the person's own Undo.
-function backAgain(step) {
-  turn(step, null, { data: null });
-  fresh(step);
-  step.undone?.();
-  step.undone = null;
+// What was settled waits again. By the person's own Undo, what that has not reached can still be taken back; otherwise
+// the old answer has nothing to do with the one it gets now.
+function backAgain(step, own = true) {
+  step.waiting?.();
+  if (own) step.undone?.();
+  turn(step, null, { data: null, undone: null, undo: own ? step.undo : [] });
+  fresh(step, typedOn(step));
 }
 
 function toastFiled(step, ctx, words, kind = 'ok') {
@@ -926,6 +931,7 @@ async function undo(step, ctx) {
   }
   if (doc && doc.status !== 'needs') return showLatest(step, ctx, doc, refused);
   const tell = () => ctx.toast(refused || 'Undone', { kind: refused && 'bad' });
+  if (R?.steps.includes(step)) stow();
   backAgain(step);
   ctx.refreshMe();
   if (!R?.steps.includes(step)) {
@@ -941,7 +947,6 @@ async function undo(step, ctx) {
     tell();
     return;
   }
-  if (cur() !== step) stow();
   const i = R.trail.lastIndexOf(step);
   R.trail = R.trail.slice(0, i + 1);
   R.pos = i;

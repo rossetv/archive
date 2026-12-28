@@ -205,6 +205,36 @@ test.describe('a tablet lying down', () => {
     await expect(weeks).toBeHidden();
     await expect(paper(page, FIRST)).toBeVisible();
   });
+
+  for (const [count, swept] of [[14, true], [11, false]]) {
+    test(`${swept ? 'sweeps' : 'shows whole'} a tray of ${count} days, and covers no part of a Put back`, async ({ page }) => {
+      await open(page, Array.from({ length: count }, (_, i) => 30 - Math.floor(i * (30 / (count - 1)))));
+      await expect(tray(page).locator('.td-day')).toHaveCount(count);
+      await expect(page.getByRole('group', { name: 'Days left' })).toBeVisible({ visible: swept });
+      const covered = await tray(page).getByRole('button', { name: /^Put back/ }).evaluateAll((all) => all.filter((b) => {
+        b.scrollIntoView({ block: 'nearest', inline: 'center' });
+        const box = b.getBoundingClientRect();
+        return !b.contains(document.elementFromPoint(box.right - 3, box.top + box.height / 2));
+      }).map((b) => b.getAttribute('aria-label')));
+      expect(covered).toEqual([]);
+    });
+  }
+});
+
+test('one tap on the Put back of a paper cut off at the edge of a swept tray puts it back', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'A finger’s');
+  await trashAs(page);
+  await page.goto('/#/trash');
+  const cut = tray(page).getByRole('button', { name: 'Put back Under-12s fixtures 17 Nov 2026' });
+  // Its first 30 pixels are in sight.
+  await cut.evaluate((b) => {
+    const run = b.closest('.td-run');
+    run.scrollLeft += b.getBoundingClientRect().left + 30 - run.getBoundingClientRect().right;
+  });
+  const box = await cut.boundingBox();
+  await page.touchscreen.tap(box.x + 15, box.y + box.height / 2);
+  await expect(page.locator('.toast')).toContainText('is back in');
+  await expect(cut).toHaveCount(0);
 });
 
 test('titles never lie over each other while the papers close up', async ({ page, isMobile }) => {

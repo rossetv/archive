@@ -78,8 +78,41 @@ test('"No, put back" sends each paper the note stands for and moves the focus to
   await no(page).click();
   await expect(asks(page)).toHaveCount(0);
   expect(restored.sort()).toEqual([CAR, MOBILE]);
-  // Claude's papers were the last ones, so the one before is next.
-  await expect(names(page).last()).toBeFocused();
+  // Claude's papers were the last ones, so the last one in sight is next.
+  await expect(names(page).and(page.locator(':focus'))).toBeInViewport({ ratio: 0.9 });
+});
+
+// Sweeps the tray to `left` pixels, and returns how to ask where it stands.
+async function sweep(page, left) {
+  const run = page.locator('.td-run');
+  await run.evaluate((el, x) => { el.scrollLeft = x; }, left);
+  return () => run.evaluate((el) => el.scrollLeft);
+}
+
+test('"No, put back" leaves a swept tray where it stands, and the focus on a paper in sight', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await trashAs(page, '', { count: 20 });
+  await open(page);
+  const stands = await sweep(page, 300);
+  await no(page).click();
+  await expect(asks(page)).toHaveCount(0);
+  const focused = names(page).and(page.locator(':focus'));
+  await expect(focused).toHaveCount(1);
+  await expect(focused).toBeInViewport({ ratio: 0.9 });
+  expect(await stands()).toBe(300);
+});
+
+test('putting a picked paper back that was swept out of sight leaves the tray where it stands', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await trashAs(page, '', { count: 20 });
+  await open(page);
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await tray(page).getByRole('checkbox').first().click();
+  const stands = await sweep(page, 700);
+  await page.getByRole('button', { name: 'Put 1 back' }).click();
+  await expect(tray(page).locator('.td-p')).toHaveCount(15);
+  await expect(names(page).and(page.locator(':focus'))).toHaveCount(1);
+  expect(await stands()).toBe(700);
 });
 
 test('a put back that is refused leaves the focus on the answer', async ({ page, expectError }) => {

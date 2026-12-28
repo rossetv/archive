@@ -9,7 +9,7 @@ import { where, stepBack } from './place.js';
 import * as motion from './motion.js';
 import * as filed from './filed.js';
 import { going } from './going.js';
-import { placeOf } from './tray.js';
+import { placeOf, inSight, unmoved } from './tray.js';
 import { folderEl } from './folders.js';
 
 // Requests on their way. They outlive the screen, so that coming back cannot delete what is being put back.
@@ -71,6 +71,9 @@ async function leave(ids, move, landed) {
   // The bar of picked papers and the note over Claude's day go with the last of them. Safari gives a pressed button no
   // focus: it goes to the page.
   const held = at === document.body || at.id === 'page' || !at.isConnected || gone.some((el) => el.contains(at)) || at.closest('.td-picked, .td-daynote');
+  // The reader is at a single paper in sight. Under Claude's question, or with picked papers, they may have swept the
+  // tray elsewhere.
+  const there = gone.length === 1 && inSight(gone[0], true);
   if (move) await move(gone);
   landed?.();
   if (st !== mine) return;
@@ -86,7 +89,7 @@ async function leave(ids, move, landed) {
   if (held && !where().paper && first >= 0) {
     const stays = (id) => !ids.includes(id);
     const next = order.slice(first).find(stays) ?? order.slice(0, first).reverse().find(stays);
-    focus(nameOf(placeOf(next)));
+    focus(nameOf(there ? placeOf(next) : unmoved(placeOf(next))));
   }
   // The mark is of what was listed, which has just changed.
   await load();

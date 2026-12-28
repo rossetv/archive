@@ -29,6 +29,8 @@ const widthAt = (n, size) => (90 + 124 * (n / DAYS)) * size;
 
 // Under this a day has no room for a title, only for a count.
 const TITLE = 66;
+// Under this it has none for a whole Put back, which a finger always sees.
+const BUTTON = 88;
 
 // Where the days stand in `room` pixels, given how many papers each holds: beside one another while there is room,
 // closed up into piles when there is not, and each day the same room when there are too many days even for that.
@@ -141,6 +143,18 @@ function build() {
 }
 
 export const placeOf = (id) => document.querySelector(`.td-p[data-id="${Number(id)}"]`);
+
+// Whether a paper of the tray is in the part of it that is swept to, all of it or, with `partly`, any of it.
+export function inSight(el, partly) {
+  if (!view?.papers.contains(el)) return false;
+  const run = view.run.getBoundingClientRect();
+  const { left, right } = el.getBoundingClientRect();
+  return partly ? right > run.left && left < run.right : left >= run.left && right <= run.right;
+}
+
+// Where the focus can go instead of `el` without moving a swept tray: the last paper in sight, if `el` is not.
+export const unmoved = (el) => (view?.sweeps && view.papers.contains(el) && !inSight(el)
+  ? stops().filter((p) => inSight(p)).pop() : el);
 
 /* ---------- pointing ---------- */
 
@@ -304,9 +318,10 @@ function layout() {
   const inner = room - 2 * pad - (missing ? restWidth + 8 : 0);
   let sweeps = small;
   let m = measure(counts, inner, size, sweeps);
-  // A narrow window, or any under a finger, whose days have no room for a title sweeps too. While the list is read
-  // again it stays as it is.
-  if (!small && matchMedia('(width < 1060px), (hover: none)').matches && (st.phase === 'loading' ? v.sweeps : m.k < 1 && m.wide() < TITLE)) {
+  // A narrow window whose days have no room for a title sweeps too, and any under a finger whose days have none for
+  // their Put back. While the list is read again it stays as it is.
+  const least = matchMedia('(hover: none)').matches ? BUTTON : matchMedia('(width < 1060px)').matches ? TITLE : 0;
+  if (!small && least && (st.phase === 'loading' ? v.sweeps : m.k < 1 && m.wide() < least)) {
     sweeps = true;
     m = measure(counts, inner, size, sweeps);
   }
@@ -456,6 +471,13 @@ function rove() {
   for (const p of document.querySelectorAll(PAPERS)) p.querySelectorAll('button').forEach((b) => { b.tabIndex = p === on ? 0 : -1; });
 }
 
+// A paper under a finger or a pointer stays there: one that moved as it took the focus would miss the press.
+let pressing = false;
+document.addEventListener('mousedown', () => {
+  pressing = true;
+  setTimeout(() => { pressing = false; });
+}, true);
+
 document.addEventListener('focusin', (e) => {
   let p = e.target.closest?.(PAPERS);
   if (!p) return;
@@ -466,7 +488,7 @@ document.addEventListener('focusin', (e) => {
   }
   current = p.dataset.id;
   rove();
-  if (view?.sweeps) p.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (view?.sweeps && !pressing) p.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 });
 
 document.addEventListener('keydown', (e) => {

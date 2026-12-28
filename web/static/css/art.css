@@ -126,7 +126,7 @@
 /* ---------- the labelled folder ---------- */
 /* --art-w is the width the corners and the padding are measured by; --art-width and --art-height override the box. */
 .art-bigfold {
-  --art-w: 148px; --art-name-size: var(--font-size-headline); --art-name-line: 22px; --art-name-wrap: nowrap; --art-count-size: var(--font-size-footnote);
+  --art-w: 148px; --art-name-size: var(--font-size-headline); --art-name-line: 22px; --art-count-size: var(--font-size-footnote);
   --art-page-width: 78%; --art-left-1: 11%; --art-left-2: 11%; --art-left-3: 11%;
   position: relative; isolation: isolate; display: block; flex: none; width: var(--art-width, var(--art-w)); height: var(--art-height, calc(var(--art-w) * .82)); border-radius: calc(var(--art-w) * .06); text-align: left;
 }
@@ -144,10 +144,11 @@
 .art-page-1 { --art-left: var(--art-left-1); --art-y: 4px; --art-r: -1.2deg; }
 .art-page-2 { --art-left: var(--art-left-2); --art-y: -5px; --art-r: 3deg; }
 .art-page-3 { --art-left: var(--art-left-3); --art-y: -9px; --art-r: -4deg; }
-.art-cover { inset: 36% 0 0; z-index: 3; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 calc(var(--art-w) * .04) calc(var(--art-w) * .07) calc(var(--art-w) * .08); border-radius: inherit; background: linear-gradient(color-mix(in srgb, var(--c) 94%, #fff), color-mix(in srgb, var(--c) 92%, #000)); color: var(--on-face); box-shadow: inset 0 1px 0 rgb(255 255 255 / 38%), 0 -5px 12px -5px rgb(0 0 0 / 45%), 0 18px 26px -14px #000; transform-origin: bottom; }
-.art-cover :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.art-cover b { font-size: var(--art-name-size); font-weight: var(--font-weight-semibold); line-height: var(--art-name-line); letter-spacing: var(--letter-spacing-headline); white-space: var(--art-name-wrap); }
-.art-cover small { color: rgb(23 19 11 / 80%); font-size: var(--art-count-size); font-variant-numeric: tabular-nums; line-height: 17px; }
+/* The front grows upward only where two lines of a name do not fit a narrow folder. */
+.art-cover { inset: auto 0 0; min-height: 64%; z-index: 3; display: flex; flex-direction: column; justify-content: flex-end; padding: 2px 0 calc(var(--art-w) * .07) calc(var(--art-w) * .08); border-radius: inherit; background: linear-gradient(color-mix(in srgb, var(--c) 94%, #fff), color-mix(in srgb, var(--c) 92%, #000)); color: var(--on-face); box-shadow: inset 0 1px 0 rgb(255 255 255 / 38%), 0 -5px 12px -5px rgb(0 0 0 / 45%), 0 18px 26px -14px #000; transform-origin: bottom; }
+.art-cover :is(b, small) { flex: none; overflow: hidden; }
+.art-cover b { font-size: var(--art-name-size); font-weight: var(--font-weight-semibold); line-height: var(--art-name-line); letter-spacing: var(--letter-spacing-headline); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.art-cover small { text-overflow: ellipsis; white-space: nowrap; color: rgb(23 19 11 / 80%); font-size: var(--art-count-size); font-variant-numeric: tabular-nums; line-height: 17px; }
 :root[data-theme='light'] .art-rear { background: color-mix(in srgb, var(--c) 78%, #000); }
 :root[data-theme='light'] .art-cover { box-shadow: inset 0 1px 0 rgb(255 255 255 / 45%), 0 -4px 10px -5px rgb(0 0 0 / 35%), 0 14px 22px -14px rgb(40 30 10 / 65%); }
 /* Under the button or link around it. */

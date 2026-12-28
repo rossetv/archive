@@ -753,7 +753,8 @@ test('a tab gone back to after somebody else signed in starts afresh, and sends 
   await asSomebody(context, standin, 'sam');
   await comeBack();
   await expect(page).toHaveURL(/#\/library$/);
-  await expect(nav(page, 'Activity')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Account: Sam' })).toBeVisible();
+  expect(await page.evaluate(() => window.stayed)).toBeUndefined();
   await expect(rows(page).first()).toBeVisible();
   await expect(page.locator('#q')).toHaveValue('');
   expect(await sent(standin)).toEqual(heard);

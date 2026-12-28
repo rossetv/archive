@@ -189,6 +189,7 @@ test('rules move and are deleted as each is pressed, and the keyboard stays on t
   await expect(rows(page)).toHaveText([/Alpha/, /Gamma/, /Beta/]);
   await expect(panel.getByRole('button', { name: 'Move up: Gamma' })).toBeFocused();
   await panel.getByRole('button', { name: 'Delete: Alpha' }).press('Enter');
+  await panel.getByRole('button', { name: 'Delete it' }).press('Enter');
   await expect(rows(page)).toHaveText([/Gamma/, /Beta/]);
   await expect(rows(page).first().locator(':focus')).toHaveCount(1);
   await expect.poll(() => stored(page)).toEqual(['Gamma > Garden', 'Beta > Cellar']);
@@ -257,4 +258,201 @@ test('the panel does not scroll sideways, and the folders name who may open them
   await expect(panelOf(page).getByText('Who can open it')).toBeVisible();
   await expect(panelOf(page).locator('.openers')).toContainText('Alex');
   await noSidewaysScroll(page);
+});
+
+// The open rule's field, and the question a rule's bin asks.
+const what = (page) => ruleForm(page).getByRole('textbox', { name: 'What it is' });
+const leaving = (page) => panelOf(page).getByRole('group', { name: 'Leave without saving?' });
+async function newCollection(page, name) {
+  const collections = await collectionsNow(page);
+  await call(page, 'PUT', '/api/collections', {
+    version: collections.version, default_id: collections.default_id, collections: [...collections.collections.map(({ id, name: n }) => ({ id, name: n })), { name }],
+  });
+}
+// Holds each save of the rules back until release() is called.
+async function holdRules(page) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const sent = [];
+  await page.route('**/api/collection-rules', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    sent.push(route.request().postDataJSON());
+    await held;
+    return route.continue();
+  });
+  return { sent, release };
+}
+
+test('an open rule saved after a collection took an earlier rule with it is written over itself alone', async ({ page }) => {
+  await household(page, [['ai', 'Seed catalogues', 'Garden'], ['ai', 'Wine lists', 'Cellar'], ['ai', 'Loft insulation papers', 'Cellar']]);
+  await open(page);
+  const panel = panelOf(page);
+  await panel.getByRole('button', { name: 'Change: Wine lists' }).click();
+  await what(page).fill('Wine and beer lists');
+  await panel.getByRole('button', { name: /^Garden/ }).click();
+  await panel.getByRole('button', { name: 'Delete', exact: true }).click();
+  await panel.getByRole('button', { name: 'Delete it' }).click();
+  await expect(panel.getByRole('button', { name: /^Garden/ })).toHaveCount(0);
+  await ruleForm(page).getByRole('button', { name: 'Save' }).click();
+
+  await expect.poll(() => stored(page)).toEqual(['Wine and beer lists > Cellar', 'Loft insulation papers > Cellar']);
+});
+
+test('an open rule saved after someone else moved the rules is written over itself alone', async ({ page }) => {
+  await household(page, [['ai', 'Alpha', 'Garden'], ['ai', 'Beta', 'Garden'], ['ai', 'Gamma', 'Garden']]);
+  await newCollection(page, 'Attic');
+  await open(page);
+  const panel = panelOf(page);
+  await panel.getByRole('button', { name: 'Change: Beta' }).click();
+  await what(page).fill('Beta, changed');
+  const { rules, version } = await call(page, 'GET', '/api/collection-rules');
+  await call(page, 'PUT', '/api/collection-rules', {
+    version, rules: [rules[2], rules[0], rules[1]].map((r) => ({ kind: r.kind, value: r.value, collection_id: r.collection.id })),
+  });
+  // Asking about a delete reads the lists anew, so the screen shows their order.
+  await panel.getByRole('button', { name: /^Attic/ }).click();
+  await panel.getByRole('button', { name: 'Delete', exact: true }).click();
+  await panel.getByRole('group', { name: 'Delete Attic?' }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(rows(page).first()).toContainText('Gamma');
+  await ruleForm(page).getByRole('button', { name: 'Save' }).click();
+
+  await expect.poll(() => stored(page)).toEqual(['Gamma > Garden', 'Alpha > Garden', 'Beta, changed > Garden']);
+});
+
+test('an open rule that goes with its collection keeps what was typed, and is only added', async ({ page }) => {
+  await household(page, [['ai', 'Seed catalogues', 'Garden'], ['ai', 'Wine lists', 'Cellar']]);
+  await open(page);
+  const panel = panelOf(page);
+  await panel.getByRole('button', { name: 'Change: Seed catalogues' }).click();
+  await what(page).fill('Bulb orders');
+  await panel.getByRole('button', { name: /^Garden/ }).click();
+  await panel.getByRole('button', { name: 'Delete', exact: true }).click();
+  await panel.getByRole('button', { name: 'Delete it' }).click();
+
+  await expect(panel.getByText('This rule is gone')).toBeVisible();
+  await expect(what(page)).toHaveValue('Bulb orders');
+  await ruleForm(page).getByRole('button', { name: 'Add' }).click();
+  await expect(ruleForm(page).getByText('Pick where it goes.')).toBeVisible();
+  await ruleForm(page).getByRole('combobox', { name: 'Goes to' }).selectOption({ label: 'Cellar' });
+  await ruleForm(page).getByRole('button', { name: 'Add' }).click();
+  await expect.poll(() => stored(page)).toEqual(['Bulb orders > Cellar', 'Wine lists > Cellar']);
+});
+
+test('the bin asks before a rule goes', async ({ page }) => {
+  await household(page);
+  await open(page);
+  const panel = panelOf(page);
+  await panel.getByRole('button', { name: 'Delete: Seed catalogues' }).click();
+  await expect(panel.getByRole('group', { name: 'Delete this rule?' })).toContainText('Seed catalogues');
+  await page.keyboard.press('Escape');
+  await expect(panel.getByRole('button', { name: 'Delete: Seed catalogues' })).toBeVisible();
+  await expect.poll(() => stored(page)).toEqual(['Seed catalogues > Garden']);
+});
+
+test('a name being typed for a new collection outlives an earlier save coming back', async ({ page }) => {
+  await household(page);
+  await open(page);
+  const panel = panelOf(page);
+  const { sent, release } = await holdRules(page);
+  await addRule(page, 'Wine lists', 'Cellar');
+  await expect.poll(() => sent.length).toBe(1);
+  await panel.getByRole('button', { name: 'New collection' }).click();
+  await panel.locator('.new-one').getByRole('textbox', { name: 'Name' }).fill('Attic');
+  release();
+  await expect(rows(page)).toHaveCount(2);
+
+  await expect(panel.locator('.new-one').getByRole('textbox', { name: 'Name' })).toHaveValue('Attic');
+});
+
+test('another folder pressed with a new name typed asks before dropping it', async ({ page }) => {
+  await household(page);
+  await open(page);
+  const panel = panelOf(page);
+  await panel.getByRole('button', { name: 'New collection' }).click();
+  const name = panel.locator('.new-one').getByRole('textbox', { name: 'Name' });
+  await name.fill('Attic');
+  await panel.getByRole('button', { name: /^Garden/ }).click();
+  await leaving(page).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(name).toHaveValue('Attic');
+
+  await panel.getByRole('button', { name: /^Garden/ }).click();
+  await leaving(page).getByRole('button', { name: 'Leave' }).click();
+  await expect(panel.getByRole('textbox', { name: 'Name of the collection' })).toHaveValue('Garden');
+});
+
+test('another rule opened with the first one changed asks before dropping the change', async ({ page }) => {
+  await household(page, [['ai', 'Alpha', 'Garden'], ['ai', 'Beta', 'Cellar']]);
+  await open(page);
+  const panel = panelOf(page);
+  await panel.getByRole('button', { name: 'Change: Alpha' }).click();
+  await what(page).fill('Alpha, changed');
+  await panel.getByRole('button', { name: 'Change: Beta' }).click();
+  await leaving(page).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(what(page)).toHaveValue('Alpha, changed');
+
+  await panel.getByRole('button', { name: 'Change: Beta' }).click();
+  await leaving(page).getByRole('button', { name: 'Leave' }).click();
+  await expect(what(page)).toHaveValue('Beta');
+});
+
+test('a refused delete of the open rule leaves what is typed in it counted as unsaved', async ({ page, expectError }) => {
+  await household(page);
+  expectError(400, '/api/collection-rules');
+  await open(page);
+  const panel = panelOf(page);
+  await panel.getByRole('button', { name: 'Change: Seed catalogues' }).click();
+  await what(page).fill('Bulb orders');
+  await page.route('**/api/collection-rules', (route) => (route.request().method() === 'PUT'
+    ? route.fulfill({ status: 400, json: { error: 'not now' } }) : route.fallback()));
+  await panel.getByRole('button', { name: 'Delete: Seed catalogues' }).click();
+  await panel.getByRole('button', { name: 'Delete it' }).click();
+  await expect(panel.getByRole('alert')).toContainText(/not now/i);
+  // Another save draws the rules anew, the open one from what was typed in it.
+  await panel.getByRole('combobox', { name: 'Everything else goes to' }).selectOption({ label: 'Cellar' });
+  await expect(panel.locator('.else')).toContainText('Cellar');
+  await expect.poll(async () => { const now = await collectionsNow(page); return now.collections.find((c) => c.id === now.default_id).name; }).toBe('Cellar');
+  await expect(what(page)).toHaveValue('Bulb orders');
+  await panel.getByRole('button', { name: 'Close' }).click();
+
+  await expect(leaving(page)).toBeVisible();
+  await expect(what(page)).toHaveValue('Bulb orders');
+});
+
+test('Enter pressed twice adds one rule, and one collection without a complaint', async ({ page }) => {
+  await household(page, []);
+  await open(page);
+  const panel = panelOf(page);
+  const { sent, release } = await holdRules(page);
+  const field = panel.locator('form.route-add').getByRole('textbox', { name: 'What it is' });
+  await field.fill('Wine lists');
+  await field.press('Enter');
+  await field.press('Enter');
+  release();
+  await expect(rows(page)).toHaveCount(1);
+  expect(sent).toHaveLength(1);
+
+  await panel.getByRole('button', { name: 'New collection' }).click();
+  const name = panel.locator('.new-one').getByRole('textbox', { name: 'Name' });
+  await name.fill('Attic');
+  await name.press('Enter');
+  await name.press('Enter');
+  await expect(panel.getByRole('button', { name: /^Attic/ })).toBeVisible();
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+});
+
+test('a save that got no answer goes on from where it was started once tried again', async ({ page, expectError }) => {
+  await household(page, []);
+  await open(page);
+  expectError(0, '/api/collection-rules');
+  let first = true;
+  await page.route('**/api/collection-rules', (route) => {
+    if (route.request().method() !== 'PUT' || !first) return route.fallback();
+    first = false;
+    return route.abort('connectionreset');
+  });
+  await addRule(page, 'Wine lists', 'Cellar');
+  await panelOf(page).getByRole('button', { name: 'Try again' }).click();
+
+  await expect(rows(page)).toHaveText([/Wine lists/]);
+  await expect(panelOf(page).locator('form.route-add').getByRole('textbox', { name: 'What it is' })).toHaveValue('');
 });

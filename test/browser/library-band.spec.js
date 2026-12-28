@@ -128,3 +128,11 @@ test('a phone has no band, and its Search brings the field with a way out', asyn
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('#q')).toBeHidden();
 });
+
+test('a paper found on a later page shows the marked word on its first line', async ({ page }) => {
+  await page.goto('/#/library?q=boiler');
+  const at = page.locator('.l-open .l-card-at').first();
+  await expect(at).toBeVisible();
+  const [said, marked] = await Promise.all([at, at.locator('xpath=..').locator('mark').first()].map((l) => l.evaluate((el) => el.getClientRects()[0].top)));
+  expect(Math.abs(marked - said)).toBeLessThan(9);
+});

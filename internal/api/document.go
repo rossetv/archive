@@ -25,8 +25,9 @@ type HistoryEntry struct {
 // DocumentResponse answers GET /api/documents/{id} (perm view), and is also
 // the response of PATCH /api/documents/{id} and POST /api/history/{hid}/undo.
 // Actions are the things the caller may do to this document: view, download,
-// edit, trash, restore, delete_forever, rerun. InTrash is set for a trashed
-// document (only restore and delete_forever then apply). Waiting is set while a
+// edit, trash, restore, delete_forever, rerun, agree, ask_again. InTrash is set
+// for a trashed document, which Trash then tells of (only restore,
+// delete_forever, agree and ask_again apply). Waiting is set while a
 // plain-language collection rule could still claim the document, which until
 // then is not shared through its collection.
 type DocumentResponse struct {
@@ -38,6 +39,7 @@ type DocumentResponse struct {
 	TextCut bool           `json:"text_cut,omitempty"` // more text than is kept; the rest is not searchable
 	Actions []string       `json:"actions"`
 	History []HistoryEntry `json:"history"`
+	Trash   *TrashMove     `json:"trash,omitempty"`
 	// Attributes holds the values of the added attributes. SeeAll counts, by
 	// key, the documents that share a value of one name or an account.
 	Attributes []AttributeValue `json:"attributes,omitempty"`

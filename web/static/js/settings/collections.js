@@ -636,7 +636,7 @@ export const panel = {
             },
           });
         }),
-        rules.length > 0 && h('p', { class: 'hint' }, 'A change here is for new documents. For those already filed, select them in the Library and choose Read again, then File again with AI.'),
+        rules.length > 0 && h('p', { class: 'hint' }, 'A change here is for new documents. For those already filed, pick them in the Library and choose File again with AI under the three dots.'),
       ];
     });
 

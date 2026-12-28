@@ -112,9 +112,9 @@ net | Broadband invoice November 3, 2025
 - | Invoice 1042
 - | Invoice 1043
 - | Invoice 1044
-- | Invoice 2041
-- | Invoice 2042
-- | Invoice 2043
+- | Invoice no. 2041
+- | Invoice no. 2042
+- | Invoice no. 2043
 - | Invoice no. 2044
 - | Invoice #2045
 - | Invoice INV-2046
@@ -374,54 +374,203 @@ auto | Rinnovo polizza auto del 2026
 - | Constatazione amichevole
 
 @ Kiosk Lantern | Receipt
-- | Receipt 2041
-- | Receipt 2042
-- | Receipt 2043
-- | Ticket 1987
-- | Ticket 1988
-- | Ticket 1989
-- | Claim 2050
-- | Claim 2051
-- | Claim 2052
-- | Order confirmation 2041
-- | Order confirmation 2042
-- | Order confirmation 2043
+- | Receipt no. 2041
+- | Receipt no. 2042
+- | Receipt no. 2043
+- | Ticket #1987
+- | Ticket #1988
+- | Ticket #1989
+- | Claim number 2050
+- | Claim number 2051
+- | Claim number 2052
+- | Order confirmation #2041
+- | Order confirmation #2042
+- | Order confirmation #2043
 
 @ Versand Nordheim | Schreiben
-- | Auftragsbestätigung 2041
-- | Auftragsbestätigung 2042
-- | Auftragsbestätigung 2043
-- | Quittung 2041
-- | Quittung 2042
-- | Quittung 2043
+- | Auftragsbestätigung Nr. 2041
+- | Auftragsbestätigung Nr. 2042
+- | Auftragsbestätigung Nr. 2043
+- | Quittung Nr. 2041
+- | Quittung Nr. 2042
+- | Quittung Nr. 2043
 
 @ Comptoir Lumen | Reçu
-- | Reçu 2041
-- | Reçu 2042
-- | Reçu 2043
+- | Reçu n° 2041
+- | Reçu n° 2042
+- | Reçu n° 2043
 
 @ Bazar Vega | Comprobante
-- | Expediente 2041
-- | Expediente 2042
-- | Expediente 2043
+- | Expediente nº 2041
+- | Expediente nº 2042
+- | Expediente nº 2043
 
 @ Bottega Ferri | Ricevuta
-- | Ricevuta 2041
-- | Ricevuta 2042
-- | Ricevuta 2043
+- | Ricevuta n. 2041
+- | Ricevuta n. 2042
+- | Ricevuta n. 2043
 
 @ Loja do Vale | Comprovativo
-- | Processo 2041
-- | Processo 2042
-- | Processo 2043
+- | Processo n.º 2041
+- | Processo n.º 2042
+- | Processo n.º 2043
 
 @ Winkel Zeedorp | Bon
-- | Kwitantie 2041
-- | Kwitantie 2042
-- | Kwitantie 2043
+- | Kwitantie nr. 2041
+- | Kwitantie nr. 2042
+- | Kwitantie nr. 2043
 
 @ Kestrel Bank | Loan statement
 loan | Loan statement 1/2025
 loan | Loan statement 2/2025
 loan | Loan statement 03-2025
 loan | Loan statement 4-2025
+
+@ Aqua Water | Invoice
+water | Water invoice 2023
+water | Water invoice 2024
+water | Water invoice 2025
+sewer | Sewerage invoice 2023/24
+sewer | Sewerage invoice 2024/25
+sewer | Sewerage invoice 2025/26
+- | Invoice no. 2041
+- | Invoice no. 2042
+- | Invoice no. 2043
+- | Leak repair invoice 2025
+
+@ Fibrewave | Tax invoice
+net | Broadband invoice 4/2025
+net | Broadband invoice 5/2025
+net | Broadband invoice 6/2025
+net | Broadband invoice 10-2025
+phone | Phone invoice 4/2025
+phone | Phone invoice 5/2025
+phone | Phone invoice 6/2025
+- | Router invoice 7/2025
+
+@ Harbour Insurance | Certificate
+home | Home insurance policy 2024
+home | Home insurance policy 2025
+home | Home insurance policy 2026
+golf | Car insurance policy Golf 2024
+golf | Car insurance policy Golf 2025
+golf | Car insurance policy Golf 2026
+polo | Car insurance policy Polo 2024
+polo | Car insurance policy Polo 2025
+polo | Car insurance policy Polo 2026
+- | Travel insurance policy 2025
+- | Policy number 2041
+- | Policy number 2042
+- | Policy number 2043
+
+@ Town Council | Permit
+parking | Parking permit 2024
+parking | Parking permit 2025
+parking | Parking permit 2026
+garden | Allotment licence 2024
+garden | Allotment licence 2025
+garden | Allotment licence 2026
+- | Skip permit 2025
+- | Building permit no. 2041
+- | Building permit no. 2042
+- | Building permit no. 2043
+
+@ Warmfix | Receipt
+boiler | Boiler service receipt 2024
+boiler | Boiler service receipt 2025
+boiler | Boiler service receipt 2026
+- | New thermostat receipt 2025
+- | Radiator repair receipt
+
+@ Fitclub Orbit | Letter
+member | Membership 2024
+member | Membership 2025
+member | Membership 2026
+- | Membership number 2041
+- | Lost locker key
+
+@ Stadtwerke Nordheim | Jahresrechnung
+wasser | Wasserrechnung 2023
+wasser | Wasserrechnung 2024
+wasser | Wasserrechnung 2025
+rechnung | Rechnung 2023
+rechnung | Rechnung 2024
+rechnung | Rechnung 3/2025
+- | Rechnungsnummer 2041
+- | Rechnungsnummer 2042
+- | Rechnungsnummer 2043
+- | Rechnung Hausanschluss 2025
+
+@ Nordheim Versicherung | Police
+haus | Hausratversicherung Police 2024
+haus | Hausratversicherung Police 2025
+haus | Hausratversicherung Police 2026
+beitrag | Beitragsbestätigung 2023
+beitrag | Beitragsbestätigung 2024
+beitrag | Beitragsbestätigung 2025
+- | Versicherungsschein Nr. 2041
+- | Versicherungsschein Nr. 2042
+- | Versicherungsschein Nr. 2043
+- | Reiseversicherung Police 2025
+
+@ Mutuelle Lumen | Attestation
+habitation | Attestation d'assurance habitation 2024
+habitation | Attestation d'assurance habitation 2025
+habitation | Attestation d'assurance habitation 2026
+scolaire | Attestation 2023
+scolaire | Attestation 2024
+scolaire | Attestation 2025
+- | Contrat n° 2041
+- | Contrat n° 2042
+- | Contrat n° 2043
+
+@ Ramonage Dupré | Reçu
+ramonage | Reçu 2023
+ramonage | Reçu 2024
+ramonage | Reçu 2025
+- | Devis tubage 2025
+
+@ Seguros Vega | Póliza
+hogar | Seguro de hogar póliza 2024
+hogar | Seguro de hogar póliza 2025
+hogar | Seguro de hogar póliza 2026
+recibo | Recibo 2024
+recibo | Recibo 2025
+recibo | Recibo 2026
+- | Póliza nº 2041
+- | Póliza nº 2042
+- | Póliza nº 2043
+- | Póliza número 2044
+
+@ Caldaie Ferri | Ricevuta
+caldaia | Manutenzione caldaia ricevuta 2023
+caldaia | Manutenzione caldaia ricevuta 2024
+caldaia | Manutenzione caldaia ricevuta 2025
+- | Ricevuta n. 2041
+- | Ricevuta n. 2042
+- | Ricevuta n. 2043
+
+@ Câmara da Serra | Licença
+esplanada | Licença de esplanada 2024
+esplanada | Licença de esplanada 2025
+esplanada | Licença de esplanada 2026
+apolice | Apólice 2024
+apolice | Apólice 2025
+apolice | Apólice 2026
+- | Processo n.º 2041
+- | Processo n.º 2042
+- | Processo n.º 2043
+
+@ Gemeente Zeedorp | Vergunning
+parkeren | Parkeervergunning 2024
+parkeren | Parkeervergunning 2025
+parkeren | Parkeervergunning 2026
+polis | Opstalpolis 2024
+polis | Opstalpolis 2025
+polis | Opstalpolis 2026
+- | Vergunning nr. 2041
+- | Vergunning nr. 2042
+- | Vergunning nr. 2043
+- | Zaaknummer 2041
+- | Zaaknummer 2042
+- | Zaaknummer 2043

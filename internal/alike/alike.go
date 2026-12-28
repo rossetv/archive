@@ -127,30 +127,12 @@ var (
 		factura nomina extracto recibo bolletta cedolino fatura factuur loonstrook`)
 	// And these end such a word in German and Dutch.
 	postEndings = []string{"rechnung", "abrechnung", "auszug", "beitrag", "rekening", "strook"}
-	numberSigns = set(`n no nr num number numero`)
-	// A number after one of these is a number, not a year. A yearly paper that
-	// this keeps out of its pile is a lesser harm than two things in one.
-	//nolint:misspell // words of other languages
-	numbering = set(`n no nr num number numero º invoice inv rechnung rechnungsnr facture factura fattura
-		fatura factuur order ref reference bestellung commande pedido ordine
-		receipt ticket claim case confirmation booking reservation account customer client member membership
-		policy contract agreement certificate permit licence license application request quote quotation
-		estimate voucher coupon serial tracking shipment delivery parcel consignment transaction payment
-		code id pin meter room flat apartment unit box locker seat incident form file slip docket
-		bon kassenbon vorgang aktenzeichen az konto kto kunde police gutschein buchung reservierung lieferung
-		sendung zahlung fall akte mitglied
-		recu quittance billet dossier compte contrat livraison colis paiement devis attestation certificat
-		sinistre demande reclamation
-		recibo boleto billete expediente confirmacion reserva cuenta cliente contrato poliza entrega envio
-		paquete pago presupuesto vale siniestro reclamacion solicitud certificado comprobante albaran
-		ricevuta scontrino biglietto pratica conferma prenotazione conto contratto polizza consegna spedizione
-		pacco pagamento preventivo buono sinistro reclamo richiesta certificato
-		talao bilhete processo confirmacao conta apolice encomenda orcamento reclamacao pedido certidao comprovativo
-		bonnetje kwitantie kaartje dossier zaak bevestiging reservering boeking rekening klant polis levering
-		zending pakket betaling offerte schade aanvraag certificaat`)
+	// A number after one of these is no part of a date. Words such as "invoice"
+	// or "policy" are not among them: a yearly paper is called that far more
+	// often than one whose number happens to look like a year.
+	numberSigns = set(`# № n no nº nr num number numero`)
 	// And these end such a word in German and Dutch.
-	numberingEndings = []string{"nummer", "nr", "bestatigung", "bevestiging", "beleg", "quittung", "schein",
-		"vertrag", "antrag", "auftrag", "ticket"}
+	numberEndings = []string{"nummer", "nr"}
 	// The small words that lead to a date.
 	leading = set(`for of from to until till in on as dated period the per fur vom von bis im am zum ab seit
 		zeitraum monat jahr das des der den pour de du d en le au a depuis periode para del desde hasta el
@@ -243,8 +225,7 @@ func (t tokens) numeric(i int) (atom, bool) {
 		if t.number(i, 1, 31) && t.number(i+2, 1, 12) && second == first && t.year(i+4) {
 			return atom{from: i, to: i + 5, sure: true, day: true}, true
 		}
-		// One digit, or a hyphen, after a word for a number is that number.
-		if len(t.at(i)) <= 2 && t.number(i, 1, 12) && t.year(i+2) && (len(t.at(i)) == 2 && first != "-" || !t.ledByNumbering(i)) {
+		if len(t.at(i)) <= 2 && t.number(i, 1, 12) && t.year(i+2) {
 			return atom{from: i, to: i + 3, sure: true}, true
 		}
 	}
@@ -261,7 +242,7 @@ func (t tokens) dayMonth(i int) (atom, bool) {
 	}
 	a := atom{from: i}
 	j := i
-	if t.day(j) && !t.marked(j) {
+	if t.day(j) {
 		k := skip(j+1, ".", "of", "de", "d", "'")
 		if !t.month(k) {
 			return atom{}, false
@@ -308,19 +289,22 @@ func (t tokens) part(i int) (atom, bool) {
 	return atom{from: i, to: to}, to > 0
 }
 
-// marked reports whether token i follows a sign that says it is a number, as in
-// "No. 5", which also keeps it from being a day.
+// marked reports whether token i is a number that follows a sign for one, as in
+// "No. 5".
 func (t tokens) marked(i int) bool {
+	if s := t.at(i); s == "" || s[0] < '0' || s[0] > '9' {
+		return false
+	}
 	j := i - 1
 	for slices.Contains([]string{".", ":", "°", "º"}, t.at(j)) {
 		j--
 	}
-	return t.at(j) == "#" || numberSigns[t.at(j)]
+	s := t.at(j)
+	return numberSigns[s] || slices.ContainsFunc(numberEndings, func(end string) bool { return strings.HasSuffix(s, end) })
 }
 
-// numbered reports whether token i is told to be a number by what leads to it,
-// or is part of a longer one.
-func (t tokens) numbered(i int) bool {
+// decimal reports whether token i is part of a longer number, as in "2,025.50".
+func (t tokens) decimal(i int) bool {
 	for _, j := range []int{i - 1, i + 1} {
 		if s := t.at(j); (s == "." || s == ",") && t.touches(min(i, j)) {
 			far := 2*j - i
@@ -329,23 +313,17 @@ func (t tokens) numbered(i int) bool {
 			}
 		}
 	}
-	return t.ledByNumbering(i)
-}
-
-// ledByNumbering reports whether the word before token i says a number follows.
-func (t tokens) ledByNumbering(i int) bool {
-	j := i - 1
-	for slices.Contains([]string{".", ":", "-", "°", "º"}, t.at(j)) {
-		j--
-	}
-	s := t.at(j)
-	return s == "#" || numbering[s] || slices.ContainsFunc(numberingEndings, func(end string) bool { return strings.HasSuffix(s, end) })
+	return false
 }
 
 // atoms are the pieces of dates, in order.
 func (t tokens) atoms() []atom {
 	var out []atom
 	for i := 0; i < len(t); {
+		if t.marked(i) {
+			i++
+			continue
+		}
 		a, ok := t.numeric(i)
 		if !ok {
 			a, ok = t.dayMonth(i)
@@ -353,14 +331,14 @@ func (t tokens) atoms() []atom {
 		if !ok {
 			a, ok = t.part(i)
 		}
-		if !ok && t.year(i) && !t.numbered(i) {
+		if !ok && t.year(i) && !t.decimal(i) {
 			a, ok = atom{from: i, to: i + 1, sure: true}, true
 			// "2025 March", and the two years of "2025/26".
 			if t.month(i+1) && !t.day(i+2) && !t.year(i+2) {
 				a.to++
 			}
 		}
-		if !ok && t.day(i) && !t.marked(i) {
+		if !ok && t.day(i) {
 			a, ok = atom{from: i, to: i + 1, day: true, bare: true}, true
 		}
 		if !ok {

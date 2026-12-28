@@ -1,0 +1,85 @@
+/* The Collections panel: the folders across the top, under them the chosen one and what goes where. */
+.p-collections .sb-all { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.p-collections .big-shelf { display: grid; flex: none; grid-template-columns: repeat(auto-fill, 150px); gap: var(--space-12); max-height: 356px; margin: 10px 26px var(--space-20); overflow-y: auto; scrollbar-color: var(--colour-line-strong) transparent; scrollbar-width: thin; }
+.p-collections .big-shelf .stand { padding: 18px var(--space-6) var(--space-12); border-radius: 20px; font-size: var(--font-size-body); line-height: 20px; }
+.p-collections .big-shelf .stand[aria-pressed='true'] { background: var(--colour-fill); }
+.p-collections .big-shelf .stand:not([aria-pressed='true']):hover { background: var(--colour-fill-hover); }
+.p-collections .big-shelf .stand > span:last-child:not(.art-folder) { font-size: var(--font-size-footnote); }
+.p-collections .blank { display: grid; place-items: center; border: 1.5px dashed var(--colour-field-edge); border-radius: 10px; color: var(--colour-text-secondary); }
+
+.p-collections .two.even { grid-template-columns: 380px minmax(0, 1fr); border-top: 1px solid var(--colour-line); }
+.p-collections .two > .col { gap: var(--space-12); padding: var(--space-20) 36px var(--space-28); }
+.p-collections .two.even > .side.col { padding: var(--space-20) 36px var(--space-28) var(--space-8); }
+.p-collections .col h4 { margin-top: var(--space-12); }
+.p-collections .col > .title-field + .hint, .p-collections .col > .hint + .hint { margin-top: -10px; }
+.p-collections .col .foot { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-8); margin-top: auto; padding-top: var(--space-16); }
+.p-collections .openers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-10) var(--space-16); font-size: var(--font-size-callout); }
+.p-collections .openers > span { display: flex; align-items: center; gap: var(--space-8); }
+.p-collections .openers .sb-words { flex-basis: 100%; text-align: left; }
+.p-collections .new-one { display: grid; gap: var(--space-12); }
+
+.p-collections .routes { list-style: none; }
+.p-collections .routes > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-14); min-height: 52px; border-top: 1px solid var(--colour-line); }
+.p-collections .routes > li:first-child { border: 0; }
+.p-collections .route { display: block; flex: 1; min-width: 0; padding: var(--space-8) 0; border-radius: 6px; font-size: var(--font-size-callout); line-height: 19px; text-align: left; }
+.p-collections button.route:hover { color: var(--colour-accent); }
+.p-collections .route > span { display: block; }
+.p-collections .route small { display: block; font-size: var(--font-size-footnote); }
+.p-collections .dest { display: flex; align-items: center; gap: var(--space-10); width: 144px; min-width: 0; font-size: var(--font-size-callout); font-weight: var(--font-weight-medium); }
+.p-collections .dest .art-folder { flex: none; }
+.p-collections .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-collections .tools { display: flex; justify-content: flex-end; width: 64px; opacity: .45; transition: opacity var(--duration-quick); }
+.p-collections .routes > li:hover .tools, .p-collections .tools:focus-within { opacity: 1; }
+.p-collections .off { visibility: hidden; }
+.p-collections .else > .route { color: var(--colour-text-secondary); }
+.p-collections .else .dest { width: 222px; }
+.p-collections .else .dest select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.p-collections .field.bare { width: auto; height: 32px; padding-left: 0; background-color: transparent; box-shadow: none; font-size: var(--font-size-callout); }
+.p-collections .routes > li.open { gap: var(--space-10); padding: var(--space-10) 0 var(--space-12); }
+.p-collections .routes .add-line { width: 100%; }
+.p-collections .add-line .value { flex: 1; min-width: 0; }
+.p-collections .add-line .value > .field { width: 100%; }
+.p-collections .route-add { flex-wrap: wrap; }
+.p-collections .route-add .warn-line, .p-collections .route-add .guide { width: 100%; }
+.p-collections .route-add select.kind { max-width: 160px; }
+.p-collections .route-add select.to { max-width: 140px; text-overflow: ellipsis; }
+
+/* The advice of a written rule, as the offer under it. */
+.p-collections .advised { width: 100%; }
+.p-collections .advised:has(> div:empty), .p-collections .advised:empty { display: none; }
+.p-collections .advised .adv-line { margin: 0; padding: 0 0 var(--space-8); }
+.p-collections .advised .adv { margin: 0 0 var(--space-12); padding: var(--space-14) var(--space-16); border-radius: 16px; background: var(--colour-accent-wash); line-height: 20px; }
+.p-collections .advised .adv > * + * { margin-top: var(--space-10); }
+.p-collections .advised .adv-fix { padding: 0; background: none; box-shadow: none; }
+.p-collections .advised .adv-acts { margin-bottom: 0; }
+.p-collections .advised .adv-acts .btn.primary { background: var(--colour-fill-strong); color: var(--colour-text-primary); }
+.p-collections .advised .adv-acts .btn:not(.primary, :hover) { background: none; }
+
+/* The Trash words of the delete question may be long. */
+.p-collections .asked .desc { overflow-wrap: anywhere; }
+
+@media (900px <= width < 1180px) {
+  .p-collections .big-shelf { grid-template-columns: repeat(auto-fill, 134px); }
+  .p-collections .big-shelf .art-folder.art-big { --w: 92px; }
+  .p-collections .two.even { grid-template-columns: 300px minmax(0, 1fr); }
+  .p-collections .dest { width: 128px; }
+}
+@media (width < 900px) {
+  .p-collections .sb-all { display: block; }
+  .p-collections .big-shelf { display: flex; max-height: none; margin: var(--space-4) var(--space-12) var(--space-10); gap: var(--space-4); overflow-x: auto; scrollbar-width: none; }
+  .p-collections .big-shelf .stand { flex: 0 0 112px; padding: var(--space-14) var(--space-4) var(--space-10); font-size: var(--font-size-callout); }
+  .p-collections .big-shelf .art-folder.art-big { --w: 84px; }
+  .p-collections .two.even > .side.col { padding: var(--space-16) var(--space-20) var(--space-24); border-top: 1px solid var(--colour-line); }
+  .p-collections .col .foot { margin-top: 0; }
+  .p-collections .routes > li { gap: var(--space-4) var(--space-12); padding: var(--space-6) 0; }
+  .p-collections .route { flex: 1 0 100%; }
+  .p-collections .routes .dest { flex: 1; width: auto; }
+  .p-collections .tools { width: auto; opacity: 1; }
+  .p-collections .route-add .value { flex: 1 0 100%; }
+}
+@media (pointer: coarse) {
+  .p-collections .route { min-height: var(--size-touch); }
+  .p-collections .routes .round { width: var(--size-touch); height: var(--size-touch); }
+  .p-collections .tools { opacity: 1; width: auto; }
+  .p-collections .dest .field.bare { height: var(--size-touch); }
+}

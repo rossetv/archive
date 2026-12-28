@@ -283,7 +283,7 @@ test('an opened email shows its words as text and its attachments as pictures', 
   await expect(files).toContainText('Could not list the files');
   await button(files, 'Try again').click();
   await expect(files).toBeFocused();
-  await expect(files).toContainText('<b>odd</b>.zip');
+  await expect(files.locator('figcaption')).toHaveText(['scan.pdf · 2 KB', '<b>odd</b>.zip · 1 KB']);
   await expect(files.getByRole('img', { name: 'First page of scan.pdf' })).toBeVisible();
   // A lazy picture is asked for only once it is near the screen.
   await files.locator('figure').nth(1).scrollIntoViewIfNeeded();

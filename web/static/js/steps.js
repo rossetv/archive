@@ -46,6 +46,12 @@ export async function uncovered() {
   await landed();
 }
 
+// One step back, of which the router is told nothing: whoever asks sees to the address there.
+export async function under() {
+  await uncovered();
+  await step(-1, () => {});
+}
+
 function hear() {
   if (location.href === told) return;
   told = location.href;

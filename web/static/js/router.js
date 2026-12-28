@@ -1,5 +1,6 @@
-// Hash routes. A screen module exports render(root, params, ctx) and, optionally, destroy() and canLeave()
-// (a boolean or a promise of one, asked before another page replaces it).
+// Hash routes. A screen module exports render(root, params, ctx) and, optionally, destroy(), canLeave()
+// (a boolean or a promise of one, asked before another page replaces it) and move(params, fresh): it then stays
+// on screen when the address changes to another of its own. fresh: a new step in history, not a step along it.
 import { h } from './dom.js';
 import { lost, session } from './api.js';
 import { loadFresh, updated, updatedCard } from './update.js';
@@ -97,7 +98,23 @@ async function go() {
     entry = history.state?.n ?? entry;
   }
   shown = entry;
+  // Not once signed out, or while a page is on its way in: that one is drawn as ever.
+  if (active?.mod.move && !held && ctx.me() && next.route && next.route === active.route) {
+    Object.assign(active, { params: next.params, hash: next.hash });
+    started.onChange(next, true);
+    active.mod.move(next.params, opened);
+    return;
+  }
   show(next);
+}
+
+// Takes back the step that the address on show was opened with, and puts that address on the entry beneath.
+export async function fold() {
+  const { hash } = location;
+  await steps.under();
+  history.replaceState(history.state, '', hash);
+  steps.heard();
+  shown = history.state?.n ?? shown;
 }
 
 function leaveScreen() {
@@ -234,7 +251,7 @@ async function fill(next, box, left) {
     const before = lost();
     let problem = '';
     try {
-      active = { name: next.name, params: next.params, hash: next.hash, mod };
+      active = { name: next.name, route: next.route, params: next.params, hash: next.hash, mod };
       await mod.render(box, next.params, ctx);
     } catch (e) {
       console.error(e);

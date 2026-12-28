@@ -90,6 +90,9 @@ function fresh(step, kept = {}) {
   Object.assign(step, { at: 0, picks: {}, seen: {}, kept, typed: new Set(Object.keys(kept)), lost: null, rerun: null, told: false });
 }
 
+// Settles a step, or takes that back with null. When is kept, so that an older list does not undo it.
+const turn = (step, done, more) => Object.assign(step, { done, turned: performance.now(), undoing: false, ...more });
+
 async function mayLeave(mine) {
   const saved = mine.answering;
   // An answer on its way is worth waiting for, and not for ever.
@@ -112,16 +115,22 @@ async function everything(ctx) {
   return rows;
 }
 
-async function start(mine, wanted) {
+// The rows of a list that holds them all; the newest of a longer one are not enough to start with.
+async function start(mine, { rows, total, asked } = {}) {
+  const { wanted } = mine;
   mine.problem = null;
-  let rows;
-  try { rows = await everything(mine.ctx); } catch (e) {
+  mine.reading = true;
+  if (!rows || rows.length < total) rows = null;
+  mine.heard = rows ? asked : performance.now();
+  try { rows ||= await everything(mine.ctx); } catch (e) {
     if (R !== mine) return;
+    mine.reading = false;
     mine.problem = e;
     draw();
     return;
   }
   if (R !== mine) return;
+  Object.assign(mine, { reading: false, ready: true });
   lay(rows);
   if (!R.steps.length) { finish(); return; }
   const first = wanted ? pull(wanted) : null;
@@ -129,7 +138,7 @@ async function start(mine, wanted) {
   await visit(first || R.steps[0]);
 }
 
-const newStep = (docs, more) => ({ docs, key: needsKey(docs[0]), group: '', others: false, at: 0, picks: {}, seen: {}, kept: {}, how: {}, typed: new Set(), skips: 0, done: null, undo: [], ...more });
+const newStep = (docs, more) => ({ docs, key: needsKey(docs[0]), group: '', others: false, at: 0, picks: {}, seen: {}, kept: {}, how: {}, typed: new Set(), skips: 0, done: null, turned: 0, undo: [], ...more });
 
 // Someone who cannot change settings cannot give the AI its key, so those documents are not theirs to review.
 const notTheirs = (d) => needsKey(d) && !R.ctx.can('manage_settings');
@@ -208,10 +217,17 @@ function apart() {
 
 /* ---------- moving between documents ---------- */
 
+// Whether what is on show now still is, once something has been waited for.
+function stillShown() {
+  const mine = R;
+  const { seq } = mine;
+  return () => R === mine && mine.seq === seq;
+}
+
 async function visit(step, how) {
   const mine = R;
-  const seq = ++mine.seq;
-  const current = () => R === mine && mine.seq === seq;
+  mine.seq++;
+  const current = stillShown();
   if (cur() !== step) {
     mine.trail = mine.trail.slice(0, mine.pos + 1);
     mine.trail.push(step);
@@ -281,7 +297,7 @@ async function recognised(step, stillHere) {
   if (!doc) return false;
   if (!stillHere()) return true;
   if (step.rerun && ran(doc, step.rerun.had)) {
-    Object.assign(step, { done: 'again', rerun: null });
+    turn(step, 'again', { rerun: null });
     draw();
     R.ctx.toast('Reading it again', { kind: 'ok' });
     return true;
@@ -315,14 +331,14 @@ function asHeld(step, doc, sent) {
     step.data = null;
     return;
   }
-  Object.assign(step, { done: 'filed', picks: { ...sent }, summary: summary(sent), partly: false });
+  turn(step, 'filed', { picks: { ...sent }, summary: summary(sent), partly: false });
   step.data.doc = doc;
 }
 
 // Somebody else settled it, or it is gone: said in a word, and the next one comes. One that is gone or
 // hidden from this person is not named, and lost says that answers of theirs for it go with it.
 function passOver(step, gone, lost) {
-  step.done = 'gone';
+  turn(step, 'gone');
   // Never seen, or not to be seen any more, there is nothing to stay with.
   if (!R.ends && !gone && (step.data || unopened(step))) {
     R.ctx.refreshMe();
@@ -333,7 +349,10 @@ function passOver(step, gone, lost) {
   if (R.ends) {
     R.trail.splice(R.pos, 1);
     R.pos--;
-  } else drop([step]);
+  } else {
+    step.docs.forEach((d) => R.away.set(d.id, step.turned));
+    drop([step]);
+  }
   if (gone && lost) R.ctx.toast('That one is no longer here. What you changed was not sent.', { kind: 'bad' });
   else R.ctx.toast(gone ? 'That one is no longer here' : `“${nameOf(step)}” was already sorted out`);
   R.ctx.refreshMe();
@@ -414,6 +433,107 @@ function backward() {
   if (R.pos < 1) return;
   R.pos--;
   visit(cur(), 'back');
+}
+
+/* ---------- what a later list brings ---------- */
+
+// Takes in a list read since. asked is when its request was sent, by performance.now(). What is on show stays there.
+function feed({ rows, total, asked }) {
+  if (!R.ready) {
+    // After a list that could not be read, this one will do.
+    if (!R.reading) start(R, { rows, total, asked });
+    return;
+  }
+  if (asked < R.heard) return;
+  R.heard = asked;
+  const all = rows.length >= total;
+  hear(rows, asked, all);
+  // How many wait as this list has it, by what is known here.
+  const known = docsIn(R.steps.filter((s) => (s.turned > asked ? s.done : !s.done)));
+  const off = all ? 0 : known - total;
+  if (!off) R.off = 0;
+  else if (off !== R.off && !R.reading) readAll(total);
+}
+
+// The rows of a longer list do not say which of the others has gone. What stays different after that, such as one
+// kept for what is typed on it, is not read for again.
+async function readAll(total) {
+  const mine = R;
+  const asked = performance.now();
+  mine.reading = true;
+  const rows = await everything(mine.ctx).catch(() => null);
+  mine.reading = false;
+  if (R !== mine || !rows) return;
+  hear(rows, asked, true);
+  mine.off = docsIn(waiting()) - total;
+}
+
+function hear(rows, asked, all) {
+  const shown = R.ended ? null : cur();
+  const stepOf = new Map(R.steps.flatMap((s) => s.docs.map((d) => [d.id, s])));
+  const listed = new Set(rows.map((d) => d.id));
+  const takeOut = (step, id) => { step.docs = step.docs.filter((d) => d.id !== id); };
+  const news = [];
+  for (const d of rows) {
+    R.seen.set(d.id, Math.max(asked, R.seen.get(d.id) ?? 0));
+    const step = stepOf.get(d.id);
+    if (!step) {
+      if (!(R.away.get(d.id) > asked)) news.push(d);
+    } else if (step.done) {
+      // It waits again, unless this list is from before it was settled.
+      if (step === shown || step === R.about || step.undoing || step.turned > asked) continue;
+      if (step.group || step.key) {
+        takeOut(step, d.id);
+        news.push(d);
+      } else {
+        step.docs = [d];
+        turn(step, null, { data: null });
+        fresh(step);
+      }
+    } else if (free(step) || step.others) {
+      // Whose it is to settle goes by its cause, which may have changed.
+      if (step.others === (R.groups && notTheirs(d))) step.docs = step.docs.map((old) => (old.id === d.id ? d : old));
+      else {
+        takeOut(step, d.id);
+        news.push(d);
+      }
+    }
+  }
+  if (all) leaveOut(listed, asked, shown);
+  add(news);
+  // Only what others settle can be on show here without a document left.
+  drop(R.steps.filter((s) => !s.docs.length && (s !== shown || !R.saving)));
+  if (R.groups) gather();
+  R.view.progress();
+  if (R.saving || R.loading || shown && !(shown.others && (!shown.docs.length || nextOpen(shown)))) return;
+  // Nothing on show is the person's to answer, so what is theirs comes at once.
+  const next = R.steps.find((s) => !s.done);
+  if (next) visit(next, 'next');
+  else if (shown) finish('next');
+}
+
+// Takes away what a whole list no longer has. The one on show is looked at instead, and what is typed or in doubt stays.
+function leaveOut(listed, asked, shown) {
+  for (const step of waiting()) {
+    if (step.turned > asked) continue;
+    const left = step.docs.filter((d) => listed.has(d.id) || R.seen.get(d.id) > asked);
+    if (left.length === step.docs.length) continue;
+    if (free(step) || step.others) step.docs = left;
+    else if (step !== shown || R.saving || R.loading) continue;
+    else if (unopened(step)) {
+      if (left.length) step.docs = left;
+      else passOver(step);
+    } else if (step.data && !step.told) check(step, stillShown());
+  }
+}
+
+function add(rows) {
+  const theirs = R.groups ? rows.filter(notTheirs) : [];
+  const last = R.steps.find((s) => s.others);
+  const steps = rows.filter((d) => !notTheirs(d)).map((d) => newStep([d]));
+  R.steps.splice(last ? R.steps.indexOf(last) : R.steps.length, 0, ...steps);
+  if (last) last.docs.push(...theirs);
+  else if (theirs.length) R.steps.push(newStep(theirs, { others: true }));
 }
 
 /* ---------- what is asked ---------- */
@@ -585,7 +705,7 @@ function submit(step) {
       return;
     }
     const picks = { ...step.picks };
-    Object.assign(step, { done: 'filed', summary: summary(picks, ctx), partly: false });
+    turn(step, 'filed', { summary: summary(picks, ctx), partly: false });
     step.data.doc = result.doc;
     const words = R === mine ? filing(step, title, picks) : { text: said(title, picks) };
     if (here) forward('filed');
@@ -691,6 +811,7 @@ function undoLater(step, ctx, name, total, slow) {
   const mine = R;
   step.waiting?.();
   const stillFiled = () => R === mine && step.done === 'filed';
+  step.undoing = true;
   step.waiting = whenBack(async () => {
     if (!stillFiled()) return;
     const doc = await ctx.api.get(`/api/documents/${step.docs[0].id}`);
@@ -699,6 +820,7 @@ function undoLater(step, ctx, name, total, slow) {
     const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
     const left = step.undo.filter((id) => !undone.has(id));
     if (left.length === step.undo.length && slow) throw new Error('still in doubt');
+    step.undoing = false;
     if (left.length < step.undo.length) step.partly = true;
     step.undo.splice(0, step.undo.length, ...left);
     const count = total - left.length;
@@ -714,7 +836,7 @@ function undoLater(step, ctx, name, total, slow) {
 }
 
 function reopen(step) {
-  Object.assign(step, { done: null, data: null });
+  turn(step, null, { data: null });
   fresh(step);
   R.ctx.refreshMe();
   if (cur() === step && !R.ended) visit(step, 'undo');
@@ -744,8 +866,7 @@ async function undo(step, ctx, left) {
   }
   if (doc && doc.status !== 'needs') return showLatest(step, ctx, doc, refused);
   const tell = () => ctx.toast(refused || 'Undone', { kind: refused && 'bad' });
-  step.done = null;
-  step.data = null;
+  turn(step, null, { data: null });
   fresh(step);
   ctx.refreshMe();
   if (!R?.steps.includes(step)) {
@@ -816,7 +937,7 @@ function retry() {
         }
       }
     }
-    Object.assign(step, { done: 'again', rerun: null });
+    turn(step, 'again', { rerun: null });
     if (!stillHere()) return;
     R.ctx.refreshMe();
     forward('filed');
@@ -843,7 +964,7 @@ function retryLater(step) {
       mine.ctx.toast(`Not read again: ${name}`, { kind: 'bad' });
       return;
     }
-    Object.assign(step, { done: 'again', rerun: null });
+    turn(step, 'again', { rerun: null });
     mine.ctx.refreshMe();
     if (mine.ended) finish();
     else if (cur() === step) forward('filed');
@@ -899,7 +1020,7 @@ function retryAll() {
         throw e;
       }
     }
-    Object.assign(step, { done: 'again', rerun: null });
+    turn(step, 'again', { rerun: null });
     if (!stillHere()) return;
     ctx.refreshMe();
     forward('filed');
@@ -910,7 +1031,7 @@ function retryAll() {
 // The key works: what it was holding up is on its way, if this step is still on the screen.
 function keyed(step) {
   if (R?.steps.includes(step)) {
-    step.done = 'again';
+    turn(step, 'again');
     if (cur() === step) forward('filed');
   }
 }
@@ -966,24 +1087,25 @@ function cancel() {
 
 export const now = () => R;
 
-// Resolves once the first step is on show. wanted is the id of the document to begin with.
+// Resolves once the first step is on show, which may come before it returns. rows are the documents that wait, newest
+// first, total how many there are and asked when they were asked for, as in feed(): with fewer rows, or none, the whole list is read. wanted is the id of the document to begin with.
 // ends: it goes round the skipped ones once and comes to an end, and moves on past a document settled elsewhere.
 // Otherwise they come round until none is left, and one settled elsewhere stays on show, saying so.
 // groups: documents that wait for one same cause are one step, whose group names it; those only others can settle
 // are a last step, with others set, and are not counted.
-export function open(ctx, view, { wanted, ends = false, groups = false } = {}) {
+export function open(ctx, view, { rows, total, asked, wanted, ends = false, groups = false } = {}) {
   const toast = (text, opts) => {
     message?.close();
     return (message = ctx.toast(text, opts));
   };
   R = {
-    ctx: { ...ctx, toast }, view, wanted, ends, groups, alone: new Set(), about: null, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false, round: false,
+    ctx: { ...ctx, toast }, view, wanted, ends, groups, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false, round: false,
     problem: null, on: null, seq: 0, since: 0,
     get step() { return this.trail[this.pos]; },
     get left() { return docsIn(this.steps.filter((s) => !s.done && !s.others)); },
     ...ACTIONS,
   };
-  return start(R, wanted);
+  return start(R, { rows, total, asked });
 }
 
 const ACTIONS = {
@@ -991,6 +1113,7 @@ const ACTIONS = {
   unsaved: typed,
   doubt,
   kept,
+  feed,
   visit: visitDocument,
   next() {
     keepTyped();
@@ -1001,7 +1124,7 @@ const ACTIONS = {
     return backward();
   },
   // Tries what could not be read once more.
-  reload: () => (cur() ? visit(cur()) : start(R, R.wanted)),
+  reload: () => (cur() ? visit(cur()) : start(R)),
   // Goes through those that were skipped once more.
   again() {
     R.steps.forEach((s) => { s.skips = 0; });

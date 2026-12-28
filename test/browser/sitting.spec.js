@@ -197,6 +197,28 @@ test('two answers to one paper go in one save, and the view hears of the filing 
 });
 
 test.describe('the order', () => {
+  test('skipped papers come round again and again, and the only one left stays', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      [1, 2, 3].forEach((id) => w.paper(id));
+      await w.open({});
+      const seen = [w.show()];
+      for (let i = 0; i < 6; i++) {
+        const { on } = w.s;
+        w.s.next();
+        await w.until(() => w.s.on !== on);
+        seen.push(w.show());
+      }
+      w.settle(2);
+      w.settle(1);
+      await w.read();
+      w.s.next();
+      await w.rest();
+      return { seen, last: w.show() };
+    });
+    expect(got.seen).toEqual(['3', '2', '1', '3', '2', '1', '3']);
+    expect(got.last).toBe('3');
+  });
+
   test('text typed stays with its paper while another is looked at', async ({ page }) => {
     const got = await page.evaluate(async () => {
       [1, 2].forEach((id) => w.paper(id));
@@ -211,6 +233,34 @@ test.describe('the order', () => {
       return { asks, other, text: w.text.value, unknown: w.s.visit(99) };
     });
     expect(got).toEqual({ asks: true, other: null, text: 'Northw', unknown: false });
+  });
+
+  test('a paper settled elsewhere while on show stays, and goes when the person does', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      [1, 2].forEach((id) => w.paper(id));
+      await w.open({});
+      const { on } = w.s;
+      w.settle(2);
+      await w.read();
+      const show = w.show();
+      const taken = w.s.asIs(on, w.late());
+      w.s.next();
+      await w.until(() => w.show() === '1');
+      return { show, taken, sent: w.sent(), left: w.s.left };
+    });
+    expect(got).toEqual({ show: '2 gone', taken: false, sent: [], left: 1 });
+  });
+
+  test('a paper that is out of the person’s sight does not stay on show', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      [1, 2].forEach((id) => w.paper(id));
+      await w.open({});
+      w.docs.delete(2);
+      await w.read();
+      await w.until(() => w.show() === '1');
+      return { order: w.order(), said: w.toasts.map((t) => t.text) };
+    });
+    expect(got).toEqual({ order: ['1'], said: ['That one is no longer here'] });
   });
 
   test('the last answer ends it, and its Undo puts the paper back on top', async ({ page }) => {
@@ -291,4 +341,218 @@ test.describe('many for one reason', () => {
       expect(got.left).toBe(made ? 0 : 2);
     });
   }
+
+  test('one by one, and one picked out of them, stay apart when a list is read again', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      for (let id = 1; id <= 6; id++) w.paper(id, { cause: id > 3 ? 'failed' : 'ai_down', can_retry: true });
+      await w.open({ groups: true });
+      const orders = [w.order()];
+      w.s.visit(2);
+      await w.until(() => w.show() === '2');
+      await w.read();
+      orders.push(w.order());
+      w.s.visit(6);
+      await w.until(() => w.show() === '6');
+      w.s.visit(5);
+      await w.until(() => w.show() === '5');
+      await w.read();
+      orders.push(w.order());
+      w.s.visit(3);
+      await w.until(() => w.show() === '3');
+      await w.read();
+      orders.push(w.order());
+      return orders;
+    });
+    expect(got).toEqual([['6+5+4', '3+2+1'], ['6+5+4', '2', '3+1'], ['6', '5', '4', '2', '3+1'], ['6', '5', '4', '2', '3', '1']]);
+  });
+
+  test('taken apart they are asked about one after the other', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      [1, 2, 3].forEach((id) => w.paper(id, { cause: 'failed', can_retry: true }));
+      await w.open({ groups: true });
+      w.s.apart(w.s.on, w.late());
+      await w.until(() => w.show() === '3');
+      w.s.next();
+      await w.until(() => w.show() === '2');
+      await w.read();
+      return w.order();
+    });
+    expect(got).toEqual(['3', '2', '1']);
+  });
+
+  test('those that wait for a key this person may not add lie last, and are not counted', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      w.admin = false;
+      w.paper(1);
+      w.paper(2, { cause: 'no_key' });
+      w.paper(3, { cause: 'key_refused' });
+      await w.open({ groups: true });
+      const start = [w.order(), w.s.left, w.s.steps[1].others];
+      w.s.next();
+      await w.rest();
+      start.push(w.show());
+      w.s.asIs(w.s.on, w.late());
+      await w.until(() => w.show() === '3+2');
+      w.paper(4);
+      await w.read();
+      return [...start, w.show(), w.order()];
+    });
+    expect(got).toEqual([['1', '3+2'], 1, true, '1', '4', ['1', '4', '3+2']]);
+  });
+});
+
+test.describe('a later list', () => {
+  test('of all that wait starts it, and the newest of a longer one do not', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      for (let id = 1; id <= 60; id++) w.paper(id);
+      await w.open(w.list(50));
+      const long = [w.lists(), w.s.left];
+      w.s.end();
+      await w.open(w.list(60));
+      return [...long, w.lists(), w.s.left];
+    });
+    expect(got).toEqual([1, 60, 1, 60]);
+  });
+
+  test('that holds the newest alone takes nothing away, and is read whole once for a new total', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      for (let id = 1; id <= 60; id++) w.paper(id);
+      await w.open(w.list(50));
+      await w.read(50);
+      const same = [w.lists(), w.s.left];
+      w.settle(1);
+      w.s.feed(w.list(50));
+      const before = w.s.left;
+      await w.rest();
+      const after = w.s.left;
+      await w.read(50);
+      return { same, before, after, lists: w.lists() };
+    });
+    expect(got).toEqual({ same: [1, 60], before: 60, after: 59, lists: 2 });
+  });
+
+  test('is not read whole for ever where the count cannot be made to fit', async ({ page }) => {
+    const lists = await page.evaluate(async () => {
+      for (let id = 1; id <= 60; id++) w.paper(id);
+      await w.open(w.list(50));
+      for (let i = 0; i < 3; i++) {
+        w.s.feed({ ...w.list(50), total: 61 });
+        await w.rest();
+      }
+      return w.lists();
+    });
+    expect(lists).toBe(2);
+  });
+
+  test('takes a settled paper away, but not one on show, typed on, picked for or in doubt', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      for (let id = 1; id <= 6; id++) w.paper(id, id === 5 ? { doubts: [{ field: 'sender', why: '', others: [] }, { field: 'title', why: '', others: [] }] } : {});
+      await w.open({});
+      w.type('Northw');
+      w.s.visit(5);
+      await w.until(() => w.show() === '5');
+      w.s.answer(w.s.on, 'Northwind', false, w.late());
+      w.s.visit(4);
+      await w.until(() => w.show() === '4');
+      // Its answer is lost, and nobody can say whether it arrived.
+      w.answer = () => new Response('', { status: 504 });
+      w.s.asIs(w.s.on, w.late());
+      await w.until(() => w.toasts.length);
+      w.s.visit(3);
+      await w.until(() => w.show() === '3');
+      for (let id = 1; id <= 6; id++) w.settle(id);
+      await w.read();
+      return { order: w.order(), show: w.show() };
+    });
+    expect(got).toEqual({ order: ['6', '5', '4', '3'], show: '3 gone' });
+  });
+
+  test('that comes while an answer is on its way leaves its paper alone, and it is filed once', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      [1, 2].forEach((id) => w.paper(id));
+      await w.open({});
+      let go;
+      w.gate = new Promise((done) => { go = done; });
+      w.s.asIs(w.s.on, w.late());
+      await w.until(() => w.sent().length);
+      w.s.feed({ rows: w.waiting().filter((d) => d.id !== 2), total: 1, asked: performance.now() });
+      await w.rest();
+      const during = w.show();
+      go();
+      await w.until(() => w.toasts.length);
+      return { during, sent: w.sent().length, show: w.show(), log: w.log.filter((l) => /^(filed|said)/.test(l)).length };
+    });
+    expect(got).toEqual({ during: '2', sent: 1, show: '1', log: 2 });
+  });
+
+  test('asked for before an answer does not bring its paper back, and one asked for after does', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      [1, 2].forEach((id) => w.paper(id));
+      await w.open({});
+      const old = w.list();
+      w.s.asIs(w.s.on, w.late());
+      await w.until(() => w.show() === '1');
+      w.s.feed(old);
+      const before = w.s.left;
+      w.docs.get(2).status = 'needs';
+      await w.read();
+      return { before, after: w.s.left, order: w.order(), show: w.show() };
+    });
+    expect(got).toEqual({ before: 1, after: 2, order: ['2', '1'], show: '1' });
+  });
+
+  test('asked for before an Undo does not take its paper away', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      [1, 2, 3].forEach((id) => w.paper(id));
+      await w.open({});
+      w.s.asIs(w.s.on, w.late());
+      await w.until(() => w.show() === '2');
+      const old = w.list();
+      await w.toasts[0].undo();
+      w.s.next();
+      await w.until(() => w.show() === '2');
+      w.s.feed(old);
+      await w.rest();
+      return { order: w.order(), left: w.s.left };
+    });
+    expect(got).toEqual({ order: ['3', '2', '1'], left: 3 });
+  });
+
+  test('puts a new paper at the end, under the one on show and what is typed there', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      [1, 2].forEach((id) => w.paper(id));
+      await w.open({});
+      w.type('Northw');
+      const { on } = w.s;
+      const drawn = w.log.length;
+      w.paper(3);
+      await w.read();
+      return { order: w.order(), same: w.s.on === on, drawn: w.log.length - drawn, text: w.text.value };
+    });
+    expect(got).toEqual({ order: ['2', '1', '3'], same: true, drawn: 0, text: 'Northw' });
+  });
+
+  test('brings a paper on show once none was left', async ({ page }) => {
+    const show = await page.evaluate(async () => {
+      await w.open({});
+      const end = w.show();
+      w.paper(1);
+      await w.read();
+      return [end, w.show()];
+    });
+    expect(show).toEqual(['end', '1']);
+  });
+
+  test('starts it where the first could not be read', async ({ page, expectError }) => {
+    expectError(500, '/api/documents');
+    const show = await page.evaluate(async () => {
+      w.paper(1);
+      w.listFails = true;
+      await w.open({});
+      const first = w.show();
+      await w.read();
+      return [first, w.show()];
+    });
+    expect(show).toEqual(['problem', '1']);
+  });
 });

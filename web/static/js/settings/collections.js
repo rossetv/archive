@@ -3,7 +3,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { face, folder, heap } from '../art.js';
-import { confirmDialog } from './ui.js';
+import { askLeave, confirmDialog } from './ui.js';
 import { tileHead, part, button, iconButton, textButton, menu, labelled, nameField } from './parts.js';
 import { saveNow } from './save.js';
 import * as reads from './reads.js';
@@ -90,8 +90,11 @@ export const panel = {
 
     const asked = /^in-(\d+)$/.exec(arg);
     let at = (asked && find(Number(asked[1]))) ? Number(asked[1]) : (usual() || list()[0])?.id;
-    let open = -1; // the rule opened in place
+    // The rule opened in place is known by what it says, never by where it stands: the list changes under it.
+    let opened = null; // as the server had it when it was opened
+    let hint = -1; // where it last stood, which tells two that say the same apart
     let draft = null; // what stands in its fields
+    let sending = false; // a rule being saved by its button
     let adding = false; // the form for a new collection
     let fresh = -1; // the rule that has just moved or come
     let sought = '';
@@ -102,13 +105,19 @@ export const panel = {
     p.onClose(advised.stop);
 
     const root = h('div', { class: 'sb-all' });
+    const openAt = () => {
+      if (!opened) return -1;
+      return rules[hint] && sameRule(rules[hint], opened) ? hint : rules.findIndex((x) => sameRule(x, opened));
+    };
     // Words being typed are not drawn over.
     const drawOne = () => {
       const a = document.activeElement;
+      if (adding && one.querySelector('.new-one')) return;
       if (a?.matches('.title-field') && one.contains(a) && a.value !== a.defaultValue) return;
       one.draw();
     };
-    const draw = () => { shelf.draw(); drawOne(); goes.draw(); };
+    const drawChosen = () => { drawOne(); slot.draw(); };
+    const draw = () => { shelf.draw(); drawChosen(); goes.draw(); };
     // After a save: what the server holds now, which is also what the next save says it started from.
     const again = async () => {
       let both;
@@ -121,28 +130,38 @@ export const panel = {
       [cols, { rules }] = both;
       if (!find(at)) at = (usual() || list()[0])?.id;
       if (!find(add.to)) add.to = addTo();
-      if (open >= rules.length) { open = -1; draft = null; }
       draw();
     };
 
-    const saveRules = async (change, how) => {
+    // then() runs before the page is drawn anew, also when the save only lands by "Try again".
+    const saveRules = (change, { at: beside, then } = {}) => {
       const before = aiTexts(rules);
-      const answer = await saveNow(p, 'collection-rules', change, how);
-      if (!answer) return false;
-      noteSaved('collection', before, aiTexts(answer.rules));
-      tellCount();
-      rules = answer.rules;
-      await again();
-      advised.load();
-      return true;
+      return saveNow(p, 'collection-rules', change, {
+        at: beside,
+        done: async (answer) => {
+          noteSaved('collection', before, aiTexts(answer.rules));
+          tellCount();
+          rules = answer.rules;
+          then?.();
+          await again();
+          advised.load();
+        },
+      });
     };
+    // As leaving the panel does, before something typed here is dropped. A second press closes the first question.
+    const mayDrop = (beside) => askLeave(p.ctx, 'What you typed here is not saved.', undefined, { at: beside }).answer;
 
-    const choose = (id) => {
+    const newName = () => one.querySelector('.new-one input')?.value.trim();
+    const choose = async (id) => {
+      if (adding && newName()) {
+        if (!await mayDrop(slot)) { one.querySelector('.new-one input')?.focus(); return; }
+        p.clean(one);
+      }
       at = id;
       adding = false;
       p.at(`#/settings/collections/in-${id}`);
       shelf.draw();
-      one.draw();
+      drawChosen();
     };
 
     /* ---------- the folders ---------- */
@@ -164,7 +183,10 @@ export const panel = {
         !found.length && h('p', { class: 'hint' }, 'Nothing matches.'),
         may && !sought && h('button', {
           type: 'button', class: 'stand', 'aria-label': 'New collection', 'aria-pressed': String(adding),
-          onclick: () => { adding = true; shelf.draw(); one.draw(); one.querySelector('input').focus(); },
+          onclick: () => {
+            if (!adding) { adding = true; shelf.draw(); drawChosen(); }
+            one.querySelector('.new-one input').focus();
+          },
         }, h('span', { class: 'art-folder art-big blank', 'aria-hidden': 'true' }, icon('plus', 'l')), h('b', null, 'New')),
       ];
     });
@@ -178,27 +200,34 @@ export const panel = {
         h('h3', { class: 'big' }, 'New collection'), labelled('Name', name), why,
         h('div', { class: 'acts' }, h('button', { type: 'submit', class: 'btn primary' }, 'Add'),
           button('Cancel', () => {
-          p.clean(form);
-          adding = false;
-          shelf.draw();
-          one.draw();
-          shelf.querySelector('[aria-label="New collection"]')?.focus();
-        }, 'ghost')));
+            p.clean(form);
+            adding = false;
+            shelf.draw();
+            drawChosen();
+            shelf.querySelector('[aria-label="New collection"]')?.focus();
+          }, 'ghost')));
+      let busy = false;
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (busy) return;
         const text = name.value.trim();
         why.textContent = text ? '' : 'Every collection needs a name.';
         if (!text) { name.focus(); return; }
-        const answer = await saveNow(p, 'collections', (copy) => { copy.collections.push({ name: text }); }, { at: name });
-        if (!answer) return;
-        p.clean(form);
-        cols = answer;
-        adding = false;
-        const made = answer.collections.find((f) => f.name.toLowerCase() === text.toLowerCase());
-        if (made) at = made.id;
-        p.at(`#/settings/collections/in-${at}`);
-        await again();
-        shelf.querySelector('[aria-pressed="true"]')?.focus();
+        busy = true;
+        await saveNow(p, 'collections', (copy) => { copy.collections.push({ name: text }); }, {
+          at: name,
+          done: async (answer) => {
+            p.clean(form);
+            cols = answer;
+            adding = false;
+            const made = answer.collections.find((f) => f.name.toLowerCase() === text.toLowerCase());
+            if (made) at = made.id;
+            p.at(`#/settings/collections/in-${at}`);
+            await again();
+            shelf.querySelector('[aria-pressed="true"]')?.focus();
+          },
+        });
+        busy = false;
       });
       return form;
     }
@@ -208,27 +237,31 @@ export const panel = {
       try {
         [cols, { rules }] = await Promise.all([reads.collections(), reads.collectionRules()]);
       } catch (e) {
-        p.refuse(e.message, one.querySelector('.del'));
+        p.refuse(e.message, slot.querySelector('.del'));
         return;
       }
       if (!p.open) return;
       draw();
-      const el = one.querySelector('.del');
+      const el = slot.querySelector('.del');
       const now = find(f.id);
       if (!el || !now) return;
       const used = rules.filter((r) => r.collection.id === f.id);
       const desc = used.length
         ? `${now.name} is empty. ${used.length === 1 ? 'The rule that sends things to it goes' : 'The rules that send things to it go'} too: ${used.map(ruleText).join('; ')}.`
         : `${now.name} is empty.`;
-      confirmDialog(p.ctx, { title: `Delete ${now.name}?`, desc, label: 'Delete it', keep: 'Cancel', at: el }, async () => {
-        const answer = await saveNow(p, 'collections', (copy) => { copy.collections = copy.collections.filter((x) => x.id !== f.id); }, { at: el });
-        if (!answer) return;
-        cols = answer;
-        at = answer.default_id || answer.collections[0]?.id;
-        tellCount();
-        p.at(`#/settings/collections/in-${at}`);
-        await again();
-        shelf.querySelector('[aria-pressed="true"]')?.focus();
+      // The question closes first: the save redraws what it stands on.
+      confirmDialog(p.ctx, { title: `Delete ${now.name}?`, desc, label: 'Delete it', keep: 'Cancel', at: slot }, () => {
+        saveNow(p, 'collections', (copy) => { copy.collections = copy.collections.filter((x) => x.id !== f.id); }, {
+          at: el,
+          done: async (answer) => {
+            cols = answer;
+            at = answer.default_id || answer.collections[0]?.id;
+            tellCount();
+            p.at(`#/settings/collections/in-${at}`);
+            await again();
+            shelf.querySelector('[aria-pressed="true"]')?.focus();
+          },
+        });
       });
     }
 
@@ -252,7 +285,7 @@ export const panel = {
       return [button('Delete', () => remove(f), 'ghost small del')];
     }
 
-    const one = part('thing col', () => {
+    const one = part('chosen', () => {
       if (adding) return newOne();
       const f = find(at);
       if (!f) return h('p', { class: 'hint' }, 'You can see no collection.');
@@ -265,8 +298,10 @@ export const panel = {
         }, (answer) => { cols = answer; again(); })
         : h('h3', { class: 'big wraps' }, f.name);
       const held = !counts ? '' : `${f.documents ? documents(f.documents) : 'Empty'}${may ? '' : ' you can see'}${f.in_trash ? `, and ${f.in_trash.toLocaleString('en-GB')} in the Trash` : ''}`;
-      return [name, held && h('p', { class: 'hint' }, held), h('h4', null, 'Who can open it'), openers(f), h('div', { class: 'foot' }, foot(f))];
+      return [name, held && h('p', { class: 'hint' }, held), h('h4', null, 'Who can open it'), openers(f)];
     });
+    // Apart from the rest, so that a question asked in its place is not drawn over.
+    const slot = part('foot', () => (!adding && find(at) ? foot(find(at)) : []));
 
     /* ---------- what goes where ---------- */
 
@@ -281,6 +316,8 @@ export const panel = {
       const bad = h('p', { class: 'warn-line', role: 'status' });
       const guide = h('p', { class: 'hint guide' });
       const held = h('span', { class: 'value' });
+      const gone = () => !find(Number(into.to));
+      if (into.to !== '' && gone()) into.to = '';
       const paint = () => {
         const { kind } = into;
         guide.textContent = GUIDE[kind] || '';
@@ -312,68 +349,80 @@ export const panel = {
           // A rule already there stays as it is; a new or changed one has to be able to match.
           else if (kind === 'recipient' && value !== rule?.value && !/^[^\s@*,]+@[^\s@*,]+$/.test(value)) why = 'Enter one whole address.';
           else if (kind === 'sender' && value !== rule?.value && !/^(\*|[^\s@]+)?@[^\s@]+\.[^\s@]+$/.test(value)) why = 'Enter an address, or *@example.com for everyone at a domain.';
+          if (!why && gone()) why = 'Pick where it goes.';
           bad.textContent = why;
           const field = held.querySelector('input, select');
           field.toggleAttribute('aria-invalid', Boolean(why));
           if (why) { field.focus(); return; }
           const made = { kind, value: kind === 'uploader' ? '' : value, user: kind === 'uploader' ? { id: who.id, name: who.name } : undefined, collection: { id: Number(into.to) } };
-          done(made, field);
+          // Pressed again while it is on its way, it would be saved twice.
+          if (sending) return;
+          sending = true;
+          done(made, field).finally(() => { sending = false; });
         },
       },
       menu('Kind', KINDS.filter(([k]) => k !== 'uploader' || manage || into.kind === 'uploader'), into.kind,
         (k) => { into.kind = k; into.value = ''; into.user = ''; paint(); }, 'kind'),
       held,
-      menu('Goes to', list().map((f) => [String(f.id), f.name]), String(into.to), (v) => { into.to = v; }, 'to'),
+      menu('Goes to', [...(into.to === '' ? [['', 'Choose where']] : []), ...list().map((f) => [String(f.id), f.name])], String(into.to), (v) => { into.to = v; }, 'to'),
       h('button', { type: 'submit', class: 'btn' }, label), bad, guide);
     }
 
     const draftOf = (r) => ({ kind: r.kind, value: r.value || '', user: r.user ? String(r.user.id) : '', to: r.collection.id });
-    const changed = () => open >= 0 && draft && rules[open] && JSON.stringify({ ...draft, to: Number(draft.to) }) !== JSON.stringify(draftOf(rules[open]));
+    const changed = () => Boolean(opened) && JSON.stringify({ ...draft, to: Number(draft.to) }) !== JSON.stringify(draftOf(opened));
     p.dirty(() => changed() || Boolean(add.value.trim()));
 
-    const openRule = (i) => {
-      open = i;
-      draft = draftOf(rules[i]);
-      p.at(`#/settings/collections/${i + 1}`);
+    const rowAt = (i) => goes.querySelectorAll('.routes > li:not(.lost)')[i];
+    const close = () => { opened = null; draft = null; };
+    const openRule = async (i) => {
+      const r = rules[i];
+      if (changed()) {
+        if (!await mayDrop()) { goes.querySelector('li.open .value > *')?.focus(); return; }
+        p.clean(goes.querySelector('li.open'));
+      }
+      const now = rules.findIndex((x) => sameRule(x, r));
+      if (now < 0) return;
+      opened = rules[now];
+      hint = now;
+      draft = draftOf(opened);
+      p.at(`#/settings/collections/${now + 1}`);
       goes.draw();
       goes.querySelector('li.open .value > *')?.focus();
     };
     const shut = () => {
-      const li = goes.querySelector('li.open');
-      p.clean(li);
-      const was = open;
-      open = -1;
-      draft = null;
+      p.clean(goes.querySelector('li.open'));
+      const was = openAt();
+      close();
       p.at(`#/settings/collections/in-${at}`);
       goes.draw();
-      goes.querySelectorAll('.routes > li')[was]?.querySelector('.route')?.focus();
+      rowAt(was)?.querySelector('.route')?.focus();
     };
 
     // A press finds the rule by what it says, in whatever order the newest list has.
     const move = async (i, d) => {
       const r = rules[i];
-      const was = open;
-      if (open === i) open = i + d;
-      else if (open === i + d) open = i;
+      const mine = openAt() === i;
       fresh = i + d;
-      const moved = await saveRules((copy) => {
+      await saveRules((copy) => {
         const from = placeOf(copy.rules, i, r);
         const to = from + d;
         if (to < 0 || to >= copy.rules.length) return false;
         [copy.rules[from], copy.rules[to]] = [copy.rules[to], copy.rules[from]];
         return true;
-      });
+      }, { then: () => { if (mine) hint = i + d; } });
       fresh = -1;
-      if (!moved) { open = was; goes.draw(); return; }
       // Moved to an end, the button pressed has gone.
-      if (!goes.contains(document.activeElement)) goes.querySelectorAll('.routes > li')[i + d]?.querySelector('.route, button')?.focus();
+      if (!goes.contains(document.activeElement)) rowAt(i + d)?.querySelector('.route, button')?.focus();
     };
-    const drop = async (i) => {
+    const drop = (i) => {
       const r = rules[i];
-      const was = open;
-      if (open === i) { p.clean(goes.querySelector('li.open')); open = -1; draft = null; } else if (open > i) open -= 1;
-      if (!await saveRules((copy) => { copy.rules.splice(placeOf(copy.rules, i, r), 1); })) { open = was; return; }
-      goes.querySelectorAll('.routes > li')[Math.min(i, rules.length - 1)]?.querySelector('.route')?.focus();
+      const mine = openAt() === i;
+      const to = find(r.collection.id)?.name || r.collection.name;
+      confirmDialog(p.ctx, { title: 'Delete this rule?', desc: `${ruleText(r)}, which goes to ${to}.`, label: 'Delete it', keep: 'Cancel' }, () => {
+        // The question closes first: the save redraws what it stands on.
+        saveRules((copy) => { copy.rules.splice(placeOf(copy.rules, i, r), 1); }, { then: () => { if (mine) close(); } })
+          .then((ok) => { if (ok) rowAt(Math.min(i, rules.length - 1))?.querySelector('.route')?.focus(); });
+      });
     };
 
     const arrows = (r, i, both) => {
@@ -391,20 +440,37 @@ export const panel = {
     const dest = (to) => [to && folder({ id: to.id, documents: find(to.id)?.documents ?? 1 }, 'small', { fly: false }),
       h('span', { class: 'cut', title: to?.name }, to?.name || 'another collection')];
 
+    // The open rule's three fields. gone: it is no longer in the list, and what was typed can only be added.
+    const openRow = (i, gone) => {
+      const target = opened;
+      const finish = () => { if (opened === target) { close(); p.at(`#/settings/collections/in-${at}`); } };
+      const form = ruleForm(draft, gone ? 'Add' : 'Save', async (made, field) => {
+        const el = field.closest('form');
+        let lost = false;
+        const ok = await saveRules((copy) => {
+          if (gone) { copy.rules.unshift(made); return true; }
+          try {
+            copy.rules[placeOf(copy.rules, hint, target)] = made;
+          } catch (e) {
+            lost = true;
+            throw e;
+          }
+          return true;
+        }, { at: field, then: () => { p.clean(el); finish(); fresh = i; } });
+        // Gone from the newest list: show that, with what was typed.
+        if (lost) await again();
+        fresh = -1;
+        if (ok) rowAt(rules.findIndex((x) => sameRule(x, made)))?.querySelector('.route')?.focus();
+      }, target);
+      return h('li', { class: ['open', gone && 'lost'] },
+        gone && h('p', { class: 'warn-line', role: 'alert' }, 'This rule is gone: it was changed or deleted. What you typed is still here, and Add puts it in as a new rule.'),
+        form, h('div', { class: 'acts' }, !gone && arrows(rules[i], i, true), button('Cancel', shut, 'small ghost')), h('div', { class: 'advised' }));
+    };
+
     const row = (r, i) => {
-      if (open === i) {
-        return h('li', { class: 'open' }, ruleForm(draft, 'Save', async (made, field) => {
-          const form = goes.querySelector('li.open form');
-          if (!await saveRules((copy) => { copy.rules[placeOf(copy.rules, i, r)] = made; }, { at: field })) return;
-          p.clean(form);
-          open = -1;
-          draft = null;
-          fresh = i;
-          p.at(`#/settings/collections/in-${at}`);
-          goes.draw();
-          fresh = -1;
-          goes.querySelectorAll('.routes > li')[i]?.querySelector('.route')?.focus();
-        }, r), h('div', { class: 'acts' }, arrows(r, i, true), button('Cancel', shut, 'small ghost')), h('div', { class: 'advised' }));
+      if (openAt() === i) {
+        hint = i;
+        return openRow(i, false);
       }
       const note = may && wrong(r);
       const li = h('li', { class: fresh === i ? 'fresh' : null },
@@ -420,31 +486,35 @@ export const panel = {
       return li;
     };
 
-    const goes = part('side col', () => {
+    const goes = part('col goes', () => {
       const other = may
         ? menu('Everything else goes to', list().map((f) => [String(f.id), f.name]), String(cols.default_id), async (v) => {
           const was = cols.default_id;
-          const answer = await saveNow(p, 'collections', (copy) => { copy.default_id = Number(v); }, { undo: () => other.set(was), at: other });
-          if (!answer) return;
-          cols = answer;
-          await again();
+          await saveNow(p, 'collections', (copy) => { copy.default_id = Number(v); }, {
+            undo: () => other.set(was), at: other, done: async (answer) => { cols = answer; await again(); },
+          });
         }, 'bare')
         : h('span', { class: 'cut' }, usual()?.name || 'another collection');
+      const rows = rules.map(row);
+      if (opened && openAt() < 0) rows.splice(Math.max(0, Math.min(hint, rows.length)), 0, openRow(hint, true));
       return [
         h('div', { class: 'side-head' }, h('h3', { class: 'big' }, 'What goes where'), h('span', { class: 'hint' }, 'The higher one wins')),
-        h('ol', { class: 'routes' }, rules.map(row),
+        h('ol', { class: 'routes' }, rows,
           h('li', { class: 'else' }, h('span', { class: 'route' }, 'Everything else'),
             h('span', { class: 'dest' }, usual() && folder(art(usual()), 'small', { fly: false }), other))),
-        may && open < 0 && list().length > 0 && ruleForm(add, 'Add', async (made, field) => {
+        may && !opened && list().length > 0 && ruleForm(add, 'Add', async (made, field) => {
           const form = field.closest('form');
-          if (!await saveRules((copy) => { copy.rules.unshift(made); }, { at: field })) return;
-          p.clean(form);
-          add.value = '';
-          add.user = '';
-          fresh = 0;
-          goes.draw();
+          const ok = await saveRules((copy) => { copy.rules.unshift(made); }, {
+            at: field,
+            then: () => {
+              p.clean(form);
+              // What was typed meanwhile is another rule.
+              if (add.value.trim() === made.value) { add.value = ''; add.user = ''; }
+              fresh = 0;
+            },
+          });
           fresh = -1;
-          goes.querySelector('.route-add .value > *')?.focus();
+          if (ok) goes.querySelector('.route-add .value > *')?.focus();
         }),
         rules.length > 0 && h('p', { class: 'hint' }, 'A change here is for new documents. For those already filed, select them in the Library and choose Read again, then File again with AI.'),
       ];
@@ -453,12 +523,14 @@ export const panel = {
     // A number is how Activity names a rule.
     const wanted = /^\d+$/.test(arg) ? Number(arg) - 1 : -1;
     if (may && rules[wanted]) {
-      open = wanted;
-      draft = draftOf(rules[wanted]);
+      opened = rules[wanted];
+      hint = wanted;
+      draft = draftOf(opened);
     }
     goes.draw();
     shelf.draw();
-    root.append(shelf, h('div', { class: 'two even' }, one, goes));
+    // Each side stands still while its parts are drawn anew, so that a question asked in one stays.
+    root.append(shelf, h('div', { class: 'two even' }, h('div', { class: 'thing col' }, one, slot), h('div', { class: 'side col' }, goes)));
     p.body.append(root);
     // Someone who can only read gets no advice: the server refuses it to them.
     (may ? advised.load() : Promise.resolve()).then(() => {

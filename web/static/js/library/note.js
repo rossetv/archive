@@ -269,7 +269,8 @@ function render() {
   if (!here) return rest(at === 'desk' && settled && (!sit || sit.ended));
   // Read, the question; unread, what is up stays until it has come.
   if (!step.done && !step.key && !step.data && !sit.problem) return undefined;
-  const foot = at === 'desk' && !step.key ? footOf() : null;
+  // The key's note has a way past only while something else waits to be asked.
+  const foot = at === 'desk' && (!step.key || (!step.others && waiting().length > 1)) ? footOf() : null;
   const sig = JSON.stringify([at, step.docs.map((d) => [d.id, d.cause]), step.at, step.done, step.key, step.data ? asAsked(step.data) : null, sit.problem?.message, refused]);
   box.hidden = false;
   if (sig !== drawn) {

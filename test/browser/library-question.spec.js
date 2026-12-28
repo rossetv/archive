@@ -333,7 +333,7 @@ test('a refused key is one note for all it holds up', async ({ page, standin }) 
   await expect(question(page)).toHaveText('The AI key was refused');
   await expect(note(page)).toContainText('1 paper is waiting');
   await expect(answer(page, 'Replace the key')).toBeVisible();
-  await expect(answer(page, 'Not now')).toHaveCount(0);
+  await expect(answer(page, 'Not now')).toBeVisible();
   // Closed without a key, it does not pull the person back to the note later.
   await read(page);
   await answer(page, 'Replace the key').press('Enter');

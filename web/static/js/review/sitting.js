@@ -12,6 +12,8 @@
 // view.loading()      the next step is being read, until the next draw
 // view.filed(step, doc, picks)  a paper was filed, before the next one is asked about; it may answer the message for it,
 //                     { text, mark, undone }; undone is called should the filing be taken back.
+// view.started()      whether the person has begun on the question in a way only the view knows, such as by typing a key;
+//                     it may do without it
 // view.wrong(text, again)  an answer to the step on show was refused or lost: true where the view says so itself. It may
 //                     do without it. With no text, what it said no longer holds. again: whether again() can give it anew.
 // view.ask(text)      asks before typed text is lost: { answer, leave, words }, words being the element with the text
@@ -186,11 +188,15 @@ const sharedCause = (d) => (needsKey(d) || d.can_retry && !d.retried && RETRIED_
 
 // Something of the person's is on it, sent or not, or in doubt.
 const touched = (step) => step.typed.size > 0 || Object.keys(step.picks).length > 0 || step.undo.length > 0 || !!step.lost || !!step.rerun;
-// Whether a step may change by itself: never the one on show, nor one that is being saved.
+// Whether a step may change by itself: never the one on show, but for others joining it, nor one that is being saved.
 const free = (step) => !step.done && !step.others && !touched(step) && step !== R.about && (R.ended || step !== cur());
+
+// The one on show, while nobody has begun on it: others may still join it.
+const unbegun = (step) => step === cur() && !step.done && !step.others && !touched(step) && !R.ended && !R.loading && !R.saving && !R.editing && !R.problem && !R.view.started?.();
 
 // Asks once about documents that wait for the same cause, but for those the person has taken out.
 function gather() {
+  const shown = R.steps.find(unbegun);
   const byCause = new Map();
   // One whose cause has changed since is asked about by itself.
   for (const step of R.steps.filter((s) => s.group && free(s))) {
@@ -199,15 +205,21 @@ function gather() {
     R.steps.splice(R.steps.indexOf(step) + 1, 0, ...strays.map((d) => newStep([d])));
   }
   drop(R.steps.filter((s) => s.group && !s.docs.length));
-  for (const step of R.steps.filter(free)) {
+  // The one on show comes first, so that its paper stays on top.
+  for (const step of [shown, ...R.steps.filter(free)].filter(Boolean)) {
     const cause = !R.alone.has(step.docs[0].id) && sharedCause(step.docs[0]);
     if (cause) byCause.set(cause, [...(byCause.get(cause) || []), step]);
   }
   for (const [cause, [first, ...rest]] of byCause) {
+    if (first === shown && !rest.length) continue;
     const docs = [first, ...rest].flatMap((s) => s.docs);
     const group = docs.length > 1 ? cause : '';
     if (group || first.group) Object.assign(first, { docs, group, key: needsKey(docs[0]), data: null });
     drop(rest);
+    if (first !== shown) continue;
+    // Its answer is now for all of them.
+    begin();
+    question();
   }
 }
 

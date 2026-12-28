@@ -94,7 +94,7 @@ test.beforeEach(async ({ page }) => {
         if (open && s.kept() !== undefined) field.value = s.kept();
         w.text = open ? field : null;
       },
-      progress() {}, mark() {}, busy() {}, loading() {},
+      progress() {}, mark() {}, busy() {}, loading() {}, started: () => w.started,
       field: () => w.text,
       ask: (text) => { w.log.push(`asked ${text}`); return { answer: Promise.resolve(w.leave ?? false), leave() {}, words: document.createElement('p') }; },
       filed: (step, doc) => { w.log.push(`filed ${doc.id}`); return w.words; },
@@ -433,6 +433,47 @@ test.describe('many for one reason', () => {
     });
     expect(order).toEqual(['4+1', '3', '2']);
   });
+
+  test('those that come later join the one on show, which stays on top, and no press meant for it alone takes them all', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      const down = { cause: 'ai_down', can_retry: true };
+      w.paper(1, down);
+      await w.open({ groups: true });
+      const alone = w.s.on;
+      w.paper(2, down);
+      w.paper(3);
+      w.paper(4, down);
+      await w.read();
+      const { s } = w;
+      const at = (ms) => ({ timeStamp: s.since + ms, detail: 1 });
+      const taken = [s.retry(alone, w.late()), s.retryAll(s.on, at(100))];
+      const show = w.show();
+      taken.push(s.retryAll(s.on, at(400)));
+      await w.until(() => w.toasts.length);
+      return { show, taken, ids: w.sent().flatMap((c) => c.body.ids) };
+    });
+    expect(got).toEqual({ show: '1+4+2', taken: [false, false, true], ids: [1, 4, 2] });
+  });
+
+  const begun = {
+    'its box is open': () => { w.s.edit(w.s.on, true, w.late()); },
+    'its answer is on its way': () => { w.gate = new Promise(() => {}); w.s.retry(w.s.on, w.late()); },
+    'its view has begun on it': () => { w.started = true; },
+  };
+  for (const [what, begin] of Object.entries(begun)) {
+    test(`those that come later leave the one on show alone where ${what}`, async ({ page }) => {
+      const down = { cause: 'ai_down', can_retry: true };
+      await page.evaluate(async (more) => { w.paper(1, more); await w.open({ groups: true }); }, down);
+      await page.evaluate(begin);
+      const order = await page.evaluate(async (more) => {
+        w.paper(2, more);
+        w.paper(3, more);
+        await w.read();
+        return [w.show(), ...w.order()];
+      }, down);
+      expect(order).toEqual(['1', '1', '3+2']);
+    });
+  }
 
   test('all of them are tried again in requests of 500, but for those settled meanwhile', async ({ page }) => {
     const got = await page.evaluate(async () => {

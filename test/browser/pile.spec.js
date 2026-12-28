@@ -795,3 +795,70 @@ test('closed on the last paper, which somebody else has settled, the desk goes o
   await expect(bar(page)).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Do you want this one?' })).toBeVisible();
 });
+
+test('"Skip" comes and goes on the desk with the other papers, and leaves the keyboard and the answers alone', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 2);
+  let come = false;
+  await rows(page, (docs) => docs.filter((d) => d.id === ids[0] || (come && d.id === ids[1])));
+  await page.goto('/#/activity');
+  await expect(count(page)).toHaveText('1 left');
+  const skip = button(bar(page), 'Skip');
+  await expect(skip).toBeHidden();
+  const answer = bar(page).locator('[data-main]');
+  await answer.focus();
+  const lay = await answer.boundingBox();
+  come = true;
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(count(page)).toHaveText('2 left');
+  await expect(skip).toBeVisible();
+  await expect(answer).toBeFocused();
+  expect(await answer.boundingBox()).toEqual(lay);
+  await settleElsewhere(page, standin, ids[1]);
+  await expect(count(page)).toHaveText('1 left');
+  await expect(skip).toBeHidden();
+});
+
+test('papers that wait for the same key join the one on show, but not while a key is typed for it', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 3);
+  let come = 1;
+  await rows(page, (docs) => docs.filter((d) => ids.slice(-come).includes(d.id)).map((d) => ({ ...d, cause: 'no_key' })));
+  const refresh = async (n) => {
+    come = n;
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+    await expect(count(page)).toHaveText(`${n} left`);
+  };
+  await page.goto('/#/activity');
+  await expect(bar(page)).toContainText('1 paper can’t be read without one');
+  await refresh(2);
+  await expect(bar(page)).toContainText('2 papers can’t be read without one');
+  await readIt(page);
+  await button(bar(page), 'Add the key').click();
+  const key = bar(page).getByLabel('Key', { exact: true });
+  await key.fill('not-a-real-key');
+  await refresh(3);
+  await expect(bar(page)).toContainText('2 papers can’t be read without one');
+  await expect(key).toHaveValue('not-a-real-key');
+  await expect(key).toBeFocused();
+  await button(bar(page), 'Cancel').click();
+  await refresh(3);
+  await expect(bar(page)).toContainText('3 papers can’t be read without one');
+});
+
+for (const [size, address] of [['on the desk', '/#/activity'], ['in the grown pile', '/#/review']]) {
+  for (const [how, leaves] of [['Escape', (page) => page.keyboard.press('Escape')], ['"Cancel"', (page) => button(bar(page), 'Cancel').press('Enter')]]) {
+    test(`${how} gives the keyboard back to the button that opened the box, ${size}`, async ({ page, standin }) => {
+      await papers(page, standin, 2);
+      const sent = answers(page);
+      await page.goto(address);
+      await readIt(page);
+      const opens = button(bar(page), 'Something else…');
+      await opens.press('Enter');
+      await expect(field(page)).toBeFocused();
+      await leaves(page);
+      await expect(opens).toBeFocused();
+      await enter(page);
+      await expect(field(page)).toBeFocused();
+      expect(sent).toEqual([]);
+    });
+  }
+}

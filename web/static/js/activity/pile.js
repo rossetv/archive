@@ -67,7 +67,7 @@ export function mount(box, ctx) {
   // The paper first: it is what is seen in both sizes. The two under it are only drawn.
   part.under = h('div', { class: 'rv-under', 'aria-hidden': 'true' });
   box.append(part.stage, part.under, part.look, part.strip, part.bar);
-  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, asks: null, ready: false, due: 1 };
+  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, asks: null, opener: '', ready: false, due: 1 };
   const mine = V;
   part.bar.addEventListener('click', (e) => {
     // The second click of a double click on "Change" was not meant for what it brought back. While a paper is looked up,
@@ -119,7 +119,7 @@ function begin(list) {
   // What was settled or taken back changes what the rest of the desk says.
   const { refreshMe } = V.ctx;
   const ctx = { ...V.ctx, refreshMe: () => { load(); return refreshMe(); }, keyBox };
-  sitting.open(ctx, { draw, question, progress, mark: show, field: () => V && V.field.querySelector('input'), busy, loading, ask, filed, wrong },
+  sitting.open(ctx, { draw, question, progress, mark: show, field: () => V && V.field.querySelector('input'), started, busy, loading, ask, filed, wrong },
     { ...list, wanted: name === 'review' && Number(params.id), groups: true });
   S = sitting.now();
 }
@@ -330,6 +330,7 @@ function question(how) {
   // Another question: from here on the page may move to its place again.
   if (V.on !== on) V.scrolled = false;
   V.on = on;
+  address();
   fill(barParts({
     step, data: step.data, edit: S.editing, me: V.ctx.me(), by: step.by,
     on: {
@@ -340,19 +341,20 @@ function question(how) {
       retry: (e) => S.retry(on, e),
       retryAll: (e) => S.retryAll(on, e),
       apart: (e) => S.apart(on, e),
-      key: (e) => { V.keyFor = step; S.key(on, e); },
+      key: (e) => { V.keyFor = step; V.opener = e.currentTarget.textContent; S.key(on, e); },
       change,
       open: () => V.ctx.navigate('#/doc/' + step.docs[0].id),
       // A second press meant for the question before would open this one to type in.
       edit: (e, replacing) => {
         V.typing = true;
+        V.opener = e.currentTarget.textContent;
         if (S.edit(on, replacing, e)) {
           if (S.doubt().field === 'type') offer('');
           if (V.grown) V.zoomed = frame(sheet(), S.doubt());
         }
         V.typing = false;
       },
-      cancel: () => S.cancel(on),
+      cancel,
       save: (e) => S.save(on, e),
       suggest: (e) => offer(e.target.value.trim()),
     },
@@ -370,12 +372,11 @@ function fill({ title = '', label, ask: asked, why, bad, given, now, chips: offe
   bar.hidden = false;
   bar.classList.toggle('editing', Boolean(field));
   named(title);
-  V.skips = Boolean(step && !step.done && !step.others && S.ahead.length);
   V.looks = Boolean(step && !step.others && !bad);
   V.look.setAttribute('aria-label', `See ${title.split(' · ')[0]} larger`);
   put(V.q, label ? h('p', { class: 'rv-lab' }, label) : null, h('h2', { class: 'dk-q' }, asked), why ? h('p', { class: 'dk-why rv-why', role: bad && 'alert' }, why) : null);
   V.group = step?.docs.length ?? 0;
-  if (step) ways();
+  ways();
   V.extras = extras;
   const key = step && V.keyed && V.keyFor === step ? V.keyed : null;
   bar.classList.toggle('editing', Boolean(field || key));
@@ -495,10 +496,23 @@ async function offer(typed) {
 // They may come while the keyboard is on one of those they take the place of.
 const suggest = (...names) => keeping(() => V.chips.replaceChildren(...names));
 
+function cancel() {
+  if (S.cancel(V.on)) toOpener();
+}
+
+// The keyboard goes back to the button that opened what has just been closed. It has been drawn anew.
+function toOpener() {
+  if (document.activeElement !== V.q) return;
+  [...V.chips.querySelectorAll('button')].find((b) => b.textContent === V.opener)?.focus({ preventScroll: true });
+}
+
 // Back to a question of this paper's that was answered, which is asked again.
 function change(i) {
   if (S.change(S.on, i)) V.changed = performance.now();
 }
+
+// A key is asked for, an answer that came to nothing is told of, or whether to leave is being asked.
+const started = () => Boolean(V.keyFor || V.wrong.firstChild || V.asked);
 
 // The key field stands where the answers were.
 function keyBox(el) {
@@ -507,6 +521,7 @@ function keyBox(el) {
   V.keyed = el;
   if (!el) V.keyFor = null;
   question();
+  if (!el) toOpener();
 }
 
 // Who settled the one on show, and how, where somebody else did: said in place of only that it is sorted out.
@@ -614,15 +629,21 @@ function progress() {
   // The last group is somebody else's: nothing is "done" while it waits.
   V.left.hidden = !S.step || Boolean(S.step.others);
   const next = S.ahead;
+  const answer = V.chips.querySelector('button');
+  const lain = answer && rect(answer);
   lay(next.map((s) => s.docs[0]), S.step && !alone(S.step) ? S.step.docs.slice(1) : []);
   keeping(() => {
     ways();
+    V.skip.hidden = V.grown || !V.skips;
     small(next);
   });
+  // "Skip" that comes or goes in a full row moves the answers from under the pointer.
+  if (answer && ['top', 'left', 'width'].some((side) => rect(answer)[side] !== lain[side])) V.changed = performance.now();
 }
 
 // Whether there is something to go on to, and to go back to: a paper, or a question of this one's.
 function ways() {
+  V.skips = Boolean(S.step && !S.step.done && !S.step.others && S.ahead.length);
   V.fwd.disabled = Boolean(S.step) && !S.step.done && !S.ahead.length;
   V.back.disabled = S.pos < 1 && !S.ahead.length && !(S.step?.at > 0);
 }
@@ -847,7 +868,7 @@ function onKey(e) {
     // What is typed goes back to the desk with the pile; there the next one closes the field.
     if (!S.editing || (V.grown && !S.saving && S.unsent())) return;
     take();
-    S.cancel(V.on);
+    cancel();
   } else if (typing) {
     if (e.key === 'Enter') { take(); S.save(V.on, e); }
   } else if (S.ended || S.pos < 0) {

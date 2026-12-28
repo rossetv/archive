@@ -193,6 +193,11 @@ export function openMore(anchor) {
   const showButton = h('button', { type: 'button', class: 'btn primary', 'data-key': 'show', onclick: () => show() });
   const message = h('p', { class: 'l-more-failed', role: 'alert', hidden: true });
   const body = h('div', { class: 'l-more-body panel-body' });
+  // The choices fade out at the foot while more of them follow.
+  const fade = () => body.classList.toggle('more-below', body.scrollHeight - body.clientHeight - body.scrollTop > 2);
+  body.addEventListener('scroll', fade, { passive: true });
+  const sized = new ResizeObserver(fade);
+  sized.observe(body);
   const takeAll = h('button', { type: 'button', class: 'btn ghost', 'data-key': 'none', onclick: () => takeEverything() }, 'Take everything off');
   const closeButton = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => sheet.close() }, icon('close'));
   const content = h('div', { class: 'l-more-content' },
@@ -205,6 +210,7 @@ export function openMore(anchor) {
     label: 'Choose papers',
     onClose: () => {
       open = false;
+      sized.disconnect();
       // The control that opened it may be gone, and then the focus fell to the page.
       if (document.activeElement?.id === 'page' && anchor?.isConnected) anchor.focus?.({ preventScroll: true });
     },
@@ -473,6 +479,7 @@ export function openMore(anchor) {
       status.length > 0 && group('status', 'State', status),
     ];
     put(body, h('div', { class: 'l-more-two' }, h('div', null, left), h('div', null, rights)));
+    sized.observe(body.firstElementChild);
   }
 
   const ready = (facets) => {

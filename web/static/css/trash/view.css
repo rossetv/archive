@@ -59,7 +59,8 @@
   .td-view .td-next { right: var(--space-16); }
   .td-view .td-do { position: fixed; z-index: 3; right: 0; bottom: 0; left: 0; flex-wrap: nowrap; justify-content: center; margin: 0; padding: var(--space-28) 72px calc(var(--safe-bottom) + var(--space-16)); background: linear-gradient(transparent, var(--colour-bg) 28px); }
   .td-view .td-do .btn { flex: 1; max-width: 220px; height: 48px; padding: 0 var(--space-10); }
-  body:has(.td-view[role='dialog']) .toasts { bottom: calc(var(--safe-bottom) + 84px); }
+  /* Weak, so that a sheet over it still sends them to the top. */
+  body:where(:has(.td-view[role='dialog'])) .toasts { bottom: calc(var(--safe-bottom) + 84px); }
 }
 
 @media (prefers-reduced-motion: no-preference) {

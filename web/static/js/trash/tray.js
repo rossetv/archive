@@ -113,8 +113,9 @@ function build() {
     type: 'button', class: i === 3 && 'soon', 'aria-pressed': 'false',
     onclick: () => run.scrollTo({ left: starts[i], behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }),
   }, s.short)));
-  const el = h('div', { class: 'td-desk' }, weeks, run);
-  const mine = { st, el, tray: tr, run, weeks, starts, cards, tabs, rest, restCap, tip, papers, front, shown: new Map(), days: new Map(), say: null, ghosts: [], settled: false, width: 0 };
+  const searched = h('p', { class: 'td-searched hint' });
+  const el = h('div', { class: 'td-desk' }, weeks, run, searched);
+  const mine = { st, el, tray: tr, run, weeks, starts, cards, tabs, rest, restCap, tip, papers, front, searched, shown: new Map(), days: new Map(), say: null, ghosts: [], settled: false, width: 0 };
 
   run.addEventListener('scroll', () => lightWeek(mine), { passive: true });
   tr.addEventListener('pointerover', (e) => point(mine, e.target.closest('.td-p'), e.pointerType !== 'touch'));
@@ -375,6 +376,9 @@ function layout() {
   }));
   v.front.append(...v.ghosts);
   drawSay(v);
+  // Where nothing is found, the words on the tray say it.
+  v.searched.hidden = !(st.phase === 'ready' && kept.query.trim() && unlisted() > 0);
+  v.searched.textContent = v.searched.hidden ? '' : words.onlyNewest(st.rows.length);
 
   // Where there is something to say on the front, the tray keeps to the screen, so that the words are on it.
   const swept = small && (st.phase === 'ready' || st.phase === 'loading');

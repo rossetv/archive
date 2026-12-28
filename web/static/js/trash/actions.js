@@ -122,14 +122,14 @@ export async function putBack(ids) {
   }
   todo.forEach((d) => busy.delete(d.id));
   if (done.length) ctx.refreshMe();
-  // Picked papers that were not asked for, or did not come back, keep the picking on.
-  if (!error && done.length && [...kept.picked].every((id) => [...done, ...gone].some((d) => d.id === id))) kept.picking = false;
   const reason = error && !unanswered(error) && !error.unanswered ? error.message : '';
   const left = gone.map((d) => d.title);
   let told = false;
   const tell = () => {
     if (told) return;
     told = true;
+    // Picked papers that were not asked for, or did not come back, keep the picking on.
+    if (!error && done.length && [...kept.picked].every((id) => [...done, ...gone].some((d) => d.id === id))) kept.picking = false;
     // The folders count a paper once it is in.
     if (done.length) filed.forget();
     if (error) {

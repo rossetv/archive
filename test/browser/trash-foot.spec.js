@@ -154,3 +154,71 @@ test('All on a laid-out day picks that day and no other', async ({ page }) => {
   await expect(bar(page)).toContainText('3 picked');
   await expect(bar(page)).not.toContainText('not shown');
 });
+
+test('the search stays while the person is in it, however they empty it while picking', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'A phone’s search stands under the heading and is never put away');
+  await open(page);
+  await search(page).fill('pl');
+  await select(page).click();
+  await tick(page, BOILER).click();
+  await search(page).click();
+  await search(page).press('End');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await expect(search(page)).toBeFocused();
+  await page.keyboard.type('boiler');
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(search(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(search(page)).toBeHidden();
+  await expect(bar(page)).toContainText('1 picked');
+});
+
+test('while picking the bar opens the search, and the picks stay', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'A phone’s search stands under the heading and is never put away');
+  await open(page);
+  await select(page).click();
+  await tick(page, CAR).click();
+  await expect(search(page)).toBeHidden();
+  await bar(page).getByRole('button', { name: 'Search the Trash' }).click();
+  await expect(search(page)).toBeFocused();
+  await expect(bar(page)).toContainText('1 picked');
+});
+
+test('a search that finds something says only the newest were searched', async ({ page }) => {
+  await open(page, 'over');
+  const only = page.getByText('Only the newest 11 were searched.');
+  await expect(only).toBeHidden();
+  await search(page).fill('boiler');
+  await expect(paper(page, BOILER.id)).toBeVisible();
+  await expect(only).toBeVisible();
+});
+
+test('Escape in the search gives the keyboard a place, the search button while picking', async ({ page, isMobile }) => {
+  await open(page);
+  await page.keyboard.press('/');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.td-p [data-role="name"]:focus')).toHaveCount(1);
+  if (isMobile) return;
+  await select(page).click();
+  await page.keyboard.press('/');
+  await page.keyboard.press('Escape');
+  await expect(bar(page).getByRole('button', { name: 'Search the Trash' })).toBeFocused();
+});
+
+test('the picked bar stays, busy, while the papers fly to their folders', async ({ page }) => {
+  await open(page);
+  await startPicking(page);
+  await tick(page, CAR).click();
+  await tick(page, TAX).click();
+  await page.evaluate(() => {
+    new MutationObserver((_, watch) => {
+      if (!document.querySelector('.td-flyer')) return;
+      window.atTakeOff = Boolean(document.querySelector('.td-pick [aria-busy="true"]'));
+      watch.disconnect();
+    }).observe(document.body, { subtree: true, childList: true });
+  });
+  await bar(page).getByRole('button', { name: 'Put 2 back' }).click();
+  await expect(bar(page)).toHaveCount(0);
+  expect(await page.evaluate(() => window.atTakeOff)).toBe(true);
+});

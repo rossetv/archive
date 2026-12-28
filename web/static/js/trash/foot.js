@@ -5,7 +5,7 @@ import { label } from '../attributes.js';
 import { showFirstPage, thumb } from '../common.js';
 import { st, kept, may, redraw, shown, days, asked } from './state.js';
 import { where, grow } from './place.js';
-import { putBack, onItsWay } from './actions.js';
+import { putBack } from './actions.js';
 import { placeOf } from './tray.js';
 import * as words from './words.js';
 
@@ -13,8 +13,8 @@ const wide = matchMedia('(width >= 700px)');
 wide.addEventListener('change', () => redraw());
 
 let find, input, wipe, slash, select, sep;
-let pick, hand, count, unseen, all, put, inHand;
-// The search was asked for while picking, which otherwise has the foot to itself.
+let pick, hand, count, unseen, all, seek, put, inHand;
+// The search is wanted while picking, which otherwise has the foot to itself.
 let called = false;
 // The bar's own Put back is on its way.
 let sending = false;
@@ -28,11 +28,21 @@ function setQuery(value) {
 }
 
 function stopPicking() {
-  const held = pick.contains(document.activeElement) || document.activeElement === document.body;
+  // Safari gives a pressed button no focus: it goes to the page, or to what holds it.
+  const held = pick.contains(document.activeElement) || document.activeElement?.contains(pick);
   kept.picking = false;
   kept.picked.clear();
   redraw();
   if (held) select.focus();
+}
+
+const firstFound = () => days()[0]?.papers[0] ?? asked()[0];
+const nameOf = (d) => d && placeOf(d.id)?.querySelector('[data-role="name"]');
+
+// Where the keyboard goes from the search.
+function leaveSearch() {
+  const to = picking() && wide.matches ? seek : nameOf(firstFound()) ?? document.querySelector('.td-page h1');
+  to.focus({ preventScroll: true });
 }
 
 // The papers on screen: a laid-out day's where there is one.
@@ -62,19 +72,19 @@ async function putPicked() {
 
 function build() {
   input = h('input', { type: 'search', 'aria-label': 'Search the Trash', autocomplete: 'off', spellcheck: 'false', 'data-key': 'search' });
-  input.addEventListener('input', () => { kept.query = input.value; redraw(); });
+  input.addEventListener('input', () => { called = true; kept.query = input.value; redraw(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
       setQuery('');
-      input.blur();
+      leaveSearch();
     } else if (e.key === 'Enter' && !e.isComposing) {
       e.preventDefault();
-      const first = days()[0]?.papers[0] ?? asked()[0];
-      if (first) grow(first.id, placeOf(first.id)?.querySelector('[data-role="name"]'));
+      const first = firstFound();
+      if (first) grow(first.id, nameOf(first));
     }
   });
-  wipe = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Clear search', onclick: () => { setQuery(''); input.focus(); } }, icon('close', 's'));
+  wipe = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Clear search', onclick: () => { called = true; input.focus(); setQuery(''); } }, icon('close', 's'));
   slash = h('span', { class: 'kbd-hint', 'aria-hidden': 'true' }, '/');
   sep = h('span', { class: 'sep' });
   select = tool({ 'data-key': 'select', onclick: () => { kept.picking = true; redraw(); all.focus(); } }, icon('check', 's'), h('span', { class: 'lbl' }, 'Select'));
@@ -89,9 +99,10 @@ function build() {
   count = h('span', null);
   unseen = h('i', null);
   all = tool({ 'data-key': 'all', onclick: toggleAll });
+  seek = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Search the Trash', 'data-key': 'seek', onclick: focusSearch }, icon('search', 's'));
   put = h('button', { type: 'button', class: 'btn primary', 'data-key': 'put-picked', onclick: putPicked });
   pick = h('div', { class: 'bar glass solid td-picked td-pick', role: 'toolbar', 'aria-label': 'Picked papers' },
-    hand, h('span', { class: 'td-sel', 'aria-live': 'polite' }, count, unseen), all, h('span', { class: 'sep' }), put,
+    hand, h('span', { class: 'td-sel', 'aria-live': 'polite' }, count, unseen), all, seek, h('span', { class: 'sep' }), put,
     h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Stop picking', 'data-key': 'stop', onclick: stopPicking }, icon('close', 's')));
 }
 
@@ -117,7 +128,8 @@ function drawPick() {
   const every = visible.length > 0 && visible.every((id) => kept.picked.has(id));
   const hidden = [...kept.picked].filter((id) => !visible.includes(id)).length;
   const n = kept.picked.size;
-  const busy = sending && [...kept.picked].some(onItsWay) ? 'true' : null;
+  // Until the papers have landed.
+  const busy = sending && n ? 'true' : null;
   holdUp();
   count.textContent = n ? `${words.num(n)} picked` : 'Press the papers you want';
   unseen.textContent = hidden ? `${words.num(hidden)} not shown` : '';
@@ -143,6 +155,8 @@ const picking = () => kept.picking && may('restore');
 function lay() {
   const above = wide.matches && picking();
   find.hidden = above && !kept.query && !called;
+  // Not taken away as the box opens: the bar would move under a press that closes it again.
+  seek.hidden = !wide.matches || Boolean(kept.query);
   find.classList.toggle('td-raised', above && !find.hidden);
   find.classList.toggle('td-choosing', picking());
 }

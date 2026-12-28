@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attributes"
@@ -14,6 +15,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/settings"
 	"github.com/rossetv/archive/internal/store"
@@ -113,6 +115,7 @@ func (d *SessionDeps) me(w http.ResponseWriter, r *http.Request) {
 		Warnings:       []api.HealthPart{},
 		Recovery:       id.Recovery,
 		LinkSession:    id.Link,
+		TrashDays:      int(limits.TrashRetention / (24 * time.Hour)),
 	}
 	if mode.Mode == settings.ModeCloudflare {
 		out.Mode = "sso"

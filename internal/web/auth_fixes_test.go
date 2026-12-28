@@ -580,3 +580,14 @@ func TestTheLogSaysAnUploadsCollectionWasNotThere(t *testing.T) {
 		t.Errorf("subject %q, want %q", got, want)
 	}
 }
+
+func TestMeTellsHowLongTheTrashKeeps(t *testing.T) {
+	e := newAuthEnv(t)
+	token, _, _ := e.auth.EnsureSetupLink(context.Background())
+	rec := e.do("POST", "/api/setup", fmt.Sprintf(`{"token":%q,"name":"Alex Moreno","email":"alex@example.com","method":"passkey"}`, token))
+	var me api.MeResponse
+	authDecodeInto(t, e.do("GET", "/api/me", "", authCookie(rec, SessionCookie)), &me)
+	if me.TrashDays != 30 {
+		t.Errorf("trash_days = %d", me.TrashDays)
+	}
+}

@@ -596,7 +596,8 @@ export async function load({ more = false, count = 0, marks, quiet = false, hold
         : pr.piles.some((p) => has(T.piles.piles, p)) || pr.one_offs.some((d) => has(T.piles.one_offs, d)));
       const held = known && dr && stayDocs(dr);
       // Where more would wait than stay, as after a change of one's folders, the list on screen is no longer the list.
-      if (held && waitingIn(dr.documents, held, T.next) > held.length) known = false;
+      // With none of the list's own on screen, only the close ones are, and those stay.
+      if (held?.length && waitingIn(dr.documents, held, T.next) > held.length) known = false;
       if (known) {
         if (dr) {
           if (T.next) T.laid += held.length - T.docs.length;

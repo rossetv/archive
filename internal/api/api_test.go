@@ -122,6 +122,8 @@ var golden = map[string]func() any{
 	"maintenance.json":                       func() any { return new(MaintenanceResponse) },
 	"health.json":                            func() any { return new(HealthResponse) },
 	"attributes.json":                        func() any { return new(AttributesResponse) },
+	"letter.json":                            func() any { return new(LetterResponse) },
+	"attribute_examples.json":                func() any { return new(ExamplesResponse) },
 	"attribute.json":                         func() any { return new(SettingsAttribute) },
 	"attribute_new_request.json":             func() any { return new(NewAttributeRequest) },
 	"attribute_patch_request.json":           func() any { return new(AttributePatchRequest) },

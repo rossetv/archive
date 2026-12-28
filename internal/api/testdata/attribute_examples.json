@@ -1,0 +1,7 @@
+{
+  "examples": {
+    "sender": {"key": "sender", "kind": "one", "refs": [{"id": 3, "name": "Acme Energy"}]},
+    "note": {"key": "note", "kind": "text", "text": "Price goes up in March."},
+    "amount": {"key": "amount", "kind": "amount", "amount": {"figure": "84.20", "currency": "EUR"}}
+  }
+}

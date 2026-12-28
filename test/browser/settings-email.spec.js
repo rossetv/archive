@@ -1,6 +1,8 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll, keepAnswers } = require('./support/helpers');
 
+test.describe.configure({ mode: 'parallel' });
+
 const open = async (page) => {
   await page.goto('/#/settings/email');
   await expect(page.getByRole('heading', { level: 1, name: 'Email inbox' })).toBeVisible();

@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { searchBox } = require('./support/helpers');
+const { searchBox, SOON } = require('./support/helpers');
 const { newPDF } = require('./support/documents');
 
 const PHONE = { width: 390, height: 844 };
@@ -212,7 +212,7 @@ test('an upload is said to be filed once the list shows it', async ({ page, stan
   await (await chooser).setFiles(newPDF(standin));
   const message = page.locator('.toast:not(.leaving) .msg');
   await expect.poll(() => held, { timeout: 15_000 }).toBeGreaterThan(0);
-  await expect(message.filter({ hasText: 'Filed: ' })).toHaveCount(0);
+  await expect(message.filter({ hasText: 'Filed: ' })).toHaveCount(0, SOON);
   // A list that does not answer holds the message only so long.
   await expect(message).toContainText('Filed: ', { timeout: 10_000 });
   release();
@@ -413,6 +413,8 @@ test('a filter that leaves fewer choices keeps the place the filter sheet was sc
   const place = () => bill.evaluate((el) => Math.round(el.getBoundingClientRect().top - el.closest('.panel-body').getBoundingClientRect().top));
   // By key, as a press would be aimed by scrolling again. Further down than the shorter list alone could go.
   await bill.focus();
+  // WebKit scrolls to what has the focus a frame later.
+  await expect(bill).toBeInViewport({ ratio: 1 });
   await body.evaluate((el) => { el.scrollTop = 150; });
   expect(await body.evaluate((el) => el.scrollTop)).toBe(150);
   const before = await place();

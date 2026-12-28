@@ -95,8 +95,9 @@ func (c *control) link(ctx context.Context, kind, state, user, email string) (st
 	return c.public + "/#/" + linkPath[kind] + tok, err
 }
 
-// links makes every kind of one-time link in every state.
-func (c *control) links(ctx context.Context, ids map[string]int64) map[string]string {
+// links hands out every kind of one-time link in every state: those kept, or
+// new ones in place of any not kept or no longer fresh.
+func (c *control) links(ctx context.Context, ids map[string]int64, kept map[string]string) map[string]string {
 	who := "sam"
 	if ids[who] == 0 { // a folder set up by hand has only alex
 		who = "alex"
@@ -104,12 +105,21 @@ func (c *control) links(ctx context.Context, ids map[string]int64) map[string]st
 	links := map[string]string{}
 	for _, kind := range []string{auth.LinkInvite, auth.LinkRecovery, auth.LinkPasskey} {
 		for _, state := range []string{"fresh", "spent", "expired"} {
-			u, err := c.link(ctx, kind, state, who, "")
-			must(err)
-			links[kind+"_"+state] = u
+			name := kind + "_" + state
+			if kept[name] == "" || (state == "fresh" && !c.works(ctx, kind, kept[name])) {
+				u, err := c.link(ctx, kind, state, who, "")
+				must(err)
+				kept[name] = strings.TrimPrefix(u, c.public)
+			}
+			links[name] = c.public + kept[name]
 		}
 	}
 	return links
+}
+
+func (c *control) works(ctx context.Context, kind, link string) bool {
+	_, err := c.a.Auth.PeekLink(ctx, kind, link[strings.LastIndex(link, "/")+1:])
+	return err == nil
 }
 
 type mailRequest struct {
@@ -266,7 +276,7 @@ func (c *control) arrive(ctx context.Context, q mailRequest) (int, error) {
 		}
 		bucket.Put(fmt.Sprintf("%sstandin-%d-%d", cfg.SESFolder, n, time.Now().UnixNano()), fakes.AmazonMail(address(q.From), address(q.To), v, msg))
 	} else {
-		c.mail.append(msg)
+		c.mail.append(inbox, msg)
 	}
 	c.a.Mail.Trigger()
 	return n, nil

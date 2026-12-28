@@ -3,6 +3,8 @@ const { addDocument, newPDF, filed } = require('./support/documents');
 const { noSidewaysScroll } = require('./support/helpers');
 const { answerFirstPages, endsSession, signIn, signOutFromMenu } = require('./support/session');
 
+test.describe.configure({ mode: 'parallel' });
+
 test('a new document opens from Activity', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
   await page.goto('/#/activity');

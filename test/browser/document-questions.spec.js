@@ -1,8 +1,9 @@
 // The open questions about a document, and their possible answers framed on the paper.
 const { test, expect } = require('./support/fixtures');
-const { openDetails } = require('./support/helpers');
+const { openDetails, SOON } = require('./support/helpers');
 
 test.use({ standinFlags: ['-pages'] });
+test.describe.configure({ mode: 'parallel' });
 
 const FIRST = 'Tamberline Heating';
 const SECOND = 'Fennimore Boiler Register';
@@ -268,7 +269,7 @@ test.describe('answering', () => {
     await expect.poll(() => releases.length).toBe(2);
     releases[1]();
     await expect(page.locator('#savepill')).toContainText('Saved');
-    await expect(toast(page)).not.toContainText('null');
+    await expect(toast(page)).not.toContainText('null', SOON);
   });
 
   test('answers that a save before them carried still show as Saved', async ({ page, samples }) => {
@@ -641,6 +642,20 @@ test.describe('answering', () => {
     await button(page, 'Discard').click();
     await expect(card(page)).toHaveCount(0);
     expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', sender: { name: FIRST } });
+  });
+
+  test('no letter typed as the box for another answer opens is lost', async ({ page, samples }) => {
+    await open(page, samples.certificate);
+    // From the first moment on, and with the browser free to finish the box after each: no key press comes so soon.
+    const typed = await button(page, 'Someone else…').evaluate(async (press) => {
+      press.click();
+      for (const letter of 'Somebody') {
+        document.execCommand('insertText', false, letter);
+        await new Promise((done) => setTimeout(done));
+      }
+      return document.activeElement.value;
+    });
+    expect(typed).toBe('Somebody');
   });
 
   test('an answer still being typed does not go out with a save of the title that waited its turn', async ({ page, samples }) => {

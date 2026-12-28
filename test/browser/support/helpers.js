@@ -91,4 +91,8 @@ async function openQuestion(page) {
   await page.waitForTimeout(400);
 }
 
-module.exports = { openQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };
+// A message leaves by itself after 3.5 s, or 7 s with a button, so a check that one is not there has to end first,
+// or its leaving would pass it.
+const SOON = { timeout: 2_000 };
+
+module.exports = { SOON, openQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };

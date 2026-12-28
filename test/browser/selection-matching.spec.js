@@ -2,6 +2,7 @@ const { test, expect } = require('./support/fixtures');
 
 // More documents than one page of the list holds.
 test.use({ standinFlags: ['-docs', '40'], ownStandin: true });
+test.describe.configure({ mode: 'parallel' });
 
 const bar = (page) => page.getByRole('toolbar', { name: 'Selection' });
 const rows = (page) => page.locator('#results .entry');

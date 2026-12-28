@@ -5,6 +5,8 @@ const { totp } = require('./support/totp');
 const { addDocument } = require('./support/documents');
 const { openDetails, closeDetails } = require('./support/helpers');
 
+test.describe.configure({ mode: 'parallel' });
+
 const reauth = (page) => page.locator('dialog.reauth');
 const signInHeading = (page) => page.getByRole('heading', { name: 'Sign in', exact: true });
 
@@ -355,8 +357,11 @@ test('the account menu stays open when a save draws the page again under it', as
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await account(page).click();
   const drawn = page.waitForResponse((r) => r.url().endsWith('/api/rules') && r.request().method() === 'GET');
+  // A save also asks who is signed in, and draws the bar anew with the answer.
+  await page.evaluate(() => { window.barDrawn = new Promise((done) => addEventListener('archive:me', () => done(), { once: true })); });
   answer();
   await drawn;
+  await page.evaluate(() => window.barDrawn);
   await expect(account(page)).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
   await page.keyboard.press('Escape');

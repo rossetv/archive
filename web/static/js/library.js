@@ -66,7 +66,7 @@ export async function render(root, params, c) {
   listen(document, 'pointerdown', outside, true);
   listen(window, 'wheel', outside, { passive: true });
   listen(window, 'touchmove', outside, { passive: true });
-  listen(window, 'archive:search', focusSearch);
+  listen(window, 'archive:search', (e) => { e.preventDefault(); focusSearch(); });
   if (searchAsked()) focusSearch();
   listen(window, 'resize', placeBar);
   // A phone turned or a window widened may need sharper pictures.

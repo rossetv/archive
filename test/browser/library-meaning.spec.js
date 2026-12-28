@@ -3,6 +3,7 @@ const { searchBox } = require('./support/helpers');
 
 // Each test has a stand-in of its own: it counts what was sent to be heard by meaning, and keeps vectors it has made.
 test.use({ standinFlags: ['-attributes', 'library', '-docs', '120'], ownStandin: true });
+test.describe.configure({ mode: 'parallel' });
 
 const rows = (page) => page.locator('#results .entry[data-id]');
 const close = (page) => page.locator('#close .entry');

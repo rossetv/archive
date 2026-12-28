@@ -3,6 +3,8 @@ const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
 const { openPage, openDetails } = require('./support/helpers');
 
+test.describe.configure({ mode: 'parallel' });
+
 // Keeps every read of one document waiting until the returned function is called.
 async function holdDocument(page, id) {
   let release;

@@ -1,6 +1,8 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll } = require('./support/helpers');
 
+test.describe.configure({ mode: 'parallel' });
+
 // The server's counts, with extra senders and whatever else a test needs.
 async function facets(page, change) {
   await page.route(/\/api\/facets\b/, async (route) => {
@@ -63,6 +65,8 @@ test('a filter picked from the keyboard keeps the focus and the place', async ({
   const filters = await openFilters(page, { dates: false });
   const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
   await bill.focus();
+  // WebKit scrolls to what has the focus a frame later.
+  await expect(bill).toBeInViewport({ ratio: 1 });
   // The place is where the choice stands: in the sheet, under its top edge; in the rail, how far that is scrolled.
   const place = () => bill.evaluate((el) => {
     const body = el.closest('.panel-body');
@@ -105,6 +109,8 @@ test('a filter pressed by key while out of sight does not pull the sheet to it',
   const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
   const body = filters.locator('.panel-body');
   await bill.focus();
+  // WebKit scrolls to what has the focus a frame later.
+  await expect(bill).toBeInViewport({ ratio: 1 });
   // Far down, the choice gone off the top.
   await body.evaluate((el) => { el.scrollTop = 700; });
   await page.keyboard.press('Enter');

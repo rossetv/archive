@@ -1,8 +1,9 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, SOON } = require('./support/helpers');
 
 // A flag value of its own keeps the collections and rules changed here from other files' pages.
 test.use({ standinFlags: ['-docs', '13'] });
+test.describe.configure({ mode: 'parallel' });
 
 const UPLOADER = { kind: 'uploader', user: { id: 2, name: 'Sam' }, collection: { id: 1, name: 'Household' } };
 
@@ -132,10 +133,10 @@ test('a save from a page opened before someone added a collection is refused, sa
   const bar = page.getByRole('region', { name: 'Unsaved changes' });
   const refusal = 'Someone else changed this while you were here. Reloading shows theirs and drops yours.';
   await expect(bar).toContainText(refusal);
+  await expect(page.locator('.toast')).toHaveCount(0, SOON);
   await page.clock.fastForward(60_000);
   await expect(bar.getByRole('button', { name: 'Reload' })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: refusal })).toHaveCount(1);
-  await expect(page.locator('.toast')).toHaveCount(0);
   await bar.getByRole('button', { name: 'Not yet' }).click();
   await expect(bar).not.toContainText('Someone else');
   await expect(bar.getByRole('button', { name: 'Save' })).toBeFocused();
@@ -199,7 +200,7 @@ test('a new collection on a phone is in view and ready to type in, and Save goes
   await bar.getByRole('button', { name: 'Save' }).click();
   await expect(bar).toContainText('Every collection needs a name.');
   await expect(added).toBeFocused();
-  await expect(page.locator('.toast')).toHaveCount(0);
+  await expect(page.locator('.toast')).toHaveCount(0, SOON);
 });
 
 test('moving or deleting a filing rule keeps the keyboard among the rules', async ({ page }) => {

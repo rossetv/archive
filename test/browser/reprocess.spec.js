@@ -1,9 +1,10 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, SOON } = require('./support/helpers');
 
 // gpt-6-luna has a known price, so the estimates carry one.
 const PRICED = ['-attributes', 'settings', '-model', 'gpt-6-luna'];
 test.use({ standinFlags: PRICED, ownStandin: true });
+test.describe.configure({ mode: 'parallel' });
 
 const BRITISH = 'Always write in British English.';
 const LONG = 30_000;
@@ -18,6 +19,8 @@ async function addAttribute(page, name = 'Invoice number') {
 }
 
 async function openAttribute(page, key, name) {
+  // A dialog just closed takes a step back in history, which would cut the next address off.
+  await expect.poll(() => page.evaluate(() => !!history.state?.overlay)).toBe(false);
   await page.goto('about:blank');
   await page.goto(`/#/settings/attributes/${key}`);
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
@@ -401,7 +404,7 @@ test('an instruction’s cost is worked out only once the filed ones are wanted'
   await expect(page.locator('.toasts .toast').getByRole('button', { name: /filed ones? too$/ })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'New ones from now on' })).toBeChecked();
   const stays = 'No document moves to another collection; only a collection’s own rule decides that.';
-  await expect(page.locator('.toasts .toast')).not.toContainText('another collection');
+  await expect(page.locator('.toasts .toast')).not.toContainText('another collection', SOON);
   await expect(page.getByRole('radio', { name: /already filed/ })).toHaveAccessibleDescription(new RegExp(stays));
   expect(asked).toHaveLength(0);
   await page.getByRole('radio', { name: /^Also the \d+ already filed$/ }).check();

@@ -18,7 +18,11 @@ import (
 	"time"
 )
 
-func writeSamples(ctx context.Context, r renderer, dir string, duplicate []byte) {
+const bigSample = "over-limit-101MB.pdf"
+
+// drawSamples makes the sample files that are the same in every stand-in, which
+// takes most of a start's time.
+func drawSamples(ctx context.Context, r renderer, dir string) {
 	must(os.MkdirAll(dir, 0o700))
 	put := func(name string, b []byte) { must(os.WriteFile(filepath.Join(dir, name), b, 0o600)) }
 	put("born-digital-1page.pdf", pagesPDF(makePaper(9030, 1).Pages, nil, ""))
@@ -29,15 +33,17 @@ func writeSamples(ctx context.Context, r renderer, dir string, duplicate []byte)
 	var b bytes.Buffer
 	must(png.Encode(&b, r.scanImage(ctx, makePaper(9006, 1), 1, false)))
 	put("screenshot.png", b.Bytes())
+	put("notes-refused.txt", []byte(makePaper(9008, 1).text(1)+"\n"))
+	if _, err := exec.LookPath("sips"); err != nil {
+		log.Print("no HEIC sample: ", err)
+		return
+	}
 	heicSrc := filepath.Join(dir, ".heic-src.jpg")
 	must(os.WriteFile(heicSrc, toJPEG(r.scanImage(ctx, makePaper(9007, 1), 1, true)), 0o600))
 	if out, err := exec.CommandContext(ctx, "sips", "-s", "format", "heic", heicSrc, "--out", filepath.Join(dir, "phone-photo.heic")).CombinedOutput(); err != nil {
 		log.Printf("no HEIC sample: %v %s", err, out)
 	}
 	_ = os.Remove(heicSrc)
-	put("notes-refused.txt", []byte(makePaper(9008, 1).text(1)+"\n"))
-	put("duplicate-of-seeded.pdf", duplicate)
-	bigPDF(filepath.Join(dir, "over-limit-101MB.pdf"))
 }
 
 // american is a paper that "Write in British English" has something to change in.

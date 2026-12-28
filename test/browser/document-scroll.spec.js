@@ -2,6 +2,7 @@
 const { test, expect } = require('./support/fixtures');
 
 test.use({ standinFlags: ['-pages'] });
+test.describe.configure({ mode: 'parallel' });
 
 const leaf = (page, n, of = 48) => page.getByRole('group', { name: `Page ${n} of ${of}`, exact: true });
 const picture = (page, n, of = 48) => page.getByRole('img', { name: `Page ${n} of ${of}`, exact: true });
@@ -170,11 +171,12 @@ test('pages flown past are not asked for, and no more than two are on their way 
   await expect(picture(page, 1, 500)).toBeVisible();
   // The pages after it too, since one given up on is told of only after the next has been asked for.
   await expect.poll(() => seen.pages.length > 2 && seen.open.size === 0).toBe(true);
-  // One flight, a stretch in every frame.
+  // One flight, a stretch in every frame: few enough of them for a machine that draws two a second.
   await page.evaluate(() => new Promise((done) => {
     const to = document.querySelectorAll('.slot')[399].getBoundingClientRect().top + scrollY;
+    const by = Math.ceil(to / 20);
     const step = () => {
-      window.scrollBy(0, 9000);
+      window.scrollBy(0, by);
       if (scrollY < to) requestAnimationFrame(step); else done();
     };
     step();
@@ -403,19 +405,17 @@ test('a flick is not taken for a stop when the frame that tells of it is slow', 
   await open(page, samples.book);
   await expect(picture(page, 1, 500)).toBeVisible();
   await expect.poll(() => seen.pages.length > 2 && seen.open.size === 0).toBe(true);
-  await page.evaluate(async () => {
-    const frame = () => new Promise(requestAnimationFrame);
+  await page.evaluate(() => new Promise((done) => {
     const to = (n) => window.scrollTo(0, document.querySelectorAll('.slot')[n - 1].offsetTop);
     // Heard after the pages have heard of it, and before they look: longer than the time slow scrolling is judged by.
     addEventListener('scroll', () => {
       const until = performance.now() + 300;
       while (performance.now() < until);
+      // Runs right after they have looked: a frame later could be long enough on a slow machine to be a stop.
+      requestAnimationFrame(() => { to(300); done(); });
     }, { once: true });
     to(100);
-    await frame();
-    await frame();
-    to(300);
-  });
+  }));
   await expect(picture(page, 300, 500)).toBeVisible();
   expect(seen.pages.filter((p) => p > 50 && p < 290)).toEqual([]);
 });
@@ -551,31 +551,41 @@ test('a page’s new height waits while the scroll goes on, though no finger is 
   await open(page, samples.agreement, 18);
   await expect(picture(page, 18)).toBeVisible();
   await scrollBy(page, 150);
-  const stop = await keepScrolling(page, 1);
+  // To and fro, so that page 17 stays near. Told of here too: on a slow machine the browser's own word comes with a
+  // frame so late that the pages take the reader to have stopped.
+  await page.evaluate(() => {
+    let by = 2;
+    window.going = setInterval(() => {
+      window.scrollBy({ top: by, behavior: 'instant' });
+      by = -by;
+      dispatchEvent(new Event('scroll'));
+    }, 10);
+  });
   release();
   await expect(leaf(page, 17)).toHaveAttribute('data-state', 'ok');
   await frames(page);
   expect(await shape(page, 17)).toBeGreaterThan(1);
-  await stop();
+  await page.evaluate(() => clearInterval(window.going));
   await expect.poll(() => shape(page, 17)).toBeLessThan(1);
 });
 
 test('pages that go by slowly are asked for while the scroll goes on', async ({ page, samples }) => {
-  // A slow machine takes as long as it takes: what ends the test is how far it has scrolled.
-  test.slow();
   await noScrollend(page);
   await open(page, samples.book);
   await expect(picture(page, 1, 500)).toBeVisible();
   const further = page.waitForRequest((r) => Number(/\/pages\/(\d+)\?/.exec(r.url())?.[1]) > 5, { timeout: 0 }).then(() => 'asked for');
   const scrolled = page.evaluate(() => new Promise((done) => {
     const far = document.querySelectorAll('.slot')[7].offsetTop;
-    // A few pixels in every frame: slow however long a frame takes.
+    // As fast on a slow machine as on a quick one, but never so far in a frame that it is no longer slow.
+    let last = performance.now();
     const step = () => {
-      window.scrollBy({ top: 8, behavior: 'instant' });
+      const t = performance.now();
+      window.scrollBy({ top: Math.min(100, (t - last) / 2), behavior: 'instant' });
+      last = t;
       if (window.scrollY < far) requestAnimationFrame(step);
       else done('scrolled past without');
     };
-    step();
+    requestAnimationFrame(step);
   })).catch(() => {});
   expect(await Promise.race([further, scrolled])).toBe('asked for');
 });

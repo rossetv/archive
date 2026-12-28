@@ -162,10 +162,11 @@ const mayTrash = () => can('view') && (can('restore') || can('empty_trash'));
 
 // The Library with the keyboard in its search box, from any page.
 function openSearch() {
-  if (state.route.name === 'library') {
-    dispatchEvent(new CustomEvent('archive:search'));
-    return;
-  }
+  const there = state.route.name === 'library';
+  // Pressed again while it is held already.
+  if (there && state.searching) return;
+  // Nobody takes it up while the Library is still on its way.
+  if (there && !dispatchEvent(new CustomEvent('archive:search', { cancelable: true }))) return;
   // A phone raises its keyboard only for a box focused by the press itself: this one holds it until the Library's is there.
   const hold = h('input', { class: 'vh', type: 'search', 'aria-label': 'Search', style: 'position:fixed;top:0;font-size:16px' });
   let asking = false;
@@ -198,7 +199,7 @@ function openSearch() {
   document.body.append(hold);
   state.searching = hold;
   hold.focus({ preventScroll: true });
-  navigate('#/library');
+  if (!there) navigate('#/library');
 }
 
 // Whether the Library is being opened to search it.
@@ -337,7 +338,7 @@ function onKey(e) {
     const t = e.target;
     if (t.closest && t.closest('input,textarea,select,[contenteditable="true"]')) return;
     e.preventDefault();
-    if (state.route.name === 'doc' && !document.querySelector('.menu, .overlay')) openSearch();
+    if (['library', 'doc'].includes(state.route.name) && !document.querySelector('.menu, .overlay')) openSearch();
     else dispatchEvent(new CustomEvent('archive:search'));
   }
 }

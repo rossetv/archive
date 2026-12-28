@@ -1,6 +1,8 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll, searchBox } = require('./support/helpers');
 
+test.describe.configure({ mode: 'parallel' });
+
 let sent;
 let rows;
 

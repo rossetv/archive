@@ -4,6 +4,7 @@ const { noSidewaysScroll } = require('./support/helpers');
 
 // These tests change people and groups, so this file gets a stand-in nothing else uses.
 test.use({ standinFlags: ['-docs', '11'] });
+test.describe.configure({ mode: 'parallel' });
 
 // Calls the API as the administrator, whoever the page is signed in as.
 async function asAdmin(playwright, standin, fn) {
@@ -254,7 +255,9 @@ test('the pressed tab is marked at once, and an earlier answer that comes late c
   await expect(page.getByRole('button', { name: 'Invite', exact: true })).toBeVisible();
   let release;
   const open = new Promise((resolve) => { release = resolve; });
+  let earlier;
   await page.route('**/api/users', async (route) => {
+    earlier = route.request();
     await open;
     const { users } = await (await route.fetch()).json();
     await route.fulfill({ json: { users: users.map((u) => ({ ...u, name: 'Stale Name' })) } });
@@ -264,7 +267,7 @@ test('the pressed tab is marked at once, and an earlier answer that comes late c
   await expect(page.getByRole('tab', { name: 'People' })).toHaveAttribute('aria-selected', 'false');
   await page.getByRole('tab', { name: 'People' }).click();
   await expect(page.locator('.people-tbl')).toBeVisible();
-  const late = page.waitForResponse('**/api/users');
+  const late = page.waitForResponse((r) => r.request() === earlier);
   release();
   await (await late).finished();
   await quiet(page);

@@ -1,6 +1,7 @@
 const { test, expect } = require('./support/fixtures');
 
 test.use({ standinFlags: ['-attributes', 'library', '-docs', '40'], ownStandin: true });
+test.describe.configure({ mode: 'parallel' });
 
 const rows = (page) => page.locator('#results .entry');
 

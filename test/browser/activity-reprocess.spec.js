@@ -3,6 +3,7 @@ const { noSidewaysScroll } = require('./support/helpers');
 
 // gpt-6-luna has a known price, and a run changes values, so each test has a stand-in of its own.
 test.use({ standinFlags: ['-attributes', 'settings', '-model', 'gpt-6-luna'], ownStandin: true });
+test.describe.configure({ mode: 'parallel' });
 
 const NAMES = ['Invoice number', 'Account number'];
 

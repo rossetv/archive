@@ -23,14 +23,20 @@ type mailServer struct {
 	port int
 }
 
+const (
+	inbox           = "INBOX"
+	processedFolder = "Processed"
+)
+
 func mailbox(password string) *mailServer {
 	good, bad := imapmemserver.New(), imapmemserver.New() // bad has no users, so every login fails
 	m := &mailServer{mode: "ok", user: imapmemserver.NewUser(mailLogin, password)}
-	_ = m.user.Create("INBOX", nil)
+	_ = m.user.Create(inbox, nil)
 	good.AddUser(m.user)
 	// The inbox is new on every start and its UIDs begin again at 1, so it must not
 	// keep the UIDVALIDITY under which a kept database has marked those handled.
-	validity := uint32(time.Now().Unix())
+	// In tenths of a second, as a folder can be started twice within one.
+	validity := uint32(time.Now().UnixMilli() / 100)
 	m.is = imapserver.New(&imapserver.Options{
 		NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
 			m.mu.Lock()
@@ -84,8 +90,8 @@ func (m *mailServer) set(mode string) {
 	m.mode = mode
 }
 
-// append puts a message in the inbox directly, so it works while the server is "down".
-func (m *mailServer) append(msg []byte) {
-	_, err := m.user.Append("INBOX", bytes.NewReader(msg), &imap.AppendOptions{})
+// append puts a message in a folder directly, so it works while the server is "down".
+func (m *mailServer) append(folder string, msg []byte) {
+	_, err := m.user.Append(folder, bytes.NewReader(msg), &imap.AppendOptions{})
 	must(err)
 }

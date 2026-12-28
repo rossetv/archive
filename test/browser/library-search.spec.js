@@ -2,6 +2,7 @@ const { test, expect } = require('./support/fixtures');
 const { searchBox } = require('./support/helpers');
 
 test.use({ standinFlags: ['-attributes', 'library'] });
+test.describe.configure({ mode: 'parallel' });
 
 const rows = (page) => page.locator('#results .entry');
 const panel = (page) => page.locator('#search-panel');

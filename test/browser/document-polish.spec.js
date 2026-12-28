@@ -29,7 +29,10 @@ test.describe('on a phone', () => {
       expect(box.x + box.width).toBeLessThanOrEqual(320);
     }
     const text = bar(page).getByRole('button', { name: 'Text', exact: true });
+    // The words are asked for only now, and a busy machine answers late.
+    const read = page.waitForResponse((r) => r.url().includes(`/api/documents/${id}/text?page=1`));
     await text.press('Enter');
+    await read;
     await expect(page.locator('.reader .words').first()).toBeVisible();
     await expect(text).toBeFocused();
     const details = await openDetails(page);

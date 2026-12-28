@@ -2,11 +2,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, SOON } = require('./support/helpers');
 const { account, answerFirstPages, signIn, ask } = require('./support/session');
 
 // Every test settles documents, so each has an Archive of its own.
 test.use({ ownStandin: true });
+test.describe.configure({ mode: 'parallel' });
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 const read = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
@@ -748,7 +749,7 @@ test('a document hidden meanwhile is passed over, without its name', async ({ pa
   await keep(page).click();
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
   await expect(toast(page)).toContainText('no longer here');
-  await expect(toast(page)).not.toContainText('Private letter');
+  await expect(toast(page)).not.toContainText('Private letter', SOON);
 });
 
 test('one message shows at a time', async ({ page, standin }) => {
@@ -1151,9 +1152,40 @@ test('an Undo whose answer was lost is read again once the line is back, and pre
   await expect(toast(page)).toContainText('changes undone');
   await button(toast(page), 'Undo').click();
   await expect.poll(async () => (await read(page, first)).title).not.toBe('First filed');
-  await expect(toast(page)).not.toContainText('changed elsewhere');
+  await expect(toast(page)).not.toContainText('changed elsewhere', SOON);
   expect((await read(page, first)).status).toBe('needs');
 });
+
+for (const moment of ['popstate', 'hashchange']) {
+  test(`Review is left for good although what was filed is answered right after (${moment})`, async ({ page, standin }) => {
+    const [id] = await waiting(page, standin, 1);
+    await doubts(page, id, ONE_FIELD);
+    await page.goto(`/#/doc/${id}`);
+    const title = page.getByRole('textbox', { name: 'Title' });
+    await expect(title).toBeVisible();
+    await page.evaluate(async (wanted) => {
+      const [{ openReview }, { navigate }] = await Promise.all([window.appModule('review/pile.js'), window.appModule('router.js')]);
+      openReview(navigate, wanted);
+    }, id);
+    await read_it(page);
+    // The answer is let in at that very moment of going back.
+    await page.evaluate((type) => {
+      const fetched = window.fetch;
+      window.fetch = async (...args) => {
+        const answer = await fetched(...args);
+        if ((args[1]?.method ?? args[0].method) !== 'PATCH') return answer;
+        window.answered = true;
+        await new Promise((resolve) => { addEventListener(type, resolve, { once: true, capture: true }); });
+        return answer;
+      };
+    }, moment);
+    await (await typeTitle(page, 'Filed in Review')).press('Enter');
+    await expect.poll(() => page.evaluate(() => window.answered)).toBe(true);
+    await button(page, 'Leave review').click();
+    await expect(title).toHaveValue('Filed in Review');
+    await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+  });
+}
 
 test('an Undo whose answer was lost after Review was left still shows on the document page', async ({ page, standin, expectError }) => {
   const [id] = await waiting(page, standin, 1);
@@ -1214,7 +1246,7 @@ test('an Undo pressed on the message and again in the bar is sent once', async (
   release();
   await expect(bar(page)).toContainText('The top is cut off');
   expect(sent.length).toBe(new Set(sent).size);
-  await expect(toast(page)).not.toContainText('changed elsewhere');
+  await expect(toast(page)).not.toContainText('changed elsewhere', SOON);
   expect((await read(page, first)).status).toBe('needs');
 });
 
@@ -1417,7 +1449,7 @@ test('an answer typed for a document since moved out of sight is said not to hav
   await field.press('Enter');
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
   await expect(toast(page)).toContainText('That one is no longer here. What you changed was not sent.');
-  await expect(toast(page)).not.toContainText(file);
+  await expect(toast(page)).not.toContainText(file, SOON);
 });
 
 for (const [how, { settle, said, refused = 0 }] of Object.entries({

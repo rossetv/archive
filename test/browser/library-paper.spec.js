@@ -258,6 +258,16 @@ test('closing a paper over the desk puts the question that came meanwhile on the
   await expect(page.locator('.l-desk-note')).toContainText('A question');
 });
 
+test.describe('for who may only look', () => {
+  test.use({ user: 'robin' });
+
+  test('a large paper that needs a look says so beside its date', async ({ page }) => {
+    await page.goto('/#/library?status=needs');
+    await cards(page).first().click();
+    await expect(page.locator('.l-view-when')).toContainText('· Needs a look');
+  });
+});
+
 test('once its question is answered the paper on show is read again, the focus kept', async ({ page }) => {
   await page.route('**/js/library/note.js', (route) => route.fulfill({
     contentType: 'text/javascript',

@@ -452,7 +452,8 @@ function fill() {
   ].filter(Boolean);
   const when = d.status === 'processing' ? 'Being read'
     : d.in_trash ? 'In Trash'
-      : [d.date ? longDate(d.date) : 'No date', d.pages > 0 && pageOf(d.pages, 'page', 'pages'), d.type?.name].filter(Boolean).join(' · ');
+      // Who may not answer is asked no question below, and is told here.
+      : [d.date ? longDate(d.date) : 'No date', d.pages > 0 && pageOf(d.pages, 'page', 'pages'), d.type?.name, d.status === 'needs' && !can('edit') && 'Needs a look'].filter(Boolean).join(' · ');
   const money = fee(d);
   v.title.textContent = title(d);
   v.when.textContent = when;

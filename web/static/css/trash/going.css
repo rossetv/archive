@@ -1,2 +1,10 @@
-.td-going { overflow-wrap: anywhere; }
-.panel:has(.td-going) h2 { overflow-wrap: anywhere; min-width: 0; }
+/* What the passkey sheet says will go, on the Trash page and on a document's own. */
+.td-going { display: flex; flex-direction: column; gap: var(--space-14); overflow-wrap: anywhere; }
+.td-going p { line-height: var(--line-height-body); color: var(--colour-text-secondary); }
+.td-going strong { font-weight: var(--font-weight-semibold); color: var(--colour-text-primary); }
+
+/* Small first pages, each over the one before; closer together where the sheet is too narrow. */
+.td-minis { display: flex; padding: var(--space-4) 0; }
+.td-minis > span { flex: 0 1 36px; min-width: 0; }
+.td-minis > span:last-child { flex: none; }
+.td-minis .thumb { width: 44px; border-radius: 2px; }

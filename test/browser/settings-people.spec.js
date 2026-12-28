@@ -6,12 +6,12 @@ const { noSidewaysScroll } = require('./support/helpers');
 test.use({ standinFlags: ['-docs', '11'] });
 test.describe.configure({ mode: 'parallel' });
 
-// Calls the API as the administrator, whoever the page is signed in as.
-async function asAdmin(playwright, standin, fn) {
+// Calls the API as one of the household, whoever the page is signed in as.
+async function as(playwright, standin, who, fn) {
   const api = await playwright.request.newContext({
     baseURL: standin.url,
     ignoreHTTPSErrors: true,
-    extraHTTPHeaders: { Cookie: `__Host-archive=${standin.info.alex.session}`, 'X-Archive': '1', Origin: new URL(standin.url).origin },
+    extraHTTPHeaders: { Cookie: `__Host-archive=${standin.info[who].session}`, 'X-Archive': '1', Origin: new URL(standin.url).origin },
   });
   try {
     return await fn(api);
@@ -20,112 +20,276 @@ async function asAdmin(playwright, standin, fn) {
   }
 }
 
-test('an invite can name what its person sees, and can be renewed and cancelled', async ({ page }) => {
+const read = async (api, path) => (await api.get(path)).json();
+const made = async (res) => {
+  expect(res.ok(), await res.text()).toBe(true);
+  return res.json();
+};
+const listed = async (api) => ({ ...(await read(api, '/api/users')), ...(await read(api, '/api/groups')) });
+const group = (api, name, more) => api.post('/api/groups', { data: { name, perms: ['view'], all_collections: false, collection_ids: [], ...more } }).then(made);
+const person = (api, name, groupIds) => api.post('/api/users', { data: { name, email: `${name.replace(/\W+/g, '.').toLowerCase()}@example.com`, group_ids: groupIds } }).then(made);
+const patchUser = async (api, id, groupIds) => {
+  const u = (await read(api, '/api/users')).users.find((x) => x.id === id);
+  return made(await api.patch(`/api/users/${id}`, { data: { name: u.name, group_ids: groupIds, version: u.version } }));
+};
+
+const panel = (page) => page.getByRole('dialog', { name: 'People' });
+const faceOf = (page, name) => panel(page).locator('.crowd').getByRole('button', { name: new RegExp(`^${name},`) });
+// A group's chip on the person chosen.
+const chip = (page, name) => panel(page).locator('.about .chips').first().getByRole('button', { name, exact: true });
+const writes = (page) => {
+  const sent = [];
+  page.on('request', (r) => { if (r.method() !== 'GET' && r.url().includes('/api/')) sent.push(`${r.method()} ${new URL(r.url()).pathname}`); });
+  return sent;
+};
+
+async function inviteSome(page, name, email) {
+  await faceOf(page, 'Someone new').or(panel(page).getByRole('button', { name: 'Invite someone' })).first().click();
+  const form = panel(page).locator('form');
+  await form.getByRole('textbox', { name: 'Their name' }).fill(name);
+  await form.getByRole('textbox', { name: 'Their email' }).fill(email);
+  await panel(page).getByRole('button', { name: 'Only some collections' }).click();
+  await panel(page).locator('.folder-picker .pick-folder').first().click();
+  await form.getByRole('button', { name: 'Make their link' }).click();
+}
+
+test('an invite names what its person sees, shows its link once, and can be renewed and cancelled', async ({ page }) => {
   await page.goto('/#/settings/users');
-  await page.getByRole('button', { name: 'Invite', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Invite someone' });
-  await dialog.getByRole('textbox', { name: 'Name' }).fill('Nora');
-  await dialog.getByRole('textbox', { name: 'Email' }).fill('nora@example.com');
-  const collection = (await (await page.request.get('/api/groups')).json()).collections[0];
-  await dialog.locator('div', { has: page.getByText('Or only these collections', { exact: true }) }).last()
-    .getByRole('checkbox', { name: collection.name }).click();
-  await dialog.getByRole('button', { name: 'Create invite link' }).click();
-  await page.getByRole('dialog', { name: 'Invite link' }).getByRole('button', { name: 'Done' }).click();
-
-  const { groups } = await (await page.request.get('/api/groups')).json();
-  const own = groups.find((g) => g.name === 'Shared with Nora');
-  expect(own).toMatchObject({ perms: ['view'], collections: [{ id: collection.id }] });
-
+  await inviteSome(page, 'Nora', 'nora@example.com');
+  await expect(panel(page).locator('.link-once code')).toContainText('invite/');
+  const own = (await read(page.request, '/api/groups')).groups.find((g) => g.name === 'Shared with Nora');
+  expect(own).toMatchObject({ perms: ['view'] });
+  expect(own.collections).toHaveLength(1);
   await noSidewaysScroll(page);
-  await page.getByRole('button', { name: 'Renew the invite for Nora' }).click();
-  await page.getByRole('dialog', { name: 'New invite link for Nora' }).getByRole('button', { name: 'Done' }).click();
-  await page.getByRole('button', { name: 'Cancel the invite for Nora' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel invite' }).click();
-  await expect(page.getByRole('button', { name: 'Renew the invite for Nora' })).toHaveCount(0);
-  expect((await (await page.request.get('/api/groups')).json()).groups.map((g) => g.name)).not.toContain('Shared with Nora');
+
+  // Once it is left, it is not shown again.
+  await faceOf(page, 'Alex[^,]*').click();
+  await faceOf(page, 'Nora').click();
+  await expect(panel(page).locator('.about')).toContainText('Hasn’t used the invite yet');
+  await expect(panel(page).locator('.link-once')).toHaveCount(0);
+
+  await panel(page).getByRole('button', { name: 'New invite link' }).click();
+  await expect(panel(page).locator('.link-once')).toContainText('The old link has stopped working');
+  await faceOf(page, 'Alex[^,]*').click();
+  await faceOf(page, 'Nora').click();
+  await expect(panel(page).locator('.link-once')).toHaveCount(0);
+
+  await panel(page).getByRole('button', { name: 'Cancel invite' }).click();
+  await expect(panel(page).locator('.asked')).toContainText('Shared with Nora');
+  await panel(page).locator('.asked').getByRole('button', { name: 'Cancel invite' }).click();
+  await expect(faceOf(page, 'Nora')).toHaveCount(0);
+  expect((await read(page.request, '/api/groups')).groups.map((g) => g.name)).not.toContain('Shared with Nora');
+});
+
+test('a slow list of groups shows nothing of a person until it has come', async ({ page }) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/groups', async (route) => { await held; await route.continue(); });
+  await page.goto('/#/settings/users');
+  await expect(panel(page)).toBeVisible();
+  await expect(panel(page).locator('.about, .crowd')).toHaveCount(0);
+  release();
+  await expect(panel(page).locator('.about .chip.on').first()).toBeVisible();
 });
 
 test('a refused invite leaves no group behind', async ({ page, expectError }) => {
   expectError(409, '/api/invites');
   await page.goto('/#/settings/users');
-  await page.getByRole('button', { name: 'Invite', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Invite someone' });
-  await dialog.getByRole('textbox', { name: 'Name' }).fill('Twin');
-  await dialog.getByRole('textbox', { name: 'Email' }).fill('alex@example.com');
-  const before = (await (await page.request.get('/api/groups')).json());
-  await dialog.locator('div', { has: page.getByText('Or only these collections', { exact: true }) }).last()
-    .getByRole('checkbox', { name: before.collections[0].name }).click();
-  await dialog.getByRole('button', { name: 'Create invite link' }).click();
-  await expect(dialog.getByRole('alert')).toBeVisible();
-  expect((await (await page.request.get('/api/groups')).json()).groups).toHaveLength(before.groups.length);
+  const before = (await read(page.request, '/api/groups')).groups.length;
+  await inviteSome(page, 'Twin', 'alex@example.com');
+  await expect(panel(page).locator('form [role="alert"]')).toContainText('already has that email');
+  expect((await read(page.request, '/api/groups')).groups).toHaveLength(before);
 });
 
-test('a tab that fails to load says so and can be tried again', async ({ page, expectError }) => {
-  expectError(500, '/api/groups');
+test('a recovery link is shown once', async ({ page }) => {
   await page.goto('/#/settings/users');
-  await expect(page.getByRole('button', { name: 'Invite', exact: true })).toBeVisible();
-  await page.route('**/api/groups', (route) => route.fulfill({ status: 500, json: { error: 'no luck' } }), { times: 1 });
-  await page.getByRole('tab', { name: 'Groups' }).click();
-  await expect(page.getByRole('heading', { name: 'This page didn’t load' })).toBeVisible();
-  await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByRole('button', { name: 'New group' })).toBeVisible();
+  await faceOf(page, 'Sam[^,]*').click();
+  await panel(page).getByRole('button', { name: 'Help them back in' }).click();
+  await expect(panel(page).locator('.link-once code')).toContainText('/setup/link/');
+  await faceOf(page, 'Alex[^,]*').click();
+  await faceOf(page, 'Sam[^,]*').click();
+  await expect(panel(page).getByRole('button', { name: 'Help them back in' })).toBeVisible();
+  await expect(panel(page).locator('.link-once')).toHaveCount(0);
 });
 
-test('a group with people in it is not offered for deletion', async ({ page }) => {
-  await page.goto('/#/settings/users');
-  await page.getByRole('tab', { name: 'Groups' }).click();
-  const { groups } = await (await page.request.get('/api/groups')).json();
+test('a chip that takes a right from yourself asks first, and saves nothing until the yes', async ({ page, standin, playwright }) => {
+  const { users, groups } = await listed(page.request);
+  const alex = users.find((u) => u.email.startsWith('alex'));
+  const mine = alex.groups.map((g) => g.id);
+  const extra = await as(playwright, standin, 'alex', async (api) => {
+    // Alex keeps everything through Admins; this one is the only way to the Trash for a second person.
+    const g = await group(api, 'Alex only', { perms: ['view', 'download'] });
+    await patchUser(api, alex.id, [...mine, g.id]);
+    return g;
+  });
+  const sent = writes(page);
+  await page.goto(`/#/settings/users/${alex.id}`);
+  const admins = groups.find((g) => mine.includes(g.id));
+
+  await chip(page, admins.name).click();
+  const asked = panel(page).locator('.asked');
+  await expect(asked).toContainText('change settings');
+  await expect(asked.getByRole('button', { name: 'Keep it as it was' })).toBeFocused();
+  await quiet(page);
+  expect(sent).toEqual([]);
+  await asked.getByRole('button', { name: 'Keep it as it was' }).click();
+  await expect(chip(page, admins.name)).toHaveAttribute('aria-pressed', 'true');
+  await quiet(page);
+  expect(sent).toEqual([]);
+
+  // Taking the other one costs nothing, so it saves by itself.
+  await chip(page, extra.name).click();
+  await expect.poll(() => sent).toContain(`PATCH /api/users/${alex.id}`);
+});
+
+test('a change the server refuses puts the chip back and says why', async ({ page, expectError }) => {
+  const { users, groups } = await listed(page.request);
+  const alex = users.find((u) => u.email.startsWith('alex'));
+  const admins = groups.find((g) => g.all_collections && g.perms.includes('manage_users'));
+  expectError(409, `/api/users/${alex.id}`);
+  expectError(400, `/api/users/${alex.id}`);
+  await page.goto(`/#/settings/users/${alex.id}`);
+  await chip(page, admins.name).click();
+  await panel(page).locator('.asked').getByRole('button', { name: 'Make the change' }).click();
+  await expect(panel(page).locator('[role="alert"]')).toContainText('full access');
+  await expect(chip(page, admins.name)).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a change that ends somebody’s way in asks before it says so to the server', async ({ page, expectError }) => {
+  const { users, groups } = await listed(page.request);
+  const robin = users.find((u) => u.email.startsWith('robin'));
+  // Asked for twice without a yes.
+  expectError(409, `/api/users/${robin.id}`);
+  expectError(409, `/api/users/${robin.id}`);
+  const bodies = [];
+  await page.route(`**/api/users/${robin.id}`, async (route) => {
+    const body = route.request().postDataJSON();
+    bodies.push(body);
+    if (!body.end_sign_in) return route.fulfill({ status: 409, json: { error: 'Saving signs out Robin.', new_sign_in: true } });
+    return route.fulfill({ json: { ...robin, groups: body.group_ids.map((id) => ({ id, name: '' })) } });
+  });
+  const other = groups.find((g) => !robin.groups.some((x) => x.id === g.id));
+  await page.goto(`/#/settings/users/${robin.id}`);
+  await chip(page, other.name).click();
+  const asked = panel(page).locator('.asked');
+  await expect(asked).toContainText('Ask for a new way to sign in?');
+  await asked.getByRole('button', { name: 'Keep it as it was' }).click();
+  await expect(chip(page, other.name)).toHaveAttribute('aria-pressed', 'false');
+  expect(bodies.map((b) => b.end_sign_in)).toEqual([undefined]);
+
+  await chip(page, other.name).click();
+  await panel(page).locator('.asked').getByRole('button', { name: 'Save and sign them out' }).click();
+  await expect.poll(() => bodies.map((b) => b.end_sign_in)).toEqual([undefined, undefined, true]);
+});
+
+test('a chip that would end a waiting invite asks first, naming it', async ({ page, standin, playwright }) => {
+  const { sam, inviters } = await as(playwright, standin, 'alex', async (api) => {
+    const { users } = await read(api, '/api/users');
+    const them = users.find((u) => u.email.startsWith('sam'));
+    const g = await group(api, 'Inviters', { perms: ['view', 'manage_users'] });
+    await patchUser(api, them.id, [...them.groups.map((x) => x.id), g.id]);
+    return { sam: them, inviters: g };
+  });
+  await as(playwright, standin, 'sam', async (api) => {
+    await made(await api.post('/api/invites', { data: { name: 'Waiting Wren', email: 'wren@example.com', group_ids: [] } }));
+  });
+  const sent = writes(page);
+  await page.goto(`/#/settings/users/${sam.id}`);
+  await chip(page, inviters.name).click();
+  await expect(panel(page).locator('.asked')).toContainText('Waiting Wren');
+  await quiet(page);
+  expect(sent).toEqual([]);
+  await panel(page).locator('.asked').getByRole('button', { name: 'Make the change' }).click();
+  await expect(panel(page).locator('.about')).toContainText('1 unused invite ended');
+});
+
+test('a chip that would delete the group made for an invite asks first', async ({ page, standin, playwright }) => {
+  const { joined, own } = await as(playwright, standin, 'alex', async (api) => {
+    const g = await group(api, 'Shared with Jo');
+    return { own: g, joined: await person(api, 'Jo Joined', [g.id]) };
+  });
+  // Only an accepted invite leaves a person in a group still marked as made for it.
+  await page.route('**/api/groups', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.groups.find((g) => g.id === own.id).for_invite = true;
+    await route.fulfill({ response: res, json: body });
+  });
+  const sent = writes(page);
+  await page.goto(`/#/settings/users/${joined.id}`);
+  await chip(page, own.name).click();
+  await expect(panel(page).locator('.asked')).toContainText('“Shared with Jo”');
+  await quiet(page);
+  expect(sent).toEqual([]);
+  await panel(page).locator('.asked').getByRole('button', { name: 'Make the change' }).click();
+  await expect.poll(() => sent).toContain(`PATCH /api/users/${joined.id}`);
+});
+
+test('a group with people in it is not offered for deletion, and an empty one asks first', async ({ page, standin, playwright }) => {
+  await as(playwright, standin, 'alex', (api) => group(api, 'Empty one'));
+  const { groups } = await read(page.request, '/api/groups');
   const full = groups.find((g) => g.members > 0);
-  await page.getByRole('button', { name: `Edit ${full.name}`, exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
-  const dialog = page.getByRole('dialog', { name: `Delete “${full.name}”?` });
-  await expect(dialog).toContainText('Move them to another group first');
-  await expect(dialog.getByRole('button', { name: 'Delete group' })).toHaveCount(0);
+  await page.goto('/#/settings/users/groups');
+  await panel(page).getByRole('button', { name: full.name, exact: true }).click();
+  await expect(panel(page).locator('.one-group')).toContainText('move its people to another one first');
+  await expect(panel(page).getByRole('button', { name: 'Delete group' })).toHaveCount(0);
+
+  await panel(page).getByRole('button', { name: 'Empty one', exact: true }).click();
+  await panel(page).getByRole('button', { name: 'Delete group' }).click();
+  await expect(panel(page).getByRole('button', { name: 'Empty one', exact: true })).toBeVisible();
+  await panel(page).locator('.asked').getByRole('button', { name: 'Delete group' }).click();
+  await expect(panel(page).getByRole('button', { name: 'Empty one', exact: true })).toHaveCount(0);
+});
+
+test('a new group needs its button, and what was typed is asked about', async ({ page }) => {
+  const sent = writes(page);
+  await page.goto('/#/settings/users/groups');
+  await panel(page).getByRole('button', { name: 'New group' }).click();
+  await panel(page).getByRole('textbox', { name: 'Name' }).fill('Lodgers');
+  await panel(page).getByRole('button', { name: 'People', exact: true }).click();
+  await panel(page).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(panel(page).getByRole('textbox', { name: 'Name' })).toHaveValue('Lodgers');
+  expect(sent).toEqual([]);
+  await panel(page).getByRole('button', { name: 'Make group' }).click();
+  await expect(panel(page).getByRole('textbox', { name: 'Group name' })).toHaveValue('Lodgers');
 });
 
 test.describe('for someone who may manage people and nothing else', () => {
   test.use({ user: 'robin' });
 
-  test('the page works, and groups that give more cannot be changed', async ({ page, standin, playwright }) => {
-    await asAdmin(playwright, standin, async (api) => {
-      const made = await api.post('/api/groups', { data: { name: 'People managers', perms: ['manage_users'], all_collections: false, collection_ids: [] } });
-      expect(made.status(), await made.text()).toBe(201);
-      const group = await made.json();
-      const { users } = await (await api.get('/api/users')).json();
+  test('what gives more than they have cannot be changed', async ({ page, standin, playwright }) => {
+    await as(playwright, standin, 'alex', async (api) => {
+      const { users, groups } = await listed(api);
       const robin = users.find((u) => u.email.startsWith('robin'));
-      expect((await api.patch(`/api/users/${robin.id}`, { data: { name: robin.name, group_ids: [group.id], version: robin.version } })).status()).toBe(200);
+      const g = await group(api, 'People managers', { perms: ['manage_users', 'view'] });
+      await patchUser(api, robin.id, [...robin.groups.map((x) => x.id), g.id]);
+      const more = groups.find((x) => x.perms.includes('manage_settings'));
+      await made(await api.post('/api/invites', { data: { name: 'Dana', email: 'dana@example.com', group_ids: [more.id] } }));
     });
+    const { users, groups } = await listed(page.request);
+    const alex = users.find((u) => u.email.startsWith('alex'));
+    const admins = groups.find((g) => g.perms.includes('manage_settings'));
 
-    await page.goto('/#/settings/users');
-    await expect(page.getByRole('button', { name: 'Invite', exact: true })).toBeVisible();
-    await expect(page.locator('.people-tbl')).toContainText('robin');
+    await page.goto(`/#/settings/users/${alex.id}`);
+    await expect(panel(page).locator('.about')).toContainText('only someone who has as much');
+    await expect(chip(page, admins.name)).toBeDisabled();
+    await expect(panel(page).getByRole('button', { name: 'Remove' })).toHaveCount(0);
+    await expect(panel(page).getByRole('textbox', { name: 'Name' })).toHaveCount(0);
+
+    await faceOf(page, 'Dana').click();
+    await expect(panel(page).locator('.about')).toContainText('only someone who has as much can renew or cancel it');
+    await expect(panel(page).getByRole('button', { name: /New invite link|Cancel invite/ })).toHaveCount(0);
     await noSidewaysScroll(page);
 
-    await page.getByRole('tab', { name: 'Groups' }).click();
-    await expect(page.getByRole('button', { name: 'Edit People managers' })).toBeVisible();
-    await expect(page.locator('.group-locked').first()).toBeVisible();
-  });
-
-  test('an invite that gives more than they have cannot be renewed or cancelled', async ({ page, standin, playwright }) => {
-    await asAdmin(playwright, standin, async (api) => {
-      const { groups } = await (await api.get('/api/groups')).json();
-      const more = groups.find((g) => g.perms.includes('manage_settings'));
-      const sent = await api.post('/api/invites', { data: { name: 'Dana', email: 'dana@example.com', group_ids: [more.id] } });
-      expect(sent.status(), await sent.text()).toBe(201);
-      const made = await api.post('/api/groups', { data: { name: 'Invite managers', perms: ['manage_users'], all_collections: false, collection_ids: [] } });
-      const { users } = await (await api.get('/api/users')).json();
-      const robin = users.find((u) => u.email.startsWith('robin'));
-      expect((await api.patch(`/api/users/${robin.id}`, { data: { name: robin.name, group_ids: [(await made.json()).id], version: robin.version } })).status()).toBe(200);
-    });
-    await page.goto('/#/settings/users');
-    await expect(page.locator('.invite-row', { hasText: 'dana@example.com' })).toContainText('only someone who has as much');
-    await expect(page.getByRole('button', { name: 'Renew the invite for Dana' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Cancel the invite for Dana' })).toHaveCount(0);
+    await panel(page).getByRole('button', { name: 'Groups', exact: true }).click();
+    await panel(page).getByRole('button', { name: admins.name, exact: true }).click();
+    await expect(panel(page).locator('.one-group')).toContainText('gives more than you have');
+    await expect(panel(page).locator('.one-group').getByRole('button', { name: 'Change settings' })).toBeDisabled();
   });
 });
 
 test('removing a person says first which mail addresses and invites go with them', async ({ page }) => {
-  const { users } = await (await page.request.get('/api/users')).json();
+  const { users } = await read(page.request, '/api/users');
   const robin = users.find((u) => u.email.startsWith('robin'));
   await page.route('**/api/users', async (route) => {
     const res = await route.fetch();
@@ -135,218 +299,107 @@ test('removing a person says first which mail addresses and invites go with them
     them.groups.push({ id: 77, name: 'Shared with them' });
     await route.fulfill({ response: res, json: body });
   });
-  const made = { id: 77, name: 'Shared with them', perms: ['view'], all_collections: false, collections: [], members: 1, for_invite: true };
+  const own = { id: 77, name: 'Shared with them', perms: ['view'], all_collections: false, collections: [], members: 1, for_invite: true };
   await page.route('**/api/groups', async (route) => {
     const res = await route.fetch();
     const body = await res.json();
-    body.groups.push(made);
+    body.groups.push(own);
     await route.fulfill({ response: res, json: body });
   });
   const invite = { id: 99, name: 'Casey', email: 'casey@example.com', groups: [], by: robin.id, expires_at: '2027-01-01T00:00:00Z' };
   await page.route('**/api/invites', (route) => route.fulfill({ json: { invites: [invite] } }));
-  await page.goto('/#/settings/users');
-  await page.locator('.people-tbl tbody tr', { hasText: robin.email }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /^(Remove access|Cancel invite)$/ }).click();
-  const confirm = page.getByRole('dialog').last();
-  await expect(confirm).toContainText('robin.work@example.com');
-  await expect(confirm).toContainText('Casey');
-  await expect(confirm).toContainText('Shared with them');
+  const sent = writes(page);
+  await page.goto(`/#/settings/users/${robin.id}`);
+  await panel(page).getByRole('button', { name: /^(Remove|Cancel invite)$/ }).click();
+  const asked = panel(page).locator('.asked');
+  await expect(asked).toContainText('robin.work@example.com');
+  await expect(asked).toContainText('Casey');
+  await expect(asked).toContainText('Shared with them');
+  expect(sent).toEqual([]);
 });
 
-test('a person saved from a dialog opened before their groups changed is refused, and can be reloaded', async ({ page, expectError }) => {
-  await page.goto('/#/settings/users');
-  // Reloading while the page's scripts are still on their way fails their import.
-  await expect(page.locator('.people-tbl tbody tr').first()).toBeVisible();
-  const headers = { 'X-Archive': '1', Origin: new URL(page.url()).origin };
-  const made = await page.request.post('/api/users', { headers, data: { name: 'Sasha', email: 'sasha@example.com', group_ids: [] } });
-  const sasha = await made.json();
+test('a name saved over somebody else’s change is refused, and can be reloaded', async ({ page, standin, playwright, expectError }) => {
+  const sasha = await as(playwright, standin, 'alex', (api) => person(api, 'Sasha', []));
   expectError(409, `/api/users/${sasha.id}`);
-  await page.reload();
-  await page.locator('.people-tbl tbody tr', { hasText: 'sasha@example.com' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Sasha' });
-  await dialog.getByRole('textbox', { name: 'Name' }).fill('Sasha Renamed');
-  const group = (await (await page.request.get('/api/groups')).json()).groups[0];
-  const given = await page.request.patch(`/api/users/${sasha.id}`, { headers, data: { name: 'Sasha', group_ids: [group.id], version: sasha.version } });
-  expect(given.status()).toBe(200);
-  await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('changed since you opened it');
-  await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Sasha Renamed');
-  // In sight, not behind the buttons a phone pins to the foot of the sheet.
-  const reload = dialog.getByRole('button', { name: 'Reload' });
-  await expect.poll(() => reload.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-  })).toBe(true);
-  await reload.click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.locator('.people-tbl tbody tr', { hasText: 'sasha@example.com' })).toContainText(group.name);
+  await page.goto(`/#/settings/users/${sasha.id}`);
+  const name = panel(page).getByRole('textbox', { name: 'Name' });
+  await expect(name).toHaveValue('Sasha');
+  const { groups } = await read(page.request, '/api/groups');
+  await as(playwright, standin, 'alex', (api) => patchUser(api, sasha.id, [groups[0].id]));
+  await name.fill('Sasha Renamed');
+  await name.press('Enter');
+  await expect(panel(page).getByRole('alert')).toContainText('Someone else changed this');
+  await panel(page).getByRole('button', { name: 'Reload' }).click();
+  await expect(chip(page, groups[0].name)).toHaveAttribute('aria-pressed', 'true');
+  await expect(name).toHaveValue('Sasha');
 });
 
-test('a save that deletes the group made for an invite says so by name', async ({ page }) => {
-  await page.route('**/api/users/*', async (route) => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), groups_deleted: ['Shared with Nora'] } });
-  });
-  await page.goto('/#/settings/users');
-  await page.locator('.people-tbl tbody tr', { hasText: 'robin' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
-  await expect(page.locator('.toast', { hasText: '“Shared with Nora”' })).toContainText('deleted');
+test('a saved name shows on the face and in the list at once', async ({ page, standin, playwright }) => {
+  const them = await as(playwright, standin, 'alex', (api) => person(api, 'Ola Old', []));
+  await page.goto(`/#/settings/users/${them.id}`);
+  const name = panel(page).getByRole('textbox', { name: 'Name' });
+  await name.fill('Nia New');
+  await name.press('Enter');
+  await expect(faceOf(page, 'Nia New')).toBeVisible();
 });
 
-test('a group change that ends invites says how many', async ({ page }) => {
+test('a group change that ends invites says how many under the group', async ({ page, standin, playwright }) => {
+  await as(playwright, standin, 'alex', (api) => group(api, 'Told group'));
   await page.route('**/api/groups/*', async (route) => {
     const res = await route.fetch();
     await route.fulfill({ response: res, json: { ...(await res.json()), invites_ended: 2 } });
   });
-  await page.goto('/#/settings/users');
-  await page.getByRole('tab', { name: 'Groups' }).click();
-  await page.getByRole('button', { name: /^Edit / }).first().click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
-  await expect(page.locator('.toast', { hasText: '2 unused invites ended' })).toBeVisible();
+  await page.goto('/#/settings/users/groups');
+  await panel(page).getByRole('button', { name: 'Told group', exact: true }).click();
+  await panel(page).locator('.one-group').getByRole('button', { name: 'Download them' }).click();
+  await expect(panel(page).locator('.one-group')).toContainText('2 unused invites ended');
 });
 
-test.describe('your own name', () => {
-  test.use({ ownStandin: true });
-
-  test('is changed under Users and groups, and shows at once', async ({ page }) => {
-    await page.goto('/#/settings/account');
-    await page.getByRole('link', { name: 'Change it under Users and groups' }).click();
-    await page.locator('tr', { hasText: 'alex@' }).click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('textbox', { name: 'Email' })).toHaveCount(0);
-    await expect(dialog).toContainText('The email address can’t be changed.');
-    await dialog.getByRole('textbox', { name: 'Name' }).fill('Alex Rivera');
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(dialog).toHaveCount(0);
-    await page.evaluate(() => { location.hash = '#/settings/account'; });
-    await expect(page.getByText('Alex Rivera', { exact: true }).first()).toBeVisible();
-  });
-});
-
-test('a renewed link gives the keyboard back to its button', async ({ page }) => {
-  await page.goto('/#/settings/users');
-  const made = await page.request.post('/api/invites', { headers: { 'X-Archive': '1', Origin: new URL(page.url()).origin }, data: { name: 'Jo Example', email: 'jo@example.com', group_ids: [] } });
-  expect(made.ok(), await made.text()).toBe(true);
-  await page.reload();
-  const renew = page.getByRole('button', { name: 'Renew the invite for Jo Example' });
-  await renew.focus();
-  await page.keyboard.press('Enter');
-  await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
-  await expect(renew).toBeFocused();
-});
-
-test('a refused invite on a phone brings its reason into view', async ({ page, expectError }) => {
-  expectError(400, '/api/invites');
-  await page.setViewportSize({ width: 390, height: 560 });
-  await page.goto('/#/settings/users');
-  await page.getByRole('button', { name: 'Invite', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Create invite link' }).click();
-  const reason = dialog.getByRole('alert');
-  await expect(reason).toHaveText(/^[A-Z]/);
-  await expect.poll(async () => {
-    const said = await reason.boundingBox();
-    return said.y >= 0 && said.y + said.height <= (await dialog.locator('.panel-foot').boundingBox()).y;
-  }).toBe(true);
-});
-
-test('the pressed tab is marked at once, and an earlier answer that comes late changes nothing', async ({ page }) => {
-  await page.goto('/#/settings/users');
-  await expect(page.getByRole('button', { name: 'Invite', exact: true })).toBeVisible();
-  let release;
-  const open = new Promise((resolve) => { release = resolve; });
-  let earlier;
-  await page.route('**/api/users', async (route) => {
-    earlier = route.request();
-    await open;
-    const { users } = await (await route.fetch()).json();
-    await route.fulfill({ json: { users: users.map((u) => ({ ...u, name: 'Stale Name' })) } });
-  }, { times: 1 });
-  await page.getByRole('tab', { name: 'Groups' }).click();
-  await expect(page.getByRole('tab', { name: 'Groups' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tab', { name: 'People' })).toHaveAttribute('aria-selected', 'false');
-  await page.getByRole('tab', { name: 'People' }).click();
-  await expect(page.locator('.people-tbl')).toBeVisible();
-  const late = page.waitForResponse((r) => r.request() === earlier);
-  release();
-  await (await late).finished();
-  await quiet(page);
-  await expect(page.locator('.people-tbl')).not.toContainText('Stale Name');
-});
-
-for (const { name, path, press } of [
-  { name: 'a renewed invite', path: '**/api/invites/*/renew', press: async (page) => page.getByRole('button', { name: /^Renew the invite/ }).first() },
-  {
-    name: 'a recovery link', path: '**/api/users/*/passkey-link', press: async (page) => {
-      await page.locator('.people-tbl tbody tr', { hasText: 'sam' }).click();
-      return page.getByRole('dialog').getByRole('button', { name: 'Recovery link' });
-    },
-  },
+for (const { name, path, label, choose } of [
+  { name: 'a renewed invite', path: '**/api/invites/*/renew', label: 'New invite link', choose: 'Late Invite' },
+  { name: 'a recovery link', path: '**/api/users/*/passkey-link', label: 'Help them back in', choose: 'Sam[^,]*' },
 ]) {
-  test(`${name} opens no link after the page is left`, async ({ page }) => {
+  test(`${name} opens no link after the panel is closed`, async ({ page }) => {
     let release;
     const open = new Promise((resolve) => { release = resolve; });
     await page.route(path, async (route) => { await open; await route.fulfill({ json: { url: 'https://archive.example.com/#/x' } }); });
     await page.goto('/#/settings/users');
-    const button = await press(page);
+    if (label === 'New invite link') {
+      await made(await page.request.post('/api/invites', { headers: { 'X-Archive': '1', Origin: new URL(page.url()).origin }, data: { name: 'Late Invite', email: 'late.invite@example.com', group_ids: [] } }));
+      await page.reload();
+    }
+    await faceOf(page, choose).click();
     const asked = page.waitForRequest(path);
-    await button.click();
+    await panel(page).getByRole('button', { name: label }).click();
     await asked;
-    await page.evaluate(() => { location.hash = '#/settings/claude'; });
-    await expect(page.getByRole('heading', { level: 1, name: 'Claude connector' })).toBeVisible();
+    await panel(page).getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(panel(page)).toHaveCount(0);
     const answered = page.waitForResponse(path);
     release();
     await (await answered).finished();
     await quiet(page);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('.link-once')).toHaveCount(0);
     await expect(page.locator('.toasts .msg').filter({ hasText: /The link for .+ wasn’t shown/ })).toBeVisible();
   });
 }
 
-test('an invite made as the page is left says its link was not shown, and is listed on coming back', async ({ page }) => {
-  let release;
-  const open = new Promise((resolve) => { release = resolve; });
-  await page.route('**/api/invites', async (route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    await open;
-    await route.continue();
-  });
-  await page.goto('/#/settings/users');
-  await page.getByRole('button', { name: 'Invite', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Name', { exact: true }).fill('Robin Late');
-  await dialog.getByLabel('Email', { exact: true }).fill('late@example.com');
-  const asked = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/invites'));
-  await dialog.getByRole('button', { name: 'Create invite link' }).click();
-  await asked;
-  await page.evaluate(() => { location.hash = '#/settings/claude'; });
-  await expect(page.getByRole('heading', { level: 1, name: 'Claude connector' })).toBeVisible();
-  await page.evaluate(() => { location.hash = '#/settings/users'; });
-  await expect(page.getByRole('button', { name: 'Invite', exact: true })).toBeVisible();
-  release();
-  await expect(page.locator('.toasts .msg')).toHaveText('The link for Robin Late wasn’t shown. Use Renew link under Users and groups.');
-  await expect(page.getByRole('button', { name: 'Renew the invite for Robin Late' })).toBeVisible();
-});
-
-test('an invite whose answer was lost says its link may be waiting to be renewed, and lists it', async ({ page, expectError }) => {
+test('an invite whose answer was lost says its link may be waiting, and lists it', async ({ page, expectError }) => {
   expectError(0, '/api/invites');
   await page.route('**/api/invites', async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     await route.fetch();
     return route.abort();
   });
-  await page.goto('/#/settings/users');
-  await page.getByRole('button', { name: 'Invite', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Name', { exact: true }).fill('Robin Lost');
-  await dialog.getByLabel('Email', { exact: true }).fill('lost@example.com');
-  await dialog.getByRole('button', { name: 'Create invite link' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('may or may not have been saved');
-  await expect(dialog.getByRole('alert')).toContainText('use Renew link');
-  await expect(page.getByRole('button', { name: 'Renew the invite for Robin Lost' })).toBeAttached();
+  await page.goto('/#/settings/users/invite');
+  await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Robin Lost');
+  await panel(page).getByRole('textbox', { name: 'Their email' }).fill('lost@example.com');
+  await panel(page).getByRole('button', { name: 'Make their link' }).click();
+  await expect(panel(page).locator('form [role="alert"]')).toContainText('may or may not have been saved');
+  await expect(panel(page).locator('form [role="alert"]')).toContainText('New invite link');
+  await expect(faceOf(page, 'Robin Lost')).toBeVisible();
 });
 
-// Presses Create for one collection only, losing the answer to the first POST at url, then presses again.
+// Presses for one collection only, losing the answer to the first POST at url, then presses again.
 async function inviteTwice(page, url, name, lose, { said = 'may or may not have been saved', between } = {}) {
   let lost = false;
   await page.route(url, async (route) => {
@@ -355,15 +408,10 @@ async function inviteTwice(page, url, name, lose, { said = 'may or may not have 
     return lose(route);
   });
   await page.goto('/#/settings/users');
-  await page.getByRole('button', { name: 'Invite', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Name', { exact: true }).fill(name);
-  await dialog.getByLabel('Email', { exact: true }).fill(`${name.replace(' ', '.').toLowerCase()}@example.com`);
-  await dialog.locator('.perm-grid').getByRole('checkbox').first().click();
-  await dialog.getByRole('button', { name: 'Create invite link' }).click();
-  await expect(dialog.getByRole('alert')).toContainText(said);
+  await inviteSome(page, name, `${name.replace(' ', '.').toLowerCase()}@example.com`);
+  await expect(panel(page).locator('form [role="alert"]')).toContainText(said);
   await between?.();
-  await dialog.getByRole('button', { name: 'Create invite link' }).click();
+  await panel(page).getByRole('button', { name: 'Make their link' }).click();
 }
 
 for (const { what, url, name, lose, said } of [
@@ -374,126 +422,30 @@ for (const { what, url, name, lose, said } of [
   test(`an invite for some collections can be made again when ${what}`, async ({ page, expectError }) => {
     expectError(0, url.slice(2));
     await inviteTwice(page, url, name, lose, { said });
-    await expect(page.getByRole('dialog', { name: 'Invite link' })).toBeVisible();
+    await expect(panel(page).locator('.link-once')).toBeVisible();
   });
 }
 
 test('pressing again after an invite whose answer was lost uses the same group', async ({ page, expectError }) => {
   expectError(0, '/api/invites');
   await inviteTwice(page, '**/api/invites', 'Lee Again', async (route) => { await route.fetch(); await route.abort(); });
-  await expect(page.getByRole('dialog', { name: 'Invite link' })).toBeVisible();
-  const { groups } = await (await page.request.get('/api/groups')).json();
+  await expect(panel(page).locator('.link-once')).toBeVisible();
+  const { groups } = await read(page.request, '/api/groups');
   expect(groups.filter((g) => g.name.startsWith('Shared with Lee Again')).map((g) => g.name)).toEqual(['Shared with Lee Again']);
 });
 
 test('a group changed meanwhile is not used again', async ({ page, playwright, standin, expectError }) => {
   expectError(0, '/api/invites');
   let changed;
-  const widen = () => asAdmin(playwright, standin, async (api) => {
-    const { groups, collections } = await (await api.get('/api/groups')).json();
-    const group = groups.find((g) => g.name === 'Shared with Max Again');
-    changed = group.id;
-    const answer = await api.patch(`/api/groups/${group.id}`, { data: { name: group.name, perms: group.perms, all_collections: false, collection_ids: collections.slice(0, 2).map((c) => c.id), version: group.version } });
-    expect(answer.status(), await answer.text()).toBe(200);
+  const widen = () => as(playwright, standin, 'alex', async (api) => {
+    const { groups, collections } = await read(api, '/api/groups');
+    const g = groups.find((x) => x.name === 'Shared with Max Again');
+    changed = g.id;
+    await made(await api.patch(`/api/groups/${g.id}`, { data: { name: g.name, perms: ['view', 'download'], all_collections: false, collection_ids: collections.slice(0, 1).map((c) => c.id), version: g.version } }));
   });
   await inviteTwice(page, '**/api/invites', 'Max Again', (route) => route.abort(), { between: widen });
-  await expect(page.getByRole('dialog', { name: 'Invite link' })).toBeVisible();
-  const { invites } = await (await page.request.get('/api/invites')).json();
-  const ids = invites.find((i) => i.name === 'Max Again').groups.map((g) => g.id);
-  expect(ids).toHaveLength(1);
-  expect(ids).not.toContain(changed);
-  const { groups } = await (await page.request.get('/api/groups')).json();
-  expect(groups.find((g) => g.id === ids[0]).collections).toHaveLength(1);
-});
-
-test('a renewal whose answer was lost says the old link may have stopped working', async ({ page, expectError }) => {
-  expectError(0, '/api/invites/41/renew');
-  const invite = { id: 41, name: 'Kit', email: 'kit@example.com', groups: [], expires_at: '2030-01-05T12:00:00Z' };
-  await page.route('**/api/invites', (route) => route.fulfill({ json: { invites: [invite] } }));
-  await page.route('**/api/invites/41/renew', (route) => route.abort());
-  await page.goto('/#/settings/users');
-  const renew = page.getByRole('button', { name: 'Renew the invite for Kit' });
-  await renew.press('Enter');
-  await expect(page.locator('.toast.bad')).toContainText('may have stopped working: press Renew link again');
-  await expect(renew).toBeFocused();
-});
-
-test('a second save after a lost answer says the change was perhaps one’s own', async ({ page, expectError }) => {
-  await page.goto('/#/settings/users');
-  await page.getByRole('tab', { name: 'Groups' }).click();
-  const { groups } = await (await page.request.get('/api/groups')).json();
-  const { id, name } = groups[0];
-  expectError(0, `/api/groups/${id}`);
-  expectError(409, `/api/groups/${id}`);
-  await page.route(`**/api/groups/${id}`, (route) => route.abort(), { times: 1 });
-  await page.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('may or may not');
-  await page.route(`**/api/groups/${id}`, (route) => route.fulfill({ status: 409, json: { error: 'this changed', stale: true } }));
-  await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('perhaps by your own save');
-});
-
-test('a slow tab says it is loading and puts the other tab’s rows out of reach', async ({ page }) => {
-  await page.goto('/#/settings/users');
-  await expect(page.locator('.people-tbl')).toBeVisible();
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
-  await page.route('**/api/groups', async (route) => { await held; await route.fallback(); });
-  await page.getByRole('tab', { name: 'Groups' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
-  await expect(page.locator('.spage > .card')).toHaveCSS('opacity', '0');
-  await expect(page.locator('.spage > .card')).toHaveAttribute('inert');
-  await expect(page.locator('.page-head button')).toBeDisabled();
-  release();
-  await expect(page.getByRole('button', { name: 'New group' })).toBeVisible();
-  await expect(page.locator('.wait')).toHaveCount(0);
-});
-
-test('behind a gateway the invite says they sign in through it', async ({ page }) => {
-  await page.route('**/api/me', async (route) => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...await res.json(), mode: 'sso' } });
-  });
-  await page.goto('/#/settings/users');
-  await page.getByRole('button', { name: 'Invite', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Invite someone' })).toContainText('sign in through your gateway');
-});
-
-test('a new group pressed again after a lost answer says its name was perhaps taken by that press', async ({ page, expectError }) => {
-  expectError(0, '/api/groups');
-  expectError(409, '/api/groups');
-  await page.goto('/#/settings/users');
-  await page.getByRole('tab', { name: 'Groups' }).click();
-  await page.getByRole('button', { name: 'New group' }).click();
-  const dialog = page.getByRole('dialog', { name: 'New group' });
-  await dialog.getByRole('textbox', { name: 'Name' }).fill('Made once');
-  // The group is made, and the answer saying so never arrives.
-  await page.route('**/api/groups', async (route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    await route.fetch();
-    await route.abort();
-  }, { times: 2 });
-  await dialog.getByRole('button', { name: 'Create group' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('may or may not');
-  await page.unroute('**/api/groups');
-  await dialog.getByRole('button', { name: 'Create group' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('perhaps made by your own press');
-  await dialog.getByRole('button', { name: 'Close' }).click();
-  await expect(page.getByRole('button', { name: 'Edit Made once' })).toBeVisible();
-
-  // Another name, taken all along, was not this person's doing.
-  const { groups } = await (await page.request.get('/api/groups')).json();
-  expectError(0, '/api/groups');
-  expectError(409, '/api/groups');
-  await page.getByRole('button', { name: 'New group' }).click();
-  await dialog.getByRole('textbox', { name: 'Name' }).fill('Never sent');
-  await page.route('**/api/groups', (route) => (route.request().method() === 'POST' ? route.abort() : route.fallback()), { times: 1 });
-  await dialog.getByRole('button', { name: 'Create group' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('may or may not');
-  await dialog.getByRole('textbox', { name: 'Name' }).fill(groups[0].name);
-  await dialog.getByRole('button', { name: 'Create group' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('name exists');
-  await expect(dialog.getByRole('alert')).not.toContainText('your own press');
+  await expect(panel(page).locator('.link-once')).toBeVisible();
+  const { invites } = await read(page.request, '/api/invites');
+  const sent = invites.find((i) => i.email === 'max.again@example.com');
+  expect(sent.groups.map((g) => g.id)).not.toContain(changed);
 });

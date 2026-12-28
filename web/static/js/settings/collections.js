@@ -177,7 +177,13 @@ export const panel = {
       const form = h('form', { class: 'new-one', novalidate: true },
         h('h3', { class: 'big' }, 'New collection'), labelled('Name', name), why,
         h('div', { class: 'acts' }, h('button', { type: 'submit', class: 'btn primary' }, 'Add'),
-          button('Cancel', () => { p.clean(form); adding = false; shelf.draw(); one.draw(); }, 'ghost')));
+          button('Cancel', () => {
+          p.clean(form);
+          adding = false;
+          shelf.draw();
+          one.draw();
+          shelf.querySelector('[aria-label="New collection"]')?.focus();
+        }, 'ghost')));
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const text = name.value.trim();
@@ -454,7 +460,8 @@ export const panel = {
     shelf.draw();
     root.append(shelf, h('div', { class: 'two even' }, one, goes));
     p.body.append(root);
-    advised.load().then(() => {
+    // Someone who can only read gets no advice: the server refuses it to them.
+    (may ? advised.load() : Promise.resolve()).then(() => {
       const r = rules[wanted];
       if (!r || !root.isConnected) return;
       if (r.kind === 'ai') advised.show(r.value.trim());

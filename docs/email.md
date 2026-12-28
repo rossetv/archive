@@ -4,36 +4,36 @@ Send or forward a document to an address of its own and Archive files it. Archiv
 
 ![An email arrives. If your mail provider or Amazon SES confirms the sender, and the sender is on your list, it is filed, and an email tells the Archive user it is filed as, if you switch that on. If not, it is held under Activity for up to 30 days, where an admin files it (this email, or the sender from now on) or discards it. Mail an admin files gives no email.](images/email.svg)
 
-Archive takes email in one of two ways, chosen in **Settings, Email inbox**:
+Archive takes email in one of two ways, chosen in **Settings, Email** (**Set it up**, or **Change** once it is):
 
 - [Mailbox (IMAP)](#mailbox-imap): an ordinary mailbox, such as iCloud, Gmail or Fastmail. The quickest to set up.
 - [Amazon SES](#amazon-ses): an address at your own domain, received by your own AWS account. You need both.
 
 It uses one at a time. If you change, the other's settings and password are kept. Mail not yet collected stays where it is, in the bucket for no more than 30 days, and is collected if you change back.
 
-Whichever you choose, list the senders you trust under **Who may send in**, each with the Archive user their documents are filed as. `*@example.com` allows everyone at a domain.
+Whichever you choose, list the senders you trust under **Who can send things in?**, each with the Archive user their documents are filed as. `*@example.com` allows everyone at a domain.
 
-Archive files 50 files from one message, and reads 200 attachments at most. What it leaves out has to be sent in another message. **Recently skipped**, in the same settings, and the confirmation email say so, and where the original is: Archive does not delete it.
+Archive files 50 files from one message, and reads 200 attachments at most. What it leaves out has to be sent in another message. The same panel lists such emails from the past week (to those who see every collection), and the confirmation email says so too, and where the original is: Archive does not delete it.
 
 ## Mailbox (IMAP)
 
-In **Settings, Email inbox**, choose **Mailbox (IMAP)**. **Server** is your provider's IMAP server, such as `imap.mail.me.com` for iCloud, `imap.gmail.com` for Gmail or `imap.fastmail.com` for Fastmail. Enter the **Email address or login** and the **Password**: most providers want an app password, made in your account's security settings (Gmail offers one only once 2-Step Verification is on). In **Addresses to accept**, put the address people send documents to.
+In **Settings, Email**, set up the mailbox and choose **An ordinary mailbox**. Under **Who runs it?** pick iCloud, Gmail or Fastmail, or **Another** and enter **Its incoming (IMAP) server**. Enter the **Email address or login** and the **App password**, made in your mail account's security settings (Gmail offers one only once 2-Step Verification is on). In **Addresses it accepts**, put the address people send documents to.
 
-Press **Test connection**, then save. Outlook.com and Microsoft 365 do not work: they need a sign-in Archive does not support.
+Press **Test and save**. Outlook.com and Microsoft 365 do not work: they need a sign-in Archive does not support.
 
 ## Amazon SES
 
 Amazon saves each message in a private bucket in your AWS account, and Archive collects it from there. You need no mailbox and no mail server. Amazon takes only mail that is sent to it over an encrypted connection, as almost every provider does; the rest goes back to its sender.
 
-1. In **Settings, Email inbox**, choose **Amazon SES**, then download the template under **Set up the inbox in AWS** (it is also [here](../web/static/archive-inbox.yaml)). It makes a private bucket for the messages, a mail rule that saves them there, and a user that can reach nothing else.
+1. In **Settings, Email**, set up the mailbox and choose **Amazon SES, at my own domain**, then **Download the template** under **Set up the inbox in AWS, in seven steps** (it is also [here](../web/static/archive-inbox.yaml)). It makes a private bucket for the messages, a mail rule that saves them there, and a user that can reach nothing else.
 2. In AWS, pick a region [where Amazon SES can receive mail](https://docs.aws.amazon.com/general/latest/gr/ses.html#ses_inbound_endpoints), such as Ireland: not all can. Open CloudFormation, choose **Create stack** and upload the template. Before you create it, tick that it may create IAM resources.
 
    For **Address**, give the one people will send documents to, such as `docs@inbox.example.com`. Use a new subdomain, so that the mail you have at `example.com` is not touched. The stack fails if Amazon SES in this region already has the domain of that address (here `inbox.example.com`). Leave **ExistingRuleSet** empty: only if Amazon SES already receives mail for you, give the name of its active rule set.
 3. When the stack is ready, open its **Outputs**. Add **Dns1** to **Dns4** as records where you manage your domain. **Dns1** brings all mail sent to that domain to Amazon, the others prove the domain is yours. AWS often sees them within minutes, but it can take a few hours.
 4. Open Amazon SES, then **Email receiving**, and set the rule set named after your stack as active. Skip this if you filled in **ExistingRuleSet**.
 5. Open IAM, then **Users**, and choose the user named in the Outputs. Under **Security credentials**, create an access key. AWS shows the secret access key only once, so keep that page open until you have entered it.
-6. In Archive, with **Amazon SES** still chosen (choose it again if you left the page), fill in the fields: **AWS region**, **Bucket** and **Folder in the bucket** from the Outputs, **Access key ID** and **Secret access key** from step 5, and the address from step 2 under **Addresses to accept**. Then **Test connection** and save.
-7. Try it: send a PDF to your new address from one listed under **Who may send in**, wait a minute and press **Check now**.
+6. In Archive, with **Amazon SES, at my own domain** still chosen (choose it again if you left the page), fill in the fields: **AWS region**, **Bucket** and **Folder in the bucket** from the Outputs, **Access key ID** and **Secret access key** from step 5, and the address from step 2 under **Addresses it accepts**. Then press **Test and save**.
+7. Try it: send a PDF to your new address from one listed under **Who can send things in?**, wait a minute and press **Check now**.
 
 Archive deletes a message from the bucket once it has held it, or dealt with a listed sender's attachments. Those it could not file, such as a Word file or a damaged PDF, are deleted too, so the sender has to send them again in a form Archive can file. Anything it leaves, such as mail for another address, mail too large or unreadable, mail with more in it than Archive files from one message, mail that Archive stopped twice while reading, or mail there is no room to hold, stays there, as does mail it never collected. The bucket deletes it after 30 days. Messages over about 30 MB may not get through at all, because of Amazon's limit.
 
@@ -41,8 +41,8 @@ Archive deletes a message from the bucket once it has held it, or dealt with a l
 
 A message is held, and nothing is filed, when:
 
-- its sender is not under **Who may send in**, or that sender's Archive user is disabled or may not add documents;
-- your mail provider, or Amazon, does not confirm who sent it (SPF, DKIM or DMARC), or the lines of its header end in different ways, so that this cannot be relied on. **Turn away forged senders**, under **Trust**, switches this check off; do that only if your provider adds no such results. It is one setting for both kinds of inbox, so keep it on with Amazon SES and look at it when you change the kind;
+- its sender is not under **Who can send things in?**, or that sender's Archive user is disabled or may not add documents;
+- your mail provider, or Amazon, does not confirm who sent it (SPF, DKIM or DMARC), or the lines of its header end in different ways, so that this cannot be relied on. **Turn away forged senders**, on the Email panel, switches this check off; do that only if your provider adds no such results. It is one setting for both kinds of inbox, so keep it on with Amazon SES and look at it when you change the kind;
 - it has still failed to file after a day.
 
 Held mail waits under **Activity** for up to 30 days, where an admin files it once, allows the sender or discards it. A message with more than 50 files stays there after the first 50 are filed: file it once more for the next 50.
@@ -53,24 +53,24 @@ On each held message, **File…** asks whether to file **Only this email** or **
 
 One email for each message, once all its documents are read: what was filed, with links, and what could not be and why. It also says so when an allowed sender's message held nothing Archive can file. It goes to the account address of the Archive user the sender files as, not to the sender's address.
 
-Set the **Public address** under **Settings, Sign-in** first ([why HTTPS](running.md#https)): the emails link to it. Then open **Settings, Confirmation emails**, turn on **Send confirmation emails** and fill in your own email provider's details. It need not be the provider your inbox is with.
+Set the **Public address** under **Settings, Sign-in** first ([why HTTPS](running.md#https)): the emails link to it. Then open **Settings, Email** and turn on **Email us once it's filed**. The first time, it asks how they are sent: fill in your own email provider's details. It need not be the provider your inbox is with.
 
 | Field | |
 |---|---|
+| They come from | an address your provider lets you send as, and not one the inbox accepts |
 | Server | the outgoing (SMTP) server, such as `smtp.gmail.com` or `smtp.fastmail.com` |
-| Security, Port | what your provider says, usually TLS; the port follows |
 | Login | usually your full email address |
-| Password | Gmail, iCloud and Fastmail want an app password |
-| Send from | an address your provider lets you send as, and not one the inbox accepts |
+| App password | Gmail, iCloud and Fastmail want one, not your own password |
+| Security, Port | what your provider says, usually TLS; the port follows |
 
-**Send me a test** writes to you with what is on the page. Then save. The titles of your documents and the names of files pass through this provider and the recipient's mail.
+**Send me a test and save** writes to you with what is on the page, and saves it. The titles of your documents and the names of files pass through this provider and the recipient's mail.
 
 ### Sending with Amazon SES
 
-1. In AWS, open Amazon SES, then **SMTP settings**, and choose **Create SMTP credentials**. The user name and password it shows are **Login** and **Password**. They are not the access key of your inbox.
+1. In AWS, open Amazon SES, then **SMTP settings**, and choose **Create SMTP credentials**. The user name and password it shows are **Login** and **App password**. They are not the access key of your inbox.
 2. Copy the SMTP endpoint from the same page into **Server**.
 3. New AWS accounts can only send to addresses they have verified. Under **Identities**, add the address of everyone who is to get these emails, or ask AWS for production access.
 
-**Send from** must be verified in the same region too. Any address at the inbox's domain is, once AWS has seen the inbox's DNS records.
+The address in **They come from** must be verified in the same region too. Any address at the inbox's domain is, once AWS has seen the inbox's DNS records.
 
 No email is sent for held mail, also when an admin files it later, for an automatic reply or a bounce, for a confirmation sent back to the inbox with nothing new to file (as a mail rule that forwards everything would), to an account address that the inbox accepts, or to a disabled user. Mail dealt with while confirmations were off gets none later. If sending fails, Archive tries again for about a day, shows the problem in Settings and then gives that email up. One handed to your provider that gets no answer back counts as sent, and is not tried again. Your documents are filed either way.

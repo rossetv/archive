@@ -25,29 +25,29 @@ Or open the document: its questions are with its details, and where Archive know
   <img alt="Review shows the page with the sender marked, asks who it is from and offers the answers as buttons" src="images/review-light.webp">
 </picture>
 
-## Classification rules
+## Filing
 
-To tell the AI how to file, open **Settings, Classification rules** and say it in the box:
+To tell the AI how to file, open **Settings, Filing** and say it in the box at the top of the panel:
 
 > Record the country that issued each document.
 
-**Suggest** answers with what it would add, here an attribute called Country of issue. It may suggest an instruction instead, or both, or turning on or changing an attribute you already have. Edit it, choose which documents, and nothing is added until you press **Add** (or **Turn on**, **Change**, **Put back**). It asks a question only when it can't suggest anything without the answer, and says when filing can't do what you ask, such as sending reminders.
+Press Enter, and Archive answers with what it would add, here an attribute called Country of issue. Settings calls an attribute a **detail**; the rest of Archive says attribute, and so does this page. It may suggest an instruction instead, or both, or turning on or changing an attribute you already have. Edit it, choose which documents, and nothing is added until you press **Add** (or **Turn on**, **Change**, **Put back**). It asks a question only when it can't suggest anything without the answer, and says when filing can't do what you ask, such as sending reminders.
 
-**Add as written** adds your words as an instruction, word for word. With no working AI key, that is all the box does.
+**Add as written** adds your words as an instruction, word for word. With no working AI key, that is all the box does. The box on the Filing tile only ever does that.
 
-The page has two parts. **Instructions** hold for every document. **Attributes**, below them, each have a rule of their own. Where an instruction disagrees with an attribute's rule, the instruction wins.
+The panel has two parts. **How to file** is the sheet of instructions, which hold for every document. **What it notes on each one**, beside it, lists the attributes, each with a rule of its own. Where an instruction disagrees with an attribute's rule, the instruction wins.
 
 ### Instructions
 
 Each is numbered and written in plain words. By default the AI writes a full date in a title or note as 2026-03-14 (date fields still show 3 Dec 2026); that is an instruction you can edit or delete. To say which collection documents go to, edit the collection rules in **Settings, Collections**. The filing AI is told today's date (the server's), so you may speak of past or future dates.
 
-What the box adds is stored at once, at the top, so it wins where two disagree. Edits, moves and deletions wait for **Save**. Put an exception to a broader instruction, such as for school letters, above it: below it, the two are marked as a clash.
+What the box adds goes to the top, so it wins where two disagree. Edits, moves and deletions save by themselves. Put an exception to a broader instruction, such as for school letters, above it: below it, the two are marked as a clash.
 
 When you save an instruction or an attribute's rule, the AI checks it:
 
-- Two instructions that clash are both marked **Clashes with instruction N**, with a suggestion. Accept it (such as **Change both instructions** or **Merge into one instruction**), answer the question it asks instead, or press **Keep both as they are**. An accepted change is stored only when you press **Save**.
-- Two that ask for the same thing are marked **Says the same as instruction N**, with one offered for both.
-- An instruction or rule that filing cannot follow says **Can't work** (red) or **Could be better** (amber). Open it for the reason and, where there is one, a suggestion: press **Use this instruction** (or **Use this rule**) and save, or **Keep mine**. An instruction in a clash shows only the clash until you change or keep it.
+- Two instructions that clash are both marked **Clashes with line N**, with a suggestion. Accept it (**Use this** or **Merge into one**), answer the question it asks instead, or press **Keep both as they are**.
+- Two that ask for the same thing are marked **Says the same as line N**, with one offered for both.
+- An instruction or rule that filing cannot follow says **Can't work** (red) or **Could be better** (amber), with the reason and, where there is one, a suggestion: press **Use this** (**Use this rule** on an attribute's page) or **Keep mine**. An instruction in a clash shows only the clash until you change or keep it.
 - One the AI has yet to judge says **Not checked yet**, or why its check failed, with **Try again**. Fixed collection rules, such as "email from this address", are not checked.
 
 Clashes and those that can't work also wait in **Activity**, under **Needs a look**, for those who may change settings (for collection rules, who also see every collection).
@@ -56,36 +56,36 @@ The check never blocks a save. It uses your own AI key and the model you chose f
 
 ## Attributes
 
-Every document has a title, a date and a collection. Everything else is an attribute that you choose, during setup or later in **Settings, Classification rules**, under **Attributes** (**Attributes** in the Settings list opens it there).
+Every document has a title, a date and a collection. Everything else is an attribute that you choose, during setup or later in **Settings, Filing**, under **What it notes on each one** and **It could also note**.
 
 | Ready-made | |
 |---|---|
 | On in a new install | Sender, Type, People, Tags, Note |
 | Off until you turn them on | Account, Amount, Due, Expires, About (the car, the flat), Number (such as an invoice number), Origin ([digital or scanned](#digital-or-scanned)) |
 
-**Make your own** with **New attribute**: a name, what goes in it and a rule in plain words, such as "The team or club a document is about." What goes in it is one name from a list, several names, an ID that comes back, free text, a date or an amount, and cannot be changed later.
+**Make your own** with **Something of your own**: a name, what goes in it and a rule in plain words, such as "The team or club a document is about." What goes in it is one name from a list, several names, an ID that comes back, free text, a date or an amount, and cannot be changed later.
 
 On an attribute's own page you can:
 
-- rename it and reword its rule, ready-made ones included;
-- limit it to some collections, under **Where it applies**. The AI fills it in only there;
-- choose **Ask me**, so that a document waits under **Needs a look** when the AI is unsure, or **Leave it empty**;
-- rename, merge and delete the names in its list. Archive remembers a merged or renamed name, so you do not merge it twice;
-- merge it into another attribute of the same kind that is on (one name can also go into several names).
+- rename it and reword its rule (**What to write here**), ready-made ones included;
+- limit it to some collections, under **On documents in**, **Only some**. The AI fills it in only there;
+- under **When it isn't sure**, choose **Ask me**, so that a document waits under **Needs a look**, or **Leave it empty**;
+- rename, merge (**Same as…**) and delete the names it knows. Archive remembers a merged or renamed name, so you do not merge it twice;
+- **Merge into another…** attribute of the same kind that is on (one name can also go into several names).
 
 On these pages, deleting and merging, names included, need you to see every collection.
 
 Turning an attribute off hides its values and keeps them for when you turn it on again. At most twelve can be on. Each one the AI fills in costs tokens on every document.
 
-Deleting or merging an attribute shows first what your documents lose. You can undo it in **Activity** for 30 days. After that, a deleted ready-made attribute can be brought back, empty, with **Put back a default**.
+Deleting or merging an attribute shows first what your documents lose. You can undo it in **Activity** for 30 days. After that, a deleted ready-made attribute can be brought back, empty, from under **You deleted these**.
 
-The Library filters by lists, accounts, dates and amounts; search finds free text. Beside Sender, Type and People, one more attribute can show on each row (**Show on rows**; Amount does at first). In the list an amount stands at the right, above the date, whether or not it is that one.
+The Library filters by lists, accounts, dates and amounts; search finds free text. Beside Sender, Type and People, one more attribute can show on each row (**Show it in the Library list**; Amount does at first). In the list an amount stands at the right, above the date, whether or not it is that one.
 
 To change several documents at once, select them in the Library and press **Details** (Tags has its own button). Every attribute but Note can be changed this way: one that holds a single value is set or cleared, and one that holds several names has a name added or removed. All the documents get the same value; an amount typed without a currency takes the one those documents already share, else, where none has an amount, the one you use most. Where they use different currencies, type one with the amount. Where an attribute does not apply to a document’s collection and the document has no value for it, nothing is put on that document.
 
 ### Digital or scanned
 
-Turn on **Origin**, or ask in the box. Each new document is then **Digital-born** (made on a computer) or **Scanned** (its pages are pictures of paper). Archive reads this from the file, without AI, so it costs nothing. In the box, **Also the 218 already filed** is chosen beforehand, as it costs nothing, so **Turn on and start** fills [those](#documents-already-filed) in too. The switch in the list only offers it, with **Fill in older ones**.
+Turn on **Origin**, or ask in the box. Each new document is then **Digital-born** (made on a computer) or **Scanned** (its pages are pictures of paper). Archive reads this from the file, without AI, so it costs nothing. In the box, **Also the 218 already filed** is chosen beforehand, as it costs nothing, so **Turn on and start** fills [those](#documents-already-filed) in too. Pressing **Origin** under **It could also note** only offers it, with **Fill in**.
 
 - A scanner's PDF with its own text, or a file with both text and picture pages, counts as digital. A screenshot counts as scanned. A PDF locked with a password stays empty.
 
@@ -97,7 +97,7 @@ Turn on **Account**, and the letters a provider sends about one account come tog
 - An account is named after its sender until you give it a name of your own.
 - When the AI cannot tell which account a letter is for, say because it prints two numbers, you are asked. Answer **Both, it is one account** and either number finds it from then on.
 - A new ID is kept only if the document prints it. A known ID goes to the AI provider only with a document that prints it, unless you also wrote it into a rule or kept it as a name in another list.
-- An account has a wrong ID? On **Account**'s page, press the line of its IDs and remove it, after adding the right one if it is the only one (you need to see every collection). Documents that print it move to an account of their own; merge the two to go back.
+- An account has a wrong ID? On **Account**'s page, press the account and remove the ID under **Its numbers**, after **Add a number** for the right one if it is the only one (you need to see every collection). Documents that print it move to an account of their own; merge the two to go back.
 
 ### Limits
 
@@ -116,12 +116,12 @@ With OpenAI it says **It is usually done within a day** instead.
 
 - Archive goes through everything except the Trash, in the background. Values you set by hand stay as they are.
 - A new attribute, or one turned on with its rule unchanged, fills only empty values. A new or edited instruction redoes the details it can change: titles, dates, types, tags, notes and other attributes. An edited rule redoes its attribute. Neither moves a document to another collection; only a collection's own rule decides that. A redo can also empty an attribute the AI filled in, where the new rule clearly leaves it nothing; where the AI is unsure, the old value stays.
-- After **Add as written**, an edit you save or an attribute you switch on, a message offers the same. Later, open the instruction and press **Check the filed ones too**. An attribute's page has a button, **Fill in older documents** until you edit its rule and then **Check the 218 filed ones too**. **Fill in older documents** in its three dots always fills only empty values.
+- After **Add as written**, an edit or an attribute you switch on, a message offers the same. Later, open the instruction and press **Check filed ones too**. An attribute's page has a button, **Fill in older documents** until you edit its rule and then **Check the 218 filed ones too**.
 - The cost is rough and usually a little high. Without a price for your model it says **Cost not known**, with the tokens it would send. Without the half price, it gives the full price. For an instruction, working it out asks the AI one small question that costs up to about a cent and isn't in the figure.
 - A run that costs money sends about 25 documents first, then the rest. It waits while another run is working on the same details.
 - The page shows the progress, with **Stop**. After Stop, nothing changes until you press **Carry on**; work already sent may still be charged. It also stops by itself when it turns out to cost clearly more than you agreed, and goes on only when you say so. Editing or deleting the instruction or rule it works from, or turning its attribute off, stops it too; what it changed stays and can be undone (with the attribute off or deleted, once you turn it on or bring it back).
 - When it ends, **See what changed** shows values before and after for the first few documents, each a link (**Activity** lists them all), and **Undo all** takes back what the run changed, emptied values included (also from **Activity**, for 30 days); values changed or confirmed since stay. The instruction or attribute stays. **Try those again** covers documents that got no answer.
-- **Settings, Classification rules** keeps the runs that are going or can be carried on, and the latest result; **Activity** has the others. An attribute's page shows its own. After you close a row, **Carry on** and **Try those again** stay for 30 days in **Activity**, and for an attribute's run on its page too.
+- **Settings, Filing** keeps the runs that are going or can be carried on, and the latest result; **Activity** has the others. An attribute's page shows its own. After you close a row, **Carry on** and **Try those again** stay for 30 days in **Activity**, and for an attribute's run on its page too.
 - If you can't see every collection, the others are gone through too. You are shown the rough cost for all documents, but no count or title of those you can't see.
 
 Until the answers are in, the text of those documents can be held at your AI provider. Archive then deletes it there, also after Stop. It asks OpenAI not to store its answers to any request, everyday filing included; OpenAI's own abuse logs, up to 30 days by default, are not affected.
@@ -130,7 +130,7 @@ Until the answers are in, the text of those documents can be held at your AI pro
 
 As you type, a panel offers ways to read it; pick one, or press Enter. Names of senders, people and types, and a year, become filters: "how much did I pay for water last year" is your water company and last year. Take a filter off with its cross, or press **Clear all**. A misspelt word is put right, and the list says so.
 
-With an OpenAI key, added in **Settings, AI providers**, documents **Close in meaning** follow those **With your words**, so that "car insurance" finds a "motor policy". OpenAI is then sent:
+With an OpenAI key, added in **Settings, AI**, documents **Close in meaning** follow those **With your words**, so that "car insurance" finds a "motor policy". OpenAI is then sent:
 
 - the words left once some became filters, once for each search, when you pause, press Enter or open a link to a search;
 - the question, each time Claude searches by meaning;
@@ -138,7 +138,7 @@ With an OpenAI key, added in **Settings, AI providers**, documents **Close in me
 
 Without a key, none of this is sent. Anthropic alone gives word search only.
 
-People see only the collections their group may see. Set that in **Settings, Users and groups**.
+People see only the collections their group may see. Set that in **Settings, People**.
 
 ## Email
 

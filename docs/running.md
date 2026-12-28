@@ -28,10 +28,10 @@ location / {
 }
 ```
 
-Then fill in two things under **Settings, Sign-in**:
+Then fill in two things under **Settings, Sign-in**, each saved on its own page:
 
-- **Public address**: the exact HTTPS address people use. Passkeys and Claude depend on it.
-- **Trusted proxies**: the one address your proxy connects from, and the header it sets, usually `X-Forwarded-For` (`CF-Connecting-IP` for a Cloudflare tunnel). Until then everyone seems to share one address, and one person's failed sign-ins can block the rest for a minute. Never name a header the proxy passes on untouched: anyone could forge it.
+- **Public address** (press **Set it**): the exact HTTPS address people use. Passkeys and Claude depend on it.
+- **Trusted proxies** (under **For whoever runs the server**): the one address your proxy connects from, and the header it sets, usually `X-Forwarded-For` (`CF-Connecting-IP` for a Cloudflare tunnel). Until then everyone seems to share one address, and one person's failed sign-ins can block the rest for a minute. Never name a header the proxy passes on untouched: anyone could forge it.
 
 Claude's upload links need no sign-in: the one-time link is the key. If your proxy asks for one, let only `POST /drop` through without it, and rate-limit that path there as well. The link's code comes in the `X-Upload-Token` header: keep it out of the proxy's logs.
 

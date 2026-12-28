@@ -399,15 +399,6 @@ function layout() {
     Object.assign(v.tabs[si].style, { left: `${start - 6}px`, top: `${lip - top - 27}px`, zIndex: String(m.k < 1 ? 400 : 1 + si) });
   });
 
-  // Days closed up this far leave the last tabs short of room: they keep inside the desk, in order.
-  if (!sweeps && m.k < 1) {
-    let edge = room;
-    for (const tab of [...v.tabs].reverse()) {
-      edge = Math.min(parseFloat(tab.style.left), edge - tab.offsetWidth);
-      tab.style.left = `${edge}px`;
-    }
-  }
-
   for (const [id, el] of v.shown) {
     if (drawn.has(id)) continue;
     v.shown.delete(id);

@@ -115,6 +115,7 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
       const next = h('div', { class: 'inner' }, nodes);
       inner.replaceWith(next);
       stand(it, false);
+      measureSoon();
       // Drawn again, it keeps the keyboard's place.
       if (at) ([...next.querySelectorAll('button, input, a[href]')].find((x) => (x.getAttribute('aria-label') || x.textContent) === at) || opens || null)?.focus({ preventScroll: true });
     };
@@ -181,8 +182,14 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
     if (heights.size > WIDTHS) heights.delete(heights.keys().next().value);
     keepHeights(who, heights);
   }
-  const measured = new ResizeObserver(measure);
-  tiles.forEach((it) => measured.observe(it.el));
+  // No ResizeObserver: WebKit reports an error when a tile changes size while an observer of it is being told.
+  let due = 0;
+  function measureSoon() {
+    due ||= requestAnimationFrame(() => { due = 0; measure(); });
+  }
+  addEventListener('resize', measureSoon);
+  addEventListener('pagehide', measure);
+  document.fonts.ready.then(measureSoon);
 
   /* ---------- how things stand ---------- */
 
@@ -250,7 +257,9 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
     stop() {
       removeEventListener('archive:me', look);
       narrow.removeEventListener('change', order);
-      measured.disconnect();
+      removeEventListener('resize', measureSoon);
+      removeEventListener('pagehide', measure);
+      cancelAnimationFrame(due);
       // Left before it was told of what has just been drawn.
       measure();
       tiles.forEach((it) => { it.turn += 1; });

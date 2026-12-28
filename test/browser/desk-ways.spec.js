@@ -1,7 +1,7 @@
 // The ways into the desk and the grown pile from elsewhere, and where each leads back to.
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
-const { bar, rows } = require('./support/pile');
+const { bar, leaving, rows } = require('./support/pile');
 const { answerFirstPages, signIn } = require('./support/session');
 const { openQuestion } = require('./support/helpers');
 
@@ -130,6 +130,70 @@ test('the upload tray opens the pile at its file, and leads back to the Library 
   await page.goBack();
   await expect(grown(page)).toHaveCount(0);
   await at(page, '#/activity');
+});
+
+for (const [name, path] of [['the Library', () => '/library'], ['a document', (id) => `/doc/${id}`]]) {
+  test(`opened from ${name}, nothing pressed while the pile asks about leaving answers it`, async ({ page, standin }) => {
+    const [id] = await asked(page, standin, 1);
+    const from = `#${path(id)}`;
+    await page.goto(`/${from}`);
+    if (name === 'a document') {
+      await openQuestion(page);
+      await page.waitForTimeout(400);
+      await button(page, 'Review').click();
+    } else await page.getByRole('button', { name: /^Review \d+$/ }).click();
+    await expect(bar(page)).toBeVisible();
+    await page.waitForTimeout(400);
+    await button(bar(page), 'Something else…').click();
+    const field = bar(page).getByRole('textbox', { name: 'Title' });
+    await field.fill('Half typed');
+    await cross(page);
+    await expect(leaving(page)).toBeVisible();
+    // Past the moment in which a second press is taken for the first one.
+    await page.waitForTimeout(1100);
+    await cross(page);
+    await page.locator('.dk-dim').click({ position: { x: 5, y: 300 } });
+    await page.locator('.nav a[href="#/activity"]').first().evaluate((a) => a.click());
+    await at(page, from);
+    await expect(leaving(page)).toBeVisible();
+    await expect(grown(page)).toBeVisible();
+    await button(leaving(page), 'Keep editing').click();
+    await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/^#\/review/);
+    await expect(grown(page)).toBeVisible();
+    await expect(field).toHaveValue('Half typed');
+    // Nothing pressed meanwhile waits to take effect: closing still leads back to where the pile was opened from.
+    await field.fill('');
+    await cross(page);
+    await at(page, from);
+  });
+}
+
+for (const [name, opener] of [['its round button', /^See .* larger$/], ['"1 left"', '1 left']]) {
+  test(`the pile opened by keyboard from ${name} gives it the keyboard back, by Escape and by Back`, async ({ page, standin }) => {
+    await asked(page, standin, 1, { ask: false });
+    await page.goto('/#/activity');
+    const from = page.getByRole('button', { name: opener });
+    await expect(bar(page)).toBeVisible();
+    for (const close of [() => page.keyboard.press('Escape'), () => page.goBack()]) {
+      // Enter this soon after a question appears is ignored.
+      await page.waitForTimeout(400);
+      await from.focus();
+      await page.keyboard.press('Enter');
+      await expect(grown(page)).toBeVisible();
+      await close();
+      await expect(grown(page)).toHaveCount(0);
+      await expect(from).toBeFocused();
+    }
+  });
+}
+
+test('the pile opened by a link, closed by Escape, leaves the keyboard on no answer', async ({ page, standin }) => {
+  await asked(page, standin, 1, { ask: false });
+  await page.goto('/#/review');
+  await expect(bar(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(grown(page)).toHaveCount(0);
+  await expect(desk(page)).toBeFocused();
 });
 
 test.describe('an old link opened signed out', () => {

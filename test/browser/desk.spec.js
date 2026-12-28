@@ -140,6 +140,63 @@ test('an address with nothing behind it opens the desk, and a letter that is gon
   await expect(open(page)).toHaveCount(0);
 });
 
+test('the address of a held email that is gone leaves the open one as it was, and says so', async ({ page }) => {
+  await desk(page, { held: [letter(7)] });
+  await page.goto('/#/activity/7');
+  await expect(open(page)).toBeVisible();
+  await go(page, '#/activity/8');
+  await expect(page.getByText('That message is no longer held.').last()).toBeVisible();
+  await at(page, '#/activity/7');
+  await expect(open(page)).toHaveCount(1);
+  // One press closes it: the gone address has left no step behind.
+  await open(page).getByRole('button', { name: 'Close' }).click();
+  await at(page, '#/activity');
+  await expect(open(page)).toHaveCount(0);
+});
+
+test('"Show 4" on a group of notes opens the list out of that group and back into it', async ({ page }) => {
+  const changed = { id: 'c4', at: '2026-01-05T12:04:00Z', what: 'Renamed tag', documents: 0, who: 'Alex', maker: 1, claude: false };
+  const server = await desk(page, { changed: [{ changes: [changed], total: 4, undone: 0, first: { id: 'c1', at: '2026-01-05T12:01:00Z' } }] });
+  await page.goto('/#/activity');
+  const show = page.getByRole('button', { name: /^Show 4/ });
+  await expect(show).toBeVisible();
+  // What the list is opened out of and closed back into.
+  await page.evaluate(async () => {
+    const { part } = await window.appModule('activity/everything.js');
+    const { from } = part;
+    window.froms = [];
+    part.from = (...args) => {
+      const el = from(...args);
+      window.froms.push(el?.matches('.dk-came') ? 'came' : el?.dataset.k);
+      return el;
+    };
+  });
+  const froms = () => page.evaluate(() => [...new Set(window.froms.splice(0))]);
+  const shut = async () => {
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  };
+
+  await show.click();
+  await expect(open(page)).toBeVisible();
+  await shut();
+  expect(await froms()).toEqual(['n-g-c1']);
+
+  await lately(page).click();
+  await expect(open(page)).toBeVisible();
+  await shut();
+  expect(await froms()).toEqual(['came']);
+
+  await show.click();
+  await expect(open(page)).toBeVisible();
+  server.now = { ...server.now, changed: [] };
+  await comeBack(page);
+  await expect(show).toHaveCount(0);
+  await froms();
+  await shut();
+  expect(await froms()).toEqual(['came']);
+});
+
 test('a paper opened from the list closes back to it, by Back and by its cross, also after a reload', async ({ page }) => {
   await desk(page);
   await page.goto('/#/library');
@@ -283,14 +340,24 @@ test('what is open holds the keyboard, and gives it back to what was pressed', a
   await expect(lately(page)).toBeFocused();
 });
 
-test('closed with nothing that opened it, the keyboard goes to the main answer', async ({ page }) => {
+test('closed with nothing that opened it, the keyboard goes to the heading and not to an answer', async ({ page }) => {
   await desk(page, { needs_look_total: 1, held: [letter(7)] });
   // An envelope that lies on the desk would have it first.
   await page.goto('/#/activity/7');
   await expect(open(page)).toBeVisible();
   await page.evaluate(() => document.querySelectorAll('[data-k="env-7"]').forEach((el) => el.remove()));
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Main answer' })).toBeFocused();
+  await expect(title(page)).toBeFocused();
+});
+
+test('an envelope that goes under the keyboard does not hand it to an answer of the pile’s', async ({ page }) => {
+  const server = await desk(page, { held: [letter(7)] });
+  await page.goto('/#/activity');
+  await page.locator('.dk-main [data-k="env-7"]').focus();
+  server.now = { ...server.now, held: [], needs_look_total: 1 };
+  await comeBack(page);
+  await expect(page.getByRole('button', { name: 'Main answer' })).toBeVisible();
+  await expect(title(page)).toBeFocused();
 });
 
 test('the pile grows where it lies: its field keeps the text, the keyboard and the cursor, whatever is read meanwhile', async ({ page }) => {

@@ -150,6 +150,12 @@ function show(to, fresh = false, quiet = false) {
     shutTo(at + 1);
     const view = mine.grown[at];
     if (view.params.id !== to.params.id) {
+      // One that is gone has been told of: what is open stays, and the step made for that address is taken back.
+      if (view.part?.opens?.(to.params) === false) {
+        if (fresh) history.back();
+        else replace(`${DESK}/${view.params.id}`);
+        return;
+      }
       view.params = to.params;
       (view.part ?? pile).move(to.params);
     }
@@ -175,6 +181,8 @@ function open({ kind, params }, { over, fresh, quiet }) {
     else home();
     return;
   }
+  // "Everything lately" asked for from a group of notes grows out of it, and goes back to it.
+  if (kind === 'lately' && fresh) params = { group: mine.wish?.group };
   const at = document.activeElement;
   const view = { kind, params, part, over, opener: mine.root.contains(at) ? at : null, name: at?.dataset.f };
   newlyThere();
@@ -238,7 +246,9 @@ function shutTo(n, atOnce = false) {
     rest();
     // Not from under somebody who has gone on elsewhere.
     const lost = !at || at === document.body || at.id === 'page' || !at.isConnected || !at.getClientRects().length || at === mine.pile || view.box?.contains(at);
-    if (lost && !atOnce) giveBack(view);
+    // Nor is it left on an answer of the pile's, which Enter would give.
+    const onAnswer = kind === 'pile' && mine.pile.contains(at) && !at.matches('input, select, textarea');
+    if ((lost || onAnswer) && !atOnce) giveBack(view);
   }
 }
 
@@ -255,10 +265,12 @@ function giveBack({ kind, part, params, opener, name }) {
   const from = part?.from(params, within);
   const to = can(opener) || (name && can(within.querySelector(`[data-f="${CSS.escape(name)}"]`)))
     || (from && (from.matches(REACHABLE) ? can(from) : [...from.querySelectorAll(REACHABLE)].find(can)))
-    || can(within.querySelector('[data-main]')) || top?.box || heading();
+    || top?.box || heading();
   to.focus({ preventScroll: true });
 }
 
+// Where the keyboard goes when nothing that opened or held it is left: never to an answer, which an Enter meant
+// for something else would give.
 function heading() {
   const h1 = A.st.desk.querySelector('h1');
   h1.tabIndex = -1;
@@ -288,8 +300,9 @@ function home() {
 // was made over the desk, the list, the Library or a document, that is gone back to.
 export async function close() {
   const mine = A.st;
-  // On the way to the desk, the address may still name what has closed, or has yet to open.
-  if (!mine || mine.closing || !(mine.grown.length || mine.home)) return;
+  // On the way to the desk, the address may still name what has closed, or has yet to open. One outside Activity
+  // is a move the pile is still asking about.
+  if (!mine || mine.closing || !ours(parse()) || !(mine.grown.length || mine.home)) return;
   mine.closing = true;
   // Should the step never come.
   setTimeout(() => { mine.closing = false; }, 1000);
@@ -311,7 +324,7 @@ export function turnTo(hash) {
 // from: the list holds everything since then, so that a group of old changes is in it.
 export function openLately({ show: what = 'all', group, from = null } = {}) {
   if (!A.st) return;
-  A.st.wish = { show: what, from, open: group ? [[group, true]] : [] };
+  A.st.wish = { show: what, from, group, open: group ? [[group, true]] : [] };
   A.st.ctx.navigate('#/activity/lately');
 }
 
@@ -336,6 +349,8 @@ function backInList() {
 function onActivityLink(e) {
   if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !e.target.closest('a[href="#/activity"]') || !A.st) return;
   e.preventDefault();
+  // The pile is asking about a move elsewhere, which is answered first.
+  if (!ours(parse())) return;
   A.st.settled = 0;
   if (A.st.grown.length || target().kind !== 'desk') {
     // Through everything that is open, or still to open.
@@ -485,11 +500,8 @@ function draw(asked) {
   hidePile();
   rest();
   if (retried) heading().focus({ preventScroll: true });
-  // The keyboard goes on to what took the place of what it was on.
-  if (inMain && !mine.grown.length && (document.activeElement === document.body || !document.activeElement?.getClientRects().length)) {
-    const can = [...main.querySelectorAll(`[data-main], ${REACHABLE}`)].filter((el) => el.getClientRects().length);
-    (can.find((el) => 'main' in el.dataset) ?? can[0] ?? heading()).focus({ preventScroll: true });
-  }
+  // What the keyboard was on has gone, such as an envelope somebody else has settled.
+  if (inMain && !mine.grown.length && (document.activeElement === document.body || !document.activeElement?.getClientRects().length)) heading().focus({ preventScroll: true });
   for (const view of [...mine.grown]) view.part?.refresh(data);
 }
 

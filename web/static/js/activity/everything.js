@@ -169,5 +169,5 @@ export const part = {
   closed() { box = null; },
   // What scrolls in it: the place in it is kept and found again.
   scroller: () => box?.querySelector('.dk-days'),
-  from: (params, within) => within.querySelector('.dk-came'),
+  from: ({ group }, within) => (group && within.querySelector(`[data-k="n-g-${CSS.escape(group)}"]`)) || within.querySelector('.dk-came'),
 };

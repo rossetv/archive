@@ -91,6 +91,19 @@ test('a fourth date is reached from All, in place', async ({ page }) => {
   await expect(page.locator('.l-desk-coming')).toHaveCount(5);
 });
 
+test('a date that passes while the desk stands open is left out, not said to be today', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-03-10T12:00:00') });
+  await deskAs(page, (d) => ({ ...d, coming_total: 2, coming: ['2026-03-10', '2026-03-12'].map((date, i) => ({ ...d.coming[0], key: `k${i}`, date })) }));
+  await page.goto('/#/library');
+  const rows = page.locator('.l-desk-coming');
+  await expect(rows.first()).toContainText('today');
+  await expect(rows).toHaveCount(2);
+  await page.clock.setSystemTime(new Date('2026-03-11T12:00:00'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('tomorrow');
+});
+
 test('past five folders and three people the rest are in a menu', async ({ page }) => {
   await deskAs(page, (d) => ({
     ...d,
@@ -155,6 +168,34 @@ test('a paper that arrives changes the first place, and no other box moves', asy
   await expect(papers(page).first()).toContainText('Gas certificate');
   expect(await papers(page).evaluateAll((all) => all.slice(1).map((el) => el.dataset.id))).toEqual(was);
   expect((await boxes(page)).slice(1)).toEqual(before.slice(1));
+});
+
+test('news that changes which folder and pile is largest leaves each in its place', async ({ page }) => {
+  let news = false;
+  await deskAs(page, (d) => {
+    const folders = d.folders.slice(0, 2);
+    return news ? { ...d, total: d.total + 1, folders: folders.map((f, i) => ({ ...f, count: 500 + i })).reverse(), people: [...d.people].reverse() } : { ...d, folders };
+  });
+  await page.route('**/api/piles', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: news ? { ...json, piles: json.piles.map((p) => ({ ...p, count: 900 - p.count })) } : json });
+  });
+  await page.route('**/api/arrivals', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: news ? { ...json, newest: [{ ...json.newest[0], id: 999999 }] } : json });
+  });
+  await page.goto('/#/library');
+  await expect(papers(page).first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  const keys = () => page.locator('.l-desk-folder, .l-desk-pile, .l-desk-face').evaluateAll((all) => all.map((el) => el.dataset.key));
+  const before = await keys();
+  news = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.locator('.l-desk-main')).toHaveAccessibleName(/, 500 papers$/);
+  for (const pile of await page.locator('.l-desk-pile').all()) await expect(pile).toHaveAccessibleName(/pile of 8\d\d$/);
+  expect(await keys()).toEqual(before);
 });
 
 test('news brings the totals and the piles up to date, and a quiet look asks for neither', async ({ page }) => {

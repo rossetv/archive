@@ -24,6 +24,9 @@ const sizes = () => `${innerWidth} ${width()} ${zoomOf(T.deskEl)}`;
 // What this visit to the desk has laid out. Elements are kept, so that an answer redraws only what changed.
 let ui = null;
 
+// What is set afresh as the person comes to the desk. order: the ids or keys as first drawn.
+const visit = () => ({ places: null, asked: false, all: false, order: { folders: lastOrder('folders'), people: lastOrder('people'), piles: [] } });
+
 function build() {
   const q = () => h('div', { class: 'l-desk-group' });
   const groups = { ask: q(), in: q() };
@@ -36,14 +39,14 @@ function build() {
   return {
     root: T.deskEl, groups, noteWrap, main, low, lowGroup: low.lastElementChild,
     head: el('head', 'header'), top: el('top'), left: el('left', 'section'), soon: el('soon', 'section'), bottom: el('bottom'),
-    kept: new Map(), places: null, asked: false, all: false, needs: '',
+    kept: new Map(), needs: '', ...visit(),
   };
 }
 
 export function drawDesk() {
   if (!T.deskEl) return;
   // Called as the person comes to the desk: the places in the tray are set afresh.
-  if (ui?.root === T.deskEl) Object.assign(ui, { places: null, asked: false, all: false });
+  if (ui?.root === T.deskEl) Object.assign(ui, visit());
   else ui = null;
   redrawDesk();
 }
@@ -127,8 +130,10 @@ function came(iso) {
   return then.getFullYear() === new Date().getFullYear() ? words.slice(0, -5) : words;
 }
 
+const today = () => new Date().toLocaleDateString('sv');
+
 const inDays = (date) => {
-  const n = Math.round((Date.parse(date) - Date.parse(new Date().toLocaleDateString('sv'))) / 864e5);
+  const n = Math.round((Date.parse(date) - Date.parse(today())) / 864e5);
   return n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${fmtN(n)} days`;
 };
 
@@ -145,12 +150,25 @@ function keepOrder({ folders, people }) {
   session.set(ORDER, JSON.stringify({ person: M.ctx.me().user.id, folders: ids(folders), people: ids(people) }));
 }
 
-// Those it does not know go last.
-export function asLast(kind, list) {
+function lastOrder(kind) {
   const kept = JSON.parse(session.get(ORDER) || 'null');
-  const order = kept?.person === M.ctx.me().user.id ? kept[kind] : [];
-  const at = (x) => (order.indexOf(x.id) + 1 || Infinity);
-  return [...list].sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)));
+  return kept?.person === M.ctx.me().user.id ? kept[kind] : [];
+}
+
+// Those not in the order go last.
+function inOrder(order, list) {
+  const at = new Map(order.map((id, i) => [id, i]));
+  const of = (x) => at.get(x.id ?? x.key) ?? order.length;
+  return [...list].sort((a, b) => of(a) - of(b));
+}
+
+export const asLast = (kind, list) => inOrder(lastOrder(kind), list);
+
+// In the order they were first drawn in this visit, which an answer does not change.
+function asDrawn(kind, list) {
+  const drawn = inOrder(ui.order[kind], list);
+  ui.order[kind] = drawn.map((x) => x.id ?? x.key);
+  return drawn;
 }
 
 function folderButton(f, i, known) {
@@ -213,7 +231,7 @@ function faceRow(people) {
 function piles(folders) {
   const room = [4, 3, 2][folders - 1];
   if (!room || stacked()) return [];
-  return (T.deskPiles?.piles || []).filter((p) => p.count > 1).sort((a, b) => b.count - a.count).slice(0, room).map((p) => kept(`pile-${p.key}`, [p.name, p.count, p.papers], () => button('l-desk-pile', `pile-${p.key}`, {
+  return asDrawn('piles', (T.deskPiles?.piles || []).filter((p) => p.count > 1).sort((a, b) => b.count - a.count)).slice(0, room).map((p) => kept(`pile-${p.key}`, [p.name, p.count, p.papers], () => button('l-desk-pile', `pile-${p.key}`, {
     'aria-label': `${p.name}, pile of ${fmtN(p.count)}`, onclick: (e) => open({ pile: p.key }, e.currentTarget.firstChild),
   },
   h('span', { class: 'l-desk-heap', 'aria-hidden': 'true' },
@@ -236,10 +254,10 @@ function comingRow(c, i, among) {
     h('i', null, doc.amount && [amountText(doc.amount), h('br')], `${c.name} ${inDays(c.date)}`))));
 }
 
-function comingPart(d) {
-  const total = d.coming.length;
-  const among = d.coming.map((c) => c.document);
-  const rows = phone() || ui.all ? d.coming : d.coming.slice(0, 3);
+function comingPart(coming) {
+  const total = coming.length;
+  const among = coming.map((c) => c.document);
+  const rows = phone() || ui.all ? coming : coming.slice(0, 3);
   const toggle = !phone() && total > 3 && button('l-desk-link', 'all-coming', {
     'aria-expanded': String(ui.all), onclick: () => { ui.all = !ui.all; redrawDesk(); },
   }, ui.all ? 'Fewer' : `All ${fmtN(total)}`);
@@ -450,10 +468,12 @@ function render() {
     people = asLast('people', (T.facets?.person || []).map((p) => ({ id: Number(p.value), name: p.name })));
   } else {
     known = true;
-    folders = d.folders;
-    people = d.people;
+    folders = asDrawn('folders', d.folders);
+    people = asDrawn('people', d.people);
     keepOrder(d);
-    const soon = !nothing && d.coming.length ? comingPart(d) : [];
+    // The desk may stand open past midnight.
+    const coming = nothing ? [] : d.coming.filter((c) => c.date >= today());
+    const soon = coming.length ? comingPart(coming) : [];
     parts = nothing ? emptyParts() : { left: trayParts(soon.length > 0), soon };
   }
   const failed = !d && Boolean(T.error);

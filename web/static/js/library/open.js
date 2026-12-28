@@ -1,6 +1,6 @@
 // What is open where it stands: its heading and its papers.
 import { h } from '../dom.js';
-import { T, M, S, fmtN, pageOf, put, opened, piled, putAway } from './state.js';
+import { T, M, S, fmtN, pageOf, put, opened, piled, putAway, narrow } from './state.js';
 import { load } from './data.js';
 import { spread } from './spread.js';
 import { piles } from './piles.js';
@@ -36,7 +36,10 @@ export function redrawOpen() {
     S.q && [found(), line()],
     T.error && h('div', { role: 'alert', class: 'l-open-error' }, h('p', null, T.stale ? `${T.error} The list below is from before.` : T.error),
       T.retry && h('button', { type: 'button', class: 'btn', onclick: T.retry }, 'Try again')),
-    piled() && T.piles && [piles(), spread(T.piles.one_offs)],
+    piled() && T.piles && [
+      T.piles.loose > T.piles.one_offs.length && h('button', { type: 'button', class: 'btn', 'data-nav': true, onclick: () => narrow('loose', 1) }, `All ${fmtN(T.piles.loose)}`),
+      piles(), spread(T.piles.one_offs),
+    ],
     !piled() && spread(T.docs),
     T.next && h('button', { type: 'button', class: 'btn', onclick: () => load({ more: true }) }, `Show ${fmtN(Math.min(60, T.matches - T.docs.length))} more`),
     S.q && under());

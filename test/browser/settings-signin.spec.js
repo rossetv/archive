@@ -146,6 +146,44 @@ test('gateway values the server refuses are not asked about, not saved and not o
   await noSidewaysScroll(page);
 });
 
+test('a proxy is not saved until somebody has said which header names the visitor', async ({ page }) => {
+  await page.route(TEST, (route) => route.fulfill({ json: FINE }));
+  await page.route(PROXIES, (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: { ...route.request().postDataJSON(), peer: '127.0.0.1', client_ip: '127.0.0.1', forwarded: {}, version: 'next' } }) : route.fallback()));
+  const requests = sent(page);
+  await open(page, '/proxies');
+  const header = panel(page).getByRole('combobox', { name: 'Address header' });
+  await expect(header).toHaveValue('');
+  await panel(page).getByRole('textbox', { name: 'Proxy addresses' }).fill('192.0.2.7');
+  await press(page, 'Try it and save');
+  await expect(panel(page).getByRole('alert')).toContainText('Choose the header');
+  await expect(header).toBeFocused();
+  expect(requests).toEqual([]);
+  await header.selectOption('X-Real-IP');
+  const put = page.waitForRequest((r) => r.method() === 'PUT');
+  await press(page, 'Try it and save');
+  expect((await put).postDataJSON().header).toBe('X-Real-IP');
+});
+
+test('behind a gateway only Claude’s own tag is saved without a check, and a changed web tag is still checked', async ({ page }) => {
+  await behindGateway(page);
+  // As it answers somebody who did not come through the gateway.
+  await page.route(TEST, (route) => route.fulfill({ json: { ok: false, message: 'Not through the gateway.' } }));
+  await page.route(SIGNIN, (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: { ...route.request().postDataJSON(), version: 'next' } }) : route.fallback()));
+  const requests = sent(page);
+  await open(page, '/gateway');
+  const web = panel(page).getByLabel('Web app AUD tag');
+  await web.fill('other-web-tag');
+  await press(page, 'Check it and save');
+  await expect(panel(page).getByRole('alert')).toContainText('Nothing is saved.');
+  expect(requests).toEqual(['POST signin/test']);
+  await web.fill('web-tag');
+  await panel(page).getByLabel('Claude (/mcp) AUD tag').fill('claude-tag');
+  const put = page.waitForRequest((r) => r.method() === 'PUT');
+  await press(page, 'Check it and save');
+  expect((await put).postDataJSON().gateway.audiences).toEqual(['web-tag', 'claude-tag']);
+  expect(requests).toEqual(['POST signin/test', 'PUT signin']);
+});
+
 test.describe('a move to another address', () => {
   test.use({ ownStandin: true });
 
@@ -176,6 +214,7 @@ test('proxies are saved only once the check has passed', async ({ page }) => {
   const requests = sent(page);
   await open(page, '/proxies');
   await panel(page).getByRole('textbox', { name: 'Proxy addresses' }).fill('192.0.2.7');
+  await panel(page).getByRole('combobox', { name: 'Address header' }).selectOption('X-Real-IP');
   await press(page, 'Try it and save');
   await expect(panel(page).getByRole('alert')).toContainText('Not from here. Nothing is saved.');
   await expect(button(page, 'Save anyway')).toHaveCount(0);
@@ -247,6 +286,7 @@ test.describe('a change someone else made since the panel was opened', () => {
     expectError(409, '/api/settings/proxies');
     await open(page, '/proxies');
     await panel(page).getByRole('textbox', { name: 'Proxy addresses' }).fill('192.0.2.12');
+    await panel(page).getByRole('combobox', { name: 'Address header' }).selectOption('X-Forwarded-For');
     await theirs(page, standin, '/api/settings/proxies', (p) => ({ ...p, cidrs: ['192.0.2.11'], header: 'X-Real-IP' }));
     await press(page, 'Try it and save');
     await expect(panel(page).getByText('Someone else changed this')).toBeVisible();

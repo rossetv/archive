@@ -217,7 +217,13 @@ async function fill(p, arg) {
       form, h('div', { class: 'acts' }, only, found),
       serverForm(p, 'signin', {
         label: own ? 'Check it and switch' : 'Check it and save', busy: 'Asking the gateway…', done: own ? 'Your gateway lets people in now.' : 'Saved.',
-        fields, test: check, put: putMode, then: done,
+        fields, put: putMode, then: done,
+        // Claude's tag alone is on no request from a browser, so the server saves it without one through the gateway.
+        test: (body) => {
+          const now = held('signin');
+          const same = now.mode === 'sso' && body.gateway.team_name === now.gateway.team_name && body.gateway.audiences[0] === now.gateway.audiences[0];
+          return same ? Promise.resolve({ ok: true }) : check(body);
+        },
         ask: () => (held('signin').mode === 'sso' ? undefined : NEW_MODE),
       }),
     ];
@@ -252,7 +258,11 @@ async function fill(p, arg) {
     const addresses = h('textarea', { class: 'field mono', rows: '3', 'aria-label': 'Proxy addresses', spellcheck: 'false', placeholder: 'One address or range a line' }, proxies.cidrs.join('\n'));
     const known = !header || HEADERS.includes(header);
     const other = h('input', { class: 'field', value: known ? '' : header, 'aria-label': 'The other header', placeholder: 'Its name', maxlength: 64, spellcheck: 'false', autocomplete: 'off', hidden: known });
-    const names = menu('Address header', [...HEADERS, OTHER].map((n) => [n, n]), known ? header || HEADERS[0] : OTHER, (v) => { other.hidden = v !== OTHER; }, '', { form: true });
+    // Never chosen for the person: a proxy that passes on a header it did not write lets a visitor name any address.
+    const names = menu('Address header', [['', 'Choose the header'], ...[...HEADERS, OTHER].map((n) => [n, n])], known ? header : OTHER, (v) => {
+      names.removeAttribute('aria-invalid');
+      other.hidden = v !== OTHER;
+    }, '', { form: true });
     const form = h('div', { class: 'form one-col' },
       labelled('Their addresses', addresses, 'One a line: the single address the proxy connects from. A range trusts every machine in it.'),
       labelled('The header with the visitor’s address', names, 'Cloudflare Tunnel uses CF-Connecting-IP.'), other);
@@ -282,6 +292,9 @@ async function fill(p, arg) {
         fields(copy) {
           copy.cidrs = addresses.value.split('\n');
           copy.header = names.value === OTHER ? other.value : names.value;
+          if (copy.header.trim() || !copy.cidrs.some((line) => line.trim())) return undefined;
+          return names.value === OTHER ? { missing: 'Name the header with the visitor’s address.', at: other }
+            : { missing: 'Choose the header with the visitor’s address.', at: names };
         },
         // Sign-in as it is saved has to hold for this request before anything about it changes.
         test: async () => check(await request('signin', () => {})),

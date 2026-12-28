@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 )
 
@@ -232,6 +233,14 @@ func asJSON(v any) string {
 func TestDeskIsNewOnlyWhileTheArchiveHoldsNothingAtAll(t *testing.T) {
 	e := newDocsEnv(t)
 	e.exec(t, `DELETE FROM documents`)
+	// The first admin of an Archive sees every collection.
+	gid, err := e.Auth.CreateGroup(context.Background(), auth.Group{Name: "Admins", AllCollections: true, Perms: auth.EveryPerm})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Auth.SetUserGroups(context.Background(), e.Alex, []int64{gid}); err != nil {
+		t.Fatal(err)
+	}
 	if !e.activityAnswer(t, e.Alex, "").New {
 		t.Fatal("an empty archive is not new")
 	}
@@ -240,7 +249,7 @@ func TestDeskIsNewOnlyWhileTheArchiveHoldsNothingAtAll(t *testing.T) {
 		{"a change", `INSERT INTO value_changes (batch, at, via_claude, kind, action, old_id, old_name, documents) VALUES ('b1', 1, 0, 'tag', 'delete', 1, 'tax', 0)`, `DELETE FROM value_changes`},
 	} {
 		e.exec(t, c.add)
-		if e.activityAnswer(t, e.Sam, "").New {
+		if e.activityAnswer(t, e.Alex, "").New {
 			t.Errorf("new with %s", c.name)
 		}
 		e.exec(t, c.drop)
@@ -259,6 +268,25 @@ func TestDeskIsNewOnlyWhileTheArchiveHoldsNothingAtAll(t *testing.T) {
 	got := e.activityAnswer(t, e.Robin, "")
 	if got.New || len(got.Came) != 0 || len(got.Lately.Entries) != 0 {
 		t.Errorf("someone who sees no collection: %+v", got)
+	}
+}
+
+func TestDeskTellsOnlyAnAdminOfEverythingThatTheArchiveIsNew(t *testing.T) {
+	e := newDocsEnv(t)
+	e.exec(t, `DELETE FROM documents`)
+	if e.activityAnswer(t, e.Robin, "").New {
+		t.Error("a member is told that there is nothing")
+	}
+	gid, err := e.Auth.CreateGroup(context.Background(), auth.Group{Name: "Admins of one", Collections: []int64{e.AlexCol},
+		Perms: authz.View | authz.ManageSettings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Auth.SetUserGroups(context.Background(), e.Robin, []int64{gid}); err != nil {
+		t.Fatal(err)
+	}
+	if e.activityAnswer(t, e.Robin, "").New {
+		t.Error("an admin of one collection is told that there is nothing")
 	}
 }
 

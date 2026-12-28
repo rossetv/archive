@@ -96,15 +96,17 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Lately, out.Came, out.Changed = latest.lately, latest.came, latest.changed
-	if out.New, err = d.holdsNothing(ctx); err != nil {
-		docsFail(w, err)
-		return
+	// Only whoever may see all of it is told that there is nothing: anybody else would learn that there is.
+	if p.Admin() && seesEverything(p) {
+		if out.New, err = d.holdsNothing(ctx); err != nil {
+			docsFail(w, err)
+			return
+		}
 	}
 	JSON(w, http.StatusOK, out)
 }
 
-// holdsNothing reports whether the archive has no document, change or held mail,
-// whoever may see it.
+// holdsNothing reports whether the archive has no document, change or held mail.
 func (d *Docs) holdsNothing(ctx context.Context) (bool, error) {
 	var nothing bool
 	err := d.DB.R.QueryRowContext(ctx, `SELECT NOT (EXISTS (SELECT 1 FROM documents) OR EXISTS (SELECT 1 FROM held_mail)

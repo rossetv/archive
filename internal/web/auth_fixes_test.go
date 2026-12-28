@@ -528,7 +528,7 @@ func TestLogWordsNameTheSettingAndTheCount(t *testing.T) {
 		e    seclog.Entry
 		want string
 	}{
-		{seclog.Entry{Kind: seclog.SettingChanged, Detail: map[string]any{"setting": "mail"}}, "Changed the email inbox settings"},
+		{seclog.Entry{Kind: seclog.SettingChanged, Detail: map[string]any{"setting": "mail"}}, "Changed the email settings"},
 		{seclog.Entry{Kind: seclog.SettingChanged, Detail: map[string]any{"setting": "ai"}}, "Changed the AI settings"},
 		{seclog.Entry{Kind: seclog.SettingChanged, Detail: map[string]any{"setting": "other"}}, "Changed a setting"},
 		{seclog.Entry{Kind: seclog.UserChanged, Detail: map[string]any{"action": "invited"}}, "Invited someone"},

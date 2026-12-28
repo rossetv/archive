@@ -837,3 +837,17 @@ test('papers that start waiting for the key join the one step it has', async ({ 
   });
   expect(got).toEqual(['1', '2+4+3']);
 });
+
+test('the last paper of one’s own put in Trash turns to those only an admin can settle', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    w.admin = false;
+    w.paper(1);
+    w.paper(2, { cause: 'no_key' });
+    await w.open({ others: true });
+    w.docs.get(1).in_trash = true;
+    w.s.drop(1);
+    await w.rest();
+    return w.show();
+  });
+  expect(got).toBe('2');
+});

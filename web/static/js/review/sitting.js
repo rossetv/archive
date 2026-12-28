@@ -368,7 +368,8 @@ function remove(id) {
     return true;
   }
   step.waiting?.();
-  const next = shown && nextOpen(step);
+  // What only others can settle is shown before all is said to be filed.
+  const next = shown && (nextOpen(step) ?? R.steps.find((s) => s.others && !s.done && s !== step));
   drop([step]);
   if (!shown) R.view.progress();
   else if (next) visit(next, 'next');

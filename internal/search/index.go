@@ -184,7 +184,7 @@ func RespellPages(ctx context.Context, tx *sql.Tx, docID int64) error {
 	}
 }
 
-// Remove deletes every FTS row and every embedding of a document.
+// Remove deletes every FTS row, embedding and passage of a document.
 func Remove(ctx context.Context, tx *sql.Tx, docID int64) error {
 	base := docID * pageStride
 	for _, q := range []string{`DELETE FROM fts WHERE rowid BETWEEN ? AND ?`, `DELETE FROM fts_extra WHERE rowid BETWEEN ? AND ?`} {
@@ -194,6 +194,9 @@ func Remove(ctx context.Context, tx *sql.Tx, docID int64) error {
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM embeddings WHERE document_id = ?`, docID); err != nil {
 		return fmt.Errorf("search: remove embeddings: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM passages WHERE document_id = ?`, docID); err != nil {
+		return fmt.Errorf("search: remove passages: %w", err)
 	}
 	return nil
 }

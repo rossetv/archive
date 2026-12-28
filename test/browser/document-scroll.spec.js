@@ -21,7 +21,7 @@ const scrollBy = (page, y) => page.evaluate((by) => new Promise((done) => {
 const between = (page) => page.evaluate(() => {
   const top = parseFloat(getComputedStyle(document.querySelector('.reader')).scrollMarginTop);
   // Where it rests, though it has slid away.
-  const bottom = document.querySelector('.bar.doc').offsetTop - 8;
+  const bottom = (innerWidth < 700 ? document.querySelector('.nav').offsetTop + document.querySelector('.tabs-row').offsetTop : document.querySelector('.bar.doc').offsetTop) - 8;
   return { top, bottom, line: top + (bottom - top) * 0.35 };
 });
 
@@ -706,7 +706,7 @@ test('a text that comes late above one being shown does not move it', async ({ p
   const release = await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/text\\?page=17(&|$)`));
   await open(page, samples.agreement, 18);
   await expect(picture(page, 18)).toBeVisible();
-  await page.locator('.bar.doc').getByRole('button', { name: /^Text$/ }).click();
+  await show(page, 'Text');
   await expect(leaf(page, 18).locator('.words')).toBeVisible();
   await scrollAbove(page, 100);
   await expect(leaf(page, 17)).toHaveAttribute('aria-busy', 'true');
@@ -775,14 +775,20 @@ test('a switch to the text while the page on the line is still to come opens at 
   const was = await onTheLine(page);
   // With no text in yet, nothing but the switch decides where the reader is.
   await holdBack(page, new RegExp(`/api/documents/${samples.agreement}/text\\?page=`));
-  await page.locator('.bar.doc').getByRole('button', { name: /^Texts?$/ }).click();
+  await show(page, 'Text');
   await expect(leaf(page, 17).locator('.words-wait')).toBeAttached();
   const now = await onTheLine(page);
   expect(now.label).toBe(was.label);
   expect(Math.abs(now.down - was.down)).toBeLessThan(0.02);
 });
 
-const show = (page, name) => page.locator('.bar.doc').getByRole('button', { name: new RegExp(`^${name}s?$`) }).click();
+// A phone's tools are out of the window while the reader reads down. The keyboard brings them back without
+// moving the page, where scrolling up would.
+const show = async (page, name) => {
+  const button = page.locator('.bar.doc').getByRole('button', { name: new RegExp(`^${name}s?$`) });
+  await button.focus();
+  await button.click();
+};
 // Every text in the window is in, and laid out at its own height.
 const textShown = async (page) => {
   await expect(page.locator('.reader .words').first()).toBeAttached();

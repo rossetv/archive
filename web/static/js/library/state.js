@@ -34,6 +34,10 @@ export const S = {
   // The values picked, by facet or by the key of an attribute, and the dates and amounts asked for, by key.
   f: Object.fromEntries(FACETS.map((k) => [k, new Set()])),
   r: {},
+  // Of the last search: the filters it made, as [key, value], the words left in the box once taken, the text to ask
+  // by meaning, what to say of the words shown, whether the search is by meaning, and whether it is down to filters
+  // because meaning gave no answer.
+  made: [], left: '', ask: '', note: null, near: false, unheard: false,
   // Where the person typed in a find box, opened a list in full, or folded a group by hand.
   finds: {}, more: new Set(), fold: new Map(),
   shown: false, // the order is the one the arrivals card's Show gave
@@ -46,10 +50,16 @@ export function leaveBest() {
   if (S.sort === 'best') S.sort = getSort();
 }
 
-export function resetFilters() {
+// The words go, and the filters they made.
+export function dropSearch() {
+  for (const [k, v] of S.made) S.f[k]?.delete(v);
+  Object.assign(S, { q: '', made: [], left: '', ask: '', note: null, near: false, unheard: false });
   leaveBest();
+}
+
+export function resetFilters() {
   S.shown = false;
-  S.q = '';
+  dropSearch();
   clearPicks();
 }
 
@@ -57,6 +67,7 @@ export function clearPicks() {
   S.from = ''; S.to = ''; S.noDate = false;
   for (const set of Object.values(S.f)) set.clear();
   S.r = {};
+  S.made = [];
 }
 
 /* ---------- attributes ---------- */

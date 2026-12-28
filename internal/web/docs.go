@@ -75,6 +75,8 @@ type Docs struct {
 	SecLog *seclog.Log
 	// Mail may be nil; the Activity screen then shows no held mail.
 	Mail DocsHeldMail
+	// Meaning may be nil; search by meaning is then off.
+	Meaning DocsMeaning
 	// Warnings lists the health warnings to show the caller; may be nil.
 	Warnings func(ctx context.Context, p authz.Principal) []api.HealthPart
 }

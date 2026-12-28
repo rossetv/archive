@@ -14,7 +14,13 @@ const search = (n, q = FOUND) => `q=${encodeURIComponent(q)}${n ? `&page=${n}` :
 const stood = (page) => page.locator('.reader mark.on');
 
 // Once the pages are up, through the bar as a person would.
-const show = (page, name) => page.locator('.bar.doc').getByRole('button', { name: new RegExp(`^${name}s?$`) }).click();
+// A phone's tools are out of the window while the reader reads down. The keyboard brings them back without
+// moving the page, where scrolling up would.
+const show = async (page, name) => {
+  const button = page.locator('.bar.doc').getByRole('button', { name: new RegExp(`^${name}s?$`) });
+  await button.focus();
+  await button.click();
+};
 
 // As the reader's own scroll, in every engine: the page has not asked for it.
 const scrollBy = (page, y) => page.evaluate((by) => new Promise((done) => {
@@ -26,7 +32,7 @@ const scrollBy = (page, y) => page.evaluate((by) => new Promise((done) => {
 const onTheLine = (page) => page.evaluate(() => {
   const top = parseFloat(getComputedStyle(document.querySelector('.reader')).scrollMarginTop);
   // Where it rests, though it has slid away.
-  const bottom = document.querySelector('.bar.doc').offsetTop - 8;
+  const bottom = (innerWidth < 700 ? document.querySelector('.nav').offsetTop + document.querySelector('.tabs-row').offsetTop : document.querySelector('.bar.doc').offsetTop) - 8;
   const y = top + (bottom - top) * 0.35;
   const on = [...document.querySelectorAll('.leaf')].find((el) => el.getBoundingClientRect().bottom > y);
   const r = on.getBoundingClientRect();

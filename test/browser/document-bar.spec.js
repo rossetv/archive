@@ -22,10 +22,10 @@ const scrollBy = (page, y) => page.evaluate((by) => new Promise((done) => {
 }), y);
 const atEnd = (page) => page.evaluate(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 2);
 
-// The page that fills most of the room between the header and the bar at rest: a phone's bar slides away as one reads.
+// The page that fills most of the room between the header and the foot at rest: a phone's tabs slide away as one reads.
 const fills = (page) => page.evaluate(() => {
   const top = parseFloat(getComputedStyle(document.querySelector('.reader')).scrollMarginTop);
-  const bottom = document.querySelector('.bar.doc').offsetTop - 8;
+  const bottom = (innerWidth < 700 ? document.querySelector('.nav').offsetTop + document.querySelector('.tabs-row').offsetTop : document.querySelector('.bar.doc').offsetTop) - 8;
   const parts = [...document.querySelectorAll('.leaf')].map((el) => {
     const r = el.getBoundingClientRect();
     return Math.min(r.bottom, bottom) - Math.max(r.top, top);
@@ -263,18 +263,28 @@ test('on a phone the bars give their room while reading down and return, without
     await expect(tabs).toHaveCSS('opacity', '1');
   };
   await back();
+  const tools = page.locator('.doc-tools');
+  const where = page.locator('.doc-where');
+  const corner = () => page.evaluate(() => innerWidth - document.querySelector('.doc-where').getBoundingClientRect().right);
+  const atRest = await corner();
   const leafTop = () => page.locator('.leaf').nth(2).evaluate((el) => el.getBoundingClientRect().top);
   const rest = async (by) => {
     await scrollBy(page, by);
     const before = await leafTop();
-    await page.evaluate(() => Promise.all([...document.querySelectorAll('.top, .nav, .bar.doc')].flatMap((el) => el.getAnimations()).map((a) => a.finished.catch(() => {}))));
+    await page.evaluate(() => Promise.all([...document.querySelectorAll('.top, .nav, .bar.doc, .doc-tools, .doc-where')].flatMap((el) => el.getAnimations()).map((a) => a.finished.catch(() => {}))));
     expect(Math.abs(await leafTop() - before)).toBeLessThanOrEqual(1);
   };
   await rest(600);
   await away();
   await expect(tabs).toHaveCSS('opacity', '0');
+  await expect(tools).toHaveCSS('opacity', '0');
+  // Only the count stays, and takes the corner the account button left.
+  await expect(where).toHaveCSS('opacity', '1');
+  await expect.poll(corner).toBeLessThan(atRest - 40);
   await rest(-60);
   await back();
+  await expect(tools).toHaveCSS('opacity', '1');
+  await expect.poll(corner).toBeCloseTo(atRest, 0);
   await rest(300);
   await away();
   await bar(page).getByRole('button', { name: 'Go to a page' }).focus();
@@ -349,7 +359,7 @@ test('under a finger, every control of the page is at least 44 px', async ({ pag
   await page.route(/\/pages\/1\?/, (route) => route.fulfill({ status: 500, body: '' }));
   await page.goto(`/#/doc/${samples.certificate}`);
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
-  await expect(page.locator('.callout.questions')).toBeVisible();
+  await expect(page.locator(page.viewportSize().width < 700 ? '.nav button.ask-line' : '.callout.questions')).toBeVisible();
   // Its box too, as it is drawn with an edge: room around it that nothing shows is not found by a finger.
   expect((await page.getByRole('button', { name: 'Try again' }).boundingBox()).height).toBeGreaterThanOrEqual(43.5);
   found.page = await small('#page');
@@ -372,6 +382,8 @@ test('under a finger, every control of the page is at least 44 px', async ({ pag
   await scrollBy(page, 600);
   await expect(page.locator('.line-handle.on')).toBeVisible();
   found.handle = await small('.doc-gutter');
+  // Out of the window after reading down, on a phone.
+  await pressed(page, 'Enlarge').focus();
   await pressed(page, 'Enlarge').click();
   await expect(page.getByRole('dialog', { name: 'Close up' })).toBeVisible();
   found.closeup = await small('[role="dialog"]');

@@ -4,6 +4,7 @@ import { icon } from '../icons.js';
 import { fmtSize, when } from '../common.js';
 import { load } from '../activity.js';
 import { deciding, decisions, whyHeld } from './held.js';
+import { wayBack } from './place.js';
 import { A } from './ui.js';
 
 const back = () => h('a', { class: 'btn ghost small letter-back', href: '#/activity' }, icon('chevron-left', 's'), 'Activity');
@@ -21,6 +22,7 @@ export function letter() {
   // The list is where the next one waits. A decision made here says for itself what happened.
   if (!m && mail.seen) {
     if (!deciding(Number(mail.id))) ctx.toast('That message is already gone');
+    wayBack();
     location.replace('#/activity');
     return;
   }

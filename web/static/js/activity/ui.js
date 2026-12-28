@@ -11,7 +11,7 @@ const typing = (el) => el.contains(document.activeElement) && document.activeEle
 // In use: the person is on it, or has typed something that has not been sent.
 const inUse = (el) => el.contains(document.activeElement) || [...el.querySelectorAll('input')].some((i) => i.value !== i.defaultValue);
 
-const REACHABLE = 'a[href], button:not(:disabled)';
+export const REACHABLE = 'a[href], button:not(:disabled)';
 
 // Gives the keyboard to what now stands where the thing it was on stood, or failing that before it.
 export function focusNear(shown, at) {
@@ -65,7 +65,7 @@ export function patch(shown, fresh) {
   });
   refocus?.focus({ preventScroll: true });
   // The row beside one that has gone is another document, which Enter would open unawares.
-  const heading = !refocus && rowGone && shown.parentElement.querySelector(':scope > h2');
+  const heading = !refocus && rowGone && shown.parentElement.querySelector(':scope > h2, :scope > div > h2');
   if (heading) {
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
@@ -73,12 +73,34 @@ export function patch(shown, fresh) {
   if (lost >= 0 && !shown.contains(document.activeElement)) focusNear(shown, lost);
 }
 
+// What stands in the middle of the screen is what is being read. An open group is followed wherever it goes, by
+// the row there or else as a whole, and a document is held even where a group above it moves.
+function reading(shown) {
+  const box = shown.getBoundingClientRect();
+  const at = document.elementFromPoint(box.x + box.width / 2, innerHeight / 2);
+  if (!at || !shown.contains(at)) return [];
+  const group = at.closest('.chg');
+  const open = group?.querySelector(':scope > [aria-expanded="true"]');
+  return (open ? [at.closest('.chg-row'), group] : [at.closest('a.entry')]).filter(Boolean);
+}
+
 // Runs a change to the screen with what is being read left where it is. The browser's own scroll anchoring
 // does not do that just after an upload.
 export function hold(shown, change) {
-  const seen = scrollY > 0 ? [...shown.querySelectorAll('h2, .li, .entry')]
-    .map((el) => [el, el.getBoundingClientRect().top]).filter(([, top]) => top >= 0 && top < innerHeight) : [];
+  // Failing that, what is first in view. Rows before headings: what is added under one must not push them down.
+  const inView = ['.li, a.entry, .chg-line, .chg-row', 'h2, .lately-day'].flatMap((what) => [...shown.querySelectorAll(what)])
+    .filter((el) => { const { top } = el.getBoundingClientRect(); return top >= 0 && top < innerHeight; });
+  const seen = scrollY > 0 ? [...reading(shown), ...inView].map((el) => [() => el.isConnected && el, el.getBoundingClientRect().top]) : [];
+  // A change whose button is waiting on this drawing comes first, though its row may be built anew.
+  const pressed = shown.querySelector('[data-change] [aria-busy]')?.closest('[data-change]');
+  const top = pressed?.getBoundingClientRect().top;
+  if (scrollY > 0 && top >= 0 && top < innerHeight) {
+    const id = CSS.escape(pressed.dataset.change);
+    seen.unshift([() => shown.querySelector(`[data-change="${id}"]`), top]);
+  }
   change();
-  const still = seen.find(([el]) => el.isConnected);
-  if (still) scrollBy(0, still[0].getBoundingClientRect().top - still[1]);
+  for (const [find, was] of seen) {
+    const still = find();
+    if (still) return scrollBy(0, still.getBoundingClientRect().top - was);
+  }
 }

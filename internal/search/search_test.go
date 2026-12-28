@@ -360,8 +360,8 @@ func TestANameTypedOverAnAccountIsFoundByButIsNoPage(t *testing.T) {
 		t.Errorf("found by the typed name %d times, %v", n, err)
 	}
 	hits, err := find(ctx, d.R, everything, query.Filter{Q: "clinic"}, 10, 0)
-	if err != nil || len(hits) != 1 || hits[0].Page != 0 || hits[0].Text == "" {
-		t.Errorf("hits = %+v, %v, want the line of the title", hits, err)
+	if err != nil || len(hits) != 1 || hits[0].Page != 0 || hits[0].Text != "" {
+		t.Errorf("hits = %+v, %v, want no line: the word is only in the title", hits, err)
 	}
 	if pages, err := search.MatchingPages(ctx, d.R, 1, "private"); err != nil || len(pages) != 0 {
 		t.Errorf("pages = %v, %v", pages, err)

@@ -621,12 +621,17 @@ for (const [width, height] of [[320, 640], [390, 844], [844, 390]]) {
     expectError(404, `/api/documents/${id}/pages/1`);
     await page.setViewportSize({ width, height });
     await page.goto(`/#/doc/${id}`);
-    const bar = page.getByRole('toolbar', { name: 'Document' });
+    // A phone says it on its tabs, a wider window in the bar.
+    const bar = width < 700 ? page.locator('.nav-line') : page.getByRole('toolbar', { name: 'Document' });
+    const fits = width < 700 ? () => bar.evaluate((el) => [...el.querySelectorAll('.t, .btn')].every((n) => {
+      const r = n.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && n.scrollWidth <= n.clientWidth + 1;
+    })) : () => oneRow(bar);
     await expect(bar.getByText('In Trash')).toBeInViewport();
-    expect(await oneRow(bar)).toBe(true);
+    expect(await fits()).toBe(true);
     // Other machines draw text wider: there is room for that too.
     await bar.evaluate((el) => el.querySelectorAll('*').forEach((n) => { n.style.letterSpacing = '1px'; }));
-    expect(await oneRow(bar), 'in wider text').toBe(true);
+    expect(await fits(), 'in wider text').toBe(true);
     await bar.getByRole('button', { name: 'Restore' }).click();
     await expect(bar.getByText('In Trash')).toHaveCount(0);
     await expect(bar.getByRole('button', { name: 'Restore' })).toHaveCount(0);
@@ -664,11 +669,13 @@ test('a slow Restore shows that it is working, and neither button sends it again
   page.on('request', (r) => { if (r.url().endsWith('/restore')) sent++; });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/#/doc/${id}`);
-  const inBar = page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Restore' });
-  const inNotice = page.locator('.doc-top').getByRole('button', { name: 'Restore' });
+  const inBar = page.locator('.nav-line').getByRole('button', { name: 'Restore' });
+  const inNotice = page.locator('.doc-sheet').getByRole('button', { name: 'Restore' });
   await inBar.click();
   await expect(inBar).toHaveAttribute('aria-busy', 'true');
+  await openDetails(page);
   await expect(inNotice).toHaveAttribute('aria-busy', 'true');
+  await expect(inNotice).toBeInViewport({ ratio: 1 });
   await inNotice.click({ force: true });
   release();
   await expect(inBar).toHaveCount(0);
@@ -685,7 +692,7 @@ test('a Restore whose answer was lost is said to be done when it is asked for ag
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/#/doc/${id}`);
   expectError(0, `${new URL(page.url()).origin}/api/documents/${id}/restore`);
-  const inBar = page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Restore' });
+  const inBar = page.locator('.nav-line').getByRole('button', { name: 'Restore' });
   await expect(inBar).toBeVisible();
   // Nor can what became of it be read, until it is asked for again.
   let down = true;
@@ -706,7 +713,7 @@ test('Restore on a document deleted meanwhile leaves the page saying it is gone'
   expectError(404, `/api/documents/${id}/pages/1`);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/#/doc/${id}`);
-  const restore = page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Restore' });
+  const restore = page.locator('.nav-line').getByRole('button', { name: 'Restore' });
   await expect(restore).toBeVisible();
   // As the server answers once it has been deleted for good.
   await page.route(`**/api/documents/${id}{,/restore}`, (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
@@ -731,7 +738,7 @@ test('someone who may not restore is told it is in the Trash and offered no Rest
     await route.fulfill({ response, json: { ...await response.json(), actions: ['view'] } });
   });
   await page.goto(`/#/doc/${id}`);
-  const bar = page.getByRole('toolbar', { name: 'Document' });
+  const bar = page.locator('.nav-line');
   await expect(bar.getByText('In Trash')).toBeVisible();
   await expect(bar.getByRole('button', { name: 'Restore' })).toHaveCount(0);
 });

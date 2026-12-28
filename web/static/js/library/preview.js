@@ -2,12 +2,18 @@
 import { h, clear } from '../dom.js';
 import { pageWidth, widthOf } from '../common.js';
 import { icon } from '../icons.js';
-import { WIDE, fmtDate, pageOf, put, title, T, M } from './state.js';
+import { WIDE, fmtDate, pageOf, put, title, plain, T, M } from './state.js';
 import { docQuery } from './list.js';
+
+// The document shown where none is chosen. In a search that is the first row, which Enter goes to.
+export const shownByDefault = () => (plain() ? T.docs.find((d) => d.status === 'ready') : T.docs[0]);
 
 function previewDoc() {
   const known = T.docs.concat(T.arrivals ? T.arrivals.needs_look.concat(T.arrivals.processing) : []);
-  return known.find((d) => d.id === T.current) || T.docs.find((d) => d.status === 'ready');
+  // What is close in meaning is in no list held here: its row carries its document.
+  const near = [...T.main?.querySelectorAll('#close .entry') ?? []];
+  return known.find((d) => d.id === T.current) || near.find((el) => Number(el.dataset.id) === T.current)?.doc
+    || shownByDefault() || near[0]?.doc;
 }
 
 // The row marked is the one the pane shows, chosen or not; with no pane, the one chosen.

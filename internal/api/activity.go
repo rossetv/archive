@@ -58,14 +58,40 @@ type ActivityResponse struct {
 	// NeedsLookCauses counts those by DocumentRow's cause.
 	NeedsLookCauses map[string]int `json:"needs_look_causes,omitempty"`
 	// RetryIDs are those Retry all reads again, listed or not, as many as one bulk change takes.
-	RetryIDs []int64       `json:"retry_ids,omitempty"`
-	Recent   []DocumentRow `json:"recent"`
-	Held     []HeldMail    `json:"held"`
-	Warnings []HealthPart  `json:"warnings"`
-	// People is one page, chosen by ?people=, of what people changed in
-	// Settings; absent when there is nothing.
-	People    *ChangeList `json:"people,omitempty"`
-	RulesNeed []RuleNeed  `json:"rules_need"`
+	RetryIDs  []int64      `json:"retry_ids,omitempty"`
+	Held      []HeldMail   `json:"held"`
+	Warnings  []HealthPart `json:"warnings"`
+	RulesNeed []RuleNeed   `json:"rules_need"`
+	Lately    Lately       `json:"lately"`
+}
+
+// Lately is what happened, newest first: the newest ?count= documents and
+// changes (30 by default), of both kinds or, with ?show=documents or
+// ?show=changes, of one. With ?from=, the time of the oldest entry shown, every
+// one since then is given however many have arrived. A group of changes begun
+// among them is given whole, so there can be more than asked. More means there
+// are older ones; Changes that the reader may see changes at all.
+type Lately struct {
+	Entries []LatelyEntry `json:"entries"`
+	More    bool          `json:"more"`
+	Changes bool          `json:"changes"`
+}
+
+// LatelyEntry is a document, placed by when it was added, or a change.
+type LatelyEntry struct {
+	At       string        `json:"at"`
+	Document *DocumentRow  `json:"document,omitempty"`
+	Change   *LatelyChange `json:"change,omitempty"`
+}
+
+// LatelyChange is one change. Trash is set for a move to the Trash, Claude
+// where Claude made the change, and Rule, an attribute's key, where the change
+// was to that attribute's rule and nothing else.
+type LatelyChange struct {
+	ChangeRow
+	Trash  bool   `json:"trash"`
+	Claude bool   `json:"claude"`
+	Rule   string `json:"rule,omitempty"`
 }
 
 // RuleNeed is a rule, or two that clash, waiting for a person. List is
@@ -80,12 +106,6 @@ type RuleNeed struct {
 	Name    string `json:"name"`
 	// Reason is the AI's.
 	Reason string `json:"reason"`
-}
-
-// ChangeList is a page of changes, newest first; More means there are older ones.
-type ChangeList struct {
-	Rows []ChangeRow `json:"rows"`
-	More bool        `json:"more,omitempty"`
 }
 
 // ChangeRow is one change. Undo is the address that takes it back, empty where

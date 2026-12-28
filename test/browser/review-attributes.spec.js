@@ -1,6 +1,6 @@
 // What Review, and a document's own page, ask about the household's attributes.
 const { test, expect } = require('./support/fixtures');
-const { openDetails, closeDetails, SOON } = require('./support/helpers');
+const { openDetails, closeDetails, openQuestion, closeQuestion, SOON } = require('./support/helpers');
 
 // Each test settles the document that waits, or changes what the household records.
 test.use({ ownStandin: true, standinFlags: ['-attributes', 'library'] });
@@ -99,9 +99,10 @@ test('a question about an attribute turned off meanwhile goes, with no error lef
 test('the document\'s own page asks the same, and takes the answer', async ({ page }) => {
   const id = await plan(page);
   await page.goto(`/#/doc/${id}`);
+  await openQuestion(page);
   const card = page.getByRole('group', { name: 'Which account is it for?' });
   for (const name of ['5530 1188', 'SM-44019', 'Both, it is one account', 'Another ID…', 'No account']) await expect(button(card, name)).toBeVisible();
-  await expect(page.locator('.asked-box')).toHaveCount(2);
+  await expect(page.locator('.reader .asked-box')).toHaveCount(2);
   await readIt(page, card);
   await button(card, 'SM-44019').click();
   await expect.poll(async () => (await read(page, id)).status).toBe('ready');
@@ -133,6 +134,7 @@ const elsewhere = async (page, standin, id, data) => {
 test('a held answer does not go over a value that changed before another attribute was saved', async ({ page, standin, expectError }) => {
   const { id, guests, helpers } = await twoAsked(page, standin, ([first]) => [first, 'amount']);
   await page.goto(`/#/doc/${id}`);
+  await openQuestion(page);
   const card = page.locator(`.callout [data-key="q-${guests}"]`);
   await readIt(page, card);
   await button(card, 'Type a name…').click();
@@ -141,6 +143,7 @@ test('a held answer does not go over a value that changed before another attribu
   await elsewhere(page, standin, id, { attributes: { [guests]: { add: [{ name: 'Alex' }] } } });
 
   // Another attribute, saved in the details, brings the document as it now is.
+  await closeQuestion(page);
   const details = await openDetails(page);
   const panel = details.locator(`[data-key="${helpers}"]`);
   await button(details, 'Add attribute').click();
@@ -176,6 +179,7 @@ test('a note held as an answer does not replace one written meanwhile, when a sa
     json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: ['note', 'amount'].map((field) => ({ field, why: '', guess: null, others: [] })) },
   }));
   await page.goto(`/#/doc/${id}`);
+  await openQuestion(page);
   const card = page.locator('.callout [data-key="q-note"]');
   await readIt(page, card);
   await button(card, 'Something else…').or(button(card, 'Type a name…')).click();
@@ -183,6 +187,7 @@ test('a note held as an answer does not replace one written meanwhile, when a sa
   await button(card, 'File it').click();
   await elsewhere(page, standin, id, { note: 'Theirs' });
 
+  await closeQuestion(page);
   const details = await openDetails(page);
   await details.getByRole('button', { name: /^Date:/ }).click();
   await details.getByLabel('Date', { exact: true }).fill('2026-11-20');
@@ -239,6 +244,7 @@ test('a name typed beside an answer of several joins it, on the document\'s own 
     json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [{ field: guests, why: '', guess: { value: 'Alex\nRobin' }, others: [] }, { field: helpers, why: '', guess: null, others: [] }] },
   }));
   await page.goto(`/#/doc/${id}`);
+  await openQuestion(page);
   const card = page.locator(`.callout [data-key="q-${guests}"]`);
   const next = page.locator(`.callout [data-key="q-${helpers}"]`);
   // A phone shows one question at a time.
@@ -281,6 +287,7 @@ for (const where of ['Review', 'the document\'s own page']) {
     await asks(page, id, { field: 'person' });
     const own = where !== 'Review';
     await page.goto(own ? `/#/doc/${id}` : `/#/review/${id}`);
+    if (own) await openQuestion(page);
     const asked = own ? page.locator('.callout [data-key="q-person"]') : bar(page);
     await readIt(page, button(asked, 'Someone else…'));
     await button(asked, 'Someone else…').click();
@@ -297,6 +304,7 @@ for (const where of ['Review', 'the document\'s own page']) {
     await asks(page, id, { field: 'tag' });
     const own = where !== 'Review';
     await page.goto(own ? `/#/doc/${id}` : `/#/review/${id}`);
+    if (own) await openQuestion(page);
     const asked = own ? page.locator('.callout [data-key="q-tag"]') : bar(page);
     await readIt(page, button(asked, 'Something else…'));
     await button(asked, 'Something else…').click();
@@ -339,6 +347,7 @@ async function tagAndAmount(page, standin) {
     json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: ['tag', 'amount'].map((field) => ({ field, why: '', guess: null, others: [] })) },
   }));
   await page.goto(`/#/doc/${id}`);
+  await openQuestion(page);
   const tag = page.locator('.callout [data-key="q-tag"]');
   const type = async (name) => {
     await readIt(page, tag);
@@ -348,7 +357,7 @@ async function tagAndAmount(page, standin) {
   };
   // A phone shows one question at a time, and turns to the next once one is answered.
   const turn = async (to) => {
-    const arrow = page.locator('.callout').getByRole('button', { name: `${to} question` });
+    const arrow = page.getByRole('button', { name: `${to} question` });
     if (await arrow.isVisible()) await arrow.click();
   };
   const answerAmount = async () => {
@@ -374,6 +383,7 @@ test('"Add another…" pressed while a save in the details is on its way still a
   const { id, tag, type, turn } = await tagAndAmount(page, standin);
   const had = await tagsOf(page, id);
   await type('shed');
+  await closeQuestion(page);
   const details = await openDetails(page);
   let release;
   const held = new Promise((done) => { release = done; });
@@ -387,6 +397,7 @@ test('"Add another…" pressed while a save in the details is on its way still a
   await details.getByLabel('Date', { exact: true }).press('Enter');
   await sent;
   await closeDetails(page);
+  await openQuestion(page);
   await turn('Previous');
   await readIt(page, tag);
   await button(tag, 'Add another…').click();
@@ -428,6 +439,7 @@ async function tagsAsked(page, standin, where, more) {
   await asks(page, id, { field: 'tag' });
   const own = where !== 'Review';
   await page.goto(own ? `/#/doc/${id}` : `/#/review/${id}`);
+  if (own) await openQuestion(page);
   const asked = own ? page.locator('.callout [data-key="q-tag"]') : bar(page);
   const box = asked.getByRole(own ? 'combobox' : 'textbox');
   const press = async (name) => {

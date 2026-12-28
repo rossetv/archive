@@ -10,6 +10,7 @@ import { learnNames } from './rail.js';
 import { drawBarCount } from './search.js';
 import { setList, getPlace, setPlace, setAnswer, getAnswer, getSort } from './context.js';
 import { matchTicked, awaitingIds, endSelecting } from './select.js';
+import { closeDocs, changedList, forgetAnswers, sync } from './meaning.js';
 
 const NO_ACCESS = 'You haven’t been given access to any documents yet. Ask an admin to add you to a group.';
 // The most documents the server gives in one request.
@@ -19,16 +20,26 @@ const MOST = 200;
 
 function addressQuery() {
   const p = filterParams();
+  // Which of the filters the last search made, so that after a reload they still go with the next one.
+  for (const [k, v] of S.made) if (S.f[k].has(v)) p.append('made', `${k}.${v}`);
   if (S.sort) p.set('sort', S.sort);
   if (S.view === 'grid') p.set('view', 'grid');
+  if (S.near && S.q) p.set('close', '1');
   return p.toString();
 }
 
-function readAddress(text) {
+// The text to ask by meaning and what was said of the words stay with the history entry and the place kept: the address
+// holds only the words left in the box, and the text worked out from those again could differ and be sent a second time.
+const asking = () => ((S.q && S.ask !== null) || S.note ? { q: S.q, ask: S.ask, note: S.note } : null);
+
+function readAddress(text, asked = history.state?.asked) {
   const p = new URLSearchParams(text);
   const day = (key) => (/^\d{4}-\d{2}-\d{2}$/.test(p.get(key)) ? p.get(key) : '');
   // Read again, as on the way back from a document, the order Show gave is still its.
   const shown = S.shown && p.get('sort') === 'added';
+  // So is what the search made, on the way back to the same list.
+  const { left, ask, note, unheard } = S;
+  const same = text === addressQuery();
   resetFilters();
   S.shown = shown;
   S.q = (p.get('q') || '').trim();
@@ -43,11 +54,18 @@ function readAddress(text) {
   }
   S.from = day('from');
   S.to = day('to');
+  S.made = p.getAll('made').map((m) => m.split('.')).filter(([k, v]) => FACETS.includes(k) && S.f[k].has(v));
   S.noDate = p.get('date') === 'none';
   // An address with no order of its own means the person's.
   const best = S.q && p.get('sort') === 'best';
   S.sort = best || SORTS.some(([k]) => k === p.get('sort')) ? p.get('sort') : getSort();
   S.view = p.get('view') === 'grid' ? 'grid' : 'list';
+  S.near = Boolean(S.q) && p.get('close') === '1';
+  // Words that came with a link have never been read for what to ask by meaning; '' would say there is nothing.
+  const ours = asked?.q === S.q;
+  if (ours) S.note = asked.note;
+  if (S.q) S.ask = ours ? asked.ask : null;
+  if (same) Object.assign(S, { left, ask, note, unheard });
 }
 
 // An address with a query wins; the bare one brings back what was last chosen. Returns the place to go back to.
@@ -56,7 +74,7 @@ export function openView() {
   const at = location.hash.indexOf('?');
   if (at >= 0) readAddress(location.hash.slice(at + 1));
   else {
-    if (!M.known && place) readAddress(place.query);
+    if (!M.known && place) readAddress(place.query, place.asked);
     // A bare link just followed keeps the visit's order. The first look, and a bare entry gone back to, show the
     // person's own: the place kept may be of an order that was only another address's.
     if (!M.known || M.back) S.sort = getSort();
@@ -75,7 +93,8 @@ export function writeAddress() {
   if (T.unwritten) return;
   const q = addressQuery();
   const hash = q ? '#/library?' + q : '#/library';
-  if (location.hash !== hash) replace(hash);
+  const asked = asking();
+  if (location.hash !== hash || JSON.stringify(history.state?.asked ?? null) !== JSON.stringify(asked)) replace(hash, { asked, person: M.ctx.me()?.user.id });
 }
 
 export function keepPlace() {
@@ -87,7 +106,7 @@ export function keepPlace() {
   // The first row in view, and how far down the window it stands.
   const read = [...T.main.querySelectorAll('.entry')].find((r) => r.getBoundingClientRect().bottom > 0);
   setPlace({
-    query: addressQuery(), count, y: scrollY, current: T.current,
+    query: addressQuery(), asked: asking(), count, y: scrollY, current: T.current,
     row: read?.dataset.id, top: read?.getBoundingClientRect().top,
     marks: T.marks.filter(([n]) => n < count),
   });
@@ -121,7 +140,7 @@ export function onPopstate() {
 
 const KEPT = ['docs', 'matches', 'next', 'marks', 'facets', 'arrivals', 'base', 'all', 'query'];
 
-function apiQuery() {
+export function apiQuery() {
   const params = filterParams();
   if (S.sort) params.set('sort', S.sort);
   params.set('limit', String(PAGE));
@@ -151,6 +170,12 @@ function dropKept() {
 }
 
 /* ---------- fetching ---------- */
+
+// What a document steps through from: what close in meaning follows the words only where no page of them is left.
+export function listed() {
+  const close = T.next ? [] : closeDocs();
+  setList({ ids: joined(cardRows(), T.docs.concat(close)).map((d) => d.id), query: T.query, cursor: T.next || '', total: T.matches + close.length });
+}
 
 // A page can start on a document the one before ended with, when the list changed between them.
 function joined(have, more) {
@@ -235,6 +260,9 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
   const params = new URLSearchParams(query);
   // The same list again is redrawn around what is already there.
   const same = !more && query === T.query;
+  // A kept list being checked has had what is close asked for as it was drawn.
+  if (same && !(quiet && T.unchecked)) changedList();
+  if (T.query && query !== T.query) forgetAnswers();
   // "Show more" keeps the rows too: one built anew would stand at an estimate until it came into view again.
   const before = (same || more) && snapshot();
   const answer = () => JSON.stringify([T.docs, T.matches, T.next, T.facets, T.arrivals, T.base, T.matched, T.error]);
@@ -294,7 +322,7 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
     T.noAccess = false;
     T.unchecked = false;
     setStale(false);
-    setList({ ids: joined(cardRows(), T.docs).map((d) => d.id), query: T.query, cursor: T.next || '', total: T.matches });
+    listed();
   } catch (e) {
     if (mine !== M.seq) return false;
     if (T.unchecked) {
@@ -326,6 +354,8 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
   T.loaded = true;
   // A redraw drops a selection and the like, so a background fetch that brought nothing new draws nothing.
   if (quiet && answer() === was) {
+    // What is close in meaning may have changed though the list has not.
+    sync();
     schedule();
     catchUp();
     return true;

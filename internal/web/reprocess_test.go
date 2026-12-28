@@ -120,12 +120,9 @@ func (e *reprocessEnv) wrote(t *testing.T, run int64, docs ...int64) {
 
 func (e *reprocessEnv) activity(t *testing.T) []api.ChangeRow {
 	t.Helper()
-	got := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil))
-	if got.People == nil {
-		return nil
-	}
 	var out []api.ChangeRow
-	for _, r := range got.People.Rows {
+	for _, x := range e.latelyAnswer(t, e.Alex, "?show=changes&count=1000").Entries {
+		r := x.Change.ChangeRow
 		if r.Run != 0 {
 			out = append(out, r)
 		}

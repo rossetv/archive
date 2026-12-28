@@ -19,7 +19,7 @@ test('search finds a document and leaves out the rest', async ({ page }) => {
   const wanted = docs.find((d) => d.sender && d.sender.name === 'Initech Insurance');
   const other = docs.find((d) => d.sender && d.sender.name === 'Globex Water');
   await (await searchBox(page)).fill(wanted.title);
-  await expect(page.getByText('Best matches')).toBeVisible();
+  await expect(page.getByText('With your words')).toBeVisible();
   await expect(entry(wanted.title)).toBeVisible();
   await expect(entry(other.title)).toHaveCount(0);
 });
@@ -90,7 +90,7 @@ test('Best match for one search leaves the order the person chose', async ({ pag
   await page.getByRole('menuitemradio', { name: 'Title A–Z' }).click();
   const box = await searchBox(page);
   await box.fill('water');
-  await expect(page.getByText('Best matches')).toBeVisible();
+  await expect(page.getByText('With your words')).toBeVisible();
   await page.getByRole('button', { name: 'Sort: Title' }).click();
   await page.getByRole('menuitemradio', { name: 'Best match' }).click();
   await expect(page).toHaveURL(/sort=best/);

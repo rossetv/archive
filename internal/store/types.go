@@ -19,6 +19,7 @@ type Hit struct {
 	Page       int
 	Text       string
 	Ranges     [][2]int
+	More       *api.Line
 }
 
 // SearchFunc returns every match for q, best first. It only orders: the store

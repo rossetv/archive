@@ -186,7 +186,7 @@ func TestADeletedAttributeTakesNoChangeAndAnOffOneDoes(t *testing.T) {
 	}
 }
 
-func TestPeopleChangesLeaveOutClaudes(t *testing.T) {
+func TestListedChangesOfPeopleLeaveOutClaudes(t *testing.T) {
 	s, _ := setup(t)
 	rename(t, s, taxonomy.Sender, 1, "Acme One")
 	claude := admin
@@ -194,11 +194,11 @@ func TestPeopleChangesLeaveOutClaudes(t *testing.T) {
 	if _, _, err := s.Rename(ctx, claude, taxonomy.Sender, 2, "Zed Two"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.PeopleChanges(ctx, admin, 0)
+	got, err := s.ListedChanges(ctx, admin, false, 0)
 	if err != nil || len(got) != 1 || got[0].NewName != "Acme One" {
 		t.Errorf("%+v %v", got, err)
 	}
-	if other, err := s.PeopleChanges(ctx, authz.Principal{UserID: 2, Perms: admin.Perms}, 0); err != nil || len(other) != 0 {
+	if other, err := s.ListedChanges(ctx, authz.Principal{UserID: 2, Perms: admin.Perms}, false, 0); err != nil || len(other) != 0 {
 		t.Errorf("another's: %+v %v", other, err)
 	}
 }

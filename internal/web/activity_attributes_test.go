@@ -12,7 +12,7 @@ import (
 // newestUndo is the address that takes back the last change made in Settings.
 func (e *attrEnv) newestUndo(t *testing.T) string {
 	t.Helper()
-	return decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil)).People.Rows[0].Undo
+	return e.peopleRows(t)[0].Undo
 }
 
 func TestAnAttributeBroughtBackWhileTwelveAreOnIsSaidToBeOff(t *testing.T) {
@@ -41,7 +41,7 @@ func TestActivityNamesTheSettingThatChangedAndWhatWasBroughtBack(t *testing.T) {
 	colour, size := e.add(t, "Colour", "text"), e.add(t, "Size", "text")
 	newest := func() api.ChangeRow {
 		t.Helper()
-		return decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil)).People.Rows[0]
+		return e.peopleRows(t)[0]
 	}
 	says := func(method, path, body string, status int, want string) {
 		t.Helper()
@@ -55,10 +55,18 @@ func TestActivityNamesTheSettingThatChangedAndWhatWasBroughtBack(t *testing.T) {
 	says("PATCH", at, `{"ask":true}`, 200, "Changed the answer when unsure of the attribute ‘Colour’")
 	says("PATCH", at, fmt.Sprintf(`{"everywhere":false,"collections":[%d]}`, e.AlexCol), 200, "Changed the collections of the attribute ‘Colour’")
 	says("PATCH", at, `{"rule":"Its colour.","ask":false,"everywhere":true}`, 200, "Changed the rule, collections and answer when unsure of the attribute ‘Colour’")
+	// Taking a change back is answered with what that did.
+	undone := func(want string) {
+		t.Helper()
+		rec := e.json(e.Alex, "POST", newest().Undo, api.UndoRequest{})
+		if got := decodeInto[undoneChange](t, rec).Message; got != want {
+			t.Errorf("undo: %q, want %q", got, want)
+		}
+	}
 	e.ok(t, 200, "POST", at+"/merge", `{"into":"`+size+`"}`)
-	says("POST", newest().Undo, "", 200, "Took the attribute ‘Colour’ out of ‘Size’ again")
+	undone("Took the attribute ‘Colour’ out of ‘Size’ again")
 	e.ok(t, 204, "DELETE", at+"?confirm=1", "")
-	says("POST", newest().Undo, "", 200, "Brought back the attribute ‘Colour’")
+	undone("Brought back the attribute ‘Colour’")
 }
 
 func TestActivityAndHistorySayThatAnIDWasSplitOffItsAccount(t *testing.T) {
@@ -71,7 +79,7 @@ func TestActivityAndHistorySayThatAnIDWasSplitOffItsAccount(t *testing.T) {
 	}
 	e.ok(t, 200, "DELETE", fmt.Sprintf("/api/taxonomy/account/%d/ids?confirm=1", account), `{"id":"1234 5678"}`)
 
-	row := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil)).People.Rows[0]
+	row := e.peopleRows(t)[0]
 	if row.What != "Split Account ‘1234 5678’ off ‘AE-20417’" || row.Documents != 1 || row.Who == "" || row.Undo != "" {
 		t.Errorf("Activity says %+v", row)
 	}

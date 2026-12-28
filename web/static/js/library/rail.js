@@ -8,6 +8,7 @@ import { FACETS, CORE, fmtN, fmtDate, pageOf, put, S, T, M, filterCount, foundNo
 import { toggle, clearFacet, clearAll, changed } from './filters.js';
 import { markMore } from './select.js';
 import { clearSearch } from './search.js';
+import { alone, facets } from './meaning.js';
 
 const picked = (k, v) => Boolean(S.f[k]?.has(v));
 
@@ -23,7 +24,7 @@ function facetItem(k, v, dot, account) {
 }
 
 export function list(k) {
-  const f = T.facets;
+  const f = facets();
   return f ? f[k] || [] : [];
 }
 
@@ -373,11 +374,15 @@ export function drawRail() {
     if (drawnRail?.root !== rail) drawnRail = { root: rail, draw: facetGroups(rail, false) };
     // What offers no choice of its own shows the last list's, dimmed.
     const last = drawnRail.kept || T.all;
-    const nothing = Boolean(foundNothing() && last && !offers(T.facets));
-    if (T.matches) drawnRail.kept = T.facets;
+    const near = alone();
+    const shown = facets();
+    const nothing = Boolean(!near && foundNothing() && last && !offers(shown));
+    if (T.matches || near && !near.waiting) drawnRail.kept = shown;
     const focused = rail.contains(document.activeElement);
-    drawnRail.draw(nothing ? zeroed(last) : T.facets);
+    // While what is close in meaning is on its way, the whole library's choices stand by, out of use.
+    drawnRail.draw(near?.waiting ? T.all || shown : nothing ? zeroed(last) : shown);
     idle(rail, nothing);
+    if (near?.waiting) rail.inert = true;
     if (focused && (rail.inert || document.activeElement.inert)) T.input?.focus({ preventScroll: true });
   });
 }
@@ -441,6 +446,14 @@ export function activeChips() {
   return h('div', { class: 'active-chips' }, searched, chips, h('button', { type: 'button', class: 'btn ghost small', onclick: all }, 'Clear all'));
 }
 
+// What the sheet's button shows: the pages with the words, or what is close in meaning where that stands alone.
+function showLabel() {
+  const near = alone();
+  if (T.stale || near?.waiting) return 'Show documents';
+  const n = near ? near.documents.length : T.matches;
+  return `Show ${fmtN(n)} ${n === 1 ? 'document' : 'documents'}`;
+}
+
 // Phones get the filters in a sheet; each choice reloads the list behind it.
 export function openFilters() {
   const body = h('div', { class: 'panel-body' });
@@ -465,7 +478,7 @@ export function openFilters() {
     at = body.scrollTop;
     const seen = body.clientHeight;
     const stood = stands();
-    draw(T.facets);
+    draw(facets());
     const now = stands();
     // One out of sight is not followed: the sheet stays where it is.
     if (stood !== null && now !== null && stood >= at && stood < at + seen) {
@@ -484,7 +497,7 @@ export function openFilters() {
       // The page's own message is behind the sheet.
       T.error && !isBackwards(T.error) &&h('p', { class: 'fn', role: 'alert' }, T.error),
       filterCount() > 0 && h('button', { type: 'button', class: 'btn ghost', 'data-key': 'clear-all', onclick: clearAll }, 'Clear all'),
-      h('button', { type: 'button', class: 'btn primary', 'data-key': 'show', onclick: () => s.close() }, T.stale ? 'Show documents' : `Show ${fmtN(T.matches)} ${T.matches === 1 ? 'document' : 'documents'}`));
+      h('button', { type: 'button', class: 'btn primary', 'data-key': 'show', onclick: () => s.close() }, showLabel()));
     // Once on the page, where it can be measured.
     requestAnimationFrame(() => markMore(body));
   });

@@ -282,8 +282,13 @@ func (c *control) arrive(ctx context.Context, q mailRequest) (int, error) {
 	return n, nil
 }
 
-// serve starts the control endpoint and returns its address.
+// serve starts the control endpoint and returns its address. It is the last
+// thing done before the stand-in says it is ready, so it first waits for the
+// vectors.
 func (c *control) serve(port int) string {
+	if c.a != nil {
+		c.waitForVectors(context.Background())
+	}
 	mux := http.NewServeMux()
 	handle := func(pattern string, fn func(r *http.Request) (any, error)) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -304,6 +309,7 @@ func (c *control) serve(port int) string {
 			Batch    string       `json:"batch"`
 			NoAnswer *int         `json:"noanswer"`
 			Offer    ruleai.Offer `json:"offer"`
+			Embed    string       `json:"embed"`
 		}
 		if err := decode(r, &q); err != nil {
 			return nil, err
@@ -313,11 +319,20 @@ func (c *control) serve(port int) string {
 		default:
 			return nil, errors.New("offer must be change, merge or ask")
 		}
+		switch q.Embed {
+		case "", "ok", "down", "hang":
+		default:
+			return nil, errors.New("embed must be ok, down or hang")
+		}
 		if err := half.Set(q.Batch, q.NoAnswer); err != nil {
 			return nil, err
 		}
-		// An offer, or a change to the half-price route, alone leaves the mode as it is.
-		if q.Mode == "" && (q.Offer != "" || q.Batch != "" || q.NoAnswer != nil) {
+		// An offer, or a change to the half-price route or to the embeddings, alone
+		// leaves the mode as it is.
+		if q.Mode == "" && (q.Offer != "" || q.Batch != "" || q.NoAnswer != nil || q.Embed != "") {
+			if q.Embed != "" {
+				embeds.set(q.Embed)
+			}
 			if q.Offer != "" {
 				fake.setOffer(q.Offer)
 			}
@@ -334,9 +349,14 @@ func (c *control) serve(port int) string {
 		if q.Offer != "" {
 			fake.setOffer(q.Offer)
 		}
+		if q.Embed != "" {
+			embeds.set(q.Embed)
+		}
 		fake.set(q.Mode, time.Duration(q.DelayMs)*time.Millisecond)
 		return ok, nil
 	})
+	handle("GET /embeds", func(*http.Request) (any, error) { return embeds.list(), nil })
+	handle("POST /embeds", func(*http.Request) (any, error) { embeds.clear(); return ok, nil })
 	handle("GET /batches", func(*http.Request) (any, error) { return half.Counts(), nil })
 	handle("POST /retry", func(r *http.Request) (any, error) {
 		res, err := c.a.DB.W.ExecContext(r.Context(), `UPDATE jobs SET run_after = 0 WHERE state = 'queued'`)

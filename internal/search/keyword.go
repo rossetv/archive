@@ -27,13 +27,15 @@ const (
 		UNION ALL SELECT rowid, bm25(fts_extra, 2.0) FROM fts_extra WHERE fts_extra MATCH ?`
 )
 
-// Hit is the best match of one document. Page 0 means the title, sender, tags
-// or notes matched. Ranges are [start, end) rune offsets into Text.
+// Hit is the best match of one document: the line to show for it, and a second
+// in More. Page 0 means there is no line of a page. Ranges are [start, end) rune
+// offsets into Text.
 type Hit struct {
 	DocID  int64
 	Page   int
 	Text   string
 	Ranges [][2]int
+	More   *Line
 }
 
 // asked is one thing typed: a word, or words that may also be written as one.
@@ -406,112 +408,6 @@ func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int
 	return ids, nil
 }
 
-// Snippets gives, for each of ids that holds a word of q, its best matching
-// line: from a page if any page matches, else from the details. A document
-// found only by its type, person, date or another spelling in its details has
-// none. It does not check scope: the ids must come from a scoped read.
-func Snippets(ctx context.Context, r DBTX, q string, ids []int64) (map[int64]Hit, error) {
-	expr := anyTerm(q)
-	if expr == "" || len(ids) == 0 {
-		return nil, nil
-	}
-	args := []any{expr, expr}
-	for _, id := range ids {
-		args = append(args, id)
-	}
-	// The row of typed names is no page and has nothing to show.
-	rows, err := r.QueryContext(ctx, fmt.Sprintf(`SELECT rid, score FROM (%s) WHERE rid / %d IN (%s) AND rid %% %d <> %d`,
-		matches, pageStride, marks(len(ids)), pageStride, ownRow), args...)
-	if err != nil {
-		return nil, fmt.Errorf("search: best row: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	type row struct {
-		rid   int64
-		score float64
-	}
-	best := make(map[int64]row, len(ids))
-	for rows.Next() {
-		var n row
-		if err := rows.Scan(&n.rid, &n.score); err != nil {
-			return nil, fmt.Errorf("search: best row: %w", err)
-		}
-		o, seen := best[n.rid/pageStride]
-		onPage, wasOnPage := n.rid%pageStride > 0, o.rid%pageStride > 0
-		if !seen || (onPage && !wasOnPage) || (onPage == wasOnPage && n.score < o.score) {
-			best[n.rid/pageStride] = n
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("search: best row: %w", err)
-	}
-	if len(best) == 0 {
-		return nil, nil
-	}
-	// One pass over the matches for every snippet: a rowid test next to MATCH is not an index lookup.
-	sargs := []any{string(hlOpen), string(hlClose), snippetTokens, expr}
-	for _, b := range best {
-		sargs = append(sargs, b.rid)
-	}
-	srows, err := r.QueryContext(ctx, `SELECT rowid, snippet(fts, 0, ?1, ?2, '…', ?3), snippet(fts, 1, ?1, ?2, '…', ?3),
-		snippet(fts, 2, ?1, ?2, '…', ?3), snippet(fts, 3, ?1, ?2, '…', ?3), snippet(fts, 4, ?1, ?2, '…', ?3)
-		FROM fts WHERE fts MATCH ?4 AND rowid IN (`+marks(len(best))+`)`, sargs...)
-	if err != nil {
-		return nil, fmt.Errorf("search: snippet: %w", err)
-	}
-	defer func() { _ = srows.Close() }()
-	hits := make(map[int64]Hit, len(best))
-	for srows.Next() {
-		var rid int64
-		var cols [5]string
-		if err := srows.Scan(&rid, &cols[0], &cols[1], &cols[2], &cols[3], &cols[4]); err != nil {
-			return nil, fmt.Errorf("search: snippet: %w", err)
-		}
-		h := Hit{DocID: rid / pageStride, Page: int(rid % pageStride)}
-		if h.Page > 0 {
-			h.Text, h.Ranges = splitMarks(cols[4])
-		} else {
-			for _, col := range cols[:4] {
-				if text, rg := splitMarks(col); len(rg) > len(h.Ranges) {
-					h.Text, h.Ranges = text, rg
-				}
-			}
-		}
-		hits[h.DocID] = h
-	}
-	if err := errors.Join(srows.Err(), srows.Close()); err != nil {
-		return nil, fmt.Errorf("search: snippet: %w", err)
-	}
-	// A page found by another spelling has nothing for FTS5 to mark, and a number
-	// typed in groups is marked in parts, or elsewhere on the page.
-	for id, b := range best {
-		if b.rid%pageStride == 0 {
-			h, err := markDetails(ctx, r, b.rid, q, hits[id])
-			if err != nil {
-				return nil, err
-			}
-			if len(h.Ranges) > 0 {
-				hits[id] = h
-			}
-			continue
-		}
-		text, spans, at, err := spelledOn(ctx, r, b.rid, q, len(hits[id].Ranges) > 0)
-		if err != nil {
-			return nil, err
-		}
-		if len(spans) > 0 {
-			h := Hit{DocID: id, Page: int(b.rid % pageStride)}
-			h.Text, h.Ranges = around(text, at, spans)
-			hits[id] = h
-		}
-	}
-	for id, h := range hits {
-		h.Text, h.Ranges = mended(h.Text, h.Ranges)
-		hits[id] = h
-	}
-	return hits, nil
-}
-
 // mended takes out the character PDFium puts where a word was broken over two
 // lines, with the line break after it, and moves the ranges to match.
 func mended(text string, ranges [][2]int) (string, [][2]int) {
@@ -536,34 +432,6 @@ func mended(text string, ranges [][2]int) (string, [][2]int) {
 		out[i] = [2]int{at[r[0]], at[r[1]]}
 	}
 	return b.String(), out
-}
-
-// markDetails is h, or the detail that holds a word of q in other letters than
-// it was typed in, which FTS5 does not mark.
-func markDetails(ctx context.Context, r DBTX, rid int64, q string, h Hit) (Hit, error) {
-	var cols [4]string
-	err := r.QueryRowContext(ctx, `SELECT title, sender, tags, notes FROM fts WHERE rowid = ?`, rid).
-		Scan(&cols[0], &cols[1], &cols[2], &cols[3])
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return h, fmt.Errorf("search: details: %w", err)
-	}
-	var all []form
-	for _, a := range parse(q) {
-		all = append(append(all, a.forms...), a.whole...)
-	}
-	found := matcher(all)
-	for _, col := range cols {
-		ws := splitWords(col)
-		i := slices.IndexFunc(ws, func(w word) bool { return stroked(w.text) && found(w.text) })
-		if i < 0 {
-			continue
-		}
-		at := [2]int{ws[i].at, ws[i].at + len(ws[i].text)}
-		if text, rg := around(col, at, withWords(col, nil, all)); len(rg) > len(h.Ranges) {
-			h = Hit{DocID: rid / pageStride, Text: text, Ranges: rg}
-		}
-	}
-	return h, nil
 }
 
 func marks(n int) string {

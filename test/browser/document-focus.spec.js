@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { openDetails, closeDetails, searchBox } = require('./support/helpers');
+const { openDetails, closeDetails, searchBox, openQuestion } = require('./support/helpers');
 
 const seeded = async (page) => (await (await page.request.get('/api/documents?limit=60')).json()).documents;
 const paged = async (page) => (await seeded(page)).find((d) => d.pages > 1 && !d.photo);
@@ -75,6 +75,7 @@ test('after the callout’s button has done its work the keyboard is on the page
     await route.fulfill({ json: doc });
   });
   await page.goto(`/#/doc/${id}`);
+  await openQuestion(page);
   const callout = page.locator('.callout');
   await callout.getByLabel('Date of the document').fill('2026-02-03');
   await callout.getByRole('button', { name: 'Set date' }).press('Enter');
@@ -105,8 +106,8 @@ test('printing a document of several pages says that only one is on the paper', 
 
 test('a row in Activity is named by all it shows, not by its title alone', async ({ page }) => {
   await page.goto('/#/activity');
-  const { recent } = await (await page.request.get('/api/activity')).json();
-  const doc = recent.find((d) => d.via?.how === 'upload' && d.title);
+  const { lately } = await (await page.request.get('/api/activity')).json();
+  const doc = lately.entries.map((e) => e.document).filter(Boolean).find((d) => d.via?.how === 'upload' && d.title);
   await expect(page.locator(`a.entry[href="#/doc/${doc.id}"]`)).toHaveAccessibleName(new RegExp(`Uploaded by ${doc.via.by}`));
 });
 
@@ -141,6 +142,7 @@ for (const [who, says, links] of [['alex', 'No AI key is set yet. Set it up in S
         await route.fulfill({ json: { ...doc, status: 'needs', fix: 'retry', cause: 'no_key', reason: 'Set a model and its key in Settings' } });
       });
       await page.goto(`/#/doc/${id}`);
+      await openQuestion(page);
       const callout = page.locator('.callout');
       await expect(callout).toContainText(says);
       await expect(callout.getByRole('link', { name: 'Settings, AI providers' })).toHaveCount(links);
@@ -286,7 +288,7 @@ test('"/" opens the search from the page, but not from a box or over what is ope
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await page.keyboard.press('/');
-  const box = page.getByRole('searchbox', { name: 'Search' });
+  const box = page.getByRole('combobox', { name: 'Search' });
   await expect(page).toHaveURL(/#\/library/);
   await expect(box).toHaveCount(1);
   await expect(box).toBeFocused();
@@ -312,15 +314,15 @@ test('"/" with a change that was not saved asks before leaving', async ({ page, 
 test('"/" after a search takes its words as a whole, so what is typed replaces them', async ({ page }) => {
   await page.goto('/#/library');
   const found = page.waitForResponse((r) => new URL(r.url()).searchParams.has('q'));
-  await (await searchBox(page)).fill('tax notice');
+  await (await searchBox(page)).fill('records');
   await found;
   const [{ id }] = await seeded(page);
   await page.evaluate((to) => { location.hash = `#/doc/${to}`; }, id);
   await expect(bar(page)).toBeVisible();
   await page.keyboard.press('/');
-  const box = page.getByRole('searchbox', { name: 'Search' });
+  const box = page.getByRole('combobox', { name: 'Search' });
   await expect(box).toBeFocused();
-  await expect(box).toHaveValue('tax notice');
+  await expect(box).toHaveValue('records');
   await page.keyboard.type('rent');
   await expect(box).toHaveValue('rent');
 });

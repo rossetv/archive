@@ -132,9 +132,10 @@ func (s *Service) Changes(ctx context.Context, p authz.Principal, claudeOnly boo
 	return s.changes(ctx, p, `(c.via_claude = 1 OR NOT ?)`, claudeOnly, limit)
 }
 
-// PeopleChanges is Changes of only those a person made in Settings.
-func (s *Service) PeopleChanges(ctx context.Context, p authz.Principal, limit int) ([]Change, error) {
-	return s.changes(ctx, p, `c.via_claude = ?`, false, limit)
+// ListedChanges is what a person reads: Claude's changes, or those a person made
+// in Settings, without the records of undos, as the change taken back says it was.
+func (s *Service) ListedChanges(ctx context.Context, p authz.Principal, claude bool, limit int) ([]Change, error) {
+	return s.changes(ctx, p, `c.via_claude = ? AND (c.action <> 'undo' OR IFNULL(c.extra ->> 'split', 0))`, claude, limit)
 }
 
 func (s *Service) changes(ctx context.Context, p authz.Principal, which string, arg any, limit int) ([]Change, error) {

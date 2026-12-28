@@ -385,7 +385,7 @@ function draw() {
   const filter = h('input', { class: 'field compact', type: 'search', value: kept.query, 'aria-label': 'Filter the Trash', placeholder: filterHint(ctx) });
   filter.addEventListener('input', () => { kept.query = filter.value; update(); });
   clear(st.root).append(h('div', { class: 'column wide' },
-    h('div', { class: 'page-head' },
+    h('div', { class: 'page-head trash-head' },
       h('div', null, head, ui.sub),
       ui.empty),
     filter,
@@ -406,7 +406,7 @@ function row(r, picture) {
   const meta = [r.sender && r.sender.name, r.type && r.type.name, r.date && fmtDate(r.date)].filter(Boolean)
     .flatMap((x, i) => (i ? [' · ', h('bdi', null, x)] : [h('bdi', null, x)]));
   const who = r.days_left == null
-    ? [h('span', { class: 'badge tiny accent' }, icon('sparkle', 's'), `Claude, for ${r.moved_by}`), ' waits for you']
+    ? [h('span', { class: 'badge tiny accent' }, icon('sparkle', 's'), `Claude, for ${r.moved_by}`), 'waits for you']
     : [`Moved by ${r.moved_by} · `, h('span', { class: r.days_left <= 7 && 'soon' }, `${r.days_left} ${r.days_left === 1 ? 'day' : 'days'} left`)];
   return h('div', { class: 'li col' },
     st.ctx.can('restore') && h('button', { type: 'button', class: 'check', role: 'checkbox', 'aria-label': `Select ${r.title}`, onclick: () => toggle(r.id) }, icon('check', 's')),

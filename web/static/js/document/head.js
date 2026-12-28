@@ -3,9 +3,63 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { sheet } from '../sheet.js';
 import { draw, refresh } from '../document.js';
-import { callout } from './callout.js';
-import { pill } from './state.js';
+import { askLine, askSheet, callout, kindOf } from './callout.js';
+import { st as open, pill } from './state.js';
 import { along, head, summary, details, tags, note, addAttribute, actions, historyList, fitBoxes, savepill } from './side.js';
+
+const phone = matchMedia('(width < 700px)');
+
+const answerAt = (panel, key) => panel.querySelector(`[data-answer="${key}"] > button`) ?? panel.querySelector('.answers :is(input, button)');
+
+// The sheet behind a phone's line, pointed at answer j of question i where a frame was pressed.
+export function openQuestion(i, j) {
+  const mine = open;
+  const key = j === undefined ? null : `${i}-${j}`;
+  if (mine.ask) Object.assign(mine.ask, { pointed: key }, key && { at: i });
+  if (mine.asking) {
+    draw();
+    if (key) answerAt(mine.asking.panel, key)?.focus();
+    return;
+  }
+  // The line, pressed twice, must not answer what comes up under the finger.
+  if (mine.ask) mine.ask.since = performance.now();
+  const content = askSheet(callout());
+  if (!content) return;
+  const onClose = () => {
+    const { panel, byDraw } = opened;
+    mine.asking = null;
+    if (mine.ask) mine.ask.pointed = null;
+    // A date typed and not set is handed over, as the sheet of the details hands over its boxes.
+    if (!byDraw) panel.querySelectorAll('input').forEach((box) => { if (!box.dataset.done) box.commit?.(); });
+  };
+  const opened = sheet(content, { label: content.querySelector('h2').lastChild.textContent, wide: true, stay: true, onClose });
+  mine.asking = opened;
+  // Escape in a box puts the box back, and leaves the sheet.
+  opened.panel.addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.matches('input')) e.stopPropagation(); });
+  const pointed = key && answerAt(opened.panel, key);
+  if (pointed) pointed.focus();
+  else opened.panel.querySelector('[aria-label="Close"]').focus({ preventScroll: true });
+}
+
+export function shutQuestion(mine) {
+  if (!mine.asking) return;
+  mine.asking.byDraw = true;
+  mine.asking.close();
+  // The sheet goes by itself from under the finger: the second tap of a double one is not for what was behind it.
+  addEventListener('click', (e) => {
+    if (e.detail < 2) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, { capture: true, signal: AbortSignal.timeout(1000) });
+}
+
+// Fills the line on the tabs, or empties it. The tabs grow to hold it.
+export function setLine(host, parts) {
+  if (!parts) host.replaceChildren();
+  else if (host.firstChild) refresh(host.firstChild, h('div', { class: 'ask-host' }, parts));
+  else host.append(h('div', { class: 'ask-host' }, parts));
+  host.parentElement.classList.toggle('has-line', Boolean(parts));
+}
 
 export function mountHead({ st, wide, els, onDraw }) {
   const events = new AbortController();
@@ -13,7 +67,8 @@ export function mountHead({ st, wide, els, onDraw }) {
     const panel = st.sheet?.panel;
     if (!panel) return;
     panel.querySelector('.panel-head h2').textContent = st.doc.title || st.doc.file;
-    refresh(panel.querySelector('.panel-body'), h('div', { class: 'panel-body' }, details(true), tags(), note(), addAttribute(), actions(), historyList()));
+    // A phone says on its tabs that a document is in the Trash, and has the whole notice here.
+    refresh(panel.querySelector('.panel-body'), h('div', { class: 'panel-body' }, phone.matches && st.doc.in_trash && callout(), details(true), tags(), note(), addAttribute(), actions(), historyList()));
   };
 
   const openDetails = () => {
@@ -43,14 +98,29 @@ export function mountHead({ st, wide, els, onDraw }) {
     if (paper.matches) drawnWide = wide.matches;
     if (wide.matches) {
       els.head.replaceChildren();
+      setLine(st.ctx.navLine, null);
+      shutQuestion(st);
       return;
     }
+    const card = callout();
+    // On a phone what asks something is a line on the tabs, so that nothing stands above the page.
+    const asks = phone.matches ? kindOf(card) : null;
     // Its pill stands beside the way back: under the title it would cover the line of details.
-    const next = h('div', null, along(savepill()), head(null), summary(openDetails), callout());
+    const next = h('div', null, along(savepill()), head(null), summary(openDetails), !asks && card);
     if (els.head.firstChild) refresh(els.head.firstChild, next);
     else {
       els.head.append(next);
       fitBoxes(next);
+    }
+    // Before the sheet shuts, so that it does not hand the keyboard back to a line that is going.
+    setLine(st.ctx.navLine, asks ? askLine(card) : null);
+    if (asks !== 'questions' && asks !== 'look') shutQuestion(st);
+    // Built only for an open sheet: its piece of the page is a picture to fetch.
+    else if (st.asking) {
+      const content = askSheet(card);
+      const { panel } = st.asking;
+      panel.setAttribute('aria-label', content.querySelector('h2').lastChild.textContent);
+      refresh(panel.querySelector('.ask-sheet'), content);
     }
     fillSheet();
   };
@@ -68,11 +138,11 @@ export function mountHead({ st, wide, els, onDraw }) {
     const box = (document.activeElement === document.body && hidden) || document.activeElement;
     hidden = null;
     // Where the keyboard was, to give it back to what stands there in the other layout.
-    const held = box.closest('.doc-side, .doc-top, .doc-sheet');
+    const held = box.closest('.doc-side, .doc-top, .doc-sheet, .ask-sheet');
     const { field } = box.dataset;
     const row = box.closest('.drow')?.dataset.key;
     // A question keeps what is typed into it, and draws it again.
-    if (box.matches(':is(.doc-side, .doc-top, .doc-sheet) :is(input, textarea, select)') && !box.closest('.callout') && !box.dataset.done) {
+    if (box.matches(':is(.doc-side, .doc-top, .doc-sheet, .ask-sheet) :is(input, textarea, select)') && !box.closest('.callout') && !box.dataset.done) {
       box.commit?.();
       box.blur();
     }
@@ -109,5 +179,6 @@ export function mountHead({ st, wide, els, onDraw }) {
     stop();
     events.abort();
     wide.removeEventListener('change', cross);
+    setLine(st.ctx.navLine, null);
   };
 }

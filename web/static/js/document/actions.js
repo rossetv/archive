@@ -4,7 +4,7 @@ import { byKey } from '../attributes.js';
 import { load, draw } from '../document.js';
 import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, deletedWords } from '../trash.js';
 import { st, url, save, doubt, patch, setPill } from './state.js';
-import { answers, known, land, landed } from './callout.js';
+import { answers, find, known, land, landed } from './callout.js';
 import { DOUBT, late, ran } from '../review/pile.js';
 import { arrived, entriesSince, file, onScreen, said as filed, takeBack, undoable } from '../review/step.js';
 
@@ -174,7 +174,7 @@ export async function looksRight() {
   const redraw = () => {
     if (st !== mine) return;
     draw();
-    if (document.activeElement === document.body) (mine.root.querySelector('.callout .confirm') || document.getElementById('page')).focus({ preventScroll: true });
+    if (document.activeElement === document.body) (find('.callout .confirm') || document.getElementById('page')).focus({ preventScroll: true });
   };
   mine.confirming = true;
   redraw();

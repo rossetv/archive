@@ -26,35 +26,22 @@ import (
 	"github.com/rossetv/archive/internal/taxonomy"
 )
 
-// The first page of each list is short and holds only recent changes; the pages
-// after it are longer and go on from where it ends.
-const (
-	claudeFirst  = 5
-	claudeStep   = 20
-	claudeRecent = 7 * 24 * time.Hour
-)
-
-// claudeChange is one row of Activity's list of what Claude changed. Undo is
+// claudeChange is one change in Activity, whoever made it, once worded. Undo is
 // the address that takes it back, empty where the reader is offered none.
 type claudeChange struct {
-	ID        string `json:"id"`
-	At        string `json:"at"`
-	What      string `json:"what"`
-	Documents int    `json:"documents"`
-	Who       string `json:"who,omitempty"`
-	Trash     bool   `json:"trash,omitempty"`
-	Undone    bool   `json:"undone,omitempty"`
-	Undo      string `json:"undo,omitempty"`
+	ID        string
+	At        string
+	What      string
+	Documents int
+	Who       string
+	Trash     bool
+	Undone    bool
+	Undo      string
 	// Replaced: later changes stand over all of it, so there is nothing to undo yet.
-	Replaced bool `json:"replaced,omitempty"`
+	Replaced bool
 	// Run is the reprocessing the row is about, one of those of its press.
-	Run   int64          `json:"run,omitempty"`
-	Again []api.RunAgain `json:"again,omitempty"`
-}
-
-type claudeChanges struct {
-	Rows []claudeChange `json:"rows"`
-	More bool           `json:"more,omitempty"`
+	Run   int64
+	Again []api.RunAgain
 }
 
 type undoneChange struct {
@@ -70,6 +57,8 @@ type claudeEntry struct {
 	list     *taxonomy.Change
 	attr     *attrchange.Change
 	run      *claudeChange // the row of a reprocessing, already worded
+	claude   bool          // Claude made it
+	nameless bool          // who made it is left out
 }
 
 func (c claudeEntry) row() string {
@@ -79,108 +68,9 @@ func (c claudeEntry) row() string {
 	return c.batch
 }
 
-// claudeMatters holds for the entries of trashings, restores, moves and edits
-// of several documents, as against edits of one document's details.
-const claudeMatters = `(h.field IN ('trash', 'restored', 'collection') OR EXISTS (SELECT 1 FROM history o
-	WHERE o.batch = h.batch AND (o.field IN ('trash', 'restored', 'collection') OR o.document_id <> h.document_id)))`
-
-// claudeChanged answers with one page of each list of what Claude changed that
-// p may hear of, newest first: the changes to lists, attributes and many
-// documents or where they are, and the edits of one document's details. A list
-// with nothing is nil.
-func (d *Docs) claudeChanged(ctx context.Context, p authz.Principal, page, editsPage int) (matter, edits *claudeChanges, err error) {
-	set, err := attributes.Load(ctx, d.DB.R)
-	if err != nil {
-		return nil, nil, err
-	}
-	where, args := claudeScope(p, set)
-	var read [2][]claudeEntry
-	var pages, need [2]int
-	for i, asked := range []int{page, editsPage} {
-		pages[i], need[i] = pageNeed(asked)
-		keep := claudeMatters
-		if i == 1 {
-			keep = "NOT " + keep
-		}
-		if where != "" {
-			if read[i], err = d.claudeNewest(ctx, where+" AND "+keep, args, need[i]); err != nil {
-				return nil, nil, err
-			}
-		}
-	}
-	if p.Admin() {
-		lists, err := d.Taxonomy.Changes(ctx, p, true, need[0])
-		if err != nil {
-			return nil, nil, err
-		}
-		attrs, err := d.Attributes.Changes(ctx, p, true, need[0])
-		if err != nil {
-			return nil, nil, err
-		}
-		read[0] = mergeChanges(read[0], lists, attrs)
-	}
-	// Names tell people apart, so they show only where there is more than one.
-	all := slices.Concat(read[0], read[1])
-	several := slices.ContainsFunc(all, func(c claudeEntry) bool { return c.user != all[0].user })
-	var out [2]*claudeChanges
-	for i, entries := range read {
-		shown, more, ok := pageOf(entries, pages[i])
-		if !ok {
-			continue
-		}
-		rows, err := d.claudeRows(ctx, p, set, where, args, shown)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !several {
-			for j := range rows {
-				rows[j].Who = ""
-			}
-		}
-		out[i] = &claudeChanges{Rows: rows, More: more}
-	}
-	return out[0], out[1], nil
-}
-
-// peopleChanged is one page of what people changed in attributes and their
-// values, newest first, each with who did it; nil with nothing.
-func (d *Docs) peopleChanged(ctx context.Context, p authz.Principal, asked int) (*api.ChangeList, error) {
-	if !p.Admin() {
-		return nil, nil
-	}
-	set, err := attributes.Load(ctx, d.DB.R)
-	if err != nil {
-		return nil, err
-	}
-	page, need := pageNeed(asked)
-	lists, err := d.Taxonomy.PeopleChanges(ctx, p, need)
-	if err != nil {
-		return nil, err
-	}
-	attrs, err := d.Attributes.Changes(ctx, p, false, need)
-	if err != nil {
-		return nil, err
-	}
-	runs, err := d.runChanges(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	// First among those of one second: a run is started after what it is about.
-	entries := append(runs, mergeChanges(nil, lists, attrs)...)
-	slices.SortStableFunc(entries, func(a, b claudeEntry) int { return cmp.Compare(b.at, a.at) })
-	shown, more, ok := pageOf(entries, page)
-	if !ok {
-		return nil, nil
-	}
-	rows, err := d.claudeRows(ctx, p, set, "", nil, shown)
-	if err != nil {
-		return nil, err
-	}
-	out := &api.ChangeList{Rows: []api.ChangeRow{}, More: more}
-	for _, r := range rows {
-		out.Rows = append(out.Rows, api.ChangeRow{ID: r.ID, At: r.At, What: r.What, Documents: r.Documents, Who: r.Who, Undone: r.Undone, Undo: r.Undo, Run: r.Run, Again: r.Again})
-	}
-	return out, nil
+// changeRow is r as the API gives it.
+func changeRow(r claudeChange) api.ChangeRow {
+	return api.ChangeRow{ID: r.ID, At: r.At, What: r.What, Documents: r.Documents, Who: r.Who, Undone: r.Undone, Undo: r.Undo, Replaced: r.Replaced, Run: r.Run, Again: r.Again}
 }
 
 // runChanges is a row for each press that reprocessed something p sees.
@@ -236,11 +126,12 @@ func (d *Docs) runChanges(ctx context.Context, p authz.Principal) ([]claudeEntry
 			return nil, err
 		}
 		var user int64
-		if err := d.DB.R.QueryRowContext(ctx, `SELECT COALESCE(r.user_id, 0), COALESCE(NULLIF(u.name, ''), u.email, '')
-			FROM reprocess_runs r LEFT JOIN users u ON u.id = r.user_id WHERE r.id = ?`, members[0].ID).Scan(&user, &row.Who); err != nil {
+		var claude bool
+		if err := d.DB.R.QueryRowContext(ctx, `SELECT COALESCE(r.user_id, 0), COALESCE(NULLIF(u.name, ''), u.email, ''), r.via_claude
+			FROM reprocess_runs r LEFT JOIN users u ON u.id = r.user_id WHERE r.id = ?`, members[0].ID).Scan(&user, &row.Who, &claude); err != nil {
 			return nil, err
 		}
-		out = append(out, claudeEntry{at: at.Unix(), user: user, batch: row.ID, run: &row})
+		out = append(out, claudeEntry{at: at.Unix(), user: user, batch: row.ID, run: &row, claude: claude})
 	}
 	return out, nil
 }
@@ -298,32 +189,6 @@ func runWords(runs []api.Run, changed int) string {
 	return strings.ToUpper(words[:1]) + words[1:]
 }
 
-// pageNeed is the page asked for and how many of the newest changes it takes to
-// cut it, one past it telling whether there is an older one.
-func pageNeed(asked int) (page, need int) {
-	// Bounded so that the arithmetic cannot overflow.
-	page = min(max(asked, 0), 1<<20)
-	return page, claudeFirst + page*claudeStep + 1
-}
-
-// pageOf cuts one page from entries, newest first; ok is false for a first page
-// with nothing at all.
-func pageOf(entries []claudeEntry, page int) (shown []claudeEntry, more, ok bool) {
-	if len(entries) == 0 && page == 0 {
-		return nil, false, false
-	}
-	since := time.Now().Add(-claudeRecent).Unix()
-	from, to := 0, 0
-	for to < min(claudeFirst, len(entries)) && entries[to].at >= since {
-		to++
-	}
-	if page > 0 {
-		from = to + (page-1)*claudeStep
-		to = from + claudeStep
-	}
-	return entries[min(from, len(entries)):min(to, len(entries))], len(entries) > to, true
-}
-
 // mergeChanges puts the changes to lists and to attributes among entries, newest first.
 func mergeChanges(entries []claudeEntry, lists []taxonomy.Change, attrs []attrchange.Change) []claudeEntry {
 	for _, c := range lists {
@@ -375,7 +240,7 @@ func offFields(set attributes.Set) []string {
 	return out
 }
 
-// claudeRows words the entries of one page, in their order.
+// claudeRows words the entries, in their order.
 func (d *Docs) claudeRows(ctx context.Context, p authz.Principal, set attributes.Set, where string, args []any, entries []claudeEntry) ([]claudeChange, error) {
 	var batches []string
 	var singles []int64
@@ -410,7 +275,7 @@ func (d *Docs) claudeRows(ctx context.Context, p authz.Principal, set attributes
 	for _, c := range entries {
 		if l := c.list; l != nil {
 			row := claudeChange{ID: l.Batch, At: settingsTime(c.at), What: listWords(set, *l), Documents: count(l.Documents), Who: l.Who, Undone: l.Undone}
-			if !l.Undone && l.Action != taxonomy.ActionUndo && l.Action != taxonomy.ActionSplit {
+			if !l.Undone && l.Action != taxonomy.ActionSplit {
 				row.Undo = "/api/changes/" + l.Batch + "/undo"
 			}
 			rows = append(rows, row)
@@ -753,18 +618,9 @@ func listWords(set attributes.Set, c taxonomy.Change) string {
 		return "Merged " + one(c.OldName) + " into " + cmp.Or(to("", c.NewName), "another")
 	case taxonomy.ActionDelete:
 		return "Deleted " + one(c.OldName)
-	case taxonomy.ActionSplit:
-		return "Split " + one(c.NewName) + " off " + cmp.Or(to("", c.OldName), "another")
 	}
-	a, _ := set.ByKey(c.Kind)
-	switch {
-	// An account's new name can be hidden, so nothing says it was a delete.
-	case c.OldName == "" || c.NewName == "" && a.Kind == attributes.ID:
-		return "Undid a change to " + one(c.OldName)
-	case c.NewName == "":
-		return "Undid the deleting of " + one(c.OldName)
-	}
-	return "Undid the change of " + one(c.OldName) + " to " + inQuotes(c.NewName)
+	// A split, as no record of an undo is listed.
+	return "Split " + one(c.NewName) + " off " + cmp.Or(to("", c.OldName), "another")
 }
 
 // laterWords names the change to take back first, leaving out names the reader may not hear.
@@ -827,13 +683,6 @@ func attributeWords(c attrchange.Change) string {
 		return "Merged " + name + " into " + inQuotes(c.Into)
 	case "put_back":
 		return "Put back " + name
-	case "undo":
-		// Bringing back reads as the message of the undo did.
-		if was := c.New.Undid; was == "delete" || was == "merge" {
-			c.Action = was
-			return attributeUndoneWords(c)
-		}
-		return "Undid a change to " + name
 	}
 	switch p := c.New; {
 	case p.Name != nil && c.Old.Name != nil:

@@ -3,10 +3,11 @@ const { noSidewaysScroll, SOON } = require('./support/helpers');
 
 const row = (page, subject) => page.locator('.held-row', { hasText: subject });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const choice = (scope, name) => scope.getByRole('radio', { name: new RegExp(`^${name}`) });
 
 // Stands in for fields the server may send with held mail.
 async function holds(page, rows) {
-  await page.route('**/api/activity', async (route) => {
+  await page.route(/\/api\/activity(\?|$)/, async (route) => {
     const response = await route.fetch();
     const held = rows().map((m, i) => ({ id: 9000 + i, from: 'sam@example.net', subject: `Letter ${i}`, files: 1, received_at: '2026-03-04T12:00:00Z', ...m }));
     await route.fulfill({ response, json: { ...await response.json(), held } });
@@ -30,14 +31,14 @@ test('a stranger’s mail is shown as plain text and Discard is sent once', asyn
   const mail = row(page, subject);
   await expect(mail).toContainText('robin@example.net');
   await expect(mail.locator('img')).toHaveCount(0);
-  await expect(button(mail, 'Open')).toBeVisible();
   await button(mail, 'Discard').click();
   await expect(button(mail, 'Discard')).toBeDisabled();
-  await expect(button(mail, 'File once')).toBeDisabled();
+  await expect(button(mail, 'File…')).toBeDisabled();
   release();
-  await expect(mail).toHaveCount(0);
   await expect(page.locator('.toast')).toContainText('Message discarded');
   await expect(button(page.locator('.toast'), 'Undo')).toBeVisible();
+  // The row goes once the list has been read again, which can be slow.
+  await expect(mail).toHaveCount(0, { timeout: 20_000 });
   expect(drops).toBe(1);
 });
 
@@ -52,19 +53,32 @@ test('allowing the sender is offered only when it may be trusted', async ({ page
     { subject: long, reason: '' },
     { subject: 'Empty', reason: 'no_document', can_allow: true },
     { subject: 'Halfway', reason: 'failed', can_allow: true, filed: 1 },
+    { subject: 'Crowded', reason: 'in_part', can_allow: true, filed: 50 },
   ]);
   await page.goto('/#/activity');
+  await expect(row(page, 'Crowded')).toContainText('Not all of it was filed');
   await expect(row(page, 'Forged')).toContainText('May be forged');
   await expect(row(page, 'Empty')).toContainText('Nothing in it can be filed');
   await expect(row(page, 'Halfway')).toContainText('Partly filed: 1 document is in the archive.');
-  await expect(button(row(page, 'Stranger'), 'Allow sender…')).toBeVisible();
-  for (const subject of ['Forged', 'Refused', 'Nobody', 'Whole domain']) {
-    await expect(button(row(page, subject), 'File once')).toBeVisible();
-    await expect(button(row(page, subject), 'Allow sender…')).toHaveCount(0);
+  const dialog = page.getByRole('dialog');
+  await button(row(page, 'Stranger'), 'File…').click();
+  await expect(dialog.getByRole('radio')).toHaveCount(2);
+  await expect(choice(dialog, 'Only this email')).toBeChecked();
+  await expect(choice(dialog, 'Only this email')).toBeFocused();
+  await button(dialog, 'Close').click();
+  await expect(dialog).toHaveCount(0);
+  for (const subject of ['Refused', 'Nobody', 'Whole domain', 'Forged']) {
+    await button(row(page, subject), 'File…').click();
+    await expect(button(dialog, 'File once')).toBeVisible();
+    await expect(dialog.getByRole('radio')).toHaveCount(0);
+    await expect(button(dialog, 'Allow and file')).toHaveCount(0);
+    if (subject !== 'Forged') {
+      await button(dialog, 'Close').click();
+      await expect(dialog).toHaveCount(0);
+    }
   }
-  await noSidewaysScroll(page);
-  await button(row(page, 'Forged'), 'File once').click();
-  await expect(page.getByRole('dialog')).toContainText('may be forged');
+  await expect(dialog).toContainText(`${long}@example.net. It could not be checked that this sender really sent it, so it may be forged.`);
+  await expect(dialog.getByRole('combobox', { name: 'File as' })).toHaveAccessibleDescription('It is filed with this person’s permissions. The sender is not added to Who may send in.');
   await noSidewaysScroll(page);
 });
 
@@ -96,7 +110,8 @@ test('a held email opens as a page with its words as text, and its attachments a
   expectError(404, '/api/held/9000/files/1/preview');
 
   await page.goto('/#/activity');
-  await button(row(page, 'Two files'), 'Open').click();
+  // Anywhere on the row, not only its subject.
+  await row(page, 'Two files').click({ position: { x: 8, y: 8 } });
   await expect(page).toHaveURL(/#\/activity\/9000$/);
   await expect(page.locator('#page')).toBeFocused();
   const email = page.getByRole('region', { name: 'The email' });
@@ -215,22 +230,45 @@ test('allowing a sender and filing once say only what happens', async ({ page })
   const dialog = page.getByRole('dialog');
   const toast = page.locator('.toast');
 
-  // "File as" follows the text at once: nothing else is said in between.
-  await button(row(page, 'Hello'), 'File once').click();
-  await expect(dialog).toContainText('File this mail once?HelloThe sender is not listed under Who may send in.Mail from sam@example.net is filed with the permissions of the person you choose. The sender is not added to Who may send in.File as');
+  await button(row(page, 'Hello'), 'File…').click();
+  // Pressing a button of the row does not open the email.
+  await expect(page).toHaveURL(/#\/activity$/);
+  await expect(dialog).toContainText('sam@example.net. The sender is not listed under Who may send in.');
+  await expect(dialog).toContainText('It is filed with this person’s permissions.');
   await button(dialog, 'File once').click();
   await expect(toast).toContainText('The message gave no document to file, so it stays held');
-  await button(row(page, 'Hello'), 'File once').click();
+  await button(row(page, 'Hello'), 'File…').click();
   await button(dialog, 'File once').click();
   await expect(toast).toContainText('1 document sent for filing');
-  await button(row(page, 'Hello'), 'File once').click();
+  await button(row(page, 'Hello'), 'File…').click();
   await button(dialog, 'File once').click();
   await expect(toast).toContainText('2 documents sent for filing. Not all of the message was filed, so it stays held');
 
-  await button(row(page, 'Hello'), 'Allow sender…').click();
-  await expect(dialog).toContainText('Allow this sender?HelloThe sender is not listed under Who may send in.Mail from sam@example.net is filed with the permissions of the person you choose, and so is their other held mail and what they send later. Mail that fails the sender check stays held, as does held mail that cannot be filed whole.File as');
+  await button(row(page, 'Hello'), 'File…').click();
+  await expect(choice(dialog, 'Only this email')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(choice(dialog, 'This sender from now on')).toBeChecked();
+  await expect(button(dialog, 'File once')).toHaveCount(0);
+  await choice(dialog, 'Only this email').click();
+  await expect(button(dialog, 'File once')).toBeVisible();
+  await choice(dialog, 'This sender from now on').click();
+  await expect(choice(dialog, 'This sender from now on')).toContainText('Also files their other held mail and what they send later. Mail that fails the sender check, or cannot be filed whole, stays held.');
   await button(dialog, 'Allow and file').click();
   await expect(toast).toContainText('sam@example.net allowed. 3 documents sent for filing from 2 messages. 1 message stays held, not verified. 1 message stays held; its row says why.');
+});
+
+test('a row’s two buttons share a line, beside the words or under them', async ({ page, isMobile }) => {
+  await holds(page, () => [{ subject: 'Hello', reason: 'unknown', can_allow: true }]);
+  await page.goto('/#/activity');
+  const mail = row(page, 'Hello');
+  const [file, discard, words] = await Promise.all([button(mail, 'File…'), button(mail, 'Discard'), mail.locator('.grow')].map((l) => l.boundingBox()));
+  expect(discard.y).toBe(file.y);
+  if (isMobile) {
+    expect(file.y).toBeGreaterThanOrEqual(words.y + words.height);
+    expect(Math.abs(discard.width - file.width)).toBeLessThan(1);
+  } else {
+    expect(file.x).toBeGreaterThanOrEqual(words.x + words.width);
+  }
 });
 
 test('held mail is offered only to people who may add files, and a refusal says why', async ({ page, standin, expectError }) => {
@@ -241,7 +279,7 @@ test('held mail is offered only to people who may add files, and a refusal says 
   const { users } = await (await page.request.get('/api/users')).json();
   const robin = users.find((u) => u.name.startsWith('Robin'));
   await page.goto('/#/activity');
-  await button(row(page, subject), 'File once').click();
+  await button(row(page, subject), 'File…').click();
   const choices = page.getByRole('dialog').getByRole('combobox', { name: 'File as' }).locator('option');
   await expect(choices.filter({ hasText: 'Alex' })).toHaveCount(1);
   await expect(choices.filter({ hasText: robin.name })).toHaveCount(0);
@@ -259,15 +297,11 @@ test('a list of people that is slow shows as being fetched, and one that fails i
     await gate;
     await route.fulfill({ status: 500, json: { error: 'Something went wrong' } });
   });
-  // Both buttons ask.
-  expectError(500, '/api/users');
   expectError(500, '/api/users');
   await page.goto('/#/activity');
-  for (const name of ['File once', 'Allow sender…']) {
-    const choose = button(row(page, 'Waiting'), name);
-    await choose.click();
-    await expect(choose).toHaveAttribute('aria-busy', 'true');
-  }
+  const choose = button(row(page, 'Waiting'), 'File…');
+  await choose.click();
+  await expect(choose).toHaveAttribute('aria-busy', 'true');
   release();
   await expect(page.locator('.toast.bad')).toContainText('could not be loaded');
   await expect(page.getByRole('dialog')).toHaveCount(0);

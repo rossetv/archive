@@ -11,7 +11,7 @@ const badge = (page) => page.getByRole('navigation').getByLabel(/waiting$/);
 
 // Answers Activity with what the stand-in says, changed.
 async function answer(page, change) {
-  await page.route('**/api/activity', async (route) => {
+  await page.route('**/api/activity**', async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: change(await response.json()) });
   });
@@ -153,7 +153,7 @@ for (const user of ['sam', 'robin']) {
 
     test('is shown no rule and is not counted as owing one', async ({ page }) => {
       await page.goto('/#/activity');
-      await expect(page.getByRole('heading', { name: 'Recently added' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Lately' })).toBeVisible();
       await expect(lines(page)).toHaveCount(0);
       await expect(page.getByText(/clash|can’t work/)).toHaveCount(0);
       const me = await (await page.request.get('/api/me')).json();

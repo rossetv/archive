@@ -376,3 +376,31 @@ func TestReadsNeedViewAndTrashNeedsATrashPerm(t *testing.T) {
 		t.Errorf("Trash without trash perms = %v, want ErrForbidden", err)
 	}
 }
+
+func TestRowsAndFacetsAmongTheIDsStayInScope(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	ids := []int64{3, 6, 8, 1, 999} // 6 is Sam's, 8 is in the Trash
+	rows, err := s.RowsOf(ctx, alex, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int64
+	for _, r := range rows {
+		got = append(got, r.ID)
+	}
+	if !slices.Equal(got, []int64{3, 1}) {
+		t.Errorf("rows %v", got)
+	}
+	f, err := s.FacetsAmong(ctx, alex, query.Filter{}, ids)
+	if err != nil || f.Total != 2 || len(f.Sender) != 1 || f.Sender[0].Count != 1 {
+		t.Errorf("facets %+v, %v", f, err)
+	}
+	if f, err = s.FacetsAmong(ctx, alex, query.Filter{}, nil); err != nil || f.Total != 0 {
+		t.Errorf("among none: %+v, %v", f, err)
+	}
+	noView := authz.Principal{UserID: 1, Collections: []int64{1}}
+	if _, err := s.RowsOf(ctx, noView, ids); !errors.Is(err, ErrForbidden) {
+		t.Errorf("RowsOf = %v", err)
+	}
+}

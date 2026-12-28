@@ -12,7 +12,7 @@ import { drawBar, placeBar } from './document/bar.js';
 import { mountLine } from './document/line.js';
 import { mountCloseup } from './document/closeup.js';
 import { mountMarks } from './document/marks.js';
-import { mountHead } from './document/head.js';
+import { mountHead, shutQuestion } from './document/head.js';
 import { ownScroll } from './steps.js';
 import { takeSpot } from './library/context.js';
 import { askLeave } from './settings/ui.js';
@@ -21,9 +21,9 @@ import { askLeave } from './settings/ui.js';
 const wide = matchMedia('(width >= 1060px) and (height >= 500px)');
 const PARTS = [mountLine, mountCloseup, mountMarks, mountHead];
 // Where a value of the document can be typed.
-const FIELDS = ':is(.doc-side, .doc-top, .doc-sheet)';
-// The page, and the sheet of its details, which stands outside it.
-const fields = (mine, selector) => [mine.root, mine.sheet?.panel].flatMap((el) => (el ? [...el.querySelectorAll(`${FIELDS} ${selector}`)] : []));
+const FIELDS = ':is(.doc-side, .doc-top, .doc-sheet, .ask-sheet)';
+// The page, and the sheets of its details and its question, which stand outside it.
+const fields = (mine, selector) => [mine.root, mine.sheet?.panel, mine.asking?.panel].flatMap((el) => (el ? [...el.querySelectorAll(`${FIELDS} ${selector}`)] : []));
 
 export async function render(root, params, ctx) {
   const query = new URLSearchParams(location.hash.split('?')[1] || '');
@@ -56,6 +56,7 @@ export function destroy() {
   removeEventListener('archive:uploaded', reread);
   clearTimeout(st.timer);
   st.waiting?.();
+  shutQuestion(st);
   endParts();
   endPages();
   clear(st.ctx.barHost);
@@ -175,6 +176,7 @@ function missing(problem) {
   // Nothing is left to save to, so closing the sheet must not hand a box over.
   fields(st, ':is(input, textarea)').forEach((el) => { el.dataset.done = 'true'; });
   st.sheet?.close();
+  shutQuestion(st);
   clear(st.root).append(h('div', { class: 'column' }, h('div', { class: 'empty' }, icon('document', 'xl'),
     h('h2', null, problem ? 'This document can’t be shown' : 'This document isn’t here'),
     h('p', null, problem || 'It may have moved to a collection you can’t see, or been deleted.'),

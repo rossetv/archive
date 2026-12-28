@@ -83,11 +83,11 @@ func TestTheUndoOfAnAddWithValuesWaitsForAConfirmation(t *testing.T) {
 	e := newAttrEnv(t)
 	key := e.add(t, "Colour", "text")
 	e.write(t, key, "green")
-	act := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil))
-	if act.People == nil || len(act.People.Rows) != 1 || act.People.Rows[0].What != "Added the attribute ‘Colour’" || act.People.Rows[0].Who == "" {
-		t.Fatalf("people: %+v", act.People)
+	rows := e.peopleRows(t)
+	if len(rows) != 1 || rows[0].What != "Added the attribute ‘Colour’" || rows[0].Who == "" {
+		t.Fatalf("people: %+v", rows)
 	}
-	undo := act.People.Rows[0].Undo
+	undo := rows[0].Undo
 	body := e.ok(t, 409, "POST", undo, "")
 	if !strings.Contains(body, `"impact":{"documents":1`) || !e.exists(t, key) {
 		t.Fatalf("unconfirmed undo: %s", body)
@@ -111,8 +111,8 @@ func TestWhoeverSeesNoTrashIsNotToldWhatItHoldsAndCanStillUndoAnAdd(t *testing.T
 	e.ok(t, 200, "PATCH", docPath(trashed, ""), fmt.Sprintf(`{"attributes":{%q:{"text":"red"}}}`, key))
 	e.trashDoc(t, trashed)
 	e.blindToTrash(t)
-	act := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil))
-	undo := act.People.Rows[0].Undo
+	rows := e.peopleRows(t)
+	undo := rows[0].Undo
 	for _, got := range []string{e.ok(t, 409, "DELETE", "/api/attributes/"+key, ""), e.ok(t, 409, "POST", undo, "")} {
 		if !strings.Contains(got, `"documents":1`) || strings.Contains(got, "in_trash") || !strings.Contains(got, "may be more in the Trash") {
 			t.Errorf("%s", got)
@@ -128,8 +128,8 @@ func TestTheCountOfADeleteIsNotShownToWhoeverSeesNoTrash(t *testing.T) {
 	e.trashDoc(t, e.AlexDoc)
 	e.ok(t, 204, "DELETE", "/api/attributes/"+key+"?confirm=1", "")
 	deleted := func() int {
-		act := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil))
-		return act.People.Rows[0].Documents
+		rows := e.peopleRows(t)
+		return rows[0].Documents
 	}
 	if got := deleted(); got != 1 {
 		t.Fatalf("with the Trash: %d", got)
@@ -276,9 +276,9 @@ func TestAChangeToAnAccountTheReaderMayNotKnowNamesNoAccount(t *testing.T) {
 		e.exec(t, `UPDATE documents SET trashed_at = 1 WHERE id IN (SELECT document_id FROM document_values WHERE printed = ?)`, d)
 	}
 	e.exec(t, `UPDATE groups SET perms = perms & ~? WHERE name = 'Alex group'`, int(trashPerms))
-	act := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil))
-	if act.People == nil || len(act.People.Rows) != 1 || act.People.Rows[0].What != "Renamed an account" {
-		t.Errorf("%+v", act.People)
+	rows := e.peopleRows(t)
+	if len(rows) != 1 || rows[0].What != "Renamed an account" {
+		t.Errorf("%+v", rows)
 	}
 }
 
@@ -354,13 +354,13 @@ func TestNoChangeListedCountsDocumentsForWhoeverSeesNoTrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.ok(t, 204, "DELETE", "/api/attributes/"+key+"?confirm=1", "")
-	act := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil))
-	deleted := slices.IndexFunc(act.People.Rows, func(r api.ChangeRow) bool { return strings.HasPrefix(r.What, "Deleted the attribute") })
-	e.ok(t, 200, "POST", act.People.Rows[deleted].Undo, "")
+	rows := e.peopleRows(t)
+	deleted := slices.IndexFunc(rows, func(r api.ChangeRow) bool { return strings.HasPrefix(r.What, "Deleted the attribute") })
+	e.ok(t, 200, "POST", rows[deleted].Undo, "")
 
 	counts := func() (out []string) {
-		act := decodeInto[api.ActivityResponse](t, e.call(e.Alex, "GET", "/api/activity", nil))
-		for _, r := range act.People.Rows {
+		rows := e.peopleRows(t)
+		for _, r := range rows {
 			if r.Documents != 0 {
 				out = append(out, r.What)
 			}
@@ -372,8 +372,8 @@ func TestNoChangeListedCountsDocumentsForWhoeverSeesNoTrash(t *testing.T) {
 		}
 		return out
 	}
-	// The delete, its undo and a list change by a person, and one by Claude.
-	if got := counts(); len(got) != 4 {
+	// The delete and a list change by a person, and one by Claude.
+	if got := counts(); len(got) != 3 {
 		t.Fatalf("with the Trash, counted: %q", got)
 	}
 	e.blindToTrash(t)

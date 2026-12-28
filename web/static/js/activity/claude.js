@@ -1,64 +1,38 @@
-// What was changed, by Claude and by people in Settings, each with Undo. Names in it come from documents, so
+// What can be done with a change, made by Claude or by a person in Settings. Names in it come from documents, so
 // they are only ever set as text.
 import { busy } from '../api.js';
 import { h } from '../dom.js';
-import { when } from '../common.js';
 import { act, load } from '../activity.js';
-import { lossLines, seesTrash } from '../settings/attribute-delete.js';
+import { lossLines } from '../settings/attribute-delete.js';
 import { changes, restPress, takeUp } from '../settings/reprocess.js';
 import { dialog, submitter } from '../settings/ui.js';
 import { A } from './ui.js';
 
-const plural = (n) => (n === 1 ? '1 document' : `${n} documents`);
+export const plural = (n) => (n === 1 ? '1 document' : `${n} documents`);
 
-// The lists, each read a page at a time: what to ask the server for, what it answers with and the heading.
-export const LISTS = [
-  { asks: 'claude', answers: 'claude', heading: 'Changed by Claude' },
-  { asks: 'edits', answers: 'claude_edits', heading: 'Details edited by Claude' },
-  { asks: 'people', answers: 'people', heading: 'Changed in Settings' },
-];
-
-export function changedByClaude({ asks, answers, heading }) {
-  const changed = A.st.data[answers];
-  if (!changed) return null;
-  return h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, heading),
-    changed.rows.length ? h('div', { class: 'card list-card' }, changed.rows.map(row)) : null,
-    pages(asks, changed.more));
-}
-
-function pages(asks, more) {
-  const page = A.st.pages[asks] || 0;
-  if (!page && !more) return null;
-  const turn = (to, act, label) => h('button', { type: 'button', class: 'btn small', 'data-act': act,
-    onclick: (e) => busy(e.currentTarget, () => { A.st.pages[asks] = to; return load(); }) }, label);
-  const el = h('p', { class: 'changed-pages' }, page > 0 && turn(page - 1, 'newer', 'Newer'), more && turn(page + 1, 'older', 'Older'));
-  el.dataset.key = 'pages';
-  el.dataset.as = JSON.stringify([page, more]);
-  return el;
-}
-
-function row(r) {
-  // A count of none may stand for one that is only in the Trash, which not every reader is told.
+// What stands after a change's time and count.
+export function states(r) {
   const again = r.again || [];
   // Where no price is known, the tokens it would still send stand in for one.
   const tokens = again.filter((a) => !a.known && a.rest).map((a) => `${a.do === 'retry' ? 'Trying again' : 'Carrying on'} would send about ${a.rest} more`);
-  const about = [r.documents ? plural(r.documents) : seesTrash(A.st.ctx) && 'No documents', when(r.at), r.who,
-    again.some((a) => a.do === 'carry_on') && 'Stopped', again.some((a) => a.do === 'retry') && 'Some got no answer', ...tokens,
+  return [again.some((a) => a.do === 'carry_on') && 'Stopped', again.some((a) => a.do === 'retry') && 'Some got no answer', ...tokens,
     r.replaced && 'Changed since',
-    r.undo && A.st.reach.has(r.id) && 'Some documents are not yours to change'].filter(Boolean).join(' · ');
+    r.undo && A.st.reach.has(r.id) && 'Some documents are not yours to change'].filter(Boolean);
+}
+
+export function buttons(r) {
+  if (!r.run && !r.undo && !r.undone) return [];
+  const again = r.again || [];
   const what = `changed-${r.id}`;
-  const el = h('div', { class: 'li col changed' },
-    h('div', { class: 'grow' }, h('div', { class: 't', id: what }, h('bdi', null, r.what)), h('div', { class: 's' }, about)),
-    (r.run || r.undo || r.undone) && h('div', { class: 'acts' },
-      again.map((a) => h('button', { type: 'button', class: 'btn small', 'data-act': `${a.do}-${a.id}`, 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => carry(r, a)) },
-        restPress(`${a.do === 'retry' ? 'Try those again' : 'Carry on'}${again.length > 1 ? `: ${a.name}` : ''}`, a))),
-      r.run && (r.documents || !again.length) && h('button', { type: 'button', class: 'btn small ghost', 'data-act': 'see', 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => see(r)) }, 'See what changed'),
-      r.undo
-        ? h('button', { type: 'button', class: 'btn small', 'data-act': 'undo', 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => undo(r)) }, 'Undo')
-        // Takes the keyboard from the button it replaces.
-        : r.undone && h('span', { class: 'fn t2', 'data-act': 'undo', tabindex: '-1' }, 'Undone')));
-  el.dataset.as = JSON.stringify([r.what, about, r.undo, r.undone, again]);
-  return el;
+  return [
+    ...again.map((a) => h('button', { type: 'button', class: 'btn small', 'data-act': `${a.do}-${a.id}`, 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => carry(r, a)) },
+      restPress(`${a.do === 'retry' ? 'Try those again' : 'Carry on'}${again.length > 1 ? `: ${a.name}` : ''}`, a))),
+    r.run && (r.documents || !again.length) && h('button', { type: 'button', class: 'btn small ghost', 'data-act': 'see', 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => see(r)) }, 'See what changed'),
+    r.undo
+      ? h('button', { type: 'button', class: 'btn small', 'data-act': 'undo', 'aria-describedby': what, onclick: (e) => busy(e.currentTarget, () => undo(r)) }, 'Undo')
+      // Takes the keyboard from the button it replaces.
+      : r.undone && h('span', { class: 'chg-undone fn t2', 'data-act': 'undo', tabindex: '-1' }, 'Undone'),
+  ].filter(Boolean);
 }
 
 // The message said last, which the next one takes the place of.
@@ -79,12 +53,12 @@ function goesOn(ctx, words) {
 
 async function carry(r, a) {
   const { ctx } = A.st;
-  const rowsNow = () => [...document.querySelectorAll('.li.changed')];
-  const at = rowsNow().findIndex((el) => el.dataset.key === r.id);
+  const rowsNow = () => [...document.querySelectorAll('[data-change]')];
+  const at = rowsNow().findIndex((el) => el.dataset.change === r.id);
   const pressed = `${a.do}-${a.id}`;
   // Where the row goes as the list is drawn anew, the keyboard in it would be put on another change's button.
   // It leaves before the press is sent, since the list is also read by the clock, and again for one who went back.
-  const letGo = () => { if (document.activeElement?.closest('.li.changed')?.dataset.key === r.id) document.activeElement.blur(); };
+  const letGo = () => { if (document.activeElement?.closest('[data-change]')?.dataset.change === r.id) document.activeElement.blur(); };
   letGo();
   const went = await takeUp(ctx, a.id, a.do === 'retry' ? 'retry' : 'carry-on', { rest: a.rest });
   letGo();
@@ -93,9 +67,9 @@ async function carry(r, a) {
   // Back on the button where it is still there, else on what is named where it was.
   if (!A.st || (document.activeElement && document.activeElement !== document.body)) return;
   const rows = rowsNow();
-  const same = rows.find((el) => el.dataset.key === r.id);
+  const same = rows.find((el) => el.dataset.change === r.id);
   const button = same?.querySelector(`[data-act="${pressed}"]`);
-  const target = button || (same || rows[Math.min(at, rows.length - 1)])?.querySelector('.t') || document.querySelector('#page h1');
+  const target = button || (same || rows[Math.min(at, rows.length - 1)])?.querySelector('.what') || document.querySelector('#page h1');
   if (!target) return;
   if (!button) target.tabIndex = -1;
   target.focus({ preventScroll: true });

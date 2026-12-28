@@ -3,6 +3,9 @@ const { addDocument } = require('./support/documents');
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUQAAAABJRU5ErkJggg==', 'base64');
 
+// The documents of `recent` as Activity's one list holds them.
+const answer = (data) => ({ ...data, lately: { entries: data.recent.map((d) => ({ at: d.added_at, document: d })), more: false, changes: false } });
+
 test('Activity shows each first page, and a refresh keeps them without asking again', async ({ page }) => {
   const asked = [];
   await page.route('**/api/documents/*/thumb*', (route) => {
@@ -14,7 +17,7 @@ test('Activity shows each first page, and a refresh keeps them without asking ag
     processing: [doc(1, { status: 'processing', step: 1 })], processing_total: 1, needs_look: [], needs_look_total: 0,
     recent: [doc(2), doc(3, { status: 'needs', cause: 'locked' })], held: [], warnings: [], rules_need: [],
   };
-  await page.route('**/api/activity', (route) => route.fulfill({ json: data }));
+  await page.route('**/api/activity', (route) => route.fulfill({ json: answer(data) }));
   await page.goto('/#/activity');
   const picture = page.locator('.entry .thumb.has-image img');
   await expect(picture).toHaveCount(1);
@@ -32,7 +35,7 @@ test('a refresh keeps the keyboard on the same document, and on no other once it
   await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
   const doc = (id, added = '2026-01-05T12:00:00Z') => ({ id, title: `Letter ${id}`, file: `letter-${id}.pdf`, status: 'ready', pages: 1, added_at: added });
   const data = { processing: [], processing_total: 0, needs_look: [], needs_look_total: 0, recent: [doc(1), doc(2), doc(3)], held: [], warnings: [], rules_need: [] };
-  await page.route('**/api/activity', (route) => route.fulfill({ json: data }));
+  await page.route('**/api/activity', (route) => route.fulfill({ json: answer(data) }));
   await page.goto('/#/activity');
   const row = (title) => page.getByRole('link', { name: title });
   await row('Letter 2').focus();
@@ -46,7 +49,7 @@ test('a refresh keeps the keyboard on the same document, and on no other once it
   data.recent = [doc(4), doc(5), doc(1), doc(3)];
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   await expect(row('Letter 2')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Recently added' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Lately' })).toBeFocused();
 });
 
 test.describe('the Trash', () => {

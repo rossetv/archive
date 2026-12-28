@@ -75,7 +75,7 @@ func TestANumberPrintedPlainlyKeepsTheSnippetAtTheWords(t *testing.T) {
 		marked []string
 	}{
 		"boiler 2024":  {1, []string{"boiler", "2024"}},
-		"invoice 2024": {2, []string{"Invoice", "2024"}},
+		"invoice 2024": {2, []string{"2024", "Invoice", "2024"}},
 		"meter 2024":   {3, []string{"meter"}},
 	} {
 		hits, err := find(ctx, d.R, alex, query.Filter{Q: q}, 10, 0)

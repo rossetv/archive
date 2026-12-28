@@ -5,7 +5,7 @@ import { put, T, M, plain, resetFilters, S } from './library/state.js';
 import { load, openView, goTo, writeAddress, keepPlace, keepAnswer, restore, onVisibility, onPopstate } from './library/data.js';
 import { drawRail } from './library/rail.js';
 import { emptyArchive, drawMain, redrawMain } from './library/main-view.js';
-import { drawPreview, loadShot, markShown } from './library/preview.js';
+import { drawPreview, loadShot, markShown, shownByDefault } from './library/preview.js';
 import { tilePictures, markStuck } from './library/list.js';
 import { searchBar, drawBarCount, focusSearch } from './library/search.js';
 import { releaseCard } from './library/arrivals.js';
@@ -14,6 +14,8 @@ import { longPress } from './library/select.js';
 import { listen, dropEvents } from './library/drop.js';
 import { setPlace, getSort } from './library/context.js';
 import { onKey } from './library/keys.js';
+import { searchPanel, outside } from './library/panel.js';
+import { sync, stop } from './library/meaning.js';
 
 // keep: the ids of the documents that have not changed, when the same list is drawn again.
 export function drawAll(keep) {
@@ -24,21 +26,27 @@ export function drawAll(keep) {
     return drawBar();
   }
   if (!T.lib.isConnected) put(T.root, T.lib);
+  // Before anything is drawn from it: what was answered this visit stands at once.
+  sync();
   drawRail();
   if (keep) redrawMain(keep);
   else drawMain();
   // Drawing the preview again would blink its picture.
-  if (!keep?.has(T.current ?? T.docs.find((d) => d.status === 'ready')?.id)) drawPreview();
+  if (!keep?.has(T.current ?? shownByDefault()?.id)) drawPreview();
   drawBar();
 }
 
 export async function render(root, params, c) {
   // Linked in the page already: asked for again only if that failed.
-  ['library', 'lib-filters', 'lib-select', 'arrivals'].forEach((name) => loadStyles(name));
+  ['library', 'lib-filters', 'lib-select', 'search', 'arrivals'].forEach((name) => loadStyles(name));
   M.ctx = c;
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,
     marks: [], picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
+    // The search panel: the search being typed, its last answer, what is lit and what is on its way.
+    read: null, answer: null, lit: 0, doc: -1, aborter: null, reading: null, listing: null, shut: false,
+    // What is close in meaning to it, and whether Enter waits for the first of that.
+    close: null, follow: false,
     query: null, seen: '', busy: false, news: 0, covered: 0, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(), told: '', all: null, unchecked: false, card: null, late: false,
   });
   const place = openView();
@@ -51,9 +59,13 @@ export async function render(root, params, c) {
   // Lasts as long as the screen does: a screen reader hears only what changes in an element already there.
   T.said = h('p', { class: 'vh', role: 'status' });
   put(root, T.lib);
-  put(T.barHost, T.searchEl, T.said);
+  T.panel = searchPanel();
+  put(T.barHost, T.searchEl, T.panel, T.said);
   drawBarCount();
 
+  listen(document, 'pointerdown', outside, true);
+  listen(window, 'wheel', outside, { passive: true });
+  listen(window, 'touchmove', outside, { passive: true });
   listen(window, 'archive:search', (e) => { e.preventDefault(); focusSearch(); });
   if (searchAsked()) focusSearch();
   listen(window, 'resize', placeBar);
@@ -104,6 +116,8 @@ export function destroy() {
   keepPlace();
   keepAnswer();
   M.seq++;
+  T.aborter?.abort();
+  stop();
   Object.values(M.timers).forEach(clearTimeout);
   M.timers = {};
   M.stops.forEach((f) => f());
@@ -111,6 +125,7 @@ export function destroy() {
   if (T.barHost) clear(T.barHost);
   document.getElementById('app').classList.remove('choosing');
   document.documentElement.style.removeProperty('--bar-shift');
-  T.lib = T.main = T.rail = T.preview = T.barHost = T.input = null;
+  T.lib = T.main = T.rail = T.preview = T.barHost = T.input = T.panel = null;
+  T.read = T.answer = T.aborter = null;
   T.onFilters = null;
 }

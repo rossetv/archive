@@ -1,5 +1,6 @@
 // What the Library leaves for later, in sessionStorage, for one person until they sign out:
 // the list it last showed (the document page steps through it) and the place to come back to.
+// Activity keeps its place here too, under the same rules.
 //
 // setList({ids, query, cursor, total}): ids in the order shown; query is the /api/documents query string that
 //   made them, without a cursor; cursor is '' at the end, else GET /api/documents?${query}&cursor=${cursor}
@@ -11,6 +12,7 @@ import { me } from '../shell.js';
 
 const LIST = 'archive-list';
 const PLACE = 'archive-place';
+const ACTIVITY = 'archive-activity';
 const SORT = 'archive-sort';
 const SPOT = 'archive-spot';
 
@@ -34,6 +36,8 @@ export const clearList = () => session.drop(LIST);
 // The place is {query, count, y, current}.
 export const setPlace = (place) => keep(PLACE, place);
 export const getPlace = () => kept(PLACE);
+export const setActivity = (place) => keep(ACTIVITY, place);
+export const getActivity = () => kept(ACTIVITY);
 
 // The order last picked in the sort menu, or null.
 export const setSort = (sort) => keep(SORT, sort);
@@ -65,6 +69,7 @@ export function forget() {
   answer = null;
   clearList();
   session.drop(PLACE);
+  session.drop(ACTIVITY);
   session.drop(SORT);
   session.drop(SPOT);
   session.drop(PERSON);

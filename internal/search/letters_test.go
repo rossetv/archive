@@ -42,9 +42,9 @@ func TestAWordFoundByItsPlainLettersIsMarkedAsWritten(t *testing.T) {
 		marked, page []string
 	}{
 		"lodz":         {1, []string{"Łódź"}, []string{"Łódź"}},
-		"invoice lodz": {1, []string{"Łódź"}, []string{"invoice", "Łódź"}},
-		"orzel":        {2, []string{"Orzeł"}, nil},
-		"invoic orzel": {2, []string{"Orzeł", "invoice"}, nil},
+		"invoice lodz": {1, []string{"invoice", "Łódź"}, []string{"invoice", "Łódź"}},
+		"orzel":        {2, nil, nil}, // a title is not quoted under itself
+		"invoic orzel": {2, nil, nil},
 	} {
 		hits, err := find(ctx, d.R, alex, query.Filter{Q: q}, 10, 0)
 		if err != nil || len(hits) != 1 || hits[0].DocID != want.doc {

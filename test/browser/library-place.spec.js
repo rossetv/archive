@@ -93,15 +93,15 @@ async function leftLibrary(page) {
 }
 const KEPT = ['archive-list', 'archive-place', 'archive-person'];
 const stored = (page) => page.evaluate((keys) => keys.filter((k) => sessionStorage.getItem(k) !== null), KEPT);
-const search = (page) => page.getByRole('searchbox', { name: 'Search' });
+const search = (page) => page.getByRole('combobox', { name: 'Search' });
 async function searched(page) {
   await answerFirstPages(page);
   await page.goto('/#/library');
   // A phone's Search pressed before the list is there is not heard.
   await expect(rows(page).first()).toBeVisible();
   const box = await searchBox(page);
-  // Both are waited for: one still on its way as the session ends is refused, which the browser logs.
-  const found = ['/api/documents', '/api/facets'].map((path) => page.waitForResponse((r) => {
+  // All are waited for: one still on its way as the session ends is refused, which the browser logs.
+  const found = ['/api/documents', '/api/facets', '/api/search/close'].map((path) => page.waitForResponse((r) => {
     const url = new URL(r.url());
     return url.pathname === path && url.searchParams.get('q') === 'water';
   }));
@@ -147,6 +147,77 @@ test.describe('signing in after a session expired', () => {
       await signIn(page, standin, who);
       await expect(page.locator('#q')).toHaveValue(q);
       await expect(page).toHaveURL(q ? /#\/library\?q=water$/ : /#\/library$/);
+    });
+  }
+
+  // listed: the words had been read, and only what is close by meaning was still to be asked for.
+  // left: the Library is left while the question is up, so nothing is to be sent at all.
+  for (const [name, listed, left] of [
+    ['words waiting to be read are sent only once signed in again', false, false],
+    ['words waiting to be heard by meaning are sent only once signed in again', true, false],
+    ['words waiting to be read are dropped where the Library was left at the question', false, true],
+  ]) {
+    test(name, async ({ page, standin, expectError }) => {
+      await answerFirstPages(page);
+      await page.clock.install();
+      await page.goto('/#/library');
+      await expect(rows(page).first()).toBeVisible();
+      const box = await searchBox(page);
+      // The waits after a key run out only where the test lets the time pass.
+      await page.clock.pauseAt(Date.now() + 60_000);
+      const sent = [];
+      page.on('request', (r) => { if (r.url().includes('/api/search/')) sent.push(new URL(r.url()).pathname); });
+      const end = async () => {
+        await page.context().clearCookies();
+        expectError(401, '/api/trash');
+        await ask(page, '/api/trash');
+        await expect(page.getByRole('dialog', { name: 'Sign in again' })).toBeVisible();
+      };
+      if (listed) {
+        // Fetched while signed in, and let in under the question.
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        let fetched;
+        const answered = new Promise((resolve) => { fetched = resolve; });
+        const facets = page.waitForResponse((r) => r.url().includes('/api/facets?') && r.url().includes('q=water'));
+        await page.route(/\/api\/documents\?.*q=water/, async (route) => {
+          const response = await route.fetch();
+          fetched((await response.json()).documents.length);
+          await held;
+          await route.fulfill({ response });
+        });
+        await box.fill('water');
+        // Long enough for the words to be read, and not for them to be heard by meaning.
+        await page.clock.runFor(200);
+        const found = await answered;
+        await facets;
+        await end();
+        release();
+        await expect(rows(page)).toHaveCount(found);
+      } else {
+        await box.fill('water');
+        await end();
+      }
+      const before = sent.length;
+      // Past the wait after the last key, at the end of which either would be sent.
+      await page.clock.runFor(1500);
+      // Whatever was sent by then has been heard of once a later request is answered.
+      await page.evaluate(() => fetch('/healthz'));
+      expect(sent.slice(before)).toEqual([]);
+      await page.clock.resume();
+      if (left) {
+        // Refused too, and held at the same question.
+        expectError(401, '/api/trash');
+        await page.evaluate(() => { location.hash = '#/trash'; });
+        await signIn(page.getByRole('dialog', { name: 'Sign in again' }), standin, 'alex');
+        await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+        expect(sent.slice(before)).toEqual([]);
+        return;
+      }
+      const wanted = listed ? '/api/search/close' : '/api/search/read';
+      const next = page.waitForRequest((r) => new URL(r.url()).pathname === wanted);
+      await signIn(page.getByRole('dialog', { name: 'Sign in again' }), standin, 'alex');
+      await next;
     });
   }
 });
@@ -242,6 +313,7 @@ for (const [how, width] of [['the Search button', 390], ['the / key', 1280]]) {
     arrive();
     await expect(page.locator('#q')).toBeFocused();
     await expect(page.locator('#q')).toHaveValue('wat');
+    await expect(page.locator('#search-panel')).toBeVisible();
     // The filter that came with the address is still on.
     await expect(page).toHaveURL(/type=1/);
   });
@@ -299,7 +371,7 @@ test('a search that fails says so, and the old rows are not passed off as its an
   fail = false;
   await alert.getByRole('button', { name: 'Try again' }).click();
   await expect(alert).toHaveCount(0);
-  await expect(page.getByText('Best matches')).toBeVisible();
+  await expect(page.getByText('With your words')).toBeVisible();
 });
 
 test('a refusal with no full stop does not run into the next sentence', async ({ page, expectError }) => {
@@ -317,7 +389,7 @@ test.describe('someone who may only view', () => {
   test('finds the chosen order behind a link with none, and behind Activity after a reload', async ({ page }) => {
     // Nothing to review, so Activity offers the list instead.
     await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
-    await page.route('**/api/activity', async (route) => {
+    await page.route('**/api/activity**', async (route) => {
       const response = await route.fetch();
       const json = await response.json();
       await route.fulfill({ response, json: { ...json, needs_look: [{ id: 1, title: 'Letter', file: 'a.pdf', status: 'needs', cause: 'failed' }], needs_look_total: 1 } });

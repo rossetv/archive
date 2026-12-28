@@ -4,6 +4,7 @@ import { leave } from '../sheet.js';
 import { T, selectionOn, filterCount } from './state.js';
 import { drawBarCount, nothingToSearch } from './search.js';
 import { selectionBar } from './select.js';
+import { place as placePanel } from './panel.js';
 
 export function drawBar() {
   if (!T.barHost) return;
@@ -17,7 +18,7 @@ export function drawBar() {
     return placeBar();
   }
   // Never taken out and put back: that would drop the focus and replay the entrance.
-  if (!T.barHost.contains(T.searchEl)) T.barHost.append(T.searchEl, T.said);
+  if (!T.barHost.contains(T.searchEl)) T.barHost.append(T.searchEl, T.panel, T.said);
   const old = T.barHost.querySelector('.selection:not(.leaving)');
   const tools = selectionOn() ? selectionBar() : null;
   if (old && old !== tools) {
@@ -54,6 +55,7 @@ export function placeBar() {
       if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.add('tight');
     }
   }
+  placePanel();
 }
 
 // Messages stand over the list, as the bars do: how far its middle is from the window's.

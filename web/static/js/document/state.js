@@ -25,8 +25,8 @@ export function discard(key) {
   // What the server holds may not be what the page shows.
   if (st.unsure) load();
   // Nothing the field's boxes hold is sent from here on, not even by a blur that has not run yet.
-  // The sheet of the details stands outside the page.
-  for (const box of [st.root, st.sheet?.panel].flatMap((el) => (el ? [...el.querySelectorAll('[data-field]')] : []))) {
+  // The sheets of the details and of the question stand outside the page.
+  for (const box of [st.root, st.sheet?.panel, st.asking?.panel].flatMap((el) => (el ? [...el.querySelectorAll('[data-field]')] : []))) {
     if (box.dataset.field !== key) continue;
     if (box.matches('textarea')) box.value = box.defaultValue = st.doc[key] || '';
     else {

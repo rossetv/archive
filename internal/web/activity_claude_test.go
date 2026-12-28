@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,25 +33,28 @@ func (e *docsEnv) sender(t *testing.T, doc int64, name string) int64 {
 	return id
 }
 
+type claudeChanges struct{ Rows []claudeChange }
+
+// claudeRows are the changes by Claude that Activity lists for user.
 func (e *docsEnv) claudeRows(t *testing.T, user int64) []claudeChange {
 	t.Helper()
-	out := e.claudeAnswer(t, user, "")
-	return bothLists(out.Claude, out.Edits)
+	return claudesAmong(e.latelyAnswer(t, user, "?show=changes&count=1000"))
 }
 
-// changed is both of p's lists, for what holds whichever a change is in.
+// changed is claudeRows for a principal nobody signs in as.
 func (e *docsEnv) changed(ctx context.Context, p authz.Principal) (*claudeChanges, error) {
-	matter, edits, err := e.D.claudeChanged(ctx, p, 0, 0)
-	if rows := bothLists(matter, edits); rows != nil {
+	l, err := e.D.lately(ctx, p, "changes", latelyMost, 0)
+	if rows := claudesAmong(l); rows != nil {
 		return &claudeChanges{Rows: rows}, err
 	}
 	return nil, err
 }
 
-func bothLists(lists ...*claudeChanges) (rows []claudeChange) {
-	for _, l := range lists {
-		if l != nil {
-			rows = append(rows, l.Rows...)
+func claudesAmong(l api.Lately) (rows []claudeChange) {
+	for _, x := range l.Entries {
+		if c := x.Change; c != nil && c.Claude {
+			rows = append(rows, claudeChange{ID: c.ID, At: c.At, What: c.What, Documents: c.Documents, Who: c.Who, Trash: c.Trash,
+				Undone: c.Undone, Undo: c.Undo, Replaced: c.Replaced, Run: c.Run, Again: c.Again})
 		}
 	}
 	return rows
@@ -159,6 +163,43 @@ func TestActivityNamesPeopleOnlyWhereSeveralUseClaude(t *testing.T) {
 	}
 }
 
+func TestActivityNamesARunByClaudeAsItDoesClaudesOtherChanges(t *testing.T) {
+	// other made an ordinary change by Claude, beside Alex's run by Claude.
+	for _, other := range []string{"Alex", "Robin"} {
+		e := newReprocessEnv(t)
+		run := e.press(t, "Money: amounts in words")
+		e.wrote(t, run.ID, e.AlexDoc)
+		e.ok(t, 200, "POST", fmt.Sprintf("/api/reprocess/%d/stop", run.ID), "")
+		user := map[string]int64{"Alex": e.Alex, "Robin": e.Robin}[other]
+		doc := e.addDoc(t, user, e.AlexCol, "Bill", "application/pdf", strings.Repeat("b", 64))
+		if err := e.D.Store.MoveToTrash(context.Background(), claudeFor(user, e.AlexCol), doc); err != nil {
+			t.Fatal(err)
+		}
+		names := func() (ran, changed string) {
+			for _, r := range e.claudeRows(t, e.Alex) {
+				if r.Run != 0 {
+					ran = r.Who
+				} else {
+					changed = r.Who
+				}
+			}
+			return ran, changed
+		}
+		// A run a person started keeps its name.
+		if got := e.activity(t); len(got) != 1 || got[0].Who != "Alex" {
+			t.Fatalf("a person's run: %+v", got)
+		}
+		e.exec(t, `UPDATE reprocess_runs SET via_claude = 1`)
+		want := [2]string{}
+		if other == "Robin" {
+			want = [2]string{"Alex", "Robin"}
+		}
+		if ran, changed := names(); ran != want[0] || changed != want[1] {
+			t.Errorf("Claude used by Alex and %s: run %q, change %q, want %q", other, ran, changed, want)
+		}
+	}
+}
+
 func TestUndoOfAListChangeFromActivity(t *testing.T) {
 	e := newDocsEnv(t)
 	ctx := context.Background()
@@ -219,25 +260,6 @@ func TestActivitySaysWhenALaterChangeStandsOverAnEdit(t *testing.T) {
 	}
 	if len(rows) != 2 || offered != 1 || replaced != 1 {
 		t.Errorf("rows: %+v", rows)
-	}
-}
-
-func TestActivityListsFiveChangesUntilAskedForOlderOnes(t *testing.T) {
-	e := newDocsEnv(t)
-	ctx := context.Background()
-	for i := range 6 {
-		doc := e.addDoc(t, e.Alex, e.AlexCol, fmt.Sprint("Bill ", i), "application/pdf", fmt.Sprintf("%064d", i+1))
-		if err := e.D.Store.MoveToTrash(ctx, claudeFor(e.Alex, e.AlexCol), doc); err != nil {
-			t.Fatal(err)
-		}
-	}
-	first := e.call(e.Alex, "GET", "/api/activity", nil).Body.String()
-	if strings.Contains(first, "‘Bill 0’") || !strings.Contains(first, "‘Bill 1’") || !strings.Contains(first, `"more":true`) {
-		t.Errorf("at first: %s", first)
-	}
-	older := e.claudeAnswer(t, e.Alex, "?claude=1").Claude
-	if older == nil || older.More || len(older.Rows) != 1 || !strings.Contains(older.Rows[0].What, "‘Bill 0’") {
-		t.Errorf("older: %+v", older)
 	}
 }
 
@@ -405,5 +427,35 @@ func TestAnInstructionNameThatWasCutSaysSo(t *testing.T) {
 		if got := instructionName(rule); got != want {
 			t.Errorf("instructionName(%q) = %s, want %s", rule, got, want)
 		}
+	}
+}
+
+func TestActivityNamesNobodyToANonAdminWhereOneUsesClaude(t *testing.T) {
+	e := newDocsEnv(t)
+	ctx := context.Background()
+	reader := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit | authz.Trash, Collections: []int64{e.AlexCol}}
+	// by trashes a document of its own as Claude does for user, and tells whom the reader is then told of.
+	by := func(user int64, hash string) string {
+		doc := e.addDoc(t, user, e.AlexCol, "Bill "+hash, "application/pdf", strings.Repeat(hash, 64))
+		if err := e.D.Store.MoveToTrash(ctx, claudeFor(user, e.AlexCol), doc); err != nil {
+			t.Fatal(err)
+		}
+		got, err := e.changed(ctx, reader)
+		if err != nil || got == nil {
+			t.Fatalf("changes: %+v %v", got, err)
+		}
+		var who []string
+		for _, r := range got.Rows {
+			who = append(who, r.Who)
+		}
+		slices.Sort(who)
+		return strings.Join(who, ",")
+	}
+	by(e.Alex, "a")
+	if got := by(e.Alex, "b"); got != "," {
+		t.Errorf("two changes of one person: %q", got)
+	}
+	if got := by(e.Robin, "c"); got != "Alex,Alex,Robin" {
+		t.Errorf("two people: %q", got)
 	}
 }

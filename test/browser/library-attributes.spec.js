@@ -109,7 +109,9 @@ test('the marked attribute shows on rows and on tiles', async ({ page }) => {
   await open(page);
   const shown = /£[\d,]+\.\d\d/;
   const row = page.locator(`#results .entry[data-id="${doc.id}"]`);
-  await expect(row.locator('.meta > .own:not(.sep)')).toHaveText(shown);
+  // An amount stands at the side of the row, so the grey line does not say it twice.
+  await expect(row.locator('.side .amount')).toHaveText(shown);
+  await expect(row.locator('.meta > .own')).toHaveCount(0);
   await expect(row).toHaveAccessibleDescription(shown);
   await page.getByRole('button', { name: 'Grid' }).click();
   await expect(row.locator('.own-line')).toHaveText(shown);
@@ -129,7 +131,7 @@ test('what an old link names of an attribute that is off is ignored, and nothing
   await expect(panel.getByRole('button', { name: 'Amount' })).toHaveCount(0);
   await closeFilters(page);
   await open(page, '?q=qqzzqq').catch(() => {});
-  await expect(page.getByText('try a single word from the document', { exact: false })).toBeVisible();
+  await expect(page.getByText('No page says it. Start from a type:')).toBeVisible();
 });
 
 test('several documents are given and relieved of the household’s own attributes, by the names it has now', async ({ page, standin, hasTouch }) => {

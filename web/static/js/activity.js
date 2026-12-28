@@ -1,13 +1,13 @@
-// What is arriving, what needs a person, mail held for an admin, what was changed and what came in lately.
+// What needs a person, and what happened lately: documents and changes.
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { addStylesheet, showFirstPage } from './common.js';
-import { changedByClaude, LISTS } from './activity/claude.js';
 import { health } from './activity/health.js';
 import { held } from './activity/held.js';
+import { choose, lately, PAGE } from './activity/lately.js';
 import { letter } from './activity/letter.js';
 import { needsLook } from './activity/needs.js';
-import { arriving, recentRow } from './activity/rows.js';
+import { arrive, goTo, keepPlace, nameOf, onPopstate, wayBack } from './activity/place.js';
 import { A, hold, patch } from './activity/ui.js';
 
 // How long until the next look: soon while something is being read, seldom when idle.
@@ -31,14 +31,44 @@ export async function render(root, params, ctx) {
   }
   // The question before an undo that deletes is drawn as Settings draws it.
   addStylesheet('/css/settings/taxonomy.css');
-  A.st = { root, ctx, data: null, timer: null, asked: 0, loading: false, stale: false, pause: 0, warned: warned(ctx.me()?.warnings), waiting: null, pages: {}, reach: new Set(), mail: params.mail && { id: params.mail } };
+  const place = params.mail ? null : arrive();
+  const [show, count] = [place?.show ?? 'all', place?.count ?? PAGE];
+  A.st = { root, ctx, data: null, timer: null, asked: 0, loading: false, stale: false, pause: 0, warned: warned(ctx.me()?.warnings), waiting: null, reach: new Set(),
+    // The chip and how many entries are asked for, those of what is shown, and what a person has opened or closed.
+    show, count, shown: { show, count }, plain: false, open: new Map(place?.open), keys: new Map(), mail: params.mail && { id: params.mail },
+    // The place to go back to once the list is drawn, and the row last pressed.
+    place, pressed: null };
+  root.addEventListener('click', (e) => {
+    if (!A.st) return;
+    A.st.pressed = nameOf(e.target) ?? A.st.pressed;
+    // Only the email's own page links to the list from within.
+    if (toList(e)) wayBack();
+  }, true);
+  document.addEventListener('click', onActivityLink);
+  addEventListener('popstate', onPopstate);
+  addEventListener('pagehide', keepPlace);
   addEventListener('archive:uploaded', reload);
   addEventListener('focus', back);
   document.addEventListener('visibilitychange', back);
   await load();
 }
 
+// A plain press on a link to the list.
+const toList = (e) => !(e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) && !!e.target.closest('a[href="#/activity"]');
+
+// A link to Activity, followed while on it: the whole list again, from the top.
+function onActivityLink(e) {
+  if (!toList(e) || !A.st || A.st.mail) return;
+  e.preventDefault();
+  scrollTo(0, 0);
+  choose('all');
+}
+
 export function destroy() {
+  keepPlace();
+  document.removeEventListener('click', onActivityLink);
+  removeEventListener('popstate', onPopstate);
+  removeEventListener('pagehide', keepPlace);
   removeEventListener('archive:uploaded', reload);
   removeEventListener('focus', back);
   document.removeEventListener('visibilitychange', back);
@@ -54,13 +84,22 @@ export async function load() {
   clearTimeout(mine.timer);
   mine.loading = true;
   let data;
+  const wanted = { show: mine.show, count: mine.count };
+  // The same list read again keeps its end, however much has arrived above it. One far shorter than what is asked
+  // for has room enough without.
+  const had = mine.data?.lately.entries;
+  // Coming back, the end is the one the list had when it was left.
+  const from = had ? mine.shown.show === wanted.show && had.length > mine.shown.count - PAGE / 2 && had.at(-1)?.at : mine.place?.from;
   try {
-    const asks = new URLSearchParams(Object.entries(mine.pages).filter(([, page]) => page)).toString();
-    data = await mine.ctx.api.get(asks ? `/api/activity?${asks}` : '/api/activity');
+    // The server's own defaults are not sent.
+    const asks = new URLSearchParams(Object.entries(wanted).filter(([k, v]) => v !== (k === 'show' ? 'all' : PAGE)));
+    if (from) asks.set('from', from);
+    data = await mine.ctx.api.get(asks.size ? `/api/activity?${asks}` : '/api/activity');
   } catch (e) {
     if (outdated()) return;
     mine.loading = false;
     mine.stale = true;
+    Object.assign(mine, mine.shown);
     if (mine.data) draw();
     else unreadable(e);
     mine.pause = Math.min(SLOWEST_MS, mine.pause ? mine.pause * 2 : wait(mine.data) * 2);
@@ -68,8 +107,12 @@ export async function load() {
     return;
   }
   if (outdated()) return;
-  Object.assign(mine, { data, loading: false, stale: false, pause: 0 });
+  Object.assign(mine, { data, shown: wanted, loading: false, stale: false, pause: 0 });
   draw();
+  if (mine.place) {
+    goTo(mine.root, mine.place);
+    mine.place = null;
+  }
   later(wait(data));
   if (A.st === mine) await tellShell(mine, data);
 }
@@ -147,35 +190,42 @@ function keepPictures(shown, fresh) {
 
 function draw() {
   if (A.st.mail) { letter(); return; }
-  const { ctx, data, root, stale } = A.st;
+  const { ctx, data, root, stale, plain } = A.st;
+  A.st.plain = false;
+  // The change the keyboard is on, and what it is on there.
+  const focused = document.activeElement?.closest('[data-change]')?.dataset.change;
+  const on = document.activeElement?.dataset.act;
   const needs = keyed(needsLook(), 'needs');
-  const coming = keyed(arriving(), 'arriving', data.processing);
   // Held mail is in no collection yet, so only someone who sees them all is shown it.
   const mail = ctx.isAdmin() && ctx.me().all_collections !== false && keyed(held(), 'held', data.held);
-  const claude = LISTS.map((list) => keyed(changedByClaude(list), list.answers, data[list.answers]?.rows));
   const broken = health();
   const sections = [
     broken,
-    data.processing.length ? [coming, needs] : [needs, coming],
+    needs,
     mail,
-    ...claude,
     // An old answer cannot say that nothing has come up since.
-    !stale && !broken && !needs && !coming && !mail && h('div', { class: 'sect card pad quiet', 'data-key': 'quiet' },
+    !stale && !broken && !needs && !data.processing_total && !mail && h('div', { class: 'sect card pad quiet', 'data-key': 'quiet' },
       icon('check'), h('span', { class: 't2' }, 'Nothing needs you. New documents file themselves.')),
-    keyed(h('section', { class: 'sect' }, h('h2', { class: 'section-h' }, 'Recently added'),
-      data.recent.length ? h('div', null, data.recent.map(recentRow)) : h('p', { class: 't2' }, 'Nothing has been filed yet.')), 'recent', data.recent),
+    lately(focused, draw),
   ];
   const column = h('div', { class: 'column wide', 'data-box': true },
     h('div', { class: 'page-head' },
-      h('div', null, h('h1', { class: 'title-1' }, 'Activity'), h('p', { class: 'sub' }, 'What’s arriving, what needs you, and what came in lately'))),
+      h('div', null, h('h1', { class: 'title-1' }, 'Activity'), h('p', { class: 'sub' }, 'What needs you, and what happened lately'))),
     stale && h('p', { class: 'fn t2 stale', role: 'status' }, 'Couldn’t refresh. This may be out of date.',
       h('button', { type: 'button', class: 'btn ghost small', onclick: load }, 'Try again')),
     sections);
   const shown = root.querySelector(':scope > [data-box]');
-  if (shown) hold(shown, () => { keepPictures(shown, column); patch(shown, column); });
-  else clear(root).append(column);
-  for (const d of data.recent) {
-    const picture = root.querySelector(`.entry[data-key="${d.id}"] .thumb`);
+  if (shown) {
+    const change = () => { keepPictures(shown, column); patch(shown, column); };
+    if (plain) change();
+    else hold(shown, change);
+  } else clear(root).append(column);
+  // A change that has moved, into a group or out of one, keeps the keyboard.
+  if (focused && document.activeElement?.closest('[data-change]')?.dataset.change !== focused) {
+    root.querySelector(`[data-change="${CSS.escape(focused)}"] [data-act="${on}"]`)?.focus({ preventScroll: true });
+  }
+  for (const { document: d } of data.lately.entries) {
+    const picture = d && root.querySelector(`.entry[data-key="d-${d.id}"] .thumb`);
     if (picture && !picture.querySelector('img')) showFirstPage(picture, d, 240);
   }
 }

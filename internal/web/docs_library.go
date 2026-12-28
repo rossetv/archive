@@ -16,8 +16,6 @@ import (
 )
 
 const (
-	// recentCount is how many documents the Activity screen lists as recent.
-	docsRecentCount = 10
 	// valuesLimit caps the values a picker is offered.
 	docsValuesLimit = 100
 )
@@ -27,6 +25,8 @@ func (d *Docs) library(r *Registry) {
 	r.Handle("GET", "/api/documents/ids", authz.View, d.ids)
 	r.Handle("GET", "/api/facets", authz.View, d.facets)
 	r.Handle("GET", "/api/arrivals", authz.View, d.arrivals)
+	r.Handle("GET", "/api/search/read", authz.View, d.searchRead)
+	r.Handle("POST", "/api/search/close", authz.View, d.searchCloseTo)
 }
 
 // filter reads the query of a list, leaving out the filters of attributes that

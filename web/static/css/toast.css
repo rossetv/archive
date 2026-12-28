@@ -19,7 +19,8 @@
 .toast .meter[hidden] { display: none; }
 @media (width < 700px) {
   .toasts { bottom: calc(var(--safe-bottom) + 150px); }
-  .on-doc .toasts { bottom: calc(var(--safe-bottom) + 84px); }
+  .on-doc .toasts { bottom: calc(var(--safe-bottom) + 82px); }
+  .on-doc:where(:has(.nav.has-line)) .toasts { bottom: calc(var(--safe-bottom) + 130px); }
   /* No bar above the tabs. All within :where(), for the rules below to still outweigh it. */
   body:where(:not(.on-doc, .on-review):not(:has(#barhost > :not([hidden], .vh, .in-list)))) .toasts { bottom: calc(var(--safe-bottom) + 82px); }
 }

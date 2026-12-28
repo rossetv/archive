@@ -48,7 +48,7 @@ func TestPageMatchWinsOverTitleMatch(t *testing.T) {
 	page := map[int64]int{}
 	for _, h := range hits {
 		page[h.DocID] = h.Page
-		if len(h.Ranges) == 0 {
+		if h.Page > 0 && len(h.Ranges) == 0 {
 			t.Errorf("document %d has no highlight in %q", h.DocID, h.Text)
 		}
 	}

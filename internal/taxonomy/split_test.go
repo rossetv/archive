@@ -168,9 +168,10 @@ func TestASplitIsRecordedWithWhoDidItAndBlocksNoUndo(t *testing.T) {
 	if err := s.SplitID(ctx, admin, "account", 1, "1234 5678"); err != nil {
 		t.Fatal(err)
 	}
+	// A split is stored as an undo is, and is listed all the same.
 	newest := func(p authz.Principal) taxonomy.Change {
 		t.Helper()
-		got, err := s.PeopleChanges(ctx, p, 1)
+		got, err := s.ListedChanges(ctx, p, false, 1)
 		if err != nil || len(got) != 1 {
 			t.Fatal(got, err)
 		}
@@ -185,7 +186,7 @@ func TestASplitIsRecordedWithWhoDidItAndBlocksNoUndo(t *testing.T) {
 	}
 	partial := limited
 	partial.UserID = 2
-	if got, err := s.PeopleChanges(ctx, partial, 0); err != nil || len(got) != 0 {
+	if got, err := s.ListedChanges(ctx, partial, false, 0); err != nil || len(got) != 0 {
 		t.Errorf("somebody who does not see every collection is told %v, %v", got, err)
 	}
 	// The edit made before it is still undone.

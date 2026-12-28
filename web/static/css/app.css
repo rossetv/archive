@@ -255,8 +255,13 @@ body > .wait > .spinner { background-color: var(--glass-tint-solid); box-shadow:
 .nav .lit { position: absolute; top: var(--space-4); bottom: var(--space-4); left: 0; border-radius: var(--radius-pill); background-color: var(--colour-fill-strong); box-shadow: var(--elevation-raised); }
 @media (prefers-reduced-motion: no-preference) { .nav .lit.slides { transition: transform var(--duration-standard) var(--easing-spring), width var(--duration-standard) var(--easing-spring); } }
 .nav :is(a, button) .i { width: 19px; height: 19px; }
-.nav .n { position: absolute; top: 0; left: calc(var(--space-16) + 13px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--colour-accent); color: var(--colour-on-accent); font-size: 11px; font-weight: var(--font-weight-bold); line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+/* The count stands after its word, clear of the icon. */
+.nav .n { margin-left: calc(var(--space-6) * -1); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--colour-accent); color: var(--colour-on-accent); font-size: 11px; font-weight: var(--font-weight-bold); line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 .nav :is(a, button):focus-visible { outline-offset: -2px; }
+/* Or the navigation reaches the name and Upload on the narrowest tablet. */
+@media (700px <= width < 760px) { .nav :is(a, button) { padding: 0 var(--space-12); } }
+.tabs-row { display: contents; }
+.nav-line { display: none; }
 
 /* ---------- Page ---------- */
 .app { position: relative; z-index: 1; min-height: 100dvh; }
@@ -702,8 +707,10 @@ mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decor
   .scrolled body:not(.on-doc) .fade-top { opacity: 1; }
   body:not(.on-doc) .fade-top::after { display: none; }
   @media (prefers-reduced-motion: no-preference) { .fade-top { transition: opacity var(--duration-quick) var(--easing-out); } }
-  body:not(.on-doc) .top:not(.static) > .brand, body:not(.on-doc) .top-tool.add { display: none; }
-  body:not(.on-doc) .top-end { margin-left: auto; }
+  .top:not(.static) > .brand, .top-tool.add { display: none; }
+  .top-end { margin-left: auto; }
+  .on-doc .top-end { gap: var(--space-8); }
+  .on-doc .user-trigger { width: var(--size-touch); height: var(--size-touch); }
   .user-trigger.on { color: var(--colour-accent); }
   .top { top: calc(var(--safe-top) + var(--space-10)); right: var(--space-16); left: var(--space-20); }
   .top-tool .lbl { display: none; }
@@ -711,7 +718,12 @@ mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decor
   .nav { inset: auto var(--space-12) calc(var(--safe-bottom) + var(--space-10)); top: auto; height: calc(var(--size-touch) + var(--space-16)); translate: none; }
   .nav :is(a, button) { flex: 1; flex-direction: column; gap: var(--space-4); padding: 0; font-size: var(--font-size-micro); letter-spacing: var(--letter-spacing-wide); }
   .nav :is(a, button) .i { width: 22px; height: 22px; }
-  .nav .n { top: 4px; left: calc(50% + 6px); }
+  .nav .n { position: absolute; top: var(--space-2); left: calc(50% + 13px); margin-left: 0; }
+  .tabs-row { position: relative; display: flex; flex: 1; align-items: stretch; }
+  .tabs-row > .lit { top: 0; bottom: 0; }
+  /* A line over the tabs: the same glass grows upwards, and the tabs do not move. */
+  .nav.has-line { flex-direction: column; height: calc(var(--size-touch) * 2 + var(--space-20)); border-radius: var(--radius-sheet); }
+  .nav.has-line > .nav-line { display: flex; flex: none; align-items: stretch; height: var(--size-touch); margin-bottom: var(--space-4); box-shadow: 0 1px 0 var(--colour-line); }
   .page { padding: calc(var(--safe-top) + var(--space-14)) max(var(--space-16), var(--safe-right)) calc(var(--safe-bottom) + 150px) max(var(--space-16), var(--safe-left)); }
   .page .title-1 { padding-right: calc(2 * var(--size-touch) + var(--space-12)); }
   .group-h { top: calc(var(--safe-top) + var(--space-16)); }
@@ -723,7 +735,6 @@ mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decor
   .bar .tool { padding: 0 var(--space-12); }
   .savebar { bottom: calc(var(--safe-bottom) + 86px); }
   .title-1 { font-size: var(--font-size-title-1-phone); }
-  .on-doc .nav { opacity: 0; visibility: hidden; transform: translateY(10px); }
   /* One bar at a time: searching and choosing take the navigation's place, and nothing stands over the keyboard. */
   .bar.in-list:not(.selection, .finding) { display: none; }
   .bar.finding { bottom: calc(max(var(--safe-bottom), var(--keyboard, 0px)) + var(--space-10)); }
@@ -731,7 +742,8 @@ mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decor
     .app .nav { transition: opacity var(--duration-standard) var(--easing-out), transform var(--duration-standard) var(--easing-spring), visibility var(--duration-standard); }
   }
   .app.choosing .nav, .app:has(.bar.finding) .nav, .typing .nav { opacity: 0; visibility: hidden; transform: translateY(var(--motion-rise)); }
-  .on-doc .page { padding-top: calc(var(--safe-top) + var(--space-64)); padding-bottom: calc(var(--safe-bottom) + 96px); }
+  /* The room under the last page lets the enlarged view, closed there, put the page back where it was read. */
+  .on-doc .page { padding-top: calc(var(--safe-top) + var(--space-64)); padding-bottom: calc(var(--safe-bottom) + 200px); }
   .doc-title { font-size: var(--font-size-title-1-phone); }
 }
 .top.static { position: static; }

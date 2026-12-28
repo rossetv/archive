@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"fmt"
 	"math/rand"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -267,5 +268,44 @@ func TestPerfLibraryOf5000DocumentsAnswersWithinTheBudget(t *testing.T) {
 	t.Logf("%-22s %-52s median of %d: %v", "one collection", "keyword search, a named account on many documents", perfRuns, took.Round(time.Millisecond))
 	if took > perfBudget {
 		t.Errorf("the search with a named account took %v, budget %v", took, perfBudget)
+	}
+
+	// What is typed is read on each key, so it is timed over pages of full length.
+	rng := rand.New(rand.NewSource(2))
+	page := func() string {
+		w := make([]string, 500)
+		for i := range w {
+			w[i] = perfWords[rng.Intn(len(perfWords))]
+		}
+		return strings.Join(w, " ")
+	}
+	must(t, r.app.DB.Write(t.Context(), func(tx *sql.Tx) error {
+		for id := 1; id <= perfDocuments; id++ {
+			if err := search.IndexPages(t.Context(), tx, int64(id), []search.PageText{{Page: 1, Text: page()}, {Page: 2, Text: page()}}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	for _, who := range []struct {
+		name string
+		u    person
+	}{{"owner of everything", alex}, {"one collection", jo}} {
+		web := r.signedIn(who.u)
+		for _, c := range []struct{ name, typed string }{
+			{"read, a misspelt word", "insurence"},                                     //nolint:misspell // misspelt on purpose
+			{"read, a misspelt word and a year", "how much was the insurence in 2023"}, //nolint:misspell // misspelt on purpose
+		} {
+			var got api.SearchReadResponse
+			took := median(func() { res = web.get("/api/search/read?q=" + url.QueryEscape(c.typed)) })
+			res.want(t, 200).into(t, &got)
+			if len(got.Mended) != 1 || got.Mended[0].To != "insurance" || len(got.Documents) == 0 {
+				t.Fatalf("%s: %q was read as %+v", who.name, c.typed, got)
+			}
+			t.Logf("%-22s %-52s median of %d: %v", who.name, c.name, perfRuns, took.Round(time.Millisecond))
+			if took > perfBudget {
+				t.Errorf("%s: %s took %v, budget %v", who.name, c.name, took, perfBudget)
+			}
+		}
 	}
 }

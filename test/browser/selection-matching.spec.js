@@ -251,7 +251,9 @@ test('redrawing the list never drops the keyboard focus', async ({ page, standin
 
   await press(page.getByRole('button', { name: 'Remove Batch' }));
   await expect(page.locator('.active-chips')).toHaveCount(0);
-  await expect(tools.getByRole('button', { name: 'Oldest' })).toBeFocused();
+  // The last chip taken off leaves the keyboard on the current row, or on the first where none is marked, as on a
+  // phone. Here the current row is the first.
+  await expect(rows(page).first()).toBeFocused();
 
   await page.goto('/#/library?status=ready&sort=oldest');
   await press(page.getByRole('button', { name: 'Clear all' }));

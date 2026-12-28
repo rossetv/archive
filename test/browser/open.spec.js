@@ -16,7 +16,7 @@ const views = {
   grid: async (page) => page.getByRole('button', { name: 'Grid' }).click(),
   'search results': async (page) => {
     await (await searchBox(page)).fill(doc.title);
-    await expect(page.getByText('Best matches')).toBeVisible();
+    await expect(page.getByText('With your words')).toBeVisible();
   },
 };
 

@@ -1,0 +1,11 @@
+{
+  "readings": [
+    {"kind": "meaning", "words": "how much is salary", "filters": []},
+    {"kind": "words", "words": "salary", "filters": [{"key": "year", "value": "2025", "name": "2025"}], "total": 2}
+  ],
+  "documents": [],
+  "mended": [{"from": "insurence", "to": "insurance"}],
+  "whole": false,
+  "ask": "how much is salary",
+  "meaning": true
+}

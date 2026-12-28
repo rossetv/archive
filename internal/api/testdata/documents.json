@@ -8,7 +8,9 @@
       "pages": 4, "status": "ready", "photo": false, "file": "renewal.pdf", "size_bytes": 421888,
       "via": {"how": "email", "from": "alex@example.com", "subject": "Fwd: Your renewal documents"},
       "added_at": "2026-12-12T09:15:00Z",
-      "match": {"text": "Your home insurance renews on 1 January 2027", "ranges": [[5, 19]], "page": 2}
+      "match": {"text": "Your home insurance renews on 1 January 2027", "ranges": [[5, 19]], "page": 2,
+        "more": {"text": "Total to pay £245.00", "ranges": []}},
+      "amount": {"figure": "245.00", "currency": "GBP"}
     },
     {
       "id": 1903, "people": [], "collection": {"id": 3, "name": "Sam private"}, "tags": [], "pages": 1, "status": "processing", "step": 1,
@@ -21,7 +23,8 @@
       "people": [], "collection": {"id": 2, "name": "Alex private"}, "tags": [{"id": 30, "name": "health"}],
       "pages": 3, "status": "needs", "reason": "Couldn't read the date", "fix": "date",
       "photo": false, "file": "cityhealth-2026.pdf", "size_bytes": 262144,
-      "via": {"how": "upload", "by": "Alex"}, "added_at": "2026-12-20T16:40:00Z"
+      "via": {"how": "upload", "by": "Alex"}, "added_at": "2026-12-20T16:40:00Z",
+      "match": {"text": "Your annual statement is ready", "ranges": [], "page": 1, "quote": true}
     }
   ],
   "total": 3,

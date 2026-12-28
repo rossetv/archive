@@ -16,7 +16,7 @@ const showText = (page) => page.getByRole('toolbar', { name: 'Document' }).getBy
 
 // A phone keeps its search box out of sight until a Search is pressed.
 async function searchBox(page) {
-  const box = page.getByRole('searchbox', { name: 'Search' });
+  const box = page.getByRole('combobox', { name: 'Search' });
   // The foot bar's, or the selection bar's while choosing.
   const press = page.getByRole('button', { name: 'Search', exact: true });
   await box.or(press).first().waitFor();
@@ -82,8 +82,24 @@ async function keepAnswers(page, url) {
   return answers;
 }
 
+// A phone has what a document asks behind a line on its tabs; elsewhere it stands on the page or beside it.
+async function openQuestion(page) {
+  if (page.viewportSize().width >= 700) return;
+  await page.locator('.nav button.ask-line').click();
+  await expect(page.locator('[role="dialog"] .ask-sheet')).toBeVisible();
+  // Past the moment in which a press on a question just shown is ignored.
+  await page.waitForTimeout(400);
+}
+
+// Puts a phone's sheet of the question away, for what stands behind it.
+async function closeQuestion(page) {
+  if (page.viewportSize().width >= 700) return;
+  await page.locator('[role="dialog"]:has(.ask-sheet)').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.locator('.ask-sheet')).toHaveCount(0);
+}
+
 // A message leaves by itself after 3.5 s, or 7 s with a button, so a check that one is not there has to end first,
 // or its leaving would pass it.
 const SOON = { timeout: 2_000 };
 
-module.exports = { SOON, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };
+module.exports = { SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };

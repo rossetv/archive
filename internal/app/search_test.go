@@ -51,3 +51,26 @@ func TestEveryMatchListsAndShowsItsLine(t *testing.T) {
 		}
 	}
 }
+
+func TestARowCarriesBothLines(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	err := f.app.DB.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO documents (id, collection_id, owner_id, title, sha256, source, created_at, updated_at)
+			VALUES (1, 1, ?, 'Letter', ?, 'upload', 1, 1)`, f.alex.UserID, fmt.Sprintf("%064d", 1)); err != nil {
+			return err
+		}
+		return search.IndexPages(ctx, tx, 1, []search.PageText{{Page: 1, Text: "The fence is new.\nThe fence is old."}})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.app.Store.List(ctx, f.alex, query.Filter{Q: "fence"}, "", "", 10)
+	if err != nil || len(r.Documents) != 1 {
+		t.Fatal(r, err)
+	}
+	m := r.Documents[0].Match
+	if m == nil || m.Text != "The fence is new" || m.More == nil || m.More.Text != "The fence is old" || len(m.More.Ranges) != 1 {
+		t.Errorf("match %+v", m)
+	}
+}

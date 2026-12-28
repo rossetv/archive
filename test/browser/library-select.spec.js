@@ -57,7 +57,7 @@ test('a tick that the filters hide is said and not acted on', async ({ page, has
 
   await expect(bar(page)).toContainText('2 selected');
   await expect(bar(page)).toContainText('1 hidden by filters');
-  if (page.viewportSize().width >= 700) await expect(page.getByRole('searchbox', { name: 'Search' })).toBeVisible();
+  if (page.viewportSize().width >= 700) await expect(page.getByRole('combobox', { name: 'Search' })).toBeVisible();
   await noSidewaysScroll(page);
   await rerun(page);
   await expect.poll(() => sent.map((b) => b.ids)).toEqual([[bill.id]]);
@@ -172,27 +172,27 @@ test('the keyboard ticks the focused row, ends the selection and follows the gri
 });
 
 test('the Search key of a touch keyboard shows the results and puts the keyboard away', async ({ page, isMobile }) => {
-  test.skip(!isMobile, 'with a mouse or trackpad Enter opens the best match');
+  test.skip(!isMobile, 'with a mouse or trackpad Enter goes on to the first result');
   await open(page);
   const search = await searchBox(page);
   await search.fill('invoice');
   await search.press('Enter');
   // A phone puts the box itself away with the keyboard.
   await expect(page.locator('#q')).not.toBeFocused();
-  await expect(page.locator('#results .match').first()).toBeVisible();
+  await expect(page.getByText('With your words')).toBeVisible();
   await expect(page).toHaveURL(/#\/library\?q=invoice/);
 });
 
-test('Enter in the search box opens the best match', async ({ page, isMobile }) => {
+test('Enter in the search box stands on the first result, and Enter again opens it', async ({ page, isMobile }) => {
   test.skip(isMobile, 'a touch keyboard only shows the results');
-  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
-  const wanted = documents.find((d) => d.sender?.name === 'Initech Insurance');
-  const best = await (await page.request.get(`/api/documents?q=${encodeURIComponent(wanted.title)}`)).json();
   await open(page);
   const search = await searchBox(page);
-  await search.fill(wanted.title);
+  await search.fill('invoice');
   await search.press('Enter');
-  await expect(page).toHaveURL(new RegExp(`#/doc/${best.documents[0].id}\\b`));
+  await expect(rows.first()).toBeFocused();
+  const id = await idOf(rows.first());
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`#/doc/${id}\\b`));
 });
 
 test('Enter in the search box asks for its results once', async ({ page, isMobile }) => {
@@ -202,8 +202,8 @@ test('Enter in the search box asks for its results once', async ({ page, isMobil
   const search = await searchBox(page);
   await search.fill('invoice');
   await search.press('Enter');
-  if (isMobile) await expect(page.locator('#results .match').first()).toBeVisible();
-  else await expect(page).toHaveURL(/#\/doc\//);
+  if (isMobile) await expect(page.getByText('With your words')).toBeVisible();
+  else await expect(rows.first()).toBeFocused();
   expect(asked).toHaveLength(1);
 });
 
@@ -348,22 +348,24 @@ test('on a low screen the search can still be changed while choosing', async ({ 
   await page.getByRole('button', { name: 'Select', exact: true }).click();
   await rows.first().getByRole('checkbox').click();
   await bar(page).getByRole('button', { name: 'Search' }).click();
-  const box = page.getByRole('searchbox', { name: 'Search' });
+  const box = page.getByRole('combobox', { name: 'Search' });
   await expect(box).toBeFocused();
   await expect(bar(page)).toBeHidden();
   await box.fill(documents[0].title);
-  await expect(page.getByText('Best matches')).toBeVisible();
+  await expect(page.getByText('With your words')).toBeVisible();
   // Its own buttons are pressed without the bar going from under them.
   await page.getByRole('button', { name: 'Clear search' }).click();
-  await expect(page.getByText('Best matches')).toHaveCount(0);
+  await expect(page.getByText('With your words')).toHaveCount(0);
   await expect(box).toBeFocused();
   // A sheet opened from the search gives the keyboard back to it.
   await page.getByRole('button', { name: /^Filters/ }).click();
   await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(box).toBeFocused();
-  // Escape empties the search, and once more goes back to the selection.
+  // Escape shuts the panel, then empties the search, and once more goes back to the selection.
   await box.fill('water');
+  await expect(page.getByRole('listbox', { name: 'What to show' })).toBeVisible();
+  await box.press('Escape');
   await box.press('Escape');
   await expect(box).toHaveValue('');
   await expect(box).toBeFocused();
@@ -380,7 +382,7 @@ test('ticks made under Best match are still counted once the search is cleared',
   await page.getByRole('button', { name: /^Sort: / }).click();
   await page.getByRole('menuitemradio', { name: 'Title A–Z' }).click();
   await (await searchBox(page)).fill(documents.at(-1).title);
-  await expect(page.getByText('Best matches')).toBeVisible();
+  await expect(page.getByText('With your words')).toBeVisible();
   await page.getByRole('button', { name: 'Sort: Title' }).click();
   await page.getByRole('menuitemradio', { name: 'Best match' }).click();
   await expect(page).toHaveURL(/sort=best/);

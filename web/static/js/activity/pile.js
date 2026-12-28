@@ -381,7 +381,10 @@ function fill({ title = '', label, ask: asked, why, bad, given, now, chips: offe
   V.told.hidden = !V.facts.firstChild;
   layout();
   clearOfCard();
+  // A second Enter on "Skip" or "Previous" goes on again: on the main answer it would settle a paper nobody has looked at.
+  const stays = [V.back, V.fwd, V.skip].includes(at) && at.matches(':focus-visible') && !at.disabled && !at.closest('[hidden]');
   if (key) key.querySelector('input').focus({ preventScroll: true });
+  else if (stays) { if (field) opened(field, false); }
   else if (field) opened(field, had);
   else if (had) (V.chips.querySelector('[data-main]') ?? V.q).focus({ preventScroll: true });
 }

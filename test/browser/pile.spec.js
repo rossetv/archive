@@ -486,3 +486,68 @@ test('papers that cannot be read are not said to be done', async ({ page, standi
   await expect(bar(page)).toContainText('What should it be called?');
   await expect(count(page)).toHaveText('2 left');
 });
+
+// The top paper waits for an AI key, which has been typed and is being tried. Returns what lets the answer come.
+async function trying(page, ids, answer) {
+  const [id] = ids;
+  await rows(page, (docs) => docs.filter((d) => ids.includes(d.id)).map((d) => (d.id === id ? { ...d, cause: 'no_key' } : d)));
+  await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({ json: { cause: 'no_key', can_retry: false, reason: 'No key', doubts: [] } }));
+  let go;
+  const gate = new Promise((resolve) => { go = resolve; });
+  await page.route('**/api/settings/ai', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.continue()));
+  await page.route('**/api/settings/ai/test', async (route) => { await gate; return route.fulfill({ json: answer }); });
+  await page.goto('/#/review');
+  await readIt(page);
+  await button(bar(page), 'Add the key').click();
+  const box = bar(page).getByRole('group', { name: /key$/ });
+  await box.getByLabel('Key', { exact: true }).fill('not-a-real-key');
+  const asked = page.waitForRequest('**/api/settings/ai/test');
+  await button(box, 'Save and test').click();
+  await asked;
+  return go;
+}
+
+test('a key that turns out to work leaves alone what is being typed for the next paper', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 2);
+  const [, second] = ids;
+  const go = await trying(page, ids, { ok: true });
+  await button(grown(page), 'Skip').click();
+  await at(page, `#/review/${second}`);
+  await type(page, 'Summer f');
+  go();
+  await expect(toast(page)).toContainText('on the way');
+  await expect(field(page)).toHaveValue('Summer f');
+  await page.keyboard.type('air');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await read(page, second)).title).toBe('Summer fair');
+});
+
+const goings = {
+  'gone on to the next paper': (page) => button(grown(page), 'Skip').click(),
+  'left Activity': (page) => leave(page),
+};
+for (const [how, going] of Object.entries(goings)) {
+  test(`a key refused after the person has ${how} is still said`, async ({ page, standin }) => {
+    const ids = await papers(page, standin, 2);
+    const go = await trying(page, ids, { ok: false, message: 'The key was refused' });
+    await going(page);
+    await expect(bar(page).getByLabel('Key', { exact: true })).toHaveCount(0);
+    go();
+    await expect(toast(page)).toContainText('The key was refused');
+  });
+}
+
+test('Enter twice on "Skip" skips two papers and files neither', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 3);
+  for (const id of ids) await asks(page, id, { field: 'sender', guess: { value: 'Globex Gas', page: 1 } });
+  let changes = 0;
+  page.on('request', (r) => { if (r.method() === 'PATCH') changes++; });
+  await page.goto('/#/review');
+  await readIt(page);
+  await button(grown(page), 'Skip').press('Enter');
+  await at(page, `#/review/${ids[1]}`);
+  await readIt(page);
+  await page.keyboard.press('Enter');
+  await at(page, `#/review/${ids[2]}`);
+  expect(changes).toBe(0);
+});

@@ -36,7 +36,9 @@ export async function addKey(ctx, docs, onWorks) {
   const input = h('input', { class: 'field mono', type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Key', placeholder: `Paste the ${label} key` });
   const problem = h('p', { class: 'rv-problem', role: 'alert' });
   const save = h('button', { type: 'submit', class: 'btn primary' }, 'Save and test');
-  const close = () => ctx.keyBox(null);
+  let form;
+  // Only the box on show takes itself away: by then another paper may be on show, or have a box of its own.
+  const close = () => { if (form.isConnected) ctx.keyBox(null); };
   const send = async (e) => {
     e.preventDefault();
     const key = input.value.trim();
@@ -50,7 +52,10 @@ export async function addKey(ctx, docs, onWorks) {
       const test = await ctx.api.post('/api/settings/ai/test', { provider });
       if (!test.ok) throw new Error(test.message || 'The key didn’t work.');
     } catch (e) {
-      problem.textContent = e.unanswered ? DOUBT : e.message;
+      const why = e.unanswered ? DOUBT : e.message;
+      // The person may have gone on, and the box with them.
+      if (!input.isConnected) ctx.toast(why, { kind: 'bad' });
+      problem.textContent = why;
       input.setAttribute('aria-invalid', 'true');
       save.disabled = false;
       return;
@@ -67,12 +72,13 @@ export async function addKey(ctx, docs, onWorks) {
     onWorks();
     ctx.toast(`The key works. ${plural(docs.length, 'document')} on the way`, { kind: 'ok' });
   };
-  ctx.keyBox(h('form', {
+  form = h('form', {
     class: 'rv-key', role: 'group', 'aria-label': title, onsubmit: send,
     // Escape closes the box and no more.
     onkeydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } },
   }, input, save, h('button', { type: 'button', class: 'btn ghost', onclick: close }, 'Cancel'),
-  problem, h('p', { class: 'rv-hint' }, 'Stored encrypted and never shown again.')));
+  problem, h('p', { class: 'rv-hint' }, 'Stored encrypted and never shown again.'));
+  ctx.keyBox(form);
 }
 
 // What is known of a paper, beside its page: only what is on, by the names the household has. asked is the field in doubt.

@@ -121,7 +121,7 @@ test('a heading and a find box take the household’s own name for an attribute,
   await expect(part(panel, 'sender').getByText('Nothing matches')).toBeVisible();
 });
 
-test('a chip goes when its attribute is turned off elsewhere', { tag: '@together' }, async ({ page, standin }) => {
+test('a chip goes when its attribute is turned off elsewhere', async ({ page, standin }) => {
   const sender = (await get(page, '/api/facets')).sender.find((v) => v.name === 'Acme Energy').value;
   await page.goto(`/#/library?sender=${sender}&amount.from=1`);
   await expect(page.getByRole('button', { name: 'Take off Acme Energy' })).toBeVisible();

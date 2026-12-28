@@ -56,7 +56,7 @@ test('arrows go to what lies that way, and Enter opens the paper large', async (
   await expect(page.getByRole('dialog')).toBeHidden();
 });
 
-test('in the field, Down and Enter go to the first of what was found', { tag: '@together' }, async ({ page }) => {
+test('in the field, Down and Enter go to the first of what was found', async ({ page }) => {
   await page.goto('/#/library?sort=newest');
   await expect(cards(page).first()).toBeVisible();
   await page.keyboard.press('/');
@@ -70,7 +70,7 @@ test('in the field, Down and Enter go to the first of what was found', { tag: '@
   await expect(cards(page).first()).toBeFocused();
 });
 
-test('arrows reach the band from the papers', { tag: '@together' }, async ({ page }) => {
+test('arrows reach the band from the papers', async ({ page }) => {
   await page.goto(`/#/library?collection=${await home(page)}&view=piles`);
   await expect(cards(page).first()).toBeVisible();
   await page.locator('.l-open [data-nav]').last().focus();
@@ -78,7 +78,7 @@ test('arrows reach the band from the papers', { tag: '@together' }, async ({ pag
   await expect(page.getByRole('navigation', { name: 'The desk' }).locator(':focus')).toHaveCount(1);
 });
 
-test('x picks a paper, Shift x up to here, and Escape stops picking before it puts away', { tag: '@together' }, async ({ page }) => {
+test('x picks a paper, Shift x up to here, and Escape stops picking before it puts away', async ({ page }) => {
   await page.goto('/#/library?sort=newest');
   await expect(cards(page).nth(3)).toBeVisible();
   await cards(page).first().focus();
@@ -92,7 +92,7 @@ test('x picks a paper, Shift x up to here, and Escape stops picking before it pu
   await expect.poll(() => hash(page)).toContain('sort=newest');
 });
 
-test('Escape closes a menu before anything else', { tag: '@together' }, async ({ page }) => {
+test('Escape closes a menu before anything else', async ({ page }) => {
   await page.goto(`/#/library?collection=${await home(page)}`);
   await expect(cards(page).first()).toBeVisible();
   await page.getByRole('button', { name: /first|piles/i }).first().click();
@@ -102,7 +102,7 @@ test('Escape closes a menu before anything else', { tag: '@together' }, async ({
   await expect.poll(() => hash(page)).toContain('collection=');
 });
 
-test('Enter before the words are read takes what they turn out to say', { tag: '@together' }, async ({ page }) => {
+test('Enter before the words are read takes what they turn out to say', async ({ page }) => {
   await page.goto('/#/library');
   await expect(desk(page)).toBeVisible();
   await page.keyboard.press('/');

@@ -42,9 +42,7 @@ test.describe('with something open', () => {
 });
 
 for (const where of ['the desk', 'a folder', 'a large paper']) {
-  // On the desk the message stands in for the tray only once the desk has a place for what arrives.
-  const tag = where === 'the desk' ? '@together' : [];
-  test(`Show over ${where} brings out the latest first, and one Back returns to the desk`, { tag }, async ({ page, standin }) => {
+  test(`Show over ${where} brings out the latest first, and one Back returns to the desk`, async ({ page, standin }) => {
     await at(page, '#/library');
     if (where === 'a folder') {
       await page.locator('.l-desk [data-key^="folder-"]').first().click();
@@ -148,16 +146,21 @@ const others = (page) => page.evaluate(() => [...document.querySelectorAll('.l-d
 test.describe('on the desk', () => {
   test.use({ ownStandin: true });
 
-  test('a paper comes to the first place, goes to its folder, and no other box moves', { tag: '@together' }, async ({ page, standin }) => {
+  test('a paper comes to the first place, goes to its folder, and no other box moves', async ({ page, standin }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await standin.control('/ai', { mode: 'slow', delayMs: 2500 });
     const file = newPDF(standin);
     await at(page, '#/library');
     await expect(page.locator('.l-desk .art-bigfold').first()).toBeVisible();
-    const before = await others(page);
+    const first = await page.locator('.l-desk .l-card').first().boundingBox();
+    const all = await others(page);
+    // The arriving paper lies over the first place, so that place's own paper is the one box to go.
+    const before = all.toSpliced(all.findIndex((box) => box.startsWith('l-card')), 1);
     await add(page, file);
     const place = page.locator('.l-add-slot');
     await expect(place).toContainText('Being read');
+    const { x, y } = await place.boundingBox();
+    expect([Math.round(x), Math.round(y)]).toEqual([Math.round(first.x), Math.round(first.y)]);
     expect(await others(page)).toEqual(before);
     expect(await page.evaluate(() => scrollY)).toBe(0);
     await expect(place).toContainText(/In |Filed/, { timeout: 30_000 });
@@ -166,7 +169,7 @@ test.describe('on the desk', () => {
     await expect(tray(page)).toHaveCount(0);
   });
 
-  test('several at once are counted, and a press on the place opens the tray with them', { tag: '@together' }, async ({ page, standin }) => {
+  test('several at once are counted, and a press on the place opens the tray with them', async ({ page, standin }) => {
     await page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? undefined : route.fallback()));
     await at(page, '#/library');
     await add(page, newPDF(standin), newPDF(standin), newPDF(standin), newPDF(standin));

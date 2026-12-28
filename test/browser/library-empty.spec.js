@@ -30,7 +30,7 @@ test.describe('on a touch screen', () => {
   });
 
   for (const from of ['library', 'activity']) {
-    test(`Search pressed on ${from} says there is nothing to search yet, and the keyboard stays somewhere`, { tag: '@together' }, async ({ page }) => {
+    test(`Search pressed on ${from} says there is nothing to search yet, and the keyboard stays somewhere`, async ({ page }) => {
       await page.goto(`/#/${from}`);
       const search = page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Search' });
       await expect(page.getByRole('heading', { level: 1 }).or(page.getByRole('heading', { name: 'Your archive is empty' })).first()).toBeVisible();

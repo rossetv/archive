@@ -417,7 +417,7 @@ test.describe('against the server itself', () => {
 });
 
 test.describe('with the whole page in', () => {
-  test('Select in the bar, a tick and Done pick and end', { tag: '@together' }, async ({ page, isMobile }) => {
+  test('Select in the bar, a tick and Done pick and end', async ({ page, isMobile }) => {
     test.skip(isMobile, 'a phone has no Select: picking starts with a finger held');
     await open(page);
     await page.getByRole('button', { name: 'Select', exact: true }).click();
@@ -429,7 +429,7 @@ test.describe('with the whole page in', () => {
     await expect(page.getByRole('button', { name: 'Select', exact: true })).toBeFocused();
   });
 
-  test('picks stay while their papers leave the page', { tag: '@together' }, async ({ page }) => {
+  test('picks stay while their papers leave the page', async ({ page }) => {
     await open(page);
     await run(page, 'start');
     await cards(page).first().click();
@@ -439,4 +439,44 @@ test.describe('with the whole page in', () => {
     await expect(page.locator(`.l-card[data-id="${id}"]`)).toHaveClass(/\bpicked\b/);
     await expect(bar(page)).toContainText('1 picked');
   });
+});
+
+test('a phone reaches the search while picking, and the picks stay', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a wider screen keeps the search on show');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await open(page);
+  await pickCards(page, 0);
+  const field = page.getByRole('combobox', { name: 'Search' });
+  const search = async () => {
+    await button(page, 'More').click();
+    await expect(menu(page).getByRole('menuitem').first()).toHaveText('Search');
+    await item(page, 'Search').click();
+    await expect(field).toBeFocused();
+    await expect(bar(page)).toBeHidden();
+  };
+  await search();
+  // Words that find none of the picked papers, so that no action has anything to act on.
+  await field.fill('zzzqqq');
+  await expect(page).toHaveURL(/q=zzzqqq/);
+  // Emptied for other words, it stays off the desk, where nothing is picked.
+  await field.fill('');
+  await field.press('Escape');
+  await expect(bar(page)).toContainText('1 picked');
+  await expect(bar(page)).toContainText('1 not shown here');
+  await search();
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(field).toHaveValue('');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(bar(page)).toContainText('1 picked');
+  await expect(field).toBeHidden();
+});
+
+test('a paper pressed among what a phone’s search found is picked too', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a wider screen keeps the search on show');
+  await open(page);
+  await pickCards(page, 0);
+  await button(page, 'More').click();
+  await item(page, 'Search').click();
+  await cards(page).nth(1).tap();
+  await expect(bar(page)).toContainText('2 picked');
 });

@@ -145,7 +145,7 @@ test('everything is taken off at once, and the papers then shown are all of them
   await expect(page).toHaveURL(/#\/library\?sort=newest$/);
 });
 
-test('from the desk, nothing chosen shows all the papers, and what is chosen is a step of its own', { tag: '@together' }, async ({ page }) => {
+test('from the desk, nothing chosen shows all the papers, and what is chosen is a step of its own', async ({ page }) => {
   let panel = await choose(page, '');
   await show(panel).click();
   await expect(page).toHaveURL(/#\/library\?sort=newest$/);
@@ -229,7 +229,7 @@ test('a long name fits the sheet of a phone', async ({ page }) => {
   expect(await panel.locator('.l-more-body').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
-test('the count on the button is of the papers that then show, with their chips, and one is taken off', { tag: '@together' }, async ({ page }) => {
+test('the count on the button is of the papers that then show, with their chips, and one is taken off', async ({ page }) => {
   const [type] = (await get(page, '/api/facets')).type;
   await page.goto('/#/library');
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
@@ -252,7 +252,7 @@ test('the count on the button is of the papers that then show, with their chips,
   await expect(page).toHaveURL(/sort=newest/);
 });
 
-test('a year has its cross on its tab, and on a chip where the list never came and there are no tabs', { tag: '@together' }, async ({ page, expectError }) => {
+test('a year has its cross on its tab, and on a chip where the list never came and there are no tabs', async ({ page, expectError }) => {
   const [year] = (await get(page, '/api/facets')).year;
   await page.goto(`/#/library?year=${year.value}`);
   await expect(page.getByRole('group', { name: 'Year' })).toBeVisible();

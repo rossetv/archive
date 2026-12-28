@@ -148,7 +148,7 @@ test('a paper out of sight as it closes keeps its focus', async ({ page }) => {
   await expect(card).toBeFocused();
 });
 
-test('one paper of a pile, the next, its document and back', { tag: '@together' }, async ({ page }) => {
+test('one paper of a pile, the next, its document and back', async ({ page }) => {
   const { collections } = await get(page, '/api/me');
   const home = collections.find((c) => c.name === 'Household').id;
   const { piles } = await get(page, `/api/piles?collection=${home}`);

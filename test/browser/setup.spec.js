@@ -230,7 +230,7 @@ test('the used setup link, opened again by its admin, shows what is left to do',
   await page.getByRole('button', { name: 'Skip for now' }).click();
   await finishPicks(page);
   await page.getByRole('link', { name: 'Add an AI key' }).click();
-  await expect(page.getByRole('heading', { name: 'AI providers' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'AI', exact: true })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Archive is ready' })).toBeVisible();
   await expect(page.getByRole('link', { name: /^Done:/ })).toHaveCount(0);

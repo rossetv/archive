@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
@@ -17,6 +19,7 @@ import (
 	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/maintenance"
 	"github.com/rossetv/archive/internal/oauth"
+	"github.com/rossetv/archive/internal/reprocess"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
@@ -27,8 +30,16 @@ import (
 // MailAdmin is the part of the mail service the mail settings routes use.
 type MailAdmin interface {
 	Test(ctx context.Context) error
+	TestConfig(ctx context.Context, cfg settings.Mail, password *string) (note string, err error)
 	Status(ctx context.Context) (mail.Status, error)
 	Trigger()
+}
+
+// ConfirmAdmin is the part of the confirmation service the settings routes use.
+type ConfirmAdmin interface {
+	Test(ctx context.Context, cfg settings.Confirmations, password *string, to string) error
+	Problem(ctx context.Context) (message string, at time.Time, err error)
+	Retry(ctx context.Context) error
 }
 
 // ClaudeClients is the part of the OAuth server the settings routes use.
@@ -39,15 +50,20 @@ type ClaudeClients interface {
 	RevokeAll(ctx context.Context) error
 }
 
-// SettingsDeps is what the settings routes need. Log, Health, NewAI, Restart
-// and Reindex are optional.
+// SettingsDeps is what the settings routes need. Log, Health, Verifier, NewAI,
+// Restart and Reindex are optional.
 type SettingsDeps struct {
 	DB       *db.DB
 	Auth     *auth.Service
 	Store    *settings.Store
 	Secrets  *secrets.Store
 	Taxonomy *taxonomy.Service
-	Mail     MailAdmin
+	// Attributes changes the attributes themselves.
+	Attributes *attrchange.Service
+	// Reprocess goes through filed documents again.
+	Reprocess *reprocess.Service
+	Mail      MailAdmin
+	Confirm   ConfirmAdmin
 	// Maintenance reports the last nightly run; nil means none is known.
 	Maintenance interface {
 		Last(ctx context.Context) (maintenance.Result, bool, error)
@@ -57,19 +73,41 @@ type SettingsDeps struct {
 	Health *health.Registry
 	// NewAI builds a provider client; nil means ai.New.
 	NewAI func(p ai.Provider, key string) *ai.Client
-	// Restart starts the documents the AI stopped again.
-	Restart func(ctx context.Context)
+	// Restart starts again the documents that stopped for a provider's key or account.
+	Restart func(ctx context.Context, p ai.Provider)
 	// Reindex reports the meaning-search rebuild; nil means idle.
 	Reindex func(ctx context.Context) (running bool, percent int)
 	Now     func() time.Time
+	// Verifier checks gateway tokens; nil means none is trusted.
+	Verifier Verifier
+	// Stopping is done when the program stops; nil means never.
+	Stopping context.Context
+	// RuleLookDelay is how long after a start or a wake the rules are looked
+	// through unasked; zero means 10 seconds.
+	RuleLookDelay time.Duration
+	rules         *ruleSignals
 }
 
 type settingsAPI struct{ SettingsDeps }
 
-// SettingsArea registers the settings routes. Settings need manage_settings,
-// users and groups need manage_users, and one's own Claude needs neither.
-func SettingsArea(d SettingsDeps) Area {
-	s := &settingsAPI{d}
+// Settings is the settings routes and the rule checks that go on by themselves,
+// which share one list of the checks now running.
+type Settings struct{ advice *ruleAdvice }
+
+// NewSettings builds both from d.
+func NewSettings(d SettingsDeps) *Settings {
+	d.rules = &ruleSignals{wake: make(chan struct{}, 1)}
+	return &Settings{&ruleAdvice{settingsAPI: &settingsAPI{d}, flights: map[ruleKey]*ruleFlight{}, timeout: ruleCheckTimeout}}
+}
+
+// SettingsArea registers the settings routes alone.
+func SettingsArea(d SettingsDeps) Area { return NewSettings(d).Area() }
+
+// Area registers the settings routes. Settings need manage_settings, users and
+// groups need manage_users, and one's own Claude needs neither.
+func (set *Settings) Area() Area {
+	advice := set.advice
+	s := advice.settingsAPI
 	return func(r *Registry) {
 		const ms, mu = authz.ManageSettings, authz.ManageUsers
 		// A recovery session exists to regain access, which may mean fixing the sign-in mode.
@@ -94,25 +132,50 @@ func SettingsArea(d SettingsDeps) Area {
 		r.Handle("GET", "/api/settings/ai", ms, s.getAI)
 		r.Handle("PUT", "/api/settings/ai", ms, s.putAI)
 		r.Handle("POST", "/api/settings/ai/test", ms, s.testAI)
+		r.Handle("POST", "/api/settings/ai/try", ms, s.tryAI)
 		r.Handle("GET", "/api/ai/models", ms, s.models)
 
 		r.Handle("GET", "/api/rules", ms, s.getRules)
 		r.Handle("PUT", "/api/rules", ms, s.putRules)
-		r.Handle("GET", "/api/collections", authz.View, s.getCollections)
+		// Its handler asks for View or manage_settings: a settings manager need not see documents.
+		r.Handle("GET", "/api/collections", 0, s.getCollections)
 		r.Handle("PUT", "/api/collections", ms, s.putCollections)
 		r.Handle("GET", "/api/collection-rules", ms, s.getCollectionRules)
 		r.Handle("PUT", "/api/collection-rules", ms, s.putCollectionRules)
+
+		r.Handle("GET", "/api/rule-advice", ms, advice.list)
+		r.Handle("POST", "/api/rule-advice/check", ms, advice.check)
+		r.Handle("POST", "/api/rule-advice/keep", ms, advice.keep)
+		r.Handle("POST", "/api/rule-advice/keep-both", ms, advice.keepBoth)
+		r.Handle("POST", "/api/rule-advice/answer", ms, advice.answerPair)
+		s.attributeRoutes(r, advice)
+		s.reprocessRoutes(r)
+		r.Handle("POST", "/api/rules/add", ms, s.addRule)
+		asks := &ruleRequests{settingsAPI: s, advice: advice, flights: map[string]*requestFlight{}}
+		r.Handle("POST", "/api/rule-request", ms, asks.request)
 
 		r.Handle("GET", "/api/settings/mail", ms, s.getMail)
 		r.Handle("PUT", "/api/settings/mail", ms, s.putMail)
 		r.Handle("POST", "/api/settings/mail/test", ms, s.testMail)
 		r.Handle("POST", "/api/settings/mail/poll", ms, s.pollMail)
 
+		r.Handle("GET", "/api/settings/confirmations", ms, s.getConfirmations)
+		r.Handle("PUT", "/api/settings/confirmations", ms, s.putConfirmations)
+		r.Handle("POST", "/api/settings/confirmations/test", ms, s.testConfirmations)
+
 		r.Handle("GET", "/api/taxonomy/{kind}", ms, s.listTaxonomy)
 		r.Handle("GET", "/api/taxonomy/{kind}/{id}/impact", ms, s.impact)
 		r.Handle("POST", "/api/taxonomy/{kind}/{id}/rename", ms, s.rename)
 		r.Handle("POST", "/api/taxonomy/{kind}/{id}/merge", ms, s.merge)
 		r.Handle("DELETE", "/api/taxonomy/{kind}/{id}", ms, s.deleteValue)
+		r.Handle("POST", "/api/taxonomy/{kind}/impact", ms, s.impactAll)
+		r.Handle("POST", "/api/taxonomy/{kind}/merge", ms, s.mergeAll)
+		r.Handle("POST", "/api/taxonomy/{kind}/delete", ms, s.deleteAll)
+		r.Handle("POST", "/api/taxonomy/{kind}/{id}/names", ms, s.addName)
+		r.Handle("DELETE", "/api/taxonomy/{kind}/{id}/names", ms, s.removeName)
+		r.Handle("POST", "/api/taxonomy/{kind}/{id}/ids", ms, s.addID)
+		r.Handle("DELETE", "/api/taxonomy/{kind}/{id}/ids", ms, s.removeID)
+		r.Handle("POST", "/api/taxonomy/{kind}/{id}/own-name", ms, s.ownName)
 
 		r.Handle("GET", "/api/settings/proxies", ms, s.getProxies)
 		r.Handle("PUT", "/api/settings/proxies", ms, s.putProxies)
@@ -143,11 +206,25 @@ func settingsConflict(msg string) error { return &apiErr{http.StatusConflict, ms
 // fail answers for err, naming the cases settings code raises.
 func settingsFail(w http.ResponseWriter, err error) {
 	var ae *apiErr
+	var ends errNewSignIn
+	var worded interface{ Text() string } // a refusal that carries its own sentence
 	switch {
+	case errors.As(err, &worded):
+		Error(w, http.StatusConflict, worded.Text())
+	case errors.Is(err, taxonomy.ErrLastID):
+		Error(w, http.StatusConflict, taxonomy.LastIDText)
+	case errors.Is(err, taxonomy.ErrNameUnusable):
+		Error(w, http.StatusBadRequest, taxonomy.NameUnusableText)
+	case errors.As(err, &ends):
+		JSON(w, http.StatusConflict, map[string]any{"error": ends.msg, "new_sign_in": true})
+	case errors.Is(err, errStale):
+		JSON(w, errStale.status, map[string]any{"error": errStale.msg, "stale": true})
 	case errors.As(err, &ae):
 		Error(w, ae.status, ae.msg)
 	case errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrFullAccess):
 		Error(w, http.StatusConflict, err.Error())
+	case errors.Is(err, auth.ErrNoSession):
+		Error(w, http.StatusUnauthorized, "sign in required")
 	case errors.Is(err, auth.ErrNotFound), errors.Is(err, mail.ErrNotFound), errors.Is(err, taxonomy.ErrBadKind):
 		Error(w, http.StatusNotFound, "not found")
 	case errors.Is(err, taxonomy.ErrBadName):
@@ -187,7 +264,8 @@ func (s *settingsAPI) now() time.Time {
 	return time.Now()
 }
 
-// audit writes a security-log line; detail must hold no secrets.
+// audit writes a security-log line, also for a request that has ended since the
+// change was saved; detail must hold no secrets.
 func (s *settingsAPI) audit(r *http.Request, kind string, detail map[string]any) {
 	if s.Log == nil {
 		return
@@ -196,7 +274,9 @@ func (s *settingsAPI) audit(r *http.Request, kind string, detail map[string]any)
 	if p, ok := PrincipalFrom(r.Context()); ok {
 		uid = &p.UserID
 	}
-	_ = s.Log.Write(r.Context(), kind, uid, ClientIP(r.Context()), detail)
+	if err := s.Log.Write(context.WithoutCancel(r.Context()), kind, uid, ClientIP(r.Context()), detail); err != nil {
+		slog.Error("web: write security log", "err", err)
+	}
 }
 
 // healthDetail is the raw detail of a part's last failure, for its own settings page.

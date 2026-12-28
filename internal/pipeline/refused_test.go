@@ -36,6 +36,18 @@ func TestPagesRefusedFirstDoNotStopTheOnesReadableAfter(t *testing.T) {
 	}
 }
 
+func TestReadablePagesBetweenRefusedEndsAreRead(t *testing.T) {
+	e := newEnv(t, 0)
+	// The first batch, two of its pages and the page tried ahead, which is the last.
+	refuseCalls(e, t, func(call, _ int) bool { return call < 4 })
+	id := e.upload(t, "scans.pdf", mixedPDF(slices.Repeat([]string{scanPage}, 12)...))
+	e.status(t, id, "needs_look")
+	e.jobsIdle(t)
+	if got := e.pageNumbers(t, id); got != "3,4,5,6,7,8,9,10,11,12" {
+		t.Errorf("pages with text %q, want all but the first two", got)
+	}
+}
+
 func TestATallPageRefusedInOneCallIsReadASliceAtATime(t *testing.T) {
 	e := newEnv(t, 0)
 	refuseCalls(e, t, func(_, images int) bool { return images > 1 })
@@ -93,8 +105,8 @@ func TestAModelThatRefusesEveryCallIsNotAskedForEveryPageOfAScan(t *testing.T) {
 	if got := e.str(t, `SELECT reason FROM documents WHERE id = ?`, id); got != "Pages 2, 3, 4, 5, 6, 7, 8, 9 and 4 more could not be read" {
 		t.Errorf("reason %q", got)
 	}
-	if n := e.counted(&calls); n != 4 {
-		t.Errorf("%d reading calls, want the first pages and then one further on", n)
+	if n := e.counted(&calls); n != 5 {
+		t.Errorf("%d reading calls, want the first pages and then two further on", n)
 	}
 }
 

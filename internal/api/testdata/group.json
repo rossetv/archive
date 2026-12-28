@@ -1,1 +1,1 @@
-{"id": 4, "name": "Household helpers", "perms": ["view", "download", "upload", "edit"], "all_collections": false, "collections": [{"id": 1, "name": "Household"}], "members": 2}
+{"id": 4, "name": "Household helpers", "perms": ["view", "download", "upload", "edit"], "all_collections": false, "collections": [{"id": 1, "name": "Household"}], "members": 2, "version": "3b7e0c9a5d12f468"}

@@ -51,8 +51,9 @@ func KeyExpr(alias string, s Sort) string {
 		return "COALESCE(" + alias + ".doc_date, '')"
 	case SortOldest:
 		return "COALESCE(" + alias + ".doc_date, '9999-99-99')"
+	// Never null; wrapped to match its index and no other query's ORDER BY.
 	case SortAdded:
-		return alias + ".created_at"
+		return "COALESCE(" + alias + ".created_at, 0)"
 	case SortTitle:
 		return alias + ".title COLLATE " + db.Natural
 	}
@@ -121,6 +122,7 @@ func CursorClause(alias string, s Sort, c *Cursor) (string, []any, error) {
 		op = "<"
 	}
 	k := KeyExpr(alias, s)
-	return "(" + k + " " + op + " ? OR (" + k + " = ? AND " + alias + ".id " + op + " ?))",
+	// The first condition alone lets an index seek to the cursor.
+	return k + " " + op + "= ? AND (" + k + " " + op + " ? OR " + alias + ".id " + op + " ?)",
 		[]any{key, key, c.ID}, nil
 }

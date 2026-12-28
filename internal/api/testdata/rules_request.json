@@ -1,1 +1,1 @@
-{"builtin": [{"id": "document-date", "enabled": true}, {"id": "tag-year", "enabled": true}], "own": ["Write in British English."]}
+{"version": "5c1d9a7e02b4f836", "rules": [{"id": 3, "text": "Write in British English."}, {"text": "Tag the year a document is about."}]}

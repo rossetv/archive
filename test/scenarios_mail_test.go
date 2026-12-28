@@ -2,9 +2,13 @@ package test
 
 import (
 	"context"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/devtools/fakes"
 	"github.com/rossetv/archive/internal/settings"
 )
 
@@ -72,7 +76,10 @@ func TestEmailedBillIsFiledByTheOwnersRuleAndAResendIsRecognised(t *testing.T) {
 	alex := r.person("Alex", "alex@example.com", admin, true)
 	web := r.signedIn(alex)
 	hh := household(t, web)
-	web.send("PUT", "/api/rules", api.RulesRequest{Own: []string{billRule}}).want(t, 200)
+	var rules api.RulesResponse
+	web.send("GET", "/api/rules", nil).into(t, &rules)
+	web.send("PUT", "/api/rules", api.RulesRequest{Version: rules.Version,
+		Rules: append(rules.Rules, api.FilingRule{Text: billRule})}).want(t, 200)
 	r.ai.set(func() {
 		r.ai.gate = make(chan struct{})
 		r.ai.filing = func(input string) map[string]any {
@@ -103,7 +110,7 @@ func TestEmailedBillIsFiledByTheOwnersRuleAndAResendIsRecognised(t *testing.T) {
 
 	d := web.settled(t, id)
 	if d.Status != "ready" || d.Title != "Acme Energy bill — March 2026" {
-		t.Errorf("status %q, title %q: the owner's own rule was not applied", d.Status, d.Title)
+		t.Errorf("status %q, title %q: the rule added to the list was not applied", d.Status, d.Title)
 	}
 	if d.Date != "2026-03-01" || d.Sender == nil || d.Sender.Name != "Acme Energy" || d.Collection.ID != hh || d.Collection.Name != "Household" {
 		t.Errorf("filed as date %q sender %v collection %+v", d.Date, d.Sender, d.Collection)
@@ -152,12 +159,74 @@ func TestMailFromAStrangerIsHeldUntilAnAdminDropsIt(t *testing.T) {
 		t.Fatalf("held mail = %+v", act.Held)
 	}
 
-	web.send("POST", "/api/held/"+itoa(act.Held[0].ID)+"/drop", nil).want(t, 204)
+	var dropped api.DropHeldResponse
+	web.send("POST", "/api/held/"+itoa(act.Held[0].ID)+"/drop", nil).want(t, 200).into(t, &dropped)
+	if !dropped.Undo {
+		t.Error("the drop cannot be undone")
+	}
 	web.get("/api/activity").want(t, 200).into(t, &act)
 	if len(act.Held) != 0 {
 		t.Errorf("held mail after the drop = %+v", act.Held)
 	}
 	if lib := web.documents(t, ""); lib.Total != 0 {
 		t.Errorf("dropping made %d documents", lib.Total)
+	}
+}
+
+func TestEmailedFilesAreConfirmedInOneEmailAndHeldMailAcceptedByHandIsNot(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	alex := r.person("Alex", "alex@example.com", admin, true)
+	web := r.signedIn(alex)
+	mb := newMailbox(t)
+	r.connectMailbox(t, web, mb, map[string]int64{"alex@example.org": alex.ID})
+	smtp, err := fakes.NewSMTP("none", nil)
+	must(t, err)
+	t.Cleanup(smtp.Close)
+	web.send("PUT", "/api/settings/confirmations", api.ConfirmationSettingsRequest{
+		On: true, Server: "127.0.0.1", Port: smtp.Port(), Security: "none", From: "archive@example.com"}).want(t, 200)
+
+	mb.deliver(forward("alex@example.org", archiveAddr, "three-1@example.org", "Your bill is ready", map[string][]byte{
+		"bill.pdf":    pdfOf("Electricity bill from Acme Energy for March 2026. Amount due on receipt of this statement."),
+		"policy.pdf":  pdfOf("Home insurance policy from Harbour Insurance, renewed for the year from April 2026."),
+		"payslip.pdf": lockedPDF(),
+	}))
+	must(t, r.app.Mail.Poll(context.Background()))
+	// The sender looks by itself every ten seconds; Retry has it look now.
+	poll(t, "the confirmation is sent", func() bool {
+		must(t, r.app.Confirm.Retry(context.Background()))
+		return len(smtp.Sent()) > 0
+	})
+	sent := smtp.Sent()
+	if len(sent) != 1 || !slices.Equal(sent[0].To, []string{"alex@example.com"}) || sent[0].Subject != "Filed 2 of 3: one file could not be read" {
+		t.Fatalf("sent = %+v", sent)
+	}
+	if !strings.Contains(sent[0].Text, "payslip.pdf") || !strings.Contains(sent[0].Text, "locked with a password") {
+		t.Errorf("the locked file is not named as locked:\n%s", sent[0].Text)
+	}
+	links := regexp.MustCompile(regexp.QuoteMeta(publicURL)+`/#/doc/(\d+)`).FindAllStringSubmatch(sent[0].Text, -1)
+	if len(links) != 2 || links[0][1] == links[1][1] {
+		t.Fatalf("links = %v:\n%s", links, sent[0].Text)
+	}
+	for _, l := range links {
+		web.get("/api/documents/"+l[1]).want(t, 200)
+	}
+
+	mb.deliver(forward("stranger@example.net", archiveAddr, "held-1@example.net", "An offer", map[string][]byte{"offer.pdf": pdfOf("A stranger's offer")}))
+	must(t, r.app.Mail.Poll(context.Background()))
+	var act api.ActivityResponse
+	web.get("/api/activity").want(t, 200).into(t, &act)
+	if len(act.Held) != 1 {
+		t.Fatalf("held mail = %+v", act.Held)
+	}
+	var accepted api.AcceptHeldResponse
+	web.send("POST", "/api/held/"+itoa(act.Held[0].ID)+"/accept", api.AcceptHeldRequest{UserID: alex.ID}).want(t, 200).into(t, &accepted)
+	if accepted.DocumentsFiled != 1 {
+		t.Fatalf("accepted = %+v", accepted)
+	}
+	var waiting int
+	must(t, r.app.DB.R.QueryRowContext(context.Background(), `SELECT count(*) FROM confirmations`).Scan(&waiting))
+	if waiting != 0 || len(smtp.Sent()) != 1 {
+		t.Errorf("%d confirmations wait after the accept, %d sent", waiting, len(smtp.Sent()))
 	}
 }

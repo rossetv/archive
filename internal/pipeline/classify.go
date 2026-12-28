@@ -1,20 +1,26 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/jobs"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
@@ -44,12 +50,21 @@ func strJSON(s string) any {
 	return string(b)
 }
 
-// errRulesNotAsked retries a classification that no longer fits the document.
+// errRulesNotAsked marks a classification that no longer fits the document.
 var errRulesNotAsked = errors.New("the collection was handed back to the rules during the call")
 
 // classify asks the classifying model for the document's details and applies
 // the ones no person has set, then files the document in its collection.
 func (p *Pipeline) classify(ctx context.Context, job jobs.Job) error {
+	err := p.classifyOnce(ctx, job)
+	// Asked again at once, now with the rules, not after the job's wait.
+	if errors.Is(err, errRulesNotAsked) {
+		err = p.classifyOnce(ctx, job)
+	}
+	return err
+}
+
+func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 	d, ok, err := p.load(ctx, job.DocumentID)
 	if err != nil || !ok {
 		return err
@@ -65,36 +80,73 @@ func (p *Pipeline) classify(ctx context.Context, job jobs.Job) error {
 	if err := p.setStep(ctx, d.id, stepClassifying); err != nil {
 		return err
 	}
-	in, set, err := p.classifyInput(ctx, d)
+	in, set, err := p.classifyInput(ctx, d, "")
 	if err != nil {
 		return err
 	}
-	blank := true
-	for _, pg := range in.Pages {
-		blank = blank && strings.TrimSpace(pg.Text) == ""
-	}
-	if blank {
+	if blank(in.Pages) {
 		return p.needsLook(ctx, d.id, "No text to classify", fixRetry)
 	}
+	// Where the provider refuses the household's form, the document is filed
+	// without the added attributes, which are then asked for one at a time.
+	full := in.Attributes
+	later := false
+	if hasAdded(full) {
+		refused, err := p.formRefused(ctx, cfg.Classify, full)
+		if err != nil {
+			return err
+		}
+		if refused {
+			in.Attributes, later = classify.Base(full), true
+		}
+	}
 	var res classify.Result
-	err = p.withLimit(ctx, cfg, cfg.Classify.Provider, c, func() (err error) {
+	refusedNow := false
+	// Both calls in one slot, so that only the outcome counts towards the
+	// provider's health.
+	err = p.withLimit(ctx, d.id, cfg, cfg.Classify.Provider, c, func() (err error) {
 		res, err = classify.Classify(ctx, c, cfg.Classify.Model, in)
+		if !hasAdded(in.Attributes) || !badRequest(err) {
+			return err
+		}
+		in.Attributes = classify.Base(full)
+		res, err = classify.Classify(ctx, c, cfg.Classify.Model, in)
+		refusedNow = err == nil
 		return err
 	})
 	if err != nil {
 		return p.aiFailure(ctx, d.id, KindClassify, err)
 	}
+	if hasAdded(in.Attributes) && p.Health != nil {
+		p.Health.Forget(health.Attributes)
+	}
+	p.used(ctx, ai.Provider(cfg.Classify.Provider), cfg.Classify.Model, "filing", classify.FillAsk(in).Bytes(), res.Usage)
 	var pl classifyPayload
 	payloadOf(job, &pl)
-	return p.applyClassification(ctx, d, set, res, pl.GaveUp)
+	if err := p.applyClassification(ctx, d, set, in.Attributes, res, pl.GaveUp, later || refusedNow); err != nil {
+		return err
+	}
+	if refusedNow {
+		p.tryForm(ctx, true)
+	}
+	return nil
 }
 
-// classifyInput gathers the text, names, rules and collection candidates. It
+func blank(pages []classify.Page) bool {
+	return !slices.ContainsFunc(pages, func(pg classify.Page) bool { return strings.TrimSpace(pg.Text) != "" })
+}
+
+// classifyInput gathers the text, attributes, names, rules and collection
+// candidates, for all the attributes that are on or, with only, for that one. It
 // also returns the collection rules the candidates came from, which the answer
 // must be resolved against: a rule saved while the model worked has no id in it.
-func (p *Pipeline) classifyInput(ctx context.Context, d document) (in classify.Input, set collections.Set, err error) {
-	in = classify.Input{Filename: d.filename, SetByPerson: d.bits}
-	rows, err := p.DB.R.QueryContext(ctx, `SELECT page, text FROM pages WHERE document_id = ? ORDER BY page`, d.id)
+func (p *Pipeline) classifyInput(ctx context.Context, d document, only string) (in classify.Input, set collections.Set, err error) {
+	in = classify.Input{Filename: d.filename, SetByPerson: d.bits, Now: p.Now(), Only: only}
+	// Only the pages the prompt shows.
+	rows, err := p.DB.R.QueryContext(ctx, `SELECT page, text FROM pages WHERE document_id = ?1
+		AND (page IN (SELECT page FROM pages WHERE document_id = ?1 ORDER BY page LIMIT ?2)
+		OR page IN (SELECT page FROM pages WHERE document_id = ?1 ORDER BY page DESC LIMIT ?3)) ORDER BY page`,
+		d.id, limits.ClassifyHeadPages, limits.ClassifyTailPages)
 	if err != nil {
 		return in, set, err
 	}
@@ -117,26 +169,54 @@ func (p *Pipeline) classifyInput(ctx context.Context, d document) (in classify.I
 		return in, set, err
 	}
 	vis, args := authz.Visible(pr, "d", authz.Live)
-	for _, k := range []struct {
-		query string
-		into  *[]classify.Name
-	}{
-		{`SELECT x.name, COUNT(d.id) FROM senders x JOIN documents d ON d.sender_id = x.id WHERE ` + vis + ` GROUP BY x.id ORDER BY 2 DESC LIMIT ?`, &in.Taxonomy.Senders},
-		{`SELECT x.name, COUNT(d.id) FROM types x JOIN documents d ON d.type_id = x.id WHERE ` + vis + ` GROUP BY x.id ORDER BY 2 DESC LIMIT ?`, &in.Taxonomy.Types},
-		{`SELECT x.name, COUNT(d.id) FROM people x JOIN documents d ON d.person_id = x.id WHERE ` + vis + ` GROUP BY x.id ORDER BY 2 DESC LIMIT ?`, &in.Taxonomy.People},
-		{`SELECT x.name, COUNT(d.id) FROM tags x JOIN document_tags dt ON dt.tag_id = x.id JOIN documents d ON d.id = dt.document_id WHERE ` + vis + ` GROUP BY x.id ORDER BY 2 DESC LIMIT ?`, &in.Taxonomy.Tags},
-	} {
-		if *k.into, err = p.names(ctx, k.query, append(slices.Clone(args), namesPerKind)); err != nil {
+	if in.Attributes, err = attributes.Load(ctx, p.DB.R); err != nil {
+		return in, set, err
+	}
+	in.Names = map[string][]classify.Name{}
+	for _, x := range in.Attributes {
+		if !x.On() || only != "" && x.Key != only || x.Kind != attributes.One && x.Kind != attributes.Several {
+			continue
+		}
+		src := x.Source()
+		q := `SELECT v.name, COUNT(d.id) FROM ` + src.Values + ` v JOIN ` + src.Links + ` j ON j.value_id = v.id
+			JOIN documents d ON d.id = j.document_id WHERE ` + vis + ` GROUP BY v.id ORDER BY 2 DESC LIMIT ?`
+		if in.Names[x.Key], err = p.names(ctx, q, append(slices.Clone(args), namesPerKind)); err != nil {
 			return in, set, err
 		}
 	}
+	text, err := readText(ctx, p.DB.R, d.id)
+	if err != nil {
+		return in, set, err
+	}
+	if _, in.KnownIDs, err = accountCases(ctx, p.DB.R, in.Attributes, text); err != nil {
+		return in, set, err
+	}
+	hand, err := addedByHand(ctx, p.DB.R, d.id)
+	if err != nil {
+		return in, set, err
+	}
+	in.ByHand = slices.Collect(maps.Keys(hand))
 	if set, err = collections.Load(ctx, p.DB); err != nil && !errors.Is(err, collections.ErrNoDefault) {
 		return in, set, err
 	}
 	if d.bits&classify.FieldCollection == 0 {
-		in.Candidates = set.Candidates(collections.Doc{ReceivedAt: d.receivedAt, BroughtBy: d.owner})
+		doc, err := p.ruleDoc(ctx, d)
+		if err != nil {
+			return in, set, err
+		}
+		in.Candidates = set.Candidates(doc)
 	}
 	return in, set, nil
+}
+
+// ruleDoc is what the fixed collection rules see of d.
+func (p *Pipeline) ruleDoc(ctx context.Context, d document) (collections.Doc, error) {
+	doc := collections.Doc{ReceivedAt: d.receivedAt, BroughtBy: d.owner}
+	err := p.DB.R.QueryRowContext(ctx, `SELECT verified_from FROM documents WHERE id = ?`, d.id).Scan(&doc.From)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return doc, err
 }
 
 // ownerPrincipal is who the name hints are scoped to: what the document's
@@ -167,20 +247,58 @@ func (p *Pipeline) names(ctx context.Context, q string, args []any) ([]classify.
 	return out, errors.Join(rows.Err(), rows.Close())
 }
 
-// applyClassification writes the result in one transaction. It re-reads the
-// person-set mask there, so a field a person set while the model worked is
-// kept.
-func (p *Pipeline) applyClassification(ctx context.Context, d document, set collections.Set, res classify.Result, gaveUp bool) error {
-	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
-		var cur struct {
-			title, note              string
-			date                     sql.NullString
-			sender, typ, person, col sql.NullInt64
-			bits                     int64
-			awaiting                 bool
+// addedByHand are the keys of the added attributes a person set on a document.
+func addedByHand(ctx context.Context, q db.Queryer, id int64) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, `SELECT a.key FROM document_by_hand h JOIN attributes a ON a.id = h.attribute_id WHERE h.document_id = ?`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	keys := map[string]bool{}
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
 		}
-		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, person_id, collection_id, set_by_person, awaiting_rules
-			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.person, &cur.col, &cur.bits, &cur.awaiting)
+		keys[key] = true
+	}
+	return keys, rows.Err()
+}
+
+// fieldOf is the bit of the person-set mask for the title, the date and each of the five.
+var fieldOf = map[string]classify.Field{
+	"title": classify.FieldTitle, "date": classify.FieldDate,
+	"sender": classify.FieldSender, "type": classify.FieldType, "person": classify.FieldPerson,
+	"tag": classify.FieldTags, "note": classify.FieldNote,
+}
+
+// applyClassification writes the result in one transaction. It re-reads the
+// attributes and what a person set there, so what was turned off, deleted or set
+// by hand while the model worked is left alone. sent are the attributes the
+// model was asked for; with fillLater the added ones are queued to be filled.
+func (p *Pipeline) applyClassification(ctx context.Context, d document, set collections.Set, sent attributes.Set, res classify.Result, gaveUp, fillLater bool) error {
+	doc, err := p.ruleDoc(ctx, d)
+	if err != nil {
+		return err
+	}
+	owner, err := p.ownerPrincipal(ctx, d.owner)
+	if err != nil {
+		return err
+	}
+	digital, known, err := p.lookAtOrigin(ctx, d)
+	if err != nil {
+		return err
+	}
+	err = p.DB.Write(ctx, func(tx *sql.Tx) error {
+		var cur struct {
+			title, note      string
+			date             sql.NullString
+			sender, typ, col sql.NullInt64
+			bits             int64
+			awaiting         bool
+		}
+		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, collection_id, set_by_person, awaiting_rules
+			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.col, &cur.bits, &cur.awaiting)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -192,24 +310,64 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			return errRulesNotAsked
 		}
 		a := &applier{p: p, ctx: ctx, tx: tx, id: d.id, now: p.Now().Unix()}
-		// The mask can lag behind the history, so a person's edit there counts too.
+		// The mask can lag behind the history, so a person's edit of the date there
+		// counts too. A sender's history also holds what Settings did to the list.
 		mask := classify.Field(cur.bits)
-		for _, f := range []struct {
-			field string
-			bit   classify.Field
-		}{{"date", classify.FieldDate}, {"sender", classify.FieldSender}} {
-			if mask&f.bit != 0 {
-				continue
-			}
-			var edited bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = ? AND undone_at IS NULL
-				AND (user_id IS NOT NULL OR via_claude = 1))`, d.id, f.field).Scan(&edited); err != nil {
+		if mask&classify.FieldDate == 0 {
+			edited, err := dateEdited(ctx, tx, d.id)
+			if err != nil {
 				return err
 			}
 			if edited {
-				mask |= f.bit
+				mask |= classify.FieldDate
 			}
 		}
+		have, err := attributes.Load(ctx, tx)
+		if err != nil {
+			return err
+		}
+		byHand, err := addedByHand(ctx, tx, d.id)
+		if err != nil {
+			return err
+		}
+		stays := classify.Field(cur.bits)&classify.FieldCollection != 0
+		if !stays && !cur.awaiting {
+			if stays, err = rerunByClaude(ctx, tx, d.id); err != nil {
+				return err
+			}
+		}
+		var target int64
+		if !stays {
+			target = set.Resolve(doc, res.MatchedRules)
+			if target == 0 && cur.awaiting {
+				target = cur.col.Int64
+			}
+			if target == cur.col.Int64 && !cur.awaiting || target != 0 && !collectionExists(ctx, tx, target) {
+				target = 0
+			}
+		}
+		collection := cmp.Or(target, cur.col.Int64)
+		applies := func(key string) bool {
+			a, ok := have.ByKey(key)
+			return ok && a.On() && a.Applies(collection)
+		}
+		text, err := readText(ctx, tx, d.id)
+		if err != nil {
+			return err
+		}
+		cases, _, err := accountCases(ctx, tx, have, text)
+		if err != nil {
+			return err
+		}
+		res.Doubts = slices.DeleteFunc(res.Doubts, func(q classify.Doubt) bool {
+			// The one known account a document prints is its account, whatever the model doubted.
+			return slices.ContainsFunc(cases, func(c accountCase) bool { return c.x.Key == q.Field && len(c.known) == 1 })
+		})
+		// An odd answer only matters when no date that can be true is stored.
+		kept := cur.date.Valid && classify.PlausibleDate(cur.date.String, p.Now())
+		noDate := res.Date == "" && mask&classify.FieldDate == 0 && !kept
+		res.Undated = noDate
+		res.Settle(applies, func(key string) bool { return byHand[key] || mask&fieldOf[key] != 0 })
 		allowed := res.Fields &^ mask
 
 		if allowed&classify.FieldTitle != 0 && res.Title != cur.title {
@@ -231,9 +389,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				return err
 			}
 		}
-		// An odd answer only matters when no date that can be true is stored.
-		kept := cur.date.Valid && classify.PlausibleDate(cur.date.String, p.Now())
-		badDate := res.BadDate && mask&classify.FieldDate == 0 && !kept
+		badDate := res.BadDate && noDate
 		// A date stored by an earlier reading that cannot be true goes.
 		if mask&classify.FieldDate == 0 && res.Date == "" && cur.date.Valid && !classify.PlausibleDate(cur.date.String, p.Now()) {
 			badDate = true
@@ -250,7 +406,6 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}{
 			{classify.FieldSender, "sender", taxonomy.Sender, "senders", "sender_id", cur.sender, res.Sender},
 			{classify.FieldType, "type", taxonomy.Type, "types", "type_id", cur.typ, res.Type},
-			{classify.FieldPerson, "person", taxonomy.Person, "people", "person_id", cur.person, res.Person},
 		} {
 			if allowed&f.bit != 0 {
 				if err := a.setRef(f.field, f.kind, f.table, f.col, f.cur, f.name); err != nil {
@@ -259,17 +414,76 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 		}
 		if allowed&classify.FieldTags != 0 {
-			if err := a.setTags(res.Tags); err != nil {
+			if err := a.setList(taxonomy.Tag, "tags", res.Tags); err != nil {
 				return err
 			}
 		}
-		if classify.Field(cur.bits)&classify.FieldCollection == 0 {
-			target := set.Resolve(collections.Doc{ReceivedAt: d.receivedAt, BroughtBy: d.owner}, res.MatchedRules)
-			if target == 0 && cur.awaiting {
-				target = cur.col.Int64
+		if allowed&classify.FieldPerson != 0 {
+			if err := a.setList(taxonomy.Person, "person", res.People); err != nil {
+				return err
 			}
-			if target != 0 && (target != cur.col.Int64 || cur.awaiting) && collectionExists(ctx, tx, target) {
-				if err := a.setCollection(cur.col, target, cur.awaiting); err != nil {
+		}
+		if target != 0 {
+			if err := a.setCollection(cur.col, target, cur.awaiting); err != nil {
+				return err
+			}
+		}
+		for _, x := range have {
+			v, ok := res.Values[x.Key]
+			if ok && x.Kind != attributes.ID && sent.On(x.Key) && applies(x.Key) && !byHand[x.Key] {
+				if err := a.setValue(x, v); err != nil {
+					return err
+				}
+			}
+		}
+		for _, c := range cases {
+			key := c.x.Key
+			if !sent.On(key) || !applies(key) || byHand[key] {
+				continue
+			}
+			i := slices.IndexFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == key })
+			var doubted *classify.Doubt
+			if i >= 0 {
+				doubted = &res.Doubts[i]
+			}
+			pick, why, offers, err := a.account(c, text, res.Values[key], doubted, have.On("sender"), owner)
+			if err != nil {
+				return err
+			}
+			switch {
+			case why == "" && pick.id != "":
+				err = a.setAccount(c.x, pick)
+			case why != "" && c.x.Ask && len(offers) > 0:
+				// Empty while it waits, and no account is made.
+				err = a.setAccount(c.x, choice{})
+				if i >= 0 {
+					res.Doubts[i] = accountDoubt(key, why, offers)
+				} else {
+					res.Doubts = append(res.Doubts, accountDoubt(key, why, offers))
+				}
+				res.NeedsLook = true
+			}
+			if err != nil {
+				return err
+			}
+		}
+		// Once the collection is settled: Origin may apply only in some.
+		if known {
+			if err := a.setOrigin(digital); err != nil {
+				return err
+			}
+		}
+		if fillLater {
+			for _, x := range have {
+				if isFive(x) || x.ByArchive() || !applies(x.Key) || byHand[x.Key] {
+					continue
+				}
+				// Not where a run of it has the document still to do, or has it out.
+				if _, err := tx.ExecContext(ctx, `INSERT INTO attribute_fills (attribute_id, document_id) SELECT ?1, ?2
+					WHERE NOT EXISTS (SELECT 1 FROM reprocess_documents x JOIN reprocess_runs r ON r.id = x.run_id
+						WHERE x.document_id = ?2 AND r.attribute_id = ?1 AND r.state <> 'ended'
+						AND (x.state IN ('sent', 'answered') OR x.state = 'waiting' AND r.state = 'running'))
+					ON CONFLICT DO UPDATE SET tries = 0, after = 0`, x.ID, d.id); err != nil {
 					return err
 				}
 			}
@@ -278,15 +492,27 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			return err
 		}
 		status, step, reason := "processing", stepFiling, ""
-		if res.NeedsLook {
+		if res.NeedsLook || noDate {
 			status, step = "needs_look", fixRetry
 			reason = res.Reason
-			if reason == "" {
-				reason = "The details may be wrong"
+			if reason == "" && noDate && !slices.ContainsFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == "date" }) {
+				reason = reasonNoDate
 			}
+			if reason == "" && len(res.Doubts) > 0 {
+				reason = StoredReason(res.Doubts[0].Why)
+			}
+			reason = cmp.Or(reason, reasonUnsure)
 			has := mask
 			if kept {
 				has |= classify.FieldDate
+			}
+			// A missing sender holds a document only where it would be asked about.
+			if x, ok := have.ByKey("sender"); !ok || !applies("sender") || !x.Ask {
+				has |= classify.FieldSender
+			}
+			// A document the model is sure of does without a sender it does not doubt.
+			if !res.Low && !slices.ContainsFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == "sender" }) {
+				has |= classify.FieldSender
 			}
 			if a.missing(res, has) {
 				step = a.fix
@@ -307,8 +533,16 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		if gaveUp && len(unread) > 0 {
 			blockedAs = pagesLeftByAI
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, awaiting_rules = 0, ai_blocked = ?, updated_at = ? WHERE id = ?`,
-			status, step, reason, blockedAs, a.now, d.id); err != nil {
+		doubts := ""
+		if len(res.Doubts) > 0 {
+			b, err := json.Marshal(res.Doubts)
+			if err != nil {
+				return err
+			}
+			doubts = string(b)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, awaiting_rules = 0, ai_blocked = ?, doubts = ?, updated_at = ? WHERE id = ?`,
+			status, step, reason, blockedAs, doubts, a.now, d.id); err != nil {
 			return err
 		}
 		// A doubt about what was read, not a missing field or a failed reading.
@@ -322,8 +556,27 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 	})
 	if err == nil {
 		p.Queue.Wake()
+		if fillLater {
+			p.WakeFill()
+		}
 	}
 	return err
+}
+
+// dateEdited reports whether the history holds a person's edit of the date.
+func dateEdited(ctx context.Context, q db.Queryer, id int64) (edited bool, err error) {
+	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = 'date' AND undone_at IS NULL
+		AND (user_id IS NOT NULL OR via_claude = 1))`, id).Scan(&edited)
+	return edited, err
+}
+
+// rerunByClaude reports whether Claude was the last to ask for the document to be
+// run again. Entries with no one behind them are Archive's own restarts, which
+// carry on what was asked before.
+func rerunByClaude(ctx context.Context, tx *sql.Tx, id int64) (yes bool, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT via_claude FROM history WHERE document_id = ?
+		AND field IN ('reread', 'reclassify') AND (user_id IS NOT NULL OR via_claude = 1) ORDER BY id DESC LIMIT 1), 0)`, id).Scan(&yes)
+	return yes, err
 }
 
 // missedPages lists the pages still to be read. A page leaves the list only
@@ -342,7 +595,7 @@ func setMissedPages(ctx context.Context, tx *sql.Tx, id int64, pages []int) erro
 	if len(pages) > 0 {
 		list, _ = json.Marshal(pages)
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE documents SET missed_pages = ? WHERE id = ?`, string(list), id)
+	_, err := tx.ExecContext(ctx, `UPDATE documents SET missed_pages = ?1, unread_retried = iif(?1 = '[]', 0, unread_retried) WHERE id = ?2`, string(list), id)
 	return err
 }
 
@@ -370,7 +623,8 @@ func collectionExists(ctx context.Context, tx *sql.Tx, id int64) bool {
 	return tx.QueryRowContext(ctx, `SELECT 1 FROM collections WHERE id = ?`, id).Scan(&one) == nil
 }
 
-// applier writes the changes of one classification and their history.
+// applier writes the changes of one classification, or of a run over filed
+// documents, and their history.
 type applier struct {
 	p   *Pipeline
 	ctx context.Context
@@ -378,6 +632,9 @@ type applier struct {
 	id  int64
 	now int64
 	fix string
+	// batch is that of the run writing, so that it can be undone as a whole.
+	batch string
+	wrote bool
 }
 
 // missing reports whether the model left the date or sender out, and sets fix
@@ -396,8 +653,15 @@ func (a *applier) missing(res classify.Result, set classify.Field) bool {
 }
 
 func (a *applier) log(field string, oldJ, newJ any) error {
-	_, err := a.tx.ExecContext(a.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new)
-		VALUES (?, ?, NULL, 0, ?, ?, ?)`, a.id, a.now, field, oldJ, newJ)
+	// A run writes over no hand mark, and records that it found none: undo takes
+	// a mark it finds later as put since.
+	var batch, wasSet any
+	if a.batch != "" {
+		batch, wasSet = a.batch, false
+	}
+	a.wrote = true
+	_, err := a.tx.ExecContext(a.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch, was_set)
+		VALUES (?, ?, NULL, 0, ?, ?, ?, ?, ?)`, a.id, a.now, field, oldJ, newJ, batch, wasSet)
 	return err
 }
 
@@ -418,7 +682,7 @@ func (a *applier) name(table string, id sql.NullInt64) (string, error) {
 	return n, err
 }
 
-// setRef points a sender, type or person column at the named value, creating
+// setRef points a sender or type column at the named value, creating
 // it when new. A name the taxonomy refuses is skipped.
 func (a *applier) setRef(field, kind, table, col string, cur sql.NullInt64, name string) error {
 	id, err := taxonomy.Upsert(a.ctx, a.tx, kind, name)
@@ -435,7 +699,12 @@ func (a *applier) setRef(field, kind, table, col string, cur sql.NullInt64, name
 	if err != nil {
 		return err
 	}
-	newJ, _ := json.Marshal(ref{ID: id, Name: name})
+	// The value's own name: the answer may be one it was merged or renamed from.
+	kept, err := a.name(table, sql.NullInt64{Int64: id, Valid: true})
+	if err != nil {
+		return err
+	}
+	newJ, _ := json.Marshal(ref{ID: id, Name: kept})
 	return a.set(field, col, id, refJSON(cur, oldName), string(newJ))
 }
 
@@ -461,10 +730,15 @@ func (a *applier) setCollection(cur sql.NullInt64, target int64, waiting bool) e
 	return a.set("collection", "collection_id", target, oldJ, string(newJ))
 }
 
-func (a *applier) tags() ([]ref, error) {
-	//nolint:gosec // a fixed collation name
-	rows, err := a.tx.QueryContext(a.ctx, `SELECT t.id, t.name FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
-		WHERE dt.document_id = ? ORDER BY t.name COLLATE `+db.Natural+`, t.id`, a.id)
+func (a *applier) list(l store.ListField) ([]ref, error) {
+	//nolint:gosec // names come from a fixed map, and the collation is a constant
+	rows, err := a.tx.QueryContext(a.ctx, "SELECT v.id, v.name FROM "+l.Join+" j JOIN "+l.Table+" v ON v.id = j."+l.Column+
+		" WHERE j.document_id = ? ORDER BY v.name COLLATE "+db.Natural+", v.id", a.id)
+	return refs(rows, err)
+}
+
+// refs reads rows of id and name.
+func refs(rows *sql.Rows, err error) ([]ref, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -480,15 +754,18 @@ func (a *applier) tags() ([]ref, error) {
 	return out, errors.Join(rows.Err(), rows.Close())
 }
 
-// setTags replaces the document's tags with the named ones.
-func (a *applier) setTags(names []string) error {
-	old, err := a.tags()
+// setList replaces the document's values of a list field with the named ones.
+// Names the taxonomy refuses are skipped, and when it refuses all of them the
+// document keeps what it has.
+func (a *applier) setList(kind, field string, names []string) error {
+	l := store.ListFields[field]
+	old, err := a.list(l)
 	if err != nil {
 		return err
 	}
 	next := []ref{}
 	for _, n := range names {
-		id, err := taxonomy.Upsert(a.ctx, a.tx, taxonomy.Tag, n)
+		id, err := taxonomy.Upsert(a.ctx, a.tx, kind, n)
 		if errors.Is(err, taxonomy.ErrBadName) {
 			continue
 		}
@@ -499,23 +776,26 @@ func (a *applier) setTags(names []string) error {
 			next = append(next, ref{ID: id, Name: n})
 		}
 	}
+	if len(next) == 0 {
+		return nil
+	}
 	if len(next) == len(old) && !slices.ContainsFunc(next, func(r ref) bool {
 		return !slices.ContainsFunc(old, func(o ref) bool { return o.ID == r.ID })
 	}) {
 		return nil
 	}
-	if _, err := a.tx.ExecContext(a.ctx, "DELETE FROM document_tags WHERE document_id = ?", a.id); err != nil {
+	if _, err := a.tx.ExecContext(a.ctx, "DELETE FROM "+l.Join+" WHERE document_id = ?", a.id); err != nil { //nolint:gosec // names come from a fixed map
 		return err
 	}
-	for _, t := range next {
-		if _, err := a.tx.ExecContext(a.ctx, "INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)", a.id, t.ID); err != nil {
+	for _, v := range next {
+		if _, err := a.tx.ExecContext(a.ctx, "INSERT INTO "+l.Join+" (document_id, "+l.Column+") VALUES (?, ?)", a.id, v.ID); err != nil { //nolint:gosec // names come from a fixed map
 			return err
 		}
 	}
-	if next, err = a.tags(); err != nil {
+	if next, err = a.list(l); err != nil {
 		return err
 	}
 	oldJ, _ := json.Marshal(old)
 	newJ, _ := json.Marshal(next)
-	return a.log("tags", string(oldJ), string(newJ))
+	return a.log(field, string(oldJ), string(newJ))
 }

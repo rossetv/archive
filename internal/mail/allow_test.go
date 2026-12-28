@@ -18,17 +18,23 @@ func (e *env) holdAll(raws ...[]byte) []Held {
 	return held
 }
 
-func TestAllowingASenderKeepsTheirMailThatGivesNoDocument(t *testing.T) {
+func TestAllowingASenderSaysWhatStaysHeldAndWhy(t *testing.T) {
 	e := newEnv(t)
+	ctx := context.Background()
 	held := e.holdAll(
-		msg("robin@example.net", acceptAddr, "r1@example.net", "mx.example.com; dmarc=pass header.from=example.net", zipAtt("a.zip")),
-		msg("robin@example.net", acceptAddr, "r2@example.net", "mx.example.com; dmarc=pass header.from=example.net", pdfAtt("b.pdf", "b")),
+		msg("robin@example.net", acceptAddr, "r1@example.net", netAuth, zipAtt("a.zip")),
+		msg("robin@example.net", acceptAddr, "r2@example.net", netAuth, pdfAtt("broken.pdf", "b")),
+		msg("robin@example.net", acceptAddr, "r3@example.net", netAuth, pdfAtt("c.pdf", "c")),
 	)
-	clicked := held[0] // newest first: the one with the PDF
-	if _, err := e.svc.AllowHeld(context.Background(), clicked.ID, 2); err != nil {
+	if _, err := e.d.W.Exec(`CREATE TRIGGER refuse BEFORE INSERT ON documents WHEN NEW.filename = 'broken.pdf' BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if n := e.n(`SELECT count(*) FROM held_mail`); n != 1 {
-		t.Fatalf("held = %d, want the mail with nothing to file", n)
+	a, err := e.svc.AllowHeld(ctx, held[0].ID, 2) // newest first: the one that files
+	if err != nil || a.Kept != 2 || a.Mails != 1 || a.Documents != 1 {
+		t.Fatalf("allow = %+v, %v", a, err)
+	}
+	list, err := e.svc.ListHeld(ctx)
+	if err != nil || len(list) != 2 || list[0].Reason != reasonFailed || list[1].Reason != reasonNoDocument {
+		t.Fatalf("still held = %+v, %v", list, err)
 	}
 }

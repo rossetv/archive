@@ -36,7 +36,13 @@ type Link struct {
 // IssueLink stores a new one-time link and returns its plain token.
 func (s *Service) IssueLink(ctx context.Context, kind string, userID *int64, payload any, ttl time.Duration, guards ...Guard) (string, error) {
 	var plain string
-	err := s.write(ctx, guards, func(tx *sql.Tx) (err error) {
+	err := s.writeBy(ctx, guards, func(tx *sql.Tx, maker changeMaker) (err error) {
+		if p, ok := payload.(PasskeyIssuer); ok {
+			if p.Via, err = s.SessionOrigin(ctx, tx, maker.session, maker.user); err != nil {
+				return err
+			}
+			payload = p
+		}
 		plain, err = s.issueTx(ctx, tx, kind, userID, payload, ttl)
 		return err
 	})
@@ -76,6 +82,8 @@ const liveLink = `SELECT id, kind, user_id, payload, expires_at FROM links
 // PasskeyIssuer is the payload of a passkey link made by another person.
 type PasskeyIssuer struct {
 	By int64 `json:"by"`
+	// Via is the origin of the session it was made in.
+	Via Origin `json:"via,omitempty"`
 }
 
 // PeekLink reads a live link without using it.
@@ -149,11 +157,16 @@ func (s *Service) endIssuedLinks(ctx context.Context, tx *sql.Tx, by int64) erro
 // endUserLinks ends a person's unused passkey and password links and the
 // sessions such links started. The recover command's link is another kind.
 func (s *Service) endUserLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE user_id = ? AND kind = ? AND used_at IS NULL`,
-		s.now().Unix(), userID, LinkPasskey); err != nil {
+	if err := s.endPasskeyLinks(ctx, tx, userID); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND link = 1`, userID)
+	return err
+}
+
+func (s *Service) endPasskeyLinks(ctx context.Context, tx *sql.Tx, userID int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE user_id = ? AND kind = ? AND used_at IS NULL`,
+		s.now().Unix(), userID, LinkPasskey)
 	return err
 }
 
@@ -209,6 +222,8 @@ type invitePayload struct {
 	Ended bool `json:"ended,omitempty"`
 	// By is who made the invite, zero on one that does not say.
 	By int64 `json:"by,omitempty"`
+	// Via is the origin of the session it was made in.
+	Via Origin `json:"via,omitempty"`
 }
 
 // IssueInvite makes a one-time invite link for an email, carrying the groups
@@ -224,13 +239,23 @@ func (s *Service) IssueNamedInvite(ctx context.Context, name, email string, grou
 		return "", errBad("email is empty")
 	}
 	var plain string
-	err := s.writeBy(ctx, guards, func(tx *sql.Tx, by int64) (err error) {
+	err := s.writeBy(ctx, guards, func(tx *sql.Tx, maker changeMaker) (err error) {
+		via, err := s.SessionOrigin(ctx, tx, maker.session, maker.user)
+		if err != nil {
+			return err
+		}
+		replaced, err := scanInvites(ctx, tx, pendingInvites+` AND json_extract(payload, '$.email') = ? COLLATE NOCASE`, s.now().Unix(), email)
+		if err != nil {
+			return err
+		}
 		if _, err = tx.ExecContext(ctx, `UPDATE links SET used_at = ? WHERE kind = 'invite' AND used_at IS NULL
 			AND json_extract(payload, '$.email') = ? COLLATE NOCASE`, s.now().Unix(), email); err != nil {
 			return err
 		}
-		plain, err = s.issueTx(ctx, tx, LinkInvite, nil, invitePayload{Name: strings.TrimSpace(name), Email: email, GroupIDs: groupIDs, By: by}, ttl)
-		return err
+		if plain, err = s.issueTx(ctx, tx, LinkInvite, nil, invitePayload{Name: strings.TrimSpace(name), Email: email, GroupIDs: groupIDs, By: maker.user, Via: via}, ttl); err != nil {
+			return err
+		}
+		return s.dropInviteGroups(ctx, tx, replaced)
 	})
 	return plain, err
 }
@@ -245,10 +270,11 @@ type Invite struct {
 	ExpiresAt int64
 	Ended     bool
 	By        int64 // zero when the invite does not say who made it
+	Via       Origin
 }
 
 func (i Invite) payload() invitePayload {
-	return invitePayload{Name: i.Name, Email: i.Email, GroupIDs: i.GroupIDs, Ended: i.Ended, By: i.By}
+	return invitePayload{Name: i.Name, Email: i.Email, GroupIDs: i.GroupIDs, Ended: i.Ended, By: i.By, Via: i.Via}
 }
 
 const pendingInvites = `SELECT id, payload, expires_at FROM links WHERE kind = 'invite' AND used_at IS NULL AND expires_at > ?`
@@ -270,7 +296,7 @@ func scanInvites(ctx context.Context, q queryer, query string, args ...any) ([]I
 		if err := json.Unmarshal([]byte(pj), &p); err != nil {
 			return nil, err
 		}
-		in.Name, in.Email, in.GroupIDs, in.Ended, in.By = p.Name, p.Email, p.GroupIDs, p.Ended, p.By
+		in.Name, in.Email, in.GroupIDs, in.Ended, in.By, in.Via = p.Name, p.Email, p.GroupIDs, p.Ended, p.By, p.Via
 		out = append(out, in)
 	}
 	return out, rows.Err()
@@ -295,7 +321,40 @@ func (s *Service) PendingInvite(ctx context.Context, id int64) (Invite, error) {
 
 // CancelInvite stops a pending invite's link from working.
 func (s *Service) CancelInvite(ctx context.Context, id int64, guards ...Guard) error {
-	return s.write(ctx, guards, func(tx *sql.Tx) error { return s.cancelInviteTx(ctx, tx, id) })
+	return s.write(ctx, guards, func(tx *sql.Tx) error {
+		in, err := scanInvites(ctx, tx, pendingInvites+` AND id = ?`, s.now().Unix(), id)
+		if err != nil {
+			return err
+		}
+		if err := s.cancelInviteTx(ctx, tx, id); err != nil {
+			return err
+		}
+		return s.dropInviteGroups(ctx, tx, in)
+	})
+}
+
+// dropInviteGroups removes the groups made for the gone invites that have no
+// member and that no waiting invite names.
+func (s *Service) dropInviteGroups(ctx context.Context, tx *sql.Tx, gone []Invite) error {
+	if len(gone) == 0 {
+		return nil
+	}
+	waiting, err := scanInvites(ctx, tx, pendingInvites, s.now().Unix())
+	if err != nil {
+		return err
+	}
+	for _, in := range gone {
+		for _, g := range in.GroupIDs {
+			if slices.ContainsFunc(waiting, func(w Invite) bool { return slices.Contains(w.GroupIDs, g) }) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM groups WHERE id = ? AND for_invite = 1
+				AND NOT EXISTS (SELECT 1 FROM group_members WHERE group_id = groups.id)`, g); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) cancelInviteTx(ctx context.Context, tx *sql.Tx, id int64) error {
@@ -313,7 +372,7 @@ func (s *Service) cancelInviteTx(ctx context.Context, tx *sql.Tx, id int64) erro
 // RenewInvite replaces a pending invite with a new link for the same person.
 func (s *Service) RenewInvite(ctx context.Context, id int64, ttl time.Duration, guards ...Guard) (string, error) {
 	var plain string
-	err := s.writeBy(ctx, guards, func(tx *sql.Tx, by int64) error {
+	err := s.writeBy(ctx, guards, func(tx *sql.Tx, maker changeMaker) error {
 		in, err := scanInvites(ctx, tx, pendingInvites+` AND id = ?`, s.now().Unix(), id)
 		if err != nil {
 			return err
@@ -326,8 +385,11 @@ func (s *Service) RenewInvite(ctx context.Context, id int64, ttl time.Duration, 
 		}
 		next := in[0].payload()
 		next.Ended = false
-		if by != 0 {
-			next.By = by
+		if maker.user != 0 {
+			next.By = maker.user
+			if next.Via, err = s.SessionOrigin(ctx, tx, maker.session, maker.user); err != nil {
+				return err
+			}
 		}
 		plain, err = s.issueTx(ctx, tx, LinkInvite, nil, next, ttl)
 		return err
@@ -437,9 +499,10 @@ func (s *Service) InviteWho(ctx context.Context, plain string) (email, name stri
 }
 
 // AcceptInvite uses the link and creates the user with the invited groups that still exist.
-func (s *Service) AcceptInvite(ctx context.Context, plain, name string) (int64, error) {
-	var id int64
-	err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+// It also returns the invite's origin, for their first session. Each record runs
+// in the same transaction, so what it writes stands or falls with the user.
+func (s *Service) AcceptInvite(ctx context.Context, plain, name string, record ...func(*sql.Tx, int64) error) (id int64, origin Origin, err error) {
+	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
 		l, err := s.consumeTx(ctx, tx, LinkInvite, plain)
 		if err != nil {
 			return err
@@ -448,6 +511,7 @@ func (s *Service) AcceptInvite(ctx context.Context, plain, name string) (int64, 
 		if err := json.Unmarshal(l.Payload, &p); err != nil {
 			return ErrInvalidLink
 		}
+		origin = p.Via.with(p.By)
 		if id, err = createUserTx(ctx, tx, p.Email, name, s.now().Unix()); err != nil {
 			return err
 		}
@@ -461,9 +525,17 @@ func (s *Service) AcceptInvite(ctx context.Context, plain, name string) (int64, 
 				return err
 			}
 		}
-		return setGroupsTx(ctx, tx, id, groups)
+		if err := setGroupsTx(ctx, tx, id, groups); err != nil {
+			return err
+		}
+		for _, r := range record {
+			if err := r(tx, id); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
-	return id, err
+	return id, origin, err
 }
 
 // CompleteSetup uses the setup link and creates the first user in a built-in
@@ -530,8 +602,8 @@ func recoveryUser(ctx context.Context, q reader) (int64, error) {
 // whether it did. It is for whoever holds the machine Archive runs on.
 func (s *Service) RestoreFullAccess(ctx context.Context) (restored bool, err error) {
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
-		held, err := someoneHoldsEverything(ctx, tx)
-		if err != nil || held {
+		held, err := owners(ctx, tx)
+		if err != nil || len(held) > 0 {
 			return err
 		}
 		id, err := recoveryUser(ctx, tx)
@@ -571,7 +643,7 @@ func (s *Service) giveEverything(ctx context.Context, tx *sql.Tx, userID int64) 
 	if err != nil {
 		return err
 	}
-	return s.changeGroups(ctx, tx, userID, append(ids, gid))
+	return s.changeGroups(JudgingEnded(ctx, func(View, []Ended) error { return nil }), tx, userID, append(ids, gid))
 }
 
 // grantGrace keeps an unused step-up grant past its expiry for as long as a
@@ -601,7 +673,12 @@ func (s *Service) Prune(ctx context.Context) (int64, error) {
 			n, _ := res.RowsAffected()
 			total += n
 		}
-		return nil
+		// Whatever left them unused: an invite that ran out, or one never sent.
+		made, err := int64s(ctx, tx, `SELECT id FROM groups WHERE for_invite = 1`)
+		if err != nil {
+			return err
+		}
+		return s.dropInviteGroups(ctx, tx, []Invite{{GroupIDs: made}})
 	})
 	return total, err
 }

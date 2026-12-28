@@ -4,16 +4,19 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/settings"
+	"github.com/rossetv/archive/internal/store"
 )
 
 // SessionDeps is what the session routes need on top of AuthDeps.
@@ -21,8 +24,8 @@ type SessionDeps struct {
 	AuthDeps
 	// Health supplies the warnings shown to people who manage settings; nil means none.
 	Health *health.Registry
-	// ActivityCount counts documents processing or needing a look in the
-	// principal's scope; nil means zero.
+	// ActivityCount counts documents the principal can see and settle; nil
+	// means zero.
 	ActivityCount func(context.Context, authz.Principal) (int, error)
 }
 
@@ -32,18 +35,30 @@ func SessionArea(d SessionDeps) Area {
 	return func(r *Registry) {
 		r.HandleRecovery("GET", "/api/me", authz.Perm(0), d.me)
 		r.HandleRecovery("POST", "/api/logout", authz.Perm(0), d.logout)
+		r.HandlePublic("POST", "/api/logout/cache", d.clearCache)
 		r.HandleRecovery("GET", "/api/sessions", authz.Perm(0), d.sessions)
 		r.HandleRecovery("DELETE", "/api/sessions/{id}", authz.Perm(0), d.endSession)
+		r.HandleRecovery("POST", "/api/sessions/revoke-others", authz.Perm(0), d.revokeOtherSessions)
 	}
 }
 
 // healthPartInfo says how a health part is shown: its card key, title and settings link.
 var healthPartInfo = map[string][3]string{
-	health.Mail:        {"email", "Email inbox", "#/settings/email"},
-	health.AIAnthropic: {"ai", "AI provider", "#/settings/ai"},
-	health.AIOpenAI:    {"ai", "AI provider", "#/settings/ai"},
-	health.Connector:   {"claude", "Claude connection", "#/settings/claude"},
-	health.SignIn:      {"signin", "Sign-in", "#/settings/signin"},
+	health.Mail:          {"email", "Email inbox", "#/settings/email"},
+	health.Confirmations: {"confirmations", "Confirmation emails", "#/settings/confirmations"},
+	health.AIAnthropic:   {"ai", "AI provider", "#/settings/ai"},
+	health.AIOpenAI:      {"ai", "AI provider", "#/settings/ai"},
+	health.Connector:     {"claude", "Claude connection", "#/settings/claude"},
+	health.SignIn:        {"signin", "Sign-in", "#/settings/signin"},
+	health.Attributes:    {"attributes", "Attributes", "#/settings/attributes"},
+}
+
+// WarningLink is the settings page of a health part, or Settings when it has none of its own.
+func WarningLink(part string) string {
+	if part == health.Attributes || part == health.Confirmations {
+		return healthPartInfo[part][2]
+	}
+	return "#/settings"
 }
 
 // WarningTitle is the human title of a health part, or the part name when it has none.
@@ -101,6 +116,20 @@ func (d *SessionDeps) me(w http.ResponseWriter, r *http.Request) {
 	}
 	if mode.Mode == settings.ModeCloudflare {
 		out.Mode = "sso"
+	} else if out.NeedsMethod, err = d.needsMethod(ctx, p.UserID, mode); err != nil {
+		Fail(w, err)
+		return
+	}
+	// The page sends them to set one up, so it hears this only while that would not be refused.
+	if out.NeedsMethod && !id.Fresh && !id.Recovery {
+		if out.NeedsMethod, err = d.addingFirstWay(ctx, id, mode.Passkeys); err != nil {
+			Fail(w, err)
+			return
+		}
+	}
+	if out.Attributes, err = d.heardAttributes(ctx, p, cols); err != nil {
+		Fail(w, err)
+		return
 	}
 	if d.Health != nil && p.Admin() {
 		for _, s := range d.Health.Warnings() {
@@ -121,18 +150,23 @@ func (d *SessionDeps) me(w http.ResponseWriter, r *http.Request) {
 			Fail(w, err)
 			return
 		}
-		out.ActivityCount += held
+		needs, err := rulesNeeding(ctx, d.Auth.DB, p)
+		if err != nil {
+			Fail(w, err)
+			return
+		}
+		out.ActivityCount += held + len(needs)
 	}
 	JSON(w, http.StatusOK, out)
 }
 
 // heldCount counts the held mail Activity shows p: only an admin who can open
-// that screen learns of any.
+// that screen and sees every collection learns of any.
 func heldCount(ctx context.Context, h *db.DB, p authz.Principal) (n int, err error) {
-	if !p.Has(authz.View) || !p.Admin() {
+	if !p.Has(authz.View) || !p.Admin() || !p.AllCollections {
 		return 0, nil
 	}
-	err = h.R.QueryRowContext(ctx, `SELECT count(*) FROM held_mail`).Scan(&n)
+	err = h.R.QueryRowContext(ctx, `SELECT count(*) FROM held_mail WHERE dropped_at IS NULL`).Scan(&n)
 	return n, err
 }
 
@@ -155,9 +189,38 @@ func (d *SessionDeps) groupNames(ctx context.Context, ids []int64) ([]string, er
 	return out, nil
 }
 
-// collections lists the collections the principal's groups grant.
+// heardAttributes are the attributes on that p hears of. Only the collections p
+// sees are named.
+func (d *SessionDeps) heardAttributes(ctx context.Context, p authz.Principal, sees []api.Ref) ([]api.Attribute, error) {
+	set, err := attributes.Load(ctx, d.Auth.DB.R)
+	if err != nil {
+		return nil, err
+	}
+	seen := func(id int64) bool { return slices.ContainsFunc(sees, func(c api.Ref) bool { return c.ID == id }) }
+	var out []api.Attribute
+	for _, a := range set {
+		if !a.On() {
+			continue
+		}
+		heard, err := store.Hears(ctx, d.Auth.DB.R, p, a)
+		if err != nil {
+			return nil, err
+		}
+		if heard {
+			shown := apiAttribute(a)
+			// The start of a rule can stand for a line, and a rule is for whoever may change it.
+			if !p.Admin() {
+				shown.Line = a.Line
+			}
+			shown.Collections = slices.DeleteFunc(shown.Collections, func(id int64) bool { return !seen(id) })
+			out = append(out, shown)
+		}
+	}
+	return out, nil
+}
+
 func (d *SessionDeps) collections(ctx context.Context, p authz.Principal) ([]api.Ref, error) {
-	rows, err := d.Auth.DB.R.QueryContext(ctx, `SELECT id, name FROM collections ORDER BY name COLLATE NOCASE`)
+	rows, err := d.Auth.DB.R.QueryContext(ctx, `SELECT id, name FROM collections ORDER BY name COLLATE `+db.Natural)
 	if err != nil {
 		return nil, err
 	}
@@ -218,6 +281,20 @@ func (d *SessionDeps) endSession(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// revokeOtherSessions ends the caller's other browser sessions, and nothing else.
+func (d *SessionDeps) revokeOtherSessions(w http.ResponseWriter, r *http.Request) {
+	id, _ := IdentityFrom(r.Context())
+	ended, err := d.Auth.RevokeOtherSessions(r.Context(), id.Principal.UserID, id.SessionID)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	if ended > 0 {
+		d.log(r.Context(), seclog.SessionEnded, id.Principal.UserID, map[string]any{"own": false})
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (d *SessionDeps) logout(w http.ResponseWriter, r *http.Request) {
 	id, _ := IdentityFrom(r.Context())
 	if id.SessionID != 0 {
@@ -230,6 +307,14 @@ func (d *SessionDeps) logout(w http.ResponseWriter, r *http.Request) {
 	if id.SessionID != 0 {
 		d.log(r.Context(), seclog.SessionEnded, id.Principal.UserID, map[string]any{"own": true})
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// clearCache empties the browser's cache: page pictures stay on disk for revalidating, and a browser shared
+// with others should not keep them. Apart from sign-out, because Chrome holds the answer back until its whole
+// cache has been searched, which can take minutes. Public, because the session has ended by then.
+func (d *SessionDeps) clearCache(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Clear-Site-Data", `"cache"`)
 	w.WriteHeader(http.StatusNoContent)
 }
 

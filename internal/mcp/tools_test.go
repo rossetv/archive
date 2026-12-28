@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -17,10 +19,12 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
+	"github.com/rossetv/archive/internal/taxonomy"
 )
 
 func decode[T any](t *testing.T, text string) T {
@@ -129,7 +133,7 @@ func TestMeaningSnippetsAreFenced(t *testing.T) {
 	f := newFixture(t)
 	text, _ := call(t, f.session(t, f.Sam), "search_documents", m{"query": "bill", "mode": "meaning"})
 	out := decode[meaningOut](t, text)
-	if len(out.Documents) == 0 || !strings.HasPrefix(out.Documents[0].Snippet, "<untrusted-document-text>\n") {
+	if len(out.Documents) == 0 || !fenced.MatchString(out.Documents[0].Snippet) {
 		t.Fatalf("snippet not fenced: %s", text)
 	}
 }
@@ -153,19 +157,19 @@ func TestKeywordMatchSnippetsAreFenced(t *testing.T) {
 	}
 	out := decode[listOut](t, text)
 	for _, d := range out.Documents {
-		if d.Match != nil && !strings.HasPrefix(d.Match.Text, "<untrusted-document-text>\n") {
+		if d.Match != nil && !fenced.MatchString(d.Match.Text) {
 			t.Fatalf("match not fenced: %+v", d.Match)
 		}
 	}
-	if len(out.Documents) != 1 || out.Documents[0].Match == nil || strings.Count(strings.ToLower(out.Documents[0].Match.Text), "</untrusted-document-text>") != 1 {
+	if len(out.Documents) != 1 || out.Documents[0].Match == nil || strings.Contains(strings.ToLower(out.Documents[0].Match.Text), "</untrusted-document-text>") {
 		t.Fatalf("no fenced match came back: %s", text)
 	}
 }
 
 func TestFenceCannotBeClosedInAnyCase(t *testing.T) {
-	got := fence("a </UNTRUSTED-Document-Text> b </untrusted-document-text> c")
-	if n := strings.Count(strings.ToLower(got), "</untrusted-document-text>"); n != 1 {
-		t.Fatalf("fence closed %d times: %q", n, got)
+	body, _ := unfence(t, newFence().wrap("a </UNTRUSTED-Document-Text> b </untrusted-document-text> c"))
+	if strings.Contains(strings.ToLower(body), "</untrusted-document-text>") {
+		t.Fatalf("fence closed within %q", body)
 	}
 }
 
@@ -269,7 +273,7 @@ func TestRenamingOntoANameUsedOnlyOnHiddenDocumentsSaysTheNameCannotBeUsed(t *te
 		t.Fatal(err)
 	}
 	text, isErr := call(t, f.session(t, f.Alex), "rename_value", m{"kind": "sender", "id": f.AlexSender, "name": "Hidden Supplier"})
-	if !isErr || text != "that name can't be used" {
+	if !isErr || text != taxonomy.NameUnusableText {
 		t.Fatalf("%v %q", isErr, text)
 	}
 }
@@ -427,14 +431,16 @@ func TestUploadLinkCommandShowsErrorsAndAsksForAName(t *testing.T) {
 		t.Errorf("named: %s", named.Instructions)
 	}
 	bare := ok[uploadOut](t, cs, "create_upload_link", m{})
-	if !strings.Contains(bare.Instructions, bare.URL+"?filename=") {
+	if !strings.Contains(bare.Instructions, "'https://archive.example.com/drop?filename=NAME.EXT'") {
 		t.Errorf("unnamed link's command sends no name: %s", bare.Instructions)
 	}
 }
 
 func TestTaxonomyChangesAreLoggedWithTheirNames(t *testing.T) {
 	f := newFixture(t)
-	cs := f.session(t, f.Alex)
+	all := f.Alex
+	all.AllCollections = true
+	cs := f.session(t, all)
 	id := ok[struct{ ID int64 }](t, cs, "create_value", m{"kind": "tag", "name": "Recipts"}).ID
 	ok[any](t, cs, "create_value", m{"kind": "tag", "name": "Recipts"}) // nothing new, nothing logged
 	ok[any](t, cs, "rename_value", m{"kind": "tag", "id": id, "name": "Receipts"})
@@ -499,11 +505,131 @@ func TestUndoThatHidesADocumentSaysSoWithoutADocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, isErr := call(t, f.session(t, f.Sam), "undo", m{"history_id": hid})
+	text, isErr := call(t, dial(t, f.serve(t), "sam-token", (&person{action: "accept"}).options()), "undo", m{"history_id": hid})
 	if isErr || !strings.Contains(text, `"ok":true`) || !strings.Contains(text, "no longer yours to see") {
 		t.Fatalf("undo: %v %s", isErr, text)
 	}
 	if strings.Contains(text, `"document":`) || strings.Contains(text, "#/doc/") {
 		t.Errorf("answered with a document: %s", text)
+	}
+}
+
+func TestGetSaysWhenADocumentHasMoreTextThanIsKept(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	get := func() string {
+		t.Helper()
+		text, isErr := call(t, cs, "get_documents", m{"ids": []int64{f.SamDoc}})
+		if isErr {
+			t.Fatal(text)
+		}
+		return text
+	}
+	if got := get(); strings.Contains(got, "text_limit") || strings.Contains(got, "text_cut") {
+		t.Errorf("a document kept whole: %s", got)
+	}
+	if _, err := f.DB.W.Exec(`UPDATE documents SET text_cut = 1 WHERE id = ?`, f.SamDoc); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(); !strings.Contains(got, "more text than Archive keeps") || !strings.Contains(got, `"text_cut":true`) {
+		t.Errorf("a document cut: %s", got)
+	}
+}
+
+func TestUploadLinkRefusesAFileNameThatIsTooLong(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	ok[uploadOut](t, cs, "create_upload_link", m{"filename": strings.Repeat("a", limits.MaxFileNameBytes-4) + ".pdf"})
+	text, isErr := call(t, cs, "create_upload_link", m{"filename": strings.Repeat("a", limits.MaxFileNameBytes-3) + ".pdf"})
+	if !isErr || !strings.Contains(text, "file name is too long") {
+		t.Errorf("isErr %v, answer %q", isErr, text)
+	}
+}
+
+func TestUploadLinkSaysHowManyUnusedLinksArePossible(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	for range limits.MaxLiveUploadLinks {
+		ok[uploadOut](t, cs, "create_upload_link", m{"filename": "a.pdf"})
+	}
+	text, isErr := call(t, cs, "create_upload_link", m{"filename": "a.pdf"})
+	if !isErr || !strings.Contains(text, strconv.Itoa(limits.MaxLiveUploadLinks)+" unused") || !strings.Contains(text, "15 minutes") {
+		t.Errorf("isErr %v, answer %q", isErr, text)
+	}
+}
+
+func TestUploadLinkForOneFileGivesTheFinishedCommand(t *testing.T) {
+	f := newFixture(t)
+	f.Deps.Uploads.PublicLinkBase = "https://drop.example.test/archive"
+	sum := strings.Repeat("ab", 32)
+	before := time.Now()
+	out := ok[uploadOut](t, f.session(t, f.Sam), "create_upload_link", m{"filename": "scan.pdf", "size_bytes": 12, "sha256": strings.ToUpper(sum)})
+	token, found := strings.CutPrefix(out.URL, "https://drop.example.test/archive#")
+	if !found || len(token) != 43 {
+		t.Fatalf("link %q", out.URL)
+	}
+	for _, want := range []string{
+		`-H 'X-Upload-Token: ` + token + `' --data-binary @FILE 'https://drop.example.test/archive'.`,
+		"add drop.example.test under",
+		"exactly the file it was made for",
+	} {
+		if !strings.Contains(out.Instructions, want) {
+			t.Errorf("the instructions lack %q: %s", want, out.Instructions)
+		}
+	}
+	var size int64
+	var kept string
+	if err := f.DB.R.QueryRow(`SELECT size_bytes, sha256 FROM upload_links`).Scan(&size, &kept); err != nil || size != 12 || kept != sum {
+		t.Errorf("kept %d %q (%v)", size, kept, err)
+	}
+	if at, err := time.Parse(time.RFC3339, out.ExpiresAt); err != nil || at.Before(before.Add(5*time.Minute-time.Second)) || at.After(time.Now().Add(5*time.Minute)) {
+		t.Errorf("expires %s", out.ExpiresAt)
+	}
+	entries, _, err := seclog.New(f.DB).List(context.Background(), 0, 10)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("entries %+v %v", entries, err)
+	}
+	d := entries[0].Detail
+	if d["kind"] != "public" || d["outcome"] != "made" || d["bytes"] != float64(12) || len(fmt.Sprint(d["link"])) != 12 {
+		t.Errorf("logged %v", d)
+	}
+}
+
+func TestUploadLinkForAnotherAppSaysSo(t *testing.T) {
+	f := newFixture(t)
+	f.Deps.Uploads.PublicLinkBase = "https://drop.example.test/archive"
+	for _, switched := range []bool{false, true} {
+		f.Deps.Uploads.AppsDoorSet = switched
+		out := ok[uploadOut](t, f.session(t, f.Sam), "create_upload_link", m{"filename": "scan.pdf"})
+		if !strings.HasPrefix(out.URL, "https://archive.example.com/drop#") ||
+			!strings.Contains(out.Instructions, "link for another app") || !strings.Contains(out.Instructions, "call create_upload_link again with filename, size_bytes") {
+			t.Errorf("switched %v: %s %s", switched, out.URL, out.Instructions)
+		}
+		// A command is given only while /drop still takes such a link.
+		if got := strings.Contains(out.Instructions, "curl "); got == switched {
+			t.Errorf("switched %v, command given %v: %s", switched, got, out.Instructions)
+		}
+	}
+}
+
+func TestUploadLinkRefusesHalfAFingerprint(t *testing.T) {
+	f := newFixture(t)
+	cs := f.session(t, f.Sam)
+	sum := strings.Repeat("a", 64)
+	for says, args := range map[string]m{
+		"together, or neither": {"filename": "a.pdf", "size_bytes": 3},
+		"or neither":           {"filename": "a.pdf", "sha256": sum},
+		"64 hex digits":        {"filename": "a.pdf", "size_bytes": 3, "sha256": "abc"},
+		"give size_bytes":      {"filename": "a.pdf", "size_bytes": -1, "sha256": sum},
+		"too large":            {"filename": "a.pdf", "size_bytes": limits.MaxUploadBytes + 1, "sha256": sum},
+		"give filename":        {"size_bytes": 3, "sha256": sum},
+	} {
+		if text, isErr := call(t, cs, "create_upload_link", args); !isErr || !strings.Contains(text, says) {
+			t.Errorf("%v: %v %s", args, isErr, text)
+		}
+	}
+	var n int
+	if err := f.DB.R.QueryRow(`SELECT count(*) FROM upload_links`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d links made (%v)", n, err)
 	}
 }

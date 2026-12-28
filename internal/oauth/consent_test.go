@@ -3,13 +3,17 @@ package oauth
 import (
 	"context"
 	"errors"
+	"maps"
+	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/authz"
 )
 
 func TestARefusedConsentRequestGetsAPageThatEchoesNothing(t *testing.T) {
@@ -47,6 +51,9 @@ func TestARefusedConsentRequestGetsAPageThatEchoesNothing(t *testing.T) {
 			}
 			if strings.Contains(body, planted) || strings.Contains(body, client) {
 				t.Errorf("page echoes the request: %s", body)
+			}
+			if got := w.Header().Get("Cache-Control"); got != "no-store, no-transform" {
+				t.Errorf("cache = %q", got)
 			}
 			if !strings.Contains(w.Header().Get("Content-Security-Policy"), "default-src 'none'") || w.Header().Get("Location") != "" {
 				t.Errorf("headers = %v", w.Header())
@@ -172,4 +179,162 @@ func TestRevokingOnePersonsConnectionLeavesTheOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	connect(alex)
+}
+
+func TestTheConsentPageSaysWhatClaudeCanDoForThisPerson(t *testing.T) {
+	t.Parallel()
+	const (
+		read   = "Find and read your documents"
+		upload = "Upload new documents"
+		edit   = "Edit and tag your documents"
+		trash  = "Move documents to the Trash"
+		back   = "Restore documents from the Trash"
+		lists  = "Add, change, fill in, merge and delete attributes and what is in them"
+	)
+	for name, tc := range map[string]struct {
+		perms     authz.Perm
+		can       []string
+		cannot    string
+		notCannot string
+	}{
+		"viewer": {authz.View, []string{read}, "Add, change or delete anything", "for good"},
+		"editor": {authz.View | authz.Edit | authz.Trash, []string{read, edit, trash}, "Delete documents for good", "anything"},
+		"admin": {authz.View | authz.Upload | authz.Edit | authz.Trash | authz.Restore | authz.EmptyTrash | authz.ManageSettings,
+			[]string{read, upload, edit, trash, back, lists}, "Delete documents for good", "anything"},
+		"no access": {0, []string{"Nothing until your account is given access"}, "Add, change or delete anything", "for good"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			if _, err := e.s.DB.W.Exec(`UPDATE groups SET perms = ?`, int64(tc.perms)); err != nil {
+				t.Fatal(err)
+			}
+			client, _ := e.register(callback)
+			body := e.do("GET", "/oauth/authorize?"+authzForm(client, challenge(verifier)).Encode(), nil, nil).Body.String()
+			can, cannot, ok := strings.Cut(body, "<h2>It cannot</h2>")
+			if !ok {
+				t.Fatalf("no list of what it cannot do: %s", body)
+			}
+			for _, line := range []string{read, upload, edit, trash, back, lists} {
+				if want := slices.Contains(tc.can, line); strings.Contains(can, line) != want {
+					t.Errorf("%q listed = %v, want %v", line, !want, want)
+				}
+			}
+			for _, line := range append(tc.can, `class="bg dim"`, `class="brand"`, "Don’t allow") {
+				if !strings.Contains(can, line) && !strings.Contains(body, line) {
+					t.Errorf("page lacks %q", line)
+				}
+			}
+			// Its picture is a data: address, which the page's policy refuses.
+			if strings.Contains(body, `class="grain"`) {
+				t.Error("the page draws the grain")
+			}
+			if !strings.Contains(cannot, tc.cannot) || strings.Contains(cannot, tc.notCannot) {
+				t.Errorf("cannot = %s", cannot)
+			}
+			// Who may change attributes is not told that no setting can be changed.
+			settings := "Change settings, users or sign-in"
+			if slices.Contains(tc.can, lists) {
+				settings = "Change other settings, users or sign-in"
+			}
+			if !strings.Contains(cannot, settings) {
+				t.Errorf("cannot lacks %q: %s", settings, cannot)
+			}
+		})
+	}
+}
+
+// signIn gives the test a real session, and returns it as the cookie would be read.
+func (e *env) signIn() (plain string) {
+	e.t.Helper()
+	plain, err := e.s.Auth.CreateSession(context.Background(), e.user, auth.KindNormal, "", "", false)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.s.Session = func(*http.Request) (int64, int64, bool) {
+		x, err := e.s.Auth.LookupSession(context.Background(), plain)
+		return x.UserID, x.ID, err == nil
+	}
+	return plain
+}
+
+func TestTheConsentPageSaysWhoseAccountIsBeingConnected(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	if _, err := e.s.DB.W.Exec(`UPDATE users SET name = 'Sam <i>'`); err != nil {
+		t.Fatal(err)
+	}
+	client, _ := e.register(callback)
+	body := e.do("GET", "/oauth/authorize?"+authzForm(client, challenge(verifier)).Encode(), nil, nil).Body.String()
+	if want := "Signed in as Sam &lt;i&gt; (alex@example.com)"; !strings.Contains(body, want) {
+		t.Errorf("page lacks %q: %s", want, body)
+	}
+}
+
+func TestAnotherAccountIsSignedInToAndComesBackToTheSameRequest(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	plain := e.signIn()
+	client, _ := e.register(callback)
+	ch := challenge(verifier)
+	f := e.sign(authzForm(client, ch))
+	f.Set("decision", "switch")
+
+	forged := maps.Clone(f)
+	forged.Set("csrf", "1.00")
+	if w := e.do("POST", "/oauth/authorize", forged, map[string]string{"Origin": base}); w.Code != http.StatusForbidden {
+		t.Fatalf("forged = %d", w.Code)
+	}
+	if _, err := e.s.Auth.LookupSession(context.Background(), plain); err != nil {
+		t.Fatalf("a forged post signed the person out: %v", err)
+	}
+
+	w := e.do("POST", "/oauth/authorize", f, map[string]string{"Origin": base})
+	if _, err := e.s.Auth.LookupSession(context.Background(), plain); !errors.Is(err, auth.ErrNoSession) {
+		t.Errorf("session = %v, want it ended", err)
+	}
+	if got := w.Header().Get("Clear-Site-Data"); got != "" {
+		t.Errorf("the answer waits for the cache: Clear-Site-Data = %q", got)
+	}
+	to, err := url.Parse(w.Header().Get("Location"))
+	if w.Code != http.StatusFound || err != nil || to.Host != "" || to.Path != "/" {
+		t.Fatalf("sent to %d %q, want sign-in on this site", w.Code, w.Header().Get("Location"))
+	}
+	next, err := url.Parse(to.Query().Get("next"))
+	if err != nil || next.Host != "" || next.Path != "/oauth/authorize" {
+		t.Fatalf("next = %q", to.Query().Get("next"))
+	}
+	e.signIn()
+	page := e.do("GET", next.RequestURI(), nil, nil).Body.String()
+	for _, want := range []string{`value="` + client + `"`, `value="` + ch + `"`, `name="state" value="xyz"`, `value="` + callback + `"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the request came back without %s", want)
+		}
+	}
+	var codes int
+	if err := e.s.DB.R.QueryRow(`SELECT count(*) FROM oauth_codes`).Scan(&codes); err != nil || codes != 0 {
+		t.Errorf("codes = %d %v, want none", codes, err)
+	}
+}
+
+func TestAskingForAnotherAccountOnceSignedOutStillLeadsToSignIn(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	client, _ := e.register(callback)
+	f := e.sign(authzForm(client, challenge(verifier)))
+	f.Set("decision", "switch")
+	e.signed = false
+	w := e.do("POST", "/oauth/authorize", f, map[string]string{"Origin": base})
+	to, err := url.Parse(w.Header().Get("Location"))
+	if w.Code != http.StatusFound || err != nil || to.Host != "" || to.Path != "/" {
+		t.Fatalf("answered %d %q, want sign-in on this site: %s", w.Code, w.Header().Get("Location"), w.Body)
+	}
+	next, err := url.Parse(to.Query().Get("next"))
+	if err != nil || next.Path != "/oauth/authorize" || next.Query().Get("client_id") != client || next.Query().Get("state") != "xyz" {
+		t.Errorf("next = %q, want the same request", to.Query().Get("next"))
+	}
+	f.Set("redirect_uri", "https://elsewhere.example.com/")
+	if w := e.do("POST", "/oauth/authorize", f, map[string]string{"Origin": base}); w.Code != http.StatusBadRequest || w.Header().Get("Location") != "" {
+		t.Errorf("a spoilt request = %d %q, want it refused", w.Code, w.Header().Get("Location"))
+	}
 }

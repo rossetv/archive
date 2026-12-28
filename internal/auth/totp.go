@@ -34,8 +34,8 @@ func (s *Service) BeginTOTP(ctx context.Context, userID int64) (secret, url stri
 }
 
 // ConfirmTOTP checks a code against the secret from BeginTOTP and stores the
-// secret, sealed.
-func (s *Service) ConfirmTOTP(ctx context.Context, userID int64, secret, code string) error {
+// secret, sealed. keep and linkToken are as for spendOwnLink.
+func (s *Service) ConfirmTOTP(ctx context.Context, userID int64, secret, code string, keep int64, linkToken string) error {
 	now := s.now()
 	step, ok := matchStep(secret, code, 0, now)
 	if !ok {
@@ -46,14 +46,19 @@ func (s *Service) ConfirmTOTP(ctx context.Context, userID int64, secret, code st
 		return err
 	}
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE users SET totp_secret_enc = ?, totp_last_step = ?, failed_logins = 0, locked_until = NULL WHERE id = ?`, sealed, step, userID)
+		// Before the link is spent below.
+		origin, err := s.changeOrigin(ctx, tx, userID, keep, linkToken)
+		if err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE users SET totp_secret_enc = ?, code_origin = ?, totp_last_step = ?, failed_logins = 0, locked_until = NULL WHERE id = ?`, sealed, origin, step, userID)
 		if err != nil {
 			return err
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			return ErrNotFound
 		}
-		return nil
+		return s.spendOwnLink(ctx, tx, userID, keep, linkToken)
 	})
 }
 

@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +23,7 @@ import (
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/health"
@@ -46,14 +49,20 @@ type fakeAI struct {
 	duringClassify func()   // runs while a classify request is being answered
 	duringOCR      func()   // runs while an OCR request is being answered
 	classifyInputs []string // the input of each classify request
+	ocrText        string   // when not empty, what every page is read as
+	bodies         []string // every classify request, whole
+	// When set, a classify request it says true of is answered with a 400.
+	refuse func(body string) bool
+	// usage makes each answer report what it used.
+	usage bool
 }
 
 func newFakeAI(t *testing.T) (*fakeAI, *httptest.Server) {
 	t.Helper()
 	f := &fakeAI{classified: map[string]any{
 		"title": "Electricity bill", "date": "2024-03-01", "sender": "Acme Energy", "type": "Bill",
-		"tags": []string{"utilities"}, "person": "Alex", "note": "", "matched_collection_rules": []int64{},
-		"confidence": "high", "reason": "",
+		"tags": []string{"utilities"}, "people": []string{"Alex"}, "note": "", "matched_collection_rules": []int64{},
+		"confidence": "high", "reason": "", "doubts": []any{},
 	}}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
@@ -77,7 +86,8 @@ func (f *fakeAI) serve(w http.ResponseWriter, r *http.Request) {
 		Model string `json:"model"`
 		Input json.RawMessage
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	raw, _ := io.ReadAll(r.Body)
+	_ = json.Unmarshal(raw, &body)
 	if r.URL.Path == "/v1/embeddings" {
 		var in []string
 		_ = json.Unmarshal(body.Input, &in)
@@ -100,20 +110,34 @@ func (f *fakeAI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		pages := make([]map[string]any, images)
 		for i := range pages {
-			pages[i] = map[string]any{"page": i + 1, "text": fmt.Sprintf("Scanned words on page %d of this call", i+1)}
+			text := f.ocrText
+			if text == "" {
+				text = fmt.Sprintf("Scanned words on page %d of this call", i+1)
+			}
+			pages[i] = map[string]any{"page": i + 1, "text": text}
 		}
 		answer = map[string]any{"pages": pages}
 	} else {
 		f.classifies++
 		f.classifyInputs = append(f.classifyInputs, string(body.Input))
+		f.bodies = append(f.bodies, string(raw))
+		if f.refuse != nil && f.refuse(string(raw)) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"Invalid schema"}}`))
+			return
+		}
 		if f.duringClassify != nil {
 			f.duringClassify()
 		}
 		answer = f.classified
 	}
 	text, _ := json.Marshal(answer)
-	_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{
-		"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(text)}}}}})
+	reply := map[string]any{"status": "completed", "output": []any{map[string]any{
+		"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(text)}}}}}
+	if f.usage {
+		reply["usage"] = map[string]int{"input_tokens": 100, "output_tokens": 10}
+	}
+	_ = json.NewEncoder(w).Encode(reply)
 }
 
 type env struct {
@@ -314,16 +338,17 @@ func TestPersonSetFieldsSurviveReclassify(t *testing.T) {
 
 	title := "My own title"
 	st := store.New(e.db)
-	if _, err := st.Edit(ctx, e.alex, id, api.PatchRequest{Title: &title}); err != nil {
+	if _, err := st.Edit(ctx, e.alex, id, api.PatchRequest{Title: &title, People: &[]api.SetRef{{Name: "Sam"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.W.Exec(`INSERT INTO document_people SELECT ?, id FROM people WHERE name = 'Alex'`, id); err != nil {
 		t.Fatal(err)
 	}
 	e.fake.set("title", "Another title")
+	e.fake.set("people", []string{"Robin", "Sam"})
 	e.fake.set("sender", "Beta Water")
 
-	n, _, err := e.p.Rerun(ctx, e.alex, []int64{id}, "classify", 0)
-	if err != nil || n != 1 {
-		t.Fatalf("rerun: %d, %v", n, err)
-	}
+	e.rerun(t, id, "classify")
 	e.until(t, `SELECT COUNT(*) FROM history WHERE document_id = ? AND field = 'sender'`, []any{id}, "2")
 	e.status(t, id, "ready")
 	if got := e.str(t, `SELECT title FROM documents WHERE id = ?`, id); got != title {
@@ -334,6 +359,9 @@ func TestPersonSetFieldsSurviveReclassify(t *testing.T) {
 	}
 	if got := e.str(t, `SELECT set_by_person & 1 FROM documents WHERE id = ?`, id); got != "1" {
 		t.Errorf("title lost its person-set mark")
+	}
+	if got := e.str(t, `SELECT group_concat(name) FROM (SELECT name FROM document_people JOIN people p ON p.id = person_id WHERE document_id = ? ORDER BY name)`, id); got != "Alex,Sam" {
+		t.Errorf("people replaced: %q", got)
 	}
 }
 
@@ -384,6 +412,7 @@ func TestChangingTheEmbeddingModelReembedsEveryDocument(t *testing.T) {
 	b := e.upload(t, "b.pdf", pdfOf(billText+" Second copy."))
 	e.status(t, a, "ready")
 	e.status(t, b, "ready")
+	e.jobsIdle(t)
 
 	cfg, _ := e.set.AI(ctx)
 	cfg.Embed.Model = "embed-b"
@@ -419,9 +448,7 @@ func TestRerunChecksPermissionAndScope(t *testing.T) {
 	if _, _, err := e.p.Rerun(ctx, e.alex, []int64{id}, "bogus", 0); !errors.Is(err, store.ErrInvalid) {
 		t.Errorf("unknown what: %v", err)
 	}
-	if n, _, err := e.p.Rerun(ctx, e.alex, []int64{id}, "text", 0); err != nil || n != 1 {
-		t.Fatalf("text rerun %d, %v", n, err)
-	}
+	e.rerun(t, id, "text")
 	e.status(t, id, "ready")
 	if len(e.fake.ocrCalls) == 0 {
 		t.Error("re-reading the text did not use the reading model")
@@ -739,4 +766,91 @@ func jpegPhoto() []byte {
 		panic(err)
 	}
 	return b.Bytes()
+}
+
+func TestSenderRuleStillHoldsAfterClassification(t *testing.T) {
+	e := newEnv(t, 1)
+	var private int64
+	err := e.db.W.QueryRow(`INSERT INTO collections (name) VALUES ('Private') RETURNING id`).Scan(&private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.W.Exec(`INSERT INTO collection_rules (position, kind, value, collection_id) VALUES (1, 'sender', '*@example.com', ?)`, private); err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.ing.Ingest(context.Background(), e.alex, ingest.Input{Reader: bytes.NewReader(pdfOf("Water bill")),
+		Filename: "bill.pdf", Source: "email", VerifiedFrom: "billing@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.status(t, res.DocumentID, "ready")
+	if got := e.str(t, `SELECT collection_id FROM documents WHERE id = ?`, res.DocumentID); got != strconv.FormatInt(private, 10) {
+		t.Errorf("classification moved it to collection %s, want %d", got, private)
+	}
+}
+
+const peopleOfQuery = `SELECT group_concat(name) FROM (SELECT name FROM document_people JOIN people p ON p.id = person_id WHERE document_id = ? ORDER BY name)`
+
+func TestADocumentIsFiledUnderEveryoneTheModelNames(t *testing.T) {
+	e := newEnv(t, 1)
+	e.p.Now = func() time.Time { return time.Date(2026, 3, 9, 12, 0, 0, 0, time.UTC) }
+	e.fake.set("people", []string{"Alex Example", "Sam Example"})
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.status(t, id, "ready")
+	if got := e.str(t, peopleOfQuery, id); got != "Alex Example,Sam Example" {
+		t.Errorf("people = %q", got)
+	}
+	e.fake.mu.Lock()
+	defer e.fake.mu.Unlock()
+	if len(e.fake.classifyInputs) == 0 || !strings.Contains(e.fake.classifyInputs[0], `\"today\":\"2026-03-09\"`) {
+		t.Errorf("sent %q", e.fake.classifyInputs)
+	}
+}
+
+func TestAnAnswerThatNamesNobodyKeepsThePeopleThere(t *testing.T) {
+	for name, c := range map[string]struct {
+		key    string
+		value  any
+		status string
+	}{
+		"an empty list": {"people", []string{}, "ready"},
+		"the old shape": {"person", "Robin", "needs_look"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, 1)
+			id := e.upload(t, "bill.pdf", pdfOf(billText))
+			e.status(t, id, "ready")
+			e.jobsIdle(t)
+			e.fake.set(c.key, c.value)
+			if c.key == "person" {
+				e.fake.mu.Lock()
+				delete(e.fake.classified, "people")
+				e.fake.mu.Unlock()
+			}
+			e.rerun(t, id, "classify")
+			e.jobsIdle(t)
+			e.status(t, id, c.status)
+			if got := e.str(t, peopleOfQuery, id); got != "Alex" {
+				t.Errorf("people = %q", got)
+			}
+		})
+	}
+}
+
+func TestPeopleSetByHandWhileTheModelWorksAreLeftAlone(t *testing.T) {
+	e := newEnv(t, 1)
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.status(t, id, "ready")
+	e.jobsIdle(t)
+	e.fake.set("people", []string{"Robin", "Sam"})
+	e.fake.mu.Lock()
+	e.fake.duringClassify = func() {
+		_, _ = e.db.W.Exec(`UPDATE documents SET set_by_person = ?`, int64(classify.FieldPerson))
+	}
+	e.fake.mu.Unlock()
+	e.rerun(t, id, "classify")
+	e.jobsIdle(t)
+	if got := e.str(t, peopleOfQuery, id); got != "Alex" {
+		t.Errorf("people = %q", got)
+	}
 }

@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -17,6 +18,8 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/seclog"
 )
 
 // request is an authorization request after its checks.
@@ -101,7 +104,7 @@ func validChallenge(c string) bool {
 
 func pageHeaders(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cache-Control", "no-store, no-transform")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -135,7 +138,8 @@ const pageTop = `<!doctype html>
 <meta name="color-scheme" content="dark light"><title>Connect to Archive</title>
 <link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/consent.css">
 </head>
-<body><main class="consent"><div class="card pad">
+<body><div class="bg dim" aria-hidden="true"><div class="lights"><div class="near"></div><div class="far"></div></div></div>
+<main class="consent"><span class="brand"><span class="brand-mark" aria-hidden="true"></span>Archive</span><div class="card pad">
 `
 
 var refused = template.Must(template.New("refused").Parse(pageTop + `<h1>Go back to Claude and connect again</h1>
@@ -144,17 +148,16 @@ var refused = template.Must(template.New("refused").Parse(pageTop + `<h1>Go back
 
 var consent = template.Must(template.New("consent").Parse(pageTop + `<h1>Connect {{.Client}} to Archive?</h1>
 <p>{{.Client}} will act as you, with the access you have.</p>
-<div><h2>It can</h2><ul>
-<li>Search and read your documents</li>
-<li>Add, edit and tag documents, and move them to Trash</li>
-<li>Upload new documents</li>
+<div class="who"><p>Signed in as {{.Who}}</p>
+<button class="btn small" type="submit" form="ask" name="decision" value="switch">Sign out and use another account</button></div>
+<div><h2>It can</h2><ul>{{range .Can}}
+<li>{{.}}</li>{{end}}
 </ul></div>
-<div><h2>It cannot</h2><ul>
-<li>Empty Trash or delete anything for good</li>
-<li>Change settings, users or sign-in</li>
+<div><h2>It cannot</h2><ul>{{range .Cannot}}
+<li>{{.}}</li>{{end}}
 </ul></div>
-<p class="hint">An admin can disconnect it at any time in Settings.</p>
-<form method="post" action="/oauth/authorize">
+<p class="hint">You can disconnect it at any time under your account.</p>
+<form id="ask" method="post" action="/oauth/authorize">
 <input type="hidden" name="client_id" value="{{.R.ClientID}}">
 <input type="hidden" name="redirect_uri" value="{{.R.RedirectURI}}">
 <input type="hidden" name="state" value="{{.R.State}}">
@@ -163,9 +166,44 @@ var consent = template.Must(template.New("consent").Parse(pageTop + `<h1>Connect
 <input type="hidden" name="response_type" value="code">
 <input type="hidden" name="resource" value="{{.R.Resource}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<div class="actions"><button class="btn ghost" type="submit" name="decision" value="deny">Deny</button>
+<div class="actions"><button class="btn ghost" type="submit" name="decision" value="deny">Don’t allow</button>
 <button class="btn primary" type="submit" name="decision" value="allow">Allow</button></div>
 </form></div></main></body></html>`))
+
+// access says in plain words what the tools let Claude do for p, and what they never will.
+func access(p authz.Principal) (can, cannot []string) {
+	for _, a := range []struct {
+		perm authz.Perm
+		line string
+	}{
+		{authz.View, "Find and read your documents"},
+		{authz.Upload, "Upload new documents"},
+		{authz.Edit, "Edit and tag your documents"},
+		{authz.Trash, "Move documents to the Trash"},
+		{authz.Restore, "Restore documents from the Trash"},
+		{authz.ManageSettings, "Add, change, fill in, merge and delete attributes and what is in them"},
+	} {
+		if p.Has(a.perm) {
+			can = append(can, a.line)
+		}
+	}
+	if len(can) == 0 {
+		can = []string{"Nothing until your account is given access"}
+	}
+	never := "Delete documents for good"
+	switch {
+	case p.Perms&(authz.Upload|authz.Edit|authz.Trash|authz.Restore) != 0:
+	case p.Admin():
+		never = "Add, change or delete documents"
+	default:
+		never = "Add, change or delete anything"
+	}
+	settings := "Change settings, users or sign-in"
+	if p.Admin() {
+		settings = "Change other settings, users or sign-in"
+	}
+	return can, []string{never, settings}
+}
 
 func (s *Server) authorizeGet(w http.ResponseWriter, r *http.Request) {
 	req, err := s.parse(r, r.URL.Query())
@@ -173,26 +211,67 @@ func (s *Server) authorizeGet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	userID, ok := s.session(r)
+	userID, _, ok := s.session(r)
 	if !ok {
-		path := s.SignInPath
-		if path == "" {
-			path = "/"
-		}
-		http.Redirect(w, r, path+"?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
+		s.toSignIn(w, r, r.URL.RequestURI())
 		return
 	}
 	name := req.ClientName
 	if name == "" {
 		name = "an application"
 	}
+	p, err := s.Auth.PrincipalFor(r.Context(), userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	u, err := s.Auth.GetUser(r.Context(), userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	who := u.Email
+	if u.Name != "" {
+		who = u.Name + " (" + u.Email + ")"
+	}
+	can, cannot := access(p)
 	pageHeaders(w)
-	_ = consent.Execute(w, map[string]any{"Theme": theme(r), "R": req, "Client": name, "CSRF": s.csrfToken(userID, req)})
+	_ = consent.Execute(w, map[string]any{"Theme": theme(r), "R": req, "Client": name, "Who": who, "CSRF": s.csrfToken(userID, req), "Can": can, "Cannot": cannot})
 }
 
-func (s *Server) session(r *http.Request) (int64, bool) {
+// toSignIn sends the person to sign in, and from there on to next, a path on this site.
+func (s *Server) toSignIn(w http.ResponseWriter, r *http.Request, next string) {
+	path := s.SignInPath
+	if path == "" {
+		path = "/"
+	}
+	http.Redirect(w, r, path+"?next="+url.QueryEscape(next), http.StatusFound)
+}
+
+// path is the address on this site that asks for r again.
+func (r request) path() string {
+	q := url.Values{"client_id": {r.ClientID}, "redirect_uri": {r.RedirectURI}, "state": {r.State},
+		"code_challenge": {r.Challenge}, "code_challenge_method": {"S256"}, "response_type": {"code"}, "resource": {r.Resource}}
+	return "/oauth/authorize?" + q.Encode()
+}
+
+// switchAccount signs the person out and brings whoever signs in next to the same request.
+func (s *Server) switchAccount(w http.ResponseWriter, r *http.Request, userID, sessionID int64, req request) {
+	if err := s.Auth.RevokeSession(r.Context(), sessionID, userID); err != nil && !errors.Is(err, auth.ErrNotFound) {
+		s.fail(w, r, err)
+		return
+	}
+	if s.Log != nil {
+		_ = s.Log.Write(context.WithoutCancel(r.Context()), seclog.SessionEnded, &userID, s.addr(r), map[string]any{"own": true})
+	}
+	pageHeaders(w)
+	// The sign-in page empties the browser's cache: asked for here, Chrome could hold this answer back for minutes.
+	s.toSignIn(w, r, req.path())
+}
+
+func (s *Server) session(r *http.Request) (userID, sessionID int64, ok bool) {
 	if s.Session == nil {
-		return 0, false
+		return 0, 0, false
 	}
 	return s.Session(r)
 }
@@ -252,9 +331,12 @@ func (s *Server) authorizePost(w http.ResponseWriter, r *http.Request) {
 		refuse(w, r, http.StatusForbidden, notOurs)
 		return
 	}
-	userID, ok := s.session(r)
-	if !ok {
-		refuse(w, r, http.StatusUnauthorized, "You are no longer signed in to Archive.")
+	const signedOut = "You are no longer signed in to Archive."
+	userID, sessionID, ok := s.session(r)
+	// Someone signed out already who asks for another account has only the signing in left to do.
+	another := r.PostForm.Get("decision") == "switch"
+	if !ok && !another {
+		refuse(w, r, http.StatusUnauthorized, signedOut)
 		return
 	}
 	req, err := s.parse(r, r.PostForm)
@@ -262,8 +344,16 @@ func (s *Server) authorizePost(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if !ok {
+		s.toSignIn(w, r, req.path())
+		return
+	}
 	if !s.csrfValid(userID, req, r.PostForm.Get("csrf")) {
 		refuse(w, r, http.StatusForbidden, notOurs)
+		return
+	}
+	if another {
+		s.switchAccount(w, r, userID, sessionID, req)
 		return
 	}
 	dest, _ := url.Parse(req.RedirectURI)
@@ -276,11 +366,19 @@ func (s *Server) authorizePost(w http.ResponseWriter, r *http.Request) {
 	} else {
 		code, h := auth.NewToken()
 		err := s.DB.Write(r.Context(), func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(r.Context(), `INSERT INTO oauth_codes
-				(code_hash, client_id, user_id, challenge, redirect_uri, resource, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-				h, req.ClientID, userID, req.Challenge, req.RedirectURI, req.Resource, s.now().Add(codeTTL).Unix())
+			origin, err := s.Auth.SessionOrigin(r.Context(), tx, sessionID, userID)
+			if err != nil {
+				return err
+			}
+			_, err = tx.ExecContext(r.Context(), `INSERT INTO oauth_codes
+				(code_hash, client_id, user_id, challenge, redirect_uri, resource, expires_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				h, req.ClientID, userID, req.Challenge, req.RedirectURI, req.Resource, s.now().Add(codeTTL).Unix(), origin)
 			return err
 		})
+		if errors.Is(err, auth.ErrNoSession) {
+			refuse(w, r, http.StatusUnauthorized, signedOut)
+			return
+		}
 		if err != nil {
 			s.fail(w, r, err)
 			return

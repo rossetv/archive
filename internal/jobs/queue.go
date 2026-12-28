@@ -19,6 +19,8 @@ type Job struct {
 	Kind       string
 	Payload    json.RawMessage
 	Attempts   int
+
+	limited int // what LimitedTries is from now on, when it changes
 }
 
 // Queue stores jobs and wakes idle workers when one is added.
@@ -50,9 +52,21 @@ func (q *Queue) waitCh() <-chan struct{} {
 	return q.wake
 }
 
+// Behind is the payload of a job that is claimed only when no other is due,
+// such as work redone on a document that is already finished.
+var Behind = map[string]bool{"behind": true}
+
+// Busy reports whether a job is running or due at now, those behind aside: work
+// that gives way to the queue has no need to give way to them.
+func Busy(ctx context.Context, r db.Queryer, now time.Time) (busy bool, err error) {
+	err = r.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM jobs j WHERE (state = 'running' OR state = 'queued' AND run_after <= ?)
+		AND NOT `+hasKey("j", "behind")+`)`, now.Unix()).Scan(&busy)
+	return busy, err
+}
+
 // Enqueue adds a job for the document, or returns the queued or running job of
-// the same kind. With a nil tx it runs in its own transaction and wakes
-// workers; otherwise it joins the caller's transaction and the caller calls
+// the same kind, which is no longer behind once asked for without it. With a
+// nil tx it runs in its own transaction and wakes workers; otherwise it joins the caller's transaction and the caller calls
 // Wake after commit.
 func (q *Queue) Enqueue(ctx context.Context, tx *sql.Tx, documentID int64, kind string, payload any) (int64, error) {
 	body := []byte("{}")
@@ -79,7 +93,8 @@ func (q *Queue) enqueue(ctx context.Context, tx *sql.Tx, documentID int64, kind,
 	now := q.now().Unix()
 	_, err := tx.ExecContext(ctx, `INSERT INTO jobs (document_id, kind, payload, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (document_id, kind) WHERE state IN ('queued', 'running') DO NOTHING`,
+		ON CONFLICT (document_id, kind) WHERE state IN ('queued', 'running')
+		DO UPDATE SET payload = json_remove(payload, '$.behind') WHERE json_extract(excluded.payload, '$.behind') IS NULL`,
 		documentID, kind, payload, now, now)
 	if err != nil {
 		return err
@@ -112,7 +127,7 @@ func (q *Queue) claim(ctx context.Context) (Job, bool, error) {
 					ELSE NOT EXISTS (SELECT 1 FROM jobs r WHERE r.state = 'running' AND `+soloExpr("r")+`)
 						AND NOT EXISTS (SELECT 1 FROM jobs s WHERE s.state = 'queued' AND s.run_after <= ? AND `+soloExpr("s")+`)
 					END
-				ORDER BY run_after, id LIMIT 1)
+				ORDER BY `+hasKey("j", "behind")+`, run_after, id LIMIT 1)
 			RETURNING id, document_id, kind, payload, attempts`, now, now, now).
 			Scan(&j.ID, &j.DocumentID, &j.Kind, &payload, &j.Attempts)
 	})
@@ -124,8 +139,11 @@ func (q *Queue) claim(ctx context.Context) (Job, bool, error) {
 }
 
 // soloExpr is true for a job of alias a that must run alone.
-func soloExpr(a string) string {
-	return `(CASE WHEN json_type(` + a + `.payload) = 'object' THEN json_extract(` + a + `.payload, '$.solo') ELSE NULL END) IS NOT NULL`
+func soloExpr(a string) string { return hasKey(a, "solo") }
+
+// hasKey is true for a job of alias a whose payload holds key.
+func hasKey(a, key string) string {
+	return `(CASE WHEN json_type(` + a + `.payload) = 'object' THEN json_extract(` + a + `.payload, '$.` + key + `') ELSE NULL END) IS NOT NULL`
 }
 
 // nextDue reports the earliest run_after among queued jobs.
@@ -138,14 +156,22 @@ func (q *Queue) nextDue(ctx context.Context) (time.Time, bool, error) {
 	return time.Unix(at.Int64, 0), true, nil
 }
 
-// crashes is how many times the job was found running after a crash.
-func (j Job) crashes() int {
-	var p struct {
-		Crashes int `json:"crashes"`
-	}
-	_ = json.Unmarshal(j.Payload, &p)
-	return p.Crashes
+// counts are kept in the payload, beside the handler's own fields.
+type counts struct {
+	Crashes int `json:"crashes"`
+	Limited int `json:"limited"`
 }
+
+func (j Job) counts() (c counts) {
+	_ = json.Unmarshal(j.Payload, &c)
+	return c
+}
+
+// crashes is how many times the job was found running after a crash.
+func (j Job) crashes() int { return j.counts().Crashes }
+
+// LimitedTries is how many earlier tries ended in a Limited error.
+func (j Job) LimitedTries() int { return j.counts().Limited }
 
 // failedRetention is how long failed job rows are kept for inspection.
 const failedRetention = 30 * 24 * time.Hour

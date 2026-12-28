@@ -25,6 +25,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/auth/passkey"
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/seclog"
@@ -249,7 +250,7 @@ func TestLostKeyFileAnswersLikeAnyFailedSignInAndTheUsersPageFlagsIt(t *testing.
 		t.Fatal(err)
 	}
 	secret, _, _ := e.Auth.BeginTOTP(ctx, uid)
-	if err := e.Auth.ConfirmTOTP(ctx, uid, secret, authTOTPCode(secret, 0)); err != nil {
+	if err := e.Auth.ConfirmTOTP(ctx, uid, secret, authTOTPCode(secret, 0), 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	listed := func() string {
@@ -370,7 +371,7 @@ func TestSignInRoutesAreRateLimitedAndAFloodOfFailuresIsOneEntry(t *testing.T) {
 	uid, _ := e.Auth.CreateUser(ctx, "jo@example.com", "Jo")
 	_ = e.Auth.SetPassword(ctx, uid, "correct horse battery")
 	secret, _, _ := e.Auth.BeginTOTP(ctx, uid)
-	_ = e.Auth.ConfirmTOTP(ctx, uid, secret, authTOTPCode(secret, 0))
+	_ = e.Auth.ConfirmTOTP(ctx, uid, secret, authTOTPCode(secret, 0), 0, "")
 	for range 40 {
 		first := e.do("POST", "/api/login/password", `{"email":"nobody@example.com","password":"whatever it is"}`)
 		var lr api.LoginResponse
@@ -489,18 +490,20 @@ func TestAPasskeyLinkLetsSomeoneNotSignedInAddAPasskey(t *testing.T) {
 func TestSigninSettingChangeIsNamedInTheLogRevokesClaudeAndTestsInRecovery(t *testing.T) {
 	e := newFixEnv(t, nil, nil)
 	claude := &fakeClaude{}
-	reg := Routes(Areas{Settings: SettingsArea(SettingsDeps{DB: e.DB, Auth: e.Auth, Store: e.Settings, Log: e.log, OAuth: claude})})
+	verifier, token := fakeAccess(t)
+	reg := Routes(Areas{Settings: SettingsArea(SettingsDeps{DB: e.DB, Auth: e.Auth, Store: e.Settings, Log: e.log, OAuth: claude, Verifier: verifier})})
 	h := New(Deps{Auth: e.Auth, Settings: e.Settings, Verifier: noVerifier{}, Static: testShell()}, reg)
 	do := func(c *http.Cookie, method, path, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set(CSRFHeader, "1")
 		r.Header.Set("Sec-Fetch-Site", "same-origin")
 		r.AddCookie(c)
+		r.Header.Set(cfaccess.Header, token("alex@example.com", "aud"))
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, r)
 		return rec
 	}
-	body := `{"mode":"sso","passkeys":true,"password_code":true,"session_days":7,"gateway":{"team_name":"acme.cloudflareaccess.com","audiences":["aud"]}}`
+	body := `{"mode":"sso","passkeys":true,"password_code":true,"session_days":7,"gateway":{"team_name":"team.cloudflareaccess.com","audiences":["aud"]}}`
 	makeOwner(t, &settingsEnv{f: e.sweepFixture})
 	rc := e.session(t, e.Alex, auth.KindRecovery, true) // the only kind of session that still works in the new mode
 	authWantStatus(t, do(e.AlexCookie, "PUT", "/api/settings/signin", body), 200)
@@ -535,5 +538,45 @@ func TestLogWordsNameTheSettingAndTheCount(t *testing.T) {
 		if _, got := logWords(c.e); got != c.want {
 			t.Errorf("%s %v: %q, want %q", c.e.Kind, c.e.Detail, got, c.want)
 		}
+	}
+}
+
+func TestTheLogSaysWhatWasDoneToWhichAttribute(t *testing.T) {
+	for _, c := range []struct {
+		setting, action, key, name, what, subject string
+	}{
+		{"attribute", "add", "a3", "Colour", "Added an attribute", "Colour"},
+		{"attribute", "edit", "a3", "Colour", "Changed an attribute", "Colour"},
+		{"attributes", "delete", "a3", "Colour", "Deleted an attribute", "Colour"},
+		{"attributes", "merge", "a3", "Colour", "Merged an attribute", "Colour"},
+		{"attribute", "put_back", "sender", "Sender", "Put back an attribute", "Sender"},
+		{"attributes", "undo", "a3", "Colour", "Undid a change to an attribute", "Colour"},
+		{"attribute", "fill", "a3", "Colour", "Filled in an attribute", "Colour"},
+		{"attribute", "setup", "", "", "Chose which attributes are on", ""},
+	} {
+		entry := seclog.Entry{Kind: seclog.SettingChanged, Detail: map[string]any{"setting": c.setting, "action": c.action, "key": c.key, "name": c.name}}
+		_, what := logWords(entry)
+		if subject := logSubject(entry, authz.Principal{}); what != c.what || subject != c.subject {
+			t.Errorf("%s %s: %q %q, want %q %q", c.setting, c.action, what, subject, c.what, c.subject)
+		}
+	}
+}
+
+func TestTheLogSaysAnUploadedFileWasNotTheOnePromised(t *testing.T) {
+	for reason, want := range map[string]string{
+		"wrong size":                         "the file is not the size the link was made for",
+		"not the file the link was made for": "not the file the link was made for",
+	} {
+		e := seclog.Entry{Kind: seclog.UploadRefused, Detail: map[string]any{"reason": reason}}
+		if got := logSubject(e, authz.Principal{}); got != want {
+			t.Errorf("%s: subject %q, want %q", reason, got, want)
+		}
+	}
+}
+
+func TestTheLogSaysAnUploadsCollectionWasNotThere(t *testing.T) {
+	e := seclog.Entry{Kind: seclog.UploadRefused, Detail: map[string]any{"reason": "collection gone or not theirs"}}
+	if got, want := logSubject(e, authz.Principal{}), "the collection is gone or not theirs"; got != want {
+		t.Errorf("subject %q, want %q", got, want)
 	}
 }

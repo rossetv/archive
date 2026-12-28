@@ -59,10 +59,14 @@ func seed(t testing.TB, n int) *db.DB {
 		if i%10 == 9 {
 			trashed = 5
 		}
-		must(`INSERT INTO documents (collection_id, owner_id, title, doc_date, sender_id, type_id, person_id, status, sha256, source, created_at, updated_at, trashed_at)
-			VALUES (?,?,?,?,?,?,?,?,?,'upload',?,?,?)`,
-			1+i%3, 1+i%2, fmt.Sprintf("Doc %04d", i), date, 1+i%5, 1+i%4, 1+i%3, statuses[i%3], sha, created+int64(i), 1, trashed)
+		must(`INSERT INTO documents (collection_id, owner_id, title, doc_date, sender_id, type_id, status, sha256, source, created_at, updated_at, trashed_at)
+			VALUES (?,?,?,?,?,?,?,?,'upload',?,?,?)`,
+			1+i%3, 1+i%2, fmt.Sprintf("Doc %04d", i), date, 1+i%5, 1+i%4, statuses[i%3], sha, created+int64(i), 1, trashed)
 		id := i + 1
+		must(`INSERT INTO document_people VALUES (?,?)`, id, 1+i%3)
+		if i%4 == 0 {
+			must(`INSERT OR IGNORE INTO document_people VALUES (?,2)`, id)
+		}
 		if i%2 == 0 {
 			must(`INSERT INTO document_tags VALUES (?,1)`, id)
 		}
@@ -148,7 +152,8 @@ func TestFacetsOrWithinAndAcross(t *testing.T) {
 	}{
 		{"sender or", "sender=1&sender=2", func(i int64) bool { return i%5 == 0 || i%5 == 1 }},
 		{"type or", "type=1&type=3", func(i int64) bool { return i%4 == 0 || i%4 == 2 }},
-		{"person", "person=2", func(i int64) bool { return i%3 == 1 }},
+		{"person", "person=2", func(i int64) bool { return i%3 == 1 || i%4 == 0 }},
+		{"any of two people", "person=1&person=2", func(i int64) bool { return i%3 != 2 || i%4 == 0 }},
 		{"collection", "collection=3&collection=1", func(i int64) bool { return i%3 == 2 || i%3 == 0 }},
 		{"status", "status=ready&status=needs_look", func(i int64) bool { return i%3 != 0 }},
 		{"across facets", "sender=1&type=1", func(i int64) bool { return i%5 == 0 && i%4 == 0 }},

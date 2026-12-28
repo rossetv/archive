@@ -323,6 +323,14 @@ func TestStopRequeuesInFlightJobWithoutCountingAttempt(t *testing.T) {
 	}
 }
 
+func TestStoppedAsItStartsIsNoFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := (&Runner{Queue: setup(t, 1)}).Run(ctx); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+}
+
 func TestPruneDoneKeepsRecentAndUnfinished(t *testing.T) {
 	q := setup(t, 2)
 	ctx := context.Background()

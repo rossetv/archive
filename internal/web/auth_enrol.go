@@ -2,18 +2,21 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
 	"net/http"
-	"net/mail"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/auth/passkey"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/settings"
 )
@@ -68,8 +71,12 @@ func (d *AuthDeps) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Email, req.Name = strings.TrimSpace(req.Email), strings.TrimSpace(req.Name)
-	if _, err := mail.ParseAddress(req.Email); err != nil || req.Name == "" || len(req.Email) > maxCredential || len(req.Name) > maxCredential {
+	if req.Name == "" || len(req.Name) > maxCredential {
 		Error(w, http.StatusBadRequest, "a name and a valid email are required")
+		return
+	}
+	if problem := emailProblem(req.Email); problem != "" {
+		Error(w, http.StatusBadRequest, problem)
 		return
 	}
 	if !validEnrol(w, req.Method, req.Password) {
@@ -103,7 +110,7 @@ func (d *AuthDeps) setup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.log(r.Context(), seclog.FirstAdmin, uid, nil)
-	d.enrol(w, r, uid, req.Method, req.Password)
+	d.enrol(w, r, uid, nil, req.Method, req.Password)
 }
 
 // plainHTTPOffLoopback reports whether the browser reached Archive over plain
@@ -147,6 +154,11 @@ func (d *AuthDeps) setupPublicURL(w http.ResponseWriter, r *http.Request, method
 			Error(w, http.StatusBadRequest, err.Error())
 			return "", false
 		}
+		// Refused before the link is spent: no passkey can be made at a bare IP address.
+		if method == "passkey" && !passkey.Works(pub) {
+			Error(w, http.StatusBadRequest, "a passkey needs an address with a name, not a bare IP: choose a password, or open Archive by a name")
+			return "", false
+		}
 		return pub, true
 	}
 	if method != "passkey" {
@@ -184,7 +196,18 @@ func (d *AuthDeps) inviteInfo(w http.ResponseWriter, r *http.Request) {
 
 func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
 	var req api.InviteAcceptRequest
-	if !authDecode(w, r, &req) || !validEnrol(w, req.Method, req.Password) {
+	if !authDecode(w, r, &req) {
+		return
+	}
+	cfg, err := d.Settings.SignIn(r.Context())
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	// Behind a gateway the person is known by their verified address: there is no way to sign in to choose.
+	gateway := cfg.Mode == settings.ModeCloudflare
+	// Checked before the link is spent, so a refusal costs the person nothing.
+	if !gateway && (!validEnrol(w, req.Method, req.Password) || !d.methodOn(w, r, req.Method == "passkey")) {
 		return
 	}
 	token := r.PathValue("token")
@@ -197,7 +220,16 @@ func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
 		Fail(w, err)
 		return
 	}
-	uid, err := d.Auth.AcceptInvite(r.Context(), token, inviteeName(name, email))
+	if !gateway && req.Method == "passkey" && d.linkAtOtherAddress(w, r, cfg.PasswordCode) {
+		return
+	}
+	uid, origin, err := d.Auth.AcceptInvite(r.Context(), token, inviteeName(name, email), func(tx *sql.Tx, uid int64) error {
+		if d.SecLog == nil {
+			return nil
+		}
+		return d.SecLog.WriteTx(r.Context(), tx, seclog.UserChanged, &uid, ClientIP(r.Context()),
+			map[string]any{"action": "joined", "name": inviteeName(name, email), "email": email})
+	})
 	if errors.Is(err, auth.ErrInvalidLink) {
 		Error(w, http.StatusNotFound, "this link is invalid or has expired")
 		return
@@ -206,7 +238,11 @@ func (d *AuthDeps) inviteAccept(w http.ResponseWriter, r *http.Request) {
 		Fail(w, err)
 		return
 	}
-	d.enrol(w, r, uid, req.Method, req.Password)
+	if gateway {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	d.enrol(w, r, uid, origin, req.Method, req.Password)
 }
 
 // enrol signs the new person in and starts the chosen method; the browser
@@ -219,16 +255,24 @@ func inviteeName(name, email string) string {
 	return emailName(email)
 }
 
-func (d *AuthDeps) enrol(w http.ResponseWriter, r *http.Request, uid int64, method, password string) {
+func (d *AuthDeps) enrol(w http.ResponseWriter, r *http.Request, uid int64, origin auth.Origin, method, password string) {
 	ctx := r.Context()
 	// Sign in first: the link is already spent, so a failed method must leave a session to add one from.
-	if err := d.startSession(w, r, uid, auth.KindNormal, true); err != nil {
+	tok, err := d.Auth.EnrolSession(ctx, uid, origin, ClientIP(ctx), r.UserAgent())
+	if err == nil {
+		err = d.signedIn(w, r, uid, auth.KindNormal, tok)
+	}
+	var sess auth.Session
+	if err == nil {
+		sess, err = d.Auth.LookupSession(ctx, tok)
+	}
+	if err != nil {
 		Fail(w, err)
 		return
 	}
 	var out api.EnrolResponse
 	if method == "password" {
-		if err := d.Auth.SetPassword(ctx, uid, password); err != nil {
+		if err := d.Auth.ChangePassword(ctx, uid, password, sess.ID, ""); err != nil {
 			Fail(w, err)
 			return
 		}
@@ -239,7 +283,7 @@ func (d *AuthDeps) enrol(w http.ResponseWriter, r *http.Request, uid int64, meth
 		}
 		out.TOTP = &t
 	} else {
-		opts, ceremony, err := d.Passkeys.BeginRegistration(ctx, uid, passkey.Authorization{Fresh: true})
+		opts, ceremony, err := d.Passkeys.BeginRegistration(ctx, uid, passkey.Authorization{Fresh: true, SessionID: sess.ID})
 		if err != nil {
 			passkeyFail(w, err)
 			return
@@ -300,9 +344,13 @@ func (d *AuthDeps) totpConfirm(w http.ResponseWriter, r *http.Request) {
 	if u, uerr := d.Auth.GetUser(r.Context(), p.UserID); uerr == nil {
 		had = u.HasTOTP
 	}
-	err = d.Auth.ConfirmTOTP(r.Context(), p.UserID, p.Secret, req.Code)
+	err = d.Auth.ConfirmTOTP(r.Context(), p.UserID, p.Secret, req.Code, id.SessionID, p.Link)
 	if errors.Is(err, auth.ErrTOTPCode) {
 		Error(w, http.StatusBadRequest, "that code is not right")
+		return
+	}
+	if errors.Is(err, auth.ErrNoSession) {
+		Error(w, http.StatusUnauthorized, "sign in required")
 		return
 	}
 	if err != nil {
@@ -310,18 +358,14 @@ func (d *AuthDeps) totpConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setAuthCookie(w, totpCookie, "", -1)
-	if p.Link != "" {
-		// A link used meanwhile for a passkey is already spent; the code is set either way.
-		if _, err := d.Auth.ConsumeLink(r.Context(), auth.LinkPasskey, p.Link); err != nil && !errors.Is(err, auth.ErrInvalidLink) {
-			slog.Error("web: spend passkey link", "err", err)
-		}
-	}
 	d.log(r.Context(), seclog.AuthenticatorSet, p.UserID, map[string]any{"replaced": had})
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // passwordChange needs the same proof as a code reset, so a stolen session
 // cannot set a password of its own. It ends the person's other sessions and links.
+// Behind a gateway, whoever manages settings may set theirs ahead of leaving it:
+// password sign-in stays off there.
 func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 	var req api.PasswordChangeRequest
 	if !authDecode(w, r, &req) || !validEnrol(w, "password", req.Password) {
@@ -329,15 +373,26 @@ func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	id, _ := IdentityFrom(ctx)
+	cfg, err := d.Settings.SignIn(ctx)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	preparing := cfg.Mode == settings.ModeCloudflare && id.Principal.Has(authz.ManageSettings)
 	// Before the proof, so a refusal costs no step-up grant.
-	if !id.Recovery && !d.methodOn(w, r, false) {
+	if !id.Recovery && !preparing && !d.methodOn(w, r, false) {
 		return
 	}
 	if _, ok := d.allowSignInChange(w, r, id, passkey.ActionChangePassword); !ok {
 		return
 	}
 	uid := id.Principal.UserID
-	if err := d.Auth.ChangePassword(ctx, uid, req.Password, id.SessionID); err != nil {
+	// The store checks the token itself, and taken from here it stays apart from anything about passwords.
+	linkToken := r.URL.Query().Get("link")
+	if err := d.Auth.ChangePassword(ctx, uid, req.Password, id.SessionID, linkToken); errors.Is(err, auth.ErrNoSession) {
+		Error(w, http.StatusUnauthorized, "sign in required")
+		return
+	} else if err != nil {
 		Fail(w, err)
 		return
 	}
@@ -358,7 +413,8 @@ func (d *AuthDeps) passwordChange(w http.ResponseWriter, r *http.Request) {
 // live must be the caller's own, whatever else they hold; it is returned when
 // it is what allows the change, so the caller spends it. Otherwise it takes a
 // fresh sign-in, a recovery session, or a step-up grant for action, which is
-// spent here. It answers 403 itself when the proof is missing.
+// spent here. Someone with no way to sign in may add a first one without any of
+// these while the session is young. It answers 403 itself when the proof is missing.
 func (d *AuthDeps) allowSignInChange(w http.ResponseWriter, r *http.Request, id Identity, action string) (link string, ok bool) {
 	ctx := r.Context()
 	uid := id.Principal.UserID
@@ -378,6 +434,16 @@ func (d *AuthDeps) allowSignInChange(w http.ResponseWriter, r *http.Request, id 
 	if id.Fresh || id.Recovery {
 		return "", true
 	}
+	if action != passkey.ActionRemovePasskey {
+		first, err := d.addingFirstWay(ctx, id, action == passkey.ActionAddPasskey)
+		if err != nil {
+			Fail(w, err)
+			return "", false
+		}
+		if first {
+			return "", true
+		}
+	}
 	grant, nonce := StepupGrant(r)
 	err := d.Passkeys.ConsumeStepUp(ctx, grant, nonce, uid, action)
 	switch {
@@ -389,4 +455,42 @@ func (d *AuthDeps) allowSignInChange(w http.ResponseWriter, r *http.Request, id 
 		Fail(w, err)
 	}
 	return "", false
+}
+
+// addingFirstWay reports whether the account has no way to sign in, the wanted
+// one is switched on and the session is younger than a recovery session lasts.
+// Setup cut off part way is then finished without signing in, which nobody can.
+func (d *AuthDeps) addingFirstWay(ctx context.Context, id Identity, passkeys bool) (bool, error) {
+	cfg, err := d.Settings.SignIn(ctx)
+	if err != nil || cfg.Mode != settings.ModeDirect || passkeys && !cfg.Passkeys || !passkeys && !cfg.PasswordCode {
+		return false, err
+	}
+	needs, err := d.needsMethod(ctx, id.Principal.UserID, cfg)
+	if err != nil || !needs {
+		return false, err
+	}
+	sessions, err := d.Auth.ListSessions(ctx, id.Principal.UserID)
+	if err != nil {
+		return false, err
+	}
+	for _, s := range sessions {
+		if s.ID == id.SessionID {
+			return d.now().Sub(time.Unix(s.CreatedAt, 0)) < limits.RecoverySessionTTL, nil
+		}
+	}
+	return false, nil
+}
+
+// needsMethod reports that the person has no complete way to sign in that is
+// switched on: neither a passkey for the public address nor a password with a code.
+// A passkey whose address was never recorded counts, as it may well work here.
+func (d *AuthDeps) needsMethod(ctx context.Context, uid int64, cfg settings.SignIn) (needs bool, err error) {
+	public, err := d.Settings.PublicURL(ctx)
+	if err != nil {
+		return false, err
+	}
+	err = d.Auth.DB.R.QueryRowContext(ctx, `SELECT NOT (? AND password_hash IS NOT NULL AND totp_secret_enc IS NOT NULL
+		OR ? AND EXISTS (SELECT 1 FROM passkeys WHERE user_id = users.id AND host IN ('', ?))) FROM users WHERE id = ?`,
+		cfg.PasswordCode, cfg.Passkeys, hostname(public), uid).Scan(&needs)
+	return needs, err
 }

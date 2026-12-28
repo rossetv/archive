@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="510" viewBox="0 0 830 510" role="img" aria-label="Every night Archive copies its database into the backup folder and keeps the last three. The /data folder also holds your documents and the key. Point your own backup tool at the whole folder and keep the copy on another machine."><style>:root{--page:#ffffff;--card:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--soft:#eaeef2;--net-t:#f6f8fa;--net-e:#d1d9e0;--net-i:#59636e;--net-s:#6e7781;--you-t:#ddf4ff;--you-e:#a5d8ff;--you-i:#0969da;--you-s:#0969da;--cl-t:#fff1e5;--cl-e:#ffcfa3;--cl-i:#bc4c00;--cl-s:#d4622a;--ar-t:#fff8e4;--ar-e:#ecd08a;--ar-i:#8a5300;--ar-s:#b87608;--ok-t:#e6fbeb;--ok-e:#9fe3b0;--ok-i:#1a7f37;--ok-s:#1f883d;--bad-t:#ffebe9;--bad-e:#ffc1bc;--bad-i:#cf222e;--bad-s:#cf222e;--ai-t:#fbefff;--ai-e:#dfc6fb;--ai-i:#8250df;--ai-s:#8250df}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--card:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--soft:#212830;--net-t:#151b23;--net-e:#3d444d;--net-i:#9198a1;--net-s:#656c76;--you-t:#121d2f;--you-e:#25487a;--you-i:#79c0ff;--you-s:#1f6feb;--cl-t:#241810;--cl-e:#70401d;--cl-i:#ffa657;--cl-s:#bd561d;--ar-t:#211b0c;--ar-e:#5f4a14;--ar-i:#f0b04a;--ar-s:#9e6a03;--ok-t:#11231a;--ok-e:#245c35;--ok-i:#56d364;--ok-s:#238636;--bad-t:#2a1517;--bad-e:#7d2a2b;--bad-i:#ff7b72;--bad-s:#da3633;--ai-t:#1c1628;--ai-e:#553098;--ai-i:#d2a8ff;--ai-s:#8957e5}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-h{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-b{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-p{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-s{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sb{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-m{font:500 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f-mb{font:650 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f-big{font:700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.c-pink{fill:#1f2328}.c-pquiet{fill:#6b6455}
+.page{fill:var(--page);stroke:var(--edge)}.card{fill:var(--card);stroke:var(--edge)}.t-net{fill:var(--net-t);stroke:var(--net-e)}.c-net{fill:var(--net-i)}.s-net{stroke:var(--net-i)}.b-net{fill:var(--net-s)}.l-net{stroke:var(--net-s)}.t-you{fill:var(--you-t);stroke:var(--you-e)}.c-you{fill:var(--you-i)}.s-you{stroke:var(--you-i)}.b-you{fill:var(--you-s)}.l-you{stroke:var(--you-s)}.t-cl{fill:var(--cl-t);stroke:var(--cl-e)}.c-cl{fill:var(--cl-i)}.s-cl{stroke:var(--cl-i)}.b-cl{fill:var(--cl-s)}.l-cl{stroke:var(--cl-s)}.t-ar{fill:var(--ar-t);stroke:var(--ar-e)}.c-ar{fill:var(--ar-i)}.s-ar{stroke:var(--ar-i)}.b-ar{fill:var(--ar-s)}.l-ar{stroke:var(--ar-s)}.t-ok{fill:var(--ok-t);stroke:var(--ok-e)}.c-ok{fill:var(--ok-i)}.s-ok{stroke:var(--ok-i)}.b-ok{fill:var(--ok-s)}.l-ok{stroke:var(--ok-s)}.t-bad{fill:var(--bad-t);stroke:var(--bad-e)}.c-bad{fill:var(--bad-i)}.s-bad{stroke:var(--bad-i)}.b-bad{fill:var(--bad-s)}.l-bad{stroke:var(--bad-s)}.t-ai{fill:var(--ai-t);stroke:var(--ai-e)}.c-ai{fill:var(--ai-i)}.s-ai{stroke:var(--ai-i)}.b-ai{fill:var(--ai-s)}.l-ai{stroke:var(--ai-s)}.shade{fill:var(--shade)}.soft{fill:var(--soft)}.on-page{fill:var(--page)}.paper{fill:#fffdf7;stroke:#d9d0bb}.fold{fill:#ece4d0;stroke:#d9d0bb;stroke-linejoin:round}.mark{fill:#ffe08a}.track{stroke:var(--edge);fill:none}
+.i{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.s-white{stroke:#fff}.s-line{stroke:var(--line)}.rule{stroke:var(--edge);fill:none}
+.ln{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.ln.l-net{stroke:var(--net-s)}.ln.l-you{stroke:var(--you-s)}.ln.l-cl{stroke:var(--cl-s)}.ln.l-ar{stroke:var(--ar-s)}.ln.l-ok{stroke:var(--ok-s)}.ln.l-bad{stroke:var(--bad-s)}.ln.l-ai{stroke:var(--ai-s)}.dash{stroke-dasharray:5 4}
+.a{animation-duration:8s;animation-iteration-count:infinite;animation-timing-function:linear}.off{opacity:0}.hot{fill:none;stroke-width:2.4;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}
+@keyframes k0{0%,2.5%{opacity:0}4.38%,13.13%{opacity:1}15%,100%{opacity:0}}
+@keyframes k1{0%,13.63%{opacity:0;stroke-dashoffset:1}13.75%{opacity:1;stroke-dashoffset:1}22.5%,25%{opacity:1;stroke-dashoffset:0}28.13%,100%{opacity:0;stroke-dashoffset:0}}
+@keyframes k2{0%,12.25%{opacity:0;transform:translate(246px,185px)}13.75%{opacity:1;transform:translate(246px,185px)}22.5%{opacity:1;transform:translate(312px,185px)}24.38%,100%{opacity:0;transform:translate(312px,185px)}}
+@keyframes k3{0%,22.5%{opacity:0}24.38%,35.63%{opacity:1}37.5%,100%{opacity:0}}
+@keyframes k4{0%,36.25%{opacity:0}38.13%,49.38%{opacity:1}51.25%,100%{opacity:0}}
+@keyframes k5{0%,55%{opacity:0}56.88%,69.38%{opacity:1}71.25%,100%{opacity:0}}
+@keyframes k6{0%,69.88%{opacity:0;stroke-dashoffset:1}70%{opacity:1;stroke-dashoffset:1}78.75%,81.25%{opacity:1;stroke-dashoffset:0}84.38%,100%{opacity:0;stroke-dashoffset:0}}
+@keyframes k7{0%,68.5%{opacity:0;transform:translate(544px,277px)}70%{opacity:1;transform:translate(544px,277px)}78.75%{opacity:1;transform:translate(600px,277px)}80.63%,100%{opacity:0;transform:translate(600px,277px)}}
+@keyframes k8{0%,78.75%{opacity:0}80.63%,95.63%{opacity:1}97.5%,100%{opacity:0}}
+@keyframes k9{0%,2.5%{opacity:0}4.38%,49.38%{opacity:1}51.25%,100%{opacity:0}}
+@keyframes k10{0%,55%{opacity:0}56.88%,95.63%{opacity:1}97.5%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.a{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="509" rx="14" class="page"/>
+<text x="24" y="40" textLength="166.28" class="f-title c-ink">What to back up</text>
+<text x="24" y="63" textLength="500.87" class="f-sub c-quiet">Archive makes a safe copy each night. You carry the folder somewhere else.</text>
+<circle cx="29" cy="85.8" r="4" class="b-ar"/>
+<g class="a off" style="animation-name:k9"><circle cx="29" cy="85.8" r="7.5" class="ring l-ar"/></g>
+<text x="43" y="90" textLength="278.13" class="f-sb c-ar">Every night: a fresh copy in, the oldest one out.</text>
+<circle cx="352.13" cy="85.8" r="4" class="b-you"/>
+<g class="a off" style="animation-name:k10"><circle cx="352.13" cy="85.8" r="7.5" class="ring l-you"/></g>
+<text x="366.13" y="90" textLength="222.17" class="f-sb c-you">Then your tool takes the whole folder.</text>
+<g transform="translate(0 28)">
+
+
+<rect x="24" y="96" width="520" height="362" rx="14" class="t-ar" />
+<rect x="40" y="123.5" width="206" height="126" rx="10" class="shade" />
+<rect x="40" y="122" width="206" height="126" rx="10" class="card" />
+<g transform="translate(0 8)"><rect x="52" y="160" width="34" height="34" rx="9.52" class="b-ar" />
+<g transform="translate(58.12 166.12) scale(0.91)" class="i s-white"><ellipse cx="12" cy="5.8" rx="7.4" ry="2.8"/><path d="M4.6 5.8v12.4c0 1.5 3.3 2.8 7.4 2.8s7.4-1.3 7.4-2.8V5.8M4.6 12c0 1.5 3.3 2.8 7.4 2.8s7.4-1.3 7.4-2.8"/></g>
+<text x="96" y="165.5" textLength="78.27" class="f-mb c-ink">archive.db</text>
+<text x="96" y="182" textLength="86.55" class="f-s c-quiet">in use, so don’t</text>
+<text x="96" y="198" textLength="72.09" class="f-s c-quiet">copy it alone</text></g>
+<path d="M246,185L312,185" class="ln"/>
+<path d="M307.2 188.6L312 185L307.2 181.4" class="ln"/>
+<g transform="translate(269 157) scale(0.83)" class="i s-ar"><path d="M19.6 14.6A8.2 8.2 0 0 1 9.4 4.4a8.2 8.2 0 1 0 10.2 10.2z"/></g>
+<rect x="312" y="123.5" width="216" height="126" rx="10" class="shade" />
+<rect x="312" y="122" width="216" height="126" rx="10" class="card" />
+<text x="326" y="144" textLength="54.79" class="f-mb c-ink">backup/</text>
+<text x="326" y="161" textLength="159.83" class="f-s c-quiet">a copy each night, the last 3</text>
+<g transform="translate(326 175)"><path d="M0 5v18c0 3 7.500 5 16 5s16-2 16-5V5" class="ln l-net dash"/><ellipse cx="16" cy="5" rx="16" ry="5" class="ln l-net dash"/><text x="16" y="43" text-anchor="middle" class="f-s c-quiet">Mon</text><text x="16" y="59" text-anchor="middle" class="f-sb c-quiet">out</text></g>
+<g transform="translate(378 175)"><path d="M0 5v18c0 3 7.500 5 16 5s16-2 16-5V5z" fill="#f0b04a" stroke="#b87608"/><path d="M0 14c0 3 7.500 5 16 5s16-2 16-5" fill="none" stroke="#b87608"/><ellipse cx="16" cy="5" rx="16" ry="5" fill="#ffd68a" stroke="#b87608"/><text x="16" y="43" text-anchor="middle" class="f-s c-quiet">Tue</text></g>
+<g transform="translate(430 175)"><path d="M0 5v18c0 3 7.500 5 16 5s16-2 16-5V5z" fill="#f0b04a" stroke="#b87608"/><path d="M0 14c0 3 7.500 5 16 5s16-2 16-5" fill="none" stroke="#b87608"/><ellipse cx="16" cy="5" rx="16" ry="5" fill="#ffd68a" stroke="#b87608"/><text x="16" y="43" text-anchor="middle" class="f-s c-quiet">Wed</text></g>
+<g transform="translate(482 175)"><path d="M0 5v18c0 3 7.500 5 16 5s16-2 16-5V5z" fill="#f0b04a" stroke="#b87608"/><path d="M0 14c0 3 7.500 5 16 5s16-2 16-5" fill="none" stroke="#b87608"/><ellipse cx="16" cy="5" rx="16" ry="5" fill="#ffd68a" stroke="#b87608"/><text x="16" y="43" text-anchor="middle" class="f-s c-quiet">Thu</text><text x="16" y="59" text-anchor="middle" class="f-sb c-ar">new</text></g>
+
+
+
+<g transform="translate(0 16)"><rect x="40" y="249.5" width="206" height="86" rx="10" class="shade" />
+<rect x="40" y="248" width="206" height="86" rx="10" class="card" />
+<g transform="translate(54 266) scale(0.9)" ><path d="M3 0h23l10 10v35a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3z" class="paper"/><path d="M26 0v8a2 2 0 0 0 2 2h8z" class="fold"/><rect x="6" y="8" width="13" height="5" rx="2" fill="#0969da"/><path d="M7 20h22M7 27h22M7 34h14" stroke="#d3cbb9" stroke-width="2.6" stroke-linecap="round"/></g>
+<g transform="translate(61 269) scale(0.9)" ><path d="M3 0h23l10 10v35a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3z" class="paper"/><path d="M26 0v8a2 2 0 0 0 2 2h8z" class="fold"/><rect x="6" y="8" width="13" height="5" rx="2" fill="#1f883d"/><path d="M7 20h22M7 27h22M7 34h14" stroke="#d3cbb9" stroke-width="2.6" stroke-linecap="round"/></g>
+<g transform="translate(68 272) scale(0.9)" ><path d="M3 0h23l10 10v35a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3z" class="paper"/><path d="M26 0v8a2 2 0 0 0 2 2h8z" class="fold"/><rect x="6" y="8" width="13" height="5" rx="2" fill="#d4622a"/><path d="M7 20h22M7 27h22M7 34h14" stroke="#d3cbb9" stroke-width="2.6" stroke-linecap="round"/></g>
+<text x="116" y="288" textLength="46.96" class="f-mb c-ink">files/</text>
+<text x="116" y="305" textLength="91.32" class="f-s c-quiet">your documents</text>
+<rect x="312" y="249.5" width="216" height="86" rx="10" class="shade" />
+<rect x="312" y="248" width="216" height="86" rx="10" class="card" />
+<rect x="324" y="274" width="34" height="34" rx="9.52" class="b-ar" />
+<g transform="translate(330.12 280.12) scale(0.91)" class="i s-white"><circle cx="8" cy="15.6" r="4.4"/><path d="M11.2 12.4L19.6 4M16 7.6l3 3M13.6 10l2 2"/></g>
+<text x="368" y="279.5" textLength="86.09" class="f-mb c-ink">archive.key</text>
+<text x="368" y="296" textLength="108.9" class="f-s c-quiet">unlocks saved keys</text>
+<text x="368" y="312" textLength="84.78" class="f-s c-quiet">and passwords</text>
+<rect x="40" y="350" width="488" height="72" rx="10" class="card dash" />
+<rect x="54" y="369" width="34" height="34" rx="9.52" class="b-net" />
+<g transform="translate(60.12 375.12) scale(0.91)" class="i s-white"><path d="M20 5v5h-5M19.6 10A8 8 0 1 0 20 14"/></g>
+<text x="98" y="382" textLength="148.71" class="f-mb c-ink">cache/ and orphans/</text>
+<text x="98" y="400" textLength="297.21" class="f-s c-quiet">rebuilt when needed, and files of deleted documents</text></g>
+<path d="M544,277L600,277" class="ln"/>
+<path d="M595.2 280.6L600 277L595.2 273.4" class="ln"/>
+<rect x="600" y="96" width="206" height="362" rx="14" class="t-you" />
+<g transform="translate(0 8)"><rect x="640" y="146" width="126" height="78" rx="10" fill="#4a5663" stroke="#6e7781"/><rect x="650" y="156" width="106" height="24" rx="4" fill="#2c353f"/><rect x="650" y="188" width="106" height="24" rx="4" fill="#2c353f"/><path d="M660 168h40M660 200h40" stroke="#8b98a5" stroke-width="3" stroke-linecap="round"/><circle cx="744" cy="168" r="3.500" fill="#3fb950"/><circle cx="744" cy="200" r="3.500" fill="#3fb950"/><path d="M664 224v8M742 224v8" stroke="#6e7781" stroke-width="6" stroke-linecap="round"/>
+<text x="703" y="262" text-anchor="middle" textLength="123.68" class="f-h c-ink">Another machine</text>
+<text x="703" y="281" text-anchor="middle" textLength="81.33" class="f-s c-quiet">not this server</text>
+<g>
+<rect x="622" y="305.5" width="162" height="56" rx="10" class="shade" />
+<rect x="622" y="304" width="162" height="56" rx="10" class="card" />
+<rect x="634" y="317" width="30" height="30" rx="8.4" class="b-ar" />
+<g transform="translate(639.4 322.4) scale(0.8)" class="i s-white"><path d="M3 6.4a1.6 1.6 0 0 1 1.6-1.6h4.8l2.2 2.6h7.8A1.6 1.6 0 0 1 21 9v9.6a1.6 1.6 0 0 1-1.6 1.6H4.6A1.6 1.6 0 0 1 3 18.6z"/></g>
+<text x="674" y="330" textLength="39.13" class="f-mb c-ink">/data</text>
+<text x="674" y="347" textLength="91.36" class="f-s c-quiet">the whole folder</text>
+</g>
+<text x="703" y="392" text-anchor="middle" textLength="113.31" class="f-p c-you">Try a restore once,</text>
+<text x="703" y="410" text-anchor="middle" textLength="113.51" class="f-p c-you">before you need it.</text></g>
+
+
+<g class="a off" style="animation-name:k0"><rect x="39" y="121" width="208" height="128" rx="11" class="ring l-ar"/></g>
+<path d="M246,185L312,185" pathLength="1" stroke-dasharray="1 1" class="a off hot l-ar" style="animation-name:k1"/>
+<g class="a off" style="animation-name:k2"><circle r="9" class="b-ar halo"/><circle r="4.5" class="b-ar"/></g>
+<g class="a off" style="animation-name:k3"><rect x="476" y="167" width="44" height="74" rx="9" class="ring l-ar"/></g>
+<g class="a off" style="animation-name:k4"><rect x="320" y="167" width="44" height="74" rx="9" class="ring l-ar"/></g>
+<g class="a off" style="animation-name:k5"><rect x="23" y="95" width="522" height="364" rx="15" class="ring l-you"/></g>
+<path d="M544,277L600,277" pathLength="1" stroke-dasharray="1 1" class="a off hot l-you" style="animation-name:k6"/>
+<g class="a off" style="animation-name:k7"><circle r="9" class="b-you halo"/><circle r="4.5" class="b-you"/></g>
+<g class="a off" style="animation-name:k8"><rect x="621" y="311" width="164" height="58" rx="11" class="ring l-you"/></g>
+<rect x="40" y="85" width="220.52" height="22" rx="11" class="on-page" />
+<text x="150.26" y="100.2" text-anchor="middle" textLength="186.52" class="f-sb c-ar">/data, everything Archive keeps</text>
+<rect x="616" y="85" width="133.43" height="22" rx="11" class="on-page" />
+<text x="682.71" y="100.2" text-anchor="middle" textLength="99.43" class="f-sb c-you">Your backup tool</text>
+</g>
+</svg>

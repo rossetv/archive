@@ -11,7 +11,9 @@ import (
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/settings"
 )
 
 // AuthArea registers sign-in, one-time links, enrolment, passkeys, step-up and
@@ -123,6 +125,14 @@ func (d *AuthDeps) loginPasskeyBegin(w http.ResponseWriter, r *http.Request) {
 	if !d.methodOn(w, r, true) {
 		return
 	}
+	if d.noAddress(r) {
+		Error(w, http.StatusConflict, notSetUp+"use your email and password, or ask an admin.")
+		return
+	}
+	if at := d.otherAddress(r); at != "" {
+		refuseAddress(w, at, "Open Archive there to sign in with one. If Archive has moved, run "+recoverAt(r.Header.Get("Origin"))+" on the server to get in and change the address.")
+		return
+	}
 	opts, ceremony, err := d.Passkeys.BeginLogin(r.Context())
 	if err != nil {
 		passkeyFail(w, err)
@@ -140,8 +150,12 @@ func (d *AuthDeps) loginPasskeyFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	uid, err := d.Passkeys.FinishLogin(ctx, req.Ceremony, req.Credential)
-	if errors.Is(err, passkey.ErrCeremony) || errors.Is(err, passkey.ErrVerify) || errors.Is(err, auth.ErrDisabled) {
+	uid, kid, err := d.Passkeys.FinishLogin(ctx, req.Ceremony, req.Credential)
+	var tok string
+	if err == nil {
+		tok, err = d.Auth.PasskeySession(ctx, uid, kid, ClientIP(ctx), r.UserAgent())
+	}
+	if errors.Is(err, passkey.ErrCeremony) || errors.Is(err, passkey.ErrVerify) || errors.Is(err, auth.ErrDisabled) || isInvalidCreds(err) {
 		d.logFailed(ctx, "passkey")
 		Error(w, http.StatusUnauthorized, "passkey sign-in failed")
 		return
@@ -150,7 +164,7 @@ func (d *AuthDeps) loginPasskeyFinish(w http.ResponseWriter, r *http.Request) {
 		passkeyFail(w, err)
 		return
 	}
-	if err := d.startSession(w, r, uid, auth.KindNormal, true); err != nil {
+	if err := d.signedIn(w, r, uid, auth.KindNormal, tok); err != nil {
 		Fail(w, err)
 		return
 	}
@@ -158,7 +172,9 @@ func (d *AuthDeps) loginPasskeyFinish(w http.ResponseWriter, r *http.Request) {
 }
 
 // loginNext tells the sign-in page where to go afterwards (the next query
-// value when it is a path on this site, else "/") and which methods are on.
+// value when it is a path on this site, else "/"), the sign-in mode and which
+// methods are on. Behind a gateway, someone it lets in who cannot use Archive
+// is told the address they came with.
 func (d *AuthDeps) loginNext(w http.ResponseWriter, r *http.Request) {
 	next := SafeNext(r.URL.Query().Get("next"))
 	if next == "" {
@@ -169,7 +185,37 @@ func (d *AuthDeps) loginNext(w http.ResponseWriter, r *http.Request) {
 		Fail(w, err)
 		return
 	}
-	JSON(w, http.StatusOK, map[string]any{"next": next, "passkeys": cfg.Passkeys, "password_code": cfg.PasswordCode})
+	out := map[string]any{"next": next, "mode": "own", "passkeys": cfg.Passkeys, "password_code": cfg.PasswordCode}
+	if cfg.Mode == settings.ModeCloudflare {
+		out["mode"] = "sso"
+		email, err := d.gatewayStranger(r, cfg)
+		if err != nil {
+			Fail(w, err)
+			return
+		}
+		if email != "" {
+			out["gateway_email"] = email
+		}
+	}
+	JSON(w, http.StatusOK, out)
+}
+
+// gatewayStranger returns the address in this request's verified gateway token
+// when no enabled account has it, and "" otherwise.
+func (d *AuthDeps) gatewayStranger(r *http.Request, cfg settings.SignIn) (string, error) {
+	tok := cfaccess.TokenFrom(r)
+	if tok == "" || d.Verifier == nil {
+		return "", nil
+	}
+	claims, err := d.Verifier.Verify(r.Context(), tok, cfg.CFTeamDomain, cfg.WebAudience)
+	if err != nil {
+		return "", nil
+	}
+	u, err := d.Auth.GetUserByEmail(r.Context(), claims.Email)
+	if errors.Is(err, auth.ErrNotFound) || (err == nil && u.Disabled) {
+		return claims.Email, nil
+	}
+	return "", err
 }
 
 // useRecovery turns the one-time link printed by the recover command into a
@@ -239,7 +285,18 @@ func (d *AuthDeps) linkFail(w http.ResponseWriter, err error) {
 // usePasskeyLink lets someone who is not signed in add a passkey from the link
 // an admin made for them: it starts a short session like a recovery one, and
 // the link is used up as the session starts, and the session can do nothing else.
+// ?for=passkey says the page means to make a passkey.
 func (d *AuthDeps) usePasskeyLink(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("for") == "passkey" {
+		cfg, err := d.Settings.SignIn(r.Context())
+		if err != nil {
+			Fail(w, err)
+			return
+		}
+		if d.linkAtOtherAddress(w, r, cfg.PasswordCode) {
+			return
+		}
+	}
 	if err := d.startLinkSession(w, r, r.PathValue("token")); err != nil {
 		d.linkFail(w, err)
 		return
@@ -258,7 +315,10 @@ func writeAuthBegin(w http.ResponseWriter, opts any, ceremony string) {
 
 // passkeyFail maps a passkey service error to a status; internals stay hidden.
 func passkeyFail(w http.ResponseWriter, err error) {
+	var only errOnlyWay
 	switch {
+	case errors.As(err, &only):
+		Error(w, http.StatusConflict, only.Error())
 	case errors.Is(err, passkey.ErrNoPublicURL):
 		Error(w, http.StatusConflict, "set the public address in settings first")
 	case errors.Is(err, passkey.ErrNotAuthorized), errors.Is(err, passkey.ErrGrant):

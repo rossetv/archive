@@ -147,3 +147,16 @@ func TestADocumentFiledWithPagesMissingCanBeAcceptedAndTheAcceptanceUndone(t *te
 		t.Errorf("undone: %s", got)
 	}
 }
+
+func TestLooksRightIsRefusedWhileTheProviderIsBeingRetried(t *testing.T) {
+	s := waiting(t)
+	exec(t, s, "UPDATE documents SET reason = '"+ReasonProviderDown+"' WHERE id = 1")
+	exec(t, s, "INSERT INTO jobs (document_id, kind, created_at, updated_at) VALUES (1, 'classify', 1, 1)")
+	_, err := s.Confirm(context.Background(), boss, 1)
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "tries this again by itself") {
+		t.Fatalf("confirm: %v", err)
+	}
+	if got := state(t, s); got != "needs_look/retry/"+ReasonProviderDown+"/0" {
+		t.Errorf("refused, but now %s", got)
+	}
+}

@@ -16,9 +16,9 @@ func TestUndoOfAChangeWhoseSidesWereMergedStillChangesTheDocument(t *testing.T) 
 		row, want  string
 	}{
 		"sender": {api.PatchRequest{Sender: &api.SetRef{ID: 2}}, taxonomy.Sender, 1, 2,
-			"sender changed from Acme to Zed", "Acme/bills"},
+			"Changed sender from Acme to Zed", "Acme/bills"},
 		"tag": {api.PatchRequest{AddTags: []api.SetRef{{ID: 2}}, RemoveTags: []int64{1}}, taxonomy.Tag, 1, 2,
-			"Added tag tax, Removed tag bills", "Acme/bills"},
+			"Added tag tax, removed tag bills", "Acme/bills"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, d := setup(t)

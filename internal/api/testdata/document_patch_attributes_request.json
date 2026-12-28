@@ -1,0 +1,14 @@
+{
+  "attributes": {
+    "about": {"ref": {"name": "Boiler"}},
+    "a12": {"add": [{"id": 4}], "remove": [5]},
+    "a13": {"refs": []},
+    "number": {"text": "AE-20417"},
+    "due": {"date": ""},
+    "amount": {"amount": {"figure": "132.08", "currency": "GBP"}},
+    "account": {"id": "1234 5678"},
+    "a14": {"ids": ["1234 5678", "AE-20417"]},
+    "expires": {"clear": true}
+  },
+  "seen": {"attributes": {"about": "Car", "number": ""}}
+}

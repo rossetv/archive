@@ -75,6 +75,14 @@ func NeedsReading(pages []string, scanned func(i int) bool) []bool {
 	return need
 }
 
+// Cut is the first size bytes of s, less a character the cut goes through.
+func Cut(s string, size int) string {
+	if len(s) <= size {
+		return s
+	}
+	return strings.ToValidUTF8(s[:max(size, 0)], "")
+}
+
 // Typed reports whether the page holds typed text worth keeping: any that is
 // not garbled, however short.
 func Typed(page string) bool {

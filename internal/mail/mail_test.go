@@ -23,6 +23,7 @@ import (
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/jobs"
+	"github.com/rossetv/archive/internal/letter"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/seclog"
@@ -353,7 +354,11 @@ func TestResumeAfterCrashMakesNoDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.file(context.Background(), p, raw, []string{acceptAddr}, "x"); err != nil {
+	entity, err := readEntity(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.svc.file(context.Background(), p, entity, settings.Mail{AcceptAddresses: []string{acceptAddr}}, "x", nil); err != nil {
 		t.Fatal(err)
 	}
 	c := e.client()
@@ -364,9 +369,14 @@ func TestResumeAfterCrashMakesNoDuplicates(t *testing.T) {
 	if _, err := e.d.W.Exec(`INSERT INTO mail_seen (uidvalidity, uid, message_id, state, at) VALUES (?, 1, 'm5@example.org', 'pending', ?)`, sel.UIDValidity, e.svc.Now().Unix()); err != nil {
 		t.Fatal(err)
 	}
+	e.confirmations()
 	e.claim()
 	e.poll()
 	e.poll()
+	// The earlier try's own document is filed by this message, not already there.
+	if was := e.text(`SELECT files ->> '$[0].was' FROM confirmations`); was != string(letter.Filed) {
+		t.Errorf("the confirmation says %q", was)
+	}
 	if e.n(`SELECT count(*) FROM documents`) != 1 {
 		t.Fatalf("documents = %d, want 1", e.n(`SELECT count(*) FROM documents`))
 	}
@@ -431,20 +441,20 @@ func TestAcceptAndDropHeld(t *testing.T) {
 	if err != nil || len(held) != 2 || held[0].Files != 1 {
 		t.Fatalf("held = %+v, %v", held, err)
 	}
-	n, err := e.svc.AcceptHeld(ctx, held[0].ID, 2)
+	n, _, err := e.svc.AcceptHeld(ctx, held[0].ID, 2)
 	if err != nil || n != 1 {
 		t.Fatalf("accept = %d, %v", n, err)
 	}
 	if e.n(`SELECT count(*) FROM documents WHERE owner_id = 2 AND source = 'email'`) != 1 {
 		t.Fatal("accepted message not filed for the chosen user")
 	}
-	if err := e.svc.DropHeld(ctx, held[1].ID); err != nil {
+	if err := e.svc.DropHeld(ctx, held[1].ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	if e.n(`SELECT count(*) FROM held_mail`) != 0 {
-		t.Fatal("held list not empty")
+	if left, err := e.svc.ListHeld(ctx); err != nil || len(left) != 0 {
+		t.Fatalf("held list not empty: %+v, %v", left, err)
 	}
-	if err := e.svc.DropHeld(ctx, held[1].ID); err != ErrNotFound {
+	if err := e.svc.DropHeld(ctx, held[1].ID, 1); err != ErrNotFound {
 		t.Fatalf("second drop = %v, want ErrNotFound", err)
 	}
 }
@@ -680,7 +690,7 @@ func TestADomainRowAllowsEveryoneThere(t *testing.T) {
 	}
 }
 
-func TestOversizeMessageThatKeepsFailingEndsWithAnOutcomeAndIsNotFetchedAgain(t *testing.T) {
+func TestAnAllowedSendersLargeMessageThatKeepsFailingIsHeldAndNotFetchedAgain(t *testing.T) {
 	e := newEnv(t)
 	if _, err := e.d.W.Exec(`DELETE FROM collections`); err != nil {
 		t.Fatal(err)
@@ -692,11 +702,11 @@ func TestOversizeMessageThatKeepsFailingEndsWithAnOutcomeAndIsNotFetchedAgain(t 
 	_ = e.svc.Poll(context.Background())
 	clock = clock.Add(giveUpAfter + time.Minute)
 	_ = e.svc.Poll(context.Background())
-	if e.n(`SELECT count(*) FROM mail_seen WHERE state = 'done' AND outcome LIKE 'dropped:%'`) != 1 || e.count("INBOX") != 0 {
-		t.Fatal("oversize failing message was not given an outcome and moved")
+	if e.n(`SELECT count(*) FROM mail_seen WHERE state = 'done' AND outcome = 'held'`) != 1 || e.count("INBOX") != 0 {
+		t.Fatal("large failing message was not held and moved")
 	}
-	if e.n(`SELECT count(*) FROM held_mail`) != 0 {
-		t.Fatal("oversize message was held")
+	if e.n(`SELECT count(*) FROM held_mail WHERE reason = 'failed'`) != 1 {
+		t.Fatal("large message is not waiting for an admin")
 	}
 }
 
@@ -795,4 +805,24 @@ func TestAMissingPasswordIsReportedToHealthAsASentence(t *testing.T) {
 	if !found {
 		t.Fatal("the mail part was not reported to health")
 	}
+}
+
+func TestStatusSaysWhenACheckHasFinishedAndHowManyMessagesItHandled(t *testing.T) {
+	e := newEnv(t)
+	check := func(begun, read int) {
+		t.Helper()
+		st, err := e.svc.Status(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.ChecksBegun != begun || st.ChecksDone != begun || st.Read != read {
+			t.Errorf("begun %d done %d read %d, want %d checks and %d read", st.ChecksBegun, st.ChecksDone, st.Read, begun, read)
+		}
+	}
+	check(0, 0)
+	e.deliver(msg("alex@example.org", acceptAddr, "a@example.org", "mx.example.com; dmarc=pass header.from=example.org", att{name: "a.pdf", mime: "application/pdf", body: pdf("a")}))
+	e.poll()
+	check(1, 1)
+	e.poll()
+	check(2, 0)
 }

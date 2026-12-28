@@ -41,7 +41,7 @@ func TestConcurrentUse(t *testing.T) {
 
 func TestEveryPartHasItsOwnExplanation(t *testing.T) {
 	seen := map[string]bool{}
-	for _, p := range []string{Mail, AIAnthropic, AIOpenAI, Connector, SignIn} {
+	for _, p := range []string{Mail, AIAnthropic, AIOpenAI, Connector, SignIn, Attributes, Confirmations} {
 		e := Explanation(p, "")
 		if e == Explanation("nothing", "") || seen[e] {
 			t.Errorf("%s has no sentence of its own: %q", p, e)
@@ -50,16 +50,23 @@ func TestEveryPartHasItsOwnExplanation(t *testing.T) {
 	}
 }
 
-func TestAnAIExplanationNamesTheFaultAndSaysToPressTest(t *testing.T) {
+func TestAnAIExplanationSaysWhatStartsTheWaitingDocumentsAgain(t *testing.T) {
 	for _, part := range []string{AIAnthropic, AIOpenAI} {
-		billing, other := Explanation(part, FaultBilling), Explanation(part, "")
-		if !strings.Contains(billing, "credit") || strings.Contains(other, "credit") {
-			t.Errorf("%s: billing %q, other %q", part, billing, other)
-		}
-		for _, e := range []string{billing, other} {
-			if !strings.Contains(e, "press Test") {
-				t.Errorf("%s: %q does not say how to start the documents again", part, e)
+		for fault, want := range map[string]string{FaultBilling: "Test", FaultKey: "new key", FaultModel: "another model", "": "tried again"} {
+			if e := Explanation(part, fault); !strings.Contains(e, want) {
+				t.Errorf("%s with fault %q: %q does not mention %q", part, fault, e, want)
 			}
 		}
+	}
+}
+
+func TestAnAmazonInboxIsNotCalledAMailbox(t *testing.T) {
+	e := Explanation(Mail, FaultAmazon)
+	if !strings.Contains(e, "Amazon") || strings.Contains(e, "mailbox") {
+		t.Errorf("explanation = %q", e)
+	}
+	// Shown under every fault, so it names no cause, and the bucket deletes mail in time.
+	if !strings.Contains(e, "30 days") || strings.Contains(e, "access key") || strings.Contains(e, "Nothing is lost") {
+		t.Errorf("explanation is not true under every fault: %q", e)
 	}
 }

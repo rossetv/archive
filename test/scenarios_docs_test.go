@@ -28,18 +28,19 @@ func TestPhotoSentFromClaudesSandboxIsReadByAIFiledAsTheirsAndTitleReported(t *t
 		Instructions string `json:"instructions"`
 	}
 	cl.ok("create_upload_link", map[string]any{"filename": "letter.jpg"}, &link)
-	if !strings.HasPrefix(link.URL, publicURL+"/drop/") {
+	address, code, _ := strings.Cut(link.URL, "#")
+	if address != publicURL+"/drop" || code == "" {
 		t.Fatalf("link = %q", link.URL)
 	}
 
 	// The sandbox has no session: the link alone is the credential.
 	sandbox := r.browser()
-	path := strings.TrimPrefix(link.URL, publicURL)
+	path, headers := strings.TrimPrefix(address, publicURL), map[string]string{"Content-Type": "image/jpeg", "X-Upload-Token": code}
 	var sent struct {
 		ID int64 `json:"document_id"`
 	}
-	sandbox.do("POST", path, photo(), map[string]string{"Content-Type": "image/jpeg"}).want(t, 200).into(t, &sent)
-	sandbox.do("POST", path, photo(), map[string]string{"Content-Type": "image/jpeg"}).want(t, 404)
+	sandbox.do("POST", path, photo(), headers).want(t, 200).into(t, &sent)
+	sandbox.do("POST", path, photo(), headers).want(t, 404)
 
 	d := samWeb.settled(t, sent.ID)
 	if d.Status != "ready" || d.Title != "Boiler service letter" || !d.Photo {

@@ -13,5 +13,12 @@ var ErrNotFound = errors.New("not found")
 // the listing needs; single-document reads answer ErrNotFound instead.
 var ErrForbidden = errors.New("forbidden")
 
+// ErrChanged means the document no longer holds what the person was shown.
+var ErrChanged = errors.New("this document was changed meanwhile")
+
 // ErrInvalid wraps a request the caller got wrong, such as a bad sort or cursor.
 var ErrInvalid = errors.New("invalid request")
+
+// ErrCurrencies refuses one amount without a currency for documents whose
+// amounts use different ones, which it would change.
+var ErrCurrencies = invalid("These documents use different currencies. Add one, like £42.50.")

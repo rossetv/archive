@@ -10,14 +10,18 @@ import (
 	"hash/fnv"
 	"io"
 	"log"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/devtools/redoai"
+	"github.com/rossetv/archive/internal/devtools/ruleai"
 )
 
 var refRe = regexp.MustCompile(`REF-(\d{4})`)
@@ -26,10 +30,11 @@ type aiState struct {
 	mu      sync.Mutex
 	mode    string
 	delay   time.Duration
+	offer   ruleai.Offer  // how the fake AI settles the clash about amounts
 	changed chan struct{} // closed on every change, releasing waiting requests
 }
 
-var fake = &aiState{mode: "ok", changed: make(chan struct{})}
+var fake = &aiState{mode: "ok", offer: ruleai.Change, changed: make(chan struct{})}
 
 func (s *aiState) set(mode string, delay time.Duration) {
 	s.mu.Lock()
@@ -43,6 +48,18 @@ func (s *aiState) get() (string, time.Duration, chan struct{}) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.mode, s.delay, s.changed
+}
+
+func (s *aiState) setOffer(offer ruleai.Offer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.offer = offer
+}
+
+func (s *aiState) offered() ruleai.Offer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.offer
 }
 
 // wait holds a request as the mode says and returns the mode to answer in.
@@ -64,6 +81,63 @@ func (s *aiState) wait(ctx context.Context, slowable bool) (string, bool) {
 		return mode, mode != "hang"
 	case <-ctx.Done():
 		return mode, false
+	}
+}
+
+// embedState is how the fake answers an embeddings call, apart from the mode,
+// and what was sent to it alone: a search is one input, a document mostly many.
+type embedState struct {
+	mu      sync.Mutex
+	mode    string
+	sent    []string
+	changed chan struct{}
+}
+
+var embeds = &embedState{mode: "ok", changed: make(chan struct{})}
+
+func (s *embedState) set(mode string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mode = mode
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
+func (s *embedState) record(in []string) {
+	if len(in) != 1 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sent = append(s.sent, in[0])
+}
+
+func (s *embedState) list() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string{}, s.sent...)
+}
+
+func (s *embedState) clear() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sent = nil
+}
+
+// wait holds a call while the mode is hang, and says the mode to answer in.
+func (s *embedState) wait(ctx context.Context) (string, bool) {
+	for {
+		s.mu.Lock()
+		mode, changed := s.mode, s.changed
+		s.mu.Unlock()
+		if mode != "hang" {
+			return mode, true
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return mode, false
+		}
 	}
 }
 
@@ -91,17 +165,29 @@ func images(v any, out *[]string) {
 }
 
 func fakeAI(w http.ResponseWriter, r *http.Request) {
-	raw, _ := io.ReadAll(r.Body)
+	// The batch routes read their own bodies, one of which is a form upload.
+	var raw []byte
+	if !half.Serves(r.URL.Path) {
+		raw, _ = io.ReadAll(r.Body)
+	}
 	var body struct {
-		Input    json.RawMessage `json:"input"`
-		Messages json.RawMessage `json:"messages"`
+		Input json.RawMessage `json:"input"`
 	}
 	_ = json.Unmarshal(raw, &body)
-	anthropic := r.Header.Get("x-api-key") != ""
-	content := body.Input
-	if anthropic {
-		content = body.Messages
+	var in []string
+	if r.URL.Path == "/v1/embeddings" {
+		_ = json.Unmarshal(body.Input, &in)
+		embeds.record(in)
+		embed, ok := embeds.wait(r.Context())
+		if !ok {
+			panic(http.ErrAbortHandler)
+		}
+		if embed == "down" {
+			refuseAI(w, 500, "stand-in: search by meaning is down")
+			return
+		}
 	}
+	anthropic := r.Header.Get("x-api-key") != ""
 	mode, ok := fake.wait(r.Context(), r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/messages")
 	if !ok {
 		panic(http.ErrAbortHandler)
@@ -111,10 +197,7 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 		mode = "badkey"
 	}
 	log.Printf("fake ai %s %s", mode, r.URL.Path)
-	refuse := func(code int, msg string) {
-		w.WriteHeader(code)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": msg}})
-	}
+	refuse := func(code int, msg string) { refuseAI(w, code, msg) }
 	switch mode {
 	case "error500":
 		refuse(500, "stand-in: the provider is broken")
@@ -124,6 +207,10 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 		return
 	case "badkey":
 		refuse(401, "stand-in: bad key")
+		return
+	}
+	if half.Serves(r.URL.Path) {
+		half.ServeHTTP(w, r)
 		return
 	}
 	switch r.URL.Path {
@@ -143,23 +230,51 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 		return
 	case "/v1/embeddings":
-		var in []string
-		_ = json.Unmarshal(body.Input, &in)
 		data := []map[string]any{}
-		for i := range in {
-			v := make([]float32, limits.EmbedDims)
-			v[i%limits.EmbedDims] = 1
-			data = append(data, map[string]any{"index": i, "embedding": v})
+		for i, text := range in {
+			data = append(data, map[string]any{"index": i, "embedding": vector(text)})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "usage": map[string]int{"prompt_tokens": 1}})
 		return
+	}
+	reply(w, anthropic, mode, raw)
+}
+
+func refuseAI(w http.ResponseWriter, code int, msg string) {
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": msg}})
+}
+
+// half fakes the half-price route; each of its items is answered as a single call is.
+var half = redoai.New(func(path string, raw []byte) (int, []byte) {
+	mode, _, _ := fake.get()
+	rec := httptest.NewRecorder()
+	reply(rec, path == "/v1/messages", mode, raw)
+	return rec.Code, rec.Body.Bytes()
+})
+
+// reply answers one structured request.
+func reply(w http.ResponseWriter, anthropic bool, mode string, raw []byte) {
+	var body struct {
+		Input    json.RawMessage `json:"input"`
+		Messages json.RawMessage `json:"messages"`
+	}
+	_ = json.Unmarshal(raw, &body)
+	content := body.Input
+	if anthropic {
+		content = body.Messages
 	}
 	var parsed any
 	_ = json.Unmarshal(content, &parsed)
 	var pics []string
 	images(parsed, &pics)
 	var answer any
-	if len(pics) > 0 {
+	a, ours := redoai.Answer(raw)
+	if ours {
+		answer = a
+	} else if check, ok := ruleAnswer(content); ok {
+		answer = check
+	} else if len(pics) > 0 {
 		pages := []map[string]any{}
 		for i, p := range pics {
 			jpg, _ := base64.StdEncoding.DecodeString(p)
@@ -173,10 +288,16 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 		}
 		answer = map[string]any{"pages": pages}
 	} else {
-		if m := refRe.FindSubmatch(bytes.TrimSpace(content)); m != nil {
+		if i := slices.IndexFunc(pageSamples, func(s pageSample) bool { return bytes.Contains(content, []byte(`\"file_name\":\"`+s.file+`\"`)) }); i >= 0 {
+			answer = maps.Clone(pageSamples[i].filing)
+		} else if i := slices.IndexFunc(householdPapers, func(k kept) bool { return bytes.Contains(content, []byte(`\"file_name\":\"`+k.file+`\"`)) }); i >= 0 {
+			answer = maps.Clone(householdPapers[i].answer)
+		} else if i := slices.IndexFunc(americanPapers, func(a american) bool { return bytes.Contains(content, []byte(`\"file_name\":\"`+a.file+`\"`)) }); i >= 0 {
+			answer = americanPapers[i].filing()
+		} else if m := refRe.FindSubmatch(bytes.TrimSpace(content)); m != nil {
 			n, _ := strconv.Atoi(string(m[1]))
 			if n >= 100 && n < 9000 && n%19 == 0 {
-				refuse(400, "stand-in: this document is refused on purpose")
+				refuseAI(w, 400, "stand-in: this document is refused on purpose")
 				return
 			}
 			answer = makePaper(n, 1).filing()
@@ -184,13 +305,42 @@ func fakeAI(w http.ResponseWriter, r *http.Request) {
 			answer = paper{Title: "Uploaded letter", Sender: "Unknown sender", Kind: "Letter", Tags: []string{}}.filing()
 		}
 	}
+	if f, ok := answer.(map[string]any); ok && len(pics) == 0 {
+		fillForm(f, formOf(raw), printedLines(content))
+	}
+	if f, ok := answer.(map[string]any); ok && mode == "doubt" && len(pics) == 0 && !ours {
+		field, why, others := "sender", "Someone else may have sent it", []any{}
+		// Several people named: the doubt is about them, so that Review can offer each.
+		if people, _ := f["people"].([]string); len(people) > 1 {
+			field, why = "person", "It may be about someone else"
+			others = append(others, map[string]any{"value": "Tamsin Verrin", "printed": ""})
+		}
+		f["confidence"], f["reason"] = "low", why
+		f["doubts"] = []map[string]any{{"field": field, "why": why, "printed": "", "others": others}}
+	}
 	text, _ := json.Marshal(answer)
+	// Roughly a token to a few bytes, so that costs worked out from real use come near the estimates.
+	usage := map[string]int{"input_tokens": len(raw) / 5, "output_tokens": len(text) / 4}
 	if anthropic {
-		_ = json.NewEncoder(w).Encode(map[string]any{"stop_reason": "end_turn", "content": []any{map[string]any{"type": "text", "text": string(text)}}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"stop_reason": "end_turn", "usage": usage, "content": []any{map[string]any{"type": "text", "text": string(text)}}})
 		return
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{
+	_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "usage": usage, "output": []any{map[string]any{
 		"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(text)}}}}})
+}
+
+// ruleAnswer answers a request about rules, and reports false for any other.
+func ruleAnswer(content []byte) (json.RawMessage, bool) {
+	var turns []struct{ Content []struct{ Text string } }
+	_ = json.Unmarshal(content, &turns)
+	for _, turn := range turns {
+		for _, part := range turn.Content {
+			if answer, ok := ruleai.Answer([]byte(part.Text), fake.offered()); ok {
+				return answer, true
+			}
+		}
+	}
+	return nil, false
 }
 
 var openAIModels = [][2]string{{"gpt-5.5"}, {"gpt-5.5-pro"}, {"gpt-5"}, {"gpt-5-mini"}, {"gpt-4.1"}, {"gpt-4o-mini"}, {"o4-mini"},

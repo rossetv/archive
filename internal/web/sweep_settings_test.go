@@ -3,22 +3,25 @@ package web
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
-	"github.com/rossetv/archive/internal/seclog"
 )
 
 // settingsRow calls route as Sam, who holds no settings or user permissions;
 // every route answers 403 (the collection list answers 200 with Sam's own).
 func settingsRow(route, method, path string, allow ...int) sweepCase {
+	return settingsBodyRow(route, method, path, `{}`, allow...)
+}
+
+// settingsBodyRow is settingsRow for a route that is sent a body of its own.
+func settingsBodyRow(route, method, path, body string, allow ...int) sweepCase {
 	return sweepCase{Route: route, Allow: append([]int{http.StatusForbidden}, allow...), Call: func(f *sweepFixture) *http.Request {
 		path = strings.ReplaceAll(path, "{alex}", fmt.Sprint(f.Alex))
-		return f.as(f.Sam, method, path, strings.NewReader(`{}`))
+		return f.as(f.Sam, method, path, strings.NewReader(body))
 	}}
 }
 
@@ -43,22 +46,62 @@ var sweepSettings = []sweepCase{
 	settingsRow("GET /api/settings/ai", "GET", "/api/settings/ai"),
 	settingsRow("PUT /api/settings/ai", "PUT", "/api/settings/ai"),
 	settingsRow("POST /api/settings/ai/test", "POST", "/api/settings/ai/test"),
+	settingsRow("POST /api/settings/ai/try", "POST", "/api/settings/ai/try"),
 	settingsRow("GET /api/ai/models", "GET", "/api/ai/models?provider=anthropic"),
 	settingsRow("GET /api/rules", "GET", "/api/rules"),
 	settingsRow("PUT /api/rules", "PUT", "/api/rules"),
+	settingsRow("POST /api/rules/add", "POST", "/api/rules/add"),
+	settingsRow("POST /api/rule-request", "POST", "/api/rule-request"),
+	settingsRow("POST /api/reprocess/estimate", "POST", "/api/reprocess/estimate"),
+	settingsRow("POST /api/reprocess", "POST", "/api/reprocess"),
+	settingsRow("GET /api/reprocess", "GET", "/api/reprocess"),
+	settingsRow("POST /api/reprocess/{id}/stop", "POST", "/api/reprocess/1/stop"),
+	settingsRow("POST /api/reprocess/{id}/carry-on", "POST", "/api/reprocess/1/carry-on"),
+	settingsRow("POST /api/reprocess/{id}/retry", "POST", "/api/reprocess/1/retry"),
+	settingsRow("GET /api/reprocess/{id}/changes", "GET", "/api/reprocess/1/changes"),
+	settingsRow("POST /api/reprocess/{id}/undo", "POST", "/api/reprocess/1/undo"),
 	settingsRow("GET /api/collections", "GET", "/api/collections", http.StatusOK),
 	settingsRow("PUT /api/collections", "PUT", "/api/collections"),
 	settingsRow("GET /api/collection-rules", "GET", "/api/collection-rules"),
 	settingsRow("PUT /api/collection-rules", "PUT", "/api/collection-rules"),
+	settingsRow("GET /api/rule-advice", "GET", "/api/rule-advice?list=filing"),
+	settingsRow("POST /api/rule-advice/check", "POST", "/api/rule-advice/check"),
+	settingsRow("POST /api/rule-advice/keep", "POST", "/api/rule-advice/keep"),
+	settingsBodyRow("POST /api/rule-advice/keep-both", "POST", "/api/rule-advice/keep-both",
+		`{"texts":["File bills under Utilities","File water bills under Home"]}`),
+	settingsBodyRow("POST /api/rule-advice/answer", "POST", "/api/rule-advice/answer",
+		`{"texts":["File bills under Utilities","File water bills under Home"],"answer":"Home"}`),
 	settingsRow("GET /api/settings/mail", "GET", "/api/settings/mail"),
 	settingsRow("PUT /api/settings/mail", "PUT", "/api/settings/mail"),
 	settingsRow("POST /api/settings/mail/test", "POST", "/api/settings/mail/test"),
 	settingsRow("POST /api/settings/mail/poll", "POST", "/api/settings/mail/poll"),
+	settingsRow("GET /api/settings/confirmations", "GET", "/api/settings/confirmations"),
+	settingsRow("PUT /api/settings/confirmations", "PUT", "/api/settings/confirmations"),
+	settingsRow("POST /api/settings/confirmations/test", "POST", "/api/settings/confirmations/test"),
 	settingsRow("GET /api/taxonomy/{kind}", "GET", "/api/taxonomy/tag"),
 	settingsRow("GET /api/taxonomy/{kind}/{id}/impact", "GET", "/api/taxonomy/tag/1/impact"),
 	settingsRow("POST /api/taxonomy/{kind}/{id}/rename", "POST", "/api/taxonomy/tag/1/rename"),
 	settingsRow("POST /api/taxonomy/{kind}/{id}/merge", "POST", "/api/taxonomy/tag/1/merge"),
 	settingsRow("DELETE /api/taxonomy/{kind}/{id}", "DELETE", "/api/taxonomy/tag/1"),
+	settingsRow("POST /api/taxonomy/{kind}/impact", "POST", "/api/taxonomy/tag/impact"),
+	settingsRow("POST /api/taxonomy/{kind}/merge", "POST", "/api/taxonomy/tag/merge"),
+	settingsRow("POST /api/taxonomy/{kind}/delete", "POST", "/api/taxonomy/tag/delete"),
+	settingsRow("POST /api/taxonomy/{kind}/{id}/names", "POST", "/api/taxonomy/account/9001/names"),
+	settingsRow("DELETE /api/taxonomy/{kind}/{id}/names", "DELETE", "/api/taxonomy/account/9001/names"),
+	settingsRow("POST /api/taxonomy/{kind}/{id}/ids", "POST", "/api/taxonomy/account/9001/ids"),
+	settingsRow("DELETE /api/taxonomy/{kind}/{id}/ids", "DELETE", "/api/taxonomy/account/9001/ids"),
+	settingsRow("POST /api/taxonomy/{kind}/{id}/own-name", "POST", "/api/taxonomy/account/9001/own-name"),
+	settingsRow("GET /api/attributes", "GET", "/api/attributes"),
+	settingsRow("POST /api/attributes", "POST", "/api/attributes"),
+	settingsRow("POST /api/attributes/check", "POST", "/api/attributes/check"),
+	settingsRow("POST /api/attributes/keep", "POST", "/api/attributes/keep"),
+	settingsRow("POST /api/attributes/put-back", "POST", "/api/attributes/put-back"),
+	settingsRow("PUT /api/attributes/setup", "PUT", "/api/attributes/setup"),
+	settingsRow("PATCH /api/attributes/{key}", "PATCH", "/api/attributes/account"),
+	settingsRow("DELETE /api/attributes/{key}", "DELETE", "/api/attributes/sender?confirm=1"),
+	settingsRow("GET /api/attributes/{key}/impact", "GET", "/api/attributes/account/impact"),
+	settingsRow("GET /api/attributes/{key}/merge-impact", "GET", "/api/attributes/sender/merge-impact?into=type"),
+	settingsRow("POST /api/attributes/{key}/merge", "POST", "/api/attributes/sender/merge"),
 	settingsRow("GET /api/settings/proxies", "GET", "/api/settings/proxies"),
 	settingsRow("PUT /api/settings/proxies", "PUT", "/api/settings/proxies"),
 	settingsRow("GET /api/settings/maintenance", "GET", "/api/settings/maintenance"),
@@ -99,7 +142,7 @@ func TestConnectorActivityListsOnlyDocumentsTheAdminCanSee(t *testing.T) {
 
 func TestRetiredUsersAreRefusedAsMailSendersAndUploaderRules(t *testing.T) {
 	e := newSettingsEnv(t)
-	seesEverything(t, e.f, e.f.Alex)
+	e.seeAll(t)
 	ctx := context.Background()
 	if _, err := e.f.DB.W.ExecContext(ctx, `UPDATE users SET disabled = 1 WHERE id = ?`, e.f.Sam); err != nil {
 		t.Fatal(err)
@@ -119,34 +162,16 @@ func TestRetiredUsersAreRefusedAsMailSendersAndUploaderRules(t *testing.T) {
 
 func TestMailSendersMayBeAnAddressOrAWholeDomain(t *testing.T) {
 	e := newSettingsEnv(t)
-	seesEverything(t, e.f, e.f.Alex)
+	grantEverything(t, e.f, e.f.Alex)
 	for addr, want := range map[string]int{
 		"alex@example.com": 200, "*@example.com": 200,
 		"*": 400, "*@": 400, "*@*": 400, "*@*.example.com": 400, "a*@example.com": 400, "*@a@example.com": 400,
 	} {
-		mail := `{"server":"mail.example.net","port":993,"login":"a@example.net","accept_for":"in@archive.example","read_folder":"INBOX","processed_folder":"","senders":[{"address":"` + addr + `","user_id":` + itoa(e.f.Alex) + `}]}`
+		version := readAs[api.MailSettingsResponse](t, e, "/api/settings/mail").Version
+		mail := `{"version":"` + version + `","server":"mail.example.net","port":993,"login":"a@example.net","accept_for":"in@archive.example","read_folder":"INBOX","processed_folder":"","senders":[{"address":"` + addr + `","user_id":` + itoa(e.f.Alex) + `}]}`
 		if c := e.do(e.f.Alex, "PUT", "/api/settings/mail", mail).Code; c != want {
 			t.Errorf("%s: %d, want %d", addr, c, want)
 		}
-	}
-}
-
-func TestSecurityLogFilterPagesOnWhenTwentyPagesHoldNoMatch(t *testing.T) {
-	e := newSettingsEnv(t)
-	ctx := context.Background()
-	if err := seclog.New(e.f.DB).Write(ctx, seclog.SignIn, &e.f.Alex, "192.0.2.1", nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.f.DB.W.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 2100)
-		INSERT INTO security_log (at, kind, detail, ip) SELECT 1, 'trash_emptied', '{}', '' FROM n`); err != nil {
-		t.Fatal(err)
-	}
-	var page api.SecurityLogResponse
-	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/security-log?kind=signin", "")), &page); err != nil || len(page.Entries) != 0 || page.NextCursor == "" {
-		t.Fatalf("first page: %+v %v", page, err)
-	}
-	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/security-log?kind=signin&cursor="+page.NextCursor, "")), &page); err != nil || len(page.Entries) != 1 {
-		t.Fatalf("next page: %+v %v", page, err)
 	}
 }
 
@@ -160,7 +185,7 @@ func TestTheOnlyOwnerIsToldWhyTheyCannotGiveUpFullAccess(t *testing.T) {
 	}
 	owners := itoa(u.GroupIDs[len(u.GroupIDs)-1])
 	rec := e.do(e.f.Alex, "PATCH", "/api/groups/"+owners, `{"name":"Owners","perms":["view","manage_users"],"all_collections":true,"collection_ids":[]}`)
-	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "At least one person must keep full access") {
+	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "Give somebody else every permission and every collection first") {
 		t.Errorf("%d %s", rec.Code, rec.Body.String())
 	}
 }

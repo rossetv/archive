@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"mime"
@@ -18,6 +19,13 @@ import (
 // hashedRoot is where the tree is served under a hash of its contents, so a
 // browser can keep what it finds there until a release moves the hash.
 const hashedRoot = "s/"
+
+// The Cache-Control of the shell. no-transform stops a proxy rewriting a page,
+// or adding a script the content security policy would then block.
+const (
+	recheck = "no-cache, no-transform"
+	forGood = "public, max-age=31536000, immutable, no-transform"
+)
 
 // shellFiles is the web shell, read, rewritten and compressed once at start.
 type shellFiles struct {
@@ -45,6 +53,7 @@ func newShellFiles(tree fs.FS) *shellFiles {
 		names = append(names, name)
 		return err
 	}))
+	t.writeNeeds()
 
 	// What may follow the slash of an absolute reference into the tree.
 	var targets []string
@@ -100,6 +109,56 @@ func newShellFiles(tree fs.FS) *shellFiles {
 	return t
 }
 
+var (
+	imported     = regexp.MustCompile(`(?m)^(?:import|export)\b[^;']*'(\.[^']+)'`)
+	mainRoute    = regexp.MustCompile(`register\('([a-z]+)[^']*', \(\) => import\('\./([^']+\.js)'\)`)
+	settingsPage = regexp.MustCompile(`(\w+): \(\) => import\('\./(settings/\w+\.js)'\)`)
+)
+
+// writeNeeds tells boot.js which modules each page loads beside the first ones,
+// so that it can ask for them at once, not one level of imports after another.
+// The pages are read from main.js and settings.js, the modules from the imports.
+func (t *shellFiles) writeNeeds() {
+	boot, ok := t.files["js/boot.js"]
+	if !ok {
+		return
+	}
+	closure := func(entry string, known map[string]bool) []string {
+		var found []string
+		for queue := []string{entry}; len(queue) > 0; queue = queue[1:] {
+			name := queue[0]
+			f, ok := t.files[name]
+			if !ok || known[name] {
+				continue
+			}
+			known[name] = true
+			found = append(found, strings.TrimSuffix(strings.TrimPrefix(name, "js/"), ".js"))
+			for _, m := range imported.FindAllSubmatch(f.plain, -1) {
+				queue = append(queue, path.Join(path.Dir(name), string(m[1])))
+			}
+		}
+		return found
+	}
+	needs := map[string][]string{}
+	add := func(page, entry string, have ...string) {
+		known := map[string]bool{}
+		for _, h := range append(have, "js/main.js") {
+			closure(h, known)
+		}
+		needs[page] = closure(entry, known)
+	}
+	for _, m := range mainRoute.FindAllSubmatch(t.files["js/main.js"].plain, -1) {
+		add(string(m[1]), "js/"+string(m[2]))
+	}
+	for _, m := range settingsPage.FindAllSubmatch(t.files["js/settings.js"].plain, -1) {
+		add("settings/"+string(m[1]), "js/"+string(m[2]), "js/settings.js")
+	}
+	b, err := json.Marshal(needs)
+	must(err)
+	boot.plain = bytes.Replace(boot.plain, []byte("/*needs*/{}"), b, 1)
+	t.files["js/boot.js"] = boot
+}
+
 func must(err error) {
 	if err != nil {
 		panic("web: shell files: " + err.Error())
@@ -114,9 +173,9 @@ func (t *shellFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		version, file, _ := strings.Cut(rest, "/")
 		// An old hash, from a tab opened before a release, gets the current
 		// file but must not keep it under that name. index.html is never kept.
-		cache := "no-cache"
+		cache := recheck
 		if version == t.version && file != "index.html" {
-			cache = "public, max-age=31536000, immutable"
+			cache = forGood
 		}
 		t.send(w, r, file, cache)
 		return
@@ -124,19 +183,19 @@ func (t *shellFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if _, ok := t.files[name]; !ok {
 		for _, dir := range t.dirs {
 			if strings.HasPrefix(name, dir) {
-				http.NotFound(w, r)
+				notFound(w, r)
 				return
 			}
 		}
 		name = "index.html"
 	}
-	t.send(w, r, name, "no-cache")
+	t.send(w, r, name, recheck)
 }
 
 func (t *shellFiles) send(w http.ResponseWriter, r *http.Request, name, cache string) {
 	f, ok := t.files[name]
 	if !ok {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	h := w.Header()
@@ -152,4 +211,10 @@ func (t *shellFiles) send(w http.ResponseWriter, r *http.Request, name, cache st
 	}
 	h.Set("ETag", `"`+etag+`"`)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+}
+
+// notFound keeps a cache in between from remembering a file as missing.
+func notFound(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.NotFound(w, r)
 }

@@ -1,5 +1,5 @@
 {"groups": [
-  {"id": 1, "name": "Admins", "perms": ["view", "download", "upload", "edit", "trash", "restore", "empty_trash", "manage_settings", "manage_users"], "all_collections": true, "collections": [], "members": 1},
-  {"id": 2, "name": "Family", "perms": ["view", "download", "upload", "edit", "trash", "restore"], "all_collections": false, "collections": [{"id": 1, "name": "Household"}, {"id": 3, "name": "Sam private"}], "members": 1},
-  {"id": 4, "name": "Household helpers", "perms": ["view", "download", "upload", "edit"], "all_collections": false, "collections": [{"id": 1, "name": "Household"}], "members": 2}
-]}
+  {"id": 1, "name": "Admins", "perms": ["view", "download", "upload", "edit", "trash", "restore", "empty_trash", "manage_settings", "manage_users"], "all_collections": true, "collections": [], "members": 1, "version": "3b7e0c9a5d12f468"},
+  {"id": 2, "name": "Family", "perms": ["view", "download", "upload", "edit", "trash", "restore"], "all_collections": false, "collections": [{"id": 1, "name": "Household"}, {"id": 3, "name": "Sam private"}], "members": 1, "version": "3b7e0c9a5d12f468"},
+  {"id": 4, "name": "Household helpers", "perms": ["view", "download", "upload", "edit"], "all_collections": false, "collections": [{"id": 1, "name": "Household"}], "members": 2, "version": "3b7e0c9a5d12f468"}
+], "collections": [{"id": 1, "name": "Household"}]}

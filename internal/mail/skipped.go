@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/emersion/go-message"
+
+	"github.com/rossetv/archive/internal/limits"
 )
 
 const (
@@ -34,8 +36,8 @@ func (s *Service) noteOutcome(ctx context.Context, ref string, h message.Header,
 	var text string
 	switch outcome {
 	case "skipped: message too large":
-		text = "Message too large"
-	case "skipped: unreadable message":
+		text = fmt.Sprintf("Message too large (over %d MB)", limits.MaxUploadBytes>>20)
+	case unreadable:
 		text = "Message could not be read"
 	case "dropped: too large to hold":
 		text = "From an unknown sender and too large to hold; dropped"
@@ -59,8 +61,27 @@ func (s *Service) noteParts(ctx context.Context, ref string, h message.Header, w
 	switch {
 	case w.broken:
 		s.noteSkipped(ctx, ref+":damaged", h, "The message is damaged; part of it may be missing")
-	case w.files == 0 && unread == 0:
+	case w.files == 0 && unread == 0 && !w.partial:
 		s.noteSkipped(ctx, ref+":empty", h, noAttachments)
+	}
+}
+
+// noteLeft says that a message was kept because not all of it was read or filed,
+// what was not, and where it is. It takes the place of what an earlier filing said.
+func (s *Service) noteLeft(ctx context.Context, ref string, h message.Header, partial bool, over []string, where string) {
+	ref += ":left"
+	if _, err := s.DB.W.ExecContext(ctx, `DELETE FROM mail_skipped WHERE ref = ?`, ref); err != nil {
+		slog.Warn("skipped mail not updated", "err", err)
+	}
+	var says []string
+	if partial {
+		says = append(says, "Not all of the message could be read, so files may be missing")
+	}
+	if len(over) > 0 {
+		says = append(says, fmt.Sprintf("Archive files %d files of a message at a time, so these were not filed: %s", limits.MaxMailFiles, strings.Join(over, ", ")))
+	}
+	if len(says) > 0 {
+		s.noteSkipped(ctx, ref, h, strings.Join(append(says, "The message is "+where), ". "))
 	}
 }
 
@@ -74,6 +95,13 @@ func (s *Service) noteSkippedFrom(ctx context.Context, ref, from, subject, outco
 		s.Now().Unix(), from, shorten(subject), outcome, ref)
 	if err != nil {
 		slog.Warn("skipped mail not recorded", "err", err)
+	}
+}
+
+// nameSkipped says whose message a skipped item is.
+func (s *Service) nameSkipped(ctx context.Context, ref string, h message.Header) {
+	if _, err := s.DB.W.ExecContext(ctx, `UPDATE mail_skipped SET from_addr = ?, subject = ? WHERE ref = ?`, fromAddress(h), shorten(subjectOf(h)), ref); err != nil {
+		slog.Warn("skipped mail not named", "err", err)
 	}
 }
 

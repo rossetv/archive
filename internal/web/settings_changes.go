@@ -1,12 +1,16 @@
 package web
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"slices"
 	"strings"
 
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/seclog"
 )
 
@@ -54,6 +58,126 @@ func groupAccess(detail map[string]any, old, now auth.Group, collections map[int
 	if old.AllCollections != now.AllCollections {
 		detail["all_collections"] = now.AllCollections
 	}
+}
+
+// logRule is a rule of one collection, worded as it was, kept with the
+// collection it files into so that only those who see that one read it.
+type logRule struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Rule string `json:"rule"`
+}
+
+// quoted puts a rule's words in quotes, cut to a length a log line can hold.
+func quoted(text string) string {
+	if r := []rune(text); len(r) > 80 {
+		text = string(r[:80]) + "…"
+	}
+	return "“" + text + "”"
+}
+
+// querier is the database or a transaction on it.
+type querier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+// reordered says whether the entries both lists hold come in another order.
+func reordered[T comparable](old, next []T) bool {
+	return !slices.Equal(without(old, without(old, next)), without(next, without(next, old)))
+}
+
+// filingChanges adds to a log entry how the filing rules in next differ from
+// old. A rule is known by its id.
+func filingChanges(detail map[string]any, old, next []api.FilingRule) {
+	before := map[int64]string{}
+	var oldIDs, nextIDs []int64
+	for _, r := range old {
+		before[r.ID] = r.Text
+		oldIDs = append(oldIDs, r.ID)
+	}
+	added, removed, changed := []string{}, []string{}, []string{}
+	kept := map[int64]bool{}
+	for _, r := range next {
+		was, ok := before[r.ID]
+		if !ok {
+			added = append(added, quoted(r.Text))
+			continue
+		}
+		kept[r.ID] = true
+		nextIDs = append(nextIDs, r.ID)
+		if was == r.Text {
+			continue
+		}
+		from, to := quoted(was), quoted(r.Text)
+		if from != to {
+			from += " to " + to
+		}
+		changed = append(changed, from)
+	}
+	for _, r := range old {
+		if !kept[r.ID] {
+			removed = append(removed, quoted(r.Text))
+		}
+	}
+	detail["filing_added"], detail["filing_removed"], detail["filing_changed"] = added, removed, changed
+	detail["rules_reordered"] = reordered(oldIDs, nextIDs)
+}
+
+// collectionRuleChanges adds to a log entry which collection rules next adds to
+// the stored ones and which it takes away. It runs before they are replaced.
+func collectionRuleChanges(ctx context.Context, tx *sql.Tx, detail map[string]any, next []ruleRow) error {
+	rows, err := tx.QueryContext(ctx, `SELECT kind, value, collection_id FROM collection_rules ORDER BY position, id`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	var old []ruleRow
+	for rows.Next() {
+		var r ruleRow
+		if err := rows.Scan(&r.kind, &r.value, &r.collection); err != nil {
+			return err
+		}
+		old = append(old, r)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	worded := func(list []ruleRow) ([]logRule, error) {
+		out := []logRule{}
+		for _, r := range list {
+			l := logRule{ID: r.collection}
+			if err := tx.QueryRowContext(ctx, `SELECT name FROM collections WHERE id = ?`, r.collection).Scan(&l.Name); err != nil {
+				return nil, err
+			}
+			switch r.kind {
+			case collections.ReceivedAt:
+				l.Rule = "received at " + r.value
+			case collections.Sender:
+				l.Rule = "from " + r.value
+			case collections.BroughtBy:
+				var name string
+				if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT name FROM users WHERE CAST(id AS TEXT) = ?), 'a removed person')`, r.value).Scan(&name); err != nil {
+					return nil, err
+				}
+				l.Rule = "added by " + name
+			default:
+				l.Rule = quoted(r.value)
+			}
+			out = append(out, l)
+		}
+		return out, nil
+	}
+	added, err := worded(without(next, old))
+	if err != nil {
+		return err
+	}
+	removed, err := worded(without(old, next))
+	if err != nil {
+		return err
+	}
+	detail["rules_added"], detail["rules_removed"] = added, removed
+	detail["rules_reordered"] = reordered(old, next)
+	return nil
 }
 
 // logList reads a list from a stored entry's detail.
@@ -121,11 +245,36 @@ func logChanges(e seclog.Entry, p authz.Principal) string {
 		}
 	}
 	say("renamed", renamed)
+	rules := func(verb, key string) {
+		hidden := false
+		for _, x := range logList[logRule](e, key) {
+			if seen(logCollection{ID: x.ID}) {
+				parts = append(parts, verb+" rule "+x.Rule+" → "+x.Name)
+			} else {
+				hidden = true
+			}
+		}
+		if hidden {
+			parts = append(parts, verb+" a rule for another collection")
+		}
+	}
+	rules("added", "rules_added")
+	rules("removed", "rules_removed")
+	say("added rule", logList[string](e, "filing_added"))
+	say("removed rule", logList[string](e, "filing_removed"))
+	for _, c := range logList[string](e, "filing_changed") {
+		parts = append(parts, "changed rule "+c)
+	}
+	if moved, _ := e.Detail["rules_reordered"].(bool); moved {
+		parts = append(parts, "changed the order of the rules")
+	}
+	say("switched on", logList[string](e, "switched_on"))
+	say("switched off", logList[string](e, "switched_off"))
 	say("default is now", names("default_collection"))
 	say("added", logList[string](e, "addresses_added"))
 	say("removed", logList[string](e, "addresses_removed"))
 	if h, _ := e.Detail["header"].(string); h != "" {
-		say("client address header", []string{h})
+		say("client address header", []string{headerName(h)})
 	}
 	return strings.Join(parts, "; ")
 }

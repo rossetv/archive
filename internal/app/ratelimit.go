@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -22,6 +23,8 @@ const (
 type limiter struct {
 	max int
 	now func() time.Time
+	// refused, when set, is told of each request turned away.
+	refused func(ctx context.Context, ip string)
 
 	mu   sync.Mutex
 	hits map[string]hitCount
@@ -89,13 +92,16 @@ func (l *limiter) evictOldest() {
 // the web layer resolved, so it must run behind web.New.
 func (l *limiter) limited(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !l.allow(web.ClientIP(r.Context())) {
+		if ip := web.ClientIP(r.Context()); !l.allow(ip) {
 			w.Header().Set("Retry-After", "60")
 			const msg = "too many tries; wait a minute and try again"
 			if strings.HasPrefix(r.URL.Path, "/oauth/") {
 				web.JSON(w, http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": msg})
 			} else {
 				web.Error(w, http.StatusTooManyRequests, msg)
+			}
+			if l.refused != nil {
+				l.refused(r.Context(), ip)
 			}
 			return
 		}

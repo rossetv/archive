@@ -31,8 +31,8 @@ func fakeAIServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	answer, _ := json.Marshal(map[string]any{
 		"title": "Electricity bill", "date": "2024-03-01", "sender": "Acme Energy", "type": "Bill",
-		"tags": []string{"utilities"}, "person": "Alex", "note": "", "matched_collection_rules": []int64{},
-		"confidence": "high", "reason": "",
+		"tags": []string{"utilities"}, "people": []string{"Alex"}, "note": "", "matched_collection_rules": []int64{},
+		"confidence": "high", "reason": "", "doubts": []any{},
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{
@@ -74,12 +74,16 @@ type fixture struct {
 	alex, sam authz.Principal
 }
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t *testing.T, opts ...func(*Config)) *fixture {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	srv := fakeAIServer(t)
 	data := t.TempDir()
-	a, err := New(ctx, Config{Data: data, AIOptions: []ai.Option{ai.WithBaseURL(srv.URL)}})
+	cfg := Config{Data: data, AIOptions: []ai.Option{ai.WithBaseURL(srv.URL)}}
+	for _, o := range opts {
+		o(&cfg)
+	}
+	a, err := New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,9 +268,7 @@ func TestUploadLinkFilesOneDocumentForItsCreator(t *testing.T) {
 		t.Fatal(err)
 	}
 	drop := func(token string) *httptest.ResponseRecorder {
-		rec := httptest.NewRecorder()
-		f.app.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/drop/"+token, bytes.NewReader(textPDF("Dropped statement"))))
-		return rec
+		return f.drop(http.MethodPost, "/drop", bytes.NewReader(textPDF("Dropped statement")), token)
 	}
 	if rec := drop(link.Token); rec.Code != http.StatusOK {
 		t.Fatalf("first drop = %d %s", rec.Code, rec.Body)
@@ -450,5 +452,21 @@ func TestRecoverGivesAnAdminFullAccessWhenNobodyHoldsIt(t *testing.T) {
 	p, err := a.Auth.PrincipalFor(ctx, id)
 	if err != nil || p.Perms != auth.EveryPerm || !p.AllCollections {
 		t.Fatalf("principal = %+v %v", p, err)
+	}
+}
+
+func TestPicturesOfAFileNoDocumentHasAreNotKept(t *testing.T) {
+	a, err := New(context.Background(), Config{Data: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	sha := strings.Repeat("a", 64)
+	if err := a.Files.CachePage(sha, 1, "", []byte("page")); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := a.Files.OpenCachedPage(sha, 1, ""); err == nil {
+		_ = f.Close()
+		t.Error("a picture of a file nothing has was cached")
 	}
 }

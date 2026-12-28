@@ -58,6 +58,9 @@ func TestMaintenanceStatusReportsTheLastRun(t *testing.T) {
 		At:    time.Date(2026, 12, 21, 3, 30, 0, 0, time.UTC),
 		Steps: []maintenance.Step{{Name: "trash purge", Detail: "2 removed"}, {Name: "file sweep", Error: "disk is read-only"}},
 	}}
+	if _, err := e.f.DB.W.Exec(`UPDATE groups SET perms = ?, all_collections = 1`, everyPerm); err != nil {
+		t.Fatal(err)
+	}
 	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
 	var got api.MaintenanceResponse
 	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/settings/maintenance", "")), &got); err != nil {

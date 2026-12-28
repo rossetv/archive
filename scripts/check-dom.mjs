@@ -1,6 +1,6 @@
-// Fails when the web app could turn text into markup: run before shipping the static files.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+// Fails when the web app could turn text into markup or a settings module does not load: run before shipping the static files.
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -37,8 +37,21 @@ const scan = (file, patterns) => {
 for (const f of walk(join(staticDir, 'js'), '.js')) scan(f, BANNED);
 scan(join(staticDir, 'index.html'), [[/\sstyle\s*=/i, 'style= attribute'], [/<script(?![^>]*\bsrc=)/i, 'inline script'], [/\son[a-z]+\s*=/i, 'inline event handler']]);
 
+// A variable nothing sets leaves its declaration without effect, silently; one with a fallback has a value anyway.
+const styles = [...walk(staticDir, '.css'), ...walk(staticDir, '.js')].map((f) => [f, readFileSync(f, 'utf8')]);
+const defined = new Set(styles.flatMap(([, text]) => [...text.matchAll(/(--[\w-]+)(?=\s*:|')/g)].map((m) => m[1])));
+for (const [f, text] of styles) {
+  for (const [, name] of text.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)) {
+    if (!defined.has(name)) problems.push(`${relative(root, f)}: var(${name}) is never set`);
+  }
+}
+
 // A recovery link opened while signed out must stay on its page when an API call answers 401.
 async function recoverStaysPut() {
+  // api.js listens for what a person does from the moment it loads.
+  globalThis.addEventListener = () => {};
+  globalThis.document = { addEventListener() {} };
+  globalThis.history = { state: null, replaceState() {}, pushState() {} };
   const at = {};
   for (const [hash, stays] of [['#/recover/abc', true], ['#/library', false]]) {
     globalThis.location = { hash };
@@ -51,6 +64,32 @@ async function recoverStaysPut() {
 }
 await recoverStaysPut();
 
+// Linking the screens catches a mistyped import between their modules; the frame needs these globals to load.
+globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+for (const name of ['library', 'document', 'activity', 'review', 'trash']) {
+  await import(pathToFileURL(join(staticDir, 'js', `${name}.js`)).href).catch((e) => problems.push(`web/static/js/${name}.js: ${e.message}`));
+}
+
+// Settings imports each page only when it opens, so a mistyped import or a missing export would otherwise wait for a visitor.
+async function settingsModulesLoad() {
+  const js = join(staticDir, 'js');
+  for (const f of [...walk(join(js, 'settings'), '.js'), join(js, 'settings.js')]) {
+    const name = basename(f, '.js');
+    try {
+      const mod = await import(pathToFileURL(f).href);
+      // A page module exports a function of its own name, which settings.js calls.
+      // ui, clash, reprocess, connect, saved and secret hold what pages share; they are no page of their own.
+      if (!['ui', 'clash', 'connect', 'saved', 'secret', 'attribute-delete', 'reprocess', 'settings'].includes(name) && typeof mod[name] !== 'function') problems.push(`${relative(root, f)}: no exported function ${name}`);
+    } catch (e) {
+      problems.push(`${relative(root, f)}: ${e.message}`);
+    }
+  }
+  // Importing settings.js never runs its page imports, so their paths are read from its source.
+  for (const [, path] of readFileSync(join(js, 'settings.js'), 'utf8').matchAll(/\bimport\('(\.\/settings\/[^']+)'\)/g)) {
+    if (!existsSync(join(js, path))) problems.push(`web/static/js/settings.js: imports ${path}, which does not exist`);
+  }
+}
+await settingsModulesLoad();
 if (problems.length) {
   console.error(problems.join('\n'));
   process.exit(1);

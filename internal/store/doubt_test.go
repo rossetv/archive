@@ -66,7 +66,7 @@ func TestOnlyACorrectionOfADoubtSettlesIt(t *testing.T) {
 		patch  api.PatchRequest
 	}{
 		"a note":                  {"", api.PatchRequest{Note: str("seen")}},
-		"a person":                {"", api.PatchRequest{Person: &api.SetRef{Name: "Robin"}}},
+		"a person":                {"", api.PatchRequest{AddPeople: []api.SetRef{{Name: "Robin"}}}},
 		"reading failed instead":  {"UPDATE documents SET reason = 'Some pages could not be read' WHERE id = 1", api.PatchRequest{Title: str("x")}},
 		"being read again failed": {"UPDATE documents SET status = 'processing' WHERE id = 1; UPDATE documents SET status = 'needs_look' WHERE id = 1", api.PatchRequest{Title: str("x")}},
 	} {
@@ -98,5 +98,33 @@ func TestUndoAfterAReReadKeepsTheNewJudgement(t *testing.T) {
 	}
 	if got := state(t, s); got != settledState {
 		t.Errorf("after undo: %s", got)
+	}
+}
+
+func TestCorrectingADoubtedDocumentAsOneChangeSettlesItAndUndoBringsTheDoubtBack(t *testing.T) {
+	ctx := context.Background()
+	s := doubted(t)
+	_, batch, err := s.EditAsOne(ctx, boss, 1, api.PatchRequest{Title: str("Winter bill")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := state(t, s); got != settledState {
+		t.Fatalf("after the correction: %s", got)
+	}
+	if _, err := s.UndoBatch(ctx, boss, batch); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(t, s); got != doubtedState {
+		t.Errorf("after undo: %s", got)
+	}
+}
+
+func TestABulkEditLeavesADoubtedDocumentWaiting(t *testing.T) {
+	s := doubted(t)
+	if _, err := s.Bulk(context.Background(), boss, api.BulkRequest{IDs: []int64{1}, Op: "set_sender", Value: &api.SetRef{Name: "Brand New Ltd"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(t, s); got != doubtedState {
+		t.Errorf("after the bulk edit: %s", got)
 	}
 }

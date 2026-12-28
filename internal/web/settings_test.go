@@ -16,8 +16,10 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/confirm"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/mail"
 	"github.com/rossetv/archive/internal/oauth"
@@ -88,11 +90,12 @@ func newSettingsEnv(t *testing.T) *settingsEnv {
 	}))
 	t.Cleanup(provider.Close)
 	e := &settingsEnv{f: f, mail: &fakeMail{}, claude: &fakeClaude{}, health: health.New()}
+	confirmations := &confirm.Service{DB: f.DB, Settings: f.Settings, Secrets: sec, Auth: f.Auth, Health: e.health, Now: time.Now}
 	e.deps = SettingsDeps{
-		DB: f.DB, Auth: f.Auth, Store: f.Settings, Secrets: sec, Taxonomy: &taxonomy.Service{DB: f.DB},
-		Mail: e.mail, OAuth: e.claude, Log: seclog.New(f.DB), Health: e.health,
+		DB: f.DB, Auth: f.Auth, Store: f.Settings, Secrets: sec, Taxonomy: &taxonomy.Service{DB: f.DB}, Attributes: &attrchange.Service{DB: f.DB},
+		Mail: e.mail, Confirm: confirmations, OAuth: e.claude, Log: seclog.New(f.DB), Health: e.health,
 		NewAI:   func(p ai.Provider, k string) *ai.Client { return ai.New(p, k, ai.WithBaseURL(provider.URL)) },
-		Restart: func(context.Context) { e.restarts++ },
+		Restart: func(context.Context, ai.Provider) { e.restarts++ },
 	}
 	e.h = newSweepServer(f, Routes(Areas{Settings: SettingsArea(e.deps)}))
 	return e
@@ -178,7 +181,7 @@ func TestEverySettingsRouteNeedsItsPermission(t *testing.T) {
 		case strings.HasPrefix(rt.Pattern, "/api/users"), strings.HasPrefix(rt.Pattern, "/api/groups"), strings.HasPrefix(rt.Pattern, "/api/invites"):
 			want = authz.ManageUsers
 		case rt.Key() == "GET /api/collections":
-			want = authz.View
+			want = 0 // the handler asks for View or manage_settings
 		case strings.HasPrefix(rt.Pattern, "/api/me/"):
 			want = 0 // everyone's own
 		}
@@ -190,11 +193,11 @@ func TestEverySettingsRouteNeedsItsPermission(t *testing.T) {
 
 func TestSettingsGetsFollowTheContractShapes(t *testing.T) {
 	e := newSettingsEnv(t)
-	seesEverything(t, e.f, e.f.Alex)
+	e.seeAll(t)
 	ctx := context.Background()
 	e.ok(t, 200, "PUT", "/api/settings/mail", `{"server":"mail.example.net","port":993,"login":"archive@example.net","password":"mail-pass","accept_for":"in@archive.example","read_folder":"INBOX","processed_folder":"Archive/Processed","require_authenticated_sender":true,"trusted_authserv_id":"mail.example.net","senders":[{"address":"alex@example.com","user_id":`+itoa(e.f.Alex)+`}]}`)
 	e.ok(t, 200, "PUT", "/api/collection-rules", `{"rules":[{"kind":"recipient","value":"in@archive.example","collection_id":`+itoa(e.f.AlexCol)+`},{"kind":"uploader","user_id":`+itoa(e.f.Sam)+`,"collection_id":`+itoa(e.f.SamCol)+`}]}`)
-	e.ok(t, 200, "PUT", "/api/rules", `{"builtin":[],"own":["Write in British English."]}`)
+	e.putRules(t, 200, newRules("Write in British English.")...)
 	e.mail.status = mail.Status{State: "ok", CheckedAt: time.Date(2026, 12, 21, 9, 44, 0, 0, time.UTC), MessagesToday: 3,
 		RecentSkipped: []mail.Skipped{{At: time.Date(2026, 12, 21, 8, 10, 0, 0, time.UTC), From: "bills@example.com", Subject: "Statement", Outcome: "Message too large"}}, SkippedMore: 3}
 	e.claude.clients = []oauth.Client{{ID: 1, UserID: e.f.Alex, Since: 1700000000, LastUsed: 1700001000}}
@@ -211,15 +214,15 @@ func TestSettingsGetsFollowTheContractShapes(t *testing.T) {
 	}{
 		{"signin_settings.json", "/api/settings/signin", nil},
 		{"users.json", "/api/users", []string{".users[].last_seen_at"}},
-		{"groups.json", "/api/groups", nil},
+		{"groups.json", "/api/groups", []string{".collections", ".collections[].id", ".collections[].name"}},
 		{"ai_settings.json", "/api/settings/ai", nil},
 		{"rules.json", "/api/rules", nil},
 		{"collections.json", "/api/collections", nil},
-		{"collection_rules.json", "/api/collection-rules", nil},
+		{"collection_rules.json", "/api/collection-rules", []string{".rules[].user_removed"}},
 		{"mail_settings.json", "/api/settings/mail", []string{".status.checked_at"}},
 		{"connector.json", "/api/connector", nil},
 		{"security_log.json", "/api/security-log", nil},
-		{"health.json", "/api/health", nil},
+		{"health.json", "/api/health", []string{".todo", ".todo[].key", ".todo[].text", ".todo[].link"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -283,8 +286,11 @@ func TestAKeyAbsentIsKeptAndNullRemovesIt(t *testing.T) {
 
 func TestAIKeyTestAndModelsUseTheSavedKeyAndReportFailures(t *testing.T) {
 	e := newSettingsEnv(t)
-	step := `"read":{"provider":"anthropic","model":"m"},"classify":{"provider":"anthropic","model":"m"},"embed":{"provider":"openai","model":"e"}`
-	e.ok(t, 200, "PUT", "/api/settings/ai", `{"anthropic_key":"sk-good","openai_key":"`+badKey+`",`+step+`}`)
+	e.ok(t, 200, "PUT", "/api/settings/ai", `{"anthropic_key":"sk-good","openai_key":"sk-good"}`)
+	// A saved key that has stopped working since.
+	if err := e.deps.Secrets.Set(t.Context(), providers["openai"].secret, providers["openai"].host, badKey); err != nil {
+		t.Fatal(err)
+	}
 	var res struct {
 		OK      bool
 		Message string
@@ -300,6 +306,9 @@ func TestAIKeyTestAndModelsUseTheSavedKeyAndReportFailures(t *testing.T) {
 	var ms struct{ Models []struct{ ID string } }
 	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/ai/models?provider=anthropic", "")), &ms); err != nil || len(ms.Models) == 0 {
 		t.Fatalf("models: %+v %v", ms, err)
+	}
+	if rec := e.do(e.f.Alex, "GET", "/api/ai/models?provider=openai", ""); rec.Code != 502 || strings.Contains(rec.Body.String(), badKey) {
+		t.Errorf("models with a key that stopped working: %d %s", rec.Code, rec.Body.String())
 	}
 	if e.do(e.f.Alex, "GET", "/api/ai/models?provider=nobody", "").Code != 400 {
 		t.Error("an unknown provider was accepted")
@@ -372,7 +381,7 @@ func TestUsersGroupsAndInvites(t *testing.T) {
 		t.Error("an unknown group was accepted")
 	}
 	var link struct{ URL string }
-	inv := e.ok(t, 201, "POST", "/api/invites", `{"email":"new@example.com","group_ids":[`+itoa(grp.ID)+`]}`)
+	inv := e.ok(t, 201, "POST", "/api/invites", `{"name":"Newt","email":"new@example.com","group_ids":[`+itoa(grp.ID)+`]}`)
 	if err := json.Unmarshal([]byte(inv), &link); err != nil || !strings.HasPrefix(link.URL, "https://archive.example/#/invite/") {
 		t.Fatalf("invite: %s %v", inv, err)
 	}
@@ -380,7 +389,7 @@ func TestUsersGroupsAndInvites(t *testing.T) {
 	if email, err := e.f.Auth.InviteEmail(context.Background(), tok); err != nil || email != "new@example.com" {
 		t.Errorf("the invite link does not work: %q %v", email, err)
 	}
-	if e.do(e.f.Alex, "POST", "/api/invites", `{"email":"mia@example.com"}`).Code != 409 {
+	if e.do(e.f.Alex, "POST", "/api/invites", `{"name":"Mia","email":"mia@example.com"}`).Code != 409 {
 		t.Error("invited an existing user")
 	}
 	e.ok(t, 201, "POST", "/api/users/"+itoa(mu.ID)+"/passkey-link", "")
@@ -392,6 +401,7 @@ func TestUsersGroupsAndInvites(t *testing.T) {
 
 func TestTaxonomyRenameMergeDeleteWithImpact(t *testing.T) {
 	e := newSettingsEnv(t)
+	e.seeAll(t)
 	ctx := context.Background()
 	var a, b int64
 	if err := e.f.DB.Write(ctx, func(tx *sql.Tx) (err error) {
@@ -438,7 +448,7 @@ func TestTaxonomyRenameMergeDeleteWithImpact(t *testing.T) {
 
 func TestMailSettingsRoundTripAndPasswordIsReplaceOnly(t *testing.T) {
 	e := newSettingsEnv(t)
-	seesEverything(t, e.f, e.f.Alex)
+	grantEverything(t, e.f, e.f.Alex)
 	put := func(pw string) string {
 		return e.ok(t, 200, "PUT", "/api/settings/mail", `{"server":"mail.example.net","port":143,"login":"a@example.net"`+pw+`,"accept_for":"In@Archive.example, other@archive.example","read_folder":"INBOX","processed_folder":"Done","require_authenticated_sender":false,"trusted_authserv_id":"mx.example.net","senders":[{"address":"Alex@Example.com","user_id":`+itoa(e.f.Alex)+`}]}`)
 	}
@@ -498,33 +508,9 @@ func TestMailTestReportsTheOutcome(t *testing.T) {
 	}
 }
 
-func TestRulesAndCollectionRulesAreReplacedInOrder(t *testing.T) {
+func TestCollectionRulesAreReplacedInOrder(t *testing.T) {
 	e := newSettingsEnv(t)
-	seesEverything(t, e.f, e.f.Alex)
-	var rules struct {
-		Builtin []struct {
-			ID      string
-			Enabled bool
-		}
-		Own []string
-		Max int
-	}
-	first := e.ok(t, 200, "GET", "/api/rules", "")
-	if err := json.Unmarshal([]byte(first), &rules); err != nil || len(rules.Builtin) == 0 || !rules.Builtin[0].Enabled {
-		t.Fatalf("rules: %s %v", first, err)
-	}
-	id := rules.Builtin[0].ID
-	e.ok(t, 200, "PUT", "/api/rules", `{"builtin":[{"id":"`+id+`","enabled":false}],"own":[" B rule ","","A rule"]}`)
-	if err := json.Unmarshal([]byte(e.ok(t, 200, "GET", "/api/rules", "")), &rules); err != nil || rules.Builtin[0].Enabled || strings.Join(rules.Own, "|") != "B rule|A rule" {
-		t.Errorf("saved rules: %+v %v", rules, err)
-	}
-	if e.do(e.f.Alex, "PUT", "/api/rules", `{"builtin":[{"id":"no-such","enabled":false}],"own":[]}`).Code != 400 {
-		t.Error("toggled an unknown built-in")
-	}
-	many := strings.TrimSuffix(strings.Repeat(`"x",`, rules.Max+1), ",")
-	if e.do(e.f.Alex, "PUT", "/api/rules", `{"own":[`+many+`]}`).Code != 400 {
-		t.Error("more than the maximum own rules were accepted")
-	}
+	e.seeAll(t)
 
 	body := `{"rules":[{"kind":"uploader","user_id":` + itoa(e.f.Sam) + `,"collection_id":` + itoa(e.f.SamCol) + `},{"kind":"ai","value":"Payslips are private","collection_id":` + itoa(e.f.AlexCol) + `}]}`
 	var cr struct {
@@ -550,7 +536,7 @@ func TestRulesAndCollectionRulesAreReplacedInOrder(t *testing.T) {
 
 func TestCollectionsPutCreatesRenamesAndRefusesToDropOneWithDocuments(t *testing.T) {
 	e := newSettingsEnv(t)
-	seesEverything(t, e.f, e.f.Alex)
+	e.seeAll(t)
 	other := e.f.SamCol
 	// Alex's collection holds a document, so leaving it out is refused.
 	body := `{"collections":[{"id":` + itoa(other) + `,"name":"Sam only"}],"default_id":` + itoa(other) + `}`
@@ -614,7 +600,7 @@ func TestConnectorListsAndRevokesClients(t *testing.T) {
 }
 
 func TestSigninModeMapsAndSwitchingSignsOthersOut(t *testing.T) {
-	e := newSettingsEnv(t)
+	e, token := lockEnv(t)
 	makeOwner(t, e)
 	ctx := context.Background()
 	for _, bad := range []string{
@@ -629,7 +615,10 @@ func TestSigninModeMapsAndSwitchingSignsOthersOut(t *testing.T) {
 	if cfg, _ := e.f.Settings.SignIn(ctx); cfg.Mode != "direct" {
 		t.Fatalf("a refused change was saved: %+v", cfg)
 	}
-	out := e.ok(t, 200, "PUT", "/api/settings/signin", `{"mode":"sso","gateway":{"team_name":"team.cloudflareaccess.com","audiences":["web-aud","mcp-aud"]}}`)
+	code, out := e.call(e.f.AlexCookie, token("alex@example.com", "web-aud"), "PUT", "/api/settings/signin", `{"mode":"sso","gateway":{"team_name":"team.cloudflareaccess.com","audiences":["web-aud","mcp-aud"]}}`)
+	if code != 200 {
+		t.Fatalf("switching: %d %s", code, out)
+	}
 	if !strings.Contains(out, `"mode":"sso"`) || !strings.Contains(out, "mcp-aud") {
 		t.Errorf("signin: %s", out)
 	}

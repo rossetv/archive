@@ -30,17 +30,31 @@ type SetRef struct {
 	Name string `json:"name,omitempty"`
 }
 
-// Value is a taxonomy value with the number of documents that use it.
+// Value is a taxonomy value with the number of documents that use it. Also
+// holds the other names it is written as. For an account, IDs are its IDs, Of
+// is the sender it is from and Own the name typed over the sender's.
 type Value struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	Count int    `json:"count"`
+	ID    int64    `json:"id"`
+	Name  string   `json:"name"`
+	Count int      `json:"count"`
+	Also  []string `json:"also,omitempty"`
+	IDs   []string `json:"ids,omitempty"`
+	Of    string   `json:"of,omitempty"`
+	Own   string   `json:"own,omitempty"`
 }
 
 // TestResult is the answer to a "test this connection" call.
 type TestResult struct {
 	OK      bool   `json:"ok"`
 	Message string `json:"message"`
+	// Restarted is set by an AI key test that lets reading resume.
+	Restarted *Restarted `json:"restarted,omitempty"`
+}
+
+// Restarted says that documents the AI had stopped were started again. Documents
+// is how many, left out when some of them are ones the asker may not see.
+type Restarted struct {
+	Documents *int `json:"documents,omitempty"`
 }
 
 // SecretStatus is all a response ever says about a saved secret.

@@ -16,6 +16,16 @@ type Match struct {
 	Text   string   `json:"text"`
 	Ranges [][2]int `json:"ranges"`
 	Page   int      `json:"page"`
+	// More is a second line, of the same page.
+	More *Line `json:"more,omitempty"`
+	// Quote is set where Text is a passage close in meaning, with nothing marked.
+	Quote bool `json:"quote,omitempty"`
+}
+
+// Line is one line of a document, with [start, end) rune ranges to mark.
+type Line struct {
+	Text   string   `json:"text"`
+	Ranges [][2]int `json:"ranges"`
 }
 
 // DocumentRow is one document in a list: Library, arrivals, Activity.
@@ -29,7 +39,7 @@ type DocumentRow struct {
 	Date       string `json:"date,omitempty"`
 	Sender     *Ref   `json:"sender,omitempty"`
 	Type       *Ref   `json:"type,omitempty"`
-	Person     *Ref   `json:"person,omitempty"`
+	People     []Ref  `json:"people"`
 	Collection Ref    `json:"collection"`
 	Tags       []Ref  `json:"tags"`
 	Pages      int    `json:"pages"`
@@ -37,14 +47,24 @@ type DocumentRow struct {
 	Step       *int   `json:"step,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 	Fix        string `json:"fix,omitempty"`
-	Photo      bool   `json:"photo"`
-	File       string `json:"file"`
-	SizeBytes  int64  `json:"size_bytes"`
-	Via        Via    `json:"via"`
-	AddedAt    string `json:"added_at"`
-	Match      *Match `json:"match,omitempty"`
+	// Cause says why a document needs a look: "doubt", "no_date", "no_sender",
+	// "no_collection", "unread_pages", "no_text", "no_key", "key_refused",
+	// "no_credit", "ai_down", "ai_refused", "too_large", "locked",
+	// "unreadable" or "failed". CanRetry is set when reading it again may help.
+	Cause     string `json:"cause,omitempty"`
+	CanRetry  bool   `json:"can_retry,omitempty"`
+	Photo     bool   `json:"photo"`
+	File      string `json:"file"`
+	SizeBytes int64  `json:"size_bytes"`
+	Via       Via    `json:"via"`
+	AddedAt   string `json:"added_at"`
+	Match     *Match `json:"match,omitempty"`
 	// URL is the document's web address, set only in answers to Claude.
 	URL string `json:"url,omitempty"`
+	// Own is the value of the one attribute that shows on rows.
+	Own *AttributeValue `json:"own,omitempty"`
+	// Amount is what the ready-made Amount attribute holds, if it holds anything.
+	Amount *AmountValue `json:"amount,omitempty"`
 }
 
 // DocumentsResponse answers GET /api/documents (perm view; scoped to the
@@ -53,12 +73,22 @@ type DocumentRow struct {
 // type[], tag[], person[], collection[] (ids), status[] (ready, processing,
 // needs), sort (best, newest, oldest, added, title; best only with q and the
 // default then), cursor (the previous NextCursor), limit. Rows with q carry a
-// Match. NextCursor is empty on the last page.
+// Match. NextCursor is empty on the last page. An added attribute filters by
+// its key: account=12 or a14=3 (repeatable) for a value's id, due.from and
+// due.to for a date or an amount.
 type DocumentsResponse struct {
 	Documents  []DocumentRow `json:"documents"`
 	Total      int           `json:"total"`
 	Sort       string        `json:"sort"`
 	NextCursor string        `json:"next_cursor"`
+}
+
+// IDsResponse answers GET /api/documents/ids (perm view), which takes the
+// document list's query and sort: the ids of the matches the caller may see, in
+// the list's order and at most 500, and how many match in all.
+type IDsResponse struct {
+	IDs   []int64 `json:"ids"`
+	Total int     `json:"total"`
 }
 
 // FacetValue is one choice in a filter facet. Value is what to send in the
@@ -81,8 +111,13 @@ type FacetsResponse struct {
 	Tag        []FacetValue `json:"tag"`
 	Collection []FacetValue `json:"collection"`
 	NoDate     int          `json:"no_date"`
-	FirstDate  string       `json:"first_date,omitempty"`
-	LastDate   string       `json:"last_date,omitempty"`
+	// AddedWeek counts the documents added in the last seven days, which the
+	// filter added=7d lists.
+	AddedWeek int    `json:"added_week"`
+	FirstDate string `json:"first_date,omitempty"`
+	LastDate  string `json:"last_date,omitempty"`
+	// Attributes are the filters of the added attributes.
+	Attributes []AttributeFacet `json:"attributes,omitempty"`
 }
 
 // ArrivalsResponse answers GET /api/arrivals (perm view): documents still
@@ -93,8 +128,11 @@ type ArrivalsResponse struct {
 	// The totals count every such document, beyond the rows listed.
 	ProcessingTotal int `json:"processing_total"`
 	NeedsLookTotal  int `json:"needs_look_total"`
-	// ActivityCount is the Activity badge: both totals, plus held mail for
-	// those who see it.
+	// NeedsLookCauses counts those by DocumentRow's cause.
+	NeedsLookCauses map[string]int `json:"needs_look_causes,omitempty"`
+	// ActivityCount is the Activity badge: documents needing a look, for those
+	// who may edit, plus held mail for those who see it, plus the rules needing a
+	// person, for those who may change them.
 	ActivityCount int `json:"activity_count"`
 }
 
@@ -115,8 +153,9 @@ type UploadResponse struct {
 }
 
 // ValuesResponse answers GET /api/values/{kind}?q (perm view), kind being
-// sender, type, tag, person or collection: the values the caller can see
-// whose name contains q, with counts of visible documents.
+// sender, type, tag, person, collection or an attribute's key: the values the caller can see
+// whose name contains q, with counts of visible documents. of, a sender's name, keeps only
+// the accounts from that sender.
 type ValuesResponse struct {
 	Kind   string  `json:"kind"`
 	Values []Value `json:"values"`

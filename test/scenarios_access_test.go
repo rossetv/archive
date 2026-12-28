@@ -219,7 +219,7 @@ func TestWhatClaudeTrashedWaitsForAPersonWhoEmptiesItWithAPasskey(t *testing.T) 
 
 	grant := confirmWithPasskey(t, web, au, passkey.ActionEmptyTrash)
 	var emptied api.EmptyTrashResponse
-	web.do("POST", "/api/trash/empty", nil, map[string]string{stepupHeader: grant}).want(t, 200).into(t, &emptied)
+	web.do("POST", "/api/trash/empty", api.EmptyTrashRequest{Seen: trash.Seen}, map[string]string{stepupHeader: grant}).want(t, 200).into(t, &emptied)
 	if emptied.Count != 1 {
 		t.Errorf("emptied %d documents", emptied.Count)
 	}

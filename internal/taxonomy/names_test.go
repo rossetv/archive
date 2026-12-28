@@ -56,3 +56,14 @@ func TestValuesAreListedIgnoringAccentsAndReadingNumbers(t *testing.T) {
 		t.Errorf("got %v %v want %v", names(got), err, want)
 	}
 }
+
+func TestARenamedValueIsKeptAsOneCleanLine(t *testing.T) {
+	s, d := setup(t)
+	if _, _, err := s.Rename(ctx, admin, taxonomy.Sender, 1, " Acme\n\u202eEnergy\x00 "); err != nil {
+		t.Fatal(err)
+	}
+	var name string
+	if err := d.R.QueryRow(`SELECT name FROM senders WHERE id = 1`).Scan(&name); err != nil || name != "Acme Energy" {
+		t.Errorf("name = %q, %v", name, err)
+	}
+}

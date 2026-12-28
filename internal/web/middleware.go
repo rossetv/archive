@@ -66,23 +66,20 @@ func ClientIP(ctx context.Context) string {
 	return s
 }
 
-// resolveIP gives the remote address, or, when the peer is a trusted proxy,
-// the nearest address in the proxy header that is not itself a trusted proxy.
-func resolveIP(r *http.Request, tp settings.TrustedProxies) string {
-	remote := r.RemoteAddr
-	if h, _, err := net.SplitHostPort(remote); err == nil {
-		remote = h
-	}
-	if len(tp.CIDRs) == 0 || tp.Header == "" {
-		return remote
-	}
+// WithClientIP names the caller's address for a listener that New does not serve.
+func WithClientIP(ctx context.Context, ip string) context.Context {
+	return context.WithValue(ctx, clientIPKey, ip)
+}
+
+// trusts says whether an address is in one of the prefixes.
+func trusts(cidrs []string) func(string) bool {
 	var nets []netip.Prefix
-	for _, c := range tp.CIDRs {
+	for _, c := range cidrs {
 		if p, err := netip.ParsePrefix(c); err == nil {
 			nets = append(nets, p)
 		}
 	}
-	trusted := func(s string) bool {
+	return func(s string) bool {
 		a, err := netip.ParseAddr(strings.TrimSpace(s))
 		if err != nil {
 			return false
@@ -94,6 +91,19 @@ func resolveIP(r *http.Request, tp settings.TrustedProxies) string {
 		}
 		return false
 	}
+}
+
+// resolveIP gives the remote address, or, when the peer is a trusted proxy,
+// the nearest address in the proxy header that is not itself a trusted proxy.
+func resolveIP(r *http.Request, tp settings.TrustedProxies) string {
+	remote := r.RemoteAddr
+	if h, _, err := net.SplitHostPort(remote); err == nil {
+		remote = h
+	}
+	if len(tp.CIDRs) == 0 || tp.Header == "" {
+		return remote
+	}
+	trusted := trusts(tp.CIDRs)
 	if !trusted(remote) {
 		return remote
 	}
@@ -150,6 +160,10 @@ func slidTTL(sess auth.Session) time.Duration {
 func (s *Server) resolve(r *http.Request, mode settings.SignIn) (Identity, bool, error) {
 	ctx := r.Context()
 	if c, err := r.Cookie(SessionCookie); err == nil && c.Value != "" {
+		// The pages mark what they send by themselves. A picture is never all that a person asks for.
+		if r.Header.Get("X-Archive-Unprompted") != "" || r.Header.Get("Sec-Fetch-Dest") == "image" {
+			ctx = auth.Unprompted(ctx)
+		}
 		sess, err := s.auth.LookupSession(ctx, c.Value)
 		switch {
 		case err == nil:
@@ -250,6 +264,9 @@ func (s *Server) guard(rt Route) http.Handler {
 			Error(w, http.StatusForbidden, "not allowed")
 			return
 		}
+		if ok && !rt.Public && r.ContentLength != 0 {
+			setReadDeadline(w, time.Time{})
+		}
 		rt.Handler(w, r.WithContext(ctx))
 	})
 }
@@ -272,6 +289,8 @@ func (s *Server) protect(next http.Handler) http.Handler {
 		r = r.WithContext(ctx)
 		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
 			h.Set("Cache-Control", "private, no-store")
+			// Tells a page left open across an update; the same hash is in the addresses the shell names.
+			h.Set("Archive-Version", s.shell.version)
 			if !isSafe(r.Method) {
 				pub, err := s.settings.PublicURL(ctx)
 				if err != nil {
@@ -301,6 +320,7 @@ type accessSeen struct {
 	mu      sync.Mutex
 	tokens  map[string]time.Time // sub|iat -> token expiry
 	refused map[string]time.Time // email -> last logged
+	seen    map[string]time.Time // user id -> last noted on the account
 }
 
 // first reports whether key is new in m (or older than keep), and notes it.
@@ -327,12 +347,19 @@ func (a *accessSeen) first(m *map[string]time.Time, key string, now, until time.
 	return true
 }
 
-// accessSignedIn logs a person's first request with an Access token, once per token.
+// accessSignedIn notes on the account that the person came, at most once an hour
+// so that reading pages does not write, and logs their first request with an
+// Access token, once per token.
 func (s *Server) accessSignedIn(ctx context.Context, uid int64, c cfaccess.Claims) {
+	now := s.now()
+	if s.access.first(&s.access.seen, strconv.FormatInt(uid, 10), now, now.Add(time.Hour)) {
+		if err := s.auth.Seen(ctx, uid, now); err != nil {
+			slog.Error("web: note last seen", "err", err)
+		}
+	}
 	if s.seclog == nil {
 		return
 	}
-	now := s.now()
 	until := c.ExpiresAt
 	if !until.After(now) {
 		until = now.Add(time.Hour)
@@ -340,7 +367,7 @@ func (s *Server) accessSignedIn(ctx context.Context, uid int64, c cfaccess.Claim
 	if !s.access.first(&s.access.tokens, c.Subject+"|"+strconv.FormatInt(c.IssuedAt.Unix(), 10), now, until) {
 		return
 	}
-	if err := s.seclog.Write(ctx, seclog.SignIn, &uid, ClientIP(ctx), map[string]any{"kind": "cloudflare"}); err != nil {
+	if err := s.seclog.Write(context.WithoutCancel(ctx), seclog.SignIn, &uid, ClientIP(ctx), map[string]any{"kind": "cloudflare"}); err != nil {
 		slog.Error("web: write security log", "err", err)
 	}
 }
@@ -354,7 +381,7 @@ func (s *Server) accessRefused(ctx context.Context, email string) {
 	if !s.access.first(&s.access.refused, strings.ToLower(email), now, now.Add(accessRefusedEvery)) {
 		return
 	}
-	if err := s.seclog.Write(ctx, seclog.SignInFailed, nil, ClientIP(ctx), map[string]any{"method": "cloudflare", "email": email}); err != nil {
+	if err := s.seclog.Write(context.WithoutCancel(ctx), seclog.SignInFailed, nil, ClientIP(ctx), map[string]any{"method": "cloudflare", "email": email}); err != nil {
 		slog.Error("web: write security log", "err", err)
 	}
 }

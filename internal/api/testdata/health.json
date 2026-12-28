@@ -4,4 +4,6 @@
   {"key": "claude", "title": "Claude connector", "state": "ok", "summary": "Connected for Alex and Sam", "link": "#/settings/claude"},
   {"key": "users", "title": "Users and groups", "state": "info", "summary": "4 people, 1 invite waiting", "link": "#/settings/users"},
   {"key": "log", "title": "Security log", "state": "info", "summary": "Last: Signed in by Alex, 21 Dec 10:28", "at": "2026-12-21T10:28:00Z", "link": "#/settings/log"}
+], "todo": [
+  {"key": "public_url", "text": "Save the address people use to reach Archive", "link": "#/settings/signin"}
 ]}

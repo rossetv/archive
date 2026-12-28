@@ -1,0 +1,15 @@
+{
+  "state": "ok",
+  "documents": [
+    {
+      "id": 1842, "title": "Home insurance renewal 2027", "people": [], "collection": {"id": 1, "name": "Household"}, "tags": [],
+      "pages": 4, "status": "ready", "photo": false, "file": "renewal.pdf", "size_bytes": 421888,
+      "via": {"how": "upload", "by": "Alex"}, "added_at": "2026-12-12T09:15:00Z",
+      "match": {"text": "Home emergency cover includes the boiler", "ranges": [], "page": 2, "quote": true}
+    }
+  ],
+  "facets": {
+    "total": 1, "status": [], "year": [{"value": "2026", "name": "2026", "count": 1}], "type": [], "person": [],
+    "sender": [], "tag": [], "collection": [{"value": "1", "name": "Household", "count": 1}], "no_date": 0, "added_week": 0
+  }
+}

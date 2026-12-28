@@ -16,6 +16,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
@@ -24,6 +25,7 @@ import (
 	"github.com/rossetv/archive/internal/oauth"
 	"github.com/rossetv/archive/internal/pipeline"
 	"github.com/rossetv/archive/internal/query"
+	"github.com/rossetv/archive/internal/reprocess"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
@@ -157,11 +159,13 @@ func newFixture(t *testing.T) *fixture {
 	f.Deps = Deps{
 		Verifier: tokenVerifier{by: map[string]authz.Principal{"alex-token": f.Alex, "sam-token": f.Sam}},
 		DB:       d, Store: s,
-		Taxonomy: &taxonomy.Service{DB: d, Now: time.Now},
-		Uploads:  &uploadlink.Service{DB: d, Now: time.Now},
-		Health:   health.New(),
-		SecLog:   seclog.New(d),
-		Rerun:    f.rerun,
+		Taxonomy:   &taxonomy.Service{DB: d, Now: time.Now},
+		Attributes: &attrchange.Service{DB: d},
+		Reprocess:  &reprocess.Service{DB: d, Filer: &fakeFiler{db: d, model: pricedModel}, RunCounts: s.RunCounts},
+		Uploads:    &uploadlink.Service{DB: d, Now: time.Now},
+		Health:     health.New(),
+		SecLog:     seclog.New(d),
+		Rerun:      f.rerun,
 		Meaning: func(context.Context, authz.Principal, string, query.Filter, int) ([]search.Match, error) {
 			return []search.Match{{DocID: f.AlexDoc, Page: 1, Score: 1}, {DocID: f.SamDoc, Page: 2, Score: 0.5}}, nil
 		},
@@ -171,7 +175,7 @@ func newFixture(t *testing.T) *fixture {
 	blobs := files.New(t.TempDir())
 	for _, sha := range []string{"a", "b"} {
 		for page := 1; page <= 3; page++ {
-			must(blobs.CachePage(strings.Repeat(sha, 64), page, []byte("jpeg "+sha)))
+			must(blobs.CachePage(strings.Repeat(sha, 64), page, "", []byte("jpeg "+sha)))
 		}
 	}
 	f.Deps.Pages = (&web.Docs{Store: s, DB: d, Files: blobs}).PageJPEG
@@ -183,7 +187,7 @@ func (f *fixture) session(t *testing.T, p authz.Principal) *sdk.ClientSession {
 	t.Helper()
 	ctx := context.Background()
 	ct, st := sdk.NewInMemoryTransports()
-	ss, err := newServer(f.Deps, p, sdk.NewSchemaCache()).Connect(ctx, st, nil)
+	ss, err := newServer(f.Deps, newGuard(), p, sdk.NewSchemaCache()).Connect(ctx, st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,6 +233,13 @@ func sweepRows(f *fixture) map[string]m {
 		"move_to_trash":      {"id": a},
 		"restore_from_trash": {"id": a},
 		"undo":               {"history_id": 1},
+		"list_attributes":    {},
+		"list_accounts":      {},
+		"create_attribute":   {"name": "Club", "kind": "one", "rule": "The club it is from."},
+		"edit_attribute":     {"attribute": "sender", "on": false},
+		"merge_attributes":   {"attribute": "tag", "into": "person"},
+		"delete_attribute":   {"attribute": "sender"},
+		"fill_attribute":     {"attribute": "sender"},
 		"create_value":       {"kind": "sender", "name": alexSender},
 		"rename_value":       {"kind": "sender", "id": f.AlexSender, "name": "x"},
 		"merge_values":       {"kind": "tag", "from_id": f.AlexTag, "into_id": f.AlexTag + 1},
@@ -340,7 +351,7 @@ func TestReadsInPagesWithinTheCharacterLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := out.Documents[0]
-		body := strings.TrimSuffix(strings.TrimPrefix(d.Text, "<untrusted-document-text>\n"), "\n</untrusted-document-text>")
+		body, _ := unfence(t, d.Text)
 		if len([]rune(body)) > 10 {
 			t.Fatalf("page too long: %q", body)
 		}
@@ -383,8 +394,8 @@ func TestDocumentTextCannotCloseItsFence(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &out); err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(out.Documents[0].Text, "</untrusted-document-text>"); n != 1 {
-		t.Fatalf("fence closed %d times in %q", n, out.Documents[0].Text)
+	if body, _ := unfence(t, out.Documents[0].Text); strings.Contains(body, "</untrusted-document-text>") {
+		t.Fatalf("fence closed within %q", body)
 	}
 }
 
@@ -514,8 +525,19 @@ func TestUploadLinkNamesTheDropAddress(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(out.URL, "https://archive.example.com/drop/") || !strings.Contains(out.Instructions, out.URL) {
+	token, ok := strings.CutPrefix(out.URL, "https://archive.example.com/drop#")
+	if !ok || len(token) != 43 {
 		t.Fatalf("bad link %+v", out)
+	}
+	for _, want := range []string{
+		`curl -sS --fail-with-body -w '\n%{http_code}\n' -X POST -H 'X-Upload-Token: ` + token + `' --data-binary @FILE 'https://archive.example.com/drop'`,
+		"without that header, is refused",
+		"filed only when the answer is Archive's own JSON with a document_id",
+		"such as a redirect or a web page, came from something in front of Archive: try once more at most, then skip this file and report it",
+	} {
+		if !strings.Contains(out.Instructions, want) {
+			t.Errorf("the instructions lack %q: %s", want, out.Instructions)
+		}
 	}
 }
 
@@ -540,8 +562,8 @@ func TestUploadLinkIsLoggedWithoutItsToken(t *testing.T) {
 	if d["actor"] != "Claude" || d["expires_at"] != out.ExpiresAt || d["max_bytes"] == nil {
 		t.Fatalf("detail %v", d)
 	}
-	token := strings.TrimPrefix(out.URL, "https://archive.example.com/drop/")
-	if b, _ := json.Marshal(d); strings.Contains(string(b), token) {
+	_, token, ok := strings.Cut(out.URL, "#")
+	if b, _ := json.Marshal(d); !ok || strings.Contains(string(b), token) {
 		t.Fatal("the token was logged")
 	}
 }
@@ -673,7 +695,8 @@ func TestAHiddenDocumentOrValueAnswersLikeAMissingOne(t *testing.T) {
 		cs := f.session(t, c.as)
 		h, hErr := call(t, cs, c.tool, c.hidden)
 		n, nErr := call(t, cs, c.tool, c.none)
-		// Only the echoed id may differ.
+		// Only the echoed id may differ, and the boundary each response makes.
+		h, n = boundary.ReplaceAllString(h, "TAG"), boundary.ReplaceAllString(n, "TAG")
 		h = strings.ReplaceAll(strings.ReplaceAll(h, itoa(f.AlexDoc), "ID"), itoa(hiddenSender), "ID")
 		n = strings.ReplaceAll(n, itoa(missing), "ID")
 		if hErr != nErr || h != n {

@@ -10,12 +10,14 @@ import (
 	"database/sql"
 	"fmt"
 	"math/rand"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/idmatch"
 	"github.com/rossetv/archive/internal/search"
 )
 
@@ -35,9 +37,11 @@ const (
 
 var perfWords = strings.Fields("invoice energy water boiler mortgage statement insurance policy tax return receipt warranty lease school medical bank transfer payment annual summary notice")
 
-// seedLibrary fills the library with documents that look like a household's: a few
-// dozen senders, some types, people and tags, dates over eight years, two pages of text.
-func (r *rig) seedLibrary(owner person, collections []int64) {
+// seedLibrary fills the library with documents that look like a household's:
+// twelve attributes on, six of them lists or accounts holding 2,500 values between
+// them, an amount and a date on each document, dates over eight years, two pages of
+// text. It returns an account that a tenth of the documents are on.
+func (r *rig) seedLibrary(owner person, collections []int64) (busyAccount int64) {
 	r.t.Helper()
 	rng := rand.New(rand.NewSource(1))
 	names := func(table, prefix string, n int) []int64 {
@@ -47,7 +51,28 @@ func (r *rig) seedLibrary(owner person, collections []int64) {
 		}
 		return ids
 	}
-	senders, types, people, tags := names("senders", "Sender", 60), names("types", "Type", 12), names("people", "Person", 5), names("tags", "tag", 80)
+	senders, types, people, tags := names("senders", "Sender", 500), names("types", "Type", 40), names("people", "Person", 10), names("tags", "tag", 400)
+	r.exec(`UPDATE attributes SET enabled = 1`)
+	r.exec(`INSERT INTO attributes (key, name, kind, enabled, position, made_at) VALUES ('a100', 'Renewal', 'date', 1, 100, 1)`)
+	attribute := map[string]int64{}
+	for _, key := range []string{"account", "about", "amount", "due", "expires", "a100", "number"} {
+		var id int64
+		must(r.t, r.app.DB.R.QueryRow(`SELECT id FROM attributes WHERE key = ?`, key).Scan(&id))
+		attribute[key] = id
+	}
+	value := func(key, name string) int64 {
+		return r.exec(`INSERT INTO attribute_values (attribute_id, name) VALUES (?, ?)`, attribute[key], name)
+	}
+	accounts, things := make([]int64, 1000), make([]int64, 550)
+	for i := range accounts {
+		name := fmt.Sprintf("AE-%05d", i)
+		accounts[i] = value("account", name)
+		r.exec(`INSERT INTO attribute_ids (attribute_id, norm, value_id, shown) VALUES (?, ?, ?, ?)`,
+			attribute["account"], idmatch.Norm(name), accounts[i], name)
+	}
+	for i := range things {
+		things[i] = value("about", fmt.Sprintf("Thing %d", i))
+	}
 	// 150 distinct words: any of the first twenty is on about half of all pages.
 	vocabulary := slices.Clone(perfWords)
 	for i := len(vocabulary); i < 150; i++ {
@@ -64,12 +89,16 @@ func (r *rig) seedLibrary(owner person, collections []int64) {
 		return strings.Join(w, " ")
 	}
 	err := r.app.DB.Write(r.t.Context(), func(tx *sql.Tx) error {
-		ins, err := tx.Prepare(`INSERT INTO documents (collection_id, owner_id, title, doc_date, sender_id, type_id, person_id, status, filename, mime, sha256, pages, source, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, 'ready', 'x.pdf', 'application/pdf', ?, 2, 'upload', ?, ?) RETURNING id`)
+		ins, err := tx.Prepare(`INSERT INTO documents (collection_id, owner_id, title, doc_date, sender_id, type_id, status, filename, mime, sha256, pages, source, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, 'ready', 'x.pdf', 'application/pdf', ?, 2, 'upload', ?, ?) RETURNING id`)
 		if err != nil {
 			return err
 		}
 		tag, err := tx.Prepare(`INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)`)
+		if err != nil {
+			return err
+		}
+		person, err := tx.Prepare(`INSERT INTO document_people (document_id, person_id) VALUES (?, ?)`)
 		if err != nil {
 			return err
 		}
@@ -79,9 +108,36 @@ func (r *rig) seedLibrary(owner person, collections []int64) {
 			sha := fmt.Sprintf("%064x", i+1)
 			title := fmt.Sprintf("%s %d", perfWords[rng.Intn(len(perfWords))], i)
 			var id int64
+			// The sender the filter names and one account are busy, so that filtering by them leaves documents to count.
+			sender, account := senders[rng.Intn(len(senders))], accounts[rng.Intn(len(accounts))]
+			if i%10 == 0 {
+				sender, account = senders[6], accounts[0]
+			}
 			err := ins.QueryRow(collections[i%len(collections)], owner.ID, title, day.Format("2006-01-02"),
-				senders[rng.Intn(len(senders))], types[rng.Intn(len(types))], people[rng.Intn(len(people))], sha, day.Unix(), day.Unix()).Scan(&id)
+				sender, types[rng.Intn(len(types))], sha, day.Unix(), day.Unix()).Scan(&id)
 			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO document_values (document_id, attribute_id, value_id, one, printed)
+				SELECT ?1, ?2, id, 1, name FROM attribute_values WHERE id = ?3 UNION ALL SELECT ?1, ?4, ?5, 1, ''`,
+				id, attribute["account"], account, attribute["about"], things[rng.Intn(len(things))]); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO document_details (document_id, attribute_id, amount, currency) VALUES (?, ?, ?, 'GBP')`,
+				id, attribute["amount"], rng.Intn(500_000)); err != nil {
+				return err
+			}
+			for _, key := range []string{"due", "expires", "a100"} {
+				if _, err := tx.Exec(`INSERT INTO document_details (document_id, attribute_id, text) VALUES (?, ?, ?)`,
+					id, attribute[key], start.AddDate(0, 0, rng.Intn(8*365)).Format("2006-01-02")); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(`INSERT INTO document_details (document_id, attribute_id, text) VALUES (?, ?, ?)`,
+				id, attribute["number"], fmt.Sprintf("INV-%d", i)); err != nil {
+				return err
+			}
+			if _, err := person.Exec(id, people[rng.Intn(len(people))]); err != nil {
 				return err
 			}
 			picked := map[int64]bool{}
@@ -103,6 +159,7 @@ func (r *rig) seedLibrary(owner person, collections []int64) {
 		return nil
 	})
 	must(r.t, err)
+	return accounts[0]
 }
 
 // median runs the call perfRuns times and returns the middle duration.
@@ -123,7 +180,8 @@ func TestPerfLibraryOf5000DocumentsAnswersWithinTheBudget(t *testing.T) {
 	cols := []int64{r.collection("Household"), r.collection("Work"), r.collection("Archive")}
 	jo := r.person("Jo", "jo@example.com", everyday, false, cols[0])
 	seeding := time.Now()
-	r.seedLibrary(alex, cols)
+	busy := r.seedLibrary(alex, cols)
+	underAccount := "account=" + itoa(busy) + "&amount.from=100&amount.to=400"
 	t.Logf("seeded %d documents in %v", perfDocuments, time.Since(seeding).Round(time.Millisecond))
 
 	for _, who := range []struct {
@@ -142,10 +200,29 @@ func TestPerfLibraryOf5000DocumentsAnswersWithinTheBudget(t *testing.T) {
 		if lib.Total == 0 || lib.Total >= who.want/10 {
 			t.Fatalf("%s: year and sender filter left %d of %d documents", who.name, lib.Total, who.want)
 		}
+		web.get("/api/documents?account="+itoa(busy)).want(t, 200).into(t, &lib)
+		if lib.Total == 0 || lib.Total >= who.want/5 {
+			t.Fatalf("%s: the account filter left %d of %d documents", who.name, lib.Total, who.want)
+		}
+		facets := func(filter string) (out api.FacetsResponse) {
+			web.get("/api/facets?"+filter).want(t, 200).into(t, &out)
+			return out
+		}
+		// Each end of the range has to leave some of the account's documents out.
+		from, to := facets("account="+itoa(busy)+"&amount.from=100"), facets("account="+itoa(busy)+"&amount.to=400")
+		both := facets(underAccount)
+		if both.Total == 0 || from.Total >= lib.Total || to.Total >= lib.Total || both.Total >= from.Total || both.Total >= to.Total {
+			t.Fatalf("%s: of the account's %d documents the amounts left %d from, %d to and %d between", who.name, lib.Total, from.Total, to.Total, both.Total)
+		}
+		if len(both.Attributes) != 6 {
+			t.Fatalf("%s: %d attribute filters", who.name, len(both.Attributes))
+		}
 		for _, c := range []struct {
 			name, path string
 			budget     time.Duration
 		}{
+			{"listing by account", "/api/documents?account=" + itoa(busy), perfBudget},
+			{"facets under an account and an amount range", "/api/facets?" + underAccount, perfBudget},
 			{"listing", "/api/documents", perfBudget},
 			{"listing, newest first, filtered by year and sender", "/api/documents?year=2023&sender=7", perfBudget},
 			{"facets", "/api/facets", perfBudget},
@@ -161,6 +238,73 @@ func TestPerfLibraryOf5000DocumentsAnswersWithinTheBudget(t *testing.T) {
 			t.Logf("%-22s %-52s median of %d: %v", who.name, c.name, perfRuns, took.Round(time.Millisecond))
 			if took > c.budget {
 				t.Errorf("%s: %s took %v, budget %v", who.name, c.name, took, c.budget)
+			}
+		}
+	}
+
+	// Whether a reader of one collection may search by an account's typed name
+	// depends on every document of that account, so give one half the library.
+	r.exec(`UPDATE document_values SET value_id = ?1 WHERE document_id % 2 = 0
+		AND attribute_id = (SELECT attribute_id FROM attribute_values WHERE id = ?1)`, busy)
+	r.exec(`UPDATE attribute_values SET own_name = 'Narrowboat' WHERE id = ?`, busy)
+	must(t, r.app.DB.Write(t.Context(), func(tx *sql.Tx) error {
+		for id := 2; id <= perfDocuments; id += 2 {
+			if err := search.IndexDetails(t.Context(), tx, int64(id), search.Meta{Typed: []string{"Narrowboat"}}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	// The account is on other collections too, so only the owner is found the name.
+	var all, some api.DocumentsResponse
+	r.signedIn(alex).get("/api/documents?q=narrowboat&sort=best").want(t, 200).into(t, &all)
+	web := r.signedIn(jo)
+	var res *resp
+	took := median(func() { res = web.get("/api/documents?q=narrowboat&sort=best") })
+	res.want(t, 200).into(t, &some)
+	if all.Total != perfDocuments/2 || some.Total != 0 {
+		t.Fatalf("the typed name found %d documents for the owner and %d for a reader of one collection", all.Total, some.Total)
+	}
+	t.Logf("%-22s %-52s median of %d: %v", "one collection", "keyword search, a named account on many documents", perfRuns, took.Round(time.Millisecond))
+	if took > perfBudget {
+		t.Errorf("the search with a named account took %v, budget %v", took, perfBudget)
+	}
+
+	// What is typed is read on each key, so it is timed over pages of full length.
+	rng := rand.New(rand.NewSource(2))
+	page := func() string {
+		w := make([]string, 500)
+		for i := range w {
+			w[i] = perfWords[rng.Intn(len(perfWords))]
+		}
+		return strings.Join(w, " ")
+	}
+	must(t, r.app.DB.Write(t.Context(), func(tx *sql.Tx) error {
+		for id := 1; id <= perfDocuments; id++ {
+			if err := search.IndexPages(t.Context(), tx, int64(id), []search.PageText{{Page: 1, Text: page()}, {Page: 2, Text: page()}}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	for _, who := range []struct {
+		name string
+		u    person
+	}{{"owner of everything", alex}, {"one collection", jo}} {
+		web := r.signedIn(who.u)
+		for _, c := range []struct{ name, typed string }{
+			{"read, a misspelt word", "insurence"},                                     //nolint:misspell // misspelt on purpose
+			{"read, a misspelt word and a year", "how much was the insurence in 2023"}, //nolint:misspell // misspelt on purpose
+		} {
+			var got api.SearchReadResponse
+			took := median(func() { res = web.get("/api/search/read?q=" + url.QueryEscape(c.typed)) })
+			res.want(t, 200).into(t, &got)
+			if len(got.Mended) != 1 || got.Mended[0].To != "insurance" || len(got.Documents) == 0 {
+				t.Fatalf("%s: %q was read as %+v", who.name, c.typed, got)
+			}
+			t.Logf("%-22s %-52s median of %d: %v", who.name, c.name, perfRuns, took.Round(time.Millisecond))
+			if took > perfBudget {
+				t.Errorf("%s: %s took %v, budget %v", who.name, c.name, took, perfBudget)
 			}
 		}
 	}

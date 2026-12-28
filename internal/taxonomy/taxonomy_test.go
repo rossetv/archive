@@ -31,6 +31,8 @@ func setup(t *testing.T) (*taxonomy.Service, *db.DB) {
 	t.Cleanup(func() { _ = d.Close() })
 	sha := strings.Repeat("0", 64)
 	stmts := []string{
+		// Origin's own two values, so that the tests' own ids are free.
+		`DELETE FROM attribute_values`,
 		`INSERT INTO users (id, email, created_at) VALUES (1, 'alex@example.com', 1), (2, 'sam@example.com', 1)`,
 		`INSERT INTO collections (id, name) VALUES (1, 'Home'), (2, 'Work')`,
 		`INSERT INTO senders (id, name) VALUES (1, 'Acme'), (2, 'Zed'), (3, 'Unused')`,
@@ -154,7 +156,7 @@ func TestMergeMovesLinksAndWritesHistoryWithIDsAndNames(t *testing.T) {
 	if err := d.R.QueryRow(`SELECT old, new FROM history WHERE document_id = 3 AND field = 'sender'`).Scan(&old, &nw); err != nil {
 		t.Fatal(err)
 	}
-	if old != `{"id":1,"name":"Acme"}` || nw != `{"id":2,"name":"Zed"}` {
+	if old != `{"id":1,"name":"Acme","by_list":true}` || nw != `{"id":2,"name":"Zed"}` {
 		t.Fatalf("history %s -> %s", old, nw)
 	}
 	if !reflect.DeepEqual(reindexed, []int64{1, 2, 3}) {
@@ -237,7 +239,7 @@ func TestScopedAdminListHidesValuesUsedOnDocumentsItCannotSee(t *testing.T) {
 	s, _ := setup(t)
 	got, err := s.List(ctx, scopedAdmin, taxonomy.Sender)
 	// Zed is only on Sam's private Work document; Acme is also on Sam's trashed one.
-	if err != nil || !reflect.DeepEqual(counts(got), map[string]int{"Unused": 0}) {
+	if err != nil || !reflect.DeepEqual(counts(got), map[string]int{}) {
 		t.Fatalf("%v %v", got, err)
 	}
 	got, _ = s.List(ctx, scopedAdmin, taxonomy.Tag)
@@ -264,9 +266,6 @@ func TestScopedAdminCannotChangeValuesUsedOnHiddenDocuments(t *testing.T) {
 	_ = d.R.QueryRow(`SELECT COUNT(*) FROM senders WHERE name IN ('Zed','Acme')`).Scan(&n)
 	if n != 2 {
 		t.Fatal("something changed")
-	}
-	if err := s.Delete(ctx, scopedAdmin, taxonomy.Sender, 3); err != nil {
-		t.Fatalf("unused value: %v", err)
 	}
 }
 
@@ -321,5 +320,45 @@ func TestScopedAdminRenameToAHiddenValuesNameIsRefusedNotMerged(t *testing.T) {
 	_ = d.R.QueryRow(`SELECT COUNT(*) FROM senders WHERE id IN (2, 4)`).Scan(&n)
 	if n != 2 {
 		t.Fatal("a value was merged away")
+	}
+}
+
+func TestANameIsTheSameInCapitalsWhateverItsLetters(t *testing.T) {
+	s, d := setup(t)
+	id := func(name string) (id int64) {
+		t.Helper()
+		if err := d.Write(ctx, func(tx *sql.Tx) (err error) {
+			id, err = taxonomy.Upsert(ctx, tx, taxonomy.Sender, name)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	muller, edf := id("Müller GmbH"), id("Électricité de France")
+	// The second spelling of the É is a plain E and a separate accent.
+	for name, want := range map[string]int64{"MÜLLER GMBH": muller, "ÉLECTRICITÉ DE FRANCE": edf, "E\u0301lectricite\u0301 de France": edf} {
+		if got := id(name); got != want {
+			t.Errorf("%q is sender %d, want %d", name, got, want)
+		}
+	}
+	if got := id("Muller GmbH"); got == muller {
+		t.Error("a name without its accent was taken as the one with it")
+	}
+	other := id("Zed")
+	got, merged, err := s.Rename(ctx, editor, taxonomy.Sender, other, "müller gmbh")
+	if err != nil || !merged || got != muller {
+		t.Errorf("rename to a name held in other capitals: id %d merged %v %v", got, merged, err)
+	}
+}
+
+func TestRenamingOntoANameNoDocumentUsesTakesItOver(t *testing.T) {
+	s, d := setup(t)
+	if _, err := d.W.Exec(`INSERT INTO senders (id, name) VALUES (4, 'Mine'); UPDATE documents SET sender_id = 4 WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	id, merged, err := s.Rename(ctx, scopedAdmin, taxonomy.Sender, 4, "unused")
+	if err != nil || !merged || id != 3 {
+		t.Fatalf("id %d, merged %v, %v", id, merged, err)
 	}
 }

@@ -1,0 +1,4 @@
+-- A new install starts with the People rule that allows several people. A household
+-- that has begun keeps its list as it is: the new wording is offered with the defaults.
+UPDATE classification_rules SET text = 'People: The people are those the document is mainly about or issued to, such as the policy holder, the patient or the employee. Name several only when the document is about each of them, such as two owners named on a contract, not everybody it mentions, such as a doctor, an agent or someone who only signs it. Reuse an existing person when the name matches. Name nobody for documents about a household or a company, or when no one is named.'
+WHERE text = 'People: The person is the individual the document is mainly about or issued to, such as the policy holder, the patient or the employee. Reuse an existing person when the name matches. Leave it empty for documents about a household or a company, or when no one is named.' AND NOT EXISTS (SELECT 1 FROM users);

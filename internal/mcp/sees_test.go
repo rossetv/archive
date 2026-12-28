@@ -114,7 +114,12 @@ func TestPageImageShowsOnlyPagesThePersonMaySee(t *testing.T) {
 func TestLooksRightSettlesADocumentThatNeedsALook(t *testing.T) {
 	f := newFixture(t)
 	cs := f.session(t, f.Sam)
-	for step, args := range map[string]m{"retry": {"id": f.SamDoc}, "date": {"id": f.SamDoc, "no_date": true}} {
+	// In this order: the history keeps the "no date" entry for every later step.
+	for _, c := range []struct {
+		step string
+		args m
+	}{{"retry", m{"id": f.SamDoc}}, {"date", m{"id": f.SamDoc, "no_date": true}}} {
+		step, args := c.step, c.args
 		if _, err := f.DB.W.Exec(`UPDATE documents SET status = 'needs_look', step = ?, reason = 'check it' WHERE id = ?`, step, f.SamDoc); err != nil {
 			t.Fatal(err)
 		}
@@ -204,8 +209,7 @@ func TestEveryInputFieldIsDescribedAndFixedChoicesAreEnums(t *testing.T) {
 	}
 	for _, want := range []string{
 		"search_documents.mode", "search_documents.statuses", "list_documents.sort", "list_documents.statuses",
-		"list_filter_values.statuses", "bulk_edit.op", "rerun_documents.what", "create_value.kind",
-		"rename_value.kind", "merge_values.kind", "delete_value.kind",
+		"list_filter_values.statuses", "bulk_edit.op", "rerun_documents.what", "create_attribute.kind",
 	} {
 		if !enums[want] {
 			t.Errorf("%s is not an enum", want)

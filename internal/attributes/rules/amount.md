@@ -1,0 +1,1 @@
+What the document comes to, as printed: the total of a bill or a receipt, or the net pay of a payslip. One amount, with tax. Leave it empty when it has no total of its own, such as a letter that only mentions prices.

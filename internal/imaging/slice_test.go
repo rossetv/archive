@@ -106,3 +106,55 @@ func TestOnlyABaselineJPEGMayHoldFiftyMegapixels(t *testing.T) {
 		})
 	}
 }
+
+// frameHeader is a JPEG that ends where its first scan would start, each plane
+// at full size unless the first is sampled more finely.
+func frameHeader(t *testing.T, sof byte, w, h uint16, planes int, first byte) string {
+	t.Helper()
+	b := []byte{0xFF, 0xD8, 0xFF, sof, 0, byte(8 + 3*planes), 8}
+	b = binary.BigEndian.AppendUint16(b, h)
+	b = binary.BigEndian.AppendUint16(b, w)
+	b = append(b, byte(planes))
+	for i := range planes {
+		s := byte(0x11)
+		if i == 0 || (planes == 4 && i == 3) {
+			s = first
+		}
+		b = append(b, byte(i+1), s, 0)
+	}
+	b = append(b, 0xFF, 0xDA, 0, 2)
+	path := filepath.Join(t.TempDir(), "frame.jpg")
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestAPictureThatNeedsMoreMemoryThanThereIsIsRefusedBeforeDecoding(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		sof      byte
+		w, h     uint16
+		planes   int
+		sampling byte
+		refused  bool
+	}{
+		"progressive CMYK, 25 megapixels":            {0xC2, 5000, 5000, 4, 0x11, true},
+		"progressive CMYK, 25 megapixels, half tint": {0xC2, 5000, 5000, 4, 0x22, false},
+		"progressive colour, 25 megapixels":          {0xC2, 5000, 5000, 3, 0x11, false},
+		"progressive grey, 25 megapixels":            {0xC2, 5000, 5000, 1, 0x11, false},
+		"baseline CMYK, 25 megapixels":               {0xC0, 5000, 5000, 4, 0x11, false},
+		"a phone photo of 48 megapixels":             {0xC0, 8064, 6048, 3, 0x22, false},
+		"a grey scan of A4 at 600 dpi":               {0xC0, 4960, 7016, 1, 0x11, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, _, _, err := ToJPEG(context.Background(), nil, frameHeader(t, c.sof, c.w, c.h, c.planes, c.sampling), JPEG)
+			// There is no picture after the header, so whatever is let in turns out broken.
+			// A refusal for memory is also one for size, which callers record.
+			if err == nil || errors.Is(err, ErrTooHeavy) != c.refused || errors.Is(err, ErrTooLarge) != c.refused {
+				t.Fatalf("err = %v, want refused for memory: %v", err, c.refused)
+			}
+		})
+	}
+}

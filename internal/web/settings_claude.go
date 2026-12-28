@@ -27,8 +27,29 @@ func (s *settingsAPI) myClaude(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := api.MyClaudeResponse{Clients: []api.ConnectorClient{}}
-	if cfg, err := s.Store.SignIn(ctx); err == nil && cfg.Mode == settings.ModeCloudflare {
-		out.Mode = "sso"
+	cfg, err := s.Store.SignIn(ctx)
+	if err != nil {
+		settingsFail(w, err)
+		return
+	}
+	pub := s.publicURL(ctx)
+	// Archive signs Claude in only at a saved address; a gateway needs an audience for it.
+	out.SetUp = pub != ""
+	if cfg.Mode == settings.ModeCloudflare {
+		out.Mode, out.SetUp = "sso", cfg.MCPAudience != ""
+		people, err := s.claudePeople(ctx)
+		if err != nil {
+			settingsFail(w, err)
+			return
+		}
+		for _, x := range people {
+			if x.User.ID == me.UserID {
+				out.Connection = &x
+			}
+		}
+	}
+	if out.SetUp && pub != "" {
+		out.URL = pub + "/mcp"
 	}
 	for _, c := range cs {
 		if c.UserID == me.UserID {
@@ -64,4 +85,24 @@ func (s *settingsAPI) disconnectClaude(w http.ResponseWriter, r *http.Request, u
 	}
 	s.audit(r, seclog.SettingChanged, map[string]any{"setting": "claude_client_revoked", "client": id, "name": s.userName(r.Context(), user)})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// claudePeople lists who a gateway has signed Claude in for, latest used first.
+func (s *settingsAPI) claudePeople(ctx context.Context) ([]api.ConnectorRecent, error) {
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT u.id, u.name, c.since, c.last_used FROM claude_use c JOIN users u ON u.id = c.user_id
+		WHERE u.disabled = 0 ORDER BY c.last_used DESC, u.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []api.ConnectorRecent
+	for rows.Next() {
+		var id, since, last int64
+		var name string
+		if err := rows.Scan(&id, &name, &since, &last); err != nil {
+			return nil, err
+		}
+		out = append(out, api.ConnectorRecent{User: api.Ref{ID: id, Name: name}, Since: settingsTime(since), At: settingsTime(last)})
+	}
+	return out, rows.Err()
 }

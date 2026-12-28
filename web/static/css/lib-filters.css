@@ -1,0 +1,48 @@
+/* The date range, the left edge the rail shares, and the groups of the filter sheet. */
+.range { display: grid; gap: var(--space-6); padding-top: var(--space-8); }
+.range-f { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.range-f .field { width: 100%; min-width: 0; height: var(--size-control-small); padding-inline: var(--space-8); font-size: var(--font-size-footnote); }
+.facet .range, .facet .facet-chips { padding-inline: var(--space-12); }
+.facet .find { margin-inline: var(--space-12); }
+.facet .no-match { padding-inline: var(--space-12); }
+.facet-group .find { margin-bottom: var(--space-8); }
+.facet-group .more { align-self: center; min-height: var(--size-control); padding-inline: var(--space-4); font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); }
+.rail[inert], .rail [inert] { opacity: 0.45; }
+.facet-group .chip, .facet-chips .chip { max-width: 100%; height: auto; min-height: var(--size-control-small); white-space: normal; overflow-wrap: anywhere; text-align: left; }
+@media (pointer: coarse) { .facet-group .chip, .facet-chips .chip { min-height: var(--size-control); } }
+/* Only the choices scroll: the title and the buttons stay, so focusing a button cannot move the sheet. */
+.panel:has(> .filters) { overflow: hidden; }
+.filters { display: flex; flex-direction: column; min-height: 0; }
+.filters > .panel-body { min-height: 0; margin-inline: calc(var(--space-4) * -1); padding: var(--space-4); overflow-y: auto; overscroll-behavior: contain; }
+/* The choices fade out at the foot while more follows. */
+.filters > .panel-body.more-below { -webkit-mask-image: linear-gradient(#000 calc(100% - 24px), transparent); mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
+.filters > .panel-foot { position: static; }
+.panel > .filters > .panel-body :is(*, .chip) { scroll-margin-bottom: 0; }
+.sheet-label { display: flex; justify-content: space-between; }
+.sheet-label button { color: var(--colour-accent); }
+@media (pointer: coarse) {
+  .range-f .field, .facet-group .find .field, .facet .find .field { height: var(--size-touch); font-size: var(--font-size-field-touch); }
+  .facet-item, .years button { height: var(--size-touch); }
+}
+.active-chips .chip { max-width: 100%; min-width: 0; }
+
+/* What the household added: a line each until opened. */
+.own-slot { display: contents; }
+.own-slot > .facet:not([hidden]) ~ .facet:not([hidden]) { margin-top: calc(var(--space-12) * -1); }
+.own h3 { padding: 0; }
+.own .own-h { display: flex; align-items: center; justify-content: space-between; flex: 1; min-width: 0; min-height: var(--size-control-small); padding: 0 var(--space-12); border-radius: var(--radius-field); font-size: var(--font-size-caption); font-weight: var(--font-weight-medium); color: var(--colour-text-tertiary); text-align: left; }
+.own h3 button:not(.own-h) { padding-right: var(--space-12); }
+.own .own-h:hover { background-color: var(--colour-fill-hover); color: var(--colour-text-primary); }
+.own .own-h > .i { transition: rotate var(--duration-standard) var(--easing-spring); }
+.own .own-h[aria-expanded='true'] > .i { rotate: 180deg; }
+.own:has(.own-h[aria-expanded='false']) > .own-body { display: none; }
+.own .own-body > .range { padding-top: var(--space-4); }
+:is(.facet-item .lbl, .value-hit .name):has(.id) { display: flex; }
+:is(.facet-item .lbl, .value-hit .name) .of { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
+:is(.facet-item .lbl, .value-hit .name) .id { flex: none; white-space: pre; font-variant-numeric: tabular-nums; }
+.facet-group.own .own-h { min-height: var(--size-touch); margin: calc(var(--space-8) * -1) 0; padding: 0; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); }
+.facet-group.own h3 button:not(.own-h) { padding: 0; font-size: var(--font-size-footnote); font-weight: var(--font-weight-regular); }
+.facet-group.own .own-body:has(> .row-flex) { padding-top: var(--space-4); }
+.facet-group.own .own-h:hover { background: none; }
+.facet-group.own .range { grid-template-columns: 1fr 1fr; }
+@media (prefers-reduced-motion: reduce) { .own .own-h > .i { transition: none; } }

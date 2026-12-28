@@ -8,6 +8,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"iter"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,12 +18,19 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/rossetv/archive/internal/db"
 )
 
 // pageStride makes the FTS rowid document_id*pageStride+page; page 0 holds
 // the title, sender, tags and notes, pages 1 and up hold the text. fts_extra
 // holds, under the same rowid, other spellings to be found by; never shown.
-const pageStride = 100000
+// Under ownRow it holds the names typed over the document's accounts, apart
+// because not everybody is found them by.
+const (
+	pageStride = 100000
+	ownRow     = pageStride - 1
+)
 
 // DBTX is what reads need; both *sql.DB and *sql.Tx satisfy it.
 type DBTX interface {
@@ -37,14 +46,18 @@ type PageText struct {
 
 // Meta is what a document is found by besides its text. Date is YYYY-MM-DD.
 type Meta struct {
-	Title, Sender      string
-	Tags               []string
-	Notes              string
-	Type, Person, Date string
+	Title, Sender string
+	Tags          []string
+	Notes         string
+	Type          string
+	People        []string
+	Date          string
+	Others        []string // what the household's other attributes hold
+	Typed         []string // the names typed over its accounts
 }
 
 // IndexMeta writes (or replaces) the page-0 row of a document that has no
-// type, person or date yet.
+// type, people or date yet.
 func IndexMeta(ctx context.Context, tx *sql.Tx, docID int64, title, sender string, tags []string, notes string) error {
 	return IndexDetails(ctx, tx, docID, Meta{Title: title, Sender: sender, Tags: tags, Notes: notes})
 }
@@ -52,14 +65,18 @@ func IndexMeta(ctx context.Context, tx *sql.Tx, docID int64, title, sender strin
 // IndexDetails writes (or replaces) the page-0 row of a document.
 func IndexDetails(ctx context.Context, tx *sql.Tx, docID int64, m Meta) error {
 	rid := docID * pageStride
-	for _, q := range []string{`DELETE FROM fts WHERE rowid = ?`, `DELETE FROM fts_extra WHERE rowid = ?`} {
-		if _, err := tx.ExecContext(ctx, q, rid); err != nil {
+	for _, q := range []string{`DELETE FROM fts WHERE rowid IN (?, ?)`, `DELETE FROM fts_extra WHERE rowid IN (?, ?)`} {
+		if _, err := tx.ExecContext(ctx, q, rid, rid+ownRow); err != nil {
 			return fmt.Errorf("search: clear meta: %w", err)
 		}
 	}
 	tags := strings.Join(m.Tags, " ")
+	name, subject, err := arrived(ctx, tx, docID)
+	if err != nil {
+		return err
+	}
 	// One field a line: words are only ever joined within a line.
-	extra := []string{spellings(strings.Join([]string{m.Title, m.Sender, strings.Join(m.Tags, "\n"), m.Notes, m.Type, m.Person}, "\n")), m.Type, m.Person}
+	extra := []string{spellings(strings.Join([]string{m.Title, m.Sender, strings.Join(m.Tags, "\n"), m.Notes, m.Type, strings.Join(m.People, "\n"), strings.Join(m.Others, "\n"), name, subject}, "\n")), m.Type, strings.Join(m.People, " "), strings.Join(m.Others, " "), name, subject}
 	if d, err := time.Parse(time.DateOnly, m.Date); err == nil {
 		// The last four are the date typed in numbers, joined.
 		extra = append(extra, d.Format("2006 01 1 January 02 2 02012006 020106 212006 2106"))
@@ -68,7 +85,24 @@ func IndexDetails(ctx context.Context, tx *sql.Tx, docID int64, m Meta) error {
 		rid, m.Title, m.Sender, tags, m.Notes); err != nil {
 		return fmt.Errorf("search: write meta: %w", err)
 	}
+	typed := strings.Join(m.Typed, "\n")
+	if err := writeExtra(ctx, tx, rid+ownRow, strings.TrimSpace(spellings(typed)+" "+strings.Join(m.Typed, " "))); err != nil {
+		return err
+	}
 	return writeExtra(ctx, tx, rid, strings.Join(extra, " "))
+}
+
+// arrived is what a document was called as it came in: its file name, without
+// the extension, and the subject of the mail that brought it.
+func arrived(ctx context.Context, tx *sql.Tx, docID int64) (name, subject string, err error) {
+	var detail string
+	err = tx.QueryRowContext(ctx, `SELECT filename, CASE source WHEN 'email' THEN source_detail ELSE '' END FROM documents WHERE id = ?`, docID).Scan(&name, &detail)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", "", fmt.Errorf("search: read file name: %w", err)
+	}
+	// The line before the subject is who sent it.
+	_, subject, _ = strings.Cut(detail, "\n")
+	return strings.TrimSuffix(name, path.Ext(name)), subject, nil
 }
 
 func writeExtra(ctx context.Context, tx *sql.Tx, rid int64, extra string) error {
@@ -83,14 +117,28 @@ func writeExtra(ctx context.Context, tx *sql.Tx, rid int64, extra string) error 
 
 // IndexPages replaces all text rows (pages 1 and up) of a document.
 func IndexPages(ctx context.Context, tx *sql.Tx, docID int64, pages []PageText) error {
+	return IndexEach(ctx, tx, docID, func(yield func(PageText, error) bool) {
+		for _, p := range pages {
+			if !yield(p, nil) {
+				return
+			}
+		}
+	})
+}
+
+// IndexEach is IndexPages for pages that are read as they are indexed.
+func IndexEach(ctx context.Context, tx *sql.Tx, docID int64, pages iter.Seq2[PageText, error]) error {
 	base := docID * pageStride
 	for _, q := range []string{`DELETE FROM fts WHERE rowid BETWEEN ? AND ?`, `DELETE FROM fts_extra WHERE rowid BETWEEN ? AND ?`} {
-		if _, err := tx.ExecContext(ctx, q, base+1, base+pageStride-1); err != nil {
+		if _, err := tx.ExecContext(ctx, q, base+1, base+ownRow-1); err != nil {
 			return fmt.Errorf("search: clear pages: %w", err)
 		}
 	}
-	for _, p := range pages {
-		if p.Page < 1 || p.Page >= pageStride {
+	for p, err := range pages {
+		if err != nil {
+			return err
+		}
+		if p.Page < 1 || p.Page >= ownRow {
 			return fmt.Errorf("search: page %d out of range", p.Page)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO fts (rowid, title, sender, tags, notes, text) VALUES (?,'','','','',?)`,
@@ -117,35 +165,26 @@ func CountPages(ctx context.Context, tx *sql.Tx, docID int64) (n int, err error)
 // their text.
 func RespellPages(ctx context.Context, tx *sql.Tx, docID int64) error {
 	base := docID * pageStride
-	rows, err := tx.QueryContext(ctx, `SELECT rowid, text FROM fts WHERE rowid BETWEEN ? AND ?`, base+1, base+pageStride-1)
-	if err != nil {
-		return fmt.Errorf("search: read pages: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	extra := map[int64]string{}
-	for rows.Next() {
-		var rid int64
-		var text string
-		if err := rows.Scan(&rid, &text); err != nil {
-			return fmt.Errorf("search: read pages: %w", err)
-		}
-		extra[rid] = spellings(text)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return fmt.Errorf("search: read pages: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM fts_extra WHERE rowid BETWEEN ? AND ?`, base+1, base+pageStride-1); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM fts_extra WHERE rowid BETWEEN ? AND ?`, base+1, base+ownRow-1); err != nil {
 		return fmt.Errorf("search: respell pages: %w", err)
 	}
-	for rid, x := range extra {
-		if err := writeExtra(ctx, tx, rid, x); err != nil {
+	// One page at a time, so that the text of a long document is never held whole.
+	for rid := base; ; {
+		var text string
+		err := tx.QueryRowContext(ctx, `SELECT rowid, text FROM fts WHERE rowid > ? AND rowid < ? ORDER BY rowid LIMIT 1`, rid, base+pageStride).Scan(&rid, &text)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("search: read pages: %w", err)
+		}
+		if err := writeExtra(ctx, tx, rid, spellings(text)); err != nil {
 			return err
 		}
 	}
-	return nil
 }
 
-// Remove deletes every FTS row and every embedding of a document.
+// Remove deletes every FTS row, embedding and passage of a document.
 func Remove(ctx context.Context, tx *sql.Tx, docID int64) error {
 	base := docID * pageStride
 	for _, q := range []string{`DELETE FROM fts WHERE rowid BETWEEN ? AND ?`, `DELETE FROM fts_extra WHERE rowid BETWEEN ? AND ?`} {
@@ -155,6 +194,9 @@ func Remove(ctx context.Context, tx *sql.Tx, docID int64) error {
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM embeddings WHERE document_id = ?`, docID); err != nil {
 		return fmt.Errorf("search: remove embeddings: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM passages WHERE document_id = ?`, docID); err != nil {
+		return fmt.Errorf("search: remove passages: %w", err)
 	}
 	return nil
 }
@@ -204,16 +246,42 @@ func chains(ws []word, joined func(a, b word) bool) [][]word {
 }
 
 // punctuated reports whether b is stuck to the word before it, as in
-// Sainsbury's, e-mail, J.P. and AB/1234.
+// Sainsbury's, e-mail, J.P., AB/1234, 42,50 and a word broken over two lines.
 func punctuated(a, b word) bool {
 	r, n := utf8.DecodeRuneInString(b.sep)
-	return n == len(b.sep) && strings.ContainsRune("'’-‐‑._/", r) || thousands(a, b)
+	return n == len(b.sep) && strings.ContainsRune("'’-‐‑._/", r) || lineBroken(b.sep) || thousands(a, b) || decimal(a, b)
+}
+
+// lineBroken reports whether sep is where a word was split at the end of a
+// line: a hyphen and the break, a soft hyphen, or what PDFium puts for one.
+func lineBroken(sep string) bool {
+	switch mark := strings.Trim(sep, "\r\n"); mark {
+	case "\x02", "\u00ad":
+		return true
+	case "-", "‐":
+		return mark != sep
+	}
+	return false
+}
+
+func digits(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsDigit(r) })
 }
 
 // thousands reports whether b follows a comma inside a number, as in 2,314.
 func thousands(a, b word) bool {
-	other := func(r rune) bool { return !unicode.IsDigit(r) }
-	return b.sep == "," && len(b.text) == 3 && !strings.ContainsFunc(a.text, other) && !strings.ContainsFunc(b.text, other)
+	return b.sep == "," && len(b.text) == 3 && digits(a.text) && digits(b.text)
+}
+
+// decimal reports whether b is the pence of an amount written with a comma.
+func decimal(a, b word) bool {
+	return b.sep == "," && len(b.text) == 2 && digits(a.text) && digits(b.text)
+}
+
+// spaced reports whether sep is one space of any width.
+func spaced(sep string) bool {
+	r, n := utf8.DecodeRuneInString(sep)
+	return n == len(sep) && unicode.Is(unicode.Zs, r)
 }
 
 func hasDigit(w word) bool { return strings.ContainsFunc(w.text, unicode.IsDigit) }
@@ -225,7 +293,7 @@ func numbered(letters func(string) bool) func(a, b word) bool {
 		return hasDigit(w) || utf8.RuneCountInString(w.text) <= 4 && letters(w.text)
 	}
 	return func(a, b word) bool {
-		return (b.sep == " " || punctuated(a, b)) && group(a) && group(b)
+		return (spaced(b.sep) || punctuated(a, b)) && group(a) && group(b)
 	}
 }
 
@@ -309,42 +377,65 @@ func eachSpelling(ws []word, yield func(string, []word)) {
 		if len(run) > 1 {
 			s := join(run)
 			yield(s, run)
+			if stroked(s) {
+				yield(db.Fold(s), run)
+			}
 			if reference(run) {
 				endings(s, run)
 			}
 		}
 	}
 	for i, w := range ws {
+		if stroked(w.text) {
+			yield(db.Fold(w.text), ws[i:i+1])
+		}
 		endings(w.text, ws[i:i+1])
 		if day := dayOf(w.text); day != "" {
 			yield(day, ws[i:i+1])
 		}
 	}
-	for _, c := range chains(ws, punctuated) {
-		joined(c)
+	// An amount may be typed without its pence, so numbers are also joined short
+	// of them.
+	pence := []bool{false, true}
+	upTo := func(without bool, f func(a, b word) bool) func(a, b word) bool {
+		return func(a, b word) bool { return f(a, b) && (!without || !decimal(a, b)) }
+	}
+	for _, without := range pence {
+		for _, c := range chains(ws, upTo(without, punctuated)) {
+			joined(c)
+		}
 	}
 	// An amount may be typed without its pence.
 	for _, c := range chains(ws, thousands) {
 		joined(c)
 	}
 	upper := func(s string) bool { return strings.ToUpper(s) == s }
-	for _, run := range chains(ws, numbered(upper)) {
-		first := slices.IndexFunc(run, hasDigit)
-		if first < 0 {
-			continue
-		}
-		// A label such as IBAN may stand before the number, so it also starts
-		// at its first digit and where an IBAN does.
-		for i, w := range run {
-			if i == 0 || i == first || ibanStart(w.text) {
-				joined(run[i:min(len(run), i+maxGroups)])
+	for _, without := range pence {
+		for _, run := range chains(ws, upTo(without, numbered(upper))) {
+			first := slices.IndexFunc(run, hasDigit)
+			if first < 0 {
+				continue
+			}
+			// A label such as IBAN may stand before the number, so it also starts
+			// at its first digit and where an IBAN does.
+			for i, w := range run {
+				if i == 0 || i == first || ibanStart(w.text) {
+					joined(run[i:min(len(run), i+maxGroups)])
+				}
 			}
 		}
 	}
 }
 
-// fold drops case and accents, as the index does.
-func fold(s string) string {
+// stroked reports whether s holds a letter, such as ł or ß, that the index
+// cannot reduce to plain letters by itself.
+func stroked(s string) bool {
+	ascii := func(r rune) bool { return r < utf8.RuneSelf }
+	return strings.IndexFunc(s, func(r rune) bool { return !ascii(r) }) >= 0 && db.Fold(s) != unaccented(s)
+}
+
+// unaccented drops case and accents, as the index does.
+func unaccented(s string) string {
 	return strings.ToLower(strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Mn, r) {
 			return -1
@@ -383,10 +474,10 @@ func printed(text string, fs, whole []form) [][2]int {
 func matcher(fs []form) func(string) bool {
 	want := make([]form, len(fs))
 	for i, f := range fs {
-		want[i] = form{fold(f.text), f.prefix}
+		want[i] = form{db.Fold(f.text), f.prefix}
 	}
 	return func(s string) bool {
-		s = fold(s)
+		s = db.Fold(s)
 		return slices.ContainsFunc(want, func(f form) bool { return s == f.text || f.prefix && strings.HasPrefix(s, f.text) })
 	}
 }

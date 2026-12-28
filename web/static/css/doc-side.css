@@ -1,0 +1,142 @@
+/* The document's details column. */
+.doc-title.readonly { cursor: default; }
+/* The save pill hangs at the title's foot, in the gap below, so that it takes no room and moves nothing. */
+.doc-head { position: relative; }
+#savepill { position: absolute; top: 100%; right: 0; pointer-events: none; }
+.along #savepill { position: static; }
+/* In the sheet its room is kept under the title, so that it covers nothing and moves nothing. */
+/* The head stays, so that "Saving" and "Saved" are seen wherever the sheet is read. */
+.doc-sheet { --head-top: var(--pad); --head-side: var(--pad); }
+@media (width < 700px) { .doc-sheet { --head-top: var(--space-8); --head-side: var(--space-20); } }
+.doc-sheet .panel-head { position: sticky; top: calc(-1 * var(--head-top)); z-index: 1; margin: calc(-1 * var(--head-top)) calc(-1 * var(--head-side)) 0; padding: var(--head-top) var(--head-side) var(--size-control-small); background: var(--glass-tint-solid); }
+.sheet-pill { position: absolute; bottom: 0; right: var(--head-side); }
+/* What is brought into view must come out from under that head. */
+.doc-sheet .panel-body * { scroll-margin-top: var(--space-96); }
+.unsaved > span { min-width: 0; overflow-wrap: anywhere; }
+/* The title's field reaches past the column on both sides, and the scrolling panel must hold it. */
+@media (width >= 1100px) { .docframe .doc-side { padding-inline: var(--space-8); } }
+.field.auto { width: auto; }
+.picker { display: contents; }
+.tag-add .field { width: 170px; border-radius: 999px; }
+.doc-title:not(.unfolded) { max-height: calc(4lh + 2 * var(--space-4)); }
+h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
+.tags-edit .chip:not(.outline) { flex: 0 1 auto; min-width: 0; }
+.chip .t { overflow: hidden; text-overflow: ellipsis; line-height: var(--line-height-body); }
+.tags-edit a.t { color: inherit; }
+.tags-edit a.t:hover { color: var(--colour-accent); text-decoration: none; }
+.chip .x { flex: none; }
+.unsaved { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-8); margin-top: var(--space-4); color: var(--colour-bad); font-size: var(--font-size-callout); }
+.awaiting { padding: var(--space-8) 0; border-bottom: 1px solid var(--colour-line); color: var(--colour-text-secondary); font-size: var(--font-size-callout); }
+.history .what { overflow-wrap: anywhere; }
+.history .ev > div { min-width: 0; }
+.callout .confirm .spinner { border-color: currentColor; border-top-color: transparent; }
+@media (pointer: coarse) { .callout .c-actions .btn { height: var(--size-touch); } }
+[data-key='note'] textarea.field { min-height: var(--size-touch); resize: none; overflow: hidden; }
+.drow .v.file { flex-direction: column; align-items: flex-end; }
+.file .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file small { font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); white-space: nowrap; }
+.callout .said { margin-top: var(--space-4); color: var(--colour-text-tertiary); font-size: var(--font-size-footnote); overflow-wrap: anywhere; }
+.ev-fold { width: 100%; text-align: left; }
+.ev-fold .what, .ev-fold .who { display: block; }
+.ev-fold > .i { align-self: center; color: var(--colour-text-tertiary); transition: rotate var(--duration-standard) var(--easing-spring); }
+.ev-fold[aria-expanded='true'] > .i { rotate: 180deg; }
+.fold { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows var(--duration-standard) var(--easing-spring), visibility var(--duration-standard); }
+/* Wider than the rows, so that a focused Undo's ring is not cut off. */
+.fold > div { min-height: 0; overflow: hidden; margin-inline: calc(var(--space-4) * -1); padding-inline: var(--space-4); }
+.ev-fold[aria-expanded='true'] + .fold { grid-template-rows: 1fr; visibility: visible; }
+/* The line down the marks runs on past a group, unless the history ends there. */
+.ev-group > .fold .ev:last-child::before { display: block; }
+.ev-group:last-child .fold .ev:last-child::before, .ev-group:last-child > .ev-fold[aria-expanded='false']::before { display: none; }
+
+/* The history, folded away with the file's name and how it came in. */
+.past { border-top: 1px solid var(--colour-line); }
+.past > .section-h { margin: 0; }
+.history-h { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--size-touch); font-size: var(--font-size-callout); font-weight: var(--font-weight-medium); color: var(--colour-text-secondary); text-align: left; }
+.history-h > .i { transition: rotate var(--duration-standard) var(--easing-spring); }
+.history-h[aria-expanded='true'] > .i { rotate: 180deg; }
+.past:has(.history-h[aria-expanded='true']) > .fold { grid-template-rows: 1fr; visibility: visible; }
+/* A group left open inside a folded history must not come with it. */
+.past:not(:has(.history-h[aria-expanded='true'])) .fold .fold { visibility: hidden; }
+/* After every transition it takes away. */
+@media (prefers-reduced-motion: reduce) { .fold, .ev-fold > .i, .history-h > .i { transition: none; } }
+
+/* The way back and along the list. */
+.along { display: flex; align-items: center; justify-content: space-between; min-height: var(--size-touch); }
+.along .back { display: inline-flex; align-items: center; gap: var(--space-4); min-height: var(--size-touch); margin-left: calc(var(--space-4) * -1); font-size: var(--font-size-callout); font-weight: var(--font-weight-medium); color: var(--colour-text-secondary); }
+.along .back:hover { color: var(--colour-text-primary); text-decoration: none; }
+.along-n { display: flex; align-items: center; gap: var(--space-4); margin-right: calc(var(--space-8) * -1); font-size: var(--font-size-callout); color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.along-n .icon-btn[aria-disabled='true'] { opacity: var(--opacity-disabled); cursor: default; background: none; }
+.acts-row { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-4); }
+.acts-row .btn { margin-right: auto; }
+@media (pointer: coarse) { :is(.along, .acts-row) .icon-btn { width: var(--size-touch); height: var(--size-touch); } }
+
+/* Beside the paper and in the sheet, a value stands after its name. */
+.docframe.one > .doc-side:empty { display: none; }
+.docframe.one > .doc-side > .along { margin-bottom: calc(var(--space-12) - var(--space-20)); }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 0; min-height: 37px; padding: 0; border: 0; }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow .k { font-size: var(--font-size-callout); color: var(--colour-text-tertiary); }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow .v { align-items: center; justify-content: flex-start; text-align: left; }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow .v.file { align-items: flex-start; justify-content: center; }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow .edit { width: calc(100% + 10px); min-height: 37px; margin: 0 0 0 -10px; padding: 0 10px; text-align: left; }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow :is(input.field, select.field) { max-width: 100%; }
+@media (pointer: coarse) { :is(.docframe.one > .doc-side, .doc-sheet) .drow :is(.edit, .v) { min-height: var(--size-touch); } }
+:is(.docframe.one > .doc-side, .doc-sheet) > :is([data-key='tags'], [data-key='note']),
+.doc-sheet .panel-body > :is([data-key='tags'], [data-key='note']) { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: start; margin-top: calc(var(--space-20) * -1); }
+:is(.docframe.one > .doc-side, .doc-sheet) :is([data-key='people'], .own-set) { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: start; }
+:is(.docframe.one > .doc-side, .doc-sheet) [data-key] > .section-h { margin: 0; padding: var(--space-8) 0; font-size: var(--font-size-callout); font-weight: var(--font-weight-regular); letter-spacing: 0; color: var(--colour-text-tertiary); }
+:is(.docframe.one > .doc-side, .doc-sheet) .past > .section-h { padding: 0; }
+:is(.docframe.one > .doc-side, .doc-sheet) :is([data-key='tags'], [data-key='people'], .own-set) .tags-edit { padding: var(--space-4) 0; }
+:is(.docframe.one > .doc-side, .doc-sheet) :is([data-key='tags'], [data-key='people'], [data-key='note'], .own-set) > .unsaved { grid-column: 2; }
+:is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] > p.t2 { padding: var(--space-8) 0; overflow-wrap: anywhere; }
+:is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] textarea.field:not(:focus) { background: none; box-shadow: none; }
+:is(.docframe.one > .doc-side, .doc-sheet) [data-key='note'] textarea.field { width: calc(100% + 10px); margin-left: -10px; padding: var(--space-8) 10px; }
+.doc-sheet .panel-body { gap: var(--space-20); margin-top: 0; }
+/* A long title must not take the sheet; it is whole above the paper. */
+.doc-sheet h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+
+/* The documents that share a value: beside it where there is room and the row is pointed at; under an ID, always.
+   Hidden, it is transparent and not gone, so that Tab reaches it and nothing moves. */
+.drow .see-all { position: relative; flex: none; margin-left: auto; padding-left: var(--space-8); font-size: var(--font-size-footnote); color: var(--colour-text-tertiary); white-space: nowrap; }
+.drow .see-all::after { content: ''; position: absolute; inset: -12px -8px; }
+.drow .see-all:hover { color: var(--colour-accent); }
+.drow:not(.has-under) .see-all { opacity: 0; transition: opacity var(--duration-quick) var(--easing-out); }
+.drow:is(:hover, :focus-within) .see-all { opacity: 1; }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow:has(.see-all) .edit { width: auto; min-width: 0; }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow.has-under { align-items: start; padding-bottom: var(--space-6); }
+.drow.has-under .k { line-height: 37px; }
+.drow.has-under .v { flex-wrap: wrap; }
+.drow.has-under .edit { flex: 0 1 auto; max-width: calc(100% - 28px + 6px); }
+/* Without the right to edit, the value stands as high as the button it replaces. */
+.drow.has-under .ro { display: flex; align-items: center; min-height: 37px; margin-right: var(--space-4); }
+@media (pointer: coarse) { .drow.has-under .ro { min-height: var(--size-touch); } }
+.drow.has-under .see-all { flex: 1 0 100%; margin: -6px 0 0; padding: 0; text-align: left; }
+.drow.has-under .see-all::after { inset: -6px -8px -10px; right: auto; width: 100px; }
+.copy-id { flex: none; color: var(--colour-text-tertiary); }
+.copy-id.copied { color: var(--colour-ok); }
+:is(.docframe.one > .doc-side, .doc-sheet) > .add-own, .doc-sheet .panel-body > .add-own { margin-top: calc(var(--space-20) * -1); padding-top: var(--space-4); }
+:is(.docframe.one > .doc-side, .doc-sheet) .drow .v { font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { .drow.has-under .k { line-height: var(--size-touch); } .drow:not(.has-under) .see-all { opacity: 1; } }
+/* Under a finger each way to the rest of the documents is as big as a control. */
+@media (pointer: coarse) {
+  .drow:not(.has-under) .see-all::after { inset: calc((100% - var(--size-touch)) / 2) -8px; }
+  /* Under an ID it grows downwards only, into room the row makes, to stay off the value above. */
+  :is(.docframe.one > .doc-side, .doc-sheet) .drow.has-under { padding-bottom: calc(var(--space-24) + var(--space-2)); }
+  .drow.has-under .see-all { margin-top: 0; }
+  .drow.has-under .see-all::after { top: 0; bottom: calc(100% - var(--size-touch)); }
+  /* A name in a tag takes the tag's left edge with it and reaches past it above and below, clear of the cross. */
+  .tags-edit a.t { min-width: var(--size-touch); margin: calc(var(--space-12) * -1) 0 calc(var(--space-12) * -1) calc(var(--space-14) * -1); padding: var(--space-12) 0 var(--space-12) var(--space-14); }
+  .tags-edit .chip:not(.has-x) a.t { margin-right: calc(var(--space-14) * -1); padding-right: var(--space-14); }
+  .tags-edit a.t + .x { margin-left: var(--space-8); }
+}
+@media print { .add-own, .copy-id { display: none; } }
+
+/* Above the paper on a narrow window. */
+.doc-top > div { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+.summary { display: flex; align-items: center; gap: var(--space-4); width: 100%; min-height: var(--size-touch); margin: calc(var(--space-8) * -1) 0; font-size: var(--font-size-callout); color: var(--colour-text-secondary); text-align: left; }
+.summary > .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.summary > .flag { flex: none; color: var(--colour-bad); }
+.summary > .i { flex: none; color: var(--colour-text-tertiary); }
+
+/* A household's rule can be long: "Add attribute" gives each choice one line of it. */
+.on-doc .drop .m-item > span { min-width: 0; }
+.on-doc .drop .m-item small { max-width: 56ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

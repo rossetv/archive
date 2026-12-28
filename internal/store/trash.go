@@ -2,12 +2,17 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/limits"
@@ -26,7 +31,10 @@ func (e *editor) moveToTrash(id int64) error {
 	}
 	_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET trashed_at = ?, trashed_by = ?, trashed_via_claude = ?, updated_at = ? WHERE id = ?",
 		e.now, by, e.p.ViaClaude, e.now, id)
-	return err
+	if err != nil {
+		return err
+	}
+	return e.log(id, fieldTrash, nil, jsonString("trashed"))
 }
 
 // MoveToTrash puts a live document in the Trash; Restore brings it back.
@@ -102,10 +110,55 @@ func (s *Store) DeleteForever(ctx context.Context, p authz.Principal, id int64, 
 	return s.db.Write(ctx, func(tx *sql.Tx) error { return s.newEditor(ctx, tx, p, "").deleteForever(id) })
 }
 
+// trashed returns the documents p sees in the Trash and their mark: a digest of
+// each one's id and the time it was put there.
+func trashed(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, p authz.Principal) (ids []int64, mark string, err error) {
+	vis, args := authz.Visible(p, "d", authz.InTrash)
+	//nolint:gosec // vis is built by authz.Visible
+	rs, err := q.QueryContext(ctx, "SELECT d.id, d.trashed_at FROM documents d WHERE "+vis+" ORDER BY d.id", args...)
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { _ = rs.Close() }()
+	sum := sha256.New()
+	var row [16]byte
+	for rs.Next() {
+		var id, at int64
+		if err := rs.Scan(&id, &at); err != nil {
+			return nil, "", err
+		}
+		ids = append(ids, id)
+		binary.BigEndian.PutUint64(row[:8], uint64(id)) //nolint:gosec // only hashed
+		binary.BigEndian.PutUint64(row[8:], uint64(at)) //nolint:gosec // only hashed
+		sum.Write(row[:])
+	}
+	return ids, hex.EncodeToString(sum.Sum(nil)[:16]), rs.Err()
+}
+
+// TrashMark is what EmptyTrash takes to delete only what a listing of the Trash
+// showed. Read it before the listing.
+func (s *Store) TrashMark(ctx context.Context, p authz.Principal) (string, error) {
+	if !canSeeTrash(p) {
+		return "", ErrForbidden
+	}
+	_, mark, err := trashed(ctx, s.db.R, p)
+	return mark, err
+}
+
+// TrashChangedError refuses to empty a Trash that no longer holds what was listed.
+type TrashChangedError struct{ Now int }
+
+func (e *TrashChangedError) Error() string {
+	return fmt.Sprintf("nothing was deleted. Reload the page to see what the Trash holds now (%d), then empty it.", e.Now)
+}
+
 // EmptyTrash deletes for good every trashed document p may see and returns
-// how many. stepUp says the caller verified and consumed a step-up grant for
-// empty_trash.
-func (s *Store) EmptyTrash(ctx context.Context, p authz.Principal, stepUp bool) (int, error) {
+// how many. seen is the TrashMark of what the person was shown; if the Trash
+// holds other than that, nothing is deleted. stepUp says the caller verified and
+// consumed a step-up grant for empty_trash.
+func (s *Store) EmptyTrash(ctx context.Context, p authz.Principal, seen string, stepUp bool) (int, error) {
 	if err := need(p, authz.EmptyTrash); err != nil {
 		return 0, err
 	}
@@ -115,23 +168,12 @@ func (s *Store) EmptyTrash(ctx context.Context, p authz.Principal, stepUp bool) 
 	n := 0
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		n = 0
-		vis, args := authz.Visible(p, "d", authz.InTrash)
-		//nolint:gosec // vis is built by authz.Visible
-		rs, err := tx.QueryContext(ctx, "SELECT d.id FROM documents d WHERE "+vis+" ORDER BY d.id", args...)
+		ids, mark, err := trashed(ctx, tx, p)
 		if err != nil {
 			return err
 		}
-		var ids []int64
-		for rs.Next() {
-			var id int64
-			if err := rs.Scan(&id); err != nil {
-				_ = rs.Close()
-				return err
-			}
-			ids = append(ids, id)
-		}
-		if err := rs.Close(); err != nil {
-			return err
+		if len(ids) > 0 && seen != mark {
+			return &TrashChangedError{Now: len(ids)}
 		}
 		e := s.newEditor(ctx, tx, p, "")
 		for _, id := range ids {
@@ -176,6 +218,10 @@ func (s *Store) TrashPage(ctx context.Context, p authz.Principal, cursor string,
 		FROM documents d LEFT JOIN senders s ON s.id = d.sender_id LEFT JOIN types t ON t.id = d.type_id
 		LEFT JOIN users u ON u.id = d.trashed_by
 		WHERE ` + where + ` ORDER BY d.trashed_at DESC, d.id DESC LIMIT ?`
+	set, err := attributes.Load(ctx, s.db.R)
+	if err != nil {
+		return out, "", err
+	}
 	rs, err := s.db.R.QueryContext(ctx, q, append(args, limit+1)...)
 	if err != nil {
 		return out, "", err
@@ -203,7 +249,13 @@ func (s *Store) TrashPage(ctx context.Context, p authz.Principal, cursor string,
 		if r.MovedBy == "" && !viaClaude {
 			r.MovedBy = "a removed user"
 		}
-		r.Date, r.Sender, r.Type = date.String, ref(sID, sName), ref(tID, tName)
+		r.Date = date.String
+		if set.On("sender") {
+			r.Sender = ref(sID, sName)
+		}
+		if set.On("type") {
+			r.Type = ref(tID, tName)
+		}
 		r.Photo, r.ByClaude, r.MovedAt = strings.HasPrefix(mime, "image/"), viaClaude, stamp(trashed)
 		if !viaClaude {
 			left := time.Unix(trashed, 0).Add(limits.TrashRetention).Sub(now)

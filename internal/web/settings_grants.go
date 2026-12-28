@@ -37,6 +37,15 @@ const needsAllCollections = "only someone who can see every collection can chang
 
 var errNeedsAllCollections = &apiErr{http.StatusForbidden, needsAllCollections}
 
+// sightRefusal is refusal, unless p sees every collection and lacks View: that
+// is then what to say.
+func sightRefusal(p authz.Principal, refusal *apiErr) *apiErr {
+	if p.AllCollections && !p.Has(authz.View) {
+		return &apiErr{refusal.status, "your groups do not let you view files, so only someone who can view every collection can do this"}
+	}
+	return refusal
+}
+
 type groupsOf func(auth.View) ([]int64, error)
 
 func theseGroups(ids ...int64) groupsOf {
@@ -52,7 +61,8 @@ func mayGrant(r *http.Request, involved groupsOf, proposed ...auth.Group) auth.G
 		if err != nil {
 			return err
 		}
-		v.MadeBy(caller.UserID)
+		id, _ := IdentityFrom(r.Context())
+		v.MadeBy(caller.UserID, id.SessionID)
 		var ids []int64
 		if involved != nil {
 			if ids, err = involved(v); err != nil {

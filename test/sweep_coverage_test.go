@@ -196,7 +196,7 @@ var publicSweep = map[string]struct {
 	path  string
 	allow []int
 }{
-	"POST /drop/{token}":                            {"/drop/not-a-link", []int{404}},
+	"POST /drop": {"/drop", []int{404}},
 	"GET /.well-known/oauth-protected-resource":     {"/.well-known/oauth-protected-resource", []int{200}},
 	"GET /.well-known/oauth-protected-resource/mcp": {"/.well-known/oauth-protected-resource/mcp", []int{200}},
 	"GET /.well-known/oauth-authorization-server":   {"/.well-known/oauth-authorization-server", []int{200}},

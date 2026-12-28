@@ -3,13 +3,17 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/textproto"
 	"strings"
 	"sync"
@@ -19,6 +23,8 @@ import (
 
 	"github.com/rossetv/archive/internal/app"
 	"github.com/rossetv/archive/internal/auth"
+	"github.com/rossetv/archive/internal/devtools/fakes"
+	"github.com/rossetv/archive/internal/devtools/ruleai"
 )
 
 type control struct {
@@ -29,6 +35,7 @@ type control struct {
 	totp   map[string]string // authenticator secret by first name
 	mu     sync.Mutex
 	seq    int
+	last   []attachment // of the latest message, to send again
 }
 
 var linkPath = map[string]string{auth.LinkSetup: "setup/", auth.LinkInvite: "invite/", auth.LinkRecovery: "recover/", auth.LinkPasskey: "setup/link/"}
@@ -88,8 +95,9 @@ func (c *control) link(ctx context.Context, kind, state, user, email string) (st
 	return c.public + "/#/" + linkPath[kind] + tok, err
 }
 
-// links makes every kind of one-time link in every state.
-func (c *control) links(ctx context.Context, ids map[string]int64) map[string]string {
+// links hands out every kind of one-time link in every state: those kept, or
+// new ones in place of any not kept or no longer fresh.
+func (c *control) links(ctx context.Context, ids map[string]int64, kept map[string]string) map[string]string {
 	who := "sam"
 	if ids[who] == 0 { // a folder set up by hand has only alex
 		who = "alex"
@@ -97,25 +105,81 @@ func (c *control) links(ctx context.Context, ids map[string]int64) map[string]st
 	links := map[string]string{}
 	for _, kind := range []string{auth.LinkInvite, auth.LinkRecovery, auth.LinkPasskey} {
 		for _, state := range []string{"fresh", "spent", "expired"} {
-			u, err := c.link(ctx, kind, state, who, "")
-			must(err)
-			links[kind+"_"+state] = u
+			name := kind + "_" + state
+			if kept[name] == "" || (state == "fresh" && !c.works(ctx, kind, kept[name])) {
+				u, err := c.link(ctx, kind, state, who, "")
+				must(err)
+				kept[name] = strings.TrimPrefix(u, c.public)
+			}
+			links[name] = c.public + kept[name]
 		}
 	}
 	return links
 }
 
-type mailRequest struct {
-	From, To, Subject, Attachment string
-	Authenticated                 *bool
+func (c *control) works(ctx context.Context, kind, link string) bool {
+	_, err := c.a.Auth.PeekLink(ctx, kind, link[strings.LastIndex(link, "/")+1:])
+	return err == nil
 }
 
-// message builds one mail with a fresh made-up paper attached.
-func (c *control) message(ctx context.Context, q mailRequest) ([]byte, int, error) {
+type mailRequest struct {
+	From, To, Subject, Attachment string
+	// Files are several attachments, each of a kind Attachment names.
+	Files []string
+	// Again attaches what the message before this one did.
+	Again         bool
+	Authenticated *bool
+}
+
+type attachment struct {
+	kind, name string
+	data       []byte
+}
+
+// attach makes one attachment out of a fresh made-up paper.
+func (c *control) attach(ctx context.Context, kind string) (attachment, int, error) {
 	c.mu.Lock()
 	c.seq++
 	n := 9200 + int(time.Now().Unix()%700) + c.seq
 	c.mu.Unlock()
+	p := makePaper(n, 1)
+	stamp := "Sent " + time.Now().Format("15:04:05.000000")
+	p.Pages[0] = append(p.Pages[0], "", stamp)
+	a := attachment{kind: "application/pdf", name: fmt.Sprintf("mail-%d.pdf", n)}
+	switch kind {
+	case "", "text-pdf":
+		a.data = pagesPDF(p.Pages, nil, "")
+	case "scan":
+		a.data = c.r.scanPDF(ctx, p)
+	case "photo":
+		a.data, a.kind, a.name = toJPEG(c.r.scanImage(ctx, p, 1, true)), "image/jpeg", fmt.Sprintf("photo-%d.jpg", n)
+	case "big":
+		a.data = append([]byte("%PDF-1.4\n"), make([]byte, 101<<20)...)
+	case "locked":
+		a.data, a.name = lockedPDF(p), fmt.Sprintf("locked-%d.pdf", n)
+	case "word":
+		a.data, a.name = wordFile(stamp), fmt.Sprintf("agreement-%d.docx", n)
+		a.kind = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	default:
+		return a, 0, errors.New("attachment must be text-pdf, scan, photo, big, locked or word")
+	}
+	return a, n, nil
+}
+
+// wordFile is enough of a .docx to be taken for one.
+func wordFile(text string) []byte {
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	w, err := z.Create("word/document.xml")
+	must(err)
+	_, err = io.WriteString(w, text)
+	must(err)
+	must(z.Close())
+	return b.Bytes()
+}
+
+// message builds one mail and says the number of its first paper.
+func (c *control) message(ctx context.Context, q mailRequest) ([]byte, int, error) {
 	def := func(s *string, v string) {
 		if *s == "" {
 			*s = v
@@ -124,44 +188,107 @@ func (c *control) message(ctx context.Context, q mailRequest) ([]byte, int, erro
 	def(&q.From, "alex@example.net")
 	def(&q.To, mailTo)
 	def(&q.Subject, "Your document")
-	def(&q.Attachment, "text-pdf")
-	p := makePaper(n, 1)
-	stamp := "Sent " + time.Now().Format("15:04:05.000000")
-	p.Pages[0] = append(p.Pages[0], "", stamp)
-	var data []byte
-	ctype, name := "application/pdf", fmt.Sprintf("mail-%d.pdf", n)
-	switch q.Attachment {
-	case "text-pdf":
-		data = pagesPDF(p.Pages, nil, "")
-	case "scan":
-		data = c.r.scanPDF(ctx, p)
-	case "photo":
-		data, ctype, name = toJPEG(c.r.scanImage(ctx, p, 1, true)), "image/jpeg", fmt.Sprintf("photo-%d.jpg", n)
-	case "big":
-		data = append([]byte("%PDF-1.4\n"), make([]byte, 101<<20)...)
-	default:
-		return nil, 0, errors.New("attachment must be text-pdf, scan, photo or big")
+	var files []attachment
+	var n int
+	if q.Again {
+		c.mu.Lock()
+		files = c.last
+		c.seq++
+		n = 9200 + int(time.Now().Unix()%700) + c.seq
+		c.mu.Unlock()
+		if files == nil {
+			return nil, 0, errors.New("no message was sent before")
+		}
+	} else {
+		kinds := q.Files
+		if len(kinds) == 0 {
+			kinds = []string{q.Attachment}
+		}
+		for i, kind := range kinds {
+			a, number, err := c.attach(ctx, kind)
+			if err != nil {
+				return nil, 0, err
+			}
+			if i == 0 {
+				n = number
+			}
+			files = append(files, a)
+		}
+		c.mu.Lock()
+		c.last = files
+		c.mu.Unlock()
 	}
 	verdict := "pass"
 	if q.Authenticated != nil && !*q.Authenticated {
 		verdict = "fail"
 	}
-	domain := q.From[strings.LastIndex(q.From, "@")+1:]
+	domain := address(q.From)
+	domain = domain[strings.LastIndex(domain, "@")+1:]
 	clean := textproto.TrimString
-	enc := base64.StdEncoding.EncodeToString(data)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Authentication-Results: mx.example.com; dmarc=%s header.from=%s\r\nFrom: %s\r\nTo: %s\r\nSubject: %s\r\nMessage-ID: <standin-%d-%d@example.net>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=XX\r\n\r\n--XX\r\nContent-Type: %s\r\nContent-Disposition: attachment; filename=\"%s\"\r\nContent-Transfer-Encoding: base64\r\n\r\n",
-		verdict, domain, clean(q.From), clean(q.To), clean(q.Subject), n, time.Now().UnixNano(), ctype, name)
-	for len(enc) > 76 {
-		b.WriteString(enc[:76] + "\r\n")
-		enc = enc[76:]
+	fmt.Fprintf(&b, "Authentication-Results: mx.example.com; dmarc=%s header.from=%s\r\nFrom: %s\r\nTo: %s\r\nSubject: %s\r\nMessage-ID: <standin-%d-%d@example.net>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=XX\r\n\r\n",
+		verdict, domain, clean(q.From), clean(q.To), clean(q.Subject), n, time.Now().UnixNano())
+	for _, f := range files {
+		fmt.Fprintf(&b, "--XX\r\nContent-Type: %s\r\nContent-Disposition: attachment; filename=\"%s\"\r\nContent-Transfer-Encoding: base64\r\n\r\n", f.kind, f.name)
+		enc := base64.StdEncoding.EncodeToString(f.data)
+		for len(enc) > 76 {
+			b.WriteString(enc[:76] + "\r\n")
+			enc = enc[76:]
+		}
+		b.WriteString(enc + "\r\n")
 	}
-	b.WriteString(enc + "\r\n--XX--\r\n")
+	b.WriteString("--XX--\r\n")
 	return []byte(b.String()), n, nil
 }
 
-// serve starts the control endpoint and returns its address.
+// address is the address alone of "Name <address>".
+func address(s string) string {
+	if a, err := mail.ParseAddress(s); err == nil {
+		return a.Address
+	}
+	return s
+}
+
+// arrive puts a new message where the saved inbox is read from: the mailbox, or
+// the bucket with what Amazon writes on top.
+func (c *control) arrive(ctx context.Context, q mailRequest) (int, error) {
+	cfg, err := c.a.Settings.Mail(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if cfg.IsSES() && q.To == "" && len(cfg.AcceptAddresses) > 0 {
+		q.To = cfg.AcceptAddresses[0]
+	}
+	if q.From == "" {
+		q.From = "alex@example.net"
+	}
+	if q.To == "" {
+		q.To = mailTo
+	}
+	msg, n, err := c.message(ctx, q)
+	if err != nil {
+		return 0, err
+	}
+	if cfg.IsSES() {
+		v := fakes.Verdict{Result: fakes.Pass}
+		if q.Authenticated != nil && !*q.Authenticated {
+			v.Result = fakes.Fail
+		}
+		bucket.Put(fmt.Sprintf("%sstandin-%d-%d", cfg.SESFolder, n, time.Now().UnixNano()), fakes.AmazonMail(address(q.From), address(q.To), v, msg))
+	} else {
+		c.mail.append(inbox, msg)
+	}
+	c.a.Mail.Trigger()
+	return n, nil
+}
+
+// serve starts the control endpoint and returns its address. It is the last
+// thing done before the stand-in says it is ready, so it first waits for the
+// vectors.
 func (c *control) serve(port int) string {
+	if c.a != nil {
+		c.waitForVectors(context.Background())
+	}
 	mux := http.NewServeMux()
 	handle := func(pattern string, fn func(r *http.Request) (any, error)) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -177,23 +304,60 @@ func (c *control) serve(port int) string {
 	decode := func(r *http.Request, v any) error { return json.NewDecoder(r.Body).Decode(v) }
 	handle("POST /ai", func(r *http.Request) (any, error) {
 		var q struct {
-			Mode    string `json:"mode"`
-			DelayMs int    `json:"delayMs"`
+			Mode     string       `json:"mode"`
+			DelayMs  int          `json:"delayMs"`
+			Batch    string       `json:"batch"`
+			NoAnswer *int         `json:"noanswer"`
+			Offer    ruleai.Offer `json:"offer"`
+			Embed    string       `json:"embed"`
 		}
 		if err := decode(r, &q); err != nil {
 			return nil, err
+		}
+		switch q.Offer {
+		case "", ruleai.Change, ruleai.Merge, ruleai.Ask:
+		default:
+			return nil, errors.New("offer must be change, merge or ask")
+		}
+		switch q.Embed {
+		case "", "ok", "down", "hang":
+		default:
+			return nil, errors.New("embed must be ok, down or hang")
+		}
+		if err := half.Set(q.Batch, q.NoAnswer); err != nil {
+			return nil, err
+		}
+		// An offer, or a change to the half-price route or to the embeddings, alone
+		// leaves the mode as it is.
+		if q.Mode == "" && (q.Offer != "" || q.Batch != "" || q.NoAnswer != nil || q.Embed != "") {
+			if q.Embed != "" {
+				embeds.set(q.Embed)
+			}
+			if q.Offer != "" {
+				fake.setOffer(q.Offer)
+			}
+			return ok, nil
 		}
 		if q.Mode == "slow" && q.DelayMs == 0 {
 			q.DelayMs = 20000
 		}
 		switch q.Mode {
-		case "ok", "slow", "error500", "error400", "badkey", "hang":
+		case "ok", "slow", "doubt", "error500", "error400", "badkey", "hang":
 		default:
-			return nil, errors.New("mode must be ok, slow, error500, error400, badkey or hang")
+			return nil, errors.New("mode must be ok, slow, doubt, error500, error400, badkey or hang")
+		}
+		if q.Offer != "" {
+			fake.setOffer(q.Offer)
+		}
+		if q.Embed != "" {
+			embeds.set(q.Embed)
 		}
 		fake.set(q.Mode, time.Duration(q.DelayMs)*time.Millisecond)
 		return ok, nil
 	})
+	handle("GET /embeds", func(*http.Request) (any, error) { return embeds.list(), nil })
+	handle("POST /embeds", func(*http.Request) (any, error) { embeds.clear(); return ok, nil })
+	handle("GET /batches", func(*http.Request) (any, error) { return half.Counts(), nil })
 	handle("POST /retry", func(r *http.Request) (any, error) {
 		res, err := c.a.DB.W.ExecContext(r.Context(), `UPDATE jobs SET run_after = 0 WHERE state = 'queued'`)
 		if err != nil {
@@ -201,19 +365,32 @@ func (c *control) serve(port int) string {
 		}
 		n, _ := res.RowsAffected()
 		c.a.Queue.Wake()
+		if err := c.a.Confirm.Retry(r.Context()); err != nil {
+			return nil, err
+		}
 		return map[string]int64{"woken": n}, nil
+	})
+	// /age makes a person's sessions two hours old, for what only a young one may do.
+	handle("POST /age", func(r *http.Request) (any, error) {
+		var q struct {
+			User string `json:"user"`
+		}
+		if err := decode(r, &q); err != nil {
+			return nil, err
+		}
+		_, err := c.a.DB.W.ExecContext(r.Context(), `UPDATE sessions SET created_at = created_at - 7200, fresh_until = NULL
+			WHERE user_id = (SELECT id FROM users WHERE email = ?)`, q.User+"@example.com")
+		return ok, err
 	})
 	handle("POST /mail", func(r *http.Request) (any, error) {
 		var q mailRequest
 		if err := decode(r, &q); err != nil {
 			return nil, err
 		}
-		msg, n, err := c.message(r.Context(), q)
+		n, err := c.arrive(r.Context(), q)
 		if err != nil {
 			return nil, err
 		}
-		c.mail.append(msg)
-		c.a.Mail.Trigger()
 		return map[string]string{"reference": fmt.Sprintf("REF-%04d", n)}, nil
 	})
 	handle("POST /mailserver", func(r *http.Request) (any, error) {
@@ -227,6 +404,38 @@ func (c *control) serve(port int) string {
 		c.mail.set(q.Mode)
 		c.a.Mail.Trigger()
 		return ok, nil
+	})
+	handle("POST /amazon", func(r *http.Request) (any, error) {
+		var q struct{ Mode fakes.S3Mode }
+		if err := decode(r, &q); err != nil {
+			return nil, err
+		}
+		if err := bucket.SetMode(q.Mode); err != nil {
+			return nil, err
+		}
+		c.a.Mail.Trigger()
+		return ok, nil
+	})
+	handle("POST /smtp", func(r *http.Request) (any, error) {
+		var q struct{ Mode fakes.SMTPMode }
+		if err := decode(r, &q); err != nil {
+			return nil, err
+		}
+		return ok, sender.SetMode(q.Mode)
+	})
+	handle("GET /sent", func(*http.Request) (any, error) {
+		type email struct {
+			From    string   `json:"from"`
+			To      []string `json:"to"`
+			Subject string   `json:"subject"`
+			Text    string   `json:"text"`
+			HTML    string   `json:"html"`
+		}
+		out := []email{}
+		for _, m := range sender.Sent() {
+			out = append(out, email{From: m.From, To: m.To, Subject: m.Subject, Text: m.Text, HTML: m.HTML})
+		}
+		return out, nil
 	})
 	handle("POST /totp", func(r *http.Request) (any, error) {
 		var q struct{ User string }

@@ -23,8 +23,12 @@ test('the desk shows the folders, the dates ahead and the newest papers', async 
   expect(answer.coming.map((c) => c.name)).toEqual(expect.arrayContaining(['Due', 'Appointment']));
   for (const c of answer.coming) await expect(page.locator(`.l-desk [data-key="coming-${c.document.id}-${c.key}"]`)).toContainText(c.title);
   expect(answer.newest).toHaveLength(5);
-  await expect.poll(() => ids(page.locator('.l-desk .l-card'))).toEqual(answer.newest.slice(0, page.viewportSize().width < 700 ? 3 : 4).map((d) => d.id));
-  await expect(page.locator('.l-desk .l-card img').first()).toBeVisible();
+  // A question takes a card of its own beside the tray, which then has room for three papers.
+  const { needs_look: asked } = await get(page, '/api/arrivals');
+  await expect(page.locator('.l-desk-asked')).toBeVisible();
+  expect(asked.map((d) => d.id)).toContain((await ids(page.locator('.l-desk-asked')))[0]);
+  await expect.poll(() => ids(page.locator('.l-desk-paper'))).toEqual(answer.newest.slice(0, 3).map((d) => d.id));
+  await expect(page.locator('.l-desk-paper img').first()).toBeVisible();
 });
 
 test('Household opens in piles, with its one-offs', async ({ page }) => {

@@ -155,8 +155,9 @@ test('a moving key goes back to the paper last on, however far out of sight it w
   await page.goto('/#/library?sort=newest');
   await expect(cards(page).first()).toBeVisible();
   // A second page of them, so that the first can leave.
-  await page.evaluate(async () => (await window.appModule('library/data.js')).load({ more: true }));
-  await expect.poll(() => cards(page).count()).toBeGreaterThan(60);
+  expect(await page.evaluate(async () => (await window.appModule('library/data.js')).load({ more: true }))).toBe(true);
+  // Its cards are not counted: a block this far below a short window is soon emptied.
+  await expect(page.locator('.l-open .l-card-block')).toHaveCount(2);
   await page.keyboard.press('j');
   const id = await page.evaluate(() => document.activeElement.dataset.id);
   const first = page.locator(`.l-open .l-card[data-id="${id}"]`);

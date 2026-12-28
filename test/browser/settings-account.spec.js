@@ -245,6 +245,43 @@ test('a passkey check that fails behind a gateway offers its sign-out', async ({
   await expect(you(page).getByRole('link', { name: 'Sign out of the gateway' })).toHaveAttribute('href', '/cdn-cgi/access/logout');
 });
 
+test('the groups a person is in are named with who they are, and no line stands for none', async ({ page }) => {
+  let groups = ['Household', 'School run and after-school clubs'];
+  await page.route('**/api/me', async (route) => {
+    const me = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...me, user: { ...me.user, groups } } });
+  });
+  await open(page);
+  await expect(you(page).getByText('Groups: Household, School run and after-school clubs.')).toBeVisible();
+  groups = [];
+  await page.reload();
+  await expect(you(page).getByText('How you get in')).toBeVisible();
+  await expect(you(page).getByText(/^Groups/)).toHaveCount(0);
+});
+
+test('a passkey made after the panel was closed is still told of, and the tile is read again', async ({ page }) => {
+  await page.addInitScript(() => {
+    const bytes = new Uint8Array(4).buffer;
+    const create = () => new Promise((resolve) => {
+      window.make = () => resolve({ id: 'a', rawId: bytes, type: 'public-key', response: { clientDataJSON: bytes, attestationObject: bytes } });
+    });
+    Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create } });
+  });
+  await holding(page, { passkeys: [] });
+  await page.route('**/api/passkeys/begin', (route) => route.fulfill({ json: { ceremony: 'c', options: { publicKey: { rp: { name: 'Archive' }, challenge: 'AAAA', user: { id: 'AAAA' } } } } }));
+  await page.route('**/api/passkeys/finish', (route) => route.fulfill({ status: 204 }));
+  await open(page);
+  await you(page).getByRole('button', { name: 'Add a passkey' }).click();
+  await page.waitForFunction(() => window.make);
+  await you(page).getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(you(page)).toHaveCount(0);
+  await quiet(page);
+  const read = page.waitForRequest('**/api/sessions');
+  await page.evaluate(() => window.make());
+  await read;
+  await expect(toast(page, 'Passkey added')).toBeVisible();
+});
+
 test('a person sees their Claude connection and ends it only after being asked', async ({ page }) => {
   let sent = [];
   await page.route('**/api/me/claude', (route) => route.fulfill({ json: { set_up: true, url: 'https://archive.example.com/mcp', clients: [{ id: 7, user: { id: 1, name: 'Alex' }, since: '2026-01-05T12:00:00Z' }] } }));

@@ -276,7 +276,8 @@ async function account(p) {
 
   const left = h('div', { class: 'thing' },
     h('div', { class: 'me' }, art.face(u, 'xl'),
-      h('div', null, h('h3', { class: 'big wraps' }, u.name), h('p', { class: 'hint wraps' }, u.email), h('p', { class: 'hint' }, opens))),
+      h('div', null, h('h3', { class: 'big wraps' }, u.name), h('p', { class: 'hint wraps' }, u.email), h('p', { class: 'hint' }, opens),
+        u.groups?.length ? h('p', { class: 'hint wraps' }, `Groups: ${u.groups.join(', ')}.`) : null)),
     !(me.all_collections && all) && h('p', { class: 'hint may' }, may.length ? `You may: ${may.join(', ')}.` : 'You may only look around.'),
     h('p', { class: 'hint' }, renames ? textButton('Change your name in People', () => p.go('users', String(u.id))) : 'An admin can change your name.'),
     h('p', { class: 'hint email-note' }, 'Your email can’t be changed: a new address needs a new invite.'));
@@ -514,7 +515,13 @@ async function account(p) {
         if (!p.open) return;
         const credential = await passkey(begin.options);
         await api.post('/api/passkeys/finish', { ceremony: begin.ceremony, credential, name: '' });
-        if (!p.open) return;
+        // The browser's own dialog outlives the panel: what it made is told of wherever the person now is.
+        if (!p.open) {
+          made.add('passkey');
+          p.changed('account');
+          ctx.toast('Passkey added', { kind: 'ok' });
+          return;
+        }
         changed();
         say('Passkey added');
         await added();

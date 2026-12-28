@@ -1,37 +1,89 @@
-// A paper: its first page, which can be pressed, picked and put back.
+// A paper: its first page, which can be pressed, picked and put back. A pile is the top paper of one day's.
 import { h } from '../dom.js';
-import { showFirstPage, thumb } from '../common.js';
-import { st, kept, may, toggle } from './state.js';
-import { grow } from './place.js';
+import { icon } from '../icons.js';
+import { showFirstPage, thumb, pageSrc } from '../common.js';
+import { st, kept, may, redraw } from './state.js';
+import { grow, layOut } from './place.js';
 import { putBack, onItsWay } from './actions.js';
 import * as words from './words.js';
 
-// A paper drawn again keeps the picture it has.
-function picture(d) {
+// A paper drawn again keeps the picture it has. One wider than a small thumbnail asks for its page instead.
+function picture(d, wide) {
   let el = st.pictures.get(d.id);
-  if (!el) st.pictures.set(d.id, el = showFirstPage(thumb({ photo: d.photo, type: d.type }), d, 240));
+  if (!el) st.pictures.set(d.id, el = thumb({ photo: d.photo, type: d.type }));
+  if (wide && !el.dataset.wide) {
+    el.dataset.wide = 'yes';
+    const img = h('img', { alt: '', decoding: 'async', loading: 'lazy' });
+    img.onload = () => {
+      el.querySelectorAll('img').forEach((other) => other !== img && other.remove());
+      el.classList.add('has-image');
+      el.classList.toggle('wide-page', img.naturalWidth > img.naturalHeight);
+    };
+    img.onerror = () => {
+      img.remove();
+      showFirstPage(el, d, 240);
+    };
+    img.src = pageSrc(d.id, 1, 480);
+    el.append(img);
+  } else if (!wide && !el.dataset.wide && !el.dataset.width) showFirstPage(el, d, 240);
   return el;
 }
 
-// flat: without its pick and its Put back, as under Claude's question.
-export function paper(d, { flat = false } = {}) {
-  const busy = onItsWay(d.id) ? 'true' : null;
-  const picked = kept.picked.has(d.id);
-  const press = (e) => {
-    if (may('restore') && (kept.picking || e.metaKey || e.ctrlKey || e.shiftKey)) toggle(d.id);
-    else grow(d.id, e.currentTarget);
-  };
-  return h('div', { class: ['td-p', picked && 'td-picked-paper'], 'data-id': d.id, 'aria-busy': busy },
-    !flat && may('restore') && h('button', {
-      type: 'button', class: 'check', role: 'checkbox', 'aria-checked': String(picked), 'aria-label': `Select ${d.title}`,
-      'data-key': `tick-${d.id}`, onclick: () => toggle(d.id),
-    }),
-    h('button', { type: 'button', class: 'td-name', 'aria-label': words.paperName(d), 'data-role': 'name', 'data-key': `name-${d.id}`, title: d.title, onclick: press },
-      picture(d),
-      h('span', { class: 'td-title' }, d.title),
-      h('span', { class: 'td-under' }, words.under(d))),
-    !flat && may('restore') && h('button', {
-      type: 'button', class: 'btn small td-put', 'aria-label': `Put back ${d.title}`, 'aria-busy': busy, 'aria-disabled': busy,
-      'data-key': `put-${d.id}`, onclick: () => putBack([d.id]),
-    }, busy && h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Put back'));
+export function toggleAll(ids) {
+  const all = ids.every((id) => kept.picked.has(id));
+  ids.forEach((id) => (all ? kept.picked.delete(id) : kept.picked.add(id)));
+  if (kept.picked.size) kept.picking = true;
+  redraw();
+}
+
+// el: a paper drawn before, to be brought up to date. width: how wide it stands, where that is known.
+// pile: { ids, left, day, top } for a paper of a day closed up into a pile. flat: without its pick and its Put
+// back, as under Claude's question.
+export function paper(d, { flat = false, el = h('div'), width = 0, pile = null } = {}) {
+  const ids = pile ? pile.ids : [d.id];
+  const picked = ids.every((id) => kept.picked.has(id));
+  const busy = ids.some(onItsWay);
+  const restore = may('restore');
+  const picking = restore && kept.picking;
+  const pic = picture(d, width > 120);
+  const signature = JSON.stringify([d, pile, picked, busy, restore, picking, flat]);
+
+  if (el.dataset.signature !== signature) {
+    el.dataset.signature = signature;
+    const name = pile ? words.pileName(ids.length, pile.left) : words.paperName(d);
+    el.className = ['td-p', picked && 'td-on', pile && 'td-pile', picking && 'td-picking', busy && 'td-busy'].filter(Boolean).join(' ');
+    el.dataset.id = d.id;
+    if (busy) el.setAttribute('aria-busy', 'true');
+    else el.removeAttribute('aria-busy');
+    if (pile) el.dataset.pile = pile.day;
+    else delete el.dataset.pile;
+    // The papers under the top of a pile repeat it.
+    if (pile && !pile.top) el.setAttribute('aria-hidden', 'true');
+    else el.removeAttribute('aria-hidden');
+
+    const press = (e) => {
+      if (may('restore') && (kept.picking || e.metaKey || e.ctrlKey || e.shiftKey)) toggleAll(ids);
+      else if (pile) layOut(pile.day);
+      else grow(d.id, e.currentTarget);
+    };
+    const tab = el.querySelector('button')?.tabIndex ?? 0;
+    const turn = h('div', { class: 'td-turn' },
+      h('button', { type: 'button', class: 'td-face', 'aria-label': name, title: pile ? null : d.title, 'data-role': 'name', 'data-key': `name-${d.id}`, onclick: press }),
+      !flat && restore && h('button', {
+        type: 'button', class: 'check td-ck', role: 'checkbox', 'aria-checked': String(picked),
+        'aria-label': `Select ${pile ? name : d.title}`, 'data-key': `tick-${d.id}`, onclick: () => toggleAll(ids),
+      }, icon('check', 's')),
+      !flat && restore && h('button', {
+        type: 'button', class: 'td-back', 'aria-label': `Put back ${d.title}`, 'aria-busy': busy ? 'true' : null,
+        'aria-disabled': busy ? 'true' : null, 'data-key': `put-${d.id}`, onclick: () => putBack([d.id]),
+      }, busy && h('span', { class: 'spinner td-wait', 'aria-hidden': 'true' }), h('span', null, 'Put back')));
+    el.replaceChildren(turn);
+    turn.querySelectorAll('button').forEach((b) => { b.tabIndex = tab; });
+    // The ring waits a moment, so that a quick answer shows none.
+    if (busy) setTimeout(() => el.getAttribute('aria-busy') && el.classList.add('td-sending'), 150);
+  }
+  // Another view may have borrowed the picture.
+  const face = el.querySelector('.td-face');
+  if (pic.parentNode !== face) face.prepend(pic);
+  return el;
 }

@@ -60,11 +60,13 @@ test.describe('the Trash', () => {
     const { id, title } = await addDocument(page, standin);
     expect((await page.request.post(`/api/documents/${id}/trash`, { headers: { 'X-Archive': '1', Origin: standin.url } })).ok()).toBe(true);
     await page.goto('/#/trash');
-    await expect(page.locator(`.td-p[data-id="${id}"] .thumb.has-image img`)).toHaveAttribute('src', `/api/documents/${id}/thumb?w=240`);
+    // It stands wider than a small picture covers, so its page is what is asked for.
+    await expect(page.locator(`.td-p[data-id="${id}"] .thumb.has-image img`)).toHaveAttribute('src', `/api/documents/${id}/pages/1?w=480`);
 
     const viewer = await playwright.request.newContext({ ignoreHTTPSErrors: true, extraHTTPHeaders: { Cookie: `__Host-archive=${standin.info.robin.session}` } });
     expect((await viewer.get(`${standin.url}/api/me`)).status()).toBe(200);
     expect((await viewer.get(`${standin.url}/api/documents/${id}/thumb?w=240`)).status()).toBe(404);
+    expect((await viewer.get(`${standin.url}/api/documents/${id}/pages/1?w=480`)).status()).toBe(404);
     await viewer.dispose();
   });
 });

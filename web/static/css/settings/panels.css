@@ -51,6 +51,12 @@
 .spanel .go-back { position: relative; display: inline-flex; align-items: center; align-self: flex-start; gap: var(--space-4); height: var(--size-control-small); margin: -4px 0 -12px -8px; padding: 0 var(--space-12) 0 var(--space-6); border-radius: var(--radius-pill); color: var(--colour-accent); font-size: var(--font-size-callout); font-weight: var(--font-weight-medium); }
 .spanel .go-back:hover { background: var(--colour-accent-wash); }
 
+/* Filing: the line on top, the sheet beside the card. */
+.p-filing .tell-box { flex: none; padding: var(--space-16) 36px 0; }
+.p-filing .tell-box:empty { display: none; }
+.p-filing .two { grid-template-columns: 1fr 1fr; padding-top: var(--space-4); }
+.p-filing .thing { padding: 0; }
+
 /* ---------- parts ---------- */
 .spanel .chips { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .spanel .chip { font-size: var(--font-size-callout); }
@@ -173,7 +179,9 @@
   .spanel :is(.thing, .side, .sb-one) { overflow: visible; }
   .spanel :is(.thing, .side, .two.even > .side:first-child, .sb-one) { padding: var(--space-16) var(--space-20) var(--space-24); }
   .spanel :is(.sb-one, .side) > .big:not(:first-child, .go-back + *) { margin-top: var(--space-12); }
-  .spanel .turned-away .thing { display: none; }
+  .spanel .turned-away :is(.thing, .tell-box) { display: none; }
+  .p-filing .tell-box { padding: var(--space-6) var(--space-16) 0; }
+  .p-filing .body .thing { padding: 0; }
   /* What is wrong stands above everything else. */
   .spanel .two:has(> .side:not([hidden]) > .trouble) { display: flex; flex-direction: column; }
   .spanel .two > .side:has(> .trouble) { order: -1; }

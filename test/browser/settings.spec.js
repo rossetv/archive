@@ -1,653 +1,652 @@
+// The board of Settings, how a tile grows into its panel and back, and how what is changed there is saved. The areas
+// here are made up, so that these tests tell of the frame alone; each real one has a spec of its own.
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll, SOON } = require('./support/helpers');
-const { addDocument } = require('./support/documents');
+const { noSidewaysScroll, openPage, settled } = require('./support/helpers');
 
 test.describe.configure({ mode: 'parallel' });
 
-const PAGES = {
-  overview: 'Settings', account: 'Your account', signin: 'Sign-in', users: 'Users and groups',
-  collections: 'Collections', ai: 'AI providers', rules: 'Classification rules', email: 'Email inbox', confirmations: 'Confirmation emails',
-  attributes: 'Classification rules', 'attributes/sender': 'Sender', 'attributes/tag': 'Tags', claude: 'Claude connector', log: 'Security log',
+const IMPORTS = `
+  import { h } from '../dom.js';
+  import * as parts from './parts.js';
+  import * as reads from './reads.js';
+  import { confirmDialog } from './ui.js';
+  import { saveNow, serverForm } from './save.js';
+`;
+const TITLES = { email: 'Email', users: 'People', account: 'You', claude: 'Claude', collections: 'Collections', signin: 'Sign-in', ai: 'AI', log: 'Log', overview: 'How things stand' };
+const plain = (area) => `
+  export const tile = { open: 'Open ${TITLES[area]}', draw: () => [parts.tileHead('${TITLES[area]}'), parts.quiet('Drawn')] };
+  export const panel = { title: '${TITLES[area]}', width: 700, height: 500, fill: async (p) => { p.body.append(h('div', { class: 'sb-one' }, 'Inside')); } };`;
+
+const AREAS = {
+  // A switch, a page with a form, a question, a menu and a way to another panel.
+  email: `
+    export const tile = {
+      open: 'Open Email',
+      draw: (data, { open }) => [parts.tileHead('Email'), parts.button('Set up the mailbox', () => open('confirmations'))],
+    };
+    export const panel = { title: 'Email', width: 1080, height: 730, fill: async (p, arg) => {
+      const mail = await reads.mail();
+      const forged = parts.toggle('Turn away forged senders', mail.require_authenticated_sender,
+        (on) => saveNow(p, 'mail', (copy) => { copy.require_authenticated_sender = on; }, { undo: () => forged.set(!on) }));
+      const mailbox = () => p.turn('Email', () => {
+        const folder = h('input', { class: 'field', value: mail.read_folder });
+        return [parts.labelled('Folder', folder), serverForm(p, 'mail', {
+          fields: (copy) => { copy.read_folder = folder.value; return folder.value ? {} : { missing: 'Name a folder.', at: folder }; },
+          test: async () => (folder.value === 'Refused' ? { ok: false, message: 'There is no such folder.' } : { ok: true }),
+          anyway: () => true, done: 'Connected, and saved.' })];
+      });
+      p.body.append(h('div', { class: 'two' }, h('div', { class: 'thing' }, 'The letterbox'), h('div', { class: 'side' },
+        parts.switchRow('Turn away forged senders', '', forged),
+        parts.button('Change', mailbox),
+        parts.button('More', (e) => p.ctx.menu(e.currentTarget, [{ label: 'One', fn() {} }])),
+        parts.sure(p, 'Forget', { title: 'Forget it?', desc: 'It is gone then.' }, () => { document.title = 'Forgotten'; }),
+        h('p', null, h('a', { href: '#/settings/log' }, 'See the log')))));
+      if (arg === 'confirmations') await mailbox();
+    } };`,
+  users: `
+    ${plain('users').replace(/export const panel[\s\S]*/, '')}
+    export const panel = { title: 'People', width: 1080, height: 730, fill: async (p, arg = '2') => {
+      const one = (await reads.users()).users.find((x) => String(x.id) === arg);
+      p.body.append(h('div', { class: 'sb-one' },
+        p.words(parts.nameField('Name', one.name), 'user/' + one.id, (copy, text) => { copy.name = text; }),
+        parts.button('Choose Robin', () => p.at('#/settings/users/3'))));
+    } };`,
+  collections: `
+    ${plain('collections').replace(/export const panel[\s\S]*/, '')}
+    export const panel = { title: 'Collections', fill: async (p) => {
+      const [{ collections }] = await Promise.all([reads.collections(), reads.collectionRules()]);
+      const first = collections[0];
+      p.body.append(h('div', { class: 'sb-one' },
+        p.words(parts.nameField('Name', first.name), 'collections', (copy, text) => { copy.collections.find((x) => x.id === first.id).name = text; }),
+        parts.button('Add a rule', () => saveNow(p, 'collection-rules', (copy) => { copy.rules.push({ kind: 'ai', value: 'Bicycles', collection: { id: first.id } }); }))));
+    } };`,
 };
 
-// Only the open instruction is a field.
-const closedRule = (page, n) => page.getByRole('button', { name: new RegExp(`^Edit instruction ${n}: `) });
-const ruleField = (page, n) => page.getByRole('textbox', { name: `Instruction ${n}`, exact: true });
-const editFirst = async (page, text) => {
-  await closedRule(page, 1).click();
-  await ruleField(page, 1).fill(text);
-};
-const showsRule = (page, n, text) => expect(page.getByRole('button', { name: `Edit instruction ${n}: ${text}`, exact: true })).toBeVisible();
-const onlyTheDefaults = async (page) => {
-  await expect(closedRule(page, 5)).toBeVisible();
-  await expect(closedRule(page, 6)).toHaveCount(0);
-  await expect(ruleField(page, 6)).toHaveCount(0);
-};
-// A phone's closed row has no arrows and no delete.
-const isPhone = (page) => page.viewportSize().width < 700;
-
-// A made-up list that keeps what is saved to it, and nothing on the server.
-async function madeUpRules(page, texts) {
-  let rules = texts.map((text, i) => ({ id: i + 1, text }));
-  await page.route('**/api/rules', (route) => {
-    if (route.request().method() === 'PUT') rules = route.request().postDataJSON().rules;
-    return route.fulfill({ json: { rules, defaults: [], max: 40, max_length: 1000, version: '1' } });
+test.beforeEach(async ({ page }) => {
+  await page.route(/\/js\/settings\/(email|users|account|claude|collections|signin|ai|log|overview)\.js$/, (route) => {
+    const area = new URL(route.request().url()).pathname.match(/(\w+)\.js$/)[1];
+    return route.fulfill({ contentType: 'text/javascript', body: IMPORTS + (AREAS[area] || plain(area)) });
   });
-}
-
-test('every settings page opens for an admin', async ({ page }) => {
-  for (const [name, heading] of Object.entries(PAGES)) {
-    await test.step(name, async () => {
-      await page.goto(`/#/settings/${name}`);
-      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
-      await noSidewaysScroll(page);
-    });
-  }
 });
 
-test.describe('for someone who may only view', () => {
-  test.use({ user: 'robin' });
+const isPhone = (page) => page.viewportSize().width < 700;
+const tile = (page, name) => page.getByRole('button', { name: `Open ${name}`, exact: true });
+const panel = (page, name) => page.getByRole('dialog', { name, exact: true });
+const question = (page) => page.getByRole('group', { name: 'Leave without saving?' });
+const press = (scope, name) => scope.getByRole('button', { name, exact: true }).click();
+const at = (page, address) => expect.poll(() => page.evaluate(() => location.hash)).toBe(address);
+const steps = (page) => page.evaluate(() => history.length);
+const onBoard = async (page) => {
+  await at(page, '#/settings');
+  await expect(page.locator('.spanel')).toHaveCount(0);
+};
+const board = async (page) => {
+  await page.goto('/#/settings');
+  await expect(tile(page, 'Email')).toBeVisible();
+  await expect(page.locator('.health-line, .small, .recovering').first()).toBeAttached();
+};
+async function openTile(page, name) {
+  // Clear of the buttons that a small tile may have in its middle.
+  await tile(page, name).click({ position: { x: 14, y: 14 } });
+  await expect(panel(page, name)).toBeVisible();
+  await settled(page);
+}
+// The mailbox's page, with something typed that is not saved.
+async function halfTyped(page) {
+  await press(page, 'Change');
+  await page.getByLabel('Folder').fill('Half typed');
+}
+const stillTyped = async (page, address = '#/settings/email') => {
+  await expect(question(page)).toHaveCount(0);
+  await expect(page.getByLabel('Folder')).toHaveValue('Half typed');
+  await at(page, address);
+  // A phone's question stands on a step of its own, and the browser can drop a Back pressed before that is taken back.
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.overlay))).toBe(false);
+};
+const saves = (page, path) => {
+  const sent = [];
+  page.on('request', (r) => { if (['PUT', 'PATCH'].includes(r.method()) && new URL(r.url()).pathname === path) sent.push(r.postDataJSON()); });
+  return sent;
+};
 
-  test('the admin pages are refused', async ({ page }) => {
-    await page.goto('/#/settings/users');
-    await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
-    // Not by role: a narrow window hides the list of pages.
-    await expect(page.locator('nav[aria-label="Settings"] a')).toHaveText(['Your account']);
-    expect((await page.request.get('/api/users')).status()).toBe(403);
-    expect((await page.request.get('/api/settings/signin')).status()).toBe(403);
+test.describe('the board and its panels', () => {
+  test('a tile opens its panel as one step in history, and the board is the same one after closing', async ({ page }) => {
+    await board(page);
+    await page.locator('.board').evaluate((el) => { el.kept = true; for (const t of el.children) t.kept = true; });
+    const before = await steps(page);
+    await openTile(page, 'Email');
+    await at(page, '#/settings/email');
+    expect(await steps(page)).toBe(before + 1);
+    await expect(page.getByRole('heading', { name: 'Email', level: 2 }).last()).toBeFocused();
+
+    await press(page, 'Close');
+    await onBoard(page);
+    await expect(tile(page, 'Email')).toBeFocused();
+    expect(await page.locator('.board').evaluate((el) => el.kept && [...el.children].every((t) => t.kept))).toBe(true);
+    // Closing took the step back, so it is still ahead.
+    await page.goForward();
+    await expect(panel(page, 'Email')).toBeVisible();
+  });
+
+  test('Esc, a press beside it and Back each close it to the board', async ({ page }) => {
+    await board(page);
+    const ways = [() => page.keyboard.press('Escape'), () => page.goBack()];
+    // On a phone the panel fills the screen.
+    if (!isPhone(page)) ways.push(() => page.locator('.sb-scrim').click({ position: { x: 5, y: 300 } }));
+    for (const close of ways) {
+      await openTile(page, 'Log');
+      await close();
+      await onBoard(page);
+      await expect(tile(page, 'Log')).toBeFocused();
+    }
+  });
+
+  test('Forward opens it again, and Back from another panel put in its place leads to the board', async ({ page }) => {
+    await board(page);
+    await openTile(page, 'Email');
+    await page.goBack();
+    await onBoard(page);
+    await page.goForward();
+    await expect(panel(page, 'Email')).toBeVisible();
+
+    await page.getByRole('link', { name: 'See the log' }).click();
+    await expect(panel(page, 'Log')).toBeVisible();
+    await expect(page.locator('.spanel')).toHaveCount(1);
+    await at(page, '#/settings/log');
+    await page.goBack();
+    await onBoard(page);
+
+    // The same for one that an address puts there.
+    await openTile(page, 'Email');
+    await page.evaluate(() => { location.hash = '#/settings/claude'; });
+    await expect(panel(page, 'Claude')).toBeVisible();
+    await page.goBack();
+    await onBoard(page);
+  });
+
+  test('opened by its address it closes to the board, and Back does not open it again', async ({ page }) => {
+    await page.goto('/#/library');
+    await expect(page.getByRole('main')).toBeVisible();
+    await page.evaluate(() => { location.hash = '#/settings/email'; });
+    await expect(panel(page, 'Email')).toBeVisible();
+    await settled(page);
+    await page.keyboard.press('Escape');
+    await onBoard(page);
+    await expect(tile(page, 'Email')).toBeFocused();
+    await page.goBack();
+    await at(page, '#/library');
+  });
+
+  test('choosing something else inside a panel, and turning a page, add no step', async ({ page }) => {
+    await board(page);
+    await openTile(page, 'People');
+    const before = await steps(page);
+    await press(page, 'Choose Robin');
+    await at(page, '#/settings/users/3');
+    expect(await steps(page)).toBe(before);
+    await page.goBack();
+    await onBoard(page);
+  });
+
+  test('a button on a tile opens the panel at what it names, and the way back leads to the area', async ({ page }) => {
+    await board(page);
+    await press(page, 'Set up the mailbox');
+    await expect(page.getByLabel('Folder')).toBeVisible();
+    await at(page, '#/settings/confirmations');
+    await press(panel(page, 'Email'), 'Email');
+    await expect(page.getByLabel('Folder')).toHaveCount(0);
+    await at(page, '#/settings/email');
+  });
+
+  test('Tab stays inside the open panel', async ({ page }) => {
+    await board(page);
+    await openTile(page, 'Email');
+    const inside = await page.locator('.spanel').getByRole('button').or(page.locator('.spanel').getByRole('switch')).or(page.locator('.spanel').getByRole('link')).count();
+    for (let i = 0; i <= inside; i++) {
+      await page.keyboard.press('Tab');
+      await expect(page.locator('.spanel :focus')).toHaveCount(1);
+    }
+    // WebKit passes links and buttons over only with its own Tab, which the panel answers at the ends.
+    await page.getByRole('heading', { name: 'Email', level: 2 }).last().focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.locator('.spanel :focus')).toHaveCount(1);
+  });
+
+  test('Esc closes an open menu alone', async ({ page }) => {
+    await board(page);
+    await openTile(page, 'Email');
+    await press(page, 'More');
+    await expect(page.getByRole('menuitem', { name: 'One' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem', { name: 'One' })).toHaveCount(0);
+    await expect(panel(page, 'Email')).toBeVisible();
+    await at(page, '#/settings/email');
+  });
+
+  test('a question stands in the panel, with the safe answer ready', async ({ page }) => {
+    await board(page);
+    await openTile(page, 'Email');
+    await press(page, 'Forget');
+    const asked = page.getByRole('group', { name: 'Forget it?' });
+    await expect(asked.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await expect(page.locator('.overlay')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(asked).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Forget' })).toBeFocused();
+    await expect(panel(page, 'Email')).toBeVisible();
+
+    await press(page, 'Forget');
+    await press(asked, 'Forget');
+    await expect(asked).toHaveCount(0);
+    expect(await page.title()).toBe('Forgotten');
+  });
+
+  test('with reduced motion nothing moves', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await board(page);
+    await page.evaluate(() => {
+      const animate = Element.prototype.animate;
+      window.moved = [];
+      Element.prototype.animate = function spied(frames, options) {
+        window.moved.push(...[].concat(frames).flatMap(Object.keys));
+        return animate.call(this, frames, options);
+      };
+    });
+    await openTile(page, 'Email');
+    await press(page, 'Change');
+    await expect(page.locator('.side.turned:visible')).toHaveCSS('animation-name', 'none');
+    await page.keyboard.press('Escape');
+    await onBoard(page);
+    expect([...new Set(await page.evaluate(() => window.moved))]).toEqual(['opacity']);
+  });
+
+  test('the theme is chosen on its tile', async ({ page }) => {
+    await board(page);
+    await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Light' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(page.locator('[data-tile="theme"]')).toContainText('Light');
+    await expect(page.getByRole('button', { name: 'Open Theme' })).toHaveCount(0);
+  });
+
+  test('nothing is wider than the window at any width, and the full board does not scroll', async ({ page }) => {
+    await board(page);
+    for (const width of isPhone(page) ? [390] : [700, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await noSidewaysScroll(page);
+      await openTile(page, 'Email');
+      await noSidewaysScroll(page);
+      await page.keyboard.press('Escape');
+      await onBoard(page);
+    }
+    if (!isPhone(page)) expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+  });
+});
+
+test.describe('leaving with something typed', () => {
+  test('every way out asks in the panel, and what was typed stays after "Keep editing"', async ({ page }) => {
+    await board(page);
+    await openTile(page, 'Email');
+    await halfTyped(page);
+    const ways = {
+      cross: () => press(page, 'Close'),
+      Esc: () => page.keyboard.press('Escape'),
+      'the way back': () => press(panel(page, 'Email'), 'Email'),
+      Back: () => page.evaluate(() => { history.back(); }),
+      'another screen': () => page.evaluate(() => { location.hash = '#/trash'; }),
+      'another panel': () => page.evaluate(() => { location.hash = '#/settings/log'; }),
+    };
+    if (!isPhone(page)) ways['beside it'] = () => page.locator('.sb-scrim').click({ position: { x: 5, y: 300 } });
+    for (const [name, leave] of Object.entries(ways)) {
+      await test.step(name, async () => {
+        await leave();
+        await expect(question(page).getByRole('button', { name: 'Keep editing' })).toBeFocused();
+        await expect(page.locator('.overlay')).toHaveCount(0);
+        await at(page, '#/settings/email');
+        await press(question(page), 'Keep editing');
+        await stillTyped(page);
+      });
+    }
+    await press(page, 'Close');
+    await press(question(page), 'Leave');
+    await onBoard(page);
+  });
+
+  test('Back asks and leaves the address the panel’s; Back again keeps editing on a phone; Leave reaches the board', async ({ page }) => {
+    await board(page);
+    await openTile(page, 'Email');
+    await halfTyped(page);
+    await page.evaluate(() => { history.back(); });
+    await expect(question(page)).toBeVisible();
+    await at(page, '#/settings/email');
+    if (isPhone(page)) {
+      // The step that a phone's sheet stands on.
+      await expect.poll(() => page.evaluate(() => Boolean(history.state?.overlay))).toBe(true);
+      await page.evaluate(() => { history.back(); });
+      await stillTyped(page);
+      await page.evaluate(() => { history.back(); });
+    }
+    await press(question(page), 'Leave');
+    await onBoard(page);
+    await page.goForward();
+    await expect(panel(page, 'Email')).toBeVisible();
+    await expect(page.getByLabel('Folder')).toHaveCount(0);
+  });
+
+  test('something typed is told to a reload and to a session that ends, and what is put back or saved is not', async ({ page }) => {
+    const warned = () => page.evaluate(() => ['beforeunload', 'archive:unsaved'].map((type) => !dispatchEvent(new Event(type, { cancelable: true }))));
+    await board(page);
+    await openTile(page, 'Email');
+    await press(page, 'Change');
+    const folder = page.getByLabel('Folder');
+    const was = await folder.inputValue();
+    expect(await warned()).toEqual([false, false]);
+    await folder.fill('Half typed');
+    expect(await warned()).toEqual([true, true]);
+    await folder.fill(was);
+    expect(await warned()).toEqual([false, false]);
+    await page.keyboard.press('Escape');
+    await onBoard(page);
   });
 });
 
 test.describe('saving', () => {
   test.use({ ownStandin: true });
 
-  test('a name with nowhere to break stays inside the window', async ({ page, standin }) => {
-    const name = 'x'.repeat(200);
-    const { id } = await addDocument(page, standin);
-    const patched = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { sender: { name }, add_tags: [{ name }] } });
-    expect(patched.ok(), await patched.text()).toBe(true);
-    for (const [path, heading] of Object.entries(PAGES)) {
-      await test.step(path, async () => {
-        await page.goto(`/#/settings/${path}`);
-        await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
-        if (path === 'attributes/sender' || path === 'attributes/tag') await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
-        await noSidewaysScroll(page);
-      });
-    }
-  });
-
-  test('a rule added to the list is still there after a reload', async ({ page }) => {
-    await page.goto('/#/settings/rules');
-    await editFirst(page, 'File anything about the boiler under Home');
-    await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
-    await page.reload();
-    await showsRule(page, 1, 'File anything about the boiler under Home');
-  });
-});
-
-const tags = [{ id: 1, name: 'Boiler', count: 0 }, { id: 2, name: 'Car', count: 0 }, { id: 3, name: 'Dentist', count: 0 }];
-
-// The senders list, made up: renaming and deleting change it and nothing on the server.
-async function madeUpSenders(page) {
-  let values = tags.map((t) => ({ ...t }));
-  await page.route('**/api/taxonomy/sender**', async (route) => {
-    const { pathname } = new URL(route.request().url());
-    const [, id, op] = /sender\/(\d+)(?:\/(\w+))?$/.exec(pathname) || [];
-    if (op === 'impact') return route.fulfill({ json: { documents: 0, samples: [] } });
-    if (op === 'rename') values.find((v) => v.id === Number(id)).name = route.request().postDataJSON().name;
-    else if (route.request().method() === 'DELETE') values = values.filter((v) => v.id !== Number(id));
-    else return route.fulfill({ json: { values: [...values].sort((a, b) => a.name.localeCompare(b.name)) } });
-    return route.fulfill({ json: {} });
-  });
-}
-
-const actions = (page, name) => page.getByRole('button', { name: `Actions for ${name}` });
-
-async function fromActions(page, name, item) {
-  await actions(page, name).focus();
-  await page.keyboard.press('Enter');
-  await page.getByRole('menuitem', { name: item }).click();
-}
-
-test('renaming starts with the old name selected', async ({ page }) => {
-  await madeUpSenders(page);
-  await page.goto('/#/settings/attributes/sender');
-  await fromActions(page, 'Boiler', 'Rename');
-  const name = page.getByRole('textbox', { name: 'New name' });
-  await expect(name).toBeFocused();
-  await page.keyboard.type('Heater');
-  await expect(name).toHaveValue('Heater');
-});
-
-test('after a dialog is saved the keyboard is back on that row, or the next where the row has gone', async ({ page }) => {
-  await madeUpSenders(page);
-  await page.goto('/#/settings/attributes/sender');
-  await fromActions(page, 'Boiler', 'Rename');
-  await page.getByRole('textbox', { name: 'New name' }).fill('Water heater');
-  await page.keyboard.press('Enter');
-  await expect(actions(page, 'Water heater')).toBeFocused();
-  await fromActions(page, 'Dentist', 'Delete');
-  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
-  await expect(actions(page, 'Water heater')).toBeFocused();
-});
-
-test('a tab, a moved rule and a removed one keep the keyboard, and the removal is said', async ({ page }) => {
-  await page.goto('/#/settings/users');
-  const tab = page.getByRole('tab', { name: 'Groups' });
-  await tab.focus();
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: 'New group' })).toBeVisible();
-  await expect(tab).toBeFocused();
-
-  await madeUpRules(page, ['First', 'Second', 'Third']);
-  await page.goto('/#/settings/rules');
-  await closedRule(page, 3).click();
-  await page.getByRole('button', { name: 'Move instruction 3 up' }).focus();
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: 'Move instruction 2 up' })).toBeFocused();
-  await page.keyboard.press('Enter');
-  // At the top there is no further up, so the other arrow of the same rule.
-  await expect(page.getByRole('button', { name: 'Move instruction 1 down' })).toBeFocused();
-  await expect(ruleField(page, 1)).toHaveValue('Third');
-  await page.getByRole('button', { name: 'Delete instruction 1' }).focus();
-  await page.keyboard.press('Enter');
-  await expect(isPhone(page) ? closedRule(page, 1) : page.getByRole('button', { name: 'Delete instruction 1' })).toBeFocused();
-  await expect(page.getByRole('status').filter({ hasText: 'Instruction 1 deleted' })).toHaveCount(1);
-});
-
-test('closing a dialog whose request is on the way does not leave its outcome untold', async ({ page, expectError }) => {
-  expectError(500, '/api/taxonomy/sender/1');
-  await madeUpSenders(page);
-  let release;
-  await page.route('**/api/taxonomy/sender/*', async (route) => {
-    if (route.request().method() !== 'DELETE') return route.fallback();
-    const answer = await new Promise((resolve) => { release = resolve; });
-    return answer ? route.fulfill(answer) : route.fallback();
-  });
-  await page.goto('/#/settings/attributes/sender');
-  const sendAndCancel = async (name) => {
-    release = null;
-    await fromActions(page, name, 'Delete');
-    await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
-    await expect.poll(() => Boolean(release)).toBe(true);
-    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
-  };
-  await sendAndCancel('Boiler');
-  release({ status: 500, json: { error: 'no room left' } });
-  await expect(page.locator('.toasts .msg').filter({ hasText: 'Not done: Delete “Boiler”. No room left' })).toBeVisible();
-  await sendAndCancel('Car');
-  release();
-  // Said once, by the page itself.
-  await expect(page.locator('.toasts .msg').filter({ hasText: 'Deleted' })).toBeVisible();
-  await expect(page.locator('.toasts .msg').filter({ hasText: /^Done:/ })).toHaveCount(0, SOON);
-});
-
-// The bar as it is in the same turn as the button that dismisses it was pressed.
-const leavingBar = (page) => page.getByRole('button', { name: 'Discard' }).evaluate((button) => {
-  button.click();
-  const bar = document.querySelector('.savebar');
-  return bar && { leaving: bar.classList.contains('leaving'), animation: getComputedStyle(bar).animationName, display: getComputedStyle(bar).display };
-});
-
-test('the save bar leaves as it came, and at once with reduced motion', async ({ page }) => {
-  await page.goto('/#/settings/rules');
-  await editFirst(page, 'File boiler papers under Home');
-  expect(await leavingBar(page)).toMatchObject({ leaving: true, animation: expect.stringContaining('fade-out') });
-  await expect(page.locator('.savebar')).toHaveCount(0);
-  await expect(ruleField(page, 1)).toHaveCount(0);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await editFirst(page, 'File boiler papers under Home');
-  expect(await leavingBar(page)).toMatchObject({ display: 'none' });
-});
-
-test('saving from the bar with the keyboard leaves it on what was being changed', async ({ page }) => {
-  await madeUpRules(page, ['First', 'Second', 'Third']);
-  await page.goto('/#/settings/rules');
-  await closedRule(page, 1).click();
-  await page.getByRole('button', { name: 'Move instruction 1 down' }).focus();
-  await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: 'Save', exact: true }).focus();
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
-  // Drawn anew, the rule is closed: its arrow where a closed row shows one, else the rule itself.
-  await showsRule(page, 2, 'First');
-  await expect(isPhone(page) ? closedRule(page, 2) : page.getByRole('button', { name: 'Move instruction 2 down' })).toBeFocused();
-});
-
-// The way to a settings page: the list beside a laptop's page, or a phone's overview.
-const wayTo = (page, name) => page.locator('.snav').getByRole('link', { name })
-  .or(page.locator('.overview a').filter({ has: page.getByText(name, { exact: true }) })).filter({ visible: true });
-// A tap towards another settings page. A phone shows no list beside a page, so it goes by the way back.
-const leaveFor = async (page, name) => {
-  const link = wayTo(page, name);
-  await (await link.isVisible() ? link : page.locator('.s-back')).click();
-};
-const elsewhere = (page) => leaveFor(page, 'Collections');
-// Once left, the page is there to open: already open on a laptop, one more tap on a phone.
-const arrive = async (page, name) => {
-  await wayTo(page, name).click();
-  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
-};
-const warnsOnClose = (page) => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
-// A save of the rules that waits to be answered.
-const typeARule = async (page) => {
-  await page.goto('/#/settings/rules');
-  await editFirst(page, 'File boiler papers under Home');
-};
-
-const heldSave = async (page) => {
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
-  await page.route('**/api/rules', async (route) => (route.request().method() === 'PUT' ? route.fulfill(await held) : route.fallback()));
-  await typeARule(page);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  return release;
-};
-
-test('a setting put back as it was leaves without a question', async ({ page }) => {
-  await page.goto('/#/settings/rules');
-  await closedRule(page, 1).click();
-  const first = ruleField(page, 1);
-  const was = await first.inputValue();
-  await first.fill(`${was} Or not.`);
-  expect(await warnsOnClose(page)).toBe(true);
-  await first.fill(was);
-  expect(await warnsOnClose(page)).toBe(false);
-  await elsewhere(page);
-  await arrive(page, 'Collections');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-});
-
-test('leaving while a save is under way asks, and a failed save keeps what was typed', async ({ page, expectError }) => {
-  expectError(500, '/api/rules');
-  const release = await heldSave(page);
-  expect(await warnsOnClose(page)).toBe(true);
-  await elsewhere(page);
-  await page.getByRole('dialog').getByRole('button', { name: 'Keep editing' }).click();
-  release({ status: 500, json: { error: 'no room left' } });
-  await expect(page.getByText('no room left').first()).toBeVisible();
-  await expect(ruleField(page, 1)).toHaveValue('File boiler papers under Home');
-});
-
-test('a save that succeeds answers the question about leaving', async ({ page }) => {
-  const release = await heldSave(page);
-  await elsewhere(page);
-  await expect(page.getByRole('dialog')).toBeVisible();
-  release({ json: {} });
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await arrive(page, 'Collections');
-});
-
-test('the save bar never covers the field being typed in', async ({ page }) => {
-  await madeUpRules(page, Array.from({ length: 20 }, (_, i) => `Rule number ${i + 1}`));
-  await page.setViewportSize({ width: 820, height: 700 });
-  await page.goto('/#/settings/rules');
-  const clearOfBar = () => expect.poll(() => page.evaluate(() => document.querySelector('.savebar').offsetTop - document.activeElement.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(0);
-  // Where the bar is about to appear.
-  await closedRule(page, 12).click();
-  await ruleField(page, 12).evaluate((el) => {
-    el.scrollIntoView({ block: 'end' });
-    el.focus({ preventScroll: true });
-  });
-  await page.keyboard.type('x');
-  await clearOfBar();
-  // Opened where the bar now is.
-  await closedRule(page, 16).evaluate((el) => {
-    el.scrollIntoView({ block: 'end' });
-    el.click();
-  });
-  await expect(ruleField(page, 16)).toBeFocused();
-  await clearOfBar();
-});
-
-test.describe('removing what a page read', () => {
-  test.use({ ownStandin: true });
-  const save = async (page) => {
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
-  };
-
-  test('a filing rule and an email sender deleted on their pages are gone', async ({ page }) => {
-    await page.goto('/#/settings/rules');
-    await page.getByRole('textbox', { name: 'What should the AI do with your documents?' }).fill('File boiler papers under Home');
-    await page.getByRole('button', { name: 'Add as written' }).click();
-    await showsRule(page, 1, 'File boiler papers under Home');
-    await closedRule(page, 1).click();
-    await page.getByRole('button', { name: 'Delete instruction 1' }).click();
-    await save(page);
-    await page.reload();
-    await onlyTheDefaults(page);
-
-    await page.goto('/#/settings/email');
-    const senders = page.getByRole('textbox', { name: 'Sender address' });
-    await expect(page.getByRole('button', { name: 'Add sender' })).toBeVisible();
-    const before = await senders.count();
-    await page.getByRole('button', { name: 'Add sender' }).click();
-    await senders.last().fill('robin@example.com');
-    await save(page);
-    await page.getByRole('button', { name: 'Remove robin@example.com' }).click();
-    await save(page);
-    await page.reload();
-    await expect(page.getByRole('button', { name: 'Add sender' })).toBeVisible();
-    await expect(senders).toHaveCount(before);
-  });
-});
-
-test.describe('while a save runs', () => {
-  test.use({ ownStandin: true });
-  // A save from the keyboard that waits until let through, to the server or to a failure.
-  const heldByKeyboard = async (page) => {
-    let release;
-    const held = new Promise((resolve) => { release = resolve; });
-    await page.route('**/api/rules', async (route) => {
-      if (route.request().method() !== 'PUT') return route.fallback();
-      const answer = await held;
-      return answer ? route.fulfill(answer) : route.continue();
-    });
-    await page.goto('/#/settings/rules');
-    await editFirst(page, 'File boiler papers under Home');
-    await page.getByRole('button', { name: 'Save', exact: true }).focus();
-    await page.keyboard.press('Enter');
-    return release;
-  };
-
-  test('nothing can be discarded, it says so, and a failure gives the keyboard back', async ({ page, expectError }) => {
-    expectError(500, '/api/rules');
-    const release = await heldByKeyboard(page);
-    await expect(page.getByRole('button', { name: 'Discard' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
-    await expect(page.getByRole('status').filter({ hasText: 'Saving' })).toHaveCount(1);
-    release({ status: 500, json: { error: 'no room left' } });
-    await expect(ruleField(page, 1)).toBeFocused();
-    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
-    await expect(page.getByRole('button', { name: 'Discard' })).toBeEnabled();
-  });
-
-  test('a page left and come back to shows what was saved', async ({ page }) => {
-    const release = await heldByKeyboard(page);
-    await elsewhere(page);
-    await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
-    await arrive(page, 'Classification rules');
-    await onlyTheDefaults(page);
-    release();
-    await showsRule(page, 1, 'File boiler papers under Home');
-  });
-
-  test('a page come back to takes no typing until the save lands, and the next save is accepted', async ({ page }) => {
-    const release = await heldByKeyboard(page);
-    await elsewhere(page);
-    await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
-    await arrive(page, 'Classification rules');
-    await expect(page.getByText('Your earlier changes are still being saved.')).toBeVisible();
-    // Forced, as a person taps whether or not the page takes it.
-    await closedRule(page, 2).click({ force: true });
-    await page.keyboard.type('Too soon');
-    release();
-    await showsRule(page, 1, 'File boiler papers under Home');
-    await expect(page.getByRole('textbox', { name: /^Instruction \d+$/ })).toHaveCount(0);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    // The bar of the page that was left may still be on its way out.
-    await expect(page.locator('.savebar')).toHaveCount(0);
-    await editFirst(page, 'File car papers under Home');
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
-    await page.reload();
-    await showsRule(page, 1, 'File car papers under Home');
-  });
-});
-
-test.describe('a save refused after its page was left', () => {
-  for (const [how, status, json, said] of [
-    ['for a fault', 500, { error: 'no room left' }, 'Not saved: Classification rules. No room left'],
-    ['as changed by someone else', 409, { error: 'changed', stale: true }, 'Not saved: Classification rules. Someone else changed it'],
-  ]) {
-    test(`${how} is told with the page’s name`, async ({ page, expectError }) => {
-      expectError(status, '/api/rules');
-      const release = await heldSave(page);
-      await elsewhere(page);
-      await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
-      await arrive(page, 'Collections');
-      release({ status, json });
-      await expect(page.locator('.toasts .msg').filter({ hasText: said })).toBeVisible();
-    });
+  const forged = (page) => page.getByRole('switch', { name: 'Turn away forged senders' });
+  const isOn = async (page) => (await forged(page).getAttribute('aria-checked')) === 'true';
+  // Somebody else saves meanwhile, so that the version the page has read is an old one.
+  async function changedElsewhere(page, standin, last) {
+    const { version, interval_minutes: every } = await (await page.request.get('/api/settings/mail')).json();
+    const saved = await page.request.put('/api/settings/mail', { headers: { 'X-Archive': '1', Origin: standin.url }, data: { ...last, version, interval_minutes: every + 1 } });
+    expect(saved.ok(), await saved.text()).toBe(true);
   }
-});
 
-test('a late save answers no other page’s question, and that page does not claim to be saving', async ({ page }) => {
-  const release = await heldSave(page);
-  await elsewhere(page);
-  await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
-  await arrive(page, 'Email inbox');
-  await page.getByRole('textbox', { name: 'Server', exact: true }).fill('mail.example.com');
-  await elsewhere(page);
-  const question = page.getByRole('dialog');
-  await expect(question).toBeVisible();
-  release({ json: {} });
-  await expect(page.getByText('Saved: Classification rules. Recorded in the security log.').first()).toBeVisible();
-  await expect(question).toContainText('is not saved');
-  await question.getByRole('button', { name: 'Keep editing' }).click();
-  await expect(page.getByRole('textbox', { name: 'Server', exact: true })).toHaveValue('mail.example.com');
-});
+  test('a switch saves by itself, alone, and says so', async ({ page }) => {
+    const sent = saves(page, '/api/settings/mail');
+    await board(page);
+    await openTile(page, 'Email');
+    const was = await isOn(page);
+    await forged(page).click();
+    await expect(page.locator('.saved-mark.on')).toHaveText('Saved');
+    await expect(page.getByRole('status').getByText('Saved', { exact: true })).toBeAttached();
+    expect(sent.map((x) => x.require_authenticated_sender)).toEqual([!was]);
+    expect(sent[0].version).toBeTruthy();
+    // Nothing is left to ask about.
+    await page.keyboard.press('Escape');
+    await onBoard(page);
+  });
 
-test.describe('a save that is never answered', () => {
-  for (const leaves of [false, true]) {
-    test(`is given up after a minute, said to be in doubt and not sent again${leaves ? ', the page come back to being dimmed until then' : ''}`, async ({ page, expectError }) => {
-      await page.clock.install();
-      // The browser's own time limit does not follow the test's clock.
-      await page.addInitScript(() => {
-        AbortSignal.timeout = (ms) => {
-          const c = new AbortController();
-          setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
-          return c.signal;
-        };
-      });
-      expectError(0, '/api/rules');
-      let sent = 0;
-      await page.route('**/api/rules', (route) => {
-        if (route.request().method() !== 'PUT') return route.fallback();
-        sent++;
-      });
-      await page.goto('/#/settings/rules');
-      await editFirst(page, 'File boiler papers under Home');
-      await page.getByRole('button', { name: 'Save', exact: true }).click();
-      await expect.poll(() => sent).toBe(1);
-      if (leaves) {
-        await elsewhere(page);
-        await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
-        await arrive(page, 'Classification rules');
-        await expect(page.locator('.spage')).toHaveCSS('opacity', '0.5');
-      }
-      await page.clock.runFor(61_000);
-      await expect(page.locator(leaves ? '.toasts .msg' : '.savebar .msg')).toContainText('It may or may not have been saved.');
-      await expect(page.locator('.spage')).toHaveCSS('opacity', '1');
-      if (leaves) {
-        // What was typed was left behind: the page is what the server holds, which never had the rule.
-        await onlyTheDefaults(page);
-        await expect(page.locator('.savebar')).toHaveCount(0);
-      } else {
-        await expect(ruleField(page, 1)).toHaveValue('File boiler papers under Home');
-        await expect(page.locator('.savebar')).toContainText('may or may not have been saved');
-        await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
-      }
-      expect(sent).toBe(1);
+  test('presses in a row are saved one after another, each from what the one before left', async ({ page }) => {
+    const sent = saves(page, '/api/settings/mail');
+    await board(page);
+    await openTile(page, 'Email');
+    const was = await isOn(page);
+    for (let i = 0; i < 3; i++) await forged(page).click();
+    await expect.poll(() => sent.length).toBe(3);
+    await expect(page.locator('.spanel .notice')).toHaveCount(0);
+    expect(new Set(sent.map((x) => x.version)).size).toBeGreaterThan(1);
+    await expect.poll(async () => (await (await page.request.get('/api/settings/mail')).json()).require_authenticated_sender).toBe(!was);
+  });
+
+  test('a refused save puts the switch back and says why beside it', async ({ page, expectError }) => {
+    expectError(422, '/api/settings/mail');
+    await page.route('**/api/settings/mail', (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 422, json: { error: 'not today' } }) : route.fallback()));
+    await board(page);
+    await openTile(page, 'Email');
+    const was = await isOn(page);
+    await forged(page).click();
+    await expect(page.getByRole('alert')).toHaveText(/not today/i);
+    expect(await isOn(page)).toBe(was);
+    await expect(page.locator('.saved-mark.on')).toHaveCount(0);
+  });
+
+  test('somebody else’s change is not written over: it is told, and Reload shows theirs', async ({ page, standin, expectError }) => {
+    expectError(409, '/api/settings/mail');
+    const sent = saves(page, '/api/settings/mail');
+    await board(page);
+    await openTile(page, 'Email');
+    await forged(page).click();
+    await expect(page.locator('.saved-mark.on')).toBeVisible();
+    await changedElsewhere(page, standin, sent[0]);
+    const theirs = await isOn(page);
+
+    await forged(page).click();
+    await expect(page.getByRole('alert')).toContainText('Someone else changed this');
+    await expect(page.locator('.saved-mark.on')).toHaveCount(0);
+    await press(page, 'Reload');
+    await expect(page.locator('.spanel .notice')).toHaveCount(0);
+    await expect.poll(() => isOn(page)).toBe(theirs);
+    await forged(page).click();
+    await expect(page.locator('.saved-mark.on')).toBeVisible();
+  });
+
+  test('a save without an answer is not said to be saved, and trying again does not make it twice', async ({ page, expectError }) => {
+    expectError(0, '/api/settings/mail');
+    expectError(409, '/api/settings/mail');
+    let lose = true;
+    await page.route('**/api/settings/mail', async (route) => {
+      if (route.request().method() !== 'PUT' || !lose) return route.fallback();
+      lose = false;
+      await route.fetch();
+      return route.abort();
     });
-  }
-});
+    await board(page);
+    await openTile(page, 'Email');
+    const was = await isOn(page);
+    await forged(page).click();
+    await expect(page.getByRole('alert')).toContainText('No answer came back');
+    await expect(page.locator('.saved-mark.on')).toHaveCount(0);
+    // It had landed after all.
+    await press(page, 'Try again');
+    await expect(page.getByRole('alert')).toContainText('Someone else changed this');
+    await press(page, 'Reload');
+    await expect.poll(() => isOn(page)).toBe(!was);
+  });
 
-// The server may have made a save whose answer was lost on the way.
-for (const { how, status, lose } of [
-  { how: 'the connection dropped', status: 0, lose: (route) => route.abort() },
-  { how: 'a proxy answered 502', status: 502, lose: (route) => route.fulfill({ status: 502, body: 'Bad Gateway' }) },
-  { how: 'a proxy answered 504', status: 504, lose: (route) => route.fulfill({ status: 504, body: 'Gateway Timeout' }) },
-]) {
-  test(`a save is in doubt when ${how}, and a refusal of the next does not blame someone else`, async ({ page, expectError }) => {
-    expectError(status, '/api/rules');
-    expectError(409, '/api/rules');
-    let sent = 0;
-    await page.route('**/api/rules', (route) => {
+  test('a save that fails once the panel is closed is told all the same', async ({ page, expectError }) => {
+    expectError(422, '/api/settings/mail');
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    await page.route('**/api/settings/mail', async (route) => {
       if (route.request().method() !== 'PUT') return route.fallback();
-      return ++sent > 1 ? route.fulfill({ status: 409, json: { error: 'changed', stale: true } }) : lose(route);
+      await held;
+      return route.fulfill({ status: 422, json: { error: 'not today' } });
     });
-    await typeARule(page);
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.locator('.savebar .msg')).toContainText('may or may not have been saved');
-    await elsewhere(page);
-    await expect(page.getByRole('dialog')).toContainText('may not have been saved');
-    await page.getByRole('dialog').getByRole('button', { name: 'Keep editing' }).click();
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.locator('.savebar .msg')).toContainText('your own save');
+    await board(page);
+    await openTile(page, 'Email');
+    await forged(page).click();
+    await page.keyboard.press('Escape');
+    await onBoard(page);
+    answer();
+    await expect(page.getByRole('status').getByText(/^Not saved: Email\. Not today/i)).toBeAttached();
   });
-}
 
-for (const { how, offline, answer, said } of [
-  { how: 'with no network', offline: true, said: 'Can’t reach the archive' },
-  { how: 'that Archive itself turns down with a 503', answer: { status: 503, json: { error: 'busy just now' } }, said: 'Busy just now' },
-]) {
-  test(`a save ${how} is not said to be in doubt`, async ({ page, context, expectError }) => {
-    expectError(answer?.status || 0, '/api/rules');
-    if (answer) await page.route('**/api/rules', (route) => (route.request().method() === 'PUT' ? route.fulfill(answer) : route.fallback()));
-    await typeARule(page);
-    // The document page is fetched ahead, and cut off on its way it would be an error in the console.
-    await page.evaluate(() => window.appModule('document.js').then(() => {}));
-    await context.setOffline(Boolean(offline));
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.locator('.savebar .msg')).toContainText(said);
-    await context.setOffline(false);
+  test('a switch pressed beside a half-typed form sends none of the form', async ({ page }) => {
+    const sent = saves(page, '/api/settings/mail');
+    await board(page);
+    await openTile(page, 'Email');
+    await halfTyped(page);
+    // The form's page hides the switch; the press is the frame's to handle wherever the switch stands.
+    await page.locator('.spanel [role="switch"]').evaluate((el) => el.click());
+    await expect.poll(() => sent.length).toBe(1);
+    expect(JSON.stringify(sent[0])).not.toContain('Half typed');
+    await expect(page.getByLabel('Folder')).toHaveValue('Half typed');
   });
-}
 
-test('a question about leaving, open as a save is lost, stops saying it is on its way', async ({ page, expectError }) => {
-  expectError(0, '/api/rules');
-  let lose;
-  const held = new Promise((resolve) => { lose = resolve; });
-  await page.route('**/api/rules', async (route) => {
-    if (route.request().method() !== 'PUT') return route.fallback();
-    await held;
-    return route.abort();
+  test('words are saved on the way out, and a refused name keeps the panel open with it', async ({ page, expectError }) => {
+    await board(page);
+    await openTile(page, 'People');
+    const name = page.getByRole('textbox', { name: 'Name' });
+    await name.fill('Sam Example');
+    await press(page, 'Close');
+    await onBoard(page);
+    const { users } = await (await page.request.get('/api/users')).json();
+    expect(users.find((x) => x.id === 2).name).toBe('Sam Example');
+
+    expectError(400, '/api/users/2');
+    await openTile(page, 'People');
+    await name.fill(' ');
+    await press(page, 'Close');
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(name).toBeFocused();
+    await at(page, '#/settings/users');
+    // Told once: the next way out asks.
+    await press(page, 'Close');
+    await expect(question(page)).toBeVisible();
+    await press(question(page), 'Leave');
+    await onBoard(page);
   });
-  await typeARule(page);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await elsewhere(page);
-  const question = page.getByRole('dialog');
-  await expect(question).toContainText('still being saved');
-  lose();
-  await expect(question).toContainText('may not have been saved');
+
+  test('a collection renamed and then a rule added are both saved, though they share a version', async ({ page }) => {
+    await board(page);
+    await openTile(page, 'Collections');
+    await page.getByRole('textbox', { name: 'Name' }).fill('Renamed');
+    await press(page, 'Add a rule');
+    const all = async () => {
+      const [a, b] = await Promise.all(['/api/collections', '/api/collection-rules'].map(async (path) => (await page.request.get(path)).json()));
+      return [a.collections.some((x) => x.name === 'Renamed'), b.rules.some((x) => x.value === 'Bicycles')];
+    };
+    await expect.poll(all).toEqual([true, true]);
+    await expect(page.locator('.spanel .notice')).toHaveCount(0);
+  });
+
+  test('a form that fails its test saves nothing until "Save anyway"; one that passes is saved and turns back', async ({ page }) => {
+    const sent = saves(page, '/api/settings/mail');
+    await board(page);
+    await openTile(page, 'Email');
+    await press(page, 'Change');
+    const folder = page.getByLabel('Folder');
+    await folder.fill('');
+    await press(page, 'Test and save');
+    await expect(page.getByRole('alert')).toHaveText('Name a folder.');
+    await expect(folder).toBeFocused();
+
+    await folder.fill('Refused');
+    await press(page, 'Test and save');
+    await expect(page.getByRole('alert')).toHaveText('There is no such folder. Nothing is saved.');
+    await expect(folder).toHaveValue('Refused');
+    expect(sent).toEqual([]);
+
+    await press(page, 'Save anyway');
+    await expect(page.getByRole('button', { name: 'Change' })).toBeFocused();
+    expect(sent.map((x) => x.read_folder)).toEqual(['Refused']);
+    await page.keyboard.press('Escape');
+    await onBoard(page);
+  });
 });
 
-test('a save refused while the question is open leaves the keyboard in the question', async ({ page, expectError }) => {
-  expectError(500, '/api/rules');
-  const release = await heldSave(page);
-  await elsewhere(page);
-  const keep = page.getByRole('dialog').getByRole('button', { name: 'Keep editing' });
-  await keep.focus();
-  const failed = page.waitForResponse((r) => r.status() === 500);
-  release({ status: 500, json: { error: 'no room left' } });
-  await failed;
-  await expect(keep).toBeFocused();
-  await expect(page.getByText('no room left')).toHaveCount(0);
-  await keep.click();
-  await expect(page.getByText('no room left').first()).toBeVisible();
+test.describe('something does not load', () => {
+  test('a tile says so and still opens; a panel says why, and Try again fills it', async ({ page, expectError }) => {
+    expectError(500, '/api/settings/mail');
+    let broken = true;
+    await page.route('**/api/settings/mail', (route) => (broken ? route.fulfill({ status: 500, json: { error: 'the disk is full' } }) : route.fallback()));
+    await page.route(/\/js\/settings\/log\.js$/, (route) => route.fulfill({
+      contentType: 'text/javascript',
+      body: `${IMPORTS}${plain('log')}`.replace('draw:', "load: async () => { throw new Error('No'); }, draw:"),
+    }));
+    await board(page);
+    await expect(page.locator('[data-tile="log"]')).toContainText('Didn’t load');
+    await expect(page.locator('[data-tile="claude"]')).toContainText('Drawn');
+    await openTile(page, 'Log');
+    await expect(page.getByText('Inside')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await onBoard(page);
+
+    await openTile(page, 'Email');
+    await expect(page.getByRole('alert')).toContainText(/the disk is full/i);
+    broken = false;
+    await press(page, 'Try again');
+    await expect(page.getByRole('switch', { name: 'Turn away forged senders' })).toBeVisible();
+  });
 });
 
-test('a save that lands while the leave question is open names the page saved', async ({ page }) => {
-  const release = await heldSave(page);
-  await elsewhere(page);
-  await expect(page.getByRole('dialog')).toBeVisible();
-  release({ json: {} });
-  await expect(page.getByText('Saved: Classification rules. Recorded in the security log.').first()).toBeVisible();
+test.describe('the line at the top', () => {
+  const health = (page, parts, todo) => page.route('**/api/health', (route) => route.fulfill({ json: { parts, todo } }));
+  const line = (page) => page.locator('.health-line');
+  const bad = (key, title) => ({ key, title, state: 'bad', summary: '' });
+
+  test('counts places, not parts, and a problem comes before what is left to do', async ({ page }) => {
+    await health(page, [bad('email', 'Email'), bad('confirmations', 'Email')], [{ title: 'Add a key', link: '#/settings/ai' }]);
+    await board(page);
+    await expect(line(page)).toHaveText('Email needs you');
+    await page.unroute('**/api/health');
+    await health(page, [bad('ai', 'AI'), bad('files', 'Opening files')], []);
+    await page.evaluate(() => dispatchEvent(new Event('archive:me')));
+    await expect(line(page)).toHaveText('2 things need you');
+    await line(page).click();
+    await expect(panel(page, 'How things stand')).toBeVisible();
+    await at(page, '#/settings/overview');
+    await page.keyboard.press('Escape');
+    await onBoard(page);
+    await expect(line(page)).toBeFocused();
+  });
+
+  test('says what is left to set up, and the bar’s own warning is not shown beside it', async ({ page }) => {
+    await health(page, [], [{ title: 'Add a key', link: '#/settings/ai' }]);
+    await page.route('**/api/me', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), warnings: [{ key: 'ai', title: 'The AI has stopped', link: '#/settings/ai' }] } });
+    });
+    await page.goto('/#/trash');
+    await expect(page.locator('.top .health')).toBeVisible();
+    await openPage(page, 'Settings');
+    await expect(line(page)).toHaveText('1 thing left to set up');
+    await expect(page.locator('.top .health')).toHaveCount(0);
+  });
 });
 
-test('adding a sender is not offered to someone who cannot see every collection', async ({ page }) => {
-  await page.route('**/api/me', async (route) => {
+test.describe('who sees which tiles', () => {
+  const tiles = (page) => page.locator('article[data-tile]').evaluateAll((all) => all.map((el) => el.dataset.tile).sort());
+  const ALL = ['account', 'ai', 'claude', 'collections', 'email', 'filing', 'log', 'signin', 'theme', 'users'];
+  // A session's limits are the server's to give; here they stand in what it says of the person.
+  const as = (page, change) => page.route('**/api/me', async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), all_collections: false } });
+    await route.fulfill({ response, json: change(await response.json()) });
   });
-  await page.goto('/#/settings/email');
-  await expect(page.getByRole('button', { name: 'Add sender' })).toBeDisabled();
-});
+  const without = (perm) => (me) => ({ ...me, perms: me.perms.filter((x) => x !== perm) });
 
-test('a page whose reading is slow says it is loading', async ({ page }) => {
-  await page.goto('/#/settings/account');
-  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
-  await page.route('**/api/security-log*', async (route) => { await held; await route.fallback(); });
-  await page.locator('.snav a[data-page=log]').evaluate((a) => a.click());
-  await expect(page.locator('.snav a[data-page=log]')).toHaveClass('on');
-  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
-  release();
-  await expect(page.getByRole('heading', { level: 1, name: 'Security log' })).toBeVisible();
-  await expect(page.locator('.wait')).toHaveCount(0);
-});
-
-test('a slow filter puts the rows it leaves out of reach and says it is loading', async ({ page }) => {
-  let release;
-  let held;
-  const hold = async (route) => { await held; await route.fallback(); };
-  const slow = async (address, control, old) => {
-    held = new Promise((resolve) => { release = resolve; });
-    await page.route(address, hold);
-    await control.click();
-    await expect(old).toHaveAttribute('inert');
-    await expect(old).toHaveCSS('opacity', '0');
-    await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
-    release();
-    await expect(page.locator('.wait')).toHaveCount(0);
-    await expect(page.locator('.spage > [inert]')).toHaveCount(0);
-  };
-  const card = page.locator('.spage > .card');
-  await page.goto('/#/settings/log');
-  await expect(card).toBeVisible();
-  await slow('**/api/security-log?*kind=*', page.locator('.kinds button').nth(1), card);
-});
-
-test('a page left while still reading does not stop the next from saying it is loading', async ({ page }) => {
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
-  const hold = async (route) => { await held; await route.fallback(); };
-  await page.route('**/api/security-log*', hold);
-  await page.route('**/api/settings/ai', hold);
-  await page.goto('/#/settings/account');
-  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
-  await page.locator('.snav a[data-page=log]').evaluate((a) => a.click());
-  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
-  await page.locator('.snav a[data-page=ai]').evaluate((a) => a.click());
-  await expect(page.locator('.snav a[data-page=ai]')).toHaveClass('on');
-  await expect(page.locator('.leaving-page')).toHaveCount(0);
-  await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
-  release();
-  await expect(page.getByRole('heading', { level: 1, name: 'AI providers' })).toBeVisible();
-});
-
-test('a log filter that fails leaves the chip that the rows belong to', async ({ page, expectError }) => {
-  expectError(500, '/api/security-log');
-  await page.goto('/#/settings/log');
-  const chips = page.locator('.kinds button');
-  await expect(page.locator('.log tbody tr').first()).toBeVisible();
-  await page.route('**/api/security-log?*kind=*', (route) => route.fulfill({ status: 500, json: { error: 'no luck' } }));
-  await chips.nth(1).click();
-  await expect(page.locator('.toast.bad')).toBeVisible();
-  await expect(chips.first()).toHaveAttribute('aria-pressed', 'true');
-  await expect(chips.nth(1)).toHaveAttribute('aria-pressed', 'false');
-});
-
-test('a log filter that fails before anything was read offers to try again', async ({ page, expectError }) => {
-  expectError(500, '/api/security-log');
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
-  await page.route('**/api/security-log*', async (route) => {
-    if (route.request().url().includes('kind=')) return route.fulfill({ status: 500, json: { error: 'no luck' } });
-    await held;
-    await route.fallback();
+  test('an admin has all ten, and without managing people all but People', async ({ page }) => {
+    await board(page);
+    expect(await tiles(page)).toEqual(ALL);
+    await as(page, without('manage_users'));
+    await page.reload();
+    await expect(tile(page, 'Email')).toBeVisible();
+    expect(await tiles(page)).toEqual(ALL.filter((x) => x !== 'users'));
   });
-  await page.goto('/#/settings/log');
-  await page.locator('.kinds button').nth(1).click();
-  const retry = page.getByRole('button', { name: 'Try again' });
-  await expect(retry).toBeVisible();
-  release();
-  await page.unroute('**/api/security-log*');
-  await retry.click();
-  await expect(retry).toHaveCount(0);
-  await expect(page.locator('.log tbody tr').first()).toBeVisible();
+
+  test('someone who manages people only has theirs, and an area not theirs leads to the board', async ({ page }) => {
+    await as(page, without('manage_settings'));
+    await page.goto('/#/settings/ai');
+    await expect(tile(page, 'People')).toBeVisible();
+    await onBoard(page);
+    expect(await tiles(page)).toEqual(['account', 'claude', 'theme', 'users']);
+    await expect(page.locator('.health-line')).toHaveCount(0);
+  });
+
+  test.describe('who may only view', () => {
+    test.use({ user: 'robin' });
+    test('has You, Theme and Claude', async ({ page }) => {
+      await page.goto('/#/settings/users');
+      await expect(tile(page, 'You')).toBeVisible();
+      await onBoard(page);
+      expect(await tiles(page)).toEqual(['account', 'claude', 'theme']);
+    });
+  });
+
+  for (const [how, limits, shown] of [['recovery link', { recovery: true }, ['account', 'signin', 'theme']], ['passkey link', { recovery: true, link_session: true }, ['account', 'theme']]]) {
+    test(`by a ${how} an admin has ${shown.length} tiles and a note on what comes next`, async ({ page }) => {
+      await as(page, (me) => ({ ...me, ...limits }));
+      await page.goto('/#/settings');
+      await expect(page.getByText('This link only opens your own settings.')).toBeVisible();
+      expect(await tiles(page)).toEqual(shown);
+    });
+  }
+});
+
+test('Filing is put together from four modules, and one that has nothing yet leaves its part empty', async ({ page }) => {
+  await page.route(/\/js\/settings\/(ask|attributes)\.js$/, (route) => route.fulfill({ contentType: 'text/javascript', body: 'export {};' }));
+  await page.route(/\/js\/settings\/rules\.js$/, (route) => route.fulfill({ contentType: 'text/javascript', body: 'export const sheet = async (el, p, { arg }) => { el.append(`The sheet at ${arg}`); };' }));
+  await page.goto('/#/settings/rules/7');
+  await expect(panel(page, 'Filing')).toContainText('The sheet at 7');
+  await expect(page.locator('.spanel .empty')).toHaveCount(0);
 });

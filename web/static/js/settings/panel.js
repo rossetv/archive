@@ -25,6 +25,7 @@
 // row of choices, counts until it is put back or gone, but for searches, files, and what carries data-now because it
 // saves by itself. Buttons that only choose what is shown do not count.
 import { h } from '../dom.js';
+import { ApiError } from '../api.js';
 import { icon } from '../icons.js';
 import { replace } from '../router.js';
 import { cover, uncovered } from '../steps.js';
@@ -458,7 +459,8 @@ export function makePanel(host) {
       await host.spec().fill(p, arg);
     } catch (e) {
       if (mineNow !== turnOf || gone) return;
-      console.error(e);
+      // What the server said is told in the panel.
+      if (!(e instanceof ApiError)) console.error(e);
       forget();
       into.replaceChildren(failedBody(e));
     } finally {

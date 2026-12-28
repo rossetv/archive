@@ -72,6 +72,7 @@
 .sboard.small .board { grid-template-rows: 144px 212px; grid-template-areas: 'account account account account account account account theme theme theme theme theme' 'account account account account account account account claude claude claude claude claude'; }
 .sboard.with-people .board { grid-template-rows: 144px 212px 212px; grid-template-areas: 'account account account account account account account theme theme theme theme theme' 'account account account account account account account claude claude claude claude claude' 'users users users users users users users users users users users users'; }
 .sboard.recovering .board { grid-template-rows: 144px 144px; grid-template-areas: 'account account account account account account account sign sign sign sign sign' 'account account account account account account account theme theme theme theme theme'; }
+.sboard.recovering .board:not(:has(.t-signin)) { grid-template-areas: 'account account account account account account account theme theme theme theme theme' 'account account account account account account account theme theme theme theme theme'; }
 .sboard .recovering-note { display: flex; align-items: center; gap: var(--space-12); margin-bottom: var(--space-16); padding: var(--space-12) var(--space-14) var(--space-12) 18px; border-radius: 18px; background: var(--colour-accent-wash); font-size: var(--font-size-callout); line-height: 20px; }
 .sboard .recovering-note > span { flex: 1; }
 .sboard .recovering-note > .i { color: var(--colour-accent); }
@@ -136,7 +137,7 @@
 :is(.sboard, .spanel) .stand { display: grid; justify-items: center; min-width: 0; border-radius: 12px; font-size: var(--font-size-footnote); line-height: 17px; }
 :is(.sboard, .spanel) .stand > b { max-width: 100%; margin-top: var(--space-12); overflow: hidden; font-weight: var(--font-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
 :is(.sboard, .spanel) .stand > span:last-child { color: var(--colour-text-secondary); }
-:is(.sboard, .spanel) .folder { --w: 85px; position: relative; display: block; flex: none; width: var(--w); height: calc(var(--w) * .82); }
+:is(.sboard, .spanel) .folder { --w: 85px; position: relative; isolation: isolate; display: block; flex: none; width: var(--w); height: calc(var(--w) * .82); }
 :is(.sboard, .spanel) .folder.big { --w: 112px; }
 :is(.sboard, .spanel) .folder.mid { --w: 58px; }
 :is(.sboard, .spanel) .folder.small { --w: 30px; }

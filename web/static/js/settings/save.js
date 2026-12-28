@@ -10,7 +10,7 @@
 //
 //   read(name)       reads a resource, or 'users', 'groups', 'attributes', and keeps it; resolves to the answer
 //   held(resource)   a copy of what was last read or saved, or undefined
-//   saveNow(p, resource, change, { undo, at, send })
+//   saveNow(p, resource, change, { undo, at, send, ask })
 //                    for what saves by itself. Shows "Saving…" and "Saved" in the panel, and has the tiles read anew.
 //                    Resolves to the server's answer, or to null when it is not saved, which is told already: refused,
 //                    undo() puts the control back and the reason stands beside at (else the control last pressed).

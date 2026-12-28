@@ -3,7 +3,7 @@
 // it does under a pointer, is the screen's own. What has a `data-fly` name travels between a tile of Settings and its
 // panel; pass fly: false where the same thing stands on a screen twice.
 //   colour(id)                              the class of a person's or a collection's colour, worked out from the id
-//   face(person, size, { fly })             person: { id, name, initials, invited }; size: 's' 'm' 'l' 'xl', or 'xxs' 'xs' 'sm' (22, 24, 32px)
+//   face(person, size, { fly, removed })    person: { id, name, initials, invited }; size: 's' 'm' 'l' 'xl', or 'xxs' 'xs' 'sm' (22, 24, 32px); removed: plain grey
 //   others(n), inviteFace(size)             "+13", and the plus of an invitation, as faces
 //   folder(collection, size, { fly })       collection: { id, name, documents }; size: '' 'small' 'mid' 'big', or 'xs' 'sm' (34 by 25, 44 by 32) and the flat 'mark'
 //   heap(n)                                 "+196" as a pile of folders
@@ -28,11 +28,11 @@ function initials(name) {
   return letters.join('').toUpperCase();
 }
 
-export function face(p, size = 'm', { fly = true } = {}) {
+export function face(p, size = 'm', { fly = true, removed = false } = {}) {
   // Someone invited is no person yet, so nothing tells their colour.
-  const tint = p.invited ? 'art-c4' : colour(p.id);
-  return h('span', { class: ['art-face', `art-${size}`, tint, p.invited && 'art-waiting'], 'aria-hidden': 'true', 'data-fly': fly && `face-${p.invited ? 'invited-' : ''}${p.id}` },
-    p.initials || initials(p.name));
+  const tint = removed ? 'art-removed' : p.invited ? 'art-c4' : colour(p.id);
+  return h('span', { class: ['art-face', `art-${size}`, tint, p.invited && 'art-waiting'], 'aria-hidden': 'true', 'data-fly': fly && !removed && `face-${p.invited ? 'invited-' : ''}${p.id}` },
+    removed ? null : p.initials || initials(p.name));
 }
 export const others = (n) => h('span', { class: 'art-face art-l art-rest', 'aria-hidden': 'true' }, `+${n}`);
 export const inviteFace = (size = 'l') => h('span', { class: ['art-face', `art-${size}`, 'art-plus'], 'aria-hidden': 'true', 'data-fly': 'face-new' }, icon('plus'));

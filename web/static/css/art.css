@@ -19,6 +19,7 @@
 .art-face.art-sm { --d: 32px; font-size: 12px; }
 .art-face.art-waiting { border: 1.5px dashed color-mix(in srgb, var(--c) 75%, transparent); background: none; color: var(--c); box-shadow: none; }
 :root[data-theme='light'] .art-face.art-waiting { color: color-mix(in srgb, var(--c) 62%, #000); }
+.art-face.art-removed { background-color: var(--colour-ink-secondary); }
 .art-face.art-plus { background: var(--colour-fill); color: var(--colour-text-primary); box-shadow: none; }
 .art-face.art-claude { background: var(--colour-accent-wash); color: var(--colour-accent); box-shadow: none; }
 .art-face.art-rest { background: var(--colour-fill-strong); color: var(--colour-text-primary); box-shadow: none; }

@@ -316,3 +316,15 @@ test('a picked paper that had already left is not where the keyboard goes', asyn
   await expect(paper(page, BOILER.id)).toHaveCount(0);
   await expect(face(page, TAX)).toBeFocused();
 });
+
+test('closing the picked bar over a laid-out day on a phone goes to its Select all', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Elsewhere Select stands there');
+  await open(page);
+  await page.goto(`/#/trash?day=${await dayIn(page, 30)}`);
+  const all = page.locator('.td-laid').getByRole('button', { name: 'Select all' });
+  await all.click();
+  await bar(page).getByRole('button', { name: 'Stop picking' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(bar(page)).toHaveCount(0);
+  await expect(all).toBeFocused();
+});

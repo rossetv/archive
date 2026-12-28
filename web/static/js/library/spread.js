@@ -67,7 +67,7 @@ function empty(rec, b, height) {
 }
 
 // As its own style would say it, which a zoom does not change.
-const heightOf = (b) => b.el.getBoundingClientRect().height / zoomOf(b.el);
+const heightOf = (b, zoom = zoomOf(b.el)) => b.el.getBoundingClientRect().height / zoom;
 
 // The first block with papers in sight.
 function inSight() {
@@ -90,7 +90,8 @@ function seen(entries) {
     else if (!isIntersecting && at.b.filled && !held(target)) going.push(at);
   }
   // All are measured before any is changed. One that is not on show has no height to keep.
-  const tall = going.map(({ b }) => heightOf(b));
+  const zoom = zoomOf(going[0]?.b.el);
+  const tall = going.map(({ b }) => heightOf(b, zoom));
   const was = coming.length ? inSight() : null;
   going.forEach(({ rec, b }, i) => { if (tall[i]) empty(rec, b, tall[i]); });
   for (const { rec, b } of coming) fill(rec, b);

@@ -1,7 +1,13 @@
 // The Library's motion. With reduced motion asked for, each ends at once.
 
 // What el is drawn at. What a script measures on screen is that much more than what it sets inside.
-export const zoomOf = (el) => el?.currentCSSZoom || 1;
+// Where the browser does not say it, it is its own zoom and each ancestor's. Ask once for all that share a parent.
+export function zoomOf(el) {
+  if (!el || el.currentCSSZoom !== undefined) return el?.currentCSSZoom || 1;
+  let zoom = 1;
+  for (let at = el; at; at = at.parentElement) zoom *= Number(getComputedStyle(at).zoom) || 1;
+  return zoom;
+}
 
 // Lengths in ms and curves; a name of a token is read from the stylesheet as it is used.
 export const MOTION = {
@@ -33,9 +39,8 @@ function run(el, frames, { ms, ease }, more) {
 }
 
 // What moves el's middle to the middle of rect, and what scales it to rect's width.
-function toward(el, rect) {
+function toward(el, rect, zoom = zoomOf(el)) {
   const box = el.getBoundingClientRect();
-  const zoom = zoomOf(el);
   return {
     translate: `${(rect.left + rect.width / 2 - box.left - box.width / 2) / zoom}px ${(rect.top + rect.height / 2 - box.top - box.height / 2) / zoom}px`,
     scale: String(rect.width / (box.width || 1)),
@@ -49,8 +54,9 @@ export function fly(els, from) {
   const rect = rectOf(from);
   if (!rect || still()) return Promise.resolve();
   const { ms, each, most, ease } = MOTION.open;
+  const zoom = zoomOf(els[0]);
   return Promise.all([...els].map((el, i) => {
-    const { translate } = toward(el, rect);
+    const { translate } = toward(el, rect, zoom);
     return run(el, [{ translate, scale: '.2', opacity: 0 }, { opacity: 1, offset: 0.25 }, { ...HOME, opacity: 1 }], { ms, ease }, { delay: Math.min(i, most) * each, fill: 'backwards' });
   })).then(() => {});
 }

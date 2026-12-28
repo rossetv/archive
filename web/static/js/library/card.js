@@ -54,7 +54,9 @@ function ask(box) {
   near ??= new IntersectionObserver((entries) => {
     // The width it is laid out at: a paper still flying in is drawn smaller than it will be. All are read before
     // any picture goes in, so that the page is laid out once.
-    const seen = entries.filter((e) => e.isIntersecting).map((e) => [e.target, e.target.offsetWidth * zoomOf(e.target)]);
+    const coming = entries.filter((e) => e.isIntersecting);
+    const zoom = zoomOf(coming[0]?.target);
+    const seen = coming.map((e) => [e.target, e.target.offsetWidth * zoom]);
     for (const [target, width] of seen) {
       near.unobserve(target);
       load(target, wanted(width));

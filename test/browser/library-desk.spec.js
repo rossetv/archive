@@ -363,8 +363,9 @@ test('a very large window holds the same desk larger, as wide as the header', as
   await noSidewaysScroll(page);
 });
 
-test('in a very large window papers come out of their folder, and one opened goes back to its place', async ({ page }) => {
+for (const unsaid of [false, true]) test(`in a very large window papers come out of their folder, and one opened goes back to its place${unsaid ? ', also where the browser does not say how large an element stands' : ''}`, async ({ page }) => {
   test.skip(!wide(page), 'only a large window grows');
+  if (unsaid) await page.addInitScript(() => { delete Element.prototype.currentCSSZoom; });
   await page.setViewportSize({ width: 2560, height: 1440 });
   await page.goto('/#/library');
   await expect(papers(page).first()).toBeVisible();

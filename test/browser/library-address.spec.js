@@ -85,7 +85,7 @@ test('each address shows what it says', async ({ page }) => {
   expect(await hash(page)).toBe(`#/library?collection=${home}`);
 
   await goto(page, `collection=${home}&view=piles`);
-  await expect(page.getByRole('button', { name: 'Electricity bill 3' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Electricity bill, pile of 3' })).toBeVisible();
   expect(piles.at(-1).get('collection')).toBe(String(home));
 
   await goto(page, `collection=${home}&view=lines`);
@@ -117,17 +117,17 @@ test('each address shows what it says', async ({ page }) => {
 test('a folder pressed lies in piles, one named in an address is a list, after a reload too', async ({ page }) => {
   const { id: home } = await folder(page);
   await goto(page, '');
-  await page.locator(`[data-key="folder-${home}"]`).click();
-  await expect(page.getByRole('button', { name: 'Electricity bill 3' })).toBeVisible();
+  await page.locator(`.l-desk [data-key="folder-${home}"]`).click();
+  await expect(page.getByRole('button', { name: 'Electricity bill, pile of 3' })).toBeVisible();
   expect(await hash(page)).toBe(`#/library?collection=${home}&view=piles`);
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Electricity bill 3' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Electricity bill, pile of 3' })).toBeVisible();
 
   await goto(page, `collection=${home}`);
-  await expect(page.getByRole('button', { name: 'Electricity bill 3' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Electricity bill, pile of 3' })).toHaveCount(0);
   await page.reload();
   await expect(cards(page).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Electricity bill 3' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Electricity bill, pile of 3' })).toHaveCount(0);
 });
 
 test('what was opened stays first, and what narrows it comes after', async ({ page }) => {
@@ -201,7 +201,7 @@ test('each link of before asks the server for the same papers', async ({ page })
 test('Back closes the large paper, then what is open, also after narrowing', async ({ page }) => {
   const { id: home, name } = await folder(page);
   await goto(page, '');
-  await page.locator(`[data-key="folder-${home}"]`).click();
+  await page.locator(`.l-desk [data-key="folder-${home}"]`).click();
   await expect(openHead(page)).toHaveText(name);
   await state(page, 'narrow', 'year', '2025');
   await state(page, 'narrow', 'view', '');
@@ -238,7 +238,7 @@ test('a pasted link closes to the layer below, without a new step', async ({ pag
 test('a reload on each layer keeps the way back', async ({ page }) => {
   const { id: home } = await folder(page);
   await goto(page, '');
-  await page.locator(`[data-key="folder-${home}"]`).click();
+  await page.locator(`.l-desk [data-key="folder-${home}"]`).click();
   await expect(openHead(page)).toBeVisible();
   await state(page, 'narrow', 'view', '');
   await expect(cards(page).first()).toBeVisible();
@@ -368,7 +368,7 @@ test('a link between two amounts or dates asks for the same papers', async ({ pa
 test('Keep editing keeps the address, after "Put away" has stepped back', async ({ page }) => {
   const { id: home } = await folder(page);
   await goto(page, '');
-  await page.locator(`[data-key="folder-${home}"]`).click();
+  await page.locator(`.l-desk [data-key="folder-${home}"]`).click();
   await expect(openHead(page)).toBeVisible();
   await page.getByRole('button', { name: 'Put away' }).click();
   await expect(desk(page)).toBeVisible();
@@ -381,3 +381,61 @@ test('Keep editing keeps the address, after "Put away" has stepped back', async 
   await page.getByRole('button', { name: 'Keep editing' }).click();
   await expect.poll(() => hash(page)).toBe('#/settings/rules');
 });
+
+test('"Put away" and Esc bring the desk back to where it was scrolled', async ({ page }) => {
+  const { id: home } = await folder(page);
+  await page.setViewportSize({ width: 1280, height: 300 });
+  await goto(page, '');
+  await expect(page.locator('.l-desk .l-card').first()).toBeVisible();
+  const putAways = [
+    () => page.getByRole('button', { name: 'Put away' }).dispatchEvent('click'),
+    () => page.keyboard.press('Escape'),
+  ];
+  for (const away of putAways) {
+    await page.evaluate(() => new Promise((resolve) => {
+      addEventListener('scroll', resolve, { once: true });
+      scrollTo(0, 120);
+    }));
+    await state(page, 'open', { collection: home });
+    await expect(openHead(page)).toBeVisible();
+    await at(page, /collection=/);
+    await away();
+    await at(page, /^#\/library$/);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(120);
+    await page.evaluate(() => scrollTo(0, 0));
+  }
+});
+
+test('a desk refused while a folder is open is not shown again', async ({ page, expectError }) => {
+  const { id: home } = await folder(page);
+  await goto(page, '');
+  await expect(page.locator(`.l-desk [data-key="folder-${home}"]`)).toBeVisible();
+  // As a list, not in piles.
+  await state(page, 'open', { collection: home, view: '' });
+  await expect(cards(page).first()).toBeVisible();
+
+  for (const refused of ['documents', 'facets', 'facets', 'arrivals']) expectError(403, `/api/${refused}`);
+  await page.route(/\/api\/(documents\?|facets|desk|arrivals|piles)/, (route) => route.fulfill({ status: 403, json: { error: 'forbidden' } }));
+  await state(page, 'narrow', 'year', '2025');
+  await expect(cards(page)).toHaveCount(0);
+  // The desk's own request is not answered, so what shows is what was held.
+  await page.route(DESK, () => {});
+  await page.getByRole('button', { name: 'Put away' }).click();
+  await expect(desk(page)).toBeVisible();
+  await expect(page.locator('.l-desk [data-key^="folder-"]')).toHaveCount(0);
+});
+
+for (const [part, path] of [['desk', DESK], ['choices', /\/api\/facets/]]) {
+  test(`the ${part}, not fetched at first, is fetched by a later look for news`, async ({ page, expectError }) => {
+    expectError(500, part === 'desk' ? '/api/desk' : '/api/facets');
+    let asked = 0;
+    await page.route(path, (route) => (asked++ ? route.fallback() : route.fulfill({ status: 500, json: { error: 'failed' } })));
+    await page.clock.install();
+    await page.goto('/#/library');
+    await expect.poll(() => asked).toBe(1);
+    await expect(desk(page)).toBeVisible();
+    await page.clock.runFor(31_000);
+    await expect.poll(() => asked).toBe(2);
+    if (part === 'desk') await expect(page.locator('.l-desk [data-key^="folder-"]').first()).toBeVisible();
+  });
+}

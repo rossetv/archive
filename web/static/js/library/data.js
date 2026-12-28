@@ -141,7 +141,6 @@ export function move(params, fresh) {
   const from = split(was || '');
   const to = split(hash);
   T.address = hash;
-  if (!from.query && to.query) T.deskY = y;
   apply();
   // The router has just put the page at its top: what was in sight stays.
   if (from.query === to.query) scrollTo(0, y);
@@ -243,6 +242,9 @@ export function apply(opts) {
   T.layer = at;
   const key = addressQuery(null);
   let loaded = Promise.resolve(true);
+  // The desk's place, noted before it goes. T.y and not scrollY: on a step Forward the router has scrolled to the
+  // top by now.
+  if (was === 'desk' && at === 'open') T.deskY = T.y;
   layerClasses();
   if (key !== T.shown) {
     T.shown = key;
@@ -252,6 +254,8 @@ export function apply(opts) {
       drawAll();
     }
     loaded = load(opts);
+    // Here and not in move(), which the router does not call for a step back of our own.
+    if (was === 'open' && at === 'desk') scrollTo(0, T.deskY);
   }
   if (T.paper !== S.paper) {
     T.paper = S.paper;
@@ -425,6 +429,13 @@ function setStale(on) {
   T.openEl.toggleAttribute('data-stale', on);
 }
 
+// Whoever is refused may no longer see any of what was answered before: on the desk, in the list or kept for later.
+function forgetRefused() {
+  setAnswer('', null);
+  setDesk(null);
+  Object.assign(T, { docs: [], next: '', facets: null, arrivals: null, base: null, all: null, piles: null, desk: null, deskArrivals: null, deskPiles: null });
+}
+
 // count: how many documents to bring back. quiet: a background refresh, which leaves the screen alone if it fails.
 // Resolves true once the answer is on screen.
 export async function load({ more = false, count = 0, marks, quiet = false } = {}) {
@@ -532,7 +543,7 @@ export async function load({ more = false, count = 0, marks, quiet = false } = {
     const fault = more || (!S.q && !filterCount()) ? 'Something went wrong.' : 'The search didn’t go through.';
     T.error = T.noAccess ? NO_ACCESS : e.status === 500 ? fault : e.message;
     if (T.noAccess) {
-      Object.assign(T, { docs: [], facets: null, arrivals: null, base: null, all: null, next: '', piles: null });
+      forgetRefused();
       if (selectionOn()) endPicking();
     }
     // After a failed "Show more" the cards still answer what was asked.
@@ -611,7 +622,11 @@ async function loadDesk({ quiet = false } = {}) {
     }
     T.noAccess = e.status === 403;
     T.error = T.noAccess ? NO_ACCESS : e.status === 500 ? 'Something went wrong.' : e.message;
-    if (T.noAccess) Object.assign(T, { desk: null, deskArrivals: null, deskPiles: null, facets: null, base: null, all: null });
+    if (T.noAccess) {
+      forgetRefused();
+      // Or the same list, opened again, would be taken as still on screen.
+      T.query = null;
+    }
     T.retry = () => load();
   }
   T.loaded = true;
@@ -671,8 +686,8 @@ function newOnDesk(a) {
 
 async function refresh() {
   if (T.busy) return;
-  // The arrivals alone cannot confirm a kept answer.
-  if (T.unchecked) return load({ quiet: true });
+  // The arrivals alone cannot confirm a kept answer, nor bring a part of the desk that never came.
+  if (T.unchecked || (layer() === 'desk' && (!T.desk || !T.all))) return load({ quiet: true });
   const mine = M.seq;
   let a;
   try {

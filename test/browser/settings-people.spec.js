@@ -866,7 +866,16 @@ test('a recovery link that came behind a question is told of when the panel clos
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   await page.route('**/api/users/*/passkey-link', async (route) => { await held; await route.fulfill({ json: { url: 'https://archive.example.com/#/x' } }); });
-  await page.goto('/#/settings/users');
+  // A step back through history can take a while, and frames are drawn while the panel waits for it to go.
+  await page.addInitScript(() => {
+    for (const name of ['back', 'go']) {
+      const step = history[name].bind(history);
+      history[name] = (...args) => { setTimeout(step, 200, ...args); };
+    }
+  });
+  // Opened from the board, so that closing it is a step back.
+  await page.goto('/#/settings');
+  await page.getByRole('button', { name: 'Open People' }).click({ position: { x: 14, y: 14 } });
   await faceOf(page, 'Sam').click();
   await panel(page).getByRole('button', { name: 'Help them back in' }).click();
   await panel(page).getByRole('button', { name: 'Remove', exact: true }).click();

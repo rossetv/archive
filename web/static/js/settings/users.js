@@ -461,8 +461,8 @@ async function fill(p, arg) {
 
   const linkBox = (l) => {
     const el = h('div', { class: 'link-once', role: 'status' }, h('code', null, l.url), copyButton(ctx, l.url), h('p', null, l.text));
-    // Not when it is drawn only to go with the panel in the same moment.
-    requestAnimationFrame(() => { l.seen ||= el.isConnected; });
+    // Not when it is drawn only to go with the panel, as when closing answers a question that stood over it.
+    requestAnimationFrame(() => { l.seen ||= el.isConnected && !p.closing; });
     return el;
   };
   const shown = (key) => (link && link.key === key ? link : null);

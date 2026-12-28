@@ -15,6 +15,7 @@
 //   at(hash)           rewrites the address, never a new step in history. Turning back undoes it for a page
 //   go(area, arg)      puts another panel in this one's place; arg is the rest of its address, such as '5' or 'in-3'
 //   close()            closes it, asking first where something typed is not saved
+//   closing            it is on its way out: what is drawn now goes with it, unread
 //   words(field, resource, change, after)   saves what is typed in field when it is left or on Enter:
 //                      change(copy, text), and after(answer) once it is saved, for what else shows the same words
 //   clean(where)       what was typed is dealt with, in one element or everywhere
@@ -92,7 +93,8 @@ function giveFocus(el, how = { preventScroll: true }) {
 export function makePanel(host) {
   const { ctx } = host;
   let gone = false;
-  const spec = (key) => { const v = host.spec()[key]; return typeof v === 'function' ? v() : v; };
+  let closing = false; // on its way out, though open until the step back through history has landed
+  const spec =(key) => { const v = host.spec()[key]; return typeof v === 'function' ? v() : v; };
 
   /* ---------- the frame ---------- */
 
@@ -413,6 +415,7 @@ export function makePanel(host) {
     ctx: { ...ctx, sheet },
     get data() { return host.data(); },
     get open() { return !gone; },
+    get closing() { return closing; },
     get name() { return title.textContent || host.name; },
     get pressed() { return last; },
     focus(el, how) { if (!gone) giveFocus(el, how); },
@@ -428,7 +431,7 @@ export function makePanel(host) {
       else place(hash);
     },
     async go(area, arg) { if (await mayLeave() && !gone) host.go(area, arg); },
-    async close() { if (await mayLeave() && !gone) host.close(); },
+    async close() { if (await mayLeave() && !gone) { closing = true; host.close(); } },
     words(field, resource, change, saved) {
       const it = keepWords(p, field, resource, change, saved);
       kept.add(it);

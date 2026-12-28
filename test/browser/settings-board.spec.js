@@ -533,7 +533,7 @@ for (const area of ['email', 'users', 'account', 'filing', 'claude', 'collection
   });
 }
 
-/* ---------- long titles ---------- */
+/* ---------- long titles, and a slow link ---------- */
 
 test('what Claude did to documents with long titles stays on its tile, below the name', async ({ page }) => {
   await page.route('**/api/connector', async (route) => {
@@ -554,5 +554,46 @@ test('what Claude did to documents with long titles stays on its tile, below the
     expect(out, size).toEqual([]);
     // Cut short for the eye alone.
     await expect(tile(page, 'claude'), size).toContainText('Annual home insurance renewal schedule and policy 2026');
+  }
+});
+
+test('what is on a tile travels into its panel when the reads take 150ms, also when it is pressed twice', async ({ page }) => {
+  let gate = null;
+  let held = 0;
+  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+    if (gate && route.request().method() === 'GET') {
+      held += 1;
+      await gate;
+    }
+    return route.fallback();
+  });
+  await page.clock.install();
+  await board(page);
+  await page.evaluate(() => {
+    window.flown = [];
+    new MutationObserver((all) => all.forEach((m) => m.addedNodes.forEach((el) => {
+      if (el.classList?.contains('flying')) window.flown.push(el.dataset.fly);
+    }))).observe(document.body, { subtree: true, childList: true });
+  });
+  for (const [area, what] of [['email', 'letterbox'], ['users', 'face-1'], ['collections', 'folder-1']]) {
+    await test.step(area, async () => {
+      let release;
+      held = 0;
+      gate = new Promise((resolve) => { release = resolve; });
+      // From here the page's clock goes only as told, however busy the machine is.
+      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+      await door(page, area).press('Enter');
+      await expect.poll(() => held).toBeGreaterThan(0);
+      await door(page, area).press('Enter');
+      await page.clock.runFor(150);
+      gate = null;
+      release();
+      await expect.poll(() => page.evaluate(() => window.flown)).toContain(what);
+      await page.clock.resume();
+      await filled(page);
+      await page.keyboard.press('Escape');
+      await expect(dialog(page)).toHaveCount(0);
+      await settled(page);
+    });
   }
 });

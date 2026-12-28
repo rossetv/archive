@@ -28,6 +28,10 @@ const BOARD = '#/settings';
 const FILING = ['rules', 'attributes', 'taxonomy'];
 const TWICE_MS = 400; // two taps on the same place within this are a double one
 const SAME_PX = 20;
+// What is on the tile travels into the panel once the panel has it too. A panel pressed for on the board waits this long
+// for that, with its tile pressed in; any other only as long as nobody notices, since nothing on show says it was asked for.
+const PRESSED_MS = 250;
+const UNNOTICED_MS = 100;
 
 // Which panel an address names, and what of it: the rest of the address. For Filing that is the whole of it.
 function target({ page, key }) {
@@ -89,7 +93,12 @@ export async function render(root, params, ctx) {
   // An area whose module has come without a panel has nothing to open.
   const opens = (area) => mayOpen(area) && !(loaded.has(area) && !loaded.get(area).panel);
 
-  const board = makeBoard(ctx, { shown, kind, module, open: (area, arg) => { if (opens(area)) ctx.navigate(addressOf(area, arg)); } });
+  const press = (area, arg) => {
+    const to = addressOf(area, arg);
+    // Pressed again while it is on its way it would start over.
+    if (opens(area) && !(view && !view.tile && left !== view && location.hash === to)) ctx.navigate(to);
+  };
+  const board = makeBoard(ctx, { shown, kind, module, open: press });
   const stage = h('div', { class: 'sboard sb-stage' });
   root.append(board.el, stage);
 
@@ -100,7 +109,7 @@ export async function render(root, params, ctx) {
   let left = null; // the panel whose step back is on its way
   const set = (next) => { view = mine.view = next; };
 
-  async function open(area, arg) {
+  async function open(area, arg, fromBoard) {
     const next = makePanel({
       area, ctx, name: NAMES[area],
       spec: () => loaded.get(area)?.panel || {},
@@ -126,8 +135,10 @@ export async function render(root, params, ctx) {
     // Filled at once where it can be, so that what is on the tile finds its place in the panel.
     next.shell.classList.add('unseen');
     stage.append(next.scrim, next.shell);
+    const from = board.from(area);
+    from.classList.toggle('pressed', Boolean(fromBoard));
     const filled = next.fill(arg);
-    await Promise.race([filled, new Promise((resolve) => { setTimeout(resolve, 100); })]);
+    await Promise.race([filled, new Promise((resolve) => { setTimeout(resolve, fromBoard ? PRESSED_MS : UNNOTICED_MS); })]);
     if (view !== next) return;
     next.shell.classList.remove('unseen');
     if (loaded.has(area) && !loaded.get(area).panel) {
@@ -135,11 +146,13 @@ export async function render(root, params, ctx) {
       next.shut();
       next.shell.remove();
       next.scrim.remove();
+      from.classList.remove('pressed');
       replace(BOARD);
       return;
     }
     board.el.inert = true;
-    grow(next, board.from(area));
+    from.classList.remove('pressed');
+    grow(next, from);
     next.arrive();
   }
 
@@ -149,6 +162,7 @@ export async function render(root, params, ctx) {
     old.shut();
     // Closed before it had begun to grow.
     if (!old.tile) {
+      board.from(old.area).classList.remove('pressed');
       old.shell.remove();
       old.scrim.remove();
       return;
@@ -214,9 +228,10 @@ export async function render(root, params, ctx) {
       board.load();
       return;
     }
+    const fromBoard = !view?.tile;
     if (view) shut(true);
     else if (fresh) replace(location.hash, { board: true });
-    open(area, arg);
+    open(area, arg, fromBoard);
   }
 
   // The second press of a double click belongs to where the first was, not to what that has put under it. On a button

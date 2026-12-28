@@ -73,6 +73,9 @@
   .sboard .tile:has(> .open:not([hidden])):hover { background-color: var(--plate-up); box-shadow: var(--elevation-card), 0 18px 40px -18px rgb(0 0 0 / 60%); transform: translateY(-2px); }
 }
 .sboard .tile:has(> .open:active) { transform: scale(.985); }
+/* Its panel is on its way. */
+.sboard .tile.pressed:has(> .open:not([hidden])) { background-image: linear-gradient(var(--colour-fill), var(--colour-fill)); transform: scale(.985); }
+.sboard .health-line.pressed { background-image: linear-gradient(var(--colour-fill), var(--colour-fill)); }
 .sboard .tile.away { visibility: hidden; }
 .sboard .tile header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); min-height: 22px; }
 .sboard .tile h2 { font-size: var(--font-size-headline); letter-spacing: var(--letter-spacing-headline); line-height: 22px; }
@@ -196,7 +199,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .sboard .tile, :is(.sboard, .spanel) .who .art-face { transition: none; }
-  .sboard .tile.tile:is(:hover, :has(> .open:active)), :is(.sboard, .spanel) :is(.who:hover .art-face, .who:active .art-face, .round:active, .stand:hover .art-front) { transform: none; }
+  .sboard .tile.tile:is(:hover, .pressed, :has(> .open:active)), :is(.sboard, .spanel) :is(.who:hover .art-face, .who:active .art-face, .round:active, .stand:hover .art-front) { transform: none; }
 }
 
 /* ---------- a lower window: the board gives way a little before it scrolls ---------- */

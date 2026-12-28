@@ -151,7 +151,6 @@ const inSight = (el) => {
 
 // A folder that is out of sight comes up at the foot for the paper, and goes again once the last has landed.
 let rise = null;
-let leave = null;
 function raised(id, el) {
   if (!rise?.isConnected) {
     rise = h('div', { class: 'td-rise', 'aria-hidden': 'true' });
@@ -163,12 +162,13 @@ function raised(id, el) {
     up = h('div', { class: 'td-fold td-fold-mid', 'data-c': id }, el.querySelector('.art-bigfold').cloneNode(true));
     rise.append(up);
   }
-  // Each paper sets off 80ms after the one before and flies for 860ms.
-  const calls = Number(rise.dataset.calls || 0) + 1;
-  rise.dataset.calls = calls;
-  clearTimeout(leave);
-  leave = setTimeout(() => rise.remove(), 1100 + 80 * Math.min(calls - 1, 13));
   return up;
+}
+
+// Some papers have landed. Not by a clock: a slow machine flies them for longer.
+export function lower() {
+  const up = rise;
+  setTimeout(() => { if (!up?.querySelector('.td-flyer')) up?.remove(); }, 240);
 }
 
 // Where a paper of this folder flies to: the folder in the row, the one the others stand behind, or one that rises.

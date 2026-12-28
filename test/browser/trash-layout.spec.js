@@ -9,6 +9,10 @@ const page_ = (page) => page.locator('.td-page');
 const folds = (page) => page.locator('.td-folds');
 const ask = (page) => page.getByRole('region', { name: 'Claude asks' });
 
+// The width a page has in its window, which is less where a scrollbar takes room. Not clientWidth: it leaves out the
+// room kept for a scrollbar that is not shown.
+const room = (page) => page.evaluate(() => document.body.getBoundingClientRect().width);
+
 // The page once its folders stand, at a window of this width.
 async function at(page, width, state = '') {
   await page.setViewportSize({ width, height: 890 });
@@ -40,9 +44,10 @@ test.describe('the frame', () => {
       const col = await box(page_(page));
       const a = await box(ask(page));
       const f = await box(folds(page));
-      expect(col.width).toBe(width - 48);
+      const wide = await room(page);
+      expect(col.width).toBe(wide - 48);
       expect(a.y + a.height).toBeLessThanOrEqual(f.y);
-      expect(a.x + a.width / 2).toBeCloseTo(width / 2, 0);
+      expect(a.x + a.width / 2).toBeCloseTo(wide / 2, 0);
       expect(f.width).toBeCloseTo(col.width, 0);
     });
   }
@@ -168,6 +173,24 @@ const flights = (page) => page.evaluate(() => {
     }
   }).observe(document.body, { subtree: true, childList: true });
 });
+// Keeps each paper where its flight starts until let go, so that no check comes after it has landed.
+const holdFlights = (page) => page.evaluate(() => {
+  const held = new Map();
+  const watch = new MutationObserver(() => {
+    for (const flyer of document.querySelectorAll('.td-flyer')) {
+      const [flight] = flyer.getAnimations();
+      // The picture of a page on its way out has a flyer that does not fly.
+      if (!flight || held.has(flyer)) continue;
+      flight.pause();
+      held.set(flyer, flight);
+    }
+  });
+  watch.observe(document.body, { subtree: true, childList: true });
+  window.letFly = () => {
+    watch.disconnect();
+    held.forEach((flight) => flight.play());
+  };
+});
 const landed = (page) => page.evaluate(() => window.landed);
 const backButton = (page, title) => page.getByRole('button', { name: `Put back ${title}` });
 
@@ -215,10 +238,27 @@ test('a paper of a laid-out day flies home too, though the day hides the folders
   expect(await page.evaluate(() => window.counted)).toBe('85 papers');
 });
 
+test('a folder that rose for a paper stays until it is in, however slowly the machine flies it', async ({ page }) => {
+  await trashAs(page);
+  await page.goto('/#/trash?day=claude');
+  await expect(page.locator('.td-laid')).toBeVisible();
+  await flights(page);
+  await page.evaluate(() => new MutationObserver((_, watch) => {
+    const flyer = document.querySelector('.td-rise .td-flyer');
+    if (!flyer) return;
+    watch.disconnect();
+    flyer.getAnimations()[0].playbackRate = 0.5;
+  }).observe(document.body, { subtree: true, childList: true }));
+  await backButton(page, 'Car insurance quote Nov 2026').click();
+  await expect.poll(() => landed(page)).toMatchObject([{ in: '2', open: true }]);
+  await expect(page.locator('.td-rise')).toHaveCount(0);
+});
+
 test('leaving while a paper flies leaves nothing of it on the next page', async ({ page }) => {
   await trashAs(page);
   await page.goto('/#/trash');
   await expect(folds(page).locator('.td-fold').first()).toBeVisible();
+  await holdFlights(page);
   await backButton(page, HOUSEHOLD[0]).click();
   await expect(page.locator('.td-flyer')).toHaveCount(1);
   expect(await page.evaluate(() => new Promise((done) => {
@@ -257,13 +297,14 @@ test.describe('the foot', () => {
     await expect.poll(async () => (await box(page_(page))).width).toBeCloseTo(1640, 0);
     expect(await size()).toEqual(usual);
     const middle = await box(bar);
-    expect(middle.x + middle.width / 2).toBeCloseTo(1280, 0);
+    const wide = await room(page);
+    expect(middle.x + middle.width / 2).toBeCloseTo(wide / 2, 0);
     // It rises into its place as the page opens.
     await expect.poll(async () => { const b = await box(bar); return Math.abs(b.y + b.height - 1420); }).toBeLessThan(3);
     await backButton(page, HOUSEHOLD[0]).click();
     const message = page.locator('.toast', { hasText: 'is back in Household' });
     await expect(message).toBeVisible();
-    await expect.poll(async () => { const b = await box(message); return b.x + b.width; }).toBeCloseTo(2100, 0);
+    await expect.poll(async () => { const b = await box(message); return b.x + b.width; }).toBeCloseTo(wide / 2 + 820, 0);
     expect((await box(message)).x).toBeGreaterThan(middle.x + middle.width);
   });
 });
@@ -306,14 +347,19 @@ test.describe('going home', () => {
   test('the message waits for the paper to land, and is said also when the page is left meanwhile', async ({ page }) => {
     await at(page, 1440);
     const said = page.locator('.toast .msg', { hasText: 'is back in Household' });
+    await holdFlights(page);
     await page.getByRole('button', { name: `Put back ${HOUSEHOLD[0]}` }).click();
     await expect(page.locator('.td-flyer')).toHaveCount(1);
     expect(await said.count()).toBe(0);
+    await page.evaluate(() => window.letFly());
     await expect(said).toBeVisible();
     await nothingLeft(page);
+    await holdFlights(page);
     await page.getByRole('button', { name: `Put back ${HOUSEHOLD[1]}` }).click();
     await expect(page.locator('.td-flyer')).toHaveCount(1);
     await page.evaluate(() => { location.hash = '#/library'; });
+    await expect(page_(page)).toHaveCount(0);
+    await page.evaluate(() => window.letFly());
     await expect(said.filter({ hasText: HOUSEHOLD[1] })).toBeVisible();
   });
 

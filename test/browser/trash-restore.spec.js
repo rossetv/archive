@@ -382,6 +382,15 @@ test('two queued presses on a delete open one dialog', async ({ page, standin })
   await once(deleteButton(await grow(page, doc)));
 });
 
+test('with no message on screen, a sheet over a grown paper keeps its whole height', async ({ page, standin }) => {
+  const [doc] = await addTrashed(page, standin, 1);
+  await page.goto('/#/trash');
+  await deleteButton(await grow(page, doc)).click();
+  await expect(sheet(page)).toBeVisible();
+  // A sheet ends below the messages, as tall as they are.
+  await expect(page.locator('.toasts')).toHaveJSProperty('offsetHeight', 0);
+});
+
 test('a double tap on Put back asks once', async ({ page, standin }) => {
   const [{ id, title }] = await addTrashed(page, standin, 1);
   let asked = 0;

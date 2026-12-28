@@ -1,5 +1,6 @@
 // A grown paper: turning, closing, and the answers each person may give from it.
 const { test, expect } = require('./support/fixtures');
+const { settled } = require('./support/helpers');
 const { trashAs, paper, tray, grow, sheet } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
@@ -59,9 +60,11 @@ test('in a very large window the page is fetched as large as it is shown', async
   await open(page);
   await nameOf(page, CAR).press('Enter');
   await expect(view(page, CAR)).toBeVisible();
+  // As large as drawn once it has grown.
+  await settled(page);
   expect(await page.locator('.td-full').evaluate((el) => {
     const asked = Number(new URL(el.querySelector('.td-pageimg').src).searchParams.get('w'));
-    return asked >= el.clientWidth * (el.currentCSSZoom || 1) * devicePixelRatio;
+    return asked >= el.getBoundingClientRect().width * devicePixelRatio;
   })).toBe(true);
 });
 

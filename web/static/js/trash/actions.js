@@ -10,7 +10,7 @@ import * as motion from './motion.js';
 import * as filed from './filed.js';
 import { going } from './going.js';
 import { placeOf, inSight, unmoved } from './tray.js';
-import { folderEl } from './folders.js';
+import { folderEl, lower } from './folders.js';
 
 // Requests on their way. They outlive the screen, so that coming back cannot delete what is being put back.
 const busy = new Set();
@@ -103,7 +103,7 @@ async function leave(ids, move, landed) {
 const flyHome = (els) => motion.goHome(els, (el) => {
   const d = st.rows.find((r) => r.id === Number(el.dataset.id));
   return d && folderEl(key(d));
-});
+}).then(lower);
 
 // One at a time; a paper already on its way is left to the request that has it.
 export async function putBack(ids) {

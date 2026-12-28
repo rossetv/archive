@@ -659,3 +659,13 @@ test('an answer asked for earlier that comes after a later one is dropped', asyn
   await drawn(page);
   await expect(page.locator(`#close .entry[data-id="${second}"]`)).toHaveCount(0);
 });
+
+test('on a phone the line under "Library" says "in meaning" in full, clear of the buttons', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const box = await open(page);
+  await box.fill('salary 2025');
+  const more = page.locator('#results .sub .to-close');
+  await expect(more.locator('.noun')).toBeVisible();
+  const [button, tools] = await Promise.all([more.boundingBox(), page.locator('#results .lib-tools').boundingBox()]);
+  expect(button.x + button.width).toBeLessThanOrEqual(tools.x);
+});

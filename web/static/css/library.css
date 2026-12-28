@@ -32,7 +32,11 @@
 .lib .lib-tools { flex: none; }
 .lib .page-head .n-of { white-space: nowrap; }
 @media (width < 700px) {
-  .lib .page-head .noun, .lib .page-head .mid { display: none; }
+  .lib .page-head .n-of .noun, .lib .page-head .mid { display: none; }
+  /* What came close is said in full where the column beside the buttons has the room. */
+  .lib .page-head { column-gap: 0; }
+  .lib .page-head > :first-child { flex: 1; container-type: inline-size; }
+  @container (width < 161px) { .lib .close-part .noun { display: none; } }
   .lib .page-head .scope { display: block; }
   /* Beside the count, clear of the account button over them. */
   .lib .page-head { margin-bottom: var(--space-12); }

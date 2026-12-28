@@ -460,7 +460,7 @@ test.describe('against the server itself', () => {
 
 test.describe('with the whole page in', () => {
   test('Select in the bar, a tick and Done pick and end', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'a phone has no Select: picking starts with a finger held');
+    test.skip(isMobile, 'a phone has its Select in the head of what is open, not in the bar');
     await open(page);
     await page.getByRole('button', { name: 'Select', exact: true }).click();
     await cards(page).first().getByRole('checkbox').click();

@@ -1,4 +1,4 @@
-// What the Library puts under a hand: every answer on a note, and the tick of each paper.
+// What the Library puts under a hand: every answer on a note, the tick of each paper, and a phone's Select.
 const { test, expect } = require('./support/fixtures');
 
 // A test answers a question, so each has an Archive of its own.
@@ -52,4 +52,13 @@ test('a paper’s tick lies under the papers that overlap it', async ({ page, is
   expect(at.x).toBeLessThan(over.x + over.width);
   const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).closest('[data-id]').dataset.id, at);
   expect(hit).toBe(await first.getAttribute('data-id'));
+});
+
+test('Select in the head of a folder starts a phone picking', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a wider screen has it in the bar');
+  await page.goto('/#/library');
+  await page.getByRole('button', { name: /^Household, \d+ papers$/ }).click();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await page.locator('.l-open-fan .l-card .l-card-page').first().click({ position: { x: 40, y: 120 } });
+  await expect(page.locator('.l-pick-count')).toHaveText('1 picked');
 });

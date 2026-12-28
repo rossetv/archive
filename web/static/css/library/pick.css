@@ -17,7 +17,29 @@
 .l-pick-note[hidden] { display: none; }
 
 /* Papers in a row overlap: each tick lies with its own paper, under the ones over it. */
-.l-open-slot .l-card-tick.check { z-index: auto; }
+.l-pick-slot .l-card-tick.check { z-index: auto; }
+
+/* A phone has no bar at the foot to hold Select, so the head of what is open does. */
+.l-pick-select.l-pick-select { display: none; }
+@media (width < 700px) {
+  .l-pick-select.l-pick-select { display: inline-flex; flex: none; height: var(--size-touch); padding: 0 var(--space-12); }
+  /* The bar that picking brings has a cross of its own, and the head does not move as it comes. */
+  .l-pick-select:where(.l-picking *) { visibility: hidden; }
+  /* The title and its count stand one over the other, which leaves the three buttons their room. */
+  .l-pick-head.l-pick-head { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, auto); gap: 0 var(--space-4); }
+  .l-pick-head > :is(h1.title-1, .l-find-head, .l-open-count) { grid-column: 1; }
+  .l-pick-head > h1.title-1 { display: -webkit-box; line-height: 32px; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .l-pick-head > .l-open-count { padding: 0; }
+  .l-pick-head > .l-find-head { flex-direction: column; align-items: flex-start; gap: 0; grid-row: 1 / span 2; }
+  .l-pick-head > .l-find-head > * { max-width: 100%; margin: 0; padding: 0; }
+  .l-pick-head > .l-open-gap { display: none; }
+  .l-pick-head > :is(.l-pick-select, .l-open-order, .l-open-away) { grid-row: 1 / span 2; }
+  /* Select stands first: hidden while picking, it leaves its room beside the title. */
+  .l-pick-head > .l-pick-select { grid-column: 2; }
+  .l-pick-head > .l-open-order { grid-column: 3; }
+  .l-pick-head > .l-open-away { grid-column: 4; }
+  .l-pick-head > .l-open-failed { grid-column: 1 / -1; }
+}
 
 /* A phone's menu is a sheet as wide as the screen. */
 @media (width >= 700px) {

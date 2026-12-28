@@ -10,6 +10,7 @@ import { chips } from './more.js';
 import { found, line, under } from './find.js';
 import { placeOf } from './desk.js';
 import { MOTION, fly, still } from './fly.js';
+import { start } from './pick.js';
 
 const ORDERS = [['newest', 'Newest first'], ['oldest', 'Oldest first'], ['added', 'Recently added'], ['title', 'Title, A to Z']];
 const BEST = ['best', 'Best match first'];
@@ -206,7 +207,7 @@ function inPiles() {
     (regular.length > 0 || more) && few.length + (more ? 1 : 0) > 0 && h('h2', { class: 'l-open-lab' }, 'One-offs',
       more && h('button', { type: 'button', class: 'l-open-all', 'data-nav': true, 'data-key': 'all', onclick: () => { T.from = null; narrow('loose', 1); } }, `All ${fmtN(loose)}`)),
     few.length > 0 && h('div', { class: ['l-open-fan', big && 'big', !regular.length && !more && 'alone'], style: { '--n': few.length } },
-      few.map((d, i) => h('div', { class: 'l-open-slot', style: { '--i': i, '--y': `${DROP[i]}px`, '--r': `${apart ? 0 : TURN[i]}deg` } }, card(d)))),
+      few.map((d, i) => h('div', { class: 'l-open-slot l-pick-slot', style: { '--i': i, '--y': `${DROP[i]}px`, '--r': `${apart ? 0 : TURN[i]}deg` } }, card(d)))),
     regular.length > 0 && [h('h2', { class: 'l-open-lab' }, 'Regular post'), piles(regular)],
   ];
 }
@@ -280,13 +281,14 @@ export function redrawOpen(keep) {
   else if (loading || !T.loaded) body = blanks();
 
   put(el,
-    h('div', { class: 'l-open-head' },
+    h('div', { class: ['l-open-head', M.ctx.can('edit') && 'l-pick-head'] },
       searching ? found() : [
         h('h1', { class: ['title-1', names && 'l-open-many'], tabindex: '-1', 'data-key': 'heading' }, name),
         settled && !T.stale && h('span', { class: 'l-open-count' }, papers(T.matches)),
       ],
       h('span', { class: 'l-open-gap' }),
       T.error && held && failure(),
+      M.ctx.can('edit') && h('button', { type: 'button', class: 'btn ghost l-pick-select', 'data-nav': true, 'data-key': 'pick', onclick: start }, 'Select'),
       orderButton(),
       h('button', { type: 'button', class: 'btn l-open-away', 'data-nav': true, 'data-key': 'away', 'aria-label': 'Put away', onclick: (e) => away(e.detail === 0) },
         icon('close', 's'), h('span', { class: 'l-open-lbl' }, 'Put away'))),

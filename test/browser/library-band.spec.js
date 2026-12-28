@@ -27,8 +27,8 @@ test('the field says where it looks, and its cross takes the words away', async 
   await page.goto(`/#/library?collection=${id}`);
   await expect(page.locator('#q')).toHaveAttribute('placeholder', 'Search in Household');
   const select = page.getByRole('button', { name: 'Select', exact: true });
-  if (isMobile) await expect(select).toBeHidden();
-  else await expect(select).toBeVisible();
+  // In the bar on a wide screen, in the head of the folder on a phone.
+  await expect(select).toBeVisible();
 });
 
 test('two faces or folders chosen are both named, and the field then names neither', async ({ page, isMobile }) => {

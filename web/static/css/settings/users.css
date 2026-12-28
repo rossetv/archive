@@ -1,3 +1,4 @@
+/* not yet on the board */
 .row-flex.nowrap { flex-wrap: nowrap; }
 .people-tbl .grow, .invite-row .grow { min-width: 0; flex: 1; }
 .push { margin-right: auto; }

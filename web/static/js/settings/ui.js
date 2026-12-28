@@ -193,7 +193,8 @@ export const holdHere = () => hold(placeOf(document.activeElement));
 /* ---------- dialogs ---------- */
 
 // build(close) returns {body, foot}; the dialog is a sheet over the page.
-export function dialog(ctx, { title, desc, wide, onClose }, build) {
+// at, foot: where it stands in a panel of Settings (panel.js), which asks inside itself.
+export function dialog(ctx, { title, desc, wide, onClose, at, foot }, build) {
   let handle;
   const place = placeOf(document.activeElement);
   // A button that dismisses passes its click; code that closes on an answer passes nothing.
@@ -201,14 +202,14 @@ export function dialog(ctx, { title, desc, wide, onClose }, build) {
     if (!click && !handle.panel.closest('.leaving')) handle.panel.dataset.answered = '';
     handle.close();
   };
-  const { body, foot } = build(close);
+  const { body, foot: acts } = build(close);
   const content = document.createDocumentFragment();
   content.append(
     h('div', { class: 'panel-head' }, h('h2', null, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close'))),
     desc ? h('p', { class: 'desc' }, desc) : '',
     h('div', { class: 'panel-body' }, body),
-    foot ? h('div', { class: 'panel-foot' }, foot) : '');
-  handle = ctx.sheet(content, { label: title, wide, onClose: () => { onClose?.(); queueMicrotask(() => hold(place)); } });
+    acts ? h('div', { class: 'panel-foot' }, acts) : '');
+  handle = ctx.sheet(content, { label: title, wide, at, foot, onClose: () => { onClose?.(); queueMicrotask(() => hold(place)); } });
   return handle;
 }
 
@@ -227,7 +228,7 @@ export function submitter(label, fn, { danger, creates, reload = () => location.
   const lost = new Set();
   btn.addEventListener('click', () => busy(btn, async () => {
     note.replaceChildren();
-    const panel = btn.closest('.panel');
+    const panel = btn.closest('.asked, .panel');
     // Dismissed while the request was on its way: how it ended is still to be told.
     const dismissed = () => panel.closest('.leaving') && !('answered' in panel.dataset);
     const name = creates?.().toLowerCase();
@@ -251,15 +252,15 @@ export function submitter(label, fn, { danger, creates, reload = () => location.
   return { note, btn };
 }
 
-export function confirmDialog(ctx, { title, desc, label, danger = true, extra, keep = 'Cancel' }, fn) {
-  dialog(ctx, { title, desc }, (close) => {
+export function confirmDialog(ctx, { title, desc, label, danger = true, extra, keep = 'Cancel', at }, fn) {
+  dialog(ctx, { title, desc, at }, (close) => {
     const { note, btn } = submitter(label, async () => { const said = await fn(btn); close(); return said; }, { danger });
     return { body: [extra, note], foot: [h('button', { type: 'button', class: 'btn', onclick: close }, keep), btn] };
   });
 }
 
-export function showLink(ctx, title, desc, link) {
-  dialog(ctx, { title, desc }, (close) => ({
+export function showLink(ctx, title, desc, link, { at } = {}) {
+  dialog(ctx, { title, desc, at }, (close) => ({
     body: [copyline(ctx, link.url), link.expires_at && h('p', { class: 'hint' }, `Works once. Expires ${midSentence(link.expires_at)}.`)],
     foot: [h('button', { type: 'button', class: 'btn primary', onclick: close }, 'Done')],
   }));
@@ -307,11 +308,11 @@ export function canLeave() {
 }
 
 // Asks before what is not saved is left behind. answer resolves to whether to go; leave() answers yes.
-export function askLeave(ctx, desc, onClose) {
+export function askLeave(ctx, desc, onClose, { at, foot } = {}) {
   let go = false;
   let leave;
   const answer = new Promise((resolve) => {
-    dialog(ctx, { title: 'Leave without saving?', desc, onClose: () => { onClose?.(); resolve(go); } }, (close) => {
+    dialog(ctx, { title: 'Leave without saving?', desc, at, foot, onClose: () => { onClose?.(); resolve(go); } }, (close) => {
       leave = () => { go = true; close(); };
       return {
         body: [],

@@ -1,3 +1,4 @@
+/* not yet on the board */
 .field.narrow { max-width: 120px; }
 .mail-status .status, .mail-skipped .body { min-width: 0; overflow-wrap: anywhere; }
 .senders select.field { max-width: 14rem; }

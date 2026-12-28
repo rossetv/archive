@@ -131,7 +131,7 @@ function accountMenu(e) {
   ] : [];
   openMenu(e.currentTarget, [
     ...rare,
-    { label: 'Your account', icon: 'user', fn: () => navigate('#/settings/account') },
+    { label: 'You', icon: 'user', fn: () => navigate('#/settings/account') },
     recovering && isAdmin() && { label: 'Sign-in', icon: 'key', fn: () => navigate('#/settings/signin') },
     { sep: true },
     { title: 'Appearance' },
@@ -149,6 +149,8 @@ function initials(u) {
 }
 
 function healthPill() {
+  // Settings says the same itself, at the head of the page.
+  if (state.route.name === 'settings') return null;
   const w = state.me.warnings || [];
   if (!w.length) return null;
   const one = w.length === 1;
@@ -174,7 +176,7 @@ function openSearch() {
     if (asking) return;
     const box = e.relatedTarget;
     // The page being left asks first: the wish to search waits for the answer.
-    if (box?.closest?.('.overlay')) {
+    if (box?.closest?.('.overlay, .asked')) {
       asking = true;
       // A turn later, when the question up is the one canLeave() answers with: asked at once, it puts a second.
       Promise.resolve().then(canLeave).then((ok) => {
@@ -319,7 +321,8 @@ const TITLES = {
   login: 'Sign in', setup: 'Set up', invite: 'Join', recover: 'Recover access',
 };
 
-export function routeChanged(r) {
+// same: the screen stays, and only its address is another. It moves the focus and scrolls itself.
+export function routeChanged(r, same = false) {
   // The same page drawn again, as after a save, leaves the account menu to whoever opened it.
   const keep = r.hash === state.route.hash && parts.account?.getAttribute('aria-expanded') === 'true';
   state.route = r;
@@ -331,6 +334,7 @@ export function routeChanged(r) {
   renderChrome();
   // A search given up for another page: the box holding the keyboard for it goes.
   if (r.name !== 'library') state.searching?.blur();
+  if (same) return;
   if (!keep && !searchAsked() && !document.querySelector('.sheet-layer.overlay')) parts.page.focus({ preventScroll: true });
   scrollTo(0, 0);
 }

@@ -1,2 +1,3 @@
+/* not yet on the board */
 .self-start { align-self: flex-start; }
 .setup-key { display: block; padding: var(--space-12); border-radius: var(--radius-field); background: var(--colour-field-bg); box-shadow: var(--edge-field); word-break: break-all; user-select: all; }

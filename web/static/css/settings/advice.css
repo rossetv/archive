@@ -1,3 +1,4 @@
+/* not yet on the board */
 /* The AI's advice on plain-language rules, wherever it is shown. How its row stands out is the page's. */
 .adv-line { display: flex; align-items: center; gap: var(--space-6); width: 100%; min-width: 0; margin-top: var(--space-8); font-size: var(--font-size-callout); color: var(--colour-text-secondary); text-align: left; }
 .adv-line > :is(svg, .spinner, b) { flex: none; }

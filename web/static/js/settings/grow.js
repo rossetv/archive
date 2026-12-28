@@ -1,0 +1,138 @@
+// A tile grows into its panel from where it stands, and shrinks back into its place. What is on both, marked with the
+// same data-fly, travels between them instead of fading out here and in there.
+import { h } from '../dom.js';
+
+const OPEN_MS = 420;
+const CLOSE_MS = 340;
+const TOP = 76; // under the app's bar
+const GAP = 24;
+
+const phone = matchMedia('(width < 700px)');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const spring = () => getComputedStyle(document.documentElement).getPropertyValue('--easing-spring').trim() || 'ease-out';
+
+const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
+const px = (r) => ({ left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+const radius = () => (phone.matches ? '0px' : '28px');
+
+export function place({ width, height }) {
+  if (phone.matches) return { left: 0, top: 0, width: innerWidth, height: innerHeight };
+  const w = Math.min(width, innerWidth - 2 * GAP);
+  const room = innerHeight - TOP - GAP;
+  const tall = Math.min(height, room);
+  return { left: (innerWidth - w) / 2, top: TOP + Math.max(0, (room - tall) / 2), width: w, height: tall };
+}
+
+export function fit(view) {
+  const to = place(view.size());
+  Object.assign(view.shell.style, px(to));
+  Object.assign(view.face.style, { width: `${to.width}px`, height: `${to.height}px` });
+  return to;
+}
+
+function fly(view, from, to, clip, ms, root) {
+  const flights = [];
+  const layer = h('div', { class: ['sb-flight', root], 'aria-hidden': 'true' });
+  view.stage.append(layer);
+  const seen = new Set();
+  const there = [...to.querySelectorAll('[data-fly]')];
+  for (const a of from.querySelectorAll('[data-fly]')) {
+    const b = !seen.has(a.dataset.fly) && there.find((x) => x.dataset.fly === a.dataset.fly);
+    if (!b) continue;
+    seen.add(a.dataset.fly);
+    const [ra, rb] = [a, b].map((x) => x.getBoundingClientRect());
+    if (!ra.width || !rb.width || [ra, rb].some((r) => r.bottom < clip.top || r.top > clip.top + clip.height)) continue;
+    // Tilted things measure larger than they are, so their own size decides the scale.
+    const k = b.offsetWidth / a.offsetWidth || rb.width / ra.width;
+    // Not rounded, or a line of words that just fits would break.
+    const exact = getComputedStyle(a);
+    const copy = a.cloneNode(true);
+    copy.classList.add('flying');
+    Object.assign(copy.style, {
+      left: `${ra.left + (ra.width - a.offsetWidth) / 2}px`, top: `${ra.top + (ra.height - a.offsetHeight) / 2}px`,
+      width: exact.width === 'auto' ? `${a.offsetWidth}px` : exact.width, height: exact.height === 'auto' ? `${a.offsetHeight}px` : exact.height, margin: '0', right: 'auto', bottom: 'auto',
+    });
+    layer.append(copy);
+    const own = exact.transform === 'none' ? '' : exact.transform;
+    const dx = rb.left + rb.width / 2 - ra.left - ra.width / 2;
+    const dy = rb.top + rb.height / 2 - ra.top - ra.height / 2;
+    a.style.visibility = b.style.visibility = 'hidden';
+    copy.animate([{ transform: `translate(0, 0) scale(1) ${own}` }, { transform: `translate(${dx}px, ${dy}px) scale(${k}) ${own}` }], { duration: ms, easing: spring(), fill: 'both' });
+    flights.push(a, b);
+  }
+  return () => {
+    layer.remove();
+    for (const el of flights) el.style.visibility = '';
+  };
+}
+
+// The tile's look, laid over the panel while the one becomes the other. In a box with the board's root, for its styles.
+function ghost(tile) {
+  const g = tile.cloneNode(true);
+  g.classList.add('shade');
+  g.classList.remove('away');
+  Object.assign(g.style, { width: `${tile.offsetWidth}px`, height: `${tile.offsetHeight}px` });
+  const root = h('div', { class: 'sb-flight sboard', 'aria-hidden': 'true' }, g);
+  root.inert = true;
+  return { root, g };
+}
+
+// view: { stage, scrim, shell, face, size(), area }, on the stage already. tile: where it grows from.
+export function grow(view, tile) {
+  const to = fit(view);
+  view.tile = tile;
+  if (reduced.matches) {
+    tile.classList.add('away');
+    view.shell.animate([{ opacity: 0 }, { opacity: 1 }], 150);
+    view.land = () => {};
+    return;
+  }
+  const from = box(tile);
+  const edge = getComputedStyle(tile).borderRadius;
+  // What flies is hidden on the tile, and so in its copy.
+  const land = fly(view, tile, view.face, to, OPEN_MS, `sboard t-${view.area}`);
+  const { root, g } = ghost(tile);
+  view.shell.append(root);
+  tile.classList.add('away');
+  const anims = [
+    view.shell.animate([{ ...px(from), borderRadius: edge }, { ...px(to), borderRadius: radius() }], { duration: OPEN_MS, easing: spring() }),
+    g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 130, fill: 'forwards' }),
+    view.face.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 90, fill: 'backwards' }),
+    view.scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240 }),
+  ];
+  // Runs once: when it has grown, or when it is closed before that.
+  view.land = () => {
+    view.land = () => {};
+    for (const a of anims) a.finish();
+    root.remove();
+    land();
+  };
+  anims[0].finished.then(() => view.land(), () => {});
+}
+
+// done runs once the panel is gone and the tile stands there again.
+export function shrink(view, atOnce, done) {
+  const { shell, scrim, face, tile } = view;
+  view.land();
+  const end = () => {
+    shell.remove();
+    scrim.remove();
+    tile.classList.remove('away');
+    done();
+  };
+  shell.classList.add('leaving');
+  shell.inert = true;
+  if (atOnce || reduced.matches || !tile.isConnected) { end(); return; }
+  const from = box(shell);
+  const to = box(tile);
+  const edge = getComputedStyle(tile).borderRadius;
+  const land = fly(view, face, tile, from, CLOSE_MS, `spanel p-${view.area}`);
+  const { root, g } = ghost(tile);
+  shell.append(root);
+  scrim.style.pointerEvents = 'none';
+  face.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' });
+  g.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 80, fill: 'both' });
+  scrim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, fill: 'forwards' });
+  shell.animate([{ ...px(from), borderRadius: radius() }, { ...px(to), borderRadius: edge }], { duration: CLOSE_MS, easing: spring(), fill: 'forwards' })
+    .finished.then(() => { land(); end(); }, () => {});
+}

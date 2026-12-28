@@ -46,6 +46,45 @@ for (const [f, text] of styles) {
   }
 }
 
+// A sheet of Settings stays loaded for the life of the page, so each of its rules keeps to a root of Settings, or to a
+// name of its own where it serves another screen too. A page not yet on the board is not loaded, and waits.
+const ROOT = String.raw`\.(?:sboard|spanel|sb-stage|[tp]-(?:account|users|collections|ai|email|claude|signin|log|overview|filing|theme)|adv[\w-]*|rp[\w-]*|impact|samples)(?![\w-])`;
+const ROOTED = new RegExp(`^(?::root(?:\\[data-theme='\\w+'\\])?\\s+)?(?:${ROOT}|:is\\(${ROOT}(?:,\\s*${ROOT})*\\))`);
+// Splits at the commas that stand in no bracket.
+function selectors(list) {
+  const out = [''];
+  let depth = 0;
+  for (const c of list) {
+    if (c === ',' && !depth) { out.push(''); continue; }
+    depth += '(['.includes(c) - ')]'.includes(c);
+    out[out.length - 1] += c;
+  }
+  return out.map((x) => x.trim());
+}
+function strays(css) {
+  const out = [];
+  const open = []; // the at-rules and rules the place is in: true where its rules are read
+  const text = css.replace(/\/\*[\s\S]*?\*\/|"[^"]*"/g, (m) => m.replace(/[^\n]/g, ' '));
+  for (const { 0: whole, 1: head, 2: end, index } of text.matchAll(/([^{};]*)([{};])/g)) {
+    if (end === '}') { open.pop(); continue; }
+    if (end === ';') continue;
+    const name = head.trim();
+    const read = open.every(Boolean);
+    const group = /^@(media|supports|container|layer)\b/.test(name);
+    if (read && !name.startsWith('@')) {
+      const line = text.slice(0, index + whole.search(/\S/)).split('\n').length;
+      for (const one of selectors(name)) if (!ROOTED.test(one)) out.push([line, one]);
+    }
+    open.push(group);
+  }
+  return out;
+}
+for (const f of [join(staticDir, 'css', 'settings.css'), ...walk(join(staticDir, 'css', 'settings'), '.css')]) {
+  const css = readFileSync(f, 'utf8');
+  if (css.startsWith('/* not yet on the board */')) continue;
+  for (const [line, one] of strays(css)) problems.push(`${relative(root, f)}:${line}: "${one}" would style other screens too: start it with .sboard, .spanel, .t-<area> or .p-<area>`);
+}
+
 // A recovery link opened while signed out must stay on its page when an API call answers 401.
 async function recoverStaysPut() {
   // api.js listens for what a person does from the moment it loads.
@@ -71,15 +110,16 @@ for (const name of ['library', 'document', 'activity', 'review', 'trash']) {
 }
 
 // Settings imports each page only when it opens, so a mistyped import or a missing export would otherwise wait for a visitor.
+const SHARED = ['ui', 'clash', 'connect', 'saved', 'secret', 'attribute-delete', 'reprocess', 'settings', 'board', 'grow', 'panel', 'save', 'art', 'parts', 'reads'];
 async function settingsModulesLoad() {
   const js = join(staticDir, 'js');
   for (const f of [...walk(join(js, 'settings'), '.js'), join(js, 'settings.js')]) {
     const name = basename(f, '.js');
     try {
       const mod = await import(pathToFileURL(f).href);
-      // A page module exports a function of its own name, which settings.js calls.
-      // ui, clash, reprocess, connect, saved and secret hold what pages share; they are no page of their own.
-      if (!['ui', 'clash', 'connect', 'saved', 'secret', 'attribute-delete', 'reprocess', 'settings'].includes(name) && typeof mod[name] !== 'function') problems.push(`${relative(root, f)}: no exported function ${name}`);
+      // An area exports its tile or its panel; one not yet on the board a function of its own name.
+      // The others hold what areas share, or what the board is made of; they are no area of their own.
+      if (!SHARED.includes(name) && !mod.tile && !mod.panel && typeof mod[name] !== 'function') problems.push(`${relative(root, f)}: exports neither a tile nor a panel`);
     } catch (e) {
       problems.push(`${relative(root, f)}: ${e.message}`);
     }

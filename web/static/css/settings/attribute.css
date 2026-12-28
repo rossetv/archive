@@ -1,3 +1,4 @@
+/* not yet on the board */
 /* An attribute's page sits under the list, so its way back shows at every width. */
 .s-back.sub { display: inline-flex !important; }
 @media (width >= 900px) { .s-back.sub { margin-top: calc(-1 * var(--space-12)); } }

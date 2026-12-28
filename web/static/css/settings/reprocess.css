@@ -1,3 +1,4 @@
+/* not yet on the board */
 /* Which documents, the runs' rows and what they changed. */
 .whens { margin: var(--space-20) 0 0; padding: var(--space-20) 0 0; border: 0; border-top: 1px solid var(--colour-line); min-width: 0; }
 .whens[hidden] { display: none; }

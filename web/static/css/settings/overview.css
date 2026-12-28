@@ -1,3 +1,4 @@
+/* not yet on the board */
 .overview .card .headline { overflow-wrap: anywhere; }
 @media (width >= 700px) { .overview a.card.account { display: none; } }
 .overview .card .headline.status { color: var(--colour-text-primary); }

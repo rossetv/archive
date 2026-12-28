@@ -33,6 +33,8 @@ let box = null;
 // What the place was last drawn from, so that the light does not start over.
 let drawn = '';
 let inPlace = false;
+// The tray was left up for want of a place to show the files in.
+let unplaced = false;
 let flying = false;
 // The messages: the steps while something is open, and what did not arrive.
 let steps = null;
@@ -124,6 +126,11 @@ export function slot() {
   if (!now) return null;
   box ||= h('div', { class: 'l-add-slot' });
   draw(now);
+  if (unplaced) {
+    unplaced = false;
+    // Once the desk has put the place on the page, so that the tray can go.
+    queueMicrotask(redraw);
+  }
   return box;
 }
 
@@ -317,7 +324,10 @@ addEventListener('archive:rows', (e) => {
   if (desk && (Boolean(held()) !== inPlace || (inPlace && !box?.isConnected))) redrawDesk('arrivals');
   else if (inPlace && box && held()) draw(held());
   // Where the desk shows no place for them, the tray stays up as anywhere else.
-  if (desk && held() && !box?.isConnected) return;
+  if (desk && held() && !box?.isConnected) {
+    unplaced = true;
+    return;
+  }
   e.preventDefault();
   if (fresh.length) fly();
   sayStepsOver(true);

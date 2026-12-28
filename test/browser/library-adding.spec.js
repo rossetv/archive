@@ -147,6 +147,20 @@ test('files that failed are still told of after a folder and Back, and Retry sen
   await expect(told).toHaveCount(0);
 });
 
+test('a file picked before the desk has loaded is told of in one place once it has', async ({ page }) => {
+  let release;
+  const loaded = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/desk*', async (route) => { await loaded; await route.fallback(); });
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? undefined : route.fallback()));
+  await at(page, '#/library');
+  await add(page, { name: 'early.pdf', buffer: Buffer.from('%PDF early') });
+  await expect(tray(page)).toContainText('Uploading');
+  release();
+  await expect(page.locator('.l-add-slot')).toContainText('early.pdf');
+  await expect(tray(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(1);
+});
+
 test('a file over the limit, added on the desk, is named with its size and the limit', async ({ page }) => {
   await at(page, '#/library');
   await page.evaluate(async () => {

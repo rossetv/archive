@@ -431,7 +431,7 @@ function formNote(step, doubts) {
       input.value = draft[q.field];
       input.dataset.changed = '';
     }
-    return { q, label: h('label', null, date ? 'Date' : 'From', input), input };
+    return { q, label: h('label', null, h('span', null, date ? 'Date' : 'From'), input), input };
   });
   const both = doubts.length === 2;
   const title = both ? 'Who is it from, and when?' : askOf(doubts[0].field);

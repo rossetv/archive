@@ -120,7 +120,11 @@ export function copyButton(ctx, text, label = 'Copy') {
 }
 
 export function sure(p, label, { title, desc, yes = label, keep = 'Cancel', kind = 'ghost small' }, act) {
-  const el = button(label, () => confirmDialog(p.ctx, { title, desc, label: yes, keep, at: el }, act), kind);
+  const el = button(label, () => {
+    // Safari leaves a pressed button unfocused, and the keyboard goes back to whatever had it.
+    el.focus({ preventScroll: true });
+    confirmDialog(p.ctx, { title, desc, label: yes, keep, at: el }, act);
+  }, kind);
   return el;
 }
 

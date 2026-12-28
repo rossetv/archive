@@ -1,45 +1,59 @@
-// Rows of a list, moved by dragging their handles.
+// The lines of a list, moved by dragging them with a mouse or a pen. A finger scrolls the page instead: the open
+// line's Up and Down move it there.
 
-// How near the window's top or bottom scrolls it: clear of the app's bar, the save bar and a phone's nav.
+// How near the window's top or bottom scrolls it: clear of the app's bar and a phone's nav.
 const EDGE = 110;
 const SLOP = 4;
 // Pixels scrolled each millisecond, for each pixel into the edge.
 const SPEED = 0.0075;
 
-// The card's .rule children are the rows, each with a .grip. onMove is given the row's old and new index.
-export function reorder(card, { onMove }) {
+// list's `.sb-line` children are the rows. onMove is given the row's old and new index.
+export function reorder(list, { onMove }) {
   // A property, so that calling again after a redraw replaces the handler instead of adding one.
-  card.onpointerdown = (e) => {
-    const grip = e.target.closest('.grip');
-    if (!grip || !e.isPrimary || e.button !== 0 || card.classList.contains('sorting')) return;
-    e.preventDefault();
-    drag(card, grip, e, onMove);
+  list.onpointerdown = (down) => {
+    const row = down.target.closest('.sb-line');
+    if (!row || row.matches('.open') || down.target.closest('.under-line') || down.pointerType === 'touch' || !down.isPrimary || down.button !== 0) return;
+    // A press is still a press until the pointer has gone somewhere.
+    const move = (e) => {
+      if (e.pointerId !== down.pointerId || Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) <= SLOP) return;
+      stop();
+      drag(list, row, down, onMove);
+    };
+    const stop = () => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', stop);
+      removeEventListener('pointercancel', stop);
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', stop);
+    addEventListener('pointercancel', stop);
   };
 }
 
-function drag(card, grip, down, onMove) {
-  const rows = [...card.children].filter((el) => el.matches('.rule'));
-  const row = grip.closest('.rule');
+function scroller(el) {
+  for (let at = el.parentElement; at; at = at.parentElement) if (/(auto|scroll)/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight) return at;
+  return document.scrollingElement;
+}
+
+function drag(list, row, down, onMove) {
+  const rows = [...list.children].filter((el) => el.matches('.sb-line'));
   const from = rows.indexOf(row);
   const tops = rows.map((el) => el.offsetTop);
   const heights = rows.map((el) => el.offsetHeight);
   const size = heights[from];
   const least = tops[0] - tops[from];
   const most = tops.at(-1) + heights.at(-1) - tops[from] - size;
-  const startScroll = scrollY;
+  const box = scroller(list);
+  const startScroll = box.scrollTop;
+  const frameTop = () => (box === document.scrollingElement ? { top: 0, bottom: innerHeight } : box.getBoundingClientRect());
   let y = down.clientY;
   let to = from;
-  // A press near an edge must not scroll before the pointer has gone anywhere.
-  let moved = false;
-  // Nor may the edge it was picked up beside, until the pointer has left it or headed for it.
-  let upward = down.clientY >= EDGE;
-  let downward = down.clientY <= innerHeight - EDGE;
   let frame;
   let drawn;
   let owed = 0;
 
   const place = () => {
-    const by = Math.max(least, Math.min(most, y - down.clientY + scrollY - startScroll));
+    const by = Math.max(least, Math.min(most, y - down.clientY + box.scrollTop - startScroll));
     const top = tops[from] + by;
     to = from;
     rows.forEach((_, i) => {
@@ -57,33 +71,24 @@ function drag(card, grip, down, onMove) {
     // By the time since the last frame, so that every screen scrolls alike; after a long pause it does not leap.
     const ms = Math.min(100, now - (drawn ?? now));
     drawn = now;
-    // The page was left or drawn again under the pointer.
+    // The panel was left or drawn again under the pointer.
     if (!row.isConnected) return end(false);
-    if (moved) {
-      const near = (upward ? Math.min(0, y - EDGE) : 0) + (downward ? Math.max(0, y - innerHeight + EDGE) : 0);
-      // Whole pixels only, as some browsers drop the rest: what is left over goes into the next step.
-      owed = near ? owed + Math.max(-EDGE, Math.min(EDGE, near)) * SPEED * ms : 0;
-      const step = Math.trunc(owed);
-      owed -= step;
-      // CSS may make scrolling smooth, which a step each frame would keep restarting.
-      if (step) scrollBy({ top: step, behavior: 'instant' });
-      place();
-    }
+    const { top, bottom } = frameTop();
+    const near = Math.min(0, y - Math.max(top, 0) - EDGE / 2) + Math.max(0, y - Math.min(bottom, innerHeight) + EDGE / 2);
+    // Whole pixels only, as some browsers drop the rest: what is left over goes into the next step.
+    owed = near ? owed + Math.max(-EDGE, Math.min(EDGE, near)) * SPEED * ms : 0;
+    const step = Math.trunc(owed);
+    owed -= step;
+    if (step) box.scrollBy({ top: step, behavior: 'instant' });
+    place();
     frame = requestAnimationFrame(tick);
   };
 
-  const follow = (e) => {
-    y = e.clientY;
-    moved ||= Math.abs(y - down.clientY) > SLOP;
-    upward ||= y >= EDGE || y < down.clientY - SLOP;
-    downward ||= y <= innerHeight - EDGE || y > down.clientY + SLOP;
-  };
-
   const on = {
-    pointermove: follow,
+    pointermove: (e) => { y = e.clientY; },
     pointerup: (e) => {
-      follow(e);
-      if (moved) place();
+      y = e.clientY;
+      place();
       end(row.isConnected);
     },
     pointercancel: () => end(false),
@@ -100,18 +105,18 @@ function drag(card, grip, down, onMove) {
 
   function end(keep) {
     cancelAnimationFrame(frame);
-    for (const type in on) grip.removeEventListener(type, handle);
+    for (const type in on) row.removeEventListener(type, handle);
     removeEventListener('keydown', escape, true);
     row.classList.remove('dragged');
-    card.classList.remove('sorting');
+    list.classList.remove('sorting');
     for (const el of rows) el.style.translate = '';
     if (keep && to !== from) onMove(from, to);
   }
 
-  grip.setPointerCapture(down.pointerId);
-  for (const type in on) grip.addEventListener(type, handle);
+  row.setPointerCapture(down.pointerId);
+  for (const type in on) row.addEventListener(type, handle);
   addEventListener('keydown', escape, true);
   row.classList.add('dragged');
-  card.classList.add('sorting');
+  list.classList.add('sorting');
   frame = requestAnimationFrame(tick);
 }

@@ -128,7 +128,8 @@ function ask(key, source, text) {
 // One for each visit of a page. of is "filing", "collection" or an attributeRule(). The page calls attach
 // for every plain-language rule it draws, load once, and stop as it is left. found(pairs) is given the clashes
 // of the filing list, at the load and after each check.
-export function advice(of, found = () => {}, noun = 'rule') {
+// flat: what is said of a rule stands open beneath it, with nothing to press to see it, and a good rule says nothing.
+export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {}) {
   const checkingWords = `Checking this ${noun}…`;
   const goodWords = `This ${noun} looks good`;
   const keptWords = `You kept this ${noun} as it is`;
@@ -209,30 +210,30 @@ export function advice(of, found = () => {}, noun = 'rule') {
   const nodes = (slot, { kind, a, open: isOpen, retry: again, none }) => {
     const { id, text } = slot;
     if (kind === 'checking') return [h('div', { class: 'adv-line' }, h('span', { class: 'spinner' }), checkingWords)];
-    if (kind === 'good') return [h('div', { class: 'adv-line good' }, icon('check', 's'), goodWords)];
+    if (kind === 'good') return flat ? [] : [h('div', { class: 'adv-line good' }, icon('check', 's'), goodWords)];
     if (kind === 'unchecked') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, UNCHECKED))];
     if (kind === 'noai') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, linked(NO_AI)))];
     if (kind === 'failed') {
       return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, linked(failure(a)), ' ',
         h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: () => retry(text) }, 'Try again')))];
     }
-    if (!kind) return [];
+    if (!kind || (flat && kind === 'kept')) return [];
     const line = (cls, ...inner) => h('button', {
       type: 'button', class: ['adv-line', cls], 'data-k': 'line', 'aria-expanded': String(Boolean(isOpen)), 'aria-controls': id, onclick: () => toggle(text),
     }, inner, icon(isOpen ? 'chevron-up' : 'chevron-down', 's'));
     if (kind === 'kept') return [line('', icon('info', 's'), h('span', null, keptWords)), h('div', { id, hidden: true })];
     return [
-      line(TONE[a.verdict], icon(a.verdict === 'broken' ? 'warning' : 'sparkle', 's'), h('b', null, LABEL[a.verdict]), !isOpen && h('span', { class: 'cut' }, a.reason)),
-      h('div', { class: 'adv', id, hidden: !isOpen },
-        h('p', null, a.reason),
-        a.rewrite && [h('div', { class: 'adv-k' }, `Suggested ${noun}`), h('div', { class: 'adv-fix' }, a.rewrite), a.note && h('p', { class: 'adv-more' }, a.note)],
+      !flat && line(TONE[a.verdict], icon(a.verdict === 'broken' ? 'warning' : 'sparkle', 's'), h('b', null, LABEL[a.verdict]), !isOpen && h('span', { class: 'cut' }, a.reason)),
+      h('div', { class: ['adv', flat && TONE[a.verdict]], id, hidden: !flat && !isOpen },
+        h('p', null, flat && [h('b', null, `${LABEL[a.verdict]}.`), ' '], a.reason),
+        a.rewrite && [!flat && h('div', { class: 'adv-k' }, `Suggested ${noun}`), h('div', { class: 'adv-fix' }, flat ? `“${a.rewrite}”` : a.rewrite), a.note && h('p', { class: 'adv-more' }, a.note)],
         none && h('p', { class: 'adv-more' }, 'Not checked again: no AI is set up. Set one up in ', providers(), '.'),
         h('div', { class: 'adv-acts' },
-          a.rewrite && h('button', { type: 'button', class: 'btn primary small', 'data-k': 'use', onclick: () => { open = null; slot.use(a.rewrite); } }, `Use this ${noun}`),
+          a.rewrite && h('button', { type: 'button', class: 'btn primary small', 'data-k': 'use', onclick: () => { open = null; slot.use(a.rewrite); } }, flat ? 'Use this' : `Use this ${noun}`),
           !a.kept && h('button', { type: 'button', class: 'btn small', 'data-k': 'keep', onclick: (ev) => busy(ev.currentTarget, () => keep(text)) }, 'Keep mine'),
           // The verdict in view is an old one.
           again && h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: (ev) => busy(ev.currentTarget, () => retry(text)) }, 'Try again'))),
-    ];
+    ].filter(Boolean);
   };
 
   function paint(slot) {
@@ -275,7 +276,7 @@ export function advice(of, found = () => {}, noun = 'rule') {
   };
 
   // The one name a rule has on both pages is its number. One edited away meanwhile has none.
-  const numberOf = (text) => [...slots].find((s) => s.text === text && s.el.isConnected)?.row.querySelector('.num')?.textContent;
+  const numberOf = (text) => [...slots].find((s) => s.text === text && s.el.isConnected)?.row.closest('.sb-line, .rule')?.querySelector('.num')?.textContent;
   // Only what was saved or tried again is announced, not what a page checks as it opens.
   const tell = (text, words) => {
     if (!entries.get(text)?.wanted || quiet(text)) return;

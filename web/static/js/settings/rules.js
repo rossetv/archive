@@ -1,22 +1,17 @@
+// The sheet of filing instructions: every change saves by itself, the whole list with its version.
 import { h } from '../dom.js';
-import { icon } from '../icons.js';
-import { api } from '../api.js';
-import { loadStyles } from '../shell.js';
-import { openMenu } from '../menu.js';
-import { say, sgroup, head, savebar, addCleanup, failed } from './ui.js';
-import { replace } from '../router.js';
-import { reorder } from './reorder.js';
-import { keptPlace, restorePlace, follow } from './saved.js';
+import { sheet as overlaySheet } from '../sheet.js';
+import { say } from './ui.js';
+import * as reads from './reads.js';
+import { held, post, saveNow } from './save.js';
 import { advice, noteSaved, tellCount } from './advice.js';
 import { pairAdvice } from './clash.js';
-import { attributes } from './attributes.js';
-import { ask } from './ask.js';
-import { ask as askFiled, offer, strips } from './reprocess.js';
+import { reorder } from './reorder.js';
+import { ask as askFiled, offer } from './reprocess.js';
 
 // A short name and a colon at the start, such as "Money: When a title …".
 const NAMED = /^([^.!?:\n]{1,40}):\s+(.+)$/s;
-// The words a save made new, for the page drawn after it.
-let fresh = [];
+const WARNED_FROM = 30;
 
 // A run keeps the words it started with, so what stands in their place now is found by the heading. Without
 // one, no other instruction is taken for it.
@@ -26,380 +21,437 @@ function nowFor(old, texts) {
   return (head && texts.find((t) => NAMED.exec(t)?.[1] === head)) || null;
 }
 
-// An instruction's words with those that clash marked, the name set apart as in the row.
-function ruleWords(text, quote) {
+const oneLine = (text) => text.replace(/\s*\n\s*/g, ' ').trim();
+const split = (text) => {
   const [, name, rest] = NAMED.exec(text) || [];
+  return name ? { name, rest } : { name: '', rest: text };
+};
+// A rule just put back has no id of its own until the server has answered.
+const indexOf = (rules, r) => rules.findIndex((x) => (r.id ? x.id === r.id : x.text === r.text));
+
+// An instruction's words with those that clash marked.
+function marked(text, quote, at) {
   const from = quote ? text.indexOf(quote) : -1;
-  const marked = (part, start) => {
-    const a = Math.max(0, from - start);
-    const b = Math.min(part.length, from + (quote?.length || 0) - start);
-    return from < 0 || a >= b ? [part] : [part.slice(0, a), h('mark', null, part.slice(a, b)), part.slice(b)];
-  };
-  return name ? [h('b', null, marked(name, 0)), ' ', ...marked(rest, text.length - rest.length)] : marked(text || 'Empty instruction', 0);
+  if (from < 0) return [at.text];
+  const a = Math.max(0, from - at.start);
+  const b = Math.min(at.text.length, from + quote.length - at.start);
+  return a >= b ? [at.text] : [at.text.slice(0, a), h('mark', null, at.text.slice(a, b)), at.text.slice(b)];
 }
 
-// The instructions, drawn into box from what the server holds. y is where the person stood before a save, or
-// null, saved the words that save made new, and wanted what an address from Activity names. going gives the
-// instructions a run is going through, and redraw reads them anew.
-function instructions(ctx, { c, box, askBox, r, y, saved, wanted, going, redraw, changed }) {
-  const list = r.rules.map((x) => ({ ...x }));
-  const was = new Map(r.rules.map((x) => [x.id, x.text]));
+// Called by the old page's name by nothing now.
+export function rules() {}
+
+export async function sheet(el, p, { arg, changed } = {}) {
+  // What is asked about after the panel has closed, which takes its own questions with it, is asked over the page.
+  const asking = { ...p.ctx, sheet: (content, options) => (p.open ? p.ctx.sheet(content, options) : overlaySheet(content, options)) };
+  await reads.rules();
+  const first = held('rules');
+  const { defaults, max, max_length: most } = first;
+  let list = first.rules;
   let open = null;
-  // A rule nobody touched goes back exactly as it came.
-  const sent = () => list.filter((x) => x.text.trim()).map(({ id, text }) => ({ id, text: was.get(id) === text ? text : text.trim() }));
-  // What the server holds, which an instruction added at once moves on under changes not saved yet.
-  let before = JSON.stringify(sent());
-  const unsaved = () => JSON.stringify(sent()) !== before;
-  const canCheck = (rule) => Boolean(rule.id) && was.get(rule.id) === rule.text && !going().has(rule.text);
-  // Each rule's row as it is drawn, for the clashes to colour.
+  let openNode = null;
+  // Lines deleted while the panel is open, each with what stood beside it, to be put back there.
+  const deleted = [];
+  let puttingBack = false;
+  let pending = 0;
+  let going = new Set();
   const rowOf = new Map();
-  const pairs = pairAdvice({
-    noun: 'instruction',
-    rules: () => list.map((x) => ({ key: x, text: x.text })),
-    change(edits) {
-      const earlier = list.map((x) => [x, x.text]);
-      for (const { key, text, remove: goes } of edits) {
-        if (goes) list.splice(list.indexOf(key), 1);
-        else key.text = text;
-      }
-      open = null;
+
+  const ol = h('ol');
+  const headCount = h('span');
+  const foot = h('div');
+  const slot = h('div', { class: 'offer-slot' });
+  const paper = h('div', { class: 'sheet-of' }, h('div', { class: 'sheet-top' }, h('h3', null, 'How to file'), headCount), ol, foot);
+  el.replaceChildren(slot, paper);
+  // Where a settled clash leaves its way back, under the list.
+  const settled = h('div', { class: 'struck' });
+  foot.before(settled);
+
+  const texts = () => list.map((r) => r.text);
+
+  /* ---------- saving ---------- */
+
+  // Takes on what the server holds, keeping each line's own object: the advice and the clashes go by it.
+  const adopt = () => {
+    const now = held('rules').rules;
+    const left = [...list];
+    list = now.map((r) => {
+      let at = left.findIndex((x) => x.id === r.id);
+      if (at < 0) at = left.findIndex((x) => !x.id && x.text === r.text);
+      return at < 0 ? r : Object.assign(left.splice(at, 1)[0], r);
+    });
+    if (open && !list.includes(open)) open = openNode = null;
+    changed?.();
+  };
+
+  // New words are checked by the AI once, and offered for the documents already filed; a move or a delete is neither.
+  const written = (before) => {
+    const made = texts().filter((t) => !before.includes(t));
+    tellCount();
+    if (!made.length) return;
+    noteSaved('filing', before, texts());
+    advised.load();
+    offer(asking, { subject: { rules: made }, at: p.open ? slot : undefined });
+  };
+
+  // change(copy) is made on the newest list; show() draws it here at once.
+  const save = async (change, show, before = texts()) => {
+    pending += 1;
+    show?.();
+    draw();
+    const answer = await saveNow(p, 'rules', change, { undo: () => { adopt(); draw(); } });
+    pending -= 1;
+    if (!answer || pending) return Boolean(answer);
+    adopt();
+    draw();
+    written(before);
+    return true;
+  };
+
+  /* ---------- the changes ---------- */
+
+  const move = (rule, to, say_ = true) => {
+    const from = list.indexOf(rule);
+    if (to === from || to < 0 || to >= list.length) return;
+    const next = list.filter((x) => x !== rule);
+    const after = next[to - 1];
+    const under = next[to];
+    save((copy) => {
+      const at = indexOf(copy.rules, rule);
+      if (at < 0) return false;
+      const [line] = copy.rules.splice(at, 1);
+      const beside = under ? indexOf(copy.rules, under) : -1;
+      copy.rules.splice(beside >= 0 ? beside : after ? indexOf(copy.rules, after) + 1 : copy.rules.length, 0, line);
+      return true;
+    }, () => { list = [...next.slice(0, to), rule, ...next.slice(to)]; });
+    if (say_) say(`Line ${from + 1} is now number ${to + 1}`);
+  };
+
+  const remove = (rule, text) => {
+    const at = list.indexOf(rule);
+    const gone = { text, under: list[at + 1], over: list[at - 1] };
+    deleted.push(gone);
+    open = openNode = null;
+    p.at('#/settings/rules');
+    save((copy) => {
+      const i = indexOf(copy.rules, rule);
+      if (i < 0) return false;
+      gone.text = copy.rules[i].text;
+      copy.rules.splice(i, 1);
+      return true;
+    }, () => list.splice(at, 1)).then((done) => { if (!done && list.includes(rule)) deleted.splice(deleted.indexOf(gone), 1); draw(); });
+    say(`Line ${at + 1} deleted`);
+    foot.querySelector('.put-it-back:last-of-type')?.focus({ preventScroll: true });
+  };
+
+  const putBack = (lines, gone) => {
+    let at;
+    const change = (copy) => {
+      if (copy.rules.length + lines.length > max) throw new Error(`You have all ${max} instructions. Delete one to put this back.`);
+      let i = copy.rules.length;
+      if (gone?.under && indexOf(copy.rules, gone.under) >= 0) i = indexOf(copy.rules, gone.under);
+      else if (gone?.over && indexOf(copy.rules, gone.over) >= 0) i = indexOf(copy.rules, gone.over) + 1;
+      copy.rules.splice(i, 0, ...lines.map((text) => ({ text })));
+      return true;
+    };
+    save(change, () => {
+      const under = list.indexOf(gone?.under);
+      const over = list.indexOf(gone?.over);
+      at = under >= 0 ? under : over >= 0 ? over + 1 : list.length;
+      list.splice(at, 0, ...lines.map((text) => ({ text })));
+    }).then((done) => {
+      if (done && gone) deleted.splice(deleted.indexOf(gone), 1);
       draw();
-      mark();
-      // The proposal has folded away, which may leave the page far below the rules it changed.
-      for (const { key } of [...edits].reverse()) if (list.includes(key)) reveal(rowOf.get(key).el);
-      return () => {
-        for (const { key, remove: goes } of edits) {
-          const at = earlier.findIndex(([x]) => x === key);
-          key.text = earlier[at][1];
-          if (!goes) continue;
-          // Places may have shifted, and the order decides which rule wins: back above what stood below it, but on its
-          // old side of the rule it was merged with, whatever else moved.
-          const olds = earlier.map(([x]) => x);
-          const below = olds.slice(at + 1).find((x) => list.includes(x));
-          let to = below ? list.indexOf(below) : list.length;
-          for (const { key: partner, remove: gone } of edits) {
-            if (gone || !list.includes(partner)) continue;
-            to = olds.indexOf(partner) < at ? Math.max(to, list.indexOf(partner) + 1) : Math.min(to, list.indexOf(partner));
-          }
-          list.splice(to, 0, key);
+      const row = rowOf.get(list.find((x) => x.text === lines[0]));
+      row?.el.querySelector('.ink')?.focus({ preventScroll: true });
+      row?.el.classList.add('fresh');
+      row?.el.scrollIntoView({ block: 'nearest' });
+    });
+  };
+
+  // What the AI thinks should change in a line, and what two lines that clash say in its place.
+  const changeWords = (edits) => {
+    const earlier = list.map((r) => [r, r.text]);
+    const before = texts();
+    const apply = (changes) => (copy) => {
+      for (const { rule, text, remove: goes, back } of changes) {
+        if (back) {
+          const at = back.under && indexOf(copy.rules, back.under);
+          copy.rules.splice(at >= 0 ? at : copy.rules.length, 0, { text });
+          continue;
         }
-        draw();
-        mark();
-      };
-    },
+        const i = indexOf(copy.rules, rule);
+        if (i < 0) throw new Error('One of these lines is gone. Someone else may have deleted it.');
+        if (goes) copy.rules.splice(i, 1);
+        else copy.rules[i].text = text;
+      }
+      return true;
+    };
+    const show = (changes) => () => {
+      for (const { rule, text, remove: goes, back } of changes) {
+        if (back) list.splice(list.indexOf(back.under) >= 0 ? list.indexOf(back.under) : list.length, 0, rule);
+        else if (goes) list.splice(list.indexOf(rule), 1);
+        else rule.text = text;
+      }
+    };
+    const changes = edits.map((e) => ({ rule: e.key, text: e.text, remove: e.remove }));
+    const undo = changes.map(({ rule, remove: goes }) => {
+      const i = earlier.findIndex(([x]) => x === rule);
+      // Above the line that stood below it, so that it stays on its side of the others.
+      return goes ? { rule, text: earlier[i][1], back: { under: earlier[i + 1]?.[0] } } : { rule, text: earlier[i][1] };
+    });
+    open = openNode = null;
+    save(apply(changes), show(changes), before);
+    return () => { save(apply(undo), show(undo)); };
+  };
+
+  /* ---------- the advice ---------- */
+
+  const pairs = pairAdvice({
+    rules: () => list.map((r) => ({ key: r, text: r.text })),
+    change: changeWords,
     shown(rule, { tone, open: inPair, quote, only }) {
-      const { el, words, line } = rowOf.get(rule);
-      line.quiet(only);
-      el.classList.toggle('has-clash', tone === 'clash');
-      el.classList.toggle('in-pair', inPair);
-      if (!words) return;
-      words.classList.remove('whole');
-      const now = h('span', { class: words.className }, ruleWords(rule.text, quote));
-      // Words taken out under a press would lose it.
-      if (!now.isEqualNode(words)) words.replaceChildren(...now.childNodes);
-      const last = [...words.querySelectorAll('mark')].at(-1);
-      words.classList.toggle('whole', Boolean(last) && last.getBoundingClientRect().bottom > words.getBoundingClientRect().bottom + 1);
+      const row = rowOf.get(rule);
+      if (!row) return;
+      row.line?.quiet(only);
+      row.el.classList.toggle('has-clash', tone === 'clash');
+      row.el.classList.toggle('in-pair', inPair);
+      if (!row.words) return;
+      const { name, rest } = split(rule.text);
+      row.words[0].replaceChildren(...(name ? marked(rule.text, quote, { text: name, start: 0 }) : ['Note']));
+      row.words[1].replaceChildren(...marked(rule.text, quote, { text: rest, start: rule.text.length - rest.length }));
     },
   });
-  // A rule saved on its own has its clash opened under it.
-  let lone = saved.length === 1 ? saved[0] : null;
-  let advised;
-  // Said of an address that could not be opened.
-  let notice;
-  const startAdvice = () => {
-    advised?.stop();
-    advised = advice('filing', (found) => {
-      pairs.set(found);
-      const rule = lone && list.find((x) => x.text.trim() === lone);
-      if (rule && pairs.show(null, rule)) lone = null;
-    }, 'instruction');
-  };
-  startAdvice();
-  // The bar draws a page anew by going to it. Here only the instructions are, so that the box, the runs and the
-  // attributes stand as they are, with whatever is typed in them.
-  const barCtx = Object.create(ctx, { navigate: { value: (hash) => (c.isConnected && hash === location.hash ? redraw() : ctx.navigate(hash)) } });
-  const bar = savebar(barCtx, async () => {
-    const rules = sent();
-    await api.put('/api/rules', { version: r.version, rules });
-    tellCount();
-    // Moving or deleting one asks nothing: only new words can change what is filed.
-    const old = new Set(r.rules.map((x) => x.text.trim()));
-    const made = rules.map((x) => x.text.trim()).filter((t) => !old.has(t));
-    if (made.length) offer(ctx, { subject: { rules: made } });
-    // A save that lands after the page was left is not news at the next visit.
-    if (!c.isConnected) return;
-    noteSaved('filing', r.rules.map((x) => x.text), rules.map((x) => x.text));
-    fresh = made;
-    return made.length ? 'told' : undefined;
-  }, redraw, () => (unsaved() ? sent() : ''));
-  // The bar shows itself at any mark, and an empty rule is no change yet.
-  const mark = () => { changed(); if (document.querySelector('.savebar:not(.leaving)') || unsaved()) bar.mark(); };
-  // As tall as its words, so that none are cut off on a narrow screen.
-  const fit = (el) => { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`; };
-  const fitAll = () => box.querySelectorAll('textarea').forEach(fit);
-  // A narrower row may hide the words marked in it.
-  const resized = () => { fitAll(); pairs.refresh(); };
+  const back = pairs.foot?.();
+  if (back) settled.append(back);
+  const advised = advice('filing', (found) => pairs.set(found), 'line', { flat: true });
+  p.onClose(() => {
+    advised.stop();
+    // Closing saves what was typed; its check and its offer still follow.
+    const wrap = openNode?.querySelector('.ink');
+    if (wrap && wrap.value !== open.text) wrap.settle();
+  });
 
-  const rowAt = (i) => box.querySelectorAll('.rules-list .rule')[i];
-  const missing = () => r.defaults.filter((d) => !list.some((x) => x.text.trim() === d.trim()));
-  // Clear of the app's bar above, by its scroll margin, and of the save bar below.
-  const reveal = (el) => {
-    el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-    bar.clear(el);
+  /* ---------- the lines ---------- */
+
+  const canCheck = (rule) => Boolean(rule.id) && !going.has(rule.text);
+  const inkButton = (label, onclick, cls) => h('button', { type: 'button', class: cls, onclick }, label);
+
+  const attachAdvice = (li, rule) => {
+    const under = li.querySelector('.under-line');
+    const line = advised.attach(under, rule.text, (rewrite) => {
+      const text = oneLine(rewrite);
+      open = openNode = null;
+      save((copy) => {
+        const i = indexOf(copy.rules, rule);
+        if (i < 0) throw new Error('This line is gone. Someone else may have deleted it.');
+        copy.rules[i].text = text;
+        return true;
+      }, () => { rule.text = text; });
+      rowOf.get(rule)?.el.querySelector('.ink')?.focus({ preventScroll: true });
+    });
+    under.prepend(pairs.element(rule));
+    return line;
   };
-  const shift = (from, to) => {
-    list.splice(to, 0, ...list.splice(from, 1));
-    draw();
-    say(`Instruction ${from + 1} is now number ${to + 1}`);
-  };
-  const edit = (rule) => {
+
+  const openLine = async (rule, focus = true) => {
+    if (open && !(await leaveOpen())) return;
     open = rule;
+    openNode = null;
+    p.at(rule.id ? `#/settings/rules/${rule.id}` : '#/settings/rules');
     draw();
-    const field = box.querySelector('.rules-list textarea');
+    if (!focus) return;
+    const field = openNode.querySelector('textarea');
+    field.focus({ preventScroll: true });
     field.setSelectionRange(field.value.length, field.value.length);
-    field.focus();
+    openNode.scrollIntoView({ block: 'nearest' });
   };
 
-  const move = (from, to, way) => {
-    shift(from, to);
-    const arrows = [...rowAt(to).querySelectorAll('[data-way]')];
-    const same = arrows.find((b) => b.dataset.way === way);
-    (same.disabled ? arrows.find((b) => !b.disabled) : same).focus();
-    mark();
-    reveal(rowAt(to).querySelector('.updown'));
+  // Words that are not saved yet are saved before their line is closed; refused, the line stays open with them.
+  const leaveOpen = async () => {
+    const wrap = openNode?.querySelector('.ink');
+    if (!wrap || wrap.value === open.text) return true;
+    await wrap.settle();
+    return !wrap.isConnected || wrap.value === open?.text;
   };
-
-  const remove = (i) => {
-    if (list[i] === open) open = null;
-    list.splice(i, 1);
+  const closeLine = async () => {
+    const rule = open;
+    if (!rule || !(await leaveOpen()) || open !== rule) return;
+    open = openNode = null;
+    p.at('#/settings/rules');
     draw();
-    say(`Instruction ${i + 1} deleted`);
-    const next = rowAt(Math.min(i, list.length - 1));
-    const button = next?.querySelector('.acts > button');
-    button?.focus();
-    // A phone's closed row shows no buttons.
-    if (next && document.activeElement !== button) next.querySelector('.rule-say')?.focus();
-    else if (!next) askBox.querySelector('textarea').focus();
-    mark();
-    if (next) reveal(document.activeElement);
+    rowOf.get(rule)?.el.querySelector('.ink')?.focus({ preventScroll: true });
   };
 
-  const putBack = (texts) => {
-    // At the bottom, where it gives way to the household's own rules.
-    const first = list.length;
-    list.push(...texts.map((text) => ({ text })));
-    open = null;
-    draw();
-    rowAt(first).querySelector('.rule-say').focus({ preventScroll: true });
-    mark();
-    reveal(rowAt(first));
+  const fit = (area) => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight}px`; };
+
+  // One field to save, made of the heading and the words under it, so that writing in both saves once.
+  const editor = (rule) => {
+    const { name, rest } = split(rule.text);
+    const heading = h('input', { class: 'ink-name', value: name, maxlength: 40, placeholder: 'Heading', 'aria-label': 'Heading', autocomplete: 'off' });
+    const words = h('textarea', { class: 'ink-text', rows: '2', 'aria-label': 'Instruction' }, rest);
+    const wrap = h('div', { class: 'ink', 'data-now': true }, heading, words);
+    const joined = () => {
+      const text = oneLine(words.value);
+      const head = oneLine(heading.value).replace(/[:.!?]+$/, '').trim();
+      // Emptied, it keeps what it said: Delete is how a line goes.
+      return !text ? rule.text : head ? `${head}: ${text}` : text;
+    };
+    const room = () => { words.maxLength = Math.max(1, most - (heading.value ? heading.value.length + 2 : 0)); };
+    Object.defineProperty(wrap, 'value', { get: joined });
+    wrap.focus = (o) => words.focus(o);
+    p.words(wrap, 'rules', (copy, text) => {
+      const i = indexOf(copy.rules, rule);
+      if (i < 0) throw new Error('This line is gone. Someone else may have deleted it.');
+      if (!text || copy.rules[i].text === text) return false;
+      copy.rules[i].text = text;
+      return true;
+    });
+    // Runs behind the save just asked for, and says what became of it.
+    wrap.settle = async () => {
+      const before = texts();
+      const text = joined();
+      const answer = await post('rules', (copy) => Promise.resolve(copy)).catch(() => null);
+      if (!answer || !answer.rules.some((x) => x.text === text)) return;
+      rule.text = text;
+      adopt();
+      draw();
+      written(before);
+    };
+    wrap.addEventListener('focusout', (e) => {
+      if (wrap.contains(e.relatedTarget)) return;
+      // What p.words listens for, which a box of two fields never gets by itself.
+      wrap.dispatchEvent(new FocusEvent('blur'));
+      if (wrap.value !== rule.text) wrap.settle();
+    });
+    wrap.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
+      closeLine();
+    });
+    wrap.addEventListener('input', () => { room(); fit(words); });
+    room();
+    return wrap;
   };
 
-  const offerDefaults = (anchor) => {
-    const texts = missing();
-    openMenu(anchor, [
-      { title: 'Defaults not in your list' },
-      ...texts.map((text) => ({ label: text.split(':')[0], fn: () => putBack([text]) })),
-      ...(texts.length > 1 && list.length + texts.length <= r.max ? [{ sep: true }, { label: `All ${texts.length}`, fn: () => putBack(texts) }] : []),
-    ]);
+  const openRow = (rule) => {
+    const wrap = editor(rule);
+    const up = inkButton('Up', () => move(rule, list.indexOf(rule) - 1));
+    const down = inkButton('Down', () => move(rule, list.indexOf(rule) + 1));
+    const check = inkButton('Check filed ones too', () => askFiled(asking, { rules: [wrap.value] }, { at: slot }), 'check-filed');
+    const num = h('span', { class: 'num' });
+    const li = h('li', { class: ['sb-line', 'open'] }, num, h('div', { class: 'ink-box' }, wrap, h('div', { class: 'under-line' }),
+      h('div', { class: 'ink-acts' }, inkButton('Done', closeLine), up, down, check, inkButton('Delete', () => remove(rule, wrap.value), 'out'))));
+    li.place = (i) => {
+      num.textContent = i + 1;
+      // Disabled under the keyboard it would drop the focus.
+      for (const [b, off] of [[up, i === 0], [down, i === list.length - 1]]) b.setAttribute('aria-disabled', String(off));
+      check.hidden = !canCheck(rule);
+    };
+    const line = attachAdvice(li, rule);
+    wrap.addEventListener('input', () => { line.words(wrap.value); pairs.refresh(); });
+    li.line = line;
+    return li;
   };
 
   const row = (rule, i) => {
-    const n = i + 1;
-    const isOpen = rule === open;
-    const [, name, rest] = NAMED.exec(rule.text) || [];
-    const close = () => {
-      open = null;
-      draw();
-      rowAt(i).querySelector('.rule-say').focus();
-    };
-    let line;
-    const words = isOpen
-      ? h('textarea', {
-        class: 'field', rows: '1', maxlength: r.max_length, 'aria-label': `Instruction ${n}`,
-        // A rule is one line, however many rows it takes to show.
-        onkeydown: (e) => {
-          if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
-          e.preventDefault();
-          e.stopPropagation();
-          close();
-        },
-        oninput: (e) => {
-          rule.text = e.target.value.replace(/\s*\n\s*/g, ' ');
-          line.words(rule.text);
-          pairs.refresh();
-          e.target.closest('.rule').dataset.row = rule.text.trim();
-          fit(e.target);
-          box.querySelector('.put-back').hidden = !missing().length;
-          box.querySelector('.check-filed').hidden = !canCheck(rule);
-          mark();
-        },
-      }, rule.text)
-      : h('button', { type: 'button', class: ['rule-say', name && 'named'], onclick: () => edit(rule) },
-        h('span', { class: 'vh' }, `Edit instruction ${n}: `),
-        h('span', { class: 'two-lines' }, ruleWords(rule.text)));
-    const arrow = (way, to) => h('button', {
-      type: 'button', class: 'icon-btn small', 'data-way': way, 'aria-label': `Move instruction ${n} ${way}`,
-      disabled: to < 0 || to >= list.length, onclick: () => move(i, to, way),
-    }, icon(`chevron-${way}`, 's'));
-    // Saved words can be checked against the documents already filed; unsaved ones are offered that at the save.
-    const check = isOpen && h('button', {
-      type: 'button', class: 'btn small ghost check-filed', hidden: !canCheck(rule),
-      onclick: () => askFiled(ctx, { rules: [rule.text] }),
-    }, 'Check the filed ones too');
-    const notSaved = !isOpen && rule.text.trim() && was.get(rule.id) !== rule.text && was.get(rule.id) !== rule.text.trim();
-    // A default as it came is shown in one line, so that the household's own stand out.
-    const standard = r.defaults.some((d) => d.trim() === rule.text.trim());
-    // data-row is what finds this row again once a save has drawn the page anew.
-    const el = h('div', { class: ['rule', isOpen && 'open', standard && 'standard'], 'data-row': rule.text.trim() },
-      h('span', { class: 'grip', 'aria-hidden': 'true', title: 'Drag to move' }, icon('grip', 's')),
-      h('span', { class: 'num' }, n),
-      h('div', { class: 'body' }, words, notSaved && h('div', { class: 'not-saved' }, 'Not saved yet'), check),
-      h('div', { class: 'acts' },
-        h('div', { class: 'updown' }, arrow('up', i - 1), arrow('down', i + 1)),
-        h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Delete instruction ${n}`, onclick: () => remove(i) }, icon('trash', 's'))));
-    line = advised.attach(el, rule.text, (rewrite) => {
-      rule.text = rewrite;
-      open = null;
-      draw();
-      rowAt(i).querySelector('.rule-say').focus();
-      mark();
-    });
-    el.querySelector('.body').append(pairs.element(rule));
-    rowOf.set(rule, { el, words: el.querySelector('.two-lines'), line });
-    return el;
-  };
-
-  const draw = () => {
-    const full = list.length >= r.max;
-    const group = sgroup('Instructions', [
-      h('div', null, 'What the AI follows for every document, whatever the attribute.'),
-      h('div', null, `${list.length} of ${r.max} · where two disagree, the one nearer the top wins`)],
-    list.length ? list.map(row) : h('div', { class: 'rule t2' }, 'None yet. The AI files documents by its own judgement.'),
-    h('div', { class: 'put-and-add' },
-      h('button', { type: 'button', class: 'btn ghost small put-back', 'aria-haspopup': 'menu', 'aria-expanded': 'false', hidden: !missing().length, disabled: full, onclick: (e) => offerDefaults(e.currentTarget) }, icon('undo', 's'), 'Put back a default')));
-    group.classList.add('rules-list');
-    box.replaceChildren(group);
-    fitAll();
-    pairs.refresh();
-    if (list.length) reorder(group.querySelector('.card'), { onMove: (from, to) => { shift(from, to); mark(); } });
-  };
-
-  // An instruction stored by the box goes to the top; every change not saved yet stays as it is, unsaved.
-  const added = (now) => {
-    const made = now.rules.find((x) => x.id === now.added) ?? now.rules[0];
-    noteSaved('filing', r.rules.map((x) => x.text), now.rules.map((x) => x.text));
-    r.version = now.version;
-    r.rules = now.rules;
-    was.set(made.id, made.text);
-    before = JSON.stringify([{ id: made.id, text: made.text }, ...JSON.parse(before)]);
-    list.unshift({ id: made.id, text: made.text });
-    lone = made.text;
-    startAdvice();
-    // Somebody may be typing in the open instruction, which is drawn anew.
-    const at = document.activeElement;
-    const cursor = box.contains(at) && at.matches('textarea') && [at.selectionStart, at.selectionEnd, at.selectionDirection];
-    draw();
-    if (cursor) {
-      const field = box.querySelector('.rules-list textarea');
-      field.focus({ preventScroll: true });
-      field.setSelectionRange(...cursor);
+    if (rule === open) {
+      openNode ||= openRow(rule);
+      openNode.place(i);
+      rowOf.set(rule, { el: openNode, line: openNode.line });
+      return openNode;
     }
-    advised.load();
-    mark();
+    const { name, rest } = split(rule.text);
+    const b = h('b', null, name || 'Note');
+    const span = h('span', null, rest);
+    const li = h('li', { class: 'sb-line' }, h('span', { class: 'num' }, i + 1), h('div', { class: 'ink-box' },
+      h('button', { type: 'button', class: 'ink', onclick: () => openLine(rule) }, h('span', { class: 'vh' }, `Change line ${i + 1}: `), b, span),
+      h('div', { class: 'under-line' })));
+    rowOf.set(rule, { el: li, words: [b, span], line: attachAdvice(li, rule) });
+    return li;
   };
+
+  const missing = () => defaults.filter((d) => !list.some((x) => x.text.trim() === d.trim()));
+
+  const drawFoot = () => {
+    const room = max - list.length;
+    const lost = missing();
+    const at = foot.contains(document.activeElement) && document.activeElement.textContent;
+    foot.replaceChildren(
+      ...(!list.length ? [h('p', { class: 'struck' }, 'None yet. The AI files documents by its own judgement.')] : []),
+      ...deleted.map((g) => h('p', { class: 'struck' }, `“${split(g.text).name || 'Note'}” is off the sheet. `, inkButton('Put it back', () => putBack([g.text], g), 'put-it-back'))),
+      ...(lost.length ? [h('div', { class: 'struck' }, puttingBack
+        ? [h('p', null, 'Archive’s own that are not on your sheet:'), h('div', { class: 'ink-acts' },
+          lost.map((d) => inkButton(`+ ${split(d).name || d}`, () => putBack([d]))),
+          lost.length > 1 && lost.length <= room && inkButton(`All ${lost.length}`, () => putBack(lost))),
+        room < 1 && h('p', null, `You have all ${max}. Delete one to put one back.`)]
+        : inkButton('Put back one of Archive’s own', () => { puttingBack = true; drawFoot(); foot.querySelector('.ink-acts button')?.focus({ preventScroll: true }); }))] : []));
+    if (at) [...foot.querySelectorAll('button')].find((x) => x.textContent === at)?.focus({ preventScroll: true });
+  };
+
+  function draw() {
+    const active = document.activeElement;
+    const nodes = list.map((r, i) => row(r, i));
+    for (const [key] of rowOf) if (!list.includes(key)) rowOf.delete(key);
+    // The line being written is never taken off the page, which would take the keyboard from it.
+    const kept = openNode && openNode.parentNode === ol && nodes.includes(openNode) ? openNode : null;
+    if (kept) {
+      for (const child of [...ol.children]) if (child !== kept) child.remove();
+      const at = nodes.indexOf(kept);
+      kept.before(...nodes.slice(0, at));
+      kept.after(...nodes.slice(at + 1));
+    } else ol.replaceChildren(...nodes);
+    if (kept?.contains(active) && document.activeElement !== active) active.focus({ preventScroll: true });
+    headCount.textContent = list.length > WARNED_FROM ? `${list.length} of ${max} · the higher line wins` : 'The higher line wins';
+    openNode?.querySelectorAll('textarea').forEach(fit);
+    pairs.refresh();
+    drawFoot();
+    reorder(ol, { onMove: (from, to) => move(list[from], to) });
+  }
+
+  const sized = () => openNode?.querySelectorAll('textarea').forEach(fit);
+  addEventListener('resize', sized);
+  p.onClose(() => removeEventListener('resize', sized));
+
   draw();
+  // Once it is on the page.
+  queueMicrotask(sized);
+
+  // From Activity, or the address: the clash or the line named.
+  advised.load().then((read) => {
+    if (!arg || !p.open) return;
+    const clash = arg.includes('-');
+    const rule = clash ? pairs.show(arg) : list.find((x) => String(x.id) === arg);
+    if (!rule) {
+      p.ctx.toast(clash && read === false ? 'The AI’s advice couldn’t be read, so the clash can’t be opened.' : clash ? 'That clash is settled already.' : 'That line is gone.', { kind: clash && read === false ? 'bad' : undefined });
+      return;
+    }
+    if (clash) rowOf.get(rule).el.scrollIntoView({ block: 'start' });
+  });
+  const wanted = arg && !arg.includes('-') && list.find((x) => String(x.id) === arg);
+  if (wanted) openLine(wanted, false).then(() => queueMicrotask(() => { sized(); openNode?.scrollIntoView({ block: 'center' }); }));
+
   return {
-    held: () => ({ version: r.version, stored: r.rules.length, texts: sent().map((x) => x.text), unsaved: unsaved() }),
-    added,
-    resized,
-    stop: () => { notice?.close(); advised.stop(); },
+    held: () => ({ version: held('rules').version, stored: held('rules').rules.length, texts: texts(), unsaved: false }),
+    // An instruction the line on top has stored: the server's own list, which it put at the top.
+    added: async (now) => {
+      const before = texts();
+      await post('rules', () => Promise.resolve(now));
+      adopt();
+      draw();
+      noteSaved('filing', before, texts());
+      advised.load();
+      rowOf.get(list[0])?.el.classList.add('fresh');
+    },
+    // The instructions a run is going through cannot be checked again while it does.
+    watched(runs) {
+      going = new Set(runs.filter((x) => x.state === 'running' && !x.undone && !x.key).flatMap((x) => x.rules));
+      openNode?.place(list.indexOf(open));
+    },
     // The words a run was started with, or what replaced them, for it to be run again.
     reworded(run) {
-      const now = r.rules.map((x) => x.text);
-      const found = [...new Set(run.rules.map((old) => nowFor(old, now)).filter(Boolean))];
+      const found = [...new Set(run.rules.map((old) => nowFor(old, texts())).filter(Boolean))];
       return found.length ? { rules: found } : null;
     },
-    watched() {
-      const button = box.querySelector('.check-filed');
-      if (button && open) button.hidden = !canCheck(open);
-    },
-    // Once it is on the page.
-    start() {
-      resized();
-      const openWanted = (read) => {
-        if (!wanted || !c.isConnected) return;
-        const rule = pairs.show(wanted) ?? list.find((x) => String(x.id) === wanted && advised.show(x.text.trim()));
-        // A clash is named by its two rules' ids.
-        const what = wanted.includes('-') ? 'clash' : 'instruction';
-        if (rule) rowOf.get(rule).el.scrollIntoView({ block: 'start', behavior: 'instant' });
-        else if (read === false) {
-          notice = ctx.toast(`The AI’s advice couldn’t be read, so the ${what} can’t be opened.`, {
-            kind: 'bad', action: { label: 'Try again', fn: () => advised.load().then(openWanted) },
-          });
-        } else ctx.toast(`That ${what} is settled already.`);
-      };
-      const loaded = advised.load().then(openWanted);
-      if (y !== null) addCleanup(follow(y, loaded, () => [...box.querySelectorAll('.rules-list .rule')].filter((el) => saved.includes(el.dataset.row))));
-    },
   };
-}
-
-export async function rules(c, ctx, toAttributes) {
-  const y = keptPlace();
-  const saved = y === null ? [] : fresh;
-  fresh = [];
-  // From Activity: the instruction or the clash named, opened once.
-  const wanted = y === null && location.hash.split('/')[3];
-  if (wanted) replace('#/settings/rules');
-  const askBox = h('div');
-  const rulesBox = h('div');
-  const attrsBox = h('div');
-  let box;
-  const changed = (now) => box?.listsChanged(now);
-  const drawAttributes = () => attributes(attrsBox, ctx, changed);
-  const [r] = await Promise.all([api.get('/api/rules'), drawAttributes()]);
-  // The instructions a run is going through.
-  let going = new Set();
-  let part;
-  const make = (from) => instructions(ctx, { c, box: rulesBox, askBox, going: () => going, redraw, changed, ...from });
-  // After a save, which has kept the place, or a discard.
-  async function redraw() {
-    const at = keptPlace();
-    restorePlace(false);
-    const made = at === null ? [] : fresh;
-    fresh = [];
-    // What is typed now would be lost as the new list is drawn.
-    rulesBox.inert = true;
-    try {
-      const now = await api.get('/api/rules');
-      if (!c.isConnected) return;
-      part.stop();
-      part = make({ r: now, y: at, saved: made });
-      part.start();
-      changed();
-    } catch (e) {
-      rulesBox.replaceChildren(failed(e, redraw));
-    } finally {
-      rulesBox.inert = false;
-    }
-  }
-  part = make({ r, y, saved, wanted });
-  addCleanup(() => part.stop());
-  const resized = () => part.resized();
-  addEventListener('resize', resized);
-  addCleanup(() => removeEventListener('resize', resized));
-  const watched = (runs) => {
-    going = new Set(runs.filter((x) => x.state === 'running' && !x.undone && !x.key).flatMap((x) => x.rules));
-    part.watched();
-  };
-  box = ask(askBox, ctx, {
-    instructions: () => part.held(),
-    added: (now) => part.added(now),
-    attributesChanged: drawAttributes,
-  });
-  c.replaceChildren(head('Classification rules', 'How the AI files your documents.'),
-    askBox, strips(ctx, { onEdit: (run) => part.reworded(run), onChange: watched }), rulesBox, attrsBox);
-  if (toAttributes && y === null) c.querySelector('#attributes').scrollIntoView({ block: 'start', behavior: 'instant' });
-  part.start();
 }

@@ -1,114 +1,78 @@
-/* not yet on the board */
-/* Rule rows and what explains them, on the rules and collections pages. */
-.gone { margin: 0; padding-left: var(--space-20); list-style: disc; overflow-wrap: anywhere; }
-.rule .body { overflow-wrap: anywhere; }
-.rule .body .s .badge { vertical-align: middle; }
-.seen-by { display: none; margin-top: var(--space-4); overflow-wrap: anywhere; }
-@media (width < 700px) { .seen-by { display: -webkit-box; } }
-.two-lines, .seen-by { -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.two-lines { display: -webkit-box; }
-/* The names keep their share however long a group's name is. */
-.tbl.coll { width: 100%; table-layout: fixed; }
-.tbl.coll th:first-child { width: 40%; }
-.tbl.coll th.num { width: 112px; }
-.tbl.coll th.end { width: 68px; }
-/* A name on a phone grows with its words, from the height of any other field. */
-.tbl.coll textarea.field { display: block; min-height: var(--size-control); padding-block: var(--space-8); overflow: hidden; overflow-wrap: anywhere; resize: none; }
-@media (pointer: coarse) { .tbl.coll textarea.field { min-height: var(--size-touch); padding-block: var(--space-10); } }
-/* Where the count ends the row it is a phrase ("44 you can see"), which wraps and never leaves the card. */
-.tbl.coll td.num { white-space: normal; }
-@media (width >= 700px) { .tbl.coll th.num:last-child { width: 168px; } }
-@media (width < 700px) { .tbl.coll th:first-child { width: auto; } .tbl.coll th.num { width: 96px; } }
-/* The dash, the word and the choice share one line's height. */
-.rule.otherwise :is(.num, .body) { padding-top: 0; line-height: var(--size-control); }
-.rule.otherwise select { vertical-align: middle; }
-/* Side by side, a button's target grows sideways only half the gap, or it would take the clicks of the one beside it. */
-.rule .acts > .icon-btn::after { inset-inline: calc(-1 * var(--space-4) / 2); }
-.rule, .rule :is(.updown, .acts > button, .rule-say) { scroll-margin-top: calc(var(--safe-top) + var(--space-64)); }
-@media (pointer: coarse) {
-  .spage .rule .acts .icon-btn.small, .spage .tbl .icon-btn.small { width: var(--size-touch); height: var(--size-touch); }
-}
-/* Four finger-sized buttons beside the text would leave it no room on a phone. */
-@media (width < 700px) and (pointer: coarse) {
-  .spage .rule { flex-wrap: wrap; }
-  .spage .rule .acts { width: 100%; justify-content: flex-end; }
-}
+/* Filing's sheet of instructions: paper in both themes, so its ink is its own. */
+.p-filing .sheet-box { display: flex; flex: 1 0 auto; flex-direction: column; }
+.p-filing .sheet-of { --ink-link: #7a4b00; --ink-out: #a82a1e; --ink-clash: #9a3412; --ink-marker: #c8820f; flex: 1; margin: 18px var(--space-12) var(--space-28) 36px; padding: 22px 0 26px; border-radius: var(--radius-thumb); background: var(--colour-paper); box-shadow: var(--elevation-page); color: var(--colour-ink); }
+.p-filing .sheet-of ol { margin: 0; padding: 0; list-style: none; }
+.p-filing .sheet-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-12); padding: 0 26px var(--space-10) 54px; }
+.p-filing .sheet-top h3 { color: var(--colour-ink); font-size: var(--font-size-title-3); letter-spacing: var(--letter-spacing-title-2); }
+.p-filing .sheet-top span { color: var(--colour-ink-secondary); font-size: var(--font-size-footnote); }
+.p-filing .sheet-of :focus-visible { outline-color: #a86a00; outline-offset: -2px; }
+.p-filing .offer-slot:empty { display: none; }
+.p-filing .offer-slot { margin: 18px var(--space-12) 0 36px; }
 
-/* The AI's advice on a plain-language rule. Laid over the row's own colour, which a hover changes. */
-.rule.has-bad, .rule.has-warn { background-image: linear-gradient(var(--tint), var(--tint)); box-shadow: inset 3px 0 0 var(--tone); }
-.rule.has-bad { --tone: var(--colour-bad); }
-.rule.has-warn { --tone: var(--colour-accent); }
-.rule:is(.has-bad, .has-warn) { --tint: color-mix(in srgb, var(--tone) 7%, transparent); }
-.card > .rule:first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
-.card > .rule:last-child { border-end-start-radius: inherit; border-end-end-radius: inherit; }
+.p-filing .sb-line { position: relative; display: grid; grid-template-columns: 54px minmax(0, 1fr); padding-right: 26px; border-top: 1px solid var(--colour-ink-line); }
+.p-filing .sb-line > .num { padding-top: var(--space-14); color: var(--colour-ink-secondary); font-size: var(--font-size-footnote); font-variant-numeric: tabular-nums; text-align: center; }
+.p-filing .sb-line:not(.open) { user-select: none; -webkit-user-select: none; }
+.p-filing .sb-line:not(.open) > .num { cursor: grab; }
+.p-filing .ink-box { min-width: 0; }
+.p-filing .ink { display: block; width: 100%; padding: 11px 0 var(--space-12); color: inherit; text-align: left; overflow-wrap: anywhere; }
+.p-filing .ink b { display: block; font-family: var(--hand); font-synthesis: weight; font-size: 21px; line-height: 26px; }
+.p-filing .ink > span:last-child { display: block; color: var(--colour-ink-secondary); font-size: var(--font-size-callout); line-height: 20px; }
+.p-filing .ink mark { border-radius: var(--radius-thumb); background: var(--colour-mark); color: var(--colour-ink); }
+.p-filing .ink:has(+ .under-line:not(:empty)) { padding-bottom: var(--space-4); }
+.p-filing .ink-name, .p-filing .ink-text { display: block; width: 100%; padding: 0; border: 0; outline: none; background: none; color: var(--colour-ink); resize: none; }
+.p-filing .ink-name { font: var(--font-weight-semibold) 21px/26px var(--hand); }
+.p-filing .ink-text { overflow: hidden; font-size: var(--font-size-callout); line-height: 20px; }
+.p-filing .ink-name::placeholder { color: var(--colour-ink-secondary); opacity: 0.7; }
+.p-filing .under-line { padding-bottom: var(--space-14); }
+.p-filing .under-line:empty, .p-filing .under-line:not(:has(.adv-line, .adv:not([hidden]))) { padding-bottom: 0; }
+.p-filing .sb-line.open .under-line { padding-bottom: 0; }
+.p-filing .sb-line.open { background: rgb(240 176 74 / 18%); }
+.p-filing .sorting .sb-line:not(.dragged) { background: none; }
+.p-filing .sb-line.dragged { z-index: 2; border-radius: var(--radius-item); background: var(--colour-paper); box-shadow: var(--elevation-lifted); }
+.p-filing .sorting, .p-filing .sorting * { cursor: grabbing; }
 
-/* The list of instructions. */
-.rules-list .put-and-add { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); }
-@media (width < 700px) {
-  .rules-list .sgroup-h { flex-wrap: wrap; }
-  .rules-list .sgroup-h > div:first-child { flex-basis: 100%; }
-  .rules-list .put-and-add { flex: 1; }
-}
-/* A default as it came stands in one line, so that the household's own stand out. */
-@media (width >= 700px) { .rules-list .rule.standard:not(.in-pair) .two-lines { -webkit-line-clamp: 1; } }
-.rules-list .rule .not-saved { margin-top: var(--space-4); font-size: var(--font-size-footnote); color: var(--colour-accent); }
-.rules-list .rule .check-filed { margin: var(--space-6) 0 0 calc(-1 * var(--space-14)); }
-.rules-list .rule .num { padding-top: 9px; }
-.rules-list .rule .body { padding-top: 7px; }
-.rules-list .rule.open .num { padding-top: 11px; }
-.rules-list .rule.open .body { padding-top: 0; }
-.rules-list .rule .grip { width: 20px; margin-right: calc(-1 * var(--space-4)); padding-top: 8px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.rules-list .rule .grip .i { stroke-width: 2.4; }
-.rules-list .rule.open .grip { padding-top: 11px; }
-.rules-list .rule-say { display: block; width: 100%; padding: 0; text-align: left; line-height: var(--line-height-snug); cursor: text; }
-.rules-list .rule-say.named { color: var(--colour-text-secondary); }
-.rules-list .rule-say b { color: var(--colour-text-primary); font-weight: var(--font-weight-semibold); }
-.rules-list textarea { min-height: var(--size-control); overflow: hidden; resize: none; }
-.rules-list .updown { display: flex; flex-direction: column; }
-.rules-list .updown .icon-btn.small { width: 28px; height: 18px; border-radius: 6px; }
-/* A target grows only half the gap towards the button beside it, and the rest of its size the other way. */
-.rules-list .rule .acts { gap: var(--space-8); --near: max(calc(-1 * var(--space-4)), min(0%, calc((100% - var(--size-touch)) / 2))); --far: min(0%, calc(100% - var(--size-touch) + var(--space-4))); }
-/* Stacked, so an arrow grows sideways only: upwards it would take the other arrow's clicks. */
-.rules-list .updown .icon-btn::after { inset: 0 var(--near) 0 var(--far); }
-.rules-list .acts > .icon-btn::after { inset: min(0%, calc((100% - var(--size-touch)) / 2)) var(--far) min(0%, calc((100% - var(--size-touch)) / 2)) var(--near); }
-@media (hover: hover) {
-  .rules-list .card:not(.sorting) .rule:not(.open):has(.grip):hover { background-color: var(--colour-fill-hover); }
-  .rules-list .rule .grip:hover { color: var(--colour-text-primary); }
-}
-.rules-list .sorting { user-select: none; -webkit-user-select: none; }
-.rules-list .sorting .rule:not(.dragged) { background-color: transparent; }
-.rules-list .rule.dragged { position: relative; z-index: 2; border-radius: var(--radius-item); background-color: var(--glass-tint-solid); box-shadow: var(--elevation-lifted); }
-.rules-list .rule.dragged .grip { color: var(--colour-accent); cursor: grabbing; }
-.rules-list .sorting, .rules-list .sorting * { cursor: grabbing; }
-/* Warm, to look lifted on a dark page, and laid over the solid colour so that no row shows through. */
-:root:not([data-theme='light']) .rules-list .rule.dragged { --lift: color-mix(in srgb, var(--colour-accent) 10%, transparent); background-image: linear-gradient(var(--lift), var(--lift)); }
+.p-filing .ink-acts { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-14); margin-top: var(--space-8); padding-bottom: var(--space-12); }
+.p-filing .ink-acts button, .p-filing .struck button, .p-filing .sheet-of .adv-acts button, .p-filing .sheet-of .adv-retry { min-height: var(--space-24); border-radius: 3px; color: var(--ink-link); font-size: var(--font-size-footnote); font-weight: var(--font-weight-semibold); }
+.p-filing .ink-acts button[aria-disabled='true'] { opacity: 0.4; }
+.p-filing .ink-acts .out { margin-left: auto; color: var(--ink-out); }
+.p-filing .struck { padding: var(--space-14) 26px 0 54px; color: var(--colour-ink-secondary); font-size: var(--font-size-footnote); }
+.p-filing .struck:not(:has(button, p)) { display: none; }
+.p-filing .struck .ink-acts { margin-top: var(--space-6); padding-bottom: 0; }
+
+/* What the AI says of a line, written on the paper. */
+.p-filing .sheet-of .adv-line { min-height: var(--space-24); color: var(--colour-ink-secondary); font-size: var(--font-size-footnote); }
+.p-filing .sheet-of .adv-line :is(b, svg) { color: inherit; }
+.p-filing .sheet-of .adv-line.warn :is(b, svg:first-child) { color: var(--ink-clash); }
+.p-filing .sheet-of .adv-line.good { color: var(--colour-ink-secondary); }
+.p-filing .sheet-of .adv { margin-top: var(--space-8); padding: var(--space-10) 0 var(--space-2) var(--space-14); border-left: 3px solid var(--ink-marker); color: var(--colour-ink); font-size: var(--font-size-callout); line-height: 20px; }
+.p-filing .sheet-of .adv.bad { border-color: var(--ink-out); }
+.p-filing .sheet-of .adv > * + * { margin-top: var(--space-8); }
+.p-filing .sheet-of .adv-fix { padding: var(--space-8) var(--space-12); border-radius: 6px; background: rgb(240 176 74 / 24%); box-shadow: none; }
+.p-filing .sheet-of .adv :is(.adv-more, .adv-k, .t2) { color: var(--colour-ink-secondary); }
+.p-filing .sheet-of .adv .badge { background: var(--colour-mark); color: var(--colour-ink); }
+.p-filing .sheet-of .adv-acts { gap: var(--space-4) var(--space-14); margin: 0; margin-top: var(--space-8); }
+.p-filing .sheet-of .adv-acts .btn { height: auto; padding: 0; background: none; box-shadow: none; }
+.p-filing .sheet-of .clash-own .btn { height: var(--size-control); }
+
 @media (prefers-reduced-motion: no-preference) {
-  .rules-list .sorting .rule:not(.dragged) { transition: translate var(--duration-standard) var(--easing-spring); }
+  .p-filing .sb-line.fresh { animation: sb-fresh 1600ms var(--easing-out); }
+  .p-filing .sorting .sb-line:not(.dragged) { transition: translate var(--duration-standard) var(--easing-spring); }
+  @keyframes sb-fresh { from { background: rgb(240 176 74 / 60%); } }
 }
-@media (width >= 700px) and (pointer: coarse) {
-  .spage .rules-list .rule .updown .icon-btn.small { width: var(--size-touch); height: 32px; }
-  .rules-list .rule .grip { position: relative; }
-  .rules-list .rule .grip::after { content: ''; position: absolute; inset: calc((100% - var(--size-touch)) / 2); }
+@media (hover: hover) {
+  .p-filing .sb-line:not(.open, .dragged):hover { background: rgb(240 176 74 / 14%); }
+  .p-filing .sheet-of :is(.ink-acts, .struck, .adv-acts) button:hover, .p-filing .sheet-of .adv-retry:hover { text-decoration: underline; }
 }
-/* On a phone a closed row is its words and the handle; the open rule has its buttons on a line beneath. */
+@media (pointer: coarse) {
+  .p-filing .ink-acts button, .p-filing .struck button, .p-filing .sheet-of .adv-acts button, .p-filing .sheet-of .adv-retry { min-width: var(--size-touch); min-height: var(--size-touch); }
+  .p-filing .ink-name { min-height: var(--size-touch); }
+}
 @media (width < 700px) {
-  .rules-list .rule .num { width: 18px; }
-  .rules-list .rule .grip { order: 1; display: grid; place-items: center; width: var(--size-touch); height: var(--size-touch); margin: 0 calc(-1 * var(--space-12)) 0 0; padding: 0; }
-  .rules-list .rule.open .grip, .rules-list .rule:not(.open) .acts { display: none; }
-  .rules-list .rule.open { flex-wrap: wrap; }
-  .rules-list .rule.open .body { flex-basis: 0; }
-  .rules-list .rule.open .acts { width: 100%; justify-content: flex-end; }
-  .rules-list .updown { flex-direction: row; }
-  .spage .rules-list .rule .acts .icon-btn.small { width: var(--size-touch); height: var(--size-touch); }
+  .p-filing .sheet-of { margin: var(--space-16) var(--space-16) var(--space-8); }
+  .p-filing .offer-slot { margin: var(--space-16) var(--space-16) 0; }
+  .p-filing .sb-line { grid-template-columns: 40px minmax(0, 1fr); padding-right: var(--space-16); }
+  .p-filing .sheet-top { padding: 0 var(--space-16) var(--space-10) 40px; }
+  .p-filing .struck { padding-right: var(--space-16); padding-left: 40px; }
+  .p-filing .ink-acts { gap: var(--space-4) var(--space-20); }
+  .p-filing .ink-text { font-size: 16px; }
 }
-
-/* Two rules that clash. While their proposal is open both rows stand out alike, with the words that clash marked. */
-/* The same amber as a warning's, kept apart from it: a rule can have both. */
-.rule.has-clash:not(.has-bad) { --tone: var(--colour-accent); --tint: color-mix(in srgb, var(--tone) 7%, transparent); background-image: linear-gradient(var(--tint), var(--tint)); box-shadow: inset 3px 0 0 var(--tone); }
-.rule.in-pair .two-lines { -webkit-line-clamp: 4; }
-/* Words that clash below the fourth line would be marked out of sight. */
-/* A -webkit-box with no clamp stacks the name and the words as boxes, and the space between them is lost. */
-.rule.in-pair .two-lines.whole { display: block; }
-.rule.in-pair:not(.has-bad) { --tone: var(--colour-accent); --tint: color-mix(in srgb, var(--tone) 10%, transparent); }
-.rules-list .rule.in-pair .num { color: var(--colour-accent); font-weight: var(--font-weight-semibold); }
-.rule-say mark { border-radius: var(--radius-thumb); background-color: var(--colour-accent-wash-strong); color: var(--colour-text-primary); box-decoration-break: clone; -webkit-box-decoration-break: clone; }

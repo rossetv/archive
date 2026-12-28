@@ -178,6 +178,8 @@ test('news brings the totals and the piles up to date, and a quiet look asks for
   const { total } = await (await page.request.get('/api/facets')).json();
   await page.goto('/#/library');
   await expect(papers(page).first()).toBeVisible();
+  // What the desk itself asks has come, so that nothing below is taken for the look's own.
+  await page.waitForLoadState('networkidle');
   const asked = [];
   page.on('request', (r) => { if (/\/api\/(desk|facets|piles|arrivals)/.test(r.url())) asked.push(new URL(r.url()).pathname); });
   const look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -191,6 +193,19 @@ test('news brings the totals and the piles up to date, and a quiet look asks for
   await expect(page.locator('#q')).toHaveAttribute('placeholder', `Search ${total + 1} papers`);
   // A window too narrow for piles beside the folders has none to bring up to date.
   for (const pile of await page.locator('.l-desk-pile').all()) await expect(pile).toHaveAccessibleName(/^New /);
+});
+
+test('after Back out of a folder, a paper opened from the desk closes to the desk', async ({ page }) => {
+  await page.goto('/#/library');
+  await page.locator('.l-desk-folder').first().click();
+  await expect(page.locator('.l-open h1')).toBeVisible();
+  await page.goBack();
+  await expect(papers(page).first()).toBeVisible();
+  await papers(page).first().click();
+  await page.locator('.l-view').getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.l-view')).toBeHidden();
+  await expect(page).toHaveURL(/#\/library$/);
+  await expect(page.locator('.l-desk')).toBeVisible();
 });
 
 test.describe('somebody who may only view one folder', () => {

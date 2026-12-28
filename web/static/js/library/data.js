@@ -143,6 +143,8 @@ export function move(params, fresh) {
   if (!ours) {
     readAddress(hash.split('?')[1] || '');
     prune();
+    // Or the next change would take the choices just left as taken off, and open all papers.
+    T.want = addressQuery();
     // Back has no press to move from.
     T.from = null;
   }

@@ -36,7 +36,7 @@
 .p-filing .ink-acts button[aria-disabled='true'] { opacity: 0.4; }
 .p-filing .ink-acts .out { margin-left: auto; color: var(--ink-out); }
 .p-filing .struck { padding: var(--space-14) 26px 0 54px; color: var(--colour-ink-secondary); font-size: var(--font-size-footnote); }
-.p-filing .struck:not(:has(button, p)) { display: none; }
+.p-filing .struck.settled:not(:has(button)) { display: none; }
 .p-filing .struck .ink-acts { margin-top: var(--space-6); padding-bottom: 0; }
 
 /* What the AI says of a line, written on the paper. */
@@ -68,6 +68,7 @@
   .p-filing .ink-name { min-height: var(--size-touch); }
 }
 @media (width < 700px) {
+  .spanel.p-filing .two.filing > .thing { padding: 0; }
   .p-filing .sheet-of { margin: var(--space-16) var(--space-16) var(--space-8); }
   .p-filing .offer-slot { margin: var(--space-16) var(--space-16) 0; }
   .p-filing .sb-line { grid-template-columns: 40px minmax(0, 1fr); padding-right: var(--space-16); }

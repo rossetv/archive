@@ -38,7 +38,7 @@ function marked(text, quote, at) {
   return a >= b ? [at.text] : [at.text.slice(0, a), h('mark', null, at.text.slice(a, b)), at.text.slice(b)];
 }
 
-// Called by the old page's name by nothing now.
+// The name of the page before the sheet, which other modules may still import.
 export function rules() {}
 
 export async function sheet(el, p, { arg, changed } = {}) {
@@ -64,7 +64,7 @@ export async function sheet(el, p, { arg, changed } = {}) {
   const paper = h('div', { class: 'sheet-of' }, h('div', { class: 'sheet-top' }, h('h3', null, 'How to file'), headCount), ol, foot);
   el.replaceChildren(slot, paper);
   // Where a settled clash leaves its way back, under the list.
-  const settled = h('div', { class: 'struck' });
+  const settled = h('div', { class: ['struck', 'settled'] });
   foot.before(settled);
 
   const texts = () => list.map((r) => r.text);
@@ -141,7 +141,7 @@ export async function sheet(el, p, { arg, changed } = {}) {
       return true;
     }, () => list.splice(at, 1)).then((done) => { if (!done && list.includes(rule)) deleted.splice(deleted.indexOf(gone), 1); draw(); });
     say(`Line ${at + 1} deleted`);
-    foot.querySelector('.put-it-back:last-of-type')?.focus({ preventScroll: true });
+    [...foot.querySelectorAll('.put-it-back')].pop()?.focus({ preventScroll: true });
   };
 
   const putBack = (lines, gone) => {

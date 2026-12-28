@@ -53,6 +53,7 @@ test('each note\u2019s button leads to its rule', async ({ page }) => {
   await page.waitForTimeout(400);
   await page.getByRole('link', { name: `Fix: ${TITLES[3]}` }).click();
   await expect(page).toHaveURL(new RegExp(`${to[3]}$`));
+  await expect(lines(page)).toHaveCount(0);
   first = 0;
   await page.goto('/#/activity');
   await page.waitForTimeout(400);

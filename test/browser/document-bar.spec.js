@@ -453,7 +453,9 @@ test('a wheel past the end of the details leaves the paper where it is, and over
 
   await page.setViewportSize({ width: 1440, height: 1100 });
   await open(page, samples.agreement);
-  expect(await side.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+  // The document before may still be the one on screen.
+  await expect(counter(page)).toHaveText('1 of 48');
+  await expect.poll(() => side.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
   await wheel();
   await expect.poll(down).toBeGreaterThan(500);
 });

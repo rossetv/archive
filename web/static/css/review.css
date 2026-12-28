@@ -171,6 +171,7 @@
   .dk-col .rv-lab { margin-bottom: 4px; }
   .dk-col .dk-q:is(h2) { font-size: 22px; }
   .rv-answers.tall { flex-direction: row; align-items: center; margin-top: 14px; }
+  .rv-answers.tall :is(.rv-shelf, .rv-find) { flex: 1 0 100%; }
   .rv-answers.tall .btn { flex: 1 1 auto; min-height: 44px; border-radius: 22px; font-size: var(--font-size-body); }
   .editing .rv-answers.tall .btn { flex: none; min-height: 44px; border-radius: 22px; }
   .rv-foot { margin: 8px -10px 0; }

@@ -90,4 +90,22 @@ test('in a very large window the pile grows from its paper, and its mark lies on
         r.width / picture.width - parseFloat(width) / 100].every((off) => Math.abs(off) < 0.004);
     });
   })).toBe(true);
+
+  // Closing, a picture of what was open goes back.
+  const panel = page.locator('.dk-pile.dk-grown');
+  const open = await onScreen(panel);
+  await hold(page);
+  await page.keyboard.press('Escape');
+  near(await onScreen(page.locator('.dk-pile.leaving')), open, 'the picture starts where the pile lay');
+  await land(page);
+  await expect(panel).toHaveCount(0);
+
+  // A picture that leaves the desk for the window.
+  const was = await onScreen(paper);
+  await hold(page);
+  // Its flight is held, so it is not waited for.
+  await paper.evaluate(async (el) => { (await window.appModule('activity/motion.js')).away(el); });
+  // The paper lies at a slight angle, which a picture of it does not.
+  const flying = await onScreen(page.locator('.dk-fly'));
+  flying.forEach((v, i) => expect(Math.abs(v - was[i]), `${flying} for ${was}`).toBeLessThan(20));
 });

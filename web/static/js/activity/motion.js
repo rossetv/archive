@@ -51,12 +51,14 @@ export function pictureOf(el, put) {
   put(copy);
   // Laid outside what made el large, it is made as large itself, and placed by what was measured on screen.
   const zoom = zoomOf(el);
-  if (zoom !== zoomOf(copy.parentElement)) {
+  // The copy is asked, as what it lies in may have no box of its own, which says 1.
+  if (zoom !== zoomOf(copy)) {
     copy.style.zoom = zoom;
     for (const side of ['left', 'top', 'width']) if (copy.style[side]) copy.style[side] = `${parseFloat(copy.style[side]) / zoom}px`;
     // What bounds its lettering went by where it lay.
-    const bounded = copy.querySelectorAll('.dk-env, .rv-page');
-    el.querySelectorAll('.dk-env, .rv-page').forEach((n, i) => bounded[i].style.setProperty('--cq-max', getComputedStyle(n).getPropertyValue('--cq-max')));
+    const lettered = (root) => [root, ...root.querySelectorAll('*')].filter((n) => n.matches('.dk-env, .rv-page'));
+    const bounded = lettered(copy);
+    lettered(el).forEach((n, i) => bounded[i].style.setProperty('--cq-max', getComputedStyle(n).getPropertyValue('--cq-max')));
   }
   // A copy starts a box's scrolling over, and scrolls only where it lies.
   const copies = copy.querySelectorAll('*');

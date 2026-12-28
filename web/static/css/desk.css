@@ -97,7 +97,8 @@ body:has(#page .dk-main > .wait) > .wait { display: none; }
 html:has(#page .dk[data-open]) { overflow: hidden; }
 
 /* A picture of a thing on its way, over everything. */
-.dk-fly { position: fixed; z-index: 90; margin: 0; pointer-events: none; transform-origin: 0 0; }
+/* Over what the thing itself is laid out by, so that its picture stays where it is put. */
+:root .dk-fly { position: fixed; z-index: 90; margin: 0; pointer-events: none; transform-origin: 0 0; }
 
 /* ---- a lower window, down to 768: everything gives a little ---- */
 @media (width >= 900px) and (height < 862px) {

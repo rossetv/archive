@@ -27,8 +27,15 @@
   body:where(:has(.td-page > .td-raised)) .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + 2 * var(--size-bar) + var(--space-20)); }
 }
 
+/* With no bar, as once the Trash is empty, a message stands lower, clear of the folders in a short window. */
+@media (width >= 700px) {
+  body:where(:has(.td-page):not(:has(.td-find))) .toasts { bottom: calc(var(--safe-bottom) + var(--space-12)); }
+}
+
 @media (width < 700px) {
   .td-slot:has(> .td-find) { margin: calc(var(--space-8) - var(--space-16)) 0 var(--space-12); }
+  /* The search's place is held before it comes and once it has gone, so that the tray does not move. */
+  .td-head + .td-slot:empty { min-height: var(--size-touch); margin: calc(var(--space-8) - var(--space-16)) 0 var(--space-12); }
   .td-slot > .bar.td-find { position: static; width: 100%; height: var(--size-touch); padding: 0 var(--space-4) 0 var(--space-14); translate: none; background: var(--colour-fill); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; animation: none; }
   .td-slot > .bar.td-find:has(input:focus) { box-shadow: var(--edge-field-focus); }
   .td-slot > .td-find .tool .lbl { display: inline; }

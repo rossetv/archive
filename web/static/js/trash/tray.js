@@ -25,6 +25,8 @@ const GHOSTS = [[24, 200], [262, 186], [500, 170], [738, 140], [976, 112]];
 const GHOSTS_PHONE = [[18, 112], [142, 108], [266, 104]];
 
 const phone = () => matchMedia('(width < 700px)').matches;
+// An engine may make up a mouse's pointing on a screen that has none.
+const points = (e) => e.pointerType !== 'touch' && matchMedia('(hover: hover)').matches;
 const widthAt = (n, size) => (90 + 124 * (n / DAYS)) * size;
 
 // Under this a day has no room for a title, only for a count.
@@ -124,7 +126,7 @@ function build() {
   const mine = { st, el, tray: tr, run, weeks, starts, cards, tabs, rest, restCap, tip, papers, front, searched, shown: new Map(), days: new Map(), say: null, ghosts: [], settled: false, sweeps: false, width: 0 };
 
   run.addEventListener('scroll', () => lightWeek(mine), { passive: true });
-  tr.addEventListener('pointerover', (e) => point(mine, e.target.closest('.td-p'), e.pointerType !== 'touch'));
+  tr.addEventListener('pointerover', (e) => point(mine, e.target.closest('.td-p'), points(e)));
   tr.addEventListener('pointerout', (e) => {
     const p = e.target.closest('.td-p');
     if (p && !p.contains(e.relatedTarget)) point(mine, p, false);
@@ -199,7 +201,7 @@ function pileLine(list) {
 const title = (d, small) => h('button', {
   type: 'button', tabindex: '-1', 'data-for': d.id, title: d.title,
   onclick: (e) => (may('restore') && (kept.picking || e.metaKey || e.ctrlKey) ? toggleAll([d.id]) : placeOf(d.id)?.querySelector('.td-face').click()),
-  onpointerenter: (e) => e.pointerType !== 'touch' && placeOf(d.id)?.classList.add('td-hot'),
+  onpointerenter: (e) => points(e) && placeOf(d.id)?.classList.add('td-hot'),
   onpointerleave: () => placeOf(d.id)?.classList.remove('td-hot'),
 }, small ?? d.title);
 
@@ -442,8 +444,11 @@ function layout() {
     rove();
     if (view !== v) return;
     const at = document.activeElement;
+    // The paper with the focus may have gone under a pile: the pile is its top.
+    const under = v.papers.contains(at) && at.closest('.td-p[aria-hidden]');
+    if (under) v.papers.querySelector(`.td-p[data-pile="${under.dataset.pile}"]:not([aria-hidden]) .td-face`)?.focus({ preventScroll: true });
     // The week buttons go with the sweeping.
-    if (onWeeks && !sweeps) stops()[0]?.querySelector('.td-face').focus({ preventScroll: true });
+    else if (onWeeks && !sweeps) stops()[0]?.querySelector('.td-face').focus({ preventScroll: true });
     else if (turned && sweeps && v.papers.contains(at)) at.closest('.td-p')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
 }
@@ -472,10 +477,10 @@ function rove() {
 }
 
 // A paper under a finger or a pointer stays there: one that moved as it took the focus would miss the press.
-let pressing = false;
-document.addEventListener('mousedown', () => {
-  pressing = true;
-  setTimeout(() => { pressing = false; });
+let pressed = null;
+document.addEventListener('mousedown', (e) => {
+  pressed = e.target.closest?.(PAPERS);
+  setTimeout(() => { pressed = null; });
 }, true);
 
 document.addEventListener('focusin', (e) => {
@@ -488,7 +493,8 @@ document.addEventListener('focusin', (e) => {
   }
   current = p.dataset.id;
   rove();
-  if (view?.sweeps && !pressing) p.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const under = pressed && (p === pressed || (p.dataset.pile && p.dataset.pile === pressed.dataset.pile));
+  if (view?.sweeps && !under) p.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 });
 
 document.addEventListener('keydown', (e) => {

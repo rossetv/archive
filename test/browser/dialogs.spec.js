@@ -82,7 +82,7 @@ test('a navigation made while a menu closes is not undone', async ({ page, isMob
   });
   await page.getByRole('button', { name: /^Account:/ }).click();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'You' })).toBeVisible();
   await back(page);
   await expect(page).toHaveURL(/#\/library$/);
 });
@@ -174,36 +174,40 @@ test('Cancel while the passkey is being checked deletes nothing', async ({ page 
   expect(deletes).toBe(0);
 });
 
+// The check is a page of the You panel: its way back is what cancels.
+const backToYou = (page) => page.getByRole('dialog', { name: 'You' }).getByRole('button', { name: 'You', exact: true }).click();
+
 test('Cancel while the passkey is being checked keeps the passkey', async ({ page, expectError }) => {
   await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [{ id: 1, name: 'Old phone', added_at: 1700000000 }] } }));
   let deletes = 0;
   await page.route('**/api/passkeys/1', (route) => route.fulfill(deletes++ ? { status: 204 } : { status: 403, json: { error: 'recent' } }));
   expectError(403, '/api/passkeys/1');
   await page.goto('/#/settings/account');
-  await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await slowPasskey(page);
-  await dialog(page).getByRole('button', { name: 'Remove' }).click();
+  await page.getByRole('button', { name: 'Remove Old phone' }).click();
+  await page.getByRole('group', { name: 'Remove “Old phone”?' }).getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm with passkey' }).click();
   await page.waitForFunction(() => window.touch);
-  await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+  await backToYou(page);
   await touch(page);
   await quiet(page);
   expect(deletes).toBe(1);
 });
 
-test('Cancel while the passkey is being checked keeps the password', async ({ page, expectError, isMobile }) => {
+test('Cancel while the passkey is being checked keeps the password', async ({ page, expectError }) => {
   await page.route('**/api/stepup/finish', (route) => route.fulfill({ json: { token: 't' } }));
   await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [{ id: 1, name: 'Old phone', added_at: 1700000000 }] } }));
   let saves = 0;
   await page.route('**/api/password', (route) => route.fulfill(saves++ ? { status: 204 } : { status: 403, json: { error: 'recent' } }));
   expectError(403, '/api/password');
   await page.goto('/#/settings/account');
-  await page.getByRole('button', { name: 'Set password' }).click();
   await slowPasskey(page);
-  await dialog(page).getByLabel('New password').fill('a long enough password');
-  await dialog(page).getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Set password' }).click();
+  await page.getByLabel('New password').fill('a long enough password');
+  await page.getByRole('button', { name: 'Save it' }).click();
+  await page.getByRole('button', { name: 'Confirm with passkey' }).click();
   await page.waitForFunction(() => window.touch);
-  // A phone's form leaves Cancel to the close button.
-  await dialog(page).getByRole('button', { name: isMobile ? 'Close' : 'Cancel' }).click();
+  await backToYou(page);
   await touch(page);
   await quiet(page);
   expect(saves).toBe(1);
@@ -258,8 +262,8 @@ test('a dialog waiting behind a menu is there after the menu has led elsewhere',
     const { sheet } = await window.appModule('sheet.js');
     sheet(document.createElement('p'), { label: 'Report', queue: true });
   });
-  await page.getByRole('menuitem', { name: 'Your account' }).click();
-  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'You', exact: true }).click();
+  await expect(page.locator('.spanel')).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Report' })).toBeFocused();
 });
 

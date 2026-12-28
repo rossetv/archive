@@ -295,6 +295,40 @@ test.describe('the order', () => {
     expect(got).toEqual({ stays: ['2', 'Northw'], left: 1, show: 'end', sent: [] });
   });
 
+  test('one settled elsewhere under what is typed, and put back to wait, is only skipped', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      [1, 2].forEach((id) => w.paper(id));
+      await w.open({});
+      w.type('Northw');
+      w.settle(2);
+      await w.read();
+      w.docs.get(2).status = 'needs';
+      await w.read();
+      w.s.next();
+      await w.until(() => w.show() === '1');
+      const { left } = w.s;
+      w.s.next();
+      await w.until(() => w.show() === '2');
+      return { left, text: w.text?.value };
+    });
+    expect(got).toEqual({ left: 2, text: 'Northw' });
+  });
+
+  test('a typed answer that is saved is not asked about while the next paper loads', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      [1, 2].forEach((id) => w.paper(id));
+      const made = window.fetch;
+      window.fetch = (path, init) => (String(path).endsWith('/1/review') ? new Promise(() => {}) : made(path, init));
+      await w.open({});
+      w.type('Northwind');
+      w.s.save(w.s.on, w.late());
+      await w.until(() => w.s.loading);
+      const leaves = await w.s.leaving();
+      return { leaves, asked: w.log.filter((l) => l.startsWith('asked')), sent: w.sent().length };
+    });
+    expect(got).toEqual({ leaves: true, asked: [], sent: 1 });
+  });
+
   test('Undo keeps what is typed on the paper that lay on top', async ({ page }) => {
     const got = await page.evaluate(async () => {
       [1, 2].forEach((id) => w.paper(id));
@@ -623,6 +657,32 @@ test.describe('a later list', () => {
       return { early, undone: w.sent().map((c) => c.path).filter((path) => path.includes('history')) };
     });
     expect(got).toEqual({ early: [1, false], undone: ['/api/history/2002/undo'] });
+  });
+
+  test('that has a paper waiting by an Undo that stopped halfway leaves the rest to take back', async ({ page, expectError }) => {
+    expectError(500, '/api/history');
+    const got = await page.evaluate(async () => {
+      [1, 2].forEach((id) => w.paper(id));
+      await w.open({});
+      const undone = [];
+      w.answer = ({ path }) => {
+        if (!path.includes('history')) {
+          // Two changes made by one answer.
+          w.docs.get(2).history.push({ id: 7, kind: 'edit', can_undo: true });
+          return undefined;
+        }
+        undone.push(path.split('/')[3]);
+        w.docs.get(2).status = 'needs';
+        return new Response('{"error":"Busy"}', { status: undone.length === 2 ? 500 : 200 });
+      };
+      w.s.asIs(w.s.on, w.late());
+      await w.until(() => w.show() === '1');
+      await w.toasts.at(-1).undo();
+      await w.read();
+      await w.toasts.findLast((t) => t.undo).undo();
+      return { undone, show: w.show() };
+    });
+    expect(got).toEqual({ undone: ['2002', '7', '7'], show: '2' });
   });
 
   test('takes away a paper that waited again and was then settled elsewhere', async ({ page }) => {

@@ -41,31 +41,32 @@ async function listOf(page, length) {
 }
 
 for (const [where, y] of [['at the top', 0], ['scrolled down', 900]]) {
-  test(`${where} of a list, a paper that sorts first moves nothing in sight, and one that sorts below goes in`, async ({ page }) => {
+  test(`${where} of a list, papers that arrive wait until it is opened again, but for those of a page still to come`, async ({ page }) => {
     const { all, arrive } = await listOf(page, 150);
-    const last = all[59].id;
+    const had = all.slice(0, 60).map((d) => d.id);
     await page.goto(ALL);
     await expect(count(page)).toHaveText('150 papers');
     await page.evaluate((to) => scrollTo(0, to), y);
     await settled(page);
     const before = await inSight(page);
+    all.splice(100, 0, { ...all[100], id: 5003, title: 'On a page to come' });
     all.splice(55, 0, { ...all[55], id: 5002, title: 'Far down' });
     all.unshift({ ...all[0], id: 5001, title: 'Just in' });
     await arrive();
-    await expect(count(page)).toHaveText('152 papers');
+    await expect(count(page)).toHaveText('153 papers');
     await settled(page);
     expect(await inSight(page)).toEqual(before);
     expect(await page.evaluate(() => scrollY)).toBe(y);
-    const ids = await kept(page);
-    expect(ids).toContain(5002);
-    expect(ids).not.toContain(5001);
-    // None that was there is lost off the end, nor told twice once the rest has come.
-    expect(ids).toContain(last);
+    expect(await kept(page)).toEqual(had);
+    // Scrolled on, the rest comes, none of it lost nor told twice.
     await expect.poll(async () => {
       await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
       return (await kept(page)).length;
     }).toBe(151);
-    expect(new Set(await kept(page)).size).toBe(151);
+    const ids = await kept(page);
+    expect(new Set(ids).size).toBe(151);
+    expect(ids.slice(0, 60)).toEqual(had);
+    expect(ids).toContain(5003);
 
     await page.getByRole('button', { name: 'Put away' }).click();
     await page.locator('.l-desk [data-key="all"]').click();
@@ -86,17 +87,61 @@ test('a list of three stays as large as it was when a fourth arrives', async ({ 
   expect(await inSight(page)).toEqual(before);
 });
 
+test('All on a list shown whole picks what is drawn, and not a paper that came since', async ({ page }) => {
+  const { all, arrive } = await listOf(page, 16);
+  await page.goto(ALL);
+  await expect(cards(page)).toHaveCount(16);
+  all.unshift({ ...all[0], id: 5001, title: 'Just in' });
+  await arrive();
+  await expect(count(page)).toHaveText('17 papers');
+  await cards(page).first().focus();
+  await page.keyboard.press('x');
+  await page.getByRole('button', { name: 'All 16', exact: true }).click();
+  await expect(page.getByRole('toolbar', { name: 'Picked papers' })).toContainText('16 picked');
+  await expect(page.locator('.l-open .l-card.picked')).toHaveCount(16);
+});
+
 test.describe('in a folder', () => {
-  test('a paper that arrives moves neither the one-offs nor the piles, also where it makes a pile of some', async ({ page }) => {
+  // Opens the largest folder in piles. The answers change from before to after once told that a paper was uploaded.
+  async function openPiles(page, before, after, more) {
     let news = false;
     const change = (pattern, fn) => page.route(pattern, async (route) => {
       const response = await route.fetch();
-      const json = await response.json();
-      await route.fulfill({ response, json: news ? fn(json) : json });
+      await route.fulfill({ response, json: fn(await response.json()) });
     });
     await page.context().route(/\/api\/documents\/9\d{3}\/(thumb|pages\/)/, (route) => route.fulfill({ status: 204 }));
-    await change('**/api/facets?*', (f) => ({ ...f, total: f.total + 2 }));
-    await change('**/api/piles?*', (p) => {
+    await change('**/api/facets?*', (f) => ({ ...f, total: f.total + (news ? more : 0) }));
+    await change('**/api/piles?*', (p) => (news ? after(before(p)) : before(p)));
+    const { collection } = await (await page.request.get('/api/facets')).json();
+    const largest = collection.sort((x, y) => y.count - x.count)[0];
+    await page.goto(`/#/library?collection=${largest.value}&view=piles`);
+    await expect(page.locator('.l-open-pile').first()).toBeAttached();
+    await expect(page.locator('.l-open-fan .l-card').first()).toBeVisible();
+    await settled(page);
+    return async () => {
+      const total = await count(page).textContent();
+      news = true;
+      await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] })));
+      await expect(count(page)).not.toHaveText(total);
+      await settled(page);
+    };
+  }
+
+  test('a paper that pushes the eighth one-off out of the answer moves none of the eight', async ({ page }) => {
+    // The server names eight at most, and those with no date come last, the newest of them first.
+    const eight = (p) => ({ ...p, loose: 8, one_offs: Array.from({ length: 8 }, (_, i) => ({ ...p.one_offs[i % p.one_offs.length], id: 9010 + i, date: i < 7 ? `2026-01-${20 - i}` : null })) });
+    const upload = await openPiles(page, eight, (p) => ({
+      ...p, loose: 9, one_offs: [...p.one_offs.slice(0, 7), { ...p.one_offs[7], id: 9030, title: 'Just in', status: 'processing', step: 1 }],
+    }), 1);
+    const before = await inSight(page);
+    expect(before.filter((at) => at.startsWith('901'))).toHaveLength(8);
+    await upload();
+    expect(await inSight(page)).toEqual(before);
+    await expect(page.locator('.l-open-all')).toHaveText('All 9');
+  });
+
+  test('a paper that arrives moves neither the one-offs nor the piles, also where it makes a pile of some', async ({ page }) => {
+    const upload = await openPiles(page, (p) => p, (p) => {
       const [a, b, ...rest] = p.one_offs;
       return {
         ...p,
@@ -104,26 +149,36 @@ test.describe('in a folder', () => {
         one_offs: [{ ...a, id: 9001, title: 'Just in' }, ...rest],
         piles: [{ ...p.piles[0], key: '998.999.made', name: 'Made', count: 3, papers: [9002, a.id, b.id] }, ...p.piles],
       };
-    });
-    const { collection } = await (await page.request.get('/api/facets')).json();
-    const largest = collection.sort((x, y) => y.count - x.count)[0];
-    await page.goto(`/#/library?collection=${largest.value}&view=piles`);
-    await expect(page.locator('.l-open-pile').first()).toBeAttached();
-    await expect(page.locator('.l-open-fan .l-card').first()).toBeVisible();
-    await settled(page);
+    }, 2);
     const before = await inSight(page);
-    const total = await count(page).textContent();
-    news = true;
-    // As after an upload.
-    await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] })));
-    await expect(count(page)).not.toHaveText(total);
-    await settled(page);
+    await upload();
     expect(await inSight(page)).toEqual(before);
   });
 });
 
 test.describe('against the server itself', () => {
   test.use({ ownStandin: true });
+
+  test('a paper put in the Trash on its own page and taken back has its place again, and one somebody else took back waits', async ({ page, standin }) => {
+    const elsewhere = async (id, op) => expect((await page.request.post(`/api/documents/${id}/${op}`, { headers: { 'X-Archive': '1', Origin: standin.url } })).ok()).toBe(true);
+    const { documents, total } = await (await page.request.get('/api/documents?limit=3')).json();
+    const other = documents[1].id;
+    await elsewhere(other, 'trash');
+    await page.goto(ALL);
+    await expect(count(page)).toHaveText(`${total - 1} papers`);
+    const had = await kept(page);
+    const id = had[3];
+    await cards(page).nth(3).click();
+    await page.locator('.l-view-box').getByRole('link', { name: 'Open', exact: true }).click();
+    await page.getByRole('button', { name: 'Move to Trash' }).click();
+    await expect(count(page)).toHaveText(`${total - 2} papers`);
+    await expect.poll(() => kept(page)).not.toContain(id);
+    await elsewhere(other, 'restore');
+    await page.locator('.toasts').getByRole('button', { name: 'Undo' }).click();
+    await expect(count(page)).toHaveText(`${total} papers`);
+    await expect(page.locator(`.l-open .l-card[data-id="${id}"]`)).toBeVisible();
+    expect(await kept(page)).toEqual(had);
+  });
 
   test('the counts beside a large paper follow a change of several and its Undo, asked for once each', async ({ page }) => {
     const { sender } = await (await page.request.get('/api/facets')).json();

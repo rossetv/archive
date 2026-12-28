@@ -1,6 +1,7 @@
 // Fetching what is shown and keeping it up to date, and the address and place that bring it back.
 import { navigate, parse, replace } from '../router.js';
 import { uncovered, under } from '../steps.js';
+import { touched } from '../api.js';
 import { clear } from '../dom.js';
 import { drawAll } from '../library.js';
 import { PAGE, SORTS, FACETS, CORE, S, T, M, filterCount, resetFilters, selectionOn, ownFilters, isRange, valuesOf, setRange, addressAmount, pruneFilters, anyBackwards, isBackwards, filterParams, ordered, isOpen, layer, piled, layerClasses } from './state.js';
@@ -240,7 +241,7 @@ export function commit({ desk = false } = {}) {
   if (!desk && !S.all && !ordered().length && hadChoices(T.want)) S.all = true;
   writeAddress();
   // The same opened once more, as from the message of an upload, is opened anew.
-  if (T.waiting?.size && T.paper === S.paper) T.shown = null;
+  if (layer() === 'open' && behind() && T.paper === S.paper) T.shown = null;
   return apply();
 }
 M.commit = commit;
@@ -259,9 +260,8 @@ export function apply(opts) {
   layerClasses();
   if (key !== T.shown) {
     T.shown = key;
-    // Opened, ordered or narrowed anew: what waited stands in its place, and a list that lacks it is not drawn again.
-    if (T.waiting?.size && at === 'desk') T.query = null;
-    T.waiting = new Set();
+    // Put away: a list that lacks what has come is not drawn again when it is next opened.
+    if (behind() && at === 'desk') T.query = null;
     if (at !== was) {
       // What another search showed is not drawn as this one's.
       if (at === 'open' && T.query !== apiQuery()) Object.assign(T, { docs: [], matches: 0, next: '', piles: null, loaded: false, query: null, error: '' });
@@ -289,7 +289,7 @@ export function keepPlace() {
   const opened = at.name === 'doc' && Number(at.params.id);
   const near = closeDocs();
   if (T.next && near.some((d) => d.id === opened)) setList({ ids: near.map((d) => d.id), query: T.query, cursor: '', total: near.length });
-  const count = T.docs.length + (T.waiting?.size || 0);
+  const count = T.docs.length + Math.max(0, behind());
   // A reload cuts off the requests under way before the page goes: the failure it leaves does not take the place of
   // what is kept of the same list.
   if (T.error && !count && getPlace()?.query === addressQuery(null)) return;
@@ -347,7 +347,7 @@ export function onPopstate() {
 
 /* ---------- the kept answer ---------- */
 
-const KEPT = ['docs', 'matches', 'waiting', 'laid', 'next', 'marks', 'facets', 'arrivals', 'base', 'all', 'query', 'piles'];
+const KEPT = ['docs', 'matches', 'laid', 'next', 'marks', 'facets', 'arrivals', 'base', 'all', 'query', 'piles'];
 
 export function apiQuery() {
   if (piled()) return `piles?${filterParams()}`;
@@ -380,7 +380,7 @@ export function restore() {
 function dropKept() {
   setAnswer('', null);
   setDesk(null);
-  Object.assign(T, { unchecked: false, loaded: false, docs: [], waiting: new Set(), matches: 0, next: '', marks: [], facets: null, arrivals: null, base: null, all: null, piles: null, desk: null, deskArrivals: null, deskAsked: null, deskPiles: null });
+  Object.assign(T, { unchecked: false, loaded: false, docs: [], matches: 0, next: '', marks: [], facets: null, arrivals: null, base: null, all: null, piles: null, desk: null, deskArrivals: null, deskAsked: null, deskPiles: null });
   clear(T.openEl);
   drawAll();
 }
@@ -445,8 +445,11 @@ function leftOut(facets) {
     && (CORE.includes(k) ? !facets[k]?.length : !FACETS.includes(k) && lacks(k)));
 }
 
-// How many papers of what is open have a place in its list: those that wait for one are only counted.
-export const placed = () => T.matches - (T.waiting?.size || 0);
+// How many papers the list on screen has: those that came since it was laid out are only counted in T.matches.
+export const placed = () => (T.next ? Math.max(T.laid, T.docs.length + 1) : T.docs.length);
+
+// How many have come since then, or left where that is less than none.
+export const behind = () => T.matches - (T.piles ? T.laid : placed());
 
 // The totals of the whole Library are asked for again with the next answer: something was changed or filed.
 export const recount = () => { T.covered = -1; };
@@ -456,63 +459,46 @@ const years = (f) => (f?.year?.length || 0) + (f?.no_date > 0 ? 1 : 0) > 1 || S.
 
 const nameOf = (x) => x.id ?? x.key;
 
-// The place in items of the last one in sight: -1 with none, past them all where something that follows them is seen.
-function lastSeen(items, selector) {
-  const at = new Map(items.map((x, i) => [String(nameOf(x)), i]));
-  let last = -1;
-  for (const el of T.openEl.querySelectorAll(selector)) {
-    const { top, bottom } = el.getBoundingClientRect();
-    if (bottom > 0 && top < innerHeight) last = Math.max(last, at.get(el.dataset.id ?? el.dataset.key) ?? Infinity);
-  }
-  return last;
-}
+const has = (list, x) => list.some((y) => nameOf(y) === nameOf(x));
 
-// A new answer for what is on screen, laid so that nothing in sight moves: what was there keeps its order, what is new
-// goes in only below the last one in sight, and the ids of the rest are put in waiting. cut: the answer ends before the
-// list does.
-function lay(have, fresh, last, waiting, cut = false) {
-  const at = new Map(have.map((x, i) => [nameOf(x), i]));
+// What is on screen, brought up to date by an answer that came by itself: every card stays where it lies, and what is
+// new waits until the list is opened, ordered or narrowed anew. gone: whether one the answer lacks has left for
+// certain. mine: whether a new one is there by the person's own doing, which takes its place at once. more: whether
+// further pages follow.
+function stay(have, fresh, gone, mine, more = false) {
   const now = new Map(fresh.map((x) => [nameOf(x), x]));
-  // Those after it may only have been pushed past the end of the answer.
-  const end = (cut ? at.get(nameOf(fresh.at(-1))) : null) ?? Infinity;
-  const after = new Map();
-  const held = [];
-  let before = -1;
-  for (const x of fresh) {
-    const i = at.get(nameOf(x));
-    if (i !== undefined) before = i;
-    else if (before < last) held.push(nameOf(x));
-    else after.set(before, [...(after.get(before) || []), x]);
-  }
-  const out = [...(after.get(-1) || [])];
-  have.forEach((x, i) => {
-    const same = now.get(nameOf(x)) ?? (i > end && x);
-    if (same) out.push(same);
-    out.push(...(after.get(i) || []));
+  const out = have.map((x) => now.get(nameOf(x)) ?? (gone(x) ? null : x)).filter(Boolean);
+  fresh.forEach((x, i) => {
+    if (!mine(x) || has(out, x)) return;
+    const before = fresh.slice(0, i).findLast((y) => has(out, y));
+    // One of a page still to come.
+    if (more && before !== fresh[i - 1] && !fresh.slice(i).some((y) => has(out, y))) return;
+    out.splice(before ? out.findIndex((y) => nameOf(y) === nameOf(before)) + 1 : 0, 0, x);
   });
-  if (!out.length) return fresh;
-  for (const id of held) waiting.add(id);
   return out;
 }
 
-// The same for a folder in piles. Any paper more in the row of one-offs would move the others in it.
-function layPiles(have, fresh, waiting) {
-  const known = new Set(have.piles.map((p) => p.key));
-  // A one-off that has become part of a pile stays where it is, and the pile waits.
-  const alone = new Set(have.one_offs.map((d) => d.id));
-  const grown = fresh.piles.filter((p) => !known.has(p.key) && p.papers.some((id) => alone.has(id)));
-  const inGrown = new Set(grown.flatMap((p) => p.papers));
-  const now = new Set(fresh.one_offs.map((d) => d.id));
-  const stay = have.one_offs.filter((d) => inGrown.has(d.id) && !now.has(d.id));
-  const rest = have.one_offs.filter((d) => !stay.includes(d));
-  const laid = lay(rest, fresh.one_offs, Infinity, waiting, fresh.loose > fresh.one_offs.length);
-  const place = new Map(have.one_offs.map((d, i) => [d.id, i]));
-  const oneOffs = laid.concat(stay).sort((a, b) => (place.get(a.id) ?? Infinity) - (place.get(b.id) ?? Infinity));
-  for (const p of grown) waiting.add(p.key);
-  const piles = lay(have.piles, fresh.piles.filter((p) => !grown.includes(p)), lastSeen(have.piles, '.l-open-pile'), waiting);
-  // The row has no heading of its own while it is all there is: one would push it down.
-  const bare = !have.piles.length && have.loose <= have.one_offs.length;
-  return { ...fresh, piles, one_offs: oneOffs, loose: bare ? oneOffs.length : fresh.loose };
+const isMine = (d) => touched.has(d.id);
+
+function stayDocs(dr) {
+  const had = T.docs.length;
+  T.docs = stay(T.docs, dr.documents, (d) => !dr.next_cursor || isMine(d), isMine, Boolean(T.next));
+  if (T.next) T.laid += T.docs.length - had;
+}
+
+// The same for a folder in piles. A pile names a few of its papers only: one missing from the one-offs may be in a
+// pile that has come or changed since the folder was opened, and those of a missing pile among the one-offs.
+function stayPiles(have, fresh) {
+  const was = new Map(have.piles.map((p) => [p.key, JSON.stringify(p)]));
+  const mine = (p) => p.papers.some((id) => touched.has(id));
+  const made = new Set(fresh.piles.filter((p) => !was.has(p.key) && mine(p)).flatMap((p) => p.papers));
+  const moved = have.moved || fresh.piles.some((p) => was.get(p.key) !== JSON.stringify(p));
+  const sure = !moved && fresh.loose <= fresh.one_offs.length;
+  const oneOffs = stay(have.one_offs, fresh.one_offs, (d) => sure || isMine(d) || made.has(d.id), isMine);
+  const piles = stay(have.piles, fresh.piles, () => sure && fresh.one_offs.every((d) => has(have.one_offs, d)), mine);
+  // One-offs with no heading of their own get none: it would push what is there down.
+  const bare = have.loose <= have.one_offs.length && !(have.piles.length && have.one_offs.length);
+  return { ...fresh, moved, piles, one_offs: oneOffs, loose: bare ? oneOffs.length : fresh.loose };
 }
 
 const rows = () => T.docs.concat(T.arrivals ? T.arrivals.processing.concat(T.arrivals.needs_look) : [], T.piles?.one_offs || []);
@@ -537,22 +523,20 @@ function setStale(on) {
 function forgetRefused() {
   setAnswer('', null);
   setDesk(null);
-  Object.assign(T, { docs: [], waiting: new Set(), next: '', facets: null, arrivals: null, base: null, all: null, piles: null, desk: null, deskArrivals: null, deskAsked: null, deskPiles: null });
+  Object.assign(T, { docs: [], next: '', facets: null, arrivals: null, base: null, all: null, piles: null, desk: null, deskArrivals: null, deskAsked: null, deskPiles: null });
 }
 
 // count: how many documents to bring back. quiet: a background refresh, which leaves the screen alone if it fails.
-// hold: nothing in sight is to move, as in a quiet one: what brings it is news, and not a change of the person's.
+// hold: what is on screen stays as it lies, as in a quiet one: it is news that brings the answer.
 // Resolves true once the answer is on screen.
 export async function load({ more = false, count = 0, marks, quiet = false, hold = quiet } = {}) {
   if (!T.lib) return false;
   if (layer() === 'desk') return loadDesk({ quiet });
   if (more && piled()) return false;
-  // "Show more" asks for no ids, and adds to what is there: while ids are awaited, or a kept list is unchecked,
-  // it brings the whole list.
+  // "Show more" asks for no ids: while they are awaited, or a kept list is unchecked, that comes first.
   if (more && (awaitingIds() || T.unchecked)) {
-    more = false;
-    hold = true;
-    count = T.docs.length + PAGE;
+    if (!await load({ hold: true, count: T.docs.length + PAGE })) return false;
+    if (!T.next) return true;
   }
   const mine = ++M.seq;
   // What a whole list asked for now will have seen of the news.
@@ -584,14 +568,14 @@ export async function load({ more = false, count = 0, marks, quiet = false, hold
       if (mine !== M.seq) return false;
       T.docs = joined(T.docs, dr.documents);
       T.next = dr.next_cursor;
-      if (T.next) T.marks.push([T.docs.length + T.waiting.size, T.next]);
+      if (T.next) T.marks.push([T.docs.length, T.next]);
     } else {
       // While a kept list is up, a refusal has to take it away before anyone is asked to sign in.
       const get = (path) => M.ctx.api.get(path, T.unchecked ? { ask: false } : undefined);
       const isPlain = !S.q && !filterCount();
       const [dr, fr, ar, base, pr] = await Promise.all([
         // Rows that are ticked stay loaded.
-        piles ? null : fetchDocs(get, params, Math.max(PAGE, count, same || T.picked.size ? T.docs.length + T.waiting.size : 0), marks, still ? T.matches : Infinity),
+        piles ? null : fetchDocs(get, params, Math.max(PAGE, count, same || T.picked.size ? T.docs.length + Math.max(0, behind()) : 0), marks, still ? T.matches : Infinity),
         get('/api/facets?' + filterParams()),
         isPlain ? get('/api/arrivals') : null,
         !isPlain && (T.base == null || T.unchecked || covers > T.covered) ? get('/api/facets') : null,
@@ -609,23 +593,22 @@ export async function load({ more = false, count = 0, marks, quiet = false, hold
       const matched = dr && await matchTicked(dr.documents);
       if (mine !== M.seq) return false;
       T.matched = matched;
-      if (still) {
-        const waiting = new Set();
-        if (dr) T.docs = lay(T.docs, dr.documents, lastSeen(T.docs, '.l-card[data-id]'), waiting, Boolean(dr.next_cursor));
-        else T.piles = layPiles(T.piles, pr, waiting);
-        T.waiting = waiting;
-        // A row of years coming in above would push the papers down.
-        if (!years(T.facets)) Object.assign(fr, { year: T.facets?.year, no_date: T.facets?.no_date });
+      const known = still && (dr ? dr.documents.some((d) => has(T.docs, d))
+        : pr.piles.some((p) => has(T.piles.piles, p)) || pr.one_offs.some((d) => has(T.piles.one_offs, d)));
+      if (known) {
+        if (dr) stayDocs(dr);
+        else T.piles = stayPiles(T.piles, pr);
+        // The row of years above the papers neither comes nor goes.
+        if (years(T.facets) !== years(fr)) Object.assign(fr, { year: T.facets?.year, no_date: T.facets?.no_date });
       } else {
-        const came = dr?.documents || [];
-        T.waiting = new Set(dr ? came.map((d) => d.id).filter((id) => T.waiting.has(id)) : []);
-        T.docs = came.filter((d) => !T.waiting.has(d.id));
+        T.docs = dr?.documents || [];
         T.piles = pr;
+        T.laid = dr ? dr.total : fr.total;
+        // The next page follows what is on screen, so these change only with it.
+        T.next = dr?.next_cursor || '';
+        T.marks = dr?.marks || [];
       }
       T.matches = dr ? dr.total : fr.total;
-      if (!still) T.laid = placed();
-      T.next = dr?.next_cursor || '';
-      T.marks = dr?.marks || [];
       T.facets = fr;
       T.arrivals = ar;
       if (ar) M.ctx.setActivityCount(ar.activity_count);

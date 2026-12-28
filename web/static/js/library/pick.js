@@ -10,7 +10,7 @@ import {
   BULK_CAP, fmtN, pageOf, put, title, S, T, M, selectionOn, filterParams, layer, piled, open, plain,
   CORE, attr, lower, some, oneOf, findWords, readAmount,
 } from './state.js';
-import { load, recount } from './data.js';
+import { load, recount, behind } from './data.js';
 import { drawBand, searchOverPicking } from './band.js';
 import { send } from './fly.js';
 import { closeDocs } from './meaning.js';
@@ -228,21 +228,22 @@ function forgetMatched() {
 /* ---------- the bar ---------- */
 
 // All is every match of the words and filters, and what is shown as close in meaning.
-const total = () => ((piled() || T.next || T.waiting?.size) && !noIds ? T.matches + closeDocs().length : shownIds().length);
+const total = () => ((piled() || T.next) && !noIds ? T.matches + closeDocs().length : shownIds().length);
 
 async function pickAll() {
   if (T.unchecked) return;
   const lib = T.lib;
   const listed = T.docs;
-  if ((piled() || T.next || T.waiting?.size) && !noIds) {
+  if ((piled() || T.next) && !noIds) {
     try {
       const all = await fetchMatched(S.sort);
       // Ids for filters that have changed since would leave the actions waiting.
       if (T.lib !== lib || all.query !== String(filterParams())) return;
       T.matched = all;
       T.picked = new Set([...all.ids, ...closeDocs().map((d) => d.id)].slice(0, BULK_CAP));
-      // The list was loaded again meanwhile, so the ids are asked again too.
-      if (T.docs !== listed) { forgetMatched(); load(); }
+      // The list was loaded again meanwhile, so the ids are asked again too. One that lacks what has come since it was
+      // opened is laid out anew, so that no paper is picked that it does not have.
+      if (T.docs !== listed || all.total !== T.matches || behind()) { forgetMatched(); load(); }
       return redraw();
     } catch (e) {
       if (e.status !== 404) return M.ctx.toast(e.message, { kind: 'bad' });

@@ -142,6 +142,13 @@ async function failure(res) {
   return Object.assign(new ApiError(res.status, message), { stale, newSignIn, ours, impact });
 }
 
+// The papers this page has changed, by id, so that the Library can tell what the person did from news.
+export const touched = new Set();
+function touch(path, body) {
+  const id = /^\/api\/documents\/(\d+)/.exec(path)?.[1];
+  for (const x of path === '/api/bulk' ? body.ids : id ? [id] : []) touched.add(Number(x));
+}
+
 async function request(method, path, body, opts, again) {
   const headers = { Accept: 'application/json', [MARK[0]]: MARK[1], ...(opts && opts.headers) };
   const init = { method, credentials: 'same-origin', headers };
@@ -165,6 +172,7 @@ async function request(method, path, body, opts, again) {
   } catch {
     if (method === 'GET') losses++;
     // A change that was sent may have been made, however its answer was lost.
+    if (change && !offline) touch(path, body);
     throw Object.assign(new ApiError(0, UNREACHABLE), { unanswered: Boolean(init.signal?.aborted) || (Boolean(change) && !offline) });
   } finally {
     changing -= change;
@@ -177,6 +185,7 @@ async function request(method, path, body, opts, again) {
       if (method === 'GET') losses++;
       err.message = UNREACHABLE;
       err.unanswered = Boolean(change);
+      if (change) touch(path, body);
     }
     if (res.status === 401 && !OWN_401.test(path)) {
       // A 401 means nothing was done, so sending it again is safe.
@@ -191,6 +200,7 @@ async function request(method, path, body, opts, again) {
     }
     throw err;
   }
+  if (change) touch(path, body);
   if (res.status === 204) return null;
   const type = res.headers.get('Content-Type') || '';
   return type.includes('json') ? res.json() : res.text();

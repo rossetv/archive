@@ -1,0 +1,189 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="938" viewBox="0 0 830 938" role="img" aria-label="How a search is answered. What you type is read by Archive on your own server into filters and words. The words are looked up in your documents and what matches is shown at once. If no words are left to ask about, nothing is sent. Otherwise the words left go to OpenAI once, which returns numbers that stand for their meaning; Archive compares them with those of the documents you may see and adds at most ten under Close in meaning. If OpenAI does not answer, the results with your words stay and the page says so."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.play{opacity:0;animation:8.7s linear infinite}
+@keyframes k0{0%,5.78%{opacity:0}8.09%,11.1%{opacity:1}13.41%,100%{opacity:0}}@keyframes k1{0%,9.94%{opacity:0;stroke-dashoffset:120}10.17%{opacity:1;stroke-dashoffset:120}12.72%,16.18%{opacity:1;stroke-dashoffset:0}19.65%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,9.94%{transform:translate(250px,148px);opacity:0}10.29%{transform:translate(250px,148px);opacity:1}12.72%{transform:translate(370px,148px);opacity:1}15.03%,100%{transform:translate(370px,148px);opacity:0}}@keyframes k3{0%,12.72%{opacity:0}15.03%,18.03%{opacity:1}20.35%,100%{opacity:0}}@keyframes k4{0%,16.88%{opacity:0;stroke-dashoffset:208.2}17.11%{opacity:1;stroke-dashoffset:208.2}19.65%,23.12%{opacity:1;stroke-dashoffset:0}26.59%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k5{0%,16.88%{transform:translate(420px,200px);opacity:0}17.23%{transform:translate(420px,200px);opacity:1}18.13%{transform:translate(420px,277px);opacity:1}18.21%{transform:translate(417.8px,283.8px);opacity:1}18.29%{transform:translate(411px,286px);opacity:1}19.65%{transform:translate(294px,286px);opacity:1}21.97%,100%{transform:translate(294px,286px);opacity:0}}@keyframes k6{0%,19.65%{opacity:0}21.97%,24.97%{opacity:1}27.28%,100%{opacity:0}}@keyframes k7{0%,23.82%{opacity:0;stroke-dashoffset:360}24.05%{opacity:1;stroke-dashoffset:360}27.86%,31.33%{opacity:1;stroke-dashoffset:0}34.8%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k8{0%,23.82%{transform:translate(60px,356px);opacity:0}24.16%{transform:translate(60px,356px);opacity:1}27.86%{transform:translate(60px,716px);opacity:1}30.17%,100%{transform:translate(60px,716px);opacity:0}}@keyframes k9{0%,27.86%{opacity:0;stroke-dashoffset:56}28.09%{opacity:1;stroke-dashoffset:56}30.64%,34.1%{opacity:1;stroke-dashoffset:0}37.57%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k10{0%,27.86%{transform:translate(635px,200px);opacity:0}28.21%{transform:translate(635px,200px);opacity:1}30.64%{transform:translate(635px,256px);opacity:1}32.95%,100%{transform:translate(635px,256px);opacity:0}}@keyframes k11{0%,30.64%{opacity:0}32.95%,35.95%{opacity:1}38.27%,100%{opacity:0}}@keyframes k12{0%,34.8%{opacity:0;stroke-dashoffset:707.7}35.03%{opacity:1;stroke-dashoffset:707.7}40%,43.47%{opacity:1;stroke-dashoffset:0}46.94%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k13{0%,34.8%{transform:translate(464px,332px);opacity:0}35.14%{transform:translate(464px,332px);opacity:1}36.09%{transform:translate(325px,332px);opacity:1}36.15%{transform:translate(318.3px,334.3px);opacity:1}36.2%{transform:translate(316px,341px);opacity:1}38.5%{transform:translate(316px,677px);opacity:1}38.55%{transform:translate(313.8px,683.8px);opacity:1}38.6%{transform:translate(307px,686px);opacity:1}39.55%{transform:translate(168px,686px);opacity:1}39.61%{transform:translate(161.3px,688.3px);opacity:1}39.65%{transform:translate(159px,695px);opacity:1}40%{transform:translate(159px,746px);opacity:1}42.31%,100%{transform:translate(159px,746px);opacity:0}}@keyframes k14{0%,40%{opacity:0}42.31%,45.32%{opacity:1}47.63%,100%{opacity:0}}@keyframes k15{0%,48.79%{opacity:0}51.1%,54.1%{opacity:1}56.42%,100%{opacity:0}}@keyframes k16{0%,52.95%{opacity:0;stroke-dashoffset:52}53.18%{opacity:1;stroke-dashoffset:52}55.72%,59.19%{opacity:1;stroke-dashoffset:0}62.66%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k17{0%,52.95%{transform:translate(560px,356px);opacity:0}53.29%{transform:translate(560px,356px);opacity:1}55.72%{transform:translate(560px,408px);opacity:1}58.03%,100%{transform:translate(560px,408px);opacity:0}}@keyframes k18{0%,55.72%{opacity:0}58.03%,61.04%{opacity:1}63.35%,100%{opacity:0}}@keyframes k19{0%,59.88%{opacity:0;stroke-dashoffset:52}60.12%{opacity:1;stroke-dashoffset:52}62.66%,66.13%{opacity:1;stroke-dashoffset:0}69.6%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k20{0%,59.88%{transform:translate(572px,508px);opacity:0}60.23%{transform:translate(572px,508px);opacity:1}62.66%{transform:translate(572px,560px);opacity:1}64.97%,100%{transform:translate(572px,560px);opacity:0}}@keyframes k21{0%,62.66%{opacity:0}64.97%,67.98%{opacity:1}70.29%,100%{opacity:0}}@keyframes k22{0%,66.82%{opacity:0;stroke-dashoffset:86}67.05%{opacity:1;stroke-dashoffset:86}69.6%,73.06%{opacity:1;stroke-dashoffset:0}76.53%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k23{0%,66.82%{transform:translate(415px,660px);opacity:0}67.17%{transform:translate(415px,660px);opacity:1}69.6%{transform:translate(415px,746px);opacity:1}71.91%,100%{transform:translate(415px,746px);opacity:0}}@keyframes k24{0%,69.6%{opacity:0}71.91%,74.91%{opacity:1}77.23%,100%{opacity:0}}@keyframes k25{0%,78.38%{opacity:0}80.69%,83.7%{opacity:1}86.01%,100%{opacity:0}}@keyframes k26{0%,82.54%{opacity:0;stroke-dashoffset:238}82.77%{opacity:1;stroke-dashoffset:238}86.59%,90.06%{opacity:1;stroke-dashoffset:0}93.53%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k27{0%,82.54%{transform:translate(712px,508px);opacity:0}82.89%{transform:translate(712px,508px);opacity:1}86.59%{transform:translate(712px,746px);opacity:1}88.9%,100%{transform:translate(712px,746px);opacity:0}}@keyframes k28{0%,86.59%{opacity:0}88.9%,91.91%{opacity:1}94.22%,100%{opacity:0}}@keyframes k29{0%,5.78%{opacity:0}8.09%,45.32%{opacity:1}47.63%,100%{opacity:0}}@keyframes k30{0%,48.79%{opacity:0}51.1%,74.91%{opacity:1}77.23%,100%{opacity:0}}@keyframes k31{0%,78.38%{opacity:0}80.69%,91.91%{opacity:1}94.22%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="937" rx="14" class="page"/>
+<text x="24" y="40" textLength="264.9" class="f-title c-ink">How a search is answered</text>
+<text x="24" y="63" textLength="610.5" class="f-sub c-quiet">Archive looks your words up at once, and asks OpenAI once for what else is close in meaning</text>
+<circle cx="29" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k29">
+<circle cx="29" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="43" y="90" textLength="277.3" class="f-label c-grey">A question becomes filters, and nothing is sent</text>
+<circle cx="351.3" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k30">
+<circle cx="351.3" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="365.3" y="90" textLength="218.5" class="f-label c-grey">Other words find the home insurance</text>
+<circle cx="614.8" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k31">
+<circle cx="614.8" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="628.8" y="90" textLength="143.7" class="f-label c-grey">OpenAI does not answer</text>
+<g transform="translate(0 28)">
+<rect x="24" y="113.5" width="226" height="72" rx="10" class="shade"/>
+<rect x="24" y="112" width="226" height="72" rx="10" class="card"/>
+<rect x="36" y="133" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 138.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="7.8" r="4"/><path d="M4.4 20.4a7.6 7.6 0 0 1 15.2 0"/></g>
+<text x="76" y="144.3" textLength="23.5" class="f-bold c-ink">You</text>
+<text x="76" y="160.8" textLength="125.2" class="f-small c-quiet">type in the search box</text>
+<rect x="370" y="97.5" width="436" height="104" rx="10" class="shade"/>
+<rect x="370" y="96" width="436" height="104" rx="10" class="tint-blue marked"/>
+<rect x="382" y="133" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(387.4 138.4) scale(0.8)" class="icon s-white"><path d="M2.8 12c4.6-7.2 13.8-7.2 18.4 0-4.6 7.2-13.8 7.2-18.4 0z"/><circle cx="12" cy="12" r="2.7"/></g>
+<text x="422" y="119.5" textLength="98.8" class="f-bold c-ink">Archive reads it</text>
+<text x="422" y="136" textLength="321.1" class="f-small c-quiet">On your own server, names of senders, people and types</text>
+<text x="422" y="152.5" textLength="311.4" class="f-small c-quiet">and a year become filters, misspelt words are put right,</text>
+<text x="422" y="169" textLength="289.3" class="f-small c-quiet">and the rest stays words. It knows only names from</text>
+<text x="422" y="185.5" textLength="140.4" class="f-small c-quiet">documents you may see.</text>
+<rect x="24" y="257.5" width="270" height="100" rx="10" class="shade"/>
+<rect x="24" y="256" width="270" height="100" rx="10" class="card"/>
+<rect x="36" y="291" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 296.4) scale(0.8)" class="icon s-white"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="76" y="285.8" textLength="103" class="f-bold c-ink">Your documents</text>
+<text x="76" y="302.3" textLength="169.9" class="f-small c-quiet">Archive looks the words up on</text>
+<text x="76" y="318.8" textLength="142" class="f-small c-quiet">the pages, at each pause</text>
+<text x="76" y="335.3" textLength="52.4" class="f-small c-quiet">in typing.</text>
+<rect x="464" y="257.5" width="342" height="100" rx="10" class="shade"/>
+<rect x="464" y="256" width="342" height="100" rx="10" class="tint-blue marked"/>
+<rect x="476" y="291" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(481.4 296.4) scale(0.8)" class="icon s-white"><path d="M8.6 9a3.5 3.5 0 1 1 5 3.2c-1 .5-1.6 1.2-1.6 2.5M12 18.4h.01"/></g>
+<text x="516" y="285.8" textLength="142.7" class="f-bold c-ink">Is anything left to ask?</text>
+<text x="516" y="302.3" textLength="244.9" class="f-small c-quiet">Not when every word became a filter, fewer</text>
+<text x="516" y="318.8" textLength="222.2" class="f-small c-quiet">than three letters are left, or there is no</text>
+<text x="516" y="335.3" textLength="67.3" class="f-small c-quiet">OpenAI key.</text>
+<rect x="464" y="409.5" width="342" height="100" rx="10" class="shade"/>
+<rect x="464" y="408" width="342" height="100" rx="10" class="card"/>
+<rect x="476" y="443" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(481.4 448.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6M12 3.2c5 5 5 12.6 0 17.6M12 3.2c-5 5-5 12.6 0 17.6"/></g>
+<text x="516" y="437.8" textLength="46.8" class="f-bold c-ink">OpenAI</text>
+<text x="516" y="454.3" textLength="234.2" class="f-small c-quiet">Asked once per search, 0.7 seconds after</text>
+<text x="516" y="470.8" textLength="194.8" class="f-small c-quiet">your last key or on Enter. It returns</text>
+<text x="516" y="487.3" textLength="144.7" class="f-small c-quiet">numbers, not documents.</text>
+<rect x="336" y="561.5" width="354" height="100" rx="10" class="shade"/>
+<rect x="336" y="560" width="354" height="100" rx="10" class="card marked"/>
+<rect x="348" y="595" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(353.4 600.4) scale(0.8)" class="icon s-white"><circle cx="10.6" cy="10.6" r="6.4"/><path d="M15.4 15.4l5 5"/></g>
+<text x="388" y="589.8" textLength="113.8" class="f-bold c-ink">Archive compares</text>
+<text x="388" y="606.3" textLength="230.5" class="f-small c-quiet">those numbers with the ones it keeps for</text>
+<text x="388" y="622.8" textLength="255.7" class="f-small c-quiet">each document you may see, now made from</text>
+<text x="388" y="639.3" textLength="185.3" class="f-small c-quiet">the title, the sender and the text.</text>
+<rect x="24" y="716" width="782" height="170" rx="14" class="tint-grey"/>
+<rect x="24" y="716" width="782" height="170" rx="14" class="marked" style="fill:none"/>
+<rect x="38" y="747.5" width="242" height="126" rx="10" class="shade"/>
+<rect x="38" y="746" width="242" height="126" rx="10" class="card"/>
+<text x="52" y="788.8" textLength="95.2" class="f-bold c-ink">Nothing is sent</text>
+<text x="52" y="805.3" textLength="192.1" class="f-small c-quiet">“how much did I pay for water last</text>
+<text x="52" y="821.8" textLength="169.2" class="f-small c-quiet">year” is Sender Globex Water,</text>
+<text x="52" y="838.3" textLength="134.4" class="f-small c-quiet">Year 2025: filters alone.</text>
+<rect x="294" y="747.5" width="242" height="126" rx="10" class="shade"/>
+<rect x="294" y="746" width="242" height="126" rx="10" class="tint-blue marked"/>
+<text x="308" y="772.3" textLength="121" class="f-bold c-ink">“Close in meaning”</text>
+<text x="308" y="788.8" textLength="181.1" class="f-small c-quiet">comes under “With your words”,</text>
+<text x="308" y="805.3" textLength="187.7" class="f-small c-quiet">with the passage. No row you are</text>
+<text x="308" y="821.8" textLength="157.8" class="f-small c-quiet">reading moves. “cover if the</text>
+<text x="308" y="838.3" textLength="141.8" class="f-small c-quiet">heating breaks” finds the</text>
+<text x="308" y="854.8" textLength="93.4" class="f-small c-quiet">home insurance.</text>
+<rect x="550" y="747.5" width="242" height="126" rx="10" class="shade"/>
+<rect x="550" y="746" width="242" height="126" rx="10" class="tint-blue marked"/>
+<text x="564" y="788.8" textLength="66.5" class="f-bold c-ink">No answer</text>
+<text x="564" y="805.3" textLength="185.5" class="f-small c-quiet">The results with your words stay,</text>
+<text x="564" y="821.8" textLength="168" class="f-small c-quiet">and the page says “Search by</text>
+<text x="564" y="838.3" textLength="193.7" class="f-small c-quiet">meaning isn’t answering just now.”</text>
+<path d="M250 148L370 148" class="line"/>
+<path d="M365.2 144.4L370 148L365.2 151.6" class="line"/>
+<text x="310" y="139" text-anchor="middle" textLength="86.9" class="f-small c-quiet">what you typed</text>
+<path d="M420 200L420 277Q420 286 411 286L294 286" class="line"/>
+<path d="M298.8 282.4L294 286L298.8 289.6" class="line"/>
+<text x="408" y="232" text-anchor="end" textLength="141.3" class="f-small c-quiet">filters, and the words left</text>
+<path d="M635 200L635 256" class="line"/>
+<path d="M631.4 251.2L635 256L638.6 251.2" class="line"/>
+<text x="647" y="232" textLength="77.8" class="f-small c-quiet">the words left</text>
+<path d="M60 356L60 716" class="line"/>
+<path d="M56.4 711.2L60 716L63.6 711.2" class="line"/>
+<text x="72" y="524" textLength="167.8" class="f-small c-quiet">what matches, shown at once</text>
+<path d="M464 332L325 332Q316 332 316 341L316 677Q316 686 307 686L168 686Q159 686 159 695L159 746" class="line"/>
+<path d="M155.4 741.2L159 746L162.6 741.2" class="line"/>
+<text x="412" y="324" textLength="14.1" class="f-small c-quiet">no</text>
+<path d="M560 356L560 408" class="line"/>
+<path d="M556.4 403.2L560 408L563.6 403.2" class="line"/>
+<text x="572" y="386" textLength="215.6" class="f-small c-quiet">yes: the words left, as you typed them</text>
+<path d="M572 508L572 560" class="line"/>
+<path d="M568.4 555.2L572 560L575.6 555.2" class="line"/>
+<text x="560" y="538" text-anchor="end" textLength="210" class="f-small c-quiet">numbers that stand for their meaning</text>
+<path d="M712 508L712 746" class="line"/>
+<path d="M708.4 741.2L712 746L715.6 741.2" class="line"/>
+<text x="700" y="538" text-anchor="end" textLength="57.7" class="f-small c-quiet">no answer</text>
+<path d="M415 660L415 746" class="line"/>
+<path d="M411.4 741.2L415 746L418.6 741.2" class="line"/>
+<text x="427" y="692" textLength="190" class="f-small c-quiet">at most ten that are close enough</text>
+<g class="play" style="animation-name:k0">
+<rect x="23" y="111" width="228" height="74" rx="11" class="ring l-grey"/>
+</g>
+<path d="M250 148L370 148" stroke-dasharray="120" class="play hot l-grey" style="animation-name:k1"/>
+<g class="play" style="animation-name:k2"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k3">
+<rect x="369" y="95" width="438" height="106" rx="11" class="ring l-blue"/>
+</g>
+<path d="M420 200L420 277Q420 286 411 286L294 286" stroke-dasharray="208.2" class="play hot l-grey" style="animation-name:k4"/>
+<g class="play" style="animation-name:k5"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k6">
+<rect x="23" y="255" width="272" height="102" rx="11" class="ring l-grey"/>
+</g>
+<path d="M60 356L60 716" stroke-dasharray="360" class="play hot l-grey" style="animation-name:k7"/>
+<g class="play" style="animation-name:k8"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<path d="M635 200L635 256" stroke-dasharray="56" class="play hot l-blue" style="animation-name:k9"/>
+<g class="play" style="animation-name:k10"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k11">
+<rect x="463" y="255" width="344" height="102" rx="11" class="ring l-blue"/>
+</g>
+<path d="M464 332L325 332Q316 332 316 341L316 677Q316 686 307 686L168 686Q159 686 159 695L159 746" stroke-dasharray="707.7" class="play hot l-blue" style="animation-name:k12"/>
+<g class="play" style="animation-name:k13"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k14">
+<rect x="37" y="745" width="244" height="128" rx="11" class="ring l-grey"/>
+</g>
+<g class="play" style="animation-name:k15">
+<rect x="463" y="255" width="344" height="102" rx="11" class="ring l-blue"/>
+</g>
+<path d="M560 356L560 408" stroke-dasharray="52" class="play hot l-grey" style="animation-name:k16"/>
+<g class="play" style="animation-name:k17"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k18">
+<rect x="463" y="407" width="344" height="102" rx="11" class="ring l-grey"/>
+</g>
+<path d="M572 508L572 560" stroke-dasharray="52" class="play hot l-grey" style="animation-name:k19"/>
+<g class="play" style="animation-name:k20"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k21">
+<rect x="335" y="559" width="356" height="102" rx="11" class="ring l-blue"/>
+</g>
+<path d="M415 660L415 746" stroke-dasharray="86" class="play hot l-blue" style="animation-name:k22"/>
+<g class="play" style="animation-name:k23"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k24">
+<rect x="293" y="745" width="244" height="128" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k25">
+<rect x="463" y="407" width="344" height="102" rx="11" class="ring l-grey"/>
+</g>
+<path d="M712 508L712 746" stroke-dasharray="238" class="play hot l-blue" style="animation-name:k26"/>
+<g class="play" style="animation-name:k27"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k28">
+<rect x="549" y="745" width="244" height="128" rx="11" class="ring l-blue"/>
+</g>
+<rect x="744.9" y="85" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="754.9" y="100.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="744.9" y="245" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="754.9" y="260.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="598.9" y="549" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="608.9" y="564.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="180" y="705" width="68.7" height="22" rx="11" class="on-page"/>
+<text x="190" y="720.2" textLength="43.5" class="f-label c-grey">The list</text>
+<rect x="246" y="705" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="256" y="720.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="474.9" y="735" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="484.9" y="750.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="730.9" y="735" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="740.9" y="750.2" textLength="24.2" class="f-label c-blue">new</text>
+</g>
+</svg>

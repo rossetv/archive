@@ -260,11 +260,14 @@ test('a link to held mail tells someone who may not see it just that, and shows 
 });
 
 test('an opened email shows its words as text and its attachments as pictures', async ({ page, expectError }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // A name cut short could hide what kind of file it is.
+  const long = 'Statement_of_account_for_December_2026_final_copy.pdf.exe';
   const words = `<img src=x onerror=alert(1)>\nhttps://evil.example/${'x'.repeat(300)}`;
   await holds(page, () => [{ subject: 'Two files', files: 2 }], { words: { text: words, cut: true } });
   let asked = 0;
   await page.route('**/api/held/9000/files', (route) => (asked++
-    ? route.fulfill({ json: { files: [{ name: 'scan.pdf', size: 2048 }, { name: '<b>odd</b>.zip', size: 10 }] } })
+    ? route.fulfill({ json: { files: [{ name: long, size: 2048 }, { name: '<b>odd</b>.zip', size: 10 }] } })
     : route.fulfill({ status: 500, json: { error: 'Could not list the files' } })));
   // A 1x1 picture.
   const picture = Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64');
@@ -283,8 +286,10 @@ test('an opened email shows its words as text and its attachments as pictures', 
   await expect(files).toContainText('Could not list the files');
   await button(files, 'Try again').click();
   await expect(files).toBeFocused();
-  await expect(files.locator('figcaption')).toHaveText(['scan.pdf · 2 KB', '<b>odd</b>.zip · 1 KB']);
-  await expect(files.getByRole('img', { name: 'First page of scan.pdf' })).toBeVisible();
+  await expect(files.locator('figcaption')).toHaveText([`${long} · 2 KB`, '<b>odd</b>.zip · 1 KB']);
+  const cut = await files.locator('figcaption').first().evaluate((el) => [el, ...el.querySelectorAll('*')].some((x) => x.clientWidth > 0 && x.scrollWidth > x.clientWidth));
+  expect(cut).toBe(false);
+  await expect(files.getByRole('img', { name: `First page of ${long}` })).toBeVisible();
   // A lazy picture is asked for only once it is near the screen.
   await files.locator('figure').nth(1).scrollIntoViewIfNeeded();
   await expect(files).toContainText('No preview of this file');

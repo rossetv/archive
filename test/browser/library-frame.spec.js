@@ -19,22 +19,22 @@ test('the desk shows the folders, the dates ahead and the newest papers', async 
   await expect(page.getByRole('button', { name: `All ${answer.total} papers, newest first` })).toBeVisible();
   expect(answer.folders).toHaveLength(5);
   for (const f of answer.folders) await expect(page.getByRole('button', { name: `${f.name}, ${papers(f.count)}` })).toBeVisible();
-  for (const p of answer.people) await expect(page.locator(`[data-key="face-${p.id}"]`)).toHaveText(p.name);
+  for (const p of answer.people) await expect(page.locator(`.l-desk [data-key="face-${p.id}"]`)).toHaveText(new RegExp(`${p.name}$`));
   expect(answer.coming.map((c) => c.name)).toEqual(expect.arrayContaining(['Due', 'Appointment']));
-  for (const c of answer.coming) await expect(page.locator(`[data-key="coming-${c.document.id}-${c.key}"]`)).toContainText(c.title);
+  for (const c of answer.coming) await expect(page.locator(`.l-desk [data-key="coming-${c.document.id}-${c.key}"]`)).toContainText(c.title);
   expect(answer.newest).toHaveLength(5);
-  await expect.poll(() => ids(page.locator('.l-desk .l-card'))).toEqual(answer.newest.map((d) => d.id));
+  await expect.poll(() => ids(page.locator('.l-desk .l-card'))).toEqual(answer.newest.slice(0, page.viewportSize().width < 700 ? 3 : 4).map((d) => d.id));
   await expect(page.locator('.l-desk .l-card img').first()).toBeVisible();
 });
 
 test('Household opens in piles, with its one-offs', async ({ page }) => {
   const home = await household(page);
   await page.goto('/#/library');
-  await page.locator(`[data-key="folder-${home}"]`).click();
+  await page.locator(`.l-desk [data-key="folder-${home}"]`).click();
   await expect(openHead(page)).toHaveText('Household');
   const answer = await get(page, `/api/piles?collection=${home}`);
   expect(answer.piles.length).toBeGreaterThan(0);
-  for (const p of answer.piles) await expect(page.locator(`[data-key="${p.key}"]`)).toHaveText(`${p.name} ${p.count}`);
+  for (const p of answer.piles) await expect(page.locator(`.l-open [data-key="${p.key}"]`)).toHaveAccessibleName(`${p.name}, pile of ${p.count}`);
   await expect.poll(() => ids(cards(page))).toEqual(answer.one_offs.map((d) => d.id));
 });
 

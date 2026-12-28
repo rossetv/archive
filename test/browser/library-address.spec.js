@@ -351,6 +351,12 @@ test('back from a document, the paper stands over the list where it was', async 
 test('signing out forgets what was open', async ({ page, expectError }) => {
   expectError(401, '/api/me');
   await goto(page, 'sort=oldest');
+  // A phone has its account button on the desk alone.
+  if (page.viewportSize().width < 700) {
+    await page.getByRole('button', { name: 'Put away' }).click();
+    // What the desk asks for is answered before the session ends.
+    await page.waitForLoadState('networkidle');
+  }
   await endsSession(page);
   await signOutFromMenu(page);
   await expect(page.getByRole('link', { name: 'Use email and password' })).toBeVisible();

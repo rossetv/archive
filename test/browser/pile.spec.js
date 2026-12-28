@@ -178,7 +178,7 @@ test('the typed answer to the last paper, once saved, holds nobody back', async 
   await at(page, '#/activity');
   await expect(bar(page)).toBeHidden();
   await leave(page);
-  await expect(page.locator('#results')).toBeVisible();
+  await expect(page.locator('.l-frame')).toBeVisible();
   await at(page, '#/library');
 });
 

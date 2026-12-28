@@ -84,6 +84,18 @@ test('an order lays the piles out, "In piles" brings them back and "As lines" la
   expect(await hash(page)).toContain('view=lines');
 });
 
+test('“As lines” outlasts a folder, which comes out in piles', async ({ page }) => {
+  await page.goto('/#/library?sort=newest');
+  await order(page).click();
+  await page.getByRole('menuitemradio', { name: 'As lines' }).click();
+  await page.getByRole('button', { name: 'Put away' }).click();
+  await page.getByRole('button', { name: /^Household, / }).click();
+  await expect(piles(page)).not.toHaveCount(0);
+  await page.getByRole('button', { name: 'Put away' }).click();
+  await page.locator('.l-desk [data-key="all"]').click();
+  await expect(page.locator('.l-card-lines')).toBeVisible();
+});
+
 test('a pile pressed lies newest first whatever order was picked, and one picked in it holds there', async ({ page }) => {
   const [pile] = (await get(page, `/api/piles?collection=${await household(page)}`)).piles;
   const listed = async (sort) => (await get(page, `/api/documents?${new URLSearchParams({ pile: pile.key, sort })}`)).documents.map((d) => d.id);

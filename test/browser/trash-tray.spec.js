@@ -178,12 +178,33 @@ test('an upright tablet sweeps a tray too full for titles, and shows it whole ag
   await expect(search).toBeFocused();
   await search.fill('');
   await expect(weeks).toBeVisible();
+});
 
-  // Wide enough, it is whole, and what had the focus does not lose it to nothing.
+test('with a mouse, a wide window shows a full tray whole, and what had the focus does not lose it to nothing', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'A finger sweeps it at any width');
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await open(page, Array.from({ length: 20 }, (_, i) => 30 - Math.floor(i * 1.5)));
+  const weeks = page.getByRole('group', { name: 'Days left' });
   await weeks.getByRole('button', { name: 'Last week' }).focus();
   await page.setViewportSize({ width: 1180, height: 820 });
   await expect(weeks).toBeHidden();
   await expect(tray(page).locator('.td-p button:focus')).toHaveCount(1);
+});
+
+test.describe('a tablet lying down', () => {
+  test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
+
+  test('sweeps a tray too full for titles, and only that', async ({ page }) => {
+    await open(page, Array.from({ length: 20 }, (_, i) => 30 - Math.floor(i * 1.5)), { first: 'Tent poles' });
+    const weeks = page.getByRole('group', { name: 'Days left' });
+    await expect(tray(page).locator('.td-cap button')).toHaveCount(20);
+    await weeks.getByRole('button', { name: 'Last week' }).tap();
+    await expect(paper(page, FIRST + 19)).toBeInViewport({ ratio: 0.6 });
+    await noSidewaysScroll(page);
+    await page.getByRole('searchbox', { name: 'Search the Trash' }).fill('tent');
+    await expect(weeks).toBeHidden();
+    await expect(paper(page, FIRST)).toBeVisible();
+  });
 });
 
 test('titles never lie over each other while the papers close up', async ({ page, isMobile }) => {

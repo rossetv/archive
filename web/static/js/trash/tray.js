@@ -304,8 +304,9 @@ function layout() {
   const inner = room - 2 * pad - (missing ? restWidth + 8 : 0);
   let sweeps = small;
   let m = measure(counts, inner, size, sweeps);
-  // A narrow window whose days have no room for a title sweeps too. While the list is read again it stays as it is.
-  if (!small && matchMedia('(width < 1060px)').matches && (st.phase === 'loading' ? v.sweeps : m.k < 1 && m.wide() < TITLE)) {
+  // A narrow window, or any under a finger, whose days have no room for a title sweeps too. While the list is read
+  // again it stays as it is.
+  if (!small && matchMedia('(width < 1060px), (hover: none)').matches && (st.phase === 'loading' ? v.sweeps : m.k < 1 && m.wide() < TITLE)) {
     sweeps = true;
     m = measure(counts, inner, size, sweeps);
   }

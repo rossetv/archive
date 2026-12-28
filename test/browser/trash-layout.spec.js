@@ -258,7 +258,8 @@ test.describe('the foot', () => {
     expect(await size()).toEqual(usual);
     const middle = await box(bar);
     expect(middle.x + middle.width / 2).toBeCloseTo(1280, 0);
-    expect(Math.abs(middle.y + middle.height - 1420)).toBeLessThan(3);
+    // It rises into its place as the page opens.
+    await expect.poll(async () => { const b = await box(bar); return Math.abs(b.y + b.height - 1420); }).toBeLessThan(3);
     await backButton(page, HOUSEHOLD[0]).click();
     const message = page.locator('.toast', { hasText: 'is back in Household' });
     await expect(message).toBeVisible();

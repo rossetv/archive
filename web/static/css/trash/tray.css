@@ -71,7 +71,8 @@ body:has(.td-waiting) > .wait { display: none; }
 :root[data-theme='light'] .td-weeks button { filter: brightness(.9) saturate(.8); }
 :root[data-theme='light'] .td-weeks button[aria-pressed='true'] { filter: none; }
 .td-broken .td-weeks { visibility: hidden; }
-.td-sweeps { --td-edge: 24px; }
+/* To the window's edges, also from a column narrower than it. */
+.td-sweeps { --td-edge: max(24px, (100vw / var(--window-scale) - 1240px) / 2); }
 .td-sweeps .td-run { margin: 0 calc(-1 * var(--td-edge)); padding: 12px var(--td-edge) 36px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
 .td-sweeps .td-run::-webkit-scrollbar { display: none; }
 .td-still .td-run { overflow: hidden; }

@@ -32,6 +32,7 @@ const asks = (page) => page.route('**/js/library/note.js', (route) => route.fulf
       redrawDesk('note');
     });
     export const asking = () => front;
+    export const awaited = () => !front;
     export const note = () => box;
     export const feed = () => {};
     export const leaving = () => true;

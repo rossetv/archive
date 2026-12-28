@@ -8,24 +8,29 @@ const { drawOne } = require('./support/draw-one');
 const { kind, made, startStandin } = require('./support/standin');
 
 // Builds the stand-in program, beside which the tests keep the made-up Archive of each kind to copy.
-module.exports = async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-standin-bin-'));
-  const bin = path.join(dir, 'standin');
+function build() {
+  const bin = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'archive-standin-bin-')), 'standin');
   execFileSync('go', ['build', '-tags', 'dev,nodynamic,wasm2go', '-o', bin, './internal/devtools/standin'], {
     cwd: path.join(__dirname, '../..'),
     env: { ...process.env, CGO_ENABLED: '0' },
     stdio: 'inherit',
   });
-  process.env.STANDIN_BIN = bin;
-  // A CI job makes its kinds side by side now, as one at a time would leave the tests waiting for each.
-  const { PROJECT, SHARD } = process.env;
-  if (PROJECT && SHARD) {
-    const kinds = [...job(PROJECT, SHARD).kinds].map((flags) => JSON.parse(flags));
-    const drawn = PROJECT.startsWith('webkit') && kinds.find((flags) => !flags.includes('-empty'));
-    // Each worker draws one too, so a failure here is left for a test to show.
-    await Promise.all([...kinds.map((flags) => made(kind(flags))), drawn && drawFirst(drawn).catch(() => {})]);
-  }
-  return () => fs.rmSync(dir, { recursive: true, force: true });
+  return bin;
+}
+
+// The kinds a CI job needs. It makes them side by side first, as one at a time would leave the tests waiting for each.
+const { PROJECT, SHARD } = process.env;
+const kinds = PROJECT && SHARD ? [...job(PROJECT, SHARD).kinds].map((flags) => JSON.parse(flags)) : [];
+const makeKinds = () => Promise.all(kinds.map((flags) => made(kind(flags))));
+
+module.exports = async () => {
+  // A CI job has built it already, with its kinds, while the image with the browsers was on its way.
+  const built = process.env.STANDIN_BIN;
+  process.env.STANDIN_BIN ??= build();
+  const drawn = PROJECT?.startsWith('webkit') && kinds.find((flags) => !flags.includes('-empty'));
+  // Each worker draws one too, so a failure here is left for a test to show.
+  await Promise.all([makeKinds(), drawn && drawFirst(drawn).catch(() => {})]);
+  return () => built || fs.rmSync(path.dirname(process.env.STANDIN_BIN), { recursive: true, force: true });
 };
 
 // The first page WebKit draws on a machine takes it many seconds, and later ones do not: better now, beside the
@@ -39,4 +44,10 @@ async function drawFirst(flags) {
     await browser.close();
     await standin.stop();
   }
+}
+
+// Run by itself, it makes all this ahead of the tests and prints where: what they need in STANDIN_BIN.
+if (require.main === module) {
+  process.env.STANDIN_BIN = build();
+  makeKinds().then(() => console.log(process.env.STANDIN_BIN));
 }

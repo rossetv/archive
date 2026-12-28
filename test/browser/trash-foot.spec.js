@@ -7,11 +7,15 @@ test.describe.configure({ mode: 'parallel' });
 const CAR = { id: 90000, title: 'Car service receipt Jan 2023' };
 const BOILER = { id: 90001, title: 'Boiler service record Mar 2023' };
 const TAX = { id: 90002, title: 'Notice of tax code Feb 2023' };
+const QUOTE = { id: 90003, title: 'Car insurance quote Nov 2026' };
+const LETTER = { id: 90005, title: 'Appointment letter Nov 2022' };
 
 const search = (page) => page.getByRole('searchbox', { name: 'Search the Trash' });
 const bar = (page) => page.getByRole('toolbar', { name: 'Picked papers' });
 const tick = (page, { title }) => page.getByRole('checkbox', { name: `Select ${title}` });
 const select = (page) => page.getByRole('button', { name: 'Select', exact: true });
+const face = (page, { id }) => paper(page, id).locator('[data-role="name"]');
+const dayIn = (page, left) => page.evaluate(async (n) => (await import('/js/trash/words.js')).dayOf(new Date(Date.now() + n * 86_400_000).toISOString()), left);
 
 async function open(page, state = '') {
   const made = await trashAs(page, state);
@@ -143,8 +147,7 @@ test('a message does not cover the bar', async ({ page, expectError }) => {
 
 test('All on a laid-out day picks that day and no other', async ({ page }) => {
   await open(page);
-  const day = await page.evaluate(async () => (await import('/js/trash/words.js')).dayOf(new Date(Date.now() + 30 * 86_400_000).toISOString()));
-  await page.goto(`/#/trash?day=${day}`);
+  await page.goto(`/#/trash?day=${await dayIn(page, 30)}`);
   const laid = page.locator('.td-laid');
   await expect(laid.locator('.td-p')).toHaveCount(3);
   // A phone has no bar over a day until something is picked, so the day's own Select all starts it.
@@ -204,6 +207,50 @@ test('Escape in the search gives the keyboard a place, the search button while p
   await page.keyboard.press('/');
   await page.keyboard.press('Escape');
   await expect(bar(page).getByRole('button', { name: 'Search the Trash' })).toBeFocused();
+});
+
+test('on a laid-out day Escape leaves the search for that day, and again puts the day away', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'A phone has no search over a day');
+  await open(page);
+  await page.goto(`/#/trash?day=${await dayIn(page, 24)}`);
+  await expect(face(page, LETTER)).toBeFocused();
+  await page.keyboard.press('/');
+  await expect(search(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(face(page, LETTER)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.td-laid')).toHaveCount(0);
+});
+
+test('Escape in the search goes to the paper found, or to the first where nothing was', async ({ page }) => {
+  await open(page);
+  await search(page).fill('appointment');
+  await expect(paper(page, CAR.id)).toHaveCount(0);
+  await search(page).press('Escape');
+  await expect(face(page, LETTER)).toBeFocused();
+  await search(page).fill('no such paper');
+  await expect(paper(page, LETTER.id)).toHaveCount(0);
+  await search(page).press('Escape');
+  await expect(face(page, CAR)).toBeFocused();
+});
+
+test('Escape in the search goes to the pile that hides the paper found', async ({ page }) => {
+  await trashAs(page, '', { count: 240 });
+  await page.goto('/#/trash');
+  await search(page).fill('(13)');
+  await expect(paper(page, 90013)).toBeVisible();
+  await search(page).press('Escape');
+  await expect(page.locator(`.td-p[data-pile="${await dayIn(page, 29)}"]:not([aria-hidden]) [data-role="name"]`)).toBeFocused();
+  await expect(paper(page, 90013)).toHaveCount(0);
+});
+
+test('Escape on the tick of one of Claude’s papers ends the picking and stays on the paper', async ({ page }) => {
+  await open(page);
+  await select(page).click();
+  await tick(page, QUOTE).focus();
+  await page.keyboard.press('Escape');
+  await expect(bar(page)).toHaveCount(0);
+  await expect(face(page, QUOTE)).toBeFocused();
 });
 
 test('the picked bar stays, busy, while the papers fly to their folders', async ({ page }) => {

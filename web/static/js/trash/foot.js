@@ -30,26 +30,39 @@ function setQuery(value) {
 function stopPicking() {
   // Safari gives a pressed button no focus: it goes to the page, or to what holds it.
   const held = pick.contains(document.activeElement) || document.activeElement?.contains(pick);
+  const on = document.activeElement?.closest('.td-p')?.dataset.id;
   kept.picking = false;
   kept.picked.clear();
   redraw();
   if (held) select.focus();
+  // Claude's papers lose their ticks with the picking, and the focus with them.
+  else if (on && document.activeElement === document.body) nameOf({ id: on })?.focus();
 }
 
 const firstFound = () => days()[0]?.papers[0] ?? asked()[0];
 const nameOf = (d) => d && placeOf(d.id)?.querySelector('[data-role="name"]');
 
-// Where the keyboard goes from the search.
+// The papers of the day laid out, if one is.
+function laidOut() {
+  const { day } = where();
+  return (day === 'claude' ? asked() : days().find((d) => d.day === day)?.papers) ?? [];
+}
+
+// Clears the search and gives the keyboard the paper that was found, or the first where none was.
 function leaveSearch() {
-  const to = picking() && wide.matches ? seek : nameOf(firstFound()) ?? document.querySelector('.td-page h1');
-  to.focus({ preventScroll: true });
+  const found = laidOut()[0] ?? firstFound();
+  setQuery('');
+  if (picking() && wide.matches) return void seek.focus();
+  const to = found ?? firstFound();
+  // A pile, and Claude's question, show only some of their papers: one of those stands for the rest.
+  const beside = days().find((d) => d.papers.includes(to))?.papers ?? asked();
+  ([to, ...beside].map(nameOf).find(Boolean) ?? document.querySelector('.td-page h1')).focus();
 }
 
 // The papers on screen: a laid-out day's where there is one.
 function onScreen() {
-  const { day } = where();
-  const laid = day === 'claude' ? asked() : days().find((d) => d.day === day)?.papers;
-  return (laid?.length ? laid : shown()).map((d) => d.id);
+  const laid = laidOut();
+  return (laid.length ? laid : shown()).map((d) => d.id);
 }
 
 function toggleAll() {
@@ -76,7 +89,6 @@ function build() {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
-      setQuery('');
       leaveSearch();
     } else if (e.key === 'Enter' && !e.isComposing) {
       e.preventDefault();

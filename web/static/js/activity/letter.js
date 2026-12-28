@@ -104,7 +104,8 @@ function words(m, box) {
 function files(m, box) {
   fetched(box, `/api/held/${m.id}/files`, ({ files: list }) => (list.length ? list.map((f, n) => {
     const name = f.name || 'Unnamed file';
-    const image = h('img', { class: 'letter-page', src: `/api/held/${m.id}/files/${n}/preview`, alt: `First page of ${name}`, loading: 'lazy',
+    // loading comes before src: set after it, WebKit asks for the picture at once, and some versions then once more.
+    const image = h('img', { class: 'letter-page', loading: 'lazy', src: `/api/held/${m.id}/files/${n}/preview`, alt: `First page of ${name}`,
       onerror: () => image.replaceWith(h('p', { class: 'card pad t2' }, 'No preview of this file')) });
     return h('figure', null, h('figcaption', { class: 'held-text' }, h('bdi', null, name), h('span', { class: 't3' }, ` · ${fmtSize(f.size)}`)), image);
   }) : [h('p', { class: 'card pad t2' }, 'Nothing came with this email.')]));

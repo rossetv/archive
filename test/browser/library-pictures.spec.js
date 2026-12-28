@@ -174,7 +174,7 @@ test('a reload keeps the paper being read where it was', async ({ page }) => {
   await expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(1);
 });
 
-test('a list that arrives once nobody is signed in is not drawn', { tag: '@together' }, async ({ page, expectError }) => {
+test('a list that arrives once nobody is signed in is not drawn', async ({ page, expectError }) => {
   await pictures(page);
   await madeUp(page, 3);
   await page.goto('/#/library?sort=newest');

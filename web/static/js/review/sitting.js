@@ -345,6 +345,28 @@ function asHeld(step, doc, sent) {
   step.data.doc = doc;
 }
 
+// Takes out a document the person has just put in Trash, without a word. A list asked for from here on may bring it
+// back, as after that is undone.
+function remove(id) {
+  const step = R.steps.find((s) => s.docs.some((d) => d.id === id));
+  if (R.saving || !step || step.done) return false;
+  R.away.set(id, performance.now());
+  step.docs = step.docs.filter((d) => d.id !== id);
+  const shown = step === cur() && !R.ended;
+  if (step.docs.length) {
+    if (shown) { begin(); question(); }
+    R.view.progress();
+    return true;
+  }
+  step.waiting?.();
+  const next = shown && nextOpen(step);
+  drop([step]);
+  if (!shown) R.view.progress();
+  else if (next) visit(next, 'next');
+  else finish('next');
+  return true;
+}
+
 // Somebody else settled it, or it is gone: said in a word, and the next one comes. One that is gone or
 // hidden from this person is not named, and lost says that answers of theirs for it go with it.
 function passOver(step, gone, lost) {
@@ -1174,6 +1196,10 @@ const ACTIONS = {
   // An action is given the on it was drawn for, and last the event it comes from, by which a press too early is told.
   // It answers whether it was taken.
   answer: (on, value, byHand, e) => once(on, e, () => answer(value, byHand)),
+  // Every answer the document still asks for, as [value, byHand] each, from one press: one save.
+  answerAll: (on, answers, e) => on?.at + answers.length === on?.step.data?.doubts.length
+    && once(on, e, () => answers.forEach(([value, byHand]) => answer(value, byHand))),
+  drop: (id) => remove(id),
   asIs: (on, e) => once(on, e, () => answer()),
   retry: (on, e) => once(on, e, retry),
   // For a group: all of it again, or one by one from here on.

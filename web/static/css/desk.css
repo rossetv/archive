@@ -30,12 +30,12 @@
 .dk-state.old .btn { margin-right: calc(var(--space-14) * -1); color: var(--colour-text-primary); }
 
 /* ---- the wood ---- */
-.dk-top { position: relative; height: 678px; border-radius: var(--radius-modal); overflow: hidden; background: radial-gradient(720px 620px at 270px 250px, var(--dk-glow), transparent 72%), var(--dk-wood); box-shadow: var(--dk-edge); }
+.dk-top { position: relative; height: 678px; border-radius: var(--radius-modal); overflow: clip; background: radial-gradient(720px 620px at 270px 250px, var(--dk-glow), transparent 72%), var(--dk-wood); box-shadow: var(--dk-edge); }
 .dk-main { position: absolute; left: 32px; top: 0; bottom: 0; width: 488px; }
 .dk-side { position: absolute; left: 568px; right: 32px; top: 24px; bottom: 24px; display: flex; flex-direction: column; }
 .dk-came { flex: none; height: 302px; }
 .dk-low { display: flex; flex: 1; gap: 40px; min-height: 0; }
-.dk-post { flex: none; width: 292px; }
+.dk-post { flex: 0 1 auto; width: 292px; min-width: 0; }
 .dk-notes { flex: 1; min-width: 0; }
 .dk-line { display: flex; align-items: center; justify-content: space-between; height: 32px; margin-bottom: 10px; }
 .dk-line .btn { margin-right: calc(var(--space-14) * -1); color: var(--colour-text-secondary); }
@@ -76,7 +76,7 @@ body:has(#page .dk-main > .wait) > .wait { display: none; }
 .dk-open, .dk-pile.dk-grown {
   /* Its top stays under the header, which keeps its size. */
   position: fixed; inset: calc(92px / var(--window-scale)) auto auto 50%; width: 1240px; max-width: calc(100% - 48px); height: 730px; margin-left: max(-620px, calc(24px - 50%));
-  overflow: hidden; border-radius: var(--radius-modal); background: var(--dk-wood-up); box-shadow: var(--dk-open-edge); outline: none;
+  overflow: clip; border-radius: var(--radius-modal); background: var(--dk-wood-up); box-shadow: var(--dk-open-edge); outline: none;
 }
 .dk-pile.dk-grown { z-index: 25; }
 .dk-pile.dk-grown.leaving { pointer-events: none; }
@@ -122,10 +122,29 @@ html:has(#page .dk[data-open]) { overflow: hidden; }
   .dk-well > .dk-big { width: calc(100% - 56px); }
 }
 
+/* A note is never narrower than 125px: first the envelopes give way, then fewer notes are drawn. */
+@media (width >= 1180px) { .dk-notes { min-width: 270px; } }
+/* The envelopes that give way are lower too, or they would hang below their heading. */
+@media (1180px <= width < 1288px) and (height >= 862px) { .dk-post .dk-envs { height: auto; aspect-ratio: 292 / 214; } }
+@media (width >= 900px) {
+  .dk-notes { container-type: inline-size; }
+  @container (width < 264px) {
+    .dk-notes .dk-spread.of-2 > :first-child { grid-column: 1 / -1; }
+    .dk-notes .dk-spread.of-2 > :nth-child(2) { display: none; }
+  }
+  /* A wide note takes two of the three columns, and leaves room for one other. */
+  @container (width < 560px) {
+    .dk-notes .dk-spread.of-4 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .dk-notes .dk-spread.of-4:not(:has(> .wide)) > :nth-child(4),
+    .dk-notes .dk-spread.of-4 > .wide ~ .wide,
+    .dk-notes .dk-spread.of-4:has(> .wide) > :not(.wide) ~ :not(.wide) { display: none; }
+  }
+}
+
 /* ---- one column: a phone, and a window narrower than 900 ---- */
 @media (width < 900px) {
   .dk-desk { max-width: 560px; }
-  .dk-top { height: auto; padding: 0 16px 28px; overflow: clip; background: radial-gradient(420px 460px at 50% 200px, var(--dk-glow), transparent 72%), var(--dk-wood); }
+  .dk-top { height: auto; padding: 0 16px 28px; background: radial-gradient(420px 460px at 50% 200px, var(--dk-glow), transparent 72%), var(--dk-wood); }
   .dk-main, .dk-side { position: relative; inset: auto; width: auto; }
   .dk-main { height: 500px; margin: 0 -6px; }
   .dk-main:is(.dk-has-pile, .dk-has-letters) { height: 560px; }

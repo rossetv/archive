@@ -169,3 +169,29 @@ test('in a very large window the paper on the desk slides up just clear of the c
     return { slid: slid !== '', room: Math.round((card - Math.max(...bottoms)) / MOST) };
   }).toEqual({ slid: true, room: 28 });
 });
+
+test('between a phone and a large window a note keeps its width, and the desk does not scroll when the keyboard enters the pile', async ({ page }) => {
+  const change = (id) => ({ id: `c${id}`, at: '2026-01-05T12:00:00Z', what: 'Renamed tag', documents: 0, who: 'Alex', maker: 1, claude: false });
+  const line = (id) => ({ changes: [change(id)], total: 1, undone: 0, first: change(id) });
+  let held = [{ id: 1, from: 'office@school.example', subject: 'Class photos', files: 1, received_at: '2026-01-05T12:00:00Z', reason: 'unknown', can_allow: true }];
+  await page.route(/\/api\/activity(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), held, changed: [1, 2, 3, 4].map(line) } });
+  });
+  const widths = () => page.locator('.dk-notes .dk-note:visible').evaluateAll((notes) => notes.map((n) => n.offsetWidth));
+  // Somebody with envelopes, and somebody without, who has room for more notes.
+  for (const letters of [held, []]) {
+    held = letters;
+    await page.goto('/#/library');
+    await page.goto('/#/activity');
+    await expect(page.locator('.dk-side .dk-post')).toHaveCount(letters.length);
+    for (const [width, height] of [[900, 800], [1180, 900], [1240, 900]]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(async () => Math.min(...await widths()), `at ${width} with ${letters.length} letters`).toBeGreaterThanOrEqual(120);
+    }
+  }
+  // A tall window, where the desk holds more than it shows.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('button', { name: /^See .* larger$/ }).focus();
+  expect(await page.locator('.dk-top').evaluate((desk) => desk.scrollTop)).toBe(0);
+});

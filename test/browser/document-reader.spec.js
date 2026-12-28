@@ -342,6 +342,8 @@ test.describe('a low window with a mouse', () => {
     await button('Whole page').click();
     expect(await size()).toBe(early);
     await page.setViewportSize({ width: 460, height: 1280 });
+    // The page under it is drawn anew for a phone, which is not to take the keys.
+    await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))); }));
     await page.setViewportSize({ width: 1280, height: 460 });
     await expect.poll(whole).toBe(true);
     // The button that had the focus is off now, and the keys still reach the view.

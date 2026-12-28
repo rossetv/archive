@@ -225,12 +225,7 @@ export async function sheet(el, p, { arg, changed } = {}) {
   const back = pairs.foot?.();
   if (back) settled.append(back);
   const advised = advice('filing', (found) => pairs.set(found), 'line', { flat: true });
-  p.onClose(() => {
-    advised.stop();
-    // Closing saves what was typed; its check and its offer still follow.
-    const wrap = openNode?.querySelector('.ink');
-    if (wrap && wrap.value !== open.text) wrap.settle();
-  });
+  p.onClose(() => advised.stop());
 
   /* ---------- the lines ---------- */
 
@@ -271,8 +266,8 @@ export async function sheet(el, p, { arg, changed } = {}) {
   const leaveOpen = async () => {
     const wrap = openNode?.querySelector('.ink');
     if (!wrap || wrap.value === open.text) return true;
-    await wrap.settle();
-    return !wrap.isConnected || wrap.value === open?.text;
+    const answer = await wrap.settle();
+    return Boolean(answer?.rules.some((x) => x.text === wrap.value));
   };
   const closeLine = async () => {
     const rule = open;
@@ -300,29 +295,21 @@ export async function sheet(el, p, { arg, changed } = {}) {
     const room = () => { words.maxLength = Math.max(1, most - (heading.value ? heading.value.length + 2 : 0)); };
     Object.defineProperty(wrap, 'value', { get: joined });
     wrap.focus = (o) => words.focus(o);
+    let before;
     p.words(wrap, 'rules', (copy, text) => {
+      before = copy.rules.map((x) => x.text);
       const i = indexOf(copy.rules, rule);
       if (i < 0) throw new Error('This line is gone. Someone else may have deleted it.');
       if (!text || copy.rules[i].text === text) return false;
       copy.rules[i].text = text;
       return true;
-    });
-    // Runs behind the save just asked for, and says what became of it.
-    wrap.settle = async () => {
-      const before = texts();
-      const text = joined();
-      const answer = await post('rules', (copy) => Promise.resolve(copy)).catch(() => null);
-      if (!answer || !answer.rules.some((x) => x.text === text)) return;
-      rule.text = text;
-      adopt();
-      draw();
-      written(before);
-    };
+    }, () => { adopt(); draw(); written(before); });
+    // Behind the save just asked for, so it resolves once that is done with.
+    wrap.settle = () => post('rules', (copy) => Promise.resolve(copy)).catch(() => null);
     wrap.addEventListener('focusout', (e) => {
       if (wrap.contains(e.relatedTarget)) return;
       // What p.words listens for, which a box of two fields never gets by itself.
       wrap.dispatchEvent(new FocusEvent('blur'));
-      if (wrap.value !== rule.text) wrap.settle();
     });
     wrap.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.isComposing) return;

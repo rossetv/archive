@@ -54,7 +54,7 @@ export function goTo(root, { y, rows }, box = null) {
 }
 
 // Whether next, as parse() gives it, is still Activity.
-export const ours = (next) => ['activity', 'review'].includes(next.name);
+export const ours = (next) => Boolean(next.route) && ['activity', 'review'].includes(next.name);
 
 // Back and Forward move the old page's scroll before it is taken down, so the place is kept here, ahead of that.
 export function onPopstate() {

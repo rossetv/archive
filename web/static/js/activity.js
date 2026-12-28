@@ -285,13 +285,15 @@ function home() {
 // was made over the desk, the list, the Library or a document, that is gone back to.
 export async function close() {
   const mine = A.st;
-  if (!mine?.grown.length || mine.closing) return;
+  // On the way to the desk, the address may still name what has closed, or has yet to open.
+  if (!mine || mine.closing || !(mine.grown.length || mine.home)) return;
   mine.closing = true;
   // Should the step never come.
   setTimeout(() => { mine.closing = false; }, 1000);
   await uncovered();
   if (A.st !== mine) return;
-  if (history.state?.desk || history.state?.from) { history.back(); return; }
+  // From the Library or a document: back there, unless the desk was asked for.
+  if (history.state?.desk || (history.state?.from && !mine.home)) { history.back(); return; }
   mine.closing = false;
   home();
 }
@@ -331,8 +333,8 @@ function onActivityLink(e) {
   if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !e.target.closest('a[href="#/activity"]') || !A.st) return;
   e.preventDefault();
   A.st.settled = 0;
-  if (A.st.grown.length) {
-    // Through everything that is open.
+  if (A.st.grown.length || target().kind !== 'desk') {
+    // Through everything that is open, or still to open.
     A.st.home = true;
     close();
   } else redraw();

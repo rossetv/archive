@@ -55,6 +55,8 @@ const go = (page, hash) => page.evaluate((to) => { location.hash = to; }, hash);
 const lately = (page) => page.getByRole('button', { name: 'Everything lately' });
 const outOfReach = (page) => lately(page).evaluate((button) => Boolean(button.closest('[inert]')));
 const tab = (page) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity' });
+// A narrow window has no room for the tabs beside what is open.
+const toTheDesk = (page) => tab(page).or(page.locator('.nav a[data-tab="activity"]')).first().evaluate((a) => a.click());
 const paperId = async (page) => (await (await page.request.get('/api/documents')).json()).documents[0].id;
 
 test('what stands in the pile’s place is the first that applies, and the line says what needs the person', async ({ page }) => {
@@ -188,13 +190,82 @@ test('the tab leads from anything open to the desk, and starts it anew', async (
   await go(page, `#/activity/paper/${paper}`);
   await expect(open(page)).toHaveCount(2);
   await page.evaluate(async () => (await window.appModule('activity/ui.js')).settled(1));
-  // A narrow window has no room for the tabs beside what is open.
-  await tab(page).or(page.locator('.nav a[data-tab="activity"]')).first().evaluate((a) => a.click());
+  await toTheDesk(page);
   await at(page, '#/activity');
   await expect(open(page)).toHaveCount(0);
   expect(await page.evaluate(async () => (await window.appModule('activity/ui.js')).A.st.settled)).toBe(0);
   await page.goBack();
   await at(page, '#/library');
+});
+
+test('the tab ends on a desk that still opens, when only a paper is left of what was open over the list', async ({ page }) => {
+  await desk(page);
+  await page.goto('/#/library');
+  const paper = await paperId(page);
+  await go(page, '#/activity');
+  await lately(page).click();
+  await expect(open(page)).toHaveCount(1);
+  await go(page, `#/activity/paper/${paper}`);
+  await expect(open(page)).toHaveCount(2);
+  await go(page, `#/doc/${paper}`);
+  await expect(title(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(open(page)).toHaveCount(1);
+  await toTheDesk(page);
+  await at(page, '#/activity');
+  await expect(open(page)).toHaveCount(0);
+  await lately(page).click();
+  await expect(open(page).and(page.locator('.of-lately'))).toBeVisible();
+  await at(page, '#/activity/lately');
+});
+
+test('the tab ends on the desk from papers gone through from the Library, which the cross leads back to', async ({ page }) => {
+  await desk(page, { needs_look_total: 1 });
+  await page.goto('/#/library');
+  await expect(page).toHaveTitle('Library · Archive');
+  const fromLibrary = () => page.evaluate(async () => {
+    (await window.appModule('review/pile.js')).openReview((hash) => { location.hash = hash; });
+  });
+  await fromLibrary();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await at(page, '#/library');
+  await expect(page).toHaveTitle('Library · Archive');
+  await fromLibrary();
+  await expect(open(page)).toHaveCount(1);
+  await toTheDesk(page);
+  await at(page, '#/activity');
+  await expect(open(page)).toHaveCount(0);
+  await lately(page).click();
+  await expect(open(page).and(page.locator('.of-lately'))).toBeVisible();
+});
+
+test('the tab pressed before the first answer is in leaves nothing to open over the desk', async ({ page }) => {
+  await desk(page);
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route('**/api/activity**', async (route) => { await held; await route.fallback(); });
+  const asked = page.waitForRequest('**/api/activity**');
+  await page.goto('/#/activity/lately');
+  await asked;
+  await toTheDesk(page);
+  answer();
+  await at(page, '#/activity');
+  await expect(title(page)).toBeVisible();
+  await expect(lately(page)).toBeVisible();
+  await expect(open(page)).toHaveCount(0);
+  await lately(page).click();
+  await expect(open(page).and(page.locator('.of-lately'))).toBeVisible();
+});
+
+test('an address under Activity that leads nowhere is leaving it, and the pile is asked', async ({ page }) => {
+  await desk(page, { needs_look_total: 1 });
+  await page.goto('/#/activity');
+  await expect(title(page)).toBeVisible();
+  await page.evaluate(() => { window.asks = 0; window.mayLeave = () => { window.asks++; return false; }; });
+  await go(page, '#/activity/a/b/c');
+  await expect.poll(() => page.evaluate(() => window.asks)).toBe(1);
+  await at(page, '#/activity');
+  await expect(title(page)).toBeVisible();
 });
 
 test('what is open holds the keyboard, and gives it back to what was pressed', async ({ page }) => {
@@ -227,7 +298,13 @@ test('the pile grows where it lies: its field keeps the text, the keyboard and t
   await page.goto('/#/activity');
   const field = page.getByRole('textbox', { name: 'Answer' });
   await field.fill('Globex Gas');
-  await field.evaluate((el) => { el.setSelectionRange(2, 4); el.was = true; });
+  await field.evaluate((el) => {
+    el.setSelectionRange(2, 4);
+    el.was = true;
+    // A field taken out and put back shuts a phone's keyboard, though it looks untouched.
+    el.blurred = 0;
+    el.addEventListener('blur', () => { el.blurred++; });
+  });
   const kept = () => page.evaluate(() => {
     const el = document.activeElement;
     return { was: el.was, value: el.value, from: el.selectionStart, to: el.selectionEnd };
@@ -246,6 +323,7 @@ test('the pile grows where it lies: its field keeps the text, the keyboard and t
     await at(page, '#/activity');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(await kept()).toEqual(same);
+    expect(await field.evaluate((el) => el.blurred)).toBe(0);
   }
   // Its cross takes the keyboard, and the field gets it back.
   await page.getByRole('button', { name: 'See it larger' }).click();

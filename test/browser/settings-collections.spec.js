@@ -473,10 +473,14 @@ test('Enter pressed twice adds one rule, and one collection without a complaint'
   await panel.getByRole('button', { name: 'New collection' }).click();
   const name = panel.locator('.new-one').getByRole('textbox', { name: 'Name' });
   await name.fill('Attic');
+  // Held, so that the second press comes while the first save is still on its way and the field still there.
+  const made = await holdSaves(page, '**/api/collections');
   await name.press('Enter');
   await name.press('Enter');
+  made.release();
   await expect(panel.getByRole('button', { name: /^Attic/ })).toBeVisible();
   await expect(panel.getByRole('alert')).toHaveCount(0);
+  expect(made.sent).toHaveLength(1);
 });
 
 test('a save that got no answer goes on from where it was started once tried again', async ({ page, expectError }) => {

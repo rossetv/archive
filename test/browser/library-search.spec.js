@@ -296,3 +296,13 @@ test('after a reload a search keeps its year as words are added to it', async ({
   await expect(page).toHaveURL(/q=boiler\+service/);
   await expect(chip(page, '2025')).toBeVisible();
 });
+
+test('on a phone turned on its side a very long reading starts on the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  const box = await open(page);
+  await box.fill('what did the letter from the water company say about the new tariff and when it starts '.repeat(3).slice(0, 200));
+  const reading = panel(page).getByRole('option').first();
+  await expect(reading).toBeVisible();
+  expect((await panel(page).boundingBox()).y).toBeGreaterThanOrEqual(0);
+  await expect(reading.locator('.what')).toContainText('tariff');
+});

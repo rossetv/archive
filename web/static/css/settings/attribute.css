@@ -1,33 +1,53 @@
-/* not yet on the board */
-/* An attribute's page sits under the list, so its way back shows at every width. */
-.s-back.sub { display: inline-flex !important; }
-@media (width >= 900px) { .s-back.sub { margin-top: calc(-1 * var(--space-12)); } }
-.attr-head { flex-wrap: nowrap; align-items: flex-start; }
-@media (width < 700px) { .attr-head { align-items: flex-end; } }
-.attr-values th.of { width: 100%; }
-.attr-more { border-top: 1px solid var(--colour-line); }
-.attr-more summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); min-height: var(--size-touch); padding: var(--space-10) var(--space-16); font-size: var(--font-size-callout); color: var(--colour-text-secondary); cursor: pointer; list-style: none; }
-.attr-more summary::-webkit-details-marker { display: none; }
-.attr-more summary svg { flex: none; }
-.attr-more[open] summary svg { rotate: 180deg; }
-@media (hover: hover) { .attr-more summary:hover { color: var(--colour-text-primary); } }
-/* A long collection's name wraps in its chip, or it would push the page sideways on a phone. */
-.attr-more .srow .control { min-width: 0; }
-.attr-more .chip { max-width: 100%; height: auto; min-height: var(--size-control-small); padding-block: var(--space-4); white-space: normal; text-align: left; line-height: var(--line-height-snug); }
-.chips { display: flex; flex-wrap: wrap; gap: var(--space-8); }
-.chips[hidden] { display: none; }
-/* What else a value is written as, or an account's IDs. */
-.also { display: flex; align-items: center; gap: var(--space-4); max-width: 100%; margin-top: var(--space-2); font-size: var(--font-size-footnote); line-height: var(--line-height-snug); color: var(--colour-text-tertiary); text-align: left; }
-.also svg { flex: none; }
-@media (hover: hover) { .also:hover { color: var(--colour-text-primary); } }
-@media (pointer: coarse) { .also { min-height: 32px; } }
-.tbl .chips { margin-top: var(--space-6); }
-/* A long name wraps in its chip, or it would push the row's menu off a phone. */
-.tbl .chip { height: auto; min-height: var(--size-control-small); padding-block: var(--space-4); white-space: normal; text-align: left; line-height: var(--line-height-snug); }
-.lost-rule .adv-k { margin-top: 0; }
-.lost-rule .adv-fix { display: flex; align-items: flex-start; gap: var(--space-12); font-size: var(--font-size-callout); line-height: var(--line-height-body); }
-.lost-rule .adv-fix span { flex: 1; min-width: 0; }
-.by-archive { padding: var(--space-14) var(--space-16); font-size: var(--font-size-callout); line-height: var(--line-height-body); color: var(--colour-text-secondary); }
-.sgroup-h .subt a { text-decoration: underline; text-underline-offset: 0.2em; }
-/* The offer to check the filed ones stands by the Rule's heading, under it where there is no room. */
-.rules-list > .sgroup-h { flex-wrap: wrap; }
+/* A detail's own page on Filing's side, and the names it knows. */
+.p-filing .sb-rule { width: 100%; min-height: 88px; field-sizing: content; resize: vertical; }
+.p-filing .sb-rule-box, .p-filing .sb-pairs, .p-filing .sb-where { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
+.p-filing .sb-rule-box, .p-filing .sb-where { gap: var(--space-10); }
+.p-filing .sb-advised:not(:has(> :not(:empty))) { display: none; }
+.p-filing .sb-advised { min-width: 0; }
+.p-filing .sb-pair { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); min-height: 36px; }
+.p-filing .sb-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+
+/* What a delete or a merge takes, inside its question. */
+.p-filing .sb-loss { display: grid; gap: var(--space-6); overflow-wrap: anywhere; }
+.p-filing .sb-titles { margin: 0; padding: 0; list-style: disc inside; color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
+.p-filing .sb-titles li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-filing .sb-lost .btn { margin-left: var(--space-4); }
+.p-filing .asked .panel-foot .btn.sb-long { height: auto; min-height: var(--size-control); max-width: 100%; padding-block: var(--space-6); line-height: var(--line-height-snug); white-space: normal; overflow-wrap: anywhere; }
+
+.p-filing .sb-values { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
+.p-filing .sb-values .side-head h4 { flex: 1; }
+.p-filing .sb-values .find { max-width: 170px; }
+.p-filing .sb-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
+.p-filing .names { margin: 0; padding: 0; list-style: none; }
+.p-filing .names li { border-top: 1px solid var(--colour-line); }
+.p-filing .names li:not(.sb-editing) > button { display: flex; align-items: center; gap: var(--space-10); width: 100%; height: 42px; text-align: left; }
+.p-filing .names li:not(.sb-editing) > button:hover { background: var(--colour-fill-hover); }
+.p-filing .names b { flex: 0 1 auto; min-width: 0; font-weight: var(--font-weight-medium); }
+.p-filing .names small { flex: 0 1 auto; min-width: 0; color: var(--colour-text-tertiary); font-size: var(--font-size-footnote); }
+.p-filing .names button > span:last-child { flex: none; margin-left: auto; color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
+.p-filing .names .check { width: 20px; height: 20px; margin: 0; color: var(--colour-on-accent); }
+.p-filing .names .sb-editing > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-10); padding: var(--space-10) 0 var(--space-12); }
+.p-filing .sb-edit { display: flex; align-items: center; gap: var(--space-6); }
+.p-filing .sb-edit .field:first-child { flex: 1; min-width: 0; }
+/* A select is as wide as its longest name, unless it is held. */
+.p-filing .sb-edit select.field { flex: none; width: 160px; }
+.p-filing .sb-also { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.p-filing .sb-also .chip { max-width: 100%; }
+.p-filing .sb-picked { position: sticky; top: -20px; z-index: 1; display: flex; align-items: center; gap: var(--space-8); min-height: 44px; background: var(--panel); font-size: var(--font-size-callout); }
+.p-filing .sb-picked > span { flex: 1; }
+.p-filing .sb-picked select.field { flex: none; width: 195px; }
+
+@media (width < 900px) {
+  .p-filing .sb-picked { top: 0; flex-wrap: wrap; }
+}
+@media (width < 700px) {
+  .p-filing .sb-pair { flex-wrap: wrap; }
+  .p-filing .sb-values .find { width: 116px; }
+  .p-filing .sb-edit { flex-wrap: wrap; }
+  .p-filing .sb-edit .field:first-child { flex: 1 0 100%; }
+  .p-filing .sb-edit select.field { flex: 1; width: auto; min-width: 0; }
+  .p-filing .sb-edit .round { width: var(--size-touch); height: var(--size-touch); }
+}
+@media (pointer: coarse) {
+  .p-filing .names li:not(.sb-editing) > button { height: 48px; }
+}

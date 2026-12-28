@@ -1,5 +1,4 @@
 /* The line on top of Filing, what it asks and suggests, and the clashes marked on the sheet. */
-.p-filing .tell-box.waiting:empty { display: block; height: 64px; }
 .p-filing .tell-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); }
 .p-filing .tell-line .tell { flex: 1 1 320px; margin: 0; }
 .p-filing .tell-line .tell .field { height: var(--size-control-sheet); padding-right: 54px; padding-left: var(--space-20); border-radius: 24px; font-size: var(--font-size-headline); }
@@ -86,7 +85,6 @@
   .p-filing .proposal { grid-template-columns: 1fr; gap: var(--space-16); }
 }
 @media (width < 700px) {
-  .p-filing .tell-box.waiting:empty { height: 54px; }
   .p-filing .tell-line .tell { flex-basis: 100%; }
   .p-filing .tell-box .proposal .whens { flex-direction: column; align-items: flex-start; gap: var(--space-6); }
   .p-filing .proposal .when:is(:first-of-type, :last-of-type) > span > b { border-radius: var(--radius-pill); }

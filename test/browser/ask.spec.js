@@ -314,16 +314,24 @@ test('the way to add the words as they are is there while anything waits', async
   expect((await rules(page)).includes('Keep titles short')).toBe(false);
 });
 
-test('the line is drawn only once it is known whether an AI works, and nothing moves as it comes', async ({ page }) => {
+test('with no working AI the sheet is first shown where it stays, under what the line says', async ({ page, standin }) => {
+  await home(page);
+  await standin.control('/ai', { mode: 'badkey' });
+  await api(page, 'post', '/api/settings/ai/test', { provider: 'openai' });
+  await page.goto('/#/library');
   const free = await hold(page, '**/api/rule-advice?list=filing');
+  const read = page.waitForResponse('**/api/rules');
   await page.goto('/#/settings/rules');
-  const space = page.locator('.tell-box');
-  await expect(space).toHaveClass(/waiting/);
-  await expect(box(page)).toHaveCount(0);
-  const before = await space.boundingBox();
+  await (await read).finished();
+  const sheet = page.locator('.sheet-of');
+  // The sheet waits for the same read: shown before it, the line under it would push it down.
+  await expect(sheet).toBeHidden();
   free();
-  await expect(box(page)).toBeVisible();
-  expect((await space.boundingBox()).height).toBe(before.height);
+  await expect(page.getByText('No AI is working, so what you write is added word for word.')).toBeVisible();
+  await expect(sheet).toBeVisible();
+  const at = (await sheet.boundingBox()).y;
+  const hint = await page.locator('.tell-line > .hint').boundingBox();
+  expect(at).toBeGreaterThanOrEqual(hint.y + hint.height);
 });
 
 test('with no known price the cost is said to be unknown and the button carries no figure', async ({ page }) => {

@@ -75,6 +75,29 @@ test.describe('a clash with a suggestion', () => {
     expect((await texts(page))[4]).not.toBe(before[4]);
     await press(foot(page), 'Put the wording back');
     await expect.poll(() => texts(page)).toEqual(before);
+    // The words are checked again, so the server knows of the clash once more and the sheet marks it. Waited for
+    // there first: the mark flashes up from what the page held until the sheet has read anew.
+    await expect.poll(async () => (await pairsOf(page)).length, { timeout: 15_000 }).toBe(1);
+    await expect(clash(page, 5, 3)).toBeVisible();
+  });
+
+  test('a line saved on its own has its clash opened under it, and the keyboard stays where it is', async ({ page }) => {
+    await page.goto('/#/library');
+    await store(page, { end: ['Write titles in capitals.'] });
+    await open(page);
+    let free;
+    const held = new Promise((resolve) => { free = resolve; });
+    await page.route('**/api/rule-advice/check', async (route) => { await held; await route.fallback(); });
+    await page.getByRole('textbox', { name: 'Tell Archive how to file, in your own words' }).fill('Never use capitals.');
+    await press(page, 'Add as written');
+    await expect(rows(page).first()).toContainText('Never use capitals.');
+    await edit(page, 3).click();
+    await words(page).fill('Still typing');
+    free();
+    await expect(clash(page, 1, 12)).toHaveAttribute('aria-expanded', 'true', { timeout: 20_000 });
+    await expect(clash(page, 12, 1)).toHaveAttribute('aria-expanded', 'false');
+    await expect(words(page)).toBeFocused();
+    await expect(words(page)).toHaveValue('Still typing');
   });
 
   test('keeping both stores no line and takes the clash off the count', async ({ page }) => {

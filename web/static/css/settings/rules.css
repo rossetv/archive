@@ -52,7 +52,6 @@
 .p-filing .sheet-of .adv .badge { background: var(--colour-mark); color: var(--colour-ink); }
 .p-filing .sheet-of .adv-acts { gap: var(--space-4) var(--space-14); margin: 0; margin-top: var(--space-8); }
 .p-filing .sheet-of .adv-acts .btn { height: auto; padding: 0; background: none; box-shadow: none; }
-.p-filing .sheet-of .clash-own .btn { height: var(--size-control); }
 
 @media (prefers-reduced-motion: no-preference) {
   .p-filing .sb-line.fresh { animation: sb-fresh 1600ms var(--easing-out); }

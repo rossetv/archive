@@ -51,13 +51,17 @@ test('a line’s title and button lead to its rule', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`${to[3]}$`));
 });
 
-test('a clash that cannot be read says so', async ({ page, expectError }) => {
+test('a clash that cannot be read says so, and Try again opens it', async ({ page, expectError }) => {
   const [clash] = (await activity(page)).rules_need;
   // The line on top, the sheet and the tile behind them read the advice.
   for (let read = 0; read < 3; read += 1) expectError(500, '/api/rule-advice');
-  await page.route('**/api/rule-advice?*', (route) => route.fulfill({ status: 500, json: {} }));
+  let down = true;
+  await page.route('**/api/rule-advice?*', (route) => (down ? route.fulfill({ status: 500, json: {} }) : route.continue()));
   await page.goto(`/#/settings/rules/${clash.id}`);
   await expect(page.locator('.toast')).toContainText('couldn’t be read');
+  down = false;
+  await page.locator('.toast').getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('button', { name: 'Clashes with line 5' })).toHaveAttribute('aria-expanded', 'true');
 });
 
 for (const [what, id, said] of [['clash', '998-999', 'That clash is settled already.'], ['line', '999', 'That line is gone.']]) {

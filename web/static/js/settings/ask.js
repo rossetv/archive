@@ -76,9 +76,11 @@ function changes(was, now) {
   return lines;
 }
 
-// The page this was part of is gone; nothing is left that calls it.
-export function ask() {
-  return { listsChanged() {} };
+const looks = new WeakMap();
+// Whether an AI works, read once for the line in el: the sheet waits for it too, so that the two are drawn at once.
+export function firstLook(el) {
+  if (!looks.has(el)) looks.set(el, api.get('/api/rule-advice?list=filing').catch(() => null));
+  return looks.get(el);
 }
 
 export function askLine(el, p, { instructions, added, attributesChanged }) {
@@ -614,13 +616,11 @@ export function askLine(el, p, { instructions, added, attributesChanged }) {
   p.dirty(() => state === 'question' || state === 'card');
 
   // Nothing is drawn until it is known whether an AI works, so that no button changes under the finger.
-  el.classList.add('waiting');
-  const draw = () => {
-    el.classList.remove('waiting');
+  firstLook(el).then((r) => {
+    noAI = r ? !r.ready : false;
     paint();
     el.replaceChildren(root);
-  };
-  api.get('/api/rule-advice?list=filing').then((r) => { noAI = !r.ready; draw(); }, draw);
+  });
 
   // Called when the instructions change, and with the new list when the details do.
   return { listsChanged: (attributes) => recheck?.(attributes) };

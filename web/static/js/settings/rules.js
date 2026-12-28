@@ -6,6 +6,7 @@ import * as reads from './reads.js';
 import { held, post, saveNow } from './save.js';
 import { advice, noteSaved, tellCount } from './advice.js';
 import { pairAdvice } from './clash.js';
+import { firstLook } from './ask.js';
 import { reorder } from './reorder.js';
 import { ask as askFiled, offer } from './reprocess.js';
 
@@ -41,10 +42,11 @@ function marked(text, quote, at) {
 // The name of the page before the sheet, which other modules may still import.
 export function rules() {}
 
-export async function sheet(el, p, { arg, changed } = {}) {
+export async function sheet(el, p, { arg, changed, askBox } = {}) {
   // What is asked about after the panel has closed, which takes its own questions with it, is asked over the page.
   const asking = { ...p.ctx, sheet: (content, options) => (p.open ? p.ctx.sheet(content, options) : overlaySheet(content, options)) };
-  await reads.rules();
+  // The line on top says at once whether an AI works, or it would push the sheet down as that came.
+  await Promise.all([reads.rules(), askBox && firstLook(askBox)]);
   const first = held('rules');
   const { defaults, max, max_length: most } = first;
   let list = first.rules;
@@ -84,14 +86,26 @@ export async function sheet(el, p, { arg, changed } = {}) {
     changed?.();
   };
 
-  // New words are checked by the AI once, and offered for the documents already filed; a move or a delete is neither.
-  const written = (before) => {
+  // Every wording the advice has been given at this visit, and the one line just saved on its own.
+  const judged = new Set(first.rules.map((r) => r.text));
+  let lone = null;
+  // New words are checked once. Words that stood here before, as an undo brings back, are read anew: the advice
+  // would else take what it last heard of them for today's.
+  const check = (before) => {
     const made = texts().filter((t) => !before.includes(t));
-    tellCount();
-    if (!made.length) return;
+    if (!made.length) return made;
     noteSaved('filing', before, texts());
+    if (made.length === 1) [lone] = made;
+    if (made.some((t) => judged.has(t))) advised.forget();
+    for (const t of [...before, ...texts()]) judged.add(t);
     advised.load();
-    offer(asking, { subject: { rules: made }, at: p.open ? slot : undefined });
+    return made;
+  };
+  // And offered for the documents already filed; a move or a delete is neither.
+  const written = (before) => {
+    tellCount();
+    const made = check(before);
+    if (made.length) offer(asking, { subject: { rules: made }, at: p.open ? slot : undefined });
   };
 
   // change(copy) is made on the newest list; show() draws it here at once.
@@ -224,7 +238,12 @@ export async function sheet(el, p, { arg, changed } = {}) {
   });
   const back = pairs.foot?.();
   if (back) settled.append(back);
-  const advised = advice('filing', (found) => pairs.set(found), 'line', { flat: true });
+  const advised = advice('filing', (found) => {
+    pairs.set(found);
+    // A line saved on its own has its clash opened under it.
+    const rule = lone && list.find((x) => x.text.trim() === lone);
+    if (rule && pairs.show(null, rule)) lone = null;
+  }, 'line', { flat: true });
   p.onClose(() => advised.stop());
 
   /* ---------- the lines ---------- */
@@ -405,16 +424,22 @@ export async function sheet(el, p, { arg, changed } = {}) {
   queueMicrotask(sized);
 
   // From Activity, or the address: the clash or the line named.
-  advised.load().then((read) => {
+  // Said of an address that could not be opened.
+  let notice;
+  p.onClose(() => notice?.close());
+  const openNamed = (read) => {
     if (!arg || !p.open) return;
     const clash = arg.includes('-');
     const rule = clash ? pairs.show(arg) : list.find((x) => String(x.id) === arg);
-    if (!rule) {
-      p.ctx.toast(clash && read === false ? 'The AI’s advice couldn’t be read, so the clash can’t be opened.' : clash ? 'That clash is settled already.' : 'That line is gone.', { kind: clash && read === false ? 'bad' : undefined });
-      return;
-    }
-    if (clash) rowOf.get(rule).el.scrollIntoView({ block: 'start' });
-  });
+    if (rule) {
+      if (clash) rowOf.get(rule).el.scrollIntoView({ block: 'start' });
+    } else if (clash && read === false) {
+      notice = p.ctx.toast('The AI’s advice couldn’t be read, so the clash can’t be opened.', {
+        kind: 'bad', action: { label: 'Try again', fn: () => advised.load().then(openNamed) },
+      });
+    } else p.ctx.toast(clash ? 'That clash is settled already.' : 'That line is gone.');
+  };
+  advised.load().then(openNamed);
   const wanted = arg && !arg.includes('-') && list.find((x) => String(x.id) === arg);
   if (wanted) openLine(wanted, false).then(() => queueMicrotask(() => { sized(); openNode?.scrollIntoView({ block: 'center' }); }));
 
@@ -426,8 +451,7 @@ export async function sheet(el, p, { arg, changed } = {}) {
       await post('rules', () => Promise.resolve(now));
       adopt();
       draw();
-      noteSaved('filing', before, texts());
-      advised.load();
+      check(before);
       rowOf.get(list[0])?.el.classList.add('fresh');
     },
     // The instructions a run is going through cannot be checked again while it does.

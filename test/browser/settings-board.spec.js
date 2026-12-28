@@ -318,7 +318,7 @@ test('Back with something typed in the mailbox form asks, a second Back keeps it
 const look = (page, root) => page.evaluate((sel) => {
   const WANTED = ['display', 'color', 'backgroundColor', 'backgroundImage', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle',
     'lineHeight', 'letterSpacing', 'textTransform', 'textAlign', 'margin', 'padding', 'border', 'borderRadius', 'boxShadow', 'opacity', 'transform'];
-  const name = (el) => (el === document.body ? 'body' : `${name(el.parentElement)}>${el.localName}${el.classList.length ? `.${el.classList[0]}` : ''}`);
+  const name = (el) => (el === document.body ? 'body' : `${name(el.parentElement)}>${el.localName}${[...el.classList].filter((c) => c !== 'fresh').slice(0, 1).map((c) => `.${c}`).join('')}`);
   return [...document.querySelector(sel).querySelectorAll('*')].flatMap((el) => {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height || el.closest('.toasts, #savepill, .spanel, .sb-scrim, .vh')) return [];

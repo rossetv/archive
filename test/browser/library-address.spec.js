@@ -388,12 +388,12 @@ test('Keep editing keeps the address, after "Put away" has stepped back', async 
   await expect(desk(page)).toBeVisible();
   await at(page, /^#\/library$/);
 
-  await page.evaluate(() => { location.hash = '#/settings/rules'; });
-  await page.getByRole('button', { name: /^Edit instruction 1: / }).click();
-  await page.getByRole('textbox', { name: 'Instruction 1', exact: true }).fill('Bills: Tag boat papers.');
+  await page.evaluate(() => { location.hash = '#/settings/email'; });
+  await page.getByRole('button', { name: 'Change', exact: true }).click();
+  await page.getByLabel('Folder').fill('Half typed');
   await page.goBack();
   await page.getByRole('button', { name: 'Keep editing' }).click();
-  await expect.poll(() => hash(page)).toBe('#/settings/rules');
+  await expect.poll(() => hash(page)).toBe('#/settings/email');
 });
 
 test('"Put away" and Esc bring the desk back to where it was scrolled', async ({ page }) => {

@@ -132,11 +132,11 @@ test('the tick is out of the way until pointed at, and a touch screen waits for 
 
 test('a line keeps its names after a visit to Settings', async ({ page }) => {
   // Settings' styles stay loaded once its panels have been seen.
-  for (const panel of ['filing', 'collections', 'email']) {
+  for (const panel of ['rules', 'collections', 'email']) {
     await page.goto(`/#/settings/${panel}`);
     await expect(page.locator('.spanel')).toBeVisible();
   }
-  await show(page, [{ collection: { id: 9, name: 'Car' } }], '/#/library?sort=newest&view=lines');
+  await show(page, [{ type: undefined, people: [], collection: { id: 9, name: 'Car' } }], '/#/library?sort=newest&view=lines');
   await expect(card(page, 1000).locator('.l-card-who')).toBeVisible();
   await expect(card(page, 1000).locator('.l-card-who')).toHaveText('Acme Energy · Car');
 });

@@ -187,13 +187,27 @@ for (const [name, opener] of [['its round button', /^See .* larger$/], ['"1 left
   });
 }
 
+test('what a click opened gives the keyboard back to what was clicked', async ({ page, standin }) => {
+  await asked(page, standin, 1, { ask: false });
+  await page.goto('/#/activity');
+  await expect(bar(page)).toBeVisible();
+  for (const opener of [/^See .* larger$/, 'Everything lately']) {
+    const from = page.getByRole('button', { name: opener });
+    await from.click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(from).toBeFocused();
+  }
+});
+
 test('the pile opened by a link, closed by Escape, leaves the keyboard on no answer', async ({ page, standin }) => {
   await asked(page, standin, 1, { ask: false });
   await page.goto('/#/review');
   await expect(bar(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(grown(page)).toHaveCount(0);
-  await expect(desk(page)).toBeFocused();
+  await expect(page.getByRole('button', { name: /^See .* larger$/ })).toBeFocused();
 });
 
 test.describe('an old link opened signed out', () => {

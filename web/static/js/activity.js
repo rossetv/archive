@@ -57,13 +57,17 @@ export async function render(root, params, ctx) {
     grown: [], stands: null, since: 0,
     // The held email on top.
     letter: undefined,
-    // How much this person has settled; the place as last kept, and the thing last pressed.
-    settled: settled || 0, kept, pressed: null };
+    // How much this person has settled; the place as last kept, the thing last pressed and what was last clicked.
+    settled: settled || 0, kept, pressed: null, clicked: null };
   const mine = A.st;
   mine.desk = emptyDesk(waiting());
   mine.root.append(mine.desk);
   root.append(mine.root);
-  root.addEventListener('click', (e) => { if (A.st) A.st.pressed = nameOf(e.target) ?? A.st.pressed; }, true);
+  root.addEventListener('click', (e) => {
+    if (!A.st) return;
+    A.st.pressed = nameOf(e.target) ?? A.st.pressed;
+    A.st.clicked = { el: e.target.closest(REACHABLE), at: e.timeStamp };
+  }, true);
   document.addEventListener('click', onActivityLink);
   document.addEventListener('keydown', onEscape);
   addEventListener('popstate', leaving);
@@ -183,7 +187,9 @@ function open({ kind, params }, { over, fresh, quiet }) {
   }
   // "Everything lately" asked for from a group of notes grows out of it, and goes back to it.
   if (kind === 'lately' && fresh) params = { group: mine.wish?.group };
-  const at = document.activeElement;
+  // Safari gives a clicked button no focus, so a click just made says what was pressed.
+  const { clicked } = mine;
+  const at = clicked?.el && performance.now() - clicked.at < 1000 ? clicked.el : document.activeElement;
   const view = { kind, params, part, over, opener: mine.root.contains(at) ? at : null, name: at?.dataset.f };
   newlyThere();
   if (kind === 'pile') {
@@ -265,7 +271,7 @@ function giveBack({ kind, part, params, opener, name }) {
   const from = part?.from(params, within);
   const to = can(opener) || (name && can(within.querySelector(`[data-f="${CSS.escape(name)}"]`)))
     || (from && (from.matches(REACHABLE) ? can(from) : [...from.querySelectorAll(REACHABLE)].find(can)))
-    || top?.box || heading();
+    || (kind === 'pile' && can(mine.pile.querySelector('.rv-look'))) || top?.box || heading();
   to.focus({ preventScroll: true });
 }
 

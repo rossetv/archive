@@ -1,233 +1,418 @@
+// AI: who does each of the three jobs, and the two keys that pay for it. A model is saved as soon as it is chosen; a
+// key is typed, tried and then saved.
 import { h } from '../dom.js';
-import { api, busy } from '../api.js';
-import { date, plural, sgroup, head, status, select, dialog, submitter, confirmDialog, addCleanup, savebar, reload } from './ui.js';
+import { api } from '../api.js';
+import { icon } from '../icons.js';
+import * as reads from './reads.js';
+import { held, saveNow, serverForm } from './save.js';
+import { confirmDialog, date, plural, say } from './ui.js';
+import { button, dot, item, part, textButton, tileHead, trouble } from './parts.js';
 
-const PROVIDERS = [['anthropic', 'Anthropic'], ['openai', 'OpenAI']];
-const STEPS = [
-  ['read', 'Read scans', 'Turns photos and scanned PDFs into text.'],
-  ['classify', 'File documents', 'Writes the title, date, collection and the attributes that are on.'],
-  ['embed', 'Search by meaning', 'Finds “car insurance” even when the page says “motor policy”. Changing it prepares every document again in the background; searching for words keeps working.'],
+const PROVIDERS = { anthropic: 'Anthropic', openai: 'OpenAI' };
+const JOBS = [
+  ['read', 'Reads your scans', 'Turns photos and paper into text'],
+  ['classify', 'Files your documents', 'Writes the title, date, folder and details'],
+  ['embed', 'Searches by meaning', 'Finds “boiler repair” when you type “heating”'],
 ];
+const OFF = 'Off: match words only';
+const LOADING = 'Loading models…';
+const UNLISTED = 'Couldn’t list models: check the key';
+const POLL_MS = 5000;
 
-// The last list each provider gave, shown on a later visit while it is asked again. Kept in the browser too,
-// so a reload shows a saved model by its name at once.
-const lastLists = {};
-try {
-  const kept = JSON.parse(localStorage.getItem('archive-models'));
-  const model = (m) => typeof m?.id === 'string' && typeof m.name === 'string' && Array.isArray(m.purposes);
-  for (const [p] of PROVIDERS) if (Array.isArray(kept?.[p]) && kept[p].every(model)) lastLists[p] = kept[p];
-} catch { /* private mode or not JSON: no lists yet */ }
-const keepLists = () => { try { localStorage.setItem('archive-models', JSON.stringify(lastLists)); } catch { /* lasts until reload */ } };
+const keyOf = (s, provider) => s[`${provider}_key`];
+const noKeys = (s) => !Object.keys(PROVIDERS).some((p) => keyOf(s, p).set);
+const plain = ({ provider, model }) => ({ provider, model });
+// The server's sentences point to this page, which is where they are read.
+const here = (text) => text.replace(/;\s*replace it in Settings, AI/, '').replace(/(in|under) Settings, AI/, 'here').replace(/([^.!?])$/, '$1.');
+const KEY_REFUSED = /refused the key|refused this key|key was refused|refused access/;
 
-// The save of a new key and the test after it can each start stopped documents again. No
-// number is given when the server withholds one: some are documents the person may not see.
-function startedAgain(restarts) {
-  if (restarts.some((r) => r && r.documents === undefined)) return ' Waiting documents were started again.';
-  const n = restarts.reduce((sum, r) => sum + (r?.documents || 0), 0);
-  return n ? ` ${plural(n, 'document', 'documents')} started again.` : '';
+// The save of a key and a test can each start stopped documents again. No number is given when the server withholds
+// one: some are documents the person may not see.
+function startedAgain(restarted) {
+  if (!restarted) return '';
+  if (restarted.documents === undefined) return ' Waiting documents were started again.';
+  return restarted.documents ? ` ${plural(restarted.documents, 'document', 'documents')} started again.` : '';
 }
 
-export async function ai(c, ctx) {
-  let s = await api.get('/api/settings/ai');
-  // The steps as they were when the page opened, which a save of them names.
-  const { version } = s;
-  const steps = JSON.parse(JSON.stringify({ read: s.read, classify: s.classify, embed: s.embed }));
-  const models = {};
-  const failedLists = new Set();
-  // Only a provider with a working key is asked, so a fresh install makes no model calls.
-  const usable = (provider) => Boolean(provider) && s[provider + '_key'].set && !s[provider + '_key'].needs_reentry;
-  const modelsFor = async (provider) => {
-    if (!usable(provider)) return [];
-    // The promise is kept, so two steps asking at once share one request.
-    if (!models[provider]) {
-      const asked = api.get('/api/ai/models?provider=' + provider).then((r) => {
+// The panel is taller while there is something to say above the jobs.
+let tall = false;
+
+export const tile = {
+  open: 'Open AI',
+  load: () => reads.ai(),
+  draw: (s, { state }) => {
+    const bad = state.problem?.state === 'bad' && state.problem.summary;
+    tall = Boolean(bad) || noKeys(s);
+    let [tone, word, line] = ['ok', 'Working', s.embed.provider ? 'Reads, files and searches' : 'Reads and files; searches by words'];
+    if (bad) [tone, word, line] = ['bad', 'Stopped', /model/.test(bad) ? here(bad) : KEY_REFUSED.test(bad) ? 'A key was refused' : /out of credit/.test(bad) ? 'Out of credit' : here(bad)];
+    else if (noKeys(s)) [tone, word, line] = ['warn', 'No key yet', 'Nothing is read without one'];
+    else if (!s.read.provider || !s.classify.provider) [tone, word, line] = ['warn', 'Not set up', 'Choose a model'];
+    return [tileHead('AI', h('p', { class: ['state', tone === 'bad' && 'bad'] }, dot(tone), word)), h('p', { class: 'sb-quiet', title: line }, line)];
+  },
+};
+
+export const panel = {
+  title: 'AI', sub: 'Archive pays for the AI with your own keys.', width: 900, height: () => (tall ? 700 : 560), styles: ['ai'],
+
+  async fill(p, arg) {
+    const health = () => reads.health().then((r) => r.parts.find((x) => x.key === 'ai'), () => undefined);
+    let [s, state] = await Promise.all([reads.ai(), health()]);
+    tall = state?.state === 'bad' || noKeys(s);
+
+    const usable = (provider) => Boolean(provider) && keyOf(s, provider).set && !keyOf(s, provider).needs_reentry;
+    // The names the server has seen a model listed under: all there is to show before a list comes.
+    const names = new Map();
+    const learn = () => { for (const [k] of JOBS) if (s[k].name) names.set(`${s[k].provider}/${s[k].model}`, s[k].name); };
+    learn();
+    const named = ({ provider, model }) => names.has(`${provider}/${model}`) && `${PROVIDERS[provider]} · ${names.get(`${provider}/${model}`)}`;
+
+    /* ---------- the providers' lists ---------- */
+
+    // A provider's models, or 'failed'; nothing yet while it is asked.
+    const lists = {};
+    const asked = {};
+    // Only a provider with a working key is asked, so a fresh install makes no model calls.
+    const list = (provider) => {
+      asked[provider] ??= api.get(`/api/ai/models?provider=${provider}`).then((r) => r.models, () => 'failed');
+      const mine = asked[provider];
+      return mine.then((got) => {
         // A key replaced or removed meanwhile has had its list forgotten.
-        if (models[provider] === asked) { lastLists[provider] = r.models; keepLists(); }
-        return r.models;
-      }, () => { if (models[provider] === asked) failedLists.add(provider); return []; });
-      models[provider] = asked;
-    }
-    return models[provider];
-  };
-  // The banner and the health pill say how the keys are doing, which most calls here change.
-  // Never waited for: an answer that does not come must not hold the page.
-  const refresh = () => { ctx.refreshMe().catch(() => {}); };
-  const bar = savebar(ctx, async () => {
-    if (!steps.read.model || !steps.classify.model) throw new Error('Choose a provider and model for Read scans and for File documents.');
-    if (steps.embed.provider && !steps.embed.model) throw new Error('Choose a model for search by meaning, or turn it off.');
-    s = await api.put('/api/settings/ai', { version, read: steps.read, classify: steps.classify, embed: steps.embed });
-    refresh();
-  }, () => reload(ctx), () => steps);
-
-  const keyRows = {};
-  const redrawKeys = () => Object.values(keyRows).forEach((r) => r.draw());
-  // A replaced or removed key may offer other models.
-  const forgetModels = (provider) => { delete models[provider]; delete lastLists[provider]; keepLists(); failedLists.delete(provider); };
-
-  const keyRow = (provider, label) => {
-    const k = () => s[provider + '_key'];
-    const row = h('div', { class: 'srow key' });
-    let result;
-    // One line says how the key is doing: the newest test, or the last failure until there is one.
-    const test = async (saved) => {
-      result.replaceChildren();
-      // The test says nothing of a restart while reading cannot resume, and then neither does the save's.
-      try { const r = await api.post('/api/settings/ai/test', { provider }); result.replaceChildren(status(r.ok ? 'ok' : 'bad', r.message + (r.restarted ? startedAgain([saved, r.restarted]) : ''))); } catch (err) { result.replaceChildren(status('bad', err.message)); }
-      refresh();
+        if (asked[provider] !== mine) return 'gone';
+        lists[provider] = got;
+        if (got !== 'failed') for (const m of got) names.set(`${provider}/${m.id}`, m.name);
+        drawJobs();
+        return got;
+      });
     };
-    const draw = () => {
-      const st = k();
-      const line = !st.set ? 'No key saved' : st.needs_reentry ? 'Saved, but it needs to be entered again' : `Saved ${date(st.set_at)}`;
-      result = h('span', { role: 'status' }, st.last_status && status('bad', st.last_status));
-      // A step's model is what there is to ask; with none, only the key is checked.
-      const free = !['read', 'classify', 'embed'].some((step) => s[step].provider === provider);
-      row.replaceChildren(
-        h('div', { class: 'head' }, h('span', { class: 'with-mark' }, h('span', { class: 'avatar small' }, label[0]), label)),
-        h('div', { class: 'control' }, h('div', { class: 'secret' }, h('span', { class: 'masked' }, line)),
-          h('button', { type: 'button', class: 'btn small', onclick: () => keyDialog(provider, label) }, st.set ? 'Replace' : 'Add key'),
-          st.set && h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, () => test()) }, 'Test'),
-          st.set && h('button', { type: 'button', class: 'btn ghost small', onclick: () => confirmDialog(ctx, {
-            title: `Remove the ${label} key?`, desc: 'Steps that use it stop working until you add another key.', label: 'Remove',
-          }, async () => { s = await api.put('/api/settings/ai', { [provider + '_key']: null }); forgetModels(provider); draw(); drawSteps(); refresh(); }) }, 'Remove')),
-        h('p', { class: 'hint' }, st.set && free && h('span', { class: 'key-cost' }, `No saved step uses ${label}, so Test only checks the key, at no cost.`), result));
-    };
-    draw();
-    keyRows[provider] = { draw, test };
-    return row;
-  };
+    const forget = (provider) => { delete asked[provider]; delete lists[provider]; };
 
-  // A key saves at once, on its own; step choices stay on the page until you save them.
-  const keyDialog = (provider, label) => dialog(ctx, { title: `${s[provider + '_key'].set ? 'Replace' : 'Add'} the ${label} key`, desc: s[`${provider}_key`].set ? 'The new key is stored encrypted and never shown again. The old one stops working as soon as you save.' : 'The key is stored encrypted and never shown again.' }, (close) => {
-    const key = h('input', { class: 'field mono', type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'API key' });
-    const { note, btn } = submitter('Save and test', async () => {
-      if (!key.value.trim()) throw new Error('Paste the key first.');
-      try {
-        s = await api.put('/api/settings/ai', { [provider + '_key']: key.value.trim() });
-      } catch (e) {
-        // It may have landed: the row behind shows what is held now.
-        if (e.unanswered) {
-          api.get('/api/settings/ai').then((now) => {
-            s = { ...s, anthropic_key: now.anthropic_key, openai_key: now.openai_key };
-            redrawKeys();
-          }).catch(() => {});
-        }
-        throw e;
-      }
-      const { restarted } = s;
-      key.value = '';
-      close();
-      forgetModels(provider);
-      keyRows[provider].draw();
-      if (!steps.read.provider) { // first key: suggest it for the steps
-        steps.read.provider = steps.classify.provider = provider;
-        if (provider === 'openai' && !steps.embed.provider) steps.embed.provider = 'openai';
-        bar.mark();
-      }
-      drawSteps();
-      await keyRows[provider].test(restarted);
-    });
-    return { body: [h('label', null, h('span', { class: 'label' }, 'API key'), key), note], foot: [h('button', { type: 'button', class: 'btn dlg-cancel', onclick: close }, 'Cancel'), btn] };
-  });
+    /* ---------- the jobs ---------- */
 
-  const stepRow = ([k, label, hint]) => {
-    const optional = k === 'embed';
-    const choices = optional ? [['', 'Off: keyword search only'], ['openai', 'OpenAI']] : [['', 'Choose a provider'], ...PROVIDERS];
-    const providerSel = select(choices, steps[k].provider, { 'aria-label': `${label}: provider` });
-    const modelSel = h('select', { class: 'field compact auto', 'aria-label': `${label}: model` });
-    const tried = h('span', { role: 'status' });
-    const tryBtn = h('button', { type: 'button', class: 'btn small', 'aria-label': `Try it: ${label}` }, 'Try it');
-    // Offered only for a model that can be asked; an old answer is not about a new choice.
-    const offer = () => {
-      const p = steps[k].provider;
-      tryBtn.hidden = !(usable(p) && steps[k].model);
-      tried.replaceChildren();
-    };
-    tryBtn.addEventListener('click', () => busy(tryBtn, async () => {
-      const asked = { step: k, provider: steps[k].provider, model: steps[k].model };
-      tried.replaceChildren(status('busy', `Asking ${asked.model}…`));
-      let res;
-      try { res = await api.post('/api/settings/ai/try', asked); } catch (e) { res = { ok: false, message: e.message }; }
-      refresh();
-      // The call also tells how the key is doing.
-      try {
-        const now = await api.get('/api/settings/ai');
-        s = { ...s, anthropic_key: now.anthropic_key, openai_key: now.openai_key, read: now.read, classify: now.classify, embed: now.embed };
-        redrawKeys();
-      } catch { /* the rows keep what they showed */ }
-      if (asked.provider === steps[k].provider && asked.model === steps[k].model) tried.replaceChildren(status(res.ok ? 'ok' : 'bad', res.message + (res.restarted ? startedAgain([res.restarted]) : '')));
+    // Choices that cannot be saved yet: reading and filing are only saved together.
+    let pending = {};
+    const chosen = (step) => pending[step] || s[step];
+
+    const rows = Object.fromEntries(JOBS.map(([step, title, why]) => {
+      const select = h('select', { class: 'field', 'aria-label': title, 'data-now': true });
+      const none = h('span', { class: 'hint none' });
+      const tryIt = textButton('Try it', () => tryJob(step), 'try');
+      tryIt.setAttribute('aria-label', `Try it: ${title}`);
+      const said = h('p', { class: 'said', role: 'status' });
+      const row = h('div', { class: 'item sb-job' }, h('div', null, h('b', null, title), h('span', null, why)), none, select, tryIt);
+      select.addEventListener('change', () => pick(step, select.value));
+      return [step, { el: h('div', { class: 'job-box', 'data-job': step }, row, said), row, select, none, tryIt, said }];
     }));
-    const draw = (all, waiting) => {
-      const p = steps[k].provider;
-      const list = all.filter((m) => m.purposes.includes(k));
-      if (!waiting && !steps[k].model && list[0]) steps[k].model = list[0].id;
-      const unchosen = waiting && !steps[k].model;
-      const options = unchosen ? [['', 'Loading models…']] : list.map((m) => [m.id, m.name, m.recommended]);
-      if (steps[k].model && !options.some(([id]) => id === steps[k].model)) options.unshift([steps[k].model, steps[k].model]);
-      if (!options.length) options.push(['', p ? (failedLists.has(p) ? 'Couldn’t list models: check the key' : 'Add a key to choose a model') : optional ? 'No model needed' : 'Choose a provider first']);
-      const option = ([id, name]) => h('option', { value: id, selected: id === steps[k].model }, name);
-      const best = options.filter(([, , recommended]) => recommended);
-      const rest = options.filter(([, , recommended]) => !recommended);
-      modelSel.replaceChildren(...(best.length
-        ? [h('optgroup', { label: 'Recommended' }, best.map(option)), rest.length ? h('optgroup', { label: 'Others' }, rest.map(option)) : '']
-        : rest.map(option)));
-      modelSel.value = steps[k].model;
-      modelSel.disabled = !usable(p) || unchosen;
-    };
-    const fill = async () => {
-      const p = steps[k].provider;
-      // The provider can take seconds to list its models, so what is known already is shown first.
-      // A kept list may outlast its key, removed from another browser.
-      draw((usable(p) && lastLists[p]) || [], usable(p));
-      offer();
-      const all = await modelsFor(p);
-      // Another provider may have been chosen while this list was on its way.
-      if (p !== steps[k].provider) return;
-      // With no fresh list, the kept one still names the chosen model.
-      if (failedLists.has(p) && steps[k].model && lastLists[p]) return;
-      const shown = steps[k].model;
-      draw(all, false);
-      if (steps[k].model !== shown) offer();
-    };
-    providerSel.addEventListener('change', async () => {
-      steps[k].provider = providerSel.value;
-      steps[k].model = '';
-      await fill();
-      drawNote();
-      bar.mark();
-    });
-    modelSel.addEventListener('change', () => { steps[k].model = modelSel.value; offer(); bar.mark(); });
-    fill();
-    return h('div', { class: 'srow step' }, h('div', { class: 'head' }, h('span', null, label)), h('div', { class: 'control' }, providerSel, modelSel, tryBtn),
-      h('div', { class: 'hint step-notes' }, h('span', null, hint), tried));
-  };
+    const note = h('p', { class: 'hint jobs-note', role: 'status' });
 
-  const stepsBox = h('div');
-  const keyword = h('p', { class: 'hint keyword-note', role: 'status' });
-  const drawNote = () => {
-    const turnOn = usable('openai') ? 'Choose OpenAI for it above' : s.openai_key.set ? 'Enter the OpenAI key again' : 'Add an OpenAI key';
-    keyword.textContent = steps.embed.provider === 'openai' ? '' : `Search by meaning is off, so search matches keywords only. ${turnOn} to turn it on.`;
-  };
-  const drawSteps = () => { stepsBox.replaceChildren(...STEPS.map(stepRow)); drawNote(); };
-  drawSteps();
+    const tell = (el, ok, text) => el.replaceChildren(...(text ? [h('span', { class: ['result', !ok && 'bad'] }, dot(ok ? 'ok' : 'bad'), h('span', null, text))] : []));
 
-  c.append(head('AI providers', 'Keys are stored encrypted and never shown again. You can replace or remove them.'),
-    sgroup('Keys', '', PROVIDERS.map(([p, l]) => keyRow(p, l))),
-    sgroup('What it does', '', [stepsBox, keyword]),
-    h('p', { class: 'hint cost-note' }, 'Test and Try it each send one very small paid request.'));
-  const progress = h('div', { class: 'reindex', role: 'status' });
-  c.append(progress);
-  const paint = () => {
-    progress.replaceChildren(...(s.reindex.running ? [status('busy', `Rebuilding the search index: ${s.reindex.percent}%`)] : []));
-  };
-  paint();
-  let timer = null;
-  const poll = () => {
-    if (!s.reindex.running) return;
-    timer = setTimeout(async () => {
-      try { s = { ...s, reindex: (await api.get('/api/settings/ai')).reindex }; paint(); } catch { /* try again next time */ }
+    function drawJob([step]) {
+      const { select, none, tryIt } = rows[step];
+      const choice = chosen(step);
+      const providers = (step === 'embed' ? ['openai'] : Object.keys(PROVIDERS)).filter(usable);
+      const off = step === 'embed' && !choice.provider;
+      const bare = noKeys(s) || (!providers.length && (off || !choice.provider));
+      none.hidden = !bare;
+      none.textContent = step === 'embed' ? OFF : 'Needs a key';
+      select.hidden = bare;
+      tryIt.hidden = bare;
+      // Beside a menu it keeps its place, so that the menus stay in one column.
+      tryIt.classList.toggle('unseen', Boolean(pending[step]) || !usable(choice.provider));
+      if (bare) return;
+
+      const value = choice.provider ? `${choice.provider}/${choice.model}` : '';
+      const loading = providers.some((x) => !lists[x]);
+      const offered = providers.flatMap((x) => (Array.isArray(lists[x]) ? lists[x] : []).filter((m) => m.purposes.includes(step))
+        .map((m) => ({ value: `${x}/${m.id}`, label: `${PROVIDERS[x]} · ${m.name}`, recommended: m.recommended })));
+      const option = (o) => h('option', { value: o.value, disabled: o.disabled }, o.label);
+      const first = [];
+      if (step === 'embed') first.push({ value: '', label: OFF });
+      else if (!choice.provider) first.push({ value: '', label: loading ? LOADING : 'Choose a model', disabled: true });
+      if (choice.provider && !offered.some((o) => o.value === value)) {
+        const name = named(choice);
+        // Never the id: a model nobody has a name for is waited for, or said to be unknown.
+        const unknown = !usable(choice.provider) ? `${PROVIDERS[choice.provider]} · needs a key`
+          : !lists[choice.provider] ? LOADING : lists[choice.provider] === 'failed' ? UNLISTED : `${PROVIDERS[choice.provider]} · a model no longer listed`;
+        first.push({ value, label: name || unknown, disabled: !name });
+      }
+      const best = offered.filter((o) => o.recommended);
+      const rest = offered.filter((o) => !o.recommended);
+      select.replaceChildren(...first.map(option),
+        ...(best.length ? [h('optgroup', { label: 'Recommended' }, best.map(option)), rest.length ? h('optgroup', { label: 'Others' }, rest.map(option)) : ''] : rest.map(option)),
+        ...(loading && value ? [option({ value: 'loading', label: LOADING, disabled: true })] : []));
+      select.value = value;
+    }
+
+    function drawJobs() {
+      JOBS.forEach(drawJob);
+      const notes = [];
+      const failed = Object.keys(PROVIDERS).some((x) => usable(x) && lists[x] === 'failed');
+      if (failed && JOBS.some(([k]) => named(chosen(k)) || !chosen(k).provider)) notes.push(`${UNLISTED}.`);
+      if (Object.keys(pending).length) notes.push('Choose a model for reading and one for filing, and they are saved together.');
+      if (!noKeys(s) && !usable('openai') && !chosen('embed').provider) {
+        notes.push(`Search by meaning needs OpenAI: ${keyOf(s, 'openai').set ? 'enter its key again' : 'add an OpenAI key'} to turn it on.`);
+      }
+      note.textContent = notes.join(' ');
+      note.hidden = !notes.length;
+    }
+
+    async function save(steps, at, from) {
+      const answer = await saveNow(p, 'ai', (copy) => { for (const [k, choice] of Object.entries(steps)) copy[k] = plain(choice); },
+        { at, undo: () => { pending = {}; drawJobs(); } });
+      if (!answer) return false;
+      s = answer;
+      learn();
+      pending = {};
+      if (from) tell(rows[from].said, true, startedAgain(answer.restarted).trim());
+      drawJobs();
       poll();
-    }, 5000);
-  };
-  poll();
-  addCleanup(() => clearTimeout(timer));
-}
+      after();
+      return true;
+    }
+
+    function set(step, choice) {
+      const next = { ...pending, [step]: choice };
+      const whole = (k) => (next[k] || s[k]).provider;
+      if (!whole('read') || !whole('classify')) {
+        pending = next;
+        drawJobs();
+        return;
+      }
+      save(next, rows[step].select, step);
+    }
+
+    // Another model for search by meaning prepares every document again, which is paid.
+    function askEmbed(choice, title, label) {
+      confirmDialog(p.ctx, {
+        title, label, danger: false, keep: s.embed.provider ? 'Keep it as it is' : 'Leave it off', at: rows.embed.row,
+        desc: 'Every document is prepared again in the background, which is paid. Searching for words keeps working meanwhile.',
+      }, () => { set('embed', choice); });
+    }
+
+    function pick(step, value) {
+      tell(rows[step].said, true, '');
+      const [provider, ...model] = value.split('/');
+      const choice = { provider, model: model.join('/') };
+      if (step !== 'embed' || !provider) { set(step, choice); return; }
+      // The menu stands as saved until the yes.
+      drawJob([step]);
+      askEmbed(choice, s.embed.provider ? 'Use another model for search by meaning?' : 'Turn on search by meaning?', s.embed.provider ? 'Change it' : 'Turn it on');
+    }
+
+    async function tryJob(step) {
+      const { tryIt, said } = rows[step];
+      const sent = { step, ...plain(chosen(step)) };
+      if (tryIt.disabled) return;
+      tryIt.disabled = true;
+      tryIt.textContent = 'One moment…';
+      tell(said, true, '');
+      const res = await api.post('/api/settings/ai/try', sent).catch((e) => ({ ok: false, message: e.message }));
+      tryIt.disabled = false;
+      tryIt.textContent = 'Try it';
+      // An answer about another choice is not about this one.
+      if (chosen(step).provider === sent.provider && chosen(step).model === sent.model) {
+        tell(said, res.ok, res.message + startedAgain(res.restarted));
+        say(res.message);
+      }
+      await heard();
+    }
+
+    /* ---------- the keys ---------- */
+
+    const keys = Object.fromEntries(Object.entries(PROVIDERS).map(([provider, label]) => {
+      const el = h('div', { class: 'key-box', 'data-key': provider });
+      const said = h('p', { class: 'said', role: 'status' });
+      let form = null;
+
+      function draw() {
+        // What is being typed stays.
+        if (form) return;
+        const k = keyOf(s, provider);
+        const line = k.needs_reentry ? 'Saved, but it needs to be entered again' : k.set ? `Key saved ${date(k.set_at)}` : 'No key';
+        const bad = k.set && k.last_status && !/^The key works|worked/.test(k.last_status);
+        // With no step using the key, a test only asks whether it is taken.
+        const free = k.set && !JOBS.some(([step]) => s[step].provider === provider);
+        const act = (text, name, press, kind) => {
+          const b = kind === 'words' ? textButton(text, press) : button(text, press, kind);
+          b.setAttribute('aria-label', name);
+          return b;
+        };
+        const row = item('key', label, bad ? here(k.last_status) : line,
+          h('div', { class: 'acts' },
+            k.set && act('Test', `Test the ${label} key`, () => test(), 'words'),
+            act(k.set ? 'Replace' : 'Add key', `${k.set ? 'Replace' : 'Add'} the ${label} key`, () => open(), k.set ? 'small ghost' : noKeys(s) && provider === 'anthropic' ? 'small primary' : 'small'),
+            k.set && act('Remove', `Remove the ${label} key`, () => remove(row), 'small ghost')));
+        if (bad) row.querySelector(':scope > div > span').classList.add('bad');
+        if (bad && !k.needs_reentry) row.querySelector('div').append(h('span', { class: 'since' }, line));
+        if (free) row.querySelector('div').append(h('span', null, 'No step uses it, so Test only checks the key, at no cost.'));
+        el.replaceChildren(row, said);
+      }
+
+      async function test() {
+        const b = el.querySelector('.sb-words');
+        if (!b || b.disabled) return;
+        b.disabled = true;
+        b.textContent = 'One moment…';
+        tell(said, true, '');
+        const res = await api.post('/api/settings/ai/test', { provider }).catch((e) => ({ ok: false, message: e.message }));
+        tell(said, res.ok, here(res.message) + startedAgain(res.restarted));
+        say(res.message);
+        await heard();
+        // The row may say the same by now.
+        if (el.querySelector('span.bad')?.textContent === here(res.message)) tell(said, true, '');
+        el.querySelector('.sb-words')?.focus({ preventScroll: true });
+      }
+
+      function remove(row) {
+        confirmDialog(p.ctx, { title: `Remove the ${label} key?`, desc: 'Steps that use it stop working until you add another key.', label: 'Remove', at: row }, async () => {
+          const answer = await saveNow(p, 'ai', (copy) => { copy[`${provider}_key`] = null; }, { at: row });
+          if (!answer) return;
+          s = answer;
+          forget(provider);
+          tell(said, true, '');
+          drawAll();
+          after();
+        });
+      }
+
+      function close() {
+        form = null;
+        draw();
+        el.querySelector('.acts .btn')?.focus({ preventScroll: true });
+      }
+
+      function open() {
+        if (form) { form.querySelector('input').focus(); return; }
+        const field = h('input', { class: 'field', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'Paste the key', 'aria-label': `${label} key` });
+        let restarted;
+        const first = !s.read.provider && !s.classify.provider;
+        const hadOpenAI = keyOf(s, 'openai').set;
+        let tried;
+        const bar = serverForm(p, 'ai', {
+          label: 'Save and test', done: 'Saved.',
+          fields(copy) {
+            const typed = field.value.trim();
+            if (!typed) return { missing: 'Paste the key first.', at: field };
+            copy[`${provider}_key`] = typed;
+            return undefined;
+          },
+          test: async (body) => { tried = await api.post('/api/settings/ai/test', { provider, key: body[`${provider}_key`] }); return tried; },
+          // A key the provider refuses cannot be saved at all.
+          anyway: (result) => !result.refused && !result.error,
+          then(answer) {
+            s = answer;
+            restarted = answer.restarted;
+            field.value = '';
+            forget(provider);
+            close();
+            tell(said, true, `${tried?.ok ? 'The key works.' : 'Saved.'}${startedAgain(restarted)}`);
+            drawAll();
+            after();
+            if (usable(provider)) suggest(provider, first, provider === 'openai' && !hadOpenAI);
+          },
+        });
+        form = h('form', { class: 'inline-form', onsubmit: (e) => { e.preventDefault(); bar.querySelector('.btn.primary')?.click(); } },
+          field, h('small', { class: 'hint' }, 'Stored encrypted, and never shown again.'), bar);
+        // The foot's own Cancel turns a page back, and here there is none.
+        bar.addEventListener('click', (e) => { if (e.target.closest('.finish button')?.textContent === 'Cancel') { p.clean(form); close(); } });
+        el.querySelector('.acts')?.remove();
+        el.append(form);
+        said.remove();
+        field.focus({ preventScroll: true });
+        form.scrollIntoView({ block: 'nearest' });
+      }
+
+      draw();
+      return [provider, { el, draw, open, test }];
+    }));
+
+    // A new key's list is asked for, and with a first key a model is chosen for reading and filing and saved.
+    async function suggest(provider, first, offerSearch) {
+      const got = await list(provider);
+      if (got === 'gone' || got === 'failed') return;
+      const best = (step) => {
+        const fit = got.filter((m) => m.purposes.includes(step));
+        const m = fit.find((x) => x.recommended) || fit[0];
+        return m && { provider, model: m.id };
+      };
+      if (first && !s.read.provider && !s.classify.provider && !Object.keys(pending).length) {
+        const read = best('read');
+        const classify = best('classify');
+        if (!read || !classify || !await save({ read, classify })) return;
+      }
+      const embed = offerSearch && best('embed');
+      if (embed && p.open && !s.embed.provider && s.read.provider && s.classify.provider) askEmbed(embed, 'Turn on search by meaning?', 'Turn it on');
+    }
+
+    /* ---------- what is wrong, and what is being done ---------- */
+
+    const top = part('top-note', () => {
+      if (state?.state === 'bad') {
+        const text = here(state.summary);
+        const provider = Object.keys(PROVIDERS).find((x) => text.includes(PROVIDERS[x]));
+        const [next, act] = /^Enter/.test(text) ? ['Documents wait until it is entered again.', 'Enter the key']
+          : /^Add/.test(text) ? ['Documents wait until there is one.', 'Add the key']
+            : /model/.test(text) ? ['Documents wait, and start again once another model is saved.']
+              : KEY_REFUSED.test(text) ? ['Documents wait to be read and filed. They go on by themselves once a new key is saved.', 'Replace the key']
+                : /out of credit/.test(text) ? ['Documents wait, and start again once Test finds credit.', 'Test']
+                  : ['Nothing is lost; documents waiting for the AI are tried again.'];
+        return trouble(text, next, act && provider && button(act, () => keys[provider][act === 'Test' ? 'test' : 'open'](), 'small'));
+      }
+      return noKeys(s) && h('p', { class: 'hint' }, 'Without a key nothing is read or filed. Make one at Anthropic or OpenAI, and paste it under Your keys.');
+    });
+
+    const reindex = h('div', { class: 'reindex', role: 'status' });
+    let timer;
+    function paint() {
+      const { running, percent } = s.reindex;
+      const bar = h('div', { class: 'bar-line', 'aria-hidden': 'true' }, h('i'));
+      bar.firstChild.style.width = `${percent}%`;
+      reindex.replaceChildren(...(running ? [h('p', { class: 'hint' }, `Rebuilding the search index: ${percent}%. Searching for words keeps working.`), bar] : []));
+    }
+    function poll() {
+      clearTimeout(timer);
+      paint();
+      if (!s.reindex.running) return;
+      timer = setTimeout(async () => {
+        try { s = { ...s, reindex: (await reads.ai()).reindex }; } catch { /* asked again next time */ }
+        if (p.open) poll();
+      }, POLL_MS);
+    }
+    p.onClose(() => clearTimeout(timer));
+
+    function drawAll() {
+      drawJobs();
+      for (const k of Object.values(keys)) k.draw();
+      top.draw();
+      poll();
+      for (const x of Object.keys(PROVIDERS)) if (usable(x) && !lists[x]) list(x);
+    }
+
+    // The banner at the top of every page and the line above the board tell how the keys are doing.
+    async function after() {
+      p.ctx.refreshMe().catch(() => {});
+      state = await health();
+      if (p.open) top.draw();
+    }
+    // A test or a try tells how a key is doing, and may have started documents again.
+    async function heard() {
+      // A save may have been answered while this was on its way: save.js keeps the newer of the two.
+      try { await reads.ai(); s = held('ai'); } catch { /* the rows keep what they showed */ }
+      p.changed('ai');
+      if (!p.open) return;
+      learn();
+      drawJobs();
+      for (const k of Object.values(keys)) k.draw();
+      await after();
+    }
+
+    p.dirty(() => Object.keys(pending).length > 0);
+    drawAll();
+    p.body.replaceChildren(h('div', { class: 'sb-one' }, top,
+      h('h3', { class: 'big' }, 'Who does what'), h('div', { class: 'items' }, JOBS.map(([step]) => rows[step].el)), note, reindex,
+      h('h3', { class: 'big' }, 'Your keys'), h('div', { class: 'items' }, Object.values(keys).map((k) => k.el)),
+      h('p', { class: 'hint' }, 'Test and Try it each send one very small paid request.')));
+    const asks = Object.keys(PROVIDERS).find((x) => x === String(arg || '').toLowerCase());
+    if (asks) keys[asks].open();
+  },
+};

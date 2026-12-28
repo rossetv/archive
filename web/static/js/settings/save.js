@@ -404,10 +404,20 @@ export function serverForm(p, resource, o) {
   async function consider(got, anyway) {
     const q = o.ask?.(got, { anyway });
     if (!q) { await store(anyway); return; }
-    const safe = button(q.no || 'Cancel', () => rest(), 'ghost');
-    show(!anyway && o.test && result('ok', words_.found || got.message || 'It works.'),
-      h('div', { class: 'offer question', role: 'group', 'aria-label': q.title }, h('p', null, h('b', null, q.title), h('br'), q.text),
-        h('div', { class: 'acts' }, button(q.yes, () => run(() => store(anyway)), q.danger ? 'danger' : 'primary'), safe)));
+    const at = h('div');
+    show(!anyway && o.test && result('ok', words_.found || got.message || 'It works.'), at);
+    let yes = false;
+    const safe = button(q.no || 'Cancel', () => asked.close(), 'ghost');
+    const asked = p.ctx.sheet([h('p', null, h('b', null, q.title), h('br'), q.text),
+      h('div', { class: 'acts' }, button(q.yes, () => { yes = true; asked.close(); run(() => store(anyway)); }, q.danger ? 'danger' : 'primary'), safe)], {
+      label: q.title, at,
+      // However it is closed but by its yes, that is the safe answer.
+      onClose() {
+        if (yes) return;
+        rest();
+        p.focus(bar.querySelector('button'));
+      },
+    });
     p.focus(safe);
   }
 

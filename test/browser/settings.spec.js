@@ -34,6 +34,7 @@ const AREAS = {
         return [parts.labelled('Folder', folder), serverForm(p, 'mail', {
           fields: (copy) => { copy.read_folder = folder.value; return folder.value ? {} : { missing: 'Name a folder.', at: folder }; },
           test: async () => ({ ok: !/^Re/.test(folder.value), message: folder.value === 'Refused' ? 'there is no such folder' : 'mail.example.com said no' }),
+          ask: () => (folder.value === 'Elsewhere' ? { title: 'Read another folder?', text: 'What waits in this one stays there.', yes: 'Read it', no: 'Stay here' } : undefined),
           anyway: () => true, done: 'Connected, and saved.' })];
       });
       p.body.append(h('div', { class: 'two' }, h('div', { class: 'thing' }, 'The letterbox'), h('div', { class: 'side' },
@@ -498,6 +499,70 @@ test.describe('leaving with something typed', () => {
     expect(await warned()).toEqual([false, false]);
     await page.keyboard.press('Escape');
     await onBoard(page);
+  });
+});
+
+test.describe('a question a form asks once it is tested', () => {
+  const asked = (page) => page.getByRole('group', { name: 'Read another folder?' });
+  async function ask(page) {
+    await press(page, 'Test and save');
+    await expect(asked(page).getByRole('button', { name: 'Stay here' })).toBeFocused();
+  }
+  async function askedOf(page) {
+    await board(page);
+    await openTile(page, 'Email');
+    await press(page, 'Change');
+    await page.getByLabel('Folder').fill('Elsewhere');
+    await ask(page);
+  }
+  async function stayed(page) {
+    await expect(asked(page)).toHaveCount(0);
+    await expect(question(page)).toHaveCount(0);
+    await expect(page.getByLabel('Folder')).toHaveValue('Elsewhere');
+    await expect(page.getByRole('button', { name: 'Test and save' })).toBeFocused();
+  }
+
+  test('Esc gives the safe answer and keeps what was typed; the next Esc asks about leaving', async ({ page }) => {
+    const sent = saves(page, '/api/settings/mail');
+    await askedOf(page);
+    await page.keyboard.press('Escape');
+    await stayed(page);
+    await page.keyboard.press('Escape');
+    await expect(question(page)).toBeVisible();
+    await press(question(page), 'Keep editing');
+    await ask(page);
+    await press(asked(page), 'Stay here');
+    await stayed(page);
+    expect(sent).toEqual([]);
+  });
+
+  test('Back on a phone gives the safe answer and keeps what was typed', async ({ page }) => {
+    test.skip(!isPhone(page), 'elsewhere Back leaves the panel');
+    const sent = saves(page, '/api/settings/mail');
+    await askedOf(page);
+    await page.evaluate(() => { history.back(); });
+    await stayed(page);
+    await at(page, '#/settings/email');
+    expect(sent).toEqual([]);
+  });
+
+  test('Esc after the yes says that it is still being saved, and it is saved once', async ({ page }) => {
+    const sent = saves(page, '/api/settings/mail');
+    let go;
+    const held = new Promise((resolve) => { go = resolve; });
+    await page.route('**/api/settings/mail', async (route) => {
+      if (route.request().method() === 'PUT') await held;
+      await route.continue();
+    });
+    await askedOf(page);
+    await press(asked(page), 'Read it');
+    await expect(asked(page)).toHaveCount(0);
+    await expect.poll(() => sent.length).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect(question(page)).toContainText('still being saved');
+    go();
+    await onBoard(page);
+    expect(sent.map((x) => x.read_folder)).toEqual(['Elsewhere']);
   });
 });
 

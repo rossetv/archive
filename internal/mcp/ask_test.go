@@ -307,7 +307,7 @@ func TestMovingRestoringAndUndoingIntoWhatOthersReadAreAskedAbout(t *testing.T) 
 	for _, id := range ids {
 		call(t, cs, "restore_from_trash", m{"id": id})
 	}
-	if n := f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ? AND trashed_at IS NULL`, home); len(who.asked) != 3 || n != 10 {
+	if n := f.count(t, `SELECT COUNT(*) FROM documents WHERE collection_id = ? AND trashed_at IS NULL`, home); len(who.asked) != 3 || n != 10 || !strings.Contains(who.asked[2], "Claude wants to put ‘Payslip’ back into collections that other people read.") {
 		t.Errorf("restore: %d restored, asked %q", n, who.asked[2:])
 	}
 }

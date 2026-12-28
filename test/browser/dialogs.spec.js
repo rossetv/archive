@@ -120,6 +120,7 @@ test('a tap outside closes a dialog, but not one with something typed', async ({
 
 test('the second click of a double-click does not close the dialog it opened', async ({ page }) => {
   await page.goto('/#/trash');
+  await page.getByRole('button', { name: 'Empty Trash…' }).scrollIntoViewIfNeeded();
   const box = await page.getByRole('button', { name: 'Empty Trash…' }).boundingBox();
   await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
   await expect(dialog(page)).toBeVisible();

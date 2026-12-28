@@ -335,9 +335,9 @@ export const panel = {
       if (!may) return [h('p', { class: 'hint' }, ctx.me().all_collections ? NO_VIEW : PARTIAL)];
       if (f.id === cols.default_id) return [h('p', { class: 'hint' }, 'Anything that fits nowhere else goes here.')];
       if (f.documents || f.in_trash) {
-        const own = [ctx.can('restore') && ctx.can('edit') && 'restore and move those', ctx.can('empty_trash') && 'empty the Trash'].filter(Boolean);
+        const own = [ctx.can('restore') && ctx.can('edit') && 'put those back and move them', ctx.can('empty_trash') && 'empty the Trash'].filter(Boolean);
         return [h('p', { class: 'hint' }, 'It can be deleted once it’s empty, in the Trash too.'),
-          f.in_trash > 0 && h('p', { class: 'hint' }, own.length ? `For those in the Trash, ${own.join(', or ')}.` : 'Someone who can restore and move those, or empty the Trash, has to do it.')];
+          f.in_trash > 0 && h('p', { class: 'hint' }, own.length ? `For those in the Trash, ${own.join(', or ')}.` : 'Someone who can put those back and move them, or empty the Trash, has to do it.')];
       }
       return [button('Delete', () => remove(f), 'ghost small del')];
     }

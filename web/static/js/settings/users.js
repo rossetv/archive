@@ -11,7 +11,7 @@ import { saveNow } from './save.js';
 
 const CAN = {
   view: 'Read documents', download: 'Download them', upload: 'Add new ones', edit: 'Change details', trash: 'Throw away',
-  restore: 'Take back from Trash', empty_trash: 'Empty the Trash', manage_settings: 'Change settings', manage_users: 'Manage people',
+  restore: 'Put back from Trash', empty_trash: 'Empty the Trash', manage_settings: 'Change settings', manage_users: 'Manage people',
 };
 const SIGNS = { passkey: 'Signs in with a passkey', password: 'Signs in with a password and a code', none: 'Signs in through your gateway' };
 const NEEDS_LINK = ['needs_link', 'needs_setup'];

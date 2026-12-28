@@ -99,7 +99,7 @@ test('a person who may not change settings sees their own connection, and nobody
   await expect(panel(page)).not.toContainText('Alex');
   await expect(panel(page)).not.toContainText('MOT certificate');
   await expect(panel(page).getByRole('switch')).toHaveCount(0);
-  await expect(panel(page)).toContainText('move to Trash and restore. It never changes any setting or user');
+  await expect(panel(page)).toContainText('move to Trash and put back. It never changes any setting or user');
   await expect(panel(page)).not.toContainText('the details noted on them');
   expect(asked).toBe(0);
   await context.close();

@@ -225,6 +225,6 @@ export function askLeave(ctx, desc, onClose, { at, foot } = {}) {
 
 export const PERM_LABELS = {
   view: 'View', download: 'Download', upload: 'Upload', edit: 'Edit details', trash: 'Move to Trash',
-  restore: 'Restore from Trash', empty_trash: 'Empty the Trash', manage_settings: 'Change settings', manage_users: 'Manage people',
+  restore: 'Put back from Trash', empty_trash: 'Empty the Trash', manage_settings: 'Change settings', manage_users: 'Manage people',
 };
 

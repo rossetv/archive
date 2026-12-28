@@ -188,7 +188,7 @@ func TestTheConsentPageSaysWhatClaudeCanDoForThisPerson(t *testing.T) {
 		upload = "Upload new documents"
 		edit   = "Edit and tag your documents"
 		trash  = "Move documents to the Trash"
-		back   = "Restore documents from the Trash"
+		back   = "Put documents back from the Trash"
 		lists  = "Add, change, fill in, merge and delete attributes and what is in them"
 	)
 	for name, tc := range map[string]struct {

@@ -580,6 +580,8 @@ var logKinds = map[string][2]string{
 	seclog.UploadLinkUsed:   {"upload_links", "Used an upload link"},
 	seclog.UploadRefused:    {"upload_links", "An upload was refused"},
 	seclog.TrashEmptied:     {"trash", "Emptied the trash"},
+	seclog.TrashAgreed:      {"trash", "Said yes to deleting what Claude moved to the trash"},
+	seclog.TrashAskedAgain:  {"trash", "Took back a yes to deleting"},
 	seclog.HeldAccepted:     {"settings", "Accepted held mail"},
 	seclog.HeldDropped:      {"settings", "Discarded held mail"},
 	seclog.HeldRestored:     {"settings", "Brought back discarded mail"},

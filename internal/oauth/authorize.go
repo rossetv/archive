@@ -180,7 +180,7 @@ func access(p authz.Principal) (can, cannot []string) {
 		{authz.Upload, "Upload new documents"},
 		{authz.Edit, "Edit and tag your documents"},
 		{authz.Trash, "Move documents to the Trash"},
-		{authz.Restore, "Restore documents from the Trash"},
+		{authz.Restore, "Put documents back from the Trash"},
 		{authz.ManageSettings, "Add, change, fill in, merge and delete attributes and what is in them"},
 	} {
 		if p.Has(a.perm) {

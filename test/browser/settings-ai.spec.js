@@ -8,340 +8,315 @@ test.afterEach(async ({ standin }) => {
   await standin.control('/ai', { mode: 'ok' });
 });
 
-const row = (page, name) => page.locator('.srow', { has: page.getByText(name, { exact: true }) });
-const keyRow = (page, name) => page.locator('.srow', { has: page.locator('.with-mark', { hasText: name }) });
+const panel = (page) => page.getByRole('dialog', { name: 'AI', exact: true });
+const menu = (page, job) => panel(page).getByRole('combobox', { name: job });
+const chosen = (page, job) => menu(page, job).locator('option:checked');
+const job = (page, step) => panel(page).locator(`[data-job="${step}"]`);
+const key = (page, provider) => panel(page).locator(`[data-key="${provider}"]`);
+const lists = '**/api/ai/models?provider=*';
 
-test('each step offers usable models and can try the chosen one', async ({ page, standin }) => {
+const READS = 'Reads your scans';
+const FILES = 'Files your documents';
+const SEARCHES = 'Searches by meaning';
+
+// Every call that changes something or costs money, as the page sends it.
+function sent(page) {
+  const all = [];
+  page.on('request', (r) => {
+    if (r.method() !== 'GET' && r.url().includes('/api/settings/ai')) all.push({ method: r.method(), path: new URL(r.url()).pathname, body: r.postDataJSON() });
+  });
+  return all;
+}
+
+// The settings as the test keeps them: nothing sent reaches the stand-in, whose keys the other tests use.
+async function faked(page, change) {
+  const state = await (await page.request.get('/api/settings/ai')).json();
+  change(state);
+  const puts = [];
+  await page.route('**/api/settings/ai', (route) => {
+    if (route.request().method() !== 'PUT') return route.fulfill({ json: state });
+    const body = route.request().postDataJSON();
+    puts.push(body);
+    for (const p of ['anthropic', 'openai']) {
+      const k = `${p}_key`;
+      if (k in body) state[k] = body[k] === null ? { set: false } : { set: true, set_at: '2026-12-28T10:00:00Z' };
+    }
+    for (const step of ['read', 'classify', 'embed']) if (body[step]) state[step] = body[step];
+    return route.fulfill({ json: state });
+  });
+  await page.route('**/api/settings/ai/test', (route) => route.fulfill({ json: { ok: true, message: 'The key works.' } }));
+  return { state, puts };
+}
+
+const noKeys = (s) => {
+  Object.assign(s, { anthropic_key: { set: false }, openai_key: { set: false } });
+  for (const step of ['read', 'classify', 'embed']) s[step] = { provider: '', model: '' };
+};
+
+async function addKey(page, provider, label, text = 'sk-made-up') {
+  await key(page, provider).getByRole('button', { name: `Add the ${label} key` }).click();
+  await key(page, provider).getByLabel(`${label} key`, { exact: true }).fill(text);
+  await key(page, provider).getByRole('button', { name: 'Save and test' }).click();
+}
+
+test('a choice of model is saved at once, and each job can be tried', async ({ page, standin }) => {
+  const calls = sent(page);
   await page.goto('/#/settings/ai');
-  const embed = page.getByRole('combobox', { name: 'Search by meaning: model' });
-  await expect(embed.getByRole('option', { name: 'text-embedding-3-small' })).toBeAttached();
-  await expect(embed.getByRole('option', { name: /ada-002/ })).toHaveCount(0);
-
-  for (const step of ['Read scans', 'File documents', 'Search by meaning']) {
-    await page.getByRole('button', { name: `Try it: ${step}` }).click();
-    await expect(row(page, step).getByRole('status')).toHaveText('It works.');
-  }
-  await expect(page.getByText('Test and Try it each send one very small paid request.')).toBeVisible();
+  await expect(menu(page, SEARCHES).getByRole('option', { name: 'OpenAI · text-embedding-3-small' })).toBeAttached();
+  await expect(menu(page, SEARCHES).getByRole('option', { name: /ada-002/ })).toHaveCount(0);
+  await expect(panel(page)).toContainText('Test and Try it each send one very small paid request.');
+  // Nothing is tried, tested or saved by looking.
+  expect(calls).toEqual([]);
   await noSidewaysScroll(page);
 
-  // An answer is about the model that was asked, and goes when another is chosen.
-  await page.getByRole('combobox', { name: 'File documents: model' }).selectOption('gpt-4.1');
-  await expect(row(page, 'File documents').getByRole('status')).toHaveText('');
+  for (const [step, title] of [['read', READS], ['classify', FILES], ['embed', SEARCHES]]) {
+    await panel(page).getByRole('button', { name: `Try it: ${title}` }).click();
+    await expect(job(page, step).getByRole('status')).toHaveText('It works.');
+  }
+
+  await menu(page, FILES).selectOption('openai/gpt-4.1');
+  await expect(panel(page).locator('.saved-mark')).toHaveText('Saved');
+  // An answer is about the model that was asked.
+  await expect(job(page, 'classify').locator('.said')).toHaveText('');
+  const put = calls.at(-1);
+  expect(put.method).toBe('PUT');
+  expect(put.body.version).toBeTruthy();
+  expect(put.body.classify).toEqual({ provider: 'openai', model: 'gpt-4.1' });
+  expect(put.body.read.model).toBe('gpt-5-mini');
+  expect(put.body.embed.model).toBe('text-embedding-3-small');
+
   await standin.control('/ai', { mode: 'error400' });
-  await page.getByRole('button', { name: 'Try it: File documents' }).click();
-  await expect(row(page, 'File documents').getByRole('status')).toContainText('this request is refused on purpose');
-});
-
-test('a key has one status line, and search off says what to do with the saved key', async ({ page, standin, expectError }) => {
-  await page.goto('/#/settings/ai');
-  const key = keyRow(page, 'OpenAI');
-  // The model lists are in before the provider starts refusing.
-  await expect(page.getByRole('option', { name: 'text-embedding-3-small' })).toBeAttached();
-  await standin.control('/ai', { mode: 'badkey' });
-  await key.getByRole('button', { name: 'Test' }).click();
-  await expect(key.getByRole('status')).toContainText('refused the key');
-  // A refused key cannot list models either.
-  expectError(502, '/api/ai/models');
-  await page.reload();
-  await expect(key.getByRole('status')).toContainText('refused the key');
-
+  await panel(page).getByRole('button', { name: `Try it: ${FILES}` }).click();
+  await expect(job(page, 'classify').getByRole('status')).toContainText('this request is refused on purpose');
   await standin.control('/ai', { mode: 'ok' });
-  await key.getByRole('button', { name: 'Test' }).click();
-  await expect(key.getByRole('status')).toHaveText('The key works.');
-  await expect(key).not.toContainText('refused');
-
-  await page.getByRole('combobox', { name: 'Search by meaning: provider' }).selectOption('');
-  await expect(page.getByText('Choose OpenAI for it above to turn it on.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Try it: Search by meaning' })).toBeHidden();
+  await menu(page, FILES).selectOption('openai/gpt-5-mini');
+  await expect(panel(page).locator('.saved-mark')).toHaveText('Saved');
 });
 
-test('the saved model shows, and can be tried, while the provider is still listing its models', async ({ page }) => {
-  let answer;
-  const hold = async () => {
-    const held = new Promise((resolve) => { answer = resolve; });
-    await page.unroute('**/api/ai/models?provider=*');
-    await page.route('**/api/ai/models?provider=*', async (route) => { await held; await route.fallback(); });
-  };
-  await hold();
+test('a reading asked for before a save does not put the old model back', async ({ page }) => {
   await page.goto('/#/settings/ai');
-  const model = page.getByRole('combobox', { name: 'File documents: model' });
-  await expect(model.locator('option:checked')).toHaveText('gpt-5-mini');
-  await expect(model).toBeEnabled();
-  const tried = row(page, 'File documents').getByRole('status');
-  await page.getByRole('button', { name: 'Try it: File documents' }).click();
-  await expect(tried).toHaveText('It works.');
-  // The list says nothing of the model that was tried, so the answer stays.
-  answer();
-  await expect(model.getByRole('option', { name: 'gpt-4.1' })).toBeAttached();
-  await expect(model).toHaveValue('gpt-5-mini');
-  await expect(tried).toHaveText('It works.');
-
-  // Come back to, the page offers the last list while it asks again.
-  await hold();
-  await page.goto('/#/settings/mail');
-  await expect(model).toHaveCount(0);
-  await page.goto('/#/settings/ai');
-  await expect(model.getByRole('option', { name: 'gpt-4.1' })).toBeAttached();
-  await expect(model).toHaveValue('gpt-5-mini');
-  answer();
-});
-
-test('a saved model shows by its name at once after a reload', async ({ page }) => {
-  // The made-up provider names a model by its id, so this list names it otherwise.
-  const list = { json: { models: [{ id: 'gpt-5-mini', name: 'GPT-5 mini', purposes: ['read', 'classify'] }] } };
-  await page.route('**/api/ai/models?provider=*', (route) => route.fulfill(list));
-  await page.goto('/#/settings/ai');
-  const chosen = page.getByRole('combobox', { name: 'File documents: model' }).locator('option:checked');
-  await expect(chosen).toHaveText('GPT-5 mini');
-
+  await expect(menu(page, FILES).getByRole('option', { name: 'OpenAI · gpt-4.1' })).toBeAttached();
+  const old = await (await page.request.get('/api/settings/ai')).json();
+  // The reading after a try is answered only once the choice made meanwhile is saved, with what stood before it.
   let answer;
   const held = new Promise((resolve) => { answer = resolve; });
-  await page.unroute('**/api/ai/models?provider=*');
-  await page.route('**/api/ai/models?provider=*', async (route) => { await held; await route.fulfill(list); });
-  await page.reload();
-  await expect(chosen).toHaveText('GPT-5 mini');
-  answer();
-});
-
-// A response the page has had, and one more turn of its event loop to act on it.
-async function actedOn(page, response) {
-  await (await response).finished();
-  await page.evaluate(() => new Promise((r) => setTimeout(r)));
-}
-
-test('a saved model keeps its name when the list cannot be fetched again', async ({ page, expectError }) => {
-  await page.route('**/api/ai/models?provider=*', (route) => route.fulfill({ json: { models: [{ id: 'gpt-5-mini', name: 'GPT-5 mini', purposes: ['read', 'classify'] }] } }));
-  await page.goto('/#/settings/ai');
-  const model = page.getByRole('combobox', { name: 'File documents: model' });
-  await expect(model.locator('option:checked')).toHaveText('GPT-5 mini');
-
-  await page.unroute('**/api/ai/models?provider=*');
-  await page.route('**/api/ai/models?provider=*', (route) => route.fulfill({ status: 502, json: { error: 'the provider is not answering' } }));
-  expectError(502, '/api/ai/models');
-  const failed = page.waitForResponse('**/api/ai/models?provider=*');
-  await page.reload();
-  await actedOn(page, failed);
-  await expect(model.locator('option:checked')).toHaveText('GPT-5 mini');
-  await expect(model).toBeEnabled();
-});
-
-const keptLists = (page) => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('archive-models') || '{}')));
-
-// The removal is answered here, so the stand-in keeps its key for the other tests.
-async function removeOpenAIKey(page) {
-  const settings = await (await page.request.get('/api/settings/ai')).json();
-  await page.route('**/api/settings/ai', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: { ...settings, openai_key: { set: false } } }) : route.fallback()));
-  await keyRow(page, 'OpenAI').getByRole('button', { name: 'Remove' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
-  await expect(keyRow(page, 'OpenAI')).toContainText('No key saved');
-}
-
-test('removing a key forgets the models it listed', async ({ page }) => {
-  await page.goto('/#/settings/ai');
-  await expect.poll(() => keptLists(page)).toEqual(['openai']);
-  await removeOpenAIKey(page);
-  await expect.poll(() => keptLists(page)).toEqual([]);
-});
-
-test('a list that arrives after its key was removed is not kept', async ({ page }) => {
-  let answer;
-  const held = new Promise((resolve) => { answer = resolve; });
-  await page.route('**/api/ai/models?provider=*', async (route) => { await held; await route.fallback(); });
-  await page.goto('/#/settings/ai');
-  await removeOpenAIKey(page);
-  const late = page.waitForResponse('**/api/ai/models?provider=*');
-  answer();
-  await actedOn(page, late);
-  expect(await keptLists(page)).toEqual([]);
-});
-
-test('a list that fails after its key was replaced does not hide the list of the new key', async ({ page, expectError }) => {
-  // Each request for a list is answered only when the test says so, in the order they were made.
-  const asked = [];
-  await page.route('**/api/ai/models?provider=*', (route) => { asked.push(route); });
-  await page.goto('/#/settings/ai');
-  // The replacement and its test are answered here, so the stand-in keeps its key for the other tests.
-  const settings = await (await page.request.get('/api/settings/ai')).json();
-  await page.route('**/api/settings/ai', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: settings }) : route.fallback()));
-  await page.route('**/api/settings/ai/test', (route) => route.fulfill({ json: { ok: true, message: 'The key works.' } }));
-  await keyRow(page, 'OpenAI').getByRole('button', { name: 'Replace' }).click();
-  await page.getByRole('dialog').getByLabel('API key').fill('made-up');
-  await page.getByRole('dialog').getByRole('button', { name: 'Save and test' }).click();
-  await expect.poll(() => asked.length).toBe(2);
-
-  expectError(502, '/api/ai/models');
-  const failed = page.waitForResponse('**/api/ai/models?provider=*');
-  await asked[0].fulfill({ status: 502, json: { error: 'the provider is not answering' } });
-  await actedOn(page, failed);
-  const listed = page.waitForResponse('**/api/ai/models?provider=*');
-  await asked[1].fulfill({ json: { models: [{ id: 'gpt-5-mini', name: 'GPT-5 mini', purposes: ['read', 'classify'] }] } });
-  await actedOn(page, listed);
-  await expect(page.getByRole('combobox', { name: 'File documents: model' }).locator('option:checked')).toHaveText('GPT-5 mini');
-});
-
-test('a kept list is not offered for a provider whose key is gone', async ({ page }) => {
-  // As left by a key removed from another browser.
-  await page.addInitScript(() => localStorage.setItem('archive-models', JSON.stringify({ anthropic: [{ id: 'claude-kept', name: 'Claude kept', purposes: ['read', 'classify'] }] })));
   await page.route('**/api/settings/ai', async (route) => {
-    const res = await route.fetch();
-    const json = await res.json();
-    await route.fulfill({ response: res, json: { ...json, anthropic_key: { set: false } } });
+    if (route.request().method() === 'PUT') return route.fulfill({ json: { ...old, classify: route.request().postDataJSON().classify } });
+    await held;
+    return route.fulfill({ json: old });
   });
-  await page.goto('/#/settings/ai');
-  await page.getByRole('combobox', { name: 'File documents: provider' }).selectOption('anthropic');
-  const model = page.getByRole('combobox', { name: 'File documents: model' });
-  await expect(model.getByRole('option')).toHaveText(['Add a key to choose a model']);
-  await expect(model).toBeDisabled();
-});
-
-test('a newly chosen provider says its models are loading until they are listed', async ({ page }) => {
-  let answer;
-  const held = new Promise((resolve) => { answer = resolve; });
-  await page.route('**/api/ai/models?provider=*', async (route) => { await held; await route.fallback(); });
-  await page.goto('/#/settings/ai');
-  const provider = page.getByRole('combobox', { name: 'File documents: provider' });
-  const model = page.getByRole('combobox', { name: 'File documents: model' });
-  await provider.selectOption('');
-  await provider.selectOption('openai');
-  await expect(model.getByRole('option')).toHaveText(['Loading models…']);
-  await expect(model).toBeDisabled();
+  const reading = page.waitForRequest((r) => r.method() === 'GET' && r.url().endsWith('/api/settings/ai'));
+  await panel(page).getByRole('button', { name: `Try it: ${READS}` }).click();
+  await reading;
+  await menu(page, FILES).selectOption('openai/gpt-4.1');
+  await expect(panel(page).locator('.saved-mark')).toHaveText('Saved');
+  const late = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith('/api/settings/ai'));
   answer();
-  await expect(model).toBeEnabled();
-  await expect(model).not.toHaveValue('');
-});
-
-test('a model list that arrives after the provider changed again is dropped', async ({ page }) => {
-  // Each provider offers one model, and the lists are answered only when the test says so.
-  const held = {};
-  await page.route('**/api/ai/models?provider=*', (route) => {
-    const provider = new URL(route.request().url()).searchParams.get('provider');
-    held[provider] = () => route.fulfill({ json: { models: [{ id: `${provider}-only`, name: `${provider}-only`, purposes: ['read', 'classify'] }] } });
-  });
-  await page.route('**/api/settings/ai', async (route) => {
-    const res = await route.fetch();
-    const s = await res.json();
-    await route.fulfill({ response: res, json: { ...s, anthropic_key: { set: true }, openai_key: { set: true }, read: { provider: '', model: '' }, classify: { provider: '', model: '' }, embed: { provider: '', model: '' } } });
-  });
-  await page.goto('/#/settings/ai');
-  const provider = page.getByRole('combobox', { name: 'File documents: provider' });
-  const model = page.getByRole('combobox', { name: 'File documents: model' });
-  await provider.selectOption('anthropic');
-  await provider.selectOption('openai');
-  await expect.poll(() => Object.keys(held).sort().join()).toBe('anthropic,openai');
-  await held.openai();
-  await expect(model).toHaveValue('openai-only');
-  const late = page.waitForResponse((r) => r.url().endsWith('provider=anthropic'));
-  await held.anthropic();
   await (await late).finished();
   // One more turn of the page's event loop, for the answer to be acted on.
   await page.evaluate(() => new Promise((r) => setTimeout(r)));
-  await expect(model).toHaveValue('openai-only');
-  await expect(model.getByRole('option')).toHaveText(['openai-only']);
+  await expect(menu(page, FILES)).toHaveValue('openai/gpt-4.1');
 });
 
-test('a key test says how many stopped documents were started again, counting those the save of the key started', async ({ page }) => {
-  let after = { documents: 1 };
-  await page.route('**/api/settings/ai', async (route) => {
-    if (route.request().method() !== 'PUT') return route.fallback();
-    const settings = await (await route.fetch({ method: 'GET', postData: '' })).json();
-    return route.fulfill({ json: { ...settings, restarted: { documents: 2 } } });
-  });
-  await page.route('**/api/settings/ai/test', (route) => route.fulfill({ json: { ok: true, message: 'The key works.', restarted: after } }));
+test('another model for search by meaning is asked about before anything is sent', async ({ page }) => {
+  const calls = sent(page);
   await page.goto('/#/settings/ai');
-  const key = keyRow(page, 'OpenAI');
-  await key.getByRole('button', { name: 'Replace' }).click();
-  await page.getByRole('dialog').getByLabel('API key').fill('made-up');
-  await page.getByRole('dialog').getByRole('button', { name: 'Save and test' }).click();
-  await expect(key.getByRole('status')).toHaveText('The key works. 3 documents started again.');
+  const large = 'openai/text-embedding-3-large';
+  await menu(page, SEARCHES).selectOption(large);
+  const question = panel(page).getByRole('group', { name: 'Use another model for search by meaning?' });
+  await expect(question).toContainText('Every document is prepared again');
+  await expect(question).toContainText('paid');
+  await question.getByRole('button', { name: 'Keep it as it is' }).click();
+  await expect(menu(page, SEARCHES)).toHaveValue('openai/text-embedding-3-small');
+  expect(calls).toEqual([]);
 
-  after = {};
-  await key.getByRole('button', { name: 'Test' }).click();
-  await expect(key.getByRole('status')).toHaveText('The key works. Waiting documents were started again.');
+  await menu(page, SEARCHES).selectOption(large);
+  await question.getByRole('button', { name: 'Change it' }).click();
+  await expect(panel(page).locator('.saved-mark')).toHaveText('Saved');
+  expect(calls.map((c) => c.body.embed.model)).toEqual(['text-embedding-3-large']);
+
+  // Off costs nothing and is not asked about; on again does.
+  await menu(page, SEARCHES).selectOption('');
+  // There is nothing to try once the page has the answer that it is off.
+  await expect(panel(page).getByRole('button', { name: `Try it: ${SEARCHES}` })).toBeHidden();
+  await expect.poll(() => calls.length).toBe(2);
+  expect(calls[1].body.embed).toEqual({ provider: '', model: '' });
+  await menu(page, SEARCHES).selectOption('openai/text-embedding-3-small');
+  await panel(page).getByRole('group', { name: 'Turn on search by meaning?' }).getByRole('button', { name: 'Turn it on' }).click();
+  await expect.poll(() => calls.length).toBe(3);
+  await expect(menu(page, SEARCHES)).toHaveValue('openai/text-embedding-3-small');
 });
 
-test('the warning at the top goes once a test shows the key works again', async ({ page, standin }) => {
+test('a key the provider refuses cannot be saved, and stays typed', async ({ page }) => {
+  const calls = sent(page);
   await page.goto('/#/settings/ai');
-  const key = keyRow(page, 'OpenAI');
-  await expect(page.getByRole('option', { name: 'text-embedding-3-small' })).toBeAttached();
-  await standin.control('/ai', { mode: 'badkey' });
-  await key.getByRole('button', { name: 'Test' }).click();
-  const banner = page.locator('.health');
-  await expect(banner).toContainText('refused the key');
-  // A phone has no list of pages beside this one: there the overview's card says it.
-  const phone = page.viewportSize().width < 700;
-  const sidebar = page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'AI providers' }).getByRole('img', { name: 'needs attention' });
-  const card = page.locator('.overview').getByRole('link', { name: /AI providers/ });
-  if (phone) {
-    await page.goto('/#/settings/overview');
-    await expect(card.getByRole('img', { name: 'Needs attention' })).toBeVisible();
-  } else await expect(sidebar).toBeVisible();
+  await key(page, 'openai').getByRole('button', { name: 'Replace the OpenAI key' }).click();
+  const field = key(page, 'openai').getByLabel('OpenAI key', { exact: true });
+  await field.fill('sk-bad-made-up');
+  await field.press('Enter');
+  await expect(key(page, 'openai').getByRole('alert')).toContainText('Nothing is saved.');
+  await expect(key(page, 'openai').getByRole('button', { name: 'Save anyway' })).toHaveCount(0);
+  await expect(field).toHaveValue('sk-bad-made-up');
+  expect(calls.map((c) => [c.method, c.path])).toEqual([['POST', '/api/settings/ai/test']]);
+
+  // Leaving with it typed asks first.
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toContainText('Leave without saving?');
+  await panel(page).getByRole('button', { name: 'Keep editing' }).click();
+  await key(page, 'openai').getByRole('button', { name: 'Cancel' }).click();
+  await expect(field).toHaveCount(0);
+  await expect(key(page, 'openai')).toContainText('Key saved');
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toHaveCount(0);
+});
+
+test('a key that could not be tried can be saved anyway, and is never shown again', async ({ page, standin }) => {
+  const calls = sent(page);
+  await page.goto('/#/settings/ai');
+  await expect(chosen(page, FILES)).toHaveText('OpenAI · gpt-5-mini');
+  await standin.control('/ai', { mode: 'error500' });
+  await key(page, 'openai').getByRole('button', { name: 'Replace the OpenAI key' }).click();
+  await key(page, 'openai').getByLabel('OpenAI key', { exact: true }).fill('sk-made-up-other');
+  await key(page, 'openai').getByRole('button', { name: 'Save and test' }).click();
+  await expect(key(page, 'openai').getByRole('alert')).toContainText('Nothing is saved.');
+  expect(calls.filter((c) => c.method === 'PUT')).toEqual([]);
   await standin.control('/ai', { mode: 'ok' });
-  if (phone) await page.goto('/#/settings/ai');
-  await key.getByRole('button', { name: 'Test' }).click();
-  await expect(banner).toHaveCount(0);
-  if (phone) {
-    await page.goto('/#/settings/overview');
-    await expect(card).toBeVisible();
-    await expect(card.getByRole('img', { name: 'Needs attention' })).toHaveCount(0);
-  } else await expect(sidebar).toHaveCount(0);
+  await key(page, 'openai').getByRole('button', { name: 'Save anyway' }).click();
+  await expect(key(page, 'openai').locator('.said')).toHaveText('Saved.');
+  await expect(key(page, 'openai').locator('input')).toHaveCount(0);
+  const put = calls.find((c) => c.method === 'PUT');
+  expect(put.body.openai_key).toBe('sk-made-up-other');
+  expect(put.body.classify).toBeUndefined();
+  await page.reload();
+  await expect(key(page, 'openai')).toContainText('Key saved');
+  expect(await page.content()).not.toContain('sk-made-up-other');
 });
 
-test('adding a first key speaks of no old one, and replacing one does', async ({ page }) => {
-  await page.route('**/api/settings/ai', async (route) => {
-    const res = await route.fetch();
-    const json = await res.json();
-    await route.fulfill({ response: res, json: { ...json, anthropic_key: { set: false } } });
-  });
-  await page.goto('/#/settings/ai');
-  await keyRow(page, 'Anthropic').getByRole('button', { name: 'Add key' }).click();
-  await expect(page.getByRole('dialog')).toContainText('never shown again');
-  await expect(page.getByRole('dialog')).not.toContainText('old');
-  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
-  await keyRow(page, 'OpenAI').getByRole('button', { name: 'Replace' }).click();
-  await expect(page.getByRole('dialog')).toContainText('old one stops working');
-});
-
-test('a save is done although who is signed in is never answered', async ({ page }) => {
-  await page.goto('/#/settings/ai');
-  const model = page.getByRole('combobox', { name: 'File documents: model' });
-  await expect(model).toBeEnabled();
-  await page.route('**/api/me', () => {});
-  await page.route('**/api/settings/ai', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.continue()));
-  await model.selectOption('gpt-4.1');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Recorded in the security log' })).toBeVisible();
-  await expect(page.locator('.spage')).not.toHaveAttribute('inert');
-});
-
-// Saves give up after a minute by the test's clock; the browser's own time limit does not follow it.
-async function testClock(page) {
-  await page.clock.install();
-  await page.addInitScript(() => {
-    AbortSignal.timeout = (ms) => {
-      const c = new AbortController();
-      setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
-      return c.signal;
-    };
-  });
+async function save(page, standin, data) {
+  const res = await page.request.put('/api/settings/ai', { headers: { 'X-Archive': '1', Origin: standin.url }, data });
+  expect(res.ok()).toBe(true);
 }
 
-// Never answers the saves to a path.
-const unanswered = (page, path) => page.route(path, (route) => (route.request().method() === 'PUT' ? undefined : route.fallback()));
+test('the saved model stands by its name while the list is held back and when it cannot be had', async ({ page, standin, expectError }) => {
+  // A provider whose names are not its ids.
+  const before = await (await page.request.get('/api/settings/ai')).json();
+  const sonnet = { provider: 'anthropic', model: 'claude-sonnet-5' };
+  await save(page, standin, { anthropic_key: 'sk-made-up' });
+  await save(page, standin, { read: sonnet, classify: sonnet, embed: before.embed });
+  await page.request.get('/api/ai/models?provider=anthropic');
 
-test('a key whose save got no answer may have been saved, and stays typed', async ({ page, expectError }) => {
-  await testClock(page);
-  expectError(0, '/api/settings/ai');
-  await unanswered(page, '**/api/settings/ai');
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route(lists, async (route) => { await held; await route.fallback(); });
+  // The panel is measured where it stands, not on its way there.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/#/settings');
+  await expect(page.locator('.t-ai')).toContainText('Working');
+  await page.locator('.t-ai > .open').click();
+  await expect(chosen(page, FILES)).toHaveText('Anthropic · Claude Sonnet 5');
+  await expect(menu(page, FILES)).toBeEnabled();
+  const stood = await menu(page, FILES).boundingBox();
+  answer();
+  await expect(menu(page, FILES).getByRole('option', { name: 'Anthropic · Claude Haiku 4.5' })).toBeAttached();
+  await expect(chosen(page, FILES)).toHaveText('Anthropic · Claude Sonnet 5');
+  expect(await menu(page, FILES).boundingBox()).toEqual(stood);
+
+  await page.unroute(lists);
+  await page.route(lists, (route) => route.fulfill({ status: 502, json: { error: 'the provider is not answering' } }));
+  expectError(502, '/api/ai/models');
+  expectError(502, '/api/ai/models');
+  await page.reload();
+  await expect(panel(page)).toContainText('Couldn’t list models: check the key');
+  await expect(chosen(page, FILES)).toHaveText('Anthropic · Claude Sonnet 5');
+
+  await page.unroute(lists);
+  await save(page, standin, { anthropic_key: null, read: before.read, classify: before.classify, embed: before.embed });
+});
+
+test('a saved model nobody has named is waited for, and its id is never shown', async ({ page, expectError }) => {
+  await faked(page, (s) => { s.classify = { provider: 'openai', model: 'made-up-model-7' }; });
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route(lists, async (route) => { await held; await route.fulfill({ status: 502, json: { error: 'not answering' } }); });
   await page.goto('/#/settings/ai');
-  await keyRow(page, 'OpenAI').getByRole('button', { name: 'Replace' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('API key').fill('made-up');
-  const sent = page.waitForRequest((r) => r.method() === 'PUT');
-  await dialog.getByRole('button', { name: 'Save and test' }).click();
-  await sent;
-  const read = page.waitForRequest((r) => r.method() === 'GET' && r.url().endsWith('/api/settings/ai'));
-  await page.clock.runFor(61_000);
-  await expect(dialog.getByRole('alert')).toContainText('may or may not have been saved');
-  await expect(dialog.getByLabel('API key')).toHaveValue('made-up');
-  await read;
+  await expect(chosen(page, FILES)).toHaveText('Loading models…');
+  await expect(panel(page)).not.toContainText('made-up-model-7');
+  expectError(502, '/api/ai/models');
+  answer();
+  await expect(chosen(page, FILES)).toHaveText('Couldn’t list models: check the key');
+  await expect(panel(page)).not.toContainText('made-up-model-7');
+});
+
+test('a first key chooses the models for reading and filing, and only offers search by meaning', async ({ page }) => {
+  const { puts } = await faked(page, noKeys);
+  await page.goto('/#/settings/ai');
+  await expect(panel(page)).toContainText('Without a key nothing is read or filed.');
+  await expect(job(page, 'read')).toContainText('Needs a key');
+  await expect(job(page, 'embed')).toContainText('Off: match words only');
+  await addKey(page, 'openai', 'OpenAI');
+
+  const question = panel(page).getByRole('group', { name: 'Turn on search by meaning?' });
+  await expect(question).toContainText('paid');
+  expect(puts).toHaveLength(2);
+  expect(puts[1].read.provider).toBe('openai');
+  expect(puts[1].classify.model).toBeTruthy();
+  expect(puts[1].embed.provider).toBe('');
+  await question.getByRole('button', { name: 'Leave it off' }).click();
+  await expect(chosen(page, SEARCHES)).toHaveText('Off: match words only');
+  expect(puts).toHaveLength(2);
+});
+
+test('with a first key whose models cannot be listed, the person is left to choose', async ({ page, expectError }) => {
+  const { puts } = await faked(page, noKeys);
+  await page.route(lists, (route) => route.fulfill({ status: 502, json: { error: 'not answering' } }));
+  await page.goto('/#/settings/ai');
+  expectError(502, '/api/ai/models');
+  await addKey(page, 'openai', 'OpenAI');
+  await expect(chosen(page, READS)).toHaveText('Choose a model');
+  await expect(panel(page)).toContainText('Couldn’t list models: check the key');
+  expect(puts).toHaveLength(1);
+});
+
+test('removing a key asks first', async ({ page }) => {
+  const { puts } = await faked(page, () => {});
+  await page.goto('/#/settings/ai');
+  const remove = key(page, 'openai').getByRole('button', { name: 'Remove the OpenAI key' });
+  await remove.click();
+  const question = panel(page).getByRole('group', { name: 'Remove the OpenAI key?' });
+  await expect(question).toContainText('Steps that use it stop working');
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  expect(puts).toEqual([]);
+  await remove.click();
+  await question.getByRole('button', { name: 'Remove' }).click();
+  await expect(key(page, 'openai')).toContainText('No key');
+  expect(puts.map((p) => p.openai_key)).toEqual([null]);
+});
+
+test('a refused key stops the tile and the panel, and a test says what was started again', async ({ page, standin }) => {
+  await page.goto('/#/settings/ai');
+  // The model lists are in before the provider starts refusing.
+  await expect(menu(page, SEARCHES).getByRole('option', { name: 'OpenAI · text-embedding-3-small' })).toBeAttached();
+  await standin.control('/ai', { mode: 'badkey' });
+  await key(page, 'openai').getByRole('button', { name: 'Test the OpenAI key' }).click();
+  await expect(panel(page).locator('.trouble')).toContainText('OpenAI refused the key');
+  await expect(page.locator('.t-ai')).toContainText('Stopped');
+  await expect(page.locator('.t-ai')).toContainText('A key was refused');
+  await panel(page).getByRole('button', { name: 'Replace the key' }).click();
+  await expect(key(page, 'openai').getByLabel('OpenAI key', { exact: true })).toBeFocused();
+  await key(page, 'openai').getByRole('button', { name: 'Cancel' }).click();
+
+  await standin.control('/ai', { mode: 'ok' });
+  await page.route('**/api/settings/ai/test', (route) => route.fulfill({ json: { ok: true, message: 'The key works.', restarted: { documents: 4 } } }));
+  await key(page, 'openai').getByRole('button', { name: 'Test the OpenAI key' }).click();
+  await expect(key(page, 'openai').locator('.said')).toHaveText('The key works. 4 documents started again.');
+  await page.unroute('**/api/settings/ai/test');
+  await key(page, 'openai').getByRole('button', { name: 'Test the OpenAI key' }).click();
+  await expect(panel(page).locator('.trouble')).toHaveCount(0);
+  await expect(page.locator('.t-ai')).toContainText('Working');
+});
+
+test('a rebuild of the search index shows how far it is', async ({ page }) => {
+  await faked(page, (s) => { s.reindex = { running: true, percent: 42 }; });
+  await page.goto('/#/settings/ai');
+  await expect(panel(page)).toContainText('Rebuilding the search index: 42%. Searching for words keeps working.');
 });

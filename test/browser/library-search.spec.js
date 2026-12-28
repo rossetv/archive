@@ -71,6 +71,58 @@ test('where no page says it, it is said, with a way back and a kind of paper to 
   await expect(page).toHaveURL(/#\/library$/);
 });
 
+test('where nothing is found, the heading keeps clear of the buttons, and there is nothing to order or pick', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const box = await open(page);
+  await box.fill('insurance');
+  const order = page.locator('.l-open-order');
+  const select = page.locator('.l-pick-select');
+  await expect(finds(page).first()).toBeVisible();
+  await expect(order).toBeVisible();
+  await expect(select).toBeVisible();
+  // The papers go while the keyboard is on the order.
+  await page.route('**/api/documents?*', (route) => route.fulfill({ json: { total: 0, documents: [], next_cursor: '' } }));
+  await page.route('**/api/search/close*', (route) => route.fulfill({ json: { state: 'ok', documents: [] } }));
+  await order.focus();
+  await page.evaluate(async () => (await window.appModule('library/data.js')).load());
+  await expect(heading(page)).toHaveText('Nothing says “insurance”');
+  await expect(order).toBeHidden();
+  await expect(select).toBeHidden();
+  await expect(heading(page)).toBeFocused();
+  const [said, away] = await Promise.all([heading(page), page.locator('.l-open-away')].map((l) => l.boundingBox()));
+  expect(said.x + said.width).toBeLessThanOrEqual(away.x);
+  await page.unroute('**/api/documents?*');
+  await page.evaluate(async () => (await window.appModule('library/data.js')).load());
+  await expect(order).toBeVisible();
+  await expect(select).toBeVisible();
+  // A long title of what was found stops short of them too.
+  await page.setViewportSize({ width: 360, height: 780 });
+  await (await searchBox(page)).fill('warranty dishwasher');
+  await expect(heading(page)).toContainText('warranty dishwasher');
+  await expect(finds(page).first()).toBeVisible();
+  await expect.poll(async () => {
+    const [title, press] = await Promise.all([heading(page), select].map((l) => l.boundingBox()));
+    return title.x + title.width - press.x;
+  }).toBeLessThanOrEqual(0);
+});
+
+test('the order and Select come back with what meaning finds', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { documents } = await (await page.request.get('/api/documents?limit=1')).json();
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/search/close*', async (route) => { await held; await route.fulfill({ json: { state: 'ok', documents } }); });
+  const box = await open(page);
+  await box.fill('xylophone zebra');
+  await expect(heading(page)).toHaveText('“xylophone zebra”');
+  await expect(page.locator('.l-open-away')).toBeVisible();
+  await expect(page.locator('.l-open-order')).toBeHidden();
+  release();
+  await expect(page.locator('.l-find-under .l-card')).toBeVisible();
+  await expect(page.locator('.l-open-order')).toBeVisible();
+  await expect(page.locator('.l-pick-select')).toBeVisible();
+});
+
 test('an answer to older words that comes late does not take the place of the newer one', async ({ page }) => {
   let release;
   const held = new Promise((resolve) => { release = resolve; });

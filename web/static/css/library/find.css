@@ -1,8 +1,10 @@
 /* Search: what is said of the words where the finds are, and what comes close in meaning. */
 
 .l-find-head { display: flex; flex: 1; align-items: center; gap: var(--space-14); min-width: 0; }
-.l-find-head h1.title-1 { flex: 0 1 auto; min-width: 0; max-width: 40rem; overflow: hidden; margin: 0; padding: 0; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-weight-bold); }
+.l-find-head h1.title-1 { flex: 0 1 auto; min-width: 0; max-width: min(40rem, 100%); overflow: hidden; margin: 0; padding: 0; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-weight-bold); }
 .l-find-head h1:focus:not(:focus-visible) { outline: none; }
+/* Where nothing is found the heading may take a second line before it is cut. */
+.l-find-head.l-find-bare h1.title-1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .l-find-count { flex: none; padding-top: var(--space-6); color: var(--colour-text-secondary); font-size: var(--font-size-body); font-variant-numeric: tabular-nums; }
 /* A count of the words before these would be read as theirs. */
 .l-find-count:where([data-stale] *) { visibility: hidden; transition: visibility 0s var(--delay-reveal); }
@@ -28,5 +30,6 @@
 @media (width < 700px) {
   .l-find-head { gap: var(--space-8); }
   .l-find-head h1.title-1 { font-size: var(--font-size-title-1-phone); }
+  .l-find-head.l-find-bare h1.title-1 { line-height: 32px; }
   .l-find-count { font-size: var(--font-size-callout); }
 }

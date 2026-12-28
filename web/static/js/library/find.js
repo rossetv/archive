@@ -311,8 +311,13 @@ export function found() {
   }
   // No number is given for what only comes close in meaning.
   const counted = T.loaded && !none && !meaning.alone() && (!S.q || T.matches > 0);
-  return h('div', { class: 'l-find l-find-head' },
-    h('h1', { class: 'title-1', tabindex: '-1' }, title),
+  // With no paper on show there is nothing to order or pick, and the head's buttons for it go.
+  const bare = T.loaded && !T.error && !T.matches && !T.docs.length && !meaning.closeDocs().length;
+  if (bare && document.activeElement?.matches('.l-open-order, .l-pick-select')) {
+    queueMicrotask(() => T.openEl.querySelector('.l-find-head h1')?.focus({ preventScroll: true }));
+  }
+  return h('div', { class: ['l-find', 'l-find-head', bare && 'l-find-bare'] },
+    h('h1', { class: 'title-1', tabindex: '-1', 'data-key': 'heading' }, title),
     counted && h('span', { class: 'l-find-count' }, S.q ? `found in ${papers(T.matches)}` : papers(T.matches)));
 }
 
@@ -476,8 +481,10 @@ export function drawFound() {
     const fresh = old && make();
     if (!fresh) continue;
     const at = old.contains(document.activeElement) ? document.activeElement : null;
+    old.className = fresh.className;
     old.replaceChildren(...fresh.childNodes);
     if (at?.dataset.id) old.querySelector(`.l-card[data-id="${at.dataset.id}"]`)?.focus({ preventScroll: true });
+    else if (at?.tagName === 'H1') old.querySelector('h1')?.focus({ preventScroll: true });
   }
 }
 

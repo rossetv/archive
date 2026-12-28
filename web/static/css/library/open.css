@@ -8,6 +8,8 @@
 .l-open-count { padding-top: 7px; font-size: var(--font-size-body); color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
 .l-open-count:where([data-stale] *) { visibility: hidden; transition: visibility 0s var(--delay-reveal); }
 .l-open-gap { flex: 1; }
+/* Where nothing is found the heading has the line to itself beside Put away. */
+.l-open-head:has(> .l-find-bare) > :is(.l-open-gap, .l-open-order, .l-pick-select) { display: none; }
 .l-open-failed { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-4) var(--space-6) var(--space-4) var(--space-16); border-radius: var(--radius-card); background: var(--colour-bad-wash); font-size: var(--font-size-callout); }
 .l-open-failed > .i { flex: none; color: var(--colour-bad); }
 

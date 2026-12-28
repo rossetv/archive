@@ -8,6 +8,8 @@
 // view.field()        the input that is open, or null
 // view.busy(on)       a save is on its way
 // view.loading()      the next step is being read, until the next draw
+// view.filed(step, doc, picks)  a paper was filed, before the next one is asked about; it may answer the message for it,
+//                     { text, mark }. A view may do without it.
 // view.ask(text)      asks before typed text is lost: { answer, leave, words }, words being the element with the text
 import { settles } from '../document/callout.js';
 import { uncovered } from '../steps.js';
@@ -213,9 +215,11 @@ async function recognised(step, stillHere) {
     passOver(step);
     return true;
   }
+  const title = nameOf(step);
   asHeld(step, doc, sent);
+  const words = filing(step, title, sent);
   draw();
-  toastFiled(step, R.ctx, said(nameOf(step), sent));
+  toastFiled(step, R.ctx, words);
   return true;
 }
 
@@ -454,8 +458,9 @@ function submit(step) {
     const picks = { ...step.picks };
     Object.assign(step, { done: 'filed', summary: summary(picks, ctx), partly: false });
     step.data.doc = result.doc;
+    const words = R === mine ? filing(step, title, picks) : { text: said(title, picks) };
     if (here) forward('filed');
-    toastFiled(step, ctx, said(title, picks));
+    toastFiled(step, ctx, words);
   }).finally(() => { mine.answering = null; });
 }
 
@@ -486,8 +491,9 @@ function settleLater(step) {
     const title = nameOf(step);
     asHeld(step, doc, sent);
     if (step.done) {
+      const words = filing(step, title, sent);
       forward('filed');
-      toastFiled(step, mine.ctx, said(title, sent));
+      toastFiled(step, mine.ctx, words);
       return;
     }
     // One more thing to ask, so not filed yet.
@@ -496,15 +502,18 @@ function settleLater(step) {
   });
 }
 
-function toastFiled(step, ctx, text, kind = 'ok') {
+// The view hears of a filing first, and may word it.
+const filing = (step, title, picks) => R.view.filed?.(step, step.data.doc, picks) || { text: said(title, picks) };
+
+function toastFiled(step, ctx, words, kind = 'ok') {
   const back = async () => {
     // One answer or Undo of this sitting is on its way: this one waits for it.
-    if (R?.steps.includes(step) && R.saving) return toastFiled(step, ctx, text, kind);
+    if (R?.steps.includes(step) && R.saving) return toastFiled(step, ctx, words, kind);
     // Undo turns back to that document, so what is typed on the one on show is asked about first.
     // While another loads, the bar still holds what was typed for the answer just saved.
     let left;
     if (R?.steps.includes(step) && !R.ended && !R.loading && (unsent() || cur()?.typed.size > 0 && !cur().done)) {
-      if (!await R.view.ask(lossSaid()).answer) return toastFiled(step, ctx, text, kind);
+      if (!await R.view.ask(lossSaid()).answer) return toastFiled(step, ctx, words, kind);
       // Going back rewrites the address.
       await uncovered();
       left = cur();
@@ -513,7 +522,7 @@ function toastFiled(step, ctx, text, kind = 'ok') {
     if (R?.steps.includes(step)) return sending(() => undo(step, ctx, left), 'Not undone', step, back);
     await undo(step, ctx);
   };
-  ctx.toast(text, { kind, undo: step.undo.length ? back : undefined });
+  ctx.toast(words.text, { kind, mark: words.mark, undo: step.undo.length ? back : undefined });
 }
 
 // Takes back what is left of a filed step. When the server refuses because somebody else was there, answers the
@@ -570,8 +579,8 @@ function undoLater(step, ctx, name, total, slow) {
       step.data.doc = doc;
       question();
     }
-    const words = !left.length ? `Undone: ${name}` : count ? `${name}: ${count} of ${total} changes undone, ${left.length} left.` : `Not undone: ${name}`;
-    toastFiled(step, mine.ctx, words, left.length ? 'bad' : 'ok');
+    const text = !left.length ? `Undone: ${name}` : count ? `${name}: ${count} of ${total} changes undone, ${left.length} left.` : `Not undone: ${name}`;
+    toastFiled(step, mine.ctx, { text }, left.length ? 'bad' : 'ok');
   });
 }
 

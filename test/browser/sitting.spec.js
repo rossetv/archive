@@ -176,3 +176,22 @@ test.describe('an action', () => {
     expect(said).toMatch(/^Filed/);
   });
 });
+
+test('two answers to one paper go in one save, and the view hears of the filing before the next paper is drawn', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    w.paper(1);
+    w.paper(2, { doubts: [{ field: 'sender', why: '', others: [] }, { field: 'title', why: '', others: [] }] });
+    w.words = { text: 'Filed in Home', mark: 'folder' };
+    await w.open({});
+    w.s.answer(w.s.on, 'Northwind', false, w.late());
+    const between = w.sent().length;
+    w.s.answer(w.s.on, 'Rent', false, w.late());
+    await w.until(() => w.toasts.length);
+    return { between, sent: w.sent(), log: w.log, toast: { ...w.toasts[0], undo: !!w.toasts[0].undo } };
+  });
+  expect(got.between).toBe(0);
+  expect(got.sent).toHaveLength(1);
+  expect(got.sent[0].body).toMatchObject({ sender: { name: 'Northwind' }, title: 'Rent' });
+  expect(got.log.indexOf('filed 2')).toBeLessThan(got.log.indexOf('drew 1'));
+  expect(got.toast).toMatchObject({ text: 'Filed in Home', mark: 'folder', undo: true });
+});

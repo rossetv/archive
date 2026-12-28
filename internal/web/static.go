@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -110,8 +111,10 @@ func newShellFiles(tree fs.FS) *shellFiles {
 }
 
 var (
-	imported     = regexp.MustCompile(`(?m)^(?:import|export)\b[^;']*'(\.[^']+)'`)
-	mainRoute    = regexp.MustCompile(`register\('([a-z]+)[^']*', \(\) => import\('\./([^']+\.js)'\)`)
+	imported  = regexp.MustCompile(`(?m)^(?:import|export)\b[^;']*'(\.[^']+)'`)
+	mainRoute = regexp.MustCompile(`register\('([a-z]+)[^']*', (?:\(\) => import\('\./([^']+\.js)'\)|(\w+)\))`)
+	// A module that several routes of main.js share is named there once.
+	mainLoader   = regexp.MustCompile(`(?m)^const (\w+) = \(\) => import\('\./([^']+\.js)'\)`)
 	settingsPage = regexp.MustCompile(`(\w+): \(\) => import\('\./(settings/\w+\.js)'\)`)
 )
 
@@ -147,8 +150,13 @@ func (t *shellFiles) writeNeeds() {
 		}
 		needs[page] = closure(entry, known)
 	}
-	for _, m := range mainRoute.FindAllSubmatch(t.files["js/main.js"].plain, -1) {
-		add(string(m[1]), "js/"+string(m[2]))
+	main := t.files["js/main.js"].plain
+	shared := map[string]string{}
+	for _, m := range mainLoader.FindAllSubmatch(main, -1) {
+		shared[string(m[1])] = string(m[2])
+	}
+	for _, m := range mainRoute.FindAllSubmatch(main, -1) {
+		add(string(m[1]), "js/"+cmp.Or(string(m[2]), shared[string(m[3])]))
 	}
 	for _, m := range settingsPage.FindAllSubmatch(t.files["js/settings.js"].plain, -1) {
 		add("settings/"+string(m[1]), "js/"+string(m[2]), "js/settings.js")

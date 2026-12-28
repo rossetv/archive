@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/rossetv/archive/internal/alike"
 	"github.com/rossetv/archive/internal/authz"
 )
 
@@ -220,7 +221,7 @@ func where(p authz.Principal, f Filter, alias string, skip Facet, extra []Clause
 	}
 	if f.Loose {
 		// Not by sender, type and stem: without a sender they compare as NULL.
-		piled, a := Piled(p, f.Which)
+		piled, a := PiledIn(p, f)
 		and("+"+alias+".id NOT IN ("+piled+")", a...)
 	}
 	for _, c := range f.Attributes {
@@ -264,4 +265,16 @@ func where(p authz.Principal, f Filter, alias string, skip Facet, extra []Clause
 		and("("+c.SQL+")", c.Args...)
 	}
 	return sql, args
+}
+
+// PiledIn selects the ids of the documents that stand in a pile among those f
+// keeps, its Loose aside: of a pile, counted over all p may see, of which f
+// keeps two or more. One that is alone of its pile there is loose.
+func PiledIn(p authz.Principal, f Filter) (string, []any) {
+	f.Loose = false
+	kept, keptArgs := Where(p, f, "d", FacetNone)
+	visible, visibleArgs := authz.Visible(p, "d", f.Which)
+	return "SELECT x.id FROM (SELECT d.id AS id, COUNT(*) OVER w AS n, SUM(" + kept + ") OVER w AS here FROM documents d WHERE " +
+		visible + " AND " + PileMember("d") + " WINDOW w AS (PARTITION BY d.sender_id, d.type_id, " + alike.Function +
+		"(d.title))) x WHERE x.n >= " + strconv.Itoa(PileMin) + " AND x.here >= 2", append(keptArgs, visibleArgs...)
 }

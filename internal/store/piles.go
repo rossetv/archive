@@ -25,11 +25,11 @@ const (
 const hasPicture = `(d.status <> 'processing' AND NOT (d.status = 'needs_look' AND d.reason IN
 	('Password protected', 'Could not be read as a PDF', 'This kind of image is not supported')))`
 
-// looseClause restricts a query to the documents that are in no pile of p's, or
-// leaves out those that are, whichever takes the shorter list to say.
-func (s *Store) looseClause(ctx context.Context, p authz.Principal, which authz.Which) ([]query.Clause, error) {
-	piled, args := query.Piled(p, which)
-	visible, visibleArgs := authz.Visible(p, "d", which)
+// looseClause restricts a query to the documents that are loose under f, or
+// leaves out those that are not, whichever takes the shorter list to say.
+func (s *Store) looseClause(ctx context.Context, p authz.Principal, f query.Filter) ([]query.Clause, error) {
+	piled, args := query.PiledIn(p, f)
+	visible, visibleArgs := authz.Visible(p, "d", f.Which)
 	var in, out []int64
 	err := eachRow(ctx, s.db.R, "SELECT d.id, d.id IN ("+piled+") FROM documents d WHERE "+visible, append(args, visibleArgs...),
 		func(scan func(...any) error) error {
@@ -57,6 +57,7 @@ type heap struct {
 	pile          query.Pile
 	members       []int64
 	matched       int
+	listed        bool
 	papers        []int64
 	title, latest string
 }
@@ -148,53 +149,59 @@ func (s *Store) Piles(ctx context.Context, p authz.Principal, f query.Filter, of
 		}
 	}
 
-	var matches []int64
+	type match struct {
+		id          int64
+		title, date string
+		picture     bool
+	}
+	var found []match
 	var order []*heap
 	where, args := query.Where(p, f, "d", query.FacetNone, searchClause(p, f)...)
 	err = eachRow(ctx, tx, "SELECT d.id, d.title, COALESCE(d.doc_date, ''), "+hasPicture+" FROM documents d WHERE "+where+
 		" ORDER BY "+query.OrderBy("d", query.SortNewest), args, func(scan func(...any) error) error {
-		var id int64
-		var title, date string
-		var picture bool
-		if err := scan(&id, &title, &date, &picture); err != nil {
+		var m match
+		if err := scan(&m.id, &m.title, &m.date, &m.picture); err != nil {
 			return err
 		}
-		h := in[id]
-		if h != nil && looseOnly {
-			return nil
+		if h := in[m.id]; h != nil {
+			h.matched++
 		}
-		matches = append(matches, id)
-		if h == nil {
-			out.Loose++
-			return nil
-		}
-		if h.matched == 0 {
-			h.title, h.latest = title, date
-			order = append(order, h)
-		}
-		h.matched++
-		if picture && len(h.papers) < pilePictures {
-			h.papers = append(h.papers, id)
-		}
+		found = append(found, m)
 		return nil
 	})
 	if err != nil {
 		return out, err
 	}
+	// A pile of which one paper matches is no pile here: that paper is loose.
+	var loose []int64
+	for _, m := range found {
+		h := in[m.id]
+		if h == nil || (h.matched == 1 && of == 0) {
+			loose = append(loose, m.id)
+			continue
+		}
+		if looseOnly {
+			continue
+		}
+		if !h.listed {
+			h.listed = true
+			h.title, h.latest = m.title, m.date
+			order = append(order, h)
+		}
+		if m.picture && len(h.papers) < pilePictures {
+			h.papers = append(h.papers, m.id)
+		}
+	}
+	out.Loose = len(loose)
 	if of > 0 {
 		order = slices.DeleteFunc(order, func(h *heap) bool { return h != in[of] })
-		matches, out.Loose = nil, 0
+		loose, out.Loose = nil, 0
 	}
 	if err := addPiles(ctx, tx, &out, order); err != nil {
 		return out, err
 	}
 
-	var fan []int64
-	for _, id := range matches {
-		if h := in[id]; (h == nil || h.matched == 1) && len(fan) < oneOffsMax {
-			fan = append(fan, id)
-		}
-	}
+	fan := loose[:min(len(loose), oneOffsMax)]
 	if len(fan) == 0 {
 		return out, nil
 	}

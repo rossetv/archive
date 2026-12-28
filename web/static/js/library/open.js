@@ -25,7 +25,7 @@ const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /* ---------- the heading ---------- */
 
-const nameOf = (facet, id) => (T.all?.[facet] ?? T.facets?.[facet])?.find((v) => v.value === String(id))?.name;
+export const nameOf = (facet, id) => (T.all?.[facet] ?? T.facets?.[facet])?.find((v) => v.value === String(id))?.name;
 
 // The names chosen of one kind, as words of one phrase: what follows the first is in lower case.
 const chosenNames = (facet) => joined([...S.f[facet]].map((v) => nameOf(facet, v)).filter(Boolean).map((n, i) => (i ? lower(n) : n)));
@@ -194,18 +194,10 @@ function years() {
 
 /* ---------- the papers ---------- */
 
-// Whether a row of the fan is the one paper of a pile.
-const sameAs = (d) => (p) => (p.papers.length
-  ? p.papers[0] === d.id
-  : p.sender.id === d.sender?.id && p.type.id === d.type?.id && p.latest === (d.date ?? ''));
-
 function inPiles() {
-  const { one_offs: fan, loose } = T.piles;
-  const singles = T.piles.piles.filter((p) => p.count === 1);
+  const { piles: regular, one_offs: fan, loose } = T.piles;
   const few = fan.slice(0, FAN);
-  // A pile of which one paper is in what is chosen lies among the one-offs, if the fan has room for it.
-  const regular = T.piles.piles.filter((p) => p.count > 1 || !few.some((d) => sameAs(d)(p)));
-  const more = loose > few.filter((d) => !singles.some(sameAs(d))).length;
+  const more = loose > few.length;
   const big = !regular.length;
   const width = big ? 316 : 186;
   // Overlapping only where eight do not fit side by side; a few that do not overlap lie straight.
@@ -278,6 +270,7 @@ export function redrawOpen(keep) {
   const searching = Boolean(S.q || S.made.length);
   const none = settled && !T.matches && !searching;
   const name = heading(at);
+  const names = (at.key === 'pile' ? S.pile.size : S.f[at.key]?.size) > 1;
 
   let body;
   if (T.noAccess && T.error) body = noAccess();
@@ -289,7 +282,7 @@ export function redrawOpen(keep) {
   put(el,
     h('div', { class: 'l-open-head' },
       searching ? found() : [
-        h('h1', { class: 'title-1', tabindex: '-1', 'data-key': 'heading' }, name),
+        h('h1', { class: ['title-1', names && 'l-open-many'], tabindex: '-1', 'data-key': 'heading' }, name),
         settled && !T.stale && h('span', { class: 'l-open-count' }, papers(T.matches)),
       ],
       h('span', { class: 'l-open-gap' }),

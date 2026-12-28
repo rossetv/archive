@@ -108,14 +108,3 @@ test('a folder that did not load says so, and loads on another try', async ({ pa
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(fan(page).first()).toBeVisible();
 });
-
-test('a paper alone of its pile is in sight once, among the piles when the one-offs are full', async ({ page }) => {
-  const { documents } = await get(page, '/api/documents?limit=10');
-  const alone = documents.map((d, i) => ({
-    key: `1.1.paper ${i}`, name: `Paper ${i}`, sender: d.sender ?? { id: 1, name: '' }, type: d.type ?? { id: 1, name: '' }, count: 1, latest: d.date ?? '', papers: [d.id],
-  }));
-  await page.route('**/api/piles?*', (route) => route.fulfill({ json: { piles: alone, one_offs: documents.slice(0, 8), loose: 0 } }));
-  await openFolder(page);
-  await expect.poll(() => ids(fan(page))).toEqual(documents.slice(0, 8).map((d) => d.id));
-  await expect(piles(page)).toHaveText(['Paper 8 1', 'Paper 9 1']);
-});

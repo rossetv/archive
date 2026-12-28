@@ -598,7 +598,7 @@ func (s *Store) facets(ctx context.Context, p authz.Principal, f query.Filter, a
 	extra = append(extra, among...)
 	if f.Loose {
 		// Every count below would group the whole library again.
-		loose, err := s.looseClause(ctx, p, f.Which)
+		loose, err := s.looseClause(ctx, p, f)
 		if err != nil {
 			return out, err
 		}

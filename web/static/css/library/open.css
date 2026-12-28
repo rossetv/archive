@@ -92,6 +92,8 @@
   .l-open-head > .l-open-gap { flex: 1; }
   .l-open-head > .l-find-head { flex: 1 1 auto; min-width: 0; }
   .l-open-head > h1.title-1 { flex: 0 1 auto; padding-right: 0; font-size: var(--font-size-title-1-phone); }
+  /* Several names need the room of a second line. */
+  .l-open-head > h1.title-1.l-open-many { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 28px; white-space: normal; }
   .l-open-count { font-size: var(--font-size-callout); }
   .l-open-order, .l-open-away { width: var(--size-touch); height: var(--size-touch); padding: 0; }
   .l-open-lbl { display: none; }

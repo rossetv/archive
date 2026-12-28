@@ -295,7 +295,7 @@ func TestEveryReadingAgreesOnPilesAndLoosePapers(t *testing.T) {
 	for filter, want := range map[string]struct{ total, loose, piles int }{
 		"":          {14, 7, 2},
 		"year=2025": {13, 7, 2},
-		"year=2024": {1, 0, 1},
+		"year=2024": {1, 1, 0},
 	} {
 		got := deskAnswer[api.PilesResponse](t, e, e.Alex, "/api/piles?"+filter)
 		sum := got.Loose
@@ -308,9 +308,10 @@ func TestEveryReadingAgreesOnPilesAndLoosePapers(t *testing.T) {
 			t.Errorf("%q: loose %d, piles %+v, list %d, loose=1 %d", filter, got.Loose, got.Piles, list.Total, loose.Total)
 		}
 	}
-	// The only paper of its pile in a year lies among the one-offs too, once.
+	// The only paper of its pile in a year lies among the one-offs, not in a pile of one.
+	agree("loose=1&year=2024", 1)
 	one := deskAnswer[api.PilesResponse](t, e, e.Alex, "/api/piles?year=2024")
-	if len(one.Piles) != 1 || one.Piles[0].Count != 1 || len(one.OneOffs) != 1 {
+	if len(one.Piles) != 0 || len(one.OneOffs) != 1 || one.Loose != 1 {
 		t.Errorf("alone in its year: %+v", one)
 	}
 	newest := deskAnswer[api.PilesResponse](t, e, e.Alex, "/api/piles")
@@ -323,6 +324,40 @@ func TestEveryReadingAgreesOnPilesAndLoosePapers(t *testing.T) {
 	}
 	if got := deskAnswer[api.PilesResponse](t, e, e.Alex, "/api/piles"); len(got.OneOffs) != 8 || got.Loose != 9 {
 		t.Errorf("a full fan: %d rows, %d loose", len(got.OneOffs), got.Loose)
+	}
+}
+
+// Each sees one paper of a pile from 2024 and a hidden one lies beside it, which
+// must not make the one they see anything but alone. Nor do Alex's make a pile of
+// Sam's two water bills.
+func TestAPaperAloneOfItsPileIsLooseForWhoeverSeesNoOther(t *testing.T) {
+	e := newDeskEnv(t)
+	bill := func(user, col int64, title, date string) int64 {
+		return e.paper(t, user, col, title, date, 50, 60)
+	}
+	sams := []int64{
+		bill(e.Sam, e.SamCol, "Electricity bill April 2024", "2024-04-01"),
+		bill(e.Sam, e.SamCol, "Water bill April 2024", "2024-04-01"),
+		bill(e.Sam, e.SamCol, "Water bill May 2024", "2024-05-01"),
+	}
+	alexs := []int64{
+		bill(e.Alex, e.AlexCol, "Electricity bill June 2024", "2024-06-01"),
+		bill(e.Alex, e.AlexCol, "Water bill June 2024", "2024-06-01"),
+	}
+	for _, month := range []string{"April", "May"} {
+		bill(e.Sam, e.SamCol, "Electricity bill "+month+" 2025", "2025-04-01")
+		bill(e.Alex, e.AlexCol, "Electricity bill "+month+" 2025", "2025-04-01")
+	}
+
+	for user, want := range map[int64][]int64{e.Sam: sorted(sams...), e.Alex: sorted(alexs...)} {
+		list := deskAnswer[api.DocumentsResponse](t, e, user, "/api/documents?loose=1&year=2024")
+		ids := deskAnswer[api.IDsResponse](t, e, user, "/api/documents/ids?loose=1&year=2024")
+		facets := deskAnswer[api.FacetsResponse](t, e, user, "/api/facets?loose=1&year=2024")
+		piles := deskAnswer[api.PilesResponse](t, e, user, "/api/piles?year=2024")
+		if !slices.Equal(sortedIDs(list.Documents), want) || !slices.Equal(sorted(ids.IDs...), want) || facets.Total != len(want) ||
+			piles.Loose != len(want) || !slices.Equal(sortedIDs(piles.OneOffs), want) || len(piles.Piles) != 0 {
+			t.Errorf("user %d: list %v, ids %v, facets %d, piles %+v", user, sortedIDs(list.Documents), ids.IDs, facets.Total, piles)
+		}
 	}
 }
 

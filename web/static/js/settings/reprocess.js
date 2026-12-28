@@ -25,7 +25,7 @@ const ASKING_LIMIT = 330_000;
 const styles = () => loadStyles('settings/reprocess');
 const count = (n) => n.toLocaleString('en-GB');
 const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
-const providers = () => h('a', { href: '#/settings/ai' }, 'Settings, AI providers');
+const providers = () => h('a', { href: '#/settings/ai' }, 'Settings, AI');
 const filed = () => api.get('/api/attributes').then((r) => r.filed);
 const amount = (cost) => (cost.startsWith('less') ? cost : `about ${cost}`);
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -399,7 +399,8 @@ export async function offer(ctx, { subject, documents, text = 'Saved for new doc
   const subjects = [subject].flat();
   const full = seesAll(ctx);
   const n = documents ?? await filed().catch(() => undefined);
-  if (full && n === 0) { ctx.toast(text, { kind: 'ok' }); return; }
+  // With nothing filed there is nothing to offer, and a panel has said "Saved" itself.
+  if (full && n === 0) { if (!at) ctx.toast(text, { kind: 'ok' }); return; }
   const key = subjects[0].key || 'rules';
   dismiss(key);
   if (at) { offers.set(key, offerAt(ctx, subjects, { at, text, n, name })); return; }

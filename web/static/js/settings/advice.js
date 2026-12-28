@@ -10,7 +10,7 @@ import { say } from './ui.js';
 const LABEL = { broken: 'Can’t work', improve: 'Could be better' };
 const TONE = { broken: 'bad', improve: 'warn' };
 const UNCHECKED = 'Not checked yet';
-const PROVIDERS = 'Settings, AI providers';
+const PROVIDERS = 'Settings, AI';
 // Why a rule was not checked: the words, or those on either side of the link to where it is put right.
 const NO_AI = ['Saved, but not checked: no AI is set up. Set one up in ', '.'];
 const UNANSWERED = ['Saved, but not checked: the AI didn’t answer.'];

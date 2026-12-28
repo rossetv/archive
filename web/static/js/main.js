@@ -104,11 +104,12 @@ const ctx = {
 
 // The count in the navigation follows what a rules page finds and settles.
 addEventListener('archive:rules', () => { loadMe().catch(() => {}); });
-// And what was settled meanwhile, on coming back to the window. Only the count is taken, and a session that has
-// ended is left to the page's own requests to say.
+// And what was settled meanwhile, on coming back to the window. Only the count is taken, unless somebody else has
+// signed in since; a session that has ended is left to the page's own requests to say.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || !shell.me()) return;
-  api.get('/api/me', { ask: false }).then((me) => shell.setActivityCount(me.activity_count || 0), () => {});
+  api.get('/api/me', { ask: false })
+    .then((me) => (me.user.id === person ? shell.setActivityCount(me.activity_count || 0) : setMe(me)), () => {});
 });
 
 let pause = 2000;
@@ -171,6 +172,15 @@ function unavailable(problem, retry) {
 const OPENED = 'archive-opened';
 
 const allow = (next, newlyOpened) => {
+  // An entry somebody else left opens plain: the words and filters in its address and state are theirs.
+  const who = shell.me()?.user.id;
+  if (who && !ENTRY.test('#/' + next.name)) {
+    if ((history.state.person ?? who) !== who) {
+      history.replaceState({ n: history.state.n }, '', location.hash.split('?')[0]);
+      next.hash = location.hash;
+    }
+    history.replaceState({ ...history.state, person: who }, '');
+  }
   // Setup ends at the library, finished or put off: go on to what was opened instead.
   if (next.hash === '#/library' && current()?.name === 'setup') {
     const opened = session.get(OPENED);

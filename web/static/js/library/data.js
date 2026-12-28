@@ -2,7 +2,7 @@
 import { parse, replace } from '../router.js';
 import { clear } from '../dom.js';
 import { drawAll } from '../library.js';
-import { PAGE, SORTS, FACETS, CORE, S, T, M, plain, filterCount, resetFilters, dropSearch, selectionOn, ownFilters, isRange, valuesOf, setRange, addressAmount, pruneFilters, anyBackwards, isBackwards } from './state.js';
+import { PAGE, SORTS, FACETS, CORE, S, T, M, plain, filterCount, resetFilters, selectionOn, ownFilters, isRange, valuesOf, setRange, addressAmount, pruneFilters, anyBackwards, isBackwards } from './state.js';
 import { filterParams } from './filters.js';
 import { patchRow } from './list.js';
 import { cardRows } from './arrivals.js';
@@ -30,7 +30,7 @@ function addressQuery() {
 
 // The text to ask by meaning and what was said of the words stay with the history entry and the place kept: the address
 // holds only the words left in the box, and the text worked out from those again could differ and be sent a second time.
-const asking = () => ((S.q && S.ask !== null) || S.note ? { person: M.ctx.me()?.user.id, q: S.q, ask: S.ask, note: S.note } : null);
+const asking = () => ((S.q && S.ask !== null) || S.note ? { q: S.q, ask: S.ask, note: S.note } : null);
 
 function readAddress(text, asked = history.state?.asked) {
   const p = new URLSearchParams(text);
@@ -62,13 +62,10 @@ function readAddress(text, asked = history.state?.asked) {
   S.view = p.get('view') === 'grid' ? 'grid' : 'list';
   S.near = Boolean(S.q) && p.get('close') === '1';
   // Words that came with a link have never been read for what to ask by meaning; '' would say there is nothing.
-  const theirs = Boolean(asked) && asked.person !== M.ctx.me()?.user.id;
-  const ours = !theirs && asked?.q === S.q;
+  const ours = asked?.q === S.q;
   if (ours) S.note = asked.note;
   if (S.q) S.ask = ours ? asked.ask : null;
   if (same) Object.assign(S, { left, ask, note, unheard });
-  // An entry somebody else left: their words stay theirs, and so do the filters made of them.
-  if (theirs) dropSearch();
 }
 
 // An address with a query wins; the bare one brings back what was last chosen. Returns the place to go back to.
@@ -97,7 +94,7 @@ export function writeAddress() {
   const q = addressQuery();
   const hash = q ? '#/library?' + q : '#/library';
   const asked = asking();
-  if (location.hash !== hash || JSON.stringify(history.state?.asked ?? null) !== JSON.stringify(asked)) replace(hash, { asked });
+  if (location.hash !== hash || JSON.stringify(history.state?.asked ?? null) !== JSON.stringify(asked)) replace(hash, { asked, person: M.ctx.me()?.user.id });
 }
 
 export function keepPlace() {

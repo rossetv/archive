@@ -712,3 +712,48 @@ test('an entry somebody else left opens without their words, and sends nothing o
   await expect(page.locator('#q')).toHaveValue('');
   expect(await sent(standin)).toEqual(heard);
 });
+
+test('what somebody else searched and filtered goes from the entries they left, of the Library and of a document', async ({ page, context, standin }) => {
+  const box = await open(page);
+  await box.fill('invoice 2025');
+  await expect(page.getByRole('button', { name: 'Remove 2025' })).toBeVisible();
+  await box.press('Enter');
+  const id = await rows(page).first().getAttribute('data-id');
+  await page.goto(`/#/doc/${id}?q=boiler`);
+  await gone(page);
+  await nav(page, 'Activity').click();
+  await expect(page).toHaveURL(/#\/activity$/);
+  await asSomebody(context, standin, 'sam');
+  await page.reload();
+  await expect(rows(page).first()).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/library$/);
+  await expect(page.locator('#q')).toHaveValue('');
+  await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(0);
+});
+
+test('a tab gone back to after somebody else signed in starts afresh, and sends nothing of the search left in it', async ({ page, context, standin }) => {
+  const box = await open(page);
+  await box.fill(SERVICE);
+  await expect(close(page).first()).toBeVisible();
+  await box.press('Enter');
+  const heard = await sent(standin);
+  const comeBack = async () => {
+    const answered = page.waitForResponse('**/api/me');
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await (await answered).finished();
+  };
+  await page.evaluate(() => { window.stayed = true; });
+  await comeBack();
+  await drawn(page);
+  expect(await page.evaluate(() => window.stayed)).toBe(true);
+  await asSomebody(context, standin, 'sam');
+  await comeBack();
+  await expect(page).toHaveURL(/#\/library$/);
+  await expect(nav(page, 'Activity')).toHaveCount(0);
+  await expect(rows(page).first()).toBeVisible();
+  await expect(page.locator('#q')).toHaveValue('');
+  expect(await sent(standin)).toEqual(heard);
+});

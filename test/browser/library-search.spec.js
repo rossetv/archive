@@ -284,3 +284,15 @@ test('a link that does not say which filters a search made keeps them all, as se
   await expect(page.locator('.search-note')).toContainText('insurance');
   await expect(chip(page, '2025')).toBeVisible();
 });
+
+test('after a reload a search keeps its year as words are added to it', async ({ page }) => {
+  const box = await open(page);
+  await box.fill('boiler 2025');
+  await expect(chip(page, '2025')).toBeVisible();
+  await box.press('Enter');
+  await page.reload();
+  await expect(chip(page, '2025')).toBeVisible();
+  await (await searchBox(page)).fill('boiler service');
+  await expect(page).toHaveURL(/q=boiler\+service/);
+  await expect(chip(page, '2025')).toBeVisible();
+});

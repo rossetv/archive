@@ -9,7 +9,7 @@
 .dk-day h3 small { display: block; margin-top: 4px; font-size: var(--font-size-footnote); font-weight: 400; letter-spacing: 0; color: var(--colour-text-secondary); }
 .dk-things { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px 24px; }
 .dk-things .dk-doc { width: 122px; }
-.dk-things .dk-doc.coming .dk-via { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--colour-text-secondary); }
+.dk-things .dk-doc.coming .dk-via { display: block; overflow-wrap: anywhere; color: var(--colour-text-secondary); }
 /* A group spread out has no box of its own, so its notes are named apart. */
 .dk-things > .dk-note, .dk-things > .dk-pack, .dk-things > .dk-unstacked > .dk-note { width: 156px; }
 .dk-rest { display: grid; place-content: center; max-width: 100px; height: 172px; font-size: var(--font-size-callout); text-align: center; color: var(--colour-text-secondary); }

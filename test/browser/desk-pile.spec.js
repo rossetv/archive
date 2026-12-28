@@ -105,6 +105,32 @@ test('a new Archive asks for its first paper', async ({ page }) => {
   await chooser;
 });
 
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('a long instruction’s note ends above the question, so that its buttons can be pressed', async ({ page }) => {
+    const paper = doc(100, { cause: 'doubt', date: '' });
+    const reason = 'One instruction says that bills from Acme Energy go to Household, and the other says that anything about energy goes to Alex, so a bill from them cannot follow both of them';
+    const rules = [{ list: 'filing', id: '1-2', numbers: [1, 2], reason }, { list: 'collection', numbers: [2], reason: 'No such collection' }];
+    await waiting(page, () => [paper], () => ({ rules_need: rules }));
+    await page.context().route(/\/api\/documents\/100(\/|\?|$)/, (route) => {
+      const [, part] = new URL(route.request().url()).pathname.split('/100');
+      if (part === '/review') return route.fulfill({ json: { cause: 'doubt', can_retry: false, reason: '', doubts: [{ field: 'date', why: 'The page says only “Friday 14”', guess: null, others: [{ value: '2026-12-14' }] }] } });
+      return part ? route.fulfill({ status: 204 }) : route.fulfill({ json: { ...paper, collection: { id: 1, name: 'Household' }, tags: [], people: [], history: [], actions: ['edit'] } });
+    });
+    await page.goto('/#/activity');
+    await expect(bar(page).getByRole('heading')).toHaveText('What date should it be filed under?');
+    const note = page.locator('.dk-clash');
+    for (const pressed of [note.getByRole('link', { name: 'Settle: Instructions 1 and 2 clash' }), note.getByRole('button', { name: 'and 1 more' })]) {
+      await expect.poll(() => pressed.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      })).toBe(true);
+    }
+    await expect(note).toContainText(reason);
+  });
+});
+
 test.describe('on a paper of its own', () => {
   test.use({ ownStandin: true });
 

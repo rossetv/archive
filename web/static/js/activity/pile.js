@@ -27,6 +27,8 @@ const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'
 const ANGLES = [2.2, -1.7];
 // How far above the card the place asked about stays.
 const CLEAR = 28;
+// Between an instruction’s note and the card, which also leaves the reach of its last button uncovered.
+const ABOVE = 14;
 // So many small papers at most.
 const PIPS = 7;
 
@@ -615,7 +617,10 @@ function settle() {
 
 // On the desk the page slides up from under the card, as far as the place asked about needs.
 function clearOfCard() {
-  const pages = !V.grown && sheet()?.querySelector('.rv-pages');
+  if (V.grown) return;
+  const note = V.box.closest('.dk-main')?.querySelector('.dk-clash');
+  if (note) fit(note);
+  const pages = sheet()?.querySelector('.rv-pages');
   if (!pages) return;
   pages.style.translate = '';
   const places = () => [...pages.querySelectorAll('[data-big] .rv-mark.shown')].map(rect).filter((r) => r.width);
@@ -623,11 +628,32 @@ function clearOfCard() {
   const over = Math.max(...places().map((r) => r.bottom)) + CLEAR * zoom - rect(V.bar).top;
   if (places().length && over > 0) pages.style.translate = `0 ${-Math.round(over / zoom)}px`;
   // An instruction's note lies over the paper, and moves to the other edge when the place asked about is under it.
-  const note = V.box.closest('.dk-main')?.querySelector('.dk-clash');
   if (!note) return;
   note.classList.remove('left');
   const n = rect(note);
   note.classList.toggle('left', places().some((r) => r.left < n.right && r.right > n.left && r.top < n.bottom && r.bottom > n.top));
+}
+
+// The note ends above the card whatever its height: the reason is cut at a whole line. Rather than leave less than two
+// lines of it, "For now" is left out first. What is cut or left out is still read by a screen reader.
+function fit(note) {
+  const reason = note.querySelector('p');
+  const wins = note.querySelector('small:not(.rv-rest)');
+  for (const el of [reason, wins]) el?.classList.remove('vh');
+  reason.style.webkitLineClamp = '';
+  if (V.bar.hidden) return;
+  const limit = rect(V.bar).top - ABOVE * zoomOf(note);
+  const fits = () => rect(note).bottom <= limit;
+  if (fits()) return;
+  const lines = Math.round(reason.offsetHeight / parseFloat(getComputedStyle(reason).lineHeight));
+  for (const out of [false, true]) {
+    wins?.classList.toggle('vh', out);
+    for (let n = lines; n >= (out ? 1 : Math.min(2, lines)); n--) {
+      reason.style.webkitLineClamp = n;
+      if (fits()) return;
+    }
+  }
+  reason.classList.add('vh');
 }
 
 // The same, for a note that has just been laid on the pile.

@@ -5,7 +5,7 @@
 /* Where the place asked about is under it. */
 .dk-clash.left { right: auto; left: 0; }
 .dk-clash b { font-size: var(--font-size-footnote); font-weight: 600; color: #9a3412; overflow-wrap: anywhere; }
-.dk-clash p { flex: none; margin-top: 6px; }
+.dk-clash p { display: -webkit-box; -webkit-box-orient: vertical; flex: none; overflow: hidden; margin-top: 6px; }
 .dk-clash small { margin-top: 8px; font-size: var(--font-size-caption); color: #4f4430; overflow-wrap: anywhere; }
 .dk-alone { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 24px; }
 .dk-alone .dk-note { width: 380px; min-height: 360px; padding: 34px 32px 26px; --n0: #f4d58c; --r: -1.2deg; }

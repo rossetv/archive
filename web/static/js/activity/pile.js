@@ -8,7 +8,7 @@ import { close, load, redraw } from '../activity.js';
 import { likeliest } from '../review/answers.js';
 import { barParts, chips, filedAs, inLibrary, others } from '../review/bar.js';
 import { calm, doubtPage, frame, gestures, goTo, mark, pagesOf, placeOf, swap } from '../review/pages.js';
-import { cameFrom, reviewable } from '../review/pile.js';
+import { keyless, cameFrom, reviewable } from '../review/pile.js';
 import { facts } from '../review/sheets.js';
 import * as sitting from '../review/sitting.js';
 import { attributeOf, current, isAdded, plural, said } from '../review/step.js';
@@ -107,7 +107,7 @@ export function mount(box, ctx) {
 export function feed(data, asked) {
   const list = { rows: data.needs_look, total: data.needs_look_total, asked };
   V.feeding = true;
-  if (!V.ctx.can('edit')) onlyLooked(list);
+  if (!V.ctx.can('edit')) onlyLooked(list, keyless(data.needs_look_causes) >= data.needs_look_total);
   else if (S) S.feed(list);
   else begin(list);
   V.feeding = false;
@@ -556,7 +556,8 @@ function progress() {
   const left = n ? `${n} left` : 'All done';
   if (V.left.textContent !== left) V.left.textContent = left;
   // Without a list nobody knows.
-  V.left.hidden = !S.step;
+  // The last group is somebody else's: nothing is "done" while it waits.
+  V.left.hidden = !S.step || Boolean(S.step.others);
   const next = S.ahead;
   V.fwd.disabled = Boolean(S.step) && !S.step.done && !next.length;
   back();
@@ -603,8 +604,8 @@ function small(next) {
 }
 
 // For somebody who may not answer: how many papers wait, and where they are.
-function onlyLooked({ rows, total }) {
-  const now = JSON.stringify([total, rows.slice(0, 3).map((d) => d.id)]);
+function onlyLooked({ rows, total }, needKey) {
+  const now = JSON.stringify([total, needKey, rows.slice(0, 3).map((d) => d.id)]);
   if (V.waits === now || !total) return;
   V.waits = now;
   const [top, ...next] = rows;
@@ -616,7 +617,8 @@ function onlyLooked({ rows, total }) {
   V.name.textContent = 'Waiting';
   V.left.hidden = true;
   V.bar.setAttribute('aria-label', 'Waiting');
-  clear(V.q).append(h('h2', { class: 'dk-q' }, `${plural(total, 'paper')} ${total === 1 ? 'waits' : 'wait'} for someone else`), h('p', { class: 'dk-why' }, `Someone who may edit can settle ${total === 1 ? 'it' : 'them'}.`));
+  const [whom, why] = needKey ? ['an admin', 'An admin can add the AI key in Settings.'] : ['someone else', `Someone who may edit can settle ${total === 1 ? 'it' : 'them'}.`];
+  clear(V.q).append(h('h2', { class: 'dk-q' }, `${plural(total, 'paper')} ${total === 1 ? 'waits' : 'wait'} for ${whom}`), h('p', { class: 'dk-why' }, why));
   clear(V.chips).append(inLibrary());
   layout();
 }

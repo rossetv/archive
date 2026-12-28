@@ -80,6 +80,21 @@ test('each reason is asked about apart, and every paper is counted', async ({ pa
   await expect(bar(page)).toContainText('It happened to 2 papers.');
 });
 
+for (const user of ['sam', 'robin']) {
+  test.describe(`${user}, who is no admin`, () => {
+    test.use({ user });
+
+    test('is told that papers waiting for a key wait for an admin, and not that all is done', async ({ page }) => {
+      await waiting(page, () => many(6, { cause: 'no_key', can_retry: false }), () => ({ needs_look_causes: { no_key: 6 } }));
+      await page.goto('/#/activity');
+      const card = page.locator('.rv-bar');
+      await expect(card).toContainText('6 papers wait for an admin');
+      await expect(card).toContainText('An admin can add the AI key in Settings.');
+      await expect(card.locator('.rv-left')).toBeHidden();
+    });
+  });
+}
+
 test('a new Archive asks for its first paper', async ({ page }) => {
   await waiting(page, () => [], () => ({ new: true, came: [], changed: [], processing: [] }));
   await page.goto('/#/activity');

@@ -224,6 +224,7 @@ test('the menu opens Activity fresh with All, while Back and a reload bring it b
   await fresh();
   // What is seen now is what a later Back returns to, also to the earlier visit.
   await page.goBack();
+  await expect(page.locator('#results .entry').first()).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/#\/activity$/);
   await fresh();

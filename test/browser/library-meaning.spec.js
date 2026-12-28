@@ -544,11 +544,13 @@ test('a document moved out of reach leaves what is close in meaning, and does no
   await box.press('Enter');
   const [first, second] = await close(page).evaluateAll((all) => all.map((el) => el.dataset.id));
 
+  await pictured(page);
   await move(first);
   // As when an upload has been filed: the list is fetched again with nothing said.
   await page.evaluate(async () => (await window.appModule('library/data.js')).filed());
   await expect(page.locator(`#close .entry[data-id="${first}"]`)).toHaveCount(0);
 
+  await pictured(page);
   await move(second);
   await (await searchBox(page)).fill(WARRANTY);
   await expect(close(page).first()).toContainText('Appliance warranty');

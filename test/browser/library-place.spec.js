@@ -100,8 +100,8 @@ async function searched(page) {
   // A phone's Search pressed before the list is there is not heard.
   await expect(rows(page).first()).toBeVisible();
   const box = await searchBox(page);
-  // Both are waited for: one still on its way as the session ends is refused, which the browser logs.
-  const found = ['/api/documents', '/api/facets'].map((path) => page.waitForResponse((r) => {
+  // All are waited for: one still on its way as the session ends is refused, which the browser logs.
+  const found = ['/api/documents', '/api/facets', '/api/search/close'].map((path) => page.waitForResponse((r) => {
     const url = new URL(r.url());
     return url.pathname === path && url.searchParams.get('q') === 'water';
   }));

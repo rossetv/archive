@@ -9,7 +9,9 @@ const TYPING = 'input, textarea, select, [contenteditable="true"]';
 export function layer(table, { over = null } = {}) {
   const own = { table, over };
   if (!layers.length) addEventListener('keydown', press);
-  layers.push(own);
+  // The page under a dialog may be drawn anew, as when the window turns, and is not to take the dialog's keys.
+  const dialog = over ? -1 : layers.findIndex((one) => one.over);
+  layers.splice(dialog < 0 ? layers.length : dialog, 0, own);
   return () => {
     const i = layers.indexOf(own);
     if (i < 0) return;

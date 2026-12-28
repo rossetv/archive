@@ -785,3 +785,16 @@ test('the count of what comes close reaches the group past tiles not yet laid ou
   await page.locator('#results .sub .to-close').click();
   await expect.poll(() => offGroup(page)).toBeLessThan(2);
 });
+
+test('a result close in meaning, under words with a further page, steps on through the close ones', async ({ page }) => {
+  await page.goto('/#/library?q=your+account');
+  await expect(close(page).first()).toBeVisible();
+  await expect(page.locator('.more-row')).toBeVisible();
+  const ids = await close(page).evaluateAll((all) => all.map((el) => el.dataset.id));
+  await close(page).first().click();
+  // A wide window selects on the first press.
+  if (page.viewportSize().width >= 1400) await page.locator('.preview a', { hasText: 'Open' }).click();
+  await gone(page);
+  await page.getByRole('button', { name: 'Next document' }).first().click();
+  await expect(page).toHaveURL(new RegExp(`#/doc/${ids[1]}\\b`));
+});

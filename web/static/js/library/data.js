@@ -99,6 +99,12 @@ export function writeAddress() {
 
 export function keepPlace() {
   if (!T.lib || !T.loaded || T.left) return;
+  // With a further page, what is close in meaning is out of the list a document steps through: one of them, being
+  // opened, steps through the close ones alone.
+  const at = parse();
+  const opened = at.name === 'doc' && Number(at.params.id);
+  const near = closeDocs();
+  if (T.next && near.some((d) => d.id === opened)) setList({ ids: near.map((d) => d.id), query: T.query, cursor: '', total: near.length });
   const count = T.docs.length;
   // A reload cuts off the requests under way before the page goes: the failure it leaves does not take the place of
   // what is kept of the same list.

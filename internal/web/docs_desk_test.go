@@ -358,6 +358,10 @@ func TestAPaperAloneOfItsPileIsLooseForWhoeverSeesNoOther(t *testing.T) {
 			piles.Loose != len(want) || !slices.Equal(sortedIDs(piles.OneOffs), want) || len(piles.Piles) != 0 {
 			t.Errorf("user %d: list %v, ids %v, facets %d, piles %+v", user, sortedIDs(list.Documents), ids.IDs, facets.Total, piles)
 		}
+		// The two of 2025 lie together, so that year has no one-off.
+		if len(facets.Year) != 1 || facets.Year[0].Value != "2024" || facets.Year[0].Count != len(want) {
+			t.Errorf("user %d: years %+v", user, facets.Year)
+		}
 	}
 }
 

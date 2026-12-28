@@ -53,6 +53,7 @@ type Filter struct {
 	Statuses                                  []string
 	Piles                                     []Pile // any of them
 	Loose                                     bool   // only documents in no pile, whatever else is chosen
+	Stands                                    []byte // for counts under Loose: the pile of each id in StandsSQL, or 0, as a big-endian uint32 at 4 * id
 	AddedWeek                                 bool   // only documents added in the last seven days
 	Which                                     authz.Which
 }

@@ -25,33 +25,6 @@ const (
 const hasPicture = `(d.status <> 'processing' AND NOT (d.status = 'needs_look' AND d.reason IN
 	('Password protected', 'Could not be read as a PDF', 'This kind of image is not supported')))`
 
-// looseClause restricts a query to the documents that are loose under f, or
-// leaves out those that are not, whichever takes the shorter list to say.
-func (s *Store) looseClause(ctx context.Context, p authz.Principal, f query.Filter) ([]query.Clause, error) {
-	piled, args := query.PiledIn(p, f)
-	visible, visibleArgs := authz.Visible(p, "d", f.Which)
-	var in, out []int64
-	err := eachRow(ctx, s.db.R, "SELECT d.id, d.id IN ("+piled+") FROM documents d WHERE "+visible, append(args, visibleArgs...),
-		func(scan func(...any) error) error {
-			var id int64
-			var inPile bool
-			err := scan(&id, &inPile)
-			if inPile {
-				in = append(in, id)
-			} else {
-				out = append(out, id)
-			}
-			return err
-		})
-	if err != nil {
-		return nil, err
-	}
-	if len(out) < len(in) {
-		return idClause("IN", out)
-	}
-	return idClause("NOT IN", in)
-}
-
 // heap is the papers of one pile.
 type heap struct {
 	pile          query.Pile

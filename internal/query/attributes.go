@@ -180,24 +180,28 @@ func AttributeFacetSQL(p authz.Principal, f Filter, a attributes.Attribute, extr
 	if src.Links == "" {
 		return "", nil, fmt.Errorf("query: no values to count for %q", a.Key)
 	}
-	w, args := Where(p, f.without(a), "d", FacetNone, extra...)
-	count := " FROM documents d JOIN " + src.Links + " l ON l.document_id = d.id WHERE " + w + " GROUP BY +l.value_id"
+	count, args, err := counts(p, f.without(a), FacetNone, "documents d JOIN "+src.Links+" l ON l.document_id = d.id", "l.value_id", extra)
+	if err != nil {
+		return "", nil, err
+	}
 	names := src.Values
 	if a.Kind == attributes.ID {
 		names = "(SELECT id, '' AS name FROM " + names + ")"
 	}
-	return namedCounts(names, "l.value_id", count), args, nil
+	return namedCounts(names, count), args, nil
 }
 
 // RangeFacetSQL returns a query for a date or an amount attribute that is on. It
 // has no row when no document that matches every other selection has a value,
 // else one row of one column: the currency most used among them, "" for a date
-// or when none is known.
+// or when none is known. It passes over Loose, as DateRangeSQL does.
 func RangeFacetSQL(p authz.Principal, f Filter, a attributes.Attribute, extra ...Clause) (string, []any, error) {
 	if a.Kind != attributes.Date && a.Kind != attributes.Amount {
 		return "", nil, fmt.Errorf("query: no range for %q", a.Key)
 	}
-	w, args := Where(p, f.without(a), "d", FacetNone, extra...)
+	f = f.without(a)
+	f.Loose = false
+	w, args := Where(p, f, "d", FacetNone, extra...)
 	return "SELECT x.currency FROM documents d JOIN document_details x ON x.document_id = d.id AND x.attribute_id = ?" +
 		" WHERE " + w + " GROUP BY x.currency ORDER BY x.currency = '', COUNT(*) DESC, x.currency LIMIT 1", append([]any{a.ID}, args...), nil
 }

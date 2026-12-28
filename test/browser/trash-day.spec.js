@@ -154,3 +154,15 @@ test('saying no to all of them by keyboard from their own day leaves the focus o
   await expect(laid(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeFocused();
 });
+
+test('a day laid out by a pointer has no keyboard ring, and the keys bring it', async ({ page, isMobile }) => {
+  await open(page);
+  const leaf = piles(page).first();
+  const day = await leaf.getAttribute('data-pile');
+  await page.locator(`.td-day[data-day="${day}"] .td-leaf`)[isMobile ? 'tap' : 'click']();
+  await expect(faces(page).first()).toBeFocused();
+  await expect(laid(page).locator('.td-face:focus-visible')).toHaveCount(0);
+  await page.keyboard.press('ArrowRight');
+  await expect(laid(page).locator('.td-face:focus-visible')).toHaveCount(1);
+});
+

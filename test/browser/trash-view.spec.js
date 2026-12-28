@@ -289,3 +289,21 @@ test('Tab goes round inside a grown paper', async ({ page }) => {
   await expect(last).toBeFocused();
 });
 
+const ringed = (page) => page.evaluate(() => document.activeElement.matches(':focus-visible'));
+
+test('a name pressed on Claude’s note opens its paper with no keyboard ring', async ({ page }) => {
+  await open(page);
+  await page.locator('.td-ask').getByText(QUOTE.title).click();
+  await expect(view(page, QUOTE).getByRole('button', { name: 'No, put back' })).toBeFocused();
+  expect(await ringed(page)).toBe(false);
+});
+
+test('a No pressed on a paper grown from its name on the note leaves no keyboard ring', async ({ page }) => {
+  await open(page);
+  await page.locator('.td-ask').getByText(QUOTE.title).click();
+  await view(page, QUOTE).getByRole('button', { name: 'No, put back' }).click();
+  await expect(page.locator('.toast .msg')).toContainText('is back');
+  await expect(paper(page, QUOTE.id)).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator(':focus-visible')).toHaveCount(0);
+});

@@ -15,6 +15,11 @@ let view = null;
 let trayOf = null;
 let going = null;
 
+// What a pointer opened takes the focus without the keyboard's ring.
+let pointed = false;
+addEventListener('pointerdown', () => { pointed = true; }, true);
+addEventListener('keydown', () => { pointed = false; }, true);
+
 const away = () => { going ||= stepBack().finally(() => { going = null; }); };
 
 function heading(day, papers) {
@@ -133,7 +138,7 @@ export function drawDay() {
     queueMicrotask(() => {
       if (view !== mine || where().paper) return;
       if (mine.fresh) scrollTo(0, 0);
-      mine.grid.querySelector('.td-face')?.focus({ preventScroll: true });
+      mine.grid.querySelector('.td-face')?.focus({ preventScroll: true, ...(pointed && { focusVisible: false }) });
     });
   }
   return view.root;

@@ -384,9 +384,11 @@ function folderNote(step) {
   const now = step.data.doc.collection.id;
   const folders = M.ctx.me().collections;
   const mine = folders.find((c) => c.id === now);
+  const others = folders.filter((c) => c !== mine);
   return {
     title: 'Where does it belong?',
-    opts: [mine && pickButton(`Keep in ${mine.name}`, mine.id, 'go'), ...folders.filter((c) => c !== mine).map((c) => pickButton(c.name, c.id))].filter(Boolean),
+    // A button for each of many folders would hang far under the tray.
+    opts: [mine && pickButton(`Keep in ${mine.name}`, mine.id, 'go'), ...others.slice(0, 3).map((c) => pickButton(c.name, c.id)), others.length > 3 && toReview('Something else…', step, 'plain')].filter(Boolean),
   };
 }
 

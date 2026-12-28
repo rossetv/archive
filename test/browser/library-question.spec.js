@@ -416,3 +416,13 @@ test('a press with the pointer does not put the cursor in the next question’s 
   await expect(note(page).getByLabel('Date', { exact: true })).toBeVisible();
   await expect(note(page)).toBeFocused();
 });
+
+test('with many folders the note offers three besides its own, and Review for the rest', async ({ page }) => {
+  await page.route(/\/api\/documents\/\d+$/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), fix: 'collection' } });
+  });
+  await page.goto('/#/library');
+  await expect(question(page)).toHaveText('Where does it belong?');
+  await expect(note(page).locator('.l-note-opts button')).toHaveText([/^Keep in /, /./, /./, /./, 'Something else…']);
+});

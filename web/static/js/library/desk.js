@@ -254,13 +254,14 @@ function comingRow(c, i, among) {
     h('i', null, doc.amount && [amountText(doc.amount), h('br')], `${c.name} ${inDays(c.date)}`))));
 }
 
-function comingPart(coming) {
+// all: how many dates lie ahead, of which only the first are sent.
+function comingPart(coming, all) {
   const total = coming.length;
   const among = coming.map((c) => c.document);
   const rows = phone() || ui.all ? coming : coming.slice(0, 3);
   const toggle = !phone() && total > 3 && button('l-desk-link', 'all-coming', {
     'aria-expanded': String(ui.all), onclick: () => { ui.all = !ui.all; redrawDesk(); },
-  }, ui.all ? 'Fewer' : `All ${fmtN(total)}`);
+  }, ui.all ? 'Fewer' : all > total ? `Next ${fmtN(total)} of ${fmtN(all)}` : `All ${fmtN(total)}`);
   const list = kept('coming-list', [], () => h('div', { class: 'l-desk-soon-list' }));
   list.classList.toggle('l-desk-all', ui.all);
   fill(list, rows.map((c, i) => comingRow(c, i, among)));
@@ -473,7 +474,7 @@ function render() {
     keepOrder(d);
     // The desk may stand open past midnight.
     const coming = nothing ? [] : d.coming.filter((c) => c.date >= today());
-    const soon = coming.length ? comingPart(coming) : [];
+    const soon = coming.length ? comingPart(coming, d.coming_total - (d.coming.length - coming.length)) : [];
     parts = nothing ? emptyParts() : { left: trayParts(soon.length > 0), soon };
   }
   const failed = !d && Boolean(T.error);

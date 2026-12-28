@@ -404,3 +404,10 @@ test('in a very large window papers come out of their folder, and one opened goe
   await land();
   await expect(paper).toHaveCount(0);
 });
+
+test('with more dates than were sent the toggle says how many of how many it brings', async ({ page }) => {
+  test.skip(narrow(page), 'a phone swipes through them');
+  await deskAs(page, (d) => ({ ...d, coming_total: 63, coming: Array.from({ length: 5 }, (_, i) => ({ ...d.coming[0], key: `k${i}` })) }));
+  await page.goto('/#/library');
+  await expect(page.getByRole('button', { name: 'Next 5 of 63' })).toBeVisible();
+});

@@ -1,11 +1,20 @@
 // What is being read stays where it is while papers arrive, and the numbers beside it are true.
 const { test, expect } = require('./support/fixtures');
+const { openDetails } = require('./support/helpers');
 
 test.use({ standinFlags: ['-household'] });
 
 const ALL = '/#/library?sort=newest';
 const cards = (page) => page.locator('.l-open .l-card');
 const count = (page) => page.locator('.l-open-count');
+
+// A phone's picking bar keeps it under More.
+async function pickAll(page, n) {
+  if (page.viewportSize().width >= 700) return page.getByRole('button', { name: `All ${n}`, exact: true }).click();
+  await page.getByRole('toolbar', { name: 'Picked papers' }).getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: `Pick all ${n}` }).click();
+}
+
 const look = (page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 const kept = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem('archive-list')).value.ids);
 
@@ -96,7 +105,7 @@ test('All on a list shown whole picks what is drawn, and not a paper that came s
   await expect(count(page)).toHaveText('17 papers');
   await cards(page).first().focus();
   await page.keyboard.press('x');
-  await page.getByRole('button', { name: 'All 16', exact: true }).click();
+  await pickAll(page, 16);
   await expect(page.getByRole('toolbar', { name: 'Picked papers' })).toContainText('16 picked');
   await expect(page.locator('.l-open .l-card.picked')).toHaveCount(16);
 });
@@ -170,6 +179,7 @@ test.describe('against the server itself', () => {
     const id = had[3];
     await cards(page).nth(3).click();
     await page.locator('.l-view-box').getByRole('link', { name: 'Open', exact: true }).click();
+    await openDetails(page);
     await page.getByRole('button', { name: 'Move to Trash' }).click();
     await expect(count(page)).toHaveText(`${total - 2} papers`);
     await expect.poll(() => kept(page)).not.toContain(id);

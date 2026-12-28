@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { searchBox } = require('./support/helpers');
+const { openDetails, searchBox } = require('./support/helpers');
 
 // Each test has a stand-in of its own: it counts what was sent to be heard by meaning, and keeps vectors it has made.
 test.use({ standinFlags: ['-attributes', 'library', '-docs', '120'], ownStandin: true });
@@ -334,6 +334,7 @@ test('a link to a search by meaning shows what comes close, also once one of the
   await expect(close(page).first()).toContainText('Home insurance renewal');
   const [first, ...rest] = await ids(close(page));
   await toDocument(page, first);
+  await openDetails(page);
   await page.getByRole('button', { name: 'Move to Trash' }).click();
   await expect.poll(() => ids(close(page))).toEqual(rest);
 });

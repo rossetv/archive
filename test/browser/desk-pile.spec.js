@@ -65,6 +65,13 @@ test('one question about the missing key counts every paper waiting for it, list
 test('each reason is asked about apart, and every paper is counted', async ({ page }) => {
   const docs = [...many(2, { cause: 'no_key', can_retry: false }), ...many(2, failed, 200), ...many(3, { cause: 'doubt' }, 300)];
   await waiting(page, () => docs);
+  // The pile reads the paper after the one on show ahead, and these are made up.
+  await page.context().route(/\/api\/documents\/300(\/|\?|$)/, (route) => {
+    const [, part] = new URL(route.request().url()).pathname.split('/300');
+    if (part === '/review') return route.fulfill({ json: { cause: 'doubt', can_retry: false, reason: '', doubts: [] } });
+    if (part) return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { ...docs.at(-3), collection: { id: 1, name: 'Household' }, tags: [], people: [], history: [] } });
+  });
   await page.goto('/#/activity');
   await expect(bar(page)).toContainText('2 papers can’t be read without one.');
   await expect(bar(page).locator('.rv-left')).toHaveText('7 left');

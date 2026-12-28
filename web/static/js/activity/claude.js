@@ -43,12 +43,12 @@ function goesOn(ctx, words) {
   told?.close();
   const may = ctx.can('manage_settings');
   const lead = may ? `${words}. Follow it in ` : `${words}.`;
-  const mine = ctx.toast(may ? `${lead}Classification rules` : lead, { kind: 'ok', sticky: true, dismiss: () => {} });
+  const mine = ctx.toast(may ? `${lead}Filing` : lead, { kind: 'ok', sticky: true, dismiss: () => {} });
   told = mine;
   if (!may) return;
   // A message takes only words, so the link is put into the newest box.
   const msg = [...document.querySelectorAll('.toasts > .toast.running:not(.tray, .leaving)')].at(-1)?.querySelector('.msg');
-  msg?.replaceChildren(lead, h('a', { href: '#/settings/rules', onclick: () => mine.close() }, 'Classification rules'));
+  msg?.replaceChildren(lead, h('a', { href: '#/settings/rules', onclick: () => mine.close() }, 'Filing'));
 }
 
 async function carry(r, a) {

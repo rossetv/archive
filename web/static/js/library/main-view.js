@@ -33,7 +33,7 @@ export function emptyArchive() {
     h('div', { class: 'welcome' },
       upload && h('div', { class: 'card pad' }, icon('camera'), h('strong', null, 'Photograph paper'), h('p', { class: 'cl t2' }, 'On a phone, Add opens the camera. Letters, receipts and certificates all work.')),
       h('div', { class: 'card pad' }, icon('mail'), h('strong', null, 'Forward email'), M.ctx.can('manage_settings')
-        ? h('p', { class: 'cl t2' }, h('a', { href: '#/settings/email' }, 'Set up the email inbox'), ', then send attachments to it from an address listed under Who may send in.')
+        ? h('p', { class: 'cl t2' }, h('a', { href: '#/settings/email' }, 'Set up the email inbox'), ', then send attachments to it from an address listed under Who can send things in.')
         : h('p', { class: 'cl t2' }, 'Ask an admin which address to send attachments to.')),
       h('div', { class: 'card pad' }, icon('plug'), h('strong', null, 'Ask Claude'), h('p', { class: 'cl t2' }, 'Connect Claude and it can find, read and file documents for you.'),
         h('a', { href: '#/settings/claude', class: 'cl' }, 'Connector address'))));

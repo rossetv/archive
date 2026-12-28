@@ -147,7 +147,7 @@ test('the bar keeps the keyboard when an action of its menu changes what it hold
   await expect(more).toBeFocused();
 });
 
-for (const [who, says, links] of [['alex', 'No AI key is set yet. Set it up in Settings, AI providers.', 1], ['sam', 'No AI key is set yet. An admin needs to set it up.', 0]]) {
+for (const [who, says, links] of [['alex', 'No AI key is set yet. Set it up in Settings, AI.', 1], ['sam', 'No AI key is set yet. An admin needs to set it up.', 0]]) {
   test.describe(who, () => {
     test.use({ user: who });
 
@@ -161,7 +161,7 @@ for (const [who, says, links] of [['alex', 'No AI key is set yet. Set it up in S
       await openQuestion(page);
       const callout = page.locator('.callout');
       await expect(callout).toContainText(says);
-      await expect(callout.getByRole('link', { name: 'Settings, AI providers' })).toHaveCount(links);
+      await expect(callout.getByRole('link', { name: 'Settings, AI' })).toHaveCount(links);
     });
   });
 }

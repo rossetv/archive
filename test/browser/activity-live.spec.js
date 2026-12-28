@@ -7,7 +7,7 @@ const undated = (id, more) => doc(id, { fix: 'date', reason: 'No date was found'
 const reading = (id) => doc(id, { title: '', status: 'processing', step: 1, via: { how: 'upload', by: 'Robin' } });
 const mailDown = { key: 'mail', state: 'bad', summary: 'Email inbox can’t connect', explain: 'The server did not answer.' };
 // The same part as /api/me names it.
-const meMailDown = { key: 'email', title: 'Email inbox', state: 'bad', summary: mailDown.summary };
+const meMailDown = { key: 'email', title: 'Email', state: 'bad', summary: mailDown.summary };
 
 async function meWarns(page, warnings) {
   const me = { asked: 0 };

@@ -1,6 +1,7 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
 const { openDetails, closeDetails } = require('./support/helpers');
+const { clearTrash } = require('./support/trash');
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 
@@ -52,6 +53,7 @@ test('a refused save keeps what was typed beside the newer values, to send again
 });
 
 async function addTrashed(page, standin) {
+  await clearTrash(page, standin);
   const doc = await addDocument(page, standin);
   const res = await page.request.post(`/api/documents/${doc.id}/trash`, { headers: headers(standin) });
   expect(res.ok(), await res.text()).toBe(true);

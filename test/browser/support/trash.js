@@ -15,8 +15,23 @@ async function throwAway(page, standin, ids) {
   }
 }
 
+const emptied = new WeakSet();
+
+// Puts back what the stand-in and earlier tests left in the Trash, once for each page: papers thrown away on one day
+// stand in a pile, which has no tick and no Put back of its own.
+async function clearTrash(page, standin) {
+  if (emptied.has(page)) return;
+  emptied.add(page);
+  const { documents } = await (await page.request.get('/api/trash')).json();
+  for (const { id } of documents) {
+    const back = await page.request.post(`/api/documents/${id}/restore`, { headers: headers(standin) });
+    expect(back.ok(), await back.text()).toBe(true);
+  }
+}
+
 // Documents of the test's own, thrown away by the signed-in person.
 async function addTrashed(page, standin, count = 1) {
+  await clearTrash(page, standin);
   const docs = [];
   for (let i = 0; i < count; i++) {
     const doc = await addDocument(page, standin);
@@ -28,6 +43,7 @@ async function addTrashed(page, standin, count = 1) {
 
 // The same, moved by Claude, which waits for an answer.
 async function addAsked(page, standin, count = 1) {
+  await clearTrash(page, standin);
   const claude = await connectClaude(page);
   const docs = [];
   for (let i = 0; i < count; i++) docs.push(await addDocument(page, standin));
@@ -221,4 +237,4 @@ async function trashAs(page, state = '', { count = 11 } = {}) {
   return { papers: () => list };
 }
 
-module.exports = { headers, throwAway, addTrashed, addAsked, paper, tray, sheet, grow, trashAs };
+module.exports = { headers, throwAway, clearTrash, addTrashed, addAsked, paper, tray, sheet, grow, trashAs };

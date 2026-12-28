@@ -420,7 +420,8 @@ test('papers are found by name and put back together', async ({ page, standin })
   await noSidewaysScroll(page);
   await tick(page, one.title).click();
   await search.fill(two.title);
-  await tick(page, two.title).click();
+  // By its own paper: the one the first search took away may still be fading beside it.
+  await paper(page, two.id).getByRole('checkbox').click();
   await search.fill(kept.title);
   await expect(page.getByRole('toolbar', { name: 'Picked papers' })).toContainText('2 not shown');
   await page.getByRole('button', { name: 'Put 2 back' }).click();

@@ -682,6 +682,15 @@ test('what a change ended is still told when only trying it again got an answer'
   await expect(panel(page)).toContainText('1 unused invite ended.');
 });
 
+test('“Keep it” gives the keyboard back to the button that asked', async ({ page }) => {
+  const { users } = await read(page.request, '/api/users');
+  await page.goto(`/#/settings/users/${users.find((u) => u.email.startsWith('robin')).id}`);
+  const remove = panel(page).getByRole('button', { name: 'Remove', exact: true });
+  await remove.click();
+  await panel(page).locator('.asked').getByRole('button', { name: 'Keep it' }).click();
+  await expect(remove).toBeFocused();
+});
+
 const folderAt = (one, i) => one.locator('.folder-picker .pick-folder').nth(i);
 const pressed = (on) => ['aria-pressed', String(on)];
 // Holds the answers to the saves at url; each call of the returned function lets the next one through.

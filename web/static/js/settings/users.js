@@ -253,6 +253,8 @@ async function fill(p, arg) {
   // it is answered.
   function sure(label, { title, desc, yes, keep = 'Cancel' }, act) {
     const el = button(label, () => {
+      // Safari leaves a pressed button unfocused, and the keyboard goes back to whatever had it.
+      el.focus({ preventScroll: true });
       asking = dialog(p.ctx, { title, desc, at: el, onClose: () => { asking = null; drawAll(); } }, (close) => {
         const { note, btn } = submitter(yes, async () => { await act(); close(); }, { danger: true });
         return { body: [note], foot: [button(keep, close), btn] };

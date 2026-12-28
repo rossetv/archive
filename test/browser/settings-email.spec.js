@@ -66,6 +66,8 @@ test.describe('saved', () => {
   test('an address is added for a person and removed again, and the switch beside it sends none of a half-typed one', async ({ page }) => {
     const sent = saves(page);
     await open(page);
+    // The panel is there before what it lists has been read.
+    await expect(addresses(page)).not.toHaveCount(0);
     const before = await addresses(page).count();
     const add = field(page, 'Another address');
     await add.fill('robin');

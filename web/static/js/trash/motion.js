@@ -1,4 +1,5 @@
 // How papers move. Each function returns a promise, settled at once where the reader asked for less motion.
+import { h } from '../dom.js';
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const spring = () => token('--easing-spring') || 'ease-out';
@@ -18,20 +19,71 @@ export const growFrom = (el, from) => (from ? run(el, [over(el, from), IN_PLACE]
 
 export const shrinkTo = (el, to) => (to ? run(el, [IN_PLACE, over(el, to)], { duration: 260, easing: 'cubic-bezier(.3,0,.2,1)', fill: 'forwards' }) : Promise.resolve());
 
-// Each picture flies over its folder and slides into it, 80ms after the one before, 14 at most.
+// Leans a folder open to take a paper, and keeps it so where the row draws its card anew meanwhile. Returns how to
+// shut it again. flyer: the paper on its way in, which moves along to the new card.
+function lean(fold, flyer) {
+  const row = fold.parentElement;
+  const card = () => (fold.isConnected ? fold : row?.querySelector(`[data-c="${fold.dataset.c}"]`));
+  const open = () => {
+    const art = card()?.querySelector('.art-bigfold');
+    if (!art) return;
+    if (!art.classList.contains('art-open')) art.classList.add('art-open');
+    if (flyer && flyer.parentElement !== art) art.append(flyer);
+  };
+  const watch = new MutationObserver(open);
+  if (row) watch.observe(row, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  open();
+  return () => {
+    watch.disconnect();
+    card()?.querySelector('.art-bigfold')?.classList.remove('art-open');
+  };
+}
+
+// One paper: a picture of it flies over its folder and slides down inside, behind the folder's front.
+async function fly(el, fold, delay) {
+  const art = fold.querySelector('.art-bigfold');
+  if (!art) return;
+  // Nothing travels: the folder only shows its edge for a moment.
+  if (still() || !el.animate) {
+    const shut = lean(fold);
+    setTimeout(shut, 900);
+    return;
+  }
+  const sheet = el.querySelector('.td-face') || el;
+  const a = sheet.getBoundingClientRect();
+  const f = art.getBoundingClientRect();
+  if (!a.width || !f.width) return;
+  const src = (sheet.matches('img') ? sheet : sheet.querySelector('img'))?.src;
+  const flyer = h(src ? 'img' : 'div', {
+    class: 'td-flyer', ...(src && { src, alt: '' }),
+    style: { left: `${a.left - f.left}px`, top: `${a.top - f.top}px`, width: `${a.width}px`, height: `${a.height}px` },
+  });
+  el.style.visibility = 'hidden';
+  art.append(flyer);
+  const scale = (f.width * 0.78) / a.width;
+  const across = f.left + f.width * 0.11 - a.left;
+  const above = f.top + f.height * 0.3 - a.height * scale * 0.78 - a.top;
+  const inside = f.top + f.height * 0.1 - a.top;
+  // What would show under the folder is cut away.
+  const cut = Math.max(0, 1 - (f.height * 0.86) / (a.height * scale)) * 100;
+  const flight = flyer.animate([
+    { transform: 'none', clipPath: 'inset(0 0 0% 0)', easing: 'cubic-bezier(.45,0,.2,1)' },
+    { transform: `translate(${across}px, ${above}px) scale(${scale}) rotate(-2deg)`, clipPath: 'inset(0 0 0% 0)', offset: 0.62, easing: 'cubic-bezier(.4,0,.3,1)' },
+    { transform: `translate(${across}px, ${inside}px) scale(${scale})`, clipPath: `inset(0 0 ${cut}% 0)` },
+  ], { duration: 860, delay, fill: 'both' });
+  let shut;
+  const opening = setTimeout(() => { shut = lean(fold, flyer); }, delay + 250);
+  await flight.finished.then(() => {}, () => {});
+  clearTimeout(opening);
+  shut?.();
+  flyer.remove();
+}
+
+// Each picture flies home, 80ms after the one before, 14 at most.
 export function goHome(pictures, folderOf) {
   return Promise.all(pictures.slice(0, 14).map((el, i) => {
     const folder = folderOf(el);
-    if (!folder) return Promise.resolve();
-    const a = el.getBoundingClientRect();
-    const b = folder.getBoundingClientRect();
-    const across = b.left + b.width / 2 - (a.left + a.width / 2);
-    const above = b.top - a.top - a.height / 2;
-    return run(el, [
-      { translate: '0 0', scale: '1', easing: 'cubic-bezier(.45,0,.2,1)' },
-      { translate: `${across}px ${above}px`, scale: '0.5', offset: 0.62, easing: 'cubic-bezier(.4,0,.3,1)' },
-      { translate: `${across}px ${above + b.height / 2}px`, scale: '0.2', opacity: 0 },
-    ], { duration: 860, delay: 80 * i, fill: 'forwards' });
+    return folder ? fly(el, folder, 80 * i) : Promise.resolve();
   }));
 }
 

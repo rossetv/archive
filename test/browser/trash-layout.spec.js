@@ -124,3 +124,59 @@ test('the folder of a paper has its first pages, read once for the page and the 
   });
   expect(read).toEqual({ pages: 3, lists: 1 });
 });
+
+// Watches every frame: what the folders look like while papers fly into them.
+const watch = (page) => page.evaluate(() => {
+  const seen = { most: 0, shutWhileFlying: 0, inFront: 0, landedWhileOpen: false };
+  let opened = false;
+  const look = () => {
+    const flyers = [...document.querySelectorAll('.td-flyer')];
+    const open = document.querySelector('.art-bigfold.art-open');
+    if (open) opened = true;
+    seen.most = Math.max(seen.most, flyers.length);
+    if (opened && flyers.length && !open) seen.shutWhileFlying++;
+    if (opened && open && flyers.length && flyers.length < seen.most) seen.landedWhileOpen = true;
+    for (const f of flyers) {
+      const art = f.closest('.art-bigfold');
+      if (!art || Number(getComputedStyle(f).zIndex) >= Number(getComputedStyle(art.querySelector('.art-cover')).zIndex)) seen.inFront++;
+    }
+    requestAnimationFrame(look);
+  };
+  look();
+  window.seen = seen;
+});
+const nothingLeft = async (page) => {
+  await expect(page.locator('.td-flyer')).toHaveCount(0);
+  await expect(page.locator('.art-bigfold.art-open')).toHaveCount(0);
+};
+const HOUSEHOLD = ['Boiler service record Mar 2023', 'Notice of tax code Feb 2023'];
+
+test.describe('going home', () => {
+  test.beforeEach(({ page }) => test.skip(page.viewportSize().width < 700, 'the folder is in sight on a wide window'));
+
+  test('each paper goes in behind the front of its folder, which stays open until the last is in', async ({ page }) => {
+    await at(page, 1440);
+    for (const title of HOUSEHOLD) await page.getByRole('checkbox', { name: `Select ${title}` }).click();
+    await watch(page);
+    await page.getByRole('button', { name: 'Put 2 back' }).click();
+    await expect.poll(() => page.evaluate(() => window.seen.most)).toBe(2);
+    await nothingLeft(page);
+    expect(await page.evaluate(() => window.seen)).toEqual({ most: 2, shutWhileFlying: 0, inFront: 0, landedWhileOpen: true });
+  });
+
+  test('with less motion the folder shows its edge for a moment, also when its count is drawn anew', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await at(page, 1440);
+    // Drawn anew with the count read again, the card is another element than the one the paper left for.
+    await page.route('**/api/facets', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), collection: [{ value: '1', name: 'Household', count: 85 }] } });
+    });
+    await page.getByRole('button', { name: `Put back ${HOUSEHOLD[0]}` }).click();
+    const card = page.locator('.td-folds .td-fold[data-c="1"]');
+    await expect(card).toHaveAttribute('aria-label', 'Household, 85 papers');
+    await expect(card.locator('.art-bigfold')).toHaveClass(/art-open/);
+    await expect(page.locator('.td-flyer')).toHaveCount(0);
+    await nothingLeft(page);
+  });
+});

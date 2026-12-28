@@ -232,7 +232,9 @@ test('a long name fits the sheet of a phone', async ({ page }) => {
 test('the count on the button is of the papers that then show, with their chips, and one is taken off', { tag: '@together' }, async ({ page }) => {
   const [type] = (await get(page, '/api/facets')).type;
   await page.goto('/#/library');
-  await page.getByRole('combobox', { name: 'Search' }).focus();
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  // The key reaches the field on a phone too, where it is not on the page until it is asked for.
+  await page.keyboard.press('/');
   await page.getByRole('button', { name: 'More ways to choose' }).click();
   const panel = page.getByRole('dialog', { name: 'Choose papers' });
   await part(panel, 'type').getByRole('button', { name: new RegExp(`^${type.name}`) }).click();

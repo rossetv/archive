@@ -192,8 +192,9 @@
   .l-desk .l-desk-asked, .l-desk-back { left: 12px; width: 206px; }
   .l-desk-ask-cap { top: 262px; left: 16px; width: 320px; }
   .l-desk-group .l-desk-ask-cap { top: 262px; }
-  .l-desk-note { width: 196px; margin: 26px 0 var(--space-12) 152px; }
-  .l-desk-note.l-desk-done { width: 320px; margin: 60px 0 var(--space-12) 16px; }
+  /* A narrower phone has the note further over its paper, so that its turned corner stays on the page. */
+  .l-desk-note { width: 196px; margin: 26px 0 var(--space-12) min(152px, 100% - 204px); }
+  .l-desk-note.l-desk-done { width: min(320px, 100% - 32px); margin: 60px 0 var(--space-12) 16px; }
   .l-desk .l-desk-paper { width: 108px; }
   .l-desk-low-tray .l-desk-stand { top: 0; left: -2px; width: calc(100% + 8px); }
   .l-desk-group .l-desk-paper .l-desk-cap { top: 138px; }

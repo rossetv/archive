@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll, openPage, SOON } = require('./support/helpers');
-const { headers, addTrashed, paper, grow, sheet, startPicking } = require('./support/trash');
+const { headers, addTrashed, paper, grow, sheet, startPicking, trashAs } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -490,6 +490,16 @@ test('Put back for the picked shows only once something is ticked', async ({ pag
   await expect(button).toBeVisible();
   await tick(page, title).click();
   await expect(button).toHaveCount(0);
+});
+
+test('putting the picked back moves the focus to the next paper', async ({ page }) => {
+  await trashAs(page);
+  await page.goto('/#/trash');
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await paper(page, 90001).getByRole('checkbox').click();
+  await page.locator('.td-picked').getByRole('button', { name: 'Put 1 back' }).click();
+  await expect(paper(page, 90001)).toHaveCount(0);
+  await expect(paper(page, 90002).locator('[data-role="name"]')).toBeFocused();
 });
 
 test('the message about one paper put back opens it, and about several offers nothing', async ({ page, standin }) => {

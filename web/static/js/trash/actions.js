@@ -68,8 +68,9 @@ async function leave(ids, move, landed) {
   const gone = ids.map(placeOf).filter(Boolean);
   const at = document.activeElement;
   const first = order.findIndex((id) => ids.includes(id));
-  // The bar of picked papers and the note over Claude's day go with the last of them.
-  const held = at === document.body || !at.isConnected || gone.some((el) => el.contains(at)) || at.closest('.td-picked, .td-daynote');
+  // The bar of picked papers and the note over Claude's day go with the last of them. Safari gives a pressed button no
+  // focus: it goes to the page.
+  const held = at === document.body || at.id === 'page' || !at.isConnected || gone.some((el) => el.contains(at)) || at.closest('.td-picked, .td-daynote');
   if (move) await move(gone);
   landed?.();
   if (st !== mine) return;

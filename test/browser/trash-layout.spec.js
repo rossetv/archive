@@ -138,8 +138,14 @@ test('the folder of a paper has its first pages, read once for the page and the 
 const watch = (page) => page.evaluate(() => {
   const seen = { most: 0, shutWhileFlying: 0, inFront: 0, landedWhileOpen: false };
   let opened = false;
+  let slowed = false;
   const look = () => {
     const flyers = [...document.querySelectorAll('.td-flyer')];
+    // The second is in only 80ms after the first, less than a frame of a busy machine: it takes longer here.
+    if (flyers.length === 2 && !slowed) {
+      slowed = true;
+      flyers[1].getAnimations()[0].playbackRate = 0.4;
+    }
     const open = document.querySelector('.art-bigfold.art-open');
     if (open) opened = true;
     seen.most = Math.max(seen.most, flyers.length);

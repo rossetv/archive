@@ -277,3 +277,15 @@ test('on an upright tablet both ways out of a grown paper are on the screen', as
   await expect(car.getByRole('button', { name: 'Open' })).toBeInViewport({ ratio: 1 });
 });
 
+test('Tab goes round inside a grown paper', async ({ page }) => {
+  await open(page);
+  const car = await grow(page, CAR);
+  const last = car.getByRole('button', { name: 'Delete for good…' });
+  const first = car.getByRole('button', { name: 'Previous paper' });
+  await last.focus();
+  await page.keyboard.press('Tab');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(last).toBeFocused();
+});
+

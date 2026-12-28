@@ -49,16 +49,19 @@ test('a press on a frame opens the sheet pointed at that answer, and files nothi
   expect((await read(page, id)).status).toBe('needs');
 });
 
-test('a document in the Trash says so on the tabs, is restored from there and has its notice in Details', async ({ page, standin }) => {
+test('a document in the Trash says so on the tabs, is put back from there and has its leaf in Details', async ({ page, standin }) => {
   const id = await plan(page);
   await page.request.post(`/api/documents/${id}/trash`, { headers: { 'X-Archive': '1', Origin: standin.url } });
   await page.goto(`/#/doc/${id}`);
   await expect(page.locator('.nav .in-trash')).toBeVisible();
-  await expect(page.locator('.doc-top .callout')).toHaveCount(0);
+  await expect(page.locator('.doc-top .td-kept')).toHaveCount(0);
   const panel = await openDetails(page);
-  await expect(panel.locator('.callout').getByRole('button', { name: 'Delete for good…' })).toBeVisible();
+  await expect(panel.locator('.td-kept').getByRole('button', { name: 'Put it back' })).toBeVisible();
+  await panel.getByRole('button', { name: 'More actions' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Delete for good…' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await panel.getByRole('button', { name: 'Close' }).click();
-  await page.locator('.nav').getByRole('button', { name: 'Restore' }).click();
+  await page.locator('.nav').getByRole('button', { name: 'Put it back' }).click();
   await expect(page.locator('.nav .in-trash')).toHaveCount(0);
   expect((await read(page, id)).in_trash).toBeFalsy();
 });

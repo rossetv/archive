@@ -1,8 +1,8 @@
-// Deleting and putting back from a document's own page, and what it says of the Trash.
+// A document's own page while in the Trash, and throwing it away from there.
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
 const { openDetails, closeDetails } = require('./support/helpers');
-const { addTrashed, grow, sheet } = require('./support/trash');
+const { addTrashed, addAsked, headers, grow, sheet } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -78,7 +78,7 @@ async function loseThenNotFound(page, id, gone) {
   });
 }
 
-for (const [action, trashed] of [['Move to Trash', false], ['Restore', true]]) {
+for (const [action, trashed] of [['Move to Trash', false], ['Put it back', true]]) {
   test(`a refused ${action} shows the document as it now is, and keeps what was not saved`, async ({ page, standin, expectError }) => {
     const { id } = await addDocument(page, standin);
     const api = (method, path, data) => page.request.fetch(`/api/documents/${id}${path}`, { method, data, headers: { 'X-Archive': '1', Origin: standin.url } });
@@ -217,7 +217,7 @@ const oneRow = (bar) => bar.evaluate((el) => [el, el.querySelector('.trashed')].
 }));
 
 for (const [width, height] of [[320, 640], [390, 844], [844, 390]]) {
-  test(`a trashed document says so in its bar and is restored from there, ${width} wide`, async ({ page, standin, expectError }) => {
+  test(`a trashed document says so in its bar and is put back from there, ${width} wide`, async ({ page, standin, expectError }) => {
     const [{ id }] = await addTrashed(page, standin, 1);
     expectError(404, `/api/documents/${id}/pages/1`);
     await page.setViewportSize({ width, height });
@@ -233,9 +233,9 @@ for (const [width, height] of [[320, 640], [390, 844], [844, 390]]) {
     // Other machines draw text wider: there is room for that too.
     await bar.evaluate((el) => el.querySelectorAll('*').forEach((n) => { n.style.letterSpacing = '1px'; }));
     expect(await fits(), 'in wider text').toBe(true);
-    await bar.getByRole('button', { name: 'Restore' }).click();
+    await bar.getByRole('button', { name: 'Put it back' }).click();
     await expect(bar.getByText('In Trash')).toHaveCount(0);
-    await expect(bar.getByRole('button', { name: 'Restore' })).toHaveCount(0);
+    await expect(bar.getByRole('button', { name: 'Put it back' })).toHaveCount(0);
     expect(await inTrash(page, id)).toBe(false);
   });
 }
@@ -262,7 +262,7 @@ test('a trashed document reached from the list keeps its bar on one row at 700 w
   await expect(bar.getByRole('status')).toHaveText('Page 2 of 12');
 });
 
-test('a slow Restore shows that it is working, and neither button sends it again', async ({ page, standin, expectError }) => {
+test('a slow put back shows that it is working, and neither button sends it again', async ({ page, standin, expectError }) => {
   const [{ id }] = await addTrashed(page, standin, 1);
   expectError(404, `/api/documents/${id}/pages/1`);
   const release = await holdRestores(page);
@@ -270,8 +270,8 @@ test('a slow Restore shows that it is working, and neither button sends it again
   page.on('request', (r) => { if (r.url().endsWith('/restore')) sent++; });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/#/doc/${id}`);
-  const inBar = page.locator('.nav-line').getByRole('button', { name: 'Restore' });
-  const inNotice = page.locator('.doc-sheet').getByRole('button', { name: 'Restore' });
+  const inBar = page.locator('.nav-line').getByRole('button', { name: 'Put it back' });
+  const inNotice = page.locator('.doc-sheet').getByRole('button', { name: 'Put it back' });
   await inBar.click();
   await expect(inBar).toHaveAttribute('aria-busy', 'true');
   await openDetails(page);
@@ -283,7 +283,7 @@ test('a slow Restore shows that it is working, and neither button sends it again
   expect(sent).toBe(1);
 });
 
-test('a Restore whose answer was lost is said to be done when it is asked for again', async ({ page, standin, expectError }) => {
+test('a put back whose answer was lost is said to be done when it is asked for again', async ({ page, standin, expectError }) => {
   const [{ id }] = await addTrashed(page, standin, 1);
   expectError(404, `/api/documents/${id}/pages/1`);
   await page.route(`**/api/documents/${id}/restore`, async (route) => {
@@ -293,7 +293,7 @@ test('a Restore whose answer was lost is said to be done when it is asked for ag
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/#/doc/${id}`);
   expectError(0, `${new URL(page.url()).origin}/api/documents/${id}/restore`);
-  const inBar = page.locator('.nav-line').getByRole('button', { name: 'Restore' });
+  const inBar = page.locator('.nav-line').getByRole('button', { name: 'Put it back' });
   await expect(inBar).toBeVisible();
   // Nor can what became of it be read, until it is asked for again.
   let down = true;
@@ -305,16 +305,16 @@ test('a Restore whose answer was lost is said to be done when it is asked for ag
   down = false;
   expectError(404, `/api/documents/${id}/restore`);
   await inBar.click();
-  await expect(page.locator('.toasts')).toContainText('Restored');
+  await expect(page.locator('.toasts')).toContainText('is back in');
   await expect(inBar).toHaveCount(0);
 });
 
-test('Restore on a document deleted meanwhile leaves the page saying it is gone', async ({ page, standin, expectError }) => {
+test('putting back a document deleted meanwhile leaves the page saying it is gone', async ({ page, standin, expectError }) => {
   const [{ id }] = await addTrashed(page, standin, 1);
   expectError(404, `/api/documents/${id}/pages/1`);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/#/doc/${id}`);
-  const restore = page.locator('.nav-line').getByRole('button', { name: 'Restore' });
+  const restore = page.locator('.nav-line').getByRole('button', { name: 'Put it back' });
   await expect(restore).toBeVisible();
   // As the server answers once it has been deleted for good.
   await page.route(`**/api/documents/${id}{,/restore}`, (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
@@ -330,7 +330,7 @@ test('Restore on a document deleted meanwhile leaves the page saying it is gone'
   await expect(page.getByRole('toolbar', { name: 'Document' })).toHaveCount(0);
 });
 
-test('someone who may not restore is told it is in the Trash and offered no Restore', async ({ page, standin, expectError }) => {
+test('someone who may not put back is told it is in the Trash and offered no Put it back', async ({ page, standin, expectError }) => {
   const [{ id }] = await addTrashed(page, standin, 1);
   expectError(404, `/api/documents/${id}/pages/1`);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -341,5 +341,133 @@ test('someone who may not restore is told it is in the Trash and offered no Rest
   await page.goto(`/#/doc/${id}`);
   const bar = page.locator('.nav-line');
   await expect(bar.getByText('In Trash')).toBeVisible();
-  await expect(bar.getByRole('button', { name: 'Restore' })).toHaveCount(0);
+  await expect(bar.getByRole('button', { name: 'Put it back' })).toHaveCount(0);
+});
+
+// What stands at the head of the page for a paper in the Trash: beside it, above it, or behind a phone's sheet.
+const head = async (page) => (page.viewportSize().width < 700 ? openDetails(page) : page.locator('.td-kept'));
+const answers = (where) => where.getByRole('button', { name: /^(No, put back|Yes, let go)$/ });
+
+for (const [width, height] of [[390, 844], [800, 900], [1440, 900]]) {
+  test(`a paper in the Trash says when it goes and is put back from its page, ${width} wide`, async ({ page, standin, expectError }) => {
+    const [{ id }] = await addTrashed(page, standin, 1);
+    expectError(404, `/api/documents/${id}/pages/1`);
+    await page.setViewportSize({ width, height });
+    await page.goto(`/#/doc/${id}`);
+    const kept = await head(page);
+    await expect(kept.getByText(/Goes in 30 days/)).toBeVisible();
+    await expect(kept.getByRole('img', { name: /papers?$/ })).toBeVisible();
+    await expect(answers(kept)).toHaveCount(0);
+    await kept.getByRole('button', { name: 'Put it back' }).click();
+    await expect(said(page, 'is back in')).toBeVisible();
+    await expect(page.locator('.td-kept')).toHaveCount(0);
+    if (width >= 1060) await expect(page.getByRole('button', { name: 'Move to Trash' })).toBeFocused();
+    expect(await inTrash(page, id)).toBe(false);
+  });
+
+  test(`Claude's paper is answered from its page, and the yes taken back, ${width} wide`, async ({ page, standin, expectError }) => {
+    const [{ id }] = await addAsked(page, standin, 1);
+    expectError(404, `/api/documents/${id}/pages/1`);
+    await page.setViewportSize({ width, height });
+    await page.goto(`/#/doc/${id}`);
+    if (width < 700) {
+      await page.locator('.nav-line').getByRole('button', { name: /Can this one go\?/ }).click();
+      const asks = page.getByRole('dialog', { name: 'Claude asks' });
+      await expect(answers(asks)).toHaveCount(2);
+      await asks.getByRole('button', { name: 'Yes, let go' }).click();
+      await expect(asks).toHaveCount(0);
+      await expect(page.locator('.nav-line')).toContainText('In Trash, goes in 30 days');
+    } else {
+      if (width < 1060) await expect(page.getByRole('toolbar', { name: 'Document' })).toContainText('Can this one go?');
+      await expect(page.locator('.td-kept').getByRole('button', { name: 'Put it back' })).toHaveCount(0);
+      await page.locator('.td-kept').getByRole('button', { name: 'Yes, let go' }).click();
+      await expect(page.locator('.td-kept').getByRole('button', { name: 'Put it back' })).toBeFocused();
+    }
+    await expect(said(page, 'goes on')).toBeVisible();
+    const kept = await head(page);
+    await kept.getByRole('button', { name: 'Ask again whether this paper can go' }).click();
+    await expect(said(page, 'Claude’s question is back')).toBeVisible();
+    if (width >= 700) await expect(answers(page.locator('.td-kept')).first()).toBeFocused();
+    const doc = await (await page.request.get(`/api/documents/${id}`)).json();
+    expect(doc.trash.agreed_at).toBeUndefined();
+  });
+}
+
+test('“No, put back” on the page brings Claude’s paper back', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addAsked(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/#/doc/${id}`);
+  await page.locator('.td-kept').getByRole('button', { name: 'No, put back' }).click();
+  await expect(said(page, 'is back in')).toBeVisible();
+  await expect(page.locator('.td-kept')).toHaveCount(0);
+  expect(await inTrash(page, id)).toBe(false);
+});
+
+test('someone who may only throw away answers Claude on the page, and is not sent to the Trash', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addAsked(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    const me = await response.json();
+    await route.fulfill({ response, json: { ...me, perms: me.perms.filter((p) => !['restore', 'empty_trash'].includes(p)) } });
+  });
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, actions: json.actions.filter((a) => !['restore', 'delete_forever'].includes(a)) } });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/#/doc/${id}`);
+  const kept = page.locator('.td-kept');
+  await expect(answers(kept)).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Trash' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0);
+  await kept.getByRole('button', { name: 'Yes, let go' }).click();
+  await expect(kept.getByRole('button', { name: 'Ask again whether this paper can go' })).toBeVisible();
+});
+
+test('an “Ask again” that comes after the paper is gone says so', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addAsked(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  expect((await page.request.post('/api/trash/agree', { data: { ids: [id] }, headers: headers(standin) })).ok()).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/#/doc/${id}`);
+  const again = page.locator('.td-kept').getByRole('button', { name: 'Ask again whether this paper can go' });
+  await expect(again).toBeVisible();
+  // Deleted for good meanwhile.
+  await page.route('**/api/trash/ask-again', (route) => route.fulfill({ json: { ids: [] } }));
+  await page.route('**/api/trash', (route) => route.fulfill({ json: { documents: [], waiting: 0, seen: '' } }));
+  await page.route(`**/api/documents/${id}`, (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
+  expectError(404, `/api/documents/${id}`);
+  await again.click();
+  await expect(said(page, 'was no longer in the Trash')).toBeVisible();
+  await expect(said(page, 'Claude’s question is back')).toHaveCount(0);
+});
+
+test('the way back leads to the Trash, to where one was in it', async ({ page, standin, expectError }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  expectError(404, `/api/documents/${id}/pages/1`);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/#/doc/${id}`);
+  await expect(page.locator('.along a.back')).toHaveAttribute('href', '#/trash');
+  for (const at of ['#/trash?day=claude', `#/trash?paper=${id}`]) {
+    await page.evaluate(async (where) => { (await window.appModule('trash/state.js')).kept.at = where; dispatchEvent(new CustomEvent('archive:uploaded')); }, at);
+    await page.goto('/#/library');
+    await page.goto(`/#/doc/${id}`);
+    await expect(page.locator('.along a.back')).toHaveAttribute('href', at);
+  }
+});
+
+test('throwing away from the page says until when, and the Undo turns it into the way back', async ({ page, standin }) => {
+  const { id, title } = await addDocument(page, standin);
+  await page.goto(`/#/doc/${id}`);
+  await openDetails(page);
+  await page.getByRole('button', { name: 'Move to Trash' }).click();
+  const until = new Date(Date.now() + 30 * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+  await expect(said(page, `“${title}” is in the Trash until ${until}`)).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(said(page, `“${title}” is back in `)).toBeVisible();
+  await expect(page.locator('.toast').getByRole('button', { name: 'Open' })).toBeVisible();
+  expect(await inTrash(page, id)).toBe(false);
 });

@@ -219,7 +219,7 @@ test('Undo of Trash puts the document back and leaves you where you are', async 
   await page.goto(`/#/doc/${id}`);
   await openDetails(page);
   await page.getByRole('button', { name: 'Move to Trash' }).click();
-  await expect(page.locator('.toast .msg')).toHaveText(`“${title}” moved to Trash`);
+  await expect(page.locator('.toast .msg')).toContainText(`“${title}” is in the Trash until `);
   await expect(page.locator('.entry', { hasText: title })).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('.entry', { hasText: title })).toBeVisible();

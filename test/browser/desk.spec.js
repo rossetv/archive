@@ -252,12 +252,15 @@ test('the pile grows where it lies: its field keeps the text, the keyboard and t
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(field).toBeFocused();
   await expect(field).toHaveValue('Globex Gas');
-  // Nor is it lost while the keyboard is elsewhere.
+  // It is the same pile too when nobody is on it and nothing is typed.
+  await expect(page.locator('.leaving')).toHaveCount(0);
+  await field.fill('');
   await lately(page).focus();
-  const asked = server.asked;
+  await page.evaluate(() => { window.fed.length = 0; });
   await comeBack(page);
-  await expect.poll(() => page.evaluate(() => window.fed.length)).toBeGreaterThan(asked);
-  await expect(field).toHaveValue('Globex Gas');
+  await page.waitForFunction(() => window.fed.length > 0);
+  // At once, as another read would put it back.
+  expect(await page.evaluate(() => document.querySelector('.dk-own input')?.was)).toBe(true);
 });
 
 test('leaving Activity asks the pile, moving within it does not, and what is refused can still be closed', async ({ page }) => {

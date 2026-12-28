@@ -490,6 +490,15 @@ test('a document pressed in the panel is the one selected, in the order the pers
 
 const asSomebody = async (context, standin, who) => context.addCookies([{ name: '__Host-archive', value: standin.info[who].session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
 
+// A small picture still on its way at a swap may be asked for as whoever comes after, and is then rightly refused.
+const pictured = async (page) => {
+  await expect(page.locator('.entry .thumb img').first()).toBeAttached();
+  await page.evaluate(() => Promise.all([...document.images].map((img) => {
+    img.loading = 'eager';
+    return img.decode().catch(() => {});
+  })));
+};
+
 test('the line under “Library” is as tall before what comes close as after, at every width', async ({ page, context, standin, isMobile }) => {
   test.skip(isMobile, 'the widths are all set here');
   let held = gate();
@@ -505,9 +514,10 @@ test('the line under “Library” is as tall before what comes close as after, 
   };
   for (const who of ['sam', 'alex']) {
     held = gate();
+    // Nothing of the page before is left to ask for a picture as this person.
+    await page.goto('about:blank');
     await asSomebody(context, standin, who);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('about:blank');
     const box = await open(page);
     await box.fill('pay');
     await expect(page.getByText('Looking for what comes close in meaning…')).toBeVisible();
@@ -698,6 +708,7 @@ test('the search the menu brings back after a reload elsewhere sends nothing mor
 
 test('an entry somebody else left opens without their words, and sends nothing of them', async ({ page, context, standin }) => {
   const heard = await searchedAndGone(page, standin);
+  await pictured(page);
   // As when another tab has signed out and somebody else has signed in there.
   await asSomebody(context, standin, 'sam');
   await page.reload();
@@ -724,6 +735,7 @@ test('what somebody else searched and filtered goes from the entries they left, 
   await gone(page);
   await nav(page, 'Activity').click();
   await expect(page).toHaveURL(/#\/activity$/);
+  await pictured(page);
   await asSomebody(context, standin, 'sam');
   await page.reload();
   await expect(rows(page).first()).toBeVisible();
@@ -750,6 +762,7 @@ test('a tab gone back to after somebody else signed in starts afresh, and sends 
   await comeBack();
   await drawn(page);
   expect(await page.evaluate(() => window.stayed)).toBe(true);
+  await pictured(page);
   await asSomebody(context, standin, 'sam');
   await comeBack();
   await expect(page).toHaveURL(/#\/library$/);

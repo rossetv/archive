@@ -9,7 +9,7 @@ import { takeUp } from '../settings/reprocess.js';
 import { dialog, submitter } from '../settings/ui.js';
 import { grow, shrink } from './grow.js';
 import { sheet } from './things.js';
-import { A } from './ui.js';
+import { A, guarded } from './ui.js';
 
 export const plural = (n) => (n === 1 ? '1 document' : `${n} documents`);
 
@@ -27,7 +27,9 @@ function refusalOf(r) {
   return said?.of === JSON.stringify(r) ? said : null;
 }
 
-const button = (label, more, ...inside) => h('button', { type: 'button', ...more, class: ['dk-nb', more.class] }, inside, label);
+// A held key must not go on to what takes the button's place, or pay for another go.
+const once = (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); };
+const button = (label, more, ...inside) => h('button', { type: 'button', onkeydown: once, ...more, class: ['dk-nb', more.class] }, inside, label);
 // Where its button stood; it takes the keyboard from it.
 const stays = (r, words, cls) => h('div', { class: ['dk-gone', cls], 'data-act': 'undo', 'data-f': `n-${r.id}`, tabindex: '-1' }, words);
 const price = (label, run) => (run.rest ? `${label} · ${run.rest}` : label);
@@ -41,7 +43,7 @@ export function acts(r) {
   const els = [];
   for (const a of again) {
     const label = price(`${a.do === 'retry' ? 'Try those again' : 'Carry on'}${again.length > 1 ? `: ${a.name}` : ''}`, a);
-    els.push(button(label, { class: 'strong', 'data-act': `${a.do}-${a.id}`, 'data-f': `go-${r.id}-${a.do}-${a.id}`, 'aria-label': `${label}: ${r.what}`, onclick: (e) => busy(e.currentTarget, () => carry(r, a)) }));
+    els.push(button(label, { class: 'strong', 'data-act': `${a.do}-${a.id}`, 'data-f': `go-${r.id}-${a.do}-${a.id}`, 'aria-label': `${label}: ${r.what}`, onclick: guarded((e) => busy(e.currentTarget, () => carry(r, a))) }));
   }
   if (r.run && (r.documents || !again.length)) {
     els.push(button('See changes', { 'data-act': 'see', 'data-f': `s-${r.id}`, 'aria-label': `See what changed: ${r.what}`, onclick: (e) => { const from = e.currentTarget.closest('.dk-note'); return busy(e.currentTarget, () => see(r, from)); } }));
@@ -52,7 +54,7 @@ export function acts(r) {
   else if (r.undo) {
     // With no answer it may still be there to undo, so the button stays under what was said.
     if (refused) els.push(h('div', { class: 'dk-gone dk-stays', role: 'status' }, refused.words));
-    els.push(button('Undo', { 'data-act': 'undo', 'data-f': `n-${r.id}`, 'aria-label': `Undo: ${r.what}`, onclick: (e) => { const from = e.currentTarget.closest('.dk-note'); return busy(e.currentTarget, () => undo(r, from)); } }, icon('undo', 's')));
+    els.push(button('Undo', { 'data-act': 'undo', 'data-f': `n-${r.id}`, 'aria-label': `Undo: ${r.what}`, onclick: guarded((e) => { const from = e.currentTarget.closest('.dk-note'); return busy(e.currentTarget, () => undo(r, from)); }) }, icon('undo', 's')));
   } else if (r.replaced) els.push(stays(r, 'Changed since', 'dk-stays'));
   return { els, state: [refused?.words, refused?.lost, unreachable] };
 }

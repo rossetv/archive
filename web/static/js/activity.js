@@ -306,15 +306,16 @@ export function turnTo(hash) {
 }
 
 // Opens "Everything lately", with what it shows and the group spread out in it.
-export function openLately({ show: what = 'all', group } = {}) {
+// from: the list holds everything since then, so that a group of old changes is in it.
+export function openLately({ show: what = 'all', group, from = null } = {}) {
   if (!A.st) return;
-  A.st.wish = { show: what, open: group ? [[group, true]] : [] };
+  A.st.wish = { show: what, from, open: group ? [[group, true]] : [] };
   A.st.ctx.navigate('#/activity/lately');
 }
 
 function listAnew() {
-  const { show: what = 'all', open: groups } = A.st.wish ?? {};
-  Object.assign(A.st, { wish: null, show: what, count: PAGE, from: null, open: new Map(groups), spot: null });
+  const { show: what = 'all', from = null, open: groups } = A.st.wish ?? {};
+  Object.assign(A.st, { wish: null, show: what, count: PAGE, from, open: new Map(groups), spot: null });
 }
 // As it was left, for Back, Forward and a reload.
 function listAsKept() {
@@ -465,8 +466,8 @@ function draw(asked) {
     pile.feed(data, asked);
   }
   const fresh = drawDesk(mine.own);
-  // Another thing in the pile's place, or another envelope on top.
-  const top = `${mine.stands} ${data.held[0]?.id ?? ''}`;
+  // Another thing in the pile's place, another envelope on top, or a new note pushing the others along.
+  const top = `${mine.stands} ${data.held[0]?.id ?? ''} ${data.changed?.[0]?.first.id ?? ''}`;
   if (top !== mine.top) newlyThere();
   mine.top = top;
   const main = mine.desk.querySelector('.dk-main');

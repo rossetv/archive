@@ -3,7 +3,7 @@ import { h } from '../dom.js';
 import { openLately, redraw } from '../activity.js';
 import { acts, stops } from './claude.js';
 import { colour, note, shortWhen, stackOf } from './things.js';
-import { A } from './ui.js';
+import { A, newlyThere } from './ui.js';
 
 // Changes one person makes this close to each other are one line.
 const TOGETHER_MS = 10 * 60 * 1000;
@@ -115,7 +115,7 @@ export function stack(changes, { desk = false, tilt = 0, line = whole(changes) }
   const text = title(changes, n);
   if (desk) {
     const press = h('button', { type: 'button', class: 'dk-nb', 'data-f': `n-${key}`, 'data-act': 'fold', 'aria-label': `Show ${n}: ${text}`,
-      onclick: () => openLately({ show: 'changes', group: first.id }) }, `Show ${n}`);
+      onclick: () => openLately({ show: 'changes', group: first.id, from: first.at }) }, `Show ${n}`);
     const el = pack(line, tilt, desk, press);
     Object.assign(el.dataset, { key: `n-${key}`, k: `n-${key}`, as: JSON.stringify([line, shortWhen(first.at), tilt]) });
     return el;
@@ -130,6 +130,7 @@ export function stack(changes, { desk = false, tilt = 0, line = whole(changes) }
     changes.forEach((c) => open.set(c.id, value));
     // What was pressed stays where it is, whatever stands in the middle of the screen.
     A.st.plain = true;
+    newlyThere();
     redraw();
   };
   if (!shown) {

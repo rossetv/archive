@@ -6,7 +6,7 @@ import { showFirstPage } from '../common.js';
 import { load } from '../activity.js';
 import { days, noteOf, stack } from './changed.js';
 import { card } from './things.js';
-import { A, hold, narrow, PAGE, patch, REACHABLE } from './ui.js';
+import { A, hold, narrow, newlyThere, PAGE, patch, REACHABLE } from './ui.js';
 
 const KINDS = [['all', 'All'], ['documents', 'Papers'], ['changes', 'Changes']];
 const TILTS = [-0.8, 1, -1.2, 0.7];
@@ -87,10 +87,12 @@ async function older(button) {
   const names = () => [...box.querySelectorAll('.dk-days [data-k]')];
   const had = new Set(names().map((el) => el.dataset.k));
   const pressed = document.activeElement === button;
-  await busy(button, () => {
+  await busy(button, async () => {
     // A group is given whole, so there can be more in the list than was asked for.
     mine.count = Math.max(mine.shown.count, mine.data.lately.entries.length) + PAGE;
-    return load();
+    await load();
+    // What it brought lies where the button was.
+    newlyThere();
   });
   // The button has gone with the last of them: the keyboard moves on to what it brought.
   if (!pressed || A.st !== mine || !box || button.isConnected) return;
@@ -104,13 +106,15 @@ async function older(button) {
 }
 
 function build() {
-  const { data, shown } = A.st;
+  const { data, shown, stale } = A.st;
   const { changes, more } = data.lately;
   const head = h('header', { class: 'dk-lhead lately-head', 'data-key': 'head' }, h('h2', null, 'Lately'),
     changes && h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' }, KINDS.map(([kind, label]) => h('button', {
       type: 'button', 'aria-pressed': String(kind === shown.show), 'data-act': `show-${kind}`, 'data-f': `show-${kind}`, onclick: () => choose(kind),
-    }, label))));
-  head.dataset.as = JSON.stringify([shown.show, changes]);
+    }, label))),
+    stale && h('p', { class: 'dk-hint', role: 'status' }, 'Couldn’t refresh. This may be out of date. ',
+      h('button', { type: 'button', class: 'btn ghost small', 'data-f': 'reload', onclick: load }, 'Try again')));
+  head.dataset.as = JSON.stringify([shown.show, changes, stale]);
   const all = sections();
   return [head, h('div', { class: 'dk-days', 'data-box': '', 'data-key': 'days' },
     all,
@@ -128,7 +132,8 @@ function follow(name) {
   if (!name || document.activeElement?.dataset.f === name) return;
   const find = (f) => box.querySelector(`[data-f="${CSS.escape(f)}"]`);
   // After "Show more" it goes to "Hide", not on to the Undo of a note nobody has read.
-  const to = find(name) ?? (name.startsWith('m-') ? find(`f-${name.slice(2)}`) : null);
+  // "Try again" goes once the list is read, and the keyboard to the filter.
+  const to = find(name) ?? (name.startsWith('m-') ? find(`f-${name.slice(2)}`) : name === 'reload' ? find(`show-${A.st.shown.show}`) : null);
   to?.focus({ preventScroll: true });
 }
 

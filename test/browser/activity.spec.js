@@ -104,16 +104,19 @@ const letter = (id, time, day) => ({ at: at(time, day), document: { id, title: `
 
 // Activity with made-up entries, which a test may change between two looks, cut as the server cuts them.
 async function answer(page, entries, more) {
-  const server = { entries, more, changes: true, asked: [] };
+  // since: answer `from` as the server does, with all since then if those are more than asked for.
+  const server = { entries, more, changes: true, since: false, asked: [] };
   await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
   await page.route(/\/api\/activity(\?|$)/, (route) => {
     const asks = new URL(route.request().url()).searchParams;
     const show = asks.get('show') || 'all';
     const count = Number(asks.get('count') || 30);
+    const from = server.since && asks.get('from');
     server.asked.push([show, count]);
     const of = server.entries.filter((e) => show === 'all' || (show === 'changes') === !!e.change);
+    const end = Math.max(count, from ? of.filter((e) => e.at >= from).length : 0);
     return route.fulfill({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [], came: [], changed: [], new: false, processing_total: 0, needs_look_total: 0, ...server.more,
-      lately: { entries: of.slice(0, count), more: of.length > count, changes: server.changes } } });
+      lately: { entries: of.slice(0, end), more: of.length > end, changes: server.changes } } });
   });
   return server;
 }
@@ -178,6 +181,37 @@ test('"Show older" adds below what was there, which stays where it stood', async
   await expect(older).toHaveCount(0);
   await expect(card(page, 130)).toBeFocused();
   expect(server.asked.at(-1)).toEqual(['all', 60]);
+});
+
+test('a read that fails is said in the list, with a way to try again', async ({ page, expectError }) => {
+  const server = await answer(page, letters(40));
+  let down = false;
+  await page.route(/\/api\/activity(\?|$)/, (route) => (down ? route.fulfill({ status: 500, json: { error: 'Down' } }) : route.fallback()));
+  await openList(page);
+  await expect(cards(page)).toHaveCount(30);
+  expectError(500, '/api/activity');
+  down = true;
+  await page.getByRole('button', { name: 'Show older' }).click();
+  const panel = page.locator('.of-lately');
+  await expect(panel).toContainText('Couldn’t refresh');
+  down = false;
+  const again = panel.getByRole('button', { name: 'Try again' });
+  await again.focus();
+  await page.keyboard.press('Enter');
+  await expect(panel).not.toContainText('Couldn’t refresh');
+  await expect(chip(page, 'All')).toBeFocused();
+  expect(server.asked.at(-1)).toEqual(['all', 30]);
+});
+
+test('"Show 3" on the desk opens a list with those three, however much is newer', async ({ page }) => {
+  const newer = Array.from({ length: 31 }, (_, i) => edit(`n${i}`, `11:${String(59 - i).padStart(2, '0')}`, { maker: 2 }));
+  const older = ['11:02', '11:01', '11:00'].map((time, i) => edit(`o${i}`, time, { at: at(time, '04') })).map((e) => ({ ...e, at: e.change.at }));
+  const server = await answer(page, [...newer, ...older]);
+  server.since = true;
+  server.more = { changed: [{ changes: older.map((e) => e.change), total: 3, undone: 0, first: { id: 'o2', at: older[2].at } }] };
+  await page.goto('/#/activity');
+  await page.getByRole('button', { name: /^Show 3/ }).click();
+  await expect(page.locator('.of-lately [data-change^="o"]')).toHaveCount(3);
 });
 
 test('a paper’s card says its day and time, and opened it says how it came', async ({ page }) => {

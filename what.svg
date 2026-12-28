@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="722" viewBox="0 0 830 722" role="img" aria-label="The way of one change from a pull request to live, as a timeline in minutes. The pull request is checked and merged, then main checks everything again, signs and publishes, and the server installs the signed image by itself. Grey lines on the same scale show how much longer each run took before. All of the browser tests, about 6,070 now, run each time in both browsers and both screen sizes. When a test fails, the failed tests run once more only to record a trace, the run stays red and nothing is published."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.play{opacity:0;animation:7.6s linear infinite}
+@keyframes k0{0%,6.56%{opacity:0}9.18%,18.36%{opacity:1}20.99%,100%{opacity:0}}@keyframes k1{0%,17.05%{opacity:0}19.67%,24.92%{opacity:1}27.54%,100%{opacity:0}}@keyframes k2{0%,23.61%{opacity:0}26.23%,35.41%{opacity:1}38.04%,100%{opacity:0}}@keyframes k3{0%,34.1%{opacity:0;stroke-dashoffset:44}34.36%{opacity:1;stroke-dashoffset:44}37.37%,41.3%{opacity:1;stroke-dashoffset:0}45.24%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k4{0%,34.1%{transform:translate(330px,193px);opacity:0}34.49%{transform:translate(330px,193px);opacity:1}37.37%{transform:translate(374px,193px);opacity:1}39.99%,100%{transform:translate(374px,193px);opacity:0}}@keyframes k5{0%,37.37%{opacity:0}39.99%,49.17%{opacity:1}51.79%,100%{opacity:0}}@keyframes k6{0%,53.11%{opacity:0}55.73%,64.91%{opacity:1}67.53%,100%{opacity:0}}@keyframes k7{0%,63.6%{opacity:0;stroke-dashoffset:34}63.86%{opacity:1;stroke-dashoffset:34}66.72%,70.65%{opacity:1;stroke-dashoffset:0}74.59%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k8{0%,63.6%{transform:translate(262px,621px);opacity:0}63.99%{transform:translate(262px,621px);opacity:1}66.72%{transform:translate(296px,621px);opacity:1}69.34%,100%{transform:translate(296px,621px);opacity:0}}@keyframes k9{0%,66.72%{opacity:0}69.34%,77.21%{opacity:1}79.84%,100%{opacity:0}}@keyframes k10{0%,75.9%{opacity:0;stroke-dashoffset:34}76.16%{opacity:1;stroke-dashoffset:34}79.01%,82.94%{opacity:1;stroke-dashoffset:0}86.88%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k11{0%,75.9%{transform:translate(534px,621px);opacity:0}76.29%{transform:translate(534px,621px);opacity:1}79.01%{transform:translate(568px,621px);opacity:1}81.63%,100%{transform:translate(568px,621px);opacity:0}}@keyframes k12{0%,79.01%{opacity:0}81.63%,90.81%{opacity:1}93.44%,100%{opacity:0}}@keyframes k13{0%,6.56%{opacity:0}9.18%,49.17%{opacity:1}51.79%,100%{opacity:0}}@keyframes k14{0%,53.11%{opacity:0}55.73%,90.81%{opacity:1}93.44%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="721" rx="14" class="page"/>
+<text x="24" y="40" textLength="404.1" class="f-title c-ink">A change is checked and live in minutes</text>
+<text x="24" y="63" textLength="653.2" class="f-sub c-quiet">Everything is still checked twice, on the pull request and again on main. Each run is now far shorter.</text>
+<circle cx="29" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k13">
+<circle cx="29" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="43" y="90" textLength="228.7" class="f-label c-grey">The usual case: checked, merged, live.</text>
+<circle cx="302.7" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k14">
+<circle cx="302.7" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="316.7" y="90" textLength="242" class="f-label c-grey">A test fails: recorded, red, not published.</text>
+<g transform="translate(0 28)">
+<rect x="40" y="135.5" width="145" height="118" rx="10" class="shade"/>
+<rect x="40" y="134" width="145" height="118" rx="10" class="card marked"/>
+<text x="54" y="164" textLength="75.5" class="f-bold c-ink">Pull request</text>
+<text x="54" y="181.5" textLength="53.4" class="f-bold c-ink">checked</text>
+<text x="54" y="239" textLength="86.1" class="f-head c-blue">under 5 min</text>
+<rect x="185" y="135.5" width="145" height="118" rx="10" class="shade"/>
+<rect x="185" y="134" width="145" height="118" rx="10" class="card marked"/>
+<text x="199" y="164" textLength="78.7" class="f-bold c-ink">main checks</text>
+<text x="199" y="181.5" textLength="109.5" class="f-bold c-ink">everything again,</text>
+<text x="199" y="199" textLength="60.7" class="f-bold c-ink">signs and</text>
+<text x="199" y="216.5" textLength="61.1" class="f-bold c-ink">publishes</text>
+<text x="199" y="239" textLength="85.5" class="f-head c-blue">about 5 min</text>
+<rect x="166" y="84.5" width="106" height="38" rx="10" class="shade"/>
+<rect x="166" y="83" width="106" height="38" rx="10" class="card"/>
+<rect x="171" y="88" width="28" height="28" rx="7.8" class="solid-grey"/>
+<g transform="translate(176 93) scale(0.747)" class="icon s-white"><circle cx="6.4" cy="5.8" r="2.4"/><circle cx="6.4" cy="18.2" r="2.4"/><circle cx="17.6" cy="18.2" r="2.4"/><path d="M6.4 8.2v7.6M17.6 15.8V9.4a3 3 0 0 0-3-3h-3M13.6 3.8L11 6.4 13.6 9"/></g>
+<path d="M185 121V134" class="line"/>
+<text x="208" y="106.5" textLength="48.3" class="f-bold c-ink">Merged</text>
+<path d="M330 193L374 193" class="line"/>
+<path d="M369.2 189.4L374 193L369.2 196.6" class="line"/>
+<rect x="374" y="159.5" width="422" height="70" rx="10" class="shade"/>
+<rect x="374" y="158" width="422" height="70" rx="10" class="card"/>
+<rect x="386" y="178" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(391.4 183.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6M12 3.2c5 5 5 12.6 0 17.6M12 3.2c-5 5-5 12.6 0 17.6"/></g>
+<text x="426" y="189.3" textLength="25.7" class="f-bold c-ink">Live</text>
+<text x="426" y="205.8" textLength="248.5" class="f-small c-quiet">the server installs the signed image by itself</text>
+<path d="M40 272H794" class="line"/>
+<path d="M40 268V276" class="line"/>
+<text x="40" y="291" text-anchor="middle" textLength="7.6" class="f-small c-quiet">0</text>
+<path d="M185 268V276" class="line"/>
+<text x="185" y="291" text-anchor="middle" textLength="7.4" class="f-small c-quiet">5</text>
+<path d="M330 268V276" class="line"/>
+<text x="330" y="291" text-anchor="middle" textLength="13.1" class="f-small c-quiet">10</text>
+<path d="M475 268V276" class="line"/>
+<text x="475" y="291" text-anchor="middle" textLength="13" class="f-small c-quiet">15</text>
+<path d="M620 268V276" class="line"/>
+<text x="620" y="291" text-anchor="middle" textLength="14.8" class="f-small c-quiet">20</text>
+<path d="M765 268V276" class="line"/>
+<text x="765" y="291" text-anchor="middle" textLength="38.4" class="f-small c-quiet">25 min</text>
+<path d="M40 309V319M40 314H640.3M640.3 309V319" class="line"/>
+<text x="48" y="332" textLength="275.8" class="f-small c-quiet">Before: this run on the pull request took 20.7 min</text>
+<path d="M185 351V361M185 356H785.3M785.3 351V361" class="line"/>
+<text x="193" y="374" textLength="236.2" class="f-small c-quiet">Before: this run on main took 20.7 min too</text>
+<rect x="24" y="405.5" width="782" height="98" rx="10" class="shade"/>
+<rect x="24" y="404" width="782" height="98" rx="10" class="card"/>
+<rect x="36" y="438" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 443.4) scale(0.8)" class="icon s-white"><path d="M9.6 6.2H20M9.6 12H20M9.6 17.8H20M4 6.2l1.2 1.2L7.4 5M4 12l1.2 1.2 2.2-2.4M4 17.8L5.2 19l2.2-2.4"/></g>
+<text x="76" y="431" textLength="197.5" class="f-bold c-ink">Every test is still run, each time</text>
+<text x="76" y="448" textLength="416.3" class="f-small c-quiet">all of the browser tests, about 6,070 now, in both browsers and both sizes</text>
+<rect x="76" y="462" width="165.5" height="24" rx="6" class="tint-grey"/>
+<g transform="translate(91.5 466.5) scale(0.625)" class="icon s-grey"><circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6M12 3.2c5 5 5 12.6 0 17.6M12 3.2c-5 5-5 12.6 0 17.6"/></g>
+<text x="168.3" y="478.2" text-anchor="middle" textLength="115.6" class="f-file c-grey">Chromium, laptop</text>
+<rect x="249.5" y="462" width="157.4" height="24" rx="6" class="tint-grey"/>
+<g transform="translate(264.5 466.5) scale(0.625)" class="icon s-grey"><rect x="6.8" y="2.8" width="10.4" height="18.4" rx="2.4"/><path d="M10.8 18h2.4"/></g>
+<text x="337.7" y="478.2" text-anchor="middle" textLength="108.4" class="f-file c-grey">Chromium, phone</text>
+<rect x="414.9" y="462" width="149.3" height="24" rx="6" class="tint-grey"/>
+<g transform="translate(429.5 466.5) scale(0.625)" class="icon s-grey"><circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6M12 3.2c5 5 5 12.6 0 17.6M12 3.2c-5 5-5 12.6 0 17.6"/></g>
+<text x="499" y="478.2" text-anchor="middle" textLength="101.1" class="f-file c-grey">WebKit, laptop</text>
+<rect x="572.2" y="462" width="141.2" height="24" rx="6" class="tint-grey"/>
+<g transform="translate(586.3 466.5) scale(0.625)" class="icon s-grey"><rect x="6.8" y="2.8" width="10.4" height="18.4" rx="2.4"/><path d="M10.8 18h2.4"/></g>
+<text x="652.3" y="478.2" text-anchor="middle" textLength="93.9" class="f-file c-grey">WebKit, phone</text>
+<text x="24" y="546" textLength="120" class="f-head c-ink">When a test fails</text>
+<rect x="24" y="573.5" width="238" height="98" rx="10" class="shade"/>
+<rect x="24" y="572" width="238" height="98" rx="10" class="tint-blue marked"/>
+<rect x="36" y="606" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 611.4) scale(0.8)" class="icon s-white"><path d="M2.8 12c4.6-7.2 13.8-7.2 18.4 0-4.6 7.2-13.8 7.2-18.4 0z"/><circle cx="12" cy="12" r="2.7"/></g>
+<text x="76" y="600.8" textLength="134.9" class="f-bold c-ink">Failed tests run again</text>
+<text x="76" y="617.3" textLength="137.5" class="f-small c-quiet">once, and only to record</text>
+<text x="76" y="633.8" textLength="147.9" class="f-small c-quiet">what happened: a trace to</text>
+<text x="76" y="650.3" textLength="38.1" class="f-small c-quiet">look at</text>
+<rect x="296" y="573.5" width="238" height="98" rx="10" class="shade"/>
+<rect x="296" y="572" width="238" height="98" rx="10" class="card"/>
+<rect x="308" y="606" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(313.4 611.4) scale(0.8)" class="icon s-white"><path d="M6.8 6.8l10.4 10.4M17.2 6.8L6.8 17.2"/></g>
+<text x="348" y="609" textLength="109.9" class="f-bold c-ink">The run stays red</text>
+<text x="348" y="625.5" textLength="118" class="f-small c-quiet">whatever the second</text>
+<text x="348" y="642" textLength="43.1" class="f-small c-quiet">go says</text>
+<rect x="568" y="573.5" width="238" height="98" rx="10" class="shade"/>
+<rect x="568" y="572" width="238" height="98" rx="10" class="card"/>
+<rect x="580" y="606" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(585.4 611.4) scale(0.8)" class="icon s-white"><rect x="5" y="10.8" width="14" height="9.6" rx="2.2"/><path d="M8.2 10.8V7.7a3.8 3.8 0 0 1 7.6 0v3.1M12 14.6v2.2"/></g>
+<text x="620" y="609" textLength="129.8" class="f-bold c-ink">Nothing is published</text>
+<text x="620" y="625.5" textLength="156.4" class="f-small c-quiet">the version that is live stays</text>
+<text x="620" y="642" textLength="36.2" class="f-small c-quiet">as it is</text>
+<path d="M262 621L296 621" class="line"/>
+<path d="M291.2 617.4L296 621L291.2 624.6" class="line"/>
+<path d="M534 621L568 621" class="line"/>
+<path d="M563.2 617.4L568 621L563.2 624.6" class="line"/>
+<g class="play" style="animation-name:k0">
+<rect x="39" y="133" width="147" height="120" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k1">
+<rect x="165" y="82" width="108" height="40" rx="11" class="ring l-grey"/>
+</g>
+<g class="play" style="animation-name:k2">
+<rect x="184" y="133" width="147" height="120" rx="11" class="ring l-blue"/>
+</g>
+<path d="M330 193L374 193" stroke-dasharray="44" class="play hot l-grey" style="animation-name:k3"/>
+<g class="play" style="animation-name:k4"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k5">
+<rect x="373" y="157" width="424" height="72" rx="11" class="ring l-grey"/>
+</g>
+<g class="play" style="animation-name:k6">
+<rect x="23" y="571" width="240" height="100" rx="11" class="ring l-blue"/>
+</g>
+<path d="M262 621L296 621" stroke-dasharray="34" class="play hot l-grey" style="animation-name:k7"/>
+<g class="play" style="animation-name:k8"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k9">
+<rect x="295" y="571" width="240" height="100" rx="11" class="ring l-grey"/>
+</g>
+<path d="M534 621L568 621" stroke-dasharray="34" class="play hot l-grey" style="animation-name:k10"/>
+<g class="play" style="animation-name:k11"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k12">
+<rect x="567" y="571" width="240" height="100" rx="11" class="ring l-grey"/>
+</g>
+<rect x="52" y="123" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="62" y="138.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="197" y="123" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="207" y="138.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="200.9" y="561" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="210.9" y="576.2" textLength="24.2" class="f-label c-blue">new</text>
+</g>
+</svg>

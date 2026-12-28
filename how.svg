@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="712" viewBox="0 0 830 712" role="img" aria-label="The parts of the checks and what moves between them. Spec files are shared out by time over 30 browser test jobs. Each job builds the made-up Archives once and gives a copy to each test that needs its own. Failed tests run once more with a trace, and the job stays red. The Go tests run in three jobs. The images for amd64 and arm64 are signed and published only on main, and only when every check is green."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.play{opacity:0;animation:9.7s linear infinite}
+@keyframes k0{0%,5.17%{opacity:0}7.24%,10.85%{opacity:1}12.92%,100%{opacity:0}}@keyframes k1{0%,9.82%{opacity:0;stroke-dashoffset:70}10.03%{opacity:1;stroke-dashoffset:70}12.69%,15.8%{opacity:1;stroke-dashoffset:0}18.9%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,9.82%{transform:translate(238px,388px);opacity:0}10.13%{transform:translate(238px,388px);opacity:1}12.69%{transform:translate(308px,388px);opacity:1}14.76%,100%{transform:translate(308px,388px);opacity:0}}@keyframes k3{0%,12.69%{opacity:0}14.76%,18.38%{opacity:1}20.45%,100%{opacity:0}}@keyframes k4{0%,17.35%{opacity:0;stroke-dashoffset:66}17.55%{opacity:1;stroke-dashoffset:66}20.17%,23.27%{opacity:1;stroke-dashoffset:0}26.37%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k5{0%,17.35%{transform:translate(381px,470px);opacity:0}17.66%{transform:translate(381px,470px);opacity:1}20.17%{transform:translate(381px,536px);opacity:1}22.24%,100%{transform:translate(381px,536px);opacity:0}}@keyframes k6{0%,20.17%{opacity:0}22.24%,25.85%{opacity:1}27.92%,100%{opacity:0}}@keyframes k7{0%,24.82%{opacity:0;stroke-dashoffset:70}25.03%{opacity:1;stroke-dashoffset:70}27.69%,30.8%{opacity:1;stroke-dashoffset:0}33.9%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k8{0%,24.82%{transform:translate(238px,598px);opacity:0}25.13%{transform:translate(238px,598px);opacity:1}27.69%{transform:translate(308px,598px);opacity:1}29.76%,100%{transform:translate(308px,598px);opacity:0}}@keyframes k9{0%,27.69%{opacity:0}29.76%,33.38%{opacity:1}35.45%,100%{opacity:0}}@keyframes k10{0%,32.35%{opacity:0;stroke-dashoffset:70}32.55%{opacity:1;stroke-dashoffset:70}35.22%,38.32%{opacity:1;stroke-dashoffset:0}41.42%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k11{0%,32.35%{transform:translate(592px,598px);opacity:0}32.66%{transform:translate(592px,598px);opacity:1}35.22%{transform:translate(522px,598px);opacity:1}37.29%,100%{transform:translate(522px,598px);opacity:0}}@keyframes k12{0%,35.22%{opacity:0}37.29%,42.46%{opacity:1}44.52%,100%{opacity:0}}@keyframes k13{0%,45.56%{opacity:0}47.63%,51.24%{opacity:1}53.31%,100%{opacity:0}}@keyframes k14{0%,50.21%{opacity:0;stroke-dashoffset:62}50.42%{opacity:1;stroke-dashoffset:62}52.99%,56.09%{opacity:1;stroke-dashoffset:0}59.19%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k15{0%,50.21%{transform:translate(411px,306px);opacity:0}50.52%{transform:translate(411px,306px);opacity:1}52.99%{transform:translate(411px,244px);opacity:1}55.06%,100%{transform:translate(411px,244px);opacity:0}}@keyframes k16{0%,52.99%{opacity:0}55.06%,60.23%{opacity:1}62.29%,100%{opacity:0}}@keyframes k17{0%,59.19%{opacity:0;stroke-dashoffset:62}59.4%{opacity:1;stroke-dashoffset:62}61.96%,65.07%{opacity:1;stroke-dashoffset:0}68.17%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k18{0%,59.19%{transform:translate(353px,244px);opacity:0}59.5%{transform:translate(353px,244px);opacity:1}61.96%{transform:translate(353px,306px);opacity:1}64.03%,100%{transform:translate(353px,306px);opacity:0}}@keyframes k19{0%,66.1%{opacity:0}68.17%,71.78%{opacity:1}73.85%,100%{opacity:0}}@keyframes k20{0%,70.75%{opacity:0;stroke-dashoffset:70}70.96%{opacity:1;stroke-dashoffset:70}73.63%,76.73%{opacity:1;stroke-dashoffset:0}79.83%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k21{0%,70.75%{transform:translate(522px,388px);opacity:0}71.06%{transform:translate(522px,388px);opacity:1}73.63%{transform:translate(592px,388px);opacity:1}75.69%,100%{transform:translate(592px,388px);opacity:0}}@keyframes k22{0%,73.63%{opacity:0}75.69%,80.86%{opacity:1}82.93%,100%{opacity:0}}@keyframes k23{0%,79.83%{opacity:0;stroke-dashoffset:308.5}80.03%{opacity:1;stroke-dashoffset:308.5}85.52%,88.63%{opacity:1;stroke-dashoffset:0}91.73%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k24{0%,79.83%{transform:translate(699px,470px);opacity:0}80.14%{transform:translate(699px,470px);opacity:1}80.61%{transform:translate(699px,497px);opacity:1}80.74%{transform:translate(696.8px,503.8px);opacity:1}80.86%{transform:translate(690px,506px);opacity:1}84.91%{transform:translate(458px,506px);opacity:1}85.04%{transform:translate(451.3px,508.3px);opacity:1}85.16%{transform:translate(449px,515px);opacity:1}85.52%{transform:translate(449px,536px);opacity:1}87.59%,100%{transform:translate(449px,536px);opacity:0}}@keyframes k25{0%,85.52%{opacity:0}87.59%,92.76%{opacity:1}94.83%,100%{opacity:0}}@keyframes k26{0%,5.17%{opacity:0}7.24%,42.46%{opacity:1}44.52%,100%{opacity:0}}@keyframes k27{0%,45.56%{opacity:0}47.63%,63%{opacity:1}65.07%,100%{opacity:0}}@keyframes k28{0%,66.1%{opacity:0}68.17%,92.76%{opacity:1}94.83%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="711" rx="14" class="page"/>
+<text x="24" y="40" textLength="403.6" class="f-title c-ink">How every test still runs, in far less time</text>
+<text x="24" y="63" textLength="689.7" class="f-sub c-quiet">More machines side by side, an even share of the work for each, and made-up Archives copied, not built.</text>
+<circle cx="29" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k26">
+<circle cx="29" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="43" y="90" textLength="175.6" class="f-label c-grey">On main, all green: published.</text>
+<circle cx="249.6" cy="85.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k27">
+<circle cx="249.6" cy="85.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="263.6" y="90" textLength="250" class="f-label c-blue">A test asks for an Archive: a copy, at once.</text>
+<circle cx="544.6" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k28">
+<circle cx="544.6" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="558.6" y="90" textLength="207" class="f-label c-grey">A test fails: red, nothing published.</text>
+<g transform="translate(0 28)">
+<rect x="24" y="101.5" width="214" height="144" rx="10" class="shade"/>
+<rect x="24" y="100" width="214" height="144" rx="10" class="tint-blue marked"/>
+<rect x="36" y="157" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 162.4) scale(0.8)" class="icon s-white"><rect x="3.6" y="3.6" width="7" height="7" rx="1.6"/><rect x="13.4" y="3.6" width="7" height="7" rx="1.6"/><rect x="3.6" y="13.4" width="7" height="7" rx="1.6"/><rect x="13.4" y="13.4" width="7" height="7" rx="1.6"/></g>
+<text x="76" y="143.5" textLength="97.7" class="f-bold c-ink">Ready Archives</text>
+<text x="76" y="160" textLength="119.6" class="f-small c-quiet">Before its tests, a job</text>
+<text x="76" y="176.5" textLength="106.7" class="f-small c-quiet">builds each kind of</text>
+<text x="76" y="193" textLength="131.6" class="f-small c-quiet">made-up Archive once,</text>
+<text x="76" y="209.5" textLength="133.9" class="f-small c-quiet">all of them side by side.</text>
+<rect x="308" y="101.5" width="214" height="144" rx="10" class="shade"/>
+<rect x="308" y="100" width="214" height="144" rx="10" class="tint-blue marked"/>
+<rect x="320" y="157" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(325.4 162.4) scale(0.8)" class="icon s-white"><path d="M3.4 6h6l2 2.4h9.2v10.8H3.4z"/></g>
+<text x="360" y="127" textLength="126.5" class="f-bold c-ink">A copy for each test</text>
+<text x="360" y="143.5" textLength="113.5" class="f-small c-quiet">A test that needs its</text>
+<text x="360" y="160" textLength="106.9" class="f-small c-quiet">own Archive gets a</text>
+<text x="360" y="176.5" textLength="100.2" class="f-small c-quiet">copy. It starts in a</text>
+<text x="360" y="193" textLength="116.8" class="f-small c-quiet">fraction of a second,</text>
+<text x="360" y="209.5" textLength="119.1" class="f-small c-quiet">instead of being built</text>
+<text x="360" y="226" textLength="76" class="f-small c-quiet">from nothing.</text>
+<rect x="24" y="307.5" width="214" height="164" rx="10" class="shade"/>
+<rect x="24" y="306" width="214" height="164" rx="10" class="tint-blue marked"/>
+<rect x="36" y="373" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 378.4) scale(0.8)" class="icon s-white"><path d="M4.6 18a8.8 8.8 0 1 1 14.8 0M12 14l4-5"/><circle cx="12" cy="14" r="1.4"/></g>
+<text x="76" y="334.8" textLength="119.2" class="f-bold c-ink">Shared out by time</text>
+<text x="76" y="351.3" textLength="127.9" class="f-small c-quiet">Each spec file, a set of</text>
+<text x="76" y="367.8" textLength="119.5" class="f-small c-quiet">tests, goes to the job</text>
+<text x="76" y="384.3" textLength="128.8" class="f-small c-quiet">with the least to do, by</text>
+<text x="76" y="400.8" textLength="121.6" class="f-small c-quiet">the seconds it took in</text>
+<text x="76" y="417.3" textLength="116" class="f-small c-quiet">earlier runs. A check</text>
+<text x="76" y="433.8" textLength="112.1" class="f-small c-quiet">fails the job if any is</text>
+<text x="76" y="450.3" textLength="44" class="f-small c-quiet">left out.</text>
+<rect x="308" y="307.5" width="214" height="164" rx="10" class="shade"/>
+<rect x="308" y="306" width="214" height="164" rx="10" class="card marked"/>
+<rect x="320" y="373" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(325.4 378.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6M12 3.2c5 5 5 12.6 0 17.6M12 3.2c-5 5-5 12.6 0 17.6"/></g>
+<text x="360" y="343" textLength="87.2" class="f-bold c-ink">Browser tests</text>
+<text x="360" y="359.5" textLength="130.3" class="f-small c-quiet">30 jobs side by side on</text>
+<text x="360" y="376" textLength="78.4" class="f-small c-quiet">GitHub’s ARM</text>
+<text x="360" y="392.5" textLength="135" class="f-small c-quiet">machines, with four real</text>
+<text x="360" y="409" textLength="125.4" class="f-small c-quiet">processor cores each.</text>
+<text x="360" y="425.5" textLength="102.7" class="f-small c-quiet">Before: 27 jobs on</text>
+<text x="360" y="442" textLength="82.4" class="f-small c-quiet">x64 machines.</text>
+<rect x="592" y="307.5" width="214" height="164" rx="10" class="shade"/>
+<rect x="592" y="306" width="214" height="164" rx="10" class="tint-blue marked"/>
+<rect x="604" y="373" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(609.4 378.4) scale(0.8)" class="icon s-white"><path d="M2.8 12c4.6-7.2 13.8-7.2 18.4 0-4.6 7.2-13.8 7.2-18.4 0z"/><circle cx="12" cy="12" r="2.7"/></g>
+<text x="644" y="359.5" textLength="134.9" class="f-bold c-ink">Failed tests run again</text>
+<text x="644" y="376" textLength="130.8" class="f-small c-quiet">Once, to record a trace</text>
+<text x="644" y="392.5" textLength="130.4" class="f-small c-quiet">of what happened. The</text>
+<text x="644" y="409" textLength="131" class="f-small c-quiet">job stays red, whatever</text>
+<text x="644" y="425.5" textLength="66.5" class="f-small c-quiet">comes of it.</text>
+<rect x="24" y="537.5" width="214" height="124" rx="10" class="shade"/>
+<rect x="24" y="536" width="214" height="124" rx="10" class="card marked"/>
+<rect x="36" y="583" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 588.4) scale(0.8)" class="icon s-white"><rect x="3.2" y="4.8" width="17.6" height="14.4" rx="2.2"/><path d="M7 9.4l3 2.8-3 2.8M12.6 15h4.4"/></g>
+<text x="76" y="569.5" textLength="52.7" class="f-bold c-ink">Go tests</text>
+<text x="76" y="586" textLength="130.6" class="f-small c-quiet">Three jobs side by side</text>
+<text x="76" y="602.5" textLength="128.3" class="f-small c-quiet">(pipeline, stand-in, the</text>
+<text x="76" y="619" textLength="123.6" class="f-small c-quiet">rest) behind the same</text>
+<text x="76" y="635.5" textLength="125.6" class="f-small c-quiet">required check, “test”.</text>
+<rect x="308" y="537.5" width="214" height="124" rx="10" class="shade"/>
+<rect x="308" y="536" width="214" height="124" rx="10" class="card"/>
+<rect x="320" y="583" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(325.4 588.4) scale(0.8)" class="icon s-white"><path d="M12 3l7.6 2.8v5.6c0 4.5-3.1 7.8-7.6 9.6-4.5-1.8-7.6-5.1-7.6-9.6V5.8zM8.6 12l2.5 2.5 4.4-4.7"/></g>
+<text x="360" y="577.8" textLength="136.5" class="f-bold c-ink">Signed and published</text>
+<text x="360" y="594.3" textLength="128.6" class="f-small c-quiet">Only on main, and only</text>
+<text x="360" y="610.8" textLength="101.8" class="f-small c-quiet">when every check</text>
+<text x="360" y="627.3" textLength="48.6" class="f-small c-quiet">is green.</text>
+<rect x="592" y="537.5" width="214" height="124" rx="10" class="shade"/>
+<rect x="592" y="536" width="214" height="124" rx="10" class="card"/>
+<rect x="604" y="583" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(609.4 588.4) scale(0.8)" class="icon s-white"><rect x="3.4" y="4.6" width="17.2" height="14.8" rx="2.2"/><circle cx="8.8" cy="9.6" r="1.6"/><path d="M4 17.4l4.8-4.2 3.2 2.8 3.8-4 4.6 4.6"/></g>
+<text x="644" y="577.8" textLength="77.5" class="f-bold c-ink">Images built</text>
+<text x="644" y="594.3" textLength="114.9" class="f-small c-quiet">One for each kind of</text>
+<text x="644" y="610.8" textLength="94.4" class="f-small c-quiet">machine: amd64</text>
+<text x="644" y="627.3" textLength="64.6" class="f-small c-quiet">and arm64.</text>
+<rect x="598" y="130" width="22" height="16" rx="4" class="tint-blue marked"/>
+<text x="630" y="142" textLength="137.4" class="f-small c-quiet">new: this change adds it</text>
+<rect x="598" y="158" width="22" height="16" rx="4" class="card marked"/>
+<text x="630" y="170" textLength="176.8" class="f-small c-quiet">changed: works differently now</text>
+<rect x="598" y="186" width="22" height="16" rx="4" class="card"/>
+<text x="630" y="198" textLength="137.5" class="f-small c-quiet">grey: it was there before</text>
+<path d="M238 172L308 172" class="line"/>
+<path d="M303.2 168.4L308 172L303.2 175.6" class="line"/>
+<text x="273" y="163" text-anchor="middle" textLength="37.2" class="f-small c-quiet">copies</text>
+<path d="M411 306L411 244" class="line"/>
+<path d="M407.4 248.8L411 244L414.6 248.8" class="line"/>
+<text x="423" y="279" textLength="68.9" class="f-small c-quiet">asks for one</text>
+<path d="M353 244L353 306" class="line"/>
+<path d="M349.4 301.2L353 306L356.6 301.2" class="line"/>
+<text x="341" y="279" text-anchor="end" textLength="65.5" class="f-small c-quiet">gets a copy</text>
+<path d="M238 388L308 388" class="line"/>
+<path d="M303.2 384.4L308 388L303.2 391.6" class="line"/>
+<text x="273" y="379" text-anchor="middle" textLength="54" class="f-small c-quiet">spec files</text>
+<path d="M522 388L592 388" class="line"/>
+<path d="M587.2 384.4L592 388L587.2 391.6" class="line"/>
+<text x="557" y="379" text-anchor="middle" textLength="41.3" class="f-small c-quiet">failures</text>
+<path d="M381 470L381 536" class="line"/>
+<path d="M377.4 531.2L381 536L384.6 531.2" class="line"/>
+<text x="369" y="507" text-anchor="end" textLength="69.5" class="f-small c-quiet">green or red</text>
+<path d="M699 470L699 497Q699 506 690 506L458 506Q449 506 449 515L449 536" class="line"/>
+<path d="M445.4 531.2L449 536L452.6 531.2" class="line"/>
+<text x="574" y="493" text-anchor="middle" textLength="139.6" class="f-small c-quiet">red: nothing is published</text>
+<path d="M238 598L308 598" class="line"/>
+<path d="M303.2 594.4L308 598L303.2 601.6" class="line"/>
+<text x="273" y="589" text-anchor="middle" textLength="32.4" class="f-small c-quiet">green</text>
+<text x="273" y="616" text-anchor="middle" textLength="33.7" class="f-small c-quiet">or red</text>
+<path d="M592 598L522 598" class="line"/>
+<path d="M526.8 594.4L522 598L526.8 601.6" class="line"/>
+<text x="557" y="589" text-anchor="middle" textLength="40.5" class="f-small c-quiet">images</text>
+<g class="play" style="animation-name:k0">
+<rect x="23" y="305" width="216" height="166" rx="11" class="ring l-blue"/>
+</g>
+<path d="M238 388L308 388" stroke-dasharray="70" class="play hot l-blue" style="animation-name:k1"/>
+<g class="play" style="animation-name:k2"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k3">
+<rect x="307" y="305" width="216" height="166" rx="11" class="ring l-blue"/>
+</g>
+<path d="M381 470L381 536" stroke-dasharray="66" class="play hot l-grey" style="animation-name:k4"/>
+<g class="play" style="animation-name:k5"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k6">
+<rect x="23" y="535" width="216" height="126" rx="11" class="ring l-blue"/>
+</g>
+<path d="M238 598L308 598" stroke-dasharray="70" class="play hot l-grey" style="animation-name:k7"/>
+<g class="play" style="animation-name:k8"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k9">
+<rect x="591" y="535" width="216" height="126" rx="11" class="ring l-grey"/>
+</g>
+<path d="M592 598L522 598" stroke-dasharray="70" class="play hot l-grey" style="animation-name:k10"/>
+<g class="play" style="animation-name:k11"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k12">
+<rect x="307" y="535" width="216" height="126" rx="11" class="ring l-grey"/>
+</g>
+<g class="play" style="animation-name:k13">
+<rect x="307" y="305" width="216" height="166" rx="11" class="ring l-blue"/>
+</g>
+<path d="M411 306L411 244" stroke-dasharray="62" class="play hot l-blue" style="animation-name:k14"/>
+<g class="play" style="animation-name:k15"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k16">
+<rect x="307" y="99" width="216" height="146" rx="11" class="ring l-blue"/>
+</g>
+<path d="M353 244L353 306" stroke-dasharray="62" class="play hot l-blue" style="animation-name:k17"/>
+<g class="play" style="animation-name:k18"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k19">
+<rect x="307" y="305" width="216" height="166" rx="11" class="ring l-blue"/>
+</g>
+<path d="M522 388L592 388" stroke-dasharray="70" class="play hot l-blue" style="animation-name:k20"/>
+<g class="play" style="animation-name:k21"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k22">
+<rect x="591" y="305" width="216" height="166" rx="11" class="ring l-blue"/>
+</g>
+<path d="M699 470L699 497Q699 506 690 506L458 506Q449 506 449 515L449 536" stroke-dasharray="308.5" class="play hot l-grey" style="animation-name:k23"/>
+<g class="play" style="animation-name:k24"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k25">
+<rect x="307" y="535" width="216" height="126" rx="11" class="ring l-grey"/>
+</g>
+<rect x="176.9" y="89" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="186.9" y="104.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="460.9" y="89" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="470.9" y="104.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="176.9" y="295" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="186.9" y="310.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="430.9" y="295" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="440.9" y="310.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="744.9" y="295" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="754.9" y="310.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="146.9" y="525" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="156.9" y="540.2" textLength="51" class="f-label c-blue">changed</text>
+</g>
+</svg>

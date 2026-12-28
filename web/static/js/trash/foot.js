@@ -34,7 +34,8 @@ function stopPicking() {
   kept.picking = false;
   kept.picked.clear();
   redraw();
-  if (held) select.focus();
+  // A laid-out day on a phone has no Select: its own "Select all" stands for it.
+  if (held) (select.getClientRects().length ? select : document.querySelector('[data-key="day-all"]'))?.focus({ preventScroll: true });
   // Claude's papers lose their ticks with the picking, and the focus with them.
   else if (on && document.activeElement === document.body) nameOf({ id: on })?.focus();
 }

@@ -76,7 +76,7 @@ const join = (a, b) => `${a.replace(/\.$/, '')}. ${b}`;
 
 // d: a paper as the list has it. A collection without an id is one hidden from the reader.
 export function backOne(d) {
-  const to = !d.collection ? '' : d.collection.id == null ? ' in its collection' : ` in ${d.collection.name}`;
+  const to = !d.collection ? '' : !d.collection.id ? ' in its collection' : ` in ${d.collection.name}`;
   return `${quoted(d.title)} is back${to}`;
 }
 export function backMany(list) {

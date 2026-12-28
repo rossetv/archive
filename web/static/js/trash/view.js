@@ -10,7 +10,7 @@ import { putBack, remove, onItsWay } from './actions.js';
 import { question, goes } from './ask.js';
 import { folderCard } from './folders.js';
 import { folders, folderOf } from './filed.js';
-import { placeOf } from './tray.js';
+import { placeOf, inSight } from './tray.js';
 import { growFrom, shrinkTo, zoomOf } from './motion.js';
 
 const SWEEP = 70;
@@ -198,6 +198,8 @@ const pictureOf = (el) => el?.querySelector('.thumb') || el;
 // The place a paper goes back to, unless it is hidden.
 function placeShown(id) {
   const el = placeOf(id);
+  // Swept to first, or the paper would shrink towards where its place is, beyond the screen's edge.
+  if (el?.closest('.td-sweeps .td-tray') && !inSight(el)) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   return el?.checkVisibility({ visibilityProperty: true }) && pictureOf(el).getBoundingClientRect().width ? pictureOf(el) : null;
 }
 
@@ -218,6 +220,8 @@ function close(how) {
     const to = how !== 'fade' && placeShown(id);
     if (to) {
       layer.classList.add('td-closing');
+      // Still sliding in from a turn, it would be measured aside of where it stands.
+      full.classList.remove('td-turned');
       shrinkTo(full, to).then(() => layer.remove());
     } else fade(layer, how === 'fade' ? 220 : 260).then(() => layer.remove());
   }

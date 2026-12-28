@@ -15,6 +15,11 @@ let view = null;
 let trayOf = null;
 let going = null;
 
+// What a pointer opened takes the focus without the keyboard's ring.
+let pointed = false;
+addEventListener('pointerdown', () => { pointed = true; }, true);
+addEventListener('keydown', () => { pointed = false; }, true);
+
 const away = () => { going ||= stepBack().finally(() => { going = null; }); };
 
 function heading(day, papers) {
@@ -72,7 +77,8 @@ function cell(d) {
     name.onclick = () => (kept.picking && may('restore') ? toggle(d.id) : grow(d.id, c.sheet.querySelector('.td-face')));
     name.onpointerenter = () => c.sheet.classList.add('td-hot');
     name.onpointerleave = () => c.sheet.classList.remove('td-hot');
-    const known = [d.sender?.name, d.date && fmtDate(d.date)].filter(Boolean).join(' · ') || 'No date';
+    // A date that moves to a second line moves whole.
+    const known = [d.sender?.name, d.date && fmtDate(d.date).replaceAll(' ', '\u00a0')].filter(Boolean).join(' · ') || 'No date';
     view.cells.set(d.id, c = { sheet, el: h('div', { class: 'td-cell' }, sheet, h('div', { class: 'td-cap' }, name, h('i', null, known))) });
   }
   const hot = c.sheet.classList.contains('td-hot');
@@ -133,7 +139,7 @@ export function drawDay() {
     queueMicrotask(() => {
       if (view !== mine || where().paper) return;
       if (mine.fresh) scrollTo(0, 0);
-      mine.grid.querySelector('.td-face')?.focus({ preventScroll: true });
+      mine.grid.querySelector('.td-face')?.focus({ preventScroll: true, ...(pointed && { focusVisible: false }) });
     });
   }
   return view.root;

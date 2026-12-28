@@ -14,6 +14,7 @@
 .td-laid .td-back { bottom: var(--space-10); }
 .td-laid .td-face { scroll-margin-block: 120px; }
 .td-laid .td-cap { margin-top: 11px; }
+.td-laid .td-cap i { white-space: normal; overflow-wrap: anywhere; }
 /* A :has() within :has() is dropped, so the focus is asked about beside the pointing. */
 .td-laid .td-cell:has(.td-p:is(.td-hot, :hover), .td-p :focus-visible) .td-cap button { color: var(--colour-accent); }
 

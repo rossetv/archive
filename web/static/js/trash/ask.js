@@ -78,7 +78,8 @@ function named(d) {
     else grow(d.id, e.currentTarget);
   };
   // A shortcut to the papers beside the note, which are the ones the keyboard goes to.
-  return h('li', null, h('span', { class: 'td-which', title: d.title, onclick: press },
+  // Focusable, so that a pointer press brings no keyboard ring to what it opens.
+  return h('li', null, h('span', { class: 'td-which', tabindex: '-1', title: d.title, onclick: press },
     who, h('span', null, d.title)));
 }
 

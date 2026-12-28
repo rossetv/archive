@@ -1,242 +1,544 @@
-import { h, radios } from '../dom.js';
+// Email: the tile with the last letter in its box, and the panel that says who may send and where the post arrives.
+import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { api, busy } from '../api.js';
-import { midSentence, when, plural, say, holdHere, srow, sgroup, head, status, input, select, toggle, savebar, reload } from './ui.js';
-import { secretRow } from './secret.js';
+import { api } from '../api.js';
+import { face, letter, letterbox } from '../art.js';
+import { label, valueText } from '../attributes.js';
+import { midSentence, plural, say, when } from './ui.js';
+import * as parts from './parts.js';
+import * as reads from './reads.js';
+import { saveNow, serverForm } from './save.js';
+import { secretField } from './secret.js';
+import { confirmations, sendingPage } from './confirmations.js';
 import { step, note } from './connect.js';
 
+const SERVERS = { iCloud: 'imap.mail.me.com', Gmail: 'imap.gmail.com', Fastmail: 'imap.fastmail.com', Another: '' };
 const PORTS = { tls: 993, starttls: 143, none: 143 };
+const WAIT_MS = 90_000;
 
-export async function email(c, ctx) {
-  const m = await api.get('/api/settings/mail');
-  // Unfiled mail belongs to no collection yet, so only someone who sees every file hears of it.
-  const seesAll = ctx.me().all_collections && ctx.can('view');
-  // A new sender takes the list of people, and every collection.
-  const mayAdd = ctx.can('manage_users') && ctx.me().all_collections;
-  let people = [];
-  if (ctx.can('manage_users')) people = (await api.get('/api/users')).users.filter((p) => !p.invited);
-  const f = {
-    kind: m.kind, region: m.region, bucket: m.bucket, folder: m.folder, access_key_id: m.access_key_id,
-    server: m.server, port: m.port || PORTS[m.security || 'tls'], security: m.security || 'tls', interval_minutes: m.interval_minutes || 10, login: m.login, accept_for: m.accept_for, ses_accept_for: m.ses_accept_for, read_folder: m.read_folder, processed_folder: m.processed_folder,
-    require_authenticated_sender: m.require_authenticated_sender, trusted_authserv_id: m.trusted_authserv_id,
-  };
-  const senders = m.senders.map((x) => ({ address: x.address, user_id: x.user.id, name: x.user.name }));
-  // A saved secret is for the server, or the bucket and region, it was saved with: saving others without one removes it.
-  const password = secretRow(ctx, {
-    label: 'Password', noun: 'password', dialogTitle: 'Set the mailbox password', field: 'New password', button: 'Use this password', saved: m.password,
-    hint: 'Never shown again. iCloud, Gmail and most providers want an app password, made in your account’s security settings (Gmail: turn on 2-Step Verification first). Outlook.com and Microsoft 365 mailboxes don’t work: they need a sign-in Archive doesn’t support.',
-    moved: () => (f.server.trim() !== m.server ? `New server: enter the password again. The saved one is only for ${m.server} and is removed when you save.` : ''),
-    onchange: () => bar.mark(),
-  });
-  const secretKey = secretRow(ctx, {
-    label: 'Secret access key', noun: 'secret access key', dialogTitle: 'Set the secret access key', field: 'Secret access key', button: 'Use this key', saved: m.secret_key,
-    hint: 'AWS shows it once, when you make the key. Archive never shows it again.',
-    moved: () => {
-      const again = (what) => `New ${what}: enter the secret access key again. The saved one is only for ${m.bucket}`;
-      if (f.bucket.trim() !== m.bucket) return `${again('bucket')} and is removed when you save.`;
-      return f.region.trim() !== m.region ? `${again('region')} in ${m.region} and is removed when you save.` : '';
-    },
-    onchange: () => bar.mark(),
-  });
-  // Only the chosen kind's fields go: the server leaves the other's as they are, so they are no change to save.
-  const values = () => {
-    const ses = f.kind === 'ses';
-    const own = ses ? ['region', 'bucket', 'folder', 'access_key_id'] : ['server', 'security', 'login', 'read_folder', 'processed_folder', 'trusted_authserv_id'];
-    const body = {
-      ...Object.fromEntries(['kind', 'require_authenticated_sender', ...own].map((k) => [k, f[k]])),
-      accept_for: ses ? f.ses_accept_for : f.accept_for,
-      version: m.version, interval_minutes: Number(f.interval_minutes) || 10,
-      senders: senders.filter((x) => x.address.trim()).map((x) => ({ address: x.address.trim(), user_id: x.user_id })),
-    };
-    if (!ses) body.port = Number(f.port) || PORTS[f.security];
-    const secret = (ses ? secretKey : password).value();
-    if (secret !== undefined) body[ses ? 'secret_key' : 'password'] = secret;
-    return body;
-  };
-  // The banner and the health pill say how the inbox is doing, which the calls here change.
-  // Never waited for: an answer that does not come must not hold the page.
-  const refresh = () => { ctx.refreshMe().catch(() => {}); };
-  let saved; // the form as it opened, to tell whether a test has anything new to try
-  const bar = savebar(ctx, async () => {
-    await api.put('/api/settings/mail', values());
-    refresh();
-  }, () => reload(ctx), values);
-  const text = (key, label, hint, attrs) => srow(label, input({ value: f[key], 'aria-label': label, oninput: (e) => { f[key] = e.target.value; bar.mark(); }, ...attrs }), hint);
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const first = (name) => String(name || '').split(' ')[0];
+const providerOf = (server) => Object.keys(SERVERS).find((k) => SERVERS[k] && SERVERS[k] === server) || 'Another';
+const addresses = (m) => String((m.kind === 'ses' ? m.ses_accept_for : m.accept_for) || '').split(/[\s,;]+/).filter(Boolean).join(', ');
+const sentence = (text) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
-  // What the top line says of the saved inbox, as last read.
-  const stateOf = (now) => {
-    const s = now.status;
-    const checked = now.last_check_at ? ` · last checked ${midSentence(now.last_check_at)}` : '';
-    const ses = now.kind === 'ses';
-    if ((ses ? now.secret_key : now.password).needs_reentry) return status('bad', `The saved ${ses ? 'secret access key' : 'password'} can’t be read any more. Enter it again to start checking.`);
-    if (!(ses ? now.bucket && now.region && now.access_key_id : now.server)) return status('', 'Not set up yet.');
-    if (s.state === 'error') return status('bad', `${s.message || 'Can’t connect.'}${checked}`);
-    if (s.state === 'ok' && now.last_check_at) return status('ok', ['Connected' + checked, s.message || (seesAll && `${plural(s.messages_today, 'message', 'messages')} read today`)].filter(Boolean).join(' · '));
-    return status('', 'Not checked yet.');
+// How the saved inbox is doing.
+function health(m) {
+  const ses = m.kind === 'ses';
+  const set = Boolean(ses ? m.bucket && m.region && m.access_key_id : m.server);
+  const secret = ses ? m.secret_key : m.password;
+  const needs = Boolean(set && secret.needs_reentry);
+  const failing = needs || (set && m.status.state === 'error');
+  const noun = ses ? 'secret access key' : 'password';
+  const title = needs ? `The saved ${noun} can’t be read any more.` : sentence(m.status.message || 'Can’t connect.');
+  return { ses, set, needs, failing, title, noun, credential: needs || /password|login|access key|secret/i.test(m.status.message || '') };
+}
+
+/* ---------- the letter, and looking for a new one ---------- */
+
+const shaped = (ctx, l) => l && {
+  from: l.sender?.name || '',
+  title: l.title,
+  lines: l.lines.map((v) => {
+    if (v.kind === 'text') return v.text;
+    const name = label(ctx, v.key);
+    return `${name} ${v.account ? v.account.id : valueText(v)}`.trim();
+  }),
+};
+
+// One check at a time, told to every letterbox on the screen.
+let looking = null;
+let answered = '';
+const watchers = new Set();
+
+async function look(ctx, before) {
+  const { status } = await api.get('/api/settings/mail');
+  const begun = status.checks_begun || 0;
+  await api.post('/api/settings/mail/poll');
+  const until = Date.now() + WAIT_MS;
+  let mail;
+  do {
+    await sleep(1000);
+    mail = await reads.mail();
+    if ((mail.status.checks_done || 0) > begun) break;
+    mail = null;
+  } while (Date.now() < until);
+  if (!mail) return { late: true };
+  let got = await reads.letter();
+  while (got.reading && Date.now() < until) {
+    await sleep(2000);
+    got = await reads.letter();
+  }
+  const fresh = got.letter && got.letter.id !== before;
+  const read = mail.status.read || (fresh ? 1 : 0);
+  let text;
+  if (got.reading && !fresh) text = 'Still looking. Come back in a few minutes.';
+  // A fault is told where the fault stands, which is too long for the button.
+  else if (mail.status.state === 'error') text = '';
+  else if (read) text = plural(read, 'new letter', 'new letters');
+  else text = ctx.me().all_collections && ctx.can('view') ? 'Nothing new' : 'Checked';
+  return { mail, letter: got.letter, text, spoken: text || sentence(mail.status.message) };
+}
+
+function startLook(ctx, before) {
+  if (looking) return;
+  say('Checking for new post');
+  answered = '';
+  const tell = (result) => {
+    for (const w of [...watchers]) if (w.el.isConnected) w.on(result); else watchers.delete(w);
   };
-  const state = h('span', null, stateOf(m));
-  const result = h('span', { role: 'status' });
-  // Asks for a check, then reads the status until that one has ended.
-  const checkNow = async () => {
-    const read = () => api.get('/api/settings/mail');
-    const before = (await read()).status.checks_begun || 0;
-    await api.post('/api/settings/mail/poll');
-    result.replaceChildren(status('busy', `Checking the ${m.kind === 'ses' ? 'inbox' : 'mailbox'}…`));
-    for (let tries = 0; tries < 90 && result.isConnected; tries++) {
-      await new Promise((r) => setTimeout(r, 1000));
-      const now = await read();
-      if ((now.status.checks_done || 0) <= before) continue;
-      state.replaceChildren(stateOf(now));
-      const s = now.status;
-      if (s.state === 'error') result.replaceChildren(status('bad', s.message));
-      else if (!seesAll) result.replaceChildren(status('ok', 'Checked.'));
-      else result.replaceChildren(status('ok', s.message || (s.read ? `${plural(s.read, 'new message', 'new messages')} read.` : 'Nothing new.')));
+  looking = look(ctx, before).then((result) => {
+    looking = null;
+    answered = result.late ? 'Still looking. Come back in a few minutes.' : result.text;
+    say(result.spoken || answered);
+    tell(result);
+    // The line at the top says what became of the inbox.
+    ctx.refreshMe().catch(() => {});
+    setTimeout(() => {
+      answered = '';
+      tell({});
+    }, 4000);
+  }, (e) => {
+    looking = null;
+    tell({ error: e.message });
+  });
+  tell({ started: true });
+}
+
+// The letterbox with its caption, and the Check now button. changed(data) after data has been read anew.
+function letterPlace(ctx, data, { changed, failed }) {
+  const box = letterbox(shaped(ctx, data.letter));
+  const came = h('p', { class: 'came' });
+  const button = parts.button('', () => startLook(ctx, data.letter?.id), '', 'refresh');
+  let shown = data.letter?.id;
+
+  const caption = () => {
+    const l = data.letter;
+    const set = health(data.mail).set;
+    came.replaceChildren(...(l
+      ? [h('b', null, l.title), h('span', null, `From ${first(l.by.name)}, ${midSentence(l.when)} · in ${l.collection.name}`)]
+      : [h('b', null, set ? 'Nothing has come in yet' : 'No letterbox yet'),
+        h('span', null, set ? 'What you email to Archive shows here' : 'Give Archive a mailbox, and what you email to it is filed')]));
+  };
+  const press = () => {
+    button.setAttribute('aria-disabled', String(Boolean(looking)));
+    button.replaceChildren(icon('refresh', 's'), h('span', null, looking ? 'Checking…' : answered || 'Check now'));
+    box.classList.toggle('art-waiting', Boolean(looking));
+  };
+  // The old letter drops into the slot, and the new one comes in.
+  const post = () => {
+    if (data.letter?.id === shown) return;
+    shown = data.letter?.id;
+    const show = () => box.querySelector('.art-mouth').replaceChildren(...(data.letter ? [letter(shaped(ctx, data.letter))] : []));
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || !box.querySelector('.art-letter')) {
+      show();
       return;
     }
-    result.replaceChildren(status('', 'Still checking. Look again in a few minutes.'));
+    box.classList.add('art-taking');
+    setTimeout(() => {
+      show();
+      box.classList.replace('art-taking', 'art-arriving');
+      setTimeout(() => box.classList.remove('art-arriving'), 700);
+    }, 700);
   };
-  const serverRow = text('server', 'Server', 'Your provider’s incoming (IMAP) server: imap.mail.me.com for iCloud, imap.gmail.com for Gmail, imap.fastmail.com for Fastmail.', { placeholder: 'imap.example.com' });
-  serverRow.addEventListener('input', password.draw);
-  const portRow = text('port', 'Port', 'Follows the security choice. Change it only if your provider says so.', { type: 'number', inputmode: 'numeric', class: 'field compact narrow' });
+  watchers.add({
+    el: box,
+    on(result) {
+      press();
+      if (result.error) failed(result.error, button);
+      if (!result.mail) return;
+      data.mail = result.mail;
+      data.letter = result.letter;
+      caption();
+      post();
+      changed();
+    },
+  });
+  caption();
+  press();
+  return { box, came, button };
+}
 
-  const drawSenders = () => {
-    wrap.replaceChildren(h('table', { class: 'tbl senders' },
-      h('thead', null, h('tr', null, h('th', null, 'Sender address'), h('th', null, 'Files as'), h('th'))),
-      h('tbody', null, senders.length ? senders.map((x, i) => h('tr', null,
-        h('td', null, input({ class: 'field compact mono', value: x.address, 'aria-label': 'Sender address', oninput: (e) => { x.address = e.target.value; bar.mark(); } })),
-        h('td', { class: 'as' }, people.length ? select(people.map((p) => [p.id, p.name]), x.user_id, { 'aria-label': 'Files as', onchange: (e) => { x.user_id = Number(e.target.value); bar.mark(); } }) : h('span', { class: 't2' }, x.name)),
-        h('td', { class: 'num' }, h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Remove ${x.address}`, onclick: () => { senders.splice(i, 1); bar.mark(); holdHere(); drawSenders(); say(`${x.address || 'Sender'} removed`); } }, icon('close', 's'))))) :
-        h('tr', null, h('td', { class: 't2', colspan: '3' }, 'No one is allowed yet, so all mail is held.')))));
-  };
-  const wrap = h('div');
-  const skipped = (seesAll && m.recent_skipped) || [];
-  drawSenders();
-  // Folded fields must not hide a value that matters.
-  const unusual = f.port !== PORTS[f.security] || !['', 'INBOX'].includes(f.read_folder.toUpperCase()) || Boolean(f.trusted_authserv_id);
+/* ---------- the tile ---------- */
 
-  const securityRow = srow('Security', select([['tls', 'TLS'], ['starttls', 'STARTTLS'], ['none', 'None (not secure)']], f.security, {
-    'aria-label': 'Security', onchange: (e) => {
-      // A port that is nobody's usual one was chosen on purpose.
-      if (!f.port || Object.values(PORTS).includes(Number(f.port))) {
-        f.port = PORTS[e.target.value];
-        portRow.querySelector('input').value = f.port;
+export const tile = {
+  open: 'Open Email',
+  load: async () => {
+    const [mail, got] = await Promise.all([reads.mail(), reads.letter()]);
+    return { mail, letter: got.letter };
+  },
+  draw(data, { ctx, open, state }) {
+    const head = parts.part('head-line', () => {
+      const m = data.mail;
+      const now = health(m);
+      const checked = m.last_check_at ? midSentence(m.last_check_at) : '';
+      let side = null;
+      if (now.failing) side = parts.aside('bad', checked ? `Last tried ${checked}` : 'Not coming in');
+      else if (now.set) side = parts.aside(checked && 'ok', checked ? `Checked ${checked}` : 'Not checked yet');
+      return parts.tileHead('Email', side);
+    });
+    const { box, came, button } = letterPlace(ctx, data, {
+      changed: () => { head.draw(); foot.draw(); },
+      failed: (message) => ctx.toast(message, { kind: 'bad' }),
+    });
+    const fault = (cls, title, text, act) => h('footer', null, h('p', { class: ['fault', cls] }, h('b', null, title), text && h('span', null, text)), act);
+    const foot = parts.part('foot-line', () => {
+      const m = data.mail;
+      const now = health(m);
+      if (!now.set) return h('footer', { class: 'centre' }, parts.button('Set up a mailbox', () => open('mailbox'), 'primary'));
+      if (now.failing) {
+        return fault('', now.title, 'New post waits there until it is right.',
+          parts.button(now.credential ? 'Enter it again' : 'Change it', () => open(now.credential ? 'password' : 'mailbox'), 'primary'));
       }
-      f.security = e.target.value;
-      bar.mark();
-    },
-  }), 'Use what your provider says, usually TLS.');
-  const intervalRow = text('interval_minutes', 'Check every (minutes)', 'Between 5 and 1440.', { type: 'number', inputmode: 'numeric', min: '5', max: '1440', class: 'field compact narrow' });
-  const acceptRow = (key, placeholder) => text(key, 'Addresses to accept', 'The address people send documents to. Separate several with commas.', { placeholder });
-  const mailboxRows = [
-    serverRow,
-    securityRow,
-    intervalRow,
-    text('login', 'Email address or login', 'Usually the full email address of the mailbox.'),
-    password.row,
-    acceptRow('accept_for', 'docs@example.com'),
-    text('processed_folder', 'Move processed mail to', 'Leave empty to keep it in “Folder to read”. Archive remembers what it has read either way.'),
-    h('details', { class: 'tech', open: unusual }, h('summary', null, 'Technical details'),
-      portRow,
-      text('read_folder', 'Folder to read', 'Where new mail arrives, usually INBOX.', { placeholder: 'INBOX' }),
-      text('trusted_authserv_id', 'Mail server whose sender check counts', 'Optional. Left empty, Archive believes the topmost sender check on each message. Set it to believe only this server: the first word of the Authentication-Results header.'),
-    ),
-  ];
+      if (state.problem && state.problem.state === 'bad') {
+        return fault('', sentence(state.problem.summary), 'What you send in is filed all the same.', parts.button('See why', () => open('confirmations'), 'primary'));
+      }
+      if (!m.senders.length) return fault('todo', 'No one is allowed yet, so all mail is held.', '', parts.button('Say who', () => open(), 'primary'));
+      const address = addresses(m);
+      return h('footer', null, h('div', { class: 'sendto' }, h('span', null, 'Send documents to'), h('b', { title: address }, address || 'no address yet')),
+        address && parts.copyButton(ctx, address), button);
+    });
+    return [head, box, came, foot];
+  },
+};
 
-  const typed = { spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' };
-  const regionRow = text('region', 'AWS region', 'Where you made the stack, in AWS’s short form: eu-west-1 is Ireland.', { ...typed, placeholder: 'eu-west-1' });
-  const bucketRow = text('bucket', 'Bucket', 'Where Amazon saves each message. Archive deletes it from there once it is dealt with.', { ...typed, placeholder: 'example-archive-inbox' });
-  regionRow.addEventListener('input', secretKey.draw);
-  bucketRow.addEventListener('input', secretKey.draw);
-  const amazonRows = [
-    h('details', { class: 'how', open: !(m.kind === 'ses' && m.bucket) }, h('summary', null, 'Set up the inbox in AWS'),
-      step(1, 'Download the template. It makes what Archive needs in your AWS account.',
-        note('A private bucket for the messages, a mail rule that saves them there, and a user that can reach nothing else.'),
-        h('div', { class: 'value' }, h('div', null, h('a', { class: 'btn small', href: '/archive-inbox.yaml', download: true }, icon('download', 's'), 'Download the template')))),
-      step(2, 'In AWS, pick a region where Amazon SES can receive mail, such as Ireland. Open CloudFormation, choose Create stack and upload the template. Before you create it, tick that it may create IAM resources.',
-        note('Address: where people will send documents, such as docs@inbox.example.com. Use a new subdomain, so the mail you have at example.com is not touched. The stack fails if Amazon SES in this region already has the domain of that address (here inbox.example.com).'),
-        note('ExistingRuleSet: leave it empty. Only if Amazon SES already receives mail for you, give the name of its active rule set.')),
-      step(3, 'When the stack is ready, open its Outputs. Add Dns1 to Dns4 as records where you manage your domain.',
-        note('Dns1 brings the mail to Amazon, the others prove the domain is yours. AWS often sees them within minutes, but it can take a few hours.')),
-      step(4, 'Open Amazon SES, then Email receiving, and set the rule set named after your stack as active.',
-        note('Skip this if you filled in ExistingRuleSet.')),
-      step(5, 'Open IAM, then Users, and choose the user named in the Outputs. Under Security credentials, create an access key.',
-        note('AWS shows the secret access key only once. Keep that page open until you have entered it here.')),
-      step(6, 'Fill in the fields below: Region, Bucket and Folder from the Outputs, and the access key you just made. Under Addresses to accept, put the Address you gave in step 2. Then test and save.'),
-      step(7, 'Try it: send a PDF to your new address from one listed under Who may send in, wait a minute and press Check now.')),
-    regionRow,
-    bucketRow,
-    text('folder', 'Folder in the bucket', 'Optional. Leave empty if the messages are not in a folder.', { ...typed, placeholder: 'inbox/' }),
-    text('access_key_id', 'Access key ID', 'Of the access key you made for the user in the Outputs. Not your own AWS sign-in.', { ...typed, class: 'field compact mono', placeholder: 'AKIA…' }),
-    secretKey.row,
-    intervalRow,
-    acceptRow('ses_accept_for', 'docs@inbox.example.com'),
-  ];
+/* ---------- the panel ---------- */
 
-  const page = head('Email inbox', ' ');
-  const stateRow = srow('Mailbox', state, '', 'mail-status');
-  const forgedRow = srow('Turn away forged senders', toggle(f.require_authenticated_sender, 'Turn away forged senders', (v) => { f.require_authenticated_sender = v; bar.mark(); }), ' ', 'inline');
-  const kindRows = h('div', { class: 'kind' });
-  const choice = (kind, title, sub) => h('button', {
-    type: 'button', class: 'choice', role: 'radio', 'data-kind': kind,
-    onclick: () => {
-      f.kind = kind;
-      // What a test or a check last answered was about the other kind.
-      result.replaceChildren();
-      drawKind();
-      bar.mark();
+export const panel = {
+  title: 'Email', width: 1080, height: 730, styles: ['email'],
+  async fill(p, arg) {
+    const { ctx } = p;
+    const me = ctx.me();
+    const manages = ctx.can('manage_users');
+    const [mail, conf, got, users] = await Promise.all([reads.mail(), reads.confirmations(), reads.letter(), manages ? reads.users() : null]);
+    const data = { mail, conf, letter: got.letter };
+    const people = users?.users.filter((u) => !u.invited) || [];
+    // Unfiled mail belongs to no collection yet, so only someone who sees every file hears of it.
+    const seesAll = me.all_collections && ctx.can('view');
+
+    const toMailbox = async (focus) => {
+      let typeSecret;
+      const page = await p.turn('Email', () => {
+        const made = mailboxPage(p, data, () => redraw());
+        typeSecret = made.typeSecret;
+        return made.nodes;
+      });
+      if (page && focus) typeSecret();
+    };
+    const toSend = (wantOn) => p.turn('Email', () => sendingPage(p, data, wantOn, () => reply.draw()));
+    const reply = confirmations(p, data, toSend);
+    const left = h('div', { class: 'thing' });
+    const side = h('div', { class: 'side' });
+
+    const { box, came, button } = letterPlace(ctx, data, {
+      changed: () => { troubled(); standing.draw(); },
+      failed: (message, at) => p.refuse(message, at),
+    });
+    let shownAddress;
+    const address = h('div', { class: 'post' });
+    const drawAddress = () => {
+      const m = data.mail;
+      const now = health(m);
+      const text = now.set ? addresses(m) : '';
+      if (text === shownAddress) return;
+      shownAddress = text;
+      address.replaceChildren(...[
+        text && h('div', { class: 'address' }, h('span', null, 'Send or forward documents to'), h('b', { title: text }, text)),
+        now.set && h('div', { class: 'acts centre' }, text && parts.copyButton(ctx, text, 'Copy address'), button),
+      ].filter(Boolean));
+    };
+    const skipped = (seesAll && mail.recent_skipped) || [];
+    const many = skipped.length + (mail.recent_skipped_more || 0);
+    const leftOut = skipped.length > 0 && parts.fold(`${plural(many, 'email', 'emails')} left out this week`,
+      h('ul', null, skipped.map((x) => h('li', null, h('b', null, x.subject || '(no subject)'), h('span', null, `${x.from} · ${x.outcome} · ${when(x.at)}`))),
+        mail.recent_skipped_more ? h('li', null, h('span', null, `and ${mail.recent_skipped_more} more`)) : null));
+    if (leftOut) leftOut.classList.add('skipped');
+    left.append(box, came, address, ...(leftOut ? [leftOut] : []));
+
+    let trouble;
+    const troubled = () => {
+      trouble?.remove();
+      trouble = null;
+      const m = data.mail;
+      const now = health(m);
+      if (!now.failing) return;
+      const where = now.ses ? 'Make a new access key in AWS' : `Make a new app password at ${providerOf(m.server) === 'Another' ? 'your provider' : providerOf(m.server)}`;
+      const text = now.credential ? `No post comes in until it is entered again. ${where} and enter it here; what waits is then read.` : 'No post comes in until this is put right; what waits is then read.';
+      trouble = parts.trouble(now.title, text, parts.button(now.credential ? 'Enter it' : 'Change it', () => toMailbox(now.credential), 'small'));
+      side.prepend(trouble);
+    };
+
+    const senders = sendersSection(p, data, people);
+    const forged = parts.toggle('Turn away forged senders', mail.require_authenticated_sender, async (on) => {
+      const saved = await saveNow(p, 'mail', (copy) => { copy.require_authenticated_sender = on; }, { undo: () => forged.set(!on) });
+      if (saved) data.mail = saved;
+    });
+    const standing = parts.part('standing', () => {
+      const m = data.mail;
+      const now = health(m);
+      const change = parts.button(now.set ? 'Change' : 'Set it up', () => toMailbox(false), 'small');
+      if (!now.set) return [icon('mail'), h('p', null, 'Archive has no mailbox yet.'), change];
+      const provider = providerOf(m.server);
+      const every = m.interval_minutes || 10;
+      const words = now.ses ? `Archive collects post from Amazon every ${every} minutes.`
+        : `Archive checks ${provider === 'Another' ? 'a mailbox' : `a ${provider} mailbox`} every ${every} minutes.`;
+      const last = m.last_check_at && midSentence(m.last_check_at);
+      const small = now.failing ? last && `Last tried ${last}`
+        : [seesAll && m.status.messages_today > 0 && `${m.status.messages_today} read today`, m.status.state === 'ok' && m.status.message].filter(Boolean).join(' · ')
+          || (!last && 'Not checked yet');
+      return [icon('mail'), h('p', null, words, small && h('small', null, small)), change];
+    });
+    side.append(
+      h('section', null, h('h3', { class: 'big' }, 'Who can send things in?'), h('p', { class: 'hint' }, 'Post from anyone else waits in Activity until you decide.'), senders),
+      h('section', { class: 'lined' }, reply.row,
+        parts.switchRow('Turn away forged senders', 'Only post your mail provider can vouch for.', forged)),
+      standing,
+    );
+
+    const redraw = () => {
+      caption();
+      troubled();
+      standing.draw();
+      drawAddress();
+      reply.draw();
+    };
+    // After the mailbox is saved, what shows the inbox is drawn from the answer.
+    const caption = () => {
+      if (data.letter) return;
+      const set = health(data.mail).set;
+      came.replaceChildren(h('b', null, set ? 'Nothing has come in yet' : 'No letterbox yet'),
+        h('span', null, set ? 'What you email to Archive shows here' : 'Give Archive a mailbox, and what you email to it is filed'));
+    };
+    drawAddress();
+    troubled();
+    p.body.append(h('div', { class: 'two' }, left, side));
+
+    if (arg === 'mailbox' || arg === 'password') await toMailbox(arg === 'password');
+    else if (arg === 'confirmations' && data.conf.on && data.conf.problem) await toSend(false);
+  },
+};
+
+/* ---------- who may send ---------- */
+
+function sendersSection(p, data, people) {
+  const me = p.ctx.me();
+  const mayAdd = p.ctx.can('manage_users') && me.all_collections;
+  const uploaders = people.filter((u) => u.may_upload);
+  const list = parts.part('senders', () => {
+    const all = data.mail.senders;
+    if (!all.length) return h('p', { class: 'hint' }, 'No one is allowed yet, so all mail is held.');
+    const byUser = new Map();
+    for (const s of all) byUser.set(s.user.id, [...(byUser.get(s.user.id) || []), s]);
+    const order = [...people.map((u) => u.id).filter((id) => byUser.has(id)), ...[...byUser.keys()].filter((id) => !people.some((u) => u.id === id))];
+    return order.map((id) => {
+      const mine = byUser.get(id);
+      const who = people.find((u) => u.id === id) || mine[0].user;
+      return h('div', { class: 'sender' }, face(who, 'm', { fly: false }), h('div', null, h('b', { title: who.name }, first(who.name)),
+        h('div', { class: 'chips' }, mine.map((s) => h('span', { class: 'chip small has-x' }, h('span', { class: 'cut', title: s.address }, s.address),
+          h('button', { type: 'button', class: 'x', 'aria-label': `Remove ${s.address}`, onclick: (e) => remove(s.address, e.currentTarget) }, icon('close', 's')))))));
+    });
+  });
+
+  async function remove(address, at) {
+    const saved = await saveNow(p, 'mail', (copy) => { copy.senders = copy.senders.filter((x) => x.address !== address); }, { at });
+    if (!saved) return;
+    data.mail = saved;
+    list.draw();
+    say(`${address} removed`);
+    if (!document.activeElement || document.activeElement === document.body) (field.isConnected ? field : list.querySelector('.x'))?.focus({ preventScroll: true });
+  }
+
+  const field = h('input', { class: 'field', placeholder: 'Another address', 'aria-label': 'Another address', inputmode: 'email', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false', title: 'An address, or *@example.com for everyone at a domain' });
+  const wrong = h('p', { class: 'warn-line', role: 'alert' });
+  let as = uploaders.some((u) => u.id === me.user.id) ? me.user.id : uploaders[0]?.id;
+  const who = parts.menu('Files as', uploaders.map((u) => [u.id, first(u.name)]), as, (v) => { as = Number(v); }, 'compact auto');
+  const add = parts.button('Add', null);
+  add.type = 'submit';
+  const form = h('form', {
+    class: 'add-line', novalidate: true,
+    onsubmit: async (e) => {
+      e.preventDefault();
+      let address = field.value.trim().toLowerCase();
+      if (address.startsWith('@')) address = `*${address}`;
+      const refuse = (text) => {
+        field.setAttribute('aria-invalid', 'true');
+        wrong.textContent = text;
+        field.focus();
+      };
+      if (!/^(\*|[^\s@]+)@[^\s@]+\.[^\s@]+$/.test(address)) return refuse('Enter a whole address, or *@example.com for everyone at a domain.');
+      if (data.mail.senders.some((s) => s.address === address)) return refuse('That address is in the list already.');
+      const saved = await saveNow(p, 'mail', (copy) => { copy.senders.push({ address, user: { id: Number(as) } }); }, { at: add });
+      if (!saved) return undefined;
+      data.mail = saved;
+      field.value = '';
+      p.clean(form);
+      list.draw();
+      say(`Let in ${address}`);
+      field.focus({ preventScroll: true });
+      return undefined;
     },
-  }, h('span', { class: 'radio' }), h('span', null, h('span', { class: 't' }, title), h('span', { class: 's' }, sub)));
-  const choices = h('div', { class: 'choices pad', role: 'radiogroup', 'aria-label': 'Kind of inbox' },
-    choice('imap', 'Mailbox (IMAP)', 'An ordinary mailbox, such as iCloud, Gmail or Fastmail. The quickest to set up.'),
-    choice('ses', 'Amazon SES', 'An address at your own domain, received by your own AWS account. You need both.'));
-  const paintChoices = radios(choices);
-  // Everything that reads differently for the kind chosen, saved or not.
-  const drawKind = () => {
-    const ses = f.kind === 'ses';
-    page.querySelector('.sub').textContent = `Archive reads attachments from this ${ses ? 'inbox' : 'mailbox'}. Mail from anyone not listed under Who may send in is held for you.`;
-    // The status is the saved inbox's. With none saved there is nothing to credit, so the pick names the row.
-    const stated = (m.kind === 'ses' ? m.bucket : m.server) ? m.kind : f.kind;
-    stateRow.querySelector('.head span').textContent = stated === 'ses' ? 'Inbox' : 'Mailbox';
-    forgedRow.querySelector('.hint').textContent = ses ? 'Files a message only when Amazon confirms who sent it (SPF, DKIM or DMARC).'
-      : 'Files a message only when your mail provider confirms who sent it (SPF, DKIM or DMARC). Turn off only if it adds no such results.';
-    for (const b of choices.children) b.setAttribute('aria-checked', String(b.dataset.kind === f.kind));
-    paintChoices();
-    kindRows.replaceChildren(...(ses ? amazonRows : mailboxRows));
+    oninput: () => { field.removeAttribute('aria-invalid'); wrong.textContent = ''; },
+  }, field, h('span', null, 'files as'), who, add);
+  let entry = form;
+  if (!mayAdd) entry = h('p', { class: 'hint' }, 'Only someone who manages people and sees every collection can add an address.');
+  else if (!uploaders.length) entry = h('p', { class: 'hint' }, 'Nobody here may add documents, so no address can be added.');
+  return h('div', { class: 'who-sends' }, list, entry, wrong);
+}
+
+/* ---------- where the post arrives ---------- */
+
+function mailboxPage(p, data, saved) {
+  const m = data.mail;
+  let kind = m.kind;
+  let provider = m.server ? providerOf(m.server) : 'iCloud';
+  const field = (name, value, hint, attrs) => {
+    const input = h('input', { class: 'field', value: value ?? '', 'aria-label': name, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs });
+    const el = parts.labelled(name, input, hint);
+    return { input, el };
   };
-  drawKind();
+  const security = parts.menu('Security', [['tls', 'TLS'], ['starttls', 'STARTTLS'], ['none', 'None (not secure)']], m.security || 'tls', (v) => {
+    // A port that is nobody's usual one was chosen on purpose.
+    if (!port.input.value || Object.values(PORTS).includes(Number(port.input.value))) port.input.value = String(PORTS[v]);
+  }, '', { form: true });
+  const server = field('Server', m.server || SERVERS[provider], '', { placeholder: 'imap.example.com' });
+  const port = field('Port', String(m.port || PORTS[m.security || 'tls']), '', { inputmode: 'numeric' });
+  const login = field('Email address or login', m.login, '');
+  const interval = field('Check every … minutes', String(m.interval_minutes || 10), 'Between 5 and 1440.', { type: 'number', min: 5, max: 1440 });
+  const done = field('Then move the email to', m.processed_folder, 'Empty leaves it where it is.');
+  const accept = field('Addresses it accepts', m.accept_for, 'Where people send documents. Separate several with commas.', { placeholder: 'docs@example.com' });
+  const folder = field('Folder to read', m.read_folder, 'Usually INBOX.', { placeholder: 'INBOX' });
+  const checker = field('Mail server whose sender check counts', m.trusted_authserv_id, 'Empty believes the topmost sender check on each message.');
 
-  saved = JSON.stringify(values());
+  const region = field('AWS region', m.region, 'Its short form: eu-west-1 is Ireland.', { placeholder: 'eu-west-1' });
+  const bucket = field('Bucket', m.bucket, '', { placeholder: 'example-archive-inbox' });
+  const prefix = field('Folder in the bucket', m.folder, 'Empty if there is none.', { placeholder: 'inbox/' });
+  const keyId = field('Access key ID', m.access_key_id, '', { placeholder: 'AKIA…' });
+  const sesAccept = field('Addresses it accepts', m.ses_accept_for, 'Separate several with commas.', { placeholder: 'docs@inbox.example.com' });
 
-  c.append(page,
-    sgroup('Status', '', [
-      stateRow,
-      srow('', [h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, async () => {
-        result.replaceChildren();
-        const typed = values();
-        // Picking the other kind meanwhile makes the answer one about the inbox no longer shown.
-        const show = (tone, message) => { if (f.kind === typed.kind) result.append(status(tone, message)); };
-        try { const r = await api.post('/api/settings/mail/test', JSON.stringify(typed) === saved ? undefined : typed); show(r.ok ? 'ok' : 'bad', r.message); } catch (err) { show('bad', err.message); }
-        refresh();
-      }) }, icon('refresh', 's'), 'Test connection'),
-      h('button', { type: 'button', class: 'btn small', onclick: (e) => busy(e.currentTarget, async () => {
-        result.replaceChildren();
-        try { await checkNow(); } catch (err) { result.replaceChildren(status('bad', err.message)); }
-        refresh();
-      }) }, 'Check now'), result], 'Test connection tries what is on this page, saved or not. Check now reads new mail with the saved settings.', 'mail-status'),
-    ]),
-    sgroup('Who may send in', 'Each address files as an Archive user, with that person’s collections and permissions. Use *@example.com for everyone at a domain.'
-      + (mayAdd ? '' : ' Only someone who manages users and sees every collection can add a sender.'), wrap,
-      h('button', { type: 'button', class: 'btn small', disabled: !mayAdd || !people.length, onclick: () => {
-        senders.push({ address: '', user_id: people[0].id, name: '' });
-        bar.mark(); drawSenders(); wrap.querySelector('tbody tr:last-child input')?.focus();
-      } }, icon('plus', 's'), 'Add sender')),
-    sgroup('Connection', '', [choices, kindRows]),
-    sgroup('Trust', '', forgedRow),
-    skipped.length ? sgroup('Recently skipped', 'Mail from the last 7 days that was not filed. Mail still held for you is under Activity.', skipped.map((x) => h('div', { class: 'rule mail-skipped' },
-      h('div', { class: 'body' }, x.subject || '(no subject)', h('div', { class: 's' }, `${x.from} · ${when(x.at)} · ${x.outcome}`))))
-      .concat(m.recent_skipped_more ? h('div', { class: 'rule t2' }, `${m.recent_skipped_more} more not shown.`) : [])) : '',
-    sgroup('Confirmation emails', '', srow('An email once a document is filed', [
-      h('span', { class: 't2' }, m.confirmations ? 'On' : 'Off'),
-      h('a', { class: 'btn small', href: '#/settings/confirmations' }, m.confirmations ? 'Change' : 'Set up'),
-    ], '', 'inline')));
+  // A saved secret is for the server, or the bucket and region, it was saved with.
+  const movedPassword = () => (m.server && server.input.value.trim() !== m.server
+    ? `New server: enter the password again. The saved one is only for ${m.server} and is removed when you save.` : '');
+  const movedKey = () => {
+    if (!m.bucket) return '';
+    const again = (what) => `New ${what}: enter the secret access key again. The saved one is only for ${m.bucket}`;
+    if (bucket.input.value.trim() !== m.bucket) return `${again('bucket')} and is removed when you save.`;
+    return region.input.value.trim() !== m.region ? `${again('region')} in ${m.region} and is removed when you save.` : '';
+  };
+  const password = secretField({ label: 'App password', saved: m.password, moved: movedPassword, hint: 'Not your own password: an app password, made in your mail account’s security settings.' });
+  const secretKey = secretField({ label: 'Secret access key', saved: m.secret_key, moved: movedKey, hint: 'AWS shows it once, when you make the key.' });
+  server.input.addEventListener('input', password.check);
+  bucket.input.addEventListener('input', secretKey.check);
+  region.input.addEventListener('input', secretKey.check);
+
+  const providers = parts.choice('Who runs it?', Object.keys(SERVERS).map((k) => [k, k]), provider, (v) => {
+    provider = v;
+    if (SERVERS[v]) server.input.value = SERVERS[v];
+    else if (providerOf(server.input.value) !== 'Another') server.input.value = '';
+    password.check();
+    draw();
+  }, { form: true });
+  const runs = h('div', { class: 'labelled wide' }, h('span', null, 'Who runs it?'), providers,
+    h('small', null, 'Outlook.com and Microsoft 365 mailboxes don’t work: they need a sign-in Archive doesn’t support.'));
+  const wide = (part) => h('div', { class: 'wide' }, part.el);
+  const serverBox = h('div', { class: 'wide' });
+  const rare = h('div', { class: 'form' });
+  // Folded fields must not hide a value that matters.
+  const unusual = port.input.value !== String(PORTS[security.value]) || !['', 'INBOX'].includes(String(m.read_folder || '').toUpperCase()) || Boolean(m.trusted_authserv_id);
+  const rarely = parts.fold('Rarely needed', rare);
+  rarely.classList.add('wide');
+  rarely.open = unusual;
+
+  const guide = parts.fold('Set up the inbox in AWS, in seven steps',
+    step(1, 'Download the template. It makes what Archive needs in your AWS account.',
+      note('A private bucket for the messages, a mail rule that saves them there, and a user that can reach nothing else.'),
+      h('div', null, h('a', { class: 'btn small', href: '/archive-inbox.yaml', download: true }, icon('download', 's'), 'Download the template'))),
+    step(2, 'In AWS, pick a region where Amazon SES can receive mail, such as Ireland. Open CloudFormation, choose Create stack and upload the template. Before you create it, tick that it may create IAM resources.',
+      note('Address: where people will send documents, such as docs@inbox.example.com. Use a new subdomain, so the mail you have at example.com is not touched. The stack fails if Amazon SES in this region already has the domain of that address (here inbox.example.com).'),
+      note('ExistingRuleSet: leave it empty. Only if Amazon SES already receives mail for you, give the name of its active rule set.')),
+    step(3, 'When the stack is ready, open its Outputs. Add Dns1 to Dns4 as records where you manage your domain.',
+      note('Dns1 brings the mail to Amazon, the others prove the domain is yours. AWS often sees them within minutes, but it can take a few hours.')),
+    step(4, 'Open Amazon SES, then Email receiving, and set the rule set named after your stack as active.',
+      note('Skip this if you filled in ExistingRuleSet.')),
+    step(5, 'Open IAM, then Users, and choose the user named in the Outputs. Under Security credentials, create an access key.',
+      note('AWS shows the secret access key only once. Keep that page open until you have entered it here.')),
+    step(6, 'Fill in the fields below: Region, Bucket and Folder from the Outputs, and the access key you just made. Under Addresses it accepts, put the Address you gave in step 2. Then test and save.'),
+    step(7, 'Try it: send a PDF to your new address from one listed under Who can send things in, wait a minute and press Check now.'));
+  guide.classList.add('wide', 'how');
+  guide.open = !(m.kind === 'ses' && m.bucket);
+
+  const form = h('div', { class: 'form' });
+  function draw() {
+    const held = form.contains(document.activeElement) && document.activeElement;
+    if (kind === 'ses') {
+      form.replaceChildren(guide, region.el, bucket.el, prefix.el, interval.el, keyId.el, secretKey.el, wide(sesAccept));
+    } else {
+      const another = provider === 'Another';
+      server.el.querySelector('span').textContent = another ? 'Its incoming (IMAP) server' : 'Server';
+      server.input.setAttribute('aria-label', another ? 'Its incoming (IMAP) server' : 'Server');
+      const securityBox = parts.labelled('Security', security);
+      rare.replaceChildren(...[!another && server.el, securityBox, port.el, folder.el, wide(checker)].filter(Boolean));
+      serverBox.replaceChildren(...(another ? [server.el] : []));
+      form.replaceChildren(...[runs, another && serverBox, login.el, password.el, interval.el, done.el, wide(accept), rarely].filter(Boolean));
+    }
+    if (held) held.focus({ preventScroll: true });
+  }
+
+  const current = () => (kind === 'ses'
+    ? { secret: secretKey, moved: movedKey, saved: m.secret_key, noun: 'secret access key', host: `${m.bucket} in ${m.region}` }
+    : { secret: password, moved: movedPassword, saved: m.password, noun: 'password', host: m.server });
+  const finish = () => serverForm(p, 'mail', {
+    fields: (copy) => {
+      copy.kind = kind;
+      copy.interval_minutes = Number(interval.input.value) || 10;
+      if (kind === 'ses') {
+        Object.assign(copy, { region: region.input.value.trim(), bucket: bucket.input.value.trim(), folder: prefix.input.value, access_key_id: keyId.input.value.trim(), ses_accept_for: sesAccept.input.value });
+      } else {
+        Object.assign(copy, {
+          server: server.input.value.trim(), security: security.value, port: Number(port.input.value) || PORTS[security.value],
+          login: login.input.value, read_folder: folder.input.value, processed_folder: done.input.value, trusted_authserv_id: checker.input.value, accept_for: accept.input.value,
+        });
+      }
+      const value = current().secret.value();
+      if (value !== undefined) copy[kind === 'ses' ? 'secret_key' : 'password'] = value;
+      // A first set-up needs these; one already saved may be emptied to stop the post.
+      if (kind === 'imap' && !m.server && !copy.server) return { missing: 'Enter the server.', at: server.input };
+      if (kind === 'imap' && !m.accept_for && !copy.accept_for.trim()) return { missing: 'Say which addresses it accepts.', at: accept.input };
+      return {};
+    },
+    test: (body) => api.post('/api/settings/mail/test', body),
+    anyway: () => true,
+    ask: (result, { anyway }) => {
+      const now = current();
+      if (!now.saved.set || !now.moved() || now.secret.value() !== undefined) return undefined;
+      return {
+        title: `Save without the ${now.noun}?`,
+        text: `The saved one is only for ${now.host} and is removed. Archive cannot check for post until a new one is typed.`,
+        yes: anyway ? 'Save anyway' : 'Save', no: 'Cancel', danger: true,
+      };
+    },
+    put: (body) => api.put('/api/settings/mail', body).then((answer) => {
+      password.reset();
+      secretKey.reset();
+      return answer;
+    }),
+    label: 'Test and save', busy: kind === 'ses' ? 'Trying it…' : 'Trying the mailbox…', done: 'Connected, and saved.',
+    then: (answer) => {
+      data.mail = answer;
+      p.back();
+      saved();
+    },
+  });
+  let bar = finish();
+  const kinds = parts.choice('Where the post arrives', [['imap', 'An ordinary mailbox'], ['ses', 'Amazon SES, at my own domain']], kind, (v) => {
+    kind = v;
+    draw();
+    // What a test answered was about the other kind.
+    const next = finish();
+    bar.replaceWith(next);
+    bar = next;
+  }, { form: true });
+  draw();
+  // A saved secret that is to be removed is not told by any field.
+  p.dirty(() => password.value() === null || secretKey.value() === null);
+  return { nodes: [h('h3', { class: 'big' }, 'Where does the post arrive?'), kinds, form, bar], typeSecret: () => current().secret.type() };
 }

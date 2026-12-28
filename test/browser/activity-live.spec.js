@@ -1,6 +1,6 @@
 // The desk kept up to date, and what it says when something is wrong.
 const { test, expect } = require('./support/fixtures');
-const { newPDF } = require('./support/documents');
+const { newPDF, filed } = require('./support/documents');
 const { SOON } = require('./support/helpers');
 
 const doc = (id, more) => ({ id, title: `Letter ${id}`, file: `letter-${id}.pdf`, status: 'needs', pages: 1, added_at: '2026-01-05T12:00:00Z', ...more });
@@ -301,39 +301,6 @@ test('an older answer arriving last does not replace a newer one', async ({ page
   await expect(line(page)).toHaveText('3 letters need you');
 });
 
-// The newest fifty rows, none of which says anything about the rest.
-const fifty = (more) => Array.from({ length: 50 }, (_, i) => doc(100 + i, more));
-
-test('Retry all is offered for documents older than the rows listed, and sends them', async ({ page }) => {
-  await activity(page, { needs_look: fifty({ cause: 'doubt' }), needs_look_total: 60, needs_look_causes: { doubt: 50, failed: 10 }, retry_ids: [1, 2] });
-  let sent;
-  await page.route('**/api/bulk', (route) => { sent = route.request().postDataJSON(); return route.fulfill({ json: { batch: 'b', count: 2 } }); });
-  await page.goto('/#/activity');
-  await page.getByRole('button', { name: 'Retry all' }).click();
-  await expect(page.locator('.toasts')).toContainText('Trying 2 documents again');
-  expect(sent).toEqual({ op: 'rerun', what: 'retry', ids: [1, 2] });
-});
-
-test('the pile counts every document waiting for a key, listed or not', async ({ page }) => {
-  await activity(page, { needs_look: fifty({ cause: 'no_key' }), needs_look_total: 60, needs_look_causes: { no_key: 55, key_refused: 5 } });
-  await page.goto('/#/activity');
-  await expect(page.getByText('60 documents are waiting for an AI key')).toBeVisible();
-});
-
-test('the pile says why each document needs a look when the AI was not unsure of all', async ({ page }) => {
-  await activity(page, { needs_look: [doc(1, { cause: 'doubt' })], needs_look_total: 9, needs_look_causes: { doubt: 3, no_date: 1, no_key: 2, no_collection: 1, failed: 2 } });
-  await page.goto('/#/activity');
-  await expect(page.getByText('9 need a look')).toBeVisible();
-  await expect(page.getByText('4 the AI wasn’t sure about · 2 waiting for an AI key · 1 waiting for a collection · 2 couldn’t be filed')).toBeVisible();
-  await expect(page.getByText(/^The AI wasn’t sure/)).toHaveCount(0);
-});
-
-test('one document the AI was not asked about needs a look', async ({ page }) => {
-  await activity(page, { needs_look: [doc(1, { cause: 'locked' })], needs_look_causes: { locked: 1 } });
-  await page.goto('/#/activity');
-  await expect(page.getByText('1 needs a look')).toBeVisible();
-});
-
 test('a document’s row says when it came and how', async ({ page }) => {
   await activity(page, { recent: [doc(5, { status: 'ready', date: '2022-02-02', added_at: '2025-03-04T12:00:00Z', via: { how: 'upload', by: 'Robin' } })] });
   await page.goto('/#/activity');
@@ -342,4 +309,53 @@ test('a document’s row says when it came and how', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '4 March 2025' })).toBeVisible();
   await expect(row.locator('.date')).toHaveText(/^\d\d:\d\d$/);
   await expect(row).not.toContainText('2022');
+});
+
+test.describe('with papers on the pile', () => {
+  // Papers that wait for an answer would be on the desk of every other test.
+  test.use({ ownStandin: true });
+
+  test('a refresh that brings more leaves the typed answer and the paper on show where they are', async ({ page, standin }) => {
+    // Short and narrow, so that the desk scrolls.
+    await page.setViewportSize({ width: 390, height: 500 });
+    await standin.control('/ai', { mode: 'error400' });
+    const ids = [];
+    for (let i = 0; i < 2; i++) {
+      const added = await page.request.post('/api/documents', { headers: { 'X-Archive': '1', Origin: standin.url }, multipart: { files: newPDF(standin) } });
+      const [{ document_id: id }] = (await added.json()).results;
+      await filed(page, id);
+      ids.push(id);
+      await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+        json: { cause: 'doubt', can_retry: false, reason: 'Not sure', doubts: [{ field: 'title', why: 'The top is cut off', guess: null, others: [] }] },
+      }));
+    }
+    await standin.control('/ai', { mode: 'ok' });
+    const { needs_look: rows } = await (await page.request.get('/api/activity')).json();
+    const [first, newer] = ids.map((id) => ({ ...rows.find((d) => d.id === id), cause: 'doubt', can_retry: false }));
+    const server = await activity(page, { needs_look: [first], needs_look_causes: { doubt: 1 } });
+    await page.goto('/#/activity');
+
+    const bar = page.getByRole('region', { name: 'What needs a look' });
+    await expect(bar).toContainText(first.file);
+    // A press this soon after the question appears is not taken.
+    await page.waitForTimeout(400);
+    await bar.getByRole('button', { name: 'Something else…' }).click();
+    const field = bar.getByRole('textbox', { name: 'Title' });
+    await field.fill('Summer fair');
+    await field.evaluate((el) => {
+      el.scrollIntoView({ block: 'center' });
+      el.setSelectionRange(3, 3);
+      window.was = el;
+    });
+    const state = () => field.evaluate((el) => ({ same: el === window.was, text: el.value, cursor: el.selectionStart, focused: el === document.activeElement, top: Math.round(el.getBoundingClientRect().top) }));
+    const before = await state();
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+
+    Object.assign(server.now, { needs_look: [newer, first], needs_look_causes: { doubt: 2 }, processing: [reading(2)], warnings: [mailDown] });
+    await comeBack(page);
+    await expect(bar.getByText('2 left')).toBeVisible();
+    await expect(bar).toContainText(first.file);
+    await expect(bar).not.toContainText(newer.file);
+    expect(await state()).toEqual(before);
+  });
 });

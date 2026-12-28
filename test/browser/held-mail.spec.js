@@ -1,4 +1,5 @@
 const { test, expect } = require('./support/fixtures');
+const { newPDF, filed } = require('./support/documents');
 const { noSidewaysScroll, SOON } = require('./support/helpers');
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -16,12 +17,14 @@ const press = async (page, target, key) => {
   else await target.click();
 };
 
-// Stands in for fields the server may send with held mail. words and files answer for every message.
-async function holds(page, rows, { words = { text: '' }, files = [] } = {}) {
+// Stands in for fields the server may send with held mail. words and files answer for every message, and also
+// changes what else the answer says.
+async function holds(page, rows, { words = { text: '' }, files = [], also = () => ({}) } = {}) {
   await page.route(/\/api\/activity(\?|$)/, async (route) => {
     const response = await route.fetch();
     const held = rows().map((m, i) => ({ id: 9000 + i, from: 'sam@example.net', subject: `Letter ${i}`, files: 1, reason: 'unknown', can_allow: true, received_at: '2026-03-04T12:00:00Z', ...m }));
-    await route.fulfill({ response, json: { ...await response.json(), held } });
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, held, ...also(json) } });
   });
   await page.route('**/api/held/*/text', (route) => route.fulfill({ json: words }));
   await page.route('**/api/held/*/files', (route) => route.fulfill({ json: { files } }));
@@ -381,4 +384,52 @@ test('a long subject with no spaces is not cut off on the desk or opened', async
     const over = await panel(page).evaluate((box) => [...box.querySelectorAll('h2, .dk-letter, .dk-with, .dk-col')].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className || el.tagName));
     expect(over).toEqual([]);
   }
+});
+
+test.describe('where a paper takes the envelope’s place', () => {
+  // The paper is one of this test's own, since it ends up answered.
+  test.use({ ownStandin: true });
+  // In one column the paper's answers lie a row above where the envelope's buttons were.
+  test.skip(({ isMobile }) => isMobile, 'no answer lies where a press on the envelope would be repeated');
+
+  test('a second press on Discard does not answer the paper that now lies there', async ({ page, standin }) => {
+    await standin.control('/ai', { mode: 'error400' });
+    const added = await page.request.post('/api/documents', { headers: { 'X-Archive': '1', Origin: standin.url }, multipart: { files: newPDF(standin) } });
+    const [{ document_id: id }] = (await added.json()).results;
+    await filed(page, id);
+    await standin.control('/ai', { mode: 'ok' });
+    await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+      json: { cause: 'doubt', can_retry: false, reason: 'Not sure', doubts: [{ field: 'title', why: 'The top is cut off', guess: null, others: [] }] },
+    }));
+    let dropped = false;
+    await holds(page, () => (dropped ? [] : [{ subject: 'Letter' }]), {
+      also: () => (dropped ? {} : { needs_look: [], needs_look_total: 0 }),
+    });
+    await page.route('**/api/held/9000/drop', (route) => { dropped = true; return route.fulfill({ json: { undo: true } }); });
+    let changes = 0;
+    page.on('request', (r) => { if (r.method() === 'PATCH') changes++; });
+    await page.goto('/#/activity');
+    const discard = button(post(page), 'Discard');
+    await expect(discard).toBeVisible();
+    const { x, y, width, height } = await discard.boundingBox();
+    const at = { x: x + width / 2, y: y + height / 2 };
+    // Presses again in the very moment an answer comes to lie there.
+    const again = page.evaluate(({ x, y }) => new Promise((resolve) => {
+      const look = new MutationObserver(() => {
+        const answer = document.elementFromPoint(x, y)?.closest('.rv-answers button');
+        if (!answer) return;
+        look.disconnect();
+        answer.click();
+        resolve();
+      });
+      look.observe(document.body, { subtree: true, childList: true, attributes: true });
+    }), at);
+    await press(page, discard);
+    await again;
+    // Read, the same answer in the same place is taken, and only then.
+    await page.waitForTimeout(400);
+    expect(changes).toBe(0);
+    await page.mouse.click(at.x, at.y);
+    await expect.poll(() => changes).toBe(1);
+  });
 });

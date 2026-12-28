@@ -343,7 +343,7 @@ function offerAt(ctx, subjects, { at, text, n, name }) {
   const asks = byInstruction(subjects);
   const many = full && n !== undefined ? `${count(n)} ` : '';
   const check = `Check ${many ? 'the ' : ''}${many}filed ${n === 1 && many ? 'one' : 'ones'} too`;
-  const wording = fill ? `Fill in the ${many}filed ones too?` : `${check}?`;
+  const wording = fill ? `Fill in the ${many}filed ${n === 1 && many ? 'one' : 'ones'} too?` : `${check}?`;
   // An instruction's offer has no cost to keep room for.
   const cost = h('div', { class: asks ? 'rp-cost rp-none' : 'rp-cost', role: 'status' });
   const box = h('div', { class: 'rp offer rp-offer', role: 'group', 'aria-label': text },

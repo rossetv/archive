@@ -237,7 +237,8 @@ export async function values(p, detail, { changed }) {
     }
     p.refuse('', input.parentElement);
     input.defaultValue = typed;
-    p.settle(input);
+    // Leaving may have been asked about while it was on its way: saved, there is nothing left to answer.
+    p.clean(input.parentElement);
     p.saved();
     p.changed('filing');
     if (await load()) await changed();
@@ -297,7 +298,7 @@ export async function values(p, detail, { changed }) {
       if (into) merge([v], into, box);
     }, 'compact auto');
     box.append(...[
-      h('div', { class: 'sb-edit', 'data-now': true }, input, same,
+      h('div', { class: 'sb-edit' }, input, same,
         full && iconButton(`Delete ${called(v)}`, 'trash', () => remove([v], box)),
         iconButton('Done', 'check', () => { editing = null; draw(); })),
       also.length > 0 && h('div', { class: 'sb-also' }, h('span', { class: 'hint' }, isId ? 'Its numbers' : 'Also written as'),

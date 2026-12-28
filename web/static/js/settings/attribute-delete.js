@@ -74,7 +74,7 @@ export function deleteAttribute(ctx, attribute, after, { p, at }) {
     const hint = h('p', null, 'You can undo this in Activity for 30 days.');
     const off = h('button', {
       type: 'button', class: 'sb-words', onclick: () => busy(off, async () => {
-        if (await saveNow(p, `attribute/${key}`, (copy) => { copy.on = false; })) await done('off', `${name} is off. Its values are kept, and come back when you turn it on.`);
+        await saveNow(p, `attribute/${key}`, (copy) => { copy.on = false; }, { done: () => done('off', `${name} is off. Its values are kept, and come back when you turn it on.`) });
       }),
     }, 'turn it off instead');
 

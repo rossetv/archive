@@ -148,6 +148,10 @@ test.describe('changing what is noted', () => {
     await add.click();
     await expect(row(page, 'Voyage')).toBeVisible();
     expect(sent.filter(([path]) => path === '/api/attributes')).toEqual([['/api/attributes', { name: 'Voyage', kind: 'text', rule: 'The voyage.' }]]);
+    // The filed documents are offered, with what it would cost.
+    const offered = page.getByRole('group', { name: 'Voyage is on for new documents' });
+    await expect(offered).toContainText(/Fill in the \d+ filed ones too\?.*\$\d/);
+    await expect(offered.getByRole('button', { name: 'Fill in' })).toBeEnabled();
   });
 });
 
@@ -327,6 +331,19 @@ test.describe('a detail’s page on a slow line', () => {
     await expect(page.locator('.saved-mark.on:not(.busy)')).toBeVisible();
     await expect.poll(() => going.size).toBe(0);
     await expect(page.getByRole('textbox', { name: 'ID' })).toHaveValue('9999 0000');
+  });
+
+  test('a name that is refused is asked about when the panel is left before its field', async ({ page, expectError }) => {
+    await openDetail(page, 'Sender');
+    const [first, other] = (await (await page.request.get('/api/taxonomy/sender')).json()).values;
+    await page.locator('.names button').first().click();
+    const field = page.getByRole('textbox', { name: 'Name', exact: true });
+    await field.fill(other.name);
+    expectError(409, `/api/taxonomy/sender/${first.id}/rename`);
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toContainText('Leave without saving?');
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(field).toHaveValue(other.name);
   });
 
   test('a name typed back while the one before is on its way is the one that stands', async ({ page }) => {

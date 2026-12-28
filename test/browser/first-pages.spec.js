@@ -90,6 +90,8 @@ test('the first picture does not wait for the shapes of the pages, and later one
   await page.keyboard.press('End');
   await expect.poll(() => asked.filter((one) => one.n === 6).length).toBeGreaterThan(0);
   const up = await last.evaluate((el) => [480, 800, 1200, 1600, 2400].find((w) => w >= Math.round(el.clientWidth * devicePixelRatio)));
-  expect(asked.filter((one) => one.n === 6).map((one) => one.w)).toEqual([up]);
-  expect(asked.filter((one) => one.n === 1)).toHaveLength(1);
+  // Each width once: with a route set, Playwright turns the browser's cache off, and Chromium asks again for a picture it has.
+  const widths = (n) => [...new Set(asked.filter((one) => one.n === n).map((one) => one.w))];
+  expect(widths(6)).toEqual([up]);
+  expect(widths(1)).toHaveLength(1);
 });

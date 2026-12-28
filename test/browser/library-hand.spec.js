@@ -1,4 +1,4 @@
-// What the Library puts under a hand: every answer on a note.
+// What the Library puts under a hand: every answer on a note, and the tick of each paper.
 const { test, expect } = require('./support/fixtures');
 
 // A test answers a question, so each has an Archive of its own.
@@ -34,4 +34,22 @@ test('nothing lies over an answer or Not now on a tall note', async ({ page, isM
     await page.setViewportSize({ width: 360, height: 740 });
     await expect.poll(covered).toEqual([]);
   }
+});
+
+test('a paper’s tick lies under the papers that overlap it', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'only a narrow row brings one tick under another paper');
+  await page.goto('/#/library');
+  await page.getByRole('button', { name: /^Household, \d+ papers$/ }).click();
+  const [first, second] = [0, 1].map((i) => page.locator('.l-open-fan .l-card').nth(i));
+  await first.dispatchEvent('pointerdown', { pointerType: 'touch', bubbles: true });
+  await expect(first).toHaveClass(/picked/);
+  await first.dispatchEvent('pointerup', { pointerType: 'touch', bubbles: true });
+  // A tap leaves the pointer on a paper, which raises it over its neighbour.
+  await first.locator('.l-card-page').hover({ position: { x: 40, y: 120 } });
+  const over = await first.locator('.l-card-page').boundingBox();
+  const tick = await second.locator('.l-card-tick').boundingBox();
+  const at = { x: tick.x + tick.width / 2, y: tick.y + tick.height / 2 };
+  expect(at.x).toBeLessThan(over.x + over.width);
+  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).closest('[data-id]').dataset.id, at);
+  expect(hit).toBe(await first.getAttribute('data-id'));
 });

@@ -16,6 +16,9 @@
 .l-pick-note { display: flex; align-items: center; justify-content: center; gap: var(--space-4); padding-top: var(--space-6); font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
 .l-pick-note[hidden] { display: none; }
 
+/* Papers in a row overlap: each tick lies with its own paper, under the ones over it. */
+.l-open-slot .l-card-tick.check { z-index: auto; }
+
 /* A phone's menu is a sheet as wide as the screen. */
 @media (width >= 700px) {
   .l-pick-menu.drop { width: 236px; }

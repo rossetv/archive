@@ -184,6 +184,22 @@ test('a pile of more than 500 is put back when pressed again', async ({ page, ex
   await expect(bar(page)).toHaveCount(0);
 });
 
+test('All lays the list out again where a match has come among those drawn and another gone', async ({ page }) => {
+  const [a, b, c, newcomer] = (await (await page.request.get('/api/documents?limit=60')).json()).documents.map((d) => d.id);
+  await moreToLoad(page, 900);
+  // As many as before, one of them not in the list on screen.
+  await page.route('**/api/documents/ids?*', (route) => route.fulfill({ json: { ids: [a, newcomer, b, c], total: 900 } }));
+  await open(page);
+  await pickCards(page, 0);
+  const again = page.waitForRequest(/\/api\/documents\?/, { timeout: 5000 });
+  if (page.viewportSize().width >= 700) await button(page, 'First 500 of 900').click();
+  else {
+    await button(page, 'More').click();
+    await item(page, 'Pick the first 500 of 900').click();
+  }
+  await again;
+});
+
 test('a server that cannot list every match picks only what is shown', async ({ page, expectError }) => {
   expectError(404, '/api/documents/ids');
   await moreToLoad(page, 900);

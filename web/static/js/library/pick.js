@@ -242,8 +242,11 @@ async function pickAll() {
       T.matched = all;
       T.picked = new Set([...all.ids, ...closeDocs().map((d) => d.id)].slice(0, BULK_CAP));
       // The list was loaded again meanwhile, so the ids are asked again too. One that lacks what has come since it was
-      // opened is laid out anew, so that no paper is picked that it does not have.
-      if (T.docs !== listed || all.total !== T.matches || behind()) { forgetMatched(); load(); }
+      // opened is laid out anew, so that no paper is picked that it does not have. As many may have gone as have come,
+      // so the rows themselves are held against the ids as far as the last one drawn.
+      const drawn = new Set(T.docs.map((d) => d.id));
+      const missed = all.ids.slice(0, all.ids.findLastIndex((id) => drawn.has(id)) + 1).some((id) => !drawn.has(id));
+      if (T.docs !== listed || all.total !== T.matches || behind() || missed) { forgetMatched(); load(); }
       return redraw();
     } catch (e) {
       if (e.status !== 404) return M.ctx.toast(e.message, { kind: 'bad' });

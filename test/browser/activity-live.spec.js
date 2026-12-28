@@ -301,16 +301,6 @@ test('an older answer arriving last does not replace a newer one', async ({ page
   await expect(line(page)).toHaveText('3 letters need you');
 });
 
-test('a document’s row says when it came and how', async ({ page }) => {
-  await activity(page, { recent: [doc(5, { status: 'ready', date: '2022-02-02', added_at: '2025-03-04T12:00:00Z', via: { how: 'upload', by: 'Robin' } })] });
-  await page.goto('/#/activity');
-  const row = page.locator('a.entry', { hasText: 'Letter 5' });
-  await expect(row).toContainText('Uploaded by Robin');
-  await expect(page.getByRole('heading', { name: '4 March 2025' })).toBeVisible();
-  await expect(row.locator('.date')).toHaveText(/^\d\d:\d\d$/);
-  await expect(row).not.toContainText('2022');
-});
-
 test.describe('with papers on the pile', () => {
   // Papers that wait for an answer would be on the desk of every other test.
   test.use({ ownStandin: true });

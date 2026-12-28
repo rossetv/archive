@@ -251,3 +251,18 @@ test('the count on the button is of the papers that then show, with their chips,
   await page.getByRole('button', { name: `Take off ${type.name}` }).click();
   await expect(page).toHaveURL(/sort=newest/);
 });
+
+test('a year has its cross on its tab, and on a chip where the list never came and there are no tabs', { tag: '@together' }, async ({ page, expectError }) => {
+  const [year] = (await get(page, '/api/facets')).year;
+  await page.goto(`/#/library?year=${year.value}`);
+  await expect(page.getByRole('group', { name: 'Year' })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Take off ${year.value}` })).toHaveCount(0);
+  await page.route(/\/api\/documents\?/, (route) => route.fulfill({ status: 500, json: { error: 'internal error' } }));
+  expectError(500, '/api/documents');
+  await page.reload();
+  const chip = page.getByRole('button', { name: `Take off ${year.value}` });
+  await expect(chip).toBeVisible();
+  await page.unroute(/\/api\/documents\?/);
+  await chip.click();
+  await expect(page).not.toHaveURL(/year=/);
+});

@@ -69,7 +69,9 @@ function rangeText(a, end, value) {
 
 // The words and art of one chosen [key, value] of the address, or null where it has no chip.
 function said([k, v]) {
-  if (k === 'q' || (k === 'year' || k === 'date') && !S.made.some(([mk, mv]) => mk === k && mv === v)) return null;
+  // A year or No date has its cross on its tab; the tabs are not there where the first list never came.
+  const tabbed = T.query || !T.error;
+  if (k === 'q' || tabbed && (k === 'year' || k === 'date') && !S.made.some(([mk, mv]) => mk === k && mv === v)) return null;
   if (k === 'from') return { text: `From ${fmtDate(v)}` };
   if (k === 'to') return { text: `Until ${fmtDate(v)}` };
   if (k === 'date') return { text: 'No date' };

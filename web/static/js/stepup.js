@@ -5,8 +5,12 @@ import { api, passkey, session } from './api.js';
 
 async function passkeyGrant(action) {
   const begin = await api.post('/api/stepup/begin', { action });
-  const credential = await passkey(begin.options).catch((e) => { throw Object.assign(e, { refused: true }); });
-  return (await api.post('/api/stepup/finish', { ceremony: begin.ceremony, credential })).token;
+  // A browser without passkeys never asks for one.
+  const credential = await passkey(begin.options).catch((e) => { throw Object.assign(e, { refused: Boolean(navigator.credentials) }); });
+  const checked = await api.post('/api/stepup/finish', { ceremony: begin.ceremony, credential })
+    // Archive's own no to the passkey, not a sign-in that has ended or a gateway in the way.
+    .catch((e) => { throw Object.assign(e, { refused: e.ours && (e.status === 400 || e.status === 403) }); });
+  return checked.token;
 }
 
 // Asks for a passkey, then runs run(token, dismissed), where dismissed() says whether the sheet has been closed.
@@ -43,10 +47,11 @@ export function confirmStepUp(ctx, { action, title, what, body: going, run }) {
       if (problem && !drawn) body.append(h('p', { class: 'step-error', role: 'alert' }, problem));
       const again = h('button', { type: 'button', class: ['btn', drawn ? 'primary' : 'danger'], onclick: go }, icon('passkey', 's'), problem ? 'Try again' : 'Confirm with passkey');
       clear(foot).append(cancel(), again);
-      if (drawn) again.focus();
+      if (problem) again.focus();
     };
-    const addOne = () => {
-      if (going) clear(body).append(failed('You have no passkey yet', 'Deleting for good needs one. Adding it takes a minute, and brings you back here.'));
+    // elsewhere: there is one, made for another address.
+    const addOne = (elsewhere) => {
+      if (going) clear(body).append(failed(elsewhere ? 'You have no passkey that works here' : 'You have no passkey yet', 'Deleting for good needs one. Adding it takes a minute, and brings you back here.'));
       else clear(body).append(warning(), h('p', { class: 'step-error', role: 'alert' }, 'Deleting for good takes a passkey, and you have none that works here. Add one under Your account, and you’ll be brought back.'));
       const add = h('a', { class: 'btn primary', href: '#/settings/account', onclick: () => session.set('archive-back', location.hash) }, going && icon('passkey', 's'), 'Add a passkey');
       clear(foot).append(cancel(), add);
@@ -60,9 +65,10 @@ export function confirmStepUp(ctx, { action, title, what, body: going, run }) {
       try {
         token = await passkeyGrant(action);
       } catch (e) {
+        if (shut) return;
         // With no passkey to use, trying again cannot work.
-        const usable = await api.get('/api/passkeys').then((r) => r.passkeys.some((k) => !k.other_address), () => true);
-        return usable ? ask(e.message, e.refused || (e.status >= 400 && e.status < 500)) : addOne();
+        const passkeys = await api.get('/api/passkeys').then((r) => r.passkeys, () => null);
+        return !passkeys || passkeys.some((k) => !k.other_address) ? ask(e.message, e.refused) : addOne(passkeys.length > 0);
       }
       // Cancelled while the passkey was being checked.
       if (shut) return;

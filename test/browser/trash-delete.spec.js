@@ -112,3 +112,38 @@ test('no connection while the passkey is checked is not called a refusal', async
   await expect(sheet(page).getByRole('alert')).toContainText('Can’t reach the archive.');
   await expect(sheet(page)).not.toContainText('wasn’t accepted');
 });
+
+// Answers a request in Archive's words, or, with no words, as something in front of it would.
+const refuse = (path, status, error) => async (page, expectError) => {
+  expectError(status, path);
+  await page.route(`**${path}`, (route) => route.fulfill(error ? { status, json: { error } } : { status, contentType: 'text/html', body: 'No' }));
+};
+for (const [what, arrange, says] of [
+  ['too many tries before it is asked for', refuse('/api/stepup/begin', 429, 'too many tries'), 'Too many tries'],
+  ['too many tries after it', refuse('/api/stepup/finish', 429, 'too many tries'), 'Too many tries'],
+  ['a gateway that lets nothing through', refuse('/api/stepup/finish', 403), 'Forbidden'],
+  ['a browser without passkeys', (page) => page.addInitScript(() => {
+    Object.defineProperty(navigator, 'credentials', { configurable: true, value: undefined });
+  }), 'This browser can’t use passkeys on this page.'],
+]) {
+  test(`${what} is not called a refused passkey`, async ({ page, expectError }) => {
+    await trashAs(page);
+    await arrange(page, expectError);
+    await withPasskey(page);
+    await page.goto('/#/trash');
+    await empty(page);
+    await confirm(page);
+    await expect(sheet(page).getByRole('alert')).toContainText(says);
+    await expect(sheet(page)).not.toContainText('wasn’t accepted');
+    await expect(sheet(page).getByRole('button', { name: 'Try again' })).toBeFocused();
+  });
+}
+
+test('a passkey made for another address is not called none', async ({ page, expectError }) => {
+  await open(page, 'no-passkey');
+  await page.route('**/api/passkeys', (route) => route.fulfill({ json: { passkeys: [{ other_address: true }] } }));
+  expectError(409, '/api/stepup/begin');
+  await empty(page);
+  await confirm(page);
+  await expect(sheet(page).getByRole('alert')).toContainText('You have no passkey that works here');
+});

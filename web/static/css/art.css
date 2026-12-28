@@ -67,17 +67,6 @@
 .art-letter i { display: block; height: 5px; margin-top: 9px; border-radius: 3px; background: var(--colour-ink-line); }
 .art-letter i:first-of-type { margin-top: var(--space-14); }
 .art-letter i.art-short { width: 60%; }
-.art-letterbox.art-small { width: 184px; height: 172px; }
-.art-letterbox.art-small .art-mouth { inset: 0 0 42px; }
-.art-letterbox.art-small .art-plate { height: 54px; border-radius: 13px; }
-.art-letterbox.art-small .art-slot { top: 8px; right: 14px; left: 14px; height: 9px; }
-.art-letterbox.art-small .art-flap { font-size: 11px; font-weight: 700; letter-spacing: .17em; text-indent: .17em; }
-.art-letterbox.art-small .art-letter { top: 14px; left: 22px; width: 140px; height: 187px; padding: 12px 14px; }
-.art-letterbox.art-small .art-letter b { font-size: 12px; }
-.art-letterbox.art-small .art-letter strong { margin: 6px 0 3px; font-size: 9px; }
-.art-letterbox.art-small .art-letter span { font-size: 8.5px; }
-.art-letterbox.art-small .art-letter i { height: 3px; margin-top: 5px; }
-.art-letterbox.art-small .art-letter i:first-of-type { margin-top: 8px; }
 
 /* ---------- notes ---------- */
 .art-pile { position: relative; }
@@ -87,9 +76,6 @@
 .art-note { padding: var(--space-24) 22px; overflow: hidden; color: var(--note-ink); font-family: var(--hand); font-synthesis: weight; transform: rotate(-1.2deg); }
 .art-note b { display: block; margin-bottom: var(--space-8); font-size: 25px; line-height: 1.1; overflow-wrap: anywhere; }
 .art-note p { display: -webkit-box; overflow: hidden; font-size: 22px; font-weight: var(--font-weight-medium); line-height: 1.32; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
-.art-note.art-small { padding: var(--space-16) 14px var(--space-10); }
-.art-note.art-small b { margin-bottom: var(--space-6); font-size: 20px; }
-.art-note.art-small p { font-size: 18px; font-weight: 600; line-height: 1.2; }
 
 /* ---------- what Claude says, the devices, the fingerprint ---------- */
 .art-talk { display: flex; align-items: flex-end; gap: var(--space-10); }

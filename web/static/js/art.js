@@ -8,9 +8,8 @@
 //   folder(collection, size, { fly })       collection: { id, name, documents }; size: '' 'small' 'mid' 'big', or 'xs' 'sm' (34 by 25, 44 by 32) and the flat 'mark'
 //   heap(n)                                 "+196" as a pile of folders
 //   letter({ from, title, lines })          a letter on paper
-//   letterbox(letter or null, { size })     380 by 246, or 184 by 172 when 'small'; empty without a letter
-//   note({ name, text }, { size })          a note by hand, filling what it stands in; size: '' 'small'
-//   blankNote(text)
+//   letterbox(letter or null)               380 by 246; empty without a letter
+//   note({ name, text }), blankNote(text)   a note by hand, filling what it stands in
 //   pile(note, how many there are)          the note with others under it; its place gives it a height
 //   claudeMark(), bubble(text, small, { last }), talk(...bubbles)
 //   finger(), print(huge), devices(n), moon()
@@ -52,11 +51,11 @@ export const letter = (l) => h('div', { class: 'art-letter', 'aria-hidden': 'tru
   h('i'), h('i'), h('i', { class: 'art-short' }));
 
 // Its classes `art-taking`, `art-arriving` and `art-waiting` drop the letter, bring the next and have the slot pulse.
-export const letterbox = (l, { size } = {}) => h('div', { class: ['art-letterbox', size && `art-${size}`], 'data-fly': 'letterbox' },
+export const letterbox = (l) => h('div', { class: 'art-letterbox', 'data-fly': 'letterbox' },
   h('div', { class: 'art-mouth' }, l && letter(l)),
   h('div', { class: 'art-plate', 'aria-hidden': 'true' }, h('span', { class: 'art-slot' }), h('span', { class: 'art-flap' }, 'Letters')));
 
-export const note = (n, { size } = {}) => h('div', { class: ['art-note', size && `art-${size}`], 'data-fly': 'note' }, n.name && h('b', null, n.name), h('p', null, n.text));
+export const note = (n) => h('div', { class: 'art-note', 'data-fly': 'note' }, n.name && h('b', null, n.name), h('p', null, n.text));
 export const blankNote = (text) => h('div', { class: 'art-note' }, h('p', null, text));
 export const pile = (top, n) => h('div', { class: 'art-pile' },
   n > 2 && h('span', { class: 'art-under art-under-2', 'aria-hidden': 'true' }), n > 1 && h('span', { class: 'art-under art-under-1', 'aria-hidden': 'true' }), top);

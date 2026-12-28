@@ -14,6 +14,7 @@ import (
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/settings"
 )
 
 func TestEmbeddingSendsTitleAndSenderWithEachChunkAndThePassagesAlone(t *testing.T) {
@@ -58,6 +59,37 @@ func TestEmbeddingSendsTitleAndSenderWithEachChunkAndThePassagesAlone(t *testing
 	}
 	if blob[at] == 0 || n == "0" || chunks == "0" {
 		t.Errorf("%s chunks, %s passages, the first passage's vector is not number %d", chunks, n, at)
+	}
+}
+
+func TestTextReadAgainWithoutSearchByMeaningKeepsNothingOfTheOldText(t *testing.T) {
+	for name, readAgain := range map[string]func(*testing.T, *env, int64){
+		"a re-read": func(t *testing.T, e *env, id int64) { e.rerun(t, id, "text") },
+		"the typed text stored again": func(t *testing.T, e *env, id int64) {
+			if err := e.p.finishExtract(context.Background(), id, 1, map[int]string{1: "New words"}, nil, false, extractPayload{}); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, 0)
+			id := e.upload(t, "bill.pdf", pdfOf(billText))
+			e.status(t, id, "ready")
+			e.jobsIdle(t)
+			const kept = `SELECT (SELECT COUNT(*) FROM embeddings WHERE document_id = ?1) + (SELECT COUNT(*) FROM passages WHERE document_id = ?1)`
+			if e.str(t, kept, id) == "0" {
+				t.Fatal("nothing was embedded")
+			}
+			choice := settings.AIChoice{Provider: "openai", Model: "fake-model"}
+			if err := e.set.Put(context.Background(), settings.KeyAI, settings.AI{OCR: choice, Classify: choice}); err != nil {
+				t.Fatal(err)
+			}
+			readAgain(t, e, id)
+			e.jobsIdle(t)
+			if got := e.str(t, kept, id); got != "0" {
+				t.Errorf("%s vectors and passages of the old text are kept", got)
+			}
+		})
 	}
 }
 

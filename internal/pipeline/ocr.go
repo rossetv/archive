@@ -18,6 +18,7 @@ import (
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/pdf"
+	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/textcheck"
 )
 
@@ -705,6 +706,9 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then c
 			// A page the re-read could not read keeps its old text.
 			if _, err := tx.ExecContext(ctx, `DELETE FROM pages WHERE document_id = ? AND page > (SELECT pages FROM documents WHERE id = ?)`,
 				id, id); err != nil {
+				return err
+			}
+			if err := search.DropMeaning(ctx, tx, id); err != nil {
 				return err
 			}
 			for t, err := range eachPage(ctx, tx, "reread_pages", id) {

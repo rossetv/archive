@@ -241,6 +241,9 @@ func (p *Pipeline) finishExtract(ctx context.Context, id int64, pages int, layer
 				(SELECT 1 FROM pages t WHERE t.document_id = pages.document_id AND trim(t.text, char(9, 10, 13, 32)) <> ''))`, id, pages, pl.KeepBlank); err != nil {
 				return err
 			}
+			if err := search.DropMeaning(ctx, tx, id); err != nil {
+				return err
+			}
 			for n, t := range layer {
 				if _, err := tx.ExecContext(ctx, `INSERT INTO pages (document_id, page, text, source) VALUES (?, ?, ?, 'layer')
 					ON CONFLICT (document_id, page) DO NOTHING`, id, n, t); err != nil {

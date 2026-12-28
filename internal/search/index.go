@@ -192,6 +192,11 @@ func Remove(ctx context.Context, tx *sql.Tx, docID int64) error {
 			return fmt.Errorf("search: remove: %w", err)
 		}
 	}
+	return DropMeaning(ctx, tx, docID)
+}
+
+// DropMeaning deletes a document's embeddings and passages, which are of its text.
+func DropMeaning(ctx context.Context, tx *sql.Tx, docID int64) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM embeddings WHERE document_id = ?`, docID); err != nil {
 		return fmt.Errorf("search: remove embeddings: %w", err)
 	}

@@ -11,13 +11,14 @@ import {
   CORE, attr, lower, some, oneOf, findWords, readAmount,
 } from './state.js';
 import { load } from './data.js';
-import { drawBand } from './band.js';
+import { drawBand, searchOverPicking } from './band.js';
 import { send } from './fly.js';
 import { closeDocs } from './meaning.js';
 import { nameParts } from './more.js';
 import { listen } from './drop.js';
 
 const papers = (n) => pageOf(n, 'paper', 'papers');
+const phone = () => matchMedia('(width < 700px)').matches;
 const capital = (word) => word.charAt(0).toUpperCase() + word.slice(1);
 
 let anchor = null; // the last paper picked by itself, where a range starts
@@ -266,8 +267,9 @@ function build() {
     h('button', { type: 'button', class: 'btn ghost small', onclick: dropHidden }, 'Drop'));
   parts.cross = h('button', { type: 'button', class: 'icon-btn l-pick-cross', 'aria-label': 'Stop selecting', onclick: end }, icon('close', 's'));
   const more = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'More', 'aria-haspopup': 'menu',
-    onclick: (e) => { if (!waiting() && more.getAttribute('aria-disabled') !== 'true') moreMenu(e.currentTarget); } }, icon('more', 's'));
+    onclick: (e) => { if (phone() || (!waiting() && more.getAttribute('aria-disabled') !== 'true')) moreMenu(e.currentTarget); } }, icon('more', 's'));
   parts.tools.push(more);
+  parts.more = more;
   const tools = [
     attr('tag') && tool('tag', 'Tag', tagMenu),
     collections().length > 1 && tool('folder', 'Move', moveMenu),
@@ -385,7 +387,7 @@ export function drawPicked() {
   parts.hidden.textContent = `${fmtN(n - can)} not shown here`;
   parts.show.hidden = plain();
   for (const b of parts.tools) {
-    b.setAttribute('aria-disabled', String(waiting() || !can));
+    b.setAttribute('aria-disabled', String((waiting() || !can) && !(phone() && b === parts.more)));
     b.setAttribute('aria-busy', String(busy));
   }
   parts.all.setAttribute('aria-disabled', String(waiting()));
@@ -711,6 +713,9 @@ function oneField(at, a, heading, set, clear) {
 
 function moreMenu(at) {
   const n = sendable().length;
+  const search = phone() ? [{ label: 'Search', icon: 'search', fn: () => searchOverPicking(at) }] : [];
+  // A phone's menu also leads to the search, so it opens with nothing to act on.
+  if (search.length && (waiting() || !n)) return openAt(at, search);
   // Who sent them and their kind first, then the household's own as they come.
   const rank = (a) => ({ sender: 0, type: 1 }[a.builtin] ?? 2);
   const single = bulkable().filter((a) => a.kind !== 'several').sort((a, b) => rank(a) - rank(b)).map((a) => ({
@@ -729,8 +734,10 @@ function moreMenu(at) {
       { label: `Remove ${oneOf(a)}…`, icon: 'close', fn: () => removeSeveral(at, a, n) },
     ]),
   ].filter(Boolean);
-  const all = matchMedia('(width < 700px)').matches && !parts.all.hidden;
+  const all = phone() && !parts.all.hidden;
   openAt(at, [
+    ...search,
+    ...(search.length && !all ? [{ sep: true }] : []),
     ...(all ? [{ label: total() > BULK_CAP ? `Pick the first ${fmtN(BULK_CAP)} of ${fmtN(total())}` : `Pick all ${fmtN(total())}`, icon: 'check', fn: pickAll }, { sep: true }] : []),
     ...single,
     ...(single.length && taking.length ? [{ sep: true }] : []),
@@ -780,6 +787,8 @@ export function longPress(root) {
     if (!e.target.closest('[role="checkbox"]') && (!picking() || e.button || e.metaKey || e.ctrlKey)) return;
     e.preventDefault();
     e.stopPropagation();
+    // A result pressed leaves a phone's search, and the picking bar is back.
+    if (phone()) T.input?.blur();
     pick(Number(card.dataset.id), e.shiftKey);
   }, true);
 }

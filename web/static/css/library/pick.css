@@ -49,6 +49,6 @@
   .l-pick-all, .l-pick .sep { display: none; }
   .l-pick-count { margin: 0; padding: 0; }
   .l-pick .tool { min-width: var(--size-touch); padding: 0; }
-  .l-pick:where(.typing *) { visibility: hidden; }
+  .l-pick:where(.typing *, .l-pick-under *) { visibility: hidden; }
 }
 @media (width < 380px) { .l-pick .tool, .l-pick-row .icon-btn { min-width: 38px; width: 38px; } }

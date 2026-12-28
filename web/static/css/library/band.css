@@ -66,7 +66,7 @@
   .l-band-dock, .l-band-shade { display: none; }
   .l-band .l-band-bar .l-band-cancel { display: flex; }
   .l-band .l-band-bar .sep, .l-band .l-band-bar .l-band-pick, .l-band .l-band-bar .kbd-hint { display: none; }
-  .l-band .l-band-bar:where(.l-picking *, .l-at-view *) { visibility: hidden; }
+  .l-band .l-band-bar:where(.l-picking *, .l-at-view *):not(.over) { visibility: hidden; }
   .l-band-panel { bottom: calc(max(var(--safe-bottom), var(--keyboard, 0px)) + 76px); max-height: calc(100dvh - max(var(--safe-bottom), var(--keyboard, 0px)) - 120px); padding: 18px; }
   .l-band-panel .chip { height: 40px; }
   .l-band-more { min-height: var(--size-touch); }

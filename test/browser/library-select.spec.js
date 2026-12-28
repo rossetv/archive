@@ -464,7 +464,7 @@ test('a phone reaches the search while picking, and the picks stay', async ({ pa
   await expect(bar(page)).toContainText('1 picked');
   await expect(bar(page)).toContainText('1 not shown here');
   await search();
-  await page.getByRole('button', { name: 'Clear search' }).click();
+  await page.getByRole('search').getByRole('button', { name: 'Clear search' }).click();
   await expect(field).toHaveValue('');
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(bar(page)).toContainText('1 picked');

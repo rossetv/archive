@@ -25,18 +25,33 @@ let drawn = '';
 let wasOpen = false;
 // The next focus of the box does not open the panel.
 let quiet = false;
+// The picking bar's button the search was asked from, while a phone's search stands in that bar's place.
+let over = null;
 
 export function band() {
   drawn = '';
   wasOpen = false;
   quiet = false;
+  over = null;
+  document.body.classList.remove('l-pick-under');
   T.input = h('input', {
     type: 'search', id: 'q', role: 'combobox', 'aria-label': 'Search', 'aria-expanded': 'false', 'aria-controls': 'l-band-panel',
     autocomplete: 'off', enterkeyhint: 'search', maxlength: 200,
     oninput: () => {
+      // Emptied to make room for other words, it must not go back to the desk, which drops what is picked.
+      if (over && !T.input.value.trim()) return void (T.clearQ.hidden = true);
       find.typed(T.input.value);
       if (T.input.value) closePanel();
       else openPanel();
+    },
+    onkeydown: (e) => {
+      if (!over || e.key !== 'Escape') return;
+      // Leaves the search, and only that: the page's Escape would end the picking.
+      e.preventDefault();
+      e.stopPropagation();
+      const from = over;
+      T.input.blur();
+      from.focus();
     },
     onfocus: () => {
       if (!quiet) openPanel();
@@ -66,6 +81,12 @@ export function band() {
 function left(e) {
   if (e.currentTarget.contains(e.relatedTarget)) return;
   closePanel();
+  if (over) {
+    over = null;
+    bar.classList.remove('over');
+    document.body.classList.remove('l-pick-under');
+    if (!T.input.value.trim()) T.input.value = S.q;
+  }
   if (!S.q && !e.relatedTarget?.closest('.overlay')) bar.classList.remove('finding');
 }
 
@@ -121,9 +142,21 @@ export function focusSearch() {
   T.input.select();
 }
 
+export function searchOverPicking(from) {
+  over = from;
+  bar.classList.add('over');
+  document.body.classList.add('l-pick-under');
+  focusSearch();
+}
+
 // The words go, and the filters they made.
 export function clearSearch() {
   const had = document.activeElement === T.clearQ;
+  if (over) {
+    T.input.value = '';
+    T.clearQ.hidden = true;
+    return T.input.focus({ preventScroll: true });
+  }
   find.close();
   if (T.input) T.input.value = '';
   changed();
@@ -132,6 +165,7 @@ export function clearSearch() {
 }
 
 function cancel() {
+  if (over) return T.input.blur();
   if (S.q || T.input.value) clearSearch();
   closePanel();
   document.activeElement?.blur();

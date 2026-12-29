@@ -48,7 +48,7 @@ var smallWords = func() map[string]bool {
 		 n ne non jamais aucun aucune rien`,
 		// Spanish
 		`el la los las lo un una unos unas al del
-		 yo me mi mí conmigo tú tu te ti contigo él ella ello ellos nosotros nosotras vosotros vosotras usted ustedes nos os se le les sí consigo
+		 yo me mi mí conmigo tú tu te ti contigo él ello ellos nosotros nosotras vosotros vosotras usted ustedes nos os se le les sí consigo
 		 su sus tus nuestro nuestra nuestros nuestras vuestro vuestra vuestros vuestras
 		 este esta esto estos estas ese esa eso esos esas aquel aquella aquello aquellos aquellas
 		 algo alguien algún alguno alguna algunos algunas todo toda todos todas cada otro otra otros otras mismo misma mismos mismas mucho mucha muchos muchas varios varias

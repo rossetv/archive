@@ -47,6 +47,24 @@ type DocumentResponse struct {
 	// key, the documents that share a value of one name or an account.
 	Attributes []AttributeValue `json:"attributes,omitempty"`
 	SeeAll     map[string]int   `json:"see_all,omitempty"`
+	// DateOrder is set for an editor while documents filed along with the last
+	// answer about this one's date still are.
+	DateOrder *DateOrder `json:"date_order,omitempty"`
+}
+
+// DateOrder is what a person's answer about a date printed in figures alone,
+// such as 04/02/2022, settled beside its own document. DayFirst is how it was
+// read, and Others counts the sender's other documents, of those the caller sees,
+// that waited only for the same question about a date in the same printed form
+// and were filed with it. POST /api/bulk/{batch}/undo takes back all of it: the
+// answer, those documents and what later ones would be read by. With ?except= and
+// the document's id it leaves the answer's own document as it is.
+type DateOrder struct {
+	DayFirst bool   `json:"day_first"`
+	Others   int    `json:"others"`
+	Batch    string `json:"batch"`
+	// Against is set while the document's own date reads the other way.
+	Against bool `json:"against,omitempty"`
 }
 
 // TextResponse answers GET /api/documents/{id}/text?page&q (perm view).
@@ -160,6 +178,9 @@ type Doubt struct {
 	// Apart is set for an editor where IDs printed on the document belong to
 	// different accounts, so that no save puts them on one.
 	Apart bool `json:"apart,omitempty"`
+	// Clearer is set where clearer words are ready for the rule behind the
+	// question, for a reader who may change settings.
+	Clearer *RuleOffer `json:"clearer,omitempty"`
 }
 
 // Candidates are all the values the doubt holds, to be changed in place.
@@ -176,6 +197,16 @@ func (d *Doubt) Candidates() []*Candidate {
 	return all
 }
 
+// Why a candidate has no box.
+const (
+	// NotPrinted is on a value that need not stand on the paper (a title, type,
+	// tag, note or other list value) and was worked out from the whole of it: no
+	// words of the paper were given for it, and none of its pages names it.
+	NotPrinted = "not_printed"
+	// Scanned is on a value found on a page whose words have no known place.
+	Scanned = "scan"
+)
+
 // Candidate is a value a field could take. Page is the page it is printed on
 // and Box where on that page, each absent when not known.
 type Candidate struct {
@@ -184,6 +215,10 @@ type Candidate struct {
 	ID   string `json:"id,omitempty"`
 	Page int    `json:"page,omitempty"`
 	Box  *Box   `json:"box,omitempty"`
+	// Place is NotPrinted or Scanned, else absent: with a Page and no Box, the
+	// value is on that page and its place there is not known; without a Page,
+	// nobody knows where it was read.
+	Place string `json:"place,omitempty"`
 	// Printed is the value as the page words it.
 	Printed string `json:"-"`
 }

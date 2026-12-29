@@ -5,8 +5,8 @@ import { reasonText } from '../common.js';
 import { looksRightButton } from '../document/callout.js';
 import { S as library } from '../library/state.js';
 import { folder } from '../activity/things.js';
-import { answerButtons, askOf, labelOf, valueOf } from './answers.js';
-import { attributeOf, current, isAdded, labelFor, plural, said, shown, unpaidTitle } from './step.js';
+import { answerButtons, askOf, labelOf, likeliest, notPrinted, placeOfValue, unplaced, valueOf } from './answers.js';
+import { attributeOf, current, isAdded, labelFor, othersBack, plural, said, saidWithOthers, shown, unpaidTitle } from './step.js';
 
 // Why nothing could be asked about one field: of a single paper, and of several.
 const HEADLINE = {
@@ -55,8 +55,8 @@ export function filedAs(title, picks, doc) {
 
 const nameOf = (d) => d.title || d.file;
 
-// The page asked about and which question it is, where there are several.
-const where = (doc, q, at, of) => [doc.pages > 1 && q.page && `page ${q.page} of ${doc.pages}`, of > 1 && `question ${at + 1} of ${of}`];
+// What to do about a file that has a password, which nobody can give Archive.
+const LOCKED = 'Archive can’t open it without its password. Upload a copy saved without one, or file this one as it is, unread.';
 
 // What is asked: title (of the paper), label, ask, why, given (answered already), now (what is saved already), field,
 // answers (or, while something else is typed or picked, chips and the extras that stay under them), shelf (the other
@@ -67,8 +67,10 @@ export function barParts(args) {
   if (step.key || step.group) return groupParts(step, on);
   const name = step.picks.title || nameOf(data.doc);
   const q = data.doubts[step.at];
-  const page = q.page || q.guess?.page || q.others?.find((c) => c.page)?.page;
-  return { title: [name, ...where(data.doc, { page }, step.at, data.doubts.length)].filter(Boolean).join(' · '), why: q.why, given: given(args), ...asked(args, q) };
+  const of = data.doubts.length;
+  // Which page is on show stands on the paper itself.
+  const title = of > 1 ? `${name} · question ${step.at + 1} of ${of}` : name;
+  return { title, why: q.why, given: [...given(args), before(args, q)].filter(Boolean), ...asked(args, q) };
 }
 
 // What this paper has been asked already, each with a way back to it.
@@ -83,6 +85,15 @@ function given({ step, data, on, me }) {
   });
 }
 
+// What was answered here before, where Back or an Undo has it asked again.
+function before({ step, me }, q) {
+  const value = step.was[q.field];
+  if (value === undefined && !(step.back && q.field === 'none')) return null;
+  const what = value === undefined ? '' : q.field === 'collection' ? me.collections?.find((c) => c.id === value)?.name : shown(q.field, value);
+  const words = [step.back && 'Taken back, so it waits again.', step.back && othersBack(step.along, true), what && `You had answered “${what}”.`].filter(Boolean).join(' ');
+  return h('div', { class: 'rv-given was' }, icon('undo', 's'), h('span', null, words));
+}
+
 function settledParts({ step, data, on, by }) {
   const next = primary('Next', on.skip);
   const { id } = step.docs[0];
@@ -92,8 +103,10 @@ function settledParts({ step, data, on, by }) {
       answers: [next, !step.group && !step.key && link('Open the document', '#/doc/' + id)] };
   }
   const title = step.group || step.key ? plural(step.docs.length, 'paper') : nameOf(data?.doc ?? step.docs[0]);
-  return { title, label: 'Done', ask: step.done === 'again' ? 'Being read again' : filedAs(title, step.picks, data.doc), why: title,
-    answers: [next, step.undo.length > 0 && h('button', { type: 'button', class: 'btn', onclick: on.undo }, icon('undo', 's'), 'Undo')] };
+  const why = step.done === 'again' ? 'This can’t be taken back. It comes back here if it still needs you.' : step.refused || (step.order ? saidWithOthers('', {}, step.order) : title);
+  return { title, label: 'Done', ask: step.done === 'again' ? 'Being read again' : filedAs(title, step.picks, data.doc), why, told: Boolean(step.refused),
+    answers: [next, step.undo.length > 0 && !step.refused && h('button', { type: 'button', class: 'btn', onclick: on.undo }, icon('undo', 's'), 'Undo'),
+      step.refused && !step.group && link('Open the document', '#/doc/' + id)] };
 }
 
 // Papers that wait for one same thing.
@@ -124,17 +137,66 @@ const OTHERS = 3;
 // More collections than this are looked through by name.
 const SHELF = 12;
 
-// The answers that stand on the card, and those that wait in the box: none, both, and one more name beside those
-// there. Where nothing else opens the box, adding one does.
-function parts(data, q, me, on) {
-  const all = answerButtons(data, q, { collections: me.collections || [], pick: on.pick, other: on.edit }).filter(Boolean);
+// The answers that stand on the card, and those that wait in the box: none (but of a date, which a paper often has
+// not), both, and one more name beside those there. Where nothing else opens the box, adding one does.
+function parts(data, q, me, on, step) {
+  const all = answerButtons(data, q, { collections: me.collections || [], pick: on.pick, other: on.edit, was: step.was[q.field] }).filter(Boolean);
+  const dated = q.field === 'date' || isAdded(q.field) && attributeOf(q.field).kind === 'date';
   const none = (b) => 'none' in b.dataset;
   const both = (b) => b.textContent.startsWith('Both, it is one');
   const opens = (b) => !b.hasAttribute('data-value') && !none(b) && b.textContent !== ADD_ANOTHER;
-  const inBox = (b) => none(b) || both(b) || b.textContent === ADD_ANOTHER && all.some(opens);
+  const inBox = (b) => none(b) && !dated || both(b) || b.textContent === ADD_ANOTHER && all.some(opens);
   let others = 0;
   const answers = all.filter((b) => !inBox(b) && (q.field === 'collection' || !b.hasAttribute('data-value') || 'main' in b.dataset || ++others <= OTHERS));
-  return { answers, extras: all.filter(inBox) };
+  // Before what opens the box, which stays last.
+  const opener = dated && answers.findIndex((b) => opens(b) && !('main' in b.dataset));
+  if (opener >= 0 && opener !== false) answers.push(...answers.splice(opener, 1));
+  for (const b of answers) if (step.was[q.field] !== undefined && (none(b) ? null : b.dataset.value) === was(step, q)) b.prepend(icon('check', 's'));
+  return { answers, extras: all.filter((b) => inBox(b) || none(b)) };
+}
+
+const was = (step, q) => (step.was[q.field] === null ? null : String(step.was[q.field]));
+
+const NOT_PRINTED = 'Not printed on the paper: worked out from the whole of it.';
+const UNPLACED = 'Archive can’t show where it read this.';
+
+// Said once under the answers, of those that no page can be shown for. Each says so itself to whoever can't see that.
+function unshown(answers, q) {
+  const all = answers.filter((b) => b.dataset.value !== undefined);
+  const say = (is, alone, of) => {
+    const some = all.filter((b) => is(q, b.dataset.value));
+    if (!some.length || some.length === all.length) return some.length && alone;
+    const names = some.map((b) => `“${b.querySelector('.t')?.textContent ?? b.textContent}”`);
+    const last = names.pop();
+    return of(names.length ? `${names.join(', ')} and ${last}` : last, names.length > 0);
+  };
+  return [
+    say(notPrinted, NOT_PRINTED, (names, many) => `${names} ${many ? 'are' : 'is'} not printed on the paper: worked out from the whole of it.`),
+    say(unplaced, UNPLACED, (names, many) => `${names}: Archive can’t show where it read ${many ? 'these' : 'this'}.`),
+  ].filter(Boolean).join(' ');
+}
+
+let told = 0;
+
+// An answer with where it was read: hovered or focused it shows that on the paper (pile.js), and says so to whoever
+// can't see it. A finger, which answers with a tap, has a button of its own for that beside it. One that no page
+// can be shown for says why.
+function placed(b, data, q, on) {
+  const value = b.dataset.value;
+  if (value === undefined) return b;
+  // The words of the answer, before anything is put beside them.
+  const name = b.textContent;
+  const place = placeOfValue(q, value);
+  const { pages } = data.doc;
+  const best = value === String(likeliest(data.doc, q));
+  const id = `rv-t${told = (told + 1) % 1000}`;
+  const words = [best && 'Archive’s suggestion.', place && (place.box ? `Read on page ${place.page}.` : `Read on page ${place.page}, the exact place isn’t known.`), !place && notPrinted(q, value) && NOT_PRINTED, unplaced(q, value) && UNPLACED].filter(Boolean).join(' ');
+  if (words) b.setAttribute('aria-describedby', id);
+  const note = words && h('span', { class: 'vh', id, 'aria-hidden': 'true' }, words);
+  if (!place || !pages) return note ? h('span', { class: 'rv-ans' }, b, note) : b;
+  if (pages > 1) b.append(h('span', { class: 'rv-p', 'aria-hidden': 'true' }, `p. ${place.page}`));
+  return h('span', { class: 'rv-ans has-place' }, b, note,
+    h('button', { type: 'button', class: 'rv-see', 'aria-pressed': 'false', 'data-see': value, 'aria-label': `Show ${name} on page ${place.page}`, onclick: () => on.see(value) }, pages > 1 ? `Page ${place.page}` : 'Show'));
 }
 
 // The other collections as folders to press.
@@ -168,6 +230,7 @@ function asked({ step, data, edit, on, me }, q) {
     const retry = review.can_retry;
     return {
       ask: field === 'read' ? `Page ${q.page} can’t be read` : review.cause === 'no_credit' ? unpaidTitle(review.reason) : HEADLINE[review.cause] || 'It needs a look',
+      ...(review.cause === 'locked' && { why: accept ? LOCKED : LOCKED.replace(/, or .*$/, '.') }),
       answers: [
         retry ? primary('Try again', on.retry) : accept ? primary('File it as it is', on.asIs) : primary('Open the document', on.open),
         retry && accept && button('File it as it is', on.asIs),
@@ -178,29 +241,30 @@ function asked({ step, data, edit, on, me }, q) {
   const label = labelOf(q, step.at, data.doubts.length);
   if (edit) {
     const kind = isAdded(field) ? attributeOf(field).kind : null;
-    const named = ['sender', 'person', 'tag'].includes(field) || ['one', 'several', 'id'].includes(kind);
+    const named = ['type', 'sender', 'person', 'tag'].includes(field) || ['one', 'several', 'id'].includes(kind);
     const date = field === 'date' || kind === 'date';
-    const input = field !== 'type' && h('input', {
+    const input = h('input', {
       class: 'field', id: 'rv-input', 'aria-label': labelFor(field),
       ...(date ? { type: 'date' } : { type: 'text', autocomplete: 'off', enterkeyhint: 'done', inputmode: kind === 'amount' && 'decimal' }),
       ...(kind === 'date' && { min: '1900-01-01', max: '2199-12-31' }),
       value: named ? '' : step.picks[field] ?? current(doc, field) ?? '',
-      placeholder: named ? (kind === 'id' ? 'An ID' : step.how[field]?.adds ? 'Another name' : 'A name') : null,
+      placeholder: named ? (field === 'type' ? 'A kind of paper' : kind === 'id' ? 'An ID' : step.how[field]?.adds ? 'Another name' : 'A name') : null,
       oninput: named ? on.suggest : null,
     });
     const kept = step.kept[field] !== undefined;
-    const { extras } = parts(data, q, me, on);
+    const { extras } = parts(data, q, me, on, step);
     return {
       label, ask: askOf(field), field: input, now: kept && `Saved now: ${shown(field, current(doc, field))}`,
       chips: named && !kept ? others(q, on.pick) : [], extras: extras.filter((b) => b.textContent !== ADD_ANOTHER || !step.how[field]?.adds),
-      acts: [field !== 'type' && primary('File it', on.save), button('Cancel', on.cancel, 'ghost')],
+      acts: [primary(step.at < data.doubts.length - 1 ? 'Next' : 'File it', on.save), button('Cancel', on.cancel, 'ghost')],
     };
   }
-  const { answers } = parts(data, q, me, on);
+  const { answers } = parts(data, q, me, on, step);
   for (const b of answers) if (b.matches('.chip')) b.className = 'btn';
-  if (field !== 'collection') return { label, ask: askOf(field), answers };
+  if (field !== 'collection') return { label, ask: askOf(field), now: unshown(answers, q), answers: answers.map((b) => placed(b, data, q, on)) };
   const [keep, folders] = [answers.filter((b) => 'main' in b.dataset), answers.filter((b) => !('main' in b.dataset))];
+  const said = keep.map((b) => placed(b, data, q, on));
   // One that may read better a second time is not left with a folder as its only way on.
-  if (review.can_retry) keep.push(button('Try again', on.retry));
-  return { label, ask: askOf(field), answers: keep, shelf: shelfOf(folders, me.collections) };
+  if (review.can_retry) said.push(button('Try again', on.retry));
+  return { label, ask: askOf(field), answers: said, shelf: shelfOf(folders, me.collections) };
 }

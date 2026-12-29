@@ -432,6 +432,9 @@ func Stored(set attributes.Set, reason string, doubts []Doubt) Result {
 	return r
 }
 
+// NotSureAbout starts a reason that goes on with names from the document.
+const NotSureAbout = "Not sure about "
+
 // naming is why d is asked, saying which names it is about where that is only
 // some of those a holds.
 func (r *Result) naming(a attributes.Attribute, d Doubt) string {
@@ -445,7 +448,7 @@ func (r *Result) naming(a attributes.Attribute, d Doubt) string {
 	if len(d.Names) == 0 || len(d.Names) >= len(held) {
 		return d.Why
 	}
-	return sentence("Not sure about " + strings.Join(d.Names, ", ") + ". " + d.Why)
+	return sentence(NotSureAbout + strings.Join(d.Names, ", ") + ". " + d.Why)
 }
 
 // sameName reports whether two names of one attribute are the same one.

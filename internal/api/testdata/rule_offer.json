@@ -1,0 +1,4 @@
+{"offer": {"id": 7, "subject": {"kind": "line", "id": 12, "line": 2, "name": "Document date"},
+  "was": "Document date: Use the date of the letter.",
+  "words": "Document date: Use the date the letter was written, not the date it was received.",
+  "reason": "It does not say which date to use when a letter also has a received stamp.", "papers": 6}}

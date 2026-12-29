@@ -790,7 +790,8 @@ test('using the bar’s Undo takes the message’s Undo away', async ({ page, st
   await read_it(page);
   await (await typeTitle(page, 'First filed')).press('Enter');
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
-  await button(bar(page), 'Previous').click();
+  await read_it(page);
+  await page.keyboard.press('ArrowLeft');
   await button(bar(page), 'Undo').click();
   await expect(bar(page)).toContainText('The top is cut off');
   expect(await button(toast(page).locator('.toast:not(.leaving)'), 'Undo').count()).toBe(0);
@@ -1112,7 +1113,8 @@ async function filedAndBack(page, standin) {
   await read_it(page);
   await (await typeTitle(page, 'First filed')).press('Enter');
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
-  await button(bar(page), 'Previous').click();
+  await read_it(page);
+  await page.keyboard.press('ArrowLeft');
   await expect(bar(page)).toContainText('Filed');
   return first;
 }
@@ -1271,7 +1273,8 @@ test('an Undo pressed on the message and again in the bar is sent once', async (
   const { first, release } = await slowUndo(page, standin);
   const sent = [];
   page.on('request', (r) => { if (r.url().endsWith('/undo')) sent.push(r.url()); });
-  await button(bar(page), 'Previous').click();
+  await read_it(page);
+  await page.keyboard.press('ArrowLeft');
   await read_it(page);
   await button(toast(page), 'Undo').click();
   await button(bar(page), 'Undo').click({ force: true });
@@ -1292,7 +1295,8 @@ test('an Undo that answers after the pile was closed puts its paper on top', asy
   await expect(page.getByText('2 left')).toBeVisible();
   await expect.poll(async () => (await read(page, first)).status).toBe('needs');
   await expect(page).toHaveURL(/#\/activity$/);
-  await page.getByRole('button', { name: /^See .* larger$/ }).click();
+  // Near its top: the card, which now says what was answered before, lies over the middle of the paper.
+  await page.getByRole('button', { name: /^See .* larger$/ }).click({ position: { x: 40, y: 40 } });
   await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
 });
 
@@ -1378,6 +1382,8 @@ for (const [how, settle] of Object.entries({
 const fileElsewhere = (page, standin, id) => page.request.post(`/api/documents/${id}/confirm`, { headers: headers(standin) });
 // From here on the page's own looks at what waits get no answer, so that it is the person's own answer that finds out.
 async function unheard(page) {
+  // The card stands before its question has been read, and that read would find out too.
+  await read_it(page);
   const looks = /\/api\/activity(\?|$)/;
   const cut = new Set();
   await page.route(looks, (route) => { cut.add(route.request()); });
@@ -1404,7 +1410,6 @@ for (const [how, { when = 'before', asked = ONE_FIELD, answer, again = answer }]
       await beforeSave(page, first, () => fileElsewhere(page, standin, first));
     }
     await page.goto(`/#/review/${first}`);
-    await expect(bar(page)).toBeVisible();
     if (when === 'before') {
       await unheard(page);
       await fileElsewhere(page, standin, first);
@@ -1425,7 +1430,6 @@ test('someone who leaves before a settled document is found out is still told', 
   const [first] = await waiting(page, standin, 2);
   await doubts(page, first, [doubt('title', 'Two titles fit it', null, 'Mine')]);
   await page.goto(`/#/review/${first}`);
-  await expect(bar(page)).toBeVisible();
   await unheard(page);
   await fileElsewhere(page, standin, first);
   const release = await hold(page, `**/api/documents/${first}`, 'GET');
@@ -1595,7 +1599,7 @@ const named = async (page, id) => (await read(page, id)).people.map((p) => p.nam
 
 test('everyone a document names is offered together first, and keeps them all', async ({ page, standin }) => {
   const id = await askWho(page, standin);
-  await expect(bar(page).locator('.rv-chips button')).toHaveText(['Alex Example and Sam Example', 'Alex Example', 'Sam Example', 'Tamsin Verrin', 'Someone else…']);
+  await expect(bar(page).locator('.rv-chips button:not(.rv-see)')).toHaveText(['Alex Example and Sam Example', 'Alex Example', 'Sam Example', 'Tamsin Verrin', 'Someone else…']);
   await expect(keep(page)).toHaveText('Alex Example and Sam Example');
   await expect(page.locator('.rv-sheet:not(.leaving) .rv-mark.cur')).toHaveCount(2);
   await keep(page).click();

@@ -31,6 +31,25 @@ func TestBatchUndoSaysWhatItLeftAndNamesNothingHidden(t *testing.T) {
 	}
 }
 
+func TestBatchUndoLeavesOutTheDocumentItIsToldTo(t *testing.T) {
+	e := newDocsEnv(t)
+	other := e.addDoc(t, e.Alex, e.AlexCol, "Payslip", "application/pdf", strings.Repeat("c", 64))
+	rec := e.json(e.Alex, "POST", "/api/bulk", api.BulkRequest{IDs: []int64{e.AlexDoc, other}, Op: "add_tag", Value: &api.SetRef{Name: "tax"}})
+	undo := "/api/bulk/" + decodeInto[api.BulkResponse](t, rec).Batch + "/undo"
+	for _, bad := range []string{"x", "0", ""} {
+		if rec := e.call(e.Alex, "POST", undo+"?except="+bad, nil); rec.Code != http.StatusBadRequest {
+			t.Errorf("except=%s: %d %s", bad, rec.Code, rec.Body)
+		}
+	}
+	rec = e.call(e.Alex, "POST", undo+"?except="+fmt.Sprint(other), nil)
+	if got := rec.Body.String(); !strings.Contains(got, `"count":1`) || strings.Contains(got, "skipped") {
+		t.Errorf("without the other: %s", got)
+	}
+	if got := e.call(e.Alex, "POST", undo, nil).Body.String(); !strings.Contains(got, `"count":1`) {
+		t.Errorf("the other was not left out: %s", got)
+	}
+}
+
 // Undoing a bulk edit needs only the right to edit; a change to a list is not one.
 func TestUndoOfABulkEditRefusesAChangeToAList(t *testing.T) {
 	e := newDocsEnv(t)

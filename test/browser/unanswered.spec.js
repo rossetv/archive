@@ -401,7 +401,8 @@ test.describe('in Review', () => {
     await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
     line.down = false;
     await settle(page);
-    await button(bar(page), 'Previous').click();
+    await settle(page);
+    await page.keyboard.press('ArrowLeft');
     await expect(button(bar(page), 'Undo')).toBeVisible();
     await expect(toast(page)).not.toContainText('sorted out', SOON);
   });

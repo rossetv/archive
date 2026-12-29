@@ -27,7 +27,8 @@ type logged struct {
 	old, new    sql.NullString
 	undone, uid sql.NullInt64
 	via         bool
-	gone        bool // the collection it would return to no longer exists
+	gone        bool   // the collection it would return to no longer exists
+	note        string // why Archive, or an answer on another document, made it
 }
 
 // docLog is a document's history, newest first, with what Undo asks of the
@@ -57,7 +58,7 @@ func readLog(ctx context.Context, q querier, doc int64) (docLog, error) {
 	rs, err := q.QueryContext(ctx, `SELECT h.id, h.at, h.field, h.old, h.new, h.via_claude, h.undone_at,
 		h.user_id, COALESCE(NULLIF(u.name, ''), u.email, ''),
 		h.field = 'collection' AND h.old IS NOT NULL AND NOT EXISTS (SELECT 1 FROM collections c
-			WHERE c.id = CASE WHEN json_valid(h.old) THEN json_extract(h.old, '$.id') END)
+			WHERE c.id = CASE WHEN json_valid(h.old) THEN json_extract(h.old, '$.id') END), COALESCE(h.note, '')
 		FROM history h LEFT JOIN users u ON u.id = h.user_id
 		WHERE h.document_id = ? AND h.field <> ? ORDER BY h.at DESC, h.id DESC`, doc, fieldSettled)
 	if err != nil {
@@ -66,7 +67,7 @@ func readLog(ctx context.Context, q querier, doc int64) (docLog, error) {
 	defer func() { _ = rs.Close() }()
 	for rs.Next() {
 		var h logged
-		if err := rs.Scan(&h.id, &h.at, &h.field, &h.old, &h.new, &h.via, &h.undone, &h.uid, &h.who, &h.gone); err != nil {
+		if err := rs.Scan(&h.id, &h.at, &h.field, &h.old, &h.new, &h.via, &h.undone, &h.uid, &h.who, &h.gone, &h.note); err != nil {
 			return d, err
 		}
 		d.entries = append(d.entries, h)

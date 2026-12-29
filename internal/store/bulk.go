@@ -403,14 +403,15 @@ func (s *Store) UndoBatch(ctx context.Context, p authz.Principal, batch string) 
 // p cannot see is listed, as not found, only when p made the change. A trashed
 // document someone has since restored is listed too. The batch it answers with is
 // the undo's own where Claude's undo is recorded, so that it can be undone.
-func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch string) (api.BulkResponse, []Skipped, error) {
+// The documents in except keep what the batch gave them, and are not listed.
+func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch string, except ...int64) (api.BulkResponse, []Skipped, error) {
 	if !p.Has(authz.View) {
 		return api.BulkResponse{}, nil, ErrNotFound
 	}
 	var out api.BulkResponse
 	var left []Skipped
 	err := s.db.Write(ctx, func(tx *sql.Tx) (err error) {
-		out, left, err = s.UndoBatchIn(ctx, tx, p, batch)
+		out, left, err = s.UndoBatchIn(ctx, tx, p, batch, except...)
 		return err
 	})
 	if err == nil {
@@ -421,7 +422,7 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 
 // UndoBatchIn is UndoBatchSkips in a transaction already open; the caller runs
 // Committed after the commit.
-func (s *Store) UndoBatchIn(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) (out api.BulkResponse, left []Skipped, err error) {
+func (s *Store) UndoBatchIn(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string, except ...int64) (out api.BulkResponse, left []Skipped, err error) {
 	if !p.Has(authz.View) {
 		return out, nil, ErrNotFound
 	}
@@ -460,6 +461,9 @@ func (s *Store) UndoBatchIn(ctx context.Context, tx *sql.Tx, p authz.Principal, 
 		if err := rs.Scan(&h.id, &h.doc, &h.field, &h.by, &h.restored); err != nil {
 			_ = rs.Close()
 			return out, left, err
+		}
+		if slices.Contains(except, h.doc) {
+			continue
 		}
 		entries = append(entries, h)
 		if !h.restored {

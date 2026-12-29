@@ -1,2 +1,2 @@
 # Titles
-Give each document a short plain title a person would search for: what it is and who it is from, such as "Electricity bill March" or "Car insurance renewal". No file extensions, no reference numbers unless they are the only thing that tells two documents apart, and no all-capital text.
+Give each document a short plain title a person would search for: what it is and who it is from, such as "Electricity bill March 2026" or "Car insurance renewal 2026". Where the same kind of paper recurs, such as a bill, payslip or bank statement, end with its own month and year, or the year alone if it is yearly; never make up a date. No file extensions, no reference numbers unless they are the only thing that tells two documents apart, and no all-capital text.

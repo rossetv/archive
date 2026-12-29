@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -89,7 +90,16 @@ func (d *Docs) bulkRerun(r *http.Request, p authz.Principal, req api.BulkRequest
 }
 
 func (d *Docs) bulkUndo(w http.ResponseWriter, r *http.Request) {
-	out, left, err := d.Store.UndoBatchSkips(r.Context(), docsPrincipal(r), r.PathValue("batch"))
+	var except []int64
+	for _, v := range r.URL.Query()["except"] {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id <= 0 {
+			Error(w, http.StatusBadRequest, "bad except")
+			return
+		}
+		except = append(except, id)
+	}
+	out, left, err := d.Store.UndoBatchSkips(r.Context(), docsPrincipal(r), r.PathValue("batch"), except...)
 	if err != nil {
 		docsFail(w, err)
 		return

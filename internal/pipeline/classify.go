@@ -15,6 +15,7 @@ import (
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/authz/system"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/collections"
 	"github.com/rossetv/archive/internal/db"
@@ -395,7 +396,9 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 			unsure[q.Field] = true
 			// The one known account a document prints is its account, whatever the model doubted.
-			return slices.ContainsFunc(cases, func(c accountCase) bool { return c.x.Key == q.Field && len(c.known) == 1 })
+			return slices.ContainsFunc(cases, func(c accountCase) bool {
+				return c.x.Key == q.Field && len(c.known) == 1 && !c.elsewhere(res.Values[q.Field].IDs)
+			})
 		})
 		// An odd answer only matters when no date that can be true is stored.
 		kept := cur.date.Valid && classify.PlausibleDate(cur.date.String, p.Now())
@@ -570,6 +573,9 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		// Set on its own: the change of status above would clear it.
 		if res.NeedsLook && step == fixRetry && len(unread) == 0 {
 			if _, err := tx.ExecContext(ctx, `UPDATE documents SET doubt = 1 WHERE id = ?`, d.id); err != nil {
+				return err
+			}
+			if err := store.SettleDateOrder(ctx, tx, system.Principal(), d.id, p.Now()); err != nil {
 				return err
 			}
 		}

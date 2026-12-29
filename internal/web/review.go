@@ -23,6 +23,9 @@ func (d *Docs) review(w http.ResponseWriter, r *http.Request) {
 	if err := d.boxes(r.Context(), id, out.Doubts); err != nil {
 		slog.Warn("web: find values on the page", "doc", id, "err", err)
 	}
+	if d.Clearer != nil {
+		d.Clearer(r.Context(), docsPrincipal(r), out.Doubts)
+	}
 	JSON(w, http.StatusOK, out)
 }
 
@@ -67,7 +70,16 @@ func (d *Docs) boxes(ctx context.Context, id int64, doubts []api.Doubt) error {
 			}
 		}
 	}
-	return d.find(ctx, id, wanted)
+	err := d.find(ctx, id, wanted)
+	for i := range doubts {
+		for _, c := range doubts[i].Candidates() {
+			// A scan may carry words of its own, which place the value after all.
+			if c.Box != nil {
+				c.Place = ""
+			}
+		}
+	}
+	return err
 }
 
 // printed is a text to find on a page; box is set where it stands.

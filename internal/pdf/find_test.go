@@ -81,3 +81,13 @@ func TestFindPlacesTextWhereAPageTurnedSidewaysShowsIt(t *testing.T) {
 		t.Errorf("box = %+v", got)
 	}
 }
+
+func TestFindMarksOnlyAWholeWordOrNumber(t *testing.T) {
+	t.Parallel()
+	find := finder(t, pagePDF("", "BT /F1 18 Tf 50 700 Td (Annual 12/04/2022 1,240.00) Tj 0 -40 Td (Ann 2/04/2022 240.00) Tj ET"))
+	for _, value := range []string{"Ann", "2/04/2022", "240.00"} {
+		if got := find(value); got.y < 0.12 {
+			t.Errorf("%q marked on the first line at %+v", value, got)
+		}
+	}
+}

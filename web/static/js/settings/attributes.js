@@ -9,7 +9,7 @@ import { held, read, saveNow } from './save.js';
 import { holder } from './motion.js';
 import { lineAbout } from './subject.js';
 import { offer } from './reprocess.js';
-import { noteSaved, attributeRule, draftAdvice } from './advice.js';
+import { noteSaved, attributeRule, draftAdvice, offerFor } from './advice.js';
 import { detailPage } from './attribute.js';
 
 const count = (n) => n.toLocaleString('en-GB');
@@ -38,6 +38,15 @@ export async function details(el, p, { key, changed, slot, ideas, idea, openLine
     examples = got;
     card.redraw();
   });
+  // The details with clearer words waiting for their rule, which have the list's dot.
+  let offered = [];
+  const lookForOffers = (mine) => Promise.all(data.attributes.filter((a) => a.on && !a.by_archive).map((a) => offerFor(a.key).then((found) => found && a.key)))
+    .then((found) => {
+      const next = found.filter(Boolean);
+      if (mine !== asked || !p.open || next.join() === offered.join()) return;
+      offered = next;
+      card.redraw();
+    });
   const load = async () => {
     const mine = ++asked;
     sample(mine);
@@ -45,6 +54,7 @@ export async function details(el, p, { key, changed, slot, ideas, idea, openLine
     const got = await read('attributes');
     if (mine !== asked || !p.open) return false;
     data = got;
+    lookForOffers(mine);
     told?.(got.attributes);
     return true;
   };
@@ -101,7 +111,8 @@ export async function details(el, p, { key, changed, slot, ideas, idea, openLine
   };
 
   const row = (a) => {
-    const verdict = a.advice && !a.advice.kept && { improve: ['warn', 'Could be clearer'], broken: ['bad', 'Can’t work'] }[a.advice.verdict];
+    const judged = a.advice && !a.advice.kept && { improve: ['warn', 'Could be clearer'], broken: ['bad', 'Can’t work'] }[a.advice.verdict];
+    const verdict = offered.includes(a.key) && judged?.[0] !== 'bad' ? ['warn', 'Could be clearer'] : judged;
     const example = valueText(examples?.[a.key]);
     // Where they could not be read, a row does not say there is none.
     const none = examples === null ? '' : examples ? 'None yet' : 'Not shown just now';

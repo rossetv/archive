@@ -16,7 +16,9 @@ export function mount(b) {
 }
 export const feed = (data, asked) => window.fed.push(asked);
 export const move = (params) => { (window.moved ??= []).push(params.id); };
-export const grow = () => {}, shrink = () => {}, unmount = () => {}, keepClear = () => {};
+export const grow = () => {}, shrink = () => {}, unmount = () => {}, keepClear = () => {}, goBack = () => {};
+export const putOn = (el) => el.focus({ preventScroll: true });
+export const canGoBack = () => false;
 export const mayLeave = () => window.mayLeave?.() ?? true;
 export const lies = () => (!A.st.data.needs_look_total ? '' : A.st.ctx.can('edit') ? 'mine' : 'others');
 `;
@@ -389,13 +391,14 @@ test('an envelope that goes under the keyboard does not hand it to an answer of 
   await expect(title(page)).toBeFocused();
 });
 
-test('once the last paper goes from under the keyboard, it is on the envelope’s "File…", which gives no answer', async ({ page }) => {
+test('once the last paper goes from under the keyboard, it is on the page’s heading, though a letter takes its place', async ({ page }) => {
   const server = await desk(page, { needs_look_total: 1, held: [letter(7)] });
   await page.goto('/#/activity');
   await page.getByRole('button', { name: 'Main answer' }).focus();
   server.now = { ...server.now, needs_look_total: 0 };
   await comeBack(page);
-  await expect(page.getByRole('button', { name: 'File…' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'File…' })).toBeVisible();
+  await expect(title(page)).toBeFocused();
 });
 
 test('the pile grows where it lies: its field keeps the text, the keyboard and the cursor, whatever is read meanwhile', async ({ page }) => {

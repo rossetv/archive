@@ -292,6 +292,8 @@ func reply(w http.ResponseWriter, anthropic bool, mode string, raw []byte) {
 			answer = maps.Clone(pageSamples[i].filing)
 		} else if i := slices.IndexFunc(householdPapers, func(k kept) bool { return bytes.Contains(content, []byte(`\"file_name\":\"`+k.file+`\"`)) }); i >= 0 {
 			answer = maps.Clone(householdPapers[i].answer)
+		} else if i := slices.IndexFunc(stampedPapers, func(k kept) bool { return bytes.Contains(content, []byte(`\"file_name\":\"`+k.file+`\"`)) }); i >= 0 {
+			answer = maps.Clone(stampedPapers[i].answer)
 		} else if i := slices.IndexFunc(americanPapers, func(a american) bool { return bytes.Contains(content, []byte(`\"file_name\":\"`+a.file+`\"`)) }); i >= 0 {
 			answer = americanPapers[i].filing()
 		} else if m := refRe.FindSubmatch(bytes.TrimSpace(content)); m != nil {
@@ -335,6 +337,9 @@ func ruleAnswer(content []byte) (json.RawMessage, bool) {
 	_ = json.Unmarshal(content, &turns)
 	for _, turn := range turns {
 		for _, part := range turn.Content {
+			if answer, ok := clearerAnswer(part.Text); ok {
+				return answer, true
+			}
 			if answer, ok := ruleai.Answer([]byte(part.Text), fake.offered()); ok {
 				return answer, true
 			}

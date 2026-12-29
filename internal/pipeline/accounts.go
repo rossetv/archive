@@ -25,6 +25,7 @@ const (
 	whyTwo     = "Two numbers are printed on it."
 	whySeveral = "Several numbers are printed on it."
 	whyNear    = "It is one character off one you have."
+	whyFits    = "Its number fits more than one account."
 	whyMisread = store.ReasonMisread // whyNear without telling of the known account
 	whyDigits  = "Its check digits do not add up."
 	whySender  = store.ReasonOtherSender
@@ -38,7 +39,7 @@ func StoredReason(why string) string {
 	switch why {
 	case whyNear:
 		return whyMisread
-	case whySender:
+	case whySender, whyFits:
 		return whyCheck
 	}
 	return why
@@ -84,7 +85,7 @@ type idBook struct {
 
 func readIDs(ctx context.Context, q db.Queryer, x attributes.Attribute) (idBook, error) {
 	b := idBook{owner: map[string]int64{}, shown: map[string]string{}}
-	rows, err := q.QueryContext(ctx, `SELECT norm, value_id, shown FROM attribute_ids WHERE attribute_id = ?`, x.ID)
+	rows, err := q.QueryContext(ctx, `SELECT norm, value_id, shown FROM attribute_ids WHERE attribute_id = ? ORDER BY value_id, norm`, x.ID)
 	if err != nil {
 		return b, err
 	}
@@ -147,6 +148,19 @@ func accountCases(ctx context.Context, q db.Queryer, set attributes.Set, text do
 	return out, found, nil
 }
 
+// elsewhere reports whether the first of ids is another writing of one known
+// account that is none of those the document prints.
+func (c accountCase) elsewhere(ids []string) bool {
+	if len(ids) == 0 {
+		return false
+	}
+	if _, exact := c.book.owner[idmatch.Norm(ids[0])]; exact {
+		return false
+	}
+	fit := c.book.fits(ids[0])
+	return len(fit) == 1 && !slices.ContainsFunc(c.known, func(k choice) bool { return k.value == fit[0].value })
+}
+
 // account decides which account the document is on, from what it prints and
 // what the model gave. With why set nothing is picked: offers is then what a
 // person has to choose between, the likeliest first. doubted is the model's own
@@ -158,7 +172,16 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 		main = v.IDs[0]
 	}
 	ids := oneEach(v.IDs)
-	of := func(id string) choice { return choice{c.book.owner[idmatch.Norm(id)], id} }
+	// An ID that is not known is the one known account it is another writing of.
+	of := func(id string) choice {
+		value, known := c.book.owner[idmatch.Norm(id)]
+		if !known {
+			if fit := c.book.fits(id); len(fit) == 1 {
+				value = fit[0].value
+			}
+		}
+		return choice{value, id}
+	}
 	add := func(more ...choice) {
 		for _, m := range more {
 			if m.id != "" && !slices.ContainsFunc(offers, func(o choice) bool {
@@ -166,6 +189,13 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 			}) {
 				offers = append(offers, m)
 			}
+		}
+	}
+
+	// One that the paper prints in another writing counts beside those it prints.
+	if _, exact := c.book.owner[idmatch.Norm(main)]; !exact && len(c.known) > 0 && idmatch.Printed(text.all, main) {
+		if m := of(main); m.value != 0 && !slices.ContainsFunc(c.known, func(k choice) bool { return k.value == m.value }) {
+			c.known = append(slices.Clip(c.known), m)
 		}
 	}
 
@@ -191,8 +221,12 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 		if err != nil {
 			return choice{}, "", nil, err
 		}
+		fit := c.book.fits(main)
 		otherKnown := slices.ContainsFunc(v.IDs[1:], func(id string) bool { return of(id).value != 0 })
 		switch {
+		case len(fit) > 1:
+			why = whyFits
+			add(fit...)
 		case near.value != 0 || near.id != "":
 			why = whyMisread
 			if near.value != 0 {
@@ -332,18 +366,32 @@ func (a *applier) accountState(x attributes.Attribute) (any, int64, string, erro
 }
 
 // accountRef is named by the ID of this document, never another of the
-// account's: that one may be printed only where the reader may not look.
-func (a *applier) accountRef(x attributes.Attribute, value int64, printed string) (any, error) {
+// account's: that one may be printed only where the reader may not look. joined
+// are the IDs the account learnt here, which undoing the entry takes off.
+func (a *applier) accountRef(x attributes.Attribute, value int64, printed string, joined ...string) (any, error) {
 	name := printed
 	err := a.tx.QueryRowContext(a.ctx, `SELECT shown FROM attribute_ids WHERE attribute_id = ? AND norm = ?`, x.ID, idmatch.Norm(printed)).Scan(&name)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	return jsonText(struct {
-		ID      int64  `json:"id"`
-		Name    string `json:"name"`
-		Printed string `json:"printed,omitempty"`
-	}{value, name, printed}), nil
+		ID      int64    `json:"id"`
+		Name    string   `json:"name"`
+		Printed string   `json:"printed,omitempty"`
+		Joined  []string `json:"joined,omitempty"`
+	}{value, name, printed, joined}), nil
+}
+
+// addID puts the ID on its account, unless an account has it already, and
+// reports whether it did.
+func (a *applier) addID(x attributes.Attribute, c choice) (bool, error) {
+	res, err := a.tx.ExecContext(a.ctx, `INSERT OR IGNORE INTO attribute_ids (attribute_id, norm, value_id, shown) VALUES (?, ?, ?, ?)`,
+		x.ID, idmatch.Norm(c.id), c.value, c.id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // setAccount puts the document on the chosen account, making it when new; the
@@ -356,17 +404,29 @@ func (a *applier) setAccount(x attributes.Attribute, c choice) error {
 	if c.id == "" && old == nil {
 		return nil
 	}
-	if c.id != "" && c.value == 0 {
+	known := c.value != 0
+	if c.id != "" && !known {
 		if c.value, err = attributes.Upsert(a.ctx, a.tx, x, c.id); err != nil {
 			return err
 		}
-		if _, err := a.tx.ExecContext(a.ctx, `INSERT OR IGNORE INTO attribute_ids (attribute_id, norm, value_id, shown) VALUES (?, ?, ?, ?)`,
-			x.ID, idmatch.Norm(c.id), c.value, c.id); err != nil {
+		if _, err := a.addID(x, c); err != nil {
 			return err
 		}
 	}
 	if old != nil && value == c.value && idmatch.Norm(printed) == idmatch.Norm(c.id) {
 		return nil
+	}
+	// A known account learns the IBAN a paper gives it, so that no other IBAN
+	// ending in the same number joins it.
+	var joined []string
+	if known && isIBAN(bare(c.id)) {
+		added, err := a.addID(x, c)
+		if err != nil {
+			return err
+		}
+		if added {
+			joined = []string{c.id}
+		}
 	}
 	if _, err := a.tx.ExecContext(a.ctx, `DELETE FROM document_values WHERE document_id = ? AND attribute_id = ?`, a.id, x.ID); err != nil {
 		return err
@@ -377,7 +437,7 @@ func (a *applier) setAccount(x attributes.Attribute, c choice) error {
 			a.id, x.ID, c.value, c.id); err != nil {
 			return err
 		}
-		if next, err = a.accountRef(x, c.value, c.id); err != nil {
+		if next, err = a.accountRef(x, c.value, c.id, joined...); err != nil {
 			return err
 		}
 	}

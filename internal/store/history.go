@@ -73,6 +73,27 @@ func readLog(ctx context.Context, q querier, doc int64) (docLog, error) {
 	return d, rs.Err()
 }
 
+// refusal is why an entry cannot be undone: in the short words a batch undo gives
+// of a paper it left, and in a sentence for whoever asked to undo the one.
+type refusal struct{ short, sentence string }
+
+func (r *refusal) Error() string { return ErrInvalid.Error() + ": " + r.short }
+
+// Unwrap makes a refusal an ErrInvalid.
+func (r *refusal) Unwrap() error { return ErrInvalid }
+
+// Text is what a person is told.
+func (r *refusal) Text() string { return r.sentence }
+
+var (
+	refusedNever    = &refusal{"this entry cannot be undone", "This can’t be undone."}
+	refusedUndone   = &refusal{"already undone", "This has been undone already."}
+	refusedReplaced = &refusal{"a later change replaced this one", "This was changed again later."}
+	refusedMovedOn  = &refusal{"this document has moved on since", "This paper has moved on since, so this can’t be undone."}
+	refusedFolder   = &refusal{"unknown collection", "You can’t put it in the folder it was in."}
+	refusedGone     = &refusal{"unknown value", "The folder it was in is gone."}
+)
+
 // refuse is why p may not undo h now, or nil. Undo and the history's can_undo
 // both go by it, so that what is offered is what is accepted.
 func (d docLog) refuse(p authz.Principal, h logged) error {
@@ -89,13 +110,13 @@ func (d docLog) refuse(p authz.Principal, h logged) error {
 	a, attribute := d.attrs.ByKey(attributes.KeyOfHistoryField(h.field))
 	// A confirmation kept without what the document was waiting for stays.
 	if !trash && !known && !attribute && (h.field != "confirmed" || !h.old.Valid) {
-		return invalid("this entry cannot be undone")
+		return refusedNever
 	}
 	if !p.Has(perm) {
 		return ErrForbidden
 	}
 	if h.undone.Valid {
-		return invalid("already undone")
+		return refusedUndone
 	}
 	if attribute {
 		if err := usable(a); err != nil {
@@ -110,7 +131,7 @@ func (d docLog) refuse(p authz.Principal, h logged) error {
 	if trash && h.at < d.trashed.Int64 || slices.ContainsFunc(d.entries, func(o logged) bool {
 		return o.field == h.field && o.id > h.id && !o.undone.Valid
 	}) {
-		return invalid("a later change replaced this one")
+		return refusedReplaced
 	}
 	if h.field == "collection" && h.old.Valid {
 		var to nameRef
@@ -118,10 +139,10 @@ func (d docLog) refuse(p authz.Principal, h logged) error {
 			return invalid("bad history entry")
 		}
 		if to.ID == 0 || !p.AllCollections && !slices.Contains(p.Collections, to.ID) {
-			return invalid("unknown collection")
+			return refusedFolder
 		}
 		if h.gone {
-			return invalid("unknown value")
+			return refusedGone
 		}
 	}
 	if h.field == "confirmed" {
@@ -150,10 +171,10 @@ func (d docLog) refuseUnconfirm(h logged) error {
 	if slices.ContainsFunc(d.entries, func(o logged) bool {
 		return o.id > h.id && (o.field == "reread" || o.field == "reclassify" || !o.undone.Valid && slices.Contains(answers, o.field))
 	}) {
-		return invalid("a later change replaced this one")
+		return refusedReplaced
 	}
 	if !canReopen(d.status, d.step) {
-		return invalid("this document has moved on since")
+		return refusedMovedOn
 	}
 	return nil
 }
@@ -192,7 +213,7 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	}
 	i := slices.IndexFunc(log.entries, func(h logged) bool { return h.id == hid })
 	if i < 0 {
-		return 0, invalid("this entry cannot be undone")
+		return 0, refusedNever
 	}
 	// History hides the entry of an attribute that is off, so the refusal would
 	// be the one thing to name it.

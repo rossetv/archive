@@ -81,6 +81,7 @@
   .l-view .l-view-side { display: contents; }
   .l-view .l-view-top { position: sticky; top: 0; z-index: 3; order: -3; height: 60px; margin: 0 -16px; padding: var(--safe-top) 8px 0 16px; flex: none; background: var(--colour-bg); box-sizing: content-box; }
   .l-view .l-view-full { order: -2; flex: none; }
+  .l-view :is(.l-view-paper, .l-view-under) { bottom: calc((max(var(--strip), 100cqw * var(--room)) - 100cqw * var(--page)) / 2); }
   .l-view h2 { margin-top: 22px; font-size: 1.5rem; }
   .l-view .l-view-full:has(.l-view-pager:not([hidden])) ~ .l-view-side h2 { margin-top: 44px; }
   .l-view .l-view-turn { position: fixed; z-index: 4; bottom: calc(var(--safe-bottom) + 18px); }

@@ -379,6 +379,26 @@ test('a wide paper is as low as its page, with no blank half under it', async ({
   await expect.poll(() => shapeOf(page.locator('.l-view-full'))).toBe(0.5);
 });
 
+test('a paper of only wide pages is as low as they are after another paper too', async ({ page }) => {
+  await page.route('**/api/documents?*', async (route) => {
+    const response = await route.fetch();
+    const list = await response.json();
+    await route.fulfill({ response, json: { ...list, documents: list.documents.map((d, i) => (i === 1 ? { ...d, pages: 2 } : d)) } });
+  });
+  await openShaped(page, [800, 400], [800, 400]);
+  const room = page.locator('.l-view-full');
+  await expect.poll(() => shapeOf(room)).toBe(0.5);
+  await view(page).getByRole('button', { name: 'Next page' }).click();
+  await expect(pageSaid(page)).toHaveText('Page 2 of 2');
+  const at = page.url();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => page.url()).not.toBe(at);
+  await expect.poll(() => shapeOf(room)).toBe(1.4);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => page.url()).toBe(at);
+  await expect.poll(() => shapeOf(room)).toBe(0.5);
+});
+
 test('each page has its own shape as the pages turn, and the buttons that turn them stay where they are', async ({ page }) => {
   await openShaped(page, [800, 400], [500, 600], [800, 400]);
   const sheet = page.locator('.l-view-paper:not([hidden])').last();

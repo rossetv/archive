@@ -416,6 +416,7 @@ function picture(v, d) {
   paged(v);
   if (v.shapeFor !== v.id) {
     v.shapeFor = v.id;
+    v.leafed = v.roomFor = null;
     for (const name of ['--page', '--room']) v.paper.style.removeProperty(name);
   }
   if (d?.cause === 'locked') sheet.append(padlock());

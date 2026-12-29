@@ -98,10 +98,12 @@ export function askLine(el, p, { instructions, added, attributesChanged }) {
   // The words last asked with, and whether anything was typed into the card or question standing for them.
   let requested = '';
   let touchedCard = false;
+  // Words put in the line by an idea are not typed, so leaving what they brought loses nothing.
+  let fromIdea = false;
 
   const field = h('input', {
     class: 'field', type: 'text', maxlength: 1000, autocomplete: 'off', 'aria-label': WORDS, placeholder: WORDS,
-    oninput: () => { keep(field.value); moved(); },
+    oninput: () => { fromIdea = false; keep(field.value); moved(); },
     onkeydown: (e) => { if (e.key === 'Enter' && e.isComposing) e.preventDefault(); },
   });
   field.value = kept();
@@ -151,6 +153,7 @@ export function askLine(el, p, { instructions, added, attributesChanged }) {
     type: 'button', class: 'chip small',
     onclick: () => {
       field.value = words;
+      fromIdea = true;
       keep(words);
       // A card that was typed into stays, and says how to be rid of it.
       if (touchedCard) { paint(); field.focus(); return; }
@@ -626,7 +629,7 @@ export function askLine(el, p, { instructions, added, attributesChanged }) {
   addEventListener('resize', resized);
   p.onClose(() => { turn += 1; clearTimeout(timer); removeEventListener('resize', resized); });
   // A question or a suggestion has no field of its own to count, and would go unasked.
-  p.dirty(() => state === 'question' || state === 'card');
+  p.dirty(() => (state === 'question' || state === 'card') && (!fromIdea || touchedCard || asked.length > 0));
 
   // Nothing is drawn until it is known whether an AI works and what the sheet holds, so that no button changes under
   // the finger.

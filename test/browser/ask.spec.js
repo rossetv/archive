@@ -315,6 +315,15 @@ test('a question or a suggestion that waits is asked about on leaving', async ({
   await expect(page.getByText('Leave without saving?')).toBeVisible();
 });
 
+test('closing asks nothing about a suggestion for an idea that was only pressed', async ({ page }) => {
+  await home(page);
+  await page.getByRole('button', { name: 'Country of issue', exact: true }).click();
+  await expect(card(page)).toBeVisible();
+  await press(page, 'Close');
+  await expect(card(page)).toHaveCount(0);
+  await expect(page.getByText('Leave without saving?')).toHaveCount(0);
+});
+
 test('the way to add the words as they are is there while anything waits', async ({ page, standin }) => {
   await home(page);
   const asWritten = (name) => page.getByRole('button', { name, exact: true });

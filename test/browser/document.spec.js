@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { addDocument, filed } = require('./support/documents');
-const { noSidewaysScroll, settled, besidePaper, openDetails } = require('./support/helpers');
+const { noSidewaysScroll, settled, besidePaper, openDetails, openQuestion, pastMoment } = require('./support/helpers');
 
 test('a document opens and shows its page', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
@@ -69,4 +69,109 @@ test('news that comes while the page is first being read is not lost', async ({ 
   await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
   release();
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Changed meanwhile');
+});
+
+// A change made by somebody else of the household, while the page stands open.
+async function samChanges(playwright, standin, id, data) {
+  const api = await playwright.request.newContext({
+    baseURL: standin.url,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { Cookie: `__Host-archive=${standin.info.sam.session}`, 'X-Archive': '1', Origin: new URL(standin.url).origin },
+  });
+  const res = await api.patch(`/api/documents/${id}`, { data });
+  expect(res.ok(), await res.text()).toBe(true);
+  await api.dispose();
+}
+
+const message = (page, text) => page.locator('.toast:not(.leaving)', { hasText: text });
+
+// A document of the test's own, in the collection Sam may edit too.
+async function openOwn(page, standin) {
+  const doc = await addDocument(page, standin);
+  const headers = { 'X-Archive': '1', Origin: standin.url };
+  const [household] = (await (await page.request.get('/api/me')).json()).collections.filter((c) => c.name === 'Household');
+  const moved = await page.request.patch(`/api/documents/${doc.id}`, { headers, data: { collection: household.id } });
+  expect(moved.ok(), await moved.text()).toBe(true);
+  await page.goto(`/#/doc/${doc.id}`);
+  const field = page.getByRole('textbox', { name: 'Title' });
+  await expect(field).toHaveValue(doc.title);
+  const read = async () => (await page.request.get(`/api/documents/${doc.id}`)).json();
+  const rename = async (to) => {
+    await field.fill(to);
+    await field.press('Enter');
+  };
+  return { ...doc, field, read, rename };
+}
+
+test('what was saved is said, with an Undo that Control+Z presses too', async ({ page, standin }) => {
+  const { title, field, read, rename } = await openOwn(page, standin);
+  await rename(`${title}, edited`);
+  await message(page, 'Title saved').getByRole('button', { name: 'Undo' }).click();
+  await expect(field).toHaveValue(title);
+
+  const panel = await openDetails(page);
+  await panel.getByRole('button', { name: 'Add tag' }).click();
+  await panel.getByRole('combobox', { name: 'New tag' }).fill('Boiler');
+  await panel.getByRole('combobox', { name: 'New tag' }).press('Enter');
+  await expect(message(page, 'Tags saved')).toBeVisible();
+  await expect(page.locator('.toast:not(.leaving)')).toHaveCount(1);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await read()).tags.map((t) => t.name)).not.toContain('Boiler');
+});
+
+test('the Undo of a saved field changes nothing once somebody else has changed it', async ({ page, playwright, standin, expectError }) => {
+  const { id, title, read, rename } = await openOwn(page, standin);
+  await rename(`${title}, mine`);
+  const undo = message(page, 'Title saved').getByRole('button', { name: 'Undo' });
+  await expect(undo).toBeVisible();
+  const mine = (await read()).history.find((e) => e.field === 'title');
+  await samChanges(playwright, standin, id, { title: `${title}, theirs` });
+  expectError(400, `/api/history/${mine.id}/undo`);
+  await undo.click();
+  await expect(message(page, '“Title” was changed since, so nothing was undone')).toBeVisible();
+  expect((await read()).title).toBe(`${title}, theirs`);
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(`${title}, theirs`);
+});
+
+test('an Undo takes back the field saved and nothing somebody else did meanwhile', async ({ page, playwright, standin }) => {
+  const { id, title, field, read, rename } = await openOwn(page, standin);
+  // Somebody else's note arrives between the reading of the page and the save.
+  await samChanges(playwright, standin, id, { note: 'Sam was here' });
+  await rename(`${title}, mine`);
+  await message(page, 'Title saved').getByRole('button', { name: 'Undo' }).click();
+  await expect(field).toHaveValue(title);
+  expect((await read()).note).toBe('Sam was here');
+});
+
+test('a save that wrote nothing offers no Undo of what somebody else wrote', async ({ page, playwright, standin }) => {
+  const { id, title, rename } = await openOwn(page, standin);
+  await samChanges(playwright, standin, id, { title: `${title}, theirs` });
+  await rename(`${title}, theirs`);
+  await expect(page.locator('#savepill').getByText('Saved')).toBeAttached();
+  await expect(page.locator('.toast')).toHaveCount(0);
+});
+
+test('the Undo of an answered collection leaves what somebody else changed before it', async ({ page, playwright, standin }) => {
+  const doc = await addDocument(page, standin);
+  const headers = { 'X-Archive': '1', Origin: standin.url };
+  const { collections } = await (await page.request.get('/api/me')).json();
+  const household = collections.find((c) => c.name === 'Household');
+  await page.request.patch(`/api/documents/${doc.id}`, { headers, data: { collection: household.id } });
+  await page.route(`**/api/documents/${doc.id}`, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), status: 'needs', fix: 'collection', reason: 'Choose a collection' } });
+  });
+  await page.goto(`/#/doc/${doc.id}`);
+  await openQuestion(page);
+  const other = page.locator('.answers .chip').first();
+  await expect(other).toBeVisible();
+  await samChanges(playwright, standin, doc.id, { title: `${doc.title}, theirs` });
+  await pastMoment(page);
+  await other.click();
+  await page.unrouteAll();
+  await message(page, 'Filed as').getByRole('button', { name: 'Undo' }).click();
+  await expect(message(page, 'Undone')).toBeVisible();
+  const now = await (await page.request.get(`/api/documents/${doc.id}`)).json();
+  expect([now.collection.id, now.title]).toEqual([household.id, `${doc.title}, theirs`]);
 });

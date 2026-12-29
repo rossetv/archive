@@ -806,9 +806,12 @@ test('new words saved on the sheet are offered for the filed ones in the page, a
   const offer = page.getByRole('group', { name: 'Saved for new documents' });
   await expect(offer.getByRole('button', { name: /^Check the \d+ filed ones too$/ })).toBeVisible();
   expect(await messages(page).count()).toBe(0);
-  // Both are read in one frame: the panel may still be scrolling to the offer, which moves them together.
+  // It stays in sight over the sheet once the panel is scrolled, so what is measured is its own place in the page.
   const sheet = await panel(page).locator('.sheet-of').elementHandle();
-  expect(await offer.evaluate((o, s) => s.getBoundingClientRect().top - o.getBoundingClientRect().bottom, sheet)).toBeGreaterThanOrEqual(0);
+  expect(await offer.evaluate((o, s) => {
+    o.style.position = 'static';
+    return s.getBoundingClientRect().top - o.getBoundingClientRect().bottom;
+  }, sheet)).toBeGreaterThanOrEqual(0);
 });
 
 test('with nothing filed, new words saved on the sheet bring up no message over the panel', async ({ page }) => {

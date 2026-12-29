@@ -868,3 +868,25 @@ test('a Save pressed while the suggestion is tried again does not undo it', asyn
   release();
   await expect.poll(() => stored(page)).toEqual(['Letters about alpha > Garden']);
 });
+
+test('a collection there already is not taken for one whose answer was lost', async ({ page, expectError }) => {
+  await household(page, []);
+  await open(page);
+  expectError(0, '/api/collections');
+  expectError(400, '/api/collections');
+  let first = true;
+  await page.route('**/api/collections', async (route) => {
+    if (route.request().method() !== 'PUT' || !first) return route.fallback();
+    first = false;
+    return route.abort('connectionreset');
+  });
+  await press(page, 'New collection');
+  await newName(page).fill('Loft');
+  await newName(page).press('Enter');
+  await expect(panelOf(page).getByRole('button', { name: 'Try again' })).toBeVisible();
+  await newName(page).fill('Garden');
+  await newName(page).press('Enter');
+
+  await expect(panelOf(page).getByRole('alert').filter({ hasText: 'own name' })).toBeVisible();
+  await expect(newName(page)).toHaveValue('Garden');
+});

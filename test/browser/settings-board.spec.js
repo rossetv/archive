@@ -660,17 +660,18 @@ test('in a very large window the board grows, and a panel still starts on its ti
       const running = animate.apply(this, args);
       if (this.matches('.spanel') && !window.began) {
         running.pause();
+        running.currentTime = 0;
         window.began = this.getBoundingClientRect().toJSON();
+        // In the same moment: a tile being pressed is a little smaller.
+        window.tile = document.querySelector('.tile.t-email').getBoundingClientRect().toJSON();
         running.play();
       }
       return running;
     };
   });
-  // By the keyboard, so that no pointer has the tile lifted or pressed.
-  const from = await tile(page, 'email').boundingBox();
   await door(page, 'email').press('Enter');
   await filled(page);
-  const began = await page.evaluate(() => window.began);
+  const { began, from } = await page.evaluate(() => ({ began: window.began, from: window.tile }));
   for (const side of ['x', 'y', 'width', 'height']) expect(Math.abs(began[side] - from[side]), side).toBeLessThan(2);
 
   const panel = await dialog(page).boundingBox();

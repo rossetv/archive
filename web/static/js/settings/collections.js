@@ -409,7 +409,7 @@ export const panel = {
             list: hinted ? 'accepted-addresses' : null, autocomplete: 'off', oninput: (e) => { into.value = e.target.value; },
           }), ...(hinted ? [h('datalist', { id: 'accepted-addresses' }, accepted.map((a) => h('option', { value: a })))] : []));
         } else if (manage) {
-          held.replaceChildren(menu('Who', [['', 'Choose a person'], ...people.filter((x) => !x.invited).map((x) => [String(x.id), x.name])], into.user,
+          held.replaceChildren(menu('Who', [['', 'Choose a person'], ...people.map((x) => [String(x.id), x.name])], into.user,
             (v) => { into.user = v; }, ''));
         } else {
           held.replaceChildren(h('input', { class: 'field', readonly: true, 'aria-label': 'Who', value: rule?.user?.name || 'A removed person' }));

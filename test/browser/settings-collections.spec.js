@@ -752,3 +752,14 @@ test('a new name that was refused stays until it is asked about', async ({ page,
   await leaving(page).getByRole('button', { name: 'Leave' }).click();
   await expect(name).toHaveValue('Household');
 });
+
+test('“Added by” offers somebody who has not signed in yet', async ({ page }) => {
+  await household(page);
+  await call(page, 'POST', '/api/users', { name: 'Not Yet', email: 'not.yet@example.com', group_ids: [] });
+  await open(page);
+  const form = panelOf(page).locator('form.route-add');
+  await form.getByRole('combobox', { name: 'Kind' }).selectOption({ label: 'Added by' });
+  await form.getByRole('combobox', { name: 'Who' }).selectOption({ label: 'Not Yet' });
+  await form.getByRole('button', { name: 'Add' }).click();
+  await expect(rows(page).first()).toContainText('Anything Not Yet adds');
+});

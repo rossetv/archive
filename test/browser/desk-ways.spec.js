@@ -14,6 +14,14 @@ const button = (scope, name) => scope.getByRole('button', { name, exact: true })
 const at = (page, hash) => expect.poll(() => page.evaluate(() => location.hash)).toBe(hash);
 const desk = (page) => page.getByRole('heading', { level: 1, name: 'Activity' });
 const cross = (page) => button(grown(page), 'Close').click();
+// The way into the pile from the note that asks on the Library.
+const elsewise = (page) => button(page.locator('.l-note'), 'Something else…');
+async function openFromNote(page) {
+  await expect(elsewise(page)).toBeVisible();
+  // A press this soon after a question appears is ignored.
+  await ready(page);
+  await elsewise(page).click();
+}
 
 // Papers the AI could not read, so that they wait for a look.
 async function unread(page, standin, count) {
@@ -110,22 +118,33 @@ test('a document’s notice of why it waits opens the pile at it, and leads back
   await at(page, `#/doc/${id}`);
 });
 
-test('the upload tray opens the pile at its file, and leads back to the Library or to the desk', async ({ page, standin }) => {
+test('a file just added opens the pile from the Library and from the tray, and each leads back', async ({ page, standin }) => {
   await standin.control('/ai', { mode: 'error400' });
   await page.goto('/#/library');
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: /^(Upload|Add)$/ }).first().click();
   await (await chooser).setFiles(newPDF(standin));
-  const review = page.getByRole('link', { name: /^Review / });
-  await review.click();
+  // The Library tells of the file itself: its message leads to the paper, whose question leads to the pile.
+  await page.locator('.toasts').getByRole('button', { name: 'Look', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/^#\/library\?paper=\d+$/);
+  const paper = await page.evaluate(() => location.hash);
+  const id = paper.split('=')[1];
+  const fill = button(page.locator('.l-note[data-at="view"]'), 'Fill it in');
+  await expect(fill).toBeVisible();
+  // A press this soon after a question appears is ignored.
+  await ready(page);
+  await fill.click();
+  await at(page, `#/review/${id}`);
   await expect(grown(page)).toBeVisible();
-  await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/^#\/review\/\d+$/);
   await cross(page);
-  await at(page, '#/library');
+  await at(page, paper);
 
+  // Elsewhere the tray tells of it.
   await page.evaluate(() => { location.hash = '#/activity'; });
   await expect(desk(page)).toBeVisible();
-  await review.click();
+  // The tray that is leaving can still stand beside the new one.
+  await page.locator('.tray:not(.leaving)').getByRole('link', { name: /^Review / }).click();
+  await at(page, `#/review/${id}`);
   await expect(grown(page)).toBeVisible();
   await page.goBack();
   await expect(grown(page)).toHaveCount(0);
@@ -142,7 +161,7 @@ for (const [name, path] of [['the Library', () => '/library'], ['a document', (i
       await expect(button(page, 'Review')).toBeVisible();
       await page.waitForTimeout(400);
       await button(page, 'Review').click();
-    } else await page.getByRole('button', { name: /^Review \d+$/ }).click();
+    } else await openFromNote(page);
     await expect(button(bar(page), 'Something else…')).toBeVisible();
     await ready(page);
     await button(bar(page), 'Something else…').click();
@@ -252,12 +271,9 @@ test.describe('an old link opened signed out', () => {
   }
 });
 
-test('the Library’s card with nothing to review leads to the desk, and Back returns to the Library', async ({ page }) => {
-  const { documents } = await (await page.request.get('/api/documents?limit=1')).json();
-  const arriving = documents.map((d) => ({ ...d, status: 'processing' }));
-  await page.route('**/api/arrivals', (route) => route.fulfill({ json: { processing: arriving, processing_total: 1, needs_look: [], needs_look_total: 0 } }));
+test('Back from Activity, reached from the Library, returns to the Library', async ({ page }) => {
   await page.goto('/#/library');
-  await page.locator('.arrivals').getByRole('link', { name: 'Activity' }).click();
+  await page.locator('.nav a[href="#/activity"]').filter({ visible: true }).click();
   await expect(desk(page)).toBeVisible();
   await page.goBack();
   await at(page, '#/library');

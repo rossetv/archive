@@ -77,7 +77,7 @@ func TestAWaitingPaperThatShowsItsOrderIsReleasedOnce(t *testing.T) {
 	e.exec(t, `INSERT INTO senders (id, name) VALUES (1, 'Acme Energy'), (2, 'Globex Water')`)
 	const (
 		stamp = "RECEIVED 04/02/2022 by post"
-		shows = stamp + "\nYour visit of 4 February 2022"
+		shows = stamp + "\nRECEIVED 15/02/2022 by post"
 		asked = "needs_look 2022-04-02"
 		date  = `{"field":"date","why":"The date reads two ways","others":[{"value":"2022-02-04"}]}`
 	)
@@ -108,6 +108,7 @@ func TestAWaitingPaperThatShowsItsOrderIsReleasedOnce(t *testing.T) {
 		"a date of Archive's":     paper(shows, history(`NULL, 0, 'date', NULL`)),
 	}
 	kept := map[string]int64{
+		"a date in words on it":         paper(stamp + "\nTax year to 4 February 2022"),
 		"nothing on it settles it":      paper(stamp),
 		"a tag in doubt too":            paper(shows, `UPDATE documents SET doubts = json_insert(doubts, '$[#]', json('{"field":"tag","why":"Two fit"}')) WHERE id = ?1`),
 		"a job to file it":              paper(shows, job("classify")),
@@ -180,23 +181,24 @@ func TestAWaitingPaperThatShowsItsOrderIsReleasedOnce(t *testing.T) {
 		t.Errorf("the second run wrote history: %s lines, were %s", got, lines)
 	}
 
-	// Cut off, it carries on at the next start and repeats nothing.
-	before := paper(shows)
-	e.exec(t, `INSERT INTO date_order_due VALUES (?), (?)`, later, before)
-	e.exec(t, `CREATE TRIGGER cut BEFORE INSERT ON history WHEN NEW.document_id = `+fmt.Sprint(before)+` BEGIN SELECT RAISE(ABORT, 'cut off'); END`)
-	if err := release(ctx); err == nil {
+	// Cut off, it carries on at the next start. One that cannot be filed keeps neither the others nor the start.
+	fails, last := paper(shows), paper(shows)
+	e.exec(t, `INSERT INTO date_order_due VALUES (?), (?), (?)`, later, fails, last)
+	cut, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := release(cut); err == nil {
 		t.Error("a release that was cut off says it is done")
 	}
-	if got := state(before); got != asked {
-		t.Errorf("the one it was cut off at: %q, want still asked", got)
-	}
-	e.exec(t, `DROP TRIGGER cut`)
+	e.exec(t, `CREATE TRIGGER fails BEFORE INSERT ON history WHEN NEW.document_id = `+fmt.Sprint(fails)+` BEGIN SELECT RAISE(ABORT, 'no'); END`)
 	if err := release(ctx); err != nil {
-		t.Fatal(err)
+		t.Errorf("one paper stops the start: %v", err)
 	}
-	for _, id := range []int64{later, before} {
-		if got, n := state(id), e.str(t, `SELECT COUNT(*) FROM history WHERE document_id = ? AND field = 'date'`, id); got != "ready 2022-02-04" || n != "1" {
-			t.Errorf("after a cut: %q with %s lines, want released once", got, n)
+	for id, want := range map[int64]string{later: "ready 2022-02-04", fails: asked, last: "ready 2022-02-04"} {
+		if got := state(id); got != want {
+			t.Errorf("after a cut paper %d is %q, want %q", id, got, want)
 		}
+	}
+	if n := e.str(t, `SELECT COUNT(*) FROM date_order_due`); n != "0" {
+		t.Errorf("%s papers left to look at", n)
 	}
 }

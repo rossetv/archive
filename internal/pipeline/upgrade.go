@@ -34,45 +34,62 @@ func ReleaseDates(ctx context.Context, d *db.DB, now time.Time) error {
 	if err := releaseMissing(ctx, d, now); err != nil {
 		return err
 	}
-	for {
-		more, err := releaseOrder(ctx, d, now)
-		if err != nil || !more {
-			return err
-		}
-	}
+	return releaseOrders(ctx, d, now)
 }
 
-// releaseOrder looks at the next document that may show whether its date is day
-// or month first, and reports whether there was one. Each is a transaction of
-// its own, so that a stop loses none and repeats none.
-func releaseOrder(ctx context.Context, d *db.DB, now time.Time) (more bool, err error) {
-	err = d.Write(ctx, func(tx *sql.Tx) error {
+// releaseOrders files the documents that show whether their date is day or month
+// first. Each is a transaction of its own, so that a stop loses none and repeats
+// none, and one that fails goes on waiting and holds up neither the rest nor the start.
+func releaseOrders(ctx context.Context, d *db.DB, now time.Time) error {
+	due, err := dueForOrder(ctx, d)
+	if err != nil {
+		return err
+	}
+	for _, id := range due {
+		looked := func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `DELETE FROM date_order_due WHERE document_id = ?`, id)
+			return err
+		}
+		err := d.Write(ctx, func(tx *sql.Tx) error {
+			if err := looked(tx); err != nil {
+				return err
+			}
+			var untouched bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM documents d WHERE d.id = ? AND `+dateUntouched+`)`,
+				id, int64(classify.FieldDate)).Scan(&untouched); err != nil || !untouched {
+				return err
+			}
+			return store.SettlePrintedOrder(ctx, tx, system.Principal(), id, now)
+		})
+		if err == nil {
+			continue
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		// Not the error, which may quote the document.
+		slog.Warn("could not tell the order of a document's date", "document", id)
+		if err := d.Write(ctx, looked); err != nil {
+			slog.Warn("could not take a document off the list of dates to look at", "document", id, "err", err)
+		}
+	}
+	return nil
+}
+
+func dueForOrder(ctx context.Context, d *db.DB) (ids []int64, err error) {
+	rows, err := d.R.QueryContext(ctx, `SELECT document_id FROM date_order_due ORDER BY document_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
 		var id int64
-		err := tx.QueryRowContext(ctx, `SELECT document_id FROM date_order_due ORDER BY document_id LIMIT 1`).Scan(&id)
-		if more = err == nil; errors.Is(err, sql.ErrNoRows) {
-			return nil
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
 		}
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM date_order_due WHERE document_id = ?`, id); err != nil {
-			return err
-		}
-		var doubts string
-		err = tx.QueryRowContext(ctx, `SELECT d.doubts FROM documents d WHERE d.id = ? AND `+dateUntouched, id, int64(classify.FieldDate)).Scan(&doubts)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if _, err := storedDoubts(doubts); err != nil {
-			slog.Warn("could not read a document's questions", "document", id, "err", err)
-			return nil
-		}
-		return store.SettlePrintedOrder(ctx, tx, system.Principal(), id, now)
-	})
-	return more, err
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func releaseMissing(ctx context.Context, d *db.DB, now time.Time) error {

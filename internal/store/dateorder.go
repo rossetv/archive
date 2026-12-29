@@ -35,10 +35,7 @@ func (f figureDate) read(dayFirst bool) string {
 	return time.Date(f.year, time.Month(month), day, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
 }
 
-var (
-	inFigures = regexp.MustCompile(`([0-9]{1,2})([./-])([0-9]{1,2})([./-])([0-9]{4})`)
-	aWord     = regexp.MustCompile(`\p{L}{3}`)
-)
+var aWord = regexp.MustCompile(`\p{L}{3}`)
 
 // maxFormRunes is more than a stamp or a line of a printed form holds. A longer
 // line is running text, which no other document repeats.
@@ -59,54 +56,62 @@ func formOf(line string) string {
 	return form
 }
 
-// printedDates is the text of a document, for what it shows of its dates.
-type printedDates struct {
-	pages  []string
-	folded []wholeword.Text // of pages, made on first use
-	dates  []figureDate
-}
-
-func datesOf(pages []string) *printedDates {
-	t := &printedDates{pages: pages}
-	for _, page := range pages {
-		for line := range strings.Lines(page) {
-			found := inFigures.FindAllStringSubmatch(line, -1)
-			if found == nil {
+// datesIn finds the dates in figures on a page that keep wants, asked before
+// their line is read more closely, and those alone printed in form unless that is "".
+func datesIn(page, form string, keep func(figureDate) bool) []figureDate {
+	var out []figureDate
+	for line := range strings.Lines(page) {
+		var on []figureDate
+		var printed []string
+		for i := range len(line) {
+			if c := line[i]; c != '/' && c != '.' && c != '-' {
 				continue
 			}
-			whole, form := wholeword.New(line), formOf(line)
-			for _, m := range found {
-				f := figureDate{form: form}
-				f.first, _ = strconv.Atoi(m[1])
-				f.second, _ = strconv.Atoi(m[3])
-				f.year, _ = strconv.Atoi(m[5])
-				low, high := min(f.first, f.second), max(f.first, f.second)
-				if _, _, ok := whole.Find(m[0]); ok && m[2] == m[4] && low >= 1 && low <= 12 && high <= 31 {
-					t.dates = append(t.dates, f)
-				}
+			if f, as, ok := figuresAt(line, i); ok && keep(f) {
+				on, printed = append(on, f), append(printed, as)
+			}
+		}
+		if on == nil {
+			continue
+		}
+		of := formOf(line)
+		if form != "" && of != form {
+			continue
+		}
+		whole := wholeword.New(line)
+		for i, f := range on {
+			if _, _, ok := whole.Find(printed[i]); ok {
+				f.form = of
+				out = append(out, f)
 			}
 		}
 	}
-	return t
+	return out
 }
 
-// says reports whether the text prints the date in a way that reads only one
-// way: with the month's name, or the year first.
-func (t *printedDates) says(date string) bool {
-	if t.folded == nil {
-		for _, page := range t.pages {
-			t.folded = append(t.folded, wholeword.New(page))
+// figuresAt is the date in figures whose first separator is byte i of the line,
+// and how it is printed.
+func figuresAt(line string, i int) (f figureDate, printed string, ok bool) {
+	digits := func(from, most int) int {
+		n := 0
+		for n < most && from+n < len(line) && line[from+n] >= '0' && line[from+n] <= '9' {
+			n++
 		}
+		return n
 	}
-	d, err := time.Parse(time.DateOnly, date)
-	if err != nil {
-		return false
+	start := i
+	for start > 0 && start > i-2 && line[start-1] >= '0' && line[start-1] <= '9' {
+		start--
 	}
-	year := strconv.Itoa(d.Year())
-	forms := wholeword.Prepare(slices.DeleteFunc(dateForms(d), func(f string) bool {
-		return !strings.HasPrefix(f, year) && (!strings.HasSuffix(f, year) || !strings.ContainsFunc(f, unicode.IsLetter))
-	}))
-	return slices.ContainsFunc(t.folded, func(page wholeword.Text) bool { _, _, ok := page.FindAny(forms); return ok })
+	next := i + 1 + digits(i+1, 2)
+	if start == i || next == i+1 || next == len(line) || line[next] != line[i] || digits(next+1, 4) < 4 {
+		return f, "", false
+	}
+	f.first, _ = strconv.Atoi(line[start:i])
+	f.second, _ = strconv.Atoi(line[i+1 : next])
+	f.year, _ = strconv.Atoi(line[next+1 : next+5])
+	low, high := min(f.first, f.second), max(f.first, f.second)
+	return f, line[start : next+5], low >= 1 && low <= 12 && high <= 31
 }
 
 // orders are those in which a text shows its dates in figures to be printed.
@@ -117,27 +122,16 @@ func (o orders) has(dayFirst bool) bool { return dayFirst && o.dayFirst || !dayF
 // one is the order where there is only one.
 func (o orders) one() (dayFirst, ok bool) { return o.dayFirst, o.dayFirst != o.monthFirst }
 
-// shows adds what the text says of f: by a part that can be no month, or by
-// printing the date again so that it reads only one way.
-func (t *printedDates) shows(f figureDate, o *orders) {
-	switch {
-	case f.first > 12:
-		o.dayFirst = true
-	case f.second > 12:
-		o.monthFirst = true
-	case f.first != f.second:
-		day, month := t.says(f.read(true)), t.says(f.read(false))
-		o.dayFirst, o.monthFirst = o.dayFirst || day && !month, o.monthFirst || month && !day
-	}
-}
-
-// showsOf is shows for all the dates printed in one form.
-func (t *printedDates) showsOf(form string, o *orders) {
-	for _, f := range t.dates {
-		if f.form == form {
-			t.shows(f, o)
+// shownBy is what the dates printed in form show, by a part that can be no month.
+// A date in words, or in another form, may be another date.
+func shownBy(dates []figureDate, form string) (o orders) {
+	for _, f := range dates {
+		if form != "" && f.form == form {
+			o.dayFirst = o.dayFirst || f.first > 12
+			o.monthFirst = o.monthFirst || f.second > 12
 		}
 	}
+	return o
 }
 
 // dateQuestion is whether the date of a document is printed day or month first.
@@ -169,9 +163,12 @@ func (e *editor) readQuestion(d *docState) (*dateQuestion, error) {
 	if err != nil {
 		return nil, err
 	}
-	text := datesOf(pages)
+	var dates []figureDate
+	for _, page := range pages {
+		dates = append(dates, datesIn(page, "", func(figureDate) bool { return true })...)
+	}
 	var q *dateQuestion
-	for _, f := range text.dates {
+	for _, f := range dates {
 		if one := f.read(true); one != d.date.String && one != other || f.first > 12 || f.second > 12 {
 			continue
 		}
@@ -187,12 +184,13 @@ func (e *editor) readQuestion(d *docState) (*dateQuestion, error) {
 	if q == nil {
 		return nil, nil
 	}
-	text.shows(q.print, &q.shown)
-	if q.print.form != "" {
-		text.showsOf(q.print.form, &q.shown)
-	}
+	q.shown = shownBy(dates, q.print.form)
 	return q, nil
 }
+
+// unsaid is the reason of a document whose reading was in doubt and did not say
+// of what.
+const unsaid = "The details may be wrong"
 
 // waitsForOrder is the question of a document that waits to be told whether its
 // date is day or month first, else nil. With only, it waits for nothing else.
@@ -221,12 +219,7 @@ func (e *editor) waitsForOrder(d *docState, only bool) (*dateQuestion, error) {
 			return nil, nil
 		}
 		// Its reason may be about something that no question names.
-		set, err := e.attrs()
-		if err != nil {
-			return nil, err
-		}
-		left := classify.Stored(set, d.reason, doubts)
-		if left.Settle(func(string) bool { return true }, func(string) bool { return false }) {
+		if d.reason != doubts[i].Why && d.reason != unsaid {
 			return nil, nil
 		}
 	}
@@ -261,40 +254,32 @@ func (e *editor) learnt(sender sql.NullInt64, form string) (dayFirst, ok bool, e
 	if dayFirst, ok = given.one(); !ok || !asked {
 		return false, false, nil
 	}
-	rows, err := e.tx.QueryContext(e.ctx, `SELECT p.document_id, p.text FROM documents d JOIN pages p ON p.document_id = d.id
-		WHERE d.sender_id = ? ORDER BY p.document_id, p.page`, sender.Int64)
+	rows, err := e.tx.QueryContext(e.ctx, "SELECT p.text FROM documents d JOIN pages p ON p.document_id = d.id WHERE d.sender_id = ?", sender.Int64)
 	if err != nil {
 		return false, false, err
 	}
 	defer func() { _ = rows.Close() }()
-	var doc int64
-	var pages []string
-	for more := true; more; {
-		var id int64
+	against := func(f figureDate) bool { return dayFirst && f.second > 12 || !dayFirst && f.first > 12 }
+	for rows.Next() {
 		var page string
-		if more = rows.Next(); more {
-			if err := rows.Scan(&id, &page); err != nil {
-				return false, false, err
-			}
+		if err := rows.Scan(&page); err != nil {
+			return false, false, err
 		}
-		if id != doc {
-			var shown orders
-			datesOf(pages).showsOf(form, &shown)
-			if shown.has(!dayFirst) {
-				return false, false, nil
-			}
-			doc, pages = id, nil
+		if shownBy(datesIn(page, form, against), form).has(!dayFirst) {
+			return false, false, nil
 		}
-		pages = append(pages, page)
 	}
 	return dayFirst, true, rows.Err()
 }
 
 // tookBack reports whether a person undid what Archive took the date of the
-// document to be, which is then theirs to say.
+// document to be, which is then theirs to say. Undone together with the answer
+// that filed it, it is not.
 func (e *editor) tookBack(id int64) (yes bool, err error) {
-	err = e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history
-		WHERE document_id = ? AND note IS NOT NULL AND batch IS NULL AND undone_at IS NOT NULL)`, id).Scan(&yes)
+	err = e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history h
+		WHERE h.document_id = ? AND h.note IS NOT NULL AND h.undone_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM history a
+			WHERE a.batch = h.batch AND a.document_id <> h.document_id AND a.note IS NULL AND a.field IN ('date', 'confirmed')
+				AND a.undone_at = h.undone_at))`, id).Scan(&yes)
 	return yes, err
 }
 
@@ -330,18 +315,21 @@ func (e *editor) fileInOrder(d *docState, q *dateQuestion, dayFirst bool, becaus
 			return err
 		}
 	}
-	order := "month first"
+	note := readMonthFirst
 	if dayFirst {
-		order = "day first"
+		note = readDayFirst
 	}
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE history SET note = ? WHERE id = (SELECT MAX(id) FROM history WHERE document_id = ? AND field = ?)",
-		"Date read "+order+", "+because, d.id, field); err != nil {
+		note+", "+because, d.id, field); err != nil {
 		return err
 	}
 	return e.finish(d)
 }
 
 const (
+	readDayFirst   = "Date read day first"
+	readMonthFirst = "Date read month first"
+
 	asPrinted  = "as the paper itself shows"
 	asAnswered = "as answered for this sender"
 )
@@ -410,7 +398,8 @@ func (e *editor) orderAnswered(id int64, r api.PatchRequest) (*dateQuestion, err
 		return nil, err
 	}
 	var q *dateQuestion
-	if r.Confirm {
+	// Confirmed over another detail, the date was not what the person looked at.
+	if r.Confirm && (r.Date != nil || r.Seen != nil && r.Seen.Date != nil) {
 		q, err = e.waitsForOrder(d, false)
 	}
 	if err == nil && q == nil && r.Date != nil {
@@ -479,7 +468,8 @@ func (e *editor) learnOrder(id int64, q *dateQuestion) error {
 }
 
 // dateOrder is what the last answer about the document's date filed along with
-// it, counting only what p may see, or nil for nothing.
+// it and still holds, counting only what p may see, or nil for nothing. The
+// answer itself may be undone or put right by now.
 func (s *Store) dateOrder(ctx context.Context, p authz.Principal, id int64) (*api.DateOrder, error) {
 	if !p.Has(authz.Edit) {
 		return nil, nil
@@ -487,10 +477,12 @@ func (s *Store) dateOrder(ctx context.Context, p authz.Principal, id int64) (*ap
 	vis, args := authz.Visible(p, "d", authz.Live)
 	var out api.DateOrder
 	//nolint:gosec // vis is a condition with placeholders
-	err := s.db.R.QueryRowContext(ctx, `SELECT a.batch, a.day_first, COUNT(DISTINCT d.id) FROM date_answers a
-		JOIN history h ON h.batch = a.batch AND h.document_id <> a.document_id AND h.undone_at IS NULL
+	err := s.db.R.QueryRowContext(ctx, `SELECT h.batch, h.note LIKE ? || '%', COUNT(DISTINCT d.id) FROM history a
+		JOIN history h ON h.batch = a.batch AND h.document_id <> a.document_id AND h.note IS NOT NULL AND h.undone_at IS NULL
 		JOIN documents d ON d.id = h.document_id
-		WHERE a.rowid = (SELECT MAX(rowid) FROM date_answers WHERE document_id = ?) AND `+vis+` GROUP BY a.rowid`, append([]any{id}, args...)...).
+		WHERE a.document_id = ? AND a.note IS NULL AND a.field IN ('date', 'confirmed')
+			AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = 'date' AND o.id > h.id AND o.undone_at IS NULL)
+			AND `+vis+` GROUP BY h.batch ORDER BY MAX(a.id) DESC LIMIT 1`, append([]any{readDayFirst, id}, args...)...).
 		Scan(&out.Batch, &out.DayFirst, &out.Others)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

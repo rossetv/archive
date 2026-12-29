@@ -158,18 +158,18 @@ func TestAnAnswerNeitherChangesNorCountsWhatThePersonMayNotSee(t *testing.T) {
 func TestAPaperThatShowsItsOrderIsNotAskedAbout(t *testing.T) {
 	s, id := dated(t), int64(100)
 	for name, c := range map[string]struct{ guess, text, want string }{
-		"the month by name":              {april, stampLine + "\nYour visit of 4 February 2022", isFebruary},
-		"the year first":                 {february, stampLine + "\n2022-04-02 08:15", isApril},
+		"a month over 12 in the form":    {february, stampLine + "\nRECEIVED 04/15/2022 by post", isApril},
+		"the month by name":              {april, stampLine + "\nYour visit of 4 February 2022", waitsApril},
+		"the year first":                 {february, stampLine + "\n2022-04-02 08:15", waitsFebruary},
 		"a day over 12 in the form":      {april, stampLine + "\nRECEIVED 15/02/2022 by post", isFebruary},
 		"on the same line":               {april, "From 04/02/2022 to 28/02/2022", isFebruary},
-		"both by name":                   {april, stampLine + "\n4 February 2022, 2 April 2022", waitsApril},
-		"by name against the form":       {april, stampLine + "\n2 April 2022\nRECEIVED 15/02/2022 by post", waitsApril},
+		"a part over 12 in either place": {april, stampLine + "\nRECEIVED 04/15/2022 by post\nRECEIVED 15/02/2022 by post", waitsApril},
 		"a day over 12 in another form":  {april, stampLine + "\nDue 28/02/2022", waitsApril},
 		"part of a longer number":        {april, stampLine + "\nRECEIVED 15/02/20227 by post", waitsApril},
-		"printed both ways round":        {april, stampLine + "\nSent 02/04/2022\n4 February 2022", waitsApril},
-		"another date by name":           {april, stampLine + "\n5 February 2022", waitsApril},
+		"figures that are no date":       {april, stampLine + "\nRECEIVED 45/02/2022 by post", waitsApril},
+		"two kinds of stroke in one":     {april, "RECEIVED 04/02/2022 by post, 15-02.2022", waitsApril},
+		"printed both ways round":        {april, stampLine + "\nSent 02/04/2022\nRECEIVED 15/02/2022 by post", waitsApril},
 		"not printed in figures":         {april, "4 February 2022", waitsApril},
-		"a year in two figures by name":  {april, stampLine + "\n4 Feb 22", waitsApril},
 		"no word beside any of the days": {april, "04/02/2022\n28/02/2022", waitsApril},
 	} {
 		id++
@@ -261,13 +261,13 @@ func TestAFormWithOneWordAgainstItIsAlwaysAskedAbout(t *testing.T) {
 		},
 		"its own paper put right": date(101, april),
 		"the later paper itself": func(t *testing.T, s *Store) {
-			stamped(t, s, 102, april, stampLine+"\n2 April 2022")
+			stamped(t, s, 102, april, stampLine+"\nRECEIVED 04/15/2022 by post")
 		},
 		"a paper that shows it": func(t *testing.T, s *Store) {
 			stamped(t, s, 120, "2022-04-02", "RECEIVED 04/15/2022 by post", ready)
 		},
 		"one that nobody here sees, in the Trash": func(t *testing.T, s *Store) {
-			stamped(t, s, 120, april, stampLine+"\n2 April 2022", ready, `UPDATE documents SET collection_id = 2, owner_id = 2, trashed_at = 1 WHERE id = ?1`)
+			stamped(t, s, 120, april, stampLine+"\nRECEIVED 04/15/2022 by post", ready, `UPDATE documents SET collection_id = 2, owner_id = 2, trashed_at = 1 WHERE id = ?1`)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -299,6 +299,11 @@ func TestOnlyAPersonsAnswerToTheQuestionIsLearnt(t *testing.T) {
 	for name, say := range map[string]func(s *Store) error{
 		"Claude's":         func(s *Store) error { _, err := s.Edit(ctx, claude, 101, api.PatchRequest{Confirm: true}); return err },
 		"another detail's": func(s *Store) error { _, err := s.Edit(ctx, boss, 101, api.PatchRequest{Title: &title}); return err },
+		"about another detail, that files it": func(s *Store) error {
+			was := "Letter"
+			_, err := s.Edit(ctx, boss, 101, api.PatchRequest{Title: &title, Seen: &api.Seen{Title: &was}, Confirm: true})
+			return err
+		},
 		"a third date": func(s *Store) error {
 			_, err := s.Edit(ctx, boss, 101, api.PatchRequest{Date: &may, Confirm: true})
 			return err
@@ -346,5 +351,144 @@ func TestAnAnswerThatGoesWithItsPaperDoesNotLeaveTheOtherOneStanding(t *testing.
 	exec(t, s, "DELETE FROM documents WHERE id = 102")
 	if now := arrives(t, s, stamped(t, s, 103, april, stampLine)); now != waitsApril {
 		t.Errorf("a later paper is %q", now)
+	}
+}
+
+// takeBack undoes the last entry of this field on a document, alone.
+func takeBack(t *testing.T, s *Store, id int64, field string) {
+	t.Helper()
+	if _, err := s.Undo(context.Background(), boss, one[int64](t, s, "SELECT MAX(id) FROM history WHERE document_id = ? AND field = ? AND undone_at IS NULL", id, field)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAcceptingTheDateThatIsShownIsAnAnswer(t *testing.T) {
+	s, seen := dated(t), april
+	stamped(t, s, 101, april, stampLine)
+	stamped(t, s, 102, february, stampLine)
+	if _, err := s.Edit(context.Background(), boss, 101, api.PatchRequest{Seen: &api.Seen{Date: &seen}, Confirm: true}); err != nil {
+		t.Fatal(err)
+	}
+	if now := filedNow(t, s, 102); now != isApril {
+		t.Errorf("the other is %q", now)
+	}
+}
+
+func TestAPaperTakenBackAloneStaysWithThePersonAndItsAnswerSpeaksAgainstAnOppositeOne(t *testing.T) {
+	s := dated(t)
+	stamped(t, s, 102, april, stampLine)
+	first := answer(t, s, boss, stamped(t, s, 101, april, stampLine), february)
+	takeBack(t, s, 102, "date")
+	stamped(t, s, 104, april, stampLine)
+	if o := answer(t, s, boss, stamped(t, s, 103, april, stampLine), april).DateOrder; o != nil {
+		t.Errorf("the opposite answer filed %+v", o)
+	}
+	if now := filedNow(t, s, 104); now != waitsApril {
+		t.Errorf("after the opposite answer another paper is %q", now)
+	}
+
+	// The same answer again files the others, but not that one, not even with the first answer taken back since.
+	takeBack(t, s, 103, "confirmed")
+	for _, id := range []int64{105, 106} {
+		answer(t, s, boss, stamped(t, s, id, april, stampLine), february)
+		if one, other := filedNow(t, s, 102), filedNow(t, s, 104); one != waitsApril || other != isFebruary {
+			t.Errorf("after the same answer it is %q, want %q, and the other %q, want %q", one, waitsApril, other, isFebruary)
+		}
+		s.Now = func() time.Time { return time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC) }
+		if id == 105 {
+			if _, err := s.UndoBatch(context.Background(), boss, first.DateOrder.Batch); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestAnAnswerTakenBackWholeCanBeGivenAgain(t *testing.T) {
+	s := dated(t)
+	stamped(t, s, 102, april, stampLine)
+	got := answer(t, s, boss, stamped(t, s, 101, april, stampLine), april)
+	if _, err := s.UndoBatch(context.Background(), boss, got.DateOrder.Batch); err != nil {
+		t.Fatal(err)
+	}
+	if o := answer(t, s, boss, 101, february).DateOrder; o == nil || o.Others != 1 || filedNow(t, s, 102) != isFebruary {
+		t.Errorf("date_order = %+v, the other is %q", o, filedNow(t, s, 102))
+	}
+}
+
+func TestTheOthersCanBeTakenBackAfterTheAnsweredPaperChanged(t *testing.T) {
+	ctx := context.Background()
+	date := func(id int64, date string) func(*testing.T, *Store) {
+		return func(t *testing.T, s *Store) {
+			if _, err := s.Edit(ctx, boss, id, api.PatchRequest{Date: &date}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for name, change := range map[string]func(*testing.T, *Store){
+		"undone":          func(t *testing.T, s *Store) { takeBack(t, s, 101, "date") },
+		"corrected":       date(101, april),
+		"another date":    date(101, "2022-05-05"),
+		"answered anew":   func(t *testing.T, s *Store) { takeBack(t, s, 101, "date"); answer(t, s, boss, 101, april) },
+		"one put right":   date(103, "2022-05-05"),
+		"its title alone": func(t *testing.T, s *Store) { takeBack(t, s, 101, "title") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := dated(t)
+			stamped(t, s, 101, april, stampLine)
+			stamped(t, s, 102, april, stampLine)
+			stamped(t, s, 103, april, stampLine)
+			title, feb := "A letter", february
+			if _, err := s.Edit(ctx, boss, 101, api.PatchRequest{Title: &title, Date: &feb, Confirm: true}); err != nil {
+				t.Fatal(err)
+			}
+			change(t, s)
+			want := 2
+			if name == "one put right" {
+				want = 1
+			}
+			doc, err := s.Get(ctx, boss, 101)
+			if err != nil || doc.DateOrder == nil || doc.DateOrder.Others != want || !doc.DateOrder.DayFirst {
+				t.Fatalf("date_order = %+v, %v, want %d others", doc.DateOrder, err, want)
+			}
+			if _, err := s.UndoBatch(ctx, boss, doc.DateOrder.Batch); err != nil {
+				t.Fatal(err)
+			}
+			if now := filedNow(t, s, 102); now != waitsApril {
+				t.Errorf("taken back, the other is %q", now)
+			}
+			if doc, err := s.Get(ctx, boss, 101); err != nil || doc.DateOrder != nil {
+				t.Errorf("still offered: %+v, %v", doc.DateOrder, err)
+			}
+		})
+	}
+}
+
+func TestTheAnswerStandsWhenAnotherDetailGivenWithItIsTakenBack(t *testing.T) {
+	s := dated(t)
+	title, feb := "A letter", february
+	stamped(t, s, 101, april, stampLine)
+	if _, err := s.Edit(context.Background(), boss, 101, api.PatchRequest{Title: &title, Date: &feb, Confirm: true}); err != nil {
+		t.Fatal(err)
+	}
+	takeBack(t, s, 101, "title")
+	if now := arrives(t, s, stamped(t, s, 102, april, stampLine)); now != isFebruary {
+		t.Errorf("a later paper is %q", now)
+	}
+}
+
+func TestAPaperWaitingForAnotherReasonIsNotFiled(t *testing.T) {
+	s, id := dated(t), int64(100)
+	for reason, want := range map[string]string{
+		"The date reads two ways":                                 isFebruary,
+		"The details may be wrong":                                isFebruary,
+		"The date reads two ways and half of the page is cut off": waitsApril,
+		"The date is missing":                                     waitsApril,
+		"":                                                        waitsApril,
+	} {
+		id++
+		stamped(t, s, id, april, stampLine+"\nRECEIVED 15/02/2022 by post", `UPDATE documents SET reason = '`+reason+`' WHERE id = ?1`, `UPDATE documents SET doubt = 1 WHERE id = ?1`)
+		if now := arrives(t, s, id); now != want {
+			t.Errorf("%q: it is %q, want %q", reason, now, want)
+		}
 	}
 }

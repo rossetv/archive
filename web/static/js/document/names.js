@@ -106,7 +106,8 @@ export function offers(input, listId, { look, take }) {
     return false;
   }
   async function enter() {
-    if (lit()) lit().click();
+    // What the failed try offers is no answer to it.
+    if (lit() && !unanswered) lit().click();
     else if (await settle()) take(drawn, word);
   }
 

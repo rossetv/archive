@@ -985,3 +985,30 @@ test('once an Undo is refused, the later look for the one that was lost says not
   });
   expect(said).toEqual([]);
 });
+
+test('an answer found to have arrived does not move on somebody who went back to its paper', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    [1, 2].forEach((id) => w.paper(id));
+    await w.open({});
+    const line = window.fetch;
+    // The answer arrives, and the line goes down before that is heard.
+    w.answer = () => {
+      w.answer = null;
+      Object.assign(w.docs.get(2), { status: 'ready', sender: { id: 2, name: 'Northwind' } });
+      window.fetch = () => Promise.reject(new TypeError('down'));
+      throw new TypeError('lost');
+    };
+    w.s.answer(w.s.on, 'Northwind', false, w.late());
+    await w.until(() => w.toasts.length);
+    w.s.next();
+    await w.until(() => w.show() === '1');
+    w.s.previous();
+    await w.until(() => w.show() === '2');
+    window.fetch = line;
+    dispatchEvent(new Event('online'));
+    await w.until(() => w.toasts.length > 1);
+    await w.rest();
+    return { show: w.show(), said: w.toasts.at(-1).text };
+  });
+  expect(got).toEqual({ show: '2 filed', said: 'Filed from Northwind' });
+});

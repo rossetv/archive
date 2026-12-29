@@ -831,6 +831,8 @@ async function gone(step) {
 // An answer lost with the line down is looked for once it is back. Only reads: nothing is sent without a press.
 function settleLater(step) {
   const mine = R;
+  // Changes once the person turns to anything, this paper again included.
+  const { seq } = mine;
   step.waiting?.();
   const stillAsked = () => R === mine && !mine.ended && cur() === step && !!step.lost;
   step.waiting = whenBack(async () => {
@@ -855,7 +857,9 @@ function settleLater(step) {
     asHeld(step, doc, sent);
     if (step.done) {
       const words = filing(step, title, sent);
-      forward('late');
+      // Somebody who has gone to it since is looking at it, and is not moved on.
+      if (mine.seq === seq) forward('late');
+      else draw();
       toastFiled(step, mine.ctx, words);
       return;
     }

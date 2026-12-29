@@ -1227,3 +1227,32 @@ test('a press tried again is told of when the panel closed before the lists coul
   release();
   await expect(page.getByText('No answer: People.').last()).toBeVisible();
 });
+
+test('a second question about signing somebody out waits for the first', async ({ page, standin, playwright, expectError }) => {
+  const { one, two, g } = await as(playwright, standin, 'alex', async (api) => ({
+    one: await person(api, 'Early Sign', []), two: await person(api, 'Later Sign', []), g: await group(api, 'Signs out'),
+  }));
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  for (const u of [one, two]) {
+    expectError(409, `/api/users/${u.id}`);
+    await page.route(`**/api/users/${u.id}`, async (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      if (u === one) await held;
+      return route.fulfill({ status: 409, json: { error: `Saving signs out ${u.name}.`, new_sign_in: true } });
+    });
+  }
+  await page.goto(`/#/settings/users/${one.id}`);
+  await chip(page, g.name).click();
+  await faceOf(page, 'Later[^,]*').click();
+  await chip(page, g.name).click();
+  const second = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/users/${two.id}`));
+  release();
+  const asked = panel(page).locator('.asked');
+  await expect(asked).toContainText('Early Sign');
+  await second;
+  await quiet(page);
+  await expect(asked).toContainText('Early Sign');
+  await asked.getByRole('button', { name: 'Keep it as it was' }).click();
+  await expect(asked).toContainText('Later Sign');
+});

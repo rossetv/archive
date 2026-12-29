@@ -246,11 +246,18 @@ async function fill(p, arg) {
       title, desc: text, at, onClose: () => {
         asking = null;
         if (!said) leave?.();
+        queueMicrotask(askNext);
       },
     }, (close) => ({
       body: [],
       foot: [button('Keep it as it was', close), button(yes, () => { said = true; close(); act(); }, kind)],
     }));
+  }
+
+  // Questions about signing somebody out wait for whatever question stands, or each would drop the one before it.
+  const owed = [];
+  function askNext() {
+    while (!asking && p.open && owed.length) owed.shift()();
   }
 
   // A button that asks in its own place first. The question stands among what is drawn, so nothing is drawn anew until
@@ -259,7 +266,7 @@ async function fill(p, arg) {
     const el = button(label, () => {
       // Safari leaves a pressed button unfocused, and the keyboard goes back to whatever had it.
       el.focus({ preventScroll: true });
-      asking = dialog(p.ctx, { title, desc, at: el, onClose: () => { asking = null; drawAll(); } }, (close) => {
+      asking = dialog(p.ctx, { title, desc, at: el, onClose: () => { asking = null; drawAll(); queueMicrotask(askNext); } }, (close) => {
         const { note, btn } = submitter(yes, async () => { await act(); close(); }, { danger: true });
         return { body: [note], foot: [button(keep, close), btn] };
       });
@@ -407,7 +414,13 @@ async function fill(p, arg) {
             return true;
           }
           const asked = sent;
-          ask(at, { title: 'Ask for a new way to sign in?', text: e.message, yes: 'Save and sign them out', act: () => send(resource, asked), leave: () => unwish(resource) });
+          owed.push(() => {
+            // Taken back meanwhile, there is nothing left to ask about.
+            if (asked.some((w) => wishes.get(resource).includes(w))) {
+              ask(at, { title: 'Ask for a new way to sign in?', text: e.message, yes: 'Save and sign them out', act: () => send(resource, asked), leave: () => unwish(resource) });
+            }
+          });
+          askNext();
           return true;
         },
       });

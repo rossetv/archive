@@ -384,7 +384,9 @@ function sendersSection(p, data, people) {
         }
         list.draw();
         say(`Let in ${address}`);
-        field.focus({ preventScroll: true });
+        // Not from under somebody typing elsewhere by the time a slow save lands.
+        const at = document.activeElement;
+        if (!at || at === document.body || form.contains(at)) field.focus({ preventScroll: true });
       };
       return saveNow(p, 'mail', (copy) => { copy.senders.push({ address, user: { id: Number(as) } }); }, { at: add, done });
     },

@@ -63,6 +63,22 @@ test('a mailbox that fails its test saves nothing, and saving it anyway says onl
 test.describe('saved', () => {
   test.use({ ownStandin: true });
 
+  test('an address saved late takes the keyboard from nobody', async ({ page }) => {
+    let land;
+    const held = new Promise((resolve) => { land = resolve; });
+    await page.route('**/api/settings/mail', async (route) => {
+      if (route.request().method() === 'PUT') await held;
+      await route.fallback();
+    });
+    await open(page);
+    await field(page, 'Another address').fill('late@example.com');
+    await field(page, 'Another address').press('Enter');
+    await forged(page).focus();
+    land();
+    await expect(addresses(page).filter({ hasText: 'late@example.com' })).toBeVisible();
+    await expect(forged(page)).toBeFocused();
+  });
+
   test('an address is added for a person and removed again, and the switch beside it sends none of a half-typed one', async ({ page }) => {
     const sent = saves(page);
     await open(page);

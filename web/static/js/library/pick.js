@@ -574,7 +574,7 @@ function finder(anchorEl, { a, heading, hint, rows, top = 7, counts = true, crea
   let timer;
   let latest = 0;
   let drawn = null; // the text the rows stand for
-  let sure = false; // whether the first of them is just what was typed
+  let sure = false; // whether the first of them is just what was typed, or all there is to choose
   let enter = 0; // the Enter that may still choose: typing or another Enter ends it
   const hit = (lead, label, count, fn) => h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); fn(); } },
     lead, h('span', null, label), counts && count != null && h('span', { class: 'c' }, fmtN(count)));
@@ -612,11 +612,11 @@ function finder(anchorEl, { a, heading, hint, rows, top = 7, counts = true, crea
       fresh && hit(icon('plus', 's'), `Add “${typed}”`, null, () => create(typed)),
       !values.length && !fresh && h('p', { class: 'm-title' }, typed ? 'Nothing matches.' : 'Nothing yet.'));
     drawn = typed;
-    sure = Boolean(typed) && (values.length ? exact(values[0]) : Boolean(fresh));
+    sure = Boolean(typed) && (values.length ? exact(values[0]) || (values.length === 1 && !fresh) : Boolean(fresh));
     raise(anchorEl);
   };
-  // Enter takes at once only what was typed, or the adding of it where that is all there is. A row that merely holds
-  // the words gets the keyboard, for a second Enter.
+  // Enter takes at once only what was typed, or what is offered where that is one thing. A row that merely holds the
+  // words, beside others or the adding of them, gets the keyboard, for a second Enter.
   const takeFirst = async () => {
     const typed = input.value.trim();
     if (!typed) return;

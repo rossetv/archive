@@ -825,4 +825,22 @@ test.describe('Enter before the list has caught up with what was typed', () => {
     await expect(menu(page)).toContainText('Nothing matches.');
     expect(sent).toEqual([]);
   });
+
+  test('taking off takes the one match left, where nothing else is offered', async ({ page }) => {
+    await tags(page);
+    // With a picked paper not loaded, every tag there is is offered.
+    await page.route('**/library/pick.js', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replace('rows: field ? named(field, sendable()) : null', 'rows: null') });
+    });
+    await open(page);
+    await pickCards(page, 0);
+    await button(page, 'More').click();
+    await item(page, 'Remove a tag…').click();
+    const field = menu(page).getByRole('searchbox');
+    await field.fill('Van');
+    await expect(item(page, 'Taxes')).toHaveCount(0);
+    await field.press('Enter');
+    await expect.poll(() => sent).toMatchObject([{ op: 'remove_tag', value: { id: 4 } }]);
+  });
 });

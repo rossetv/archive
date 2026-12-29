@@ -260,3 +260,75 @@ func TestUndoTakesBackAnIBANThatAPaperTaught(t *testing.T) {
 		t.Errorf("IDs after both undos = %q", got)
 	}
 }
+
+func TestAnIBANGoesWithTheLastPaperThatUsedIt(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		teacherFirst, byHand bool
+		want                 string
+	}{
+		"the teaching paper undone first": {true, false, "12345678"},
+		"the teaching paper undone last":  {false, false, "12345678"},
+		"added in Settings since":         {true, true, "12345678,GB65 ACME 0000 0012 3456 78"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 2)
+			e.on(t, "account")
+			e.account(t, "12345678")
+			e.fake.set("account", idAnswer(testIBAN))
+			papers := []int64{e.file(t, "Account "+testIBAN), e.file(t, "Again "+testIBAN)}
+			if !c.teacherFirst {
+				slices.Reverse(papers)
+			}
+			if c.byHand {
+				e.exec(t, `UPDATE attribute_ids SET by_hand = 1 WHERE shown = ?`, testIBAN)
+			}
+			e.undoAccount(t, papers[0])
+			if got := e.ids(t); got != "12345678,"+testIBAN {
+				t.Errorf("IDs while a paper prints it = %q", got)
+			}
+			e.undoAccount(t, papers[1])
+			if got := e.ids(t); got != c.want {
+				t.Errorf("IDs with both undone = %q", got)
+			}
+		})
+	}
+}
+
+func TestPuttingBackAPaperThatTaughtAnIBANReturnsItToTheAccount(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.account(t, "12345678")
+	e.fake.set("account", idAnswer(testIBAN))
+	paper := e.file(t, "Account "+testIBAN)
+	e.undoAccount(t, paper) // the undo, written down as Claude's is
+	e.undoAccount(t, paper) // and the undo of that
+	if got := e.str(t, `SELECT group_concat(v.name) FROM document_values j JOIN attribute_values v ON v.id = j.value_id WHERE j.document_id = ?`, paper); got != "12345678" {
+		t.Errorf("on %q", got)
+	}
+	if got := e.ids(t); got != "12345678,"+testIBAN {
+		t.Errorf("IDs = %q", got)
+	}
+}
+
+func (e *env) ids(t *testing.T) string {
+	t.Helper()
+	return e.str(t, `SELECT COALESCE(group_concat(shown), '') FROM (SELECT shown FROM attribute_ids ORDER BY value_id, norm)`)
+}
+
+// undoAccount takes back the newest change of the paper's account, and writes
+// that down, so that it can be taken back in turn.
+func (e *env) undoAccount(t *testing.T, doc int64) {
+	t.Helper()
+	var entry int64
+	if _, err := fmt.Sscan(e.str(t, `SELECT MAX(id) FROM history WHERE document_id = ? AND field = 'account'`, doc), &entry); err != nil {
+		t.Fatal(err)
+	}
+	claude := e.alex
+	claude.ViaClaude = true
+	if _, _, err := store.New(e.db).UndoAsOne(context.Background(), claude, entry); err != nil {
+		t.Fatal(err)
+	}
+}

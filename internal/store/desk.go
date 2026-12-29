@@ -76,8 +76,8 @@ func (s *Store) Desk(ctx context.Context, p authz.Principal, today string) (api.
 	return out, nil
 }
 
-// coming sets the dates of the twelve months from today on, the same day a year
-// on included, of every date attribute that is on, read
+// coming sets the dates of the twelve months from today on, without the same day a
+// year on, which would be shown like today. It reads every date attribute that is on,
 // from the papers p may see.
 func (s *Store) coming(ctx context.Context, p authz.Principal, set attributes.Set, today string, out *api.DeskResponse) error {
 	dated := map[int64]attributes.Attribute{}
@@ -97,8 +97,8 @@ func (s *Store) coming(ctx context.Context, p authz.Principal, set attributes.Se
 	where, args := query.Where(p, query.Filter{Which: authz.Live}, "d", query.FacetNone)
 	// Read from the dates, of which only the year ahead is wanted.
 	from := " FROM document_details x CROSS JOIN documents d ON d.id = x.document_id" +
-		" WHERE x.attribute_id IN (SELECT value FROM json_each(?)) AND x.text BETWEEN ? AND date(?, '+1 year') AND " + where
-	args = append([]any{string(list), today, today}, args...)
+		" WHERE x.attribute_id IN (SELECT value FROM json_each(?)) AND x.text BETWEEN ? AND date(?, '+1 year', CASE substr(?, 6) WHEN '02-29' THEN '+0 days' ELSE '-1 day' END) AND " + where
+	args = append([]any{string(list), today, today, today}, args...)
 	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*)"+from, args...).Scan(&out.ComingTotal); err != nil {
 		return err
 	}

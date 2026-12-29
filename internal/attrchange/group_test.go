@@ -146,3 +146,25 @@ func TestSavesWithALaterOneOfTheSameSettingNotAmongThemAreRefused(t *testing.T) 
 	}
 	w.want(`SELECT rule, (SELECT COUNT(undone_at) FROM attribute_changes) FROM attributes WHERE key = '`+key+`'`, "A tint.|0")
 }
+
+func TestOnlyTheOldestNameOfSeveralSavesHasToBeFree(t *testing.T) {
+	w := newWorld(t)
+	key := w.add("Hue", attributes.Text)
+	saves := []string{
+		w.save(key, attrchange.Patch{Name: ptr("Tone")}),
+		w.save(key, attrchange.Patch{Name: ptr("Tint")}),
+	}
+	w.add("Tone", attributes.Text)
+	if n, err := w.undoSaves(saves...); err != nil || n != 2 {
+		t.Fatalf("got %d, %v", n, err)
+	}
+	w.want(`SELECT name FROM attributes WHERE key = '`+key+`'`, "Hue")
+}
+
+func TestWhereAnAttributeWasUsedIsKeptWhenItIsUsedEverywhere(t *testing.T) {
+	w := newWorld(t)
+	key := w.add("Hue", attributes.Text)
+	w.patch(key, attrchange.Patch{Everywhere: ptr(false), Collections: &[]int64{2}})
+	w.patch(key, attrchange.Patch{Everywhere: ptr(true)})
+	w.want(`SELECT old ->> 'collections', new ->> 'collections' FROM attribute_changes ORDER BY id DESC LIMIT 1`, "[2]|[2]")
+}

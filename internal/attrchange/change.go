@@ -277,7 +277,8 @@ func (s *Service) difference(ctx context.Context, tx *sql.Tx, p authz.Principal,
 		return nil, nil, refuse("Choose at least one collection, or choose all of them.")
 	}
 	flag(a.Everywhere, &everywhere, &old.Everywhere, &new.Everywhere)
-	if !slices.Equal(collections, a.Collections) {
+	// Where it was used is kept too when only everywhere changes, to be shown.
+	if old.Everywhere != nil || !slices.Equal(collections, a.Collections) {
 		was := append([]int64{}, a.Collections...)
 		now := append([]int64{}, collections...)
 		old.Collections, new.Collections, any = &was, &now, true

@@ -30,7 +30,7 @@ func (s *Service) Undoable(ctx context.Context, q querier, batches []string) (ma
 }
 
 // UndoableTogether is Undoable for changes to be undone in one go, newest first:
-// one does not wait for a later one that is among them and can be undone.
+// each is judged as those of them before it that can be undone will leave things.
 func (s *Service) UndoableTogether(ctx context.Context, q querier, batches []string) (map[string]string, error) {
 	return s.undoable(ctx, q, batches, true)
 }
@@ -51,11 +51,12 @@ func (s *Service) undoable(ctx context.Context, q querier, batches []string, tog
 	gone := map[int64]bool{}
 	for _, c := range entries {
 		var no *Refusal
-		switch err := f.stops(c, gone); {
+		switch err := f.stops(c, gone, false); {
 		case err == nil:
 			out[c.Batch] = ""
 			if together {
 				gone[c.id] = true
+				f.undoes(c)
 			}
 		case !errors.As(err, &no):
 			return nil, err
@@ -64,6 +65,22 @@ func (s *Service) undoable(ctx context.Context, q querier, batches []string, tog
 		}
 	}
 	return out, nil
+}
+
+// undoes leaves the set as the undo of c will, as far as stops reads it: the
+// names and what is deleted.
+func (f facts) undoes(c entry) {
+	a := &f.set[slices.IndexFunc(f.set, func(a attributes.Attribute) bool { return a.ID == c.attribute })]
+	switch c.Action {
+	case actionAdd, actionPutBack:
+		a.DeletedAt = c.At.Unix()
+	case actionEdit:
+		if c.Old.Name != nil {
+			a.Name = *c.Old.Name
+		}
+	case actionDelete, actionMerge:
+		a.DeletedAt = 0
+	}
 }
 
 // entries are the changes recorded under the batches, newest first.
@@ -146,8 +163,9 @@ func (f facts) attribute(id int64) attributes.Attribute {
 }
 
 // stops is the refusal an undo of c meets, or nil, taking the changes in gone as
-// undone already. What depends on who asks is left to the undo.
-func (f facts) stops(c entry, gone map[int64]bool) error {
+// undone already. What depends on who asks is left to the undo. With anyName an
+// edit's old name is not looked at.
+func (f facts) stops(c entry, gone map[int64]bool, anyName bool) error {
 	switch {
 	case c.Action == actionUndo:
 		return refuse("An undo cannot be undone.")
@@ -165,7 +183,7 @@ func (f facts) stops(c entry, gone map[int64]bool) error {
 		if a.DeletedAt != 0 {
 			return refuse("“%s” is deleted. Bring it back in Activity first.", a.Name)
 		}
-		if c.Old.Name != nil {
+		if c.Old.Name != nil && !anyName {
 			return free(f.set, a.ID, *c.Old.Name)
 		}
 	case actionDelete, actionMerge:

@@ -108,13 +108,19 @@ func (s *Service) UndoEditsIn(ctx context.Context, tx *sql.Tx, p authz.Principal
 	ids := make([]int64, len(open))
 	// Newest first, so that the oldest has the last word.
 	for i, c := range open {
-		if err := f.stops(c, gone); err != nil {
+		// The names in between are never taken: only the oldest is brought back.
+		if err := f.stops(c, gone, true); err != nil {
 			return 0, err
 		}
 		old.takeFrom(c.Old)
 		ids[i] = c.id
 	}
 	a := f.attribute(saves[0].attribute)
+	if old.Name != nil {
+		if err := free(f.set, a.ID, *old.Name); err != nil {
+			return 0, err
+		}
+	}
 	if err := s.unedit(ctx, tx, f.set, a, old); err != nil {
 		return 0, err
 	}
@@ -147,7 +153,7 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, set a
 	if err != nil {
 		return err
 	}
-	if err := f.stops(c, nil); err != nil {
+	if err := f.stops(c, nil, false); err != nil {
 		return err
 	}
 	i := slices.IndexFunc(set, func(a attributes.Attribute) bool { return a.ID == c.attribute })

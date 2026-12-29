@@ -54,8 +54,8 @@ const waiting = () => sit.steps.filter((s) => !s.done && !s.others);
 const inputs = () => [...(box?.querySelectorAll('input') ?? [])];
 const paperOf = (step) => step.docs[0];
 
-// The paper in front, its place ("1 of 3") and those behind it, or null. Until what waits has been read, the one the
-// desk was left with, so that nothing moves.
+// The paper in front, which of its questions is asked, its place ("1 of 3") and those behind it, or null. Until what
+// waits has been read, the one the desk was left with, so that nothing moves.
 export function asking() {
   const step = sit?.step;
   if (!step && awaited()) return T.deskHeld?.front ?? null;
@@ -66,7 +66,7 @@ export function asking() {
   // The page the question is about, which is known once the paper has been read.
   const doubt = step.data?.doubts[step.at];
   const page = doubt ? Math.min(doubtPage(doubt), step.data.doc.pages || 1) : 1;
-  return { paper: paperOf(step), page, place: open > 1 ? `1 of ${open}` : 'The last one', behind: [...step.docs.slice(1), ...rest.map(paperOf)] };
+  return { paper: paperOf(step), at: step.at, page, place: open > 1 ? `1 of ${open}` : 'The last one', behind: [...step.docs.slice(1), ...rest.map(paperOf)] };
 }
 
 // Whether what waits is still to be read, so that nobody knows yet what is asked.

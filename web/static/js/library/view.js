@@ -71,6 +71,8 @@ function build(host) {
   const turn = (by, name, glyph) => h('button', { type: 'button', class: ['icon-btn', 'glass', 'l-view-turn', by < 0 ? 'l-view-prev' : 'l-view-next'], 'aria-label': name, 'data-nav': true, disabled: true, onclick: () => step(by) }, icon(glyph));
   const v = {
     host, opener, id: null, way: 0, gone: new Set(), left: false, doc: null, row: null, pile: null, paged: '', error: '',
+    // By paper: the question first seen beside it, and the page of a later one.
+    first: new Map(), turned: new Map(),
     count: h('span', { class: 'l-view-count', 'aria-live': 'polite' }),
     cross: h('button', { type: 'button', class: 'icon-btn l-view-cross', 'aria-label': 'Close', 'data-nav': true, onclick: () => closePaper() }, icon('close')),
     title: h('h2', { id: 'l-view-title' }),
@@ -104,11 +106,9 @@ function build(host) {
   }
   // The list may arrive, and the counts with it, after the paper is up.
   // Its row, with the page the words are on, may be in the list alone.
-  // The note beside the paper may ask its next question, which is about a page of its own.
   v.watch = new MutationObserver((seen) => {
     if (up !== v) return;
-    const asked = seen.some((m) => m.target === v.ask.firstElementChild) && asking();
-    if (asked && asked.paper.id === v.id) v.asked = asked.page;
+    if (seen.some((m) => m.target === v.ask.firstElementChild)) follow(v);
     v.row = rowOf(v.id) ?? v.row;
     controls();
     fill();
@@ -279,7 +279,7 @@ function show(id, way) {
   const v = up;
   const same = v.id === id;
   v.id = id;
-  if (!same) Object.assign(v, { doc: null, row: rowOf(id), pile: null, error: '', asked: 0 });
+  if (!same) Object.assign(v, { doc: null, row: rowOf(id), pile: null, error: '' });
   controls();
   fill();
   if (way && !still()) v.paper.animate([{ transform: `translateX(${way * MOTION.turn.by}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: MOTION.turn.ms, easing: spring() });
@@ -330,9 +330,17 @@ function passOver(v, id, way) {
 // The words matched in a search are on this page.
 const pageOfMatch = (row) => row?.match?.page || 1;
 
+// The first question seen beside a paper leaves it on the page it was opened on; another turns it to its own.
+function follow(v) {
+  const asked = asking();
+  if (asked?.paper.id !== v.id) return;
+  if (!v.first.has(v.id)) v.first.set(v.id, asked.at);
+  else if (v.turned.has(v.id) || asked.at !== v.first.get(v.id)) v.turned.set(v.id, asked.page);
+}
+
 function picture(v, d) {
   const at = T.at?.id === v.id ? T.at : null;
-  const page = v.asked || at?.page || pageOfMatch(v.row);
+  const page = v.turned.get(v.id) || at?.page || pageOfMatch(v.row);
   const shown = d && d.status !== 'processing' && d.cause !== 'locked' && d.pages > 0;
   const key = `${v.id} ${d?.pages || 0} ${shown ? page : d?.cause || d?.status || ''}`;
   if (v.paged === key) return;
@@ -489,6 +497,7 @@ function fill() {
     const box = note(v.doc, { at: 'view' });
     v.ask.append(box);
     v.watch.observe(box, { childList: true });
+    if (!v.first.has(v.id)) follow(v);
   } else homeNote(v);
 }
 

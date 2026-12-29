@@ -578,6 +578,34 @@ test('the large paper turns to the page of the next question', async ({ page }) 
   await view.getByRole('button', { name: 'North Power' }).click();
   await expect(view.getByRole('button', { name: 'Another date…' })).toBeVisible();
   await expect(picture).toHaveAttribute('src', /\/pages\/1\?/);
+  // It is still there for who steps to the next paper and back.
+  await view.getByRole('button', { name: 'Next paper' }).click();
+  await expect(view.locator('.l-view-count')).toHaveText(/^2 of/);
+  await view.getByRole('button', { name: 'Previous paper' }).click();
+  await expect(view.locator('.l-view-count')).toHaveText(/^1 of/);
+  await expect(view.getByRole('button', { name: 'Another date…' })).toBeVisible();
+  await expect(picture).toHaveAttribute('src', /\/pages\/1\?/);
+});
+
+test('a waiting paper opened from a search stays on the page of the words until its next question', async ({ page }) => {
+  await doubts(page, { field: 'sender', page: 1, others: [{ value: 'North Power' }, { value: 'South Power' }] },
+    { field: 'date', page: 1, others: [{ value: '2026-01-02' }, { value: '2026-02-03' }] });
+  await page.route(/\/api\/documents\?/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const d of json.documents) if (d.match) Object.assign(d, { pages: 2, match: { ...d.match, page: 2 } });
+    await route.fulfill({ response, json });
+  });
+  await page.goto('/#/library?q=refund');
+  await page.locator('.l-open .l-card', { hasText: 'Refund letter' }).click();
+  const view = page.getByRole('dialog');
+  const picture = view.locator('.l-view-paper img:not(.page-soft)');
+  await expect(view.getByRole('button', { name: 'North Power' })).toBeVisible();
+  await ready(page);
+  await expect(picture).toHaveAttribute('src', /\/pages\/2\?/);
+  await view.getByRole('button', { name: 'North Power' }).click();
+  await expect(view.getByRole('button', { name: 'Another date…' })).toBeVisible();
+  await expect(picture).toHaveAttribute('src', /\/pages\/1\?/);
 });
 
 test('a question that names no page shows the first', async ({ page }) => {

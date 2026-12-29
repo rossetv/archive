@@ -120,6 +120,15 @@ func pageText(t *testing.T, d *Doc) string {
 	return text.Kept
 }
 
+func added(t *testing.T, d *Doc) bool {
+	t.Helper()
+	text, err := d.PageText(context.Background(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text.Added
+}
+
 func picture(t *testing.T, d *Doc) image.Image {
 	t.Helper()
 	data, _, _, err := d.RenderPage(context.Background(), 1)
@@ -175,6 +184,12 @@ func TestWhatIsAddedToAPageIsDrawnReadAndFound(t *testing.T) {
 			if !strings.Contains(text, "Water bill") || !strings.Contains(text, n.text) {
 				t.Errorf("text = %q", text)
 			}
+			if !added(t, d) {
+				t.Error("not told as added")
+			}
+			if own, err := d.OwnText(context.Background(), 1); err != nil || own.Kept != "Water bill" || own.Added {
+				t.Errorf("own text = %+v, %v", own, err)
+			}
 			if n.text != "" {
 				x, _, _, _, ok, err := d.Find(context.Background(), 1, n.text)
 				if err != nil || !ok || x < 0.45 {
@@ -203,6 +218,9 @@ func TestWhatAReaderDoesNotShowStaysUnshown(t *testing.T) {
 			if text := pageText(t, d); text != "Water bill" {
 				t.Errorf("text = %q", text)
 			}
+			if added(t, d) {
+				t.Error("told as added")
+			}
 		})
 	}
 }
@@ -211,6 +229,31 @@ func TestAPageWithoutNotesIsAsItWas(t *testing.T) {
 	d := open(t, newEngine(t, time.Minute), textPDF("Water bill"))
 	if got := pageText(t, d); got != "Water bill" {
 		t.Errorf("text = %q", got)
+	}
+}
+
+func TestAFormCountsAsAddedOnlyWhereItIsFilledIn(t *testing.T) {
+	const shows = "BT /F1 18 Tf 2 5 Td (x) Tj ET"
+	const acro, xfa = "/AcroForm << /Fields [%s] >>", "/AcroForm << /Fields [%s] /XFA [] >>"
+	e := newEngine(t, time.Minute)
+	for name, c := range map[string]struct {
+		catalog, dict, appearance string
+		want                      bool
+	}{
+		"empty text field":            {acro, "/Subtype /Widget /FT /Tx /T (a) /V ()", shows, false},
+		"unfilled choice":             {acro, "/Subtype /Widget /FT /Ch /T (a)", shows, false},
+		"chosen":                      {acro, "/Subtype /Widget /FT /Ch /T (a) /V (Yearly) /Opt [(Yearly)]", shows, true},
+		"push button":                 {acro, "/Subtype /Widget /FT /Btn /Ff 65536 /T (a)", shows, false},
+		"filled XFA form":             {xfa, "/Subtype /Widget /FT /Tx /T (a) /V (Jane Example)", shows, true},
+		"empty XFA form":              {xfa, "/Subtype /Widget /FT /Tx /T (a)", shows, false},
+		"note that has no appearance": {"", "/Subtype /FreeText /Contents (unseen)", "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := open(t, e, notedPDF(noted{content: line, catalog: c.catalog}, annot{dict: c.dict, appearance: c.appearance, x: 300, y: 400, w: 200, h: 24}))
+			if got := added(t, d); got != c.want {
+				t.Errorf("added = %v", got)
+			}
+		})
 	}
 }
 
@@ -334,6 +377,9 @@ func TestABoxIsDrawnInTheStateItStandsIn(t *testing.T) {
 			if got := inked(picture(t, d), 306, 406, 12, 12); got != c.ticked {
 				t.Errorf("ticked = %v", got)
 			}
+			if got := added(t, d); got != c.ticked {
+				t.Errorf("added = %v", got)
+			}
 		})
 	}
 }
@@ -357,7 +403,7 @@ func TestAPageWithNothingToShowIsNotFlattened(t *testing.T) {
 		t.Fatal(err)
 	}
 	pg := requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: 0}}
-	if err := addNotes(w.inst, pg); err != nil {
+	if _, err := addNotes(w.inst, pg); err != nil {
 		t.Fatal(err)
 	}
 	left, err := w.inst.FPDFPage_GetAnnotCount(&requests.FPDFPage_GetAnnotCount{Page: pg})

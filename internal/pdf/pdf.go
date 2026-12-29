@@ -406,7 +406,7 @@ func (d *Doc) use(ctx context.Context, q request) (a answer, err error) {
 	q.Path = d.path
 	before := d.e.worked
 	defer func() { d.worked.Add(int64(d.e.worked - before)) }()
-	q.Plain = d.plain[q.Page]
+	q.Plain = q.Plain || d.plain[q.Page]
 	if a, err = d.e.ask(ctx, q); !errors.Is(err, errNotes) {
 		return a, err
 	}
@@ -429,15 +429,23 @@ func (d *Doc) PageSizes(ctx context.Context) ([]Size, error) {
 }
 
 // Text is the text layer of a page, cut at limits.MaxPageTextBytes, and the
-// bytes the page holds.
+// bytes the page holds. Added says the page shows something put on it: a note,
+// a stamp, a filled field.
 type Text struct {
-	Kept string
-	Size int
+	Kept  string
+	Size  int
+	Added bool
 }
 
 // PageText returns the text layer of page n (1-based); empty for a scan.
 func (d *Doc) PageText(ctx context.Context, n int) (Text, error) {
 	a, err := d.use(ctx, request{Op: opText, Page: n})
+	return a.Text, err
+}
+
+// OwnText is PageText without what was added to the page.
+func (d *Doc) OwnText(ctx context.Context, n int) (Text, error) {
+	a, err := d.use(ctx, request{Op: opText, Page: n, Plain: true})
 	return a.Text, err
 }
 

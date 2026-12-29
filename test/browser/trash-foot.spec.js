@@ -288,6 +288,35 @@ test('the picked bar stays, busy, while the papers fly to their folders', async 
   expect(await page.evaluate(() => window.atTakeOff)).toBe(true);
 });
 
+test('putting back papers that a search hides leaves the keyboard a place', async ({ page }) => {
+  await open(page);
+  await startPicking(page);
+  await tick(page, CAR).click();
+  await tick(page, TAX).click();
+  await page.keyboard.press('/');
+  await search(page).fill('boiler');
+  await bar(page).getByRole('button', { name: 'Put 2 back' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(bar(page)).toHaveCount(0);
+  await expect(face(page, BOILER)).toBeFocused();
+});
+
+test('a picked paper that had already left is not where the keyboard goes', async ({ page, expectError }) => {
+  const made = await open(page);
+  await startPicking(page);
+  await tick(page, CAR).click();
+  await tick(page, BOILER).click();
+  await page.route('**/api/documents/90001/restore', (route) => {
+    made.papers().splice(made.papers().findIndex((d) => d.id === BOILER.id), 1);
+    return route.fulfill({ status: 404, json: { error: 'not found' } });
+  });
+  expectError(404, '/api/documents/90001/restore');
+  await bar(page).getByRole('button', { name: 'Put 2 back' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(paper(page, BOILER.id)).toHaveCount(0);
+  await expect(face(page, TAX)).toBeFocused();
+});
+
 test('closing the picked bar over a laid-out day on a phone goes to its Select all', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'Elsewhere Select stands there');
   await open(page);

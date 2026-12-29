@@ -78,8 +78,9 @@ type ActivityResponse struct {
 // /api/changes/{id}/{first}. What says what the whole line did, Tally what it
 // leaves unsaid. Changes counts what it holds and TakenBack those of them undone.
 // Undone is set once all that could be undone is. See says the address has more
-// to show than What. Undo is the address that takes the line back, as far as it
-// can be, empty where nothing can be undone now. Maker is the id of the user who made it,
+// to show than What. Undo is the address that takes a line of one change back,
+// empty where it can't be undone now; a line of several is undone from its sheet,
+// so has none here. Maker is the id of the user who made it,
 // left out where their name is: two may share a name. Documents counts the
 // papers the reader is told of, Trash is set for a move to the Trash, and
 // Replaced means later changes stand over all of it.

@@ -5,7 +5,7 @@ import { api, busy } from '../api.js';
 import { loadStyles } from '../shell.js';
 import { toast } from '../toast.js';
 import { say } from './ui.js';
-import { tellCount } from './advice.js';
+import { readUnpaid, tellCount, unpaid } from './advice.js';
 import { heading } from './subject.js';
 import { zoomOf } from '../library/fly.js';
 
@@ -17,7 +17,7 @@ const providers = () => h('a', { href: '#/settings/ai' }, 'Settings, AI');
 const FAILED = {
   busy: () => ['Archive is busy. '],
   key: () => ['the AI key can’t be used. Replace it in ', providers(), '. '],
-  billing: () => ['the AI account is out of credit. Add credit, then press Test in ', providers(), '. '],
+  billing: () => [`the AI account ${unpaid().is}. ${unpaid().fix}, then press Test in `, providers(), '. '],
   noai: () => ['no AI is set up. Set one up in ', providers(), '. '],
 };
 const unanswered = () => ['the AI didn’t answer. '];
@@ -198,6 +198,7 @@ export function pairAdvice({ rules, change, shown = () => {} }) {
       } else toast('This was answered elsewhere meanwhile.');
     } else {
       underWay.delete(nameOf(p));
+      if (e.fault === 'billing') await readUnpaid();
       if (await gone(p, e) || !onPage()) return;
       p.working = false;
       p.failed = e.fault || { 409: 'noai', 429: 'busy' }[e.status] || 'unanswered';

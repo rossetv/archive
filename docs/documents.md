@@ -4,6 +4,8 @@
 
 Press **Upload** (**Add** on a phone), drop files on the page, [send them from Claude](claude.md#send-files), or [forward them by email](email.md). PDF, JPEG, PNG and HEIC, up to 100 MB each. Uploads stop while the disk is nearly full (about 1 GB left). A PDF of more than 500 pages is kept but not read. One document gets at most 1,000 page pictures sent to the AI and 30 minutes of work on its pages; at either limit it names the pages it could not read, and **Retry now** on the document carries on with a new allowance.
 
+Several papers are read at once, the newest first, so one you just added does not wait behind a large batch. One still in the queue says **Waiting its turn**. If your AI provider asks Archive to slow down, it waits and carries on by itself; a paper needs a look only if that goes on for more than 6 hours. A spend limit or an empty account at the provider stops the work until you sort it out there and press **Test** in **Settings, AI**.
+
 On a phone, **Trash** and **Settings** are under your initials.
 
 ## Browse

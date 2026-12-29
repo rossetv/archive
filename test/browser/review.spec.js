@@ -302,7 +302,15 @@ test('a reason stored with advice to open the document is shown without it', asy
   await expect(bar(page)).toContainText('OpenAI refused this document. OpenAI said: nope');
 });
 
-test('the box for another sender does not offer again what the question offered', async ({ page, standin }) => {
+test('a paper stopped by a spend limit is not said to be out of credit', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  const reason = 'OpenAI has reached a spend limit you set; raise or remove it at OpenAI, then press Test in Settings, AI.';
+  await doubts(page, id, [], { cause: 'no_credit', can_retry: true, reason });
+  await page.goto(`/#/review/${id}`);
+  await expect(bar(page)).toContainText('The AI account has reached a spend limit');
+});
+
+test('the box for another sender does not offer again what the question offered',async ({ page, standin }) => {
   const [id] = await waiting(page, standin, 1);
   await doubts(page, id, [doubt('sender', 'Someone else signed it', null, 'Oakridge School')]);
   await page.goto(`/#/review/${id}`);

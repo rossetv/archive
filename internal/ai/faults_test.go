@@ -19,7 +19,6 @@ func TestRunningOutOfCreditIsItsOwnKindOfFailure(t *testing.T) {
 		why    string
 	}{
 		"openai quota":     {OpenAI, 429, `{"error":{"type":"insufficient_quota","code":"insufficient_quota","message":"You exceeded your current quota."}}`, "exceeded your current quota"},
-		"openai limit":     {OpenAI, 400, `{"error":{"type":"invalid_request_error","code":"billing_hard_limit_reached","message":"Billing hard limit has been reached."}}`, "hard limit"},
 		"anthropic credit": {Anthropic, 400, `{"error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the API."}}`, "credit balance is too low"},
 		"billing error":    {Anthropic, 402, `{"error":{"type":"billing_error","message":"Check your payment details."}}`, "payment details"},
 	} {

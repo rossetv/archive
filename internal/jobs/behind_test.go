@@ -24,8 +24,9 @@ func TestAJobSetBehindWaitsForEveryOtherDueJob(t *testing.T) {
 		}
 		return j.ID
 	}
-	behind, asked := add(1, Behind), add(2, Behind)
-	retried := add(3, nil)
+	// The newest document's job is the one behind, so that only that keeps it last.
+	behind, asked := add(3, Behind), add(2, Behind)
+	retried := add(1, nil)
 	// A retry is due from a time later than any job never tried.
 	if _, err := q.db.W.Exec(`UPDATE jobs SET run_after = 1000 WHERE id = ?`, retried); err != nil {
 		t.Fatal(err)

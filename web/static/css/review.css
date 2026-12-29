@@ -127,7 +127,7 @@
 .rv-hint { flex: 1 0 100%; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); }
 /* Which page of a long paper is on show, and what is known of the place looked at. On the desk they hang on the paper's
    top edge, as the button that opens it does; grown they float over the foot of the pages. */
-.rv-over { position: absolute; left: 0; right: 0; top: -13px; z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+.rv-over { position: absolute; left: 0; right: 0; top: -13px; z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; touch-action: manipulation; }
 .rv-over > * { pointer-events: auto; background: #3a332c; color: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / 40%); font-size: var(--font-size-footnote); }
 :root[data-theme='light'] .rv-over > * { background: #fffdf8; color: #2b2417; box-shadow: 0 2px 8px rgb(60 45 20 / 30%); }
 .rv-pageno { display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 2px; border-radius: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }

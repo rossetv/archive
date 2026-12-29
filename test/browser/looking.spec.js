@@ -41,7 +41,6 @@ function writes(page) {
 // The holiday club's form, four pages with a type read on the first and the third, grown over the desk.
 async function openClub(page) {
   await open(page, { grown: true });
-  // Reached from the paper before it, as by its address it is first shown whole on a phone.
   await ready(page);
   await button(page, 'Skip').click();
   await expect(asks(page)).toHaveText('What kind of paper is it?');
@@ -151,6 +150,75 @@ test('a finger looks with the part beside an answer, and pressed again goes back
   expect(sent).toEqual([]);
 });
 
+test('looked at on the desk, the place an answer was read stays in sight as the paper is opened larger', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a mouse leaves the answer on its way to the paper');
+  await open(page);
+  await see(page, ON_THREE, 3).tap();
+  await expect(label(page)).toHaveText('Page 3 of 3');
+  await page.locator('.rv-look span').tap();
+  await expect(page.getByRole('dialog', { name: 'Papers that need you' })).toBeVisible();
+  await expect(marked(page)).toHaveAttribute('data-page', '3');
+  await expect(page.locator('.rv-mark.cur')).toBeInViewport({ ratio: 1 });
+  await expect(label(page)).toHaveText('Page 3 of 3');
+  await expect(see(page, ON_THREE, 3)).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('opened by its address on a phone, a paper is shown close on what is asked, and no answer is looked at', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a laptop shows the page whole');
+  const { documents } = await (await page.request.get('/api/documents?status=needs&limit=100')).json();
+  await page.goto(`/#/review/${documents.find((d) => d.title === PAPER).id}`);
+  await expect(asks(page)).toHaveText(DATE);
+  await expect(page.locator('.rv-sheet')).toHaveClass(/\bclose\b/);
+  await expect(page.locator('.rv-mark.cur')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.rv-see[aria-pressed="true"]')).toHaveCount(0);
+});
+
+test('closed while an answer is pointed at, the paper is on the page being read', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a finger does not point');
+  await open(page, { grown: true });
+  await button(bar(page), ON_THREE).hover();
+  await expect(label(page)).toHaveText('Page 3 of 3');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Papers that need you' })).toHaveCount(0);
+  await expect(label(page)).toHaveCount(1);
+  await expect(label(page)).toHaveText('Page 1 of 3');
+});
+
+// Where on its page the suggested answer was read, in place of where it was.
+const placeAt = (page, box) => page.route('**/api/documents/*/review', async (route) => {
+  const response = await route.fetch();
+  const json = await response.json();
+  Object.assign(json.doubts[0].guess.box, box);
+  await route.fulfill({ response, json });
+});
+
+test('asked about the foot of a page, the paper opened larger says that page, and closed is still on it', async ({ page }) => {
+  await placeAt(page, { y: 0.89 });
+  await open(page, { grown: true });
+  const mark = page.locator('.rv-page[data-page="1"] .rv-mark.cur');
+  await expect(mark).toBeInViewport({ ratio: 1 });
+  // Two paints on, what the pages' scrolling changes has been said.
+  await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  await expect(label(page)).toHaveText('Page 1 of 3');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Papers that need you' })).toHaveCount(0);
+  // While it shrinks there are two.
+  await expect(label(page)).toHaveCount(1);
+  await expect(label(page)).toHaveText('Page 1 of 3');
+  await expect(page.locator('.rv-page[data-big] .rv-mark.cur')).toBeInViewport({ ratio: 1 });
+});
+
+test('a place at the top of a page lies clear of what says which page it is', async ({ page }) => {
+  await placeAt(page, { x: 0.4, y: 0.005, w: 0.2, h: 0.02 });
+  await open(page);
+  const mark = page.locator('.rv-page[data-big] .rv-mark.cur');
+  await expect(mark).toBeVisible();
+  await expect.poll(async () => {
+    const [on, pager] = [await mark.boundingBox(), await page.locator('.rv-pageno').boundingBox()];
+    return on.y >= pager.y + pager.height;
+  }).toBe(true);
+});
+
 test('an answer whose place is not known turns to its page and says so', async ({ page, isMobile }) => {
   await page.route('**/api/documents/*/review', async (route) => {
     const response = await route.fetch();
@@ -244,6 +312,20 @@ test.describe('where the keyboard goes', () => {
     await expect(bar(page)).toContainText(`Taken back, so it waits again. You had answered “${SUGGESTED}”.`);
     await expect(asks(page)).toHaveText(DATE);
     await expect(bar(page).locator('.rv-q')).toBeFocused();
+  });
+
+  test('after the message’s Undo of the last answer, on the question it brings back', async ({ page }) => {
+    await open(page, { alone: true });
+    await press(page, button(bar(page), SUGGESTED));
+    await expect(bar(page)).toHaveCount(0);
+    // The desk is read anew only after the question is back.
+    let read;
+    const held = new Promise((done) => { read = done; });
+    await page.route(/\/api\/activity(\?|$)/, async (route) => { await held; await route.fallback(); });
+    await press(page, page.locator('.toasts').getByRole('button', { name: 'Undo', exact: true }));
+    await expect(asks(page)).toHaveText(DATE);
+    await expect(bar(page).locator('.rv-q')).toBeFocused();
+    read();
   });
 
   test('after the last answer, on the page’s heading', async ({ page }) => {

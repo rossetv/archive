@@ -1000,6 +1000,8 @@ test('papers that wait for the same key join the one on show, but not while a ke
   await expect(bar(page)).toContainText('2 papers can’t be read without one');
   await expect(key).toHaveValue('not-a-real-key');
   await expect(key).toBeFocused();
+  // Nothing comes under the box, which would move its buttons.
+  await expect(bar(page).locator('.rv-foot')).toBeHidden();
   await readIt(page);
   await button(bar(page), 'Cancel').click();
   await refresh(3);

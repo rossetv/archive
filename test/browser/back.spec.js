@@ -409,6 +409,8 @@ test('the suggested answer and its page are said to a screen reader, also after 
   const suggested = button(bar(page), '12 June 2025');
   const said = 'Archive’s suggestion. Read on page 1.';
   await expect(suggested).toHaveAccessibleDescription(said);
+  // With the answer alone, not a second time as a line of its own.
+  await expect(bar(page).getByText(said)).toHaveAttribute('aria-hidden', 'true');
   await file(page, first, '12 June 2025');
   await onShow(page, second);
   await back(page);

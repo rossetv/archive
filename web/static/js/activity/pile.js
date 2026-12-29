@@ -77,7 +77,7 @@ export function mount(box, ctx) {
   // The paper first: it is what is seen in both sizes. The two under it are only drawn.
   part.under = h('div', { class: 'rv-under', 'aria-hidden': 'true' });
   box.append(part.stage, part.under, part.look, part.strip, part.bar);
-  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, opener: '', ready: false, due: 1 };
+  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, putting: false, opener: '', ready: false, due: 1 };
   const mine = V;
   part.bar.addEventListener('click', (e) => {
     // The second click of a double click on "Change" was not meant for what it brought back. While a paper is looked up,
@@ -124,7 +124,7 @@ export function mount(box, ctx) {
     point(answerAt(e));
   });
   part.bar.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') point(null); });
-  part.bar.addEventListener('focusin', (e) => { if (answerAt(e) && e.target.matches(':focus-visible')) see(answerAt(e).dataset.value); });
+  part.bar.addEventListener('focusin', (e) => { if (!mine.putting && answerAt(e) && e.target.matches(':focus-visible')) see(answerAt(e).dataset.value); });
   part.bar.addEventListener('focusout', (e) => { if (answerAt(e) && !answerAt({ target: e.relatedTarget })) unsee(); });
 }
 
@@ -151,7 +151,8 @@ function begin(list) {
 
 // params: { id } of the paper asked for, if any.
 export function grow(params) {
-  // Looking ends with the size it was done in.
+  // An answer looked at stays looked at, from where the larger paper opens.
+  const { seeing, on } = V;
   unsee();
   V.grown = true;
   V.from = cameFrom();
@@ -163,6 +164,7 @@ export function grow(params) {
   // On from the page turned to on the desk, else at the one asked about.
   if (V.scrolled && V.at !== first()) toPage(V.at);
   else if (sheet() && S.step?.data) V.zoomed = frame(sheet(), S.doubt());
+  if (seeing !== undefined && V.on === on) see(seeing);
   requestAnimationFrame(paged);
 }
 
@@ -210,6 +212,8 @@ function found() {
 
 export function shrink() {
   unsee();
+  // The page being read is the one the desk shows.
+  paged();
   V.grown = false;
   found();
   if (S) moved();
@@ -270,9 +274,12 @@ function layout() {
   head.hidden = under.hidden = grown;
   ways();
   // On the desk a card with nowhere to go to from it has no foot.
-  foot.hidden = !S || !grown && V.back.disabled && (V.fwd.hidden || V.fwd.disabled);
+  foot.hidden = !S || footless();
   V.look.hidden = grown || !V.looks;
 }
+
+// Nor has one with a key's box in it, whose buttons a foot that comes would move.
+const footless = () => !V.grown && Boolean(V.keyed || V.back.disabled && (V.fwd.hidden || V.fwd.disabled));
 
 function open() {
   const { step } = S;
@@ -358,6 +365,8 @@ function draw(how) {
   if (now === V.lies) return;
   V.lies = now;
   if (!V.feeding) redraw();
+  // The pile is back only now, for the question to take the keyboard from the message.
+  if (how === 'undo' && document.activeElement?.closest('.toast')) toQuestion();
 }
 
 function unread(step, problem) {
@@ -458,7 +467,7 @@ function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips
   if (stays) at.focus({ preventScroll: true });
   else if (key) key.querySelector('input').focus({ preventScroll: true });
   else if (had && !(V.ready && (field || main))) toQuestion();
-  else if (had && !field) main.focus({ preventScroll: true });
+  else if (had && !field) putOn(main);
 }
 
 /* ---------- where the keyboard is ---------- */
@@ -468,6 +477,13 @@ const onPage = () => V.grown && [document.body, V.box, document.getElementById('
 
 // Whether el, a control of the pile, can still be pressed.
 const stands = (el) => el !== V.q && el !== V.box && V.box.contains(el) && !el.disabled && el.getClientRects().length > 0;
+
+// Puts the keyboard on el. An answer the person did not go to is not looked at.
+export function putOn(el) {
+  V.putting = true;
+  el.focus({ preventScroll: true });
+  V.putting = false;
+}
 
 // On the question itself Enter answers nothing, and the next Tab leads to the answers.
 function toQuestion() {
@@ -676,7 +692,9 @@ function paged() {
   const all = [...el.querySelectorAll('.rv-page')];
   // Not by where the pages are drawn, which is elsewhere while they move.
   const middle = el.scrollTop + el.clientHeight / 2;
-  const at = V.grown ? Math.max(0, all.findLastIndex((p) => p.offsetParent.offsetTop + p.offsetTop <= middle)) : V.at;
+  const seen = () => Math.max(0, all.findLastIndex((p) => p.offsetParent.offsetTop + p.offsetTop <= middle));
+  // Until the person moves the pages it is the one asked about, though the next may fill more of the screen.
+  const at = !V.grown ? V.at : V.scrolled || V.seeing !== undefined ? seen() : first();
   const [back, label, on] = V.pager.children;
   label.textContent = `Page ${at + 1} of ${all.length}`;
   keeping(() => {
@@ -867,8 +885,12 @@ function clearOfCard(looking) {
     const all = places();
     const meant = places('.cur');
     const by = over(meant.length && over(all) > above(all) ? meant : all);
+    // Under what says which page it is, the place meant comes out from below it.
+    const lid = rect(V.pager);
+    const hid = meant.filter((r) => r.left < lid.right && r.right > lid.left && r.top < lid.bottom && r.bottom > lid.top).map((r) => lid.bottom - r.top);
+    const down = hid.length ? Math.max(...hid) / zoom + 8 : 0;
     // The words over the paper's top edge push it down by their height, rather than cover its first lines.
-    const to = !V.unsure.hidden ? `0 ${UNDER}px` : all.length && by > 0 ? `0 ${-Math.round(by / zoom)}px` : '';
+    const to = !V.unsure.hidden ? `0 ${UNDER}px` : all.length && by > 0 ? `0 ${-Math.round(by / zoom)}px` : down ? `0 ${Math.round(down)}px` : '';
     if (looking) {
       pages.style.translate = was;
       slideTo(to, looking === 'turned');
@@ -925,7 +947,7 @@ function progress() {
   keeping(() => {
     ways();
     // Gone at once, the foot would bring the answers under a finger on its way to it: it goes with the next question.
-    if (foot && !V.grown) V.foot.hidden = V.back.disabled && (V.fwd.hidden || V.fwd.disabled);
+    if (foot && !V.grown) V.foot.hidden = footless();
     small(next);
   });
   // A foot that comes moves the answers from under the pointer.

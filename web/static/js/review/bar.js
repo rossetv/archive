@@ -173,7 +173,7 @@ function placed(b, data, q, on) {
   const id = `rv-t${told = (told + 1) % 1000}`;
   const words = [best && 'Archive’s suggestion.', place && (place.box ? `Read on page ${place.page}.` : `Read on page ${place.page}, the exact place isn’t known.`)].filter(Boolean).join(' ');
   if (words) b.setAttribute('aria-describedby', id);
-  const note = words && h('span', { class: 'vh', id }, words);
+  const note = words && h('span', { class: 'vh', id, 'aria-hidden': 'true' }, words);
   if (!place || !pages) return note ? h('span', { class: 'rv-ans' }, b, note) : b;
   if (pages > 1) b.append(h('span', { class: 'rv-p', 'aria-hidden': 'true' }, `p. ${place.page}`));
   return h('span', { class: 'rv-ans has-place' }, b, note,

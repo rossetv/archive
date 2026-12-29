@@ -228,7 +228,7 @@ function enterPile() {
   const at = document.activeElement;
   if (box.contains(at) && at.matches('input, select, textarea')) return;
   const to = [...box.querySelectorAll('input:not([type=hidden]), [data-main]')].find((el) => el.getClientRects().length);
-  (to ?? box).focus({ preventScroll: true });
+  pile.putOn(to ?? box);
 }
 
 // Out of sight and reach where something else has its place, but never taken out.

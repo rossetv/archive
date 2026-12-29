@@ -104,6 +104,29 @@ test('going back to the desk shows it at once, before it is checked', async ({ p
   await expect(folders.first()).toBeVisible();
 });
 
+test('the question comes although a folder was opened, and the tab left, before what waits was read', async ({ page }) => {
+  await page.goto('/#/library');
+  const note = page.locator('.l-desk .l-note-paper');
+  await expect(note).toBeVisible();
+  await leave(page);
+  // The desk's own reads of what waits stay on their way; the folder's and the one on coming back to the tab do not.
+  let hold = true;
+  let asked = 0;
+  await page.route('**/api/arrivals', (route) => { asked++; return hold ? undefined : route.continue(); });
+  await page.goBack();
+  await expect.poll(() => asked).toBe(1);
+  hold = false;
+  await page.locator('.l-desk [data-key^="folder-"]').first().click();
+  await expect(page.locator('.l-open-count')).toHaveText(/papers?$/);
+  hold = true;
+  const before = asked;
+  await page.goBack();
+  await expect.poll(() => asked).toBe(before + 1);
+  hold = false;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(note).toBeVisible();
+});
+
 test.describe('the desk on a phone, with a question up', () => {
   test.use({ viewport: { width: 390, height: 700 } });
 

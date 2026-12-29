@@ -13,7 +13,6 @@ import { drawPaper } from './view.js';
 import { setList, getPlace, setPlace, setAnswer, getAnswer, setDesk, getDesk } from './context.js';
 import { matchTicked, awaitingIds, heal, end as endPicking } from './pick.js';
 import { closeDocs, changedList, forgetAnswers, sync } from './meaning.js';
-import { feed } from './note.js';
 import { reveal } from './spread.js';
 
 const NO_ACCESS = 'You haven’t been given access to any documents yet. Ask an admin to add you to a group.';
@@ -720,15 +719,7 @@ async function loadDesk({ quiet = false } = {}) {
   try {
     await Promise.all([
       desk,
-      part('/api/arrivals', (v) => {
-        const unread = T.deskAsked == null;
-        T.deskArrivals = v;
-        T.deskAsked = asked;
-        seeNewest(v.newest);
-        M.ctx.setActivityCount(v.activity_count);
-        // The redraw feeds the note only when what waits differs, and a kept list was never given to it.
-        if (unread) feed(T.deskHeld?.front.paper.id);
-      }),
+      part('/api/arrivals', (v) => { T.deskArrivals = v; T.deskAsked = asked; seeNewest(v.newest); M.ctx.setActivityCount(v.activity_count); }),
       part('/api/facets', (v) => { if (v.total !== T.base) T.query = null; T.all = T.facets = v; T.base = v.total; learnNames(v); }),
       Promise.resolve(few).then((yes) => (yes ? part('/api/piles', (v) => { T.deskPiles = v; }) : (T.deskPiles = null))),
     ]);

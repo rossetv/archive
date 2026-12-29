@@ -107,7 +107,10 @@ test.describe('on an Archive of its own', () => {
     // The count says what they see.
     const line = page.locator('.of-lately .dk-note', { hasText: 'Claude set the sender of 3 papers to ‘Initrode’' });
     await ready(page);
+    // The sheet comes once the server has judged each change of the line, which on a busy machine outlasts an expect.
+    const read = page.waitForResponse((r) => /\/api\/changes\/[^/]+\/[^/]+$/.test(new URL(r.url()).pathname));
     await line.getByRole('button', { name: 'See what changed' }).click();
+    await read;
     const sheet = page.locator('.dk-linesheet');
     await expect(sheet.locator('.changes li')).toHaveCount(3);
     for (const doc of seen) await expect(sheet.getByRole('link', { name: doc.title, exact: true }).first()).toBeVisible();

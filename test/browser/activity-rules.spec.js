@@ -86,7 +86,7 @@ test.describe('a collection rule that can’t work', () => {
     await fix.click();
     const rule = page.getByRole('dialog', { name: 'Collections', exact: true }).locator('.routes > li').nth(1);
     await expect(rule.getByRole('textbox', { name: 'What it is' })).toHaveValue(before[1][0]);
-    await expect(rule).toContainText('Can’t work.');
+    await expect(rule).toContainText('Can’t work');
     await expect(rule).toContainText(reason);
     await expect(rule.getByRole('button', { name: 'Keep mine' })).toBeInViewport();
     await rule.getByRole('button', { name: 'Use this' }).click();
@@ -132,6 +132,7 @@ async function oneBroken(page) {
     json: { ready: true, advice: [{ text, verdict: 'broken', reason: 'An old reason.', failed: true }], pairs: [] },
   }));
   await page.goto('/#/settings/rules');
+  await page.locator('.sheet-of li.sb-line').first().getByRole('button', { name: /^Can’t work/ }).click();
   await expect(tryAgain(page)).toBeVisible();
 }
 const tryAgain = (page) => page.locator('.sheet-of li.sb-line').first().getByRole('button', { name: 'Try again' });

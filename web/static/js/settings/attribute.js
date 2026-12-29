@@ -3,12 +3,13 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
-import { button, choice, folderPicker, labelled, menu, nameField, part, quiet, toggle } from './parts.js';
+import { button, choice, folderPicker, labelled, menu, nameField, part, quiet, textButton, toggle } from './parts.js';
 import { held, read, saveNow } from './save.js';
 import { ask, dismiss, offer, strips } from './reprocess.js';
 import { advice, attributeRule, noteSaved } from './advice.js';
 import { deleteAttribute, seesTrash, senderWord, unnamed } from './attribute-delete.js';
 import { values } from './values.js';
+import { lineAbout, unheaded } from './subject.js';
 import { dialog, submitter, notice } from './ui.js';
 
 const LISTED = ['one', 'several', 'id'];
@@ -18,7 +19,7 @@ const NO_ROWS = ['sender', 'type', 'person', 'tag', 'note'];
 const count = (n) => n.toLocaleString('en-GB');
 const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
 
-export async function detailPage(side, p, key, { changed }) {
+export async function detailPage(side, p, key, { changed, openLine }) {
   const resource = `attribute/${key}`;
   const [all, cols] = await Promise.all([read('attributes'), read('collections')
     // As on the board: the usual one first, then those with most documents.
@@ -90,24 +91,6 @@ export async function detailPage(side, p, key, { changed }) {
     used.disabled = !a.on && all.on >= all.most;
     off.hidden = a.on;
   };
-  // What each field held when it was last saved, and what is on its way there.
-  let named = name.value;
-  let naming;
-  p.words(name, resource, (copy, text) => { naming = text; copy.name = text; }, (now) => {
-    named = naming;
-    if (!here() || now.name === a.name) return;
-    take(now);
-    name.title = now.name;
-    paintHead();
-    list?.renamed();
-    // Its name is part of what the AI checks, so the rule is checked again.
-    if (!a.by_archive) {
-      noteSaved(attributeRule(a), [], [a.rule]);
-      draw();
-    }
-    ctx.refreshMe().then(changed, () => {});
-  });
-
   const turn = (on) => {
     const show = () => used.set(a.on);
     return choose({ on }, (copy) => { copy.on = on; }, {
@@ -138,38 +121,219 @@ export async function detailPage(side, p, key, { changed }) {
     advised.replaceChildren();
     advisor = advice(attributeRule(a), undefined, 'rule', { flat: true });
     line = advisor.attach(advised, rule.value, (rewrite) => {
+      taken = { was: seen, now: oneLine(rewrite) };
       rule.value = rewrite;
-      rule.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      paintTyped();
+      // The suggestion is for the rule: a name being typed waits for Save.
+      keepTyped({ ruleOnly: true });
     });
     const held = a.advice;
     if (held?.verdict === 'works' && !held.due && !held.failed) advisor.accept(a.rule.trim());
     advisor.load();
   };
-  rule.addEventListener('input', () => { line.words(rule.value); paintFoot(); });
-  let typed = rule.value;
-  let typing;
 
-  if (!a.by_archive) {
-    p.words(rule, resource, (copy, text) => {
-      if (copy.rule !== seen) throw Object.assign(new Error('The rule changed.'), { stale: true });
-      typing = text;
-      copy.rule = text.replace(/\s*\n\s*/g, ' ');
-    }, (now) => {
-      if (!here()) return;
-      const was = seen;
-      typed = typing;
+  // What is typed, the name and the rule, holds only once Save is pressed. What is pressed is saved at once.
+  const oneLine = (text) => text.replace(/\s*\n\s*/g, ' ').trim();
+  // The rule as it was before the suggestion now saved, and a press to have it back.
+  let taken = null;
+  const took = h('p', { class: ['hint', 'sb-took'], hidden: true }, 'Changed. ', textButton('Put the wording back', () => {
+    rule.value = taken.was;
+    rule.focus({ preventScroll: true });
+    paintTyped();
+    keepTyped({ ruleOnly: true });
+  }));
+  // As seen is for the rule, the name the typing started from.
+  let seenName = a.name;
+  const changedName = () => name.value.trim() !== seenName;
+  const changedRule = () => !a.by_archive && oneLine(rule.value) !== oneLine(seen);
+  // What somebody else has saved and the note shows: the detail as it stands, null once deleted, else undefined.
+  let told;
+  const note = h('p', { class: 'sb-theirs', role: 'alert' });
+  const tellTheirs = (now) => {
+    told = now;
+    note.replaceChildren(...(now === undefined ? [] : now === null
+      ? [h('b', null, 'Someone else deleted this detail while you were writing.'), ' Save adds yours again, with nothing filled in. Cancel leaves it deleted.']
+      : [h('b', null, 'Someone else changed this while you were writing.'),
+        changedName() && now.name !== seenName && ` The name is now “${now.name}”.`,
+        changedRule() && now.rule !== seen && ` The rule is now “${now.rule}”`,
+        ' Save puts yours in its place. Cancel keeps theirs.'].filter(Boolean)));
+  };
+  // Shows what stands now in the fields, but for those told to hold what was typed.
+  const follow = (now, keepName, keepRule) => {
+    take(now);
+    if (!keepName) { name.value = name.title = seenName = now.name; p.clean(name); }
+    if (!keepRule) {
       seen = now.rule;
-      take(now);
-      paintFoot();
-      if (now.rule === was) return;
-      noteSaved(attributeRule(a), [was], [a.rule]);
-      draw();
-      ctx.refreshMe().then(changed, () => {});
-      // A run over this attribute stops with the save, and its row makes the offer.
-      if (running) dismiss(key);
-      else if (a.on) offer(ctx, { subject: { key, way: 'redo' }, documents: all.filed, name: a.name, at: anchor });
+      if (!a.by_archive) { rule.value = now.rule; p.clean(rule); }
+    }
+    paintHead();
+  };
+  const keepIt = button('Save', () => keepTyped(), 'primary small');
+  const dropIt = button('Cancel', async () => {
+    // What is on its way cannot be called back.
+    if (keepIt.hasAttribute('aria-busy')) return;
+    if (told === null) { p.clean(side); await p.back(); await changed(); return; }
+    const was = seen;
+    follow(told || held(resource) || a);
+    tellTheirs();
+    paintTyped();
+    if (seen !== was && !a.by_archive) draw();
+    else line?.words(rule.value);
+    (a.by_archive ? name : rule).focus({ preventScroll: true });
+  }, 'ghost small');
+  const pending = h('p', { class: 'hint', role: 'status' });
+  const typedBar = h('div', { class: 'sb-typed', hidden: true }, note, pending, h('div', { class: 'acts' }, keepIt, dropIt));
+  const paintTyped = () => {
+    const [n, r] = [changedName(), changedRule()];
+    const empty = !name.value.trim() ? 'It needs a name.' : r && !rule.value.trim() ? 'It needs a rule, so that the AI knows what to look for.' : '';
+    const held = typedBar.contains(document.activeElement);
+    typedBar.hidden = !n && !r;
+    if (typedBar.hidden) tellTheirs();
+    // The button pressed has gone, and the keyboard would fall to the page behind the panel.
+    if (typedBar.hidden && held) (a.by_archive ? name : rule).focus({ preventScroll: true });
+    keepIt.disabled = Boolean(empty);
+    pending.textContent = typedBar.hidden ? '' : empty || `Not saved yet: the old ${n && r ? 'name and rule hold' : n ? 'name holds' : 'rule holds'} until you press Save.`;
+    pending.hidden = told !== undefined && !empty;
+    took.hidden = !taken || oneLine(seen) !== taken.now || r || told !== undefined;
+    paintFoot();
+  };
+  // A deleted detail is added again as typed and as it was set, one that came with Archive by putting it back.
+  let added;
+  const addAgain = async () => {
+    const typed = { name: name.value.trim(), ...(!a.by_archive && { rule: oneLine(rule.value) }) };
+    const settings = {
+      ...(!a.by_archive && { ask: a.ask }),
+      ...(!NO_ROWS.includes(a.builtin) && { on_rows: a.on_rows }),
+      ...(a.everywhere || !a.collections.length ? { everywhere: true } : { everywhere: false, collections: a.collections }),
+    };
+    try {
+      // Added by a press that then failed, it is not added twice.
+      added ??= (a.builtin ? await api.post('/api/attributes/put-back', { builtin: a.builtin }) : await api.post('/api/attributes', { ...typed, kind: a.kind })).key;
+      await api.patch(`/api/attributes/${added}`, { ...typed, ...settings });
+    } catch (e) {
+      p.refuse(e.message, typedBar);
+      return;
+    }
+    // Typed on since the press, it is asked about on the way back.
+    if (name.value.trim() === typed.name && (a.by_archive || oneLine(rule.value) === typed.rule)) p.clean(side);
+    p.saved();
+    p.changed('filing');
+    await p.back();
+    await changed();
+  };
+  // Sends what stood in the fields at the press, whatever is typed while it is on its way. Resolves to whether it is saved.
+  let lost = false;
+  const save = async ({ tries = 0, ruleOnly = false, typed = [name.value, rule.value] } = {}) => {
+    // Pressed under their words, it is those this replaces.
+    if (told) {
+      seenName = told.name;
+      seen = told.rule;
+      tellTheirs();
+    }
+    const [newName, newRule] = [typed[0].trim(), oneLine(typed[1])];
+    const n = !ruleOnly && newName !== seenName;
+    const r = !a.by_archive && newRule !== oneLine(seen);
+    // Without a name or a rule nothing is sent, and the bar says why.
+    if ((!n && !r) || (n && !newName) || (r && !newRule)) return false;
+    // What others have saved since is read first, so that nothing is written over unseen.
+    const got = await read('attributes').catch(() => null);
+    const now = got && got.attributes.find((x) => x.key === key);
+    if (got && here()) {
+      const clash = !now || (n && now.name !== seenName && now.name !== newName) || (r && now.rule !== seen && now.rule !== newRule);
+      if (clash) {
+        tellTheirs(now || null);
+        paintTyped();
+        note.scrollIntoView({ block: 'nearest' });
+        return false;
+      }
+      follow(now, n || changedName(), r || changedRule());
+    }
+    const was = seen;
+    let asked = false;
+    let again = false;
+    lost = false;
+    // What was said of an earlier try is not said of this one.
+    p.refuse('', typedBar);
+    const answer = await saveNow(p, resource, (copy) => {
+      if ((n && copy.name !== seenName && copy.name !== newName) || (r && copy.rule !== seen && copy.rule !== newRule)) {
+        throw Object.assign(new Error('The detail changed.'), { stale: true });
+      }
+      if (n) copy.name = newName;
+      if (r) copy.rule = newRule;
+    }, {
+      at: typedBar,
+      // Saved by somebody else between the read and this. "Try again" is answered after the rest of this has run.
+      ask: (e) => {
+        lost = e.unanswered;
+        if (!e.stale || tries > 2) return false;
+        if (asked) keepTyped({ tries: tries + 1, ruleOnly, typed });
+        else again = true;
+        return true;
+      },
+      done: async (answer) => {
+        if (!here()) { await changed(); return; }
+        // What was typed on while this was on its way stays, and is not saved yet.
+        const nameAsSent = n ? name.value === typed[0] : !changedName();
+        const ruleAsSent = r ? rule.value === typed[1] : !changedRule();
+        take(answer);
+        name.title = answer.name;
+        if (n || nameAsSent) seenName = answer.name;
+        if (r || ruleAsSent) seen = answer.rule;
+        if (nameAsSent) { name.value = answer.name; p.clean(name); }
+        if (ruleAsSent && !a.by_archive) { rule.value = answer.rule; p.clean(rule); }
+        paintHead();
+        paintTyped();
+        if (n) { list?.renamed(); paintAbove(); }
+        // Its name is part of what the AI checks, so either is checked again, once.
+        if (!a.by_archive) { noteSaved(attributeRule(a), [], [a.rule]); draw(); }
+        ctx.refreshMe().then(changed, () => {});
+        if (answer.rule === was) return;
+        // A run over this attribute stops with the save, and its row makes the offer.
+        if (running) dismiss(key);
+        else if (a.on) offer(ctx, { subject: { key, way: 'redo' }, documents: all.filed, name: a.name, at: anchor });
+      },
+    });
+    asked = true;
+    if (again) return save({ tries: tries + 1, ruleOnly, typed });
+    if (here()) paintTyped();
+    return Boolean(answer);
+  };
+  const keepTyped = (options) => busy(keepIt, async () => {
+    dropIt.setAttribute('aria-disabled', 'true');
+    try {
+      if (told === null) { await addAgain(); return; }
+      lost = false;
+      const sending = save(options);
+      // Told of, closing meanwhile does not call the words unsaved and then save them.
+      p.sending(typedBar, sending.then((saved) => { if (!saved) throw Object.assign(new Error('Not saved.'), { unanswered: lost }); }));
+      await sending;
+    } finally {
+      dropIt.removeAttribute('aria-disabled');
+    }
+  });
+  for (const f of [name, rule]) {
+    f.addEventListener('input', paintTyped);
+    f.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing || (f === rule && e.shiftKey)) return;
+      e.preventDefault();
+      if (!e.repeat) keepTyped();
     });
   }
+  rule.addEventListener('input', () => line.words(rule.value));
+
+  // An instruction about the same thing stands with the rule it wins over, or nobody would know why the rule is not followed.
+  const above = h('div', { class: 'sb-above' });
+  const paintAbove = () => {
+    const sheet = held('rules')?.rules || [];
+    const at = a.by_archive ? -1 : lineAbout(sheet, a.name);
+    above.hidden = at < 0;
+    above.replaceChildren(...(at < 0 ? [] : [
+      h('p', null, h('b', null, `Line ${at + 1} on your sheet is about ${a.name} too.`), ' Where it says otherwise, it wins over this rule.'),
+      h('blockquote', null, unheaded(sheet[at].text)),
+      button(`Open line ${at + 1}`, async () => { if (!matchMedia('(width < 900px)').matches || await p.back()) openLine(sheet[at].id); }, 'small ghost')]));
+  };
+  side.sheetChanged = paintAbove;
+  paintAbove();
 
   /* ---------- the settings under it ---------- */
 
@@ -263,7 +427,7 @@ export async function detailPage(side, p, key, { changed }) {
     fill.textContent = !a.rule_edited ? 'Fill in older documents'
       : !counted ? 'Check filed ones too' : `Check the ${count(all.filed)} filed ${all.filed === 1 ? 'one' : 'ones'} too`;
     // A stopped run's row may offer the same, and one such button is enough.
-    fill.hidden = !a.on || running || (counted && !all.filed) || rule.value.trim() !== typed.trim() || Boolean(jobs.querySelector('[data-k$="-check"]'));
+    fill.hidden = !a.on || running || (counted && !all.filed) || changedRule() || Boolean(jobs.querySelector('[data-k$="-check"]'));
     older.hidden = !a.rule_edited || !a.on || running || (counted && !all.filed);
     merge.hidden = !(full && !a.by_archive && targets().length);
     remove.hidden = !full;
@@ -283,8 +447,7 @@ export async function detailPage(side, p, key, { changed }) {
     dismiss(key);
     p.changed('filing');
     // What is typed is dropped with it, so that leaving asks nothing and saves nothing.
-    name.value = named;
-    rule.value = typed;
+    p.clean(side);
     await p.back();
     await changed();
   };
@@ -363,7 +526,7 @@ export async function detailPage(side, p, key, { changed }) {
     return h('p', { class: 'hint' }, `Archive does this itself, so no AI is used: ${digital} when the file was made on a computer, ${scanned} when its pages are pictures of paper. A scanner’s PDF that carries its own text counts as ${digital}.`);
   };
 
-  const list = LISTED.includes(a.kind) && await values(p, () => a, { changed: () => recount() });
+  const list = LISTED.includes(a.kind) ? await values(p, () => a, { changed: () => recount() }) : null;
   if (!here()) return;
 
   foot.append(fill, older, merge, remove);
@@ -374,7 +537,7 @@ export async function detailPage(side, p, key, { changed }) {
     h('div', { class: 'side-head' }, h('div', null, name, sub), used),
     off,
     jobs,
-    a.by_archive ? own() : h('div', { class: 'sb-rule-box' }, labelled('What to write here', rule), advised),
+    a.by_archive ? h('div', { class: 'sb-rule-box' }, typedBar, own()) : h('div', { class: 'sb-rule-box' }, labelled('What to write here', rule), typedBar, took, advised, above),
     offers,
     h('div', { class: 'sb-pairs' },
       !a.by_archive && h('div', { class: 'sb-pair' }, h('span', null, 'When it isn’t sure'), unsure),

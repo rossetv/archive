@@ -6,7 +6,8 @@
 //   body, extra        where the area draws; the place beside the title. Two sides: .two with .thing and .side
 //   ctx                the app's, but its sheet() asks inside the panel: use it for dialog(), confirmDialog()
 //                      and askLeave(). `at` in their options is the element whose place the question takes; without
-//                      it, it takes the place of the side
+//                      it, it takes the place of the side. One asked inside data-stays
+//                      stands over both sides, and no page turned to or back from closes it
 //   data               what the tile was last drawn from, if it has come: for a first look while fill() reads
 //   open, name         whether the panel is still there, to ask after waiting; the title
 //   turn(label, build) turns the side marked .side to a page: build(page) returns what stands on it, or draws on page.
@@ -226,6 +227,8 @@ export function makePanel(host) {
     };
     const box = {
       el,
+      // Asked over both sides, it stays whatever is turned under it.
+      stays: Boolean(at?.closest('[data-stays]')),
       close() {
         if (box !== question && box !== leaving) return;
         if (box === leaving) leaving = null;
@@ -315,12 +318,12 @@ export function makePanel(host) {
     const opener = returnTo();
     if (pages.length && !await mayLeave(side)) return null;
     if (gone || !side.isConnected) return null;
-    question?.close();
+    if (!question?.stays) question?.close();
     const way = h('button', { type: 'button', class: 'go-back', onclick: () => p.back() }, icon('chevron-left', 's'), label);
     const el = h('div', { class: [...side.classList].filter((c) => c !== 'turned').join(' ') }, way);
     el.classList.add('turned');
     // Turned to by its own address, the way back leads to the area's.
-    pages.push({ el, side, opener, hash: filling ? host.plain() : location.hash });
+    pages.push({ el, side, opener, hash: filling ? host.plain() : location.hash, scroll: [body.scrollTop, side.scrollTop] });
     side.hidden = true;
     side.after(el);
     body.classList.add('turned-away');
@@ -350,7 +353,7 @@ export function makePanel(host) {
     if (!page || !await mayLeave(page.el)) return false;
     // Turned back meanwhile, or the panel is gone.
     if (page !== pages[pages.length - 1] || gone) return false;
-    question?.close();
+    if (!question?.stays) question?.close();
     pages.pop();
     page.el.remove();
     page.side.hidden = false;
@@ -358,6 +361,8 @@ export function makePanel(host) {
     if (!pages.length) body.classList.remove('turned-away');
     void page.side.offsetWidth;
     page.side.classList.add('turned');
+    // Back where one was, on a phone far down the list.
+    [body.scrollTop, page.side.scrollTop] = page.scroll;
     p.at(page.hash);
     giveFocus(page.opener?.isConnected && page.opener.getClientRects().length ? page.opener : title);
     return true;

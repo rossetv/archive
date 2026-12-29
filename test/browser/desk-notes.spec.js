@@ -38,20 +38,25 @@ const pressedAtOnce = (page, first, others) => page.evaluate(([first, others]) =
   else document.querySelector(first).click();
 }), [first, others]);
 
-test('a change by Claude is undone on its note, which then says so and keeps the keyboard', async ({ page, standin }) => {
-  const { id, title } = await addDocument(page, standin);
-  const claude = await connectClaude(page);
-  await claude('move_to_trash', { id });
-  await page.goto('/#/activity');
-  const trashed = note(page, `Moved ‘${title}’ to Trash`);
-  await expect(trashed).toContainText('Claude');
-  await ready(page);
-  await trashed.getByRole('button', { name: 'Undo' }).focus();
-  await page.keyboard.press('Enter');
-  await expect(said(page, 'Brought back 1 document from Trash')).toBeVisible();
-  await expect(trashed.getByText('Undone')).toBeFocused();
-  await expect(trashed.getByRole('button')).toHaveCount(0);
-  expect((await (await page.request.get(`/api/documents/${id}`)).json()).in_trash).toBeFalsy();
+// What others did before on a shared Archive would be told on the same note.
+test.describe('on an Archive of its own', () => {
+  test.use({ ownStandin: true });
+
+  test('a change by Claude is undone on its note, which then says so and keeps the keyboard', async ({ page, standin }) => {
+    const { id, title } = await addDocument(page, standin);
+    const claude = await connectClaude(page);
+    await claude('move_to_trash', { id });
+    await page.goto('/#/activity');
+    const trashed = note(page, `Moved ‘${title}’ to Trash`);
+    await expect(trashed).toContainText('Claude');
+    await ready(page);
+    await trashed.getByRole('button', { name: 'Undo' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(said(page, 'Brought back 1 document from Trash')).toBeVisible();
+    await expect(trashed.getByText('Undone')).toBeFocused();
+    await expect(trashed.getByRole('button')).toHaveCount(0);
+    expect((await (await page.request.get(`/api/documents/${id}`)).json()).in_trash).toBeFalsy();
+  });
 });
 
 test('an undo answered late keeps the button busy, and cannot be sent twice', async ({ page }) => {

@@ -621,6 +621,28 @@ test('pressing the small paper of a skipped one is not said to be coming round a
   await expect(toast(page)).not.toContainText('Back to what you skipped', { timeout: 2000 });
 });
 
+test('leaving Activity while who settled the paper is asked for is quiet', async ({ page, standin }) => {
+  const [id] = await papers(page, standin, 1);
+  await page.goto('/#/review');
+  await readIt(page);
+  let go;
+  const gate = new Promise((resolve) => { go = resolve; });
+  let reads = 0;
+  // The first look finds it settled; the one after asks by whom.
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (++reads === 2) await gate;
+    return route.fallback();
+  });
+  await settleElsewhere(page, standin, id);
+  await expect.poll(() => reads).toBe(2);
+  await leave(page);
+  await expect(page.locator('.rv-sheet')).toHaveCount(0);
+  const answered = page.waitForResponse(`**/api/documents/${id}`);
+  go();
+  await (await answered).finished();
+  await ready(page);
+});
+
 // What may bring another question on show, or take away what the keyboard is on, and is no answer. waits: how many
 // papers there are; go opens the pile and does it, and gives the ids of those that were answered on the way.
 const strays = {

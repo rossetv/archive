@@ -9,7 +9,7 @@ import * as attributes from './attributes.js';
 import * as reprocess from './reprocess.js';
 import * as rules from './rules.js';
 import * as reads from './reads.js';
-import { post } from './save.js';
+import { post, released } from './save.js';
 import { noteSaved, tellCount } from './advice.js';
 import { dot, textButton, tileHead } from './parts.js';
 
@@ -28,14 +28,14 @@ const NAMED = /^([^.!?:\n]{1,40}):\s+(.+)$/s;
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const quietly = (load) => load.catch(() => null);
 
-// Both outlive the tile being drawn anew: the instruction that can still be taken back, and words not added yet.
+// Outlives the tile being drawn anew, as the words not added yet do, which a reload keeps too.
 let added = null;
-let draft = '';
+const DRAFT = 'archive-tell';
 // From the tile to the panel it opens: the instruction whose filed documents are to be asked about.
 let wanted = '';
 
 async function add(ctx, changed, redraw) {
-  const text = draft.trim();
+  const text = ask.kept(DRAFT).trim();
   if (!text) return;
   let before;
   let version;
@@ -59,9 +59,17 @@ async function add(ctx, changed, redraw) {
     if (e.unanswered) changed('filing');
     return;
   }
-  draft = '';
+  ask.keep('', DRAFT);
   clearTimeout(added?.timer);
-  added = { id: now.added, version, text: now.rules.find((x) => x.id === now.added).text, timer: setTimeout(() => { added = null; redraw(); }, UNDO_MS) };
+  const mine = { id: now.added, version, text: now.rules.find((x) => x.id === now.added).text };
+  mine.timer = setTimeout(async () => {
+    // A press held across this moment is let through first.
+    await released();
+    if (added !== mine) return;
+    added = null;
+    redraw();
+  }, UNDO_MS);
+  added = mine;
   noteSaved('filing', before, now.rules.map((x) => x.text));
   tellCount();
   changed('filing');
@@ -133,7 +141,7 @@ export const tile = {
   draw(data, { ctx, changed, redraw, open }) {
     const [top] = data.rules.rules;
     const [, name, rest] = NAMED.exec(top?.text) || [];
-    const field = h('input', { class: 'field', value: draft, placeholder: 'Tell it how to file…', 'aria-label': 'Tell Archive how to file', maxlength: data.rules.max_length, autocomplete: 'off', oninput: (e) => { draft = e.target.value; } });
+    const field = h('input', { class: 'field', value: ask.kept(DRAFT), placeholder: 'Tell it how to file…', 'aria-label': 'Tell Archive how to file', maxlength: data.rules.max_length, autocomplete: 'off', oninput: (e) => ask.keep(e.target.value, DRAFT) });
     let sending = false;
     return [
       tileHead('Filing'),
@@ -143,7 +151,7 @@ export const tile = {
         class: 'tell',
         onsubmit: async (e) => {
           e.preventDefault();
-          if (sending || !draft.trim()) { field.focus(); return; }
+          if (sending || !field.value.trim()) { field.focus(); return; }
           sending = true;
           await add(ctx, changed, () => redraw());
           sending = false;

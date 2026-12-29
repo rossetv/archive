@@ -311,6 +311,26 @@ test("the tile adds on top of somebody else's change, and undoes nothing once th
   expect(await texts(page)).toContain('Mine, second.');
 });
 
+test('words typed on the tile and not added are still there after a reload', async ({ page }) => {
+  await page.goto('/#/settings');
+  await tileField(page).pressSequentially('Garden: not added yet');
+  await page.reload();
+  await expect(tileField(page)).toHaveValue('Garden: not added yet');
+});
+
+test('a press held as the twelve seconds end still undoes', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/#/settings');
+  const before = await texts(page);
+  await tileField(page).fill('Added, then taken back late.');
+  await tileField(page).press('Enter');
+  await page.locator('.t-filing').getByRole('button', { name: 'Undo' }).hover();
+  await page.mouse.down();
+  await page.clock.fastForward(12_000);
+  await page.mouse.up();
+  await expect.poll(() => texts(page)).toEqual(before);
+});
+
 test('the offer to undo goes after twelve seconds', async ({ page }) => {
   await page.clock.install();
   await page.goto('/#/settings');

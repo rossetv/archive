@@ -202,6 +202,8 @@ test.describe('on a paper of its own', () => {
     await readIt(page);
     await expect(bar(page).locator('[data-main]')).toHaveText('14 December 2026');
     await expect(bar(page).locator('[data-main]')).toBeFocused();
+    // A press this soon after a question appears is ignored.
+    await ready(page);
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await (await page.request.get(`/api/documents/${id}`)).json()).date).toBe('2026-12-14');
   });

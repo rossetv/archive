@@ -649,6 +649,7 @@ test('files being added go back to their place on a phone once the message of a 
     const el = Object.assign(document.createElement('section'), { className: 'toast glass solid tray', textContent: 'Adding 1 file' });
     document.querySelector('.toasts').append(el);
   });
+  await files.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const place = (await files.boundingBox()).y;
   await putBack(page, 'Car service receipt Jan 2023').click();
   const message = page.locator('.toast:not(.tray)');

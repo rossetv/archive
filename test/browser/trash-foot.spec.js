@@ -133,6 +133,10 @@ test('a message does not cover the bar', async ({ page, expectError }) => {
   await tick(page, TAX).click();
   await page.route('**/api/documents/90002/restore', (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
   expectError(404, '/api/documents/90002/restore');
+  // Held as by a pointer over it: a slow machine takes longer to look than the message stays.
+  await page.evaluate(() => new MutationObserver(() => {
+    document.querySelector('.toast')?.dispatchEvent(new PointerEvent('pointerenter'));
+  }).observe(document.body, { childList: true, subtree: true }));
   await bar(page).getByRole('button', { name: 'Put 2 back' }).click();
   await select(page).click();
   const message = page.locator('.toast').first();

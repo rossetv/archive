@@ -14,6 +14,12 @@ const TYPE_ONE = {
   id: ['Another ID…', 'Type an ID…'], date: ['Another date…', 'Add a date…'], amount: ['Another amount…', 'Type an amount…'],
   text: ['Something else…', 'Type it…'],
 };
+// What the button that opens the box says, first beside other answers and then where there are none.
+export function boxLabels(field) {
+  if (isAdded(field)) return TYPE_ONE[attributeOf(field).kind] || ['Something else…', 'Type a name…'];
+  return [OTHER[field] || 'Something else…', ADD[field] || 'Type a name…'];
+}
+
 // With more than this to choose from, looking takes longer than typing.
 const MOST = 4;
 
@@ -128,8 +134,7 @@ export function answerButtons(data, q, { collections, pick, other, small, was })
     return [mine && main(`Keep in ${mine.name}`, (e) => pick(now, e), now), ...collections.filter((c) => c !== mine).map((c) => chip(c.name, c.id))];
   }
   const kind = isAdded(field) ? attributeOf(field).kind : null;
-  const [another, first] = isAdded(field) ? TYPE_ONE[kind] || ['Something else…', 'Type a name…']
-    : [OTHER[field] || 'Something else…', ADD[field] || 'Type a name…'];
+  const [another, first] = boxLabels(field);
   // Several names can be added to, and a lone one the document holds can be replaced as well.
   const adds = joinable(field) && namesIn(likeliest(data.doc, q)).length > (now ? 0 : 1);
   const lone = adds && namesIn(now).length === 1;

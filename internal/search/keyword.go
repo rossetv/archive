@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -45,6 +46,10 @@ type asked struct {
 	forms  []form   // every token the words look for
 	whole  []form   // and those for them written as one
 	split  []split  // the words that are also looked for as two
+	// The terms, and their tokens, by which a title or a name lifts a paper:
+	// none for a small word, which lifts only as lifting says.
+	lifts  []string
+	lifted []form
 }
 
 // split is one word's terms as typed, and as the two words it may be printed as.
@@ -88,14 +93,44 @@ func parse(q string) []asked {
 			}
 			a.words = append(a.words, t)
 			a.forms = append(a.forms, fs...)
+			if !small(w.text) {
+				a.lifts, a.lifted = append(a.lifts, t), append(a.lifted, fs...)
+			}
 		}
 		if len(g) > 1 {
 			a.joined = term(join(g), true)
 			a.whole = forms(join(g), true)
+			// "E.ON" is a name, though both halves of it are small words: it
+			// lifts as written, in one piece or as a phrase.
+			texts := make([]string, len(g))
+			for i, w := range g {
+				texts[i] = w.text
+			}
+			a.lifts = append(a.lifts, a.joined, `"`+strings.Join(texts, " ")+`"`)
+			a.lifted = append(a.lifted, a.whole...)
 		}
 		out = append(out, a)
 	}
 	return out
+}
+
+// lifting is what a title or a name must hold to lift a paper, as terms and as
+// their tokens: one of each group. Any word typed will do, but small words only
+// where nothing else is typed, and then all of them: "El Al" is a name, and "of"
+// or "the" on its own says nothing.
+func lifting(as []asked) (terms []string, tokens [][]form) {
+	var one []string
+	var oneForms []form
+	for _, a := range as {
+		one, oneForms = append(one, a.lifts...), append(oneForms, a.lifted...)
+	}
+	if len(one) > 0 {
+		return []string{strings.Join(one, " OR ")}, [][]form{oneForms}
+	}
+	for _, a := range as {
+		terms, tokens = append(terms, a.words...), append(tokens, a.forms)
+	}
+	return terms, tokens
 }
 
 func letters(s string) bool {
@@ -345,10 +380,44 @@ func MatchClause(p authz.Principal, q string) (c query.Clause, ok bool) {
 	return c, len(all) > 0
 }
 
+// peopleNamed is the ids, as a JSON array, of the people whose name holds one
+// of each group of tokens.
+func peopleNamed(ctx context.Context, r DBTX, tokens [][]form) (string, error) {
+	groups := make([]func(string) bool, len(tokens))
+	for i, fs := range tokens {
+		groups[i] = matcher(fs)
+	}
+	rows, err := r.QueryContext(ctx, `SELECT id, name FROM people`)
+	if err != nil {
+		return "", fmt.Errorf("search: people: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return "", fmt.Errorf("search: people: %w", err)
+		}
+		words := splitWords(name)
+		if !slices.ContainsFunc(groups, func(found func(string) bool) bool {
+			return !slices.ContainsFunc(words, func(w word) bool { return found(w.text) })
+		}) {
+			ids = append(ids, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", fmt.Errorf("search: people: %w", err)
+	}
+	out, err := json.Marshal(ids)
+	return string(out), err
+}
+
 // Rank orders every document p may see that matches f (including f.Q) by
-// relevance, best first. The title weighs most; a number typed is worth more
-// whole than in parts, a word as typed more than split in two, and of equal
-// matches the newest comes first.
+// relevance, best first. A date typed comes first, then a number whole rather
+// than in parts and a word as typed rather than split in two, then a paper whose
+// title, sender, people or tags hold what lifting asks for; the title weighs
+// most, and of equal matches the newest comes first.
 func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int64, error) {
 	c, ok := MatchClause(p, f.Q)
 	if !ok {
@@ -372,7 +441,8 @@ func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int
 		all = append(all, twice(terms)...)
 	}
 	n := 0
-	for _, a := range parse(f.Q) {
+	as := parse(f.Q)
+	for _, a := range as {
 		for _, s := range a.split {
 			halves, word := fmt.Sprintf("h%d", n), fmt.Sprintf("o%d", n)
 			holding(halves, s.halves)
@@ -382,6 +452,18 @@ func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int
 			n++
 		}
 	}
+	// A paper named after a word stands above one that only mentions it. The
+	// people are not columns of fts, and may have been turned off since indexing.
+	terms, tokens := lifting(as)
+	people, err := peopleNamed(ctx, r, tokens)
+	if err != nil {
+		return nil, err
+	}
+	whole += fmt.Sprintf(`, named AS MATERIALIZED (SELECT rowid / %d AS did FROM fts WHERE fts MATCH ?
+		UNION SELECT document_id FROM document_people WHERE person_id IN (SELECT value FROM json_each(?))
+			AND EXISTS (SELECT 1 FROM attributes WHERE key = 'person' AND enabled = 1 AND deleted_at IS NULL))`, pageStride)
+	all = append(all, "{title sender tags} : (("+strings.Join(terms, ") AND (")+"))", people)
+	first += "d.id IN (SELECT did FROM named) DESC,"
 	rows, err := r.QueryContext(ctx, fmt.Sprintf(`
 		WITH m AS MATERIALIZED (%s),
 		g AS MATERIALIZED (SELECT rid / %d AS did, MIN(score) AS score FROM m GROUP BY did)%s

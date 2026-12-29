@@ -62,8 +62,8 @@ export function unsaved(key, what = 'Not saved') {
   const d = st.drafts[key];
   if (!d?.failed) return null;
   const retry = () => {
-    const { value: typed, send, held } = st.drafts[key];
-    const saved = save(key, typed, send, held);
+    const { value: typed, send, held, done } = st.drafts[key];
+    const saved = save(key, typed, send, held, done);
     draw();
     return saved;
   };
@@ -347,7 +347,8 @@ function collectionEditor() {
     const moved = to.id !== d.collection?.id;
     sel.dataset.done = 'true';
     st.editing = null;
-    keepPlace(() => patch({ collection: to.id }, 'collection', sel.value).then((ok) => ok && mine.ctx.toast(moved ? `Moved to ${to.name}. Who can see it changed.` : `Filed in ${to.name}`, { kind: 'ok' })),
+    const said = () => (moved ? `Moved to ${to.name}. Who can see it changed.` : `Filed in ${to.name}`);
+    keepPlace(() => patch({ collection: to.id }, 'collection', sel.value, undefined, said),
       () => row('collection')?.querySelector('.edit'));
   });
   sel.addEventListener('blur', () => setTimeout(() => { if (st === mine) close('collection'); }, 200));

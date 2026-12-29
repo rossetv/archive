@@ -3,6 +3,7 @@
 import { h } from '../dom.js';
 import { api } from '../api.js';
 import { bubble, face, talk } from '../art.js';
+import { shortName } from '../names.js';
 import * as reads from './reads.js';
 import { saveNow } from './save.js';
 import { copyButton, fold, part, switchRow, textButton, tileHead, toggle } from './parts.js';
@@ -12,11 +13,13 @@ import { ago } from './log.js';
 const GUIDE = 'https://github.com/rossetv/archive/blob/main/docs/cloudflare.md';
 const ASK = 'Ask it “What is in my Archive?”';
 
-const first = (name) => name.split(' ')[0];
 const listed = (names) => new Intl.ListFormat('en-GB').format(names);
 // Behind a gateway Archive holds no connections, only who Claude has come for.
 const connected = (k) => (k.mode === 'sso' ? k.recent || [] : k.clients);
 const people = (rows) => [...new Map(rows.map((x) => [x.user.id, x.user])).values()];
+// For whom a change was made, told apart from everybody else: all users, where this person is told of them.
+const forWhom = (k, a) => shortName(a.for, [...(k.users || []), ...people(connected(k)), ...k.activity.map((x) => ({ id: x.for_id, name: x.for }))]
+  .filter((u) => u.id !== a.for_id).map((u) => u.name));
 
 const usedLine = (x) => {
   const used = x.at || x.last_used_at;
@@ -34,9 +37,15 @@ function faces(rows) {
     all.slice(0, 4).map((x) => face(x, 's', { fly: false })));
 }
 
+// What an admin is shown, with the users where they manage them. Without them the tile and panel still stand.
+async function withUsers(ctx) {
+  const [k, all] = await Promise.all([reads.connector(), ctx.can('manage_users') ? reads.users().catch(() => null) : null]);
+  return { ...k, users: all?.users };
+}
+
 export const tile = {
   open: 'Open Claude',
-  load: async (ctx) => (ctx.can('manage_settings') ? reads.connector() : reads.myClaude()),
+  load: async (ctx) => (ctx.can('manage_settings') ? withUsers(ctx) : reads.myClaude()),
   draw(data, { ctx, state }) {
     if (!ctx.can('manage_settings')) {
       const mine = data.connection || data.clients[0];
@@ -51,7 +60,7 @@ export const tile = {
     const head = tileHead('Claude', faces(connected(data)));
     if (state.problem) return [head, says(state.problem.summary)];
     if (lately.length) {
-      const said = lately.map((a, i) => bubble(a.what, `for ${first(a.for)}, ${ago(a.at)}`, { last: i === lately.length - 1 }));
+      const said = lately.map((a, i) => bubble(a.what, `for ${forWhom(data, a)}, ${ago(a.at)}`, { last: i === lately.length - 1 }));
       // On the bubble itself, which leaves the tile as it travels.
       if (said.length > 1) said.forEach((el) => el.classList.add('of-two'));
       return [head, talk(...said)];
@@ -107,7 +116,7 @@ function rows(p, k, me, { admin, draw }) {
       !gateway && end({
         words: 'Disconnect', name: `Disconnect ${x.user.name}`, at: () => el,
         title: own ? 'Disconnect Claude?' : `Disconnect Claude for ${x.user.name}?`,
-        desc: own ? 'Claude stops working with your documents at once. To connect it again, sign in from Claude.' : `Claude stops working for ${first(x.user.name)} at once, until they connect again.`,
+        desc: own ? 'Claude stops working with your documents at once. To connect it again, sign in from Claude.' : `Claude stops working for ${shortName(x.user.name, people(connected(k)).map((u) => u.name))} at once, until they connect again.`,
         path: admin ? `/api/connector/clients/${x.id}/users/${x.user.id}` : `/api/me/claude/${x.id}`, keep: (y) => y !== x,
       }));
     return el;
@@ -150,7 +159,7 @@ function rows(p, k, me, { admin, draw }) {
 
 async function fill(p) {
   const admin = p.ctx.can('manage_settings');
-  const [k, signin] = await Promise.all([admin ? reads.connector() : reads.myClaude(), admin && reads.signin()]);
+  const [k, signin] = await Promise.all([admin ? withUsers(p.ctx) : reads.myClaude(), admin && reads.signin()]);
   const me = p.ctx.me().user.id;
   // Claude is signed in only at an address that has been set up, which an admin has to do first.
   const ready = admin || k.set_up;
@@ -172,7 +181,7 @@ async function fill(p) {
       k.mode === 'sso' && list.length > 0 && h('p', { class: 'hint' }, 'Archive can’t end a connection made through your gateway: remove Archive from Claude’s connectors, and end the session at the gateway.'),
       admin && h('h3', { class: 'big' }, 'What it did lately'),
       admin && (lately.length
-        ? talk(...lately.map((a, i) => bubble(a.what, `for ${first(a.for)}, ${ago(a.at)}`, { last: i === lately.length - 1 })))
+        ? talk(...lately.map((a, i) => bubble(a.what, `for ${forWhom(k, a)}, ${ago(a.at)}`, { last: i === lately.length - 1 })))
         : h('p', { class: 'hint' }, 'No changes by Claude to show yet. Searching and reading are not listed.')),
     ];
   });

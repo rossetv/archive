@@ -1,6 +1,6 @@
 // The desk that #/library shows.
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, ready } = require('./support/helpers');
 
 test.use({ standinFlags: ['-household'] });
 
@@ -449,3 +449,177 @@ test('with nothing in the tray but the paper asked about, there is no Just in', 
   await expect(lab(page, /^Just in/)).toHaveCount(0);
   await expect(page.locator('.l-desk-low-tray')).toHaveCount(0);
 });
+
+// Every name in these answers that is a key of names, changed on its way. Call before the page loads.
+const renamed = (page, paths, names) => page.route(paths, async (route) => {
+  const response = await route.fetch();
+  const body = Object.entries(names).reduce((text, [was, now]) => text.replaceAll(`:"${was}"`, `:"${now}"`), await response.text());
+  await route.fulfill({ response, body });
+});
+
+test('two who share a first name are named whole on the desk, anyone else by the first', async ({ page }) => {
+  await renamed(page, /\/api\/(desk|facets)(\?|$)/, { Alex: 'Sam Reed', Sam: 'Sam Okafor', Robin: 'Robin Hale' });
+  await page.goto('/#/library');
+  const said = page.locator('.l-desk-face > span:last-child');
+  await expect(said.filter({ hasText: 'Sam' })).toHaveText(['Sam Reed', 'Sam Okafor']);
+  await expect(said.filter({ hasText: 'Robin' })).toHaveText(['Robin']);
+});
+
+test('long names that share a first name stay inside the faces’ row, and More with them', async ({ page }) => {
+  const names = ['Alexandrina Featherstonehaugh', 'Alexandrina Featherington', 'Alexandrina Fotheringay', 'Alexandrina Featherby', 'Alexandrina Feld'];
+  await deskAs(page, (d) => ({ ...d, people: names.map((name, i) => ({ id: i + 1, name, count: 9 - i })) }));
+  await page.goto('/#/library');
+  await expect(page.getByRole('button', { name: '2 more people' })).toBeVisible();
+  // Everything that is drawn of a face lies within the row, and the row within the window.
+  const outside = () => page.locator('.l-desk-faces').evaluate((row) => {
+    const box = row.getBoundingClientRect();
+    const out = (el) => { const r = el.getBoundingClientRect(); return r.left < box.left - 1 || r.right > box.right + 1; };
+    return [...row.querySelectorAll('.l-desk-face, .l-desk-face > span')].filter(out).length + (box.right > document.documentElement.clientWidth ? 1 : 0);
+  });
+  await expect.poll(outside).toBe(0);
+  await noSidewaysScroll(page);
+});
+
+const twoSams = (page) => renamed(page, /\/api\/(users|collections|collection-rules|invites)(\?|$)/, { Alex: 'Sam Reed', Sam: 'Sam Okafor' });
+const settings = (page, name) => page.getByRole('dialog', { name, exact: true });
+
+test('two users with one first name are told apart among People', async ({ page }) => {
+  await twoSams(page);
+  await page.goto('/#/settings/users');
+  const said = settings(page, 'People').locator('.who span[title]');
+  await expect(said.filter({ hasText: 'Sam' })).toHaveText(['Sam Reed', 'Sam Okafor']);
+  await expect(said.filter({ hasText: 'Robin' })).toHaveText(['Robin']);
+});
+
+test('two users with one first name are told apart among who may send email, and as who it files as', async ({ page }) => {
+  await twoSams(page);
+  await page.route('**/api/settings/mail', async (route) => {
+    const response = await route.fetch();
+    const { users } = await (await page.request.get('/api/users')).json();
+    const who = (name) => users.find((u) => u.name === name);
+    const senders = ['Alex', 'Sam'].map((name) => ({ address: `${name.toLowerCase()}@example.org`, user: { id: who(name).id, name: who(name).name } }));
+    senders[0].user.name = 'Sam Reed';
+    senders[1].user.name = 'Sam Okafor';
+    await route.fulfill({ response, json: { ...await response.json(), senders } });
+  });
+  await page.goto('/#/settings/email');
+  await expect(settings(page, 'Email').locator('.sender b')).toHaveText(['Sam Reed', 'Sam Okafor']);
+  await expect(settings(page, 'Email').getByRole('combobox', { name: 'Files as' }).locator('option')).toContainText(['Sam Reed', 'Sam Okafor']);
+});
+
+test('two users with one first name are told apart among who opens a collection', async ({ page }) => {
+  await twoSams(page);
+  await page.goto('/#/settings/collections');
+  const openers = settings(page, 'Collections').locator('.openers');
+  await expect(openers).toContainText('Sam Reed');
+  await expect(openers).toContainText('Sam Okafor');
+});
+
+test('two users with one first name are told apart in what Claude did', async ({ page }) => {
+  const at = '2026-02-03T12:00:00Z';
+  const activity = ['Sam Reed', 'Sam Okafor'].map((name, i) => ({ at, what: 'Moved a paper', for: name, for_id: i + 1 }));
+  const clients = activity.map((a) => ({ id: a.for_id, user: { id: a.for_id, name: a.for }, since: at }));
+  await page.route('**/api/connector', (route) => route.fulfill({ json: { url: '', clients, activity } }));
+  await page.goto('/#/settings/claude');
+  await expect(settings(page, 'Claude')).toContainText('for Sam Reed,');
+  await expect(settings(page, 'Claude')).toContainText('for Sam Okafor,');
+});
+
+// The card's questions, each made to be about page 2 of the paper and, where asked, about another field.
+const doubts = async (page, ...asked) => {
+  await page.route(/\/api\/documents\/\d+\/review$/, async (route) => {
+    const response = await route.fetch();
+    const review = await response.json();
+    await route.fulfill({ response, json: { ...review, doubts: asked.map((doubt) => ({ why: '', ...doubt })) } });
+  });
+  await page.route(/\/api\/documents\/\d+$/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), pages: 2 } });
+  });
+  await page.route(/\/pages\/2\?/, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="6" height="8"/>' }));
+};
+
+test('the card shows the page its question is about', async ({ page }) => {
+  await doubts(page, { field: 'type', page: 2, others: [{ value: 'Bill' }, { value: 'Letter' }] });
+  await page.goto('/#/library');
+  const picture = page.locator('.l-desk-asked img');
+  await expect(picture).toHaveAttribute('src', /\/pages\/2\?w=(480|800|1200|1600|2400)$/);
+  await expect.poll(() => picture.evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
+});
+
+test('pressing the card opens the large paper on the page asked about, with no other page on the way', async ({ page }) => {
+  await doubts(page, { field: 'type', page: 2, others: [{ value: 'Bill' }, { value: 'Letter' }] });
+  await page.goto('/#/library');
+  const picture = page.locator('.l-desk-asked img');
+  await expect.poll(() => picture.evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
+  // Held, so that what stands on the paper meanwhile can be read.
+  let letGo;
+  const held = new Promise((resolve) => { letGo = resolve; });
+  await page.route(/\/pages\/2\?/, async (route) => { await held; await route.fallback(); });
+  await page.locator('.l-desk-asked').click();
+  const shown = page.locator('.l-view-paper img');
+  await expect(shown.first()).toBeAttached();
+  const sources = () => shown.evaluateAll((all) => all.map((el) => el.getAttribute('src')));
+  for (const src of await sources()) expect(src).toContain('/pages/2?');
+  letGo();
+  await expect(page.locator('.l-view-paper img:not(.page-soft)')).toHaveAttribute('src', /\/pages\/2\?/);
+});
+
+test('the large paper turns to the page of the next question', async ({ page }) => {
+  await doubts(page, { field: 'sender', page: 2, others: [{ value: 'North Power' }, { value: 'South Power' }] },
+    { field: 'date', page: 1, others: [{ value: '2026-01-02' }, { value: '2026-02-03' }] });
+  await page.goto('/#/library');
+  await page.locator('.l-desk-asked').click();
+  const view = page.getByRole('dialog');
+  const picture = view.locator('.l-view-paper img:not(.page-soft)');
+  await expect(picture).toHaveAttribute('src', /\/pages\/2\?/);
+  // A press that comes as the question does is not taken.
+  await ready(page);
+  await view.getByRole('button', { name: 'North Power' }).click();
+  await expect(view.getByRole('button', { name: 'Another date…' })).toBeVisible();
+  await expect(picture).toHaveAttribute('src', /\/pages\/1\?/);
+  // It is still there for who steps to the next paper and back.
+  await view.getByRole('button', { name: 'Next paper' }).click();
+  await expect(view.locator('.l-view-count')).toHaveText(/^2 of/);
+  await view.getByRole('button', { name: 'Previous paper' }).click();
+  await expect(view.locator('.l-view-count')).toHaveText(/^1 of/);
+  await expect(view.getByRole('button', { name: 'Another date…' })).toBeVisible();
+  await expect(picture).toHaveAttribute('src', /\/pages\/1\?/);
+});
+
+test('a waiting paper opened from a search stays on the page of the words until its next question', async ({ page }) => {
+  await doubts(page, { field: 'sender', page: 1, others: [{ value: 'North Power' }, { value: 'South Power' }] },
+    { field: 'date', page: 1, others: [{ value: '2026-01-02' }, { value: '2026-02-03' }] });
+  await page.route(/\/api\/documents\?/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const d of json.documents) if (d.match) Object.assign(d, { pages: 2, match: { ...d.match, page: 2 } });
+    await route.fulfill({ response, json });
+  });
+  await page.goto('/#/library?q=refund');
+  await page.locator('.l-open .l-card', { hasText: 'Refund letter' }).click();
+  const view = page.getByRole('dialog');
+  const picture = view.locator('.l-view-paper img:not(.page-soft)');
+  await expect(view.getByRole('button', { name: 'North Power' })).toBeVisible();
+  await ready(page);
+  await expect(picture).toHaveAttribute('src', /\/pages\/2\?/);
+  await view.getByRole('button', { name: 'North Power' }).click();
+  await expect(view.getByRole('button', { name: 'Another date…' })).toBeVisible();
+  await expect(picture).toHaveAttribute('src', /\/pages\/1\?/);
+});
+
+test('a question that names no page shows the first', async ({ page }) => {
+  await doubts(page, { field: 'type', others: [{ value: 'Bill' }, { value: 'Letter' }] });
+  await page.goto('/#/library');
+  await expect(page.locator('.l-note-q')).toHaveText('What kind of paper is it?');
+  await expect(page.locator('.l-desk-asked img')).toHaveAttribute('src', /\/thumb/);
+});
+
+for (const [field, words] of [['sender', 'Someone else…'], ['date', 'Another date…'], ['title', 'Something else…']]) {
+  test(`the last choice for a ${field} says ${words}`, async ({ page }) => {
+    const values = field === 'date' ? ['2026-01-02', '2026-02-03'] : ['North Power', 'South Power'];
+    await doubts(page, { field, others: values.map((value) => ({ value })) });
+    await page.goto('/#/library');
+    await expect(page.locator('.l-note-opts .l-note-opt').last()).toHaveText(words);
+  });
+}

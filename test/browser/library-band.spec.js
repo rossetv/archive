@@ -136,3 +136,17 @@ test('a paper found on a later page shows the marked word on its first line', as
   const [said, marked] = await Promise.all([at, at.locator('xpath=..').locator('mark').first()].map((l) => l.evaluate((el) => el.getClientRects()[0].top)));
   expect(Math.abs(marked - said)).toBeLessThan(9);
 });
+
+test('two who share a first name are named whole in the band, anyone else by the first', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has no band');
+  const names = { Alex: 'Sam Reed', Sam: 'Sam Okafor', Robin: 'Robin Hale' };
+  await page.route(/\/api\/(desk|facets)(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/"name":"(Alex|Sam|Robin)"/g, (_, was) => `"name":"${names[was]}"`);
+    await route.fulfill({ response, body });
+  });
+  await page.goto(`/#/library?collection=${await home(page)}`);
+  const said = band(page).locator('[data-key^="face-"] .l-band-name');
+  await expect(said.filter({ hasText: 'Sam' })).toHaveText(['Sam Reed', 'Sam Okafor'], { ignoreCase: false });
+  await expect(said.filter({ hasText: 'Robin' })).toHaveText(['Robin']);
+});

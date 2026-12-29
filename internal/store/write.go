@@ -847,32 +847,20 @@ func (s *Store) Edit(ctx context.Context, p authz.Principal, id int64, r api.Pat
 	var wrote []int64
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		e := s.newEditor(ctx, tx, p, "")
-		// Taken wherever the write below returns.
-		defer func() { wrote = e.wrote }()
-		if r.Seen != nil {
-			if err := e.unchanged(id, *r.Seen, r.Confirm); err != nil {
-				return err
-			}
-		}
-		if _, err := e.edit(id, r); err != nil || !r.Confirm {
+		order, err := e.orderAnswered(id, r)
+		if err != nil {
 			return err
 		}
-		d, err := e.load(id, authz.Live)
-		switch {
-		case err != nil:
-			return err
-		case d.status != "needs_look" || d.awaiting || d.reason == ReasonProviderDown:
-			return nil
-		case d.step == "date" && !d.date.Valid:
-			if r.Date != nil && *r.Date == "" {
-				if err := e.markReady(id); err != nil {
-					return err
-				}
-				return e.noDate(d)
-			}
-			return nil
+		if order != nil {
+			e.batch = NewBatch()
 		}
-		return s.confirm(e, d)
+		err = s.save(e, id, r)
+		// Before learnOrder, whose entries are of other documents.
+		wrote = e.wrote
+		if err != nil || order == nil {
+			return err
+		}
+		return e.learnOrder(id, order)
 	})
 	if err != nil {
 		return api.DocumentResponse{}, err
@@ -881,6 +869,34 @@ func (s *Store) Edit(ctx context.Context, p authz.Principal, id int64, r api.Pat
 		s.wake()
 	}
 	return s.saved(ctx, p, id, wrote)
+}
+
+// save is Edit in e's transaction.
+func (s *Store) save(e *editor, id int64, r api.PatchRequest) error {
+	if r.Seen != nil {
+		if err := e.unchanged(id, *r.Seen, r.Confirm); err != nil {
+			return err
+		}
+	}
+	if _, err := e.edit(id, r); err != nil || !r.Confirm {
+		return err
+	}
+	d, err := e.load(id, authz.Live)
+	switch {
+	case err != nil:
+		return err
+	case d.status != "needs_look" || d.awaiting || d.reason == ReasonProviderDown:
+		return nil
+	case d.step == "date" && !d.date.Valid:
+		if r.Date != nil && *r.Date == "" {
+			if err := e.markReady(id); err != nil {
+				return err
+			}
+			return e.noDate(d)
+		}
+		return nil
+	}
+	return s.confirm(e, d)
 }
 
 // unchanged answers ErrChanged when a value in seen is no longer the document's,

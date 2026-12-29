@@ -14,7 +14,7 @@ import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, dele
 import { st, url, save, doubt, patch, setPill } from './state.js';
 import { answers, find, known, land, landed } from './callout.js';
 import { DOUBT, late, ran } from '../review/pile.js';
-import { arrived, file, onScreen, said as filed, takeBack, undoable } from '../review/step.js';
+import { arrived, entriesSince, file, filedAlong, offerOthers, onScreen, orderGone, othersBack, said as filed, saidWithOthers, takeBack, takeOrder, undoable } from '../review/step.js';
 
 const said = (e) => (e.unanswered ? DOUBT : e.message || 'Something went wrong');
 
@@ -266,8 +266,19 @@ addEventListener('input', () => typings++, true);
 // The entry of a field that a save wrote. wrote is what its answer named: nothing where no answer came back.
 const writtenBy = (doc, wrote, field) => doc.history?.find((e) => wrote?.includes(e.id) && e.field === field && e.can_undo);
 
-// Says what a save changed, with the Undo of just that.
-export function saidSaved(mine, doc, wrote, field, words) {
+// What tells, once a save is made, whether it answered a date that filed other papers along, and what takes that back.
+export const asBefore = (doc) => ({ entries: new Set(doc.history.map((e) => e.id)), batch: doc.date_order?.batch });
+function alongSince(mine, doc, before) {
+  const undo = entriesSince(doc, before.entries, mine.ctx);
+  return { undo, order: filedAlong(doc, before.batch, undo) };
+}
+
+// On a narrow window the details and the question are in sheets, which have no undo of their own but in a box.
+const inSheet = (mine, el) => !el.matches('input, textarea, select') && [mine.sheet, mine.asking].some((s) => s?.panel.contains(el));
+
+// Says what a save changed, with the Undo of just that. before: the document as asBefore() has it, where the save may
+// have carried answers.
+export function saidSaved(mine, doc, wrote, field, words, before) {
   const { ctx } = mine;
   const key = field === 'tags' ? 'tag' : field;
   const label = { title: 'Title', date: 'Date', collection: 'Collection' }[key] || byKey(ctx, key)?.name;
@@ -275,12 +286,15 @@ export function saidSaved(mine, doc, wrote, field, words) {
   // A save that wrote nothing has nothing to say, unless the screen has words for it.
   const text = words?.(doc) || (entry && `${label} saved`);
   if (!text) return;
+  const back = before && alongSince(mine, doc, before);
+  if (back?.order) {
+    sayAnswered(mine, text, {}, back);
+    return;
+  }
   const at = typings;
   // The title and the note keep the cursor once saved, and then have nothing of their own to undo.
   const untouched = (box) => typings === at && box.dataset?.field === field && box.value === (doc[field] || '');
   const boxed = ['title', 'note'].includes(field);
-  // On a narrow window the details and the question are in sheets, which have no undo of their own but in a box.
-  const inSheet = (el) => !el.matches('input, textarea, select') && [mine.sheet, mine.asking].some((s) => s?.panel.contains(el));
   const undo = async () => {
     // Pressed from the box itself, which the redraw leaves as it is under the cursor.
     const box = document.activeElement;
@@ -290,7 +304,8 @@ export function saidSaved(mine, doc, wrote, field, words) {
     box.value = box.defaultValue = mine.doc[field] || '';
     box.fit?.();
   };
-  const note = ctx.toast(text, { kind: 'ok', undo: entry && undo, undoFrom: (el) => (boxed && untouched(el)) || inSheet(el) });
+  const note = ctx.toast(text, { kind: 'ok', undo: entry && undo, undoFrom: (el) => (boxed && untouched(el)) || inSheet(mine, el) });
+  if (field === 'date') offerOthers(ctx, doc, () => st?.id === mine.id && load());
 }
 
 // Takes one saved change back, after the saves before it. The server refuses one that is already undone or that a
@@ -363,6 +378,7 @@ export async function looksRight() {
   const { api, toast, refreshMe } = mine.ctx;
   const path = url();
   let wrote;
+  let before;
   // The button is redrawn, which would drop the keyboard's place.
   const redraw = () => {
     if (st !== mine) return;
@@ -373,6 +389,7 @@ export async function looksRight() {
   redraw();
   let changed = false;
   const ok = await save(null, null, async (opts) => {
+    before = asBefore(mine.doc);
     try {
       // Read when sent, after the person's own saves before it.
       const doc = await api.patch(path, { confirm: true, seen: seenIn(mine.ctx, mine.doc) }, opts);
@@ -396,6 +413,12 @@ export async function looksRight() {
   if (changed) {
     const settled = mine.doc.status !== 'needs';
     toast(`“${mine.doc.title || mine.doc.file}” was ${settled ? 'already sorted out' : 'changed meanwhile, so nothing was saved'}`);
+  }
+  // Found settled by a press whose answer was lost, there is nothing to compare with.
+  const back = !changed && before && alongSince(mine, mine.doc, before);
+  if (back?.order) {
+    sayAnswered(mine, mine.doc.status === 'needs' ? '' : 'Marked as looking right', {}, back);
+    return;
   }
   // Also left as it is when something else is now asked first, which the callout says.
   if (changed || mine.doc.status === 'needs') return;
@@ -461,8 +484,22 @@ export async function answer(ask, keep) {
   const sent = !result && !beaten;
   const entries = sent ? undoable(ask.lost.had, ask.lost.undo, mine.doc) : result?.undo;
   if (!entries) toast(`“${title}” was ${settled ? 'already sorted out' : 'changed meanwhile, so nothing was saved'}`);
-  else if (settled) toast(filed(title, sent ? arrived(mine.doc, ask.lost) : picks), { kind: 'ok', undo: entries.length > 0 && (() => takeAnswerBack(mine, entries)) });
+  else {
+    const order = sent ? filedAlong(mine.doc, ask.lost.batch, entries) : result.order;
+    const given = sent ? arrived(mine.doc, ask.lost) : picks;
+    if (settled) sayAnswered(mine, filed(title, given), given, { undo: entries, order });
+    else if (order) sayAnswered(mine, '', {}, { undo: entries, order });
+  }
   return !beaten;
+}
+
+// Says what an answer did, the papers it filed along included, with the Undo of all of it. text is empty for a document
+// that still asks something. back: { undo, order } as file() has them.
+function sayAnswered(mine, text, picks, back) {
+  mine.ctx.toast(back.order ? saidWithOthers(text, picks, back.order) : text, {
+    kind: 'ok', undo: back.undo.length > 0 && (() => takeAnswerBack(mine, back)), undoFrom: (el) => inSheet(mine, el),
+  });
+  if (!back.order && 'date' in picks) offerOthers(mine.ctx, mine.doc, () => st?.id === mine.id && load());
 }
 
 // Only the collection is changed, so that nothing else the document waits on is settled with it.
@@ -473,18 +510,33 @@ export async function chooseCollection(collection) {
   if (await patch({ collection }, 'collection', String(collection), undefined, words)) mine.ctx.refreshMe();
 }
 
-async function takeAnswerBack(mine, entries) {
-  const { toast, refreshMe } = mine.ctx;
+async function takeAnswerBack(mine, back) {
+  const { api, toast, refreshMe } = mine.ctx;
+  const all = async () => {
+    if (back.order) await takeOrder(back, mine.doc.id);
+    await takeBack(back.undo);
+  };
   try {
-    await takeBack(entries);
+    await all().catch(async (e) => {
+      // With its answer lost, the document tells whether the papers filed along were taken back.
+      const now = e.unanswered && back.order && await api.get(`/api/documents/${encodeURIComponent(mine.id)}`).catch(() => null);
+      if (!now || !orderGone(back, now)) throw e;
+      const left = back.undo.filter((id) => !now.history.some((x) => x.id === id && x.undone));
+      back.undo.splice(0, back.undo.length, ...left);
+      await all();
+    });
   } catch (e) {
+    const others = othersBack(back.along, false);
+    back.along = null;
     // What is left to take back can be asked for again.
-    toast(`Not undone: ${said(e)}`, { kind: 'bad', undo: () => takeAnswerBack(mine, entries) });
+    toast(others ? `Not undone: ${said(e).replace(/\.?$/, '.')} ${others}` : `Not undone: ${said(e)}`, { kind: 'bad', undo: () => takeAnswerBack(mine, back) });
+    if (others) refreshMe();
     if (st?.id === mine.id) await load();
     return;
   }
   refreshMe();
-  toast('Undone');
+  const others = othersBack(back.along, true);
+  toast(others ? `Undone. ${others}` : 'Undone');
   if (st?.id === mine.id) await load();
 }
 

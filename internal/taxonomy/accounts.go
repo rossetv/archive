@@ -238,8 +238,11 @@ func (s *Service) removeID(ctx context.Context, p authz.Principal, kind string, 
 	return s.change(ctx, p, kind, id, kindInfo.account, func(tx *sql.Tx, k kindInfo) error {
 		var shown string
 		err := tx.QueryRowContext(ctx, `SELECT shown FROM attribute_ids WHERE attribute_id = ? AND norm = ? AND value_id = ?`, k.ID, idmatch.Norm(removed), id).Scan(&shown)
-		if errors.Is(err, sql.ErrNoRows) {
-			return store.ErrNotFound
+		// A paper is filed by the number at the end of an IBAN, which the account
+		// is then listed with though it is not one of its IDs.
+		listed := !errors.Is(err, sql.ErrNoRows)
+		if !listed {
+			shown, err = printedAs(ctx, tx, k, id, removed)
 		}
 		if err != nil {
 			return err
@@ -248,7 +251,7 @@ func (s *Service) removeID(ctx context.Context, p authz.Principal, kind string, 
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM attribute_ids WHERE attribute_id = ? AND value_id = ?`, k.ID, id).Scan(&held); err != nil {
 			return err
 		}
-		if held < 2 {
+		if listed && held < 2 {
 			return ErrLastID
 		}
 		docs, im, err := printing(ctx, tx, p, k, id, removed)
@@ -276,6 +279,25 @@ func (s *Service) removeID(ctx context.Context, p authz.Principal, kind string, 
 		}
 		return s.record(ctx, tx, p, c, id, account, extra{Split: true})
 	})
+}
+
+// printedAs is the ID as a document of the account prints it.
+func printedAs(ctx context.Context, tx *sql.Tx, k kindInfo, account int64, id string) (string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT printed FROM document_values WHERE attribute_id = ? AND value_id = ?`, k.ID, account)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var printed string
+		if err := rows.Scan(&printed); err != nil {
+			return "", err
+		}
+		if idmatch.Norm(printed) == idmatch.Norm(id) {
+			return printed, rows.Close()
+		}
+	}
+	return "", cmp.Or(rows.Err(), store.ErrNotFound)
 }
 
 // moveToOwn makes the account of an ID that has just come off another, and moves

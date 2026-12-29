@@ -305,6 +305,76 @@ test('an answer whose place is not known turns to its page and says so', async (
   await expect(marked(page)).toHaveCount(0);
 });
 
+test('an answer read on a scan shows its page and says that its place there is not known', async ({ page, isMobile, browserName }) => {
+  await page.route('**/api/documents/*/review', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const c of json.doubts[0].others) {
+      delete c.box;
+      c.place = 'scan';
+    }
+    await route.fulfill({ response, json });
+  });
+  await open(page);
+  const answer = button(bar(page), ON_THREE);
+  await expect(answer).toHaveAccessibleDescription('Read on page 3, the exact place isn’t known.');
+  await expect(bar(page)).not.toContainText('ot printed on the paper');
+  if (isMobile) await see(page, ON_THREE, 3).tap();
+  else {
+    await bar(page).locator('.rv-q').focus();
+    const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+    for (let i = 0; i < 8 && !await answer.evaluate((el) => el === document.activeElement); i++) await page.keyboard.press(tab);
+  }
+  await expect(label(page)).toHaveText('Page 3 of 3');
+  await expect(page.locator('.rv-unsure')).toBeVisible();
+  await expect(marked(page)).toHaveCount(0);
+});
+
+const WORKED_OUT = 'Not printed on the paper: worked out from the whole of it.';
+
+// The desk's garage receipt prints "Receipt", and never that it could be an invoice.
+test('an answer that is not printed says so, shows no place, and leaves the page alone', async ({ page, isMobile }) => {
+  await rows(page, (docs) => docs.filter((d) => d.title.startsWith('Garage receipt')));
+  await page.goto('/#/activity');
+  await expect(asks(page)).toHaveText('What kind of paper is it?');
+  await ready(page);
+  const [printed, worked] = [button(bar(page), 'Receipt'), button(bar(page), 'Invoice')];
+  await expect(bar(page)).toContainText('“Invoice” is not printed on the paper: worked out from the whole of it.');
+  await expect(worked).toHaveAccessibleDescription(WORKED_OUT);
+  await expect(printed).toHaveAccessibleDescription(/^Archive’s suggestion\. Read on page 1\b/);
+  await expect(bar(page).getByRole('button', { name: /^Show Invoice/ })).toHaveCount(0);
+  if (!isMobile) {
+    await worked.hover();
+    // The suggestion's mark goes as this one is looked at.
+    await expect(marked(page)).toHaveCount(0);
+    await expect(page.locator('.rv-unsure')).toBeHidden();
+  }
+});
+
+test('where no answer has a page to show, why is said once', async ({ page }) => {
+  let place = 'not_printed';
+  await page.route('**/api/documents/*/review', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const c of [json.doubts[0].guess, ...json.doubts[0].others]) {
+      delete c.page;
+      delete c.box;
+      delete c.place;
+      if (place) c.place = place;
+    }
+    await route.fulfill({ response, json });
+  });
+  await rows(page, (docs) => docs.filter((d) => d.title.startsWith('Garage receipt')));
+  await page.goto('/#/activity');
+  await expect(bar(page).getByText(WORKED_OUT, { exact: true }).and(page.locator('.rv-now'))).toBeVisible();
+  place = '';
+  await page.reload();
+  await expect(asks(page)).toHaveText('What kind of paper is it?');
+  await expect(page.locator('.rv-now')).toHaveText('Archive can’t show where it read this.');
+  await expect(bar(page)).not.toContainText('ot printed');
+  await expect(button(bar(page), 'Invoice')).toHaveAccessibleDescription('Archive can’t show where it read this.');
+});
+
 test('a page shown close on a phone is dragged sideways without turning to another paper', async ({ page, isMobile, browserName }) => {
   test.skip(!isMobile || browserName !== 'chromium', 'only Chromium can be given a dragging finger');
   await open(page, { grown: true });

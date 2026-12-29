@@ -276,6 +276,7 @@ func run(o options) {
 	}
 	must(os.WriteFile(filepath.Join(samples, "duplicate-of-seeded.pdf"), duplicate, 0o600))
 	bigPDF(filepath.Join(samples, bigSample))
+	writeStamped(samples)
 	if o.desk {
 		lib.writeDeskScan(ctx, samples)
 	}

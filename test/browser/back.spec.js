@@ -487,7 +487,7 @@ test('an answer taken back is not kept as a new one when Activity is left', asyn
   await expect(bar(page)).toHaveCount(0);
   await toDesk(page);
   await readIt(page, button(bar(page), 'Mine'));
-  await expect(bar(page)).not.toContainText('Mine”');
+  await expect(bar(page)).not.toContainText('You had answered');
 });
 
 test('an empty date says what is needed, and files nothing', async ({ page, standin }) => {

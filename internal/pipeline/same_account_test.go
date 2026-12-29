@@ -1,8 +1,17 @@
 package pipeline
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/idmatch"
+	"github.com/rossetv/archive/internal/store"
 )
 
 // Made up, with check digits that add up.
@@ -78,4 +87,248 @@ func TestADoubtBetweenTheTwoWritingsOfOneAccountIsNoQuestion(t *testing.T) {
 	e.fake.set("account", idAnswer("11-22-33"))
 	doubt(sortIBAN, branchIBAN)
 	e.status(t, e.file(t, "Branch 11-22-33, "+sortIBAN+" or "+branchIBAN), "needs_look")
+}
+
+const (
+	likeIBAN = "GB50 ACME 9988 7712 3456 78" // ends as testIBAN does
+	sixIBAN  = "GB38 ACME 0000 0000 1122 33" // ends in the digits of a sort code
+	zeroIBAN = "GB92 ACME 0000 0098 1234 56" // ends in 00123456 without its zeros
+)
+
+func TestAPaperWithOneWritingOfAKnownAccountJoinsIt(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		known [][]string // the accounts on the books, each by its IDs
+		ids   []string   // what the paper prints, the model's choice first
+		on    int        // the account it lands on, from 1; 0 for none of them
+		offer []string   // nil where it does not ask
+	}{
+		"the number of a known IBAN":        {[][]string{{testIBAN}}, []string{"12345678"}, 1, nil},
+		"the number with its sort code":     {[][]string{{sortIBAN}}, []string{"11-22-33 44556677"}, 1, nil},
+		"the IBAN of a known number":        {[][]string{{"12345678"}}, []string{testIBAN}, 1, nil},
+		"another number than the reference": {[][]string{{"AE-20417"}, {testIBAN}}, []string{"12345678", "AE-20417"}, 2, nil},
+		"two IBANs ending alike":            {[][]string{{testIBAN}, {likeIBAN}}, []string{"12345678"}, 0, []string{testIBAN, likeIBAN, "12345678"}},
+		"two numbers that end an IBAN":      {[][]string{{"12345678"}, {"012345678"}}, []string{testIBAN}, 0, []string{"12345678", "012345678", testIBAN}},
+		"a sort code alone":                 {[][]string{{sortIBAN}}, []string{"11-22-33"}, 0, nil},
+		"a sort code that ends an IBAN":     {[][]string{{sixIBAN}}, []string{"11-22-33"}, 0, nil},
+		"a number with another IBAN":        {[][]string{{"12345678", likeIBAN}}, []string{testIBAN}, 0, nil},
+		"zeros before a number":             {[][]string{{zeroIBAN}}, []string{"00123456"}, 0, nil},
+		"an IBAN short of the zeros":        {[][]string{{"00123456"}}, []string{zeroIBAN}, 0, nil},
+		"the number also with a sort code":  {[][]string{{testIBAN}, {"11-22-33 12345678"}}, []string{"12345678"}, 0, []string{testIBAN, "11-22-33 12345678", "12345678"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 2)
+			e.on(t, "account")
+			for _, ids := range c.known {
+				e.account(t, ids...)
+			}
+			e.fake.set("account", idAnswer(c.ids[0], c.ids[1:]...))
+			id := e.file(t, "Account "+strings.Join(c.ids, " and "))
+
+			on := 0
+			for i, ids := range c.known {
+				if e.str(t, `SELECT COUNT(*) FROM document_values j JOIN attribute_values v ON v.id = j.value_id WHERE j.document_id = ? AND v.name = ?`, id, ids[0]) == "1" {
+					on = i + 1
+				}
+			}
+			var offered []string
+			if d := e.review(t, id).Doubts; len(d) == 1 && d[0].Guess != nil {
+				offered = []string{d[0].Guess.ID}
+				for _, o := range d[0].Others {
+					offered = append(offered, o.ID)
+				}
+			}
+			if on != c.on || !slices.Equal(offered, c.offer) {
+				t.Errorf("on account %d, offered %v", on, offered)
+			}
+		})
+	}
+}
+
+func TestAnIBANLearntFromAPaperKeepsAnotherOneOffTheAccount(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.account(t, "12345678")
+	for _, iban := range []string{testIBAN, likeIBAN} {
+		e.fake.set("account", idAnswer(iban))
+		e.file(t, "Account "+iban)
+	}
+	if got := e.str(t, `SELECT COUNT(DISTINCT value_id) FROM document_values`); got != "2" {
+		t.Errorf("accounts = %s, want the second IBAN on its own", got)
+	}
+}
+
+func TestAnAccountOutOfSightIsNeitherNamedNorGuessedAt(t *testing.T) {
+	t.Parallel()
+	for name, known := range map[string][]string{
+		"the one that fits":     {testIBAN},
+		"two, so it has to ask": {testIBAN, likeIBAN},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 2)
+			e.on(t, "account")
+			e.exec(t, `INSERT INTO collections (name) VALUES ('Medical')`)
+			e.exec(t, `INSERT INTO users (email, name, created_at) VALUES ('sam@example.com', 'Sam', 1)`)
+			for _, iban := range known {
+				e.account(t, iban)
+				e.fake.set("account", idAnswer(""))
+				other := e.file(t, "Account "+iban)
+				e.exec(t, `UPDATE documents SET collection_id = (SELECT id FROM collections WHERE name = 'Medical'),
+					owner_id = (SELECT id FROM users WHERE name = 'Sam') WHERE id = ?`, other)
+			}
+			e.fake.set("account", idAnswer("12345678"))
+			id := e.file(t, "Account 12345678")
+
+			seen := e.str(t, `SELECT reason || COALESCE((SELECT group_concat(new) FROM history WHERE document_id = documents.id), '') FROM documents WHERE id = ?`, id)
+			kept := authz.Principal{UserID: e.alex.UserID, Perms: authz.View | authz.Edit, Collections: []int64{e.coll}}
+			review, err := store.New(e.db).Review(context.Background(), kept, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, err := json.Marshal(review)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := idmatch.Norm(seen + string(r))
+			for _, iban := range known {
+				if strings.Contains(got, idmatch.Norm(iban)) {
+					t.Errorf("an account out of sight is told of: %s %s", seen, r)
+				}
+			}
+			if len(known) == 2 {
+				e.status(t, id, "needs_look")
+				if got := e.str(t, `SELECT reason FROM documents WHERE id = ?`, id); got != store.ReasonCheckAccount {
+					t.Errorf("reason = %q", got)
+				}
+			}
+		})
+	}
+}
+
+func TestADoubtedNumberOfAnotherAccountThanTheOnePrintedIsAskedAbout(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.account(t, "AE-20417")
+	e.account(t, testIBAN)
+	e.fake.set("account", idAnswer("12345678", "AE-20417"))
+	e.fake.set("doubts", []any{anID{"field": "account", "why": "It may be the other one", "printed": "", "others": []any{}}})
+	id := e.file(t, "Account 12345678, reference AE-20417")
+	e.status(t, id, "needs_look")
+	if got := e.held(t, id, "account"); got != "" {
+		t.Errorf("filed on %q", got)
+	}
+}
+
+func TestUndoTakesBackAnIBANThatAPaperTaught(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	s := store.New(e.db)
+	ctx := context.Background()
+	// The account is the person's own making: their undo is to drop it again.
+	e.fake.set("account", idAnswer(""))
+	first := e.file(t, "A letter")
+	if _, err := s.Edit(ctx, e.alex, first, api.PatchRequest{Attributes: map[string]api.AttributeChange{"account": {IDs: []string{"12345678"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.set("account", idAnswer(testIBAN))
+	taught := e.file(t, "Account "+testIBAN)
+
+	undo := func(doc int64) {
+		t.Helper()
+		var entry int64
+		if _, err := fmt.Sscan(e.str(t, `SELECT MAX(id) FROM history WHERE document_id = ? AND field = 'account'`, doc), &entry); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Undo(ctx, e.alex, entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := func() string {
+		return e.str(t, `SELECT COALESCE((SELECT group_concat(shown) FROM attribute_ids), '')`)
+	}
+	undo(taught)
+	if got := ids(); got != "12345678" {
+		t.Errorf("IDs after the paper's undo = %q", got)
+	}
+	undo(first)
+	if got := ids(); got != "" {
+		t.Errorf("IDs after both undos = %q", got)
+	}
+}
+
+func TestAnIBANGoesWithTheLastPaperThatUsedIt(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		teacherFirst, byHand bool
+		want                 string
+	}{
+		"the teaching paper undone first": {true, false, "12345678"},
+		"the teaching paper undone last":  {false, false, "12345678"},
+		"added in Settings since":         {true, true, "12345678,GB65 ACME 0000 0012 3456 78"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 2)
+			e.on(t, "account")
+			e.account(t, "12345678")
+			e.fake.set("account", idAnswer(testIBAN))
+			papers := []int64{e.file(t, "Account "+testIBAN), e.file(t, "Again "+testIBAN)}
+			if !c.teacherFirst {
+				slices.Reverse(papers)
+			}
+			if c.byHand {
+				e.exec(t, `UPDATE attribute_ids SET by_hand = 1 WHERE shown = ?`, testIBAN)
+			}
+			e.undoAccount(t, papers[0])
+			if got := e.ids(t); got != "12345678,"+testIBAN {
+				t.Errorf("IDs while a paper prints it = %q", got)
+			}
+			e.undoAccount(t, papers[1])
+			if got := e.ids(t); got != c.want {
+				t.Errorf("IDs with both undone = %q", got)
+			}
+		})
+	}
+}
+
+func TestPuttingBackAPaperThatTaughtAnIBANReturnsItToTheAccount(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.account(t, "12345678")
+	e.fake.set("account", idAnswer(testIBAN))
+	paper := e.file(t, "Account "+testIBAN)
+	e.undoAccount(t, paper) // the undo, written down as Claude's is
+	e.undoAccount(t, paper) // and the undo of that
+	if got := e.str(t, `SELECT group_concat(v.name) FROM document_values j JOIN attribute_values v ON v.id = j.value_id WHERE j.document_id = ?`, paper); got != "12345678" {
+		t.Errorf("on %q", got)
+	}
+	if got := e.ids(t); got != "12345678,"+testIBAN {
+		t.Errorf("IDs = %q", got)
+	}
+}
+
+func (e *env) ids(t *testing.T) string {
+	t.Helper()
+	return e.str(t, `SELECT COALESCE(group_concat(shown), '') FROM (SELECT shown FROM attribute_ids ORDER BY value_id, norm)`)
+}
+
+// undoAccount takes back the newest change of the paper's account, and writes
+// that down, so that it can be taken back in turn.
+func (e *env) undoAccount(t *testing.T, doc int64) {
+	t.Helper()
+	var entry int64
+	if _, err := fmt.Sscan(e.str(t, `SELECT MAX(id) FROM history WHERE document_id = ? AND field = 'account'`, doc), &entry); err != nil {
+		t.Fatal(err)
+	}
+	claude := e.alex
+	claude.ViaClaude = true
+	if _, _, err := store.New(e.db).UndoAsOne(context.Background(), claude, entry); err != nil {
+		t.Fatal(err)
+	}
 }

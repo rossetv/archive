@@ -1,12 +1,12 @@
 {
   "readings": [
-    {"kind": "meaning", "words": "how much is salary", "filters": []},
+    {"kind": "meaning", "words": "how much is salary and bonus", "filters": []},
     {"kind": "words", "words": "salary", "filters": [{"key": "year", "value": "2025", "name": "2025"}], "total": 2}
   ],
   "documents": [],
   "mended": [{"from": "insurence", "to": "insurance"}],
   "whole": false,
-  "missing": ["salary"],
-  "ask": "how much is salary",
+  "missing": ["bonus"],
+  "ask": "how much is salary and bonus",
   "meaning": true
 }

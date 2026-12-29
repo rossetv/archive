@@ -136,8 +136,6 @@ type Pipeline struct {
 	worked     func(doc *pdf.Doc) time.Duration
 
 	wakeFill chan struct{}
-	// How long RereadNoted waits before it looks again; shorter in a test.
-	rereadWait time.Duration
 	// The last pause of the fill for a provider that is down, 0 when it answers.
 	// Only Fill touches it.
 	fillPause time.Duration
@@ -158,7 +156,7 @@ func New(d Deps) *Pipeline {
 		d.Now = time.Now
 	}
 	return &Pipeline{Deps: d, hasImage: (*pdf.Doc).HasImage, pageText: (*pdf.Doc).PageText, pageImages: (*pdf.Doc).PageJPEGs,
-		worked: (*pdf.Doc).Worked, wakeFill: make(chan struct{}, 1), fillWait: fillCallWait, rereadWait: 30 * time.Second}
+		worked: (*pdf.Doc).Worked, wakeFill: make(chan struct{}, 1), fillWait: fillCallWait}
 }
 
 // Handlers returns the job handlers by kind, for jobs.Runner.
@@ -229,9 +227,8 @@ func (p *Pipeline) OnFailed(j jobs.Job, err error) {
 		Restore *filed `json:"restore"`
 	}
 	payloadOf(j, &pl)
-	// A file that cannot be read, or stops the process, must say so, but not one
-	// that nobody asked to have read again.
-	if pl.Restore != nil && (pl.Restore.Status != "" || !errors.Is(err, jobs.ErrInterrupted) && !errors.Is(err, errFile)) {
+	// A file that cannot be read, or stops the process, must say so.
+	if pl.Restore != nil && !errors.Is(err, jobs.ErrInterrupted) && !errors.Is(err, errFile) {
 		restored := false
 		werr := p.DB.Write(ctx, func(tx *sql.Tx) (werr error) {
 			var e *ai.Error

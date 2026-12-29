@@ -282,16 +282,12 @@ func (w *worker) do(q request) (a answer, err error) {
 	}()
 	pg := requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: q.Page - 1}}
 	// A page that cannot be flattened is taken as it stands.
-	if !q.Plain && q.Op != opCount && q.Op != opSizes && q.Op != opNotes {
+	if !q.Plain && q.Op != opCount && q.Op != opSizes {
 		if err = check(addNotes(w.inst, pg)); errors.Is(err, ErrFailed) {
 			return a, err
 		}
 	}
 	switch q.Op {
-	case opNotes:
-		if !q.Plain {
-			a.Notes, err = notesShow(w.inst, pg)
-		}
 	case opCount:
 		a.Pages, err = w.pageCount(doc)
 	case opText:

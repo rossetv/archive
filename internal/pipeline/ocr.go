@@ -731,16 +731,10 @@ func (p *Pipeline) finishOCR(ctx context.Context, id int64, replace bool, then c
 		if err := p.indexStored(ctx, tx, id); err != nil {
 			return err
 		}
-		// A whole reading is given back only where none of it was done.
-		if was != nil && (was.Status == "" || !replace) {
+		if was != nil {
 			if restored, err := p.restoreIfNothingRead(ctx, tx, id, was, true, false); err != nil || restored {
 				return err
 			}
-		}
-		if was != nil && was.Status != "" {
-			kept := *was
-			kept.Entry = 0
-			then.Restore = &kept
 		}
 		if read, err := hasText(ctx, tx, "pages", id); err != nil {
 			return err

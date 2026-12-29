@@ -148,15 +148,6 @@ func inked(img image.Image, x, y, w, h int) bool {
 	return false
 }
 
-func reportsNotes(t *testing.T, d *Doc) bool {
-	t.Helper()
-	got, err := d.HasNotes(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return got
-}
-
 func TestWhatIsAddedToAPageIsDrawnReadAndFound(t *testing.T) {
 	e := newEngine(t, time.Minute)
 	for name, n := range map[string]struct {
@@ -190,9 +181,6 @@ func TestWhatIsAddedToAPageIsDrawnReadAndFound(t *testing.T) {
 					t.Errorf("find = %v at %v, %v", ok, x, err)
 				}
 			}
-			if !reportsNotes(t, d) {
-				t.Error("no notes reported")
-			}
 		})
 	}
 }
@@ -215,17 +203,14 @@ func TestWhatAReaderDoesNotShowStaysUnshown(t *testing.T) {
 			if text := pageText(t, d); text != "Water bill" {
 				t.Errorf("text = %q", text)
 			}
-			if reportsNotes(t, d) {
-				t.Error("notes reported")
-			}
 		})
 	}
 }
 
 func TestAPageWithoutNotesIsAsItWas(t *testing.T) {
 	d := open(t, newEngine(t, time.Minute), textPDF("Water bill"))
-	if got := pageText(t, d); got != "Water bill" || reportsNotes(t, d) {
-		t.Errorf("text = %q, notes = %v", got, reportsNotes(t, d))
+	if got := pageText(t, d); got != "Water bill" {
+		t.Errorf("text = %q", got)
 	}
 }
 
@@ -288,20 +273,6 @@ func TestAStampedScanCountsAsAPicture(t *testing.T) {
 	got, err := d.HasImage(context.Background(), 1)
 	if err != nil || !got {
 		t.Errorf("has image = %v, %v", got, err)
-	}
-}
-
-func TestNotesAreLookedForOnEveryPage(t *testing.T) {
-	data := build([]string{
-		"<< /Type /Catalog /Pages 2 0 R >>",
-		"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
-		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
-		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>",
-		"<< /Type /Annot /Subtype /Square /Rect [10 10 90 90] /AP << /N 6 0 R >> >>",
-		stream("/Type /XObject /Subtype /Form /BBox [0 0 80 80]", "0 0 80 80 re f"),
-	}, "")
-	if !reportsNotes(t, open(t, newEngine(t, time.Minute), data)) {
-		t.Error("the note on page 2 was missed")
 	}
 }
 
@@ -451,9 +422,6 @@ func TestAPageWhoseNotesTrapTheEngineIsReadWithoutThem(t *testing.T) {
 	picture(t, d)
 	if _, _, _, _, ok, err := d.Find(ctx, 1, "Water bill"); err != nil || !ok {
 		t.Errorf("find = %v, %v", ok, err)
-	}
-	if reportsNotes(t, d) {
-		t.Error("notes reported")
 	}
 	if inst.flattens != 1 {
 		t.Errorf("flattened %d times", inst.flattens)

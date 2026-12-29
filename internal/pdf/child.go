@@ -38,7 +38,6 @@ const (
 	opThumb              // the top of a page, small
 	opFind               // where a text stands on a page
 	opSizes              // every page's size
-	opNotes              // whether a page shows what was added to it
 )
 
 type request struct {
@@ -60,7 +59,6 @@ type answer struct {
 	Width, Height int        // of an image that comes alone
 	Box           [4]float64 // x, y, width and height in fractions of the page
 	Found         bool
-	Notes         bool
 	Kind          int // the place in kinds of the error's kind, from 1
 	Err           string
 	images        [][]byte // JPEGs, which go beside the rest

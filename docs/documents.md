@@ -32,7 +32,7 @@ When Archive is not sure or can hardly read a scan, the document needs a look: a
 
 A paper with no date of its own is filed without one, under **No date** and with no question. Archive asks about a date when it can't tell which of those on the paper is its own, or can't use the one it read.
 
-Typed notes, stamps, highlights and filled-in form fields on a PDF are shown and read as part of the page. After the update that brought this in, Archive reads again, once and on your AI key, the PDFs you already had that carry any. What you set by hand stays.
+Typed notes, stamps, highlights and filled-in form fields on a PDF are shown and read as part of the page. Where one filed before Archive could do this carries any, open it and press **More actions**, **Read the text again**.
 
 Or open the document: its questions are with its details, and where Archive knows where it read an answer, a frame on the page shows it. On a phone a question is one line above the tabs; press **Answer** for the answers, one question at a time.
 

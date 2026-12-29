@@ -1,8 +1,7 @@
 package pipeline
 
-// What an update owes the papers filed before it, each done once: the release
-// of those waiting for a date they do not have, and another reading of the PDFs
-// whose notes were not read.
+// What an update owes, once, the papers filed before it: the release of those
+// waiting for a date they do not have.
 
 import (
 	"cmp"
@@ -10,7 +9,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"log/slog"
 	"slices"
 	"time"
@@ -18,8 +16,6 @@ import (
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
-	"github.com/rossetv/archive/internal/jobs"
-	"github.com/rossetv/archive/internal/pdf"
 )
 
 // The reason stored for a missing date the model said nothing about.
@@ -193,169 +189,4 @@ func doubtsJSON(doubts []classify.Doubt) (string, error) {
 	}
 	b, err := json.Marshal(doubts)
 	return string(b), err
-}
-
-// RereadNoted reads again, every page by the model, the filed PDFs that carry
-// notes, stamps or filled fields. It takes one at a time, gives way to the queue
-// and waits while no AI is set up. It returns once all outside the Trash have
-// been looked at, or when ctx ends.
-func (p *Pipeline) RereadNoted(ctx context.Context) {
-	for ctx.Err() == nil {
-		left, asked, err := p.rereadNext(ctx)
-		switch {
-		case err != nil:
-			if ctx.Err() == nil {
-				slog.Error("could not look for notes on filed documents", "err", err)
-			}
-			return
-		case !left:
-			return
-		case !asked:
-			select {
-			case <-ctx.Done():
-			case <-time.After(p.rereadWait):
-			}
-		}
-	}
-}
-
-// rereadNext looks at one file. left says whether any remain to be looked at,
-// asked whether this call dealt with one.
-func (p *Pipeline) rereadNext(ctx context.Context) (left, asked bool, err error) {
-	err = p.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM notes_unchecked n JOIN documents d ON d.id = n.document_id
-		WHERE d.trashed_at IS NULL)`).Scan(&left)
-	if err != nil || !left {
-		return left, false, err
-	}
-	if busy, err := jobs.Busy(ctx, p.DB.R, p.Now()); err != nil || busy {
-		return true, false, err
-	}
-	if ready, err := p.canReread(ctx); err != nil || !ready {
-		return true, false, err
-	}
-	var id int64
-	var sha string
-	err = p.DB.R.QueryRowContext(ctx, `SELECT d.id, d.sha256 FROM notes_unchecked n JOIN documents d ON d.id = n.document_id
-		WHERE `+idleDocument+` ORDER BY d.id LIMIT 1`).Scan(&id, &sha)
-	if errors.Is(err, sql.ErrNoRows) {
-		return true, false, nil
-	}
-	if err != nil {
-		return true, false, err
-	}
-	noted, err := p.hasNotes(ctx, id, sha)
-	if err != nil {
-		return true, false, err
-	}
-	if !noted {
-		err = p.DB.Write(ctx, func(tx *sql.Tx) error { return looked(ctx, tx, id) })
-		return true, err == nil, err
-	}
-	asked, err = p.reread(ctx, id)
-	return true, asked, err
-}
-
-// idleDocument holds for a document d that is out of the Trash and being
-// neither read nor filed.
-const idleDocument = `d.trashed_at IS NULL AND d.status <> 'processing' AND NOT EXISTS
-	(SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state IN ('queued', 'running') AND j.kind <> 'embed')`
-
-// canReread reports whether there is an AI to read with and to file with.
-func (p *Pipeline) canReread(ctx context.Context) (bool, error) {
-	if _, _, ready, err := p.Ready(ctx); err != nil || !ready {
-		return false, err
-	}
-	cfg, err := p.Settings.AI(ctx)
-	if err != nil {
-		return false, err
-	}
-	_, err = p.client(ctx, cfg.OCR)
-	if errors.Is(err, ErrNoKey) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
-// hasNotes is false for a file that cannot be looked into, which would be no
-// better read again. An error that does not name the file is returned.
-func (p *Pipeline) hasNotes(ctx context.Context, id int64, sha string) (bool, error) {
-	noted := false
-	path, err := p.Files.Path(sha)
-	if err == nil {
-		var doc *pdf.Doc
-		if doc, err = p.PDF.Open(ctx, path); err == nil {
-			noted, err = doc.HasNotes(ctx)
-			_ = doc.Close(context.WithoutCancel(ctx))
-		}
-	}
-	for _, about := range []error{fs.ErrNotExist, pdf.ErrEncrypted, pdf.ErrTooManyPages, pdf.ErrInvalid, pdf.ErrFailed, pdf.ErrUnread, pdf.ErrTooSlow} {
-		if errors.Is(err, about) && ctx.Err() == nil {
-			slog.Warn("could not look for notes on a document", "document", id, "err", err)
-			return false, nil
-		}
-	}
-	return noted, err
-}
-
-func looked(ctx context.Context, tx *sql.Tx, id int64) error {
-	_, err := tx.ExecContext(ctx, `DELETE FROM notes_unchecked WHERE document_id = ?`, id)
-	return err
-}
-
-// reread queues what a person's Read again would, keeping what the document had
-// so that a failure gives it back. It reports false where the document is no
-// longer idle.
-func (p *Pipeline) reread(ctx context.Context, id int64) (bool, error) {
-	queued := false
-	err := p.DB.Write(ctx, func(tx *sql.Tx) error {
-		was := filed{}
-		err := tx.QueryRowContext(ctx, `SELECT d.status, d.step, d.reason, d.ai_blocked, d.doubt FROM documents d WHERE d.id = ? AND `+idleDocument, id).
-			Scan(&was.Status, &was.Step, &was.Reason, &was.Blocked, &was.Doubt)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO history (document_id, at, field) VALUES (?, ?, 'reread')`, id, p.Now().Unix())
-		if err != nil {
-			return err
-		}
-		if was.Entry, err = res.LastInsertId(); err != nil {
-			return err
-		}
-		if err := clearReread(ctx, tx, id); err != nil {
-			return err
-		}
-		if err := p.requeue(ctx, tx, id, KindExtract, stepReading, extractPayload{ForceOCR: true, Restore: &was}); err != nil {
-			return err
-		}
-		queued = true
-		return looked(ctx, tx, id)
-	})
-	if err == nil && queued {
-		p.Queue.Wake()
-	}
-	return queued, err
-}
-
-// giveBack returns a document to how it was before a whole reading that failed.
-func (p *Pipeline) giveBack(ctx context.Context, tx *sql.Tx, id int64, was *filed) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, ai_blocked = ?, updated_at = ? WHERE id = ?`,
-		was.Status, was.Step, was.Reason, was.Blocked, p.Now().Unix(), id); err != nil {
-		return err
-	}
-	// Set on its own: the change of status above would clear it.
-	if _, err := tx.ExecContext(ctx, `UPDATE documents SET doubt = ? WHERE id = ?`, was.Doubt, id); err != nil {
-		return err
-	}
-	if err := clearReread(ctx, tx, id); err != nil {
-		return err
-	}
-	// With no entry to take back, the new pages are in and want their vectors.
-	if was.Entry == 0 {
-		return p.next(ctx, tx, id, KindEmbed, nil)
-	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM history WHERE id = ?`, was.Entry)
-	return err
 }

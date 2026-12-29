@@ -20,8 +20,7 @@ import (
 // classifyPayload says the reading model was given up on, so the pages it left
 // are read again once the AI settings are saved.
 type classifyPayload struct {
-	GaveUp  bool   `json:"gave_up,omitempty"`
-	Restore *filed `json:"restore,omitempty"`
+	GaveUp bool `json:"gave_up,omitempty"`
 }
 
 // ocrPayload tells the OCR job which pages to read. No pages means all of

@@ -32,6 +32,8 @@ type readers struct {
 	base     map[string]any
 	vary     []string
 	stubborn bool // never takes a name it was given
+	names    []string
+	once     bool // fails when asked about a paper again
 	rest     http.HandlerFunc
 
 	mu       sync.Mutex
@@ -57,15 +59,20 @@ func (r *readers) serve(w http.ResponseWriter, req *http.Request) {
 	if r.together--; r.together == 0 {
 		close(r.all)
 	}
+	again := r.once && len(r.inputs[paper]) > 1
 	r.mu.Unlock()
+	if again {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
 	select {
 	case <-r.all:
 	case <-req.Context().Done():
 		return
 	}
 
-	name := spellings[paper]
-	for _, s := range spellings {
+	name := r.names[paper]
+	for _, s := range r.names {
 		if !r.stubborn && strings.Contains(body, `\"`+s+`\"`) {
 			name = s
 			break
@@ -87,7 +94,7 @@ func (r *readers) serve(w http.ResponseWriter, req *http.Request) {
 // readBy has the model of e answer as readers do.
 func (e *env) readBy(t *testing.T, together int, vary ...string) *readers {
 	t.Helper()
-	r := &readers{base: maps.Clone(e.fake.classified), vary: vary, rest: e.fake.serve, together: together, all: make(chan struct{}), inputs: map[int][]string{}}
+	r := &readers{names: spellings, base: maps.Clone(e.fake.classified), vary: vary, rest: e.fake.serve, together: together, all: make(chan struct{}), inputs: map[int][]string{}}
 	srv := httptest.NewServer(http.HandlerFunc(r.serve))
 	t.Cleanup(srv.Close)
 	e.p.Deps.Client = func(context.Context, string) (*ai.Client, error) {
@@ -267,5 +274,57 @@ func TestANameMadeSinceIsShownThoughHundredsAreUsedMore(t *testing.T) {
 	}
 	if got := names["sender"]; len(got) != namesPerKind || got[0].Name != "Northwind" {
 		t.Errorf("%d names, the first %q, want Northwind first", len(got), got[0].Name)
+	}
+}
+
+func TestPapersWithUnrelatedNewSendersAreAskedAboutOnce(t *testing.T) {
+	t.Parallel()
+	const papers = 40
+	e := newEnv(t, 0)
+	r := e.readBy(t, 8, "sender")
+	r.names, r.stubborn = nil, true
+	for i := range papers {
+		r.names = append(r.names, fmt.Sprintf("Firm%c%c", 'a'+i/26, 'a'+i%26))
+	}
+	e.papers(t, papers, e.alex.UserID)
+	e.classifyAll(t, papers, 8)
+	asks := 0
+	for _, sent := range r.inputs {
+		asks += len(sent)
+	}
+	if asks != papers {
+		t.Errorf("%d asks for %d papers", asks, papers)
+	}
+	if got := e.str(t, `SELECT count(*) FROM senders`); got != "40" {
+		t.Errorf("%s senders", got)
+	}
+}
+
+func TestNamesResembleThoughWrittenApart(t *testing.T) {
+	t.Parallel()
+	for _, pair := range [][2]string{{"North Wind", "Northwind Power"}, {"NORTH-WIND", "northwind"}, {"Caf\u00e9 Sol", "Cafe Luna"}, {"Smith's", "Smiths Ltd"}} {
+		if !resemble(pair[0], pair[1]) {
+			t.Errorf("%q and %q do not resemble", pair[0], pair[1])
+		}
+	}
+	for _, pair := range [][2]string{{"Acme Energy", "Zenith Water"}, {"Smith's", "Jones's"}} {
+		if resemble(pair[0], pair[1]) {
+			t.Errorf("%q and %q resemble", pair[0], pair[1])
+		}
+	}
+}
+
+func TestAFailedSecondAskLeavesTheFirstAnswerToBeWritten(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 0)
+	r := e.readBy(t, 2, "sender")
+	r.once = true
+	e.papers(t, 2, e.alex.UserID)
+	e.classifyAll(t, 2, 2)
+	if got := e.str(t, `SELECT group_concat(name, ', ') FROM (SELECT name FROM senders ORDER BY name)`); got != "Northwind, Northwind Power" {
+		t.Errorf("senders %q, want each paper's first answer", got)
+	}
+	if got := e.str(t, `SELECT count(sender_id) || ' ' || count(*) FILTER (WHERE status = 'needs_look' AND ai_blocked <> 0) FROM documents`); got != "2 0" {
+		t.Errorf("papers %q, want both filed and none stopped", got)
 	}
 }

@@ -150,6 +150,7 @@ test('what was opened stays first, and what narrows it comes after', async ({ pa
 
   // Taken off, the next one is what is open; with none left, all papers.
   await goto(page, `collection=${home}&person=${person}`);
+  await expect.poll(() => kindOpened(page)).toBe('folder');
   await state(page, 'takeOff', 'collection', home);
   await expect.poll(() => hash(page)).toBe(`#/library?person=${person}`);
   await expect.poll(() => kindOpened(page)).toBe('face');

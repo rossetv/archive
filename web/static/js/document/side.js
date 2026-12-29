@@ -708,12 +708,6 @@ export function historyList() {
       origins())));
 }
 
-// The address of a paper large that a document was opened from, kept with its history entry.
-addEventListener('hashchange', (e) => {
-  const was = new URL(e.oldURL).hash;
-  if (location.hash.startsWith('#/doc/') && /^#\/library\?(.*&)?paper=/.test(was)) history.replaceState({ ...history.state, large: was }, '');
-});
-
 // The way back to the list and along it, kept apart from whatever moves inside the document.
 export function along(status) {
   const here = place();

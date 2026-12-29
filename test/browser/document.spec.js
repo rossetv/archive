@@ -252,3 +252,32 @@ test('on a phone a saved field leaves the sheet of the details where it was', as
   await expect(message(page, 'Tags saved')).toHaveCount(0);
   expect(await top()).toBe(before);
 });
+
+for (const [box, key] of [['Title', 'title'], ['Note', 'note']]) {
+  test(`Control+Z in the ${box.toLowerCase()} just saved undoes the save, until something is typed there`, async ({ page, standin }) => {
+    const { read } = await openOwn(page, standin);
+    if (key === 'note') await openDetails(page);
+    const field = page.getByRole('textbox', { name: box });
+    const was = (await read())[key];
+    const save = async (to) => {
+      await field.fill(to);
+      // The note keeps its Enter for a new line: it is saved as a change, with the cursor still in it.
+      if (key === 'title') await field.press('Enter');
+      else await field.dispatchEvent('change');
+      await expect(message(page, `${box === 'Title' ? 'Title' : 'Note'} saved`)).toBeVisible();
+      await expect(field).toBeFocused();
+    };
+    await save('Saved first');
+    await field.press('ControlOrMeta+z');
+    await expect.poll(async () => (await read())[key]).toBe(was);
+    await expect(field).toHaveValue(was);
+
+    await save('Saved again');
+    await field.press('End');
+    await field.pressSequentially('!');
+    await field.press('ControlOrMeta+z');
+    // The box's own undo takes the mark back, and the save stays.
+    await expect(field).toHaveValue('Saved again');
+    expect((await read())[key]).toBe('Saved again');
+  });
+}

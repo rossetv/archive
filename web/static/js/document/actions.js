@@ -259,6 +259,10 @@ export async function noDate() {
   if (await save(null, null, send, (d) => !(d.status === 'needs' && d.fix === 'date'), done)) refreshMe();
 }
 
+// How often anything has been typed, to tell a box left as it was saved from one written in since.
+let typings = 0;
+addEventListener('input', () => typings++, true);
+
 // The entry of a field that a save wrote. wrote is what its answer named: nothing where no answer came back.
 const writtenBy = (doc, wrote, field) => doc.history?.find((e) => wrote?.includes(e.id) && e.field === field && e.can_undo);
 
@@ -271,7 +275,20 @@ export function saidSaved(mine, doc, wrote, field, words) {
   // A save that wrote nothing has nothing to say, unless the screen has words for it.
   const text = words?.(doc) || (entry && `${label} saved`);
   if (!text) return;
-  const note = ctx.toast(text, { kind: 'ok', undo: entry && (() => takeSaved(mine, entry.id, label, note)) });
+  const at = typings;
+  // The title and the note keep the cursor once saved, and then have nothing of their own to undo.
+  const untouched = (box) => typings === at && box.dataset?.field === field && box.value === (doc[field] || '');
+  const boxed = ['title', 'note'].includes(field);
+  const undo = async () => {
+    // Pressed from the box itself, which the redraw leaves as it is under the cursor.
+    const box = document.activeElement;
+    const fromBox = boxed && untouched(box);
+    await takeSaved(mine, entry.id, label, note);
+    if (!fromBox || typings !== at) return;
+    box.value = box.defaultValue = mine.doc[field] || '';
+    box.fit?.();
+  };
+  const note = ctx.toast(text, { kind: 'ok', undo: entry && undo, undoFrom: boxed ? untouched : undefined });
 }
 
 // Takes one saved change back, after the saves before it. The server refuses one that is already undone or that a

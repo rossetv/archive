@@ -191,7 +191,11 @@ export const tile = {
           parts.button(now.credential ? 'Enter it again' : 'Change it', () => open(now.credential ? 'password' : 'mailbox'), 'primary'));
       }
       if (state.problem && state.problem.state === 'bad') {
-        return fault('', sentence(state.problem.summary), 'What you send in is filed all the same.', parts.button('See why', () => open('confirmations'), 'primary'));
+        // Only the confirmation emails fail without the post being touched.
+        const { key, summary } = state.problem;
+        const secret = key !== 'confirmations' && /^Enter the .* again/.test(summary);
+        return fault('', sentence(summary), key === 'confirmations' ? 'What you send in is filed all the same.' : '',
+          parts.button(secret ? 'Enter it again' : 'See why', () => open(secret ? 'password' : key === 'confirmations' ? 'confirmations' : 'mailbox'), 'primary'));
       }
       if (!m.senders.length) return fault('todo', 'No one is allowed yet, so all mail is held.', '', parts.button('Say who', () => open(), 'primary'));
       const address = addresses(m);

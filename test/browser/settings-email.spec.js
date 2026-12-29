@@ -165,6 +165,20 @@ test.describe('saved', () => {
   });
 });
 
+test('a mail fault only the health report knows is not told as one of the confirmation emails', async ({ page }) => {
+  await page.route('**/api/health', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    Object.assign(body.parts.find((x) => x.key === 'email'), { state: 'bad', summary: 'Enter the mail password again.' });
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto('/#/settings');
+  await expect(tile(page)).toContainText('Enter the mail password again.');
+  await expect(tile(page)).not.toContainText('filed all the same');
+  await tile(page).getByRole('button', { name: 'Enter it again' }).click();
+  await expect(panel(page).getByLabel('App password', { exact: true })).toBeVisible();
+});
+
 test('the mailbox’s provider is named with the article it takes', async ({ page }) => {
   let server = 'imap.mail.me.com';
   await inbox(page, (mail) => { Object.assign(mail, { kind: 'imap', server }); });

@@ -764,6 +764,29 @@ func full(t *testing.T, docs int) (*world, int64) {
 	return w, id
 }
 
+func TestAtFullPriceADocumentAlwaysRefusedForComingTooFastLetsTheOthersGoFirst(t *testing.T) {
+	w, id := full(t, 3)
+	w.f.call = func(doc int64) error {
+		if doc == 1 {
+			return &ai.Error{Kind: ai.Temporary, Pause: true}
+		}
+		return nil
+	}
+	calls := func() (n int) {
+		for _, c := range w.f.calls {
+			n += c
+		}
+		return n
+	}
+	w.until("called three times", func() bool { return calls() >= 3 })
+	if w.f.calls[2] != 1 || w.f.calls[3] != 1 {
+		t.Errorf("calls %v: %s", w.f.calls, w.state())
+	}
+	if n := w.count(`SELECT tries FROM reprocess_documents WHERE run_id = ? AND document_id = 1`, id); n != 0 {
+		t.Errorf("%d tries used", n)
+	}
+}
+
 func TestAtFullPriceDocumentsAreCalledOneAtATimeAfterFiling(t *testing.T) {
 	w, id := full(t, 3)
 	w.exec(`INSERT INTO jobs (document_id, kind, state, run_after, created_at, updated_at) VALUES (1, 'classify', 'queued', 0, 0, 0)`)

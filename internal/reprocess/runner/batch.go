@@ -649,7 +649,7 @@ func (r *Runner) call(ctx context.Context, p *pass, run reprocess.Run) error {
 		f, about = judge(failure, e == nil || !e.Unsent)
 		// A provider that only asks to wait uses no try up.
 		if down && e.Pause && !r.askedTooLong(run.ID, doc) {
-			f = wait
+			f = later
 		}
 	} else {
 		delete(r.asked, [2]int64{run.ID, doc})
@@ -659,7 +659,11 @@ func (r *Runner) call(ctx context.Context, p *pass, run reprocess.Run) error {
 			return err
 		}
 		if failure != nil {
-			return settle(keep, tx, run.ID, doc, f, r.now().Add(r.Retry).Unix())
+			after := r.now().Add(r.Retry)
+			if f == later {
+				after = r.now()
+			}
+			return settle(keep, tx, run.ID, doc, f, after.Unix())
 		}
 		_, err := tx.ExecContext(keep, `UPDATE reprocess_documents SET state = 'answered', answer = ?, after = 0
 			WHERE run_id = ? AND document_id = ?`, string(raw), run.ID, doc)

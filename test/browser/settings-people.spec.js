@@ -108,7 +108,7 @@ const openingChip = async (page) => {
   return panel(page).locator('.about .chips').getByRole('button', { name: opens.name, exact: true });
 };
 
-test('a group that opens nothing is no access: the invite says so and asks', async ({ page, playwright, standin }) => {
+test('an invite into a group that opens nothing says so and asks', async ({ page, playwright, standin }) => {
   const g = await as(playwright, standin, 'alex', (api) => group(api, 'Nothing yet'));
   await page.goto('/#/settings/users/invite');
   const sent = writes(page);
@@ -118,7 +118,7 @@ test('a group that opens nothing is no access: the invite says so and asks', asy
   await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Empty');
   await panel(page).getByRole('textbox', { name: 'Their email' }).fill('empty@example.com');
   await panel(page).getByRole('button', { name: 'Make their link' }).click();
-  await expect(panel(page).getByRole('group', { name: 'Invite Empty with access to nothing?' })).toBeVisible();
+  await expect(panel(page).getByRole('group', { name: 'Invite Empty with nothing to open?' })).toBeVisible();
   expect(sent).toEqual([]);
   await (await openingChip(page)).click();
   await expect(panel(page).getByText('They can’t open anything yet.')).toBeHidden();
@@ -143,7 +143,7 @@ test('an invite that opens nothing goes out only once that is agreed to', async 
   await page.goto('/#/settings/users/invite');
   const sent = writes(page);
   const email = panel(page).getByRole('textbox', { name: 'Their email' });
-  const asked = panel(page).getByRole('group', { name: 'Invite Bare with access to nothing?' });
+  const asked = panel(page).getByRole('group', { name: 'Invite Bare with nothing to open?' });
   await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Bare');
   await email.fill('bare@example.com');
   await email.press('Enter');
@@ -162,7 +162,7 @@ test('an invite that opens nothing goes out only once that is agreed to', async 
   expect(sent).toEqual([]);
 
   await email.press('Enter');
-  await asked.getByRole('button', { name: 'Invite with no access' }).click();
+  await asked.getByRole('button', { name: 'Invite anyway' }).click();
   await expect(panel(page).locator('.link-once')).toBeVisible();
   const { invites } = await read(page.request, '/api/invites');
   expect(invites.find((i) => i.email === 'bare@example.com').groups).toEqual([]);

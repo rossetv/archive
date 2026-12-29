@@ -782,13 +782,13 @@ async function fill(p, arg) {
     // Enter in a field sends the form too, perhaps before the choice was ever seen.
     function askBare(name) {
       asking = bare = dialog(p.ctx, {
-        title: `Invite ${name} with access to nothing?`,
+        title: `Invite ${name} with nothing to open?`,
         desc: 'They can join, but can’t open anything until you give them something to see.',
         at: send, onClose: () => { asking = bare = null; weigh(); drawAll(); queueMicrotask(askNext); },
       }, (close) => ({
         body: [],
         foot: [button('Choose what they may see', () => { close(); what.querySelector('button:enabled, input')?.focus(); }),
-          button('Invite with no access', () => { close(); busy(send, () => invite(true)); }, 'primary')],
+          button('Invite anyway', () => { close(); busy(send, () => invite(true)); }, 'primary')],
       }));
       weigh();
     }

@@ -83,11 +83,15 @@ export function sharpen(img, css, then, to = pageWidth(css)) {
 const shown = new Set(); // pictures this page load has had, which come back without a fade
 const none = new Set(); // documents whose file gives no picture
 
-// Whether the server answered that there is nothing to show, not that it could not be reached. A browser
-// that records no status (WebKit) records nothing at all for a lost connection.
+// Whether the server answered that there is nothing to show, not that it could not be reached; null where the browser
+// does not say. WebKit records no status, and a lost connection not at all or, as at times a real answer, as one that
+// never began.
 function noPicture(src) {
-  const seen = performance.getEntriesByName(src).pop();
-  return [200, 204, 404].includes(seen?.responseStatus ?? (seen && 204));
+  // Only pictures: what is asked below has the same address.
+  const seen = performance.getEntriesByName(src).filter((e) => e.initiatorType === 'img').pop();
+  if (!seen) return false;
+  if (seen.responseStatus !== undefined) return [200, 204, 404].includes(seen.responseStatus);
+  return seen.responseStart > 0 || null;
 }
 // A full record would drop later answers, which would then pass for lost connections.
 performance.onresourcetimingbufferfull = () => performance.clearResourceTimings();
@@ -138,9 +142,17 @@ export function showFirstPage(el, d, width = Number(el.dataset.width) || 480) {
   img.onload = reveal;
   img.onanimationend = () => img.classList.remove('fresh');
   img.onerror = () => {
-    if (noPicture(img.src)) none.add(path);
+    const nothing = noPicture(img.src);
+    if (nothing) none.add(path);
     else el.dataset.lost = d.id;
     img.remove();
+    if (nothing !== null) return;
+    // Taken for lost until the server says otherwise. Nobody asked for it, so it keeps no session alive.
+    fetch(img.src, { method: 'HEAD', headers: { 'X-Archive-Unprompted': '1' } }).then(({ status }) => {
+      if (![204, 404].includes(status)) return;
+      none.add(path);
+      delete el.dataset.lost;
+    }, () => {});
   };
   delete el.dataset.lost;
   el.append(img);

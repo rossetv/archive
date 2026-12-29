@@ -348,7 +348,8 @@ test('messages cover none of its controls', async ({ page, samples }) => {
   for (const [width, height] of [[320, 640], [390, 844], [844, 390], [820, 1180]]) {
     await page.setViewportSize({ width, height });
     await expect.poll(() => page.evaluate(() => {
-      for (const a of document.getAnimations()) a.finish();
+      // One without an end, such as a spinner's, cannot be finished.
+      for (const a of document.getAnimations()) if (a.effect.getComputedTiming().endTime < Infinity) a.finish();
       return [...document.querySelectorAll('.closeup button:not(:disabled)')].filter((b) => {
         const { x, y, width: w, height: h } = b.getBoundingClientRect();
         return x < 0 || x + w > innerWidth || !b.contains(document.elementFromPoint(x + w / 2, y + h / 2));

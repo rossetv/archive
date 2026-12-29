@@ -12,7 +12,8 @@ const patch = (page, doc) => page.evaluate(async (d) => (await window.appModule(
 async function pictures(page, answer = { contentType: 'image/png', body: PNG }) {
   const asked = [];
   await page.route(/\/api\/documents\/\d+\/(thumb|pages\/)/, (route) => {
-    asked.push(route.request().url().split('/api/documents/')[1]);
+    // Not where the page only asks whether there is one.
+    if (route.request().method() === 'GET') asked.push(route.request().url().split('/api/documents/')[1]);
     return route.fulfill(answer);
   });
   return asked;
@@ -75,6 +76,9 @@ test('a paper with no picture is asked for once, however often its card is drawn
   const [first] = await madeUp(page, 3);
   await page.goto('/#/library?sort=newest');
   await expect.poll(() => asked.filter((u) => u.startsWith('1000/')).length).toBe(1);
+  // Answered, and not only asked for.
+  await expect(card(page, 1000).locator('img')).toHaveCount(0);
+  await expect(card(page, 1000).locator('.l-card-page')).not.toHaveAttribute('data-lost');
   await patch(page, { ...first, title: 'Renamed letter' });
   await expect(card(page, 1000)).toContainText('Renamed letter');
   await expect(card(page, 1000).locator('img')).toHaveCount(0);
@@ -95,6 +99,33 @@ test('a picture lost to a dropped connection comes back when the connection does
   await expect(card(page, 1000).locator('img')).toHaveCount(0);
   await page.evaluate(() => dispatchEvent(new Event('online')));
   await expect(card(page, 1000).locator('img')).toBeAttached();
+});
+
+test('a picture lost once more, after the server was asked whether there is one, comes back too', async ({ page, expectError }) => {
+  const { documents: [{ id }] } = await (await page.request.get('/api/documents?status=ready&limit=1')).json();
+  const path = `/api/documents/${id}/thumb`;
+  await page.goto('/#/settings');
+  await expect(page.locator('.board')).toBeVisible();
+  let up = false;
+  await page.route(`**${path}`, (route) => {
+    // The server's own answer: WebKit records one made up here as if it had never begun.
+    if (route.request().method() === 'HEAD') return route.continue();
+    return up ? route.fulfill({ contentType: 'image/png', body: PNG }) : route.abort('connectionreset');
+  });
+  expectError(0, path);
+  await page.evaluate(async ([doc, src]) => {
+    const { showFirstPage } = await window.appModule('common.js');
+    // As the page itself asks where the browser does not say what became of a picture.
+    await fetch(src, { method: 'HEAD' });
+    window.box = document.body.appendChild(document.createElement('span'));
+    window.box.className = 'thumb';
+    showFirstPage(window.box, { id: doc });
+    window.box.querySelector('img').loading = 'eager';
+  }, [id, path]);
+  await expect.poll(() => page.evaluate(() => window.box.dataset.lost)).toBe(String(id));
+  up = true;
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await expect(page.locator('body > .thumb img')).toBeAttached();
 });
 
 test('a paper that has not changed is not drawn again as more come', async ({ page }) => {
@@ -166,13 +197,14 @@ test('with 1,200 papers no more than 1,000 are in the page, and nothing in sight
   await page.goto('/#/library?sort=newest');
   await expect(cards(page).first()).toBeVisible();
   await page.evaluate(async () => (await window.appModule('library/state.js')).T.picked.add(1003));
-  await loadAll(page, 2199);
-  // Nor are the papers painted there, which moves none of them.
+  // Nor are the papers painted there, which moves none of them, from before they are fetched: painting is slow with no
+  // graphics chip.
   await page.evaluate(() => {
     const unpainted = new CSSStyleSheet();
     unpainted.replaceSync('.l-card { visibility: hidden; }');
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, unpainted];
   });
+  await loadAll(page, 2199);
   // The walk starts at the top: the jump there from the foot is no step of it, and is filled in its own time.
   await page.evaluate(() => scrollTo(0, 0));
   await expect(card(page, 1000)).toBeAttached();

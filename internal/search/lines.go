@@ -61,6 +61,7 @@ func markerFor(q string) marker {
 			// The words a span stands for are compared joined.
 			m.groups = append(m.groups, []form{{strings.Join(a.phrase, ""), false}})
 			m.phrases = append(m.phrases, a.phrase)
+			m.singles = append(m.singles, a.number()...)
 			continue
 		}
 		group := append(slices.Clone(a.forms), a.whole...)

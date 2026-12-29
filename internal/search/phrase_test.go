@@ -43,6 +43,7 @@ func TestOnlyThePhraseIsMarked(t *testing.T) {
 		`"annual leave"`:           {"annual leave"},
 		`"annual leave" booked`:    {"annual leave", "booked"},
 		`"annual leave" 12345678`:  {"annual leave", "1234 5678"},
+		`"AB12345678"`:             {"AB 1234 5678"},
 		`"annual leave" lodz`:      {"annual leave", "Łódź"},
 		`"annual leave is" annual`: {"annual", "annual leave is"},
 	} {

@@ -102,6 +102,14 @@ func parsePhrase(s string) (a asked, ok bool) {
 	return a, true
 }
 
+// number is the phrase, if it is one number typed joined: it may be printed in groups.
+func (a asked) number() []form {
+	if len(a.phrase) == 1 && len(a.phrase[0]) >= minEnding && strings.ContainsFunc(a.phrase[0], unicode.IsDigit) {
+		return []form{{a.phrase[0], false}}
+	}
+	return nil
+}
+
 // parseWords is parse for words out of quotes; typing says the last of them may
 // not be finished.
 func parseWords(ws []word, typing bool) []asked {
@@ -315,6 +323,7 @@ func spelledOn(ctx context.Context, r DBTX, rid int64, q string, visible bool) (
 	for _, a := range parse(q) {
 		if a.phrase != nil {
 			phrases = append(phrases, a.phrase)
+			singles = append(singles, a.number()...)
 			continue
 		}
 		all = append(append(all, a.forms...), a.whole...)

@@ -227,6 +227,8 @@ test('a paper on its way is not lost when another lands', async ({ page }) => {
   await expect(page.locator('.td-flyer')).toHaveCount(1);
   // Ahead of the second, so that it lands first.
   await page.evaluate(() => { document.querySelector('.td-flyer').getAnimations()[0].currentTime = 300; });
+  // A still pointer is offered no button after a put back.
+  await page.mouse.move(0, 0);
   await backButton(page, HOUSEHOLD[1]).click();
   await expect(page.locator('.td-flyer')).toHaveCount(2);
   await page.evaluate(() => window.letFly());
@@ -369,6 +371,7 @@ test.describe('going home', () => {
     await expect(said).toBeVisible();
     await nothingLeft(page);
     await holdFlights(page);
+    await page.mouse.move(0, 0);
     await page.getByRole('button', { name: `Put back ${HOUSEHOLD[1]}` }).click();
     await expect(page.locator('.td-flyer')).toHaveCount(1);
     await page.evaluate(() => { location.hash = '#/library'; });

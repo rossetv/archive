@@ -6,6 +6,7 @@ import { navigate } from '../router.js';
 import { st, kept, key, load, redraw, may } from './state.js';
 import * as words from './words.js';
 import { where, stepBack } from './place.js';
+import { releaseButtons } from './paper.js';
 import * as motion from './motion.js';
 import * as filed from './filed.js';
 import { going } from './going.js';
@@ -131,6 +132,7 @@ export async function putBack(ids) {
   }
   todo.forEach((d) => busy.delete(d.id));
   if (done.length) ctx.refreshMe();
+  if (error) releaseButtons();
   const reason = error && !unanswered(error) && !error.unanswered ? error.message : '';
   const left = gone.map((d) => d.title);
   let told = false;

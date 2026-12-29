@@ -39,6 +39,26 @@ export function toggleAll(ids) {
   redraw();
 }
 
+let release = () => {};
+
+// A paper slides under a pointer that stands still after a press: no button from pointing until it has moved.
+function holdButtons(press) {
+  release();
+  const page = press.target.closest('.td-page');
+  const moved = (e) => {
+    if (Math.abs(e.clientX - press.clientX) >= 2 || Math.abs(e.clientY - press.clientY) >= 2) release();
+  };
+  release = () => {
+    page?.classList.remove('td-unmoved');
+    removeEventListener('pointermove', moved, true);
+  };
+  page?.classList.add('td-unmoved');
+  addEventListener('pointermove', moved, true);
+}
+
+// A put back that failed leaves its paper where the pointer is.
+export const releaseButtons = () => release();
+
 // el: a paper drawn before, to be brought up to date. width: how wide it stands, where that is known.
 // pile: { ids, left, day, top } for a paper of a day closed up into a pile. flat: without its Put back, and with its
 // tick only while papers are being picked, as under Claude’s question.
@@ -78,7 +98,10 @@ export function paper(d, { flat = false, el = h('div'), width = 0, pile = null }
       }, icon('check', 's')),
       !flat && restore && h('button', {
         type: 'button', class: 'td-back', 'aria-label': `Put back ${d.title}`, 'aria-busy': busy ? 'true' : null,
-        'aria-disabled': busy ? 'true' : null, 'data-key': `put-${d.id}`, onclick: () => putBack([d.id]),
+        'aria-disabled': busy ? 'true' : null, 'data-key': `put-${d.id}`, onclick: (e) => {
+          if (e.pointerType === 'mouse') holdButtons(e);
+          putBack([d.id]);
+        },
       }, busy && h('span', { class: 'spinner td-ring', 'aria-hidden': 'true' }), h('span', null, 'Put back')));
     // Drawn anew, such as when its pile opens out, a paper keeps the focus it had.
     const held = el.contains(document.activeElement) && document.activeElement.dataset.key;

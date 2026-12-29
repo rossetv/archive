@@ -142,9 +142,11 @@ test('an undo answered after leaving Activity is still said, and the attributes 
     await route.fulfill({ json: { message: 'Brought back the attribute ‘Sender’' } });
   });
   await openList(page);
+  const undo = page.getByRole('button', { name: 'Undo' });
+  await expect(undo).toBeVisible();
   const asked = page.waitForRequest('**/api/changes/p1/undo');
   await ready(page);
-  await page.getByRole('button', { name: 'Undo' }).click();
+  await undo.click();
   await asked;
   await page.evaluate(() => { location.hash = '#/library'; });
   await expect(page.locator('.dk')).toHaveCount(0);

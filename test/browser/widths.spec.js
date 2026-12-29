@@ -57,10 +57,10 @@ test('the settings list shows the page it is on, on a low screen', async ({ page
 });
 
 test('the papers that came in on Activity ask for the small picture', async ({ page }) => {
-  const asked = [];
-  page.on('request', (r) => { if (r.url().includes('/thumb')) asked.push(new URL(r.url()).search); });
   await page.goto('/#/activity');
   await expect(page.locator('.dk-came .dk-pg.has-image').first()).toBeVisible();
+  // Not the paper under the one asked about, which lies on the pile much larger.
+  const asked = await page.locator('.dk-came .dk-pg img').evaluateAll((all) => all.map((img) => new URL(img.src).search));
   expect([...new Set(asked)]).toEqual(['?w=240']);
 });
 

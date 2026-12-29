@@ -74,9 +74,11 @@ test.describe('signed out', () => {
 test('a session that ended is asked about once, with nothing else refused', async ({ page, expectError }) => {
   await page.goto('/#/activity');
   await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
+  // Away first: what the page is still asking for would be refused as well.
+  await page.goto('about:blank');
   await page.context().clearCookies();
   expectError(401, '/api/me');
-  await page.reload();
+  await page.goto('/#/activity');
   await expect(signInHeading(page)).toHaveCount(1);
   await expect(page.locator('dialog')).toHaveCount(0);
 });

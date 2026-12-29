@@ -105,6 +105,10 @@ async function closeQuestion(page) {
 const SOON = { timeout: 2_000 };
 
 // What has just come into its place on Activity drops a press for a moment, as it was meant for what stood there before.
-const ready = (page) => page.waitForTimeout(400);
+async function ready(page) {
+  // It counts from when that is on the screen.
+  await page.evaluate(() => new Promise((seen) => requestAnimationFrame(() => setTimeout(seen))));
+  await page.waitForTimeout(400);
+}
 
 module.exports = { ready, SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };

@@ -139,6 +139,7 @@ for (const [name, path] of [['the Library', () => '/library'], ['a document', (i
     await page.goto(`/${from}`);
     if (name === 'a document') {
       await openQuestion(page);
+      await expect(button(page, 'Review')).toBeVisible();
       await page.waitForTimeout(400);
       await button(page, 'Review').click();
     } else await page.getByRole('button', { name: /^Review \d+$/ }).click();

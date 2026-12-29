@@ -106,7 +106,7 @@ async function openQuestion(page) {
   await page.locator('.nav button.ask-line').click();
   await expect(page.locator('[role="dialog"] .ask-sheet')).toBeVisible();
   // Past the moment in which a press on a question just shown is ignored.
-  await page.waitForTimeout(400);
+  await pastMoment(page);
 }
 
 // Puts a phone's sheet of the question away, for what stands behind it.
@@ -120,12 +120,15 @@ async function closeQuestion(page) {
 // or its leaving would pass it.
 const SOON = { timeout: 2_000 };
 
+// Waits out the moment in which a press on what has just come is ignored. It counts from when that is on the screen, so
+// the wait is by the page's own clock, from its next paint.
+const pastMoment = (page) => page.evaluate(() => new Promise((read) => requestAnimationFrame(() => setTimeout(() => setTimeout(read, 400)))));
+
 // What has just come into its place on Activity drops a press for a moment, as it was meant for what stood there before.
 async function ready(page) {
   // The pile shows before its question has been read: an empty card for the first one, then Skip marked busy.
   await expect(page.locator('.rv-bar:not([hidden]) .rv-hold, .rv-skip[aria-busy="true"]')).toHaveCount(0);
-  // It counts from when that is on the screen, by the page's own clock.
-  await page.evaluate(() => new Promise((read) => requestAnimationFrame(() => setTimeout(() => setTimeout(read, 400)))));
+  await pastMoment(page);
 }
 
-module.exports = { ready, SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openChoices, openPaper, openPage, besidePaper, openDetails, closeDetails, saveSaid };
+module.exports = { pastMoment, ready, SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openChoices, openPaper, openPage, besidePaper, openDetails, closeDetails, saveSaid };

@@ -1,6 +1,6 @@
 // The open questions about a document, and their possible answers framed on the paper.
 const { test, expect } = require('./support/fixtures');
-const { openDetails, SOON } = require('./support/helpers');
+const { openDetails, pastMoment, SOON } = require('./support/helpers');
 
 test.use({ standinFlags: ['-pages'] });
 test.describe.configure({ mode: 'parallel' });
@@ -20,7 +20,7 @@ const openSheet = async (page) => {
   await line(page).click();
   await expect(card(page)).toBeVisible();
   // Past the moment in which a press on a question just shown is ignored.
-  await page.waitForTimeout(400);
+  await pastMoment(page);
 };
 const closeSheet = async (page) => {
   if (!phone(page) || !await sheet(page).isVisible()) return;
@@ -41,7 +41,7 @@ async function open(page, id) {
   await openSheet(page);
   await expect(button(page, FIRST)).toBeVisible();
   // Past the moment in which a press on a question just shown is ignored.
-  await page.waitForTimeout(400);
+  await pastMoment(page);
 }
 
 // Does act, then presses the answer holding text the moment it is in the page, on a machine so busy that nothing is
@@ -185,7 +185,7 @@ test.describe('answering', () => {
     await button(page, SECOND).click();
     await expect(card(page)).toContainText(phone(page) ? 'Question 2 of 2' : '1 left');
     expect(sent).toHaveLength(0);
-    await page.waitForTimeout(400);
+    await pastMoment(page);
     await button(page, '11 March 2026').click();
     await expect(card(page)).toHaveCount(0);
     await expect(page.locator('.asked-box')).toHaveCount(0);
@@ -209,11 +209,11 @@ test.describe('answering', () => {
     await expect(card(page)).toContainText('Question 2 of 2');
     await turn(page, 'Previous question').click();
     await expect(button(page, SECOND)).toHaveAttribute('aria-pressed', 'true');
-    await page.waitForTimeout(400);
+    await pastMoment(page);
     await button(page, FIRST).click();
     await expect(card(page)).toContainText('Question 2 of 2');
     expect(sent).toHaveLength(0);
-    await page.waitForTimeout(400);
+    await pastMoment(page);
     await button(page, '11 March 2026').click();
     await expect(card(page)).toHaveCount(0);
     expect(sent).toHaveLength(1);
@@ -253,7 +253,7 @@ test.describe('answering', () => {
       ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
     expectError(500, `/api/documents/${samples.certificate}`);
     await button(page, SECOND).click();
-    await page.waitForTimeout(400);
+    await pastMoment(page);
     await button(page, '11 March 2026').click();
     await expect(toast(page)).toContainText('The disk is full');
     await expect(card(page)).toContainText('Your answers are still here');
@@ -326,7 +326,7 @@ test.describe('answering', () => {
     await title.fill('Boiler papers');
     await title.press('Enter');
     await button(page, SECOND).click();
-    await page.waitForTimeout(400);
+    await pastMoment(page);
     await button(page, '11 March 2026').click();
     release();
     await expect(card(page)).toHaveCount(0);
@@ -342,7 +342,7 @@ test.describe('answering', () => {
       await route.fallback();
     });
     await button(page, SECOND).click();
-    await page.waitForTimeout(400);
+    await pastMoment(page);
     await button(page, '11 March 2026').click();
     await page.evaluate(() => { location.hash = '#/library'; });
     await expect(page.getByRole('dialog')).toContainText('Your answer is still being saved. If that fails, it is lost.');
@@ -394,7 +394,7 @@ test.describe('answering', () => {
       await open(page, samples.certificate);
       const release = await holdSave(page, samples.certificate);
       await button(page, SECOND).click();
-      await page.waitForTimeout(400);
+      await pastMoment(page);
       await page.getByRole('textbox', { name: 'Title' }).fill('Boiler papers');
       const box = await button(page, '11 March 2026').boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -422,7 +422,7 @@ test.describe('answering', () => {
     });
     await page.goto(`/#/doc/${samples.certificate}`);
     await expect(button(page, 'Sam Example')).toBeVisible();
-    await page.waitForTimeout(400);
+    await pastMoment(page);
     await button(page, 'Sam Example').click();
     const title = page.getByRole('textbox', { name: 'Title' });
     await title.fill('Boiler papers');
@@ -443,7 +443,7 @@ test.describe('answering', () => {
     });
     await page.goto(`/#/doc/${id}`);
     await expect(button(page, 'Alex Example')).toBeVisible();
-    await page.waitForTimeout(400);
+    await pastMoment(page);
     await button(page, 'Alex Example').click();
     const sent = page.waitForRequest((r) => r.method() === 'PATCH');
     const title = page.getByRole('textbox', { name: 'Title' });
@@ -462,7 +462,7 @@ test.describe('answering', () => {
     });
     await page.goto(`/#/doc/${samples.certificate}`);
     await expect(button(page, 'Sam Example')).toBeVisible();
-    await page.waitForTimeout(400);
+    await pastMoment(page);
     await button(page, 'Sam Example').click();
     await page.getByRole('button', { name: 'Add person' }).click();
     const box = page.getByRole('combobox', { name: 'New person' });
@@ -479,7 +479,7 @@ test.describe('answering', () => {
     await open(page, samples.certificate);
     const release = await holdSave(page, samples.certificate);
     await button(page, SECOND).click();
-    await page.waitForTimeout(400);
+    await pastMoment(page);
     await page.getByRole('button', { name: 'Add person' }).click();
     await page.getByRole('combobox', { name: 'New person' }).fill('Robin Sample');
     await button(page, 'Keep it as it is').click();
@@ -547,7 +547,7 @@ test.describe('answering', () => {
     await open(page, samples.certificate);
     expectError(409, `/api/documents/${samples.certificate}`);
     await button(page, SECOND).click();
-    await page.waitForTimeout(400);
+    await pastMoment(page);
     await someoneElse(page, samples.certificate, { sender: { name: 'Third Party' } });
     await button(page, '11 March 2026').click();
     await expect(card(page).getByRole('alert')).toContainText('changed meanwhile');
@@ -574,7 +574,7 @@ test.describe('answering', () => {
       });
       await page.goto(`/#/doc/${id}`);
       await expect(button(page, 'Alex Example and Sam Example')).toBeVisible();
-      await page.waitForTimeout(400);
+      await pastMoment(page);
       expectError(409, `/api/documents/${id}`);
       const { people } = await read(page, id);
       if (change) await someoneElseAt(page, standin, id, change(people.map((p) => p.name)).people);
@@ -599,7 +599,7 @@ test.describe('answering', () => {
     await typeAnswer(page, 0, 'Somebody New');
     await button(page, 'File it').click();
     await expect(card(page)).toContainText('Question 2 of 2');
-    await page.waitForTimeout(400);
+    await pastMoment(page);
     await someoneElse(page, samples.certificate, { sender: { name: 'Third Party' } });
     await button(page, '11 March 2026').click();
     await expect(card(page).getByRole('alert')).toContainText('changed meanwhile');
@@ -612,7 +612,7 @@ test.describe('answering', () => {
       await open(page, samples.certificate);
       expectError(409, `/api/documents/${samples.certificate}`);
       if (picked) await button(page, SECOND).click();
-      await page.waitForTimeout(400);
+      await pastMoment(page);
       await someoneElse(page, samples.certificate, { sender: { name: 'Third Party' } });
       await button(page, picked ? '11 March 2026' : 'Keep it as it is').click();
       await expect(picked ? card(page).getByRole('alert') : toast(page)).toContainText(picked ? 'changed meanwhile' : 'already sorted out');
@@ -632,7 +632,7 @@ test.describe('answering', () => {
     });
     await page.goto(`/#/doc/${id}`);
     await expect(button(page, 'Alex Example and Sam Example')).toBeVisible();
-    await page.waitForTimeout(400);
+    await pastMoment(page);
     await button(page, 'Alex Example and Sam Example').click();
     await someoneElseAt(page, standin, id, ['Robin Sample']);
     await someoneElse(page, id, { confirm: true });
@@ -728,7 +728,7 @@ test.describe('answering', () => {
       const next = async (page) => {
         if (!phone(page)) return;
         await turn(page, 'Next question').click();
-        await page.waitForTimeout(400);
+        await pastMoment(page);
       };
       const settle = async (page, id) => {
         await page.setViewportSize(size);
@@ -747,7 +747,7 @@ test.describe('answering', () => {
       test('keeping it as it is sends the answers already picked with it', async ({ page, samples }) => {
         const sent = await settle(page, samples.certificate);
         await button(page, SECOND).click();
-        await page.waitForTimeout(400);
+        await pastMoment(page);
         await button(page, 'Keep it as it is').click();
         await expect(card(page)).toHaveCount(0);
         expect(sent).toEqual([expect.objectContaining({ confirm: true, sender: { name: SECOND }, seen: expect.objectContaining({ sender: FIRST, date: '2026-11-03' }) })]);
@@ -823,10 +823,10 @@ test.describe('answering', () => {
       test('once a cancelled correction leaves nothing to answer, the answers can be saved', async ({ page, samples }) => {
         const sent = await settle(page, samples.certificate);
         await button(page, SECOND).click();
-        await page.waitForTimeout(400);
+        await pastMoment(page);
         if (phone(page)) {
           await turn(page, 'Previous question').click();
-          await page.waitForTimeout(400);
+          await pastMoment(page);
         }
         await card(page).locator('[data-q="0"]').getByRole('button', { name: 'Someone else…' }).click();
         await card(page).getByRole('textbox').or(card(page).getByRole('combobox')).fill('Somebody New');
@@ -834,7 +834,7 @@ test.describe('answering', () => {
         await button(page, '11 March 2026').click();
         if (phone(page)) {
           await turn(page, 'Previous question').click();
-          await page.waitForTimeout(400);
+          await pastMoment(page);
         }
         expect(sent).toEqual([]);
         await button(page, 'Cancel').click();

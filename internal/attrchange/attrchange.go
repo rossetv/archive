@@ -36,7 +36,10 @@ type Service struct {
 
 // Refusal is a change that cannot be made as things stand. It wraps
 // store.ErrInvalid.
-type Refusal struct{ Message string }
+type Refusal struct {
+	Message string
+	why     string // what Undoable says; "" for the general answer
+}
 
 func (r *Refusal) Error() string { return r.Message }
 
@@ -47,7 +50,7 @@ func (r *Refusal) Text() string { return r.Message }
 func (r *Refusal) Unwrap() error { return store.ErrInvalid }
 
 func refuse(format string, args ...any) error {
-	return &Refusal{fmt.Sprintf(format, args...)}
+	return &Refusal{Message: fmt.Sprintf(format, args...)}
 }
 
 // ImpactError is returned, with nothing changed, by a delete that was not

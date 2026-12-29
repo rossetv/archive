@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/store"
@@ -327,7 +328,7 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, batch
 	if k.DeletedAt != 0 {
 		return out, &DeletedError{k.Name}
 	}
-	if err := blocked(ctx, tx, p, k, c, tell); err != nil {
+	if err := blocked(ctx, tx, p, k, c, nil, tell); err != nil {
 		return out, err
 	}
 	ex, err := readExtra(ctx, tx, c.id)
@@ -361,11 +362,115 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, batch
 	return out, s.record(ctx, tx, p, rec, c.oldID, newID, extra{})
 }
 
+// What Undoable says of a change that cannot be undone.
+const (
+	whyLater = "Changed again later"
+	whyNever = "Can't be undone"
+)
+
+// Undoable gives each batch the reason its change cannot be undone now, "" where
+// it can. Who is asking is not looked at: Undo still refuses what they may not do.
+func (s *Service) Undoable(ctx context.Context, q reader, batches []string) (map[string]string, error) {
+	return s.undoable(ctx, q, batches, false)
+}
+
+// UndoableTogether is Undoable for changes to be undone in one go, newest first:
+// one does not wait for a later one that is among them and can be undone.
+func (s *Service) UndoableTogether(ctx context.Context, q reader, batches []string) (map[string]string, error) {
+	return s.undoable(ctx, q, batches, true)
+}
+
+func (s *Service) undoable(ctx context.Context, q reader, batches []string, together bool) (map[string]string, error) {
+	out := make(map[string]string, len(batches))
+	for _, b := range batches {
+		out[b] = whyNever
+	}
+	list, err := json.Marshal(batches)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.QueryContext(ctx, selectChange+`WHERE c.batch IN (SELECT value FROM json_each(?)) ORDER BY c.id DESC`, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var entries []entry
+	for rows.Next() {
+		e, err := scanChange(rows)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, e)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	set, err := attributes.Load(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	var gone []entry
+	for _, c := range entries {
+		a, ok := set.ByKey(c.Kind)
+		if c.Action == ActionUndo || c.Action == ActionSplit || c.Undone || !ok || a.DeletedAt != 0 || a.Source() == (attributes.Source{}) {
+			continue
+		}
+		why, err := s.why(ctx, q, info(a), c, gone)
+		if err != nil {
+			return nil, err
+		}
+		out[c.Batch] = why
+		if together && why == "" {
+			gone = append(gone, c)
+		}
+	}
+	return out, nil
+}
+
+// why asks of a standing change what its undo would, without writing.
+func (s *Service) why(ctx context.Context, q reader, k kindInfo, c entry, gone []entry) (string, error) {
+	var ids []int64
+	// Whether one of those to be undone first changed what c left behind.
+	var moved bool
+	for _, g := range gone {
+		ids = append(ids, g.id)
+		moved = moved || g.Kind == c.Kind && g.oldID == c.newID
+	}
+	// The administrator, so that nothing is left out of a refusal nobody reads.
+	all := authz.Principal{Perms: authz.View, AllCollections: true}
+	var later *LaterChangeError
+	err := blocked(ctx, q, all, k, c, ids, func(e entry) (Change, error) { return e.Change, nil })
+	switch {
+	case errors.As(err, &later):
+		return whyLater, nil
+	case err != nil:
+		return "", err
+	case c.Action == ActionDelete || moved:
+		return "", nil
+	}
+	id, err := target(ctx, q, k, c)
+	if errors.Is(err, store.ErrNotFound) {
+		return whyNever, nil
+	}
+	if err != nil || c.Action != ActionRename || k.account() {
+		return "", err
+	}
+	other, err := holder(ctx, q, k, c, id)
+	if err != nil || other == 0 || slices.ContainsFunc(gone, func(g entry) bool { return g.Kind == c.Kind && (g.oldID == other || g.newID == other) }) {
+		return "", err
+	}
+	return whyNever, nil
+}
+
 // blocked refuses c while a later change that still stands has renamed, merged
 // or deleted what c left behind, merged another value into what c renamed, or
 // given the name c would bring back to another value. It names the newest of
-// that chain.
-func blocked(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, c entry, tell func(entry) (Change, error)) error {
+// that chain. The changes with the ids in gone are taken as undone already.
+func blocked(ctx context.Context, tx reader, p authz.Principal, k kindInfo, c entry, gone []int64, tell func(entry) (Change, error)) error {
+	without, err := json.Marshal(gone)
+	if err != nil {
+		return err
+	}
 	// after is the change to look past, for changes to the value id. The value
 	// is followed by id: another made under a freed name is none of c's concern.
 	type chain struct {
@@ -381,7 +486,7 @@ func blocked(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, c e
 		chains = append(chains, chain{after: c.id, value: c.oldID})
 	}
 	if !k.account() {
-		taker, err := nameTaker(ctx, tx, c)
+		taker, err := nameTaker(ctx, tx, c, string(without))
 		if err != nil {
 			return err
 		}
@@ -395,7 +500,7 @@ func blocked(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, c e
 		for at.value != 0 {
 			next, err := scanChange(tx.QueryRowContext(ctx, selectChange+`WHERE c.kind = ? AND c.id > ? AND c.action <> 'undo'
 				AND (c.old_id = ? OR ? AND c.action = 'merge' AND c.new_id = ?) AND NOT (? AND c.action = 'rename')
-				AND `+stands+` ORDER BY c.id LIMIT 1`, c.Kind, at.after, at.value, at.renamed, at.value, skipRenames))
+				AND `+stands+` AND `+notGone+` ORDER BY c.id LIMIT 1`, c.Kind, at.after, at.value, at.renamed, at.value, skipRenames, string(without)))
 			if errors.Is(err, sql.ErrNoRows) {
 				break
 			}
@@ -425,13 +530,21 @@ func blocked(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, c e
 // stands is true of a change that has something left to undo.
 const stands = `(c.undone_at IS NULL OR EXISTS (SELECT 1 FROM history h WHERE h.batch = c.batch AND h.undone_at IS NULL))`
 
+// notGone leaves out the changes whose ids are given, as a JSON list or null.
+const notGone = `c.id NOT IN (SELECT value FROM json_each(?) WHERE value IS NOT NULL)`
+
+type reader interface {
+	db.Queryer
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // nameTaker returns the first standing change since c that gave the name c would
 // bring back to another value, or nil: a rename, and for a delete or merge also a
 // merge into a value made under that name. Names are matched as db.Named does,
 // so a merge into c's own target, spelt as the old name may be, takes nothing.
-func nameTaker(ctx context.Context, tx *sql.Tx, c entry) (*entry, error) {
+func nameTaker(ctx context.Context, tx reader, c entry, without string) (*entry, error) {
 	rows, err := tx.QueryContext(ctx, selectChange+`WHERE c.kind = ? AND c.id > ? AND (c.action = 'rename' OR ? AND c.action = 'merge')
-		AND `+stands+` ORDER BY c.id`, c.Kind, c.id, c.Action != ActionRename)
+		AND `+stands+` AND `+notGone+` ORDER BY c.id`, c.Kind, c.id, c.Action != ActionRename, without)
 	if err != nil {
 		return nil, err
 	}
@@ -453,7 +566,7 @@ func nameTaker(ctx context.Context, tx *sql.Tx, c entry) (*entry, error) {
 // leftBehind returns the id of the value c renamed or merged into, or 0. A
 // value an undo reused may be spelt differently since. An account is followed
 // by its id alone: what c calls it is what somebody saw.
-func leftBehind(ctx context.Context, tx *sql.Tx, k kindInfo, c entry) (int64, error) {
+func leftBehind(ctx context.Context, tx reader, k kindInfo, c entry) (int64, error) {
 	if k.account() {
 		_, err := valueName(ctx, tx, k, c.newID)
 		if errors.Is(err, store.ErrNotFound) {
@@ -475,7 +588,7 @@ func leftBehind(ctx context.Context, tx *sql.Tx, k kindInfo, c entry) (int64, er
 func sameName(a, b string) bool { return db.SameName(db.Straight(a), db.Straight(b)) }
 
 // spelt returns the id of the value spelt exactly so, or 0.
-func spelt(ctx context.Context, tx *sql.Tx, k kindInfo, name string) (int64, error) {
+func spelt(ctx context.Context, tx reader, k kindInfo, name string) (int64, error) {
 	var id int64
 	err := tx.QueryRowContext(ctx, "SELECT id FROM "+k.source.Values+" WHERE name = ? COLLATE BINARY", name).Scan(&id) //nolint:gosec // table names come from a fixed map
 	if errors.Is(err, sql.ErrNoRows) {
@@ -484,13 +597,29 @@ func spelt(ctx context.Context, tx *sql.Tx, k kindInfo, name string) (int64, err
 	return id, err
 }
 
-func (s *Service) undoRename(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, c entry, ex extra, undoBatch string) ([]int64, error) {
+// target is leftBehind for an undo, which cannot do without the value.
+func target(ctx context.Context, tx reader, k kindInfo, c entry) (int64, error) {
 	id, err := leftBehind(ctx, tx, k, c)
+	if err == nil && id == 0 {
+		err = store.ErrNotFound
+	}
+	return id, err
+}
+
+// holder is the value, other than the renamed one, that has the name the rename
+// c took away, or 0.
+func holder(ctx context.Context, tx reader, k kindInfo, c entry, renamed int64) (int64, error) {
+	id, err := db.Named(ctx, tx, k.source.Values, c.OldName, renamed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return id, err
+}
+
+func (s *Service) undoRename(ctx context.Context, tx *sql.Tx, p authz.Principal, k kindInfo, c entry, ex extra, undoBatch string) ([]int64, error) {
+	id, err := target(ctx, tx, k, c)
 	if err != nil {
 		return nil, err
-	}
-	if id == 0 {
-		return nil, store.ErrNotFound
 	}
 	if err := checkReach(ctx, tx, p, k, id); err != nil {
 		return nil, err
@@ -501,17 +630,17 @@ func (s *Service) undoRename(ctx context.Context, tx *sql.Tx, p authz.Principal,
 		}
 		return s.reindexed(ctx, tx, k, id)
 	}
-	other, err := db.Named(ctx, tx, k.source.Values, c.OldName, id)
+	other, err := holder(ctx, tx, k, c, id)
 	switch {
-	case err == nil:
+	case err != nil:
+		return nil, err
+	case other != 0:
 		if err := checkReach(ctx, tx, p, k, other); errors.Is(err, store.ErrNotFound) {
 			return nil, ErrNameUnusable
 		} else if err != nil {
 			return nil, err
 		}
 		return nil, &NameTakenError{c.OldName}
-	case !errors.Is(err, sql.ErrNoRows):
-		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE "+k.table+" SET name = ? WHERE id = ?", c.OldName, id); err != nil { //nolint:gosec // table names come from a fixed map
 		return nil, err
@@ -554,11 +683,8 @@ func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal
 	var into int64
 	var err error
 	if c.Action == ActionMerge {
-		if into, err = leftBehind(ctx, tx, k, c); err != nil {
+		if into, err = target(ctx, tx, k, c); err != nil {
 			return false, err
-		}
-		if into == 0 {
-			return false, store.ErrNotFound
 		}
 	}
 	reached, skipped, err := s.sortDocuments(ctx, tx, p, k, c, into, out, t)

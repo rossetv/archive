@@ -31,13 +31,8 @@ func (s *Service) Undo(ctx context.Context, p authz.Principal, batch string, con
 			return store.ErrNotFound
 		}
 		out = c.Change
-		switch {
-		case c.Action == actionUndo:
-			return refuse("An undo cannot be undone.")
-		case c.Undone:
+		if c.Undone && c.Action != actionUndo {
 			return nil
-		case !c.CanUndo:
-			return refuse("This can no longer be undone: more than %d days have passed.", int(limits.AttributeUndo.Hours()/24))
 		}
 		done = true
 		return s.undo(ctx, tx, p, set, c, confirm)
@@ -53,7 +48,11 @@ func (s *Service) Undo(ctx context.Context, p authz.Principal, batch string, con
 }
 
 func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, set attributes.Set, c entry, confirm bool) error {
-	if err := later(ctx, tx, set, c); err != nil {
+	f, err := readFacts(ctx, tx, c.id)
+	if err != nil {
+		return err
+	}
+	if err := f.stops(c, nil); err != nil {
 		return err
 	}
 	i := slices.IndexFunc(set, func(a attributes.Attribute) bool { return a.ID == c.attribute })
@@ -86,9 +85,6 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, set a
 		}
 		return undone()
 	case actionEdit:
-		if a.DeletedAt != 0 {
-			return refuse("“%s” is deleted. Bring it back in Activity first.", a.Name)
-		}
 		if err := s.unedit(ctx, tx, set, a, c.Old); err != nil {
 			return err
 		}
@@ -122,34 +118,6 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, set a
 	return s.record(ctx, tx, p, store.NewBatch(), actionUndo, a, into, c.Documents, nil, &Patch{Undid: c.Action})
 }
 
-// later refuses c while a later change to the same attribute still stands. A
-// merge moved values alone, so it waits only for a later merge or delete of
-// either of the two, and leaves an edit as it is.
-func later(ctx context.Context, tx *sql.Tx, set attributes.Set, c entry) error {
-	other := c.into
-	if other == 0 {
-		other = c.attribute
-	}
-	var id int64
-	err := tx.QueryRowContext(ctx, `SELECT attribute_id FROM attribute_changes WHERE id > ?1 AND undone_at IS NULL AND action <> 'undo'
-		AND (?4 <> ?5 OR action IN (?5, ?6))
-		AND (attribute_id IN (?2, ?3) OR into_id IN (?2, ?3)) ORDER BY id DESC LIMIT 1`, c.id, c.attribute, other, c.Action, actionMerge, actionDelete).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) && c.Action == actionMerge {
-		// A value of the kept one renamed away or removed since would leave the
-		// merge's moves pointing at nothing.
-		err = tx.QueryRowContext(ctx, `SELECT ?1 WHERE EXISTS (SELECT 1 FROM value_changes
-			WHERE kind = ?2 AND action IN ('merge', 'delete') AND undone_at IS NULL AND at >= ?3)`, c.into, c.IntoKey, c.At.Unix()).Scan(&id)
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	i := slices.IndexFunc(set, func(a attributes.Attribute) bool { return a.ID == id })
-	return refuse("Undo the later change to “%s” first.", set[i].Name)
-}
-
 // free refuses bringing back a name another attribute has now.
 func free(set attributes.Set, id int64, name string) error {
 	if other, ok := named(set, id, name); ok {
@@ -161,11 +129,6 @@ func free(set attributes.Set, id int64, name string) error {
 // unedit puts back what an edit changed. One that would be a thirteenth on stays
 // off.
 func (s *Service) unedit(ctx context.Context, tx *sql.Tx, set attributes.Set, a attributes.Attribute, old Patch) error {
-	if old.Name != nil {
-		if err := free(set, a.ID, *old.Name); err != nil {
-			return err
-		}
-	}
 	if old.On != nil && *old.On && countOn(set) >= limits.AttributesOn {
 		old.On = nil
 	}
@@ -197,12 +160,6 @@ func (s *Service) unedit(ctx context.Context, tx *sql.Tx, set attributes.Set, a 
 
 // revive shows a deleted attribute again, off where twelve are on already.
 func (s *Service) revive(ctx context.Context, tx *sql.Tx, set attributes.Set, a attributes.Attribute) error {
-	if a.DeletedAt == 0 || a.ClearedAt != 0 {
-		return refuse("“%s” is not deleted.", a.Name)
-	}
-	if err := free(set, a.ID, a.Name); err != nil {
-		return err
-	}
 	if _, err := tx.ExecContext(ctx, `UPDATE attributes SET deleted_at = NULL, merged_into = NULL, enabled = enabled AND ? WHERE id = ?`,
 		countOn(set) < limits.AttributesOn, a.ID); err != nil {
 		return err

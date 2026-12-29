@@ -57,9 +57,9 @@ What the box adds goes to the top, so it wins where two disagree. A move or a de
 
 When you save an instruction or an attribute's rule, the AI checks it:
 
-- Two instructions that clash are both marked **Clashes with line N**, with a suggestion. Accept it (**Use this**, **Use both** where both lines change, or **Merge into one**), answer the question it asks instead, or press **Keep both as they are**.
+- Two instructions that clash are both marked **Clashes with line N**, with a suggestion. Accept it (**Use this**, **Use both** where both lines change, or **Merge into one**), answer the question it asks instead, or press **Keep both as they are**. **Put the wording back**, under the line, undoes a suggestion you accepted.
 - Two that ask for the same thing are marked **Says the same as line N**, with one offered for both.
-- An instruction or rule that filing cannot follow says **Can't work** (red) or **Could be better** (amber), with the reason and, where there is one, a suggestion: press **Use this** (**Use this rule** while you make an attribute of your own) or **Keep mine**. On the sheet, press that row to see them; it opens by itself after a save. Under an attribute’s rule they stand open, headed **Can't work** or **This could be clearer**. An instruction in a clash shows only the clash until you change or keep it.
+- An instruction or rule that filing cannot follow says **Can't work** (red) or **Could be better** (amber), with the reason and, where there is one, a suggestion: press **Use this** (**Use this rule** while you make an attribute of your own) or **Keep mine**. **Put the wording back** then returns your own words. On the sheet, press that row to see them; it opens by itself after a save. Under an attribute’s rule they stand open, headed **Can't work** or **This could be clearer**. An instruction in a clash shows only the clash until you change or keep it.
 - One the AI has yet to judge says **Not checked yet**, or why its check failed, with **Try again**. Fixed collection rules, such as "email from this address", are not checked.
 
 Clashes and those that can't work also wait in **Activity**, as a note on the pile, for those who may change settings (for collection rules, who also see every collection).

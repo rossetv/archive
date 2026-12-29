@@ -39,7 +39,7 @@ func TestAnAttributeBroughtBackWhileTwelveAreOnIsSaidToBeOff(t *testing.T) {
 func TestActivityNamesTheSettingThatChangedAndWhatWasBroughtBack(t *testing.T) {
 	e := newAttrEnv(t)
 	colour, size := e.add(t, "Colour", "text"), e.add(t, "Size", "text")
-	newest := func() api.ChangeRow {
+	newest := func() madeChange {
 		t.Helper()
 		return e.peopleRows(t)[0]
 	}
@@ -51,10 +51,10 @@ func TestActivityNamesTheSettingThatChangedAndWhatWasBroughtBack(t *testing.T) {
 		}
 	}
 	at := "/api/attributes/" + colour
-	says("PATCH", at, `{"on_rows":true}`, 200, "Changed the place on rows of the attribute ‘Colour’")
-	says("PATCH", at, `{"ask":true}`, 200, "Changed the answer when unsure of the attribute ‘Colour’")
-	says("PATCH", at, fmt.Sprintf(`{"everywhere":false,"collections":[%d]}`, e.AlexCol), 200, "Changed the collections of the attribute ‘Colour’")
-	says("PATCH", at, `{"rule":"Its colour.","ask":false,"everywhere":true}`, 200, "Changed the rule, collections and answer when unsure of the attribute ‘Colour’")
+	says("PATCH", at, `{"on_rows":true}`, 200, "Put ‘Colour’ on the rows")
+	says("PATCH", at, `{"ask":true}`, 200, "Set ‘Colour’ to ask when unsure")
+	says("PATCH", at, fmt.Sprintf(`{"everywhere":false,"collections":[%d]}`, e.AlexCol), 200, "Changed where ‘Colour’ is used")
+	says("PATCH", at, `{"rule":"Its colour.","ask":false,"everywhere":true}`, 200, "Changed the rule, collections and answer when unsure of ‘Colour’")
 	// Taking a change back is answered with what that did.
 	undone := func(want string) {
 		t.Helper()

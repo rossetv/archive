@@ -104,25 +104,46 @@ func account(d api.DocumentResponse) api.AccountValue {
 }
 
 // changes reads Activity's list of changes, newest first.
-func (c *client) changes(t *testing.T) []api.ChangeRow {
+func (c *client) changes(t *testing.T) []api.ChangeLine {
 	t.Helper()
 	var a api.ActivityResponse
 	c.get("/api/activity?show=changes&count=1000").want(t, 200).into(t, &a)
-	var rows []api.ChangeRow
+	var rows []api.ChangeLine
 	for _, x := range a.Lately.Entries {
-		rows = append(rows, x.Change.ChangeRow)
+		rows = append(rows, *x.Line)
 	}
 	return rows
 }
 
-// undoNewest takes back the newest change Activity lists, through its link.
+// offered is the Undo of each change Activity shows, by its id: on its line
+// where the line holds it alone, and else among what See changes shows.
+func (c *client) offered(t *testing.T) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, l := range c.changes(t) {
+		if l.Changes == 1 {
+			out[l.ID] = l.Undo
+			continue
+		}
+		var detail struct {
+			Changes []struct{ ID, Undo string }
+		}
+		c.get("/api/changes/"+l.ID+"/"+l.First).want(t, 200).into(t, &detail)
+		for _, thing := range detail.Changes {
+			out[thing.ID] = thing.Undo
+		}
+	}
+	return out
+}
+
+// undoNewest takes back the newest change Activity lists, as its own Undo does.
 func (c *client) undoNewest(t *testing.T) {
 	t.Helper()
 	rows := c.changes(t)
-	if len(rows) == 0 || rows[0].Undo == "" {
+	if len(rows) == 0 || c.offered(t)[rows[0].ID] == "" {
 		t.Fatalf("Activity offers no undo: %+v", rows)
 	}
-	c.send("POST", rows[0].Undo, nil).want(t, 200)
+	c.send("POST", c.offered(t)[rows[0].ID], nil).want(t, 200)
 }
 
 func newAlex(t *testing.T) (*rig, *client) {
@@ -512,12 +533,11 @@ func TestAttributesUpgradeKeepsEveryDocumentAndEveryUndo(t *testing.T) {
 
 	for _, c := range changes {
 		batch, kind, oldName := c[0], c[1], c[2]
-		rows := web.changes(t)
-		i := slices.IndexFunc(rows, func(row api.ChangeRow) bool { return row.ID == batch })
-		if i < 0 || rows[i].Undo == "" {
+		undo := web.offered(t)[batch]
+		if undo == "" {
 			t.Fatalf("Activity offers no undo of the %s %q", kind, oldName)
 		}
-		web.send("POST", rows[i].Undo, nil).want(t, 200)
+		web.send("POST", undo, nil).want(t, 200)
 		if !slices.Contains(listed(kind), oldName) {
 			t.Errorf("undone, the %s %q is not back", kind, oldName)
 		}

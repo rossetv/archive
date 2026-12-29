@@ -66,59 +66,64 @@ type ActivityResponse struct {
 	Lately    Lately       `json:"lately"`
 	// Came are the newest ready documents.
 	Came []DocumentRow `json:"came"`
-	// Changed are the four newest lines of changes, newest first.
-	Changed []ChangedLine `json:"changed"`
+	// Changed are four lines of changes, those that matter first.
+	Changed []ChangeLine `json:"changed"`
 	// New is set only for an admin who sees every collection, and only while the archive
 	// holds no document, change or held mail.
 	New bool `json:"new"`
 }
 
-// ChangedLine is a line of changes by one maker, close in time. Changes are its
-// 50 newest, newest first, and after them any older run, which may wait to be
-// carried on. Total, Undone and First, its oldest change, are of the whole line
-// as far as the reader may hear of it.
-type ChangedLine struct {
-	Changes []LatelyChange `json:"changes"`
-	Total   int            `json:"total"`
-	Undone  int            `json:"undone"`
-	First   ChangedFirst   `json:"first"`
-}
-
-// ChangedFirst names a change and says when it was made.
-type ChangedFirst struct {
-	ID string `json:"id"`
-	At string `json:"at"`
+// ChangeLine is one change, or a run of them: at most a day of them. ID is its
+// newest change and First its oldest; together they are its address at GET
+// /api/changes/{id}/{first}. What says what the whole line did, Tally what it
+// leaves unsaid. Changes counts what it holds and TakenBack those of them undone.
+// Undone is set once all that could be undone is. See says the address has more
+// to show than What. Undo is the address that takes a line of one change back,
+// empty where nothing can be undone now. Maker is the id of the user who made it,
+// left out where their name is: two may share a name. Documents counts the
+// papers the reader is told of, Trash is set for a move to the Trash, and
+// Replaced means later changes stand over all of it.
+type ChangeLine struct {
+	ID        string `json:"id"`
+	First     string `json:"first"`
+	At        string `json:"at"`
+	From      string `json:"from"`
+	What      string `json:"what"`
+	Tally     string `json:"tally"`
+	Who       string `json:"who,omitempty"`
+	Maker     int64  `json:"maker,omitempty"`
+	Claude    bool   `json:"claude"`
+	Trash     bool   `json:"trash"`
+	Documents int    `json:"documents"`
+	Replaced  bool   `json:"replaced,omitempty"`
+	// Run is the reprocessing the line is about, one of those of its press.
+	Run int64 `json:"run,omitempty"`
+	// Again are the runs of the press that can be taken up.
+	Again     []RunAgain `json:"again,omitempty"`
+	Changes   int        `json:"changes"`
+	TakenBack int        `json:"taken_back"`
+	Undone    bool       `json:"undone"`
+	See       bool       `json:"see"`
+	Undo      string     `json:"undo"`
 }
 
 // Lately is what happened, newest first: the newest ?count= documents and
 // changes (30 by default), of both kinds or, with ?show=documents or
 // ?show=changes, of one. With ?from=, the time of the oldest entry shown, every
-// one since then is given however many have arrived. A group of changes begun
-// among them is given whole, so there can be more than asked. More means there
-// are older ones; Changes that the reader may see changes at all.
+// one since then is given however many have arrived. A line of changes is
+// one of them, placed by its newest change. More means there are older ones;
+// Changes that the reader may see changes at all.
 type Lately struct {
 	Entries []LatelyEntry `json:"entries"`
 	More    bool          `json:"more"`
 	Changes bool          `json:"changes"`
 }
 
-// LatelyEntry is a document, placed by when it was added, or a change.
+// LatelyEntry is a document, placed by when it was added, or a line of changes.
 type LatelyEntry struct {
-	At       string        `json:"at"`
-	Document *DocumentRow  `json:"document,omitempty"`
-	Change   *LatelyChange `json:"change,omitempty"`
-}
-
-// LatelyChange is one change. Trash is set for a move to the Trash, Claude
-// where Claude made the change, and Rule, an attribute's key, where the change
-// was to that attribute's rule and nothing else. Maker is the id of the user who
-// made it, left out where their name is: two may share a name.
-type LatelyChange struct {
-	ChangeRow
-	Trash  bool   `json:"trash"`
-	Claude bool   `json:"claude"`
-	Rule   string `json:"rule,omitempty"`
-	Maker  int64  `json:"maker,omitempty"`
+	At       string       `json:"at"`
+	Document *DocumentRow `json:"document,omitempty"`
+	Line     *ChangeLine  `json:"line,omitempty"`
 }
 
 // RuleNeed is a rule, or two that clash, waiting for a person. List is
@@ -133,24 +138,6 @@ type RuleNeed struct {
 	Name    string `json:"name"`
 	// Reason is the AI's.
 	Reason string `json:"reason"`
-}
-
-// ChangeRow is one change. Undo is the address that takes it back, empty where
-// the reader is offered none. Replaced means later changes stand over all of
-// it.
-type ChangeRow struct {
-	ID        string `json:"id"`
-	At        string `json:"at"`
-	What      string `json:"what"`
-	Documents int    `json:"documents"`
-	Who       string `json:"who,omitempty"`
-	Undone    bool   `json:"undone,omitempty"`
-	Undo      string `json:"undo,omitempty"`
-	Replaced  bool   `json:"replaced,omitempty"`
-	// Run is the reprocessing the row is about, one of those of its press.
-	Run int64 `json:"run,omitempty"`
-	// Again are the runs of the press that can be taken up.
-	Again []RunAgain `json:"again,omitempty"`
 }
 
 // RunAgain is a run that can be carried on, or whose unanswered documents can

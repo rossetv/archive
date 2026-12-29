@@ -118,13 +118,12 @@ func (e *reprocessEnv) wrote(t *testing.T, run int64, docs ...int64) {
 	}
 }
 
-func (e *reprocessEnv) activity(t *testing.T) []api.ChangeRow {
+func (e *reprocessEnv) activity(t *testing.T) []madeChange {
 	t.Helper()
-	var out []api.ChangeRow
-	for _, x := range e.latelyAnswer(t, e.Alex, "?show=changes&count=1000").Entries {
-		r := x.Change.ChangeRow
-		if r.Run != 0 {
-			out = append(out, r)
+	var out []madeChange
+	for _, c := range e.eachChange(t, e.principal(t, e.Alex), madeByAnyone) {
+		if c.Run != 0 {
+			out = append(out, c)
 		}
 	}
 	return out

@@ -282,6 +282,115 @@ test('closing a paper over the desk puts the question that came meanwhile on the
   await expect(page.locator('.l-desk-note')).toContainText('A question');
 });
 
+// Gives a paper three pages, each with the picture of its first, and returns how to hold or refuse one.
+async function threePages(page, id) {
+  const pages = {};
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), pages: 3, status: 'filed' } });
+  });
+  await page.route(new RegExp(`/api/documents/${id}/pages/\\d`), async (route) => {
+    const n = Number(new URL(route.request().url()).pathname.split('/').pop());
+    const answer = await pages[n]?.();
+    if (answer) return route.fulfill(answer);
+    const response = await route.fetch({ url: route.request().url().replace(/pages\/\d/, 'pages/1') });
+    await route.fulfill({ response });
+  });
+  return pages;
+}
+
+const pageSaid = (page) => view(page).locator('.l-view-pager [role="status"]');
+const shown = (page) => page.locator('.l-view-paper:not([hidden]) img').last();
+const openLink = (page) => view(page).getByRole('link', { name: 'Open' });
+
+test('the pages of a paper turn by button, key and click, and Open goes to the one shown', async ({ page, isMobile }) => {
+  await page.goto('/#/library?sort=newest');
+  await expect(cards(page).first()).toBeVisible();
+  const [, id, after] = await cards(page).evaluateAll((all) => all.slice(0, 3).map((el) => Number(el.dataset.id)));
+  await threePages(page, id);
+  await cards(page).nth(1).click();
+  const next = view(page).getByRole('button', { name: 'Next page' });
+  const previous = view(page).getByRole('button', { name: 'Previous page' });
+  await expect(pageSaid(page)).toHaveText('Page 1 of 3');
+  await expect(previous).toBeDisabled();
+
+  await next.click();
+  await expect(shown(page)).toHaveAttribute('src', /pages\/2\?/);
+  await expect(openLink(page)).toHaveAttribute('href', `#/doc/${id}?page=2`);
+
+  // Safari gives a clicked button no focus. On a phone the arrows scroll what is below the paper.
+  await next.focus();
+  await page.keyboard.press(isMobile ? 'PageDown' : 'ArrowDown');
+  await expect(pageSaid(page)).toHaveText('Page 3 of 3');
+  await expect(next).toBeDisabled();
+  // The button that went off under the keyboard handed it to the other.
+  await expect(previous).toBeFocused();
+
+  const paper = page.locator('.l-view-paper').last();
+  await paper.click();
+  await expect(pageSaid(page)).toHaveText('Page 1 of 3');
+  await expect(openLink(page)).toHaveAttribute('href', `#/doc/${id}`);
+
+  // Neither a drag across the paper nor a press that lets selected words go turns it. The drag is on bare paper,
+  // as below a landscape page: over the picture the browser drags that instead.
+  await shown(page).evaluate((img) => { img.style.height = '50%'; });
+  const box = await page.locator('.l-view-full').boundingBox();
+  await page.mouse.move(box.x + 40, box.y + box.height * 0.75);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 160, box.y + box.height * 0.75);
+  await page.mouse.up();
+  await expect(pageSaid(page)).toHaveText('Page 1 of 3');
+  // Over the picture, and on the bare paper below it.
+  for (const y of [0.25, 0.75]) {
+    await page.locator('.l-view-when').click({ clickCount: 3 });
+    await paper.click({ position: { x: 60, y: box.height * y } });
+    await expect.poll(() => page.evaluate(() => getSelection().toString())).toBe('');
+    await expect(pageSaid(page)).toHaveText('Page 1 of 3');
+  }
+
+  await page.getByRole('button', { name: 'Next paper' }).click();
+  await expect.poll(() => address(page)).toBe(`#/library?sort=newest&paper=${after}`);
+  await expect(page.locator('.l-view-when')).toContainText('1 page');
+  await expect(view(page).locator('.l-view-pager')).toBeHidden();
+});
+
+test('a page that comes late or not at all leaves the newer one, and the one shown', async ({ page, expectError }) => {
+  await page.goto('/#/library?sort=newest');
+  const id = Number(await cards(page).nth(1).getAttribute('data-id'));
+  const pages = await threePages(page, id);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  pages[2] = () => held;
+  await cards(page).nth(1).click();
+  const next = view(page).getByRole('button', { name: 'Next page' });
+
+  await next.click();
+  await expect(pageSaid(page)).toHaveText('Page 2 of 3');
+  await expect(shown(page)).toHaveAttribute('src', /pages\/1\?/);
+  await next.click();
+  await expect(shown(page)).toHaveAttribute('src', /pages\/3\?/);
+  const late = page.waitForResponse((r) => r.url().includes(`/api/documents/${id}/pages/2`));
+  release();
+  const answer = await late;
+  // The same picture asked for after it has come is told after the one the view asked for.
+  await page.evaluate((src) => Object.assign(new Image(), { src }).decode(), answer.url());
+  await expect(shown(page)).toHaveAttribute('src', /pages\/3\?/);
+  await expect(pageSaid(page)).toHaveText('Page 3 of 3');
+  await expect(openLink(page)).toHaveAttribute('href', `#/doc/${id}?page=3`);
+
+  // Afresh, with a page that is refused.
+  expectError(500, `/api/documents/${id}/pages/2`);
+  expectError(500, `/api/documents/${id}/pages/2`);
+  pages[2] = () => ({ status: 500 });
+  await page.reload();
+  await expect(pageSaid(page)).toHaveText('Page 1 of 3');
+  await next.click();
+  await expect(page.getByText('Page 2 didn’t load.').first()).toBeVisible();
+  await expect(pageSaid(page)).toHaveText('Page 1 of 3');
+  await expect(shown(page)).toHaveAttribute('src', /pages\/1\?/);
+  await expect(openLink(page)).toHaveAttribute('href', `#/doc/${id}`);
+});
+
 test.describe('for who may only look', () => {
   test.use({ user: 'robin' });
 

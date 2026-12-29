@@ -4,17 +4,16 @@ import { busy } from '../api.js';
 import { h, clear } from '../dom.js';
 import { showFirstPage, viaText, when } from '../common.js';
 import { load } from '../activity.js';
-import { days, noteOf, stack } from './changed.js';
+import { days, noteOf } from './changed.js';
 import { card } from './things.js';
 import { A, hold, narrow, newlyThere, PAGE, patch, REACHABLE } from './ui.js';
 
 const KINDS = [['all', 'All'], ['documents', 'Papers'], ['changes', 'Changes']];
 const TILTS = [-0.8, 1, -1.2, 0.7];
 
-// The panel's body, what of the list it was last drawn with, and the group whose button was last pressed.
+// The panel's body, what of the list it was last drawn with.
 let box = null;
 let drawnAs;
-let folded;
 
 const clock = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const midnight = (at) => new Date(at).setHours(0, 0, 0, 0);
@@ -46,15 +45,7 @@ function paper(doc, key, press) {
 
 const filed = (doc) => paper(doc, `doc-${doc.id}`, () => A.st.ctx.navigate(`#/activity/paper/${doc.id}`));
 
-function lineOf(line) {
-  if (line.document) return filed(line.document);
-  const { changes } = line;
-  if (changes.length === 1) return noteOf(changes[0], tilt(changes[0].id));
-  const el = stack(changes, { tilt: tilt(changes.at(-1).id) });
-  // Spread out it is another thing than the pile it was, which a redraw must not keep in its place.
-  if (el.classList.contains('dk-unstacked')) el.dataset.key = `u-${el.dataset.key}`;
-  return el;
-}
+const lineOf = (e) => (e.document ? filed(e.document) : noteOf(e.line, tilt(e.line.first)));
 
 function sections() {
   const { data, shown } = A.st;
@@ -125,18 +116,12 @@ function build() {
     more && h('button', { type: 'button', class: 'btn dk-older', 'data-key': 'older', 'data-f': 'older', onclick: (e) => older(e.currentTarget) }, 'Show older'))];
 }
 
-function pressed(e) {
-  const at = e.target.closest('[data-act="fold"]');
-  if (at) folded = at.dataset.f;
-}
-
-// The keyboard follows what it was on into a group spread out or shut again.
+// The keyboard stays on what it was on.
 function follow(name) {
   if (!name || document.activeElement?.dataset.f === name) return;
   const find = (f) => box.querySelector(`[data-f="${CSS.escape(f)}"]`);
-  // After "Show more" it goes to "Hide", not on to the Undo of a note nobody has read.
   // "Try again" goes once the list is read, and the keyboard to the filter.
-  const to = find(name) ?? (name.startsWith('m-') ? find(`f-${name.slice(2)}`) : name === 'reload' ? find(`show-${A.st.shown.show}`) : null);
+  const to = find(name) ?? (name === 'reload' ? find(`show-${A.st.shown.show}`) : null);
   to?.focus({ preventScroll: true });
 }
 
@@ -145,7 +130,6 @@ export const part = {
   draw(body) {
     box = body;
     drawnAs = A.st.shown.show;
-    body.addEventListener('click', pressed, true);
     clear(body).append(...build());
   },
   move() {},
@@ -162,12 +146,10 @@ export const part = {
     if (plain || other) change();
     else hold(list, change, list);
     if (other) list.scrollTop = 0;
-    // A long group shut from its end leaves its note out of sight above.
-    else if (plain && folded) list.querySelector(`.dk-pack [data-f="${CSS.escape(folded)}"]`)?.closest('.dk-pack').scrollIntoView({ block: 'nearest' });
     follow(name);
   },
   closed() { box = null; },
   // What scrolls in it: the place in it is kept and found again.
   scroller: () => box?.querySelector('.dk-days'),
-  from: ({ group }, within) => (group && within.querySelector(`[data-k="n-g-${CSS.escape(group)}"]`)) || within.querySelector('.dk-came'),
+  from: ({ changes }, within) => (changes && within.querySelector('.dk-notes')) || within.querySelector('.dk-came'),
 };

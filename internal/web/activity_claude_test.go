@@ -33,34 +33,24 @@ func (e *docsEnv) sender(t *testing.T, doc int64, name string) int64 {
 	return id
 }
 
-type claudeChanges struct{ Rows []claudeChange }
+type claudeChanges struct{ Rows []madeChange }
 
-// claudeRows are the changes by Claude that Activity lists for user.
-func (e *docsEnv) claudeRows(t *testing.T, user int64) []claudeChange {
+// claudeRows are the changes by Claude that user is told of.
+func (e *docsEnv) claudeRows(t *testing.T, user int64) []madeChange {
 	t.Helper()
-	return claudesAmong(e.latelyAnswer(t, user, "?show=changes&count=1000"))
+	return e.eachChange(t, e.principal(t, user), madeByClaude)
 }
 
 // changed is claudeRows for a principal nobody signs in as.
-func (e *docsEnv) changed(ctx context.Context, p authz.Principal) (*claudeChanges, error) {
-	all, err := e.D.newest(ctx, p, "changes", latelyMost, 0)
-	if rows := claudesAmong(all.lately); rows != nil {
-		return &claudeChanges{Rows: rows}, err
+func (e *docsEnv) changed(t *testing.T, p authz.Principal) *claudeChanges {
+	t.Helper()
+	if rows := e.eachChange(t, p, madeByClaude); rows != nil {
+		return &claudeChanges{Rows: rows}
 	}
-	return nil, err
+	return nil
 }
 
-func claudesAmong(l api.Lately) (rows []claudeChange) {
-	for _, x := range l.Entries {
-		if c := x.Change; c != nil && c.Claude {
-			rows = append(rows, claudeChange{ID: c.ID, At: c.At, What: c.What, Documents: c.Documents, Who: c.Who, Trash: c.Trash,
-				Undone: c.Undone, Undo: c.Undo, Replaced: c.Replaced, Run: c.Run, Again: c.Again})
-		}
-	}
-	return rows
-}
-
-func whats(rows []claudeChange) string {
+func whats(rows []madeChange) string {
 	var out []string
 	for _, r := range rows {
 		out = append(out, fmt.Sprintf("%s [undo=%t undone=%t who=%q]", r.What, r.Undo != "", r.Undone, r.Who))
@@ -84,21 +74,21 @@ func TestActivityShowsEachReaderOnlyTheChangesOfClaudeTheyMayHearOf(t *testing.T
 	e.trashDoc(t, other)
 
 	got := whats(e.claudeRows(t, e.Alex))
-	for _, want := range []string{"Deleted sender ‘Acme Ltd’ [undo=true undone=false who=\"\"]", "Added tag ‘tax’ on ‘" + alexTitle + "’ [undo=true"} {
+	for _, want := range []string{"Claude deleted sender ‘Acme Ltd’ [undo=true undone=false who=\"\"]", "Claude added tag ‘tax’ to ‘" + alexTitle + "’ [undo=true"} {
 		if !strings.Contains(got, want) || len(e.claudeRows(t, e.Alex)) != 2 {
 			t.Errorf("Alex: %s, want two rows with %s", got, want)
 		}
 	}
 	// Robin edits Alex's collection but may not manage settings.
-	if got := whats(e.claudeRows(t, e.Robin)); !strings.HasPrefix(got, "Added tag") || strings.Contains(got, "Acme") {
+	if got := whats(e.claudeRows(t, e.Robin)); !strings.HasPrefix(got, "Claude added tag") || strings.Contains(got, "Acme") {
 		t.Errorf("Robin: %s", got)
 	}
 	if rows := e.claudeRows(t, e.Sam); rows != nil {
 		t.Errorf("Sam, who sees none of it: %s", whats(rows))
 	}
 	viewer := authz.Principal{UserID: e.Robin, Perms: authz.View, Collections: []int64{e.AlexCol}}
-	if got, err := e.changed(ctx, viewer); err != nil || got != nil {
-		t.Errorf("someone who may only view: %v %v", got, err)
+	if got := e.changed(t, viewer); got != nil {
+		t.Errorf("someone who may only view: %v", got)
 	}
 }
 
@@ -109,9 +99,9 @@ func TestActivityOffersNoUndoOfATrashingWithoutTheRightToRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Trash, Collections: []int64{e.AlexCol}}
-	got, err := e.changed(ctx, p)
-	if err != nil || got == nil || got.Rows[0].Undo != "" || got.Rows[0].What != "Moved ‘"+alexTitle+"’ to Trash" {
-		t.Fatalf("without restore: %+v %v", got, err)
+	got := e.changed(t, p)
+	if got == nil || got.Rows[0].Undo != "" || got.Rows[0].What != "Claude moved ‘"+alexTitle+"’ to Trash" {
+		t.Fatalf("without restore: %+v", got)
 	}
 	rows := e.claudeRows(t, e.Alex)
 	if len(rows) != 1 || !strings.HasPrefix(rows[0].Undo, "/api/history/") {
@@ -133,18 +123,18 @@ func TestActivityNamesNoCollectionTheReaderDoesNotSee(t *testing.T) {
 		t.Fatal(err)
 	}
 	sees := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.SamCol}}
-	got, err := e.changed(ctx, sees)
-	if err != nil || got == nil || got.Rows[0].What != "Moved ‘"+alexTitle+"’ to ‘Sam household’" {
-		t.Fatalf("member: %+v %v", got, err)
+	got := e.changed(t, sees)
+	if got == nil || got.Rows[0].What != "Claude moved ‘"+alexTitle+"’ from another folder to ‘Sam household’" {
+		t.Fatalf("member: %+v", got)
 	}
 	// The document has since gone on to a collection this reader sees; where it went first stays unsaid.
 	if _, err := e.D.Store.Bulk(ctx, claude, api.BulkRequest{IDs: []int64{e.AlexDoc}, Op: "set_collection", Value: &api.SetRef{ID: e.AlexCol}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	blind := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.AlexCol}}
-	got, err = e.changed(ctx, blind)
-	if err != nil || got == nil || strings.Contains(whats(got.Rows), "Sam household") {
-		t.Fatalf("outsider: %+v %v", got, err)
+	got = e.changed(t, blind)
+	if got == nil || strings.Contains(whats(got.Rows), "Sam household") {
+		t.Fatalf("outsider: %+v", got)
 	}
 }
 
@@ -214,10 +204,15 @@ func TestUndoOfAListChangeFromActivity(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := e.claudeRows(t, e.Alex)
-	first, second := rows[1].Undo, rows[0].Undo
-	if !strings.HasPrefix(rows[0].What, "Renamed sender ‘Acme’") {
-		first, second = second, first
+	newer, older := rows[0], rows[1]
+	if !strings.HasPrefix(newer.What, "Claude renamed sender ‘Acme’") {
+		newer, older = older, newer
 	}
+	// The older one waits for the newer, so it is not offered.
+	if older.Undo != "" {
+		t.Errorf("offered with a later change in the way: %+v", older)
+	}
+	first, second := "/api/changes/"+older.ID+"/undo", newer.Undo
 	for _, user := range []int64{e.Robin, e.Sam} {
 		if rec := e.call(user, "POST", second, nil); rec.Code != http.StatusForbidden {
 			t.Errorf("user %d, who may not manage settings: %d %s", user, rec.Code, rec.Body)
@@ -305,9 +300,9 @@ func TestActivityShowsNothingOfTheTrashToAReaderWithoutTrashRights(t *testing.T)
 	}
 	e.trashDoc(t, e.AlexDoc)
 	editor := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.AlexCol}}
-	got, err := e.changed(ctx, editor)
-	if err != nil || got != nil {
-		t.Errorf("someone who may only edit: %+v %v", got, err)
+	got := e.changed(t, editor)
+	if got != nil {
+		t.Errorf("someone who may only edit: %+v", got)
 	}
 }
 
@@ -323,9 +318,9 @@ func TestActivityOffersUndoOnlyWhereTheDocumentsHistoryWould(t *testing.T) {
 	}
 	offered := func(p authz.Principal) bool {
 		t.Helper()
-		got, err := e.changed(ctx, p)
-		if err != nil || got == nil || len(got.Rows) != 1 || got.Rows[0].Replaced {
-			t.Fatalf("rows: %+v %v", got, err)
+		got := e.changed(t, p)
+		if got == nil || len(got.Rows) != 1 || got.Rows[0].Replaced {
+			t.Fatalf("rows: %+v", got)
 		}
 		return got.Rows[0].Undo != ""
 	}
@@ -359,10 +354,10 @@ func TestActivityNamesEveryFieldOfAnEditCollectionFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.SamCol}}
-	got, err := e.changed(context.Background(), p)
-	want := "Moved ‘" + alexTitle + "’, now ‘Gas bill’, to ‘Sam household’, and changed its title, sender, tags and note"
-	if err != nil || got == nil || len(got.Rows) != 1 || got.Rows[0].What != want {
-		t.Fatalf("%+v %v, want %q", got, err, want)
+	got := e.changed(t, p)
+	want := "Claude moved ‘Gas bill’ to ‘Sam household’ and changed its title, sender, tags and note"
+	if got == nil || len(got.Rows) != 1 || got.Rows[0].What != want {
+		t.Fatalf("%+v, want %q", got, want)
 	}
 }
 
@@ -372,7 +367,7 @@ func TestActivityNamesEveryFieldOfAnEditThatMovesNothing(t *testing.T) {
 	if _, _, err := e.D.Store.EditAsOne(context.Background(), claudeFor(e.Alex, e.AlexCol), e.AlexDoc, api.PatchRequest{Title: &title, Note: &note}); err != nil {
 		t.Fatal(err)
 	}
-	if rows := e.claudeRows(t, e.Alex); len(rows) != 1 || rows[0].What != "Changed the title and note of ‘"+alexTitle+"’, now ‘Gas bill’" {
+	if rows := e.claudeRows(t, e.Alex); len(rows) != 1 || rows[0].What != "Claude changed the title and note of ‘Gas bill’" {
 		t.Errorf("%s", whats(rows))
 	}
 }
@@ -388,7 +383,7 @@ func TestActivityDoesNotCallASwapOfTagsAnAddition(t *testing.T) {
 	if _, _, err := e.D.Store.EditAsOne(ctx, claude, e.AlexDoc, api.PatchRequest{AddTags: []api.SetRef{{Name: "new"}}, RemoveTags: []int64{d.Tags[0].ID}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := whats(e.claudeRows(t, e.Alex)); !strings.HasPrefix(got, "Changed tags on ‘") {
+	if got := whats(e.claudeRows(t, e.Alex)); !strings.HasPrefix(got, "Claude changed the tags of ‘") {
 		t.Errorf("%s", got)
 	}
 }
@@ -440,9 +435,9 @@ func TestActivityNamesNobodyToANonAdminWhereOneUsesClaude(t *testing.T) {
 		if err := e.D.Store.MoveToTrash(ctx, claudeFor(user, e.AlexCol), doc); err != nil {
 			t.Fatal(err)
 		}
-		got, err := e.changed(ctx, reader)
-		if err != nil || got == nil {
-			t.Fatalf("changes: %+v %v", got, err)
+		got := e.changed(t, reader)
+		if got == nil {
+			t.Fatalf("changes: %+v", got)
 		}
 		var who []string
 		for _, r := range got.Rows {

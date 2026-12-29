@@ -1,3 +1,4 @@
+// What Claude changed, as Activity tells it, and the lines of Lately as more of them arrive.
 const { test, expect } = require('./support/fixtures');
 const { connectClaude } = require('./support/claude');
 const { addDocument } = require('./support/documents');
@@ -5,86 +6,155 @@ const { noSidewaysScroll, ready } = require('./support/helpers');
 
 const openList = (page) => page.goto('/#/activity/lately');
 
-// Changes made close together are one line: each is opened, so that every change is in the page.
-async function openGroups(page) {
-  await expect(page.locator('.lately-head')).toBeVisible();
-  const shut = page.locator('button.chg-line[aria-expanded="false"]');
-  while (await shut.count()) await shut.first().click();
-}
+// What others did before on a shared Archive would be told on the same line.
+test.describe('on an Archive of its own', () => {
+  test.use({ ownStandin: true });
 
-test('what Claude changed is listed on Activity, and Undo takes it back', async ({ page, standin }) => {
-  const { id, title } = await addDocument(page, standin);
-  const claude = await connectClaude(page);
-  // A name is shown as written, whatever it holds.
-  const name = `<b>Acme</b> ${id}`;
-  await claude('bulk_edit', { ids: [id], op: 'set_sender', value: { name } });
-  await claude('move_to_trash', { id });
+  test('what Claude did in a few minutes is one line, whose sheet shows each paper before and after and takes one back', async ({ page, standin }) => {
+    const [kept, trashed] = [await addDocument(page, standin), await addDocument(page, standin)];
+    const claude = await connectClaude(page);
+    // A name is shown as written, whatever it holds.
+    const name = `<b>Acme</b> ${kept.id}`;
+    await claude('bulk_edit', { ids: [kept.id], op: 'set_sender', value: { name } });
+    await claude('move_to_trash', { id: trashed.id });
 
-  await openList(page);
-  await openGroups(page);
-  const trashed = page.locator('.of-lately [data-change]', { hasText: `Moved ‘${title}’ to Trash` });
-  await expect(page.locator('.of-lately [data-change]', { hasText: `Set sender to ‘${name}’` })).toBeVisible();
-  await noSidewaysScroll(page);
-  await ready(page);
-  await trashed.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.locator('.toasts')).toContainText('Brought back 1 document from Trash');
-  await expect(trashed).toContainText('Undone');
-  await expect(trashed.getByRole('button')).toHaveCount(0);
-  expect((await (await page.request.get(`/api/documents/${id}`)).json()).in_trash).toBeFalsy();
+    await openList(page);
+    const line = page.locator('.of-lately .dk-note', { hasText: `Claude moved ‘${trashed.title}’ to Trash, and 1 more change` });
+    // Several are taken back where what each did can be read first.
+    await expect(line.getByRole('button')).toHaveText(['See changes']);
+    const see = line.getByRole('button', { name: 'See what changed' });
+    await ready(page);
+    await see.click();
+    const sheet = page.locator('.dk-linesheet');
+    const rows = sheet.locator('.dk-changes>li');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first().getByRole('link', { name: trashed.title })).toHaveAttribute('href', `#/doc/${trashed.id}`);
+    await expect(rows.first()).toContainText(/Folder.*Trash/);
+    await expect(rows.nth(1).getByRole('link', { name: kept.title })).toBeVisible();
+    await expect(rows.nth(1)).toContainText(name);
+    await expect(sheet.locator('.dk-why')).toContainText('Claude');
+    await noSidewaysScroll(page);
+    await page.keyboard.press('Escape');
+    await expect(see).toBeFocused();
+
+    await see.click();
+    const undo = rows.first().getByRole('button', { name: /^Undo/ });
+    await undo.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.toasts')).toContainText('Brought back 1 document from Trash');
+    // The sheet stays, and the keyboard goes to what it is about.
+    await expect(rows.first()).toContainText('Undone');
+    await expect(rows.first().getByRole('button')).toHaveCount(0);
+    await expect(sheet.getByRole('heading', { level: 2 })).toBeFocused();
+    expect((await (await page.request.get(`/api/documents/${trashed.id}`)).json()).in_trash).toBeFalsy();
+    await page.keyboard.press('Escape');
+    // The line speaks of what still stands.
+    await expect(page.locator('.of-lately .dk-note', { hasText: `Claude changed the sender of ‘${kept.title}’` })).toContainText('1 undone');
+  });
+
+  test('a change made again meanwhile stops the Undo of both, and then says what stays and takes back the rest', async ({ page, standin, expectError }) => {
+    const [first, second] = [await addDocument(page, standin), await addDocument(page, standin)];
+    const claude = await connectClaude(page);
+    await claude('bulk_edit', { ids: [first.id], op: 'set_sender', value: { name: 'Initrode' } });
+    await claude('bulk_edit', { ids: [second.id], op: 'set_sender', value: { name: 'Umbrella' } });
+    const sender = async (doc) => (await (await page.request.get(`/api/documents/${doc.id}`)).json()).sender?.name;
+
+    await openList(page);
+    await ready(page);
+    const note = page.locator('.of-lately .dk-note', { hasText: 'Claude changed the sender of 2 papers' });
+    await note.getByRole('button', { name: 'See what changed' }).click();
+    const sheet = page.locator('.dk-linesheet');
+    const both = sheet.getByRole('button', { name: 'Undo: Claude changed the sender of 2 papers', exact: true });
+    await expect(both).toHaveText('Undo both');
+    const headers = { 'X-Archive': '1', Origin: standin.url };
+    const patched = await page.request.patch(`/api/documents/${first.id}`, { headers, data: { sender: { name: 'By hand' } } });
+    expect(patched.ok(), await patched.text()).toBe(true);
+    const refused = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/undo'))
+      .then((r) => expectError(409, new URL(r.url()).pathname));
+    await both.click();
+    await refused;
+    await expect(page.locator('.toasts .msg', { hasText: 'Something changed meanwhile' })).toBeVisible();
+    expect(await sender(second)).toBe('Umbrella');
+
+    // The line is read again, and offers what can still go.
+    const stays = sheet.locator('.dk-changes>li', { hasText: first.title });
+    await expect(stays).toContainText('Changed again later');
+    await expect(stays.getByRole('button')).toHaveCount(0);
+    await expect(sheet.locator('.dk-does')).toContainText(/1 of the 2\..*stays: changed again later\./);
+    await expect(both).toHaveText('Undo 1 of 2');
+    await both.click();
+    await expect(sheet).toHaveCount(0);
+    // Nothing of it stands any more: one went back, and the other was changed again.
+    await expect(note).toContainText('Undone');
+    expect([await sender(first), await sender(second)]).toEqual(['By hand', expect.not.stringContaining('Umbrella')]);
+  });
+
+  test('a reader without a folder is told only of the papers they see, and that there may be more', async ({ page, standin }) => {
+    const { documents } = await (await page.request.get('/api/documents?limit=100')).json();
+    const { groups } = await (await page.request.get('/api/groups')).json();
+    const theirs = new Set(groups.find((g) => g.name === 'Members').collections.map((c) => c.id));
+    const folder = (d) => d.collection?.id ?? d.collection;
+    const seen = documents.filter((d) => theirs.has(folder(d))).slice(0, 3);
+    const hidden = documents.filter((d) => !theirs.has(folder(d))).slice(0, 2);
+    expect([seen.length, hidden.length]).toEqual([3, 2]);
+    const claude = await connectClaude(page);
+    // Two changes in one line, each with a paper kept from the reader: one on two of theirs, one on a single paper.
+    for (const [papers, kept] of [[seen.slice(0, 2), hidden[0]], [seen.slice(2), hidden[1]]]) {
+      await claude('bulk_edit', { ids: [...papers, kept].map((d) => d.id), op: 'set_sender', value: { name: 'Initrode' } });
+    }
+
+    await page.context().addCookies([{ name: '__Host-archive', value: standin.info.sam.session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
+    await openList(page);
+    // The count says what they see.
+    const line = page.locator('.of-lately .dk-note', { hasText: 'Claude set the sender of 3 papers to ‘Initrode’' });
+    await ready(page);
+    // The sheet comes once the server has judged each change of the line, which on a busy machine outlasts an expect.
+    const read = page.waitForResponse((r) => /\/api\/changes\/[^/]+\/[^/]+$/.test(new URL(r.url()).pathname));
+    await line.getByRole('button', { name: 'See what changed' }).click();
+    await read;
+    const sheet = page.locator('.dk-linesheet');
+    await expect(sheet.locator('.changes li')).toHaveCount(3);
+    for (const doc of seen) await expect(sheet.getByRole('link', { name: doc.title, exact: true }).first()).toBeVisible();
+    await expect(sheet.getByText('There may be more in collections you can’t see.')).toHaveCount(2);
+    for (const doc of hidden) await expect(page.locator('.dk')).not.toContainText(doc.title);
+  });
 });
 
 const answer = (entries) => ({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [], came: [], changed: [], new: false,
   processing_total: 0, needs_look_total: 0, lately: { entries, more: false, changes: true } } });
 
-test('quick changes by Claude fold where no name is told, and each keeps its own Undo', async ({ page }) => {
-  // The server leaves the name out where only one person's Claude has made changes.
-  const entries = [3, 2, 1, 0].map((n) => {
-    const at = `2026-01-05T12:00:0${n}Z`;
-    return { at, change: { id: `c${n}`, at, what: `Set sender to ‘Acme ${n}’`, documents: 1, undo: `/api/bulk/c${n}/undo`, claude: true } };
-  });
-  await page.route('**/api/activity**', (route) => route.fulfill(answer(entries)));
-  await openList(page);
-  const pile = page.locator('.of-lately .dk-pack');
-  await expect(pile.locator('.what')).toHaveText('Claude made 4 changes');
-  // Claude alone, with nobody named beside it.
-  await expect(pile.locator('.dk-by')).toHaveText(/^Claude\s*\d\d:\d\d$/);
-  await page.locator('button.chg-line').click();
-  await expect(page.locator('.chg-row').getByRole('button', { name: 'Undo' })).toHaveCount(4);
-});
-
-// Claude's changes, three unless told, a minute apart, with twenty-one newer documents above them and twenty older ones below.
-// A fourth change, arriving, takes the group up past all but seven of the newer ones. Answers what arrives, and what an undo of c0
-// that brings a document back just under the group.
-async function groupAmongDocuments(page, { rows = 3, open = true } = {}) {
+// One line of Claude's among twenty-one newer documents and twenty older ones. A change that joins it takes it up
+// past all but seven of the newer ones. Answers what arrives, and what an undo that brings a document back just
+// under the line does.
+async function lineAmongDocuments(page) {
   const at = (hour, n) => `2026-01-05T${hour}:${String(59 - n).padStart(2, '0')}:00Z`;
-  const changed = (id, when) => ({ at: when, change: { id, at: when, what: `Set sender on ${id}`, documents: 1, claude: true, undo: `/api/bulk/${id}/undo` } });
+  const line = { id: 'c0', first: 'c0', at: at('12', 1), from: at('12', 1), what: 'Claude set the sender of ‘Water bill’ to ‘Acme’', tally: '', documents: 1,
+    claude: true, trash: false, changes: 1, taken_back: 0, undone: false, see: false, undo: '/api/bulk/c0/undo' };
+  const changed = { at: line.at, line };
   const filed = (id, when) => ({ at: when, document: { id, title: `Letter ${id}`, file: `letter-${id}.pdf`, status: 'ready', pages: 1, added_at: when } });
   const entries = [
     ...Array.from({ length: 21 }, (_, n) => filed(100 + n, at('13', n))),
-    ...Array.from({ length: rows }, (_, n) => changed(`c${n}`, at('12', n + 1))),
+    changed,
     ...Array.from({ length: 20 }, (_, n) => filed(200 + n, at('11', n))),
   ];
   await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
   await page.route('**/api/activity**', (route) => route.fulfill(answer(entries)));
   await openList(page);
-  await expect(page.locator('button.chg-line')).toBeVisible();
-  if (open) {
-    await page.locator('button.chg-line').click();
-    await expect(page.locator('.chg-row')).toHaveCount(rows);
-  }
+  const note = page.locator('.of-lately .dk-days [data-k="n-c0"]');
+  await expect(note).toBeVisible();
   const undone = () => {
-    const change = entries.find((e) => e.change?.id === 'c0').change;
-    delete change.undo;
-    change.undone = true;
-    entries.splice(entries.findLastIndex((e) => e.change) + 1, 0, filed(999, '2026-01-05T12:00:00Z'));
+    Object.assign(line, { undo: '', undone: true, taken_back: 1 });
+    entries.splice(entries.indexOf(changed) + 1, 0, filed(999, '2026-01-05T12:00:00Z'));
   };
   const arrive = async () => {
-    // Within ten minutes of the group's newest, so it joins it; only the order of the answer places it.
-    entries.splice(7, 0, changed('new', '2026-01-05T12:59:00Z'));
+    entries.splice(entries.indexOf(changed), 1);
+    changed.at = line.at = '2026-01-05T12:59:00Z';
+    Object.assign(line, { id: 'c1', what: 'Claude set the sender of 2 papers to ‘Acme’', changes: 2, see: true, undo: '' });
+    entries.splice(7, 0, changed);
     await page.evaluate(() => dispatchEvent(new Event('archive:uploaded')));
-    await expect(page.locator('.chg-row')).toHaveCount(4);
+    await expect(note).toContainText('2 papers');
   };
-  return { arrive, undone };
+  return { note, arrive, undone };
 }
 
 // The middle of a thing, which a note's tilt does not move.
@@ -102,18 +172,17 @@ const read = (page) => page.evaluate(() => {
   return found.sort(([, a], [, b]) => Math.abs(a.x + a.width / 2 - list.x - list.width / 2) - Math.abs(b.x + b.width / 2 - list.x - list.width / 2))[0][0].dataset.k;
 });
 
-test('an open group being read is followed when a new change moves it', async ({ page }) => {
-  const { arrive } = await groupAmongDocuments(page);
-  const row = page.locator('.chg-row', { hasText: 'Set sender on c0' });
-  await bringTo(row, 0.5);
-  const before = await middle(row);
+test('a line being read is followed when a new change joins it and moves it', async ({ page }) => {
+  const { note, arrive } = await lineAmongDocuments(page);
+  await bringTo(note, 0.5);
+  const before = await middle(note);
   await arrive();
-  expect(Math.abs(await middle(row) - before)).toBeLessThan(2);
+  expect(Math.abs(await middle(note) - before)).toBeLessThan(2);
 });
 
 for (const [where, id] of [['above', 110], ['below', 214]]) {
-  test(`someone reading documents ${where} an open group is not carried off with it`, async ({ page }) => {
-    const { arrive } = await groupAmongDocuments(page);
+  test(`someone reading documents ${where} a line that moves is not carried off with it`, async ({ page }) => {
+    const { arrive } = await lineAmongDocuments(page);
     await bringTo(page.locator(`.dk-doc[data-k="doc-${id}"]`), 0.55);
     const held = page.locator(`.dk-doc[data-k="${await read(page)}"]`);
     const before = await middle(held);
@@ -122,57 +191,16 @@ for (const [where, id] of [['above', 110], ['below', 214]]) {
   });
 }
 
-test('a group’s note stays where it was pressed, to show and to hide', async ({ page }) => {
-  await groupAmongDocuments(page, { rows: 8, open: false });
-  const pile = page.locator('.of-lately .dk-pack');
-  await bringTo(pile, 0.4);
-  const before = await middle(pile);
-  await page.locator('button.chg-line').click();
-  await expect(page.locator('.chg-row')).toHaveCount(8);
-  expect(Math.abs(await middle(page.locator('.chg-row').first()) - before)).toBeLessThan(2);
-  await page.locator('button.chg-line').click();
-  await expect(page.locator('.chg-row')).toHaveCount(0);
-  expect(Math.abs(await middle(pile) - before)).toBeLessThan(2);
-});
-
-test('the keyboard follows a group as it is spread out and shut', async ({ page }) => {
-  await groupAmongDocuments(page, { rows: 12, open: false });
-  const fold = page.locator('button.chg-line');
-  await fold.focus();
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: 'Hide: Claude made 12 changes' })).toBeFocused();
-  // Not on to the Undo of a note that has just appeared.
-  await page.getByRole('button', { name: 'Show 4 more' }).focus();
-  await page.keyboard.press('Enter');
-  await expect(page.locator('.chg-row')).toHaveCount(12);
-  await expect(fold).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: 'Show 12: Claude made 12 changes' })).toBeFocused();
-});
-
 test('a change’s note stays where its Undo was pressed, though a document comes back below it', async ({ page }) => {
-  const { undone } = await groupAmongDocuments(page);
+  const { note, undone } = await lineAmongDocuments(page);
   await page.route('**/api/bulk/*/undo', async (route) => {
     undone();
     await route.fulfill({ json: { count: 1 } });
   });
-  const row = page.locator('.chg-row', { hasText: 'Set sender on c0' });
-  await bringTo(row, 0.4);
-  const before = await middle(row);
+  await bringTo(note, 0.4);
+  const before = await middle(note);
   await ready(page);
-  await row.getByRole('button', { name: 'Undo' }).click();
+  await note.getByRole('button', { name: /^Undo/ }).click();
   await expect(page.locator('.dk-doc[data-k="doc-999"]')).toBeAttached();
-  expect(Math.abs(await middle(row) - before)).toBeLessThan(2);
-});
-
-test('Back to Activity finds the group still open, and what was being read where it was', async ({ page }) => {
-  await groupAmongDocuments(page);
-  await bringTo(page.locator('.dk-doc[data-k="doc-214"]'), 0.5);
-  const held = page.locator(`.dk-doc[data-k="${await read(page)}"]`);
-  const before = await middle(held);
-  await page.evaluate(() => { location.hash = '#/library'; });
-  await expect(page.locator('.chg-row')).toHaveCount(0);
-  await page.goBack();
-  await expect(page.locator('.chg-row')).toHaveCount(3);
-  await expect.poll(async () => Math.abs(await middle(held) - before)).toBeLessThan(2);
+  expect(Math.abs(await middle(note) - before)).toBeLessThan(2);
 });

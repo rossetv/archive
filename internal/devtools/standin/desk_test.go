@@ -51,45 +51,44 @@ func TestDeskMakesTheHouseholdThatActivityIsLookedAtWith(t *testing.T) {
 		t.Errorf("problems: %+v %+v", act.Warnings, act.RulesNeed)
 	}
 
-	// The newest changes are the desk's four notes.
-	var changes []*api.LatelyChange
+	// The desk's four notes: Claude's, then Alex's four changes as one line, then
+	// the run.
 	days := map[string]bool{}
 	for _, e := range act.Lately.Entries {
-		if e.Change != nil {
-			changes = append(changes, e.Change)
-		} else {
+		if e.Document != nil {
 			days[e.At[:len(time.DateOnly)]] = true
 		}
 	}
 	if len(days) < 4 {
 		t.Errorf("papers on %d days", len(days))
 	}
-	if len(changes) < 7 {
-		t.Fatalf("changes: %d", len(changes))
+	if len(act.Changed) != 4 {
+		t.Fatalf("changed: %+v", act.Changed)
 	}
-	// Newest first: four by Alex in Settings, Claude for Sam and for Alex, the run.
-	stack := []*api.LatelyChange{changes[0], changes[1], changes[2], changes[3]}
-	sam, alex, run := changes[5], changes[4], changes[6]
-	if alex.At > sam.At { // the tag is of yesterday, the move of today
-		sam, alex = alex, sam
+	sam, alex, own, run := act.Changed[0], act.Changed[1], act.Changed[2], act.Changed[3]
+	if !sam.Claude || sam.Who != "Sam Okafor" || !alex.Claude || alex.Who != "Alex Rivera" || alex.Documents != 3 {
+		t.Errorf("Claude: %+v %+v", sam, alex)
 	}
-	at := func(c *api.LatelyChange) time.Time {
+	if own.Claude || own.Who != "Alex Rivera" || own.Changes != 4 || own.Undo != "" || !own.See {
+		t.Errorf("Alex's own: %+v", own)
+	}
+	// Several changes are taken back from their sheet.
+	var sheet struct {
+		Undo *struct{ At string }
+	}
+	s.send("GET", s.info.URL+"/api/changes/"+own.ID+"/"+own.First, "", &sheet)
+	if sheet.Undo == nil || sheet.Undo.At != "/api/changes/"+own.ID+"/"+own.First+"/undo" {
+		t.Errorf("the sheet of Alex's own: %+v", sheet.Undo)
+	}
+	at := func(l api.ChangeLine) time.Time {
 		t.Helper()
-		got, err := time.Parse(time.RFC3339, c.At)
+		got, err := time.Parse(time.RFC3339, l.At)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return got
 	}
-	for _, c := range stack {
-		if c.Claude || c.Who != "Alex Rivera" || c.Undo == "" || at(stack[0]).Sub(at(c)) > 10*time.Minute {
-			t.Errorf("in the stack: %+v", c.ChangeRow)
-		}
-	}
-	if !sam.Claude || sam.Who != "Sam Okafor" || !alex.Claude || alex.Who != "Alex Rivera" || alex.Documents != 3 {
-		t.Errorf("Claude: %+v %+v", sam.ChangeRow, alex.ChangeRow)
-	}
 	if run.Run == 0 || run.Undo == "" || run.What != "Filed again by the instruction “Money”" || at(alex).Sub(at(run)) < 48*time.Hour {
-		t.Errorf("the run: %+v", run.ChangeRow)
+		t.Errorf("the run: %+v", run)
 	}
 }

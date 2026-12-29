@@ -2,6 +2,7 @@
 // failure for any page error, console error, CSP violation or request that leaves the machine.
 const base = require('@playwright/test');
 const { drawOne } = require('./draw-one');
+const { watchReads } = require('./reads');
 const { kind, startStandin } = require('./standin');
 
 // The first to ask for a kind of stand-in waits while it is built, the largest for a minute on a busy machine.
@@ -110,15 +111,20 @@ const test = base.test.extend({
     await use((status, path) => expectedErrors.push({ status, path }));
   },
 
+  // Whether the test's body is over, and the addresses refused since.
+  over: async ({}, use) => use({ now: false, refused: [] }),
+
   // A route handler may still be fetching when a test's body ends, which would fail a test that passed.
-  page: async ({ page }, use) => {
+  page: async ({ page, over }, use) => {
     await use(page);
     // What the page asks for from here on gets no answer: past the test's own routes the server might refuse it.
     await page.context().route('**', () => {});
+    // One asked for before that is let past to the server as its route goes, and may be refused there.
+    over.now = true;
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   },
 
-  context: async ({ context, browserName, standin, user, expectedErrors }, use) => {
+  context: async ({ context, browserName, standin, user, expectedErrors, over }, use) => {
     const problems = [];
     const { hostname } = new URL(standin.url);
 
@@ -126,6 +132,7 @@ const test = base.test.extend({
       await context.addCookies([{ name: '__Host-archive', value: standin.info[user].session, domain: hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
     }
     const leftLoading = watchLeaving(context);
+    watchReads(context);
     await context.exposeBinding('reportViolation', (_, text) => problems.push({ text }));
     await context.addInitScript(() => {
       // The app's scripts live under a hash of the release; any other address would load a second copy.
@@ -147,12 +154,17 @@ const test = base.test.extend({
       problems.push({ text: `page error: ${e.error().stack || e.error().message}` });
     });
     context.on('console', (m) => {
-      if (m.type() === 'error') problems.push({ text: m.text(), url: m.location().url, page: m.page(), at: Date.now() });
+      if (m.type() === 'error') problems.push({ text: m.text(), url: m.location().url, page: m.page(), at: Date.now(), late: over.now });
     });
     // Where WebKit does not say what became of a picture, the page asks once more whether there is one (common.js). The
     // same refusal then comes twice, of which a test is to expect the picture's own.
     const askedAgain = [];
+    context.on('requestfailed', (r) => { if (over.now) over.refused.push(r.url()); });
     context.on('response', (r) => {
+      if (over.now) {
+        if (r.status() >= 400) over.refused.push(r.url());
+        return;
+      }
       const { pathname } = new URL(r.url());
       if (r.request().method() === 'HEAD' && r.status() === 404 && /^\/api\/documents\/\d+\/thumb$/.test(pathname)) askedAgain.push(pathname);
     });
@@ -165,6 +177,11 @@ const test = base.test.extend({
 
     const unexpected = problems.filter((p) => {
       if (leftLoading(p)) return false;
+      const since = p.late && p.text.startsWith('Failed to load resource') ? over.refused.indexOf(p.url) : -1;
+      if (since >= 0) {
+        over.refused.splice(since, 1);
+        return false;
+      }
       const at = expectedErrors.findIndex((x) => {
         if (!p.url) return false;
         const path = new URL(p.url).pathname.replace(/^\/s\/[^/]+/, '');

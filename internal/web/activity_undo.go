@@ -32,6 +32,7 @@ const (
 	whyLater = "Changed again later"
 	whyNever = "Can't be undone"
 	whyOther = "Not yours to change"
+	whyTaken = taxonomy.WhyTaken
 )
 
 // replacedSince is how the store says of a paper that its change was made again.
@@ -66,10 +67,6 @@ func (d *Docs) undoLine(w http.ResponseWriter, r *http.Request) {
 	d.takeBack(w, r, req, true, func(ctx context.Context, set attributes.Set) (picked, error) {
 		where, args := claudeScope(p, set)
 		line, err := d.lineAt(ctx, p, where, args, id, first)
-		if err == nil && line.newest().run != nil {
-			// A reprocessing is taken back at an address of its own.
-			err = store.ErrNotFound
-		}
 		if err != nil {
 			return picked{}, err
 		}
@@ -156,6 +153,10 @@ func (d *Docs) takeBack(w http.ResponseWriter, r *http.Request, req api.UndoRequ
 			return err
 		}
 		goes, err := pick(ctx, set)
+		if err == nil && goes.line[0].run != nil {
+			// A reprocessing is taken back at an address of its own.
+			err = store.ErrNotFound
+		}
 		if err != nil {
 			return err
 		}
@@ -229,21 +230,21 @@ var errGivenUp = errors.New("web: only tried")
 
 // tryLine learns what undoing the line, and each thing of it that has several
 // saves, would do, by doing it in a transaction that is given up: what is offered
-// is what went through. shown are the things as they are worded. It holds the
-// writer for as long as the undo itself would, so one change is not tried, unless
-// it deletes something: its own undo was asked.
-func (d *Docs) tryLine(ctx context.Context, f *lineFacts, l *changeLine, things []lineThing, shown []changedThing) ([]tried, error) {
-	out := make([]tried, len(things))
+// is what went through. all is what that did. shown are the things as they are
+// worded. It holds the writer for as long as the undo itself would, so what is
+// known to be refused alone is not tried, nor is a reprocessing.
+func (d *Docs) tryLine(ctx context.Context, f *lineFacts, l *changeLine, things []lineThing, shown []changedThing) (out []tried, all takenBack, err error) {
+	out = make([]tried, len(things))
 	if len(f.standing(l.changes)) == 0 {
-		return out, nil
+		return out, all, nil
 	}
-	if len(l.changes) == 1 && (shown[0].Undo == "" || !adds(l.changes)) {
+	if len(l.changes) == 1 && (shown[0].Undo == "" || l.newest().run != nil) {
 		if shown[0].Undo == "" {
 			out[0].why = cmp.Or(shown[0].Why, whyNever)
 		}
-		return out, nil
+		return out, all, nil
 	}
-	err := d.DB.Write(ctx, func(tx *sql.Tx) error {
+	err = d.DB.Write(ctx, func(tx *sql.Tx) (err error) {
 		attempt := func(of []lineThing) (got takenBack, err error) {
 			err = within(ctx, tx, func() error {
 				if got, err = d.undoThings(ctx, tx, f, l.changes, of); err != nil {
@@ -256,8 +257,7 @@ func (d *Docs) tryLine(ctx context.Context, f *lineFacts, l *changeLine, things 
 			}
 			return got, err
 		}
-		all, err := attempt(things)
-		if err != nil {
+		if all, err = attempt(things); err != nil {
 			return err
 		}
 		for i, t := range things {
@@ -275,7 +275,7 @@ func (d *Docs) tryLine(ctx context.Context, f *lineFacts, l *changeLine, things 
 	if errors.Is(err, errGivenUp) {
 		err = nil
 	}
-	return out, err
+	return out, all, err
 }
 
 // within runs fn, and takes out of tx what it wrote where it fails.
@@ -401,7 +401,7 @@ func (d *Docs) undoPass(ctx context.Context, tx *sql.Tx, f *lineFacts, order []c
 		switch {
 		case why == "":
 			return got, err
-		case edit && older[i] > 0 && why == whyNever:
+		case edit && older[i] > 0 && why == whyTaken:
 			// The name it brings back is taken: it goes with an older save, whose name may not be.
 		default:
 			got.stays[i] = refused{err, why}
@@ -458,17 +458,8 @@ func (d *Docs) undoOne(ctx context.Context, tx *sql.Tx, f *lineFacts, got *taken
 				got.left[l.ID] = true
 			}
 		}
-		for _, e := range f.papers[c.row()] {
-			if e.undone || !got.left[e.doc] {
-				continue
-			}
-			var done bool
-			if err := tx.QueryRowContext(ctx, `SELECT undone_at IS NOT NULL FROM history WHERE id = ?`, e.id).Scan(&done); err != nil {
-				return err
-			}
-			if done {
-				got.put[e.doc] = true
-			}
+		if err := f.putBack(ctx, tx, got.put, c); err != nil {
+			return err
 		}
 		got.papers = true
 	default:
@@ -479,6 +470,31 @@ func (d *Docs) undoOne(ctx context.Context, tx *sql.Tx, f *lineFacts, got *taken
 		got.put[doc], got.papers = true, true
 	}
 	return nil
+}
+
+// putBack adds the papers that the undo of c, a change to several, put something
+// back on.
+func (f *lineFacts) putBack(ctx context.Context, tx *sql.Tx, to map[int64]bool, c claudeEntry) error {
+	var stood []int64
+	for _, e := range f.papers[c.row()] {
+		if !e.undone {
+			stood = append(stood, e.id)
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT document_id FROM history
+		WHERE id IN (SELECT value FROM json_each(?)) AND undone_at IS NOT NULL`, jsonList(stood))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var doc int64
+		if err := rows.Scan(&doc); err != nil {
+			return err
+		}
+		to[doc] = true
+	}
+	return errors.Join(rows.Err(), rows.Close())
 }
 
 func mark(in map[int64]bool, ids []int64) {
@@ -514,6 +530,8 @@ func (f *lineFacts) whyStays(c claudeEntry, err error) string {
 	var refusal *attrchange.Refusal
 	var later *taxonomy.LaterChangeError
 	var papers staying
+	var taken *taxonomy.NameTakenError
+	var deleted *taxonomy.DeletedError
 	status, _ := listRefusal(f.set, err)
 	switch {
 	case errors.As(err, &refusal):
@@ -522,6 +540,10 @@ func (f *lineFacts) whyStays(c claudeEntry, err error) string {
 		return string(papers)
 	case errors.As(err, &later), errors.Is(err, store.ErrInvalid) && strings.HasSuffix(err.Error(), replacedSince):
 		return whyLater
+	case errors.As(err, &taken):
+		return whyTaken
+	case errors.As(err, &deleted):
+		return taxonomy.WhyGone
 	case errors.Is(err, store.ErrForbidden), errors.Is(err, taxonomy.ErrForbidden),
 		errors.Is(err, store.ErrNotFound) && c.list == nil:
 		return whyOther
@@ -565,19 +587,39 @@ func addImpact(sum, one *attrchange.ImpactError) *attrchange.ImpactError {
 	}}
 }
 
+func count(n int, one, more string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, more)
+}
+
+// stay reports whether nothing goes on the paper.
+func (got takenBack) stay(paper int64) bool { return got.left[paper] && !got.put[paper] }
+
+// changedSince says of the papers that were changed since that they stay.
+func (got takenBack) changedSince() (words []string) {
+	left, part := 0, 0
+	for id := range got.left {
+		left += btoi(got.stay(id))
+		part += btoi(!got.stay(id))
+	}
+	if part > 0 {
+		words = append(words, count(part, "paper was changed since and comes back only in part", "papers were changed since and come back only in part"))
+	}
+	if left > 0 {
+		words = append(words, count(left, "paper was changed since and stays as it is", "papers were changed since and stay as they are"))
+	}
+	return words
+}
+
 // takenBackWords says what the press did, and what it left.
 func takenBackWords(goes told, got takenBack) string {
 	n := len(goes.things)
 	if n == 0 {
 		return "Already undone"
 	}
-	count := func(n int, one, more string) string {
-		if n == 1 {
-			return "1 " + one
-		}
-		return fmt.Sprintf("%d %s", n, more)
-	}
-	rules, trash, names, papers := sortOf(goes.things)
+	rules, trash, names, papers := sortOf(goes.things, got)
 	u := goes.units[0]
 	var out string
 	switch {
@@ -600,18 +642,7 @@ func takenBackWords(goes told, got takenBack) string {
 	default:
 		out = fmt.Sprintf("Took back all %d changes", n)
 	}
-	var more []string
-	left, part := 0, 0
-	for id := range got.left {
-		left += btoi(!got.put[id])
-		part += btoi(got.put[id])
-	}
-	if part > 0 {
-		more = append(more, count(part, "paper was changed since and came back only in part", "papers were changed since and came back only in part"))
-	}
-	if left > 0 {
-		more = append(more, count(left, "paper was changed since and stays as it is", "papers were changed since and stay as they are"))
-	}
+	more := got.changedSince()
 	if got.outOfReach > 0 {
 		more = append(more, count(got.outOfReach, "paper is not yours to change", "papers are not yours to change"))
 	}

@@ -17,6 +17,7 @@ const (
 	whyLater = "Changed again later"
 	whyNever = "Can't be undone"
 	whyOther = "Not yours to change"
+	whyTaken = "The old name is taken"
 )
 
 var (

@@ -400,10 +400,13 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, batch
 const (
 	whyLater = "Changed again later"
 	whyNever = "Can't be undone"
+	WhyTaken = "The old name is taken"
+	WhyGone  = "Its attribute is deleted"
 )
 
 // Undoable gives each batch the reason its change cannot be undone now, "" where
-// it can. Who is asking is not looked at: Undo still refuses what they may not do.
+// it can. Who is asking is not looked at: Undo still refuses what they may not do,
+// and that a name is taken is only for who sees the value that has it.
 func (s *Service) Undoable(ctx context.Context, q reader, batches []string) (map[string]string, error) {
 	out := make(map[string]string, len(batches))
 	for _, b := range batches {
@@ -424,7 +427,11 @@ func (s *Service) Undoable(ctx context.Context, q reader, batches []string) (map
 	later := map[string][]entry{}
 	for _, c := range entries {
 		a, ok := set.ByKey(c.Kind)
-		if c.Action == ActionUndo || c.Action == ActionSplit || c.Undone || !ok || a.DeletedAt != 0 || a.Source() == (attributes.Source{}) {
+		if c.Action == ActionUndo || c.Action == ActionSplit || c.Undone || !ok || a.Source() == (attributes.Source{}) {
+			continue
+		}
+		if a.DeletedAt != 0 {
+			out[c.Batch] = WhyGone
 			continue
 		}
 		if _, ok := later[c.Kind]; !ok {
@@ -464,7 +471,7 @@ func (s *Service) why(ctx context.Context, q reader, k kindInfo, c entry, later 
 	if err != nil || other == 0 {
 		return "", err
 	}
-	return whyNever, nil
+	return WhyTaken, nil
 }
 
 // readChanges are the recorded changes that match the rest of the query.

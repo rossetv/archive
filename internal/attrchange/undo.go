@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/rossetv/archive/internal/attributes"
@@ -181,7 +182,7 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, set a
 			}
 		}
 		// Recorded as a delete, which can be undone in turn.
-		if err := s.delete(ctx, tx, p, a); err != nil {
+		if err := s.delete(ctx, tx, p, a, &Patch{Undid: c.Action}); err != nil {
 			return err
 		}
 		return undone()
@@ -222,7 +223,7 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, set a
 // free refuses bringing back a name another attribute has now.
 func free(set attributes.Set, id int64, name string) error {
 	if other, ok := named(set, id, name); ok {
-		return refuse("Another attribute is called “%s” now. Rename it first.", other.Name)
+		return &Refusal{Message: fmt.Sprintf("Another attribute is called “%s” now. Rename it first.", other.Name), why: whyTaken}
 	}
 	return nil
 }

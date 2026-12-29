@@ -180,7 +180,8 @@ func groupLines(changes []claudeEntry, reader int64, exhausted bool) []*changeLi
 		return l
 	}
 	for _, c := range changes {
-		if c.run != nil {
+		// The undo of an add is a delete that no later one is to bring back.
+		if c.run != nil || c.attr != nil && c.attr.New.Undid != "" {
 			start(c, false).closed = true
 			open = nil
 			continue
@@ -529,6 +530,9 @@ func (d *Docs) holdsOff(ctx context.Context, f *lineFacts, batch string) (bool, 
 // its package says of it.
 func (f *lineFacts) barred(c claudeEntry, why string) string {
 	switch a := c.attr; {
+	case why == whyTaken && c.list != nil && !seesEverything(f.p):
+		// By a value the reader may not see, perhaps.
+		return whyNever
 	case why != "":
 		return why
 	case c.list != nil && c.list.Action == taxonomy.ActionSplit:
@@ -1312,10 +1316,13 @@ func (d *Docs) wholeLine(ctx context.Context, f *lineFacts, l *changeLine) (api.
 	out.Tally = cmp.Or(out.Tally, f.tally(l.changes, out.Documents))
 	out.See = newest.run == nil && f.see(l.changes, out.Documents)
 
-	var err error
-	if len(l.changes) == 1 {
-		out.Undo, _, err = d.undoAddress(ctx, f, newest)
+	if len(l.changes) > 1 {
+		return out, nil
 	}
+	address, why, err := d.undoAddress(ctx, f, newest)
+	out.Undo = address
+	// Its sheet says why.
+	out.See = out.See || why != "" && newest.run == nil
 	return out, err
 }
 
@@ -1649,8 +1656,9 @@ func (f *lineFacts) standing(changes []claudeEntry) []claudeEntry {
 }
 
 // sortOf reports what all of these are: rules, papers moved to the Trash, or
-// deleted names of lists. papers is how many papers they are of.
-func sortOf(things []standing) (rules, trash, names bool, papers int) {
+// deleted names of lists. papers is how many papers they are of, without those
+// that stay as got has it.
+func sortOf(things []standing, got takenBack) (rules, trash, names bool, papers int) {
 	rules, trash, names = true, true, true
 	seen := map[int64]bool{}
 	for _, t := range things {
@@ -1658,15 +1666,17 @@ func sortOf(things []standing) (rules, trash, names bool, papers int) {
 		trash = trash && t.trashed
 		names = names && strings.HasPrefix(t.What, "Deleted ") && !strings.HasPrefix(t.What, "Deleted the attribute") && len(t.Documents) == 0
 		for _, id := range t.papers {
-			seen[id] = true
+			if !got.stay(id) {
+				seen[id] = true
+			}
 		}
 	}
 	return rules, trash, names, len(seen)
 }
 
 // does says what undoing the things that can go does, and what stays. timed says
-// that the page is to add since when.
-func does(things []standing, partly bool) (words string, timed bool) {
+// that the page is to add since when. got is what trying it did.
+func does(things []standing, got takenBack, partly bool) (words string, timed bool) {
 	var able, stays []standing
 	for _, t := range things {
 		if t.why == "" {
@@ -1675,7 +1685,7 @@ func does(things []standing, partly bool) (words string, timed bool) {
 			stays = append(stays, t)
 		}
 	}
-	rules, trash, names, papers := sortOf(able)
+	rules, trash, names, papers := sortOf(able, got)
 	deletes := ""
 	for _, t := range able {
 		if t.Deletes {
@@ -1714,6 +1724,9 @@ func does(things []standing, partly bool) (words string, timed bool) {
 	default:
 		words, timed = fmt.Sprintf("Puts all %d back as they were.", len(able)), true
 	}
+	for _, more := range got.changedSince() {
+		deletes += " " + more + "."
+	}
 	return words + deletes, timed
 }
 
@@ -1737,7 +1750,7 @@ func (d *Docs) lineDetail(ctx context.Context, f *lineFacts, l *changeLine) (cha
 		}
 		out.Things = append(out.Things, thing)
 	}
-	tried, err := d.tryLine(ctx, f, l, things, out.Things)
+	tried, got, err := d.tryLine(ctx, f, l, things, out.Things)
 	if err != nil {
 		return out, err
 	}
@@ -1752,6 +1765,8 @@ func (d *Docs) lineDetail(ctx context.Context, f *lineFacts, l *changeLine) (cha
 			if thing.Why = tried[i].alone; thing.Why == "" {
 				thing.Undo = "/api/changes/" + thing.ID + "/undo?all"
 			}
+		} else if len(things) == 1 && thing.Undo != "" && tried[i].why != "" {
+			thing.Undo, thing.Why = "", tried[i].why
 		}
 		// With the rest of the line it may go where it cannot alone.
 		thing.Deletes = (thing.Undo != "" || tried[i].why == "") && adds(f.standing(t.changes))
@@ -1766,7 +1781,7 @@ func (d *Docs) lineDetail(ctx context.Context, f *lineFacts, l *changeLine) (cha
 		}
 		return out, nil
 	}
-	words, timed := does(stand, line.TakenBack > 0)
+	words, timed := does(stand, got, line.TakenBack > 0)
 	out.Undo = &lineUndo{At: line.Undo, Can: can, Of: len(stand), Does: words}
 	if len(l.changes) > 1 {
 		out.Undo.At = "/api/changes/" + line.ID + "/" + line.First + "/undo"

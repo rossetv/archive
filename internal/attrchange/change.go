@@ -38,7 +38,8 @@ type Patch struct {
 	// RowsFrom is, in the record of an edit, the id of the attribute that lost
 	// its place on rows.
 	RowsFrom int64 `json:"rows_from,omitempty"`
-	// Undid is, in the record of an undo, the action it took back.
+	// Undid is, in the record of an undo, the action it took back. The undo of an
+	// add is recorded as a delete.
 	Undid string `json:"undid,omitempty"`
 	// RuleWas, where given, is the rule that Rule was made from.
 	RuleWas *string `json:"-"`
@@ -402,7 +403,7 @@ func (s *Service) Delete(ctx context.Context, p authz.Principal, key string, con
 		if !confirm {
 			return &ImpactError{Key: a.Key, Name: a.Name, Impact: im}
 		}
-		return s.delete(ctx, tx, p, a)
+		return s.delete(ctx, tx, p, a, nil)
 	})
 	if err != nil {
 		return err
@@ -411,7 +412,8 @@ func (s *Service) Delete(ctx context.Context, p authz.Principal, key string, con
 	return nil
 }
 
-func (s *Service) delete(ctx context.Context, tx *sql.Tx, p authz.Principal, a attributes.Attribute) error {
+// delete records what is given as the new side of the change.
+func (s *Service) delete(ctx context.Context, tx *sql.Tx, p authz.Principal, a attributes.Attribute, made *Patch) error {
 	var documents int
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents WHERE id IN ("+carriers(a)+")").Scan(&documents); err != nil { //nolint:gosec // conditions are fixed text
 		return err
@@ -423,7 +425,7 @@ func (s *Service) delete(ctx context.Context, tx *sql.Tx, p authz.Principal, a a
 	if err := s.switched(ctx, tx, a); err != nil {
 		return err
 	}
-	return s.record(ctx, tx, p, store.NewBatch(), actionDelete, a, nil, documents, old, nil)
+	return s.record(ctx, tx, p, store.NewBatch(), actionDelete, a, nil, documents, old, made)
 }
 
 // hide deletes a, merged into into unless that is 0. It gives up its place on

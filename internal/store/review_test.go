@@ -80,6 +80,13 @@ func TestEachWayAProviderStopsADocumentHasItsOwnCause(t *testing.T) {
 	}
 }
 
+func TestASpendCapIsACauseOfItsOwnKindAsAnEmptyAccountIs(t *testing.T) {
+	got, retry := cause("retry", "OpenAI"+ai.SpendCapped+" you set.", blockedByAI, false, false)
+	if got != "no_credit" || !retry {
+		t.Errorf("%s %v", got, retry)
+	}
+}
+
 func TestAddedThisWeekListsAndCountsOnlyWhatTheReaderSees(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)

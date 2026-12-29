@@ -17,19 +17,19 @@ func park(t *testing.T, q *Queue, docs ...int64) {
 func TestAParkedJobCountsNoAttemptAndHoldsNothingUp(t *testing.T) {
 	q := setup(t, 2)
 	ctx := context.Background()
-	park(t, q, 1)
-	waiting, err := q.Enqueue(ctx, nil, 1, "ocr", nil)
+	park(t, q, 2) // the newest, so it is claimed first
+	waiting, err := q.Enqueue(ctx, nil, 2, "ocr", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := q.Enqueue(ctx, nil, 2, "ocr", nil)
+	other, err := q.Enqueue(ctx, nil, 1, "ocr", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fail := func(j Job, err error) { t.Errorf("job %d failed: %v", j.ID, err) }
 	start(t, &Runner{Queue: q, Workers: 1, MaxAttempts: 1, OnFailed: fail, Handlers: map[string]Handler{
 		"ocr": func(_ context.Context, j Job) error {
-			if j.DocumentID == 1 {
+			if j.DocumentID == 2 {
 				return Park()
 			}
 			return nil

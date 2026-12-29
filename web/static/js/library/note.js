@@ -8,7 +8,7 @@ import { askLeave } from '../settings/ui.js';
 import { askOf, boxLabels, choices, valueOf } from '../review/answers.js';
 import { doubtPage } from '../review/pages.js';
 import * as sitting from '../review/sitting.js';
-import { asAsked, attributeOf, isAdded, longDate, othersBack, plural, shown, wordFor } from '../review/step.js';
+import { asAsked, attributeOf, isAdded, longDate, othersBack, plural, shown, unpaidTitle, wordFor } from '../review/step.js';
 import { openReview } from '../review/pile.js';
 import * as words from '../trash/words.js';
 import { T, M, S, layer } from './state.js';
@@ -403,7 +403,11 @@ function hardNote(step, q) {
   const fill = (more) => toReview('Fill it in', step, more);
   const note = (title, why, ...opts) => ({ title, why, opts: opts.filter(Boolean), hard: true });
   if (cause === 'locked') return note('This file is locked', 'It has a password, so nothing can read it. Add it again without one, or fill it in yourself.', fill('go'), trash(step));
-  if (cause === 'no_credit') return note('The AI account has no credit', 'Top it up with the provider, then try again.', retry || fill('go'));
+  if (cause === 'no_credit') {
+    const title = unpaidTitle(review.reason);
+    // The server's reason says what to do about a limit, which topping up does not lift.
+    return note(title, title.endsWith('no credit') ? 'Top it up with the provider, then try again.' : review.reason, retry || fill('go'));
+  }
   if (cause === 'ai_down' || cause === 'failed') return note(cause === 'failed' ? 'Filing it failed' : 'The AI didn’t answer', 'Trying again often helps.', retry, fill(retry ? 'plain' : 'go'));
   if (cause in HEADLINE) return note(HEADLINE[cause], 'Fill it in yourself, and it is filed like any other.', fill('go'), trash(step));
   if (cause === 'unread_pages' || q.field === 'read') {

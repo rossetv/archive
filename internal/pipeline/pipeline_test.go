@@ -151,6 +151,8 @@ type env struct {
 	// health records the provider's state; noKey makes the key lookup fail.
 	health *health.Registry
 	noKey  atomic.Bool
+	// stop ends the jobs, as stopping the program does.
+	stop func()
 }
 
 // newEnv wires a pipeline to a fake AI and runs its jobs until the test ends.
@@ -203,11 +205,11 @@ func newEnvWith(t *testing.T, maxAttempts int, opener PDFOpener) *env {
 
 	r := &jobs.Runner{Queue: q, Handlers: e.p.Handlers(), Workers: 2, MaxAttempts: maxAttempts,
 		OnRetry: e.p.OnRetry, OnFailed: e.p.OnFailed}
-	done := make(chan error, 1)
-	go func() { done <- r.Run(ctx) }()
+	done := make(chan struct{})
+	go func() { defer close(done); _ = r.Run(ctx) }()
+	e.stop = func() { cancel(); <-done }
 	t.Cleanup(func() {
-		cancel()
-		<-done
+		e.stop()
 		_ = engine.Close()
 		_ = d.Close()
 	})

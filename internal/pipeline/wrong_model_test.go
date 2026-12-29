@@ -68,13 +68,7 @@ func TestATypedPageIsStillFiledWhenEveryScannedPageIsRefused(t *testing.T) {
 func TestRetryingARefusedPageLeavesTheDocumentFiled(t *testing.T) {
 	e := newEnv(t, 0)
 	// Page 7: its batch is refused, then it is refused on its own.
-	e.onReading(t, func(w http.ResponseWriter, call, _ int) bool {
-		if call == 1 || call == 4 || call > 6 {
-			w.WriteHeader(http.StatusBadRequest)
-			return true
-		}
-		return false
-	})
+	holdReading(t, e).refused.Store(7)
 	id := e.upload(t, "scans.pdf", mixedPDF(slices.Repeat([]string{scanPage}, 10)...))
 	e.status(t, id, "needs_look")
 	e.rerun(t, id, "retry")

@@ -7,6 +7,8 @@ import { amountText, attributes } from '../attributes.js';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const longDate = (iso) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// An empty account and a spend limit share the cause no_credit, and only the server's reason tells them apart.
+export const unpaidTitle = (reason = '') => `The AI account ${reason.includes('has reached a spend limit') ? 'has reached a spend limit' : 'has no credit'}`;
 
 export const LABEL = { date: 'Date', sender: 'Sender', title: 'Title', type: 'Type', person: 'Person', collection: 'Collection', tag: 'Tags', note: 'Note' };
 

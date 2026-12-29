@@ -104,7 +104,7 @@ function alsoFiled(ctx, { attributes, ready }, open) {
 }
 
 // The question the panel's own offer leads to, at the top of the sheet.
-function askFiled(p, sheet, held, text) {
+function askFiled(p, sheet, slot, held, text) {
   const at = held.texts.indexOf(text);
   if (at < 0) { p.ctx.toast('That instruction has been changed or taken off since.'); return; }
   sheet.querySelectorAll('.sb-line')[at]?.classList.add('fresh');
@@ -114,7 +114,7 @@ function askFiled(p, sheet, held, text) {
     options.onClose();
     return { close() {}, panel: h('div') };
   };
-  reprocess.ask({ ...p.ctx, sheet: asking }, { rules: [text] }, { at: sheet.querySelector('.offer-slot') });
+  reprocess.ask({ ...p.ctx, sheet: asking }, { rules: [text] }, { at: slot });
 }
 
 // The first of these that applies.
@@ -162,34 +162,50 @@ export const tile = {
 };
 
 export const panel = {
-  title: 'Filing', width: 1160, height: 790, styles: ['ask', 'rules', 'advice', 'reprocess', 'attributes', 'attribute', 'taxonomy'],
+  title: 'Filing', sub: 'How new documents are filed and described.', width: 1160, height: 790, styles: ['ask', 'rules', 'advice', 'reprocess', 'attributes', 'attribute', 'taxonomy'],
   async fill(p, arg) {
     const { rule, key } = named(arg);
     const about = wanted;
     wanted = '';
     const askBox = h('div', { class: 'tell-box' });
+    // Everything about the documents already filed stands in one place, over both columns: the offer, the question
+    // with its cost, the progress and the result. In sight whatever is open under it.
     const runs = h('div', { class: 'runs' });
+    const slot = h('div', { class: 'offer-slot' });
+    const filed = h('div', { class: 'filed-box', 'data-stays': true }, slot, runs);
     const sheet = h('div', { class: 'sheet-box' });
     const details = h('div', { class: 'side details' });
-    p.body.append(askBox, h('div', { class: 'two filing' }, h('div', { class: 'thing' }, sheet), details));
+    p.body.append(askBox, filed, h('div', { class: 'two filing' }, h('div', { class: 'thing' }, sheet), details));
 
     // The parts call each other, and one may answer before the next is there.
     let line;
     let list;
     let card;
-    const changed = (now) => { line?.listsChanged?.(now); p.changed('filing'); };
+    let noted = [];
+    const read = (got) => { noted = got; list?.detailsChanged(); };
+    const changed = (now) => { line?.listsChanged?.(now); if (!now) card?.again(); p.changed('filing'); };
+    const ideas = () => line?.ideas?.() || [];
+    const idea = (label) => { p.body.scrollTo?.({ top: 0 }); line.idea(label); };
     const drawn = Promise.all([
-      Promise.resolve(rules.sheet?.(sheet, p, { arg: rule, changed, askBox })).then((it) => { list = it; }),
-      Promise.resolve(attributes.details?.(details, p, { key, changed, runs })).then((it) => { card = it; }),
+      Promise.resolve(rules.sheet?.(sheet, p, { arg: rule, changed, askBox, slot, ideas, idea, details: () => noted, openDetail: (key) => card?.show(key) })).then((it) => { list = it; }),
+      Promise.resolve(attributes.details?.(details, p, { key, changed, slot, ideas, idea, read, openLine: (id) => list?.open(id), turned: () => strips?.look() })).then((it) => { card = it; }),
     ]);
     line = ask.askLine?.(askBox, p, {
       instructions: () => list?.held(),
       added: (now) => list?.added(now),
       attributesChanged: () => card?.redraw(),
+      ideasChanged: () => { card?.again(); list?.foot(); },
     });
-    const strips = reprocess.strips?.(p.ctx, { onEdit: (run) => list?.reworded(run), onChange: (now) => list?.watched(now) });
+    let ran;
+    const watched = (runs) => {
+      list?.watched(runs);
+      const now = JSON.stringify(runs.map((r) => [r.id, r.state, r.undone]));
+      if (ran !== undefined && ran !== now) card?.ran();
+      ran = now;
+    };
+    const strips = reprocess.strips?.(p.ctx, { except: () => card?.turnedTo(), onEdit: (run) => list?.reworded(run), onChange: watched });
     if (strips) runs.append(strips);
     await drawn;
-    if (about && list && p.open) askFiled(p, sheet, list.held(), about);
+    if (about && list && p.open) askFiled(p, sheet, slot, list.held(), about);
   },
 };

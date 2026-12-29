@@ -410,6 +410,7 @@ test('a name saved over somebody else’s change is refused, and can be reloaded
   const sasha = await as(playwright, standin, 'alex', (api) => person(api, 'Sasha', []));
   expectError(409, `/api/users/${sasha.id}`);
   await page.goto(`/#/settings/users/${sasha.id}`);
+  await boardRead(page);
   const name = panel(page).getByRole('textbox', { name: 'Name' });
   await expect(name).toHaveValue('Sasha');
   const { groups } = await read(page.request, '/api/groups');
@@ -982,6 +983,7 @@ test('a press refused because somebody else changed the person is taken off the 
   const { them, mine, theirs } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Stale Person', []), mine: await group(api, 'Stale mine'), theirs: await group(api, 'Stale theirs') }));
   expectError(409, `/api/users/${them.id}`);
   await page.goto(`/#/settings/users/${them.id}`);
+  await boardRead(page);
   await expect(chip(page, mine.name)).toBeVisible();
   await as(playwright, standin, 'alex', (api) => patchUser(api, them.id, [theirs.id]));
   await chip(page, mine.name).click();

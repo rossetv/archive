@@ -40,15 +40,17 @@ export function clearer(ctx, { leave, changed }) {
     panel.scrollIntoView({ block: 'nearest', behavior: glide() });
   }
 
-  function shut(back) {
+  // back gives the keyboard back, up the place on the page.
+  function shut(back, up = back) {
     const had = panel.contains(document.activeElement);
     // In one column opening scrolled down to it, so closing goes back up to the question. Somebody who has scrolled
     // on until it was out of sight stays where they are.
     const r = panel.getBoundingClientRect();
-    const followed = back && !panel.hidden && matchMedia('(width < 900px)').matches && r.bottom > 0 && r.top < innerHeight;
+    const followed = up && !panel.hidden && matchMedia('(width < 900px)').matches && r.bottom > 0 && r.top < innerHeight;
     panel.hidden = true;
     opener.setAttribute('aria-expanded', 'false');
-    if (followed) panel.parentElement.querySelector(':scope > .rv-bar').scrollIntoView({ block: 'nearest', behavior: glide() });
+    // Once the next question, where one has come, has its height.
+    if (followed) requestAnimationFrame(() => panel.parentElement?.querySelector(':scope > .rv-bar').scrollIntoView({ block: 'nearest', behavior: glide() }));
     if (!back && !had) return;
     if (opener.hidden) leave();
     else opener.focus({ preventScroll: true });
@@ -126,7 +128,7 @@ export function clearer(ctx, { leave, changed }) {
       const same = now && offer?.id === now.id && asked === question;
       offer = now;
       asked = question;
-      if (!same && !panel.hidden) shut(false);
+      if (!same && !panel.hidden) shut(false, true);
       opener.hidden = !now;
       if (now) opener.setAttribute('aria-label', `${LABEL} for ${nameOf(now.subject)}`);
     },

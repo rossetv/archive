@@ -89,9 +89,8 @@ test('an offer that comes while a box is open waits for it to close, and the box
   await expect(opener(page)).toBeVisible();
 });
 
-test('closing it on a phone comes back to the question, unless the person has scrolled away', async ({ page, isMobile }) => {
-  test.skip(!isMobile, 'two columns have room beside the card');
-  // Long words, so that opening them scrolls the question out of sight.
+// Opened on a phone with words so long that the question goes out of sight above it.
+async function openedLong(page) {
   const long = 'Give the number that comes back on every letter, not the number of this one paper. '.repeat(5);
   await card(page, () => ({ ...account, was: long, words: long + 'Then any other that is printed.' }));
   const heading = bar(page).locator('.rv-q h2');
@@ -104,6 +103,12 @@ test('closing it on a phone comes back to the question, unless the person has sc
   await opener(page).click();
   await expect(panel(page)).toBeInViewport({ ratio: 0.6 });
   await expect(heading).not.toBeInViewport();
+  return heading;
+}
+
+test('closing it on a phone comes back to the question, unless the person has scrolled away', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'two columns have room beside the card');
+  const heading = await openedLong(page);
   // By the keyboard: a click may itself scroll to what it presses.
   await page.keyboard.press('Escape');
   // Below what lies over the top of the page.
@@ -117,6 +122,19 @@ test('closing it on a phone comes back to the question, unless the person has sc
   await page.keyboard.press('Escape');
   await expect(panel(page)).toHaveCount(0);
   await expect(heading).not.toBeInViewport();
+});
+
+test('Skip on a phone with the offer open brings the next question into sight', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'two columns have room beside the card');
+  const heading = await openedLong(page);
+  const paper = bar(page).locator('.rv-name');
+  const first = await paper.textContent();
+  // In the page: a click may itself scroll to what it presses.
+  await button(bar(page), 'Skip').evaluate((el) => el.click());
+  await expect(paper).not.toHaveText(first);
+  await expect(panel(page)).toHaveCount(0);
+  // Below what lies over the top of the page.
+  await expect.poll(async () => (await heading.boundingBox()).y).toBeGreaterThan(60);
 });
 
 test('Escape closes only the offer and gives its button the keyboard, and the next question closes it', async ({ page }) => {

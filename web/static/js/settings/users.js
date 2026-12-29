@@ -370,7 +370,10 @@ async function fill(p, arg) {
     try {
       // Whether the last one was made has to be known, or the same wishes would look like somebody else's change.
       if (doubted.has(resource)) {
-        try { await reads[`${kind}s`](); } catch { return; }
+        try { await reads[`${kind}s`](); } catch {
+          if (!p.open) sayClosed('No answer: People. What you pressed may or may not have been saved.');
+          return;
+        }
       }
       const answer = await saveNow(p, resource, (copy) => {
         sent = only || [...wishes.get(resource) || []];
@@ -425,8 +428,11 @@ async function fill(p, arg) {
     }
     if (wishes.get(resource)?.length) await send(resource);
     else if (p.open && !refused) await again();
-    if (refused) p.refuse(`${otherName(resource)}${refused.message}`, where);
+    if (refused && p.open) p.refuse(`${otherName(resource)}${refused.message}`, where);
+    else if (refused) sayClosed(`Not saved: People. ${otherName(resource)}${refused.message}`);
   }
+
+  const sayClosed = (text) => ctx.toast(text, { kind: 'bad', sticky: true, dismiss: () => {} });
 
   // "Name: " for a reason about a person or group who is no longer the one on show.
   function otherName(resource) {

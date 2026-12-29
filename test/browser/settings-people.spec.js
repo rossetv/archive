@@ -1177,3 +1177,53 @@ test('a refusal after a press that was saved but never answered shows what was s
   await expect(chip(page, b.name)).toHaveAttribute(...pressed(false));
   await expect(chip(page, a.name)).toHaveAttribute(...pressed(true));
 });
+
+test('a refusal whose panel was closed while the next press was saved is still told', async ({ page, standin, playwright, expectError }) => {
+  const { them, a, b } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Closed Over', []), a: await group(api, 'Closed first'), b: await group(api, 'Closed second') }));
+  expectError(400, `/api/users/${them.id}`);
+  const refuse = await refuseFirst(page, them.id);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let n = 0;
+  await page.route(`**/api/users/${them.id}`, async (route) => {
+    if (route.request().method() !== 'PATCH' || !n++) return route.fallback();
+    await held;
+    return route.fallback();
+  });
+  await page.goto(`/#/settings/users/${them.id}`);
+  await chip(page, a.name).click();
+  await chip(page, b.name).click();
+  const second = page.waitForRequest((r) => r.method() === 'PATCH' && n === 1);
+  refuse();
+  await second;
+  await panel(page).locator('.panel-top').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel(page)).toHaveCount(0);
+  release();
+  await expect(page.getByText('Not saved: People. Not this one.').last()).toBeVisible();
+});
+
+test('a press tried again is told of when the panel closed before the lists could be read', async ({ page, standin, playwright, expectError }) => {
+  const { them, g } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Gone Before', []), g: await group(api, 'Gone group') }));
+  expectError(0, `/api/users/${them.id}`);
+  expectError(0, '/api/users');
+  await loseFirst(page, [`/api/users/${them.id}`]);
+  await page.goto(`/#/settings/users/${them.id}`);
+  await chip(page, g.name).click();
+  await expect(again(page)).toBeVisible();
+  await quiet(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/users', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    await held;
+    return route.abort();
+  });
+  const asked = page.waitForRequest((r) => r.url().endsWith('/api/users'));
+  await again(page).click();
+  await asked;
+  await panel(page).locator('.panel-top').getByRole('button', { name: 'Close', exact: true }).click();
+  await panel(page).locator('.asked').getByRole('button', { name: 'Leave' }).click();
+  await expect(panel(page)).toHaveCount(0);
+  release();
+  await expect(page.getByText('No answer: People.').last()).toBeVisible();
+});

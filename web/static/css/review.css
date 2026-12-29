@@ -40,6 +40,7 @@
 .rv-look > span { position: absolute; top: -13px; right: -13px; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #3a332c; color: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / 40%); transition: background-color var(--duration-quick) var(--easing-spring), scale var(--duration-quick) var(--easing-spring); }
 :root[data-theme='light'] .rv-look > span { background: #fffdf8; color: #2b2417; box-shadow: 0 2px 8px rgb(60 45 20 / 30%); }
 @media (hover: hover) { :root .rv-look:hover > span { background: var(--colour-accent); color: var(--colour-on-accent); scale: 1.08; } }
+@media (prefers-reduced-motion: reduce) { .rv-look > span { transition-property: background-color; } }
 :is(.rv-look, .rv-under, .rv-strip, .rv-foot, .rv-facts, .rv-bar, .rv-skip, .rv-told, .rv-left, .dk-ask-top)[hidden] { display: none; }
 
 /* ---- the question ---- */

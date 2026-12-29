@@ -248,9 +248,28 @@ test('answered anew the other way, it offers to take back those an earlier answe
   await page.goto(`/#/review/${permit}`);
   await press(page, button(bar(page), '4 December 2022'));
   await onShow(page, other);
+  // Activity shows one message at a time, the one with Undo first.
+  await press(page, button(toast(page), 'Undo'));
+  await onShow(page, permit);
+  expect(await stand(page, [permit, card, garden])).toEqual([WAITS, FILED_SO, FILED_SO]);
   await expect(toast(page)).toContainText('2 other papers were filed the other way, day first.');
   await button(toast(page), 'Take them back').click();
   await expect(toast(page)).toContainText('2 other papers wait again.');
+  expect(await stand(page, [permit, card, garden])).toEqual([WAITS, WAITS, WAITS]);
+  await expect(bar(page).locator('.rv-left')).toHaveText('4 left');
+});
+
+test('on the Library’s desk too, both messages stand', async ({ page, standin }) => {
+  const { permit, card, garden } = await waiting(page, standin, ['permit', 'card', 'garden']);
+  const answer = await page.request.patch(`/api/documents/${permit}`, { headers: headers(standin), data: { date: '2022-04-12', confirm: true } });
+  expect(answer.ok(), await answer.text()).toBe(true);
+  const { id } = (await read(page, permit)).history.find((e) => e.can_undo && e.field === 'date');
+  expect((await page.request.post(`/api/history/${id}/undo`, { headers: headers(standin) })).ok()).toBe(true);
+  await page.goto('/#/library');
+  await press(page, button(page.locator('.l-note-paper'), '4 December 2022'));
+  await button(toast(page), 'Take them back').click();
+  await expect(toast(page)).toContainText('2 other papers wait again.');
   expect(await stand(page, [permit, card, garden])).toEqual(['ready 2022-12-04', WAITS, WAITS]);
-  await expect(bar(page).locator('.rv-left')).toHaveText('3 left');
+  await press(page, button(toast(page), 'Undo'));
+  await expect.poll(() => stand(page, [permit, card, garden])).toEqual([WAITS, WAITS, WAITS]);
 });

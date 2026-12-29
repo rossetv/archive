@@ -19,6 +19,7 @@
 //                     do without it. With no text, what it said no longer holds. again: whether again() can give it anew.
 // view.needs(input)   the open box is empty, or holds what is no answer. It may do without it.
 // view.ask(text)      asks before typed text is lost: { answer, leave, words }, words being the element with the text
+import { toast } from '../toast.js';
 import { onceSeen } from '../dom.js';
 import { composed, joinable, pressed, settles } from './answers.js';
 import { fetchAhead } from './pages.js';
@@ -1061,8 +1062,8 @@ function toastFiled(step, ctx, words, kind = 'ok') {
     await undo(step, ctx);
   };
   ctx.toast(words.text, { kind, mark: words.mark, undo: step.undo.length ? back : undefined });
-  // The opposite of an earlier answer leaves what that one filed.
-  if (step.done === 'filed' && !step.order && 'date' in { ...step.answered, ...step.picks }) offerOthers(ctx, step.data.doc, () => dispatchEvent(new CustomEvent('archive:uploaded')));
+  // The opposite of an earlier answer leaves what that one filed. Told beside the message above, which ctx.toast would close.
+  if (step.done === 'filed' && !step.order && 'date' in { ...step.answered, ...step.picks }) offerOthers({ ...ctx, toast }, step.data.doc, () => dispatchEvent(new CustomEvent('archive:uploaded')));
 }
 
 // Takes back what is left of a filed step. When the server refuses because somebody else was there, answers the
@@ -1433,7 +1434,7 @@ export const now = () => R;
 // groups: documents that wait for one same cause are one step, whose group names it.
 // others: those only others can settle are a last step, with others set, and are not counted. Without it they are left out.
 export function open(ctx, view, { rows, total, asked, wanted, groups = false, others = groups } = {}) {
-  const toast = (text, opts) => {
+  const inTurn = (text, opts) => {
     message?.close();
     return (message = ctx.toast(text, opts));
   };
@@ -1442,7 +1443,7 @@ export function open(ctx, view, { rows, total, asked, wanted, groups = false, ot
     halves.clear();
   }
   R = {
-    ctx: { ...ctx, toast }, view, wanted, groups, others, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false,
+    ctx: { ...ctx, toast: inTurn }, view, wanted, groups, others, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false,
     problem: null, on: null, earlier: groups && earlier.of === whose(ctx) ? earlier.filed.filter((s) => s.undo.length) : [],
     // The question whose answer was sent last, while that can be sent again.
     tried: null, seq: 0, since: 0, laid: 0,

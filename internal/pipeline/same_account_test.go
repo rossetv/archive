@@ -7,10 +7,11 @@ import (
 
 // Made up, with check digits that add up.
 const (
-	testIBAN  = "GB65 ACME 0000 0012 3456 78"
-	sortIBAN  = "GB30 ACME 1122 3344 5566 77"
-	irishIBAN = "IE03 ACME 1122 3344 5566 77"
-	otherIBAN = "BG60 ACME 1122 3344 5566 77"
+	testIBAN   = "GB65 ACME 0000 0012 3456 78"
+	sortIBAN   = "GB30 ACME 1122 3344 5566 77"
+	branchIBAN = "GB62 ACME 1122 3388 7766 55"
+	irishIBAN  = "IE03 ACME 1122 3344 5566 77"
+	otherIBAN  = "BG60 ACME 1122 3344 5566 77"
 )
 
 func TestAnIBANAndTheNumberItEndsInAreOneAccount(t *testing.T) {
@@ -62,8 +63,19 @@ func TestADoubtBetweenTheTwoWritingsOfOneAccountIsNoQuestion(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)
 	e.on(t, "account")
+	doubt := func(others ...string) {
+		offered := []any{}
+		for _, o := range others {
+			offered = append(offered, map[string]any{"value": o, "printed": o})
+		}
+		e.fake.set("doubts", []any{anID{"field": "account", "why": "Two numbers are printed", "printed": "", "others": offered}})
+	}
 	e.fake.set("account", idAnswer("12345678", testIBAN))
-	e.fake.set("doubts", []any{anID{"field": "account", "why": "Two numbers are printed", "printed": "",
-		"others": []any{map[string]any{"value": testIBAN, "printed": testIBAN}}}})
+	doubt(testIBAN)
 	e.status(t, e.file(t, "Account 12345678, or "+testIBAN), "ready")
+
+	// The sort code is in both IBANs of the branch, so it settles nothing.
+	e.fake.set("account", idAnswer("11-22-33"))
+	doubt(sortIBAN, branchIBAN)
+	e.status(t, e.file(t, "Branch 11-22-33, "+sortIBAN+" or "+branchIBAN), "needs_look")
 }

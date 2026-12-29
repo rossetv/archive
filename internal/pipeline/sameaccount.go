@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/idmatch"
 )
 
@@ -37,6 +38,15 @@ func oneEach(ids []string) (out []string) {
 		}
 	}
 	return out
+}
+
+// offeredIDs is every answer a doubt about an account offers.
+func offeredIDs(q classify.Doubt) []string {
+	ids := []string{q.Value}
+	for _, o := range q.Others {
+		ids = append(ids, o.Value)
+	}
+	return ids
 }
 
 // sameAccount reports whether a and b are the same ID, or one is an IBAN and the

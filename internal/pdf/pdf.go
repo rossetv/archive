@@ -63,12 +63,12 @@ type Engine struct {
 
 	// Fields below are guarded by holding sem.
 	child  *child
-	spares []chan *child         // each gives a process started for a file to come, nil if it failed
-	file   string                // the one file child is given
-	worked time.Duration         // on requests so far, waiting and starting left out
-	rests  map[task]imaging.Rest // of work that ran too long
-	bare   map[string]bool       // files whose notes take too long to add
-	closed int                   // times Close has run; a document from before the last is closed
+	spares []chan *child           // each gives a process started for a file to come, nil if it failed
+	file   string                  // the one file child is given
+	worked time.Duration           // on requests so far, waiting and starting left out
+	rests  map[task]imaging.Rest   // of work that ran too long
+	bare   map[string]imaging.Rest // of the notes of files that take too long to add
+	closed int                     // times Close has run; a document from before the last is closed
 	timer  *time.Timer
 }
 
@@ -115,7 +115,7 @@ func WithHeavy(h imaging.Heavy) Option {
 
 // New returns an engine that has not started pdfium yet.
 func New(opts ...Option) *Engine {
-	e := &Engine{idle: limits.PdfiumIdleClose, sem: imaging.NewHeavy(), start: startChild, rests: map[task]imaging.Rest{}, bare: map[string]bool{}}
+	e := &Engine{idle: limits.PdfiumIdleClose, sem: imaging.NewHeavy(), start: startChild, rests: map[task]imaging.Rest{}, bare: map[string]imaging.Rest{}}
 	if dir, err := os.UserCacheDir(); err == nil {
 		e.cacheDir = filepath.Join(dir, "archive-pdfium")
 	}
@@ -291,7 +291,12 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 		e.drop()
 	}
 	notes := q.Op != opCount && q.Op != opSizes
-	q.Plain = q.Plain || notes && e.bare[q.Path]
+	q.Plain = q.Plain || notes && e.bare[q.Path].Resting()
+	// Whether the file was slow lately: once may be the machine's doing.
+	_, before := e.rests[w.ofFile()]
+	if _, ok := e.bare[q.Path]; ok {
+		before = true
+	}
 	slowNotes := false
 	for again := false; ; again = true {
 		fresh := e.child == nil
@@ -322,14 +327,24 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 			e.drop()
 		}
 		long := took > limits.PdfiumCallTime/2
-		// Adding the notes of a very large form can take all the time there is: the
-		// page is asked for again without them, and only that may rest it.
-		if errors.Is(err, ErrTooSlow) && notes && !q.Plain {
+		noted := notes && !q.Plain
+		// Adding the notes of a very large form can take all the time there is. What
+		// is asked for is mostly kept, so it goes without them only when the file is
+		// slow again, and until then fails as any slow page does.
+		if errors.Is(err, ErrTooSlow) && noted && before {
 			q.Plain, slowNotes = true, true
 			continue
 		}
+		switch {
 		// A page is read again without the notes that broke it, so it does not rest.
-		if c.broken && long && !errors.Is(err, errNotes) {
+		case !c.broken || !long || errors.Is(err, errNotes):
+		// Nor does one left by its caller, which may be quick without its notes. That
+		// it was slow is remembered.
+		case noted && ctx.Err() != nil:
+			if !before {
+				e.rests[w.ofFile()] = e.rests[w.ofFile()].After(limits.PdfiumSlowPages)
+			}
+		default:
 			e.rests[w] = e.rests[w].After(1)
 			e.rests[w.ofFile()] = e.rests[w.ofFile()].After(limits.PdfiumSlowPages)
 		}
@@ -338,7 +353,8 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 			continue
 		}
 		if slowNotes && err == nil {
-			e.bare[q.Path] = true
+			e.bare[q.Path] = e.bare[q.Path].After(1)
+			slog.Warn("pdf: a file goes without its notes for now, as adding them takes too long", "file", filepath.Base(q.Path), "page", q.Page)
 		}
 		return a, err
 	}
@@ -347,6 +363,11 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 // refused reports whether w rests, by itself or with its file. The caller holds
 // sem.
 func (e *Engine) refused(w task) bool {
+	for path, r := range e.bare {
+		if r.Stale() {
+			delete(e.bare, path)
+		}
+	}
 	for k, r := range e.rests {
 		if r.Stale() {
 			delete(e.rests, k)

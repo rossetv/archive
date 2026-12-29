@@ -22,6 +22,8 @@
 @media (hover: hover) { .td-note .td-opt:hover:not([aria-busy]) { background-color: color-mix(in srgb, var(--note-ink) 20%, transparent); } }
 .td-note .td-opt .spinner { border-color: color-mix(in srgb, var(--note-ink) 30%, transparent); border-top-color: var(--note-ink); }
 .td-note:focus-visible, .td-note :focus-visible { outline: var(--focus-ring); outline-color: var(--note-ink); }
+/* Inside the note: its ink cannot be seen on the desk. */
+.td-note:focus-visible { outline-offset: -5px; }
 @media (hover: none), (width < 700px) { .td-note .td-opt { height: var(--size-touch); } }
 
 /* ---------- when a paper goes ---------- */

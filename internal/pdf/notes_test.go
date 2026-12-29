@@ -173,7 +173,6 @@ func TestWhatIsAddedToAPageIsDrawnReadAndFound(t *testing.T) {
 		"filled field without appearance": {"/AcroForm << /Fields [%s] /NeedAppearances true /DR << /Font << /Helv 3 0 R >> >> /DA (/Helv 18 Tf 0 g) >>",
 			annot{"/Subtype /Widget /FT /Tx /T (name) /V (Jane Example) /DA (/Helv 18 Tf 0 g)", "", 300, 400, 200, 24, nil},
 			"Jane Example"},
-		"highlight over text": {"", annot{"/Subtype /Highlight", "1 1 0 rg 0 0 100 24 re f", 300, 400, 100, 24, nil}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := open(t, e, notedPDF(noted{content: line, catalog: n.catalog}, n.a))
@@ -195,6 +194,23 @@ func TestWhatIsAddedToAPageIsDrawnReadAndFound(t *testing.T) {
 				if err != nil || !ok || x < 0.45 {
 					t.Errorf("find = %v at %v, %v", ok, x, err)
 				}
+			}
+		})
+	}
+}
+
+// A highlight or a comment's icon puts no words on the page, so the text of the
+// file stays the better reading. A line struck out changes what is meant.
+func TestOnlyAMarkThatChangesWhatIsSaidCountsAsAdded(t *testing.T) {
+	e := newEngine(t, time.Minute)
+	for kind, want := range map[string]bool{"Highlight": false, "Underline": false, "Squiggly": false, "Text": false, "StrikeOut": true} {
+		t.Run(kind, func(t *testing.T) {
+			d := open(t, e, notedPDF(noted{content: line}, annot{"/Subtype /" + kind, "0 0 100 2 re f", 300, 400, 100, 24, nil}))
+			if !inked(picture(t, d), 300, 400, 100, 24) {
+				t.Error("not drawn")
+			}
+			if got := added(t, d); got != want {
+				t.Errorf("added = %v", got)
 			}
 		})
 	}
@@ -373,12 +389,15 @@ func TestABoxIsDrawnInTheStateItStandsIn(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			box := annot{dict: "/Subtype /Widget /FT /Btn /T (agree) " + c.dict, states: c.states, x: 300, y: 400, w: 24, h: 24}
-			d := open(t, e, notedPDF(noted{content: line, catalog: "/AcroForm << /Fields [%s] >>"}, box))
-			if got := inked(picture(t, d), 306, 406, 12, 12); got != c.ticked {
-				t.Errorf("ticked = %v", got)
-			}
-			if got := added(t, d); got != c.ticked {
-				t.Errorf("added = %v", got)
+			// A merge or a split can leave the boxes and lose the form that lists them.
+			for _, catalog := range []string{"/AcroForm << /Fields [%s] >>", ""} {
+				d := open(t, e, notedPDF(noted{content: line, catalog: catalog}, box))
+				if got := inked(picture(t, d), 306, 406, 12, 12); got != c.ticked {
+					t.Errorf("form %q: ticked = %v", catalog, got)
+				}
+				if got := added(t, d); got != c.ticked {
+					t.Errorf("form %q: added = %v", catalog, got)
+				}
 			}
 		})
 	}

@@ -143,18 +143,23 @@ func prepare(p pdfium.Pdfium, form references.FPDF_FORMHANDLE, pg requests.Page,
 }
 
 // putOn reports whether a shown annotation puts something on the page. Flatten
-// draws nothing without an appearance, and a form's field says something only
-// once it is filled in or ticked.
+// draws nothing without an appearance, a mark over the print or a comment's
+// icon adds no words, and a form's field says something only once it is filled
+// in or ticked.
 func putOn(p pdfium.Pdfium, form references.FPDF_FORMHANDLE, a references.FPDF_ANNOTATION, kind enums.FPDF_ANNOTATION_SUBTYPE) (bool, error) {
 	ap, err := p.FPDFAnnot_HasKey(&requests.FPDFAnnot_HasKey{Annotation: a, Key: "AP"})
 	if err != nil || !ap.HasKey {
 		return false, err
 	}
-	if kind != enums.FPDF_ANNOT_SUBTYPE_WIDGET {
+	switch kind {
+	case enums.FPDF_ANNOT_SUBTYPE_HIGHLIGHT, enums.FPDF_ANNOT_SUBTYPE_UNDERLINE, enums.FPDF_ANNOT_SUBTYPE_SQUIGGLY, enums.FPDF_ANNOT_SUBTYPE_TEXT:
+		return false, nil
+	case enums.FPDF_ANNOT_SUBTYPE_WIDGET:
+	default:
 		return true, nil
 	}
 	if form == "" {
-		return false, nil
+		return savedTick(p, a)
 	}
 	field, err := p.FPDFAnnot_GetFormFieldType(&requests.FPDFAnnot_GetFormFieldType{FormHandle: form, Annotation: a})
 	if err != nil && !broke(err) {
@@ -177,6 +182,20 @@ func putOn(p pdfium.Pdfium, form references.FPDF_FORMHANDLE, a references.FPDF_A
 		return c.IsChecked, nil
 	}
 	return false, nil
+}
+
+// savedTick reports whether a box of a file that has lost its form stands in a
+// state other than off.
+func savedTick(p pdfium.Pdfium, a references.FPDF_ANNOTATION) (bool, error) {
+	kind, err := p.FPDFAnnot_GetStringValue(&requests.FPDFAnnot_GetStringValue{Annotation: a, Key: "FT"})
+	if err != nil || kind.Value == "Tx" || kind.Value == "Ch" {
+		return false, err
+	}
+	state, err := p.FPDFAnnot_GetStringValue(&requests.FPDFAnnot_GetStringValue{Annotation: a, Key: "AS"})
+	if err != nil {
+		return false, err
+	}
+	return state.Value != "" && state.Value != "Off", nil
 }
 
 // setState names the appearance of a box that does not say which it stands in:

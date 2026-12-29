@@ -1,6 +1,6 @@
 // The Trash's addresses: a paper grown and a day laid out, each one step that Back closes.
 const { test, expect } = require('./support/fixtures');
-const { trashAs, paper, tray, grow, sheet } = require('./support/trash');
+const { trashAs, paper, tray, grow, sheet, pressPutBack } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -146,7 +146,7 @@ test('a day that empties takes its step with it', async ({ page }) => {
   await openAfterLibrary(page);
   await page.goto(`/#/trash?day=${await dayIn(page, 24)}`);
   await expect(page.getByRole('button', { name: 'Put away' })).toBeVisible();
-  await page.getByRole('button', { name: 'Put back Appointment letter Nov 2022' }).click();
+  await pressPutBack(page.getByRole('button', { name: 'Put back Appointment letter Nov 2022' }));
   await expect(page).toHaveURL(plain);
   await expect(page.getByRole('button', { name: 'Put away' })).toHaveCount(0);
   await backLeaves(page);

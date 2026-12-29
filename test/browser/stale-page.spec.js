@@ -1,7 +1,7 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
 const { openDetails, closeDetails } = require('./support/helpers');
-const { clearTrash } = require('./support/trash');
+const { clearTrash, pressPutBack } = require('./support/trash');
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 
@@ -122,7 +122,7 @@ test('after a paper is put back the page empties by what it now lists', async ({
   const { id, title } = await addTrashed(page, standin);
   await page.goto('/#/trash');
   const again = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/trash');
-  await page.getByRole('button', { name: `Put back ${title}` }).click();
+  await pressPutBack(page.getByRole('button', { name: `Put back ${title}` }));
   await (await again).finished();
   await expect(page.locator(`.td-p[data-id="${id}"]`)).toHaveCount(0);
   await page.getByRole('button', { name: 'Empty Trash…' }).click();

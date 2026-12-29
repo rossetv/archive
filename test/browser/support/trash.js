@@ -246,4 +246,10 @@ async function startPicking(page) {
   if (await page.evaluate(() => matchMedia('(hover: none)').matches)) await page.getByRole('button', { name: 'Select', exact: true }).click();
 }
 
-module.exports = { startPicking, headers, throwAway, clearTrash, addTrashed, addAsked, paper, tray, sheet, grow, trashAs };
+// A paper lifts under the mouse and takes its button along: a press made as the mouse arrives can land beside it.
+async function pressPutBack(button) {
+  await button.hover();
+  await button.click();
+}
+
+module.exports = { pressPutBack, startPicking, headers, throwAway, clearTrash, addTrashed, addAsked, paper, tray, sheet, grow, trashAs };

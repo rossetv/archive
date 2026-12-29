@@ -1,7 +1,7 @@
 // The Trash's tray: each paper at the day it goes, piles when it is full, and one Tab stop for them all.
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll } = require('./support/helpers');
-const { trashAs, paper, tray } = require('./support/trash');
+const { trashAs, paper, tray, pressPutBack } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 test.use({ standinFlags: ['-household', '-trash', '11'] });
@@ -254,7 +254,7 @@ test('titles never lie over each other while the papers close up', async ({ page
     };
     look();
   });
-  await tray(page).getByRole('button', { name: 'Put back Under-12s fixtures 17 Nov 2026' }).click();
+  await pressPutBack(tray(page).getByRole('button', { name: 'Put back Under-12s fixtures 17 Nov 2026' }));
   await expect(tray(page).locator('.td-cap')).toHaveCount(8);
   await page.locator('.td-tray').evaluate((el) => Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)));
   expect(await page.evaluate(() => [...window.over])).toEqual([]);
@@ -264,7 +264,7 @@ test('the title of the next paper turns amber for the keyboard, not after a pres
   await trashAs(page);
   await page.goto('/#/trash');
   const titleOf = (i) => tray(page).locator(`.td-cap button[data-for="${FIRST + i}"]`);
-  await tray(page).getByRole('button', { name: 'Put back Under-12s fixtures 17 Nov 2026' }).click();
+  await pressPutBack(tray(page).getByRole('button', { name: 'Put back Under-12s fixtures 17 Nov 2026' }));
   await page.mouse.move(0, 0);
   await expect(paper(page, FIRST + 7).locator('[data-role="name"]')).toBeFocused();
   const plain = await titleOf(10).evaluate((el) => getComputedStyle(el).color);

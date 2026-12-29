@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll } = require('./support/helpers');
-const { trashAs, tray } = require('./support/trash');
+const { trashAs, tray, pressPutBack } = require('./support/trash');
 
 test.use({ standinFlags: ['-household', '-trash', '11'] });
 
@@ -355,7 +355,7 @@ test.describe('going home', () => {
       await Promise.all(el.parentElement.getAnimations().map((a) => a.finished));
       return el.getBoundingClientRect().toJSON();
     });
-    await paper.getByRole('button', { name: /^Put back / }).click();
+    await pressPutBack(paper.getByRole('button', { name: /^Put back / }));
     const setOff = await (await page.waitForFunction(() => window.setOff)).jsonValue();
     for (const side of ['x', 'y', 'width']) expect(Math.abs(setOff[side] - stood[side])).toBeLessThan(6);
   });
@@ -364,7 +364,7 @@ test.describe('going home', () => {
     await at(page, 1440);
     const said = page.locator('.toast .msg', { hasText: 'is back in Household' });
     await holdFlights(page);
-    await page.getByRole('button', { name: `Put back ${HOUSEHOLD[0]}` }).click();
+    await pressPutBack(page.getByRole('button', { name: `Put back ${HOUSEHOLD[0]}` }));
     await expect(page.locator('.td-flyer')).toHaveCount(1);
     expect(await said.count()).toBe(0);
     await page.evaluate(() => window.letFly());
@@ -372,7 +372,7 @@ test.describe('going home', () => {
     await nothingLeft(page);
     await holdFlights(page);
     await page.mouse.move(0, 0);
-    await page.getByRole('button', { name: `Put back ${HOUSEHOLD[1]}` }).click();
+    await pressPutBack(page.getByRole('button', { name: `Put back ${HOUSEHOLD[1]}` }));
     await expect(page.locator('.td-flyer')).toHaveCount(1);
     await page.evaluate(() => { location.hash = '#/library'; });
     await expect(page_(page)).toHaveCount(0);
@@ -392,7 +392,7 @@ test.describe('going home', () => {
       new MutationObserver(() => { window.edge ||= Boolean(document.querySelector('.td-folds .td-fold[data-c="1"] .art-open')); })
         .observe(document.body, { subtree: true, childList: true, attributeFilter: ['class'] });
     });
-    await page.getByRole('button', { name: `Put back ${HOUSEHOLD[0]}` }).click();
+    await pressPutBack(page.getByRole('button', { name: `Put back ${HOUSEHOLD[0]}` }));
     const card = page.locator('.td-folds .td-fold[data-c="1"]');
     await expect(card).toHaveAttribute('aria-label', 'Household, 85 papers');
     await expect.poll(() => page.evaluate(() => window.edge)).toBe(true);

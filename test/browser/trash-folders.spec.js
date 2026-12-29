@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { trashAs } = require('./support/trash');
+const { trashAs, pressPutBack } = require('./support/trash');
 
 test.use({ standinFlags: ['-household', '-trash', '11'] });
 
@@ -49,7 +49,7 @@ test.describe('putting one back', () => {
     const count = async () => Number((await car.getAttribute('aria-label')).match(/\d+/)[0]);
     await expect(car).toHaveAttribute('aria-label', /^Car, \d+ papers?$/);
     const before = await count();
-    await page.getByRole('button', { name: 'Put back Car service receipt Jan 2023' }).click();
+    await pressPutBack(page.getByRole('button', { name: 'Put back Car service receipt Jan 2023' }));
     await expect.poll(count).toBe(before + 1);
   });
 });

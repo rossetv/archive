@@ -1,7 +1,7 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll, openDetails, openPage, SOON } = require('./support/helpers');
 const { addDocument } = require('./support/documents');
-const { headers, addTrashed, clearTrash, paper, grow, sheet, startPicking, trashAs } = require('./support/trash');
+const { headers, addTrashed, clearTrash, paper, grow, sheet, startPicking, trashAs, pressPutBack } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -71,7 +71,7 @@ test('Empty Trash waits for a paper being put back, also after leaving and comin
   const release = await holdRestores(page);
   await page.goto('/#/trash');
   const empty = emptyButton(page);
-  await putBack(page, title).click();
+  await pressPutBack(putBack(page, title));
   await expect(empty).toBeDisabled();
   await expect(paper(page, id)).toHaveAttribute('aria-busy', 'true');
   await noSidewaysScroll(page);
@@ -517,7 +517,7 @@ test('putting the picked back moves the focus to the next paper', async ({ page 
 test('the message about one paper put back opens it, and about several offers nothing', async ({ page, standin }) => {
   const [one, two, three] = await addTrashed(page, standin, 3);
   await page.goto('/#/trash');
-  await putBack(page, one.title).click();
+  await pressPutBack(putBack(page, one.title));
   await page.locator('.toast').getByRole('button', { name: 'Open' }).click();
   await expect(page).toHaveURL(new RegExp(`#/doc/${one.id}$`));
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(one.title);
@@ -572,7 +572,7 @@ test('a list that cannot be read after a put back leaves a very full Trash on th
   await expect(paper(page, 90001)).toBeVisible();
   await page.route('**/api/trash', (route) => route.fulfill({ status: 500, json: { error: 'Archive couldn’t be reached.' } }));
   expectError(500, '/api/trash');
-  await putBack(page, 'Car service receipt Jan 2023').click();
+  await pressPutBack(putBack(page, 'Car service receipt Jan 2023'));
   await expect(page.locator('.toast.bad')).toBeVisible();
   await expect(paper(page, 90000)).toHaveCount(0);
   await expect(paper(page, 90001)).toBeVisible();
@@ -615,7 +615,7 @@ test('putting back the last paper of a swept tray keeps the focus in the tray an
   await expect(paper(page, 90010)).toBeVisible();
   test.skip(!await run.evaluate((el) => el.scrollWidth > el.clientWidth), 'Only a swept tray');
   await run.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
-  await putBack(page, 'Mobile phone invoice Oct 2022').click();
+  await pressPutBack(putBack(page, 'Mobile phone invoice Oct 2022'));
   await expect(paper(page, 90010)).toHaveCount(0);
   await expect(paper(page, 90009).locator('[data-role="name"]')).toBeFocused();
   expect(await page.evaluate(() => scrollY)).toBe(0);
@@ -625,7 +625,7 @@ test('on a phone the message of a put back keeps clear of Claude’s answers', a
   await page.setViewportSize({ width: 390, height: 844 });
   await trashAs(page);
   await page.goto('/#/trash');
-  await putBack(page, 'Car service receipt Jan 2023').click();
+  await pressPutBack(putBack(page, 'Car service receipt Jan 2023'));
   const message = page.locator('.toast');
   await expect(message).toContainText('is back');
   const answers = page.getByRole('button', { name: /^(No, put back|Yes, let go)$/ });
@@ -651,7 +651,7 @@ test('files being added go back to their place on a phone once the message of a 
   });
   await files.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const place = (await files.boundingBox()).y;
-  await putBack(page, 'Car service receipt Jan 2023').click();
+  await pressPutBack(putBack(page, 'Car service receipt Jan 2023'));
   const message = page.locator('.toast:not(.tray)');
   await expect(message).toContainText('is back');
   // One with a button closes by itself after 7 seconds.

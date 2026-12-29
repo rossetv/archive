@@ -275,3 +275,21 @@ test('a press as a new change pushes the notes along does not undo the one that 
   });
   expect(busy).toBeNull();
 });
+
+test('a press as something new arrives in "Everything lately" does not undo the one that came under it', async ({ page }) => {
+  await page.route('**/api/changes/*/undo', (route) => route.fulfill({ json: {} }));
+  const entry = (c) => ({ at: c.at, change: c });
+  const server = await desk(page, [], [entry(change('c1', 0))]);
+  await page.goto('/#/activity/lately');
+  await expect(page.locator('.of-lately [data-change="c1"]')).toBeVisible();
+  await ready(page);
+  server.lately = { ...server.lately, entries: [entry(change('c2', 30, { maker: 2 })), entry(change('c1', 0))] };
+  const busy = await page.evaluate(async () => {
+    const { load } = await window.appModule('activity.js');
+    await load();
+    const button = document.querySelector('.of-lately [data-change="c2"] [data-act="undo"]');
+    button.click();
+    return button.getAttribute('aria-busy');
+  });
+  expect(busy).toBeNull();
+});

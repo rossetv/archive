@@ -493,8 +493,10 @@ function draw(asked) {
   const fresh = drawDesk(mine.own);
   // Another thing in the pile's place, another envelope on top, or a new note pushing the others along.
   const top = `${mine.stands} ${lettersOf(mine)[0]?.id ?? ''} ${data.changed?.[0]?.first.id ?? ''}`;
-  if (top !== mine.top) newlyThere();
-  mine.top = top;
+  // What arrives at the head of the open list pushes its notes along too.
+  const lately = `${data.processing.map((d) => d.id)} ${data.lately.entries[0]?.at ?? ''}`;
+  if (top !== mine.top || (viewOf('lately') && lately !== mine.lately)) newlyThere();
+  Object.assign(mine, { top, lately });
   const main = mine.desk.querySelector('.dk-main');
   const inMain = main?.contains(document.activeElement);
   const retried = stands === null && root.contains(document.activeElement);

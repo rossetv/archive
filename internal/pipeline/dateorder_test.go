@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz/system"
@@ -68,4 +69,134 @@ func TestAnAnswerAboutTheOrderOfADateFollowsTheSender(t *testing.T) {
 	arrives("Acme Energy", asked)
 	undo()
 	arrives("Acme Energy", filed)
+}
+
+func TestAWaitingPaperThatShowsItsOrderIsReleasedOnce(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, 0)
+	e.exec(t, `INSERT INTO senders (id, name) VALUES (1, 'Acme Energy'), (2, 'Globex Water')`)
+	const (
+		stamp = "RECEIVED 04/02/2022 by post"
+		shows = stamp + "\nYour visit of 4 February 2022"
+		asked = "needs_look 2022-04-02"
+		date  = `{"field":"date","why":"The date reads two ways","others":[{"value":"2022-02-04"}]}`
+	)
+	next := 0
+	paper := func(text string, more ...string) int64 {
+		next++
+		for _, q := range append([]string{
+			`INSERT INTO documents (id, collection_id, owner_id, sha256, source, created_at, updated_at, status, step, reason, doubts, sender_id, doc_date)
+				VALUES (?1, ` + fmt.Sprint(e.coll, ",", e.alex.UserID) + `, printf('%064d', ?1), 'upload', 1, 1, 'needs_look', 'retry', 'The date reads two ways', '[` + date + `]', 1, '2022-04-02')`,
+			`UPDATE documents SET doubt = 1 WHERE id = ?1`,
+			`INSERT INTO pages (document_id, page, text, source) VALUES (?1, 1, '` + text + `', 'layer')`,
+		}, more...) {
+			e.exec(t, q, next)
+		}
+		return int64(next)
+	}
+	history := func(values string) string {
+		return `INSERT INTO history (document_id, at, user_id, via_claude, field, undone_at) SELECT ?1, 1, ` + values
+	}
+	job := func(kind string) string {
+		return `INSERT INTO jobs (document_id, kind, payload, run_after, created_at, updated_at) VALUES (?1, '` + kind + `', '{}', 4102444800, 1, 1)`
+	}
+	broken := paper(shows, `UPDATE documents SET doubts = '{' WHERE id = ?1`)
+	released := map[string]int64{
+		"the other way than read": paper(shows),
+		"as it was read":          paper(shows, `UPDATE documents SET doc_date = '2022-02-04', doubts = replace(doubts, '02-04', '04-02') WHERE id = ?1`),
+		"a job to index it":       paper(shows, job("embed")),
+		"a date of Archive's":     paper(shows, history(`NULL, 0, 'date', NULL`)),
+	}
+	kept := map[string]int64{
+		"nothing on it settles it":      paper(stamp),
+		"a tag in doubt too":            paper(shows, `UPDATE documents SET doubts = json_insert(doubts, '$[#]', json('{"field":"tag","why":"Two fit"}')) WHERE id = ?1`),
+		"a job to file it":              paper(shows, job("classify")),
+		"unread pages":                  paper(shows, `UPDATE documents SET missed_pages = '[2]' WHERE id = ?1`),
+		"stopped by the AI":             paper(shows, `UPDATE documents SET ai_blocked = 1 WHERE id = ?1`),
+		"waiting for the rules":         paper(shows, `UPDATE documents SET awaiting_rules = 1 WHERE id = ?1`),
+		"in the Trash":                  paper(shows, `UPDATE documents SET trashed_at = 1 WHERE id = ?1`),
+		"a date a person set":           paper(shows, `UPDATE documents SET set_by_person = 2 WHERE id = ?1`),
+		"a date a person answered":      paper(shows, history(`1, 0, 'date', NULL`)),
+		"a date Claude answered":        paper(shows, history(`NULL, 1, 'date', NULL`)),
+		"an answer that was undone":     paper(shows, history(`NULL, 0, 'date', 2`)),
+		"an acceptance that was undone": paper(shows, history(`1, 0, 'confirmed', 2`)),
+	}
+	// An answer about another paper of the sender, which files new papers only.
+	kept["its sender's order is known"] = paper(stamp, `UPDATE documents SET sender_id = 2 WHERE id = ?1`)
+	answered := paper(stamp, `UPDATE documents SET sender_id = 2, status = 'ready', doc_date = '2022-02-04' WHERE id = ?1`)
+	e.exec(t, `INSERT INTO date_answers (document_id, form, day_first, asked, batch) VALUES (?, 'received // by post', 1, 1, 'b')`, answered)
+	state := func(id int64) string {
+		t.Helper()
+		return e.str(t, `SELECT status || ' ' || doc_date FROM documents WHERE id = ?`, id)
+	}
+	release := func(ctx context.Context) error {
+		return ReleaseDates(ctx, e.db, time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC))
+	}
+	e.exec(t, `INSERT INTO date_order_due SELECT id FROM documents`)
+	if err := release(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for name, id := range released {
+		if got := state(id); got != "ready 2022-02-04" {
+			t.Errorf("%s: %q, want released", name, got)
+		}
+		if n := e.str(t, `SELECT COUNT(*) FROM history WHERE document_id = ? AND user_id IS NULL AND note LIKE '%as the paper itself shows'`, id); n != "1" {
+			t.Errorf("%s: %s history lines that say why", name, n)
+		}
+	}
+	for name, id := range kept {
+		if got := state(id); got != asked {
+			t.Errorf("%s: %q, want still asked", name, got)
+		}
+	}
+	if got := state(broken); got != asked {
+		t.Errorf("one that cannot be read: %q", got)
+	}
+	if n := e.str(t, `SELECT COUNT(*) FROM date_answers`); n != "1" {
+		t.Errorf("%s answers known, want the one there was", n)
+	}
+
+	// Taken back, a paper stays the person's, whatever runs again; and none that waits later is the upgrade's.
+	undone := released["the other way than read"]
+	var entry int64
+	if err := e.db.R.QueryRow(`SELECT id FROM history WHERE document_id = ? AND note IS NOT NULL`, undone).Scan(&entry); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.New(e.db).Undo(ctx, e.alex, entry); err != nil {
+		t.Fatal(err)
+	}
+	later := paper(shows)
+	e.exec(t, `INSERT OR IGNORE INTO date_order_due VALUES (?)`, undone)
+	lines := e.str(t, `SELECT COUNT(*) FROM history`)
+	if err := release(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for name, id := range map[string]int64{"one taken back": undone, "one that waits since": later} {
+		if got := state(id); got != asked {
+			t.Errorf("%s: %q, want still asked", name, got)
+		}
+	}
+	if got := e.str(t, `SELECT COUNT(*) FROM history`); got != lines {
+		t.Errorf("the second run wrote history: %s lines, were %s", got, lines)
+	}
+
+	// Cut off, it carries on at the next start and repeats nothing.
+	before := paper(shows)
+	e.exec(t, `INSERT INTO date_order_due VALUES (?), (?)`, later, before)
+	e.exec(t, `CREATE TRIGGER cut BEFORE INSERT ON history WHEN NEW.document_id = `+fmt.Sprint(before)+` BEGIN SELECT RAISE(ABORT, 'cut off'); END`)
+	if err := release(ctx); err == nil {
+		t.Error("a release that was cut off says it is done")
+	}
+	if got := state(before); got != asked {
+		t.Errorf("the one it was cut off at: %q, want still asked", got)
+	}
+	e.exec(t, `DROP TRIGGER cut`)
+	if err := release(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{later, before} {
+		if got, n := state(id), e.str(t, `SELECT COUNT(*) FROM history WHERE document_id = ? AND field = 'date'`, id); got != "ready 2022-02-04" || n != "1" {
+			t.Errorf("after a cut: %q with %s lines, want released once", got, n)
+		}
+	}
 }

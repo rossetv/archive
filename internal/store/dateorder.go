@@ -350,6 +350,16 @@ const (
 // day or month first, where the document itself shows it or a person has
 // answered it for the sender's dates in that form. p is who files it.
 func SettleDateOrder(ctx context.Context, tx *sql.Tx, p authz.Principal, id int64, now time.Time) error {
+	return settleDateOrder(ctx, tx, p, id, now, false)
+}
+
+// SettlePrintedOrder is SettleDateOrder for a document that shows the order
+// itself: no answer about another one files it.
+func SettlePrintedOrder(ctx context.Context, tx *sql.Tx, p authz.Principal, id int64, now time.Time) error {
+	return settleDateOrder(ctx, tx, p, id, now, true)
+}
+
+func settleDateOrder(ctx context.Context, tx *sql.Tx, p authz.Principal, id int64, now time.Time, printed bool) error {
 	e := &editor{ctx: ctx, tx: tx, p: p, now: now.Unix()}
 	d, err := e.load(id, authz.Live)
 	if errors.Is(err, ErrNotFound) {
@@ -377,6 +387,9 @@ func SettleDateOrder(ctx context.Context, tx *sql.Tx, p authz.Principal, id int6
 			}
 		}
 		return e.fileInOrder(d, q, dayFirst, asPrinted)
+	}
+	if printed {
+		return nil
 	}
 	dayFirst, ok, err := e.learnt(d.ids["sender"], q.print.form)
 	if err != nil || !ok {

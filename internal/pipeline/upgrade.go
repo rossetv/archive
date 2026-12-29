@@ -1,7 +1,8 @@
 package pipeline
 
 // What an update owes, once, the papers filed before it: the release of those
-// waiting for a date they do not have.
+// waiting for a date they do not have, or for an order of day and month that
+// they show themselves.
 
 import (
 	"cmp"
@@ -14,14 +15,67 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/attributes"
+	"github.com/rossetv/archive/internal/authz/system"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/store"
 )
 
+// dateUntouched holds for a document d that no job is about to read and whose
+// date nobody answered, undid or confirmed. Its argument is classify.FieldDate.
+const dateUntouched = `d.set_by_person & ? = 0
+	AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state IN ('queued', 'running') AND j.kind <> 'embed')
+	AND NOT EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND (h.field = 'confirmed'
+		OR h.field = 'date' AND (h.undone_at IS NOT NULL OR h.user_id IS NOT NULL OR h.via_claude = 1)))`
+
 // ReleaseDates takes the question about a date from the documents that have none
-// to give, once, when the database asks for it, in one transaction.
+// to give and from those that show its order, once, when the database asks for it.
 func ReleaseDates(ctx context.Context, d *db.DB, now time.Time) error {
+	if err := releaseMissing(ctx, d, now); err != nil {
+		return err
+	}
+	for {
+		more, err := releaseOrder(ctx, d, now)
+		if err != nil || !more {
+			return err
+		}
+	}
+}
+
+// releaseOrder looks at the next document that may show whether its date is day
+// or month first, and reports whether there was one. Each is a transaction of
+// its own, so that a stop loses none and repeats none.
+func releaseOrder(ctx context.Context, d *db.DB, now time.Time) (more bool, err error) {
+	err = d.Write(ctx, func(tx *sql.Tx) error {
+		var id int64
+		err := tx.QueryRowContext(ctx, `SELECT document_id FROM date_order_due ORDER BY document_id LIMIT 1`).Scan(&id)
+		if more = err == nil; errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM date_order_due WHERE document_id = ?`, id); err != nil {
+			return err
+		}
+		var doubts string
+		err = tx.QueryRowContext(ctx, `SELECT d.doubts FROM documents d WHERE d.id = ? AND `+dateUntouched, id, int64(classify.FieldDate)).Scan(&doubts)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := storedDoubts(doubts); err != nil {
+			slog.Warn("could not read a document's questions", "document", id, "err", err)
+			return nil
+		}
+		return store.SettlePrintedOrder(ctx, tx, system.Principal(), id, now)
+	})
+	return more, err
+}
+
+func releaseMissing(ctx context.Context, d *db.DB, now time.Time) error {
 	return d.Write(ctx, func(tx *sql.Tx) error {
 		r, err := tx.ExecContext(ctx, `DELETE FROM date_release_due`)
 		if err != nil {
@@ -34,14 +88,10 @@ func ReleaseDates(ctx context.Context, d *db.DB, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		// A date a person answered, undid or confirmed is left as it is.
 		rows, err := tx.QueryContext(ctx, `SELECT d.id, d.reason, d.doubts, d.sender_id IS NULL, COALESCE(d.collection_id, 0), d.set_by_person
 			FROM documents d WHERE d.status = 'needs_look' AND d.step = ? AND d.doc_date IS NULL AND d.missed_pages = '[]'
-				AND d.ai_blocked = 0 AND d.awaiting_rules = 0 AND d.set_by_person & ? = 0
-				AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state IN ('queued', 'running') AND j.kind <> 'embed')
-				AND NOT EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND (h.field = 'confirmed'
-					OR h.field = 'date' AND (h.undone_at IS NOT NULL OR h.user_id IS NOT NULL OR h.via_claude = 1)))`,
-			fixDate, int64(classify.FieldDate))
+				AND d.ai_blocked = 0 AND d.awaiting_rules = 0
+				AND `+dateUntouched, fixDate, int64(classify.FieldDate))
 		if err != nil {
 			return err
 		}

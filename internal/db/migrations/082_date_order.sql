@@ -27,3 +27,7 @@ END;
 
 -- Why a paper was filed without a person being asked about it, told with the entry.
 ALTER TABLE history ADD COLUMN note TEXT;
+
+-- The papers waiting now that may show the order themselves. Each goes from here once it was looked at.
+CREATE TABLE date_order_due (document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE);
+INSERT INTO date_order_due SELECT id FROM documents WHERE status = 'needs_look' AND doubt = 1;

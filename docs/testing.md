@@ -71,7 +71,7 @@ go test -tags perf -run Perf -v ./test                 # lists, counts and searc
 go test -tags perf -run Perf -v ./internal/search      # a search, by its words and by meaning, on 5,000 documents
 ```
 
-A list, a count or a search by words has to come within 250 ms.
+A list, a count or a search for rare words has to come within 250 ms; one for common words within 1 s in `./test`, and in `./internal/search` it is only printed.
 
 To time the Library's screens and scrolling with 10,000 documents, beside another commit (`origin/main` if you name none), after `npm ci` in `test/browser`:
 

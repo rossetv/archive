@@ -74,6 +74,17 @@ test('an address for a detail that is not there opens the list', async ({ page }
 test.describe('changing', () => {
   test.use({ ownStandin: true });
 
+  test('the usual collection stands first among the folders', async ({ page }) => {
+    await page.route('**/api/collections', async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      await route.fulfill({ response: res, json: { ...body, collections: [...body.collections].reverse() } });
+    });
+    await open(page, 'Team');
+    const { collections, default_id: usual } = await (await page.request.get('/api/collections')).json();
+    await expect(panel(page).locator('.sb-where button[aria-pressed]').first()).toHaveAccessibleName(collections.find((c) => c.id === usual).name);
+  });
+
   test('what is chosen is saved as it is pressed, and a collection always has to be left', async ({ page, expectError }) => {
     const key = await open(page, 'Team');
     await page.getByRole('button', { name: 'Ask me' }).click();

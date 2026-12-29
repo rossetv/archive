@@ -785,3 +785,25 @@ test('where a new rule goes stays as picked through another save, and is asked a
   await expect(goesTo).toHaveValue('');
   await expect(form.getByRole('textbox', { name: 'What it is' })).toHaveValue('Wine lists');
 });
+
+test('a new collection made although its answer was lost is found by Try again', async ({ page, expectError }) => {
+  await household(page, []);
+  await open(page);
+  expectError(0, '/api/collections');
+  expectError(400, '/api/collections');
+  let first = true;
+  await page.route('**/api/collections', async (route) => {
+    if (route.request().method() !== 'PUT' || !first) return route.fallback();
+    first = false;
+    await route.fetch();
+    return route.abort('connectionreset');
+  });
+  await press(page, 'New collection');
+  await newName(page).fill('Attic');
+  await newName(page).press('Enter');
+  await press(page, 'Try again');
+
+  await expect(panelOf(page).getByRole('button', { name: /^Attic/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(newName(page)).toHaveCount(0);
+  await expect(panelOf(page).getByRole('alert')).toHaveCount(0);
+});

@@ -2,6 +2,7 @@
 // collections, their rules and who sees them under one version, so both lists are read again after each save.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
+import { api } from '../api.js';
 import { face, folder, heap } from '../art.js';
 import { askLeave, confirmDialog } from './ui.js';
 import { tileHead, part, button, iconButton, textButton, menu, labelled, nameField } from './parts.js';
@@ -277,6 +278,16 @@ export const panel = {
             shelf.querySelector('[aria-label="New collection"]')?.focus();
           }, 'ghost')));
       let busy = false;
+      // Saved although no answer came, "Try again" is refused its own name: the one found is the one made.
+      let unheard = false;
+      const put = (text) => (body) => api.put('/api/collections', body).catch(async (e) => {
+        if (e.unanswered) unheard = true;
+        else if (unheard) {
+          const now = await reads.collections();
+          if (now.collections.some((f) => f.name.toLowerCase() === text.toLowerCase())) return now;
+        }
+        throw e;
+      });
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (busy) return;
@@ -286,6 +297,7 @@ export const panel = {
         busy = true;
         await saveNow(p, 'collections', (copy) => { copy.collections.push({ name: text }); }, {
           at: name,
+          send: put(text),
           done: async (answer) => {
             cols = answer;
             await again(() => {

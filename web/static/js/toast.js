@@ -32,7 +32,8 @@ export function announce(text, undoable) {
 function undoKey(e) {
   const item = slots.get('undo');
   if (!item?.button || e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
-  if (e.target.closest?.('input,textarea,select,[contenteditable="true"]') || document.querySelector('.overlay')) return;
+  // A box keeps the key for its own undo, and a sheet for its own, unless the message says the box has nothing to undo.
+  if (!item.from?.(e.target) && (e.target.closest?.('input,textarea,select,[contenteditable="true"]') || document.querySelector('.overlay'))) return;
   e.preventDefault();
   item.button.click();
 }
@@ -172,9 +173,9 @@ export function clearToasts() {
 }
 
 // Shows a message. undo and action.fn may return a promise; dismiss adds a close button and is told when it is used.
-// mark: an element in place of the dot.
+// mark: an element in place of the dot. undoFrom: says of a box or a sheet’s control whether Ctrl+Z pressed there is this Undo’s.
 // The handle changes or closes this message only, not a later one that took its place.
-export function toast(text, { kind = '', undo, action, sticky = false, dismiss, mark } = {}) {
+export function toast(text, { kind = '', undo, undoFrom, action, sticky = false, dismiss, mark } = {}) {
   host();
   if (kind === 'bad') failures++;
   // A plain failure has a place of its own, or the success that follows would wipe it.
@@ -189,7 +190,7 @@ export function toast(text, { kind = '', undo, action, sticky = false, dismiss, 
   }
   item ||= create(slot);
   const version = ++item.version;
-  Object.assign(item, { sticky, dismiss, said: ++spoken });
+  Object.assign(item, { sticky, dismiss, from: undoFrom, said: ++spoken });
   const look = (k) => item.el.setAttribute('class', ['toast glass solid', typeof slot === 'symbol' ? 'running' : slot, k].filter(Boolean).join(' '));
   // When it turned into a failure, by which it is ranked against what came before.
   item.badAt = kind === 'bad' ? item.said : 0;

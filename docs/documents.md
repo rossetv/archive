@@ -8,7 +8,7 @@ On a phone, **Trash** and **Settings** are under your initials.
 
 ## Browse
 
-The **Library** is a desk. Its tray holds the papers that have just come in and a question on a note; press an answer. **Coming up** shows the next dates from today on, by Due, Expires or a date attribute of your own, where one is on: three at first, and **All** shows up to 50 (on a phone, swipe through them). There are folders, one per collection, faces for people, **All … papers, newest first**, and a search field at the foot.
+The **Library** is a desk. Its tray holds the papers that have just come in and a question on a note; press an answer. **Coming up** shows the next dates, of the 12 months from today, by Due, Expires or a date attribute of your own, where one is on: three at first, and **All** shows up to 50 (on a phone, swipe through them). There are folders, one per collection, faces for people, **All … papers, newest first**, and a search field at the foot.
 
 Press a folder or a face for its papers: one-offs, and regular post in piles. A pile is three or more papers of one sender and type whose titles are alike but for their date; Archive makes piles by itself, and a pile opens newest first. **Put away** brings back the desk. What is open holds still: papers that come in meanwhile are counted in its heading at once, and shown when you next open it.
 
@@ -22,13 +22,17 @@ Keys: `/` searches, the arrows or J and K move between papers, Enter opens one a
 
 Scroll from the first page to the last. Press a page to enlarge it, and press it again to go back. **Pages** and **Text** are in the bar at the foot; on a phone they are at the top, with **Enlarge** and the page number.
 
+Typed notes, stamps, highlights and filled-in form fields on a PDF show in the page's picture. A page with a typed note, a stamp, a drawing, a struck-out line, a filled field or a ticked box is also read from that picture, as a scan is; highlights, underlining and comment icons alone do not do that. A note saved without an appearance of its own (nothing in the file says how to draw it) may not show, and typed text saved that way does not. For a paper filed before Archive could do this, open it and press **More actions**, **Read the text again**.
+
 To jump to a page, press the page number and type one, or use the line beside the page. On a phone, drag the handle that shows at the edge as you scroll through more than three pages. Left and Right move a page at a time. Opened from a search, you can also step through the matches, in the text.
 
 The details are beside the page; on a phone, press the line under the title. Opened from the Library, the arrows above the title, or N and P, go to the previous and next document. Reload, or come back with your browser's Back, and you are where you were.
 
 ## Check
 
-When Archive is not sure, can hardly read a scan or finds no date, the document needs a look: answer the note on it on the Library’s desk, or work through the pile in **Activity**, one question at a time, pressing the paper to see it large. What you set by hand is never overwritten.
+When Archive is not sure or can hardly read a scan, the document needs a look: answer the note on it on the Library’s desk, or work through the pile in **Activity**, one question at a time, pressing the paper to see it large. What you set by hand is never overwritten.
+
+A paper with no date of its own is filed without one, under **No date**, with no question; one the AI is unsure of for another reason still needs a look. Archive asks for a date only when it read one it can't use, such as 31 February, or isn't sure of the one it chose. If it was unsure whether a date on the paper is its own, and took none, the paper's **History** names those it weighed, and **Undo** there asks you.
 
 Or open the document: its questions are with its details, and where Archive knows where it read an answer, a frame on the page shows it. On a phone a question is one line above the tabs; press **Answer** for the answers, one question at a time.
 
@@ -99,7 +103,7 @@ To change several documents at once, [pick them](#browse) in the Library: tags a
 
 Turn on **Origin**, or ask in the box. Each new document is then **Digital-born** (made on a computer) or **Scanned** (its pages are pictures of paper). Archive reads this from the file, without AI, so it costs nothing. In the box, **Also the 218 filed** is chosen beforehand, as it costs nothing, so **Turn on and start** fills [those](#documents-already-filed) in too. Pressing **Origin** under **It could also note** only offers it, with **Fill in**.
 
-- A scanner's PDF with its own text, or a file with both text and picture pages, counts as digital. A screenshot counts as scanned. A PDF locked with a password stays empty.
+- A scanner's PDF with its own text, or a file with both text and picture pages, counts as digital. A screenshot counts as scanned. Notes and filled fields added to a file do not change which it is. A PDF locked with a password stays empty.
 
 ### Accounts
 
@@ -107,7 +111,7 @@ Turn on **Account**, and the letters a provider sends about one account come tog
 
 - Spaces, dashes, dots and capitals make no difference: `1234-5678` is the same ID.
 - An account is named after its sender until you give it a name of your own.
-- When the AI cannot tell which account a letter is for, say because it prints two numbers, you are asked. Answer **Both, it is one account** and either number finds it from then on.
+- When the AI cannot tell which account a letter is for, say because it prints two numbers, you are asked. An IBAN and the account number in it are not two, nor is its sort code where it fits only one IBAN. Answer **Both, it is one account** and either number finds it from then on.
 - A new ID is kept only if the document prints it. A known ID goes to the AI provider only with a document that prints it, unless you also wrote it into a rule or kept it as a name in another list.
 - An account has a wrong ID? On **Account**'s page, press the account and remove the ID under **Its numbers**, after **Add a number** for the right one if it is the only one (you need to see every collection). Documents that print it move to an account of their own; merge the two to go back.
 

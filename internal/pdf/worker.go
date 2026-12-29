@@ -37,6 +37,7 @@ import (
 
 const (
 	jpegQuality = 80
+	lineHyphen  = "\x02"
 	// tallPageWidth is the width an upright A4 page renders at, the width its
 	// text is read at, kept for a page too tall to hold its long side.
 	tallPageWidth = 1130
@@ -230,7 +231,7 @@ func pruneOldCaches(cacheDir string) {
 // allocation the instance's memory cannot be trusted and every later call on it
 // fails or draws nothing, so the child ends itself on an ErrFailed.
 func check(err error) error {
-	if err == nil || !broke(err) {
+	if err == nil || errors.Is(err, ErrFailed) || !broke(err) {
 		return err
 	}
 	// The first line only: the rest is a stack trace.
@@ -280,6 +281,14 @@ func (w *worker) do(q request) (a answer, err error) {
 		}
 	}()
 	pg := requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: q.Page - 1}}
+	// A page that cannot be flattened is taken as it stands.
+	added := false
+	if !q.Plain && q.Op != opCount && q.Op != opSizes {
+		added, err = addNotes(w.inst, pg)
+		if err = check(err); errors.Is(err, ErrFailed) {
+			return a, err
+		}
+	}
 	switch q.Op {
 	case opCount:
 		a.Pages, err = w.pageCount(doc)
@@ -288,7 +297,9 @@ func (w *worker) do(q request) (a answer, err error) {
 		if r, err = w.inst.GetPageText(&requests.GetPageText{Page: pg}); err != nil {
 			err = fmt.Errorf("pdf: page text: %w", err)
 		} else {
-			a.Text = Text{textcheck.Cut(r.Text, limits.MaxPageTextBytes), len(r.Text)}
+			// pdfium gives the hyphen that ends a line as U+0002.
+			text := strings.ReplaceAll(r.Text, lineHyphen, "-")
+			a.Text = Text{textcheck.Cut(text, limits.MaxPageTextBytes), len(text), added}
 		}
 	case opHasImage:
 		a.HasImage, err = hasImage(w.inst, pg)

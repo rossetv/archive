@@ -149,6 +149,11 @@ func TestDeskComingAndFolders(t *testing.T) {
 	date(second, "due", "2026-07-01")
 	date(gone, "due", "2026-05-31")
 	date(off, "expires", "2026-07-02")
+	// The day before a year on is the last told of: a year on would be shown like today.
+	date(off, "due", "2027-05-31")
+	date(off, "a100", "2027-06-01")
+	// A year from 29 February ends on 1 March.
+	date(second, "a100", "2029-03-01")
 	// A locked file has no first page to show.
 	e.exec(t, `UPDATE documents SET status = 'needs_look', reason = 'Password protected', doc_date = '2027-01-01' WHERE id = ?`, gone)
 	other := e.paper(t, e.Alex, e.SamCol, "Alex's own letter in a folder of Sam's", "", 0, 0)
@@ -162,9 +167,14 @@ func TestDeskComingAndFolders(t *testing.T) {
 		fmt.Sprintf("2026-06-01 Appointment %d Dentist letter", first),
 		fmt.Sprintf("2026-07-01 Due %d Car insurance renewal", second),
 		fmt.Sprintf("2026-08-01 Due %d Dentist letter", first),
+		fmt.Sprintf("2027-05-31 Due %d Passport", off),
 	}
-	if !slices.Equal(got, want) || desk.ComingTotal != 3 {
+	if !slices.Equal(got, want) || desk.ComingTotal != 4 {
 		t.Errorf("coming %d:\n%s", desk.ComingTotal, strings.Join(got, "\n"))
+	}
+	leap := deskAnswer[api.DeskResponse](t, e, e.Alex, "/api/desk?today=2028-02-29")
+	if leap.ComingTotal != 1 || len(leap.Coming) != 1 || leap.Coming[0].Date != "2029-03-01" {
+		t.Errorf("from 29 February, coming %d: %+v", leap.ComingTotal, leap.Coming)
 	}
 	// Alex's own paper counts, but the folder it lies in is not one of theirs.
 	if desk.Total != 5 || len(desk.Folders) != 1 || desk.Folders[0].Count != 4 ||

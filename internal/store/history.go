@@ -34,6 +34,7 @@ type logged struct {
 // document.
 type docLog struct {
 	status, step string
+	doubt        bool
 	trashed      sql.NullInt64
 	entries      []logged
 	attrs        attributes.Set
@@ -46,7 +47,7 @@ type querier interface {
 
 func readLog(ctx context.Context, q querier, doc int64) (docLog, error) {
 	var d docLog
-	if err := q.QueryRowContext(ctx, "SELECT status, step, trashed_at FROM documents WHERE id = ?", doc).Scan(&d.status, &d.step, &d.trashed); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT status, step, doubt, trashed_at FROM documents WHERE id = ?", doc).Scan(&d.status, &d.step, &d.doubt, &d.trashed); err != nil {
 		return d, err
 	}
 	var err error
@@ -132,6 +133,9 @@ func (d docLog) refuse(p authz.Principal, h logged) error {
 		return o.field == h.field && o.id > h.id && !o.undone.Valid
 	}) {
 		return refusedReplaced
+	}
+	if _, ok := readNoDateNote(h.field, h.new); ok && !d.asksAgain() {
+		return invalid("this document has moved on since")
 	}
 	if h.field == "collection" && h.old.Valid {
 		var to nameRef
@@ -482,6 +486,13 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 		return err
 	}
 	if !doubt.Valid {
+		var note sql.NullString
+		if err := e.tx.QueryRowContext(e.ctx, "SELECT new FROM history WHERE id = ?", hid).Scan(&note); err != nil {
+			return err
+		}
+		if n, ok := readNoDateNote(field, note); ok {
+			return e.askDate(doc, hid, n)
+		}
 		missing := specs[field].col + " IS NULL"
 		if l, ok := ListFields[field]; ok {
 			missing = "NOT EXISTS (SELECT 1 FROM " + l.Join + " WHERE document_id = documents.id)"
@@ -539,12 +550,17 @@ func (e *editor) settleAgain(doc int64, field string, hid int64) error {
 		doc, field, fieldSettled, hid).Scan(&yes); err != nil || !yes {
 		return err
 	}
-	if err := e.markReady(doc); err != nil {
-		return err
-	}
 	var answer sql.NullInt64
 	if err := e.tx.QueryRowContext(e.ctx, `SELECT MAX(o.id) FROM history h JOIN history o ON o.document_id = h.document_id
-		AND o.field = h.field AND o.id < h.id AND o.undone_at = h.at WHERE h.id = ? AND h.via_claude = 1`, hid).Scan(&answer); err != nil || !answer.Valid {
+		AND o.field = h.field AND o.id < h.id AND o.undone_at = h.at WHERE h.id = ? AND h.via_claude = 1`, hid).Scan(&answer); err != nil {
+		return err
+	}
+	if answer.Valid {
+		if waits, err := e.unaskDate(doc, answer.Int64); waits || err != nil {
+			return err
+		}
+	}
+	if err := e.markReady(doc); err != nil || !answer.Valid {
 		return err
 	}
 	return e.remark(doc, answer.Int64, true)

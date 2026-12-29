@@ -96,12 +96,14 @@
 }
 
 /* ---------- folders and faces ---------- */
-.l-desk-bottom { display: flex; align-items: flex-end; justify-content: space-between; height: 196px; margin-top: 44px; }
+.l-desk-bottom { display: flex; align-items: flex-end; justify-content: space-between; min-height: 196px; margin-top: 44px; }
 .l-desk-folders { display: flex; align-items: flex-end; gap: 20px; }
 .l-desk-folder { flex: none; padding: 0; }
-.l-desk-faces { display: flex; flex: none; justify-content: space-between; gap: var(--space-16); width: 272px; }
+.l-desk-faces { display: flex; flex: none; flex-wrap: wrap; justify-content: space-between; gap: var(--space-16); width: 272px; }
 .l-desk-faces.l-desk-pair { justify-content: flex-start; gap: var(--space-24); }
-.l-desk-face { display: grid; justify-items: center; gap: var(--space-10); border-radius: 16px; font-size: var(--font-size-body); font-weight: var(--font-weight-medium); }
+.l-desk-face { display: grid; flex: 0 1 min-content; align-content: start; justify-items: center; gap: var(--space-10); max-width: 100%; border-radius: 16px; font-size: var(--font-size-body); font-weight: var(--font-weight-medium); }
+/* A name is as narrow as its longest word, and the faces that no longer fit stand on a second line. */
+.l-desk-face > span:last-child { max-width: 240px; text-align: center; overflow-wrap: break-word; }
 .l-desk-face.l-desk-big .art-face { --d: 80px; }
 .l-desk-face.l-desk-mid .art-face { --d: 56px; }
 .l-desk-face:hover .art-face { transform: translateY(-4px) scale(1.04); }

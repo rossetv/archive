@@ -10,6 +10,9 @@
 .sboard .sb-scrim:has(+ .unseen) { visibility: hidden; }
 .sboard.sb-flight, .spanel.sb-flight, .sb-stage .sb-flight { display: contents; }
 .sb-stage .flying { position: fixed; z-index: 22; pointer-events: none; transform-origin: 50% 50%; }
+/* A message stands at the top over an open panel, which starts below it: nothing in the panel is ever under one. */
+.spanel:not(.leaving):is(html:has(.toasts > .toast:not(.leaving)) *) { margin-top: max(0px, var(--toasts-room, 0px) - var(--panel-top, 76px)); max-height: calc(100dvh - max(var(--panel-top, 76px), var(--toasts-room, 0px)) - 24px); }
+.spanel > .content { max-height: 100%; }
 /* The tile's own look, over the panel while the one becomes the other. */
 .spanel .tile.shade { position: absolute; top: 0; left: 0; background: none; box-shadow: none; transform: none; transition: none; }
 
@@ -219,9 +222,12 @@
 }
 @media (width < 700px) {
   .sboard .sb-scrim { z-index: 50; }
-  .spanel { z-index: 51; border-radius: 0; box-shadow: none; }
+  .spanel { z-index: 51; border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; box-shadow: none; }
+  /* Here it fills the screen but for a message's room, the notch's with it, kept all the time: given only while one
+     shows, all in the panel would move under the finger. The second selector outweighs the rule for wider screens. */
+  .spanel, .spanel:not(.leaving):is(html:has(.toasts > .toast:not(.leaving)) *) { margin-top: max(var(--toasts-kept), var(--toasts-room, 0px)); max-height: calc(100dvh - max(var(--toasts-kept), var(--toasts-room, 0px))); }
   .sb-stage .flying { z-index: 52; }
-  .spanel .panel-top { padding-top: calc(var(--safe-top) + var(--space-14)); }
+  .spanel .panel-top { padding-top: var(--space-14); }
   .spanel .body { padding-bottom: calc(var(--safe-bottom) + var(--space-16)); }
   .spanel .head-extra .find { width: 128px; }
 }

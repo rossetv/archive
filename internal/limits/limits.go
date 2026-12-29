@@ -213,8 +213,6 @@ const (
 	// OAuthRefreshIdle is how long an unused refresh token stays valid.
 	OAuthRefreshIdle = 90 * 24 * time.Hour
 
-	// ClassifyHeadPages and ClassifyTailPages are the pages of text sent for
-	// classification: a document's type and sender show at its start and end.
 	ClassifyHeadPages = 3
 	ClassifyTailPages = 2
 	// EmbedDims is the embedding size; 512 keeps vectors small with little loss.

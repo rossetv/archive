@@ -103,8 +103,9 @@
 :is(.sboard, .spanel) .overlap { display: inline-flex; gap: 0; }
 :is(.sboard, .spanel) .overlap .art-face { outline: 2px solid var(--colour-bg); }
 :is(.sboard, .spanel) .overlap .art-face + .art-face { margin-left: -7px; }
-:is(.sboard, .spanel) .who { display: grid; justify-items: center; gap: var(--space-8); width: 68px; border-radius: 16px; font-size: var(--font-size-footnote); line-height: 16px; color: var(--colour-text-primary); }
-:is(.sboard, .spanel) .who > span:not(.art-face) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.sboard, .spanel) .who { display: grid; align-content: start; justify-items: center; gap: var(--space-8); width: 68px; border-radius: 16px; font-size: var(--font-size-footnote); line-height: 16px; color: var(--colour-text-primary); }
+/* A name wraps, so that two who share a first name are not cut to the same words. */
+:is(.sboard, .spanel) .who > span:not(.art-face) { display: -webkit-box; max-width: 100%; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; text-align: center; overflow-wrap: anywhere; }
 :is(.sboard, .spanel) .who .art-face { transition: transform var(--duration-standard) var(--easing-spring), background-color var(--duration-quick); }
 :is(.sboard, .spanel) .who:hover .art-face { transform: translateY(-3px); }
 :is(.sboard, .spanel) .who:active .art-face { transform: scale(.95); }
@@ -224,6 +225,7 @@
   .t-collections .art-folder { --w: 74px; }
   .t-collections .stand > b { margin-top: 9px; }
   .t-users .art-face.art-l { --d: 54px; }
+  .sboard .t-users .who > span:not(.art-face) { -webkit-line-clamp: 2; }
   .sboard .tile:is(.t-users, .t-collections, .t-claude) .inner { padding-block: var(--space-14); }
   .t-claude .art-bubble.of-two.art-last p { -webkit-line-clamp: 1; }
   .sboard .tile:is(.t-ai, .t-log) .inner { padding-block: var(--space-10); }
@@ -283,7 +285,7 @@
   .t-email footer .btn { flex: 1; height: var(--size-touch); }
   .t-email footer.centre .btn { flex: 0 1 240px; }
   .t-users .faces { margin: var(--space-4) -4px; }
-  .t-users .who { width: 58px; }
+  .t-users .who { width: 62px; }
   .t-users .art-face.art-l { --d: 54px; }
   .sboard.with-people .t-users .faces { justify-content: space-between; gap: 0; }
   .t-filing .art-pile { flex: none; height: 214px; margin: var(--space-8) var(--space-8) var(--space-6); }

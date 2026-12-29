@@ -35,12 +35,14 @@ func (d *Docs) docsBlobOf(ctx context.Context, id int64) (docsBlob, error) {
 }
 
 // The page cache keeps the plain render, which Claude is given, apart from
-// those the screen is shown.
+// those the screen is shown. A name changes when a page comes to be drawn
+// differently: a kept picture, in a browser too, is known by it.
 const (
-	docsViewVariant  = "view"
-	docsLargeVariant = "large"
+	docsPlainVariant = "plainnotes"
+	docsViewVariant  = "viewnotes"
+	docsLargeVariant = "largenotes"
 	// docsWidthVariant is followed by the width.
-	docsWidthVariant = "w"
+	docsWidthVariant = "widenotes"
 )
 
 // docsPageWidths are the widths a page is drawn at when asked: a few, so that
@@ -163,7 +165,7 @@ func (d *Docs) PageJPEG(ctx context.Context, p authz.Principal, id int64, n int)
 	if err != nil {
 		return nil, err
 	}
-	return d.pageData(ctx, b, n, "")
+	return d.pageData(ctx, b, n, docsPlainVariant)
 }
 
 // pageBlob checks that p may see page n of document id and returns its stored file.
@@ -234,7 +236,7 @@ func (d *Docs) renderFile(ctx context.Context, path, mime string, n int, variant
 		if width, ok := docsWidthOf(variant); ok {
 			return doc.ViewPageAt(ctx, n, width)
 		}
-		if variant != "" {
+		if variant != docsPlainVariant {
 			return doc.ViewPage(ctx, n, variant == docsLargeVariant)
 		}
 		data, _, _, err := doc.RenderPage(ctx, n)
@@ -247,7 +249,7 @@ func (d *Docs) renderFile(ctx context.Context, path, mime string, n int, variant
 	if width, ok := docsWidthOf(variant); ok {
 		return imaging.WidthJPEG(ctx, d.Heavy, path, kind, width)
 	}
-	if variant != "" {
+	if variant != docsPlainVariant {
 		return imaging.ViewJPEG(ctx, d.Heavy, path, kind, variant == docsLargeVariant)
 	}
 	data, _, _, err := imaging.ToJPEG(ctx, d.Heavy, path, kind)

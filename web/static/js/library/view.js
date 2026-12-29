@@ -22,10 +22,15 @@ const rectOf = (x) => (x?.getBoundingClientRect ? x.getBoundingClientRect() : x 
 // Heard here, as the document's own code may still be loading.
 addEventListener('hashchange', (e) => {
   const was = new URL(e.oldURL).hash;
-  if (location.hash.startsWith('#/doc/') && /^#\/library\?(.*&)?paper=/.test(was)) history.replaceState({ ...history.state, large: was }, '');
+  if (!location.hash.startsWith('#/doc/') || !/^#\/library\?(.*&)?paper=/.test(was)) return;
+  history.replaceState({ ...history.state, large: was }, '');
+  // And the way back shows the page that was opened.
+  const [, id, query] = location.hash.match(/^#\/doc\/(\d+)\??(.*)/) ?? [];
+  T.at = { id: Number(id), page: Number(new URLSearchParams(query).get('page')) || 1 };
 });
 
-export function openPaper(id, { among = [], from } = {}) {
+// page: where it opens, when not on the page a search matched.
+export function openPaper(id, { among = [], from, page } = {}) {
   // A message about a paper can outlast the Library.
   if (!T.lib) {
     location.hash = `#/library?paper=${Number(id)}`;
@@ -33,6 +38,8 @@ export function openPaper(id, { among = [], from } = {}) {
   }
   T.among = among.map((d) => d.id);
   T.from = rectOf(from?.querySelector?.('.l-card-page') ?? from);
+  // The picture pressed stands in until that page has come.
+  T.at = page > 1 ? { id: Number(id), page, soft: from?.querySelector?.('img')?.src } : null;
   S.paper = Number(id);
   return M.commit();
 }
@@ -68,6 +75,8 @@ function build(host) {
   const turn = (by, name, glyph) => h('button', { type: 'button', class: ['icon-btn', 'glass', 'l-view-turn', by < 0 ? 'l-view-prev' : 'l-view-next'], 'aria-label': name, 'data-nav': true, disabled: true, onclick: () => step(by) }, icon(glyph));
   const v = {
     host, opener, id: null, way: 0, gone: new Set(), left: false, doc: null, row: null, pile: null, paged: '', error: '',
+    // By paper: the question first seen beside it, and the page of a later one.
+    first: new Map(), turned: new Map(),
     count: h('span', { class: 'l-view-count', 'aria-live': 'polite' }),
     cross: h('button', { type: 'button', class: 'icon-btn l-view-cross', 'aria-label': 'Close', 'data-nav': true, onclick: () => closePaper() }, icon('close')),
     title: h('h2', { id: 'l-view-title' }),
@@ -108,7 +117,13 @@ function build(host) {
   }
   // The list may arrive, and the counts with it, after the paper is up.
   // Its row, with the page the words are on, may be in the list alone.
-  v.watch = new MutationObserver(() => { if (up === v) { v.row = rowOf(v.id) ?? v.row; controls(); fill(); } });
+  v.watch = new MutationObserver((seen) => {
+    if (up !== v) return;
+    if (seen.some((m) => m.target === v.ask.firstElementChild)) follow(v);
+    v.row = rowOf(v.id) ?? v.row;
+    controls();
+    fill();
+  });
   for (const el of [T.deskEl, T.openEl]) v.watch.observe(el, { childList: true, subtree: true });
   v.keys = new AbortController();
   document.addEventListener('keydown', onKey, { signal: v.keys.signal });
@@ -349,12 +364,27 @@ function passOver(v, id, way) {
 // The words matched in a search are on this page.
 const pageOfMatch = (row) => row?.match?.page || 1;
 
+// The first question seen beside a paper leaves it on the page it was opened on; another turns it to its own.
+function follow(v) {
+  const asked = asking();
+  if (asked?.paper.id !== v.id) return;
+  if (!v.first.has(v.id)) v.first.set(v.id, asked.at);
+  else if (v.turned.has(v.id) || asked.at !== v.first.get(v.id)) {
+    v.turned.set(v.id, asked.page);
+    // A new question brings its page back, though the pages were turned since.
+    if (asked.at !== v.question && asked.page !== v.page) v.paged = '';
+  }
+  v.question = asked.at;
+}
+
 function picture(v, d) {
+  const at = T.at?.id === v.id ? T.at : null;
+  const target = v.turned.get(v.id) || at?.page || pageOfMatch(v.row);
   const shown = d && d.status !== 'processing' && d.cause !== 'locked' && d.pages > 0;
-  const key = `${v.id} ${d?.pages || 0} ${shown ? pageOfMatch(v.row) : d?.cause || d?.status || ''}`;
+  const key = `${v.id} ${d?.pages || 0} ${shown ? target : d?.cause || d?.status || ''}`;
   if (v.paged === key) return;
   v.paged = key;
-  const page = Math.min(pageOfMatch(v.row), d?.pages || 1);
+  const page = Math.min(target, d?.pages || 1);
   Object.assign(v, { page, showing: page, pages: shown ? d.pages : 0, coming: null, ahead: new Map() });
   const sheet = h('div', { class: 'l-view-paper', 'aria-hidden': 'true' });
   const pages = d?.pages || 0;
@@ -363,15 +393,13 @@ function picture(v, d) {
   paged(v);
   if (d?.cause === 'locked') sheet.append(padlock());
   if (!shown) return;
-  if (page === 1) {
-    const soft = standIn(v.id);
-    if (soft) sheet.append(soft);
-  }
+  const soft = page === 1 ? standIn(v.id) : at?.page === page && at.soft && h('img', { class: 'page-soft', alt: '', src: at.soft });
+  if (soft) sheet.append(soft);
   load1(sheet, srcOf(v, page));
   fetchAhead(v);
 }
 
-const srcOf = (v, page) => pageSrc(v.id, page, pageWidth(v.paper.clientWidth || 548));
+const srcOf = (v, page) => pageSrc(v.id, page, pageWidth(v.paper.querySelector('.l-view-paper')?.clientWidth || v.paper.clientWidth || 548));
 
 // The pages beside the one shown, so that they are there when they are turned to.
 function fetchAhead(v) {
@@ -591,8 +619,12 @@ function fill() {
     if (at) v.facts.querySelector(`[data-key="${at}"]`)?.focus({ preventScroll: true });
   }
   // The question of one that needs a look stands here too.
-  if (v.doc && v.doc.status === 'needs' && can('edit')) v.ask.append(note(v.doc, { at: 'view' }));
-  else homeNote(v);
+  if (v.doc && v.doc.status === 'needs' && can('edit')) {
+    const box = note(v.doc, { at: 'view' });
+    v.ask.append(box);
+    v.watch.observe(box, { childList: true });
+    if (!v.first.has(v.id)) follow(v);
+  } else homeNote(v);
 }
 
 function failed(v, d) {

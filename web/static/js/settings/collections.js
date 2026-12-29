@@ -1,6 +1,7 @@
 // Collections: the folders, and the rules that say what goes into which. Every change saves at once; the server holds
 // collections, their rules and who sees them under one version, so both lists are read again after each save.
 import { h } from '../dom.js';
+import { shortName } from '../names.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { face, folder, heap } from '../art.js';
@@ -364,7 +365,8 @@ export const panel = {
       if (!manage) return h('p', { class: 'openers' }, f.seen_by.join(', ') || 'Nobody');
       const who = [...people, ...invited].filter((x) => opens(x, f));
       const person = who.filter((x) => !x.invite).at(-1);
-      return h('div', { class: 'openers' }, who.slice(0, 6).map((x) => h('span', null, face(x, 's', { fly: false }), x.name.split(' ')[0])),
+      const names = [...people, ...invited].map((x) => x.name);
+      return h('div', { class: 'openers' }, who.slice(0, 6).map((x) => h('span', null, face(x, 's', { fly: false }), shortName(x.name, names))),
         who.length > 6 && h('span', null, `and ${who.length - 6} more`), !who.length && h('span', null, 'Nobody'),
         textButton('Change in People', () => p.go('users', person && String(person.id))));
     }

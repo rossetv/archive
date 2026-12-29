@@ -13,10 +13,11 @@ import (
 )
 
 // ThumbVariant and SmallThumbVariant name the two thumbnails among a blob's
-// derived files: a tile's and a list row's.
+// derived files: a tile's and a list row's. A name changes when a page comes to
+// be drawn differently, so that no picture drawn before is used again.
 const (
-	ThumbVariant      = "thumb"
-	SmallThumbVariant = "thumb240"
+	ThumbVariant      = "thumbnotes"
+	SmallThumbVariant = "thumbnotes240"
 	SmallThumbWidth   = limits.ThumbWidth / 2
 )
 

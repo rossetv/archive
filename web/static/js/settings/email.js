@@ -238,6 +238,7 @@ export const panel = {
       changed: () => {
         troubled();
         standing.draw();
+        drawLeftOut();
         // On a phone what is wrong stands above the button that found it.
         trouble?.scrollIntoView({ block: 'nearest' });
       },
@@ -256,13 +257,24 @@ export const panel = {
         now.set && h('div', { class: 'acts centre' }, text && parts.copyButton(ctx, text, 'Copy address'), button),
       ].filter(Boolean));
     };
-    const skipped = (seesAll && mail.recent_skipped) || [];
-    const many = skipped.length + (mail.recent_skipped_more || 0);
-    const leftOut = skipped.length > 0 && parts.fold(`${plural(many, 'email', 'emails')} left out this week`,
-      h('ul', null, skipped.map((x) => h('li', null, h('b', null, x.subject || '(no subject)'), h('span', null, `${x.from} · ${x.outcome} · ${when(x.at)}`))),
-        mail.recent_skipped_more ? h('li', null, h('span', null, `and ${mail.recent_skipped_more} more`)) : null));
-    if (leftOut) leftOut.classList.add('skipped');
-    left.append(box, came, address, ...(leftOut ? [leftOut] : []));
+    // Drawn anew after a check, which may have left something out.
+    let leftOut;
+    const drawLeftOut = () => {
+      const m = data.mail;
+      const skipped = (seesAll && m.recent_skipped) || [];
+      const open = Boolean(leftOut?.open);
+      leftOut?.remove();
+      leftOut = null;
+      if (!skipped.length) return;
+      leftOut = parts.fold(`${plural(skipped.length + (m.recent_skipped_more || 0), 'email', 'emails')} left out this week`,
+        h('ul', null, skipped.map((x) => h('li', null, h('b', null, x.subject || '(no subject)'), h('span', null, `${x.from} · ${x.outcome} · ${when(x.at)}`))),
+          m.recent_skipped_more ? h('li', null, h('span', null, `and ${m.recent_skipped_more} more`)) : null));
+      leftOut.classList.add('skipped');
+      leftOut.open = open;
+      left.append(leftOut);
+    };
+    left.append(box, came, address);
+    drawLeftOut();
 
     let trouble;
     const troubled = () => {

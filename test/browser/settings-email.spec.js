@@ -199,6 +199,17 @@ test('a look at another provider keeps the name of one’s own server', async ({
   await expect(server).toHaveValue(own);
 });
 
+test('what a check left out is listed at once', async ({ page }) => {
+  let skipped = [];
+  await inbox(page, (mail) => { mail.recent_skipped = skipped; });
+  await open(page);
+  await expect(panel(page).getByRole('button', { name: 'Check now' })).toBeVisible();
+  await expect(panel(page).getByText(/left out this week/)).toHaveCount(0);
+  skipped = [{ at: '2026-03-01T12:00:00Z', from: 'someone@example.com', subject: 'Minutes', outcome: 'held' }];
+  await press(page, 'Check now');
+  await expect(panel(page).getByText('1 email left out this week')).toBeVisible();
+});
+
 test('adding an address is not offered to someone who cannot see every collection', async ({ page }) => {
   await page.route('**/api/me', async (route) => {
     const response = await route.fetch();

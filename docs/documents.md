@@ -36,11 +36,15 @@ When Archive is not sure or can hardly read a scan, the document needs a look: a
 
 A paper with no date of its own is filed without one, under **No date**, with no question; one the AI is unsure of for another reason still needs a look. Archive asks for a date only when it read one it can't use, such as 31 February, or isn't sure of the one it chose. If it was unsure whether a date on the paper is its own, and took none, the paper's **History** names those it weighed, and **Undo** there asks you.
 
+A date in figures, such as 04/02/2022, may be 4 February or 2 April. Archive asks which, once for each sender and the words printed on the date's line, such as "Received … by post". Your answer also files that sender's other papers that wait only for this, and later ones follow it. A message says how many, and its **Undo**, or **Back** in **Activity**, takes back all of it, except papers changed since. If you later give that paper the other date, **Take them back** makes the others wait again and leaves that paper as it is. Papers already filed stay as they are. You are asked each time where the line holds nothing but the date, where another answer or paper of that sender shows the opposite order, or where the paper itself may have the other date in words with the year last, such as 2 April 2022 or 2 de abril de 2022, or has it as 2022-04-02.
+
+In **Activity**, point at an answer to see the page it was read on, marked where Archive knows the place; on a touch screen, press the page number beside it (**Show** on a one-page paper). A line under the answers names those the paper doesn't print, as a type may not be, and those Archive can't show the place of. **Back** asks the question before again, and takes back a paper already filed.
+
 Or open the document: its questions are with its details, and where Archive knows where it read an answer, a frame on the page shows it. On a phone a question is one line above the tabs; press **Answer** for the answers, one question at a time.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/review-dark.webp">
-  <img alt="A paper grown large in Activity: its page with the sender marked, and beside it the question who it is from, the answers as buttons and the paper’s details" src="images/review-light.webp">
+  <img alt="A paper grown large in Activity: the pointer rests on the answer Form, so the paper shows page 3 with the words Booking form marked; beside it the question what kind of paper it is, the answers as buttons, the paper’s details, Back and Skip" src="images/review-light.webp">
 </picture>
 
 ## Filing
@@ -113,8 +117,9 @@ Turn on **Account**, and the letters a provider sends about one account come tog
 
 - Spaces, dashes, dots and capitals make no difference: `1234-5678` is the same ID.
 - An account is named after its sender until you give it a name of your own.
-- When the AI cannot tell which account a letter is for, say because it prints two numbers, you are asked. An IBAN and the account number in it are not two, nor is its sort code where it fits only one IBAN. Answer **Both, it is one account** and either number finds it from then on.
+- When the AI cannot tell which account a letter is for, say because it prints two numbers, you are asked. An IBAN and the account number in it are not two, nor is its sort code where it fits only one IBAN. A letter that prints only that account number goes to the account with the IBAN; where two IBANs end in it, you are asked. Answer **Both, it is one account** and either number finds it from then on.
 - A new ID is kept only if the document prints it. A known ID goes to the AI provider only with a document that prints it, unless you also wrote it into a rule or kept it as a name in another list.
+- One account that is already there twice, once by its IBAN and once by its number, stays so until you merge the two on **Account**'s page.
 - An account has a wrong ID? On **Account**'s page, press the account and remove the ID under **Its numbers**, after **Add a number** for the right one if it is the only one (you need to see every collection). Documents that print it move to an account of their own; merge the two to go back.
 
 ### Limits

@@ -100,7 +100,7 @@ func main() {
 	flag.StringVar(&o.model, "model", "gpt-5-mini", "OpenAI model that files documents; one with a known price, such as gpt-6-luna, shows costs")
 	flag.StringVar(&o.rules, "rules", "", "add numbered rules, two collection rules and an attribute, checked: change, merge or ask (how the clash about amounts is settled), same (two near-duplicates), three (three rules in one clash) or cantwork (a clash and a rule that can't work)")
 	flag.BoolVar(&o.board, "board", false, "make the household that Settings is looked at with, instead of the usual one: Alex, Sam, Robin and someone invited, collections, groups, instructions, emails and what Claude did")
-	flag.BoolVar(&o.desk, "desk", false, "make the household that Activity is looked at with: that of -board, with six papers that wait for an answer, three held emails and changes of the last few days")
+	flag.BoolVar(&o.desk, "desk", false, "make the household that Activity is looked at with: that of -board, with eight papers that wait for an answer (two of several pages), three held emails and changes of the last few days")
 	flag.BoolVar(&o.household, "household", false, "make the household the Library is looked at with, instead of the usual one: 148 papers in five folders, three of them with a question")
 	flag.BoolVar(&o.few, "few", false, "like -household with twenty papers, two folders and two piles")
 	flag.BoolVar(&o.noPiles, "no-piles", false, "with -few, no three papers alike")
@@ -276,6 +276,7 @@ func run(o options) {
 	}
 	must(os.WriteFile(filepath.Join(samples, "duplicate-of-seeded.pdf"), duplicate, 0o600))
 	bigPDF(filepath.Join(samples, bigSample))
+	writeStamped(samples)
 	if o.desk {
 		lib.writeDeskScan(ctx, samples)
 	}

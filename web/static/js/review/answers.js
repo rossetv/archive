@@ -31,8 +31,12 @@ export const settles = (d) => !d.waiting && d.reason !== PROVIDER_DOWN && !(d.fi
 
 export function askOf(field) {
   if (ASK[field]) return ASK[field];
-  if (field === 'tag') return `What are the ${labelFor(field)}?`;
-  if (isAdded(field) && attributeOf(field).kind === 'id') return `Which ${wordFor(field)} is it for?`;
+  if (field === 'tag') return `Which ${wordFor(field)} fit it?`;
+  const kind = isAdded(field) ? attributeOf(field).kind : null;
+  if (kind === 'id') return `Which ${wordFor(field)} is it for?`;
+  // One called by what it is says it once.
+  if ((kind === 'amount' || kind === 'date') && labelFor(field).toLowerCase() === kind) return `What is the ${kind}?`;
+  if (kind === 'amount' || kind === 'date') return `What ${kind} goes under “${labelFor(field)}”?`;
   // The household may call it anything, several things included, so no word here agrees with the name.
   return `What goes under “${labelFor(field)}”?`;
 }
@@ -42,6 +46,23 @@ export const labelOf = (q, at, of) => labelFor(q.field) + (of > 1 ? `, ${at + 1}
 
 // What an answer is sent as: an account goes by its ID, though it is written with its provider.
 export const valueOf = (c) => c.id ?? c.value;
+
+// Where on the paper a value was read: the one with its place on the page before one of which only the page is known.
+export function placeOfValue(q, value) {
+  const meant = String(value ?? '').split('\n');
+  const read = [q.guess, ...(q.people ?? []), ...(q.others ?? [])].filter((c) => c?.page && meant.includes(String(valueOf(c))));
+  return read.find((c) => c.box) ?? read[0] ?? null;
+}
+
+// Whether an answer was worked out from the whole paper, which need not print it. One that Archive was not asked about,
+// such as a name much used here, is not said to be.
+export const notPrinted = (q, value) => everyOf(q, value, (c) => c.place === 'not_printed');
+
+// Whether Archive offered an answer and knows nothing of where on the paper it was read.
+export const unplaced = (q, value) => everyOf(q, value, (c) => !c.place) && !placeOfValue(q, value);
+
+const everyOf = (q, value, is) => String(value ?? '').split('\n').every((name) => [q.guess, ...(q.people ?? []), ...(q.others ?? [])]
+  .some((c) => c && String(valueOf(c)) === name && is(c)));
 
 const candidates = (q) => [q.guess, ...(q.others ?? [])].filter(Boolean);
 
@@ -84,7 +105,8 @@ export function composed(doc, q, how, name) {
 }
 
 // The value it has, what else the document suggests, and for a field with few values those most used here.
-export function choices({ doc, known }, q) {
+// was: what the person had answered before, where it is asked again.
+export function choices({ doc, known }, q, was) {
   if (isAdded(q.field) && attributeOf(q.field).kind === 'id') return candidates(q).map(valueOf);
   const now = current(doc, q.field);
   const all = [];
@@ -93,6 +115,7 @@ export function choices({ doc, known }, q) {
   // Several are offered together first, then each alone.
   if (isMany(q.field) && namesIn(now).length > 1) namesIn(now).forEach(add);
   candidates(q).forEach((c) => add(c.value));
+  if (was) add(was);
   for (const name of known[q.field] || []) if (all.length < MOST) add(name);
   return all;
 }
@@ -106,20 +129,21 @@ function printedIds(q) {
 
 // The answers as buttons, the likeliest first. Only the likeliest stands out and is what Enter gives: of the rest
 // nobody has said which is right. pick(value, event) takes one; other(event, replace) asks for one that is not here.
-export function answerButtons(data, q, { collections, pick, other, small }) {
+// was: the answer given before, if any, which is offered again.
+export function answerButtons(data, q, { collections, pick, other, small, was }) {
   const chip = (text, value, more, onclick = (e) => pick(value, e)) => h('button', { type: 'button', class: ['chip', small && 'small', more && 'outline'], onclick, 'data-value': more ? null : value }, h('span', { class: 't' }, text));
   const main = (text, onclick, value) => h('button', { type: 'button', class: ['btn primary', small && 'small'], onclick, 'data-main': true, 'data-value': value }, text);
   const [field, now] = [q.field, current(data.doc, q.field)];
   if (field === 'collection') {
     const mine = collections.find((c) => c.id === now);
-    return [mine && main(`Keep in ${mine.name}`, (e) => pick(now, e)), ...collections.filter((c) => c !== mine).map((c) => chip(c.name, c.id))];
+    return [mine && main(`Keep in ${mine.name}`, (e) => pick(now, e), now), ...collections.filter((c) => c !== mine).map((c) => chip(c.name, c.id))];
   }
   const kind = isAdded(field) ? attributeOf(field).kind : null;
   const [another, first] = boxLabels(field);
   // Several names can be added to, and a lone one the document holds can be replaced as well.
   const adds = joinable(field) && namesIn(likeliest(data.doc, q)).length > (now ? 0 : 1);
   const lone = adds && namesIn(now).length === 1;
-  const all = choices(data, q);
+  const all = choices(data, q, was);
   // A document's own page, whose buttons are small, puts forward only what is in the document.
   const likely = (small ? onDocument : likeliest)(data.doc, q);
   const written = (v) => (kind === 'id' ? candidates(q).find((c) => valueOf(c) === v).value : shown(field, v));

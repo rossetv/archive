@@ -835,6 +835,9 @@ func (s *Store) Get(ctx context.Context, p authz.Principal, id int64) (api.Docum
 	if resp.History, err = s.history(ctx, p, id); err != nil {
 		return api.DocumentResponse{}, err
 	}
+	if resp.DateOrder, err = s.dateOrder(ctx, p, id); err != nil {
+		return api.DocumentResponse{}, err
+	}
 	return resp, nil
 }
 
@@ -1170,6 +1173,12 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 			e.What = describeAttribute(log.attrs.Word(h.field), a, h.old, h.new)
 		} else {
 			e.What = describe(e.Kind, h.field, h.old, h.new)
+		}
+		switch {
+		case h.note != "" && h.field == "confirmed":
+			e.What = h.note // nobody looked at it
+		case h.note != "":
+			e.What += ". " + h.note
 		}
 		// Claude gives no answer of its own: with the mark there before, it took one back.
 		if h.via && SamePeople(h.field, h.old, h.new) {

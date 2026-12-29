@@ -1,6 +1,7 @@
 // What lies where on the desk, for whom, and the line at the top right that says what needs them.
 import { h } from '../dom.js';
 import { load } from '../activity.js';
+import { icon } from '../icons.js';
 import { reviewable } from '../review/pile.js';
 import { came } from './came.js';
 import { changed } from './changed.js';
@@ -54,6 +55,7 @@ export function drawDesk(own) {
   const letters = lettersOf(mine);
   const rules = rulesOf(mine);
   const lies = pile.lies();
+  const back = pile.canGoBack();
   const papers = lies === 'mine' ? reviewable(data.needs_look_causes, data.needs_look_total, ctx.can) : 0;
   const place = mine.stands = inPlace({ lies, rules: rules.length, letters: letters.length, broken: data.warnings.length, fresh: data.new, stale });
   const beside = letters.length > 0 && place !== 'letters';
@@ -68,7 +70,9 @@ export function drawDesk(own) {
     head(line(papers, letters.length, rules.length, lies)),
     h('div', { class: 'dk-top', 'data-box': '', 'data-key': 'top' },
       h('div', { class: `dk-main dk-has-${place}`, 'data-box': '', 'data-key': 'main' },
-        own.isConnected ? h('div', { 'data-own': '', 'data-key': 'pile' }) : own, main()),
+        own.isConnected ? h('div', { 'data-own': '', 'data-key': 'pile' }) : own, main(),
+        // Once no paper waits, the way back to the last one answered stands where the pile lay.
+        back && place !== 'pile' && h('button', { type: 'button', class: 'btn ghost dk-back', 'data-key': 'back', 'data-f': 'back', onclick: pile.goBack }, icon('chevron-left', 's'), 'Back to the last paper')),
       h('div', { class: 'dk-side', 'data-box': '', 'data-key': 'side' }, came(),
         low.length > 0 && h('div', { class: 'dk-low', 'data-box': '', 'data-key': 'low' }, low))));
 }

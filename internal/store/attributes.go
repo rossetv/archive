@@ -936,6 +936,11 @@ func (e *editor) restoreOne(d *docState, a attributes.Attribute, t accountRef) e
 				return err
 			}
 		}
+		if owner == 0 {
+			if err := e.giveBack(a, t); err != nil {
+				return err
+			}
+		}
 		to, err := e.join(a, []string{t.Name})
 		if err != nil {
 			return err
@@ -971,6 +976,27 @@ func (e *editor) restoreOne(d *docState, a attributes.Attribute, t accountRef) e
 	return e.setOne(d.id, a, r.ID, "")
 }
 
+// giveBack puts an ID that undoing took off its account back on it, while that
+// is there. One a person removed was never added by a change since undone.
+func (e *editor) giveBack(a attributes.Attribute, t accountRef) error {
+	var taught bool
+	err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history h, json_each(h.new, '$.joined') j
+		WHERE h.field = ? AND h.undone_at IS NOT NULL AND h.new ->> 'id' = ? AND j.value = ?)`, a.Key, t.ID, t.Name).Scan(&taught)
+	if err != nil || !taught {
+		return err
+	}
+	was, err := e.follow(a, t.nameRef)
+	if err != nil {
+		return err
+	}
+	if _, err := e.refFor(a.Source().Values, sql.NullInt64{Int64: was.ID, Valid: true}); errors.Is(err, sql.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return e.addID(a, was.ID, t.Name)
+}
+
 // restoreList gives the document the recorded values again, following renames
 // and merges.
 func (e *editor) restoreList(d *docState, a attributes.Attribute, l ListField, list []nameRef) error {
@@ -992,11 +1018,15 @@ func (e *editor) restoreList(d *docState, a attributes.Attribute, l ListField, l
 }
 
 // letGo is the IDs that the batch of the entry hid added, which only one of its
-// entries may name.
+// entries may name, and the ID this document prints that another added to the
+// account and, undone since, left there because this one printed it.
 func (e *editor) letGo(hid int64) ([]string, error) {
-	rows, err := e.tx.QueryContext(e.ctx, `SELECT o.new FROM history h
+	rows, err := e.tx.QueryContext(e.ctx, `SELECT o.new, 0, '' FROM history h
 		JOIN history o ON o.id = h.id OR o.batch = h.batch AND o.field = h.field
-		WHERE h.id = ? AND instr(o.new, '"joined":') > 0`, hid)
+		WHERE h.id = ? AND instr(o.new, '"joined":') > 0
+		UNION ALL SELECT o.new, 1, COALESCE(h.new ->> 'printed', '') FROM history h
+		JOIN history o ON o.field = h.field AND o.id <> h.id AND o.undone_at IS NOT NULL AND o.new ->> 'id' = h.new ->> 'id'
+		WHERE h.id = ? AND instr(o.new, '"joined":') > 0`, hid, hid)
 	if err != nil {
 		return nil, err
 	}
@@ -1004,10 +1034,16 @@ func (e *editor) letGo(hid int64) ([]string, error) {
 	var out []string
 	for rows.Next() {
 		var new sql.NullString
-		if err := rows.Scan(&new); err != nil {
+		var printed string
+		var earlier bool
+		if err := rows.Scan(&new, &earlier, &printed); err != nil {
 			return nil, err
 		}
-		out = append(out, joinedOf(new)...)
+		ids := joinedOf(new)
+		if earlier {
+			ids = slices.DeleteFunc(ids, func(id string) bool { return idmatch.Norm(id) != idmatch.Norm(printed) })
+		}
+		out = append(out, ids...)
 	}
 	return out, rows.Err()
 }

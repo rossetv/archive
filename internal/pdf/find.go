@@ -9,6 +9,8 @@ import (
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/references"
 	"github.com/klippa-app/go-pdfium/requests"
+
+	"github.com/rossetv/archive/internal/wholeword"
 )
 
 // deviceSide is the size of the square a found text is placed on, which gives
@@ -16,9 +18,9 @@ import (
 const deviceSide = 10000
 
 // Find returns where the first occurrence of text stands on page n (1-based),
-// in fractions of the page from its top left, ignoring case. A text that runs
-// over two lines is placed on the first. ok is false when the text layer does
-// not hold it, as on a scan.
+// in fractions of the page from its top left, as wholeword finds it. A text that
+// runs over two lines is placed on the first. ok is false when the text layer
+// does not hold it whole, as on a scan.
 func (d *Doc) Find(ctx context.Context, n int, text string) (x, y, w, h float64, ok bool, err error) {
 	a, err := d.use(ctx, request{Op: opFind, Page: n, Find: text})
 	return a.Box[0], a.Box[1], a.Box[2], a.Box[3], a.Found, err
@@ -30,14 +32,7 @@ func find(p pdfium.Pdfium, pg requests.Page, text string) (found [4]float64, ok 
 		return found, false, fmt.Errorf("pdf: text page: %w", err)
 	}
 	defer func() { _, _ = p.FPDFText_ClosePage(&requests.FPDFText_ClosePage{TextPage: tp.TextPage}) }()
-	// PDFium matches a space against a line break, but not a line break itself.
-	at, length, ok, err := search(p, tp.TextPage, strings.Join(strings.Fields(text), " "))
-	// Any one of the value's hyphens may be the one that ends a line.
-	for i := 0; i < len(text) && !ok && err == nil; i++ {
-		if text[i] == '-' {
-			at, length, ok, err = search(p, tp.TextPage, strings.Join(strings.Fields(text[:i]+brokenWord+text[i+1:]), " "))
-		}
-	}
+	at, length, ok, err := search(p, tp.TextPage, text)
 	if err != nil || !ok {
 		return found, false, err
 	}
@@ -77,29 +72,28 @@ func find(p pdfium.Pdfium, pg requests.Page, text string) (found [4]float64, ok 
 	return found, true, nil
 }
 
-// brokenWord is what pdfium's search holds in place of a hyphen that ends a
-// line.
-const brokenWord = "\ufffe"
-
-// search is the first place of text on a text page, as the index and number of
-// its characters.
+// search is the first place where text stands whole on a text page, as the index
+// and number of its characters.
 func search(p pdfium.Pdfium, tp references.FPDF_TEXTPAGE, text string) (at, length int, ok bool, err error) {
-	s, err := p.FPDFText_FindStart(&requests.FPDFText_FindStart{TextPage: tp, Find: text})
+	count, err := p.FPDFText_CountChars(&requests.FPDFText_CountChars{TextPage: tp})
 	if err != nil {
 		return 0, 0, false, fmt.Errorf("pdf: find: %w", err)
 	}
-	defer func() { _, _ = p.FPDFText_FindClose(&requests.FPDFText_FindClose{Search: s.Search}) }()
-	next, err := p.FPDFText_FindNext(&requests.FPDFText_FindNext{Search: s.Search})
-	if err != nil || !next.GotMatch {
-		return 0, 0, false, err
+	var page strings.Builder
+	var chars []int // the index of the character each byte of page is of
+	for i := range count.Count {
+		c, err := p.FPDFText_GetUnicode(&requests.FPDFText_GetUnicode{TextPage: tp, Index: i})
+		if err != nil {
+			return 0, 0, false, fmt.Errorf("pdf: find: %w", err)
+		}
+		n, _ := page.WriteRune(rune(c.Unicode)) //nolint:gosec // a code point, and a bad one reads as U+FFFD
+		for range n {
+			chars = append(chars, i)
+		}
 	}
-	i, err := p.FPDFText_GetSchResultIndex(&requests.FPDFText_GetSchResultIndex{Search: s.Search})
-	if err != nil {
-		return 0, 0, false, err
+	from, to, ok := wholeword.New(page.String()).Find(text)
+	if !ok {
+		return 0, 0, false, nil
 	}
-	n, err := p.FPDFText_GetSchCount(&requests.FPDFText_GetSchCount{Search: s.Search})
-	if err != nil {
-		return 0, 0, false, err
-	}
-	return i.Index, n.Count, true, nil
+	return chars[from], chars[to-1] - chars[from] + 1, true, nil
 }

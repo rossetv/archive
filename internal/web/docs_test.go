@@ -809,15 +809,16 @@ func TestReviewMarksWhereAValueStandsOnAPDF(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'retry', doubt = 1, title = 'Water bill', sha256 = ?,
-		doubts = '[{"field":"title","why":"cut off"}]' WHERE id = ?`, sha, e.AlexDoc)
-	e.exec(t, `INSERT OR REPLACE INTO pages (document_id, page, text, source) VALUES (?, 1, 'Water bill', 'layer')`, e.AlexDoc)
+		doubts = '[{"field":"title","why":"cut off","printed":"Water bill"}]' WHERE id = ?`, sha, e.AlexDoc)
+	e.exec(t, `INSERT OR REPLACE INTO pages (document_id, page, text, source) VALUES (?, 1, 'Water bill', 'ai')`, e.AlexDoc)
 	var r api.ReviewResponse
 	rec := e.call(e.Alex, "GET", alexDocPath(e.sweepFixture, "/review"), nil)
 	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil || len(r.Doubts) != 1 || r.Doubts[0].Guess == nil {
 		t.Fatalf("review: %d %s", rec.Code, rec.Body)
 	}
-	if b := r.Doubts[0].Guess.Box; b == nil || b.W <= 0 || b.Y > 0.2 {
-		t.Errorf("box = %+v", b)
+	// The file's own words place the value, so it is not told as a scan's.
+	if g := r.Doubts[0].Guess; g.Box == nil || g.Box.W <= 0 || g.Box.Y > 0.2 || g.Place != "" {
+		t.Errorf("box = %+v, place %q", g.Box, g.Place)
 	}
 }
 

@@ -416,3 +416,20 @@ func TestAnAccountIsFoundByItsIDHoweverThatIsSpaced(t *testing.T) {
 		t.Errorf("%+v %v", got, err)
 	}
 }
+
+// A number at the end of an account's IBAN files a paper on it without being
+// one of its IDs, and Settings lists it from the paper.
+func TestAnIDOnlyADocumentPrintsCanBeSplitOff(t *testing.T) {
+	s, d := accountsSetup(t)
+	run(t, d, `UPDATE document_values SET printed = '00 99 88 77' WHERE document_id = 1`)
+	var printed *taxonomy.PrintedIDError
+	if err := s.RemoveID(ctx, admin, "account", 1, "00998877"); !errors.As(err, &printed) {
+		t.Fatalf("removing it: %v", err)
+	}
+	if err := s.SplitID(ctx, admin, "account", 1, "00998877"); err != nil {
+		t.Fatal(err)
+	}
+	if got := held(t, d); !strings.HasPrefix(got, "1=1234 5678 1=AE-20417 ") || !strings.Contains(got, "=00 99 88 77 ") || !strings.Contains(got, " 1:4:00 99 88 77") {
+		t.Errorf("after the split: %s", got)
+	}
+}

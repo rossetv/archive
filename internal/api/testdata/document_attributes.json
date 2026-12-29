@@ -17,5 +17,6 @@
     {"key": "about", "kind": "one", "refs": [{"id": 9, "name": "Boiler"}]},
     {"key": "number", "kind": "text", "text": "AE-20417"}
   ],
-  "see_all": {"account": 14, "about": 3}
+  "see_all": {"account": 14, "about": 3},
+  "date_order": {"day_first": true, "others": 6, "batch": "3f9a0c5de1b2476a8c0d11e2"}
 }

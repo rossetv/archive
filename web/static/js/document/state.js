@@ -6,7 +6,7 @@ import { draw, load } from '../document.js';
 import { DOUBT, whenBack, late } from '../review/pile.js';
 import { withPicks } from './callout.js';
 import { refuseMoved } from '../review/step.js';
-import { saidSaved } from './actions.js';
+import { asBefore, saidSaved } from './actions.js';
 
 export let st = null;
 export const setState = (next) => { st = next; };
@@ -210,7 +210,9 @@ export function patch(body, key, typed, seen, words) {
   let was = seen;
   // The history entries the save wrote, as its answer names them: none for one that found all as typed already.
   let wrote;
+  let before;
   const send = (opts) => {
+    before = asBefore(mine.doc);
     const all = seen === undefined ? body : { ...body, seen: { attributes: { [key]: was ?? textOf(mine.doc, key) } } };
     const unseen = {};
     const full = withPicks(mine, all, key, typed, unseen);
@@ -227,7 +229,7 @@ export function patch(body, key, typed, seen, words) {
     });
   };
   const field = kind === 'tag' ? 'tags' : kind || key;
-  return save(key, typed, send, (doc) => holds(doc, key, typed, id), (doc) => saidSaved(mine, doc, wrote, field, words));
+  return save(key, typed, send, (doc) => holds(doc, key, typed, id), (doc) => saidSaved(mine, doc, wrote, field, words, before));
 }
 
 export function pill() {

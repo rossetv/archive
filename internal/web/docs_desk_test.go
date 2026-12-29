@@ -149,6 +149,9 @@ func TestDeskComingAndFolders(t *testing.T) {
 	date(second, "due", "2026-07-01")
 	date(gone, "due", "2026-05-31")
 	date(off, "expires", "2026-07-02")
+	// A year on to the day is the last that is told of.
+	date(off, "due", "2027-06-01")
+	date(off, "a100", "2027-06-02")
 	// A locked file has no first page to show.
 	e.exec(t, `UPDATE documents SET status = 'needs_look', reason = 'Password protected', doc_date = '2027-01-01' WHERE id = ?`, gone)
 	other := e.paper(t, e.Alex, e.SamCol, "Alex's own letter in a folder of Sam's", "", 0, 0)
@@ -162,8 +165,9 @@ func TestDeskComingAndFolders(t *testing.T) {
 		fmt.Sprintf("2026-06-01 Appointment %d Dentist letter", first),
 		fmt.Sprintf("2026-07-01 Due %d Car insurance renewal", second),
 		fmt.Sprintf("2026-08-01 Due %d Dentist letter", first),
+		fmt.Sprintf("2027-06-01 Due %d Passport", off),
 	}
-	if !slices.Equal(got, want) || desk.ComingTotal != 3 {
+	if !slices.Equal(got, want) || desk.ComingTotal != 4 {
 		t.Errorf("coming %d:\n%s", desk.ComingTotal, strings.Join(got, "\n"))
 	}
 	// Alex's own paper counts, but the folder it lies in is not one of theirs.

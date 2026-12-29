@@ -8,7 +8,7 @@ On a phone, **Trash** and **Settings** are under your initials.
 
 ## Browse
 
-The **Library** is a desk. Its tray holds the papers that have just come in and a question on a note; press an answer. **Coming up** shows the next dates from today on, by Due, Expires or a date attribute of your own, where one is on: three at first, and **All** shows up to 50 (on a phone, swipe through them). There are folders, one per collection, faces for people, **All … papers, newest first**, and a search field at the foot.
+The **Library** is a desk. Its tray holds the papers that have just come in and a question on a note; press an answer. **Coming up** shows the next dates, from today to 12 months ahead, by Due, Expires or a date attribute of your own, where one is on: three at first, and **All** shows up to 50 (on a phone, swipe through them). There are folders, one per collection, faces for people, **All … papers, newest first**, and a search field at the foot.
 
 Press a folder or a face for its papers: one-offs, and regular post in piles. A pile is three or more papers of one sender and type whose titles are alike but for their date; Archive makes piles by itself, and a pile opens newest first. **Put away** brings back the desk. What is open holds still: papers that come in meanwhile are counted in its heading at once, and shown when you next open it.
 

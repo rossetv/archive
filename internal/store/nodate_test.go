@@ -165,8 +165,8 @@ func TestNoDateIsNotUndoneWhilePagesAreUnread(t *testing.T) {
 	if err != nil || doc.History[0].CanUndo {
 		t.Errorf("Undo is offered, %v", err)
 	}
-	if _, err := s.Undo(ctx, boss, 900); !errors.Is(err, ErrInvalid) {
-		t.Errorf("Undo = %v, want ErrInvalid", err)
+	if _, err := s.Undo(ctx, boss, 900); !errors.Is(err, refusedMovedOn) {
+		t.Errorf("Undo = %v, want %v", err, refusedMovedOn.sentence)
 	}
 }
 

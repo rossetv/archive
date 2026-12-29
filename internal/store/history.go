@@ -136,7 +136,7 @@ func (d docLog) refuse(p authz.Principal, h logged) error {
 		return refusedReplaced
 	}
 	if _, ok := readNoDateNote(h.field, h.new); ok && !d.asksAgain() {
-		return invalid("this document has moved on since")
+		return refusedMovedOn
 	}
 	if h.field == "collection" && h.old.Valid {
 		var to nameRef

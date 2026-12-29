@@ -62,8 +62,38 @@ func sameAccount(a, b string) bool {
 	if isIBAN(x) && len(x) == 22 && (x[:2] == "GB" || x[:2] == "IE") && x[8:14] == y {
 		return true
 	}
-	y = strings.TrimLeft(y, "0")
-	return isIBAN(x) && len(y) >= 6 && strings.Trim(y, "0123456789") == "" && strings.HasSuffix(x, y)
+	return endsIn(x, y)
+}
+
+// endsIn reports whether number is the account number at the end of iban.
+func endsIn(iban, number string) bool {
+	number = strings.TrimLeft(number, "0")
+	return isIBAN(iban) && len(number) >= 6 && strings.Trim(number, "0123456789") == "" && strings.HasSuffix(iban, number)
+}
+
+// fits lists the known accounts that id is another writing of, an IBAN for the
+// number at its end or the number for the IBAN, each with its first such ID. Six
+// digits alone may be a sort code, so they are no account.
+func (b idBook) fits(id string) (out []choice) {
+	x := bare(id)
+	whole := isIBAN(x)
+	banked := map[int64]bool{} // the accounts with an IBAN, another than id
+	for _, known := range b.ids {
+		if isIBAN(bare(known)) {
+			banked[b.owner[idmatch.Norm(known)]] = true
+		}
+	}
+	for _, known := range b.ids {
+		value, y := b.owner[idmatch.Norm(known)], bare(known)
+		ok := len(x) > 6 && endsIn(y, x)
+		if whole {
+			ok = !banked[value] && len(y) > 6 && endsIn(x, y)
+		}
+		if ok && !slices.ContainsFunc(out, func(c choice) bool { return c.value == value }) {
+			out = append(out, choice{value, known})
+		}
+	}
+	return out
 }
 
 // bare is the letters and digits of an ID.

@@ -25,6 +25,7 @@ const (
 	whyTwo     = "Two numbers are printed on it."
 	whySeveral = "Several numbers are printed on it."
 	whyNear    = "It is one character off one you have."
+	whyFits    = "Its number fits more than one account."
 	whyMisread = store.ReasonMisread // whyNear without telling of the known account
 	whyDigits  = "Its check digits do not add up."
 	whySender  = store.ReasonOtherSender
@@ -38,7 +39,7 @@ func StoredReason(why string) string {
 	switch why {
 	case whyNear:
 		return whyMisread
-	case whySender:
+	case whySender, whyFits:
 		return whyCheck
 	}
 	return why
@@ -84,7 +85,7 @@ type idBook struct {
 
 func readIDs(ctx context.Context, q db.Queryer, x attributes.Attribute) (idBook, error) {
 	b := idBook{owner: map[string]int64{}, shown: map[string]string{}}
-	rows, err := q.QueryContext(ctx, `SELECT norm, value_id, shown FROM attribute_ids WHERE attribute_id = ?`, x.ID)
+	rows, err := q.QueryContext(ctx, `SELECT norm, value_id, shown FROM attribute_ids WHERE attribute_id = ? ORDER BY value_id, norm`, x.ID)
 	if err != nil {
 		return b, err
 	}
@@ -158,7 +159,16 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 		main = v.IDs[0]
 	}
 	ids := oneEach(v.IDs)
-	of := func(id string) choice { return choice{c.book.owner[idmatch.Norm(id)], id} }
+	// An ID that is not known is the one known account it is another writing of.
+	of := func(id string) choice {
+		value, known := c.book.owner[idmatch.Norm(id)]
+		if !known {
+			if fit := c.book.fits(id); len(fit) == 1 {
+				value = fit[0].value
+			}
+		}
+		return choice{value, id}
+	}
 	add := func(more ...choice) {
 		for _, m := range more {
 			if m.id != "" && !slices.ContainsFunc(offers, func(o choice) bool {
@@ -166,6 +176,13 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 			}) {
 				offers = append(offers, m)
 			}
+		}
+	}
+
+	// One that the paper prints in another writing counts beside those it prints.
+	if _, exact := c.book.owner[idmatch.Norm(main)]; !exact && len(c.known) > 0 && idmatch.Printed(text.all, main) {
+		if m := of(main); m.value != 0 && !slices.ContainsFunc(c.known, func(k choice) bool { return k.value == m.value }) {
+			c.known = append(slices.Clip(c.known), m)
 		}
 	}
 
@@ -191,8 +208,12 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 		if err != nil {
 			return choice{}, "", nil, err
 		}
+		fit := c.book.fits(main)
 		otherKnown := slices.ContainsFunc(v.IDs[1:], func(id string) bool { return of(id).value != 0 })
 		switch {
+		case len(fit) > 1:
+			why = whyFits
+			add(fit...)
 		case near.value != 0 || near.id != "":
 			why = whyMisread
 			if near.value != 0 {
@@ -346,6 +367,13 @@ func (a *applier) accountRef(x attributes.Attribute, value int64, printed string
 	}{value, name, printed}), nil
 }
 
+// addID puts the ID on its account, unless an account has it already.
+func (a *applier) addID(x attributes.Attribute, c choice) error {
+	_, err := a.tx.ExecContext(a.ctx, `INSERT OR IGNORE INTO attribute_ids (attribute_id, norm, value_id, shown) VALUES (?, ?, ?, ?)`,
+		x.ID, idmatch.Norm(c.id), c.value, c.id)
+	return err
+}
+
 // setAccount puts the document on the chosen account, making it when new; the
 // zero choice takes the document off any.
 func (a *applier) setAccount(x attributes.Attribute, c choice) error {
@@ -356,12 +384,18 @@ func (a *applier) setAccount(x attributes.Attribute, c choice) error {
 	if c.id == "" && old == nil {
 		return nil
 	}
+	// A known account learns the IBAN a paper gives it, so that no other IBAN
+	// ending in the same number joins it.
+	if c.value != 0 && isIBAN(bare(c.id)) {
+		if err := a.addID(x, c); err != nil {
+			return err
+		}
+	}
 	if c.id != "" && c.value == 0 {
 		if c.value, err = attributes.Upsert(a.ctx, a.tx, x, c.id); err != nil {
 			return err
 		}
-		if _, err := a.tx.ExecContext(a.ctx, `INSERT OR IGNORE INTO attribute_ids (attribute_id, norm, value_id, shown) VALUES (?, ?, ?, ?)`,
-			x.ID, idmatch.Norm(c.id), c.value, c.id); err != nil {
+		if err := a.addID(x, c); err != nil {
 			return err
 		}
 	}

@@ -55,7 +55,32 @@ test('pressing an answer files the paper, says where, and brings the next questi
   await expect(note(page)).toContainText('1 of 2');
 });
 
-test('two doubts on one paper are answered together and taken back by one Undo', async ({ page }) => {
+test('a press made before the next question could be seen never answers it', async ({ page }) => {
+  await page.route('**/api/documents/*/review', async (route) => {
+    const response = await route.fetch();
+    const review = await response.json();
+    if (review.doubts[0]?.field === 'person') review.doubts.push({ field: 'type', why: '', others: [{ value: 'Bill' }, { value: 'Letter' }] });
+    await route.fulfill({ response, json: review });
+  });
+  const sent = patches(page);
+  await goTo(page, 'Service plan');
+  await expect(answer(page, 'Sam')).toBeVisible();
+  await read(page);
+  // Drawing the next question takes this machine a while, and the person, who still sees the first one, presses again.
+  await answer(page, 'Sam').evaluate((el) => {
+    el.click();
+    const until = performance.now() + 600;
+    while (performance.now() < until);
+    document.querySelector('.l-note-paper .l-note-opt').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+  });
+  await expect(question(page)).toHaveText('What kind of paper is it?');
+  await page.waitForTimeout(500);
+  expect(sent).toHaveLength(0);
+  await answer(page, 'Bill').click();
+  await expect.poll(() => sent.length).toBe(1);
+});
+
+test('two doubts on one paper are answered together and taken back by one Undo',async ({ page }) => {
   await page.route('**/api/documents/*/review', async (route) => {
     const response = await route.fetch();
     const review = await response.json();

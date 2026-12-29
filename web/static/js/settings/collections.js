@@ -113,6 +113,7 @@ export const panel = {
       const a = document.activeElement;
       if (adding && one.querySelector('.new-one')) return;
       if (a?.matches('.title-field') && one.contains(a) && a.value !== a.defaultValue) return;
+      if (!adding && find(at) && refusedName()?.dataset.of === String(at)) return;
       one.draw();
     };
     const drawChosen = () => { drawOne(); slot.draw(); };
@@ -194,14 +195,30 @@ export const panel = {
       try { await send(); } finally { sending[form] = ''; }
     };
     // As leaving the panel does, before something typed here is dropped. A second press closes the first question.
-    const mayDrop = (beside) => askLeave(p.ctx, 'What you typed here is not saved.', undefined, { at: beside }).answer;
+    let asks = 0;
+    // stay() runs when the answer is to go on editing, not when a newer question has taken this one's place.
+    const mayDrop = async (beside, stay) => {
+      const mine = ++asks;
+      const yes = await askLeave(p.ctx, 'What you typed here is not saved.', undefined, { at: beside }).answer;
+      if (!yes && mine === asks) stay();
+      return yes;
+    };
 
-    const newName = () => one.querySelector('.new-one input')?.value.trim();
+    // The field of a collection's name that was refused, while the refused words stand in it.
+    const refusedName = () => {
+      const field = one.querySelector('.title-field[aria-invalid]');
+      return field && field.value.trim() !== field.defaultValue ? field : null;
+    };
+    // Resolves to whether a name typed here, for a new collection or refused for this one, may go.
+    const leaveName = async () => {
+      const field = adding ? one.querySelector('.new-one input') : refusedName();
+      if (!field?.value.trim()) return true;
+      if (!await mayDrop(slot, () => field.focus())) return false;
+      p.clean(one);
+      return true;
+    };
     const choose = async (id) => {
-      if (adding && newName()) {
-        if (!await mayDrop(slot)) { one.querySelector('.new-one input')?.focus(); return; }
-        p.clean(one);
-      }
+      if (!await leaveName()) return;
       at = id;
       adding = false;
       p.at(`#/settings/collections/in-${id}`);
@@ -228,8 +245,13 @@ export const panel = {
         !found.length && h('p', { class: 'hint' }, 'Nothing matches.'),
         may && !sought && h('button', {
           type: 'button', class: 'stand', 'aria-label': 'New collection', 'aria-pressed': String(adding),
-          onclick: () => {
-            if (!adding) { adding = true; shelf.draw(); drawChosen(); }
+          onclick: async () => {
+            if (!adding) {
+              if (!await leaveName()) return;
+              adding = true;
+              shelf.draw();
+              drawChosen();
+            }
             one.querySelector('.new-one input').focus();
           },
         }, h('span', { class: 'art-folder art-big blank', 'aria-hidden': 'true' }, icon('plus', 'l')), h('b', null, 'New')),
@@ -354,6 +376,7 @@ export const panel = {
           mine.name = text;
         }, (answer) => { cols = answer; again(); })
         : h('h3', { class: 'big wraps' }, f.name);
+      if (may) name.dataset.of = f.id;
       const held = !counts ? '' : `${f.documents ? documents(f.documents) : 'Empty'}${may ? '' : ' you can see'}${f.in_trash ? `, and ${f.in_trash.toLocaleString('en-GB')} in the Trash` : ''}`;
       return [name, held && h('p', { class: 'hint' }, held), h('h4', null, 'Who can open it'), openers(f)];
     });
@@ -432,7 +455,7 @@ export const panel = {
     const lineOf = (r) => [...goes.querySelectorAll('.routes > li')].find((li) => li.rule && sameRule(li.rule, r));
     const openRule = async (i, r) => {
       if (changed()) {
-        if (!await mayDrop()) { goes.querySelector('li.open .value > *')?.focus(); return; }
+        if (!await mayDrop(undefined, () => goes.querySelector('li.open .value > *')?.focus())) return;
         p.clean(goes.querySelector('li.open'));
       }
       const now = whereIs(rules, i, r);

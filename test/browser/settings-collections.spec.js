@@ -727,3 +727,28 @@ test('a rule can be saved while another is still being added', async ({ page }) 
   release();
   await expect.poll(() => stored(page)).toEqual(['Wine lists > Cellar', 'Bulb orders > Garden']);
 });
+
+test('a new name that was refused stays until it is asked about', async ({ page, expectError }) => {
+  await household(page);
+  expectError(400, '/api/collections');
+  await open(page);
+  const panel = panelOf(page);
+  const name = panel.getByRole('textbox', { name: 'Name of the collection' });
+  await panel.getByRole('button', { name: /^Garden/ }).click();
+  await name.fill('Cellar');
+  await name.press('Enter');
+  await expect(panel.getByRole('alert')).toContainText('its own name');
+  // Another save lands with the keyboard elsewhere.
+  await addRule(page, 'Wine lists', 'Cellar');
+  await expect(rows(page)).toHaveCount(2);
+  await expect(name).toHaveValue('Cellar');
+
+  await panel.getByRole('button', { name: 'New collection' }).click();
+  await leaving(page).getByRole('button', { name: 'Keep editing' }).click();
+  await panel.getByRole('button', { name: /^Household/ }).click();
+  await expect(leaving(page)).toBeVisible();
+  await panel.getByRole('button', { name: /^Household/ }).click();
+  await expect(leaving(page).locator(':focus')).toHaveCount(1);
+  await leaving(page).getByRole('button', { name: 'Leave' }).click();
+  await expect(name).toHaveValue('Household');
+});

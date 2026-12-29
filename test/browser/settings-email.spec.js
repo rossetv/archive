@@ -189,6 +189,16 @@ test('the mailbox’s provider is named with the article it takes', async ({ pag
   await expect(panel(page)).toContainText('Archive checks a Gmail mailbox every');
 });
 
+test('a look at another provider keeps the name of one’s own server', async ({ page }) => {
+  await mailbox(page);
+  const server = field(page, 'Its incoming (IMAP) server');
+  const own = await server.inputValue();
+  expect(own).not.toBe('');
+  await press(page, 'Gmail');
+  await press(page, 'Another');
+  await expect(server).toHaveValue(own);
+});
+
 test('adding an address is not offered to someone who cannot see every collection', async ({ page }) => {
   await page.route('**/api/me', async (route) => {
     const response = await route.fetch();

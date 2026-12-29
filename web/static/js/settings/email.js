@@ -408,6 +408,8 @@ function mailboxPage(p, data, saved) {
   const m = data.mail;
   let kind = m.kind;
   let provider = m.server ? providerOf(m.server) : 'iCloud';
+  // The name of one's own server, kept over a look at another provider.
+  let own = provider === 'Another' ? m.server : '';
   const field = (name, value, hint, attrs) => {
     const input = h('input', { class: 'field', value: value ?? '', 'aria-label': name, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs });
     const el = parts.labelled(name, input, hint);
@@ -448,9 +450,9 @@ function mailboxPage(p, data, saved) {
   region.input.addEventListener('input', secretKey.check);
 
   const providers = parts.choice('Who runs it?', Object.keys(SERVERS).map((k) => [k, k]), provider, (v) => {
+    if (provider === 'Another') own = server.input.value;
     provider = v;
-    if (SERVERS[v]) server.input.value = SERVERS[v];
-    else if (providerOf(server.input.value) !== 'Another') server.input.value = '';
+    server.input.value = SERVERS[v] || (providerOf(server.input.value) === 'Another' ? server.input.value : own);
     password.check();
     draw();
   }, { form: true });

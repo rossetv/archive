@@ -279,6 +279,8 @@ export function saidSaved(mine, doc, wrote, field, words) {
   // The title and the note keep the cursor once saved, and then have nothing of their own to undo.
   const untouched = (box) => typings === at && box.dataset?.field === field && box.value === (doc[field] || '');
   const boxed = ['title', 'note'].includes(field);
+  // On a narrow window the details and the question are in sheets, which have no undo of their own but in a box.
+  const inSheet = (el) => !el.matches('input, textarea, select') && [mine.sheet, mine.asking].some((s) => s?.panel.contains(el));
   const undo = async () => {
     // Pressed from the box itself, which the redraw leaves as it is under the cursor.
     const box = document.activeElement;
@@ -288,7 +290,7 @@ export function saidSaved(mine, doc, wrote, field, words) {
     box.value = box.defaultValue = mine.doc[field] || '';
     box.fit?.();
   };
-  const note = ctx.toast(text, { kind: 'ok', undo: entry && undo, undoFrom: boxed ? untouched : undefined });
+  const note = ctx.toast(text, { kind: 'ok', undo: entry && undo, undoFrom: (el) => (boxed && untouched(el)) || inSheet(el) });
 }
 
 // Takes one saved change back, after the saves before it. The server refuses one that is already undone or that a

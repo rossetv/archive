@@ -173,7 +173,7 @@ export function clearToasts() {
 }
 
 // Shows a message. undo and action.fn may return a promise; dismiss adds a close button and is told when it is used.
-// mark: an element in place of the dot. undoFrom: says of a box whether Ctrl+Z typed in it is still this Undo's.
+// mark: an element in place of the dot. undoFrom: says of a box or a sheet’s control whether Ctrl+Z pressed there is this Undo’s.
 // The handle changes or closes this message only, not a later one that took its place.
 export function toast(text, { kind = '', undo, undoFrom, action, sticky = false, dismiss, mark } = {}) {
   host();

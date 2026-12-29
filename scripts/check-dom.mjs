@@ -110,7 +110,7 @@ for (const name of ['library', 'document', 'activity', 'trash']) {
 
 // Settings imports each page only when it opens, so a mistyped import or a missing export would otherwise wait for a visitor.
 // The modules that are no area of their own: what areas share, the parts of Filing's panel, and what the board is made of.
-const SHARED = ['ui', 'connect', 'secret', 'attribute-delete', 'reprocess', 'advice', 'values', 'ask', 'clash', 'rules', 'attributes', 'attribute',
+const SHARED = ['ui', 'connect', 'secret', 'attribute-delete', 'reprocess', 'advice', 'values', 'ask', 'clash', 'rules', 'attributes', 'attribute', 'diff', 'motion', 'subject',
   'confirmations', 'reorder',
   'settings', 'board', 'grow', 'panel', 'save', 'parts', 'reads'];
 async function settingsModulesLoad() {

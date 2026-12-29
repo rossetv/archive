@@ -4,6 +4,7 @@ import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
 import { loadStyles } from '../shell.js';
 import { addCleanup, dialog, say } from './ui.js';
+import * as motion from './motion.js';
 import { released } from './save.js';
 
 const STAYS = 'Values you set by hand stay as they are.';
@@ -259,6 +260,8 @@ function question(ctx, subjects, { title, desc, verb = 'Start', keep = 'Only new
     const place = at && h('span', { hidden: true });
     at?.after(place);
     const said = brief ? undefined : byInstruction(subjects) ? `${desc} ${PUT}` : desc;
+    // The question opens over what was pressed, which stays in sight.
+    const hold = motion.holder();
     const shown = dialog(ctx, { title, desc: said, at: place, onClose: () => { turn += 1; place?.remove(); resolve(agreed); } }, (close) => {
       const impact = h('div', { class: ['impact', 'rp', 'run-impact', brief && 'rp-brief'], role: 'status' });
       const go = h('button', { type: 'button', class: 'btn primary', disabled: true, onclick: () => { agreed = est.agreed; close(); } }, verb);
@@ -289,6 +292,7 @@ function question(ctx, subjects, { title, desc, verb = 'Start', keep = 'Only new
       return { body: [impact], foot: [back, go] };
     });
     shown.panel.classList.add('rp-q');
+    hold();
   });
 }
 
@@ -344,7 +348,7 @@ export function dismiss(key) {
 
 // The offer in the page, under at. An attribute's cost is counted at once. An instruction's asks the AI a paid
 // question, so it is worked out only on the press.
-function offerAt(ctx, subjects, { at, text, n, name }) {
+function offerAt(ctx, subjects, { key, at, text, n, name }) {
   const full = seesAll(ctx);
   const fill = subjects.every((s) => s.way === 'fill') && name;
   const asks = byInstruction(subjects);
@@ -356,9 +360,10 @@ function offerAt(ctx, subjects, { at, text, n, name }) {
   const box = h('div', { class: 'rp offer rp-offer', role: 'group', 'aria-label': text },
     h('p', null, h('b', null, `${text}.`), ' ', wording), cost);
   // Never twice for one press: the first answer takes the box away.
-  const leave = () => {
+  const leave = (moving) => {
     const held = box.contains(document.activeElement) || document.activeElement === document.body;
-    box.remove();
+    if (moving) motion.close(box, () => box.remove());
+    else box.remove();
     if (held && at.isConnected) at.focus({ preventScroll: true });
   };
   let est;
@@ -374,9 +379,17 @@ function offerAt(ctx, subjects, { at, text, n, name }) {
       leave();
     },
   }, asks ? check : fill ? 'Fill in' : 'Check them');
-  const no = h('button', { type: 'button', class: 'btn small ghost', onclick: leave }, 'No need');
+  const no = h('button', { type: 'button', class: 'btn small ghost', onclick: () => leave(true) }, 'No need');
   box.append(h('div', { class: 'acts' }, go, no));
-  at.after(box);
+  const put = () => { dismiss(key); at.after(box); };
+  let opened;
+  if (offers.get(key)?.stands?.()) {
+    // In the place of one that stands there is nothing to open, and what was pressed stays where it is.
+    const hold = motion.holder();
+    put();
+    hold();
+    opened = Promise.resolve();
+  } else opened = motion.open(box, put);
 
   const look = async () => {
     cost.replaceChildren(working({ full, fill, total: 100 }));
@@ -397,8 +410,8 @@ function offerAt(ctx, subjects, { at, text, n, name }) {
     go.disabled = what.stuck;
   };
   if (!asks) look();
-  box.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  return { close: leave };
+  opened.then(() => box.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
+  return { close: leave, stands: () => box.getClientRects().length > 0 };
 }
 
 // A word in passing after a save, which costs one press to take up and none to leave. With at, it stands
@@ -412,8 +425,8 @@ export async function offer(ctx, { subject, documents, text = 'Saved for new doc
   if (full && n === 0) { if (!at) ctx.toast(text, { kind: 'ok' }); return; }
   const key = subjects[0].key || 'rules';
   if (at) await released();
+  if (at) { offers.set(key, offerAt(ctx, subjects, { key, at, text, n, name })); return; }
   dismiss(key);
-  if (at) { offers.set(key, offerAt(ctx, subjects, { at, text, n, name })); return; }
   const check = !full || n === undefined ? 'Check filed ones too' : `Check the ${count(n)} filed ${n === 1 ? 'one' : 'ones'} too`;
   offers.set(key, ctx.toast(text, { kind: 'ok', sticky: true, dismiss: () => {}, action: { label: label || check, fn: () => { ask(ctx, subjects, { name }); } } }));
   // Its button's words are long, so a phone puts it under the message; the message box is the newest there is.
@@ -560,7 +573,7 @@ function words(run, extra) {
 
 // The live rows, newest first, for one attribute or for all. onEdit(run) names what to check after an
 // instruction was changed under a run; onChange(runs) follows every look.
-export function strips(ctx, { key, onEdit, onChange } = {}) {
+export function strips(ctx, { key, except, onEdit, onChange } = {}) {
   styles();
   const el = h('div', { class: 'rp rp-jobs', hidden: true });
   let runs = [];
@@ -638,7 +651,7 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
     // With all attributes' runs together, of the ended ones only the press that ended last: the rest are in Activity.
     const newest = !key && live.filter((r) => !going(r)).sort((a, b) => b.ended_at.localeCompare(a.ended_at))[0];
     const listed = key ? live : live.filter((r) => going(r) || r.id === newest.id || newest.together.includes(r.id));
-    const shown = listed.filter((r) => !hidden.has(r.id) || (key && takeable(r)));
+    const shown = listed.filter((r) => !(r.key && r.key === except?.())).filter((r) => !hidden.has(r.id) || (key && takeable(r)));
     const next = JSON.stringify([shown, [...undone]]);
     if (next === drawn) return;
     drawn = next;
@@ -711,6 +724,8 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
     document.removeEventListener('visibilitychange', seen);
   });
   load();
+  // Drawn anew once a detail's own page, which shows its runs itself, is turned to or away from.
+  el.look = () => { drawn = ''; draw(); };
   return el;
 }
 

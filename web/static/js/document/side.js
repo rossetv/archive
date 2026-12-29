@@ -73,7 +73,7 @@ export function unsaved(key, what = 'Not saved') {
   const at = CSS.escape(key);
   const box = () => find(`[data-key="${at}"] .edit, .doc-head [data-field="${at}"], [data-key="note"] [data-field="${at}"]`)
     || (kind ? addButton(kind) : find(`[data-field="${at}"]`));
-  const said = d.near ? `${d.failed}. Which is it?` : d.send ? what : `${what}: ${d.failed}`;
+  const said = d.send && !d.near ? what : `${what}: ${d.failed}`;
   const choice = (label, take) => h('button', { type: 'button', class: 'btn ghost small', onmousedown: (e) => e.preventDefault(), onclick: () => keepPlace(take, box) }, label);
   return h('p', { class: 'unsaved', role: 'alert', 'data-key': key + '-unsaved' },
     h('span', null, !d.doubt ? said : kind ? `“${d.value}”: ${DOUBT}` : DOUBT),
@@ -406,7 +406,8 @@ function attributeEditor(a) {
   if (kind === 'one') return namePicker(key, current, a.name, { ...hooks, pick: (name, ref, first) => take(name, { ref }, first) });
   if (kind === 'id') {
     // The sender's accounts, or every one while the document names no sender.
-    const of = () => st.doc.sender?.name || '';
+    const mine = st;
+    const of = () => mine.doc.sender?.name || '';
     return namePicker(key, current, a.name, { ...hooks, ids: true, of, pick: (name, ref, first) => take(name, { id: name }, first) });
   }
   const amount = kind === 'amount';
@@ -439,19 +440,19 @@ function box(input, { take, cancel, entered }) {
 function namePicker(kind, current, label, { pick, cancel, entered, ids, of, hint = 'Name', keyFor = () => kind }) {
   const mine = st;
   const input = h('input', { class: 'field compact', type: 'text', value: current, maxlength: '200', autocomplete: 'off', placeholder: hint, 'data-field': kind, 'aria-label': label });
-  const look = (typed) => lookUp(kind, typed, { ids, of });
-  // Told which it is, the name is taken as said.
-  const choose = (name, ref) => {
-    const key = keyFor(name);
+  const look = (typed) => lookUp(mine.ctx.api, kind, typed, { ids, of });
+  // Told which it is, the name is taken as said, and nothing is left unsaved of what was typed for it.
+  const choose = (name, ref, typed) => {
+    const key = keyFor(typed);
     if (st.drafts[key]?.near) delete st.drafts[key];
     pick(name, ref);
   };
-  const { list, enter, known } = offers(input, 'values-' + kind, {
+  const { list, enter, lit, known } = offers(input, 'values-' + kind, {
     look,
     take: (name, ref) => {
       if (st !== mine || input.dataset.done) return;
       input.dataset.done = 'true';
-      choose(name, ref);
+      choose(name, ref, input.value.trim());
       entered();
     },
   });
@@ -461,20 +462,20 @@ function namePicker(kind, current, label, { pick, cancel, entered, ids, of, hint
     if (sure) return;
     const [near] = found;
     const draft = mine.drafts[keyFor(name)];
-    if (draft?.value === name) Object.assign(draft, { near, take: (v) => (v ? choose(v.name, v.id ? { id: v.id } : { name: v.name }) : choose(name, { name })) });
-    throw new Error(`Not saved: “${name}” is part of “${near.name}”`);
+    if (draft?.value === name) Object.assign(draft, { near, take: (v) => (v ? choose(v.name, v.id ? { id: v.id } : { name: v.name }, name) : choose(name, { name }, name)) });
+    throw new Error(`“${name}” is part of “${near.name}”. Which is it?`);
   };
   input.addEventListener('keydown', (e) => {
     const typed = input.value.trim();
-    if (e.key !== 'Enter' || !typed || (typed === current && !st.drafts[keyFor(typed)]?.near)) return;
+    if (e.key !== 'Enter' || (!lit() && (!typed || (typed === current && !st.drafts[keyFor(typed)]?.near)))) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     // A key held down is one press.
     if (!e.repeat) enter();
   });
   box(input, { cancel, entered, take: (name) => {
-    const ref = !name ? {} : known(name);
-    pick(name, ref || { name }, !ref && name !== current && settled(name));
+    const ref = name ? known(name) : {};
+    pick(name, ref || { name }, ref || name === current ? undefined : settled(name));
   } });
   return h('span', { class: 'picker' }, input, list);
 }

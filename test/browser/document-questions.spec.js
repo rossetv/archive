@@ -387,6 +387,20 @@ test.describe('answering', () => {
     await asked.locator('input').fill(value);
   };
 
+  test('the name lit by the arrow keys in an empty answer is what Enter files', async ({ page, samples }) => {
+    await open(page, samples.certificate);
+    await typeAnswer(page, 0, '');
+    const box = card(page).locator('[data-q="0"] input');
+    await expect(page.locator('#answers-sender [role=option]').first()).toBeAttached();
+    await box.press('ArrowDown');
+    const name = await page.getByRole('option', { selected: true }).textContent();
+    await box.press('Enter');
+    await expect(box).toHaveCount(0);
+    await pastMoment(page);
+    await button(page, '11 March 2026').click();
+    await expect.poll(async () => (await read(page, samples.certificate)).sender.name).toBe(name);
+  });
+
   test('part of a name typed as an answer is not filed until it is said which is meant', async ({ page, samples }) => {
     await open(page, samples.certificate);
     await typeAnswer(page, 0, 'Globex');

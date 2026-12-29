@@ -2,7 +2,6 @@
 import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { sameName, spelled } from '../common.js';
-import { st } from './state.js';
 
 // How long a list may take before the box does without it.
 const PATIENCE_MS = 5000;
@@ -17,8 +16,8 @@ const bare = (id) => id.replace(/[\s.\p{Pd}]/gu, '').toUpperCase();
 
 // What there is of one kind for what was typed, just that first, and whether it can be taken at its word: one of them
 // is called so, or none is anything like it. ids, for those known by an ID; of, the sender whose values alone count.
-export async function lookUp(kind, typed, { ids, of } = {}) {
-  const { values = [] } = await st.ctx.api.get(`/api/values/${kind}?q=${encodeURIComponent(typed)}${of ? `&of=${encodeURIComponent(of())}` : ''}`, { timeout: PATIENCE_MS });
+export async function lookUp(api, kind, typed, { ids, of } = {}) {
+  const { values = [] } = await api.get(`/api/values/${kind}?q=${encodeURIComponent(typed)}${of ? `&of=${encodeURIComponent(of())}` : ''}`, { timeout: PATIENCE_MS });
   const found = ids
     ? values.flatMap((v) => (v.ids ?? []).filter((id) => bare(id).includes(bare(typed)))
       .map((id) => ({ name: id, count: v.count, exact: bare(id) === bare(typed) })))
@@ -30,8 +29,8 @@ export async function lookUp(kind, typed, { ids, of } = {}) {
 
 // The list under a box. look(typed) is a lookUp(); take(name, ref) gets what was chosen, ref being {id} or {name}.
 // Returns the list; enter(), which takes at once only what was typed, or the adding of it where that is all there is,
-// and else points at the nearest and waits to be told; settle(), which only says whether it would be taken; and
-// known(typed), the ref of what was typed where the list already tells.
+// and else points at the nearest and waits to be told; settle(), which only says whether it would be taken;
+// lit(), the row pointed at; and known(typed), the ref of what was typed where the list already tells.
 export function offers(input, listId, { look, take }) {
   let latest = 0;
   let timer;
@@ -46,6 +45,8 @@ export function offers(input, listId, { look, take }) {
   const beside = () => input.nextSibling;
   const rows = () => [...beside().children];
   const over = () => !input.isConnected || Boolean(input.dataset.done);
+
+  const lit = () => rows()[at];
 
   function point(to) {
     at = to;
@@ -75,7 +76,8 @@ export function offers(input, listId, { look, take }) {
     clearTimeout(timer);
     // With no list to go by, adding is still said.
     const got = await look(typed).catch(() => ({ found: [], sure: false }));
-    if (mine !== latest || over()) return;
+    // A row pointed at meanwhile is about to be taken, and stays.
+    if (mine !== latest || over() || lit()) return;
     // The server, which knows every stored name, matches one that is spelled another way.
     const ref = (v) => (v.id && (v.very || !v.exact) ? { id: v.id } : { name: v.name });
     const made = got.found.map((v, i) => row(v.name, ref(v), i));
@@ -99,13 +101,13 @@ export function offers(input, listId, { look, take }) {
     return false;
   }
   async function enter() {
-    const pointed = at >= 0 && drawn === input.value.trim() && rows()[at];
-    if (pointed) pointed.click();
+    if (lit()) lit().click();
     else if (await settle()) take(drawn, word);
   }
 
   input.addEventListener('input', () => {
     asked++;
+    point(-1);
     clearTimeout(timer);
     timer = setTimeout(() => fill().then(() => show(document.activeElement === input)), 150);
   });
@@ -125,5 +127,5 @@ export function offers(input, listId, { look, take }) {
     point(at < 0 ? (by > 0 ? 0 : length - 1) : (at + by + length) % length);
   });
   fill();
-  return { list, enter, settle, known: (typed) => (drawn === typed ? word : null) };
+  return { list, enter, settle, lit, known: (typed) => (drawn === typed ? word : null) };
 }

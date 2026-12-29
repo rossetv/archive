@@ -378,13 +378,13 @@ function typedAnswer(field) {
     after(() => take(field, withTyped(st.ask, field, value), true));
   };
   // An account is answered by one of its IDs, not by its name.
-  const names = listed ? offers(input, `answers-${field}`, { look: (typed) => lookUp(field, typed, { ids: kind === 'id' }), take: given }) : null;
-  Object.assign(input, { enter: names?.enter, settle: names?.settle });
+  const names = listed ? offers(input, `answers-${field}`, { look: (typed) => lookUp(mine.ctx.api, field, typed, { ids: kind === 'id' }), take: given }) : null;
+  Object.assign(input, { enter: names?.enter, settle: names?.settle, lit: names?.lit });
   const file = (e) => {
     if (early(e)) return;
     const box = e.target.closest('.answers').querySelector('input');
     const value = box.value.trim();
-    if (!value || !box.validity.valid) { box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
+    if (!box.lit?.() && (!value || !box.validity.valid)) { box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
     if (box.enter) box.enter();
     else given(value);
   };

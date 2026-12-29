@@ -132,6 +132,9 @@ export function shrink(view, atOnce, done) {
     tile.classList.remove('away');
     done();
   };
+  // Its margin for the messages stays while it leaves, or it would jump before it flies.
+  const { marginTop, maxHeight } = getComputedStyle(shell);
+  Object.assign(shell.style, { marginTop, maxHeight });
   shell.classList.add('leaving');
   shell.inert = true;
   if (atOnce || reduced.matches || !tile.isConnected) { end(); return; }
@@ -145,6 +148,6 @@ export function shrink(view, atOnce, done) {
   face.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' });
   g.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 80, fill: 'both' });
   scrim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, fill: 'forwards' });
-  shell.animate([{ ...px(from), borderRadius: radius(zoomOf(face)) }, { ...px(to), borderRadius: edge }], { duration: CLOSE_MS, easing: spring(), fill: 'forwards' })
+  shell.animate([{ ...px(from), marginTop: '0px', maxHeight: 'none', borderRadius: radius(zoomOf(face)) }, { ...px(to), marginTop: '0px', maxHeight: 'none', borderRadius: edge }], { duration: CLOSE_MS, easing: spring(), fill: 'forwards' })
     .finished.then(() => { land(); end(); }, () => {});
 }

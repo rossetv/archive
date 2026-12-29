@@ -739,3 +739,21 @@ test('on a laptop a short panel stays on the screen under three messages', async
     await say(page);
   }
 });
+
+test('on a phone a panel closed under a message flies from where it stands', async ({ page }) => {
+  const { panel, rect } = await panelOpen(page, { width: 390, height: 844 }, '/#/settings/ai');
+  await say(page, 'The collection was renamed');
+  await expect(message(page)).toBeVisible();
+  const { y } = await rect();
+  // Read as the panel starts to leave, before a frame is drawn.
+  await panel.evaluate((el) => {
+    new MutationObserver((_, watch) => {
+      if (!el.classList.contains('leaving')) return;
+      watch.disconnect();
+      window.leftFrom = el.getBoundingClientRect().top;
+    }).observe(el, { attributeFilter: ['class'] });
+  });
+  await panel.locator('.panel-top .close').click();
+  await expect.poll(() => page.evaluate(() => window.leftFrom)).toBeDefined();
+  expect(await page.evaluate(() => window.leftFrom)).toBeCloseTo(y, 0);
+});

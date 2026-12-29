@@ -2,7 +2,7 @@
 // (a boolean or a promise of one, asked before another address replaces it; next as parse() gives it, none when
 // signing out) and move(params, fresh): it then stays on screen when the address changes to another of its own,
 // one behind the ? or of another route with the same source included. fresh: a new step in history, not a step
-// along it.
+// along it. A screen that moves so looks after its own scroll and focus.
 import { h } from './dom.js';
 import { lost, session } from './api.js';
 import { loadFresh, updated, updatedCard } from './update.js';

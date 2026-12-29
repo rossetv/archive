@@ -330,6 +330,8 @@ func pageText(s string) string {
 			return r
 		case r == '\f' || r == '\v' || r == '\u2028' || r == '\u2029':
 			return '\n'
+		case r == '\x02': // how PDFium marks a hyphen at a line end
+			return '-'
 		case unicode.IsControl(r):
 			return -1
 		}

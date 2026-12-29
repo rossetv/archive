@@ -387,3 +387,10 @@ func TestTheModelIsToldTodaysDate(t *testing.T) {
 		t.Errorf("system = %q", system)
 	}
 }
+
+func TestAHyphenLostAtALineEndIsPutBack(t *testing.T) {
+	got := decode(t, DocumentPrompt(Input{Pages: []Page{{1, "care\x02of"}}}))
+	if got.Pages[0].Text != "care-of" {
+		t.Errorf("sent %q", got.Pages[0].Text)
+	}
+}

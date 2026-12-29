@@ -661,3 +661,43 @@ test('undoing a move to Trash says which document, in the message that offered i
   // There is nothing left to undo, and the keys say so by doing nothing.
   await page.keyboard.press('Control+z');
 });
+
+test.describe('with a link that is shown once', () => {
+  // Inviting somebody adds a person.
+  test.use({ ownStandin: true });
+
+  for (const [screen, size] of [['laptop', { width: 1512, height: 792 }], ['phone', { width: 390, height: 844 }]]) {
+    test(`on a ${screen} a message lies over no button of an open panel, nor over its link`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.goto('/#/settings/users/invite');
+      const panel = page.getByRole('dialog', { name: 'People' });
+      const form = panel.locator('form');
+      await form.getByRole('textbox', { name: 'Their name' }).fill('Nora');
+      await form.getByRole('textbox', { name: 'Their email' }).fill('nora@example.com');
+      await panel.getByRole('button', { name: 'Only some collections' }).click();
+      await panel.locator('.folder-picker .pick-folder').first().click();
+      await panel.getByRole('button', { name: 'Make their link' }).click();
+      const copy = panel.locator('.link-once button');
+      await expect(copy).toBeVisible();
+      // Three at once, the most that stand together.
+      await page.evaluate(async () => {
+        const { toast } = await window.appModule('toast.js');
+        toast('A long job is running, and says so for as long as it takes', { sticky: true });
+        toast('The collection was renamed', { undo: () => {} });
+        toast('Something else was said', { action: { label: 'Open', fn: () => {} } });
+      });
+      // No message touches the panel, wherever its sides are scrolled to, and the link's button answers a press.
+      const covered = async () => (await copy.scrollIntoViewIfNeeded(), panel.evaluate((el) => {
+        const boxes = [...document.querySelectorAll('.toast:not(.leaving)')].filter((t) => t.getClientRects().length).map((t) => t.getBoundingClientRect());
+        const over = (r) => boxes.some((b) => b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top);
+        return [el, ...el.querySelectorAll('.link-once button, .link-once code, .panel-top .close')].filter((part) => {
+          const r = part.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return over(r) || (part !== el && !part.contains(hit));
+        }).map((part) => part.className || part.tagName);
+      }));
+      await expect(page.locator('.toast:not(.leaving)')).toHaveCount(3);
+      await expect.poll(covered).toEqual([]);
+    });
+  }
+});

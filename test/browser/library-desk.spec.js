@@ -449,3 +449,63 @@ test('with nothing in the tray but the paper asked about, there is no Just in', 
   await expect(lab(page, /^Just in/)).toHaveCount(0);
   await expect(page.locator('.l-desk-low-tray')).toHaveCount(0);
 });
+
+// Every name in these answers that is a key of names, changed on its way. Call before the page loads.
+const renamed = (page, paths, names) => page.route(paths, async (route) => {
+  const response = await route.fetch();
+  const body = Object.entries(names).reduce((text, [was, now]) => text.replaceAll(`:"${was}"`, `:"${now}"`), await response.text());
+  await route.fulfill({ response, body });
+});
+
+test('two who share a first name are named whole on the desk, anyone else by the first', async ({ page }) => {
+  await renamed(page, /\/api\/(desk|facets)(\?|$)/, { Alex: 'Sam Reed', Sam: 'Sam Okafor', Robin: 'Robin Hale' });
+  await page.goto('/#/library');
+  const said = page.locator('.l-desk-face > span:last-child');
+  await expect(said.filter({ hasText: 'Sam' })).toHaveText(['Sam Reed', 'Sam Okafor']);
+  await expect(said.filter({ hasText: 'Robin' })).toHaveText(['Robin']);
+});
+
+const twoSams = (page) => renamed(page, /\/api\/(users|collections|collection-rules|invites)(\?|$)/, { Alex: 'Sam Reed', Sam: 'Sam Okafor' });
+const settings = (page, name) => page.getByRole('dialog', { name, exact: true });
+
+test('two users with one first name are told apart among People', async ({ page }) => {
+  await twoSams(page);
+  await page.goto('/#/settings/users');
+  const said = settings(page, 'People').locator('.who span[title]');
+  await expect(said.filter({ hasText: 'Sam' })).toHaveText(['Sam Reed', 'Sam Okafor']);
+  await expect(said.filter({ hasText: 'Robin' })).toHaveText(['Robin']);
+});
+
+test('two users with one first name are told apart among who may send email, and as who it files as', async ({ page }) => {
+  await twoSams(page);
+  await page.route('**/api/settings/mail', async (route) => {
+    const response = await route.fetch();
+    const { users } = await (await page.request.get('/api/users')).json();
+    const who = (name) => users.find((u) => u.name === name);
+    const senders = ['Alex', 'Sam'].map((name) => ({ address: `${name.toLowerCase()}@example.org`, user: { id: who(name).id, name: who(name).name } }));
+    senders[0].user.name = 'Sam Reed';
+    senders[1].user.name = 'Sam Okafor';
+    await route.fulfill({ response, json: { ...await response.json(), senders } });
+  });
+  await page.goto('/#/settings/email');
+  await expect(settings(page, 'Email').locator('.sender b')).toHaveText(['Sam Reed', 'Sam Okafor']);
+  await expect(settings(page, 'Email').getByRole('combobox', { name: 'Files as' }).locator('option')).toContainText(['Sam Reed', 'Sam Okafor']);
+});
+
+test('two users with one first name are told apart among who opens a collection', async ({ page }) => {
+  await twoSams(page);
+  await page.goto('/#/settings/collections');
+  const openers = settings(page, 'Collections').locator('.openers');
+  await expect(openers).toContainText('Sam Reed');
+  await expect(openers).toContainText('Sam Okafor');
+});
+
+test('two users with one first name are told apart in what Claude did', async ({ page }) => {
+  const at = '2026-02-03T12:00:00Z';
+  const activity = ['Sam Reed', 'Sam Okafor'].map((name, i) => ({ at, what: 'Moved a paper', for: name, for_id: i + 1 }));
+  const clients = activity.map((a) => ({ id: a.for_id, user: { id: a.for_id, name: a.for }, since: at }));
+  await page.route('**/api/connector', (route) => route.fulfill({ json: { url: '', clients, activity } }));
+  await page.goto('/#/settings/claude');
+  await expect(settings(page, 'Claude')).toContainText('for Sam Reed,');
+  await expect(settings(page, 'Claude')).toContainText('for Sam Okafor,');
+});

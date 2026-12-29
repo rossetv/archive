@@ -2,6 +2,7 @@
 import { h, svg } from '../dom.js';
 import { icon } from '../icons.js';
 import { amountText } from '../attributes.js';
+import { shortName } from '../names.js';
 import { showFirstPage, pageSrc, pageWidth } from '../common.js';
 import { openMenu, can } from '../shell.js';
 import { openPicker } from '../upload.js';
@@ -214,9 +215,13 @@ function faceRow(people) {
   const shown = all.length > 4 ? all.slice(0, 3) : all;
   const rest = all.length - shown.length;
   const size = faceSize(all.length);
-  const made = shown.map((p) => kept(`face-${p.id}`, [p.name, size], () => button(`l-desk-face ${size}`, `face-${p.id}`, {
-    'aria-label': p.name, onclick: (e) => open({ person: p.id }, e.currentTarget.firstChild),
-  }, face(p, 'xl', { fly: false }), h('span', null, p.name.split(' ')[0]))));
+  const names = all.map((p) => p.name);
+  const made = shown.map((p) => {
+    const said = shortName(p.name, names);
+    return kept(`face-${p.id}`, [p.name, said, size], () => button(`l-desk-face ${size}`, `face-${p.id}`, {
+      'aria-label': p.name, onclick: (e) => open({ person: p.id }, e.currentTarget.firstChild),
+    }, face(p, 'xl', { fly: false }), h('span', null, said)));
+  });
   if (!rest) return made;
   return [...made, kept('more-faces', [all.map((p) => p.id), rest], () => button(`l-desk-face ${size}`, 'more-faces', {
     'aria-label': `${rest} more people`, 'aria-haspopup': 'menu',

@@ -4,6 +4,7 @@ import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { folder, face } from '../art.js';
 import { openMenu } from '../menu.js';
+import { shortName } from '../names.js';
 import { T, S, M, fmtN, pageOf, attr, layer, opened, ordered, isOpen, open, narrow, selectionOn, layerClasses } from './state.js';
 import * as find from './find.js';
 import { changed } from './filters.js';
@@ -303,7 +304,7 @@ function drawDock() {
       current: is('folder', f.id), from: { folder: f.id }, fn: (el) => open({ collection: f.id }, el),
     });
     const faceButton = (p) => button({
-      key: `face-${p.id}`, name: p.name.split(' ')[0], label: p.name, pic: face(p, 'm', { fly: false }),
+      key: `face-${p.id}`, name: shortName(p.name, faces.map((x) => x.name)), label: p.name, pic: face(p, 'm', { fly: false }),
       current: is('face', p.id), from: { face: p.id }, fn: (el) => open({ person: p.id }, el),
     });
     // What is left over, behind one button that names it all.

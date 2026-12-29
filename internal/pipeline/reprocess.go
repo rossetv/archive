@@ -95,12 +95,8 @@ func (p *Pipeline) Scope(ctx context.Context, rules []string) (reprocess.Scope, 
 		return found, nil
 	}
 	var raw json.RawMessage
-	// A person waits for this answer, so it takes a slot and waits out no pause.
+	// A person waits for this answer, so it takes no slot and waits out no pause.
 	err = p.reportCalls(ctx, 0, cfg, cfg.Classify.Provider, c, func() (err error) {
-		if err := p.Limiter.Acquire(ctx); err != nil {
-			return err
-		}
-		defer p.Limiter.Release()
 		call, cancel := context.WithTimeout(ctx, p.fillWait)
 		defer cancel()
 		raw, _, err = c.Classify(call, cfg.Classify.Model, ask.System, ask.Rules, ask.User, ask.Schema)

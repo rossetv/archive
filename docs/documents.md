@@ -32,7 +32,7 @@ When Archive is not sure or can hardly read a scan, the document needs a look: a
 
 A paper with no date of its own is filed without one, under **No date** and with no question. Archive asks for a date only when it read one it can't use, such as 31 February, or isn't sure of the one it chose. Where it saw dates and took none for the paper's own, the paper's **History** names them, and **Undo** there asks you.
 
-Typed notes, stamps, highlights and filled-in form fields on a PDF are shown as part of the page, and a page that shows any of them, a ticked box included, is read from its picture, as a scan is. A note that carries no appearance of its own in the file (nothing saying how it is drawn) does not show in Archive. Where one filed before Archive could do this carries any, open it and press **More actions**, **Read the text again**.
+Typed notes, stamps, highlights and filled-in form fields on a PDF are shown as part of the page, and a page that shows any of them, a ticked box included, is read from its picture, as a scan is. A note that carries no appearance of its own in the file (nothing saying how it is drawn) may not show in Archive; typed text of that kind does not. Where one filed before Archive could do this carries any, open it and press **More actions**, **Read the text again**.
 
 Or open the document: its questions are with its details, and where Archive knows where it read an answer, a frame on the page shows it. On a phone a question is one line above the tabs; press **Answer** for the answers, one question at a time.
 

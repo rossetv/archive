@@ -5,7 +5,7 @@
 
 /* Over the page, and under the app's bar, which stays in reach. */
 .sboard .sb-scrim { position: fixed; inset: 0; z-index: 20; background: color-mix(in srgb, var(--colour-bg) 68%, transparent); }
-.spanel { position: fixed; z-index: 21; overflow: hidden; border-radius: 28px; background: var(--panel); box-shadow: var(--glass-edge), var(--panel-shadow); }
+.spanel { position: fixed; z-index: 21; overflow: hidden; border-radius: calc(28px * var(--window-scale)); background: var(--panel); box-shadow: var(--glass-edge), var(--panel-shadow); }
 .spanel.unseen { visibility: hidden; }
 .sboard .sb-scrim:has(+ .unseen) { visibility: hidden; }
 .sboard.sb-flight, .spanel.sb-flight, .sb-stage .sb-flight { display: contents; }
@@ -13,7 +13,8 @@
 /* The tile's own look, over the panel while the one becomes the other. */
 .spanel .tile.shade { position: absolute; top: 0; left: 0; background: none; box-shadow: none; transform: none; transition: none; }
 
-.spanel > .content { position: absolute; top: 0; left: 0; display: flex; flex-direction: column; }
+/* What is in the panel stands as large as the board does; grow.js places the panel itself. */
+.spanel > .content { zoom: var(--window-scale); position: absolute; top: 0; left: 0; display: flex; flex-direction: column; }
 .spanel .panel-top { display: flex; flex: none; align-items: center; gap: var(--space-16); min-height: 64px; padding: var(--space-24) var(--space-24) 0 36px; }
 .spanel .heading { flex: 1; min-width: 0; }
 .spanel .heading h2 { overflow: hidden; outline: none; color: var(--colour-text-strong); font-size: var(--font-size-title-1); letter-spacing: var(--letter-spacing-title); line-height: 40px; text-overflow: ellipsis; }

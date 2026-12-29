@@ -72,8 +72,21 @@ test('origin is turned on, its values renamed, and the filed ones chosen since t
   // Every sample document is gone through, which a slow machine needs longer for.
   test.slow();
   await home(page);
+  let answer;
+  let free;
+  const answered = new Promise((resolve) => { answer = resolve; });
+  const costed = new Promise((resolve) => { free = resolve; });
+  await page.route('**/api/rule-request', async (route) => { await answered; await route.continue(); });
+  await page.route('**/api/reprocess/estimate', async (route) => { await costed; await route.continue(); });
   await press(page, 'Scanned or digital');
-  await box(page).press('Enter');
+  // The keyboard waits in the box, so the card that comes takes it.
+  await box(page).focus();
+  answer();
+  // Until the cost says the filed ones cost nothing, a press would leave them out: the button waits.
+  await expect(card(page)).toBeFocused();
+  await expect(main(page)).toBeDisabled();
+  await page.keyboard.press('Enter');
+  free();
   await expect(filed(page)).toBeChecked();
   await expect(card(page).getByText('Costs nothing.')).toBeVisible();
   await card(page).getByLabel('Or', { exact: true }).fill('From paper');

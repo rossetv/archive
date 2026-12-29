@@ -1,6 +1,8 @@
 // The lines of a list, moved by dragging them: with a mouse or a pen anywhere on a line, with a finger by the grip a
 // closed line shows on a touch screen. Elsewhere on the line a finger scrolls the page.
 
+import { zoomOf } from '../library/fly.js';
+
 // How near the window's top or bottom scrolls it: clear of the app's bar and a phone's nav.
 const EDGE = 110;
 const SLOP = 4;
@@ -46,6 +48,8 @@ function drag(list, row, down, onMove) {
   const most = tops.at(-1) + heights.at(-1) - tops[from] - size;
   const box = scroller(list);
   const startScroll = box.scrollTop;
+  // The pointer is measured on screen, the lines in the list's own units.
+  const zoom = zoomOf(list);
   const frameTop = () => (box === document.scrollingElement ? { top: 0, bottom: innerHeight } : box.getBoundingClientRect());
   let y = down.clientY;
   let to = from;
@@ -54,7 +58,7 @@ function drag(list, row, down, onMove) {
   let owed = 0;
 
   const place = () => {
-    const by = Math.max(least, Math.min(most, y - down.clientY + box.scrollTop - startScroll));
+    const by = Math.max(least, Math.min(most, (y - down.clientY) / zoom + box.scrollTop - startScroll));
     const top = tops[from] + by;
     to = from;
     rows.forEach((_, i) => {

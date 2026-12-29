@@ -952,6 +952,48 @@ test('"Skip" comes on the desk with another paper, and stays, switched off, when
   await expect(skip).toBeHidden();
 });
 
+const boxes = {
+  'a date': { open: 'Another date…', label: 'Date', typed: '2025-06-12' },
+  'the name of a collection': { fix: 'collection', label: 'Find a collection', typed: 'Shelf 1' },
+};
+for (const [what, { fix, open, label, typed }] of Object.entries(boxes)) {
+  test(`${what} being typed on the desk stays where it is as another paper comes`, async ({ page, standin }) => {
+    const ids = await papers(page, standin, 2);
+    await page.route(`**/api/documents/${ids[0]}/review`, (route) => route.fulfill({
+      json: { cause: 'doubt', can_retry: false, reason: 'Not sure', doubts: [{ field: 'date', why: 'Two dates appear on it', guess: null, others: [{ value: '2025-06-03' }] }] },
+    }));
+    await page.route(`**/api/documents/${ids[0]}`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), fix } });
+    });
+    // More than are shown without a box to look through them.
+    await page.route('**/api/me', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), collections: Array.from({ length: 14 }, (_, i) => ({ id: i + 1, name: `Shelf ${i + 1}` })) } });
+    });
+    let come = false;
+    await rows(page, (docs) => docs.filter((d) => d.id === ids[0] || (come && d.id === ids[1])));
+    await page.goto('/#/activity');
+    await readIt(page);
+    if (open) await button(bar(page), open).click();
+    const box = bar(page).getByLabel(label, { exact: true });
+    await box.fill(typed);
+    const top = () => box.evaluate((el) => el.getBoundingClientRect().top);
+    const was = await top();
+    come = true;
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+    await expect(count(page)).toHaveText('2 left');
+    await expect(box).toHaveValue(typed);
+    await expect(box).toBeFocused();
+    expect(Math.abs(await top() - was)).toBeLessThan(1);
+    // Done with the box, the way on to the other paper is there.
+    if (open) await button(bar(page), 'Cancel').click();
+    else await box.blur();
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+    await expect(button(bar(page), 'Skip')).toBeVisible();
+  });
+}
+
 test('a press on an answer that the row with "Skip" has just moved, before it is painted, files nothing', async ({ page, standin }) => {
   const ids = await papers(page, standin, 2);
   let come = false;

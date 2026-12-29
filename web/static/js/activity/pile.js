@@ -277,8 +277,8 @@ function layout() {
   V.look.hidden = grown || !V.looks;
 }
 
-// Nor has one with a key's box in it, whose buttons a foot that comes would move.
-const footless = () => !V.grown && Boolean(V.keyed || V.back.disabled && (V.fwd.hidden || V.fwd.disabled));
+// Nor has one with a box open in it, or one being typed in: the card grows upwards, so a foot that comes would move the box.
+const footless = () => !V.grown && Boolean(V.keyed || V.field.firstChild || V.chips.querySelector('.rv-find:focus') || V.back.disabled && (V.fwd.hidden || V.fwd.disabled));
 
 function open() {
   const { step } = S;

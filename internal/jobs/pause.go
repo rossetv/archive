@@ -121,6 +121,13 @@ func (l *Limiter) Wait(ctx context.Context, provider string) error {
 	}
 }
 
+// Paused reports whether calls to provider now wait out a pause.
+func (l *Limiter) Paused(provider string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return time.Now().Before(l.pauseOf(provider).until)
+}
+
 // Pause holds back every call to provider until a time; an earlier one does not
 // cut a pause short.
 func (l *Limiter) Pause(provider string, until time.Time) {

@@ -23,6 +23,9 @@ func (d *Docs) review(w http.ResponseWriter, r *http.Request) {
 	if err := d.boxes(r.Context(), id, out.Doubts); err != nil {
 		slog.Warn("web: find values on the page", "doc", id, "err", err)
 	}
+	if d.Clearer != nil {
+		d.Clearer(r.Context(), docsPrincipal(r), out.Doubts)
+	}
 	JSON(w, http.StatusOK, out)
 }
 

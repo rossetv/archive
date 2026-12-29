@@ -79,6 +79,8 @@ type Docs struct {
 	Meaning DocsMeaning
 	// Warnings lists the health warnings to show the caller; may be nil.
 	Warnings func(ctx context.Context, p authz.Principal) []api.HealthPart
+	// Clearer adds to questions the clearer words offered for their rules; may be nil.
+	Clearer func(ctx context.Context, p authz.Principal, doubts []api.Doubt)
 }
 
 // Areas returns the registration of every area Docs serves; the caller adds

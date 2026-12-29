@@ -6,6 +6,7 @@ import { pageSrc, pageWidth, reasonText, sameName, when } from '../common.js';
 import { parse, replace, waiting } from '../router.js';
 import { close, load, redraw } from '../activity.js';
 import { likeliest, placeOfValue } from '../review/answers.js';
+import { clearer } from '../review/clearer.js';
 import { barParts, chips, filedAs, inLibrary, others } from '../review/bar.js';
 import { calm, doubtPage, frame, gestures, goTo, mark, pagesOf, placeOf, restore, standing, swap } from '../review/pages.js';
 import { keyless, cameFrom, reviewable } from '../review/pile.js';
@@ -67,17 +68,18 @@ export function mount(box, ctx) {
     back: press([icon('chevron-left', 's'), 'Back'], back, { class: 'btn ghost rv-back' }),
     told: press('Details', tell, { class: 'btn ghost rv-told', 'aria-expanded': 'false', 'aria-controls': 'rv-facts' }),
     fwd: press(['Skip', icon('chevron-right', 's')], forward, { class: 'btn ghost rv-skip' }),
+    clearer: clearer(ctx, { leave: () => V && toQuestion(), changed: () => V && S?.step && !S.ended && offerWords() }),
   };
   part.head = h('div', { class: 'dk-ask-top' }, part.name, part.left);
   part.answers = h('div', { class: 'rv-answers' }, part.chips, part.field, part.acts);
   part.over = h('div', { class: 'rv-over' }, part.pager, part.unsure);
-  part.foot = h('div', { class: 'rv-foot' }, part.back, part.told, part.fwd);
+  part.foot = h('div', { class: 'rv-foot' }, part.back, part.told, part.clearer.opener, part.fwd);
   part.bar = h('section', { class: 'rv-bar', 'aria-label': 'What needs a look', hidden: true }, part.head,
     h('div', { class: 'rv-body' }, part.q, part.given, part.answers, part.hint, part.wrong, part.now, part.facts), part.foot);
   // The paper first: it is what is seen in both sizes. The two under it are only drawn.
   part.under = h('div', { class: 'rv-under', 'aria-hidden': 'true' });
-  box.append(part.stage, part.under, part.look, part.strip, part.bar);
-  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, putting: false, opener: '', ready: false, due: 1 };
+  box.append(part.stage, part.under, part.look, part.strip, part.bar, part.clearer.panel);
+  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, onQuestion: null, putting: false, opener: '', ready: false, due: 1 };
   const mine = V;
   part.bar.addEventListener('click', (e) => {
     // The second click of a double click on "Change" was not meant for what it brought back. While a paper is looked up,
@@ -144,7 +146,7 @@ function begin(list) {
   // What was settled or taken back changes what the rest of the desk says.
   const { refreshMe } = V.ctx;
   const ctx = { ...V.ctx, refreshMe: () => { load(); return refreshMe(); }, keyBox };
-  sitting.open(ctx, { draw, question, progress, mark: show, field: () => V && V.field.querySelector('input'), started, busy, loading, ask, filed, wrong, needs },
+  sitting.open(ctx, { draw, question, progress, clearer: () => V && S?.step && !S.ended && offerWords(), mark: show, field: () => V && V.field.querySelector('input'), started, busy, loading, ask, filed, wrong, needs },
     { ...list, wanted: name === 'review' && Number(params.id), groups: true });
   S = sitting.now();
 }
@@ -245,6 +247,7 @@ export function unmount() {
   clearTimeout(V.slow);
   clearTimeout(V.wait);
   V.sizes.disconnect();
+  V.clearer.stop();
   if (S && V.grown && V.from && location.hash === V.from) tellCount();
   S?.end();
   V = S = null;
@@ -278,7 +281,8 @@ function layout() {
 }
 
 // Nor has one with a box open in it, or one being typed in: the card grows upwards, so a foot that comes would move the box.
-const footless = () => !V.grown && Boolean(V.keyed || V.field.firstChild || V.chips.querySelector('.rv-find:focus') || V.back.disabled && (V.fwd.hidden || V.fwd.disabled));
+// The offer of a clearer rule stands in the foot, which is then always there.
+const footless = () => !V.grown && !V.clearer.there && Boolean(V.keyed || V.field.firstChild || V.chips.querySelector('.rv-find:focus') || V.back.disabled && (V.fwd.hidden || V.fwd.disabled));
 
 function open() {
   const { step } = S;
@@ -287,6 +291,8 @@ function open() {
 
 // Whether a step is about one paper, which then has an address.
 const alone = (step) => !step.group && !step.key && !step.others;
+// Which question of which paper is asked.
+const questionOf = (step) => step && `${step.docs[0].id} ${step.at}`;
 
 // Only the grown pile has an address, and only while the person is still on it.
 function address() {
@@ -434,6 +440,8 @@ function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips
   const { step } = S;
   // Still typing the same answer, though what is asked was read anew.
   const typing = field && at?.id === 'rv-input' && V.asks === step && at.getAttribute('aria-label') === field.getAttribute('aria-label');
+  const asking = V.onQuestion === questionOf(step);
+  V.onQuestion = questionOf(step);
   V.asks = step;
   bar.hidden = false;
   bar.classList.toggle('editing', Boolean(field));
@@ -455,6 +463,9 @@ function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips
   clear(V.wrong);
   put(V.facts, step?.data && !bad ? facts(V.ctx, step.data.doc, step.done ? '' : S.doubt().field) : null);
   V.told.hidden = !V.facts.firstChild;
+  // An offer that comes while a box of this question is open waits for it to close: the foot it brings would move the box.
+  const boxed = !V.grown && asking && Boolean(field || at?.matches?.('.rv-find'));
+  V.clearer.show(step?.data && !step.done && !bad && !key && !(boxed && !V.clearer.there) ? S.doubt().clearer : null, questionOf(step));
   layout();
   clearOfCard();
   // The control that has the keyboard keeps it while it stands. Where it has gone, the keyboard goes on to the answer
@@ -469,6 +480,13 @@ function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips
   else if (key) key.querySelector('input').focus({ preventScroll: true });
   else if (had && !(V.ready && (field || main))) toQuestion();
   else if (had && !field) putOn(main);
+}
+
+// Clearer words for the rule behind the question, as they were taken, turned down or brought back by an Undo.
+function offerWords() {
+  const boxed = !V.grown && Boolean(V.field.firstChild || V.chips.querySelector('.rv-find:focus'));
+  V.clearer.show(S.step.data && !S.step.done && !(boxed && !V.clearer.there) ? S.doubt().clearer : null, questionOf(S.step));
+  layout();
 }
 
 /* ---------- where the keyboard is ---------- */
@@ -1225,6 +1243,9 @@ function tell() {
 function onKey(e) {
   // On the desk only while the keyboard is in the pile. While a paper is looked up, what is still on show takes none.
   if (!S || V.search || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('.overlay, .menu') || !(V.grown || V.box.contains(e.target))) return;
+  // What it holds is no answer, so no key of the pile's reaches it.
+  if (e.key === 'Escape' && V.clearer.escape(e)) { e.preventDefault(); e.stopPropagation(); return; }
+  if (e.target.closest?.('.rv-clearer')) return;
   const typing = e.target.matches?.('input');
   // The key and the search among collections are theirs to handle.
   if (e.target.closest?.('.rv-key, .rv-find')) return;

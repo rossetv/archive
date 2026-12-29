@@ -40,6 +40,8 @@ A date in figures, such as 04/02/2022, may be 4 February or 2 April. Archive ask
 
 In **Activity**, point at an answer to see the page it was read on, marked where Archive knows the place; on a touch screen, press the page number beside it (**Show** on a one-page paper). A line under the answers names those the paper doesn't print, as a type may not be, and those Archive can't show the place of. **Back** asks the question before again, and takes back a paper already filed.
 
+Where one rule keeps causing questions, **A clearer rule** stands beside **Skip** for those who may change settings (on a phone, not in the pile grown large): it shows clearer words for the rule, and **Use this** or **Keep mine**. Nothing changes until you press.
+
 Or open the document: its questions are with its details, and where Archive knows where it read an answer, a frame on the page shows it. On a phone a question is one line above the tabs; press **Answer** for the answers, one question at a time.
 
 <picture>
@@ -70,6 +72,7 @@ When you save an instruction or an attribute's rule, the AI checks it:
 - Two instructions that clash are both marked **Clashes with line N**, with a suggestion. Accept it (**Use this**, **Use both** where both lines change, or **Merge into one**), answer the question it asks instead, or press **Keep both as they are**. **Put the wording back**, under the line, undoes a suggestion you accepted.
 - Two that ask for the same thing are marked **Says the same as line N**, with one offered for both.
 - An instruction or rule that filing cannot follow says **Can't work** (red) or **Could be better** (amber), with the reason and, where there is one, a suggestion: press **Use this** (**Use this rule** while you make an attribute of your own) or **Keep mine**. **Put the wording back** then returns your own words. On the sheet, press that row to see them; it opens by itself after a save. Under an attribute’s rule they stand open, headed **Can't work** or **This could be clearer**. An instruction in a clash shows only the clash until you change or keep it.
+- A rule behind the questions Activity asked about or had corrected on several papers is offered clearer words in the same place, with **Use this** and **Keep mine**.
 - One the AI has yet to judge says **Not checked yet**, or why its check failed, with **Try again**. Fixed collection rules, such as "email from this address", are not checked.
 
 Clashes and those that can't work also wait in **Activity**, as a note on the pile, for those who may change settings (for collection rules, who also see every collection).

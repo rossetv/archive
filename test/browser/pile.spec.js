@@ -775,7 +775,8 @@ test('Enter on "Next page" at the last page files nothing', async ({ page, stand
   await readIt(page);
   const next = page.getByRole('button', { name: 'Next page' });
   await next.press('Enter');
-  await page.locator('.rv-sheet').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  // Told as a person's own: without a wheel, a picture that comes late goes on with the turn and takes the page back.
+  await page.locator('.rv-sheet').evaluate((el) => { el.dispatchEvent(new Event('wheel', { bubbles: true })); el.scrollTop = el.scrollHeight; });
   await expect(next).toBeDisabled();
   await enter(page);
   expect(sent).toEqual([]);

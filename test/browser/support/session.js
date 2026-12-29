@@ -1,5 +1,6 @@
 // The account button, signing in with password and code, and ways for a session to end.
 const { expect } = require('@playwright/test');
+const { readsAnswered } = require('./reads');
 
 const account = (page) => page.getByRole('button', { name: /^Account:/ });
 
@@ -23,10 +24,16 @@ async function boardRead(page) {
   await expect(page.locator('.board .tile.waiting, .spanel .filling')).toHaveCount(0);
 }
 
+// The session is gone from under the page. A read still on its way then is refused, which the browser logs.
+async function dropSession(page) {
+  await readsAnswered(page);
+  await page.context().clearCookies();
+}
+
 // The server's answer to sign-out, made up: the worker's tests share their sessions, so none is really ended.
 async function endsSession(page, status = 204) {
   await page.route('**/api/logout', async (route) => {
-    await page.context().clearCookies();
+    await dropSession(page);
     await route.fulfill({ status, json: status === 204 ? undefined : { error: 'No session' } });
   });
 }
@@ -66,7 +73,7 @@ const quiet = (page) => page.evaluate(async () => {
   await fetch('/healthz');
 });
 
-module.exports = { account, answerFirstPages, signIn, endsSession, signOutFromMenu, ask, behindAGateway, slowPasskey, touch, quiet, boardRead };
+module.exports = { account, answerFirstPages, signIn, dropSession, endsSession, signOutFromMenu, ask, behindAGateway, slowPasskey, touch, quiet, boardRead };
 
 // The server's answer about who is signed in says a gateway does the signing in.
 async function behindAGateway(page) {

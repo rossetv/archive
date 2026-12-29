@@ -52,6 +52,21 @@ async function secondClick(page, target) {
   await page.mouse.up({ clickCount: 2 });
 }
 
+// The second click of a double click whose first, on first, brought second in its place, 600 ms on by the event's own
+// time: on a slow machine a real one could come so late that it is a press of its own.
+async function secondOnNext(first, second) {
+  await first.evaluate((el) => {
+    el.click();
+    window.pressed = performance.now();
+  });
+  await second.evaluate(async (el) => {
+    await new Promise((seen) => requestAnimationFrame(() => setTimeout(seen)));
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 });
+    Object.defineProperty(click, 'timeStamp', { value: window.pressed + 600 });
+    el.dispatchEvent(click);
+  });
+}
+
 async function retitle(page, title) {
   const field = page.getByRole('textbox', { name: 'Title' });
   await field.fill(title);
@@ -305,15 +320,37 @@ test.describe('in Review', () => {
     }));
     await page.goto(`/#/review/${id}`);
     await settle(page);
-    await keep(page).click();
+    await secondOnNext(keep(page), keep(page));
     await expect(bar(page)).toContainText('The top is cut off');
-    await page.waitForTimeout(600);
-    await secondClick(page, keep(page));
     await page.waitForTimeout(300);
     expect((await read(page, id)).status).toBe('needs');
     // A system may count as double two presses a person meant, each on its own question.
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(1000);
     await secondClick(page, keep(page));
+    await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  });
+
+  test('a press made before the next question could be seen never answers it', async ({ page, standin }) => {
+    const [id] = await waiting(page, standin, 1);
+    await page.unroute(`**/api/documents/${id}/review`);
+    await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { date: '2025-06-12' } });
+    await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+      json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [{ field: 'date', why: 'Two dates appear on it', others: [] }, { field: 'title', why: 'The top is cut off', others: [] }] },
+    }));
+    await page.goto(`/#/review/${id}`);
+    await settle(page);
+    // Drawing the next question takes this machine a while, and the person, who still sees the first one, presses again.
+    await keep(page).evaluate((el) => {
+      const main = () => document.querySelector('.rv-bar [data-main]');
+      el.click();
+      const until = performance.now() + 600;
+      while (performance.now() < until);
+      main().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    await expect(bar(page)).toContainText('The top is cut off');
+    await page.waitForTimeout(500);
+    expect((await read(page, id)).status).toBe('needs');
+    await keep(page).click();
     await expect.poll(async () => (await read(page, id)).status).toBe('ready');
   });
 
@@ -326,10 +363,8 @@ test.describe('in Review', () => {
     }));
     await page.goto(`/#/review/${id}`);
     await settle(page);
-    await button(bar(page), '12 June 2025').click();
+    await secondOnNext(button(bar(page), '12 June 2025'), button(bar(page), 'Something else…'));
     await expect(bar(page)).toContainText('The top is cut off');
-    await settle(page);
-    await secondClick(page, button(bar(page), 'Something else…'));
     await expect(bar(page).getByRole('textbox')).toHaveCount(0);
   });
 

@@ -74,7 +74,7 @@ export function mount(box, ctx) {
   part.bar.addEventListener('click', (e) => {
     // The second click of a double click on "Change" was not meant for what it brought back. While a paper is looked up,
     // Enter still reaches the button it is on.
-    const soon = performance.now() - mine.changed < 350;
+    const soon = e.timeStamp - mine.changed < 350;
     if ((!S || V.search || S.loading || S.saving || soon) && !e.target.closest('.rv-leave, .rv-told, a')) { e.preventDefault(); e.stopPropagation(); }
   }, true);
   addEventListener('keydown', onKey, true);
@@ -903,7 +903,7 @@ function onKey(e) {
   const take = () => { e.preventDefault(); e.stopPropagation(); };
   if (V.grown && SCROLL_KEYS.includes(e.key)) V.scrolled = true;
   // Held down, it would answer the next question too.
-  if (e.key === 'Enter' && (e.repeat || performance.now() - V.since < 350)) take();
+  if (e.key === 'Enter' && (e.repeat || e.timeStamp - V.since < 350)) take();
   else if (V.asked) {
     if (e.key === 'Escape') { take(); V.asked(false); }
   } else if (e.key === 'Escape') {

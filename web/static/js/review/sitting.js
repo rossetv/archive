@@ -17,6 +17,7 @@
 // view.wrong(text, again)  an answer to the step on show was refused or lost: true where the view says so itself. It may
 //                     do without it. With no text, what it said no longer holds. again: whether again() can give it anew.
 // view.ask(text)      asks before typed text is lost: { answer, leave, words }, words being the element with the text
+import { onceSeen } from '../dom.js';
 import { settles } from '../document/callout.js';
 import { composed, joinable, likeliest, pressed } from './answers.js';
 import { fetchAhead } from './pages.js';
@@ -580,8 +581,22 @@ function add(rows) {
 
 // Something else is asked from here on: on is a new object each time.
 function begin() {
-  R.since = R.laid = performance.now();
+  R.since = Infinity;
   R.on = cur() && !R.ended ? { step: cur(), at: cur().at } : null;
+  laid();
+}
+
+// Something else lies under the pointer from here on. It counts from when it is seen: until then every press is meant
+// for what stood there before.
+function laid() {
+  const mine = R;
+  const { on } = mine;
+  mine.laid = Infinity;
+  onceSeen(() => {
+    if (mine.on !== on) return;
+    mine.laid = performance.now();
+    mine.since = Math.min(mine.since, mine.laid);
+  });
 }
 
 // What was typed for the question on show and not saved, as its field opens with it again.
@@ -1113,7 +1128,7 @@ function edit(replace) {
   const q = doubt();
   if (joinable(q.field)) cur().how[q.field] = pressed(cur().data.doc, q, cur().picks[q.field], undefined, replace);
   R.editing = true;
-  R.laid = performance.now();
+  laid();
   question();
 }
 
@@ -1144,7 +1159,7 @@ function forget() {
 
 function cancel() {
   forget();
-  R.laid = performance.now();
+  laid();
   question();
 }
 
@@ -1239,7 +1254,7 @@ const ACTIONS = {
   },
   suggest,
   // Other buttons lie under the pointer from here on, with the same question.
-  moved() { R.laid = performance.now(); },
+  moved: laid,
   leaving() {
     if (!typed()) return true;
     // A second ask while the first is still being answered gets the same answer.

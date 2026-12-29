@@ -98,6 +98,9 @@ export function zoomOf(el) {
   return zoom;
 }
 
+// Runs fn once what was just drawn is on the screen, which on a slow machine is well after.
+export const onceSeen = (fn) => requestAnimationFrame(() => setTimeout(fn));
+
 export function clear(el) {
   el.replaceChildren();
   return el;

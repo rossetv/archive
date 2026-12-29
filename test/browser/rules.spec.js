@@ -417,7 +417,7 @@ test('a finger drags a line by its grip, and a drag the browser takes back moves
   expect(sent).toHaveLength(0);
   await drag('touchEnd');
   await expect.poll(() => texts(page)).toEqual([before[1], before[0], ...before.slice(2)]);
-  expect(sent).toHaveLength(1);
+  await expect.poll(() => sent.length).toBe(1);
 });
 
 test('a list emptied says so, and takes Archive’s own back at once', async ({ page, standin }) => {

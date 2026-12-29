@@ -268,6 +268,8 @@ test('with no AI key nothing with AI can start, and Origin still can, for nothin
   await expect(asked).toContainText('Needs a working AI key.');
   await expect(asked.getByRole('button', { name: 'Fill in', exact: true })).toBeHidden();
   await asked.getByRole('button', { name: 'Cancel' }).click();
+  // On a phone the question's step in history is taken back, which would cut off a load begun meanwhile.
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.overlay))).toBe(false);
 
   await openAttribute(page, 'origin', 'Origin');
   await expect(page.getByText('Archive does this itself, so no AI is used:')).toBeVisible();

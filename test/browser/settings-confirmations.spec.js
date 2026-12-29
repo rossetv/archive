@@ -148,7 +148,7 @@ test('without a public address the switch is off limits, what was on is paused, 
   await expect(onSwitch(page)).toBeDisabled();
   await expect(panel(page)).toContainText('Paused.');
   await press(page, 'Set it');
-  await expect(page).toHaveURL(/#\/settings\/signin$/);
+  await expect(page).toHaveURL(/#\/settings\/signin\/address$/);
 });
 
 test('a double click on the switch turns it once', async ({ page, standin }) => {

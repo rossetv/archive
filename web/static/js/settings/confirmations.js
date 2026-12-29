@@ -65,7 +65,7 @@ export function confirmations(p, data, toSend) {
     let body = null;
     if (!c.public_address) {
       body = said(c.on ? 'Paused. ' : '', 'The emails link to your documents, so Archive needs its address first. ',
-        parts.textButton('Set it', () => p.go('signin')));
+        parts.textButton('Set it', () => p.go('signin', 'address')));
     } else if (c.on) {
       body = [
         c.problem && h('p', { class: 'sb-said problem bad' }, failed(c.problem), h('small', null, 'This goes once an email, or a test, gets through.')),

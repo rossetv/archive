@@ -1,7 +1,8 @@
 // A change whose answer was lost, on a document's page and in Review.
 const { test, expect } = require('./support/fixtures');
 const { addDocument, newPDF, filed } = require('./support/documents');
-const { openDetails, saveSaid, openQuestion, SOON } = require('./support/helpers');
+const { bar, rows, leaving, leave } = require('./support/pile');
+const { openDetails, saveSaid, openQuestion, ready, SOON } = require('./support/helpers');
 
 // Every test changes documents, so each has an Archive of its own.
 test.use({ ownStandin: true });
@@ -11,7 +12,6 @@ const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 const read = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const toast = (page) => page.locator('.toasts');
-const bar = (page) => page.getByRole('region', { name: 'What needs a look' });
 // The answer that keeps the value the document has.
 const keep = (page) => bar(page).locator('[data-main]');
 const question = (page) => page.getByRole('dialog', { name: 'Leave without saving?' });
@@ -50,6 +50,21 @@ async function secondClick(page, target) {
   await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
   await page.mouse.down({ clickCount: 2 });
   await page.mouse.up({ clickCount: 2 });
+}
+
+// The second click of a double click whose first, on first, brought second in its place, 600 ms on by the event's own
+// time: on a slow machine a real one could come so late that it is a press of its own.
+async function secondOnNext(first, second) {
+  await first.evaluate((el) => {
+    el.click();
+    window.pressed = performance.now();
+  });
+  await second.evaluate(async (el) => {
+    await new Promise((seen) => requestAnimationFrame(() => setTimeout(seen)));
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 });
+    Object.defineProperty(click, 'timeStamp', { value: window.pressed + 600 });
+    el.dispatchEvent(click);
+  });
 }
 
 async function retitle(page, title) {
@@ -247,13 +262,14 @@ test.describe('in Review', () => {
       }));
     }
     await standin.control('/ai', { mode: 'ok' });
+    await rows(page);
     return ids;
   }
 
   // Past the moment in which a press counts for the question before.
   const settle = async (page) => {
     await expect(bar(page)).toBeVisible();
-    await page.waitForTimeout(400);
+    await ready(page);
   };
 
   async function answer(page, title) {
@@ -283,12 +299,12 @@ test.describe('in Review', () => {
     // Set as the change is lost, after what the save reads first.
     page.on('request', (r) => { if (r.method() === 'PATCH') line.down = true; });
     const field = await answer(page, 'Filed all the same');
-    await expect(toast(page)).toContainText(DOUBT);
-    await expect(toast(page)).not.toContainText('Not saved', SOON);
+    await expect(bar(page)).toContainText(DOUBT);
+    await expect(bar(page)).not.toContainText('Not saved', SOON);
     await expect(field).toHaveValue('Filed all the same');
-    await button(page, 'Leave review').click();
-    await expect(question(page)).toContainText(MAYBE);
-    await button(question(page), 'Keep editing').click();
+    await leave(page);
+    await expect(leaving(page)).toContainText(MAYBE);
+    await button(leaving(page), 'Keep editing').click();
     await line.back();
     await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
     await expect(toast(page)).toContainText('Filed as “Filed all the same”');
@@ -304,15 +320,39 @@ test.describe('in Review', () => {
     }));
     await page.goto(`/#/review/${id}`);
     await settle(page);
-    await keep(page).click();
+    await secondOnNext(keep(page), keep(page));
     await expect(bar(page)).toContainText('The top is cut off');
-    await page.waitForTimeout(600);
-    await secondClick(page, keep(page));
     await page.waitForTimeout(300);
     expect((await read(page, id)).status).toBe('needs');
     // A system may count as double two presses a person meant, each on its own question.
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(1000);
     await secondClick(page, keep(page));
+    await expect.poll(async () => (await read(page, id)).status).toBe('ready');
+  });
+
+  test('a press made before the next question could be seen never answers it', async ({ page, standin }) => {
+    const [id] = await waiting(page, standin, 1);
+    await page.unroute(`**/api/documents/${id}/review`);
+    await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { date: '2025-06-12' } });
+    await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+      json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [{ field: 'date', why: 'Two dates appear on it', others: [] }, { field: 'title', why: 'The top is cut off', others: [] }] },
+    }));
+    await page.goto(`/#/review/${id}`);
+    await settle(page);
+    // Drawing the next question takes this machine a while, and the person, who still sees the first one, presses again.
+    await keep(page).evaluate((el) => {
+      const main = () => document.querySelector('.rv-bar [data-main]');
+      el.click();
+      const until = performance.now() + 600;
+      while (performance.now() < until);
+      main().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    await expect(bar(page)).toContainText('The top is cut off');
+    // Long enough for a second answer to have been saved.
+    await page.waitForTimeout(500);
+    await ready(page);
+    expect((await read(page, id)).status).toBe('needs');
+    await keep(page).click();
     await expect.poll(async () => (await read(page, id)).status).toBe('ready');
   });
 
@@ -325,10 +365,8 @@ test.describe('in Review', () => {
     }));
     await page.goto(`/#/review/${id}`);
     await settle(page);
-    await button(bar(page), 'No date').click();
+    await secondOnNext(button(bar(page), '12 June 2025'), button(bar(page), 'Something else…'));
     await expect(bar(page)).toContainText('The top is cut off');
-    await settle(page);
-    await secondClick(page, button(bar(page), 'Something else…'));
     await expect(bar(page).getByRole('textbox')).toHaveCount(0);
   });
 
@@ -338,7 +376,7 @@ test.describe('in Review', () => {
     const line = await losing(page, standin, expectError, `**/api/documents/${first}`);
     page.on('request', (r) => { if (r.method() === 'PATCH' && !line.sent) line.down = true; });
     const field = await answer(page, 'First try');
-    await expect(toast(page)).toContainText(DOUBT);
+    await expect(bar(page)).toContainText(DOUBT);
     await field.fill('Corrected');
     await line.back();
     await expect(toast(page)).toContainText('was not sent');
@@ -356,12 +394,12 @@ test.describe('in Review', () => {
     page.on('request', (r) => { if (r.method() === 'PATCH') line.down = true; });
     await settle(page);
     await keep(page).click();
-    await expect(toast(page)).toContainText(DOUBT);
+    await expect(bar(page)).toContainText(DOUBT);
     await button(bar(page), 'Skip').click();
     await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
     line.down = false;
     await settle(page);
-    await button(bar(page), 'Previous document').click();
+    await button(bar(page), 'Previous').click();
     await expect(button(bar(page), 'Undo')).toBeVisible();
     await expect(toast(page)).not.toContainText('sorted out', SOON);
   });
@@ -379,7 +417,7 @@ test.describe('in Review', () => {
     await page.goto(`/#/review/${first}`);
     const line = await lostWithLineDown(page, standin, expectError, first);
     const field = await answer(page, 'Frist name');
-    await expect(toast(page)).toContainText(DOUBT);
+    await expect(bar(page)).toContainText(DOUBT);
     line.down = false;
     await field.fill('First name');
     await field.press('Enter');
@@ -393,7 +431,7 @@ test.describe('in Review', () => {
     await page.goto(`/#/review/${first}`);
     const line = await lostWithLineDown(page, standin, expectError, first);
     const field = await answer(page, 'First try');
-    await expect(toast(page)).toContainText(DOUBT);
+    await expect(bar(page)).toContainText(DOUBT);
     await field.fill('');
     await line.back();
     await expect(toast(page)).toContainText('was not sent');
@@ -412,9 +450,9 @@ test.describe('in Review', () => {
     const line = await lostWithLineDown(page, standin, expectError, first);
     await settle(page);
     await keep(page).click();
-    await expect(toast(page)).toContainText(DOUBT);
+    await expect(bar(page)).toContainText(DOUBT);
     await button(bar(page), '3 June 2025').click();
-    await expect(toast(page)).toContainText(DOUBT);
+    await expect(bar(page)).toContainText(DOUBT);
     await line.back();
     await expect(toast(page)).toContainText('was not sent');
     await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
@@ -446,7 +484,7 @@ test.describe('in Review', () => {
     const field = await pickSender(page, standin, [first, second]);
     const line = await lostWithLineDown(page, standin, expectError, first);
     await button(bar(page), 'Robin Example Ltd').click();
-    await expect(toast(page)).toContainText(DOUBT);
+    await expect(bar(page)).toContainText(DOUBT);
     await expect(field).toHaveValue('Robin Example Ltd');
     await line.back();
     await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
@@ -463,7 +501,7 @@ test.describe('in Review', () => {
       ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
     expectError(500, `/api/documents/${first}`);
     await button(bar(page), 'Robin Example Ltd').click();
-    await expect(toast(page)).toContainText('Not saved: The disk is full');
+    await expect(bar(page)).toContainText('Not saved: The disk is full');
     await expect(field).toHaveValue('Robin Example Ltd');
     await button(bar(page), 'File it').click();
     await expect.poll(async () => (await read(page, first)).sender?.name).toBe('Robin Example Ltd');
@@ -494,7 +532,7 @@ test.describe('in Review', () => {
       await settle(page);
       await button(bar(page), 'Try again').click();
       if (down) {
-        await expect(toast(page)).toContainText(DOUBT);
+        await expect(bar(page)).toContainText(DOUBT);
         await line.back();
       }
       await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
@@ -545,16 +583,12 @@ test.describe('in Review', () => {
 
   test('a key save whose answer was lost says so', async ({ page, standin, expectError }) => {
     const [id] = await waiting(page, standin, 1);
-    await page.route('**/api/documents?status=needs*', async (route) => {
-      const response = await route.fetch();
-      const json = await response.json();
-      await route.fulfill({ response, json: { ...json, documents: json.documents.map((d) => (d.id === id ? { ...d, cause: 'no_key' } : d)).filter((d) => d.id === id) } });
-    });
+    await rows(page, (docs) => docs.filter((d) => d.id === id).map((d) => ({ ...d, cause: 'no_key' })));
     await page.goto('/#/review');
     await losing(page, standin, expectError, '**/api/settings/ai', { method: 'PUT' });
     await settle(page);
     await button(bar(page), 'Add the key').click();
-    const sheet = page.getByRole('dialog');
+    const sheet = bar(page).getByRole('group', { name: /key$/ });
     await sheet.getByLabel('Key').fill('made-up');
     await button(sheet, 'Save and test').click();
     await expect(sheet).toContainText(DOUBT);
@@ -575,6 +609,7 @@ test.describe('in Review, an answer that had gone through and leaves more to ask
         json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [{ field: 'title', why: 'Two titles fit it', others: [{ value: 'Mine' }] }] },
       }));
     }
+    await rows(page);
     let saved = false;
     await page.route(`**/api/documents/${ids[0]}`, async (route) => {
       if (route.request().method() !== 'GET' || !saved) return route.fallback();
@@ -585,9 +620,9 @@ test.describe('in Review, an answer that had gone through and leaves more to ask
     page.on('request', (r) => { if (r.method() === 'PATCH') { saved = true; line.down = true; } });
     await page.goto(`/#/review/${ids[0]}`);
     await expect(bar(page)).toBeVisible();
-    await page.waitForTimeout(400);
+    await ready(page);
     await button(bar(page), 'Mine').click();
-    await expect(toast(page)).toContainText(DOUBT);
+    await expect(bar(page)).toContainText(DOUBT);
     return { ids, line };
   }
 
@@ -602,11 +637,12 @@ test.describe('in Review, an answer that had gone through and leaves more to ask
   test('and is in the Trash on coming back to it, is not said to be filed', async ({ page, standin, expectError }) => {
     const { ids: [, second], line } = await half(page, standin, expectError, { in_trash: true });
     line.down = false;
-    await page.waitForTimeout(400);
+    await ready(page);
     await button(bar(page), 'Skip').click();
     await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    await ready(page);
     await page.keyboard.press('ArrowLeft');
-    await expect(toast(page)).toContainText('was already sorted out');
+    await expect(bar(page)).toContainText('already sorted out');
     await expect(toast(page)).not.toContainText('Filed', SOON);
   });
 });
@@ -637,17 +673,17 @@ for (const twin of [true, false]) {
     });
     await page.goto(`/#/review/${id}`);
     await expect(bar(page)).toBeVisible();
-    await page.waitForTimeout(400);
+    await ready(page);
     await button(bar(page), 'Lee’s').click();
-    await expect(toast(page)).toContainText(DOUBT);
+    await expect(bar(page)).toContainText(DOUBT);
     down = false;
-    await page.waitForTimeout(400);
+    await ready(page);
     await button(bar(page), 'Someone else…').click();
     const field = bar(page).getByRole('textbox', { name: 'Sender' });
     await field.fill("Lee's");
     await field.press('Enter');
     await expect.poll(() => changes).toBe(2);
-    if (twin) await expect(toast(page)).toContainText('Not saved');
+    if (twin) await expect(bar(page)).toContainText('Not saved');
     else await expect(toast(page)).toContainText('Filed from Lee');
     expect((await read(page, id)).sender.name).toBe('Lee’s');
   });

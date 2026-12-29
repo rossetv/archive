@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, ready } = require('./support/helpers');
 
 // gpt-6-luna has a known price, and a run changes values, so each test has a stand-in of its own.
 test.use({ standinFlags: ['-attributes', 'settings', '-model', 'gpt-6-luna'], ownStandin: true });
@@ -47,9 +47,10 @@ async function press(call) {
 }
 
 const filled = async (call, keys) => (await call('GET', '/api/attributes')).attributes.filter((a) => keys.includes(a.key)).map((a) => a.documents);
-const change = (page, text) => page.locator('[data-change]', { hasText: text });
+const change = (page, text) => page.locator('.of-lately [data-change]', { hasText: text });
 const row = (page) => change(page, `Filled in ${NAMES[0]} and ${NAMES[1]}`);
 const toast = (page, text) => page.locator('.toasts .msg').filter({ hasText: text });
+const openList = (page) => page.goto('/#/activity/lately');
 
 // The keyboard is on what names a change, not on a button that would take one back.
 const expectOnATitle = (page) => expect.poll(() => page.evaluate(() => document.activeElement.matches('[data-change] .what'))).toBe(true);
@@ -57,10 +58,10 @@ const expectOnATitle = (page) => expect.poll(() => page.evaluate(() => document.
 test('the runs of one press are one row, which lists every change and has one Undo', async ({ page, standin, playwright }) => {
   await asAdmin(playwright, standin, async (call) => {
     const { keys, documents } = await press(call);
-    await page.goto('/#/activity');
+    await openList(page);
     await openGroups(page);
     await expect(change(page, 'Filled in')).toHaveCount(1);
-    await expect(row(page)).toContainText(`${documents.length} documents`);
+    await expect(row(page)).toContainText(`${documents.length} papers`);
     await expect(row(page).getByRole('button', { name: 'Undo' })).toHaveCount(1);
     await noSidewaysScroll(page);
 
@@ -69,7 +70,7 @@ test('the runs of one press are one row, which lists every change and has one Un
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('dialog', { name: /changed$/ });
     await expect(dialog.locator('.changes li')).toHaveCount(documents.length);
-    for (const name of NAMES) await expect(dialog.locator('.changes li').filter({ hasText: `${name}: was empty` }).first()).toBeAttached();
+    for (const name of NAMES) await expect(dialog.locator('.changes li').filter({ hasText: new RegExp(`${name}\\s*was Nothing`) }).first()).toBeAttached();
     // The dialog's own stylesheet came with it.
     await expect(dialog.locator('.changes')).toHaveCSS('list-style-type', 'none');
     await page.keyboard.press('Escape');
@@ -89,8 +90,9 @@ test('the row’s Undo leaves a value changed since, and says so', async ({ page
     const { keys, documents } = await press(call);
     const both = documents.find((d) => d.changes.length === 2);
     await call('PATCH', `/api/documents/${both.id}`, { attributes: { [keys[0]]: { id: 'BY-HAND-1' } } });
-    await page.goto('/#/activity');
+    await openList(page);
     await openGroups(page);
+    await ready(page);
     await row(page).getByRole('button', { name: 'Undo' }).click();
     // The document put back in part is counted and named, and both are true of it.
     await expect(toast(page, `Put back ${documents.length} documents. 1 has a later change, which stays`)).toBeVisible();
@@ -116,11 +118,11 @@ test('somebody with limited sight is told only of what they see, and nothing unt
     const mine = (await (await page.request.get('/api/activity')).json()).lately.entries.find((e) => e.change?.run).change;
     expect(mine.documents).toBeGreaterThan(0);
     expect(mine.documents).toBeLessThan(documents.length);
-    await page.goto('/#/activity');
+    await openList(page);
     await openGroups(page);
-    await expect(row(page)).toContainText(mine.documents === 1 ? '1 document' : `${mine.documents} documents`);
+    await expect(row(page)).toContainText(mine.documents === 1 ? 'Filled in' : `${mine.documents} papers`);
     await row(page).getByRole('button', { name: 'See what changed' }).click();
-    const dialog = page.getByRole('dialog');
+    const dialog = page.getByRole('dialog', { name: /changed$/ });
     await expect(dialog.locator('.changes li')).toHaveCount(mine.documents);
     await expect(dialog).toContainText('There may be more in collections you can’t see.');
     const seen = (await (await page.request.get(`/api/reprocess/${mine.run}/changes?limit=200`)).json()).documents;
@@ -130,6 +132,7 @@ test('somebody with limited sight is told only of what they see, and nothing unt
     for (const [n, doc] of seen.entries()) {
       await call('PATCH', `/api/documents/${doc.id}`, { attributes: Object.fromEntries(keys.map((key) => [key, { id: `BY-HAND-${n}` }])) });
     }
+    await ready(page);
     await row(page).getByRole('button', { name: 'Undo' }).click();
     await expect(toast(page, 'Nothing you can see was put back')).toBeVisible();
     expect(await filled(call, keys)).toEqual([seen.length, seen.length]);
@@ -154,13 +157,14 @@ test('a closed row leaves the rules page only: the attribute and Activity still 
     await expect(stopped.getByRole('button', { name: /^Close/ })).toHaveCount(0);
 
     // It changed nothing, and is still in Activity, where it can be taken up.
-    await page.goto('/#/activity');
+    await openList(page);
     await openGroups(page);
     const line = change(page, `Stopped filling in ${NAMES[0]}`);
     await expect(line.getByRole('button', { name: 'See what changed' })).toHaveCount(0);
     await noSidewaysScroll(page);
     await standin.control('/ai', { batch: 'go' });
     const carry = line.getByRole('button', { name: /^Carry on · (about|less than) / });
+    await ready(page);
     await carry.focus();
     await page.keyboard.press('Enter');
     // Its row is gone while it has changed nothing, so where it went is said, and the keyboard keeps a place.
@@ -177,21 +181,21 @@ test('a closed row leaves the rules page only: the attribute and Activity still 
 test('each document that changed is a link to it, and Back returns', async ({ page, standin, playwright }) => {
   await asAdmin(playwright, standin, async (call) => {
     const { documents } = await press(call);
-    await page.goto('/#/activity');
+    await openList(page);
     await openGroups(page);
     const see = row(page).getByRole('button', { name: 'See what changed' });
-    await see.evaluate((el) => scrollBy(0, el.getBoundingClientRect().top - innerHeight * 0.3));
+    await see.evaluate((el) => el.closest('.dk-days').scrollBy(0, el.getBoundingClientRect().top - innerHeight * 0.3));
     const stood = await see.evaluate((el) => el.getBoundingClientRect().top);
     await see.click();
     const link = page.getByRole('dialog').getByRole('link', { name: documents[0].title, exact: true }).first();
     await link.click();
     await expect(page).toHaveURL(new RegExp(`#/doc/${documents[0].id}$`));
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('.sheet-layer')).toHaveCount(0);
     // Going back before the document is drawn can leave its page on screen.
     await expect(page.getByRole('heading', { name: documents[0].title }).first()).toBeVisible();
     await page.goBack();
     await expect.poll(async () => Math.abs(await see.evaluate((el) => el.getBoundingClientRect().top) - stood)).toBeLessThan(2);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('.sheet-layer')).toHaveCount(0);
   });
 });
 
@@ -209,7 +213,7 @@ for (const [what, answer] of [['takes the press', null], ['refuses it', { status
         const res = await route.fetch();
         await route.fulfill({ response: res, body: (await res.text()).replaceAll('"do":"carry_on"', '"do":"retry"') });
       });
-      await page.goto('/#/activity');
+      await openList(page);
       await openGroups(page);
       // The change next to the run’s, whose Undo would delete the attribute.
       await expect(change(page, `Added the attribute ‘${NAMES[0]}’`).getByRole('button', { name: 'Undo' })).toBeVisible();
@@ -217,6 +221,7 @@ for (const [what, answer] of [['takes the press', null], ['refuses it', { status
       // A refused press leaves the row and its button, or finds them gone.
       if (answer) expectError(409, `/api/reprocess/${run.id}/retry`);
       await page.route('**/api/reprocess/*/retry', (route) => (answer ? route.fulfill(answer) : route.continue({ url: route.request().url().replace(/retry$/, 'carry-on') })));
+      await ready(page);
       await again.focus();
       await page.keyboard.press('Enter');
       if (answer) {
@@ -226,7 +231,7 @@ for (const [what, answer] of [['takes the press', null], ['refuses it', { status
         await expect(toast(page, 'Trying those again')).toBeVisible();
         await expectOnATitle(page);
         await page.keyboard.press('Enter');
-        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page.locator('.sheet-layer')).toHaveCount(0);
         expect((await call('GET', '/api/attributes')).attributes.some((a) => a.key === key)).toBe(true);
       }
     });
@@ -237,8 +242,9 @@ test('an undo from Activity by somebody with limited sight says that more may be
   await asAdmin(playwright, standin, async (call) => {
     await press(call);
     await page.route('**/api/reprocess/*/undo', (r) => r.fulfill({ json: { count: 46, unseen: true, skipped: [] } }));
-    await page.goto('/#/activity');
+    await openList(page);
     await openGroups(page);
+    await ready(page);
     await row(page).getByRole('button', { name: 'Undo' }).click();
     await expect(toast(page, 'Put back 46 documents, and any in collections you can’t see')).toBeVisible();
   });
@@ -249,19 +255,19 @@ test('a group closed by hand says that a run in it is stopped, or got no answer'
   const made = (id, more) => ({ at, change: { id, at, what: `Filled in ${id}`, documents: 1, who: 'Sam', maker: 1, ...more } });
   const again = (id, what) => ({ run: id, again: [{ id, do: what, name: NAMES[0], rest: '$0.10', known: true }] });
   const entries = [made('r1', again(1, 'carry_on')), made('r2', again(2, 'retry')), made('p1')];
-  await page.route('**/api/activity**', (route) => route.fulfill({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [],
+  await page.route('**/api/activity**', (route) => route.fulfill({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [], came: [], changed: [],
     processing_total: 0, needs_look_total: 0, lately: { entries, more: false, changes: true } } }));
-  await page.goto('/#/activity');
+  await openList(page);
   const line = page.locator('button.chg-line');
   // Open by itself, where the rows inside say it.
   await expect(line).toHaveAttribute('aria-expanded', 'true');
   await expect(line).not.toContainText('Stopped');
   await line.click();
   await expect(line).toHaveAttribute('aria-expanded', 'false');
-  await expect(line.locator('span.s')).toContainText('· Stopped · Some got no answer');
+  await expect(page.locator('.of-lately .dk-pack .dk-by')).toContainText('Stopped, Some got no answer');
 });
 
-const answer = (entries, more = false) => ({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [], processing_total: 0, needs_look_total: 0,
+const answer = (entries, more = false) => ({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [], came: [], changed: [], processing_total: 0, needs_look_total: 0,
   lately: { entries, more, changes: true } } });
 
 test('every button of a run in an opened group is within its row, and can be pressed', async ({ page }) => {
@@ -271,7 +277,7 @@ test('every button of a run in an opened group is within its row, and can be pre
   const entries = [run('r1', 'Filled in Meter number', [[1, 'carry_on', 'Meter number']]),
     run('r2', 'Filled in Invoice number and Account number', [[2, 'retry', NAMES[0]], [3, 'retry', NAMES[1]]])];
   await page.route('**/api/activity**', (route) => route.fulfill(answer(entries)));
-  await page.goto('/#/activity');
+  await openList(page);
   const rows = page.locator('.chg-row');
   await expect(rows).toHaveCount(2);
   await noSidewaysScroll(page);
@@ -286,7 +292,7 @@ test('Show older goes on for as long as there is something older', async ({ page
   // One line holds them all, so a long list costs the page little.
   const entries = Array.from({ length: 1000 }, (_, n) => ({ at, change: { id: `c${n}`, at, what: `Set sender on ${n}`, documents: 1, claude: true } }));
   await page.route('**/api/activity**', (route) => route.fulfill(answer(entries, true)));
-  await page.goto('/#/activity');
+  await openList(page);
   const older = page.getByRole('button', { name: 'Show older' });
   // More than the line already holds is asked for, so that pressing brings something.
   const asked = page.waitForRequest((r) => new URL(r.url()).searchParams.get('count') === '1030');
@@ -303,7 +309,7 @@ test('a list read again says how far back it goes, so that nothing shown drops o
   await page.route('**/api/activity**', (route) => route.fulfill(answer(entries, true)));
   const read = () => page.waitForRequest('**/api/activity**').then((r) => Object.fromEntries(new URL(r.url()).searchParams));
   let asked = read();
-  await page.goto('/#/activity');
+  await openList(page);
   expect(await asked).toEqual({});
   await expect(page.locator('button.chg-line')).toBeVisible();
   asked = read();

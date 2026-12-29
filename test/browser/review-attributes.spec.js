@@ -1,6 +1,7 @@
 // What Review, and a document's own page, ask about the household's attributes.
 const { test, expect } = require('./support/fixtures');
-const { openDetails, closeDetails, openQuestion, closeQuestion, SOON } = require('./support/helpers');
+const { bar, leave } = require('./support/pile');
+const { openDetails, closeDetails, openQuestion, closeQuestion, ready, SOON } = require('./support/helpers');
 
 // Each test settles the document that waits, or changes what the household records.
 test.use({ ownStandin: true, standinFlags: ['-attributes', 'library'] });
@@ -8,7 +9,6 @@ test.describe.configure({ mode: 'parallel' });
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 const read = async (page, id) => (await page.request.get(`/api/documents/${id}`)).json();
-const bar = (page) => page.getByRole('region', { name: 'What needs a look' });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const filled = (page) => page.locator('.rv-sheet:not(.leaving) .rv-mark.cur');
 
@@ -22,7 +22,7 @@ async function plan(page) {
 // longer.
 const readIt = async (page, question) => {
   await expect(question).toBeVisible();
-  await page.waitForTimeout(500);
+  await ready(page);
 };
 
 // Stands in for the server's question, on the same document, which a save then answers for real.
@@ -36,10 +36,12 @@ test('two printed numbers are framed, and "Both" puts them on one account', asyn
   await expect(bar(page)).toContainText('Which account is it for?');
   await expect(bar(page)).toContainText('Two numbers are printed on it.');
   await expect(bar(page).locator('[data-main]')).toHaveText('5530 1188');
-  for (const name of ['SM-44019', 'Another ID…', 'No account', 'Skip']) await expect(button(bar(page), name)).toBeVisible();
+  for (const name of ['SM-44019', 'Another ID…', 'Skip']) await expect(button(bar(page), name)).toBeVisible();
   await expect(page.locator('.rv-sheet:not(.leaving) .rv-mark.shown')).toHaveCount(2);
   await expect(filled(page)).toHaveCount(1);
   await readIt(page, bar(page));
+  await button(bar(page), 'Another ID…').click();
+  await expect(button(bar(page), 'No account')).toBeVisible();
   const both = button(bar(page), 'Both, it is one account');
   await both.focus();
   await expect(filled(page)).toHaveCount(2);
@@ -74,9 +76,11 @@ test('a question with no reason and nothing to offer is answered by typing', asy
   await asks(page, id, { field: 'amount' });
   await page.goto(`/#/review/${id}`);
   await expect(bar(page)).toContainText('What goes under “Amount”?');
-  await expect(bar(page).locator('.rv-why')).toHaveText('Amount');
-  await readIt(page, button(bar(page), 'No Amount'));
+  await expect(bar(page).locator('.rv-lab')).toHaveText('Amount');
+  await expect(bar(page).locator('.rv-why')).toHaveCount(0);
+  await readIt(page, button(bar(page), 'Type an amount…'));
   await button(bar(page), 'Type an amount…').click();
+  await expect(button(bar(page), 'No Amount')).toBeVisible();
   await bar(page).getByRole('textbox', { name: 'Amount' }).fill('£12.50');
   await button(bar(page), 'File it').click();
   await expect.poll(async () => (await read(page, id)).attributes?.find((v) => v.key === 'amount')?.amount).toEqual({ figure: '12.50', currency: 'GBP' });
@@ -164,7 +168,10 @@ test('an answer about Tags does not take off a tag added while the question stoo
   const id = await plan(page);
   await asks(page, id, { field: 'tag' });
   await page.goto(`/#/review/${id}`);
-  await readIt(page, button(bar(page), 'No tags'));
+  const opener = bar(page).locator('.rv-chips button').filter({ hasText: /^(Something else|Type a name|Add another)/ }).first();
+  await readIt(page, opener);
+  await opener.click();
+  await expect(button(bar(page), 'No tags')).toBeVisible();
   const had = await tagsOf(page, id);
   await elsewhere(page, standin, id, { add_tags: [{ name: 'spare' }] });
   await button(bar(page), 'No tags').click();
@@ -206,7 +213,7 @@ test('leaving while a document found settled is being looked into says what was 
   const asked = page.waitForRequest('**/api/me');
   await button(bar(page), '5530 1188').click();
   await asked;
-  await page.getByRole('button', { name: 'Leave review' }).click();
+  await leave(page);
   await expect(page).not.toHaveURL(/#\/review/);
   release();
   await expect(page.locator('.toasts')).toContainText('was sorted out meanwhile. What you changed was not sent.');
@@ -229,7 +236,7 @@ test('a name typed into a question about Tags joins those the document holds, as
   await page.goto(`/#/review/${id}`);
   await readIt(page, button(bar(page), 'Add another…'));
   await button(bar(page), 'Add another…').click();
-  await expect(bar(page).getByRole('textbox')).toHaveAttribute('placeholder', 'Add a name');
+  await expect(bar(page).getByRole('textbox')).toHaveAttribute('placeholder', 'Another name');
   await bar(page).getByRole('textbox').fill('car, plan');
   await button(bar(page), 'File it').click();
   await expect.poll(async () => (await read(page, id)).status).toBe('ready');
@@ -332,7 +339,7 @@ test('a name typed over one that held a failed save does not take a held tag off
   await button(bar(page), 'Add another…').click();
   await bar(page).getByRole('textbox').fill('GAS');
   await button(bar(page), 'File it').click();
-  await expect(page.locator('.toasts')).toContainText('Not saved');
+  await expect(bar(page)).toContainText('Not saved');
   await bar(page).getByRole('textbox').fill('shed');
   await button(bar(page), 'File it').click();
   await expect.poll(async () => (await read(page, id)).status).toBe('ready');
@@ -443,6 +450,15 @@ async function tagsAsked(page, standin, where, more) {
   const asked = own ? page.locator('.callout [data-key="q-tag"]') : bar(page);
   const box = asked.getByRole(own ? 'combobox' : 'textbox');
   const press = async (name) => {
+    // On the pile, where another button opens the box, adding a name waits inside it.
+    if (!own && name === 'Add another…') {
+      const opener = button(asked, 'Something else…');
+      await expect(asked.locator('.rv-chips button').first()).toBeVisible();
+      if (await opener.isVisible()) {
+        await readIt(page, opener);
+        await opener.click();
+      }
+    }
     await readIt(page, button(asked, name));
     await button(asked, name).click();
   };
@@ -470,6 +486,20 @@ async function tagsAsked(page, standin, where, more) {
   };
   return { id, asked, box, press, file, fileAgain, takeOff, ends };
 }
+
+test('a suggested tag offered in its place can still be added beside the one held', async ({ page, standin }) => {
+  const id = await plan(page);
+  await elsewhere(page, standin, id, { remove_tags: (await read(page, id)).tags.map((t) => t.id), add_tags: [{ name: 'tax' }] });
+  await asks(page, id, { field: 'tag', others: [{ value: 'bills' }] });
+  await page.goto(`/#/review/${id}`);
+  await readIt(page, button(bar(page), 'bills'));
+  await button(bar(page), 'Something else…').click();
+  await readIt(page, button(bar(page), 'Add another…'));
+  await button(bar(page), 'Add another…').click();
+  await readIt(page, button(bar(page), 'bills'));
+  await button(bar(page), 'bills').click();
+  await expect.poll(async () => (await tagsOf(page, id)).sort()).toEqual(['bills', 'tax']);
+});
 
 for (const where of ['Review', 'the document\'s own page']) {
   test(`where Tags holds one, "Add another…" adds beside "Something else…", on ${where}`, async ({ page, standin }) => {

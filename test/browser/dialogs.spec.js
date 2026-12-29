@@ -96,8 +96,8 @@ test('a screen may refuse to be left, by a link or by Back', async ({ page }) =>
     contentType: 'text/javascript',
     body: 'export function render(root) { const i = document.createElement("input"); i.id = "probe"; root.append(i); } export async function canLeave() { return Boolean(window.mayGo); }',
   }));
-  await page.goto('/#/activity');
-  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
+  await page.goto('/#/library');
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
   await page.evaluate(() => { location.hash = '#/trash'; });
   await page.locator('#probe').fill('unsaved');
   for (const leave of [() => page.evaluate(() => { location.hash = '#/library'; }), () => back(page)]) {
@@ -107,7 +107,7 @@ test('a screen may refuse to be left, by a link or by Back', async ({ page }) =>
   }
   await page.evaluate(() => { window.mayGo = true; });
   await back(page);
-  await expect(page).toHaveURL(/#\/activity$/);
+  await expect(page).toHaveURL(/#\/library$/);
   await expect(page.locator('#probe')).toHaveCount(0);
 });
 

@@ -45,11 +45,11 @@ test('the filter choices fade at their foot while more follow, until the last is
   await expect(choices).toHaveCSS('mask-image', 'none');
 });
 
-test('the pile on Activity asks for the small picture', async ({ page }) => {
-  const asked = [];
-  page.on('request', (r) => { if (r.url().includes('/thumb')) asked.push(new URL(r.url()).search); });
+test('the papers that came in on Activity ask for the small picture', async ({ page }) => {
   await page.goto('/#/activity');
-  await expect(page.locator('.pile-stack .thumb.has-image').first()).toBeVisible();
+  await expect(page.locator('.dk-came .dk-pg.has-image').first()).toBeVisible();
+  // Not the paper under the one asked about, which lies on the pile much larger.
+  const asked = await page.locator('.dk-came .dk-pg img').evaluateAll((all) => all.map((img) => new URL(img.src).search));
   expect([...new Set(asked)]).toEqual(['?w=240']);
 });
 

@@ -22,7 +22,7 @@
   .on-doc .toasts { bottom: calc(var(--safe-bottom) + 82px); }
   .on-doc:where(:has(.nav.has-line)) .toasts { bottom: calc(var(--safe-bottom) + 130px); }
   /* No bar above the tabs. All within :where(), for the rules below to still outweigh it. */
-  body:where(:not(.on-doc, .on-review):not(:has(#barhost > :not([hidden], .vh, .in-list)))) .toasts { bottom: calc(var(--safe-bottom) + 82px); }
+  body:where(:not(.on-doc):not(:has(#barhost > :not([hidden], .vh, .in-list)))) .toasts { bottom: calc(var(--safe-bottom) + 82px); }
 }
 /* With a sheet, dialog or phone menu open the messages go to the top, and it ends below them. A screen that
    lifts the messages over its own bar keeps its selector weak with :where(), or they stretch the whole height. */
@@ -33,6 +33,10 @@ html:has(.overlay) .toasts { left: 0; right: 0; top: calc(var(--safe-top) + var(
   html:has(.menu) .toasts { top: calc(var(--safe-top) + var(--space-8)); bottom: auto; justify-content: flex-start; }
   .sheet-layer > .panel, html:has(.toast) .drop.sheetable { max-height: calc(100dvh - max(var(--safe-top) + var(--space-24), var(--toasts-room, 0px))); }
 }
+/* On Activity they stand under the desk, one at a time, and over what fills a narrow window out of the way of its answers. */
+@media (width >= 700px) { html:has(#page .dk):not(:has(.overlay)) .toasts { bottom: calc(var(--safe-bottom) + 14px); } }
+@media (width < 900px) { html:has(#page .dk[data-open]):not(:has(.overlay)) .toasts { top: calc(var(--safe-top) + 84px); bottom: auto; justify-content: flex-start; } }
+html:has(#page .dk) .toast.behind { display: none; }
 /* A short screen has room for one message, or a stack runs off its top: the others wait behind it. */
 @media (height < 500px) {
   .toast.behind { display: none; }
@@ -84,8 +88,8 @@ html:has(.tray) .page::after { content: ''; display: block; height: var(--toasts
 html:has(.overlay, .menu) .tray-list, html.typing .tray-list, body:has(.entry-screen:not([hidden])) .tray { display: none; }
 /* A short screen has room for one box. */
 @media (height < 500px) { .toasts:has(.toast:not(.tray, .running)) .tray { display: none; } }
-/* Review's answers stand tall on a small phone, and two boxes above them would cover its way out. */
-@media (height < 600px) { .on-review .toasts:has(.toast:not(.tray, .running)) .tray { display: none; } }
+/* The answers of a grown pile stand tall on a small phone, and two boxes above them would cover its page. */
+@media (height < 600px) { html:has(#page .dk-grown) .toasts:has(.toast:not(.tray, .running)) .tray { display: none; } }
 @media (width < 700px) {
   body:has(.bar.finding) .toasts { bottom: calc(max(var(--safe-bottom), var(--keyboard, 0px)) + var(--space-10) + var(--size-bar-phone) + var(--space-12)); }
 }

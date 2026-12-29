@@ -577,6 +577,14 @@ mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decor
 
 .qr-box { display: flex; justify-content: center; padding: var(--space-16); }
 
+/* ---------- Activity: the desk's own room in the frame ---------- */
+#page:has(.dk) { padding-top: calc(var(--safe-top) + 90px); padding-bottom: calc(var(--safe-bottom) + 40px); }
+/* No bar lies at the foot of Activity, so nothing fades there. */
+@media (width >= 700px) { .app:has(#page .dk) .fade-bottom { display: none; } }
+/* What grows open fills a window this narrow, over the bars. */
+@media (width < 900px) { .app:has(#page .dk[data-open]) :is(.nav, .top) { visibility: hidden; } }
+@media (width < 700px) { #page:has(.dk) { padding-top: calc(var(--safe-top) + var(--space-14)); padding-bottom: 0; } }
+
 /* ---------- print: a document's page and details, without the frame ---------- */
 @media print {
   .bg, .top, .nav, .fade-top, .fade-bottom, #barhost, .toasts, .overlay, .menu, .menu-layer,

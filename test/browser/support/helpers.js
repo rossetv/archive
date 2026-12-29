@@ -120,4 +120,12 @@ async function closeQuestion(page) {
 // or its leaving would pass it.
 const SOON = { timeout: 2_000 };
 
-module.exports = { SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openChoices, openPaper, openPage, besidePaper, openDetails, closeDetails, saveSaid };
+// What has just come into its place on Activity drops a press for a moment, as it was meant for what stood there before.
+async function ready(page) {
+  // The pile shows before its question has been read: an empty card for the first one, then Skip marked busy.
+  await expect(page.locator('.rv-bar:not([hidden]) .rv-hold, .rv-skip[aria-busy="true"]')).toHaveCount(0);
+  // It counts from when that is on the screen, by the page's own clock.
+  await page.evaluate(() => new Promise((read) => requestAnimationFrame(() => setTimeout(() => setTimeout(read, 400)))));
+}
+
+module.exports = { ready, SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openChoices, openPaper, openPage, besidePaper, openDetails, closeDetails, saveSaid };

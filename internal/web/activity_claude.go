@@ -302,7 +302,7 @@ func (d *Docs) claudeDocuments(ctx context.Context, p authz.Principal, set attri
 	rows, err := d.DB.R.QueryContext(ctx, `SELECT h.id, COALESCE(h.batch, ''), h.field, g.at, COALESCE(NULLIF(u.name, ''), u.email, ''),
 		h.old, h.new, g.fields, g.moved, g.was, g.titled, COALESCE(NULLIF(d.title, ''), d.filename), g.docs, g.open, g.undone, g.each, h.was_set IS 1
 		FROM (SELECT MAX(h.id) AS id, MAX(h.at) AS at, COUNT(DISTINCT h.document_id) AS docs,
-				'[' || COALESCE(group_concat(CASE WHEN h.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND o.undone_at IS NULL) THEN h.id END), '') || ']' AS open,
+				'[' || COALESCE(group_concat(CASE WHEN `+stillOpen+` THEN h.id END), '') || ']' AS open,
 				SUM(h.undone_at IS NOT NULL) AS undone,
 				group_concat(DISTINCT h.field) AS fields, MAX(CASE WHEN h.field = 'collection' THEN h.new END) AS moved,
 				MAX(CASE WHEN h.field = 'title' THEN h.old END) AS was, MAX(CASE WHEN h.field = 'title' THEN h.new END) AS titled,

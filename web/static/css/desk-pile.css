@@ -1,0 +1,33 @@
+/* The pile on the desk, and what else can stand in its place. */
+
+/* ---- an instruction's note: on the pile, past the paper's right edge, or alone in its place ---- */
+.dk-clash { position: absolute; z-index: 8; right: -16px; top: 128px; width: 184px; min-height: 0; padding: 14px 14px 12px; --n0: #f4d58c; --r: 1.6deg; }
+/* Where the place asked about is under it. */
+.dk-clash.left { right: auto; left: 0; }
+.dk-clash b { font-size: var(--font-size-footnote); font-weight: 600; color: #9a3412; overflow-wrap: anywhere; }
+.dk-clash p { display: -webkit-box; -webkit-box-orient: vertical; flex: none; overflow: hidden; margin-top: 6px; }
+.dk-clash small { margin-top: 8px; font-size: var(--font-size-caption); color: #4f4430; overflow-wrap: anywhere; }
+.dk-alone { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 24px; }
+.dk-alone .dk-note { width: 380px; min-height: 360px; padding: 34px 32px 26px; --n0: #f4d58c; --r: -1.2deg; }
+.dk-alone .dk-note b { font-size: var(--font-size-headline); font-weight: 600; color: #9a3412; overflow-wrap: anywhere; }
+.dk-alone .dk-note p { margin-top: 14px; font-size: 28px; }
+.dk-alone .dk-note small { font-size: var(--font-size-body); color: #4f4430; overflow-wrap: anywhere; }
+.dk-alone .dk-note .dk-nb { min-height: 44px; margin: 18px 0 0; border-radius: 22px; font-size: var(--font-size-body); }
+.dk-alone .dk-note > small.rv-rest { margin-top: 12px; font-size: var(--font-size-footnote); text-align: center; }
+.dk-note .rv-rest button { position: relative; }
+.dk-note .rv-rest button::after { content: ''; position: absolute; inset: -8px 0; }
+@media (hover: hover) { .dk-note .rv-rest button:hover { text-decoration: underline; } }
+
+/* ---- a new Archive ---- */
+.dk-space { display: grid; place-items: center; width: 230px; aspect-ratio: 210 / 297; border: 2px dashed var(--colour-line-strong); border-radius: 6px; color: var(--colour-text-tertiary); rotate: -2deg; }
+.dk-space svg { width: 40px; height: 40px; }
+.dk-first > h2 { font-size: var(--font-size-title-1); }
+.dk-first .btn { margin-top: 20px; height: 44px; padding-inline: 28px; }
+
+@media (width < 900px) {
+  .dk-clash { right: -6px; top: 92px; width: 164px; }
+  .dk-alone .dk-note { width: min(340px, 100%); min-height: 320px; }
+  .dk-space { width: 170px; }
+}
+/* The question about a collection is taller, and stands whole above the bar. */
+@media (width < 480px) { .dk .dk-main.dk-has-pile:has(.rv-shelf) { height: 660px; } }

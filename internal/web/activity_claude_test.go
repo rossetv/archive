@@ -43,8 +43,8 @@ func (e *docsEnv) claudeRows(t *testing.T, user int64) []claudeChange {
 
 // changed is claudeRows for a principal nobody signs in as.
 func (e *docsEnv) changed(ctx context.Context, p authz.Principal) (*claudeChanges, error) {
-	l, err := e.D.lately(ctx, p, "changes", latelyMost, 0)
-	if rows := claudesAmong(l); rows != nil {
+	all, err := e.D.newest(ctx, p, "changes", latelyMost, 0)
+	if rows := claudesAmong(all.lately); rows != nil {
 		return &claudeChanges{Rows: rows}, err
 	}
 	return nil, err

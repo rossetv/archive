@@ -1,6 +1,7 @@
 // What the Library puts under a hand: every answer on a note, the tick of each paper, a phone's Select, and the flight of an answered one.
 const { test, expect } = require('./support/fixtures');
 const { newPDF } = require('./support/documents');
+const { ready } = require('./support/helpers');
 
 // A test answers a question, so each has an Archive of its own.
 test.use({ standinFlags: ['-household'], ownStandin: true });
@@ -72,8 +73,9 @@ for (const [motion, flights] of [['no-preference', 1], ['reduce', 0]]) {
     await page.goto('/#/library');
     for (let i = 0; i < 3; i++) {
       await expect(page.locator('.l-note[aria-busy]')).toHaveCount(0);
+      await expect(note(page)).toBeVisible();
       if (await note(page).getByRole('button', { name: 'Sam', exact: true }).isVisible()) break;
-      await page.waitForTimeout(400);
+      await ready(page);
       await note(page).getByRole('button', { name: 'Not now' }).click();
     }
     await page.evaluate(() => {
@@ -83,7 +85,7 @@ for (const [motion, flights] of [['no-preference', 1], ['reduce', 0]]) {
       }))).observe(document.body, { childList: true });
     });
     // A press that comes as the question does was meant for the one before, and is not taken.
-    await page.waitForTimeout(400);
+    await ready(page);
     await note(page).getByRole('button', { name: 'Sam', exact: true }).click();
     await expect(page.locator('.toasts').getByText('Filed in Car, for Sam')).toBeVisible();
     expect(await page.evaluate(() => window.flights)).toBe(flights);
@@ -95,8 +97,9 @@ test('an answer beside a large paper sends nothing across the screen', async ({ 
   const sam = note(page).getByRole('button', { name: 'Sam', exact: true });
   for (let i = 0; i < 3; i++) {
     await expect(page.locator('.l-note[aria-busy]')).toHaveCount(0);
+    await expect(note(page)).toBeVisible();
     if (await sam.isVisible()) break;
-    await page.waitForTimeout(400);
+    await ready(page);
     await note(page).getByRole('button', { name: 'Not now' }).click();
   }
   await page.locator('.l-desk-asked').click();
@@ -109,7 +112,7 @@ test('an answer beside a large paper sends nothing across the screen', async ({ 
     }))).observe(document.body, { childList: true });
   });
   // A press that comes as the question does was meant for the one before, and is not taken.
-  await page.waitForTimeout(400);
+  await ready(page);
   await sam.click();
   await expect(page.locator('.toasts').getByText('Filed in Car, for Sam')).toBeVisible();
   expect(await page.evaluate(() => window.flights)).toBe(0);

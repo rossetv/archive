@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { openQuestion } = require('./support/helpers');
+const { openQuestion, ready } = require('./support/helpers');
 const { newPDF, filed } = require('./support/documents');
 const { account, answerFirstPages, endsSession, signOutFromMenu } = require('./support/session');
 
@@ -366,7 +366,7 @@ test.describe('a document the tray says needs a look', () => {
       if (where !== 'Review') await openQuestion(page);
       await expect(page.getByRole('button', { name: 'Looks right' })).toBeVisible();
       // A press on a question only just shown is ignored.
-      await page.waitForTimeout(400);
+      await ready(page);
       await page.getByRole('button', { name: 'Looks right' }).click();
       await expect(tray(page)).toContainText(`Filed: ${title}`);
       await page.locator('.toast:not(.tray)').getByRole('button', { name: 'Undo' }).click();

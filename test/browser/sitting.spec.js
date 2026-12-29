@@ -94,14 +94,16 @@ test.beforeEach(async ({ page }) => {
         if (open && s.kept() !== undefined) field.value = s.kept();
         w.text = open ? field : null;
       },
-      progress() {}, mark() {}, busy() {}, loading() {},
+      progress() {}, mark() {}, busy() {}, loading() {}, started: () => w.started,
       field: () => w.text,
       ask: (text) => { w.log.push(`asked ${text}`); return { answer: Promise.resolve(w.leave ?? false), leave() {}, words: document.createElement('p') }; },
       filed: (step, doc) => { w.log.push(`filed ${doc.id}`); return w.words; },
     };
 
-    // A press long enough after the question came up.
-    w.late = () => ({ timeStamp: performance.now() + 5000, detail: 1 });
+    // A press long enough after the question came up, also where it has yet to be seen.
+    w.late = () => ({ timeStamp: Infinity, detail: 1 });
+    // The first moment counts from when the question is on the screen.
+    w.seen = () => w.until(() => Number.isFinite(w.s.since));
     w.until = async (test) => {
       for (let i = 0; i < 400; i++) {
         if (test()) return;
@@ -157,6 +159,7 @@ test.describe('an action', () => {
     const taken = await page.evaluate(async () => {
       w.paper(1);
       await w.open({});
+      await w.seen();
       const at = (ms, detail = 1) => ({ timeStamp: w.s.since + ms, detail });
       return [w.s.asIs(w.s.on, at(300)), w.s.asIs(w.s.on, at(900, 2)), w.sent().length, w.s.asIs(w.s.on, at(400))];
     });
@@ -166,7 +169,8 @@ test.describe('an action', () => {
   test('by the second click of a double click on what put it there is not taken, though the question is an old one', async ({ page }) => {
     const taken = await page.evaluate(async () => {
       w.paper(1);
-      await w.open({ ends: true });
+      await w.open({});
+      await w.seen();
       await new Promise((done) => setTimeout(done, 1100));
       const { s } = w;
       const now = (detail) => ({ timeStamp: performance.now() + 50, detail });
@@ -348,7 +352,7 @@ test.describe('the order', () => {
   test('one settled elsewhere under what is typed, and put back to wait, is only skipped', async ({ page }) => {
     const got = await page.evaluate(async () => {
       [1, 2].forEach((id) => w.paper(id));
-      await w.open({ ends: true });
+      await w.open({});
       w.type('Northw');
       w.settle(2);
       await w.read();
@@ -369,7 +373,7 @@ test.describe('the order', () => {
       [1, 2].forEach((id) => w.paper(id));
       const made = window.fetch;
       window.fetch = (path, init) => (String(path).endsWith('/1/review') ? new Promise(() => {}) : made(path, init));
-      await w.open({ ends: true });
+      await w.open({});
       w.type('Northwind');
       w.s.save(w.s.on, w.late());
       await w.until(() => w.s.loading);
@@ -484,6 +488,48 @@ test.describe('many for one reason', () => {
     expect(order).toEqual(['4+1', '3', '2']);
   });
 
+  test('those that come later join the one on show, which stays on top, and no press meant for it alone takes them all', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      const down = { cause: 'ai_down', can_retry: true };
+      w.paper(1, down);
+      await w.open({ groups: true });
+      const alone = w.s.on;
+      w.paper(2, down);
+      w.paper(3);
+      w.paper(4, down);
+      await w.read();
+      const { s } = w;
+      await w.seen();
+      const at = (ms) => ({ timeStamp: s.since + ms, detail: 1 });
+      const taken = [s.retry(alone, w.late()), s.retryAll(s.on, at(100))];
+      const show = w.show();
+      taken.push(s.retryAll(s.on, at(400)));
+      await w.until(() => w.toasts.length);
+      return { show, taken, ids: w.sent().flatMap((c) => c.body.ids) };
+    });
+    expect(got).toEqual({ show: '1+4+2', taken: [false, false, true], ids: [1, 4, 2] });
+  });
+
+  const begun = {
+    'its box is open': () => { w.s.edit(w.s.on, true, w.late()); },
+    'its answer is on its way': () => { w.gate = new Promise(() => {}); w.s.retry(w.s.on, w.late()); },
+    'its view has begun on it': () => { w.started = true; },
+  };
+  for (const [what, begin] of Object.entries(begun)) {
+    test(`those that come later leave the one on show alone where ${what}`, async ({ page }) => {
+      const down = { cause: 'ai_down', can_retry: true };
+      await page.evaluate(async (more) => { w.paper(1, more); await w.open({ groups: true }); }, down);
+      await page.evaluate(begin);
+      const order = await page.evaluate(async (more) => {
+        w.paper(2, more);
+        w.paper(3, more);
+        await w.read();
+        return [w.show(), ...w.order()];
+      }, down);
+      expect(order).toEqual(['1', '1', '3+2']);
+    });
+  }
+
   test('all of them are tried again in requests of 500, but for those settled meanwhile', async ({ page }) => {
     const got = await page.evaluate(async () => {
       for (let id = 1; id <= 502; id++) w.paper(id, { cause: 'ai_down', can_retry: true });
@@ -493,7 +539,7 @@ test.describe('many for one reason', () => {
       await w.until(() => w.toasts.length);
       return { sent: w.sent().map((c) => [c.path, c.body.op, c.body.what, c.body.ids.length, c.body.ids.includes(7)]), said: w.toasts[0].text, show: w.show() };
     });
-    expect(got).toEqual({ sent: [['/api/bulk', 'rerun', 'retry', 500, false], ['/api/bulk', 'rerun', 'retry', 1, false]], said: 'Reading 501 documents again', show: 'end' });
+    expect(got).toEqual({ sent: [['/api/bulk', 'rerun', 'retry', 500, false], ['/api/bulk', 'rerun', 'retry', 1, false]], said: 'Trying 501 documents again', show: 'end' });
   });
 
   for (const made of [true, false]) {
@@ -507,7 +553,7 @@ test.describe('many for one reason', () => {
         return { sent: w.sent().length, said: w.toasts[0].text, left: w.s.left };
       }, made);
       expect(got.sent).toBe(1);
-      expect(got.said).toMatch(made ? /^Reading 2 documents again/ : /^Not read again/);
+      expect(got.said).toMatch(made ? /^Trying 2 documents again/ : /^Not read again/);
       expect(got.left).toBe(made ? 0 : 2);
     });
   }
@@ -678,6 +724,8 @@ test.describe('a later list', () => {
       [1, 2].forEach((id) => w.paper(id));
       await w.open({});
       const old = w.list();
+      // WebKit's clock moves by whole milliseconds: what follows has to come later than the list was asked for.
+      await w.rest();
       w.s.asIs(w.s.on, w.late());
       await w.until(() => w.show() === '1');
       w.s.feed(old);
@@ -713,7 +761,7 @@ test.describe('a later list', () => {
     expectError(500, '/api/history');
     const got = await page.evaluate(async () => {
       [1, 2].forEach((id) => w.paper(id));
-      await w.open({ ends: true });
+      await w.open({});
       const undone = [];
       w.answer = ({ path }) => {
         if (!path.includes('history')) {
@@ -776,6 +824,7 @@ test.describe('a later list', () => {
       w.s.asIs(w.s.on, w.late());
       await w.until(() => w.show() === '2');
       const old = w.list();
+      await w.rest();
       await w.toasts[0].undo();
       w.s.next();
       await w.until(() => w.show() === '2');

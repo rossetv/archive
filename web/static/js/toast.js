@@ -69,7 +69,8 @@ function arm(item) {
   clearTimeout(item.timer);
   // A message still waiting its turn has not been seen.
   if (item.sticky || item.hover || item.focus || item.busy || !item.el.getClientRects().length) return;
-  item.timer = setTimeout(() => close(item), item.button ? 7000 : 3500);
+  // On Activity a message tells where a thing has gone from under the eye.
+  item.timer = setTimeout(() => close(item), item.button || document.querySelector('#page .dk') ? 7000 : 3500);
 }
 
 function close(item) {
@@ -153,7 +154,8 @@ function create(slot) {
   const item = { slot, version: 0 };
   item.text = h('span');
   item.actions = h('span', { class: 'acts' });
-  const el = h('div', null, h('span', { class: 'dot' }), h('span', { class: 'msg' }, item.text), item.actions);
+  item.dot = h('span', { class: 'dot' });
+  const el = h('div', null, item.dot, h('span', { class: 'msg' }, item.text), item.actions);
   el.addEventListener('pointerenter', () => { item.hover = true; arm(item); });
   el.addEventListener('pointerleave', () => { item.hover = false; arm(item); });
   el.addEventListener('focusin', () => { item.focus = true; arm(item); });
@@ -170,8 +172,9 @@ export function clearToasts() {
 }
 
 // Shows a message. undo and action.fn may return a promise; dismiss adds a close button and is told when it is used.
+// mark: an element in place of the dot.
 // The handle changes or closes this message only, not a later one that took its place.
-export function toast(text, { kind = '', undo, action, sticky = false, dismiss } = {}) {
+export function toast(text, { kind = '', undo, action, sticky = false, dismiss, mark } = {}) {
   host();
   if (kind === 'bad') failures++;
   // A plain failure has a place of its own, or the success that follows would wipe it.
@@ -191,6 +194,7 @@ export function toast(text, { kind = '', undo, action, sticky = false, dismiss }
   // When it turned into a failure, by which it is ranked against what came before.
   item.badAt = kind === 'bad' ? item.said : 0;
   look(kind);
+  item.el.firstElementChild.replaceWith(mark ?? item.dot);
   item.text.textContent = text;
   setButtons(item, undo, action);
   if (focused) item.button?.focus({ preventScroll: true });

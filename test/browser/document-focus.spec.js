@@ -120,11 +120,12 @@ test('printing a document of several pages says that only one is on the paper', 
   await expect(note).toHaveCount(0);
 });
 
-test('a row in Activity is named by all it shows, not by its title alone', async ({ page }) => {
-  await page.goto('/#/activity');
+test('a paper in Activity is named by all its card shows, not by its title alone', async ({ page }) => {
+  await page.goto('/#/activity/lately');
   const { lately } = await (await page.request.get('/api/activity')).json();
-  const doc = lately.entries.map((e) => e.document).filter(Boolean).find((d) => d.via?.how === 'upload' && d.title);
-  await expect(page.locator(`a.entry[href="#/doc/${doc.id}"]`)).toHaveAccessibleName(new RegExp(`Uploaded by ${doc.via.by}`));
+  const doc = lately.entries.map((e) => e.document).filter(Boolean).find((d) => d.title);
+  const card = page.locator(`.of-lately .dk-doc[data-k="doc-${doc.id}"]`);
+  await expect(card).toHaveAccessibleName(new RegExp(`${doc.title.replace(/[.*+?^()|[\]{}\\]/g, '\\$&')}\\s*\\d\\d:\\d\\d`));
 });
 
 test('the bar keeps the keyboard when an action of its menu changes what it holds', async ({ page }) => {

@@ -116,7 +116,8 @@ func TestLatelyShowsNobodyADocumentOrAChangeOutOfTheirReach(t *testing.T) {
 		t.Errorf("Sam: %s", b)
 	}
 	viewer := authz.Principal{UserID: e.Robin, Perms: authz.View, Collections: []int64{e.AlexCol}}
-	seen, err := e.D.lately(ctx, viewer, "", 0, 0)
+	view, err := e.D.newest(ctx, viewer, "", 0, 0)
+	seen := view.lately
 	if err != nil || seen.Changes || len(seen.Entries) != 1 || seen.Entries[0].Document == nil {
 		t.Errorf("someone who may only view: %+v %v", seen, err)
 	}
@@ -314,7 +315,8 @@ func TestLatelyAddsNothingToAGroupThatTheReaderMayNotHearOf(t *testing.T) {
 	e.claudeEdit(t, e.SamDoc, e.Alex, now-60, "hidden")
 	e.claudeEdit(t, e.AlexDoc, e.Alex, now-120, "seen too")
 	reader := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.AlexCol}}
-	got, err := e.D.lately(context.Background(), reader, "changes", 1, 0)
+	all, err := e.D.newest(context.Background(), reader, "changes", 1, 0)
+	got := all.lately
 	if err != nil || !slices.Equal(notes(got), []string{"seen", "seen too"}) || got.More {
 		t.Errorf("%q more=%t %v", notes(got), got.More, err)
 	}

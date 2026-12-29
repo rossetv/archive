@@ -29,6 +29,21 @@ const without = (id) => async (route) => {
   await route.fulfill({ json });
 };
 
+// 70 papers, of which a page holds 60: serve answers from all, which a test may change.
+async function longList(page) {
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  const all = Array.from({ length: 70 }, (_, i) => documents[i] || { ...documents[0], id: 1000 + i, title: `Letter ${i}` });
+  // On the context: the page's own routes go as the test ends, while rows are still asking for pictures.
+  await page.context().route(/\/api\/documents\/1\d{3}\/thumb(\?|$)/, (route) => route.fulfill({ status: 204 }));
+  const serve = (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    const from = Number(q.get('cursor') || 0);
+    const to = from + Number(q.get('limit'));
+    return route.fulfill({ json: { documents: all.slice(from, to), total: all.length, next_cursor: to < all.length ? String(to) : '' } });
+  };
+  return { all, serve };
+}
+
 const ids = async (page) => rows(page).evaluateAll((els) => els.map((el) => Number(el.dataset.id)));
 
 test('going back shows the list at once, then takes out what has gone without moving the page', async ({ page }) => {
@@ -54,12 +69,29 @@ test('going back shows the list at once, then takes out what has gone without mo
   await page.keyboard.press('x');
   await expect(kept).not.toHaveClass(/picked/);
   const top = await kept.evaluate((el) => el.getBoundingClientRect().top);
-  server.answer(without(shown[shown.length - 1]));
-  await expect(row(page, shown[shown.length - 1])).toHaveCount(0);
+  // Not the last: where a further page follows, that one may only have been pushed on to it.
+  const gone = shown.at(-2);
+  server.answer(without(gone));
+  await expect(row(page, gone)).toHaveCount(0);
   await expect(kept).toBeFocused();
   await expect.poll(async () => Math.abs(await kept.evaluate((el) => el.getBoundingClientRect().top) - top)).toBeLessThanOrEqual(1);
   await page.keyboard.press('x');
   await expect(kept).toHaveClass(/picked/);
+});
+
+test('going back to a list with a further page takes out what has gone from it', async ({ page }) => {
+  const { all, serve } = await longList(page);
+  await page.route(LIST, serve);
+  await page.goto(ALL);
+  await expect(page.locator('.l-open-count')).toHaveText('70 papers');
+  await leave(page);
+  // As the server does, the page is filled up with the first of the next one.
+  const [{ id: gone }] = all.splice(3, 1);
+  const last = all[58].id;
+  await page.goBack();
+  await expect(page.locator('.l-open-count')).toHaveText('69 papers');
+  await expect(row(page, gone)).toHaveCount(0);
+  await expect(row(page, last)).toHaveCount(1);
 });
 
 test('going back to the desk shows it at once, before it is checked', async ({ page }) => {
@@ -148,23 +180,13 @@ test('a refused refresh takes the kept list away and forgets it', async ({ page,
 });
 
 test('"Show more" before the kept list is checked brings the whole list afresh', async ({ page }) => {
-  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
-  let all = Array.from({ length: 70 }, (_, i) => documents[i] || { ...documents[0], id: 1000 + i, title: `Letter ${i}` });
-  // On the context: the page's own routes go as the test ends, while rows are still asking for pictures.
-  await page.context().route(/\/api\/documents\/1\d{3}\/thumb(\?|$)/, (route) => route.fulfill({ status: 204 }));
-  const serve = (route) => {
-    const q = new URL(route.request().url()).searchParams;
-    const from = Number(q.get('cursor') || 0);
-    const to = from + Number(q.get('limit'));
-    return route.fulfill({ json: { documents: all.slice(from, to), total: all.length, next_cursor: to < all.length ? String(to) : '' } });
-  };
+  const { all, serve } = await longList(page);
   await page.route(LIST, serve);
   await page.goto(ALL);
   await expect(rows(page).first()).toBeVisible();
   await leave(page);
   await page.unroute(LIST);
-  const gone = all[3].id;
-  all = all.filter((d) => d.id !== gone);
+  const [{ id: gone }] = all.splice(3, 1);
   let asked = 0;
   // The quiet check never answers; what "Show more" asks for does.
   await page.route(LIST, (route) => (asked++ ? serve(route) : undefined));

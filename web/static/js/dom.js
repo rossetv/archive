@@ -91,6 +91,16 @@ export function radios(group) {
   return paint;
 }
 
+// How many times larger an element shows than its own lengths say. Not by currentCSSZoom, which some WebKit lacks.
+export function zoomOf(el) {
+  let zoom = 1;
+  for (let n = el; n; n = n.parentElement) zoom *= Number(getComputedStyle(n).zoom) || 1;
+  return zoom;
+}
+
+// Runs fn once what was just drawn is on the screen, which on a slow machine is well after.
+export const onceSeen = (fn) => requestAnimationFrame(() => setTimeout(fn));
+
 export function clear(el) {
   el.replaceChildren();
   return el;

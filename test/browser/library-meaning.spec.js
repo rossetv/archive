@@ -490,6 +490,16 @@ test.describe('with the whole page', () => {
     await expect(line(page)).not.toContainText(/insurence|Understood as/);
   });
 
+  test('a correction outlasts a reload that loses what the history entry held', async ({ page }) => {
+    const box = await open(page);
+    await box.fill('alex insurence');
+    await expect(line(page)).toContainText('Showing “insurance”.');
+    // As browsers do with what an entry was given only as its page went.
+    await page.addInitScript(() => history.replaceState(null, ''));
+    await page.reload();
+    await expect(line(page)).toContainText('No page says “insurence”. Showing “insurance”.');
+  });
+
   test('Enter ahead of the answer leaves the keyboard on the first paper once it comes', async ({ page, isMobile }) => {
     test.skip(isMobile, 'a touch keyboard goes away at Enter, and nothing takes the focus');
     const held = gate();

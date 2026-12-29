@@ -110,8 +110,11 @@ export function openView() {
   const asked = history.state?.asked;
   // The words left in the box may have been taken after the entry was last written: the place, kept as the page
   // goes, has them.
-  const left = asked && place?.query === withoutPaper(query) && place.asked?.q === asked.q && place.asked.left;
-  readAddress(query, left ? { ...asked, left } : asked);
+  const last = place?.query === withoutPaper(query) ? place.asked : null;
+  const left = asked && last?.q === asked.q && last.left;
+  // What was put in an entry only as its page goes may be lost: what was said of the words is in the place too.
+  const lost = !asked && last?.note ? { q: last.q, ask: null, left: '', note: last.note } : asked;
+  readAddress(query, left ? { ...asked, left } : lost);
   // What an earlier visit or an old link picked may be of an attribute that has since gone.
   prune(names(query));
   return place && place.query === addressQuery(null) ? place : null;

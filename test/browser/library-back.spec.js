@@ -109,6 +109,8 @@ test('the question comes although a folder was opened, and the tab left, before 
   const note = page.locator('.l-desk .l-note-paper');
   await expect(note).toBeVisible();
   await leave(page);
+  // Settings reads what waits too, which would be taken for the desk's own read.
+  await boardRead(page);
   // The desk's own reads of what waits stay on their way; the folder's and the one on coming back to the tab do not.
   let hold = true;
   let asked = 0;

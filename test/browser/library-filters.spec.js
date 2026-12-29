@@ -156,6 +156,8 @@ test('from the desk, nothing chosen shows all the papers, and what is chosen is 
   await expect(page).toHaveURL(/#\/library\?sort=newest$/);
   await page.goBack();
   await expect(page).toHaveURL(/#\/library$/);
+  // The address changes before the page follows it, which would close a panel opened in between.
+  await expect(page.locator('.l-open')).toBeHidden();
   // Going to the address already shown would load the page anew in WebKit.
   panel = await openPanel(page);
   const [type] = (await get(page, '/api/facets')).type;

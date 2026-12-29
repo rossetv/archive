@@ -370,6 +370,23 @@ test.describe('a detail’s page on a slow line', () => {
     expect((await listed(page)).map((a) => a.key)).not.toContain(key);
   });
 
+  test('Enter during a save takes what was typed by then, and not what is typed after it', async ({ page }) => {
+    await openDetail(page, 'Club');
+    const waiting = await holding(page);
+    const [name, rule] = ['Name of the detail', 'What to write here'].map((label) => page.getByRole('textbox', { name: label }));
+    await name.fill('Society');
+    await name.press('Enter');
+    await expect.poll(() => waiting.length).toBe(1);
+    await rule.fill('A brand new rule.');
+    await rule.press('Enter');
+    await rule.pressSequentially(' And half a sent');
+    waiting[0]();
+    await expect.poll(() => waiting.length).toBe(2);
+    waiting[1]();
+    await expect.poll(async () => (await stored(page, 'Society'))?.rule).toBe('A brand new rule.');
+    await expect(rule).toHaveValue('A brand new rule. And half a sent');
+  });
+
   test('a number typed for an account and not added is asked about before the panel closes', async ({ page }) => {
     await openDetail(page, 'Account');
     await page.locator('.names button').first().click();

@@ -151,7 +151,11 @@ export function askLine(el, p, { instructions, added, attributesChanged, ideasCh
   const button = (label, press, kind = 'small ghost') => h('button', { type: 'button', class: `btn ${kind}`, onclick: press }, label);
   const writtenButton = (label = 'Add it as written', kind) => button(label, (e) => busy(e.currentTarget, asWritten), kind);
   const idea = (label) => {
+    // While a suggestion is being stored the line is inert, and asking anew would lose its answer.
+    if (root.inert) return;
     const [, words] = IDEAS.find(([name]) => name === label);
+    // Asked already, or answered: asking again would be paid for twice.
+    if (['working', 'question', 'card', 'cant'].includes(state) && requested === words) { field.focus({ preventScroll: true }); return; }
     field.value = words;
     fromIdea = true;
     keep(words);

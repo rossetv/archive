@@ -39,8 +39,7 @@
 .p-filing .ink-about button:hover { text-decoration: underline; }
 /* The one press that takes words into force, among the plain ones. */
 .p-filing .sheet-of .ink-main, .p-filing .sheet-of .adv-acts .btn.primary { min-height: 28px; padding: 0 var(--space-14); border-radius: var(--radius-pill); background: var(--colour-ink); color: var(--colour-paper); font-size: var(--font-size-footnote); font-weight: var(--font-weight-semibold); }
-.p-filing .sheet-of .ink-main:disabled { opacity: 0.4; }
-.p-filing .sheet-of :is(.ink-main, .adv-acts .btn.primary):hover:not(:disabled) { background: #000; text-decoration: none; }
+.p-filing .sheet-of :is(.ink-main, .adv-acts .btn.primary):hover:not(:disabled, [aria-disabled='true']) { background: #000; text-decoration: none; }
 .p-filing .sheet-of .warn-line { padding-bottom: var(--space-12); color: var(--ink-out); }
 .p-filing .ink-theirs { margin-top: var(--space-8); color: var(--colour-ink); font-size: var(--font-size-footnote); line-height: 18px; overflow-wrap: anywhere; }
 .p-filing .ink-theirs:empty { display: none; }

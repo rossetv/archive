@@ -75,7 +75,8 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     const mark = li?.querySelector('.clash-mark, .adv-line');
     if (mark?.getAttribute('aria-expanded') === 'false') mark.click();
     li?.scrollIntoView({ block: 'nearest' });
-    mark?.focus({ preventScroll: true });
+    // Opened, the mark is another button than the one pressed.
+    li?.querySelector('.clash-mark, .adv-line')?.focus({ preventScroll: true });
   };
   const watch = new MutationObserver(() => {
     const n = flagged().length;
@@ -143,6 +144,8 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     byId = new Map(list.map((r) => [r.id, r]));
     for (const { change } of waiting) show(change);
   };
+  // A change to a line's words is made only on words the person has seen, or it would take somebody else's away.
+  const asSeen = (now, ...seen) => { if (!seen.includes(now)) throw Object.assign(new Error('The line changed.'), { stale: true }); };
   let drawn = []; // each line on screen with its words
   // Once a save is answered. An earlier one that got no answer is shown from here on only if the server has it.
   const landed = () => {
@@ -258,8 +261,7 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     save((rules) => {
       const i = indexOf(rules, rule);
       if (i < 0) return false;
-      // Words typed just before may have been refused: what was stored comes back.
-      if (rules !== list) gone.text = rules[i].text;
+      asSeen(rules[i].text, text);
       rules.splice(i, 1);
       return true;
     });
@@ -292,21 +294,26 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     const earlier = edits.map(({ key }) => ({ line: key, text: key.text, ...around(key) }));
     shut();
     save((rules) => {
-      for (const { key, text, remove: goes } of edits) {
+      for (const [n, { key, text, remove: goes }] of edits.entries()) {
         const i = indexOf(rules, key);
         // Tried again after a lost answer, the line to remove is gone and the merged words stand.
         if (i < 0 && goes && edits.some((x) => !x.remove && rules.some((r) => r.text === x.text))) continue;
         if (i < 0) throw new Error('One of these lines is gone. Someone else may have deleted it.');
+        asSeen(rules[i].text, earlier[n].text, ...(goes ? [] : [text]));
         if (goes) rules.splice(i, 1);
         else rules[i].text = text;
       }
       return true;
     });
     return () => {
+      const on = earlier.map(({ line }) => line.text);
       save((rules) => {
         for (const [n, was] of earlier.entries()) {
           const i = indexOf(rules, was.line);
-          if (i >= 0) rules[i].text = was.text;
+          if (i >= 0) {
+            asSeen(rules[i].text, on[n], was.text);
+            rules[i].text = was.text;
+          }
           else if (edits[n].remove) put(rules, was, placeOf(rules, was));
           else throw new Error('One of these lines is gone. Someone else may have deleted it.');
         }
@@ -352,10 +359,12 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     const under = li.querySelector('.under-line');
     const line = advised.attach(under, rule.text, (rewrite) => {
       const text = oneLine(rewrite);
+      const was = rule.text;
       shut();
       save((rules) => {
         const i = indexOf(rules, rule);
         if (i < 0) throw new Error('This line is gone. Someone else may have deleted it.');
+        asSeen(rules[i].text, was, text);
         rules[i].text = text;
         return true;
       });
@@ -380,10 +389,12 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
 
   // What is typed counts only once Save is pressed. Another line pressed meanwhile asks first, on this one.
   const leaveOpen = async () => {
+    // A save on its way is waited for: there is nothing to ask about it.
+    while (openNode?.pending) await openNode.pending;
     const node = openNode;
     if (!node?.dirty()) return true;
     const answer = await node.question();
-    if (answer === 'save') return node.save();
+    if (answer === 'save' && await node.save()) return true;
     if (answer === 'drop') { p.clean(node); return true; }
     node.querySelector('textarea').focus({ preventScroll: true });
     return false;
@@ -423,9 +434,11 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     const up = inkButton('Up', () => move(rule, list.indexOf(rule) - 1));
     const down = inkButton('Down', () => move(rule, list.indexOf(rule) + 1));
     const check = inkButton('Check filed ones too', () => askFiled(asking, { rules: [rule.text] }, { at: slot }), 'check-filed');
-    const close = inkButton('Close', closeLine);
+    // What is on its way cannot be called back, so the line stays until it is answered.
+    const shutLine = () => { if (!saving) closeLine(); };
+    const close = inkButton('Close', shutLine);
     const keep = inkButton('Save', () => save_(), 'ink-main');
-    const cancel = inkButton('Cancel', closeLine);
+    const cancel = inkButton('Cancel', shutLine);
     const pending = h('p', { class: 'ink-hint', role: 'status' });
     const acts = h('div', { class: 'ink-acts' }, keep, cancel, close, up, down, check, inkButton('Delete', () => remove(rule, rule.text), 'out'));
     const about = h('div', { class: 'ink-about' });
@@ -450,7 +463,9 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
       keep.hidden = cancel.hidden = !now;
       close.hidden = now;
       check.hidden = now || !canCheck(rule);
-      keep.disabled = saving || !joined();
+      // Disabled under the keyboard they would drop the focus.
+      keep.setAttribute('aria-disabled', String(saving || !joined()));
+      for (const b of [cancel, close]) b.setAttribute('aria-disabled', String(saving));
       pending.textContent = !now ? '' : !joined() ? 'An instruction needs words. To be rid of it, press Delete.' : 'Not saved yet: the old words hold until you press Save.';
       li.classList.toggle('typed', now);
       paintTheirs();
@@ -462,12 +477,7 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
       about.replaceChildren(...(detail ? [h('p', null, `The detail ${detail.name} has a rule of its own. Where the two disagree, this line wins. `, inkButton(`Open ${detail.name}`, () => openDetail(detail.key)))] : []));
     };
     // Resolves to whether the words are saved. Refused or unanswered, the line stays open with them.
-    const save_ = async (tries = 0) => {
-      if (!dirty()) { closeLine(); return true; }
-      const text = joined();
-      if (!text || saving) return false;
-      // Pressed under their words, it is those this replaces.
-      if (told !== undefined) base = told;
+    const send = async (text, tries) => {
       saving = true;
       paint();
       await catchUp();
@@ -502,7 +512,7 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
         // Saved by somebody else between the read and this. "Try again" is answered after the rest of this has run.
         ask: (e) => {
           if (!e.stale || tries > 2) return false;
-          if (sent) save_();
+          if (sent) start(text);
           else again = true;
           return true;
         },
@@ -517,9 +527,23 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
       });
       sent = true;
       saving = false;
-      if (again) return save_(tries + 1);
+      if (again) return send(text, tries + 1);
       if (open === rule) paint();
       return Boolean(answer) && open !== rule;
+    };
+    // The save on its way, for whatever would leave the line to wait for.
+    const start = (text) => {
+      li.pending = send(text, 0).finally(() => { li.pending = null; });
+      return li.pending;
+    };
+    const save_ = async () => {
+      if (saving) return li.pending;
+      if (!dirty()) { closeLine(); return true; }
+      const text = joined();
+      if (!text) return false;
+      // Pressed under their words, it is those this replaces.
+      if (told !== undefined) base = told;
+      return start(text);
     };
     li.save = save_;
     li.dirty = dirty;
@@ -613,7 +637,9 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     // Each line taken off leaves its way back in its place.
     const gone = deleted.filter((g) => !list.includes(g.line)).map((g) => [placeOf(list, g), h('li', { class: 'sb-gone' }, h('span', null, `“${called(g.text)}” is off the sheet. `, inkButton('Put it back', () => putBack([g]), 'put-it-back'))), g]);
     for (const [, node, g] of gone) rowOf.set(g, node);
-    for (const [at, node] of [...gone].sort((a, b) => b[0] - a[0])) nodes.splice(at, 0, node);
+    // Where two stand in one place, the one that had the other under it comes first.
+    [...gone].sort(([at, , a], [to, , b]) => at - to || (a.under.includes(b.line) ? -1 : b.under.includes(a.line) ? 1 : 0))
+      .forEach(([at, node], n) => nodes.splice(at + n, 0, node));
     drawn = list.map((r) => [r, r.text]);
     if (orphan >= 0) {
       nodes.splice(orphan, 0, openNode);
@@ -640,7 +666,12 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     openNode?.querySelectorAll('textarea').forEach(fit);
     pairs.refresh();
     drawFoot();
-    reorder(ol, { onMove: (from, to) => move(list[from], to) });
+    // A row taken off by somebody else is one of those dragged over, and none of the list's.
+    reorder(ol, { onMove: (from, to) => {
+      const extra = open && !list.includes(open) ? [...ol.querySelectorAll(':scope > .sb-line')].indexOf(openNode) : -1;
+      const at = (i, after) => (extra >= 0 && (i > extra || (i === extra && after)) ? i - 1 : i);
+      move(list[at(from)], at(to, from < extra));
+    } });
   }
 
   const sized = () => openNode?.querySelectorAll('textarea').forEach(fit);

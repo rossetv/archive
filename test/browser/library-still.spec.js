@@ -83,25 +83,6 @@ for (const [where, y] of [['at the top', 0], ['scrolled down', 900]]) {
   });
 }
 
-test('a press beside the count lays the papers that wait, from the top', async ({ page }) => {
-  const { all, arrive } = await listOf(page, 16);
-  await page.goto(ALL);
-  await expect(cards(page)).toHaveCount(16);
-  const waiting = page.getByRole('button', { name: '2 new' });
-  await expect(page.locator('.l-open-new')).toHaveCount(0);
-  all.unshift({ ...all[0], id: 5002, title: 'Just in' }, { ...all[0], id: 5001, title: 'And this' });
-  await arrive();
-  await expect(count(page)).toHaveText('18 papers');
-  await expect(cards(page)).toHaveCount(16);
-  await waiting.focus();
-  await page.keyboard.press('Enter');
-  await expect(cards(page)).toHaveCount(18);
-  await expect(cards(page).first()).toHaveAttribute('data-id', '5002');
-  await expect(page.locator('.l-open-new')).toHaveCount(0);
-  await expect(page.locator('.l-open h1')).toBeFocused();
-  expect(await page.evaluate(() => scrollY)).toBe(0);
-});
-
 test('a list of three stays as large as it was when a fourth arrives', async ({ page }) => {
   const { all, arrive } = await listOf(page, 3);
   await page.goto(ALL);

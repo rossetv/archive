@@ -270,10 +270,14 @@ function comingPart(coming, all) {
   }, ui.all ? 'Fewer' : all > total ? `Next ${fmtN(total)} of ${fmtN(all)}` : `All ${fmtN(total)}`);
   const list = kept('coming-list', [], () => {
     const el = h('div', { class: 'l-desk-soon-list' });
-    // The dates fade out at the foot while more of them follow.
-    const fade = () => el.classList.toggle('l-desk-more-below', el.scrollHeight - el.clientHeight - el.scrollTop > 2);
+    // The dates fade out at the foot, or on a phone at the side, while more of them follow.
+    const fade = () => {
+      el.classList.toggle('l-desk-more-below', el.scrollHeight - el.clientHeight - el.scrollTop > 2);
+      el.classList.toggle('l-desk-more-aside', el.scrollWidth - el.clientWidth - el.scrollLeft > 2);
+    };
     el.addEventListener('scroll', fade, { passive: true });
     new ResizeObserver(fade).observe(el);
+    new MutationObserver(fade).observe(el, { childList: true });
     return el;
   });
   list.classList.toggle('l-desk-all', ui.all);

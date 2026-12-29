@@ -97,6 +97,23 @@ test('a fourth date is reached from All, in place', async ({ page }) => {
   await expect(list).not.toHaveClass(/l-desk-more-below/);
 });
 
+test('on a phone the dates fade at the side until the last is reached, and three do not', async ({ page }) => {
+  test.skip(!narrow(page), 'a wider window has All');
+  await page.clock.install({ time: new Date('2026-03-10T12:00:00') });
+  await deskAs(page, (d) => ({ ...d, coming_total: 7, coming: Array.from({ length: 7 }, (_, i) => ({ ...d.coming[0], key: `k${i}`, date: i < 4 ? '2026-03-10' : '2026-03-12' })) }));
+  await page.goto('/#/library');
+  const list = page.locator('.l-desk-soon-list');
+  await expect(list).toHaveClass(/l-desk-more-aside/);
+  await list.evaluate((el) => el.scrollTo(el.scrollWidth, 0));
+  await expect(list).not.toHaveClass(/l-desk-more-aside/);
+  await list.evaluate((el) => el.scrollTo(0, 0));
+  await expect(list).toHaveClass(/l-desk-more-aside/);
+  await page.clock.setSystemTime(new Date('2026-03-11T12:00:00'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.locator('.l-desk-coming')).toHaveCount(3);
+  await expect(list).not.toHaveClass(/l-desk-more-aside/);
+});
+
 test('a date that passes while the desk stands open is left out, not said to be today', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-03-10T12:00:00') });
   await deskAs(page, (d) => ({ ...d, coming_total: 2, coming: ['2026-03-10', '2026-03-12'].map((date, i) => ({ ...d.coming[0], key: `k${i}`, date })) }));

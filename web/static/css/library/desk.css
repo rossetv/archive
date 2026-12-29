@@ -223,6 +223,10 @@
   .l-desk h1 { font-size: var(--font-size-title-1-phone); }
   .l-desk-soon-list { display: flex; flex-direction: row; gap: var(--space-8); overflow-x: auto; scrollbar-width: none; }
   .l-desk-coming { display: block; flex: 0 0 calc((100% - 2 * var(--space-8)) / 3); min-height: 0; padding: var(--space-4) 0 var(--space-8); }
+  /* Past three, the next one stands cut off at the side. */
+  .l-desk-soon-list:has(> :nth-child(4)) { scroll-padding-right: var(--space-40); }
+  .l-desk-soon-list > .l-desk-coming:nth-last-child(n + 4), .l-desk-soon-list > .l-desk-coming:nth-last-child(n + 4) ~ .l-desk-coming { flex-basis: max(96px, (100% - 3 * var(--space-8) - 28px) / 3); }
+  .l-desk-soon-list.l-desk-more-aside { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--space-40)), transparent); mask-image: linear-gradient(to right, #000 calc(100% - var(--space-40)), transparent); }
   .l-desk-coming .art-leaf { width: 92px; margin-bottom: var(--space-12); }
   .l-desk-said b { font-size: var(--font-size-callout); }
   .l-desk-said i { font-size: var(--font-size-footnote); line-height: 17px; }

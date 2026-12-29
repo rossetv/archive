@@ -607,7 +607,7 @@ async function fill(p, arg) {
             sure(removeLabel, {
               title: linked ? `Cancel the invite for ${whole(u)}?` : `Remove ${whole(u)}?`,
               desc: [linked ? 'The link stops working.' : `${mine ? 'You lose' : `${first(u)} loses`} access at once. Their documents stay. Rules on the Collections page about what they add stop applying.`, ...removal(u)].join(' '),
-              yes: linked ? 'Cancel invite' : `Remove ${first(u)}`, keep: 'Keep it',
+              yes: linked ? 'Cancel invite' : `Remove ${first(u)}`, keep: linked ? 'Keep it' : `Keep ${first(u)}`,
             }, () => remove(`/api/users/${u.id}`)),
           ])),
       reach(idsOf(u)),

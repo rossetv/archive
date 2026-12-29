@@ -692,12 +692,12 @@ test('what a change ended is still told when only trying it again got an answer'
   await expect(panel(page)).toContainText('1 unused invite ended.');
 });
 
-test('“Keep it” gives the keyboard back to the button that asked', async ({ page }) => {
+test('“Keep Robin” gives the keyboard back to the button that asked', async ({ page }) => {
   const { users } = await read(page.request, '/api/users');
   await page.goto(`/#/settings/users/${users.find((u) => u.email.startsWith('robin')).id}`);
   const remove = panel(page).getByRole('button', { name: 'Remove', exact: true });
   await remove.click();
-  await panel(page).locator('.asked').getByRole('button', { name: 'Keep it' }).click();
+  await panel(page).locator('.asked').getByRole('button', { name: 'Keep Robin' }).click();
   await expect(remove).toBeFocused();
 });
 

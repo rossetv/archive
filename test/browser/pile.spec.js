@@ -1077,7 +1077,12 @@ const unasked = {
   // The second click of a double click that began before the question came up.
   'after a press that came too soon': async (page, add) => {
     await readIt(page);
-    await add.dispatchEvent('click', { detail: 2 });
+    // By the event's own time, or on a slow machine it would come late enough to be a press of its own.
+    await add.evaluate((el) => {
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 });
+      Object.defineProperty(click, 'timeStamp', { value: 0 });
+      el.dispatchEvent(click);
+    });
   },
 };
 for (const [when, pressIt] of Object.entries(unasked)) {

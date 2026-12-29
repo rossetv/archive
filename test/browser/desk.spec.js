@@ -49,7 +49,8 @@ async function desk(page, more) {
 
 const title = (page) => page.getByRole('heading', { level: 1, name: 'Activity' });
 const place = (page) => page.locator('.dk-main');
-const open = (page) => page.locator('.dk-open:not(.leaving *), .dk-grown:not(.leaving)');
+// Nor in the copy of the page being left, which stands until the next one has drawn.
+const open = (page) => page.locator('.dk-open:not(.leaving *, .leaving-page *), .dk-grown:not(.leaving, .leaving-page *)');
 const at = (page, hash) => expect.poll(() => page.evaluate(() => location.hash)).toBe(hash);
 // A read still under way would answer with what was there before, and coming back starts no other beside it.
 const comeBack = (page) => page.evaluate(async () => {

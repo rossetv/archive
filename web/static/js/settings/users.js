@@ -421,8 +421,6 @@ async function fill(p, arg) {
             refused = e;
             // Nothing was sent where what is there now could not be read: then all of it is refused.
             unwish(resource, sent.length ? sent : undefined);
-            // A press before it that got no answer may be saved all the same, and the screen was never told.
-            if (inDoubt) again();
             return true;
           }
           const asked = sent;
@@ -452,7 +450,9 @@ async function fill(p, arg) {
       showDoubt();
     }
     if (wishes.get(resource)?.length) await send(resource);
-    else if (p.open && !refused) await again();
+    // A press before a refused one that got no answer may be saved all the same, and the screen was never told. Read
+    // before the reason is said, which the drawing would take away.
+    else if (p.open && (!refused || inDoubt)) await again();
     if (refused && p.open) p.refuse(`${otherName(resource)}${refused.message}`, where);
     else if (refused) sayClosed(`Not saved: People. ${otherName(resource)}${refused.message}`);
   }

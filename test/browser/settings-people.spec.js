@@ -1244,7 +1244,7 @@ test('a second question about signing somebody out waits for the first', async (
   }
   await page.goto(`/#/settings/users/${one.id}`);
   await chip(page, g.name).click();
-  await faceOf(page, 'Later[^,]*').click();
+  await faceOf(page, 'Later Sign').click();
   await chip(page, g.name).click();
   const second = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/users/${two.id}`));
   release();

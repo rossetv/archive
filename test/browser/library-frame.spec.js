@@ -79,3 +79,24 @@ test('the one-offs open as many as their button said', async ({ page }) => {
   await expect(cards(page)).toHaveCount(Math.min(loose, 60));
   expect(await page.evaluate(() => location.hash)).toBe(`#/library?${asked[at]}&loose=1&view=piles`);
 });
+
+test('a panel keeps its scroll on the page being left', async ({ page }) => {
+  // Low enough that the paper's side has to scroll.
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.goto('/#/library?sort=newest');
+  await page.locator('.l-card').first().waitFor();
+  const [{ id }] = (await get(page, '/api/documents?limit=1')).documents;
+  await page.evaluate((to) => { location.hash = `#/doc/${to}`; }, id);
+  const side = page.locator('#page .doc-side');
+  await expect(side).toBeVisible();
+  await expect.poll(() => side.evaluate((el) => { el.scrollTop = 120; return el.scrollTop; })).toBe(120);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/documents?status=needs**', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.evaluate(() => { location.hash = '#/review'; });
+  await expect.poll(() => page.locator('.leaving-page .doc-side').evaluate((el) => el.scrollTop)).toBe(120);
+  release();
+});

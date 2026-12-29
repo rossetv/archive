@@ -100,7 +100,8 @@ function build(host) {
     }
   }
   // The list may arrive, and the counts with it, after the paper is up.
-  v.watch = new MutationObserver(() => { if (up === v) { controls(); fill(); } });
+  // Its row, with the page the words are on, may be in the list alone.
+  v.watch = new MutationObserver(() => { if (up === v) { v.row = rowOf(v.id) ?? v.row; controls(); fill(); } });
   for (const el of [T.deskEl, T.openEl]) v.watch.observe(el, { childList: true, subtree: true });
   v.keys = new AbortController();
   document.addEventListener('keydown', onKey, { signal: v.keys.signal });
@@ -459,7 +460,8 @@ function fill() {
   ].filter(Boolean);
   const when = d.status === 'processing' ? 'Being read'
     : d.in_trash ? 'In Trash'
-      : [d.date ? longDate(d.date) : 'No date', d.pages > 0 && pageOf(d.pages, 'page', 'pages'), d.type?.name].filter(Boolean).join(' · ');
+      // Who may not answer is asked no question below, and is told here.
+      : [d.date ? longDate(d.date) : 'No date', d.pages > 0 && pageOf(d.pages, 'page', 'pages'), d.type?.name, d.status === 'needs' && !can('edit') && 'Needs a look'].filter(Boolean).join(' · ');
   const money = fee(d);
   v.title.textContent = title(d);
   v.when.textContent = when;

@@ -372,7 +372,7 @@ test('a refused key is one note for all it holds up', async ({ page, standin }) 
   await expect(question(page)).toHaveText('The AI key was refused');
   await expect(note(page)).toContainText('1 paper is waiting');
   await expect(answer(page, 'Replace the key')).toBeVisible();
-  await expect(answer(page, 'Not now')).toHaveCount(0);
+  await expect(answer(page, 'Not now')).toBeVisible();
   // Closed without a key, it does not pull the person back to the note later.
   await read(page);
   await answer(page, 'Replace the key').press('Enter');
@@ -455,4 +455,41 @@ test.describe('for someone who may only view', () => {
     await expect(page.locator('.l-note-paper')).toHaveCount(0);
     expect(asked).toEqual([]);
   });
+});
+
+test('a paper brought back from Trash with no answer is not said to have failed', async ({ page, standin, expectError }) => {
+  await mailWaits(page, standin, ['locked'], 'locked');
+  await page.goto('/#/library');
+  await expect(question(page)).toHaveText('This file is locked');
+  await press(page, 'Trash');
+  await expect(toast(page, /is in the Trash until \d+ \w+$/)).toBeVisible();
+  await page.route('**/api/documents/*/restore', async (route) => {
+    await route.fetch();
+    expectError(0, new URL(route.request().url()).pathname);
+    return route.abort();
+  });
+  await page.locator('.toasts').getByRole('button', { name: 'Undo' }).click();
+  await expect(toast(page, 'No answer came back, so it may or may not have been saved.')).toBeVisible();
+});
+
+test('a press with the pointer does not put the cursor in the next question’s field', async ({ page }) => {
+  await goTo(page, 'Scan 27 December');
+  // Round the three, back to the one with a date to type.
+  for (let i = 0; i < 3; i++) {
+    const before = await question(page).textContent();
+    await press(page, 'Not now');
+    await expect(question(page)).not.toHaveText(before);
+  }
+  await expect(note(page).getByLabel('Date', { exact: true })).toBeVisible();
+  await expect(note(page)).toBeFocused();
+});
+
+test('with many folders the note offers three besides its own, and Review for the rest', async ({ page }) => {
+  await page.route(/\/api\/documents\/\d+$/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), fix: 'collection' } });
+  });
+  await page.goto('/#/library');
+  await expect(question(page)).toHaveText('Where does it belong?');
+  await expect(note(page).locator('.l-note-opts button')).toHaveText([/^Keep in /, /./, /./, /./, 'Something else…']);
 });

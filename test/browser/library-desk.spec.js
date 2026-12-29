@@ -85,11 +85,16 @@ test('with no date to come there is no column, and the tray takes five', async (
 
 test('a fourth date is reached from All, in place', async ({ page }) => {
   test.skip(narrow(page), 'a phone swipes through them');
-  await deskAs(page, (d) => ({ ...d, coming_total: 5, coming: Array.from({ length: 5 }, (_, i) => ({ ...d.coming[0], key: `k${i}` })) }));
+  await deskAs(page, (d) => ({ ...d, coming_total: 8, coming: Array.from({ length: 8 }, (_, i) => ({ ...d.coming[0], key: `k${i}` })) }));
   await page.goto('/#/library');
   await expect(page.locator('.l-desk-coming')).toHaveCount(3);
-  await page.getByRole('button', { name: 'All 5' }).click();
-  await expect(page.locator('.l-desk-coming')).toHaveCount(5);
+  await page.getByRole('button', { name: 'All 8' }).click();
+  await expect(page.locator('.l-desk-coming')).toHaveCount(8);
+  // The foot fades until the last is reached.
+  const list = page.locator('.l-desk-soon-list');
+  await expect(list).toHaveClass(/l-desk-more-below/);
+  await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(list).not.toHaveClass(/l-desk-more-below/);
 });
 
 test('a date that passes while the desk stands open is left out, not said to be today', async ({ page }) => {
@@ -116,6 +121,26 @@ test('past five folders and three people the rest are in a menu', async ({ page 
   await expect(page.locator('.l-desk-face')).toHaveCount(4);
   await page.getByRole('button', { name: 'All folders, 2 more' }).click();
   await expect(page.getByRole('menuitem', { name: /^Boat/ })).toBeVisible();
+});
+
+test('a question that is slow to come moves nothing on the desk', async ({ page }) => {
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  // With more waiting than the arrivals name, all that wait are read before anything is asked.
+  await page.route('**/api/arrivals', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, needs_look: json.needs_look.slice(0, 1) } });
+  });
+  await page.route('**/api/documents?status=needs*', async (route) => { await held; await route.continue(); });
+  await page.goto('/#/library');
+  await expect(page.locator('.l-desk-ghost-asked')).toBeVisible();
+  await expect(papers(page).first()).toBeVisible();
+  const before = await boxes(page);
+  answer();
+  await expect(page.locator('.l-desk-asked')).toBeVisible();
+  await expect(page.locator('.l-desk-ghost-asked')).toHaveCount(0);
+  expect(await boxes(page)).toEqual(before);
 });
 
 test('few folders have the largest piles beside them, and none where there are no piles', async ({ page }) => {
@@ -162,6 +187,7 @@ test('a paper that arrives changes the first place, and no other box moves', asy
   await page.goto('/#/library');
   await expect(page.locator('.l-desk-coming').first()).toBeVisible();
   await expect(papers(page).first()).toBeVisible();
+  await expect(page.locator('.l-desk-asked')).toBeVisible();
   const before = await boxes(page);
   const was = await papers(page).evaluateAll((all) => all.slice(1).map((el) => el.dataset.id));
   news = true;
@@ -406,4 +432,20 @@ for (const unsaid of [false, true]) test(`in a very large window papers come out
   near(await onScreen(paper), place, 'goes back to it');
   await land();
   await expect(paper).toHaveCount(0);
+});
+
+test('with more dates than were sent the toggle says how many of how many it brings', async ({ page }) => {
+  test.skip(narrow(page), 'a phone swipes through them');
+  await deskAs(page, (d) => ({ ...d, coming_total: 63, coming: Array.from({ length: 5 }, (_, i) => ({ ...d.coming[0], key: `k${i}` })) }));
+  await page.goto('/#/library');
+  await expect(page.getByRole('button', { name: 'Next 5 of 63' })).toBeVisible();
+});
+
+test('with nothing in the tray but the paper asked about, there is no Just in', async ({ page }) => {
+  await asks(page);
+  await deskAs(page, (d) => ({ ...d, newest: [], added_week: 1 }));
+  await page.goto('/#/library');
+  await expect(lab(page, 'A quick question')).toBeVisible();
+  await expect(lab(page, /^Just in/)).toHaveCount(0);
+  await expect(page.locator('.l-desk-low-tray')).toHaveCount(0);
 });

@@ -29,6 +29,8 @@ let healing = false; // whether the ids of what lies in piles are being asked fo
 let noIds = false; // the server cannot list every match
 let el = null;
 let parts = null;
+let jump = null; // the way to the bar, which stands after the whole page
+let from = null; // where the keyboard was when it came to that
 let watcher = null;
 const seen = new Map(); // picked papers as last loaded, by id: their pictures, titles and names
 const inPile = new Map(); // the ids of a pile picked, by its key, under the filters in `inPileFor`
@@ -71,10 +73,34 @@ function redraw() {
 
 export function start() {
   if (!M.ctx.can('edit') || T.unchecked) return;
+  // A phone's Select hides as picking starts, and would leave the keyboard nowhere.
+  const hides = document.activeElement?.matches('.l-pick-select:focus-visible');
   // A search still holding the keyboard would keep the bar out of sight.
   T.input?.blur();
   T.selecting = true;
   redraw();
+  if (hides) {
+    from = T.orderButton;
+    jump.focus({ preventScroll: true });
+  }
+}
+
+const toBar = () => [parts.all, ...parts.tools, parts.cross].find((b) => b.checkVisibility({ visibilityProperty: true }))?.focus({ preventScroll: true });
+
+// From a picked paper Tab goes to the way to the bar first, and from there on as it would have.
+export function tab(e) {
+  if (!selectionOn() || !el || el.inert) return;
+  const at = document.activeElement;
+  if (at === jump) {
+    // Shift goes back to where it came from; Tab goes on past a paper, and to the button beside a Select that hid.
+    const stay = e.shiftKey || from === T.orderButton;
+    from?.focus({ preventScroll: true });
+    if (stay && document.activeElement === from) e.preventDefault();
+  } else if (!e.shiftKey && at?.matches('.l-card.picked')) {
+    e.preventDefault();
+    from = at;
+    jump.focus({ preventScroll: true });
+  }
 }
 
 export function pick(id, range = false) {
@@ -92,14 +118,14 @@ export function pick(id, range = false) {
   redraw();
 }
 
-// A pile is picked whole, its ids from the server; pressed when all are picked, it is put back.
+// A pile is picked whole, its ids from the server; pressed when all of it is picked, or as much as fits, it is put back.
 export async function pickPile(pile) {
   if (!M.ctx.can('edit') || T.unchecked) return;
   const lib = T.lib;
   const query = String(filterParams());
   if (inPileFor !== query) { inPile.clear(); inPileFor = query; }
   let ids = inPile.get(pile.key);
-  if (ids?.every((id) => T.picked.has(id))) {
+  if (ids?.every((id) => T.picked.has(id)) || (T.picked.size >= BULK_CAP && ids?.some((id) => T.picked.has(id)))) {
     for (const id of ids) T.picked.delete(id);
     if (!T.picked.size) T.selecting = false;
     return redraw();
@@ -135,7 +161,7 @@ function keepKeyboard(at, shown) {
   const now = document.activeElement;
   // A bar on its way out may still hold it.
   if (now !== document.body && !(el?.inert && el.contains(now))) return;
-  if (el?.isConnected && !el.inert) return [parts.all, ...parts.tools, parts.cross].find((b) => !b.hidden).focus({ preventScroll: true });
+  if (el?.isConnected && !el.inert) return toBar();
   const ids = shownIds();
   if (!toPaper(ids[Math.min(at, ids.length - 1)], shown)) (T.openEl?.querySelector('h1') || T.selectBtn)?.focus({ preventScroll: true });
 }
@@ -242,8 +268,11 @@ async function pickAll() {
       T.matched = all;
       T.picked = new Set([...all.ids, ...closeDocs().map((d) => d.id)].slice(0, BULK_CAP));
       // The list was loaded again meanwhile, so the ids are asked again too. One that lacks what has come since it was
-      // opened is laid out anew, so that no paper is picked that it does not have.
-      if (T.docs !== listed || all.total !== T.matches || behind()) { forgetMatched(); load(); }
+      // opened is laid out anew, so that no paper is picked that it does not have. As many may have gone as have come,
+      // so the rows themselves are held against the ids as far as the last one drawn.
+      const drawn = new Set(T.docs.map((d) => d.id));
+      const missed = all.ids.slice(0, all.ids.findLastIndex((id) => drawn.has(id)) + 1).some((id) => !drawn.has(id));
+      if (T.docs !== listed || all.total !== T.matches || behind() || missed) { forgetMatched(); load(); }
       return redraw();
     } catch (e) {
       if (e.status !== 404) return M.ctx.toast(e.message, { kind: 'bad' });
@@ -313,7 +342,9 @@ function cards() {
 function markCard(c) {
   const on = T.picked.has(Number(c.dataset.id));
   c.classList.toggle('picked', on);
-  c.querySelector('[role="checkbox"]')?.setAttribute('aria-checked', String(on));
+  const box = c.querySelector('[role="checkbox"]');
+  box?.setAttribute('aria-checked', String(on));
+  box?.classList.toggle('l-pick-box', selectionOn());
 }
 
 // A pile is picked when all its papers are.
@@ -360,6 +391,7 @@ function dismiss() {
   if (!old || old.inert) return;
   old.inert = true;
   old.classList.add('leaving');
+  jump.remove();
   const gone = () => old.remove();
   old.addEventListener('animationend', gone);
   setTimeout(gone, 250);
@@ -388,7 +420,9 @@ export function drawPicked() {
   if (!el || el.inert || !T.barHost.contains(el)) {
     el?.remove();
     el = build();
-    T.barHost.append(el);
+    jump?.remove();
+    jump = h('button', { type: 'button', class: 'btn primary l-pick-jump', tabindex: '-1', onclick: toBar }, 'To the picking bar');
+    T.barHost.append(jump, el);
   }
   heal();
   const can = sendable().length;
@@ -741,8 +775,11 @@ function oneField(at, a, heading, set, clear) {
 function moreMenu(at) {
   const n = sendable().length;
   const search = phone() ? [{ label: 'Search', icon: 'search', fn: () => searchOverPicking(at) }] : [];
-  // A phone's menu also leads to the search, so it opens with nothing to act on.
-  if (search.length && (waiting() || !n)) return openAt(at, search);
+  // A phone has no room on the bar for All, so it stands here.
+  const all = phone() && !parts.all.hidden
+    ? [{ label: total() > BULK_CAP ? `Pick the first ${fmtN(BULK_CAP)} of ${fmtN(total())}` : `Pick all ${fmtN(total())}`, icon: 'check', fn: pickAll }] : [];
+  // A phone's menu also leads to the search and to all of them, so it opens with nothing to act on.
+  if (search.length && (waiting() || !n)) return openAt(at, [...search, ...(waiting() ? [] : all)]);
   // Who sent them and their kind first, then the household's own as they come.
   const rank = (a) => ({ sender: 0, type: 1 }[a.builtin] ?? 2);
   const single = bulkable().filter((a) => a.kind !== 'several').sort((a, b) => rank(a) - rank(b)).map((a) => ({
@@ -761,11 +798,10 @@ function moreMenu(at) {
       { label: `Remove ${oneOf(a)}…`, icon: 'close', fn: () => removeSeveral(at, a, n) },
     ]),
   ].filter(Boolean);
-  const all = phone() && !parts.all.hidden;
   openAt(at, [
     ...search,
-    ...(search.length && !all ? [{ sep: true }] : []),
-    ...(all ? [{ label: total() > BULK_CAP ? `Pick the first ${fmtN(BULK_CAP)} of ${fmtN(total())}` : `Pick all ${fmtN(total())}`, icon: 'check', fn: pickAll }, { sep: true }] : []),
+    ...(search.length && !all.length ? [{ sep: true }] : []),
+    ...(all.length ? [...all, { sep: true }] : []),
     ...single,
     ...(single.length && taking.length ? [{ sep: true }] : []),
     ...taking,

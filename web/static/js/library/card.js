@@ -123,12 +123,13 @@ function marked(text) {
   return mark(text, ranges);
 }
 
-// Two short lines are kept of the words found: they start a few words before the first match.
-function fromMatch(m) {
+// Two short lines are kept of the words found: they start a few words before the first match, or at it where the page
+// is said first, so that the marked word stays on the first line.
+function fromMatch(m, before = 2) {
   if (!m.ranges?.length) return m;
   const runes = Array.from(m.text);
   const first = Math.min(...m.ranges.map(([start]) => start));
-  const lead = runes.slice(0, first).join('').match(/(\S+\s+){0,2}\S*$/)[0];
+  const lead = runes.slice(0, first).join('').match(new RegExp(`(\\S+\\s+){0,${before}}\\S*$`))[0];
   const cut = first - Array.from(lead).length;
   if (cut <= 1) return m;
   return { text: `…${runes.slice(cut).join('')}`, ranges: m.ranges.map(([start, end]) => [start - cut + 1, end - cut + 1]) };
@@ -148,7 +149,7 @@ function found(d, shownAmount) {
   }
   const line = lines.find((l) => l.ranges?.length) || lines[0];
   if (!line) return null;
-  const { text, ranges } = fromMatch(line);
+  const { text, ranges } = fromMatch(line, m.page > 1 ? 0 : 2);
   return h('span', { class: 'l-card-found' }, m.page > 1 && h('span', { class: 'l-card-at' }, `Page ${m.page} · `), mark(text, ranges));
 }
 

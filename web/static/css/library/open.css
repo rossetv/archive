@@ -78,6 +78,10 @@
 @keyframes l-open-wait { from { opacity: 0; } }
 
 /* ---------- widths ---------- */
+/* A search's words take what they need, and only the rest goes to the gap, which else would halve it with them. */
+@media (width >= 700px) {
+  .l-open-head > .l-find-head:not(.l-find-bare) { flex: 999 1 0; max-width: max-content; }
+}
 /* Narrower than this, overlapping leaves no room for the names: a row to swipe. */
 @media (width < 1000px) {
   .l-open-fan, .l-open-fan.big { display: flex; overflow-x: auto; min-height: 0; margin: 0 calc(-1 * var(--space-16)) 28px; padding: var(--space-20) var(--space-16) 0; scrollbar-width: none; scroll-snap-type: x proximity; }
@@ -94,8 +98,8 @@
   .l-open-head > .l-open-gap { flex: 1; }
   .l-open-head > .l-find-head { flex: 1 1 auto; min-width: 0; }
   .l-open-head > h1.title-1 { flex: 0 1 auto; padding-right: 0; font-size: var(--font-size-title-1-phone); }
-  /* Several names need the room of a second line. */
-  .l-open-head > h1.title-1.l-open-many { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 28px; white-space: normal; }
+  /* A long name, or a search's words, take a second line rather than be cut. */
+  .l-open-head > h1.title-1, .l-open-head > .l-find-head > h1.title-1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 28px; white-space: normal; overflow-wrap: anywhere; }
   .l-open-count { font-size: var(--font-size-callout); }
   .l-open-order, .l-open-away { width: var(--size-touch); height: var(--size-touch); padding: 0; }
   .l-open-lbl { display: none; }
@@ -107,7 +111,9 @@
 
   .l-open-fan, .l-open-fan.big { --p: 196px; }
   .l-open-piles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px 20px; margin-top: var(--space-14); }
-  .l-open-cap b { font-size: var(--font-size-footnote); }
+  /* Room for two lines of a name, the same under every pile so that a row stays level. */
+  .l-open-cap { height: 58px; }
+  .l-open-cap b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; flex: none; font-size: var(--font-size-footnote); white-space: normal; overflow-wrap: anywhere; }
   .l-open-blanks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; }
 }
 

@@ -222,6 +222,7 @@ addEventListener('hashchange', () => {
   if (!/^#\/(library|doc|review)\b/.test(location.hash)) S.sort = null;
   if (!ENTRY.test(location.hash)) return;
   resetFilters();
+  asLines = false;
   Object.assign(S, { sort: null, view: '', paper: null, finds: {}, more: new Set(), fold: new Map() });
 });
 
@@ -336,13 +337,17 @@ export function layerClasses() {
 
 const rectOf = (from) => (from?.getBoundingClientRect ? from.getBoundingClientRect() : from ?? null);
 
+// As lines was chosen. Kept apart from S.view, where a folder's or a face's piles take its place.
+let asLines = false;
+
 // Takes the place of what is open, or opens over the desk: a folder, a face, a pile, a sender and the like.
 // filters: {key: value or values}, and `sort` or `view` where the caller says one; {} is all papers.
 // from: the element or rectangle the press came from.
 export function open(filters = {}, from) {
   const { sort, view, ...chosen } = filters;
   const pairs = Object.entries(chosen).flatMap(([k, v]) => [v].flat().map((x) => [k, String(x)]));
-  const lines = S.view === 'lines';
+  // An address may have said it.
+  if (S.view === 'lines') asLines = true;
   resetFilters();
   Object.assign(T, { from: rectOf(from), current: null });
   S.paper = null;
@@ -350,7 +355,7 @@ export function open(filters = {}, from) {
   for (const [k, v] of pairs) add(k, v);
   S.all = !pairs.length;
   S.sort = sort ?? null;
-  S.view = view ?? (lines ? 'lines' : '');
+  S.view = view ?? (asLines ? 'lines' : '');
   // A folder or a face pressed lies in piles, whatever order was picked for another list.
   if (!sort && view === undefined && pairs.length === 1 && ['collection', 'person'].includes(pairs[0][0])) S.view = 'piles';
   return M.commit();
@@ -364,9 +369,10 @@ export function narrow(key, value) {
     // Best match is for its search alone, and is not remembered.
     if (value === 'best') S.sort = getSort() ? 'best' : null;
     else { S.sort = value; setSort(value); }
-    if (S.view === 'piles') S.view = '';
+    if (S.view === 'piles') S.view = asLines ? 'lines' : '';
   } else if (key === 'view') {
     S.view = value;
+    if (value !== 'piles') asLines = value === 'lines';
   } else {
     if (key === 'year' || key === 'date') { valuesOf('year').clear(); S.noDate = false; }
     if (key === 'pile') {

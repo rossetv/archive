@@ -5,7 +5,7 @@
 .thumb.has-image img { opacity: 1; }
 .thumb.wide-page img { object-fit: contain; object-position: center; }
 :root[data-theme='dark'] .thumb img { filter: brightness(0.9); }
-@media (prefers-reduced-motion: no-preference) { .thumb img.fresh { animation: fade-in var(--duration-standard) var(--easing-out); } }
+@media (prefers-reduced-motion: no-preference) { :is(.thumb, .l-card) img.fresh { animation: fade-in var(--duration-standard) var(--easing-out); } }
 
 #barhost .bar input, #barhost .bar input::placeholder { text-overflow: ellipsis; }
 

@@ -17,6 +17,8 @@ import (
 const (
 	newestMax = 5
 	comingMax = 50
+	// Under this many papers, a folder's pictures are found faster from the folder than from the newest on.
+	smallFolder = 200
 )
 
 // Newest returns the ready documents p may see, the latest added first, at most
@@ -176,13 +178,18 @@ func (s *Store) deskFolders(ctx context.Context, p authz.Principal, out *api.Des
 		return err
 	}
 	// A folder at a time, so that each stops at its third picture: ranking them all together sorts every paper.
-	// The + keeps SQLite from reading the whole folder by its index and sorting that.
+	// The + keeps SQLite from reading a large folder whole by its index and sorting that.
 	for i := range out.Folders {
 		f := &out.Folders[i]
 		if f.Count == 0 {
 			continue
 		}
-		ids, err := s.queryIDs(ctx, "SELECT d.id FROM documents d WHERE "+where+" AND +d.collection_id = ? AND "+hasPicture+
+		from, folder := "documents d", "+d.collection_id = ?"
+		if f.Count < smallFolder {
+			// Every status with a picture is named, or the index cannot reach the folder.
+			from, folder = "documents d INDEXED BY documents_facets", "d.status IN ('ready', 'needs_look') AND d.collection_id = ?"
+		}
+		ids, err := s.queryIDs(ctx, "SELECT d.id FROM "+from+" WHERE "+where+" AND "+folder+" AND "+hasPicture+
 			" ORDER BY "+query.OrderBy("d", query.SortNewest)+" LIMIT "+strconv.Itoa(pilePictures), append(slices.Clip(args), f.ID))
 		if err != nil {
 			return err

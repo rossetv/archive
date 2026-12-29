@@ -618,6 +618,26 @@ test('a press on a face just as the next email takes the place does not choose a
   await expect(radio(panel(page), 'Alex')).toBeChecked();
 });
 
+test('a choice from the list of an email that has left does not choose for the next one', async ({ page }) => {
+  let gone = false;
+  await holds(page, () => [{ id: 9000, subject: 'Taken' }, { id: 9001, subject: 'Still here' }].slice(gone ? 1 : 0));
+  const users = ['Alex', 'Sam', 'Kim', 'Lee', 'Pat'].map((name, i) => ({ id: i + 1, name, may_upload: true }));
+  await page.route('**/api/users', (route) => route.fulfill({ json: { users } }));
+  await page.goto('/#/activity/9000');
+  const list = panel(page).getByRole('combobox', { name: 'File as' });
+  const old = await list.elementHandle();
+  gone = true;
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(panel(page).getByRole('heading', { name: 'Still here' })).toBeVisible();
+  // As a list still open when its email left would.
+  expect(await old.evaluate((el) => {
+    el.value = '2';
+    el.dispatchEvent(new Event('change'));
+    return el.isConnected;
+  })).toBe(false);
+  await expect(list).toHaveValue('1');
+});
+
 test('a long subject with no spaces is not cut off on the desk or opened', async ({ page }) => {
   const subject = `Re:${'abcdefghij'.repeat(12)}`;
   await holds(page, () => [{ subject, from: `${'a'.repeat(100)}@example.net` }], { files: [{ name: `${'n'.repeat(120)}.pdf`, size: 1 }] });

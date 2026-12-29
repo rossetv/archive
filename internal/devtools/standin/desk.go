@@ -3,8 +3,8 @@
 package main
 
 // The household the -desk flag makes, to look at Activity with: that of -board,
-// with six papers that each wait for another kind of answer, three held emails,
-// papers over several days, and changes of the last few days.
+// with eight papers that wait for an answer, two of them of several pages, three
+// held emails, papers over several days, and changes of the last few days.
 
 import (
 	"bytes"
@@ -80,6 +80,26 @@ func alternative(value, printed string) map[string]any {
 	return map[string]any{"value": value, "printed": printed}
 }
 
+// doubtAbout is one thing the AI is unsure of; printed is what the page says for
+// it, and others what else it could be.
+func doubtAbout(field, why, printed string, others ...map[string]any) map[string]any {
+	list := []any{}
+	for _, o := range others {
+		list = append(list, o)
+	}
+	return map[string]any{"field": field, "why": why, "printed": printed, "others": list}
+}
+
+// unsure makes an answer one that waits for a person, and returns it.
+func unsure(answer map[string]any, why string, doubts ...map[string]any) map[string]any {
+	list := []any{}
+	for _, d := range doubts {
+		list = append(list, d)
+	}
+	answer["confidence"], answer["reason"], answer["doubts"] = "low", why, list
+	return answer
+}
+
 // doubted is a paper the AI is unsure of in one detail; printed is what the page
 // says for it, and others what else it could be.
 func doubted(file string, col int, title, date, sender, kind string, people []string, field, why, printed string, others ...map[string]any) kept {
@@ -92,12 +112,7 @@ func doubted(file string, col int, title, date, sender, kind string, people []st
 	if printed != "" {
 		k.lines = append(k.lines, printed)
 	}
-	list := []any{}
-	for _, o := range others {
-		list = append(list, o)
-	}
-	k.answer["confidence"], k.answer["reason"] = "low", why
-	k.answer["doubts"] = []any{map[string]any{"field": field, "why": why, "printed": printed, "others": list}}
+	unsure(k.answer, why, doubtAbout(field, why, printed, others...))
 	return k
 }
 
@@ -118,6 +133,9 @@ func addDeskPapers() {
 		if p.file == "science-museum.pdf" {
 			p.answer["date"] = "Friday 14"
 		}
+		householdPapers = append(householdPapers, p.kept)
+	}
+	for _, p := range deskLong {
 		householdPapers = append(householdPapers, p.kept)
 	}
 	householdPapers = append(householdPapers,
@@ -144,7 +162,7 @@ func (l *library) deskLife(ctx context.Context, ms *mailServer, ctl *control, id
 	}
 
 	addDeskPapers()
-	l.trashWaiting(ctx, alex) // only the six below wait
+	l.trashWaiting(ctx, alex) // only those added below wait
 	for _, p := range deskLately {
 		add(p)
 	}
@@ -188,6 +206,9 @@ func (l *library) deskLife(ctx context.Context, ms *mailServer, ctl *control, id
 	for _, w := range deskWaiting {
 		add(w)
 	}
+	for _, p := range deskLong {
+		l.adder(ctx, alex)(sheetsPDF(p.pages()), p.file, l.cols[0])
+	}
 	l.wait(ctx, 2*time.Minute)
 
 	l.deskHeld(ctx, ms, ctl, stamp)
@@ -200,6 +221,9 @@ func (l *library) deskLife(ctx context.Context, ms *mailServer, ctl *control, id
 	}
 	for _, d := range slices.Concat(deskLately, deskWaiting) {
 		came(d.ago, d.file)
+	}
+	for _, p := range deskLong {
+		came(p.ago, p.file)
 	}
 	came(13*time.Minute, billFile)
 	came(18*time.Hour+30*time.Minute, motFile)

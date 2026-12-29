@@ -29,5 +29,13 @@
   .dk-alone .dk-note { width: min(340px, 100%); min-height: 320px; }
   .dk-space { width: 170px; }
 }
-/* The question about a collection is taller, and stands whole above the bar. */
-@media (width < 480px) { .dk .dk-main.dk-has-pile:has(.rv-shelf) { height: 660px; } }
+/* The card holds more on a phone, and the paper stays in sight above it; a message at the foot stays clear of its last row. The question about a collection is the tallest. */
+@media (width < 480px) {
+  .dk .dk-main.dk-has-pile { height: clamp(560px, 100dvh - 224px, 620px); }
+  .dk .dk-main.dk-has-pile:has(.rv-shelf) { height: 660px; }
+}
+
+/* The way back to the last answer, once no paper lies here. */
+.dk-back { position: absolute; left: -14px; top: 20px; z-index: 9; color: var(--colour-text-secondary); }
+@media (hover: hover) { .dk-back:hover { color: var(--colour-text-primary); } }
+@media (width < 900px) { .dk-back { left: 0; top: 12px; } }

@@ -43,7 +43,7 @@ test('two printed numbers are framed, and "Both" puts them on one account', asyn
   await button(bar(page), 'Another ID…').click();
   await expect(button(bar(page), 'No account')).toBeVisible();
   const both = button(bar(page), 'Both, it is one account');
-  await both.focus();
+  await both.hover();
   await expect(filled(page)).toHaveCount(2);
 
   const save = page.waitForRequest((r) => r.method() === 'PATCH');
@@ -75,7 +75,7 @@ test('a question with no reason and nothing to offer is answered by typing', asy
   const id = await plan(page);
   await asks(page, id, { field: 'amount' });
   await page.goto(`/#/review/${id}`);
-  await expect(bar(page)).toContainText('What goes under “Amount”?');
+  await expect(bar(page)).toContainText('What is the amount?');
   await expect(bar(page).locator('.rv-lab')).toHaveText('Amount');
   await expect(bar(page).locator('.rv-why')).toHaveCount(0);
   await readIt(page, button(bar(page), 'Type an amount…'));

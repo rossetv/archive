@@ -69,12 +69,12 @@ test.beforeEach(async ({ page }) => {
       if (body.title) doc.title = body.title;
       if (body.collection) doc.collection = { id: body.collection, name: 'Work' };
       doc.status = 'ready';
-      doc.history = [...doc.history, { id: 1000 * (doc.history.length + 1) + doc.id, kind: 'edit', can_undo: true }];
+      doc.history = [...doc.history, { id: 1000 * (doc.history.length + 1) + doc.id, kind: 'edit', can_undo: true, who: 'Alex' }];
       return json(plain(doc));
     };
 
     const ctx = {
-      api, me: () => ({ attributes: ['sender', 'type', 'person', 'tag', 'note'].map((key) => ({ key, name: key, kind: 'one', builtin: key })), collections: [{ id: 1, name: 'Home' }, { id: 2, name: 'Work' }] }),
+      api, me: () => ({ user: { id: 1, name: 'Alex' }, attributes: ['sender', 'type', 'person', 'tag', 'note'].map((key) => ({ key, name: key, kind: 'one', builtin: key })), collections: [{ id: 1, name: 'Home' }, { id: 2, name: 'Work' }] }),
       can: (right) => right !== 'manage_settings' || w.admin,
       refreshMe: async () => {}, navigate: () => {},
       toast(text, more = {}) { w.toasts.push({ text, ...more }); w.log.push(`said ${text}`); return { close() {} }; },
@@ -802,7 +802,7 @@ test.describe('a later list', () => {
       w.answer = ({ path }) => {
         if (!path.includes('history')) {
           // Two changes made by one answer.
-          w.docs.get(2).history.push({ id: 7, kind: 'edit', can_undo: true });
+          w.docs.get(2).history.push({ id: 7, kind: 'edit', can_undo: true, who: 'Alex' });
           return undefined;
         }
         undone.push(path.split('/')[3]);

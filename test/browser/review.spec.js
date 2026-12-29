@@ -782,7 +782,8 @@ test('using the bar’s Undo takes the message’s Undo away', async ({ page, st
   await read_it(page);
   await (await typeTitle(page, 'First filed')).press('Enter');
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
-  await button(bar(page), 'Previous').click();
+  await read_it(page);
+  await page.keyboard.press('ArrowLeft');
   await button(bar(page), 'Undo').click();
   await expect(bar(page)).toContainText('The top is cut off');
   expect(await button(toast(page).locator('.toast:not(.leaving)'), 'Undo').count()).toBe(0);
@@ -1104,7 +1105,8 @@ async function filedAndBack(page, standin) {
   await read_it(page);
   await (await typeTitle(page, 'First filed')).press('Enter');
   await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
-  await button(bar(page), 'Previous').click();
+  await read_it(page);
+  await page.keyboard.press('ArrowLeft');
   await expect(bar(page)).toContainText('Filed');
   return first;
 }
@@ -1263,7 +1265,8 @@ test('an Undo pressed on the message and again in the bar is sent once', async (
   const { first, release } = await slowUndo(page, standin);
   const sent = [];
   page.on('request', (r) => { if (r.url().endsWith('/undo')) sent.push(r.url()); });
-  await button(bar(page), 'Previous').click();
+  await read_it(page);
+  await page.keyboard.press('ArrowLeft');
   await read_it(page);
   await button(toast(page), 'Undo').click();
   await button(bar(page), 'Undo').click({ force: true });
@@ -1284,7 +1287,8 @@ test('an Undo that answers after the pile was closed puts its paper on top', asy
   await expect(page.getByText('2 left')).toBeVisible();
   await expect.poll(async () => (await read(page, first)).status).toBe('needs');
   await expect(page).toHaveURL(/#\/activity$/);
-  await page.getByRole('button', { name: /^See .* larger$/ }).click();
+  // Near its top: the card, which now says what was answered before, lies over the middle of the paper.
+  await page.getByRole('button', { name: /^See .* larger$/ }).click({ position: { x: 40, y: 40 } });
   await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
 });
 
@@ -1580,7 +1584,7 @@ const named = async (page, id) => (await read(page, id)).people.map((p) => p.nam
 
 test('everyone a document names is offered together first, and keeps them all', async ({ page, standin }) => {
   const id = await askWho(page, standin);
-  await expect(bar(page).locator('.rv-chips button')).toHaveText(['Alex Example and Sam Example', 'Alex Example', 'Sam Example', 'Tamsin Verrin', 'Someone else…']);
+  await expect(bar(page).locator('.rv-chips button:not(.rv-see)')).toHaveText(['Alex Example and Sam Example', 'Alex Example', 'Sam Example', 'Tamsin Verrin', 'Someone else…']);
   await expect(keep(page)).toHaveText('Alex Example and Sam Example');
   await expect(page.locator('.rv-sheet:not(.leaving) .rv-mark.cur')).toHaveCount(2);
   await keep(page).click();

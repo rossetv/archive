@@ -21,12 +21,23 @@ func TestDeskMakesTheHouseholdThatActivityIsLookedAtWith(t *testing.T) {
 	var act api.ActivityResponse
 	s.send("GET", s.info.URL+"/api/activity", "", &act)
 
-	// Six papers, each waiting for another kind of answer.
+	// Eight papers, the newest two of several pages.
 	var asked []string
+	var pages [][]int // of each answer, for those two
 	for _, d := range act.NeedsLook {
 		var review api.ReviewResponse
 		s.send("GET", fmt.Sprintf("%s/api/documents/%d/review", s.info.URL, d.ID), "", &review)
 		kind := review.Cause
+		if len(asked) < 2 {
+			for _, doubt := range review.Doubts {
+				var on []int
+				// The people of a paper are offered apart from the guess.
+				for _, c := range doubt.Candidates() {
+					on = append(on, c.Page)
+				}
+				pages = append(pages, on)
+			}
+		}
 		if kind == "doubt" && len(review.Doubts) == 1 {
 			kind = review.Doubts[0].Field
 			// The place on the page that the desk marks.
@@ -36,8 +47,13 @@ func TestDeskMakesTheHouseholdThatActivityIsLookedAtWith(t *testing.T) {
 		}
 		asked = append(asked, kind)
 	}
-	if want := []string{"sender", "no_date", "person", "type", "locked", "ai_down"}; act.NeedsLookTotal != 6 || !slices.Equal(asked, want) {
+	if want := []string{"date", "doubt", "sender", "no_date", "person", "type", "locked", "ai_down"}; act.NeedsLookTotal != 8 || !slices.Equal(asked, want) {
 		t.Errorf("%d wait, newest first: %v", act.NeedsLookTotal, asked)
+	}
+
+	// The cover's date, the club form's kind and its people: the page of each answer.
+	if got, want := fmt.Sprint(pages), "[[1 3 2] [1 3] [3 4]]"; got != want {
+		t.Errorf("the answers are read on pages %s, want %s", got, want)
 	}
 
 	var held []string

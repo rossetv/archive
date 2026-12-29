@@ -227,4 +227,29 @@ test.describe('with the whole page', () => {
     await box.press('Enter');
     await expect(finds(page).first()).toBeFocused();
   });
+
+  test('Enter leaves what was made of the words in sight above the first paper', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'a touch keyboard goes away at Enter, and nothing takes the focus');
+    await page.setViewportSize({ width: 1280, height: 640 });
+    const inSight = () => line(page).locator('.l-find-note').evaluate((note) => {
+      const { left, top, height } = note.getBoundingClientRect();
+      return note.contains(document.elementFromPoint(left + 4, top + height / 2));
+    });
+    const box = await open(page);
+    await box.fill('xylophone boiler');
+    await box.press('Enter');
+    await expect(page.locator('.l-open .l-card').first()).toBeFocused();
+    await expect(line(page)).toContainText('No page');
+    await expect.poll(inSight).toBe(true);
+    // The first paper may also come after the key.
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route('**/api/search/close*', async (route) => { await held; await route.continue(); });
+    await (await searchBox(page)).fill('xylophone heating');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.l-open')).not.toHaveAttribute('aria-busy');
+    release();
+    await expect(page.locator('.l-open .l-card').first()).toBeFocused();
+    await expect.poll(inSight).toBe(true);
+  });
 });

@@ -11,7 +11,7 @@ import { blocks } from './spread.js';
 import { redrawOpen } from './open.js';
 import { chips } from './more.js';
 import { clearSearch } from './band.js';
-import { moveTo } from './keys.js';
+import { moveToFirst } from './keys.js';
 import { still } from './fly.js';
 
 // The filters a reading can set.
@@ -226,7 +226,7 @@ export async function take() {
   await T.listing;
   if (!keys || T.lib !== lib || unread()) return;
   const first = T.openEl.querySelector('.l-card[data-id]');
-  if (first) moveTo(first);
+  if (first) moveToFirst(first);
   // With nothing come yet, the keyboard goes to the first of it when it does.
   else T.follow = true;
 }

@@ -6,7 +6,7 @@ import { filterParams } from './filters.js';
 import { learnNames } from './more.js';
 import { fallBack, unread, drawFound as show, say } from './find.js';
 import { drawBand } from './band.js';
-import { moveTo } from './keys.js';
+import { moveToFirst } from './keys.js';
 
 // The wait after the last key.
 const REST = 700;
@@ -283,7 +283,7 @@ function follow(free) {
   const row = T.follow && free && T.openEl.querySelector('.l-card[data-id]');
   if (!row) return;
   T.follow = false;
-  if (matchMedia('(hover: hover) and (pointer: fine)').matches) moveTo(row);
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) moveToFirst(row);
 }
 
 // The next reading's list may still be on its way.

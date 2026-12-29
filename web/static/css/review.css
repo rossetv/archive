@@ -131,7 +131,7 @@
 .dk-col .rv-body { display: flex; flex: 1; flex-direction: column; min-height: 0; margin: -4px -36px; padding: 4px 36px; overflow-y: auto; overscroll-behavior: contain; }
 .dk-col .rv-body > * { flex: none; }
 .dk-col .rv-facts { margin-top: auto; }
-.rv-facts a { color: inherit; text-decoration: underline 1px var(--colour-text-tertiary); text-underline-offset: 3px; }
+.rv-facts a { color: inherit; text-decoration-line: underline; text-decoration-thickness: 1px; text-decoration-color: var(--colour-text-tertiary); text-underline-offset: 3px; }
 @media (hover: hover) { .rv-facts a:hover { text-decoration-color: currentColor; } }
 .rv-foot { display: flex; flex: none; justify-content: space-between; margin: 20px -14px 0; }
 .rv-told { display: none; }

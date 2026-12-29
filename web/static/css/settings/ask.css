@@ -7,7 +7,8 @@
 .p-filing .ideas { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .p-filing .ideas[hidden], .p-filing .tell-line > .hint[hidden] { display: none; }
 .p-filing .tell-line > .hint { flex-basis: 100%; max-width: none; }
-.p-filing .proposal-host { display: grid; flex-basis: 100%; gap: var(--space-8); max-height: min(54vh, 500px); overflow-y: auto; }
+/* It scrolls, so it is a little wider than its column: the note's shadow would be cut at the edge. */
+.p-filing .proposal-host { display: grid; flex-basis: 100%; gap: var(--space-8); margin-inline: calc(-1 * var(--space-8)); padding-inline: var(--space-8); max-height: min(54vh, 500px); overflow-y: auto; }
 .p-filing .proposal-host:empty { display: none; }
 .p-filing .proposal-host > .result { flex-wrap: wrap; }
 .p-filing .proposal-host a { text-decoration: underline; text-underline-offset: .2em; }

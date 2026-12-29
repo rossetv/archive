@@ -151,6 +151,14 @@ test('without a public address the switch is off limits, what was on is paused, 
   await expect(page).toHaveURL(/#\/settings\/signin$/);
 });
 
+test('a double click on the switch turns it once', async ({ page, standin }) => {
+  await saveByApi(page, standin);
+  await open(page);
+  await onSwitch(page).dblclick();
+  await expect(onSwitch(page)).toHaveAttribute('aria-checked', 'false');
+  await expect.poll(async () => (await (await page.request.get('/api/settings/confirmations')).json()).on).toBe(false);
+});
+
 test('the emails say what was filed, partly filed and not filed, with links that open', async ({ page, standin }) => {
   await saveByApi(page, standin);
   const arrive = async (mail, subject) => {

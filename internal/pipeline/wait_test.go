@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -246,5 +247,25 @@ func TestARunsCallWaitsOutAPauseLongerThanItsOwnTimeLimit(t *testing.T) {
 	var refusal *ai.Error
 	if !errors.As(err, &refusal) || !refusal.Unsent || !errors.Is(err, context.DeadlineExceeded) || time.Since(began) > 10*time.Second {
 		t.Errorf("after %v: %v", time.Since(began), err)
+	}
+}
+
+func TestAReadingThatGetsOnStartsItsWaitAnew(t *testing.T) {
+	t.Parallel()
+	var take atomic.Bool
+	e, _ := throttledEnv(t, 0, 30*time.Millisecond, func(int) bool { return !take.CompareAndSwap(true, false) })
+	id := e.upload(t, "scans.pdf", mixedPDF(slices.Repeat([]string{scanPage}, 8)...))
+	later := time.Now().Add(4 * time.Minute).Unix()
+	e.until(t, `SELECT state FROM jobs WHERE kind = 'ocr' AND run_after >= ?`, []any{later}, "queued")
+	// First put back seven hours ago, and due again; the next call is taken.
+	take.Store(true)
+	if _, err := e.db.W.Exec(`UPDATE jobs SET run_after = 0, payload = json_set(payload, '$.waiting_since', ?) WHERE kind = 'ocr'`,
+		time.Now().Add(-7*time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	e.p.Queue.Wake()
+	e.until(t, `SELECT state || ' ' || attempts FROM jobs WHERE kind = 'ocr' AND run_after >= ?`, []any{later}, "queued 0")
+	if got := e.str(t, `SELECT status || ' ' || ai_blocked || reason FROM documents WHERE id = ?`, id); got != "processing 0" {
+		t.Errorf("the paper shows %q", got)
 	}
 }

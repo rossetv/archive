@@ -229,7 +229,7 @@ func SecretClients(s *secrets.Store, opts ...ai.Option) func(context.Context, st
 // document stays stored and shows as needing a look.
 func (p *Pipeline) OnFailed(j jobs.Job, err error) {
 	// On its last try a job is failed even by a provider that only asks to wait.
-	if wait, ok := asksToWait(err); ok && !p.waitedLongEnough(j.Payload) {
+	if wait, ok := asksToWait(err); ok && !p.jobWaitedLongEnough(j) {
 		p.putBack(j, wait)
 		return
 	}
@@ -271,7 +271,7 @@ func (p *Pipeline) OnFailed(j jobs.Job, err error) {
 
 // OnRetry is the jobs.Runner hook for a job that will run again.
 func (p *Pipeline) OnRetry(j jobs.Job, err error, next time.Time) {
-	if wait, ok := asksToWait(err); ok && !p.waitedLongEnough(j.Payload) {
+	if wait, ok := asksToWait(err); ok && !p.jobWaitedLongEnough(j) {
 		slog.Warn("job waits for its provider", "kind", j.Kind, "document", j.DocumentID, "err", err)
 		p.putBack(j, wait)
 		return

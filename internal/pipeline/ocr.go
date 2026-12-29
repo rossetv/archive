@@ -435,7 +435,9 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 					return err
 				}
 			}
-			return nil
+			// A reading that gets on has not been kept waiting.
+			_, err := tx.ExecContext(ctx, `UPDATE jobs SET payload = json_remove(payload, '$.waiting_since') WHERE id = ?`, job.ID)
+			return err
 		})
 	}
 	// A refused page is left out and the rest are still asked for, unless the

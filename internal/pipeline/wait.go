@@ -41,6 +41,16 @@ func (p *Pipeline) waitedLongEnough(payload []byte) bool {
 	return w.Since != 0 && p.Now().Sub(time.Unix(w.Since, 0)) >= waitLimit
 }
 
+// jobWaitedLongEnough is waitedLongEnough of j as it is now: a reading that gets
+// on forgets its wait after the job was taken.
+func (p *Pipeline) jobWaitedLongEnough(j jobs.Job) bool {
+	var payload []byte
+	if err := p.DB.R.QueryRow(`SELECT payload FROM jobs WHERE id = ?`, j.ID).Scan(&payload); err != nil {
+		payload = j.Payload
+	}
+	return p.waitedLongEnough(payload)
+}
+
 // runningWaitedLongEnough is waitedLongEnough of the paper's job that is running.
 func (p *Pipeline) runningWaitedLongEnough(ctx context.Context, document int64, kind string) bool {
 	var payload []byte

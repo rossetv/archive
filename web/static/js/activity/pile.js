@@ -347,6 +347,8 @@ function draw(how) {
         if (!V || S?.step !== step || !img.isConnected) return;
         // The place looked at is known once its page has a size.
         if (V.seeing !== undefined && Number(img.closest('.rv-page').dataset.page) === placeOfValue(S.doubt(), V.seeing)?.page) seeAnew();
+        // Its height has put the pages right again, which stops them on their way to the one turned to.
+        if (V.grown && V.bound !== null) toPage(V.bound, true);
         if (V.scrolled || V.home) return;
         const target = V.stage.querySelector(`[data-page="${doubtPage(S.doubt())}"]`);
         if (!target || target === img.closest('.rv-page') || target.classList.contains('loading')) settle();

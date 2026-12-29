@@ -97,6 +97,8 @@ const board = async (page) => {
   await expect(page.locator('.health-line, .small, .recovering').first()).toBeAttached();
 };
 async function openTile(page, name) {
+  // Until all are drawn, one that grows can move the others between the aim and the press.
+  await expect(page.locator('.tile.waiting')).toHaveCount(0);
   // Clear of the buttons that a small tile may have in its middle.
   await tile(page, name).click({ position: { x: 14, y: 14 } });
   await expect(panel(page, name)).toBeVisible();

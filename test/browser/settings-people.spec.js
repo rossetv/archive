@@ -1278,11 +1278,11 @@ test('somebody who needs a recovery link still shows when they were last here', 
   await page.route('**/api/users', async (route) => {
     const response = await route.fetch();
     const json = await response.json();
-    Object.assign(json.users.find((u) => u.email.startsWith('sam')), { signin: 'needs_link', last_seen_at: '2020-03-04T10:00:00Z' });
+    Object.assign(json.users.find((u) => u.email.startsWith('sam')), { name: 'Linkless', signin: 'needs_link', last_seen_at: '2020-03-04T10:00:00Z' });
     return route.fulfill({ response, json });
   });
   await page.goto('/#/settings/users');
-  await faceOf(page, 'Sam[^,]*').click();
+  await faceOf(page, 'Linkless').click();
   await expect(panel(page).locator('.about')).toContainText(/Needs a recovery link to sign in again · last here .*2020/);
 });
 

@@ -11,7 +11,7 @@
 .p-filing .sheet-of :focus-visible { outline-color: #a86a00; outline-offset: -2px; }
 /* What goes through the documents already filed: over both columns, so that it is in sight whatever is open below. */
 .p-filing .filed-box { display: grid; flex: none; gap: var(--space-8); max-height: 40%; padding: var(--space-14) 36px 0; overflow-y: auto; }
-.p-filing .filed-box:not(:has(> .rp-offer:not([hidden]), > .asked, > .runs > :not([hidden]))) { display: none; }
+.p-filing .filed-box:not(:has(> .rp-offer:not([hidden]), > .asked, > .sb-gap, > .runs > :not([hidden]))) { display: none; }
 .p-filing .filed-box > .offer-slot, .p-filing .filed-box > .runs:not(:has(> :not([hidden]))) { display: none; }
 
 .p-filing .sb-line { position: relative; display: grid; grid-template-columns: 54px minmax(0, 1fr); padding-right: 26px; border-top: 1px solid var(--colour-ink-line); }
@@ -53,7 +53,11 @@
 .p-filing .own b { color: var(--colour-ink); font-weight: var(--font-weight-semibold); }
 .p-filing .own p { display: -webkit-box; overflow: hidden; line-height: 18px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .p-filing .own button { flex: none; }
-.p-filing .ink-name, .p-filing .ink-text { display: block; width: 100%; padding: 0; border: 0; outline: none; background: none; color: var(--colour-ink); resize: none; }
+/* The open line's two fields are boxed as a detail's rule box is, in the sheet's own inks. */
+.p-filing .ink-name, .p-filing .ink-text { display: block; width: calc(100% + var(--space-10)); margin-left: calc(-1 * var(--space-10)); padding: var(--space-4) var(--space-10); border: 0; border-radius: var(--radius-field); outline: none; background: rgb(255 255 255 / 70%); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 22%); color: var(--colour-ink); resize: none; transition: box-shadow var(--duration-quick) var(--easing-out); }
+.p-filing :is(.ink-name, .ink-text):hover:not(:focus) { box-shadow: inset 0 0 0 1px rgb(0 0 0 / 36%); }
+.p-filing :is(.ink-name, .ink-text):focus { box-shadow: inset 0 0 0 1px #a86a00, 0 0 0 3px rgb(240 176 74 / 45%); }
+.p-filing .ink-text { margin-top: var(--space-6); }
 .p-filing .ink-name { font: var(--font-weight-semibold) 21px/26px var(--hand); }
 .p-filing .ink-text { overflow: hidden; font-size: var(--font-size-callout); line-height: 20px; }
 .p-filing .ink-name::placeholder { color: var(--colour-ink-secondary); opacity: 0.7; }
@@ -71,7 +75,6 @@
 .p-filing .ink-acts button[aria-disabled='true'] { opacity: 0.4; }
 .p-filing .ink-acts .out { margin-left: auto; color: var(--ink-out); }
 .p-filing .struck { padding: var(--space-14) 26px 0 54px; color: var(--colour-ink-secondary); font-size: var(--font-size-footnote); }
-.p-filing .struck.settled:not(:has(button)) { display: none; }
 .p-filing .struck .ink-acts { margin-top: var(--space-6); padding-bottom: 0; }
 
 /* What the AI says of a line, written on the paper. */
@@ -108,6 +111,8 @@
   .p-filing .grip .i { stroke-width: 2.4; }
 }
 @media (pointer: coarse) {
+  /* A sentence with its press: the press stands under it, or its height would tear the sentence apart. */
+  .p-filing .struck > button { display: block; }
   .p-filing .ink-acts button, .p-filing .struck button, .p-filing .sb-gone button, .p-filing .sheet-acts button, .p-filing .sheet-of .adv-acts button, .p-filing .sheet-of .adv-retry { min-width: var(--size-touch); min-height: var(--size-touch); }
   .p-filing .ink-name { min-height: var(--size-touch); }
   /* What a finger drags a closed line by. It alone holds the page still. */
@@ -139,3 +144,5 @@
 @media (width < 700px) and (pointer: coarse) {
   .p-filing .sb-line:not(.open) { grid-template-columns: 40px minmax(0, 1fr) var(--size-touch); }
 }
+/* What closes leaves a gap for as long as it takes. */
+.p-filing .sb-gap { flex: 0 0 100%; overflow: hidden; }

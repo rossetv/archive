@@ -8,6 +8,7 @@ import { loadStyles } from '../shell.js';
 import { say } from './ui.js';
 import { released } from './save.js';
 import { diff } from './diff.js';
+import * as motion from './motion.js';
 
 const LABEL = { broken: 'Can’t work', improve: 'Could be better' };
 // A rule's advice stands alone under its field, where the sheet's lines carry the label above.
@@ -204,7 +205,7 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false, sile
       Object.assign(entries.get(text), { a });
       open = null;
       say(keptWords);
-      paintAll();
+      motion.close(slot.el, paintAll);
       // The button pressed has gone: the keyboard goes to the rule it stood under, unless it is elsewhere by now.
       if (document.activeElement === document.body || slot.el.contains(document.activeElement)) {
         const rule = slot.row.closest('.sb-line, li') || slot.row.parentElement;
@@ -269,7 +270,11 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false, sile
     if (now === slot.drawn) return;
     slot.drawn = now;
     const at = slot.el.contains(document.activeElement) && document.activeElement;
-    slot.el.replaceChildren(...nodes(slot, v));
+    const fill = () => slot.el.replaceChildren(...nodes(slot, v));
+    // What the AI says comes late, under what may since have been pressed.
+    if (slot.was === 'checking' && v.kind === 'verdict') motion.open(slot.el, fill);
+    else fill();
+    slot.was = v.kind;
     // The control pressed has been drawn anew, or has gone.
     if (at) (slot.el.querySelector(`[data-k="${at.dataset.k}"]`) || slot.el.querySelector('[data-k]') || slot.el).focus({ preventScroll: true });
   }

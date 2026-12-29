@@ -3,7 +3,7 @@
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
-import { button, choice, folderPicker, labelled, menu, nameField, part, quiet, toggle } from './parts.js';
+import { button, choice, folderPicker, labelled, menu, nameField, part, quiet, textButton, toggle } from './parts.js';
 import { held, read, saveNow } from './save.js';
 import { ask, dismiss, offer, strips } from './reprocess.js';
 import { advice, attributeRule, noteSaved } from './advice.js';
@@ -121,6 +121,7 @@ export async function detailPage(side, p, key, { changed, openLine }) {
     advised.replaceChildren();
     advisor = advice(attributeRule(a), undefined, 'rule', { flat: true });
     line = advisor.attach(advised, rule.value, (rewrite) => {
+      taken = { was: seen, now: oneLine(rewrite) };
       rule.value = rewrite;
       paintTyped();
       // The suggestion is for the rule: a name being typed waits for Save.
@@ -133,6 +134,14 @@ export async function detailPage(side, p, key, { changed, openLine }) {
 
   // What is typed, the name and the rule, holds only once Save is pressed. What is pressed is saved at once.
   const oneLine = (text) => text.replace(/\s*\n\s*/g, ' ').trim();
+  // The rule as it was before the suggestion now saved, and a press to have it back.
+  let taken = null;
+  const took = h('p', { class: ['hint', 'sb-took'], hidden: true }, 'Changed. ', textButton('Put the wording back', () => {
+    rule.value = taken.was;
+    rule.focus({ preventScroll: true });
+    paintTyped();
+    keepTyped({ ruleOnly: true });
+  }));
   // As seen is for the rule, the name the typing started from.
   let seenName = a.name;
   const changedName = () => name.value.trim() !== seenName;
@@ -185,14 +194,22 @@ export async function detailPage(side, p, key, { changed, openLine }) {
     keepIt.disabled = Boolean(empty);
     pending.textContent = typedBar.hidden ? '' : empty || `Not saved yet: the old ${n && r ? 'name and rule hold' : n ? 'name holds' : 'rule holds'} until you press Save.`;
     pending.hidden = told !== undefined && !empty;
+    took.hidden = !taken || oneLine(seen) !== taken.now || r;
     paintFoot();
   };
-  // A deleted detail is added again as typed, one that came with Archive by putting it back.
+  // A deleted detail is added again as typed and as it was set, one that came with Archive by putting it back.
+  let added;
   const addAgain = async () => {
     const typed = { name: name.value.trim(), ...(!a.by_archive && { rule: oneLine(rule.value) }) };
+    const settings = {
+      ...(!a.by_archive && { ask: a.ask }),
+      ...(!NO_ROWS.includes(a.builtin) && { on_rows: a.on_rows }),
+      ...(a.everywhere || !a.collections.length ? { everywhere: true } : { everywhere: false, collections: a.collections }),
+    };
     try {
-      if (a.builtin) await api.patch(`/api/attributes/${(await api.post('/api/attributes/put-back', { builtin: a.builtin })).key}`, typed);
-      else await api.post('/api/attributes', { ...typed, kind: a.kind });
+      // Added by a press that then failed, it is not added twice.
+      added ??= (a.builtin ? await api.post('/api/attributes/put-back', { builtin: a.builtin }) : await api.post('/api/attributes', { ...typed, kind: a.kind })).key;
+      await api.patch(`/api/attributes/${added}`, { ...typed, ...settings });
     } catch (e) {
       p.refuse(e.message, typedBar);
       return;
@@ -234,7 +251,10 @@ export async function detailPage(side, p, key, { changed, openLine }) {
     const was = seen;
     let asked = false;
     let again = false;
-    await saveNow(p, resource, (copy) => {
+    let lost = false;
+    // What was said of an earlier try is not said of this one.
+    p.refuse('', typedBar);
+    const sending = saveNow(p, resource, (copy) => {
       if ((n && copy.name !== seenName && copy.name !== newName) || (r && copy.rule !== seen && copy.rule !== newRule)) {
         throw Object.assign(new Error('The detail changed.'), { stale: true });
       }
@@ -244,6 +264,7 @@ export async function detailPage(side, p, key, { changed, openLine }) {
       at: typedBar,
       // Saved by somebody else between the read and this. "Try again" is answered after the rest of this has run.
       ask: (e) => {
+        lost = e.unanswered;
         if (!e.stale || tries > 2) return false;
         if (asked) keepTyped({ tries: tries + 1, ruleOnly, typed });
         else again = true;
@@ -272,6 +293,9 @@ export async function detailPage(side, p, key, { changed, openLine }) {
         else if (a.on) offer(ctx, { subject: { key, way: 'redo' }, documents: all.filed, name: a.name, at: anchor });
       },
     });
+    // Told of, closing meanwhile does not call the words unsaved and then save them.
+    p.sending(typedBar, sending.then((saved) => { if (!saved) throw Object.assign(new Error('Not saved.'), { unanswered: lost }); }));
+    await sending;
     asked = true;
     if (again) await save({ tries: tries + 1, ruleOnly, typed });
     else if (here()) paintTyped();
@@ -495,7 +519,7 @@ export async function detailPage(side, p, key, { changed, openLine }) {
     return h('p', { class: 'hint' }, `Archive does this itself, so no AI is used: ${digital} when the file was made on a computer, ${scanned} when its pages are pictures of paper. A scanner’s PDF that carries its own text counts as ${digital}.`);
   };
 
-  const list = LISTED.includes(a.kind) && await values(p, () => a, { changed: () => recount() });
+  const list = LISTED.includes(a.kind) ? await values(p, () => a, { changed: () => recount() }) : null;
   if (!here()) return;
 
   foot.append(fill, older, merge, remove);
@@ -506,7 +530,7 @@ export async function detailPage(side, p, key, { changed, openLine }) {
     h('div', { class: 'side-head' }, h('div', null, name, sub), used),
     off,
     jobs,
-    a.by_archive ? h('div', { class: 'sb-rule-box' }, typedBar, own()) : h('div', { class: 'sb-rule-box' }, labelled('What to write here', rule), typedBar, advised, above),
+    a.by_archive ? h('div', { class: 'sb-rule-box' }, typedBar, own()) : h('div', { class: 'sb-rule-box' }, labelled('What to write here', rule), typedBar, took, advised, above),
     offers,
     h('div', { class: 'sb-pairs' },
       !a.by_archive && h('div', { class: 'sb-pair' }, h('span', null, 'When it isn’t sure'), unsure),

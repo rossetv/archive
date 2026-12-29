@@ -4,6 +4,7 @@ import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
 import { loadStyles } from '../shell.js';
 import { addCleanup, dialog, say } from './ui.js';
+import * as motion from './motion.js';
 import { released } from './save.js';
 
 const STAYS = 'Values you set by hand stay as they are.';
@@ -259,6 +260,8 @@ function question(ctx, subjects, { title, desc, verb = 'Start', keep = 'Only new
     const place = at && h('span', { hidden: true });
     at?.after(place);
     const said = brief ? undefined : byInstruction(subjects) ? `${desc} ${PUT}` : desc;
+    // The question opens over what was pressed, which stays in sight.
+    const hold = motion.holder();
     const shown = dialog(ctx, { title, desc: said, at: place, onClose: () => { turn += 1; place?.remove(); resolve(agreed); } }, (close) => {
       const impact = h('div', { class: ['impact', 'rp', 'run-impact', brief && 'rp-brief'], role: 'status' });
       const go = h('button', { type: 'button', class: 'btn primary', disabled: true, onclick: () => { agreed = est.agreed; close(); } }, verb);
@@ -289,6 +292,7 @@ function question(ctx, subjects, { title, desc, verb = 'Start', keep = 'Only new
       return { body: [impact], foot: [back, go] };
     });
     shown.panel.classList.add('rp-q');
+    hold();
   });
 }
 
@@ -356,9 +360,10 @@ function offerAt(ctx, subjects, { at, text, n, name }) {
   const box = h('div', { class: 'rp offer rp-offer', role: 'group', 'aria-label': text },
     h('p', null, h('b', null, `${text}.`), ' ', wording), cost);
   // Never twice for one press: the first answer takes the box away.
-  const leave = () => {
+  const leave = (moving) => {
     const held = box.contains(document.activeElement) || document.activeElement === document.body;
-    box.remove();
+    if (moving) motion.close(box, () => box.remove());
+    else box.remove();
     if (held && at.isConnected) at.focus({ preventScroll: true });
   };
   let est;
@@ -374,9 +379,9 @@ function offerAt(ctx, subjects, { at, text, n, name }) {
       leave();
     },
   }, asks ? check : fill ? 'Fill in' : 'Check them');
-  const no = h('button', { type: 'button', class: 'btn small ghost', onclick: leave }, 'No need');
+  const no = h('button', { type: 'button', class: 'btn small ghost', onclick: () => leave(true) }, 'No need');
   box.append(h('div', { class: 'acts' }, go, no));
-  at.after(box);
+  const opened = motion.open(box, () => at.after(box));
 
   const look = async () => {
     cost.replaceChildren(working({ full, fill, total: 100 }));
@@ -397,7 +402,7 @@ function offerAt(ctx, subjects, { at, text, n, name }) {
     go.disabled = what.stuck;
   };
   if (!asks) look();
-  box.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  opened.then(() => box.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
   return { close: leave };
 }
 

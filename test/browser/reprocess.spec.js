@@ -823,6 +823,8 @@ test('new words saved on the sheet are offered for the filed ones in the page, a
   const sheet = await panel(page).locator('.sheet-of').elementHandle();
   expect(await offer.evaluate((o, s) => {
     o.closest('.filed-box').style.position = 'static';
+    // The column may have scrolled, to keep what was pressed where it stood.
+    s.closest('.thing').scrollTop = 0;
     return s.getBoundingClientRect().top - o.getBoundingClientRect().bottom;
   }, sheet)).toBeGreaterThanOrEqual(0);
 });

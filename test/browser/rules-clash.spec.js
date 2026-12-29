@@ -19,7 +19,7 @@ test.describe.configure({ mode: 'parallel' });
 const PATH = '/#/settings/rules';
 const rows = (page) => page.locator('.sheet-of li.sb-line');
 const row = (page, n) => rows(page).nth(n - 1);
-const foot = (page) => page.locator('.clash-foot');
+
 const dialog = (page) => page.getByRole('dialog', { name: 'Filing' });
 const clash = (page, n, other) => row(page, n).getByRole('button', { name: `Clashes with line ${other}` });
 const press = (scope, name) => scope.getByRole('button', { name, exact: true }).click();
@@ -76,7 +76,9 @@ test.describe('a clash with a suggestion', () => {
     await press(row(page, 3), 'Use both');
     await expect.poll(async () => (await texts(page))[2]).not.toBe(before[2]);
     expect((await texts(page))[4]).not.toBe(before[4]);
-    await press(foot(page), 'Put the wording back');
+    // Once, under the line the press was made on.
+    await expect(page.getByRole('button', { name: 'Put the wording back' })).toHaveCount(1);
+    await press(row(page, 3), 'Put the wording back');
     await expect.poll(() => texts(page)).toEqual(before);
     // The words are checked again, so the server knows of the clash once more and the sheet marks it. Waited for
     // there first: the mark flashes up from what the page held until the sheet has read anew.
@@ -151,12 +153,35 @@ test.describe('a clash with a suggestion', () => {
     await words(page).fill('Keep the made-up typed words.');
     await press(page.getByRole('dialog'), 'Save');
     await expect.poll(async () => (await texts(page))[4]).toBe('Keep the made-up typed words.');
-    await press(foot(page), 'Put the wording back');
+    await press(row(page, 3), 'Put the wording back');
     await expect.poll(async () => (await texts(page))[2]).toBe(before[2]);
     expect((await texts(page))[4]).toBe('Keep the made-up typed words.');
   });
 
-  test('a clash the server still holds after a refusal stays on the sheet', async ({ page, expectError }) => {
+  test('a refused putting back leaves the way back where it was', async ({ page, expectError }) => {
+    await open(page);
+    await clash(page, 3, 5).click();
+    await press(row(page, 3), 'Use both');
+    await expect(page.locator('.saved-mark.on:not(.busy)')).toBeVisible();
+    const used = await texts(page);
+    expectError(422, '/api/rules');
+    await page.route('**/api/rules', (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 422, json: { error: 'not today' } }) : route.fallback()));
+    await press(row(page, 3), 'Put the wording back');
+    await expect(page.getByRole('alert')).toHaveText(/not today/i);
+    await expect(row(page, 3).getByRole('button', { name: 'Put the wording back' })).toBeVisible();
+    expect(await texts(page)).toEqual(used);
+  });
+
+  test('a clash of the line being written offers nothing to save over the typed words', async ({ page }) => {
+    await open(page);
+    await clash(page, 3, 5).click();
+    await edit(page, 3).click();
+    await words(page).fill('Typed and not saved yet.');
+    await expect(row(page, 3)).toContainText('is checked again once this is saved');
+    await expect(page.getByRole('button', { name: /^(Use both|Use this)$/ })).toHaveCount(0);
+  });
+
+  test('a clash the server still holds after a refusal stays on the sheet',async ({ page, expectError }) => {
     expectError(404, '/api/rule-advice/keep-both');
     await page.route('**/api/rule-advice/keep-both', (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
     await open(page);
@@ -287,7 +312,7 @@ test.describe('two lines to be made one', () => {
     await clash(page, 3, 5).click();
     await press(row(page, 3), 'Merge into one');
     await expect.poll(async () => (await texts(page)).length).toBe(before.length - 1);
-    await press(foot(page), 'Put the wording back');
+    await press(row(page, 3), 'Put the wording back');
     await expect.poll(() => texts(page)).toEqual(before);
   });
 });

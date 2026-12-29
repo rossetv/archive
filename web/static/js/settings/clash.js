@@ -41,6 +41,10 @@ const underWay = new Map();
 const drafts = new Map();
 const nameOf = (p) => JSON.stringify([...p.texts].sort());
 
+// The way back from a wording that was taken, under the line it restores.
+export const changedNote = (press) => h('p', { class: ['clash-done', 'took'] }, 'Changed. ',
+  h('button', { type: 'button', 'data-k': 'undo', onclick: press }, 'Put the wording back'));
+
 // rules() gives [{ key, text }] in the order that now stands; a key is anything that stays the line's own.
 // change([{ key, text }, { key, remove: true }]) changes and saves them there, and returns what puts them back.
 // shown(key, { tone, open, quote, only }) says how the rule is to stand out: tone is 'clash' or '', open while its
@@ -54,8 +58,6 @@ export function pairAdvice({ rules, change, shown = () => {} }) {
   let pairs = [];
   let open = null; // { pair, key }: the proposal in view, and the rule it is under
   const slots = new Map();
-  // Where "Put the wording back" stands once the sheet has asked for it: under the sheet, not under the line.
-  let below = null;
   // One on its way as this page is drawn may land before the server's pairs, read before that, reach it.
   const before = new Map(underWay);
   const onPage = () => [...slots.values()].some((s) => s.el.isConnected);
@@ -107,17 +109,22 @@ export function pairAdvice({ rules, change, shown = () => {} }) {
     open = null;
     const edits = merged ? [{ key: first, text: merged }, { key: second, remove: true }]
       : p.keys.filter((k) => newText(p, k)).map((k) => ({ key: k, text: newText(p, k) }));
-    const settled = { texts: edits };
+    const settled = { texts: edits, at: key };
     p.settled = settled;
     const back = change(edits);
     settled.undo = (from) => {
-      p.settled = null;
+      // Kept until the putting back is saved, so that a refusal leaves the way back where it was.
+      p.undoing = true;
       // Only a rule that still reads as the suggestion goes back: words typed over one stay.
-      if (merged) back();
-      else change(edits.filter((e) => textOf(e.key) === e.text.trim()).map((e) => ({ key: e.key, text: old.get(e.key) })));
+      const made = merged ? back() : change(edits.filter((e) => textOf(e.key) === e.text.trim()).map((e) => ({ key: e.key, text: old.get(e.key) }))).made;
+      made.then((saved) => {
+        p.undoing = false;
+        if (saved) p.settled = null;
+        paint();
+      });
       paint();
       // Where the clash is not shown again, the place under the rule takes the keyboard.
-      const el = slots.get(from)?.el || below;
+      const el = slots.get(from)?.el;
       const to = el?.querySelector(`[data-k="${p.id}"]`) || el;
       to?.focus({ preventScroll: true });
       // The upper line was shown, which may have left this one off screen.
@@ -286,14 +293,11 @@ export function pairAdvice({ rules, change, shown = () => {} }) {
       mine ? panel(p, key, id) : h('div', { id, hidden: true })];
   };
 
-  // Once used, while what it put there still stands.
-  const holds = (p) => p.settled?.texts.some((e) => !e.remove && textOf(e.key) === e.text.trim());
-  const putBack = (p, key) => h('p', { class: 'clash-done' }, 'Changed. ', ink('Put the wording back', 'undo', () => p.settled.undo(key)));
-
+  // Once used, while what it put there still stands, under one line only: the one the press was made on, or the
+  // other where that one has been typed over since.
   const settledLine = (p, key) => {
-    const edit = p.settled?.texts.find((e) => e.key === key);
-    if (below || !edit || edit.remove || edit.text.trim() !== textOf(key)) return null;
-    return putBack(p, key);
+    const stands = p.settled?.texts.filter((e) => !e.remove && textOf(e.key) === e.text.trim()).map((e) => e.key) || [];
+    return (stands.includes(p.settled?.at) ? p.settled.at : stands[0]) === key && changedNote(() => p.settled.undo(key));
   };
 
   const nodes = (key) => {
@@ -301,14 +305,6 @@ export function pairAdvice({ rules, change, shown = () => {} }) {
     const stale = mine.filter((p) => here(p) && !live(p) && !p.settled && !p.same && !p.kept).map((p) => number(other(p, key)));
     return [mine.map((p) => settledLine(p, key)), mine.filter(live).map((p) => line(p, key)),
       stale.length > 0 && h('p', { class: 'clash-note' }, `The clash with ${listed(stale)} is checked again once this is saved.`)];
-  };
-
-  const drawBelow = () => {
-    if (!below) return;
-    const done = pairs.filter(holds);
-    const had = below.contains(document.activeElement);
-    below.replaceChildren(...done.map((p) => putBack(p, p.settled.texts.find((e) => !e.remove).key)));
-    if (had) below.querySelector('[data-k="undo"]')?.focus({ preventScroll: true });
   };
 
   const draw = (key, slot) => {
@@ -331,17 +327,16 @@ export function pairAdvice({ rules, change, shown = () => {} }) {
   function paint() {
     pairs.forEach(resolve);
     // Words typed back as the AI read them are the clash again, not an accepted suggestion.
-    pairs.forEach((p) => { if (p.settled && live(p)) p.settled = null; });
+    pairs.forEach((p) => { if (p.settled && !p.undoing && live(p)) p.settled = null; });
     if (open && !(pairs.includes(open.pair) && live(open.pair))) open = null;
     for (const [key, slot] of slots) {
       if (slot.drawn && !slot.el.isConnected) { slots.delete(key); continue; }
       draw(key, slot);
       const lit = pairs.some((p) => p.keys.includes(key) && live(p) && !p.kept);
       const inOpen = Boolean(open?.pair.keys.includes(key));
-      const only = pairs.some((p) => p.keys.includes(key) && here(p) && !p.same && !p.kept && !p.settled);
+      const only = pairs.some((p) => p.keys.includes(key) && here(p) && !p.same && !p.kept && (!p.settled || live(p)));
       shown(key, { only, tone: lit || inOpen ? 'clash' : '', open: inOpen, quote: inOpen ? quoteOf(open.pair, key) : '' });
     }
-    drawBelow();
   }
 
   return {
@@ -371,11 +366,6 @@ export function pairAdvice({ rules, change, shown = () => {} }) {
       // An accepted suggestion can still be undone, and an answer still lands.
       pairs = [...next, ...pairs.filter((p) => (p.settled || p.working) && !next.includes(p))];
       paint();
-    },
-    // What to put under the sheet: the way back from a wording that was taken. Without it, that stands under the line.
-    foot() {
-      below = h('div', { class: 'clash-foot', tabindex: '-1' });
-      return below;
     },
     // What to put under a line. It draws itself again whenever something it says has changed.
     element(key) {

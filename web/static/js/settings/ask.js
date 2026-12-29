@@ -5,6 +5,7 @@ import { api, busy, session, PERSON, SAVE_LIMIT } from '../api.js';
 import { KINDS, kindWords } from '../attributes.js';
 import { say } from './ui.js';
 import { diff } from './diff.js';
+import * as motion from './motion.js';
 import { held, post, read } from './save.js';
 import { which, start, offer } from './reprocess.js';
 
@@ -123,14 +124,16 @@ export function askLine(el, p, { instructions, added, attributesChanged, ideasCh
   }
 
   // Takes away what is under the line; a request on its way is forgotten.
-  function drop() {
+  function drop(moving) {
     turn += 1;
     clearTimeout(timer);
     state = '';
     asked = [];
     recheck = null;
     touchedCard = false;
-    out.replaceChildren();
+    // Only what the person sends away closes in sight: a gap still closing would move what is brought into it next.
+    if (moving) motion.close(out, () => out.replaceChildren());
+    else out.replaceChildren();
   }
   // Other words in the line. A suggestion or an answer somebody typed stays, or their changes would go with one key.
   function moved() {
@@ -138,11 +141,11 @@ export function askLine(el, p, { instructions, added, attributesChanged, ideasCh
     paint();
   }
   const clear = () => { keep(''); field.value = ''; drop(); paint(); p.clean(el); };
-  const back = () => { if (fromIdea && !touchedCard) { keep(''); field.value = ''; } drop(); paint(); field.focus(); };
+  const back = () => { if (fromIdea && !touchedCard) { keep(''); field.value = ''; } drop(true); paint(); field.focus(); };
   const show = (now, ...nodes) => {
     const at = el.contains(document.activeElement);
     state = now;
-    out.replaceChildren(...nodes);
+    motion.open(out, () => out.replaceChildren(...nodes));
     paint();
     // What was pressed may have gone, and the keyboard with it.
     if (at && !el.contains(document.activeElement)) (out.querySelector('button') || field).focus({ preventScroll: true });

@@ -725,6 +725,10 @@ test.describe("the AI's advice", () => {
     await advice(page, 2).getByRole('button', { name: 'Use this' }).click();
     await expect.poll(async () => (await texts(page))[1]).toContain('write it in the note');
     await expect(advice(page, 2)).toHaveCount(0);
+    // The words before the suggestion are a press away.
+    await lines(page).nth(1).getByRole('button', { name: 'Put the wording back' }).click();
+    await expect.poll(async () => (await texts(page))[1]).toContain(REMIND);
+    await expect(page.getByRole('button', { name: 'Put the wording back' })).toHaveCount(0);
   });
 
   test('a line kept as it is says nothing more, also after a reload', async ({ page }) => {
@@ -749,4 +753,65 @@ test.describe("the AI's advice", () => {
     await lines(page).first().getByRole('button', { name: 'Try again' }).click();
     await expect(label(page, 1)).toBeVisible();
   });
+});
+
+test('Show all words is offered only while some line is cut off', async ({ page, standin }) => {
+  const put = (rules) => theirs(page, standin, () => rules.map((text) => ({ text })));
+  await page.goto('/#/library');
+  await put(['Short: keep it.', 'Also short: keep it.']);
+  await open(page);
+  await expect(press(page, 'Show all words')).toBeHidden();
+  await line(page, 1).click();
+  await words(page).fill(`Long: ${'every one of these made-up words has to be read. '.repeat(8)}`);
+  await press(page, 'Save').click();
+  await expect(press(page, 'Show all words')).toBeVisible();
+});
+
+test('a refused deletion leaves the line open with the words typed in it', async ({ page, expectError }) => {
+  await open(page);
+  const before = await texts(page);
+  await line(page, 2).click();
+  await words(page).fill('Typed before the delete.');
+  expectError(422, '/api/rules');
+  const next = await holdSaves(page);
+  await press(page, 'Delete').click();
+  await next(true);
+  await expect(words(page)).toHaveValue('Typed before the delete.');
+  expect(await texts(page)).toEqual(before);
+});
+
+test('while a line is on its way Delete waits, and closing does not call its words unsaved', async ({ page }) => {
+  await open(page);
+  const before = await texts(page);
+  const next = await holdSaves(page);
+  await line(page, 2).click();
+  await words(page).fill('Sent and not answered yet.');
+  await press(page, 'Save').click();
+  await press(page, 'Delete').click({ force: true });
+  await page.locator('.p-filing .panel-top').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Leave without saving?' })).toContainText('still being saved');
+  await next();
+  await expect(page.locator('.p-filing')).toHaveCount(0);
+  const after = await texts(page);
+  expect(after).toHaveLength(before.length);
+  expect(after[1]).toContain('Sent and not answered yet.');
+});
+
+test('the reason of a refused Save goes when the next is sent', async ({ page, expectError }) => {
+  await open(page);
+  expectError(422, '/api/rules');
+  expectError(0, '/api/rules');
+  let sends = 0;
+  await page.route('**/api/rules', (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    sends += 1;
+    return sends === 1 ? route.fulfill({ status: 422, json: { error: 'not today' } }) : route.abort();
+  });
+  await line(page, 2).click();
+  await words(page).fill('Refused, then lost.');
+  await press(page, 'Save').click();
+  await expect(page.getByRole('alert')).toHaveText(/not today/i);
+  await press(page, 'Save').click();
+  await expect(page.getByRole('alert')).toContainText('No answer came back');
+  await expect(page.getByText(/not today/i)).toHaveCount(0);
 });

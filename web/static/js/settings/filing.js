@@ -196,7 +196,14 @@ export const panel = {
       attributesChanged: () => card?.redraw(),
       ideasChanged: () => { card?.again(); list?.foot(); },
     });
-    const strips = reprocess.strips?.(p.ctx, { except: () => card?.turnedTo(), onEdit: (run) => list?.reworded(run), onChange: (now) => list?.watched(now) });
+    let ran;
+    const watched = (runs) => {
+      list?.watched(runs);
+      const now = JSON.stringify(runs.map((r) => [r.id, r.state, r.undone]));
+      if (ran !== undefined && ran !== now) card?.ran();
+      ran = now;
+    };
+    const strips = reprocess.strips?.(p.ctx, { except: () => card?.turnedTo(), onEdit: (run) => list?.reworded(run), onChange: watched });
     if (strips) runs.append(strips);
     await drawn;
     if (about && list && p.open) askFiled(p, sheet, slot, list.held(), about);

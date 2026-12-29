@@ -6,6 +6,7 @@ import { api, busy } from '../api.js';
 import { KINDS, kindWords, valueText } from '../attributes.js';
 import { button, labelled, menu, part, textButton } from './parts.js';
 import { held, read, saveNow } from './save.js';
+import { holder } from './motion.js';
 import { lineAbout } from './subject.js';
 import { offer } from './reprocess.js';
 import { noteSaved, attributeRule, draftAdvice } from './advice.js';
@@ -69,16 +70,22 @@ export async function details(el, p, { key, changed, slot, ideas, idea, openLine
   };
 
   // done also runs where it is Try again that gets the save through.
-  const turnOn = (a, chip) => saveNow(p, `attribute/${a.key}`, (c) => { c.on = true; }, {
-    at: chip,
-    done: async (got) => {
-      await reread();
-      if (p.open) offerFill(got);
-    },
-  });
+  const turnOn = (a, chip) => {
+    // The row it gains stands above the tile pressed, which stays where it is.
+    const hold = holder();
+    return saveNow(p, `attribute/${a.key}`, (c) => { c.on = true; }, {
+      at: chip,
+      done: async (got) => {
+        await reread();
+        hold();
+        if (p.open) offerFill(got);
+      },
+    });
+  };
 
   const putBack = async (ready, chip) => {
     let a;
+    const hold = holder();
     try {
       a = await api.post('/api/attributes/put-back', { builtin: ready.builtin });
     } catch (e) {
@@ -88,6 +95,7 @@ export async function details(el, p, { key, changed, slot, ideas, idea, openLine
     p.saved();
     p.changed('filing');
     await reread();
+    hold();
     if (a.on) offerFill(a);
     else p.ctx.toast(`${a.name} is back, turned off: ${data.most} details are on already.`, { kind: 'ok' });
   };
@@ -195,7 +203,18 @@ export async function details(el, p, { key, changed, slot, ideas, idea, openLine
     const here = () => p.open && page.isConnected;
     const check = h('div', { class: 'sb-make-check' });
     // Keeping the rule is the choice the add waited for, so it is made at once.
-    advised = draftAdvice(check, () => ({ name: name.value, kind: kind.value, rule: rule.value }), (text) => { rule.value = text; }, () => { if (here()) add.click(); });
+    // The way back from a suggestion to the words it replaced, until they are typed over.
+    let was;
+    const took = h('p', { class: 'hint', hidden: true }, 'Changed. ', textButton('Put the wording back', () => {
+      rule.value = was;
+      took.hidden = true;
+      advised.changed();
+      rule.focus({ preventScroll: true });
+    }));
+    const use = (text) => { was = rule.value; rule.value = text; took.hidden = false; };
+    rule.addEventListener('input', () => { took.hidden = true; });
+    advised = draftAdvice(check, () => ({ name: name.value, kind: kind.value, rule: rule.value }), use, () => { if (here()) add.click(); });
+    check.append(took);
     // A provider may take minutes to answer, and the detail does not wait for it.
     let skip;
     const skipper = button('Add without checking', () => skip(true), 'small ghost');
@@ -269,9 +288,10 @@ export async function details(el, p, { key, changed, slot, ideas, idea, openLine
   };
 
   el.append(card);
-  if (!await load()) return { redraw: () => {}, show: async () => {}, again: () => {}, turnedTo: () => undefined };
+  if (!await load()) return { redraw: () => {}, show: async () => {}, again: () => {}, ran: () => {}, turnedTo: () => undefined };
   card.draw();
   // Not waited for: its page fills itself, and may first ask about what is typed on another.
   if (key) show(key);
-  return { redraw: reread, show, again: sheetChanged, turnedTo: () => (shown?.el.isConnected ? shown.key : undefined) };
+  // A run that ends may have filled in what had no example.
+  return { redraw: reread, show, again: sheetChanged, ran: () => sample(asked), turnedTo: () => (shown?.el.isConnected ? shown.key : undefined) };
 }

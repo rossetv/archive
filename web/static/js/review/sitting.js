@@ -73,7 +73,8 @@ function keepForNext() {
   const filed = R.steps.filter((s) => s.done === 'filed' && !s.group && s.undo.length).sort((a, b) => a.turned - b.turned);
   earlier = { of: whose(R.ctx), filed: [...R.earlier, ...filed].slice(-FAR) };
   for (const step of R.steps) {
-    if (step.done || !step.data) continue;
+    // What is on its way to the server is sent, not half answered.
+    if (step.done || !step.data || R.saving && step === R.about) continue;
     // What was typed is asked about on leaving. What was picked is kept without a word.
     const picked = Object.keys(step.picks).filter((field) => !step.typed.has(field));
     if (!picked.length) continue;
@@ -350,7 +351,8 @@ function take(step, data) {
 }
 
 function readAhead(step) {
-  fetchAhead(step.docs[0].id);
+  // A locked PDF has no page to fetch.
+  if (step.docs[0].pages) fetchAhead(step.docs[0].id);
   // A failure is left for the visit, which reads it then.
   if (!step.data) read(step.docs[0].id, R.ctx).then((data) => { if (data && !step.data && !step.done && !unopened(step)) take(step, data); }, () => {});
 }
@@ -889,8 +891,7 @@ function submit(step) {
       }
       if (e.status !== 409) {
         if ('lost' in e) step.lost = e.lost;
-        if (e.unanswered && R?.steps.includes(step)) settleLater(step);
-        throw e;
+        if (e.unanswered && R?.steps.includes(step)) settleLater(step);        throw e;
       }
       // Unless it has been settled altogether, which is met below.
       if (await read(step.docs[0].id, ctx).catch(() => {}) !== null) {

@@ -1132,3 +1132,26 @@ test('a press on a new group that cannot be read back is refused once, not asked
   await expect(everything).toHaveAttribute('aria-pressed', 'false');
   expect(reads).toBe(2);
 });
+
+test('“Only these” after a lost “Everything” gives back no folder another admin has taken', async ({ page, standin, playwright, expectError }) => {
+  const { g, folders } = await as(playwright, standin, 'alex', async (api) => {
+    const folders = (await read(api, '/api/groups')).collections;
+    return { folders, g: await group(api, 'Taken from meanwhile', { collection_ids: [folders[0].id, folders[1].id] }) };
+  });
+  expectError(0, `/api/groups/${g.id}`);
+  await loseFirst(page, [`/api/groups/${g.id}`]);
+  const one = await openGroup(page, 'Taken from meanwhile');
+  const reread = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith('/api/groups'));
+  await one.getByRole('button', { name: 'Everything' }).click();
+  await reread;
+  await expect(again(page)).toBeVisible();
+  await quiet(page);
+  await as(playwright, standin, 'alex', async (api) => {
+    const now = (await read(api, '/api/groups')).groups.find((x) => x.id === g.id);
+    await made(await api.patch(`/api/groups/${g.id}`, { data: { name: now.name, perms: now.perms, version: now.version, all_collections: false, collection_ids: [folders[0].id] } }));
+  });
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/api/groups/${g.id}`));
+  await one.getByRole('button', { name: 'Only these' }).click();
+  expect((await saved).ok()).toBe(true);
+  expect(await serverGroup(page, g.id)).toEqual({ all: false, collections: [folders[0].id] });
+});

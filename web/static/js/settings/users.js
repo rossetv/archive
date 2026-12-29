@@ -944,7 +944,8 @@ async function fill(p, arg) {
         // Narrowed by somebody else meanwhile, it keeps their list.
         if (!copy.all_collections) return;
         copy.all_collections = false;
-        copy.collections = back;
+        // What the group had on the server, where "Everything" goes with this save, is newer than the screen's.
+        copy.collections = (copy.before || back).filter((x) => state.collections.some((c) => c.id === x.id));
       });
     };
     const flip = (id) => {

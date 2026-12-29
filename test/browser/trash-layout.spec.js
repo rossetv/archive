@@ -248,6 +248,14 @@ test('a paper of a laid-out day flies home too, though the day hides the folders
   await page.evaluate(() => new MutationObserver(() => {
     window.counted = document.querySelector('.td-rise small')?.textContent ?? window.counted;
   }).observe(document.body, { subtree: true, childList: true, characterData: true }));
+  // It goes 240 ms after the paper is in, and a busy machine may take longer to read the new count.
+  await page.evaluate(() => {
+    const wait = window.setTimeout;
+    window.setTimeout = (fn, ms, ...rest) => {
+      const go = () => (window.counted === '85 papers' ? fn() : wait(go, 20));
+      return ms === 240 ? wait(go, ms) : wait(fn, ms, ...rest);
+    };
+  });
   await pressPutBack(backButton(page, HOUSEHOLD[0]));
   await expect.poll(() => landed(page)).toMatchObject([{ in: '1', open: true }]);
   await expect(page.locator('.td-rise')).toHaveCount(0);

@@ -112,6 +112,45 @@ test('on a phone what is under More waits for the last change where it stands, a
   await expect.poll(() => sent).toEqual(['classify', 'text']);
 });
 
+// The change waits at the server until it is let go, with More open over it meanwhile.
+async function moreMeanwhile(page, press) {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  await page.route('**/api/bulk', async (route) => { await held; await route.continue(); });
+  await press();
+  await bar(page).getByRole('button', { name: 'More' }).click();
+  await expect(page.locator('.menu[role=menu]').getByRole('menuitem', { name: 'Read the text again' })).toBeDisabled();
+  release();
+}
+
+test('on a phone More closes once its papers are in the Trash, and the keyboard goes to a paper', async ({ page, standin, isMobile }) => {
+  test.skip(!isMobile, 'a wider bar’s More waits by itself');
+  await pickAdded(page, standin);
+  await moreMeanwhile(page, () => bar(page).getByRole('button', { name: 'Trash' }).click());
+  await expect(page.locator('.menu[role=menu]')).toHaveCount(0);
+  await expect(bar(page)).toHaveCount(0);
+  await expect(page.locator('.l-open .l-card[data-id]:focus')).toHaveCount(1);
+});
+
+test('on a phone More closes once its papers have left the folder shown, and gets the keyboard', async ({ page, standin, isMobile }) => {
+  test.skip(!isMobile, 'a wider bar’s More waits by itself');
+  const { id } = await addDocument(page, standin);
+  const { collection } = await (await page.request.get(`/api/documents/${id}`)).json();
+  const { collections } = await (await page.request.get('/api/me')).json();
+  await page.goto(`/#/library?collection=${collection.id}&sort=added`);
+  const card = page.locator(`.l-open .l-card[data-id="${id}"]`);
+  await expect(card).toBeVisible();
+  await start(page);
+  await card.click();
+  await moreMeanwhile(page, async () => {
+    await bar(page).getByRole('button', { name: 'Move' }).click();
+    await page.getByRole('menuitem', { name: collections.find((c) => c.id !== collection.id).name }).click();
+  });
+  await expect(page.locator('.menu[role=menu]')).toHaveCount(0);
+  await expect(bar(page)).toContainText('1 not shown here');
+  await expect(bar(page).getByRole('button', { name: 'More' })).toBeFocused();
+});
+
 test.describe('what papers have of the household’s own', () => {
   test.use({ ownStandin: true });
 

@@ -29,6 +29,7 @@ let healing = false; // whether the ids of what lies in piles are being asked fo
 let noIds = false; // the server cannot list every match
 let el = null;
 let parts = null;
+let shut = false; // whether More has closed because its papers went, and left the keyboard nowhere
 let later = []; // rows of a phone's menu opened while something was awaited, which work once it has come
 let jump = null; // the way to the bar, which stands after the whole page
 let from = null; // where the keyboard was when it came to that
@@ -415,6 +416,7 @@ export function drawPicked() {
   if (!selectionOn()) {
     seen.clear();
     inPile.clear();
+    shut ||= shutMore();
     return dismiss();
   }
   for (const d of joined(T.docs, shown())) if (T.picked.has(d.id)) seen.set(d.id, d);
@@ -439,10 +441,18 @@ export function drawPicked() {
     b.setAttribute('aria-busy', String(busy));
   }
   parts.all.setAttribute('aria-disabled', String(waiting()));
-  if (!waiting() && can) {
-    for (const row of later) row.disabled = false;
-    later = [];
-  }
+  if (waiting()) return;
+  if (!can) shutMore();
+  for (const row of later) row.disabled = false;
+  later = [];
+}
+
+// Closes a phone's More whose rows still wait, as nothing is left for them to act on. Says whether it stood open.
+function shutMore() {
+  const open = Boolean(later[0]?.closest('.menu'));
+  later = [];
+  if (open) closeMenu();
+  return open;
 }
 
 /* ---------- acting on them ---------- */
@@ -460,6 +470,7 @@ async function bulk(body, message, { undo = true, already, refused } = {}) {
   const keyed = held && document.activeElement.matches(':focus-visible');
   const at = Math.max(0, shownIds().findIndex((id) => ids.includes(id)));
   busy = true;
+  shut = false;
   drawPicked();
   try {
     let r;
@@ -503,7 +514,7 @@ async function bulk(body, message, { undo = true, already, refused } = {}) {
     forgetMatched();
     drawBand();
     await load();
-    if (held && T.lib === lib) keepKeyboard(at, keyed);
+    if ((held || shut) && T.lib === lib) keepKeyboard(at, keyed);
   } catch (e) {
     await failed(e);
   } finally {

@@ -393,7 +393,7 @@ test('somebody who sees only some collections gets no count of the others, and t
     const w = m.which(ctx, { subjects: { key: 'amount', way: 'fill' }, touched: 'Only Amount is filled in.' });
     document.querySelector('.spage').append(d.h('div', { class: 'card pad', id: 'demo' }, w.el));
   });
-  const old = page.getByRole('radio', { name: 'Also those already filed' });
+  const old = page.getByRole('radio', { name: 'Also those filed' });
   await expect(old).toHaveAccessibleDescription(/The 120 you can see, and any in collections you can’t see\. About \$0\.40 in all, including any in collections you can’t see\./);
 });
 
@@ -417,12 +417,12 @@ test('an instruction’s cost is worked out only once the filed ones are wanted'
     paint();
   }, BRITISH);
   await expect(page.locator('.toasts .toast').getByRole('button', { name: /filed ones? too$/ })).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'New ones from now on' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'New ones' })).toBeChecked();
   const stays = 'No document moves to another collection; only a collection’s own rule decides that.';
   await expect(page.locator('.toasts .toast')).not.toContainText('another collection', SOON);
-  await expect(page.getByRole('radio', { name: /already filed/ })).toHaveAccessibleDescription(/nothing changes collection/);
+  await expect(page.getByRole('radio', { name: /^Also .* filed$/ })).toHaveAccessibleDescription(/nothing changes collection/);
   expect(asked).toHaveLength(0);
-  await page.getByRole('radio', { name: /^Also the \d+ already filed$/ }).check();
+  await page.getByRole('radio', { name: /^Also the \d+ filed$/ }).check();
   await expect(page.getByRole('button', { name: /^Add and start · / })).toBeEnabled();
   expect(asked).toHaveLength(1);
   expect(sent).toHaveLength(0);
@@ -584,11 +584,11 @@ test('an instruction’s estimate is waited for as long as the server may take, 
     const w = m.which(ctx, { subjects: { rules: [text] }, touched: '' });
     document.querySelector('.spage').prepend(d.h('div', { class: 'card pad' }, w.el));
   }, BRITISH);
-  await page.getByRole('radio', { name: /already filed/ }).check();
+  await page.getByRole('radio', { name: /^Also .* filed$/ }).check();
   await expect.poll(() => asked.length).toBe(1);
   await page.clock.fastForward('04:59');
   answer();
-  await expect(page.getByRole('radio', { name: /already filed/ })).toHaveAccessibleDescription(/About \$0\.40/);
+  await expect(page.getByRole('radio', { name: /^Also .* filed$/ })).toHaveAccessibleDescription(/About \$0\.40/);
   expect(asked).toHaveLength(1);
 });
 
@@ -617,7 +617,7 @@ test('a manager of every collection who may not view documents is not told that 
     const w = m.which(ctx, { subjects: { key: 'amount', way: 'fill' }, touched: '', filed: 0 });
     document.querySelector('.spage').prepend(d.h('div', { class: 'card pad' }, w.el));
   });
-  const old = page.getByRole('radio', { name: 'Also those already filed' });
+  const old = page.getByRole('radio', { name: 'Also those filed' });
   await old.check();
   await expect(old).toHaveAccessibleDescription(/Any in collections you can’t see\. About \$0\.40/);
   await page.evaluate(() => { window.rp.m.ask(window.rp.ctx, { key: 'amount', way: 'fill' }, { name: 'Amount' }); });

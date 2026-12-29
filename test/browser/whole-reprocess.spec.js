@@ -60,7 +60,7 @@ test('a new attribute is filled in by keyboard alone, leaving a value set by han
   await card(page).getByLabel('What goes in it').selectOption('id');
   await main(page).focus();
   await page.keyboard.press(`Shift+${tab}`);
-  await expect(card(page).getByRole('radio', { name: 'New ones from now on' })).toBeFocused();
+  await expect(card(page).getByRole('radio', { name: 'New ones' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(filed(page)).toBeChecked();
   await expect(main(page)).toHaveText(/^Add and start · (about|less than) \$/);

@@ -21,7 +21,7 @@ const main = (page) => card(page).locator('.acts .btn.primary');
 const filed = (page) => card(page).getByRole('radio', { name: /^Also/ });
 // The radios stand unseen: their words are what a person presses.
 const chooseFiled = (page) => card(page).getByText(/^Also (the|those)/).click();
-const chooseNew = (page) => card(page).getByText('New ones from now on', { exact: true }).click();
+const chooseNew = (page) => card(page).getByText('New ones', { exact: true }).click();
 const toast = (page, text) => page.locator('.toasts .toast').filter({ hasText: text });
 // An offer to go through the filed documents stands under the line.
 const offered = (page, text) => page.locator('.rp-offer').filter({ hasText: text });

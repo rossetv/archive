@@ -157,8 +157,8 @@ export function which(ctx, { subjects, touched, onchange, filed: known }) {
   const fresh = radio('new');
   const again = h('button', { type: 'button', class: 'btn small when-again', hidden: true, onclick: () => { old.input.focus(); again.hidden = true; look(); paint(); } }, 'Try again');
   const old = radio('old');
-  fresh.title.textContent = 'New ones from now on';
-  fresh.words.textContent = 'The documents already filed stay as they are.';
+  fresh.title.textContent = 'New ones';
+  fresh.words.textContent = 'Used from the next document on.';
   const el = h('fieldset', { class: 'rp whens' }, h('legend', { class: 'label' }, 'Which documents?'), fresh.el, old.el, again);
 
   const unaskable = () => byInstruction(subs);
@@ -174,7 +174,7 @@ export function which(ctx, { subjects, touched, onchange, filed: known }) {
     el.hidden = none();
     const n = est && !est.nothing ? est.documents : total;
     const unseen = !full;
-    old.title.textContent = unseen ? 'Also those already filed' : `Also the ${n === undefined ? 'documents' : count(n)} already filed`;
+    old.title.textContent = unseen ? 'Also those filed' : `Also the ${n === undefined ? 'documents' : count(n)} filed`;
     const lead = unseen && n !== undefined ? `${seenWords(n)} ` : '';
     old.words.replaceChildren(...[lead,
       est?.nothing ? NOTHING

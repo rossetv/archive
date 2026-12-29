@@ -25,6 +25,16 @@ async function open(page, name) {
   return key;
 }
 
+test('a page left before its save lands does not leave the list showing what was', async ({ page }) => {
+  await open(page, 'Amount');
+  const release = await held(page, /\/api\/attributes\/[^/?]+$/);
+  await page.getByRole('switch', { name: 'Note the Amount' }).click();
+  await panel(page).getByRole('button', { name: 'All details' }).click();
+  await expect(panel(page).getByRole('button', { name: 'Open Amount' })).toHaveCount(0);
+  release();
+  await expect(panel(page).getByRole('button', { name: 'Open Amount' })).toBeVisible();
+});
+
 const senders = async (page) => (await (await page.request.get('/api/taxonomy/sender')).json()).values;
 const named = (page, name) => page.getByRole('button', { name: `Change ${name}`, exact: true });
 async function openSenders(page) {

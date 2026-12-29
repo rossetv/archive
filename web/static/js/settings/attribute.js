@@ -66,6 +66,8 @@ export async function detailPage(side, p, key, { changed }) {
       done: async (got) => {
         answered();
         if (here()) await done(got);
+        // Left before the answer came: the list behind still shows what was.
+        else await changed();
       },
     });
     if (waiting) answered();

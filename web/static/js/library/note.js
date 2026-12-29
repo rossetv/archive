@@ -8,7 +8,7 @@ import { askLeave } from '../settings/ui.js';
 import { askOf, boxLabels, choices, valueOf } from '../review/answers.js';
 import { doubtPage } from '../review/pages.js';
 import * as sitting from '../review/sitting.js';
-import { asAsked, attributeOf, isAdded, longDate, plural, shown, wordFor } from '../review/step.js';
+import { asAsked, attributeOf, isAdded, longDate, othersBack, plural, shown, wordFor } from '../review/step.js';
 import { openReview } from '../review/pile.js';
 import * as words from '../trash/words.js';
 import { T, M, S, layer } from './state.js';
@@ -302,7 +302,7 @@ function render() {
   if (!step.done && !step.key && !step.data && !sit.problem) return undefined;
   // The key's note has a way past only while something else waits to be asked.
   const foot = at === 'desk' && (!step.key || (!step.others && waiting().length > 1)) ? footOf() : null;
-  const sig = JSON.stringify([at, step.docs.map((d) => [d.id, d.cause]), step.at, step.done, step.key, step.data ? asAsked(step.data) : null, sit.problem?.message, refused]);
+  const sig = JSON.stringify([at, step.docs.map((d) => [d.id, d.cause]), step.at, step.done, step.key, step.data ? asAsked(step.data) : null, step.back && step.along, sit.problem?.message, refused]);
   box.hidden = false;
   if (sig !== drawn) {
     drawn = sig;
@@ -356,7 +356,10 @@ const toReview = (text, step, more = 'go') => other(text, () => openReview(M.ctx
 const trash = (step) => can('trash') && other('Trash', () => { sit.moved(); putInTrash(step); }, 'plain');
 
 function paint(step) {
-  const { title, why, opts, form, hard } = content(step);
+  const { title, why: asks, opts, form, hard } = content(step);
+  // What an Undo that brought the question back did with the papers its answer had filed along.
+  const others = step.back && othersBack(step.along, true);
+  const why = asks && others ? `${asks.replace(/\.?$/, '.')} ${others}` : asks || others;
   box.classList.toggle('l-note-form', !!form);
   box.classList.toggle('l-note-hard', !!hard);
   const paper = h('div', { class: 'l-note-paper', role: 'group', 'aria-labelledby': 'l-note-q', tabindex: '-1' },

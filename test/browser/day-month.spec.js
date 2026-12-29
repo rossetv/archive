@@ -206,3 +206,15 @@ test('answered on its own page, the date says which others it filed, and Undo ta
   await expect(toast(page)).toContainText('Undone. 1 other paper waits again too. 1 was changed since, so it stays as it is.');
   expect(await stand(page, [permit, card, garden])).toEqual([WAITS, 'ready 2022-04-13', WAITS]);
 });
+
+test('on the Library’s desk, the note says what Undo did with the others', async ({ page, standin }) => {
+  const { permit, card, garden } = await waiting(page, standin, ['permit', 'card', 'garden']);
+  await page.goto('/#/library');
+  const note = page.locator('.l-note-paper');
+  await press(page, button(note, ANSWER));
+  await expect(toast(page)).toContainText('2 other papers from Example Parish Council filed too, day first.');
+  expect(await stand(page, [permit, card, garden])).toEqual([FILED_SO, FILED_SO, FILED_SO]);
+  await button(toast(page), 'Undo').click();
+  await expect(note.locator('.l-note-why')).toHaveText('2 other papers wait again too.');
+  expect(await stand(page, [permit, card, garden])).toEqual([WAITS, WAITS, WAITS]);
+});

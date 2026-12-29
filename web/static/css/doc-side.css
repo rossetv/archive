@@ -16,6 +16,16 @@ html:has(.overlay .doc-sheet) { --toasts-room: calc(var(--safe-top) + max(var(--
 @media (width >= 1100px) { .docframe .doc-side { padding-inline: var(--space-8); } }
 .field.auto { width: auto; }
 .picker { display: contents; }
+/* What a box for a name offers, over the rows under it: as wide as the value's column, and placed below the box. */
+:is(.drow .v, .tags-edit, .answers):has(.offers) { position: relative; }
+.drop.offers { position: absolute; z-index: 2; left: 0; right: 0; min-width: 0; max-width: none; max-height: 260px; scroll-margin-block: var(--space-24); text-align: left; }
+/* A question has its buttons under the box, which the list moves down. */
+.answers > .drop.offers { position: static; flex: 1 0 100%; max-height: 220px; }
+.drop.offers[hidden] { display: none; }
+.drop.offers .m-item { padding-block: var(--space-6); cursor: pointer; }
+.drop.offers .m-item > span { overflow-wrap: anywhere; }
+.drop.offers .m-item > .i { flex: none; }
+.drop.offers .m-item[aria-selected='true'] { background-color: var(--colour-fill-strong); }
 .tag-add .field { width: 170px; border-radius: 999px; }
 .doc-title:not(.unfolded) { max-height: calc(4lh + 2 * var(--space-4)); }
 h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }

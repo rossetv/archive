@@ -6,6 +6,7 @@ import { attributes } from '../attributes.js';
 import { st, url, can, value, patch, SET_KEY } from './state.js';
 import { draw } from '../document.js';
 import { takeDate, unsaved, keepPlace } from './side.js';
+import { lookUp, offers } from './names.js';
 import { answer, chooseCollection, rerun, restore, noDate, looksRight } from './actions.js';
 import { answerButtons, askOf, composed, joinable, pressed, settles, valueOf } from '../review/answers.js';
 import { needsKey, openReview } from '../review/pile.js';
@@ -363,31 +364,29 @@ async function send(ask, keep) {
 function typedAnswer(field) {
   const mine = st;
   const { ask } = mine;
-  const list = h('datalist', { id: `answers-${field}` });
   const kind = isAdded(field) ? attributeOf(field).kind : null;
   const date = field === 'date' || kind === 'date';
   const listed = !date && !['title', 'note'].includes(field) && !['text', 'amount'].includes(kind);
   const placeholder = ({ title: 'Title', note: 'Note' }[field] ?? { id: 'ID', amount: 'Amount', text: '' }[kind]) ?? (ask.how[field]?.adds ? 'Add a name' : 'Name');
   const input = h('input', { class: 'field compact auto', 'aria-label': askOf(field), 'data-field': `answer-${field}`, maxlength: '300', autocomplete: 'off',
-    ...(date ? { type: 'date', ...(kind && { min: '1900-01-01', max: '2199-12-31' }) } : { type: 'text', list: listed && list.id, placeholder, inputmode: kind === 'amount' && 'decimal' }) });
-  // Not for nothing: a value has WebKit build the box before its list is there. It then builds it again under the
-  // keyboard, and a letter typed at that moment is lost.
+    ...(date ? { type: 'date', ...(kind && { min: '1900-01-01', max: '2199-12-31' }) } : { type: 'text', placeholder, inputmode: kind === 'amount' && 'decimal' }) });
   if (ask.typed[field]) input.value = ask.typed[field];
   // On its way: a redraw need not keep the box for the typing in it.
   if (mine.confirming) input.dataset.done = 'true';
-  const suggest = () => {
-    if (!listed) return;
-    mine.ctx.api.get(`/api/values/${field}?q=${encodeURIComponent(input.value.trim())}`)
-      // An account is answered by one of its IDs, not by its name.
-      .then(({ values }) => document.getElementById(list.id)?.replaceChildren(...values.flatMap((v) => (kind === 'id' ? v.ids?.[0] ?? [] : [v.name])).map((value) => h('option', { value }))), () => {});
+  const given = (value) => {
+    input.dataset.done = 'true';
+    after(() => take(field, withTyped(st.ask, field, value), true));
   };
+  // An account is answered by one of its IDs, not by its name.
+  const names = listed ? offers(input, `answers-${field}`, { look: (typed) => lookUp(field, typed, { ids: kind === 'id' }), take: given }) : null;
+  Object.assign(input, { enter: names?.enter, settle: names?.settle });
   const file = (e) => {
     if (early(e)) return;
     const box = e.target.closest('.answers').querySelector('input');
     const value = box.value.trim();
     if (!value || !box.validity.valid) { box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
-    box.dataset.done = 'true';
-    after(() => take(field, withTyped(st.ask, field, value), true));
+    if (box.enter) box.enter();
+    else given(value);
   };
   const cancel = () => after(() => {
     input.dataset.done = 'true';
@@ -403,14 +402,13 @@ function typedAnswer(field) {
     if (!Object.keys(answers(st.ask)).length) st.ask.failed = false;
     draw();
   });
-  // Looked up anew: the box outlives a redraw.
-  input.addEventListener('input', () => { st.ask.typed[field] = input.value; suggest(); });
+  // Looked up anew: the box outlives a redraw, and the button beside it may be of a later one.
+  input.addEventListener('input', () => { st.ask.typed[field] = input.value; });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) file(e); }
     if (e.key === 'Escape') { e.preventDefault(); cancel(); }
   });
-  suggest();
-  return [input, list, h('button', { type: 'button', class: 'btn primary small', onclick: file }, 'File it'),
+  return [input, names && names.list, h('button', { type: 'button', class: 'btn primary small', onclick: file }, 'File it'),
     h('button', { type: 'button', class: 'btn ghost small', onclick: cancel }, 'Cancel')];
 }
 
@@ -530,9 +528,15 @@ function whole() {
 }
 
 // Accepts what is on screen, and with it the answers given, those still in their boxes too.
-function keepIt() {
-  const { ask } = st;
+async function keepIt() {
+  const mine = st;
+  const { ask } = mine;
   if (!whole()) return;
+  // Part of a name there is waits to be told which is meant.
+  for (const box of all(mine, '.callout .answers input')) {
+    if (box.settle && box.value.trim() && !(await box.settle())) return;
+    if (st !== mine || mine.ask !== ask || mine.confirming) return;
+  }
   for (const [field, text] of Object.entries(typedIn(ask))) {
     ask.picks[field] = text;
     ask.hand.add(field);

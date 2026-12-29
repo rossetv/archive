@@ -387,6 +387,20 @@ test.describe('answering', () => {
     await asked.locator('input').fill(value);
   };
 
+  test('part of a name typed as an answer is not filed until it is said which is meant', async ({ page, samples }) => {
+    await open(page, samples.certificate);
+    await typeAnswer(page, 0, 'Globex');
+    // With the names under it, which stand above the button.
+    await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toBeVisible();
+    await button(page, 'File it').click();
+    await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('option', { name: 'Globex Water', exact: true }).click();
+    await expect(card(page).locator('input')).toHaveCount(0);
+    await pastMoment(page);
+    await button(page, '11 March 2026').click();
+    await expect.poll(async () => (await read(page, samples.certificate)).sender.name).toBe('Globex Water');
+  });
+
   for (const when of ['before', 'after']) {
     test(`an answer pressed out of the title’s box is saved where the title files the document ${when} the press ends`, async ({ page, samples }) => {
       // Low enough that the details beside the paper scroll.

@@ -217,6 +217,6 @@ test('the accounts suggested are asked for by the document\'s sender', async ({ 
   expect(new URL(res.url()).searchParams.get('of')).toBe('Acme Energy');
   const { values } = await res.json();
   expect(values.length).toBeGreaterThan(0);
-  await expect(panel.locator('#values-account option')).toHaveCount(values.length);
+  await expect(panel.locator('#values-account [role=option]')).toHaveCount(values.length);
   expect(values.every((v) => v.of === 'Acme Energy')).toBe(true);
 });

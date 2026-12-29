@@ -1,9 +1,10 @@
 // Title, details, people, tags, note and history.
-import { h, clear } from '../dom.js';
+import { h } from '../dom.js';
 import { icon } from '../icons.js';
-import { fmtDate, fmtSize, when, viaText, thisCentury, sameName, spelled } from '../common.js';
+import { fmtDate, fmtSize, when, viaText, thisCentury, sameName } from '../common.js';
 import { draw } from '../document.js';
 import { place, walk } from './bar.js';
+import { lookUp, offers } from './names.js';
 import { beingRead, pageless } from './reader.js';
 import { halfAnswered } from './callout.js';
 import { confirmDialog } from '../settings/ui.js';
@@ -72,10 +73,12 @@ export function unsaved(key, what = 'Not saved') {
   const at = CSS.escape(key);
   const box = () => find(`[data-key="${at}"] .edit, .doc-head [data-field="${at}"], [data-key="note"] [data-field="${at}"]`)
     || (kind ? addButton(kind) : find(`[data-field="${at}"]`));
-  const said = d.send ? what : `${what}: ${d.failed}`;
+  const said = d.near ? `${d.failed}. Which is it?` : d.send ? what : `${what}: ${d.failed}`;
+  const choice = (label, take) => h('button', { type: 'button', class: 'btn ghost small', onmousedown: (e) => e.preventDefault(), onclick: () => keepPlace(take, box) }, label);
   return h('p', { class: 'unsaved', role: 'alert', 'data-key': key + '-unsaved' },
     h('span', null, !d.doubt ? said : kind ? `“${d.value}”: ${DOUBT}` : DOUBT),
-    d.send && h('button', { type: 'button', class: 'btn ghost small', onclick: () => keepPlace(retry, box) }, 'Retry'),
+    d.near ? [choice(d.near.name, () => d.take(d.near)), choice(`Add “${d.value}”`, () => d.take())]
+      : d.send && h('button', { type: 'button', class: 'btn ghost small', onclick: () => keepPlace(retry, box) }, 'Retry'),
     // A click takes the focus first, and a box sends what it holds when it is left.
     h('button', { type: 'button', class: 'btn ghost small', onmousedown: (e) => e.preventDefault(), onclick: () => keepPlace(() => discard(key), box) }, 'Discard'));
 }
@@ -360,12 +363,12 @@ function editor(f) {
   if (f === 'date') return dateEditor(f);
   if (f === 'collection') return collectionEditor();
   return namePicker(f, value(f, st.doc[f]?.name || ''), labelOf(f), {
-    pick: (name, ref) => {
+    pick: (name, ref, first) => {
       const saved = st.doc[f]?.name || '';
       if (st.editing === f) st.editing = null;
       if (failed(f) && name === saved) discard(f);
       else if (name === value(f, saved)) draw();
-      else saveRow(f, () => patch({ [f]: ref }, f, name));
+      else saveRow(f, () => patch({ [f]: ref }, f, name, undefined, undefined, first));
     },
     cancel: () => {
       if (st.drafts[f]?.failed) delete st.drafts[f];
@@ -383,12 +386,12 @@ function attributeEditor(a) {
   // What the box opened on, which is what the person saw.
   const seen = st.drafts[key] && !st.drafts[key].failed ? null : saved;
   const current = value(key, saved);
-  const take = (typed, change) => {
+  const take = (typed, change, first) => {
     if (st.editing === key) st.editing = null;
     if (failed(key) && typed === saved) discard(key);
     else if (typed === value(key, saved)) draw();
     else {
-      saveRow(key, () => patch({ attributes: { [key]: typed ? change : { clear: true } } }, key, typed, seen));
+      saveRow(key, () => patch({ attributes: { [key]: typed ? change : { clear: true } } }, key, typed, seen, undefined, first));
       draw();
     }
     catchFocus(key);
@@ -400,12 +403,11 @@ function attributeEditor(a) {
     },
     entered: () => { draw(); rowButton(key)?.focus(); },
   };
-  if (kind === 'one') return namePicker(key, current, a.name, { ...hooks, pick: (name, ref) => take(name, { ref }) });
+  if (kind === 'one') return namePicker(key, current, a.name, { ...hooks, pick: (name, ref, first) => take(name, { ref }, first) });
   if (kind === 'id') {
     // The sender's accounts, or every one while the document names no sender.
-    const offer = (values) => values.flatMap((v) => v.ids?.[0] ?? []);
     const of = () => st.doc.sender?.name || '';
-    return namePicker(key, current, a.name, { ...hooks, offer, of, pick: (name) => take(name, { id: name }) });
+    return namePicker(key, current, a.name, { ...hooks, ids: true, of, pick: (name, ref, first) => take(name, { id: name }, first) });
   }
   const amount = kind === 'amount';
   const input = h('input', { class: 'field compact', value: current, maxlength: amount ? '40' : '2000', inputmode: amount && 'decimal', autocomplete: 'off', 'data-field': key, 'aria-label': a.name });
@@ -431,36 +433,49 @@ function box(input, { take, cancel, entered }) {
   return input;
 }
 
-// A text field that offers existing values of one kind as you type. pick gets the name and {id}, {name},
-// or {} to clear. offer, for an ID, says which of them are suggested, and then by their IDs; of, the sender
-// whose values alone are asked for.
-function namePicker(kind, current, label, { pick, cancel, entered, offer, of }) {
+// A text field that offers existing values of one kind as you type, and the adding of another. pick gets the name and
+// {id}, {name}, or {} to clear, and what is to go before the save. ids is for a kind known by its IDs; of, the sender
+// whose values alone are asked for; keyFor, the key of the draft that holds a name, where it is not the kind.
+function namePicker(kind, current, label, { pick, cancel, entered, ids, of, keyFor = () => kind }) {
   const mine = st;
-  const listId = 'values-' + kind;
-  const list = h('datalist', { id: listId });
-  const input = h('input', { class: 'field compact', list: listId, value: current, maxlength: '200', autocomplete: 'off', placeholder: 'Name', 'data-field': kind, 'aria-label': label });
-  let known = [];
-  let timer;
-  const fill = async () => {
-    if (st !== mine) return;
-    try {
-      const r = await mine.ctx.api.get(`/api/values/${kind}?q=${offer ? '' : encodeURIComponent(input.value.trim())}${of ? `&of=${encodeURIComponent(of())}` : ''}`);
-      known = r.values || [];
-      // The redraw may keep this field and swap the list beside it.
-      clear(input.nextSibling).append(...(offer ? offer(known) : known.map((v) => v.name)).map((name) => h('option', { value: name })));
-    } catch { /* suggestions are optional */ }
+  const input = h('input', { class: 'field compact', type: 'text', value: current, maxlength: '200', autocomplete: 'off', placeholder: 'Name', 'data-field': kind, 'aria-label': label });
+  const look = (typed) => lookUp(kind, typed, { ids, of });
+  // Told which it is, the name is taken as said.
+  const choose = (name, ref) => {
+    const key = keyFor(name);
+    if (st.drafts[key]?.near) delete st.drafts[key];
+    pick(name, ref);
   };
-  fill();
-  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(fill, 150); });
-  box(input, {
-    cancel,
-    entered,
-    take: (name) => {
-      // Only the very spelling goes by its id. The server, which knows every stored name, matches any other.
-      const hit = known.find((v) => spelled(v.name, name));
-      pick(name, !name ? {} : hit ? { id: hit.id } : { name });
+  const { list, enter, known } = offers(input, 'values-' + kind, {
+    look,
+    take: (name, ref) => {
+      if (st !== mine || input.dataset.done) return;
+      input.dataset.done = 'true';
+      choose(name, ref);
+      entered();
     },
   });
+  // A box left takes what it holds, unless that is only part of a name there is: which is meant is then asked.
+  const settled = (name) => async () => {
+    const { found, sure } = await look(name);
+    if (sure) return;
+    const [near] = found;
+    const draft = mine.drafts[keyFor(name)];
+    if (draft?.value === name) Object.assign(draft, { near, take: (v) => (v ? choose(v.name, v.id ? { id: v.id } : { name: v.name }) : choose(name, { name })) });
+    throw new Error(`Not saved: “${name}” is part of “${near.name}”`);
+  };
+  input.addEventListener('keydown', (e) => {
+    const typed = input.value.trim();
+    if (e.key !== 'Enter' || !typed || (typed === current && !st.drafts[keyFor(typed)]?.near)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    // A key held down is one press.
+    if (!e.repeat) enter();
+  });
+  box(input, { cancel, entered, take: (name) => {
+    const ref = !name ? {} : known(name);
+    pick(name, ref || { name }, !ref && name !== current && settled(name));
+  } });
   return h('span', { class: 'picker' }, input, list);
 }
 
@@ -587,15 +602,17 @@ function setPicker(kind) {
   };
   // Where the whole row went with the box, what brings it back takes the keyboard.
   const back = () => (addButton(kind) || addAttributeButton())?.focus();
+  const keyFor = (name) => `${kind}:${name.toLowerCase()}`;
   const picker = namePicker(kind, '', setWords(kind).adding, {
-    pick: (name, ref) => {
+    pick: (name, ref, first) => {
       const dup = set.values(st.doc).some((t) => (ref.id ? t.id === ref.id : sameName(t.name, name)));
       if (!name || dup) { stop(); catchFocus(kind); return; }
       st.adding[kind] = false;
-      keepPlace(() => patch(set.add(ref), `${kind}:${name.toLowerCase()}`, name), () => addButton(kind));
+      keepPlace(() => patch(set.add(ref), keyFor(name), name, undefined, undefined, first), () => addButton(kind));
     },
     cancel: () => { stop(); back(); },
     entered: () => { draw(); back(); },
+    keyFor,
   });
   return h('span', { class: 'tag-add', 'data-key': 'add' }, picker);
 }

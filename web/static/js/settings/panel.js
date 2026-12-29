@@ -242,7 +242,7 @@ export function makePanel(host) {
       // Asked again while it stands, it stays and answers whoever asked last; the one before is told no.
       askedBy(next, then) {
         const before = asker;
-        if (!el.contains(document.activeElement)) opener = document.activeElement;
+        if (!el.contains(document.activeElement)) opener = returnTo();
         el.replaceChildren(next);
         order();
         const mine = handle(then);

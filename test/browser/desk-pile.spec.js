@@ -172,13 +172,15 @@ test.describe('on a paper of its own', () => {
     await expect(bar(page)).not.toContainText('Sender: Acme Energy');
   });
 
-  test('Previous goes back to the question before it goes to the paper before', async ({ page, standin }) => {
+  test('Back goes back to the question before it goes to the paper before', async ({ page, standin }) => {
     const id = await paper(page, standin, TWO);
     await page.goto(`/#/review/${id}`);
     await readIt(page);
     await button(bar(page), 'Acme Energy').click();
     await expect(bar(page).getByRole('heading')).toHaveText('What should it be called?');
-    await button(grown(page), 'Previous').click();
+    // A press this soon after a question appears is ignored.
+    await ready(page);
+    await button(grown(page), 'Back').click();
     await expect(bar(page).getByRole('heading')).toHaveText('Who is it from?');
   });
 
@@ -226,7 +228,7 @@ test.describe('on a paper of its own', () => {
     await page.route('**/api/documents/*/review', (route) => route.fulfill({ json: { cause: 'locked', can_retry: false, reason: 'Password protected', doubts: [] } }));
     await page.goto('/#/activity');
     await expect(bar(page)).toContainText('This file is locked');
-    await expect(bar(page)).toContainText('Password protected');
+    await expect(bar(page)).toContainText('Archive can’t open it without its password. Upload a copy saved without one, or file this one as it is, unread.');
     await expect(button(bar(page), 'Try again')).toHaveCount(0);
     await expect(line(page)).toHaveText(/^1 paper .*you$|^1 paper and/);
   });

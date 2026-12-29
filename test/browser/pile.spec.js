@@ -251,7 +251,8 @@ test('text typed for one paper waits there while another is looked at', async ({
   await expect(field(page)).toHaveCount(0);
   await small(page).nth(0).click();
   await expect(field(page)).toHaveValue('Summer fair');
-  await button(grown(page), 'Previous').click();
+  await readIt(page);
+  await button(grown(page), 'Back').click();
   await expect(small(page).nth(1)).toHaveAttribute('aria-current', 'true');
 });
 
@@ -402,14 +403,14 @@ test('"Try again" can be pressed again and again by the keyboard', async ({ page
 
 const SENDER_AND_TITLE = [{ field: 'sender', others: [{ value: 'Globex Gas' }] }, { field: 'title' }];
 
-test('"Previous" goes from text typed for the second question to the first, and the text waits', async ({ page, standin }) => {
+test('"Back" goes from text typed for the second question to the first, and the text waits', async ({ page, standin }) => {
   const [id] = await papers(page, standin, 1);
   await asks(page, id, ...SENDER_AND_TITLE);
   await page.goto('/#/review');
   await readIt(page);
   await button(bar(page), 'Globex Gas').click();
   await type(page, 'Summer fair');
-  await button(grown(page), 'Previous').click();
+  await button(grown(page), 'Back').click();
   await expect(bar(page)).toContainText('Who is it from?');
   await readIt(page);
   await button(bar(page), 'Globex Gas').click();
@@ -649,7 +650,7 @@ const strays = {
   '"Next" on a paper looked back at': { waits: 3, go: async (page, ids) => {
     await enter(page);
     await at(page, `#/review/${ids[1]}`);
-    await button(grown(page), 'Previous').press('Enter');
+    await page.keyboard.press('ArrowLeft');
     await button(bar(page), 'Next').press('Enter');
     await at(page, `#/review/${ids[1]}`);
     return [ids[0]];
@@ -677,8 +678,15 @@ const strays = {
   '"Undo" in the pile': { waits: 2, go: async (page, ids) => {
     await enter(page);
     await at(page, `#/review/${ids[1]}`);
-    await button(grown(page), 'Previous').press('Enter');
+    await page.keyboard.press('ArrowLeft');
     await button(bar(page), 'Undo').press('Enter');
+    await expect(count(page)).toHaveText('2 left');
+    return [ids[0]];
+  } },
+  '"Back" over a filed paper': { waits: 2, go: async (page, ids) => {
+    await enter(page);
+    await at(page, `#/review/${ids[1]}`);
+    await button(grown(page), 'Back').press('Enter');
     await expect(count(page)).toHaveText('2 left');
     return [ids[0]];
   } },
@@ -735,13 +743,13 @@ test('Enter meant for an AI key files nothing where an earlier key turns out to 
   expect(sent).toEqual([]);
 });
 
-test('Enter twice on "Previous" at the second question of the only paper stays at the first', async ({ page, standin }) => {
+test('Enter twice on "Back" at the second question of the only paper stays at the first', async ({ page, standin }) => {
   const [id] = await papers(page, standin, 1);
   await asks(page, id, { field: 'title' }, { field: 'sender' });
   await page.goto('/#/review');
   await enter(page);
   await expect(bar(page)).toContainText('Who is it from?');
-  await button(grown(page), 'Previous').press('Enter');
+  await button(grown(page), 'Back').press('Enter');
   await expect(bar(page)).toContainText('What should it be called?');
   await enter(page);
   await expect(bar(page)).toContainText('What should it be called?');
@@ -879,7 +887,8 @@ test('closed on a paper answered already, the desk asks about the next one that 
   await page.goto('/#/review');
   await enter(page);
   await at(page, `#/review/${ids[1]}`);
-  await button(grown(page), 'Previous').click();
+  // Only shown: the button Back would have it asked again.
+  await page.keyboard.press('ArrowLeft');
   await expect(button(bar(page), 'Next')).toBeVisible();
   await button(grown(page), 'Close').click();
   await expect(grown(page)).toHaveCount(0);
@@ -900,14 +909,8 @@ test('closed on the last paper, which somebody else has settled, the desk goes o
   await expect(page.getByRole('heading', { name: 'Do you want this one?' })).toBeVisible();
 });
 
-test('"Skip" comes and goes on the desk with the other papers, and leaves the keyboard and the answers alone', async ({ page, standin }) => {
+test('"Skip" comes on the desk with another paper, and stays, switched off, when that one is gone', async ({ page, standin }) => {
   const ids = await papers(page, standin, 2);
-  // An answer short enough that "Skip" has room beside the answers on a phone as well. The file's name, which
-  // is offered otherwise, sends it to a line of its own there, and the answers move to make that line.
-  for (const id of ids) {
-    const renamed = await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { title: 'Gas' } });
-    expect(renamed.ok(), await renamed.text()).toBe(true);
-  }
   let come = false;
   await rows(page, (docs) => docs.filter((d) => d.id === ids[0] || (come && d.id === ids[1])));
   await page.goto('/#/activity');
@@ -915,17 +918,16 @@ test('"Skip" comes and goes on the desk with the other papers, and leaves the ke
   const skip = button(bar(page), 'Skip');
   await expect(skip).toBeHidden();
   const answer = bar(page).locator('[data-main]');
-  await expect(answer).toHaveText('Gas');
+  await expect(answer).toBeVisible();
   await answer.focus();
-  // Whole pixels: beside "Skip" an answer on a phone takes a sliver of the room left over.
+  // Whole pixels: a phone lays answers out in fractions.
   const place = async () => Object.fromEntries(Object.entries(await answer.boundingBox()).map(([side, px]) => [side, Math.round(px)]));
-  const lay = await place();
   come = true;
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   await expect(count(page)).toHaveText('2 left');
   await expect(skip).toBeVisible();
   await expect(answer).toBeFocused();
-  expect(await place()).toEqual(lay);
+  const lay = await place();
   await settleElsewhere(page, standin, ids[1]);
   await expect(count(page)).toHaveText('1 left');
   // It stays where it was, switched off: gone, it would bring the answers under a finger on its way to it.
@@ -936,25 +938,23 @@ test('"Skip" comes and goes on the desk with the other papers, and leaves the ke
   await expect(skip).toBeHidden();
 });
 
-test('a press on an answer that "Skip" has just moved, before it is painted, files nothing', async ({ page, standin }) => {
-  // Where "Skip" takes room from the answers.
-  await page.setViewportSize({ width: 390, height: 844 });
+test('a press on an answer that the row with "Skip" has just moved, before it is painted, files nothing', async ({ page, standin }) => {
   const ids = await papers(page, standin, 2);
   let come = false;
   await rows(page, (docs) => docs.filter((d) => d.id === ids[0] || (come && d.id === ids[1])));
   const sent = answers(page);
   await page.goto('/#/activity');
   await readIt(page);
-  // Pressed the moment "Skip" is in the row, on a machine so busy that nothing is painted for a while.
+  // Pressed the moment the row with "Skip" is under the answers, on a machine so busy that nothing is painted for a while.
   const pressed = page.evaluate(() => new Promise((done) => {
-    const skip = document.querySelector('.rv-skip');
+    const foot = document.querySelector('.rv-foot');
     new MutationObserver((_, seen) => {
-      if (skip.hidden) return;
+      if (foot.hidden) return;
       seen.disconnect();
       for (const until = performance.now() + 400; performance.now() < until;);
       document.querySelector('.rv-bar [data-main]').click();
       done();
-    }).observe(skip, { attributeFilter: ['hidden'] });
+    }).observe(foot, { attributeFilter: ['hidden'] });
   }));
   come = true;
   await page.evaluate(() => dispatchEvent(new Event('focus')));
@@ -986,6 +986,7 @@ test('papers that wait for the same key join the one on show, but not while a ke
   await expect(bar(page)).toContainText('2 papers can’t be read without one');
   await expect(key).toHaveValue('not-a-real-key');
   await expect(key).toBeFocused();
+  await readIt(page);
   await button(bar(page), 'Cancel').click();
   await refresh(3);
   await expect(bar(page)).toContainText('3 papers can’t be read without one');

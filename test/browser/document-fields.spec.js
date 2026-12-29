@@ -1096,8 +1096,11 @@ test('the name lit by the arrow keys is what Enter takes, in an empty box and ov
   const { id, panel, box } = await senderBox(page, standin);
   const lit = page.getByRole('option', { selected: true });
   const pick = async () => {
-    await expect(page.locator('#values-sender [role=option]').first()).toBeAttached();
-    await box.press('ArrowDown');
+    // The list has to come for what the box holds now.
+    await expect(async () => {
+      await box.press('ArrowDown');
+      await expect(lit).toHaveCount(1, { timeout: 200 });
+    }).toPass();
     const name = await lit.textContent();
     await box.press('Enter');
     await expect.poll(async () => (await saved(page, id)).sender?.name).toBe(name);
@@ -1116,6 +1119,30 @@ test('the name lit by the arrow keys is what Enter takes, in an empty box and ov
   await box.press('ArrowDown');
   await box.press('Enter');
   await expect.poll(async () => (await saved(page, id)).sender?.name).toBe('Globex Water');
+});
+
+test('Down and Enter before the list has come for what was typed take nothing from the list before it', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const other = await addDocument(page, standin);
+  const made = await page.request.patch(`/api/documents/${other.id}`, { headers: headers(standin), data: { add_tags: [{ name: 'meadowland' }] } });
+  expect(made.ok(), await made.text()).toBe(true);
+  await page.goto(`/#/doc/${id}`);
+  const panel = await openDetails(page);
+  await panel.getByRole('button', { name: 'Add tag' }).click();
+  const names = async () => (await saved(page, id)).tags.map((t) => t.name);
+  const before = await names();
+  const box = page.getByRole('combobox', { name: 'Find or add a tag' });
+  await expect(page.locator('#values-tag [role=option]').first()).toBeAttached();
+  const release = await hold(page, 'GET', '**/api/values/tag?q=meado');
+  await box.fill('meado');
+  await box.press('ArrowDown');
+  await box.press('Enter');
+  release();
+  await expect(page.getByRole('option', { name: 'meadowland', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(box).toHaveValue('meado');
+  expect(await names()).toEqual(before);
+  await box.press('Enter');
+  await expect.poll(async () => (await names()).filter((name) => !before.includes(name))).toEqual(['meadowland']);
 });
 
 for (const [kind, add, label, name] of [['person', 'Add person', 'Find or add a person', 'Quentin Example'], ['tag', 'Add tag', 'Find or add a tag', 'quarterly-rates']]) {

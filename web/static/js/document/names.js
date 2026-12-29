@@ -120,7 +120,8 @@ export function offers(input, listId, { look, take }) {
   input.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const { length } = rows();
-    if (!length) return;
+    // A list for other words than those typed offers nothing that was asked for.
+    if (!length || drawn !== input.value.trim()) return;
     e.preventDefault();
     show(true);
     const by = e.key === 'ArrowDown' ? 1 : -1;

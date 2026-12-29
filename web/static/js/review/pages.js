@@ -156,6 +156,9 @@ function settleIn(pages, was) {
   }
 }
 
+// Where the pages are to go is measured from where they stand, not from part way through a slide.
+const halt = (pages) => { for (const a of pages.getAnimations()) a.cancel(); };
+
 // How the pages stand, for restore() to put them back so.
 export function standing(sheet) {
   const pages = sheet.querySelector('.rv-pages');
@@ -165,6 +168,7 @@ export function standing(sheet) {
 export function restore(sheet, { style, close, left, top }) {
   const pages = sheet.querySelector('.rv-pages');
   const was = pages.getBoundingClientRect();
+  halt(pages);
   pages.style.cssText = style;
   sheet.classList.toggle('close', close);
   sheet.scrollTo(left, top);
@@ -178,6 +182,7 @@ export function frame(sheet, q, { smooth, point, at } = {}) {
   const pages = sheet.querySelector('.rv-pages');
   if (!pages) return false;
   const was = smooth && pages.getBoundingClientRect();
+  halt(pages);
   pages.removeAttribute('style');
   sheet.classList.remove('close');
   const { paddingTop, paddingBottom } = getComputedStyle(sheet);

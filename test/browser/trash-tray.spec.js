@@ -320,6 +320,21 @@ test('a paper reached by Next in a grown paper opened by its address is brought 
   await expect(focused).toBeInViewport({ ratio: 0.6 });
 });
 
+for (const [width, height, days] of [
+  [844, 390, [30, 25, 10, 25, 8, 10, 27, 26, 26]],
+  [1000, 700, [23, 28, 23, 29, 25, 30, 30]],
+  [1280, 800, [9, 3, 1, 9, 13, 11, 5, 3, 15, 3, 9, 12, 11, 12, 21, 12]],
+]) {
+  test(`days clumped into piles keep their tabs inside the tray at ${width} wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, days);
+    await noSidewaysScroll(page);
+    const from = await left(tray(page));
+    const tabs = await page.locator('.td-tab').evaluateAll((all) => all.filter((t) => t.checkVisibility()).map((t) => t.getBoundingClientRect().left));
+    expect(Math.min(...tabs)).toBeGreaterThanOrEqual(from - 7);
+  });
+}
+
 test.describe('a tablet turned from upright to lying', () => {
   test.use({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true });
 

@@ -80,6 +80,8 @@ test('a pick that the filters hide is said and not acted on', async ({ page }) =
   await expect(bar(page)).toContainText('2 picked');
 
   await button(page, 'Show').click();
+  // The old cards, and what is said of them, stand until the list has answered.
+  await page.locator('.l-open:not([aria-busy])').waitFor();
   await expect(bar(page).getByText('not shown here')).toBeHidden();
 });
 

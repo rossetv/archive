@@ -58,8 +58,11 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
   const rowOf = new Map();
   // The words a line had before the suggestion it took, by line.
   const taken = new Map();
-  // Open lines whose deletion is not answered yet, with what is typed in them.
+  // Lines that were open as they were deleted, until that is made or they are open again: { node, change }, the row
+  // with what is typed in it and the deletion.
   const deleting = new Map();
+  // Refused or unanswered, a deletion leaves typed words that may be out of sight.
+  p.dirty(() => [...deleting.values()].some(({ node, change }) => node.dirty() && !waiting.some((x) => x.change === change && x.sending)));
   // What the open line holds typed and not saved, as it would be stored.
   let typedIn = () => '';
 
@@ -166,19 +169,35 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
   // A change to a line's words is made only on words the person has seen, or it would take somebody else's away.
   const asSeen = (now, ...seen) => { if (!seen.includes(now)) throw Object.assign(new Error('The line changed.'), { stale: true }); };
   let drawn = []; // each line on screen with its words
+  // Opens a line as it was when it was deleted.
+  const reopen = (rule) => {
+    const { node } = deleting.get(rule);
+    deleting.delete(rule);
+    [open, openNode] = [rule, node];
+    // Its closed row has had the advice meanwhile.
+    node.querySelector('.under-line').replaceChildren();
+    node.line = attachAdvice(node, rule);
+    node.line.words(node.typed() || rule.text);
+  };
+  // A deletion that was not made leaves the line open as it was, with what had been typed in it: at once, or as the
+  // line opened meanwhile closes.
+  const bringBack = () => {
+    if (waiting.length) return;
+    for (const [rule, { node }] of deleting) {
+      if (!list.includes(rule) || (open && !node.dirty())) deleting.delete(rule);
+      else if (!open) {
+        reopen(rule);
+        drawn = [];
+      }
+    }
+  };
   // Once a save is answered. An earlier one that got no answer is shown from here on only if the server has it.
   const landed = () => {
     waiting = waiting.filter((x) => x.sending);
     adopt();
     holdGone();
     if (open && !list.includes(open) && !openNode?.dirty()) open = openNode = null;
-    // A deletion that was not made leaves the line open as it was, with what had been typed in it.
-    for (const [rule, node] of deleting) {
-      if (open || !list.includes(rule) || waiting.length) continue;
-      [open, openNode] = [rule, node];
-      deleting.delete(rule);
-      drawn = [];
-    }
+    bringBack();
     changed?.();
     // Drawn anew only for what differs, or it would take the keyboard, or a line being dragged, from the person.
     if (list.length !== drawn.length || list.some((r, i) => r !== drawn[i][0] || r.text !== drawn[i][1])) draw();
@@ -288,16 +307,17 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     if (at < 0) { closeLine(); return; }
     const gone = { line: rule, text, ...around(rule) };
     deleted = [...deleted.filter((g) => g.line !== rule), gone];
-    if (open === rule) deleting.set(rule, openNode);
-    open = openNode = null;
-    p.at('#/settings/rules');
-    save((rules) => {
+    const change = (rules) => {
       const i = indexOf(rules, rule);
       if (i < 0) return false;
       asSeen(rules[i].text, text);
       rules.splice(i, 1);
       return true;
-    }).then((made) => { if (made) deleting.delete(rule); });
+    };
+    if (open === rule) deleting.set(rule, { node: openNode, change });
+    open = openNode = null;
+    p.at('#/settings/rules');
+    save(change).then((made) => { if (made) deleting.delete(rule); });
     say(`Line ${at + 1} deleted`);
     // Its way back stands where the line stood.
     const undo = rowOf.get(gone)?.querySelector('button');
@@ -429,8 +449,10 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     };
     if (open && !(await leaveOpen(away))) return;
     const gone = away();
-    open = rule;
-    openNode = null;
+    // Brought back as the other closed, it waits for this one in turn.
+    if (open && open !== closing) deleting.set(open, { node: openNode });
+    if (deleting.has(rule)) reopen(rule);
+    else [open, openNode] = [rule, null];
     p.at(rule.id ? `#/settings/rules/${rule.id}` : '#/settings/rules');
     draw();
     if (!focus || gone) return;
@@ -448,7 +470,7 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     if (!node?.dirty()) return true;
     const answer = await node.question(away());
     if (answer === 'save' && await node.save()) return true;
-    if (answer === 'drop') { p.clean(node); return true; }
+    if (answer === 'drop') { p.clean(node); open = openNode = null; return true; }
     if (!away()) node.querySelector('textarea').focus({ preventScroll: true });
     return false;
   };
@@ -459,9 +481,12 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     const back = from === document.body || openNode.contains(from);
     p.clean(openNode);
     open = openNode = null;
+    bringBack();
     p.at('#/settings/rules');
     draw();
-    if (back) rowOf.get(rule)?.el.querySelector('.ink')?.focus({ preventScroll: true });
+    if (!back) return;
+    rowOf.get(rule)?.el.querySelector('.ink')?.focus({ preventScroll: true });
+    openNode?.scrollIntoView({ block: 'nearest' });
   };
 
   const fit = (area) => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight}px`; };
@@ -643,15 +668,14 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
       paint();
       drawAbout();
     };
-    const line = attachAdvice(li, rule);
+    li.line = attachAdvice(li, rule);
     wrap.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.isComposing) return;
       e.preventDefault();
       if (!e.repeat) save_();
     });
-    wrap.addEventListener('input', () => { room(); fit(words); paint(); line.words(joined() || rule.text); pairs.refresh(); });
+    wrap.addEventListener('input', () => { room(); fit(words); paint(); li.line.words(joined() || rule.text); pairs.refresh(); });
     room();
-    li.line = line;
     return li;
   };
 

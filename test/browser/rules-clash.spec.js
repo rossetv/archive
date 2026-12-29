@@ -158,6 +158,37 @@ test.describe('a clash with a suggestion', () => {
     expect((await texts(page))[4]).toBe('Keep the made-up typed words.');
   });
 
+  test('putting one line back leaves the way back of the other, open and typed in, for when it is cancelled', async ({ page }) => {
+    await open(page);
+    const before = await texts(page);
+    await clash(page, 3, 5).click();
+    await press(row(page, 3), 'Use both');
+    await expect.poll(async () => (await texts(page))[4]).not.toBe(before[4]);
+    await edit(page, 5).click();
+    await words(page).fill('Typed and then given up.');
+    // Read anew only once the putting back is saved.
+    const read = page.waitForResponse('**/api/rule-advice?list=filing');
+    await press(row(page, 3), 'Put the wording back');
+    await (await read).finished();
+    expect((await texts(page))[2]).toBe(before[2]);
+    await press(row(page, 5), 'Cancel');
+    await press(row(page, 5), 'Put the wording back');
+    await expect.poll(() => texts(page)).toEqual(before);
+  });
+
+  test('a line whose deletion is refused comes back with a clash that opens', async ({ page, expectError }) => {
+    await open(page);
+    await expect(clash(page, 3, 5)).toBeVisible();
+    expectError(422, '/api/rules');
+    await page.route('**/api/rules', (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 422, json: { error: 'not today' } }) : route.fallback()));
+    await edit(page, 3).click();
+    await press(row(page, 3), 'Delete');
+    await expect(page.getByRole('alert')).toHaveText(/not today/i);
+    await expect(words(page)).toBeVisible();
+    await clash(page, 3, 5).click();
+    await expect(clash(page, 3, 5)).toHaveAttribute('aria-expanded', 'true');
+  });
+
   test('a refused putting back leaves the way back where it was', async ({ page, expectError }) => {
     await open(page);
     await clash(page, 3, 5).click();

@@ -116,10 +116,12 @@ export function pairAdvice({ rules, change, shown = () => {} }) {
       // Kept until the putting back is saved, so that a refusal leaves the way back where it was.
       p.undoing = true;
       // Only a rule that still reads as the suggestion goes back: words typed over one stay.
-      const made = merged ? back() : change(edits.filter((e) => textOf(e.key) === e.text.trim()).map((e) => ({ key: e.key, text: old.get(e.key) }))).made;
+      const returned = merged ? edits : edits.filter((e) => textOf(e.key) === e.text.trim());
+      const made = merged ? back() : change(returned.map((e) => ({ key: e.key, text: old.get(e.key) }))).made;
       made.then((saved) => {
         p.undoing = false;
-        if (saved) p.settled = null;
+        if (saved) settled.texts = settled.texts.filter((e) => !returned.includes(e));
+        if (!settled.texts.length) p.settled = null;
         paint();
       });
       paint();

@@ -780,6 +780,59 @@ test('a refused deletion leaves the line open with the words typed in it', async
   expect(await texts(page)).toEqual(before);
 });
 
+const closePanel = (page) => page.locator('.p-filing .panel-top').getByRole('button', { name: 'Close', exact: true }).click();
+const leaving = (page) => page.getByRole('group', { name: 'Leave without saving?' });
+
+test('words typed in a line whose deletion is refused under another open line are asked about, and come back as that one closes', async ({ page, expectError }) => {
+  await open(page);
+  await line(page, 2).click();
+  await words(page).fill('Typed before the delete.');
+  expectError(422, '/api/rules');
+  const next = await holdSaves(page);
+  await press(page, 'Delete').click();
+  // The third line, second while the deletion is on its way.
+  await line(page, 2).click();
+  await next(true);
+  await expect(page.getByRole('alert')).toHaveText(/not today/i);
+  await closePanel(page);
+  await leaving(page).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(leaving(page)).toHaveCount(0);
+  await lines(page).getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(words(page)).toHaveValue('Typed before the delete.');
+  await expect(lines(page).nth(1)).toContainText('Not saved yet');
+});
+
+for (const way of ['Put it back', 'Try again']) {
+  test(`words typed in a line whose deletion got no answer are asked about, until "${way}" settles it`, async ({ page, expectError }) => {
+    await open(page);
+    const before = await texts(page);
+    expectError(0, '/api/rules');
+    let lost = false;
+    await page.route('**/api/rules', (route) => {
+      if (route.request().method() !== 'PUT' || lost) return route.fallback();
+      lost = true;
+      return route.abort();
+    });
+    await line(page, 2).click();
+    await words(page).fill('Typed before the delete.');
+    await press(page, 'Delete').click();
+    await expect(page.getByRole('alert')).toContainText('No answer came back');
+    await closePanel(page);
+    await leaving(page).getByRole('button', { name: 'Keep editing' }).click();
+    await expect(leaving(page)).toHaveCount(0);
+    await press(page, way).click();
+    if (way === 'Put it back') {
+      await expect(words(page)).toHaveValue('Typed before the delete.');
+      expect(await texts(page)).toEqual(before);
+      return;
+    }
+    await expect(page.locator('.saved-mark.on:not(.busy)')).toBeVisible();
+    await closePanel(page);
+    await expect(page.locator('.p-filing')).toHaveCount(0);
+    expect(await texts(page)).toEqual(before.filter((t, i) => i !== 1));
+  });
+}
+
 test('while a line is on its way Delete waits, and closing does not call its words unsaved', async ({ page }) => {
   await open(page);
   const before = await texts(page);

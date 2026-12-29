@@ -2,7 +2,9 @@
    its column share their looks with the rest of the desk, in desk.css. */
 
 /* ---- the paper ---- */
-.rv-stage { position: absolute; left: 14px; top: 32px; z-index: 2; width: 460px; pointer-events: none; }
+/* No layer of its own, so that the reader's buttons lie over what opens the pile and the paper under it. */
+.rv-stage { position: absolute; left: 14px; top: 32px; width: 460px; pointer-events: none; }
+.dk-pile:not(.dk-grown) .rv-sheet { position: relative; z-index: 2; }
 .dk-pile:not(.dk-grown) .rv-page:not([data-big]) { display: none; }
 .rv-pages { position: relative; display: flex; flex-direction: column; gap: var(--space-24); margin-inline: auto; transform-origin: 0 0; }
 .rv-page { position: relative; container-type: inline-size; flex: none; margin: 0; padding: 0; aspect-ratio: auto; overflow: hidden; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); isolation: isolate; }
@@ -41,7 +43,7 @@
 :root[data-theme='light'] .rv-look > span { background: #fffdf8; color: #2b2417; box-shadow: 0 2px 8px rgb(60 45 20 / 30%); }
 @media (hover: hover) { :root .rv-look:hover > span { background: var(--colour-accent); color: var(--colour-on-accent); scale: 1.08; } }
 @media (prefers-reduced-motion: reduce) { .rv-look > span { transition-property: background-color; } }
-:is(.rv-look, .rv-under, .rv-strip, .rv-foot, .rv-facts, .rv-bar, .rv-skip, .rv-told, .rv-left, .dk-ask-top)[hidden] { display: none; }
+:is(.rv-look, .rv-under, .rv-strip, .rv-foot, .rv-facts, .rv-bar, .rv-skip, .rv-told, .rv-over > *, .rv-left, .dk-ask-top)[hidden] { display: none; }
 
 /* ---- the question ---- */
 /* The card's tone over the wood's, so that the edges of the pile do not show through it. */
@@ -59,18 +61,32 @@
 .rv-answers > :is(.rv-chips, .rv-field, .rv-acts) { display: contents; }
 /* An answer is read before it is pressed, so a long one wraps. */
 .rv-answers .btn { height: auto; min-height: 40px; max-width: 100%; padding-block: var(--space-6); border-radius: 20px; white-space: normal; overflow-wrap: anywhere; }
-.rv-answers > .rv-skip { margin: 0 -8px 0 auto; color: var(--colour-text-secondary); }
 .rv-answers.tall { flex-direction: column; align-items: stretch; margin-top: 24px; }
 .rv-answers.tall .btn { min-height: 48px; border-radius: 24px; font-size: var(--font-size-headline); }
+/* Where an answer was read. Under a mouse its page stands in it, and pointing at it shows the place. */
+.rv-ans { display: contents; }
+.rv-p { flex: none; align-self: center; font-size: var(--font-size-footnote); font-weight: var(--font-weight-regular); font-variant-numeric: tabular-nums; opacity: .72; }
+.rv-see { display: none; }
+@media (hover: hover) { .rv-ans > .btn:not(.primary):is(:hover, :focus-visible) { background-color: var(--colour-accent-wash-strong); } }
+/* A finger answers with a tap, so looking has a part of its own. */
+@media (hover: none) {
+  .rv-ans.has-place { display: flex; max-width: 100%; }
+  .rv-answers .rv-ans.has-place > .btn { flex: 1 1 auto; min-width: 0; padding-inline: 14px; }
+  .rv-bar .rv-answers .rv-ans.has-place > .btn { border-start-end-radius: 0; border-end-end-radius: 0; }
+  .rv-ans .rv-p { display: none; }
+  .rv-see { position: relative; display: block; flex: none; min-width: 64px; min-height: var(--size-touch); margin-inline-start: 1px; padding: 0 14px 0 12px; border-radius: 0 22px 22px 0; background: var(--colour-fill); font-size: var(--font-size-footnote); font-weight: var(--font-weight-medium); font-variant-numeric: tabular-nums; color: var(--colour-text-secondary); }
+  .rv-see[aria-pressed='true'] { background: var(--colour-accent-wash-strong); color: var(--colour-accent); }
+}
 /* The box in the answers' place. */
 .editing .rv-answers { flex-direction: row; align-items: center; margin-top: 14px; }
 .editing .rv-chips:not(:empty) { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 8px; max-height: calc(30vh / var(--window-scale)); overflow-y: auto; }
 .rv-chips .chip { max-width: 100%; height: auto; min-height: var(--size-control); padding-block: var(--space-6); white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .rv-chips .chip .t { line-height: var(--line-height-snug); }
 .rv-field .field { flex: 1; min-width: 0; height: 40px; }
+.rv-field .field.rv-empty:not(:focus) { color: var(--colour-text-tertiary); }
+.rv-field .field.rv-empty::-webkit-datetime-edit { color: var(--colour-text-tertiary); }
 .editing .rv-answers.tall .btn { min-height: 40px; border-radius: 20px; font-size: var(--font-size-body); }
 .tall .rv-field .field { flex: 1 0 100%; height: 48px; margin-top: 8px; }
-.editing .rv-answers > .rv-skip { display: none; }
 .rv-now { margin-top: 12px; font-size: var(--font-size-footnote); line-height: 1.4; color: var(--colour-text-secondary); overflow-wrap: anywhere; }
 .rv-wrong { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: var(--font-size-callout); line-height: 1.4; color: var(--colour-bad); }
 .rv-wrong p { min-width: 0; overflow-wrap: anywhere; }
@@ -83,6 +99,9 @@
 .rv-given + .rv-given { margin-top: 6px; }
 .rv-given > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rv-given > svg { flex: none; color: var(--colour-ok); }
+/* What was answered before, asked again. */
+.rv-given.was { padding-block: 8px; padding-right: 12px; background: var(--colour-accent-wash); }
+.rv-given.was > svg { color: var(--colour-accent); }
 .dk-col .rv-given + .rv-given { margin-top: 6px; }
 .rv-new { margin-top: 10px; font-size: var(--font-size-footnote); line-height: 1.4; color: var(--colour-text-secondary); overflow-wrap: anywhere; }
 /* It stays in the page while empty, so that what comes into it is read out. */
@@ -90,7 +109,6 @@
 .rv-hold { min-height: 40px; }
 /* The other collections, as folders to press. */
 .rv-shelf { display: grid; flex: 1 0 100%; order: 2; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0 -8px; }
-.rv-answers > .rv-skip { order: 1; }
 /* In a column a share of the whole would be of its height. */
 .tall .rv-shelf, .tall .rv-find { flex: none; }
 /* A name stops at two lines, and the height takes three rows of them, so that no name is cut at the foot. */
@@ -107,9 +125,18 @@
 .rv-key .field { flex: 1 0 100%; min-width: 0; height: 40px; }
 .tall .rv-key .field { height: 48px; }
 .rv-hint { flex: 1 0 100%; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); }
-/* Which page of a long paper is on show. */
-.rv-pageno { position: absolute; bottom: 16px; left: 50%; z-index: 2; display: flex; align-items: center; gap: 4px; translate: -50% 0; padding: 4px; border-radius: 24px; background: var(--glass-tint-solid); box-shadow: var(--glass-edge), var(--elevation-float); font-size: var(--font-size-footnote); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rv-pageno[hidden], .dk-pile:not(.dk-grown) .rv-pageno { display: none; }
+/* Which page of a long paper is on show, and what is known of the place looked at. On the desk they hang on the paper's
+   top edge, as the button that opens it does; grown they float over the foot of the pages. */
+.rv-over { position: absolute; left: 0; right: 0; top: -13px; z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+.rv-over > * { pointer-events: auto; background: #3a332c; color: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / 40%); font-size: var(--font-size-footnote); }
+:root[data-theme='light'] .rv-over > * { background: #fffdf8; color: #2b2417; box-shadow: 0 2px 8px rgb(60 45 20 / 30%); }
+.rv-pageno { display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 2px; border-radius: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rv-pageno .icon-btn { width: 32px; height: 32px; color: inherit; }
+.rv-pageno .icon-btn:disabled { opacity: var(--opacity-disabled); }
+.rv-unsure { max-width: calc(100% - 32px); padding: 7px 14px; border-radius: 16px; line-height: 1.3; text-align: center; }
+.dk-grown .rv-over { top: auto; bottom: 16px; flex-direction: column-reverse; }
+.dk-grown .rv-pageno { height: 44px; padding: 0 4px; border-radius: 22px; }
+.dk-grown .rv-pageno .icon-btn { width: 36px; height: 36px; }
 .rv-bar[aria-busy='true'] .rv-answers, .rv-skip[aria-busy] { opacity: var(--opacity-disabled); }
 /* Asked before what is typed is lost. */
 .rv-leave { margin-top: 20px; padding: 16px; border-radius: 16px; background: var(--colour-accent-wash); font-size: var(--font-size-callout); line-height: 20px; }
@@ -125,6 +152,10 @@
 .rv-stage > .wait { position: absolute; inset: 0; display: grid; place-content: center; }
 /* The pages keep their own place as they load, the same way in every browser. */
 .dk-grown .rv-sheet { position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain; overflow-anchor: none; padding: 36px 0 60px; scrollbar-width: none; will-change: transform; }
+/* Closer than its room it moves under a finger both ways. */
+.dk-grown .rv-sheet.close { overflow-x: auto; touch-action: pan-x pan-y pinch-zoom; }
+.dk-grown .rv-stage:has(> .close) { touch-action: pan-x pan-y pinch-zoom; }
+.dk-grown .rv-sheet.close .rv-pages { margin-inline: 16px; }
 .dk-grown .rv-sheet::-webkit-scrollbar { display: none; }
 .dk-grown .rv-pages { width: min(640px, 100% - 56px); }
 .rv-bar.dk-col { min-height: 0; overflow: hidden; }
@@ -134,6 +165,11 @@
 .rv-facts a { color: inherit; text-decoration-line: underline; text-decoration-thickness: 1px; text-decoration-color: var(--colour-text-tertiary); text-underline-offset: 3px; }
 @media (hover: hover) { .rv-facts a:hover { text-decoration-color: currentColor; } }
 .rv-foot { display: flex; flex: none; justify-content: space-between; margin: 20px -14px 0; }
+.dk-ask .rv-foot { margin: 6px -14px -12px; }
+.dk-ask .rv-foot .btn { color: var(--colour-text-secondary); }
+@media (hover: hover) { .dk-ask .rv-foot .btn:hover { color: var(--colour-text-primary); } }
+/* Nothing to go back to leaves "Skip" where it always stands. */
+.dk-ask .rv-back:disabled { visibility: hidden; }
 .rv-told { display: none; }
 .rv-strip { position: absolute; top: 24px; right: 84px; z-index: 3; display: flex; align-items: center; gap: 8px; width: 280px; height: 40px; }
 .rv-pip { position: relative; flex: none; width: 28px; border-radius: 3px; transition: translate var(--duration-quick) var(--easing-spring); }
@@ -163,9 +199,8 @@
 /* ---- one column: grown it is the whole screen, the question at its foot ---- */
 @media (width < 900px) {
   .rv-stage, .rv-under > div, .rv-look { top: 26px; width: calc(100% - 28px); }
-  /* On one line Skip takes what is left; on a line of its own, the answers above share the whole width. */
-  .dk-ask:not(.editing) .rv-answers:has(> .rv-skip:not([hidden])) > * > .btn:not(.rv-skip) { flex: 1 1 auto; }
-  .dk-ask .rv-answers > .rv-skip { flex: 999 0 auto; justify-content: flex-end; }
+  /* Two stand in a row where both fit in halves of it, else each has its own. */
+  .rv-bar:not(.editing) :is(.rv-chips > .btn, .rv-ans:not(.has-place) > .btn, .rv-ans.has-place) { flex: 1 1 auto; min-width: calc(50% - 4px); }
   .rv-look > span { top: -11px; right: -9px; width: 44px; height: 44px; }
   .dk .dk-pile.dk-grown { display: flex; flex-direction: column; height: calc(100% - var(--rv-kb, 0px)); }
   .dk-grown .rv-stage { flex: 1; margin-top: 76px; }
@@ -182,13 +217,14 @@
   .rv-answers.tall .btn { flex: 1 1 auto; min-height: 44px; border-radius: 22px; font-size: var(--font-size-body); }
   .editing .rv-answers.tall .btn { flex: none; min-height: 44px; border-radius: 22px; }
   .rv-foot { margin: 8px -10px 0; }
-  .rv-told:not([hidden]) { display: inline-flex; }
+  .dk-col .rv-told:not([hidden]) { display: inline-flex; }
   .dk-grown:not(.told) .rv-facts { display: none; }
 }
 /* A finger. */
 @media (pointer: coarse) {
   .rv-answers .btn, .rv-chips .chip, .rv-foot .btn, .rv-wrong .btn { min-height: var(--size-touch); }
-  .rv-pageno .icon-btn { width: var(--size-touch); height: var(--size-touch); }
+  .rv-pageno, .dk-grown .rv-pageno { height: var(--size-touch); border-radius: 22px; padding: 0; }
+  .rv-pageno .icon-btn, .dk-grown .rv-pageno .icon-btn { width: var(--size-touch); height: var(--size-touch); }
   .rv-given .btn { min-height: var(--size-touch); }
   .rv-key .field, .rv-find { height: var(--size-touch); font-size: var(--font-size-field-touch); }
   .rv-field .field { height: var(--size-touch); font-size: var(--font-size-field-touch); }

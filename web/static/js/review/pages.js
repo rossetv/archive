@@ -145,27 +145,57 @@ export function mark(sheet, field, value) {
   }
 }
 
+// Lets the pages come from where they were to where they stand.
+function settleIn(pages, was) {
+  if (calm()) return;
+  const zoom = zoomOf(pages);
+  const now = pages.getBoundingClientRect();
+  if (Math.abs(now.width - was.width) > 1 || Math.abs(now.top - was.top) > 1 || Math.abs(now.left - was.left) > 1) {
+    pages.animate([{ transform: `translate(${(was.left - now.left) / zoom}px, ${(was.top - now.top) / zoom}px) scale(${was.width / now.width})` }, { transform: 'none' }],
+      { duration: 250, easing: spring() });
+  }
+}
+
+// How the pages stand, for restore() to put them back so.
+export function standing(sheet) {
+  const pages = sheet.querySelector('.rv-pages');
+  return { style: pages.style.cssText, close: sheet.classList.contains('close'), left: sheet.scrollLeft, top: sheet.scrollTop };
+}
+
+export function restore(sheet, { style, close, left, top }) {
+  const pages = sheet.querySelector('.rv-pages');
+  const was = pages.getBoundingClientRect();
+  pages.style.cssText = style;
+  sheet.classList.toggle('close', close);
+  sheet.scrollTo(left, top);
+  settleIn(pages, was);
+}
+
 // Scrolls to what is in doubt. On a phone a whole page is too small to read, so it also opens close on that
-// part; point false shows the whole page, and a point of the screen goes close there.
-export function frame(sheet, q, { smooth, point } = {}) {
+// part; point false shows the whole page, and a point of the screen goes close there. at: the page to go to for one
+// answer, whose place on it is the one marked.
+export function frame(sheet, q, { smooth, point, at } = {}) {
   const pages = sheet.querySelector('.rv-pages');
   if (!pages) return false;
   const was = smooth && pages.getBoundingClientRect();
   pages.removeAttribute('style');
+  sheet.classList.remove('close');
   const { paddingTop, paddingBottom } = getComputedStyle(sheet);
   const top = parseFloat(paddingTop);
   const free = sheet.clientHeight - top - parseFloat(paddingBottom);
   const edge = sheet.getBoundingClientRect().top;
   const base = pages.getBoundingClientRect();
   // A page still loading shows no mark, so none of its marks says where to look yet.
-  const target = pages.querySelector(`[data-page="${doubtPage(q)}"]`);
-  const marks = target?.matches('.loading') ? [] : [...pages.querySelectorAll('.rv-page:not(.loading) .rv-mark')].filter((m) => m.dataset.field === q.field);
+  const page = at ?? doubtPage(q);
+  const target = pages.querySelector(`[data-page="${page}"]`);
+  const marks = target?.matches('.loading') ? [] : [...pages.querySelectorAll('.rv-page:not(.loading) .rv-mark')]
+    .filter((m) => m.dataset.field === q.field && (!at || m.parentNode === target && m.matches('.cur')));
   let box = null;
   if (point) box = { l: point.x - 1, r: point.x + 1, t: point.y - 1, b: point.y + 1 };
   else if (marks.length) {
     // Only the marks on one page: a box across pages would be too big to show close.
-    const page = (marks.find((m) => m.parentNode === target) ?? marks[0]).parentNode;
-    const rects = marks.filter((m) => m.parentNode === page).map((m) => m.getBoundingClientRect());
+    const on = (marks.find((m) => m.parentNode === target) ?? marks[0]).parentNode;
+    const rects = marks.filter((m) => m.parentNode === on).map((m) => m.getBoundingClientRect());
     box = { l: Math.min(...rects.map((r) => r.left)), r: Math.max(...rects.map((r) => r.right)), t: Math.min(...rects.map((r) => r.top)), b: Math.max(...rects.map((r) => r.bottom)) };
   }
   // What is measured on screen is that much more than what is set inside.
@@ -176,9 +206,10 @@ export function frame(sheet, q, { smooth, point } = {}) {
   if (k > 1) {
     const centre = ((box.l + box.r) / 2 - base.left) / zoom * k;
     const width = base.width / zoom * k;
-    const x = Math.max(sheet.clientWidth - 16 - width, Math.min(16, sheet.clientWidth / 2 - centre));
+    // Closer than its room it is moved about by a finger, in both directions.
+    sheet.classList.add('close');
     pages.style.setProperty('width', width + 'px');
-    pages.style.setProperty('margin-left', x + 'px');
+    sheet.scrollLeft = 16 + centre - sheet.clientWidth / 2;
   }
   if (point === false) sheet.scrollTop = 0;
   else if (box) {
@@ -186,15 +217,9 @@ export function frame(sheet, q, { smooth, point } = {}) {
     const fits = !phone() && (box.b - edge) / zoom + sheet.scrollTop < sheet.clientHeight - 60;
     sheet.scrollTop = fits ? 0 : Math.max(0, middle - sheet.clientHeight / 3);
   } else {
-    sheet.scrollTop = target && doubtPage(q) > 1 ? target.offsetTop - 4 : 0;
+    sheet.scrollTop = target && page > 1 ? target.offsetTop - 4 : 0;
   }
-  if (smooth && !calm()) {
-    const now = pages.getBoundingClientRect();
-    if (Math.abs(now.width - was.width) > 1 || Math.abs(now.top - was.top) > 1) {
-      pages.animate([{ transform: `translate(${(was.left - now.left) / zoom}px, ${(was.top - now.top) / zoom}px) scale(${was.width / now.width})` }, { transform: 'none' }],
-        { duration: 250, easing: spring() });
-    }
-  }
+  if (smooth) settleIn(pages, was);
   return k > 1;
 }
 
@@ -243,14 +268,16 @@ export function gestures(stage, { active, canBack, next, back, tap }) {
   // A second finger anywhere makes it a pinch, not a swipe or a tap.
   const second = (e) => { if (e.pointerType === 'touch' && !e.isPrimary) end({ type: 'pointercancel' }); };
   stage.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' || !e.isPrimary || !active()) return;
+    // The buttons that lie over the pages are pressed, and nothing more.
+    if (e.pointerType === 'mouse' || !e.isPrimary || !active() || e.target.closest('.rv-over')) return;
     g = { x: e.clientX, y: e.clientY, t: e.timeStamp, dx: 0, on: false, el: stage.querySelector('.rv-sheet') };
     addEventListener('pointerdown', second, true);
   });
   stage.addEventListener('pointermove', (e) => {
     if (!g || !e.isPrimary) return;
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
-    if (!g.on && !zoomed() && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3) { g.on = true; stage.setPointerCapture(e.pointerId); }
+    // A page shown closer than its room is moved about by the finger; another paper comes once it is whole again.
+    if (!g.on && !zoomed() && !g.el?.matches('.close') && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3) { g.on = true; stage.setPointerCapture(e.pointerId); }
     if (!g.on) return;
     g.dx = dx;
     g.el.style.transform = `translateX(${(dx > 0 && !canBack() ? dx * 0.2 : dx) / zoomOf(g.el)}px)`;

@@ -275,13 +275,9 @@ function giveBack({ kind, part, params, opener, name }) {
   const from = part?.from(params, within);
   const to = can(opener) || (name && can(within.querySelector(`[data-f="${CSS.escape(name)}"]`)))
     || (from && (from.matches(REACHABLE) ? can(from) : [...from.querySelectorAll(REACHABLE)].find(can)))
-    || (kind === 'pile' && (can(mine.pile.querySelector('.rv-look')) || fileButton())) || top?.box || heading();
+    || (kind === 'pile' && can(mine.pile.querySelector('.rv-look'))) || top?.box || heading();
   to.focus({ preventScroll: true });
 }
-
-// "File…" of the envelope that has taken the pile's place. It only opens the email, so an Enter meant for something
-// else gives nothing away.
-const fileButton = () => (A.st.stands === 'letters' ? A.st.desk.querySelector('.dk-main [data-f="mfile"]') : null);
 
 // Where the keyboard goes when nothing that opened or held it is left: never to an answer, which an Enter meant
 // for something else would give.
@@ -520,7 +516,7 @@ function draw(asked) {
   rest();
   if (retried) heading().focus({ preventScroll: true });
   // What the keyboard was on has gone, such as an envelope somebody else has settled.
-  if (inMain && !mine.grown.length && (document.activeElement === document.body || !document.activeElement?.getClientRects().length)) (fileButton() ?? heading()).focus({ preventScroll: true });
+  if (inMain && !mine.grown.length && (document.activeElement === document.body || !document.activeElement?.getClientRects().length)) heading().focus({ preventScroll: true });
   for (const view of [...mine.grown]) view.part?.refresh(data);
 }
 

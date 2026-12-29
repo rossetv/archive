@@ -138,6 +138,9 @@ export function shown(field, value) {
   return field === 'title' ? 'Untitled' : `No ${wordFor(field)}`;
 }
 
+// By its first letter, but for those that sound as “you” and “one” do.
+const withArticle = (word) => `${/^[aeiou]/i.test(word) && !/^(uni([^nm]|$)|use|usu|eu|one\b)/i.test(word) ? 'an' : 'a'} ${word}`;
+
 export function said(title, picks) {
   const fields = Object.keys(picks);
   const [field] = fields;
@@ -146,7 +149,7 @@ export function said(title, picks) {
   if (fields.length !== 1) return fields.length ? named : 'Filed as it is';
   if (field === 'date') return value ? `Filed under ${longDate(value)}` : 'Filed without a date';
   if (field === 'sender') return value ? `Filed from ${value}` : 'Filed without a sender';
-  if (field === 'type' && value) return `Filed as a ${value.toLowerCase()}`;
+  if (field === 'type' && value) return `Filed as ${withArticle(value.toLowerCase())}`;
   return named;
 }
 

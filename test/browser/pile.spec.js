@@ -732,6 +732,30 @@ test('a scroll of the grown pile that is told of after it has been left does not
   await sheet.evaluate((el) => el.dispatchEvent(new Event('scroll')));
 });
 
+test('"Next page" pressed while a tap’s zoom is still moving goes to the top of the next page', async ({ page, standin }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await standin.control('/ai', { mode: 'error400' });
+  const buffer = fs.readFileSync(path.join(standin.info.samples, 'born-digital-12pages.pdf'));
+  const added = await page.request.post('/api/documents', { headers: headers(standin), multipart: { files: { name: 'long.pdf', mimeType: 'application/pdf', buffer } } });
+  const [{ document_id: id }] = (await added.json()).results;
+  await filed(page, id);
+  await asks(page, id, { field: 'title' });
+  await rows(page, (docs) => docs.filter((d) => d.id === id));
+  await page.goto('/#/review');
+  await readIt(page);
+  await expect(page.locator('.rv-page[data-page="1"]:not(.loading), .rv-page[data-page="2"]:not(.loading)')).toHaveCount(2);
+  // The tap and the press in one go, so that the zoom has only just begun.
+  await page.locator('.rv-sheet').evaluate((el) => {
+    const at = el.getBoundingClientRect();
+    for (const type of ['pointerdown', 'pointerup']) {
+      el.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerType: 'touch', clientX: at.left + at.width / 2, clientY: at.top + 120 }));
+    }
+    document.querySelector('[aria-label="Next page"]').click();
+  });
+  // How far under the top of the screen the second page comes to rest.
+  await expect.poll(() => page.locator('.rv-sheet').evaluate((el) => Math.round(el.querySelector('[data-page="2"]').getBoundingClientRect().top - el.getBoundingClientRect().top))).toBe(16);
+});
+
 test('a second Enter at once on what makes the paper larger files nothing', async ({ page, standin }) => {
   await papers(page, standin, 2);
   const sent = answers(page);

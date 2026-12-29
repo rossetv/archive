@@ -589,7 +589,8 @@ function turnPage(by) {
   const to = el?.querySelectorAll('.rv-page')[V.at + by];
   if (!to) return;
   V.scrolled = true;
-  el.scrollTo({ top: el.scrollTop + (rect(to).top - rect(el).top) / zoomOf(el) - 16, behavior: calm() ? 'auto' : 'smooth' });
+  // Not where the pages are drawn, which is elsewhere while a zoom is moving.
+  el.scrollTo({ top: to.offsetParent.offsetTop + to.offsetTop - 16, behavior: calm() ? 'auto' : 'smooth' });
 }
 
 // Shows on the page which value is meant.

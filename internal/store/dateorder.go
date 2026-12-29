@@ -139,7 +139,23 @@ type dateQuestion struct {
 	date  string // as the document has it
 	print figureDate
 	shown orders
-	asked bool // a person was asked it
+	said  orders // as which the document has the date in words or in ISO form too
+	asked bool   // a person was asked it
+}
+
+// spelled reports whether a page has the date in words or in ISO form.
+func spelled(pages []string, date string) bool {
+	d, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		return false
+	}
+	want := wholeword.Prepare(append(slices.DeleteFunc(dateForms(d), func(form string) bool {
+		return !strings.ContainsFunc(form, unicode.IsUpper)
+	}), date))
+	return slices.ContainsFunc(pages, func(page string) bool {
+		_, _, ok := wholeword.New(page).FindAny(want)
+		return ok
+	})
 }
 
 // swapped is the date with its day and month exchanged, where that is another date.
@@ -185,6 +201,7 @@ func (e *editor) readQuestion(d *docState) (*dateQuestion, error) {
 		return nil, nil
 	}
 	q.shown = shownBy(dates, q.print.form)
+	q.said = orders{dayFirst: spelled(pages, q.print.read(true)), monthFirst: spelled(pages, q.print.read(false))}
 	return q, nil
 }
 
@@ -286,8 +303,12 @@ func (e *editor) tookBack(id int64) (yes bool, err error) {
 }
 
 // fileInOrder files d, which waits only for q, with the date read in the order
-// given. Undoing its one entry asks again.
+// given. Undoing its one entry asks again. One whose words say the opposite is
+// left waiting; words that agree settle nothing, as they may be of another date.
 func (e *editor) fileInOrder(d *docState, q *dateQuestion, dayFirst bool, because string) error {
+	if q.said.has(!dayFirst) {
+		return nil
+	}
 	date, field := q.print.read(dayFirst), "confirmed"
 	if date == q.date {
 		if err := e.markReady(d.id); err != nil {

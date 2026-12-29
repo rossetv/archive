@@ -291,6 +291,36 @@ func TestAFormWithOneWordAgainstItIsAlwaysAskedAbout(t *testing.T) {
 	}
 }
 
+func TestAPaperWhoseWordsSayTheOppositeIsLeftWaiting(t *testing.T) {
+	for name, tc := range map[string]struct{ says, words, want string }{
+		"in words":                       {february, "Meeting of 2 April 2022", waitsApril},
+		"month first in words":           {february, "April 2nd, 2022", waitsApril},
+		"in ISO form":                    {february, "Printed 2022-04-02", waitsApril},
+		"against the other order":        {april, "Meeting of 4 February 2022", waitsApril},
+		"agreeing words stop nothing":    {february, "Meeting of 4 February 2022", isFebruary},
+		"another date in words does not": {february, "Meeting of 3 April 2022", isFebruary},
+		"nor part of a longer number":    {february, "Ref 2022-04-021", isFebruary},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := dated(t)
+			text := stampLine + "\n" + tc.words
+			stamped(t, s, 102, april, text)
+			answer(t, s, boss, stamped(t, s, 101, april, stampLine), tc.says)
+			if now := filedNow(t, s, 102); now != tc.want {
+				t.Errorf("filed along it is %q, want %q", now, tc.want)
+			}
+			if now := arrives(t, s, stamped(t, s, 103, april, text)); now != tc.want {
+				t.Errorf("a later paper is %q, want %q", now, tc.want)
+			}
+		})
+	}
+	// Nor does another date of its own in the same form file it against its words.
+	s := dated(t)
+	if now := arrives(t, s, stamped(t, s, 102, april, stampLine+"\nRECEIVED 15/02/2022 by post\nMeeting of 2 April 2022")); now != waitsApril {
+		t.Errorf("shown one order and told the other it is %q", now)
+	}
+}
+
 func TestOnlyAPersonsAnswerToTheQuestionIsLearnt(t *testing.T) {
 	ctx := context.Background()
 	claude := boss

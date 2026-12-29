@@ -143,6 +143,7 @@ test.describe('a second press that comes at once', () => {
       await atOnce(page, () => press(keep(page), page));
       await expect(bar(page)).toContainText('The top is cut off');
       // Long enough for a second answer to have been saved.
+      await page.waitForTimeout(500);
       await read_it(page);
       expect((await read(page, id)).status).toBe('needs');
       await press(keep(page), page);
@@ -1015,6 +1016,7 @@ test('Skip is marked busy while the next document has not been read', async ({ p
   await rows(page, (docs) => docs.filter((d) => [first, second].includes(d.id)));
   const release = await hold(page, `**/api/documents/${second}`, 'GET');
   await page.goto(`/#/review/${first}`);
+  await read_it(page);
   await button(bar(page), 'Skip').click();
   await expect(button(bar(page), 'Skip')).toHaveAttribute('aria-busy', 'true');
   release();

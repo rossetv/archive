@@ -348,6 +348,8 @@ test.describe('in Review', () => {
       main().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
     });
     await expect(bar(page)).toContainText('The top is cut off');
+    // Long enough for a second answer to have been saved.
+    await page.waitForTimeout(500);
     await ready(page);
     expect((await read(page, id)).status).toBe('needs');
     await keep(page).click();
@@ -638,6 +640,7 @@ test.describe('in Review, an answer that had gone through and leaves more to ask
     await ready(page);
     await button(bar(page), 'Skip').click();
     await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    await ready(page);
     await page.keyboard.press('ArrowLeft');
     await expect(bar(page)).toContainText('already sorted out');
     await expect(toast(page)).not.toContainText('Filed', SOON);

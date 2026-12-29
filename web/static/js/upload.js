@@ -261,6 +261,10 @@ async function ask(answered) {
     if (mine !== era) return;
     const found = open.map((r) => [r, docs.find((d) => d.id === r.id)]).filter(([, d]) => d);
     const news = found.filter(([r, d]) => d.in_trash || d.unseen || stateOf(d) !== r.state || Boolean(d.queued) !== Boolean(r.queued));
+    // Said on the first answer too: a list may have been read while the paper still waited.
+    const turned = found.filter(([r, d]) => d.status === 'processing' && r.queued !== Boolean(d.queued));
+    for (const [r, d] of turned) r.queued = Boolean(d.queued);
+    if (turned.length) dispatchEvent(new CustomEvent('archive:queued', { detail: turned.map(([, d]) => d) }));
     // A new step is movement too, though the tray says nothing of it.
     if (news.length || found.some(([r, d]) => d.step !== r.step)) {
       for (const [r, d] of found) r.step = d.step;

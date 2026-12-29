@@ -159,6 +159,15 @@ test('a double click on the switch turns it once', async ({ page, standin }) => 
   await expect.poll(async () => (await (await page.request.get('/api/settings/confirmations')).json()).on).toBe(false);
 });
 
+test('a saved server can be tested and changed while the emails are off', async ({ page, standin }) => {
+  await saveByApi(page, standin, false);
+  await open(page);
+  await press(page, 'Send me a test');
+  await expect(panel(page).getByRole('button', { name: `Sent to ${ME}.` })).toBeVisible();
+  await press(page, 'Change how they’re sent');
+  await expect(heading(page)).toBeVisible();
+});
+
 test('the emails say what was filed, partly filed and not filed, with links that open', async ({ page, standin }) => {
   await saveByApi(page, standin);
   const arrive = async (mail, subject) => {

@@ -66,11 +66,11 @@ export function confirmations(p, data, toSend) {
     if (!c.public_address) {
       body = said(c.on ? 'Paused. ' : '', 'The emails link to your documents, so Archive needs its address first. ',
         parts.textButton('Set it', () => p.go('signin', 'address')));
-    } else if (c.on) {
+    } else if (c.on || (c.server && c.from)) {
       body = [
-        c.problem && h('p', { class: 'sb-said problem bad' }, failed(c.problem), h('small', null, 'This goes once an email, or a test, gets through.')),
+        c.on && c.problem && h('p', { class: 'sb-said problem bad' }, failed(c.problem), h('small', null, 'This goes once an email, or a test, gets through.')),
         c.server && c.from
-          ? said(`Sent from ${c.from}.`, ' ', parts.textButton('Send me a test', (e) => test(e.currentTarget)), parts.textButton('Change how they’re sent', change))
+          ? said(c.on ? `Sent from ${c.from}.` : `Set up to send from ${c.from}.`,' ', parts.textButton('Send me a test', (e) => test(e.currentTarget)), parts.textButton('Change how they’re sent', change))
           : said('Say how they are sent, and they start. ', parts.textButton('Set it up', () => toSend(true))),
       ];
     }

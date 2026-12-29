@@ -1,8 +1,10 @@
 package attrchange
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 
@@ -19,32 +21,125 @@ import (
 func (s *Service) Undo(ctx context.Context, p authz.Principal, batch string, confirm bool) (Change, error) {
 	var out Change
 	var done bool
-	err := s.write(ctx, p, func(tx *sql.Tx, set attributes.Set) error {
-		c, err := s.scanChange(tx.QueryRowContext(ctx, selectChange+`WHERE c.batch = ?`, batch))
-		if errors.Is(err, sql.ErrNoRows) {
-			return store.ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if !seesEverything(p) && (p.UserID == 0 || c.UserID != p.UserID) {
-			return store.ErrNotFound
-		}
-		out = c.Change
-		if c.Undone && c.Action != actionUndo {
-			return nil
-		}
-		done = true
-		return s.undo(ctx, tx, p, set, c, confirm)
+	err := s.write(ctx, p, func(tx *sql.Tx, set attributes.Set) (err error) {
+		out, done, err = s.undoIn(ctx, tx, p, set, batch, confirm)
+		return err
 	})
 	if err != nil {
 		return Change{}, err
 	}
 	if done {
-		out.Undone, out.CanUndo = true, false
-		s.changed()
+		s.Committed()
 	}
 	return out, nil
+}
+
+// UndoIn is Undo in a transaction already open. The caller runs what Watch
+// returns before committing, and Committed afterwards.
+func (s *Service) UndoIn(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string, confirm bool) (Change, error) {
+	if err := admin(p); err != nil {
+		return Change{}, err
+	}
+	set, err := attributes.Load(ctx, tx)
+	if err != nil {
+		return Change{}, err
+	}
+	out, _, err := s.undoIn(ctx, tx, p, set, batch, confirm)
+	return out, err
+}
+
+// undoIn also reports whether there was anything left to undo.
+func (s *Service) undoIn(ctx context.Context, tx *sql.Tx, p authz.Principal, set attributes.Set, batch string, confirm bool) (Change, bool, error) {
+	c, err := s.scanChange(tx.QueryRowContext(ctx, selectChange+`WHERE c.batch = ?`, batch))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Change{}, false, store.ErrNotFound
+	}
+	if err != nil {
+		return Change{}, false, err
+	}
+	if !seesEverything(p) && (p.UserID == 0 || c.UserID != p.UserID) {
+		return Change{}, false, store.ErrNotFound
+	}
+	if c.Undone && c.Action != actionUndo {
+		return c.Change, false, nil
+	}
+	if err := s.undo(ctx, tx, p, set, c, confirm); err != nil {
+		return Change{}, false, err
+	}
+	c.Undone, c.CanUndo = true, false
+	return c.Change, true, nil
+}
+
+// UndoEditsIn undoes several saves of one attribute, in a transaction already
+// open, as one recorded undo: each setting goes back to what it held before the
+// first of them that changed it. It returns how many it took back. The caller
+// does what UndoIn's does.
+func (s *Service) UndoEditsIn(ctx context.Context, tx *sql.Tx, p authz.Principal, batches []string) (int, error) {
+	if err := admin(p); err != nil {
+		return 0, err
+	}
+	saves, err := s.entries(ctx, tx, batches)
+	if err != nil {
+		return 0, err
+	}
+	if len(saves) == 0 || len(saves) != len(batches) {
+		return 0, store.ErrNotFound
+	}
+	gone := map[int64]bool{}
+	var open []entry
+	for _, c := range saves {
+		switch {
+		case !seesEverything(p) && (p.UserID == 0 || c.UserID != p.UserID):
+			return 0, store.ErrNotFound
+		case c.Action != actionEdit || c.attribute != saves[0].attribute:
+			return 0, refuse("Only saves of one attribute’s settings can be undone as one.")
+		case !c.Undone:
+			open, gone[c.id] = append(open, c), true
+		}
+	}
+	if len(open) == 0 {
+		return 0, nil
+	}
+	f, err := readFacts(ctx, tx, open[len(open)-1].id)
+	if err != nil {
+		return 0, err
+	}
+	var old Patch
+	ids := make([]int64, len(open))
+	// Newest first, so that the oldest has the last word.
+	for i, c := range open {
+		if err := f.stops(c, gone); err != nil {
+			return 0, err
+		}
+		old.takeFrom(c.Old)
+		ids[i] = c.id
+	}
+	a := f.attribute(saves[0].attribute)
+	if err := s.unedit(ctx, tx, f.set, a, old); err != nil {
+		return 0, err
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE attribute_changes SET undone_at = ? WHERE id IN (SELECT value FROM json_each(?))`, s.now().Unix(), string(list)); err != nil {
+		return 0, err
+	}
+	a.Name = open[len(open)-1].Name
+	return len(open), s.record(ctx, tx, p, store.NewBatch(), actionUndo, a, nil, 0, nil, &Patch{Undid: actionEdit})
+}
+
+// takeFrom overwrites what of p an earlier edit has its own value for.
+func (p *Patch) takeFrom(earlier Patch) {
+	p.Name = cmp.Or(earlier.Name, p.Name)
+	p.Rule = cmp.Or(earlier.Rule, p.Rule)
+	p.On = cmp.Or(earlier.On, p.On)
+	p.Ask = cmp.Or(earlier.Ask, p.Ask)
+	p.Everywhere = cmp.Or(earlier.Everywhere, p.Everywhere)
+	p.Collections = cmp.Or(earlier.Collections, p.Collections)
+	if earlier.OnRows != nil {
+		p.OnRows, p.RowsFrom = earlier.OnRows, earlier.RowsFrom
+	}
 }
 
 func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, set attributes.Set, c entry, confirm bool) error {

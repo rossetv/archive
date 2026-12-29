@@ -163,7 +163,7 @@ func (s *Service) changes(ctx context.Context, p authz.Principal, which string, 
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, err
 	}
-	tell := s.teller(ctx, p)
+	tell := s.teller(ctx, s.DB.R, p)
 	out := []Change{}
 	for _, e := range entries {
 		c, err := tell(e)
@@ -177,7 +177,7 @@ func (s *Service) changes(ctx context.Context, p authz.Principal, which string, 
 
 // teller gives a change as p is to be told of it: somebody else's names no
 // account that p does not know.
-func (s *Service) teller(ctx context.Context, p authz.Principal) func(entry) (Change, error) {
+func (s *Service) teller(ctx context.Context, q reader, p authz.Principal) func(entry) (Change, error) {
 	known := map[string]map[int64]store.Account{}
 	kinds := map[string]kindInfo{}
 	return func(e entry) (Change, error) {
@@ -188,7 +188,7 @@ func (s *Service) teller(ctx context.Context, p authz.Principal) func(entry) (Ch
 		var err error
 		k, ok := kinds[c.Kind]
 		if !ok {
-			if k, err = find(ctx, s.DB.R, c.Kind); err != nil {
+			if k, err = find(ctx, q, c.Kind); err != nil {
 				return c, err
 			}
 			kinds[c.Kind] = k
@@ -199,6 +199,7 @@ func (s *Service) teller(ctx context.Context, p authz.Principal) func(entry) (Ch
 		// Somebody who does not view every collection is listed no change of
 		// another's, so is told no name by undoing one.
 		accounts, ok := known[c.Kind]
+		// Read as last committed, not through q: in an undo of several that is what p was shown.
 		if !ok && seesEverything(p) {
 			if accounts, err = s.accounts(ctx, p, k); err != nil {
 				return c, err
@@ -281,13 +282,26 @@ func (s *Service) Undo(ctx context.Context, p authz.Principal, batch string) (Un
 	}
 	var out Undone
 	err := s.DB.Write(ctx, func(tx *sql.Tx) (err error) {
-		var t touched
-		out, err = s.undo(ctx, tx, p, batch, &t)
-		if err != nil || SeesTrash(p) {
-			return err
-		}
-		return hideTrash(ctx, tx, p, &out, t)
+		out, err = s.UndoIn(ctx, tx, p, batch)
+		return err
 	})
+	if err != nil {
+		return Undone{}, err
+	}
+	return out, nil
+}
+
+// UndoIn is Undo in a transaction already open. Nothing is left to run after the
+// commit.
+func (s *Service) UndoIn(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) (Undone, error) {
+	if !p.Admin() {
+		return Undone{}, ErrForbidden
+	}
+	var t touched
+	out, err := s.undo(ctx, tx, p, batch, &t)
+	if err == nil && !SeesTrash(p) {
+		err = hideTrash(ctx, tx, p, &out, t)
+	}
 	if err != nil {
 		return Undone{}, err
 	}
@@ -317,7 +331,7 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, batch
 	if c.Action == ActionSplit {
 		return out, fmt.Errorf("%w: merge the two accounts to go back", store.ErrInvalid)
 	}
-	tell := s.teller(ctx, p)
+	tell := s.teller(ctx, tx, p)
 	if out.Change, err = tell(c); err != nil {
 		return out, err
 	}

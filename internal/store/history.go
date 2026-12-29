@@ -951,6 +951,18 @@ func (e *editor) sameOrNew(a attributes.Attribute, name string) (nameRef, error)
 	return nameRef{ID: id, Name: name}, err
 }
 
+// UndoIn is Undo in a transaction already open. It returns the document; the
+// caller runs Committed after the commit.
+func (s *Store) UndoIn(ctx context.Context, tx *sql.Tx, p authz.Principal, historyID int64) (int64, error) {
+	if !p.Has(authz.View) {
+		return 0, ErrNotFound
+	}
+	return s.newEditor(ctx, tx, p, "").undoRow(historyID)
+}
+
+// Committed sets to work what the undos of UndoIn or UndoBatchIn left to do.
+func (s *Store) Committed() { s.wake() }
+
 // Undo reverses one edit from a document's history and returns the document, or
 // the zero response when the caller can no longer see it.
 func (s *Store) Undo(ctx context.Context, p authz.Principal, historyID int64) (api.DocumentResponse, error) {
@@ -959,7 +971,7 @@ func (s *Store) Undo(ctx context.Context, p authz.Principal, historyID int64) (a
 	}
 	var doc int64
 	err := s.db.Write(ctx, func(tx *sql.Tx) (err error) {
-		doc, err = s.newEditor(ctx, tx, p, "").undoRow(historyID)
+		doc, err = s.UndoIn(ctx, tx, p, historyID)
 		return err
 	})
 	if err != nil {

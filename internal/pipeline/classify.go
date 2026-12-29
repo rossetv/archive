@@ -372,7 +372,9 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 			unsure[q.Field] = true
 			// The one known account a document prints is its account, whatever the model doubted.
-			return slices.ContainsFunc(cases, func(c accountCase) bool { return c.x.Key == q.Field && len(c.known) == 1 })
+			return slices.ContainsFunc(cases, func(c accountCase) bool {
+				return c.x.Key == q.Field && len(c.known) == 1 && !c.elsewhere(res.Values[q.Field].IDs)
+			})
 		})
 		// An odd answer only matters when no date that can be true is stored.
 		kept := cur.date.Valid && classify.PlausibleDate(cur.date.String, p.Now())

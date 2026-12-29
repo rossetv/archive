@@ -67,13 +67,14 @@ func sameAccount(a, b string) bool {
 
 // endsIn reports whether number is the account number at the end of iban.
 func endsIn(iban, number string) bool {
-	number = strings.TrimLeft(number, "0")
-	return isIBAN(iban) && len(number) >= 6 && strings.Trim(number, "0123456789") == "" && strings.HasSuffix(iban, number)
+	// The zeros count in the match: an IBAN holds a short number padded with them.
+	return isIBAN(iban) && len(strings.TrimLeft(number, "0")) >= 6 && strings.Trim(number, "0123456789") == "" && strings.HasSuffix(iban, number)
 }
 
 // fits lists the known accounts that id is another writing of, an IBAN for the
 // number at its end or the number for the IBAN, each with its first such ID. Six
-// digits alone may be a sort code, so they are no account.
+// digits alone may be a sort code, so they are no account. A number that fits an
+// IBAN also fits an account holding it with a sort code or more zeros.
 func (b idBook) fits(id string) (out []choice) {
 	x := bare(id)
 	whole := isIBAN(x)
@@ -83,14 +84,26 @@ func (b idBook) fits(id string) (out []choice) {
 			banked[b.owner[idmatch.Norm(known)]] = true
 		}
 	}
-	for _, known := range b.ids {
-		value, y := b.owner[idmatch.Norm(known)], bare(known)
-		ok := len(x) > 6 && endsIn(y, x)
-		if whole {
-			ok = !banked[value] && len(y) > 6 && endsIn(x, y)
-		}
-		if ok && !slices.ContainsFunc(out, func(c choice) bool { return c.value == value }) {
+	add := func(known string) {
+		value := b.owner[idmatch.Norm(known)]
+		if !slices.ContainsFunc(out, func(c choice) bool { return c.value == value }) {
 			out = append(out, choice{value, known})
+		}
+	}
+	for _, known := range b.ids {
+		y := bare(known)
+		if whole && !banked[b.owner[idmatch.Norm(known)]] && len(y) > 6 && endsIn(x, y) || !whole && len(x) > 6 && endsIn(y, x) {
+			add(known)
+		}
+	}
+	if whole || len(out) == 0 {
+		return out
+	}
+	for _, known := range b.ids {
+		y := bare(known)
+		longer := len(y) == len(x)+6 && strings.HasSuffix(y, x) || strings.TrimLeft(y, "0") == strings.TrimLeft(x, "0")
+		if longer && !isIBAN(y) {
+			add(known)
 		}
 	}
 	return out

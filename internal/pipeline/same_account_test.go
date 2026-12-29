@@ -3,10 +3,12 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/idmatch"
 	"github.com/rossetv/archive/internal/store"
@@ -90,6 +92,7 @@ func TestADoubtBetweenTheTwoWritingsOfOneAccountIsNoQuestion(t *testing.T) {
 const (
 	likeIBAN = "GB50 ACME 9988 7712 3456 78" // ends as testIBAN does
 	sixIBAN  = "GB38 ACME 0000 0000 1122 33" // ends in the digits of a sort code
+	zeroIBAN = "GB92 ACME 0000 0098 1234 56" // ends in 00123456 without its zeros
 )
 
 func TestAPaperWithOneWritingOfAKnownAccountJoinsIt(t *testing.T) {
@@ -109,6 +112,9 @@ func TestAPaperWithOneWritingOfAKnownAccountJoinsIt(t *testing.T) {
 		"a sort code alone":                 {[][]string{{sortIBAN}}, []string{"11-22-33"}, 0, nil},
 		"a sort code that ends an IBAN":     {[][]string{{sixIBAN}}, []string{"11-22-33"}, 0, nil},
 		"a number with another IBAN":        {[][]string{{"12345678", likeIBAN}}, []string{testIBAN}, 0, nil},
+		"zeros before a number":             {[][]string{{zeroIBAN}}, []string{"00123456"}, 0, nil},
+		"an IBAN short of the zeros":        {[][]string{{"00123456"}}, []string{zeroIBAN}, 0, nil},
+		"the number also with a sort code":  {[][]string{{testIBAN}, {"11-22-33 12345678"}}, []string{"12345678"}, 0, []string{testIBAN, "11-22-33 12345678", "12345678"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -199,5 +205,58 @@ func TestAnAccountOutOfSightIsNeitherNamedNorGuessedAt(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestADoubtedNumberOfAnotherAccountThanTheOnePrintedIsAskedAbout(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.account(t, "AE-20417")
+	e.account(t, testIBAN)
+	e.fake.set("account", idAnswer("12345678", "AE-20417"))
+	e.fake.set("doubts", []any{anID{"field": "account", "why": "It may be the other one", "printed": "", "others": []any{}}})
+	id := e.file(t, "Account 12345678, reference AE-20417")
+	e.status(t, id, "needs_look")
+	if got := e.held(t, id, "account"); got != "" {
+		t.Errorf("filed on %q", got)
+	}
+}
+
+func TestUndoTakesBackAnIBANThatAPaperTaught(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	s := store.New(e.db)
+	ctx := context.Background()
+	// The account is the person's own making: their undo is to drop it again.
+	e.fake.set("account", idAnswer(""))
+	first := e.file(t, "A letter")
+	if _, err := s.Edit(ctx, e.alex, first, api.PatchRequest{Attributes: map[string]api.AttributeChange{"account": {IDs: []string{"12345678"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.set("account", idAnswer(testIBAN))
+	taught := e.file(t, "Account "+testIBAN)
+
+	undo := func(doc int64) {
+		t.Helper()
+		var entry int64
+		if _, err := fmt.Sscan(e.str(t, `SELECT MAX(id) FROM history WHERE document_id = ? AND field = 'account'`, doc), &entry); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Undo(ctx, e.alex, entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := func() string {
+		return e.str(t, `SELECT COALESCE((SELECT group_concat(shown) FROM attribute_ids), '')`)
+	}
+	undo(taught)
+	if got := ids(); got != "12345678" {
+		t.Errorf("IDs after the paper's undo = %q", got)
+	}
+	undo(first)
+	if got := ids(); got != "" {
+		t.Errorf("IDs after both undos = %q", got)
 	}
 }

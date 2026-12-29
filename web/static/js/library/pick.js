@@ -573,6 +573,8 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
     more && [h('div', { class: 'm-sep' }), h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); more.fn(); } }, icon('plus', 's'), h('span', null, more.label))]);
   let timer;
   let latest = 0;
+  let drawn = null; // the text the rows stand for
+  let enter = 0; // the Enter that may still choose: typing or another Enter ends it
   const hit = (lead, label, count, fn) => h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); fn(); } },
     lead, h('span', null, label), counts && count != null && h('span', { class: 'c' }, fmtN(count)));
   const account = a.kind === 'id';
@@ -585,13 +587,17 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
     try {
       values ||= (await M.ctx.api.get(`/api/values/${a.key}?q=${encodeURIComponent(typed)}`)).values || [];
     } catch (err) {
+      if (mine !== latest) return;
+      drawn = null;
       return put(out, h('p', { class: 'm-title' }, err.message));
     }
     if (mine !== latest || !head.isConnected) return;
     if (account) values = values.filter((v) => v.ids?.length);
     if (rows) values = values.filter((v) => v.name.toLowerCase().includes(typed.toLowerCase()));
-    const fresh = create && (account ? bare(typed) : typed) && !values.some((v) => (account ? v.ids.some((id) => bare(id) === bare(typed)) : sameName(v.name, typed)));
-    values = [...values].sort((x, y) => y.count - x.count);
+    const exact = (v) => (account ? v.ids.some((id) => bare(id) === bare(typed)) : sameName(v.name, typed));
+    const fresh = create && (account ? bare(typed) : typed) && !values.some(exact);
+    // What was typed stands first: Enter takes the first, sooner than it can be read.
+    values = [...values].sort((x, y) => (typed ? exact(y) - exact(x) : 0) || y.count - x.count);
     if (!typed && top) values = values.slice(0, top);
     const row = (v) => {
       if (!account) return hit(picture?.(v), v.name, v.count, () => choose(v.id, v.name));
@@ -604,16 +610,27 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
     put(out, values.map(row),
       fresh && hit(icon('plus', 's'), `Add “${typed}”`, null, () => create(typed)),
       !values.length && !fresh && h('p', { class: 'm-title' }, typed ? 'Nothing matches.' : 'Nothing yet.'));
+    drawn = typed;
     raise(anchorEl);
   };
+  // The list trails the typing, so rows drawn for other text are drawn again before one is taken.
+  const takeFirst = async () => {
+    const typed = input.value.trim();
+    if (!typed) return;
+    clearTimeout(timer);
+    const mine = ++enter;
+    if (drawn !== typed) await fill();
+    // A menu that has closed stays a moment while it fades.
+    if (mine === enter && drawn === typed && head.isConnected && !head.closest('.leaving')) out.querySelector('button')?.click();
+  };
   if (input) {
-    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(fill, 150); });
+    input.addEventListener('input', () => { enter++; clearTimeout(timer); timer = setTimeout(fill, 150); });
     input.addEventListener('keydown', (e) => {
       // Enter takes the first that was found. Tab stays in the menu, which has no row for the arrows to go to until the values have come.
       if (e.key === 'Tab' || (e.key.startsWith('Arrow') && !head.parentElement.querySelector('.m-item'))) e.stopPropagation();
       if (e.key === 'Enter') {
         e.preventDefault();
-        if (input.value.trim()) out.querySelector('button')?.click();
+        takeFirst();
       }
     });
   }

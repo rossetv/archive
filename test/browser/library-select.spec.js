@@ -617,3 +617,120 @@ for (const [what, paged] of [['what is loaded', false], ['more than is loaded', 
     await expect.poll(() => sent[0]?.ids.length).toBe(count);
   });
 }
+
+test.describe('Enter before the list has caught up with what was typed', () => {
+  const TAGS = [{ id: 1, name: 'Taxes', count: 9 }, { id: 2, name: 'Car insurance', count: 5 }, { id: 3, name: 'Car', count: 1 }];
+
+  // The tag list, holding the answer for `slow` until it is let go; a status fails the answer instead.
+  const tags = async (page, slow, { status = 200, once = false } = {}) => {
+    let holding = true;
+    let release;
+    const held = new Promise((r) => { release = r; });
+    await page.route('**/api/values/tag**', async (route) => {
+      const q = new URL(route.request().url()).searchParams.get('q');
+      const late = q === slow && holding;
+      if (late) {
+        holding = !once;
+        await held;
+      }
+      if (late && status !== 200) return route.fulfill({ status, json: { error: 'The list did not come' } });
+      return route.fulfill({ json: { values: TAGS.filter((t) => t.name.toLowerCase().includes(q.toLowerCase())) } });
+    });
+    // Answered, and everything that waited for the answer has run.
+    return async () => {
+      const answered = page.waitForResponse((r) => new URL(r.url()).searchParams.get('q') === slow);
+      release();
+      await (await answered).finished();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    };
+  };
+  const tagField = async (page) => {
+    await open(page);
+    await pickCards(page, 0);
+    await button(page, 'Tag').click();
+    await expect(item(page, 'Taxes')).toBeVisible();
+    return page.getByRole('searchbox', { name: 'New tag' });
+  };
+
+  test('the name typed is given, once however often Enter is pressed', async ({ page }) => {
+    const answer = await tags(page, 'Zebra');
+    const field = await tagField(page);
+    await field.fill('Zebra');
+    await field.press('Enter');
+    await field.press('Enter');
+    await answer();
+    await expect.poll(() => sent).toMatchObject([{ op: 'add_tag', value: { name: 'Zebra' } }]);
+  });
+
+  test('a tag of exactly the typed name is taken before a commoner one that holds it', async ({ page }) => {
+    const answer = await tags(page, 'car');
+    const field = await tagField(page);
+    await field.fill('car');
+    await field.press('Enter');
+    await answer();
+    await expect.poll(() => sent).toMatchObject([{ op: 'add_tag', value: { id: 3 } }]);
+  });
+
+  test('nothing is chosen where the field has changed since, even back again', async ({ page }) => {
+    const answer = await tags(page, 'Zebra', { once: true });
+    const field = await tagField(page);
+    await field.fill('Zebra');
+    await field.press('Enter');
+    await field.fill('Yak');
+    await expect(item(page, 'Add “Yak”')).toBeVisible();
+    await field.fill('Zebra');
+    await expect(item(page, 'Add “Zebra”')).toBeVisible();
+    await answer();
+    expect(sent).toEqual([]);
+  });
+
+  test('nothing is chosen once the menu has closed', async ({ page }) => {
+    const answer = await tags(page, 'Zebra');
+    const field = await tagField(page);
+    await field.fill('Zebra');
+    await field.press('Enter');
+    await page.locator('.menu-layer').click({ position: { x: 5, y: 5 } });
+    await answer();
+    expect(sent).toEqual([]);
+  });
+
+  test('a list that does not come is said, and nothing is chosen', async ({ page, expectError }) => {
+    expectError(500, '/api/values/tag');
+    const answer = await tags(page, 'Zebra', { status: 500 });
+    const field = await tagField(page);
+    await field.fill('Zebra');
+    await field.press('Enter');
+    await answer();
+    await expect(menu(page)).toContainText('The list did not come');
+    expect(sent).toEqual([]);
+  });
+
+  test('a late failure of an earlier search leaves the list that came after it', async ({ page, expectError }) => {
+    expectError(500, '/api/values/tag');
+    const answer = await tags(page, 'Zebra', { status: 500 });
+    const field = await tagField(page);
+    const asked = page.waitForRequest((r) => new URL(r.url()).searchParams.get('q') === 'Zebra');
+    await field.fill('Zebra');
+    await asked;
+    await field.fill('Yak');
+    await expect(item(page, 'Add “Yak”')).toBeVisible();
+    await answer();
+    await expect(item(page, 'Add “Yak”')).toBeVisible();
+  });
+
+  test('taking off takes nothing that does not match what was typed', async ({ page }) => {
+    const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+    const tagged = documents.find((d) => d.tags?.length);
+    await open(page);
+    await run(page, 'start');
+    await page.locator(`.l-open .l-card[data-id="${tagged.id}"]`).click();
+    await button(page, 'More').click();
+    await item(page, 'Remove a tag…').click();
+    await expect(item(page, tagged.tags[0].name)).toBeVisible();
+    const field = menu(page).getByRole('searchbox');
+    await field.fill('Zebra');
+    await field.press('Enter');
+    await expect(menu(page)).toContainText('Nothing matches.');
+    expect(sent).toEqual([]);
+  });
+});

@@ -25,9 +25,39 @@ permissions:
   contents: read
 
 jobs:
+  # A merge's run on main need not repeat the tests its pull request passed, where the trees are the same:
+  # scripts/tested.mjs says what has to be proven. The test jobs run unless this one succeeded and proved it.
+  tested:
+    name: already tested
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+
+    outputs:
+      tested: ${{ steps.look.outputs.tested }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for a run that passed this tree
+        id: look
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BEFORE: ${{ github.event.before }}
+        run: node scripts/tested.mjs
+
   # The Go tests, in parts that run side by side.
   go:
     name: go tests (${{ matrix.part }})
+    needs: tested
+    if: ${{ !cancelled() && !(needs.tested.result == 'success' && needs.tested.outputs.tested == 'true') }}
     runs-on: ubuntu-latest
 
     strategy:
@@ -77,20 +107,23 @@ jobs:
           # shellcheck disable=SC2086
           CGO_ENABLED=0 go test -tags nodynamic,wasm2go -p 4 $packages
 
-  # The required check: it passes only when every part above passed.
+  # The required check: it passes only when every part above passed, or all were proven to have passed before.
   test:
     name: test
-    needs: go
+    needs: [tested, go]
     if: always()
     runs-on: ubuntu-latest
 
     steps:
       - env:
           RESULT: ${{ needs.go.result }}
-        run: test "$RESULT" = success
+          TESTED: ${{ needs.tested.result == 'success' && needs.tested.outputs.tested == 'true' }}
+        run: test "$RESULT" = success || test "$TESTED $RESULT" = "true skipped"
 
   browser:
     name: browser (${{ matrix.project }} ${{ matrix.shard }})
+    needs: tested
+    if: ${{ !cancelled() && !(needs.tested.result == 'success' && needs.tested.outputs.tested == 'true') }}
     # Four real processor cores. The x64 machines have two, each counted twice, and some are half as fast as others.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
@@ -244,6 +277,9 @@ jobs:
       - name: Check the page scripts
         run: |
           if [ -f scripts/check-dom.mjs ]; then node scripts/check-dom.mjs; fi
+
+      - name: Test what may skip the tests on main
+        run: node --test scripts/tested.test.mjs
 
   secrets:
     name: secrets
@@ -415,12 +451,15 @@ jobs:
   # attach the human tags. Cheap (no build): a registry-side manifest op.
   merge:
     name: merge
-    needs: [build, go, test, browser, lint, secrets, vuln]
+    needs: [tested, build, go, test, browser, lint, secrets, vuln]
+    # The Go and browser tests passed in this run, or were skipped on the proof that they had passed.
     if: >-
       ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-          && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-          && !contains(needs.*.result, 'skipped')
-          && needs.build.result == 'success' }}
+          && needs.build.result == 'success' && needs.test.result == 'success' && needs.lint.result == 'success'
+          && needs.secrets.result == 'success' && needs.vuln.result == 'success'
+          && ((needs.go.result == 'success' && needs.browser.result == 'success')
+              || (needs.tested.result == 'success' && needs.tested.outputs.tested == 'true'
+                  && needs.go.result == 'skipped' && needs.browser.result == 'skipped')) }}
     runs-on: ubuntu-latest
 
     permissions:

@@ -26,17 +26,19 @@ func TestActivitySaysWhatEachDetailWasSetTo(t *testing.T) {
 		edit api.PatchRequest
 		want string
 	}{
-		{api.PatchRequest{Title: text("Gas bill")}, "Changed the title of ‘" + alexTitle + "’ to ‘Gas bill’"},
-		{api.PatchRequest{Date: text("2026-02-03")}, "Set date to ‘2026-02-03’ on ‘Gas bill’"},
-		{api.PatchRequest{Date: text("")}, "Cleared the date on ‘Gas bill’"},
-		{api.PatchRequest{Note: text("paid")}, "Set note to ‘paid’ on ‘Gas bill’"},
-		{api.PatchRequest{Note: text("")}, "Cleared the note on ‘Gas bill’"},
-		{api.PatchRequest{Sender: &api.SetRef{Name: "Acme"}}, "Set sender to ‘Acme’ on ‘Gas bill’"},
-		{api.PatchRequest{Sender: &api.SetRef{}}, "Cleared the sender on ‘Gas bill’"},
-		{api.PatchRequest{Type: &api.SetRef{Name: "Invoice"}}, "Set type to ‘Invoice’ on ‘Gas bill’"},
-		{api.PatchRequest{AddPeople: []api.SetRef{{Name: "Robin"}}}, "Added ‘Robin’ to people on ‘Gas bill’"},
-		{api.PatchRequest{People: &[]api.SetRef{}}, "Removed ‘Robin’ from people on ‘Gas bill’"},
-		{api.PatchRequest{AddTags: []api.SetRef{{Name: "tax"}}}, "Added tag ‘tax’ on ‘Gas bill’"},
+		{api.PatchRequest{Title: text("Gas bill")}, "Claude renamed ‘" + alexTitle + "’ to ‘Gas bill’"},
+		{api.PatchRequest{Date: text("2026-02-03")}, "Claude set the date of ‘Gas bill’ to 3 Feb 2026"},
+		{api.PatchRequest{Date: text("2026-03-04")}, "Claude changed the date of ‘Gas bill’ from 3 Feb 2026 to 4 Mar 2026"},
+		{api.PatchRequest{Date: text("")}, "Claude cleared the date of ‘Gas bill’"},
+		{api.PatchRequest{Note: text("paid")}, "Claude wrote the note of ‘Gas bill’"},
+		{api.PatchRequest{Note: text("owed")}, "Claude rewrote the note of ‘Gas bill’"},
+		{api.PatchRequest{Note: text("")}, "Claude cleared the note of ‘Gas bill’"},
+		{api.PatchRequest{Sender: &api.SetRef{Name: "Acme"}}, "Claude set the sender of ‘Gas bill’ to ‘Acme’"},
+		{api.PatchRequest{Sender: &api.SetRef{}}, "Claude cleared the sender of ‘Gas bill’"},
+		{api.PatchRequest{Type: &api.SetRef{Name: "Invoice"}}, "Claude set the type of ‘Gas bill’ to ‘Invoice’"},
+		{api.PatchRequest{AddPeople: []api.SetRef{{Name: "Robin"}}}, "Claude added person ‘Robin’ to ‘Gas bill’"},
+		{api.PatchRequest{People: &[]api.SetRef{}}, "Claude took person ‘Robin’ off ‘Gas bill’"},
+		{api.PatchRequest{AddTags: []api.SetRef{{Name: "tax"}}}, "Claude added tag ‘tax’ to ‘Gas bill’"},
 	} {
 		if _, _, err := e.D.Store.EditAsOne(context.Background(), claude, e.AlexDoc, c.edit); err != nil {
 			t.Fatal(err)
@@ -54,7 +56,7 @@ func TestActivityKeepsANameInsideItsOwnQuotes(t *testing.T) {
 	if _, _, err := e.D.Store.EditAsOne(context.Background(), claude, e.AlexDoc, api.PatchRequest{Sender: &api.SetRef{Name: "Aʼ Bʻ C❛ D❜ E’"}}); err != nil {
 		t.Fatal(err)
 	}
-	want := "Set sender to ‘A' B' C' D' E'’ on ‘" + alexTitle + "’"
+	want := "Claude set the sender of ‘" + alexTitle + "’ to ‘A' B' C' D' E'’"
 	if got := e.said(t); len(got) != 1 || got[0] != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -71,15 +73,15 @@ func TestActivityWordsAChangeOfSeveralDocumentsForAllOfThem(t *testing.T) {
 		pairs [][2]string // old and new of each document's entry
 		want  string
 	}{
-		"people set to one":                  {"person", [][2]string{{people(alex), people(robin)}, {people(), people(robin)}, {people(sam, robin), people(robin)}}, "Set people to ‘Robin’"},
-		"people set, the last only added to": {"person", [][2]string{{people(alex), people(robin)}, {people(), people(robin)}}, "Set people to ‘Robin’"},
-		"people cleared":                     {"person", [][2]string{{people(alex), people()}, {people(sam), people()}}, "Cleared people"},
-		"people put back":                    {"person", [][2]string{{people(robin), people(alex)}, {people(robin), people()}}, "Changed people"},
-		"one person added to all":            {"person", [][2]string{{people(alex), people(alex, robin)}, {people(), people(robin)}}, "Added ‘Robin’ to people"},
-		"senders put back":                   {"sender", [][2]string{{robin, alex}, {robin, sam}}, "Changed sender"},
-		"one sender for all":                 {"sender", [][2]string{{alex, robin}, {sam, robin}}, "Set sender to ‘Robin’"},
-		"types put back":                     {"type", [][2]string{{robin, alex}, {robin, `null`}}, "Changed type"},
-		"moved back to several collections":  {"collection", [][2]string{{robin, `{"id":1,"name":"Home"}`}, {robin, `{"id":99,"name":"Other"}`}}, "Moved documents"},
+		"people set to one":                  {"person", [][2]string{{people(alex), people(robin)}, {people(), people(robin)}, {people(sam, robin), people(robin)}}, "Claude changed the people of 3 papers"},
+		"people set, the last only added to": {"person", [][2]string{{people(alex), people(robin)}, {people(), people(robin)}}, "Claude changed the people of 2 papers"},
+		"people cleared":                     {"person", [][2]string{{people(alex), people()}, {people(sam), people()}}, "Claude changed the people of 2 papers"},
+		"people put back":                    {"person", [][2]string{{people(robin), people(alex)}, {people(robin), people()}}, "Claude changed the people of 2 papers"},
+		"one person added to all":            {"person", [][2]string{{people(alex), people(alex, robin)}, {people(), people(robin)}}, "Claude added person ‘Robin’ to 2 papers"},
+		"senders put back":                   {"sender", [][2]string{{robin, alex}, {robin, sam}}, "Claude changed the sender of 2 papers"},
+		"one sender for all":                 {"sender", [][2]string{{alex, robin}, {sam, robin}}, "Claude set the sender of 2 papers to ‘Robin’"},
+		"types put back":                     {"type", [][2]string{{robin, alex}, {robin, `null`}}, "Claude changed the type of 2 papers"},
+		"moved back to several collections":  {"collection", [][2]string{{robin, `{"id":1,"name":"Home"}`}, {robin, `{"id":99,"name":"Other"}`}}, "Claude moved 2 papers to other folders"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newDocsEnv(t)

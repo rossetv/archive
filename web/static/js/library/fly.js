@@ -20,6 +20,8 @@ export const MOTION = {
   sink: { ms: 260, by: 30, ease: 'cubic-bezier(.3,0,.2,1)' },
   beside: { ground: 240, words: 320 },
   turn: { ms: 240, by: 60, ease: '--easing-spring' },
+  // The next page of the paper on show rises over the one before.
+  leaf: { ms: 220, by: 24 },
   rise: { ms: 380, by: 24, ease: '--easing-spring' },
   // A copy goes in an arc: a question answered, papers moved.
   send: { ms: 480, ease: 'cubic-bezier(.3,.1,.3,1)' },

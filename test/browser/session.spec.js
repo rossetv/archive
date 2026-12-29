@@ -1,6 +1,6 @@
 // Signing in, signing out, and a session or a server that goes away under an open page.
 const { test, expect } = require('./support/fixtures');
-const { account, answerFirstPages, signIn, endsSession, signOutFromMenu, ask, behindAGateway, boardRead } = require('./support/session');
+const { account, answerFirstPages, signIn, dropSession, endsSession, signOutFromMenu, ask, behindAGateway, boardRead } = require('./support/session');
 const { totp } = require('./support/totp');
 const { addDocument } = require('./support/documents');
 const { openDetails, closeDetails } = require('./support/helpers');
@@ -12,8 +12,13 @@ const signInHeading = (page) => page.getByRole('heading', { name: 'Sign in', exa
 
 test.beforeEach(({ page }) => answerFirstPages(page));
 
-// Activity, with something half typed on it.
+// Activity with no paper that needs a look, which would be read after the page, and something half typed on it.
 async function halfTyped(page) {
+  await page.route('**/api/activity', async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    return route.fulfill({ response, json: { ...await response.json(), needs_look: [], needs_look_total: 0 } });
+  });
   await page.goto('/#/activity');
   await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
   await page.evaluate(() => document.getElementById('page').append(Object.assign(document.createElement('input'), { id: 'probe' })));
@@ -39,7 +44,7 @@ async function unsaved(page, standin, expectError, answer = (d) => d.dismiss()) 
 
 test('someone else signing in over an unsaved document is not asked to keep it', async ({ page, standin, expectError }) => {
   const questions = await unsaved(page, standin, expectError);
-  await page.context().clearCookies();
+  await dropSession(page);
   expectError(401, '/api/trash');
   await ask(page, '/api/trash');
   await signIn(reauth(page), standin, 'sam');
@@ -60,7 +65,7 @@ test('signing out from a document with an unsaved change asks once', async ({ pa
 
 test('the sign-in question over an unsaved document says what leaving would lose', async ({ page, standin, expectError }) => {
   await unsaved(page, standin, expectError);
-  await page.context().clearCookies();
+  await dropSession(page);
   expectError(401, '/api/trash');
   await ask(page, '/api/trash');
   await expect(reauth(page)).toContainText('what you have not saved is lost');
@@ -69,7 +74,7 @@ test('the sign-in question over an unsaved document says what leaving would lose
 test('with passkeys off, the sign-in question starts on the password, the email being filled in', async ({ page, expectError }) => {
   await halfTyped(page);
   await page.route('**/api/login/next', (route) => route.fulfill({ json: { next: '/', mode: 'own', passkeys: false, password_code: true } }));
-  await page.context().clearCookies();
+  await dropSession(page);
   expectError(401, '/api/trash');
   await ask(page, '/api/trash');
   await expect(reauth(page).getByLabel('Password')).toBeFocused();
@@ -77,7 +82,7 @@ test('with passkeys off, the sign-in question starts on the password, the email 
 
 test('an ended session asks over the page, then sends what was refused again', async ({ page, standin, expectError, isMobile }) => {
   await halfTyped(page);
-  await page.context().clearCookies();
+  await dropSession(page);
   expectError(401, '/api/activity');
   expectError(401, '/api/activity');
   expectError(401, '/api/documents');
@@ -105,7 +110,7 @@ test('someone else signing in over the page gets a fresh one, with no leave ques
   await page.evaluate(() => window.appModule('upload.js').then((m) => { m.uploadFiles([new File(['%PDF'], 'mine.pdf')]); }));
   const questions = [];
   page.on('dialog', (d) => { questions.push(d.type()); d.dismiss(); });
-  await page.context().clearCookies();
+  await dropSession(page);
   expectError(401, '/api/trash');
   await ask(page, '/api/trash');
   await signIn(reauth(page), standin, 'sam');
@@ -121,7 +126,7 @@ test('leaving the question goes to sign-in, which forgets the last search and co
   await expect(page.locator('.l-card').first()).toBeVisible();
   await halfTyped(page);
   expect(await stored()).toEqual(['archive-list', 'archive-place']);
-  await page.context().clearCookies();
+  await dropSession(page);
   expectError(401, '/api/activity');
   expectError(401, '/api/activity');
   await ask(page, '/api/activity');
@@ -453,7 +458,7 @@ test('someone else signing in over unsaved settings never sees them, and is not 
   const native = [];
   page.on('dialog', (d) => { native.push(d.type()); d.dismiss(); });
   await unsavedInvite(page);
-  await page.context().clearCookies();
+  await dropSession(page);
   expectError(401, '/api/trash');
   await ask(page, '/api/trash');
   await signIn(reauth(page), standin, 'sam');
@@ -468,7 +473,7 @@ test.describe('leaving a page whose session has ended', () => {
 
   test('says nothing is lost when nothing would be', async ({ page, expectError }) => {
     await halfTyped(page);
-    await page.context().clearCookies();
+    await dropSession(page);
     expectError(401, '/api/activity');
     await ask(page, '/api/activity');
     await expect(reauth(page).getByRole('button', { name: 'Leave this page' })).toBeVisible();
@@ -485,7 +490,7 @@ test.describe('leaving a page whose session has ended', () => {
     'a name typed into an invitation': unsavedInvite,
     'a save waiting for the sign-in': async (page) => {
       await halfTyped(page);
-      await page.context().clearCookies();
+      await dropSession(page);
       await page.evaluate(() => { window.appModule('api.js').then((m) => m.api.patch('/api/documents/1', { note: 'x' }).catch(() => {})); });
     },
   };
@@ -494,7 +499,7 @@ test.describe('leaving a page whose session has ended', () => {
       await type(page);
       if (name === 'a save waiting for the sign-in') expectError(401, '/api/documents/1');
       else {
-        await page.context().clearCookies();
+        await dropSession(page);
         expectError(401, '/api/activity');
         await ask(page, '/api/activity');
       }

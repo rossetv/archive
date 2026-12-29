@@ -640,3 +640,42 @@ for (const [field, words] of [['sender', 'Someone else…'], ['date', 'Another d
     await expect(page.locator('.l-note-opts .l-note-opt').last()).toHaveText(words);
   });
 }
+
+test('the pages turn from the page asked about, and Open and the way back keep the one shown', async ({ page }) => {
+  await doubts(page, { field: 'type', page: 2, others: [{ value: 'Bill' }, { value: 'Letter' }] });
+  await page.route(/\/api\/documents\/\d+$/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), pages: 3 } });
+  });
+  await page.route(/\/pages\/3\?/, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="6" height="8"/>' }));
+  await page.goto('/#/library');
+  await page.locator('.l-desk-asked').click();
+  const view = page.getByRole('dialog').filter({ has: page.locator('.l-view-full') });
+  const said = view.locator('.l-view-pager [role="status"]');
+  const picture = view.locator('.l-view-paper:not([hidden]) img:not(.page-soft)').last();
+  await expect(said).toHaveText('Page 2 of 3');
+  await expect(picture).toHaveAttribute('src', /\/pages\/2\?/);
+  await view.getByRole('button', { name: 'Next page' }).click();
+  await expect(picture).toHaveAttribute('src', /\/pages\/3\?/);
+  await view.getByRole('link', { name: 'Open' }).click();
+  await expect(page).toHaveURL(/#\/doc\/\d+\?page=3/);
+  await page.goBack();
+  await expect(said).toHaveText('Page 3 of 3');
+});
+
+test('a next question about the same page turns back to it', async ({ page }) => {
+  await doubts(page, { field: 'sender', page: 2, others: [{ value: 'North Power' }, { value: 'South Power' }] },
+    { field: 'date', page: 2, others: [{ value: '2026-01-02' }, { value: '2026-02-03' }] });
+  await page.goto('/#/library');
+  await page.locator('.l-desk-asked').click();
+  const view = page.getByRole('dialog');
+  const said = view.locator('.l-view-pager [role="status"]');
+  await expect(said).toHaveText('Page 2 of 2');
+  await view.getByRole('button', { name: 'Previous page' }).click();
+  await expect(said).toHaveText('Page 1 of 2');
+  // A press that comes as the question does is not taken.
+  await ready(page);
+  await view.getByRole('button', { name: 'North Power' }).click();
+  await expect(view.getByRole('button', { name: 'Another date…' })).toBeVisible();
+  await expect(said).toHaveText('Page 2 of 2');
+});

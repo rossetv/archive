@@ -22,12 +22,19 @@
 .l-view .l-view-full { position: relative; width: 100%; aspect-ratio: 210 / 297; }
 .l-view .l-view-paper { position: absolute; inset: 0; overflow: hidden; background: var(--colour-paper); box-shadow: var(--elevation-page); }
 .l-view .l-view-paper img { position: absolute; top: 0; left: 0; width: 100%; }
+.l-view .l-view-full.turns .l-view-paper { cursor: pointer; }
 .l-view .l-view-paper .page-soft { filter: blur(8px); }
 .l-view .l-view-lock { position: absolute; top: 50%; left: 50%; width: 30%; translate: -50% -50%; fill: none; stroke: var(--colour-ink-secondary); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 .l-view .l-view-under { position: absolute; inset: 0; border-radius: 2px; background: #e8e3d7; transform: translate(3.5px, 3px); box-shadow: var(--elevation-thumb); }
 .l-view .l-view-under-2 { background: #ddd7c9; transform: translate(7px, 6px); }
 .l-view .l-view-under:where([data-theme='light'] *) { background: #ece8de; }
 .l-view .l-view-under-2:where([data-theme='light'] *) { background: #ddd8cc; }
+
+/* Which page it is. It hangs over the foot of the paper, where little is printed. */
+.l-view .l-view-pager { position: absolute; bottom: -20px; left: 50%; z-index: 2; display: flex; align-items: center; gap: 2px; height: 36px; translate: -50% 0; padding: 0 2px; border-radius: 18px; background: var(--glass-tint-solid); box-shadow: var(--glass-edge), var(--elevation-float); font-size: var(--font-size-footnote); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.l-view .l-view-pager[hidden] { display: none; }
+.l-view .l-view-pager .icon-btn { width: 32px; height: 32px; }
+.l-view .l-view-pager .icon-btn:disabled { opacity: var(--opacity-disabled); }
 
 .l-view .l-view-side { display: flex; flex-direction: column; align-self: stretch; min-width: 0; padding-left: 6px; zoom: var(--window-scale); }
 .l-view .l-view-top { display: flex; align-items: center; justify-content: space-between; margin: 0 -8px 18px 0; font-size: var(--font-size-callout); color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
@@ -70,6 +77,7 @@
   .l-view .l-view-top { position: sticky; top: 0; z-index: 3; order: -3; height: 60px; margin: 0 -16px; padding: var(--safe-top) 8px 0 16px; flex: none; background: var(--colour-bg); box-sizing: content-box; }
   .l-view .l-view-full { order: -2; flex: none; }
   .l-view h2 { margin-top: 22px; font-size: 1.5rem; }
+  .l-view .l-view-full:has(.l-view-pager:not([hidden])) ~ .l-view-side h2 { margin-top: 44px; }
   .l-view .l-view-turn { position: fixed; z-index: 4; bottom: calc(var(--safe-bottom) + 18px); }
   .l-view .l-view-prev { left: max(16px, calc(50% - 274px)); }
   .l-view .l-view-next { right: max(16px, calc(50% - 274px)); }
@@ -79,4 +87,8 @@
   .l-view .l-view-came { margin: 16px 0 0; }
   .l-view .l-view-cross { width: var(--size-touch); height: var(--size-touch); }
   .l-view .l-view-go { min-height: max(50px, var(--size-touch)); }
+}
+@media (pointer: coarse) {
+  .l-view .l-view-pager { height: var(--size-touch); padding: 0; border-radius: 22px; }
+  .l-view .l-view-pager .icon-btn { width: var(--size-touch); height: var(--size-touch); }
 }

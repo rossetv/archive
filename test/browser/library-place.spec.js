@@ -2,7 +2,8 @@
 const { test, expect } = require('./support/fixtures');
 const { newPDF } = require('./support/documents');
 const { searchBox } = require('./support/helpers');
-const { account, answerFirstPages, endsSession, signIn, signOutFromMenu, ask, boardRead } = require('./support/session');
+const { readsAnswered } = require('./support/reads');
+const { account, answerFirstPages, endsSession, signIn, signOutFromMenu, ask, boardRead, dropSession } = require('./support/session');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -102,7 +103,7 @@ async function searched(page) {
 
 test('leaving the sign-in question from a search forgets it', async ({ page, expectError }) => {
   await searched(page);
-  await page.context().clearCookies();
+  await dropSession(page);
   expectError(401, '/api/trash');
   await ask(page, '/api/trash');
   await page.getByRole('button', { name: 'Leave this page' }).click();
@@ -126,7 +127,7 @@ test('words still waiting are not heard by meaning once the sign-in question is 
   await page.clock.runFor(500);
   await listed;
   await expect(page).toHaveURL(/q=water/);
-  await page.context().clearCookies();
+  await dropSession(page);
   expectError(401, '/api/trash');
   await ask(page, '/api/trash');
   const leave = page.getByRole('button', { name: 'Leave this page' });
@@ -156,7 +157,7 @@ test.describe('signing in after a session expired', () => {
   ]) {
     test(name, async ({ page, standin, expectError }) => {
       await searched(page);
-      await page.context().clearCookies();
+      await dropSession(page);
       expectError(401, '/api/me');
       await page.reload();
       await page.getByRole('link', { name: 'Use email and password' }).click();
@@ -181,6 +182,8 @@ test.describe('signing in after a session expired', () => {
       const box = await searchBox(page);
       // The waits after a key run out only where the test lets the time pass.
       await page.clock.pauseAt(Date.now() + 60_000);
+      // The minute that passes sets off a look for what has come, refused if still on its way as the session ends.
+      await readsAnswered(page);
       const sent = [];
       page.on('request', (r) => { if (r.url().includes('/api/search/')) sent.push(new URL(r.url()).pathname); });
       const end = async () => {

@@ -123,7 +123,7 @@ export function patch(shown, fresh) {
 }
 
 // The rows that hold a place. What has its own drawing is one thing, whatever is in it.
-const ROWS = '.chg-line, .chg-row, [data-k], [data-own]';
+const ROWS = '[data-k], [data-own]';
 const inside = (el) => el.parentElement?.closest('[data-own]');
 
 // What scrolls: a box, or the window when none is given.

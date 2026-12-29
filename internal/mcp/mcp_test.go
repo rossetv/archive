@@ -175,7 +175,8 @@ func newFixture(t *testing.T) *fixture {
 	blobs := files.New(t.TempDir())
 	for _, sha := range []string{"a", "b"} {
 		for page := 1; page <= 3; page++ {
-			must(blobs.CachePage(strings.Repeat(sha, 64), page, "", []byte("jpeg "+sha)))
+			// The name the web package keeps Claude's picture under, which it does not export.
+			must(blobs.CachePage(strings.Repeat(sha, 64), page, "plainnotes", []byte("jpeg "+sha)))
 		}
 	}
 	f.Deps.Pages = (&web.Docs{Store: s, DB: d, Files: blobs}).PageJPEG

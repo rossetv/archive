@@ -252,4 +252,7 @@ async function pressPutBack(button) {
   await button.click();
 }
 
-module.exports = { pressPutBack, startPicking, headers, throwAway, clearTrash, addTrashed, addAsked, paper, tray, sheet, grow, trashAs };
+// Held as by a mouse over it: by itself a message with Undo goes after 7 seconds, however slow the machine.
+const holdMessage = (page) => page.locator('.toast').dispatchEvent('pointerenter', { pointerType: 'mouse' });
+
+module.exports = { holdMessage, pressPutBack, startPicking, headers, throwAway, clearTrash, addTrashed, addAsked, paper, tray, sheet, grow, trashAs };

@@ -282,10 +282,10 @@ export const panel = {
           }, 'ghost')));
       let busy = false;
       // Saved although no answer came, "Try again" is refused its own name: the one found is the one made.
-      let unheard = false;
+      let unheard = '';
       const put = (text) => (body) => api.put('/api/collections', body).catch(async (e) => {
-        if (e.unanswered) unheard = true;
-        else if (unheard) {
+        if (e.unanswered) unheard = text;
+        else if (unheard === text) {
           const now = await reads.collections();
           if (now.collections.some((f) => f.name.toLowerCase() === text.toLowerCase())) return now;
         }

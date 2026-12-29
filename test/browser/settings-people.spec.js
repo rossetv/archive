@@ -1110,3 +1110,25 @@ test('of many collections, every one that somebody can open is named', async ({ 
   await expect(keys.getByText('Shelf 13', { exact: true })).toBeVisible();
   await noSidewaysScroll(page);
 });
+
+test('a press on a new group that cannot be read back is refused once, not asked for again and again', async ({ page, expectError }) => {
+  // Once after the group is made, once for the press.
+  expectError(503, '/api/groups');
+  expectError(503, '/api/groups');
+  await page.goto('/#/settings/users/groups');
+  await panel(page).getByRole('button', { name: 'New group' }).click();
+  await panel(page).getByRole('textbox', { name: 'Name' }).fill('Not read back');
+  let reads = 0;
+  await page.route('**/api/groups', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    reads += 1;
+    return route.fulfill({ status: 503, json: { error: 'Not now.' } });
+  });
+  await panel(page).getByRole('button', { name: 'Make group' }).click();
+  await expect(panel(page).getByRole('textbox', { name: 'Group name' })).toHaveValue('Not read back');
+  const everything = panel(page).getByRole('button', { name: 'Everything', exact: true });
+  await everything.click();
+  await expect(panel(page).getByRole('alert')).toBeVisible();
+  await expect(everything).toHaveAttribute('aria-pressed', 'false');
+  expect(reads).toBe(2);
+});

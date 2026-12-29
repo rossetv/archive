@@ -396,7 +396,8 @@ async function fill(p, arg) {
           if (!e.newSignIn) {
             // Said once what was pressed since is saved, which would otherwise take the reason away.
             refused = e;
-            unwish(resource, sent);
+            // Nothing was sent where what is there now could not be read: then all of it is refused.
+            unwish(resource, sent.length ? sent : undefined);
             return true;
           }
           const asked = sent;

@@ -597,7 +597,7 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
     if (rows) values = values.filter((v) => v.name.toLowerCase().includes(typed.toLowerCase()));
     const exact = (v) => (account ? v.ids.some((id) => bare(id) === bare(typed)) : sameName(v.name, typed));
     const fresh = create && (account ? bare(typed) : typed) && !values.some(exact);
-    // What was typed stands first: Enter takes the first, sooner than it can be read.
+    // What was typed stands first, where Enter looks for it.
     values = [...values].sort((x, y) => (typed ? exact(y) - exact(x) : 0) || y.count - x.count);
     if (!typed && top) values = values.slice(0, top);
     const row = (v) => {
@@ -615,25 +615,24 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
     sure = Boolean(typed) && (values.length ? exact(values[0]) : Boolean(fresh));
     raise(anchorEl);
   };
-  // The list trails the typing. A first row that was not on screen at Enter is taken only if it is just what was
-  // typed; else it gets the keyboard, for a second Enter.
+  // Enter takes at once only what was typed, or the adding of it where that is all there is. A row that merely holds
+  // the words gets the keyboard, for a second Enter.
   const takeFirst = async () => {
     const typed = input.value.trim();
     if (!typed) return;
     clearTimeout(timer);
     const mine = ++enter;
-    const seen = drawn === typed;
-    if (!seen) await fill();
+    if (drawn !== typed) await fill();
     // A menu that has closed stays a moment while it fades.
     if (mine !== enter || drawn !== typed || !head.isConnected || head.closest('.leaving')) return;
     const first = out.querySelector('button');
-    if (seen || sure) first?.click();
+    if (sure) first?.click();
     else first?.focus();
   };
   if (input) {
     input.addEventListener('input', () => { enter++; clearTimeout(timer); timer = setTimeout(fill, 150); });
     input.addEventListener('keydown', (e) => {
-      // Enter takes the first that was found. Tab stays in the menu, which has no row for the arrows to go to until the values have come.
+      // Tab stays in the menu, and so do the arrows in the field until the values have come.
       if (e.key === 'Tab' || (e.key.startsWith('Arrow') && !head.parentElement.querySelector('.m-item'))) e.stopPropagation();
       if (e.key === 'Enter') {
         e.preventDefault();

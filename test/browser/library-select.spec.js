@@ -691,13 +691,33 @@ test.describe('Enter before the list has caught up with what was typed', () => {
     expect(sent).toEqual([]);
   });
 
-  test('a row already listed for the typed text is taken at once', async ({ page }) => {
+  // With the list already up for what was typed, a row that only holds it is not taken for it: the new name is on offer.
+  test('a listed row that merely holds the typed name gets the keyboard, and a second Enter takes it', async ({ page }) => {
     await tags(page);
     const field = await tagField(page);
     await field.fill('Van');
     await expect(item(page, /^Add “Van”/)).toBeVisible();
     await field.press('Enter');
+    await expect(item(page, /^Van insurance/)).toBeFocused();
+    expect(sent).toEqual([]);
+    await page.keyboard.press('Enter');
     await expect.poll(() => sent).toMatchObject([{ op: 'add_tag', value: { id: 4 } }]);
+  });
+
+  test('a listed tag of exactly the typed name, or the adding of it where that is all there is, is taken at once', async ({ page }) => {
+    await tags(page);
+    let field = await tagField(page);
+    await field.fill('Car');
+    await expect(item(page, 'Taxes')).toHaveCount(0);
+    await field.press('Enter');
+    await expect.poll(() => sent).toMatchObject([{ op: 'add_tag', value: { id: 3 } }]);
+    // The first menu's field stays in the page a moment while it fades: the new one is found within the new menu.
+    await button(page, 'Tag').click();
+    field = menu(page).getByRole('searchbox', { name: 'New tag' });
+    await field.fill('Yak');
+    await expect(item(page, 'Add “Yak”')).toBeVisible();
+    await field.press('Enter');
+    await expect.poll(() => sent.at(-1)).toMatchObject({ op: 'add_tag', value: { name: 'Yak' } });
   });
 
   test('a tag of exactly the typed name is taken before a commoner one that holds it', async ({ page }) => {

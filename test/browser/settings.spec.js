@@ -396,13 +396,39 @@ test.describe('a dialog over the panel', () => {
     await expect(panel(page, 'You').getByRole('heading', { name: 'You' })).toBeFocused();
   });
 
+  const wayBack = (page) => panel(page, 'Email').getByRole('button', { name: 'Email', exact: true });
+
   test('keeps it over a panel that opens at a page, whose way back has it after', async ({ page }) => {
+    // The panel reads the mailbox before it turns, so the dialog is up first.
+    let read;
+    const held = new Promise((resolve) => { read = resolve; });
+    await page.route('**/api/settings/mail', async (route) => { await held; await route.fallback(); });
     await board(page);
-    await dialogOver(page, () => page.evaluate(() => { location.hash = '#/settings/confirmations'; }));
+    await page.getByRole('button', { name: /^Account:/ }).click();
+    await come(page);
+    await page.evaluate(() => { location.hash = '#/settings/confirmations'; });
+    await expect(report(page)).toBeFocused();
+    read();
     await expect(page.getByLabel('Folder')).toBeAttached();
     await expect(report(page)).toBeFocused();
     await page.keyboard.press('Escape');
-    await expect(panel(page, 'Email').getByRole('button', { name: 'Email', exact: true })).toBeFocused();
+    await expect(wayBack(page)).toBeFocused();
+  });
+
+  test('gives it to the way back of a page that was there before the dialog', async ({ page }) => {
+    await page.clock.install();
+    await board(page);
+    await page.getByRole('button', { name: /^Account:/ }).click();
+    await come(page);
+    // With the page's clock held, the panel is filled before it is shown and before the dialog comes.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    await page.evaluate(() => { location.hash = '#/settings/confirmations'; });
+    await expect(page.locator('.spanel:not(.unseen)')).toBeVisible();
+    await expect(report(page)).toHaveCount(0);
+    await page.clock.resume();
+    await expect(report(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(wayBack(page)).toBeFocused();
   });
 
   test('keeps it when a form’s test ends in a question, whose safe answer has it after', async ({ page }) => {

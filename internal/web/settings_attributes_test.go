@@ -301,15 +301,15 @@ func TestActivityWordsTheChangesOfAddedAttributes(t *testing.T) {
 		}
 	}
 	edit(api.PatchRequest{Attributes: map[string]api.AttributeChange{colour: text("green"), size: text("big")}})
-	says("Changed the Colour and Size of ‘" + alexTitle + "’")
+	says("Claude changed the Colour and Size of ‘" + alexTitle + "’")
 	edit(api.PatchRequest{Collection: &e.SamCol, Attributes: map[string]api.AttributeChange{colour: text("red")}})
-	says("Moved ‘" + alexTitle + "’ to ‘Sam household’, and changed its Colour")
+	says("Claude moved ‘" + alexTitle + "’ to ‘Sam household’ and changed its Colour")
 
 	e.ok(t, 200, "PATCH", "/api/attributes/"+size, `{"name":"Height"}`)
-	says("Changed the Colour and Height of")
+	says("Claude changed the Colour and Height of")
 	e.ok(t, 200, "PATCH", "/api/attributes/"+colour, `{"on":false}`)
-	says("Set Height to ‘big’")
-	says("Moved ‘" + alexTitle + "’ to ‘Sam household’ [")
+	says("Claude set the Height of ‘" + alexTitle + "’ to ‘big’")
+	says("Claude moved ‘" + alexTitle + "’ from ‘Alex household’ to ‘Sam household’ [")
 	if got := whats(e.claudeRows(t, e.Alex)); strings.Contains(got, "Colour") {
 		t.Errorf("an attribute that is off is named: %s", got)
 	}
@@ -355,7 +355,7 @@ func TestNoChangeListedCountsDocumentsForWhoeverSeesNoTrash(t *testing.T) {
 	}
 	e.ok(t, 204, "DELETE", "/api/attributes/"+key+"?confirm=1", "")
 	rows := e.peopleRows(t)
-	deleted := slices.IndexFunc(rows, func(r api.ChangeRow) bool { return strings.HasPrefix(r.What, "Deleted the attribute") })
+	deleted := slices.IndexFunc(rows, func(r madeChange) bool { return strings.HasPrefix(r.What, "Deleted the attribute") })
 	e.ok(t, 200, "POST", rows[deleted].Undo, "")
 
 	counts := func() (out []string) {

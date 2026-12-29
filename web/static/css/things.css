@@ -84,7 +84,7 @@ button.dk-doc:active .dk-pg { translate: 0 -1px; }
 .dk-note p { flex: 1; overflow-wrap: anywhere; font-family: var(--hand); font-size: 18px; font-weight: 600; font-synthesis: weight; line-height: 1.2; }
 .dk-notes .dk-note { min-width: 0; }
 /* Stretched, it would show the lines the clamp cuts off. */
-.dk-notes .dk-note p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; flex: none; margin-bottom: auto; }
+.dk-notes .dk-note p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; flex: none; margin-bottom: auto; }
 .dk-pack { position: relative; }
 .dk-pack::before, .dk-pack::after { content: ''; position: absolute; inset: 0; border-radius: 2px 2px 14px; background: color-mix(in srgb, var(--n0) 82%, #000); box-shadow: 0 1px 3px rgb(0 0 0 / 40%); rotate: 4deg; }
 .dk-pack::after { background: color-mix(in srgb, var(--n0) 91%, #000); rotate: -3deg; }
@@ -119,7 +119,6 @@ button.dk-doc:active .dk-pg { translate: 0 -1px; }
 /* ---- a lower window, a narrower one, and one column ---- */
 @media (width >= 900px) and (height < 862px) {
   .dk-note { min-height: 200px; }
-  .dk-notes .dk-note p { -webkit-line-clamp: 3; }
   .dk-cup { width: 280px; height: 280px; }
 }
 @media (900px <= width < 1180px) {

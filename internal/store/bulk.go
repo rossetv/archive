@@ -399,125 +399,135 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 	if !p.Has(authz.View) {
 		return api.BulkResponse{}, nil, ErrNotFound
 	}
-	out := api.BulkResponse{Batch: batch}
+	var out api.BulkResponse
 	var left []Skipped
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		out.Batch, out.Count, left = batch, 0, nil
-		put := map[int64]bool{} // a document has one entry for each detail changed
-		// A change to a list is undone as a whole, with the right to manage settings.
-		var list bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM value_changes WHERE batch = ?1)
-			OR EXISTS (SELECT 1 FROM attribute_changes WHERE batch = ?1)`, batch).Scan(&list); err != nil {
-			return err
-		}
-		if list {
-			return invalid("this is a change to a list, not to documents")
-		}
-		var run bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM reprocess_runs WHERE batch = ?)", batch).Scan(&run); err != nil {
-			return err
-		}
-		if run {
-			return invalid("this is a reprocessing, which is undone as a whole")
-		}
-		rs, err := tx.QueryContext(ctx, `SELECT id, document_id, field, COALESCE(user_id, 0), undone_at IS NOT NULL FROM history
-			WHERE batch = ? AND (undone_at IS NULL OR field = ?) ORDER BY id DESC`, batch, fieldTrash)
-		if err != nil {
-			return err
-		}
-		type entry struct {
-			id, doc, by int64
-			field       string
-			restored    bool
-		}
-		var entries []entry
-		var open []int64
-		for rs.Next() {
-			var h entry
-			if err := rs.Scan(&h.id, &h.doc, &h.field, &h.by, &h.restored); err != nil {
-				_ = rs.Close()
-				return err
-			}
-			if slices.Contains(except, h.doc) {
-				continue
-			}
-			entries = append(entries, h)
-			if !h.restored {
-				open = append(open, h.id)
-			}
-		}
-		if err := rs.Close(); err != nil {
-			return err
-		}
-		e := s.newEditor(ctx, tx, p, NewBatch())
-		// One that writes what cannot be written is refused whole.
-		for _, h := range entries {
-			if h.restored {
-				continue
-			}
-			a, ok, err := e.attr(h.field)
-			if err != nil {
-				return err
-			}
-			if !ok || a.On() {
-				continue
-			}
-			// The entry of one p does not hear of is left to undoRow, which
-			// finds nothing there.
-			if heard, err := e.hears(a); err != nil {
-				return err
-			} else if heard {
-				return usable(a)
-			}
-		}
-		record, err := e.records(open)
-		if err != nil {
-			return err
-		}
-		defer func() {
-			if e.recorded {
-				out.Batch = e.batch
-			}
-		}()
-		for _, h := range entries {
-			var why string
-			// Restoring a document uses up the entry of its trashing.
-			if h.restored {
-				if why, err = e.restored(h.doc, h.by == p.UserID); err != nil {
-					return err
-				}
-				if why != "" {
-					left = append(left, Skipped{h.doc, why})
-				}
-				continue
-			}
-			_, err := e.undoEntry(h.id, record)
-			switch {
-			case err == nil:
-				put[h.doc] = true
-				continue
-			case errors.Is(err, ErrInvalid):
-				why = strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")
-			case errors.Is(err, ErrNotFound):
-				if why, err = e.unreachable(h.doc, h.field, h.by == p.UserID); err != nil {
-					return err
-				}
-			default:
-				return err
-			}
-			if why != "" {
-				left = append(left, Skipped{h.doc, why})
-			}
-		}
-		out.Count = len(put)
-		slices.SortFunc(left, func(a, b Skipped) int { return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.Why, b.Why)) })
-		left = slices.Compact(left)
-		return nil
+	err := s.db.Write(ctx, func(tx *sql.Tx) (err error) {
+		out, left, err = s.UndoBatchIn(ctx, tx, p, batch, except...)
+		return err
 	})
 	if err == nil {
 		s.wake()
 	}
 	return out, left, err
+}
+
+// UndoBatchIn is UndoBatchSkips in a transaction already open; the caller runs
+// Committed after the commit.
+func (s *Store) UndoBatchIn(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string, except ...int64) (out api.BulkResponse, left []Skipped, err error) {
+	if !p.Has(authz.View) {
+		return out, nil, ErrNotFound
+	}
+	out.Batch = batch
+	put := map[int64]bool{} // a document has one entry for each detail changed
+	// A change to a list is undone as a whole, with the right to manage settings.
+	var list bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM value_changes WHERE batch = ?1)
+		OR EXISTS (SELECT 1 FROM attribute_changes WHERE batch = ?1)`, batch).Scan(&list); err != nil {
+		return out, left, err
+	}
+	if list {
+		return out, left, invalid("this is a change to a list, not to documents")
+	}
+	var run bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM reprocess_runs WHERE batch = ?)", batch).Scan(&run); err != nil {
+		return out, left, err
+	}
+	if run {
+		return out, left, invalid("this is a reprocessing, which is undone as a whole")
+	}
+	rs, err := tx.QueryContext(ctx, `SELECT id, document_id, field, COALESCE(user_id, 0), undone_at IS NOT NULL FROM history
+		WHERE batch = ? AND (undone_at IS NULL OR field = ?) ORDER BY id DESC`, batch, fieldTrash)
+	if err != nil {
+		return out, left, err
+	}
+	type entry struct {
+		id, doc, by int64
+		field       string
+		restored    bool
+	}
+	var entries []entry
+	var open []int64
+	for rs.Next() {
+		var h entry
+		if err := rs.Scan(&h.id, &h.doc, &h.field, &h.by, &h.restored); err != nil {
+			_ = rs.Close()
+			return out, left, err
+		}
+		if slices.Contains(except, h.doc) {
+			continue
+		}
+		entries = append(entries, h)
+		if !h.restored {
+			open = append(open, h.id)
+		}
+	}
+	if err := rs.Close(); err != nil {
+		return out, left, err
+	}
+	e := s.newEditor(ctx, tx, p, NewBatch())
+	// One that writes what cannot be written is refused whole.
+	for _, h := range entries {
+		if h.restored {
+			continue
+		}
+		a, ok, err := e.attr(h.field)
+		if err != nil {
+			return out, left, err
+		}
+		if !ok || a.On() {
+			continue
+		}
+		// The entry of one p does not hear of is left to undoRow, which
+		// finds nothing there.
+		if heard, err := e.hears(a); err != nil {
+			return out, left, err
+		} else if heard {
+			return out, left, usable(a)
+		}
+	}
+	record, err := e.records(open)
+	if err != nil {
+		return out, left, err
+	}
+	defer func() {
+		if e.recorded {
+			out.Batch = e.batch
+		}
+	}()
+	for _, h := range entries {
+		var why string
+		// Restoring a document uses up the entry of its trashing.
+		if h.restored {
+			if why, err = e.restored(h.doc, h.by == p.UserID); err != nil {
+				return out, left, err
+			}
+			if why != "" {
+				left = append(left, Skipped{h.doc, why})
+			}
+			continue
+		}
+		_, err := e.undoEntry(h.id, record)
+		switch {
+		case err == nil:
+			put[h.doc] = true
+			continue
+		case errors.Is(err, ErrInvalid):
+			why = strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")
+		case errors.Is(err, ErrNotFound):
+			if why, err = e.unreachable(h.doc, h.field, h.by == p.UserID); err != nil {
+				return out, left, err
+			}
+		default:
+			return out, left, err
+		}
+		if why != "" {
+			left = append(left, Skipped{h.doc, why})
+		}
+	}
+	out.Count = len(put)
+	slices.SortFunc(left, func(a, b Skipped) int { return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.Why, b.Why)) })
+	left = slices.Compact(left)
+	return out, left, nil
 }
 
 // unreachable says why the entry's document could not be loaded to undo it, or

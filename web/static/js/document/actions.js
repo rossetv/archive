@@ -439,8 +439,9 @@ export async function looksRight() {
     const settled = mine.doc.status !== 'needs';
     toast(`“${mine.doc.title || mine.doc.file}” was ${settled ? 'already sorted out' : 'changed meanwhile, so nothing was saved'}`);
   }
-  const back = !changed && alongSince(mine, mine.doc, before);
-  if (back.order) {
+  // Found settled by a press whose answer was lost, there is nothing to compare with.
+  const back = !changed && before && alongSince(mine, mine.doc, before);
+  if (back?.order) {
     sayAnswered(mine, mine.doc.status === 'needs' ? '' : 'Marked as looking right', {}, back);
     return;
   }

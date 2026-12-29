@@ -1085,3 +1085,14 @@ test('a link that comes while leaving its form is asked about does not stop the 
   await asked.getByRole('button', { name: 'Leave' }).click();
   await expect(faceOf(page, 'Alex[^,]*')).toHaveAttribute(...pressed(true));
 });
+
+test('a refusal that comes after another face was chosen names who it is about', async ({ page, standin, playwright, expectError }) => {
+  const { them, g } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Late Refusal', []), g: await group(api, 'Late group') }));
+  expectError(400, `/api/users/${them.id}`);
+  const release = await refuseFirst(page, them.id);
+  await page.goto(`/#/settings/users/${them.id}`);
+  await chip(page, g.name).click();
+  await faceOf(page, 'Alex[^,]*').click();
+  release();
+  await expect(panel(page).getByRole('alert')).toHaveText('Late Refusal: Not this one.');
+});

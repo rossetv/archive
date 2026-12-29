@@ -421,7 +421,15 @@ async function fill(p, arg) {
     }
     if (wishes.get(resource)?.length) await send(resource);
     else if (p.open && !refused) await again();
-    if (refused) p.refuse(refused.message, where);
+    if (refused) p.refuse(`${otherName(resource)}${refused.message}`, where);
+  }
+
+  // "Name: " for a reason about a person or group who is no longer the one on show.
+  function otherName(resource) {
+    const [kind, id] = resource.split('/');
+    const shown = kind === 'user' ? view === 'people' && who === id : view === 'groups' && !making && chosen === Number(id);
+    const one = !shown && state[`${kind}s`].find((x) => x.id === Number(id));
+    return one ? `${whole(one)}: ` : '';
   }
 
   /* ----- people ----- */

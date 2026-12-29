@@ -85,19 +85,26 @@ type SettingsDeps struct {
 	// RuleLookDelay is how long after a start or a wake the rules are looked
 	// through unasked; zero means 10 seconds.
 	RuleLookDelay time.Duration
-	rules         *ruleSignals
+	// Paused reports whether calls to a provider wait out a pause it asked for;
+	// nil means never.
+	Paused func(provider string) bool
+	rules  *ruleSignals
 }
 
 type settingsAPI struct{ SettingsDeps }
 
 // Settings is the settings routes and the rule checks that go on by themselves,
 // which share one list of the checks now running.
-type Settings struct{ advice *ruleAdvice }
+type Settings struct {
+	advice *ruleAdvice
+	offers *ruleOffers
+}
 
 // NewSettings builds both from d.
 func NewSettings(d SettingsDeps) *Settings {
 	d.rules = &ruleSignals{wake: make(chan struct{}, 1)}
-	return &Settings{&ruleAdvice{settingsAPI: &settingsAPI{d}, flights: map[ruleKey]*ruleFlight{}, timeout: ruleCheckTimeout}}
+	advice := &ruleAdvice{settingsAPI: &settingsAPI{d}, flights: map[ruleKey]*ruleFlight{}, timeout: ruleCheckTimeout}
+	return &Settings{advice, &ruleOffers{settingsAPI: advice.settingsAPI, advice: advice}}
 }
 
 // SettingsArea registers the settings routes alone.
@@ -153,6 +160,7 @@ func (set *Settings) Area() Area {
 		r.Handle("POST", "/api/rules/add", ms, s.addRule)
 		asks := &ruleRequests{settingsAPI: s, advice: advice, flights: map[string]*requestFlight{}}
 		r.Handle("POST", "/api/rule-request", ms, asks.request)
+		set.offers.routes(r)
 
 		r.Handle("GET", "/api/settings/mail", ms, s.getMail)
 		r.Handle("PUT", "/api/settings/mail", ms, s.putMail)

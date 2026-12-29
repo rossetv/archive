@@ -125,6 +125,7 @@ func (s *settingsAPI) filingSaved(ctx context.Context, before, after []string, r
 		slog.Error("web: mark the rules to check for clashes", "err", err)
 	}
 	s.prune(ctx, rulecheck.Filing)
+	s.pruneOffers(ctx)
 	release()
 	s.rules.look()
 	s.wakeRuns()

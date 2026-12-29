@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
@@ -165,6 +166,28 @@ func TestADocumentTheAttributeDoesNotCoverIsSkippedAndSaidSo(t *testing.T) {
 	}
 	holds(t, s, 3, "due", "")
 	holds(t, s, 6, "due", "2028-01-31")
+}
+
+// One that has gone since it was picked is said to have, and nobody learns whether it is hidden, in the Trash or was
+// never there.
+func TestABulkChangeNamesWhatIsNoLongerThereAlikeWhateverBecameOfIt(t *testing.T) {
+	s := attrStore(t)
+	exec(t, s, "UPDATE documents SET trashed_at = 1 WHERE id = 1")
+	var gone []api.SkippedDocument
+	for _, id := range []int64{1, 6, 999} { // in the Trash, out of sight, missing
+		gone = append(gone, api.SkippedDocument{ID: id, Why: "no longer here"})
+	}
+	for _, r := range []api.BulkRequest{
+		{Op: "add_tag", Value: &api.SetRef{Name: "Car"}},
+		{Op: "set_collection", Value: &api.SetRef{ID: 1}},
+		{Op: "trash"},
+	} {
+		r.IDs = []int64{1, 6, 999}
+		out, err := s.Bulk(context.Background(), boss, r, 0)
+		if err != nil || out.Count != 0 || !slices.Equal(out.Skipped, gone) {
+			t.Errorf("%s: %+v, %v", r.Op, out, err)
+		}
+	}
 }
 
 func TestAnAmountForDocumentsWithNoneTakesTheCurrencyOfItsOwnAttributeFirst(t *testing.T) {

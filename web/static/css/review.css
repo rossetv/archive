@@ -189,6 +189,25 @@
 .rv-pip .tick svg { width: 12px; height: 12px; stroke-width: 3; }
 .rv-more { font-size: var(--font-size-footnote); font-variant-numeric: tabular-nums; color: var(--colour-text-secondary); }
 
+/* ---- clearer words for the rule behind the question ---- */
+/* In the foot's own row, where there is room already: with it or without it the answers stand in the same place. */
+.rv-foot .rv-clearer-open { min-width: 0; margin-right: auto; padding-inline: 14px; font-size: var(--font-size-callout); font-weight: var(--font-weight-regular); color: var(--colour-text-secondary); }
+.rv-foot .rv-clearer-open[aria-expanded='true'] { color: var(--colour-text-primary); }
+.dk-ask .rv-back:disabled:has(~ .rv-clearer-open:not([hidden])) { display: none; }
+:is(.rv-clearer, .rv-clearer-open)[hidden] { display: none; }
+/* Beside the card, so that the paper, the question and every answer stay in sight and in reach. */
+.rv-clearer { position: absolute; left: calc(100% + 16px); bottom: 20px; z-index: 9; display: flex; flex-direction: column; width: 400px; max-height: calc(100% - 40px); padding: 18px 20px 20px; border-radius: 22px; outline: none; background: linear-gradient(var(--dk-card), var(--dk-card)) var(--dk-wood); box-shadow: var(--glass-edge), var(--dk-card-lift); animation: fade-in var(--duration-quick) var(--easing-out) both; }
+.rv-clearer-top { display: flex; flex: none; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.rv-clearer-top h3 { font-size: var(--font-size-headline); line-height: 22px; letter-spacing: var(--letter-spacing-headline); overflow-wrap: anywhere; }
+.rv-clearer-top p { margin-top: 2px; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); }
+.rv-clearer-top .icon-btn { margin: -4px -8px 0 0; }
+.rv-clearer .adv { flex: 0 1 auto; min-height: 0; margin: 12px -20px 0; padding: 0 20px; overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.rv-clearer-was { color: var(--colour-text-secondary); }
+.rv-clearer .adv-fix mark { border-radius: 3px; background: var(--colour-accent-wash-strong); color: inherit; }
+.rv-clearer .adv-acts { flex: none; margin: 14px 0 0; }
+/* Beside the larger pile's column, clear of its pager. */
+.dk-grown .rv-clearer { left: auto; right: 416px; bottom: 76px; max-height: calc(100% - 100px); }
+
 @media (width < 1180px) {
   .dk-ask .rv-answers { gap: 6px; }
   .dk-ask .rv-answers .btn { padding-inline: 15px; }
@@ -198,6 +217,8 @@
   .dk-pile.dk-grown { grid-template-columns: minmax(0, 1fr) 360px; }
   .dk-col .rv-body { margin-inline: -28px; padding-inline: 28px; }
   .rv-strip { right: 76px; width: 256px; }
+  .rv-clearer { width: 360px; }
+  .dk-grown .rv-clearer { right: 376px; }
 }
 
 /* ---- one column: grown it is the whole screen, the question at its foot ---- */
@@ -223,13 +244,21 @@
   .rv-foot { margin: 8px -10px 0; }
   .dk-col .rv-told:not([hidden]) { display: inline-flex; }
   .dk-grown:not(.told) .rv-facts { display: none; }
+  /* Under the card; what follows on the desk moves down for it. Grown there is no such place, and no offer. */
+  .rv-clearer { left: 0; bottom: auto; top: calc(100% + 12px); width: 100%; max-height: none; padding: 16px 16px 18px; scroll-margin-bottom: 12px; }
+  /* Closing it comes back to the card, clear of what lies over the top of the page. */
+  .dk .rv-bar { scroll-margin-top: calc(var(--safe-top) + var(--space-96) - var(--space-12)); }
+  .dk .dk-main:has(.rv-clearer:not([hidden])) { margin-bottom: calc(var(--rv-clearer-height, 0px) + 12px); }
+  .rv-clearer .adv { margin-inline: 0; padding: 0; }
+  .dk-grown :is(.rv-clearer, .rv-clearer-open) { display: none; }
 }
 /* A finger. */
 @media (pointer: coarse) {
   .rv-answers .btn, .rv-chips .chip, .rv-foot .btn, .rv-wrong .btn, .naming .rv-answers .rv-chips { min-height: var(--size-touch); }
   .rv-pageno, .dk-grown .rv-pageno { height: var(--size-touch); border-radius: 22px; padding: 0; }
   .rv-pageno .icon-btn, .dk-grown .rv-pageno .icon-btn { width: var(--size-touch); height: var(--size-touch); }
-  .rv-given .btn { min-height: var(--size-touch); }
+  .rv-given .btn, .rv-clearer .btn { min-height: var(--size-touch); }
+  .rv-clearer .icon-btn { width: var(--size-touch); height: var(--size-touch); margin: -12px -14px 0 0; }
   .rv-key .field, .rv-find { height: var(--size-touch); font-size: var(--font-size-field-touch); }
   .rv-field .field { height: var(--size-touch); font-size: var(--font-size-field-touch); }
   .rv-left { min-height: var(--size-touch); margin-block: -14px; }

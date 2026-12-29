@@ -21,11 +21,12 @@ const answer = (page, result) => page.route('**/api/documents', (route) => (rout
   ? route.fulfill({ json: { results: [result] } }) : route.fallback()));
 
 // In the page, as soon as it is there: a message goes after a few seconds, and a slow machine's click can take longer.
+// Looked for by the clock, as WebKit on CI can draw no frame for as long as the message stays.
 const pressShow = (page, on) => page.waitForFunction((box) => {
   const show = [...document.querySelectorAll(`${box}:not([inert]) button`)].find((b) => b.textContent === 'Show');
   show?.click();
   return Boolean(show);
-}, on, { timeout: 30_000 });
+}, on, { polling: 100, timeout: 30_000 });
 
 test.describe('with something open', () => {
   test.use({ ownStandin: true });

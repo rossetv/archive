@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 
 	"github.com/rossetv/archive/internal/attributes"
@@ -57,7 +58,7 @@ func (s *Service) Prune(ctx context.Context) (int64, error) {
 	if err != nil {
 		return cleared, err
 	}
-	return cleared, rulecheck.PruneAttributes(ctx, s.DB, set)
+	return cleared, errors.Join(rulecheck.PruneAttributes(ctx, s.DB, set), rulecheck.PruneClearers(ctx, s.DB))
 }
 
 // clear removes all a deleted attribute held. Its row stays, so that its key is

@@ -7,7 +7,7 @@ import { st, setState, url, settle, SET_KEY } from './document/state.js';
 import { LEFT_IN_DOUBT, askOn, patiently } from './review/pile.js';
 import { reader, setMode, startPages, endPages, beingRead, pageless } from './document/reader.js';
 import { callout, halfAnswered } from './document/callout.js';
-import { along, head, details, tags, note, addAttribute, actions, historyList, fitBoxes, wordOf } from './document/side.js';
+import { along, savepill, head, details, tags, note, addAttribute, actions, historyList, fitBoxes, wordOf } from './document/side.js';
 import { drawBar, placeBar } from './document/bar.js';
 import { mountLine } from './document/line.js';
 import { mountCloseup } from './document/closeup.js';
@@ -241,7 +241,7 @@ function endParts() {
 export function draw() {
   const { root, doc } = st;
   // On a narrow window the head stands above the paper and the rest is in a sheet: nothing is built twice.
-  const side = h('aside', { class: 'doc-side', 'aria-label': 'Details' }, wide.matches && [along(), head(), callout(), details(), tags(), note(), addAttribute(), actions(), historyList()]);
+  const side = h('aside', { class: 'doc-side', 'aria-label': 'Details' }, wide.matches && [along(savepill()), head(), callout(), details(), tags(), note(), addAttribute(), actions(), historyList()]);
   let frame = root.querySelector('.docframe');
   const fresh = !frame;
   if (fresh) {

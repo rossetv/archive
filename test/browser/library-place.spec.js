@@ -611,6 +611,8 @@ test('Back and then Forward to the Library finds the place again', async ({ page
 });
 
 test('the paper being read stays put as the window widens and on the way back up', async ({ page }) => {
+  // Some fifty steps, each of which waits for the page to be drawn twice.
+  test.slow();
   await page.setViewportSize({ width: 1010, height: 600 });
   const all = await longList(page);
   // Taller than those further down, so that what the first ones take can only be guessed from there.

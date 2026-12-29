@@ -337,6 +337,9 @@ func ruleAnswer(content []byte) (json.RawMessage, bool) {
 	_ = json.Unmarshal(content, &turns)
 	for _, turn := range turns {
 		for _, part := range turn.Content {
+			if answer, ok := clearerAnswer(part.Text); ok {
+				return answer, true
+			}
 			if answer, ok := ruleai.Answer([]byte(part.Text), fake.offered()); ok {
 				return answer, true
 			}

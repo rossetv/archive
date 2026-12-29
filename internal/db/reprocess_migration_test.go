@@ -121,6 +121,13 @@ func TestTheUpgradeForReprocessingKeepsEveryRowButTheFillsProgress(t *testing.T)
 		return strings.Contains(row, "attribute_filled_document")
 	})
 
+	// Its default wording has changed since.
+	for i, row := range before["classification_rules"] {
+		if at := strings.Index(row, `"Titles: `); at >= 0 {
+			before["classification_rules"][i] = row[:at+len(`"Titles: `)]
+		}
+	}
+
 	added := map[string]int{"attributes": 1, "attribute_values": 2, "classification_rules": 1}
 	for name, rows := range before {
 		for _, row := range rows {

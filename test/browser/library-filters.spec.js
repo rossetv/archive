@@ -204,6 +204,23 @@ test('a sender is found without its accents, strokes or apostrophes, and none fo
   await expect(panel.getByText('No sender matches')).toBeVisible();
 });
 
+test('Enter takes the one sender left, and does not take it off again', async ({ page }) => {
+  await facets(page, (f) => f.sender.push({ value: '997', name: 'Umbrella North', count: 1 }, { value: '998', name: 'Umbrella South', count: 1 }));
+  const panel = await choose(page);
+  const find = panel.getByRole('searchbox', { name: 'Find a sender' });
+  const chip = (name) => part(panel, 'sender').getByRole('button', { name: new RegExp(`^${name}`) });
+  await find.fill('umbrella');
+  await expect(chip('Umbrella North')).toBeVisible();
+  await find.press('Enter');
+  for (const name of ['Umbrella North', 'Umbrella South']) await expect(chip(name)).toHaveAttribute('aria-pressed', 'false');
+  await find.fill('umbrella s');
+  await expect(chip('Umbrella North')).toHaveCount(0);
+  await find.press('Enter');
+  await expect(chip('Umbrella South')).toHaveAttribute('aria-pressed', 'true');
+  await find.press('Enter');
+  await expect(chip('Umbrella South')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('only the commonest senders stand at first, and the rest are a press away', async ({ page }) => {
   await facets(page, (f) => f.sender.push(...Array.from({ length: 12 }, (_, i) => ({ value: `9${i}`, name: `Extra sender ${i}`, count: 1 }))));
   const panel = await choose(page);

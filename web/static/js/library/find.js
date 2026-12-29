@@ -6,12 +6,12 @@ import { fmtN, S, T, M, attr, clearPicks, ordered, opened, leaveBest, dropSearch
 import { commit, writeAddress, addressQuery } from './data.js';
 import { changed, clearAll, filterParams } from './filters.js';
 import * as meaning from './meaning.js';
-import { card } from './card.js';
+import { card, inQuotes } from './card.js';
 import { blocks } from './spread.js';
 import { redrawOpen } from './open.js';
 import { chips } from './more.js';
 import { clearSearch } from './band.js';
-import { moveTo } from './keys.js';
+import { moveToFirst } from './keys.js';
 import { still } from './fly.js';
 
 // The filters a reading can set.
@@ -149,7 +149,8 @@ function apply(choice, unheard = false) {
   ];
   S.q = choice ? choice.words : q;
   const mended = choice && choice.kind !== 'meaning' ? data.mended : null;
-  S.note = mended?.length ? { mended: mended.map((m) => ({ ...m, as: became(m.to, filters) })) } : choice?.kind === 'words' && !data.whole ? { only: S.q } : null;
+  S.note = mended?.length ? { mended: mended.map((m) => ({ ...m, as: became(m.to, filters) })) }
+    : choice && !data.whole ? { missing: data.missing, only: choice.kind === 'meaning' ? null : { q: S.q, made: S.made } } : null;
   if (!S.q) leaveBest();
   if (T.read) T.read.at = scope();
   if (filterParams().toString() === before) {
@@ -226,7 +227,7 @@ export async function take() {
   await T.listing;
   if (!keys || T.lib !== lib || unread()) return;
   const first = T.openEl.querySelector('.l-card[data-id]');
-  if (first) moveTo(first);
+  if (first) moveToFirst(first);
   // With nothing come yet, the keyboard goes to the first of it when it does.
   else T.follow = true;
 }
@@ -303,11 +304,11 @@ const placed = () => ordered().filter(([k, v]) => k !== 'q' && !S.made.some(([a,
 export function found() {
   if (!searching()) return null;
   const none = nothing();
-  let title = S.q ? `“${S.q}”` : understood();
+  let title = S.q ? inQuotes(S.q) : understood();
   if (none) {
     const [one, more] = placed();
     const inside = !more && (one?.[0] === 'collection' || one?.[0] === 'person') && nameOf(...one);
-    title = `Nothing${inside ? ` in ${inside}` : ''} says “${S.q}”`;
+    title = `Nothing${inside ? ` in ${inside}` : ''} says ${inQuotes(S.q)}`;
   }
   // No number is given for what only comes close in meaning.
   const counted = T.loaded && !none && !meaning.alone() && (!S.q || T.matches > 0);
@@ -323,7 +324,13 @@ export function found() {
 
 const joined = (parts, word) => parts.flatMap((part, i) => (i ? [i === parts.length - 1 ? ` ${word} ` : ', ', part] : [part]));
 
-// What was done to the words: one put right, one looked for where no page has them all, or all of them heard by
+// Said of the words that no page has together, naming up to three that none has at all.
+function lacking(missing) {
+  if (!missing?.length || missing.length > 3) return 'No page has all of these words.';
+  return `No page ${placed().length ? 'here ' : ''}says ${joined(missing.map(inQuotes), 'or').join('')}.`;
+}
+
+// What was done to the words: one put right, some looked for where no page has them all, or all of them heard by
 // meaning.
 function note() {
   const n = S.note;
@@ -331,16 +338,17 @@ function note() {
   const words = S.q.toLowerCase();
   const stands = ([k, v]) => S.made.some(([key, value]) => key === k && value === v);
   const mended = n?.mended?.filter((m) => words.includes(m.to.toLowerCase()) || m.as.some(stands)) || [];
-  const only = S.q && n?.only;
+  // Said until what was made of the words is changed by hand.
+  const only = n?.only && n.only.q === S.q && n.only.made.every(stands);
   if (!(only || mended.length || (near && !near.waiting))) return null;
   let said;
-  if (only) said = ['No page has all of these words. Showing ', h('strong', null, `“${only}”`), '.'];
+  if (only) said = [`${lacking(n.missing)} Showing `, h('strong', null, S.q ? inQuotes(S.q) : understood()), '.'];
   else if (mended.length) {
     const from = mended.map((m) => `“${m.from}”`);
     said = ['No page says ', ...joined(from, 'or'), '. Showing ', ...joined(mended.map((m) => h('strong', null, `“${m.to}”`)), 'and'), '.'];
   } else {
     const quoted = near.documents.some((d) => d.match?.quote) ? ', with the passage that does' : '';
-    said = `${/\s/.test(S.q) ? 'No page has all of these words.' : `No page says “${S.q}”.`} These come close in meaning${quoted}.`;
+    said = `${n?.missing?.length || /\s/.test(S.q) ? lacking(n?.missing) : `No page says ${inQuotes(S.q)}.`} These come close in meaning${quoted}.`;
   }
   return h('p', { class: 'l-find-note' }, said);
 }
@@ -351,12 +359,12 @@ const PHRASE = {
 
 // What pressing another reading would show, or null where it is what is shown.
 function offer(c) {
-  if (c.kind === 'meaning') return `Or what comes close in meaning to “${T.answer.q}”`;
+  if (c.kind === 'meaning') return `Or what comes close in meaning to ${inQuotes(T.answer.q)}`;
   const more = c.filters.filter((f) => !S.f[f.key]?.has(f.value)).map((f) => PHRASE[f.key](f.name)).join(', ');
   const lead = !S.q && S.made.length ? 'Or' : 'Only';
   // Words that stay as they are go without saying.
-  if (more) return c.words && c.words !== S.q ? `Or papers that say “${c.words}”, ${more}` : `${lead} ${more}`;
-  return c.words && (c.words !== S.q || c.filters.length < S.made.length) ? `Or papers that say “${c.words}”` : null;
+  if (more) return c.words && c.words !== S.q ? `Or papers that say ${inQuotes(c.words)}, ${more}` : `${lead} ${more}`;
+  return c.words && (c.words !== S.q || c.filters.length < S.made.length) ? `Or papers that say ${inQuotes(c.words)}` : null;
 }
 
 const link = (label, onclick, reading) => h('button', { type: 'button', class: 'l-find-link', 'data-nav': true, 'data-reading': reading, onclick }, label);
@@ -508,6 +516,6 @@ export function say() {
   if (!T.said || !searching() || T.stale || T.error || meaning.alone()?.waiting) return;
   const close = meaning.alone()?.documents.length;
   const n = close || T.matches;
-  const text = n ? `${papers(n)} found` : `Nothing says “${S.q}”`;
+  const text = n ? `${papers(n)} found` : `Nothing says ${inQuotes(S.q)}`;
   if (T.said.textContent !== text) T.said.textContent = text;
 }

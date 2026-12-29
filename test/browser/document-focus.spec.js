@@ -13,7 +13,7 @@ test('the keyboard stays with the tags through adding and removing them, and sav
   const add = panel.getByRole('button', { name: 'Add tag' });
   for (const name of ['Garden', 'Roof']) {
     await add.press('Enter');
-    await page.getByRole('combobox', { name: 'New tag' }).fill(name);
+    await page.getByRole('combobox', { name: 'Find or add a tag' }).fill(name);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('button', { name: `Remove tag ${name}` })).toBeVisible();
     await expect(add).toBeFocused();
@@ -239,7 +239,7 @@ test('in the sheet the keyboard goes to what takes the place of what was pressed
   const panel = await openDetails(page);
   const add = panel.getByRole('button', { name: 'Add tag' });
   await add.press('Enter');
-  await panel.getByRole('combobox', { name: 'New tag' }).fill('Garden');
+  await panel.getByRole('combobox', { name: 'Find or add a tag' }).fill('Garden');
   await page.keyboard.press('Enter');
   await expect(panel.getByRole('button', { name: 'Remove tag Garden' })).toBeVisible();
   // The last chip, so that "Add tag" is what takes its place.

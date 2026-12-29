@@ -4,7 +4,7 @@ import { sameName } from '../common.js';
 import { amountText } from '../attributes.js';
 import { draw, load } from '../document.js';
 import { DOUBT, whenBack, late } from '../review/pile.js';
-import { withPicks } from './callout.js';
+import { lookAnswers, withPicks } from './callout.js';
 import { refuseMoved } from '../review/step.js';
 import { asBefore, saidSaved } from './actions.js';
 
@@ -200,8 +200,9 @@ export function save(key, typed, send, held = key && ((doc) => holds(doc, key, t
 
 // seen, for an added attribute, is what its value read when the person changed it, so that a change made elsewhere
 // meanwhile is refused rather than overwritten. null stands for what it reads when the save is sent. words, given
-// the saved document, gives the message that says so, where "… saved" would not do.
-export function patch(body, key, typed, seen, words) {
+// the saved document, gives the message that says so, where "… saved" would not do. first() goes before the change is
+// sent, and stops it by failing.
+export function patch(body, key, typed, seen, words, first) {
   const mine = st;
   const { api } = mine.ctx;
   const path = url();
@@ -211,14 +212,15 @@ export function patch(body, key, typed, seen, words) {
   // The history entries the save wrote, as its answer names them: none for one that found all as typed already.
   let wrote;
   let before;
-  const send = (opts) => {
+  const send = async (opts) => {
+    await lookAnswers(mine, key, typed);
     before = asBefore(mine.doc);
     const all = seen === undefined ? body : { ...body, seen: { attributes: { [key]: was ?? textOf(mine.doc, key) } } };
     const unseen = {};
     const full = withPicks(mine, all, key, typed, unseen);
-    const sending = Object.keys(unseen).length
+    const sending = Promise.resolve(first?.()).then(() => (Object.keys(unseen).length
       ? api.get(path, opts).then((now) => { refuseMoved(now, unseen); return api.patch(path, full, opts); })
-      : api.patch(path, full, opts);
+      : api.patch(path, full, opts)));
     return sending.then((doc) => {
       wrote = doc?.wrote;
       return doc;

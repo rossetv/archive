@@ -258,7 +258,7 @@ test('Set date sends the date in the box, however often the panel was redrawn si
   await input.fill('2021-04-01');
   await openDetails(page);
   await page.getByRole('button', { name: 'Add tag' }).click();
-  await page.getByRole('combobox', { name: 'New tag' }).press('Escape');
+  await page.getByRole('combobox', { name: 'Find or add a tag' }).press('Escape');
   await closeDetails(page);
   await input.fill('2022-05-02');
   await page.getByRole('button', { name: 'Set date' }).click();
@@ -279,22 +279,22 @@ test('the tag being typed keeps its suggestions when the panel is redrawn', asyn
   const panel = await openDetails(page);
   await note.fill('A note');
   await note.blur();
-  const input = page.getByRole('combobox', { name: 'New tag' });
+  const input = page.getByRole('combobox', { name: 'Find or add a tag' });
   await page.getByRole('button', { name: 'Add tag' }).click();
   await input.fill('mine');
-  const options = page.locator('datalist#values-tag option');
-  await expect(options).toHaveAttribute('value', 'for-mine');
+  const options = page.locator('#values-tag [role=option]').first();
+  await expect(options).toHaveText('for-mine');
   release();
   await expect(panel.getByText('Not saved', { exact: true })).toBeVisible();
-  await expect(options).toHaveCount(1);
+  await expect(options).toHaveText('for-mine');
   await input.fill('min');
-  await expect(options).toHaveAttribute('value', 'for-min');
+  await expect(options).toHaveText('for-min');
 });
 
 test('a second tag starts empty while the first is still being saved', async ({ page, standin }) => {
   const { id } = await open(page, standin);
   const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
-  const input = page.getByRole('combobox', { name: 'New tag' });
+  const input = page.getByRole('combobox', { name: 'Find or add a tag' });
   await openDetails(page);
   await page.getByRole('button', { name: 'Add tag' }).click();
   await input.fill('first-tag');
@@ -320,10 +320,10 @@ test('a second person is added beside the first and stays, and is not named twic
   await page.reload();
   const panel = await openDetails(page);
   const add = panel.getByRole('button', { name: 'Add person' });
-  const box = page.getByRole('combobox', { name: 'New person' });
+  const box = page.getByRole('combobox', { name: 'Find or add a person' });
   await add.click();
   await box.fill('Sam');
-  await expect(page.locator('datalist#values-person option[value="Sam Example"]')).toBeAttached();
+  await expect(page.getByRole('option', { name: 'Sam Example', exact: true })).toBeVisible();
   await box.fill('Sam Example');
   await box.press('Enter');
   await expect(panel.getByRole('button', { name: 'Remove person Sam Example' })).toBeVisible();
@@ -352,7 +352,7 @@ test('the question about leaving calls people being added and removed "people"',
   const panel = await openDetails(page);
   await panel.getByRole('button', { name: 'Remove person Sam Example' }).click();
   await panel.getByRole('button', { name: 'Add person' }).click();
-  const box = page.getByRole('combobox', { name: 'New person' });
+  const box = page.getByRole('combobox', { name: 'Find or add a person' });
   await box.fill('Robin Sample');
   await box.press('Enter');
   await closeDetails(page);
@@ -411,7 +411,7 @@ test('a date and a tag left half way by a link are saved, not dropped', async ({
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(title);
   await openDetails(page);
   await page.getByRole('button', { name: 'Add tag' }).click();
-  await page.getByRole('combobox', { name: 'New tag' }).fill('left-behind');
+  await page.getByRole('combobox', { name: 'Find or add a tag' }).fill('left-behind');
   await leave();
   await expect(page).toHaveURL(/#\/library/);
   await expect.poll(async () => (await saved(page, id)).tags.map((t) => t.name)).toContain('left-behind');
@@ -422,7 +422,7 @@ test('a press on the Library link held while the save it began lands still leave
   // A sheet covers the link: only the title, above the paper, can be left half typed with the link at hand.
   if (besidePaper(page)) {
     await page.getByRole('button', { name: 'Add tag' }).click();
-    await page.getByRole('combobox', { name: 'New tag' }).fill('held-press');
+    await page.getByRole('combobox', { name: 'Find or add a tag' }).fill('held-press');
   } else await field.fill('Held press');
   // The icon is what a phone's link shows, and what the press lands on.
   await page.locator('.along a[href="#/library"] svg').hover();
@@ -457,7 +457,7 @@ test('every tag that could not be saved or removed stays with its own Retry', as
     await route.fulfill({ status: 500, json: { error: 'The disk is full' } });
   });
   expectError(500, `/api/documents/${id}`);
-  const input = page.getByRole('combobox', { name: 'New tag' });
+  const input = page.getByRole('combobox', { name: 'Find or add a tag' });
   await openDetails(page);
   for (const name of ['alpha', 'beta']) {
     await page.getByRole('button', { name: 'Add tag' }).click();
@@ -889,7 +889,7 @@ test('opening the sender selects the old name, so that typing replaces it', asyn
   const { id } = await open(page, standin);
   const sender = page.getByRole('combobox', { name: 'Sender' });
   await openDetails(page);
-  for (const name of ['First Water', 'Acme']) {
+  for (const name of ['First Water', 'Second Gas']) {
     await page.locator('.drow[data-key="sender"] .edit').click();
     await sender.pressSequentially(name);
     await sender.press('Enter');
@@ -934,7 +934,7 @@ test('a name typed with another apostrophe than the stored one is that name, eve
 
   expectError(0, `/api/documents/${id}`);
   await page.getByRole('button', { name: 'Add tag' }).click();
-  await type('tag', page.getByRole('combobox', { name: 'New tag' }), "Max's");
+  await type('tag', page.getByRole('combobox', { name: 'Find or add a tag' }), "Max's");
   await expect(page.getByRole('button', { name: 'Add tag' })).toBeVisible();
   await expect.poll(() => sent.length).toBe(2);
   await expect(await saveSaid(page, 'Saved')).toBeVisible();
@@ -942,7 +942,7 @@ test('a name typed with another apostrophe than the stored one is that name, eve
 
   // The document has it already, so there is nothing to send.
   await page.getByRole('button', { name: 'Add tag' }).click();
-  await type('tag', page.getByRole('combobox', { name: 'New tag' }), "max's");
+  await type('tag', page.getByRole('combobox', { name: 'Find or add a tag' }), "max's");
   await expect(page.getByRole('button', { name: 'Add tag' })).toBeVisible();
   expect(sent).toHaveLength(2);
 });
@@ -982,7 +982,7 @@ test('a switch between two names an apostrophe apart that never arrived is not c
 
   lost();
   await page.getByRole('button', { name: 'Add tag' }).click();
-  await type('tag', page.getByRole('combobox', { name: 'New tag' }), "Sam's");
+  await type('tag', page.getByRole('combobox', { name: 'Find or add a tag' }), "Sam's");
   await expect(unsaved("Sam's")).toBeVisible();
 });
 
@@ -1005,6 +1005,206 @@ test('a name that is offered only with another apostrophe is sent as typed, for 
   await offered;
   await box.press('Enter');
   await expect.poll(() => sent).toEqual({ sender: { name: "Jo's" } });
+});
+
+// The changes sent for a document from here on.
+const patches = (page, id) => {
+  const sent = [];
+  page.on('request', (r) => { if (r.method() === 'PATCH' && r.url().endsWith(`/api/documents/${id}`)) sent.push(r.postDataJSON()); });
+  return sent;
+};
+const senderBox = async (page, standin) => {
+  const { id } = await addDocument(page, standin);
+  await page.goto(`/#/doc/${id}`);
+  const panel = await openDetails(page);
+  await panel.getByRole('button', { name: /^Sender:/ }).click();
+  return { id, panel, box: panel.getByRole('combobox', { name: 'Sender' }), sent: patches(page, id) };
+};
+
+test('Enter on part of a sender\'s name points at that sender, and a second Enter takes it', async ({ page, standin }) => {
+  const { id, box, sent } = await senderBox(page, standin);
+  await box.fill('Globex');
+  await box.press('Enter');
+  await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toHaveAttribute('aria-selected', 'true');
+  expect(sent).toEqual([]);
+  await box.press('Enter');
+  await expect.poll(async () => (await saved(page, id)).sender?.name).toBe('Globex Water');
+});
+
+test('a name that is part of another is still added, by choosing to', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  await namePeople(page, standin, (await addDocument(page, standin)).id, 'Sam Example');
+  await page.goto(`/#/doc/${id}`);
+  const panel = await openDetails(page);
+  const sent = patches(page, id);
+  await panel.getByRole('button', { name: 'Add person' }).click();
+  const box = page.getByRole('combobox', { name: 'Find or add a person' });
+  await box.fill('Sa');
+  await box.press('Enter');
+  await expect(page.getByRole('option', { name: 'Sam Example', exact: true })).toBeVisible();
+  expect(sent).toEqual([]);
+  await page.getByRole('option', { name: 'Add “Sa”' }).click();
+  await expect(panel.getByRole('button', { name: 'Remove person Sa', exact: true })).toBeVisible();
+  await expect.poll(() => named(page, id)).toContain('Sa');
+});
+
+test('part of a sender\'s name left in its box is not saved, and which was meant is asked', async ({ page, standin }) => {
+  const { id, panel, box, sent } = await senderBox(page, standin);
+  await box.fill('Globex');
+  await box.blur();
+  const asked = panel.getByRole('alert').filter({ hasText: 'Globex Water' });
+  await expect(asked.getByRole('button', { name: 'Add “Globex”' })).toBeVisible();
+  expect(sent).toEqual([]);
+  await asked.getByRole('button', { name: 'Globex Water', exact: true }).click();
+  await expect.poll(async () => (await saved(page, id)).sender?.name).toBe('Globex Water');
+  await expect(asked).toHaveCount(0);
+});
+
+// Leaves a box for a name once its list has come for what was typed, as someone does who reads it first.
+const leaveWithList = async (page, box, name, option = name) => {
+  await box.fill(name);
+  await expect(page.getByRole('option', { name: option, exact: true })).toBeVisible();
+  await box.blur();
+};
+
+test('a name left in its box once its list has come is saved, one there is and a new one', async ({ page, standin }) => {
+  const { id, panel, box } = await senderBox(page, standin);
+  await leaveWithList(page, box, 'Globex Water');
+  await expect.poll(async () => (await saved(page, id)).sender?.name).toBe('Globex Water');
+  await panel.getByRole('button', { name: 'Add tag' }).click();
+  await leaveWithList(page, page.getByRole('combobox', { name: 'Find or add a tag' }), 'zinnias', 'Add “zinnias”');
+  await expect.poll(async () => (await saved(page, id)).tags.map((t) => t.name)).toContain('zinnias');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+for (const how of ['left', 'Enter']) {
+  test(`an emptied sender is taken off, by ${how}`, async ({ page, standin }) => {
+    const { id, panel, box } = await senderBox(page, standin);
+    await box.fill('Globex Water');
+    await box.press('Enter');
+    await expect.poll(async () => (await saved(page, id)).sender?.name).toBe('Globex Water');
+    await panel.getByRole('button', { name: /^Sender:/ }).click();
+    await box.fill('');
+    if (how === 'left') await box.blur();
+    else await box.press('Enter');
+    await expect.poll(async () => (await saved(page, id)).sender ?? null).toBeNull();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+}
+
+test('the name lit by the arrow keys is what Enter takes, in an empty box and over the name there was', async ({ page, standin }) => {
+  const { id, panel, box } = await senderBox(page, standin);
+  const lit = page.getByRole('option', { selected: true });
+  const pick = async () => {
+    // The list has to come for what the box holds now.
+    await expect(async () => {
+      await box.press('ArrowDown');
+      await expect(lit).toHaveCount(1, { timeout: 200 });
+    }).toPass();
+    const name = await lit.textContent();
+    await box.press('Enter');
+    await expect.poll(async () => (await saved(page, id)).sender?.name).toBe(name);
+    return name;
+  };
+  await box.fill('');
+  await pick();
+  // As it opens, the box holds the name there is. Another is lit once the list is of them all.
+  await panel.getByRole('button', { name: /^Sender:/ }).click();
+  const { values } = await (await page.request.get('/api/values/sender?q=Globex%20Water')).json();
+  const other = values.find((v) => v.name === 'Globex Water');
+  await page.route('**/api/values/sender**', (route) => route.fulfill({ json: { values: [other] } }));
+  await box.press('Escape');
+  await panel.getByRole('button', { name: /^Sender:/ }).click();
+  await expect(page.locator('#values-sender [role=option]').first()).toHaveText('Globex Water');
+  await box.press('ArrowDown');
+  await box.press('Enter');
+  await expect.poll(async () => (await saved(page, id)).sender?.name).toBe('Globex Water');
+});
+
+test('Down and Enter before the list has come for what was typed take nothing from the list before it', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const other = await addDocument(page, standin);
+  const made = await page.request.patch(`/api/documents/${other.id}`, { headers: headers(standin), data: { add_tags: [{ name: 'meadowland' }] } });
+  expect(made.ok(), await made.text()).toBe(true);
+  await page.goto(`/#/doc/${id}`);
+  const panel = await openDetails(page);
+  await panel.getByRole('button', { name: 'Add tag' }).click();
+  const names = async () => (await saved(page, id)).tags.map((t) => t.name);
+  const before = await names();
+  const box = page.getByRole('combobox', { name: 'Find or add a tag' });
+  await expect(page.locator('#values-tag [role=option]').first()).toBeAttached();
+  const release = await hold(page, 'GET', '**/api/values/tag?q=meado');
+  await box.fill('meado');
+  await box.press('ArrowDown');
+  await box.press('Enter');
+  release();
+  await expect(page.getByRole('option', { name: 'meadowland', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(box).toHaveValue('meado');
+  expect(await names()).toEqual(before);
+  await box.press('Enter');
+  await expect.poll(async () => (await names()).filter((name) => !before.includes(name))).toEqual(['meadowland']);
+});
+
+for (const [kind, add, label, name] of [['person', 'Add person', 'Find or add a person', 'Quentin Example'], ['tag', 'Add tag', 'Find or add a tag', 'quarterly-rates']]) {
+  test(`the ${kind} chosen where part of a name was left is saved with nothing still unsaved`, async ({ page, standin }) => {
+    const { id } = await addDocument(page, standin);
+    const other = await addDocument(page, standin);
+    const made = await page.request.patch(`/api/documents/${other.id}`, { headers: headers(standin), data: { [kind === 'tag' ? 'add_tags' : 'add_people']: [{ name }] } });
+    expect(made.ok(), await made.text()).toBe(true);
+    await page.goto(`/#/doc/${id}`);
+    const panel = await openDetails(page);
+    await panel.getByRole('button', { name: add }).click();
+    const box = page.getByRole('combobox', { name: label });
+    await box.fill(name.slice(0, 5));
+    await box.blur();
+    await panel.getByRole('alert').getByRole('button', { name, exact: true }).click();
+    await expect(panel.getByRole('button', { name: `Remove ${kind} ${name}` })).toBeVisible();
+    await expect(await saveSaid(page, 'Saved')).toBeVisible();
+    await expect(panel.getByRole('alert')).toHaveCount(0);
+    await closeDetails(page);
+    await page.locator('.along a[href^="#/library"]').click();
+    await expect(page).toHaveURL(/#\/library/);
+    await expect(leaveQuestion(page)).toHaveCount(0);
+  });
+}
+
+test('part of a name still waiting to be saved as the page is left says once, in words, that it was not', async ({ page, standin }) => {
+  await page.clock.install();
+  const { id, panel, box, sent } = await senderBox(page, standin);
+  const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
+  await panel.getByRole('button', { name: 'Add tag' }).click();
+  await page.getByRole('combobox', { name: 'Find or add a tag' }).fill('first-in-line');
+  await page.getByRole('combobox', { name: 'Find or add a tag' }).press('Enter');
+  await expect.poll(() => sent.length).toBe(1);
+  await panel.getByRole('button', { name: /^Sender:/ }).click();
+  await box.fill('Globex');
+  await box.blur();
+  await closeDetails(page);
+  await page.locator('.along a[href^="#/library"]').click();
+  await page.clock.runFor(5000);
+  await leaveQuestion(page).getByRole('button', { name: 'Leave', exact: true }).click();
+  await expect(page).toHaveURL(/#\/library/);
+  release();
+  await expect(page.locator('.toast').filter({ hasText: 'Globex' })).toHaveText(/^Not saved: “Globex” is part of “Globex Water”/);
+  expect(sent).toHaveLength(1);
+});
+
+test('what says a change is saved covers nothing there is to press or read', async ({ page, standin }) => {
+  const { panel } = await open(page, standin).then(async (doc) => ({ ...doc, panel: await openDetails(page) }));
+  await panel.getByRole('button', { name: /^Date/ }).click();
+  await panel.getByLabel('Date', { exact: true }).fill('2024-05-02');
+  await expect(await saveSaid(page, 'Saved')).toBeVisible();
+  await panel.getByRole('button', { name: /^Date/ }).click();
+  await expect(panel.getByLabel('Date', { exact: true })).toBeVisible();
+  const covered = await (await saveSaid(page, 'Saved')).evaluate((pill) => {
+    const p = pill.getBoundingClientRect();
+    const all = pill.closest('.doc-side, .panel').querySelectorAll('a, button, input, textarea, h2, .k, .v');
+    return [...all].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width && r.left < p.right - 1 && r.right > p.left + 1 && r.top < p.bottom - 1 && r.bottom > p.top + 1;
+    }).map((el) => el.ariaLabel || el.textContent);
+  });
+  expect(covered).toEqual([]);
 });
 
 test('a move to another collection is said once, with an Undo', async ({ page, standin }) => {

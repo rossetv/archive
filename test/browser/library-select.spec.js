@@ -85,6 +85,28 @@ test('a pick that the filters hide is said and not acted on', async ({ page }) =
   await expect(bar(page).getByText('not shown here')).toBeHidden();
 });
 
+test('on a phone More stands whole under a message while a pick is not shown', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a wider screen’s menu drops from its button');
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  const bill = documents.find((d) => d.type?.name === 'Bill');
+  const other = documents.find((d) => d.type && d.type.name !== 'Bill');
+  await open(page);
+  await run(page, 'start');
+  for (const d of [bill, other]) await page.locator(`.l-open .l-card[data-id="${d.id}"]`).click();
+  await page.evaluate((id) => window.appModule('./library/state.js').then((m) => m.narrow('type', id)), bill.type.id);
+  await expect(bar(page)).toContainText('1 not shown here');
+  await button(page, 'Move').click();
+  await page.getByRole('menuitem').first().click();
+  await expect(page.locator('.toast').getByRole('button', { name: 'Undo' })).toBeVisible();
+  await button(page, 'More').click();
+  await expect(item(page, 'Read the text again')).toBeEnabled();
+  // The messages end above it, instead of stretching down the screen and leaving it a strip at the foot.
+  const bottom = (el) => el.getBoundingClientRect().bottom;
+  await expect.poll(async () => await page.locator('.toasts').evaluate(bottom) <= (await menu(page).boundingBox()).y).toBe(true);
+  await expect(item(page, 'Search')).toBeInViewport({ ratio: 1 });
+  await expect(item(page, 'Read the text again')).toBeInViewport({ ratio: 1 });
+});
+
 test('Drop forgets the picks that are not shown', async ({ page }) => {
   const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
   const bill = documents.find((d) => d.type?.name === 'Bill');
@@ -270,10 +292,45 @@ test('a new tag is typed and given', async ({ page }) => {
   await open(page);
   await pickCards(page, 0, 1);
   await button(page, 'Tag').click();
-  await page.getByRole('searchbox', { name: 'New tag' }).fill('Keep');
+  await page.getByRole('searchbox', { name: 'Find or add a tag' }).fill('Keep');
   await item(page, 'Add “Keep”').click();
   await expect.poll(() => sent[0]).toMatchObject({ op: 'add_tag', value: { name: 'Keep' } });
   await expect(page.locator('.toast .msg')).toHaveText('Tagged 2 papers “Keep”');
+});
+
+// The people there are, found by the letters typed as the server finds them.
+const people = (page) => page.route('**/api/values/person**', (route) => {
+  const q = new URL(route.request().url()).searchParams.get('q').toLowerCase();
+  return route.fulfill({ json: { values: [{ id: 1, name: 'Sam Example', count: 3 }, { id: 2, name: 'Alex Example', count: 5 }].filter((v) => v.name.toLowerCase().includes(q)) } });
+});
+
+test('For finds a person by the letters typed', async ({ page }) => {
+  await people(page);
+  await open(page);
+  await pickCards(page, 0);
+  await button(page, 'For').click();
+  await expect(item(page, 'Alex Example')).toBeVisible();
+  await menu(page).getByRole('searchbox', { name: 'Find or add a person' }).fill('sam');
+  await expect(item(page, 'Alex Example')).toHaveCount(0);
+  await item(page, 'Sam Example').click();
+  await expect.poll(() => sent).toMatchObject([{ op: 'add_people', value: { id: 1 } }]);
+});
+
+test('where the papers have it already, that is what is said', async ({ page }) => {
+  await people(page);
+  await page.route('**/api/bulk', (route) => route.fulfill({ json: { batch: '', count: 0 } }));
+  await open(page);
+  const title = (await cards(page).first().locator('.l-card-title').textContent()).trim();
+  const said = page.locator('.toast .msg');
+  await pickCards(page, 0);
+  await button(page, 'For').click();
+  await item(page, 'Sam Example').click();
+  await expect(said).toHaveText(`“${title}” is already for Sam Example`);
+  await cards(page).nth(1).click();
+  await button(page, 'More').click();
+  await item(page, 'Who sent them…').click();
+  await item(page, /^Globex Water/).click();
+  await expect(said).toHaveText('2 papers are already from Globex Water');
 });
 
 test('Move takes a folder, and is not offered with only one', async ({ page }) => {
@@ -473,7 +530,6 @@ test.describe('against the server itself', () => {
     for (const d of two) await page.locator(`.l-open .l-card[data-id="${d.id}"]`).click();
 
     await button(page, 'For').click();
-    await item(page, 'Add someone…').click();
     await page.getByRole('searchbox', { name: 'Find or add a person' }).fill('Sam Example');
     await item(page, 'Add “Sam Example”').click();
     await expect.poll(names).toEqual(['Alex Example, Sam Example', 'Sam Example']);
@@ -651,7 +707,7 @@ test.describe('Enter before the list has caught up with what was typed', () => {
     await pickCards(page, 0);
     await button(page, 'Tag').click();
     await expect(item(page, 'Taxes')).toBeVisible();
-    return page.getByRole('searchbox', { name: 'New tag' });
+    return page.getByRole('searchbox', { name: 'Find or add a tag' });
   };
 
   test('the name typed is given, once however often Enter is pressed', async ({ page }) => {
@@ -713,7 +769,7 @@ test.describe('Enter before the list has caught up with what was typed', () => {
     await expect.poll(() => sent).toMatchObject([{ op: 'add_tag', value: { id: 3 } }]);
     // The first menu's field stays in the page a moment while it fades: the new one is found within the new menu.
     await button(page, 'Tag').click();
-    field = menu(page).getByRole('searchbox', { name: 'New tag' });
+    field = menu(page).getByRole('searchbox', { name: 'Find or add a tag' });
     await field.fill('Yak');
     await expect(item(page, 'Add “Yak”')).toBeVisible();
     await field.press('Enter');
@@ -790,5 +846,23 @@ test.describe('Enter before the list has caught up with what was typed', () => {
     await field.press('Enter');
     await expect(menu(page)).toContainText('Nothing matches.');
     expect(sent).toEqual([]);
+  });
+
+  test('taking off takes the one match left, where nothing else is offered', async ({ page }) => {
+    await tags(page);
+    // With a picked paper not loaded, every tag there is is offered.
+    await page.route('**/library/pick.js', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replace('rows: field ? named(field, sendable()) : null', 'rows: null') });
+    });
+    await open(page);
+    await pickCards(page, 0);
+    await button(page, 'More').click();
+    await item(page, 'Remove a tag…').click();
+    const field = menu(page).getByRole('searchbox');
+    await field.fill('Van');
+    await expect(item(page, 'Taxes')).toHaveCount(0);
+    await field.press('Enter');
+    await expect.poll(() => sent).toMatchObject([{ op: 'remove_tag', value: { id: 4 } }]);
   });
 });

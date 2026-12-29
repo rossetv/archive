@@ -427,8 +427,8 @@ test('the tray counts the papers that wait apart from those being read, and says
 test('the tray asks every few seconds while papers move, and seldom once nothing has moved for long', async ({ page }) => {
   const server = await onTheWay(page, {});
   await nextAsk(page, server, 2100);
-  // Each step is waited for, and together they stay just short of two minutes of the page's time with nothing new.
-  for (let i = 0; i < 28; i++) await nextAsk(page, server, 4100);
+  // Real time runs on beside the page's: together the steps stay a good way short of two minutes with nothing new.
+  for (let i = 0; i < 25; i++) await nextAsk(page, server, 4100);
   await nextAsk(page, server, 20_000);
   await expect(tray(page)).toContainText('paper-1.pdf is still being read');
   const quiet = server.asked;

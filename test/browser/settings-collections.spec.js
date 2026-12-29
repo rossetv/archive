@@ -81,6 +81,25 @@ test('deleting a collection lists the rules that point to it, and only a yes del
   await expect.poll(() => stored(page)).toEqual(['Wine lists > Cellar']);
 });
 
+test('a delete that got no answer speaks of typed words only where there are some', async ({ page, expectError }) => {
+  await household(page, [['ai', 'Wine lists', 'Cellar']]);
+  expectError(0, '/api/collections');
+  expectError(0, '/api/collections');
+  await page.route('**/api/collections', (route) => (route.request().method() === 'PUT' ? route.abort('connectionreset') : route.fallback()));
+  await open(page);
+  const panel = panelOf(page);
+  await panel.getByRole('button', { name: /^Garden/ }).click();
+  await press(page, 'Delete');
+  await confirmDelete(page);
+  await expect(panel.getByRole('alert')).toContainText('No answer came back');
+  await expect(panel.getByRole('alert')).not.toContainText('What you typed');
+
+  await typedRule(page).fill('Bulb orders');
+  await press(page, 'Try again');
+  await expect(panel.getByRole('alert')).toContainText('What you typed is still here');
+  await expect(typedRule(page)).toHaveValue('Bulb orders');
+});
+
 test('the usual collection stands first, then the fullest, on the board and in the panel', async ({ page }) => {
   const all = [['Allotment', 0], ['Car', 17], ['Household', 3], ['Medical', 17], ['School', 23]];
   await page.route('**/api/collections', (route) => route.fulfill({

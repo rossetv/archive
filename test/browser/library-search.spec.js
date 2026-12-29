@@ -167,6 +167,41 @@ test('an answer to older words that comes late does not take the place of the ne
   await expect(page).toHaveURL(/q=insurance/);
 });
 
+test('a name nothing has is said, whether what is shown was read as a kind of paper or comes close in meaning', async ({ page }) => {
+  await page.route('**/api/search/close*', (route) => route.fulfill({ json: { state: 'ok', documents: [] } }));
+  const box = await open(page);
+  await box.fill('Priyanka insurance');
+  await expect(heading(page)).toHaveText('Insurance');
+  await expect(line(page)).toContainText('No page says “Priyanka”. Showing Insurance.');
+  await page.reload();
+  await expect(line(page)).toContainText('No page says “Priyanka”.');
+  await chip(page, 'Insurance').click();
+  await expect(page.locator('.l-open')).toBeHidden();
+
+  const { documents } = await (await page.request.get('/api/documents?limit=1')).json();
+  await page.route('**/api/search/close*', (route) => route.fulfill({ json: { state: 'ok', documents } }));
+  await (await searchBox(page)).fill('Priyanka policy');
+  await expect(line(page)).toContainText('No page says “Priyanka”. These come close in meaning');
+  await (await searchBox(page)).fill('"Priyanka Example"');
+  await expect(line(page)).toContainText('No page says “Priyanka Example”. These come close in meaning');
+});
+
+test('words in quotes are looked for as a phrase, and shown in one pair', async ({ page }) => {
+  await page.route('**/api/search/close*', (route) => route.fulfill({ json: { state: 'ok', documents: [] } }));
+  const box = await open(page);
+  await box.fill('"boiler service"');
+  await expect(heading(page)).toHaveText('“boiler service”');
+  const narrow = await total(page, '"boiler service"');
+  expect(narrow).toBeLessThan(await total(page, 'boiler service'));
+  await expect(count(page)).toHaveText(new RegExp(`^found in ${narrow} papers?$`));
+  await expect(finds(page).locator('mark').first()).toHaveText(/^boiler service$/i);
+  // One not closed yet makes no phrase, and is not shown.
+  await box.fill('"boiler serv');
+  await expect(heading(page)).toHaveText('“boiler serv”');
+  await box.fill('“boiler service” 2025x');
+  await expect(line(page)).toContainText('No page says “2025x”. Showing “boiler service”.');
+});
+
 test.describe('for somebody who sees one collection', () => {
   test.use({ user: 'sam' });
 
@@ -226,5 +261,30 @@ test.describe('with the whole page', () => {
     await box.fill('insurance');
     await box.press('Enter');
     await expect(finds(page).first()).toBeFocused();
+  });
+
+  test('Enter leaves what was made of the words in sight above the first paper', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'a touch keyboard goes away at Enter, and nothing takes the focus');
+    await page.setViewportSize({ width: 1280, height: 640 });
+    const inSight = () => line(page).locator('.l-find-note').evaluate((note) => {
+      const { left, top, height } = note.getBoundingClientRect();
+      return note.contains(document.elementFromPoint(left + 4, top + height / 2));
+    });
+    const box = await open(page);
+    await box.fill('xylophone boiler');
+    await box.press('Enter');
+    await expect(page.locator('.l-open .l-card').first()).toBeFocused();
+    await expect(line(page)).toContainText('No page');
+    await expect.poll(inSight).toBe(true);
+    // The first paper may also come after the key.
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route('**/api/search/close*', async (route) => { await held; await route.continue(); });
+    await (await searchBox(page)).fill('xylophone heating');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.l-open')).not.toHaveAttribute('aria-busy');
+    release();
+    await expect(page.locator('.l-open .l-card').first()).toBeFocused();
+    await expect.poll(inSight).toBe(true);
   });
 });

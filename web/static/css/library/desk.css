@@ -88,7 +88,8 @@
 .l-desk-said b { display: block; font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); line-height: 20px; overflow-wrap: anywhere; }
 .l-desk-said i { display: block; margin-top: 3px; color: var(--colour-text-secondary); font-size: var(--font-size-callout); font-style: normal; line-height: 19px; font-variant-numeric: tabular-nums; }
 @media (hover: hover) {
-  .l-desk a.l-desk-coming:hover { background: var(--colour-fill-hover); }
+  .l-desk a.l-desk-coming:hover { background: var(--colour-fill-hover); text-decoration: none; }
+  .l-desk-coming:hover b { text-decoration: underline; text-underline-offset: 0.2em; }
   .l-desk a.l-desk-coming:hover .art-leaf { --art-turn: 0deg; translate: 0 -3px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -150,7 +151,8 @@
 }
 .l-desk-ways { margin-top: var(--space-12); }
 .l-desk-way { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-content: start; gap: var(--space-14); box-sizing: border-box; width: calc(100% + 24px); min-height: 104px; margin-inline: -12px; padding: var(--space-12); border-radius: var(--radius-card); color: inherit; text-align: left; text-decoration: none; }
-.l-desk a.l-desk-way:hover, .l-desk button.l-desk-way:hover { background: var(--colour-fill-hover); }
+.l-desk a.l-desk-way:hover, .l-desk button.l-desk-way:hover { background: var(--colour-fill-hover); text-decoration: none; }
+@media (hover: hover) { .l-desk-way:hover em { text-decoration: underline; text-underline-offset: 0.2em; } }
 .l-desk-way > .i { width: 26px; height: 26px; color: var(--colour-accent); }
 .l-desk-way b { display: block; font-weight: var(--font-weight-semibold); line-height: 22px; }
 .l-desk-way i { display: block; color: var(--colour-text-secondary); font-size: var(--font-size-callout); font-style: normal; line-height: 19px; }
@@ -223,6 +225,10 @@
   .l-desk h1 { font-size: var(--font-size-title-1-phone); }
   .l-desk-soon-list { display: flex; flex-direction: row; gap: var(--space-8); overflow-x: auto; scrollbar-width: none; }
   .l-desk-coming { display: block; flex: 0 0 calc((100% - 2 * var(--space-8)) / 3); min-height: 0; padding: var(--space-4) 0 var(--space-8); }
+  /* Past three, the next one stands cut off at the side. */
+  .l-desk-soon-list:has(> :nth-child(4)) { scroll-padding-right: var(--space-40); }
+  .l-desk-soon-list > .l-desk-coming:nth-last-child(n + 4), .l-desk-soon-list > .l-desk-coming:nth-last-child(n + 4) ~ .l-desk-coming { flex-basis: max(96px, (100% - 3 * var(--space-8) - 28px) / 3); }
+  .l-desk-soon-list.l-desk-more-aside { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--space-40)), transparent); mask-image: linear-gradient(to right, #000 calc(100% - var(--space-40)), transparent); }
   .l-desk-coming .art-leaf { width: 92px; margin-bottom: var(--space-12); }
   .l-desk-said b { font-size: var(--font-size-callout); }
   .l-desk-said i { font-size: var(--font-size-footnote); line-height: 17px; }

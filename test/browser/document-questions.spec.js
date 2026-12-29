@@ -300,7 +300,7 @@ test.describe('answering', () => {
       await route.fallback();
     });
     await page.getByRole('button', { name: 'Add person' }).click();
-    const person = page.getByRole('combobox', { name: 'New person' });
+    const person = page.getByRole('combobox', { name: 'Find or add a person' });
     await person.fill('Robin Sample');
     await person.press('Enter');
     const note = page.getByRole('textbox', { name: 'Note' });
@@ -387,6 +387,76 @@ test.describe('answering', () => {
     await asked.locator('input').fill(value);
   };
 
+  test('the name lit by the arrow keys in an empty answer is what Enter files', async ({ page, samples }) => {
+    await open(page, samples.certificate);
+    await typeAnswer(page, 0, '');
+    const box = card(page).locator('[data-q="0"] input');
+    await expect(page.locator('#answers-sender [role=option]').first()).toBeAttached();
+    await box.press('ArrowDown');
+    const name = await page.getByRole('option', { selected: true }).textContent();
+    await box.press('Enter');
+    await expect(box).toHaveCount(0);
+    await pastMoment(page);
+    await button(page, '11 March 2026').click();
+    await expect.poll(async () => (await read(page, samples.certificate)).sender.name).toBe(name);
+  });
+
+  test('part of a name typed as an answer is not filed until it is said which is meant', async ({ page, samples }) => {
+    await open(page, samples.certificate);
+    await typeAnswer(page, 0, 'Globex');
+    // With the names under it, which stand above the button.
+    await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toBeVisible();
+    await button(page, 'File it').click();
+    await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('option', { name: 'Globex Water', exact: true }).click();
+    await expect(card(page).locator('input')).toHaveCount(0);
+    await pastMoment(page);
+    await button(page, '11 March 2026').click();
+    await expect.poll(async () => (await read(page, samples.certificate)).sender.name).toBe('Globex Water');
+  });
+
+  test('the name chosen from the list for the last question is what is filed, not the part that was typed', async ({ page, samples }) => {
+    await open(page, samples.certificate);
+    if (phone(page)) await turn(page, 'Next question').click();
+    await pastMoment(page);
+    await button(page, '11 March 2026').click();
+    await pastMoment(page);
+    await typeAnswer(page, 0, 'Globex');
+    await page.getByRole('option', { name: 'Globex Water', exact: true }).click();
+    await expect(card(page)).toHaveCount(0);
+    expect(await read(page, samples.certificate)).toMatchObject({ sender: { name: 'Globex Water' }, date: '2026-03-11' });
+  });
+
+  test('part of a name typed for a question no longer on show is asked about before all is kept as it is', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, samples.certificate);
+    await typeAnswer(page, 0, 'Globex');
+    await turn(page, 'Next question').click();
+    await pastMoment(page);
+    await button(page, 'Keep it as it is').click();
+    await expect(card(page).getByRole('alert')).toContainText('“Globex” is part of “Globex Water”');
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', sender: { name: FIRST } });
+  });
+
+  for (const [said, name] of [['Globex Water', 'Globex Water'], ['Add “Globex”', 'Globex']]) {
+    test(`part of a name typed as an answer stays there, asked about, when the title files the document: ${said}`, async ({ page, samples }) => {
+      await open(page, samples.certificate);
+      await typeAnswer(page, 0, 'Globex');
+      await closeSheet(page);
+      const title = page.getByRole('textbox', { name: 'Title' });
+      await title.fill('Boiler papers');
+      await title.press('Enter');
+      await expect.poll(async () => (await read(page, samples.certificate)).title).toBe('Boiler papers');
+      expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', sender: { name: FIRST } });
+      await openSheet(page);
+      await expect(card(page).getByRole('alert')).toHaveText(/^Not saved: “Globex” is part of “Globex Water”\. Which is it\?/);
+      await expect(card(page).locator('[data-q="0"] input')).toHaveValue('Globex');
+      await card(page).getByRole('alert').getByRole('button', { name: said, exact: true }).click();
+      await expect.poll(async () => (await read(page, samples.certificate)).sender.name).toBe(name);
+      await expect(card(page)).toHaveCount(0);
+    });
+  }
+
   for (const when of ['before', 'after']) {
     test(`an answer pressed out of the title’s box is saved where the title files the document ${when} the press ends`, async ({ page, samples }) => {
       // Low enough that the details beside the paper scroll.
@@ -465,7 +535,7 @@ test.describe('answering', () => {
     await pastMoment(page);
     await button(page, 'Sam Example').click();
     await page.getByRole('button', { name: 'Add person' }).click();
-    const box = page.getByRole('combobox', { name: 'New person' });
+    const box = page.getByRole('combobox', { name: 'Find or add a person' });
     await box.fill('Robin Sample');
     await box.press('Enter');
     await expect(page.getByRole('button', { name: 'Remove person Robin Sample' })).toBeVisible();
@@ -481,7 +551,7 @@ test.describe('answering', () => {
     await button(page, SECOND).click();
     await pastMoment(page);
     await page.getByRole('button', { name: 'Add person' }).click();
-    await page.getByRole('combobox', { name: 'New person' }).fill('Robin Sample');
+    await page.getByRole('combobox', { name: 'Find or add a person' }).fill('Robin Sample');
     await button(page, 'Keep it as it is').click();
     release();
     await expect(card(page)).toHaveCount(0);

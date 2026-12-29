@@ -29,6 +29,8 @@ let healing = false; // whether the ids of what lies in piles are being asked fo
 let noIds = false; // the server cannot list every match
 let el = null;
 let parts = null;
+let shut = false; // whether More has closed because its papers went, and left the keyboard nowhere
+let later = []; // rows of a phone's menu opened while something was awaited, which work once it has come
 let jump = null; // the way to the bar, which stands after the whole page
 let from = null; // where the keyboard was when it came to that
 let watcher = null;
@@ -414,6 +416,7 @@ export function drawPicked() {
   if (!selectionOn()) {
     seen.clear();
     inPile.clear();
+    shut ||= shutMore();
     return dismiss();
   }
   for (const d of joined(T.docs, shown())) if (T.picked.has(d.id)) seen.set(d.id, d);
@@ -438,14 +441,27 @@ export function drawPicked() {
     b.setAttribute('aria-busy', String(busy));
   }
   parts.all.setAttribute('aria-disabled', String(waiting()));
+  if (waiting()) return;
+  if (!can) shutMore();
+  for (const row of later) row.disabled = false;
+  later = [];
+}
+
+// Closes a phone's More whose rows still wait, as nothing is left for them to act on. Says whether it stood open.
+function shutMore() {
+  const open = Boolean(later[0]?.closest('.menu'));
+  later = [];
+  if (open) closeMenu();
+  return open;
 }
 
 /* ---------- acting on them ---------- */
 
 // undo: whether the message offers Undo (a re-run cannot be taken back; a trash only by someone who may restore).
-// message is told how many changed and which ids did not. refused takes the words of a change the server turns
-// down, which answers false; else they are a message.
-async function bulk(body, message, undo = true, refused) {
+// message is told how many changed and which ids did not. already says, of as many papers and their ids, that they
+// are so as they stand. refused takes the words of a change the server turns down, which answers false; else they
+// are a message.
+async function bulk(body, message, { undo = true, already, refused } = {}) {
   const ids = sendable();
   if (waiting() || !ids.length) return false;
   const lib = T.lib;
@@ -454,6 +470,7 @@ async function bulk(body, message, undo = true, refused) {
   const keyed = held && document.activeElement.matches(':focus-visible');
   const at = Math.max(0, shownIds().findIndex((id) => ids.includes(id)));
   busy = true;
+  shut = false;
   drawPicked();
   try {
     let r;
@@ -467,7 +484,7 @@ async function bulk(body, message, undo = true, refused) {
     const reasons = {};
     for (const s of r.skipped || []) reasons[s.why] = (reasons[s.why] || 0) + 1;
     const why = Object.entries(reasons).map(([w, n]) => `${fmtN(n)} ${n === 1 ? 'is' : 'are'} ${w}`).join(', ');
-    if (!r.count) M.ctx.toast(why || 'Nothing to change');
+    if (!r.count) M.ctx.toast(why || already?.(ids.length, ids) || 'Nothing to change');
     else {
       const rest = ids.length - r.count;
       const left = new Set((r.skipped || []).map((s) => s.id));
@@ -497,7 +514,7 @@ async function bulk(body, message, undo = true, refused) {
     forgetMatched();
     drawBand();
     await load();
-    if (held && T.lib === lib) keepKeyboard(at, keyed);
+    if ((held || shut) && T.lib === lib) keepKeyboard(at, keyed);
   } catch (e) {
     await failed(e);
   } finally {
@@ -531,11 +548,11 @@ function subject(n, ids) {
 }
 
 function trash() {
-  bulk({ op: 'trash' }, (n, ids) => `${subject(n, ids)} in the Trash${until()}`, M.ctx.can('restore'));
+  bulk({ op: 'trash' }, (n, ids) => `${subject(n, ids)} in the Trash${until()}`, { undo: M.ctx.can('restore') });
 }
 
 function rerun(what, said) {
-  bulk({ op: 'rerun', what }, (n) => said(papers(n)), false);
+  bulk({ op: 'rerun', what }, (n) => said(papers(n)), { undo: false });
 }
 
 /* ---------- menus ---------- */
@@ -560,21 +577,20 @@ function openAt(anchorEl, items, head) {
 }
 
 // A field and the values under it, in the place the menu stood. Values are read from the server, the commonest first.
-// rows: values already known, instead. field: false shows the list alone. top: how many while nothing is typed.
+// rows: values already known, instead. top: how many while nothing is typed.
 // create: offers the typed name as a new value. none: offers leaving the field empty.
 // An account is picked and made by an ID, which choose gets in place of the value's own id, and after it
 // whether the account was only picked: the ID not typed.
-function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, counts = true, add: more, create, none, choose, picture }) {
-  const input = field && h('input', { class: 'field compact', type: 'search', autocomplete: 'off', placeholder: hint, 'aria-label': hint });
+function finder(anchorEl, { a, heading, hint, rows, top = 7, counts = true, create, none, choose, picture }) {
+  const input = h('input', { class: 'field compact', type: 'search', autocomplete: 'off', placeholder: hint, 'aria-label': hint });
   const out = h('div', { class: 'l-pick-results' }, h('p', { class: 'm-title' }, 'Loading…'));
   const head = h('div', { class: 'l-pick-finder' }, heading && h('div', { class: 'm-title' }, heading),
-    input && h('div', { class: 'm-new' }, input), out,
-    none && [h('div', { class: 'm-sep' }), h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); none.fn(); } }, icon('close', 's'), h('span', null, none.label))],
-    more && [h('div', { class: 'm-sep' }), h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); more.fn(); } }, icon('plus', 's'), h('span', null, more.label))]);
+    h('div', { class: 'm-new' }, input), out,
+    none && [h('div', { class: 'm-sep' }), h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); none.fn(); } }, icon('close', 's'), h('span', null, none.label))]);
   let timer;
   let latest = 0;
   let drawn = null; // the text the rows stand for
-  let sure = false; // whether the first of them is just what was typed
+  let sure = false; // whether the first of them is just what was typed, or all there is to choose
   let enter = 0; // the Enter that may still choose: typing or another Enter ends it
   const hit = (lead, label, count, fn) => h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); fn(); } },
     lead, h('span', null, label), counts && count != null && h('span', { class: 'c' }, fmtN(count)));
@@ -583,7 +599,7 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
   const bare = (id) => id.replace(/[\s.\p{Pd}]/gu, '').toUpperCase();
   const fill = async () => {
     const mine = ++latest;
-    const typed = input ? input.value.trim() : '';
+    const typed = input.value.trim();
     let values = rows;
     try {
       values ||= (await M.ctx.api.get(`/api/values/${a.key}?q=${encodeURIComponent(typed)}`)).values || [];
@@ -612,11 +628,11 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
       fresh && hit(icon('plus', 's'), `Add “${typed}”`, null, () => create(typed)),
       !values.length && !fresh && h('p', { class: 'm-title' }, typed ? 'Nothing matches.' : 'Nothing yet.'));
     drawn = typed;
-    sure = Boolean(typed) && (values.length ? exact(values[0]) : Boolean(fresh));
+    sure = Boolean(typed) && (values.length ? exact(values[0]) || (values.length === 1 && !fresh) : Boolean(fresh));
     raise(anchorEl);
   };
-  // Enter takes at once only what was typed, or the adding of it where that is all there is. A row that merely holds
-  // the words gets the keyboard, for a second Enter.
+  // Enter takes at once only what was typed, or what is offered where that is one thing. A row that merely holds the
+  // words, beside others or the adding of them, gets the keyboard, for a second Enter.
   const takeFirst = async () => {
     const typed = input.value.trim();
     if (!typed) return;
@@ -629,25 +645,23 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
     if (sure) first?.click();
     else first?.focus();
   };
-  if (input) {
-    input.addEventListener('input', () => { enter++; clearTimeout(timer); timer = setTimeout(fill, 150); });
-    input.addEventListener('keydown', (e) => {
-      // Tab stays in the menu, and so do the arrows in the field until the values have come.
-      if (e.key === 'Tab' || (e.key.startsWith('Arrow') && !head.parentElement.querySelector('.m-item'))) e.stopPropagation();
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        // A key held down is one press.
-        if (!e.repeat) takeFirst();
-      }
-    });
-  }
+  input.addEventListener('input', () => { enter++; clearTimeout(timer); timer = setTimeout(fill, 150); });
+  input.addEventListener('keydown', (e) => {
+    // Tab stays in the menu, and so do the arrows in the field until the values have come.
+    if (e.key === 'Tab' || (e.key.startsWith('Arrow') && !head.parentElement.querySelector('.m-item'))) e.stopPropagation();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      // A key held down is one press.
+      if (!e.repeat) takeFirst();
+    }
+  });
   // Typing on from a row goes into the field, where a space would else press the row.
   out.addEventListener('keydown', (e) => {
-    if (input && !e.ctrlKey && !e.metaKey && (e.key.length === 1 || e.key === 'Backspace')) input.focus();
+    if (!e.ctrlKey && !e.metaKey && (e.key.length === 1 || e.key === 'Backspace')) input.focus();
   });
   openAt(anchorEl, [], head);
   // A touch screen keeps the keyboard down until the field is pressed.
-  if (input && !matchMedia('(pointer: coarse)').matches) input.focus();
+  if (!matchMedia('(pointer: coarse)').matches) input.focus();
   fill();
 }
 
@@ -666,17 +680,25 @@ function several(a) {
     tag: (c) => `Tag “${name}” removed from ${papers(c)}`,
     person: (c) => `${name} taken off ${papers(c)}`,
   }[a.builtin] || ((c) => `${label} “${name}” removed from ${papers(c)}`));
+  const has = (name) => ({
+    tag: (c, ids) => `${subject(c, ids)} already tagged “${name}”`,
+    person: (c, ids) => `${subject(c, ids)} already for ${name}`,
+  }[a.builtin] || ((c) => `${label} “${name}” is already on ${papers(c)}`));
+  const lacks = (name) => ({
+    tag: (c, ids) => `${subject(c, ids)} not tagged “${name}”`,
+    person: (c, ids) => `${subject(c, ids)} not for ${name}`,
+  }[a.builtin] || ((c) => `${label} “${name}” is not on ${papers(c)}`));
   return {
-    add: (id, name) => bulk({ op: addOp, attribute, value: { id } }, said(name)),
-    create: (name) => bulk({ op: addOp, attribute, value: { name } }, said(name)),
-    remove: (id, name) => bulk({ op: removeOp, attribute, value: { id } }, gone(name)),
+    add: (id, name) => bulk({ op: addOp, attribute, value: { id } }, said(name), { already: has(name) }),
+    create: (name) => bulk({ op: addOp, attribute, value: { name } }, said(name), { already: has(name) }),
+    remove: (id, name) => bulk({ op: removeOp, attribute, value: { id } }, gone(name), { already: lacks(name) }),
   };
 }
 
 function tagMenu(at) {
   const a = attr('tag');
   const { add: give, create } = several(a);
-  finder(at, { a, hint: 'New tag', top: 8, counts: false, choose: give, create });
+  finder(at, { a, hint: `Find or add ${some(oneOf(a))}`, top: 8, counts: false, choose: give, create });
 }
 
 function addSeveral(at, a, n) {
@@ -710,19 +732,18 @@ function moveMenu(at) {
     fn: () => {
       const to = goal(c.id);
       if (to) [...(T.openEl?.querySelectorAll('.l-card.picked .l-card-page') || [])].slice(0, 6).forEach((page) => send(page, to));
-      bulk({ op: 'set_collection', value: { id: c.id } }, (n) => `Moved ${papers(n)} to ${c.name}`);
+      bulk({ op: 'set_collection', value: { id: c.id } }, (n) => `Moved ${papers(n)} to ${c.name}`,
+        { already: (n, ids) => `${subject(n, ids)} already in ${c.name}` });
     },
   })));
 }
 
 function forMenu(at) {
   const a = attr('person');
-  const n = sendable().length;
-  const { add: give } = several(a);
+  const { add: give, create } = several(a);
   finder(at, {
-    a, field: false, top: 0, counts: false, choose: give,
+    a, hint: `Find or add ${some(oneOf(a))}`, top: 0, counts: false, choose: give, create,
     picture: (v) => face(v, 's', { fly: false }),
-    add: { label: 'Add someone…', fn: () => addSeveral(at, a, n) },
   });
 }
 
@@ -744,8 +765,12 @@ function setOne(at, a, n) {
     type: (name, c, ids) => `${subject(c, ids)} now “${name}”`,
   }[a.builtin] || ((name, c) => `${label} set to “${name}” for ${papers(c)}`);
   const cleared = core ? (c) => `${label} taken off ${papers(c)}` : (c) => `${label} cleared for ${papers(c)}`;
-  const set = (v, name, refused, keep) => bulk({ ...change(v), keep }, (c, ids) => said(name, c, ids), true, refused);
-  const clear = () => bulk(change(named ? {} : { clear: true }), cleared);
+  const has = {
+    sender: (name, c, ids) => `${subject(c, ids)} already from ${name}`,
+    type: (name, c, ids) => `${subject(c, ids)} already “${name}”`,
+  }[a.builtin] || ((name, c) => `${label} is already “${name}” for ${papers(c)}`);
+  const set = (v, name, refused, keep) => bulk({ ...change(v), keep }, (c, ids) => said(name, c, ids), { already: (c, ids) => has(name, c, ids), refused });
+  const clear = () => bulk(change(named ? {} : { clear: true }), cleared, { already: (c) => (core ? `${papers(c)} ${c === 1 ? 'has' : 'have'} no ${word}` : `${label} is already empty for ${papers(c)}`) });
   const heading = `${label} of ${papers(n)}`;
   const hint = ready(a) ? `Find or add a ${word}` : findWords(a);
   if (a.kind === 'id') finder(at, { a, heading, hint, choose: (id, name, keep) => set({ id }, name, undefined, keep), create: (id) => set({ id }, id), none: { label: `No ${word}`, fn: clear } });
@@ -762,8 +787,10 @@ function oneField(at, a, heading, set, clear) {
     ...(kind === 'date' ? { type: 'date' } : { maxlength: amount ? '40' : '2000' }) });
   const error = h('p', { class: 'step-error', role: 'alert', hidden: true });
   const say = (words) => { error.textContent = words; error.hidden = !words; raise(at); };
+  const none = kind === 'date' ? 'No date' : `Clear ${word}`;
   const problem = () => {
     if (input.validity.badInput) return 'Not a real date';
+    if (!input.value.trim()) return `${kind === 'date' ? 'Choose a date' : 'Type something'} first, or press ${none}.`;
     if (amount) return readAmount(input.value.trim()) === null ? 'Archive cannot read that amount' : '';
     if (kind !== 'date') return '';
     const year = Number(thisCentury(input.value).split('-')[0]);
@@ -774,7 +801,6 @@ function oneField(at, a, heading, set, clear) {
     say(wrong);
     if (wrong) return;
     const typed = kind === 'date' ? thisCentury(input.value) : input.value.trim();
-    if (!typed) return;
     const change = amount ? { amount: { figure: typed, currency: '' } } : { [kind]: typed };
     save.disabled = true;
     // Held open until the server has taken it: only it knows what every picked paper holds.
@@ -782,11 +808,8 @@ function oneField(at, a, heading, set, clear) {
     if (taken === false) save.disabled = false;
     else if (error.isConnected) closeMenu();
   } }, 'Save');
-  const filled = () => Boolean(input.value.trim() || input.validity.badInput);
-  const check = () => { save.disabled = !filled(); error.hidden = true; };
-  check();
   // A date box says what is half typed only by its keys; elsewhere leaving the box must not take the words away.
-  for (const type of kind === 'date' ? ['input', 'change', 'keyup'] : ['input']) input.addEventListener(type, (e) => { if (e.key !== 'Enter') check(); });
+  for (const type of kind === 'date' ? ['input', 'change', 'keyup'] : ['input']) input.addEventListener(type, (e) => { if (e.key !== 'Enter') error.hidden = true; });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); save.click(); }
     // The arrows are the box's own, and Tab goes on to Save.
@@ -796,34 +819,34 @@ function oneField(at, a, heading, set, clear) {
   openAt(at, [], h('div', { class: 'l-pick-finder' }, h('div', { class: 'm-title' }, heading),
     h('div', { class: 'm-new' }, input, save), error,
     h('div', { class: 'm-sep' }),
-    h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); clear(); } }, icon('close', 's'), h('span', null, kind === 'date' ? 'No date' : `Clear ${word}`))));
+    h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); clear(); } }, icon('close', 's'), h('span', null, none))));
   input.focus();
 }
 
 function moreMenu(at) {
-  const n = sendable().length;
+  const count = () => sendable().length;
   const search = phone() ? [{ label: 'Search', icon: 'search', fn: () => searchOverPicking(at) }] : [];
   // A phone has no room on the bar for All, so it stands here.
   const all = phone() && !parts.all.hidden
     ? [{ label: total() > BULK_CAP ? `Pick the first ${fmtN(BULK_CAP)} of ${fmtN(total())}` : `Pick all ${fmtN(total())}`, icon: 'check', fn: pickAll }] : [];
   // A phone's menu also leads to the search and to all of them, so it opens with nothing to act on.
-  if (search.length && (waiting() || !n)) return openAt(at, [...search, ...(waiting() ? [] : all)]);
+  if (search.length && !waiting() && !count()) return openAt(at, [...search, ...all]);
   // Who sent them and their kind first, then the household's own as they come.
   const rank = (a) => ({ sender: 0, type: 1 }[a.builtin] ?? 2);
   const single = bulkable().filter((a) => a.kind !== 'several').sort((a, b) => rank(a) - rank(b)).map((a) => ({
     label: ready(a) ? (a.builtin === 'sender' ? 'Who sent them…' : 'Kind of paper…') : `${a.name}…`,
     icon: { sender: 'mail', type: 'document' }[a.builtin] || 'clock',
-    fn: () => setOne(at, a, n),
+    fn: () => setOne(at, a, count()),
   }));
   const tag = attr('tag');
   const person = attr('person');
   const own = bulkable().filter((a) => a.kind === 'several' && a.builtin !== 'person');
   const taking = [
-    tag && { label: `Remove ${some(oneOf(tag))}…`, icon: 'tag', fn: () => removeSeveral(at, tag, n) },
-    person && { label: `Remove ${some(oneOf(person))}…`, icon: 'user', fn: () => removeSeveral(at, person, n) },
+    tag && { label: `Remove ${some(oneOf(tag))}…`, icon: 'tag', fn: () => removeSeveral(at, tag, count()) },
+    person && { label: `Remove ${some(oneOf(person))}…`, icon: 'user', fn: () => removeSeveral(at, person, count()) },
     ...own.flatMap((a) => [
-      { label: `Add ${oneOf(a)}…`, icon: 'plus', fn: () => addSeveral(at, a, n) },
-      { label: `Remove ${oneOf(a)}…`, icon: 'close', fn: () => removeSeveral(at, a, n) },
+      { label: `Add ${oneOf(a)}…`, icon: 'plus', fn: () => addSeveral(at, a, count()) },
+      { label: `Remove ${oneOf(a)}…`, icon: 'close', fn: () => removeSeveral(at, a, count()) },
     ]),
   ].filter(Boolean);
   openAt(at, [
@@ -837,6 +860,9 @@ function moreMenu(at) {
     { label: 'File again with AI', icon: 'sparkle', fn: () => rerun('classify', (n) => `Filing ${n} again`) },
     { label: 'Read the text again', icon: 'paragraph', fn: () => rerun('text', (n) => `Reading the text of ${n} again`) },
   ]);
+  // The rows stand where they will be, so that none comes under a finger meant for another.
+  later = waiting() ? [...document.querySelectorAll('.menu .m-item')].slice(search.length) : [];
+  for (const row of later) row.disabled = true;
 }
 
 /* ---------- pressing ---------- */

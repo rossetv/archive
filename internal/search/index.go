@@ -495,6 +495,30 @@ func withWords(text string, spans [][2]int, fs []form) [][2]int {
 	return spans
 }
 
+// withPhrases adds to spans, in order, each phrase outside them that text holds.
+func withPhrases(text string, spans [][2]int, phrases [][]string) [][2]int {
+	if len(phrases) == 0 {
+		return spans
+	}
+	words := tokens(text)
+	folded := make([]string, len(words))
+	for i, w := range words {
+		folded[i] = db.Fold(w.text)
+	}
+	for _, p := range phrases {
+		want := strings.Fields(db.Fold(strings.Join(p, " ")))
+		for i := 0; i+len(want) <= len(words); i++ {
+			last := words[i+len(want)-1]
+			from, to := words[i].at, last.at+len(last.text)
+			if slices.Equal(folded[i:i+len(want)], want) && !slices.ContainsFunc(spans, func(s [2]int) bool { return from < s[1] && s[0] < to }) {
+				spans = append(spans, [2]int{from, to})
+			}
+		}
+	}
+	slices.SortFunc(spans, func(a, b [2]int) int { return a[0] - b[0] })
+	return spans
+}
+
 // excerpt is text[from:to] between lead and tail, with the spans inside it as
 // rune ranges.
 func excerpt(text, lead, tail string, from, to int, spans [][2]int) (string, [][2]int) {

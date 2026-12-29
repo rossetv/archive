@@ -58,6 +58,7 @@
 .l-pick-finder .m-new { display: flex; gap: var(--space-8); padding: var(--space-6) var(--space-8); }
 .l-pick-finder .field { flex: 1; min-width: 0; }
 .l-pick-finder .step-error { padding: 0 var(--space-12); }
+.l-pick-menu .m-item:disabled { opacity: var(--opacity-disabled); cursor: default; }
 .l-pick-results { display: grid; gap: var(--space-2); max-height: 40vh; overflow-y: auto; }
 .l-pick-results .m-item { min-width: 0; }
 

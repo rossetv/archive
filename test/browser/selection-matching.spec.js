@@ -53,7 +53,7 @@ async function reached(page) {
 
 const newTag = async (page, name) => {
   await bar(page).getByRole('button', { name: 'Tag' }).click();
-  await page.getByRole('searchbox', { name: 'New tag' }).fill(name);
+  await page.getByRole('searchbox', { name: 'Find or add a tag' }).fill(name);
   await page.getByRole('menuitem', { name: `Add “${name}”` }).click();
 };
 

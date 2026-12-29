@@ -345,7 +345,13 @@ function question(how) {
       retry: (e) => S.retry(on, e),
       retryAll: (e) => S.retryAll(on, e),
       apart: (e) => S.apart(on, e),
-      key: (e) => { V.keyFor = step; V.opener = e.currentTarget.textContent; S.key(on, e); },
+      key: (e) => {
+        const had = V.keyFor;
+        V.keyFor = step;
+        V.opener = e.currentTarget.textContent;
+        // Only a press that is taken holds others off the paper a key is asked for.
+        if (!S.key(on, e)) V.keyFor = had;
+      },
       change,
       open: () => V.ctx.navigate('#/doc/' + step.docs[0].id),
       // A second press meant for the question before would open this one to type in.

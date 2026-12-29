@@ -997,6 +997,34 @@ test('"Skip" pressed before the settings are read does not lead from the next pa
   await expect(bar(page)).toContainText('What should it be called?');
 });
 
+const unasked = {
+  'where the settings could not be read': async (page, add, expectError) => {
+    expectError(500, '/api/settings/ai');
+    await page.route('**/api/settings/ai', (route) => route.fulfill({ status: 500, json: { error: 'The disk is full' } }));
+    await readIt(page);
+    await add.click();
+    await expect(toast(page)).toContainText('The disk is full');
+  },
+  // The second click of a double click that began before the question came up.
+  'after a press that came too soon': async (page, add) => {
+    await readIt(page);
+    await add.dispatchEvent('click', { detail: 2 });
+  },
+};
+for (const [when, pressIt] of Object.entries(unasked)) {
+  test(`papers that wait for the same key still join ${when}`, async ({ page, standin, expectError }) => {
+    const ids = await papers(page, standin, 2);
+    let come = 1;
+    await rows(page, (docs) => docs.filter((d) => ids.slice(-come).includes(d.id)).map((d) => ({ ...d, cause: 'no_key' })));
+    await page.goto('/#/activity');
+    await expect(bar(page)).toContainText('1 paper can’t be read without one');
+    await pressIt(page, button(bar(page), 'Add the key'), expectError);
+    come = 2;
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+    await expect(bar(page)).toContainText('2 papers can’t be read without one');
+  });
+}
+
 for (const [size, address] of [['on the desk', '/#/activity'], ['in the grown pile', '/#/review']]) {
   for (const [how, leaves] of [['Escape', (page) => page.keyboard.press('Escape')], ['"Cancel"', (page) => button(bar(page), 'Cancel').press('Enter')]]) {
     test(`${how} gives the keyboard back to the button that opened the box, ${size}`, async ({ page, standin }) => {

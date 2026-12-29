@@ -15,7 +15,12 @@ export async function addKey(ctx, docs, onWorks, shown) {
   let s;
   try {
     s = await ctx.api.get('/api/settings/ai');
-  } catch (e) { ctx.toast(e.message, { kind: 'bad' }); return; }
+  } catch (e) {
+    ctx.toast(e.message, { kind: 'bad' });
+    // Nothing is being asked after all.
+    if (!left()) ctx.keyBox(null);
+    return;
+  }
   if (left()) return;
   // With no model chosen a key alone would read nothing.
   if (!s.read.model || !s.classify.model) { ctx.navigate('#/settings/ai'); return; }

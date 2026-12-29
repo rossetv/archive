@@ -574,6 +574,7 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
   let timer;
   let latest = 0;
   let drawn = null; // the text the rows stand for
+  let sure = false; // whether the first of them is just what was typed
   let enter = 0; // the Enter that may still choose: typing or another Enter ends it
   const hit = (lead, label, count, fn) => h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); fn(); } },
     lead, h('span', null, label), counts && count != null && h('span', { class: 'c' }, fmtN(count)));
@@ -611,17 +612,23 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
       fresh && hit(icon('plus', 's'), `Add “${typed}”`, null, () => create(typed)),
       !values.length && !fresh && h('p', { class: 'm-title' }, typed ? 'Nothing matches.' : 'Nothing yet.'));
     drawn = typed;
+    sure = Boolean(typed) && (values.length ? exact(values[0]) : Boolean(fresh));
     raise(anchorEl);
   };
-  // The list trails the typing, so rows drawn for other text are drawn again before one is taken.
+  // The list trails the typing. A first row that was not on screen at Enter is taken only if it is just what was
+  // typed; else it gets the keyboard, for a second Enter.
   const takeFirst = async () => {
     const typed = input.value.trim();
     if (!typed) return;
     clearTimeout(timer);
     const mine = ++enter;
-    if (drawn !== typed) await fill();
+    const seen = drawn === typed;
+    if (!seen) await fill();
     // A menu that has closed stays a moment while it fades.
-    if (mine === enter && drawn === typed && head.isConnected && !head.closest('.leaving')) out.querySelector('button')?.click();
+    if (mine !== enter || drawn !== typed || !head.isConnected || head.closest('.leaving')) return;
+    const first = out.querySelector('button');
+    if (seen || sure) first?.click();
+    else first?.focus();
   };
   if (input) {
     input.addEventListener('input', () => { enter++; clearTimeout(timer); timer = setTimeout(fill, 150); });
@@ -630,10 +637,15 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
       if (e.key === 'Tab' || (e.key.startsWith('Arrow') && !head.parentElement.querySelector('.m-item'))) e.stopPropagation();
       if (e.key === 'Enter') {
         e.preventDefault();
-        takeFirst();
+        // A key held down is one press.
+        if (!e.repeat) takeFirst();
       }
     });
   }
+  // Typing on from a row goes into the field, where a space would else press the row.
+  out.addEventListener('keydown', (e) => {
+    if (input && !e.ctrlKey && !e.metaKey && (e.key.length === 1 || e.key === 'Backspace')) input.focus();
+  });
   openAt(anchorEl, [], head);
   // A touch screen keeps the keyboard down until the field is pressed.
   if (input && !matchMedia('(pointer: coarse)').matches) input.focus();

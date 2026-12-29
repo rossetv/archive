@@ -619,7 +619,7 @@ for (const [what, paged] of [['what is loaded', false], ['more than is loaded', 
 }
 
 test.describe('Enter before the list has caught up with what was typed', () => {
-  const TAGS = [{ id: 1, name: 'Taxes', count: 9 }, { id: 2, name: 'Car insurance', count: 5 }, { id: 3, name: 'Car', count: 1 }];
+  const TAGS = [{ id: 1, name: 'Taxes', count: 9 }, { id: 2, name: 'Car insurance', count: 5 }, { id: 3, name: 'Car', count: 1 }, { id: 4, name: 'Van insurance', count: 2 }];
 
   // The tag list, holding the answer for `slow` until it is let go; a status fails the answer instead.
   const tags = async (page, slow, { status = 200, once = false } = {}) => {
@@ -660,6 +660,42 @@ test.describe('Enter before the list has caught up with what was typed', () => {
     await field.press('Enter');
     await answer();
     await expect.poll(() => sent).toMatchObject([{ op: 'add_tag', value: { name: 'Zebra' } }]);
+  });
+
+  test('a tag that only holds the typed name waits for a second Enter, not a held one', async ({ page }) => {
+    const answer = await tags(page, 'Van');
+    const field = await tagField(page);
+    await field.fill('Van');
+    await page.keyboard.down('Enter');
+    await answer();
+    await expect(item(page, /^Van insurance/)).toBeFocused();
+    // Down again without coming up is a key held.
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    expect(sent).toEqual([]);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => sent).toMatchObject([{ op: 'add_tag', value: { id: 4 } }]);
+  });
+
+  test('typing on after that goes into the field', async ({ page }) => {
+    const answer = await tags(page, 'Van');
+    const field = await tagField(page);
+    await field.fill('Van');
+    await field.press('Enter');
+    await answer();
+    await expect(item(page, /^Van insurance/)).toBeFocused();
+    await page.keyboard.type(' hire');
+    await expect(field).toHaveValue('Van hire');
+    expect(sent).toEqual([]);
+  });
+
+  test('a row already listed for the typed text is taken at once', async ({ page }) => {
+    await tags(page);
+    const field = await tagField(page);
+    await field.fill('Van');
+    await expect(item(page, /^Add “Van”/)).toBeVisible();
+    await field.press('Enter');
+    await expect.poll(() => sent).toMatchObject([{ op: 'add_tag', value: { id: 4 } }]);
   });
 
   test('a tag of exactly the typed name is taken before a commoner one that holds it', async ({ page }) => {

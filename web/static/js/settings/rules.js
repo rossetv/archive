@@ -65,6 +65,11 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
 
   const texts = () => list.map((r) => r.text);
   const stored = () => held('rules').rules.map((r) => r.text);
+  // A line stored but no longer on the sheet is on its way out: a check sent for it now may be refused.
+  const holdGone = () => {
+    const here = new Set(texts().map((t) => t.trim()));
+    advised.hold(stored().filter((t) => !here.has(t.trim())));
+  };
 
   /* ---------- saving ---------- */
 
@@ -118,6 +123,7 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
   const landed = () => {
     waiting = waiting.filter((x) => x.sending);
     adopt();
+    holdGone();
     if (open && !list.includes(open)) open = openNode = null;
     changed?.();
     // Drawn anew only for what differs, or it would take the keyboard, or a line being dragged, from the person.
@@ -166,6 +172,7 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     const mine = { change, sending: true };
     waiting.push(mine);
     show(change);
+    holdGone();
     draw();
     let before;
     let version;

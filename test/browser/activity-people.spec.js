@@ -175,6 +175,17 @@ test('a change on no document says no count', async ({ page }) => {
   await expect(page.locator('.of-lately [data-change] .dk-by > span:last-child')).toHaveText(/^Sam\s*\d\d:\d\d$/);
 });
 
+test('the sheet of one deleted thing says how many papers carried it', async ({ page }) => {
+  const line = oneLine({ what: 'Deleted the attribute ‘Due’', who: 'Sam', documents: 3, see: true });
+  await page.route('**/api/activity**', (route) => route.fulfill({ json: answered(line) }));
+  await page.route('**/api/changes/c1/c1', (route) => route.fulfill({ json: { ...line, undo: null, stays: 'Older than 30 days',
+    changes: [{ id: 'c1', what: line.what, tally: '3 papers' }] } }));
+  await openList(page);
+  await ready(page);
+  await seeLine(page, line.what);
+  await expect(sheet(page).locator('.dk-why')).toContainText('Sam · 3 papers · ');
+});
+
 test('an undo answered after leaving Activity is still said, and the attributes are read again', async ({ page }) => {
   const change = oneLine({ id: 'p1', first: 'p1', what: 'Deleted the attribute ‘Sender’', undo: '/api/changes/p1/undo' });
   await page.route('**/api/activity**', (route) => route.fulfill({ json: answered(change) }));

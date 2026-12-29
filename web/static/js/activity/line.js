@@ -186,6 +186,8 @@ export async function seeLine(r, from) {
     return el;
   }
 
+  const unseen = (c) => c.unseen && h('p', { class: 'hint' }, 'There may be more in collections you can’t see.');
+
   function papers(c) {
     const list = h('ul', { class: 'changes' }, c.documents.map((d) => listed(d, close)));
     let { next } = c;
@@ -201,7 +203,7 @@ export async function seeLine(r, from) {
         ctx.toast(err.message, { kind: 'bad' });
       }
     }) }, 'Show more');
-    return [list, more, c.unseen && h('p', { class: 'hint' }, 'There may be more in collections you can’t see.')];
+    return [list, more, unseen(c)];
   }
 
   function one(c, alone) {
@@ -209,7 +211,7 @@ export async function seeLine(r, from) {
     if (!alone && c.documents?.length === 1 && !c.next) {
       const row = listed(c.documents[0], close);
       row.append(actOf(c, false) ?? '');
-      return h('li', { class: ['dk-onepaper', c.undone && 'undone'] }, h('ul', { class: 'changes' }, row));
+      return h('li', { class: ['dk-onepaper', c.undone && 'undone'] }, h('ul', { class: 'changes' }, row), unseen(c));
     }
     const inside = c.documents ? papers(c) : c.rule ? compared(c) : (c.was || c.now) ? pair(c) : null;
     const head = !alone && h('div', { class: 'dk-linehead' }, h('div', null, h('h3', null, h('bdi', null, c.what)), c.tally && h('small', null, c.tally)), actOf(c, alone));
@@ -230,10 +232,12 @@ export async function seeLine(r, from) {
     foot.hidden = !foot.textContent;
   }
   const who = line.claude ? (line.who ? `Claude, for ${line.who}` : 'Claude') : line.who;
+  // A thing alone in its line has no head of its own, so what it alone counts is said here.
+  const count = line.tally || (line.changes.length === 1 && !line.changes[0].documents && line.changes[0].tally);
   const content = document.createDocumentFragment();
   content.append(
     h('div', { class: 'dk-runhead' }, h('h2', null, h('bdi', null, line.what)),
-      h('p', { class: 'dk-why' }, [who, line.tally, span(line.from, line.at)].filter(Boolean).join(' · ')),
+      h('p', { class: 'dk-why' }, [who, count, span(line.from, line.at)].filter(Boolean).join(' · ')),
       h('button', { type: 'button', class: 'icon-btn dk-x', 'aria-label': 'Close', onclick: close }, icon('close'))),
     body, foot);
   draw();

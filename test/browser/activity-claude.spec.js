@@ -93,23 +93,26 @@ test.describe('on an Archive of its own', () => {
     const { groups } = await (await page.request.get('/api/groups')).json();
     const theirs = new Set(groups.find((g) => g.name === 'Members').collections.map((c) => c.id));
     const folder = (d) => d.collection?.id ?? d.collection;
-    const seen = documents.filter((d) => theirs.has(folder(d))).slice(0, 2);
-    const hidden = documents.find((d) => !theirs.has(folder(d)));
-    expect(seen).toHaveLength(2);
+    const seen = documents.filter((d) => theirs.has(folder(d))).slice(0, 3);
+    const hidden = documents.filter((d) => !theirs.has(folder(d))).slice(0, 2);
+    expect([seen.length, hidden.length]).toEqual([3, 2]);
     const claude = await connectClaude(page);
-    await claude('bulk_edit', { ids: [...seen, hidden].map((d) => d.id), op: 'set_sender', value: { name: 'Initrode' } });
+    // Two changes in one line, each with a paper kept from the reader: one on two of theirs, one on a single paper.
+    for (const [papers, kept] of [[seen.slice(0, 2), hidden[0]], [seen.slice(2), hidden[1]]]) {
+      await claude('bulk_edit', { ids: [...papers, kept].map((d) => d.id), op: 'set_sender', value: { name: 'Initrode' } });
+    }
 
     await page.context().addCookies([{ name: '__Host-archive', value: standin.info.sam.session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
     await openList(page);
     // The count says what they see.
-    const line = page.locator('.of-lately .dk-note', { hasText: 'Claude set the sender of 2 papers to ‘Initrode’' });
+    const line = page.locator('.of-lately .dk-note', { hasText: 'Claude set the sender of 3 papers to ‘Initrode’' });
     await ready(page);
     await line.getByRole('button', { name: 'See what changed' }).click();
     const sheet = page.locator('.dk-linesheet');
-    await expect(sheet.locator('.changes li')).toHaveCount(2);
+    await expect(sheet.locator('.changes li')).toHaveCount(3);
     for (const doc of seen) await expect(sheet.getByRole('link', { name: doc.title, exact: true }).first()).toBeVisible();
-    await expect(sheet).toContainText('There may be more in collections you can’t see.');
-    await expect(page.locator('.dk')).not.toContainText(hidden.title);
+    await expect(sheet.getByText('There may be more in collections you can’t see.')).toHaveCount(2);
+    for (const doc of hidden) await expect(page.locator('.dk')).not.toContainText(doc.title);
   });
 });
 

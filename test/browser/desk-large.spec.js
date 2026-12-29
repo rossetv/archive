@@ -188,6 +188,8 @@ test('between a phone and a large window a note keeps its width, and the desk do
   for (const letters of [held, []]) {
     held = letters;
     await page.goto('/#/library');
+    // Back before the Library shows, a slow page may never have left the desk, with the letters it had.
+    await expect(page.locator('.l-card').first()).toBeVisible();
     await page.goto('/#/activity');
     await expect(page.locator('.dk-side .dk-post')).toHaveCount(letters.length);
     for (const [width, height] of [[900, 800], [1180, 900], [1240, 900]]) {

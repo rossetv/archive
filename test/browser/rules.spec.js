@@ -625,6 +625,55 @@ for (const pointer of ['mouse', 'finger']) {
   });
 }
 
+const topBox = (page) => page.getByRole('textbox', { name: 'Tell Archive how to file, in your own words' });
+
+for (const where of ['the line it was in', 'another line', 'the box on top']) {
+  test(`a save that ends with the keyboard on ${where} leaves it there`, async ({ page }) => {
+    await open(page);
+    const next = await holdSaves(page);
+    await line(page, 2).click();
+    await words(page).fill('Changed words.');
+    await words(page).press('Enter');
+    const to = { 'another line': line(page, 3), 'the box on top': topBox(page) }[where];
+    await to?.focus();
+    await next();
+    await expect(words(page)).toHaveCount(0);
+    await expect(to || line(page, 2)).toBeFocused();
+  });
+}
+
+for (const refused of [false, true]) {
+  test(`another line pressed during a save that is ${refused ? 'refused asks' : 'then opens'} without taking the keyboard from where it went`, async ({ page, expectError }) => {
+    if (refused) expectError(422, '/api/rules');
+    await open(page);
+    const before = await texts(page);
+    const next = await holdSaves(page);
+    await line(page, 2).click();
+    await words(page).fill('Changed words.');
+    await words(page).press('Enter');
+    await line(page, 3).click();
+    await topBox(page).focus();
+    await next(refused);
+    if (refused) await expect(asks(page)).toBeVisible();
+    else await expect(words(page)).toHaveValue(before[2].replace(/^[^:]+: /, ''));
+    await expect(topBox(page)).toBeFocused();
+  });
+}
+
+test('a save asked for by the question and refused leaves the keyboard where it went', async ({ page, expectError }) => {
+  expectError(422, '/api/rules');
+  await open(page);
+  const next = await holdSaves(page);
+  await line(page, 1).click();
+  await words(page).fill('Typed words.');
+  await line(page, 3).click();
+  await asks(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await topBox(page).focus();
+  await next(true);
+  await expect(page.getByRole('alert')).toHaveText(/not today/i);
+  await expect(topBox(page)).toBeFocused();
+});
+
 test('a press that ends without a click holds no save back', async ({ page }) => {
   await open(page);
   await line(page, 2).click();

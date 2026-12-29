@@ -375,12 +375,20 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
   };
 
   const openLine = async (rule, focus = true) => {
-    if (open && !(await leaveOpen())) return;
+    const pressed = document.activeElement;
+    const closing = open;
+    // Leaving the line may wait for a save, and the person have gone to something else by its end.
+    const away = () => {
+      const at = document.activeElement;
+      return at !== pressed && at !== document.body && !rowOf.get(closing)?.el.contains(at) && !rowOf.get(rule)?.el.contains(at);
+    };
+    if (open && !(await leaveOpen(away))) return;
+    const gone = away();
     open = rule;
     openNode = null;
     p.at(rule.id ? `#/settings/rules/${rule.id}` : '#/settings/rules');
     draw();
-    if (!focus) return;
+    if (!focus || gone) return;
     const field = openNode.querySelector('textarea');
     field.focus({ preventScroll: true });
     field.setSelectionRange(field.value.length, field.value.length);
@@ -388,25 +396,27 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
   };
 
   // What is typed counts only once Save is pressed. Another line pressed meanwhile asks first, on this one.
-  const leaveOpen = async () => {
+  const leaveOpen = async (away) => {
     // A save on its way is waited for: there is nothing to ask about it.
     while (openNode?.pending) await openNode.pending;
     const node = openNode;
     if (!node?.dirty()) return true;
-    const answer = await node.question();
+    const answer = await node.question(away());
     if (answer === 'save' && await node.save()) return true;
     if (answer === 'drop') { p.clean(node); return true; }
-    node.querySelector('textarea').focus({ preventScroll: true });
+    if (!away()) node.querySelector('textarea').focus({ preventScroll: true });
     return false;
   };
-  const closeLine = () => {
+  // from is what had the keyboard as the closing began: it goes to the line only from inside it, or from the page.
+  const closeLine = (from = document.activeElement) => {
     const rule = open;
     if (!rule) return;
+    const back = from === document.body || openNode.contains(from);
     p.clean(openNode);
     open = openNode = null;
     p.at('#/settings/rules');
     draw();
-    rowOf.get(rule)?.el.querySelector('.ink')?.focus({ preventScroll: true });
+    if (back) rowOf.get(rule)?.el.querySelector('.ink')?.focus({ preventScroll: true });
   };
 
   const fit = (area) => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight}px`; };
@@ -517,10 +527,12 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
           return true;
         },
         done: () => {
+          // Read before the sheet is drawn anew, which may take what the person has gone to.
+          const from = document.activeElement;
           base = began = text;
           landed();
           // Typed on while this was on its way, the line stays open with that.
-          if (open === rule && joined() === text) closeLine();
+          if (open === rule && joined() === text) closeLine(from);
           rowOf.get(rule)?.el.classList.add('fresh');
           written(before);
         },
@@ -548,7 +560,7 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     li.save = save_;
     li.dirty = dirty;
     // Asked where the buttons stand, by whatever would close the line with words in it that are not saved.
-    li.question = () => new Promise((resolve) => {
+    li.question = (quiet) => new Promise((resolve) => {
       li.querySelector('.ink-ask')?.answer('');
       const box = h('div', { class: 'ink-acts ink-ask', role: 'group', 'aria-label': 'Save this line first?' }, h('b', null, 'Save this line first?'),
         inkButton('Save', () => box.answer('save'), 'ink-main'), inkButton('Don’t save', () => box.answer('drop')), inkButton('Keep writing', () => box.answer('')));
@@ -556,7 +568,7 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
       acts.hidden = true;
       acts.before(box);
       li.scrollIntoView({ block: 'nearest' });
-      box.querySelector('button').focus({ preventScroll: true });
+      if (!quiet) box.querySelector('button').focus({ preventScroll: true });
     });
     li.place = (i) => {
       // Nothing typed, the fields follow what somebody else saved.

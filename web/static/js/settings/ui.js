@@ -210,9 +210,11 @@ addEventListener('archive:signout', destroy);
 export function askLeave(ctx, desc, onClose, { at, foot } = {}) {
   let go = false;
   let leave;
+  let stay;
   const answer = new Promise((resolve) => {
     dialog(ctx, { title: 'Leave without saving?', desc, at, foot, onClose: () => { onClose?.(); resolve(go); } }, (close) => {
       leave = () => { go = true; close(); };
+      stay = close;
       return {
         body: [],
         foot: [h('button', { type: 'button', class: 'btn', onclick: close }, 'Keep editing'),
@@ -220,7 +222,7 @@ export function askLeave(ctx, desc, onClose, { at, foot } = {}) {
       };
     });
   });
-  return { answer, leave };
+  return { answer, leave, stay };
 }
 
 export const PERM_LABELS = {

@@ -63,6 +63,22 @@ test('a mailbox that fails its test saves nothing, and saving it anyway says onl
 test.describe('saved', () => {
   test.use({ ownStandin: true });
 
+  test('an address saved late takes the keyboard from nobody', async ({ page }) => {
+    let land;
+    const held = new Promise((resolve) => { land = resolve; });
+    await page.route('**/api/settings/mail', async (route) => {
+      if (route.request().method() === 'PUT') await held;
+      await route.fallback();
+    });
+    await open(page);
+    await field(page, 'Another address').fill('late@example.com');
+    await field(page, 'Another address').press('Enter');
+    await forged(page).focus();
+    land();
+    await expect(addresses(page).filter({ hasText: 'late@example.com' })).toBeVisible();
+    await expect(forged(page)).toBeFocused();
+  });
+
   test('an address is added for a person and removed again, and the switch beside it sends none of a half-typed one', async ({ page }) => {
     const sent = saves(page);
     await open(page);
@@ -149,6 +165,20 @@ test.describe('saved', () => {
   });
 });
 
+test('a mail fault only the health report knows is not told as one of the confirmation emails', async ({ page }) => {
+  await page.route('**/api/health', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    Object.assign(body.parts.find((x) => x.key === 'email'), { state: 'bad', summary: 'Enter the mail password again.' });
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto('/#/settings');
+  await expect(tile(page)).toContainText('Enter the mail password again.');
+  await expect(tile(page)).not.toContainText('filed all the same');
+  await tile(page).getByRole('button', { name: 'Enter it again' }).click();
+  await expect(panel(page).getByLabel('App password', { exact: true })).toBeVisible();
+});
+
 test('the mailbox’s provider is named with the article it takes', async ({ page }) => {
   let server = 'imap.mail.me.com';
   await inbox(page, (mail) => { Object.assign(mail, { kind: 'imap', server }); });
@@ -157,6 +187,27 @@ test('the mailbox’s provider is named with the article it takes', async ({ pag
   server = 'imap.gmail.com';
   await page.reload();
   await expect(panel(page)).toContainText('Archive checks a Gmail mailbox every');
+});
+
+test('a look at another provider keeps the name of one’s own server', async ({ page }) => {
+  await mailbox(page);
+  const server = field(page, 'Its incoming (IMAP) server');
+  const own = await server.inputValue();
+  expect(own).not.toBe('');
+  await press(page, 'Gmail');
+  await press(page, 'Another');
+  await expect(server).toHaveValue(own);
+});
+
+test('what a check left out is listed at once', async ({ page }) => {
+  let skipped = [];
+  await inbox(page, (mail) => { mail.recent_skipped = skipped; });
+  await open(page);
+  await expect(panel(page).getByRole('button', { name: 'Check now' })).toBeVisible();
+  await expect(panel(page).getByText(/left out this week/)).toHaveCount(0);
+  skipped = [{ at: '2026-03-01T12:00:00Z', from: 'someone@example.com', subject: 'Minutes', outcome: 'held' }];
+  await press(page, 'Check now');
+  await expect(panel(page).getByText('1 email left out this week')).toBeVisible();
 });
 
 test('adding an address is not offered to someone who cannot see every collection', async ({ page }) => {

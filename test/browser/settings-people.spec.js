@@ -1132,3 +1132,178 @@ test('a press on a new group that cannot be read back is refused once, not asked
   await expect(everything).toHaveAttribute('aria-pressed', 'false');
   expect(reads).toBe(2);
 });
+
+test('“Only these” after a lost “Everything” gives back no folder another admin has taken', async ({ page, standin, playwright, expectError }) => {
+  const { g, folders } = await as(playwright, standin, 'alex', async (api) => {
+    const folders = (await read(api, '/api/groups')).collections;
+    return { folders, g: await group(api, 'Taken from meanwhile', { collection_ids: [folders[0].id, folders[1].id] }) };
+  });
+  expectError(0, `/api/groups/${g.id}`);
+  await loseFirst(page, [`/api/groups/${g.id}`]);
+  const one = await openGroup(page, 'Taken from meanwhile');
+  const reread = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith('/api/groups'));
+  await one.getByRole('button', { name: 'Everything' }).click();
+  await reread;
+  await expect(again(page)).toBeVisible();
+  await quiet(page);
+  await as(playwright, standin, 'alex', async (api) => {
+    const now = (await read(api, '/api/groups')).groups.find((x) => x.id === g.id);
+    await made(await api.patch(`/api/groups/${g.id}`, { data: { name: now.name, perms: now.perms, version: now.version, all_collections: false, collection_ids: [folders[0].id] } }));
+  });
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/api/groups/${g.id}`));
+  await one.getByRole('button', { name: 'Only these' }).click();
+  expect((await saved).ok()).toBe(true);
+  expect(await serverGroup(page, g.id)).toEqual({ all: false, collections: [folders[0].id] });
+});
+
+test('a refusal after a press that was saved but never answered shows what was saved', async ({ page, standin, playwright, expectError }) => {
+  const { them, a, b } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Kept Unheard', []), a: await group(api, 'Unheard first'), b: await group(api, 'Unheard second') }));
+  expectError(0, `/api/users/${them.id}`);
+  expectError(0, '/api/users');
+  expectError(400, `/api/users/${them.id}`);
+  await loseFirst(page, [`/api/users/${them.id}`], true);
+  await page.goto(`/#/settings/users/${them.id}`);
+  await expect(chip(page, a.name)).toBeVisible();
+  const away = (route) => (route.request().method() === 'GET' ? route.abort() : route.fallback());
+  await page.route('**/api/users', away);
+  const failed = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/users'));
+  await chip(page, a.name).click();
+  await failed;
+  await quiet(page);
+  await page.unroute('**/api/users', away);
+  await page.route(`**/api/users/${them.id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 400, json: { error: 'Not this one.' } }) : route.fallback()));
+  await chip(page, b.name).click();
+  await expect(panel(page).getByRole('alert')).toContainText('Not this one.');
+  await expect(chip(page, b.name)).toHaveAttribute(...pressed(false));
+  await expect(chip(page, a.name)).toHaveAttribute(...pressed(true));
+});
+
+test('a refusal whose panel was closed while the next press was saved is still told', async ({ page, standin, playwright, expectError }) => {
+  const { them, a, b } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Closed Over', []), a: await group(api, 'Closed first'), b: await group(api, 'Closed second') }));
+  expectError(400, `/api/users/${them.id}`);
+  const refuse = await refuseFirst(page, them.id);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let n = 0;
+  await page.route(`**/api/users/${them.id}`, async (route) => {
+    if (route.request().method() !== 'PATCH' || !n++) return route.fallback();
+    await held;
+    return route.fallback();
+  });
+  await page.goto(`/#/settings/users/${them.id}`);
+  await chip(page, a.name).click();
+  await chip(page, b.name).click();
+  const second = page.waitForRequest((r) => r.method() === 'PATCH' && n === 1);
+  refuse();
+  await second;
+  await panel(page).locator('.panel-top').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel(page)).toHaveCount(0);
+  release();
+  await expect(page.getByText('Not saved: People. Not this one.').last()).toBeVisible();
+});
+
+test('a press tried again is told of when the panel closed before the lists could be read', async ({ page, standin, playwright, expectError }) => {
+  const { them, g } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Gone Before', []), g: await group(api, 'Gone group') }));
+  expectError(0, `/api/users/${them.id}`);
+  expectError(0, '/api/users');
+  await loseFirst(page, [`/api/users/${them.id}`]);
+  await page.goto(`/#/settings/users/${them.id}`);
+  await chip(page, g.name).click();
+  await expect(again(page)).toBeVisible();
+  await quiet(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/users', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    await held;
+    return route.abort();
+  });
+  const asked = page.waitForRequest((r) => r.url().endsWith('/api/users'));
+  await again(page).click();
+  await asked;
+  await panel(page).locator('.panel-top').getByRole('button', { name: 'Close', exact: true }).click();
+  await panel(page).locator('.asked').getByRole('button', { name: 'Leave' }).click();
+  await expect(panel(page)).toHaveCount(0);
+  release();
+  await expect(page.getByText('No answer: People.').last()).toBeVisible();
+});
+
+test('a second question about signing somebody out waits for the first', async ({ page, standin, playwright, expectError }) => {
+  const { one, two, g } = await as(playwright, standin, 'alex', async (api) => ({
+    one: await person(api, 'Early Sign', []), two: await person(api, 'Later Sign', []), g: await group(api, 'Signs out'),
+  }));
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  for (const u of [one, two]) {
+    expectError(409, `/api/users/${u.id}`);
+    await page.route(`**/api/users/${u.id}`, async (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      if (u === one) await held;
+      return route.fulfill({ status: 409, json: { error: `Saving signs out ${u.name}.`, new_sign_in: true } });
+    });
+  }
+  await page.goto(`/#/settings/users/${one.id}`);
+  await chip(page, g.name).click();
+  await faceOf(page, 'Later Sign').click();
+  await chip(page, g.name).click();
+  const second = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/users/${two.id}`));
+  release();
+  const asked = panel(page).locator('.asked');
+  await expect(asked).toContainText('Early Sign');
+  await second;
+  await quiet(page);
+  await expect(asked).toContainText('Early Sign');
+  await asked.getByRole('button', { name: 'Keep it as it was' }).click();
+  await expect(asked).toContainText('Later Sign');
+});
+
+test('People opened again shows what was saved after it was closed', async ({ page, standin, playwright }) => {
+  const { them, a, b } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Still Saving', []), a: await group(api, 'Saving first'), b: await group(api, 'Saving second') }));
+  const next = await holdAnswers(page, `**/api/users/${them.id}`);
+  await page.goto(`/#/settings/users/${them.id}`);
+  await chip(page, a.name).click();
+  await chip(page, b.name).click();
+  await panel(page).locator('.panel-top').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await page.getByRole('button', { name: `Open ${them.name}` }).or(page.getByRole('button', { name: /^All \d+ people$/ })).first().click();
+  await faceOf(page, 'Still[^,]*').click();
+  await expect(chip(page, b.name)).toHaveAttribute(...pressed(false));
+  next();
+  next();
+  await expect(chip(page, b.name)).toHaveAttribute(...pressed(true));
+  await expect(chip(page, a.name)).toHaveAttribute(...pressed(true));
+});
+
+test('somebody who needs a recovery link still shows when they were last here', async ({ page }) => {
+  await page.route('**/api/users', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    Object.assign(json.users.find((u) => u.email.startsWith('sam')), { signin: 'needs_link', last_seen_at: '2020-03-04T10:00:00Z' });
+    return route.fulfill({ response, json });
+  });
+  await page.goto('/#/settings/users');
+  await faceOf(page, 'Sam[^,]*').click();
+  await expect(panel(page).locator('.about')).toContainText(/Needs a recovery link to sign in again · last here .*2020/);
+});
+
+test('the face chosen is in sight in the row of faces', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/settings/users/invite');
+  await expect(panel(page).locator('.crowd').getByRole('button', { name: 'Invite someone' })).toBeInViewport({ ratio: 1 });
+});
+
+test('“People” pressed again while leaving a half-typed invite is asked about keeps the invite', async ({ page }) => {
+  await page.goto('/#/settings/users/invite');
+  await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Half Typed');
+  await panel(page).getByRole('button', { name: 'Groups', exact: true }).click();
+  await expect(panel(page).locator('.asked')).toContainText('Leave without saving?');
+  await panel(page).getByRole('button', { name: 'People', exact: true }).click();
+  await expect(panel(page).locator('.asked')).toHaveCount(0);
+  await expect(panel(page).getByRole('textbox', { name: 'Their name' })).toHaveValue('Half Typed');
+});
+
+test('a face drawn from a name alone has the initials the server gives the same person', async ({ page }) => {
+  await page.goto('/#/settings');
+  const drawn = await page.evaluate(async () => (await import('/js/art.js')).face({ id: 1, name: 'Ana Maria Costa' }, 's').textContent);
+  expect(drawn).toBe('AM');
+});

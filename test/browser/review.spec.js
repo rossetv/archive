@@ -1368,6 +1368,8 @@ for (const [how, settle] of Object.entries({
 }
 
 const fileElsewhere = (page, standin, id) => page.request.post(`/api/documents/${id}/confirm`, { headers: headers(standin) });
+// From here on the page's own looks at what waits get no answer, so that it is the person's own answer that finds out.
+const unheard = (page) => page.route(/\/api\/activity(\?|$)/, () => {});
 const typeAndEnter = async (page) => (await typeTitle(page, 'Mine')).press('Enter');
 // The field is still open with what was typed.
 const enterAgain = async (page) => { await read_it(page); await bar(page).getByRole('textbox').press('Enter'); };
@@ -1388,7 +1390,10 @@ for (const [how, { when = 'before', asked = ONE_FIELD, answer, again = answer }]
     }
     await page.goto(`/#/review/${first}`);
     await expect(bar(page)).toBeVisible();
-    if (when === 'before') await fileElsewhere(page, standin, first);
+    if (when === 'before') {
+      await unheard(page);
+      await fileElsewhere(page, standin, first);
+    }
     await answer(page);
     await expect(toast(page)).toContainText('was sorted out meanwhile. What you changed was not sent.');
     await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
@@ -1406,6 +1411,7 @@ test('someone who leaves before a settled document is found out is still told', 
   await doubts(page, first, [doubt('title', 'Two titles fit it', null, 'Mine')]);
   await page.goto(`/#/review/${first}`);
   await expect(bar(page)).toBeVisible();
+  await unheard(page);
   await fileElsewhere(page, standin, first);
   const release = await hold(page, `**/api/documents/${first}`, 'GET');
   await read_it(page);

@@ -107,7 +107,9 @@ export function onEnter(e, panel) {
 
 function trapTab(e, panel) {
   if (e.key !== 'Tab') return;
-  const f = [...panel.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]')];
+  const f = [...panel.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[tabindex="0"]')]
+    // What a closed fold holds is not there to be tabbed to.
+    .filter((x) => x.checkVisibility({ visibilityProperty: true }));
   if (!f.length) { e.preventDefault(); return; }
   const first = f[0], last = f[f.length - 1];
   if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }

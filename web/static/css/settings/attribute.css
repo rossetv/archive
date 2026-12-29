@@ -12,6 +12,7 @@
 .p-filing .sb-advised .adv-acts .btn:not(.primary, :hover) { background: none; }
 .p-filing .sb-pair { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); min-height: 36px; }
 .p-filing .sb-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.p-filing .side > .sb-foot { margin-top: auto; }
 
 /* What a delete or a merge takes, inside its question. */
 .p-filing .sb-loss { display: grid; gap: var(--space-6); overflow-wrap: anywhere; }

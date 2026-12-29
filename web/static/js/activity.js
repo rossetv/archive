@@ -149,11 +149,13 @@ function show(to, fresh = false, quiet = false) {
     mine.home = false;
     return;
   }
-  const at = mine.grown.findIndex((v) => v.kind === to.kind);
+  const { kind } = to;
+  const at = mine.grown.findIndex((v) => v.kind === kind);
   if (at >= 0) {
     shutTo(at + 1);
     const view = mine.grown[at];
-    if (view.params.id !== to.params.id) {
+    // The pile goes on from the paper it was opened at, rewriting the address: it is told of every one.
+    if (kind === 'pile' || view.params.id !== to.params.id) {
       // One that is gone has been told of: what is open stays, and the step made for that address is taken back.
       if (view.part?.opens?.(to.params) === false) {
         if (fresh) history.back();
@@ -185,11 +187,13 @@ function open({ kind, params }, { over, fresh, quiet }) {
     else home();
     return;
   }
-  // "Everything lately" asked for from a group of notes grows out of it, and goes back to it.
-  if (kind === 'lately' && fresh) params = { group: mine.wish?.group };
+  // "Everything lately" asked for from a group of notes grows out of it, and goes back to it, also after Back and a reload.
+  if (kind === 'lately') params = { group: fresh ? mine.wish?.group : mine.kept.group };
   // Safari gives a clicked button no focus, so a click just made says what was pressed.
   const { clicked } = mine;
   const at = clicked?.el && performance.now() - clicked.at < 1000 ? clicked.el : document.activeElement;
+  // A click opens one thing: what Back or Forward opens next is not its doing.
+  mine.clicked = null;
   const view = { kind, params, part, over, opener: mine.root.contains(at) ? at : null, name: at?.dataset.f };
   newlyThere();
   if (kind === 'pile') {
@@ -271,9 +275,13 @@ function giveBack({ kind, part, params, opener, name }) {
   const from = part?.from(params, within);
   const to = can(opener) || (name && can(within.querySelector(`[data-f="${CSS.escape(name)}"]`)))
     || (from && (from.matches(REACHABLE) ? can(from) : [...from.querySelectorAll(REACHABLE)].find(can)))
-    || (kind === 'pile' && can(mine.pile.querySelector('.rv-look'))) || top?.box || heading();
+    || (kind === 'pile' && (can(mine.pile.querySelector('.rv-look')) || fileButton())) || top?.box || heading();
   to.focus({ preventScroll: true });
 }
+
+// "File…" of the envelope that has taken the pile's place. It only opens the email, so an Enter meant for something
+// else gives nothing away.
+const fileButton = () => (A.st.stands === 'letters' ? A.st.desk.querySelector('.dk-main [data-f="mfile"]') : null);
 
 // Where the keyboard goes when nothing that opened or held it is left: never to an answer, which an Enter meant
 // for something else would give.
@@ -327,15 +335,16 @@ export function turnTo(hash) {
 }
 
 // Opens "Everything lately", with what it shows and the group spread out in it.
-// from: the list holds everything since then, so that a group of old changes is in it.
-export function openLately({ show: what = 'all', group, from = null } = {}) {
+// from: the list holds everything since then, so that a group of old changes is in it. also: more of its changes.
+export function openLately({ show: what = 'all', group, also = [], from = null } = {}) {
   if (!A.st) return;
-  A.st.wish = { show: what, from, group, open: group ? [[group, true]] : [] };
+  A.st.wish = { show: what, from, group, open: group ? [group, ...also].map((id) => [id, true]) : [] };
   A.st.ctx.navigate('#/activity/lately');
 }
 
 function listAnew() {
-  const { show: what = 'all', from = null, open: groups } = A.st.wish ?? {};
+  const { show: what = 'all', from = null, open: groups, group } = A.st.wish ?? {};
+  A.st.kept.group = group;
   Object.assign(A.st, { wish: null, show: what, count: PAGE, from, open: new Map(groups), spot: null });
 }
 // As it was left, for Back, Forward and a reload.
@@ -401,7 +410,9 @@ export async function load() {
     if (outdated()) return;
     mine.loading = false;
     mine.stale = true;
-    Object.assign(mine, mine.shown);
+    // Back to what is shown, but not where this was the first read for a list asked for from a group: "Try again"
+    // is to bring that one.
+    if (!(mine.from && viewOf('lately'))) Object.assign(mine, mine.shown);
     if (mine.data) draw(at);
     else unreadable(e);
     mine.pause = Math.min(SLOWEST_MS, mine.pause ? mine.pause * 2 : wait(mine.data) * 2);
@@ -491,8 +502,10 @@ function draw(asked) {
   const fresh = drawDesk(mine.own);
   // Another thing in the pile's place, another envelope on top, or a new note pushing the others along.
   const top = `${mine.stands} ${lettersOf(mine)[0]?.id ?? ''} ${data.changed?.[0]?.first.id ?? ''}`;
-  if (top !== mine.top) newlyThere();
-  mine.top = top;
+  // What arrives at the head of the open list pushes its notes along too.
+  const lately = `${data.processing.map((d) => d.id)} ${data.lately.entries[0]?.at ?? ''}`;
+  if (top !== mine.top || (viewOf('lately') && lately !== mine.lately)) newlyThere();
+  Object.assign(mine, { top, lately });
   const main = mine.desk.querySelector('.dk-main');
   const inMain = main?.contains(document.activeElement);
   const retried = stands === null && root.contains(document.activeElement);
@@ -507,7 +520,7 @@ function draw(asked) {
   rest();
   if (retried) heading().focus({ preventScroll: true });
   // What the keyboard was on has gone, such as an envelope somebody else has settled.
-  if (inMain && !mine.grown.length && (document.activeElement === document.body || !document.activeElement?.getClientRects().length)) heading().focus({ preventScroll: true });
+  if (inMain && !mine.grown.length && (document.activeElement === document.body || !document.activeElement?.getClientRects().length)) (fileButton() ?? heading()).focus({ preventScroll: true });
   for (const view of [...mine.grown]) view.part?.refresh(data);
 }
 

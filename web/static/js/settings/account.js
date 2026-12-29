@@ -414,8 +414,10 @@ async function account(p) {
     'Save it', async () => {
       const sent = await recently(p, { action: 'change_password', asked: 'Changing your password needs a recent sign-in. A check with your passkey stands in for it.', gateway },
         (opts) => sending(password.el, api.put('/api/password', { password: secret.value }, opts)));
-      if (!sent || !p.open) return;
+      if (!sent) return;
       made.add('password');
+      // Saved after the panel was closed, the tile still has to hear of it.
+      if (!p.open) return p.changed('account');
       password.close();
       await Promise.all([drawKeys(), !me.link_session && drawSessions()]);
       password.act.focus();
@@ -445,8 +447,8 @@ async function account(p) {
       username(u.email), field,
     ], 'Confirm', async () => {
       await sending(code.el, api.post('/api/totp/confirm', { code: field.value }));
-      if (!p.open) return;
       made.add('code');
+      if (!p.open) return p.changed('account');
       code.close();
       await drawKeys();
       code.act.focus();
@@ -462,7 +464,7 @@ async function account(p) {
     made.delete('passkey');
     session.drop('archive-secured');
     await drawKeys();
-    if (!p.open) return;
+    if (!p.open) return p.changed('account');
     (passkeyList.querySelector('.btn') || keyTitle).focus();
     changed();
   }

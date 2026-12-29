@@ -252,6 +252,8 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     save((rules) => {
       for (const { key, text, remove: goes } of edits) {
         const i = indexOf(rules, key);
+        // Tried again after a lost answer, the line to remove is gone and the merged words stand.
+        if (i < 0 && goes && edits.some((x) => !x.remove && rules.some((r) => r.text === x.text))) continue;
         if (i < 0) throw new Error('One of these lines is gone. Someone else may have deleted it.');
         if (goes) rules.splice(i, 1);
         else rules[i].text = text;
@@ -508,10 +510,9 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
   return {
     held: () => ({ version: held('rules').version, stored: held('rules').rules.length, texts: texts(), unsaved: false }),
     // An instruction the line on top has stored: the server's own list, which it put at the top.
-    added: async (now) => {
+    added: () => {
       // The keeper holds the new line already, the sheet does not.
       const before = drawn.map(([, text]) => text);
-      await post('rules', () => Promise.resolve(now));
       landed();
       check(before);
       rowOf.get(list[0])?.el.classList.add('fresh');

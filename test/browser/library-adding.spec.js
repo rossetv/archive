@@ -67,7 +67,12 @@ for (const where of ['the desk', 'a folder', 'a large paper']) {
 test('Show on the message elsewhere goes to the latest by an address of its own', async ({ page, standin }) => {
   await at(page, '#/activity');
   await add(page, newPDF(standin), newPDF(standin));
-  await tray(page).getByRole('button', { name: 'Show', exact: true }).click({ timeout: 30_000 });
+  // Pressed in the page as soon as it is there: the tray goes after a few seconds, and a slow machine's click can take longer.
+  await page.waitForFunction(() => {
+    const show = [...document.querySelectorAll('.tray:not([inert]) button')].find((b) => b.textContent === 'Show');
+    show?.click();
+    return Boolean(show);
+  }, null, { timeout: 30_000 });
   await expect.poll(() => hashOf(page)).toBe('#/library?sort=added');
 });
 
@@ -273,21 +278,20 @@ test.describe('on the desk', () => {
 
   test('a paper that comes by email after an upload takes the first place from it', async ({ page, standin }) => {
     const late = (list) => [{ ...list[0], id: 9001, title: 'Sent by email', added_at: '2099-01-01T00:00:00Z' }, ...list.slice(0, 4)];
-    let mail = false;
-    await page.context().route(/\/api\/documents\/9001\/(thumb|pages\/)/, (route) => route.fulfill({ status: 204 }));
-    for (const path of ['**/api/desk*', '**/api/arrivals']) {
-      await page.route(path, async (route) => {
-        const response = await route.fetch();
-        const json = await response.json();
-        await route.fulfill({ response, json: mail ? { ...json, newest: late(json.newest) } : json });
-      });
-    }
     await at(page, '#/library');
     await expect(page.locator('.l-desk-paper').first()).toBeVisible();
     await add(page, newPDF(standin));
     const place = page.locator('.l-add-slot');
     await expect(place).toContainText(/In |Filed/, { timeout: 30_000 });
-    mail = true;
+    // Only once the file is sent: a browser whose requests are held here may send it without what it holds.
+    await page.context().route(/\/api\/documents\/9001\/(thumb|pages\/)/, (route) => route.fulfill({ status: 204 }));
+    for (const path of ['**/api/desk*', '**/api/arrivals']) {
+      await page.route(path, async (route) => {
+        const response = await route.fetch();
+        const json = await response.json();
+        await route.fulfill({ response, json: { ...json, newest: late(json.newest) } });
+      });
+    }
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(page.locator('.l-desk-paper').first()).toContainText('Sent by email');
     await expect(place).toHaveCount(0);

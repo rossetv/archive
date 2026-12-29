@@ -147,6 +147,9 @@ export const panel = {
   fill,
 };
 
+// Saves under way, which go on although their panel is closed.
+const underway = new Set();
+
 async function load(ctx) {
   const listed = ctx.can('view') || ctx.can('manage_settings');
   const [{ users }, { groups, collections = [] }, { invites }, counted] = await Promise.all([
@@ -224,11 +227,13 @@ async function fill(p, arg) {
   p.onClose(dropLink);
 
   // What was typed in a form is asked about before it goes.
+  let keepEditing; // answers the question below as "Keep editing" does
   async function mayDrop() {
     if (!form?.typed()) return true;
     // An invitation on its way may be made while this is asked, and the form is then gone.
     const { el } = form;
-    const { answer } = askLeave(p.ctx, 'What you typed here is not saved.', undefined, { foot: true });
+    const { answer, stay } = askLeave(p.ctx, 'What you typed here is not saved.', undefined, { foot: true });
+    keepEditing = stay;
     const yes = await answer;
     if (yes) p.clean(el);
     return yes;
@@ -246,11 +251,18 @@ async function fill(p, arg) {
       title, desc: text, at, onClose: () => {
         asking = null;
         if (!said) leave?.();
+        queueMicrotask(askNext);
       },
     }, (close) => ({
       body: [],
       foot: [button('Keep it as it was', close), button(yes, () => { said = true; close(); act(); }, kind)],
     }));
+  }
+
+  // Questions about signing somebody out wait for whatever question stands, or each would drop the one before it.
+  const owed = [];
+  function askNext() {
+    while (!asking && p.open && owed.length) owed.shift()();
   }
 
   // A button that asks in its own place first. The question stands among what is drawn, so nothing is drawn anew until
@@ -259,7 +271,7 @@ async function fill(p, arg) {
     const el = button(label, () => {
       // Safari leaves a pressed button unfocused, and the keyboard goes back to whatever had it.
       el.focus({ preventScroll: true });
-      asking = dialog(p.ctx, { title, desc, at: el, onClose: () => { asking = null; drawAll(); } }, (close) => {
+      asking = dialog(p.ctx, { title, desc, at: el, onClose: () => { asking = null; drawAll(); queueMicrotask(askNext); } }, (close) => {
         const { note, btn } = submitter(yes, async () => { await act(); close(); }, { danger: true });
         return { body: [note], foot: [button(keep, close), btn] };
       });
@@ -356,7 +368,14 @@ async function fill(p, arg) {
   p.onClose(() => doubt?.remove());
   // Saves what is wished of one person or group, all of it at once and one request at a time: what is pressed meanwhile
   // goes with the next. only: the wishes that somebody has said yes to signing people out for.
-  async function send(resource, only) {
+  function send(resource, only) {
+    const run = deliver(resource, only);
+    underway.add(run);
+    const done = () => underway.delete(run);
+    run.then(done, done);
+    return run;
+  }
+  async function deliver(resource, only) {
     if (going.has(resource) || !wishes.get(resource)?.length) return;
     going.add(resource);
     showDoubt();
@@ -365,11 +384,15 @@ async function fill(p, arg) {
     let sent = [];
     let asSent;
     let refused;
+    const inDoubt = doubted.has(resource);
     changes += 1;
     try {
       // Whether the last one was made has to be known, or the same wishes would look like somebody else's change.
       if (doubted.has(resource)) {
-        try { await reads[`${kind}s`](); } catch { return; }
+        try { await reads[`${kind}s`](); } catch {
+          if (!p.open) sayClosed('No answer: People. What you pressed may or may not have been saved.');
+          return;
+        }
       }
       const answer = await saveNow(p, resource, (copy) => {
         sent = only || [...wishes.get(resource) || []];
@@ -401,7 +424,13 @@ async function fill(p, arg) {
             return true;
           }
           const asked = sent;
-          ask(at, { title: 'Ask for a new way to sign in?', text: e.message, yes: 'Save and sign them out', act: () => send(resource, asked), leave: () => unwish(resource) });
+          owed.push(() => {
+            // Taken back meanwhile, there is nothing left to ask about.
+            if (asked.some((w) => wishes.get(resource).includes(w))) {
+              ask(at, { title: 'Ask for a new way to sign in?', text: e.message, yes: 'Save and sign them out', act: () => send(resource, asked), leave: () => unwish(resource) });
+            }
+          });
+          askNext();
           return true;
         },
       });
@@ -421,9 +450,14 @@ async function fill(p, arg) {
       showDoubt();
     }
     if (wishes.get(resource)?.length) await send(resource);
-    else if (p.open && !refused) await again();
-    if (refused) p.refuse(`${otherName(resource)}${refused.message}`, where);
+    // A press before a refused one that got no answer may be saved all the same, and the screen was never told. Read
+    // before the reason is said, which the drawing would take away.
+    else if (p.open && (!refused || inDoubt)) await again();
+    if (refused && p.open) p.refuse(`${otherName(resource)}${refused.message}`, where);
+    else if (refused) sayClosed(`Not saved: People. ${otherName(resource)}${refused.message}`);
   }
+
+  const sayClosed = (text) => ctx.toast(text, { kind: 'bad', sticky: true, dismiss: () => {} });
 
   // "Name: " for a reason about a person or group who is no longer the one on show.
   function otherName(resource) {
@@ -466,6 +500,20 @@ async function fill(p, arg) {
     h('button', { type: 'button', class: 'who', 'aria-label': 'Invite someone', 'aria-pressed': String(who === 'invite'), onclick: () => pick('invite') },
       inviteFace('xl'), h('span', null, 'Invite'), h('small', null, 'Someone new')));
     if (held) [...crowd.querySelectorAll('.who')].find((x) => x.getAttribute('aria-label') === held)?.focus({ preventScroll: true });
+    if (shownWho !== who) reveal();
+  }
+
+  // A face just chosen is brought into the row. Only the row moves, and only when the choice changes: whoever has
+  // swiped on is left where they are.
+  let shownWho;
+  function reveal() {
+    const on = crowd.querySelector('[aria-pressed="true"]');
+    const row = crowd.getBoundingClientRect();
+    if (!on || !row.width) return;
+    shownWho = who;
+    const at = on.getBoundingClientRect();
+    crowd.scrollLeft += Math.max(0, at.right - row.right) + Math.min(0, at.left - row.left);
+    crowd.scrollTop += Math.max(0, at.bottom - row.bottom) + Math.min(0, at.top - row.top);
   }
 
   async function pick(key) {
@@ -534,7 +582,7 @@ async function fill(p, arg) {
 
   function signs(u) {
     const last = u.last_seen_at ? ` · last here ${midSentence(u.last_seen_at)}` : '';
-    if (NEEDS_LINK.includes(u.signin)) return `${u.signin === 'needs_setup' ? 'Password, code lost. ' : ''}Needs a recovery link to sign in again`;
+    if (NEEDS_LINK.includes(u.signin)) return `${u.signin === 'needs_setup' ? 'Password, code lost. ' : ''}Needs a recovery link to sign in again${last}`;
     if (u.invited) return sso ? 'Not signed in yet' : 'Invited, hasn’t joined yet';
     return `${SIGNS[u.signin] || u.signin}${last}`;
   }
@@ -656,7 +704,7 @@ async function fill(p, arg) {
       && !state.invites.some((x) => x.id !== i.id && x.groups.some((y) => y.id === g.id)));
     return [
       h('div', { class: 'col' },
-        h('h3', { class: 'big wraps' }, name), h('p', { class: 'hint wraps' }, i.email),
+        h('h3', { class: 'big wraps named' }, name), h('p', { class: 'hint wraps' }, i.email),
         h('p', { class: 'hint' }, i.ended ? `The invite has ended: a group in it now gives more than when it was sent.${locked ? '' : ' Make a new link to send it again.'}`
           : `Hasn’t used the invite yet. It ends ${midSentence(i.expires_at)}.`),
         h('h4', null, 'Belongs to'),
@@ -944,7 +992,8 @@ async function fill(p, arg) {
         // Narrowed by somebody else meanwhile, it keeps their list.
         if (!copy.all_collections) return;
         copy.all_collections = false;
-        copy.collections = back;
+        // What the group had on the server, where "Everything" goes with this save, is newer than the screen's.
+        copy.collections = (copy.before || back).filter((x) => state.collections.some((c) => c.id === x.id));
       });
     };
     const flip = (id) => {
@@ -1016,7 +1065,8 @@ async function fill(p, arg) {
   }
 
   const switcher = choice('People or groups', [['people', 'People'], ['groups', 'Groups']], view, async (v) => {
-    if (v === view) return;
+    // Back to the view still on show while leaving it is asked about: that is the answer.
+    if (v === view) { keepEditing?.(); return; }
     asking?.close();
     if (!await mayDrop()) { switcher.set(view); return; }
     dropForm();
@@ -1038,4 +1088,6 @@ async function fill(p, arg) {
     if (first) p.focus(first, {});
   }
   show();
+  // What was read here is from before the saves still on their way from a panel since closed.
+  if (underway.size) Promise.allSettled([...underway]).then(again);
 }

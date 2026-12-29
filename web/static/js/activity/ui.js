@@ -35,8 +35,10 @@ export const guarded = (fn) => (e) => {
 export function newlyThere() {
   const { st } = A;
   if (!st) return;
+  // Of two calls before a paint, only the later one says when.
+  const call = st.newly = {};
   st.since = Infinity;
-  onceSeen(() => { st.since = performance.now(); });
+  onceSeen(() => { if (st.newly === call) st.since = performance.now(); });
 }
 
 // Counts what this person has settled since opening Activity: 1 for an answer, a filing or a discard, -1 for its

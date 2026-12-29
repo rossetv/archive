@@ -149,7 +149,11 @@ async function undrop(ctx, ids) {
     }
     ids.delete(id);
   }
-  if (A.st) await load();
+  if (A.st) {
+    // One alone lies where it did: the one that took its place goes beneath it again.
+    if (all.length === 1 && back) A.st.letter = all[0];
+    await load();
+  }
   if (gone) ctx.toast(back ? `Brought back ${back} of ${all.length} messages. The rest were no longer discarded.` : 'There was nothing left to bring back.');
   if (problem) {
     offerUndo(ctx, ids);

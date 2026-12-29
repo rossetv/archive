@@ -42,7 +42,7 @@ It starts with the mailbox saved and confirmation emails off. To try the Amazon 
 
 For sample data with [attributes](documents.md#attributes), add `-attributes settings` (Team and Club, two of the household's own, beside Account) or `-attributes library` (every ready-made attribute on). Give each its own `-data` folder.
 
-For a household to look at Settings with, add `-board` to a `-data` folder of its own (not with `-attributes`, `-rules` or `-empty`): five collections, Alex, Sam and Robin, someone invited, instructions, a letter that came by email and a newer one in Medical, which Sam can't see, and two changes by Claude.
+For a household to look at Settings with, add `-board` to a `-data` folder of its own (not with `-attributes`, `-rules`, `-empty`, `-household`, `-few` or `-many`): five collections, Alex, Sam and Robin, someone invited, instructions, a letter that came by email and a newer one in Medical, which Sam can't see, and two changes by Claude.
 
 For a household to look at Activity with, add `-desk` instead: the same, with six papers that each wait for another kind of answer, three held emails, papers over several days and changes of the last few days. Answer all six papers to see it with only emails left. To watch a paper arrive, upload `samples/Scan 28 Dec.pdf` from the data folder while the AI is slow (`curl -d '{"mode":"slow"}' "$CONTROL/ai"`, and `{"mode":"ok"}` to let it finish). `curl -d '{"mode":"badpassword"}' "$CONTROL/mailserver"` makes the inbox fail and `curl -d '{}' "$CONTROL/mail"` brings an email.
 

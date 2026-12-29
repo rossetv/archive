@@ -264,7 +264,7 @@
   .sboard.board-wrap, .sboard.board-wrap:is(.small, .recovering) { width: min(560px, 100%); }
   .sboard.board-wrap .board.board { display: flex; flex-flow: row wrap; gap: var(--space-12); height: auto; }
   .sboard .tile { flex: 1 0 100%; min-height: 98px; }
-  .sboard .tile:is(.t-ai, .t-log) { flex: 1 0 40%; }
+  .sboard .tile:is(.t-ai, .t-log) { flex: 1 0 40%; min-height: 100px; }
   .sboard .tile .inner { gap: var(--space-14); height: auto; min-height: inherit; }
   /* Rows take the height of what is in them, so a tile not drawn yet keeps the place it mostly needs. */
   .t-email.waiting { min-height: 474px; }

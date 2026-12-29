@@ -1,6 +1,6 @@
 // Coming back to the Library: the list it showed is there at once, and is then checked with the server.
 const { test, expect } = require('./support/fixtures');
-const { answerFirstPages, endsSession, signIn, signOutFromMenu } = require('./support/session');
+const { answerFirstPages, endsSession, signIn, signOutFromMenu, boardRead } = require('./support/session');
 
 const rows = (page) => page.locator('.l-open .l-card');
 const row = (page, id) => page.locator(`.l-open .l-card[data-id="${id}"]`);
@@ -10,7 +10,7 @@ const LIST = /\/api\/documents\?/;
 
 async function leave(page) {
   await page.evaluate(() => { location.hash = '#/settings/account'; });
-  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'You' })).toBeVisible();
 }
 
 // Holds every later request for the list until answer() is called, which fulfils them as `how` says.
@@ -180,6 +180,7 @@ test('a session ended elsewhere takes the kept list away before asking to sign i
   await page.goto(ALL);
   await expect(rows(page).first()).toBeVisible();
   await leave(page);
+  await boardRead(page);
   // As signing out in another tab does.
   await page.context().clearCookies();
   for (let i = 0; i < 2; i++) for (const path of ['/api/documents', '/api/facets', '/api/arrivals']) expectError(401, path);
@@ -246,8 +247,9 @@ test('a search gone Back to after signing out is not kept for whoever signs in n
   expectError(401, '/api/me');
   await page.goto('/#/library?q=invoice');
   await expect(rows(page).first()).toBeVisible();
-  // A second entry behind the one signing out takes the place of.
-  await leave(page);
+  // A second entry behind the one signing out takes the place of. The board: a panel would cover the menu on a phone.
+  await page.evaluate(() => { location.hash = '#/settings'; });
+  await boardRead(page);
   await signOutFromMenu(page);
   // Signing out loads the page anew, after the address has changed: Back only once that is done.
   await expect(page.getByRole('link', { name: 'Use email and password' })).toBeVisible();

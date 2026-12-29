@@ -5,7 +5,7 @@ import { clear, h, radios } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtSize, when } from '../common.js';
 import { close, load, turnTo } from '../activity.js';
-import { ask, deciding, drop, file, forged, fullWhy, mayAllow, people } from './held.js';
+import { ask, deciding, drop, file, forged, fullWhy, mayAllow, people, unanswered } from './held.js';
 import { away, fly, spring, still } from './motion.js';
 import { envelope, face } from './things.js';
 import { A, lettersOf, newlyThere, guarded } from './ui.js';
@@ -157,14 +157,15 @@ function choice() {
   };
 }
 
-// While a decision is on its way it can no longer be changed, so what was sent stays shown as chosen.
+// While a decision is on its way it can no longer be changed, so what was sent stays shown as chosen. Once it is
+// answered, what is chosen is for the next one.
 function choose(change) {
-  if (!deciding(view.id)) Object.assign(view, change, { error: '' });
+  if (!unanswered(view.id)) Object.assign(view, change, { error: '' });
   said();
 }
 
 function radio(name, value, f, ...children) {
-  return h('button', { type: 'button', role: 'radio', 'data-f': f, onclick: () => choose({ [name]: value }) }, ...children);
+  return h('button', { type: 'button', role: 'radio', 'data-f': f, onclick: guarded(() => choose({ [name]: value })) }, ...children);
 }
 
 // is: which of the values, in the order of the children, is chosen; said() asks it again each time.
@@ -187,7 +188,9 @@ function whom() {
   }
   if (!users.length) return h('p', { class: 'dk-hint' }, 'Nobody you can choose may add documents.');
   if (users.length > FACES) {
-    const select = h('select', { class: 'field', 'aria-label': 'File as', 'data-f': 'as', onchange: (e) => choose({ as: Number(e.target.value) }) },
+    // The list is drawn anew when letters come and go: one left open still counts for its own email.
+    const { id } = view;
+    const select = h('select', { class: 'field', 'aria-label': 'File as', 'data-f': 'as', onchange: (e) => { if (view?.id === id) choose({ as: Number(e.target.value) }); } },
       users.map((u) => h('option', { value: u.id }, u.name)));
     view.shown.push(() => { select.value = String(choice().who.id); });
     return select;

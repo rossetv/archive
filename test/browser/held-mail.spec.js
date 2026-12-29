@@ -320,6 +320,30 @@ test('an email with no words and nothing with it says both', async ({ page }) =>
   await expect(panel(page)).toContainText('Nothing came with this email.');
 });
 
+test('what is chosen once a filing is answered stays chosen, though the desk is still being read again', async ({ page }) => {
+  await holds(page, () => [{ subject: 'Hello' }]);
+  await page.route('**/api/held/9000/accept', (route) => route.fulfill({ json: { documents_filed: 0 } }));
+  await page.goto('/#/activity/9000');
+  const open = panel(page);
+  await expect(button(open, 'File once')).toBeEnabled();
+  let release;
+  const held = new Promise((done) => { release = done; });
+  await page.route(/\/api\/activity(\?|$)/, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const always = radio(open, 'This sender from now on');
+  await press(page, button(open, 'File once'));
+  await expect(toast(page)).toContainText('so it stays held');
+  await always.click();
+  await expect(always).toBeChecked();
+  const read = page.waitForResponse(/\/api\/activity(\?|$)/);
+  release();
+  await read;
+  await expect(button(open, 'Allow and file')).not.toHaveAttribute('aria-busy');
+  await expect(always).toBeChecked();
+});
+
 test('filing once and allowing a sender send the chosen person and say only what happens', async ({ page }) => {
   await holds(page, () => [{ subject: 'Hello' }]);
   const sent = [];
@@ -566,11 +590,70 @@ test('the next email starts at the first person, whoever the one before was file
     return route.fulfill({ json: { documents_filed: 1 } });
   });
   await page.goto('/#/activity/9000');
-  await radio(panel(page), 'Sam').click();
+  await press(page, radio(panel(page), 'Sam'));
   await press(page, button(panel(page), 'File once'));
   await expect(panel(page).getByRole('heading', { name: 'Two' })).toBeVisible();
   expect(as).toBe(2);
   await expect(radio(panel(page), 'Alex')).toBeChecked();
+});
+
+test('a press on a face just as the next email takes the place does not choose as whom that one is filed', async ({ page }) => {
+  let gone = false;
+  await holds(page, () => [{ id: 9000, subject: 'Taken' }, { id: 9001, subject: 'Still here' }].slice(gone ? 1 : 0));
+  await page.route('**/api/users', (route) => route.fulfill({ json: { users: ['Alex', 'Sam'].map((name, i) => ({ id: i + 1, name, may_upload: true })) } }));
+  await page.goto('/#/activity/9000');
+  await expect(radio(panel(page), 'Sam')).toBeVisible();
+  gone = true;
+  // Presses as soon as the next email is drawn, before it can have been seen.
+  await page.evaluate(() => new Promise((resolve) => {
+    const look = new MutationObserver(() => {
+      if (document.querySelector('.dk-letter h3')?.textContent !== 'Still here') return;
+      look.disconnect();
+      document.querySelector('.dk-who [data-f="as-2"]').click();
+      resolve();
+    });
+    look.observe(document.body, { subtree: true, childList: true });
+    dispatchEvent(new Event('focus'));
+  }));
+  await expect(radio(panel(page), 'Alex')).toBeChecked();
+});
+
+test('a choice from the list of an email that has left does not choose for the next one', async ({ page }) => {
+  let gone = false;
+  await holds(page, () => [{ id: 9000, subject: 'Taken' }, { id: 9001, subject: 'Still here' }].slice(gone ? 1 : 0));
+  const users = ['Alex', 'Sam', 'Kim', 'Lee', 'Pat'].map((name, i) => ({ id: i + 1, name, may_upload: true }));
+  await page.route('**/api/users', (route) => route.fulfill({ json: { users } }));
+  await page.goto('/#/activity/9000');
+  const list = panel(page).getByRole('combobox', { name: 'File as' });
+  const old = await list.elementHandle();
+  gone = true;
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(panel(page).getByRole('heading', { name: 'Still here' })).toBeVisible();
+  // As a list still open when its email left would.
+  expect(await old.evaluate((el) => {
+    el.value = '2';
+    el.dispatchEvent(new Event('change'));
+    return el.isConnected;
+  })).toBe(false);
+  await expect(list).toHaveValue('1');
+});
+
+test('a choice from the list still counts when another letter has drawn it anew', async ({ page }) => {
+  let held = [{ id: 9000, subject: 'Open one' }];
+  await holds(page, () => held);
+  const users = ['Alex', 'Sam', 'Kim', 'Lee', 'Pat'].map((name, i) => ({ id: i + 1, name, may_upload: true }));
+  await page.route('**/api/users', (route) => route.fulfill({ json: { users } }));
+  await page.goto('/#/activity/9000');
+  const list = panel(page).getByRole('combobox', { name: 'File as' });
+  const old = await list.elementHandle();
+  held = [{ id: 9001, subject: 'Another' }, ...held];
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect.poll(() => old.evaluate((el) => el.isConnected)).toBe(false);
+  await old.evaluate((el) => {
+    el.value = '2';
+    el.dispatchEvent(new Event('change'));
+  });
+  await expect(list).toHaveValue('2');
 });
 
 test('a long subject with no spaces is not cut off on the desk or opened', async ({ page }) => {

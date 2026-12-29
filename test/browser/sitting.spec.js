@@ -100,8 +100,10 @@ test.beforeEach(async ({ page }) => {
       filed: (step, doc) => { w.log.push(`filed ${doc.id}`); return w.words; },
     };
 
-    // A press long enough after the question came up.
-    w.late = () => ({ timeStamp: performance.now() + 5000, detail: 1 });
+    // A press long enough after the question came up, also where it has yet to be seen.
+    w.late = () => ({ timeStamp: Infinity, detail: 1 });
+    // The first moment counts from when the question is on the screen.
+    w.seen = () => w.until(() => Number.isFinite(w.s.since));
     w.until = async (test) => {
       for (let i = 0; i < 400; i++) {
         if (test()) return;
@@ -157,6 +159,7 @@ test.describe('an action', () => {
     const taken = await page.evaluate(async () => {
       w.paper(1);
       await w.open({});
+      await w.seen();
       const at = (ms, detail = 1) => ({ timeStamp: w.s.since + ms, detail });
       return [w.s.asIs(w.s.on, at(300)), w.s.asIs(w.s.on, at(900, 2)), w.sent().length, w.s.asIs(w.s.on, at(400))];
     });
@@ -495,6 +498,7 @@ test.describe('many for one reason', () => {
       w.paper(4, down);
       await w.read();
       const { s } = w;
+      await w.seen();
       const at = (ms) => ({ timeStamp: s.since + ms, detail: 1 });
       const taken = [s.retry(alone, w.late()), s.retryAll(s.on, at(100))];
       const show = w.show();

@@ -29,15 +29,17 @@ export const ask = (m) => (m.filed > 0 ? 'File the rest?' : m.reason === 'no_doc
 
 export const mayAllow = (m) => m.can_allow !== false && !forged(m) && !!m.from && !m.from.includes('*');
 
-// Messages with a request on its way: one at a time, and what is open leaves them be meanwhile.
-const busy = new Set();
+// Messages being decided on, until the screen has been read again, each with whether the server has yet to answer: one
+// decision at a time, and what is open leaves them be meanwhile.
+const busy = new Map();
 export const deciding = (id) => busy.has(id);
+export const unanswered = (id) => busy.get(id) === true;
 
 // Sends one decision and reads the screen again. send says whether the message is then known to be gone.
 // Resolves true once it has left the list, and nothing where one is already on its way. A refusal is thrown.
 async function decide(m, send) {
   if (busy.has(m.id)) return undefined;
-  busy.add(m.id);
+  busy.set(m.id, true);
   const { ctx } = A.st;
   let gone = false;
   try {
@@ -48,6 +50,7 @@ async function decide(m, send) {
     gone = true;
     ctx.toast('That message is already gone');
   } finally {
+    busy.set(m.id, false);
     if (A.st) {
       if (gone && A.st.data) A.st.data.held = A.st.data.held.filter((x) => x.id !== m.id);
       // Filing that fails may still have filed part of the message.

@@ -217,6 +217,20 @@ test('text typed on the desk is asked about on the way to the Library, and Escap
   await expect(field(page)).toHaveValue('Summer fair');
 });
 
+test('staying after pressing Search on the desk puts the keyboard back in the answer', async ({ page, standin }) => {
+  // Only a phone's bar has a Search button.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await papers(page, standin, 1);
+  await page.goto('/#/activity');
+  await type(page, 'Summer fair');
+  await button(page, 'Search').click();
+  await button(leaving(page), 'Keep editing').click();
+  await expect(page.locator('input[type=search].vh')).toHaveCount(0);
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).toHaveValue('Summer fair');
+  await at(page, '#/activity');
+});
+
 test('a link to a paper closes to the desk, with what was typed and no question', async ({ page, standin }) => {
   const [, second] = await papers(page, standin, 2);
   await page.goto(`/#/review/${second}`);

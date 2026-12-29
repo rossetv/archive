@@ -20,7 +20,12 @@ async function desk(page, more) {
 
 const cards = (page) => page.locator('.dk-came .dk-doc');
 const box = (page) => page.locator('.dk-came .dk-box');
-const comeBack = (page) => page.evaluate(() => dispatchEvent(new Event('focus')));
+// A read still under way would answer with what was there before, and coming back starts no other beside it.
+const comeBack = (page) => page.evaluate(async () => {
+  const { A } = await window.appModule('activity/ui.js');
+  while (A.st.loading) await new Promise((done) => setTimeout(done, 20));
+  dispatchEvent(new Event('focus'));
+});
 const said = (page) => page.getByRole('status').filter({ hasText: /arrived|needs you|Filed/ });
 
 test('the row holds one paper less while the letterbox is there, and the box says where the furthest one is', async ({ page, isMobile }) => {
@@ -58,6 +63,8 @@ test('an arriving paper moves on in the same box, lies down among the others and
 
 test('a paper filed out of sight is told of in a message, and one that needs an answer too', async ({ page }) => {
   const server = await desk(page, { came: papers(1, 8), processing: [onWay(20, 1), onWay(21, 1)], processing_total: 2 });
+  // The pile opens the one that needs an answer. Not found, it would say so in this message's place.
+  await page.route(/\/api\/documents\/20(\/review)?$/, () => {});
   await page.goto('/#/activity');
   await expect(box(page)).toBeVisible();
 

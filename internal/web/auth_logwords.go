@@ -15,9 +15,9 @@ import (
 var settingWords = map[string]string{
 	"signin":                "Changed the sign-in settings",
 	"ai":                    "Changed the AI settings",
-	"mail":                  "Changed the email inbox settings",
+	"mail":                  "Changed the email settings",
 	"confirmations":         "Changed the confirmation email settings",
-	"rules":                 "Changed the classification rules",
+	"rules":                 "Changed the filing instructions",
 	"collections":           "Changed the collections",
 	"collection_rules":      "Changed the collection rules",
 	"trusted_proxies":       "Changed the trusted proxy settings",

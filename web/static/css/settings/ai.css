@@ -1,23 +1,33 @@
-.with-mark { display: flex; align-items: center; gap: var(--space-10); }
-.key-cost { display: block; }
-.keyword-note:not(:empty) { padding: 0 var(--space-16) var(--space-16); }
-.reindex:not(:empty) { margin-top: var(--space-16); }
-.step-notes { display: flex; flex-direction: column; align-items: flex-start; }
-.cost-note { margin-top: var(--space-10); }
-.step .control { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 5.5rem; }
-.step .control > select.field { width: 100%; max-width: none; }
-.key .hint:not(:has(.status, .key-cost)) { margin-top: calc(var(--space-8) * -1); }
-@media (width >= 700px) {
-  .key .head { justify-content: center; padding-top: 0; min-height: var(--size-control); }
-}
-/* Beside the list of pages there is no room for the label as well. */
-@media (width >= 700px) and (width < 900px) {
-  .step.srow { grid-template: 'head' 'control' 'hint' / minmax(0, 1fr); }
-  .step .head { padding-top: 0; }
-  /* The date stays on one line above its buttons. */
-  .key .secret { flex-basis: 100%; }
-}
-@media (width < 700px) {
-  .step .control { grid-template-columns: minmax(0, 1fr); }
-  .key .secret { flex-basis: 100%; }
+/* The AI tile and panel. What every panel is made of is in panels.css. */
+.t-ai.tile .state { display: flex; align-items: center; gap: var(--space-8); color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
+.t-ai.tile .state.bad { color: var(--colour-bad); }
+.t-ai.tile .inner > .sb-quiet { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
+.p-ai .top-note { display: grid; }
+.p-ai .top-note:empty, .p-ai .said:empty, .p-ai .reindex:empty { display: none; }
+.p-ai .reindex { display: grid; gap: var(--space-8); }
+.p-ai .job-box, .p-ai .key-box { display: grid; min-width: 0; }
+
+/* The menus have one width, so that nothing moves when the names come. */
+.p-ai .item.sb-job select { flex: none; width: 280px; text-overflow: ellipsis; }
+.p-ai .item.sb-job .try { flex: none; min-width: 44px; text-align: right; }
+.p-ai .item.sb-job .try.unseen { visibility: hidden; }
+.p-ai .item.sb-job .try:disabled { color: var(--colour-text-secondary); }
+.p-ai .item.sb-job > .hint.none { padding-right: 0; }
+.p-ai .said { padding-bottom: var(--space-6); }
+.p-ai .key-box .said { padding-left: 38px; }
+.p-ai .said .result { overflow-wrap: anywhere; }
+
+.p-ai .key-box .acts { flex: none; gap: var(--space-14); }
+.p-ai .key-box .acts .sb-words { font-size: var(--font-size-callout); }
+.p-ai .key-box .item div > span.since { color: var(--colour-text-secondary); }
+.p-ai .key-box .item > div:first-of-type > span { overflow-wrap: anywhere; }
+.p-ai .inline-form { display: grid; gap: var(--space-12); padding: var(--space-4) 0 var(--space-14) 38px; }
+.p-ai .inline-form .finish-area { position: static; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); margin: 0; padding: 0; background: none; }
+
+@media (width < 900px) {
+  .p-ai .item.sb-job > div:first-of-type { flex: 1 0 100%; }
+  .p-ai .item.sb-job select { flex: 1; width: auto; min-width: 0; }
+  .p-ai .item.sb-job > .hint.none { flex: 1; }
+  .p-ai .inline-form { padding-left: 0; }
 }

@@ -1,142 +1,294 @@
-// Settings: one screen, a page per topic (#/settings/:page) and one per attribute (#/settings/attributes/:key).
+// Settings: a board of tiles, and the panel one of them grows into. The address names the panel (#/settings/:page/:key),
+// and what it does as it changes is here: who may open what, history, and that only one panel is open.
 // Everything shown is what the API sends; secrets are write-only, so a stored key or password is never displayed.
 import { h } from './dom.js';
-import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
-import { replace, waiting as spinner } from './router.js';
-import { addCleanup, failed, reload } from './settings/ui.js';
-import { restorePlace } from './settings/saved.js';
+import { fold, parse, replace } from './router.js';
+import { uncovered } from './steps.js';
+import { destroy as cleanUp } from './settings/ui.js';
+import { makeBoard, NAMES } from './settings/board.js';
+import { GRANT_MS, makePanel } from './settings/panel.js';
+import { grow, shrink } from './settings/grow.js';
 
-export { canLeave, destroy } from './settings/ui.js';
-
-// [page, label, icon, permission needed]
-const NAV = [
-  ['You', [['account', 'Your account', 'user', null]]],
-  ['Archive', [
-    ['signin', 'Sign-in', 'key', 'manage_settings'], ['users', 'Users and groups', 'users', 'manage_users'],
-    ['collections', 'Collections', 'folder', 'manage_settings'], ['ai', 'AI providers', 'sparkle', 'manage_settings'],
-    ['rules', 'Classification rules', 'rules', 'manage_settings'], ['attributes', 'Attributes', 'tag', 'manage_settings'],
-    ['email', 'Email inbox', 'mail', 'manage_settings'],
-    ['confirmations', 'Confirmation emails', 'send', 'manage_settings'],
-    ['claude', 'Claude connector', 'plug', 'manage_settings'],
-  ]],
-  ['Records', [['log', 'Security log', 'log', 'manage_settings']]],
-];
-
-const PAGES = {
-  overview: () => import('./settings/overview.js'),
-  account: () => import('./settings/account.js'),
-  signin: () => import('./settings/signin.js'),
-  users: () => import('./settings/users.js'),
-  collections: () => import('./settings/collections.js'),
-  ai: () => import('./settings/ai.js'),
-  rules: () => import('./settings/rules.js'),
+const AREAS = {
   email: () => import('./settings/email.js'),
-  confirmations: () => import('./settings/confirmations.js'),
-  // Not in NAV, so its own address is no page: it is reached through an attribute's key.
-  attribute: () => import('./settings/attribute.js'),
+  users: () => import('./settings/users.js'),
+  account: () => import('./settings/account.js'),
+  theme: () => import('./settings/theme.js'),
+  filing: () => import('./settings/filing.js'),
   claude: () => import('./settings/claude.js'),
+  collections: () => import('./settings/collections.js'),
+  signin: () => import('./settings/signin.js'),
+  ai: () => import('./settings/ai.js'),
   log: () => import('./settings/log.js'),
+  overview: () => import('./settings/overview.js'),
 };
 
-// Puts the warning dot on the pages whose part is failing, and takes it off the others.
-function markFailing(nav, ctx) {
-  const bad = new Set((ctx.me()?.warnings || []).filter((w) => w.state === 'bad').map((w) => w.key));
-  for (const a of nav.querySelectorAll('a[data-page]')) {
-    a.querySelector('.dot')?.remove();
-    if (bad.has(a.dataset.page)) a.append(h('span', { class: 'dot bad', role: 'img', 'aria-label': 'needs attention' }));
-  }
+const BOARD = '#/settings';
+const FILING = ['rules', 'attributes', 'taxonomy'];
+const TWICE_MS = 400; // two taps on the same place within this are a double one
+const SAME_PX = 20;
+// What is on the tile travels into the panel once the panel has it too. A panel pressed for on the board waits this long
+// for that, with its tile pressed in; any other only as long as nobody notices, since nothing on show says it was asked for.
+const PRESSED_MS = 250;
+const UNNOTICED_MS = 100;
+
+// Which panel an address names, and what of it: the rest of the address. For Filing that is the whole of it.
+function target({ page, key }) {
+  if (!page || page === 'theme') return {};
+  if (page === 'confirmations') return { area: 'email', arg: 'confirmations' };
+  if (page === 'taxonomy') return { area: 'filing', arg: 'attributes' };
+  if (FILING.includes(page)) return { area: 'filing', arg: key ? `${page}/${key}` : page };
+  return page !== 'filing' && Object.hasOwn(AREAS, page) ? { area: page, arg: key } : {};
+}
+function addressOf(area, arg) {
+  if (area === 'filing') return `${BOARD}/${encodeURI(arg || 'rules')}`;
+  if (area === 'email' && arg === 'confirmations') return `${BOARD}/confirmations`;
+  return `${BOARD}/${area}${arg ? `/${encodeURI(arg)}` : ''}`;
 }
 
-// The pages with stylesheets of their own.
-const STYLED = ['overview', 'account', 'signin', 'users', 'ai', 'email', 'confirmations', 'rules', 'attributes', 'claude', 'log'];
-// Attributes are rows of the rules' kind, and each attribute's page has a values' table too.
-const SHEETS = {
-  rules: ['rules', 'advice', 'taxonomy', 'attributes'],
-  attributes: ['rules', 'advice', 'taxonomy', 'attributes', 'attribute'],
-  // The email pages borrow the choice of a kind and the values set under a step.
-  email: ['email', 'signin', 'claude'],
-  confirmations: ['email', 'claude'],
-};
+// Who sees which tiles, in the order they stand and are read in.
+function tilesFor(ctx) {
+  const { recovery, link_session: byLink } = ctx.me();
+  const admin = ctx.can('manage_settings');
+  // Such a link may mend how its person signs in and nothing else; one for a passkey cannot even open Sign-in.
+  if (recovery) return { kind: 'recovering', shown: ['account', admin && !byLink && 'signin', 'theme'].filter(Boolean) };
+  const people = ctx.can('manage_users');
+  if (admin) return { kind: '', shown: ['email', people && 'users', 'account', 'theme', 'filing', 'claude', 'collections', 'signin', 'ai', 'log'].filter(Boolean) };
+  return { kind: people ? 'small with-people' : 'small', shown: ['account', 'theme', 'claude', people && 'users'].filter(Boolean) };
+}
+
+let screen = null;
+
+export const canLeave = () => screen?.view?.mayLeave() ?? true;
+export function destroy() {
+  const old = screen;
+  screen = null;
+  old?.stop();
+  cleanUp();
+}
+// Whoever signs out takes nothing unsaved with them.
+addEventListener('archive:signout', destroy);
+
+// The address changed within Settings, and whatever is open has said yes to it.
+export function move(params, fresh) { screen?.move(target(params), fresh); }
 
 export async function render(root, params, ctx) {
-  // A recovery session may fix sign-in and nothing else; a passkey link's session cannot even open the sign-in settings.
-  const recovering = Boolean(ctx.me().recovery);
-  const groups = NAV.map(([cap, items]) => [cap, items.filter(([k, , , perm]) => (!perm || ctx.can(perm)) && (!recovering || k === 'account' || (k === 'signin' && !ctx.me().link_session)))]).filter(([, items]) => items.length);
-  const allowed = new Set(groups.flatMap(([, items]) => items.map(([k]) => k)));
-  if (ctx.isAdmin() && !recovering) allowed.add('overview');
-  let page = params.page;
-  if (!page) page = ctx.isAdmin() && !recovering ? 'overview' : 'account';
-  // Links kept from before the page was renamed.
-  if (page === 'taxonomy') {
-    page = 'attributes';
-    replace('#/settings/attributes');
-  }
-  if (!allowed.has(page)) page = 'account';
-  // A phone has no room for the list beside the page, so the bare address shows the list alone.
-  const listing = !params.page && page === 'account' && allowed.size > 1;
-  const home = ctx.isAdmin() && !recovering ? '#/settings/overview' : '#/settings';
+  const mine = screen = { view: null, move: (to) => { mine.first = to; }, first: target(params), stop() {} };
+  const { kind, shown } = tilesFor(ctx);
+  await Promise.all(['settings', 'art', 'settings/board', 'settings/panels'].map(loadStyles));
+  if (screen !== mine) return;
 
-  // Everything the page needs arrives before anything is drawn, so it never shows unstyled.
-  // The router empties the root on every navigation, so this render is out of date once its placeholder is gone.
-  const waiting = root.appendChild(h('div'));
-  const key = page === 'attributes' && params.key;
-  // The attributes are a section of the rules' page, with an address of their own.
-  const both = !key && (page === 'rules' || page === 'attributes');
-  const load = (key ? PAGES.attribute() : PAGES[both ? 'rules' : page]()).catch((e) => { console.error(e); return null; });
-  const sheets = STYLED.includes(page) ? SHEETS[both ? 'rules' : page] || [page] : [];
-  const [mod] = await Promise.all([load, loadStyles('settings'), ...sheets.map((s) => loadStyles(`settings/${s}`))]);
-  if (!waiting.isConnected) return;
-  waiting.remove();
-
-  const content = h('div', { class: 'spage' });
-  // On that page its two entries only move the view, so nothing typed is lost.
-  const move = (e, k) => {
-    const section = content.querySelector('#attributes');
-    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || !section) return;
-    e.preventDefault();
-    replace(`#/settings/${k}`);
-    for (const a of nav.querySelectorAll('a[data-page]')) {
-      a.classList.toggle('on', a.dataset.page === k);
-      if (a.dataset.page === k) a.setAttribute('aria-current', 'page');
-      else a.removeAttribute('aria-current');
-    }
-    const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
-    if (k === 'rules') scrollTo({ top: 0, behavior });
-    else section.scrollIntoView({ block: 'start', behavior });
+  const mods = new Map();
+  const loaded = new Map();
+  const module = (area) => {
+    if (!mods.has(area)) mods.set(area, AREAS[area]().then((mod) => { loaded.set(area, mod); return mod; }, (e) => {
+      console.warn(e);
+      // The browser keeps an import that failed as failed until the page is loaded anew.
+      throw Object.assign(new Error('Check your connection and try again.'), { reload: true });
+    }));
+    return mods.get(area);
   };
-  const nav = h('nav', { class: 'snav', 'aria-label': 'Settings' }, listing && h('h1', { class: 'title-1 list-title' }, 'Settings'), groups.map(([cap, items]) => h('div', { class: 'grp' },
-    h('div', { class: 'cap' }, cap),
-    items.map(([k, label, ic]) => h('a', {
-      href: '#/settings/' + k, 'data-page': k, class: [page === k && 'on', k === 'attributes' && 'within'], 'aria-current': page === k ? 'page' : null,
-      onclick: both && (k === 'rules' || k === 'attributes') ? (e) => move(e, k) : null,
-    }, icon(ic, 's'), label)))));
-  markFailing(nav, ctx);
-  const marked = () => markFailing(nav, ctx);
-  addEventListener('archive:me', marked);
-  addCleanup(() => removeEventListener('archive:me', marked));
-  root.append(h('div', { class: ['sframe', listing && 'listing'] }, nav, h('div', null,
-    !listing && page !== 'overview' && allowed.size > 1 && h('a', { class: ['s-back', key && 'sub'], href: key ? '#/settings/attributes' : home },
-      icon('chevron-left', 's'), key ? 'Attributes' : 'Settings'),
-    content)));
-  // The list scrolls by itself on a low screen.
-  const here = nav.querySelector('a.on');
-  if (here) nav.scrollTop = here.offsetTop - (nav.clientHeight - here.offsetHeight) / 2;
-  if (!mod) {
-    content.append(failed(new Error('Check your connection and try again.'), () => reload(ctx)));
-    return;
+  const mayOpen = (area) => (area === 'overview' ? !kind : shown.includes(area) && area !== 'theme');
+  // An area whose module has come without a panel has nothing to open.
+  const opens = (area) => mayOpen(area) && !(loaded.has(area) && !loaded.get(area).panel);
+
+  const press = (area, arg) => {
+    const to = addressOf(area, arg);
+    // Pressed again while it is on its way it would start over.
+    if (opens(area) && !(view && !view.tile && left !== view && location.hash === to)) ctx.navigate(to);
+  };
+  const board = makeBoard(ctx, { shown, kind, module, open: press });
+  const stage = h('div', { class: 'sboard sb-stage' });
+  root.append(board.el, stage);
+
+  /* ---------- opening and closing ---------- */
+
+  let view = null;
+  let folding = null; // a step of history being taken back
+  let left = null; // the panel whose step back is on its way
+  const set = (next) => { view = mine.view = next; };
+
+  async function open(area, arg, fromBoard) {
+    const next = makePanel({
+      area, ctx, name: NAMES[area],
+      spec: () => loaded.get(area)?.panel || {},
+      ready: async () => {
+        const mod = await module(area);
+        await Promise.all((mod.panel?.styles || []).map((s) => loadStyles(`settings/${s}`)));
+      },
+      data: () => board.data(area),
+      plain: () => addressOf(area),
+      arg: (hash) => { const to = target(parse(hash).params); return to.area === area ? to.arg : undefined; },
+      folding: () => folding,
+      changed: (areas) => board.changed(...areas),
+      close: () => leave(),
+      go: (to, rest) => go(to, rest),
+      follow(href, p) {
+        const to = target(parse(href).params);
+        if (to.area) p.go(to.area, to.arg);
+        else p.close();
+      },
+    });
+    next.stage = stage;
+    set(next);
+    // Filled at once where it can be, so that what is on the tile finds its place in the panel.
+    next.shell.classList.add('unseen');
+    stage.append(next.scrim, next.shell);
+    const from = board.from(area);
+    from.classList.toggle('pressed', Boolean(fromBoard));
+    const filled = next.fill(arg);
+    await Promise.race([filled, new Promise((resolve) => { setTimeout(resolve, fromBoard ? PRESSED_MS : UNNOTICED_MS); })]);
+    if (view !== next) return;
+    next.shell.classList.remove('unseen');
+    if (loaded.has(area) && !loaded.get(area).panel) {
+      set(null);
+      next.shut();
+      next.shell.remove();
+      next.scrim.remove();
+      from.classList.remove('pressed');
+      replace(BOARD);
+      return;
+    }
+    board.el.inert = true;
+    from.classList.remove('pressed');
+    grow(next, from);
+    next.arrive();
   }
-  // The router's spinner goes once the list of pages is up, before what the page reads has come.
-  // Only one over the body counts: the copy held of the page being left has its own.
-  const loading = !document.querySelector('body > .wait') && content.parentNode.appendChild(spinner());
-  try {
-    if (key) await mod.attribute(content, ctx, key);
-    else if (both) await mod.rules(content, ctx, page === 'attributes');
-    else await mod[page](content, ctx);
-  } catch (e) {
-    content.replaceChildren(failed(e));
-  } finally {
-    if (loading) loading.remove();
-    restorePlace(content.isConnected);
+
+  function shut(atOnce) {
+    const old = view;
+    set(null);
+    old.shut();
+    // Closed before it had begun to grow.
+    if (!old.tile) {
+      board.from(old.area).classList.remove('pressed');
+      old.shell.remove();
+      old.scrim.remove();
+      return;
+    }
+    if (!atOnce) board.el.inert = false;
+    shrink(old, atOnce, () => {
+      const at = document.activeElement;
+      // Not from under somebody who has gone on meanwhile.
+      if (!view && screen === mine && (!at || at === document.body || !at.isConnected || at.id === 'page')) board.door(old.area)?.focus({ preventScroll: true });
+    });
   }
+
+  // Another panel in this one's place, on the same step of history.
+  async function go(area, arg) {
+    if (!opens(area)) return;
+    if (view?.area === area) while (view.asking()) view.stay();
+    else shut(true);
+    await folding;
+    await uncovered();
+    if (screen !== mine) return;
+    replace(addressOf(area, arg));
+    if (outdated) { redraw(); return; }
+    if (view) view.fill(arg);
+    else open(area, arg);
+  }
+
+  // Closed from within. A step that leads back to the board is taken back; without one the board takes the address.
+  async function leave() {
+    const old = view;
+    while (old.asking()) old.stay();
+    await folding;
+    await uncovered();
+    if (view !== old || left === old) return;
+    if (history.state?.board) {
+      old.grant();
+      left = old;
+      // For as long as the step may go unasked.
+      setTimeout(() => { if (left === old) left = null; }, GRANT_MS);
+      history.back();
+      return;
+    }
+    replace(BOARD);
+    if (outdated) redraw();
+    else shut();
+  }
+
+  function move({ area, arg }, fresh) {
+    if (outdated) {
+      if (fresh && area) fold().then(redraw);
+      else redraw();
+      return;
+    }
+    if (!area || !opens(area)) {
+      if (location.hash !== BOARD) replace(BOARD);
+      if (view) shut();
+      else board.load();
+      return;
+    }
+    // One panel at a time in history too, so that Back leads from any of them to the board.
+    if (view && fresh) folding = fold().finally(() => { folding = null; });
+    if (view?.area === area) {
+      view.fill(arg);
+      board.load();
+      return;
+    }
+    const fromBoard = !view?.tile;
+    if (view) shut(true);
+    else if (fresh) replace(location.hash, { board: true });
+    open(area, arg, fromBoard);
+  }
+
+  // The second press of a double click belongs to where the first was, not to what that has put under it. On a button
+  // that is on or off it is no press of its own: it would undo the first.
+  let pressed = null;
+  let before = null;
+  const onPress = (e) => {
+    const where = e.target.closest('.spanel, .sb-scrim, .board-wrap');
+    // Not every browser counts a finger's taps.
+    const second = e.detail > 1 || (e.pointerType === 'touch' && before?.pointerType === 'touch'
+      && e.timeStamp - before.timeStamp < TWICE_MS && Math.hypot(e.clientX - before.clientX, e.clientY - before.clientY) < SAME_PX);
+    before = e;
+    if (!second) pressed = where;
+    else if (where !== pressed || e.target.closest('[aria-pressed]')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  };
+  addEventListener('click', onPress, true);
+
+  // What this person may see can change under them, and then the whole of it is drawn again, as the address says.
+  const allowed = JSON.stringify(tilesFor(ctx));
+  // An open panel they may still use is left first where something typed in it would be lost. The board is out of reach
+  // behind it.
+  let outdated = false;
+  const onMe = () => queueMicrotask(() => {
+    if (screen !== mine || !ctx.me()) return;
+    const now = tilesFor(ctx);
+    outdated = JSON.stringify(now) !== allowed;
+    if (!outdated) return;
+    const still = view && (view.area === 'overview' ? !now.kind : now.shown.includes(view.area));
+    if (!still || dispatchEvent(new Event('archive:unsaved', { cancelable: true }))) redraw();
+  });
+  async function redraw() {
+    if (screen !== mine) return;
+    // Its step back to the board is on its way already.
+    const closing = view && left === view;
+    destroy();
+    board.el.remove();
+    stage.remove();
+    await render(root, parse(location.hash).params, ctx);
+    // The panel went, and its step in history goes with it, or Back would lead from the board to the board.
+    if (!closing && location.hash === BOARD && history.state?.board) await fold();
+  }
+  addEventListener('archive:me', onMe);
+
+  mine.move = move;
+  mine.stop = () => {
+    removeEventListener('archive:me', onMe);
+    removeEventListener('click', onPress, true);
+    board.stop();
+    if (!view) return;
+    view.shut();
+    set(null);
+  };
+  board.load();
+  const { area, arg } = mine.first;
+  if (area && mayOpen(area)) open(area, arg);
+  else if (location.hash !== BOARD) replace(BOARD);
 }

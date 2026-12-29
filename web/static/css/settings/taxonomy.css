@@ -1,21 +1,5 @@
-.toolbar { margin-bottom: var(--space-12); }
+/* What a delete takes with it, in the question Activity asks before it undoes one. */
 .impact { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-12) var(--space-14); border-radius: var(--radius-row); background: var(--colour-fill); font-size: var(--font-size-callout); }
 .samples { margin: 0; padding: 0; list-style: disc inside; color: var(--colour-text-secondary); font-size: var(--font-size-footnote); }
 .samples li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tax td { min-width: 0; overflow-wrap: anywhere; }
-.panel-foot > .merge-go { flex: 0 1 auto; min-width: 0; height: auto; min-height: var(--size-control); padding-block: var(--space-8); line-height: var(--line-height-snug); white-space: normal; overflow-wrap: anywhere; }
-@media (width < 700px) { .panel-foot > .merge-go { flex: 1 1 auto; min-height: var(--size-control-sheet); } }
-.picks { display: flex; flex-direction: column; max-height: 40vh; overflow-y: auto; }
-.pick { display: flex; flex: none; align-items: center; gap: var(--space-12); min-height: var(--size-control); padding: var(--space-4) var(--space-8); border-radius: var(--radius-row); cursor: pointer; }
-.pick[hidden] { display: none; }
-.pick:hover, .pick:has(:checked) { background: var(--colour-fill); }
-.pick span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-@media (pointer: coarse) { .pick { min-height: var(--size-touch); } }
 .impact { overflow-wrap: anywhere; }
-.pick input { accent-color: var(--colour-accent); }
-.tax .empty { padding-inline: var(--space-16); }
-.tax .tick { width: 1px; padding-right: 0; line-height: 0; }
-.tax-bar .msg { font-variant-numeric: tabular-nums; }
-/* With changes to save as well, the selection stands above them. */
-:has(> .savebar:not(.tax-bar, .leaving)) > .tax-bar { margin-bottom: calc(var(--size-bar) + var(--space-8)); }
-.names { margin: 0; font-size: var(--font-size-callout); overflow-wrap: anywhere; }

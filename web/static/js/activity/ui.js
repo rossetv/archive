@@ -1,5 +1,6 @@
 // What the parts of the Activity screen share.
 import { getActivity, setActivity } from '../library/context.js';
+import { onceSeen } from '../dom.js';
 import { zoomOf } from './motion.js';
 
 // The screen as it is now shown; st is null once the person has left it.
@@ -26,12 +27,17 @@ export const rulesOf = ({ ctx, data }) => (ctx.can('manage_settings') ? data.rul
 // Drops a press meant for what stood there a moment ago: one that comes sooner than anybody reads, or the second
 // click of a double click. For what is pressed in the pile's place, on the envelopes and in what has just opened.
 export const guarded = (fn) => (e) => {
-  const age = performance.now() - (A.st?.since ?? 0);
+  const age = (e?.timeStamp ?? performance.now()) - (A.st?.since ?? 0);
   if (age < 350 || (e?.detail > 1 && age < 1000)) return undefined;
   return fn(e);
 };
-// Starts that moment anew.
-export const newlyThere = () => { if (A.st) A.st.since = performance.now(); };
+// Starts that moment anew: until it is seen, every press is meant for what stood there before.
+export function newlyThere() {
+  const { st } = A;
+  if (!st) return;
+  st.since = Infinity;
+  onceSeen(() => { st.since = performance.now(); });
+}
 
 // Counts what this person has settled since opening Activity: 1 for an answer, a filing or a discard, -1 for its
 // Undo, also where that comes once Activity has been left.

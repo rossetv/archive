@@ -1,4 +1,16 @@
-textarea.field.mono { min-height: 72px; }
-.choices.pad { display: grid; gap: var(--space-10); padding: var(--space-16); }
-.choice .s { display: block; }
-.seen { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
+/* A field sent the keyboard is not left under what stands at the foot. */
+.p-signin :is(.side, .body) { scroll-padding-bottom: 128px; }
+.p-signin .print-side { align-items: center; justify-content: center; gap: var(--space-24); }
+.p-signin .facts { display: grid; gap: var(--space-4); font-size: var(--font-size-callout); }
+.p-signin .facts > div { display: flex; justify-content: space-between; gap: var(--space-16); }
+.p-signin .facts dt { color: var(--colour-text-secondary); }
+.p-signin .facts dd { min-width: 0; font-family: var(--font-mono); overflow-wrap: anywhere; }
+.p-signin .pair { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); min-height: 36px; }
+.p-signin .hint a { color: var(--colour-accent); }
+.p-signin .sb-fold .items { margin-top: var(--space-10); }
+.p-signin textarea.field { min-height: 88px; }
+
+@media (width < 900px) {
+  .p-signin .pair { flex-wrap: wrap; }
+  .spanel.p-signin .print-side { padding-bottom: 0; }
+}

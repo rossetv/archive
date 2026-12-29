@@ -50,7 +50,12 @@ const title = (page) => page.getByRole('heading', { level: 1, name: 'Activity' }
 const place = (page) => page.locator('.dk-main');
 const open = (page) => page.locator('.dk-open:not(.leaving *), .dk-grown:not(.leaving)');
 const at = (page, hash) => expect.poll(() => page.evaluate(() => location.hash)).toBe(hash);
-const comeBack = (page) => page.evaluate(() => dispatchEvent(new Event('focus')));
+// A read still under way would answer with what was there before, and coming back starts no other beside it.
+const comeBack = (page) => page.evaluate(async () => {
+  const { A } = await window.appModule('activity/ui.js');
+  while (A.st.loading) await new Promise((done) => setTimeout(done, 20));
+  dispatchEvent(new Event('focus'));
+});
 const go = (page, hash) => page.evaluate((to) => { location.hash = to; }, hash);
 const lately = (page) => page.getByRole('button', { name: 'Everything lately' });
 const outOfReach = (page) => lately(page).evaluate((button) => Boolean(button.closest('[inert]')));

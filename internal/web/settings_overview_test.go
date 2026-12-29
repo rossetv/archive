@@ -68,7 +68,7 @@ func TestHealthShowsFixedSentencesAndKeepsDetailOnTheAIPage(t *testing.T) {
 		t.Fatalf("%d cards, want 11", len(h.Parts))
 	}
 	for _, p := range h.Parts {
-		if p.Key == "email" && (p.State != "bad" || p.Summary != "Email inbox can't connect") {
+		if p.Key == "email" && (p.State != "bad" || p.Summary != "Email can't connect") {
 			t.Errorf("email card = %+v", p)
 		}
 	}

@@ -5,6 +5,9 @@ const { rows } = require('./support/pile');
 test.use({ standinFlags: ['-pages'] });
 test.skip(({ viewport }) => viewport.width < 900, 'only a large window grows');
 
+// Some WebKit cannot say how much an element is zoomed, so none may here.
+test.beforeEach(({ page }) => page.addInitScript(() => { delete Element.prototype.currentCSSZoom; }));
+
 const LARGE = { width: 2560, height: 1440 };
 // The most the desk grows: its column is then as wide as the header.
 const MOST = 1640 / 1240;
@@ -31,7 +34,7 @@ const land = (page) => page.evaluate(() => window.flights.splice(0).forEach((fli
 // What of box is shown, on screen, whatever its clip cuts off.
 const shown = (locator) => locator.evaluate((el) => {
   const { x, y, width, height } = el.getBoundingClientRect();
-  const zoom = el.currentCSSZoom;
+  const zoom = width / el.offsetWidth;
   const [top = 0, right = top, bottom = top, left = right] = (/inset\((.*?)(?: round .*)?\)/.exec(getComputedStyle(el).clipPath)?.[1].split(' ') ?? []).map((n) => parseFloat(n) * zoom);
   return [x + left, y + top, width - left - right, height - top - bottom];
 });
@@ -62,7 +65,9 @@ test('in a very large window a panel grows from its place on the desk to where i
   await land(page);
   const [x, y, width, height] = await onScreen(panel);
   near(await shown(panel), [x, y, width, height], 'ends whole');
-  near([x + width / 2, width, height], [LARGE.width / 2, 1240 * MOST, 730 * MOST], 'lies in the middle, grown');
+  // A browser that draws scrollbars keeps room for one.
+  const room = await page.evaluate(() => document.documentElement.clientWidth);
+  near([x + width / 2, width, height], [room / 2, 1240 * MOST, 730 * MOST], 'lies in the middle, grown');
 });
 
 test('in a very large window the pile grows from its paper, and its mark lies on the words', async ({ page, samples }) => {
@@ -146,7 +151,7 @@ test('in a very large window the next and previous page come to the top of the s
   // A page that starts just above the middle of the sheet is the one on show.
   await sheet.evaluate((el) => {
     const [box, third] = [el, el.querySelectorAll('.rv-page')[2]].map((n) => n.getBoundingClientRect());
-    el.scrollTop += (third.top - box.top - box.height * 0.45) / el.currentCSSZoom;
+    el.scrollTop += (third.top - box.top - box.height * 0.45) / (box.width / el.offsetWidth);
   });
   await expect(label).toHaveText('Page 3 of 4');
 });

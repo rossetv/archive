@@ -1,58 +1,95 @@
-/* Which documents, the runs' rows and what they changed. */
-.whens { margin: var(--space-20) 0 0; padding: var(--space-20) 0 0; border: 0; border-top: 1px solid var(--colour-line); min-width: 0; }
-.whens[hidden] { display: none; }
-.whens legend { float: left; width: 100%; }
-.when { clear: both; display: flex; align-items: flex-start; gap: var(--space-12); padding: var(--space-8) 0; cursor: pointer; }
-.when input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--colour-accent); }
-.when > span { min-width: 0; }
-.when > span > b { display: block; }
-.when b { font-weight: var(--font-weight-medium); }
-.when small { display: block; margin-top: var(--space-2); font-size: var(--font-size-footnote); line-height: var(--line-height-body); color: var(--colour-text-secondary); }
-.when small .spinner, .impact .spinner { display: inline-block; vertical-align: middle; }
-.when.off { cursor: default; }
-.when.off b { color: var(--colour-text-tertiary); }
-.when-again { margin-left: var(--space-32); }
+/* Which documents, the offers, the runs' rows and what they changed. Every rule starts with a class this module puts on
+   what it draws, since Activity's sheets use some of it outside Settings. */
+.rp.whens { margin: var(--space-20) 0 0; padding: var(--space-20) 0 0; border: 0; border-top: 1px solid var(--colour-line); min-width: 0; }
+.rp.whens[hidden] { display: none; }
+.rp.whens legend { float: left; width: 100%; }
+.rp .when { clear: both; display: flex; align-items: flex-start; gap: var(--space-12); padding: var(--space-8) 0; cursor: pointer; }
+.rp .when input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--colour-accent); }
+.rp .when > span { min-width: 0; }
+.rp .when > span > b { display: block; }
+.rp .when b { font-weight: var(--font-weight-medium); }
+.rp .when small { display: block; margin-top: var(--space-2); font-size: var(--font-size-footnote); line-height: var(--line-height-body); color: var(--colour-text-secondary); }
+.rp .when small .spinner { display: inline-block; vertical-align: middle; }
+.rp .when.off { cursor: default; }
+.rp .when.off b { color: var(--colour-text-tertiary); }
+.rp .when-again { margin-left: var(--space-32); }
+/* In a panel the choice is an offer of its own. */
+.rp.whens:is(:where(.spanel) *) { padding: var(--space-14) var(--space-16); border: 0; border-radius: 16px; background: var(--colour-accent-wash); }
+
 /* The box the settings pages put a consequence in, for the pages that load no other. */
-.run-impact { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-12) var(--space-14); border-radius: var(--radius-row); background: var(--colour-fill); font-size: var(--font-size-callout); overflow-wrap: anywhere; }
-.stays-put { display: block; }
-.when a, .job a, .impact a { text-decoration: underline; text-underline-offset: 0.2em; }
+.rp.run-impact { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-12) var(--space-14); border-radius: var(--radius-row); background: var(--colour-fill); font-size: var(--font-size-callout); overflow-wrap: anywhere; }
+.rp.run-impact .spinner { display: inline-block; vertical-align: middle; }
+.rp a:not(.btn) { text-decoration: underline; text-underline-offset: 0.2em; }
+.rp .rp-more { font-size: var(--font-size-footnote); line-height: var(--line-height-body); color: var(--colour-text-secondary); }
+/* Beside a question the price stands on the question's own wash. A cost comes late: its room is kept, so that nothing
+   below moves when it does. */
+.rp.run-impact.rp-brief { padding: 0; background: none; font-size: inherit; }
+.rp.rp-offer[hidden] { display: none; }
+.rp.rp-offer .rp-cost, .rp.run-impact.rp-brief { display: grid; align-content: start; gap: var(--space-6); }
+.rp.rp-offer .rp-cost.rp-none { display: none; }
+.rp.rp-offer .rp-cost .spinner { display: inline-block; vertical-align: middle; }
+.rp .rp-wait { display: grid; align-items: start; }
+.rp .rp-wait > * { grid-area: 1 / 1; }
+.rp .rp-room { display: grid; gap: var(--space-6); visibility: hidden; }
+.rp .rp-room p::before { content: attr(data-room); }
 
-.jobs { margin-top: var(--space-20); }
-.jobs[hidden] { display: none; }
-.job { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: var(--space-10) var(--space-12); padding: var(--space-14) var(--space-16); overflow-wrap: anywhere; }
-.job + .job { border-top: 1px solid var(--colour-line); }
-.job-i { display: grid; place-items: center; }
-.job b { font-weight: var(--font-weight-medium); }
-.job-w .s { margin-top: var(--space-2); font-size: var(--font-size-footnote); line-height: var(--line-height-body); color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
-.job.done .job-i { color: var(--colour-ok); }
-.job-a { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-8); }
-.job-bar { grid-column: 1 / -1; height: 3px; border-radius: 3px; background-color: var(--colour-fill-strong); overflow: hidden; }
-.job-bar i { display: block; height: 100%; border-radius: inherit; background-color: var(--colour-accent); transition: width 150ms linear; }
-.job.stopped .job-bar i { background-color: var(--colour-field-edge); }
-.job.many { grid-template-columns: 20px minmax(0, 1fr); }
-.job.many .job-a { grid-column: 2; justify-content: flex-start; }
-@media (prefers-reduced-motion: reduce) { .job-bar i { transition: none; } }
-@media (width < 700px) {
-  /* A lone button stays beside the words; more of them go under. */
-  .job:not(.running, .one-act) { grid-template-columns: 20px minmax(0, 1fr); }
-  .job:not(.running, .one-act) .job-a { grid-column: 2; justify-content: flex-start; }
-}
-@media (pointer: coarse) { .job-a .icon-btn.small { width: var(--size-touch); height: var(--size-touch); } }
+.rp.rp-jobs { display: grid; gap: var(--space-12); }
+.rp.rp-jobs[hidden] { display: none; }
+.rp .rp-job { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.rp .rp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-12); }
+.rp .rp-head p { min-width: 0; }
+.rp .rp-head b { display: block; }
+.rp .rp-head .rp-close { flex: none; margin: -6px -6px 0 0; }
+.rp .bar-line i { transition: width 600ms linear; }
+@media (prefers-reduced-motion: reduce) { .rp .bar-line i { transition: none; } }
 
-.changes { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
-.changes li { padding: var(--space-10) 0; font-size: var(--font-size-callout); line-height: var(--line-height-body); }
-.changes li + li { border-top: 1px solid var(--colour-line); }
-.changes b { font-weight: var(--font-weight-medium); }
-.changes b a { display: inline-block; color: inherit; text-decoration: underline; text-underline-offset: 0.2em; }
-@media (pointer: coarse) { .changes b a { display: flex; align-items: center; min-height: var(--size-touch); } }
-.changes s { color: var(--colour-text-tertiary); }
-.changes + .btn { margin-top: var(--space-8); }
-.panel-foot > span.undo-all { align-self: center; font-size: var(--font-size-footnote); }
+.rp.changes { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.rp.changes li { padding: var(--space-10) 0; font-size: var(--font-size-callout); line-height: var(--line-height-body); }
+.rp.changes li + li { border-top: 1px solid var(--colour-line); }
+.rp.changes b { font-weight: var(--font-weight-medium); }
+.rp.changes b a { display: inline-block; color: inherit; text-decoration: underline; text-underline-offset: 0.2em; }
+@media (pointer: coarse) { .rp.changes b a { display: flex; align-items: center; min-height: var(--size-touch); } }
+.rp.changes s { color: var(--colour-text-tertiary); }
+.rp.changes + .btn { margin-top: var(--space-8); }
+.rp-foot > span.undo-all { align-self: center; font-size: var(--font-size-footnote); }
 /* The list runs under this foot, which wraps on a phone: it fades only above the buttons. */
-.panel-foot:has(.undo-all) { background: linear-gradient(transparent, var(--glass-tint-solid) var(--space-16)); }
-@media (width >= 700px) { .panel-foot > .undo-all { margin-right: auto; } }
-@media (width < 700px) { .panel-foot > .run-done { flex-basis: 100%; } }
+.rp-foot:has(.undo-all) { background: linear-gradient(transparent, var(--glass-tint-solid) var(--space-16)); }
+@media (width >= 700px) { .rp-foot > .undo-all { margin-right: auto; } }
+@media (width < 700px) { .rp-foot > .run-done { flex-basis: 100%; } }
 @media (width < 700px) {
-  .toast.to-check { flex-wrap: wrap; justify-content: flex-end; }
-  .toast.to-check .msg { flex-basis: calc(100% - var(--space-32)); }
+  .rp.toast.to-check { flex-wrap: wrap; justify-content: flex-end; }
+  .rp.toast.to-check .msg { flex-basis: calc(100% - var(--space-32)); }
 }
+
+/* What changed, as a page of the panel: no wash and no question, the list, and Undo at the foot. */
+.rp-page.asked.offer { display: flex; flex: 1 0 auto; flex-direction: column; gap: var(--space-16); padding: 0; border-radius: 0; background: none; }
+.rp-page.asked .panel-head h2 { margin-top: var(--space-20); font-size: var(--font-size-title-3); line-height: 24px; }
+.rp-page.asked .desc { margin: -10px 0 0; color: var(--colour-text-secondary); font-size: var(--font-size-callout); }
+.rp-page.asked .panel-body { flex: 1 0 auto; align-content: start; }
+.rp-page .rp.changes li { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(60%); gap: 0 var(--space-16); align-items: center; padding: 11px 0; border-top: 1px solid var(--colour-line); }
+.rp-page .rp.changes b { grid-row: 1 / span 9; font-weight: var(--font-weight-regular); }
+/* Beside one change the name stands on its line, which a finger's taller link would otherwise drop below. */
+.rp-page .rp.changes b:has(+ div:last-child) { grid-row: 1; }
+.rp-page .rp.changes b a { text-decoration: none; }
+.rp-page .rp.changes li > div { grid-column: 2; text-align: right; color: var(--colour-text-secondary); }
+.rp-page .rp.changes .rp-after { color: var(--colour-text-primary); font-weight: var(--font-weight-semibold); }
+.rp-page .rp.changes s { color: inherit; }
+.rp-page .rp-one .rp-detail { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.rp-page .rp.changes + .hint, .rp-page .rp.changes ~ .hint { margin: 0; }
+.rp-page .rp-foot.rp-foot { display: flex; flex-flow: row wrap; justify-content: space-between; align-items: center; gap: var(--space-8); background: none; }
+.rp-page .rp-foot .run-done { display: none; }
+.rp-page .rp-foot > .undo-all { order: -1; margin-right: 0; }
+.rp-page .rp-sure.asked.offer { display: grid; padding: 0; border-radius: 0; background: none; flex-basis: 100%; gap: var(--space-10); font-size: var(--font-size-callout); line-height: 20px; }
+
+/* What is asked from a line of the sheet stands above the paper, in line with it. */
+.rp.rp-offer:is(:where(.p-filing .sheet-box) > *), .rp-q.asked:is(:where(.p-filing .sheet-box) > *) { margin: 18px var(--space-12) 0 36px; }
+@media (width < 900px) {
+  .rp.rp-offer:is(:where(.p-filing .sheet-box) > *), .rp-q.asked:is(:where(.p-filing .sheet-box) > *) { margin: var(--space-16) var(--space-16) 0; }
+}
+
+/* The drawing's small buttons and capital on the list of what changed. */
+.rp-page.asked .rp-foot.rp-foot .btn { height: var(--size-control-small); padding: 0 var(--space-14); font-size: var(--font-size-callout); }
+.rp-page.asked .rp-foot.rp-foot .btn.undo-all { background: var(--colour-fill); }
+.rp-page .rp.changes .t3:not(.rp-detail) { display: inline-block; }
+.rp-page .rp.changes .t3:not(.rp-detail)::first-letter { text-transform: uppercase; }
+@media (pointer: coarse) { .rp-page.asked .rp-foot.rp-foot .btn { height: var(--size-touch); } }

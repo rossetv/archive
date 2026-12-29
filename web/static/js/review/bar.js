@@ -114,7 +114,7 @@ function groupParts({ docs, key, group, others }, on) {
   const credit = group === 'no_credit';
   return {
     title, label: 'Not finished', ask: TOGETHER[group], why: credit ? reasonText(docs[0].reason) : `It happened to ${papers}. Nothing is lost.`,
-    answers: [primary(`Retry all ${n}`, on.retryAll), credit && link('Open AI providers', '#/settings/ai'), apart],
+    answers: [primary(`Retry all ${n}`, on.retryAll), credit && link('Open AI', '#/settings/ai'), apart],
   };
 }
 

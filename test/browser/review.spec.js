@@ -713,7 +713,7 @@ test('the bar of the question before does nothing while the next document loads'
   for (const id of [first, second]) await doubts(page, id, ONE_FIELD);
   const release = await hold(page, `**/api/documents/${second}`, 'GET');
   await page.goto(`/#/review/${first}`);
-  await expect(bar(page)).toBeVisible();
+  await expect(button(bar(page), 'Something else…')).toBeVisible();
   await page.keyboard.press('ArrowRight');
   await button(bar(page), 'Something else…').click();
   await expect(bar(page).getByRole('textbox')).toHaveCount(0);
@@ -926,6 +926,17 @@ test.describe('the pictures of a page', () => {
       const id = await longDocument(page, standin, [doubt('title', 'The top is cut off', null)]);
       const sharp = [];
       page.on('request', (r) => { if (r.url().endsWith('?w=2400')) sharp.push(new URL(r.url()).pathname.split('/').pop()); });
+      // What was asked and answered for the third page, told if its picture never shows.
+      const third = [];
+      const since = Date.now();
+      const note = (r, what) => {
+        const url = new URL(r.url());
+        if (url.pathname === `/api/documents/${id}/pages/3`) third.push(`${Date.now() - since} ms ${url.pathname}${url.search} ${what}`);
+      };
+      page.on('request', (r) => note(r, 'asked'));
+      page.on('response', (r) => note(r, `answered ${r.status()}`));
+      page.on('requestfinished', (r) => note(r, 'finished'));
+      page.on('requestfailed', (r) => note(r, `failed: ${r.failure()?.errorText}`));
       await page.goto(`/#/review/${id}`);
       await expect.poll(() => natural(page, 1)).toBe(1200);
       const box = await sheet(page).locator('[data-page="1"]').boundingBox();
@@ -933,7 +944,9 @@ test.describe('the pictures of a page', () => {
       // An A4 page stops a little short of 2400, at the most pixels the server draws.
       await expect.poll(() => natural(page, 1)).toBeGreaterThan(2300);
       await sheet(page).locator('[data-page="3"]').evaluate((el) => el.scrollIntoView());
-      await expect.poll(() => natural(page, 3)).toBeGreaterThan(2300);
+      await expect.poll(() => natural(page, 3)).toBeGreaterThan(2300).catch((e) => {
+        throw new Error(`${e.message}\n\nThe third page's picture:\n${third.join('\n') || 'never asked for'}`, { cause: e });
+      });
       expect(sharp).not.toContain('12');
     });
   });

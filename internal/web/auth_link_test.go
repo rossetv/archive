@@ -333,14 +333,14 @@ func TestTheAccountPageReadsOnlyWhatALinkSessionMayReach(t *testing.T) {
 	}
 	// read() degrades the page, so the guards themselves are what keep the sessions
 	// section and its fetch out of a link session.
-	for _, guard := range []string{"const signedIn = sgroup('Where you’re signed in'", "if (!me.link_session) c.append(signedIn);", "!me.link_session && drawSessions()"} {
+	for _, guard := range []string{"const signedIn = [heading, devicesAt, list];", "if (!me.link_session) left.append(...signedIn);", "!me.link_session && drawSessions()"} {
 		if !strings.Contains(body, guard) {
 			t.Errorf("the Account page lost its link-session guard %q", guard)
 		}
 	}
 	// Passed to anything but the guarded append, the group could reach the page.
 	if n := len(regexp.MustCompile(`\bsignedIn\b\s*[,)\]}]`).FindAllString(body, -1)); n != 1 {
-		t.Errorf("the Account page hands the sessions group on %d times, want only the guarded append", n)
+		t.Errorf("the Account page hands the sessions part on %d times, want only the guarded append", n)
 	}
 	// What only a full session reads is refused to a link session, which is why the lists differ.
 	for _, path := range full {
@@ -484,7 +484,7 @@ func TestAnOwnerWithPasskeysOnlyIsToldHowToChangeTheAddress(t *testing.T) {
 	says := func(c *http.Cookie, want bool) {
 		t.Helper()
 		rec := e.postFrom("https://new.example.com", "/api/passkeys/begin", "", c)
-		if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, "Settings, Sign-in") || strings.Contains(body, "turn on Password + 6-digit code") != want {
+		if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, "Settings, Sign-in") || strings.Contains(body, "turn on “With a password and a code”") != want {
 			t.Errorf("want the steps %v, got %d %s", want, rec.Code, body[strings.Index(body, "Settings"):])
 		}
 	}

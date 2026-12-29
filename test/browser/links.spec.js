@@ -1,5 +1,6 @@
 // The pages behind one-time links, seen by someone signed out.
 const { test, expect } = require('./support/fixtures');
+const { boardRead } = require('./support/session');
 
 test.use({ user: null });
 
@@ -15,7 +16,7 @@ test('a recovery link signs in and lands on your own sign-in', async ({ page, st
   expectError(401, '/api/me');
   await page.goto(await link(standin, 'recovery'));
   await expect(page).toHaveURL(/#\/settings\/account$/);
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'You' })).toBeVisible();
   expect((await page.request.get('/api/me')).status()).toBe(200);
 });
 
@@ -159,7 +160,8 @@ test.describe('in a tab whose session has ended', () => {
       const url = await link(standin, 'passkey');
       const claim = `/api/passkey-link/${url.split('/').pop()}`;
       await page.goto('/#/settings/account');
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'You' })).toBeVisible();
+      await boardRead(page);
       await context.clearCookies();
       // Asking who is signed in gets no answer the first time, which must leave the link unused.
       expectError(0, '/api/me');

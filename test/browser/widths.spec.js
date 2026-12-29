@@ -6,6 +6,7 @@ test('no page runs off the side on a narrow phone, a phone on its side or a very
   for (const hash of ['library', `doc/${id}`, 'activity', 'trash', 'settings/users']) {
     await page.goto(`/#/${hash}`);
     await expect(page.locator('#page h1, #page .doc-title').first()).toBeVisible();
+    if (hash === 'settings/users') await expect(page.getByRole('dialog', { name: 'People' })).toContainText('Invite');
     for (const [width, height] of [[360, 740], [844, 390], [2560, 1440]]) {
       await page.setViewportSize({ width, height });
       await noSidewaysScroll(page);
@@ -44,23 +45,11 @@ test('the filter choices fade at their foot while more follow, until the last is
   await expect(choices).toHaveCSS('mask-image', 'none');
 });
 
-test('the settings list shows the page it is on, on a low screen', async ({ page }) => {
-  await page.setViewportSize({ width: 844, height: 390 });
-  await page.goto('/#/settings/rules');
-  const list = page.getByRole('navigation', { name: 'Settings' });
-  const here = list.getByRole('link', { name: 'Classification rules' });
-  await expect(here).toBeVisible();
-  await expect.poll(async () => {
-    const [outer, inner] = await Promise.all([list, here].map((l) => l.boundingBox()));
-    return inner.y >= outer.y && inner.y + inner.height <= outer.y + outer.height;
-  }).toBe(true);
-});
-
 test('the papers that came in on Activity ask for the small picture', async ({ page }) => {
-  const asked = [];
-  page.on('request', (r) => { if (r.url().includes('/thumb')) asked.push(new URL(r.url()).search); });
   await page.goto('/#/activity');
   await expect(page.locator('.dk-came .dk-pg.has-image').first()).toBeVisible();
+  // Not the paper under the one asked about, which lies on the pile much larger.
+  const asked = await page.locator('.dk-came .dk-pg img').evaluateAll((all) => all.map((img) => new URL(img.src).search));
   expect([...new Set(asked)]).toEqual(['?w=240']);
 });
 

@@ -312,14 +312,28 @@ func TestPapersWithUnrelatedNewSendersAreAskedAboutOnce(t *testing.T) {
 
 func TestNamesResembleThoughWrittenApart(t *testing.T) {
 	t.Parallel()
-	for _, pair := range [][2]string{{"North Wind", "Northwind Power"}, {"NORTH-WIND", "northwind"}, {"Caf\u00e9 Sol", "Cafe Luna"}, {"Smith's", "Smiths Ltd"}} {
-		if !resemble(pair[0], pair[1]) {
-			t.Errorf("%q and %q do not resemble", pair[0], pair[1])
-		}
-	}
-	for _, pair := range [][2]string{{"Acme Energy", "Zenith Water"}, {"Smith's", "Jones's"}} {
-		if resemble(pair[0], pair[1]) {
-			t.Errorf("%q and %q resemble", pair[0], pair[1])
+	for _, c := range []struct {
+		a, b  string
+		alike bool
+	}{
+		{"North Wind", "Northwind Power", true},
+		{"NORTH-WIND", "northwind", true},
+		{"Caf\u00e9 Sol", "Cafe Luna", true},
+		{"Smith's", "Smiths Ltd", true},
+		{"Amazon.co.uk", "Amazon", true},
+		{"Booking.com", "Booking", true},
+		{"www.northwind.org", "Northwind", true},
+		{"Co-op", "Coop Bank", true},
+		{"Acme Energy", "Zenith Water", false},
+		{"Smith's", "Jones's", false},
+		{"Acme.co.uk", "Zenith.co.uk", false},
+		{"www.acme.com", "www.zenith.com", false},
+		{"Acme S.A.", "Zenith S.A.", false},
+		{"Acme B.V.", "Zenith B.V.", false},
+		{"The Acme Co", "The Zenith Co", false},
+	} {
+		if got := resemble(c.a, c.b); got != c.alike || resemble(c.b, c.a) != c.alike {
+			t.Errorf("%q and %q: alike %v, want %v", c.a, c.b, got, c.alike)
 		}
 	}
 }

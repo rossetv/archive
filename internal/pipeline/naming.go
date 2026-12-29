@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -134,26 +135,32 @@ var common = map[string]bool{
 	"ltd": true, "limited": true, "plc": true, "llp": true, "llc": true, "inc": true, "incorporated": true,
 	"corp": true, "corporation": true, "co": true, "company": true, "gmbh": true, "ag": true, "sa": true,
 	"srl": true, "sarl": true, "bv": true, "nv": true, "pty": true, "ab": true, "oy": true, "lda": true,
+	"com": true, "uk": true, "net": true, "org": true, "www": true,
 }
 
 // words are the words of a name that tell it from others, without capitals,
-// accents, apostrophes and full stops, and each two neighbours written as one,
-// as "North Wind" is also "Northwind". A name of common words only keeps them.
+// accents and apostrophes, and each two neighbours written as one, as "North
+// Wind" is also "Northwind". A name of common words only keeps them.
 func words(name string) []string {
 	plain := strings.Map(func(r rune) rune {
-		if r == '\'' || r == '.' || unicode.Is(unicode.Mn, r) {
+		if r == '\'' || unicode.Is(unicode.Mn, r) {
 			return -1
 		}
 		return unicode.ToLower(r)
 	}, norm.NFD.String(db.Straight(name)))
 	out := strings.FieldsFunc(plain, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
-	if own := slices.DeleteFunc(slices.Clone(out), func(w string) bool { return common[w] }); len(own) > 0 {
-		out = own
-	}
+	// Joined before any is dropped: "Co-op" is also "Coop".
 	for i := range len(out) - 1 {
-		out = append(out, out[i]+out[i+1])
+		if !common[out[i]] || !common[out[i+1]] {
+			out = append(out, out[i]+out[i+1])
+		}
 	}
-	return out
+	// A single letter is what full stops leave of "S.A.".
+	own := slices.DeleteFunc(slices.Clone(out), func(w string) bool { return common[w] || utf8.RuneCountInString(w) == 1 })
+	if len(own) == 0 {
+		return out
+	}
+	return own
 }
 
 // resemble reports whether two names have a word in common.

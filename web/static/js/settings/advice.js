@@ -9,6 +9,8 @@ import { say } from './ui.js';
 import { released } from './save.js';
 
 const LABEL = { broken: 'Can’t work', improve: 'Could be better' };
+// A rule's advice stands alone under its field, where the sheet's lines carry the label above.
+const heading = (noun, verdict) => (noun === 'rule' && verdict === 'improve' ? 'This could be clearer:' : `${LABEL[verdict]}.`);
 const TONE = { broken: 'bad', improve: 'warn' };
 const UNCHECKED = 'Not checked yet';
 const PROVIDERS = 'Settings, AI';
@@ -233,7 +235,7 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
     return [
       !flat && line(TONE[a.verdict], icon(a.verdict === 'broken' ? 'warning' : 'sparkle', 's'), h('b', null, LABEL[a.verdict]), !isOpen && h('span', { class: 'cut' }, a.reason)),
       h('div', { class: ['adv', flat && TONE[a.verdict]], id, hidden: !flat && !isOpen },
-        h('p', null, flat && [h('b', null, `${LABEL[a.verdict]}.`), ' '], a.reason),
+        h('p', null, flat && [h('b', null, heading(noun, a.verdict)), ' '], a.reason),
         a.rewrite && [!flat && h('div', { class: 'adv-k' }, `Suggested ${noun}`), h('div', { class: 'adv-fix' }, flat ? `“${a.rewrite}”` : a.rewrite), a.note && h('p', { class: 'adv-more' }, a.note)],
         none && h('p', { class: 'adv-more' }, 'Not checked again: no AI is set up. Set one up in ', providers(), '.'),
         h('div', { class: 'adv-acts' },

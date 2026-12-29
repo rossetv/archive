@@ -17,8 +17,8 @@ const listed = (names) => new Intl.ListFormat('en-GB').format(names);
 // Behind a gateway Archive holds no connections, only who Claude has come for.
 const connected = (k) => (k.mode === 'sso' ? k.recent || [] : k.clients);
 const people = (rows) => [...new Map(rows.map((x) => [x.user.id, x.user])).values()];
-// For whom a change was made, told apart from everybody else connected or changed for.
-const forWhom = (k, a) => shortName(a.for, [...people(connected(k)), ...k.activity.map((x) => ({ id: x.for_id, name: x.for }))]
+// For whom a change was made, told apart from everybody else: all users, where this person is told of them.
+const forWhom = (k, a) => shortName(a.for, [...(k.users || []), ...people(connected(k)), ...k.activity.map((x) => ({ id: x.for_id, name: x.for }))]
   .filter((u) => u.id !== a.for_id).map((u) => u.name));
 
 const usedLine = (x) => {
@@ -37,9 +37,15 @@ function faces(rows) {
     all.slice(0, 4).map((x) => face(x, 's', { fly: false })));
 }
 
+// What an admin is shown, with the users where they manage them. Without them the tile and panel still stand.
+async function withUsers(ctx) {
+  const [k, all] = await Promise.all([reads.connector(), ctx.can('manage_users') ? reads.users().catch(() => null) : null]);
+  return { ...k, users: all?.users };
+}
+
 export const tile = {
   open: 'Open Claude',
-  load: async (ctx) => (ctx.can('manage_settings') ? reads.connector() : reads.myClaude()),
+  load: async (ctx) => (ctx.can('manage_settings') ? withUsers(ctx) : reads.myClaude()),
   draw(data, { ctx, state }) {
     if (!ctx.can('manage_settings')) {
       const mine = data.connection || data.clients[0];
@@ -153,7 +159,7 @@ function rows(p, k, me, { admin, draw }) {
 
 async function fill(p) {
   const admin = p.ctx.can('manage_settings');
-  const [k, signin] = await Promise.all([admin ? reads.connector() : reads.myClaude(), admin && reads.signin()]);
+  const [k, signin] = await Promise.all([admin ? withUsers(p.ctx) : reads.myClaude(), admin && reads.signin()]);
   const me = p.ctx.me().user.id;
   // Claude is signed in only at an address that has been set up, which an admin has to do first.
   const ready = admin || k.set_up;

@@ -370,6 +370,18 @@ test('removing a key asks first', async ({ page }) => {
   expect(puts.map((p) => p.openai_key)).toEqual([null]);
 });
 
+test('what a job was tried with is forgotten when its key is removed', async ({ page }) => {
+  await faked(page, (s) => { s.read = { provider: 'openai', model: 'made-up', name: 'Made up' }; });
+  await page.route('**/api/settings/ai/try', (route) => route.fulfill({ json: { ok: true, message: 'It works.' } }));
+  await page.goto('/#/settings/ai');
+  await panel(page).getByRole('button', { name: `Try it: ${READS}` }).click();
+  await expect(job(page, 'read').getByRole('status')).toHaveText('It works.');
+  await key(page, 'openai').getByRole('button', { name: 'Remove the OpenAI key' }).click();
+  await panel(page).getByRole('group', { name: 'Remove the OpenAI key?' }).getByRole('button', { name: 'Remove' }).click();
+  await expect(key(page, 'openai')).toContainText('No key');
+  await expect(job(page, 'read').locator('.said')).toHaveText('');
+});
+
 test('a refused key stops the tile and the panel, and a test says what was started again', async ({ page, standin }) => {
   await page.goto('/#/settings/ai');
   // The model lists are in before the provider starts refusing.

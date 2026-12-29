@@ -155,6 +155,7 @@
 /* ---------- waiting, and what did not come ---------- */
 .l-desk-ghost { position: absolute; z-index: 2; border-radius: 3px; background: color-mix(in srgb, var(--art-lip) 88%, #fff); animation: fade-in var(--duration-standard) var(--easing-out) var(--delay-reveal) both; }
 .l-desk-ghost-ask { top: 0; left: 32px; width: 250px; height: 353px; }
+.l-desk-ghost-asked { top: 0; left: 32px; width: 250px; height: 353px; }
 .l-desk-ghost-in { top: 82px; width: 140px; height: 200px; }
 .l-desk-ghost-1 { left: 460px; }
 .l-desk-ghost-2 { left: 606px; }
@@ -179,6 +180,7 @@
 @media (width < 1000px) {
   /* Within the tray: anything past the window's edge would widen a phone's page. */
   .l-desk-ghost-ask { display: none; }
+  .l-desk-ghost-asked { left: 12px; width: 206px; height: 291px; }
   .l-desk-ghost-in { width: 28%; height: 180px; }
   .l-desk-ghost-1 { left: 4%; }
   .l-desk-ghost-2 { left: 36%; }

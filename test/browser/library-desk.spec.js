@@ -124,6 +124,26 @@ test('past five folders and three people the rest are in a menu', async ({ page 
   await expect(page.getByRole('menuitem', { name: /^Boat/ })).toBeVisible();
 });
 
+test('a question that is slow to come moves nothing on the desk', async ({ page }) => {
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  // With more waiting than the arrivals name, all that wait are read before anything is asked.
+  await page.route('**/api/arrivals', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, needs_look: json.needs_look.slice(0, 1) } });
+  });
+  await page.route('**/api/documents?status=needs*', async (route) => { await held; await route.continue(); });
+  await page.goto('/#/library');
+  await expect(page.locator('.l-desk-ghost-asked')).toBeVisible();
+  await expect(papers(page).first()).toBeVisible();
+  const before = await boxes(page);
+  answer();
+  await expect(page.locator('.l-desk-asked')).toBeVisible();
+  await expect(page.locator('.l-desk-ghost-asked')).toHaveCount(0);
+  expect(await boxes(page)).toEqual(before);
+});
+
 test('few folders have the largest piles beside them, and none where there are no piles', async ({ page }) => {
   await deskAs(page, (d) => ({ ...d, folders: d.folders.slice(0, 2) }));
   await page.goto('/#/library');
@@ -168,6 +188,7 @@ test('a paper that arrives changes the first place, and no other box moves', asy
   await page.goto('/#/library');
   await expect(page.locator('.l-desk-coming').first()).toBeVisible();
   await expect(papers(page).first()).toBeVisible();
+  await expect(page.locator('.l-desk-asked')).toBeVisible();
   const before = await boxes(page);
   const was = await papers(page).evaluateAll((all) => all.slice(1).map((el) => el.dataset.id));
   news = true;

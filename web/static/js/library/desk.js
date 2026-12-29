@@ -39,7 +39,7 @@ function build() {
   return {
     root: T.deskEl, groups, noteWrap, main, low, lowGroup: low.lastElementChild,
     head: el('head', 'header'), top: el('top'), left: el('left', 'section'), soon: el('soon', 'section'), bottom: el('bottom'),
-    kept: new Map(), needs: '', ...visit(),
+    kept: new Map(), needs: '', late: false, patience: 0, ...visit(),
   };
 }
 
@@ -296,6 +296,23 @@ function paperSlot(row, x, among, fresh, roomy, width) {
 // the desk, which would move as it came.
 const held = () => (stacked() && awaited() ? T.deskHeld : null);
 
+// How long the tray keeps a place for a question that is still being read.
+const PATIENCE = 1500;
+
+// Whether a question may still come, for a moment at most: drawn before it, the papers just in would move as it came.
+function expecting() {
+  const reading = can('edit') && !ui.late && !ui.asked && !asking() && !T.error && (!T.deskArrivals || awaited());
+  if (reading && !ui.patience) {
+    const mine = ui;
+    ui.patience = setTimeout(() => {
+      const still = ui === mine && M.ctx.me() && expecting();
+      mine.late = true;
+      if (still) redrawDesk();
+    }, PATIENCE);
+  }
+  return reading;
+}
+
 // What is asked, or was as the desk was left: its papers, and how tall the note's place is.
 export function questionLeft() {
   const front = asking() ?? held()?.front;
@@ -372,7 +389,8 @@ function weekButton() {
 function trayParts(dates) {
   const front = can('edit') ? asking() ?? held()?.front : null;
   if (front) ui.asked = true;
-  const mode = front ? 'ask' : ui.asked ? 'done' : 'none';
+  const expected = !front && expecting();
+  const mode = front || expected ? 'ask' : ui.asked ? 'done' : 'none';
   const hard = front && !['doubt', 'no_date', 'no_sender'].includes(front.paper.cause);
   const heading = mode === 'ask' ? (hard ? 'Needs a hand' : 'A quick question') : mode === 'done' ? 'Nothing to answer' : null;
 
@@ -390,19 +408,20 @@ function trayParts(dates) {
   ui.noteWrap.classList.toggle('l-desk-done', mode === 'done');
   ui.noteWrap.hidden = mode === 'none';
 
+  const ask = front ? askGroup(front) : expected ? kept('ask-ghost', [], () => h('span', { class: 'l-desk-ghost l-desk-ghost-asked' })) : [];
   const slots = justIn(mode, dates);
   const week = weekButton();
   // The one paper that just came may be the one asked about, and then there is none to head.
   const came = slots.some(Boolean);
   if (!stacked()) {
-    fill(ui.groups.ask, front ? askGroup(front) : []);
+    fill(ui.groups.ask, ask);
     fill(ui.groups.in, slots);
     fill(ui.lowGroup);
     ui.main.classList.remove('l-desk-empty-tray');
     const labs = kept('labs', [heading, T.desk.added_week, came], () => h('div', { class: ['l-desk-labs', !heading && 'l-desk-one'] }, heading && lab(heading), came && lab('Just in', week)));
     return [labs, ui.main];
   }
-  fill(ui.groups.ask, front ? askGroup(front) : []);
+  fill(ui.groups.ask, ask);
   fill(ui.groups.in);
   fill(ui.lowGroup, slots);
   const askLab = heading && kept('ask-lab', [heading], () => lab(heading));
@@ -500,7 +519,9 @@ function render() {
     // The desk may stand open past midnight.
     const coming = nothing ? [] : d.coming.filter((c) => c.date >= today());
     const soon = coming.length ? comingPart(coming, d.coming_total - (d.coming.length - coming.length)) : [];
-    parts = nothing ? emptyParts() : { left: trayParts(soon.length > 0), soon };
+    // Until the arrivals are there, nobody knows whether anything is asked.
+    const left = nothing ? null : !T.deskArrivals && !slot() && expecting() ? waiting().left : trayParts(soon.length > 0);
+    parts = nothing ? emptyParts() : { left, soon };
   }
   const failed = !d && Boolean(T.error);
   T.deskEl.classList.toggle('l-desk-wide', !parts.soon.length);

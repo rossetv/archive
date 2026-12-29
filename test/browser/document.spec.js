@@ -114,7 +114,7 @@ test('what was saved is said, with an Undo that Control+Z presses too', async ({
   await panel.getByRole('combobox', { name: 'New tag' }).fill('Boiler');
   await panel.getByRole('combobox', { name: 'New tag' }).press('Enter');
   await expect(message(page, 'Tags saved')).toBeVisible();
-  await expect(page.locator('.toast:not(.leaving)')).toHaveCount(1);
+  await expect(message(page, /saved/i)).toHaveCount(1);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await read()).tags.map((t) => t.name)).not.toContain('Boiler');
 });

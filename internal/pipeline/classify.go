@@ -496,20 +496,14 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			return err
 		}
 		status, step, reason := "processing", stepFiling, ""
-		if res.NeedsLook || noDate {
+		if res.NeedsLook {
 			status, step = "needs_look", fixRetry
 			reason = res.Reason
-			if reason == "" && noDate && !slices.ContainsFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == "date" }) {
-				reason = reasonNoDate
-			}
 			if reason == "" && len(res.Doubts) > 0 {
 				reason = StoredReason(res.Doubts[0].Why)
 			}
 			reason = cmp.Or(reason, reasonUnsure)
 			has := mask
-			if kept {
-				has |= classify.FieldDate
-			}
 			// A missing sender holds a document only where it would be asked about.
 			if x, ok := have.ByKey("sender"); !ok || !applies("sender") || !x.Ask {
 				has |= classify.FieldSender
@@ -641,18 +635,13 @@ type applier struct {
 	wrote bool
 }
 
-// missing reports whether the model left the date or sender out, and sets fix
-// to the field a person can fill in. A field in set, one a person set or one
-// already holding a date that can be true, is not missing.
+// missing reports whether the model left the sender out, and sets fix to it. A
+// sender in set, one a person set or one that is not asked about, is not missing.
 func (a *applier) missing(res classify.Result, set classify.Field) bool {
-	switch {
-	case res.Date == "" && set&classify.FieldDate == 0:
-		a.fix = fixDate
-	case res.Sender == "" && set&classify.FieldSender == 0:
-		a.fix = fixSender
-	default:
+	if res.Sender != "" || set&classify.FieldSender != 0 {
 		return false
 	}
+	a.fix = fixSender
 	return true
 }
 

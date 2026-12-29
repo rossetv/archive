@@ -320,6 +320,10 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 			r.drop(a)
 		}
 	}
+	// No date is asked for where the model gave none that could not be used.
+	if r.Undated && !r.BadDate {
+		r.forgetDate()
+	}
 	// What it says of the document as a whole is no reason to ask about one detail.
 	if !r.Low {
 		r.Reason = ""
@@ -357,6 +361,28 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 	answered := len(r.named) > 0 && !slices.ContainsFunc(r.named, func(key string) bool { return !byPerson(key) })
 	r.NeedsLook = len(kept) > 0 || r.Low && !answered
 	return r.NeedsLook
+}
+
+// forgetDate takes out a doubt about a date that no value was believed for: the
+// document has none. With nothing else doubted, it is no longer low either.
+func (r *Result) forgetDate() {
+	n := len(r.Doubts)
+	r.Doubts = slices.DeleteFunc(r.Doubts, func(d Doubt) bool { return d.Field == "date" })
+	if len(r.Doubts) == n {
+		return
+	}
+	r.Reason = "" // it may say that the date is missing
+	left := slices.ContainsFunc(r.named, func(key string) bool {
+		if key == "date" {
+			return false
+		}
+		// Another date that nothing is printed for was dropped without a word.
+		a, ok := r.asked.ByKey(key)
+		return !ok || a.Kind != attributes.Date || slices.ContainsFunc(r.Doubts, func(d Doubt) bool { return d.Field == key })
+	})
+	if !left && len(r.Doubts) == 0 {
+		r.Low = false
+	}
 }
 
 // naming is why d is asked, saying which names it is about where that is only

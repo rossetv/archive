@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
@@ -25,7 +26,7 @@ func TestADateThatCannotBeTrueIsNotStoredAndAsksForALook(t *testing.T) {
 	}
 }
 
-func TestADocumentWithNoDateWaitsUntilAPersonSaysItHasNone(t *testing.T) {
+func TestADocumentWithADateThatCouldNotBeUsedWaitsUntilAPersonSaysItHasNone(t *testing.T) {
 	ctx := context.Background()
 	travel := anID{"field": "tag", "why": "It names a trip once", "printed": "", "others": []any{}}
 	for name, c := range map[string]struct {
@@ -41,13 +42,12 @@ func TestADocumentWithNoDateWaitsUntilAPersonSaysItHasNone(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, 3)
 			e.exec(t, `UPDATE attributes SET ask = 1 WHERE key = 'tag'`)
-			e.fake.set("date", "")
+			e.fake.set("date", "31/02/2026")
 			e.fake.set("tags", []string{"Travel"})
 			e.fake.set("doubts", c.doubts)
 			id := e.file(t, "A recipe for bread")
 			r := e.review(t, id)
-			if r.Cause != "no_date" || r.Reason != "The date is missing" || len(r.Doubts) != 1+len(c.doubts) ||
-				r.Doubts[0].Field != "date" || r.Doubts[0].Why != "The date is missing" {
+			if r.Cause != "no_date" || len(r.Doubts) != 1+len(c.doubts) || r.Doubts[0].Field != "date" {
 				t.Fatalf("review = %+v", r)
 			}
 			if doc, err := c.settle(store.New(e.db), e, id); err != nil || doc.Status != "ready" {
@@ -63,24 +63,89 @@ func TestADocumentWithNoDateWaitsUntilAPersonSaysItHasNone(t *testing.T) {
 	}
 }
 
-func TestADocumentWithNoDateOffersTheDatesItMayHaveHoweverSureTheAIIsOfTheRest(t *testing.T) {
+func offeredDates(a, b string) anID {
+	return anID{"field": "date", "why": "No date is printed as its own", "printed": "", "others": []any{
+		map[string]any{"value": a, "printed": ""}, map[string]any{"value": b, "printed": ""},
+	}}
+}
+
+func TestADocumentWithNoDateIsNotAskedForOneAndIsFiledUndated(t *testing.T) {
+	t.Parallel()
+	someDates := offeredDates("2024-03-01", "2024-04-01")
+	for name, c := range map[string]struct {
+		confidence string
+		doubts     []any
+	}{
+		"the model is sure":              {"high", []any{}},
+		"two dates offered, none chosen": {"medium", []any{someDates}},
+		"low over the date alone":        {"low", []any{someDates}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 1)
+			e.fake.set("date", "")
+			e.fake.set("confidence", c.confidence)
+			e.fake.set("reason", "The date is missing")
+			e.fake.set("doubts", c.doubts)
+			id := e.file(t, "A recipe for bread")
+			e.status(t, id, "ready")
+			if got := e.str(t, `SELECT coalesce(doc_date, 'none') || reason || doubts FROM documents WHERE id = ?`, id); got != "none" {
+				t.Errorf("filed as %q", got)
+			}
+		})
+	}
+}
+
+func TestADocumentTheModelIsUnsureOfWaitsWithoutBeingAskedForItsDate(t *testing.T) {
+	t.Parallel()
+	sender := anID{"field": "sender", "why": "The letterhead is torn", "printed": "", "others": []any{}}
+	for name, c := range map[string]struct {
+		doubts []any
+		reason string
+		asks   []string
+	}{
+		"nothing doubted by name": {[]any{}, "Hard to read", nil},
+		"the sender too":          {[]any{offeredDates("2024-03-01", "2024-04-01"), sender}, "The letterhead is torn", []string{"sender"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 1)
+			e.fake.set("date", "")
+			e.fake.set("confidence", "low")
+			e.fake.set("reason", "Hard to read")
+			e.fake.set("doubts", c.doubts)
+			id := e.file(t, "A recipe for bread")
+			e.status(t, id, "needs_look")
+			r := e.review(t, id)
+			var asks []string
+			for _, d := range r.Doubts {
+				asks = append(asks, d.Field)
+			}
+			if r.Reason != c.reason || !slices.Equal(asks, c.asks) {
+				t.Errorf("waits with %q, asking %v", r.Reason, asks)
+			}
+		})
+	}
+}
+
+func TestAnOfferedDateThatCannotBeTrueStillAsks(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, 1)
-	e.fake.set("confidence", "medium")
 	e.fake.set("date", "")
-	e.fake.set("doubts", []any{anID{"field": "date", "why": "Two dates are printed", "printed": "", "others": []any{
-		map[string]any{"value": "2024-03-01", "printed": "1 March 2024"}, map[string]any{"value": "2024-04-01", "printed": "1 April 2024"},
-	}}})
-	r := e.review(t, e.file(t, "Printed 1 March 2024, posted 1 April 2024"))
-	if r.Cause != "no_date" || r.Reason != "Two dates are printed" || len(r.Doubts) != 1 || len(r.Doubts[0].Others) != 2 {
+	e.fake.set("confidence", "medium")
+	e.fake.set("doubts", []any{offeredDates("2024-03-01", "2062-04-01")})
+	id := e.file(t, "Printed 1 March 2024")
+	r := e.review(t, id)
+	if r.Cause != "no_date" || len(r.Doubts) != 1 || len(r.Doubts[0].Others) != 1 {
 		t.Errorf("review = %+v", r)
 	}
 
 	// With a date from before there is nothing to ask.
 	e.fake.set("date", "2024-03-01")
 	e.fake.set("doubts", []any{})
-	id := e.file(t, "A letter of 1 March 2024")
+	id = e.file(t, "A letter of 1 March 2024")
 	e.fake.set("date", "")
-	e.fake.set("doubts", []any{anID{"field": "date", "why": "Two dates are printed", "printed": "", "others": []any{}}})
+	e.fake.set("doubts", []any{offeredDates("2024-03-01", "2062-04-01")})
 	e.rerun(t, id, "classify")
 	e.jobsIdle(t)
 	if got := e.str(t, `SELECT status FROM documents WHERE id = ?`, id); got != "ready" {

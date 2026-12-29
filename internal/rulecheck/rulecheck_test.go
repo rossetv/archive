@@ -543,7 +543,7 @@ func TestAbilitiesFollowWhatFilingCanDo(t *testing.T) {
 		instructions, rules, document, string(classify.Schema), string(classify.Form(all)),
 	}
 	got := fmt.Sprintf("%d %x", Abilities, sha256.Sum256([]byte(strings.Join(texts, "\x00"))))
-	const pinned = "5 d38eacfe2f69130c2fc8905b553e047d7bb33c7d5ee063a23f978cf58ecfeace"
+	const pinned = "5 95b0a841ce5fa74da7839ca370c73e6ba37e8384dd2ad71e0d89dfd4251e623f"
 	if got != pinned {
 		t.Errorf("raise Abilities if what filing can do changed, then pin %q", got)
 	}

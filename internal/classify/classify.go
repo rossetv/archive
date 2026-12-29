@@ -512,7 +512,13 @@ func build(a answer, in Input, usage ai.Usage) Result {
 		if set(FieldDate, plausible) {
 			r.Date = d
 		}
-		r.BadDate = allow(FieldDate, d != "" && !plausible)
+		offered := slices.ContainsFunc(a.Doubts, func(q Doubt) bool {
+			return strings.EqualFold(q.Field, "date") && slices.ContainsFunc(q.Others, func(o Alternative) bool {
+				v := strings.TrimSpace(o.Value)
+				return v != "" && !PlausibleDate(v, time.Now())
+			})
+		})
+		r.BadDate = allow(FieldDate, d != "" && !plausible || offered)
 	}
 	for _, x := range list {
 		v, ok := read.value(x, a.given(x))

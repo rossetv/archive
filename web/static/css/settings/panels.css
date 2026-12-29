@@ -222,12 +222,12 @@ html:has(.toasts > .toast:not(.leaving)) .spanel:not(.leaving) { margin-top: max
 }
 @media (width < 700px) {
   .sboard .sb-scrim { z-index: 50; }
-  .spanel { z-index: 51; border-radius: 0; box-shadow: none; }
-  /* Here it fills the screen, so it gives up as much as the messages take, the notch's room with it. */
-  html:has(.toasts > .toast:not(.leaving)) .spanel:not(.leaving) { margin-top: var(--toasts-room, 0px); max-height: calc(100dvh - var(--toasts-room, 0px)); }
-  html:has(.toasts > .toast:not(.leaving)) .spanel .panel-top { padding-top: var(--space-14); }
+  .spanel { z-index: 51; border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; box-shadow: none; }
+  /* Here it fills the screen but for a message's room, the notch's with it, kept all the time: given only while one
+     shows, all in the panel would move under the finger. The second selector outweighs the rule for wider screens. */
+  .spanel, html:has(.toasts > .toast:not(.leaving)) .spanel:not(.leaving) { margin-top: max(var(--toasts-kept), var(--toasts-room, 0px)); max-height: calc(100dvh - max(var(--toasts-kept), var(--toasts-room, 0px))); }
   .sb-stage .flying { z-index: 52; }
-  .spanel .panel-top { padding-top: calc(var(--safe-top) + var(--space-14)); }
+  .spanel .panel-top { padding-top: var(--space-14); }
   .spanel .body { padding-bottom: calc(var(--safe-bottom) + var(--space-16)); }
   .spanel .head-extra .find { width: 128px; }
 }

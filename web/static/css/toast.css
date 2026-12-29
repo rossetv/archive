@@ -24,6 +24,7 @@
   /* No bar above the tabs. All within :where(), for the rules below to still outweigh it. */
   body:where(:not(.on-doc):not(:has(#barhost > :not([hidden], .vh, .in-list)))) .toasts { bottom: calc(var(--safe-bottom) + 82px); }
 }
+:root { --toasts-kept: calc(var(--safe-top) + var(--size-bar-phone) + var(--space-16)); }
 /* With a sheet, dialog, panel or phone menu open the messages go to the top, and it keeps clear of them. A screen that
    lifts the messages over its own bar keeps its selector weak with :where(), or they stretch the whole height. */
 html:has(.overlay, .spanel:not(.leaving)) { --toasts-room: calc(var(--safe-top) + var(--toasts-height, 0px) + var(--space-16)); }

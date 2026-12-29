@@ -17,7 +17,8 @@ const spring = () => getComputedStyle(document.documentElement).getPropertyValue
 
 const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
 const px = (r) => ({ left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
-const radius = (zoom) => (phone.matches ? '0px' : `${28 * zoom}px`);
+// Where the panel stands, its margin for the messages included, which a flight takes over.
+const stands = (el) => ({ ...px(box(el)), marginTop: '0px', maxHeight: 'none', borderRadius: getComputedStyle(el).borderRadius });
 const corner = (tile) => `${parseFloat(getComputedStyle(tile).borderTopLeftRadius) * zoomOf(tile)}px`;
 
 export function place({ width, height }, zoom = 1) {
@@ -91,7 +92,7 @@ function ghost(tile) {
 
 // view: { stage, scrim, shell, face, size(), area }, on the stage already. tile: where it grows from.
 export function grow(view, tile) {
-  const to = fit(view);
+  fit(view);
   view.tile = tile;
   if (reduced.matches) {
     tile.classList.add('away');
@@ -102,12 +103,13 @@ export function grow(view, tile) {
   const from = box(tile);
   const edge = corner(tile);
   // What flies is hidden on the tile, and so in its copy.
-  const land = fly(view, tile, view.face, to, OPEN_MS, `sboard t-${view.area}`);
+  const land = fly(view, tile, view.face, box(view.shell), OPEN_MS, `sboard t-${view.area}`);
+  const to = stands(view.shell);
   const { root, g } = ghost(tile);
   view.shell.append(root);
   tile.classList.add('away');
   const anims = [
-    view.shell.animate([{ ...px(from), borderRadius: edge }, { ...px(to), borderRadius: radius(zoomOf(view.face)) }], { duration: OPEN_MS, easing: spring() }),
+    view.shell.animate([{ ...px(from), marginTop: '0px', maxHeight: 'none', borderRadius: edge }, to], { duration: OPEN_MS, easing: spring() }),
     g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 130, fill: 'forwards' }),
     view.face.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 90, fill: 'backwards' }),
     view.scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240 }),
@@ -138,16 +140,16 @@ export function shrink(view, atOnce, done) {
   shell.classList.add('leaving');
   shell.inert = true;
   if (atOnce || reduced.matches || !tile.isConnected) { end(); return; }
-  const from = box(shell);
+  const from = stands(shell);
   const to = box(tile);
   const edge = corner(tile);
-  const land = fly(view, face, tile, from, CLOSE_MS, `spanel p-${view.area}`);
+  const land = fly(view, face, tile, box(shell), CLOSE_MS, `spanel p-${view.area}`);
   const { root, g } = ghost(tile);
   shell.append(root);
   scrim.style.pointerEvents = 'none';
   face.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' });
   g.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 80, fill: 'both' });
   scrim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, fill: 'forwards' });
-  shell.animate([{ ...px(from), marginTop: '0px', maxHeight: 'none', borderRadius: radius(zoomOf(face)) }, { ...px(to), marginTop: '0px', maxHeight: 'none', borderRadius: edge }], { duration: CLOSE_MS, easing: spring(), fill: 'forwards' })
+  shell.animate([from, { ...px(to), marginTop: '0px', maxHeight: 'none', borderRadius: edge }], { duration: CLOSE_MS, easing: spring(), fill: 'forwards' })
     .finished.then(() => { land(); end(); }, () => {});
 }

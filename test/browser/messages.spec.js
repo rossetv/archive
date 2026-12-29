@@ -757,3 +757,21 @@ test('on a phone a panel closed under a message flies from where it stands', asy
   await expect.poll(() => page.evaluate(() => window.leftFrom)).toBeDefined();
   expect(await page.evaluate(() => window.leftFrom)).toBeCloseTo(y, 0);
 });
+
+test('on a phone what is in a panel stays put as a message comes and goes', async ({ page }) => {
+  const { panel, rect } = await panelOpen(page, { width: 390, height: 844 }, '/#/settings/ai');
+  const close = panel.locator('.panel-top .close');
+  await rect();
+  const before = await close.boundingBox();
+  await say(page, 'The collection was renamed');
+  const said = page.locator('.toast:not(.leaving)');
+  await expect(said).toBeVisible();
+  await rect();
+  expect(await close.boundingBox()).toEqual(before);
+  const box = await said.boundingBox();
+  expect(box.y + box.height).toBeLessThanOrEqual((await rect()).y);
+  await say(page);
+  await expect(said).toHaveCount(0);
+  await rect();
+  expect(await close.boundingBox()).toEqual(before);
+});
